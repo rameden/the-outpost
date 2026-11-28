@@ -129,6 +129,18 @@ export function recordTurn(t: Omit<Turn, "time">) {
   }
 }
 
+// A folder that joins a conversation while its run is still going (a project the run started): the
+// run is written down again with it, so a reply or a resume sent before the run ends is in the
+// folder too. False when the run has no record (a scheduled job's) or the folder is already there.
+export function attachFolder(expedition: string, link: string): boolean {
+  const t = all().find((x) => x.expedition === expedition);
+  if (!t || t.links?.includes(link)) return false;
+  const { time: _, without, ...rest } = t;
+  const out = without?.filter((l) => l !== link);
+  recordTurn({ ...rest, links: [...(t.links ?? []), link], ...(out?.length ? { without: out } : {}) });
+  return true;
+}
+
 // A plan held for later, set aside without being started: its run is written down again with the
 // plan marked, so it stops waiting (the last line for a run is the one that counts). The run that
 // held it, or undefined when there's no such plan waiting.
