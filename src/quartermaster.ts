@@ -25,11 +25,11 @@ import { setUpWorkspaces } from "./setup.js";
 import { FINDINGS_FORMAT, REVIEW_SCOPE } from "./review.js";
 import { tryGit, workspaceStatus } from "./repos.js";
 import { agentSettings, budgetUsd, fixAttempts, questLimit, reviewChangesOn } from "./settings.js";
-import { changedFiles, forgetFolder, noteLanded, sealSnapshots, snapshotBeforeShell } from "./checkpoints.js";
-import { closeQuestTree, cutQuestTree, isGitTop, settle, wantFolders, type QuestTree, type TreeEnd } from "./questtrees.js";
+import { changedFiles, forgetFolder, noteLanded, sealSnapshots, snapshotBeforeShell, workingTree } from "./checkpoints.js";
+import { closeQuestTree, commitFolder, cutQuestTree, isGitTop, settle, wantFolders, type QuestTree, type TreeEnd } from "./questtrees.js";
 import { findLink, linkedDisplayPath, loadLinks } from "./links.js";
 import { agreeCommands, projectsHome, startProject } from "./newproject.js";
-import { allTurns, recordTurn, setPlanAside, threadFor } from "./threads.js";
+import { allTurns, attachFolder, recordTurn, setPlanAside, threadFor } from "./threads.js";
 import { GENERAL, getProject, history } from "./conversations.js";
 import { proposeSkill, skillCatalog } from "./forge.js";
 import { wikiWrite } from "./wiki.js";
@@ -365,6 +365,9 @@ function makeStartProject(exp: Expedition): Tool {
       const { path, state, movedFrom } = started;
       bringIntoScope(started.link.name);
       if (!(exp.linked ??= []).includes(started.link.name)) exp.linked.push(started.link.name);
+      // The conversation has it from now, not from when this run ends: a message sent meanwhile is in it too.
+      const run = currentExpeditionId();
+      if (run) attachFolder(run, started.link.name);
       emit({ type: "changed", what: "links" });
       const what = state === "adopted" ? `moved ${movedFrom} to ${path} and made it a project` : state === "existing" ? `is using the project at ${path}` : `started a new project at ${path}`;
       emit({ type: "notice", who: CREW.quartermaster.name, emoji: CREW.quartermaster.emoji, depth: 0,
@@ -374,6 +377,7 @@ function makeStartProject(exp: Expedition): Tool {
       const link = findLink(started.link.name) ?? started.link;
       return say(`Done: links/${link.name}/ is the project (${path}), a git repository on branch main with a first commit, linked with edit access and part of this conversation.\n` +
         (state === "adopted" ? `Its files were moved from ${movedFrom}: nothing is left there, so every brief must use links/${link.name}/ paths, never the old ones.\n` : "") +
+        "- The {camp} commits there itself: each {quest}'s changes are committed as they land, when its checks didn't fail. Nobody you send commits, and what a failed check holds back stays out of the history until it's fixed.\n" +
         `- Brief every {member} with links/${link.name}/ paths. {Members} who change files there at the same time each work in their own worktree, and their changes come back to the folder when they're done; each brief should name the folders that {member} owns.\n` +
         (agreed ? `${agreed}\n` : "") +
         (link.verify?.length ? `- After each {quest} that changes files there, the {camp} runs: ${link.verify.join(" ; ")}.\n`
@@ -416,6 +420,11 @@ async function sendQuest(exp: QuestHome, asked: AgentSpec, brief: string, step?:
     }
     const apart = folders.filter((f) => mine.get(f.key) === "tree");
     const inPlace = folders.filter((f) => mine.get(f.key) !== "tree");
+    // A project the outpost started keeps its history: what lands there is committed (never in
+    // anyone else's repository, and not by a helper, whose sender is still working there).
+    const ours = (link: string) => !sender && !!findLink(link)?.campMade;
+    const here = [...inPlace];                 // the folders it works in directly
+    const before = new Map<string, string>();  // those of them that are the outpost's own, as they were when it started
     free = await lockFolders(inPlace.map((f) => f.key), spec.name, signal, (holder, key) =>
       emit({ type: "notice", ...lead, text: `⏳ ${spec.name}'s {quest} is waiting for ${holder}'s to finish in links/${folders.find((f) => f.key === key)?.name}: one {quest} at a time changes files in a folder.` }));
     if (!free) return null;
@@ -434,13 +443,26 @@ async function sendQuest(exp: QuestHome, asked: AgentSpec, brief: string, step?:
     const bringBack = async (keep?: string): Promise<string> => {
       const notes: string[] = [];
       for (const tree of trees.splice(0)) {
-        const end = await closeQuestTree(tree, spec.name, { keep, signal, beforeLanding: async () => { await snapshotBeforeShell(tree.root, linkedDisplayPath); } })
+        const end = await closeQuestTree(tree, spec.name, { keep, signal, beforeLanding: async () => { await snapshotBeforeShell(tree.root, linkedDisplayPath); }, ...(ours(tree.link) ? { commit: briefLine(brief) } : {}) })
           .catch((e: Error): TreeEnd => ({ link: tree.link, branch: tree.branch, state: "kept", reason: `it couldn't be brought back (${e.message})`, files: [], base: tree.base, left: tree.path }));
         if (!end.left) forgetFolder(currentExpeditionId(), tree.path); // its files are in the folder now, or on the branch
         if (end.state === "merged") noteLanded(end.files, sender?.questId ?? questId);
         emit({ type: "quest_tree", ...me, link: tree.link, branch: tree.branch, state: end.state, ...(end.reason ? { reason: end.reason } : {}), ...(end.state === "merged" ? { files: end.files.length } : {}) });
         if (end.state === "kept") emit({ type: "notice", ...me, depth, text: `🌿 ${spec.name}'s changes to links/${tree.link} weren't merged back: ${end.reason}. They're on the branch ${tree.branch}${end.left ? `, and its worktree is left at ${end.left}` : ""}.` });
         notes.push(treeReport(spec.name, end));
+      }
+      return notes.join("\n");
+    };
+    // What it changed in a folder of the outpost's own that it worked in directly, committed there
+    // (it still holds the folder). Only when it changed something: a review that wrote nothing
+    // doesn't commit what someone else left there.
+    const commitHere = async (): Promise<string> => {
+      const notes: string[] = [];
+      for (const f of here) {
+        const was = before.get(f.key);
+        if (!was || (await workingTree(f.root).catch(() => was)) === was) continue;
+        const commit = await commitFolder(f.root, spec.name, briefLine(brief)).catch(() => null);
+        if (commit) notes.push(`(${spec.name}'s changes in links/${f.name} are committed there: ${commit.slice(0, 10)}.)`);
       }
       return notes.join("\n");
     };
@@ -453,14 +475,15 @@ async function sendQuest(exp: QuestHome, asked: AgentSpec, brief: string, step?:
         } catch (e: any) {
           // No worktree could be made (git said no): it works in the folder after all, in its turn.
           emit({ type: "notice", ...me, depth, text: `⏳ ${spec.name} couldn't get a worktree of links/${f.name} (${e.message}), so it waits its turn in the folder.` });
-          const held = await lockFolders([f.key], spec.name, signal), before = free;
-          if (!held) { tree = null; } else { free = () => { before?.(); held(); }; continue; }
+          const held = await lockFolders([f.key], spec.name, signal);
+          if (!held) { tree = null; } else { const first = free; free = () => { first?.(); held(); }; here.push(f); continue; }
         }
         if (!tree) { emit({ type: "return", ...me, status: "stopped" }); return null; }
         trees.push(tree);
         own[f.name] = { link: f.name, path: tree.path, branch: tree.branch, base: tree.base, created: true };
         emit({ type: "quest_tree", ...me, link: f.name, branch: tree.branch, state: "working" });
       }
+      for (const f of here) if (ours(f.name)) { const now = await workingTree(f.root).catch(() => ""); if (now) before.set(f.key, now); }
       const back = await withQuest(questId, () => withWorkspaces(own, async () => {
         const setup = trees.length ? await setUpWorkspaces(own, me) : "";
         const extraSystem = [trees.length ? treeBrief(trees) : "", setup].filter(Boolean).join("\n\n") || undefined;
@@ -469,7 +492,8 @@ async function sendQuest(exp: QuestHome, asked: AgentSpec, brief: string, step?:
           (r, task, from) => logQuest("quest", spec.name, task ?? brief, from, r, exp.job));
       }), false, depth);
       const status = back.result.status;
-      const landed = await bringBack(status === "stopped" ? "it was stopped before it finished" : status === "error" ? "it ended with an error" : checksFailed(back.checks) ? "its checks failed" : undefined);
+      const keep = status === "stopped" ? "it was stopped before it finished" : status === "error" ? "it ended with an error" : checksFailed(back.checks) ? "its checks failed" : undefined;
+      const landed = [await bringBack(keep), keep ? "" : await commitHere()].filter(Boolean).join("\n");
       if (landed) back.text += `\n\n${landed}`;
       emit({ type: "return", ...me, status });
       for (const u of back.unchecked) (exp.unchecked ??= new Map()).set(u.link, u.found);
@@ -494,10 +518,10 @@ const treeBrief = (trees: QuestTree[]) =>
   trees.map((t) => `links/${t.link} is a worktree of its own for you, on the branch ${t.branch}`).join("; ") + ".\n" +
   "- Work there as you would in the folder itself: same paths, same tools.\n" +
   "- You won't see the others' changes, and they won't see yours. Stay within what your brief gives you: files someone else is also changing can't be merged.\n" +
-  `- Don't commit, switch branches or push. When you finish, the ${w("camp")} runs the checks in your worktree and merges your changes back into the folder as uncommitted changes.`;
+  `- Don't commit, switch branches or push. When you finish, the ${w("camp")} runs the checks in your worktree and merges your changes back into the folder.`;
 // What whoever sent the quest reads about where its changes are now.
 function treeReport(name: string, end: TreeEnd): string {
-  if (end.state === "merged") return `(${name} worked in its own worktree of links/${end.link}. Its changes are merged back into the folder: ${end.files.length} file${end.files.length === 1 ? "" : "s"}, uncommitted, as usual.)`;
+  if (end.state === "merged") return `(${name} worked in its own worktree of links/${end.link}. Its changes are merged back into the folder: ${end.files.length} file${end.files.length === 1 ? "" : "s"}, ${end.commit ? `committed there as ${end.commit.slice(0, 10)}` : "uncommitted, as usual"}.)`;
   if (end.state === "unchanged") return `(${name} worked in its own worktree of links/${end.link} and changed nothing there.)`;
   return `(${name} worked in its own worktree of links/${end.link}, and its changes were NOT merged back into the folder: ${end.reason}. They are kept on the branch ${end.branch} of that repository` +
     `${end.left ? `, and its worktree is left at ${end.left}` : ""}. Nothing of them is in links/${end.link}. To bring them in: \`git diff ${end.base.slice(0, 12)} ${end.branch} | git apply --3way\` there, or send someone to redo that part on top of what's there now. Tell the user about the branch if it stays.)`;

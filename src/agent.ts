@@ -465,10 +465,11 @@ export async function runAgent(
     : picked && picked !== own.model ? (knownModel(picked)?.efforts.includes(own.effort as Effort) ? own.effort : undefined) : own.effort;
   const maxTurns = resolveTurns(spec);
   // Who carries on past the turn limit (with its context, instead of being briefed again cold):
-  // crew the Quartermaster sends, and whoever you talk to yourself. Not a scheduled job's runs, which
-  // are meant to be cheap and have nobody waiting on them, and not the Quartermaster's own run: its
-  // turns go on planning and sending quests, and running out of them is worth telling you about.
-  const extensions = isUnattended() || opts.source === "job" || spec.id === "quartermaster" ? 0 : TURN_EXTENSIONS;
+  // crew the Quartermaster sends, whoever you talk to yourself, and the Quartermaster's own run (a
+  // long build spends its turns sending quests, and stopping half-way through a plan leaves you to
+  // say "continue"). Not a scheduled job's runs, which are meant to be cheap and have nobody
+  // waiting on them.
+  const extensions = isUnattended() || opts.source === "job" ? 0 : TURN_EXTENSIONS;
   let carried = 0; // how many of them this run has used
   if (!opts.plain) ensureWorkspace(spec.id);
   // The prompt comes in two parts, and the order is for caching as much as for the model. First
