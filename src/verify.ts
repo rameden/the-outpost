@@ -12,13 +12,20 @@
 // or in a project the camp started itself (start_project) when each of those commands would run
 // without asking under your own approval choices: so a new build's "tests pass" is checked, not
 // just said, without the camp running anything you haven't already let run.
+//
+// A check that fails is held against the quest only if the quest broke it. When the quest worked
+// in a worktree of its own, a failing command is run once more there with the worktree as it was
+// before the quest changed anything: if it failed then in the same way, the result is marked ⚠
+// (not ✗), nobody is sent back to fix what they didn't break, and the merge isn't held. (A quest
+// that works in the folder itself has no "before" to go back to, so a failure there counts as its own.)
 
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { filesWrittenBy, snapshotBeforeShell } from "./checkpoints.js";
-import { currentSignal } from "./context.js";
+import { currentSignal, currentWorkspaces } from "./context.js";
 import { emit } from "./events.js";
 import { linkRoot, linkedDisplayPath, loadLinks } from "./links.js";
+import { asItWas } from "./questtrees.js";
 import { runFoundChecksOn } from "./settings.js";
 import { autoApproval, shellRule } from "./shell.js";
 import { godOn, runShell, sandboxOn, sandboxPlanFor } from "./tools.js";
@@ -73,6 +80,28 @@ export const runsUnasked = (command: string) => !shellRule(command) && (sandboxO
 // unchecked: the folders a quest changed that had no checks to run, each with the likely ones found there.
 export type ChecksReport = { text: string; unchecked: { link: string; found: string[]; campMade?: boolean }[] };
 
+// What a failing run says failed: its lines that name a failure, without what differs from run to
+// run (colours, how long it took) or grows with work that passes (how many passed, the total).
+// Two runs that failed the same way give the same lines; a new failure adds one or changes a count.
+export function failureLines(out: string): Set<string> {
+  const lines = new Set<string>();
+  for (const raw of out.split("\n")) {
+    const line = raw.replace(/\x1b\[[0-9;]*[A-Za-z]/g, "")
+      .replace(/\(?\b\d+(\.\d+)?\s?(ms|s|sec|secs|seconds|m|min)\b\)?/g, "")
+      .replace(/\b\d+\s+(passed|passing|pass|skipped|todo|pending|cancelled|total)\b/gi, "")
+      .replace(/\(\d+\)/g, "").replace(/\s+/g, " ").trim();
+    if (/\b(fail(ed|ing|ure|ures|s)?|errors?|not ok|panic(ked)?|exception)\b|[✖✗✕×]|^exit code/i.test(line)) lines.add(line);
+  }
+  return lines;
+}
+// Whether a failure is one the folder already had: the same command failed before the changes,
+// and everything this run says failed, that one said too.
+export function sameFailure(before: string, after: string): boolean {
+  const was = failureLines(before), now = failureLines(after);
+  return now.size > 0 && [...now].every((l) => was.has(l));
+}
+const failedRun = (out: string) => /^(Exit code|Couldn't run|Stopped)/.test(out);
+
 export async function checkChanges(runKey: string, who: { who: string; emoji: string; questId?: string }): Promise<ChecksReport> {
   const touched = filesWrittenBy(runKey).map((abs) => linkedDisplayPath(abs) ?? "");
   const blocks: string[] = [];
@@ -99,13 +128,36 @@ export async function checkChanges(runKey: string, who: { who: string; emoji: st
     }
     await snapshotBeforeShell(dir, linkedDisplayPath); // a check can change files too (a formatter, codegen)
     const lines: string[] = [];
+    const run = (command: string) => runShell(command, { signal: currentSignal(), cwd: dir, timeoutMs: CHECK_TIMEOUT_MS, sandbox: sandboxOn() ? sandboxPlanFor(dir) : undefined });
+    // The quest's own worktree, if that's where it worked: what it was cut from is its "before".
+    const ws = currentWorkspaces()[link.name];
+    const cut = ws?.base && ws.path === dir ? { path: ws.path, branch: ws.branch, base: ws.base } : null;
     for (const command of commands) {
       if (currentSignal()?.aborted) break;
       emit({ type: "tool", ...who, depth: 1, tool: "check", input: `${command}  (links/${link.name})` });
-      const out = await runShell(command, { signal: currentSignal(), cwd: dir, timeoutMs: CHECK_TIMEOUT_MS, sandbox: sandboxOn() ? sandboxPlanFor(dir) : undefined });
-      const failed = /^(Exit code|Couldn't run|Stopped)/.test(out);
-      lines.push(failed ? `✗ ${command}\n${out.length > TAIL ? "…" + out.slice(-TAIL) : out}` : `✓ ${command}`);
-      emit({ type: "notice", ...who, depth: 1, text: `${failed ? "✗" : "✓"} check: ${command}` });
+      const out = await run(command);
+      const failed = failedRun(out);
+      if (!failed) {
+        lines.push(`✓ ${command}`);
+        emit({ type: "notice", ...who, depth: 1, text: `✓ check: ${command}` });
+        continue;
+      }
+      // Was it already failing? Only a stopped run isn't asked: there's no time for it.
+      let before: string | null = null;
+      if (cut && !out.startsWith("Stopped") && !currentSignal()?.aborted) {
+        emit({ type: "tool", ...who, depth: 1, tool: "check", input: `${command}  (links/${link.name}, as it was before these changes)` });
+        before = await asItWas(cut, () => run(command)).catch(() => null);
+      }
+      const wasFailing = before !== null && failedRun(before) && !before.startsWith("Stopped");
+      if (wasFailing && sameFailure(before!, out)) {
+        const said = [...failureLines(out)].slice(0, 12).map((l) => `  ${l}`).join("\n");
+        lines.push(`⚠ ${command}\n  (It fails, and it failed in the same way before these changes were made: run again by the ${w("camp")} on the folder as it was. It isn't held against this work, and nobody is sent back for it. Tell the user it's failing.)\n${said}`);
+        emit({ type: "notice", ...who, depth: 1, text: `⚠ check: ${command} (already failing before these changes)` });
+        continue;
+      }
+      const note = wasFailing ? `(This command was already failing before these changes, but not in the same way: what's below includes something new.)\n` : "";
+      lines.push(`✗ ${command}\n${note}${out.length > TAIL ? "…" + out.slice(-TAIL) : out}`);
+      emit({ type: "notice", ...who, depth: 1, text: `✗ check: ${command}` });
     }
     if (lines.length) blocks.push(`${header}\n${lines.join("\n")}`);
   }

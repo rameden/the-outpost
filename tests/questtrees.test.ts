@@ -34,6 +34,8 @@ function newRepo(name: string, files: Record<string, string>) {
 }
 
 const { runExpedition, questSlotsForTests, LEAF_BLOCKED } = await import("../src/quartermaster.ts");
+const { meetFolder, leaveMeeting, markersLeft, asItWas } = await import("../src/questtrees.ts");
+const { failureLines, sameFailure } = await import("../src/verify.ts");
 const { cutQuestTree, closeQuestTree, commitFolder, pruneQuestBranches, isGitTop, wantFolders, questBranch, questRef, questTreesForTests } = await import("../src/questtrees.ts");
 const { OUTPOST } = await import("../src/outpost.ts");
 const { folderLocksForTests } = await import("../src/folderlock.ts");
@@ -108,6 +110,76 @@ test("a change that can't be merged stays on its branch: the folder is untouched
   assert.equal(repo.git("show", `${questBranch("bbbbbbbb-2")}:a.txt`), "from b", "its work is on its branch");
   assert.equal(repo.git("rev-parse", questBranch("bbbbbbbb-2")), repo.git("rev-parse", questRef("bbbbbbbb-2")), "and on its private ref");
   assert.equal(worktrees(repo), 1, "the worktree is removed: the branch has everything");
+});
+
+test("a change that can't be merged meets the folder in its own worktree: made to fit there it lands, given up it stays on its branch as it was", async () => {
+  const repo = newRepo("meet", { "a.txt": "one\n", "c.txt": "c\n" });
+  const [a, b] = [await cut(repo, "aaaaaaaa-m"), await cut(repo, "bbbbbbbb-m")];
+  writeFileSync(join(a!.path, "a.txt"), "from a\n");
+  writeFileSync(join(a!.path, "c.txt"), "c from a\n");
+  writeFileSync(join(b!.path, "a.txt"), "from b\n");
+  writeFileSync(join(b!.path, "only-b.txt"), "b\n");
+  assert.equal((await closeQuestTree(a!, "A")).state, "merged");
+  const end = await closeQuestTree(b!, "B", { stay: true });
+  assert.deepEqual([end.state, end.open], ["kept", true]);
+  assert.equal(worktrees(repo), 2, "asked to stay, its worktree is still there");
+  const met = await meetFolder(b!, "B");
+  assert.deepEqual(met?.conflicts, ["a.txt"]);
+  assert.equal(readFileSync(join(b!.path, "c.txt"), "utf8"), "c from a\n", "what fitted is merged in already");
+  assert.deepEqual(markersLeft(met!.tree, ["a.txt"]), ["a.txt"]);
+  writeFileSync(join(b!.path, "a.txt"), "from a and b\n");
+  assert.deepEqual(markersLeft(met!.tree, ["a.txt"]), []);
+  const landed = await closeQuestTree(met!.tree, "B");
+  assert.equal(landed.state, "merged");
+  assert.deepEqual(landed.files.sort(), [join(repo.dir, "a.txt"), join(repo.dir, "only-b.txt")]);
+  assert.equal(readFileSync(join(repo.dir, "a.txt"), "utf8"), "from a and b\n");
+  assert.equal(readFileSync(join(repo.dir, "c.txt"), "utf8"), "c from a\n");
+  assert.equal(readFileSync(join(repo.dir, "only-b.txt"), "utf8"), "b\n");
+  assert.equal(worktrees(repo), 1);
+  assert.equal(repo.git("branch", "--list", "outpost/*"), "");
+
+  // Given up: the worktree goes back to the work as it was, and that is what its branch keeps.
+  const [c, d] = [await cut(repo, "cccccccc-m"), await cut(repo, "dddddddd-m")];
+  writeFileSync(join(c!.path, "a.txt"), "from c\n");
+  writeFileSync(join(d!.path, "a.txt"), "from d\n");
+  assert.equal((await closeQuestTree(c!, "C")).state, "merged");
+  const held = await closeQuestTree(d!, "D", { stay: true });
+  assert.deepEqual((await meetFolder(d!, "D"))?.conflicts, ["a.txt"]);
+  await leaveMeeting(d!, held.final!);
+  assert.equal(readFileSync(join(d!.path, "a.txt"), "utf8"), "from d\n");
+  const kept = await closeQuestTree(d!, "D", { keep: "it couldn't be made to fit" });
+  assert.deepEqual([kept.state, kept.reason], ["kept", "it couldn't be made to fit"]);
+  assert.equal(repo.git("show", `${d!.branch}:a.txt`), "from d");
+  assert.equal(readFileSync(join(repo.dir, "a.txt"), "utf8"), "from c\n");
+  assert.equal(worktrees(repo), 1);
+});
+
+test("a worktree can be put back to what it was cut from for a moment, and comes back with its work; a folder of yours never is", async () => {
+  const repo = newRepo("before", { "a.txt": "one\n" });
+  const a = await cut(repo, "aaaaaaaa-b");
+  writeFileSync(join(a!.path, "a.txt"), "changed\n");
+  writeFileSync(join(a!.path, "new.txt"), "n\n");
+  const seen = await asItWas(a!, async () => [readFileSync(join(a!.path, "a.txt"), "utf8"), existsSync(join(a!.path, "new.txt"))]);
+  assert.deepEqual(seen, ["one\n", false]);
+  assert.equal(readFileSync(join(a!.path, "a.txt"), "utf8"), "changed\n");
+  assert.equal(readFileSync(join(a!.path, "new.txt"), "utf8"), "n\n");
+  let ran = false;
+  assert.equal(await asItWas({ path: repo.dir, branch: "main", base: a!.base }, async () => (ran = true)), null);
+  assert.ok(!ran, "nothing is run in a folder that isn't a quest's own worktree");
+  assert.equal(repo.git("status", "--porcelain"), "");
+  const end = await closeQuestTree(a!, "A");
+  assert.deepEqual([end.state, end.files.sort()], ["merged", [join(repo.dir, "a.txt"), join(repo.dir, "new.txt")]]);
+});
+
+test("the same failure or a new one: what a failing run says failed, without what changes from run to run", () => {
+  const before = "Exit code 1\n✔ adds (1.2ms)\n✖ joins a room (30.5ms)\nℹ tests 2\nℹ pass 1\nℹ fail 1\n";
+  const sameAgain = "Exit code 1\n✔ adds (0.9ms)\n✔ a new test (2ms)\n\x1b[31m✖ joins a room (41.7ms)\x1b[0m\nℹ tests 3\nℹ pass 2\nℹ fail 1\n";
+  const oneMore = sameAgain.replace("ℹ fail 1", "✖ a new test (2ms)\nℹ fail 2");
+  assert.ok(failureLines(before).has("✖ joins a room"));
+  assert.ok(sameFailure(before, sameAgain), "more passing tests and other timings don't make it a new failure");
+  assert.ok(!sameFailure(before, oneMore), "a test that fails now and didn't before does");
+  assert.ok(!sameFailure("all good\n", sameAgain), "nothing failed before");
+  assert.ok(!sameFailure(before, "Exit code 2\n"), "a failure that names nothing can't be called the same");
 });
 
 test("a quest whose checks failed, or that was stopped, is kept on its branch and not merged", async () => {
@@ -366,6 +438,72 @@ test("two quests that change the same lines: the first lands, the second is kept
   assert.match(reports, new RegExp(`NOT merged back into the folder.*${kept.branch.replace("/", "\\/")}`));
   assert.equal(worktrees(web), 1);
   web.git("branch", "-D", kept.branch);
+});
+
+test("two quests that change the same lines: whoever comes second is sent back, with their own work in front of them, to make the two fit, and then lands", async () => {
+  const watch = watchTwoWriters();
+  const back: { who: string; messages: number; first: string }[] = [];
+  script = async (b) => {
+    const who = whoAsks(b), res = lastToolResults(b);
+    if (who === "Scribe" || who === "Artificer") {
+      const last = JSON.stringify(b.messages.at(-1).content);
+      if (isFirstTurn(b)) { await watch.asked(who); return { tools: [{ name: "write_file", input: { path: `${L}/app.txt`, content: `${who}'s v3\n` } }] }; }
+      if (/Outpost note: you finished this work/.test(last) && /conflict markers/.test(last)) {
+        back.push({ who, messages: b.messages.length, first: JSON.stringify(b.messages[0].content) });
+        return { tools: [{ name: "write_file", input: { path: `${L}/app.txt`, content: "both v3\n" } }] };
+      }
+      return { text: /both v3/.test(JSON.stringify(b.messages)) ? `${who} made the two fit.` : `${who} changed app.txt.` };
+    }
+    if (isFirstTurn(b)) return { tools: [{ name: "submit_plan", input: { plan: "both at once" } }] };
+    if (res.includes("approved the plan")) return { tools: [
+      { name: "dispatch", input: { adventurer: "scribe", brief: "change app.txt" } },
+      { name: "dispatch", input: { adventurer: "artificer", brief: "change app.txt" } },
+    ] };
+    return { text: "Both back." };
+  };
+  const r = await runExpedition("The same line twice, made to fit", { links: [link.name] }).finally(watch.done);
+  assert.equal(r.status, "done");
+  const ends = events.filter((e) => e.type === "quest_tree" && e.state !== "working");
+  assert.deepEqual(ends.map((e) => e.state), ["merged", "merged"]);
+  assert.equal(back.length, 1, "one of them went back, once");
+  assert.equal(back[0].who, ends[1].who);
+  assert.ok(back[0].messages >= 4, "its own transcript came with it");
+  assert.match(back[0].first, /change app\.txt/, "starting from the brief it was first given");
+  assert.ok(events.some((e) => e.type === "notice" && /meet other work in the same lines \(app\.txt\)/.test(e.text)));
+  assert.equal(readFileSync(join(web.dir, "app.txt"), "utf8"), "both v3\n");
+  const reports = api.seen.filter((s) => s.who === "Quartermaster").map((s) => lastToolResults(s.body)).join("\n");
+  assert.doesNotMatch(reports, /NOT merged back/);
+  assert.match(reports, new RegExp(`${ends[1].who} made the two fit\\.`));
+  assert.equal(worktrees(web), 1);
+  assert.equal(web.git("branch", "--list", "outpost/*"), "");
+  assert.deepEqual(folderLocksForTests.now(), { held: {}, waiting: 0 });
+});
+
+test("a check that was already failing before a quest's changes isn't held against it; one the quest broke still is", async () => {
+  // Fails whatever is done; says one thing more once Scribe.txt is there.
+  setLinkVerify(link.name, ["echo 'FAIL: the old test'; test -f Scribe.txt && echo 'FAIL: what the Scribe broke'; false"]);
+  const watch = watchTwoWriters();
+  script = twoWriters(L, watch);
+  web.git("add", "-A"); web.git("commit", "-qm", "as it stands"); // (Scribe.txt from an earlier test goes)
+  web.git("rm", "-q", "--ignore-unmatch", "Scribe.txt", "Artificer.txt"); web.git("commit", "-qm", "without the two files");
+  const r = await runExpedition("Two changes, one old failure", { links: [link.name] }).finally(watch.done);
+  assert.equal(r.status, "done");
+  const ends = Object.fromEntries(events.filter((e) => e.type === "quest_tree" && e.state !== "working").map((e) => [e.who, e.state]));
+  assert.deepEqual(ends, { Artificer: "merged", Scribe: "kept" });
+  assert.ok(events.some((e) => e.type === "notice" && e.who === "Artificer" && /⚠ check: .*already failing before these changes/.test(e.text)));
+  assert.ok(events.some((e) => e.type === "tool" && e.tool === "check" && /as it was before these changes/.test(e.input)));
+  const reports = api.seen.filter((s) => s.who === "Quartermaster").map((s) => lastToolResults(s.body)).join("\n");
+  assert.match(reports, /⚠ echo 'FAIL: the old test'[^\n]*\n  \(It fails, and it failed in the same way before these changes were made/);
+  assert.match(reports, /✗ echo 'FAIL: the old test'[^\n]*\n\(This command was already failing before these changes, but not in the same way/);
+  assert.equal(readFileSync(join(web.dir, "Artificer.txt"), "utf8"), "Artificer was here\n");
+  assert.ok(!existsSync(join(web.dir, "Scribe.txt")), "the one that added a failure stays on its branch");
+  // The Artificer wasn't sent back for a failure that wasn't its own; the Scribe was.
+  const sentBack = (who: string) => api.seen.filter((s) => s.who === who && /Outpost note: you finished this work/.test(JSON.stringify(s.body.messages.at(-1).content))).length;
+  assert.equal(sentBack("Artificer"), 0);
+  assert.ok(sentBack("Scribe") >= 1);
+  assert.equal(worktrees(web), 1);
+  web.git("branch", "-D", ...web.git("branch", "--list", "outpost/*", "--format=%(refname:short)").split("\n").filter(Boolean));
+  setLinkVerify(link.name, []);
 });
 
 // ---------- 3. Helpers ----------

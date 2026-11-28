@@ -22,7 +22,7 @@ import { currentExpeditionId, currentLedger, currentQuestId, currentReplyTo, cur
 import { autoLabel, isAutoChoice, parseChoice, profileTask, RequestSizer, routeId, type Decision, type Route } from "./routing.js";
 import { TaskRouter, Verification, autoMode, coolDown, gradeOf, lastRouteOf, logOutcome, noteOutcome, tierOf, type RouteStep, type RouteUse } from "./autoroute.js";
 import { OpJournal, journaled } from "./oplog.js";
-import { RunStore, resumeMessages, transcriptText } from "./runstore.js";
+import { RunStore, resumeMessages, transcriptText, SENT_BACK_NOTE } from "./runstore.js";
 import { compact, tokensOf } from "./compaction.js";
 import { spillOutput } from "./spill.js";
 import { filesWrittenBy } from "./checkpoints.js";
@@ -320,6 +320,12 @@ export type Usage = {
 // A run that failed part-way: the error carries what it had done and spent, so it's still logged.
 export type AgentFailure = Error & { partial?: AgentResult };
 
+// A crew member sent back to work it just finished carries that run's transcript with it, so it
+// goes on with everything it read and changed still in context instead of being briefed cold.
+// Whoever sends it keeps one of these for the work and hands it to each run: a run that finds
+// messages here starts from them, and every run leaves its own here when it ends.
+export type Carried = { messages?: Anthropic.MessageParam[] };
+
 export type AgentResult = {
   text: string;        // the character's final words: a report, or the Quartermaster's summary
   status: "done" | "refused" | "cut_off" | "out_of_turns" | "over_budget" | "stopped" | "error";
@@ -448,7 +454,8 @@ export async function runAgent(
   // plain: not a crew member at all (a plain chat with a model): no identity, memory, skills,
   // wiki or session history of its own; just what it's told here, and the tools it's handed.
   opts: { extraSystem?: string; depth?: number; source?: SessionSource; plain?: boolean;
-    leaf?: boolean } = {} // leaf: a helper sent by a quest (it keeps no notes about the project)
+    leaf?: boolean;      // a helper sent by a quest (it keeps no notes about the project)
+    carried?: Carried } = {} // its transcript, kept from one run to the next when it's sent back to the same work
 ): Promise<AgentResult> {
   const me = { who: spec.name, emoji: spec.emoji, depth: opts.depth ?? 0, questId: currentQuestId() };
   const startedAt = Date.now();
@@ -544,7 +551,10 @@ export async function runAgent(
   // from the task alone, as it always did (the journal still guards what was changed).
   const store = thread && journal ? new RunStore(thread, spec.id, runId, currentReplyTo()) : null;
   const restored = store?.restored ?? null;
-  const messages: Anthropic.MessageParam[] = restored ? resumeMessages(restored.messages, task) : [{ role: "user", content: task }];
+  // Sent back to work it finished (opts.carried): that run's transcript, then why it's back.
+  const prior = !restored && opts.carried?.messages?.length ? opts.carried.messages : null;
+  const messages: Anthropic.MessageParam[] = restored ? resumeMessages(restored.messages, task)
+    : prior ? resumeMessages(prior, task, SENT_BACK_NOTE, true) : [{ role: "user", content: task }];
   if (restored) {
     journal!.seedCounts(restored.ops);
     notice(`⏪ Picked up from the saved transcript of the run that broke off (${restored.messages.length} messages), so finished steps aren't done again.`);
@@ -562,6 +572,7 @@ export async function runAgent(
     // Every conversation lands in this agent's own session history, so the next one can build on it.
     const asked = requestText(task).replace(/^\(Sent directly by the user[^)]*\)\s*/, "");
     // (A plain chat has no crew member to keep it for: its conversation is its record.)
+    if (opts.carried) opts.carried.messages = messages;
     if (!opts.plain) result.session = recordSession(spec.id, { source: opts.source ?? "user", task: asked, result: result.text, status, messages });
     return result;
   };
@@ -813,7 +824,8 @@ export async function runAgent(
       let spentLive = 0;
       // Claude Code keeps its own conversation (and compacts it itself), so a restored transcript
       // goes in as words, ahead of the message that picked the task up again.
-      const before = restored ? `[Outpost note: this task broke off part-way and was picked up again. Its transcript as it stood is below: carry on from where it stopped, and don't redo steps that already finished.]\n\n${transcriptText(restored.messages)}\n\n[End of the restored transcript. What was said on picking it up again follows.]\n\n` : "";
+      const before = restored ? `[Outpost note: this task broke off part-way and was picked up again. Its transcript as it stood is below: carry on from where it stopped, and don't redo steps that already finished.]\n\n${transcriptText(restored.messages)}\n\n[End of the restored transcript. What was said on picking it up again follows.]\n\n`
+        : prior ? `[Outpost note: you finished this work and reported on it, and you're being sent back to it. Your own transcript of it is below, so you don't start over.]\n\n${transcriptText(prior)}\n\n[End of your transcript. Why you're back follows.]\n\n` : "";
       const ccTask: RequestContent = !before ? task : typeof task === "string" ? before + task : [{ type: "text", text: before }, ...task];
       saveRun();
       const r = await runClaudeCode({

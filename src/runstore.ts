@@ -90,17 +90,24 @@ export class RunStore {
 }
 
 const INTERRUPTED = "[Interrupted: this task broke off before a result for this call was recorded. If you still need it, make the call again: anything that already changed something is not done a second time.]";
+// What a run is told when it's sent back to work it finished a moment ago (a failing check, a merge
+// that met someone else's change, findings from a review): its own transcript is above.
+export const SENT_BACK_NOTE = "[Outpost note: you finished this work and reported on it, and you're being sent back to it. The messages above are your own transcript of it, " +
+  "so what you read and changed then is still in front of you: don't start over. Why you're back follows.]";
 export const RESTORED_NOTE = "[Outpost note: this task broke off part-way and was picked up again. The messages above are its transcript as it stood, restored. " +
   "Carry on from where it stopped: don't redo steps that already finished, and check anything you're unsure of before repeating it. What was said on picking it up again follows.]";
 
 // A saved transcript made ready to carry on: every tool call answered (one that was under way when
 // the run broke off gets a note in place of its result), then the new message on the end.
-export function resumeMessages(saved: Msg[], task: string | Anthropic.ContentBlockParam[]): Msg[] {
+// note: what the run is told before the new message (by default, that it broke off and was picked up).
+// finished: the transcript is of a run that ended, so its last reply is its report and stays.
+export function resumeMessages(saved: Msg[], task: string | Anthropic.ContentBlockParam[], note = RESTORED_NOTE, finished = false): Msg[] {
   const out: Msg[] = saved.slice();
   // A reply the run never got to act on (cut off mid-thought, with nothing called): dropped.
-  while (out.length > 1 && out.at(-1)!.role === "assistant" && !hasToolUse(out.at(-1)!)) out.pop();
+  const said = (m: Msg) => (typeof m.content === "string" ? !!m.content.trim() : m.content.length > 0);
+  while (out.length > 1 && out.at(-1)!.role === "assistant" && !hasToolUse(out.at(-1)!) && !(finished && said(out.at(-1)!))) out.pop();
   const last = out.at(-1)!;
-  const taskBlocks: Anthropic.ContentBlockParam[] = [{ type: "text", text: RESTORED_NOTE }, ...(typeof task === "string" ? [{ type: "text" as const, text: task }] : task)];
+  const taskBlocks: Anthropic.ContentBlockParam[] = [{ type: "text", text: note }, ...(typeof task === "string" ? [{ type: "text" as const, text: task }] : task)];
   if (last.role === "assistant") {
     const answers = (last.content as any[]).filter((b) => b?.type === "tool_use").map((b) => ({ type: "tool_result" as const, tool_use_id: String(b.id), content: INTERRUPTED, is_error: true }));
     out.push({ role: "user", content: [...answers, ...taskBlocks] });

@@ -1,7 +1,7 @@
 // The Quartermaster: plans expeditions, gets your OK on the plan, and dispatches adventurers.
 // Both the interactive camp (camp.ts) and the scheduler (watch.ts) run expeditions through here.
 
-import { crewSetup, runAgent, type AgentFailure, type AgentResult, type AgentSpec } from "./agent.js";
+import { crewSetup, runAgent, type AgentFailure, type AgentResult, type AgentSpec, type Carried } from "./agent.js";
 import { ROSTER } from "./roster.js";
 import { readFileFor, campMode, webSearch, webFetch, type Tool } from "./tools.js";
 import { CREW, findCrew } from "./crew.js";
@@ -26,7 +26,7 @@ import { FINDINGS_FORMAT, REVIEW_SCOPE } from "./review.js";
 import { tryGit, workspaceStatus } from "./repos.js";
 import { agentSettings, budgetUsd, fixAttempts, questLimit, reviewChangesOn } from "./settings.js";
 import { changedFiles, forgetFolder, noteLanded, sealSnapshots, snapshotBeforeShell, workingTree } from "./checkpoints.js";
-import { closeQuestTree, commitFolder, cutQuestTree, isGitTop, settle, wantFolders, type QuestTree, type TreeEnd } from "./questtrees.js";
+import { closeQuestTree, commitFolder, cutQuestTree, isGitTop, leaveMeeting, markersLeft, meetFolder, settle, wantFolders, type QuestTree, type TreeEnd } from "./questtrees.js";
 import { findLink, linkedDisplayPath, loadLinks } from "./links.js";
 import { agreeCommands, projectsHome, startProject } from "./newproject.js";
 import { allTurns, attachFolder, recordTurn, setPlanAside, threadFor } from "./threads.js";
@@ -55,27 +55,126 @@ export const rosterLines = () => Object.entries(ROSTER)
 // out: how many quests this run has out now. linked: folders this run linked itself (start_project),
 // kept with the conversation so its next turns have them too.
 type Expedition = { planApproved: boolean; job?: string; parked?: { text: string; ask: string }; thread?: string; project?: string; shown?: string;
-  board?: PlanBoard; reviewed?: boolean; unchecked?: Map<string, string[]>; out?: number; linked?: string[] };
+  board?: PlanBoard; reviewed?: boolean; unchecked?: Map<string, string[]>; out?: number; linked?: string[];
+  // What each plan step's {member} had in front of them when they finished it (their transcript),
+  // so a fix to that step goes back to whoever did it, with it (dispatch's "follows").
+  sessions?: Map<number, { who: string; name: string; carried: Carried }>;
+  widened?: boolean };  // a plan that was one long chain has been sent back once to be made wider
 
 // The plan that stands for a run, and where each of its steps is: how many quests are out for it
 // now, whether one has come back done, and how the last one that didn't ended. This is what makes
-// a step's "(after 1, 2)" hold: dispatch refuses a step while a step it waits for hasn't finished.
-type PlanBoard = { steps: PlanStepLine[]; out: Map<number, number>; done: Set<number>; ended: Map<number, string> };
+// a step's "(after 1, 2)" hold, without the Quartermaster having to be there for it: a dispatch
+// for a step whose earlier steps are out (or are themselves waiting) waits, and starts by itself
+// the moment they are back done (takeTurn). So every step that can be briefed goes out in one
+// turn, and none of them waits for a model to read a report and send the next.
+// waiting: dispatches for a step that are waiting for the steps it comes after.
+// unmerged: a step that came back done but whose changes aren't in the folder (kept on a branch): why.
+// reports: what each finished step reported, shortened: a step that waited for it gets it with its brief.
+// turned: whoever is waiting for the board to change.
+type PlanBoard = { steps: PlanStepLine[]; out: Map<number, number>; done: Set<number>; ended: Map<number, string>;
+  waiting: Map<number, number>; unmerged: Map<number, string>; reports: Map<number, { who: string; text: string }>; turned: Set<() => void> };
 // A plan stands (approved now, or held earlier and started now). A revised plan keeps as done the
 // steps that are in it unchanged (same number, same words) and had finished under the last one.
 function standPlan(exp: Expedition, steps: PlanStepLine[]) {
   const was = exp.board;
   const unchanged = (s: PlanStepLine) => was?.steps.find((o) => o.n === s.n)?.text === s.text;
-  exp.board = { steps, out: new Map(), done: new Set(steps.filter((s) => was?.done.has(s.n) && unchanged(s)).map((s) => s.n)), ended: new Map() };
+  const done = new Set(steps.filter((s) => was?.done.has(s.n) && unchanged(s)).map((s) => s.n));
+  exp.board = { steps, out: new Map(), done, ended: new Map(), waiting: new Map(), unmerged: new Map(),
+    reports: new Map([...(was?.reports ?? [])].filter(([n]) => done.has(n))), turned: new Set() };
 }
 // The steps this one waits for that haven't finished, each with where it stands.
-export function waitsOn(board: PlanBoard | undefined, n: number): { n: number; state: string }[] {
+// coming: it is out, or waiting its own turn, so it may yet come back done.
+export function waitsOn(board: (Pick<PlanBoard, "steps" | "out" | "done" | "ended"> & { waiting?: PlanBoard["waiting"] }) | undefined, n: number): { n: number; state: string; coming: boolean }[] {
   const step = board?.steps.find((s) => s.n === n);
   if (!board || !step?.after) return [];
   return step.after.filter((p) => board.out.get(p) || !board.done.has(p)).map((p) => ({
-    n: p, state: board.out.get(p) ? "still out" : board.ended.has(p) ? `came back without finishing: ${board.ended.get(p)}` : "not sent yet" }));
+    n: p, coming: !!(board.out.get(p) || board.waiting?.get(p)),
+    state: board.out.get(p) ? "still out" : board.waiting?.get(p) ? "waiting its own turn" : board.ended.has(p) ? `came back without finishing: ${board.ended.get(p)}` : "not sent yet" }));
 }
 const stepList = (held: { n: number; state: string }[]) => held.map((h) => `step ${h.n} (${h.state})`).join(held.length > 2 ? ", " : " and ");
+const stepNames = (ns: number[]) => (ns.length > 1 ? `steps ${ns.slice(0, -1).join(", ")} and ${ns[ns.length - 1]}` : `step ${ns[0]}`);
+
+// Long enough for every dispatch of one turn to have arrived (they start within a few
+// milliseconds of each other; through Claude Code, a little more): a step whose earlier step
+// isn't out or waiting by then wasn't sent with it.
+const stepSettle = () => Number(process.env.OUTPOST_STEP_SETTLE_MS ?? 1500);
+const boardTurned = (board: PlanBoard) => { for (const wake of [...board.turned]) wake(); };
+// The board changes, the run is stopped, or (ms given) that long passes: whichever is first.
+const boardTurns = (board: PlanBoard, signal?: AbortSignal, ms?: number) => new Promise<void>((ok) => {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const wake = () => { board.turned.delete(wake); signal?.removeEventListener("abort", wake); if (timer) clearTimeout(timer); ok(); };
+  board.turned.add(wake);
+  signal?.addEventListener("abort", wake, { once: true });
+  if (ms !== undefined) timer = setTimeout(wake, ms);
+});
+// A dispatch for step n takes its turn: at once when nothing holds it, otherwise when the steps it
+// comes after are back done. go: it is out from this moment (counted on the board in the same
+// breath, so a step waiting for it never sees it as neither out nor waiting), and waited names the
+// steps it waited for. Otherwise why it doesn't go: a step it waits for came back unfinished,
+// came back with its changes unmerged, or was never sent; or the run was stopped.
+// A step nothing holds goes in the tick it was dispatched in, like any dispatch (so a turn's
+// dispatches start together, in the order they were sent). true: it's out on the board.
+function goesNow(board: PlanBoard, n: number): boolean {
+  if (waitsOn(board, n).length) return false;
+  board.out.set(n, (board.out.get(n) ?? 0) + 1);
+  boardTurned(board);
+  return true;
+}
+async function takeTurn(board: PlanBoard, n: number, signal: AbortSignal | undefined, notice: (text: string) => void): Promise<{ go: true; waited: number[] } | { go: false; why: string }> {
+  const waited: number[] = [];
+  let looked = false, told = false;
+  const count = (by: number) => { board.waiting.set(n, (board.waiting.get(n) ?? 0) + by); boardTurned(board); };
+  try {
+    for (;;) {
+      const held = waitsOn(board, n);
+      // It waited, and a step it waited for is back but not in the folder: it would start without that work.
+      const apart = waited.filter((p) => !held.some((h) => h.n === p) && board.unmerged.has(p));
+      if (apart.length) {
+        return { go: false, why: `Not sent: step ${n} was waiting for ${stepNames(apart)}, which came back, but with changes that were NOT merged into the folder ` +
+          `(${apart.map((p) => board.unmerged.get(p)).join("; ")}), so step ${n} would have started without them. ` +
+          `Read ${apart.length > 1 ? "those reports" : "that report"}, get the work into the folder, then dispatch step ${n} again.` };
+      }
+      if (!held.length) {
+        board.out.set(n, (board.out.get(n) ?? 0) + 1);
+        boardTurned(board);
+        return { go: true, waited };
+      }
+      if (signal?.aborted) return { go: false, why: `Not sent: the ${w("expedition")} was stopped.` };
+      const idle = held.filter((h) => !h.coming);
+      if (idle.length && looked) {
+        const broke = idle.some((h) => h.state.startsWith("came back"));
+        notice(`⏸ Step ${n} isn't sent: it starts after ${stepList(held)}.`);
+        return { go: false, why: `Not sent: step ${n} of the plan starts after ${stepList(held)}. ` +
+          (broke ? `A step that came back without finishing has to be finished first (dispatch it again, with its step number), or the plan changed (submit_plan). `
+            : `Dispatch ${idle.length > 1 ? "those" : "that"} too, each with its step number. `) +
+          `Step ${n} can go out in the same turn as the steps it comes after: it waits, and starts by itself when they are back.` };
+      }
+      if (!looked) {
+        looked = true;
+        count(1);
+        for (const h of held) if (!waited.includes(h.n)) waited.push(h.n);
+        // Something isn't out or waiting yet: the rest of this turn's dispatches may still be arriving.
+        if (idle.length) { await boardTurns(board, signal, stepSettle()); continue; }
+      }
+      if (!told) { told = true; notice(`⏸ Step ${n} is ready, and starts by itself once ${stepNames(held.map((h) => h.n))} ${held.length > 1 ? "are" : "is"} back.`); }
+      await boardTurns(board, signal);
+    }
+  } finally {
+    if (looked) count(-1);
+  }
+}
+// What a step that waited is given with its brief: the reports of the steps it waited for, since
+// its brief was written before they came back.
+const REPORT_HAND_ON = 4000;
+function handOn(board: PlanBoard, waited: number[]): string {
+  const got = waited.filter((p) => board.reports.has(p));
+  if (!got.length) return "";
+  return `\n\n---\n(Added by the ${w("camp")}: this brief was written before ${stepNames(got)} of the plan finished, and it was held until ${got.length > 1 ? "they" : "it"} did. ` +
+    `${got.length > 1 ? "Their" : "Its"} changes are in the folder now. What ${got.length > 1 ? "they" : "it"} reported, to build on:)\n\n` +
+    got.map((p) => `### Step ${p} (${board.reports.get(p)!.who})\n${board.reports.get(p)!.text}`).join("\n\n");
+}
+const shortened = (text: string, keep: number) => (text.length > keep
+  ? text.slice(0, Math.floor(keep * 0.7)).trimEnd() + `\n[… ${text.length - keep} characters left out …]\n` + text.slice(-(keep - Math.floor(keep * 0.7))).trimStart() : text);
 
 // The answer that approves a plan but holds it for later (the plan card's "Approve, start later").
 export const START_LATER = "later";
@@ -83,6 +182,36 @@ export const START_LATER = "later";
 // takes that one's place: these approve (to start now, or later) and set the waiting one aside.
 export const REPLACE_START = "y+replace";
 export const REPLACE_LATER = "later+replace";
+
+// The longest run of steps in a plan that each wait for the one before: how many rounds the work
+// takes end to end, however many of the crew there are. (Only earlier steps count in "after", so
+// one pass in order is enough.)
+export function longestChain(steps: PlanStepLine[]): number[] {
+  const chain = new Map<number, number[]>();
+  let longest: number[] = [];
+  for (const s of steps) {
+    const before = (s.after ?? []).map((p) => chain.get(p) ?? []).reduce((a, b) => (b.length > a.length ? b : a), [] as number[]);
+    const mine = [...before, s.n];
+    chain.set(s.n, mine);
+    if (mine.length > longest.length) longest = mine;
+  }
+  return longest;
+}
+// Contracts, parts, joining them, the run-through and review, one round of fixes: five rounds is
+// as deep as a well-made plan gets. One deeper than that is sent back once, before the user sees it.
+const DEEP_PLAN = 6;
+const widenNote = (chain: number[], steps: number) =>
+  `Not shown to the user yet: this plan is a chain ${chain.length} steps long (${chain.join(" → ")}), so it takes ${chain.length} rounds end to end however many ${w("members")} there are` +
+  `${steps > chain.length ? "" : ", and only one of them ever works at a time"}. Make it wider before you submit it again:\n` +
+  "- Put what the other steps rely on (contracts, types, the folder layout, shared fixtures) in the first step, complete enough that no part needs another part's code.\n" +
+  "- Mark every part that needs only that as coming after that one step, so they all go out together. A part that needs a neighbour builds against the contract (a stub or a fake of it), and one joining step swaps in the real thing.\n" +
+  "- Fold small steps that the same person would do one after another into one step.\n" +
+  "- A review, a write-up or a screenshot goes beside the work that follows it: no building step comes after a review.\n" +
+  "If every one of those markers is real (each step needs what the one before it produces, not just its files to exist), submit the same plan again and it goes to the user as it is.";
+
+// What the Quartermaster is told about (after …) once a plan with such steps stands.
+const AFTER_NOTE = " Dispatch every step you can brief now, in this one turn, the steps marked (after …) too: such a step waits and starts by itself the moment those steps are back done, " +
+  "with their reports added to its brief, so nothing waits for you. (Only a step whose earlier steps weren't sent at all, or came back unfinished, is refused.)";
 
 // Nothing is dispatched until you've seen and approved the plan.
 // Scheduled jobs skip this: you approved the job itself when it was scheduled.
@@ -104,6 +233,13 @@ function makeSubmitPlan(exp: Expedition): Tool {
       const steps = planSteps(String(plan));
       // Once it stands, the plan goes out as its steps: the page keeps them as a list that fills in.
       const stands = () => { standPlan(exp, steps); if (steps.length >= 2) emit({ type: "plan", steps }); };
+      // The first plan of a run, when it is one long chain: sent back once to be made wider.
+      const chain = longestChain(steps);
+      if (!exp.widened && !exp.board && chain.length >= DEEP_PLAN) {
+        exp.widened = true;
+        emit({ type: "notice", who: CREW.quartermaster.name, emoji: CREW.quartermaster.emoji, depth: 0, text: `↔ ${CREW.quartermaster.name}'s plan was a chain ${chain.length} steps long, each waiting for the one before: asked for a wider one before showing it to you.` });
+        return widenNote(chain, steps.length);
+      }
       if (exp.planApproved && (campMode.unattended || !APPROVE_PLANS)) { stands(); return "Approved. Go ahead."; }
       let askId = "";
       // A plan from this conversation already waiting to start: the card asks if this one replaces it.
@@ -123,7 +259,7 @@ function makeSubmitPlan(exp: Expedition): Tool {
         exp.planApproved = true;
         stands();
         return "The user approved the plan. Go ahead and dispatch." + (steps.length >= 2 ? " Give each dispatch the number of the plan step it carries out (step), so the user can see the plan fill in." : "") +
-          (steps.some((s) => s.after) ? " A step marked (after …) is held until those steps' reports are back: a dispatch for it sent sooner is refused." : "");
+          (steps.some((s) => s.after) ? AFTER_NOTE : "");
       }
       exp.planApproved = false;
       if (answer.toLowerCase() === "n") return "The user stopped this plan. Don't dispatch; ask what they want instead.";
@@ -269,7 +405,9 @@ function makeDispatch(exp: Expedition): Tool {
         "this conversation, so the brief must be self-contained: the goal, all relevant context " +
         "and file paths (including wiki pages to read), constraints, and exactly what to return. " +
         "{Quests} that don't depend on each other can run at the same time: call dispatch several " +
-        "times in one turn and they set out together." +
+        "times in one turn and they set out together. A plan step marked (after …) can go out in " +
+        "that same turn: it waits, starts by itself once those steps are back done, and is given " +
+        "their reports with its brief." +
         (APPROVE_PLANS ? " Requires an approved plan (submit_plan) first." : "")) +
         "\n\nRoster:\n" + rosterLines(),
       input_schema: {
@@ -278,36 +416,43 @@ function makeDispatch(exp: Expedition): Tool {
           adventurer: { type: "string", enum: Object.keys(ROSTER) },
           brief: { type: "string" },
           step: { type: "integer", description: "The number of the plan step this " + w("quest") + " carries out (from the plan you submitted). The user watches the plan fill in step by step." },
+          follows: { type: "integer", description: "For a fix to work a plan step already did (review findings, something its report left open): that step's number. The same " + w("member") +
+            " goes back with everything they read and did on it still in front of them, so the brief only has to say what to fix. Send whoever did that step." },
         },
         required: ["adventurer", "brief"],
       },
     },
-    run: async ({ adventurer, brief, step }) => {
+    run: async ({ adventurer, brief, step, follows }) => {
       const spec = ROSTER[adventurer];
       if (!spec) return `No ${w("member")} named ${adventurer}.`;
       if (exp.parked) return "Blocked: the user approved the plan to start later, not now. Don't start any work; end your turn.";
       if (!exp.planApproved) return "Blocked: submit your plan with submit_plan and get the user's approval first.";
       const n = Number(step);
       const shownStep = Number.isInteger(n) && n > 0 && n < 100 ? n : undefined;
-      // A step of the plan that stands: it doesn't start while a step it waits for hasn't finished.
+      // A step of the plan that stands: it starts when the steps it comes after are back done.
       const board = exp.board;
       const onPlan = shownStep !== undefined && board?.steps.some((s) => s.n === shownStep) ? shownStep : undefined;
-      if (board && onPlan !== undefined) {
-        const held = waitsOn(board, onPlan);
-        if (held.length) {
-          emit({ type: "notice", who: CREW.quartermaster.name, emoji: CREW.quartermaster.emoji, depth: 0, text: `⏸ Step ${onPlan} isn't sent yet: it starts after ${stepList(held)}.` });
-          return `Not sent: step ${onPlan} of the plan starts after ${stepList(held)}, and ${held.length > 1 ? "those haven't" : "that hasn't"} finished. ` +
-            `Send what's missing first (each dispatch with its step number), wait for the reports, then dispatch step ${onPlan} again, with what they found in its brief. ` +
-            "If the plan no longer holds, submit the new one with submit_plan.";
-        }
-        board.out.set(onPlan, (board.out.get(onPlan) ?? 0) + 1); // out from here on, so a step sent in the same turn sees it
+      let task = String(brief);
+      if (board && onPlan !== undefined && !goesNow(board, onPlan)) {
+        const turn = await takeTurn(board, onPlan, currentSignal(), (text) => emit({ type: "notice", who: CREW.quartermaster.name, emoji: CREW.quartermaster.emoji, depth: 0, text }));
+        if (!turn.go) return turn.why;
+        task += handOn(board, turn.waited); // (it is out on the board from here on, so a step sent in the same turn sees it)
       }
       const ended = (how: string) => { if (board && onPlan !== undefined) { if (how === "done") board.done.add(onPlan); else board.ended.set(onPlan, how.replace(/_/g, " ")); } };
+      // A fix to a step's work goes back to whoever did it, with their own transcript of it.
+      const earlier = exp.sessions?.get(Number(follows));
+      const carried: Carried = earlier && earlier.who === spec.id ? earlier.carried : {};
+      if (earlier && earlier.who === spec.id) emit({ type: "notice", who: CREW.quartermaster.name, emoji: CREW.quartermaster.emoji, depth: 0, text: `↩ ${spec.name} picks step ${Number(follows)}'s work back up, with what they did then still in front of them.` });
       exp.out = (exp.out ?? 0) + 1;
       try {
-        const back = await sendQuest(exp, spec, String(brief), shownStep);
+        const back = await sendQuest(exp, spec, task, shownStep, undefined, carried);
+        if (shownStep !== undefined && carried.messages?.length) (exp.sessions ??= new Map()).set(shownStep, { who: spec.id, name: spec.name, carried });
         if (!back) { ended("stopped"); return `Not sent: the ${w("expedition")} was stopped.`; }
         ended(back.result.status);
+        if (board && onPlan !== undefined && back.result.status === "done") {
+          if (back.kept) board.unmerged.set(onPlan, back.kept); else board.unmerged.delete(onPlan);
+          board.reports.set(onPlan, { who: spec.name, text: shortened(back.text, REPORT_HAND_ON) });
+        }
         const { checks, text } = back;
         // Cap what stays in the Quartermaster's context: full transcripts are in sessions/ and the quest log.
         const REPORT_KEEP = 12_000;
@@ -320,7 +465,7 @@ function makeDispatch(exp: Expedition): Tool {
         throw err;
       } finally {
         exp.out = (exp.out ?? 1) - 1;
-        if (board && onPlan !== undefined) board.out.set(onPlan, (board.out.get(onPlan) ?? 1) - 1);
+        if (board && onPlan !== undefined) { board.out.set(onPlan, (board.out.get(onPlan) ?? 1) - 1); boardTurned(board); }
       }
     },
   };
@@ -398,7 +543,11 @@ function makeStartProject(exp: Expedition): Tool {
 // the sender's own (its worktree, if it has one), and its helpers share them among themselves.
 // null: the run was stopped while it waited, and nobody went.
 type QuestHome = Pick<Expedition, "job" | "unchecked" | "reviewed">;
-async function sendQuest(exp: QuestHome, asked: AgentSpec, brief: string, step?: number, sender?: Sender): Promise<{ result: AgentResult; checks: string; text: string } | null> {
+// carried: what this piece of work keeps between its runs (see Carried in agent.ts). Every run of
+// it starts from what the last one left: a send-back for a failed check or a merge, and a later
+// {quest} that follows this one (dispatch's "follows"), when the caller hands the same one in.
+// kept (in what comes back): why its changes aren't in the folder, when they aren't.
+async function sendQuest(exp: QuestHome, asked: AgentSpec, brief: string, step?: number, sender?: Sender, carried: Carried = {}): Promise<{ result: AgentResult; checks: string; text: string; kept?: string } | null> {
   const depth = sender ? currentDepth() + 1 : 1;
   const spec = sender ? leafOf(asked) : withHelpers(exp, asked);
   const lead = sender ? { who: sender.name, emoji: sender.emoji, depth: depth - 1, questId: sender.questId } : { who: CREW.quartermaster.name, emoji: CREW.quartermaster.emoji, depth: 0 };
@@ -439,12 +588,23 @@ async function sendQuest(exp: QuestHome, asked: AgentSpec, brief: string, step?:
     const me = { who: spec.name, emoji: spec.emoji, questId };
     const started = new Date();
     const trees: QuestTree[] = [];
+    const own: Record<string, Workspace> = {};
+    let kept = "";
     // Its worktrees come down however it ends: merged back, or kept on their branches.
-    const bringBack = async (keep?: string): Promise<string> => {
+    // meet: what to do when the merge conflicts (the worktree is still there then): it answers
+    // with the tree to bring back instead, or why the changes stay on their branch after all.
+    const bringBack = async (keep?: string, meet?: (tree: QuestTree, end: TreeEnd) => Promise<{ tree?: QuestTree; keep?: string }>): Promise<string> => {
       const notes: string[] = [];
       for (const tree of trees.splice(0)) {
-        const end = await closeQuestTree(tree, spec.name, { keep, signal, beforeLanding: async () => { await snapshotBeforeShell(tree.root, linkedDisplayPath); }, ...(ours(tree.link) ? { commit: briefLine(brief) } : {}) })
-          .catch((e: Error): TreeEnd => ({ link: tree.link, branch: tree.branch, state: "kept", reason: `it couldn't be brought back (${e.message})`, files: [], base: tree.base, left: tree.path }));
+        const close = (t: QuestTree, why: string | undefined, stay: boolean) =>
+          closeQuestTree(t, spec.name, { keep: why, stay, signal, beforeLanding: async () => { await snapshotBeforeShell(t.root, linkedDisplayPath); }, ...(ours(t.link) ? { commit: briefLine(brief) } : {}) })
+            .catch((e: Error): TreeEnd => ({ link: t.link, branch: t.branch, state: "kept", reason: `it couldn't be brought back (${e.message})`, files: [], base: t.base, left: t.path }));
+        let end = await close(tree, keep, !!meet && !keep);
+        if (end.open) {
+          const met = await meet!(tree, end).catch((e: Error): { tree?: QuestTree; keep?: string } => ({ keep: `${end.reason}; making it fit failed (${e.message})` }));
+          end = await close(met.tree ?? tree, met.tree && !met.keep ? undefined : met.keep || end.reason, false);
+        }
+        if (end.state === "kept") kept ||= end.reason ?? "kept on its branch";
         if (!end.left) forgetFolder(currentExpeditionId(), tree.path); // its files are in the folder now, or on the branch
         if (end.state === "merged") noteLanded(end.files, sender?.questId ?? questId);
         emit({ type: "quest_tree", ...me, link: tree.link, branch: tree.branch, state: end.state, ...(end.reason ? { reason: end.reason } : {}), ...(end.state === "merged" ? { files: end.files.length } : {}) });
@@ -467,7 +627,6 @@ async function sendQuest(exp: QuestHome, asked: AgentSpec, brief: string, step?:
       return notes.join("\n");
     };
     try {
-      const own: Record<string, Workspace> = {};
       for (const f of apart) {
         let tree: QuestTree | null;
         try {
@@ -484,22 +643,45 @@ async function sendQuest(exp: QuestHome, asked: AgentSpec, brief: string, step?:
         emit({ type: "quest_tree", ...me, link: f.name, branch: tree.branch, state: "working" });
       }
       for (const f of here) if (ours(f.name)) { const now = await workingTree(f.root).catch(() => ""); if (now) before.set(f.key, now); }
-      const back = await withQuest(questId, () => withWorkspaces(own, async () => {
+      let extraSystem: string | undefined;
+      // One run of this work and its checks, in its own folders. Each starts from what the last left (carried).
+      const go = (first: string) => withQuest(questId, () => withWorkspaces(own, () => questWithChecks(spec, questId,
+        (task) => runAgent(spec, task ?? first, { depth, source: "brief", extraSystem, leaf: !!sender, carried }),
+        (r, task, from) => logQuest("quest", spec.name, task ?? first, from, r, exp.job))), false, depth);
+      await withQuest(questId, () => withWorkspaces(own, async () => {
         const setup = trees.length ? await setUpWorkspaces(own, me) : "";
-        const extraSystem = [trees.length ? treeBrief(trees) : "", setup].filter(Boolean).join("\n\n") || undefined;
-        return questWithChecks(spec, questId,
-          (task) => runAgent(spec, task ?? brief, { depth, source: "brief", extraSystem, leaf: !!sender }),
-          (r, task, from) => logQuest("quest", spec.name, task ?? brief, from, r, exp.job));
+        extraSystem = [trees.length ? treeBrief(trees) : "", setup].filter(Boolean).join("\n\n") || undefined;
       }), false, depth);
+      const back = await go(brief);
       const status = back.result.status;
       const keep = status === "stopped" ? "it was stopped before it finished" : status === "error" ? "it ended with an error" : checksFailed(back.checks) ? "its checks failed" : undefined;
-      const landed = [await bringBack(keep), keep ? "" : await commitHere()].filter(Boolean).join("\n");
+      // Its changes meet other work in the same lines: the folder as it is now is merged into its
+      // worktree, and it goes back there once to make the two fit, with its own work still in mind.
+      const meet = async (tree: QuestTree, end: TreeEnd): Promise<{ tree?: QuestTree; keep?: string }> => {
+        const met = await meetFolder(tree, spec.name, signal);
+        if (!met) return { keep: "" };
+        if (!met.conflicts.length) return { tree: met.tree };
+        const undo = async (why: string) => { await leaveMeeting(tree, end.final!); return { keep: `${end.reason}; ${why}` }; };
+        if (signal?.aborted) return undo("the run was stopped before that was sorted out");
+        emit({ type: "notice", ...me, depth, text: `🔀 ${spec.name}'s changes to links/${tree.link} meet other work in the same lines (${met.conflicts.slice(0, 5).join(", ")}): sending ${spec.name} back to make them fit.` });
+        own[tree.link] = { ...own[tree.link], base: met.tree.base };
+        const again = await go(mergeBrief(tree.link, met.conflicts));
+        back.text += `\n\n(When ${spec.name}'s changes were merged back they met other work in the same lines, so ${spec.name} was sent back to make the two fit, and reported:)\n${again.text}`;
+        if (again.checks) back.checks = again.checks;
+        for (const u of again.unchecked) if (!back.unchecked.some((b) => b.link === u.link)) back.unchecked.push(u);
+        if (again.result.status !== "done") { own[tree.link] = { ...own[tree.link], base: tree.base }; return undo(`${spec.name} was sent back to make them fit and didn't finish (${again.result.status.replace(/_/g, " ")})`); }
+        const marked = markersLeft(met.tree, met.conflicts);
+        if (marked.length) { own[tree.link] = { ...own[tree.link], base: tree.base }; return undo(`${spec.name} was sent back to make them fit, and conflict markers are still in ${marked.slice(0, 5).join(", ")}`); }
+        if (checksFailed(again.checks)) return { tree: met.tree, keep: "its checks failed once it was merged with the other work" };
+        return { tree: met.tree };
+      };
+      const landed = [await bringBack(keep, keep ? undefined : meet), keep ? "" : await commitHere()].filter(Boolean).join("\n");
       if (landed) back.text += `\n\n${landed}`;
       emit({ type: "return", ...me, status });
       for (const u of back.unchecked) (exp.unchecked ??= new Map()).set(u.link, u.found);
       // A review counts when there was a change to review: the Warden, back with its report, after files changed.
       if (spec.id === "warden" && status === "done" && codeChanged().length) exp.reviewed = true;
-      return back;
+      return kept ? { ...back, kept } : back;
     } catch (err: any) {
       await bringBack("it failed before it finished").catch(() => "");
       logFailure("quest", spec.name, brief, started, err, exp.job);
@@ -519,12 +701,21 @@ const treeBrief = (trees: QuestTree[]) =>
   "- Work there as you would in the folder itself: same paths, same tools.\n" +
   "- You won't see the others' changes, and they won't see yours. Stay within what your brief gives you: files someone else is also changing can't be merged.\n" +
   `- Don't commit, switch branches or push. When you finish, the ${w("camp")} runs the checks in your worktree and merges your changes back into the folder.`;
+// What a {member} is told when it's sent back to its worktree to make its changes fit other work.
+const mergeBrief = (link: string, files: string[]) =>
+  `Your changes to links/${link} couldn't be merged back as they were: while you worked, other work landed in the folder that changed the same lines as yours. ` +
+  `The ${w("camp")} has merged the folder as it is now into your worktree. Everything that fitted is already merged in; these files have conflict markers (<<<<<<<, =======, >>>>>>>) where the two meet:\n` +
+  files.slice(0, 40).map((f) => `- links/${link}/${f}`).join("\n") + "\n\n" +
+  "- Open each one and make the two fit. The HEAD side of a marker is yours; the other side is what landed while you worked. Keep what both were for. Where they can't both stand, the other work stays as it is and yours adapts to it.\n" +
+  "- Leave no conflict markers behind, and change nothing outside what the merge needs.\n" +
+  `- Don't run git merge, commit, reset, checkout or stash: the merge is under way, and the ${w("camp")} concludes it when you finish. Only edit the files.\n` +
+  "- Then say in a line or two what you reconciled. The checks run again when you finish, and the result is merged back.";
 // What whoever sent the quest reads about where its changes are now.
 function treeReport(name: string, end: TreeEnd): string {
   if (end.state === "merged") return `(${name} worked in its own worktree of links/${end.link}. Its changes are merged back into the folder: ${end.files.length} file${end.files.length === 1 ? "" : "s"}, ${end.commit ? `committed there as ${end.commit.slice(0, 10)}` : "uncommitted, as usual"}.)`;
   if (end.state === "unchanged") return `(${name} worked in its own worktree of links/${end.link} and changed nothing there.)`;
   return `(${name} worked in its own worktree of links/${end.link}, and its changes were NOT merged back into the folder: ${end.reason}. They are kept on the branch ${end.branch} of that repository` +
-    `${end.left ? `, and its worktree is left at ${end.left}` : ""}. Nothing of them is in links/${end.link}. To bring them in: \`git diff ${end.base.slice(0, 12)} ${end.branch} | git apply --3way\` there, or send someone to redo that part on top of what's there now. Tell the user about the branch if it stays.)`;
+    `${end.left ? `, and its worktree is left at ${end.left}` : ""}. Nothing of them is in links/${end.link}. To bring them in: \`git diff ${end.base.slice(0, 12)} ${end.branch} | git apply --3way\` there, or send ${name} back to that step's work (dispatch with follows) to redo that part on top of what's there now. Tell the user about the branch if it stays.)`;
 }
 
 // Whether changes are reviewed before the report in this project: its own default if it set one, else the camp's.
@@ -539,7 +730,10 @@ export const REVIEW_RULE =
   "If this {expedition} changed files in a linked folder, then after the last {quest} that changed them and before your final summary, dispatch the Warden once to review the change. " +
   "Brief it with: what the user asked for, which files changed, and these two paragraphs word for word, so its findings come back in the form the user's page can show:\n\n" +
   `> ${REVIEW_SCOPE}\n>\n> ${FINDINGS_FORMAT.replace(/\n/g, "\n> ")}\n\n` +
-  "- If it finds something to fix, send one fix {quest} for those: every blocker, and a \"should\" finding only when it's small and in the files already changed. Then report. Don't review a second time.\n" +
+  "- The review holds nothing else up. Send it in the same turn as whatever else is left once the last change is in (running the whole thing, a screenshot, the write-up), not in a turn of its own, and never plan a building step as coming after it.\n" +
+  "- If it finds something to fix, send one fix {quest} for those: every blocker, and a \"should\" finding only when it's small and in the files already changed. " +
+  "Send it to whoever wrote that code, with follows set to their step, so they fix it with the work still in front of them; findings in different people's files go to each of them in the same turn. " +
+  "Then report. Don't review a second time, and don't send anyone only to check the fix: the folder's own checks run after it.\n" +
   "- If that fix {quest} comes back unfinished, don't send it again: report it as unfinished, with what's left.\n" +
   "- In your summary, say the change was reviewed and what came of it. Every finding that wasn't fixed (the other \"should\" and \"nit\" ones, any you judged wrong, anything left): end your summary with those in the same ```findings block, as they stand, so the user can decide.\n" +
   "- If it finds nothing, say in your summary that the change was reviewed and nothing was found.\n" +
@@ -712,15 +906,23 @@ How you work:
    (e.g. Scout researches before the Scribe writes about it; the Warden reviews a pull request or a finished change). Show the plan with submit_plan
    before your first dispatch, and follow the user's changes if they ask for any.
    When a step can only start once others have finished, begin it with "(after 1, 2)" naming them (e.g. "3. (after 1, 2) Scribe writes the summary"); a step that can start right away has no marker.
-   The {camp} holds you to those markers: a dispatch for a step is refused until the steps it comes after have reported back, so send those first.
+   The {camp} holds to those markers for you: a step dispatched before the steps it comes after are back waits, and starts by itself the moment they are, with their reports added to its brief.
    Mark a step (after …) only when it needs what that step produces, not to keep things in a tidy order: every marker makes the {crew} wait.
+   Plan wide, not deep. How long the work takes is set by the longest chain of (after …) steps, not by how many steps there are.
+   Aim for three rounds: what everything else relies on, then every part side by side, then one step that joins them and runs the whole thing.
+   A few larger steps beat many small ones (every step is a {member} starting cold), and a review, a write-up or a screenshot goes beside the work
+   that follows it: never mark a building step as coming after a review. A plan that is one long chain is sent back to you before the user sees it.
    Building something new with several parts (an app's renderer, engine and UI; a monorepo's packages): if no linked folder
    is in play, the plan says you'll start it as a project, and once it's approved you do, with start_project, before any dispatch.
    Then step 1 sets down the shared contracts in a file in the project: the folder layout, the types and interfaces between
    the parts, and which folders each part owns. The parts that rely only on those contracts are each "(after 1)" and go out
-   together in one turn, each brief naming the folders it owns and pointing at the contracts file. Once they're merged, one {quest} wires them together and runs the whole thing; only after that is it done.
+   together in one turn, each brief naming the folders it owns and pointing at the contracts file. Make the contracts complete enough that no part
+   needs another part's code: a part that uses a neighbour builds against the contract (a stub or a fake of it). Once they're merged, one {quest} wires them together and runs the whole thing; only after that is it done.
 4. Dispatch with excellent briefs. {Members} know nothing except what you write.
    Independent {quests} (research while the Artificer builds) go out together in one turn.
+   Send every plan step you can brief in that one turn, the ones marked (after …) too, briefed against the plan and the contracts rather than
+   against a report you haven't read: they wait their turn and start without you. Keep a step for a later turn only when its brief hangs on a
+   decision you have to make from an earlier report.
    {Members} sent together to change files in the same linked git repository each work in their own worktree (the {camp} sees to it),
    and their changes are merged back when they're done; two that change the same lines can't both be merged, so give each its own files.
    In a linked folder that isn't a git repository they take turns: the second starts when the first is back.
@@ -731,8 +933,12 @@ How you work:
    behavior), and the repo and revisions to compare, from the Artificer's report. They can check
    it with git (diff, log, show), but don't leave them to guess what's new.
 5. Review every report. If it's incomplete or wrong, dispatch again with a sharper brief.
+   A fix to work a step already did (review findings, something its report left open, changes of its that weren't merged) goes to the same
+   {member} with follows set to that step: they pick it up with what they read and did still in front of them, so the brief is only what to
+   fix. Send someone new with a full brief only when the work needs a different approach.
    A report may end with "Automatic checks": commands the user set or agreed to (or, in a project the {camp} started,
    ones it found there), run by the {camp} after the changes. A ✗ there means the work isn't done: send the {member} back with the output.
+   A ⚠ there is a check that was already failing before that {member} changed anything: it isn't theirs to fix and nobody is sent back for it. Tell the user it's failing.
    A report may say instead that no automatic checks ran in a folder: the {camp} tells the user
    so under your summary itself, so don't repeat it, and don't call that work checked.
    A test count, a passing typecheck or "it works" in a {member}'s own words is their claim, not a result. Call it checked only
@@ -942,7 +1148,7 @@ function heldPlanNote(plan: string, numbered: boolean, waits = false): string {
     `carry it out: dispatch its steps without submitting it again. Check first whether anything has changed since ` +
     `(files, branches, what's already done); only if a step no longer makes sense, submit a revised plan.` +
     (numbered ? " Give each dispatch the number of the plan step it carries out (step), so the user can see the plan fill in." : "") +
-    (numbered && waits ? " A step marked (after …) is held until those steps' reports are back: a dispatch for it sent sooner is refused." : "") +
+    (numbered && waits ? AFTER_NOTE : "") +
     `\n\n${plan}`;
 }
 
