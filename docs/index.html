@@ -262,6 +262,15 @@ a.brand { text-decoration: none; }
 [data-pack="pirate"] .mae-orb { --orb-navy: #2a1608; --orb-ochre: #d99a1c; --orb-line: #2a1608; --orb-glint: #160b04; }
 @media (prefers-color-scheme: dark) { :root[data-pack="pirate"]:not([data-theme="light"]) .mae-orb { --orb-ochre: #ffd060; --orb-line: #d6b98f; --orb-glint: #fff6e0; } }
 :root[data-pack="pirate"][data-theme="dark"] .mae-orb { --orb-ochre: #ffd060; --orb-line: #d6b98f; --orb-glint: #fff6e0; }
+[data-pack="winter"] .mae-orb { --orb-navy: #1d3f63; --orb-ochre: #9fd8ee; --orb-line: #24527c; --orb-glint: #0f2438; }
+@media (prefers-color-scheme: dark) { :root[data-pack="winter"]:not([data-theme="light"]) .mae-orb { --orb-ochre: #c9ecf8; --orb-line: #a7d2ee; --orb-glint: #f1fbff; } }
+:root[data-pack="winter"][data-theme="dark"] .mae-orb { --orb-ochre: #c9ecf8; --orb-line: #a7d2ee; --orb-glint: #f1fbff; }
+[data-pack="halloween"] .mae-orb { --orb-navy: #33194a; --orb-ochre: #f08a1c; --orb-line: #4a2a6b; --orb-glint: #1c0f29; }
+@media (prefers-color-scheme: dark) { :root[data-pack="halloween"]:not([data-theme="light"]) .mae-orb { --orb-ochre: #ff9f3f; --orb-line: #c8a5ec; --orb-glint: #fff1df; } }
+:root[data-pack="halloween"][data-theme="dark"] .mae-orb { --orb-ochre: #ff9f3f; --orb-line: #c8a5ec; --orb-glint: #fff1df; }
+[data-pack="newyear"] .mae-orb { --orb-navy: #171a33; --orb-ochre: #f1c84b; --orb-line: #6b5410; --orb-glint: #1a1506; }
+@media (prefers-color-scheme: dark) { :root[data-pack="newyear"]:not([data-theme="light"]) .mae-orb { --orb-ochre: #f8dc7a; --orb-line: #ead28a; --orb-glint: #fffbe6; } }
+:root[data-pack="newyear"][data-theme="dark"] .mae-orb { --orb-ochre: #f8dc7a; --orb-line: #ead28a; --orb-glint: #fffbe6; }
 @media (prefers-reduced-motion: reduce) { .mae-orb span, .mae-orb i { animation: none; } .orb-ripple { display: none; } }
 .top nav { display: flex; gap: 22px; font-size: 14px; font-weight: 600; flex-wrap: wrap; }
 .top nav a { color: var(--muted); text-decoration: none; padding-bottom: 2px; border-bottom: 2px solid transparent; }
@@ -1039,11 +1048,14 @@ footer .outpost-sub { font-size: 10px; }
           <li><button class="pick" type="button" data-pick-pack="studio" aria-pressed="false"><i aria-hidden="true">🎬</i><b>Studio</b><span>Director</span></button></li>
           <li><button class="pick" type="button" data-pick-pack="lab" aria-pressed="false"><i aria-hidden="true">🧪</i><b>Lab</b><span>Lab Lead</span></button></li>
           <li><button class="pick" type="button" data-pick-pack="pirate" aria-pressed="false"><i aria-hidden="true">🏴‍☠️</i><b>Pirate</b><span>Commodore</span></button></li>
+          <li><button class="pick" type="button" data-pick-pack="winter" aria-pressed="false"><i aria-hidden="true">🎅</i><b>Winter</b><span>Santa</span></button></li>
+          <li><button class="pick" type="button" data-pick-pack="halloween" aria-pressed="false"><i aria-hidden="true">🧛</i><b>Halloween</b><span>Count</span></button></li>
+          <li><button class="pick" type="button" data-pick-pack="newyear" aria-pressed="false"><i aria-hidden="true">🥂</i><b>New Year</b><span>Host</span></button></li>
           <li class="new"><i aria-hidden="true">✚</i><b>New pack…</b><span>your own names</span></li>
         </ul>
         <div class="packs-body">
           <p class="try-pack">Pick one and this page dresses for it: the <span data-word="crew">crew</span> above take its names, the orb its colours, and the page the colours it suggests. It's only this page, for now; the <span data-word="camp">camp</span>'s own pack is set in <span data-word="hq">mission control</span>.</p>
-          <p>A theme pack (Settings → Appearance) is kept by the camp, because it renames all six, for you and for them: Starship makes them a Commander, Navigator, Comms Officer, Engineer, Security Chief and Test Pilot, on a ship flying missions. Newsroom is an Editor and staff filing stories, Studio a Director and a film crew shooting scenes, Lab a Lab Lead and a team running experiments, Pirate a Commodore and a crew out on raids. Barnstorm, the plane game at the foot of the header's More menu, dresses to match: a starfighter against an empire's grey fleet, a kid on a bike throwing papers with the whole street after them, a star throwing stars, a mech dog with lasers for eyes, a pirate ship firing cannonballs. None of them fit? New pack… on the same page makes one of your own, with your names, icons and words for all six; it's kept in camp/packs.json, and it's there after a restart. Who they are and what they remember stays the same.</p>
+          <p>A theme pack (Settings → Appearance) is kept by the camp, because it renames all six, for you and for them: Starship makes them a Commander, Navigator, Comms Officer, Engineer, Security Chief and Test Pilot, on a ship flying missions. Newsroom is an Editor and staff filing stories, Studio a Director and a film crew shooting scenes, Lab a Lab Lead and a team running experiments, Pirate a Commodore and a crew out on raids. Three are for the holidays, and put their decoration on with them: Winter is Santa and a workshop making deliveries, Halloween a Count and a haunted manor playing tricks, New Year a Host and a party keeping resolutions. Barnstorm, the plane game at the foot of the header's More menu, dresses to match: a starfighter against an empire's grey fleet, a kid on a bike throwing papers with the whole street after them, a star throwing stars, a mech dog with lasers for eyes, a pirate ship firing cannonballs, a sleigh throwing snowballs at a yeti, a witch on a broom, a firework racing the clock to midnight. None of them fit? New pack… on the same page makes one of your own, with your names, icons and words for all six; it's kept in camp/packs.json, and it's there after a restart. Who they are and what they remember stays the same.</p>
         </div>
       </div>
       <p class="deco"><b>Decorations</b>, on the same page, are only for looks: snow in winter, bats at Halloween, confetti at New Year, with a string of lights under the top bar. They're off until you turn one on, and they change nothing the <span data-word="crew">crew</span> reads.</p>
@@ -1412,7 +1424,13 @@ footer .outpost-sub { font-size: 10px; }
     lab: { palette: 'moss', crew: ['Lab Lead 🧪', 'Field Researcher 🔬', 'Author 📓', 'Technician ⚙️', 'Peer Reviewer 🧐', 'Tinkerer ⚗️'],
       words: { crew: 'team', quest: 'experiment', quests: 'experiments', camp: 'lab', expedition: 'study', member: 'researcher', log: 'lab notebook', ready: 'The lab is open', close: 'lock up the lab', closing: 'Locking up the lab', back: 'is back at the bench', depart: 'gets to work', hq: 'the lab office' } },
     pirate: { palette: 'harbor', crew: ['Commodore 🏴‍☠️', 'Spyglass 🔭', 'Logkeeper 📜', 'Rigger 🪢', 'First Mate ⚓', 'Powder Monkey 🧨'],
-      words: { crew: 'crew', quest: 'raid', quests: 'raids', camp: 'ship', expedition: 'voyage', member: 'hand', log: "ship's log", ready: 'All hands aboard', close: 'drop anchor', closing: 'Dropping anchor', back: 'comes back aboard', depart: 'sets sail', hq: 'the quarterdeck' } }
+      words: { crew: 'crew', quest: 'raid', quests: 'raids', camp: 'ship', expedition: 'voyage', member: 'hand', log: "ship's log", ready: 'All hands aboard', close: 'drop anchor', closing: 'Dropping anchor', back: 'comes back aboard', depart: 'sets sail', hq: 'the quarterdeck' } },
+    winter: { palette: 'harbor', crew: ['Santa 🎅', 'Reindeer 🦌', 'List Keeper 📜', 'Toymaker 🧸', 'Nutcracker 💂', 'Sleigh Pilot 🛷'],
+      words: { crew: 'crew', quest: 'delivery', quests: 'deliveries', camp: 'workshop', expedition: 'sleigh ride', member: 'elf', log: 'nice list', ready: 'The workshop is humming', close: 'close the workshop', closing: 'Closing the workshop', back: 'returns to the workshop', depart: 'takes the sleigh', hq: 'the North Pole' } },
+    halloween: { palette: 'heather', crew: ['Count 🧛', 'Bat 🦇', 'Ghostwriter 👻', 'Mad Scientist 🧟', 'Gravekeeper 🪦', 'Black Cat 🐈‍⬛'],
+      words: { crew: 'crew', quest: 'trick', quests: 'tricks', camp: 'manor', expedition: 'haunting', member: 'ghoul', log: 'grimoire', ready: 'The manor is awake', close: 'lock the crypt', closing: 'Locking the crypt', back: 'creeps back to the manor', depart: 'slips into the night', hq: 'the tower' } },
+    newyear: { palette: 'ochre', crew: ['Host 🥂', 'Herald 📯', 'Toastmaster 🎤', 'Firework Maker 🎆', 'Timekeeper ⏳', 'Bell Ringer 🔔'],
+      words: { crew: 'crew', quest: 'resolution', quests: 'resolutions', camp: 'party', expedition: 'countdown', member: 'guest', log: 'year in review', ready: "The party's started", close: 'call it a night', closing: 'Calling it a night', back: 'comes back to the party', depart: 'heads out', hq: 'the ballroom' } }
   };
   var split = function (c) { var at = c.lastIndexOf(' '); return { name: c.slice(0, at), emoji: c.slice(at + 1) }; };
   // The pack the camp injected, if it did: its six crew in order and its thirteen words, anything missing from the Guild's.

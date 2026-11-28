@@ -166,7 +166,7 @@ test("the choice is kept in camp/settings.json, and going back to the Guild rest
 });
 
 test("packs say what the page needs: names for all six, the nouns, and a palette that exists", () => {
-  assert.deepEqual(PACKS.map((p) => p.id), ["guild", "starship", "newsroom", "studio", "lab", "pirate"]);
+  assert.deepEqual(PACKS.map((p) => p.id), ["guild", "starship", "newsroom", "studio", "lab", "pirate", "winter", "halloween", "newyear"]);
   for (const p of PACKS) {
     assert.deepEqual(Object.keys(p.crew), [...crew.BUILT_IN], p.id);
     for (const w of ["crew", "quest", "quests", "camp", "expedition"] as const) assert.ok(p.words[w], `${p.id} has a word for ${w}`);
@@ -243,7 +243,7 @@ const pirates = (names: Record<string, string | { name: string; short?: string[]
   ...PIRATES, ...more,
   crew: { ...PIRATES.crew, ...Object.fromEntries(Object.entries(names).map(([who, n]) => [who, { emoji: (PIRATES.crew as Record<string, { emoji: string }>)[who].emoji, ...(typeof n === "string" ? { name: n } : n) }])) },
 });
-const BUILT_IN_PACKS = ["guild", "starship", "newsroom", "studio", "lab", "pirate"];
+const BUILT_IN_PACKS = ["guild", "starship", "newsroom", "studio", "lab", "pirate", "winter", "halloween", "newyear"];
 const packsFile = () => JSON.parse(readFileSync(crew.PACKS_PATH, "utf8")) as { packs: any[]; retired?: Record<string, string[]> };
 // A camp with nobody added, no packs of its own, wearing the Guild's.
 function fresh(file?: unknown) {
@@ -470,7 +470,7 @@ test("the page reads the pack from /api/state and sets it with POST /api/pack", 
 
   const before = await state();
   assert.equal(before.pack, "guild");
-  assert.deepEqual(before.packs.map((p: any) => p.id), ["guild", "starship", "newsroom", "studio", "lab", "pirate"]);
+  assert.deepEqual(before.packs.map((p: any) => p.id), ["guild", "starship", "newsroom", "studio", "lab", "pirate", "winter", "halloween", "newyear"]);
   assert.equal(before.characters.find((c: any) => c.id === "scout").name, "Scout");
   const wizard = (s: any) => { const c = s.characters.find((c: any) => c.id === "wizard"); return [c.name, c.emoji, !!c.custom]; };
   // Someone added as the Wizard before the Test Pilot was one of the crew: the built-in takes their place.
@@ -543,7 +543,7 @@ test("POST /api/packs makes, changes and deletes a pack of your own, and it's st
   assert.deepEqual(await c.post("/api/packs", { action: "rename", id: "pirates" }), [400, { error: "Unknown action" }]);
   assert.deepEqual(await c.post("/api/packs", { action: "update", id: "starship", pack: PIRATES }).then(([code]) => code), 400);
   assert.deepEqual(await c.post("/api/packs", { action: "remove", id: "starship" }).then(([code]) => code), 404);
-  assert.equal((await c.state()).packs.length, 7);
+  assert.equal((await c.state()).packs.length, 10);
 
   // Put on like any pack: the crew bar's names, and the Test Pilot's too.
   assert.deepEqual(await c.post("/api/pack", { id: "pirates" }), [200, { ok: true, pack: "pirates" }]);

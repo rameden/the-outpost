@@ -337,6 +337,19 @@ test("Appearance has a theme pack row above the colours: it says the crew is ren
   delete document.documentElement.dataset.pack; delete document.documentElement.dataset.palette; localStorage.clear();
 });
 
+test("choosing a theme pack shows even after you've chosen colours: the pack's colours go on in their place", async () => {
+  const { PACKS } = await import("../../../src/packs.ts");
+  show("appearance", { ...camp(), pack: "guild", packs: PACKS } as CampState);
+  fireEvent.click(screen.getByRole("button", { name: "Moss" }));
+  expect(document.documentElement.dataset.palette).toBe("moss");
+  await act(async () => { fireEvent.click(screen.getByRole("button", { name: /Starship/ })); });
+  expect([document.documentElement.dataset.pack, document.documentElement.dataset.palette]).toEqual(["starship", "harbor"]);
+  expect(screen.getByRole("button", { name: "Harbor" }).getAttribute("aria-pressed")).toBe("true");
+  expect(screen.getByRole("button", { name: "Moss" }).getAttribute("aria-pressed")).toBe("false");
+  expect(screen.getByRole("group", { name: "Theme pack" }).closest(".set-row")?.textContent).toMatch(/puts its colours on \(choose others below whenever you like\)/);
+  delete document.documentElement.dataset.pack; delete document.documentElement.dataset.palette; localStorage.clear();
+});
+
 test("the theme pack row makes packs of your own: New pack… opens the dialog, yours have an edit button, and one that was left out says why", async () => {
   const { PACKS } = await import("../../../src/packs.ts");
   const pirates = {
@@ -350,7 +363,7 @@ test("the theme pack row makes packs of your own: New pack… opens the dialog, 
   const row = group.closest(".set-row")!;
   expect(row.textContent).toMatch(/You can make a pack of your own: it's kept in camp\/packs\.json, and it leaves the orb's colours as they are\./);
   // Yours sits after the camp's six, with the same kind of button and a pencil beside it; theirs have none.
-  expect([...group.querySelectorAll("button.look")].map((b) => b.textContent)).toEqual(["🧭Guild", "🚀Starship", "📰Newsroom", "🎬Studio", "🧪Lab", "🏴‍☠️Pirate", "🦜Pirates", "New pack…"]);
+  expect([...group.querySelectorAll("button.look")].map((b) => b.textContent)).toEqual(["🧭Guild", "🚀Starship", "📰Newsroom", "🎬Studio", "🧪Lab", "🏴‍☠️Pirate", "🎅Winter", "🧛Halloween", "🥂New Year", "🦜Pirates", "New pack…"]);
   expect(within(group).getAllByRole("button", { name: /^Edit the / }).map((b) => b.getAttribute("aria-label"))).toEqual(["Edit the Pirates pack"]);
   expect(screen.getByRole("button", { name: "Pirates" }).title).toBe("A ship and her hands. Captain, Lookout, Shipwright, Chronicler, Bosun, Sea Witch.");
   expect(row.querySelector(".pack-left-out")?.textContent).toBe(`The pack "mutiny" in camp/packs.json was left out. The Scout needs a name in this pack.`);

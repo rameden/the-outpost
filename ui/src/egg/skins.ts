@@ -10,11 +10,14 @@
 
 import type { QuoteKind } from "./gremlins.ts";
 import type { EnemyKind } from "./sortie.ts";
+import { halloween } from "./skins/halloween.ts";
 import { lab } from "./skins/lab.ts";
 import { newsroom } from "./skins/newsroom.ts";
+import { newyear } from "./skins/newyear.ts";
 import { pirate } from "./skins/pirate.ts";
 import { starship } from "./skins/starship.ts";
 import { studio } from "./skins/studio.ts";
+import { winter } from "./skins/winter.ts";
 
 export type Paint = Record<string, string>;
 export type Art = { rows: string[]; paint: Paint };
@@ -51,7 +54,7 @@ export function lookOf(skin: Skin, roll: number): Look {
   return { paint: skin.builder, crew: skin.crew, quotes: skin.quotes };
 }
 
-export const SKINS: Record<string, Skin> = { starship, newsroom, studio, lab, pirate };
+export const SKINS: Record<string, Skin> = { starship, newsroom, studio, lab, pirate, winter, halloween, newyear };
 
 // The skin a pack wears, or nothing for the plane.
 export const skinFor = (pack: string): Skin | null => (Object.hasOwn(SKINS, pack) ? SKINS[pack] : null);

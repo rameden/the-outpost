@@ -58,7 +58,7 @@ export type Pack = {
   crew: Record<PackCrewId, PackName>;   // what each of the six is called
   words: PackWords;
   place: string;                 // "You are the Scout of <place>."
-  palette?: string;              // the colours this pack suggests (your own choice of colours still wins)
+  palette?: string;              // the colours this pack puts on when you choose it (colours you choose afterwards win)
   orb?: boolean;                 // it recolours the orb (styles.css, under [data-pack="<id>"])
   custom?: boolean;              // one of yours (camp/packs.json): it can be changed and deleted, and never has orb colours
 };
@@ -187,9 +187,71 @@ export const PACKS: Pack[] = [
     palette: "harbor",
     orb: true,
   },
+  // The holiday packs. Each shares its id with a decoration (ui/src/seasons.ts), and choosing one
+  // in Settings puts that decoration on with it.
+  {
+    id: "winter",
+    name: "Winter",
+    about: "Santa's workshop at the North Pole.",
+    crew: {
+      quartermaster: { name: "Santa", emoji: "🎅" },
+      scout: { name: "Reindeer", emoji: "🦌" },
+      scribe: { name: "List Keeper", emoji: "📜", short: ["keeper"] },
+      artificer: { name: "Toymaker", emoji: "🧸" },
+      warden: { name: "Nutcracker", emoji: "💂" },
+      wizard: { name: "Sleigh Pilot", emoji: "🛷", short: ["pilot"] },
+    },
+    words: {
+      crew: "crew", quest: "delivery", quests: "deliveries", camp: "workshop", expedition: "sleigh ride",
+      member: "elf", log: "nice list", ready: "The workshop is humming", close: "close the workshop", closing: "Closing the workshop", back: "returns to the workshop", depart: "takes the sleigh", hq: "the North Pole",
+    },
+    get place() { return `the ${OUTPOST.name} workshop at the North Pole`; },
+    palette: "harbor",
+    orb: true,
+  },
+  {
+    id: "halloween",
+    name: "Halloween",
+    about: "A haunted manor and its residents.",
+    crew: {
+      quartermaster: { name: "Count", emoji: "🧛" },
+      scout: { name: "Bat", emoji: "🦇" },
+      scribe: { name: "Ghostwriter", emoji: "👻", short: ["ghost"] },
+      artificer: { name: "Mad Scientist", emoji: "🧟", short: ["scientist"] },
+      warden: { name: "Gravekeeper", emoji: "🪦" },
+      wizard: { name: "Black Cat", emoji: "🐈‍⬛", short: ["cat"] },
+    },
+    words: {
+      crew: "crew", quest: "trick", quests: "tricks", camp: "manor", expedition: "haunting",
+      member: "ghoul", log: "grimoire", ready: "The manor is awake", close: "lock the crypt", closing: "Locking the crypt", back: "creeps back to the manor", depart: "slips into the night", hq: "the tower",
+    },
+    get place() { return `the haunted manor of ${OUTPOST.name}`; },
+    palette: "heather",
+    orb: true,
+  },
+  {
+    id: "newyear",
+    name: "New Year",
+    about: "A New Year's Eve party, counting down.",
+    crew: {
+      quartermaster: { name: "Host", emoji: "🥂" },
+      scout: { name: "Herald", emoji: "📯" },
+      scribe: { name: "Toastmaster", emoji: "🎤", short: ["toast"] },
+      artificer: { name: "Firework Maker", emoji: "🎆", short: ["fireworks"] },
+      warden: { name: "Timekeeper", emoji: "⏳" },
+      wizard: { name: "Bell Ringer", emoji: "🔔", short: ["ringer"] },
+    },
+    words: {
+      crew: "crew", quest: "resolution", quests: "resolutions", camp: "party", expedition: "countdown",
+      member: "guest", log: "year in review", ready: "The party's started", close: "call it a night", closing: "Calling it a night", back: "comes back to the party", depart: "heads out", hq: "the ballroom",
+    },
+    get place() { return `the ${OUTPOST.name} New Year's Eve party`; },
+    palette: "ochre",
+    orb: true,
+  },
 ];
 
-// The six above, whatever has been joined on since.
+// The camp's own, above, whatever has been joined on since.
 const BUILT_IN_PACKS: readonly Pack[] = [...PACKS];
 export const isBuiltInPack = (id: unknown) => BUILT_IN_PACKS.some((p) => p.id === id);
 // Yours (camp/packs.json), after the camp's own. PACKS is the same array throughout, so everyone
