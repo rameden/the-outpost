@@ -28,3 +28,7 @@ export const DRONE = [
   "DOD...DOD",
   "DD.....DD",
 ];
+
+// A picture that's the same either side, from its left half: each row up to and including the
+// middle column. (The holiday looks are drawn head-on, so they all are.)
+export const mirror = (half: string[]): string[] => half.map((row) => row + [...row].reverse().slice(1).join(""));

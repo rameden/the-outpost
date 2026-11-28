@@ -111,8 +111,15 @@ export function wearPack(id: string | undefined, packs: { id: string; palette?: 
 // Choosing a pack yourself (Settings → Appearance) puts its colours on too: the colours you chose
 // before give way, or with them still on the page the pack would seem to do nothing. Choose
 // colours again afterwards and they hold, until the next pack you choose.
+// A holiday pack (it shares its id with a decoration) puts that decoration on as well, and takes it
+// off again when you leave for another pack. "Follow the calendar" is left as it is.
 export function choosePack(id: string, packs: { id: string; palette?: string }[] = []) {
   storeRemove(PALETTE_KEY);
+  const decor = seasonChoice();
+  if (decor !== "auto") {
+    if (isSeason(id) && packs.some((p) => p.id === id)) storeSet(SEASON_KEY, id);
+    else if (decor && decor === pack) storeSet(SEASON_KEY, "");
+  }
   fade(() => wearPack(id, packs));
 }
 function packKept() {
