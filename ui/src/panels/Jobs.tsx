@@ -6,7 +6,6 @@ import { Empty } from "../components/bits.tsx";
 import { ReadAloud } from "../components/ReadAloud.tsx";
 import { leadName, when } from "../utils/format.ts";
 import { Markdown } from "../components/Markdown.tsx";
-import type { CampState } from "../types/camp.ts";
 import { ask } from "../components/Confirm.tsx";
 import { complain } from "../components/StatusLine.tsx";
 import { JobForm } from "./JobForm.tsx";
@@ -14,7 +13,7 @@ import { BackgroundJobs } from "./BackgroundJobs.tsx";
 import { Triggers } from "./Triggers.tsx";
 
 import { w } from "../utils/words.ts";
-type Panel = { S: CampState; refresh: () => void };
+import type { Panel } from "./types.ts";
 
 export function Jobs({ S, refresh }: Panel) {
   const act = (name: string, action: string) => api("/api/jobs", { name, action }).then(refresh, (e) => complain(errorText(e)));

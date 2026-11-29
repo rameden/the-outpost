@@ -63,7 +63,7 @@
 .work-btn.left-out b { color: var(--faint); font-weight: 400; }
 .work-btn.left-out span { color: var(--faint); text-decoration: line-through; text-decoration-thickness: 1px; }
 
-/* Where to work (the + menu's panel, WorkIn.tsx): a card for each folder. Its head says whether the
+/* Where to work (the + menu's panel, WorkOptions.tsx): a card for each folder. Its head says whether the
    folder is used (a switch); under it, where in it the crew works, as radio rows. A choice made is
    a filled dot, never a coloured strip; focus is a solid 2px outline. A folder that's off is a
    dashed outline with one line saying so. */

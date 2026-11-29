@@ -4,11 +4,10 @@ import { api, errorText } from "../services/api.service.ts";
 import { CrewSkills } from "../components/CrewSkills.tsx";
 import { Empty, Icon } from "../components/bits.tsx";
 import { cx, leadName, stripFrontmatter } from "../utils/format.ts";
-import type { CampState } from "../types/camp.ts";
 import { complain } from "../components/StatusLine.tsx";
 
 import { w } from "../utils/words.ts";
-type Panel = { S: CampState; refresh: () => void };
+import type { Panel } from "./types.ts";
 
 export function Skills({ S, refresh }: Panel) {
   const act = (owner: string, name: string, action: "approve" | "reject") => api("/api/skills", { owner, name, action }).then(refresh, (e) => complain(errorText(e)));

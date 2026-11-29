@@ -9,7 +9,7 @@ import { ask } from "../components/Confirm.tsx";
 import { complain } from "../components/StatusLine.tsx";
 
 import { w, cap } from "../utils/words.ts";
-type Panel = { S: CampState; refresh: () => void };
+import type { Panel } from "./types.ts";
 
 export function Triggers({ S, refresh }: Panel) {
   const act = (name: string, action: string) => api("/api/triggers", { name, action }).then(refresh, (e) => complain(errorText(e)));

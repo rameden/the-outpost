@@ -10,12 +10,12 @@ import { SlackConnection } from "../components/Slack.tsx";
 import { api, errorText } from "../services/api.service.ts";
 import { Empty, Icon } from "../components/bits.tsx";
 import { cx } from "../utils/format.ts";
-import type { CampState, Link } from "../types/camp.ts";
+import type { Link } from "../types/camp.ts";
 import { ask } from "../components/Confirm.tsx";
 import { complain } from "../components/StatusLine.tsx";
 
 import { w, a as an } from "../utils/words.ts";
-type Panel = { S: CampState; refresh: () => void };
+import type { Panel } from "./types.ts";
 
 // Commands the camp runs by itself in a linked folder: checks after a quest changes files there,
 // or setup in each new worktree it creates for it.

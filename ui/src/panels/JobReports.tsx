@@ -7,11 +7,10 @@ import { ReadAloud } from "../components/ReadAloud.tsx";
 import { VoiceOn } from "../context/VoiceOn.tsx";
 import { cx } from "../utils/format.ts";
 import { Markdown } from "../components/Markdown.tsx";
-import type { CampState } from "../types/camp.ts";
 import { complain } from "../components/StatusLine.tsx";
 import { reportName } from "../utils/inbox.ts";
+import type { Panel } from "./types.ts";
 
-type Panel = { S: CampState; refresh: () => void };
 
 // Unread entries count on the badge in Settings' menu. Marking one as read keeps it here, quieter.
 export function Inbox({ S, refresh }: Panel) {
