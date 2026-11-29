@@ -5,11 +5,11 @@
 // worktrees and files its conversations have touched, its scheduled jobs, and every conversation
 // filed under it. Sending from here starts a new conversation in the project.
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { api, errorText } from "../api.ts";
 import { activityOf, type View } from "../feed/conversation.ts";
 import { useFeed, type FeedStore } from "../feed/store.ts";
-import { WorkspaceBox } from "../feed/Workspaces.tsx";
+import { MergedWork, WorkspaceBox } from "../feed/Workspaces.tsx";
 import { money, nameNow, plural, shortModel, spaced, when } from "../format.ts";
 import { Markdown } from "../markdown.tsx";
 import type { CampState, Conversation, History, Project, ProjectPageData, SendResult } from "../types.ts";
@@ -84,6 +84,9 @@ export function ProjectPage({ S, store, project, setView, refresh, patch, onEdit
   // Reloaded when anything about the project's conversations changes (a run ends, a note is saved).
   const stamp = `${list.length}:${list[0]?.updated ?? ""}:${list[0]?.status ?? ""}`;
   const [saves, setSaves] = useState(0);
+  // Worktrees whose pull request is merged: no "Pull request…" for those. There's no strip under a
+  // title here to offer "Remove the worktree", so the box keeps that one.
+  const mergedWork = useMemo(() => ({ paths: new Set((S.prs ?? []).filter((p) => p.state === "MERGED").map((p) => p.path)), strip: false }), [S.prs]);
   useEffect(() => {
     let current = true;
     api<ProjectPageData>(`/api/project?id=${encodeURIComponent(project.id)}`).then((p) => { if (current) setPage(p); }, () => { if (current) setPage(null); });
@@ -177,7 +180,7 @@ export function ProjectPage({ S, store, project, setView, refresh, patch, onEdit
       {page && page.workspaces.length > 0 && (
         <section>
           <div className="section-label">Worktrees and branches</div>
-          <div className="proj-box"><WorkspaceBox workspaces={page.workspaces} task={project.name} /></div>
+          <div className="proj-box"><MergedWork.Provider value={mergedWork}><WorkspaceBox workspaces={page.workspaces} task={project.name} /></MergedWork.Provider></div>
         </section>
       )}
 

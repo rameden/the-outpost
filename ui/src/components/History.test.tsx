@@ -320,6 +320,23 @@ test("a project's page: what the crew is told, what they've learned, usage, file
   expect(posts.find((p) => p.path === "/api/project/survey")!.body).toEqual({ id: "p1" });
 });
 
+test("a project's page stops offering a pull request for a worktree whose pull request is merged", async () => {
+  const ws = { link: "mi-web-app", path: "/code/web-camp/MP-544", branch: "MP-544-open-button", base: "abc123", created: true, changed: 0, commits: 3 };
+  const page = PAGE as { workspaces: object[] };
+  page.workspaces = [ws];
+  try {
+    const show = (prs: object[]) => render(<ProjectPage S={{ ...S, prs } as unknown as CampState} store={createFeedStore()} project={HISTORY.projects[1]}
+      setView={() => {}} refresh={() => {}} patch={() => {}} onEdit={() => {}} onDelete={() => {}} />);
+    const open = show([]);
+    await vi.waitFor(() => expect(screen.getByRole("button", { name: "Pull request…" })).toBeTruthy());
+    open.unmount();
+    show([{ path: ws.path, state: "MERGED", number: 12 }]);
+    await vi.waitFor(() => expect(screen.getByText(/pull request merged/)).toBeTruthy());
+    expect(screen.queryByRole("button", { name: /^Pull request/ })).toBeNull();
+    expect(screen.getByRole("button", { name: "Remove worktree" })).toBeTruthy(); // no strip here to offer it, so the box keeps it
+  } finally { page.workspaces = []; }
+});
+
 test("a conversation's view: its earlier runs from history, then its live ones, never twice", () => {
   const store = createFeedStore();
   const live = (id: string, thread: string | undefined, task: string) => store.apply(ev({ type: "expedition_start", id, task, source: thread ? "user" : "job", thread, expeditionId: id }));
