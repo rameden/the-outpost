@@ -52,7 +52,7 @@ Every `CAMP_` variable also answers to an `OUTPOST_` name: `OUTPOST_PORT` is `CA
 | `OUTPOSTS_DIR` | Where outposts other than the first are kept. `~/Outposts` unless set. |
 | `CAMP_NEW_TOKEN` | `=1` makes a new key for the outpost on its next start, signing every browser out. |
 | `CAMP_APPROVE_PLANS` | `=0` skips plan approval. |
-| `CAMP_SHELL_ENV_ALLOW` | Names of secrets to pass to the crew's commands on purpose, comma-separated (`GH_TOKEN,…`). Everything else that looks like a secret is left out. |
+| `CAMP_SHELL_ENV_ALLOW` | Names of secrets to pass to the crew's commands on purpose, comma-separated (`GH_TOKEN,…`). Everything else that looks like a secret is left out. An outpost that has chosen its GitHub account (the status menu) needs no `GH_TOKEN` here: `gh` and `git` in the crew's commands already go out as that account, and it wins over a `GH_TOKEN` you pass. |
 | `CAMP_LAN` | `=1` lets your other machines at home reach the outpost ([Remote access](remote-access.md)). |
 | `CAMP_HOST` · `CAMP_NAMES` | With `CAMP_LAN`: listen on one address instead of all of them; extra names the outpost answers to. |
 | `CAMP_PROXY_NAMES` | The names a proxy in front of the outpost, on the same machine, serves it under. The Tailscale and relay scripts set it. |

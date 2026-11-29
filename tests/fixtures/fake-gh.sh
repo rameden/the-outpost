@@ -7,10 +7,13 @@
 # where the login is the one whose token it was given (GH_TOKEN), else the active one.
 active=$(cat "$FAKE_GH_STATE" 2>/dev/null || echo "${FAKE_GH_ACCOUNTS%% *}")
 if [ "$1 $2" = "auth status" ]; then
+  # As the real one: given a token, that token's account is the one in use.
+  using="$active"
+  [ -n "$GH_TOKEN" ] && using="${GH_TOKEN#tok-}"
   printf '{"hosts":{"github.com":['
   sep=""
   for a in $FAKE_GH_ACCOUNTS; do
-    [ "$a" = "$active" ] && on=true || on=false
+    [ "$a" = "$using" ] && on=true || on=false
     printf '%s{"login":"%s","active":%s,"state":"success","host":"github.com"}' "$sep" "$a" "$on"
     sep=","
   done

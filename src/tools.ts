@@ -18,6 +18,7 @@ import { allowShellCommand, allowShellPattern, selfEditAllowed, shellSettings } 
 import { CREW } from "./crew.js";
 import { say, w } from "./words.js";
 import { childEnv, gitSafeEnv, sandboxAvailable, sandboxKind, sandboxed, type SandboxPlan } from "./sandbox.js";
+import { githubShellEnv } from "./github.js";
 import { allowedHosts, ensureProxy, proxyEnv, refusedSince } from "./netproxy.js";
 import { afterWrite, beforeWrite, noteRead, snapshotBeforeShell, snapshotFolderBeforeShell } from "./checkpoints.js";
 import { agentShell, shellNote, stopTree } from "./platform.js";
@@ -305,6 +306,15 @@ export async function runShell(command: string, signalOrOpts?: AbortSignal | She
   // Every command gets the camp's environment without its secrets (API keys, tokens: see childEnv
   // in sandbox.ts), sandboxed or not. The owner can let a name through with CAMP_SHELL_ENV_ALLOW.
   let env = childEnv(o.env);
+  // When this outpost has chosen a GitHub account, gh and git in the command go out as it, and
+  // still no token is in the environment: the camp's own gh is first on the PATH and fetches it
+  // for each gh it starts (githubShellEnv in github.ts). An outpost that never chose: no change.
+  try { env = githubShellEnv(env); }
+  catch (e: any) {
+    const why = `Not run: ${e.message}`;
+    o.onExit?.({ code: null, stdout: "", ended: why });
+    return why;
+  }
   // Sandboxed, with hosts you allow: through the camp's proxy (macOS; see netproxy.ts).
   if (o.sandbox && sandboxKind() === "seatbelt" && allowedHosts().length) {
     try { env = { ...env, ...proxyEnv(await ensureProxy()) }; } catch { /* no proxy: no network, as before */ }

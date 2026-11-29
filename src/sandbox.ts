@@ -92,6 +92,9 @@ export type SandboxPlan = {
 // names starting ANTHROPIC_, JIRA_ or CLAUDE_CODE_OAUTH, and any name ending _API_KEY, _TOKEN,
 // _SECRET, _PASSWORD or _CREDENTIALS. To let one through on purpose (GH_TOKEN for `gh`, say), name
 // it in CAMP_SHELL_ENV_ALLOW, comma-separated: CAMP_SHELL_ENV_ALLOW=GH_TOKEN,NPM_TOKEN
+// (An outpost that has chosen a GitHub account needs no GH_TOKEN for that: gh and git in the
+// crew's commands go out as it with no token in the environment, and it wins over a GH_TOKEN let
+// through here. See githubShellEnv in github.ts, which runShell adds on top of this.)
 const SECRET_ENV = /^(ANTHROPIC_|JIRA_|CLAUDE_CODE_OAUTH)|(_API_KEY|_TOKEN|_SECRET|_PASSWORD|_CREDENTIALS)$/i;
 export function childEnv(extra: Record<string, string | undefined> = {}): NodeJS.ProcessEnv {
   const keep = new Set((process.env.CAMP_SHELL_ENV_ALLOW ?? "").split(",").map((n) => n.trim()).filter(Boolean));

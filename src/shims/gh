@@ -1,0 +1,131 @@
+#!/bin/sh
+# gh, as this outpost's GitHub account, for the commands the crew runs.
+#
+# When an outpost has chosen an account, this folder is first on the PATH of every shell command
+# the camp starts for the crew, and the account is named in OUTPOST_GITHUB_LOGIN (githubShellEnv
+# in ../github.ts). The shell holds no token: each time gh is run there, this asks the real gh for
+# that account's token and gives it to that one gh process (GH_TOKEN), so `env` has nothing to
+# print. git comes here too: github.com's credential helper in that shell is this file.
+#
+# What isn't run here, because of what it would do:
+#   gh auth token       it would print the token into the conversation
+#   gh auth status -t   the same
+#   gh auth switch      it changes the account for the whole machine; choosing is the owner's
+# gh auth login, logout, refresh and setup-git are about the machine's sign-ins, not this
+# outpost's account, so they go to the real gh as they are.
+#
+# If the account is no longer signed in, nothing runs as another one: it's said, and this exits 4
+# (gh's own code for "sign in first").
+set +x # a shell that traces its commands would print the token where it's handed over
+
+me=$0
+login=${OUTPOST_GITHUB_LOGIN-}
+say() { printf '%s\n' "$*" >&2; }
+refuse() { say "$*"; exit 1; }
+
+case $login in
+  '' | -* | *[!A-Za-z0-9_-]*)
+    say "This shell doesn't say which GitHub account this outpost works as (OUTPOST_GITHUB_LOGIN), so nothing was sent to GitHub."
+    exit 4 ;;
+esac
+
+# ---------- Which command ----------
+# gh's own commands come first (`gh pr list`), but a flag may come before them and may take a
+# value, so when the first argument is a flag, `auth` anywhere counts.
+lead=""
+case ${1-} in -*) lead=1 ;; esac
+cmd=""; sub=""; words=""; in_auth=""
+for a in "$@"; do
+  case $a in -*) continue ;; esac
+  words=1
+  if [ -n "$in_auth" ]; then
+    case $a in login | logout | refresh | setup-git | status | switch | token | git-credential) sub=$a; break ;; esac
+    continue
+  fi
+  [ -n "$cmd" ] || cmd=$a
+  if [ "$a" = auth ] && { [ "$cmd" = auth ] || [ -n "$lead" ]; }; then cmd=auth; in_auth=1; fi
+done
+
+if [ "$cmd" = auth ]; then
+  case $sub in
+    token)
+      refuse "\`gh auth token\` isn't run here: it would print $login's GitHub token into the conversation. gh and git in this shell already work as $login, so there's nothing to copy." ;;
+    switch)
+      refuse "\`gh auth switch\` isn't run here: it changes the GitHub account for the whole machine, the owner's terminal and every other outpost with it. This outpost works as $login; the owner chooses another in the status menu." ;;
+    status)
+      for a in "$@"; do
+        case $a in
+          --show-token | --show-token=*) refuse "\`gh auth status --show-token\` isn't run here: it would print $login's GitHub token into the conversation. Without that flag it says who this shell works as." ;;
+          --*) ;;
+          -?*)
+            # Short flags may be run together (-at). -h takes the host, so what follows it isn't flags.
+            rest=${a#-}
+            while [ -n "$rest" ]; do
+              c=${rest%"${rest#?}"}; rest=${rest#?}
+              case $c in
+                h) break ;;
+                t) refuse "\`gh auth status -t\` isn't run here: it would print $login's GitHub token into the conversation. Without that flag it says who this shell works as." ;;
+              esac
+            done ;;
+        esac
+      done ;;
+  esac
+fi
+
+# ---------- The real gh ----------
+# The one the camp was pointed at (CAMP_GH), else the next gh on the PATH after this file.
+same() { [ "$1" = "$2" ] || [ "$1" -ef "$2" ] 2>/dev/null; }
+real=""
+name=${CAMP_GH:-gh}
+case $name in
+  */*)
+    if [ -x "$name" ] && ! same "$name" "$me"; then real=$name; fi ;;
+  *)
+    set -f; old=$IFS; IFS=:
+    for dir in $PATH; do
+      found=${dir:-.}/$name
+      if [ -f "$found" ] && [ -x "$found" ] && ! same "$found" "$me"; then real=$found; break; fi
+    done
+    IFS=$old; set +f ;;
+esac
+
+# Git asking for github.com's sign-in (`<this file> auth git-credential get`). When there's none
+# to give, git is told to stop there (quit) instead of trying another helper or asking at a
+# terminal, either of which could answer as another account.
+for_git=""
+if [ "$cmd" = auth ] && [ "$sub" = git-credential ]; then
+  for a in "$@"; do op=$a; done
+  if [ "$op" != get ]; then cat > /dev/null; exit 0; fi # store, erase: nothing is kept here
+  for_git=1
+fi
+stop() {
+  code=$1; shift
+  if [ -n "$for_git" ]; then cat > /dev/null; echo "quit=true"; fi
+  say "$*"
+  exit "$code"
+}
+
+[ -n "$real" ] || stop 127 "The GitHub CLI (gh) isn't installed, or isn't on this shell's PATH."
+
+# The machine's own sign-ins, and gh with nothing to do but print its help or version.
+if [ -z "$words" ]; then exec "$real" "$@"; fi
+if [ "$cmd" = auth ] && [ "$sub" != status ] && [ -z "$for_git" ]; then exec "$real" "$@"; fi
+
+# ---------- As the outpost's account ----------
+# gh hands the token over by login, whichever account it has active (and whatever GH_TOKEN this
+# shell was let have). It stays in this process and the gh it becomes: never an argument, a file
+# or anything printed.
+token=$( (unset GH_TOKEN GITHUB_TOKEN; "$real" auth token --hostname github.com --user "$login") 2>/dev/null)
+if [ -z "$token" ]; then
+  why=$( (unset GH_TOKEN GITHUB_TOKEN; "$real" auth token --hostname github.com --user "$login") 2>&1 >/dev/null | head -n 1 | cut -c1-200)
+  case $why in
+    '' | *'o oauth token'*)
+      stop 4 "$login is this outpost's GitHub account, but gh is no longer signed in to it, so nothing was sent to GitHub. Sign in again with \`gh auth login\`, or choose another account in the status menu. Both are the owner's to do: nothing here should go out as another account instead." ;;
+    *)
+      stop 4 "gh couldn't hand over $login's sign-in ($why), so nothing was sent to GitHub." ;;
+  esac
+fi
+unset GITHUB_TOKEN
+GH_TOKEN=$token
+export GH_TOKEN
+exec "$real" "$@"

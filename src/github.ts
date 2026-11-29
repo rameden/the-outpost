@@ -10,6 +10,10 @@
 // the camp's own environment, so a command the crew runs never sees it (see childEnv in
 // sandbox.ts, which leaves every *_TOKEN out besides).
 //
+// The crew's own shell goes by the same login without holding the token either: a `gh` of the
+// camp's is first on its PATH (src/shims/gh) and fetches the token for each gh it starts, and git
+// in that shell asks that same file for github.com's sign-in. See githubShellEnv below.
+//
 // An outpost that has never chosen goes by whatever account gh has active, as it always did.
 // If the login it chose is no longer signed in, nothing falls back to another account: gh calls,
 // pushes and pull requests are refused, and say why.
@@ -17,6 +21,9 @@
 // Only you choose it (from the page, which needs this launch's key). No agent has a tool for it.
 
 import { execFile } from "node:child_process";
+import { accessSync, chmodSync, constants } from "node:fs";
+import { delimiter, dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import { githubLogin, setGithubLogin } from "./settings.js";
 
 const HOST = "github.com";
@@ -95,7 +102,11 @@ export const githubEnv = async (signal?: AbortSignal): Promise<NodeJS.ProcessEnv
 export async function githubGitEnv(signal?: AbortSignal): Promise<NodeJS.ProcessEnv> {
   const { env, login } = await asAccount(signal);
   if (!login) return env;
-  const quoted = `'${ghPath().replace(/'/g, `'\\''`)}'`;
+  return gitAsksGh(env, ghPath());
+}
+// Those settings, added to `env`: github.com's sign-in comes from `program auth git-credential`.
+function gitAsksGh(env: NodeJS.ProcessEnv, program: string): NodeJS.ProcessEnv {
+  const quoted = `'${program.replace(/'/g, `'\\''`)}'`;
   const pairs: [string, string][] = [
     [`credential.https://${HOST}.helper`, ""], // forget the helpers set up elsewhere (yours may answer as another account)
     [`credential.https://${HOST}.helper`, `!${quoted} auth git-credential`],
@@ -106,6 +117,48 @@ export async function githubGitEnv(signal?: AbortSignal): Promise<NodeJS.Process
   for (const [key, value] of pairs) { env[`GIT_CONFIG_KEY_${n}`] = key; env[`GIT_CONFIG_VALUE_${n}`] = value; n++; }
   env.GIT_CONFIG_COUNT = String(n);
   return env;
+}
+
+// ---------- In the crew's own shell ----------
+// A command the crew runs (the bash tool, a job's script, a check, a setup command: everything
+// that goes through runShell in tools.ts) starts gh and git itself, so the camp can't hand the
+// token to one child process as it does above. It mustn't put it in the shell's environment
+// either: any command there, and so any tool result, could print it.
+//
+// So the shell gets no token. It gets a folder first on its PATH holding the camp's own `gh`
+// (src/shims/gh), and the login in OUTPOST_GITHUB_LOGIN. That gh asks the real one for the login's
+// token each time it's run and becomes the real gh with it, for that one process. git gets the
+// same settings as a push of the camp's own, with that file as github.com's credential helper.
+// It refuses `gh auth token` and `gh auth status --show-token` (they'd print the token) and
+// `gh auth switch` (it changes the machine's account), and when the login is signed out it says
+// so and stops git there too, so nothing goes out as another account.
+//
+// This is for the ordinary case: gh and git run as the outpost's account, and nothing prints the
+// token by accident. It isn't a wall. A command that calls the real gh by its full path can still
+// ask it for any signed-in account's token, as it could before any of this; only the sandbox,
+// where gh can't read its sign-ins at all, stops that.
+//
+// An outpost that never chose gets `env` back untouched. So does Windows, where the crew's shell
+// has no /bin/sh to run the file with: there it goes by gh's active account, as before.
+const SHELL_GH = join(resolve(dirname(fileURLToPath(import.meta.url)), ".."), "src", "shims", "gh"); // the same file from src/ and from dist/
+let shellGhChecked = false;
+function shellGh(): string {
+  if (shellGhChecked) return SHELL_GH;
+  try { accessSync(SHELL_GH, constants.X_OK); }
+  catch {
+    // Copied without its mode (a zip, some file shares): the shell would walk past it to the real gh.
+    try { chmodSync(SHELL_GH, 0o755); accessSync(SHELL_GH, constants.X_OK); }
+    catch { throw new Error(`this outpost works as a GitHub account of its own, and the file that makes gh and git here use it (${SHELL_GH}) is missing or can't be run. Without it they'd go out as the machine's account instead.`); }
+  }
+  shellGhChecked = true;
+  return SHELL_GH;
+}
+export function githubShellEnv(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+  const login = githubLogin();
+  if (!login || process.platform === "win32") return env;
+  const program = shellGh();
+  const path = env.PATH || "/usr/local/bin:/usr/bin:/bin";
+  return gitAsksGh({ ...env, OUTPOST_GITHUB_LOGIN: login, PATH: `${dirname(program)}${delimiter}${path}` }, program);
 }
 
 // A check on a pull request, as gh or GitHub's API describes it: did it fail, and is it still going?
