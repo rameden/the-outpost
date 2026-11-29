@@ -6,13 +6,19 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { FIXTURE, formatRoutes, readRoutes, sortRoutes, type Route } from "../scripts/route-inventory.ts";
+import { join } from "node:path";
+import { FIXTURE, ROOT, extractRoutes, formatRoutes, readRoutes, sortRoutes, type Route } from "../scripts/route-inventory.ts";
 
 const fixture = JSON.parse(readFileSync(FIXTURE, "utf8")) as Route[];
 const actual: Route[] = readRoutes(); // after the rewrite: the route table, described as Routes
 
 test("the routes the server answers are the ones on the list", () => {
   assert.deepEqual(sortRoutes(actual), fixture, "regenerate with `npx tsx scripts/route-inventory.ts --write` only if the change is meant");
+});
+
+test("a checkout with Windows line ends reads the same routes", () => {
+  const crlf = (file: string) => readFileSync(join(ROOT, "src", file), "utf8").replace(/\r?\n/g, "\r\n");
+  assert.deepEqual(sortRoutes(extractRoutes(crlf("server.ts"), crlf)), fixture);
 });
 
 test("the list is in order, one route to a line, with nothing twice", () => {

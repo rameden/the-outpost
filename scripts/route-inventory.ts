@@ -79,7 +79,8 @@ function condition(line: string, from: number): { cond: string; end: number } {
 }
 
 export function extractRoutes(server: string, read: (file: string) => string = readSrc): Route[] {
-  const lines = server.split("\n");
+  // A Windows checkout may hold the file with CRLF line ends: read here as LF, whoever passes it in.
+  const lines = server.replace(/\r\n/g, "\n").split("\n");
   const start = lines.findIndex((l) => /^const server = http\.createServer\(async \(req, res\) => \{$/.test(l));
   if (start < 0) throw new Error("route-inventory: no http.createServer handler in server.ts");
   const end = lines.findIndex((l, i) => i > start && l === "});");
