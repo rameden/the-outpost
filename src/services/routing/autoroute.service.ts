@@ -1,4 +1,4 @@
-// The real-world side of Auto (routing.ts holds the decisions): which routes this camp can run,
+// The real-world side of Auto (routing.service.ts holds the decisions): which routes this camp can run,
 // from the model registry and what's connected; their prices, credentials and cooldowns; what's
 // been observed of each; the routing log; and the comparison of Auto with fixed models.
 //
@@ -20,7 +20,7 @@ import type { ModelInfo } from "../../providers/models.provider.js";
 
 export const ROUTING_LOG = "camp/routing.jsonl";
 export const EVIDENCE_PATH = "camp/routing-evidence.json";
-const MAX_OUTPUT = 32_000; // what the agent loop asks a Claude model for (agent.ts MAX_TOKENS)
+const MAX_OUTPUT = 32_000; // what the agent loop asks a Claude model for (agent.service.ts MAX_TOKENS)
 
 // ---------- Routes from the registry ----------
 // The tier a model you picked yourself would have as a route (null: not one Auto knows how to place).

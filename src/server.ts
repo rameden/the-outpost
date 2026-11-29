@@ -137,7 +137,7 @@ const TOKEN = campToken();
 // ends up in the browser's history, the address bar, or a bookmark, and after the first time
 // http://localhost:<port>/ opens by itself. (A cookie would have been simpler, but browsers send
 // a cookie to every port on a host: any other local server you opened would be handed it.)
-// Who can reach it: this machine only, or (CAMP_LAN=1) your other machines at home too. See access.ts.
+// Who can reach it: this machine only, or (CAMP_LAN=1) your other machines at home too. See access.service.ts.
 const ACCESS = accessFrom(process.env, hostname(), networkInterfaces());
 const signInCodes = new Map<string, number>(); // code → when it lapses (Infinity: when it's used, or the camp stops)
 // lasts: how long the code is good for, in minutes. The ones the camp's own terminal prints keep
@@ -153,7 +153,7 @@ const linkAt = (origin: string, code: string) => `${origin}#k=${code}`;
 const HERE = `http://localhost:${PORT}/`;
 // The address to use from another machine (LAN mode): the first name this machine goes by.
 const fromElsewhere = () => (ACCESS.names.length ? addressOf(ACCESS.names[0], PORT) : null);
-// The code goes in what this prints only for a terminal or the star chart (signin-print.ts): in a
+// The code goes in what this prints only for a terminal or the star chart (signin-print.service.ts): in a
 // log file it would sit in plain text. The mark is this process's alone, not its children's.
 const PRINT_CODES = printsSignInLink();
 delete process.env[SIGN_IN_LINK_ENV];
@@ -163,7 +163,7 @@ function newSignInLink(): string {
   const code = newSignInCode();
   return linkAt(HERE, code) + (fromElsewhere() ? `\n   From another machine: ${linkAt(fromElsewhere()!, code)}` : "");
 }
-const STYLE_NONCE = randomBytes(18).toString("base64url"); // for the terminal pane's style rules (see ui-files.ts)
+const STYLE_NONCE = randomBytes(18).toString("base64url"); // for the terminal pane's style rules (see ui-files.service.ts)
 const BOOT_ID = randomBytes(6).toString("hex");
 const MAX_BODY = 1_000_000;
 const MAX_UPLOAD_BODY = 36_000_000; // one file per request: ~25 MB once base64-encoded
@@ -217,12 +217,12 @@ const startedPlans = new Set<string>();
 // said: a message's words in full, and retext: change them while it waits (null if they can't be).
 type Work = { id: string; label: string; run: (signal: AbortSignal, id: string, steering: Steering) => Promise<unknown>; controller?: AbortController; steering: Steering;
   task?: string; after?: string; held?: string; said?: string; retext?: (said: string) => string | null;
-  thread?: string; // the conversation it's a turn of, when it's one a goal could be set on (goals.ts)
+  thread?: string; // the conversation it's a turn of, when it's one a goal could be set on (goals.service.ts)
   request?: SentRequest }; // a message sent from the page, as asked: what's kept on disk to start it after a restart
 const queue: Work[] = [];
 const running = new Map<string, Work>();
 
-// The queue is kept on disk (queuefile.ts), with the runs that are going, so a restart loses
+// The queue is kept on disk (queuefile.store.ts), with the runs that are going, so a restart loses
 // nothing that was waiting. Written on every change: not before what was kept has been brought
 // back (restoreQueue), and not once the camp is closing, when what's left is what the next start picks up.
 let queueKept = false;
@@ -235,7 +235,7 @@ function keepQueue() {
 }
 
 // Something failed where nobody is waiting for an answer (a timer, a poll, work off the queue):
-// said in the terminal as before, and put on file so it's still there tomorrow (errlog.ts).
+// said in the terminal as before, and put on file so it's still there tomorrow (errlog.store.ts).
 function failed(what: string, e: any, extra: Record<string, unknown> = {}) {
   console.error(`💥 ${what}: ${e?.message ?? e}`);
   logError("server", e, { what, ...extra });
@@ -256,7 +256,7 @@ function endOf(id: string): number | undefined {
   for (const q of allQuests()) if (q.expedition === id) end = Math.max(end, Date.parse(q.time) + (q.seconds || 0) * 1000 || 0);
   return end || undefined;
 }
-// The run a signal recorded here is about (signals.ts): its conversation and project and, where
+// The run a signal recorded here is about (signals.store.ts): its conversation and project and, where
 // its label says, who it was with.
 const aboutWork = (w: Work) => ({
   expedition: w.id,
@@ -277,7 +277,7 @@ function enqueue(work: Omit<Work, "id" | "steering">): Work {
 }
 
 // While your plan's usage limit is used up, nothing new starts; the queue picks up at the reset.
-// The same while everything is paused (camp/PAUSE, pause.ts): what's queued, chained or sent
+// The same while everything is paused (camp/PAUSE, pause.store.ts): what's queued, chained or sent
 // meanwhile waits here, what's running runs on, and it all starts when you resume.
 let resumeTimer: NodeJS.Timeout | null = null;
 function drain() {
@@ -307,7 +307,7 @@ function drain() {
   emit({ type: "changed", what: "queue" });
 }
 
-// A chained request waits for the run it follows (chains.ts).
+// A chained request waits for the run it follows (chains.service.ts).
 const inFlight = (id: string) => running.has(id) || queue.some((q) => q.id === id);
 const ready = (w: Work) => chainReady(w, inFlight);
 
@@ -370,7 +370,7 @@ function sentWork(r: SentRequest, built?: { content: RequestContent; attached: A
 
 // What was waiting when the camp last went down goes back on the queue, as it was: the same ids,
 // the same order, what was attached. What waited behind a run the restart cut off is held until
-// that run is resumed (or you start it anyway); the rest carries on by itself (queuefile.ts).
+// that run is resumed (or you start it anyway); the rest carries on by itself (queuefile.store.ts).
 function restoreQueue() {
   if (closing) return;
   const saved = loadQueue();
@@ -464,10 +464,10 @@ setInterval(tidyUploads, 24 * 3_600_000).unref();
 // The feed file is trimmed at start-up; a camp that stays up for weeks checks now and then too.
 setInterval(() => { trimFeed(); }, 6 * 3_600_000).unref();
 
-// Conversations moved here from another outpost on this machine are taken in now and on a slow poll (handover.ts).
+// Conversations moved here from another outpost on this machine are taken in now and on a slow poll (handover.service.ts).
 startHandOvers();
 
-// ---------- Triggers: work that starts when an issue or ticket arrives (triggers.ts) ----------
+// ---------- Triggers: work that starts when an issue or ticket arrives (triggers.service.ts) ----------
 // Each new item starts an ordinary expedition, filed under the trigger's project, whose plan
 // waits for your OK like any other.
 async function startFromTrigger(t: Trigger, item: TriggerItem) {
@@ -494,7 +494,7 @@ async function startFromTrigger(t: Trigger, item: TriggerItem) {
   fileConversation(w.id, project.id);
 }
 
-// Something new on one of your pull requests (pulls.ts). Feedback carries on the conversation
+// Something new on one of your pull requests (pulls.service.ts). Feedback carries on the conversation
 // that did the work, so the crew has what was done and why in front of it; with no such
 // conversation it starts one. New commits to describe go to the Scribe, who steps into that
 // conversation for the one turn. Either way what happens next waits for you: a plan to approve,
@@ -524,7 +524,7 @@ function startFromPull(t: Trigger, item: TriggerItem, brief: string, by = `trigg
   return { id: w.id, thread: thread?.thread ?? w.id };
 }
 
-// ---------- A goal on a conversation (goals.ts) ----------
+// ---------- A goal on a conversation (goals.service.ts) ----------
 // When a run in a conversation with a goal ends, the judge is asked and, if there's more to do,
 // the next round goes out as a reply in that conversation, through the same queue as a message of
 // yours: so the parallel limit, the usage pause, the budget and Stop all apply to it as usual.
@@ -596,7 +596,7 @@ function afterResume() {
 }
 
 // ---------- What the camp does unasked: the morning brief and the weekly retro ----------
-// Both are worked out from the record (brief.ts, retro.ts). The brief calls no model; the retro
+// Both are worked out from the record (brief.service.ts, retro.ts). The brief calls no model; the retro
 // makes one small call per project per week, and only proposes: you approve what's kept.
 const isRunning = (id: string) => running.has(id) || queue.some((q) => q.id === id);
 // A conversation with a run of it going or waiting (one it could be moved away from mid-flight, say).
@@ -632,14 +632,14 @@ setInterval(() => {
         })().finally(() => { debriefing = false; });
       }
     }
-    // The skills curator (curator.ts): a look over the crew's own skills when the camp is idle and
+    // The skills curator (curator.service.ts): a look over the crew's own skills when the camp is idle and
     // the last look is old enough. It archives, never deletes, and says what it moved.
     if (!pausedUntil()) {
       const pass = curatorTick(Date.now(), { busy: running.size > 0 || queue.length > 0 || retroing || debriefing || nighting, asked: lastAsked(), idleFor: IDLE_FOR });
       if (pass?.archived.length) toInbox(`Skills archived (${date(pass.at)})`,
         `Nobody had used ${pass.archived.length === 1 ? "this skill" : "these skills"} in a while, so ${pass.archived.length === 1 ? "it's" : "they're"} in the archive now (skills/_archive). Nothing was deleted: restore from Settings → Skills.\n\n${pass.archived.map((k) => `- ${k}`).join("\n")}`);
     }
-    // The night shift (nightshift.ts): off unless switched on, and only when nothing else is going on.
+    // The night shift (nightshift.service.ts): off unless switched on, and only when nothing else is going on.
     if (!nighting && !isPaused() && nightDue(new Date(), { busy: running.size > 0 || queue.length > 0 || retroing || debriefing })) {
       nighting = true;
       void runNight().catch((e) => failed("night shift", e)).finally(() => { nighting = false; });
@@ -703,7 +703,7 @@ function spending(all: ReturnType<typeof recentQuests>) {
     if (t >= day.getTime()) { today += c; if (q.character) { const who = currentName(q.character); byAgent[who] = (byAgent[who] ?? 0) + c; } }
     if (now - t < 7 * 86_400_000) week += c;
   }
-  // Learning reviews (learning.ts) are logged apart from the runs they looked at, so they're added
+  // Learning reviews (learning.service.ts) are logged apart from the runs they looked at, so they're added
   // here: the totals are everything spent, and `reviews` is how much of each was reviews.
   const reviews = { today: 0, week: 0, total: 0, count: 0 };
   for (const r of learningReviews()) {
@@ -735,7 +735,7 @@ function skillsFor(id: CrewId) {
 function installedSkills() {
   const out: ({ owner: string; name: string; description: string; path: string; commands: string[]; alwaysFor: string[] } & ReturnType<ReturnType<typeof standings>>)[] = [];
   if (!existsSync("skills")) return out;
-  const standingOf = standings(); // how much each is used, and where the curator has it (curator.ts)
+  const standingOf = standings(); // how much each is used, and where the curator has it (curator.service.ts)
   for (const owner of readdirSync("skills")) {
     const dir = join("skills", owner);
     if (!existsSync(dir) || owner.startsWith(".") || owner.startsWith("_")) continue; // (_pending and _archive aren't installed)
@@ -849,9 +849,9 @@ async function fullState(full: boolean, historySeen: string | undefined, here: b
     // Other models you've connected (DeepSeek, Gemini, Groq, OpenAI, OpenRouter): which, and how many models each offers. Never a key.
     providers: none(() => providersState()),
     anthropic: anthropicKeyState(),
-    // Reading aloud (voice.ts): whether ElevenLabs is connected, and which voice and model read. Never the key.
+    // Reading aloud (voice.service.ts): whether ElevenLabs is connected, and which voice and model read. Never the key.
     voice: voiceState(),
-    // What's remembered, line by line, and what's waiting for your say (keeping.ts).
+    // What's remembered, line by line, and what's waiting for your say (keeping.service.ts).
     memory: none(() => memoryOverview()),
     memoryProposals: none(() => proposals()),
     memories: none(() => CREW_IDS.map((id) => ({ id, name: CREW[id].name, emoji: CREW[id].emoji, memory: readMemory(id), sessions: recentSessions(id, 1000).length }))),
@@ -919,7 +919,7 @@ async function fullState(full: boolean, historySeen: string | undefined, here: b
     wiki: none(() => wikiPages()),
     skills: pendingDetails(),
     inboxCount: inboxUnread(), // for the badge in Settings' own menu: what you haven't marked as read
-    unrated: unratedRuns(),    // runs from the last two weeks you haven't given a thumb, and the newest of them (feedback.ts)
+    unrated: unratedRuns(),    // runs from the last two weeks you haven't given a thumb, and the newest of them (feedback.service.ts)
     inbox: none(() => inboxEntries()),
     links: loadLinks(),
     history: sameHistory ? (undefined as unknown as ReturnType<typeof history>) : history(), // your conversations, filed under projects (the sidebar)
@@ -969,7 +969,7 @@ function hostOk(req: http.IncomingMessage) {
 // Did this request come from the camp's own machine? Asked of the connection; a proxy's headers
 // (a Cloudflare Tunnel's, say) can only say no, since the tunnel itself connects from here.
 const fromHere = (req: http.IncomingMessage) => isLocal(req.socket.remoteAddress) && !relayed(req.headers);
-// Said in the pack's words (words.ts), so they're made when they're needed, never at import.
+// Said in the pack's words (words.service.ts), so they're made when they're needed, never at import.
 const noSuch = () => `No such ${word("crew")} member`;
 // The mark on the terminal's own lines: the Guild's tent, or whoever leads under another pack.
 const sign = () => (activePack().id === "guild" ? "🏕️" : CREW.quartermaster.emoji);
@@ -1025,7 +1025,7 @@ const server = http.createServer(async (req, res) => {
       if (!takeSignInCode(code)) return send(res, 401, { error: `That sign-in link has been used, has lapsed, or is from an earlier start. Press Enter in the ${word("camp")}'s terminal for a new one, or make one under Settings → General in a browser that's signed in.` });
       return send(res, 200, { token: TOKEN });
     }
-    // Google sends the browser back here after you allow Google Calendar (gcal.ts). It can't carry
+    // Google sends the browser back here after you allow Google Calendar (gcal.service.ts). It can't carry
     // the page's key, so what lets it in is the sign-in's own one-time state, which only a page
     // with the key could have started; and only on this machine, where Google sends it.
     if (req.method === "GET" && url.pathname === GCAL_CALLBACK) {
@@ -1151,8 +1151,8 @@ const server = http.createServer(async (req, res) => {
     }
 
     // What an expedition's file tools changed: the files and a unified diff.
-    // The terminal pane: your own shell sessions (term.ts). No agent has a tool that reaches these.
-    // And no other machine does: a shell on this one isn't handed out over the network (access.ts).
+    // The terminal pane: your own shell sessions (term.service.ts). No agent has a tool that reaches these.
+    // And no other machine does: a shell on this one isn't handed out over the network (access.service.ts).
     if (url.pathname === "/api/term" || url.pathname.startsWith("/api/term/")) {
       if (!fromHere(req)) return send(res, 403, { error: notFromHere() });
     }
@@ -1162,7 +1162,7 @@ const server = http.createServer(async (req, res) => {
       return;
     }
 
-    // The memory as a map (memgraph.ts): every line, what it's like and what it's used with. why: one line's recalls, newest first.
+    // The memory as a map (memgraph.service.ts): every line, what it's like and what it's used with. why: one line's recalls, newest first.
     if (req.method === "GET" && url.pathname === "/api/memory/graph") return send(res, 200, memoryGraph());
     if (req.method === "GET" && url.pathname === "/api/memory/why") {
       try { return send(res, 200, { history: memoryWhy(String(url.searchParams.get("where") ?? ""), String(url.searchParams.get("line") ?? "")) }); }
@@ -1217,7 +1217,7 @@ const server = http.createServer(async (req, res) => {
       return send(res, 200, { results: searchConversations(String(url.searchParams.get("q") ?? "")) });
     }
 
-    // Every run still to rate, newest first: the Rate page's waterfall (feedback.ts).
+    // Every run still to rate, newest first: the Rate page's waterfall (feedback.service.ts).
     if (req.method === "GET" && url.pathname === "/api/unrated") return send(res, 200, { runs: unratedList() });
 
     if (req.method === "GET" && url.pathname === "/api/conversation") {
@@ -1235,7 +1235,7 @@ const server = http.createServer(async (req, res) => {
 
     // Models this API key can use, with the effort levels each supports.
     if (req.method === "GET" && url.pathname === "/api/models") return send(res, 200, await listModels());
-    // Auto's policy version and how it compares with fixed models on matched tasks (autoroute.ts).
+    // Auto's policy version and how it compares with fixed models on matched tasks (autoroute.service.ts).
     if (req.method === "GET" && url.pathname === "/api/routing") return send(res, 200, { policy: POLICY.version, ...routingReport() });
 
     // The Files flyout: one folder's contents inside a linked folder (or one of its worktrees), a
@@ -1273,9 +1273,9 @@ const server = http.createServer(async (req, res) => {
       catch (e: any) { return send(res, e instanceof JiraError && e.fixable ? 400 : 502, { error: e.message }); }
     }
 
-    // Your notes (notes.ts): all of them. The Notes panel asks when it opens, and when you come back to the window.
+    // Your notes (notes.store.ts): all of them. The Notes panel asks when it opens, and when you come back to the window.
     if (req.method === "GET" && url.pathname === "/api/notes") return send(res, 200, { notes: loadNotes() });
-    // Does this outpost run its jobs while it's closed (a background watcher, watcher.ts)? Looks, changes nothing.
+    // Does this outpost run its jobs while it's closed (a background watcher, watcher.service.ts)? Looks, changes nothing.
     if (req.method === "GET" && url.pathname === "/api/jobs/background") return send(res, 200, watcherStatus(OUTPOST.name));
     if (req.method === "GET" && url.pathname === "/api/tickets") return send(res, 200, { tickets: loadTickets() });
     // How the crew did on a ticket that's done (?key=): nothing until it's been debriefed (debrief.ts).
@@ -1319,7 +1319,7 @@ const server = http.createServer(async (req, res) => {
     }
 
     // The page reporting an error of its own ({ message, stack?, source?: "render" | "window" |
-    // "promise", view? }): put on file beside the server's (errlog.ts). The answer is always
+    // "promise", view? }): put on file beside the server's (errlog.store.ts). The answer is always
     // empty. A page that's already failing shouldn't be handed another failure to deal with, so a
     // report that's too big, isn't JSON or says nothing is dropped without a word; so is anything
     // past a few a minute, since a page stuck failing reports as fast as it can.
@@ -1340,7 +1340,7 @@ const server = http.createServer(async (req, res) => {
     const body = await readJson(req);
 
     // Make an eval case out of a real run ({ expedition, expect? }): what it was asked, the files
-    // as it found them and what you say should have happened, under camp/evals/ (promote.ts).
+    // as it found them and what you say should have happened, under camp/evals/ (promote.service.ts).
     if (url.pathname === "/api/evals/promote") {
       if (typeof body.expedition !== "string" || !body.expedition.trim()) return send(res, 400, { ok: false, error: "Which run? Send its id as { expedition }." });
       if (body.expect !== undefined && typeof body.expect !== "string") return send(res, 400, { ok: false, error: "What should have happened ({ expect }) has to be text." });
@@ -1349,7 +1349,7 @@ const server = http.createServer(async (req, res) => {
     }
 
     // The weekly review, written fresh ({ arg: "" | "last" }): the seven days up to now, or last
-    // week Monday to Sunday (weekly.ts). It's counted from what's on file and asks no model, so
+    // week Monday to Sunday (weekly.service.ts). It's counted from what's on file and asks no model, so
     // it doesn't wait for anything that's running.
     if (url.pathname === "/api/week") {
       try { return send(res, 200, { ok: true, ...weekReport(typeof body?.arg === "string" ? body.arg : "") }); }
@@ -1465,7 +1465,7 @@ const server = http.createServer(async (req, res) => {
       if (!thread || (who && who.id !== thread.agent && !aside)) replyTo = undefined; // addressed to someone else: a fresh start
       // { jira: "APP-123" }: the ticket a new conversation is working on; a reply keeps its conversation's.
       const jira = replyTo ? thread?.jira : (typeof body.jira === "string" && JIRA_KEY.test(body.jira.toUpperCase()) ? body.jira.toUpperCase() : undefined);
-      // { ticket: "MAE-3" }: the same for an Outpost ticket (tickets.ts). It has to be one that's there.
+      // { ticket: "MAE-3" }: the same for an Outpost ticket (tickets.service.ts). It has to be one that's there.
       const maeKey = typeof body.ticket === "string" ? body.ticket.trim().toUpperCase() : "";
       if (!replyTo && maeKey && !(MAE_KEY.test(maeKey) && getTicket(maeKey))) return send(res, 400, { error: `There's no ticket ${maeKey} any more.` });
       const ticket = replyTo ? thread?.ticket : maeKey || undefined;
@@ -1542,7 +1542,7 @@ const server = http.createServer(async (req, res) => {
       const position = queue.indexOf(w) + 1; // 0: it started right away
       const conversation = replyTo && thread ? thread.thread : w.id; // a new conversation is named after its first run
       if (isNew) fileConversation(conversation, project.id);
-      // On record (signals.ts): this message follows a run that has ended, so it says something
+      // On record (signals.store.ts): this message follows a run that has ended, so it says something
       // about that run: how soon you wrote back, whether to correct it, whether to ask again. The
       // run it's about is the one the conversation is with (someone who stepped in for a turn
       // isn't it). Not while the conversation still has work going or waiting (that's a message
@@ -1556,7 +1556,7 @@ const server = http.createServer(async (req, res) => {
         // (A review's findings sent back are that, whenever they're sent.)
         else if (last && !resume && !aside && sendsFindingsBack(text)) recordSignal("sent_back", { why: "review", previous: last.expedition }, { ...about, expedition: last.expedition, agent: last.agent });
       }
-      // { goal: true | { maxRounds } }: this message is a goal for the conversation (goals.ts):
+      // { goal: true | { maxRounds } }: this message is a goal for the conversation (goals.service.ts):
       // after each run, a judge decides whether it's met, and the conversation carries on until it is.
       // Reworded while it waits in the queue, the goal is what the message says now (sentWork).
       if (!aside) w.thread = conversation;
@@ -1626,7 +1626,7 @@ const server = http.createServer(async (req, res) => {
       }
     }
 
-    // Reading aloud (voice.ts). connect: keep your ElevenLabs key ({ key }) once ElevenLabs has accepted
+    // Reading aloud (voice.service.ts). connect: keep your ElevenLabs key ({ key }) once ElevenLabs has accepted
     // it. disconnect: forget it. voices: what there is to choose from. set: which voice and model read
     // ({ voice, voiceName, model }). speak: one part of a read ({ text }), answered as MP3.
     if (url.pathname.startsWith("/api/voice/")) {
@@ -1660,7 +1660,7 @@ const server = http.createServer(async (req, res) => {
     }
 
     // Link a folder on your disk ({ path, access: "read" | "write" }) instead of uploading it.
-    // Your rating of a finished run ({ id, rating: "up" | "down", note?, keep? }); see feedback.ts.
+    // Your rating of a finished run ({ id, rating: "up" | "down", note?, keep? }); see feedback.service.ts.
     if (url.pathname === "/api/feedback") {
       try {
         const f = giveFeedback(String(body.id ?? ""), { rating: body.rating, note: body.note, keep: body.keep });
@@ -1721,7 +1721,7 @@ const server = http.createServer(async (req, res) => {
       return send(res, done ? 200 : 404, done ? { ok: true, history: history(), project } : { error: "That didn't work: it may be gone already, or still running." });
     }
 
-    // Move a conversation to another outpost on this machine, by the id moveChoices gave (handover.ts).
+    // Move a conversation to another outpost on this machine, by the id moveChoices gave (handover.service.ts).
     if (url.pathname === "/api/conversation/move-outpost") {
       const id = String(body.id ?? "");
       const runs = new Set(history().conversations.find((c) => c.id === id)?.expeditions ?? []);
@@ -1761,7 +1761,7 @@ const server = http.createServer(async (req, res) => {
       if (!w) return send(res, 409, { error: `That ${word("expedition")} isn't running any more. Use Reply to follow up.` });
       if (!said) return send(res, 400, { error: "Nothing to send" });
       steer(w.steering, said.slice(0, 8000));
-      recordSignal("steered", { text: signalText(said) }, aboutWork(w)); // on record (signals.ts)
+      recordSignal("steered", { text: signalText(said) }, aboutWork(w)); // on record (signals.store.ts)
       if (sendsFindingsBack(said)) recordSignal("sent_back", { why: "review", how: "steered" }, aboutWork(w)); // the page's Fix on a review's findings, said to a run that's still going
       emit({ type: "steer", id: w.id, text: said.slice(0, 8000), expeditionId: w.id });
       return send(res, 200, { ok: true });
@@ -1773,7 +1773,7 @@ const server = http.createServer(async (req, res) => {
       try { return send(res, 200, body.disconnect ? disconnectJira() : await connectJira(body)); }
       catch (e: any) { return send(res, e instanceof JiraError && e.fixable ? 400 : 502, { error: e.message }); }
     }
-    // Slack (slack.ts): { appToken?, botToken?, users?, channel?, project?, on? }, or { disconnect: true }.
+    // Slack (slack.service.ts): { appToken?, botToken?, users?, channel?, project?, on? }, or { disconnect: true }.
     // Turning it on, a new token or someone new on the list: only from this machine.
     if (url.pathname === "/api/slack") {
       try { return send(res, 200, saveSlack(body, { here: fromHere(req) })); }
@@ -1861,7 +1861,7 @@ const server = http.createServer(async (req, res) => {
       }
     }
 
-    // The approval level for shell commands ({ level: "ask" | "safe" | "sandbox" | "god" }); see settings.ts.
+    // The approval level for shell commands ({ level: "ask" | "safe" | "sandbox" | "god" }); see settings.service.ts.
     if (url.pathname === "/api/approvals") {
       const level = body.level;
       if (level !== "ask" && level !== "safe" && level !== "sandbox" && level !== "god") return send(res, 400, { error: "level must be ask, safe, sandbox or god" });
@@ -1881,7 +1881,7 @@ const server = http.createServer(async (req, res) => {
       setShellLists(lists);
       return send(res, 200, { ok: true });
     }
-    // The approval reviewer ({ on }): the smallest model clears routine commands before you're asked (reviewer.ts).
+    // The approval reviewer ({ on }): the smallest model clears routine commands before you're asked (reviewer.service.ts).
     if (url.pathname === "/api/shell-reviewer") {
       // On, it runs commands you'd otherwise be asked about: a looser rule, so turned on here only.
       if (body.on && shellSettings().reviewer !== true && !fromHere(req)) return send(res, 403, { error: onlyHere("The approval reviewer is turned on", "From here you can turn it off.") });
@@ -1889,7 +1889,7 @@ const server = http.createServer(async (req, res) => {
       return send(res, 200, { ok: true, on: !!body.on });
     }
 
-    // Approvals in plain words ({ on }): the smallest model says what a command does, on its card (explain.ts).
+    // Approvals in plain words ({ on }): the smallest model says what a command does, on its card (explain.service.ts).
     if (url.pathname === "/api/plain-approvals") {
       setPlainApprovals(!!body.on);
       return send(res, 200, { ok: true, on: !!body.on });
@@ -2035,7 +2035,7 @@ const server = http.createServer(async (req, res) => {
       try {
         if (body.action === "save") return send(res, 200, { ok: true, note: saveNote(body) });
         if (body.action === "remove") {
-          // A suggestion you never kept: its title is remembered, so it isn't suggested again (ideas.ts).
+          // A suggestion you never kept: its title is remembered, so it isn't suggested again (ideas.service.ts).
           const going = loadNotes().find((n) => n.id === String(body.id ?? ""));
           if (going) passIdea(going);
           return send(res, 200, { ok: removeNote(String(body.id ?? "")) });
@@ -2048,7 +2048,7 @@ const server = http.createServer(async (req, res) => {
       } catch (e: any) { return send(res, e.fixable ? 400 : 500, { error: e.message }); }
     }
 
-    // Outpost tickets (tickets.ts). { action: "create", title, criteria, description, status?, labels?, priority?, project?, from? },
+    // Outpost tickets (tickets.service.ts). { action: "create", title, criteria, description, status?, labels?, priority?, project?, from? },
     // { action: "createMany", tickets: [...], project?, from? } (drafts you chose to keep, filed together),
     // { action: "update", key, ...fields }, { action: "remove", key }.
     if (url.pathname === "/api/tickets") {
@@ -2088,7 +2088,7 @@ const server = http.createServer(async (req, res) => {
     }
 
     // Write a note up as a ticket ({ id, project? }): the Scout reads the project's code and writes
-    // it, as a conversation you can open, and the ticket is kept on the note (ticket.ts).
+    // it, as a conversation you can open, and the ticket is kept on the note (ticket.service.ts).
     if (url.pathname === "/api/notes/ticket") {
       const note = loadNotes().find((n) => n.id === String(body.id ?? ""));
       if (!note) return send(res, 404, { error: "That note isn't there any more." });
@@ -2118,7 +2118,7 @@ const server = http.createServer(async (req, res) => {
     }
 
     // Ideas for a project ({ project, replace? }): the camp asks the smallest model what the project's
-    // record points at, and what comes back goes into your notes as suggestions (ideas.ts).
+    // record points at, and what comes back goes into your notes as suggestions (ideas.service.ts).
     if (url.pathname === "/api/ideas") {
       const p = getProject(String(body.project ?? ""));
       if (!p || p.id === "general") return send(res, 400, { error: "Ideas are suggested for a project: open one first." });
@@ -2129,7 +2129,7 @@ const server = http.createServer(async (req, res) => {
     }
 
 
-    // Other models (providers.ts). connect: keep a provider's key ({ id, key }), once the provider
+    // Other models (providers.provider.ts). connect: keep a provider's key ({ id, key }), once the provider
     // has accepted it. disconnect: forget it ({ id }). small: which model does the camp's own small
     // jobs ({ model }: a Claude model, "<provider>:<model>", "auto", or null for the default).
     if (url.pathname.startsWith("/api/providers/")) {
@@ -2155,7 +2155,7 @@ const server = http.createServer(async (req, res) => {
           return send(res, 200, { ok });
         }
         if (url.pathname === "/api/providers/small") {
-          // "auto": Auto picks for each small job (small.ts). It has one setting there: the cheapest model that's up to it.
+          // "auto": Auto picks for each small job (small.provider.ts). It has one setting there: the cheapest model that's up to it.
           const model = body.model ? (isAutoChoice(String(body.model)) ? "auto" : String(body.model)) : null;
           if (model && model !== "auto" && !(await listModels()).models.some((m) => m.id === model)) return send(res, 400, { error: `Unknown model "${model}"` });
           setSmallModel(model);
@@ -2163,7 +2163,7 @@ const server = http.createServer(async (req, res) => {
           return send(res, 200, { ok: true, smallModel: smallModel() });
         }
         if (url.pathname === "/api/providers/auto-exclude") {
-          // on: true lets Auto pick the model again; false takes it out of Auto's choices (routing.ts).
+          // on: true lets Auto pick the model again; false takes it out of Auto's choices (routing.service.ts).
           const model = String(body.model ?? "");
           if (!model) return send(res, 400, { error: "No model given" });
           setAutoExcluded(model, body.on === true);
@@ -2173,7 +2173,7 @@ const server = http.createServer(async (req, res) => {
       } catch (e: any) { return send(res, e.fixable ? 400 : 500, { error: e.message }); }
     }
 
-    // Looking after memory (keeping.ts). about: your own edit of the note the whole crew shares.
+    // Looking after memory (keeping.service.ts). about: your own edit of the note the whole crew shares.
     // forget: take one line out. tidy: draft a merged version, to approve. proposal: your answer to
     // one that's waiting ({ id, action: "approve" | "dismiss", text? }). care: the two switches.
     if (url.pathname.startsWith("/api/memory/")) {
@@ -2210,7 +2210,7 @@ const server = http.createServer(async (req, res) => {
       const id = String(body.id ?? "");
       if (running.has(id)) return send(res, 409, { error: `That ${word("expedition")} is still running. Stop it first.` });
       const r = undoCheckpoint(id);
-      // On record (signals.ts), when it's a run there's a record of: you put back what it changed.
+      // On record (signals.store.ts), when it's a run there's a record of: you put back what it changed.
       const undone = allTurns().find((t) => t.expedition === id);
       if (undone) recordSignal("undone", { restored: r.restored.length, skipped: r.skipped.length }, { expedition: id, thread: undone.thread, agent: undone.agent, project: projectOf(undone.thread).id });
       emit({ type: "changed", what: "checkpoints" });
@@ -2234,12 +2234,12 @@ const server = http.createServer(async (req, res) => {
       const later = picked ? itsTurns.slice(itsTurns.indexOf(picked) + 1) : [];
       const r = forkConversation(String(body.id ?? ""), { rewind: !!body.rewind, running: (e) => running.has(e) });
       if ("error" in r) return send(res, 409, r);
-      for (const t of later) recordSignal("undone", { how: "went back", to: picked!.expedition }, { expedition: t.expedition, thread: t.thread, agent: t.agent, project: projectOf(t.thread).id }); // on record (signals.ts)
+      for (const t of later) recordSignal("undone", { how: "went back", to: picked!.expedition }, { expedition: t.expedition, thread: t.thread, agent: t.agent, project: projectOf(t.thread).id }); // on record (signals.store.ts)
       if (body.rewind) emit({ type: "changed", what: "checkpoints" });
       return send(res, 200, { ok: true, ...r });
     }
 
-    // Pause everything, or resume (pause.ts). { on: true, reason? } stops anything new from
+    // Pause everything, or resume (pause.store.ts). { on: true, reason? } stops anything new from
     // starting; what's running carries on. { on: false } lifts it, and the queue starts again.
     if (url.pathname === "/api/pause") {
       if (body.on) { pause(typeof body.reason === "string" ? body.reason : undefined); wasPaused = true; }
@@ -2248,7 +2248,7 @@ const server = http.createServer(async (req, res) => {
       return send(res, 200, { ok: true, paused: pauseState() });
     }
 
-    // A conversation's goal (goals.ts). { thread, action: "set", goal, maxRounds? } sets one and,
+    // A conversation's goal (goals.service.ts). { thread, action: "set", goal, maxRounds? } sets one and,
     // if nothing is running there, starts the first round; "resume" takes an ended one up again
     // with a fresh count; "clear" removes it (a round already running finishes, and no more follow).
     if (url.pathname === "/api/goal") {
@@ -2301,7 +2301,7 @@ const server = http.createServer(async (req, res) => {
     }
 
     if (url.pathname === "/api/stop") {
-      // On record (signals.ts): each run you stopped while it was going, and how far in it was.
+      // On record (signals.store.ts): each run you stopped while it was going, and how far in it was.
       // (One taken off the queue before it started isn't a run that was stopped.)
       const going = [...running.values()].filter((w) => (!body.id || w.id === String(body.id)) && w.controller && !w.controller.signal.aborted);
       const stopped = stopWork(body.id ? String(body.id) : undefined);
@@ -2361,7 +2361,7 @@ const server = http.createServer(async (req, res) => {
       try { return send(res, 200, { debrief: await runDebrief(String(body.key ?? "").trim().toUpperCase()) }); }
       catch (e: any) { return send(res, 400, { error: e.message }); }
     }
-    // The night shift, now (nightshift.ts): it drafts and reports, and changes nothing itself.
+    // The night shift, now (nightshift.service.ts): it drafts and reports, and changes nothing itself.
     if (url.pathname === "/api/night") {
       try { return send(res, 200, { ok: true, night: await runNight(), ...nightPage() }); }
       catch (e: any) { return send(res, 400, { error: e.message }); }
@@ -2449,7 +2449,7 @@ const server = http.createServer(async (req, res) => {
 // ---------- Staying up, and going down cleanly ----------
 // The camp runs for days with work in flight, so one stray error (a socket that reset, a bug in
 // a timer) is logged and the camp carries on, instead of every running expedition dying with it.
-// Each is also put on file (errlog.ts): the terminal it was printed in is long gone by the time anyone asks.
+// Each is also put on file (errlog.store.ts): the terminal it was printed in is long gone by the time anyone asks.
 process.on("uncaughtException", (err) => { console.error(`💥 Unexpected error (the ${word("camp")} keeps running):`, err); logError("server", err, { what: "uncaught exception" }); });
 process.on("unhandledRejection", (err) => { console.error(`💥 Unhandled rejection (the ${word("camp")} keeps running):`, err); logError("server", err, { what: "unhandled rejection" }); });
 
@@ -2477,7 +2477,7 @@ function shutDown(signal: string) {
 }
 for (const sig of ["SIGINT", "SIGTERM", "SIGHUP"] as const) process.on(sig, () => shutDown(sig));
 
-// Approvals from your phone (off unless camp/settings.json has a "phone" topic; see phone.ts).
+// Approvals from your phone (off unless camp/settings.json has a "phone" topic; see phone.service.ts).
 startPhoneBridge((askId, answer) => {
   const pending = pendingAsks.get(askId);
   if (!pending) return false;
@@ -2487,7 +2487,7 @@ startPhoneBridge((askId, answer) => {
 });
 
 startPrWatch();
-startReleaseNotes(); // release notes from the merged pull requests, every 48 hours (releases.ts); the star chart shows them
+startReleaseNotes(); // release notes from the merged pull requests, every 48 hours (releases.service.ts); the star chart shows them
 
 // On the subscription: read the plan's usage as the camp starts, and again whenever the page asks
 // for its state and the figures are more than five minutes old (it costs nothing; see refreshPlanUsage).
@@ -2501,7 +2501,7 @@ server.on("error", (err: NodeJS.ErrnoException) => {
 });
 server.listen(PORT, ACCESS.listen, () => {
   freshenUsage();
-  // What was waiting before a restart (queuefile.ts): only once this is the camp that's up, so a
+  // What was waiting before a restart (queuefile.store.ts): only once this is the camp that's up, so a
   // second start that finds the port taken never runs it beside the first.
   try { restoreQueue(); } catch (e: any) { console.error(`💥 bringing back the queue: ${e?.message ?? e}`); }
   if (PRINT_CODES) {

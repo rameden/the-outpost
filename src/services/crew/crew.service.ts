@@ -20,7 +20,7 @@ export type Abilities = {
   write?: "outputs" | "project";    // write files: only in their own outputs folder, or in projects too (with edits)
   shell?: boolean;                  // run shell commands (they ask you first, like the Artificer's)
   wiki?: boolean;                   // save findings to the camp wiki's notes
-  images?: boolean;                 // draw pictures with OpenAI's image model, into their outputs folder (imagegen.ts)
+  images?: boolean;                 // draw pictures with OpenAI's image model, into their outputs folder (imagegen.tool.ts)
 };
 export const CREW_COLORS = ["teal", "rose", "blue", "gold", "green", "violet", "slate"] as const;
 
@@ -138,9 +138,9 @@ export function inPack(text: string): string {
 }
 
 // The same text with the pack's words in too: {camp}, {Crew}, {quests}, {expeditions}, {member}…
-// (what say() in words.ts does; kept here as well because this file is read before the pack is
-// loaded and words.ts reads this one, so nothing here may call into it).
-// say() in words.ts, which crew.ts can't import (words.ts needs crew.ts loaded first).
+// (what say() in words.service.ts does; kept here as well because this file is read before the pack is
+// loaded and words.service.ts reads this one, so nothing here may call into it).
+// say() in words.service.ts, which crew.service.ts can't import (words.service.ts needs crew.service.ts loaded first).
 const worded = (text: string): string => inPack(fill(pack.words, text));
 
 // Put the active pack on the six. A crew member you added always keeps their name and handles:

@@ -1,7 +1,7 @@
 // Per-agent model and effort, chosen from mission control (or /model in the terminal).
 // Stored in camp/settings.json and read at the start of every run, so a change applies to
 // that agent's next quest without restarting anything. Anything not set falls back to the
-// defaults in code (roster.ts / quartermaster.ts).
+// defaults in code (roster.ts / quartermaster.service.ts).
 
 import { statSync } from "node:fs";
 import { readJsonFile, writeJsonAtomic } from "../../utils/atomic.js";
@@ -14,7 +14,7 @@ export const SETTINGS_PATH = "camp/settings.json";
 export type Effort = "low" | "medium" | "high" | "xhigh" | "max";
 export const EFFORTS: Effort[] = ["low", "medium", "high", "xhigh", "max"];
 // maxTurns: how many replies (each with its tool calls) one run may take before it stops.
-// helpers: this crew member may send helpers of its own while it works (see quartermaster.ts).
+// helpers: this crew member may send helpers of its own while it works (see quartermaster.service.ts).
 export type AgentSettings = { model?: string; effort?: Effort; maxTurns?: number; helpers?: boolean };
 export const DEFAULT_TURNS = 20;
 export const TURNS_MIN = 5;
@@ -22,48 +22,48 @@ export const TURNS_MAX = 200;
 // A crew member's run that uses all its turns without finishing carries on, with its context
 // intact, for up to this many more allowances of the same size before it stops and hands off.
 // Briefing a fresh run instead meant it started cold and read the whole project again. (Scheduled
-// jobs and the Quartermaster's own run don't carry on: see agent.ts.)
+// jobs and the Quartermaster's own run don't carry on: see agent.service.ts.)
 export const TURN_EXTENSIONS = 2;
-// sandbox: on macOS, run commands with no network and writes limited to the working folder, without asking (see sandbox.ts).
+// sandbox: on macOS, run commands with no network and writes limited to the working folder, without asking (see sandbox.service.ts).
 // deny / ask: patterns (with * for anything) a command is checked against before anything else:
 // a denied one never runs, whatever else would allow it; an "ask" one always waits for you, even
-// in the sandbox. reviewer: the smallest model clears routine commands before you're asked (reviewer.ts).
-// allowHosts: hosts a sandboxed command may reach, through the camp's proxy (netproxy.ts; macOS).
+// in the sandbox. reviewer: the smallest model clears routine commands before you're asked (reviewer.service.ts).
+// allowHosts: hosts a sandboxed command may reach, through the camp's proxy (netproxy.service.ts; macOS).
 // god: every command runs without asking, outside the sandbox (your deny and ask rules still hold).
 export type ShellSettings = { autoApprove?: boolean; allow?: string[]; exact?: string[]; sandbox?: boolean; god?: boolean; deny?: string[]; ask?: string[]; reviewer?: boolean; explain?: boolean; allowHosts?: string[] };
-// Phone notifications through an ntfy server (see phone.ts). Off unless a topic is set.
+// Phone notifications through an ntfy server (see phone.service.ts). Off unless a topic is set.
 export type PhoneSettings = { server?: string; topic?: string; approve?: string[] };
 type Settings = {
   agents: Partial<Record<CrewId, AgentSettings>>;
   budgetUsd?: number;     // stop an expedition once it has spent this much (all agents together)
-  shell?: ShellSettings;  // which shell commands run without asking (see shell.ts)
+  shell?: ShellSettings;  // which shell commands run without asking (see shell.service.ts)
   runtime?: "claude-code" | "api";
-  uploads?: { keepDays?: number }; // delete uploads nothing uses once they're this many days old (uploads.ts); never, unless set
-  compactAt?: number;      // the share of a model's context (0.3 to 0.95) at which a long run's transcript is compacted (compaction.ts); 0.7 unless set, 0 for never
+  uploads?: { keepDays?: number }; // delete uploads nothing uses once they're this many days old (uploads.service.ts); never, unless set
+  compactAt?: number;      // the share of a model's context (0.3 to 0.95) at which a long run's transcript is compacted (compaction.service.ts); 0.7 unless set, 0 for never
   refusalFallback?: boolean; // on the API: a request a model declines is carried on by another Claude model (on unless false)
   parallel?: number;      // how many expeditions mission control runs at once (the rest wait)
   questsAtOnce?: number;  // how many dispatched quests run at once, across every expedition
   selfEdit?: boolean;     // let agents edit the camp's own source (src/, tests/, evals/, package.json)
-  autoTitles?: boolean;   // name new conversations with the smallest model (titles.ts)
+  autoTitles?: boolean;   // name new conversations with the smallest model (titles.service.ts)
   pack?: string;          // the theme pack: what the crew are called, in the page and in their own prompts (packs.ts)
   phone?: PhoneSettings;
-  jiraFilter?: string;    // which Jira tickets are pulled in (JQL); see jira.ts
+  jiraFilter?: string;    // which Jira tickets are pulled in (JQL); see jira.service.ts
   fixAttempts?: number;   // how many times a quest is sent back to fix its own failing checks (0 = never)
   reviewChanges?: boolean; // have the Warden review what changed before the Quartermaster reports
-  runFoundChecks?: boolean; // in a folder with no checks of its own, run the ones the camp finds there (verify.ts); off unless true
-  prWatch?: boolean;       // look at the pull requests of recent worktrees now and then (pulls.ts); on unless false
-  githubLogin?: string;    // the GitHub account this outpost works as: its gh calls, pushes and pull requests (github.ts); gh's active account unless set
-  jiraWrite?: JiraWrite;   // what the camp may write to Jira (jira.ts); nothing unless "on"
+  runFoundChecks?: boolean; // in a folder with no checks of its own, run the ones the camp finds there (verify.service.ts); off unless true
+  prWatch?: boolean;       // look at the pull requests of recent worktrees now and then (pulls.service.ts); on unless false
+  githubLogin?: string;    // the GitHub account this outpost works as: its gh calls, pushes and pull requests (github.service.ts); gh's active account unless set
+  jiraWrite?: JiraWrite;   // what the camp may write to Jira (jira.service.ts); nothing unless "on"
   providersApproved?: string[];             // other providers you've said may be sent confidential projects' work (approved where you work, say)
   smallModel?: string;                      // what does the camp's own small jobs (titles, tidying a memory, suggestions): a Claude model, or "<provider>:<model>", or "auto"
-  memoryCare?: { tidy?: boolean; suggest?: boolean }; // looking after what the crew remembers (see keeping.ts)
-  // The learning loop: the review that proposes memory and skills while a run goes (review.ts), and the curator that shelves skills nobody uses (curator.ts).
+  memoryCare?: { tidy?: boolean; suggest?: boolean }; // looking after what the crew remembers (see keeping.service.ts)
+  // The learning loop: the review that proposes memory and skills while a run goes (review.ts), and the curator that shelves skills nobody uses (curator.service.ts).
   learning?: { review?: boolean; every?: number; curator?: boolean; staleDays?: number; archiveDays?: number; everyDays?: number };
   termActions?: TermAction[];               // the terminal's quick actions: your own commands, a click away (at most five)
   alwaysSkills?: Record<string, string[]>; // crew member → the skills ("<owner>/<name>") loaded into every one of their prompts, not just listed
-  skillCommands?: Record<string, SkillCommand[]>; // "<owner>/<name>" → the scripts of an imported skill that run without asking (skillpacks.ts)
-  drive?: { brief?: boolean; briefAt?: string; briefNews?: boolean; retro?: boolean; debrief?: boolean; night?: boolean; nightFrom?: string; nightTo?: string }; // what the camp does unasked: a brief each weekday morning (brief.ts), a retro each week (reports.ts), a debrief when a ticket is done (reports.ts)
-  autoExclude?: string[];  // models (or id prefixes, like "openrouter:") Auto never picks (routing.ts); set in Settings → Models, or by hand
+  skillCommands?: Record<string, SkillCommand[]>; // "<owner>/<name>" → the scripts of an imported skill that run without asking (skillpacks.service.ts)
+  drive?: { brief?: boolean; briefAt?: string; briefNews?: boolean; retro?: boolean; debrief?: boolean; night?: boolean; nightFrom?: string; nightTo?: string }; // what the camp does unasked: a brief each weekday morning (brief.service.ts), a retro each week (reports.service.ts), a debrief when a ticket is done (reports.service.ts)
+  autoExclude?: string[];  // models (or id prefixes, like "openrouter:") Auto never picks (routing.service.ts); set in Settings → Models, or by hand
 };
 // Writing to Jira is off unless you turn it on. With it on, the camp comments on a ticket when
 // work starts from it and when its pull request opens, and (if you name a status) moves it.
@@ -150,10 +150,10 @@ export function setUploadKeepDays(days: number | null) {
 }
 
 // When a model declines a request (its safety checks, not an error), let another Claude model
-// carry on instead of ending the run (agent.ts). On unless you set "refusalFallback": false.
+// carry on instead of ending the run (agent.service.ts). On unless you set "refusalFallback": false.
 export const refusalFallbackOn = () => read().refusalFallback !== false;
 // The share of the model's context a run may fill before its transcript is compacted
-// (compaction.ts). "compactAt": 0 turns it off; anything else is held between 0.3 and 0.95.
+// (compaction.service.ts). "compactAt": 0 turns it off; anything else is held between 0.3 and 0.95.
 export const DEFAULT_COMPACT_AT = 0.7;
 export function compactAt(): number {
   const v = read().compactAt;
@@ -161,7 +161,7 @@ export function compactAt(): number {
   return typeof v === "number" && Number.isFinite(v) ? Math.min(0.95, Math.max(0.3, v)) : DEFAULT_COMPACT_AT;
 }
 
-// The theme pack (packs.ts). Anything unknown, or nothing, is the Guild. crew.ts puts it on the
+// The theme pack (packs.ts). Anything unknown, or nothing, is the Guild. crew.service.ts puts it on the
 // crew (setPack there is what the page calls): this only keeps the choice.
 export const packId = (): string => { const id = read().pack; return isPack(id) ? id : DEFAULT_PACK; };
 export function setPackId(id: string) {
@@ -181,7 +181,7 @@ export function allowShellCommand(command: string) {
 }
 
 // "Always allow commands like this": a pattern you agreed to on an approval card joins your
-// allow-list (shell.ts decides which patterns may be kept this way, before this is called).
+// allow-list (shell.service.ts decides which patterns may be kept this way, before this is called).
 export function allowShellPattern(pattern: string) {
   const s = load();
   const allow = new Set(s.shell?.allow ?? []);
@@ -251,13 +251,13 @@ export function setRunFoundChecks(on: boolean) {
 // week's requests and what reviewers said, and proposes things worth keeping, for you to approve.
 // That one is a model call, so it follows "suggestions" (memoryCare) unless you set it yourself.
 // debrief: when a ticket is done (an Outpost ticket reaching Done, a Jira ticket's pull request merging), the smallest model reads how the crew did on it and proposes
-// lessons for the Quartermaster, the crew and the project (reports.ts). The same kind of call, the same default.
-// night: the night shift (nightshift.ts). Between nightFrom and nightTo (your local time; the hours may
+// lessons for the Quartermaster, the crew and the project (reports.service.ts). The same kind of call, the same default.
+// night: the night shift (nightshift.service.ts). Between nightFrom and nightTo (your local time; the hours may
 // cross midnight), once the camp has been idle a while, it drafts memory tidies and writes a report for
 // the morning. It only drafts and reports, and it's off unless you turn it on. drive() always sets the
 // three; they're optional in the type so a page written before the night shift is still a Drive.
 // briefNews: the morning brief also has the smallest model search the web for AI news, features,
-// best practices and trends that could help the outpost (briefnews.ts). A model call, so it's off
+// best practices and trends that could help the outpost (briefnews.service.ts). A model call, so it's off
 // unless you turn it on.
 export type Drive = { brief: boolean; briefAt: string; briefNews?: boolean; retro: boolean; debrief: boolean; night?: boolean; nightFrom?: string; nightTo?: string };
 const CLOCK = /^([01]?\d|2[0-3]):[0-5]\d$/;
@@ -289,7 +289,7 @@ export function setPrWatch(on: boolean) {
   save(s);
 }
 
-// The GitHub login this outpost has chosen to work as (github.ts), or null when it never chose:
+// The GitHub login this outpost has chosen to work as (github.service.ts), or null when it never chose:
 // then it goes by whatever account gh has active on this machine. Only a name gh could have
 // given: letters, digits, - and _ (a company's managed accounts have one), never a leading "-".
 const GITHUB_LOGIN = /^[A-Za-z0-9_][A-Za-z0-9_-]{0,63}$/;
@@ -329,7 +329,7 @@ export function setProviderApproved(id: string, on: boolean) {
 
 // The camp's own small jobs (naming a conversation, tidying a memory, suggesting what to keep)
 // go to the smallest Claude model unless you've pointed them somewhere else, such as a free model
-// from a provider you've connected, or "auto" (Auto picks the cheapest model that's up to each one: small.ts). Null: the default.
+// from a provider you've connected, or "auto" (Auto picks the cheapest model that's up to each one: small.provider.ts). Null: the default.
 export const autoExcluded = (): string[] => (Array.isArray(read().autoExclude) ? read().autoExclude!.filter((x) => typeof x === "string" && x) : []);
 // Take a model out of Auto's choices (on: false), or give it back (on: true).
 export function setAutoExcluded(model: string, on: boolean) {
@@ -360,7 +360,7 @@ export function setMemoryCare(c: { tidy?: unknown; suggest?: unknown }) {
   save(s);
 }
 
-// The learning loop (review.ts, curator.ts).
+// The learning loop (review.ts, curator.service.ts).
 // review: while a run goes, every `every` tool calls, a copy of it is asked what's worth keeping.
 // It can only propose (memory suggestions, skill drafts): both wait for you. Off unless you turn
 // it on: each review is a model call on the run's own model.
@@ -496,7 +496,7 @@ export function setPhoneSettings(p: PhoneSettings) {
 //   "god"     every command runs without asking, outside the sandbox: the network, installs,
 //             pushes, writes anywhere you can write. Your "never run" rules still stop a command
 //             and your "always ask" rules still ask. Scheduled jobs, which run with nobody here,
-//             get the sandbox instead (see sandboxOn in tools.ts).
+//             get the sandbox instead (see sandboxOn in tools.tool.ts).
 export type ApprovalLevel = "ask" | "safe" | "sandbox" | "god";
 export function approvalLevel(): ApprovalLevel {
   const sh = shellSettings();
@@ -521,7 +521,7 @@ export function setShellReviewer(on: boolean) {
   if (!on) delete s.shell.reviewer;
   save(s);
 }
-// Approvals in plain words: the smallest model says what a command does, on its card (explain.ts).
+// Approvals in plain words: the smallest model says what a command does, on its card (explain.service.ts).
 export function setPlainApprovals(on: boolean) {
   const s = load();
   s.shell = { ...(s.shell ?? {}), explain: on };

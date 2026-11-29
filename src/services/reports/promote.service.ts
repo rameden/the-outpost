@@ -7,7 +7,7 @@
 //   the request        the conversation's own record of it (camp/threads.jsonl: the whole text),
 //                      else the feed's expedition_start, else the quest log's first 200 characters
 //   how it ended       the quest log: status, turns, seconds, cost and model, per crew member
-//   what you thought   your rating and note (feedback.ts), and what you did next (camp/signals.jsonl)
+//   what you thought   your rating and note (feedback.service.ts), and what you did next (camp/signals.jsonl)
 //   the files          the run's checkpoint: each file its file tools changed, as it was before
 //
 // Nothing is read from the folders the run worked in: only from the checkpoint's own copies. A
@@ -66,7 +66,7 @@ export type CapturedRun = {
   turns: number;
   seconds: number;
   costUsd: number;
-  // What it ran on, when the log says (trace.ts's RunStamp): the build, and hashes of its prompt, tools and skills.
+  // What it ran on, when the log says (trace.store.ts's RunStamp): the build, and hashes of its prompt, tools and skills.
   quest?: string; run?: string; commit?: string; prompt?: string; tools?: string; skills?: string;
   trace?: string;             // everything it was sent and sent back (camp/traces/…)
   session?: string;           // its transcript (camp/agents/<id>/sessions/…)
@@ -91,7 +91,7 @@ export type CapturedCase = {
   expect?: string;            // what should have happened: the judge marks a replay against it
   expectFrom?: "you" | "rating"; // you wrote it for the case, or it's the note on your thumbs-down
   rating?: { rating: "up" | "down"; note?: string; time: string };
-  // What you did next (signals.ts). conversation: it was noted against the conversation, not this run alone.
+  // What you did next (signals.store.ts). conversation: it was noted against the conversation, not this run alone.
   signals: { time: string; kind: string; detail?: unknown; conversation?: true }[];
   // What the run asked you along the way, and what you said. A replay answers a plan and a question the same way.
   asks: { kind: string; title: string; body: string; answer?: string }[];
@@ -115,7 +115,7 @@ export type CapturedCase = {
 };
 
 const RUN_ID = /^[\w.:@-]{1,120}$/;
-const CHECKPOINT_ID = /^[a-zA-Z0-9-]{1,80}$/; // as checkpoints.ts has it: a run with any other id has no checkpoint
+const CHECKPOINT_ID = /^[a-zA-Z0-9-]{1,80}$/; // as checkpoints.service.ts has it: a run with any other id has no checkpoint
 const CASE_ID = /^[a-z0-9]+(-[a-z0-9]+)*$/;
 const MAX_CASE_BYTES = 50_000_000; // the files of one case, together
 const MAX_REPLY = 8_000;
@@ -158,7 +158,7 @@ type CheckpointEntry = { path: string; existed: boolean; blob?: string; tooBig?:
 type Checkpoint = { dir: string; files: CheckpointEntry[]; shells: string[] };
 
 // The newest runs' checkpoints are in camp/checkpoints; older ones are moved to the archive with
-// the same layout. The manifest is read as a file (checkpoints.ts keeps its reader to itself, and
+// the same layout. The manifest is read as a file (checkpoints.service.ts keeps its reader to itself, and
 // only knows the first of the two places).
 function checkpointOf(expedition: string): Checkpoint | null {
   if (!CHECKPOINT_ID.test(expedition)) return null;
@@ -215,7 +215,7 @@ function saveFiles(cp: Checkpoint, into: string): { files: CapturedFile[]; warni
     }
     const path = place.parts.join("/");
     if (e.tooBig) { skip(left.big, "it was too big to keep"); continue; }
-    // The checkpoint's own copy, by the name checkpoints.ts gives it, and only if it is a plain
+    // The checkpoint's own copy, by the name checkpoints.service.ts gives it, and only if it is a plain
     // file in the checkpoint's folder (never a link to somewhere else).
     const blob = /^\d+\.orig$/.test(e.blob ?? "") ? join(cp.dir, e.blob!) : "";
     let size = -1;

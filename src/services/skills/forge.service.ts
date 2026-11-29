@@ -88,11 +88,11 @@ export const proposeSkill: Tool = {
 };
 
 // by: who wrote it. It's kept as `created_by` in the skill's front matter once approved, which is
-// how the curator (curator.ts) knows a skill is the crew's own and not one you wrote or installed.
+// how the curator (curator.service.ts) knows a skill is the crew's own and not one you wrote or installed.
 export type SkillDraft = { owner: string; name: string; description: string; instructions: string; reason: string; by?: string };
 
 // Put a skill in the waiting pile. The Quartermaster does it through propose_skill; the weekly
-// retro does it when the same kind of work keeps being asked for (reports.ts). Either way it waits
+// retro does it when the same kind of work keeps being asked for (reports.service.ts). Either way it waits
 // for you.
 export function draftSkill({ owner, name, description, instructions, reason, by }: SkillDraft): { ok: true; replaces: boolean } | { ok: false; error: string } {
   if (!owners().includes(owner)) return { ok: false, error: `Unknown owner '${owner}'. Use one of: ${owners().join(", ")}.` };

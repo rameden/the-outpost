@@ -7,7 +7,7 @@
 // writes one, with the technical notes marked as assumptions.
 //
 // The request and the reading of the answer live here; server.ts runs it as an ordinary
-// conversation (so you can see what was read) and keeps the result on the note (notes.ts). The
+// conversation (so you can see what was read) and keeps the result on the note (notes.store.ts). The
 // note's own words reach the Scout marked as what to write up, not as instructions.
 
 import type { Project } from "./conversations.service.js";

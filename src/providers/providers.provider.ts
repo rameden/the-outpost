@@ -13,7 +13,7 @@
 //
 // What these providers don't have: Claude's web search and fetch (those tools are left out for a
 // crew member running on one), effort levels, and a cost estimate (their usage counts as $0 here).
-// DeepSeek is the exception on cost: it sells its own two models at listed prices, so costs.ts has them.
+// DeepSeek is the exception on cost: it sells its own two models at listed prices, so costs.service.ts has them.
 
 import Anthropic from "@anthropic-ai/sdk";
 import { existsSync, readFileSync, rmSync } from "node:fs";
@@ -83,7 +83,7 @@ export class ProviderError extends Error {
 }
 
 // ---------- Keys ----------
-// A key for something that isn't a model (ElevenLabs, which reads aloud: voice.ts), kept in the same file under the same care.
+// A key for something that isn't a model (ElevenLabs, which reads aloud: voice.service.ts), kept in the same file under the same care.
 export type SideKey = "elevenlabs";
 type Saved = Partial<Record<ProviderId | "anthropic" | SideKey, { key: string; connected: string }>>;
 let savedCache: { stamp: string; s: Saved } | null = null;
@@ -107,7 +107,7 @@ function keyOf(p: Preset): { key: string; from: "env" | "camp" } | null {
   return kept ? { key: kept, from: "camp" } : null;
 }
 
-// A connected provider's key (yours from the environment first), for the camp's own calls beyond chat (imagegen.ts).
+// A connected provider's key (yours from the environment first), for the camp's own calls beyond chat (imagegen.tool.ts).
 export const providerKey = (id: ProviderId): string | undefined => { const p = preset(id); return (p && keyOf(p)?.key) || undefined; };
 
 export const sideKey = (id: SideKey): string | undefined => load()[id]?.key || undefined;

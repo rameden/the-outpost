@@ -3,7 +3,7 @@
 // corrected), the error log and the cases captured for evals. No model is asked anything. It is
 // counting and sorting, so it costs nothing to write and the same records give the same page.
 //
-// (The weekly chronicle and the weekly retro in reports.ts are different things: each is about
+// (The weekly chronicle and the weekly retro in reports.service.ts are different things: each is about
 // one project and is written by a model. This is about the whole outpost and is arithmetic.)
 //
 // Where it goes: camp/reviews/<ISO year>-W<week>.md, for example camp/reviews/2026-W48.md.
@@ -18,7 +18,7 @@
 // in the week it was recorded. So a run from last week that you rated down on Monday is in this
 // week's "Rated down", marked as having run earlier.
 //
-// signals.ts and errlog.ts own their files. This only reads them, with its own small idea of a
+// signals.store.ts and errlog.store.ts own their files. This only reads them, with its own small idea of a
 // line, so a field added there doesn't break this and a missing file is simply a quiet week.
 
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
@@ -220,7 +220,7 @@ function capturedRuns(): { total: number; expeditions: Set<string> } {
 
 // The same error, whatever ids and numbers it happened to carry: its first line with those taken out.
 const errorKey = (message: string) => message.split("\n")[0].replace(/\b[0-9a-f]{8,}\b/gi, "#").replace(/\d+/g, "#").replace(/\s+/g, " ").trim().toLowerCase();
-// How many errors one line stands for. errlog.ts writes an error once, and if the same one keeps
+// How many errors one line stands for. errlog.store.ts writes an error once, and if the same one keeps
 // coming within the minute it writes one more line saying how many more there were (`repeats`).
 const timesSeen = (e: ErrorLine) => (typeof e.repeats === "number" && e.repeats > 0 ? Math.round(e.repeats) : 1);
 // A build without the mark of uncommitted edits ("3f2a9c1d0b7e+a41c07" is the build 3f2a9c1d0b7e).

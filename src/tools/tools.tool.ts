@@ -33,12 +33,12 @@ export { rl } from "../services/run/terminal.service.js";
 
 // Scheduled jobs run with nobody at the keyboard. Anything that would ask the user
 // (shell commands, new jobs) is refused instead of waiting forever for an answer.
-// It's per run (see context.ts), so a job running alongside your own expedition doesn't change yours.
+// It's per run (see context.service.ts), so a job running alongside your own expedition doesn't change yours.
 export const campMode = { get unattended() { return isUnattended(); } };
 
 // A handler returns text, or content blocks (e.g. an image) for tools like view_file.
 export type ToolOutput = string | Exclude<Anthropic.ToolResultBlockParam["content"], string | undefined>;
-// ctx.opId: the operation id the call was journaled under (oplog.ts), for a tool that can use it as an idempotency key.
+// ctx.opId: the operation id the call was journaled under (oplog.service.ts), for a tool that can use it as an idempotency key.
 export type Handler = (input: any, ctx?: { opId?: string }) => Promise<ToolOutput>;
 // outputsOnly: a write_file that is kept to the agent's own outputs folder (it can't change a linked folder).
 export type Tool = { def: Anthropic.ToolUnion; run?: Handler; outputsOnly?: boolean }; // no `run` = server-side tool
@@ -53,7 +53,7 @@ const READ_ONLY = new Set(["skills", "camp", ".git", "node_modules", "plugins"])
 
 // The camp's own code. Agents can read it but not change it (unless you set "selfEdit": true in
 // camp/settings.json), so nothing they read can talk them into loosening the rules in this file
-// or in shell.ts. It only applies where the harness itself lives, not to a project's own src/.
+// or in shell.service.ts. It only applies where the harness itself lives, not to a project's own src/.
 const HARNESS_DIRS = ["src", "dist", "tests", "evals"]; // dist/: the built server that `npm run prod` runs
 const HARNESS_FILES = ["package.json", "package-lock.json", "tsconfig.json"];
 function isHarnessCode(abs: string): boolean {
@@ -63,26 +63,26 @@ function isHarnessCode(abs: string): boolean {
 }
 // Camp files that can hold tokens (connector env, the phone topic). Nobody's file tools read them.
 const PRIVATE_CAMP_FILES = new Set([
-  "mcp.json", "settings.json", "jira.json", "gcal.json", "providers.json", "triggers.json", // jira.json says whose Jira is linked (and, in a link made before secrets.ts, its token); gcal.json your Google Calendar sign-in; providers.json your other models' keys; triggers.json what starts work on its own
+  "mcp.json", "settings.json", "jira.json", "gcal.json", "providers.json", "triggers.json", // jira.json says whose Jira is linked (and, in a link made before secrets.service.ts, its token); gcal.json your Google Calendar sign-in; providers.json your other models' keys; triggers.json what starts work on its own
   "slack.json", "gateway.json", // slack.json holds your Slack app's tokens; gateway.json which Slack thread is which conversation
-  ".env.secrets.json", // where secrets.ts keeps a token on a machine with no credential store of its own (its .env name already hides it; this says so twice)
+  ".env.secrets.json", // where secrets.service.ts keeps a token on a machine with no credential store of its own (its .env name already hides it; this says so twice)
   ".token", // mission control's access token: with it, a command could drive the camp as you
   // The camp's own records of every conversation: what you asked, what each agent answered (other
   // agents' private work included), what was kept in memory, and how you rated it.
   "feed.jsonl", "threads.jsonl", "quest-log.jsonl", "conversations.json", "memory-log.jsonl", "feedback.jsonl", "limits.json",
-  "notes.json", // your own notes (notes.ts): the crew sees one only when you put it in a message
-  "tickets.json", // Outpost tickets (tickets.ts): the crew reads and files them through its `tickets` tool, which checks what it writes
-  "job-scripts.json", // which job scripts you approved (jobs.ts): only your say-so writes it, so nothing else can make a script run
-  "PAUSE", // the switch that stops new work (pause.ts): yours to lift, not a running agent's
-  "errors.jsonl", "signals.jsonl", // what went wrong and what you corrected, across every project (errlog.ts, signals.ts)
+  "notes.json", // your own notes (notes.store.ts): the crew sees one only when you put it in a message
+  "tickets.json", // Outpost tickets (tickets.service.ts): the crew reads and files them through its `tickets` tool, which checks what it writes
+  "job-scripts.json", // which job scripts you approved (jobs.service.ts): only your say-so writes it, so nothing else can make a script run
+  "PAUSE", // the switch that stops new work (pause.store.ts): yours to lift, not a running agent's
+  "errors.jsonl", "signals.jsonl", // what went wrong and what you corrected, across every project (errlog.store.ts, signals.store.ts)
 ]);
 // And whole folders: checkpoints/ keeps copies of files as they were before each change, from every
 // conversation and project, whatever this one may see.
-// briefs/ holds each morning's brief, which quotes your own notes (brief.ts).
-// runs/ holds the transcript of every task that's under way (runstore.ts), private work included.
-// traces/ and blobs/ hold what every run was sent and answered (trace.ts); archive/ what the
-// records above let go of (archive.ts); evals/ cases made from real runs (promote.ts); reviews/ the
-// weekly count of them all (weekly.ts). Each spans every project, a confidential one included.
+// briefs/ holds each morning's brief, which quotes your own notes (brief.service.ts).
+// runs/ holds the transcript of every task that's under way (runstore.store.ts), private work included.
+// traces/ and blobs/ hold what every run was sent and answered (trace.store.ts); archive/ what the
+// records above let go of (archive.store.ts); evals/ cases made from real runs (promote.service.ts); reviews/ the
+// weekly count of them all (weekly.service.ts). Each spans every project, a confidential one included.
 const PRIVATE_CAMP_DIRS = new Set(["checkpoints", "briefs", "runs", "traces", "blobs", "archive", "evals", "reviews"]);
 // A private file's other forms are as private as it is: the copy set aside when it couldn't be
 // read (settings.json.damaged-<time>), and the temp file a write goes through (….tmp-<pid>-<x>).
@@ -94,7 +94,7 @@ let realCampRoot: string | undefined;
 const realCamp = () => (realCampRoot ??= realOf(CAMP_ROOT));
 
 export function campPath(path: string, mode: "read" | "write", self?: string): string {
-  // Linked folders (links/<name>/…) live elsewhere on disk; links.ts enforces their rules.
+  // Linked folders (links/<name>/…) live elsewhere on disk; links.service.ts enforces their rules.
   const linked = resolveLinked(path, mode);
   if (linked) {
     const back = relative(CAMP_ROOT, linked);
@@ -144,7 +144,7 @@ function campRules(abs: string, path: string, mode: "read" | "write", self?: str
     throw new Error(`${path} holds the user's private ${w("camp")} configuration and is off limits.`);
   }
   if (top === "camp" && PRIVATE_CAMP_DIRS.has(parts[1])) throw new Error(`${path} is part of the ${w("camp")}'s own record keeping and is off limits.`);
-  // camp/spill/<agent>__<id>.txt: a tool's long output, set aside for the agent that ran it (spill.ts).
+  // camp/spill/<agent>__<id>.txt: a tool's long output, set aside for the agent that ran it (spill.store.ts).
   // It can hold what that agent read from its own private memory, so it's that agent's alone.
   if (top === "camp" && parts[1] === "spill" && parts[2]) {
     const owner = parts[2].match(/^(.+?)__[\w-]+\.txt$/)?.[1];
@@ -204,7 +204,7 @@ export function readFileFor(self: string): Tool {
       const abs = campPath(path, "read", self);
       const text = readFileSync(abs, "utf8");
       noteRead(abs);
-      const skill = skillKeyOf(relative(CAMP_ROOT, abs)); // opening a skill's SKILL.md is using it (curator.ts)
+      const skill = skillKeyOf(relative(CAMP_ROOT, abs)); // opening a skill's SKILL.md is using it (curator.service.ts)
       if (skill) noteSkillUse(skill, "read");
       return pageOf(text, offset, limit);
     },
@@ -278,7 +278,7 @@ const SHELL_TIMEOUT_MS = 120_000;
 const SHELL_MAX_BYTES = 2_000_000;
 // env: extra variables for this one command, on top of the camp's environment without its secrets.
 // onExit: told how the command ended, with what it printed to stdout alone, for a caller that has
-// to tell output from complaint and one exit code from another (a job's script: see scheduler.ts).
+// to tell output from complaint and one exit code from another (a job's script: see scheduler.service.ts).
 export type ShellExit = { code: number | null; stdout: string; ended: string | null };
 export type ShellOpts = { signal?: AbortSignal; timeoutMs?: number; cwd?: string; sandbox?: SandboxPlan; env?: Record<string, string>; onExit?: (exit: ShellExit) => void };
 export async function runShell(command: string, signalOrOpts?: AbortSignal | ShellOpts, timeout?: number): Promise<string> {
@@ -286,9 +286,9 @@ export async function runShell(command: string, signalOrOpts?: AbortSignal | She
   const { signal, cwd = CAMP_ROOT } = o;
   const timeoutMs = o.timeoutMs ?? SHELL_TIMEOUT_MS;
   // Every command gets the camp's environment without its secrets (API keys, tokens: see childEnv
-  // in sandbox.ts), sandboxed or not. The owner can let a name through with CAMP_SHELL_ENV_ALLOW.
+  // in sandbox.service.ts), sandboxed or not. The owner can let a name through with CAMP_SHELL_ENV_ALLOW.
   let env = childEnv(o.env);
-  // Sandboxed, with hosts you allow: through the camp's proxy (macOS; see netproxy.ts).
+  // Sandboxed, with hosts you allow: through the camp's proxy (macOS; see netproxy.service.ts).
   if (o.sandbox && sandboxKind() === "seatbelt" && allowedHosts().length) {
     try { env = { ...env, ...proxyEnv(await ensureProxy()) }; } catch { /* no proxy: no network, as before */ }
   }
@@ -446,7 +446,7 @@ const SANDBOX_HINT = "\n\n[Ran in the sandbox: no network (beyond any hosts the 
   "a test or check that simply fails doesn't need it, and your next commands go through the sandbox as usual.]";
 
 // Commands don't see the camp's secrets: API keys, tokens and passwords in its environment are
-// left out (childEnv in sandbox.ts). The owner can let a name through on purpose with
+// left out (childEnv in sandbox.service.ts). The owner can let a name through on purpose with
 // CAMP_SHELL_ENV_ALLOW=GH_TOKEN,NPM_TOKEN in the camp's environment.
 // A command that begins by sleeping is waiting on something an earlier command started, and time
 // has already passed since then (the model's own turn). The wait is left out and the rest runs:
@@ -504,7 +504,7 @@ function shellFor(self: string, was: string): Tool {
       const where = dir === CAMP_ROOT ? "" : `\n(in ${displayPath(dir)})`;
       const signal = currentSignal();
       // Record a linked repository's working tree before the expedition's first command there, so
-      // View changes and Undo cover what commands change too (see checkpoints.ts).
+      // View changes and Undo cover what commands change too (see checkpoints.service.ts).
       await snapshotBeforeShell(dir, linkedDisplayPath);
       // And this crew member's outputs folder, wherever the command runs: a spike or a script
       // made there is work the run did too (a gitignored folder no repository's snapshot covers).
@@ -512,7 +512,7 @@ function shellFor(self: string, was: string): Tool {
       // Your rules first: a denied command never runs; an "ask" one always waits for you.
       const rule = shellRule(String(command));
       if (rule?.verdict === "deny") return `Not run: the user's rules don't allow commands like this ("${rule.rule}"). Don't try to get around it with another command; find another way or say what you needed.`;
-      // Simple, read-only commands (ls, git status…) run without asking; see shell.ts.
+      // Simple, read-only commands (ls, git status…) run without asking; see shell.service.ts.
       // Commands the user allowed themselves ("Always allow", their allow list) run as approved.
       // A leading "cd <folder>" counts as harmless only where cwd could have named the same folder.
       // (The same reading of the folder as shellStartDir: the camp, or a folder linked to this conversation.)
@@ -593,4 +593,4 @@ export const webFetch: Tool = {
   def: { type: "web_fetch_20260209", name: "web_fetch", max_uses: 15 },
 };
 
-// The old shared ledger became the Quartermaster's own memory: see memory.ts.
+// The old shared ledger became the Quartermaster's own memory: see memory.service.ts.

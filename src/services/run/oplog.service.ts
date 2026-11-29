@@ -40,9 +40,9 @@ const CHECK = anyOf([...VERIFYING, "git\\s+(status|diff|log|show)\\b"]);
 const VERIFIES = anyOf(VERIFYING);
 export const verifies = (command: string) => VERIFIES.test(command);
 export function journals(tool: string, input: any): boolean {
-  // Filing or changing an Outpost ticket (tickets.ts) is a change; listing or reading them isn't.
+  // Filing or changing an Outpost ticket (tickets.service.ts) is a change; listing or reading them isn't.
   if (tool === "tickets") return input?.action === "create" || input?.action === "update";
-  // Adding a Google Calendar event (gcal.ts) is a change; reading the calendar isn't.
+  // Adding a Google Calendar event (gcal.service.ts) is a change; reading the calendar isn't.
   if (tool === "calendar") return input?.action === "add";
   if (!JOURNALED.has(tool)) return false;
   if (tool !== "bash") return true;
@@ -123,7 +123,7 @@ export class OpJournal {
     return `op_${hash(`${this.task}\n${base}\n${n}`)}`;
   }
   priorOf(op: string) { return this.prior.get(op); }
-  // How many times each call has been made so far. Kept with a run's saved transcript (runstore.ts):
+  // How many times each call has been made so far. Kept with a run's saved transcript (runstore.store.ts):
   // a run restored from it carries on counting where that one stopped, so a call the transcript
   // already holds isn't mistaken for the next one like it, and a call that was under way when the
   // run broke off gets the id it had.

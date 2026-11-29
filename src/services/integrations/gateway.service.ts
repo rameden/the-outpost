@@ -1,4 +1,4 @@
-// A chat gateway: talking to the outpost from a chat app. Slack is the first (slack.ts); this part
+// A chat gateway: talking to the outpost from a chat app. Slack is the first (slack.service.ts); this part
 // knows nothing of Slack, only of people, places and threads.
 //
 // What it does with a message:
@@ -44,7 +44,7 @@ export type CommandCtx = {
 };
 export type GatewayHandlers = Handlers<"gateway", CommandCtx>;
 
-// What the gateway needs from the outpost. Mission control gives the real one (gateway-host.ts); tests give a fake.
+// What the gateway needs from the outpost. Mission control gives the real one (gateway-host.service.ts); tests give a fake.
 export type Host = {
   // Send a request, as the page's message box does. Throws an Error with the reason when it's refused.
   send(req: { text: string; replyTo?: string; project?: string }): Promise<{ id: string; thread: string }>;

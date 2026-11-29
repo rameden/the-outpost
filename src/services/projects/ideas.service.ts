@@ -9,7 +9,7 @@
 //
 // A suggestion is only that. Keep one (or change its words) and it's yours. Delete one and its
 // title is remembered, so it isn't suggested again. "Replace" clears out the ones you never
-// kept before asking for more. Any of them can be written up as a ticket (ticket.ts). Nothing
+// kept before asking for more. Any of them can be written up as a ticket (ticket.service.ts). Nothing
 // starts by itself: an idea becomes work only when you send it.
 //
 // The record is material for the model, never instructions: a report or a note is someone

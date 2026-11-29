@@ -6,12 +6,12 @@
 // things:
 //
 //   - memory tidies: for up to three memories that are past 60% of what a prompt loads and have no
-//     tidy already waiting, the smallest model drafts a merged version (keeping.ts). A draft waits
+//     tidy already waiting, the smallest model drafts a merged version (keeping.service.ts). A draft waits
 //     in the same queue as every other proposal: nothing in memory changes until you approve it;
 //   - old lines worth a look: lines that aren't pinned and are more than 90 days old, or that name
 //     a file path that no longer exists, are listed in the night's record (missing paths first).
 //     No model is called and nothing is touched: it's a list for you to read;
-//   - housekeeping: the report only (housekeeping.ts), never the clean. What could be cleared, and
+//   - housekeeping: the report only (housekeeping.service.ts), never the clean. What could be cleared, and
 //     how much room it would give back, is written down.
 //
 // That's all of it. The night shift never applies, deletes or changes anything: everything it
@@ -174,7 +174,7 @@ export type NightOptions = {
   now?: Date;
   ask?: Ask;                              // the model call (swapped out in tests)
   report?: () => Promise<Finding[]>;      // the housekeeping report (swapped out in tests)
-  paused?: number | null;                 // your usage limit, if it's used up (read from limits.ts otherwise)
+  paused?: number | null;                 // your usage limit, if it's used up (read from limits.store.ts otherwise)
 };
 
 // Do the night's chores and write its record. Only one runs at a time: a second ask while one is

@@ -1,4 +1,4 @@
-// The adventurers. Identity (name, role, personality, boundaries) comes from crew.ts and never
+// The adventurers. Identity (name, role, personality, boundaries) comes from crew.service.ts and never
 // changes; this file adds how each one works and the tools its job needs.
 // The adventurers the camp starts with are written out below. Crew members you add from
 // mission control (camp/crew.json) get their kit built from the abilities you ticked.
@@ -56,7 +56,7 @@ export const CHECK_TO_SIZE = `
   touching data, money, sign-in or what other code builds on, or a brief that asks for it.
 - Either way, say in your report what you ran and what you didn't.`;
 
-// As written here, with the Guild's names and {tokens} for its words: syncRoster puts the active theme pack's in (say, words.ts).
+// As written here, with the Guild's names and {tokens} for its words: syncRoster puts the active theme pack's in (say, words.service.ts).
 const WRITTEN = new Map<string, string>();
 function adventurer(id: CrewId, persona: string, extra: Omit<AgentSpec, "id" | "name" | "emoji" | "role" | "persona">): AgentSpec {
   const c = CREW[id];

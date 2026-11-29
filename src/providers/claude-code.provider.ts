@@ -150,8 +150,8 @@ export type ClaudeCodeRun = {
   budgetLeftUsd?: number;          // remaining expedition budget, if any
   signal?: AbortSignal;
   messages: Anthropic.MessageParam[]; // the transcript, filled in as the run goes
-  onMessage?: () => void;          // called after each message is added to it (the run is saved as it goes: runstore.ts)
-  spillAs?: string;                // whose long tool output this is: it goes to camp/spill/ for them (spill.ts) instead of being cut
+  onMessage?: () => void;          // called after each message is added to it (the run is saved as it goes: runstore.store.ts)
+  spillAs?: string;                // whose long tool output this is: it goes to camp/spill/ for them (spill.store.ts) instead of being cut
   onDelta: (text: string) => void;
   onText: (text: string) => void;
   onTool: (name: string, input: unknown) => void;
@@ -381,7 +381,7 @@ export async function runClaudeCode(r: ClaudeCodeRun): Promise<ClaudeCodeResult>
   }
   const base = { turns, usage, costUsd: resultMsg.total_cost_usd ?? spentLive, spentLive };
   if (resultMsg.subtype === "success" && !resultMsg.is_error) return { ...base, status: "done", text: (resultMsg.result || text).trim() };
-  if (resultMsg.subtype === "error_max_turns") return { ...base, status: "out_of_turns", text }; // agent.ts adds the note
+  if (resultMsg.subtype === "error_max_turns") return { ...base, status: "out_of_turns", text }; // agent.service.ts adds the note
   if (resultMsg.subtype === "error_max_budget_usd") return { ...base, status: "over_budget", text: text + `\n\n[Stopped: this ${w("expedition")} reached its budget.]` };
   const why = ("errors" in resultMsg ? resultMsg.errors : []).join("; ") || ("result" in resultMsg && resultMsg.result) || resultMsg.subtype;
   throw failure(new Error(`Claude Code stopped with an error: ${why}`), { ...base, text });

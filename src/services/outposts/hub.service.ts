@@ -30,7 +30,7 @@ export function chartAddress(said: string | undefined): string | null {
 
 // The sign-in link in a line an outpost printed ("…is up: http://localhost:4748/#k=…"), if any.
 // An outpost prints its code only when it's told the chart is reading (CAMP_SIGN_IN_LINK=1,
-// signin-print.ts) or it has a terminal; one started elsewhere prints its plain address.
+// signin-print.service.ts) or it has a terminal; one started elsewhere prints its plain address.
 export function signInLinkIn(line: string): string | null {
   return line.match(/http:\/\/(?:127\.0\.0\.1|localhost):\d+\/#k=[0-9a-f]+/)?.[0] ?? null;
 }
@@ -42,7 +42,7 @@ const mtime = (file: string) => { try { return statSync(file).mtimeMs; } catch {
 // What the chart says about an outpost before you enter it: how many are in its crew, when it
 // last did anything, and when it was made. Counts and dates only, never what its records say.
 // The crew is the six built in (src/config/builtin.ts) plus the ones you added, which are all that
-// camp/crew.json holds; an entry there with a built-in's handle goes on as that one (crew.ts).
+// camp/crew.json holds; an entry there with a built-in's handle goes on as that one (crew.service.ts).
 export function outpostFacts(dir: string): OutpostFacts {
   let crew: number | null = null;
   const file = join(dir, "camp", "crew.json");

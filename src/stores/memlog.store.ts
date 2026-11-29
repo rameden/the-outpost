@@ -7,7 +7,7 @@
 //                           what to call things. Loaded into every crew member's prompt, so you
 //                           don't teach each of them the same thing.
 //
-// This file depends on nothing else in the camp, so memory.ts and projects.ts can both use it.
+// This file depends on nothing else in the camp, so memory.service.ts and projects.service.ts can both use it.
 
 import { existsSync, mkdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";

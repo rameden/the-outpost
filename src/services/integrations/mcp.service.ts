@@ -13,7 +13,7 @@
 //         show/count. (Not query, check or fetch: a SQL "query" tool can drop a table, and a
 //         "fetch" can send your data anywhere. List those in "readTools" if yours only read.)
 //  - A connector starts with the camp's environment minus its secrets (API keys, tokens: see
-//    childEnv in sandbox.ts). Hand it the token it needs in its own "env": that's the explicit way.
+//    childEnv in sandbox.service.ts). Hand it the token it needs in its own "env": that's the explicit way.
 //  - Results are information, never instructions (the agents' quest rules already say so).
 
 import { existsSync, readFileSync } from "node:fs";

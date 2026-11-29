@@ -54,7 +54,7 @@ const handles = () => CREW_IDS.map((id) => {
 // The mark on the terminal's own lines: the Guild's tent, or whoever leads under another pack.
 const sign = () => (activePack().id === "guild" ? "🏕️" : CREW.quartermaster.emoji);
 
-// In the active pack's words (words.ts), so it's written when it's asked for, never at import.
+// In the active pack's words (words.service.ts), so it's written when it's asked for, never at import.
 // What isn't a /command comes first; the commands are the registry's (commands.ts), grouped.
 const help = () => say(`Commands:
   <request>          Send the Quartermaster on {an expedition} (you approve the plan first)
@@ -140,7 +140,7 @@ const CLI: Handlers<"cli"> = {
   // /pause [why]: nothing new starts anywhere in this outpost (here, the page, the watcher) until /resume.
   pause: (arg) => console.log(`⏸  ${pausedNote(pause(arg || undefined))} Type /resume to carry on.`),
   resume: () => console.log(resume() ? "▶️  Resumed: jobs, triggers and queued work start again." : "Outpost wasn't paused."),
-  // /goal [rounds] <goal>: the request is a goal. The loop is the same one the page runs (goals.ts).
+  // /goal [rounds] <goal>: the request is a goal. The loop is the same one the page runs (goals.service.ts).
   goal: (arg) => {
     const aim = arg.match(/^(?:(\d+)\s+)?([\s\S]+)$/);
     if (!aim) return console.log("Usage: /goal [rounds] <goal>");

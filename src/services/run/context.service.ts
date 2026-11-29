@@ -21,7 +21,7 @@ type RunContext = { ledger: Ledger; expeditionId?: string; questId?: string; sig
   without?: string[];   // folders the user left out of this conversation, or took out of it part-way
   model?: string;       // the model you picked for this conversation: whoever you're talking to answers on it (the quests they send keep their own)
   thread?: string;      // the conversation this run is part of (its first run's id): a task that's picked up again keeps it
-  replyTo?: string;     // the run this one replies to, if any: the only run whose unfinished work it may pick up (oplog.ts)
+  replyTo?: string;     // the run this one replies to, if any: the only run whose unfinished work it may pick up (oplog.service.ts)
   depth?: number };     // how far from you this work is: 1 for a quest, 2 for a helper that quest sent (the Quartermaster's own work has none)
 
 const store = new AsyncLocalStorage<RunContext>();
@@ -41,7 +41,7 @@ export const currentWorkspaces = () => store.getStore()?.workspaces ?? {};
 export const currentSteering = () => store.getStore()?.steering;
 export const currentProjectId = () => store.getStore()?.project;
 export const inScope = (link: string) => { const s = store.getStore()?.scope; return !s || s.includes(link); };
-// A folder the run itself linked part-way (a project the Quartermaster started: newproject.ts) is
+// A folder the run itself linked part-way (a project the Quartermaster started: newproject.service.ts) is
 // part of it from then on: for this run's agents and every quest it sends after. The run's scope
 // is one list shared by everything that runs inside it, so it is changed where it is, not copied.
 export function bringIntoScope(link: string) {
@@ -83,7 +83,7 @@ export function withQuest<T>(questId: string, fn: () => Promise<T>, lead = false
 }
 
 // The same run, working somewhere else in these linked folders: a quest in its own worktree
-// (questtrees.ts). The file tools, the shell, the checks and the checkpoints all follow it.
+// (questtrees.service.ts). The file tools, the shell, the checks and the checkpoints all follow it.
 export function withWorkspaces<T>(extra: Record<string, Workspace>, fn: () => Promise<T>): Promise<T> {
   const parent = store.getStore();
   if (!Object.keys(extra).length) return fn();

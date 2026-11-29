@@ -31,7 +31,7 @@ import type { DatabaseSync } from "node:sqlite";
 const join = posix.join;
 export const INDEX_PATH = join("camp", "index.db");
 const LAYOUT = 1;              // raise it when the tables or what goes into them change: an older index is built again
-const SETTLE_MS = 2000;        // a file changed this recently is read again next time (its time may not have moved: see wiki.ts)
+const SETTLE_MS = 2000;        // a file changed this recently is read again next time (its time may not have moved: see wiki.service.ts)
 const TEXT_MAX = 20_000;       // characters of one piece that are kept and indexed
 const TOOL_INPUT_MAX = 300, TOOL_RESULT_MAX = 600;
 const WIKI_STRETCH = 1500;     // about how long a stretch of a wiki page is

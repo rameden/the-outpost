@@ -242,7 +242,7 @@ test("it isn't moved while it has work in flight, a worktree, an open pull reque
   const p = addProject({ name: "Secret work", settings: { web: "careful" } });
   moveConversation("secret", p.id);
   refused("secret", /confidential project \("Secret work"\)/);
-  // "off" is the stricter of the two confidential settings (agent.ts), so it stays too.
+  // "off" is the stricter of the two confidential settings (agent.service.ts), so it stays too.
   seed("sealed");
   const q = addProject({ name: "Sealed work", settings: { web: "off" } });
   moveConversation("sealed", q.id);

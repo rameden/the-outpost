@@ -1,4 +1,4 @@
-// Slack: talking to the outpost from Slack, through the chat gateway (gateway.ts). Off unless you
+// Slack: talking to the outpost from Slack, through the chat gateway (gateway.service.ts). Off unless you
 // turn it on in Settings → Connectors.
 //
 // How it connects: Socket Mode. The outpost opens a WebSocket out to Slack with the app-level

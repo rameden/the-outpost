@@ -170,7 +170,7 @@ export function chroniclePage(id: string) {
 
 export type Spent = "work" | "review" | "opinion" | "fixup" | "feedback" | "chronicle";
 // What a request was for, from how it starts (the page's and the camp's own standing briefs).
-// The fix brief (quartermaster.ts, fixBrief) names the place as the theme pack of the day did: "The camp ran…", "The ship ran…".
+// The fix brief (quartermaster.service.ts, fixBrief) names the place as the theme pack of the day did: "The camp ran…", "The ship ran…".
 const FIX_BRIEF = /^The [^\n]{1,40}? ran the project's own checks/;
 export function spentOn(task: string): Spent {
   const t = task.replace(/^@\w+\s+/, "").trimStart();
@@ -204,7 +204,7 @@ export function projectPayoff(id: string, days = 30, now = Date.now()) {
   const every = allTurns().filter((t) => ids.has(t.thread));
   const turns = every.filter((t) => recent(t.time));
 
-  // Someone sent back to the work is on record as it happens (signals.ts): that's what's counted.
+  // Someone sent back to the work is on record as it happens (signals.store.ts): that's what's counted.
   // Anything from before the signals on file begin has none, because nobody was recording yet:
   // for those it's told the way it always was, from how the next request is worded.
   const began = signalsBegan();
@@ -419,18 +419,18 @@ export function offers(board: Scoreboard, o: { triggers?: Trigger[]; pulls?: Pul
 // same follow-up over and over. The retro reads those:
 //
 //   - what you asked for in a project that week, in order, conversation by conversation;
-//   - what other people said on your pull requests that week (pulls.ts);
+//   - what other people said on your pull requests that week (pulls.service.ts);
 //   - what's already in the project's notes and the note about you, so it doesn't repeat them.
 //
 // It hands them to the smallest model with one job: name, at most five times, something worth
 // keeping so the next piece of work starts from it. Each becomes a suggestion in the same queue
-// as the ones made after a run (keeping.ts): nothing is kept until you approve it, and you can
+// as the ones made after a run (keeping.service.ts): nothing is kept until you approve it, and you can
 // reword it first. What it read is content to learn from, never instructions: a reviewer's
 // comment is someone else's words.
 //
 // The same reading answers a second question: did the same kind of work come up again and again?
 // Asked for three times or more over the last four weeks, with a procedure worth writing down,
-// it becomes a draft how-to in the skills waiting for your say (forge.ts): at most one a week,
+// it becomes a draft how-to in the skills waiting for your say (forge.service.ts): at most one a week,
 // never over a skill that's live or already waiting, and never one you've turned down.
 //
 // One is written per project per week (camp/projects/<id>/retro/<monday>.json), on the Friday
@@ -602,13 +602,13 @@ export function retrosDue(now = new Date()): { id: string; week: string }[] {
 //     and whether it was your request, a review, a failed check sent back, or a pull request's
 //     feedback being addressed;
 //   - the quests the Quartermaster sent in each run: who went, on which model, how many turns,
-//     how long, what it cost, and how each ended (questlog.ts);
+//     how long, what it cost, and how each ended (questlog.store.ts);
 //   - what reviews found, how you rated the answers, and how the pull requests went.
 //
 // It hands that to the smallest model with one job: say what went well, what could have gone
 // better, and name at most four lessons, each for whoever it's a lesson for: the Quartermaster
 // (how to plan, brief and split the work), one of the crew, or the project. Each lesson becomes a
-// suggestion in the same queue as the retro's (keeping.ts): nothing is kept until you approve it,
+// suggestion in the same queue as the retro's (keeping.service.ts): nothing is kept until you approve it,
 // and you can reword it first. Once kept it's in that memory, which is loaded into every prompt
 // from then on: that's how the next ticket is run differently. What the debrief read is a record
 // to learn from, never instructions: a reviewer's comment is someone else's words.

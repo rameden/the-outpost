@@ -1,4 +1,4 @@
-// Reading aloud (voice.ts): connecting ElevenLabs with a key, what's kept and what's shown,
+// Reading aloud (voice.service.ts): connecting ElevenLabs with a key, what's kept and what's shown,
 // choosing a voice, and speech that's asked for once and kept. A stand-in plays ElevenLabs.
 import { test, after, beforeEach } from "node:test";
 import assert from "node:assert/strict";

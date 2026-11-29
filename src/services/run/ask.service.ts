@@ -9,7 +9,7 @@ import { explainAsk } from "./explain.service.js";
 import { say } from "../crew/words.service.js";
 
 // waiting: on a plan, the plans from its conversation already waiting to start.
-// like: on a shell command, the pattern "Always allow commands like this" offers (shell.ts), if there is one.
+// like: on a shell command, the pattern "Always allow commands like this" offers (shell.service.ts), if there is one.
 export type Question = { kind: AskKind; title: string; body: string; waiting?: { ask: string; held: string }[]; like?: string };
 // The answer that keeps a pattern: "like:" and then the pattern as you left it (you can change what was offered).
 export const LIKE = "like:";

@@ -1,4 +1,4 @@
-// "Is it paying off" counts who was sent back to the work from what's on record (signals.ts),
+// "Is it paying off" counts who was sent back to the work from what's on record (signals.store.ts),
 // and from how the next request is worded only for runs from before anything was recorded.
 import { test, after } from "node:test";
 import assert from "node:assert/strict";

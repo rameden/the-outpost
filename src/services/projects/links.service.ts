@@ -24,8 +24,8 @@ export const LINKS_PATH = "camp/links.json";
 export type LinkAccess = "read" | "write";
 // verify: commands you want run automatically after a quest changes files here (typecheck, tests…).
 // setup: commands run once in each new worktree the camp creates for this repository (npm ci…).
-// campMade: the camp started this project itself (start_project, see newproject.ts). With no checks
-// set, the likely ones found there run after a change when they'd run without asking (verify.ts).
+// campMade: the camp started this project itself (start_project, see newproject.service.ts). With no checks
+// set, the likely ones found there run after a change when they'd run without asking (verify.service.ts).
 export type Link = { name: string; path: string; access: LinkAccess; added: string; files?: number; verify?: string[]; setup?: string[]; campMade?: boolean };
 
 // Where links/<name>/ points for the expedition that's running: its own worktree if it has one,
@@ -232,7 +232,7 @@ export function linksBlock(): string {
 // A repo's own guidance for agents (AGENTS.md, CLAUDE.md, .github/copilot-instructions.md at its
 // top level) is loaded into every prompt, for the camp folder and each linked folder, so
 // conventions don't have to be re-briefed. A linked folder's guides for parts of it, and its own
-// skills, are listed after that (guidance.ts): named, not loaded, for the crew to read when they apply.
+// skills, are listed after that (guidance.service.ts): named, not loaded, for the crew to read when they apply.
 const INSTRUCTION_FILES = ["AGENTS.md", "CLAUDE.md", ".claude/CLAUDE.md", ".github/copilot-instructions.md"];
 const MAX_INSTRUCTION_CHARS = 12_000;
 const MAX_ALL_INSTRUCTIONS = 30_000;

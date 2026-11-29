@@ -1,6 +1,6 @@
 // History: every conversation you've had with the camp, filed under projects.
 //
-// A conversation is a thread (threads.ts): a first request and every follow-up to it. Starting a
+// A conversation is a thread (threads.store.ts): a first request and every follow-up to it. Starting a
 // new conversation keeps unrelated work out of each other's context; replying in one carries the
 // whole of it. The list is read from camp/threads.jsonl, so it needs no upkeep of its own.
 //
@@ -11,7 +11,7 @@
 //     folders and no others (unless you attach one), so projects stay apart from each other
 //   - its pinned references: files or links always put in front of the crew
 //   - its defaults: where to work, web access, budget, approvals, and models (see ProjectSettings)
-// The crew's own notes about a project, and its survey brief, live in camp/projects/<id>/ (projects.ts). What you change by hand (a conversation's
+// The crew's own notes about a project, and its survey brief, live in camp/projects/<id>/ (projects.service.ts). What you change by hand (a conversation's
 // title, its project, whether it's been removed from the list) is in camp/conversations.json.
 // Removing a conversation only hides it: its record stays in the camp's files.
 
@@ -37,7 +37,7 @@ export type ProjectSettings = {
   workIn?: "worktree";                 // start each new conversation in its own worktree and branch of the project's repos
   web?: "careful" | "off";             // careful: keep the project's names and code out of searches. off: no web tools at all
   budgetUsd?: number;                  // per-expedition budget, instead of the camp's
-  approval?: "ask" | "safe" | "sandbox" | "god"; // how shell commands are approved here (see settings.ts)
+  approval?: "ask" | "safe" | "sandbox" | "god"; // how shell commands are approved here (see settings.service.ts)
   review?: "on" | "off";               // have changes reviewed before the Quartermaster reports, here, whatever the camp's setting
   agents?: Record<string, { model?: string; effort?: string }>; // per crew member
 };
@@ -52,7 +52,7 @@ export type Project = {
 export type ProjectDetails = { name?: unknown; description?: unknown; links?: unknown; link?: unknown; pins?: unknown; pinned?: unknown; settings?: unknown };
 const MAX_DESCRIPTION = 4000;
 const MAX_PINS = 12;
-type Meta = { title?: string; project?: string; removed?: boolean; titled?: boolean; movedTo?: string; via?: string }; // titled: you (or the camp) named it; movedTo: the outpost it was moved to (handover.ts); via: the chat app it came from
+type Meta = { title?: string; project?: string; removed?: boolean; titled?: boolean; movedTo?: string; via?: string }; // titled: you (or the camp) named it; movedTo: the outpost it was moved to (handover.service.ts); via: the chat app it came from
 type Saved = { projects: Project[]; seenLinks: string[]; meta: Record<string, Meta> };
 
 export type Conversation = {
@@ -67,9 +67,9 @@ export type Conversation = {
   status: string;        // how the latest run ended ("running" while it's going)
   suggest?: string;      // filed under General, but it used a folder that belongs to this project
   jira?: string;         // the Jira ticket it's working on (its key), if it was started from one
-  ticket?: string;       // the Outpost ticket it's working on (tickets.ts), if it was started from one
+  ticket?: string;       // the Outpost ticket it's working on (tickets.service.ts), if it was started from one
   model?: string;        // the model you picked for it, as of its latest run (none: whoever it's with uses their own)
-  via?: string;          // the chat app it was started from ("slack": a Slack thread, gateway.ts), if not the page or terminal
+  via?: string;          // the chat app it was started from ("slack": a Slack thread, gateway.service.ts), if not the page or terminal
   links?: string[];      // linked folders attached to it along the way, beyond its project's own
   without?: string[];    // folders it's without: left out when it started, or taken out since (the crew sees nothing of them here)
   // The worktrees its latest run worked in, by linked folder. base: the commit the work started from. created: the camp made it.
@@ -174,7 +174,7 @@ function setMeta(thread: string, patch: Meta) {
   s.meta[thread] = { ...(s.meta[thread] ?? {}), ...patch };
   save(s);
 }
-// It came from a chat app (gateway.ts): the page marks it so.
+// It came from a chat app (gateway.service.ts): the page marks it so.
 export function markConversationVia(thread: string, via: string) {
   if (load().meta[thread]?.via !== via) setMeta(thread, { via });
 }
@@ -289,7 +289,7 @@ export function autoTitle(thread: string, title: string): boolean {
 }
 export const hasTitle = (thread: string) => !!load().meta[thread]?.titled;
 export const removeConversation = (thread: string) => setMeta(thread, { removed: true });
-// Moved to another outpost (handover.ts): gone from this one's history, with where it went.
+// Moved to another outpost (handover.service.ts): gone from this one's history, with where it went.
 export function markMoved(thread: string, to: string) {
   const s = load();
   s.meta[thread] = { removed: true, movedTo: to };
@@ -319,7 +319,7 @@ export function fileConversation(thread: string, project: unknown) {
 
 // ---------- Searching ----------
 // Conversations whose title, requests, or answers mention what was typed, each with the line
-// that matched. It goes through the search index (searchindex.ts): first the conversations that
+// that matched. It goes through the search index (searchindex.service.ts): first the conversations that
 // hold it exactly as typed, newest first as they're listed; then the ones that hold all of its
 // words in any order, the best first. Without the index, the runs are read and searched directly.
 export function searchConversations(query: string, limit = 30): { id: string; snippet: string }[] {
@@ -370,7 +370,7 @@ function searchIndexed(q: string, listed: Conversation[], limit: number): { id: 
 // Everything the feed recorded for a conversation's runs, oldest first. A run the feed no longer
 // has (the feed file is trimmed when it grows large) is shown from its record instead: what was
 // asked and the final answer.
-// feedbackOf: looks up a run's rating (passed in by the server: feedback.ts builds on this file).
+// feedbackOf: looks up a run's rating (passed in by the server: feedback.service.ts builds on this file).
 export function conversationEvents(thread: string, feedbackOf?: (expedition: string) => { rating: "up" | "down"; note?: string; kept?: string } | undefined): CampEvent[] {
   const turns = allTurns().filter((t) => t.thread === thread);
   if (!turns.length) return [];

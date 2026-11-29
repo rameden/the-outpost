@@ -1,6 +1,6 @@
 // Your notes: what you jot down beside a conversation (camp/notes.json).
 //
-// They're yours, not the camp's memory. The crew's file tools can't open the file (tools.ts), so
+// They're yours, not the camp's memory. The crew's file tools can't open the file (tools.tool.ts), so
 // a note reaches the crew only when you put it in a message: as text, or attached as a file.
 // (What the crew should know from now on belongs in the wiki instead.)
 //
@@ -8,8 +8,8 @@
 // whether it's new or not: there's no "create, then learn its name" step for typing to race.
 //
 // Three things on a note are the camp's, never sent by the page: the ticket it was written up as
-// (ticket.ts), that one is being written right now, and that the note is an idea the camp
-// suggested (ideas.ts). Saving a note keeps them; changing its words marks its ticket as older
+// (ticket.service.ts), that one is being written right now, and that the note is an idea the camp
+// suggested (ideas.service.ts). Saving a note keeps them; changing its words marks its ticket as older
 // than the note, and makes a suggestion yours.
 
 import { readJsonFile, writeJsonAtomic } from "../utils/atomic.js";

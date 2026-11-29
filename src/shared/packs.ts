@@ -6,7 +6,7 @@
 //
 // Six packs come with the camp, here. You can make more (Settings → Appearance → New pack…): those
 // are kept in camp/packs.json, checked by packFrom below, and joined on after these six by
-// crew.ts, which reads and writes the file.
+// crew.service.ts, which reads and writes the file.
 
 import { OUTPOST } from "../config/outpost.js"; // the packs' places are named for the outpost (read as they're used, so a rename shows at once)
 import { oneLine as line, oneWord } from "../utils/text.js";
@@ -320,7 +320,7 @@ function nameFrom(raw: unknown, label: string, emoji: string): PackName {
 // Check a pack of your own and turn it into one the camp can wear. Throws with a message for the
 // dialog (or for the log, when it's read from camp/packs.json).
 //   packs: every pack it has to live beside (the camp's own, and yours);
-//   taken: the names spoken for outside the packs (crew.ts knows them);
+//   taken: the names spoken for outside the packs (crew.service.ts knows them);
 //   editing: the id of the pack this replaces, which stays its id.
 export function packFrom(input: PackInput, opts: { packs: Pack[]; taken?: Taken[]; editing?: string }): Pack {
   const raw = obj(input);

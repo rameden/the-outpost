@@ -1,4 +1,4 @@
-// Requests waiting in the queue come back after a restart: what's kept on disk (queuefile.ts), how
+// Requests waiting in the queue come back after a restart: what's kept on disk (queuefile.store.ts), how
 // it's put back (in order, never twice, held behind a run the restart cut off), and the camp
 // itself, stopped and started again with work waiting.
 import { test, after } from "node:test";

@@ -64,7 +64,7 @@ function referenced(batches: string[]): Set<string> {
       if (!thread || live.has(thread)) mark(line);
     }
   } catch { /* no feed yet */ }
-  // What a request still waiting in the queue was sent with (queuefile.ts).
+  // What a request still waiting in the queue was sent with (queuefile.store.ts).
   try { mark(readFileSync(QUEUE_PATH, "utf8")); } catch { /* nothing waiting */ }
   // Files a project pins, and anything the wiki mentions.
   try { mark(readFileSync(CONVERSATIONS_PATH, "utf8")); } catch { /* none yet */ }

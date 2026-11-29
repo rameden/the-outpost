@@ -1,5 +1,5 @@
 // A goal on a conversation: something you want reached, not just answered. After each run in that
-// conversation a small model (the small route, small.ts) reads the reply and says whether the goal
+// conversation a small model (the small route, small.provider.ts) reads the reply and says whether the goal
 // is met. If it isn't, the conversation is carried on with a short "keep going" message, the same
 // way a reply of yours would carry it on, until the goal is met, the crew is stuck and needs you,
 // or the rounds run out.
@@ -9,7 +9,7 @@
 //   - every round is an ordinary run: the budget, the turn limit, approvals and the usage pause all
 //     apply as they would to a message you typed
 //   - a run that was stopped, failed, was refused or went over budget ends the loop
-//   - pausing the outpost (pause.ts) holds it: no judge, no next round, until you resume
+//   - pausing the outpost (pause.store.ts) holds it: no judge, no next round, until you resume
 //
 // The judge fails open: a reply from it that can't be read counts as "not yet", so a flaky small
 // model never ends a goal early. Three unreadable replies in a row end it instead, so a judge that

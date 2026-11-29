@@ -1,6 +1,6 @@
 // A run's transcript, saved as it goes, so a task that's picked up again (after a crash, a dropped
 // connection, a restart) carries on from the messages it had instead of starting over from a
-// summary of the conversation. The operation journal (oplog.ts) still guards what the tools
+// summary of the conversation. The operation journal (oplog.service.ts) still guards what the tools
 // changed; this keeps what the model knew.
 //
 // One file per task: camp/runs/<thread>_<agent>.json, written atomically after every turn and

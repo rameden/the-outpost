@@ -1,5 +1,5 @@
-// An amount in dollars as plain text, which reports.ts and routing-summary.ts had each written out
-// for themselves. (costs.ts has usd, which says "$0" and "<$0.01" for the smallest amounts; this
+// An amount in dollars as plain text, which reports.service.ts and routing-summary.service.ts had each written out
+// for themselves. (costs.service.ts has usd, which says "$0" and "<$0.01" for the smallest amounts; this
 // doesn't.)
 //
 // Pure: no Node APIs and no imports.

@@ -43,7 +43,7 @@ export async function explorerRoot(linkName: string, worktree?: string): Promise
 }
 
 // What the camp itself keeps for you to read, opened in the same viewer: a crew member's outputs,
-// the wiki, what you uploaded, and the weekly reviews (weekly.ts). The page names it "@camp" (no linked folder can be called
+// the wiki, what you uploaded, and the weekly reviews (weekly.service.ts). The page names it "@camp" (no linked folder can be called
 // that) and a path under camp/. Nothing else in camp/ is opened this way: not its settings, its
 // connectors, its Jira token, or anyone's memory. The path is tidied before it's checked, so
 // "outputs/../../settings.json" is judged as what it is.

@@ -99,7 +99,7 @@ export function jobContext(job: Job, jobs = loadJobs()): NonNullable<JobInputs["
 //   output  it printed something and exited 0: the run goes ahead with that
 //   skip    it printed nothing, or exited with the job's skipExit: nothing to do, no model called
 //   failed  any other exit, a time-out, or it couldn't be started: reported, no model called
-//   failed  it isn't the script you approved (see scriptApproved in jobs.ts): never run at all
+//   failed  it isn't the script you approved (see scriptApproved in jobs.service.ts): never run at all
 export const SCRIPT_TIMEOUT_MS = 120_000;
 const SCRIPT_MAX_CHARS = 20_000;
 export type ScriptOutcome = { kind: "output"; text: string } | { kind: "skip"; why: string } | { kind: "failed"; why: string };
@@ -260,7 +260,7 @@ export async function runJob(job: Job, signal?: AbortSignal, id?: string, opts: 
 }
 
 // While your plan's usage limit is used up, or everything is paused, nothing is due: jobs wait.
-// What comes back is a list to try, not a go-ahead: each one is handed out with claimJob (jobs.ts).
+// What comes back is a list to try, not a go-ahead: each one is handed out with claimJob (jobs.service.ts).
 export function dueJobs(): Job[] {
   // The weekly review rides on this check: mission control's tick and the watcher's both come
   // through here, and only the one holding the scheduler lock does. It asks no model (it's

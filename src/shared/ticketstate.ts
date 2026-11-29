@@ -1,6 +1,6 @@
 // Where a ticket stands, said honestly: how long it's been quiet, whether it's yours to move or
 // waiting on someone else, and whether a conversation here names it. Pure, so the page (Home,
-// the Tickets page) and the brief (brief.ts) say the same thing from the same rules.
+// the Tickets page) and the brief (brief.service.ts) say the same thing from the same rules.
 
 import { DAY_MS } from "../utils/time.js";
 

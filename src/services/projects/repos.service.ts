@@ -126,7 +126,7 @@ export async function commitWorkspace(w: Pick<Workspace, "link" | "path">, messa
   } catch (e) { throw fail(e); }
 }
 
-// The environment a push runs in: as this outpost's GitHub account (github.ts), which is asked
+// The environment a push runs in: as this outpost's GitHub account (github.service.ts), which is asked
 // for before anything is pushed. If that account is signed out the push is refused here, so it
 // never goes out as another one. (A push to somewhere other than GitHub is refused with it: the
 // outpost can't tell which account your own git would have used.)

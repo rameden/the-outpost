@@ -2,12 +2,12 @@
 //
 // When the crew builds something new in a plain folder (inside the outpost's own folder, say),
 // nothing the camp does for linked folders applies there: no folder lock, no worktree per writer
-// (questtrees.ts), no automatic checks (verify.ts), no review before the report. So a build from
+// (questtrees.service.ts), no automatic checks (verify.service.ts), no review before the report. So a build from
 // scratch starts here instead: a folder of its own outside every outpost, `git init`, a first
 // commit (a worktree can only be cut from a repository that has one), and a link with edit access.
 //
 // Where: <outposts home>/<outpost>-projects/<name> (OUTPOST_PROJECTS_DIR to put them elsewhere).
-// Not inside the outpost's folder: a link can't be made there (links.ts), and the crew's file tools
+// Not inside the outpost's folder: a link can't be made there (links.service.ts), and the crew's file tools
 // reach that folder under the camp's own rules anyway. Not inside another outpost's folder either.
 //
 // Adopting: a folder the crew already made inside the outpost's folder is moved out to that place
@@ -16,7 +16,7 @@
 // tracks in the outpost's own repository (for Mae, that's the app's own code), and nothing that
 // holds a symlink.
 //
-// Its checks and setup: commands the camp then runs by itself (verify.ts, setup.ts), so they are
+// Its checks and setup: commands the camp then runs by itself (verify.service.ts, setup.service.ts), so they are
 // kept only with the user's say-so (agreeCommands below), never on the Quartermaster's alone.
 
 import { cpSync, existsSync, lstatSync, mkdirSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
@@ -153,7 +153,7 @@ const cap = (s: string) => s[0].toUpperCase() + s.slice(1);
 // A project's checks and setup, as the Quartermaster proposed them, kept only with the user's say-so.
 // They're commands the camp runs by itself from then on (checks after each change, setup in each new
 // worktree and outside the sandbox), and the crew can edit the code they run, so this is the same
-// say-so a shell command needs (bashFor in tools.ts):
+// say-so a shell command needs (bashFor in tools.tool.ts):
 // - a command your rules deny is refused, and one they say to ask about is always asked about;
 // - otherwise no ask where you've already said such commands run as they are: god mode with you
 //   here, or every command on your allow list. (Sandbox mode still asks: a kept check would go on

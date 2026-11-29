@@ -1,7 +1,7 @@
 // A linked repository's own guidance for agents, beyond the guide at its top.
 //
 // The guide at a repository's top (AGENTS.md, CLAUDE.md, .github/copilot-instructions.md) goes
-// into every prompt whole (links.ts). Two more kinds are only listed, so the crew knows they're
+// into every prompt whole (links.service.ts). Two more kinds are only listed, so the crew knows they're
 // there and reads the one that applies:
 //
 //   - guides for part of the repository: a package's or folder's own AGENTS.md or CLAUDE.md,
