@@ -8,6 +8,7 @@ import { App } from "./app/App.tsx";
 import { PageBoundary } from "./components/ErrorBoundary.tsx";
 import { createFeedStore } from "./feed/store.ts";
 import { installErrorReporting } from "./services/report-error.service.ts";
+import { loadHighlighter } from "./utils/code.ts";
 import "./styles/index.css";
 
 // Your saved light/dark choice and palette, before anything is drawn; and from then on, whatever
@@ -24,9 +25,15 @@ const store = createFeedStore();
 // The page signs in before it asks the camp for anything: with the one-time code in the link it
 // was opened with, or the key this browser already keeps. Without either it says how to get in.
 // If the page throws while drawing itself, say so (with a way out) instead of going blank.
+const HIGHLIGHTER_AFTER_MS = 3000;
 const root = createRoot(document.getElementById("root")!);
 const show = (signedIn: boolean) => root.render(<StrictMode><PageBoundary>{signedIn ? <App store={store} /> : <SignIn />}</PageBoundary></StrictMode>);
-void signIn().then(show);
+void signIn().then((signedIn) => {
+  show(signedIn);
+  // The code highlighter isn't part of what the page opens with. Once the page has had time to
+  // draw, fetch it anyway, so the first code block rarely has to wait for its colours.
+  if (signedIn) setTimeout(() => { void loadHighlighter().catch(() => { /* asked for again when there's code */ }); }, HIGHLIGHTER_AFTER_MS);
+});
 // The camp turned this browser's key down part-way (it was given a new one): back to signing in.
 window.addEventListener("camp:signed-out", () => show(false));
 // A sign-in link pasted into this tab's address bar only changes what follows the #: take it.

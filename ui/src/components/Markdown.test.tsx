@@ -1,7 +1,11 @@
 // @vitest-environment jsdom
-import { describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 import { act, fireEvent, render } from "@testing-library/react";
 import { Markdown, MarkdownLine } from "./Markdown.tsx";
+import { loadHighlighter } from "../utils/code.ts";
+
+// The highlighter is a script of its own, fetched when first wanted; here it's in hand from the start.
+beforeAll(async () => { await loadHighlighter(); });
 
 const md = (text: string) => render(<Markdown text={text} />).container.querySelector(".md")!;
 

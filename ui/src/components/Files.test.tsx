@@ -2,11 +2,14 @@
 // git says changed, opens a file in a viewer, puts references in your message, and leaves
 // secrets shut.
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, expect, test, vi } from "vitest";
 import { FilesPanel, FilesRail } from "./Files.tsx";
+import { loadHighlighter } from "../utils/code.ts";
 
 const gets: string[] = [];
 let worktreeGone = false;
+// The highlighter is a script of its own, fetched when first wanted; here it's in hand from the start.
+beforeAll(async () => { await loadHighlighter(); });
 beforeEach(() => {
   gets.length = 0; worktreeGone = false;
   localStorage.clear();

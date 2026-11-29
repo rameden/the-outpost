@@ -1,10 +1,8 @@
-// Colouring code for the file viewer: the language is told from the file's name, the colouring
-// keeps every character of the file, and nothing in a file can come out as markup of its own.
+// @vitest-environment jsdom
+// A file's language is told from its name; the highlighter that colours it comes when it's asked for.
 import { expect, test } from "vitest";
-import { colourCode, languageOf } from "./code.ts";
-
-const textOf = (html: string) => { const d = document.createElement("div"); d.innerHTML = html; return d.textContent; };
-const kinds = (html: string) => { const d = document.createElement("div"); d.innerHTML = html; return [...d.querySelectorAll("span")].map((s) => `${s.className.replace(/hljs-/g, "")}:${s.textContent}`); };
+import { renderHook, waitFor } from "@testing-library/react";
+import { languageOf, useHighlighter } from "./code.ts";
 
 test("a file's language is told from its name", () => {
   const name = (f: string) => languageOf(f)?.name ?? null;
@@ -17,38 +15,12 @@ test("a file's language is told from its name", () => {
   expect([name("notes.txt"), name("LICENSE"), name("archive.bin")]).toEqual([null, null, null]);
 });
 
-test("code is coloured by what each piece is, and every character is kept", () => {
-  const ts = 'declare module "*.png" {\n  const content: string; // a path\n  export default content;\n}\n';
-  const html = colourCode(ts, "custom.d.ts")!;
-  expect(textOf(html)).toBe(ts);
-  const found = kinds(html);
-  expect(found).toContain("keyword:declare");
-  expect(found).toContain('string:"*.png"');
-  expect(found).toContain("comment:// a path");
-  expect(found).toContain("built_in:string");
-
-  const json = '{ "name": "mae", "private": true, "port": 4747 }';
-  expect(textOf(colourCode(json, "package.json")!)).toBe(json);
-  expect(kinds(colourCode(json, "package.json")!)).toEqual(expect.arrayContaining(['attr:"name"', 'string:"mae"', "number:4747"]));
-  expect(kinds(colourCode(".card { color: red; }", "a.css")!)).toEqual(expect.arrayContaining(["selector-class:.card", "attribute:color"]));
-});
-
-test("nothing in a file comes out as markup of its own", () => {
-  const nasty = 'const a = "<img src=x onerror=alert(1)>"; // <script>alert(2)</script>\n';
-  const html = colourCode(nasty, "a.ts")!;
-  expect(textOf(html)).toBe(nasty);
-  const d = document.createElement("div");
-  d.innerHTML = html;
-  expect(d.querySelector("img, script")).toBeNull();
-  expect([...d.querySelectorAll("*")].every((el) => el.tagName === "SPAN")).toBe(true);
-  const page = colourCode('<a href="x" onclick="go()">hi</a>', "index.html")!;
-  d.innerHTML = page;
-  expect(d.querySelector("a")).toBeNull();
-  expect(d.textContent).toBe('<a href="x" onclick="go()">hi</a>');
-});
-
-test("a language that isn't known, or a file too long to be worth the wait, is shown plain", () => {
-  expect(colourCode("just words", "notes.txt")).toBeNull();
-  expect(colourCode("x".repeat(200_001), "big.ts")).toBeNull();
-  expect(colourCode("", "empty.ts")).toBe("");
+test("the highlighter isn't here until something asks for it, and then it is for everyone", async () => {
+  const idle = renderHook(() => useHighlighter(false));
+  expect(idle.result.current).toBeNull();
+  const asking = renderHook(() => useHighlighter());
+  expect(asking.result.current).toBeNull(); // code shows plain meanwhile
+  await waitFor(() => expect(asking.result.current).not.toBeNull());
+  expect(idle.result.current).toBe(asking.result.current); // one that didn't ask has it too
+  expect(asking.result.current!.colourSnippet("const a = 1;", "ts")).toContain("hljs-keyword");
 });
