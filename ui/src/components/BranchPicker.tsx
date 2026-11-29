@@ -1,0 +1,63 @@
+import { useState, type FormEvent } from "react";
+import { errorText } from "../services/api.service.ts";
+import type { RepoInfo } from "../types/camp.ts";
+
+// Your checkout's branch, opened from the branch name beside "Branch": one box to find a
+// branch or name a new one. Typing narrows the branches there are; pick one to switch to it, or
+// make the branch you typed from where the checkout stands. It's `git switch`, so git refuses (and
+// says why) if work you haven't committed would be overwritten. This works on a follow-up too: it's
+// your checkout that changes, and the conversation carries on in it. It's tucked away behind the
+// branch name because it acts at once, on your own copy, unlike the choices around it.
+const SHOWN_BRANCHES = 8;
+export function BranchPicker({ r, onBranch, onClose }: { r: RepoInfo; onBranch: (link: string, name: string, create: boolean) => Promise<void>; onClose: () => void }) {
+  const [typed, setTyped] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [done, setDone] = useState("");
+  const name = typed.trim();
+  // A branch that's checked out in a worktree can't be checked out here too.
+  const others = (r.branches ?? []).filter((b) => b !== r.branch && !r.worktrees.some((w) => w.branch === b));
+  const matches = others.filter((b) => b.toLowerCase().includes(name.toLowerCase()));
+  const exists = (r.branches ?? []).includes(name) || r.worktrees.some((w) => w.branch === name);
+  const go = async (branch: string, create: boolean) => {
+    setBusy(true); setError(""); setDone("");
+    try { await onBranch(r.link, branch, create); setTyped(""); setDone(create ? `Made ${branch} and switched to it.` : `Switched to ${branch}.`); }
+    catch (e) { setError(errorText(e)); }
+    setBusy(false);
+  };
+  // Enter does what you typed: the branch by that name if there is one, otherwise a new branch by that name.
+  const submit = (ev: FormEvent) => {
+    ev.preventDefault(); ev.stopPropagation();
+    if (!name || busy) return;
+    if (others.includes(name)) void go(name, false);
+    else if (!exists) void go(name, true);
+  };
+  return (
+    <div className="work-branch">
+      <form className="menu-form" onSubmit={submit}>
+        <input aria-label={`Switch or create a branch in ${r.link}`} placeholder="Find a branch, or name a new one" value={typed} disabled={busy} autoFocus
+          spellCheck={false} autoCapitalize="off" autoComplete="off"
+          onChange={(ev) => { setTyped(ev.target.value); setError(""); setDone(""); }}
+          onKeyDown={(ev) => { ev.stopPropagation(); if (ev.key === "Escape") onClose(); }} />
+      </form>
+      <div className="work-branch-list" role="group" aria-label={`Branches of ${r.link}`}>
+        {name && !exists && (
+          <button type="button" className="work-branch-opt work-new" disabled={busy} title={`Make ${name} from ${r.branch} and switch your checkout to it`} onClick={() => go(name, true)}>
+            <span>Create <span className="mono">{name}</span></span>
+            <small>A new branch from {r.branch}</small>
+          </button>
+        )}
+        {matches.slice(0, SHOWN_BRANCHES).map((b) => (
+          <button key={b} type="button" className="work-branch-opt" disabled={busy} title={`Switch your checkout of ${r.link} to ${b}`} onClick={() => go(b, false)}>
+            <span className="mono">{b}</span>
+          </button>
+        ))}
+        {matches.length > SHOWN_BRANCHES && <div className="menu-tip">{matches.length - SHOWN_BRANCHES} more: type to narrow them down.</div>}
+        {!matches.length && (!name || exists) && <div className="menu-tip">{name ? (name === r.branch ? "You're on that branch." : "That branch is checked out in a worktree: pick that worktree instead.") : "No other branches yet. Type a name to make one."}</div>}
+      </div>
+      <div className="work-branch-foot">Switches your own checkout now, like <span className="mono">git switch</span>.</div>
+      {done && <div className="menu-tip work-done" role="status">{done}</div>}
+      {error && <div className="form-error" role="alert">{error}</div>}
+    </div>
+  );
+}

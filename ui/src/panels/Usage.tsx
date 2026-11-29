@@ -2,7 +2,7 @@
 // are changed in Settings), then the log of every expedition and job run.
 
 import { useState } from "react";
-import { ReviewSpend } from "../components/SkillCare.tsx";
+import { ReviewSpend } from "../components/ReviewSpend.tsx";
 import { api, errorText } from "../services/api.service.ts";
 import { Clamp, Empty } from "../components/bits.tsx";
 import { autoName, cash, cClass, cx, kTok, money, nameNow, plural, resetIn, shortModel, spaced, timeOfDay, took, when } from "../utils/format.ts";
