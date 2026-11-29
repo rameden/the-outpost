@@ -23,6 +23,7 @@ import { basename, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { HUB_PORT, hubHostOk, hubPage, outpostFacts, signInLinkIn } from "../src/hub.ts";
 import { outpostsHome } from "../src/outpost.ts";
+import { SIGN_IN_LINK_ENV } from "../src/signin-print.ts";
 import { readJsonFile } from "../src/atomic.ts";
 import type { Releases } from "../src/releases.ts";
 import { ASSET_CACHE, UI_CSP, UI_DIST, UI_NOT_BUILT, uiAsset } from "../src/ui-files.ts";
@@ -59,7 +60,7 @@ export function startHub({ port = HUB_PORT, dev = false, log = (s: string) => co
 
   function run(o: Place): Kid {
     const id = idOf(o);
-    const child = spawnOutpost(o, dev, ["pipe", "pipe", "pipe"], { CAMP_CHART: `http://localhost:${port}/` });
+    const child = spawnOutpost(o, dev, ["pipe", "pipe", "pipe"], { CAMP_CHART: `http://localhost:${port}/`, [SIGN_IN_LINK_ENV]: "1" }); // so it prints its sign-in link to us (signin-print.ts)
     const kid: Kid = { child, base: "", waiting: [], tail: [] };
     kids.set(id, kid);
     const read = (stream: NodeJS.ReadableStream | null) => {
