@@ -318,14 +318,22 @@ const outside = (path: string) => isAbsolute(path) || normalize(path).startsWith
 // approved commands, said exactly or in one of the usual other ways that run the same thing:
 // "./" before a path, quotes round a plain word, the sandbox's own folder spelled out, " 2>&1" on
 // the end, or stepping into a folder first (cd tools && node count.mjs, or the tool's own folder,
-// for an approved node tools/count.mjs). Anything added to the command is still a no. The card
+// for an approved node tools/count.mjs), or with a look joined on by ";" (ls, pwd, echo $?). Anything else added to the command is still a no. The card
 // may carry the folder it runs in and a note on why you're being asked; nothing else may follow.
 const AFTER_COMMAND = /^(\n\(in ([^\n]*)\))?(\n\nReviewer: [\s\S]*|\n\nYour rule [^\n]*)?$/;
 const PLAIN = "[\\w./@+-]+";
 const escaped = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const folder = (path: string) => { const p = normalize(path).split("\\").join("/").replace(/\/+$/, ""); return p === "." ? "" : p; };
+// A part joined on with ";" that only looks and changes nothing: a listing, where it is, or the exit code.
+const LOOK_ONLY = /^(?:ls(?: -[A-Za-z]+)*(?: [^\s;&|<>`$()]+)*|pwd|echo "?(?:EXIT:? ?)?\$\?"?)(?: 2>&1)?$/;
 export function approvesShell(body: string, approved: string[] = [], root = ""): boolean {
-  const [line = "", ...more] = body.trim().split("\n");
+  const [whole = "", ...more] = body.trim().split("\n");
+  // `ls tools; node tools/x.mjs` or `node tools/x.mjs; echo "EXIT:$?"` is the approved command with a
+  // look round it: it is judged by the one part that does something. Two parts that do something are a no.
+  const parts = whole.split(/\s*;\s*/).map((p) => p.trim()).filter(Boolean);
+  const doing = parts.filter((p) => !LOOK_ONLY.test(p.replace(/\s+/g, " ")));
+  if (parts.length > 1 && doing.length !== 1) return false;
+  const line = parts.length > 1 ? doing[0] : whole;
   const after = AFTER_COMMAND.exec(more.length ? `\n${more.join("\n")}` : "");
   if (!after) return false;
   const here = root ? new RegExp(`(^| )${escaped(root.replace(/[\\/]+$/, ""))}(?:/|(?= |$))`, "g") : null;
