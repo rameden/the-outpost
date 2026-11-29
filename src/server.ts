@@ -36,9 +36,6 @@ import { readBrief, writeBrief } from "./services/reports/brief.service.js";
 import { runRetro } from "./services/reports/reports.service.js";
 import { markNightSeen, nightPage, noteAsked, runNight } from "./services/jobs/nightshift.service.js";
 import { readDebrief, runDebrief, workedOn } from "./services/reports/reports.service.js";
-import { approveSkill, rejectSkill } from "./services/skills/forge.service.js";
-import { curate, pinSkill, restoreSkill } from "./services/skills/curator.service.js";
-import { inspectPack, installPack, removeSkill, skillDetail, readSkillFile, saveSkillFile, setSkillAlways } from "./services/skills/skillpacks.service.js";
 import { runJob, inboxUnread, markInboxSeen } from "./services/jobs/scheduler.service.js";
 import { feedEventsOf, feedSince } from "./stores/feed.store.js";
 import { addressOf } from "./services/outposts/access.service.js";
@@ -78,7 +75,7 @@ import { pollTriggers, startTriggerPolls } from "./services/jobs/trigger-work.se
 import { homePage, learnYourName } from "./services/reports/home.service.js";
 import { router, type Ctx } from "./routes/router.js";
 import { ROUTES } from "./routes/table.js";
-import { send, readJson, MAX_UPLOAD_BODY } from "./utils/http.js";
+import { send, readJson } from "./utils/http.js";
 import { ACCESS, HERE, PORT, fromElsewhere, fromHere, hostOk, linkAt, notFromHere, onlyHere } from "./services/outposts/here.service.js";
 import { TOKEN, isKey } from "./services/outposts/key.service.js";
 import { freshenUsage } from "./services/outposts/usage-refresh.service.js";
@@ -228,13 +225,6 @@ const server = http.createServer(async (req, res) => {
 
     if (req.method === "GET" && url.pathname === "/api/state") { freshenUsage(); return send(res, 200, await state(url.searchParams.get("full") !== "0", url.searchParams.get("history") ?? undefined, fromHere(req), ACCESS.lan ? ACCESS.names.map((n) => addressOf(n, PORT)) : null)); }
 
-    // An installed skill, for editing: its files (?owner=&name=), or one of them as text (&path=).
-    if (req.method === "GET" && url.pathname === "/api/skills/files") {
-      const q = url.searchParams, owner = String(q.get("owner") ?? ""), name = String(q.get("name") ?? "");
-      try { return send(res, 200, q.get("path") ? readSkillFile(owner, name, q.get("path")!) : skillDetail(owner, name)); }
-      catch (e: any) { return send(res, e.fixable ? 400 : 500, { error: e.message }); }
-    }
-
     // What a project's reviews, second opinions, fix-ups and pull requests came to lately, and what they used.
     // The entry page (?project= for one project's numbers), and one day's brief (?day=).
     if (req.method === "GET" && url.pathname === "/api/home") return send(res, 200, homePage(url.searchParams.get("project") ?? undefined));
@@ -286,15 +276,6 @@ const server = http.createServer(async (req, res) => {
     if (route?.handler && route.raw) return void await route.handler(ctx);
     if (route?.handler && route.bodyLimit !== undefined) { ctx.body = await readJson(req, route.bodyLimit); return void await route.handler(ctx); }
 
-    // A packaged skill ({ name, data }: the .skill file, base64): opened in memory and described.
-    // Nothing is written and nothing in it runs; installing is a second step (/api/skills/install).
-    if (url.pathname === "/api/skills/inspect") {
-      const body = await readJson(req, MAX_UPLOAD_BODY);
-      if (typeof body.data !== "string") return send(res, 400, { error: "Missing file" });
-      try { return send(res, 200, inspectPack(Buffer.from(body.data, "base64"), String(body.name ?? ""))); }
-      catch (e: any) { return send(res, e.fixable ? 400 : 500, { error: e.message }); }
-    }
-
     // The page reporting an error of its own ({ message, stack?, source?: "render" | "window" |
     // "promise", view? }): put on file beside the server's (errlog.store.ts). The answer is always
     // empty. A page that's already failing shouldn't be handed another failure to deal with, so a
@@ -332,44 +313,10 @@ const server = http.createServer(async (req, res) => {
       catch (e: any) { logError("route:/api/week", e); return send(res, 400, { error: String(e?.message ?? e) }); }
     }
 
-    // Install a skill you've looked at ({ id, owner, scripts, commands, replace }), or take one off the disk ({ owner, name }).
-    if (url.pathname === "/api/skills/install") {
-      try { return send(res, 200, { ok: true, ...installPack(String(body.id ?? ""), body) }); }
-      catch (e: any) { return send(res, e.fixable ? 400 : 500, { error: e.message }); }
-    }
-    // Save your edit to one file of an installed skill ({ owner, name, path, text, create? }).
-    if (url.pathname === "/api/skills/save") {
-      try { return send(res, 200, { ok: true, ...saveSkillFile(String(body.owner ?? ""), String(body.name ?? ""), String(body.path ?? ""), body.text, body.create === true) }); }
-      catch (e: any) { return send(res, e.fixable ? 400 : 500, { error: e.message }); }
-    }
-    // Who follows a skill always, with its instructions in every prompt ({ owner, name, agents: [...] }).
-    if (url.pathname === "/api/skills/always") {
-      try { return send(res, 200, { ok: true, alwaysFor: setSkillAlways(String(body.owner ?? ""), String(body.name ?? ""), body.agents) }); }
-      catch (e: any) { return send(res, e.fixable ? 400 : 500, { error: e.message }); }
-    }
     // { heading } or { all: true }: mark inbox entries as read, so they stop counting on the badge.
     if (url.pathname === "/api/inbox/seen") {
       const ok = markInboxSeen({ heading: typeof body.heading === "string" ? body.heading : undefined, all: body.all === true });
       return send(res, ok ? 200 : 404, ok ? { ok, unread: inboxUnread() } : { error: "No such entry in the inbox." });
-    }
-    // { owner, name, pinned }: a pinned skill is never marked stale or archived.
-    if (url.pathname === "/api/skills/pin") {
-      const done = pinSkill(String(body.owner ?? ""), String(body.name ?? ""), body.pinned !== false);
-      return send(res, done.ok ? 200 : 404, done.ok ? { ok: true } : { error: done.error });
-    }
-    // { owner, name }: bring an archived skill back to where it was.
-    if (url.pathname === "/api/skills/restore") {
-      const done = restoreSkill(String(body.owner ?? ""), String(body.name ?? ""));
-      return send(res, done.ok ? 200 : 400, done.ok ? { ok: true } : { error: done.error });
-    }
-    // Have the curator look over the crew's skills now, whatever the interval says.
-    if (url.pathname === "/api/skills/curate") {
-      try { return send(res, 200, { ok: true, pass: curate() }); }
-      catch (e: any) { return send(res, 500, { error: e.message }); }
-    }
-    if (url.pathname === "/api/skills/remove") {
-      const ok = removeSkill(String(body.owner ?? ""), String(body.name ?? ""));
-      return send(res, ok ? 200 : 404, ok ? { ok } : { error: "No such skill." });
     }
 
     if (url.pathname === "/api/send") {
@@ -741,12 +688,6 @@ const server = http.createServer(async (req, res) => {
       if (!setPlanAside(ask)) return send(res, 404, { error: "That plan isn't waiting to start any more." });
       emit({ type: "plan_aside", ask });
       return send(res, 200, { ok: true });
-    }
-
-    if (url.pathname === "/api/skills") {
-      const { owner, name, action } = body;
-      const ok = action === "approve" ? approveSkill(owner, name) : action === "reject" ? rejectSkill(owner, name) : false;
-      return send(res, ok ? 200 : 404, { ok });
     }
 
     // Write today's brief now (it replaces this morning's; nothing is announced).
