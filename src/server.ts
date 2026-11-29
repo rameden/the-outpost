@@ -24,13 +24,13 @@ import { checked, linkedRepos, prepareWorkspaces, workspaceStatus, commitWorkspa
 import { sandboxAvailable, SANDBOX_NEEDS } from "./services/run/sandbox.service.js";
 import { runDirect, CHAT, heldPlans } from "./services/run/quartermaster.service.js";
 import { listModels } from "./providers/models.provider.js";
-import { setAgentSettings, EFFORTS, budgetUsd, setBudgetUsd, campRuntime, setRuntime, parallelLimit, setParallelLimit, PARALLEL_MAX, shellSettings, approvalLevel, setApprovalLevel, setShellLists, loosensApproval, loosensShell, setShellReviewer, setPlainApprovals, questLimit, setQuestLimit, QUESTS_MAX, selfEditAllowed, setSelfEdit, autoTitlesOn, setAutoTitles, fixAttempts, setFixAttempts, FIX_ATTEMPTS_MAX, reviewChangesOn, setReviewChanges, prWatchOn, setPrWatch, setPhoneSettings, TURNS_MIN, TURNS_MAX, type Effort, setTermActions, memoryCare, setMemoryCare, smallModel, setSmallModel, autoExcluded, setAutoExcluded } from "./services/outposts/settings.service.js";
+import { setAgentSettings, EFFORTS, budgetUsd, setBudgetUsd, campRuntime, setRuntime, parallelLimit, setParallelLimit, PARALLEL_MAX, shellSettings, approvalLevel, setApprovalLevel, setShellLists, loosensApproval, loosensShell, setShellReviewer, setPlainApprovals, questLimit, setQuestLimit, QUESTS_MAX, selfEditAllowed, setSelfEdit, autoTitlesOn, setAutoTitles, fixAttempts, setFixAttempts, FIX_ATTEMPTS_MAX, reviewChangesOn, setReviewChanges, prWatchOn, setPrWatch, setPhoneSettings, TURNS_MIN, TURNS_MAX, type Effort, setTermActions, smallModel, setSmallModel, autoExcluded, setAutoExcluded } from "./services/outposts/settings.service.js";
 import { claudeLogin, refreshPlanUsage } from "./providers/claude-code.provider.js";
 import { closeConnectors } from "./services/integrations/mcp.service.js";
 import { CAMP_ROOT, rl } from "./tools/tools.tool.js";
 import { CREW, findCrew, mentionedCrew, addMember, updateMember, removeMember, activePack, setPack, addPack, updatePack, removePack, type CrewId } from "./services/crew/crew.service.js";
 import { noSuch, say, w as word, withPack } from "./services/crew/words.service.js"; // "word": w is what a piece of queued work is called here
-import { readSession, writeMemory, workspace } from "./services/memory/memory.service.js";
+import { readSession, workspace } from "./services/memory/memory.service.js";
 import { loadJobs, saveJobs, approveScript, saveJobByHand } from "./services/jobs/jobs.service.js";
 import { isPaused, pause, pauseState, resume } from "./stores/pause.store.js";
 import { clearGoal, goalFor, resumeGoal, setGoal } from "./services/run/goals.service.js";
@@ -42,10 +42,8 @@ import { runRetro } from "./services/reports/reports.service.js";
 import { markNightSeen, nightPage, noteAsked, runNight } from "./services/jobs/nightshift.service.js";
 import { readDebrief, runDebrief, workedOn } from "./services/reports/reports.service.js";
 import { drive, setDrive } from "./services/outposts/settings.service.js";
-import { WIKI_DIR, saveWikiPage, removeWikiPage } from "./services/memory/wiki.service.js";
 import { approveSkill, rejectSkill } from "./services/skills/forge.service.js";
 import { curate, pinSkill, restoreSkill } from "./services/skills/curator.service.js";
-import { setLearning } from "./services/outposts/settings.service.js";
 import { inspectPack, installPack, removeSkill, skillDetail, readSkillFile, saveSkillFile, setSkillAlways } from "./services/skills/skillpacks.service.js";
 import { runJob, inboxUnread, markInboxSeen } from "./services/jobs/scheduler.service.js";
 import { threadStats } from "./services/reports/threadstats.service.js";
@@ -67,9 +65,6 @@ import { githubStatus, switchGithub } from "./services/integrations/github.servi
 import { listening, moveChoices, moveOut, startHandOvers } from "./services/outposts/handover.service.js";
 import { history, conversationEvents, addProject, updateProject, renameProject, removeProject, orderProjects, renameConversation, moveConversation, removeConversation, fileConversation, projectOf, getProject, searchConversations, forkConversation, GENERAL } from "./services/projects/conversations.service.js";
 import { projectPage, setProjectNotes, setProjectBrief, surveyRequest } from "./services/projects/projects.service.js";
-import { forgetLine, pinLine, proposeMerge, proposeTidy, settleProposal } from "./services/memory/keeping.service.js";
-import { memoryGraph, memoryWhy } from "./services/memory/memgraph.service.js";
-import { logKept, writeAbout } from "./stores/memlog.store.js";
 import { setAnthropicKey, approveProvider, connectProvider, disconnectProvider } from "./providers/providers.provider.js";
 import { connectVoice, disconnectVoice, listVoices, setVoice, speak } from "./services/integrations/voice.service.js";
 import { writeModelGuide } from "./services/routing/modelguide.service.js";
@@ -252,14 +247,6 @@ const server = http.createServer(async (req, res) => {
 
     if (req.method === "GET" && url.pathname === "/api/state") { freshenUsage(); return send(res, 200, await state(url.searchParams.get("full") !== "0", url.searchParams.get("history") ?? undefined, fromHere(req), ACCESS.lan ? ACCESS.names.map((n) => addressOf(n, PORT)) : null)); }
 
-    if (req.method === "GET" && url.pathname === "/api/wiki") {
-      const rel = normalize(url.searchParams.get("path") ?? "");
-      const abs = resolve(CAMP_ROOT, rel);
-      const wikiRoot = resolve(CAMP_ROOT, WIKI_DIR) + sep;
-      if (!abs.startsWith(wikiRoot) || !abs.endsWith(".md") || !existsSync(abs)) return send(res, 404, { error: "No such page" });
-      return send(res, 200, { path: rel, text: readFileSync(abs, "utf8") });
-    }
-
     // One crew member's page: identity, model, stats, runs, chat history, memory, outputs, tools, skills.
     if (req.method === "GET" && url.pathname === "/api/agent") {
       const id = String(url.searchParams.get("id")) as CrewId;
@@ -315,13 +302,6 @@ const server = http.createServer(async (req, res) => {
     if (req.method === "GET" && url.pathname === "/api/term/stream") {
       if (!streamTerminal(String(url.searchParams.get("id") ?? ""), res, (fn) => req.on("close", fn))) return send(res, 404, { error: "No such terminal" });
       return;
-    }
-
-    // The memory as a map (memgraph.service.ts): every line, what it's like and what it's used with. why: one line's recalls, newest first.
-    if (req.method === "GET" && url.pathname === "/api/memory/graph") return send(res, 200, memoryGraph());
-    if (req.method === "GET" && url.pathname === "/api/memory/why") {
-      try { return send(res, 200, { history: memoryWhy(String(url.searchParams.get("where") ?? ""), String(url.searchParams.get("line") ?? "")) }); }
-      catch (e: any) { return send(res, /no such memory/i.test(e.message) ? 400 : 500, { error: e.message }); }
     }
 
     // A project's page: its notes and survey, usage, worktrees, recently changed files, and jobs.
@@ -502,11 +482,6 @@ const server = http.createServer(async (req, res) => {
       try { return send(res, 200, { ok: true, ...installPack(String(body.id ?? ""), body) }); }
       catch (e: any) { return send(res, e.fixable ? 400 : 500, { error: e.message }); }
     }
-    // Your own wiki pages: add one ({ create: true, section, title, summary, text }), change one ({ path, summary, text }), or take one away ({ path }).
-    if (url.pathname === "/api/wiki/save" || url.pathname === "/api/wiki/remove") {
-      try { return send(res, 200, url.pathname === "/api/wiki/save" ? { ok: true, page: saveWikiPage(body) } : { ok: removeWikiPage(String(body.path ?? "")) }); }
-      catch (e: any) { return send(res, e.fixable ? 400 : 500, { error: e.message }); }
-    }
     // Save your edit to one file of an installed skill ({ owner, name, path, text, create? }).
     if (url.pathname === "/api/skills/save") {
       try { return send(res, 200, { ok: true, ...saveSkillFile(String(body.owner ?? ""), String(body.name ?? ""), String(body.path ?? ""), body.text, body.create === true) }); }
@@ -536,12 +511,6 @@ const server = http.createServer(async (req, res) => {
     if (url.pathname === "/api/skills/curate") {
       try { return send(res, 200, { ok: true, pass: curate() }); }
       catch (e: any) { return send(res, 500, { error: e.message }); }
-    }
-    // { review, every, curator, staleDays, archiveDays, everyDays }: any of them.
-    if (url.pathname === "/api/learning") {
-      const c: Parameters<typeof setLearning>[0] = {};
-      for (const k of ["review", "every", "curator", "staleDays", "archiveDays", "everyDays"] as const) if (k in body) c[k] = body[k];
-      return send(res, 200, { ok: true, learning: setLearning(c) });
     }
     if (url.pathname === "/api/skills/remove") {
       const ok = removeSkill(String(body.owner ?? ""), String(body.name ?? ""));
@@ -1250,38 +1219,6 @@ const server = http.createServer(async (req, res) => {
           return send(res, 200, { ok: true, autoExclude: autoExcluded() });
         }
       } catch (e: any) { return send(res, e.fixable ? 400 : 500, { error: e.message }); }
-    }
-
-    // Looking after memory (keeping.service.ts). about: your own edit of the note the whole crew shares.
-    // forget: take one line out. tidy: draft a merged version, to approve. proposal: your answer to
-    // one that's waiting ({ id, action: "approve" | "dismiss", text? }). care: the two switches.
-    if (url.pathname.startsWith("/api/memory/")) {
-      try {
-        if (url.pathname === "/api/memory/about") {
-          if (typeof body.text !== "string" || body.text.length > 20_000) return send(res, 400, { error: "That's too long for a note about you." });
-          writeAbout(body.text);
-          logKept("about", "Edited by you.", "you");
-          emit({ type: "changed", what: "memory" });
-          return send(res, 200, { ok: true });
-        }
-        if (url.pathname === "/api/memory/forget") return send(res, 200, { ok: forgetLine(String(body.where ?? ""), String(body.line ?? "")) });
-        // { where, line, on }: keep this line in every prompt (or stop keeping it there).
-        if (url.pathname === "/api/memory/pin") return send(res, 200, { ok: pinLine(String(body.where ?? ""), String(body.line ?? ""), body.on !== false) });
-        if (url.pathname === "/api/memory/tidy") return send(res, 200, { ok: true, proposal: await proposeTidy(String(body.where ?? "")) });
-        // { where, a, b }: draft one line in place of two of the same place, to approve.
-        if (url.pathname === "/api/memory/merge") return send(res, 200, { ok: true, proposal: await proposeMerge(String(body.where ?? ""), String(body.a ?? ""), String(body.b ?? "")) });
-        if (url.pathname === "/api/memory/proposal") return send(res, 200, settleProposal(String(body.id ?? ""), body.action === "approve" ? "approve" : "dismiss", typeof body.text === "string" ? body.text : undefined));
-        if (url.pathname === "/api/memory/care") { setMemoryCare({ tidy: body.tidy, suggest: body.suggest }); return send(res, 200, { ok: true, memoryCare: memoryCare() }); }
-      } catch (e: any) { return send(res, e.fixable || /no such memory/i.test(e.message) ? 400 : 500, { error: e.message }); }
-    }
-
-    // Edit a crew member's memory by hand ({ id, text }).
-    if (url.pathname === "/api/agent/memory") {
-      const id = String(body.id) as CrewId;
-      if (!CREW[id]) return send(res, 404, { error: noSuch() });
-      if (typeof body.text !== "string" || body.text.length > 50_000) return send(res, 400, { error: "Memory must be text under 50,000 characters" });
-      writeMemory(id, body.text);
-      return send(res, 200, { ok: true });
     }
 
     // Put back every file an expedition's file tools changed ({ id }).

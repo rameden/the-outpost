@@ -4,8 +4,10 @@
 import type { Route } from "./router.js";
 import { uploadsRoutes } from "./uploads.routes.js";
 import { notesRoutes } from "./notes.routes.js";
+import { memoryRoutes } from "./memory.routes.js";
 
 export const ROUTES: Route[] = [
   ...uploadsRoutes,
   ...notesRoutes,
+  ...memoryRoutes,
 ];
