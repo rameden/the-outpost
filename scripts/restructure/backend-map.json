@@ -24,10 +24,11 @@
     "beside": ["access", "briefnews", "claude-code", "commands", "conversations", "crew", "cron", "curator", "dates", "errlog", "explain", "explorer", "feedback", "gateway", "gcal", "git", "github", "goals", "guidance", "handedits", "handover", "housekeeping", "hub", "ideas", "imagegen", "jira", "keeping", "learning", "links", "mcp", "memfit", "memory", "newproject", "nightshift", "notes", "outpost", "platform", "projects", "promote", "providers", "questtrees", "releases", "routing-summary", "routing", "search", "searchindex", "secrets", "signals", "skillpacks", "term", "threads", "threadstats", "tickets", "ticketstate", "tools", "ui-files", "uploads", "voice", "watcher", "weekly", "words"],
     "integration": ["access-rules", "agent", "approval-patterns", "auto", "automation", "boundary", "capture", "chat", "constellation", "coreloop", "crew-themed", "debrief", "drive", "durability", "env", "evals", "evals-compare", "evals-loop", "evals-size", "extension-build", "hardening", "jira-token", "learning-code", "long-runs", "long-runs-cc", "pack-words", "payoff-signals", "productivity", "quartermaster-web", "replay", "routing-evals", "scheduling", "server-stops", "shell-outputs", "unrated", "upkeep", "verify-campmade", "warden", "workflow", "workspaces", "zipfolder"],
     "server": ["drive-server", "github-outposts", "orbit-feed", "packs", "queue-restart", "remote-privilege", "server", "signals-server"],
+    "place": { "paths": "src/config/paths.test.ts", "utils-paths": "src/utils/paths.test.ts" },
     "optional": { "integration": ["import-cycles"], "server": ["route-inventory", "route-auth"] },
     "serverPrefixes": ["routes-"]
   },
-  "rewriteStringsIn": ["src/memory.ts", "src/secrets.ts", "tests/pack-words.test.ts"],
+  "rewriteStringsIn": ["src/memory.ts", "src/secrets.ts", "tests/pack-words.test.ts", "scripts/route-inventory.ts"],
   "reviewedMetaUses": ["src/version.ts"],
   "textEdits": [
     {"file":"package.json","find":"tsx --test --test-reporter=spec tests/*.test.ts &&","replace":"tsx --test --test-reporter=spec \\\"src/**/*.test.ts\\\" \\\"tests/**/*.test.ts\\\" &&"},

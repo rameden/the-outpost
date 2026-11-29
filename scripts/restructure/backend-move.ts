@@ -49,6 +49,8 @@ interface BackendMap {
     beside: string[];
     integration: string[];
     server: string[];
+    /** A test placed by hand, where its name alone doesn't say which module it tests: name → new path. */
+    place: Record<string, string>;
     /** Tests that may not exist yet (other branches add them): placed if there, no error if not. */
     optional: { integration: string[]; server: string[] };
     /** A flat test nothing above names, whose name starts with one of these, goes to tests/server/. */
@@ -129,6 +131,7 @@ function beside(test: string, name: string, optional = false): void {
   plan(test, at[0].replace(/\.ts$/, ".test.ts"), optional);
 }
 for (const n of map.tests.beside) beside(`tests/${n}.test.ts`, n);
+for (const [n, to] of Object.entries(map.tests.place)) plan(`tests/${n}.test.ts`, to);
 for (const n of map.tests.integration) plan(`tests/${n}.test.ts`, `tests/integration/${n}.test.ts`);
 for (const n of map.tests.server) plan(`tests/${n}.test.ts`, `tests/server/${n}.test.ts`);
 for (const n of map.tests.optional.integration) plan(`tests/${n}.test.ts`, `tests/integration/${n}.test.ts`, true);
