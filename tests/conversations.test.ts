@@ -179,6 +179,24 @@ test("one expedition's events are read from the feed without reading the rest, a
   assert.deepEqual(feedEventsOf(["ix3"]).map((e: any) => e.text), ["after a trim"]);
 });
 
+test("an expedition's start and end come back with its events, though they name it only as \"id\"", async () => {
+  const { feedEventsOf, FEED_PATH } = await import("../src/feed.ts");
+  const { writeFileSync } = await import("node:fs");
+  // As emit() writes them: no expeditionId on the start or the end.
+  const lines = [
+    { type: "expedition_start", id: "ed1", task: 'mentions "expeditionId":"ed2"', source: "user", thread: "ed1", time: "t", seq: 1 },
+    { type: "tool", who: "Scout", emoji: "🏹", depth: 0, tool: "read_file", input: "{}", expeditionId: "ed1", time: "t", seq: 2 },
+    { type: "expedition_start", id: "ed2", task: "another", source: "user", thread: "ed2", time: "t", seq: 3 },
+    { type: "expedition_end", id: "ed1", status: "done", text: "Done.", time: "t", seq: 4 },
+  ];
+  writeFileSync(FEED_PATH, ""); feedEventsOf(["ed1"]); // a file that shrank is read again from the start (the test above left its own)
+  writeFileSync(FEED_PATH, lines.map((l) => JSON.stringify(l)).join("\n") + "\n");
+  const got = feedEventsOf(["ed1"]);
+  assert.deepEqual(got.map((e) => e.type), ["expedition_start", "tool", "expedition_end"]);
+  assert.ok(got.every((e) => e.expeditionId === "ed1"), "each says whose it is");
+  assert.deepEqual(feedEventsOf(["ed2"]).map((e) => e.seq), [3], "a still-running one has its start");
+});
+
 test("the history stamp changes with a new run, a rename, or a new linked folder, and not otherwise", async () => {
   const { mkdtempSync: mk, realpathSync: real } = await import("node:fs");
   const v0 = c.historyVersion();

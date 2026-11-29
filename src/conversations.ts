@@ -362,9 +362,14 @@ export function conversationEvents(thread: string, feedbackOf?: (expedition: str
   const out: CampEvent[] = [];
   for (const t of turns) {
     const recorded = byRun.get(t.expedition);
-    if (recorded?.some((e) => e.type === "expedition_start")) { out.push(...recorded); continue; }
-    const who = CREW[t.agent as CrewId] ?? CREW.quartermaster;
     const base = { time: t.time, seq: 0, expeditionId: t.expedition };
+    if (recorded?.some((e) => e.type === "expedition_start")) {
+      out.push(...recorded);
+      // The feed has no end for it (the camp went down mid-run) but the record says it's over: close it from the record.
+      if (t.status !== "running" && !recorded.some((e) => e.type === "expedition_end")) out.push({ ...base, type: "expedition_end", id: t.expedition, status: t.status, text: "" });
+      continue;
+    }
+    const who = CREW[t.agent as CrewId] ?? CREW.quartermaster;
     out.push({ ...base, type: "expedition_start", id: t.expedition, task: t.direct ? `@${t.agent} ${t.task}` : t.task, source: t.direct ? "direct" : "user", thread });
     if (t.status === "running") continue;
     if (t.reply) out.push({ ...base, type: "text", who: who.name, emoji: who.emoji, depth: 0, text: t.reply });

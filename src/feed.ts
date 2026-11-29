@@ -108,6 +108,10 @@ export function trimFeed(maxBytes = MAX_FILE_BYTES): boolean {
 type FeedIndex = { ino: number; size: number; lines: Map<string, [number, number][]> }; // expedition → [start, end) byte ranges
 let index: FeedIndex | null = null;
 const EXPEDITION_KEY = /"expeditionId":"([^"\\]+)"/g;
+// An expedition's start and end name it as "id": they're written outside the run itself, so
+// emit() adds no expeditionId. They belong to it all the same (a page can't place a run's events
+// without its start).
+const BOUNDARY = /^\{"type":"expedition_(?:start|end)","id":"([^"\\]+)"/;
 const CHUNK = 4_000_000;
 
 function feedIndex(): FeedIndex | null {
@@ -128,10 +132,13 @@ function feedIndex(): FeedIndex | null {
       for (let nl = data.indexOf(10); nl !== -1; nl = data.indexOf(10, start)) {
         const line = data.toString("utf8", start, nl);
         // Every expedition the line names (a text inside an event can't fake one: its quotes are escaped).
-        for (const m of line.matchAll(EXPEDITION_KEY)) {
-          const list = index.lines.get(m[1]) ?? [];
+        const named = new Set([...line.matchAll(EXPEDITION_KEY)].map((m) => m[1]));
+        const edge = BOUNDARY.exec(line);
+        if (edge) named.add(edge[1]);
+        for (const id of named) {
+          const list = index.lines.get(id) ?? [];
           list.push([base + start, base + nl]);
-          index.lines.set(m[1], list);
+          index.lines.set(id, list);
         }
         start = nl + 1;
       }
@@ -159,7 +166,8 @@ export function feedEventsOf(ids: Iterable<string>): CampEvent[] {
       readSync(fd, buf, 0, buf.length, from);
       try {
         const e = JSON.parse(buf.toString("utf8")) as CampEvent;
-        if (e.expeditionId && wanted.has(e.expeditionId)) out.push(e);
+        const of = e.expeditionId ?? (e.type === "expedition_start" || e.type === "expedition_end" ? e.id : undefined);
+        if (of && wanted.has(of)) out.push(e.expeditionId ? e : { ...e, expeditionId: of });
       } catch { /* a damaged line */ }
     }
   } finally { closeSync(fd); }

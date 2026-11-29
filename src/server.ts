@@ -1226,6 +1226,8 @@ const server = http.createServer(async (req, res) => {
       const attachments: Attachment[] = Array.isArray(body.attachments) ? body.attachments.slice(0, 30) : [];
       // { resume: <expedition id> }: pick up a run that was cut off or stopped, from what it had done.
       const resume = typeof body.resume === "string" ? body.resume : undefined;
+      // A run that's still going (or waiting its turn) has nothing to pick up: a second run beside it would only get in its way.
+      if (resume && (running.has(resume) || queue.some((q) => q.id === resume))) return send(res, 409, { error: "That run is still going, so there's nothing to resume. Reload the page if it isn't showing as running." });
       if (resume) { body.replyTo = resume; text ||= "Pick up where this left off and finish the job. Check what's already done before redoing anything."; }
       // { start: <plan card id> }: start a plan you approved earlier to start later. It carries on
       // the conversation it was planned in, already approved, and goes once.
