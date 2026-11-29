@@ -5,6 +5,7 @@
 //                                        --about "what it's for" to describe it for the crew)
 //   npm run outpost -- start Work        run it, serving the last build of the page (like ui:serve)
 //   npm run outpost -- start Work --dev  run it with the page reloading as you edit (like npm run ui)
+//   npm run outpost -- start Work --prod run the last production build (dist/server.js, from npm run build)
 //   npm run outpost -- link Work         a one-time sign-in link for a running outpost (ten minutes),
 //                                        for one that was started where its own link isn't printed
 //                                        (launchd, the relay: src/services/outposts/signin-print.service.ts)
@@ -99,22 +100,36 @@ export function writeReleaseNotesNow(): Promise<void> {
   return new Promise((done) => { child.once("exit", () => done()); child.once("error", () => done()); });
 }
 
-// The outpost's own server, running in its own folder: the camp alone, or (dev) with Vite in front.
+// How an outpost's server runs: "src" is the camp from src/ through tsx, serving the last build of
+// the page (like ui:serve); "dev" puts Vite in front, the page reloading as you edit (like npm run
+// ui); "prod" is the production build, dist/server.js under plain node (npm run build makes it).
+export type RunMode = "src" | "dev" | "prod";
+
+export const SERVER_BUILD = join(ROOT, "dist", "server.js");
+
+// The outpost's own server, running in its own folder.
 // `more`: anything else to tell it (the star chart says where it is, so the outpost can link back).
-export function spawnOutpost(o: Place, dev: boolean, stdio: StdioOptions = "inherit", more: Record<string, string> = {}): ChildProcess {
+export function spawnOutpost(o: Place, mode: RunMode, stdio: StdioOptions = "inherit", more: Record<string, string> = {}): ChildProcess {
   syncSkills(o.dir);
-  const tsx = import.meta.resolve("tsx");
   const env = pathToFileURL(join(ROOT, "scripts", "env.mjs")).href; // loads the outpost's own .env
+  const dev = mode === "dev";
   // Each outpost's dev page gets its own port too, so two can be open at once.
-  const vars = { ...process.env, ...more, CAMP_PORT: String(o.port), ...(dev && !process.env.CAMP_UI_PORT ? { CAMP_UI_PORT: String(5173 + o.port - 4747) } : {}) };
+  const vars = { ...process.env, ...more, CAMP_PORT: String(o.port), ...(dev && !process.env.CAMP_UI_PORT ? { CAMP_UI_PORT: String(5173 + o.port - 4747) } : {}), ...(mode === "prod" ? { NODE_ENV: "production" } : {}) };
+  if (mode === "prod") return spawn(process.execPath, ["--import", env, SERVER_BUILD], { cwd: o.dir, env: vars, stdio });
   const entry = dev ? join(ROOT, "scripts", "ui-dev.ts") : join(ROOT, "src", "server.ts");
-  return spawn(process.execPath, ["--import", env, "--import", tsx, entry], { cwd: o.dir, env: vars, stdio });
+  return spawn(process.execPath, ["--import", env, "--import", import.meta.resolve("tsx"), entry], { cwd: o.dir, env: vars, stdio });
 }
 
-async function start(o: Place, dev: boolean) {
+// The production build has to be there before an outpost can run it.
+export function needServerBuild() {
+  if (!existsSync(SERVER_BUILD)) throw new Error("There's no production build yet (dist/server.js): run npm run prod, or npm run build first.");
+}
+
+async function start(o: Place, mode: RunMode) {
   if (await listening(o.port)) throw new Error(`Something is already on port ${o.port}: is Outpost ${o.name} running?`);
-  if (!dev) { const built = buildPage(); if (built !== 0) process.exit(built); }
-  const child = spawnOutpost(o, dev);
+  if (mode === "prod") needServerBuild();
+  if (mode === "src") { const built = buildPage(); if (built !== 0) process.exit(built); }
+  const child = spawnOutpost(o, mode);
   for (const sig of ["SIGINT", "SIGTERM"] as const) process.on(sig, () => child.kill(sig));
   child.on("exit", (code) => process.exit(code ?? 0));
 }
@@ -182,9 +197,9 @@ async function main(args: string[]) {
     const name = words.join(" ") || DEFAULT_NAME;
     const o = find(name);
     if (!o) throw new Error(`No outpost called ${name}. These are: ${outposts().map((x) => x.name).join(", ")}.`);
-    return start(o, rest.includes("--dev"));
+    return start(o, rest.includes("--dev") ? "dev" : rest.includes("--prod") ? "prod" : "src");
   }
-  throw new Error(`Unknown: ${cmd}. Try list, new <name>, start <name> [--dev], link <name> or where <name>.`);
+  throw new Error(`Unknown: ${cmd}. Try list, new <name>, start <name> [--dev|--prod], link <name> or where <name>.`);
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

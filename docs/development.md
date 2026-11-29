@@ -8,8 +8,9 @@ The page is a React app in `ui/` (React 19, TypeScript, plain CSS, Vite).
 npm start -- --dev  # the star chart, with each outpost's page reloading as you edit
 npm run ui          # Mae alone, plus Vite: page edits reload live (restart it for edits under src/)
 npm run ui:serve    # the outpost alone, serving the built page
-npm run prod        # production: typecheck, build the page and the server (dist/server.js), run it with plain node
-npm run prod:start  # run the last prod build again, without rebuilding (a restart in ~0.3 s)
+npm run prod        # production: typecheck, build the page and the server (dist/server.js), then the star chart, every outpost on the build under plain node
+npm run prod:start  # the star chart on the last prod build again, without rebuilding
+npm run outpost -- start <name> --prod  # one outpost on the last prod build, without the chart
 npm test            # the outpost's tests, then the page's; no API key or Claude login needed
 npm run typecheck   # source, tests, evals, scripts, the page, and the extension
 npm run eval        # standard tasks against the real API (spends tokens; see Evals below)

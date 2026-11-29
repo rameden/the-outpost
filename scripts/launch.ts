@@ -7,6 +7,8 @@
 //   npm start               the chart, opened in your browser
 //   npm start -- --no-open  just print its address
 //   npm start -- --dev      outposts start with the page reloading as you edit (like npm run ui)
+//   npm start -- --prod     outposts start from the production build, dist/server.js under plain
+//                           node (npm run prod builds it, then runs this)
 //
 // Outposts started from the chart run under this command: what they print shows here with their
 // name in front, and stopping this (Ctrl-C) stops them. One that was already running by itself
@@ -28,7 +30,7 @@ import { readJsonFile } from "../src/utils/atomic.ts";
 import { sameSecret } from "../src/utils/hash.ts";
 import type { Releases } from "../src/services/outposts/releases.service.ts";
 import { ASSET_CACHE, UI_CSP, UI_DIST, UI_NOT_BUILT, uiAsset } from "../src/services/outposts/ui-files.service.ts";
-import { ROOT, buildPage, writeReleaseNotesNow, create, listening, outposts, spawnOutpost, type Place } from "./outpost.ts";
+import { ROOT, buildPage, writeReleaseNotesNow, create, listening, outposts, spawnOutpost, needServerBuild, type Place, type RunMode } from "./outpost.ts";
 
 // What src/services/outposts/releases.service.ts keeps, read as a file: importing that module would hold the terminal open (scripts/release-notes.ts).
 const RELEASES_FILE = join(ROOT, "camp", "releases.json");
@@ -48,7 +50,7 @@ type Kid = {
   tail: string[];                            // the last things it printed, for when it fails to start
 };
 
-export function startHub({ port = HUB_PORT, dev = false, log = (s: string) => console.log(s) } = {}) {
+export function startHub({ port = HUB_PORT, mode = "src" as RunMode, log = (s: string) => console.log(s) } = {}) {
   const token = randomBytes(24).toString("hex");
   const kids = new Map<string, Kid>();
   const starting = new Map<string, Promise<string>>();
@@ -61,7 +63,7 @@ export function startHub({ port = HUB_PORT, dev = false, log = (s: string) => co
 
   function run(o: Place): Kid {
     const id = idOf(o);
-    const child = spawnOutpost(o, dev, ["pipe", "pipe", "pipe"], { CAMP_CHART: `http://localhost:${port}/`, [SIGN_IN_LINK_ENV]: "1" }); // so it prints its sign-in link to us (signin-print.ts)
+    const child = spawnOutpost(o, mode, ["pipe", "pipe", "pipe"], { CAMP_CHART: `http://localhost:${port}/`, [SIGN_IN_LINK_ENV]: "1" }); // so it prints its sign-in link to us (signin-print.ts)
     const kid: Kid = { child, base: "", waiting: [], tail: [] };
     kids.set(id, kid);
     const read = (stream: NodeJS.ReadableStream | null) => {
@@ -219,16 +221,17 @@ async function main(args: string[]) {
   if (!Number.isInteger(port) || port < 1024 || port > 65535) throw new Error("HUB_PORT takes a number from 1024 to 65535.");
   const taken = outposts().find((o) => o.port === port);
   if (taken) throw new Error(`Port ${port} is Outpost ${taken.name}'s. Set HUB_PORT to another.`);
-  const built = buildPage();
-  if (built !== 0) process.exit(built);
-  const hub = startHub({ port, dev: args.includes("--dev") });
+  const mode: RunMode = args.includes("--dev") ? "dev" : args.includes("--prod") ? "prod" : "src";
+  if (mode === "prod") needServerBuild(); // npm run prod has just built the page and the server
+  else { const built = buildPage(); if (built !== 0) process.exit(built); }
+  const hub = startHub({ port, mode });
   let url: string;
   try { url = await hub.listen(); }
   catch (e) {
     if ((e as NodeJS.ErrnoException).code === "EADDRINUSE") throw new Error(`Port ${port} is taken: the star chart may already be up at http://localhost:${port}/. Or set HUB_PORT to another.`);
     throw e;
   }
-  console.log(`🔭 The star chart is up: ${url}`);
+  console.log(`🔭 The star chart is up: ${url}${mode === "prod" ? " (outposts run the production build)" : ""}`);
   console.log("   Pick an outpost there to launch it. Ctrl-C here stops the chart and the outposts it started.");
   if (!args.includes("--no-open")) openInBrowser(url);
   // The chart holds the outposts it started, so one stray error (a socket that reset) is said and
