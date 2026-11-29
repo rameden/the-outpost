@@ -2,12 +2,14 @@
 // chained piece waits for the one it follows, and stopping takes a waiting piece off.
 import { test, after, afterEach } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { enterSandbox } from "../../../tests/helpers/sandbox.ts";
 
 enterSandbox("queue");
 
-const { enqueue, queuedWork, runningWork, stopWork, isRunning, inFlight, endOf, planStarted, markPlanStarted, queuedJob, threadBusy, followResumed, closeQueue, restoreQueue } = await import("./queue.service.ts");
+const { enqueue, queuedWork, runningWork, stopWork, isRunning, inFlight, endOf, planStarted, markPlanStarted, queuedJob, threadBusy, followResumed, closeQueue, restoreQueue, onLostSlot } = await import("./queue.service.ts");
+const { campClosing, markCampClosing } = await import("./oplog.service.ts");
+after(() => markCampClosing(false));
 const { setParallelLimit } = await import("../outposts/settings.service.ts");
 const { RESTARTED } = await import("../../stores/queuefile.store.ts");
 const { rl } = await import("./terminal.service.ts");
@@ -108,11 +110,38 @@ test("a plan is started once", () => {
   assert.equal(planStarted("ask-2"), false);
 });
 
+test("a scheduled job the last camp closed under has its slot handed back at the next start", async () => {
+  const slot = (name: string) => ({ name, stamp: "2026-03-01T10:00:00.000Z", before: "2026-03-01T09:00:00.000Z" });
+  mkdirSync("camp", { recursive: true });
+  writeFileSync("camp/queue.json", JSON.stringify({
+    running: [{ id: "r1", label: "job:digest", job: slot("digest") }, { id: "r2", label: "goal" }],
+    queued: [{ id: "q1", label: "job:sweep", job: slot("sweep") }],
+  }));
+  const lost: [string, boolean][] = [];
+  onLostSlot((s, wasRunning) => { lost.push([s.name, wasRunning]); });
+  restoreQueue();
+  onLostSlot(null);
+  assert.deepEqual(lost, [["digest", true], ["sweep", false]]);
+  assert.equal(queuedWork().length, 0); // the job comes back through the scheduler, not as kept work
+  assert.deepEqual(JSON.parse(readFileSync("camp/queue.json", "utf8")), { queued: [], running: [] }); // and only once
+
+  // A job's work is kept with its slot, waiting or running.
+  setParallelLimit(1);
+  const started: string[] = [];
+  const a = piece("job:digest", started, { job: slot("digest") }); piece("job:sweep", started, { job: slot("sweep") });
+  const kept = JSON.parse(readFileSync("camp/queue.json", "utf8"));
+  assert.deepEqual(kept.running.map((w: any) => w.job?.name), ["digest"]);
+  assert.deepEqual(kept.queued.map((w: any) => w.job?.name), ["sweep"]);
+  await a.finish();
+});
+
 test("closing stops what's running, empties the queue and says how many of each", async () => {
   setParallelLimit(1);
   const started: string[] = [];
   const a = piece("a", started); piece("b", started); piece("c", started);
+  assert.equal(campClosing(), false);
   const { stopped, waiting } = closeQueue();
+  assert.equal(campClosing(), true); // so a run stopped by this stays open to be picked up (agent.service.ts)
   assert.deepEqual(stopped, ["a"]);
   assert.equal(waiting, 2);
   assert.equal(queuedWork().length, 0);

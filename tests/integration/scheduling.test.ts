@@ -164,6 +164,46 @@ test("paused between the claim and the run: the slot is given back, to run once 
   assert.equal(claimJob("digest", new Date("2026-03-01T10:00:00.000Z")), null, "once");
 });
 
+test("a slot whose run the outpost closed under is handed back, once, and says so", async () => {
+  const { claimSlot } = jobs;
+  const { returnSlot } = await import("../../src/services/jobs/scheduler.service.ts");
+  const { markCampClosing } = await import("../../src/services/run/oplog.service.ts");
+  const at = new Date("2026-03-01T10:00:00.000Z");
+  saveJobs([job("digest", { lastRun: "2026-03-01T09:00:00.000Z" }), job("fresh")]);
+  const { job: claimed, slot } = claimSlot("digest", at)!;
+  assert.deepEqual(slot, { name: "digest", stamp: at.toISOString(), before: "2026-03-01T09:00:00.000Z" });
+
+  // The outpost closes while it runs: the run is stopped, and it isn't put down to you or reported as a failure.
+  const stop = new AbortController();
+  script = () => { markCampClosing(); stop.abort(); return { text: "half a report" }; };
+  const said: string[] = [];
+  const off = onEvent((e) => { if (e.type === "job" && e.outcome === "failed") said.push(e.text ?? ""); });
+  try { await runJob(claimed, stop.signal, undefined, { claimed: true }); } finally { off(); markCampClosing(false); script = () => ({ text: "NOTHING_NEW" }); }
+  assert.equal(said.length, 1);
+  assert.match(said[0], /the outpost closed/);
+  assert.equal(inbox(), "", "nothing reported, nothing failed");
+  assert.equal(held("digest").lastRun, at.toISOString(), "still stamped, as a killed camp would leave it");
+
+  // The next start hands the slot back: due again, once, with a line in the inbox.
+  assert.equal(returnSlot(slot, true), true);
+  assert.equal(held("digest").lastRun, "2026-03-01T09:00:00.000Z");
+  assert.match(inbox(), /digest \(cut off\)/);
+  assert.equal(returnSlot(slot, true), false, "handed back already");
+  const later = new Date(at.getTime() + 60_000); // the tick after the restart
+  assert.ok(claimSlot("digest", later), "due again");
+  assert.equal(claimSlot("digest", later), null, "once");
+  // It has been claimed again since: the old slot can't put it back a second time.
+  assert.equal(returnSlot(slot, true), false);
+  assert.equal(held("digest").lastRun, later.toISOString());
+
+  // A job that had never run goes back to never having run; one that was only waiting isn't an inbox entry.
+  const first = claimSlot("fresh", at)!;
+  const before = inbox();
+  assert.equal(returnSlot(first.slot, false), true);
+  assert.equal(held("fresh").lastRun, undefined);
+  assert.equal(inbox(), before);
+});
+
 test("paused: a job's script doesn't run either", { skip: NEEDS_POSIX }, async () => {
   saveJobs([job("touchy", { script: "touch ran-anyway.txt && echo hi", noAgent: true })]);
   approveScript("touchy", held("touchy").script);

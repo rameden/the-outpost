@@ -53,7 +53,10 @@ export function journals(tool: string, input: any): boolean {
 }
 
 type Rec =
-  | { kind: "run_start" | "run_end"; run: string; at: number }
+  // exp: the expedition the run belongs to, so two quests of one crew member in one expedition (they
+  // share this file) are known to be side by side, not one after the other.
+  | { kind: "run_start"; run: string; at: number; exp?: string }
+  | { kind: "run_end"; run: string; at: number }
   | { kind: "started"; run: string; op: string; tool: string; at: number }
   | { kind: "done"; run: string; op: string; tool: string; at: number; result: string; failed?: boolean }
   | { kind: "surfaced"; run: string; op: string; at: number };
@@ -65,12 +68,25 @@ export const isLiveRun = (run: string) => live.has(run);
 
 // A journal as it's on record. A line torn by a crash, or that isn't a record at all, is skipped.
 const readJournal = (path: string): Rec[] => readJsonl<Rec>(path).filter((r) => r && typeof r === "object");
-// The latest run in a journal (other than `not`: the run that's reading it), and whether it ended.
-// It's the only run anything is ever picked up from, and only if it never ended.
-function latestRun(recs: Rec[], not?: string): { run: string; ended: boolean } | null {
-  const run = recs.filter((r) => r.kind === "run_start" && r.run !== not).at(-1)?.run;
-  return run ? { run, ended: recs.some((r) => r.kind === "run_end" && r.run === run) } : null;
+// The runs in a journal that something can still be picked up from: each one that never ended and
+// that no run of another expedition has started after (the task has moved on since, so what it did
+// is no longer the latest word). Runs are told apart by their id, not by where they sit in the
+// file: a crew member with two quests in one conversation writes both to this journal, and the one
+// that broke off is picked up whether or not the other started after it, or ended.
+// me: the run that's reading (it, and the runs of its own expedition beside it, overtake nothing).
+function openRuns(recs: Rec[], me?: { run: string; exp: string }): string[] {
+  const ended = new Set(recs.filter((r) => r.kind === "run_end").map((r) => r.run));
+  const starts = recs.flatMap((r, at) => (r.kind === "run_start" ? [{ run: r.run, exp: r.exp ?? r.run, at }] : []));
+  const mine = (s: { run: string; exp: string }) => !!me && (s.run === me.run || s.exp === me.exp);
+  return starts.filter((s) => !ended.has(s.run) && !mine(s) && !starts.some((later) => later.at > s.at && later.exp !== s.exp && !mine(later))).map((s) => s.run);
 }
+
+// The outpost is closing (queue.service.ts says so as it stops everything). A run stopped by that
+// is not one the user stopped: it's left as a crash would leave it, so it can be picked up after
+// the restart with what it did still on record.
+let closing = false;
+export const campClosing = () => closing;
+export function markCampClosing(on = true) { closing = on; }
 
 // Same input, same text: keys sorted, so {a,b} and {b,a} are one operation.
 export function canonical(v: unknown): string {
@@ -85,32 +101,36 @@ export class OpJournal {
   readonly path: string;
   private counts = new Map<string, number>();
   private prior = new Map<string, { started?: boolean; done?: { result: string; failed?: boolean }; surfaced?: boolean }>();
-  // continues: the run this one replies to. Only that run's unfinished work is picked up, and only
-  // if it was the latest run of this task and never finished.
-  constructor(readonly task: string, readonly run: string, continues?: string) {
+  private taken: string[] = []; // the runs this one picked up from: they end when it does
+  // continues: the expedition this one replies to. Only that expedition's unfinished work is picked
+  // up: its runs of this task that never finished, aren't going now, and that nothing has run after.
+  // expedition: the one this run is part of (left out, it's taken to be on its own).
+  constructor(readonly task: string, readonly run: string, continues?: string, private readonly expedition?: string) {
     this.path = `${OPS_DIR}/${task.replace(/[^\w.-]+/g, "_").slice(0, 120)}.jsonl`;
+    if (!continues) return;
     const recs = readJournal(this.path);
-    // Only the latest run before this one, and only if it never finished: that's the run being continued.
-    const last = latestRun(recs, run);
-    if (last && !last.ended && !live.has(last.run) && continues && last.run.startsWith(`${continues}:`)) {
-      for (const r of recs) {
-        if (r.run !== last.run || !("op" in r)) continue;
-        const slot = this.prior.get(r.op) ?? {};
-        if (r.kind === "started") slot.started = true;
-        if (r.kind === "done") slot.done = { result: r.result, ...(r.failed ? { failed: true } : {}) };
-        if (r.kind === "surfaced") slot.surfaced = true;
-        this.prior.set(r.op, slot);
-      }
+    this.taken = openRuns(recs, { run, exp: expedition ?? run }).filter((r) => !live.has(r) && r.startsWith(`${continues}:`));
+    if (!this.taken.length) return;
+    const from = new Set(this.taken);
+    for (const r of recs) {
+      if (!from.has(r.run) || !("op" in r)) continue;
+      const slot = this.prior.get(r.op) ?? {};
+      if (r.kind === "started") slot.started = true;
+      if (r.kind === "done") slot.done = { result: r.result, ...(r.failed ? { failed: true } : {}) };
+      if (r.kind === "surfaced") slot.surfaced = true;
+      this.prior.set(r.op, slot);
     }
   }
   private write(r: Rec) {
     mkdirSync(OPS_DIR, { recursive: true });
     appendLine(this.path, JSON.stringify(r));
   }
-  begin() { live.add(this.run); this.write({ kind: "run_start", run: this.run, at: Date.now() }); sweep(); }
-  // A run that ended on its own terms (done, stopped, out of turns…): nothing of it is continued.
+  begin() { live.add(this.run); this.write({ kind: "run_start", run: this.run, at: Date.now(), ...(this.expedition ? { exp: this.expedition } : {}) }); sweep(); }
+  // A run that ended on its own terms (done, stopped, out of turns…): nothing of it is continued,
+  // nor of the runs it picked up from (what they did is now part of what it did).
   end() {
     live.delete(this.run);
+    for (const run of this.taken) this.write({ kind: "run_end", run, at: Date.now() });
     this.write({ kind: "run_end", run: this.run, at: Date.now() });
     compactJournal(this.path);
   }
@@ -137,7 +157,7 @@ export class OpJournal {
 }
 
 // After a run ends, drop what it wrote down (nothing is ever picked up from a run that ended),
-// keeping its run_start/run_end so latestRun still sees it. A run that hasn't ended is left exactly
+// keeping its run_start/run_end so it's still known to have run, and ended. A run that hasn't ended is left exactly
 // as written: it may be going right now beside this one, or have broken off, and what it did is
 // handed back word for word to the run that continues it.
 export function compactJournal(path: string) {
@@ -151,17 +171,18 @@ export function compactJournal(path: string) {
 
 // ---------- Old journals ----------
 // There's a journal for every task a crew member is given, and each is read for one thing only:
-// what its latest run did, if that run never ended. So a journal whose latest run ended, or broke
+// what its latest runs did, if they never ended. So a journal whose latest run ended, or broke
 // off before it had changed anything, holds nothing a later run can use, and it goes once it has
-// sat untouched for JOURNAL_KEEP_DAYS. One whose latest run broke off part-way through its changes
-// is what a reply to that run picks up from, however long after: that one is never removed here.
+// sat untouched for JOURNAL_KEEP_DAYS. One with a run that broke off part-way through its changes
+// (and nothing run since) is what a reply to that run picks up from, however long after: that one
+// is never removed here.
 export const JOURNAL_KEEP_DAYS = 7;
 const SWEEP_EVERY = 6 * 3_600_000; // how often old journals are looked for (as a run begins)
 
 // Whether a later run could still pick something up from this journal.
 function resumable(recs: Rec[]): boolean {
-  const last = latestRun(recs);
-  return !!last && !last.ended && recs.some((r) => r.run === last.run && "op" in r);
+  const open = new Set(openRuns(recs));
+  return recs.some((r) => open.has(r.run) && "op" in r);
 }
 // Remove the journals nothing can be picked up from. Never one that was written to within the
 // keeping time (a run may be going in it, here or in another camp process), nor one of a run going now.
@@ -230,7 +251,10 @@ export function journaled(t: Tool & { reconcile?: (input: any, op: string) => Pr
         j.done(op, name, out);
         return out;
       } catch (err: any) {
-        j.done(op, name, `Error: ${err?.stderr || err?.message || err}`, true);
+        // Cut off by the outpost closing: it's left as started with no outcome, as a crash would
+        // leave it, so the run that picks this up checks whether it took effect instead of being
+        // handed "it failed" for a call that may have got half-way.
+        if (!closing) j.done(op, name, `Error: ${err?.stderr || err?.message || err}`, true);
         throw err;
       }
     },

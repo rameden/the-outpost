@@ -151,13 +151,22 @@ export const settingsRoutes: Route[] = [
   }),
 
   // Phone approvals through ntfy ({ topic, server, approve: [...] }); an empty topic turns it off.
-  post("/api/phone", { topic: text, server: text, approve: strings }, ({ res, body }) => {
+  post("/api/phone", { topic: text, server: text, approve: strings }, ({ req, res, body }) => {
     const topic = body.topic.trim();
     const server = body.server.trim();
     if (topic && !/^[A-Za-z0-9_-]{12,64}$/.test(topic)) throw refuse(400, "The topic must be 12–64 letters, digits, - or _ (make it long and random: anyone who knows it can answer).");
     if (server && !/^https?:\/\//.test(server)) throw refuse(400, "The server must start with https:// (or http://)");
     const kinds = ["plan", "job", "question", "shell", "tool"];
     const approve = body.approve?.filter((k) => kinds.includes(k));
+    // Shell commands and connector calls answered from a phone is the crew let do more with
+    // nobody at the desk: turned on, or pointed at another topic or server, on this machine only.
+    if (topic && !fromHere(req)) {
+      const now = phoneConfig();
+      const moved = !now || now.topic !== topic || now.server !== (server || "https://ntfy.sh").replace(/\/+$/, "");
+      if (["shell", "tool"].some((k) => approve?.includes(k) && (moved || !now?.approve.includes(k)))) {
+        throw refuse(403, onlyHere("Shell commands and connector calls are let be approved from a phone (or the phone they go to is changed)", "From here you can turn those two off, or turn phone approvals off."));
+      }
+    }
     setPhoneSettings(topic ? { topic, ...(server ? { server } : {}), ...(approve ? { approve } : {}) } : {});
     return send(res, 200, { ok: true, on: !!phoneConfig() });
   }),

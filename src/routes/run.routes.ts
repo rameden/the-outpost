@@ -19,12 +19,20 @@ import { notePaused } from "../services/jobs/ticks.service.js";
 import { refuse, send } from "../utils/http.js";
 import { flag, optionalText, sent, text } from "../utils/body.js";
 import { fromHere, onlyHere } from "../services/outposts/here.service.js";
+import { createOnce, keyOf, type Answer } from "../utils/once.js";
 import { get, post, type Route } from "./router.js";
+
+// A message the page sends is tagged with one key per attempt (x-idempotency-key), on /api/steer and
+// /api/send alike. If the answer is lost and the page tries again, it's answered with the first
+// answer instead of the message being delivered twice (once to the run, once as a queued copy).
+const once = createOnce();
+// A repeat that reaches /api/send after /api/steer had taken the message: nothing more to do.
+const STEERED: Answer = { status: 200, body: { ok: true, steered: true } };
 
 export const runRoutes: Route[] = [
   // A message from the page: all of it is in send.service.ts, which says what to answer.
-  post("/api/send", SENT, async ({ res, body }) => {
-    const answer = await sendMessage(body);
+  post("/api/send", SENT, async ({ req, res, body }) => {
+    const answer = await once.run(keyOf(req.headers["x-idempotency-key"]), "send", () => sendMessage(body), (via) => (via === "steer" ? STEERED : null));
     return send(res, answer.status, answer.body);
   }),
 
@@ -39,16 +47,19 @@ export const runRoutes: Route[] = [
   }, { fails: 400 }),
 
   // Say something to a running expedition ({ id, text }). The agents working in it see it on their next step.
-  post("/api/steer", { id: sent, text: text }, ({ res, body }) => {
-    const w = runningWork().get(String(body.id));
-    const said = body.text.trim();
-    if (!w) throw refuse(409, `That ${word("expedition")} isn't running any more. Use Reply to follow up.`);
-    if (!said) throw refuse(400, "Nothing to send");
-    steer(w.steering, said.slice(0, 8000));
-    recordSignal("steered", { text: signalText(said) }, aboutWork(w)); // on record (signals.store.ts)
-    if (sendsFindingsBack(said)) recordSignal("sent_back", { why: "review", how: "steered" }, aboutWork(w)); // the page's Fix on a review's findings, said to a run that's still going
-    emit({ type: "steer", id: w.id, text: said.slice(0, 8000), expeditionId: w.id });
-    return send(res, 200, { ok: true });
+  post("/api/steer", { id: sent, text: text }, async ({ req, res, body }) => {
+    const answer = await once.run(keyOf(req.headers["x-idempotency-key"]), "steer", async () => {
+      const w = runningWork().get(String(body.id));
+      const said = body.text.trim();
+      if (!w) throw refuse(409, `That ${word("expedition")} isn't running any more. Use Reply to follow up.`);
+      if (!said) throw refuse(400, "Nothing to send");
+      steer(w.steering, said.slice(0, 8000));
+      recordSignal("steered", { text: signalText(said) }, aboutWork(w)); // on record (signals.store.ts)
+      if (sendsFindingsBack(said)) recordSignal("sent_back", { why: "review", how: "steered" }, aboutWork(w)); // the page's Fix on a review's findings, said to a run that's still going
+      emit({ type: "steer", id: w.id, text: said.slice(0, 8000), expeditionId: w.id });
+      return { status: 200, body: { ok: true } };
+    }, (via) => (via === "send" ? { status: 200, body: { ok: true } } : null));
+    return send(res, answer.status, answer.body);
   }),
 
   // Read your plan's usage figures now (it sends no message, so it uses none of your plan).

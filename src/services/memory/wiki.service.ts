@@ -8,7 +8,8 @@
 //   notes/  What adventurers learned: research findings, how a codebase works.
 //           Every note records where it came from. A note is a claim, not a fact.
 
-import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync, appendFileSync, statSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
+import { writeAtomic } from "../../utils/atomic.js";
 import { posix } from "node:path";
 import type { Tool } from "../../tools/tools.tool.js";
 import { emit } from "../run/events.service.js";
@@ -167,13 +168,14 @@ export function wikiWrite(sections: WikiSection[]): Tool {
 
       if (mode === "replace" || !existsSync(path)) {
         const title = page.replace(/-/g, " ");
-        writeFileSync(path, `---\nsummary: ${oneLine}\nupdated: ${today()}\n---\n\n# ${title}\n\n${entry}`);
+        writeAtomic(path, `---\nsummary: ${oneLine}\nupdated: ${today()}\n---\n\n# ${title}\n\n${entry}`);
       } else {
         const old = readFileSync(path, "utf8")
           .replace(/^summary:.*$/m, `summary: ${oneLine}`)
           .replace(/^updated:.*$/m, `updated: ${today()}`);
-        writeFileSync(path, old);
-        appendFileSync(path, `\n${entry}`);
+        // The page as it will be, in one write: a crash between rewriting it and adding the entry
+        // must not leave it cut short, or without what was just written.
+        writeAtomic(path, `${old}\n${entry}`);
       }
       bustWikiCache();
       emit({ type: "changed", what: "wiki" });
@@ -223,7 +225,7 @@ export function saveWikiPage(input: { create?: unknown; path?: unknown; section?
   mkdirSync(join(WIKI_DIR, section), { recursive: true });
   // A page starts with its title, as the crew's own pages do.
   const text = /^#\s+\S/.test(body) ? body : `# ${title || page.replace(/-/g, " ")}\n\n${body}`;
-  writeFileSync(file, `---\nsummary: ${summary}\nupdated: ${today()}\n---\n\n${text}\n`);
+  writeAtomic(file, `---\nsummary: ${summary}\nupdated: ${today()}\n---\n\n${text}\n`);
   bustWikiCache();
   emit({ type: "changed", what: "wiki" });
   return { section, path: file, summary, updated: today() };

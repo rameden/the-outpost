@@ -275,7 +275,7 @@ test("the connection chip: quiet while live, and after a long outage it says the
   rerender(<Header S={camp()} store={store} conn="reconnecting" refresh={refresh} />);
   expect(screen.getByRole("status").textContent).toBe("Reconnecting…");
   rerender(<Header S={camp()} store={store} conn="offline" refresh={refresh} />);
-  expect(screen.getByRole("status").textContent).toBe("The camp isn't running. Start it again, or reopen the link it prints in the terminal.");
+  expect(screen.getByRole("status").textContent).toBe("The camp isn't running. Start it again, or reopen the link it prints in the terminal.Reload"); // the Reload button sits in the chip, for a relay sign-in that ran out
   // Connected, but the panels' last reload failed: a chip says so, and a click tries again.
   rerender(<Header S={camp()} store={store} conn="live" stale refresh={refresh} />);
   expect(screen.queryByRole("status")).toBeNull();

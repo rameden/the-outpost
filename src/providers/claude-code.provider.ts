@@ -193,6 +193,17 @@ export function useQueryForTests(fn: QueryFn | null) {
   loginCache = null;
 }
 
+// How long a session may say nothing at all while it's the model's turn to speak, before the run
+// is ended as a failure. A reply that stalls part-way (a dropped connection Claude Code doesn't
+// notice) would otherwise hold the run, and its place in the queue, for good. Time spent on a tool
+// call, yours or its own, or waiting for your approval isn't counted: only silence from the model.
+export const QUIET_LIMIT_MS = 10 * 60_000;
+let quietLimit = QUIET_LIMIT_MS, quietCheck = 15_000;
+export function setQuietLimitForTests(ms: number | null, every = 10) {
+  quietLimit = ms ?? QUIET_LIMIT_MS;
+  quietCheck = ms === null ? 15_000 : every;
+}
+
 export async function runClaudeCode(r: ClaudeCodeRun): Promise<ClaudeCodeResult> {
   const login = await claudeLogin();
   if (!login.ok) throw new Error(login.problem);
@@ -306,8 +317,28 @@ export async function runClaudeCode(r: ClaudeCodeRun): Promise<ClaudeCodeResult>
   const stopped = (): ClaudeCodeResult => budgetStop
     ? { ...soFar(), status: "over_budget", text: text + `\n\n[Stopped: this ${w("expedition")} reached its budget.]` }
     : { ...soFar(), status: "stopped", text: text + "\n\n[Stopped by the user.]" };
+  // The watch for a session gone quiet (QUIET_LIMIT_MS). calls: the tool calls asked for and not
+  // yet answered; while there are any, the wait is for a tool (or for you), not for the model.
+  let heardAt = Date.now(), wentQuiet = false;
+  const calls = new Set<string>();
+  const hear = (m: SDKMessage) => {
+    heardAt = Date.now();
+    const blocks: any[] = (m.type === "assistant" || m.type === "user") && Array.isArray(m.message.content) ? (m.message.content as any[]) : [];
+    for (const b of blocks) {
+      if (b?.type === "tool_use") calls.add(String(b.id));
+      else if (b?.type === "tool_result") calls.delete(String(b.tool_use_id));
+    }
+  };
+  const quietWatch = setInterval(() => {
+    if (calls.size || abort.signal.aborted || Date.now() - heardAt < quietLimit) return;
+    wentQuiet = true;
+    abort.abort();
+  }, quietCheck);
+  quietWatch.unref();
+  const quiet = () => failure(new Error(`Claude Code went quiet: nothing came back from the model for ${Math.round(quietLimit / 60_000)} minutes, so this run was ended. Send it again, or reply to carry on from where it stopped.`), soFar());
   try {
     for await (const m of query({ prompt: prompt(), options })) {
+      hear(m);
       if (m.type === "rate_limit_event") {
         noteRateLimit(m.rate_limit_info);
       } else if (m.type === "system" && ((m as any).subtype === "model_refusal_fallback" || (m as any).subtype === "model_refusal_no_fallback")) {
@@ -351,6 +382,7 @@ export async function runClaudeCode(r: ClaudeCodeRun): Promise<ClaudeCodeResult>
     }
   } catch (err: any) {
     finished();
+    if (wentQuiet) throw quiet();
     if (abort.signal.aborted) return stopped();
     // Claude Code exits with an error after a result that isn't a success ("Claude Code returned an
     // error result: Reached maximum budget"). The result already says what happened, and it's read
@@ -360,10 +392,12 @@ export async function runClaudeCode(r: ClaudeCodeRun): Promise<ClaudeCodeResult>
     if (!resultMsg) throw failure(err, soFar());
   } finally {
     finished();
+    clearInterval(quietWatch);
     r.signal?.removeEventListener("abort", onAbort);
     void refreshPlanUsage(); // the run used some of your plan: read how full its windows are now
   }
 
+  if (wentQuiet) throw quiet();
   if (abort.signal.aborted) return stopped();
   resultMsg ??= lastOutOfTurns();
   if (!resultMsg) throw failure(new Error("Claude Code ended without a result."), soFar());

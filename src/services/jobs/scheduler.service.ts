@@ -7,8 +7,9 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, 
 import { execFile } from "node:child_process";
 import { runExpedition } from "../run/quartermaster.service.js";
 import { writeJsonAtomic } from "../../utils/atomic.js";
-import { isDue, loadJobs, saveJobs, nothingChanged, scriptApproved, QUIET_TOKEN, type Job } from "./jobs.service.js";
+import { giveBackSlot, isDue, loadJobs, saveJobs, nothingChanged, scriptApproved, QUIET_TOKEN, type Job, type JobSlot } from "./jobs.service.js";
 import { emit } from "../run/events.service.js";
+import { campClosing } from "../run/oplog.service.js";
 import { pausedUntil } from "../../stores/limits.store.js";
 import { isPaused, pausedNote } from "../../stores/pause.store.js";
 import { OUTPOST } from "../../config/outpost.js";
@@ -172,6 +173,22 @@ export function toInbox(heading: string, body: string) {
   emit({ type: "changed", what: "inbox" });
 }
 
+// A job's run never finished because the outpost closed, or went down, under it (the queue kept
+// its slot: queue.service.ts). The slot is handed back, so the job is due again and the next tick
+// runs it, once. One that was part-way says so in the inbox: what it had already done isn't undone,
+// and the run that follows starts from the top.
+export function returnSlot(slot: JobSlot, wasRunning: boolean): boolean {
+  if (!giveBackSlot(slot)) return false; // run or claimed since, or handed back already
+  const text = wasRunning ? "It was part-way when the outpost closed, so that run didn't finish. It runs again now, from the start."
+    : "It was waiting its turn when the outpost closed. It runs now.";
+  if (wasRunning) toInbox(`${dateTime(new Date())} · ${slot.name} (cut off)`, text);
+  emit({ type: "notice", who: slot.name, emoji: "⏰", depth: 0, text });
+  console.log(`   Scheduled job "${slot.name}": ${text}`);
+  return true;
+}
+// What a run that was stopped says. The outpost closing isn't you stopping it: that run comes back.
+const stoppedNote = () => (campClosing() ? "cut off: the outpost closed. It runs again when the outpost is back up." : "stopped by you");
+
 // asked: you started this run yourself ("Run now", or by name from the terminal). A run you asked
 // for always happens; only a run that came due on its own can be skipped as having nothing to see.
 // claimed: the job was handed out by claimJob, which has already stamped lastRun (so the next run
@@ -208,7 +225,7 @@ export async function runJob(job: Job, signal?: AbortSignal, id?: string, opts: 
     if (job.script?.trim()) {
       const ran = await runJobScript(job, signal, previousRun);
       if (signal?.aborted) {
-        emit({ type: "job", name: job.name, outcome: "failed", text: "stopped by you" });
+        emit({ type: "job", name: job.name, outcome: "failed", text: stoppedNote() });
         return;
       }
       if (ran.kind === "failed") throw new Error(ran.why);
@@ -239,7 +256,7 @@ export async function runJob(job: Job, signal?: AbortSignal, id?: string, opts: 
       jobDefaults: true,
     });
     if (result.status === "stopped") {
-      emit({ type: "job", name: job.name, outcome: "failed", text: "stopped by you" });
+      emit({ type: "job", name: job.name, outcome: "failed", text: stoppedNote() });
       return; // a half-finished run isn't a report
     }
     if (isQuiet(result.text)) {
@@ -252,6 +269,11 @@ export async function runJob(job: Job, signal?: AbortSignal, id?: string, opts: 
     if (pausedUntil()) {
       updateJob(job.name, { lastRun: previousRun });
       emit({ type: "job", name: job.name, outcome: "failed", text: `${err.message} It will run after the reset.` });
+      return;
+    }
+    // Stopped under it by the outpost closing: not a failure of the job's, and it runs again.
+    if (signal?.aborted && campClosing()) {
+      emit({ type: "job", name: job.name, outcome: "failed", text: stoppedNote() });
       return;
     }
     toInbox(`${dateTime(started)} · ${job.name} (failed)`, err.message);

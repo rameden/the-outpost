@@ -1,8 +1,9 @@
 // The Jira search behind the + menu's panel and the ticket wizard: your filter's tickets when
 // nothing is typed, otherwise what matches as you type (after a short pause). `issues` is null until
 // the first answer. `report` hears each answer's error text ("" when it went well), for a caller
-// that shows errors in its own place. Answers are kept (services/cache.service.ts), so the filter's
-// tickets, or a search made before, show at once and are asked for again behind it.
+// that shows errors in its own place. Answers are held for a while (services/cache.service.ts), so a
+// search made a moment ago shows at once and is asked for again behind it; they aren't kept in the
+// browser, and only the latest few are held, so typing doesn't push the calendar's weeks out.
 import { useEffect, useRef, useState } from "react";
 import { useCached } from "../services/cache.service.ts";
 import type { JiraRef } from "../types/camp.ts";
@@ -15,7 +16,7 @@ export function useJiraSearch(query: string, on: boolean, report?: (error: strin
     const t = setTimeout(() => setAsked(q), q ? 250 : 0);
     return () => clearTimeout(t);
   }, [q, on]);
-  const { data, error, refreshing } = useCached<{ issues: JiraRef[] }>(on && asked !== null ? `/api/jira/issues?q=${encodeURIComponent(asked)}` : null);
+  const { data, error, refreshing } = useCached<{ issues: JiraRef[] }>(on && asked !== null ? `/api/jira/issues?q=${encodeURIComponent(asked)}` : null, { keep: false });
   useEffect(() => { if (on && asked !== null && !refreshing && (data || error)) report?.(error); }, [data, error, refreshing]); // eslint-disable-line react-hooks/exhaustive-deps
   // While new words are asked for, the last answer stays up rather than going blank.
   const last = useRef<JiraRef[] | null>(null);

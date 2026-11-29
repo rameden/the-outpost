@@ -27,6 +27,8 @@
   .outpost-title { font-size: 15px; }
   .outpost-sub { font-size: 10px; }
   .wide-only { display: none; }
+  /* The message box is 15px, and iOS zooms the page in when a field under 16px is focused. */
+  .mi { font-size: 16px; }
   .top-right { flex: 1; gap: 6px; }
   .top-chips { flex: 1; flex-wrap: nowrap; justify-content: flex-start; overflow-x: auto; scrollbar-width: none; }
   .top-chips > .chip-status { order: -1; }

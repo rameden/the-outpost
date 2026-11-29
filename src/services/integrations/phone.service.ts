@@ -107,9 +107,14 @@ async function listen(answer: Answerer, kinds: Map<string, string>, stop: AbortS
   }
 }
 
-const sleep = (ms: number, stop: AbortSignal) => new Promise<void>((ok) => {
-  const t = setTimeout(ok, ms);
-  stop.addEventListener("abort", () => { clearTimeout(t); ok(); }, { once: true });
+// Wait, or until the bridge is stopped. The listener is taken off again when the wait is over: the
+// bridge sleeps in a loop on one signal for as long as the outpost runs, and one left on each time
+// would pile up for good.
+export const sleep = (ms: number, stop: AbortSignal) => new Promise<void>((ok) => {
+  if (stop.aborted) return ok();
+  const wake = () => { clearTimeout(t); ok(); };
+  const t = setTimeout(() => { stop.removeEventListener("abort", wake); ok(); }, ms);
+  stop.addEventListener("abort", wake, { once: true });
 });
 
 // Mission control calls this once. Returns a function that stops it.

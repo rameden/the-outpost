@@ -1,7 +1,8 @@
 // Identity, per-agent memory and sessions, the wiki, skills, settings, schedules, and costs.
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
-import { writeFileSync, existsSync, readFileSync } from "node:fs";
+import { writeFileSync, existsSync, readFileSync, readdirSync, symlinkSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
 import { enterSandbox } from "../../../tests/helpers/sandbox.ts";
 
 enterSandbox("memory");
@@ -86,6 +87,25 @@ test("transcripts: readable from the agent's own folder only, with image data le
   assert.equal(readSession("scribe", "../../package.json"), null);
 });
 
+test("transcripts: one cut short reads as not there, a link out of the folder isn't followed, and writing leaves nothing half-done", () => {
+  const file = recordSession("scribe", { source: "direct", task: "Count", result: "Three.", status: "done", messages: [{ role: "user", content: "Count" }] });
+  const dir = dirname(file);
+  assert.deepEqual(readdirSync(dir).filter((f) => f.includes(".tmp-")), [], "written in one move, with no working copy left behind");
+  // As a crash mid-write used to leave one: the start of a transcript, and no end.
+  const torn = join(dir, "torn.json");
+  writeFileSync(torn, readFileSync(file, "utf8").slice(0, 40));
+  assert.equal(readSession("scribe", torn), null);
+  writeFileSync(join(dir, "list.json"), "[1,2]");
+  assert.equal(readSession("scribe", join(dir, "list.json")), null, "not a transcript");
+  assert.equal(readSession("scribe", join(dir, "nope.json")), null, "not there");
+  // A link planted in the folder, pointing at a file somewhere else.
+  writeFileSync("outside.json", JSON.stringify({ result: "not yours", messages: [] }));
+  const link = join(dir, "link.json");
+  try { symlinkSync(resolve("outside.json"), link); } catch { return; } // (Windows without the right to make one)
+  assert.equal(readSession("scribe", link), null);
+  assert.equal(readSession("scribe", file).result, "Three.", "and the real one still reads");
+});
+
 test("memory edits and the outputs list", async () => {
   writeMemory("scout", "- 2026-11-09 Prefers primary sources.");
   assert.match(readMemory("scout"), /primary sources/);
@@ -100,6 +120,12 @@ test("wiki: notes need sources; only facts-writers can write facts", async () =>
   assert.match(String(await wikiWrite(["notes"]).run!({ section: "notes", page: "x", summary: "s", content: "c" })), /need sources/);
   await wikiWrite(["notes"]).run!({ section: "notes", page: "harness-memory", summary: "How harnesses remember", content: "Files and DBs.", sources: ["https://example.com"] });
   assert.match(wikiIndex(), /harness-memory\.md: How harnesses remember/);
+  // Adding to a page is one write of the whole page: the old entry, the new one, the new summary.
+  await wikiWrite(["notes"]).run!({ section: "notes", page: "harness-memory", summary: "How harnesses remember, and forget", content: "They also prune.", sources: ["https://example.com/2"] });
+  const page = readFileSync("camp/wiki/notes/harness-memory.md", "utf8");
+  assert.match(page, /^---\nsummary: How harnesses remember, and forget\n/);
+  assert.match(page, /Files and DBs\.[\s\S]*They also prune\.[\s\S]*example\.com\/2/);
+  assert.deepEqual(readdirSync("camp/wiki/notes").filter((f) => f.includes(".tmp-")), []);
 });
 
 test("skills: proposals wait for approval", async () => {

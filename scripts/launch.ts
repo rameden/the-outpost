@@ -25,6 +25,7 @@ import { HUB_PORT, hubHostOk, hubPage, outpostFacts, signInLinkIn } from "../src
 import { outpostsHome } from "../src/config/outpost.ts";
 import { SIGN_IN_LINK_ENV } from "../src/services/outposts/signin-print.service.ts";
 import { readJsonFile } from "../src/utils/atomic.ts";
+import { sameSecret } from "../src/utils/hash.ts";
 import type { Releases } from "../src/services/outposts/releases.service.ts";
 import { ASSET_CACHE, UI_CSP, UI_DIST, UI_NOT_BUILT, uiAsset } from "../src/services/outposts/ui-files.service.ts";
 import { ROOT, buildPage, writeReleaseNotesNow, create, listening, outposts, spawnOutpost, type Place } from "./outpost.ts";
@@ -83,6 +84,9 @@ export function startHub({ port = HUB_PORT, dev = false, log = (s: string) => co
       });
     };
     read(child.stdout); read(child.stderr);
+    // Writing to an outpost that has just gone fails on its pipe a moment later, as an event:
+    // with nobody listening for it, that would take the chart and every other outpost down.
+    child.stdin?.on("error", () => {});
     child.on("exit", (code) => {
       if (kids.get(id) === kid) kids.delete(id);
       for (const w of kid.waiting.splice(0)) w(null);
@@ -100,7 +104,8 @@ export function startHub({ port = HUB_PORT, dev = false, log = (s: string) => co
     if (ours && ours.base) {
       // Enter in an outpost's terminal prints a new link: press it for them.
       const wait = nextLink(ours, 4000);
-      ours.child.stdin?.write("\n");
+      // (One that's on its way out has no pipe to write to: the wait below then gives its plain address.)
+      try { if (ours.child.stdin?.writable) ours.child.stdin.write("\n"); } catch { /* it has gone */ }
       return (await wait) ?? ours.base;
     }
     if (starting.has(id)) { await starting.get(id); return launch(o); }
@@ -162,7 +167,7 @@ export function startHub({ port = HUB_PORT, dev = false, log = (s: string) => co
         res.writeHead(200, { "content-type": asset.type, "cache-control": ASSET_CACHE, vary: "accept-encoding", ...(asset.encoding ? { "content-encoding": asset.encoding } : {}), "x-content-type-options": "nosniff" });
         return res.end(asset.body);
       }
-      if (req.headers["x-hub-token"] !== token) return send(res, 401, { error: "This page is from an earlier launch. Reload it." });
+      if (!sameSecret(req.headers["x-hub-token"], token)) return send(res, 401, { error: "This page is from an earlier launch. Reload it." });
       if (req.method === "GET" && path === "/api/outposts") return send(res, 200, await chart());
       // Release notes (src/services/outposts/releases.service.ts): what changed in Outpost itself, kept in this checkout's camp/. The page's
       // drawer reads them; Check now writes the next ones from the pull requests merged since.
@@ -226,8 +231,13 @@ async function main(args: string[]) {
   console.log(`🔭 The star chart is up: ${url}`);
   console.log("   Pick an outpost there to launch it. Ctrl-C here stops the chart and the outposts it started.");
   if (!args.includes("--no-open")) openInBrowser(url);
+  // The chart holds the outposts it started, so one stray error (a socket that reset) is said and
+  // it carries on, as an outpost's own server does (src/server.ts), instead of taking them all down.
+  process.on("uncaughtException", (err) => console.error("💥 Unexpected error (the star chart keeps running):", err));
+  process.on("unhandledRejection", (err) => console.error("💥 Unhandled rejection (the star chart keeps running):", err));
+  // However it ends (Ctrl-C, `kill`, a closed terminal window), the outposts it started end with it.
   let closing = false;
-  for (const sig of ["SIGINT", "SIGTERM"] as const) process.on(sig, () => { if (closing) return; closing = true; void hub.close().then(() => process.exit(0)); });
+  for (const sig of ["SIGINT", "SIGTERM", "SIGHUP"] as const) process.on(sig, () => { if (closing) return; closing = true; void hub.close().then(() => process.exit(0)); });
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

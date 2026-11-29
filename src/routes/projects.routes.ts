@@ -21,7 +21,7 @@ import { forgetRuns } from "../services/run/livefeed.service.js";
 import { busyToMove, enqueue, queuedWork, runningWork } from "../services/run/queue.service.js";
 import { refuse, send } from "../utils/http.js";
 import { flag, optionalText, sent, text, whole } from "../utils/body.js";
-import { fromHere } from "../services/outposts/here.service.js";
+import { fromHere, onlyHere } from "../services/outposts/here.service.js";
 import { get, post, type Route } from "./router.js";
 
 export const projectsRoutes: Route[] = [
@@ -108,7 +108,11 @@ export const projectsRoutes: Route[] = [
     return send(res, 200, { ok: true, history: history(), to: moved.to.name, running: await listening(moved.to.port) });
   }),
 
-  post("/api/links", { path: text, access: sent }, ({ res, body }) => {
+  post("/api/links", { path: text, access: sent }, ({ req, res, body }) => {
+    // A folder the crew may write in is more of this machine handed to it: done on this machine
+    // only, like the other settings that widen what it reaches (here.service.ts). Linking one to
+    // read, and taking a link's writing away, work from anywhere.
+    if (body.access === "write" && !fromHere(req)) throw refuse(403, onlyHere("A folder is linked for writing", "From here you can link it for reading."));
     const link = addLink(body.path, body.access === "write" ? "write" : "read", CAMP_ROOT);
     emit({ type: "changed", what: "links" });
     return send(res, 200, link);

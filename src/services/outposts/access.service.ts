@@ -96,5 +96,19 @@ export function relayed(headers: Record<string, string | string[] | undefined>):
   return RELAY_HEADERS.some((h) => headers[h] !== undefined);
 }
 
+// The address a relayed request was first sent to, as its proxy says (X-Forwarded-Host and
+// -Proto): the relay's Caddy hands the camp every request addressed to 127.0.0.1 (scripts/relay/relay.sh),
+// so the Host header no longer says where the browser is. Null unless it names one plain host
+// that isn't this machine's own. Only for a link to show the person who asked (the caller takes
+// it from a connection from this machine alone): it never decides what a request may do.
+export function relayedOrigin(headers: Record<string, string | string[] | undefined>): string | null {
+  const one = (h: string) => (typeof headers[h] === "string" ? (headers[h] as string).trim().toLowerCase() : "");
+  const m = /^([^:/]+)(?::(\d{1,5}))?$/.exec(one("x-forwarded-host"));
+  if (!m || !NAME.test(m[1]) || m[1] === "localhost" || m[1] === "127.0.0.1") return null;
+  const scheme = one("x-forwarded-proto") === "http" ? "http" : "https"; // a relay is HTTPS unless it says otherwise
+  const port = m[2] && m[2] !== (scheme === "https" ? "443" : "80") ? `:${m[2]}` : "";
+  return `${scheme}://${m[1]}${port}/`;
+}
+
 // Where to open it, for the terminal and the page: the address to use from another machine.
 export const addressOf = (name: string, port: number) => `http://${name}:${port}/`;

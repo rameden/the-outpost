@@ -388,6 +388,20 @@ export function applyEvent(state: FeedState, e: CampEvent): FeedState {
   return s;
 }
 
+// Close the runs in `ids` that are still open here, because the camp says they aren't running. A page
+// that was away longer than the camp's replay reaches never gets their end, so they'd show as
+// running for good. What happened to them isn't known, so they're shown as stopped, not as done.
+export function closeRuns(state: FeedState, ids: readonly string[]): { state: FeedState; closed: string[] } {
+  const closed = ids.filter((id) => state.open[id]);
+  if (!closed.length) return { state, closed };
+  const s: FeedState = { ...state };
+  closed.forEach((id, i) => endExpedition(s, {
+    type: "expedition_end", id, status: "interrupted", text: "This stopped while the page was away, and its ending wasn't kept.",
+    time: new Date().toISOString(), seq: state.lastSeq + 0.5 + i / 1000, // only names the notice; the page's place in the feed (lastSeq) is unchanged
+  } as EventOf<"expedition_end">));
+  return { state: s, closed };
+}
+
 // A line the page adds on its own, like "Queued (#2)…" after you send a request.
 export function addSysLine(state: FeedState, text: string): FeedState {
   const localSeq = state.localSeq + 1;

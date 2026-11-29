@@ -58,27 +58,40 @@ function newSignInLink(): string {
 
 attachConsole(() => ({ lead: CREW.quartermaster.name, back: word("back"), say })); // the terminal still shows everything
 
-// ---------- Event buffer + live streams (livefeed.service.ts) ----------
-startLiveFeed();
+// What the outpost starts once it's up, and not a moment before: reloading the feed closes off
+// what was open in camp/feed.jsonl, and taking in hand-overs writes there too, so none of it may
+// run until this process holds the port. A second start in a folder whose outpost is already
+// running finds the port taken and goes, having written nothing to the running one's record.
+// It all runs in one go as the port opens, before the first request can be answered.
+function startCamp() {
+  // ---------- Event buffer + live streams (livefeed.service.ts) ----------
+  startLiveFeed();
 
-// Approvals answered from the browser (ask.service.ts).
-askOnThePage();
+  // Approvals answered from the browser (ask.service.ts).
+  askOnThePage();
 
-// What the outpost does by the clock (ticks.service.ts): scheduled jobs every tick, uploads and the
-// feed kept tidy, and (after the hand-overs) the brief, retros, debriefs, curator and night shift.
-startJobTick();
-startUploadTidy();
-startFeedTrim();
+  // What the outpost does by the clock (ticks.service.ts): scheduled jobs every tick, uploads and the
+  // feed kept tidy, and (after the hand-overs) the brief, retros, debriefs, curator and night shift.
+  startJobTick();
+  startUploadTidy();
+  startFeedTrim();
 
-// Conversations moved here from another outpost on this machine are taken in now and on a slow poll (handover.service.ts).
-startHandOvers();
-startUnasked();
-startPullRefresh();
+  // Conversations moved here from another outpost on this machine are taken in now and on a slow poll (handover.service.ts).
+  startHandOvers();
+  startUnasked();
+  startPullRefresh();
 
-// What to call you on the entry page (home.service.ts).
-learnYourName();
-// Triggers: work that starts when an issue or ticket arrives (trigger-work.service.ts).
-startTriggerPolls();
+  // What to call you on the entry page (home.service.ts).
+  learnYourName();
+  // Triggers: work that starts when an issue or ticket arrives (trigger-work.service.ts).
+  startTriggerPolls();
+
+  // Approvals from your phone (off unless camp/settings.json has a "phone" topic; see phone.service.ts).
+  startPhoneBridge(answerAsk);
+
+  startPrWatch();
+  startReleaseNotes(); // release notes from the merged pull requests, every 48 hours (releases.service.ts); the star chart shows them
+}
 
 // The mark on the terminal's own lines: the Guild's tent, or whoever leads under another pack.
 const sign = () => (activePack().id === "guild" ? "🏕️" : CREW.quartermaster.emoji);
@@ -116,12 +129,6 @@ function shutDown(signal: string) {
 }
 for (const sig of ["SIGINT", "SIGTERM", "SIGHUP"] as const) process.on(sig, () => shutDown(sig));
 
-// Approvals from your phone (off unless camp/settings.json has a "phone" topic; see phone.service.ts).
-startPhoneBridge(answerAsk);
-
-startPrWatch();
-startReleaseNotes(); // release notes from the merged pull requests, every 48 hours (releases.service.ts); the star chart shows them
-
 server.on("error", (err: NodeJS.ErrnoException) => {
   console.error(err.code === "EADDRINUSE"
     ? `💥 Port ${PORT} is taken: another ${word("camp")} may be running. Stop it, or set OUTPOST_PORT to a free port.`
@@ -129,6 +136,7 @@ server.on("error", (err: NodeJS.ErrnoException) => {
   process.exit(1);
 });
 server.listen(PORT, ACCESS.listen, () => {
+  startCamp();
   freshenUsage();
   // What was waiting before a restart (queuefile.store.ts): only once this is the camp that's up, so a
   // second start that finds the port taken never runs it beside the first.

@@ -15,6 +15,7 @@
 // page (ui/dist) under its strict Content-Security-Policy, with no second server.
 
 import { spawn } from "node:child_process";
+import { createConnection } from "node:net";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createServer, type ViteDevServer } from "vite";
@@ -22,6 +23,21 @@ import { OUTPOST, readOutpost, withOutpost } from "../src/config/outpost.ts";
 import { SIGN_IN_LINK_ENV, printsSignInLink } from "../src/services/outposts/signin-print.service.ts";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+
+// An outpost already running in this folder holds the port: said here, before anything is started
+// beside it. (The camp server checks again for itself, and writes nothing until the port is its own.)
+const campPort = Number(process.env.CAMP_PORT ?? OUTPOST.port);
+const taken = await new Promise<boolean>((done) => {
+  const s = createConnection({ host: "127.0.0.1", port: campPort });
+  s.setTimeout(400);
+  s.once("connect", () => { s.destroy(); done(true); });
+  s.once("error", () => done(false));
+  s.once("timeout", () => { s.destroy(); done(false); });
+});
+if (taken) {
+  console.error(`💥 Outpost ${OUTPOST.name} is already running: something is on port ${campPort}. Stop it first, or set CAMP_PORT to a free port.`);
+  process.exit(1);
+}
 
 // The camp server, with the environment this was started with (.env included). tsx is named by
 // where it's installed, not by name: an outpost runs in a folder of its own, with no node_modules.

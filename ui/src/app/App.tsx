@@ -2,7 +2,7 @@
 // conversation you're in (with the composer) beside it. An agent's page opens as a drawer over
 // it; Settings (with the camp's records) over everything.
 
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { storeGet, storeSet } from "../services/api.service.ts";
 import { useCampEvents } from "../hooks/useCampEvents.ts";
 import { useCampState } from "../hooks/useCampState.ts";
@@ -71,6 +71,7 @@ import { usePaletteItems } from "./hooks/usePaletteItems.ts";
 import { usePanels } from "./hooks/usePanels.ts";
 import { useSendContext } from "./hooks/useSendContext.ts";
 import { useWorktrees } from "./hooks/useWorktrees.tsx";
+import { lazyView } from "../services/build.service.ts";
 import { useKonami } from "../egg/konami.ts";
 import { ShortcutSheet } from "../components/ShortcutSheet.tsx";
 import { matches } from "../config/shortcuts.ts";
@@ -78,11 +79,11 @@ import { matches } from "../config/shortcuts.ts";
 // The big pieces that not every visit opens load when they're first opened, each its own script:
 // the terminal (xterm.js is a quarter of the page's code), Orbit, Settings, and the game. Until
 // one arrives (a moment, from this machine) nothing shows in its place.
-const TerminalPanel = lazy(() => import("../components/Terminal.tsx").then((m) => ({ default: m.TerminalPanel })));
-const Orbit = lazy(() => import("../orbit/Orbit.tsx").then((m) => ({ default: m.Orbit })));
-const Trail = lazy(() => import("../trail/Trail.tsx").then((m) => ({ default: m.Trail })));
-const Settings = lazy(() => import("../settings/Settings.tsx").then((m) => ({ default: m.Settings })));
-const Barnstorm = lazy(() => import("../egg/Barnstorm.tsx").then((m) => ({ default: m.Barnstorm })));
+const TerminalPanel = lazyView(() => import("../components/Terminal.tsx").then((m) => ({ default: m.TerminalPanel })));
+const Orbit = lazyView(() => import("../orbit/Orbit.tsx").then((m) => ({ default: m.Orbit })));
+const Trail = lazyView(() => import("../trail/Trail.tsx").then((m) => ({ default: m.Trail })));
+const Settings = lazyView(() => import("../settings/Settings.tsx").then((m) => ({ default: m.Settings })));
+const Barnstorm = lazyView(() => import("../egg/Barnstorm.tsx").then((m) => ({ default: m.Barnstorm })));
 // What shows while one of those arrives: a quiet word, in the middle of the page (or of its panel).
 function LazyWait({ inline }: { inline?: boolean }) {
   return <div className={cx("lazy-wait", inline && "inline")} role="status">Loading…</div>;

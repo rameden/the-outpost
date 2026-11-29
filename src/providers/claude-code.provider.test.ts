@@ -296,3 +296,38 @@ test("tools that only read, and dispatch, are marked so Claude Code runs several
   for (const one of ["bash", "write_file", "edit_file", "wiki_write", "remember"]) assert.ok(!seen.sideBySide.includes(one), `${one} stays one at a time`);
   assert.deepEqual(seen.sideBySide.filter((t: string) => !SIDE_BY_SIDE.has(t)), []);
 });
+
+test("a session that goes quiet while it's the model's turn is ended as a failure; a slow tool call isn't", async () => {
+  const { setQuietLimitForTests } = await import("./claude-code.provider.ts");
+  setQuietLimitForTests(60);
+  try {
+    // A tool call that takes far longer than the limit: that's a tool working, not the model gone quiet.
+    useQueryForTests((async function* ({ prompt }: any) {
+      for await (const _ of prompt) break;
+      yield { type: "assistant", parent_tool_use_id: null, message: { content: [{ type: "tool_use", id: "tu_slow", name: "mcp__camp__list_dir", input: {} }] } };
+      await new Promise((ok) => setTimeout(ok, 250));
+      yield { type: "user", parent_tool_use_id: null, message: { role: "user", content: [{ type: "tool_result", tool_use_id: "tu_slow", content: "a.txt" }] } };
+      yield { type: "assistant", parent_tool_use_id: null, message: { content: [{ type: "text", text: "Listed." }] } };
+      yield { type: "result", subtype: "success", result: "Listed.", num_turns: 2, total_cost_usd: 0, is_error: false, usage: {} };
+    }) as any);
+    const slow = await runDirect("scout", "List it");
+    assert.equal(slow?.status, "done");
+    assert.equal(slow?.text, "Listed.");
+
+    // A reply that starts and then never ends: the session is closed and the run says why.
+    let closed = false;
+    useQueryForTests((async function* ({ prompt, options }: any) {
+      for await (const _ of prompt) break;
+      yield { type: "stream_event", parent_tool_use_id: null, event: { type: "content_block_delta", index: 0, delta: { type: "text_delta", text: "Let me" } } };
+      await new Promise<void>((ok) => options.abortController.signal.addEventListener("abort", () => ok(), { once: true }));
+      closed = true;
+      throw new Error("aborted");
+    }) as any);
+    const stalled = await runDirect("scout", "Say something").then((r) => ({ text: r?.text ?? "", status: r?.status }), (e) => ({ text: String(e?.message), status: "threw" }));
+    assert.equal(closed, true, "the session was closed");
+    assert.notEqual(stalled.status, "stopped", "not put down as you stopping it");
+    assert.match(stalled.text + JSON.stringify(events), /went quiet/);
+  } finally {
+    setQuietLimitForTests(null);
+  }
+});

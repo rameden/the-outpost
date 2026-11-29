@@ -5,7 +5,7 @@ import { test, after, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
 import type { AddressInfo } from "node:net";
-import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { enterSandbox, WINDOWS } from "../../tests/helpers/sandbox.ts";
 import { startFakeApi } from "../../tests/helpers/fake-api.ts";
 
@@ -62,6 +62,8 @@ const c = await import("../services/projects/conversations.service.ts");
 const { readFileFor, rl } = await import("../tools/tools.tool.ts");
 const { setAsker } = await import("../services/run/ask.service.ts");
 const { onEvent } = await import("../services/run/events.service.ts");
+const { setRetryWaitsForTests } = await import("../services/run/retry.service.ts");
+setRetryWaitsForTests([]); // a failure is a failure at once, except where a test is about asking again
 after(async () => { rl.close(); await claude.close(); provider.closeAllConnections(); provider.close(); });
 setAsker(async () => "y");
 const events: any[] = [];
@@ -274,6 +276,35 @@ test("a crew member set to another provider's model runs there: same tools, same
   say = () => ({ status: 500, error: "upstream exploded" });
   await assert.rejects(runDirect("scout", "Anything"), /Groq answered 500: upstream exploded/);
   setAgentSettings("scout", { model: null });
+});
+
+test("a model you picked on another provider is asked again when it's rate limited or falls over, a few times and no more", async () => {
+  setAgentSettings("scout", { model: "groq:llama-fast" });
+  setRetryWaitsForTests([5, 5]);
+  try {
+    // Twice it can't answer, then it does: the run carries on as if nothing happened.
+    let asked = 0;
+    say = () => (++asked <= 2 ? { status: asked === 1 ? 429 : 503, error: "busy" } : { text: "Third time lucky." });
+    const r = await runDirect("scout", "Say something");
+    assert.equal(r?.status, "done");
+    assert.match(r!.text, /Third time lucky/);
+    assert.equal(asked, 3);
+    assert.ok(events.some((e) => e.type === "notice" && /Asking again in/.test(e.text)), "and the feed says it's waiting");
+    assert.equal(claude.seen.filter((s) => s.who === "Scout").length, 0, "still nothing sent to Claude");
+    // It never recovers: the tries run out and the run fails with the provider's reason.
+    asked = 0;
+    say = () => (asked++, { status: 503, error: "still down" });
+    await assert.rejects(runDirect("scout", "Again"), /Groq answered 503: still down[\s\S]*Pick Auto/);
+    assert.equal(asked, 3, "the first try and two more");
+    // A refusal that won't clear by itself (a bad request) isn't asked twice.
+    asked = 0;
+    say = () => (asked++, { status: 400, error: "no such model" });
+    await assert.rejects(runDirect("scout", "Again"), /no such model/);
+    assert.equal(asked, 1);
+  } finally {
+    setRetryWaitsForTests([]);
+    setAgentSettings("scout", { model: null });
+  }
 });
 
 test("the camp's small jobs go to the model you chose, except for a confidential project's", async () => {
@@ -577,4 +608,16 @@ test("OpenAI: only its chat models are offered, the allowance goes as max_comple
 
   assert.equal(p.disconnectProvider("openai"), true);
   assert.ok(!(await listModels()).models.some((m) => m.provider === "OpenAI"));
+});
+
+test("a keys file that can't be read is no keys, with the file as it was kept beside it", () => {
+  writeFileSync(p.PROVIDERS_PATH, '{"groq": {"key": "gsk_cut-off-mid-wri');
+  assert.equal(stateOf("groq").connected, false);
+  const kept = readdirSync("camp").filter((f) => f.startsWith("providers.json.damaged-"));
+  assert.equal(kept.length, 1, "set aside before a new key is written over it");
+  assert.match(readFileSync(`camp/${kept[0]}`, "utf8"), /gsk_cut-off/);
+  stateOf("groq");
+  assert.equal(readdirSync("camp").filter((f) => f.startsWith("providers.json.damaged-")).length, 1, "once, not on every read");
+  rmSync(p.PROVIDERS_PATH);
+  rmSync(`camp/${kept[0]}`);
 });

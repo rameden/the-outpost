@@ -107,7 +107,11 @@ export function listener(routes: Route[]): http.RequestListener {
     let rule: Fails | undefined;
     try {
       if (!hostOk(req)) return send(res, 403, { error: "Bad host" });
-      const url = new URL(req.url ?? "/", `http://${req.headers.host}`);
+      // An address no URL can be made of ("//", say) is the request's own mistake: told so, and
+      // not put on file as a fault of the camp's.
+      let url: URL;
+      try { url = new URL(req.url ?? "/", `http://${req.headers.host}`); }
+      catch { return send(res, 400, { error: "Bad request" }); }
       route = find(req.method, url.pathname);
       // The key in the address (?t=) is for what a browser fetches by itself and can't put a header on:
       // the two event streams and three kinds of image. Nothing else takes it there, so a key in a
@@ -131,12 +135,14 @@ export function listener(routes: Route[]): http.RequestListener {
     } catch (err: any) {
       // A refusal says what to answer. Anything else a handler threw is answered by its route's
       // rule, if it has one; otherwise it's a fault of the camp's, not of the request: put on
-      // file, named by its route (the path only: a query can carry the key).
+      // file, named by its route (the path only: a query can carry the key). A status some other
+      // error happens to carry is never passed on: it's what somebody else answered the camp (a
+      // provider's 401, say), and the page would take a 401 from here as its own key refused.
       const ruled = err instanceof Refusal || rule !== undefined;
       const status = err instanceof Refusal ? err.status
         : typeof rule === "number" ? rule
         : rule ? rule(err)
-        : Number.isInteger(err?.status) ? err.status : 500;
+        : 500;
       if (status >= 500 && !ruled) logError(`route:${String(req.url ?? "").split(/[?#]/)[0].slice(0, 60)}`, err, { method: req.method });
       if (res.headersSent) return void res.end(); // it failed part-way through an answer: nothing more to say
       return send(res, status, { error: err?.message ?? String(err) });

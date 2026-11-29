@@ -16,10 +16,10 @@
 // DeepSeek is the exception on cost: it sells its own two models at listed prices, so costs.service.ts has them.
 
 import Anthropic from "@anthropic-ai/sdk";
-import { existsSync, readFileSync, rmSync } from "node:fs";
+import { rmSync } from "node:fs";
 import { emit } from "../services/run/events.service.js";
 import { providerApproved, setProviderApproved } from "../services/outposts/settings.service.js";
-import { writeJsonAtomic } from "../utils/atomic.js";
+import { readJsonFile, writeJsonAtomic } from "../utils/atomic.js";
 import { fileStamp } from "../utils/helpers.js";
 
 export const PROVIDERS_PATH = "camp/providers.json";
@@ -67,7 +67,8 @@ const preset = (id: string) => PROVIDERS.find((p) => p.id === id);
 const baseUrl = (p: Preset) => (process.env[`PROVIDER_BASE_URL_${p.id.toUpperCase()}`] ?? p.baseUrl).replace(/\/+$/, "");
 
 // passing: a failure that may clear by itself (rate limited, overloaded, the connection dropped):
-// Auto tries another model; a model you picked yourself says so and stops. retryAfterMs: how long
+// Auto tries another model; a model you picked yourself is asked again a few times, then says so
+// and stops (agent.service.ts). retryAfterMs: how long
 // the provider asked to be left alone, when it said.
 export class ProviderError extends Error {
   fixable = true;
@@ -90,8 +91,10 @@ let savedCache: { stamp: string; s: Saved } | null = null;
 function load(): Saved {
   const stamp = fileStamp(PROVIDERS_PATH);
   if (savedCache?.stamp === stamp) return savedCache.s;
-  let s: Saved = {};
-  try { s = existsSync(PROVIDERS_PATH) ? (JSON.parse(readFileSync(PROVIDERS_PATH, "utf8")) as Saved) : {}; } catch { s = {}; }
+  // A file that can't be read is no keys, but never silently: connecting a provider again would
+  // write over it, so the file as it was is kept beside it and the terminal says so (readJsonFile).
+  const read = readJsonFile<Saved>(PROVIDERS_PATH, {});
+  const s: Saved = read && typeof read === "object" && !Array.isArray(read) ? (read as Saved) : {};
   savedCache = { stamp, s };
   return s;
 }

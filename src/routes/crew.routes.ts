@@ -1,7 +1,8 @@
 // The crew: a member's page, session and output, changing who is on it, and the packs it goes by.
 
-import { readFileSync, existsSync } from "node:fs";
-import { normalize, resolve, sep } from "node:path";
+import { readFileSync } from "node:fs";
+import { normalize, resolve } from "node:path";
+import { realUnder } from "../utils/paths.js";
 import { emit } from "../services/run/events.service.js";
 import { listModels } from "../providers/models.provider.js";
 import { setAgentSettings, EFFORTS, TURNS_MIN, TURNS_MAX, type Effort } from "../services/outposts/settings.service.js";
@@ -37,8 +38,9 @@ export const crewRoutes: Route[] = [
   get("/api/agent/output", ({ res, url }) => {
     const id = String(url.searchParams.get("id")) as CrewId;
     if (!CREW[id]) throw refuse(404, noSuch());
-    const abs = resolve(CAMP_ROOT, normalize(url.searchParams.get("path") ?? ""));
-    if (!abs.startsWith(resolve(CAMP_ROOT, workspace(id).outputs) + sep) || !existsSync(abs)) throw refuse(404, "No such file");
+    // (Where it really is: a symlink in the outputs folder isn't followed out of it.)
+    const abs = realUnder(resolve(CAMP_ROOT, normalize(url.searchParams.get("path") ?? "")), resolve(CAMP_ROOT, workspace(id).outputs));
+    if (!abs) throw refuse(404, "No such file");
     const media = imageType(abs);
     if (media) {
       res.writeHead(200, { "content-type": media, "cache-control": "no-store", "x-content-type-options": "nosniff" });

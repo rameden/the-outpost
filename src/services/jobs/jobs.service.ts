@@ -138,12 +138,34 @@ export function isDue(job: Job, now = new Date()): boolean {
 // it was before the stamp (its last run and report are what the run compares against), or null
 // when there's nothing to hand out: not due any more, switched off, gone, or everything is paused.
 export function claimJob(name: string, now = new Date()): Job | null {
+  return claimSlot(name, now)?.job ?? null;
+}
+// The same, with the slot that was handed out: what the queue keeps beside the run (and on disk),
+// so a slot whose run the outpost closed or went down under can be handed back (giveBackSlot).
+// stamp: the lastRun written here. before: the lastRun it replaced.
+export type JobSlot = { name: string; stamp: string; before?: string };
+export function claimSlot(name: string, now = new Date()): { job: Job; slot: JobSlot } | null {
   if (isPaused()) return null;
   const jobs = loadJobs();
   const job = jobs.find((j) => j.name === name);
   if (!job || !isDue(job, now)) return null;
-  saveJobs(jobs.map((j) => (j.name === name ? { ...j, lastRun: now.toISOString() } : j)));
-  return job;
+  const stamp = now.toISOString();
+  saveJobs(jobs.map((j) => (j.name === name ? { ...j, lastRun: stamp } : j)));
+  return { job, slot: { name, stamp, ...(job.lastRun ? { before: job.lastRun } : {}) } };
+}
+// Hand a slot back: the job's last run goes back to what it was before the claim, so it's due
+// again and runs once. Only while the job still carries this claim's own stamp: a slot handed back
+// already, or a job that has run (or been claimed) since, is left alone, so nothing runs twice.
+export function giveBackSlot(slot: JobSlot): boolean {
+  const jobs = loadJobs();
+  const job = jobs.find((j) => j.name === slot.name);
+  if (!job || job.lastRun !== slot.stamp) return false;
+  saveJobs(jobs.map((j) => {
+    if (j.name !== slot.name) return j;
+    const { lastRun: _stamp, ...rest } = j;
+    return slot.before ? { ...rest, lastRun: slot.before } : rest;
+  }));
+  return true;
 }
 
 // ---------- A job's script, and your say-so ----------

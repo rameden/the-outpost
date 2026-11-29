@@ -28,7 +28,7 @@ const server = http.createServer(listener([
   post("/refuses", { id: text }, ({ body }) => { throw refuse(404, `No such thing as ${body.id}.`); }),
   post("/refuses-502", () => { throw refuse(502, "They didn't answer."); }),
   post("/fault", boom),
-  post("/own-status", () => { throw Object.assign(new Error("Gone."), { status: 410 }); }),
+  post("/own-status", () => { throw Object.assign(new Error("The provider said no."), { status: 401 }); }),
   post("/fails-400", boom, { fails: 400 }),
   post("/fails-rule", { fix: flag }, ({ body }) => { throw body.fix ? fixable("Put it right.") : new Error("Not yours to fix."); }, { fails: fixableOr(502) }),
   post("/fails-refuses", () => { throw refuse(409, "Not now."); }, { fails: 400 }),
@@ -98,11 +98,25 @@ test("a field no text can be made of is a 400 before the handler runs, and isn't
   assert.deepEqual(onFile(), []);
 });
 
-test("with no rule, what a handler throws is a 500 put on file, or the status the error carries", async () => {
-  assert.deepEqual(await ask("POST", "/own-status"), [410, { error: "Gone." }]);
-  assert.deepEqual(onFile(), []);
+test("with no rule, what a handler throws is a 500 put on file, whatever status the error carries", async () => {
   assert.deepEqual(await ask("POST", "/fault"), [500, { error: "It broke." }]);
   assert.deepEqual(onFile(), ["route:/fault"]);
+  // Somebody else's 401 (a provider's) is not this server's: the page would sign itself out on one.
+  assert.deepEqual(await ask("POST", "/own-status"), [500, { error: "The provider said no." }]);
+  assert.deepEqual(onFile(), ["route:/fault", "route:/own-status"]);
+});
+
+test("an address no URL can be made of is a 400, and isn't put on file", async () => {
+  const before = onFile().length;
+  const answer = await new Promise<string>((ok) => {
+    let got = "";
+    const socket = connect(port, "127.0.0.1", () => socket.write(`GET // HTTP/1.1\r\nhost: 127.0.0.1:${port}\r\nconnection: close\r\n\r\n`));
+    socket.on("data", (d) => { got += d; });
+    socket.on("close", () => ok(got));
+  });
+  assert.match(answer, /^HTTP\/1\.1 400 /);
+  assert.match(answer, /"error":"Bad request"/);
+  assert.equal(onFile().length, before);
 });
 
 test("a body cut off half-way is a fault put on file, whether or not the route has a rule", async () => {

@@ -1,0 +1,90 @@
+// The journal of what a task changed: which runs a reply picks up from when a crew member has had
+// more than one run in a conversation, and what's left on record when the outpost closes mid-call.
+import { test, after } from "node:test";
+import assert from "node:assert/strict";
+import { existsSync, readFileSync, utimesSync } from "node:fs";
+import { enterSandbox } from "../../../tests/helpers/sandbox.ts";
+
+enterSandbox("oplog");
+const { OpJournal, journaled, markCampClosing, campClosing, pruneJournals, OPS_DIR, JOURNAL_KEEP_DAYS } = await import("./oplog.service.ts");
+after(() => markCampClosing(false));
+
+const journalOf = (task: string) => `${OPS_DIR}/${task.replace(/[^\w.-]+/g, "_")}.jsonl`;
+const push = { command: "git push origin main" };
+const tag = { command: "git tag v2" };
+// A run that made one change. It's left going: end it or abandon it.
+function ran(task: string, run: string, exp: string, input: object, result: string) {
+  const j = new OpJournal(task, run, undefined, exp);
+  j.begin();
+  const op = j.opId("bash", input);
+  j.started(op, "bash"); j.done(op, "bash", result);
+  return j;
+}
+const reused = (j: InstanceType<typeof OpJournal>, input: object) => j.priorOf(j.opId("bash", input))?.done?.result;
+
+test("two quests of one crew member share a journal: the one that broke off is picked up, whichever started last", () => {
+  // The quest that broke off started first; the one beside it started after, and finished.
+  const a = ran("t1:scribe", "e1:q1:scribe:1", "e1", push, "pushed");
+  const b = ran("t1:scribe", "e1:q2:scribe:2", "e1", tag, "tagged");
+  a.abandon();
+  b.end();
+  const next = new OpJournal("t1:scribe", "e2:q3:scribe:3", "e1", "e2");
+  assert.equal(reused(next, push), "pushed", "found by its run, not by being last in the file");
+  assert.equal(reused(next, tag), undefined, "the quest that finished hands nothing on");
+});
+
+test("two quests that both broke off are both picked up, and both are closed when the run that took them ends", () => {
+  ran("t2:scribe", "e1:q1:scribe:1", "e1", push, "pushed").abandon();
+  ran("t2:scribe", "e1:q2:scribe:2", "e1", tag, "tagged").abandon();
+  const next = new OpJournal("t2:scribe", "e2:q3:scribe:3", "e1", "e2");
+  assert.deepEqual([reused(next, push), reused(next, tag)], ["pushed", "tagged"]);
+  next.begin(); next.end();
+  // Nothing of them is handed on a second time (to a later quest of the same reply, say).
+  const later = new OpJournal("t2:scribe", "e2:q4:scribe:4", "e1", "e2");
+  assert.equal(reused(later, push), undefined);
+  // And the journal holds nothing to keep.
+  const old = new Date(Date.now() - (JOURNAL_KEEP_DAYS + 1) * 86_400_000);
+  utimesSync(journalOf("t2:scribe"), old, old);
+  assert.equal(pruneJournals().files, 1);
+  assert.equal(existsSync(journalOf("t2:scribe")), false);
+});
+
+test("a run beside this one in the same reply doesn't hide the run they both continue; a later conversation turn does", () => {
+  ran("t3:scribe", "e1:q1:scribe:1", "e1", push, "pushed").abandon();
+  const beside = new OpJournal("t3:scribe", "e2:q2:scribe:2", "e1", "e2");
+  beside.begin(); // still going
+  const next = new OpJournal("t3:scribe", "e2:q3:scribe:3", "e1", "e2");
+  assert.equal(reused(next, push), "pushed");
+  beside.abandon();
+
+  // The task moved on (another turn ran, and ended) before anyone replied to the run that broke off.
+  ran("t4:scribe", "e1:q1:scribe:1", "e1", push, "pushed").abandon();
+  ran("t4:scribe", "e5:q1:scribe:2", "e5", tag, "tagged").end();
+  const late = new OpJournal("t4:scribe", "e6:q1:scribe:3", "e1", "e6");
+  assert.equal(reused(late, push), undefined, "what it did is no longer the latest word");
+});
+
+test("a call cut off as the outpost closes is left without an outcome, so it's checked, not taken as failed", async () => {
+  const shell = { def: { name: "bash", description: "run", input_schema: { type: "object" as const, properties: {} } }, run: async () => { throw new Error("aborted"); } };
+  const outcomes = (task: string) => readFileSync(journalOf(task), "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l).kind);
+
+  const stopped = new OpJournal("t5:scribe", "e1:q1:scribe:1", undefined, "e1");
+  stopped.begin();
+  await assert.rejects(journaled(shell as any, stopped, () => {}).run!(push));
+  assert.deepEqual(outcomes("t5:scribe"), ["run_start", "started", "done"], "a failure in the ordinary way is recorded as one");
+  stopped.abandon();
+
+  markCampClosing();
+  assert.equal(campClosing(), true);
+  const cut = new OpJournal("t6:scribe", "e1:q1:scribe:1", undefined, "e1");
+  cut.begin();
+  await assert.rejects(journaled(shell as any, cut, () => {}).run!(push));
+  cut.abandon();
+  markCampClosing(false);
+  assert.deepEqual(outcomes("t6:scribe"), ["run_start", "started"]);
+  // The run that picks it up is told to look before doing it again.
+  const next = new OpJournal("t6:scribe", "e2:q1:scribe:2", "e1", "e2");
+  next.begin();
+  await assert.rejects(journaled(shell as any, next, () => {}).run!(push), /its outcome was never recorded/);
+  next.end();
+});

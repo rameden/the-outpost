@@ -4,7 +4,8 @@
 // a star), drawn in the page and taken full screen from there. By member is one crew member's memory on its own.
 // The two switches for how memory is looked after stay in Settings → Memory.
 
-import { lazy, Suspense } from "react";
+import { Suspense } from "react";
+import { lazyView } from "../services/build.service.ts";
 import type { MemoryTab } from "../feed/conversation.ts";
 import { cx } from "../utils/format.ts";
 import { MemoryLines } from "../settings/MemoryLines.tsx";
@@ -16,7 +17,7 @@ import { PageTabs, type PageTab } from "./PageTabs.tsx";
 import { WikiHome } from "./Wiki.tsx";
 
 // The map is its own script (it brings Orbit's sky with it), fetched the first time the Map view is opened.
-const Constellation = lazy(() => import("../constellation/Constellation.tsx").then((m) => ({ default: m.Constellation })));
+const Constellation = lazyView(() => import("../constellation/Constellation.tsx").then((m) => ({ default: m.Constellation })));
 
 const TABS: PageTab<MemoryTab>[] = [
   { id: "list", label: "List", title: "Every line and every wiki page: read, change, forget" },
