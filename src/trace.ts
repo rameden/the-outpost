@@ -22,6 +22,7 @@ import { gunzipSync, gzipSync } from "node:zlib";
 import { writeAtomic } from "./atomic.js";
 import { redact } from "./redact.js";
 import { safeName } from "./utils/paths.js";
+import { sha256 } from "./utils/hash.js";
 
 export const TRACE_DIR = "camp/traces";
 export const BLOB_DIR = "camp/blobs";
@@ -40,7 +41,7 @@ export type RunStamp = {
   trace?: string;   // where its trace was written
 };
 
-export const hashOf = (text: string) => createHash("sha256").update(text).digest("hex").slice(0, 16);
+export const hashOf = (text: string) => sha256(text, 16);
 
 // ---- blobs: a text stored once, named by its hash ----
 

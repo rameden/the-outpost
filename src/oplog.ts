@@ -13,9 +13,9 @@
 // The journal lives in camp/ops/<task>.jsonl. One that nothing can be picked up from any more is
 // removed once it has sat untouched for a week (pruneJournals, below).
 
-import { createHash } from "node:crypto";
 import { mkdirSync, readdirSync, rmSync, statSync } from "node:fs";
 import { appendLine, readJsonl, writeAtomic } from "./atomic.js";
+import { sha256 } from "./utils/hash.js";
 import { archiveFile } from "./archive.js";
 import { autoApproval } from "./shell.js";
 import type { Tool, ToolOutput } from "./tools.js";
@@ -76,7 +76,7 @@ export function canonical(v: unknown): string {
   if (v && typeof v === "object") return `{${Object.keys(v).sort().map((k) => `${JSON.stringify(k)}:${canonical((v as any)[k])}`).join(",")}}`;
   return JSON.stringify(v ?? null);
 }
-const hash = (s: string) => createHash("sha256").update(s).digest("hex").slice(0, 16);
+const hash = (s: string) => sha256(s, 16);
 const textOf = (out: ToolOutput) => (typeof out === "string" ? out : out.map((b: any) => (b?.type === "text" ? b.text : `[${b?.type ?? "content"}]`)).join("\n"));
 
 export class OpJournal {

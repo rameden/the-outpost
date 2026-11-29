@@ -25,6 +25,7 @@ import { ROSTER } from "./roster.js";
 import { alwaysSkills, setAlwaysSkills, setSkillCommands, skillCommands, type SkillCommand } from "./settings.js";
 import { w } from "./words.js";
 import { fixable as bad } from "./utils/errors.js";
+import { sha256 } from "./utils/hash.js";
 // Paths inside the camp are written with forward slashes on every system (Windows takes them too),
 // so what the crew and the page are shown reads the same everywhere.
 const join = posix.join;
@@ -131,7 +132,7 @@ export function cleanPrefix(raw: unknown): string {
   if (TOO_BROAD.has(p)) throw bad(`"${p}" on its own would let almost anything run without asking. Give the whole command the skill needs, like "pnpm add" or "npm run lint".`);
   return p;
 }
-const sha = (data: Buffer) => createHash("sha256").update(data).digest("hex");
+const sha = (data: Buffer) => sha256(data);
 export const scriptCommand = (owner: string, name: string, s: { runner: string; file: string }) => `${s.runner} skills/${owner}/${name}/${s.file}`;
 
 // ---------- Installing and removing ----------

@@ -24,7 +24,7 @@
 // the crew's own outputs folders keep their files (pictures are copied, not taken); checkpoints
 // and the folders the conversation worked in belong to this outpost's own setup.
 
-import { createHash, randomBytes } from "node:crypto";
+import { randomBytes } from "node:crypto";
 import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync } from "node:fs";
 import { connect } from "node:net";
 import { dirname, join, resolve } from "node:path";
@@ -43,6 +43,7 @@ import { RUNS_DIR } from "./runstore.js";
 import { noteWritten } from "./searchindex.js";
 import { allTurns, copyTurns, THREADS_PATH, type Turn } from "./threads.js";
 import { uploadBatches } from "./uploads.js";
+import { sha256 } from "./utils/hash.js";
 
 export const INCOMING_DIR = join("camp", "incoming");
 const MANIFEST = "manifest.json";
@@ -101,7 +102,7 @@ export function whyNotMove(thread: string, o: { busy?: (thread: string, expediti
 }
 
 // ---------- What belongs to a conversation ----------
-const sha = (b: Buffer | string) => createHash("sha256").update(b).digest("hex");
+const sha = (b: Buffer | string) => sha256(b);
 const lines = (path: string) => { try { return readFileSync(path, "utf8").split("\n").filter(Boolean); } catch { return []; } };
 
 // The lines of a JSONL file that belong to these runs, by which run each names as its own.
