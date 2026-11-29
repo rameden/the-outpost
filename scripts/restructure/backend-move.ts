@@ -237,13 +237,32 @@ function readSource(path: string, text: string, root: Any): void {
     count(kind);
   };
 
+  /** Where a relative specifier should point after the move, or nothing if it names no tracked file.
+   *  A `?query` or `#part` after the path (a test importing a module afresh) is carried over as it is. */
+  const respecify = (whole: string, kind: string, typeOnly: boolean): string | undefined => {
+    const cut = whole.search(/[?#]/);
+    const spec = cut < 0 ? whole : whole.slice(0, cut), tail = cut < 0 ? "" : whole.slice(cut);
+    const target = resolveFile(posix.join(here, spec));
+    if (!target) { if (kind !== "resolve call") review.push(`${path}: ${kind} ${JSON.stringify(whole)} matches no tracked file (left as it is)`); return undefined; }
+    if (CODE.test(target)) imports.push({ from: path, to: target, typeOnly });
+    return relativeSpec(moved(path), moved(target), spec, target) + tail;
+  };
   const specifier = (lit: Any, kind: string, typeOnly: boolean): void => {
     const spec: string = lit.text;
     if (!spec.startsWith("./") && !spec.startsWith("../")) return;
-    const target = resolveFile(posix.join(here, spec));
-    if (!target) { if (kind !== "resolve call") review.push(`${path}: ${kind} ${JSON.stringify(spec)} matches no tracked file (left as it is)`); return; }
-    if (CODE.test(target)) imports.push({ from: path, to: target, typeOnly });
-    edit(lit, relativeSpec(moved(path), moved(target), spec, target), kind);
+    const next = respecify(spec, kind, typeOnly);
+    if (next !== undefined) edit(lit, next, kind);
+  };
+  /** import(`../x.ts?again=${n}`): the path is the template's fixed opening, up to a `?` or `#`. */
+  const templateSpecifier = (tpl: Any, kind: string): void => {
+    const head: string = tpl.head?.text ?? "";
+    if (!head.startsWith("./") && !head.startsWith("../")) return;
+    const at = skipTrivia(text, tpl.pos) + 1;
+    if (!/[?#]/.test(head) || text.slice(at, at + head.length) !== head) { review.push(`${path}: ${kind} builds its path as it runs (\`${head}\${…}\`): check it by hand`); return; }
+    const next = respecify(head, kind, false);
+    if (next === undefined || next === head) return;
+    work.edits.push({ start: at, end: at + head.length, text: next, kind, was: head });
+    count(kind);
   };
 
   /** A path from this file's own folder, as literal pieces: where it pointed, re-aimed from the new folder. */
@@ -283,7 +302,7 @@ function readSource(path: string, text: string, root: Any): void {
       case SyntaxKind.CallExpression: {
         const args = (node.arguments ?? []) as Any[];
         const name = calleeName(node);
-        if (node.expression?.kind === SyntaxKind.ImportKeyword) { if (isString(args[0])) specifier(args[0], "dynamic import", false); }
+        if (node.expression?.kind === SyntaxKind.ImportKeyword) { if (isString(args[0])) specifier(args[0], "dynamic import", false); else if ((args[0] as Any | undefined)?.kind === SyntaxKind.TemplateExpression) templateSpecifier(args[0] as Any, "dynamic import"); }
         else if (name && RESOLVE_FROM.has(name) && isString(args[0]) && !isOwnDir(args[0]) && /^\.\.?\//.test(args[0].text) && (name !== "resolve" || node.expression?.expression?.kind === SyntaxKind.MetaProperty)) specifier(args[0], name === "require" ? "require" : name === "resolve" ? "import.meta.resolve" : "resolve call", false);
         else if ((name === "join" || name === "resolve") && isOwnDir(args[0])) {
           const pieces: Any[] = [];
@@ -324,12 +343,13 @@ function readSource(path: string, text: string, root: Any): void {
 }
 
 // ---------------------------------------------------------------------------------------------
-// Paths written out as text: `src/tools.ts` in a comment, a doc, a string
+// Paths written out as text: a backend file named in a comment, a doc, a string
 
 const MENTION = /(?<![\w./@-])(src|tests)\/[\w./-]*?[\w-]+\.(?:test\.)?(?:ts|js)\b(?![\w/-])/g;
 
 function mentions(work: FileWork, strings: [number, number][] | null): void {
   const { path, text } = work;
+  if (path.startsWith("scripts/restructure/")) return; // this script and its map name old paths on purpose
   // In the page's and the extension's own folders, "src/x.ts" is their src/, not the backend's.
   const own = path.startsWith("ui/") ? "ui/" : path.startsWith("extension/") ? "extension/" : "";
   for (const m of text.matchAll(MENTION)) {
