@@ -27,7 +27,6 @@
 // committed as the outpost, and a branch kept for a quest's unmerged work goes once that work is
 // in. Anyone else's repository is never committed to.
 
-import { execFile } from "node:child_process";
 import { existsSync, readFileSync, readdirSync, rmSync, rmdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
@@ -36,23 +35,13 @@ import { campGitEnv, SECRETS_OUT, workingTree } from "./checkpoints.js";
 import { lockFolders } from "./folderlock.js";
 import { OUTPOST } from "./outpost.js";
 import { canon as real } from "./platform.js";
+import { gitRunner } from "./utils/gitrun.js";
 
 const TREES_SUFFIX = "-outpost-quests";
 export const questBranch = (id: string) => `outpost/quest-${id.slice(0, 8)}`;
 export const questRef = (id: string) => `refs/outpost/quests/${id}`;
 
-type Ran = { ok: boolean; code: number; out: string; err: string };
-const git = (cwd: string, args: string[]) => new Promise<Ran>((done) => {
-  execFile("git", args, { cwd, encoding: "utf8", maxBuffer: 200_000_000, env: campGitEnv() }, (error, stdout, stderr) => {
-    const code = error ? (typeof (error as { code?: unknown }).code === "number" ? (error as { code: number }).code : 1) : 0;
-    done({ ok: !error, code, out: String(stdout ?? "").trim(), err: String(stderr ?? "").trim() || (error?.message ?? "") });
-  });
-});
-const must = async (cwd: string, args: string[]): Promise<string> => {
-  const r = await git(cwd, args);
-  if (!r.ok) throw new Error(`git ${args[0]} failed: ${r.err.split("\n")[0]}`);
-  return r.out;
-};
+const { git, must } = gitRunner({ maxBuffer: 200_000_000, env: () => campGitEnv() }); // (asked for at each run, as before)
 
 // Whether a folder is the top of a git working tree with at least one commit: the only kind a
 // worktree can be cut from. (A folder inside a repository, or a repository with no commit yet,
