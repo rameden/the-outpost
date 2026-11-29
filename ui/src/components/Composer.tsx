@@ -3,7 +3,7 @@
 
 import { memo, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type ClipboardEvent, type DragEvent, type FormEvent, type KeyboardEvent, type Ref } from "react";
 import { MessageInput, type MessageInputHandle } from "./MessageInput.tsx";
-import { api, errorText, storeGet, storeRemove, storeSet } from "../services/api.service.ts";
+import { api, errorText, newKey, statusOf, storeGet, storeRemove, storeSet } from "../services/api.service.ts";
 import { COMMANDS, parseCommand, say, type Sent } from "../services/bus.service.ts";
 import type { FeedStore } from "../feed/store.ts";
 import type { CampState, Link, PendingAttachment, SendResult, Uploaded, JiraRef } from "../types/camp.ts";
@@ -442,6 +442,15 @@ export const Composer = memo(function Composer({ S, store, refresh, ref, context
   // now: Send now, from the button's menu while a run is working. The message goes to the run straight away, instead
   // of waiting (queued) for it to finish.
   // given: a message made for you (send, on the handle), sent as it is: not what's in the box, which stays as it was.
+  // One id for one attempt at sending a message, kept until it's confirmed sent. Sent with the request, it
+  // lets the camp see that a second try is the same message (the answer to the first was lost) and not
+  // deliver it again. Changing the words makes it a new message, with a new id.
+  const attempt = useRef<{ id: string; sig: string } | null>(null);
+  function attemptFor(message: string, files = 0): string {
+    const sig = `${message}\u0000${files}`;
+    if (attempt.current?.sig !== sig) attempt.current = { id: newKey(), sig };
+    return attempt.current.id;
+  }
   async function submit(ev: FormEvent | null, now = false, given?: string): Promise<Sent> {
     ev?.preventDefault();
     if (sendingNow.current) { // the last one hasn't landed yet (what you've typed since stays in the box)
@@ -489,10 +498,18 @@ export const Composer = memo(function Composer({ S, store, refresh, ref, context
       if (attachments.length) { setError(`${cap(an("expedition"))} that's working can't take attachments. Queue the message instead, and it goes once the ${w("expedition")} has finished.`); return null; }
       sendingNow.current = true;
       setSending(true);
-      const said = await api("/api/steer", { id: run, text: message }).then(() => true, () => false);
+      let refused = false;
+      let failed = "";
+      try { await api("/api/steer", { id: run, text: message }, { key: attemptFor(message) }); }
+      // 409: the run had finished, so nothing took the message and it goes as a reply below. Any other
+      // failure (the connection dropped, no answer in time) may have been after the camp took it, so
+      // it isn't sent a second way: the same attempt is tried again, and the camp says if it's already in.
+      catch (e) { if (statusOf(e) === 409) refused = true; else failed = errorText(e); }
       sendingNow.current = false;
       setSending(false);
-      if (said) {
+      if (failed) { setError(`${failed} Your message is still here: send it again, and it won't be delivered twice.`); return null; }
+      if (!refused) {
+        attempt.current = null;
         if (given !== undefined) return "now";
         if (draftKey) storeRemove(`camp-draft:${draftKey}`);
         setText((now) => (now.startsWith(text) ? now.slice(text.length) : now)); // keep anything typed while it was sending
@@ -507,10 +524,17 @@ export const Composer = memo(function Composer({ S, store, refresh, ref, context
     sendingNow.current = true;
     setSending(true);
     try {
-      const r = await api<SendResult>("/api/send", given !== undefined ? { text: message, attachments, ...(context?.replyTo ? { replyTo: context.replyTo } : { project: context?.project }) } : { text: message, attachments, ...(chainTo ? { after: chainTo } : {}),
+      const r = await api<SendResult & { steered?: boolean }>("/api/send", given !== undefined ? { text: message, attachments, ...(context?.replyTo ? { replyTo: context.replyTo } : { project: context?.project }) } : { text: message, attachments, ...(chainTo ? { after: chainTo } : {}),
         ...(typed ? { goal: typed.maxRounds ? { maxRounds: typed.maxRounds } : true } : {}),
         ...(optIn && !followedProject && chatModelNow !== undefined ? { model: chatModelNow } : {}),
-        ...(follows ? { replyTo: follows, use: usedIn(picks), without: leftOut(picks) } : { workspaces: chosenWorkspaces(picks), use: usedIn(picks), without: leftOut(picks), project: context?.project }) });
+        ...(follows ? { replyTo: follows, use: usedIn(picks), without: leftOut(picks) } : { workspaces: chosenWorkspaces(picks), use: usedIn(picks), without: leftOut(picks), project: context?.project }) },
+        { key: attemptFor(message, attachments.length) });
+      attempt.current = null;
+      // The camp had already taken this one as a message to the run (an earlier try's answer was lost).
+      if (r.steered) {
+        if (given === undefined) { if (draftKey) storeRemove(`camp-draft:${draftKey}`); setText((now) => (now.startsWith(text) ? now.slice(text.length) : now)); setPending([]); setMention(null); }
+        return "now";
+      }
       onSent?.(r);
       setSends((n) => n + 1); // a new worktree shows up in the picker a moment later
       if (given === undefined) {

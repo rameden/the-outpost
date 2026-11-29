@@ -193,7 +193,7 @@ EOF
 put_door() { if [[ -n "$IS_MAE" ]]; then put_caddyfile; else put_site; fi; }
 
 # The site with Google sign-in at the door: Caddy asks oauth2-proxy about every request; without a
-# session it sends you to Google.
+# session a page is sent to Google, and a call from the page is told 401.
 google_site() {
   cat <<EOF
 $DOMAIN {
@@ -209,7 +209,22 @@ $DOMAIN {
 			header_up X-Real-IP {remote_host}
 			@out status 401
 			handle_response @out {
-				redir * /oauth2/start?rd={scheme}://{host}{uri}
+				# Only a page being opened is sent to sign in, and it comes back to its path alone: a
+				# query can hold the outpost's key (/events?t=...), and the address to come back to
+				# goes through Google. A call from the page is told 401, marked as the relay's own,
+				# so the page can tell "sign in with Google again" from "the key is no good".
+				@page {
+					method GET
+					not path /api/* /events /events/*
+				}
+				handle @page {
+					redir * /oauth2/start?rd={scheme}://{host}{path}
+				}
+				handle {
+					header X-Outpost-Relay sign-in
+					header Cache-Control no-store
+					respond 401
+				}
 			}
 		}
 EOF

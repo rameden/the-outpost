@@ -32,9 +32,23 @@ import type { Tool } from "../../tools/tools.tool.js";
 import { wikiBodies } from "./wiki.service.js";
 import { stem } from "./memfit.service.js";
 import { w } from "../crew/words.service.js";
-import { appendLine } from "../../utils/atomic.js";
+import { appendLine, writeAtomic } from "../../utils/atomic.js";
+import { readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { docsOf, indexAvailable, searchDocs, sessionEnds, turnParts, type Doc, type Scope } from "./searchindex.service.js";
+
+// Searches that found nothing, for working out what recall misses. Nothing reads it but you, and
+// only its recent end says anything, so once it's large the older half is dropped (as the feed's is).
+export const MISS_LOG = join("camp", "recall-misses.jsonl");
+const MISS_MAX_BYTES = 1_000_000;
+export function trimMisses(maxBytes = MISS_MAX_BYTES): boolean {
+  try {
+    if (statSync(MISS_LOG).size <= maxBytes) return false;
+    const lines = readFileSync(MISS_LOG, "utf8").split("\n").filter(Boolean);
+    writeAtomic(MISS_LOG, lines.slice(-Math.ceil(lines.length / 2)).join("\n") + "\n");
+    return true;
+  } catch { return false; }
+}
 
 // line: for a match that is a memory line, the place it lives in and the line as written (so its recall can be written down).
 // id: where the match is ("session:<name>#<message>", "conversation:<id>#<run>", "wiki:<path>#<stretch>"), for looking
@@ -401,10 +415,11 @@ export function recallTool(id: CrewId): Tool {
       const { found } = recallSearch(id, String(query), sources);
       if (!found.length) {
         try {
-          appendLine(join("camp", "recall-misses.jsonl"), JSON.stringify({
+          appendLine(MISS_LOG, JSON.stringify({
             time: new Date().toISOString(), who: id, query: String(query).slice(0, 200), terms,
             where: sources, project: currentProjectId() ?? GENERAL, run: currentExpeditionId(),
           }));
+          trimMisses();
         } catch { /* a miss log is diagnostic only */ }
         return `Nothing in your past work matches "${terms.join(" ")}". Try fewer or different words.`;
       }

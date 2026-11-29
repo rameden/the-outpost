@@ -5,6 +5,7 @@
 //
 // What an event says was written by whoever made it, so it's shown as plain text and nothing else.
 
+import { KeptNote } from "./KeptNote.tsx";
 import { useEffect, useMemo, useState } from "react";
 import { api, errorText } from "../services/api.service.ts";
 import { invalidate, setCached, useCached } from "../services/cache.service.ts";
@@ -85,7 +86,7 @@ export function WeekCalendar({ now = new Date() }: { now?: Date }) {
   const days = useMemo(() => Array.from({ length: 7 }, (_, i) => addDays(start, i)), [start]);
 
   // Each week is kept once read, so Home shows it at once and asks Google again behind it.
-  const { data, error } = useCached<CalendarWeek>(`/api/gcal/week?from=${encodeURIComponent(start.toISOString())}`);
+  const { data, at, error } = useCached<CalendarWeek>(`/api/gcal/week?from=${encodeURIComponent(start.toISOString())}`);
   const week = data ?? null;
 
   const byDay = useMemo(() => {
@@ -111,7 +112,7 @@ export function WeekCalendar({ now = new Date() }: { now?: Date }) {
       </div>
       {error && !week ? <div className="meta bad" role="alert">{error}</div> : (
         <>
-        {error && <div className="meta bad" role="alert">{error} This is the week as it was last read.</div>}
+        <KeptNote at={at} error={error} />
         <ol className="home-week">
           {days.map((d) => {
             const k = dayKey(d), list = byDay.get(k) ?? [];

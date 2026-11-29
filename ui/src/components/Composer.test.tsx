@@ -285,3 +285,62 @@ test("a .zip dropped on the box goes in as the folder it holds", async () => {
   expect(sends[0].attachments).toEqual([expect.objectContaining({ kind: "folder", name: "site", path: "camp/uploads/b1/site" })]);
   await land(0);
 });
+
+// How /api/steer answers in the next tests: a refusal because the run finished, or a dropped connection.
+const steerFails = (how: "finished" | "dropped") => {
+  const was = vi.mocked(fetch).getMockImplementation()!;
+  vi.stubGlobal("fetch", vi.fn((url: string, init?: RequestInit) => {
+    if (url !== "/api/steer") return was(url, init);
+    steers.push({ path: url, key: (init?.headers as Record<string, string>)["x-idempotency-key"], ...JSON.parse(String(init?.body)) });
+    if (how === "dropped") return Promise.reject(new TypeError("Failed to fetch"));
+    return Promise.resolve(new Response(JSON.stringify({ error: "That expedition isn't running any more." }), { status: 409 }));
+  }));
+};
+const keyOfSend = () => (vi.mocked(fetch).mock.calls.find(([u]) => u === "/api/send")![1]!.headers as Record<string, string>)["x-idempotency-key"];
+
+test("a steer lost on the way isn't also sent as a queued message; trying again repeats the same attempt", async () => {
+  steerFails("dropped");
+  const { write, submit } = setup({ replyTo: "run-1", live: "run-1", placeholder: "Reply…" }, "c:a", working);
+  write("Focus on the tests");
+  fireEvent.click(menuBtn());
+  fireEvent.click(pickOf("Steer"));
+  await waitFor(() => expect(steers.length).toBe(1));
+  expect((await screen.findByText(/won't be delivered twice/)).textContent).toContain("Failed to fetch");
+  expect(sends.length).toBe(0);
+  expect(screen.getByRole("textbox").textContent).toContain("Focus on the tests"); // kept, for another go
+  submit(); // Enter steers from now on
+  await waitFor(() => expect(steers.length).toBe(2));
+  expect(steers[1].key).toBe(steers[0].key);
+});
+
+test("a steer refused because the run has finished goes as a reply, under the same key", async () => {
+  steerFails("finished");
+  const { write } = setup({ replyTo: "run-1", live: "run-1", placeholder: "Reply…" }, "c:a", working);
+  write("One more thing");
+  fireEvent.click(menuBtn());
+  fireEvent.click(pickOf("Steer"));
+  await waitFor(() => expect(sends.length).toBe(1));
+  expect(keyOfSend()).toBe(steers[0].key);
+  await land(0);
+});
+
+test("a send whose answer was lost is sent again under the same key; edited, it's a new message", async () => {
+  const { write, submit } = setup();
+  write("Ship it");
+  submit();
+  await waitFor(() => expect(sends.length).toBe(1));
+  await act(async () => { landing[0](new Response(JSON.stringify({ error: "x" }), { status: 500 })); });
+  await waitFor(() => expect(screen.getByRole("button", { name: "Send" })).toHaveProperty("disabled", false));
+  const first = keyOfSend();
+  submit();
+  await waitFor(() => expect(sends.length).toBe(2));
+  const calls = vi.mocked(fetch).mock.calls.filter(([u]) => u === "/api/send").map(([, i]) => (i!.headers as Record<string, string>)["x-idempotency-key"]);
+  expect(calls[1]).toBe(first);
+  await act(async () => { landing[1](new Response(JSON.stringify({ error: "x" }), { status: 500 })); });
+  await waitFor(() => expect(screen.getByRole("button", { name: "Send" })).toHaveProperty("disabled", false));
+  write("Ship it, please");
+  submit();
+  await waitFor(() => expect(sends.length).toBe(3));
+  const third = vi.mocked(fetch).mock.calls.filter(([u]) => u === "/api/send")[2][1]!.headers as Record<string, string>;
+  expect(third["x-idempotency-key"]).not.toBe(first);
+});

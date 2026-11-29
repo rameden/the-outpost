@@ -4,6 +4,7 @@
 // through the same queue, so the two live in one file). Mission control (server.ts) calls it.
 import { randomUUID } from "node:crypto";
 import { emit } from "./events.service.js";
+import { markCampClosing } from "./oplog.service.js";
 import { declineAsksOf } from "./ask.service.js";
 import { newSteering, type Steering } from "./context.service.js";
 import { runExpedition, runDirect, runChat, CHAT } from "./quartermaster.service.js";
@@ -24,6 +25,7 @@ import { allQuests } from "../../stores/questlog.store.js";
 import { allTurns, threadFor } from "../../stores/threads.store.js";
 import { followResume, loadQueue, planRestore, saveQueue, type SavedWork, type SentRequest } from "../../stores/queuefile.store.js";
 import { failed } from "../../stores/errlog.store.js";
+import type { JobSlot } from "../jobs/jobs.service.js";
 
 // Plans held for later that have been started this time the camp is up (a run records it as it starts,
 // and this covers one still waiting in the queue), so a second click doesn't start one twice.
@@ -43,7 +45,8 @@ export const markPlanStarted = (ask: string) => { startedPlans.add(ask); };
 export type Work = { id: string; label: string; run: (signal: AbortSignal, id: string, steering: Steering) => Promise<unknown>; controller?: AbortController; steering: Steering;
   task?: string; after?: string; held?: string; said?: string; retext?: (said: string) => string | null;
   thread?: string; // the conversation it's a turn of, when it's one a goal could be set on (goals.service.ts)
-  request?: SentRequest }; // a message sent from the page, as asked: what's kept on disk to start it after a restart
+  request?: SentRequest; // a message sent from the page, as asked: what's kept on disk to start it after a restart
+  job?: JobSlot }; // a scheduled job's run: the slot it was handed, given back if the outpost closes or goes down under it
 const queue: Work[] = [];
 const running = new Map<string, Work>();
 // What's waiting (in order) and what's running, to read: the queue is changed only by the functions here.
@@ -55,7 +58,7 @@ export const runningWork = (): ReadonlyMap<string, Work> => running;
 // back (restoreQueue), and not once the camp is closing, when what's left is what the next start picks up.
 let queueKept = false;
 const keptAs = (w: Work): SavedWork => ({ id: w.id, label: w.label, ...(w.task ? { task: w.task } : {}), ...(w.after ? { after: w.after } : {}),
-  ...(w.held ? { held: w.held } : {}), ...(w.thread ? { thread: w.thread } : {}), ...(w.request ? { request: w.request } : {}) });
+  ...(w.held ? { held: w.held } : {}), ...(w.thread ? { thread: w.thread } : {}), ...(w.request ? { request: w.request } : {}), ...(w.job ? { job: w.job } : {}) });
 export function keepQueue() {
   if (!queueKept) return;
   try { saveQueue({ queued: queue.map(keptAs), running: [...running.values()].map(keptAs) }); }
@@ -97,6 +100,7 @@ export function enqueue(work: Omit<Work, "id" | "steering">): Work {
 // meanwhile waits here, what's running runs on, and it all starts when you resume.
 let resumeTimer: NodeJS.Timeout | null = null;
 export function drain() {
+  if (closed) return; // the camp is closing: nothing new starts, and the queue file stays as the next start should find it
   const paused = pausedUntil();
   if (resumeTimer) { clearTimeout(resumeTimer); resumeTimer = null; }
   if (paused) {
@@ -202,9 +206,21 @@ export function restoreQueue() {
     queue.push(w);
   }
   if (plan.queue.length) console.log(`   ${plan.queue.length} waiting request${plan.queue.length === 1 ? " is" : "s are"} back in the queue from before the restart.`);
-  for (const d of plan.dropped) if (!d.request) console.log(`   Not brought back after the restart: ${d.task || d.label} (it starts again by its own means, or you can ask for it again).`);
+  for (const d of plan.dropped) if (!d.request && !d.job) console.log(`   Not brought back after the restart: ${d.task || d.label} (it starts again by its own means, or you can ask for it again).`);
+  // A scheduled job the camp closed (or went down) under, waiting or part-way: its slot was
+  // stamped as run when it was handed out, so without this it would be skipped until the next one.
+  // The scheduler hands the slot back and the next tick runs the job, once. A job you stopped
+  // yourself had left the queue by then, so it isn't here and stays stopped.
+  const wasRunning = new Set(saved.running.map((r) => r.id));
+  for (const s of [...saved.running, ...saved.queued]) {
+    if (!s.job) continue;
+    try { lostSlot?.(s.job, wasRunning.has(s.id)); } catch (e: any) { failed(s.label, e); }
+  }
   drain();
 }
+// Set by whoever runs scheduled jobs (ticks.service.ts), which this file can't import.
+let lostSlot: ((slot: JobSlot, wasRunning: boolean) => void) | null = null;
+export const onLostSlot = (fn: typeof lostSlot) => { lostSlot = fn; };
 
 // Stop one expedition (or, with no id, everything running): cancel its calls and answer the
 // approvals it's waiting on with "no". A queued one is simply taken off the queue.
@@ -322,6 +338,9 @@ export function followResumed(cutOff: string, resumedAs: string) {
 let closed = false;
 export function closeQueue(): { stopped: string[]; waiting: number } {
   closed = true;
+  // Said before anything is stopped: a run that ends because of this keeps its journal and its
+  // transcript open, as a camp that was killed would leave them, so it can be picked up again.
+  markCampClosing();
   keepQueue(); queueKept = false; // what's waiting, and what was running, as the next start finds it
   const stopped = stopWork();
   const waiting = queue.length;

@@ -3,6 +3,7 @@
 //
 // Epics: an epic opens like any ticket, listing the tickets in it.
 
+import { KeptNote } from "./KeptNote.tsx";
 import { useCached } from "../services/cache.service.ts";
 import { Bone, Lines, Skeleton } from "./Skeleton.tsx";
 import { when } from "../utils/format.ts";
@@ -40,7 +41,7 @@ export function JiraTicket({ id, summary, onClose, onAttach, onOpen, onStart }: 
   id: string; summary: string; S?: CampState; onClose: () => void; onAttach?: (issue: JiraRef) => void; onOpen: (key: string) => void; onStart?: (start: TicketStart) => void;
 }) {
   // A ticket opened before shows as it was at once, and Jira is asked again behind it.
-  const { data, error: readError } = useCached<JiraDetail>(`/api/jira/ticket?key=${encodeURIComponent(id)}`);
+  const { data, at, error: readError } = useCached<JiraDetail>(`/api/jira/ticket?key=${encodeURIComponent(id)}`);
   const t = data ?? null;
   const error = t ? "" : readError;
   const facts: [string, string | null | undefined][] = t ? [["Status", t.status], ["Type", t.type], ["Priority", t.priority], ["Assignee", t.assignee ?? "Unassigned"], ["Reporter", t.reporter],
@@ -54,6 +55,7 @@ export function JiraTicket({ id, summary, onClose, onAttach, onOpen, onStart }: 
           <button type="button" className="hist-icon" aria-label="Close the ticket" title="Close (Esc)" onClick={onClose}>×</button>
         </header>
         <div className="file-body jira-body">
+          {t && <KeptNote at={at} error={readError} />}
           {error ? <div className="form-error" role="alert">{error}</div> : !t ? (
             <Skeleton label="Asking Jira…"><Bone className="bone-facts" /><Bone w="25%" h="1.1em" /><Lines n={4} /><Bone w="30%" h="1.1em" /><Lines n={2} /></Skeleton>
           ) : (

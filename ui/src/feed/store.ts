@@ -3,7 +3,7 @@
 
 import { useSyncExternalStore } from "react";
 import type { CampEvent } from "../types/camp.ts";
-import { addSysLine, applyEvent, emptyFeed, liveKey, type FeedState } from "./reducer.ts";
+import { addSysLine, applyEvent, closeRuns, emptyFeed, liveKey, type FeedState } from "./reducer.ts";
 
 export type FeedStore = ReturnType<typeof createFeedStore>;
 // you: what you said to them, when you messaged them yourself (on the run's first event).
@@ -70,6 +70,14 @@ export function createFeedStore() {
       for (const l of eventListeners) l(e);
       changed();
       return true;
+    },
+    // Runs the camp says aren't running, still shown as running here (see closeRuns).
+    closeRuns(ids: readonly string[]) {
+      const r = closeRuns(state, ids);
+      if (!r.closed.length) return;
+      state = r.state;
+      for (const id of r.closed) { starts.delete(id); for (const key of running.keys()) if (key.startsWith(`${id}|`)) running.delete(key); }
+      changed();
     },
     addSys(text: string) { state = addSysLine(state, text); changed(); },
     reset() { state = emptyFeed; running.clear(); starts.clear(); changed(); }, // the camp restarted: start the feed over

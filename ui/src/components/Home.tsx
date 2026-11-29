@@ -22,6 +22,7 @@
 // (settings/StatsPage.tsx: Stats; settings/DrivePage.tsx: What Mae does unasked). Nothing here starts by itself: a button brings feedback to the crew,
 // resumes a run, or opens the ticket kickoff, and what follows waits for your OK like any other work.
 
+import { KeptNote } from "./KeptNote.tsx";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { api, errorText } from "../services/api.service.ts";
 import { examples } from "../feed/Feed.tsx";
@@ -140,10 +141,11 @@ export function Home({ S, setView, onStartTicket, onOpenNote, onOpenMemory, refr
   // Read again when the record moves: a run ends, a conversation appears, a suggestion is settled.
   const stamp = `${S.history.conversations.length}|${S.history.conversations[0]?.updated ?? ""}|${S.memoryProposals?.length ?? 0}|${S.triggers?.length ?? 0}`;
   // What Home said last is kept, so it shows at once; it's asked for again on arriving and as the record moves.
-  const { data, error: homeError, refetch: load } = useCached<HomePage>("/api/home");
+  const { data, at: homeAt, error: homeError, refetch: load } = useCached<HomePage>("/api/home");
   const home = data ?? null;
   useEffect(() => { void load(); }, [load, stamp]);
-  useEffect(() => { if (homeError) setNote(homeError); }, [homeError]);
+  // With nothing read yet the error is the page's; with an earlier read on show it's a quiet "as of" line.
+  useEffect(() => { if (homeError && !data) setNote(homeError); }, [homeError, data]);
   useEffect(() => {
     if (!day) return setEarlier(null);
     let current = true;
@@ -273,6 +275,7 @@ export function Home({ S, setView, onStartTicket, onOpenNote, onOpenMemory, refr
         </div>
       </header>
       {note && <div className="meta bad" role="alert">{note}</div>}
+      {home && !day && <KeptNote at={homeAt} error={homeError} />}
       {!day && <RunsOn S={S} refresh={refresh} onOpenSettings={onOpenSettings} />}
 
       {!home && !note && (

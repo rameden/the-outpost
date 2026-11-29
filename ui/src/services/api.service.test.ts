@@ -114,3 +114,58 @@ test("a link from before sign-in codes (?t=key) is taken once and removed from t
   expect(localStorage.getItem("camp-key")).toBe("legacy-key");
   expect(location.search).toBe("");
 });
+
+test("a call that gets no answer is given up on and says so; the key rides along", async () => {
+  vi.useFakeTimers();
+  try {
+    vi.stubGlobal("fetch", vi.fn((_path: string, init?: RequestInit) => new Promise((_, reject) => {
+      init?.signal?.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError")));
+    })));
+    const api = await load();
+    const hung = api.api("/api/send", { text: "hi" }, { key: "attempt-12345" });
+    const failed = expect(hung).rejects.toThrow("didn't answer in time");
+    await vi.advanceTimersByTimeAsync(api.API_TIMEOUT_MS + 1);
+    await failed;
+    const headers = (vi.mocked(fetch).mock.calls[0][1] as RequestInit).headers as Record<string, string>;
+    expect(headers["x-idempotency-key"]).toBe("attempt-12345");
+    // A call known to be slow is given far longer.
+    expect(api.timeoutFor("/api/retro")).toBeGreaterThan(api.API_TIMEOUT_MS);
+    expect(api.timeoutFor("/api/state")).toBe(api.API_TIMEOUT_MS);
+  } finally { vi.useRealTimers(); }
+});
+
+test("an answer that is a refusal carries its status, so a caller can tell it from a call that never got through", async () => {
+  vi.stubGlobal("fetch", vi.fn(async () => json({ error: "That expedition isn't running any more." }, 409)));
+  const api = await load();
+  const e = await api.api("/api/steer", { id: "r", text: "x" }).catch((x) => x);
+  expect(api.statusOf(e)).toBe(409);
+  expect(api.errorText(e)).toContain("isn't running");
+  expect(api.statusOf(new TypeError("Failed to fetch"))).toBeUndefined();
+});
+
+const relay401 = () => new Response("", { status: 401, headers: { "x-outpost-relay": "sign-in" } });
+
+test("the relay's lapsed sign-in is not the camp refusing the key: the key and cache stay, and the page offers to sign in again", async () => {
+  localStorage.setItem("camp-key", "kept-key");
+  answer = () => json({ ok: true });
+  const api = await load();
+  expect(await api.signIn()).toBe(true);
+  const heard = vi.fn();
+  window.addEventListener("camp:signed-out", heard);
+  vi.mocked(fetch).mockImplementation(async () => relay401());
+  await expect(api.api("/api/state")).rejects.toThrow(/relay has run out/);
+  expect(heard).not.toHaveBeenCalled();
+  expect(api.TOKEN).toBe("kept-key");
+  expect(localStorage.getItem("camp-key")).toBe("kept-key");
+  window.removeEventListener("camp:signed-out", heard);
+});
+
+test("the stream can't show why it failed, so one cheap call tells the relay's 401 from a camp that's down", async () => {
+  const api = await load();
+  vi.mocked(fetch).mockImplementation(async () => relay401());
+  expect(await api.checkRelaySignIn()).toBe(true);
+  vi.mocked(fetch).mockImplementation(async () => new Response("{}", { status: 401 }));
+  expect(await api.checkRelaySignIn()).toBe(false); // the camp's own 401 has no such header
+  vi.mocked(fetch).mockImplementation(async () => { throw new TypeError("Failed to fetch"); });
+  expect(await api.checkRelaySignIn()).toBe(false);
+});

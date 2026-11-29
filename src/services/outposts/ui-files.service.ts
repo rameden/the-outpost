@@ -10,8 +10,21 @@ import { existsSync, readFileSync, statSync } from "node:fs";
 import { extname, join, resolve, sep } from "node:path";
 import { CODE_ROOT } from "../../config/paths.js";
 import { withOutpost } from "../../config/outpost.js";
+import { buildIdOf } from "../../shared/build.js";
 
 export const UI_DIST = join(CODE_ROOT, "ui", "dist");
+
+// Which build of the page is on disk now (src/shared/build.ts), told to each page that connects so
+// one left open across a rebuild can say it's out of date. Read again only when the file changes.
+let builtId: { mtime: number; id: string | null } | null = null;
+export function uiBuildId(dist = UI_DIST): string | null {
+  const file = join(dist, "index.html");
+  try {
+    const mtime = statSync(file).mtimeMs;
+    if (!builtId || builtId.mtime !== mtime) builtId = { mtime, id: buildIdOf(readFileSync(file, "utf8")) };
+    return builtId.id;
+  } catch { return null; }
+}
 
 export const UI_CSP =
   "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data:; media-src 'self' blob:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";

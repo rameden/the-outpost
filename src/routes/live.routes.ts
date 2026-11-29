@@ -6,6 +6,7 @@ import { countPageError, logError, pageErrorRoom } from "../stores/errlog.store.
 import { BOOT_ID, state } from "../services/outposts/campstate.service.js";
 import { addStream, dropStream, recentEvents } from "../services/run/livefeed.service.js";
 import { runningWork } from "../services/run/queue.service.js";
+import { uiBuildId } from "../services/outposts/ui-files.service.js";
 import { send, readJson } from "../utils/http.js";
 import { ACCESS, PORT, fromHere } from "../services/outposts/here.service.js";
 import { freshenUsage } from "../services/outposts/usage-refresh.service.js";
@@ -19,7 +20,10 @@ export const liveRoutes: Route[] = [
 
   get("/events", ({ req, res }) => {
     res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-store", connection: "keep-alive" });
-    res.write(`event: hello\ndata: ${JSON.stringify({ bootId: BOOT_ID })}\n\n`);
+    // build: which build of the page is served now, so a tab left open across a rebuild can say so.
+    // running: the runs still going, so a page that was away longer than the replay reaches can
+    // close the ones that finished meanwhile (their end is no longer in the buffer).
+    res.write(`event: hello\ndata: ${JSON.stringify({ bootId: BOOT_ID, build: uiBuildId(), running: [...runningWork().keys()] })}\n\n`);
     // The buffer is the newest events only, so a long run's start can have scrolled out of it. A
     // page that loads then would have nowhere to put that run's events: send the earlier part of
     // every running expedition first (from the feed on disk), then the buffer. Events arrive in
@@ -34,7 +38,9 @@ export const liveRoutes: Route[] = [
     }
     for (const e of buffer) res.write(`data: ${JSON.stringify(e)}\n\n`);
     addStream(res);
-    const ping = setInterval(() => res.write(": ping\n\n"), 20_000);
+    // A named event, not a comment: the page can't see comments, and uses these to tell a quiet
+    // camp from a connection that has silently died. (A page that doesn't know the name ignores it.)
+    const ping = setInterval(() => res.write("event: ping\ndata: {}\n\n"), 20_000);
     req.on("close", () => {
       clearInterval(ping);
       dropStream(res);

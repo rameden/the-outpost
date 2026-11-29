@@ -511,3 +511,19 @@ describe("a theme pack's name for the lead", () => {
     expect(s.crew.Quartermaster).toEqual({ status: "active", line: "Planning the expedition" });
   });
 });
+
+describe("closing runs the camp says have finished", () => {
+  test("a run whose end never arrived is closed as stopped, and the page's place in the feed is unchanged", async () => {
+    const { closeRuns } = await import("./reducer.ts");
+    const s = feedOf([start("A", "Old work"), start("B", "Still going"), { type: "text", ...qm, text: "Working", expeditionId: "B" }]);
+    expect(runningCount(s)).toBe(2);
+    const r = closeRuns(s, ["A", "gone"]);
+    expect(r.closed).toEqual(["A"]);
+    expect(runningCount(r.state)).toBe(1);
+    expect(r.state.open.B).toBeDefined();
+    expect(exp(r.state, "A").end?.status).toBe("interrupted");
+    expect(r.state.lastSeq).toBe(s.lastSeq);
+    // The real end arriving later (the camp did have it) is not applied twice.
+    expect(closeRuns(r.state, ["A"]).closed).toEqual([]);
+  });
+});

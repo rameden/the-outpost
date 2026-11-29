@@ -1,7 +1,8 @@
 // Uploads: files attached to a message, kept under camp/uploads/, and how much of that is kept.
 
-import { readFileSync, existsSync } from "node:fs";
-import { normalize, resolve, sep } from "node:path";
+import { readFileSync } from "node:fs";
+import { normalize, resolve } from "node:path";
+import { realUnder } from "../utils/paths.js";
 import { uploadKeepDays, setUploadKeepDays } from "../services/outposts/settings.service.js";
 import { pruneUploads, uploadsUsage } from "../services/outposts/uploads.service.js";
 import { CAMP_ROOT } from "../tools/tools.tool.js";
@@ -16,9 +17,10 @@ export const uploadsRoutes: Route[] = [
 
   // Uploaded images, for thumbnails in the feed and the composer. Images only, from camp/uploads/.
   get("/api/upload", ({ res, url }) => {
-    const abs = resolve(CAMP_ROOT, normalize(url.searchParams.get("path") ?? ""));
-    const media = imageType(abs);
-    if (!abs.startsWith(resolve(CAMP_ROOT, UPLOADS_DIR) + sep) || !media || !existsSync(abs)) throw refuse(404, "No such image");
+    // (Where it really is: a symlink in the uploads, from an unpacked folder say, isn't followed out of them.)
+    const abs = realUnder(resolve(CAMP_ROOT, normalize(url.searchParams.get("path") ?? "")), resolve(CAMP_ROOT, UPLOADS_DIR));
+    const media = abs && imageType(abs);
+    if (!abs || !media) throw refuse(404, "No such image");
     res.writeHead(200, { "content-type": media, "cache-control": "private, max-age=3600", "x-content-type-options": "nosniff" });
     return res.end(readFileSync(abs));
   }, { keyInAddress: true }),

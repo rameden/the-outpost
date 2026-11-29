@@ -22,6 +22,7 @@ import { flat as clip, today } from "../../utils/helpers.js";
 import { noteWritten } from "./searchindex.service.js";
 import { archiveFile, archiveText } from "../../stores/archive.store.js";
 import { redact, redactJson } from "../../utils/redact.js";
+import { realUnder } from "../../utils/paths.js";
 
 // Paths inside the camp are written with forward slashes on every system (Windows takes them too),
 // so what the crew and the page are shown reads the same everywhere.
@@ -230,7 +231,8 @@ export function recordSession(
   const project = currentProjectId();
   const meta = s.meta ?? {};
   // Credentials are taken out as it's written (redactJson: no copy is made, and a thinking block's signature stays as it came).
-  writeFileSync(file, JSON.stringify({ time, agent: id, source: s.source, status: s.status, ...(project ? { project } : {}), ...meta, task: s.task, result: s.result, messages }, redactJson));
+  // Written whole or not at all: a crash part-way must not leave half a transcript under a name the index points at.
+  writeAtomic(file, JSON.stringify({ time, agent: id, source: s.source, status: s.status, ...(project ? { project } : {}), ...meta, task: s.task, result: s.result, messages }, redactJson));
   maybePruneTranscripts(ws.sessions, id);
   const line: SessionLine = { time, source: s.source, task: redact(clip(s.task, 600)), result: redact(clipLines(s.result, 1500)), status: s.status, file, ...(project ? { project } : {}),
     ...(meta.run ? { run: meta.run } : {}), ...(meta.expedition ? { expedition: meta.expedition } : {}), ...(meta.quest ? { quest: meta.quest } : {}), ...(meta.commit ? { commit: meta.commit } : {}) };
@@ -299,10 +301,15 @@ function trimSessionIndex(index: string, id: string) {
 // Image and PDF data is replaced with a placeholder so transcripts stay small to send around.
 export function readSession(id: CrewId, file: string) {
   const ws = workspace(id);
-  const abs = resolve(file);
-  if (!abs.startsWith(resolve(ws.sessions) + sep) || !abs.endsWith(".json") || !existsSync(abs)) return null;
-  const s = JSON.parse(readFileSync(abs, "utf8"));
-  return { ...s, messages: stripMedia(s.messages ?? []) }; // older transcripts still hold the data
+  // Where the file really is: a symlink in the sessions folder isn't followed out of it.
+  const abs = file.endsWith(".json") ? realUnder(resolve(file), resolve(ws.sessions)) : null;
+  if (!abs?.endsWith(".json")) return null;
+  // A transcript that can't be read (cut short by a crash, or not a transcript at all) is one that
+  // isn't there, not a reason for whoever asked to fall over.
+  let s: any;
+  try { s = JSON.parse(readFileSync(abs, "utf8")); } catch { return null; }
+  if (!s || typeof s !== "object" || Array.isArray(s)) return null;
+  return { ...s, messages: stripMedia(Array.isArray(s.messages) ? s.messages : []) }; // older transcripts still hold the data
 }
 
 // You can edit an agent's memory directly (mission control's Memory tab). Agents use remember.

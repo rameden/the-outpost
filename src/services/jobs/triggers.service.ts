@@ -18,12 +18,11 @@
 // new trigger only notes what's already there, so turning one on doesn't start a flood of work.
 // They live in camp/triggers.json, which no crew member can read or change.
 
-import { existsSync, readFileSync } from "node:fs";
 import { emit } from "../run/events.service.js";
 import { pulledTickets, readIssue } from "../integrations/jira.service.js";
 import { findLink } from "../projects/links.service.js";
 import { conversationOf, feedbackText, freshPulls, type Pull } from "../projects/pulls.service.js";
-import { writeJsonAtomic } from "../../utils/atomic.js";
+import { readJsonFile, writeJsonAtomic } from "../../utils/atomic.js";
 import { gh } from "../integrations/github.service.js";
 import { w } from "../crew/words.service.js";
 import { isPaused } from "../../stores/pause.store.js";
@@ -57,8 +56,10 @@ export type TriggerItem = { id: string; title: string; url: string; body: string
   pr?: { number: number; branch: string; continues?: string; describe?: boolean } };
 
 export function loadTriggers(): Trigger[] {
-  if (!existsSync(TRIGGERS_PATH)) return [];
-  try { return JSON.parse(readFileSync(TRIGGERS_PATH, "utf8")) as Trigger[]; } catch { return []; }
+  // A file that can't be read is none, but never silently: the next save would write over it, so
+  // the file as it was is kept beside it and the terminal says so (readJsonFile).
+  const list = readJsonFile<Trigger[]>(TRIGGERS_PATH, []);
+  return Array.isArray(list) ? (list as Trigger[]) : [];
 }
 export function saveTriggers(list: Trigger[]) {
   writeJsonAtomic(TRIGGERS_PATH, list, { mode: 0o600 });

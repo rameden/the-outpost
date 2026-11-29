@@ -51,8 +51,10 @@ export type SentRequest = {
 
 // One piece of work as kept on disk. request: only a message sent from the page has one; other
 // work (a scheduled job, a goal's next round, a trigger) is kept by its own means, and is listed
-// here only so a run of it that was going counts as cut off.
-export type SavedWork = { id: string; label: string; task?: string; after?: string; held?: string; thread?: string; request?: SentRequest };
+// here only so a run of it that was going counts as cut off. job: a scheduled job's run, with the
+// slot it was handed (jobs.service.ts), which is handed back if the run never finished.
+export type SavedWork = { id: string; label: string; task?: string; after?: string; held?: string; thread?: string; request?: SentRequest;
+  job?: { name: string; stamp: string; before?: string } };
 export type SavedQueue = { queued: SavedWork[]; running: SavedWork[] };
 
 const EMPTY: SavedQueue = { queued: [], running: [] };

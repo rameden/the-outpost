@@ -5,7 +5,10 @@
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
 import type { ChildProcess } from "node:child_process";
+import { mkdtempSync, rmSync } from "node:fs";
 import { createServer } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { enterSandbox } from "../helpers/sandbox.ts";
 import { startServer } from "../helpers/server.ts";
 
@@ -127,6 +130,51 @@ test("the Anthropic key: set only on the camp's machine; forgotten from anywhere
   assert.equal(local.status, 400);
   assert.doesNotMatch(local.json.error, ONLY_HERE);
   await allowed("away", "/api/anthropic/key", { key: null });
+});
+
+test("phone approvals: shell commands and connector calls are let through, or sent somewhere else, only on the camp's machine", async () => {
+  const server = "http://127.0.0.1:9"; // nothing listens there: no test reaches ntfy
+  const topic = "t".repeat(20), other = "o".repeat(20);
+  const phone = async () => (await settings()).phone;
+  await allowed("away", "/api/phone", { topic, server, approve: ["plan", "job"] }); // the kinds a phone answers by default: fine from anywhere
+  await refused("/api/phone", { topic, server, approve: ["plan", "shell"] });
+  await refused("/api/phone", { topic, server, approve: ["tool"] });
+  assert.deepEqual((await phone()).approve, ["plan", "job"], "nothing changed by trying");
+  await allowed("here", "/api/phone", { topic, server, approve: ["plan", "shell"] });
+  await allowed("away", "/api/phone", { topic, server, approve: ["plan", "shell"] }); // as it is: nothing raised
+  await refused("/api/phone", { topic, server, approve: ["plan", "shell", "tool"] });
+  // The same approvals, sent to another topic or server: whoever holds that one would answer them.
+  await refused("/api/phone", { topic: other, server, approve: ["plan", "shell"] });
+  await refused("/api/phone", { topic, server: "http://127.0.0.1:10", approve: ["shell"] });
+  assert.deepEqual([(await phone()).topic, (await phone()).server, (await phone()).approve], [topic, server, ["plan", "shell"]]);
+  // Stricter, or off: fine from away.
+  await allowed("away", "/api/phone", { topic: other, server, approve: ["plan"] });
+  await allowed("away", "/api/phone", { topic: "" });
+  assert.equal((await phone()).on, false);
+});
+
+test("a linked folder: for writing only on the camp's machine; for reading from anywhere", async () => {
+  const folder = mkdtempSync(join(tmpdir(), "remote-privilege-linked-")); // outside the camp's own folder
+  after(() => rmSync(folder, { recursive: true, force: true }));
+  await refused("/api/links", { path: folder, access: "write" });
+  assert.deepEqual((await ask("here", "/api/state")).json.links ?? [], [], "nothing linked by trying");
+  await allowed("away", "/api/links", { path: folder, access: "read" });
+  await refused("/api/links", { path: folder, access: "write" }); // a read link turned into a write one
+  await allowed("here", "/api/links", { path: folder, access: "write" });
+  await allowed("away", "/api/links", { path: folder, access: "read" }); // writing taken away again
+});
+
+test("a sign-in link asked for through the relay is for the relay's address, not this machine's", async () => {
+  const link = async (headers: Record<string, string>) => {
+    const r = await fetch(`${at}/api/login/link`, { method: "POST", headers: { "x-camp-token": token, "content-type": "application/json", ...headers }, body: "{}" });
+    return ((await r.json()) as { link: string }).link;
+  };
+  // What the relay's Caddy adds as it passes a request on (the Host it rewrites to this machine's).
+  assert.match(await link({ "x-forwarded-for": "203.0.113.9", "x-forwarded-host": "mae.example.com", "x-forwarded-proto": "https" }), /^https:\/\/mae\.example\.com\/#k=[0-9a-f]{32}$/);
+  // Asked for on this machine, or with a forwarded host that's no host name: the address the request came to.
+  const here = new RegExp(`^${at.replace(/\./g, "\\.")}/#k=[0-9a-f]{32}$`);
+  assert.match(await link({}), here);
+  assert.match(await link({ "x-forwarded-for": "203.0.113.9", "x-forwarded-host": "evil.example/path?x=#" }), here);
 });
 
 test("the key: wrong ones are refused whatever their length, and in the address it opens only what a browser fetches by itself", async () => {

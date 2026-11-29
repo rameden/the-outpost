@@ -13,6 +13,7 @@
 // on the page never asks Jira again. A Jira card opens the whole ticket (JiraTicket.tsx), and
 // the cards can be grouped under their epics. Nothing here writes to Jira.
 
+import { KeptNote } from "./KeptNote.tsx";
 import { useEffect, useMemo, useState } from "react";
 import { errorText, storeGet, storeSet } from "../services/api.service.ts";
 import { cx, leadName, when } from "../utils/format.ts";
@@ -61,7 +62,7 @@ export function TicketsPage({ S, onAttach, refresh, openKey, onOpened, onStart, 
   // Ask Jira for what the filter matches: on arriving, when the filter is changed in Settings, and on Refresh.
   // What it matched last is kept (under the filter it was for), shown at once and asked for again behind it.
   const filter = S.jira?.filter ?? "";
-  const { data, error: jiraError, refreshing: busy, refetch: load } = useCached<JiraPull>(jiraOn ? "/api/jira/tickets" : null, { key: `/api/jira/tickets#${filter}` });
+  const { data, at, error: jiraError, refreshing: busy, refetch: load } = useCached<JiraPull>(jiraOn ? "/api/jira/tickets" : null, { key: `/api/jira/tickets#${filter}` });
   const pull = data ?? null;
 
   const [words, setWords] = useState("");       // narrowing what's on the page
@@ -188,7 +189,7 @@ export function TicketsPage({ S, onAttach, refresh, openKey, onOpened, onStart, 
       )}
       {jiraShown && editFilter && <div id="jira-filter-box" className="proj-about"><JiraFilter kept={filter} refresh={refresh} /></div>}
       {maeError && <div className="form-error" role="alert">{maeError}</div>}
-      {jiraShown && jiraError && <div className="form-error" role="alert">{jiraError}</div>}
+      {jiraShown && jiraError && (pull ? <KeptNote at={at} error={jiraError} /> : <div className="form-error" role="alert">{jiraError}</div>)}
 
       {all.length > 0 && (
         <div className="jira-narrow" role="group" aria-label="Narrow what's shown">

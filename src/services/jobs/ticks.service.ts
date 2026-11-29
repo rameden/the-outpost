@@ -2,9 +2,10 @@
 // feed file kept tidy, the morning brief, retros, debriefs, the skills curator and the night shift,
 // and your pull requests read again. Nothing here runs until server.ts calls its start function.
 import { emit } from "../run/events.service.js";
-import { afterResume, enqueue, isRunning, queuedJob, queuedWork, runningWork } from "../run/queue.service.js";
-import { claimJob } from "./jobs.service.js";
-import { dueJobs, runJob, claimScheduler, toInbox } from "./scheduler.service.js";
+import { afterResume, enqueue, isRunning, onLostSlot, queuedJob, queuedWork, runningWork } from "../run/queue.service.js";
+import { campClosing } from "../run/oplog.service.js";
+import { claimSlot } from "./jobs.service.js";
+import { dueJobs, runJob, claimScheduler, returnSlot, toInbox } from "./scheduler.service.js";
 import { IDLE_FOR, lastAsked, nightDue, runNight } from "./nightshift.service.js";
 import { prWatchOn, uploadKeepDays } from "../outposts/settings.service.js";
 import { pruneUploads } from "../outposts/uploads.service.js";
@@ -25,6 +26,9 @@ const TICK_MS = 30_000;
 // Every tick. Each due job is claimed before it's queued (claimJob stamps its last run, which
 // moves its next run on), so whatever happens between here and the run starting, the same slot is
 // never queued twice: not by the next tick, not by a watcher, not after a crash and restart.
+// The slot goes with the work, into the queue file: if the camp closes or goes down before the run
+// has finished, the next start hands the slot back (returnSlot) and the job runs then, once.
+onLostSlot(returnSlot);
 let wasPaused = false;
 // You paused or resumed from the page: the tick needn't notice it a second time.
 export const notePaused = (on: boolean) => { wasPaused = on; };
@@ -40,11 +44,12 @@ function jobTick() {
       emit({ type: "changed", what: "pause" });
       if (!wasPaused) afterResume();
     }
+    if (campClosing()) return; // nothing is handed out to a queue that won't start it
     if (!claimScheduler("ui")) return; // `npm run watch` already has the jobs
     for (const due of dueJobs()) {
       if (queuedJob(due.name)) continue;
-      const job = claimJob(due.name);
-      if (job) enqueue({ label: `job:${job.name}`, run: (signal, id) => runJob(job, signal, id, { claimed: true }) });
+      const claim = claimSlot(due.name);
+      if (claim) enqueue({ label: `job:${claim.job.name}`, job: claim.slot, run: (signal, id) => runJob(claim.job, signal, id, { claimed: true }) });
     }
   } catch (e: any) {
     failed("scheduled jobs", e); // a timer has nobody to catch for it: one bad tick mustn't end the camp

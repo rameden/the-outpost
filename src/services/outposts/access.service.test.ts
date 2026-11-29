@@ -1,7 +1,7 @@
 // Who can reach mission control: this machine only, or (LAN mode) your other machines at home.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { accessFrom, addressOf, hostAllowed, isLocal, relayed } from "./access.service.ts";
+import { accessFrom, addressOf, hostAllowed, isLocal, relayed, relayedOrigin } from "./access.service.ts";
 
 const nics = {
   lo0: [{ address: "127.0.0.1", family: "IPv4", internal: true }, { address: "::1", family: "IPv6", internal: true }],
@@ -49,6 +49,18 @@ test("a request a proxy passed on is not from this machine, whatever the connect
   }
   assert.equal(relayed({ host: "127.0.0.1:4747", "user-agent": "x" }), false);
   assert.equal(relayed({}), false);
+});
+
+test("the address a relayed request was first sent to: one plain host from its proxy's headers, or none", () => {
+  assert.equal(relayedOrigin({ host: "127.0.0.1:4747", "x-forwarded-host": "Mae.Example.com", "x-forwarded-proto": "https" }), "https://mae.example.com/");
+  assert.equal(relayedOrigin({ "x-forwarded-host": "mae.example.com" }), "https://mae.example.com/", "a relay is HTTPS unless it says otherwise");
+  assert.equal(relayedOrigin({ "x-forwarded-host": "mae.example.com:443", "x-forwarded-proto": "https" }), "https://mae.example.com/");
+  assert.equal(relayedOrigin({ "x-forwarded-host": "mae.example.com:8443", "x-forwarded-proto": "https" }), "https://mae.example.com:8443/");
+  assert.equal(relayedOrigin({ "x-forwarded-host": "box.home:8080", "x-forwarded-proto": "http" }), "http://box.home:8080/");
+  // Nothing forwarded, this machine's own names, more than one host, or anything that isn't a host name.
+  for (const h of [undefined, "", "localhost", "127.0.0.1:4747", "a.example, b.example", "evil.example/path", "evil.example#k=1", "user@evil.example", "[::1]", ["a.example", "b.example"]]) {
+    assert.equal(relayedOrigin({ "x-forwarded-for": "203.0.113.9", "x-forwarded-host": h as any }), null, String(h));
+  }
 });
 
 test("a proxy's HTTPS name is answered without LAN mode, and only as that name", () => {

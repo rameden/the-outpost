@@ -22,7 +22,7 @@ import { DEFAULT_MODEL, claudeModels, knownModel, listModels, modelsBlock, resol
 import { currentExpeditionId, currentLedger, currentQuestId, currentReplyTo, currentRunKey, currentSignal, currentSteering, currentThread, conversationModel, isUnattended } from "./context.service.js";
 import { autoLabel, parseChoice, profileTask, RequestSizer, routeId, type Decision, type Route } from "../routing/routing.service.js";
 import { TaskRouter, Verification, autoMode, coolDown, gradeOf, lastRouteOf, logOutcome, noteOutcome, tierOf, type RouteStep, type RouteUse } from "../routing/autoroute.service.js";
-import { OpJournal, journaled } from "./oplog.service.js";
+import { OpJournal, campClosing, journaled } from "./oplog.service.js";
 import { RunStore, resumeMessages, transcriptText, SENT_BACK_NOTE } from "../../stores/runstore.store.js";
 import { compact, tokensOf } from "./compaction.service.js";
 import { spillOutput } from "../../stores/spill.store.js";
@@ -46,6 +46,7 @@ import { announcingFiles, resultText } from "./filecards.service.js";
 export type { Effort } from "../outposts/settings.service.js";
 
 const MAX_TOKENS = 32_000; // replies stream, so long ones can't time out; thinking counts against this too
+const MAX_RETRY_AFTER_MS = 30_000; // the longest a pinned model's "try again in…" is honoured between tries; past that the run says so instead of sitting
 const MAX_CUTOFFS = 3;     // give up if a character keeps hitting the token limit
 
 // How much a model's context holds, in tokens. Tests make it small.
@@ -288,7 +289,7 @@ export async function runAgent(
   const thread = currentThread();
   // (A crew member sent back to the same quest, to fix a failing check, is a run of its own.)
   const runId = `${currentExpeditionId() ?? "solo"}:${currentQuestId() ?? "-"}:${spec.id}:${(++runCount).toString(36)}`;
-  const journal = thread ? new OpJournal(`${thread}:${spec.id}`, runId, currentReplyTo()) : null;
+  const journal = thread ? new OpJournal(`${thread}:${spec.id}`, runId, currentReplyTo(), currentExpeditionId() ?? "solo") : null;
   const notice = (text: string) => emit({ type: "notice", ...me, text });
   // The next allowance of turns begins: the feed says so, and what the run is told comes back.
   const carryOn = (): string => {
@@ -450,7 +451,11 @@ export async function runAgent(
     for (const m of messages) if (m.role === "assistant" && Array.isArray(m.content)) for (const b of m.content as any[]) if (b?.type === "tool_use") usedIds.add(String(b.id));
   }
   // Saved after every message added, so what's on disk is never more than a turn behind.
-  const saveRun = () => { trace.sync(messages); store?.save({ model, turn, messages, authorOf: (m) => authorOf.get(m), ops: journal?.callCounts() ?? [] }); };
+  // Once the outpost is closing nothing more is saved: what's on disk is the run as it stood when
+  // it was cut off, which is what gets picked up. (Saved after that, it would hold "aborted" as the
+  // result of a call that was under way, and the same call made again would no longer be known to
+  // the journal as the one that may have got half-way.)
+  const saveRun = () => { trace.sync(messages); if (campClosing()) return; store?.save({ model, turn, messages, authorOf: (m) => authorOf.get(m), ops: journal?.callCounts() ?? [] }); };
   const add = (m: Anthropic.MessageParam) => { messages.push(m); sizer.addMessage(m); saveRun(); };
 
   // ---------- Keeping within the context ----------
@@ -697,12 +702,16 @@ export async function runAgent(
             if (stopped) { turn--; return stopped; }
             continue;
           }
-          if (other || attempt >= retryWaits.length || !passing) {
+          // A pinned model, Claude or another provider's, gets the same few tries: a rate limit, a
+          // server error or a dropped connection passes, and there's no other model to turn to.
+          if (attempt >= retryWaits.length || !passing) {
             if (passing && err instanceof Error) err.message += pinnedHint;
             throw err;
           }
-          notice(`⏳ The reply was cut off (${String(err?.message ?? err).slice(0, 120)}). Asking again in ${Math.round(retryWaits[attempt] / 1000)}s (${attempt + 1} of ${retryWaits.length}).`);
-          if (!(await pause(retryWaits[attempt], signal))) return finish("stopped", stoppedWithHandoff());
+          // No sooner than the provider asked for, within reason.
+          const wait = Math.max(retryWaits[attempt], Math.min(retryAfterOf(err) ?? 0, MAX_RETRY_AFTER_MS));
+          notice(`⏳ The reply was cut off (${String(err?.message ?? err).slice(0, 120)}). Asking again in ${Math.round(wait / 1000)}s (${attempt + 1} of ${retryWaits.length}).`);
+          if (!(await pause(wait, signal))) return finish("stopped", stoppedWithHandoff());
         }
       }
       if (router) resp.content = fixIds(resp.content);
@@ -850,16 +859,25 @@ export async function runAgent(
       if (grade && tier) noteOutcome({ id, tier, effort }, family, difficulty, grade);
     } catch { /* the log is a record, never a reason to fail a run */ }
   };
+  // The run is over on its own terms: its journal and transcript are closed, and nothing of it is
+  // continued. Except when what stopped it was the outpost closing (a restart, an update): then
+  // both are left as a crash would leave them, so a reply after the restart carries on from here
+  // and doesn't make the same change twice. Nothing is written now (see saveRun): both files are
+  // already there if the process goes this instant.
+  const close = (r: AgentResult) => {
+    if (r.status === "stopped" && campClosing()) { journal?.abandon(); store?.abandon(); return; }
+    journal?.end();
+    store?.finish();
+  };
   journal?.begin();
   saveRun();
   try {
     const r = await work();
-    journal?.end();
-    store?.finish();
+    close(r);
     settle(r);
     return r;
   } catch (err: any) {
-    if (signal?.aborted) { journal?.end(); store?.finish(); const r = finish("stopped", stoppedWithHandoff()); settle(r); return r; }
+    if (signal?.aborted) { const r = finish("stopped", stoppedWithHandoff()); close(r); settle(r); return r; }
     journal?.abandon();
     saveRun();
     store?.abandon();

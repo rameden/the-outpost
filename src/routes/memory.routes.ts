@@ -1,7 +1,8 @@
 // Memory: what the crew keeps (its graph, why a line is there, keeping and tidying it), the wiki and learning.
 
-import { readFileSync, existsSync } from "node:fs";
-import { normalize, resolve, sep } from "node:path";
+import { readFileSync } from "node:fs";
+import { normalize, resolve } from "node:path";
+import { realUnder } from "../utils/paths.js";
 import { emit } from "../services/run/events.service.js";
 import { memoryCare, setMemoryCare } from "../services/outposts/settings.service.js";
 import { CAMP_ROOT } from "../tools/tools.tool.js";
@@ -24,9 +25,9 @@ const noSuchMemory = (e: any) => (/no such memory/i.test(e?.message) ? 400 : 500
 export const memoryRoutes: Route[] = [
   get("/api/wiki", ({ res, url }) => {
     const rel = normalize(url.searchParams.get("path") ?? "");
-    const abs = resolve(CAMP_ROOT, rel);
-    const wikiRoot = resolve(CAMP_ROOT, WIKI_DIR) + sep;
-    if (!abs.startsWith(wikiRoot) || !abs.endsWith(".md") || !existsSync(abs)) throw refuse(404, "No such page");
+    // (Where it really is: a symlink in the wiki isn't followed out of it, or to a file that's no page.)
+    const abs = rel.endsWith(".md") ? realUnder(resolve(CAMP_ROOT, rel), resolve(CAMP_ROOT, WIKI_DIR)) : null;
+    if (!abs?.endsWith(".md")) throw refuse(404, "No such page");
     return send(res, 200, { path: rel, text: readFileSync(abs, "utf8") });
   }),
 

@@ -439,6 +439,12 @@ test("recall miss is logged; near-duplicate suggestions are skipped; session dig
   });
   assert.ok(existsSync(missPath));
   assert.match(readFileSync(missPath, "utf8"), /zzzznonexistentquokka987/);
+  // The miss log doesn't grow for ever: past its size, the older half goes and the newest stay.
+  const { trimMisses } = await import("./recall.service.ts");
+  assert.equal(trimMisses(), false, "small: left alone");
+  writeFileSync(missPath, ["one", "two", "three", "four"].map((query) => JSON.stringify({ query })).join("\n") + "\n");
+  assert.equal(trimMisses(20), true);
+  assert.deepEqual(readFileSync(missPath, "utf8").trim().split("\n").map((l) => JSON.parse(l).query), ["three", "four"]);
 
   writeMemory("warden", "- 2026-01-01 Always run the security checklist before merging\n- 2026-01-02 Prefer small pull requests");
   const added = k.proposeKeeps([

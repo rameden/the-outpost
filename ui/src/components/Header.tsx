@@ -4,7 +4,7 @@
 // switches and Barnstorm, and Settings. A problem shows by itself.
 
 import { memo, useEffect } from "react";
-import { api, errorText } from "../services/api.service.ts";
+import { api, errorText, useRelaySignIn } from "../services/api.service.ts";
 import { toggleMode } from "../stores/themes.store.ts";
 import type { Connection } from "../services/camp.service.ts";
 import type { ActivityTab } from "../feed/conversation.ts";
@@ -22,6 +22,7 @@ import { canNotify, notificationsOn, toggleNotifications } from "../services/not
 import { showCost } from "../stores/prefs.store.ts";
 import type { SettingsSection } from "../settings/sections.ts";
 import type { CampState } from "../types/camp.ts";
+import { useNewVersion } from "../services/build.service.ts";
 import { usePopover } from "../hooks/usePopover.ts";
 import { useGithub } from "../hooks/useGithub.ts";
 
@@ -186,6 +187,8 @@ export const Header = memo(function Header({ S, store, conn, stale, refresh, onO
   const unrated = (S as (CampState & { unrated?: Unrated }) | null)?.unrated;
   const rt = useRuntime(S, refresh);
   const gh = useGithub();
+  const newVersion = useNewVersion();
+  const relayLapsed = useRelaySignIn();
 
   // The tab's title: the name and its tag, behind the count of what needs you.
   // The name comes in the page, and with the camp's state once it's here (it can be renamed).
@@ -235,12 +238,28 @@ export const Header = memo(function Header({ S, store, conn, stale, refresh, onO
         {/* Only a problem with what runs the crew or with GitHub is out here; otherwise they're in the status menu. */}
         {rt.problem && <button className="chip needs" type="button" title={rt.title} onClick={() => void rt.switchRuntime()}>⚠️ Claude Code sign-in</button>}
         {gh.available && gh.problem && <GithubButton gh={gh} />}
+        {/* The remote relay's Google sign-in ran out (it said so itself). The camp's key is untouched; loading the page signs in again. */}
+        {relayLapsed && (
+          <button className="chip needs" type="button" title="Your sign-in to the remote relay has run out. Reload to sign in again; a message you've started is kept." onClick={() => location.reload()}>
+            Sign in again
+          </button>
+        )}
+        {/* The camp serves a newer build than this page is running. Not reloaded for you: a message may be half written. */}
+        {newVersion && (
+          <button className="chip needs" type="button" title={`The ${w("camp")} has been updated since this page was opened. Reload to use the new version; a message you've started is kept.`} onClick={() => location.reload()}>
+            New version · reload
+          </button>
+        )}
         {/* Connected is the normal state and says nothing; only a lost or not-yet-made connection shows. */}
         {conn === "offline" ? (
           // Down for a while: most likely the camp was stopped. The page keeps trying by itself.
-          <span className="chip offline" role="status" title={`The page keeps trying, and picks up by itself once the ${w("camp")} is running again. If it doesn't, open the link the ${w("camp")} prints in the terminal when it starts.`}>
+          // Reload is for the other cause the page can't tell apart from this one: reached through
+          // the remote relay, a lapsed sign-in there looks just like a camp that has stopped, and
+          // loading the page again takes you through signing in.
+          <span className="chip offline" role="status" title={`The page keeps trying, and picks up by itself once the ${w("camp")} is running again. If it doesn't, open the link the ${w("camp")} prints in the terminal when it starts. If you reach it through the remote relay, your sign-in there may have run out: Reload signs you in again.`}>
             <span className="dot warn" />
             <span>The {w("camp")} isn't running. Start it again, or reopen the link it prints in the terminal.</span>
+            <button type="button" className="linkish" onClick={() => location.reload()}>Reload</button>
           </span>
         ) : conn !== "live" ? (
           <span className="chip" title={`Connection to the ${w("camp")}: the page isn't getting updates until it's back`} role="status">
