@@ -551,13 +551,15 @@ export const bash: Tool = bashFor("artificer");
 // Server tools: Anthropic runs them, so there are no handlers here.
 // (Web search must be enabled for your org in the Claude Console.)
 // The 20260209 versions filter results with code before they reach the model, so they use fewer tokens.
+// max_uses counts per model call, and the 20260209 search can fire several queries at once from code,
+// so a cap of 5 could be spent in one burst (a shopping question needs more than that).
 export const webSearch: Tool = {
-  def: { type: "web_search_20260209", name: "web_search", max_uses: 5 },
+  def: { type: "web_search_20260209", name: "web_search", max_uses: 20 },
 };
 
 // Fetches pages whose URLs are already in the conversation, e.g. a link the user attached.
 export const webFetch: Tool = {
-  def: { type: "web_fetch_20260209", name: "web_fetch", max_uses: 5 },
+  def: { type: "web_fetch_20260209", name: "web_fetch", max_uses: 15 },
 };
 
 // The old shared ledger became the Quartermaster's own memory: see memory.ts.

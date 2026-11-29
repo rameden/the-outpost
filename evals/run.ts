@@ -89,10 +89,13 @@ if (args.includes("--dry")) {
   for (const p of problems) console.log(`  ✗ ${p}`);
   if (problems.length) console.log(`${problems.length} problem${problems.length === 1 ? "" : "s"} in the eval cases.`);
   else {
-    const loop = CASES.filter((c) => c.rehearsal);
+    const loop = CASES.filter((c) => c.rehearsal && c.covers);
+    const others = CASES.filter((c) => c.rehearsal && !c.covers);
+    const runs = (list: typeof CASES) => list.reduce((n, c) => n + 1 + c.rehearsal!.bad.length, 0);
     const recorded = Object.keys(base.baseline.cases).length;
     console.log(`${cases.length} eval case${cases.length === 1 ? "" : "s"} well formed${Object.keys(set).length ? `, with ${JSON.stringify(set)}` : ""}. Nothing was run.`);
-    console.log(`${loop.length} loop cases rehearsed (${loop.reduce((n, c) => n + 1 + c.rehearsal!.bad.length, 0)} made-up runs), covering ${LOOP.length} of ${LOOP.length} parts of the loop: ${LOOP.join(", ")}.`);
+    console.log(`${loop.length} loop cases rehearsed (${runs(loop)} made-up runs), covering ${LOOP.length} of ${LOOP.length} parts of the loop: ${LOOP.join(", ")}.`);
+    if (others.length) console.log(`${others.length} other case${others.length === 1 ? "" : "s"} rehearsed (${runs(others)} made-up runs): ${others.map((c) => c.id).join(", ")}.`);
     console.log(recorded ? `Baseline: ${recorded} of ${CASES.length} cases, recorded ${base.baseline.at!.slice(0, 10)}.` : "Baseline: nothing recorded yet.");
   }
   process.exit(problems.length ? 1 : 0);

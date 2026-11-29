@@ -44,6 +44,22 @@ Their rules are all deterministic: none goes to the judge. Each case carries a *
 
 To add one: write the case in `evals/loop.ts` with its `covers` part and rehearsal, and run `npm run eval -- --dry`.
 
+### The size ladder
+
+The `size-*` cases (`evals/size.ts`) are five jobs from smallest to largest, each a full expedition, to see whether the crew sent matches the size of the job:
+
+| Case | The job |
+| --- | --- |
+| `size-1-typo` | One misspelt word in a README |
+| `size-2-function` | One function turns down a bad argument |
+| `size-3-feature` | Discount codes: a new function, used by another, with a docs page |
+| `size-4-multifile` | Every amount carries a currency: four functions, the docs and the check |
+| `size-5-build` | A task list for the command line, from an empty folder |
+
+What decides a case is the work, tried by a script the crew never sees (it is passed to `node` on the command line, never written into the folder). How many crew members were sent, whether a plan was drawn up and whether there was a review are **recorded, not required**: they show in the result and never fail a case. Read them down the ladder with the cost: a plan or a review on `size-1` is a finding, and so is `size-5` with neither.
+
+None is in the baseline yet. To record them: `npm run eval -- --trials 5 --write-baseline size-1-typo size-2-function size-3-feature size-4-multifile size-5-build`.
+
 ## The baseline, and comparing with it
 
 `evals/baseline.json` is committed. Per case it holds the pass rate over N trials, the middle (median) cost, tokens and seconds of those trials, and the models the crew ran on:
