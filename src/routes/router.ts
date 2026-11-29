@@ -22,7 +22,7 @@ export interface Ctx<B = undefined> {
   // runs. Nothing for a route that names none: a GET, a public route, a raw one.
   body: B;
 }
-export type Handler<B = any> = (ctx: Ctx<B>) => unknown; // MOVING: undefined once every route names its fields
+export type Handler<B = undefined> = (ctx: Ctx<B>) => unknown;
 // What to answer when a handler throws something that isn't a refusal: a status, or a rule that picks one.
 export type Fails = number | ((err: unknown) => number);
 
@@ -119,7 +119,7 @@ export function listener(routes: Route[]): http.RequestListener {
       // (Read whether or not the address is one of ours, so a body that's too big or isn't JSON
       // is told so before it's told there's no such route.)
       const body = await readJson(req, route?.bodyLimit);
-      ctx.body = route?.body ? route.body(body) : body; // MOVING: nothing for a route that names no fields
+      if (route?.body) ctx.body = route.body(body);
       if (route?.handler) return void await route.handler(ctx);
       return send(res, 404, { error: "Not found" });
     } catch (err: any) {

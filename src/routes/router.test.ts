@@ -60,6 +60,7 @@ test("a body that isn't a JSON object is a 400 where the route reads fields, and
   for (const raw of ["null", "5", "\"text\"", "[]"]) {
     assert.deepEqual(await ask("POST", "/echo", raw), [400, { error: "The request has to be a JSON object." }], raw);
     assert.deepEqual(await ask("POST", "/whole", raw), [400, { error: "The request has to be a JSON object." }], raw);
+    assert.deepEqual(await ask("POST", "/none", raw), [200, { body: "nothing" }], raw);
   }
   assert.deepEqual(await ask("POST", "/echo", "{not json"), [400, { error: "The request wasn't valid JSON." }]);
   // Told so before it's told there's no such route, as it always was.
