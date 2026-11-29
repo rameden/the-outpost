@@ -1,7 +1,7 @@
 // The Quartermaster: plans expeditions, gets your OK on the plan, and dispatches adventurers.
 // Both the interactive camp (camp.ts) and the scheduler (watch.ts) run expeditions through here.
 
-import { crewSetup, runAgent, type AgentFailure, type AgentResult, type AgentSpec, type Carried } from "./agent.js";
+import { crewSetup, resolveModel, runAgent, type AgentFailure, type AgentResult, type AgentSpec, type Carried } from "./agent.js";
 import { ROSTER } from "./roster.js";
 import { readFileFor, campMode, webSearch, webFetch, type Tool } from "./tools.js";
 import { CREW, findCrew } from "./crew.js";
@@ -25,7 +25,7 @@ import { setUpWorkspaces } from "./setup.js";
 import { FINDINGS_FORMAT, REVIEW_SCOPE } from "./review.js";
 import { tryGit, workspaceStatus } from "./repos.js";
 import { agentSettings, budgetUsd, fixAttempts, questLimit, reviewChangesOn } from "./settings.js";
-import { changedFiles, forgetFolder, noteLanded, sealSnapshots, snapshotBeforeShell, workingTree } from "./checkpoints.js";
+import { changedFiles, checkpointDiff, forgetFolder, noteLanded, sealSnapshots, snapshotBeforeShell, workingTree } from "./checkpoints.js";
 import { closeQuestTree, commitFolder, cutQuestTree, isGitTop, leaveMeeting, markersLeft, meetFolder, settle, wantFolders, type QuestTree, type TreeEnd } from "./questtrees.js";
 import { findLink, linkedDisplayPath, loadLinks } from "./links.js";
 import { agreeCommands, projectsHome, startProject } from "./newproject.js";
@@ -55,7 +55,8 @@ export const rosterLines = () => Object.entries(ROSTER)
 // out: how many quests this run has out now. linked: folders this run linked itself (start_project),
 // kept with the conversation so its next turns have them too.
 type Expedition = { planApproved: boolean; job?: string; parked?: { text: string; ask: string }; thread?: string; project?: string; shown?: string;
-  board?: PlanBoard; reviewed?: boolean; unchecked?: Map<string, string[]>; out?: number; linked?: string[];
+  board?: PlanBoard; reviewed?: boolean; full?: boolean; // full: a {quest} went out that wasn't sent as a small change
+  unchecked?: Map<string, string[]>; out?: number; linked?: string[];
   // What each plan step's {member} had in front of them when they finished it (their transcript),
   // so a fix to that step goes back to whoever did it, with it (dispatch's "follows").
   sessions?: Map<number, { who: string; name: string; carried: Carried }>;
@@ -213,7 +214,11 @@ const widenNote = (chain: number[], steps: number) =>
 const AFTER_NOTE = " Dispatch every step you can brief now, in this one turn, the steps marked (after …) too: such a step waits and starts by itself the moment those steps are back done, " +
   "with their reports added to its brief, so nothing waits for you. (Only a step whose earlier steps weren't sent at all, or came back unfinished, is refused.)";
 
-// Nothing is dispatched until you've seen and approved the plan.
+// A plan that is a single step: one numbered line, or (unnumbered) one line of text.
+export const oneStep = (plan: string, steps: PlanStepLine[] = planSteps(plan)) =>
+  steps.length === 1 || (!steps.length && plan.split("\n").filter((l) => l.trim()).length === 1);
+
+// Nothing is dispatched until you've seen and approved the plan (a plan of one step goes ahead unasked).
 // Scheduled jobs skip this: you approved the job itself when it was scheduled.
 function makeSubmitPlan(exp: Expedition): Tool {
   return {
@@ -222,7 +227,7 @@ function makeSubmitPlan(exp: Expedition): Tool {
       description: say(
         "Show the user your plan before dispatching anyone: each {quest}, who goes, and what they " +
         "return. dispatch is blocked until the user approves. They may approve, stop, or ask for " +
-        "changes. Submit again if the plan changes substantially."),
+        "changes. Submit again if the plan changes substantially. A plan of one step isn't held for approval: it goes ahead at once."),
       input_schema: {
         type: "object",
         properties: { plan: { type: "string", description: "Numbered steps, one line each." } },
@@ -244,6 +249,16 @@ function makeSubmitPlan(exp: Expedition): Tool {
       let askId = "";
       // A plan from this conversation already waiting to start: the card asks if this one replaces it.
       const waiting = exp.thread ? heldPlans().filter((h) => h.conversation === exp.thread).map((h) => ({ ask: h.ask, held: h.held })) : [];
+      // A plan of one step goes ahead without asking: there's nothing in it to weigh, and waiting
+      // for a yes only slows a small change down. The user is told what's starting, and can stop
+      // or steer it as it runs. (One that would take the place of a plan waiting to start still asks.)
+      if (oneStep(String(plan), steps) && !waiting.length) {
+        exp.planApproved = true;
+        exp.parked = undefined;
+        stands();
+        emit({ type: "notice", who: CREW.quartermaster.name, emoji: CREW.quartermaster.emoji, depth: 0, text: `🗺️ One step, so started without asking: ${(steps[0]?.text ?? String(plan).trim()).slice(0, 300)}` });
+        return "The user approved the plan ahead of time, as they have every plan of one step: nobody was asked. Go ahead and dispatch now.";
+      }
       const reply = await ask({ kind: "plan", title: say("🗺️  The Quartermaster's plan:"), body: String(plan), ...(waiting.length ? { waiting } : {}) }, (id) => { askId = id; });
       const replacing = reply.toLowerCase() === REPLACE_START || reply.toLowerCase() === REPLACE_LATER;
       if (replacing) for (const w of waiting) if (setPlanAside(w.ask)) emit({ type: "plan_aside", ask: w.ask, by: askId });
@@ -393,6 +408,10 @@ function makeDispatchHelper(exp: QuestHome, sender: AgentSpec): Tool {
 const withHelpers = (exp: QuestHome, spec: AgentSpec): AgentSpec =>
   sendsHelpers(spec) && !spec.tools.some((t) => toolName(t) === "dispatch_helper") ? { ...spec, tools: [...spec.tools, makeDispatchHelper(exp, spec)] } : spec;
 
+const eased = (spec: AgentSpec): AgentSpec => {
+  const { effort } = resolveModel(spec);
+  return effort === "high" || effort === "xhigh" || effort === "max" ? { ...spec, forRun: { ...spec.forRun, effort: "medium" } } : spec;
+};
 // The Quartermaster's key tool: send an adventurer on a quest.
 // The adventurer runs its own full agent loop and returns only its report,
 // so the Quartermaster's context stays clean no matter how messy the quest was.
@@ -416,17 +435,23 @@ function makeDispatch(exp: Expedition): Tool {
           adventurer: { type: "string", enum: Object.keys(ROSTER) },
           brief: { type: "string" },
           step: { type: "integer", description: "The number of the plan step this " + w("quest") + " carries out (from the plan you submitted). The user watches the plan fill in step by step." },
+          size: { type: "string", enum: ["small", "full"], description: "small: a tweak to something already built (wording, a colour, spacing, a value, a few lines in a file or two). " +
+            "It is done at medium effort, and a change that stays small isn't held for review. Leave it out, or say full, for anything else." },
           follows: { type: "integer", description: "For a fix to work a plan step already did (review findings, something its report left open): that step's number. The same " + w("member") +
             " goes back with everything they read and did on it still in front of them, so the brief only has to say what to fix. Send whoever did that step." },
         },
         required: ["adventurer", "brief"],
       },
     },
-    run: async ({ adventurer, brief, step, follows }) => {
-      const spec = ROSTER[adventurer];
+    run: async ({ adventurer, brief, step, follows, size }) => {
+      let spec = ROSTER[adventurer];
       if (!spec) return `No ${w("member")} named ${adventurer}.`;
       if (exp.parked) return "Blocked: the user approved the plan to start later, not now. Don't start any work; end your turn.";
       if (!exp.planApproved) return "Blocked: submit your plan with submit_plan and get the user's approval first.";
+      // A small change is thought about less hard: medium effort for anyone set higher (not when
+      // Auto picks, and never raising anyone). Anything else sent to someone who can change files counts as full, which keeps review on.
+      if (size === "small") spec = eased(spec);
+      else if (foldersToLock(spec).length) exp.full = true; // (someone who can change a linked folder)
       const n = Number(step);
       const shownStep = Number.isInteger(n) && n > 0 && n < 100 ? n : undefined;
       // A step of the plan that stands: it starts when the steps it comes after are back done.
@@ -738,6 +763,8 @@ export const REVIEW_RULE =
   "- In your summary, say the change was reviewed and what came of it. Every finding that wasn't fixed (the other \"should\" and \"nit\" ones, any you judged wrong, anything left): end your summary with those in the same ```findings block, as they stand, so the user can decide.\n" +
   "- If it finds nothing, say in your summary that the change was reviewed and nothing was found.\n" +
   "- Skip the review when nothing in a linked folder changed, or when the change is only docs or notes.\n" +
+  "- Skip it too for a small change: every {quest} that changed files went out with size \"small\", and what changed comes to no more than 3 files and 40 changed lines. " +
+  "The {camp} measures that itself and doesn't send the Warden for one. Say in your summary that it wasn't reviewed because it was small.\n" +
   "- The {camp} holds you to this: if you finish and the change hasn't been reviewed, it sends the Warden itself and puts that report under your summary, with no chance for a fix.";
 
 // The same rule, kept by the camp. With review on, a run that changed code in a linked folder
@@ -751,11 +778,26 @@ export function campReviewBrief(asked: string, changed: { path: string; change: 
     `What the user asked for:\n${(asked.trim() || "(not given)").split("\n").map((l) => `> ${l}`).join("\n")}\n\n` +
     `Files changed:\n${files}\n\n${REVIEW_SCOPE}\n\n${FINDINGS_FORMAT}`;
 }
+// A change small enough to go out unreviewed: a few lines in a few files, measured from the diff.
+// A diff with nothing to count (it couldn't be made) isn't called small.
+export const SMALL_FILES = 3, SMALL_LINES = 40;
+export function smallChange(files: number, diff: string): { small: boolean; lines: number } {
+  const lines = diff.split("\n").filter((l) => /^[+-]/.test(l) && !/^(\+\+\+|---) /.test(l)).length;
+  return { small: files <= SMALL_FILES && lines > 0 && lines <= SMALL_LINES, lines };
+}
 async function reviewBeforeReport(exp: Expedition, result: AgentResult, asked: string): Promise<string> {
   const warden = ROSTER.warden;
   if (result.status !== "done" || exp.parked || exp.reviewed || !warden) return "";
   const changed = codeChanged();
   if (!changed.length) return "";
+  if (!exp.full) {
+    const all = changedFiles(currentExpeditionId() ?? "").length;
+    const { small, lines } = smallChange(all, checkpointDiff(currentExpeditionId() ?? "").diff);
+    if (small) {
+      emit({ type: "notice", who: CREW.quartermaster.name, emoji: CREW.quartermaster.emoji, depth: 0, text: `🔎 A small change (${all} file${all === 1 ? "" : "s"}, ${lines} line${lines === 1 ? "" : "s"}): not sent for review.` });
+      return "";
+    }
+  }
   emit({ type: "notice", who: CREW.quartermaster.name, emoji: CREW.quartermaster.emoji, depth: 0, text: `🔎 Review is on and this change hasn't been reviewed: sending ${warden.name} before the summary goes out.` });
   let how = "stopped", report = "";
   try {
@@ -900,11 +942,15 @@ If the answer is worth keeping for the project, offer to save it to the wiki (no
 
 How you work:
 1. Check your memory, recent sessions, and the {camp} wiki for what's already known.
+   Skip this on a follow-up in a conversation you're already in (its earlier turns are below) that carries on with the
+   same work: what you need is in front of you. Look things up again only when the user brings in something new.
 2. If the request could mean two different things and the difference changes the plan, ask
    with ask_user (one short question). Don't ask about details you can reasonably decide.
 3. Plan. Break the request into {quests}. Decide who handles each and in what order
    (e.g. Scout researches before the Scribe writes about it; the Warden reviews a pull request or a finished change). Show the plan with submit_plan
    before your first dispatch, and follow the user's changes if they ask for any.
+   A plan of one step isn't held for the user's approval: submit it as one numbered line and it goes ahead at once. Don't pad a
+   small change out into more steps (a separate step to test it, look at it or write it up) just to have a plan.
    When a step can only start once others have finished, begin it with "(after 1, 2)" naming them (e.g. "3. (after 1, 2) Scribe writes the summary"); a step that can start right away has no marker.
    The {camp} holds to those markers for you: a step dispatched before the steps it comes after are back waits, and starts by itself the moment they are, with their reports added to its brief.
    Mark a step (after …) only when it needs what that step produces, not to keep things in a tidy order: every marker makes the {crew} wait.
@@ -928,6 +974,11 @@ How you work:
    In a linked folder that isn't a git repository they take turns: the second starts when the first is back.
    Give each dispatch the number of the plan step it carries out (step): the user watches the plan fill in.
    Pass along findings from earlier reports and point them at relevant wiki pages.
+   Size the checking to the change, say which it is in the brief, and send a small change with size "small". A small change (a tweak to something already built:
+   wording, a colour, spacing, a value, a few lines in a file or two) is one {quest}: make it, run the one quick check nearest
+   to it, report. No full test run, rebuild, refreshed baselines or round of screenshots, and never a second {quest} only to
+   test or verify it: the folder's automatic checks run after the change anyway. Ask for the full run when it's earned: new
+   behaviour, a change across several files, anything touching data, money, sign-in or what other code builds on, or when the user asks.
    When someone writes about code changes (release notes, a PR description, docs), the brief
    says what changed: the files, what each change added or removed (new functions, props,
    behavior), and the repo and revisions to compare, from the Artificer's report. They can check
@@ -946,6 +997,10 @@ How you work:
    Something with a screen (an app, a page, a game): before you call it built, have a {member} run it, save a screenshot in
    their outputs folder and give its path in their report; open that file yourself with view_file and say what you saw.
    If it couldn't be run or captured, say it wasn't looked at.
+   That is for something newly built, or changed in how it works. A small change to something already run and looked at in this
+   conversation needs at most one screenshot of what changed, taken by whoever made the change in that same {quest} (the user
+   sees it in the conversation as it's taken); a change nobody can see needs none. Don't open that screenshot yourself:
+   the user is looking at it, so say where it is and leave the judging to them.
    A report that says it used all its turns, or was stopped, ends with a handoff (files changed, last steps):
    put that in the next brief so the work continues instead of starting over. One that used all its turns may already have
    carried on more than once in the same run, so what's left was too much for one {quest}: split it.

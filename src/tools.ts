@@ -465,7 +465,35 @@ const SANDBOX_HINT = "\n\n[Ran in the sandbox: no network (beyond any hosts the 
 // Commands don't see the camp's secrets: API keys, tokens and passwords in its environment are
 // left out (childEnv in sandbox.ts). The owner can let a name through on purpose with
 // CAMP_SHELL_ENV_ALLOW=GH_TOKEN,NPM_TOKEN in the camp's environment.
+// A command that begins by sleeping is waiting on something an earlier command started, and time
+// has already passed since then (the model's own turn). The wait is left out and the rest runs:
+// only a leading sleep of 2 seconds or more, never one inside the command ("server & sleep 1; curl").
+const LEADING_SLEEP = /^\s*sleep\s+(\d+(?:\.\d+)?)([smh]?)\s*(?:;|&&|$)\s*/;
+export function withoutLeadingSleep(command: string): { command: string; skipped: number } {
+  let rest = command, skipped = 0;
+  for (let m = LEADING_SLEEP.exec(rest); m; m = LEADING_SLEEP.exec(rest)) {
+    const secs = Number(m[1]) * (m[2] === "m" ? 60 : m[2] === "h" ? 3600 : 1);
+    if (secs < 2) break;
+    skipped += secs;
+    rest = rest.slice(m[0].length);
+  }
+  return { command: rest, skipped };
+}
 export function bashFor(self: string, was = "Artificer"): Tool {
+  const tool = shellFor(self, was);
+  return {
+    ...tool,
+    run: async (input, ctx) => {
+      const { command, skipped } = withoutLeadingSleep(String(input?.command ?? ""));
+      if (!skipped) return tool.run!(input, ctx);
+      if (!command.trim()) return `Not run: a command that only sleeps (${skipped}s) waits for nothing. Check on what you're waiting for with a quick command instead; time has passed since your last one.`;
+      const out = await tool.run!({ ...input, command }, ctx);
+      const note = `\n[Ran without the ${skipped}s sleep it began with: time had already passed since your last command. If what you were waiting for isn't ready, check again.]`;
+      return typeof out === "string" ? out + note : out;
+    },
+  };
+}
+function shellFor(self: string, was: string): Tool {
   const called = () => CREW[self]?.name ?? was; // what they're called now (the theme pack can change it)
   return {
     def: {
