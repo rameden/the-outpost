@@ -1,11 +1,13 @@
 // A small, safe Markdown renderer. It builds React elements (never raw HTML), so whatever an
 // agent, a web page, or a file puts in its text can only ever show up as text, a few kinds of
-// formatting, and http(s) links.
+// formatting, and http(s) links. The one exception is a code block's colours: highlight.js's
+// output, in which every character of the code is escaped text inside its own spans (see code.ts).
 
 import { Fragment, memo, useMemo, type CSSProperties, type ReactNode } from "react";
 import { say } from "./bus.ts";
 import { Findings, parseFindings } from "./feed/Findings.tsx";
 import { CopyButton } from "./components/CopyButton.tsx";
+import { colourSnippet } from "./code.ts";
 
 type Part = string | { node: ReactNode };
 type Stage = { re: RegExp; render: (m: RegExpExecArray, next: (text: string) => ReactNode[]) => Part[] };
@@ -149,15 +151,20 @@ function listAt(lines: string[], from: number, key: number): { node: ReactNode; 
 }
 
 // A code block, with a copy button in its corner (shown on hover and when the keyboard reaches
-// it) that copies exactly the code: what's between the fences, nothing added.
-function CodeBlock({ code }: { code: string }) {
+// it) that copies exactly the code: what's between the fences, nothing added. It's coloured by
+// the language its fence names once the closing fence has come in; while it's still arriving it
+// stays plain, so a reply typing out code isn't re-coloured at every word.
+const CodeBlock = memo(function CodeBlock({ code, lang, closed }: { code: string; lang: string; closed: boolean }) {
+  const coloured = useMemo(() => (closed ? colourSnippet(code, lang) : null), [code, lang, closed]);
   return (
     <div className="code-block">
-      <pre><code>{code}</code></pre>
+      {coloured !== null
+        ? <pre><code className="hljs" data-lang={lang} dangerouslySetInnerHTML={{ __html: coloured }} /></pre>
+        : <pre><code>{code}</code></pre>}
       <CopyButton className="icon-btn code-copy" text={code} label="Copy the code" />
     </div>
   );
-}
+});
 
 export function renderMarkdown(src: string): ReactNode[] {
   return blocks(String(src ?? "").split("\n"));
@@ -181,18 +188,20 @@ function blocks(lines: string[]): ReactNode[] {
       i++;
       const shut = typedOn && /```\s*$/.test(after);
       if (typedOn) code.push(after.replace(/\s*```\s*$/, ""));
+      let closed = shut;
       if (!shut) {
         while (i < lines.length && !FENCE.test(lines[i])) {
           // Typed that loosely, a fence at the end of a later line closes the block there too.
           const m = typedOn ? /^(.*\S)\s*```\s*$/.exec(lines[i]) : null;
-          if (m) { code.push(m[1].replace(setIn, "")); break; }
+          if (m) { code.push(m[1].replace(setIn, "")); closed = true; break; }
           code.push(lines[i++].replace(setIn, ""));
         }
+        if (i < lines.length) closed = true; // the closing fence has come in
         i++;
       }
       // A review's findings come as a block of their own, shown as a list you can act on.
       const found = lang === "findings" ? parseFindings(code.join("\n")) : null;
-      out.push(found ? <Findings key={key} list={found} /> : <CodeBlock key={key} code={code.join("\n")} />);
+      out.push(found ? <Findings key={key} list={found} /> : <CodeBlock key={key} code={code.join("\n")} lang={lang} closed={closed} />);
       continue;
     }
     const h = line.match(/^(#{1,4})\s+(.*)$/);

@@ -315,6 +315,7 @@ export function App({ store }: { store: FeedStore }) {
   // A conversation's worktrees, and where each stands: one strip under its title (WorkStrip) and,
   // with more than one repository, each one's own on its row in Files. A click in either looks again at both.
   const worktrees = useMemo<Place[]>(() => Object.entries(conversation?.workspaces ?? {}).map(([link, w]) => ({ link, ...w })), [conversation?.workspaces]);
+  const mergedPaths = useMemo(() => new Set((S?.prs ?? []).filter((p) => p.state === "MERGED").map((p) => p.path)), [S?.prs]);
   const [stepLooks, setStepLooks] = useState(0);
   const stepChanged = useCallback(() => setStepLooks((n) => n + 1), []);
   const showFiles = useCallback(() => setFiles(() => { storeSet("camp-files-open-pane", "1"); return true; }), []);
@@ -664,7 +665,7 @@ export function App({ store }: { store: FeedStore }) {
                       )}
                       {showStatus && conversation ? <ThreadStatus thread={conversation.id} version={`${conversation.expeditions.length}:${conversation.status}`} /> :
                       <Feed key={S?.pack /* its cards are memoised: a new pack draws them again in its words */} store={store} onReply={onReply} onExample={onExample} view={view} past={past} waiting={waiting} plain={plainPage} stopInBox={view.kind === "conversation" ? liveRun : undefined} detail={detail}
-                        project={project && project.id !== "general" ? project.id : undefined} />}
+                        project={project && project.id !== "general" ? project.id : undefined} merged={mergedPaths} />}
                     </>
                   )}
                   </ZoneBoundary>

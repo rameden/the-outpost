@@ -165,4 +165,42 @@ describe("copying a code block", () => {
     const el = md("```\none\n```\n\n- step\n\n  ```\ntwo\n  ```");
     expect(el.querySelectorAll("button.code-copy")).toHaveLength(2);
   });
+
+  it("copies the raw code from a coloured block, not its markup", async () => {
+    const written: string[] = [];
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: async (t: string) => { written.push(t); } } });
+    const el = md("```ts\nconst a = \"<b>\"; // hi\n```");
+    expect(el.querySelector("code.hljs")).not.toBeNull();
+    await act(async () => { fireEvent.click(el.querySelector<HTMLButtonElement>("button.code-copy")!); });
+    expect(written).toEqual(["const a = \"<b>\"; // hi"]);
+  });
+});
+
+describe("colouring a code block", () => {
+  it("colours a language it knows, by its short name too, keeping every character as text", () => {
+    const el = md("```ts\nconst x: number = 1; // one\n```\n\n```py\ndef f(): return \"<script>\"\n```");
+    const [ts, py] = [...el.querySelectorAll("pre > code")];
+    expect(ts.classList.contains("hljs")).toBe(true);
+    expect(ts.querySelector(".hljs-keyword")?.textContent).toBe("const");
+    expect(ts.querySelector(".hljs-comment")?.textContent).toBe("// one");
+    expect(ts.textContent).toBe("const x: number = 1; // one");
+    expect(py.querySelector(".hljs-string")?.textContent).toBe("\"<script>\"");
+    expect(py.querySelector("script")).toBeNull(); // the code's own angle brackets stay text
+  });
+
+  it("leaves a language it doesn't know, or none, plain", () => {
+    const el = md("```klingon\nqapla' x\n```\n\n```\nplain text\n```");
+    const codes = [...el.querySelectorAll("pre > code")];
+    expect(codes.map((c) => c.className)).toEqual(["", ""]);
+    expect(codes.map((c) => c.textContent)).toEqual(["qapla' x", "plain text"]);
+    expect(el.querySelector("[class^='hljs-']")).toBeNull();
+  });
+
+  it("waits for the closing fence before colouring, so a block still coming in stays plain", () => {
+    const { container, rerender } = render(<Markdown text={"Here:\n\n```js\nconst a = 1;"} />);
+    expect(container.querySelector("pre > code")!.className).toBe("");
+    expect(container.querySelector("pre > code")!.textContent).toBe("const a = 1;");
+    rerender(<Markdown text={"Here:\n\n```js\nconst a = 1;\n```"} />);
+    expect(container.querySelector("pre > code.hljs .hljs-keyword")?.textContent).toBe("const");
+  });
 });

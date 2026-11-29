@@ -17,7 +17,7 @@ import { motionOK } from "../motion.tsx";
 import { AskCard } from "./AskCard.tsx";
 import { Changes } from "./Changes.tsx";
 import { FileCard } from "./FileCard.tsx";
-import { WorkspaceBox } from "./Workspaces.tsx";
+import { MergedWork, WorkspaceBox } from "./Workspaces.tsx";
 import { AsideButton } from "./Aside.tsx";
 import { ForkButton } from "./Fork.tsx";
 import { Resend, useEditAsk, type ResendFrom } from "./EditAsk.tsx";
@@ -397,18 +397,22 @@ const leftBelow = (el: HTMLElement) => paged()
 
 const EVERYTHING: View = { kind: "all" };
 const NO_PAST: FeedNode[] = [];
+const NO_MERGED: ReadonlySet<string> = new Set();
 
 // view: everything (the default), a blank page for a new conversation, or one conversation.
 // past: that conversation's earlier runs, read back from history. waiting: a line for a blank page.
 // plain: a blank page outside any project, where a message is a plain chat with a model.
 // stopInBox: the run whose Stop is the message box's button.
 // project: the conversation's project (a changed first message starts a new conversation there).
-export function Feed({ store, onReply, onExample, view = EVERYTHING, past = NO_PAST, waiting, plain, stopInBox, detail = "condensed", project }: {
+export function Feed({ store, onReply, onExample, view = EVERYTHING, past = NO_PAST, waiting, plain, stopInBox, detail = "condensed", project, merged = NO_MERGED }: {
   store: FeedStore; onReply: OnReply; onExample: (text: string) => void; view?: View; past?: FeedNode[]; waiting?: string; plain?: boolean; stopInBox?: string;
   detail?: FeedDetail; // condensed (behind-the-scenes work folded) or detailed (every line)
   project?: string;
+  merged?: ReadonlySet<string>; // worktrees (by path) whose pull request is merged
 }) {
   const live = useFeed(store, (s) => s.items);
+  // In a conversation the strip under its title has the worktree's steps, so a run's own box doesn't repeat them.
+  const mergedWork = useMemo(() => ({ paths: merged, strip: view.kind === "conversation" }), [merged, view.kind]);
   const items = useMemo(() => cardsFor(view, live, past), [view, live, past]);
   const inRepo = useMemo(() => worksInRepo(items), [items]);
   // In a conversation: its runs in order, so a message can be changed and sent again from where it was.
@@ -494,7 +498,7 @@ export function Feed({ store, onReply, onExample, view = EVERYTHING, past = NO_P
             {(plain ? plainExamples() : examples()).map((text) => <button key={text} type="button" className="example" onClick={() => onExample(text)}>{text}</button>)}
           </div>
         </div>
-      ) : <Detail.Provider value={detail}><StopInBox.Provider value={stopInBox}><Resend.Provider value={resend}><WorksInRepo.Provider value={inRepo}><Nodes nodes={items} onReply={onReply} /></WorksInRepo.Provider></Resend.Provider></StopInBox.Provider></Detail.Provider>}
+      ) : <Detail.Provider value={detail}><StopInBox.Provider value={stopInBox}><Resend.Provider value={resend}><WorksInRepo.Provider value={inRepo}><MergedWork.Provider value={mergedWork}><Nodes nodes={items} onReply={onReply} /></MergedWork.Provider></WorksInRepo.Provider></Resend.Provider></StopInBox.Provider></Detail.Provider>}
     </div>
     {away && items.length > 0 && (
       <button type="button" className={cx("chip", "jump-latest", fresh && "fresh")} onClick={jump}

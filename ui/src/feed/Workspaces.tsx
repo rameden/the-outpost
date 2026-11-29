@@ -2,7 +2,7 @@
 // git actions (Commit, Pull request, Remove worktree). Nothing here runs unless you click it.
 // (Pull request feedback is brought in from the strip at the top of the conversation: NextStep.)
 
-import { useState } from "react";
+import { createContext, useContext, useState } from "react";
 import { say } from "../bus.ts";
 import { api, errorText } from "../api.ts";
 import { plural } from "../format.ts";
@@ -30,6 +30,11 @@ export async function bringFeedback(w: { link: string; path: string }, expId: st
 }
 type Shown = { branch: string; changed: number; commits: number };
 
+// Worktrees whose pull request has been merged (by path), and whether the strip under the
+// conversation's title (NextStep) is there to offer what's left to do. Once merged there's no
+// pull request to open, and removing the worktree is offered there, once, not here as well.
+export const MergedWork = createContext<{ paths: ReadonlySet<string>; strip: boolean }>({ paths: new Set(), strip: false });
+
 // A short default for commit messages and PR titles: the request, without an @crew prefix.
 const titleFrom = (task: string) => task.replace(/^@\w+\s+/, "").slice(0, 72);
 
@@ -38,6 +43,8 @@ function WorkspaceRow({ w, task, expId }: { w: Workspace; task: string; expId?: 
   const [note, setNote] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [removed, setRemoved] = useState(false);
+  const mergedWork = useContext(MergedWork);
+  const merged = mergedWork.paths.has(w.path);
 
   const again = async (said: string) => {
     const q = new URLSearchParams({ link: w.link, path: w.path, ...(w.base ? { base: w.base } : {}) });
@@ -68,11 +75,12 @@ function WorkspaceRow({ w, task, expId }: { w: Workspace; task: string; expId?: 
       <span>
         {st.changed ? `${st.changed} uncommitted ${plural(st.changed, "file")}` : "nothing uncommitted"}
         {st.commits ? ` · ${st.commits} new ${plural(st.commits, "commit")}` : ""}
+        {merged ? " · pull request merged" : ""}
       </span>
       <span className="ws-actions">
         {st.changed > 0 && <button type="button" className="btn small" disabled={busy} title="Commit everything in this worktree to its branch" onClick={() => setCommitting(true)}>Commit…</button>}
-        {st.commits > 0 && !st.changed && <button type="button" className="btn small" disabled={busy} title="Push this branch to origin and open a pull request with the GitHub CLI" onClick={() => setPr(true)}>Pull request…</button>}
-        {w.created && <button type="button" className="btn small" disabled={busy} title="Remove this worktree folder (the branch is kept). Git refuses if there are uncommitted changes." onClick={remove}>Remove worktree</button>}
+        {st.commits > 0 && !st.changed && !merged && <button type="button" className="btn small" disabled={busy} title="Push this branch to origin and open a pull request with the GitHub CLI" onClick={() => setPr(true)}>Pull request…</button>}
+        {w.created && !(merged && mergedWork.strip) && <button type="button" className="btn small" disabled={busy} title="Remove this worktree folder (the branch is kept). Git refuses if there are uncommitted changes." onClick={remove}>Remove worktree</button>}
       </span>
       <span className="ws-note meta">{note ?? w.path}</span>
       {committing && <CommitDialog w={w} branch={st.branch} changed={st.changed} start={titleFrom(task)} onClose={() => setCommitting(false)}
