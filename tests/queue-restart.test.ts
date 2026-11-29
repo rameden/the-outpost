@@ -93,7 +93,7 @@ async function start(api: string): Promise<Camp> {
   const port = await freePort();
   const child = spawn(process.execPath, ["--import", "tsx", join(REPO, "src", "server.ts")], {
     cwd: camp, stdio: ["ignore", "pipe", "pipe"],
-    env: { ...process.env, CAMP_PORT: String(port), CAMP_RUNTIME: "api", ANTHROPIC_API_KEY: "test-key-not-real", ANTHROPIC_BASE_URL: api },
+    env: { ...process.env, CAMP_SIGN_IN_LINK: "1", CAMP_PORT: String(port), CAMP_RUNTIME: "api", ANTHROPIC_API_KEY: "test-key-not-real", ANTHROPIC_BASE_URL: api },
   });
   started.push(child);
   let text = "";

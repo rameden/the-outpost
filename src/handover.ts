@@ -178,7 +178,7 @@ function check(dir: string): Manifest {
   if (m?.v !== 1 || typeof m.thread !== "string" || !THREAD_ID.test(m.thread) || !m.parts || !m.files) throw new Error("its manifest can't be read");
   for (const part of PARTS) if (sha(readFileSync(join(dir, part))) !== m.parts[part]) throw new Error(`${part} isn't what was sent`);
   for (const [rel, want] of Object.entries(m.files)) {
-    if (!safeRel(rel)) throw new Error(`it names a file outside the camp (${rel})`);
+    if (!safeRel(rel)) throw new Error(`it names a file outside its own folder (${rel})`);
     if (sha(readFileSync(join(dir, "files", rel))) !== want) throw new Error(`${rel} isn't what was sent`);
   }
   const count = (part: string) => lines(join(dir, part)).length;
