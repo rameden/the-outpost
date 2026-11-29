@@ -34,6 +34,7 @@ import { campMode, campPath, type Tool } from "./tools.js";
 import { clipOutput } from "./utils/tool-output.js";
 import { checkFailed, checkPending, gh } from "./github.js";
 import { w } from "./words.js";
+import { clip } from "./helpers.js";
 
 export const PR_ACTIONS = ["view", "diff", "list"] as const;
 type Action = (typeof PR_ACTIONS)[number];
@@ -98,8 +99,6 @@ function onlyPath(diff: string, path: string): string {
   return parts.length ? parts.join("") : `Nothing in this pull request changes ${path}.`;
 }
 
-const said = (s: unknown, n: number) => { const t = String(s ?? "").replace(/\r\n/g, "\n").trim(); return t.length > n ? `${t.slice(0, n).trimEnd()}…` : t; };
-
 // One pull request as text: what it is, how big, how it stands, and what's been said.
 export function describePr(pr: any): string {
   const files: any[] = pr.files ?? [];
@@ -118,7 +117,7 @@ export function describePr(pr: any): string {
       : "Checks: none reported.",
     "",
     "## Description (written by the author)",
-    said(pr.body, 6000) || "(none)",
+    clip(pr.body, 6000) || "(none)",
     "",
     "## Files",
     ...files.slice(0, 150).map((f) => `- ${f.path} (+${f.additions ?? 0} −${f.deletions ?? 0})`),
@@ -126,8 +125,8 @@ export function describePr(pr: any): string {
   ];
   const talk = [
     ...(pr.reviews ?? []).filter((r: any) => String(r.body ?? "").trim() || r.state === "CHANGES_REQUESTED" || r.state === "APPROVED")
-      .map((r: any) => `- ${r.author?.login ?? "someone"} (${String(r.state ?? "review").toLowerCase().replace(/_/g, " ")}): ${said(r.body, 800) || "(no note)"}`),
-    ...(pr.comments ?? []).filter((c: any) => String(c.body ?? "").trim()).map((c: any) => `- ${c.author?.login ?? "someone"}: ${said(c.body, 800)}`),
+      .map((r: any) => `- ${r.author?.login ?? "someone"} (${String(r.state ?? "review").toLowerCase().replace(/_/g, " ")}): ${clip(r.body, 800) || "(no note)"}`),
+    ...(pr.comments ?? []).filter((c: any) => String(c.body ?? "").trim()).map((c: any) => `- ${c.author?.login ?? "someone"}: ${clip(c.body, 800)}`),
   ];
   if (talk.length) lines.push("", "## What's been said so far", ...talk.slice(-30));
   return lines.join("\n");
@@ -167,7 +166,7 @@ export function pullRequestFor(self: string): Tool {
         let list: any[] = [];
         try { list = JSON.parse(r.out); } catch { return "GitHub's answer couldn't be read."; }
         return list.length
-          ? list.map((p) => `#${p.number} ${said(p.title, 120)} (${p.author?.login ?? "unknown"}, ${p.headRefName}${p.isDraft ? ", draft" : ""}, updated ${String(p.updatedAt ?? "").slice(0, 10)})`).join("\n")
+          ? list.map((p) => `#${p.number} ${clip(p.title, 120)} (${p.author?.login ?? "unknown"}, ${p.headRefName}${p.isDraft ? ", draft" : ""}, updated ${String(p.updatedAt ?? "").slice(0, 10)})`).join("\n")
           : "No open pull requests in this repository.";
       }
       const which: string[] = [];
