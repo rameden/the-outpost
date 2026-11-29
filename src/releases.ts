@@ -8,9 +8,8 @@
 // files it touched (ui/, docs/, extension/ are the front end; the rest is the back end), so a
 // write-up is never lost for want of a model. Nothing here writes to GitHub.
 
-import { dirname, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
 import { readJsonFile, writeJsonAtomic } from "./atomic.js";
+import { CODE_ROOT } from "./config/paths.js";
 import { emit } from "./events.js";
 import { gh } from "./github.js";
 import { clip } from "./helpers.js";
@@ -23,8 +22,6 @@ const MAX_PULLS = 100;
 const BODY_CHARS = 700, FILES_SHOWN = 25;
 const MAJOR_LINES = 400;           // changed lines that make a pull request a major one, without the model
 const KEPT = 60;                   // write-ups kept
-// Mae's own checkout (where this code lives), whichever outpost's folder the server runs in.
-const APP_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
 export type Merged = { number: number; title: string; url: string; merged: string; author: string; body: string; files: string[]; lines: number };
 export type Note = { title: string; detail: string; major: boolean; prs: number[] };
@@ -40,7 +37,8 @@ export function releases(): Releases {
 // ---------- Reading what was merged ----------
 export type Lister = (since: string) => Promise<{ repo: string; pulls: Merged[] }>;
 export const ghLister: Lister = async (since) => {
-  const o = { cwd: APP_ROOT, maxBuffer: 32 * 1024 * 1024 };
+  // Mae's own checkout (where this code lives), whichever outpost's folder the server runs in.
+  const o = { cwd: CODE_ROOT, maxBuffer: 32 * 1024 * 1024 };
   const repo = (await gh(["repo", "view", "--json", "nameWithOwner", "--jq", ".nameWithOwner"], o).catch(() => "")).trim();
   const raw = await gh(["pr", "list", "--state", "merged", "--limit", String(MAX_PULLS), "--search", `merged:>${since}`,
     "--json", "number,title,url,mergedAt,author,body,files,additions,deletions"], o);

@@ -7,8 +7,8 @@ import { readFileSync, writeFileSync, mkdirSync, readdirSync, realpathSync, stat
 import { execFileSync } from "node:child_process";
 import { basename, dirname, isAbsolute, relative, resolve, sep } from "node:path";
 import { homedir } from "node:os";
-import { fileURLToPath } from "node:url";
 import { ask, LIKE } from "./ask.js";
+import { CODE_ROOT as HARNESS_ROOT } from "./config/paths.js";
 import { currentQuestId, currentSignal, isUnattended } from "./context.js";
 import { emit } from "./events.js";
 import { autoApproval, approvalNow, shellRule, proposePattern, patternProblem, patternCovers } from "./shell.js";
@@ -54,7 +54,6 @@ const READ_ONLY = new Set(["skills", "camp", ".git", "node_modules", "plugins"])
 // The camp's own code. Agents can read it but not change it (unless you set "selfEdit": true in
 // camp/settings.json), so nothing they read can talk them into loosening the rules in this file
 // or in shell.ts. It only applies where the harness itself lives, not to a project's own src/.
-const HARNESS_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const HARNESS_DIRS = ["src", "dist", "tests", "evals"]; // dist/: the built server that `npm run prod` runs
 const HARNESS_FILES = ["package.json", "package-lock.json", "tsconfig.json"];
 function isHarnessCode(abs: string): boolean {

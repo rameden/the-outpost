@@ -16,11 +16,9 @@
 
 import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { basename, dirname, join, resolve } from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
-
-// The checkout this code is in (src/.., or dist/.. once built): Mae's folder.
-export const CODE_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+import { basename, join, resolve } from "node:path";
+import { pathToFileURL } from "node:url";
+import { CODE_ROOT } from "./config/paths.js";
 
 export const MAE_WATCH_LABEL = "app.outpostmae.watch";
 // What Mae's watcher was called before: still Mae's, replaced when Mae's is installed again.

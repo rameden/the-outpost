@@ -28,9 +28,9 @@ import { createHash, randomBytes } from "node:crypto";
 import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync } from "node:fs";
 import { connect } from "node:net";
 import { dirname, join, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
 import { appendLine, writeAtomic } from "./atomic.js";
 import { UPLOADS_DIR } from "./attachments.js";
+import { CODE_ROOT } from "./config/paths.js";
 import { hasTitle, history, markArrived, markMoved, movedAway, projectOf } from "./conversations.js";
 import { emit } from "./events.js";
 import { FEED_PATH, feedEventsOf } from "./feed.js";
@@ -45,7 +45,6 @@ import { uploadBatches } from "./uploads.js";
 
 export const INCOMING_DIR = join("camp", "incoming");
 const MANIFEST = "manifest.json";
-const CODE_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 export const CHECKOUT_ID = "_checkout"; // the outpost that is the code's own folder (Mae, unless renamed)
 const THREAD_ID = /^[A-Za-z0-9_-]{1,100}$/;
 const BATCH = /^[\w-]{6,40}$/;
