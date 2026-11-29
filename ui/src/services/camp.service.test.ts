@@ -33,15 +33,35 @@ test("an answer that arrives after a newer one is dropped, so the panels never g
   const waiting: ((body: object) => void)[] = [];
   vi.stubGlobal("fetch", vi.fn(() => new Promise<Response>((answer) => waiting.push((body) => answer(new Response(JSON.stringify(body)))))));
   const { result } = renderHook(() => useCampState());
-  act(() => result.current.refresh());
-  await waitFor(() => expect(waiting.length).toBe(1));
+  await waitFor(() => expect(waiting.length).toBe(1)); // the page's first load
+  await act(async () => { waiting[0]({ running: [], historyVersion: "v0" }); });
   act(() => result.current.refresh());
   await waitFor(() => expect(waiting.length).toBe(2));
-  // The second request is answered first; the first one's answer turns up after it.
-  await act(async () => { waiting[1]({ running: [{ id: "newer" }], historyVersion: "v2" }); });
+  act(() => result.current.refresh());
+  await waitFor(() => expect(waiting.length).toBe(3));
+  // The later request is answered first; the earlier one's answer turns up after it.
+  await act(async () => { waiting[2]({ running: [{ id: "newer" }], historyVersion: "v2" }); });
   await waitFor(() => expect(result.current.S?.running).toEqual([{ id: "newer" }]));
-  await act(async () => { waiting[0]({ running: [{ id: "older" }], historyVersion: "v1" }); await new Promise((r) => setTimeout(r, 20)); });
+  await act(async () => { waiting[1]({ running: [{ id: "older" }], historyVersion: "v1" }); await new Promise((r) => setTimeout(r, 20)); });
   expect(result.current.S?.running).toEqual([{ id: "newer" }]);
+});
+
+test("the state is asked for as the page opens, and a refresh asked for meanwhile waits for it and is a light one", async () => {
+  const urls: string[] = [];
+  const waiting: ((body: object) => void)[] = [];
+  vi.stubGlobal("fetch", vi.fn((url: string) => { urls.push(url); return new Promise<Response>((answer) => waiting.push((body) => answer(new Response(JSON.stringify(body))))); }));
+  const { result } = renderHook(() => useCampState());
+  await waitFor(() => expect(urls).toHaveLength(1)); // nothing asked it to: not the stream's hello, not a refresh
+  expect(urls[0]).toMatch(/\/api\/state$/);
+  act(() => result.current.refresh()); // (the stream's hello)
+  await new Promise((r) => setTimeout(r, 250));
+  expect(urls).toHaveLength(1); // not a second full load beside the first
+  await act(async () => { waiting[0]({ running: [], history: { projects: [], conversations: [] }, historyVersion: "v1", memory: "m" }); });
+  await waitFor(() => expect(urls).toHaveLength(2));
+  expect(urls[1]).toMatch(/\/api\/state\?full=0&history=v1$/);
+  await act(async () => { waiting[1]({ running: [{ id: "r" }], historyVersion: "v1" }); });
+  await waitFor(() => expect(result.current.S?.running).toEqual([{ id: "r" }]));
+  expect(result.current.S?.memory).toBe("m"); // what the light answer leaves out is kept
 });
 
 test("a reload that fails is flagged as out of date until one works", async () => {

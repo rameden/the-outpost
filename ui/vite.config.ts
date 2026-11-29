@@ -21,15 +21,34 @@ export default defineConfig({
     // camp server itself serves. The script is the page's main one plus a few loaded when first
     // opened (the terminal, Orbit, Settings, the game: see App.tsx); those are fetched by the
     // script itself, as built files that need no key, so the policy allows them as it is.
-    // No module preload: Vite's preload helper would add an inline script.
+    // Module preload without its polyfill (the polyfill is an inline script, which the policy
+    // refuses): the page names the files its main script needs, so the browser fetches them
+    // together instead of finding each one only after reading the last.
     // Two pages: mission control, and the star chart of outposts (`npm start`, src/services/outposts/hub.service.ts).
-    rollupOptions: { input: { index: join(import.meta.dirname, "index.html"), hub: join(import.meta.dirname, "hub.html") } },
+    rollupOptions: {
+      input: { index: join(import.meta.dirname, "index.html"), hub: join(import.meta.dirname, "hub.html") },
+      // The packages get scripts of their own, apart from the page's code. A built file is named
+      // by what's in it and a browser keeps it for good, so a change to the page leaves these
+      // names as they were and only the page's own scripts are fetched again. (Left to itself
+      // the build puts React in with code both pages share, and has the terminal's script name
+      // the main one, so any change renamed them all.)
+      output: {
+        codeSplitting: {
+          groups: [
+            { name: "react", test: /node_modules[\\/](react|react-dom|scheduler)[\\/]/ },
+            { name: "highlight", test: /node_modules[\\/]highlight\.js[\\/]/ },
+            { name: "xterm", test: /node_modules[\\/]@xterm[\\/]/ },
+          ],
+        },
+      },
+    },
     cssCodeSplit: false,
-    modulePreload: false,
+    modulePreload: { polyfill: false },
     assetsInlineLimit: 0,
-    // The main script is about 750 KB (React, highlight.js and the page itself): served from this
-    // machine, and compressed, so that costs little. This keeps Vite from warning on every build.
-    chunkSizeWarningLimit: 800,
+    // The main script is about 600 KB (the page itself: React, highlight.js and xterm are scripts
+    // of their own), 142 KB as it's sent. Vite warns when a script passes this, so the build says
+    // when the page has grown by a tenth.
+    chunkSizeWarningLimit: 650,
   },
   server: {
     host: "127.0.0.1",
