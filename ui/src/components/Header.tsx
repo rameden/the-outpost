@@ -207,6 +207,8 @@ export const Header = memo(function Header({ S, store, conn, stale, refresh, onO
         <h1>{onHome
           ? <button type="button" className="brand-home" title="Today: your brief, and where things stand" onClick={onHome}><MaeLogo name={name} /></button>
           : <MaeLogo name={name} />}</h1>
+        {/* Outpost is still in beta: said once, quietly, beside the logo. */}
+        <span className="beta-tag" title="Outpost is in beta: things may change or break">Beta</span>
       </div>
       <div className="top-right">
         {/* What the camp is doing, then the page's own switches. On a phone the first group scrolls sideways and the second stays put (styles/responsive.css). */}
