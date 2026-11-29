@@ -13,13 +13,15 @@
 // on the page never asks Jira again. A Jira card opens the whole ticket (JiraTicket.tsx), and
 // the cards can be grouped under their epics. Nothing here writes to Jira.
 
-import { useCallback, useEffect, useMemo, useState } from "react";
-import { api, errorText, storeGet, storeSet } from "../services/api.service.ts";
+import { useEffect, useMemo, useState } from "react";
+import { errorText, storeGet, storeSet } from "../services/api.service.ts";
 import { cx, leadName, when } from "../utils/format.ts";
 import { Presence } from "./Presence.tsx";
 import type { CampState, JiraCard, JiraPull, JiraRef, MaeTicket, TicketStatus } from "../types/camp.ts";
 import { STATUS_NAMES, STATUS_ORDER, loadTickets, newTicket, showTicket, updateTicket, useTickets } from "../stores/tickets.store.ts";
 import { Icon } from "./bits.tsx";
+import { useCached } from "../services/cache.service.ts";
+import { Bone, Lines, Skeleton } from "./Skeleton.tsx";
 import { JiraFilter, filterName } from "./JiraFilter.tsx";
 import { JiraTicket, pillOf, type TicketStart } from "./JiraPage.tsx";
 import { MaeMark } from "./MaeLogo.tsx";
@@ -57,16 +59,10 @@ export function TicketsPage({ S, onAttach, refresh, openKey, onOpened, onStart, 
   useEffect(() => { if (!loaded) void loadTickets(); }, [loaded]);
 
   // Ask Jira for what the filter matches: on arriving, when the filter is changed in Settings, and on Refresh.
-  const [pull, setPull] = useState<JiraPull | null>(null);
-  const [jiraError, setJiraError] = useState("");
-  const [busy, setBusy] = useState(false);
+  // What it matched last is kept (under the filter it was for), shown at once and asked for again behind it.
   const filter = S.jira?.filter ?? "";
-  const load = useCallback(async () => {
-    setBusy(true); setJiraError("");
-    try { setPull(await api<JiraPull>("/api/jira/tickets")); } catch (e) { setJiraError(errorText(e)); }
-    setBusy(false);
-  }, []);
-  useEffect(() => { if (jiraOn) void load(); }, [load, filter, jiraOn]);
+  const { data, error: jiraError, refreshing: busy, refetch: load } = useCached<JiraPull>(jiraOn ? "/api/jira/tickets" : null, { key: `/api/jira/tickets#${filter}` });
+  const pull = data ?? null;
 
   const [words, setWords] = useState("");       // narrowing what's on the page
   const [source, setSourceNow] = useState<Source>(() => { const s = storeGet(SOURCE_KEY); return s === "mae" || s === "jira" ? s : ""; });
@@ -239,7 +235,13 @@ export function TicketsPage({ S, onAttach, refresh, openKey, onOpened, onStart, 
         </div>
       )}
 
-      {(!loaded || (jiraShown && !pull && !jiraError)) && <div className="meta">{!loaded ? "Loading the tickets…" : "Asking Jira…"}</div>}
+      {(!loaded || (jiraShown && !pull && !jiraError)) && (
+        <Skeleton label={!loaded ? "Loading the tickets…" : "Asking Jira…"} className="proj-grid jira-grid">
+          {Array.from({ length: 6 }, (_, i) => (
+            <div key={i} className="proj-card jira-card skeleton-card"><Bone w="40%" /><Lines n={2} /><Bone w="30%" /></div>
+          ))}
+        </Skeleton>
+      )}
       {nothing && (
         <div className="hist-empty tickets-empty">
           <b>No tickets yet.</b>

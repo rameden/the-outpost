@@ -7,11 +7,13 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { api, errorText } from "../services/api.service.ts";
+import { invalidate, setCached, useCached } from "../services/cache.service.ts";
 import { cx, date, shortDate, timeOfDay, weekday } from "../utils/format.ts";
 import type { CalendarWeek, WeekCalendars, WeekEvent } from "../types/camp.ts";
 import { Icon } from "./bits.tsx";
 import { Dialog } from "./Dialog.tsx";
 import { usePopover } from "../hooks/usePopover.ts";
+import { Bone, Skeleton } from "./Skeleton.tsx";
 
 const DAY = 86_400_000;
 // Midnight on the Monday of the week `d` is in, by the clock here.
@@ -35,19 +37,18 @@ export function daysOf(e: WeekEvent, days: Date[]): string[] {
 }
 
 // The Calendars menu: tick the calendars the week shows. Each tick is saved at once.
-function CalendarPicker({ onChange }: { onChange: () => void }) {
+function CalendarPicker() {
   const { open, setOpen, box } = usePopover();
-  const [list, setList] = useState<WeekCalendars | null>(null);
-  const [error, setError] = useState("");
-  useEffect(() => {
-    if (!open) return;
-    setError("");
-    api<WeekCalendars>("/api/gcal/calendars").then(setList, (e) => setError(errorText(e)));
-  }, [open]);
+  // The list is kept from the last time the menu was open, and asked for again as it opens.
+  // Each tick's answer is the list as it now is; the weeks kept are read again.
+  const { data, error: readError } = useCached<WeekCalendars>(open ? "/api/gcal/calendars" : null);
+  const [saveError, setSaveError] = useState("");
+  const list = data ?? null;
+  const error = saveError || (list ? "" : readError);
   const save = async (ids: string[] | null) => {
-    setError("");
-    try { setList(await api<WeekCalendars>("/api/gcal/calendars", { ids })); onChange(); }
-    catch (e) { setError(errorText(e)); }
+    setSaveError("");
+    try { setCached("/api/gcal/calendars", await api<WeekCalendars>("/api/gcal/calendars", { ids })); invalidate("/api/gcal/week"); }
+    catch (e) { setSaveError(errorText(e)); }
   };
   const shown = list?.calendars.filter((c) => c.shown).map((c) => c.id) ?? [];
   return (
@@ -56,7 +57,7 @@ function CalendarPicker({ onChange }: { onChange: () => void }) {
       {open && (
         <div className="popover home-week-cals-menu" role="group" aria-label="Calendars the week shows">
           {error && <div className="meta bad" role="alert">{error}</div>}
-          {!list ? !error && <span className="meta">…</span> : <>
+          {!list ? !error && <Skeleton label="Reading your calendars"><Bone w="80%" /><Bone w="65%" /><Bone w="72%" /></Skeleton> : <>
             {list.calendars.map((c) => (
               <label key={c.id} className="home-week-cal">
                 <input type="checkbox" checked={c.shown}
@@ -78,21 +79,14 @@ function CalendarPicker({ onChange }: { onChange: () => void }) {
 
 export function WeekCalendar({ now = new Date() }: { now?: Date }) {
   const [offset, setOffset] = useState(0); // weeks from this one
-  const [week, setWeek] = useState<CalendarWeek | null>(null);
-  const [error, setError] = useState("");
-  const [picks, setPicks] = useState(0); // bumped when the Calendars menu changes, to fetch again
   const [opened, setOpened] = useState<string | null>(null); // the day shown large, by its key
   const today = dayKey(now); // so a new Date each render doesn't fetch again; a new day does
   const start = useMemo(() => addDays(weekStart(new Date(`${today}T00:00:00`)), offset * 7), [today, offset]);
   const days = useMemo(() => Array.from({ length: 7 }, (_, i) => addDays(start, i)), [start]);
 
-  useEffect(() => {
-    let current = true;
-    setError("");
-    api<CalendarWeek>(`/api/gcal/week?from=${encodeURIComponent(start.toISOString())}`)
-      .then((w) => { if (current) setWeek(w); }, (e) => { if (current) { setWeek(null); setError(errorText(e)); } });
-    return () => { current = false; };
-  }, [start, picks]);
+  // Each week is kept once read, so Home shows it at once and asks Google again behind it.
+  const { data, error } = useCached<CalendarWeek>(`/api/gcal/week?from=${encodeURIComponent(start.toISOString())}`);
+  const week = data ?? null;
 
   const byDay = useMemo(() => {
     const m = new Map<string, WeekEvent[]>(days.map((d) => [dayKey(d), []]));
@@ -109,13 +103,15 @@ export function WeekCalendar({ now = new Date() }: { now?: Date }) {
       <div className="home-week-head">
         <div className="section-label">{offset === 0 ? "This week" : offset === 1 ? "Next week" : offset === -1 ? "Last week" : "Week"} · {span}</div>
         <div className="home-week-nav">
-          <CalendarPicker onChange={() => setPicks((n) => n + 1)} />
+          <CalendarPicker />
           <button type="button" className="btn small" aria-label="The week before" onClick={() => setOffset((o) => o - 1)}>‹</button>
           {offset !== 0 && <button type="button" className="btn small" onClick={() => setOffset(0)}>This week</button>}
           <button type="button" className="btn small" aria-label="The week after" onClick={() => setOffset((o) => o + 1)}>›</button>
         </div>
       </div>
-      {error ? <div className="meta bad" role="alert">{error}</div> : (
+      {error && !week ? <div className="meta bad" role="alert">{error}</div> : (
+        <>
+        {error && <div className="meta bad" role="alert">{error} This is the week as it was last read.</div>}
         <ol className="home-week">
           {days.map((d) => {
             const k = dayKey(d), list = byDay.get(k) ?? [];
@@ -126,7 +122,7 @@ export function WeekCalendar({ now = new Date() }: { now?: Date }) {
                   aria-haspopup="dialog" onClick={() => setOpened(k)}>
                   <span>{weekday(d, true)}</span><b>{d.getDate()}</b>
                 </button>
-                {!week ? <span className="meta">…</span> : list.length === 0 ? <span className="meta home-week-free">Free</span> : (
+                {!week ? <Skeleton label={`Reading ${weekday(d)}`}><Bone w="90%" /><Bone w="70%" /></Skeleton> : list.length === 0 ? <span className="meta home-week-free">Free</span> : (
                   <ul className="home-week-events">
                     {list.map((e) => {
                       const label = <>{!e.allDay && <span className="home-week-time">{time(e.start)}</span>}<span className="home-week-title">{e.title}</span></>;
@@ -143,6 +139,7 @@ export function WeekCalendar({ now = new Date() }: { now?: Date }) {
             );
           })}
         </ol>
+        </>
       )}
       {week?.more && <div className="meta">There's more this week than fits here: open Google Calendar for the rest.</div>}
       {opened && <DayDialog day={days.find((d) => dayKey(d) === opened) ?? new Date(`${opened}T00:00:00`)} today={today}
@@ -170,7 +167,7 @@ function DayDialog({ day, today, events, onClose }: { day: Date; today: string; 
         </h2>
         <button type="button" className="btn small" data-autofocus onClick={onClose} aria-label="Close">✕</button>
       </div>
-      {!events ? <span className="meta">…</span> : events.length === 0 ? <p className="meta home-day-free">Nothing on. A free day.</p> : (
+      {!events ? <Skeleton label="Reading the day"><Bone w="85%" h="40px" /><Bone w="70%" h="40px" /></Skeleton> : events.length === 0 ? <p className="meta home-day-free">Nothing on. A free day.</p> : (
         <ul className="home-day-events">
           {events.map((e) => {
             const answer = answerText(e.answer);

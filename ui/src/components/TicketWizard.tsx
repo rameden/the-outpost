@@ -10,6 +10,8 @@
 // ticket's details are its own; starting work on it moves it to In progress.
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Bone, Skeleton } from "./Skeleton.tsx";
+import { cached, setCached } from "../services/cache.service.ts";
 import { api, errorText, storeGet, storeSet } from "../services/api.service.ts";
 import { cx, nameNow, plural } from "../utils/format.ts";
 import { Markdown } from "./Markdown.tsx";
@@ -76,14 +78,14 @@ export function TicketWizard({ S, start, onClose, onStarted }: {
       setBrief(null);
       return;
     }
+    // A Jira ticket read before (opened, or picked here) is used as it was; otherwise it's read now, and kept.
     let gone = false;
+    const url = `/api/jira/ticket?key=${encodeURIComponent(ticket.key)}`;
+    const use = (d: JiraDetail) => { setDetail(d); setCriteria(d.criteria.map((text) => ({ text, on: true }))); setBrief(null); };
+    const kept = cached<JiraDetail>(url);
+    if (kept) { use(kept); return; }
     setDetail(null);
-    api<JiraDetail>(`/api/jira/ticket?key=${encodeURIComponent(ticket.key)}`).then((d) => {
-      if (gone) return;
-      setDetail(d);
-      setCriteria(d.criteria.map((text) => ({ text, on: true })));
-      setBrief(null);
-    }, (e) => { if (!gone) setError(errorText(e)); });
+    api<JiraDetail>(url).then((d) => { setCached(url, d); if (!gone) use(d); }, (e) => { if (!gone) setError(errorText(e)); });
     return () => { gone = true; };
   }, [ticket?.key, !!mine]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -203,7 +205,7 @@ export function TicketWizard({ S, start, onClose, onStarted }: {
                   </button>
                 ))}
                 {jiraOn && <div className="section-label wizard-whose">Jira</div>}
-                {jiraOn && issues === null && !error && <div className="meta">Asking Jira…</div>}
+                {jiraOn && issues === null && !error && <Skeleton label="Asking Jira…"><Bone w="85%" /><Bone w="70%" /><Bone w="78%" /></Skeleton>}
                 {jiraOn && issues?.length === 0 && !error && <div className="meta">{query.trim() ? "No Jira tickets match." : "Your filter matches nothing right now. Type a key or some words."}</div>}
                 {issues?.map((i) => (
                   <button key={i.key} type="button" role="option" aria-selected={ticket?.key === i.key} className={cx("jira-item", ticket?.key === i.key && "on")}
@@ -217,7 +219,7 @@ export function TicketWizard({ S, start, onClose, onStarted }: {
 
           {step === 1 && (
             <section aria-label="The ticket's details">
-              {!detail ? <div className="meta">{error ? "" : "Reading the ticket…"}</div> : (
+              {!detail ? (error ? null : <Skeleton label="Reading the ticket…"><Bone w="55%" /><Bone w="35%" /><Bone w="90%" /><Bone w="80%" /><Bone w="85%" /></Skeleton>) : (
                 <>
                   <div className="meta">{[detail.type, detail.status, detail.priority, mine ? null : detail.assignee ?? "Unassigned"].filter(Boolean).join(" · ")}{detail.epic ? ` · in ${detail.epic.key} ${detail.epic.summary}` : ""}</div>
                   <details className="wizard-desc"><summary>What the ticket says</summary>{detail.description ? <Markdown text={detail.description} /> : <div className="meta">It has no description.</div>}</details>

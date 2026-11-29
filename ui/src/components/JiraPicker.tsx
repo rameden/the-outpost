@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { Bone, Skeleton } from "./Skeleton.tsx";
 import type { JiraRef } from "../types/camp.ts";
 import { Icon } from "./bits.tsx";
 import { useJiraSearch } from "../hooks/useJiraSearch.ts";
@@ -25,7 +26,7 @@ export function JiraPicker({ connected, onPick, onConnect }: { connected: boolea
       {!query.trim() && <div className="menu-label">From your filter</div>}
       <div className="fly-list jira-list" role="listbox" aria-label="Jira tickets">
         {error && <div className="form-error" role="alert">{error}</div>}
-        {issues === null && !error && <div className="menu-tip">Asking Jira…</div>}
+        {issues === null && !error && <Skeleton label="Asking Jira…" className="menu-skeleton"><Bone w="85%" /><Bone w="70%" /><Bone w="78%" /></Skeleton>}
         {issues?.length === 0 && !error && <div className="menu-tip">{query.trim() ? "No tickets match." : "Your filter matches nothing right now. Type a key or some words."}</div>}
         {issues?.map((i) => (
           <button key={i.key} type="button" role="option" aria-selected="false" className="jira-item" title={`Attach ${i.key} to your message`} onClick={() => onPick(i)}>

@@ -3,8 +3,8 @@
 //
 // Epics: an epic opens like any ticket, listing the tickets in it.
 
-import { useEffect, useState } from "react";
-import { api, errorText } from "../services/api.service.ts";
+import { useCached } from "../services/cache.service.ts";
+import { Bone, Lines, Skeleton } from "./Skeleton.tsx";
 import { when } from "../utils/format.ts";
 import { Markdown } from "./Markdown.tsx";
 import type { CampState, JiraCard, JiraDetail, JiraRef } from "../types/camp.ts";
@@ -39,14 +39,10 @@ export const ticketBranch = (key: string, summary: string) =>
 export function JiraTicket({ id, summary, onClose, onAttach, onOpen, onStart }: {
   id: string; summary: string; S?: CampState; onClose: () => void; onAttach?: (issue: JiraRef) => void; onOpen: (key: string) => void; onStart?: (start: TicketStart) => void;
 }) {
-  const [t, setT] = useState<JiraDetail | null>(null);
-  const [error, setError] = useState("");
-  // Jira is asked once per ticket.
-  useEffect(() => {
-    let gone = false;
-    api<JiraDetail>(`/api/jira/ticket?key=${encodeURIComponent(id)}`).then((d) => { if (!gone) setT(d); }, (e) => { if (!gone) setError(errorText(e)); });
-    return () => { gone = true; };
-  }, [id]);
+  // A ticket opened before shows as it was at once, and Jira is asked again behind it.
+  const { data, error: readError } = useCached<JiraDetail>(`/api/jira/ticket?key=${encodeURIComponent(id)}`);
+  const t = data ?? null;
+  const error = t ? "" : readError;
   const facts: [string, string | null | undefined][] = t ? [["Status", t.status], ["Type", t.type], ["Priority", t.priority], ["Assignee", t.assignee ?? "Unassigned"], ["Reporter", t.reporter],
     ["Project", t.project], ["Changed", t.updated ? when(t.updated) : null]] : [];
   return (
@@ -58,7 +54,9 @@ export function JiraTicket({ id, summary, onClose, onAttach, onOpen, onStart }: 
           <button type="button" className="hist-icon" aria-label="Close the ticket" title="Close (Esc)" onClick={onClose}>×</button>
         </header>
         <div className="file-body jira-body">
-          {error ? <div className="form-error" role="alert">{error}</div> : !t ? <div className="ft-note">Asking Jira…</div> : (
+          {error ? <div className="form-error" role="alert">{error}</div> : !t ? (
+            <Skeleton label="Asking Jira…"><Bone className="bone-facts" /><Bone w="25%" h="1.1em" /><Lines n={4} /><Bone w="30%" h="1.1em" /><Lines n={2} /></Skeleton>
+          ) : (
             <>
               <dl className="jira-facts">{facts.filter(([, v]) => v).map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>
               {t.labels.length > 0 && <div className="jira-labels">{t.labels.map((l) => <span key={l} className="jira-label">{l}</span>)}</div>}

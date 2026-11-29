@@ -22,7 +22,7 @@
 // (settings/StatsPage.tsx: Stats; settings/DrivePage.tsx: What Mae does unasked). Nothing here starts by itself: a button brings feedback to the crew,
 // resumes a run, or opens the ticket kickoff, and what follows waits for your OK like any other work.
 
-import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { api, errorText } from "../services/api.service.ts";
 import { examples } from "../feed/Feed.tsx";
 import { briefFrom, clock, cx, date, money, plural, weekday, when } from "../utils/format.ts";
@@ -40,6 +40,8 @@ import { Confirm } from "./Confirm.tsx";
 import { HomeSky, type HomeSkyHandle } from "./HomeSky.tsx";
 import { NightCard } from "./NightCard.tsx";
 import { WeekCalendar } from "./WeekCalendar.tsx";
+import { useCached } from "../services/cache.service.ts";
+import { Bone, Skeleton } from "./Skeleton.tsx";
 
 import { ACT } from "../utils/inbox.ts";
 import { quietFor } from "../../../src/shared/ticketstate.ts";
@@ -130,7 +132,6 @@ export function Home({ S, setView, onStartTicket, onOpenNote, onOpenMemory, refr
   onOpenSettings?: (s: SettingsSection) => void;
   onExample?: (text: string) => void; // a request to try, put in the message box
 }) {
-  const [home, setHome] = useState<HomePage | null>(null);
   const [day, setDay] = useState<string | null>(null);     // an earlier day's brief, picked from the list
   const [earlier, setEarlier] = useState<Brief | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
@@ -138,8 +139,11 @@ export function Home({ S, setView, onStartTicket, onOpenNote, onOpenMemory, refr
   const sky = useRef<HomeSkyHandle>(null); // the stars drift as the page scrolls
   // Read again when the record moves: a run ends, a conversation appears, a suggestion is settled.
   const stamp = `${S.history.conversations.length}|${S.history.conversations[0]?.updated ?? ""}|${S.memoryProposals?.length ?? 0}|${S.triggers?.length ?? 0}`;
-  const load = useCallback(() => api<HomePage>("/api/home").then(setHome, (e) => setNote(errorText(e))), []);
+  // What Home said last is kept, so it shows at once; it's asked for again on arriving and as the record moves.
+  const { data, error: homeError, refetch: load } = useCached<HomePage>("/api/home");
+  const home = data ?? null;
   useEffect(() => { void load(); }, [load, stamp]);
+  useEffect(() => { if (homeError) setNote(homeError); }, [homeError]);
   useEffect(() => {
     if (!day) return setEarlier(null);
     let current = true;
@@ -270,6 +274,12 @@ export function Home({ S, setView, onStartTicket, onOpenNote, onOpenMemory, refr
       </header>
       {note && <div className="meta bad" role="alert">{note}</div>}
       {!day && <RunsOn S={S} refresh={refresh} onOpenSettings={onOpenSettings} />}
+
+      {!home && !note && (
+        <Skeleton label="Reading where things stand" className="home-skeleton">
+          <Bone w="18%" /><Bone className="bone-card" /><Bone w="22%" /><Bone className="bone-card" />
+        </Skeleton>
+      )}
 
       {/* Your week, when Google Calendar is linked and Google still takes the sign-in. */}
       {!day && S.gcal?.connected && !S.gcal.broken && <WeekCalendar now={now} />}
