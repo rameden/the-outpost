@@ -1,0 +1,98 @@
+// Settings → Approvals: the approval level, the allow-lists, and what another machine may change.
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import type { CampState } from "../types/camp.ts";
+import { Settings } from "./Settings.tsx";
+import { ConfirmHost } from "../components/Confirm.tsx";
+import { camp, posts, show, stubPosts } from "./settings.fixtures.tsx";
+
+beforeEach(stubPosts);
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
+
+test("the approval level, the allow-list, and removing an always-allowed command", async () => {
+  const { refresh } = show("approvals");
+  expect((screen.getByRole("radio", { name: /Allow safe commands/ }) as HTMLInputElement).checked).toBe(true);
+  await act(async () => { fireEvent.click(screen.getByRole("radio", { name: /Ask every time/ })); });
+  fireEvent.change(screen.getByLabelText("Allowed command prefixes"), { target: { value: "npm run build\npytest" } });
+  await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Save allowed command prefixes" })); });
+  await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Remove" })); });
+  expect(posts).toEqual([
+    { path: "/api/approvals", body: { level: "ask" } },
+    { path: "/api/shell", body: { allow: ["npm run build", "pytest"] } },
+    { path: "/api/shell", body: { exact: [] } },
+  ]);
+  expect(refresh).toHaveBeenCalledTimes(3);
+});
+
+test("always-allowed commands fold to a count, can be searched, and are all removed only once you confirm", async () => {
+  const exact = ["npm test -- --watch=false", "cd /repo && pnpm exec jest one.test.ts 2>&1 | tail -30", "pnpm lint"];
+  const refresh = vi.fn();
+  render(<><Settings S={camp({ exact })} section="approvals" setSection={() => {}} refresh={refresh} onAttachLink={() => {}} onClose={() => {}} /><ConfirmHost /></>);
+  const fold = screen.getByText("3 commands").closest("details")!;
+  expect(fold.open).toBe(false);
+  fireEvent.change(screen.getByLabelText("Search always-allowed commands"), { target: { value: "PNPM" } });
+  expect(within(fold).getByText("2 of 3 match")).toBeTruthy();
+  expect(within(fold).queryByText("npm test -- --watch=false")).toBeNull();
+  expect(within(fold).getAllByRole("button", { name: "Remove" })).toHaveLength(2);
+
+  await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Remove all" })); });
+  expect(posts).toEqual([]); // asked first: nothing is removed yet
+  const sure = screen.getByRole("alertdialog");
+  expect(within(sure).getByText("Remove all 3 always-allowed commands?")).toBeTruthy();
+  await act(async () => { fireEvent.click(within(sure).getByRole("button", { name: "Remove all" })); });
+  expect(posts).toEqual([{ path: "/api/shell", body: { exact: [] } }]);
+});
+
+test("the sandbox level is off where the sandbox isn't available", () => {
+  const S = { ...camp(), sandbox: { on: false, available: false } } as CampState;
+  show("approvals", S);
+  expect((screen.getByRole("radio", { name: /Sandbox the rest/ }) as HTMLInputElement).disabled).toBe(true);
+});
+
+test("god mode is a level of its own, there with or without a sandbox", async () => {
+  const S = { ...camp(), sandbox: { on: false, available: false } } as CampState;
+  show("approvals", S);
+  const god = screen.getByRole("radio", { name: /God mode/ }) as HTMLInputElement;
+  expect(god.disabled).toBe(false);
+  await act(async () => { fireEvent.click(god); });
+  expect(posts).toEqual([{ path: "/api/approvals", body: { level: "god" } }]);
+});
+
+test("from another machine: what would loosen approvals says it's changed on the camp's own machine; stricter still saves", async () => {
+  const S = { ...camp({ deny: ["git push*"], allow: ["npm run build"], exact: [] }), here: false } as CampState;
+  show("approvals", S);
+  expect(screen.getByText(/You're on another machine/)).toBeTruthy();
+  // The level goes down, not up.
+  expect((screen.getByRole("radio", { name: /Ask every time/ }) as HTMLInputElement).disabled).toBe(false);
+  for (const up of [/Sandbox the rest/, /God mode/]) expect((screen.getByRole("radio", { name: up }) as HTMLInputElement).disabled).toBe(true);
+  expect(screen.getAllByText("Raised only on the camp's own machine.").length).toBe(2);
+  // The reviewer and editing the camp's own code are off, and can't be turned on from here.
+  const switches = screen.getAllByRole("checkbox") as HTMLInputElement[];
+  expect(switches.filter((b) => b.disabled).length).toBe(2);
+  expect(screen.getAllByText("Turned on only on the camp's own machine.").length).toBe(2);
+  // A new allowed prefix isn't saved from here, and says why; taking one out is.
+  const allow = screen.getByLabelText("Allowed command prefixes");
+  const saveAllow = screen.getByRole("button", { name: "Save allowed command prefixes" }) as HTMLButtonElement;
+  fireEvent.change(allow, { target: { value: "npm run build\npytest" } });
+  expect(saveAllow.disabled).toBe(true);
+  expect(screen.getByText(/Lines are added only on the camp's own machine/)).toBeTruthy();
+  fireEvent.change(allow, { target: { value: "" } });
+  expect(saveAllow.disabled).toBe(false);
+  await act(async () => { fireEvent.click(saveAllow); });
+  // "Never run" the other way round: a line more is saved, a line gone isn't.
+  const deny = screen.getByLabelText("Commands that never run");
+  const saveDeny = screen.getByRole("button", { name: "Save commands that never run" }) as HTMLButtonElement;
+  fireEvent.change(deny, { target: { value: "" } });
+  expect(saveDeny.disabled).toBe(true);
+  expect(screen.getByText(/Lines are changed or taken out only on the camp's own machine/)).toBeTruthy();
+  fireEvent.change(deny, { target: { value: "git push*\nrm -rf *" } });
+  await act(async () => { fireEvent.click(saveDeny); });
+  expect(posts).toEqual([{ path: "/api/shell", body: { allow: [""] } }, { path: "/api/shell", body: { deny: ["git push*", "rm -rf *"] } }]);
+});
+
+test("on the camp's own machine nothing on Approvals is held back", () => {
+  show("approvals", { ...camp(), here: true } as CampState);
+  expect(screen.queryByText(/You're on another machine/)).toBeNull();
+  expect((screen.getByRole("radio", { name: /God mode/ }) as HTMLInputElement).disabled).toBe(false);
+  expect((screen.getAllByRole("checkbox") as HTMLInputElement[]).some((b) => b.disabled)).toBe(false);
+});

@@ -4,7 +4,7 @@ import { act, cleanup, fireEvent, render, screen, within } from "@testing-librar
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { Opener, expectTabWraps } from "../components/modalkit.tsx";
+import { Opener, expectTabWraps } from "../components/modal.fixtures.tsx";
 import { createFeedStore } from "../feed/store.ts";
 import { setCrewColors } from "../utils/format.ts";
 import type { CampEvent, CampState } from "../types/camp.ts";

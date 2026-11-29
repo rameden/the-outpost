@@ -1,0 +1,81 @@
+// Settings → Devices & uploads: signing in another browser, and the files you've attached.
+import { useCallback, useEffect, useState } from "react";
+import { api, errorText } from "../services/api.service.ts";
+import { w } from "../utils/words.ts";
+import type { CampState } from "../types/camp.ts";
+import { Confirm } from "../components/Confirm.tsx";
+import { tryIt } from "../components/StatusLine.tsx";
+import { Row } from "./Row.tsx";
+
+// The files you've attached, and clearing out the ones nothing uses any more. Nothing is deleted
+// unless you press the button (which says what will go) or pick a number of days here.
+type UploadsUsage = { files: number; bytes: number; clearable: { batches: number; files: number; bytes: number } };
+const mb = (bytes: number) => (bytes < 1024 * 1024 ? `${Math.max(bytes ? 1 : 0, Math.round(bytes / 1024))} KB` : `${(bytes / 1024 / 1024).toFixed(1)} MB`);
+export function Uploads({ S, refresh }: { S: CampState; refresh: () => void }) {
+  const [u, setU] = useState<UploadsUsage | null>(null);
+  const [asking, setAsking] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [said, setSaid] = useState("");
+  const load = useCallback(() => { api<UploadsUsage>("/api/uploads/usage").then((r) => setU(r?.clearable ? r : null)).catch(() => setU(null)); }, []);
+  useEffect(load, [load]);
+  const keep = S.settings.uploadKeepDays;
+  const clear = async () => {
+    setBusy(true);
+    try {
+      const r = await api<{ cleared: { files: number; bytes: number } }>("/api/uploads/clear", {});
+      setSaid(r.cleared.files ? `Deleted ${r.cleared.files} ${r.cleared.files === 1 ? "file" : "files"} (${mb(r.cleared.bytes)}).` : "There was nothing to delete.");
+    } catch (e) { setSaid(errorText(e)); }
+    setBusy(false); setAsking(false); load();
+  };
+  const n = u?.clearable.files ?? 0;
+  return (
+    <>
+      <Row label="Uploads" wide help={<>Files you attach are kept in <code>camp/uploads</code>{u ? <>: {u.files} {u.files === 1 ? "file" : "files"}, {mb(u.bytes)}</> : null}. One is only ever deleted when it's at least a day old and nothing uses it any more: no conversation in your history, no project's pinned reference, no wiki page. Deleting is for good.</>}>
+        <select aria-label="Delete unused uploads automatically" value={keep ?? ""} onChange={(ev) => tryIt(() => api("/api/uploads/keep", { days: ev.target.value ? Number(ev.target.value) : null }), refresh)}>
+          <option value="">Keep them all</option>
+          <option value="30">Delete unused ones after 30 days</option>
+          <option value="90">Delete unused ones after 90 days</option>
+          <option value="365">Delete unused ones after a year</option>
+          {keep && ![30, 90, 365].includes(keep) && <option value={keep}>Delete unused ones after {keep} days</option>}
+        </select>{" "}
+        <button type="button" className="btn small" disabled={!n || busy} onClick={() => { setSaid(""); setAsking(true); }}>{n ? `Delete ${n} unused now…` : "Nothing unused to delete"}</button>
+        {said && <span className="meta" role="status"> {said}</span>}
+      </Row>
+      {asking && u && (
+        <Confirm title="Delete unused uploads?" action={`Delete ${n} ${n === 1 ? "file" : "files"}`} danger busy={busy} onConfirm={clear} onCancel={() => setAsking(false)}>
+          <p>{n} {n === 1 ? "file" : "files"} ({mb(u.clearable.bytes)}) that no conversation in your history, pinned reference or wiki page uses any more, each at least a day old.</p>
+          <p>They're deleted from <code>camp/uploads</code> for good: there's no bin to get them back from.</p>
+        </Confirm>
+      )}
+    </>
+  );
+}
+
+// Signing in another browser: a one-time link, made here by a browser that's already in. And,
+// when the camp is in LAN mode, where your other machines reach it.
+export function OtherDevices({ S }: { S: CampState }) {
+  const [link, setLink] = useState("");
+  const [note, setNote] = useState("");
+  const lan = S.settings.lan;
+  const make = async () => {
+    setNote("");
+    try {
+      const r = await api<{ link: string; minutes: number }>("/api/login/link", {});
+      setLink(r.link);
+      setNote(`Good once, for ${r.minutes} minutes.`);
+    } catch (e) { setLink(""); setNote(errorText(e)); }
+  };
+  const copy = async () => {
+    try { await navigator.clipboard.writeText(link); setNote("Copied."); }
+    catch { setNote(`Select the link and copy it (this browser only copies for you over HTTPS or on the ${w("camp")}'s own machine).`); }
+  };
+  return (
+    <Row label="Other devices" wide help={lan
+      ? <>Your other machines on this network reach the {w("camp")} at {lan.length ? lan.map((a, i) => <span key={a}>{i ? ", " : ""}<code>{a}</code></span>) : "this machine's network address (it has none just now)"}. It's plain HTTP, for a home network you trust. The terminal pane only opens on the {w("camp")}'s own machine.</>
+      : <>Only this machine can reach the {w("camp")}. To use it from your other machines at home, start it with <code>CAMP_LAN=1</code> (see the README). A sign-in link is also how a second browser on this machine gets in.</>}>
+      <button type="button" className="btn small" onClick={make}>Make a sign-in link</button>
+      {link && <> <input className="signin-link" aria-label="Sign-in link" readOnly value={link} onFocus={(ev) => ev.currentTarget.select()} /> <button type="button" className="btn small" onClick={copy}>Copy</button></>}
+      {note && <span className="meta" role="status"> {note}</span>}
+    </Row>
+  );
+}

@@ -1,7 +1,7 @@
 /* ---------- Today: the page the camp opens on (components/Home.tsx) ----------
    A greeting and a few sentences on where things stand, then the brief as plain rows (a title,
    where it stands, its one next step). The week in numbers and the switches for what the camp
-   does unasked are pages of Settings (settings/DrivePage.tsx), styled here too. The numbers
+   does unasked are pages of Settings (settings/StatsPage.tsx, settings/DrivePage.tsx), styled here too. The numbers
    follow the chart rules the rest of the page keeps: figures wear text ink, one hue carries
    magnitude, a bar is thin, square at the baseline and rounded at the end that says how much. */
 .proj-page.home { gap: 28px; }

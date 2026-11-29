@@ -1,0 +1,18 @@
+// Where the next request works, as a choice per folder: what's kept, and what goes with the message.
+import { expect, test } from "vitest";
+import { chosenWorkspaces, leftOut, outsideChoice, outsidePick, usedIn } from "./workIn.ts";
+
+test("outside a project nothing is used until it's picked: what's kept, what's sent, and what the picker is shown", () => {
+  // A pick there: the linked checkout is asked for by name, and "don't use it" is no pick at all.
+  expect([outsidePick(""), outsidePick("none"), outsidePick("new"), outsidePick("/code/web-camp/w1")]).toEqual(["use", "", "new", "/code/web-camp/w1"]);
+  // What goes with the message: the folders to use as they are, apart from the ones that get a worktree.
+  const picks = { web: "use", api: "new", notes: "use" };
+  expect(usedIn(picks)).toEqual(["web", "notes"]);
+  expect(chosenWorkspaces(picks)).toEqual({ api: { mode: "new" } });
+  expect(leftOut(picks)).toBeUndefined();
+  expect(usedIn({ api: "new" })).toBeUndefined();
+  // What the picker shows: everything else is "not used", and a folder attached to the message counts as used.
+  expect(outsideChoice(picks, ["web", "api", "docs", "notes", "specs"], [])).toEqual({ api: "new", docs: "none", specs: "none" });
+  expect(outsideChoice({}, ["web", "docs"], ["docs"])).toEqual({ web: "none" });
+  expect(outsideChoice({}, ["web", "docs"], [])).toEqual({ web: "none", docs: "none" });
+});

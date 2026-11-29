@@ -8,7 +8,7 @@ import { createFeedStore } from "../feed/store.ts";
 import type { CampEvent, CampState, History as HistoryData } from "../types/camp.ts";
 import { History, HistoryRail } from "./History.tsx";
 import { ProjectDialog } from "./ProjectDialog.tsx";
-import { ProjectPage } from "./Projects.tsx";
+import { ProjectPage } from "./ProjectPage.tsx";
 import { setCrewColors } from "../utils/format.ts";
 
 const conv = (id: string, title: string, project: string, more: object = {}) =>

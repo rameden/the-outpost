@@ -5,7 +5,7 @@
 
 import { useEffect, useState } from "react";
 import { api, errorText } from "../services/api.service.ts";
-import { kTok, money, plural, shortModel, when } from "../utils/format.ts";
+import { plural } from "../utils/format.ts";
 import type { CampState } from "../types/camp.ts";
 import { w } from "../utils/words.ts";
 import { Icon } from "./bits.tsx";
@@ -122,58 +122,5 @@ export function LearningSettings({ S, refresh }: { S: CampState; refresh: () => 
         </div>
       </div>
     </div>
-  );
-}
-
-// Skills in Records: the ones the crew wrote, with where each stands, under the proposals.
-export function CrewSkills({ S, refresh }: { S: CampState; refresh: () => void }) {
-  const theirs = (S.installedSkills ?? []).filter((s) => s.createdBy);
-  if (!theirs.length && !(S.archivedSkills ?? []).length) return null;
-  return (
-    <>
-      {theirs.length > 0 && (
-        <div className="wiki-group" style={{ marginTop: 22 }}>
-          <h4>Written by the {w("crew")}</h4>
-          <p>Skills you approved. One that goes unused is marked stale and later archived, unless you pin it.</p>
-          <ul className="list">
-            {theirs.map((s) => (
-              <li key={s.path} className="card">
-                <div className="card-top"><span className="who"><Icon name="bolt" /> {s.owner}/{s.name}</span></div>
-                <div className="meta">{s.description || "No description."}</div>
-                <SkillStanding skill={s} refresh={refresh} />
-              </li>
-            ))}
-          </ul>
-        </div>
-      )}
-      <ArchivedSkills S={S} refresh={refresh} />
-    </>
-  );
-}
-
-// Usage: what the learning reviews cost, apart from the runs they looked at.
-export function ReviewSpend({ S }: { S: CampState }) {
-  const r = S.spend.reviews;
-  const list = S.reviews ?? [];
-  if (!r?.count) return null;
-  return (
-    <details className="review-spend">
-      <summary>Learning reviews: <b>{money(r.today)}</b> today, <b>{money(r.week)}</b> in the last 7 days, <b>{money(r.total)}</b> in all ({r.count} {plural(r.count, "review")}). Counted in the totals above.</summary>
-      <ul className="list">
-        {list.map((e, i) => {
-          const total = e.usage.input + e.usage.cacheRead + e.usage.cacheWrite;
-          const cached = total ? Math.round((100 * e.usage.cacheRead) / total) : 0;
-          const put = e.memory + e.skills;
-          return (
-            <li key={`${e.time}-${i}`} className="card">
-              <div className="card-top"><span className="who">{S.characters.find((c) => c.id === e.agent)?.emoji ?? "🔎"} Review of {S.characters.find((c) => c.id === e.agent)?.name ?? e.agent}'s run</span>
-                <span className={e.error ? "pill bad" : "pill"}>{e.error ? "failed" : put ? `${put} proposed` : "nothing to save"}</span><time>{when(e.time)}</time></div>
-              <div className="meta"><b>{money(e.costUsd)}{e.runtime === "claude-code" ? " est." : ""}</b> · {e.turns} {plural(e.turns, "turn")} · {kTok(total)} in ({cached}% cached) · {kTok(e.usage.output)} out · {shortModel(e.model)}</div>
-              {e.error && <div className="meta">{e.error}</div>}
-            </li>
-          );
-        })}
-      </ul>
-    </details>
   );
 }

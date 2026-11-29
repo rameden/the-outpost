@@ -1,0 +1,60 @@
+// Settings → General: the outpost's name and what it's for, what runs the crew, and today's cost in the status menu.
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import type { CampState } from "../types/camp.ts";
+import { Header } from "../components/Header.tsx";
+import { createFeedStore } from "../feed/store.ts";
+import { camp, posts, show, stubPosts } from "./settings.fixtures.tsx";
+
+beforeEach(stubPosts);
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
+
+test("General keeps runtime selection while Anthropic key management lives in Models", () => {
+  show("general", { ...camp(), anthropic: { connected: true, saved: true, environment: false, from: "camp" } });
+  expect(screen.getByRole("radiogroup", { name: "Runtime" })).toBeTruthy();
+  expect(screen.queryByLabelText("Anthropic API key")).toBeNull();
+  expect(screen.queryByRole("button", { name: "Remove key" })).toBeNull();
+});
+
+test("today's cost can be taken out of the top bar's status menu, at once, and stays out in this browser", () => {
+  localStorage.clear();
+  const S = { ...camp(), spend: { today: 1.5 } } as unknown as CampState;
+  render(<Header S={S} store={createFeedStore()} conn="live" refresh={() => {}} />);
+  show("general", S);
+  // The spend is in the menu under the status chip; a click elsewhere (on the setting) shuts it, so it's opened each time.
+  const spend = () => { fireEvent.click(screen.getByRole("button", { name: /^Idle/ })); const there = screen.queryByText("$1.50 today"); fireEvent.click(screen.getByRole("button", { name: /^Idle/ })); return there; };
+  expect(spend()).toBeTruthy();
+
+  fireEvent.click(screen.getByRole("checkbox", { name: /Shown/ }));
+  expect(spend()).toBeNull();
+  expect(screen.getByRole("checkbox", { name: /Hidden/ })).toHaveProperty("checked", false);
+  expect(localStorage.getItem("camp-show-cost")).toBe("0");
+
+  fireEvent.click(screen.getByRole("checkbox", { name: /Hidden/ }));
+  expect(spend()).toBeTruthy();
+  localStorage.clear();
+});
+
+test("General renames the outpost: the name is first on the page, and Save sends it to the camp", async () => {
+  show("general");
+  const input = screen.getByRole("textbox", { name: "Outpost name" });
+  expect(input.closest(".set-row")!.previousElementSibling).toBeNull();
+  expect((input as HTMLInputElement).value).toBe("Home");
+  const save = within(input.closest("form")!).getByRole("button", { name: "Save" });
+  expect((save as HTMLButtonElement).disabled).toBe(true); // nothing changed yet
+  fireEvent.change(input, { target: { value: "Work" } });
+  await act(async () => { fireEvent.click(save); });
+  expect(posts).toContainEqual({ path: "/api/outpost/name", body: { name: "Work" } });
+  expect(screen.getAllByRole("status").map((s) => s.textContent).join(" ")).toMatch(/Saved/);
+});
+
+test("General says what the outpost is for, right under its name, and Save sends it to the camp", async () => {
+  show("general");
+  const box = screen.getByRole("textbox", { name: "What this outpost is for" });
+  expect(box.closest(".set-row")!.previousElementSibling?.contains(screen.getByRole("textbox", { name: "Outpost name" }))).toBe(true);
+  const save = within(box.closest("form")!).getByRole("button", { name: "Save" });
+  expect((save as HTMLButtonElement).disabled).toBe(true);
+  fireEvent.change(box, { target: { value: "The payments team at Acme." } });
+  await act(async () => { fireEvent.click(save); });
+  expect(posts).toContainEqual({ path: "/api/outpost/description", body: { description: "The payments team at Acme." } });
+});

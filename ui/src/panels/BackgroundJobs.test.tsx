@@ -1,7 +1,7 @@
 // The Scheduled jobs page's line on the background watcher: on, or how to turn it on.
 import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
-import { BackgroundJobs } from "./Records.tsx";
+import { BackgroundJobs } from "./BackgroundJobs.tsx";
 
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 

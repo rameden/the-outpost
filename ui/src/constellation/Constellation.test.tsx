@@ -5,7 +5,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import { useState } from "react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { ConfirmHost } from "../components/Confirm.tsx";
-import { Opener, expectTabWraps } from "../components/modalkit.tsx";
+import { Opener, expectTabWraps } from "../components/modal.fixtures.tsx";
 import type { GraphNode, MemoryGraph, Why } from "../types/camp.ts";
 import { Constellation, labelAngle, placeClass, placeSays } from "./Constellation.tsx";
 import { BULB, CLEFT, fibre } from "./Synapse.tsx";
