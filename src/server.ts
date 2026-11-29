@@ -27,13 +27,10 @@ import { closeConnectors } from "./services/integrations/mcp.service.js";
 import { rl } from "./tools/tools.tool.js";
 import { CREW, findCrew, mentionedCrew, activePack } from "./services/crew/crew.service.js";
 import { say, w as word, withPack } from "./services/crew/words.service.js"; // "word": w is what a piece of queued work is called here
-import { loadJobs, saveJobs, approveScript, saveJobByHand } from "./services/jobs/jobs.service.js";
-import { isPaused, pause, pauseState, resume } from "./stores/pause.store.js";
+import { pause, pauseState, resume } from "./stores/pause.store.js";
 import { clearGoal, goalFor, resumeGoal, setGoal } from "./services/run/goals.service.js";
-import { cleanTrigger, loadTriggers, saveTriggers, setTriggerEnabled } from "./services/jobs/triggers.service.js";
 import { startPrWatch } from "./services/projects/pulls.service.js";
 import { noteAsked } from "./services/jobs/nightshift.service.js";
-import { runJob, inboxUnread, markInboxSeen } from "./services/jobs/scheduler.service.js";
 import { feedEventsOf, feedSince } from "./stores/feed.store.js";
 import { addressOf } from "./services/outposts/access.service.js";
 import { resumeNow } from "./stores/limits.store.js";
@@ -56,14 +53,14 @@ import { gatewayHost } from "./services/integrations/gateway-host.service.js";
 import { uiPage, uiAsset, uiCsp, uiNotBuilt, splashPage, SPLASH_CSP, ASSET_CACHE, isAppPath } from "./services/outposts/ui-files.service.js";
 import { OUTPOST, withOutpost } from "./config/outpost.js";
 import { SIGN_IN_LINK_ENV, printsSignInLink } from "./services/outposts/signin-print.service.js";
-import { isMae, sh, watcherStatus } from "./services/jobs/watcher.service.js";
+import { isMae, sh } from "./services/jobs/watcher.service.js";
 import { startReleaseNotes } from "./services/outposts/releases.service.js";
 import { newSignInCode, takeSignInCode } from "./services/outposts/signin.service.js";
 import { BOOT_ID, state } from "./services/outposts/campstate.service.js";
 import { addStream, dropStream, endStreams, recentEvents, startLiveFeed } from "./services/run/livefeed.service.js";
-import { aboutWork, afterResume, closeQueue, drain, endOf, enqueue, followResumed, inFlight, keepQueue, kickGoal, markPlanStarted, planStarted, queuedJob, queuedWork, restoreQueue, runningWork, sentWork, stopWork, threadBusy } from "./services/run/queue.service.js";
+import { aboutWork, afterResume, closeQueue, drain, endOf, enqueue, followResumed, inFlight, keepQueue, kickGoal, markPlanStarted, planStarted, queuedWork, restoreQueue, runningWork, sentWork, stopWork, threadBusy } from "./services/run/queue.service.js";
 import { notePaused, startFeedTrim, startJobTick, startPullRefresh, startUnasked, startUploadTidy } from "./services/jobs/ticks.service.js";
-import { pollTriggers, startTriggerPolls } from "./services/jobs/trigger-work.service.js";
+import { startTriggerPolls } from "./services/jobs/trigger-work.service.js";
 import { learnYourName } from "./services/reports/home.service.js";
 import { router, type Ctx } from "./routes/router.js";
 import { ROUTES } from "./routes/table.js";
@@ -209,9 +206,6 @@ const server = http.createServer(async (req, res) => {
     // Every run still to rate, newest first: the Rate page's waterfall (feedback.service.ts).
     if (req.method === "GET" && url.pathname === "/api/unrated") return send(res, 200, { runs: unratedList() });
 
-    // Does this outpost run its jobs while it's closed (a background watcher, watcher.service.ts)? Looks, changes nothing.
-    if (req.method === "GET" && url.pathname === "/api/jobs/background") return send(res, 200, watcherStatus(OUTPOST.name));
-
     if (req.method !== "POST") return send(res, 404, { error: "Not found" });
     if (route?.handler && route.raw) return void await route.handler(ctx);
     if (route?.handler && route.bodyLimit !== undefined) { ctx.body = await readJson(req, route.bodyLimit); return void await route.handler(ctx); }
@@ -235,12 +229,6 @@ const server = http.createServer(async (req, res) => {
 
     const body = await readJson(req);
     if (route?.handler) { ctx.body = body; return void await route.handler(ctx); }
-
-    // { heading } or { all: true }: mark inbox entries as read, so they stop counting on the badge.
-    if (url.pathname === "/api/inbox/seen") {
-      const ok = markInboxSeen({ heading: typeof body.heading === "string" ? body.heading : undefined, all: body.all === true });
-      return send(res, ok ? 200 : 404, ok ? { ok, unread: inboxUnread() } : { error: "No such entry in the inbox." });
-    }
 
     if (url.pathname === "/api/send") {
       noteAsked(); // the night shift waits until you've been quiet a while
@@ -517,56 +505,6 @@ const server = http.createServer(async (req, res) => {
       if (planStarted(ask)) return send(res, 409, { error: "That plan has already been started." });
       if (!setPlanAside(ask)) return send(res, 404, { error: "That plan isn't waiting to start any more." });
       emit({ type: "plan_aside", ask });
-      return send(res, 200, { ok: true });
-    }
-
-    // Triggers ({ action: "add", trigger } | { action: "enable" | "disable" | "delete" | "check", name }).
-    if (url.pathname === "/api/triggers") {
-      const action = String(body.action ?? "");
-      if (action === "add") {
-        const t = cleanTrigger(body.trigger);
-        if ("error" in t) return send(res, 400, t);
-        const list = loadTriggers();
-        if (list.some((x) => x.name === t.name)) return send(res, 409, { error: `There's already a trigger named ${t.name}.` });
-        saveTriggers([...list, t]);
-        void pollTriggers(); // its first look: notes what's already there
-        return send(res, 200, { ok: true });
-      }
-      const name = String(body.name ?? "");
-      if (!loadTriggers().some((t) => t.name === name)) return send(res, 404, { error: `No trigger named ${name}.` });
-      if (action === "enable" || action === "disable") setTriggerEnabled(name, action === "enable");
-      else if (action === "delete") saveTriggers(loadTriggers().filter((t) => t.name !== name));
-      else if (action === "check") await pollTriggers();
-      else return send(res, 400, { error: "Unknown action." });
-      return send(res, 200, { ok: true });
-    }
-
-    if (url.pathname === "/api/jobs") {
-      const { name, action } = body;
-      // { action: "save", job: { name, schedule, timezone?, task, script?, noAgent?, skipExit?, contextFrom?, watch? } }:
-      // a new job, or an edit of one. It's you saving it, so its script is approved as saved.
-      if (action === "save") {
-        const saved = saveJobByHand({ ...(body.job && typeof body.job === "object" ? body.job : {}), ...(typeof name === "string" ? { name } : {}) });
-        return "error" in saved ? send(res, 400, saved) : send(res, 200, { ok: true });
-      }
-      const jobs = loadJobs();
-      const job = jobs.find((j) => j.name === name);
-      if (!job) return send(res, 404, { error: `No job named "${name}"` });
-      if (action === "enable" || action === "disable") {
-        saveJobs(jobs.map((j) => (j.name === name ? { ...j, enabled: action === "enable" } : j)));
-      } else if (action === "delete") {
-        saveJobs(jobs.filter((j) => j.name !== name));
-        approveScript(name);
-      } else if (action === "approve") {
-        // The script was put in (or changed) outside mission control: this is you saying it may run as it now reads.
-        approveScript(name, job.script);
-        emit({ type: "changed", what: "jobs" });
-      } else if (action === "run") {
-        if (isPaused()) return send(res, 409, { error: "Outpost is paused: resume it to run a job." });
-        if (!queuedJob(name)) enqueue({ label: `job:${name}`, run: (signal, id) => runJob(job, signal, id, { asked: true }) });
-      } else {
-        return send(res, 400, { error: "Unknown action" });
-      }
       return send(res, 200, { ok: true });
     }
 

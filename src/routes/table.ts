@@ -15,6 +15,7 @@ import { skillsRoutes } from "./skills.routes.js";
 import { connectorsRoutes } from "./connectors.routes.js";
 import { ticketsRoutes } from "./tickets.routes.js";
 import { reportsRoutes } from "./reports.routes.js";
+import { jobsRoutes } from "./jobs.routes.js";
 
 export const ROUTES: Route[] = [
   ...uploadsRoutes,
@@ -30,4 +31,5 @@ export const ROUTES: Route[] = [
   ...connectorsRoutes,
   ...ticketsRoutes,
   ...reportsRoutes,
+  ...jobsRoutes,
 ];
