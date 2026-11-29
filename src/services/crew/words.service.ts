@@ -18,6 +18,8 @@ import { fill, wordOf, withArticle, type Noun } from "./wordfill.service.js";
 export { cap, many, type Noun } from "./wordfill.service.js";
 
 export const w = (noun: Noun | Capitalize<Noun>): string => wordOf(activePack().words, noun);
+// Said in the pack's words, so it's made when it's needed, never at import.
+export const noSuch = () => `No such ${w("crew")} member`;
 export const a = (noun: Noun | Capitalize<Noun>): string => withArticle(activePack().words, noun);
 
 // Fill {crew}, {Quest}, {a quest}, {An expedition}, {members}, {hq}… and put the pack's names in.

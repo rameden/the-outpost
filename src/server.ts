@@ -15,7 +15,7 @@
 
 import http from "node:http";
 import { readFileSync, existsSync } from "node:fs";
-import { randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import { normalize, resolve, sep } from "node:path";
 import { attachConsole, emit } from "./services/run/events.service.js";
 import { answerAsk, askOnThePage, isWaiting, LIKE } from "./services/run/ask.service.js";
@@ -30,7 +30,7 @@ import { claudeLogin, refreshPlanUsage } from "./providers/claude-code.provider.
 import { closeConnectors } from "./services/integrations/mcp.service.js";
 import { CAMP_ROOT, rl } from "./tools/tools.tool.js";
 import { CREW, findCrew, mentionedCrew, addMember, updateMember, removeMember, activePack, setPack, addPack, updatePack, removePack, type CrewId } from "./services/crew/crew.service.js";
-import { say, w as word, withPack } from "./services/crew/words.service.js"; // "word": w is what a piece of queued work is called here
+import { noSuch, say, w as word, withPack } from "./services/crew/words.service.js"; // "word": w is what a piece of queued work is called here
 import { readSession, writeMemory, workspace } from "./services/memory/memory.service.js";
 import { loadJobs, saveJobs, approveScript, saveJobByHand } from "./services/jobs/jobs.service.js";
 import { isPaused, pause, pauseState, resume } from "./stores/pause.store.js";
@@ -51,16 +51,15 @@ import { inspectPack, installPack, removeSkill, skillDetail, readSkillFile, save
 import { runJob, inboxUnread, markInboxSeen } from "./services/jobs/scheduler.service.js";
 import { threadStats } from "./services/reports/threadstats.service.js";
 import { feedEventsOf, feedSince } from "./stores/feed.store.js";
-import { accessFrom, addressOf, hostAllowed, isLocal, relayed } from "./services/outposts/access.service.js";
-import { hostname, networkInterfaces } from "node:os";
-import { resumeNow, usageMeasuredAt } from "./stores/limits.store.js";
+import { addressOf } from "./services/outposts/access.service.js";
+import { resumeNow } from "./stores/limits.store.js";
 import { checkpointDiff, undoCheckpoint } from "./services/run/checkpoints.service.js";
 import { allTurns, latestDirect, setPlanAside, threadFor } from "./stores/threads.store.js";
 import { type SentRequest } from "./stores/queuefile.store.js";
 import { ASIDE_BRIEFS, isAsideBrief } from "./config/review.js";
 import { projectPayoff } from "./services/reports/reports.service.js";
 import { phoneConfig, startPhoneBridge } from "./services/integrations/phone.service.js";
-import { buildRequest, imageType, saveUpload, saveZipFolder, searchFiles, UPLOADS_DIR, type Attachment } from "./services/run/attachments.service.js";
+import { attachTicket, buildRequest, imageType, saveUpload, saveZipFolder, searchFiles, UPLOADS_DIR, type Attachment } from "./services/run/attachments.service.js";
 import { loadNotes, saveNote, removeNote, patchNote } from "./stores/notes.store.js";
 import { noteName, parseTicket, ticketRequest } from "./services/projects/ticket.service.js";
 import { advanceTicket, createTicket, createTickets, draftTickets, getTicket, loadTickets, MAE_KEY, MAE_NOTE, maeTicketMarkdown, removeTicket, updateTicket } from "./services/projects/tickets.service.js";
@@ -96,24 +95,18 @@ import { OUTPOST, describeOutpost, renameOutpost, withOutpost } from "./config/o
 import { SIGN_IN_LINK_ENV, printsSignInLink } from "./services/outposts/signin-print.service.js";
 import { isMae, sh, watcherStatus } from "./services/jobs/watcher.service.js";
 import { startReleaseNotes } from "./services/outposts/releases.service.js";
-import { campToken, newSignInCode, takeSignInCode } from "./services/outposts/signin.service.js";
+import { newSignInCode, takeSignInCode } from "./services/outposts/signin.service.js";
 import { agentDetail, BOOT_ID, state } from "./services/outposts/campstate.service.js";
 import { addStream, dropStream, endStreams, forgetRuns, recentEvents, startLiveFeed } from "./services/run/livefeed.service.js";
 import { aboutWork, afterResume, busyToMove, closeQueue, drain, endOf, enqueue, followResumed, inFlight, isRunning, keepQueue, kickGoal, markPlanStarted, planStarted, queuedJob, queuedWork, restoreQueue, runningWork, sentWork, stopWork, threadBusy } from "./services/run/queue.service.js";
 import { notePaused, startFeedTrim, startJobTick, startPullRefresh, startUnasked, startUploadTidy, waitingOnYou } from "./services/jobs/ticks.service.js";
 import { pollTriggers, startFromPull, startTriggerPolls } from "./services/jobs/trigger-work.service.js";
 import { homePage, learnYourName } from "./services/reports/home.service.js";
+import { send, readJson, MAX_UPLOAD_BODY } from "./utils/http.js";
+import { ACCESS, HERE, PORT, fromElsewhere, fromHere, hostOk, linkAt, notFromHere, onlyHere } from "./services/outposts/here.service.js";
+import { TOKEN, isKey } from "./services/outposts/key.service.js";
+import { freshenUsage } from "./services/outposts/usage-refresh.service.js";
 
-// CAMP_PORT wins; else the port this outpost was given (camp/outpost.json); else 4747.
-const PORT = Number(process.env.CAMP_PORT ?? OUTPOST.port);
-const TOKEN = campToken();
-
-// Who can reach it: this machine only, or (CAMP_LAN=1) your other machines at home too. See access.service.ts.
-const ACCESS = accessFrom(process.env, hostname(), networkInterfaces());
-const linkAt = (origin: string, code: string) => `${origin}#k=${code}`;
-const HERE = `http://localhost:${PORT}/`;
-// The address to use from another machine (LAN mode): the first name this machine goes by.
-const fromElsewhere = () => (ACCESS.names.length ? addressOf(ACCESS.names[0], PORT) : null);
 // The code goes in what this prints only for a terminal or the star chart (signin-print.service.ts): in a
 // log file it would sit in plain text. The mark is this process's alone, not its children's.
 const PRINT_CODES = printsSignInLink();
@@ -125,8 +118,6 @@ function newSignInLink(): string {
   return linkAt(HERE, code) + (fromElsewhere() ? `\n   From another machine: ${linkAt(fromElsewhere()!, code)}` : "");
 }
 const STYLE_NONCE = randomBytes(18).toString("base64url"); // for the terminal pane's style rules (see ui-files.service.ts)
-const MAX_BODY = 1_000_000;
-const MAX_UPLOAD_BODY = 36_000_000; // one file per request: ~25 MB once base64-encoded
 const MAX_PAGE_ERROR_BODY = 32_000;  // the page reporting an error of its own: a message and a stack, nothing more
 
 attachConsole(() => ({ lead: CREW.quartermaster.name, back: word("back"), say })); // the terminal still shows everything
@@ -136,11 +127,6 @@ startLiveFeed();
 
 // Approvals answered from the browser (ask.service.ts).
 askOnThePage();
-
-// A ticket (Jira's or Mae's) attached to the message being written: saved as a file in that
-// message's uploads, so it's read like any other attachment and stays as it was when attached.
-const attachTicket = (key: string, text: string, batch: unknown) =>
-  ({ ...saveUpload({ name: `${key}.md`, data: Buffer.from(text).toString("base64"), batch: batch as string | undefined }), key });
 
 // What the outpost does by the clock (ticks.service.ts): scheduled jobs every tick, uploads and the
 // feed kept tidy, and (after the hand-overs) the brief, retros, debriefs, curator and night shift.
@@ -158,60 +144,8 @@ learnYourName();
 // Triggers: work that starts when an issue or ticket arrives (trigger-work.service.ts).
 startTriggerPolls();
 
-// ---------- HTTP plumbing ----------
-function send(res: http.ServerResponse, status: number, body: unknown, type = "application/json") {
-  res.writeHead(status, {
-    "content-type": type,
-    "cache-control": "no-store",
-    "x-content-type-options": "nosniff",
-    "referrer-policy": "no-referrer",
-  });
-  res.end(type === "application/json" ? JSON.stringify(body) : String(body));
-}
-
-async function readJson(req: http.IncomingMessage, limit = MAX_BODY): Promise<any> {
-  let size = 0;
-  const chunks: Buffer[] = [];
-  const tooLarge = () => Object.assign(new Error(limit === MAX_BODY ? "Request too large" : "File too large (25 MB max)"), { status: 413 });
-  for await (const chunk of req) {
-    size += chunk.length;
-    // Past the limit the rest is read and thrown away, so the sender gets the answer saying why:
-    // stopping here would cut the connection under it. Far past the limit, it's simply cut.
-    if (size > limit * 4) throw tooLarge();
-    if (size > limit) { chunks.length = 0; continue; }
-    chunks.push(chunk);
-  }
-  if (size > limit) throw tooLarge();
-  if (!chunks.length) return {};
-  try { return JSON.parse(Buffer.concat(chunks).toString("utf8")); }
-  catch { throw Object.assign(new Error("The request wasn't valid JSON."), { status: 400 }); }
-}
-
-function hostOk(req: http.IncomingMessage) {
-  return hostAllowed(req.headers.host, PORT, ACCESS);
-}
-// Did this request come from the camp's own machine? Asked of the connection; a proxy's headers
-// (a Cloudflare Tunnel's, say) can only say no, since the tunnel itself connects from here.
-const fromHere = (req: http.IncomingMessage) => isLocal(req.socket.remoteAddress) && !relayed(req.headers);
-// Said in the pack's words (words.service.ts), so they're made when they're needed, never at import.
-const noSuch = () => `No such ${word("crew")} member`;
 // The mark on the terminal's own lines: the Guild's tent, or whoever leads under another pack.
 const sign = () => (activePack().id === "guild" ? "🏕️" : CREW.quartermaster.emoji);
-const notFromHere = () => `The terminal is a shell on the ${word("camp")}'s own machine, so it only opens in a browser on that machine. Everything else works from here.`;
-// What lets the crew do more on this machine (a looser approval level or shell rule, editing the
-// camp's own code, the Anthropic key) is changed on this machine only: a key that has left it,
-// through a relay or the network, can't be used to widen what it reaches. From anywhere else those
-// settings can still be read, and made stricter. what: the change refused; still: what can be done.
-const onlyHere = (what: string, still: string) => `${what} only on the ${word("camp")}'s own machine: open Settings in a browser there. ${still}`;
-
-// Is this the camp's key? Compared in constant time, so how long a wrong one takes says nothing
-// about how much of it was right.
-const KEY = Buffer.from(TOKEN);
-function isKey(given: unknown): boolean {
-  if (typeof given !== "string") return false;
-  const g = Buffer.from(given);
-  return g.length === KEY.length && timingSafeEqual(g, KEY);
-}
 // The key in the address (?t=) is for what a browser fetches by itself and can't put a header on:
 // the two event streams and three kinds of image. Nothing else takes it there, so a key in a
 // link never changes anything.
@@ -1699,10 +1633,6 @@ startPhoneBridge(answerAsk);
 startPrWatch();
 startReleaseNotes(); // release notes from the merged pull requests, every 48 hours (releases.service.ts); the star chart shows them
 
-// On the subscription: read the plan's usage as the camp starts, and again whenever the page asks
-// for its state and the figures are more than five minutes old (it costs nothing; see refreshPlanUsage).
-const USAGE_STALE = 5 * 60_000;
-const freshenUsage = () => { if (campRuntime() === "claude-code" && Date.now() - usageMeasuredAt() > USAGE_STALE) void refreshPlanUsage(); };
 server.on("error", (err: NodeJS.ErrnoException) => {
   console.error(err.code === "EADDRINUSE"
     ? `💥 Port ${PORT} is taken: another ${word("camp")} may be running. Stop it, or set OUTPOST_PORT to a free port.`

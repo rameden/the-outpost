@@ -286,3 +286,8 @@ export function viewFileFor(self: string): Tool {
     },
   };
 }
+
+// A ticket (Jira's or Mae's) attached to the message being written: saved as a file in that
+// message's uploads, so it's read like any other attachment and stays as it was when attached.
+export const attachTicket = (key: string, text: string, batch: unknown) =>
+  ({ ...saveUpload({ name: `${key}.md`, data: Buffer.from(text).toString("base64"), batch: batch as string | undefined }), key });
