@@ -17,6 +17,7 @@ const brief: Brief = {
   ],
   moving: [{ kind: "pull", title: "#9 In review", says: "waiting for review", url: "https://github.com/acme/web/pull/9" }],
   tickets: [{ kind: "ticket", title: "MP-544 Open button", says: "In Progress · pull request #7 changes requested", url: "https://x.atlassian.net/browse/MP-544", conversation: "c1" }],
+  others: [],
   next: [{ kind: "ticket", title: "MP-1 Next up", says: "To Do · High", url: "https://x.atlassian.net/browse/MP-1", act: { do: "start", jira: "MP-1" } },
     { kind: "job", title: "wiki-digest", says: "Runs by itself, weekdays 08:00" }],
   yourNotes: [{ id: "note01", title: "Share rules", text: "Ask Ana about the share password rules.", updated: "2026-11-12T15:00:00.000Z" }],
@@ -198,6 +199,25 @@ test("your tickets, what's upcoming and your notes are part of it; the numbers a
   // The brief's own "2 suggestions are waiting" line is gone: what waits is counted in one place, the Inbox.
   expect(screen.queryByRole("button", { name: "Look them over" })).toBeNull();
   expect(screen.queryByText(/suggestions? (is|are) waiting/)).toBeNull();
+});
+
+test("tickets someone else has are their own section and sentence, and an old one says how long it's been quiet", async () => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date("2026-11-13T13:00:00.000Z"));
+  try {
+    const others = [{ kind: "ticket" as const, title: "MP-77 In review", says: "Code Review · High · with someone else", url: "https://x.atlassian.net/browse/MP-77", changed: "2026-11-10T10:00:00.000Z" },
+      { kind: "ticket" as const, title: "MP-78 Waiting to ship", says: "Deployment Ready · with someone else", url: "https://x.atlassian.net/browse/MP-78", changed: "2026-06-01T10:00:00.000Z" }];
+    const old = { ...brief.tickets[0], changed: "2026-04-20T10:00:00.000Z" };
+    expect(kickoff({ ...brief, others })).toContain("You're in the middle of one ticket, and two more are waiting on others.");
+    expect(kickoff({ ...brief, tickets: [], others: [others[0]] })).toContain("One ticket of yours is waiting on others.");
+    camp({ "/api/home": page({ brief: { ...brief, tickets: [old], others } }) });
+    show();
+    const mine = (await screen.findByText("Your tickets · 1")).closest("section")!;
+    expect(within(mine).getByText("quiet for 6 months")).toBeTruthy();
+    const theirs = screen.getByText("Waiting on others · 2").closest("section")!;
+    expect(within(theirs).getAllByRole("listitem").map((r) => r.querySelector(".jira-card-top")!.textContent)).toEqual(["MP-77HighCode Review", "MP-78quiet for 5 monthsDeployment Ready"]);
+    expect(within(theirs).queryByRole("button", { name: /^Start: / })).toBeNull(); // nothing to start: it's with someone else
+  } finally { vi.useRealTimers(); }
 });
 
 test("today's events on your picked calendars are part of the brief; on today's page the week shows them instead", async () => {

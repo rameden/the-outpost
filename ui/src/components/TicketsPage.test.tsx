@@ -15,6 +15,9 @@ const JIRA = [jira("MP-544", "Open button on file citations", "doing", "In Progr
 
 const calls: string[] = [];
 beforeEach(async () => {
+  // The page says how long a ticket's been quiet, so the clock is held still (only Date: waitFor keeps its timers).
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date("2026-11-13T09:00:00.000Z"));
   calls.length = 0;
   localStorage.clear();
   vi.stubGlobal("fetch", vi.fn(async (url: string) => {
@@ -24,7 +27,7 @@ beforeEach(async () => {
   }));
   await loadTickets();
 });
-afterEach(() => { cleanup(); closeTicket(); closeDrafting(); vi.unstubAllGlobals(); });
+afterEach(() => { cleanup(); closeTicket(); closeDrafting(); vi.unstubAllGlobals(); vi.useRealTimers(); });
 
 const S = (connected: boolean) => ({ jira: connected ? { connected: true, siteUrl: "https://team.atlassian.net", filter: "assignee = currentUser()" } : undefined,
   history: { projects: [{ id: "general", name: "General" }, { id: "p1", name: "Web app" }], conversations: [] } }) as unknown as CampState;
@@ -39,6 +42,22 @@ test("Mae's tickets and Jira's are one set of cards, what's being worked on firs
   expect(card.textContent).toContain("To do");
   expect(card.textContent).toMatch(/Web app · 1 criterion · changed /);
   expect(screen.getByText("4 tickets")).toBeTruthy();
+});
+
+test("a ticket that isn't done and hasn't changed in a month or more says how long it's been quiet, not just a date", async () => {
+  const old = { ...jira("MP-12", "Old one", "doing", "In Progress"), updated: "2026-06-02T10:00:00.000Z" };
+  const doneOld = { ...jira("MP-13", "Shipped long ago", "done", "Done"), updated: "2026-01-02T10:00:00.000Z" };
+  vi.stubGlobal("fetch", vi.fn(async (url: string) => new Response(JSON.stringify(url === "/api/tickets"
+    ? { tickets: [mae("MAE-9", "Forgotten", "todo", { updated: "2025-10-01T09:00:00.000Z" })] }
+    : { jql: "", saved: "", tickets: [...JIRA, old, doneOld], more: false }))));
+  await loadTickets();
+  show();
+  await waitFor(() => expect(screen.getByRole("button", { name: "MP-12: Old one" })).toBeTruthy());
+  expect(screen.getByRole("button", { name: "MP-12: Old one" }).textContent).toMatch(/High · Ryley · quiet for 5 months$/);
+  expect(screen.getByRole("button", { name: "MAE-9: Forgotten" }).textContent).toMatch(/quiet for a year$/);
+  expect(screen.getByRole("button", { name: "MP-544: Open button on file citations" }).textContent).toMatch(/changed /); // four days back: just the date
+  expect(screen.getByRole("button", { name: "MP-544: Open button on file citations" }).textContent).not.toMatch(/quiet/);
+  expect(screen.getByRole("button", { name: "MP-13: Shipped long ago" }).textContent).not.toMatch(/quiet/); // done: nothing to move
 });
 
 test("the Outpost / Jira chips narrow the page to one kind, and the choice is kept", async () => {
