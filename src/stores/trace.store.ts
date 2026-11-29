@@ -1,5 +1,5 @@
 // A run's trace: what the model was actually sent, and what came back, turn by turn. The session
-// transcript (memory.ts) is the conversation as it stood at the end, after compaction replaced its
+// transcript (memory.service.ts) is the conversation as it stood at the end, after compaction replaced its
 // middle with a summary, and says nothing of the system prompt or the tools. The trace keeps the
 // rest, so a run can be studied or replayed later exactly as it was:
 //   - the system prompt (its fixed and moving parts) and the tool definitions, each stored once
@@ -34,7 +34,7 @@ const join = posix.join;
 export type RunStamp = {
   run?: string;     // this run's own id: <expedition>:<quest>:<agent>:<n>, as in the routing and ops logs
   quest?: string;   // the dispatch it was, within its expedition
-  commit?: string;  // the build of the app (version.ts)
+  commit?: string;  // the build of the app (version.service.ts)
   prompt?: string;  // hash of the fixed part of the system prompt: identity, persona, skills index
   tools?: string;   // hash of the tool definitions
   skills?: string;  // hash of the skills on disk it could read

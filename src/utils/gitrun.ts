@@ -1,6 +1,6 @@
-// Running git and reading what it said, which newproject.ts and questtrees.ts had each written out
+// Running git and reading what it said, which newproject.service.ts and questtrees.service.ts had each written out
 // for themselves. Each says how much output it takes and which environment git runs in (the camp's
-// own, from checkpoints.ts), so this file needs nothing of the camp's.
+// own, from checkpoints.service.ts), so this file needs nothing of the camp's.
 import { execFile } from "node:child_process";
 
 // What a git command did: whether it worked, its exit code (1 when it failed with no code, as when

@@ -1,5 +1,5 @@
-// The pack's words put into text, with no imports, so crew.ts (which words.ts needs) can use it too.
-// words.ts is the way in for everything else: w(), a() and say() read the active pack from here.
+// The pack's words put into text, with no imports, so crew.service.ts (which words.service.ts needs) can use it too.
+// words.service.ts is the way in for everything else: w(), a() and say() read the active pack from here.
 
 export type Noun = "crew" | "quest" | "quests" | "camp" | "camps" | "expedition" | "expeditions"
   | "member" | "members" | "log" | "ready" | "close" | "closing" | "back" | "depart" | "hq";

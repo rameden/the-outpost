@@ -7,7 +7,7 @@
 // hands back short excerpts, on demand, so none of it has to be loaded into every prompt.
 // A session is searched in full (what was asked and all of the answer), not just how it began.
 //
-// The search goes through the camp's index (searchindex.ts: SQLite FTS5, ranked with BM25, with
+// The search goes through the camp's index (searchindex.service.ts: SQLite FTS5, ranked with BM25, with
 // trigrams for parts of words). The index finds the candidates; what counts as a match is still
 // decided here, on the text itself. Where the index isn't available (an older Node), the records
 // are read and searched directly, as before.
@@ -38,7 +38,7 @@ import { docsOf, indexAvailable, searchDocs, sessionEnds, turnParts, type Doc, t
 
 // line: for a match that is a memory line, the place it lives in and the line as written (so its recall can be written down).
 // id: where the match is ("session:<name>#<message>", "conversation:<id>#<run>", "wiki:<path>#<stretch>"), for looking
-// around it or reading the whole thing. Only when the search went through the index (searchindex.ts).
+// around it or reading the whole thing. Only when the search went through the index (searchindex.service.ts).
 export type Recalled = { from: string; when: string; text: string; score: number; line?: { where: Where; text: string }; id?: string };
 type Source = "sessions" | "conversations" | "wiki" | "memory";
 const SOURCES: Source[] = ["sessions", "conversations", "wiki", "memory"];
@@ -54,7 +54,7 @@ export function searchTerms(query: string): string[] {
   return [...new Set(words.filter((w) => enough(w) && !STOP.has(w)))].slice(0, 8);
 }
 
-// Where a term is in a text (lower case), or -1. As written, or by its root (memfit.ts), so
+// Where a term is in a text (lower case), or -1. As written, or by its root (memfit.service.ts), so
 // "deploys" finds "deployed" and "tests" finds "test". Only where a word begins: "signed" isn't
 // in "designed", nor "turn" in "return", nor "take" in "mistake". The text is given as written
 // too, since a word also begins where a camelCase name turns.
@@ -143,7 +143,7 @@ function scopeOf(id: CrewId, where: Source[], withCurrent = false): { scope: Sco
 type Unit = { box: string; id?: string; ids?: { until: number; first: string; second: string }; from: string; when: string; text: string; lower: string; bm: number; order: number; line?: Recalled["line"] };
 function indexed(id: CrewId, terms: string[], where: Source[]): { found: Recalled[]; loose: number } {
   const { scope, titles } = scopeOf(id, where);
-  // The index is asked for each term as written and by its root (memfit.ts), so what it hands back covers what placeOf accepts.
+  // The index is asked for each term as written and by its root (memfit.service.ts), so what it hands back covers what placeOf accepts.
   const hits = searchDocs([...terms, ...terms.map(stem).filter((r) => r.length >= 4)], scope);
   const units: Unit[] = [];
   // A session's request and answer are read as one text, as they always were: the words of a question and its answer belong together.
@@ -416,7 +416,7 @@ export function recallTool(id: CrewId): Tool {
         text += block;
         shown.push(r);
       }
-      // The memory lines that were handed back, written down as recalled (recalllog.ts), place by place.
+      // The memory lines that were handed back, written down as recalled (recalllog.store.ts), place by place.
       for (const where of new Set(shown.flatMap((r) => (r.line ? [r.line.where] : []))))
         logRecalls(where, shown.flatMap((r) => (r.line?.where === where ? [{ text: r.line.text, score: r.score }] : [])), "recall", currentExpeditionId());
       if (shown.some((r) => r.id)) text += '\nFor more of one: recall with around set to its id in [brackets] (what was said either side), or read set to it (the whole session, conversation or page).\n';

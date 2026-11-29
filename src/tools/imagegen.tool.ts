@@ -1,7 +1,7 @@
 // generate_image: a crew member with the "images" ability draws raster art (PNG/WebP) with
 // OpenAI's image model, through your connected OpenAI key (Settings → Models). Each picture is
 // saved in the member's own outputs folder only, never in a project: the Artificer puts it in place.
-// It costs money per picture, so its calls are journaled (oplog.ts) and a resumed task never pays twice.
+// It costs money per picture, so its calls are journaled (oplog.service.ts) and a resumed task never pays twice.
 
 import { existsSync, mkdirSync, statSync, writeFileSync } from "node:fs";
 import { dirname, resolve, sep } from "node:path";

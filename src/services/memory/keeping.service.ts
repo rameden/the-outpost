@@ -87,7 +87,7 @@ export function describe(where: Where): MemoryPlace {
   const text = textOf(where);
   const limit = limitOf(where);
   // The note about you is prose you edit whole: a prompt gets its newest part. A crew member's
-  // memory and a project's notes are lists: which lines load is worked out per request (memfit.ts),
+  // memory and a project's notes are lists: which lines load is worked out per request (memfit.service.ts),
   // and what's marked here is what loads whatever the request.
   const cut = Math.max(0, text.length - limit);
   const always = p.kind === "about" ? null : fitMemory(text, limit).always;

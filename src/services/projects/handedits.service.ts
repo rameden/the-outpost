@@ -3,10 +3,10 @@
 // A pull request's description is drafted from the record, and the record stops where the run
 // did. If you then open the worktree and change things by hand, the crew's report no longer
 // says what the branch does. This finds those changes, so the description can list them and the
-// notes can be rewritten to match (pulls.ts).
+// notes can be rewritten to match (pulls.service.ts).
 //
 // It's exact, not a guess: when a run that ran commands in a repository ends, the camp records
-// the working tree as it was left (checkpoints.ts). What's committed on the branch now, compared
+// the working tree as it was left (checkpoints.service.ts). What's committed on the branch now, compared
 // with that, is what changed since; less anything a later run in the same conversation changed
 // with its file tools. A conversation whose runs never ran a command in the repository has no
 // such record, and nothing is claimed for it.

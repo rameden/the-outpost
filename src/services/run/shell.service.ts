@@ -49,7 +49,7 @@ export const DEFAULT_ALLOW = [
   "python3 --version", "python --version",
 ];
 
-// Commands you approved for an imported skill (skillpacks.ts) that still stand. One of the
+// Commands you approved for an imported skill (skillpacks.service.ts) that still stand. One of the
 // skill's own scripts counts only while its file is as it was when you approved it: change the
 // file and the command asks again.
 export function approvedSkillPrefixes(): string[] {
@@ -270,10 +270,10 @@ function wrappedApproval(command: string, yours: string[], o: AutoOpts): "builti
 
 // Whether a command runs without asking, and on whose say-so:
 //   "builtin"  it's one of the simple read-only commands above. Where the sandbox is available
-//              these run inside it with nothing writable (see bashFor in tools.ts).
+//              these run inside it with nothing writable (see bashFor in tools.tool.ts).
 //   "yours"    you allowed it: "Always allow" on that exact command, your "allow" list, or a
 //              command you approved for an imported skill. These run as you approved them.
-// o.cdOk: says whether a leading "cd <folder>" goes somewhere this run may work (tools.ts knows;
+// o.cdOk: says whether a leading "cd <folder>" goes somewhere this run may work (tools.tool.ts knows;
 // without it, a command that starts with cd asks).
 export function autoApproval(command: string, o: AutoOpts = {}): "builtin" | "yours" | null {
   const s = shellSettings();

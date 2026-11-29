@@ -283,7 +283,7 @@ function makeSubmitPlan(exp: Expedition): Tool {
           (steps.some((s) => s.after) ? AFTER_NOTE : "");
       }
       exp.planApproved = false;
-      // On record (signals.ts): the plan turned down, or answered with changes. (Stop answers a waiting plan with "n" too: that's the run stopped, not the plan turned down.)
+      // On record (signals.store.ts): the plan turned down, or answered with changes. (Stop answers a waiting plan with "n" too: that's the run stopped, not the plan turned down.)
       if (!currentSignal()?.aborted) recordSignal(answer.toLowerCase() === "n" ? "plan_rejected" : "plan_edited", { steps: steps.length, ...(answer.toLowerCase() === "n" ? {} : { text: signalText(answer) }) }, { agent: "quartermaster" });
       if (answer.toLowerCase() === "n") return "The user stopped this plan. Don't dispatch; ask what they want instead.";
       return `The user wants changes before you start: "${answer}". Revise the plan and submit it again.`;
@@ -506,7 +506,7 @@ function makeDispatch(exp: Expedition): Tool {
 
 // A new project, started so that everything the camp does for a linked folder applies to it: its
 // own git repository with a first commit, linked with edit access and brought into this
-// conversation (newproject.ts). Two {members} sent there together then each get a worktree, the
+// conversation (newproject.service.ts). Two {members} sent there together then each get a worktree, the
 // project's checks run after each {quest}, and review before the report holds.
 function makeStartProject(exp: Expedition): Tool {
   return {
@@ -569,14 +569,14 @@ function makeStartProject(exp: Expedition): Tool {
 // One quest, from waiting its turn to its report. Every quest waits for a free slot. A quest that
 // can change files in a linked folder first settles how it works there:
 // - alone in the folder, it works in the folder itself and holds it until it is back, its checks
-//   and any fix included (one writer at a time there: see folderlock.ts);
+//   and any fix included (one writer at a time there: see folderlock.service.ts);
 // - with other writing quests wanting the same git folder at once, each works in its own worktree
-//   of it (questtrees.ts), and its changes are merged back into the folder when it is back.
+//   of it (questtrees.service.ts), and its changes are merged back into the folder when it is back.
 // sender: the quest that sends this one as its helper (a leaf: see leafOf); the folders are then
 // the sender's own (its worktree, if it has one), and its helpers share them among themselves.
 // null: the run was stopped while it waited, and nobody went.
 type QuestHome = Pick<Expedition, "job" | "unchecked" | "reviewed">;
-// carried: what this piece of work keeps between its runs (see Carried in agent.ts). Every run of
+// carried: what this piece of work keeps between its runs (see Carried in agent.service.ts). Every run of
 // it starts from what the last one left: a send-back for a failed check or a merge, and a later
 // {quest} that follows this one (dispatch's "follows"), when the caller hands the same one in.
 // kept (in what comes back): why its changes aren't in the folder, when they aren't.
@@ -696,7 +696,7 @@ async function sendQuest(exp: QuestHome, asked: AgentSpec, brief: string, step?:
         if (!met.conflicts.length) return { tree: met.tree };
         const undo = async (why: string) => { await leaveMeeting(tree, end.final!); return { keep: `${end.reason}; ${why}` }; };
         if (signal?.aborted) return undo("the run was stopped before that was sorted out");
-        recordSignal("sent_back", { why: "conflict", link: tree.link }, { agent: spec.id }); // on record (signals.ts)
+        recordSignal("sent_back", { why: "conflict", link: tree.link }, { agent: spec.id }); // on record (signals.store.ts)
         emit({ type: "notice", ...me, depth, text: `🔀 ${spec.name}'s changes to links/${tree.link} meet other work in the same lines (${met.conflicts.slice(0, 5).join(", ")}): sending ${spec.name} back to make them fit.` });
         own[tree.link] = { ...own[tree.link], base: met.tree.base };
         const again = await go(mergeBrief(tree.link, met.conflicts));
@@ -840,7 +840,7 @@ async function questWithChecks(
   let text = result.text;
   for (let n = 1; n <= fixAttempts() && checksFailed(checks) && result.status === "done" && !currentSignal()?.aborted; n++) {
     emit({ type: "notice", ...who, depth: 1, text: `🔁 A check failed: sending ${spec.name} back to fix it (${n} of ${fixAttempts()}).` });
-    recordSignal("sent_back", { why: "checks", attempt: n }, { agent: spec.id }); // on record (signals.ts)
+    recordSignal("sent_back", { why: "checks", attempt: n }, { agent: spec.id }); // on record (signals.store.ts)
     const fixTask = fixBrief(checks);
     started = new Date();
     result = await run(fixTask);

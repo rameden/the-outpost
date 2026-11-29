@@ -5,7 +5,7 @@
 //                           { time, where, key, how, score?, run? }
 //
 // where is the place the line lives in ("agent:<id>", "project:<id>", "about") and key is the line
-// by its words alone (norm, in memlog.ts): the same way memory-log.jsonl finds a line's origin.
+// by its words alone (norm, in memlog.store.ts): the same way memory-log.jsonl finds a line's origin.
 // A line that is in a prompt only because it's pinned or among the newest is not written down:
 // that would be every line on every prompt, and would say nothing about which ones earn their keep.
 //
@@ -13,7 +13,7 @@
 // here ever throws: a prompt is never held up for the sake of this log.
 //
 // To read it: readRecalls() (everything, oldest first) and recallsOf(where, line) (one line's,
-// newest first). It depends only on memlog.ts, memfit.ts and atomic.ts.
+// newest first). It depends only on memlog.store.ts, memfit.service.ts and atomic.ts.
 
 import { existsSync, statSync } from "node:fs";
 import { join } from "node:path";

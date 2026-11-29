@@ -1,4 +1,4 @@
-// The chat gateway and Slack (gateway.ts, slack.ts), against a fake Slack: only the people listed
+// The chat gateway and Slack (gateway.service.ts, slack.service.ts), against a fake Slack: only the people listed
 // are heard, one Slack thread is one conversation, the answer goes back in the thread (trimmed to
 // fit), a run waiting for an approval says so, a confidential project's answers are never posted,
 // a dropped socket is opened again with a growing wait, and each event is acknowledged and acted
@@ -13,7 +13,7 @@ const { Gateway, memoryStore, fileStore, trimTo, approvalNote, questionNote, con
 const { SlackSocket, toInbound, toMrkdwn, saveSlack, slackStatus, startSlackGateway, stopSlackGateway, SLACK_PATH, SLACK_LIMIT, BACKOFF_START, BACKOFF_MAX } = await import("./slack.service.ts");
 const { gatewayHandlers, isConfidential } = await import("./gateway-host.service.ts");
 const { campPath, rl } = await import("../../tools/tools.tool.ts");
-after(() => rl.close()); // (the terminal's line reader, opened when tools.ts loads)
+after(() => rl.close()); // (the terminal's line reader, opened when tools.tool.ts loads)
 type CampEvent = import("../run/events.service.ts").CampEvent;
 type Host = import("./gateway.service.ts").Host;
 type Inbound = import("./gateway.service.ts").Inbound;

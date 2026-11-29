@@ -1,6 +1,6 @@
 // Outpost tickets: the camp's own tickets, for the work that isn't in Jira (camp/tickets.json).
 //
-// A ticket is the same shape as one the Scout writes from a note (ticket.ts): an imperative
+// A ticket is the same shape as one the Scout writes from a note (ticket.service.ts): an imperative
 // title, acceptance criteria that say what's true when it's done, and a Markdown description.
 // On top of that it has a key (MAE-1, MAE-2…, never reused), a status that moves To do → In
 // progress → Done, the project it belongs to, labels, and where it came from (a note, a plan).
@@ -13,7 +13,7 @@
 // `ticket`). The camp moves the ticket along on its own at two moments: to In progress when work
 // on it starts, and to Done when that work's pull request is merged. Nothing moves a ticket back.
 //
-// The crew's file tools can't open the file (tools.ts): what reaches the crew goes through the
+// The crew's file tools can't open the file (tools.tool.ts): what reaches the crew goes through the
 // tool, which checks what it writes, and a ticket's words reach it marked as the ticket's content.
 
 import { readJsonFile, writeJsonAtomic } from "../../utils/atomic.js";

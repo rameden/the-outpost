@@ -1,7 +1,7 @@
 // Reading a zip archive in memory, entry by entry, rather than handing it to an unzip program:
 // every file comes out as bytes the caller writes itself, so an archive can't plant a link, and
 // the limits hold while the files are still being inflated. Used for packaged skills
-// (skillpacks.ts) and for folders attached to a message as a .zip (attachments.ts).
+// (skillpacks.service.ts) and for folders attached to a message as a .zip (attachments.service.ts).
 
 import { inflateRawSync } from "node:zlib";
 import { fixable as bad } from "./errors.js";
@@ -9,8 +9,8 @@ import { fixable as bad } from "./errors.js";
 export type Entry = { path: string; data: Buffer };
 const LITTER = /(^|\/)(__MACOSX|\.DS_Store|\._[^/]*|Thumbs\.db)(\/|$)/;
 
-// The limits a reader holds to, and the words its complaints use. A skill's are in skillpacks.ts;
-// a zipped folder attached to a message (attachments.ts) has its own, roomier ones.
+// The limits a reader holds to, and the words its complaints use. A skill's are in skillpacks.service.ts;
+// a zipped folder attached to a message (attachments.service.ts) has its own, roomier ones.
 export type ArchiveLimits = { archive: number; entries: number; file: number; total: number; what: string; notOne: string };
 const amount = (n: number) => (n > 1024 * 1024 ? `${Math.round(n / 1024 / 1024)} MB` : `${Math.round(n / 1024)} KB`);
 

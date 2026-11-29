@@ -8,7 +8,7 @@
 //   back from the prompt cache and the review pays full price only for its own few words.
 // - It can only propose. Its tool calls never reach the run's tools: they go through reviewTool()
 //   below, which knows four names. remember and project_remember become suggestions in the memory
-//   queue (keeping.ts), propose_skill becomes a draft in the skills queue (forge.ts), read_file
+//   queue (keeping.service.ts), propose_skill becomes a draft in the skills queue (forge.service.ts), read_file
 //   reads under skills/ and nowhere else. Anything else is refused. Nothing is applied until you approve it.
 // - It never touches the live run: it works on a copy of the transcript, in the background, and
 //   the run doesn't wait for it. A review that fails is logged and forgotten.

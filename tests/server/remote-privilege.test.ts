@@ -1,7 +1,7 @@
 // What a signed-in browser on another machine can't do: let the crew do more on this one. The camp
 // is started for real in a throwaway folder and asked twice over: plainly (a browser on its own
 // machine), and with a proxy's forwarding header (how a relay, a tunnel or Tailscale Serve hands
-// a request on, which is what "from elsewhere" looks like to the camp; see relayed in access.ts).
+// a request on, which is what "from elsewhere" looks like to the camp; see relayed in access.service.ts).
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
 import type { ChildProcess } from "node:child_process";

@@ -76,7 +76,7 @@ export const setRetryWaitsForTests = (ms: number[] | null) => { retryWaits = ms 
 // How much a model's context holds, in tokens. Tests make it small.
 let contextForTests: number | null = null;
 export const setContextForTests = (tokens: number | null) => { contextForTests = tokens; };
-const CONTEXT_ELSEWHERE: Record<string, number> = { deepseek: 128_000, gemini: 1_000_000, groq: 128_000, openai: 128_000, openrouter: 32_000 }; // as autoroute.ts has them
+const CONTEXT_ELSEWHERE: Record<string, number> = { deepseek: 128_000, gemini: 1_000_000, groq: 128_000, openai: 128_000, openrouter: 32_000 }; // as autoroute.service.ts has them
 // Wait, unless Stop comes first (true: waited it out; false: stopped).
 const pause = (ms: number, signal?: AbortSignal) => new Promise<boolean>((ok) => {
   if (signal?.aborted) return ok(false);
@@ -201,11 +201,11 @@ function toolsFor(model: string, defs: Anthropic.ToolUnion[]): Anthropic.ToolUni
 }
 
 export type AgentSpec = {
-  id: CrewId;          // ties the agent to its fixed identity (crew.ts) and workspace (camp/agents/<id>/)
+  id: CrewId;          // ties the agent to its fixed identity (crew.service.ts) and workspace (camp/agents/<id>/)
   name: string;
   emoji: string;
   role: string;        // one line; the Quartermaster sees this when choosing who to send
-  persona: string;     // how this character works (identity, crew, and boundaries are added from crew.ts)
+  persona: string;     // how this character works (identity, crew, and boundaries are added from crew.service.ts)
   tools: Tool[];
   skillDirs: string[]; // folders of skills this character may use
   maxTurns?: number;
@@ -467,7 +467,7 @@ export async function runAgent(
   // to fix a failing check, a quick follow-up, two quests side by side).
   const parts = (list: (string | false | undefined)[]) => list.filter((p): p is string => !!p).join("\n\n");
   const always = opts.plain ? [] : alwaysOn(spec.id, spec.skillDirs);
-  noteSkillsInlined(always.map((s) => s.key)); // inlined into this prompt: that's a use (curator.ts)
+  noteSkillsInlined(always.map((s) => s.key)); // inlined into this prompt: that's a use (curator.service.ts)
   const fixed = opts.plain
     ? spec.persona
     : parts([
@@ -501,7 +501,7 @@ export async function runAgent(
   const webOff = project?.settings?.web === "off";
   const isWeb = (t: Tool) => "name" in t.def && (t.def.name === "web_search" || t.def.name === "web_fetch");
   // A task in a conversation can be picked up again (after a dropped connection, a crash, a switch
-  // of model): what its tools changed is journaled so it's never done twice (oplog.ts).
+  // of model): what its tools changed is journaled so it's never done twice (oplog.service.ts).
   const thread = currentThread();
   // (A crew member sent back to the same quest, to fix a failing check, is a run of its own.)
   const runId = `${currentExpeditionId() ?? "solo"}:${currentQuestId() ?? "-"}:${spec.id}:${(++runCount).toString(36)}`;
@@ -524,7 +524,7 @@ export async function runAgent(
   }
   const ledger = currentLedger(); // shared by everyone in this expedition
   const overBudget = () => !!ledger?.budget && ledger.spent >= ledger.budget;
-  // Its transcript is saved every turn (runstore.ts): a run that replies to one that broke off
+  // Its transcript is saved every turn (runstore.store.ts): a run that replies to one that broke off
   // carries on from that one's messages, with this message on the end. With none saved, it starts
   // from the task alone, as it always did (the journal still guards what was changed).
   const store = thread && journal ? new RunStore(thread, spec.id, runId, currentReplyTo()) : null;
@@ -537,7 +537,7 @@ export async function runAgent(
     journal!.seedCounts(restored.ops);
     notice(`⏪ Picked up from the saved transcript of the run that broke off (${restored.messages.length} messages), so finished steps aren't done again.`);
   }
-  // What the model is sent and what comes back is kept turn by turn (trace.ts), and this run's
+  // What the model is sent and what comes back is kept turn by turn (trace.store.ts), and this run's
   // records are stamped with what it ran on: the build of the app, its prompt, tools and skills.
   const commit = appCommit();
   const skillsHash = opts.plain ? undefined : skillsDigest(spec.skillDirs);
@@ -608,7 +608,7 @@ export async function runAgent(
 
   // ---------- Auto ----------
   // The route is chosen here, right before the first dispatch, from what the request has to carry,
-  // and looked at again before each one after that (routing.ts decides; autoroute.ts knows the camp).
+  // and looked at again before each one after that (routing.service.ts decides; autoroute.service.ts knows the camp).
   // Size is kept incrementally: system+tools refresh when the route changes; each new message is
   // counted once so decide/check/observe share one estimate instead of re-walking the transcript.
   const sizer = new RequestSizer();
@@ -671,7 +671,7 @@ export async function runAgent(
   const add = (m: Anthropic.MessageParam) => { messages.push(m); sizer.addMessage(m); saveRun(); };
 
   // ---------- Keeping within the context ----------
-  // Looked at before each request (compaction.ts): past the set share of the model's context, old
+  // Looked at before each request (compaction.service.ts): past the set share of the model's context, old
   // tool results are cleared, and if that isn't enough the middle of the transcript becomes a
   // summary, written on the cheapest route.
   let compactedAt = 0; // the size it was left at last time, so a transcript that can't shrink isn't tried every turn
@@ -721,7 +721,7 @@ export async function runAgent(
   const pinnedHint = ` Pick Auto for this conversation (beside the message box) or for the ${w("crew")} member to let another model carry on.`;
 
   // One request to the model, as this run sends it: the system prompt, tools, model and effort of
-  // the moment. The run's own turns go through here, and so does a learning review (learning.ts),
+  // the moment. The run's own turns go through here, and so does a learning review (learning.service.ts),
   // which is how the two are sure to send the same thing ahead of the conversation.
   type Reply = { content: any[]; stop_reason: string | null; model?: string; usage: { input_tokens: number; output_tokens: number; cache_read_input_tokens?: number | null; cache_creation_input_tokens?: number | null; iterations?: unknown } };
   const send = async (outgoing: Anthropic.MessageParam[], onDelta?: (delta: string) => void): Promise<Reply> => {

@@ -45,9 +45,9 @@ test("secrets are off limits at any depth, and so is the camp's private configur
 
 test("the camp's own code can't be edited, even through an editable link", () => {
   const link = addLink(REPO, "write");
-  assert.ok(!allowed(`links/${link.name}/src/shell.ts`, "write"), "the shell rules");
+  assert.ok(!allowed(`links/${link.name}/src/services/run/shell.service.ts`, "write"), "the shell rules");
   assert.ok(!allowed(`links/${link.name}/package.json`, "write"));
-  assert.ok(allowed(`links/${link.name}/src/shell.ts`, "read"), "reading it is fine");
+  assert.ok(allowed(`links/${link.name}/src/services/run/shell.service.ts`, "read"), "reading it is fine");
   assert.ok(allowed(`links/${link.name}/docs/new.md`, "write"), "the rest of an editable link still is");
   assert.ok(allowed("src/x.ts", "write"), "a project's own src/ is not the camp's code");
 });

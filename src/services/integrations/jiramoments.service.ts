@@ -1,11 +1,11 @@
-// The two moments of Jira write-back that nobody clicks for (jira.ts has the other two, and the
+// The two moments of Jira write-back that nobody clicks for (jira.service.ts has the other two, and the
 // writing itself):
 //
 //   - ready to look over: a run in a conversation that was started from a ticket has finished
 //     cleanly and changed files. Said once per conversation: the fixes that follow don't each
 //     leave a comment.
 //   - merged: the pull request of a worktree that conversation worked in has been merged (the
-//     pull-request watch in pulls.ts sees it happen).
+//     pull-request watch in pulls.service.ts sees it happen).
 //
 // Both write only when write-back and that moment of it are on, in the camp's own fixed words. What has been said is
 // kept in camp/jira-moments.json, so a restart (or the same merge seen twice) doesn't say it again.

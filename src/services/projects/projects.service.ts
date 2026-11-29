@@ -1,4 +1,4 @@
-// What a project gives the crew, beyond its settings (conversations.ts):
+// What a project gives the crew, beyond its settings (conversations.service.ts):
 //
 //   camp/projects/<id>/notes.md   lessons the crew has learned about this project, one dated line
 //                                 each (they add to it with project_remember; you can edit it)
@@ -131,7 +131,7 @@ function pinsBlock(project: Project, self: string): string {
     (urls.length ? `\n\n### Pinned links (fetch one when it's relevant)\n${urls.join("\n")}` : "");
 }
 
-// A project's notes as a prompt gets them, writing down which lines bore on the request (recalllog.ts).
+// A project's notes as a prompt gets them, writing down which lines bore on the request (recalllog.store.ts).
 function fitNotes(id: string, notes: string, task: string): string {
   const fit = fitMemory(notes, NOTES_MAX, task);
   logRelevant(`project:${id}`, notes, fit, currentExpeditionId());

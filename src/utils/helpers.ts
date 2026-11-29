@@ -40,7 +40,7 @@ export function weekSpan(week: string): { from: number; to: number } {
 export const median = (xs: number[]) => { if (!xs.length) return null; const s = [...xs].sort((a, b) => a - b); return s.length % 2 ? s[(s.length - 1) / 2] : (s[s.length / 2 - 1] + s[s.length / 2]) / 2; };
 
 // ---------- File stamps ----------
-// A cache key for a path: cwd + mtime/size/ino (or "none"). Same idea as settings.ts.
+// A cache key for a path: cwd + mtime/size/ino (or "none"). Same idea as settings.service.ts.
 export function fileStamp(path: string): string {
   try {
     const st = existsSync(path) ? statSync(path) : null;

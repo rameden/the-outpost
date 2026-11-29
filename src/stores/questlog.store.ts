@@ -36,7 +36,7 @@ export type QuestEntry = {
   costUsd?: number;                      // Claude Code's own figure at API prices (subscription runs)
   // Auto: what you picked, and each model it ran on with the reason (model is the last of them).
   route?: { choice: string; steps: { model: string; effort?: string; trigger: string; reason: string }[] };
-  // What it ran on (trace.ts's RunStamp), so a change in how runs go can be put beside what changed:
+  // What it ran on (trace.store.ts's RunStamp), so a change in how runs go can be put beside what changed:
   quest?: string;    // the dispatch it was, within its expedition (the feed's questId)
   run?: string;      // its own id: <expedition>:<quest>:<agent>:<n>, as in the routing and ops logs
   commit?: string;   // the build of the app: the git commit, "+<hash>" when there were uncommitted edits

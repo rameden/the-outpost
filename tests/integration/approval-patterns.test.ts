@@ -173,7 +173,7 @@ test("a pattern you edited on the card is checked again before it's kept", { ski
   for (const p of ["pnpm exec jest *", "pnpm exec jest src/*", "pnpm exec jest", "npm test", "npm run test:unit *", "jest *", "git commit *", "python3 -m pytest *", "node scripts/build.mjs *", "make test"]) {
     assert.equal(patternProblem(p), null, p);
   }
-  // Kept only if it covers the command on the card (tools.ts turns anything else into a plain yes).
+  // Kept only if it covers the command on the card (tools.tool.ts turns anything else into a plain yes).
   assert.ok(patternCovers("pnpm exec jest src/*", REAL));
   assert.ok(!patternCovers("pnpm exec jest lib/*", REAL));
   assert.ok(!patternCovers("pnpm exec eslint *", REAL));

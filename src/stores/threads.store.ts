@@ -36,7 +36,7 @@ export type Turn = { thread: string; expedition: string; agent: string; direct: 
   // without, and any folder taken out along the way. Nothing from them is given to the crew.
   without?: string[];
   jira?: string;      // the Jira ticket this conversation is working on (its key), set when it's started from one
-  ticket?: string;    // the Outpost ticket it's working on (tickets.ts), set the same way
+  ticket?: string;    // the Outpost ticket it's working on (tickets.service.ts), set the same way
   model?: string;     // the model you picked for this conversation, if you did (a reply keeps it unless you change it)
   by?: string;        // what started it, when it wasn't you typing: "trigger:<name>" (the scoreboard counts these apart)
   // aside: someone else stepping in for one turn (a second opinion, a review). It reads the

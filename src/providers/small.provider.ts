@@ -24,7 +24,7 @@ async function askOn(model: string, system: string, prompt: string, maxTokens: n
   return r.content.flatMap((b) => (b.type === "text" ? [b.text] : [])).join("");
 }
 
-// Auto, for a small job (routing.ts): the cheapest model that's connected, allowed this project's
+// Auto, for a small job (routing.service.ts): the cheapest model that's connected, allowed this project's
 // text, not cooling down, and up to a short, simple job, with the next best after it. What a small
 // job is doesn't need working out from its words: it's one short turn, nothing rides on it, and it
 // has no tools. It sets no effort either, so each model is one route; and it's never worth a large

@@ -2,10 +2,10 @@
 // it's used with. It's what the Constellation (ui/src/constellation/) draws.
 //
 // Nothing is stored for this. A line is who it is by the place it lives in and its words (norm, in
-// memlog.ts), its origin comes from memory-log.jsonl, how often it was used from recall-log.jsonl
-// (recalllog.ts), and the joins are worked out when asked:
+// memlog.store.ts), its origin comes from memory-log.jsonl, how often it was used from recall-log.jsonl
+// (recalllog.store.ts), and the joins are worked out when asked:
 //
-//   alike      two lines share enough of their words (alike, in memfit.ts: no model is asked).
+//   alike      two lines share enough of their words (alike, in memfit.service.ts: no model is asked).
 //              Each line keeps its three strongest, so one common subject doesn't tie the map in a knot.
 //   together   two lines were used in the same run, at least twice.
 //
@@ -24,7 +24,7 @@ import { readRecalls, type Recall, type RecallHow } from "../../stores/recalllog
 import { allTurns } from "../../stores/threads.store.js";
 
 type Kind = "agent" | "project" | "about";
-// What the builder needs of a place (keeping.ts's MemoryPlace has all of it).
+// What the builder needs of a place (keeping.service.ts's MemoryPlace has all of it).
 export type GraphPlace = { where: Where; name: string; kind: Kind; emoji?: string;
   lines: { text: string; date?: string; pinned?: boolean; origin?: { how: KeptHow; run?: string; thread?: string; title?: string } }[] };
 

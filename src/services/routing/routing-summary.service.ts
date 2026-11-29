@@ -1,4 +1,4 @@
-// Auto in practice: a summary of the routing log (camp/routing.jsonl, written by autoroute.ts).
+// Auto in practice: a summary of the routing log (camp/routing.jsonl, written by autoroute.service.ts).
 // How often each model was picked, what followed each pick (it held, the run failed, the work
 // was retried on another model, or it was moved up to a stronger one), and what the same work
 // would have cost if every run had gone to the biggest model.

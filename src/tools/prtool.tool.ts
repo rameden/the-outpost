@@ -14,7 +14,7 @@
 // asked, the same way: the exact new text on a card, and nothing changes until you press Update.
 // It touches nothing else about the pull request: not its state, base, reviewers, or labels.
 //
-// Narrow on purpose, like git.ts:
+// Narrow on purpose, like git.tool.ts:
 //   - gh runs directly (no shell), with a fixed command line: the model picks an action and a
 //     pull request, never a flag
 //   - the pull request is a number, or a github.com link to one in the repository you linked

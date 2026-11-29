@@ -1,6 +1,6 @@
 // A goal on a conversation: after each run a small model judges whether it's reached, and the
 // conversation is carried on until it is, the crew needs you, or the rounds run out. These are
-// the judge and the decisions (goals.ts); mission control only sends what they decide.
+// the judge and the decisions (goals.service.ts); mission control only sends what they decide.
 import { test, after, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, rmSync, writeFileSync } from "node:fs";

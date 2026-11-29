@@ -528,7 +528,7 @@ export function adfToText(doc: unknown): string {
 // leave a short comment (in fixed words of its own: nothing an agent wrote goes to Jira) and, if
 // you named a status for that moment, move the ticket there. It writes as you, with your token.
 // No agent has a tool for any of this. (When each moment is noticed: server.ts for the start and
-// the pull request, jiramoments.ts for the other two.) Each moment can be turned off on its own:
+// the pull request, jiramoments.service.ts for the other two.) Each moment can be turned off on its own:
 // then nothing at all is written at it, neither the comment nor the move.
 export type WriteEvent = "start" | "review" | "pr" | "merged";
 export type WriteBack = { on: boolean; startStatus: string; reviewStatus: string; prStatus: string; doneStatus: string; moments: Record<WriteEvent, boolean> };

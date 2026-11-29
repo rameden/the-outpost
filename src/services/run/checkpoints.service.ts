@@ -334,7 +334,7 @@ export function filesWrittenBy(runKey: string): string[] {
   return [...lastWrite].filter(([, w]) => w.by === runKey).map(([abs]) => abs);
 }
 
-// ---------- A quest's own worktree (questtrees.ts) ----------
+// ---------- A quest's own worktree (questtrees.service.ts) ----------
 // The working tree of a repository as it is now, as a git tree: what a quest's worktree is cut
 // from, and what its changes are merged into when it is back.
 export const workingTree = (root: string): Promise<string> => treeNowAsync(root);

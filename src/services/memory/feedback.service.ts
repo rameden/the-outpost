@@ -109,7 +109,7 @@ export function feedbackBlock(agent: string, project: string | undefined): strin
 // The page asks with every refresh, so the answer is kept until a run is recorded, a
 // conversation is filed or removed, a rating is given, or a minute has passed (the 14 days move).
 const UNRATED_DAYS = 14;
-const FORK_COPY = /-f[0-9a-f]{8}$/; // how forkConversation names the runs it copies (conversations.ts)
+const FORK_COPY = /-f[0-9a-f]{8}$/; // how forkConversation names the runs it copies (conversations.service.ts)
 export type Unrated = { count: number; latest?: { expedition: string; thread?: string } };
 // One run still to rate, as the Rate page shows it: what was asked, what came back, and where.
 export type UnratedRun = { expedition: string; thread: string; title: string; agent: string; time: string; task: string; reply: string };

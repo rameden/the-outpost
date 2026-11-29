@@ -1,5 +1,5 @@
 // Each agent's own workspace: camp/agents/<id>/
-//   identity.md   who they are (generated from crew.ts on every run; read-only reference)
+//   identity.md   who they are (generated from crew.service.ts on every run; read-only reference)
 //   memory.md     what they've learned that matters for THEIR role (only they write it)
 //   sessions/     every conversation they've had: index.jsonl (one line each) + full transcripts
 //   outputs/      their files and deliverables (only they write here)
@@ -28,7 +28,7 @@ import { redact, redactJson } from "../../utils/redact.js";
 const join = posix.join;
 
 export const AGENTS_DIR = join("camp", "agents");
-export const MEMORY_MAX_CHARS = 5000; // characters of memory loaded into a prompt (which lines, once it's longer than that: memfit.ts)
+export const MEMORY_MAX_CHARS = 5000; // characters of memory loaded into a prompt (which lines, once it's longer than that: memfit.service.ts)
 const MEMORY_NUDGE = 4000;            // past this, the agent is asked to tidy it
 const LEGACY_LEDGER = join("camp", "ledger.md");
 
@@ -86,7 +86,7 @@ export function readMemory(id: CrewId, task = ""): string {
   const text = readFileSync(ws.memory, "utf8").replace(/^# .*\n+/, "").trim();
   if (!text) return "(empty)";
   const fit = fitMemory(text, MEMORY_MAX_CHARS, task);
-  logRelevant(`agent:${id}`, text, fit, currentExpeditionId()); // which lines bore on this request (recalllog.ts)
+  logRelevant(`agent:${id}`, text, fit, currentExpeditionId()); // which lines bore on this request (recalllog.store.ts)
   return fit.text;
 }
 
@@ -204,7 +204,7 @@ export type SessionSource = "user" | "direct" | "brief" | "job" | "discord";
 export type SessionLine = { time: string; source: SessionSource; task: string; result: string; status: string; file: string; project?: string;
   run?: string; expedition?: string; quest?: string; commit?: string };
 // What a session ran on, kept at the top of its file: its ids, the build, the model, hashes of its
-// prompt, tools and skills (trace.ts), and where its trace is.
+// prompt, tools and skills (trace.store.ts), and where its trace is.
 export type SessionMeta = { run?: string; expedition?: string; quest?: string; thread?: string; commit?: string; model?: string;
   prompt?: string; tools?: string; skills?: string; trace?: string };
 
@@ -354,7 +354,7 @@ export function recentSessions(id: CrewId, n = 8): SessionLine[] {
 // to, and the ones recorded with no project at all (from before sessions carried one, and from
 // jobs that belong to none). Another project's stay out, as they do everywhere else in the camp:
 // the digest in a prompt and recall both go by this.
-const GENERAL = "general"; // where a run with no project is filed (conversations.ts)
+const GENERAL = "general"; // where a run with no project is filed (conversations.service.ts)
 export function sessionsHere(id: CrewId, n = 8): SessionLine[] {
   const project = currentProjectId() ?? GENERAL;
   return recentSessions(id, Infinity).filter((s) => !s.project || s.project === project).slice(-n);

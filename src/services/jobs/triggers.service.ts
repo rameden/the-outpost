@@ -4,7 +4,7 @@
 //    GitHub CLI, as you). Only people who can triage the repository can add a label, which is
 //    what keeps a stranger's issue on a public repository from starting work on its own.
 //  - "jira": new tickets matching a JQL filter (the camp's own filter unless you give one).
-//  - "github-pr": your own open pull requests in a linked repository (pulls.ts). New feedback on
+//  - "github-pr": your own open pull requests in a linked repository (pulls.service.ts). New feedback on
 //    one (a review, a comment, a check that failed) carries on the conversation that did the work,
 //    or starts one. With `describe` on, new commits pushed to one have the Scribe draft an updated
 //    description, which goes on GitHub only when you approve its exact text.
@@ -163,7 +163,7 @@ export async function briefFor(t: Trigger, item: TriggerItem, sources: Sources =
 // One poll: the items that are new since last time (at most a few), with the trigger's record
 // updated. The first poll of a trigger only notes what's there.
 export async function pollTrigger(t: Trigger, sources: Sources = defaultSources): Promise<TriggerItem[]> {
-  // Everything is paused (pause.ts): nothing is looked for, so nothing is marked as seen, and
+  // Everything is paused (pause.store.ts): nothing is looked for, so nothing is marked as seen, and
   // whatever arrives meanwhile starts its conversation on the first poll after you resume.
   if (isPaused()) return [];
   let items: TriggerItem[];

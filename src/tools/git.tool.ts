@@ -11,7 +11,7 @@
 //     repository's own config can't switch them back on. That config may have been written by a
 //     sandboxed command, and this git runs outside the sandbox, so everything in it that names a
 //     program is overridden: external diff, textconv, fsmonitor, hooks, clean/smudge filters
-//     (see gitSafeEnv in sandbox.ts). A submodule's working tree isn't examined, because git
+//     (see gitSafeEnv in sandbox.service.ts). A submodule's working tree isn't examined, because git
 //     would do that by running itself inside the submodule, under the submodule's config.
 //   - secret files (.env, keys, credentials…) are left out of every result, by the same names
 //     the file tools refuse, and can't be named as a path or rev:path

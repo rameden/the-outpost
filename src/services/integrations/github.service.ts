@@ -8,7 +8,7 @@
 // (`gh auth token --user <login>`) and it's given to that one child process as GH_TOKEN.
 // The token is never kept: not in a file, a log, the event stream or a tool's result, and not in
 // the camp's own environment, so a command the crew runs never sees it (see childEnv in
-// sandbox.ts, which leaves every *_TOKEN out besides).
+// sandbox.service.ts, which leaves every *_TOKEN out besides).
 //
 // An outpost that has never chosen goes by whatever account gh has active, as it always did.
 // If the login it chose is no longer signed in, nothing falls back to another account: gh calls,

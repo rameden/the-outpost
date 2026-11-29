@@ -1,6 +1,6 @@
 // A worktree per writing quest.
 //
-// One writer at a time in a linked folder (folderlock.ts) is safe, and slow: two quests that
+// One writer at a time in a linked folder (folderlock.service.ts) is safe, and slow: two quests that
 // change code in the same repository run one after the other. So when two or more writing quests
 // want the same git folder at once, each gets its own worktree of it, on its own branch
 // (outpost/quest-<id>), and they work side by side. A quest alone in a folder works in it as it
@@ -23,7 +23,7 @@
 // now is merged into the quest's own worktree, and whoever did the work is sent back there to make
 // the two fit, with what they did still in mind. Nobody is briefed cold to redo it.
 //
-// A project the outpost started itself (links.ts: campMade) keeps its history: what lands there is
+// A project the outpost started itself (links.service.ts: campMade) keeps its history: what lands there is
 // committed as the outpost, and a branch kept for a quest's unmerged work goes once that work is
 // in. Anyone else's repository is never committed to.
 

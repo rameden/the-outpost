@@ -10,7 +10,7 @@
 // it make a namespace (it's tried once). Elsewhere it stays off and every command asks, as before.
 //
 // Allowed hosts (macOS): "shell": { "allowHosts": ["registry.npmjs.org", "*.github.com"] } lets
-// sandboxed commands reach those hosts, and only those, through a proxy the camp runs (netproxy.ts),
+// sandboxed commands reach those hosts, and only those, through a proxy the camp runs (netproxy.service.ts),
 // so installs and fetches stop needing an unsandboxed approval. On Linux a sandboxed command has
 // its own network with nothing but its own localhost, so allowed hosts don't apply there yet.
 //
@@ -189,7 +189,7 @@ export function sandboxProfile(plan: SandboxPlan): string {
 }
 
 // Linux: where the desktop's message bus and its keyring listen. A token kept in the system's
-// credential store (secrets.ts) is handed to any program that asks over that bus, and binding a
+// credential store (secrets.service.ts) is handed to any program that asks over that bus, and binding a
 // folder read-only doesn't stop a program connecting to a socket in it. So a sandboxed command
 // gets these covered over, as it gets the keychain's folder denied on macOS. (The bus also takes
 // requests to start programs, outside the sandbox.) An address that names no path is an abstract

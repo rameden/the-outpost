@@ -13,7 +13,7 @@
 // Commands a skill may run without asking are kept with your settings (never in the skill's own
 // folder), listed with the skill, and gone when the skill is removed. A script from the pack is
 // pinned to the file as it was when you approved it: change the file and it asks again. They
-// still pass the same test as every auto-approved command (shell.ts): one simple command, no
+// still pass the same test as every auto-approved command (shell.service.ts): one simple command, no
 // chaining or redirection, nothing outside the camp, nothing near a secret.
 
 import { createHash } from "node:crypto";

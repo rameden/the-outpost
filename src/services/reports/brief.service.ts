@@ -1,7 +1,7 @@
 // The morning brief: where your work stands, written down each weekday before you ask.
 //
 // It's put together from what the camp already has and one look outside: your pull requests in
-// linked repositories (pulls.ts), the tickets your Jira filter pulls in, and the camp's own
+// linked repositories (pulls.service.ts), the tickets your Jira filter pulls in, and the camp's own
 // record of conversations and runs. No model is called (unless you turn on AI news), so nothing in it is a guess: every line
 // is something that's there to open. It says:
 //
@@ -13,7 +13,7 @@
 //   - Waiting on others: tickets of yours that someone else has now (in review, in QA, ready to
 //     deploy: ticketstate.ts has the list), so they aren't counted as ones you're in the middle of.
 //   - Today on your calendar (when Google Calendar is linked): today's events on the calendars
-//     you picked for Home's week (gcal.ts). Like your notes, the events are shown on the page
+//     you picked for Home's week (gcal.service.ts). Like your notes, the events are shown on the page
 //     only: an invitation's words are whoever sent it, and the inbox is readable by the crew, so
 //     the inbox and the notification say how many there are, never what they are.
 //   - Upcoming: tickets assigned to you that nothing has picked up yet, and the scheduled jobs
@@ -21,7 +21,7 @@
 //   - Your notes: the ones you changed most recently, to pick a thought back up.
 //   - Since last time: what finished, what merged, and what it used.
 //   - AI news (only if you turn it on): recent AI news, features, best practices and trends that
-//     could help the outpost, with links. This is the one part that calls a model (briefnews.ts).
+//     could help the outpost, with links. This is the one part that calls a model (briefnews.service.ts).
 //
 // Each line that has an obvious next step carries it (address the feedback, resume the run,
 // start the ticket), so the entry page can offer it as one click. Starting any of them is still
@@ -30,7 +30,7 @@
 // One is kept per day in camp/briefs/<day>.json. It's also put in the inbox and announced the
 // way a scheduled job's report is (a notification, and your phone if you've set one up). Your
 // notes are the exception: they're yours, so they're shown on the page and nowhere else. They
-// aren't in the inbox or the notification, and no crew member can read camp/briefs/ (tools.ts).
+// aren't in the inbox or the notification, and no crew member can read camp/briefs/ (tools.tool.ts).
 
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { posix } from "node:path";

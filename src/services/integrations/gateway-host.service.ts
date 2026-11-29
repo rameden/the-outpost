@@ -1,4 +1,4 @@
-// The outpost as a chat gateway sees it (gateway.ts): mission control hands this over once it's
+// The outpost as a chat gateway sees it (gateway.service.ts): mission control hands this over once it's
 // listening. A request from a chat thread goes to mission control's own /api/send, from this
 // machine with its key, so it's queued, filed and shown in the page exactly as if it had been typed
 // in the message box there.

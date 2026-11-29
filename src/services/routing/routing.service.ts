@@ -2,8 +2,8 @@
 //
 // Everything here is pure and deterministic: the same task profile, session state, candidate
 // snapshot and policy always give the same decision. Health, prices, evidence and the clock come in
-// as a snapshot (autoroute.ts builds it from the real registry), so a test can reproduce any
-// decision. The agent loop (agent.ts) calls this right before each provider dispatch.
+// as a snapshot (autoroute.service.ts builds it from the real registry), so a test can reproduce any
+// decision. The agent loop (agent.service.ts) calls this right before each provider dispatch.
 //
 // A choice is what you picked: a model, or Auto with a preference. A route is what a choice
 // resolves to: a provider, a model version and an effort level. Two efforts on one model are two

@@ -33,7 +33,7 @@ const reviewOf = (decision: unknown): "approved" | "changes" | null =>
 //
 // Two things. A description worth reading, drafted from the record (the ticket and its
 // acceptance criteria, what changed, the commits, how your checks came out, what the crew
-// reported, and what you changed by hand after the crew finished: handedits.ts) for you to edit
+// reported, and what you changed by hand after the crew finished: handedits.service.ts) for you to edit
 // before anything is pushed. And a watch: now and then the camp looks
 // at the pull requests of recent worktrees (with the GitHub CLI, as you) and keeps where each
 // stands: failing checks, review comments, conflicts with its base. The page shows that on the
@@ -51,9 +51,9 @@ async function ghIn(dir: string, args: string[]): Promise<string> {
 }
 
 // ---------- A description from the record ----------
-// handEdits: the files you changed yourself after the crew's last run there (handedits.ts), and
+// handEdits: the files you changed yourself after the crew's last run there (handedits.service.ts), and
 // whether the run's notes were rewritten to match them.
-// as: the GitHub account this outpost will push and open it as (github.ts), and why it can't when
+// as: the GitHub account this outpost will push and open it as (github.service.ts), and why it can't when
 // that account is signed out. Left out when gh isn't there to ask.
 export type PrDraft = { title: string; body: string; branch: string; existing: { number: number; url: string } | null; handEdits?: { files: number; rewritten: boolean }; as?: GithubIdentity };
 const MAX_FILES = 40;
@@ -206,7 +206,7 @@ export async function checkPullRequests(now = Date.now()): Promise<PrState[]> {
         if (!recent && !was) continue;
         const found = await look({ conversation: c.id, link, path: ws.path }, was);
         if (found) next[ws.path] = found;
-        // Merged since the last look: say so on its ticket, if you've turned write-back on (jiramoments.ts).
+        // Merged since the last look: say so on its ticket, if you've turned write-back on (jiramoments.service.ts).
         if (was?.state === "OPEN" && found?.state === "MERGED") {
           void pullMerged(c.id, ticketOf({ link, path: ws.path }), found.url).catch(() => { /* the ticket goes without */ });
           // An Outpost ticket's work merged: it's done.
@@ -250,9 +250,9 @@ export function startPrWatch(everyMs = 180_000): NodeJS.Timeout {
 // and how many rounds of review it has been through.
 //
 // It's what the rest of the camp's own initiative is built on: the pull-request trigger starts
-// work when one gets new feedback (triggers.ts), the morning brief lists them (brief.ts), the
-// retro reads what reviewers caught (reports.ts), and the scoreboard counts rounds and days
-// (reports.ts). Nothing here writes to GitHub.
+// work when one gets new feedback (triggers.service.ts), the morning brief lists them (brief.service.ts), the
+// retro reads what reviewers caught (reports.service.ts), and the scoreboard counts rounds and days
+// (reports.service.ts). Nothing here writes to GitHub.
 //
 // What you said yourself is left out, and so is anything a bot said: the crew answers reviews
 // under your name, so counting your own comments as news would have it answering itself.
@@ -434,7 +434,7 @@ export function pullSays(p: Pull): string {
 }
 
 // What's waiting on a pull request, written out for whoever will deal with it. Other people
-// wrote every word of it: whoever reads it is told so where it's used (triggers.ts).
+// wrote every word of it: whoever reads it is told so where it's used (triggers.service.ts).
 export function feedbackText(p: Pull): string {
   const parts: string[] = [];
   if (p.failing.length) parts.push("Failing checks on the latest commit:\n" + p.failing.map((c) => `- ${c}`).join("\n"));

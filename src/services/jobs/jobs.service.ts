@@ -33,7 +33,7 @@ export type Job = {
   project?: string;     // the project it was scheduled in: its runs see that project's folders and notes
   // What this job's runs use, set when it's scheduled or by hand in camp/jobs.json. Each one comes
   // ahead of how the Quartermaster is set in mission control; left out, that setting is used, and
-  // JOB_DEFAULTS (quartermaster.ts) when there's none.
+  // JOB_DEFAULTS (quartermaster.service.ts) when there's none.
   model?: string;
   effort?: Effort;
   maxTurns?: number;
@@ -150,7 +150,7 @@ export function claimJob(name: string, now = new Date()): Job | null {
 // A script is a shell command that runs with nobody watching, so it runs only as you approved it:
 // on the card when the crew proposes the job, or by saving the job yourself in mission control.
 // What you approved is kept by job name in camp/job-scripts.json, which no crew member's file
-// tools or sandboxed commands can touch (it's among the private camp files in tools.ts).
+// tools or sandboxed commands can touch (it's among the private camp files in tools.tool.ts).
 // camp/jobs.json itself is open to them and to hand edits, so a script that appears or changes
 // there without your say-so simply doesn't run, and the job tells you why.
 export const JOB_SCRIPTS_PATH = "camp/job-scripts.json";

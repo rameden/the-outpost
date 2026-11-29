@@ -12,7 +12,7 @@ type Who = { who: string; emoji: string; depth: number; questId?: string };
 export type CampEventBody =
   // chat: a plain chat with a model, outside any project: nobody from the crew is in it.
   | { type: "expedition_start"; id: string; task: string; source: "user" | "direct" | "job"; job?: string; replyTo?: string; chat?: boolean;
-      commit?: string; // the build of the app it ran on (version.ts). Added by emit().
+      commit?: string; // the build of the app it ran on (version.service.ts). Added by emit().
       lead?: string; // what whoever plans it is called (the theme pack's name for the Quartermaster)
       thread?: string; // the conversation it belongs to (its first run's id); jobs have none
       attachments?: { kind: string; name: string; path?: string; url?: string }[] }
@@ -47,7 +47,7 @@ export type CampEventBody =
   | { type: "return"; who: string; emoji: string; status: string; questId?: string }
   // waiting: on a plan, the plans from its conversation already waiting to start (it asks if it replaces them)
   | { type: "ask"; id: string; kind: AskKind; title: string; body: string; questId?: string; waiting?: { ask: string; held: string }[]; lead?: string; like?: string } // lead: as on expedition_start. like: on a shell command, the pattern "Always allow commands like this" offers
-  | { type: "explained"; id: string; text: string } // an approval, in plain words (explain.ts)
+  | { type: "explained"; id: string; text: string } // an approval, in plain words (explain.service.ts)
   | { type: "answered"; id: string; answer: string; lapsed?: boolean } // lapsed: the camp restarted before you answered
   | { type: "plan_started"; ask: string; run: string } // a plan held for later was started (from its card), as that run
   | { type: "plan_aside"; ask: string; by?: string } // a plan held for later was set aside unstarted: by the newer plan that took its place, or removed
@@ -79,7 +79,7 @@ export function onEvent(fn: (e: CampEvent) => void): () => void {
 // The terminal view: the same output the camp has always printed.
 // words: the active pack's name for whoever leads, how it says someone is back, and say() to put a
 // notice's {tokens} in its words (a notice is kept with them: see shown() in ui/src/utils/format.ts). They're
-// handed in by whoever attaches (events.ts can't read the pack itself: crew.ts → settings.ts → here).
+// handed in by whoever attaches (events.service.ts can't read the pack itself: crew.service.ts → settings.service.ts → here).
 type ConsoleWords = { lead: string; back: string; say?: (text: string) => string };
 export function attachConsole(words: () => ConsoleWords = () => ({ lead: "Quartermaster", back: "returns to camp" })) {
   onEvent((e) => {

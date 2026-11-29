@@ -223,7 +223,7 @@ test("signed out of the chosen account: no push and no pull request, rather than
   assert.deepEqual(ranAs(), ["rameden: pr create --head second-branch --title Another change --body Body."]);
 });
 
-// The crew's own pull_request tool (prtool.ts) reads through the same gh. With your personal
+// The crew's own pull_request tool (prtool.tool.ts) reads through the same gh. With your personal
 // account active, a repository only the work account can see used to come back "Could not resolve
 // to a Repository"; now the outpost's account does the asking.
 test("the crew's pull_request tool reads as the outpost's account, and says why when it's signed out", async () => {
