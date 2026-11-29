@@ -7,7 +7,7 @@
 import { lazy, Suspense } from "react";
 import type { MemoryTab } from "../feed/conversation.ts";
 import { cx } from "../utils/format.ts";
-import { MemoryLines } from "../settings/MemoryPage.tsx";
+import { MemoryLines } from "../settings/MemoryLines.tsx";
 import type { CampState } from "../types/camp.ts";
 import { w } from "../utils/words.ts";
 import { Icon } from "./bits.tsx";

@@ -1,0 +1,82 @@
+// The suggestions about memory (ProposalCard), as the Inbox lists them: read, edited, approved or turned down.
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import type { Proposal } from "../types/camp.ts";
+import { ProposalCard } from "./ProposalCard.tsx";
+import { MemoryLines } from "./MemoryLines.tsx";
+import { keep, state, tidy } from "./memorykit.ts";
+
+const posts: { path: string; body: any }[] = [];
+let answer: (path: string) => Response = () => new Response(JSON.stringify({ ok: true }));
+const asked: object[] = [];
+const hear = (ev: Event) => asked.push((ev as CustomEvent).detail);
+beforeEach(() => {
+  posts.length = 0; asked.length = 0; answer = () => new Response(JSON.stringify({ ok: true }));
+  vi.stubGlobal("fetch", vi.fn(async (path: string, init?: RequestInit) => { posts.push({ path, body: JSON.parse(String(init?.body ?? "{}")) }); return answer(path); }));
+  window.addEventListener("camp:ask", hear);
+});
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); window.removeEventListener("camp:ask", hear); });
+
+// The cards as the Inbox lists them.
+const cards = (list: Proposal[], refresh: () => void = () => {}) => render(<ul>{list.map((p) => <ProposalCard key={p.id} p={p} refresh={refresh} />)}</ul>);
+
+test("a tidy of a memory that had outgrown its room says it was cut to fit, and which lines were left out", () => {
+  const before = Array.from({ length: 6 }, (_, i) => `- 2026-01-0${i + 1} Lesson ${i + 1}`).join("\n");
+  const cut: Proposal = { ...tidy, before, after: "- 2026-01-05 Lesson 5\n- 2026-01-06 Lesson 6", limit: 60, leftOut: ["- 2026-01-01 Lesson 1", "- 2026-01-02 Lesson 2"] } as Proposal;
+  cards([cut]);
+  const t = within(screen.getByRole("listitem", { name: "A shorter version of Scribe's memory" }));
+  expect(t.getByText(/^6 lines to 2 · 131 characters to 43 · a prompt loads 60$/)).toBeTruthy();
+  expect(t.getByText(/^This had outgrown what a prompt loads, so the smallest model drafted it to fit: .* More goes than usual, so read it before you approve/)).toBeTruthy();
+  expect(t.getByRole("status").textContent).toMatch(/^The draft was still too long, so the 2 oldest unpinned lines were left out to make it fit\. Put back what you'd rather keep:2026-01-01 Lesson 12026-01-02 Lesson 2$/);
+  // Putting them back by hand takes it over again, and that's said before you approve.
+  fireEvent.change(t.getByLabelText("The tidied Scribe's memory"), { target: { value: before } });
+  expect(t.getAllByRole("status")[1].textContent).toMatch(/^As edited, this is 71 characters over what a prompt loads/);
+});
+
+test("what's waiting, as the Inbox shows it: a tidy you can read, edit and approve; a suggestion you can reword, keep or drop", async () => {
+  const refresh = vi.fn();
+  cards([tidy, keep], refresh);
+  const waiting = screen;
+  expect(waiting.getAllByRole("listitem").map((li) => li.getAttribute("aria-label"))).toEqual(["A shorter version of Scribe's memory", "Suggested for About you"]);
+  const t = within(waiting.getByRole("listitem", { name: "A shorter version of Scribe's memory" }));
+  expect(t.getByText(/^4 lines to 2 · 15 characters to 7\d$/)).toBeTruthy();
+  expect(t.getByText(/^Duplicates merged and superseded lines dropped/)).toBeTruthy();
+  expect(t.queryByRole("status")).toBeNull();
+  expect(t.queryByText("- a", { exact: false, selector: "pre" })).toBeNull();
+  fireEvent.click(t.getByRole("button", { name: "Show what's there now" }));
+  expect(t.getByText(/- a\s+- b/, { selector: "pre" })).toBeTruthy();
+  fireEvent.change(t.getByLabelText("The tidied Scribe's memory"), { target: { value: "- 2026-01-09 Headings in sentence case" } });
+  fireEvent.click(t.getByRole("button", { name: "Replace it with this" }));
+  await waitFor(() => expect(posts.at(-1)).toEqual({ path: "/api/memory/proposal", body: { id: "p1", action: "approve", text: "- 2026-01-09 Headings in sentence case" } }));
+  await waitFor(() => expect(refresh).toHaveBeenCalled());
+
+  const s = within(waiting.getByRole("listitem", { name: "Suggested for About you" }));
+  fireEvent.click(s.getByRole("button", { name: "Add the share button" }));
+  expect(asked.at(-1)).toEqual({ do: "open-conversation", id: "t9" });
+  fireEvent.change(s.getByLabelText("What to keep"), { target: { value: "Every change comes with a test" } });
+  fireEvent.click(s.getByRole("button", { name: "Keep it" }));
+  await waitFor(() => expect(posts.at(-1)).toEqual({ path: "/api/memory/proposal", body: { id: "p2", action: "approve", text: "Every change comes with a test" } }));
+  fireEvent.click(s.getByRole("button", { name: "Don't keep" }));
+  await waitFor(() => expect(posts.at(-1)).toEqual({ path: "/api/memory/proposal", body: { id: "p2", action: "dismiss" } }));
+  // A proposal the camp can no longer apply says why.
+  answer = () => new Response(JSON.stringify({ error: "Scribe's memory has changed since this was drafted, so it wasn't applied. Ask for a new draft." }), { status: 400 });
+  fireEvent.click(t.getByRole("button", { name: "Replace it with this" }));
+  expect((await t.findByRole("alert")).textContent).toMatch(/has changed since this was drafted/);
+});
+
+test("a merge asked for on the map waits in the Inbox: both lines, the one drafted for them, and the way to review it", async () => {
+  const merge: Proposal = { id: "p3", kind: "merge", where: "agent:scribe", name: "Scribe's memory", created: "2026-03-02T12:00:00Z", lines: ["Use British spelling", "Use British spelling in docs"], text: "Use British spelling, in docs too" };
+  cards([merge]);
+  const m = within(screen.getByRole("listitem", { name: "A merge in Scribe's memory" }));
+  expect(m.getByText("Use British spelling in docs")).toBeTruthy();
+  expect((m.getByLabelText("The merged line") as HTMLTextAreaElement).value).toBe("Use British spelling, in docs too");
+  fireEvent.change(m.getByLabelText("The merged line"), { target: { value: "British spelling everywhere" } });
+  fireEvent.click(m.getByRole("button", { name: "Merge them" }));
+  await waitFor(() => expect(posts.at(-1)).toEqual({ path: "/api/memory/proposal", body: { id: "p3", action: "approve", text: "British spelling everywhere" } }));
+  fireEvent.click(m.getByRole("button", { name: "Keep both" }));
+  await waitFor(() => expect(posts.at(-1)).toEqual({ path: "/api/memory/proposal", body: { id: "p3", action: "dismiss" } }));
+  // A merge waiting doesn't stop a tidy being asked for.
+  cleanup();
+  render(<MemoryLines S={state([merge])} refresh={() => {}} />);
+  expect((within(screen.getByRole("region", { name: "Scribe's memory" })).getByRole("button", { name: "Tidy…" }) as HTMLButtonElement).disabled).toBe(false);
+});
