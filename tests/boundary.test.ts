@@ -305,8 +305,8 @@ test("the sandbox profile: git's config and hooks can't be written in any reposi
 
 test("Linux: the desktop's message bus and keyring are covered over, so a sandboxed command can't ask the credential store for a token", () => {
   // Where the bus listens: the runtime folder (named or the usual one), and any path the address gives.
-  assert.deepEqual(busSockets({ XDG_RUNTIME_DIR: "/run/user/1000" }, 1000), ["/run/user/1000/bus", "/run/user/1000/keyring"]);
-  assert.deepEqual(busSockets({}, 501), ["/run/user/501/bus", "/run/user/501/keyring"]);
+  assert.deepEqual(busSockets({ XDG_RUNTIME_DIR: "/run/user/1000" }, 1000), [join("/run/user/1000", "bus"), join("/run/user/1000", "keyring")]);
+  assert.deepEqual(busSockets({}, 501), [join("/run/user/501", "bus"), join("/run/user/501", "keyring")]);
   assert.deepEqual(busSockets({ DBUS_SESSION_BUS_ADDRESS: "unix:path=/tmp/dbus%2Dabc,guid=1f;unix:abstract=/tmp/dbus-x;tcp:host=localhost,port=1" }, null), ["/tmp/dbus-abc"]);
   assert.deepEqual(busSockets({ XDG_RUNTIME_DIR: "relative", DBUS_SESSION_BUS_ADDRESS: "unix:path=also/relative" }, null), []);
   // And bubblewrap is told to cover the ones that are there: a socket (a file) by /dev/null, the keyring's folder by an empty one.

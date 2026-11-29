@@ -14,12 +14,14 @@
 // No imports from the rest of the camp but atomic.ts and redact.ts, so anything can use it.
 
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, cpSync } from "node:fs";
-import { basename, dirname, join } from "node:path";
+import { basename, dirname, posix } from "node:path";
 import { gzipSync } from "node:zlib";
 import { writeAtomic } from "./atomic.js";
 import { redact } from "./redact.js";
 
 export const ARCHIVE_DIR = "camp/archive";
+// Where something went is written into the camp's records, so it reads the same on every system.
+const join = posix.join;
 
 const safe = (s: string) => s.replace(/[^\w.@+-]+/g, "_").replace(/^\.+/, "_").slice(0, 160) || "item";
 const stamp = (now = Date.now()) => new Date(now).toISOString().replace(/[:.]/g, "-");

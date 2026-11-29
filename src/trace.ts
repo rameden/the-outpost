@@ -17,13 +17,15 @@
 
 import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
 import { createHash } from "node:crypto";
-import { dirname, join } from "node:path";
+import { dirname, posix } from "node:path";
 import { gunzipSync, gzipSync } from "node:zlib";
 import { writeAtomic } from "./atomic.js";
 import { redact } from "./redact.js";
 
 export const TRACE_DIR = "camp/traces";
 export const BLOB_DIR = "camp/blobs";
+// A trace's path is written into the run's records, so it reads the same on every system.
+const join = posix.join;
 
 // What a run was, for its records (the quest log, the session file): its own id, the build of the
 // app, hashes of the prompt, tools and skills it ran on, and where its trace is.

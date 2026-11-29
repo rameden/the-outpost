@@ -329,6 +329,7 @@ test("a crew member's transcripts past the newest few hundred go to the archive"
 });
 
 test("a run's checkpoint past the newest sixty is moved to the archive with the files as they were", async () => {
+  mkdirSync("camp/tmp-a", { recursive: true });
   writeFileSync("camp/tmp-a/notes.md", "as it was\n");
   const abs = join(process.cwd(), "camp/tmp-a/notes.md");
   for (let i = 0; i < 63; i++) await withExpedition({ id: `cp-${String(i).padStart(2, "0")}`, project: "general", scope: [] }, async () => { beforeWrite(abs, "camp/tmp-a/notes.md"); });
