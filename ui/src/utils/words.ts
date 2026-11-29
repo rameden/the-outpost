@@ -47,7 +47,6 @@ export function setWords(pack: string | undefined, packs: PackLine[] = []) {
   const core = { ...GUILD, ...words }; // a pack from an older camp may not have every phrase: its words make them
   now = { ...core, ...phrasesFor(core), ...Object.fromEntries(Object.entries(words).filter(([, v]) => v)) };
 }
-export const wordsNow = (): Words => now;
 
 // One of the nouns as the active pack says it: w("quest") → "mission"; w("Quest") → "Mission";
 // w("quests") and w("Quests") for more than one; and the same for crew, camp and expedition
