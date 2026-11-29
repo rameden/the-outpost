@@ -7,7 +7,7 @@
 // It's built from the same record the page reads a conversation back from (/api/conversation).
 
 import { api } from "../api.ts";
-import { handlesNow, nameNow } from "../format.ts";
+import { date, handlesNow, nameNow } from "../format.ts";
 import type { CampEvent } from "../types.ts";
 import { cardsFrom } from "./conversation.ts";
 import type { ExpNode, FeedNode } from "./reducer.ts";
@@ -22,7 +22,7 @@ function closed(text: string): string {
 
 const day = (iso: string) => {
   const d = new Date(iso);
-  return Number.isNaN(d.getTime()) ? "" : d.toLocaleDateString(undefined, { day: "numeric", month: "long", year: "numeric" });
+  return Number.isNaN(d.getTime()) ? "" : date(d); // day / month / year, as everywhere else
 };
 
 export function conversationMarkdown(title: string, started: string, nodes: FeedNode[]): string {
