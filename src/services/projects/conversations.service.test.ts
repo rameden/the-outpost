@@ -134,7 +134,7 @@ test("a reply to a run that is still going says so, instead of calling it cut of
 test("a conversation can be forked from any finished run, or gone back to with later runs' file changes put back", async () => {
   const { withExpedition } = await import("../run/context.service.ts");
   const { writeFileFor } = await import("../../tools/tools.tool.ts");
-  const { readFileSync, writeFileSync } = await import("node:fs");
+  const { readFileSync } = await import("node:fs");
   turn("fk", "fk1", "Write a plan", "Plan written.", "done", { agent: "scribe", direct: true });
   // A later run changes a file with the file tools.
   await withExpedition({ id: "fk2" }, () => writeFileFor("scribe").run!({ path: "camp/agents/scribe/outputs/plan.md", content: "second draft\n" }));
