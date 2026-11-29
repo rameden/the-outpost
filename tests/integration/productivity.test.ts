@@ -14,7 +14,9 @@ const api = await startFakeApi((body) => script(body));
 process.env.ANTHROPIC_BASE_URL = api.url; // must be set before src/services/run/agent.service.ts loads
 const folder = realpathSync.native(mkdtempSync(join(tmpdir(), "mae-fix-")));
 
-const { runDirect, runExpedition, checksFailed, fixBrief, REVIEW_RULE } = await import("../../src/services/run/quartermaster.service.ts");
+const { runDirect, runExpedition } = await import("../../src/services/run/quartermaster.service.ts");
+const { checksFailed } = await import("../../src/services/run/questchecks.service.ts");
+const { REVIEW_RULE } = await import("../../src/services/run/changereview.service.ts");
 const { say } = await import("../../src/services/crew/words.service.ts"); // a rule is written with {tokens} for the pack's words: say() fills them
 const { setAsker } = await import("../../src/services/run/ask.service.ts");
 const { onEvent } = await import("../../src/services/run/events.service.ts");
@@ -71,13 +73,6 @@ test("it's sent back only as many times as you allow, and not at all when that's
   assert.match(once.text, /✗ test -f fixed\.txt/);
   setFixAttempts(99);
   assert.equal(fixAttempts(), 3, "never more than three");
-});
-
-test("what tells a failed check from a passed one, and what the fix brief asks for", () => {
-  assert.equal(checksFailed("Automatic checks in links/x:\n✓ npm test"), false);
-  assert.equal(checksFailed("Automatic checks in links/x:\n✓ lint\n✗ npm test\nExit code 1"), true);
-  assert.equal(checksFailed(""), false);
-  assert.match(fixBrief("✗ npm test"), /Fix what your changes broke, and nothing else\.[\s\S]*✗ npm test$/);
 });
 
 test("with review on, the Quartermaster is told to have changes looked over before it reports", async () => {

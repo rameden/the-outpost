@@ -30,7 +30,9 @@ writeFileSync(join(repo, "app.txt"), "v1\n");
 git("add", "-A");
 git("commit", "-qm", "first");
 
-const { runExpedition, runDirect, waitsOn, campReviewBrief, longestChain } = await import("../../src/services/run/quartermaster.service.ts");
+const { runExpedition, runDirect } = await import("../../src/services/run/quartermaster.service.ts");
+const { campReviewBrief } = await import("../../src/services/run/changereview.service.ts");
+const { longestChain } = await import("../../src/services/run/plans.service.ts");
 const { lockFolders, canChangeFolders, foldersToLock, folderLocksForTests } = await import("../../src/services/projects/folderlock.service.ts");
 const { likelyChecks, checkChanges, noChecksNote } = await import("../../src/services/projects/verify.service.ts");
 const { withExpedition, withQuest } = await import("../../src/services/run/context.service.ts");
@@ -233,26 +235,6 @@ test("a revised plan keeps what was finished: an unchanged step stays done, a re
   assert.equal(went("Scribe"), 0);
   assert.equal(refusals.length, 1);
   assert.match(refusals[0], /step 2 of the plan starts after step 1 \(not sent yet\)/);
-});
-
-test("what a step waits on: steps still out, not sent, or back without finishing", () => {
-  const steps = [{ n: 1, text: "a" }, { n: 2, text: "b" }, { n: 3, text: "c", after: [1, 2] }, { n: 4, text: "d", after: [3] }];
-  const board = { steps, out: new Map<number, number>(), done: new Set<number>(), ended: new Map<number, string>() };
-  assert.deepEqual(waitsOn(board, 1), [], "no marker, nothing to wait for");
-  assert.deepEqual(waitsOn(board, 3).map((h) => `${h.n}: ${h.state}`), ["1: not sent yet", "2: not sent yet"]);
-  board.out.set(1, 1);
-  board.done.add(2);
-  assert.deepEqual(waitsOn(board, 3).map((h) => `${h.n}: ${h.state}`), ["1: still out"]);
-  board.out.set(1, 0);
-  board.ended.set(1, "out of turns");
-  assert.match(waitsOn(board, 3)[0].state, /came back without finishing: out of turns/);
-  board.done.add(1);
-  board.out.set(1, 1); // sent again while done: its newest report isn't back
-  assert.deepEqual(waitsOn(board, 3).map((h) => h.state), ["still out"]);
-  board.out.set(1, 0);
-  assert.deepEqual(waitsOn(board, 3), []);
-  assert.deepEqual(waitsOn(board, 4).map((h) => `${h.n}: ${h.state}`), ["3: not sent yet"], "step 3 is free to go now, and step 4 waits for it in turn");
-  assert.deepEqual(waitsOn(undefined, 3), [], "no plan stands: nothing is held");
 });
 
 // ---------- 2. One writer at a time in a linked folder ----------

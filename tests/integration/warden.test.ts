@@ -43,7 +43,8 @@ execFileSync("git", ["remote", "add", "origin", "git@github.com:Acme/widgets.git
 
 const crew = await import("../../src/services/crew/crew.service.ts");
 const { ROSTER } = await import("../../src/config/roster.ts");
-const { runDirect, quartermasterSpec, REVIEW_RULE } = await import("../../src/services/run/quartermaster.service.ts");
+const { runDirect, quartermasterSpec } = await import("../../src/services/run/quartermaster.service.ts");
+const { REVIEW_RULE } = await import("../../src/services/run/changereview.service.ts");
 const { pullRequestFor, postReviewFor, describePrFor, descriptionFrom, prRef, remoteMatches, withoutSecrets, draftFrom, postCard } = await import("../../src/tools/prtool.tool.ts");
 const { setAsker } = await import("../../src/services/run/ask.service.ts");
 const { onEvent } = await import("../../src/services/run/events.service.ts");

@@ -9,7 +9,9 @@ enterSandbox("words");
 
 const crew = await import("./crew.service.ts");
 const { ROSTER } = await import("../../config/roster.ts");
-const { quartermasterSpec, fixBrief, REVIEW_RULE } = await import("../run/quartermaster.service.ts");
+const { quartermasterSpec } = await import("../run/quartermaster.service.ts");
+const { fixBrief } = await import("../run/questchecks.service.ts");
+const { REVIEW_RULE } = await import("../run/changereview.service.ts");
 const { spentOn } = await import("../reports/reports.service.ts");
 const { say, w, a } = await import("./words.service.ts");
 const { rl } = await import("../../tools/tools.tool.ts");
