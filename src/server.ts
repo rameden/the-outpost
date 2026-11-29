@@ -14,22 +14,19 @@
 // allows no inline code: only the scripts and styles this server serves.
 
 import http from "node:http";
-import { readFileSync, existsSync } from "node:fs";
 import { randomBytes, randomUUID } from "node:crypto";
-import { normalize, resolve, sep } from "node:path";
 import { attachConsole, emit } from "./services/run/events.service.js";
 import { answerAsk, askOnThePage, isWaiting, LIKE } from "./services/run/ask.service.js";
 import { steer } from "./services/run/context.service.js";
 import { checked, linkedRepos, prepareWorkspaces, workspaceStatus, commitWorkspace, openPullRequest, pullRequestFeedback, pushWorkspace, removeWorkspace, switchBranch } from "./services/projects/repos.service.js";
 import { runDirect, CHAT, heldPlans } from "./services/run/quartermaster.service.js";
 import { listModels } from "./providers/models.provider.js";
-import { setAgentSettings, EFFORTS, campRuntime, prWatchOn, setPrWatch, TURNS_MIN, TURNS_MAX, type Effort, setTermActions } from "./services/outposts/settings.service.js";
+import { campRuntime, prWatchOn, setPrWatch, setTermActions } from "./services/outposts/settings.service.js";
 import { claudeLogin, refreshPlanUsage } from "./providers/claude-code.provider.js";
 import { closeConnectors } from "./services/integrations/mcp.service.js";
 import { CAMP_ROOT, rl } from "./tools/tools.tool.js";
-import { CREW, findCrew, mentionedCrew, addMember, updateMember, removeMember, activePack, setPack, addPack, updatePack, removePack, type CrewId } from "./services/crew/crew.service.js";
-import { noSuch, say, w as word, withPack } from "./services/crew/words.service.js"; // "word": w is what a piece of queued work is called here
-import { readSession, workspace } from "./services/memory/memory.service.js";
+import { CREW, findCrew, mentionedCrew, activePack } from "./services/crew/crew.service.js";
+import { say, w as word, withPack } from "./services/crew/words.service.js"; // "word": w is what a piece of queued work is called here
 import { loadJobs, saveJobs, approveScript, saveJobByHand } from "./services/jobs/jobs.service.js";
 import { isPaused, pause, pauseState, resume } from "./stores/pause.store.js";
 import { clearGoal, goalFor, resumeGoal, setGoal } from "./services/run/goals.service.js";
@@ -54,7 +51,7 @@ import { type SentRequest } from "./stores/queuefile.store.js";
 import { ASIDE_BRIEFS, isAsideBrief } from "./config/review.js";
 import { projectPayoff } from "./services/reports/reports.service.js";
 import { startPhoneBridge } from "./services/integrations/phone.service.js";
-import { attachTicket, buildRequest, imageType, searchFiles, type Attachment } from "./services/run/attachments.service.js";
+import { attachTicket, buildRequest, searchFiles, type Attachment } from "./services/run/attachments.service.js";
 import { loadNotes } from "./stores/notes.store.js";
 import { advanceTicket, createTicket, createTickets, draftTickets, getTicket, loadTickets, MAE_KEY, MAE_NOTE, maeTicketMarkdown, removeTicket, updateTicket } from "./services/projects/tickets.service.js";
 import { suggestIdeas } from "./services/projects/ideas.service.js";
@@ -83,7 +80,7 @@ import { SIGN_IN_LINK_ENV, printsSignInLink } from "./services/outposts/signin-p
 import { isMae, sh, watcherStatus } from "./services/jobs/watcher.service.js";
 import { startReleaseNotes } from "./services/outposts/releases.service.js";
 import { newSignInCode, takeSignInCode } from "./services/outposts/signin.service.js";
-import { agentDetail, BOOT_ID, state } from "./services/outposts/campstate.service.js";
+import { BOOT_ID, state } from "./services/outposts/campstate.service.js";
 import { addStream, dropStream, endStreams, forgetRuns, recentEvents, startLiveFeed } from "./services/run/livefeed.service.js";
 import { aboutWork, afterResume, busyToMove, closeQueue, drain, endOf, enqueue, followResumed, inFlight, isRunning, keepQueue, kickGoal, markPlanStarted, planStarted, queuedJob, queuedWork, restoreQueue, runningWork, sentWork, stopWork, threadBusy } from "./services/run/queue.service.js";
 import { notePaused, startFeedTrim, startJobTick, startPullRefresh, startUnasked, startUploadTidy, waitingOnYou } from "./services/jobs/ticks.service.js";
@@ -138,7 +135,7 @@ const sign = () => (activePack().id === "guild" ? "🏕️" : CREW.quartermaster
 // The key in the address (?t=) is for what a browser fetches by itself and can't put a header on:
 // the two event streams and three kinds of image. Nothing else takes it there, so a key in a
 // link never changes anything.
-const KEY_IN_ADDRESS = new Set<string>(["/api/agent/output", "/api/term/stream", "/api/tree/raw", "/events"]);
+const KEY_IN_ADDRESS = new Set<string>(["/api/term/stream", "/api/tree/raw", "/events"]);
 
 const find = router(ROUTES);
 const server = http.createServer(async (req, res) => {
@@ -240,36 +237,6 @@ const server = http.createServer(async (req, res) => {
     if (req.method === "GET" && url.pathname === "/api/feed/day") return send(res, 200, { events: feedSince(Date.now() - 86_400_000) });
 
     if (req.method === "GET" && url.pathname === "/api/state") { freshenUsage(); return send(res, 200, await state(url.searchParams.get("full") !== "0", url.searchParams.get("history") ?? undefined, fromHere(req), ACCESS.lan ? ACCESS.names.map((n) => addressOf(n, PORT)) : null)); }
-
-    // One crew member's page: identity, model, stats, runs, chat history, memory, outputs, tools, skills.
-    if (req.method === "GET" && url.pathname === "/api/agent") {
-      const id = String(url.searchParams.get("id")) as CrewId;
-      if (!CREW[id]) return send(res, 404, { error: noSuch() });
-      return send(res, 200, await agentDetail(id));
-    }
-
-    // One run's full transcript.
-    if (req.method === "GET" && url.pathname === "/api/agent/session") {
-      const id = String(url.searchParams.get("id")) as CrewId;
-      const s = CREW[id] ? readSession(id, String(url.searchParams.get("file"))) : null;
-      return s ? send(res, 200, s) : send(res, 404, { error: "No such session" });
-    }
-
-    // A file from an agent's outputs folder: images as images, text as JSON.
-    if (req.method === "GET" && url.pathname === "/api/agent/output") {
-      const id = String(url.searchParams.get("id")) as CrewId;
-      if (!CREW[id]) return send(res, 404, { error: noSuch() });
-      const abs = resolve(CAMP_ROOT, normalize(url.searchParams.get("path") ?? ""));
-      if (!abs.startsWith(resolve(CAMP_ROOT, workspace(id).outputs) + sep) || !existsSync(abs)) return send(res, 404, { error: "No such file" });
-      const media = imageType(abs);
-      if (media) {
-        res.writeHead(200, { "content-type": media, "cache-control": "no-store", "x-content-type-options": "nosniff" });
-        return res.end(readFileSync(abs));
-      }
-      const buf = readFileSync(abs);
-      if (buf.length > 300_000 || buf.includes(0)) return send(res, 200, { binary: true, size: buf.length });
-      return send(res, 200, { text: buf.toString("utf8") });
-    }
 
     // Linked folders that are git repositories, with their worktrees (for the "work in" picker).
     if (req.method === "GET" && url.pathname === "/api/repos") return send(res, 200, { repos: await linkedRepos() });
@@ -662,68 +629,12 @@ const server = http.createServer(async (req, res) => {
       return send(res, 200, { ok: true, id: w.id, position, attached: attached.length, thread: conversation, ...(after ? { after } : {}) });
     }
 
-    // Pick an agent's model and effort. { id, model, effort } sets them; { id, reset: true } goes back to defaults.
-    if (url.pathname === "/api/agents") {
-      const id = String(body.id) as keyof typeof CREW;
-      if (!CREW[id]) return send(res, 404, { error: noSuch() });
-      if (body.reset) {
-        setAgentSettings(id, { model: null, effort: null, maxTurns: null });
-        return send(res, 200, { ok: true });
-      }
-      // Whether this crew member may send helpers of its own: set on its own, apart from the model.
-      if (typeof body.helpers === "boolean" && body.model === undefined) {
-        if (id === "quartermaster") return send(res, 400, { error: "The Quartermaster already sends the crew." });
-        setAgentSettings(id, { helpers: body.helpers });
-        return send(res, 200, { ok: true });
-      }
-      // Turn limit: a whole number in range, or null/"" for the crew default.
-      let maxTurns: number | null | undefined;
-      if (body.maxTurns === null || body.maxTurns === "") maxTurns = null;
-      else if (body.maxTurns !== undefined) {
-        maxTurns = Number(body.maxTurns);
-        if (!Number.isInteger(maxTurns) || maxTurns < TURNS_MIN || maxTurns > TURNS_MAX) {
-          return send(res, 400, { error: `Max turns must be a whole number from ${TURNS_MIN} to ${TURNS_MAX}` });
-        }
-      }
-      // Auto ("auto:balanced"…) picks the model and effort for each task itself: no effort is kept with it.
-      if (isAutoChoice(body.model)) {
-        setAgentSettings(id, { model: body.model, effort: null, maxTurns });
-        return send(res, 200, { ok: true });
-      }
-      const { models } = await listModels();
-      const model = models.find((m) => m.id === body.model);
-      if (!model) return send(res, 400, { error: `Unknown model "${body.model}"` });
-      const effort = body.effort ? String(body.effort) as Effort : null;
-      if (effort && (!EFFORTS.includes(effort) || !model.efforts.includes(effort))) {
-        return send(res, 400, { error: `${model.name} doesn't support effort "${effort}"` });
-      }
-      setAgentSettings(id, { model: model.id, effort, maxTurns });
-      return send(res, 200, { ok: true });
-    }
-
     // Link a folder on your disk ({ path, access: "read" | "write" }) instead of uploading it.
     // Your rating of a finished run ({ id, rating: "up" | "down", note?, keep? }); see feedback.service.ts.
     if (url.pathname === "/api/feedback") {
       try {
         const f = giveFeedback(String(body.id ?? ""), { rating: body.rating, note: body.note, keep: body.keep });
         return send(res, 200, { ok: true, rating: f.rating, note: f.note ?? "", kept: f.kept ?? null });
-      } catch (e: any) {
-        return send(res, 400, { error: e.message });
-      }
-    }
-
-    // The crew: add, change, or remove a crew member of your own ({ action: "add" | "update" | "remove", ... }).
-    if (url.pathname === "/api/crew") {
-      try {
-        const id = String(body.id ?? "");
-        if (body.action === "remove") {
-          if ([...runningWork().values(), ...queuedWork()].some((w) => w.label === `@${id}`)) return send(res, 409, { error: "They're in the middle of something. Wait for it to finish, or stop it first." });
-          if (!removeMember(id)) return send(res, 404, { error: `${noSuch()} (the original ones can't be removed).` });
-        } else if (body.action === "update") updateMember(id, body.member ?? {});
-        else if (body.action === "add") addMember(body.member ?? {});
-        else return send(res, 400, { error: "Unknown action" });
-        emit({ type: "changed", what: "crew" });
-        return send(res, 200, { ok: true });
       } catch (e: any) {
         return send(res, 400, { error: e.message });
       }
@@ -915,29 +826,6 @@ const server = http.createServer(async (req, res) => {
     if (url.pathname === "/api/term/input") return send(res, writeTerminal(String(body.id), body.data) ? 200 : 404, { ok: true });
     if (url.pathname === "/api/term/resize") return send(res, resizeTerminal(String(body.id), body.cols, body.rows) ? 200 : 404, { ok: true });
     if (url.pathname === "/api/term/close") return send(res, closeTerminal(String(body.id)) ? 200 : 404, { ok: true });
-
-    // The theme pack ({ id }): what the six are called, on the page and in their own prompts.
-    if (url.pathname === "/api/pack") {
-      setPack(String(body.id ?? ""));
-      return send(res, 200, { ok: true, pack: activePack().id });
-    }
-    // Packs of your own: make, change, or delete one ({ action: "add" | "update" | "remove", id, pack }).
-    // They're kept in camp/packs.json. Deleting the one that's on puts the Guild back on.
-    if (url.pathname === "/api/packs") {
-      try {
-        const id = String(body.id ?? "");
-        let made = id;
-        if (body.action === "remove") {
-          if (!removePack(id)) return send(res, 404, { error: `No such pack of yours (the ones the ${word("camp")} comes with can't be deleted).` });
-        } else if (body.action === "update") updatePack(id, body.pack ?? {});
-        else if (body.action === "add") made = addPack(body.pack ?? {}).id;
-        else return send(res, 400, { error: "Unknown action" });
-        emit({ type: "changed", what: "crew" });
-        return send(res, 200, { ok: true, id: made, pack: activePack().id });
-      } catch (e: any) {
-        return send(res, 400, { error: e.message });
-      }
-    }
 
     // Survey a project's folders ({ id }): the Scout reads through them and saves a brief to the project.
     if (url.pathname === "/api/project/survey") {

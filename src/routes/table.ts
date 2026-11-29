@@ -6,10 +6,12 @@ import { uploadsRoutes } from "./uploads.routes.js";
 import { notesRoutes } from "./notes.routes.js";
 import { memoryRoutes } from "./memory.routes.js";
 import { settingsRoutes } from "./settings.routes.js";
+import { crewRoutes } from "./crew.routes.js";
 
 export const ROUTES: Route[] = [
   ...uploadsRoutes,
   ...notesRoutes,
   ...memoryRoutes,
   ...settingsRoutes,
+  ...crewRoutes,
 ];
