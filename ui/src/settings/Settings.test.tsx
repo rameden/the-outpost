@@ -433,7 +433,7 @@ test("the notification sound row shows once notifications are on: a switch kept 
     createStereoPanner() { return { ...node(), pan: param() }; }
     createConvolver() { return node(); }
     createBufferSource() { return { ...node(), start: () => {} }; }
-    createBuffer(channels: number, length: number) { return { getChannelData: () => new Float32Array(length) }; }
+    createBuffer(_channels: number, length: number) { return { getChannelData: () => new Float32Array(length) }; }
     createDynamicsCompressor() { return { ...node(), threshold: param(), knee: param(), ratio: param(), attack: param(), release: param() }; }
     createDelay() { return { ...node(), delayTime: param() }; }
     createChannelMerger() { return node(); }

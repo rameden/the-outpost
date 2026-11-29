@@ -33,7 +33,7 @@ import { api, errorText, storeGet, storeSet } from "../services/api.service.ts";
 import { Icon } from "../components/bits.tsx";
 import { Dialog } from "../components/Dialog.tsx";
 import { STEP_MARK, STEP_SAYS, stepPill } from "../feed/steps.ts";
-import { stepState, type FeedNode, type PlanNode, type PlanQuest } from "../feed/reducer.ts";
+import { stepState, type PlanQuest } from "../feed/reducer.ts";
 import { createFeedStore, useFeed, type FeedStore } from "../feed/store.ts";
 import { cClass, clock, cx, leadName } from "../utils/format.ts";
 import { reelOf, type Reel } from "../orbit/replay.ts";

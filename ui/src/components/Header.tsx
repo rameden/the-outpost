@@ -4,7 +4,7 @@
 // switches and Barnstorm, and Settings. A problem shows by itself.
 
 import { memo, useEffect } from "react";
-import { api, errorText, storeSet } from "../services/api.service.ts";
+import { api, errorText } from "../services/api.service.ts";
 import { toggleMode } from "../stores/themes.store.ts";
 import type { Connection } from "../services/camp.service.ts";
 import type { ActivityTab } from "../feed/conversation.ts";
@@ -22,7 +22,6 @@ import { canNotify, notificationsOn, toggleNotifications } from "../services/not
 import { showCost } from "../stores/prefs.store.ts";
 import type { SettingsSection } from "../settings/sections.ts";
 import type { CampState } from "../types/camp.ts";
-import { ask } from "./Confirm.tsx";
 import { usePopover } from "../hooks/usePopover.ts";
 import { useGithub } from "../hooks/useGithub.ts";
 
@@ -70,7 +69,7 @@ function GithubButton({ gh }: { gh: ReturnType<typeof useGithub> }) {
 // How busy the camp is, as the one status chip in the bar; open, it holds what's set once and
 // seldom looked at: what runs the crew, the GitHub account, and today's spend, each with its switch, and how many runs are still to rate.
 // (A problem with any of them shows in the bar by itself: see the Header.)
-function StatusMenu({ S, refresh, onOpenSettings, onOpenActivity, onRate, unrated, gh, running, questsOut, queued }: {
+function StatusMenu({ S, refresh, onOpenActivity, onRate, unrated, gh, running, questsOut, queued }: {
   S: CampState | null; refresh: () => void; onOpenSettings?: (section?: SettingsSection) => void; onOpenActivity?: (tab: ActivityTab) => void;
   onRate?: () => void; unrated: number; // runs from the last two weeks with no thumb yet, and the way to the page that lists them
   gh: ReturnType<typeof useGithub>; running: number; questsOut: number; queued: number;

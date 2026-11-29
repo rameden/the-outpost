@@ -76,7 +76,7 @@ const SEND_OPTIONS = [
   { label: "Steer", now: true, get hint() { return `The ${w("crew")} reads it on their next step`; } },
 ];
 
-export const Composer = memo(function Composer({ S, store, refresh, patch, ref, context, onSent, onFolders, draftKey, hidden }: {
+export const Composer = memo(function Composer({ S, store, refresh, ref, context, onSent, onFolders, draftKey, hidden }: {
   hidden?: boolean;
   S: CampState | null; store: FeedStore; refresh: () => void; patch: (fn: (s: CampState) => CampState) => void; ref: Ref<ComposerHandle>;
   context?: SendContext; onSent?: (r: SendResult) => void; onFolders?: (names: string[]) => void; draftKey?: string;

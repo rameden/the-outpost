@@ -29,7 +29,6 @@ let seq = 0;
 function send(store: ReturnType<typeof createFeedStore>, ...bodies: object[]) {
   act(() => { for (const b of bodies) store.apply({ ...b, seq: ++seq, time: new Date().toISOString() } as CampEvent); vi.advanceTimersByTime(20); });
 }
-const qm = { who: "Quartermaster", emoji: "🧭", depth: 0 };
 const scout = { who: "Scout", emoji: "🏹", depth: 1 };
 const underWay = [
   { type: "expedition_start", id: "A", task: "Audit the login flow", source: "user", thread: "A" },

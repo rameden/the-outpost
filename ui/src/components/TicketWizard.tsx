@@ -13,7 +13,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, errorText, storeGet, storeSet } from "../services/api.service.ts";
 import { cx, nameNow, plural } from "../utils/format.ts";
 import { Markdown } from "./Markdown.tsx";
-import type { CampState, JiraDetail, JiraRef, PendingAttachment, RepoInfo, SendResult, Uploaded } from "../types/camp.ts";
+import type { CampState, JiraDetail, PendingAttachment, RepoInfo, SendResult, Uploaded } from "../types/camp.ts";
 import { linkAttachment, uploadFile } from "../services/upload.service.ts";
 import { AttachmentChip } from "./AttachmentChip.tsx";
 import { Icon } from "./bits.tsx";

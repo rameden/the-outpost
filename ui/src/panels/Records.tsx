@@ -10,7 +10,7 @@ import { api, errorText } from "../services/api.service.ts";
 import { Empty, Icon } from "../components/bits.tsx";
 import { ReadAloud } from "../components/ReadAloud.tsx";
 import { VoiceOn } from "../context/VoiceOn.tsx";
-import { cClass, cx, leadName, nameNow, stripFrontmatter, when } from "../utils/format.ts";
+import { cx, leadName, nameNow, stripFrontmatter, when } from "../utils/format.ts";
 import { Markdown } from "../components/Markdown.tsx";
 import type { CampState, Link } from "../types/camp.ts";
 import { ask } from "../components/Confirm.tsx";

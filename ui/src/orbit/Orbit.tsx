@@ -73,7 +73,7 @@ import { useNow } from "./hooks/useNow.ts";
 import { reelOf, type Reel } from "./replay.ts";
 import { Timeline, type Time } from "./Timeline.tsx";
 import {
-  PLANET_R, STARS, SUN_R, angleAt, clampZoom, closeZoom, ease, fitZoom, hit, lapOf, linesFor, orbitOf, placeAt, reachOf, toScreen, withinReach, wrap, zoomAbout,
+  PLANET_R, STARS, SUN_R, angleAt, clampZoom, closeZoom, ease, fitZoom, hit, linesFor, orbitOf, placeAt, reachOf, toScreen, withinReach, wrap, zoomAbout,
   type Camera, type Point, type Spot,
 } from "./scene.ts";
 
