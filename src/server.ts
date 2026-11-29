@@ -19,7 +19,7 @@ import { attachConsole, emit } from "./services/run/events.service.js";
 import { answerAsk, askOnThePage, isWaiting, LIKE } from "./services/run/ask.service.js";
 import { steer } from "./services/run/context.service.js";
 import { linkedRepos, prepareWorkspaces } from "./services/projects/repos.service.js";
-import { CHAT, heldPlans } from "./services/run/quartermaster.service.js";
+import { CHAT } from "./services/run/quartermaster.service.js";
 import { listModels } from "./providers/models.provider.js";
 import { campRuntime } from "./services/outposts/settings.service.js";
 import { claudeLogin, refreshPlanUsage } from "./providers/claude-code.provider.js";
@@ -44,13 +44,11 @@ import { allTurns, latestDirect, setPlanAside, threadFor } from "./stores/thread
 import { type SentRequest } from "./stores/queuefile.store.js";
 import { ASIDE_BRIEFS, isAsideBrief } from "./config/review.js";
 import { startPhoneBridge } from "./services/integrations/phone.service.js";
-import { attachTicket, buildRequest, type Attachment } from "./services/run/attachments.service.js";
-import { loadNotes } from "./stores/notes.store.js";
-import { advanceTicket, createTicket, createTickets, draftTickets, getTicket, loadTickets, MAE_KEY, MAE_NOTE, maeTicketMarkdown, removeTicket, updateTicket } from "./services/projects/tickets.service.js";
-import { suggestIdeas } from "./services/projects/ideas.service.js";
+import { buildRequest, type Attachment } from "./services/run/attachments.service.js";
+import { advanceTicket, getTicket, MAE_KEY } from "./services/projects/tickets.service.js";
 import { loadLinks } from "./services/projects/links.service.js";
 import { startHandOvers } from "./services/outposts/handover.service.js";
-import { fileConversation, projectOf, getProject, GENERAL } from "./services/projects/conversations.service.js";
+import { fileConversation, projectOf, GENERAL } from "./services/projects/conversations.service.js";
 import { isAutoChoice } from "./services/routing/routing.service.js";
 import { giveFeedback, unratedList } from "./services/memory/feedback.service.js";
 import { countPageError, logError, pageErrorRoom } from "./stores/errlog.store.js";
@@ -226,16 +224,10 @@ const server = http.createServer(async (req, res) => {
 
     // Does this outpost run its jobs while it's closed (a background watcher, watcher.service.ts)? Looks, changes nothing.
     if (req.method === "GET" && url.pathname === "/api/jobs/background") return send(res, 200, watcherStatus(OUTPOST.name));
-    if (req.method === "GET" && url.pathname === "/api/tickets") return send(res, 200, { tickets: loadTickets() });
     // How the crew did on a ticket that's done (?key=): nothing until it's been debriefed (debrief.ts).
     if (req.method === "GET" && url.pathname === "/api/debrief") {
       const key = String(url.searchParams.get("key") ?? "").trim().toUpperCase();
       return send(res, 200, { debrief: readDebrief(key), worked: workedOn(key) });
-    }
-    // What a new ticket can start from: the plans approved and waiting to start (Ready to start), each with its conversation.
-    if (req.method === "GET" && url.pathname === "/api/tickets/plans") {
-      const plans = heldPlans().map((h) => ({ id: h.ask, body: h.plan.trim(), time: h.held, conversation: h.conversation, conversationTitle: h.title, ...(h.project !== GENERAL ? { project: h.project } : {}) }));
-      return send(res, 200, { plans });
     }
 
     if (req.method !== "POST") return send(res, 404, { error: "Not found" });
@@ -463,56 +455,6 @@ const server = http.createServer(async (req, res) => {
       if (sendsFindingsBack(said)) recordSignal("sent_back", { why: "review", how: "steered" }, aboutWork(w)); // the page's Fix on a review's findings, said to a run that's still going
       emit({ type: "steer", id: w.id, text: said.slice(0, 8000), expeditionId: w.id });
       return send(res, 200, { ok: true });
-    }
-
-    // Outpost tickets (tickets.service.ts). { action: "create", title, criteria, description, status?, labels?, priority?, project?, from? },
-    // { action: "createMany", tickets: [...], project?, from? } (drafts you chose to keep, filed together),
-    // { action: "update", key, ...fields }, { action: "remove", key }.
-    if (url.pathname === "/api/tickets") {
-      try {
-        const done = (status: number, out: object) => { emit({ type: "changed", what: "tickets" }); return send(res, status, { ...out, tickets: loadTickets() }); };
-        if (body.action === "create") return done(200, { ok: true, ticket: createTicket(body) });
-        if (body.action === "createMany") {
-          const list = Array.isArray(body.tickets) ? body.tickets.slice(0, 20) : [];
-          if (!list.length) return send(res, 400, { error: "Choose at least one ticket to file." });
-          return done(200, { ok: true, made: createTickets(list.map((t: any) => ({ ...t, project: body.project, from: body.from }))) });
-        }
-        const key = String(body.key ?? "").trim().toUpperCase();
-        if (body.action === "update") {
-          const t = updateTicket(key, body);
-          return t ? done(200, { ok: true, ticket: t }) : send(res, 404, { error: "That ticket isn't there any more." });
-        }
-        if (body.action === "remove") return done(200, { ok: removeTicket(key) });
-        return send(res, 400, { error: "Unknown action" });
-      } catch (e: any) { return send(res, e.fixable ? 400 : 500, { error: e.message }); }
-    }
-    // Draft tickets from a note or a plan ({ text, kind: "note" | "plan", title?, project? }): the
-    // smallest model splits it into pieces of work. Nothing is filed: the page shows them to choose from.
-    if (url.pathname === "/api/tickets/draft") {
-      const p = getProject(String(body.project ?? ""));
-      try {
-        const drafts = await draftTickets(String(body.text ?? ""), { kind: body.kind === "plan" ? "plan" : "note", title: typeof body.title === "string" ? body.title : undefined, one: body.one === true,
-          ...(p && p.id !== "general" ? { project: p.id, projectName: p.name } : {}) });
-        return send(res, 200, { ok: true, drafts });
-      } catch (e: any) { return send(res, e.fixable ? 400 : 502, { error: e.message }); }
-    }
-    // Attach an Outpost ticket to the message being written ({ key, batch? }), as it stands now.
-    if (url.pathname === "/api/tickets/attach") {
-      const t = getTicket(String(body.key ?? ""));
-      if (!t) return send(res, 404, { error: "That ticket isn't there any more." });
-      const projectName = t.project ? getProject(t.project)?.name : undefined;
-      return send(res, 200, { ...attachTicket(t.key, `${MAE_NOTE}\n\n${maeTicketMarkdown(t, projectName)}`, body.batch), summary: t.title });
-    }
-
-    // Ideas for a project ({ project, replace? }): the camp asks the smallest model what the project's
-    // record points at, and what comes back goes into your notes as suggestions (ideas.service.ts).
-    if (url.pathname === "/api/ideas") {
-      const p = getProject(String(body.project ?? ""));
-      if (!p || p.id === "general") return send(res, 400, { error: "Ideas are suggested for a project: open one first." });
-      try {
-        const r = await suggestIdeas(p, { replace: body.replace === true });
-        return send(res, 200, { ok: true, added: r.added.length, cleared: r.cleared, notes: loadNotes() });
-      } catch (e: any) { return send(res, 502, { error: `Ideas couldn't be suggested: ${e.message}` }); }
     }
 
     // Read your plan's usage figures now (it sends no message, so it uses none of your plan).
