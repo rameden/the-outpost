@@ -6,7 +6,7 @@
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from "react";
 import type { CampState, Note, RepoInfo, JiraRef } from "../types/camp.ts";
 import { loadNotes, titleOf, useNotes } from "../stores/notes.store.ts";
-import { JiraPicker } from "./Jira.tsx";
+import { JiraPicker } from "./JiraPicker.tsx";
 import { WorkOptions } from "./WorkOptions.tsx";
 import { outOnReply, workingOn, type WorkChoice } from "../utils/workIn.ts";
 import { Icon as LineIcon } from "./bits.tsx";

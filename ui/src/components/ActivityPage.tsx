@@ -7,7 +7,7 @@ import type { ActivityTab, View } from "../feed/conversation.ts";
 import type { FeedStore } from "../feed/store.ts";
 import { NO_INBOX, type InboxCount } from "../utils/inbox.ts";
 import type { Need } from "../utils/needs.ts";
-import { Jobs } from "../panels/Records.tsx";
+import { Jobs } from "../panels/Jobs.tsx";
 import { Usage } from "../panels/Usage.tsx";
 import { AutomaticSummary } from "../settings/DrivePage.tsx";
 import { StatsPage } from "../settings/StatsPage.tsx";

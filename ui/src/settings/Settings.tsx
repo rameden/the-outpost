@@ -4,7 +4,7 @@
 // jobs, inbox), and its knowledge (memory, skills, connectors). (The wiki has a page of its own: components/Wiki.tsx.)
 
 import { useRef } from "react";
-import { Connectors } from "../panels/Records.tsx";
+import { Connectors } from "../panels/Connectors.tsx";
 import { MemoryPage } from "./MemoryPage.tsx";
 import { AutomaticPage } from "./DrivePage.tsx";
 import type { ActivityTab } from "../feed/conversation.ts";
