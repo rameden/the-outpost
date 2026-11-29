@@ -10,13 +10,13 @@ import { archiveFile } from "./archive.js";
 import type { ToolOutput } from "./tools.js";
 import { MAX_TOOL_OUTPUT, clipOutput } from "./utils/tool-output.js";
 import { safeName } from "./utils/paths.js";
+import { DAY_MS as DAY } from "./utils/time.js";
 
 export const SPILL_DIR = "camp/spill";
 export const SPILL_KEEP_DAYS = 7; // as long as a task can be picked up again from its saved transcript (runstore.ts)
 const HEAD = 8_000; // what the model sees of a spilled output: its start…
 const TAIL = 2_000; // …and its end (where a command's verdict usually is)
 const SWEEP_EVERY = 6 * 3_600_000;
-const DAY = 86_400_000;
 
 const safe = (s: string) => safeName(s, 40, "tool");
 // Whose spill file this is (camp/spill/<agent>__<id>.txt): the file tools let only that agent read it.

@@ -19,6 +19,7 @@ import { posix, relative, sep } from "node:path";
 import { readJsonFile, writeJsonAtomic } from "./atomic.js";
 import { emit } from "./events.js";
 import { alwaysSkills, learning } from "./settings.js";
+import { DAY_MS as DAY } from "./utils/time.js";
 
 const join = posix.join;
 const SKILLS_DIR = "skills";
@@ -26,7 +27,6 @@ export const ARCHIVE_DIR = join(SKILLS_DIR, "_archive");
 export const USAGE_PATH = join("camp", "skill-usage.json");
 export const BACKUP_DIR = join("camp", "skill-backups");
 export const KEEP_BACKUPS = 5;
-const DAY = 86_400_000;
 const NAME_RE = /^[a-z0-9]+(-[a-z0-9]+)*$/;
 // Whose skills: each folder under skills/ (or the archive) that isn't a pile of its own (_pending, _archive).
 // Read from disk, not the roster, so this file needs nothing from the crew's tools (which count uses through it).

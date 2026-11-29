@@ -19,6 +19,7 @@ import { sha256 } from "./utils/hash.js";
 import { archiveFile } from "./archive.js";
 import { autoApproval } from "./shell.js";
 import type { Tool, ToolOutput } from "./tools.js";
+import { DAY_MS as DAY } from "./utils/time.js";
 
 export const OPS_DIR = "camp/ops";
 // The tools whose calls change something outside the conversation.
@@ -155,7 +156,6 @@ export function compactJournal(path: string) {
 // is what a reply to that run picks up from, however long after: that one is never removed here.
 export const JOURNAL_KEEP_DAYS = 7;
 const SWEEP_EVERY = 6 * 3_600_000; // how often old journals are looked for (as a run begins)
-const DAY = 86_400_000;
 
 // Whether a later run could still pick something up from this journal.
 function resumable(recs: Rec[]): boolean {

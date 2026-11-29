@@ -13,11 +13,11 @@ import { mkdirSync, readdirSync, rmSync, statSync } from "node:fs";
 import type Anthropic from "@anthropic-ai/sdk";
 import { readJsonFile, writeJsonAtomic } from "./atomic.js";
 import { isLiveRun } from "./oplog.js";
+import { DAY_MS as DAY } from "./utils/time.js";
 
 export const RUNS_DIR = "camp/runs";
 export const RUN_KEEP_DAYS = 7; // a transcript nobody came back for in a week is removed; the journal still covers its side effects
 const SWEEP_EVERY = 6 * 3_600_000;
-const DAY = 86_400_000;
 
 type Msg = Anthropic.MessageParam;
 export type SavedRun = {

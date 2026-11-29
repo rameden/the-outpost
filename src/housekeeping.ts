@@ -32,9 +32,9 @@ import { campMode, type Tool } from "./tools.js";
 import { canon } from "./platform.js";
 import { pruneUploads, uploadBatches, MIN_AGE_DAYS } from "./uploads.js";
 import { say, w as word } from "./words.js";
+import { DAY_MS as DAY } from "./utils/time.js";
 
 const run = promisify(execFile);
-const DAY = 86_400_000;
 export const STEPS = ["uploads", "worktrees", "damaged", "leftovers", "feed", "threads"] as const;
 export type Step = (typeof STEPS)[number];
 
