@@ -3,7 +3,7 @@
 // Claude subscription, or on the API key. It has no tools and takes one turn.
 
 import Anthropic from "@anthropic-ai/sdk";
-import { listModels } from "./agent.js";
+import { listModels } from "./providers/models.provider.js";
 import { coolDown, routingPolicy, snapshot } from "./autoroute.js";
 import { askClaudeCode } from "./claude-code.js";
 import { getProject } from "./conversations.js";

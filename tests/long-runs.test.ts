@@ -19,7 +19,8 @@ const { OpJournal } = await import("../src/oplog.ts");
 const { RunStore, RUNS_DIR, resumeMessages, transcriptText, pruneRuns, RESTORED_NOTE } = await import("../src/runstore.ts");
 const { compact, pruneToolResults, tailStart, keptPairs, fallbackSummary, validSummary, SECTIONS, SUMMARY_MARK, CLEARED, SUMMARY_SYSTEM } = await import("../src/compaction.ts");
 const { spillOutput, pruneSpill, SPILL_DIR } = await import("../src/spill.ts");
-const { campPath, clipOutput, MAX_TOOL_OUTPUT, rl } = await import("../src/tools.ts");
+const { campPath, rl } = await import("../src/tools.ts");
+const { clipOutput, MAX_TOOL_OUTPUT } = await import("../src/utils/tool-output.ts");
 const settings = await import("../src/settings.ts");
 after(async () => { rl.close(); await api.close(); });
 

@@ -16,7 +16,7 @@ import { pausedUntil } from "./limits.js";
 import { verifies } from "./oplog.js";
 import { AttemptTracker, carried, failureLines, materialChange, priorSuccess, profileTask, repeatedFailureEvidence, selectRoute, showsRisk, type AutoPreference, type ProfileInput } from "./routing.js";
 import { POLICY, routeId, type CandidateSnapshot, type Decision, type Estimate, type EstimateOverride, type Evidence, type Health, type Policy, type Route, type TaskFamily, type TaskProfile, type Tier, type Trigger } from "./routing.js";
-import type { ModelInfo } from "./agent.js";
+import type { ModelInfo } from "./providers/models.provider.js";
 
 export const ROUTING_LOG = "camp/routing.jsonl";
 export const EVIDENCE_PATH = "camp/routing-evidence.json";

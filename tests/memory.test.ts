@@ -11,7 +11,8 @@ const { rememberTool, readMemory, recordSession, recentSessions, continuityBlock
 const { wikiWrite, wikiIndex } = await import("../src/wiki.ts");
 const { proposeSkill, pendingSkills, approveSkill, rejectSkill, skillCatalog } = await import("../src/forge.ts");
 const { setAgentSettings, agentSettings, setBudgetUsd, budgetUsd } = await import("../src/settings.ts");
-const { resolveModel, resolveTurns } = await import("../src/agent.ts");
+const { resolveTurns } = await import("../src/agent.ts");
+const { resolveModel } = await import("../src/providers/models.provider.ts");
 const { parseSchedule, isDue } = await import("../src/jobs.ts");
 const { costOf } = await import("../src/costs.ts");
 const { rl } = await import("../src/tools.ts");

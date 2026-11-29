@@ -25,7 +25,8 @@ import { sandboxAvailable, sandboxKind, SANDBOX_NEEDS } from "./sandbox.js";
 import { DEFAULT_ALLOW } from "./shell.js";
 import { runExpedition, runDirect, QM_DEFAULTS, quartermasterSpec, runChat, CHAT, heldPlans } from "./quartermaster.js";
 import { ROSTER } from "./roster.js";
-import { DEFAULT_MODEL, listModels, resolveModel, resolveTurns } from "./agent.js";
+import { resolveTurns } from "./agent.js";
+import { DEFAULT_MODEL, listModels, resolveModel } from "./providers/models.provider.js";
 import { agentSettings, setAgentSettings, EFFORTS, budgetUsd, setBudgetUsd, campRuntime, setRuntime, parallelLimit, setParallelLimit, PARALLEL_MAX, shellSettings, approvalLevel, setApprovalLevel, setShellLists, loosensApproval, loosensShell, setShellReviewer, setPlainApprovals, questLimit, setQuestLimit, QUESTS_MAX, selfEditAllowed, setSelfEdit, autoTitlesOn, setAutoTitles, fixAttempts, setFixAttempts, FIX_ATTEMPTS_MAX, reviewChangesOn, setReviewChanges, prWatchOn, setPrWatch, phoneSettings, setPhoneSettings, DEFAULT_TURNS, TURNS_MIN, TURNS_MAX, type Effort, termActions, setTermActions, memoryCare, setMemoryCare, smallModel, setSmallModel, autoExcluded, setAutoExcluded, uploadKeepDays, setUploadKeepDays } from "./settings.js";
 import { pruneUploads, uploadsUsage } from "./uploads.js";
 import { claudeLogin, refreshPlanUsage } from "./claude-code.js";
@@ -89,7 +90,7 @@ import { connectVoice, disconnectVoice, listVoices, setVoice, speak, voiceState 
 import { writeModelGuide } from "./modelguide.js";
 import { isAutoChoice, POLICY } from "./routing.js";
 import { routingReport } from "./autoroute.js";
-import { chroniclePage, chronicleRequest, saveChronicle, weekFacts, weekLabel, weekOf } from "./reports.js";
+import { chroniclePage, chronicleRequest, saveChronicle, weekFacts, weekOf } from "./reports.js";
 import { giveFeedback, feedbackFor, unratedList, unratedRuns } from "./feedback.js";
 import { logError } from "./errlog.js";
 import { noteFollowup, recordSignal, sendsFindingsBack, signalText } from "./signals.js";

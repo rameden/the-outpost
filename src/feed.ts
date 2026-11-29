@@ -7,7 +7,7 @@
 import { closeSync, existsSync, openSync, readFileSync, readSync, statSync } from "node:fs";
 import type { CampEvent } from "./events.js";
 import { appendLine, readJsonl, writeAtomic } from "./atomic.js";
-import { a, w } from "./words.js";
+import { a } from "./words.js";
 import { archiveText } from "./archive.js";
 import { redact } from "./redact.js";
 

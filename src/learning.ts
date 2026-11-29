@@ -23,6 +23,9 @@ import { emit } from "./events.js";
 import { CREW_IDS } from "./crew.js";
 import { learning } from "./settings.js";
 import type { Tool } from "./tools.js";
+import { oneLine } from "./utils/text.js";
+import { errorLine } from "./utils/errors.js";
+import { zeroUsage } from "./utils/usage.js";
 
 export const REVIEW_LOG = posix.join("camp", "review-log.jsonl");
 export const MAX_REVIEW_TURNS = 4;     // model replies in one review, tool round trips included
@@ -34,7 +37,7 @@ export const REVIEW_TOOLS = ["remember", "project_remember", "propose_skill", "r
 
 type Message = Anthropic.MessageParam;
 type Usage = { input: number; output: number; cacheRead: number; cacheWrite: number };
-const zero = (): Usage => ({ input: 0, output: 0, cacheRead: 0, cacheWrite: 0 });
+const zero = (): Usage => zeroUsage();
 
 // ---------- When ----------
 // Pure: is a review due? calls: the run's tool calls so far. reviewedAt: the count when the last
@@ -126,7 +129,6 @@ export function withPrompt(snapshot: Message[], prompt: string): Message[] {
 // ---------- What it may do ----------
 export type ReviewOutcome = { memory: string[]; skills: string[]; refused: string[]; read: Set<string> };
 export const emptyOutcome = (): ReviewOutcome => ({ memory: [], skills: [], refused: [], read: new Set() });
-const oneLine = (v: unknown) => String(v ?? "").replace(/\s+/g, " ").trim();
 const refusal = (name: string) =>
   `Refused: ${name} isn't available in a learning review. Only ${REVIEW_TOOLS.join(", ")} are answered here. Do not retry.`;
 
@@ -220,7 +222,6 @@ export type ReviewRun = ReviewScope & {
 };
 export type ReviewResult = ReviewEntry & { proposed: string[] };
 
-const said = (e: unknown) => String((e as any)?.message ?? e).replace(/\s+/g, " ").slice(0, 200);
 export const reviewNotice = (scope: ReviewScope, out: ReviewOutcome) => {
   const n = out.memory.length + out.skills.length;
   if (n) emit({ type: "notice", who: scope.name, emoji: "🔎", depth: 0,
@@ -252,13 +253,13 @@ export async function runReview(r: ReviewRun, snapshot: Message[], already: stri
       messages.push({ role: "assistant", content: reply.content });
       const results = [];
       for (const u of uses) {
-        const done = await reviewTool(String(u.name), u.input, r, out).catch((e) => ({ text: `Error: ${said(e)}`, refused: false }));
+        const done = await reviewTool(String(u.name), u.input, r, out).catch((e) => ({ text: `Error: ${errorLine(e)}`, refused: false }));
         results.push({ type: "tool_result" as const, tool_use_id: u.id, content: done.text, ...(done.refused ? { is_error: true } : {}) });
       }
       messages.push({ role: "user", content: results });
     }
   } catch (e) {
-    if (!r.signal?.aborted) error = said(e);
+    if (!r.signal?.aborted) error = errorLine(e);
   }
   const entry: ReviewEntry = { time: new Date().toISOString(), agent: r.agent, model: r.model, runtime: "api", ...(r.run ? { run: r.run } : {}), ...(r.project ? { project: r.project } : {}),
     turns, usage, costUsd, memory: out.memory.length, skills: out.skills.length, refused: out.refused.length, ...(error ? { error } : {}) };

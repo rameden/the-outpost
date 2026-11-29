@@ -24,28 +24,29 @@
 // the crew's own outputs folders keep their files (pictures are copied, not taken); checkpoints
 // and the folders the conversation worked in belong to this outpost's own setup.
 
-import { createHash, randomBytes } from "node:crypto";
-import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync } from "node:fs";
+import { randomBytes } from "node:crypto";
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync } from "node:fs";
 import { connect } from "node:net";
-import { dirname, join, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
+import { dirname, join } from "node:path";
 import { appendLine, writeAtomic } from "./atomic.js";
 import { UPLOADS_DIR } from "./attachments.js";
+import { CODE_ROOT } from "./config/paths.js";
 import { hasTitle, history, markArrived, markMoved, movedAway, projectOf } from "./conversations.js";
 import { emit } from "./events.js";
 import { FEED_PATH, feedEventsOf } from "./feed.js";
 import { allFeedback, FEEDBACK_PATH } from "./feedback.js";
 import { goalFor } from "./goals.js";
 import { outpostsHome, readOutpost, OUTPOST_FILE } from "./outpost.js";
+import { canon as real } from "./platform.js";
 import { conversationOf, prStates, pulls } from "./pulls.js";
 import { RUNS_DIR } from "./runstore.js";
 import { noteWritten } from "./searchindex.js";
 import { allTurns, copyTurns, THREADS_PATH, type Turn } from "./threads.js";
 import { uploadBatches } from "./uploads.js";
+import { sha256 } from "./utils/hash.js";
 
 export const INCOMING_DIR = join("camp", "incoming");
 const MANIFEST = "manifest.json";
-const CODE_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 export const CHECKOUT_ID = "_checkout"; // the outpost that is the code's own folder (Mae, unless renamed)
 const THREAD_ID = /^[A-Za-z0-9_-]{1,100}$/;
 const BATCH = /^[\w-]{6,40}$/;
@@ -53,7 +54,6 @@ const BATCH = /^[\w-]{6,40}$/;
 // ---------- The outposts on this machine ----------
 export type Known = { id: string; name: string; port: number; dir: string };
 
-const real = (p: string) => { try { return realpathSync.native(p); } catch { return resolve(p); } };
 
 // Every other outpost on this machine: the code's own folder and each one in ~/Outposts, by the
 // name and port in its camp/outpost.json. The page only ever sends back one of these ids.
@@ -102,7 +102,7 @@ export function whyNotMove(thread: string, o: { busy?: (thread: string, expediti
 }
 
 // ---------- What belongs to a conversation ----------
-const sha = (b: Buffer | string) => createHash("sha256").update(b).digest("hex");
+const sha = (b: Buffer | string) => sha256(b);
 const lines = (path: string) => { try { return readFileSync(path, "utf8").split("\n").filter(Boolean); } catch { return []; } };
 
 // The lines of a JSONL file that belong to these runs, by which run each names as its own.

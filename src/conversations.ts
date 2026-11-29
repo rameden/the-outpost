@@ -15,7 +15,7 @@
 // title, its project, whether it's been removed from the list) is in camp/conversations.json.
 // Removing a conversation only hides it: its record stays in the camp's files.
 
-import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { statSync } from "node:fs";
 import { randomBytes } from "node:crypto";
 import { CREW, type CrewId } from "./crew.js";
 import type { CampEvent } from "./events.js";
@@ -26,6 +26,7 @@ import { allTurns, copyTurns, foldersOf, THREADS_PATH, type Turn } from "./threa
 import { undoCheckpoint } from "./checkpoints.js";
 import { readJsonFile, writeJsonAtomic } from "./atomic.js";
 import { fileStamp } from "./helpers.js";
+import { oneLine } from "./utils/text.js";
 import { indexAvailable, searchTurns } from "./searchindex.js";
 
 export const CONVERSATIONS_PATH = "camp/conversations.json";
@@ -102,7 +103,7 @@ function save(s: Saved) {
 }
 
 const newId = () => randomBytes(4).toString("hex");
-const cleanName = (s: unknown) => String(s ?? "").replace(/\s+/g, " ").trim().slice(0, 60);
+const cleanName = (s: unknown) => oneLine(s, 60);
 
 // A linked folder gets a project of its own the first time it's seen (once: delete it and it stays gone).
 function withLinkProjects(s: Saved): Saved {

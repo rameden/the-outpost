@@ -3,24 +3,24 @@
 
 import Anthropic from "@anthropic-ai/sdk";
 import { spawn } from "node:child_process";
-import { readFileSync, writeFileSync, mkdirSync, readdirSync, realpathSync, statSync, lstatSync, existsSync } from "node:fs";
+import { readFileSync, writeFileSync, mkdirSync, readdirSync, statSync, lstatSync, existsSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { basename, dirname, isAbsolute, relative, resolve, sep } from "node:path";
 import { homedir } from "node:os";
-import { fileURLToPath } from "node:url";
 import { ask, LIKE } from "./ask.js";
+import { CODE_ROOT as HARNESS_ROOT } from "./config/paths.js";
 import { currentQuestId, currentSignal, isUnattended } from "./context.js";
 import { emit } from "./events.js";
 import { autoApproval, approvalNow, shellRule, proposePattern, patternProblem, patternCovers } from "./shell.js";
 import { reviewCommand, reviewerOn } from "./reviewer.js";
 import { resolveLinked, linkedDisplayPath, SECRET_NAME, inside, isSymlink, realTarget, loadLinks, linkRoot } from "./links.js";
-import { allowShellCommand, allowShellPattern, selfEditAllowed, shellSettings } from "./settings.js";
+import { allowShellCommand, allowShellPattern, selfEditAllowed } from "./settings.js";
 import { CREW } from "./crew.js";
 import { say, w } from "./words.js";
 import { childEnv, gitSafeEnv, sandboxAvailable, sandboxKind, sandboxed, type SandboxPlan } from "./sandbox.js";
 import { allowedHosts, ensureProxy, proxyEnv, refusedSince } from "./netproxy.js";
 import { afterWrite, beforeWrite, noteRead, snapshotBeforeShell, snapshotFolderBeforeShell } from "./checkpoints.js";
-import { agentShell, shellNote, stopTree } from "./platform.js";
+import { agentShell, canon as realOf, shellNote, stopTree } from "./platform.js";
 import { noteSkillUse, skillKeyOf } from "./curator.js";
 
 // How a real path is shown to agents: relative inside the camp, links/<name>/… inside a linked folder.
@@ -54,7 +54,6 @@ const READ_ONLY = new Set(["skills", "camp", ".git", "node_modules", "plugins"])
 // The camp's own code. Agents can read it but not change it (unless you set "selfEdit": true in
 // camp/settings.json), so nothing they read can talk them into loosening the rules in this file
 // or in shell.ts. It only applies where the harness itself lives, not to a project's own src/.
-const HARNESS_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const HARNESS_DIRS = ["src", "dist", "tests", "evals"]; // dist/: the built server that `npm run prod` runs
 const HARNESS_FILES = ["package.json", "package-lock.json", "tsconfig.json"];
 function isHarnessCode(abs: string): boolean {
@@ -89,30 +88,8 @@ const PRIVATE_CAMP_DIRS = new Set(["checkpoints", "briefs", "runs", "traces", "b
 // read (settings.json.damaged-<time>), and the temp file a write goes through (….tmp-<pid>-<x>).
 const privateName = (name: string) => PRIVATE_CAMP_FILES.has(name.replace(/\.(damaged-[\w-]+|tmp-\d+-[a-z0-9]+)$/, ""));
 
-// Near the turn limit, a note rides along with a tool result so the agent lands the work instead
-// of being cut off mid-step. Used by both runtimes.
-export function wrapUpNote(left: number): string | null {
-  if (left === 3) return `[${w("Camp")} note: you have 3 turns left in this run. Finish the step you're on, then use your last turn for the report: what is done, what is left, and exactly where to pick up (files, commands, findings). Don't start anything new.]`;
-  if (left === 1) return `[${w("Camp")} note: this is your last turn. Don't call another tool. Write the report now: done, left to do, and where to pick up.]`;
-  return null;
-}
-
-// What the user says to an expedition while it's running, as the agent sees it.
-export const steerNote = (texts: string[]) =>
-  `[The user sent this while you were working. It's addressed to the whole ${w("expedition")}: act on it if it concerns your part, and carry on otherwise.]\n${texts.join("\n\n")}`;
-
-// Long tool output is cut so one call can't flood the context. Used by both runtimes.
-export const MAX_TOOL_OUTPUT = 50_000;
-export function clipOutput<T>(out: T): T {
-  if (typeof out === "string" && out.length > MAX_TOOL_OUTPUT) {
-    return (out.slice(0, MAX_TOOL_OUTPUT) + `\n…[cut at ${MAX_TOOL_OUTPUT.toLocaleString()} characters; narrow the request to see the rest]`) as T;
-  }
-  return out;
-}
-
 // A folder's real path, and the real camp folder: a path can reach either through a symlink (on
 // macOS /var is one, to /private/var), so "is this inside that" compares real paths.
-const realOf = (p: string) => { try { return realpathSync.native(p); } catch { return resolve(p); } };
 let realCampRoot: string | undefined;
 const realCamp = () => (realCampRoot ??= realOf(CAMP_ROOT));
 

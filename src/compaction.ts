@@ -17,6 +17,7 @@
 
 import type Anthropic from "@anthropic-ai/sdk";
 import { measurePart } from "./routing.js";
+import { bareToolName as bare, textOf } from "./utils/messages.js";
 
 type Msg = Anthropic.MessageParam;
 type Block = { type: string; [k: string]: any };
@@ -29,8 +30,6 @@ const SUMMARY_HEAD = `${SUMMARY_MARK} The messages it stands for were removed to
 export const SECTIONS = ["Goal", "Constraints", "Progress", "Key decisions", "Relevant files", "Next steps", "Critical context"] as const;
 
 const blocksOf = (m: Msg): Block[] => (typeof m.content === "string" ? [{ type: "text", text: m.content }] : (m.content as Block[]));
-const bare = (name: unknown) => String(name ?? "").replace(/^mcp__camp__/, "");
-const textOf = (c: unknown): string => (typeof c === "string" ? c : Array.isArray(c) ? c.map((b: any) => (b?.type === "text" ? b.text : `[${b?.type ?? "content"}]`)).join("\n") : "");
 export const tokensOf = (list: unknown[]): number => { let chars = 0, images = 0; for (const m of list) { const p = measurePart(m); chars += p.chars; images += p.images; } return Math.ceil(chars / 4) + images * 1_600; };
 // Which tool each call id belongs to.
 function toolNames(messages: Msg[]): Map<string, string> {

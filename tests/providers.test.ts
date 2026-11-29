@@ -54,7 +54,7 @@ const p = await import("../src/providers.ts");
 const stateOf = (id: string) => p.providersState().find((s) => s.id === id)!;
 const { runDirect, runExpedition } = await import("../src/quartermaster.ts");
 const { threadFor } = await import("../src/threads.ts");
-const { listModels } = await import("../src/agent.ts");
+const { listModels } = await import("../src/providers/models.provider.ts");
 const { setAgentSettings, setSmallModel, smallModel } = await import("../src/settings.ts");
 const { askSmall } = await import("../src/small.ts");
 const { resetHealthForTests } = await import("../src/autoroute.ts");

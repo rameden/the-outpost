@@ -26,7 +26,8 @@ const { addLink, linksBlock, projectInstructions, setLinkVerify, setLinkSetup, f
 const { setUpWorkspaces } = await import("../src/setup.ts");
 const { changedFiles, checkpointDiff, sealSnapshots, undoCheckpoint } = await import("../src/checkpoints.ts");
 const { withExpedition, withQuest, newSteering, steer } = await import("../src/context.ts");
-const { bashFor, readFileFor, writeFileFor, sandboxPlanFor, runShell, shellDir, shellStartDir, wrapUpNote, rl } = await import("../src/tools.ts");
+const { bashFor, readFileFor, writeFileFor, sandboxPlanFor, runShell, shellDir, shellStartDir, rl } = await import("../src/tools.ts");
+const { wrapUpNote } = await import("../src/utils/run-notes.ts");
 const { editFileFor } = await import("../src/codetools.ts");
 const repos = await import("../src/repos.ts");
 const { runChecks } = await import("../src/verify.ts");

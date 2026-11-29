@@ -1,0 +1,107 @@
+// The models you can pick from: Claude's (from Claude Code on your subscription, or the Models API
+// with an API key) and those of each provider you've connected, and what a crew member runs on.
+
+import type { AgentSpec } from "../agent.js";
+import { claudeCodeModels } from "../claude-code.js";
+import { getProject } from "../conversations.js";
+import { currentProjectId } from "../context.js";
+import { priceLabel } from "../costs.js";
+import { PROVIDERS, providerModels, providersState } from "../providers.js";
+import { isAutoChoice } from "../routing.js";
+import { agentSettings, campRuntime, EFFORTS, type Effort, type Runtime } from "../settings.js";
+import { w } from "../words.js";
+import { anthropicClient } from "./anthropic.provider.js";
+
+export const DEFAULT_MODEL = "claude-sonnet-5-5";
+
+// ---------- Models you can pick from ----------
+// provider: a model from another company (DeepSeek, Gemini, Groq, OpenAI, OpenRouter), named "<provider>:<model>". free: it costs nothing there.
+export type ModelInfo = { id: string; name: string; efforts: Effort[]; price?: string; provider?: string; free?: boolean };
+
+// Used when the Models API can't be reached.
+const FALLBACK_MODELS: ModelInfo[] = [
+  { id: "claude-fable-5-2", name: "Claude Fable 5.2", efforts: EFFORTS },
+  { id: "claude-fable-5-1", name: "Claude Fable 5.1", efforts: EFFORTS },
+  { id: "claude-opus-5-5", name: "Claude Opus 5.5", efforts: EFFORTS },
+  { id: "claude-sonnet-5-5", name: "Claude Sonnet 5.5", efforts: EFFORTS },
+  { id: "claude-haiku-5-5", name: "Claude Haiku 5.5", efforts: EFFORTS },
+].map((m) => ({ ...m, price: priceLabel(m.id) }));
+
+let modelCache: { at: number; models: ModelInfo[]; live: boolean; runtime: Runtime } | null = null;
+
+// The models you can use, with the effort levels each one supports: from Claude Code on your
+// subscription, or from the Models API with an API key.
+export async function listModels(): Promise<{ models: ModelInfo[]; live: boolean }> {
+  const claude = await claudeModels();
+  // After Claude's: the models of each provider you've connected (none of them takes an effort level).
+  // Ask every provider at once — a slow one shouldn't hold up the others.
+  const lists = await Promise.all(PROVIDERS.map(async (p) => {
+    try {
+      // OpenRouter lists hundreds: only its free ones are offered here.
+      return (await providerModels(p.id)).filter((m) => p.id !== "openrouter" || m.free).map((m) => {
+        const id = `${p.id}:${m.id}`, price = priceLabel(id); // a price is known for DeepSeek's own models and OpenAI's only
+        return { id, name: m.name, efforts: [] as Effort[], provider: p.name, ...(m.free ? { free: true as const, price: "free" } : price ? { price } : {}) };
+      });
+    } catch { return []; /* it can't be reached just now: its models are left off the list */ }
+  }));
+  return { models: [...claude.models, ...lists.flat()], live: claude.live };
+}
+export async function claudeModels(): Promise<{ models: ModelInfo[]; live: boolean }> {
+  const runtime = campRuntime();
+  if (modelCache && modelCache.runtime === runtime && Date.now() - modelCache.at < 10 * 60_000) return modelCache;
+  if (runtime === "claude-code") {
+    const mine = await claudeCodeModels();
+    const models = mine?.map((m) => ({ id: m.id, name: m.name, efforts: EFFORTS.filter((e) => m.efforts.includes(e)), price: priceLabel(m.id) }));
+    modelCache = models?.length
+      ? { at: Date.now(), models, live: true, runtime }
+      : { at: Date.now() - 9 * 60_000, models: FALLBACK_MODELS, live: false, runtime }; // retry in a minute
+    return modelCache;
+  }
+  try {
+    const models: ModelInfo[] = [];
+    for await (const m of anthropicClient().models.list()) {
+      const caps = (m as unknown as { capabilities?: any }).capabilities;
+      const efforts = EFFORTS.filter((level) => caps?.effort?.[level]?.supported);
+      models.push({ id: m.id, name: m.display_name, efforts, price: priceLabel(m.id) });
+    }
+    if (!models.length) throw new Error("no models");
+    modelCache = { at: Date.now(), models, live: true, runtime };
+  } catch {
+    modelCache = { at: Date.now() - 9 * 60_000, models: FALLBACK_MODELS, live: false, runtime }; // retry in a minute
+  }
+  return modelCache;
+}
+
+export function knownModel(id: string): ModelInfo | undefined {
+  return modelCache?.models.find((m) => m.id === id) ?? FALLBACK_MODELS.find((m) => m.id === id);
+}
+
+// What a prompt is told about models: the one it's running on, and the ones this camp can run.
+// A model knows a model's name only from its training or from what it's told here. Without
+// this, a newer model you mention ("we have a large Fable 5.2 budget") can be news to whoever
+// you're talking to, in a camp whose own model picker lists it.
+export function modelsBlock(model: string, models: ModelInfo[] = modelCache?.models ?? FALLBACK_MODELS): string {
+  const label = (m: ModelInfo) => `${m.name} (${m.id})`;
+  const mine = models.find((m) => m.id === model);
+  let others: string[] = [];
+  try { others = providersState().filter((p) => p.connected).map((p) => p.name); } catch { /* the Claude models are the ones that matter here */ }
+  return "## The models here\n" +
+    `You are running on ${mine ? label(mine) : model}. The Claude models this ${w("camp")} can run: ${models.filter((m) => !m.provider).map(label).join(", ")}.` +
+    (others.length ? ` Models from ${others.join(", ")} are connected as well.` : "") +
+    ` These are real models the user can pick for a conversation or a ${w("crew")} member, whether or not you've heard of them. When the user names one, take it as that model. Don't describe what a model you don't know can do: say you don't know it beyond its name.`;
+}
+
+// What this agent actually runs on: what this one run was given (a scheduled job's own settings),
+// else your override from mission control, else the code default.
+// An effort level the model doesn't support is dropped rather than sent (it would be a 400).
+export function resolveModel(spec: Pick<AgentSpec, "id" | "model" | "effort" | "forRun">): { model: string; effort?: Effort } {
+  const s = agentSettings(spec.id);
+  // A project can put a crew member on a different model for its own conversations.
+  const here = getProject(currentProjectId())?.settings?.agents?.[spec.id];
+  const model = spec.forRun?.model ?? here?.model ?? s.model ?? spec.model ?? DEFAULT_MODEL;
+  let effort = spec.forRun?.effort ?? (here?.model ? (here.effort as Effort | undefined) : undefined) ?? s.effort ?? spec.effort;
+  if (isAutoChoice(model)) return { model }; // Auto chooses the effort along with the model, task by task
+  const info = knownModel(model);
+  if (effort && info && !info.efforts.includes(effort)) effort = undefined;
+  return { model, effort };
+}

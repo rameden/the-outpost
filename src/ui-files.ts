@@ -8,10 +8,10 @@
 
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { extname, join, resolve, sep } from "node:path";
-import { fileURLToPath } from "node:url";
+import { CODE_ROOT } from "./config/paths.js";
 import { withOutpost } from "./outpost.js";
 
-export const UI_DIST = join(fileURLToPath(new URL("..", import.meta.url)), "ui", "dist");
+export const UI_DIST = join(CODE_ROOT, "ui", "dist");
 
 export const UI_CSP =
   "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data:; media-src 'self' blob:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
@@ -32,7 +32,7 @@ export const UI_NOT_BUILT = uiNotBuilt();
 // static page that's in the repo, so it needs no token and reads nothing of the camp. Its own
 // policy allows its inline style and script and its Google fonts, and nothing else: no requests
 // back to the camp, no forms, no frames.
-export const SPLASH_FILE = join(fileURLToPath(new URL("..", import.meta.url)), "docs", "index.html");
+export const SPLASH_FILE = join(CODE_ROOT, "docs", "index.html");
 
 export const SPLASH_CSP =
   "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";

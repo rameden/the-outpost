@@ -6,7 +6,8 @@ import { readdirSync, existsSync, readFileSync, statSync } from "node:fs";
 import { skillsStamp } from "./helpers.js";
 import { isAbsolute, posix, resolve } from "node:path";
 import { homedir } from "node:os";
-import { CAMP_ROOT, campPath, displayPath, shellDir, steerNote, wrapUpNote, type Tool, type ToolOutput } from "./tools.js";
+import { CAMP_ROOT, campPath, displayPath, shellDir, type Tool, type ToolOutput } from "./tools.js";
+import { steerNote, wrapUpNote } from "./utils/run-notes.js";
 import { wikiIndex } from "./wiki.js";
 import { emit } from "./events.js";
 import { identityBlock, type CrewId } from "./crew.js";
@@ -16,11 +17,13 @@ import { aboutBlock } from "./memlog.js";
 import { outpostBlock } from "./outpost.js";
 import { logAboutRelevant } from "./recalllog.js";
 import { requestText, type RequestContent } from "./attachments.js";
-import { agentSettings, alwaysSkills, campRuntime, compactAt, DEFAULT_TURNS, EFFORTS, refusalFallbackOn, TURN_EXTENSIONS, type Effort, type Runtime } from "./settings.js";
-import { runClaudeCode, claudeCodeModels, SIDE_BY_SIDE, type ClaudeCodeFailure } from "./claude-code.js";
-import { PROVIDERS, ProviderError, anthropicKey, maySend, otherModel, providerChat, providerModels, providersState } from "./providers.js";
+import { agentSettings, alwaysSkills, campRuntime, compactAt, DEFAULT_TURNS, refusalFallbackOn, TURN_EXTENSIONS, type Effort, type Runtime } from "./settings.js";
+import { runClaudeCode, SIDE_BY_SIDE, type ClaudeCodeFailure } from "./claude-code.js";
+import { ProviderError, maySend, otherModel, providerChat } from "./providers.js";
+import { anthropicClient } from "./providers/anthropic.provider.js";
+import { DEFAULT_MODEL, claudeModels, knownModel, listModels, modelsBlock, resolveModel } from "./providers/models.provider.js";
 import { currentExpeditionId, currentLedger, currentQuestId, currentReplyTo, currentRunKey, currentSignal, currentSteering, currentThread, conversationModel, isUnattended } from "./context.js";
-import { autoLabel, isAutoChoice, parseChoice, profileTask, RequestSizer, routeId, type Decision, type Route } from "./routing.js";
+import { autoLabel, parseChoice, profileTask, RequestSizer, routeId, type Decision, type Route } from "./routing.js";
 import { TaskRouter, Verification, autoMode, coolDown, gradeOf, lastRouteOf, logOutcome, noteOutcome, tierOf, type RouteStep, type RouteUse } from "./autoroute.js";
 import { OpJournal, journaled } from "./oplog.js";
 import { RunStore, resumeMessages, transcriptText, SENT_BACK_NOTE } from "./runstore.js";
@@ -29,7 +32,7 @@ import { spillOutput } from "./spill.js";
 import { filesWrittenBy } from "./checkpoints.js";
 import { noteSkillsInlined } from "./curator.js";
 import { Reviewer, digest, emptyOutcome, logReview, proposeFromText, reviewEvery, reviewNotice, reviewPrompt, reviewTools, runReview, type ReviewScope } from "./learning.js";
-import { costOf, priceLabel, usd } from "./costs.js";
+import { costOf, usd } from "./costs.js";
 import { connectorsFor, mcpToolsFor } from "./mcp.js";
 import { linksBlock, projectInstructions } from "./links.js";
 import { getProject } from "./conversations.js";
@@ -44,14 +47,6 @@ export type { Effort } from "./settings.js";
 // so what the crew and the page are shown reads the same everywhere.
 const join = posix.join;
 
-// Created on first use: on the Claude Code runtime there may be no API key at all.
-let apiClient: Anthropic | null = null;
-const client = () => {
-  const apiKey = anthropicKey();
-  if (!apiClient || apiClient.apiKey !== apiKey) apiClient = new Anthropic({ apiKey });
-  return apiClient;
-};
-export const DEFAULT_MODEL = "claude-sonnet-5-5";
 const MAX_TOKENS = 32_000; // replies stream, so long ones can't time out; thinking counts against this too
 const MAX_CUTOFFS = 3;     // give up if a character keeps hitting the token limit
 
@@ -142,98 +137,6 @@ export function replyCost(model: string, turn: Usage, iterations: unknown): numb
   return list.reduce((sum: number, i: any) => sum + (typeof i?.model === "string"
     ? costOf(i.model, { input: i.input_tokens ?? 0, output: i.output_tokens ?? 0, cacheRead: i.cache_read_input_tokens ?? 0, cacheWrite: i.cache_creation_input_tokens ?? 0 })
     : 0), 0);
-}
-
-// ---------- Models you can pick from ----------
-// provider: a model from another company (DeepSeek, Gemini, Groq, OpenAI, OpenRouter), named "<provider>:<model>". free: it costs nothing there.
-export type ModelInfo = { id: string; name: string; efforts: Effort[]; price?: string; provider?: string; free?: boolean };
-
-// Used when the Models API can't be reached.
-const FALLBACK_MODELS: ModelInfo[] = [
-  { id: "claude-fable-5-2", name: "Claude Fable 5.2", efforts: EFFORTS },
-  { id: "claude-fable-5-1", name: "Claude Fable 5.1", efforts: EFFORTS },
-  { id: "claude-opus-5-5", name: "Claude Opus 5.5", efforts: EFFORTS },
-  { id: "claude-sonnet-5-5", name: "Claude Sonnet 5.5", efforts: EFFORTS },
-  { id: "claude-haiku-5-5", name: "Claude Haiku 5.5", efforts: EFFORTS },
-].map((m) => ({ ...m, price: priceLabel(m.id) }));
-
-let modelCache: { at: number; models: ModelInfo[]; live: boolean; runtime: Runtime } | null = null;
-
-// The models you can use, with the effort levels each one supports: from Claude Code on your
-// subscription, or from the Models API with an API key.
-export async function listModels(): Promise<{ models: ModelInfo[]; live: boolean }> {
-  const claude = await claudeModels();
-  // After Claude's: the models of each provider you've connected (none of them takes an effort level).
-  // Ask every provider at once — a slow one shouldn't hold up the others.
-  const lists = await Promise.all(PROVIDERS.map(async (p) => {
-    try {
-      // OpenRouter lists hundreds: only its free ones are offered here.
-      return (await providerModels(p.id)).filter((m) => p.id !== "openrouter" || m.free).map((m) => {
-        const id = `${p.id}:${m.id}`, price = priceLabel(id); // a price is known for DeepSeek's own models and OpenAI's only
-        return { id, name: m.name, efforts: [] as Effort[], provider: p.name, ...(m.free ? { free: true as const, price: "free" } : price ? { price } : {}) };
-      });
-    } catch { return []; /* it can't be reached just now: its models are left off the list */ }
-  }));
-  return { models: [...claude.models, ...lists.flat()], live: claude.live };
-}
-async function claudeModels(): Promise<{ models: ModelInfo[]; live: boolean }> {
-  const runtime = campRuntime();
-  if (modelCache && modelCache.runtime === runtime && Date.now() - modelCache.at < 10 * 60_000) return modelCache;
-  if (runtime === "claude-code") {
-    const mine = await claudeCodeModels();
-    const models = mine?.map((m) => ({ id: m.id, name: m.name, efforts: EFFORTS.filter((e) => m.efforts.includes(e)), price: priceLabel(m.id) }));
-    modelCache = models?.length
-      ? { at: Date.now(), models, live: true, runtime }
-      : { at: Date.now() - 9 * 60_000, models: FALLBACK_MODELS, live: false, runtime }; // retry in a minute
-    return modelCache;
-  }
-  try {
-    const models: ModelInfo[] = [];
-    for await (const m of client().models.list()) {
-      const caps = (m as unknown as { capabilities?: any }).capabilities;
-      const efforts = EFFORTS.filter((level) => caps?.effort?.[level]?.supported);
-      models.push({ id: m.id, name: m.display_name, efforts, price: priceLabel(m.id) });
-    }
-    if (!models.length) throw new Error("no models");
-    modelCache = { at: Date.now(), models, live: true, runtime };
-  } catch {
-    modelCache = { at: Date.now() - 9 * 60_000, models: FALLBACK_MODELS, live: false, runtime }; // retry in a minute
-  }
-  return modelCache;
-}
-
-function knownModel(id: string): ModelInfo | undefined {
-  return modelCache?.models.find((m) => m.id === id) ?? FALLBACK_MODELS.find((m) => m.id === id);
-}
-
-// What a prompt is told about models: the one it's running on, and the ones this camp can run.
-// A model knows a model's name only from its training or from what it's told here. Without
-// this, a newer model you mention ("we have a large Fable 5.2 budget") can be news to whoever
-// you're talking to, in a camp whose own model picker lists it.
-export function modelsBlock(model: string, models: ModelInfo[] = modelCache?.models ?? FALLBACK_MODELS): string {
-  const label = (m: ModelInfo) => `${m.name} (${m.id})`;
-  const mine = models.find((m) => m.id === model);
-  let others: string[] = [];
-  try { others = providersState().filter((p) => p.connected).map((p) => p.name); } catch { /* the Claude models are the ones that matter here */ }
-  return "## The models here\n" +
-    `You are running on ${mine ? label(mine) : model}. The Claude models this ${w("camp")} can run: ${models.filter((m) => !m.provider).map(label).join(", ")}.` +
-    (others.length ? ` Models from ${others.join(", ")} are connected as well.` : "") +
-    ` These are real models the user can pick for a conversation or a ${w("crew")} member, whether or not you've heard of them. When the user names one, take it as that model. Don't describe what a model you don't know can do: say you don't know it beyond its name.`;
-}
-
-// What this agent actually runs on: what this one run was given (a scheduled job's own settings),
-// else your override from mission control, else the code default.
-// An effort level the model doesn't support is dropped rather than sent (it would be a 400).
-export function resolveModel(spec: Pick<AgentSpec, "id" | "model" | "effort" | "forRun">): { model: string; effort?: Effort } {
-  const s = agentSettings(spec.id);
-  // A project can put a crew member on a different model for its own conversations.
-  const here = getProject(currentProjectId())?.settings?.agents?.[spec.id];
-  const model = spec.forRun?.model ?? here?.model ?? s.model ?? spec.model ?? DEFAULT_MODEL;
-  let effort = spec.forRun?.effort ?? (here?.model ? (here.effort as Effort | undefined) : undefined) ?? s.effort ?? spec.effort;
-  if (isAutoChoice(model)) return { model }; // Auto chooses the effort along with the model, task by task
-  const info = knownModel(model);
-  if (effort && info && !info.efforts.includes(effort)) effort = undefined;
-  return { model, effort };
 }
 
 // How many turns this agent gets per run: what this one run was given, else your override, else
@@ -827,7 +730,7 @@ export async function runAgent(
         ...(onDelta ? { onDelta } : {}) });
     }
     const moving = movingFor(model);
-    const stream = client().beta.messages.stream({
+    const stream = anthropicClient().beta.messages.stream({
       model,
       max_tokens: MAX_TOKENS,
       betas: ["context-management-2025-06-27", ...(fallsBack(model) ? [FALLBACK_BETA] : [])],

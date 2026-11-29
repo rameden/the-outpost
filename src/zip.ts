@@ -4,10 +4,10 @@
 // (skillpacks.ts) and for folders attached to a message as a .zip (attachments.ts).
 
 import { inflateRawSync } from "node:zlib";
+import { fixable as bad } from "./utils/errors.js";
 
 export type Entry = { path: string; data: Buffer };
 const LITTER = /(^|\/)(__MACOSX|\.DS_Store|\._[^/]*|Thumbs\.db)(\/|$)/;
-const bad = (message: string) => Object.assign(new Error(message), { fixable: true });
 
 // The limits a reader holds to, and the words its complaints use. A skill's are in skillpacks.ts;
 // a zipped folder attached to a message (attachments.ts) has its own, roomier ones.

@@ -2,9 +2,10 @@
 // waiting on someone else, and whether a conversation here names it. Pure, so the page (Home,
 // the Tickets page) and the brief (brief.ts) say the same thing from the same rules.
 
+import { DAY_MS } from "./utils/time.js";
+
 // A ticket that isn't done and hasn't changed in this many days is called quiet.
 export const QUIET_DAYS = 30;
-const DAY_MS = 86_400_000;
 
 // "quiet for 5 months": how long a ticket that isn't done has gone unchanged, once that's
 // QUIET_DAYS or more (null: it's changed lately, it's done, or there's no date to go by).

@@ -4,7 +4,7 @@
 export type { CampEvent, AskKind } from "../../src/events.ts";
 export type { CampState, AgentDetail } from "../../src/server.ts";
 export type { CalendarWeek, WeekEvent, WeekCalendars } from "../../src/gcal.ts";
-export type { ModelInfo } from "../../src/agent.ts";
+export type { ModelInfo } from "../../src/providers/models.provider.ts";
 export type { Link } from "../../src/links.ts";
 export type { Note } from "../../src/notes.ts";
 export type { MaeTicket, TicketDraft, TicketFrom, TicketPriority, TicketStatus } from "../../src/tickets.ts";
@@ -23,7 +23,7 @@ export type { TreeEntry, Listing, FilePreview } from "../../src/explorer.ts";
 
 import type { CampEvent } from "../../src/events.ts";
 import type { CampState } from "../../src/server.ts";
-import type { listModels } from "../../src/agent.ts";
+import type { listModels } from "../../src/providers/models.provider.ts";
 import type { checkpointDiff, undoCheckpoint } from "../../src/checkpoints.ts";
 import type { saveUpload, saveZipFolder } from "../../src/attachments.ts";
 

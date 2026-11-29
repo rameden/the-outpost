@@ -7,16 +7,19 @@ import { mkdirSync, readdirSync, rmSync, statSync } from "node:fs";
 import { randomBytes } from "node:crypto";
 import { writeAtomic } from "./atomic.js";
 import { archiveFile } from "./archive.js";
-import { MAX_TOOL_OUTPUT, clipOutput, type ToolOutput } from "./tools.js";
+import type { ToolOutput } from "./tools.js";
+import { MAX_TOOL_OUTPUT, clipOutput } from "./utils/tool-output.js";
+import { safeName } from "./utils/paths.js";
+import { DAY_MS as DAY } from "./utils/time.js";
+import { oncePerCamp } from "./utils/throttle.js";
 
 export const SPILL_DIR = "camp/spill";
 export const SPILL_KEEP_DAYS = 7; // as long as a task can be picked up again from its saved transcript (runstore.ts)
 const HEAD = 8_000; // what the model sees of a spilled output: its start…
 const TAIL = 2_000; // …and its end (where a command's verdict usually is)
 const SWEEP_EVERY = 6 * 3_600_000;
-const DAY = 86_400_000;
 
-const safe = (s: string) => s.replace(/[^\w-]+/g, "_").slice(0, 40) || "tool";
+const safe = (s: string) => safeName(s, 40, "tool");
 // Whose spill file this is (camp/spill/<agent>__<id>.txt): the file tools let only that agent read it.
 export const spillOwner = (name: string): string | null => name.match(/^(.+?)__[\w-]+\.txt$/)?.[1] ?? null;
 
@@ -61,10 +64,8 @@ export function pruneSpill(now = Date.now()): { files: number; bytes: number } {
   }
   return gone;
 }
-const swept = new Map<string, number>();
+const sweepDue = oncePerCamp(SWEEP_EVERY); // kept for each camp folder
 function sweep(now = Date.now()) {
-  const camp = process.cwd();
-  if (now - (swept.get(camp) ?? -Infinity) < SWEEP_EVERY) return;
-  swept.set(camp, now);
+  if (!sweepDue(now)) return;
   try { pruneSpill(now); } catch { /* an old file left lying is no loss */ }
 }

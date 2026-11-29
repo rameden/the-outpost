@@ -19,8 +19,9 @@
 
 import { execFileSync } from "node:child_process";
 import { closeSync, openSync, readSync, realpathSync, statSync } from "node:fs";
-import { isAbsolute, join, relative, sep } from "node:path";
+import { join } from "node:path";
 import { w } from "./words.js";
+import { inside } from "./utils/paths.js";
 
 const SKILL_RE = /^(?:(.*)\/)?\.(?:claude|agents|github)\/skills\/([^/]+)\/SKILL\.md$/;
 const GUIDE_RE = /(?:^|\/)(?:AGENTS|CLAUDE)\.md$/;
@@ -76,10 +77,6 @@ export function frontMatter(text: string): { name?: string; description?: string
   return out;
 }
 
-const inside = (child: string, parent: string) => {
-  const rel = relative(parent, child);
-  return rel === "" || (!rel.startsWith(".." + sep) && rel !== ".." && !isAbsolute(rel));
-};
 // The start of a file inside the folder (a symlink that leads out of it reads as nothing).
 function head(root: string, path: string, bytes = 4000): string {
   try {
