@@ -10,13 +10,15 @@ import { Markdown } from "../components/Markdown.tsx";
 import type { CampState } from "../types/camp.ts";
 import { AsideButton } from "./Aside.tsx";
 import { ForkButton } from "./Fork.tsx";
-import { Findings, WorksInRepo, fixRequest, parseFindings, postRequest } from "./Findings.tsx";
+import { Findings, fixRequest, parseFindings, postRequest } from "./Findings.tsx";
+import { WorksInRepo } from "./context/WorksInRepo.tsx";
 import { AskCard } from "./AskCard.tsx";
 import { askOutcome } from "./asks.ts";
 import { NextStep, WorkStrip, commitStart, prSays, stageOf } from "./NextStep.tsx";
 import { CommitDialog } from "./CommitDialog.tsx";
 import { PrDialog } from "./PrDialog.tsx";
-import { MergedWork, WorkspaceBox } from "./Workspaces.tsx";
+import { WorkspaceBox } from "./Workspaces.tsx";
+import { MergedWork } from "./context/MergedWork.tsx";
 
 const calls: { url: string; body?: any }[] = [];
 let answer: (url: string, body?: any) => { status?: number; json: unknown } = () => ({ json: {} });

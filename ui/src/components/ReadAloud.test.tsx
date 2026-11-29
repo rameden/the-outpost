@@ -5,7 +5,8 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { chunkText, player, spoken, spokenLines } from "../services/readaloud.service.ts";
 import type { Debrief } from "../stores/tickets.store.ts";
-import { ReadAloud, ReadingPlayer, VoiceOn } from "./ReadAloud.tsx";
+import { ReadAloud, ReadingPlayer } from "./ReadAloud.tsx";
+import { VoiceOn } from "../context/VoiceOn.tsx";
 import { debriefSpeech } from "./TicketDebrief.tsx";
 
 // A stand-in for the browser's player: it "plays" until the test says the sound has ended.

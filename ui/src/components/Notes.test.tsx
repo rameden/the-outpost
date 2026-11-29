@@ -4,7 +4,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { notesNow, resetNotes, flushNotes } from "../stores/notes.store.ts";
 import { ConfirmHost } from "./Confirm.tsx";
 import { NotesPanel, NotesRail, PickToNote } from "./Notes.tsx";
-import { VoiceOn } from "./ReadAloud.tsx";
+import { VoiceOn } from "../context/VoiceOn.tsx";
 import { player, reading } from "../services/readaloud.service.ts";
 
 const NOTES = [

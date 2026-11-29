@@ -3,7 +3,8 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { hear, type Ask } from "../../services/bus.service.ts";
-import { Resend, resendPlan, useEditAsk, type ResendFrom } from "./useEditAsk.tsx";
+import { resendPlan, useEditAsk } from "./useEditAsk.tsx";
+import { Resend, type ResendFrom } from "../context/Resend.tsx";
 import type { ExpNode } from "../reducer.ts";
 
 const calls: { path: string; body: any }[] = [];

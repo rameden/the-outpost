@@ -2,7 +2,7 @@
 // crew's answer under it (on the left: its quests, the crew's messages and tool calls, and any
 // approvals waiting inside it). Several can be running at once.
 
-import { createContext, memo, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { memo, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { api, errorText, storeGet, storeSet } from "../services/api.service.ts";
 import { say } from "../services/bus.service.ts";
 import { AttachmentChip } from "../components/AttachmentChip.tsx";
@@ -17,14 +17,19 @@ import { motionOK } from "../utils/motion.ts";
 import { AskCard } from "./AskCard.tsx";
 import { Changes } from "./Changes.tsx";
 import { FileCard } from "./FileCard.tsx";
-import { MergedWork, WorkspaceBox } from "./Workspaces.tsx";
+import { WorkspaceBox } from "./Workspaces.tsx";
+import { MergedWork } from "./context/MergedWork.tsx";
+import { Detail } from "./context/Detail.tsx";
+import { RunOf } from "./context/RunOf.tsx";
+import { StopInBox } from "./context/StopInBox.tsx";
 import { AsideButton } from "./Aside.tsx";
 import { ForkButton } from "./Fork.tsx";
-import { Resend, useEditAsk, type ResendFrom } from "./hooks/useEditAsk.tsx";
+import { useEditAsk } from "./hooks/useEditAsk.tsx";
+import { Resend, type ResendFrom } from "./context/Resend.tsx";
 import { cardsFor, type View } from "./conversation.ts";
 import { condense, summarize, type FeedDetail, type StepsNode } from "./condense.ts";
 import { stepState, worksInRepo, type ExpNode, type FeedNode, type PlanNode, type QuestNode, type QuestTree } from "./reducer.ts";
-import { WorksInRepo } from "./Findings.tsx";
+import { WorksInRepo } from "./context/WorksInRepo.tsx";
 import { STEP_MARK, STEP_SAYS, stepPill } from "./steps.ts";
 import { Loose, looseOf, tally, TrailGround } from "../trail/Ground.tsx";
 import { useFeed, type FeedStore } from "./store.ts";
@@ -47,15 +52,11 @@ const plainExamples = () => [
 
 export type OnReply = (expId: string, task: string) => void;
 
-// The run whose Stop is in the message box (the conversation's working run): its card doesn't show one too.
-const StopInBox = createContext<string | undefined>(undefined);
-
 // Each item is drawn on its own: one that can't be (a reply the page fails to lay out) leaves a
 // line saying so, and everything around it stays.
 // Condensed (the default) folds the behind-the-scenes lines into one per stretch (condense.ts);
-// detailed shows every one. live: the run or quest these are in is still going, so the newest
-// stretch says what it's doing right now.
-export const Detail = createContext<FeedDetail>("condensed");
+// detailed shows every one (context/Detail.tsx). live: the run or quest these are in is still
+// going, so the newest stretch says what it's doing right now.
 const Nodes = ({ nodes, onReply, live }: { nodes: FeedNode[]; onReply: OnReply; live?: boolean }) => {
   const detail = useContext(Detail);
   if (detail === "detailed") return <>{nodes.map((n) => <ItemBoundary key={n.id}><NodeView node={n} onReply={onReply} /></ItemBoundary>)}</>;
@@ -125,9 +126,6 @@ const NodeView = memo(function NodeView({ node, onReply }: { node: FeedNode; onR
 // "Full screen" opens the trail map over the page, on this plan (trail/Trail.tsx): the other plans,
 // the whole map and the replay are there.
 export { STEP_MARK, STEP_SAYS, stepPill } from "./steps.ts";
-// The run a plan card is in: what "Full screen" opens the map on, and where the quests that are on
-// none of the plan's steps are found.
-const RunOf = createContext<ExpNode | null>(null);
 type PlanView = "list" | "trail";
 const PLAN_VIEW = "camp-plan-view";
 const goToQuest = (id: string) => document.getElementById(`quest-${id}`)?.scrollIntoView({ block: "center", behavior: "smooth" });

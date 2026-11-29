@@ -2,7 +2,8 @@
 // git actions (Commit, Pull request, Remove worktree). Nothing here runs unless you click it.
 // (Pull request feedback is brought in from the strip at the top of the conversation: NextStep.)
 
-import { createContext, useContext, useState } from "react";
+import { useContext, useState } from "react";
+import { MergedWork } from "./context/MergedWork.tsx";
 import { say } from "../services/bus.service.ts";
 import { api, errorText } from "../services/api.service.ts";
 import { plural } from "../utils/format.ts";
@@ -29,11 +30,6 @@ export async function bringFeedback(w: { link: string; path: string }, expId: st
   return `Pull request #${f.number}: ${f.failing} failing ${plural(f.failing, "check")}, ${f.comments} ${plural(f.comments, "comment")}. It's in the message box for you to read and send.`;
 }
 type Shown = { branch: string; changed: number; commits: number };
-
-// Worktrees whose pull request has been merged (by path), and whether the strip under the
-// conversation's title (NextStep) is there to offer what's left to do. Once merged there's no
-// pull request to open, and removing the worktree is offered there, once, not here as well.
-export const MergedWork = createContext<{ paths: ReadonlySet<string>; strip: boolean }>({ paths: new Set(), strip: false });
 
 // A short default for commit messages and PR titles: the request, without an @crew prefix.
 const titleFrom = (task: string) => task.replace(/^@\w+\s+/, "").slice(0, 72);

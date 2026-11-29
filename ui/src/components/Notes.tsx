@@ -27,7 +27,7 @@ import { editNote, isWriting, keepIdea, loadNotes, newNote, openNote, removeNote
 import type { Note } from "../types/camp.ts";
 import { createTicket, filedFrom, showTicket as openTicket, turnIntoTickets, useTickets } from "../stores/tickets.store.ts";
 import { Drawer, Icon } from "./bits.tsx";
-import { VoiceOn } from "./ReadAloud.tsx";
+import { VoiceOn } from "../context/VoiceOn.tsx";
 import { readAloud, spokenLines } from "../services/readaloud.service.ts";
 import { ask } from "./Confirm.tsx";
 

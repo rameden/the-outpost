@@ -23,7 +23,7 @@ import { busyProblem, type Handlers } from "../../../src/commands.ts";
 import { GoalBar } from "../components/GoalBar.tsx";
 import { Palette, type PaletteItem } from "../components/Palette.tsx";
 import type { IconName } from "../components/bits.tsx";
-import { VoiceOn } from "../components/ReadAloud.tsx";
+import { VoiceOn } from "../context/VoiceOn.tsx";
 import { FileViewer } from "../components/FileViewer.tsx";
 import { JiraTicket, type TicketStart } from "../components/JiraPage.tsx";
 import { DraftTicketsDialog, MaeTicketDialog, TicketsPage } from "../components/TicketsPage.tsx";
