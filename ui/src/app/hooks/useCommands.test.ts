@@ -1,0 +1,239 @@
+// What each of the page's /commands does when typed, picked in the palette or pressed as a
+// shortcut: it moves the page, opens a panel, tells you why it can't, or asks the server.
+import { cleanup, renderHook, waitFor } from "@testing-library/react";
+import { afterEach, beforeEach, expect, test, vi, type Mock } from "vitest";
+import type { Navigation } from "./useNavigation.ts";
+import type { Panels } from "./usePanels.ts";
+import type { Need } from "../../utils/needs.ts";
+import { createFeedStore } from "../../feed/store.ts";
+import { conv, fakeComposer, project, said } from "../app.fixtures.ts";
+
+const actual = await vi.importActual<typeof import("../../services/bus.service.ts")>("../../services/bus.service.ts");
+const bus = vi.hoisted(() => ({ pageCommand: undefined as undefined | ((name: string) => unknown) }));
+vi.mock("../../services/bus.service.ts", async (orig) => {
+  const real = await orig<typeof import("../../services/bus.service.ts")>();
+  return { ...real, pageCommand: (name: string) => (bus.pageCommand ? bus.pageCommand(name) : real.pageCommand(name)) };
+});
+const notes = vi.hoisted(() => ({ newNote: vi.fn() }));
+vi.mock("../../stores/notes.store.ts", async (orig) => ({ ...(await orig<object>()), newNote: notes.newNote }));
+
+const { useCommands } = await import("./useCommands.ts");
+
+let calls: { path: string; body: any }[];
+beforeEach(() => {
+  bus.pageCommand = undefined; calls = []; vi.clearAllMocks();
+  vi.stubGlobal("fetch", vi.fn((path: string, init?: RequestInit) => {
+    calls.push({ path, body: JSON.parse(String(init?.body ?? "{}")) });
+    return Promise.resolve(new Response(JSON.stringify(path === "/api/week" ? { path: "camp/reviews/2026-w1.md" } : {})));
+  }));
+});
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
+
+const fns = <T extends string>(...names: T[]) => Object.fromEntries(names.map((n) => [n, vi.fn()])) as Record<T, Mock<(...a: any[]) => any>>;
+
+function setup(o: { project?: ReturnType<typeof project>; conversation?: ReturnType<typeof conv>; convRunning?: boolean; hasFiles?: boolean; hasNotes?: boolean; asks?: unknown[]; needs?: Need[] } = {}) {
+  const store = createFeedStore();
+  const { ref, handle } = fakeComposer();
+  const nav = fns("setSettings", "openSettings", "setView", "setOrbit", "setTrail", "setTrailPick", "setMapFull", "openMap");
+  const panels = { ...fns("showNotes", "toggleNotes", "toggleFiles", "toggleTerminal", "toggleHistory", "toggleFocus", "setLayoutEditor"), hasNotes: o.hasNotes ?? true };
+  const h = fns("refresh", "nextDecision", "goToNeed", "noteIt", "goHome", "setPalette", "setKeysOpen", "setWizard");
+  const openPath = vi.fn(() => Promise.resolve());
+  const command = renderHook(() => useCommands({
+    store, composer: ref, nav: nav as unknown as Navigation, panels: panels as unknown as Panels, conversation: o.conversation, project: o.project,
+    convRunning: o.convRunning ?? false, hasFiles: o.hasFiles ?? true, asks: (o.asks ?? []) as never, needs: o.needs ?? [], openPath, ...h,
+  })).result.current;
+  return { command, store, nav, panels, h, handle, openPath };
+}
+
+test("orbit opens Orbit live, and orbit demo opens its demo, each leaving the other full-screen views", () => {
+  const { command, nav } = setup();
+  command("orbit");
+  expect(nav.setOrbit).toHaveBeenLastCalledWith("live");
+  command("orbit", " Demo ");
+  expect(nav.setOrbit).toHaveBeenLastCalledWith("demo");
+  expect(nav.setTrail).toHaveBeenCalledWith(false);
+  expect(nav.setMapFull).toHaveBeenCalledWith(false);
+});
+
+test("trail opens the trail map on the run picked, or on the latest", () => {
+  const { command, nav } = setup();
+  command("trail", "r4");
+  expect(nav.setTrailPick).toHaveBeenLastCalledWith("r4");
+  expect(nav.setTrail).toHaveBeenLastCalledWith(true);
+  expect(nav.setOrbit).toHaveBeenLastCalledWith(false);
+  command("trail");
+  expect(nav.setTrailPick).toHaveBeenLastCalledWith(undefined);
+});
+
+test("new starts a conversation in the project you're in, or a plain one outside any", () => {
+  const inside = setup({ project: project() });
+  inside.command("new");
+  expect(inside.nav.setView).toHaveBeenCalledWith({ kind: "new", project: "site" });
+  const outside = setup({ project: project({ id: "general" }) });
+  outside.command("new");
+  expect(outside.nav.setView).toHaveBeenCalledWith({ kind: "new" });
+});
+
+test("files toggles the files panel, or says there's no folder to show", () => {
+  const some = setup();
+  some.command("files");
+  expect(some.panels.toggleFiles).toHaveBeenCalled();
+  const none = setup({ hasFiles: false });
+  none.command("files");
+  expect(none.panels.toggleFiles).not.toHaveBeenCalled();
+  expect(said(none.store)).toEqual(["No folder is attached here, so there are no files to show."]);
+});
+
+test("notes toggles the panel, or tells you it has no zone and opens the layout editor", () => {
+  const placed = setup();
+  placed.command("notes");
+  expect(placed.panels.toggleNotes).toHaveBeenCalled();
+  const unplaced = setup({ hasNotes: false });
+  unplaced.command("notes");
+  expect(said(unplaced.store)[0]).toMatch(/^Notes has no zone in your layout/);
+  expect(unplaced.panels.setLayoutEditor).toHaveBeenCalledWith({});
+  expect(unplaced.panels.toggleNotes).not.toHaveBeenCalled();
+});
+
+test("note with words makes a note of them; without, it starts a blank one and shows the panel", () => {
+  const withText = setup();
+  withText.command("note", "buy milk");
+  expect(withText.h.noteIt).toHaveBeenCalledWith("buy milk", true);
+  const blank = setup();
+  blank.command("note");
+  expect(notes.newNote).toHaveBeenCalledTimes(1);
+  expect(blank.panels.showNotes).toHaveBeenCalledWith(true);
+  const noZone = setup({ hasNotes: false });
+  noZone.command("note", "  ");
+  expect(noZone.panels.showNotes).not.toHaveBeenCalled();
+});
+
+test("next goes to the next decision when there are asks or no needs, else to the first need", () => {
+  const need = { key: "failed:c1", kind: "failed", conversation: "c1", title: "", says: "" } as Need;
+  const asking = setup({ asks: [{ id: "a" }], needs: [need] });
+  asking.command("next");
+  expect(asking.h.nextDecision).toHaveBeenCalledTimes(1);
+  const nothing = setup();
+  nothing.command("next");
+  expect(nothing.h.nextDecision).toHaveBeenCalledTimes(1);
+  const needy = setup({ needs: [need] });
+  needy.command("next");
+  expect(needy.h.goToNeed).toHaveBeenCalledWith(need);
+  expect(needy.h.nextDecision).not.toHaveBeenCalled();
+});
+
+test("settings opens the section named, or the last one when it isn't one", () => {
+  const { command, nav } = setup();
+  command("settings", " Models ");
+  expect(nav.openSettings).toHaveBeenLastCalledWith("models");
+  command("settings", "nonsense");
+  expect(nav.openSettings).toHaveBeenLastCalledWith(undefined);
+});
+
+test("memory opens a member's tab when one is named; tickets and wiki leave Settings", () => {
+  const { command, nav } = setup();
+  command("memory", " scout ");
+  expect(nav.setView).toHaveBeenLastCalledWith({ kind: "memory", tab: "member", member: "scout" });
+  command("memory");
+  expect(nav.setView).toHaveBeenLastCalledWith({ kind: "memory" });
+  command("tickets");
+  expect(nav.setView).toHaveBeenLastCalledWith({ kind: "tickets" });
+  expect(nav.setSettings).toHaveBeenCalledWith(null);
+});
+
+test("good rates the conversation's last finished run, and says so", async () => {
+  const { command, store } = setup({ conversation: conv({ expeditions: ["e1", "e2"] }) });
+  command("good", "nice");
+  await waitFor(() => expect(said(store)).toEqual(["Rated 👍: nice"]));
+  expect(calls).toEqual([{ path: "/api/feedback", body: { id: "e2", rating: "up", note: "nice" } }]);
+});
+
+test("bad, while a run is going, rates the one before it", async () => {
+  const { command, store } = setup({ conversation: conv({ expeditions: ["e1", "e2"], status: "running" }) });
+  command("bad");
+  await waitFor(() => expect(said(store)).toEqual(["Rated 👎"]));
+  expect(calls[0].body).toEqual({ id: "e1", rating: "down" });
+});
+
+test("good and bad say so when there's no finished answer to rate", () => {
+  for (const c of [undefined, conv({ expeditions: ["e1"], status: "running" })]) {
+    const { command, store } = setup({ conversation: c });
+    command("good");
+    expect(said(store)).toEqual(["There's no finished answer here to rate yet."]);
+  }
+  expect(calls).toEqual([]);
+});
+
+test("a rating the server refuses is told as an error", async () => {
+  vi.stubGlobal("fetch", vi.fn(() => Promise.resolve(new Response(JSON.stringify({ error: "no such run" }), { status: 400 }))));
+  const { command, store } = setup({ conversation: conv() });
+  command("good");
+  await waitFor(() => expect(said(store)).toEqual(["no such run"]));
+});
+
+test("pause and resume ask the server, say what happened and refresh", async () => {
+  const p = setup();
+  p.command("pause", " lunch ");
+  await waitFor(() => expect(p.h.refresh).toHaveBeenCalledTimes(1));
+  expect(calls).toEqual([{ path: "/api/pause", body: { on: true, reason: "lunch" } }]);
+  expect(said(p.store)[0]).toMatch(/^Paused/);
+  const r = setup();
+  r.command("resume");
+  await waitFor(() => expect(r.h.refresh).toHaveBeenCalledTimes(1));
+  expect(calls[1]).toEqual({ path: "/api/pause", body: { on: false } });
+  expect(said(r.store)[0]).toMatch(/^Resumed/);
+});
+
+test("week writes the review and opens the file it made", async () => {
+  const { command, openPath } = setup();
+  command("week", " last ");
+  await waitFor(() => expect(openPath).toHaveBeenCalledWith("camp/reviews/2026-w1.md"));
+  expect(calls).toEqual([{ path: "/api/week", body: { arg: "last" } }]);
+});
+
+test("week says so when the review can't be written", async () => {
+  vi.stubGlobal("fetch", vi.fn(() => Promise.resolve(new Response(JSON.stringify({ error: "disk full" }), { status: 500 }))));
+  const { command, store, openPath } = setup();
+  command("week");
+  await waitFor(() => expect(said(store)).toEqual(["Couldn't write the weekly review: disk full"]));
+  expect(openPath).not.toHaveBeenCalled();
+});
+
+test("goal puts /goal and the words in the message box", () => {
+  const { command, handle } = setup();
+  command("goal", "ship it");
+  expect(handle.setText).toHaveBeenCalledWith("/goal ship it");
+});
+
+test("a command that waits for a run to finish tells you instead of running while one is going", () => {
+  bus.pageCommand = (name) => ({ ...actual.pageCommand(name)!, busy: "reject" });
+  const busy = setup({ convRunning: true });
+  busy.command("orbit");
+  expect(busy.nav.setOrbit).not.toHaveBeenCalled();
+  expect(said(busy.store)).toHaveLength(1);
+  expect(said(busy.store)[0]).toMatch(/^\/orbit waits until the .* that's going has finished\.$/);
+  const idle = setup({ convRunning: false });
+  idle.command("orbit");
+  expect(idle.nav.setOrbit).toHaveBeenCalledWith("live");
+});
+
+test("a name the page doesn't know does nothing", () => {
+  const { command, nav, store, h } = setup();
+  command("nonsense", "x");
+  command("undo"); // the terminal's, not the page's
+  expect(nav.setView).not.toHaveBeenCalled();
+  expect(h.setPalette).not.toHaveBeenCalled();
+  expect(said(store)).toEqual([]);
+});
+
+test("help and find open the palette; shortcuts and ticket open their dialogs", () => {
+  const { command, h } = setup();
+  command("help");
+  expect(h.setPalette).toHaveBeenLastCalledWith({ start: "/" });
+  command("find", "api");
+  expect(h.setPalette).toHaveBeenLastCalledWith({ start: "api" });
+  command("shortcuts");
+  expect(h.setKeysOpen).toHaveBeenCalledWith(true);
+  command("ticket");
+  expect(h.setWizard).toHaveBeenCalledWith({});
+});
