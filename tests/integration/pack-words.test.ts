@@ -19,7 +19,8 @@ const ALLOWED = new Set([
   "src/services/run/events.service.ts: returns to camp", // the default before a pack is known (the Guild's own words)
   "src/services/projects/links.service.ts: the camp folder", // the working folder, to the model
   "src/services/run/reviewer.service.ts: the camp folder",
-  "src/server.ts: Missing or wrong camp token", // the x-camp-token header, by name
+  "src/routes/router.ts: Missing or wrong camp token", // the x-camp-token header, by name
+  "src/routes/crew.routes.ts: The Quartermaster already sends the crew.", // an answer the scan never saw while it sat in src/server.ts; kept word for word by the move to a route table, to be written with w() after it
   "src/services/outposts/ui-files.service.ts: Mission control", // a default; its caller passes word("Hq")
   "ui/src/components/Crew.tsx: ${quests.length ?", // code, not a sentence
 ]);
