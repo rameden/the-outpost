@@ -15,7 +15,7 @@
 // title, its project, whether it's been removed from the list) is in camp/conversations.json.
 // Removing a conversation only hides it: its record stays in the camp's files.
 
-import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { statSync } from "node:fs";
 import { randomBytes } from "node:crypto";
 import { CREW, type CrewId } from "./crew.js";
 import type { CampEvent } from "./events.js";

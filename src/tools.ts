@@ -14,7 +14,7 @@ import { emit } from "./events.js";
 import { autoApproval, approvalNow, shellRule, proposePattern, patternProblem, patternCovers } from "./shell.js";
 import { reviewCommand, reviewerOn } from "./reviewer.js";
 import { resolveLinked, linkedDisplayPath, SECRET_NAME, inside, isSymlink, realTarget, loadLinks, linkRoot } from "./links.js";
-import { allowShellCommand, allowShellPattern, selfEditAllowed, shellSettings } from "./settings.js";
+import { allowShellCommand, allowShellPattern, selfEditAllowed } from "./settings.js";
 import { CREW } from "./crew.js";
 import { say, w } from "./words.js";
 import { childEnv, gitSafeEnv, sandboxAvailable, sandboxKind, sandboxed, type SandboxPlan } from "./sandbox.js";

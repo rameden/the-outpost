@@ -19,7 +19,7 @@ import { requestDisplay, viewFileFor, type Attachment, type RequestContent } fro
 import { ask } from "./ask.js";
 import { emit } from "./events.js";
 import { randomUUID } from "node:crypto";
-import { bringIntoScope, currentDepth, currentExpeditionId, currentQuestId, currentSignal, currentWorkspaces, withExpedition, withQuest, withWorkspaces, type Steering, type Workspace } from "./context.js";
+import { bringIntoScope, currentDepth, currentExpeditionId, currentQuestId, currentSignal, withExpedition, withQuest, withWorkspaces, type Steering, type Workspace } from "./context.js";
 import { checkChanges, isDoc, noChecksNote, type ChecksReport } from "./verify.js";
 import { foldersToLock, lockFolders } from "./folderlock.js";
 import { setUpWorkspaces } from "./setup.js";

@@ -90,7 +90,7 @@ import { connectVoice, disconnectVoice, listVoices, setVoice, speak, voiceState 
 import { writeModelGuide } from "./modelguide.js";
 import { isAutoChoice, POLICY } from "./routing.js";
 import { routingReport } from "./autoroute.js";
-import { chroniclePage, chronicleRequest, saveChronicle, weekFacts, weekLabel, weekOf } from "./reports.js";
+import { chroniclePage, chronicleRequest, saveChronicle, weekFacts, weekOf } from "./reports.js";
 import { giveFeedback, feedbackFor, unratedList, unratedRuns } from "./feedback.js";
 import { logError } from "./errlog.js";
 import { noteFollowup, recordSignal, sendsFindingsBack, signalText } from "./signals.js";

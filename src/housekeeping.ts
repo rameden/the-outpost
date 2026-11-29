@@ -18,7 +18,7 @@
 
 import { execFile } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
-import { basename, dirname, join, resolve, sep } from "node:path";
+import { basename, dirname, join, sep } from "node:path";
 import { promisify } from "node:util";
 import { ask } from "./ask.js";
 import { CREW, CREW_IDS } from "./crew.js";

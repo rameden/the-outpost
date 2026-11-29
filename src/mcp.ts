@@ -74,7 +74,7 @@ export function isReadOnly(t: Pick<McpTool, "name" | "annotations">, cfg: Pick<S
   return READ_NAME.test(t.name);
 }
 
-async function connect(name: string, cfg: ServerConfig): Promise<Connection> {
+async function connect(cfg: ServerConfig): Promise<Connection> {
   const transport = new StdioClientTransport({
     command: cfg.command,
     args: cfg.args ?? [],
@@ -92,7 +92,7 @@ async function connect(name: string, cfg: ServerConfig): Promise<Connection> {
 function getConnection(name: string, cfg: ServerConfig): Promise<Connection> {
   let p = connections.get(name);
   if (!p) {
-    p = connect(name, cfg);
+    p = connect(cfg);
     connections.set(name, p);
     p.then(
       (c) => status.set(name, describe(name, cfg, "connected", c.tools)),

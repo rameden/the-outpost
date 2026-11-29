@@ -27,7 +27,7 @@
 import { randomBytes } from "node:crypto";
 import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync } from "node:fs";
 import { connect } from "node:net";
-import { dirname, join, resolve } from "node:path";
+import { dirname, join } from "node:path";
 import { appendLine, writeAtomic } from "./atomic.js";
 import { UPLOADS_DIR } from "./attachments.js";
 import { CODE_ROOT } from "./config/paths.js";
