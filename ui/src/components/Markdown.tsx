@@ -7,7 +7,7 @@ import { Fragment, memo, useMemo, type CSSProperties, type ReactNode } from "rea
 import { say } from "../services/bus.service.ts";
 import { Findings, parseFindings } from "../feed/Findings.tsx";
 import { CopyButton } from "./CopyButton.tsx";
-import { colourSnippet } from "../utils/code.ts";
+import { useHighlighter } from "../utils/code.ts";
 
 type Part = string | { node: ReactNode };
 type Stage = { re: RegExp; render: (m: RegExpExecArray, next: (text: string) => ReactNode[]) => Part[] };
@@ -163,7 +163,8 @@ function listAt(lines: string[], from: number, key: number): { node: ReactNode; 
 // the language its fence names once the closing fence has come in; while it's still arriving it
 // stays plain, so a reply typing out code isn't re-coloured at every word.
 const CodeBlock = memo(function CodeBlock({ code, lang, closed }: { code: string; lang: string; closed: boolean }) {
-  const coloured = useMemo(() => (closed ? colourSnippet(code, lang) : null), [code, lang, closed]);
+  const highlighter = useHighlighter(closed && !!lang.trim());
+  const coloured = useMemo(() => (closed && highlighter ? highlighter.colourSnippet(code, lang) : null), [code, lang, closed, highlighter]);
   return (
     <div className="code-block">
       {coloured !== null

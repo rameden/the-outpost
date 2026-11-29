@@ -9,7 +9,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api, errorText, treeImageUrl, treeQuery } from "../services/api.service.ts";
-import { colourCode, languageOf } from "../utils/code.ts";
+import { languageOf, useHighlighter } from "../utils/code.ts";
 import { sideBySide } from "../utils/diff.ts";
 import { cx } from "../utils/format.ts";
 import type { FilePreview } from "../types/camp.ts";
@@ -60,7 +60,8 @@ export function FileViewer({ root, rel, line, changes: atChanges = false, onClos
   const lines = file && "text" in file ? file.text.replace(/\n$/, "").split("\n") : null;
   // The code, coloured by its language (told from the file's name), where it's one we know.
   const language = lines ? languageOf(rel) : null;
-  const coloured = useMemo(() => (lines ? colourCode(lines.join("\n"), rel) : null), [file, rel]); // eslint-disable-line react-hooks/exhaustive-deps
+  const highlighter = useHighlighter(!!language);
+  const coloured = useMemo(() => (lines && highlighter ? highlighter.colourCode(lines.join("\n"), rel) : null), [file, rel, highlighter]); // eslint-disable-line react-hooks/exhaustive-deps
   const kind = `fk-${kindOf(rel.split("/").pop() ?? rel, false)}`;
   const marked = line && lines && line >= 1 && line <= lines.length ? line : 0;
 
