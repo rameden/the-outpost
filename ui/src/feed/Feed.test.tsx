@@ -590,6 +590,24 @@ test("a notice and an approval written under one pack read in the pack that's on
   } finally { setWords(undefined); setCrewColors([]); }
 });
 
+test("a run cut off by a restart says so in the pack's words, from the token or from an older camp's line with the place written in", async () => {
+  const { PACKS } = await import("../../../src/packs.ts");
+  const { setWords } = await import("../words.ts");
+  const store = createFeedStore();
+  setWords("starship", PACKS);
+  try {
+    send(store,
+      { type: "expedition_start", id: "exp-a", task: "Check the release", source: "user" },
+      { type: "expedition_end", id: "exp-a", status: "interrupted", text: "The {camp} was restarted while this was running." },
+      { type: "expedition_start", id: "exp-b", task: "Tidy the README", source: "user" },
+      { type: "expedition_end", id: "exp-b", status: "interrupted", text: "The camp was restarted while this was running." },
+    );
+    render(<Feed store={store} onReply={() => {}} onExample={() => {}} />);
+    expect(screen.getAllByText("The ship was restarted while this was running.")).toHaveLength(2);
+    expect(screen.queryByText(/The camp was restarted/)).toBeNull();
+  } finally { setWords(undefined); }
+});
+
 test("Copy under a finished answer copies the answer's Markdown source", async () => {
   const written: string[] = [];
   vi.stubGlobal("navigator", { ...navigator, clipboard: { writeText: async (t: string) => { written.push(t); } } });

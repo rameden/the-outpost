@@ -412,7 +412,7 @@ export function Home({ S, setView, onStartTicket, onOpenNote, onOpenMemory, refr
           )}
           {!!brief.news?.length && (
             <section>
-              <div className="section-label">AI news for {outpostName()} · {brief.news.length}</div>
+              <div className="section-label">AI news for Outpost · {brief.news.length}</div>
               <ul className="list home-lines">
                 {brief.news.map((x) => (
                   <li className="home-line" key={x.url}>

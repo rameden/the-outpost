@@ -41,10 +41,14 @@ import { housekeeping } from "./housekeeping.js";
 const APPROVE_PLANS = process.env.CAMP_APPROVE_PLANS !== "0";
 
 // Who can be sent, as of now (crew members can be added while the camp runs), with how each one
-// is set up: plan around their real turn limit, model and tools, not a guess at them.
-export const rosterLines = () => Object.entries(ROSTER)
-  .map(([id, a]) => `- ${id} (${a.emoji} ${a.name}): ${a.role}\n  Setup: ${crewSetup(a)}${sendsHelpers(a) ? "; may send helpers of its own (dispatch_helper)" : ""}.`)
-  .join("\n");
+// is set up: plan around their real turn limit, model and tools, not a guess at them. Each is
+// named as the theme pack calls them, with the id that dispatch takes beside it: the id is only
+// for the tool, so plans and answers say "the Engineer", not "artificer" (or "Artificer").
+export const rosterLines = () => [
+  "Call each one by their name when you write for the user (plans, questions, summaries); the id after it is only for dispatch.",
+  ...Object.entries(ROSTER)
+    .map(([id, a]) => `- ${a.name} (${a.emoji}, id: ${id}): ${a.role}\n  Setup: ${crewSetup(a)}${sendsHelpers(a) ? "; may send helpers of its own (dispatch_helper)" : ""}.`),
+].join("\n");
 
 // parked: a plan you approved to start later (its text and its card). The run ends without
 // dispatching anyone, and the plan is kept with the conversation until you start it.

@@ -18,7 +18,6 @@ import { anthropicKey } from "./providers.js";
 import { campRuntime } from "./settings.js";
 import { SMALL_MODEL } from "./small.js";
 import { webFetch, webSearch } from "./tools.js";
-import { OUTPOST } from "./outpost.js";
 
 export type NewsKind = "news" | "feature" | "practice" | "trend";
 export type NewsItem = { kind: NewsKind; title: string; url: string; says: string; why: string };
@@ -33,7 +32,7 @@ const SYSTEM =
 
 export function newsPrompt(o: { since: string; seen: string[] }): string {
   return [
-    `${OUTPOST.name} is a multi-agent harness built on Claude: a planner (the Quartermaster) plans and dispatches a crew of agents (research, writing, coding, review, testing) with tools, memory, skills, scheduled jobs, automatic model routing across Claude models and other providers, a Claude Code subscription path, and a local web UI.`,
+    `Outpost is a multi-agent harness built on Claude: a planner (the Quartermaster) plans and dispatches a crew of agents (research, writing, coding, review, testing) with tools, memory, skills, scheduled jobs, automatic model routing across Claude models and other providers, a Claude Code subscription path, and a local web UI.`,
     `Search the web for what's appeared since ${o.since.slice(0, 10)} that could help improve it: AI news, new model or API features (Anthropic's especially, also Claude Code and the Agent SDK), best practices for agents, prompting, tool use, memory, evals and cost, and trends in how agent systems are built.`,
     "Pick the few that matter most for this harness. Skip hype, funding news and anything that doesn't change what it could do or how it's built.",
     o.seen.length ? `Don't include these, already reported:\n${o.seen.slice(0, 60).map((u) => `- ${u}`).join("\n")}` : "",

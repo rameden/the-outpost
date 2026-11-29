@@ -309,7 +309,7 @@ test("AI news, when the brief has it, is its own section: each item with what it
   const news = [{ kind: "feature" as const, title: "Prompt caching for tools", url: "https://example.com/caching", says: "Tool definitions can be cached.", why: "Cuts the crew's cost." }];
   camp({ "/api/home": page({ brief: { ...brief, news } }) });
   show();
-  const section = (await screen.findByText(/^AI news for .* · 1$/)).closest("section")!;
+  const section = (await screen.findByText("AI news for Outpost · 1")).closest("section")!;
   expect(within(section).getByText("Prompt caching for tools")).toBeTruthy();
   expect(within(section).getByText("Tool definitions can be cached. Cuts the crew's cost.")).toBeTruthy();
   expect(within(section).getByRole("link", { name: "Open Prompt caching for tools in a new tab" }).getAttribute("href")).toBe("https://example.com/caching");
