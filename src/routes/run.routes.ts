@@ -2,6 +2,7 @@
 
 import { emit } from "../services/run/events.service.js";
 import { answerAsk, isWaiting, LIKE } from "../services/run/ask.service.js";
+import { sendMessage } from "../services/run/send.service.js";
 import { steer } from "../services/run/context.service.js";
 import { campRuntime } from "../services/outposts/settings.service.js";
 import { refreshPlanUsage } from "../providers/claude-code.provider.js";
@@ -20,6 +21,12 @@ import { fromHere, onlyHere } from "../services/outposts/here.service.js";
 import { get, post, type Route } from "./router.js";
 
 export const runRoutes: Route[] = [
+  // A message from the page: all of it is in send.service.ts, which says what to answer.
+  post("/api/send", async ({ res, body }) => {
+    const answer = await sendMessage(body);
+    return send(res, answer.status, answer.body);
+  }),
+
   // Every run still to rate, newest first: the Rate page's waterfall (feedback.service.ts).
   get("/api/unrated", ({ res }) => send(res, 200, { runs: unratedList() })),
 

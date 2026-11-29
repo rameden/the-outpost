@@ -1,0 +1,183 @@
+// A message sent from the page (POST /api/send): who it is for, which conversation it carries on,
+// where it works, and the work put in the queue for it. It says what to answer; the route
+// (src/routes/run.routes.ts) sends that.
+
+import { randomUUID } from "node:crypto";
+import { emit } from "./events.service.js";
+import { linkedRepos, prepareWorkspaces } from "../projects/repos.service.js";
+import { CHAT } from "./quartermaster.service.js";
+import { listModels } from "../../providers/models.provider.js";
+import { findCrew, mentionedCrew } from "../crew/crew.service.js";
+import { w as word } from "../crew/words.service.js";
+import { setGoal } from "./goals.service.js";
+import { noteAsked } from "../jobs/nightshift.service.js";
+import { allTurns, latestDirect, threadFor } from "../../stores/threads.store.js";
+import { type SentRequest } from "../../stores/queuefile.store.js";
+import { ASIDE_BRIEFS, isAsideBrief } from "../../config/review.js";
+import { buildRequest, type Attachment } from "./attachments.service.js";
+import { advanceTicket, getTicket, MAE_KEY } from "../projects/tickets.service.js";
+import { loadLinks } from "../projects/links.service.js";
+import { fileConversation, projectOf, GENERAL } from "../projects/conversations.service.js";
+import { isAutoChoice } from "../routing/routing.service.js";
+import { noteFollowup, recordSignal, sendsFindingsBack } from "../../stores/signals.store.js";
+import { JIRA_KEY, writeBack } from "../integrations/jira.service.js";
+import { endOf, enqueue, followResumed, inFlight, keepQueue, markPlanStarted, planStarted, queuedWork, runningWork, sentWork, threadBusy } from "./queue.service.js";
+
+export interface Answer { status: number; body: unknown }
+const answer = (status: number, body: unknown): Answer => ({ status, body });
+
+export async function sendMessage(body: any): Promise<Answer> {
+  noteAsked(); // the night shift waits until you've been quiet a while
+  let text = String(body.text ?? "").trim();
+  const attachments: Attachment[] = Array.isArray(body.attachments) ? body.attachments.slice(0, 30) : [];
+  // { resume: <expedition id> }: pick up a run that was cut off or stopped, from what it had done.
+  const resume = typeof body.resume === "string" ? body.resume : undefined;
+  // A run that's still going (or waiting its turn) has nothing to pick up: a second run beside it would only get in its way.
+  if (resume && (runningWork().has(resume) || queuedWork().some((q) => q.id === resume))) return answer(409, { error: "That run is still going, so there's nothing to resume. Reload the page if it isn't showing as running." });
+  if (resume) { body.replyTo = resume; text ||= "Pick up where this left off and finish the job. Check what's already done before redoing anything."; }
+  // { start: <plan card id> }: start a plan you approved earlier to start later. It carries on
+  // the conversation it was planned in, already approved, and goes once.
+  let held: { text: string; ask: string } | undefined;
+  if (typeof body.start === "string") {
+    const planned = allTurns().find((t) => t.parked?.ask === body.start);
+    if (!planned?.parked) return answer(404, { error: "That plan can't be found any more. Ask for it again." });
+    if (planned.parked.aside) return answer(410, { error: "That plan was set aside, so it won't start. Start the plan that took its place, or ask for it again." });
+    if (planStarted(body.start) || allTurns().some((t) => t.started === body.start)) return answer(409, { error: "That plan has already been started." });
+    held = planned.parked;
+    body.replyTo = planned.expedition;
+    text ||= "Start the plan.";
+  }
+  // { aside: true, brief: "opinion" | "review" }, with "@who" as the text: the standing brief for a second opinion or a review (review.ts).
+  const brief: unknown = body.brief;
+  if (body.aside === true && isAsideBrief(brief) && /^@\w+$/.test(text)) text = `${text} ${ASIDE_BRIEFS[brief]}`;
+  if (!text && attachments.length === 0) return answer(400, { error: "Empty request" });
+  if (!text) text = "Take a look at what I attached.";
+  const direct = text.match(/^@(\w+)\s+([\s\S]+)$/) ?? (attachments.length ? text.match(/^@(\w+)$/) : null);
+  let who = direct ? findCrew(direct[1]) : undefined;
+  if (direct && !who) return answer(400, { error: `No ${word("crew")} member named "${direct[1]}"` });
+  const built = buildRequest(direct ? direct[2] ?? "Take a look at what I attached." : text, attachments);
+  const attached = built.attached;
+  // A follow-up: { replyTo: <expedition id> } continues that conversation with whoever it was
+  // with (unless the message names someone else). An agent's chat page sends { chat: true }
+  // to carry on its latest direct chat.
+  let replyTo = typeof body.replyTo === "string" ? body.replyTo : undefined;
+  if (!replyTo && body.chat && who && who.id !== "quartermaster") replyTo = latestDirect(who.id);
+  const stillRunning = (id: string) => runningWork().has(id) || queuedWork().some((q) => q.id === id);
+  const thread = threadFor(replyTo, stillRunning);
+  // In a plain chat (which has no crew), "@scribe" anywhere in the message hands it to them,
+  // not only at the start. In a chat that's going, they step in for the turn and read it.
+  const inChat = thread ? thread.agent === CHAT : projectOf(undefined, body.project).id === GENERAL;
+  const handOff = !direct && inChat ? mentionedCrew(text) : undefined;
+  if (handOff) who = handOff;
+  // { aside: true }: someone else steps into the conversation for this one turn (a second
+  // opinion, a review): it reads the conversation, and the conversation stays who it was with.
+  const aside = (body.aside === true || !!handOff) && !!thread && !!who && who.id !== "quartermaster";
+  if (!thread || (who && who.id !== thread.agent && !aside)) replyTo = undefined; // addressed to someone else: a fresh start
+  // { jira: "APP-123" }: the ticket a new conversation is working on; a reply keeps its conversation's.
+  const jira = replyTo ? thread?.jira : (typeof body.jira === "string" && JIRA_KEY.test(body.jira.toUpperCase()) ? body.jira.toUpperCase() : undefined);
+  // { ticket: "MAE-3" }: the same for an Outpost ticket (tickets.service.ts). It has to be one that's there.
+  const maeKey = typeof body.ticket === "string" ? body.ticket.trim().toUpperCase() : "";
+  if (!replyTo && maeKey && !(MAE_KEY.test(maeKey) && getTicket(maeKey))) return answer(400, { error: `There's no ticket ${maeKey} any more.` });
+  const ticket = replyTo ? thread?.ticket : maeKey || undefined;
+  const target = who ?? (replyTo && thread?.direct ? findCrew(thread.agent) : undefined);
+  // { workspaces: { <link>: { mode: "new", branch? } | { mode: "existing", path } } }: work in a
+  // worktree of that linked repo instead of the linked checkout. A reply without it stays
+  // where its conversation was working.
+  // { after: <run id> }: a chained request. It waits until that run has finished, then starts
+  // (told what that run did, and working where it worked unless you chose somewhere else).
+  const after = typeof body.after === "string" && (inFlight(body.after) || allTurns().some((t) => t.expedition === body.after)) ? body.after : undefined;
+  if (typeof body.after === "string" && !after) return answer(400, { error: "The work this was to follow can't be found any more. Send it without waiting." });
+  let workspaces: Awaited<ReturnType<typeof prepareWorkspaces>> | undefined;
+  try {
+    const chosen = body.workspaces && typeof body.workspaces === "object" ? body.workspaces : undefined;
+    if (chosen && Object.keys(chosen).length) workspaces = await prepareWorkspaces(chosen, direct ? direct[2] ?? text : text, randomUUID());
+  } catch (e: any) {
+    return answer(400, { error: e.message });
+  }
+  // { project: <id> }: a new conversation is filed under that project. The run sees that
+  // project's folders, plus any linked folder attached or mentioned here or earlier in the
+  // conversation, and no others.
+  const project = projectOf(replyTo ? thread?.thread : undefined, body.project);
+  const named = new Set(loadLinks().map((l) => l.name));
+  const mentioned = [...attached.map((a) => a.path ?? ""), text].flatMap((t) => [...t.matchAll(/(?:^|[\s@("'`])links\/([A-Za-z0-9_-]+)/g)].map((m) => m[1]));
+  // { use: [<link>, …] }: folders picked for a new conversation under "Where to work", to be used as
+  // they are (their linked checkout). It's how a conversation outside a project is given one.
+  // On a reply it brings a folder into the conversation from then on.
+  const picked: string[] = Array.isArray(body.use) ? body.use.map(String) : [];
+  // { without: [<link>, …] }: folders this conversation goes without. On a new one, folders of its
+  // project it's started without; on a reply, folders taken out from this message on (the reply
+  // keeps its conversation's others). One that's attached, mentioned or picked here is in after all.
+  const asked: string[] = Array.isArray(body.without) ? body.without.map(String) : [];
+  const links = [...new Set([...(replyTo ? (thread?.links ?? []).filter((l) => !asked.includes(l)) : []), ...mentioned, ...picked, ...Object.keys(workspaces ?? {})])].filter((l) => named.has(l));
+  const without = [...new Set([...(replyTo ? thread?.without ?? [] : []), ...asked])].filter((l) => named.has(l) && !links.includes(l));
+  // A project can start every new conversation in its own worktree of each of its repos.
+  if (!replyTo && !workspaces && !after && project.settings?.workIn === "worktree" && project.links?.length) {
+    try {
+      const repos = new Set((await linkedRepos()).filter((r) => r.access === "write").map((r) => r.link));
+      const chosen = Object.fromEntries(project.links.filter((l) => repos.has(l) && !without.includes(l)).map((l) => [l, { mode: "new" as const }]));
+      if (Object.keys(chosen).length) workspaces = await prepareWorkspaces(chosen, direct ? direct[2] ?? text : text, randomUUID());
+    } catch (e: any) {
+      return answer(400, { error: `Couldn't set up this project's worktree: ${e.message}` });
+    }
+  }
+  // { model }: the model whoever this conversation is with answers on (a Claude model, or
+  // "<provider>:<model>"). A reply keeps its conversation's unless it names another; null goes
+  // back to their own. Someone stepping in for a turn (a second opinion) uses their own.
+  let model: string | undefined = replyTo ? thread?.model : undefined;
+  if (body.model === null) model = undefined;
+  else if (typeof body.model === "string" && body.model) {
+    if (!isAutoChoice(body.model) && !(await listModels()).models.some((m) => m.id === body.model)) return answer(400, { error: `Unknown model "${body.model}". Pick another beside the message box.` });
+    model = body.model;
+  }
+  if (aside) model = undefined;
+  const where = { project: project.id, links, ...(without.length ? { without } : {}), ...(jira ? { jira } : {}), ...(ticket ? { ticket } : {}), ...(model ? { model } : {}) };
+  const isNew = !replyTo;
+  // A plain chat: outside any project, a message with no @ goes to a model and nobody else (no
+  // Quartermaster, no plan, no quests). A reply in one stays one. Asking for a worktree, or
+  // starting from a ticket, is asking for work to be done, so that still goes to the crew.
+  const plain = !who && !aside && !jira && !ticket && !workspaces && (replyTo ? thread?.agent === CHAT : project.id === GENERAL);
+  // What was asked, kept with the work (and on disk while it waits) so a restart can start it.
+  // While it waits it can be reworded: not a plan, a resume or someone stepping in.
+  const request: SentRequest = {
+    kind: plain ? "chat" : target && target.id !== "quartermaster" ? "direct" : "expedition",
+    ...(target && target.id !== "quartermaster" ? { to: target.id } : {}), ...(direct ? { named: direct[1] } : {}),
+    text, attachments, ...(replyTo ? { replyTo } : {}), ...(after ? { after } : {}), ...(thread ? { inThread: thread.thread } : {}),
+    isNew, where, ...(workspaces ? { workspaces } : {}), ...(typeof body.review === "boolean" ? { review: body.review } : {}),
+    ...(held ? { plan: held } : {}), ...(aside ? { aside } : {}), editable: !held && !resume && !aside,
+  };
+  const w = enqueue(sentWork(request, built));
+  if (held) { markPlanStarted(held.ask); emit({ type: "plan_started", ask: held.ask, run: w.id }); }
+  // Resuming a run the restart cut off: what was queued behind it waits for this run instead.
+  if (resume) followResumed(resume, w.id);
+  const position = queuedWork().indexOf(w) + 1; // 0: it started right away
+  const conversation = replyTo && thread ? thread.thread : w.id; // a new conversation is named after its first run
+  if (isNew) fileConversation(conversation, project.id);
+  // On record (signals.store.ts): this message follows a run that has ended, so it says something
+  // about that run: how soon you wrote back, whether to correct it, whether to ask again. The
+  // run it's about is the one the conversation is with (someone who stepped in for a turn
+  // isn't it). Not while the conversation still has work going or waiting (that's a message
+  // sent alongside, not an answer to how it went), and not for starting a plan you'd approved.
+  if (replyTo && thread && !held) {
+    const before = allTurns().filter((t) => t.thread === conversation && t.expedition !== w.id);
+    const last = [...before].reverse().find((t) => !t.aside) ?? before[before.length - 1];
+    const about = { thread: conversation, project: project.id };
+    const going = !!last && (stillRunning(last.expedition) || threadBusy(conversation, w.id));
+    if (last && !going) noteFollowup(text, { expedition: last.expedition, task: last.task, agent: last.agent, endedAt: endOf(last.expedition) }, about, { resume: !!resume, aside });
+    // (A review's findings sent back are that, whenever they're sent.)
+    else if (last && !resume && !aside && sendsFindingsBack(text)) recordSignal("sent_back", { why: "review", previous: last.expedition }, { ...about, expedition: last.expedition, agent: last.agent });
+  }
+  // { goal: true | { maxRounds } }: this message is a goal for the conversation (goals.service.ts):
+  // after each run, a judge decides whether it's met, and the conversation carries on until it is.
+  // Reworded while it waits in the queue, the goal is what the message says now (sentWork).
+  if (!aside) w.thread = conversation;
+  if (body.goal && !aside) {
+    const goal = setGoal(conversation, direct ? text.replace(/^@\w+\s+/, "") : text, typeof body.goal === "object" ? body.goal.maxRounds : undefined);
+    request.goal = { thread: conversation, set: goal.set };
+  }
+  keepQueue();
+  // Started from a ticket, with write-back on: say so on the ticket (and move it, if you named a status).
+  if (isNew && jira) void writeBack("start", jira, { branch: Object.values(workspaces ?? {})[0]?.branch }).then((note) => { if (note) emit({ type: "notice", who: "Jira", emoji: "🔖", depth: 0, text: note, expeditionId: w.id }); });
+  // Started from an Outpost ticket: it's in progress now (unless it was already further along).
+  if (isNew && ticket && advanceTicket(ticket, "doing")) emit({ type: "changed", what: "tickets" });
+  return answer(200, { ok: true, id: w.id, position, attached: attached.length, thread: conversation, ...(after ? { after } : {}) });
+}
