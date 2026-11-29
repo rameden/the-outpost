@@ -1,0 +1,68 @@
+// What the page keeps open or asks for as it runs: the event stream, the state, the last day of the feed, and its own errors.
+
+import { feedEventsOf, feedSince } from "../stores/feed.store.js";
+import { addressOf } from "../services/outposts/access.service.js";
+import { countPageError, logError, pageErrorRoom } from "../stores/errlog.store.js";
+import { BOOT_ID, state } from "../services/outposts/campstate.service.js";
+import { addStream, dropStream, recentEvents } from "../services/run/livefeed.service.js";
+import { runningWork } from "../services/run/queue.service.js";
+import { send, readJson } from "../utils/http.js";
+import { ACCESS, PORT, fromHere } from "../services/outposts/here.service.js";
+import { freshenUsage } from "../services/outposts/usage-refresh.service.js";
+import { get, post, type Route } from "./router.js";
+
+const MAX_PAGE_ERROR_BODY = 32_000;  // the page reporting an error of its own: a message and a stack, nothing more
+
+export const liveRoutes: Route[] = [
+  // Is this browser's key still good? (The page asks as it opens.)
+  get("/api/ping", ({ res }) => send(res, 200, { ok: true, bootId: BOOT_ID })),
+
+  get("/events", ({ req, res }) => {
+    res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-store", connection: "keep-alive" });
+    res.write(`event: hello\ndata: ${JSON.stringify({ bootId: BOOT_ID })}\n\n`);
+    // The buffer is the newest events only, so a long run's start can have scrolled out of it. A
+    // page that loads then would have nowhere to put that run's events: send the earlier part of
+    // every running expedition first (from the feed on disk), then the buffer. Events arrive in
+    // order, and a page that's only reconnecting skips the ones it has by number.
+    const buffer = recentEvents();
+    const from = buffer[0]?.seq ?? Infinity;
+    const begun = new Set(buffer.flatMap((e) => (e.type === "expedition_start" ? [e.id] : [])));
+    const cutOff = [...runningWork().keys()].filter((id) => !begun.has(id));
+    if (cutOff.length) {
+      try { for (const e of feedEventsOf(cutOff)) if (e.seq < from) res.write(`data: ${JSON.stringify(e)}\n\n`); }
+      catch { /* the feed file couldn't be read: the page shows what the buffer has */ }
+    }
+    for (const e of buffer) res.write(`data: ${JSON.stringify(e)}\n\n`);
+    addStream(res);
+    const ping = setInterval(() => res.write(": ping\n\n"), 20_000);
+    req.on("close", () => {
+      clearInterval(ping);
+      dropStream(res);
+    });
+    return;
+  }, { keyInAddress: true }),
+
+  // The last day of the feed, for Orbit to play back.
+  get("/api/feed/day", ({ res }) => send(res, 200, { events: feedSince(Date.now() - 86_400_000) })),
+
+  get("/api/state", async ({ req, res, url }) => {
+    freshenUsage(); return send(res, 200, await state(url.searchParams.get("full") !== "0", url.searchParams.get("history") ?? undefined, fromHere(req), ACCESS.lan ? ACCESS.names.map((n) => addressOf(n, PORT)) : null));
+  }),
+
+  // The page reporting an error of its own ({ message, stack?, source?: "render" | "window" |
+  // "promise", view? }): put on file beside the server's (errlog.store.ts). The answer is always
+  // empty. A page that's already failing shouldn't be handed another failure to deal with, so a
+  // report that's too big, isn't JSON or says nothing is dropped without a word; so is anything
+  // past a few a minute, since a page stuck failing reports as fast as it can.
+  post("/api/client-error", async ({ req, res }) => {
+    const report = pageErrorRoom() ? await readJson(req, MAX_PAGE_ERROR_BODY).catch(() => null) : null;
+    if (report && typeof report === "object" && typeof report.message === "string" && report.message.trim()) {
+      countPageError();
+      const source = ["render", "window", "promise"].includes(report.source) ? report.source : "window";
+      logError(`page:${source}`, { message: report.message, stack: typeof report.stack === "string" ? report.stack : undefined },
+        typeof report.view === "string" && report.view.trim() ? { view: report.view.trim().slice(0, 80) } : undefined);
+    }
+    res.writeHead(204, { "cache-control": "no-store" });
+    return void res.end();
+  }, { raw: true }),
+];

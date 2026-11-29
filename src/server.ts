@@ -29,7 +29,6 @@ import { say, w as word, withPack } from "./services/crew/words.service.js"; // 
 import { setGoal } from "./services/run/goals.service.js";
 import { startPrWatch } from "./services/projects/pulls.service.js";
 import { noteAsked } from "./services/jobs/nightshift.service.js";
-import { feedEventsOf, feedSince } from "./stores/feed.store.js";
 import { addressOf } from "./services/outposts/access.service.js";
 import { allTurns, latestDirect, threadFor } from "./stores/threads.store.js";
 import { type SentRequest } from "./stores/queuefile.store.js";
@@ -41,7 +40,7 @@ import { loadLinks } from "./services/projects/links.service.js";
 import { startHandOvers } from "./services/outposts/handover.service.js";
 import { fileConversation, projectOf, GENERAL } from "./services/projects/conversations.service.js";
 import { isAutoChoice } from "./services/routing/routing.service.js";
-import { countPageError, logError, pageErrorRoom } from "./stores/errlog.store.js";
+import { logError } from "./stores/errlog.store.js";
 import { noteFollowup, recordSignal, sendsFindingsBack } from "./stores/signals.store.js";
 import { JIRA_KEY, writeBack } from "./services/integrations/jira.service.js";
 import { startSlackGateway, stopSlackGateway } from "./services/integrations/slack.service.js";
@@ -52,8 +51,7 @@ import { SIGN_IN_LINK_ENV, printsSignInLink } from "./services/outposts/signin-p
 import { isMae, sh } from "./services/jobs/watcher.service.js";
 import { startReleaseNotes } from "./services/outposts/releases.service.js";
 import { newSignInCode, takeSignInCode } from "./services/outposts/signin.service.js";
-import { BOOT_ID, state } from "./services/outposts/campstate.service.js";
-import { addStream, dropStream, endStreams, recentEvents, startLiveFeed } from "./services/run/livefeed.service.js";
+import { endStreams, startLiveFeed } from "./services/run/livefeed.service.js";
 import { closeQueue, endOf, enqueue, followResumed, inFlight, keepQueue, markPlanStarted, planStarted, queuedWork, restoreQueue, runningWork, sentWork, threadBusy } from "./services/run/queue.service.js";
 import { startFeedTrim, startJobTick, startPullRefresh, startUnasked, startUploadTidy } from "./services/jobs/ticks.service.js";
 import { startTriggerPolls } from "./services/jobs/trigger-work.service.js";
@@ -76,7 +74,6 @@ function newSignInLink(): string {
   return linkAt(HERE, code) + (fromElsewhere() ? `\n   From another machine: ${linkAt(fromElsewhere()!, code)}` : "");
 }
 const STYLE_NONCE = randomBytes(18).toString("base64url"); // for the terminal pane's style rules (see ui-files.service.ts)
-const MAX_PAGE_ERROR_BODY = 32_000;  // the page reporting an error of its own: a message and a stack, nothing more
 
 attachConsole(() => ({ lead: CREW.quartermaster.name, back: word("back"), say })); // the terminal still shows everything
 
@@ -107,7 +104,7 @@ const sign = () => (activePack().id === "guild" ? "🏕️" : CREW.quartermaster
 // The key in the address (?t=) is for what a browser fetches by itself and can't put a header on:
 // the two event streams and three kinds of image. Nothing else takes it there, so a key in a
 // link never changes anything.
-const KEY_IN_ADDRESS = new Set<string>(["/events"]);
+const KEY_IN_ADDRESS = new Set<string>([]);
 
 const find = router(ROUTES);
 const server = http.createServer(async (req, res) => {
@@ -166,59 +163,10 @@ const server = http.createServer(async (req, res) => {
       const origin = fromElsewhere() ?? (ACCESS.proxied.includes(host) ? `https://${host}/` : `http://${req.headers.host}/`);
       return send(res, 200, { link: linkAt(origin, newSignInCode(10)), minutes: 10 });
     }
-    // Is this browser's key still good? (The page asks as it opens.)
-    if (req.method === "GET" && url.pathname === "/api/ping") return send(res, 200, { ok: true, bootId: BOOT_ID });
-
-    if (req.method === "GET" && url.pathname === "/events") {
-      res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-store", connection: "keep-alive" });
-      res.write(`event: hello\ndata: ${JSON.stringify({ bootId: BOOT_ID })}\n\n`);
-      // The buffer is the newest events only, so a long run's start can have scrolled out of it. A
-      // page that loads then would have nowhere to put that run's events: send the earlier part of
-      // every running expedition first (from the feed on disk), then the buffer. Events arrive in
-      // order, and a page that's only reconnecting skips the ones it has by number.
-      const buffer = recentEvents();
-      const from = buffer[0]?.seq ?? Infinity;
-      const begun = new Set(buffer.flatMap((e) => (e.type === "expedition_start" ? [e.id] : [])));
-      const cutOff = [...runningWork().keys()].filter((id) => !begun.has(id));
-      if (cutOff.length) {
-        try { for (const e of feedEventsOf(cutOff)) if (e.seq < from) res.write(`data: ${JSON.stringify(e)}\n\n`); }
-        catch { /* the feed file couldn't be read: the page shows what the buffer has */ }
-      }
-      for (const e of buffer) res.write(`data: ${JSON.stringify(e)}\n\n`);
-      addStream(res);
-      const ping = setInterval(() => res.write(": ping\n\n"), 20_000);
-      req.on("close", () => {
-        clearInterval(ping);
-        dropStream(res);
-      });
-      return;
-    }
-
-    // The last day of the feed, for Orbit to play back.
-    if (req.method === "GET" && url.pathname === "/api/feed/day") return send(res, 200, { events: feedSince(Date.now() - 86_400_000) });
-
-    if (req.method === "GET" && url.pathname === "/api/state") { freshenUsage(); return send(res, 200, await state(url.searchParams.get("full") !== "0", url.searchParams.get("history") ?? undefined, fromHere(req), ACCESS.lan ? ACCESS.names.map((n) => addressOf(n, PORT)) : null)); }
 
     if (req.method !== "POST") return send(res, 404, { error: "Not found" });
     if (route?.handler && route.raw) return void await route.handler(ctx);
     if (route?.handler && route.bodyLimit !== undefined) { ctx.body = await readJson(req, route.bodyLimit); return void await route.handler(ctx); }
-
-    // The page reporting an error of its own ({ message, stack?, source?: "render" | "window" |
-    // "promise", view? }): put on file beside the server's (errlog.store.ts). The answer is always
-    // empty. A page that's already failing shouldn't be handed another failure to deal with, so a
-    // report that's too big, isn't JSON or says nothing is dropped without a word; so is anything
-    // past a few a minute, since a page stuck failing reports as fast as it can.
-    if (url.pathname === "/api/client-error") {
-      const report = pageErrorRoom() ? await readJson(req, MAX_PAGE_ERROR_BODY).catch(() => null) : null;
-      if (report && typeof report === "object" && typeof report.message === "string" && report.message.trim()) {
-        countPageError();
-        const source = ["render", "window", "promise"].includes(report.source) ? report.source : "window";
-        logError(`page:${source}`, { message: report.message, stack: typeof report.stack === "string" ? report.stack : undefined },
-          typeof report.view === "string" && report.view.trim() ? { view: report.view.trim().slice(0, 80) } : undefined);
-      }
-      res.writeHead(204, { "cache-control": "no-store" });
-      return void res.end();
-    }
 
     const body = await readJson(req);
     if (route?.handler) { ctx.body = body; return void await route.handler(ctx); }
