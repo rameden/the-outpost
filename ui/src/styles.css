@@ -1215,6 +1215,11 @@ code.path-link:hover, code.path-link:focus-visible { color: var(--accent); text-
 /* A card that's scrolled out of view isn't laid out until it comes near: a long conversation
    costs what's on screen, not everything in it, when the page changes width. (The browser keeps
    each card's last real height, so the scrollbar holds its place.) */
+/* Scrolled up from the end of a thread: a way back down, floating just above the message box. */
+.jump-latest { position: absolute; left: 50%; bottom: calc(var(--dock-h, 0px) + 12px); transform: translateX(-50%); z-index: 4; background: var(--surface); border-color: var(--border); color: var(--text); box-shadow: var(--shadow); }
+button.jump-latest:hover { background: var(--surface-2); }
+.jump-latest.fresh { border-color: var(--accent); }
+.jump-latest > .icon { width: 14px; height: 14px; }
 .feed > .exp { content-visibility: auto; contain-intrinsic-size: auto 320px; }
 .feed > * { flex-shrink: 0; width: 100%; max-width: 1100px; margin-inline: auto; } /* cards grow and the feed scrolls, instead of cards being squeezed */
 .empty-feed { margin: auto; text-align: center; max-width: 440px; color: var(--muted); padding: 40px 0; }
@@ -1374,15 +1379,23 @@ code.path-link:hover, code.path-link:focus-visible { color: var(--accent); text-
 .md { overflow-wrap: anywhere; line-height: 1.6; }
 .md > :first-child { margin-top: 0; }
 .md > :last-child { margin-bottom: 0; }
-.md p, .md ul, .md ol, .md pre { margin: 0 0 .7em; }
+.md p, .md ul, .md ol, .md pre, .md .code-block { margin: 0 0 .7em; }
 .md li + li { margin-top: .25em; }
-.md li > :is(p, ul, ol, pre, blockquote, .md-table) { margin: .3em 0 0; } /* what's set in under an item sits close to it */
+.md li > :is(p, ul, ol, pre, .code-block, blockquote, .md-table) { margin: .3em 0 0; } /* what's set in under an item sits close to it */
 .md ul, .md ol { padding-left: 1.3em; }
 .md h1, .md h2, .md h3, .md h4 { font-family: var(--serif); margin: .8em 0 .35em; line-height: 1.3; }
 .md h1 { font-size: 1.3em; } .md h2 { font-size: 1.15em; } .md h3, .md h4 { font-size: 1.02em; }
 .md code { background: var(--surface-2); padding: 1px 5px; border-radius: 6px; }
 .md pre { background: var(--surface-2); padding: 10px 12px; border-radius: 8px; overflow: auto; }
 .md pre code { background: none; padding: 0; }
+/* A code block's copy button sits in its top corner: shown on hover, and when Tab reaches it. */
+.md .code-block { position: relative; }
+.md .code-block > pre { margin: 0; }
+.md .code-copy { position: absolute; top: 4px; right: 4px; width: 26px; height: 26px; border-radius: 6px; background: var(--surface); color: var(--muted); box-shadow: 0 0 0 1px var(--border); opacity: 0; transition: opacity .12s, background .12s, color .12s; }
+.code-copy > .icon { width: 14px; height: 14px; }
+.md .code-block:hover > .code-copy, .md .code-copy:focus-visible, .md .code-copy[aria-label="Copied"] { opacity: 1; }
+.md .code-copy:hover { background: var(--surface-2); color: var(--text); }
+@media (hover: none) { .md .code-copy { opacity: 1; } } /* a phone has no hover: the button is always there */
 .md hr { border: 0; border-top: 1px solid var(--border); margin: .8em 0; }
 .md blockquote { margin: 0 0 .6em; padding-left: 12px; border-left: 3px solid var(--border-strong); color: var(--muted); }
 
@@ -1871,6 +1884,7 @@ details summary { cursor: pointer; font-size: 13px; color: var(--muted); margin-
   .feed { overflow: visible; min-height: 40vh; }
   /* The page itself scrolls here, so the foot sticks to the bottom of the window instead. */
   .dock { position: sticky; bottom: 0; }
+  .jump-latest { position: fixed; } /* over the window's foot, above the message box, as the page scrolls */
   .feed { scrollbar-gutter: auto; }
   .app .zone[data-part="terminal"] { position: sticky; bottom: 0; z-index: 6; height: 280px; display: flex; }
   .app .zone[data-part="files"] { display: flex; }
