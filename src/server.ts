@@ -14,7 +14,7 @@
 // allows no inline code: only the scripts and styles this server serves.
 
 import http from "node:http";
-import { randomBytes, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import { attachConsole, emit } from "./services/run/events.service.js";
 import { answerAsk, askOnThePage } from "./services/run/ask.service.js";
 import { linkedRepos, prepareWorkspaces } from "./services/projects/repos.service.js";
@@ -25,7 +25,7 @@ import { claudeLogin } from "./providers/claude-code.provider.js";
 import { closeConnectors } from "./services/integrations/mcp.service.js";
 import { rl } from "./tools/tools.tool.js";
 import { CREW, findCrew, mentionedCrew, activePack } from "./services/crew/crew.service.js";
-import { say, w as word, withPack } from "./services/crew/words.service.js"; // "word": w is what a piece of queued work is called here
+import { say, w as word } from "./services/crew/words.service.js"; // "word": w is what a piece of queued work is called here
 import { setGoal } from "./services/run/goals.service.js";
 import { startPrWatch } from "./services/projects/pulls.service.js";
 import { noteAsked } from "./services/jobs/nightshift.service.js";
@@ -45,12 +45,11 @@ import { noteFollowup, recordSignal, sendsFindingsBack } from "./stores/signals.
 import { JIRA_KEY, writeBack } from "./services/integrations/jira.service.js";
 import { startSlackGateway, stopSlackGateway } from "./services/integrations/slack.service.js";
 import { gatewayHost } from "./services/integrations/gateway-host.service.js";
-import { uiPage, uiAsset, uiCsp, uiNotBuilt, splashPage, SPLASH_CSP, ASSET_CACHE, isAppPath } from "./services/outposts/ui-files.service.js";
-import { OUTPOST, withOutpost } from "./config/outpost.js";
+import { OUTPOST } from "./config/outpost.js";
 import { SIGN_IN_LINK_ENV, printsSignInLink } from "./services/outposts/signin-print.service.js";
 import { isMae, sh } from "./services/jobs/watcher.service.js";
 import { startReleaseNotes } from "./services/outposts/releases.service.js";
-import { newSignInCode, takeSignInCode } from "./services/outposts/signin.service.js";
+import { newSignInCode } from "./services/outposts/signin.service.js";
 import { endStreams, startLiveFeed } from "./services/run/livefeed.service.js";
 import { closeQueue, endOf, enqueue, followResumed, inFlight, keepQueue, markPlanStarted, planStarted, queuedWork, restoreQueue, runningWork, sentWork, threadBusy } from "./services/run/queue.service.js";
 import { startFeedTrim, startJobTick, startPullRefresh, startUnasked, startUploadTidy } from "./services/jobs/ticks.service.js";
@@ -73,7 +72,6 @@ function newSignInLink(): string {
   const code = newSignInCode();
   return linkAt(HERE, code) + (fromElsewhere() ? `\n   From another machine: ${linkAt(fromElsewhere()!, code)}` : "");
 }
-const STYLE_NONCE = randomBytes(18).toString("base64url"); // for the terminal pane's style rules (see ui-files.service.ts)
 
 attachConsole(() => ({ lead: CREW.quartermaster.name, back: word("back"), say })); // the terminal still shows everything
 
@@ -118,51 +116,9 @@ const server = http.createServer(async (req, res) => {
     const ctx: Ctx = { req, res, url, body: undefined };
     if (route?.public && route.handler) return void await route.handler(ctx);
 
-    // The page and its scripts and styles: the same built files for everyone, with nothing of the
-    // camp in them, so they need no key. What the page then asks for does.
-    // The same page at each of its own addresses (/c/<conversation>, /activity/jobs…: isAppPath).
-    if (req.method === "GET" && (url.pathname === "/" || isAppPath(url.pathname))) {
-      const page = uiPage(undefined, STYLE_NONCE);
-      if (!page) return send(res, 503, uiNotBuilt(word("Hq")), "text/plain; charset=utf-8");
-      res.setHeader("content-security-policy", uiCsp(STYLE_NONCE));
-      return send(res, 200, page, "text/html; charset=utf-8");
-    }
-    if (req.method === "GET" && url.pathname.startsWith("/assets/")) {
-      const asset = uiAsset(url.pathname, undefined, String(req.headers["accept-encoding"] ?? ""));
-      if (!asset) return send(res, 404, { error: "Not found" });
-      res.writeHead(200, {
-        "content-type": asset.type, "cache-control": ASSET_CACHE, vary: "accept-encoding",
-        ...(asset.encoding ? { "content-encoding": asset.encoding } : {}),
-        "x-content-type-options": "nosniff", "referrer-policy": "no-referrer",
-      });
-      return res.end(asset.body);
-    }
-    // A sign-in code for the key: once. { code } → { token }.
-    if (req.method === "POST" && url.pathname === "/api/login") {
-      const code = String((await readJson(req)).code ?? "");
-      if (!takeSignInCode(code)) return send(res, 401, { error: `That sign-in link has been used, has lapsed, or is from an earlier start. Press Enter in the ${word("camp")}'s terminal for a new one, or make one under Settings → General in a browser that's signed in.` });
-      return send(res, 200, { token: TOKEN });
-    }
-
-    // The tour (docs/index.html): a static page with nothing of the camp in it, so no token.
-    if (req.method === "GET" && url.pathname === "/splash") {
-      const page = splashPage(); // with this outpost's name in its title and logo, as the app page has
-      if (!page) return send(res, 404, "The tour page (docs/index.html) is missing.", "text/plain; charset=utf-8");
-      res.setHeader("content-security-policy", SPLASH_CSP);
-      return send(res, 200, withPack(withOutpost(page)), "text/html; charset=utf-8"); // and the pack on, its names and words
-    }
     if (!authed) return send(res, 401, { error: "Missing or wrong camp token" });
     if (route?.localOnly && !fromHere(req)) return send(res, 403, { error: notFromHere() });
     if (req.method === "GET" && route?.handler) return void await route.handler(ctx);
-    // { } → { link, lasts }: a one-time sign-in link for another device, from a browser that's
-    // already signed in. For the address that device will use: this machine's name on the
-    // network in LAN mode, else the one this request came to.
-    if (req.method === "POST" && url.pathname === "/api/login/link") {
-      // A proxy's name (Tailscale Serve) is reached over HTTPS, on the standard port.
-      const host = String(req.headers.host ?? "").toLowerCase().replace(/:443$/, "");
-      const origin = fromElsewhere() ?? (ACCESS.proxied.includes(host) ? `https://${host}/` : `http://${req.headers.host}/`);
-      return send(res, 200, { link: linkAt(origin, newSignInCode(10)), minutes: 10 });
-    }
 
     if (req.method !== "POST") return send(res, 404, { error: "Not found" });
     if (route?.handler && route.raw) return void await route.handler(ctx);
