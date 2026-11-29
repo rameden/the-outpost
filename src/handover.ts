@@ -25,7 +25,7 @@
 // and the folders the conversation worked in belong to this outpost's own setup.
 
 import { createHash, randomBytes } from "node:crypto";
-import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync } from "node:fs";
 import { connect } from "node:net";
 import { dirname, join, resolve } from "node:path";
 import { appendLine, writeAtomic } from "./atomic.js";
@@ -37,6 +37,7 @@ import { FEED_PATH, feedEventsOf } from "./feed.js";
 import { allFeedback, FEEDBACK_PATH } from "./feedback.js";
 import { goalFor } from "./goals.js";
 import { outpostsHome, readOutpost, OUTPOST_FILE } from "./outpost.js";
+import { canon as real } from "./platform.js";
 import { conversationOf, prStates, pulls } from "./pulls.js";
 import { RUNS_DIR } from "./runstore.js";
 import { noteWritten } from "./searchindex.js";
@@ -52,7 +53,6 @@ const BATCH = /^[\w-]{6,40}$/;
 // ---------- The outposts on this machine ----------
 export type Known = { id: string; name: string; port: number; dir: string };
 
-const real = (p: string) => { try { return realpathSync.native(p); } catch { return resolve(p); } };
 
 // Every other outpost on this machine: the code's own folder and each one in ~/Outposts, by the
 // name and port in its camp/outpost.json. The page only ever sends back one of these ids.

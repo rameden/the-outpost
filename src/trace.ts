@@ -21,6 +21,7 @@ import { dirname, posix } from "node:path";
 import { gunzipSync, gzipSync } from "node:zlib";
 import { writeAtomic } from "./atomic.js";
 import { redact } from "./redact.js";
+import { safeName } from "./utils/paths.js";
 
 export const TRACE_DIR = "camp/traces";
 export const BLOB_DIR = "camp/blobs";
@@ -127,7 +128,7 @@ export type Trace = {
 
 const OFF: Trace = { sent: () => ({ prompt: "", tools: "" }), sync() {}, compacted() {}, turn() {}, note() {}, end() {} };
 
-const safe = (s: string) => s.replace(/[^\w-]+/g, "_").slice(0, 80) || "run";
+const safe = (s: string) => safeName(s, 80, "run");
 // A base64 picture or PDF is megabytes that teach nothing: its size is kept, not its bytes.
 // Everything else that's a string is redacted, but a thinking block's signature and a redacted
 // thinking block's data: those only work exactly as they came from the model.

@@ -18,6 +18,7 @@ import { homedir, tmpdir } from "node:os";
 import { currentWorkspaces, inScope, leftOutHere } from "./context.js";
 import { guidanceBlock, repoGuidance } from "./guidance.js";
 import { a, w as word } from "./words.js";
+import { inside } from "./utils/paths.js";
 
 export const LINKS_PATH = "camp/links.json";
 export type LinkAccess = "read" | "write";
@@ -39,10 +40,7 @@ const HOME = homedir();
 // File and folder names that stay off limits inside a link.
 export const SECRET_NAME = /^(\.env.*|.*\.pem|.*\.key|id_rsa.*|id_ed25519.*|id_ecdsa.*|\.netrc|\.npmrc|\.pypirc|\.git-credentials|credentials(\.json)?|.*\.p12|.*\.pfx|\.ssh|\.aws|\.gnupg)$/i;
 
-export const inside = (child: string, parent: string) => {
-  const rel = relative(parent, child);
-  return rel === "" || (!rel.startsWith(".." + sep) && rel !== ".." && !isAbsolute(rel));
-};
+export { inside }; // (newproject and tools take it from here)
 
 export function loadLinks(): Link[] {
   return readJsonFile(LINKS_PATH, []) as Link[];

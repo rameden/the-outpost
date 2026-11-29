@@ -28,13 +28,14 @@
 // in. Anyone else's repository is never committed to.
 
 import { execFile } from "node:child_process";
-import { existsSync, readFileSync, readdirSync, realpathSync, rmSync, rmdirSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync, rmSync, rmdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { basename, dirname, join, resolve } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { randomUUID } from "node:crypto";
 import { campGitEnv, SECRETS_OUT, workingTree } from "./checkpoints.js";
 import { lockFolders } from "./folderlock.js";
 import { OUTPOST } from "./outpost.js";
+import { canon as real } from "./platform.js";
 
 const TREES_SUFFIX = "-outpost-quests";
 export const questBranch = (id: string) => `outpost/quest-${id.slice(0, 8)}`;
@@ -52,7 +53,6 @@ const must = async (cwd: string, args: string[]): Promise<string> => {
   if (!r.ok) throw new Error(`git ${args[0]} failed: ${r.err.split("\n")[0]}`);
   return r.out;
 };
-const real = (p: string) => { try { return realpathSync.native(p); } catch { return resolve(p); } };
 
 // Whether a folder is the top of a git working tree with at least one commit: the only kind a
 // worktree can be cut from. (A folder inside a repository, or a repository with no commit yet,

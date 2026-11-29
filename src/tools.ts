@@ -3,7 +3,7 @@
 
 import Anthropic from "@anthropic-ai/sdk";
 import { spawn } from "node:child_process";
-import { readFileSync, writeFileSync, mkdirSync, readdirSync, realpathSync, statSync, lstatSync, existsSync } from "node:fs";
+import { readFileSync, writeFileSync, mkdirSync, readdirSync, statSync, lstatSync, existsSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { basename, dirname, isAbsolute, relative, resolve, sep } from "node:path";
 import { homedir } from "node:os";
@@ -20,7 +20,7 @@ import { say, w } from "./words.js";
 import { childEnv, gitSafeEnv, sandboxAvailable, sandboxKind, sandboxed, type SandboxPlan } from "./sandbox.js";
 import { allowedHosts, ensureProxy, proxyEnv, refusedSince } from "./netproxy.js";
 import { afterWrite, beforeWrite, noteRead, snapshotBeforeShell, snapshotFolderBeforeShell } from "./checkpoints.js";
-import { agentShell, shellNote, stopTree } from "./platform.js";
+import { agentShell, canon as realOf, shellNote, stopTree } from "./platform.js";
 import { noteSkillUse, skillKeyOf } from "./curator.js";
 
 // How a real path is shown to agents: relative inside the camp, links/<name>/… inside a linked folder.
@@ -90,7 +90,6 @@ const privateName = (name: string) => PRIVATE_CAMP_FILES.has(name.replace(/\.(da
 
 // A folder's real path, and the real camp folder: a path can reach either through a symlink (on
 // macOS /var is one, to /private/var), so "is this inside that" compares real paths.
-const realOf = (p: string) => { try { return realpathSync.native(p); } catch { return resolve(p); } };
 let realCampRoot: string | undefined;
 const realCamp = () => (realCampRoot ??= realOf(CAMP_ROOT));
 
