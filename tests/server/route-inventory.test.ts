@@ -1,14 +1,13 @@
 // Every route mission control answers, kept in tests/fixtures/routes.json: a route added, taken
 // away, moved in front of the key, or changed in what it asks of the request shows up here as a
-// difference from that list. Today the routes are read out of src/server.ts's chain of ifs
-// (scripts/route-inventory.ts). Once they're a table, `actual` is read from the table instead,
-// and the fixture stays as it is: that's how the rewrite shows it changed nothing.
+// difference from that list. The routes are read out of the route table (src/routes/table.ts,
+// by scripts/route-inventory.ts). The list itself was made when they were still a chain of ifs
+// in src/server.ts and has not changed since: that's how the move to a table shows it changed nothing.
 import { after, test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import { enterSandbox } from "../helpers/sandbox.ts";
-import { FIXTURE, ROOT, describeRoutes, extractRoutes, formatRoutes, loadTable, readRoutes, sortRoutes, type Route } from "../../scripts/route-inventory.ts";
+import { FIXTURE, describeRoutes, formatRoutes, loadTable, readRoutes, sortRoutes, type Route } from "../../scripts/route-inventory.ts";
 
 enterSandbox("route-inventory"); // the table loads the server's modules: in a folder of its own
 const fixture = JSON.parse(readFileSync(FIXTURE, "utf8")) as Route[];
@@ -21,9 +20,8 @@ test("the routes the server answers are the ones on the list", () => {
 });
 
 test("a checkout with Windows line ends reads the same routes", async () => {
-  const crlf = (file: string) => readFileSync(join(ROOT, "src", file), "utf8").replace(/\r?\n/g, "\r\n");
   const handlerCrlf = (handler: unknown) => String(handler).replace(/\r?\n/g, "\r\n");
-  assert.deepEqual(sortRoutes([...describeRoutes(await loadTable(), handlerCrlf), ...extractRoutes(crlf("server.ts"), crlf)]), fixture);
+  assert.deepEqual(sortRoutes(describeRoutes(await loadTable(), handlerCrlf)), fixture);
 });
 
 test("the list is in order, one route to a line, with nothing twice", () => {

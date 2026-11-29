@@ -39,11 +39,10 @@ import { closeQueue, restoreQueue, runningWork, threadBusy } from "./services/ru
 import { startFeedTrim, startJobTick, startPullRefresh, startUnasked, startUploadTidy } from "./services/jobs/ticks.service.js";
 import { startTriggerPolls } from "./services/jobs/trigger-work.service.js";
 import { learnYourName } from "./services/reports/home.service.js";
-import { router, type Ctx } from "./routes/router.js";
 import { ROUTES } from "./routes/table.js";
-import { send, readJson } from "./utils/http.js";
-import { ACCESS, HERE, PORT, fromElsewhere, fromHere, hostOk, linkAt, notFromHere } from "./services/outposts/here.service.js";
-import { TOKEN, isKey } from "./services/outposts/key.service.js";
+import { listener } from "./routes/router.js";
+import { ACCESS, HERE, PORT, fromElsewhere, linkAt } from "./services/outposts/here.service.js";
+import { TOKEN } from "./services/outposts/key.service.js";
 import { freshenUsage } from "./services/outposts/usage-refresh.service.js";
 
 // The code goes in what this prints only for a terminal or the star chart (signin-print.service.ts): in a
@@ -83,44 +82,10 @@ startTriggerPolls();
 
 // The mark on the terminal's own lines: the Guild's tent, or whoever leads under another pack.
 const sign = () => (activePack().id === "guild" ? "🏕️" : CREW.quartermaster.emoji);
-// The key in the address (?t=) is for what a browser fetches by itself and can't put a header on:
-// the two event streams and three kinds of image. Nothing else takes it there, so a key in a
-// link never changes anything.
-const KEY_IN_ADDRESS = new Set<string>([]);
 
-const find = router(ROUTES);
-const server = http.createServer(async (req, res) => {
-  try {
-    if (!hostOk(req)) return send(res, 403, { error: "Bad host" });
-    const url = new URL(req.url ?? "/", `http://${req.headers.host}`);
-    const route = find(req.method, url.pathname);
-    const authed = isKey(req.headers["x-camp-token"])
-      || (req.method === "GET" && KEY_IN_ADDRESS.has(url.pathname) && isKey(url.searchParams.get("t")))
-      || (!!route?.keyInAddress && isKey(url.searchParams.get("t")));
-    const ctx: Ctx = { req, res, url, body: undefined };
-    if (route?.public && route.handler) return void await route.handler(ctx);
-
-    if (!authed) return send(res, 401, { error: "Missing or wrong camp token" });
-    if (route?.localOnly && !fromHere(req)) return send(res, 403, { error: notFromHere() });
-    if (req.method === "GET" && route?.handler) return void await route.handler(ctx);
-
-    if (req.method !== "POST") return send(res, 404, { error: "Not found" });
-    if (route?.handler && route.raw) return void await route.handler(ctx);
-    if (route?.handler && route.bodyLimit !== undefined) { ctx.body = await readJson(req, route.bodyLimit); return void await route.handler(ctx); }
-
-    const body = await readJson(req);
-    if (route?.handler) { ctx.body = body; return void await route.handler(ctx); }
-
-    return send(res, 404, { error: "Not found" });
-  } catch (err: any) {
-    // A handler that threw without saying what to answer is a fault of the camp's, not of the
-    // request: put on file, named by its route (the path only: a query can carry the key).
-    const status = Number.isInteger(err?.status) ? err.status : 500;
-    if (status >= 500) logError(`route:${String(req.url ?? "").split(/[?#]/)[0].slice(0, 60)}`, err, { method: req.method });
-    if (res.headersSent) return void res.end(); // it failed part-way through an answer: nothing more to say
-    return send(res, status, { error: err?.message ?? String(err) });
-  }
-});
+// Every request is answered from the route table (src/routes/table.ts), in the order the router
+// keeps (src/routes/router.ts): the host, what needs no key, the key, this machine only, the route.
+const server = http.createServer(listener(ROUTES));
 
 // ---------- Staying up, and going down cleanly ----------
 // The camp runs for days with work in flight, so one stray error (a socket that reset, a bug in
