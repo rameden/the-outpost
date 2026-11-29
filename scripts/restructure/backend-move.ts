@@ -357,11 +357,13 @@ function mentions(work: FileWork, strings: [number, number][] | null): void {
   const own = path.startsWith("ui/") ? "ui/" : path.startsWith("extension/") ? "extension/" : "";
   for (const m of text.matchAll(MENTION)) {
     const at = m.index, token = m[0];
-    const file = tracked.has(token) ? token : token.replace(/\.js$/, ".ts");
+    // Only a path written as it is on disk counts. `src/access.js` in a doc or a film is somebody
+    // else's file (a made-up project the Tour shows), not ours with another ending.
+    const file = token;
     if (!moves.has(file)) continue;
     if (own && (tracked.has(own + file) || tracked.has(own + file + "x"))) continue;
     if (work.edits.some((e) => at < e.end && at + token.length > e.start)) continue;
-    const next = file === token ? moved(file) : moved(file).replace(/\.ts$/, ".js");
+    const next = moved(file);
     const inString = strings?.some(([s, e]) => at >= s && at < e) ?? false;
     const kind = strings === null ? "mention in a doc" : inString ? "path in a string" : "mention in a comment";
     if (inString && !map.rewriteStringsIn.includes(path)) { kept.push(`${path}:${text.slice(0, at).split("\n").length}: ${token}`); continue; }
