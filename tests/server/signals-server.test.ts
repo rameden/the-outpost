@@ -99,13 +99,15 @@ test("the page's own errors go on file; a report that's wrong, too big or one to
 });
 
 test("a handler that throws is answered with a 500, and put on file under its route", async () => {
-  // (A body of JSON null is the one request known to make a handler throw: it reads a field of it.
-  // If that's ever turned into a 400, this needs another way to break a handler.)
-  const r = await raw("/api/stop?why=testing", "null");
+  // (An attachment of JSON null is the one request known to make a handler throw: the message's
+  // attachments are read as given. A body of JSON null was the way before it became a 400; if this
+  // is ever turned into a 400 too, this needs another way to break a handler.)
+  const r = await raw("/api/send?why=testing", JSON.stringify({ text: "hello", attachments: [null] }));
   assert.equal(r.status, 500);
+  assert.equal((await raw("/api/stop", "null")).status, 400, "a body that isn't an object is the sender's mistake");
   const line = errors().find((e) => String(e.source).startsWith("route:"));
   assert.ok(line, "it's on file");
-  assert.equal(line.source, "route:/api/stop", "named by its path, without the query");
+  assert.equal(line.source, "route:/api/send", "named by its path, without the query");
   assert.equal(line.method, "POST");
   assert.match(line.stack, /TypeError/);
   // The sender's own mistakes aren't the camp's errors: nothing is put on file for them.
