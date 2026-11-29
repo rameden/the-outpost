@@ -1,0 +1,95 @@
+// The key's gate, route by route: every route on the list (tests/fixtures/routes.json) that isn't
+// public answers 401 to a request with no key, a wrong key, or the key in the address where it
+// isn't taken there, before its handler sees anything. The public ones answer for themselves.
+// Safe to send to every route: the gate comes before any handler, so nothing here does anything.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { enterSandbox } from "./helpers/sandbox.ts";
+import { GATE, startRouteServer } from "./helpers/route-server.ts";
+import { FIXTURE, type Route } from "../scripts/route-inventory.ts";
+
+const routes = JSON.parse(readFileSync(FIXTURE, "utf8")) as Route[];
+const camp = enterSandbox("route-auth");
+const s = await startRouteServer(camp);
+
+// A request for the route: a prefix gets something under it, a page address one of its own.
+const pathOf = (r: Route) => (r.match === "prefix" ? `${r.path}${r.path.endsWith("/") ? "" : "/"}x` : r.match === "segment" ? `${r.path}/x` : r.path);
+const methodOf = (r: Route) => (r.method === "ANY" ? "GET" : r.method);
+const ask = (r: Route, key: string | null, query = "") => s.send(methodOf(r), `${pathOf(r)}${query}`, { key, ...(methodOf(r) === "POST" ? { body: "{}" } : {}) });
+
+const wrongSameLength = () => s.token.replace(/./g, (c) => (c === "0" ? "1" : "0"));
+
+test("every route behind the gate turns away no key and a wrong one", async () => {
+  const gated = routes.filter((r) => !r.public);
+  assert.equal(gated.length, 168);
+  for (const r of gated) {
+    for (const key of [null, "", "nope", wrongSameLength(), `${s.token}x`]) {
+      const got = await ask(r, key);
+      assert.equal(got.status, 401, `${r.method} ${pathOf(r)} with key ${JSON.stringify(key)}`);
+      assert.deepEqual(got.json, GATE, `${r.method} ${pathOf(r)}`);
+    }
+  }
+});
+
+test("the key in the address opens only the five GETs that take it there, and only when it's right", async () => {
+  for (const r of routes.filter((x) => !x.public)) {
+    const wrong = await ask(r, null, `?t=${wrongSameLength()}`);
+    assert.equal(wrong.status, 401, `${r.method} ${pathOf(r)} with a wrong ?t=`);
+    const right = await ask(r, null, `?t=${s.token}`);
+    if (r.keyInAddress) assert.notEqual(right.status, 401, `${r.method} ${r.path} takes ?t=`);
+    else assert.deepEqual([right.status, right.json], [401, GATE], `${r.method} ${pathOf(r)} doesn't take ?t=`);
+  }
+  // A POST to a path that takes it on a GET doesn't.
+  const upload = await s.send("POST", `/api/upload?t=${s.token}`, { key: null, body: "{}" });
+  assert.deepEqual([upload.status, upload.json], [401, GATE]);
+});
+
+test("a method a route doesn't answer is still turned away at the gate", async () => {
+  for (const [method, path] of [["PUT", "/api/state"], ["DELETE", "/api/notes"], ["GET", "/api/send"], ["POST", "/api/state"], ["PATCH", "/api/nothing-here"]]) {
+    const got = await s.send(method, path, { key: null, ...(method === "GET" ? {} : { body: "{}" }) });
+    assert.deepEqual([got.status, got.json], [401, GATE], `${method} ${path}`);
+  }
+});
+
+test("the public routes answer without a key, each for itself", async () => {
+  const pub = routes.filter((r) => r.public);
+  assert.equal(pub.length, 15);
+  for (const r of pub) {
+    if (r.path === "/api/login") continue; // below: it has a 401 of its own
+    for (const key of [null, "nope"]) {
+      const got = await ask(r, key);
+      assert.notEqual(got.status, 401, `${r.method} ${pathOf(r)} with key ${JSON.stringify(key)}`);
+      assert.notDeepEqual(got.json, GATE);
+    }
+  }
+  // The page at "/" and at each of its own addresses: the same page, or word that it isn't built.
+  for (const path of ["/", ...pub.filter((r) => r.match === "segment").map((r) => `${r.path}/x`)]) {
+    const got = await s.get(path, null);
+    assert.ok([200, 503].includes(got.status), `${path}: ${got.status}`);
+  }
+  assert.equal((await s.get("/assets/nothing-like-this.js", null)).status, 404);
+  const tour = await s.get("/splash", null);
+  assert.ok([200, 404].includes(tour.status), `/splash: ${tour.status}`);
+  // Google's way back, with no sign-in of the camp's to finish: a page that says it wasn't linked.
+  const back = await s.get("/oauth/google", null);
+  assert.equal(back.status, 200);
+  assert.match(back.type, /^text\/html/);
+  assert.match(back.text, /wasn't linked/);
+});
+
+test("signing in needs no key: a good code gets one, a used or wrong one its own 401", async () => {
+  const link = await s.post("/api/login/link", {});
+  assert.equal(link.status, 200);
+  const code = String(link.json.link).match(/#k=([0-9a-f]+)/)?.[1];
+  assert.ok(code, link.json.link);
+  const first = await s.post("/api/login", { code }, null);
+  assert.deepEqual([first.status, Object.keys(first.json)], [200, ["token"]]);
+  assert.equal(first.json.token, s.token);
+  const again = await s.post("/api/login", { code }, null);
+  assert.equal(again.status, 401);
+  assert.notDeepEqual(again.json, GATE, "the handler's own refusal, not the gate's");
+  const none = await s.post("/api/login", {}, null);
+  assert.equal(none.status, 401);
+  assert.notDeepEqual(none.json, GATE);
+});
