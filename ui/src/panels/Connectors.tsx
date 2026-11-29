@@ -1,6 +1,6 @@
 // Connectors (and linked folders): Jira, the calendar, Slack, the folders the crew can read, and MCP servers.
 
-import { JiraConnection } from "../components/Jira.tsx";
+import { JiraConnection } from "../components/JiraConnection.tsx";
 import { CalendarConnection } from "../components/Calendar.tsx";
 import { SlackConnection } from "../components/Slack.tsx";
 import { api, errorText } from "../services/api.service.ts";

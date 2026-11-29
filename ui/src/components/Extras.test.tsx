@@ -6,7 +6,7 @@ import type { CampState } from "../types/camp.ts";
 import { SkillEditor } from "../settings/SkillEditor.tsx";
 import { SkillImport } from "../settings/SkillImport.tsx";
 import { ChronicleSection, plainTerms } from "./Chronicle.tsx";
-import { JiraWriteBack } from "./Jira.tsx";
+import { JiraWriteBack } from "./JiraWriteBack.tsx";
 import { Chained, Waiting } from "./Waiting.tsx";
 
 const calls: { url: string; body?: any }[] = [];

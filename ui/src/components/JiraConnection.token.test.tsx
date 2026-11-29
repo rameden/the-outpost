@@ -6,7 +6,8 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { CampState, JiraStatus } from "../types/camp.ts";
 import { ConfirmHost } from "./Confirm.tsx";
-import { JIRA_PRESETS, JiraConnection } from "./Jira.tsx";
+import { JIRA_PRESETS } from "./JiraFilter.tsx";
+import { JiraConnection } from "./JiraConnection.tsx";
 
 const calls: { url: string; body?: any }[] = [];
 beforeEach(() => {

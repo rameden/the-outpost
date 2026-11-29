@@ -26,7 +26,7 @@ import {
 } from "../stores/tickets.store.ts";
 import { Icon } from "./bits.tsx";
 import { ask } from "./Confirm.tsx";
-import { JiraFilter, filterName } from "./Jira.tsx";
+import { JiraFilter, filterName } from "./JiraFilter.tsx";
 import { JiraTicket, pillOf, type TicketStart } from "./JiraPage.tsx";
 import { MaeMark } from "./MaeLogo.tsx";
 import { TicketDebrief } from "./TicketDebrief.tsx";
