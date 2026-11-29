@@ -1,5 +1,5 @@
 // One plan's trail, as a piece any page can draw: its waypoints, the lines between them, and the
-// quests that are on none of its steps. The plan card in the feed draws it in place (feed/Feed.tsx)
+// quests that are on none of its steps. The plan card in the feed draws it in place (feed/PlanList.tsx)
 // and the trail map draws it over the whole page, alone or as a bough of the whole map (Trail.tsx).
 
 import { memo, useEffect, useMemo, useRef, type CSSProperties } from "react";

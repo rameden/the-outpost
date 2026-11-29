@@ -1,7 +1,7 @@
 // The trail map: the Quartermaster's plan drawn as a trail, over the whole page. Each step is a
 // waypoint (its number, what it is, who was sent on it and how it stands), and a line runs from a
 // step to each step that has to wait for it, so you can see at a glance what's done, what's out
-// now, and what's held up behind what. It's the same plan the feed lists (feed/Feed.tsx), read
+// now, and what's held up behind what. It's the same plan the feed lists (feed/PlanList.tsx), read
 // from the same feed, so it fills in as the crew works.
 //
 // Which plan: the newest one in the feed, unless you pick an earlier one. Replay plays the last
