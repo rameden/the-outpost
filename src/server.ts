@@ -21,10 +21,9 @@ import { attachConsole, emit } from "./services/run/events.service.js";
 import { answerAsk, askOnThePage, isWaiting, LIKE } from "./services/run/ask.service.js";
 import { steer } from "./services/run/context.service.js";
 import { checked, linkedRepos, prepareWorkspaces, workspaceStatus, commitWorkspace, openPullRequest, pullRequestFeedback, pushWorkspace, removeWorkspace, switchBranch } from "./services/projects/repos.service.js";
-import { sandboxAvailable, SANDBOX_NEEDS } from "./services/run/sandbox.service.js";
 import { runDirect, CHAT, heldPlans } from "./services/run/quartermaster.service.js";
 import { listModels } from "./providers/models.provider.js";
-import { setAgentSettings, EFFORTS, budgetUsd, setBudgetUsd, campRuntime, setRuntime, parallelLimit, setParallelLimit, PARALLEL_MAX, shellSettings, approvalLevel, setApprovalLevel, setShellLists, loosensApproval, loosensShell, setShellReviewer, setPlainApprovals, questLimit, setQuestLimit, QUESTS_MAX, selfEditAllowed, setSelfEdit, autoTitlesOn, setAutoTitles, fixAttempts, setFixAttempts, FIX_ATTEMPTS_MAX, reviewChangesOn, setReviewChanges, prWatchOn, setPrWatch, setPhoneSettings, TURNS_MIN, TURNS_MAX, type Effort, setTermActions, smallModel, setSmallModel, autoExcluded, setAutoExcluded } from "./services/outposts/settings.service.js";
+import { setAgentSettings, EFFORTS, campRuntime, prWatchOn, setPrWatch, TURNS_MIN, TURNS_MAX, type Effort, setTermActions } from "./services/outposts/settings.service.js";
 import { claudeLogin, refreshPlanUsage } from "./providers/claude-code.provider.js";
 import { closeConnectors } from "./services/integrations/mcp.service.js";
 import { CAMP_ROOT, rl } from "./tools/tools.tool.js";
@@ -41,7 +40,6 @@ import { weekRange } from "./shared/dates.js";
 import { runRetro } from "./services/reports/reports.service.js";
 import { markNightSeen, nightPage, noteAsked, runNight } from "./services/jobs/nightshift.service.js";
 import { readDebrief, runDebrief, workedOn } from "./services/reports/reports.service.js";
-import { drive, setDrive } from "./services/outposts/settings.service.js";
 import { approveSkill, rejectSkill } from "./services/skills/forge.service.js";
 import { curate, pinSkill, restoreSkill } from "./services/skills/curator.service.js";
 import { inspectPack, installPack, removeSkill, skillDetail, readSkillFile, saveSkillFile, setSkillAlways } from "./services/skills/skillpacks.service.js";
@@ -55,7 +53,7 @@ import { allTurns, latestDirect, setPlanAside, threadFor } from "./stores/thread
 import { type SentRequest } from "./stores/queuefile.store.js";
 import { ASIDE_BRIEFS, isAsideBrief } from "./config/review.js";
 import { projectPayoff } from "./services/reports/reports.service.js";
-import { phoneConfig, startPhoneBridge } from "./services/integrations/phone.service.js";
+import { startPhoneBridge } from "./services/integrations/phone.service.js";
 import { attachTicket, buildRequest, imageType, searchFiles, type Attachment } from "./services/run/attachments.service.js";
 import { loadNotes } from "./stores/notes.store.js";
 import { advanceTicket, createTicket, createTickets, draftTickets, getTicket, loadTickets, MAE_KEY, MAE_NOTE, maeTicketMarkdown, removeTicket, updateTicket } from "./services/projects/tickets.service.js";
@@ -65,11 +63,7 @@ import { githubStatus, switchGithub } from "./services/integrations/github.servi
 import { listening, moveChoices, moveOut, startHandOvers } from "./services/outposts/handover.service.js";
 import { history, conversationEvents, addProject, updateProject, renameProject, removeProject, orderProjects, renameConversation, moveConversation, removeConversation, fileConversation, projectOf, getProject, searchConversations, forkConversation, GENERAL } from "./services/projects/conversations.service.js";
 import { projectPage, setProjectNotes, setProjectBrief, surveyRequest } from "./services/projects/projects.service.js";
-import { setAnthropicKey, approveProvider, connectProvider, disconnectProvider } from "./providers/providers.provider.js";
-import { connectVoice, disconnectVoice, listVoices, setVoice, speak } from "./services/integrations/voice.service.js";
-import { writeModelGuide } from "./services/routing/modelguide.service.js";
-import { isAutoChoice, POLICY } from "./services/routing/routing.service.js";
-import { routingReport } from "./services/routing/autoroute.service.js";
+import { isAutoChoice } from "./services/routing/routing.service.js";
 import { chroniclePage, chronicleRequest, saveChronicle, weekFacts, weekOf } from "./services/reports/reports.service.js";
 import { giveFeedback, feedbackFor, unratedList } from "./services/memory/feedback.service.js";
 import { countPageError, logError, pageErrorRoom } from "./stores/errlog.store.js";
@@ -84,7 +78,7 @@ import { gatewayHost } from "./services/integrations/gateway-host.service.js";
 import { CAMP_FILES, campFile, explorerRoot, listFolder, previewFile, imageFile, changedFiles, findFiles, fileDiff } from "./services/projects/explorer.service.js";
 import { pickFolder } from "./services/projects/picker.service.js";
 import { uiPage, uiAsset, uiCsp, uiNotBuilt, splashPage, SPLASH_CSP, ASSET_CACHE, isAppPath } from "./services/outposts/ui-files.service.js";
-import { OUTPOST, describeOutpost, renameOutpost, withOutpost } from "./config/outpost.js";
+import { OUTPOST, withOutpost } from "./config/outpost.js";
 import { SIGN_IN_LINK_ENV, printsSignInLink } from "./services/outposts/signin-print.service.js";
 import { isMae, sh, watcherStatus } from "./services/jobs/watcher.service.js";
 import { startReleaseNotes } from "./services/outposts/releases.service.js";
@@ -367,11 +361,6 @@ const server = http.createServer(async (req, res) => {
     if (req.method === "GET" && url.pathname === "/api/checkpoint") {
       return send(res, 200, checkpointDiff(String(url.searchParams.get("id") ?? "")));
     }
-
-    // Models this API key can use, with the effort levels each supports.
-    if (req.method === "GET" && url.pathname === "/api/models") return send(res, 200, await listModels());
-    // Auto's policy version and how it compares with fixed models on matched tasks (autoroute.service.ts).
-    if (req.method === "GET" && url.pathname === "/api/routing") return send(res, 200, { policy: POLICY.version, ...routingReport() });
 
     // The Files flyout: one folder's contents inside a linked folder (or one of its worktrees), a
     // file to preview, or an image's bytes. link: the linked folder; root: a worktree of it; path:
@@ -712,54 +701,6 @@ const server = http.createServer(async (req, res) => {
       return send(res, 200, { ok: true });
     }
 
-    // Per-expedition budget in dollars ({ usd: 2.5 }); 0 or empty removes it.
-    // Switch what runs the crew: { runtime: "claude-code" | "api" }.
-    // The Anthropic key: { key } saves one, { import: true } saves the one the camp was started with,
-    // { key: null } forgets the saved one. A key is set on the camp's own machine only; from
-    // anywhere it can be forgotten. It is never sent back (anthropicKeyState says only whether there is one).
-    if (url.pathname === "/api/anthropic/key") {
-      if ((body.import === true || body.key !== null) && !fromHere(req)) return send(res, 403, { error: onlyHere("An Anthropic key is set", "From here you can remove the saved one.") });
-      try {
-        const key = body.import === true ? process.env.ANTHROPIC_API_KEY : body.key;
-        return send(res, 200, { ok: true, anthropic: await setAnthropicKey(key) });
-      } catch (error) {
-        return send(res, 400, { error: error instanceof Error ? error.message : "Couldn't update the Anthropic key." });
-      }
-    }
-
-    // Reading aloud (voice.service.ts). connect: keep your ElevenLabs key ({ key }) once ElevenLabs has accepted
-    // it. disconnect: forget it. voices: what there is to choose from. set: which voice and model read
-    // ({ voice, voiceName, model }). speak: one part of a read ({ text }), answered as MP3.
-    if (url.pathname.startsWith("/api/voice/")) {
-      try {
-        if (url.pathname === "/api/voice/connect") return send(res, 200, { ok: true, voice: await connectVoice(body.key) });
-        if (url.pathname === "/api/voice/disconnect") return send(res, 200, { ok: true, voice: disconnectVoice() });
-        if (url.pathname === "/api/voice/voices") return send(res, 200, await listVoices());
-        if (url.pathname === "/api/voice/set") return send(res, 200, { ok: true, voice: setVoice(body) });
-        if (url.pathname === "/api/voice/speak") {
-          const { audio, cached } = await speak(body.text);
-          res.writeHead(200, { "content-type": "audio/mpeg", "content-length": audio.length, "cache-control": "no-store", "x-content-type-options": "nosniff", "x-voice-cached": cached ? "1" : "0" });
-          return res.end(audio);
-        }
-      } catch (e: any) { return send(res, e.fixable ? 400 : 500, { error: e.message }); }
-      return send(res, 404, { error: "Not found" });
-    }
-
-    if (url.pathname === "/api/runtime") {
-      if (body.runtime !== "claude-code" && body.runtime !== "api") return send(res, 400, { error: "runtime must be claude-code or api" });
-      if (process.env.CAMP_RUNTIME) return send(res, 409, { error: `CAMP_RUNTIME=${process.env.CAMP_RUNTIME} is set for this server; change it there.` });
-      setRuntime(body.runtime);
-      const login = body.runtime === "claude-code" ? await claudeLogin(true) : null;
-      return send(res, 200, { ok: true, runtime: body.runtime, login });
-    }
-
-    if (url.pathname === "/api/budget") {
-      const v = Number(body.usd);
-      if (body.usd !== null && body.usd !== "" && (!Number.isFinite(v) || v < 0)) return send(res, 400, { error: "Budget must be a positive number of dollars" });
-      setBudgetUsd(body.usd === null || body.usd === "" ? null : v);
-      return send(res, 200, { ok: true, budgetUsd: budgetUsd() ?? null });
-    }
-
     // Link a folder on your disk ({ path, access: "read" | "write" }) instead of uploading it.
     // Your rating of a finished run ({ id, rating: "up" | "down", note?, keep? }); see feedback.service.ts.
     if (url.pathname === "/api/feedback") {
@@ -959,48 +900,6 @@ const server = http.createServer(async (req, res) => {
       }
     }
 
-    // The approval level for shell commands ({ level: "ask" | "safe" | "sandbox" | "god" }); see settings.service.ts.
-    if (url.pathname === "/api/approvals") {
-      const level = body.level;
-      if (level !== "ask" && level !== "safe" && level !== "sandbox" && level !== "god") return send(res, 400, { error: "level must be ask, safe, sandbox or god" });
-      if (level === "sandbox" && !sandboxAvailable()) return send(res, 400, { error: SANDBOX_NEEDS });
-      // From another machine the level only goes down (ask < safe < sandbox < god).
-      if (loosensApproval(level) && !fromHere(req)) return send(res, 403, { error: onlyHere("The approval level is raised", "From here you can lower it.") });
-      setApprovalLevel(level);
-      return send(res, 200, { ok: true, level: approvalLevel() });
-    }
-
-    // Your shell allow-list and "Always allow" commands ({ allow?: string[], exact?: string[] }).
-    if (url.pathname === "/api/shell") {
-      const list = (v: unknown) => (Array.isArray(v) ? v.map(String) : undefined);
-      const lists = { allow: list(body.allow), exact: list(body.exact), deny: list(body.deny), ask: list(body.ask), allowHosts: list(body.allowHosts) };
-      // From another machine the rules only get stricter (see loosensShell).
-      if (!fromHere(req) && loosensShell(lists)) return send(res, 403, { error: onlyHere("The shell rules are loosened (a line added to the allow-list, the always-allowed commands or the sandbox's hosts, or one changed or taken out of “Never run” or “Always ask”)", "From here you can make them stricter: take lines off the first three, add lines to the last two.") });
-      setShellLists(lists);
-      return send(res, 200, { ok: true });
-    }
-    // The approval reviewer ({ on }): the smallest model clears routine commands before you're asked (reviewer.service.ts).
-    if (url.pathname === "/api/shell-reviewer") {
-      // On, it runs commands you'd otherwise be asked about: a looser rule, so turned on here only.
-      if (body.on && shellSettings().reviewer !== true && !fromHere(req)) return send(res, 403, { error: onlyHere("The approval reviewer is turned on", "From here you can turn it off.") });
-      setShellReviewer(!!body.on);
-      return send(res, 200, { ok: true, on: !!body.on });
-    }
-
-    // Approvals in plain words ({ on }): the smallest model says what a command does, on its card (explain.service.ts).
-    if (url.pathname === "/api/plain-approvals") {
-      setPlainApprovals(!!body.on);
-      return send(res, 200, { ok: true, on: !!body.on });
-    }
-
-    // How many dispatched quests run at once, camp-wide ({ n: 1–16 }).
-    if (url.pathname === "/api/quests-at-once") {
-      const n = Number(body.n);
-      if (!Number.isInteger(n) || n < 1 || n > QUESTS_MAX) return send(res, 400, { error: `Pick a number from 1 to ${QUESTS_MAX}` });
-      setQuestLimit(n);
-      return send(res, 200, { ok: true, questsAtOnce: questLimit() });
-    }
-
     if (url.pathname === "/api/term/open") {
       // { folder, sub, title, action, type }: a quick action's new terminal (see openTerminal).
       const str = (v: unknown) => (typeof v === "string" && v ? v : undefined);
@@ -1016,19 +915,6 @@ const server = http.createServer(async (req, res) => {
     if (url.pathname === "/api/term/input") return send(res, writeTerminal(String(body.id), body.data) ? 200 : 404, { ok: true });
     if (url.pathname === "/api/term/resize") return send(res, resizeTerminal(String(body.id), body.cols, body.rows) ? 200 : 404, { ok: true });
     if (url.pathname === "/api/term/close") return send(res, closeTerminal(String(body.id)) ? 200 : 404, { ok: true });
-
-    // Name new conversations with the smallest model ({ on }).
-    // After a quest: how many times it's sent back to fix failing checks ({ fixAttempts }), and
-    // whether changes are reviewed before the report ({ review }).
-    if (url.pathname === "/api/quest-checks") {
-      if (body.fixAttempts !== undefined) {
-        const n = Number(body.fixAttempts);
-        if (!Number.isFinite(n) || n < 0 || n > FIX_ATTEMPTS_MAX) return send(res, 400, { error: `Fix attempts go from 0 to ${FIX_ATTEMPTS_MAX}.` });
-        setFixAttempts(n);
-      }
-      if (body.review !== undefined) setReviewChanges(!!body.review);
-      return send(res, 200, { ok: true, fixAttempts: fixAttempts(), reviewChanges: reviewChangesOn() });
-    }
 
     // The theme pack ({ id }): what the six are called, on the page and in their own prompts.
     if (url.pathname === "/api/pack") {
@@ -1051,25 +937,6 @@ const server = http.createServer(async (req, res) => {
       } catch (e: any) {
         return send(res, 400, { error: e.message });
       }
-    }
-    // Rename this outpost ({ name }): the header, the page's title, notifications and the packs'
-    // places all take the new name. It's kept in camp/outpost.json.
-    if (url.pathname === "/api/outpost/name") {
-      try { renameOutpost(body.name); }
-      catch (e) { return send(res, 400, { error: e instanceof Error ? e.message : String(e) }); }
-      emit({ type: "changed", what: "settings" });
-      return send(res, 200, { ok: true, name: OUTPOST.name });
-    }
-    // Say what this outpost is for ({ description }; empty takes it away). The crew reads it in
-    // every prompt and the star chart shows it. Kept in camp/outpost.json.
-    if (url.pathname === "/api/outpost/description") {
-      describeOutpost(body.description);
-      emit({ type: "changed", what: "settings" });
-      return send(res, 200, { ok: true, description: OUTPOST.description ?? "" });
-    }
-    if (url.pathname === "/api/auto-titles") {
-      setAutoTitles(!!body.on);
-      return send(res, 200, { ok: true, autoTitles: autoTitlesOn() });
     }
 
     // Survey a project's folders ({ id }): the Scout reads through them and saves a brief to the project.
@@ -1100,25 +967,6 @@ const server = http.createServer(async (req, res) => {
       fileConversation(w.id, p.id);
       renameConversation(w.id, `Chronicle: ${weekRange(week)}`);
       return send(res, 200, { ok: true, id: w.id, thread: w.id, position: queuedWork().indexOf(w) + 1, week });
-    }
-
-    // Let agents edit the camp's own source ({ on }).
-    if (url.pathname === "/api/self-edit") {
-      if (body.on && !selfEditAllowed() && !fromHere(req)) return send(res, 403, { error: onlyHere(`The ${word("crew")} is let into the ${word("camp")}'s own code`, "From here you can turn that off.") });
-      setSelfEdit(!!body.on);
-      return send(res, 200, { ok: true, selfEdit: selfEditAllowed() });
-    }
-
-    // Phone approvals through ntfy ({ topic, server, approve: [...] }); an empty topic turns it off.
-    if (url.pathname === "/api/phone") {
-      const topic = String(body.topic ?? "").trim();
-      const server = String(body.server ?? "").trim();
-      if (topic && !/^[A-Za-z0-9_-]{12,64}$/.test(topic)) return send(res, 400, { error: "The topic must be 12–64 letters, digits, - or _ (make it long and random: anyone who knows it can answer)." });
-      if (server && !/^https?:\/\//.test(server)) return send(res, 400, { error: "The server must start with https:// (or http://)" });
-      const kinds = ["plan", "job", "question", "shell", "tool"];
-      const approve = Array.isArray(body.approve) ? body.approve.map(String).filter((k: string) => kinds.includes(k)) : undefined;
-      setPhoneSettings(topic ? { topic, ...(server ? { server } : {}), ...(approve ? { approve } : {}) } : {});
-      return send(res, 200, { ok: true, on: !!phoneConfig() });
     }
 
     if (url.pathname === "/api/links/remove") {
@@ -1175,50 +1023,6 @@ const server = http.createServer(async (req, res) => {
         const r = await suggestIdeas(p, { replace: body.replace === true });
         return send(res, 200, { ok: true, added: r.added.length, cleared: r.cleared, notes: loadNotes() });
       } catch (e: any) { return send(res, 502, { error: `Ideas couldn't be suggested: ${e.message}` }); }
-    }
-
-    // Other models (providers.provider.ts). connect: keep a provider's key ({ id, key }), once the provider
-    // has accepted it. disconnect: forget it ({ id }). small: which model does the camp's own small
-    // jobs ({ model }: a Claude model, "<provider>:<model>", "auto", or null for the default).
-    if (url.pathname.startsWith("/api/providers/")) {
-      try {
-        // guide: write the wiki's models guide now (it's also rewritten whenever what's connected changes).
-        if (url.pathname === "/api/providers/guide") return send(res, 200, { ok: true, path: await writeModelGuide() });
-        if (url.pathname === "/api/providers/connect") {
-          const provider = await connectProvider(String(body.id ?? ""), body.key);
-          void writeModelGuide().catch(() => {});
-          return send(res, 200, { ok: true, provider });
-        }
-        if (url.pathname === "/api/providers/disconnect") {
-          const id = String(body.id ?? "");
-          const gone = disconnectProvider(id);
-          if (gone && smallModel()?.startsWith(`${id}:`)) setSmallModel(null); // its small-jobs model went with it
-          if (gone) void writeModelGuide().catch(() => {});
-          return send(res, 200, { ok: gone });
-        }
-        // approve: say a provider may be sent confidential projects' work ({ id, on }).
-        if (url.pathname === "/api/providers/approve") {
-          const ok = approveProvider(String(body.id ?? ""), body.on === true);
-          if (ok) void writeModelGuide().catch(() => {});
-          return send(res, 200, { ok });
-        }
-        if (url.pathname === "/api/providers/small") {
-          // "auto": Auto picks for each small job (small.provider.ts). It has one setting there: the cheapest model that's up to it.
-          const model = body.model ? (isAutoChoice(String(body.model)) ? "auto" : String(body.model)) : null;
-          if (model && model !== "auto" && !(await listModels()).models.some((m) => m.id === model)) return send(res, 400, { error: `Unknown model "${model}"` });
-          setSmallModel(model);
-          emit({ type: "changed", what: "settings" });
-          return send(res, 200, { ok: true, smallModel: smallModel() });
-        }
-        if (url.pathname === "/api/providers/auto-exclude") {
-          // on: true lets Auto pick the model again; false takes it out of Auto's choices (routing.service.ts).
-          const model = String(body.model ?? "");
-          if (!model) return send(res, 400, { error: "No model given" });
-          setAutoExcluded(model, body.on === true);
-          emit({ type: "changed", what: "settings" });
-          return send(res, 200, { ok: true, autoExclude: autoExcluded() });
-        }
-      } catch (e: any) { return send(res, e.fixable ? 400 : 500, { error: e.message }); }
     }
 
     // Put back every file an expedition's file tools changed ({ id }).
@@ -1328,15 +1132,6 @@ const server = http.createServer(async (req, res) => {
       return send(res, stopped.length ? 200 : 409, stopped.length ? { ok: true, stopped } : { error: "Nothing is running" });
     }
 
-    // How many expeditions run at once ({ parallel: 1–8 }).
-    if (url.pathname === "/api/parallel") {
-      const n = Number(body.parallel);
-      if (!Number.isInteger(n) || n < 1 || n > PARALLEL_MAX) return send(res, 400, { error: `Pick a number from 1 to ${PARALLEL_MAX}` });
-      setParallelLimit(n);
-      drain(); // a higher limit starts queued work now
-      return send(res, 200, { ok: true, parallel: parallelLimit() });
-    }
-
     if (url.pathname === "/api/answer") {
       if (!isWaiting(String(body.id))) return send(res, 404, { error: "That question was already answered" });
       // A pattern is a new line on the allow-list, and from another machine the rules only get stricter.
@@ -1363,8 +1158,6 @@ const server = http.createServer(async (req, res) => {
 
     // Write today's brief now (it replaces this morning's; nothing is announced).
     if (url.pathname === "/api/brief") return send(res, 200, await writeBrief({ running: isRunning, waiting: waitingOnYou() }));
-    // What the camp does unasked ({ brief, briefAt, retro }).
-    if (url.pathname === "/api/drive") { setDrive(body); return send(res, 200, { ok: true, drive: drive() }); }
     // Hold a project's retro for a week now ({ id, week? }).
     if (url.pathname === "/api/retro") {
       try { return send(res, 200, await runRetro(String(body.id ?? ""), typeof body.week === "string" ? body.week : undefined)); }
