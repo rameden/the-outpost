@@ -20,10 +20,20 @@ import type { CampState, Conversation, History as HistoryData, Project } from ".
 import { ask } from "./Confirm.tsx";
 import { usePopover } from "./usePopover.ts";
 import { complain } from "./StatusLine.tsx";
+import { say } from "../bus.ts";
+import { addressOf } from "../address.ts";
 
 import { w } from "../words.ts";
 const GENERAL = "general";
 const SHOWN = 5; // conversations listed under a project before "View all"
+
+// A conversation's address (address.ts), for anyone who can already sign in to this outpost:
+// it says which conversation, and nothing that lets anyone in.
+async function copyLink(id: string) {
+  const link = location.origin + addressOf({ kind: "conversation", id });
+  try { await navigator.clipboard.writeText(link); say({ do: "tell", text: "Copied the link to this conversation." }); }
+  catch { complain(`Couldn't copy from here. The link is ${link}`); }
+}
 
 // A "⋯" button with a small menu under it. Closes on a click anywhere else, or Escape.
 function Menu({ label, children }: { label: string; children: (close: () => void) => ReactNode }) {
@@ -180,6 +190,7 @@ export const History = memo(function History({ S, store, view, setView, patch, o
         <Menu label={`Options for ${c.title}`}>{(close) => (
           <>
             <button type="button" role="menuitem" onClick={() => { close(); setRenaming({ id: c.id, title: c.title }); }}>Rename…</button>
+            <button type="button" role="menuitem" onClick={() => { close(); void copyLink(c.id); }}>Copy link</button>
             {projects.filter((p) => p.id !== c.project).length > 0 && <div className="hist-pop-label">Move to</div>}
             {projects.filter((p) => p.id !== c.project).map((p) => (
               <button key={p.id} type="button" role="menuitem" onClick={() => { close(); void change({ action: "conversation.move", id: c.id, project: p.id }); }}>{p.name}</button>

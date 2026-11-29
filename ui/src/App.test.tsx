@@ -16,6 +16,7 @@ const { App } = await import("./App.tsx");
 
 beforeEach(() => {
   localStorage.clear();
+  history.replaceState(null, "", "/"); // the page reads where it is from the address
   vi.spyOn(console, "error").mockImplementation(() => {}); // React reports what a boundary caught
   vi.stubGlobal("EventSource", class { readyState = 0; onmessage = null; onerror = null; addEventListener() {} close() {} });
   vi.stubGlobal("fetch", vi.fn(() => new Promise<Response>(() => {}))); // the camp hasn't answered yet
@@ -140,4 +141,42 @@ test("Ctrl+K (⌘K on a Mac) opens the command palette and closes it again, but 
   shell.remove();
   act(() => say({ do: "command", name: "help" }));
   expect(palette()!.value).toBe("/");
+});
+
+// A conversation's own address: it opens that conversation, and one the camp doesn't have says
+// so plainly, with a way home, instead of a blank page.
+function answering(conversations: object[]) {
+  const camp = { characters: [], quests: [], queued: [], parallel: 3, limits: [], pausedUntil: null, pauseMessage: null, spend: { today: 0, week: 0, total: 0 }, budgetUsd: null, runtime: "api", login: null,
+    history: { conversations, projects: [{ id: "general", name: "General" }] }, prs: [], packs: [], links: [], memory: [], memoryProposals: [], wiki: [], settings: { memoryCare: { tidy: false, suggest: false } } };
+  vi.stubGlobal("fetch", vi.fn((path: string) => (String(path).startsWith("/api/state") ? Promise.resolve(new Response(JSON.stringify(camp)))
+    : String(path).startsWith("/api/history/") ? Promise.resolve(new Response(JSON.stringify({ events: [] }))) : new Promise<Response>(() => {}))));
+  vi.stubGlobal("EventSource", class { readyState = 1; onmessage = null; onerror = null; close() {}
+    addEventListener(name: string, heard: (m: unknown) => void) { if (name === "hello") setTimeout(() => heard({ data: JSON.stringify({ bootId: "b1" }) })); } });
+}
+
+test("an address for a conversation that isn't there says so, and Go to Today goes home", async () => {
+  answering([]);
+  localStorage.setItem("camp-view", JSON.stringify({ kind: "tickets" })); // the address wins over the page kept last
+  history.replaceState(null, "", "/c/nowhere");
+  render(<App store={createFeedStore()} />);
+  expect(await screen.findByRole("heading", { name: "No such conversation" })).toBeTruthy();
+  expect(location.pathname).toBe("/c/nowhere");
+  fireEvent.click(screen.getByRole("button", { name: "Go to Today" }));
+  expect(location.pathname).toBe("/home");
+  expect(screen.queryByRole("heading", { name: "No such conversation" })).toBeNull();
+});
+
+test("a conversation's address opens that conversation", async () => {
+  answering([{ id: "c7", title: "Tidy the docs", project: "general", created: "2026-11-10T09:00:00Z", updated: "2026-11-10T09:05:00Z", agent: "quartermaster", direct: false, expeditions: ["c7"], status: "done" }]);
+  history.replaceState(null, "", "/c/c7");
+  render(<App store={createFeedStore()} />);
+  expect(await screen.findByRole("heading", { name: "Tidy the docs" })).toBeTruthy();
+  expect(screen.queryByRole("heading", { name: "No such conversation" })).toBeNull();
+});
+
+test("the bare / opens the page kept last, and the address follows it", async () => {
+  answering([]);
+  localStorage.setItem("camp-view", JSON.stringify({ kind: "tickets" }));
+  render(<App store={createFeedStore()} />);
+  await waitFor(() => expect(location.pathname).toBe("/tickets"));
 });

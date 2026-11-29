@@ -57,6 +57,7 @@ import { inboxCount } from "./inbox.ts";
 import { loadSeen, markSeen, needsOf, seenAll, type Need } from "./needs.ts";
 import { activityOf } from "./feed/conversation.ts";
 import { isSettingsSection, settingsGroups, type SettingsSection } from "./settings/sections.ts";
+import { placeAt, useAddress, type Address } from "./address.ts";
 import type { FeedStore } from "./feed/store.ts";
 import type { Character, Link, Note } from "./types.ts";
 import { ask, ConfirmHost } from "./components/Confirm.tsx";
@@ -96,9 +97,11 @@ const PAGES: [string, IconName, View][] = [
 export function App({ store }: { store: FeedStore }) {
   // Settings opens over everything; the last section is remembered. (While it's open, refreshes
   // bring the records it shows; the rest of the time they're left out.)
-  const [settings, setSettings] = useState<SettingsSection | null>(null);
+  // The address opens its own page (address.ts); the bare "/", the one you had open last.
+  const [arrived] = useState(() => placeAt(location.pathname, location.search));
+  const [settings, setSettings] = useState<SettingsSection | null>(arrived?.settings ?? null);
   // Which conversation (or page) the middle of the screen shows (remembered across reloads).
-  const [view, setViewState] = useState<View>(() => parseView(storeGet("camp-view")));
+  const [view, setViewState] = useState<View>(() => arrived?.view ?? parseView(storeGet("camp-view")));
   // The camp's records (memories, the wiki, the quest log…) come along while something that shows them is open.
   const [palette, setPalette] = useState<{ start: string } | null>(null); // the command palette (below)
   const [jiraKey, setJiraKey] = useState<string | null>(null); // a Jira ticket picked in the palette, for the Tickets page to open
@@ -165,6 +168,11 @@ export function App({ store }: { store: FeedStore }) {
   const past = usePast(thread);
   const liveRun = useFeed(store, (s) => (thread ? latestLiveRun(s.items, thread) : undefined));
   const conversation = thread ? S?.history.conversations.find((c) => c.id === thread) : undefined;
+  // The address bar follows the page, and Back and Forward move it. A conversation the address
+  // opened that the camp doesn't have (and isn't about to start) says so, with a way home.
+  const goTo = useCallback((a: Address) => { setSettings(a.settings ?? null); if (a.view) setView(a.view); }, [setView]);
+  const addressed = useAddress(view, settings, goTo);
+  const missing = !!S && !!thread && thread === addressed && !conversation && !liveRun && !S.queued?.some((q) => q.id === thread);
   // (From Today, what you send starts in the project you last worked in.)
   const project = S?.history.projects.find((p) => p.id === (view.kind === "new" ? view.project : view.kind === "home" ? homeProject(S?.history) : view.kind === "project" ? view.id : conversation?.project));
   // A project's page, or the list of them (also where a deleted project's page lands).
@@ -629,6 +637,10 @@ export function App({ store }: { store: FeedStore }) {
                   ) : view.kind === "home" && S ? (
                     <Home S={S} setView={setView} onStartTicket={(t) => setWizard({ ticket: t })} onOpenNote={showNote} onOpenMemory={() => setView({ kind: "memory" })}
                       refresh={refresh} needs={needs} inbox={inbox} asks={asks.length} onOpenInbox={openInbox} onOpenSettings={openSettings} onExample={onExample} />
+                  ) : missing ? (
+                    <><div className="conv-head"><h2>No such conversation</h2></div>
+                      <div className="feed"><div className="empty-feed"><div>There's no conversation at this address. It may have been removed from your history.</div>
+                        <button type="button" className="linkish" onClick={goHome}>Go to Today</button></div></div></>
                   ) : (
                     <>
                       <div className="conv-head">
@@ -677,7 +689,7 @@ export function App({ store }: { store: FeedStore }) {
                     {view.kind === "conversation" && thread && !page && <GoalBar goal={S?.goals?.find((g) => g.thread === thread)} paused={!!S?.paused} refresh={refresh} />}
                     <ZoneBoundary name="The message box">
                       <Composer ref={composer} S={S} store={store} refresh={refresh} patch={patch} context={context}
-                        onSent={onSent} onFolders={setAttached} draftKey={draftKey} hidden={!!page} />
+                        onSent={onSent} onFolders={setAttached} draftKey={draftKey} hidden={!!page || missing} />
                     </ZoneBoundary>
                   </Dock>
                 </main>

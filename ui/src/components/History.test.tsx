@@ -128,6 +128,18 @@ test("renaming happens in the row: Enter keeps the new name once, Escape leaves 
   expect(posts).toEqual([]);
 });
 
+test("Copy link copies the conversation's own address on this outpost, with nothing else in it", async () => {
+  vi.useRealTimers();
+  const writeText = vi.fn(async () => {});
+  Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+  setup();
+  fireEvent.click(screen.getByRole("button", { name: "Options for Rebuild the UI" }));
+  fireEvent.click(screen.getByRole("menuitem", { name: "Copy link" }));
+  await vi.waitFor(() => expect(writeText).toHaveBeenCalledWith(`${location.origin}/c/c1`));
+  expect(screen.queryByRole("menu")).toBeNull();
+  expect(posts).toEqual([]);
+});
+
 test("search looks inside conversations and shows where the words were found", async () => {
   vi.useRealTimers();
   const { setView } = setup();

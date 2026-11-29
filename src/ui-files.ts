@@ -60,6 +60,14 @@ export function uiPage(dist = UI_DIST, styleNonce = "", outpost?: string): strin
   return withOutpost(readFileSync(file, "utf8").replace("__CAMP_NONCE__", styleNonce), outpost);
 }
 
+// The page's own addresses (ui/src/address.ts): each page and conversation has one, and all of
+// them are this same page, which reads the address to know what to show. Only these first parts:
+// /api, /assets, /events, /splash and anything else keep their own answers.
+export const APP_PATHS = ["home", "all", "new", "c", "p", "projects", "tickets", "activity", "memory", "settings"];
+export function isAppPath(pathname: string): boolean {
+  return APP_PATHS.includes(pathname.split("/")[1] ?? "") && !pathname.includes("..");
+}
+
 // Built files are named by what's in them (index-abc123.js), so a browser can keep them for good:
 // a new build gives them new names, and the page (never kept: its nonce is new each launch)
 // names the new ones.
