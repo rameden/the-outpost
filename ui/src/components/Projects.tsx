@@ -10,7 +10,7 @@ import { api, errorText } from "../api.ts";
 import { activityOf, type View } from "../feed/conversation.ts";
 import { useFeed, type FeedStore } from "../feed/store.ts";
 import { WorkspaceBox } from "../feed/Workspaces.tsx";
-import { money, nameNow, plural, shortModel, spaced, when } from "../format.ts";
+import { crewName, money, nameNow, plural, shortModel, spaced, when } from "../format.ts";
 import { Markdown } from "../markdown.tsx";
 import type { CampState, Conversation, History, Project, ProjectPageData, SendResult } from "../types.ts";
 import { Icon } from "./bits.tsx";
@@ -218,7 +218,7 @@ function ConversationRow({ c, activity, onOpen }: { c: Conversation; activity?: 
   return (
     <li>
       <button type="button" className="proj-row" onClick={onOpen}>
-        <span className="proj-row-title">{c.direct ? `@${c.agent} · ` : ""}{c.title}</span>
+        <span className="proj-row-title">{c.direct ? `${crewName(c.agent)} · ` : ""}{c.title}</span>
         {activity?.needs ? <span className="hist-needs" title={`${activity.needs} waiting for your decision`}>{activity.needs}</span> : null}
         {running ? <span className="pill live">Running</span> : !ok && <span className="pill bad">{spaced(c.status === "running" ? "interrupted" : c.status)}</span>}
         <span className="meta">{c.expeditions.length > 1 ? `${c.expeditions.length} ${w("expeditions")} · ` : ""}{when(c.updated)}</span>

@@ -81,6 +81,9 @@ export function nameNow(name: string) {
   const id = crewId(name) ?? addedAs.get(slug(name));
   return (id && crewList.find((c) => c.id === id)?.name) || name;
 }
+// What a crew member is called now, from their id: "Navigator" for scout on the starship (their
+// default name before the crew has loaded). An id nobody in the crew has is left as it is.
+export const crewName = (id: string) => crewList.find((c) => c.id === id)?.name || GUILD_CALLED[id] || nameNow(id);
 // The emoji someone has now: one of the six (by any name they've gone by) gets their pack's emoji
 // today, so 🚀 written on the starship is 🧭 back in the Guild. Anyone else keeps the one written.
 export function emojiNow(name: string, emoji: string) {

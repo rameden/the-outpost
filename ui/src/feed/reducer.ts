@@ -179,6 +179,11 @@ function startExpedition(s: FeedState, e: EventOf<"expedition_start">) {
   if (!crewless) setCrew(s, e.lead ?? leadName(), "active", `Planning the ${w("expedition")}`);
 }
 
+// The restart line as older camps kept it, with the place already written in ("The camp was
+// restarted…"), back to the token, so it reads in the pack that's on now like the ones kept since.
+const RESTARTED = /^The [\w' -]{1,40} was restarted while this was running\.$/;
+export const keptEnd = (text: string) => (RESTARTED.test(text) ? "The {camp} was restarted while this was running." : text);
+
 function endExpedition(s: FeedState, e: EventOf<"expedition_end">) {
   const exp = s.open[e.id];
   if (!exp) return;
@@ -186,7 +191,7 @@ function endExpedition(s: FeedState, e: EventOf<"expedition_end">) {
   const failed = e.status === "error" || e.status === "interrupted";
   s.items = replaceNode(s.items, exp.node, (n) => n.kind !== "exp" ? n : {
     ...n,
-    nodes: failed ? [...n.nodes, notice(`n${e.seq}`, e.text)] : n.nodes,
+    nodes: failed ? [...n.nodes, notice(`n${e.seq}`, keptEnd(e.text))] : n.nodes,
     end: { status: e.status, seconds, changed: e.changed ?? 0, workspaces: e.workspaces ?? [], ...(typeof e.repo === "boolean" ? { repo: e.repo } : {}) },
   });
   if (exp.plan) s.items = replaceNode(s.items, exp.plan, (n) => (n.kind === "plan" ? { ...n, ended: e.status } : n));

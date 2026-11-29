@@ -15,7 +15,7 @@ const WORD = /\b(quests?|expeditions?|adventurers?|crew|camps?|quest log|mission
 const ABOUT_WORDS = new Set(["src/packs.ts", "ui/src/words.ts", "ui/src/components/PackDialog.tsx"]);
 // Sentences that mean what they say whatever the pack: file, and the text as the scan sees it.
 const ALLOWED = new Set([
-  "src/briefnews.ts: is a multi-agent harness built on Claude: a planner (the Quartermaster) plans and dispatches a crew of agents (research, writing, coding, review, test", // describes the app to a news search
+  "src/briefnews.ts: Outpost is a multi-agent harness built on Claude: a planner (the Quartermaster) plans and dispatches a crew of agents (research, writing, coding, revi", // describes the app to a news search
   "src/events.ts: returns to camp", // the default before a pack is known (the Guild's own words)
   "src/links.ts: the camp folder", // the working folder, to the model
   "src/reviewer.ts: the camp folder",

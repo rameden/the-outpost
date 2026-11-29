@@ -39,7 +39,7 @@ test("a new crew member joins the crew and the roster, with the abilities you ti
   assert.match(crew.identityBlock("scout"), /- 🧪 Test Runner: Testing: writes and runs tests/);
   const dispatch = quartermasterSpec().tools.find((t) => "name" in t.def && t.def.name === "dispatch")!.def as any;
   assert.ok(dispatch.input_schema.properties.adventurer.enum.includes("testrunner"));
-  assert.match(dispatch.description, /- testrunner \(🧪 Test Runner\): Testing:/);
+  assert.match(dispatch.description, /- Test Runner \(🧪, id: testrunner\): Testing:/);
   assert.ok((proposeSkill.def as any).input_schema.properties.owner.enum.includes("testrunner"), "skills can be proposed for them");
   assert.deepEqual(JSON.parse(readFileSync(crew.CREW_PATH, "utf8")).crew.map((c: any) => c.id), ["testrunner"]);
 });

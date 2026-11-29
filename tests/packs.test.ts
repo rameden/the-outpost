@@ -96,7 +96,7 @@ test("Starship renames the six everywhere, prompts included, and leaves ids and 
   assert.doesNotMatch(qm.persona, /Quartermaster|Scout|Scribe|Artificer|Warden/);
   const dispatch = qm.tools.find((t) => "name" in t.def && t.def.name === "dispatch")!.def as any;
   assert.ok(dispatch.input_schema.properties.adventurer.enum.includes("scout"), "they're still sent by id");
-  assert.match(dispatch.description, /- scout \(🔭 Navigator\): Research:/);
+  assert.match(dispatch.description, /- Navigator \(🔭, id: scout\): Research:/);
 });
 
 test("every pack's names find the same crew member, whichever pack is on", () => {
