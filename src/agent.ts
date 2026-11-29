@@ -4,8 +4,9 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { readdirSync, existsSync, readFileSync, statSync } from "node:fs";
 import { skillsStamp } from "./helpers.js";
-import { posix } from "node:path";
-import { campPath, displayPath, steerNote, wrapUpNote, type Tool, type ToolOutput } from "./tools.js";
+import { isAbsolute, posix, resolve } from "node:path";
+import { homedir } from "node:os";
+import { CAMP_ROOT, campPath, displayPath, shellDir, steerNote, wrapUpNote, type Tool, type ToolOutput } from "./tools.js";
 import { wikiIndex } from "./wiki.js";
 import { emit } from "./events.js";
 import { identityBlock, type CrewId } from "./crew.js";
@@ -422,6 +423,7 @@ export function skillIndex(dirs: string[], always: string[] = []): string {
 // are left to "View changes"; a write that was refused, or left the file as it was, says nothing.
 function announcingFiles(t: Tool, self: string, me: { who: string; emoji: string; depth: number; questId?: string }): Tool {
   const run = t.run;
+  if (run && "name" in t.def && t.def.name === "bash") return announcingPictures(t, self, me);
   if (!run || !("name" in t.def) || t.def.name !== "write_file") return t;
   return {
     ...t,
@@ -439,12 +441,74 @@ function announcingFiles(t: Tool, self: string, me: { who: string; emoji: string
   };
 }
 
+// A picture a command made (a screenshot, a chart) is announced the same way, so the feed shows it
+// the moment it's taken instead of leaving it to be found in a folder. What counts: an image that
+// is new or changed after the command, in this crew member's outputs folder, or at a path the
+// command or its output names inside a linked folder. A handful at most per command.
+const PICTURE = /\.(?:png|jpe?g|gif|webp)$/i;
+const NAMED_PICTURE = /[^\s"'`<>|;=()]+\.(?:png|jpe?g|gif|webp)\b/gi;
+const SHOWN_FROM = /^(?:camp\/agents\/[^/]+\/outputs|links\/[^/]+)\/./; // where the page can open a file from
+const LOOK_PAST = new Set(["node_modules", ".git", "dist", "build", ".venv", ".cache"]);
+const MAX_PICTURES = 6;
+function picturesIn(dir: string, found: string[] = [], depth = 0): string[] {
+  let entries: import("node:fs").Dirent[] = [];
+  try { entries = readdirSync(dir, { withFileTypes: true }); } catch { return found; }
+  for (const e of entries) {
+    if (found.length >= 500) break;
+    if (e.isDirectory()) { if (depth < 5 && !LOOK_PAST.has(e.name)) picturesIn(resolve(dir, e.name), found, depth + 1); }
+    else if (e.isFile() && PICTURE.test(e.name)) found.push(resolve(dir, e.name));
+  }
+  return found;
+}
+const namedPictures = (text: string, dir: string): string[] =>
+  [...new Set(text.slice(0, 20_000).match(NAMED_PICTURE) ?? [])].slice(0, 40).map((p) => (isAbsolute(p) ? resolve(p) : resolve(dir, p)));
+function announcingPictures(t: Tool, self: string, me: { who: string; emoji: string; depth: number; questId?: string }): Tool {
+  const run = t.run!;
+  return {
+    ...t,
+    run: async (input: any, ctx) => {
+      const outputs = resolve(CAMP_ROOT, "camp", "agents", self, "outputs");
+      let dir = CAMP_ROOT;
+      try { dir = shellDir(input?.cwd, self); } catch { /* the tool itself says why */ }
+      const command = String(input?.command ?? "");
+      const stamp = (abs: string) => { try { const s = statSync(abs); return s.isFile() ? { key: `${s.mtimeMs}:${s.size}`, bytes: s.size, at: s.mtimeMs } : null; } catch { return null; } };
+      const before = new Map<string, string>();
+      for (const abs of [...picturesIn(outputs), ...namedPictures(command, dir)]) { const s = stamp(abs); if (s) before.set(abs, s.key); }
+      const from = Date.now();
+      const out = await run(input, ctx);
+      try {
+        const looked = new Set([...picturesIn(outputs), ...namedPictures(command, dir)]); // where a file that wasn't there before is new
+        let shown = 0;
+        for (const abs of new Set([...looked, ...namedPictures(resultText(out), dir)])) {
+          const s = stamp(abs), was = before.get(abs);
+          if (!s || !s.bytes || was === s.key) continue;
+          if (!was && !looked.has(abs) && s.at < from) continue; // only its output names it, and it's older than the command
+          const path = displayPath(abs);
+          if (!SHOWN_FROM.test(path)) continue;
+          if (++shown > MAX_PICTURES) break;
+          emit({ type: "file", ...me, path, change: was ? "updated" : "created", bytes: s.bytes });
+        }
+      } catch { /* a picture that can't be found is only not shown */ }
+      return out;
+    },
+  };
+}
+
 let runCount = 0;
 const resultText = (c: unknown): string =>
   typeof c === "string" ? c : Array.isArray(c) ? c.map((b: any) => (b?.type === "text" ? String(b.text) : "")).join("\n") : "";
 
-function preview(input: unknown): string {
-  const s = JSON.stringify(input);
+// What a tool call looks like in the conversation. A shell command is shown as the command itself
+// (and where it ran), not as JSON; every path loses the outpost's own folder and your home folder.
+export function preview(input: unknown, tool = ""): string {
+  const short = (s: string) => s.split(CAMP_ROOT + "/").join("").split(CAMP_ROOT).join(".").split(homedir()).join("~");
+  const cmd = /(^|__)bash$/i.test(tool) && input && typeof (input as any).command === "string" ? (input as { command: string; cwd?: unknown }) : null;
+  if (cmd) {
+    const line = short(cmd.command).replace(/\s*\n\s*/g, " ⏎ ").trim();
+    const where = typeof cmd.cwd === "string" && cmd.cwd ? `  (in ${short(cmd.cwd)})` : "";
+    return (line.length > 200 ? line.slice(0, 200) + "…" : line) + where;
+  }
+  const s = short(JSON.stringify(input) ?? "");
   return s.length > 120 ? s.slice(0, 120) + "…" : s;
 }
 
@@ -841,7 +905,7 @@ export async function runAgent(
         budgetLeftUsd: ledger?.budget != null ? ledger.budget - ledger.spent : undefined,
         onDelta: (delta) => emit({ type: "text_delta", ...me, delta }),
         onText: (text) => emit({ type: "text", ...me, text }),
-        onTool: (tool, input) => { emit({ type: "tool", ...me, tool, input: preview(input) }); ccSteps.push(`${tool} ${preview(input)}`); codeReviewer?.note(1, () => structuredClone(messages)); },
+        onTool: (tool, input) => { emit({ type: "tool", ...me, tool, input: preview(input, tool) }); ccSteps.push(`${tool} ${preview(input, tool)}`); codeReviewer?.note(1, () => structuredClone(messages)); },
         onNotice: (text) => emit({ type: "notice", ...me, text }),
       }).catch((err: ClaudeCodeFailure) => {
         if (err.partial) { Object.assign(usage, err.partial.usage); turn = err.partial.turns; lastText = err.partial.text; failedCost = err.partial.costUsd; }
@@ -1018,7 +1082,7 @@ export async function runAgent(
       // at once would have you answering out of order. The Claude Code runtime works the same way.
       const uses = live.flatMap((b) => (b.type === "tool_use" ? [b] : []));
       const runOne = async (block: any): Promise<Anthropic.ToolResultBlockParam> => {
-        emit({ type: "tool", ...me, tool: block.name, input: preview(block.input) });
+        emit({ type: "tool", ...me, tool: block.name, input: preview(block.input, block.name) });
         const handler = handlers.get(block.name);
         try {
           const out: ToolOutput = handler ? await handler(block.input) : `Unknown tool: ${block.name}`;

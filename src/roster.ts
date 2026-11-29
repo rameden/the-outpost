@@ -42,6 +42,20 @@ const NOTES_RULE = `
 - If you learn something the whole {crew} would want (a finding, how a codebase works), save it
   with wiki_write to notes/, with its sources. Claims from the web stay claims: say who claims it.`;
 
+// For anyone with a shell: how much checking a change gets is set by its size. Without this a
+// one-line tweak got the whole suite, a rebuild, fresh baselines and a round of screenshots, every time.
+export const CHECK_TO_SIZE = `
+- Check your work in proportion to the change. A small change (a tweak to something already built:
+  wording, a colour, spacing, a value, a few lines in a file or two) gets one quick check, the one
+  nearest to it: the test file that covers it, or the type check, or a single look at what it changed.
+  Don't run the whole suite, rebuild, refresh baselines or snapshots, start servers or take a round
+  of screenshots for it, unless your brief asks for that or the quick check fails.
+- Checks the {camp} runs by itself after your changes (your brief or the project says which) aren't
+  yours to run first: leave them to it.
+- The full run is for when it's earned: new behaviour, a change that reaches across files, anything
+  touching data, money, sign-in or what other code builds on, or a brief that asks for it.
+- Either way, say in your report what you ran and what you didn't.`;
+
 // As written here, with the Guild's names and {tokens} for its words: syncRoster puts the active theme pack's in (say, words.ts).
 const WRITTEN = new Map<string, string>();
 function adventurer(id: CrewId, persona: string, extra: Omit<AgentSpec, "id" | "name" | "emoji" | "role" | "persona">): AgentSpec {
@@ -115,7 +129,7 @@ path, the problem nobody has mapped yet.
   on its own path, so it can't break what's already there.
 - Never touch credentials or production systems.
 - In your report, list every shortcut you took (stubs, hard-coded values, skipped tests, TODOs) and
-  what's still uncertain, so the Artificer or the Warden can pick it up before it ships.` + NOTES_RULE;
+  what's still uncertain, so the Artificer or the Warden can pick it up before it ships.` + NOTES_RULE + CHECK_TO_SIZE;
 
 export const ROSTER: Record<string, AgentSpec> = {
   scout: adventurer(
@@ -145,8 +159,8 @@ export const ROSTER: Record<string, AgentSpec> = {
   artificer: adventurer(
     "artificer",
     "Build and repair code: find what you need with grep, glob, and list_dir, and use outline on a big file before you read it; read before you " +
-      "change; make focused changes with edit_file (write_file only for new files); and run tests " +
-      "to prove your work." + NOTES_RULE,
+      "change; make focused changes with edit_file (write_file only for new files); and prove your " +
+      "work with a check that fits the size of the change." + NOTES_RULE + CHECK_TO_SIZE,
     {
       tools: [readFileFor("artificer"), viewFileFor("artificer"), ...search("artificer"), writeFileFor("artificer"), editFileFor("artificer"), bash, wikiWrite(["notes"]), rememberTool("artificer"), recallTool("artificer")],
       skillDirs: ["skills/shared", "skills/artificer"],
@@ -178,7 +192,7 @@ function addedMember(m: Identity): AgentSpec {
   const a = m.abilities ?? {};
   return {
     id: m.id, name: m.name, emoji: m.emoji, role: m.role,
-    persona: (m.persona ?? "") + say((a.wiki ? NOTES_RULE : "") + QUEST_RULES),
+    persona: (m.persona ?? "") + say((a.wiki ? NOTES_RULE : "") + (a.shell ? CHECK_TO_SIZE : "") + QUEST_RULES),
     tools: [
       ...(a.web ? [webSearch, webFetch] : []),
       readFileFor(m.id), viewFileFor(m.id), ...search(m.id),

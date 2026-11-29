@@ -25,7 +25,7 @@ beforeEach(() => { api.seen.length = 0; });
 const planThenScout = (b: any): Reply => {
   const who = whoAsks(b), res = lastToolResults(b);
   if (who === "Artificer") return isFirstTurn(b) ? { tools: [{ name: "bash", input: { command: "curl https://example.com" } }] } : { text: "REPORT: looked." };
-  if (isFirstTurn(b)) return { tools: [{ name: "submit_plan", input: { plan: "1. The Scout looks it up" } }] };
+  if (isFirstTurn(b)) return { tools: [{ name: "submit_plan", input: { plan: "1. The Scout looks it up\n2. I report what it found" } }] };
   if (res.includes("approved the plan")) return { tools: [{ name: "dispatch", input: { adventurer: "artificer", brief: "look it up" } }] };
   if (res.includes("REPORT")) return { text: "All done: the Scout looked." };
   return { text: "Stopped at the plan: it wasn't approved." };

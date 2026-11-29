@@ -76,7 +76,7 @@ test("a reply carries the conversation on, on the model you picked; and the Quar
 
   // The crew hasn't gone anywhere: an expedition still plans, asks, and runs as the Quartermaster.
   api.seen.length = 0; events.length = 0;
-  script = (b) => (isFirstTurn(b) ? { tools: [{ name: "submit_plan", input: { plan: "1. Answer it myself" } }] } : { text: "Done." });
+  script = (b) => (isFirstTurn(b) ? { tools: [{ name: "submit_plan", input: { plan: "1. Look it up\n2. Answer it" } }] } : { text: "Done." });
   await runExpedition("Plan something", { id: "e1", project: "general", links: [] });
   assert.match(system(), /You are the Quartermaster/);
   assert.equal(asked, 1);

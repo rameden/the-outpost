@@ -11,12 +11,13 @@ let script: (body: any) => Reply | Promise<Reply> = () => ({ text: "ok" });
 const api = await startFakeApi((body) => script(body));
 process.env.ANTHROPIC_BASE_URL = api.url; // must be set before src/agent.ts loads
 
-const { runExpedition, runDirect } = await import("../src/quartermaster.ts");
+const { runExpedition, runDirect, oneStep, smallChange } = await import("../src/quartermaster.ts");
+const { preview } = await import("../src/agent.ts");
 const { setAsker } = await import("../src/ask.ts");
 const { onEvent } = await import("../src/events.ts");
 const { setBudgetUsd, setAgentSettings } = await import("../src/settings.ts");
 const { recentSessions } = await import("../src/memory.ts");
-const { rl } = await import("../src/tools.ts");
+const { rl, withoutLeadingSleep, CAMP_ROOT } = await import("../src/tools.ts");
 after(async () => { rl.close(); await api.close(); });
 
 let asks: { kind: string; body: string }[] = [];
@@ -31,7 +32,7 @@ test("plan gate: nothing is dispatched until you approve the plan", async () => 
     const who = whoAsks(b), res = lastToolResults(b);
     if (who === "Scout") return { text: "REPORT: found it." };
     if (isFirstTurn(b)) return { tools: [{ name: "dispatch", input: { adventurer: "scout", brief: "go" } }] };
-    if (res.includes("Blocked")) return { tools: [{ name: "submit_plan", input: { plan: "1. Scout researches" } }] };
+    if (res.includes("Blocked")) return { tools: [{ name: "submit_plan", input: { plan: "1. Scout researches\n2. I sum it up" } }] };
     if (res.includes("approved the plan")) return { tools: [{ name: "dispatch", input: { adventurer: "scout", brief: "go" } }] };
     return { text: "Done." };
   };
@@ -39,6 +40,25 @@ test("plan gate: nothing is dispatched until you approve the plan", async () => 
   assert.equal(r.status, "done");
   assert.deepEqual(asks.map((a) => a.kind), ["plan"]);
   assert.equal(api.seen.filter((s) => s.who === "Scout").length, 1, "the Scout went exactly once, after approval");
+});
+
+test("a plan of one step goes ahead without asking, and the feed says what started", async () => {
+  script = (b) => {
+    const who = whoAsks(b), res = lastToolResults(b);
+    if (who === "Scout") return { text: "REPORT: found it." };
+    if (isFirstTurn(b)) return { tools: [{ name: "submit_plan", input: { plan: "1. Scout researches\n\nAssumes the docs are current." } }] };
+    if (res.includes("plan of one step")) return { tools: [{ name: "dispatch", input: { adventurer: "scout", brief: "go" } }] };
+    return { text: "Done." };
+  };
+  const r = await runExpedition("Research something small");
+  assert.equal(r.status, "done");
+  assert.deepEqual(asks, [], "nobody was asked");
+  assert.equal(api.seen.filter((s) => s.who === "Scout").length, 1, "the Scout went");
+  assert.ok(events.some((e) => e.type === "notice" && /One step, so started without asking: Scout researches/.test(e.text)));
+  // One line of text is one step too; anything longer without numbers is a plan to look at.
+  assert.equal(oneStep("Artificer changes the colour."), true);
+  assert.equal(oneStep("First the Scout looks.\nThen the Scribe writes."), false);
+  assert.equal(oneStep("1. One\n2. Two"), false);
 });
 
 // Proves two runs were out at the same time by the order things happen in, not by the clock: a
@@ -146,6 +166,27 @@ test("a file written whole is announced to the feed, once it's there; a refused 
   assert.deepEqual(order.slice(0, 4), ["tool", "file", "tool", "file"]);
 });
 
+test("a picture a command makes is announced to the feed: a new one, and one taken again, but not one left as it was", async () => {
+  const dir = "camp/agents/artificer/outputs";
+  const shot = (name: string, bytes: string) => `mkdir -p ${dir}/shots && printf '${bytes}' > ${dir}/shots/${name}`;
+  let turn = 0;
+  script = () => {
+    turn++;
+    if (turn === 1) return { tools: [{ name: "bash", input: { command: shot("home.png", "one") } }] };
+    if (turn === 2) return { tools: [{ name: "bash", input: { command: `${shot("home.png", "second")} && echo notes > ${dir}/notes.txt` } }] };
+    if (turn === 3) return { tools: [{ name: "bash", input: { command: "ls camp" } }] };
+    return { text: "Took the screenshots." };
+  };
+  answer = "y"; // (the commands are approved as they're asked)
+  const r = await runDirect("artificer", "take a screenshot");
+  assert.equal(r?.status, "done");
+  const files = events.filter((e) => e.type === "file").map((e) => ({ who: e.who, path: e.path, change: e.change, bytes: e.bytes }));
+  assert.deepEqual(files, [
+    { who: "Artificer", path: `${dir}/shots/home.png`, change: "created", bytes: 3 },
+    { who: "Artificer", path: `${dir}/shots/home.png`, change: "updated", bytes: 6 },
+  ]);
+});
+
 test("each run links to its transcript in the quest log", async () => {
   script = () => ({ text: "Here's my report." });
   const r = await runDirect("scout", "quick question");
@@ -211,7 +252,7 @@ test("several expeditions at once: they overlap and keep their events apart", as
 
 test("a scheduled job's unattended mode stays with the job, not the expedition beside it", async () => {
   script = (b) => {
-    if (isFirstTurn(b)) return { tools: [{ name: "submit_plan", input: { plan: "1. one step" } }], delayMs: 150 };
+    if (isFirstTurn(b)) return { tools: [{ name: "submit_plan", input: { plan: "1. one step\n2. another" } }], delayMs: 150 };
     return { text: "Done." };
   };
   const [job, mine] = await Promise.all([
@@ -509,4 +550,26 @@ test("a plan approved later in a conversation that has one waiting asks if it re
   } finally {
     setAsker(async (q) => { asks.push({ kind: q.kind, body: q.body }); return answer; });
   }
+});
+
+test("a shell command is shown as the command, with the outpost's folder left out", () => {
+  assert.equal(preview({ command: `ls ${CAMP_ROOT}/camp\nnpm test`, cwd: "links/app" }, "bash"), "ls camp ⏎ npm test  (in links/app)");
+  assert.equal(preview({ command: "ls" }, "mcp__camp__bash"), "ls");
+  assert.equal(preview({ path: `${CAMP_ROOT}/a.md` }, "read_file"), '{"path":"a.md"}');
+});
+
+test("a command loses the sleep it begins with, and only that one", () => {
+  assert.deepEqual(withoutLeadingSleep("sleep 5; curl localhost:3000"), { command: "curl localhost:3000", skipped: 5 });
+  assert.deepEqual(withoutLeadingSleep("sleep 2 && sleep 1m && ls"), { command: "ls", skipped: 62 });
+  assert.deepEqual(withoutLeadingSleep("sleep 30"), { command: "", skipped: 30 });
+  assert.deepEqual(withoutLeadingSleep("sleep 0.5; ls"), { command: "sleep 0.5; ls", skipped: 0 });
+  assert.deepEqual(withoutLeadingSleep("npm start & sleep 3; curl x"), { command: "npm start & sleep 3; curl x", skipped: 0 });
+});
+
+test("a change is small when it is a few lines in a few files, and never when nothing could be counted", () => {
+  const diff = "--- links/app/a.ts\n+++ links/app/a.ts\n@@ -1 +1 @@\n-old\n+new\n context";
+  assert.deepEqual(smallChange(1, diff), { small: true, lines: 2 });
+  assert.equal(smallChange(4, diff).small, false);
+  assert.equal(smallChange(1, "+x\n".repeat(41)).small, false);
+  assert.equal(smallChange(1, "").small, false);
 });
