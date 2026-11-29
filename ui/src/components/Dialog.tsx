@@ -7,7 +7,7 @@
 // behaviour from useModal, on its own element.
 
 import { createElement, useEffect, useRef, useState, type HTMLAttributes, type ReactNode, type RefObject } from "react";
-import { cx } from "../format.ts";
+import { cx } from "../utils/format.ts";
 
 const FOCUSABLE = 'a[href], button, input:not([type="hidden"]), select, textarea, [tabindex]:not([tabindex="-1"])';
 const FIELDS = 'input:not([type="hidden"]):not([disabled]), textarea:not([disabled]), select:not([disabled])';

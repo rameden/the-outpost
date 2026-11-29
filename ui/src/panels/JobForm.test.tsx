@@ -2,7 +2,7 @@
 // jobs' reports to start from.
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
-import type { CampState } from "../types.ts";
+import type { CampState } from "../types/camp.ts";
 import { JobForm, type JobRow } from "./JobForm.tsx";
 
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });

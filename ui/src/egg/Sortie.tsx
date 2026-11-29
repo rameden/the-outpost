@@ -22,12 +22,12 @@
 // every aircraft where it was) and nothing moves until you resume.
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { storeGet, storeSet } from "../api.ts";
-import { cx, shortDate } from "../format.ts";
+import { storeGet, storeSet } from "../services/api.service.ts";
+import { cx, shortDate } from "../utils/format.ts";
 import { EggBar, PausedPill, usePause, type GameProps } from "./Bar.tsx";
 import { PAINT, PIXEL, SPRITE, UP, scoreText } from "./flight.ts";
 import { bareOf, quiet, skinFor } from "./skins.ts";
-import { packNow } from "../themes.ts";
+import { packNow } from "../stores/themes.store.ts";
 import {
   CABLE, CHASE_WARN, ENEMY, FLAK_FUSE, FLAK_RADIUS, INTRO, LEVELS, LEVEL_ORDER, LOOP_LASTS, PERKS, SHIPS, TWISTS,
   chainTimes, dailySeed, liningUp, loopPose, newGame, shielded, step, wingAt,

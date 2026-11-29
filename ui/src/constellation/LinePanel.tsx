@@ -1,13 +1,13 @@
 // The star you picked, in words: the line itself, where it lives and came from, when it was used,
 // and what you can do with it (pin it, forget it, merge it with another line of the same place).
 import { useEffect, useState } from "react";
-import { api, errorText } from "../api.ts";
+import { api, errorText } from "../services/api.service.ts";
 import { ask } from "../components/Confirm.tsx";
 import { Icon } from "../components/bits.tsx";
-import { cx, date, dayOrText, plural, when } from "../format.ts";
-import type { GraphEdge, GraphNode, Why } from "../types.ts";
+import { cx, date, dayOrText, plural, when } from "../utils/format.ts";
+import type { GraphEdge, GraphNode, Why } from "../types/camp.ts";
 
-import { w } from "../words.ts";
+import { w } from "../utils/words.ts";
 const HOW: Record<string, string> = { get remember() { return `the ${w("crew")} noted it`; }, feedback: "your feedback", suggestion: "a suggestion you approved", you: "you", tidy: "a shorter version you approved" };
 const USED: Record<Why["how"], string> = { relevant: "Loaded: it bore on the request", recall: "Found with recall" };
 const day = (iso: string) => date(iso);

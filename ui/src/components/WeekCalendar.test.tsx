@@ -2,7 +2,7 @@
 // cover, today marked, and a link only when it's Google Calendar's own.
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
-import type { CalendarWeek } from "../types.ts";
+import type { CalendarWeek } from "../types/camp.ts";
 import { WeekCalendar, daysOf, weekStart } from "./WeekCalendar.tsx";
 
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });

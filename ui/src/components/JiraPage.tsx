@@ -4,14 +4,14 @@
 // Epics: an epic opens like any ticket, listing the tickets in it.
 
 import { useEffect, useState } from "react";
-import { api, errorText } from "../api.ts";
-import { when } from "../format.ts";
-import { Markdown } from "../markdown.tsx";
-import type { CampState, JiraCard, JiraDetail, JiraRef } from "../types.ts";
+import { api, errorText } from "../services/api.service.ts";
+import { when } from "../utils/format.ts";
+import { Markdown } from "./Markdown.tsx";
+import type { CampState, JiraCard, JiraDetail, JiraRef } from "../types/camp.ts";
 import { Icon } from "./bits.tsx";
 import { TicketDebrief } from "./TicketDebrief.tsx";
 import { Dialog } from "./Dialog.tsx";
-import { STATUS_NAMES } from "../tickets.ts";
+import { STATUS_NAMES } from "../stores/tickets.store.ts";
 export const pillOf = (g: JiraCard["group"]) => (g === "done" ? "pill done" : g === "doing" ? "pill live" : "pill");
 
 // The ticket to start work on: "Start work…" hands it to the kickoff stepper (TicketWizard.tsx).

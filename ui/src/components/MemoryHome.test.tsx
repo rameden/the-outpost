@@ -1,7 +1,7 @@
 // The Memory page: List (the lines and the wiki together), Map (the constellation, drawn in the page) and By member.
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
-import type { CampState, MemoryPlace } from "../types.ts";
+import type { CampState, MemoryPlace } from "../types/camp.ts";
 import { MemoryHome } from "./MemoryHome.tsx";
 
 afterEach(cleanup);

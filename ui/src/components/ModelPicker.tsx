@@ -1,13 +1,13 @@
 // The model picker for one crew member: model, effort, and how many turns a run may take.
 
 import { useEffect, useRef, useState } from "react";
-import { api, errorText } from "../api.ts";
-import type { Character, ModelList } from "../types.ts";
-import { isAuto } from "../format.ts";
-import { useDismiss } from "./usePopover.ts";
+import { api, errorText } from "../services/api.service.ts";
+import type { Character, ModelList } from "../types/camp.ts";
+import { isAuto } from "../utils/format.ts";
+import { useDismiss } from "../hooks/usePopover.ts";
 import { AUTO_CHOICES, ModelSelect } from "./ModelSelect.tsx";
 
-import { w } from "../words.ts";
+import { w } from "../utils/words.ts";
 // The model list, per runtime (your subscription and the API offer different models).
 const lists = new Map<string, ModelList>();
 

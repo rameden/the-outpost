@@ -13,13 +13,13 @@
 // wait for your OK. Activity keeps a summary of what's on, with a link here (AutomaticSummary).
 
 import { useCallback, useEffect, useState, type ReactNode } from "react";
-import { api, errorText } from "../api.ts";
+import { api, errorText } from "../services/api.service.ts";
 import { Icon } from "../components/bits.tsx";
-import { leadName, money, nameNow, plural, weekRange, when } from "../format.ts";
-import type { CampState, HomePage, Kind, Offer, WeekScore } from "../types.ts";
+import { leadName, money, nameNow, plural, weekRange, when } from "../utils/format.ts";
+import type { CampState, HomePage, Kind, Offer, WeekScore } from "../types/camp.ts";
 
-import { w } from "../words.ts";
-import { outpostName } from "../outpost.ts";
+import { w } from "../utils/words.ts";
+import { outpostName } from "../config/outpost.ts";
 export const KIND: Record<Kind, string> = {
   work: "Building and changing", feedback: "Bringing in review feedback", writeup: "Asking for a write-up",
   goahead: "Saying “go ahead”", question: "Asking how something is", review: "Asking for a review",

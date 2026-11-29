@@ -1,11 +1,11 @@
 // The Notes panel: your notes as a list, one being written, and what a note can be sent to.
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { notesNow, resetNotes, flushNotes } from "../notes.ts";
+import { notesNow, resetNotes, flushNotes } from "../stores/notes.store.ts";
 import { ConfirmHost } from "./Confirm.tsx";
 import { NotesPanel, NotesRail, PickToNote } from "./Notes.tsx";
 import { VoiceOn } from "./ReadAloud.tsx";
-import { player, reading } from "../readaloud.ts";
+import { player, reading } from "../services/readaloud.service.ts";
 
 const NOTES = [
   { id: "aaaaaa111111", title: "Release steps", text: "1. Tag\n2. Deploy", created: "2026-11-10T09:00:00.000Z", updated: "2026-11-12T09:00:00.000Z" },

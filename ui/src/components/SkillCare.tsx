@@ -4,10 +4,10 @@
 // The rules themselves are the server's (src/curator.ts, src/learning.ts); this only shows them.
 
 import { useEffect, useState } from "react";
-import { api, errorText } from "../api.ts";
-import { kTok, money, plural, shortModel, when } from "../format.ts";
-import type { CampState } from "../types.ts";
-import { w } from "../words.ts";
+import { api, errorText } from "../services/api.service.ts";
+import { kTok, money, plural, shortModel, when } from "../utils/format.ts";
+import type { CampState } from "../types/camp.ts";
+import { w } from "../utils/words.ts";
 import { Icon } from "./bits.tsx";
 import { complain } from "./StatusLine.tsx";
 

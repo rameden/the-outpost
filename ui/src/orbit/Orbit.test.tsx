@@ -6,8 +6,8 @@ import { join } from "node:path";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { Opener, expectTabWraps } from "../components/modalkit.tsx";
 import { createFeedStore } from "../feed/store.ts";
-import { setCrewColors } from "../format.ts";
-import type { CampEvent, CampState } from "../types.ts";
+import { setCrewColors } from "../utils/format.ts";
+import type { CampEvent, CampState } from "../types/camp.ts";
 import { FLIGHT_MS, Orbit, PING_MS, RING_MS } from "./Orbit.tsx";
 import { SUN_R, orbitOf } from "./scene.ts";
 

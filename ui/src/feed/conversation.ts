@@ -5,8 +5,8 @@
 // by the same reducer, so a conversation looks the same whether it happened a minute or a month ago.
 
 import { useEffect, useState } from "react";
-import { api } from "../api.ts";
-import type { CampEvent } from "../types.ts";
+import { api } from "../services/api.service.ts";
+import type { CampEvent } from "../types/camp.ts";
 import { applyEvent, emptyFeed, type ExpNode, type FeedNode, type FeedState } from "./reducer.ts";
 
 // What the middle of the page shows: Today (your brief, and where things stand), everything, a

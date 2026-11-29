@@ -4,10 +4,10 @@
 // checked by itself.
 
 import { statusLine, type CrewStatus, type QuestOut } from "../feed/reducer.ts";
-import { money, plural, took } from "../format.ts";
-import type { CampState } from "../types.ts";
+import { money, plural, took } from "../utils/format.ts";
+import type { CampState } from "../types/camp.ts";
 
-import { w } from "../words.ts";
+import { w } from "../utils/words.ts";
 // ---------- Quiet ----------
 // A quest that has done nothing for this long is shown as quiet: it may be on a long command, or it may be stuck.
 export const STALL_MS = 3 * 60_000;

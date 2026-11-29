@@ -4,12 +4,12 @@
 // approved when you change it here, pinned to what you saved: the change is yours.
 
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
-import { api, errorText } from "../api.ts";
-import { cx } from "../format.ts";
-import type { SkillDetail } from "../types.ts";
+import { api, errorText } from "../services/api.service.ts";
+import { cx } from "../utils/format.ts";
+import type { SkillDetail } from "../types/camp.ts";
 import { Dialog } from "../components/Dialog.tsx";
 
-import { w, a as an } from "../words.ts";
+import { w, a as an } from "../utils/words.ts";
 const kb = (n: number) => (n < 1024 ? `${n} B` : `${Math.round(n / 102.4) / 10} KB`);
 const q = (owner: string, name: string, path?: string) => `/api/skills/files?owner=${encodeURIComponent(owner)}&name=${encodeURIComponent(name)}${path ? `&path=${encodeURIComponent(path)}` : ""}`;
 

@@ -4,26 +4,26 @@
 // switches and Barnstorm, and Settings. A problem shows by itself.
 
 import { memo, useEffect, useState } from "react";
-import { api, errorText, storeSet } from "../api.ts";
-import { toggleMode } from "../themes.ts";
-import type { Connection } from "../camp.ts";
+import { api, errorText, storeSet } from "../services/api.service.ts";
+import { toggleMode } from "../stores/themes.store.ts";
+import type { Connection } from "../services/camp.service.ts";
 import type { ActivityTab } from "../feed/conversation.ts";
 import { runningCount } from "../feed/reducer.ts";
 import { useFeed, type FeedStore } from "../feed/store.ts";
-import { cash, cx, money, resetIn } from "../format.ts";
-import { w } from "../words.ts";
+import { cash, cx, money, resetIn } from "../utils/format.ts";
+import { w } from "../utils/words.ts";
 import { Icon, type IconName } from "./bits.tsx";
 import { ReadingPlayer } from "./ReadAloud.tsx";
 import { MaeLogo } from "./MaeLogo.tsx";
-import { outpostName, setOutpostName } from "../outpost.ts";
-import { inboxLabel, NO_INBOX, type InboxCount } from "../inbox.ts";
-import { showWaitingOnIcon } from "../favicon.ts";
-import { canNotify, notificationsOn, toggleNotifications } from "../notifications.ts";
-import { showCost } from "../prefs.ts";
+import { outpostName, setOutpostName } from "../config/outpost.ts";
+import { inboxLabel, NO_INBOX, type InboxCount } from "../utils/inbox.ts";
+import { showWaitingOnIcon } from "../services/favicon.service.ts";
+import { canNotify, notificationsOn, toggleNotifications } from "../services/notifications.service.ts";
+import { showCost } from "../stores/prefs.store.ts";
 import type { SettingsSection } from "../settings/sections.ts";
-import type { CampState, GithubStatus } from "../types.ts";
+import type { CampState, GithubStatus } from "../types/camp.ts";
 import { ask } from "./Confirm.tsx";
-import { usePopover } from "./usePopover.ts";
+import { usePopover } from "../hooks/usePopover.ts";
 
 // Finished runs from the last 14 days with no thumb yet (/api/state; older servers leave it out).
 type Unrated = { count: number; latest?: { expedition: string; thread?: string } };
@@ -31,7 +31,7 @@ type Unrated = { count: number; latest?: { expedition: string; thread?: string }
 // Outpost's public landing page (docs/landing.html; scripts/site.sh puts it up). The tour is at /about there.
 export const PROMO = "https://outpostmae.app/";
 import { complain } from "./StatusLine.tsx";
-import { switchRuntime } from "../runtime.ts";
+import { switchRuntime } from "../services/runtime.service.ts";
 
 const capital = (s: string) => s[0].toUpperCase() + s.slice(1);
 

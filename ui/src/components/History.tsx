@@ -8,24 +8,24 @@
 // A dot marks a conversation with something running; a number, decisions waiting on you.
 
 import { memo, useEffect, useMemo, useRef, useState, type DragEvent, type ReactNode } from "react";
-import { api, errorText, storeGet, storeSet } from "../api.ts";
+import { api, errorText, storeGet, storeSet } from "../services/api.service.ts";
 import { activityOf, type View } from "../feed/conversation.ts";
-import type { Need } from "../needs.ts";
-import { inboxLabel, NO_INBOX, type InboxCount } from "../inbox.ts";
+import type { Need } from "../utils/needs.ts";
+import { inboxLabel, NO_INBOX, type InboxCount } from "../utils/inbox.ts";
 import { runningCount } from "../feed/reducer.ts";
 import { exportConversation } from "../feed/exportMarkdown.ts";
 import { useFeed, type FeedStore } from "../feed/store.ts";
-import { cClass, crewName, cx, when } from "../format.ts";
+import { cClass, crewName, cx, when } from "../utils/format.ts";
 import { Drawer, Icon } from "./bits.tsx";
-import type { CampState, Conversation, History as HistoryData, Project } from "../types.ts";
+import type { CampState, Conversation, History as HistoryData, Project } from "../types/camp.ts";
 import { ask } from "./Confirm.tsx";
-import { usePopover } from "./usePopover.ts";
+import { usePopover } from "../hooks/usePopover.ts";
 import { complain, tell } from "./StatusLine.tsx";
-import { say } from "../bus.ts";
-import { addressOf } from "../address.ts";
+import { say } from "../services/bus.service.ts";
+import { addressOf } from "../hooks/useAddress.ts";
 import { MoveOutpost } from "./MoveOutpost.tsx";
 
-import { w } from "../words.ts";
+import { w } from "../utils/words.ts";
 const GENERAL = "general";
 const SHOWN = 5; // conversations listed under a project before "View all"
 

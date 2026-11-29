@@ -17,13 +17,13 @@
 // on a card, click the model line to change model, effort, or turns.
 
 import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent as ReactPointerEvent } from "react";
-import { storeGet, storeSet } from "../api.ts";
-import { glide } from "../motion.tsx";
+import { storeGet, storeSet } from "../services/api.service.ts";
+import { glide } from "./Presence.tsx";
 import { Icon } from "./bits.tsx";
 import { useFeed, type FeedStore } from "../feed/store.ts";
-import { cClass, cx, shortModel, took } from "../format.ts";
-import { w, a as an, cap } from "../words.ts";
-import type { CampState, Character } from "../types.ts";
+import { cClass, cx, shortModel, took } from "../utils/format.ts";
+import { w, a as an, cap } from "../utils/words.ts";
+import type { CampState, Character } from "../types/camp.ts";
 import { statusLine, type CrewStatus, type QuestOut } from "../feed/reducer.ts";
 
 // How long something has been going, as you'd say it.

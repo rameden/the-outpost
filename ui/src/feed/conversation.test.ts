@@ -2,7 +2,7 @@
 // times a second: it hands back the very same object until one of those answers changes, so the
 // page isn't drawn again for every word of a reply.
 import { expect, test } from "vitest";
-import type { CampEvent } from "../types.ts";
+import type { CampEvent } from "../types/camp.ts";
 import { activityOf } from "./conversation.ts";
 import { applyEvent, emptyFeed, type FeedState } from "./reducer.ts";
 

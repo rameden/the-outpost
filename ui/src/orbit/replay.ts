@@ -2,7 +2,7 @@
 // the long stretches where nothing happened cut short, so a day of expeditions is watched in half
 // a minute. Pure: (events) → where each falls on the line, and back.
 
-import type { CampEvent } from "../types.ts";
+import type { CampEvent } from "../types/camp.ts";
 
 export const GAP_MS = 90_000;  // a stretch with nothing in it is cut down to this
 export const TAIL_MS = 4000;   // and the line runs on a little past the last event, so its ending is seen

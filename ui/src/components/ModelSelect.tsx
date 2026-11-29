@@ -8,10 +8,10 @@
 // conversation's model menu). Otherwise a button shows the choice and opens the list under it.
 
 import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from "react";
-import type { ModelList } from "../types.ts";
+import type { ModelList } from "../types/camp.ts";
 import { Icon } from "./bits.tsx";
-import { friendlyModel } from "./modelNames.ts";
-import { cx, isAuto } from "../format.ts";
+import { friendlyModel } from "../utils/modelNames.ts";
+import { cx, isAuto } from "../utils/format.ts";
 
 export type Model = ModelList["models"][number];
 // A choice of the caller's own, listed first: "Same as the camp", "Claude Haiku (the default)"…

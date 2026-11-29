@@ -4,7 +4,7 @@ import { cleanup, render } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 const asked: string[] = [];
-vi.mock("../api.ts", () => ({
+vi.mock("../services/api.service.ts", () => ({
   api: async (path: string) => { asked.push(path); return { terminals: [] }; },
   storeGet: () => null,
 }));

@@ -6,12 +6,12 @@
 // What an event says was written by whoever made it, so it's shown as plain text and nothing else.
 
 import { useEffect, useMemo, useState } from "react";
-import { api, errorText } from "../api.ts";
-import { cx, date, shortDate, timeOfDay, weekday } from "../format.ts";
-import type { CalendarWeek, WeekCalendars, WeekEvent } from "../types.ts";
+import { api, errorText } from "../services/api.service.ts";
+import { cx, date, shortDate, timeOfDay, weekday } from "../utils/format.ts";
+import type { CalendarWeek, WeekCalendars, WeekEvent } from "../types/camp.ts";
 import { Icon } from "./bits.tsx";
 import { Dialog } from "./Dialog.tsx";
-import { usePopover } from "./usePopover.ts";
+import { usePopover } from "../hooks/usePopover.ts";
 
 const DAY = 86_400_000;
 // Midnight on the Monday of the week `d` is in, by the clock here.

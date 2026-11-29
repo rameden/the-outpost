@@ -5,13 +5,13 @@
 // crew), and never shows it again. Then choose which voice and model read, and try it.
 
 import { useEffect, useState } from "react";
-import { api, errorText } from "../api.ts";
+import { api, errorText } from "../services/api.service.ts";
 import { ask } from "../components/Confirm.tsx";
 import { ReadAloud } from "../components/ReadAloud.tsx";
-import type { CampState } from "../types.ts";
+import type { CampState } from "../types/camp.ts";
 
-import { w, many } from "../words.ts";
-import { outpostName } from "../outpost.ts";
+import { w, many } from "../utils/words.ts";
+import { outpostName } from "../config/outpost.ts";
 type Voice = { id: string; name: string; about: string };
 const sample = () => `This is the voice ${outpostName()} reads in. A debrief sounds like this: three ${many(w("expedition"))}, two ${w("quests")}, and one lesson worth keeping.`;
 

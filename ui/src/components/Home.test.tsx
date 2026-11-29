@@ -2,9 +2,9 @@
 // the brief as rows with one next step each: tickets, what's upcoming, your notes.
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
-import type { Brief, CampState, HomePage } from "../types.ts";
-import type { InboxCount } from "../inbox.ts";
-import type { Need } from "../needs.ts";
+import type { Brief, CampState, HomePage } from "../types/camp.ts";
+import type { InboxCount } from "../utils/inbox.ts";
+import type { Need } from "../utils/needs.ts";
 import { Home, RunsOn, greeting, kickoff } from "./Home.tsx";
 
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });

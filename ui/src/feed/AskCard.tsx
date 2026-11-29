@@ -4,14 +4,14 @@
 // so it also closes when you answer from the terminal or your phone.
 
 import { memo, useState } from "react";
-import { api, errorText } from "../api.ts";
-import { cx, shown, when } from "../format.ts";
+import { api, errorText } from "../services/api.service.ts";
+import { cx, shown, when } from "../utils/format.ts";
 import { ASK_LABELS, LIKE, REPLACE_LATER, REPLACE_START, START_LATER, askOutcome, heldAnswer } from "./asks.ts";
 import type { AskNode } from "./reducer.ts";
-import { turnIntoTickets } from "../tickets.ts";
+import { turnIntoTickets } from "../stores/tickets.store.ts";
 import { complain } from "../components/StatusLine.tsx";
 
-import { w } from "../words.ts";
+import { w } from "../utils/words.ts";
 export const AskCard = memo(function AskCard({ ask }: { ask: AskNode }) {
   const [sending, setSending] = useState(false);
   const [draft, setDraft] = useState("");

@@ -4,7 +4,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { createFeedStore } from "../feed/store.ts";
 import type { View } from "../feed/conversation.ts";
-import type { CampState, History as HistoryData } from "../types.ts";
+import type { CampState, History as HistoryData } from "../types/camp.ts";
 import { History } from "./History.tsx";
 
 const conv = (id: string, title: string) =>

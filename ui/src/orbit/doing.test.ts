@@ -1,7 +1,7 @@
 // What one of the crew is doing right now, read out of the live feed.
 import { expect, test } from "vitest";
 import { applyEvent, emptyFeed, type FeedState } from "../feed/reducer.ts";
-import type { CampEvent } from "../types.ts";
+import type { CampEvent } from "../types/camp.ts";
 import { LOG_LINES, asksOf, questsOf, runsOf, waysKey, waysOf } from "./doing.ts";
 
 function feedOf(bodies: object[]): FeedState {

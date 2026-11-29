@@ -7,18 +7,18 @@
 // with the others behind "More". Nothing here happens by itself: every step is your click.
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { api, errorText } from "../api.ts";
+import { api, errorText } from "../services/api.service.ts";
 import { Confirm } from "../components/Confirm.tsx";
 import { Icon } from "../components/bits.tsx";
-import { cx, plural } from "../format.ts";
-import { Presence } from "../motion.tsx";
-import type { CampState, WorkspaceStatus } from "../types.ts";
+import { cx, plural } from "../utils/format.ts";
+import { Presence } from "../components/Presence.tsx";
+import type { CampState, WorkspaceStatus } from "../types/camp.ts";
 import { CommitDialog } from "./CommitDialog.tsx";
 import { PrDialog } from "./PrDialog.tsx";
 import { bringFeedback } from "./Workspaces.tsx";
-import { useDismiss } from "../components/usePopover.ts";
+import { useDismiss } from "../hooks/usePopover.ts";
 
-import { w } from "../words.ts";
+import { w } from "../utils/words.ts";
 type Pr = CampState["prs"][number];
 export type Stage = "working" | "failed" | "changes" | "committed" | "unpushed" | "feedback" | "open" | "merged" | "closed" | "clean";
 export const STEPS = ["Work", "Commit", "Pull request", "Review", "Merged"] as const;

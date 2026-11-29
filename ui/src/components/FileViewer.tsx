@@ -8,17 +8,17 @@
 // the camp keeps itself, such as a crew member's output or a wiki page.
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { api, errorText, treeImageUrl, treeQuery } from "../api.ts";
-import { colourCode, languageOf } from "../code.ts";
-import { sideBySide } from "../diff.ts";
-import { cx } from "../format.ts";
-import type { FilePreview } from "../types.ts";
-import { Markdown } from "../markdown.tsx";
+import { api, errorText, treeImageUrl, treeQuery } from "../services/api.service.ts";
+import { colourCode, languageOf } from "../utils/code.ts";
+import { sideBySide } from "../utils/diff.ts";
+import { cx } from "../utils/format.ts";
+import type { FilePreview } from "../types/camp.ts";
+import { Markdown } from "./Markdown.tsx";
 import { Icon } from "./bits.tsx";
 import { CAMP_FILES, isImage, kindOf, refOf, sizeText, type FileRoot } from "./Files.tsx";
 import { Dialog } from "./Dialog.tsx";
 
-import { w } from "../words.ts";
+import { w } from "../utils/words.ts";
 export const isMarkdown = (name: string) => /\.(md|markdown|mdx)$/i.test(name);
 // A Markdown file's opening block of "key: value" lines between --- rules (a wiki page's summary
 // and the like): shown as a small table above the page, not as a stray rule and a run-on line.

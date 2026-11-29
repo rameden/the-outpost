@@ -6,18 +6,18 @@ import { JiraConnection } from "../components/Jira.tsx";
 import { CalendarConnection } from "../components/Calendar.tsx";
 import { SlackConnection } from "../components/Slack.tsx";
 import { CrewSkills } from "../components/SkillCare.tsx";
-import { api, errorText } from "../api.ts";
+import { api, errorText } from "../services/api.service.ts";
 import { Empty, Icon } from "../components/bits.tsx";
 import { ReadAloud, VoiceOn } from "../components/ReadAloud.tsx";
-import { cClass, cx, leadName, nameNow, stripFrontmatter, when } from "../format.ts";
-import { Markdown } from "../markdown.tsx";
-import type { CampState, Link } from "../types.ts";
+import { cClass, cx, leadName, nameNow, stripFrontmatter, when } from "../utils/format.ts";
+import { Markdown } from "../components/Markdown.tsx";
+import type { CampState, Link } from "../types/camp.ts";
 import { ask } from "../components/Confirm.tsx";
 import { complain } from "../components/StatusLine.tsx";
 import { JobForm } from "./JobForm.tsx";
-import { reportName } from "../inbox.ts";
+import { reportName } from "../utils/inbox.ts";
 
-import { w, a as an, cap } from "../words.ts";
+import { w, a as an, cap } from "../utils/words.ts";
 type Panel = { S: CampState; refresh: () => void };
 
 // ---------- Jobs ----------

@@ -4,7 +4,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-libra
 import { createRef } from "react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { createFeedStore } from "../feed/store.ts";
-import type { CampState } from "../types.ts";
+import type { CampState } from "../types/camp.ts";
 import { Composer, type ComposerHandle, type SendContext } from "./Composer.tsx";
 import { forgetModelLists } from "./ModelPicker.tsx";
 import { StatusLine } from "./StatusLine.tsx";

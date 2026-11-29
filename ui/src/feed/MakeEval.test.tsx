@@ -1,7 +1,7 @@
 // "Make this an eval" under a finished run: the form, what it posts, and what it says back.
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import type { CampEvent } from "../types.ts";
+import type { CampEvent } from "../types/camp.ts";
 import { Feed } from "./Feed.tsx";
 import { createFeedStore } from "./store.ts";
 

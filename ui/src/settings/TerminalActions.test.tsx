@@ -1,7 +1,7 @@
 // Settings → Terminal: the terminal's quick actions are added, edited, reordered and saved here.
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import type { CampState, TermAction } from "../types.ts";
+import type { CampState, TermAction } from "../types/camp.ts";
 import { TerminalActions } from "./TerminalActions.tsx";
 
 const posts: { path: string; body: any }[] = [];

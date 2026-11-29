@@ -10,18 +10,18 @@
 // ticket's details are its own; starting work on it moves it to In progress.
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { api, errorText, storeGet, storeSet } from "../api.ts";
-import { cx, nameNow, plural } from "../format.ts";
-import { Markdown } from "../markdown.tsx";
-import type { CampState, JiraDetail, JiraRef, PendingAttachment, RepoInfo, SendResult, Uploaded } from "../types.ts";
-import { linkAttachment, uploadFile } from "../upload.ts";
+import { api, errorText, storeGet, storeSet } from "../services/api.service.ts";
+import { cx, nameNow, plural } from "../utils/format.ts";
+import { Markdown } from "./Markdown.tsx";
+import type { CampState, JiraDetail, JiraRef, PendingAttachment, RepoInfo, SendResult, Uploaded } from "../types/camp.ts";
+import { linkAttachment, uploadFile } from "../services/upload.service.ts";
 import { AttachmentChip } from "./AttachmentChip.tsx";
 import { Icon } from "./bits.tsx";
 import { startBrief, ticketBranch } from "./JiraPage.tsx";
-import { STATUS_NAMES, isMaeKey, useTickets } from "../tickets.ts";
+import { STATUS_NAMES, isMaeKey, useTickets } from "../stores/tickets.store.ts";
 import { Dialog } from "./Dialog.tsx";
-import { useJiraSearch } from "./useJiraSearch.ts";
-import { w } from "../words.ts";
+import { useJiraSearch } from "../hooks/useJiraSearch.ts";
+import { w } from "../utils/words.ts";
 export const WIZARD_STEPS = ["Ticket", "Details", "Where", "Who", "Start"] as const;
 type Criterion = { text: string; on: boolean };
 // What the details step shows: a Jira ticket's, or an Outpost ticket's made to look the same.

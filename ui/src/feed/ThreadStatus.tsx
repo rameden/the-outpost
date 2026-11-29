@@ -3,10 +3,10 @@
 // The figures come from the quest log and the saved transcripts (src/threadstats.ts).
 
 import { useEffect, useState } from "react";
-import { api, errorText } from "../api.ts";
-import { kTok as kOnly, money, plural, shortModel, took, when } from "../format.ts";
-import { w } from "../words.ts";
-import type { ThreadStats, ContextPart } from "../types.ts";
+import { api, errorText } from "../services/api.service.ts";
+import { kTok as kOnly, money, plural, shortModel, took, when } from "../utils/format.ts";
+import { w } from "../utils/words.ts";
+import type { ThreadStats, ContextPart } from "../types/camp.ts";
 
 const PART: Record<ContextPart["key"], { label: string; hint: string; color: string }> = {
   setup: { label: "Set-up", hint: "The system prompt, standing notes, memory, skills and tool definitions (estimated)", color: "var(--faint)" },

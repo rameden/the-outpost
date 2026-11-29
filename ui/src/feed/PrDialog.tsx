@@ -8,8 +8,8 @@
 
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
-import { api, errorText } from "../api.ts";
-import type { PrDraft } from "../types.ts";
+import { api, errorText } from "../services/api.service.ts";
+import type { PrDraft } from "../types/camp.ts";
 import { Dialog } from "../components/Dialog.tsx";
 
 export type PrDone = { url: string; updated?: boolean; jira?: string };

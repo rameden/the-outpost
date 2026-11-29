@@ -1,7 +1,7 @@
 // The goal set on a conversation, above the message box.
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
-import type { Goal } from "../goal.ts";
+import type { Goal } from "../utils/goal.ts";
 import { GoalBar } from "./GoalBar.tsx";
 
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });

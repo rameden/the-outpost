@@ -5,16 +5,16 @@
 // there, what to be careful with.
 
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { api, errorText } from "../api.ts";
-import { nameNow } from "../format.ts";
-import { friendlyModel } from "./modelNames.ts";
-import type { CampState, History, PickResult, Project, ProjectSettings } from "../types.ts";
+import { api, errorText } from "../services/api.service.ts";
+import { nameNow } from "../utils/format.ts";
+import { friendlyModel } from "../utils/modelNames.ts";
+import type { CampState, History, PickResult, Project, ProjectSettings } from "../types/camp.ts";
 import { useModelList } from "./ModelPicker.tsx";
 import { ModelSelect } from "./ModelSelect.tsx";
 import { Icon } from "./bits.tsx";
 import { Dialog } from "./Dialog.tsx";
 
-import { w } from "../words.ts";
+import { w } from "../utils/words.ts";
 type NewFolder = { path: string; access: "read" | "write" };
 const baseName = (path: string) => path.replace(/\/+$/, "").split("/").pop() ?? "";
 

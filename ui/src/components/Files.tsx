@@ -11,15 +11,15 @@
 // (Changes.tsx): a section you can size, or fold down to a rail.
 
 import { Fragment, memo, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
-import { api, errorText, storeGet, storeSet, treeQuery } from "../api.ts";
-import { cx } from "../format.ts";
-import type { Listing, TreeEntry } from "../types.ts";
+import { api, errorText, storeGet, storeSet, treeQuery } from "../services/api.service.ts";
+import { cx } from "../utils/format.ts";
+import type { Listing, TreeEntry } from "../types/camp.ts";
 import { Drawer, Icon } from "./bits.tsx";
-import { Presence } from "../motion.tsx";
+import { Presence } from "./Presence.tsx";
 import { FileViewer } from "./FileViewer.tsx";
 import { Changes, type Change } from "./Changes.tsx";
 
-import { w } from "../words.ts";
+import { w } from "../utils/words.ts";
 // path and branch: a worktree of that linked folder, shown in its place.
 export type FileRoot = { link: string; path?: string; branch?: string };
 

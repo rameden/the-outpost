@@ -29,22 +29,22 @@
 // smaller, into or out of a replay) moves nothing: that view is simply there.
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type RefObject } from "react";
-import { api, errorText, storeGet, storeSet } from "../api.ts";
+import { api, errorText, storeGet, storeSet } from "../services/api.service.ts";
 import { Icon } from "../components/bits.tsx";
 import { Dialog } from "../components/Dialog.tsx";
 import { STEP_MARK, STEP_SAYS, stepPill } from "../feed/steps.ts";
 import { stepState, type FeedNode, type PlanNode, type PlanQuest } from "../feed/reducer.ts";
 import { createFeedStore, useFeed, type FeedStore } from "../feed/store.ts";
-import { cClass, clock, cx, leadName } from "../format.ts";
+import { cClass, clock, cx, leadName } from "../utils/format.ts";
 import { reelOf, type Reel } from "../orbit/replay.ts";
 import { STARS, wrap } from "../orbit/scene.ts";
 import { Timeline, type Time } from "../orbit/Timeline.tsx";
-import type { CampEvent, CampState } from "../types.ts";
-import { motionOK, useLingering } from "../motion.tsx";
+import type { CampEvent, CampState } from "../types/camp.ts";
+import { motionOK, useLingering } from "../components/Presence.tsx";
 import { Loose, QUEST_SAYS, questState, statesOf, stepSays, tally, TrailGround, plansOf, type CrewId, type Open, type Trailhead } from "./Ground.tsx";
 import { DISC, MOON, moonsOf, ringsOf } from "./rings.ts";
 
-import { w } from "../words.ts";
+import { w } from "../utils/words.ts";
 export { plansOf, type Trailhead } from "./Ground.tsx";
 
 const brief = (task: string) => task.replace(/\s+/g, " ").slice(0, 60);

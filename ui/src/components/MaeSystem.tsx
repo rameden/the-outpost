@@ -27,8 +27,8 @@
 // Decoration: the words beside it say what the page is.
 
 import { useEffect, useMemo, useRef, useState, type PointerEvent, type ReactNode } from "react";
-import { cClass } from "../format.ts";
-import { motionOK } from "../motion.tsx";
+import { cClass } from "../utils/format.ts";
+import { motionOK } from "./Presence.tsx";
 
 export type Orbiter = { id: string; name: string; emoji?: string };
 

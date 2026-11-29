@@ -3,7 +3,7 @@
 // ahead, Escape (or a click outside) doesn't.
 
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
-import { Presence } from "../motion.tsx";
+import { Presence } from "./Presence.tsx";
 import { useModal } from "./Dialog.tsx";
 
 export function Confirm({ title, children, action, danger, busy, onConfirm, onCancel }: {

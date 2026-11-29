@@ -10,9 +10,9 @@
 
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { RUN_DONE } from "../bus.ts";
-import { motionOK } from "../motion.tsx";
-import { seasonById, type Effect } from "../seasons.ts";
+import { RUN_DONE } from "../services/bus.service.ts";
+import { motionOK } from "./Presence.tsx";
+import { seasonById, type Effect } from "../utils/seasons.ts";
 
 export const MAX_PARTICLES = 60;
 const FRAME_MS = 1000 / 30;

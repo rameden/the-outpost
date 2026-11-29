@@ -3,11 +3,11 @@
 // optional note. Rated, it drops off. Nothing here replies to a conversation or starts anything:
 // it only records the rating (feedback.ts), the same one the thumbs under a run give.
 import { useCallback, useEffect, useState } from "react";
-import { api, errorText } from "../api.ts";
-import { crewName, cx, plural, when } from "../format.ts";
-import { Markdown } from "../markdown.tsx";
-import type { CampState } from "../types.ts";
-import { w } from "../words.ts";
+import { api, errorText } from "../services/api.service.ts";
+import { crewName, cx, plural, when } from "../utils/format.ts";
+import { Markdown } from "./Markdown.tsx";
+import type { CampState } from "../types/camp.ts";
+import { w } from "../utils/words.ts";
 import { Icon } from "./bits.tsx";
 
 export type UnratedRun = { expedition: string; thread: string; title: string; agent: string; time: string; task: string; reply: string };

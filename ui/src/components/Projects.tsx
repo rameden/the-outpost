@@ -6,21 +6,21 @@
 // filed under it. Sending from here starts a new conversation in the project.
 
 import { useEffect, useMemo, useState } from "react";
-import { api, errorText } from "../api.ts";
+import { api, errorText } from "../services/api.service.ts";
 import { activityOf, type View } from "../feed/conversation.ts";
 import { useFeed, type FeedStore } from "../feed/store.ts";
 import { MergedWork, WorkspaceBox } from "../feed/Workspaces.tsx";
-import { crewName, money, nameNow, plural, shortModel, spaced, when } from "../format.ts";
-import { Markdown } from "../markdown.tsx";
-import type { CampState, Conversation, History, Project, ProjectPageData, SendResult } from "../types.ts";
+import { crewName, money, nameNow, plural, shortModel, spaced, when } from "../utils/format.ts";
+import { Markdown } from "./Markdown.tsx";
+import type { CampState, Conversation, History, Project, ProjectPageData, SendResult } from "../types/camp.ts";
 import { Icon } from "./bits.tsx";
 import { LinkCommands } from "../panels/Records.tsx";
 import { Confirm } from "./Confirm.tsx";
 import { ChronicleSection } from "./Chronicle.tsx";
 import { PayoffSection } from "./Payoff.tsx";
-import { Presence } from "../motion.tsx";
+import { Presence } from "./Presence.tsx";
 import { complain } from "./StatusLine.tsx";
-import { w } from "../words.ts";
+import { w } from "../utils/words.ts";
 
 // A description as one plain line, for a card (the project's page shows it formatted).
 const plain = (text?: string) => (text ?? "").replace(/[*_`#>]+/g, "").replace(/^\s*[-•]\s+/gm, "").replace(/\s+/g, " ").trim();

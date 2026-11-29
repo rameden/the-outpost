@@ -1,6 +1,6 @@
 // The last day, laid along a line that plays in about half a minute.
 import { expect, test } from "vitest";
-import type { CampEvent } from "../types.ts";
+import type { CampEvent } from "../types/camp.ts";
 import { GAP_MS, REEL_S, TAIL_MS, countAt, paceOf, realAt, reelOf } from "./replay.ts";
 
 const T0 = Date.UTC(2026, 0, 1, 9, 0, 0);

@@ -14,16 +14,16 @@
 // the cards can be grouped under their epics. Nothing here writes to Jira.
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { api, errorText, storeGet, storeSet } from "../api.ts";
-import { cx, leadName, when } from "../format.ts";
-import { Markdown } from "../markdown.tsx";
-import { Presence } from "../motion.tsx";
-import { loadNotes, titleOf, useNotes } from "../notes.ts";
-import type { CampState, JiraCard, JiraPull, JiraRef, MaeTicket, TicketDraft, TicketFrom, TicketStatus } from "../types.ts";
+import { api, errorText, storeGet, storeSet } from "../services/api.service.ts";
+import { cx, leadName, when } from "../utils/format.ts";
+import { Markdown } from "./Markdown.tsx";
+import { Presence } from "./Presence.tsx";
+import { loadNotes, titleOf, useNotes } from "../stores/notes.store.ts";
+import type { CampState, JiraCard, JiraPull, JiraRef, MaeTicket, TicketDraft, TicketFrom, TicketStatus } from "../types/camp.ts";
 import {
   STATUS_NAMES, STATUS_ORDER, closeDrafting, closeTicket, createTicket, createTickets, draftTicket, draftTickets, loadPlans, loadTickets, newTicket, removeTicket, roughTicket, showTicket,
   turnIntoTickets, updateTicket, useTickets, type DraftAsk, type PlanSource, type TicketInput,
-} from "../tickets.ts";
+} from "../stores/tickets.store.ts";
 import { Icon } from "./bits.tsx";
 import { ask } from "./Confirm.tsx";
 import { JiraFilter, filterName } from "./Jira.tsx";
@@ -32,8 +32,8 @@ import { MaeMark } from "./MaeLogo.tsx";
 import { TicketDebrief } from "./TicketDebrief.tsx";
 import { Dialog } from "./Dialog.tsx";
 
-import { w } from "../words.ts";
-import { outpostName } from "../outpost.ts";
+import { w } from "../utils/words.ts";
+import { outpostName } from "../config/outpost.ts";
 import { quietFor } from "../../../src/ticketstate.ts";
 const DONE_SHOWN = 12; // The Outpost's Done grows for ever: the latest few, and the rest on asking
 const SOURCE_KEY = "camp-tickets-source";

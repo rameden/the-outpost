@@ -2,9 +2,9 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { createFeedStore } from "../feed/store.ts";
-import { NO_INBOX, inboxCount, type InboxCount } from "../inbox.ts";
-import type { Need } from "../needs.ts";
-import type { BriefLine, CampEvent, CampState } from "../types.ts";
+import { NO_INBOX, inboxCount, type InboxCount } from "../utils/inbox.ts";
+import type { Need } from "../utils/needs.ts";
+import type { BriefLine, CampEvent, CampState } from "../types/camp.ts";
 import { ConfirmHost } from "./Confirm.tsx";
 import { Inbox } from "./Inbox.tsx";
 

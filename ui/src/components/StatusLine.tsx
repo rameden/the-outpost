@@ -6,7 +6,7 @@
 // dismiss it.
 
 import { useEffect, useState } from "react";
-import { hear, say } from "../bus.ts";
+import { hear, say } from "../services/bus.service.ts";
 import type { FeedStore } from "../feed/store.ts";
 
 const SHOWN_MS = 4000;

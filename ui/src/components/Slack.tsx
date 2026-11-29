@@ -3,11 +3,11 @@
 // this machine and never sent back to the page, so the boxes are empty again once they're saved.
 
 import { useEffect, useState, type FormEvent } from "react";
-import { api, errorText } from "../api.ts";
-import type { CampState } from "../types.ts";
+import { api, errorText } from "../services/api.service.ts";
+import type { CampState } from "../types/camp.ts";
 import { Icon } from "./bits.tsx";
 import { ask } from "./Confirm.tsx";
-import { w as word } from "../words.ts";
+import { w as word } from "../utils/words.ts";
 
 type Slack = NonNullable<CampState["slack"]>;
 

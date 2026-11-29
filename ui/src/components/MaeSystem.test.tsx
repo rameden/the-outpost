@@ -3,7 +3,7 @@ import { act, cleanup, fireEvent, render } from "@testing-library/react";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { setCrewColors } from "../format.ts";
+import { setCrewColors } from "../utils/format.ts";
 import { LAPS, MaeSystem, MOST, TURN_MS } from "./MaeSystem.tsx";
 
 

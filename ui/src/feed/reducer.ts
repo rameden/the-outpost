@@ -6,11 +6,11 @@
 //
 // It never changes the state it's given, so React can skip every card an event didn't touch.
 
-import type { AskKind, Attached, CampEvent, EventOf, Workspaces } from "../types.ts";
+import type { AskKind, Attached, CampEvent, EventOf, Workspaces } from "../types/camp.ts";
 import { askOutcome, heldAnswer } from "./asks.ts";
 
-import { w, atCamp } from "../words.ts";
-import { leadName, shown } from "../format.ts";
+import { w, atCamp } from "../utils/words.ts";
+import { leadName, shown } from "../utils/format.ts";
 export type CrewStatus = { status: "idle" | "active" | "waiting"; line: string };
 
 export type MsgNode = { kind: "msg"; id: string; who: string; emoji: string; text: string; streaming: boolean };

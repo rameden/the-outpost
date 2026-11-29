@@ -4,11 +4,11 @@ import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { Feed } from "../feed/Feed.tsx";
 import { createFeedStore } from "../feed/store.ts";
-import type { CampEvent } from "../types.ts";
+import type { CampEvent } from "../types/camp.ts";
 import { OverlayBoundary, PageBoundary, ZoneBoundary } from "./ErrorBoundary.tsx";
 
 // A stand-in for a card the page can't lay out: any message whose text says so throws.
-vi.mock("../markdown.tsx", () => ({
+vi.mock("./Markdown.tsx", () => ({
   Markdown: ({ text }: { text: string }) => { if (text.includes("BREAKS")) throw new Error("can't lay this out"); return <div className="md">{text}</div>; },
 }));
 

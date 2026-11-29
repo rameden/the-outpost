@@ -6,7 +6,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { Drawer, Icon } from "../components/bits.tsx";
-import { date, plural } from "../format.ts";
+import { date, plural } from "../utils/format.ts";
 import type { Releases, Release, Note } from "../../../src/releases.ts";
 
 const day = (iso: string) => date(iso);

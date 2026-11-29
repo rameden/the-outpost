@@ -3,8 +3,8 @@
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { createFeedStore } from "../feed/store.ts";
-import type { InboxCount } from "../inbox.ts";
-import type { CampState } from "../types.ts";
+import type { InboxCount } from "../utils/inbox.ts";
+import type { CampState } from "../types/camp.ts";
 import { ActivityPage, activityTabs } from "./ActivityPage.tsx";
 
 const posts: { path: string; body: unknown }[] = [];

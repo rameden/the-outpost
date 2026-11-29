@@ -4,7 +4,7 @@ import { cleanup, fireEvent, render, screen, within } from "@testing-library/rea
 import { useState } from "react";
 import { afterEach, expect, test, vi } from "vitest";
 import { ModelSelect, filterGroups, modelGroups, type Model } from "./ModelSelect.tsx";
-import { friendlyModel } from "./modelNames.ts";
+import { friendlyModel } from "../utils/modelNames.ts";
 
 afterEach(cleanup);
 

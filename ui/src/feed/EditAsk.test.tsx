@@ -2,7 +2,7 @@
 // changed message goes in the copy, and the files are put back only if you say so.
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { hear, type Ask } from "../bus.ts";
+import { hear, type Ask } from "../services/bus.service.ts";
 import { Resend, resendPlan, useEditAsk, type ResendFrom } from "./EditAsk.tsx";
 import type { ExpNode } from "./reducer.ts";
 

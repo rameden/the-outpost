@@ -8,10 +8,10 @@
 // request in the message box instead (the Warden drafts the comment and you approve it, word for word).
 
 import { createContext, useContext, useState } from "react";
-import { say, type Sent } from "../bus.ts";
-import { cx, plural } from "../format.ts";
+import { say, type Sent } from "../services/bus.service.ts";
+import { cx, plural } from "../utils/format.ts";
 
-import { w } from "../words.ts";
+import { w } from "../utils/words.ts";
 export type Finding = { severity: "blocker" | "should" | "nit"; file: string; line?: number; title: string; detail: string };
 const LABEL = { blocker: "Must fix", should: "Should fix", nit: "Small" } as const;
 const ORDER = { blocker: 0, should: 1, nit: 2 } as const;

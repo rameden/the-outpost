@@ -2,8 +2,8 @@
 // only the lines it used; pick more and theirs join them. The rest of the map steps back (it isn't
 // taken away) until you show it all again.
 import { Icon } from "../components/bits.tsx";
-import { cx, plural, when } from "../format.ts";
-import type { GraphNode, GraphRun } from "../types.ts";
+import { cx, plural, when } from "../utils/format.ts";
+import type { GraphNode, GraphRun } from "../types/camp.ts";
 
 // A run is known by its conversation. One with none was a scheduled job, or its conversation has gone since.
 export const runName = (r: GraphRun) => r.thread?.title || (r.thread ? "An untitled conversation" : "A run with no conversation");

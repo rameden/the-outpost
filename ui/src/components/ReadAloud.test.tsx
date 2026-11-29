@@ -3,8 +3,8 @@
 // when the voice can't be fetched.
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { chunkText, player, spoken, spokenLines } from "../readaloud.ts";
-import type { Debrief } from "../tickets.ts";
+import { chunkText, player, spoken, spokenLines } from "../services/readaloud.service.ts";
+import type { Debrief } from "../stores/tickets.store.ts";
 import { ReadAloud, ReadingPlayer, VoiceOn } from "./ReadAloud.tsx";
 import { debriefSpeech } from "./TicketDebrief.tsx";
 

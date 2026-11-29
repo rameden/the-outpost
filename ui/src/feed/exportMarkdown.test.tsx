@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, expect, test, vi } from "vitest";
-import { setCrewColors } from "../format.ts";
+import { setCrewColors } from "../utils/format.ts";
 import { conversationMarkdown, exportConversation, markdownName } from "./exportMarkdown.ts";
 import type { ExpNode, FeedNode } from "./reducer.ts";
 

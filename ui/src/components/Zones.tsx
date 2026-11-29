@@ -6,9 +6,9 @@
 // whether it's on show, is up to whoever uses the frame.
 
 import { Fragment, useEffect, useState, type CSSProperties, type KeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
-import { drag, fitsContent, isGrow, zonesOf, type Item, type Layout, type Size, type Split, type Zone } from "../layout.ts";
-import { cx } from "../format.ts";
-import { LEAVE_MS, motionOK } from "../motion.tsx";
+import { drag, fitsContent, isGrow, zonesOf, type Item, type Layout, type Size, type Split, type Zone } from "../utils/layout.ts";
+import { cx } from "../utils/format.ts";
+import { LEAVE_MS, motionOK } from "./Presence.tsx";
 
 // hidden: takes no room at all. collapsed: only a small tab that brings it back.
 export type ZoneState = "shown" | "hidden" | "collapsed";

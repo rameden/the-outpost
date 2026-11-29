@@ -2,18 +2,18 @@
 // memory (editable), the files they've made, and what they are (tools, skills, stats).
 
 import { Fragment, useCallback, useEffect, useLayoutEffect, useReducer, useRef, useState, type FormEvent, type ReactNode } from "react";
-import { say } from "../bus.ts";
-import { api, errorText, outputUrl } from "../api.ts";
+import { say } from "../services/bus.service.ts";
+import { api, errorText, outputUrl } from "../services/api.service.ts";
 import { liveKey, type CrewStatus } from "../feed/reducer.ts";
 import { useFeed, type FeedStore, type RunEvent } from "../feed/store.ts";
-import { cClass, clock, cx, dayLabel, isImagePath, kTok, leadEmoji, leadName, money, plural, shortModel, spaced, stripFrontmatter, took, when } from "../format.ts";
-import { Markdown } from "../markdown.tsx";
-import type { AgentDetail, CampEvent, CampState, SendResult, Transcript, TranscriptPart } from "../types.ts";
+import { cClass, clock, cx, dayLabel, isImagePath, kTok, leadEmoji, leadName, money, plural, shortModel, spaced, stripFrontmatter, took, when } from "../utils/format.ts";
+import { Markdown } from "./Markdown.tsx";
+import type { AgentDetail, CampEvent, CampState, SendResult, Transcript, TranscriptPart } from "../types/camp.ts";
 import type { OpenPicker } from "./Crew.tsx";
 import { Clamp, Empty, Icon } from "./bits.tsx";
 import { Dialog } from "./Dialog.tsx";
 
-import { w, a as an, atCamp } from "../words.ts";
+import { w, a as an, atCamp } from "../utils/words.ts";
 export type AgentTab = "chat" | "runs" | "memory" | "outputs" | "about";
 const TABS: [AgentTab, string][] = [["chat", "Chat"], ["runs", "Runs"], ["memory", "Memory"], ["outputs", "Outputs"], ["about", "About"]];
 const sourceLabel = (source: string): string | undefined => ({ user: "You", direct: "You", discord: "You (Discord)", brief: `${leadEmoji()} ${leadName()}'s brief`, job: "⏰ Scheduled job" } as Record<string, string>)[source];

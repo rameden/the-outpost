@@ -2,7 +2,7 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
 import { parseView } from "../feed/conversation.ts";
-import type { CampState } from "../types.ts";
+import type { CampState } from "../types/camp.ts";
 import { WikiHome, pageName } from "./Wiki.tsx";
 
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });

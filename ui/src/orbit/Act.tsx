@@ -4,12 +4,12 @@
 // on the feed like anything else, so nothing here keeps a copy of the camp's state.
 
 import { useRef, useState, type FormEvent } from "react";
-import { api, errorText } from "../api.ts";
+import { api, errorText } from "../services/api.service.ts";
 import { AskCard } from "../feed/AskCard.tsx";
 import type { AskNode } from "../feed/reducer.ts";
-import type { SendResult } from "../types.ts";
+import type { SendResult } from "../types/camp.ts";
 
-import { w, a as an } from "../words.ts";
+import { w, a as an } from "../utils/words.ts";
 // A line to type and a button to send it. onSay: sends it, and gives back what to say about that
 // (nothing, for the usual "Sent"). What you typed stays if it couldn't be sent.
 export function Say({ label, placeholder, button = "Send", onSay }: { label: string; placeholder: string; button?: string; onSay: (text: string) => Promise<string | void> }) {

@@ -5,8 +5,8 @@
 import { memo, useEffect, useMemo, useRef, type CSSProperties } from "react";
 import { stepState, type FeedNode, type PlanNode, type PlanQuest, type StepState } from "../feed/reducer.ts";
 import { STEP_MARK, STEP_SAYS, stepPill } from "../feed/steps.ts";
-import { cClass, cx, leadName } from "../format.ts";
-import { w } from "../words.ts";
+import { cClass, cx, leadName } from "../utils/format.ts";
+import { w } from "../utils/words.ts";
 import { layoutOf, PAD, STEP_H, STEP_W } from "./layout.ts";
 
 // A plan in the feed: the run it belongs to (and the conversation that run is in, if any), and the

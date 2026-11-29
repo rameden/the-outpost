@@ -4,7 +4,7 @@
 // the text around it and its centre is the kit's amber (--wordmark and --logo-dot in styles.css).
 // The smaller amber dot sitting in a gap in the outer ring is an outpost.
 
-import { outpostName } from "../outpost.ts";
+import { outpostName } from "../config/outpost.ts";
 
 export function MaeLogo({ className, name = outpostName() }: { className?: string; name?: string }) {
   return (

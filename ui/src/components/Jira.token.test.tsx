@@ -4,7 +4,7 @@
 // and still lets you link again or unlink.
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import type { CampState, JiraStatus } from "../types.ts";
+import type { CampState, JiraStatus } from "../types/camp.ts";
 import { ConfirmHost } from "./Confirm.tsx";
 import { JIRA_PRESETS, JiraConnection } from "./Jira.tsx";
 

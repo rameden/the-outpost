@@ -4,10 +4,10 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { hear, type Ask } from "../bus.ts";
-import { setCrewColors } from "../format.ts";
-import { Markdown } from "../markdown.tsx";
-import type { CampState } from "../types.ts";
+import { hear, type Ask } from "../services/bus.service.ts";
+import { setCrewColors } from "../utils/format.ts";
+import { Markdown } from "../components/Markdown.tsx";
+import type { CampState } from "../types/camp.ts";
 import { AsideButton } from "./Aside.tsx";
 import { ForkButton } from "./Fork.tsx";
 import { Findings, WorksInRepo, fixRequest, parseFindings, postRequest } from "./Findings.tsx";

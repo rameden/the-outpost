@@ -7,13 +7,13 @@
 // Model, effort, and turn limit are set from their card afterwards, like anyone's.
 
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { api, errorText } from "../api.ts";
-import { cx, nameNow } from "../format.ts";
-import type { Character } from "../types.ts";
+import { api, errorText } from "../services/api.service.ts";
+import { cx, nameNow } from "../utils/format.ts";
+import type { Character } from "../types/camp.ts";
 import { ask } from "./Confirm.tsx";
 import { Dialog } from "./Dialog.tsx";
 
-import { w, a as an, packNow } from "../words.ts";
+import { w, a as an, packNow } from "../utils/words.ts";
 export const CREW_COLORS = ["teal", "rose", "blue", "gold", "green", "violet", "slate"];
 const handleFrom = (name: string) => name.toLowerCase().replace(/[^a-z0-9]/g, "").slice(0, 20);
 

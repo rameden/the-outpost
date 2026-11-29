@@ -21,17 +21,17 @@
 // A note that's been filed says so, and opens its tickets.
 
 import { memo, useContext, useEffect, useMemo, useRef, useState } from "react";
-import { cx, nameNow, plural, when, youActed } from "../format.ts";
-import { Markdown } from "../markdown.tsx";
-import { editNote, isWriting, keepIdea, loadNotes, newNote, openNote, removeNote, suggestIdeas, ticketBrief, ticketText, titleOf, useNotes, writeTicket } from "../notes.ts";
-import type { Note } from "../types.ts";
-import { createTicket, filedFrom, showTicket as openTicket, turnIntoTickets, useTickets } from "../tickets.ts";
+import { cx, nameNow, plural, when, youActed } from "../utils/format.ts";
+import { Markdown } from "./Markdown.tsx";
+import { editNote, isWriting, keepIdea, loadNotes, newNote, openNote, removeNote, suggestIdeas, ticketBrief, ticketText, titleOf, useNotes, writeTicket } from "../stores/notes.store.ts";
+import type { Note } from "../types/camp.ts";
+import { createTicket, filedFrom, showTicket as openTicket, turnIntoTickets, useTickets } from "../stores/tickets.store.ts";
 import { Drawer, Icon } from "./bits.tsx";
 import { VoiceOn } from "./ReadAloud.tsx";
-import { readAloud, spokenLines } from "../readaloud.ts";
+import { readAloud, spokenLines } from "../services/readaloud.service.ts";
 import { ask } from "./Confirm.tsx";
 
-import { w } from "../words.ts";
+import { w } from "../utils/words.ts";
 // The slim tab down the edge that brings the panel back.
 export function NotesRail({ onShow }: { onShow: () => void }) {
   return (

@@ -3,17 +3,17 @@
 // approvals waiting inside it). Several can be running at once.
 
 import { createContext, memo, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { api, errorText, storeGet, storeSet } from "../api.ts";
-import { say } from "../bus.ts";
+import { api, errorText, storeGet, storeSet } from "../services/api.service.ts";
+import { say } from "../services/bus.service.ts";
 import { AttachmentChip } from "../components/AttachmentChip.tsx";
 import { ItemBoundary } from "../components/ErrorBoundary.tsx";
-import { autoName, cClass, clock, crewId, crewNow, cx, emojiNow, handleFor, handlesNow, leadName, nameNow, plural, shortModel, shown, spaced } from "../format.ts";
+import { autoName, cClass, clock, crewId, crewNow, cx, emojiNow, handleFor, handlesNow, leadName, nameNow, plural, shortModel, shown, spaced } from "../utils/format.ts";
 import { Icon } from "../components/bits.tsx";
 import { ReadAloud } from "../components/ReadAloud.tsx";
 import { MaeSystem } from "../components/MaeSystem.tsx";
-import { Markdown } from "../markdown.tsx";
+import { Markdown } from "../components/Markdown.tsx";
 import { CopyButton } from "../components/CopyButton.tsx";
-import { motionOK } from "../motion.tsx";
+import { motionOK } from "../components/Presence.tsx";
 import { AskCard } from "./AskCard.tsx";
 import { Changes } from "./Changes.tsx";
 import { FileCard } from "./FileCard.tsx";
@@ -30,7 +30,7 @@ import { Loose, looseOf, tally, TrailGround } from "../trail/Ground.tsx";
 import { useFeed, type FeedStore } from "./store.ts";
 import { complain } from "../components/StatusLine.tsx";
 
-import { w, a as an } from "../words.ts";
+import { w, a as an } from "../utils/words.ts";
 // Also what Today offers a newcomer to try (components/Home.tsx).
 export const examples = () => [
   `Have the ${nameNow("Scout")} look into how other agent harnesses handle memory, then the ${nameNow("Scribe")} write it up as a short doc.`,

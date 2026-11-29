@@ -2,7 +2,7 @@
 // skills they've been given, the ones the whole camp shares, and the connectors they may call.
 // Each is a real, named thing, read from what the camp reports.
 
-import type { CampState } from "../types.ts";
+import type { CampState } from "../types/camp.ts";
 
 export type KitItem = {
   id: string; kind: "skill" | "connector"; name: string; about: string;

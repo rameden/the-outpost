@@ -3,7 +3,7 @@
 // name, and worktrees are found or made from behind theirs; and what git says when it refuses is shown, not swallowed.
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
-import type { RepoInfo } from "../types.ts";
+import type { RepoInfo } from "../types/camp.ts";
 import { WorkIn, WorkOptions, chosenWorkspaces, leftOut, outOnReply, outsideChoice, outsidePick, replyPick, usedIn, workingOn } from "./WorkIn.tsx";
 
 afterEach(cleanup);

@@ -1,9 +1,9 @@
 // The terminal's rail: the slim tab it leaves while hidden. Kept apart from Terminal.tsx so the
 // page's main script can show it without xterm, which loads only when the terminal is opened.
 import { useEffect, useState } from "react";
-import { api, storeGet } from "../api.ts";
+import { api, storeGet } from "../services/api.service.ts";
 import { Icon } from "./bits.tsx";
-import type { TerminalInfo } from "../types.ts";
+import type { TerminalInfo } from "../types/camp.ts";
 
 // The last line your last terminal printed: checked every 2 seconds while the terminal is open,
 // every 15 while it's hidden (and when you come back to the page). Null when there's no terminal to show.

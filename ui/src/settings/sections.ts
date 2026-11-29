@@ -1,4 +1,4 @@
-import { w } from "../words.ts";
+import { w } from "../utils/words.ts";
 import type { IconName } from "../components/bits.tsx";
 // Settings' sections by name, apart from Settings.tsx so the page's main script can read a
 // section off a link (or type one) without loading Settings itself, which loads when it's opened.

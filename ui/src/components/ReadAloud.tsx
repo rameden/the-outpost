@@ -1,5 +1,5 @@
 import { createContext, useContext, useId, useSyncExternalStore } from "react";
-import { SPEEDS, onReading, player, readAloud, reading, spoken } from "../readaloud.ts";
+import { SPEEDS, onReading, player, readAloud, reading, spoken } from "../services/readaloud.service.ts";
 import { Icon } from "./bits.tsx";
 
 // Whether a voice is connected (Settings, Voice). Without one there's nothing to read with, so the

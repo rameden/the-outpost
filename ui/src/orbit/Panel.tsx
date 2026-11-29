@@ -7,14 +7,14 @@ import { useEffect, useMemo, useState, type ReactNode, type RefObject } from "re
 import { Icon } from "../components/bits.tsx";
 import type { CrewStatus, QuestOut } from "../feed/reducer.ts";
 import { useFeed, type FeedStore } from "../feed/store.ts";
-import { cClass, cx, leadName, shortModel, took } from "../format.ts";
+import { cClass, cx, leadName, shortModel, took } from "../utils/format.ts";
 import { Decisions, Dispatch, Steer, Stop } from "./Act.tsx";
 import { asksOf, questsOf, runsOf, type Line } from "./doing.ts";
 import { levelOf, questsDone, type KitItem } from "./kit.ts";
 import { quietFor, sayOf, spendLine, stalled, NEAR_FULL } from "./meaning.ts";
 import { lapOf } from "./scene.ts";
 
-import { w, a as an, cap, atCamp } from "../words.ts";
+import { w, a as an, cap, atCamp } from "../utils/words.ts";
 export type Body = { id: string; name: string; emoji?: string; role?: string; model?: string; effort?: string };
 
 // The time, ticking, for as long as there's something to time. clock: what time it is (a replay has its own).

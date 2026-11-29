@@ -2,7 +2,7 @@
 // the list of every model you can use.
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import type { CampState } from "../types.ts";
+import type { CampState } from "../types/camp.ts";
 import { ChatModel } from "./ChatModel.tsx";
 import { forgetModelLists } from "./ModelPicker.tsx";
 

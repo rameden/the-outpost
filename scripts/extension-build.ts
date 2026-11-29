@@ -116,7 +116,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     logLevel: "warn",
     plugins: [react()],
     // The game's one tie to Mae is where it keeps its best scores: here, that's the extension's storage.
-    resolve: { alias: [{ find: "../api.ts", replacement: join(EXT, "src", "store.ts") }] },
+    resolve: { alias: [{ find: "../services/api.service.ts", replacement: join(EXT, "src", "store.ts") }] },
     define: {
       "process.env.NODE_ENV": JSON.stringify("production"),
       OVERLAY_CSS: JSON.stringify(readFileSync(join(EXT, "src", "tokens.css"), "utf8") + styles.overlay),

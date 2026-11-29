@@ -13,8 +13,8 @@
 // (Enter itself belongs to whoever owns the box: see enterInCode.)
 
 import { useEffect, useImperativeHandle, useLayoutEffect, useRef, type ClipboardEvent, type KeyboardEvent, type Ref } from "react";
-import { whichOf } from "../shortcuts.ts";
-import { backspace, belowBlock, codeLine, forwardDelete, highlight, insideFence, link, newline, tidyPaste, wrap, type Edit } from "../compose.ts";
+import { whichOf } from "../config/shortcuts.ts";
+import { backspace, belowBlock, codeLine, forwardDelete, highlight, insideFence, link, newline, tidyPaste, wrap, type Edit } from "../utils/compose.ts";
 
 export type MessageInputHandle = {
   readonly value: string;

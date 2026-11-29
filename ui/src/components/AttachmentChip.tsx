@@ -1,8 +1,8 @@
 // One attachment, as a chip: in the composer while it waits to be sent, and on its expedition.
 
-import { thumbUrl } from "../api.ts";
-import { cx, isImagePath } from "../format.ts";
-import type { Attached } from "../types.ts";
+import { thumbUrl } from "../services/api.service.ts";
+import { cx, isImagePath } from "../utils/format.ts";
+import type { Attached } from "../types/camp.ts";
 import { Icon } from "./bits.tsx";
 
 export function AttachmentChip({ a, big, status, onRemove }: { a: Attached; big?: boolean; status?: "uploading" | "ready" | "error"; onRemove?: () => void }) {

@@ -3,12 +3,12 @@
 // update. A week is written when you ask (it uses a little of your plan), and kept.
 
 import { useEffect, useState } from "react";
-import { api, errorText } from "../api.ts";
-import { nameNow, when } from "../format.ts";
-import { Markdown } from "../markdown.tsx";
-import type { ChroniclePage, SendResult } from "../types.ts";
+import { api, errorText } from "../services/api.service.ts";
+import { nameNow, when } from "../utils/format.ts";
+import { Markdown } from "./Markdown.tsx";
+import type { ChroniclePage, SendResult } from "../types/camp.ts";
 
-import { w } from "../words.ts";
+import { w } from "../utils/words.ts";
 // The bullets under "In plain terms".
 export function plainTerms(text: string): string {
   const m = text.match(/^#{1,4}\s*In plain terms\s*$/im);

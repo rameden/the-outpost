@@ -12,20 +12,20 @@
 //   - reports from scheduled jobs, to read and mark as read.
 
 import { useMemo, useState } from "react";
-import { api, errorText } from "../api.ts";
+import { api, errorText } from "../services/api.service.ts";
 import { ask } from "./Confirm.tsx";
 import { AskCard } from "../feed/AskCard.tsx";
 import type { View } from "../feed/conversation.ts";
 import { findNodes, type AskNode } from "../feed/reducer.ts";
 import { useFeed, type FeedStore } from "../feed/store.ts";
-import { leadName, when } from "../format.ts";
-import { ACT, briefAct, briefLineFor, briefOnly, inboxLabel, type InboxCount } from "../inbox.ts";
-import type { Need } from "../needs.ts";
+import { leadName, when } from "../utils/format.ts";
+import { ACT, briefAct, briefLineFor, briefOnly, inboxLabel, type InboxCount } from "../utils/inbox.ts";
+import type { Need } from "../utils/needs.ts";
 import { Inbox as Reports, Skills } from "../panels/Records.tsx";
 import { useHome } from "../settings/DrivePage.tsx";
 import { ProposalCard } from "../settings/MemoryPage.tsx";
-import type { BriefLine, CampState, Proposal } from "../types.ts";
-import { w } from "../words.ts";
+import type { BriefLine, CampState, Proposal } from "../types/camp.ts";
+import { w } from "../utils/words.ts";
 import { Empty, Icon } from "./bits.tsx";
 import { Chained, chainedOf } from "./Waiting.tsx";
 

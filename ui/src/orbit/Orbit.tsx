@@ -47,17 +47,17 @@
 // nothing is sent across the sky; what each is doing is still all there.
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent as ReactPointerEvent } from "react";
-import { api, errorText, storeGet, storeSet } from "../api.ts";
+import { api, errorText, storeGet, storeSet } from "../services/api.service.ts";
 import { contour, contourPoints, LAP, MARKS, stretch, TAIL } from "../components/MaeSystem.tsx";
 import { Icon } from "../components/bits.tsx";
 import { useModal } from "../components/Dialog.tsx";
 import { runningCount, type CrewStatus, type QuestOut } from "../feed/reducer.ts";
 import { createFeedStore, useFeed, type FeedStore } from "../feed/store.ts";
-import { calledEver, cClass, cx, leadName, money, nameNow } from "../format.ts";
-import { showCost } from "../prefs.ts";
-import { w } from "../words.ts";
-import { motionOK } from "../motion.tsx";
-import type { CampEvent, CampState } from "../types.ts";
+import { calledEver, cClass, cx, leadName, money, nameNow } from "../utils/format.ts";
+import { showCost } from "../stores/prefs.store.ts";
+import { w } from "../utils/words.ts";
+import { motionOK } from "../components/Presence.tsx";
+import type { CampEvent, CampState } from "../types/camp.ts";
 import { direct, type Cut } from "./ambient.ts";
 import { DEMO_CREW, demoCamp, runDemo } from "./demo.ts";
 import { waysKey, waysOf } from "./doing.ts";

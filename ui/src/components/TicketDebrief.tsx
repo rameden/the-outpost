@@ -1,10 +1,10 @@
 import { useEffect, useState } from "react";
-import { errorText } from "../api.ts";
-import { when } from "../format.ts";
-import { holdDebrief, loadDebrief, type Debrief } from "../tickets.ts";
+import { errorText } from "../services/api.service.ts";
+import { when } from "../utils/format.ts";
+import { holdDebrief, loadDebrief, type Debrief } from "../stores/tickets.store.ts";
 import { ReadAloud } from "./ReadAloud.tsx";
 
-import { w, many } from "../words.ts";
+import { w, many } from "../utils/words.ts";
 const n = (count: number, word: string) => `${count} ${count === 1 ? word : many(word)}`;
 // The debrief as it's read aloud: the same things in the same order as the page, in sentences.
 export function debriefSpeech(d: Debrief): string {

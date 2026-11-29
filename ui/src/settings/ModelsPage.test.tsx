@@ -1,7 +1,7 @@
 // Settings → Models: connecting a provider with a key, forgetting it, and choosing the small-jobs model.
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import type { CampState, ProviderState } from "../types.ts";
+import type { CampState, ProviderState } from "../types/camp.ts";
 import { ConfirmHost } from "../components/Confirm.tsx";
 import { forgetModelLists } from "../components/ModelPicker.tsx";
 import { ModelsPage } from "./ModelsPage.tsx";

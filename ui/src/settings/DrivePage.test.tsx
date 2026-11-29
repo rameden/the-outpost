@@ -1,7 +1,7 @@
 // Two pages of Settings: the week in numbers, and the switches for what the camp does unasked.
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
-import type { CampState, HomePage, WeekScore } from "../types.ts";
+import type { CampState, HomePage, WeekScore } from "../types/camp.ts";
 import { AutomaticPage, AutomaticSummary, StatsPage, shownWeek } from "./DrivePage.tsx";
 
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });

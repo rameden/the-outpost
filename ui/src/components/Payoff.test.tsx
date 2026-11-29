@@ -2,7 +2,7 @@
 // it, and what it used.
 import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
-import type { Payoff } from "../types.ts";
+import type { Payoff } from "../types/camp.ts";
 import { PayoffSection, payoffRows } from "./Payoff.tsx";
 
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });

@@ -2,9 +2,9 @@
 // cleared, or the camp was started with a new key). Nothing of the camp is on this page.
 
 import { MaeOrb } from "./MaeOrb.tsx";
-import { outpostName } from "../outpost.ts";
+import { outpostName } from "../config/outpost.ts";
 
-import { w } from "../words.ts";
+import { w } from "../utils/words.ts";
 export function SignIn() {
   const name = outpostName();
   return (

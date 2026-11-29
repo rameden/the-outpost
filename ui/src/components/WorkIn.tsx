@@ -5,12 +5,12 @@
 // worktree that already exists. A follow-up keeps working where its conversation was.
 
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
-import { api, errorText } from "../api.ts";
-import type { RepoInfo } from "../types.ts";
-import { cx } from "../format.ts";
+import { api, errorText } from "../services/api.service.ts";
+import type { RepoInfo } from "../types/camp.ts";
+import { cx } from "../utils/format.ts";
 import { Icon } from "./bits.tsx";
 
-import { w } from "../words.ts";
+import { w } from "../utils/words.ts";
 // link → "new" | "new:<branch>" (a new worktree on a branch by that name) | a worktree's path
 // | "none" (leave the folder out of this conversation altogether) | "use" (outside a project: bring
 // the folder in, in its linked checkout).

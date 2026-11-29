@@ -4,10 +4,10 @@
 // its commands, if any, may run without asking.
 
 import { useRef, useState } from "react";
-import { api, errorText } from "../api.ts";
-import type { CampState, PackPreview } from "../types.ts";
+import { api, errorText } from "../services/api.service.ts";
+import type { CampState, PackPreview } from "../types/camp.ts";
 
-import { w, a as an } from "../words.ts";
+import { w, a as an } from "../utils/words.ts";
 const MAX = 8 * 1024 * 1024;
 const kb = (n: number) => (n < 1024 ? `${n} B` : `${Math.round(n / 102.4) / 10} KB`);
 function toBase64(file: File) {

@@ -1,13 +1,13 @@
 // What an expedition's file tools changed: the list, a diff, and Undo.
 
 import { useEffect, useState } from "react";
-import { api, errorText } from "../api.ts";
-import { plural } from "../format.ts";
-import type { CheckpointDiff, UndoResult } from "../types.ts";
+import { api, errorText } from "../services/api.service.ts";
+import { plural } from "../utils/format.ts";
+import type { CheckpointDiff, UndoResult } from "../types/camp.ts";
 import { ask } from "../components/Confirm.tsx";
 import { complain } from "../components/StatusLine.tsx";
 
-import { w } from "../words.ts";
+import { w } from "../utils/words.ts";
 const WORDS = { created: "created", modified: "changed", deleted: "deleted" };
 
 function DiffLine({ line }: { line: string }) {

@@ -5,14 +5,14 @@
 // these (with wiki_write). You can add a page of your own, change any page, or take one away.
 
 import { useEffect, useMemo, useState, type FormEvent } from "react";
-import { api, errorText } from "../api.ts";
-import { plural } from "../format.ts";
-import { Markdown } from "../markdown.tsx";
-import { Presence } from "../motion.tsx";
-import type { CampState } from "../types.ts";
+import { api, errorText } from "../services/api.service.ts";
+import { plural } from "../utils/format.ts";
+import { Markdown } from "./Markdown.tsx";
+import { Presence } from "./Presence.tsx";
+import type { CampState } from "../types/camp.ts";
 import { Confirm } from "./Confirm.tsx";
 
-import { w } from "../words.ts";
+import { w } from "../utils/words.ts";
 const sections = () => [
   ["facts", "Facts", `What you told the ${w("crew")} or decided. Treated as true.`],
   ["notes", "Notes", `What the ${w("crew")} found, with sources. Treated as claims.`],

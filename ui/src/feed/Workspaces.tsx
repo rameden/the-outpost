@@ -3,10 +3,10 @@
 // (Pull request feedback is brought in from the strip at the top of the conversation: NextStep.)
 
 import { createContext, useContext, useState } from "react";
-import { say } from "../bus.ts";
-import { api, errorText } from "../api.ts";
-import { plural } from "../format.ts";
-import type { Workspaces, WorkspaceStatus } from "../types.ts";
+import { say } from "../services/bus.service.ts";
+import { api, errorText } from "../services/api.service.ts";
+import { plural } from "../utils/format.ts";
+import type { Workspaces, WorkspaceStatus } from "../types/camp.ts";
 import { Icon } from "../components/bits.tsx";
 import { PrDialog } from "./PrDialog.tsx";
 import { CommitDialog } from "./CommitDialog.tsx";
