@@ -159,11 +159,25 @@ function blocks(lines: string[]): ReactNode[] {
     const key = out.length;
     if (FENCE.test(line)) {
       const code: string[] = [];
-      const lang = line.replace(FENCE, "").trim().toLowerCase();
+      // What follows the fence is the language's name when it's one word. Anything longer is the
+      // code itself, typed straight after the fence, so it's kept as the block's first line (and
+      // a fence at the end of that same line closes the block).
+      const after = line.replace(FENCE, "").trim();
+      const typedOn = /\s|`/.test(after);
+      const lang = typedOn ? "" : after.toLowerCase();
       const setIn = new RegExp(`^[ \\t]{0,${indentOf(line)}}`);
       i++;
-      while (i < lines.length && !FENCE.test(lines[i])) code.push(lines[i++].replace(setIn, ""));
-      i++;
+      const shut = typedOn && /```\s*$/.test(after);
+      if (typedOn) code.push(after.replace(/\s*```\s*$/, ""));
+      if (!shut) {
+        while (i < lines.length && !FENCE.test(lines[i])) {
+          // Typed that loosely, a fence at the end of a later line closes the block there too.
+          const m = typedOn ? /^(.*\S)\s*```\s*$/.exec(lines[i]) : null;
+          if (m) { code.push(m[1].replace(setIn, "")); break; }
+          code.push(lines[i++].replace(setIn, ""));
+        }
+        i++;
+      }
       // A review's findings come as a block of their own, shown as a list you can act on.
       const found = lang === "findings" ? parseFindings(code.join("\n")) : null;
       out.push(found ? <Findings key={key} list={found} /> : <pre key={key}><code>{code.join("\n")}</code></pre>);
