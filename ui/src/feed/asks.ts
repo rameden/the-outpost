@@ -29,6 +29,8 @@ export const ASK_NOTIFY_TITLES: Record<AskKind, string> = {
 export const START_LATER = "later";
 export const REPLACE_START = "y+replace";
 export const REPLACE_LATER = "later+replace";
+// The answer that keeps a pattern for commands like this one: "like:" and then the pattern (src/ask.ts).
+export const LIKE = "like:";
 export const heldAnswer = (answer: string) => [START_LATER, REPLACE_LATER].includes(answer.trim().toLowerCase());
 
 // What to show once an approval has been answered (from the page, the terminal, or a phone).
@@ -43,6 +45,7 @@ export function askOutcome(kind: AskKind, answer: string, lapsed?: boolean): str
   if (kind === "question") return answer ? `You answered: ${answer}` : `Skipped: left to the ${leadName()}`;
   if (kind === "describe") return a === "y" ? "✓ Updated as you" : a === "n" || a === "" ? "✕ Not updated" : `↺ Changes requested: ${answer}`;
   if (kind === "post") return a === "y" ? "✓ Posted as you" : a === "n" || a === "" ? "✕ Not posted" : `↺ Changes requested: ${answer}`;
+  if (a.startsWith(LIKE)) return `✓ Allowed, and won't ask again for commands like ${answer.trim().slice(LIKE.length).trim()}`;
   if (a === "always" || a === "a") return "✓ Allowed, and won't ask again for this command";
   return a === "y" ? ASK_LABELS[kind]?.done ?? "✓ Allowed" : "✕ Declined";
 }
