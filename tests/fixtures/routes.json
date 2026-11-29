@@ -154,6 +154,7 @@
   {"method":"GET","path":"/api/tree/find","match":"exact","public":false,"keyInAddress":false,"thisMachineOnly":false},
   {"method":"GET","path":"/api/tree/raw","match":"exact","public":false,"keyInAddress":true,"thisMachineOnly":false},
   {"method":"POST","path":"/api/triggers","match":"exact","public":false,"keyInAddress":false,"thisMachineOnly":false},
+  {"method":"GET","path":"/api/unrated","match":"exact","public":false,"keyInAddress":false,"thisMachineOnly":false},
   {"method":"GET","path":"/api/upload","match":"exact","public":false,"keyInAddress":true,"thisMachineOnly":false},
   {"method":"POST","path":"/api/upload","match":"exact","public":false,"keyInAddress":false,"thisMachineOnly":false},
   {"method":"POST","path":"/api/upload/zip","match":"exact","public":false,"keyInAddress":false,"thisMachineOnly":false},
@@ -179,6 +180,7 @@
   {"method":"GET","path":"/oauth/google","match":"exact","public":true,"keyInAddress":false,"thisMachineOnly":true},
   {"method":"GET","path":"/p","match":"segment","public":true,"keyInAddress":false,"thisMachineOnly":false},
   {"method":"GET","path":"/projects","match":"segment","public":true,"keyInAddress":false,"thisMachineOnly":false},
+  {"method":"GET","path":"/rate","match":"segment","public":true,"keyInAddress":false,"thisMachineOnly":false},
   {"method":"GET","path":"/settings","match":"segment","public":true,"keyInAddress":false,"thisMachineOnly":false},
   {"method":"GET","path":"/splash","match":"exact","public":true,"keyInAddress":false,"thisMachineOnly":false},
   {"method":"GET","path":"/tickets","match":"segment","public":true,"keyInAddress":false,"thisMachineOnly":false}
