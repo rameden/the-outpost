@@ -35,6 +35,7 @@ export interface Flags {
   raw?: boolean; // a POST whose handler reads the request itself: no body is read for it
   // What the handler throws is the request's doing, not a fault of the camp's: it's answered with
   // this status and the error's message, and not put on file. Without it, it's a 500 on file.
+  // (Only what the handler throws: the reading of the body before it is the same on every route.)
   fails?: Fails;
 }
 export interface Route extends Flags {
@@ -43,7 +44,8 @@ export interface Route extends Flags {
   // A route with no handler is a guard: it answers nothing itself, and its localOnly holds for
   // every method and address it covers that no other route names.
   handler?: Handler<any>;
-  // How a POST's body is read for the handler. A body that isn't a JSON object is refused (400) first.
+  // How a POST's body is read for the handler. A body that isn't a JSON object is refused (400)
+  // first, and so is a field no text can be made of.
   body?: Reader<unknown>;
 }
 
@@ -100,6 +102,9 @@ export function listener(routes: Route[]): http.RequestListener {
   const find = router(routes);
   return async (req, res) => {
     let route: Route | undefined;
+    // The route's rule for what its handler throws: nothing until the handler is called, so what
+    // goes wrong before it (a body cut off half-way) is a fault on any route.
+    let rule: Fails | undefined;
     try {
       if (!hostOk(req)) return send(res, 403, { error: "Bad host" });
       const url = new URL(req.url ?? "/", `http://${req.headers.host}`);
@@ -109,27 +114,28 @@ export function listener(routes: Route[]): http.RequestListener {
       // link never changes anything.
       const authed = isKey(req.headers["x-camp-token"]) || (!!route?.keyInAddress && isKey(url.searchParams.get("t")));
       const ctx: Ctx<unknown> = { req, res, url, body: undefined };
+      const run = async (handler: Handler<any>) => { rule = route?.fails; await handler(ctx); };
 
-      if (route?.public && route.handler) return void await route.handler(ctx);
+      if (route?.public && route.handler) return await run(route.handler);
       if (!authed) return send(res, 401, { error: "Missing or wrong camp token" });
       if (route?.localOnly && !fromHere(req)) return send(res, 403, { error: notFromHere() });
-      if (req.method === "GET" && route?.handler) return void await route.handler(ctx);
+      if (req.method === "GET" && route?.handler) return await run(route.handler);
       if (req.method !== "POST") return send(res, 404, { error: "Not found" });
-      if (route?.handler && route.raw) return void await route.handler(ctx);
+      if (route?.handler && route.raw) return await run(route.handler);
       // (Read whether or not the address is one of ours, so a body that's too big or isn't JSON
       // is told so before it's told there's no such route.)
       const body = await readJson(req, route?.bodyLimit);
       if (route?.body) ctx.body = route.body(body);
-      if (route?.handler) return void await route.handler(ctx);
+      if (route?.handler) return await run(route.handler);
       return send(res, 404, { error: "Not found" });
     } catch (err: any) {
       // A refusal says what to answer. Anything else a handler threw is answered by its route's
       // rule, if it has one; otherwise it's a fault of the camp's, not of the request: put on
       // file, named by its route (the path only: a query can carry the key).
-      const ruled = err instanceof Refusal || route?.fails !== undefined;
+      const ruled = err instanceof Refusal || rule !== undefined;
       const status = err instanceof Refusal ? err.status
-        : typeof route?.fails === "number" ? route.fails
-        : route?.fails ? route.fails(err)
+        : typeof rule === "number" ? rule
+        : rule ? rule(err)
         : Number.isInteger(err?.status) ? err.status : 500;
       if (status >= 500 && !ruled) logError(`route:${String(req.url ?? "").split(/[?#]/)[0].slice(0, 60)}`, err, { method: req.method });
       if (res.headersSent) return void res.end(); // it failed part-way through an answer: nothing more to say

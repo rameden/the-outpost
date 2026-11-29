@@ -1,6 +1,7 @@
 // What a POST sent, read into the fields a route names. A reader is one field's reading: each is a
-// coercion the handlers used to write out by hand, and none of them turns a request down (a
-// handler still checks what it needs, in its own order). Nothing here knows about the outpost.
+// coercion the handlers used to write out by hand, and none of them turns a request down for
+// what a field says (a handler still checks what it needs, in its own order). Nothing here
+// knows about the outpost.
 
 import { refuse } from "./http.js";
 
@@ -27,12 +28,17 @@ const object = (raw: unknown): Record<string, unknown> => {
 };
 
 // The reader of a whole body from its fields' readers. A field that isn't named isn't read.
+// One thing makes a reader throw: a value no string can be made of (an object whose toString
+// isn't a function). That's the request's doing, so it's turned down here, by the field's name.
 export function fields<S extends Shape>(shape: S): Reader<Body<S>> {
   const names = Object.keys(shape);
   return (raw) => {
     const from = object(raw);
     const out: Record<string, unknown> = {};
-    for (const name of names) out[name] = shape[name](from[name]);
+    for (const name of names) {
+      try { out[name] = shape[name](from[name]); }
+      catch { throw refuse(400, `The request's "${name}" can't be read as text.`); }
+    }
     return out as Body<S>;
   };
 }
