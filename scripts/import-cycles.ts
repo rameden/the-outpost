@@ -226,7 +226,8 @@ function walk(dir: string, out: string[]): void {
     if (name === "node_modules" || name.startsWith(".")) continue;
     const full = join(dir, name);
     if (statSync(full).isDirectory()) walk(full, out);
-    else if (SOURCE.test(name) && !name.endsWith(".d.ts")) out.push(full);
+    // A test beside its module is not part of what runs: nothing imports it, so it can't be in a cycle.
+    else if (SOURCE.test(name) && !name.endsWith(".d.ts") && !/\.test\.(ts|tsx|mts)$/.test(name)) out.push(full);
   }
 }
 
