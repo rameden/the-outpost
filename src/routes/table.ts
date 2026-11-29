@@ -1,0 +1,41 @@
+// Every route the server answers: the route files, in one list. src/server.ts mounts it, and
+// tests/server/route-inventory.test.ts reads it to check nothing was added, lost or regated.
+
+import type { Route } from "./router.js";
+import { uploadsRoutes } from "./uploads.routes.js";
+import { notesRoutes } from "./notes.routes.js";
+import { memoryRoutes } from "./memory.routes.js";
+import { settingsRoutes } from "./settings.routes.js";
+import { crewRoutes } from "./crew.routes.js";
+import { reposRoutes } from "./repos.routes.js";
+import { terminalRoutes } from "./terminal.routes.js";
+import { projectsRoutes } from "./projects.routes.js";
+import { filesRoutes } from "./files.routes.js";
+import { skillsRoutes } from "./skills.routes.js";
+import { connectorsRoutes } from "./connectors.routes.js";
+import { ticketsRoutes } from "./tickets.routes.js";
+import { reportsRoutes } from "./reports.routes.js";
+import { jobsRoutes } from "./jobs.routes.js";
+import { runRoutes } from "./run.routes.js";
+import { liveRoutes } from "./live.routes.js";
+import { pageRoutes } from "./page.routes.js";
+
+export const ROUTES: Route[] = [
+  ...uploadsRoutes,
+  ...notesRoutes,
+  ...memoryRoutes,
+  ...settingsRoutes,
+  ...crewRoutes,
+  ...reposRoutes,
+  ...terminalRoutes,
+  ...projectsRoutes,
+  ...filesRoutes,
+  ...skillsRoutes,
+  ...connectorsRoutes,
+  ...ticketsRoutes,
+  ...reportsRoutes,
+  ...jobsRoutes,
+  ...runRoutes,
+  ...liveRoutes,
+  ...pageRoutes,
+];
