@@ -12,6 +12,7 @@ import { CREW } from "./crew.js";
 import { loadLinks } from "./links.js";
 import { slash } from "./platform.js";
 import { readArchive, type ArchiveLimits } from "./zip.js";
+import { fixable } from "./utils/errors.js";
 
 export const UPLOADS_DIR = join("camp", "uploads");
 export type Attachment = { kind: "file" | "folder" | "url"; name: string; path?: string; url?: string };
@@ -68,7 +69,6 @@ const ZIP_LIMITS: ArchiveLimits = {
   what: "a folder", notOne: "That isn't a .zip file.",
 };
 const SKIP_IN_ZIP = /(^|\/)(node_modules|\.git)(\/|$)/;
-const fixable = (message: string) => Object.assign(new Error(message), { fixable: true });
 
 export function saveZipFolder(u: { name: string; data: string; batch?: string }) {
   const entries = readArchive(Buffer.from(u.data, "base64"), ZIP_LIMITS)

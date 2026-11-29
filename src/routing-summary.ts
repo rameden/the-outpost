@@ -8,6 +8,7 @@
 
 import { rateOf, type Rate } from "./costs.js";
 import type { DecisionRecord, OutcomeRecord } from "./autoroute.js";
+import { dollars as usd } from "./utils/money.js";
 
 type Logged = DecisionRecord | OutcomeRecord;
 
@@ -171,7 +172,6 @@ export function parseRoutingLog(text: string): Logged[] {
 export function formatRoutingSummary(s: RoutingSummary): string {
   if (!s.runs) return "The routing log is empty: nothing has been routed yet.";
   const pct = (n: number) => `${(n * 100).toFixed(1)}%`;
-  const usd = (n: number) => `$${n.toFixed(2)}`;
   const day = (t: string | null) => (t ? t.slice(0, 10) : "?");
   const cols: [string, (m: ModelPicks) => string][] = [
     ["model", (m) => m.model], ["picks", (m) => String(m.picks)], ["share", (m) => pct(m.share)], ["held", (m) => String(m.held)],

@@ -61,7 +61,7 @@ img { max-width: 100%; }
   --radius: 12px;
   color-scheme: light;
 }
-/* The same two palettes as mission control (ui/src/styles.css): keep them in step. */
+/* The same two palettes as mission control (ui/src/styles/tokens.css): keep them in step. */
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
     --bg: #13110f; --surface: #1b1815; --surface-2: #24201b; --border: #312b25; --border-strong: #453d34;
@@ -85,7 +85,7 @@ img { max-width: 100%; }
   color-scheme: dark;
 }
 
-/* Other palettes: the same as the app's (ui/src/styles.css). Light or dark is still data-theme, or the system. */
+/* Other palettes: the same as the app's (ui/src/styles/palettes.css). Light or dark is still data-theme, or the system. */
 :root[data-palette="harbor"] {
   --bg: #eef2f7; --surface: #fbfcfe; --surface-2: #e2e9f1; --border: #d2dbe6; --border-strong: #b4c1d1;
   --text: #1b2634; --muted: #465568; --faint: #5d697a;
@@ -246,7 +246,7 @@ a.brand { text-decoration: none; }
 @keyframes orb-flicker { 0%, 100% { opacity: .85; } 45% { opacity: 1; } 55% { opacity: .6; } }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .mae-orb { --orb-line: #8ea0d6; --orb-glint: #f3efe6; } }
 :root[data-theme="dark"] .mae-orb { --orb-line: #8ea0d6; --orb-glint: #f3efe6; }
-/* Each theme pack's orb, as in mission control (ui/src/styles.css): keep them in step. */
+/* Each theme pack's orb, as in mission control (ui/src/styles/layout.css): keep them in step. */
 [data-pack="starship"] .mae-orb { --orb-navy: #0f2a40; --orb-ochre: #2fb4d0; --orb-line: #0f2a40; --orb-glint: #0a1620; }
 @media (prefers-color-scheme: dark) { :root[data-pack="starship"]:not([data-theme="light"]) .mae-orb { --orb-ochre: #6fdcf0; --orb-line: #8fc6de; --orb-glint: #eafaff; } }
 :root[data-pack="starship"][data-theme="dark"] .mae-orb { --orb-ochre: #6fdcf0; --orb-line: #8fc6de; --orb-glint: #eafaff; }

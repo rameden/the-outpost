@@ -29,15 +29,16 @@ import { usd } from "./costs.js";
 import { currentName } from "./crew.js";
 import { allFeedback, type Feedback } from "./feedback.js";
 import { flat } from "./helpers.js";
+import { plural as count } from "./utils/text.js";
 import { allQuests, questCost, QUEST_LOG_PATH, type QuestEntry } from "./questlog.js";
 import { ERRORS_PATH } from "./errlog.js";
 import { CAPTURED_DIR } from "./promote.js"; // one folder per captured case, each with a case.json
 import { SIGNALS_PATH } from "./signals.js";
+import { DAY_MS } from "./utils/time.js";
 
 export const REVIEWS_DIR = "camp/reviews";
 
 const TOP = 5;            // how many runs each list shows
-const DAY_MS = 86_400_000;
 
 // ---------- Weeks ----------
 // Weeks run Monday to Sunday by your local calendar (as the other weekly reports do), and are
@@ -393,7 +394,6 @@ const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "
 const two = (n: number) => String(n).padStart(2, "0");
 const dayText = (ms: number) => { const d = new Date(ms); return `${DAY_NAMES[d.getDay()]} ${d.getDate()} ${MONTHS[d.getMonth()]}`; };
 const clock = (ms: number) => { const d = new Date(ms); return `${two(d.getHours())}:${two(d.getMinutes())}`; };
-const count = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 function took(seconds: number): string {
   const s = Math.max(0, Math.round(seconds));
   if (s < 60) return `${s}s`;

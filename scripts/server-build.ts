@@ -3,10 +3,11 @@
 // less memory). `npm run prod` runs this, then the file.
 //
 // Packages stay outside the bundle and load from node_modules as usual: node-pty is native, and
-// the Agent SDK finds its own files by its own path. The output sits one folder down from the
-// repo, like src/, so the paths src/ works out from import.meta.url (ui/dist, docs/) still hold.
-// It isn't minified, so a stack trace names real functions; dist/server.js.map is there for
-// `node --enable-source-maps` when you want src/ line numbers too.
+// the Agent SDK finds its own files by its own path. The code finds the repo (and ui/dist, docs/
+// under it) by walking up to the nearest package.json (src/config/paths.ts), so that holds from
+// dist/server.js as it does from src/, whatever depth the output sits at. It isn't minified, so a
+// stack trace names real functions; dist/server.js.map is there for `node --enable-source-maps`
+// when you want src/ line numbers too.
 
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";

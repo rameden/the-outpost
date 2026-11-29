@@ -13,12 +13,14 @@
 // The journal lives in camp/ops/<task>.jsonl. One that nothing can be picked up from any more is
 // removed once it has sat untouched for a week (pruneJournals, below).
 
-import { createHash } from "node:crypto";
 import { mkdirSync, readdirSync, rmSync, statSync } from "node:fs";
 import { appendLine, readJsonl, writeAtomic } from "./atomic.js";
+import { sha256 } from "./utils/hash.js";
 import { archiveFile } from "./archive.js";
 import { autoApproval } from "./shell.js";
 import type { Tool, ToolOutput } from "./tools.js";
+import { DAY_MS as DAY } from "./utils/time.js";
+import { oncePerCamp } from "./utils/throttle.js";
 
 export const OPS_DIR = "camp/ops";
 // The tools whose calls change something outside the conversation.
@@ -76,7 +78,7 @@ export function canonical(v: unknown): string {
   if (v && typeof v === "object") return `{${Object.keys(v).sort().map((k) => `${JSON.stringify(k)}:${canonical((v as any)[k])}`).join(",")}}`;
   return JSON.stringify(v ?? null);
 }
-const hash = (s: string) => createHash("sha256").update(s).digest("hex").slice(0, 16);
+const hash = (s: string) => sha256(s, 16);
 const textOf = (out: ToolOutput) => (typeof out === "string" ? out : out.map((b: any) => (b?.type === "text" ? b.text : `[${b?.type ?? "content"}]`)).join("\n"));
 
 export class OpJournal {
@@ -155,7 +157,6 @@ export function compactJournal(path: string) {
 // is what a reply to that run picks up from, however long after: that one is never removed here.
 export const JOURNAL_KEEP_DAYS = 7;
 const SWEEP_EVERY = 6 * 3_600_000; // how often old journals are looked for (as a run begins)
-const DAY = 86_400_000;
 
 // Whether a later run could still pick something up from this journal.
 function resumable(recs: Rec[]): boolean {
@@ -185,11 +186,9 @@ export function pruneJournals(now = Date.now()): { files: number; bytes: number 
   return gone;
 }
 // Looked for as a run begins, a few times a day at most. Never a reason for the run to fail.
-const swept = new Map<string, number>(); // camp folder → when its old journals were last looked for
+const sweepDue = oncePerCamp(SWEEP_EVERY); // kept for each camp folder
 function sweep(now = Date.now()) {
-  const camp = process.cwd();
-  if (now - (swept.get(camp) ?? -Infinity) < SWEEP_EVERY) return;
-  swept.set(camp, now);
+  if (!sweepDue(now)) return;
   try { pruneJournals(now); } catch { /* a journal left lying is no loss */ }
 }
 

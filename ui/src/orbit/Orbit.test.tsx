@@ -11,7 +11,9 @@ import type { CampEvent, CampState } from "../types/camp.ts";
 import { FLIGHT_MS, Orbit, PING_MS, RING_MS } from "./Orbit.tsx";
 import { SUN_R, orbitOf } from "./scene.ts";
 
-const css = readFileSync(join(__dirname, "..", "styles.css"), "utf8");
+// The whole stylesheet: its files in the order styles/index.css imports them.
+const STYLES = join(__dirname, "..", "styles");
+const css = [...readFileSync(join(STYLES, "index.css"), "utf8").matchAll(/^@import "\.\/([^"]+)";$/gm)].map(([, file]) => readFileSync(join(STYLES, file), "utf8")).join("");
 const characters = [
   { id: "quartermaster", name: "Quartermaster", emoji: "🧭", role: "Plans and dispatches", model: "claude-sonnet-5-5", effort: "high" },
   { id: "scout", name: "Scout", emoji: "🏹", role: "Finds things out", model: "claude-sonnet-5-5", effort: "medium" },

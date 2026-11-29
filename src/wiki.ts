@@ -15,6 +15,7 @@ import { emit } from "./events.js";
 import { today } from "./helpers.js";
 import { say, w } from "./words.js";
 import { noteWritten } from "./searchindex.js";
+import { fixable } from "./utils/errors.js";
 // Paths inside the camp are written with forward slashes on every system (Windows takes them too),
 // so what the crew and the page are shown reads the same everywhere.
 const join = posix.join;
@@ -186,7 +187,6 @@ export function wikiWrite(sections: WikiSection[]): Tool {
 // about where it came from; a note you write is still a note (a claim the crew weighs). The file
 // is the same kind the crew writes: a summary and a date up top, then Markdown.
 const MAX_PAGE = 100_000;
-const fixable = (message: string) => Object.assign(new Error(message), { fixable: true });
 // A page's name from its title: "Release process (2026)" → "release-process-2026".
 export const pageName = (title: string) => title.toLowerCase().normalize("NFKD").replace(/\p{M}+/gu, "").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 80).replace(/-+$/, "");
 

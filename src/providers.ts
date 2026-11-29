@@ -16,8 +16,7 @@
 // DeepSeek is the exception on cost: it sells its own two models at listed prices, so costs.ts has them.
 
 import Anthropic from "@anthropic-ai/sdk";
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { dirname } from "node:path";
+import { existsSync, readFileSync, rmSync } from "node:fs";
 import { emit } from "./events.js";
 import { providerApproved, setProviderApproved } from "./settings.js";
 import { writeJsonAtomic } from "./atomic.js";

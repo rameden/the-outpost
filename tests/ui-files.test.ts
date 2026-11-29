@@ -100,7 +100,7 @@ test("the tour is the repo's docs page, under a policy that reaches nothing of t
   assert.ok(page.indexOf("localStorage.getItem('camp-theme')") < page.indexOf("<style>"), "the saved theme is applied in the head, ahead of the styles");
   assert.match(page, /:root\[data-theme="dark"\]/);
   assert.match(page, /:root:not\(\[data-theme="light"\]\)/);
-  const css = readFileSync(new URL("../ui/src/styles.css", import.meta.url), "utf8");
+  const css = ["tokens.css", "palettes.css"].map((file) => readFileSync(new URL(`../ui/src/styles/${file}`, import.meta.url), "utf8")).join("");
   for (const token of ["--bg: #f5efe4", "--accent: #9e5c0c", "--bg: #13110f", "--accent: #f0a640"]) {
     assert.ok(page.includes(token) && css.includes(token), `${token} is the same in the tour and in mission control`);
   }

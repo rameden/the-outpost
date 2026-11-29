@@ -32,6 +32,8 @@ import { loadTriggers, type Trigger } from "./triggers.js";
 import { dayOf, flat, jsonIn, median, SAFE_ID, WEEK, weekSpan } from "./helpers.js";
 import { say, w } from "./words.js";
 import { weekRange } from "./dates.js";
+import { oneLine, plural } from "./utils/text.js";
+import { dollars as money } from "./utils/money.js";
 
 // ========== The weekly chronicle (was chronicle.ts) ==========
 // The weekly chronicle: what happened in a project over one week, written up from the camp's
@@ -394,10 +396,9 @@ export function offers(board: Scoreboard, o: { triggers?: Trigger[]; pulls?: Pul
   const projects = history().projects;
   // One per linked repository you have pull requests in and no pull-request trigger for yet.
   const links = [...new Set((o.pulls ?? knownPulls().pulls).map((p) => p.link))].filter((l) => !triggers.some((t) => t.kind === "github-pr" && t.link === l));
-  const n = (c: number, one: string) => `${c} ${one}${c === 1 ? "" : "s"}`;
   return links.map((link) => {
     const project = (board.project ? projects.find((p) => p.id === board.project) : projects.find((p) => p.links?.includes(link)))?.id;
-    const why = [feedback >= ENOUGH ? `${n(feedback, "time")} you brought a pull request's review comments to the ${w("crew")} yourself` : "", writeup >= ENOUGH ? `${n(writeup, "time")} you asked for a description to be written or brought up to date` : ""].filter(Boolean).join(", and ");
+    const why = [feedback >= ENOUGH ? `${plural(feedback, "time")} you brought a pull request's review comments to the ${w("crew")} yourself` : "", writeup >= ENOUGH ? `${plural(writeup, "time")} you asked for a description to be written or brought up to date` : ""].filter(Boolean).join(", and ");
     return {
       key: `github-pr:${link}`,
       what: `Watch your pull requests in links/${link}`,
@@ -522,13 +523,12 @@ export function parseRetroSkill(raw: string, owners: string[] = skillOwners()): 
   let x: any;
   try { x = JSON.parse(m[0]); } catch { return null; }
   if (!x || typeof x !== "object" || Array.isArray(x)) return null;
-  const line = (v: unknown) => String(v ?? "").replace(/\s+/g, " ").trim();
-  const name = line(x.name).toLowerCase();
+  const name = oneLine(x.name).toLowerCase();
   const instructions = typeof x.instructions === "string" ? x.instructions.trim() : "";
-  const seen = Array.isArray(x.seen) ? [...new Set(x.seen.map(line).filter((t: string) => t.length >= 4))] as string[] : [];
+  const seen = Array.isArray(x.seen) ? [...new Set(x.seen.map((v: unknown) => oneLine(v)).filter((t: string) => t.length >= 4))] as string[] : [];
   if (!/^[a-z0-9]+(-[a-z0-9]+)*$/.test(name) || name.length > 48) return null;
-  if (line(x.description).length < 8 || instructions.length < 40 || instructions.length > 8000 || seen.length < MIN_REPEATS) return null;
-  return { owner: owners.includes(x.owner) ? x.owner : "shared", name, description: flat(line(x.description), 200), instructions, why: flat(line(x.why), 200), seen };
+  if (oneLine(x.description).length < 8 || instructions.length < 40 || instructions.length > 8000 || seen.length < MIN_REPEATS) return null;
+  return { owner: owners.includes(x.owner) ? x.owner : "shared", name, description: flat(oneLine(x.description), 200), instructions, why: flat(oneLine(x.why), 200), seen };
 }
 
 // The weeks up to and including this one, oldest first.
@@ -625,7 +625,6 @@ const MAX_POINTS = 5;        // things that went well, and things that could hav
 const DUE_WITHIN = 7 * 86_400_000; // a ticket done longer ago than this isn't debriefed unasked (turning it on doesn't dig up old work)
 const FACTS_MAX = 24_000;    // characters of record handed over: a long ticket keeps its start and its end
 const debriefFile = (key: string) => posix.join(DEBRIEFS_DIR, `${key}.json`);
-const money = (n: number) => `$${n.toFixed(2)}`;
 
 export type Lesson = { where: string; name: string; text: string };
 // runs: every run in its conversations. asks: the ones you typed. quests: crew sent out. cost: what the quests used.

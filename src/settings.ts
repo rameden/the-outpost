@@ -8,6 +8,7 @@ import { readJsonFile, writeJsonAtomic } from "./atomic.js";
 import { emit } from "./events.js";
 import type { CrewId } from "./crew.js";
 import { DEFAULT_PACK, isPack } from "./packs.js";
+import { oneLine } from "./utils/text.js";
 
 export const SETTINGS_PATH = "camp/settings.json";
 export type Effort = "low" | "medium" | "high" | "xhigh" | "max";
@@ -303,7 +304,7 @@ export function setGithubLogin(login: string | null) {
 export const jiraWrite = (): JiraWrite => own(read().jiraWrite ?? {});
 export function setJiraWrite(w: { on?: unknown; startStatus?: unknown; reviewStatus?: unknown; prStatus?: unknown; doneStatus?: unknown; moments?: unknown }) {
   const s = load();
-  const name = (v: unknown) => String(v ?? "").replace(/\s+/g, " ").trim().slice(0, 60);
+  const name = (v: unknown) => oneLine(v, 60);
   const next: JiraWrite = { ...(w.on ? { on: true } : {}) };
   for (const k of ["startStatus", "reviewStatus", "prStatus", "doneStatus"] as const) if (name(w[k])) next[k] = name(w[k]);
   const moments = w.moments && typeof w.moments === "object" ? w.moments as Record<string, unknown> : {};

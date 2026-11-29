@@ -8,7 +8,7 @@ import { App } from "./app/App.tsx";
 import { PageBoundary } from "./components/ErrorBoundary.tsx";
 import { createFeedStore } from "./feed/store.ts";
 import { installErrorReporting } from "./services/report-error.service.ts";
-import "./styles.css";
+import "./styles/index.css";
 
 // Your saved light/dark choice and palette, before anything is drawn; and from then on, whatever
 // another tab changes (Settings in another window, or the tour's own switches).

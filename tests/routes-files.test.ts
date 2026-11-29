@@ -1,0 +1,75 @@
+// Thin pins for the routes that show and keep files: the wiki, the file search, a linked folder's
+// tree, links, and uploads. Status and top-level keys as they are today, not whether they're right.
+// The one folder linked is made here, outside the camp (a folder inside it can't be linked), and
+// removed when the file ends.
+import { after, test } from "node:test";
+import assert from "node:assert/strict";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { enterSandbox } from "./helpers/sandbox.ts";
+import { pins, shape, startRouteServer } from "./helpers/route-server.ts";
+
+const camp = enterSandbox("routes-files");
+const s = await startRouteServer(camp);
+const folder = mkdtempSync(join(tmpdir(), "routes-files-linked-"));
+after(() => rmSync(folder, { recursive: true, force: true }));
+writeFileSync(join(folder, "notes.md"), "# Notes\n\nA line to find.\n");
+
+test("a wiki page: saved, read, removed, and the ones that aren't there", async () => {
+  const saved = await s.post("/api/wiki/save", { create: true, section: "notes", title: "Route pin", summary: "A page", text: "Words." });
+  assert.deepEqual(shape(saved), { status: 200, keys: ["ok", "page"] });
+  const path = saved.json.page.path as string;
+  await pins(s, [
+    ["POST", "/api/wiki/save", {}, 400, ["error"]],
+    ["GET", `/api/wiki?path=${encodeURIComponent(path)}`, null, 200, ["path", "text"]],
+    ["GET", "/api/wiki?path=nope.md", null, 404, ["error"]],
+    ["POST", "/api/wiki/remove", { path }, 200, ["ok"]],
+    ["POST", "/api/wiki/remove", { path: "nope.md" }, 400, ["error"]],
+  ]);
+});
+
+test("the file search, and the tree of a folder that isn't linked or isn't open to it", async () => {
+  await pins(s, [
+    ["GET", "/api/files?q=x", null, 200, ["files"]],
+    ["GET", "/api/tree?link=nope", null, 400, ["error"]],
+    ["GET", "/api/tree/file?link=nope&path=a", null, 400, ["error"]],
+    ["GET", "/api/tree/find?link=nope&q=a", null, 400, ["error"]],
+    ["GET", "/api/tree/diff?link=nope&path=a", null, 400, ["error"]],
+    ["GET", "/api/tree/raw?link=nope&path=a.png", null, 400, ["error"]],
+    // A path under /api/tree it doesn't know still asks for the link first.
+    ["GET", "/api/tree/x?link=nope", null, 400, ["error"]],
+    ["GET", "/api/tree?link=@camp&path=x", null, 400, ["error"]],
+  ]);
+});
+
+test("a folder linked, its tree, and the link taken away", async () => {
+  await pins(s, [
+    // A folder inside the outpost's own is referenced with @path, not linked.
+    ["POST", "/api/links", { path: join(camp, "elsewhere") }, 400, ["error"]],
+    ["POST", "/api/links/remove", { name: "nope" }, 404, ["ok"]],
+  ]);
+  const link = await s.post("/api/links", { path: folder });
+  assert.equal(link.status, 200, link.text);
+  const name = encodeURIComponent(link.json.name);
+  await pins(s, [
+    ["GET", `/api/tree?link=${name}`, null, 200, ["changed", "entries", "root"]],
+    ["GET", `/api/tree/file?link=${name}&path=notes.md`, null, 200, ["abs", "path", "size", "text"]],
+    ["GET", `/api/tree/find?link=${name}&q=notes`, null, 200, ["files"]],
+    ["POST", "/api/links/remove", { name: link.json.name }, 200, ["ok"]],
+  ]);
+});
+
+test("uploads: how much is kept, clearing it, how long it's kept", async () => {
+  await pins(s, [
+    ["GET", "/api/uploads/usage", null, 200, ["batches", "bytes", "clearable", "files", "keepDays", "olderThanDays"]],
+    ["GET", "/api/uploads/usage?days=3", null, 200, ["batches", "bytes", "clearable", "files", "keepDays", "olderThanDays"]],
+    ["POST", "/api/uploads/clear", { days: 30 }, 200, ["cleared", "ok"]],
+    ["POST", "/api/uploads/keep", { days: 30 }, 200, ["keepDays", "ok"]],
+    ["POST", "/api/uploads/keep", { days: 0 }, 400, ["error"]],
+    ["POST", "/api/uploads/keep", { days: null }, 200, ["keepDays", "ok"]],
+    // A zip is unpacked only when it is one (a real zip isn't built here: no zip tool in the deps).
+    ["POST", "/api/upload/zip", {}, 400, ["error"]],
+    ["POST", "/api/upload/zip", { name: "x.zip", data: Buffer.from("not a zip").toString("base64") }, 400, ["error"]],
+  ]);
+});

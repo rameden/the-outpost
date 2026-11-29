@@ -8,6 +8,7 @@ import { readJsonFile, writeJsonAtomic } from "./atomic.js";
 import { DEFAULT_PACK, PACKS, RETIRED, customPacks, isPack, packAliases, packById, packFrom, retiredAliases, setCustomPacks, setRetired, type Pack, type PackInput, type Taken } from "./packs.js";
 import { packId, setPackId } from "./settings.js";
 import { fill } from "./wordfill.js";
+import { oneLine as line, oneWord } from "./utils/text.js";
 
 import { BUILT_IN } from "./builtin.js";
 export { BUILT_IN };
@@ -141,8 +142,6 @@ export function inPack(text: string): string {
 // loaded and words.ts reads this one, so nothing here may call into it).
 // say() in words.ts, which crew.ts can't import (words.ts needs crew.ts loaded first).
 const worded = (text: string): string => inPack(fill(pack.words, text));
-
-const oneWord = (name: string) => name.toLowerCase().replace(/[^a-z0-9]/g, "");
 
 // Put the active pack on the six. A crew member you added always keeps their name and handles:
 // if one is already called what the pack would call someone, that one of the six keeps their
@@ -287,8 +286,6 @@ export type NewMember = { id?: unknown; name?: unknown; emoji?: unknown; role?: 
 const listeners = new Set<() => void>();
 // The roster (roster.ts) rebuilds its tool kits whenever the crew changes.
 export function onCrewChange(fn: () => void) { listeners.add(fn); }
-
-const line = (v: unknown, max: number) => String(v ?? "").replace(/\s+/g, " ").trim().slice(0, max);
 
 // Check what was typed and turn it into an identity. Throws with a message for the dialog.
 export function memberFrom(input: NewMember, editing?: string): Identity {

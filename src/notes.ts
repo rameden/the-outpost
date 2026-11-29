@@ -13,6 +13,7 @@
 // than the note, and makes a suggestion yours.
 
 import { readJsonFile, writeJsonAtomic } from "./atomic.js";
+import { fixable } from "./utils/errors.js";
 
 export const NOTES_PATH = "camp/notes.json";
 // A note written up as a ticket the crew can work from. conversation: the run that wrote it.
@@ -30,7 +31,6 @@ export const MAX_NOTES = 500;
 export const MAX_NOTE = 200_000;
 const MAX_TITLE = 120;
 const ID_RE = /^[a-z0-9]{6,24}$/;
-const fixable = (message: string) => Object.assign(new Error(message), { fixable: true });
 
 const isNote = (n: any): n is Note => !!n && typeof n === "object" && typeof n.id === "string" && ID_RE.test(n.id)
   && typeof n.title === "string" && typeof n.text === "string" && typeof n.created === "string" && typeof n.updated === "string";

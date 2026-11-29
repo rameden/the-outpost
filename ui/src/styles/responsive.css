@@ -1,0 +1,138 @@
+/* ---------- Responsive ---------- */
+@media (max-width: 860px) {
+  /* Narrow: there's no room for zones side by side, so they stack in order down a page that
+     scrolls. History becomes a short strip, and the message box and terminal stay in reach. */
+  .app { display: block; height: auto; }
+  .top { position: sticky; top: 0; z-index: 5; flex-wrap: wrap; }
+  .app .split, .app .zone { display: block; }
+  .app .zone-line { display: none; }
+  .app .zone { border-bottom: 1px solid var(--border); }
+  .app .zone[data-part="roster"] { container-type: normal; }
+  .history { display: block; max-height: 230px; overflow-y: auto; }
+  .hist-projects { overflow: visible; }
+  .feed { overflow: visible; min-height: 40vh; }
+  /* The page itself scrolls here, so the foot sticks to the bottom of the window instead. */
+  .dock { position: sticky; bottom: 0; }
+  .jump-latest { position: fixed; } /* over the window's foot, above the message box, as the page scrolls */
+  .feed { scrollbar-gutter: auto; }
+  .app .zone[data-part="terminal"] { position: sticky; bottom: 0; z-index: 6; height: 280px; display: flex; }
+  .app .zone[data-part="files"] { display: flex; }
+  .zone-empty { display: none; }
+}
+@media (max-width: 760px) {
+  /* The header is one row: the name, what the camp is doing (it scrolls sideways, what needs you
+     first), and the switches that still mean something when the zones are stacked. */
+  .top { padding: 8px 12px; gap: 10px; flex-wrap: nowrap; }
+  .outpost-logo .mae-mark { width: 24px; height: 24px; }
+  .outpost-title { font-size: 15px; }
+  .outpost-sub { font-size: 10px; }
+  .wide-only { display: none; }
+  .top-right { flex: 1; gap: 6px; }
+  .top-chips { flex: 1; flex-wrap: nowrap; justify-content: flex-start; overflow-x: auto; scrollbar-width: none; }
+  .top-chips > .chip-status { order: -1; }
+  .top-chips > :is(.chip.needs, .chip.news, .chip.paused, .chip.credit, .chip.offline) { order: -2; }
+  /* The crew is one line that scrolls sideways, and "No agents running" is left to the header's "Idle". */
+  .crew { padding: 8px 12px; }
+  .crew-half > .crew.slim { grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: 200px; overflow-x: auto; scrollbar-width: none; }
+  .crew-out.idle { display: none; }
+  /* A page's title has the line to itself, and its buttons the next. */
+  .proj-head { flex-wrap: wrap; gap: 10px; }
+  .proj-actions { margin-left: 0; justify-content: flex-start; flex: 1 1 100%; }
+  .member { flex: 0 0 220px; }
+  .history { max-height: 240px; }
+  .feed { padding: 16px 16px 12px; }
+  .exp-ask { max-width: 92%; }
+  .composer { padding: 10px 16px 12px; }
+  .tool, .notice, .steps { padding-left: 0; }
+}
+/* Narrow: the history (New conversation, Projects, Tickets, the list) is a drawer behind one Menu
+   bar, shut until asked (History.tsx), instead of a strip that takes half the screen. */
+.hist-narrow-toggle, .hist-scrim { display: none; }
+@media (max-width: 860px) {
+  .app .side-drawer { display: block; }
+  .side-drawer > .zone-rail.open { display: none; }
+  /* Drawn like the other zones' bars on the stack (.zone.collapsed > .zone-rail). */
+  .hist-narrow-toggle { display: flex; align-items: center; gap: 8px; width: 100%; padding: 6px 16px; border: 0; background: var(--surface); color: var(--muted); font: 600 12px var(--sans); letter-spacing: .08em; text-transform: uppercase; text-align: left; cursor: pointer; }
+  .hist-narrow-toggle:hover { color: var(--accent); background: var(--surface-2); }
+  .hist-narrow-toggle .icon { flex: none; width: 15px; height: 15px; }
+  .hist-narrow-toggle:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+  .history:not(.nav-open) { display: none; }
+  .history.nav-open { display: flex; position: fixed; top: 0; left: 0; bottom: 0; z-index: 46; width: min(320px, 88vw); max-height: none; overflow-y: auto; box-shadow: 12px 0 40px rgba(0, 0, 0, .25); }
+  .hist-scrim { display: block; position: fixed; inset: 0; z-index: 45; padding: 0; border: 0; background: var(--scrim); cursor: default; }
+}
+.fb-row { display: inline-flex; align-items: center; gap: 2px; }
+.exp-foot .icon-btn { width: 30px; height: 28px; }
+.exp-foot .icon-btn .icon { width: 16px; height: 16px; }
+.exp-foot .icon-btn:hover { background: var(--surface); }
+.exp-foot .foot-changes { width: auto; padding: 0 7px; display: inline-flex; gap: 4px; font-size: 12px; font-weight: 600; }
+.fb-saved, .fb-form { border-top: 1px solid var(--border); padding: 8px 16px; font-size: 13px; color: var(--muted); }
+.fb-saved { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.fb-note { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); }
+.fb-kept { flex: none; padding: 1px 8px; border-radius: 999px; background: var(--good-soft); color: var(--good); font-size: 12px; font-weight: 600; white-space: nowrap; }
+.fb-form { display: grid; gap: 6px; }
+.fb-form textarea { width: 100%; padding: 7px 9px; border-radius: 8px; border: 1px solid var(--field); background: var(--bg); color: var(--text); font: 14px/1.45 var(--sans); resize: vertical; }
+.fb-form-row { display: flex; align-items: center; gap: 12px; }
+.fb-keep { display: flex; align-items: center; gap: 6px; margin-right: auto; }
+.fb-keep input { accent-color: var(--accent); }
+.fb-error { color: var(--bad); font-size: 13px; }
+.fb-eval-done { flex-direction: column; align-items: flex-start; gap: 2px; }
+.exp-foot .foot-actions { margin-left: auto; display: flex; gap: 2px; flex-wrap: wrap; justify-content: flex-end; }
+.exp-changes { border-top: 1px solid var(--border); padding: 10px 16px 14px; }
+.exp-changes ul { list-style: none; margin: 0 0 8px; padding: 0; font-size: 13px; display: grid; gap: 3px; }
+.exp-changes li code { overflow-wrap: anywhere; }
+.exp-changes .chg { display: inline-block; min-width: 62px; color: var(--muted); }
+pre.diff { white-space: pre; overflow: auto; max-height: 460px; background: var(--surface-2); border-radius: 8px; padding: 10px 12px; margin: 0; font-size: 12px; line-height: 1.45; }
+pre.diff .add { color: var(--good); background: var(--good-soft); display: block; }
+pre.diff .del { color: var(--bad); background: var(--bad-soft); display: block; }
+pre.diff .hunk { color: var(--info); display: block; }
+pre.diff .file { font-weight: 700; display: block; margin-top: 6px; }
+.reply-bar { display: flex; align-items: center; gap: 8px; padding: 6px 10px; margin-bottom: 8px; border: 1px solid var(--border-strong); border-radius: 10px; background: var(--surface-2); font-size: 13px; color: var(--muted); }
+/* What the page says back to you, above the message box (StatusLine.tsx). */
+.status-line { display: grid; gap: 4px; padding: 0 clamp(16px, 3vw, 32px) 4px; }
+.status-line:empty { display: none; }
+.status-msg { display: flex; align-items: center; gap: 8px; width: 100%; max-width: 1100px; margin-inline: auto; padding: 3px 4px 3px 10px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); font-size: 13px; color: var(--muted); }
+.status-msg > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.status-msg.bad { color: var(--bad); border-color: var(--bad); background: var(--bad-soft); }
+.reply-bar b { color: var(--text); font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; flex: 1; }
+.badge.follow { background: var(--info-soft); color: var(--info); }
+/* Running on extra-usage credit: charged, so it shows, but nothing is blocked. */
+.chip.credit { color: var(--text); border-color: var(--accent); cursor: pointer; }
+.limit-row .credit-live { color: var(--accent); font-weight: 600; }
+.chip.paused { color: var(--bad); border-color: var(--bad); background: var(--bad-soft); cursor: pointer; }
+/* The camp has been unreachable for a while: says what to do, so it may run to two lines. */
+.chip.offline { color: var(--bad); border-color: var(--bad); background: var(--bad-soft); height: auto; min-height: 30px; padding-block: 4px; white-space: normal; text-align: left; max-width: 420px; }
+.limits { margin-top: 10px; display: grid; gap: 8px; }
+.limit-row { font-size: 13px; color: var(--muted); }
+.limit-as-of { display: flex; flex-wrap: wrap; gap: 4px 10px; justify-content: space-between; font-size: 12px; color: var(--faint); }
+.limit-row .limit-top { display: flex; justify-content: space-between; gap: 8px; }
+.limit-row .limit-top b { color: var(--text); font-weight: 600; }
+.meter { height: 6px; border-radius: 999px; background: var(--surface-2); overflow: hidden; margin-top: 4px; }
+.meter > i { display: block; height: 100%; border-radius: 999px; background: var(--good); }
+.meter.warn > i { background: var(--accent); }
+.meter.full > i { background: var(--bad); }
+.pause-note { margin-top: 10px; padding: 9px 11px; border-radius: 10px; background: var(--bad-soft); color: var(--bad); font-size: 13px; display: flex; gap: 10px; align-items: center; justify-content: space-between; flex-wrap: wrap; }
+
+/* Working in linked repositories: where the next request works, steering a running expedition,
+   the worktrees a finished one worked in, and per-link checks. */
+.work-in { display: flex; flex-wrap: wrap; gap: 4px 6px; align-items: center; font-size: 13px; color: var(--muted); }
+.work-btn { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 6px 0 7px; border: 0; border-radius: 6px; background: none; color: var(--muted); font-size: 13px; white-space: nowrap; }
+.work-btn > .icon { width: 14px; height: 14px; }
+.work-btn > .icon { color: var(--good); }
+/* The repository and its branch sit on one baseline. The branch's underline is drawn below the text without taking up room, so it can't push the text up. */
+.work-btn { align-items: baseline; }
+.work-btn > .icon { align-self: center; }
+.work-btn span, .work-btn b { line-height: 28px; }
+.work-btn b { max-width: 220px; overflow: hidden; text-overflow: ellipsis; font: 500 12px/28px var(--mono); color: var(--text); }
+.work-btn.changed b { text-decoration: underline solid var(--accent) 2px; text-underline-offset: 4px; } /* not the linked checkout: underlined */
+.work-btn:hover, .work-btn[aria-expanded="true"] { background: var(--surface-2); color: var(--text); }
+.steer-msg { align-self: flex-end; max-width: 80%; margin: 4px 0 4px auto; padding: 7px 12px; border-radius: 14px 14px 6px 14px; background: var(--accent-soft); font-size: 14px; white-space: pre-wrap; overflow-wrap: anywhere; width: fit-content; }
+.steer-msg small { display: block; color: var(--muted); font-size: 12px; margin-bottom: 2px; }
+.exp-work { border-top: 1px solid var(--border); padding: 9px 16px; font-size: 13px; color: var(--muted); display: grid; gap: 8px; }
+.exp-work .ws { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; }
+.exp-work .ws code { color: var(--text); }
+.exp-work .ws .ws-actions { margin-left: auto; display: flex; gap: 6px; flex-wrap: wrap; }
+.exp-work .ws-note { flex-basis: 100%; overflow-wrap: anywhere; }
+.checks-edit { margin-top: 8px; display: grid; gap: 6px; }
+.checks-edit summary { cursor: pointer; font-size: 13px; color: var(--muted); }
+.checks-edit textarea { width: 100%; min-height: 54px; padding: 7px 9px; border-radius: 8px; border: 1px solid var(--field); background: var(--surface); color: var(--text); font: 13px var(--mono, ui-monospace, SFMono-Regular, Menlo, monospace); resize: vertical; }
+

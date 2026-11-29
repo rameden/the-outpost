@@ -19,7 +19,6 @@
 // Its checks and setup: commands the camp then runs by itself (verify.ts, setup.ts), so they are
 // kept only with the user's say-so (agreeCommands below), never on the Quartermaster's alone.
 
-import { execFile } from "node:child_process";
 import { cpSync, existsSync, lstatSync, mkdirSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
@@ -33,6 +32,7 @@ import { autoApproval, shellRule } from "./shell.js";
 import { campMode, godOn, sandboxOn } from "./tools.js";
 import { w } from "./words.js";
 import { CREW } from "./crew.js";
+import { gitRunner } from "./utils/gitrun.js";
 
 // Where new projects go: beside the outposts, in a folder of this outpost's own.
 export const projectsHome = () => process.env.OUTPOST_PROJECTS_DIR || join(outpostsHome(), `${outpostSlug(OUTPOST.name) || "outpost"}-projects`);
@@ -49,16 +49,7 @@ const OUTPOST_OWN = new Set(["camp", "skills", "node_modules", ".git", ".claude"
 // take installed packages or secrets with it. Only written when the folder has no .gitignore.
 const GITIGNORE = ["node_modules/", ".env", ".env.*", "!.env.example", ".DS_Store", "*.log", ""].join("\n");
 
-type Ran = { ok: boolean; out: string; err: string };
-const git = (cwd: string, args: string[]) => new Promise<Ran>((done) => {
-  execFile("git", args, { cwd, encoding: "utf8", maxBuffer: 50_000_000, env: campGitEnv() }, (error, stdout, stderr) =>
-    done({ ok: !error, out: String(stdout ?? "").trim(), err: String(stderr ?? "").trim() || (error?.message ?? "") }));
-});
-const must = async (cwd: string, args: string[]) => {
-  const r = await git(cwd, args);
-  if (!r.ok) throw new Error(`git ${args[0]} failed: ${r.err.split("\n")[0]}`);
-  return r.out;
-};
+const { git, must } = gitRunner({ maxBuffer: 50_000_000, env: () => campGitEnv() }); // (asked for at each run, as before)
 
 export type Started = { link: Link; path: string; state: "new" | "adopted" | "existing"; movedFrom?: string; commit: string };
 

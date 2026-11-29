@@ -7,7 +7,9 @@ import { setCrewColors } from "../utils/format.ts";
 import { LAPS, MaeSystem, MOST, TURN_MS } from "./MaeSystem.tsx";
 
 
-const css = readFileSync(join(__dirname, "..", "styles.css"), "utf8");
+// The whole stylesheet: its files in the order styles/index.css imports them.
+const STYLES = join(__dirname, "..", "styles");
+const css = [...readFileSync(join(STYLES, "index.css"), "utf8").matchAll(/^@import "\.\/([^"]+)";$/gm)].map(([, file]) => readFileSync(join(STYLES, file), "utf8")).join("");
 const moving = (yes: boolean) => vi.stubGlobal("matchMedia", (q: string) => ({ matches: !yes && q.includes("reduce") }));
 beforeEach(() => { vi.useFakeTimers(); moving(true); });
 afterEach(() => { cleanup(); vi.useRealTimers(); vi.unstubAllGlobals(); setCrewColors([]); });

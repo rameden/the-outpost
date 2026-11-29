@@ -22,8 +22,8 @@ import { FEED_PATH } from "./feed.js";
 import { QUEUE_PATH } from "./queuefile.js";
 import { allTurns } from "./threads.js";
 import { WIKI_DIR } from "./wiki.js";
+import { DAY_MS as DAY } from "./utils/time.js";
 
-const DAY = 86_400_000;
 export const MIN_AGE_DAYS = 1;
 const BATCH = /^[\w-]{6,40}$/; // what saveUpload names a batch
 

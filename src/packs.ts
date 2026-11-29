@@ -9,6 +9,7 @@
 // crew.ts, which reads and writes the file.
 
 import { OUTPOST } from "./outpost.js"; // the packs' places are named for the outpost (read as they're used, so a rename shows at once)
+import { oneLine as line, oneWord } from "./utils/text.js";
 
 export const PACK_CREW = ["quartermaster", "scout", "scribe", "artificer", "warden", "wizard"] as const;
 export type PackCrewId = (typeof PACK_CREW)[number];
@@ -59,7 +60,7 @@ export type Pack = {
   words: PackWords;
   place: string;                 // "You are the Scout of <place>."
   palette?: string;              // the colours this pack puts on when you choose it (colours you choose afterwards win)
-  orb?: boolean;                 // it recolours the orb (styles.css, under [data-pack="<id>"])
+  orb?: boolean;                 // it recolours the orb (ui/src/styles/layout.css, under [data-pack="<id>"])
   custom?: boolean;              // one of yours (camp/packs.json): it can be changed and deleted, and never has orb colours
 };
 
@@ -279,8 +280,6 @@ export type PackInput = { id?: unknown; name?: unknown; about?: unknown; crew?: 
 // handle, e.g. "@dev already finds the Artificer".
 export type Taken = { id: string; forms: string[]; why: (form: string) => string };
 
-const line = (v: unknown, max: number) => String(v ?? "").replace(/\s+/g, " ").trim().slice(0, max);
-const oneWord = (name: string) => name.toLowerCase().replace(/[^a-z0-9]/g, "");
 const letters = (name: string) => name.toLowerCase().replace(/[^a-z]/g, "");
 const obj = (v: unknown): Record<string, unknown> => (v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : {});
 const PACK_ID = /^[a-z0-9]+(-[a-z0-9]+)*$/;

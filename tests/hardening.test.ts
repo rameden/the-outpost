@@ -15,7 +15,8 @@ writeFileSync("sub/id_rsa", "key\n");
 writeFileSync("camp/mcp.json", '{"servers":{}}\n');
 writeFileSync("notes.txt", "one\ntwo\nthree\n");
 
-const { campPath, pageOf, runShell, writeFileFor, readFileFor, clipOutput, MAX_TOOL_OUTPUT, rl } = await import("../src/tools.ts");
+const { campPath, pageOf, runShell, writeFileFor, readFileFor, rl } = await import("../src/tools.ts");
+const { clipOutput, MAX_TOOL_OUTPUT } = await import("../src/utils/tool-output.ts");
 const { editFileFor } = await import("../src/codetools.ts");
 const { isAutoApproved } = await import("../src/shell.ts");
 const { allowShellCommand } = await import("../src/settings.ts");

@@ -12,7 +12,7 @@
 
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { listModels, type ModelInfo } from "./agent.js";
+import { listModels, type ModelInfo } from "./providers/models.provider.js";
 import { rateOf } from "./costs.js";
 import { emit } from "./events.js";
 import { providersState } from "./providers.js";

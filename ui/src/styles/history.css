@@ -1,0 +1,230 @@
+/* ---------- History (the left side) ---------- */
+.history { background: var(--surface); display: flex; flex-direction: column; min-height: 0; padding: 12px 8px 10px; gap: 6px; }
+.hist-nav { display: grid; gap: 1px; }
+.hist-nav-item { display: flex; align-items: center; gap: 10px; width: 100%; padding: 6px 10px; border: 0; border-radius: 8px; background: none; color: var(--text); font-size: 14px; text-align: left; }
+.hist-nav-item > .icon { color: var(--muted); }
+.hist-top { display: flex; align-items: center; gap: 2px; margin-bottom: 6px; }
+.hist-top > .hist-new { flex: 1; min-width: 0; }
+.hist-nav-item.hist-new { padding: 7px 10px; border: 1px solid var(--border-strong); background: var(--bg); font-weight: 600; box-shadow: var(--shadow); }
+.hist-nav-item.hist-new:hover { border-color: var(--accent); background: var(--bg); }
+.hist-nav-item.hist-new > .icon { color: var(--accent); }
+.hist-nav-item:hover { background: var(--surface-2); }
+.hist-nav-item.selected { background: var(--surface-2); font-weight: 600; }
+.hist-count { margin-left: auto; font-size: 12px; font-weight: 500; color: var(--good); }
+.hist-search { margin: 2px 4px 4px; padding: 6px 10px; border-radius: 8px; border: 1px solid var(--field); background: var(--bg); color: var(--text); font-size: 14px; min-width: 0; }
+/* Search: a box to type in at the top of the menu. Focus is the row's solid edge. */
+.hist-search-row { display: flex; align-items: center; gap: 10px; padding: 0 2px 0 9px; border: 1px solid var(--field); border-radius: 8px; background: var(--bg); color: var(--muted); }
+.hist-search-row:focus-within { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.hist-search-row > .hist-search { flex: 1; min-width: 0; margin: 0; padding: 5px 0; border: 0; border-radius: 0; background: none; }
+.hist-search-row > .hist-search:focus-visible { outline: none; }
+.hist-search-row > .hist-icon { width: 24px; height: 24px; }
+.hist-search-row > .hist-icon > .icon { width: 13px; height: 13px; }
+.hist-search-top { min-height: 32px; margin-bottom: 6px; } /* the clear button coming and going doesn't move the menu */
+.hist-projects { flex: 1; min-height: 0; overflow-x: hidden; overflow-y: auto; display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: 12px; padding-top: 8px; border-top: 1px solid var(--border); margin-top: 4px; }
+.hist-project { min-width: 0; }
+.hist-project-head { display: flex; align-items: center; gap: 2px; padding: 0 2px 0 4px; }
+.hist-nav-row { display: flex; align-items: center; border-radius: 8px; padding-right: 2px; }
+.hist-nav-row:hover, .hist-nav-row.selected { background: var(--surface-2); }
+.hist-nav-row.selected .hist-nav-item { font-weight: 600; }
+.hist-nav-row .hist-nav-item { flex: 1; min-width: 0; background: none; }
+.hist-nav-row .hist-icon { visibility: hidden; }
+.hist-nav-row:hover .hist-icon, .hist-nav-row:focus-within .hist-icon { visibility: visible; }
+.hist-nav-row .hist-icon:hover { background: var(--border); }
+.hist-project-head { border-radius: 8px; }
+.hist-project-head.selected { background: var(--surface-2); }
+.hist-project-head.selected .hist-project-name { color: var(--accent); }
+.hist-project-name { flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; border: 0; background: none; padding: 5px 6px; border-radius: 6px; font-size: 11px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--accent); text-align: left; }
+.hist-project-name > span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hist-project-head:hover { background: var(--surface-2); }
+/* Each project after the first sits under a hairline, so the groups read as sections rather than more rows */
+.hist-project + .hist-project { border-top: 1px solid var(--border); padding-top: 10px; }
+.hist-project-count { flex: none; padding: 0 4px; font-size: 12px; font-weight: 500; color: var(--faint); }
+.hist-icon.hist-chevron { color: var(--faint); width: 22px; }
+.hist-icon.hist-chevron > .icon { width: 14px; height: 14px; }
+/* Dragging a project into a new place: it fades where it was, and a straight line marks where it will go */
+.hist-project { position: relative; }
+.hist-project.dragging { opacity: .45; }
+.hist-project.drop-before::before, .hist-project.drop-after::after { content: ""; position: absolute; left: 4px; right: 4px; height: 2px; background: var(--accent); pointer-events: none; }
+.hist-project.drop-before::before { top: -7px; }
+.hist-project.drop-after::after { bottom: -7px; }
+.hist-icon.hist-chevron[aria-expanded="true"]:not(:hover) { background: none; color: var(--faint); }
+.hist-icon { border: 0; background: none; color: var(--muted); width: 26px; height: 26px; border-radius: 6px; display: grid; place-items: center; font-size: 16px; line-height: 1; flex: none; }
+.hist-icon:hover, .hist-icon[aria-expanded="true"] { background: var(--surface-2); color: var(--text); }
+.hist-list { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 1px; }
+.hist-row { position: relative; display: flex; align-items: center; border-left: 2px solid transparent; border-radius: 8px; }
+.hist-row:hover, .hist-row.selected { background: var(--surface-2); }
+.hist-row.selected { border-left-color: var(--accent); border-radius: 0 8px 8px 0; }
+.hist-open { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; border: 0; background: none; padding: 6px 4px 6px 10px; color: var(--text); font-size: 14px; text-align: left; border-radius: 8px; }
+.hist-row.selected .hist-open { font-weight: 600; }
+.hist-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.hist-needs { margin-left: auto; flex: none; min-width: 18px; padding: 0 5px; border-radius: 999px; background: var(--accent); color: var(--accent-ink); font-size: 12px; font-weight: 700; text-align: center; line-height: 18px; }
+.hist-row .hist-menu { visibility: hidden; }
+.hist-row:hover .hist-menu, .hist-row:focus-within .hist-menu, .hist-menu:has([aria-expanded="true"]) { visibility: visible; }
+.hist-project-head .hist-menu { visibility: hidden; }
+.hist-project-head:hover .hist-menu, .hist-project-head:focus-within .hist-menu { visibility: visible; }
+.hist-menu { position: relative; flex: none; }
+.hist-pop { position: absolute; right: 0; top: calc(100% + 2px); z-index: 30; min-width: 190px; max-width: 250px; padding: 5px; background: var(--surface); border: 1px solid var(--border-strong); border-radius: 10px; box-shadow: var(--shadow-menu); display: grid; gap: 1px; }
+.hist-pop button { border: 0; background: none; text-align: left; padding: 6px 10px; border-radius: 6px; font-size: 14px; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hist-pop button:hover { background: var(--surface-2); }
+.hist-pop button.danger { color: var(--bad); }
+.hist-pop-label { padding: 6px 10px 2px; }
+.hist-pop-sep { height: 1px; background: var(--border); margin: 4px 2px; }
+/* Chats with one crew member, kept together under the project, in that crew member's colour */
+.hist-agent { --c: var(--muted); min-width: 0; }
+.hist-agent-head { display: flex; align-items: center; gap: 7px; width: 100%; padding: 5px 8px 5px 6px; border: 0; border-radius: 8px; background: none; color: color-mix(in srgb, var(--c) 60%, var(--text)); font-size: 14px; font-weight: 600; text-align: left; }
+.hist-agent-head:hover:not(:disabled) { background: var(--surface-2); }
+.hist-agent-head:disabled { cursor: default; }
+.hist-agent-twist { width: 12px; height: 12px; flex: none; display: grid; place-items: center; color: var(--faint); }
+.hist-agent-twist > .icon { width: 12px; height: 12px; }
+.hist-agent-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hist-agent-count { margin-left: auto; flex: none; font-size: 12px; font-weight: 500; color: var(--faint); }
+.hist-agent-head .hist-needs { margin-left: 0; }
+.hist-agent-list { margin-left: 12px; padding-left: 6px; border-left: 1px solid var(--border); }
+/* Switching your checkout's branch, in the "where to work" panel: a box right under "Linked checkout" */
+/* Jira: the link form in Settings, and the ticket picker in the + menu */
+.jira-form { display: grid; gap: 2px; }
+.jira-form .field { margin-bottom: 8px; }
+.jira-off { display: grid; gap: 8px; justify-items: start; padding: 10px 12px 12px; }
+.jira-list { padding: 0 6px 6px; }
+/* The row you're on is marked by a solid line all the way round it (inside its edge, so the list doesn't clip it), not a strip down one side. */
+.jira-item { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 1px 10px; align-items: baseline; width: 100%; padding: 7px 8px 7px 10px; border: 0; border-radius: 6px; background: none; color: var(--text); text-align: left; }
+.jira-item:hover, .jira-item:focus-visible { background: var(--surface-2); }
+.jira-item:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.jira-key { font: 600 12px var(--mono); color: var(--accent); white-space: nowrap; }
+.jira-summary { font-size: 14px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.jira-item small { grid-column: 2; font-size: 12px; color: var(--muted); }
+/* The Jira page: the filter, narrowing what's shown, ticket cards, and one ticket in full */
+.jira-filter { display: grid; gap: 8px; margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--border); }
+.jira-using { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 14px; font-size: 14px; }
+.jira-using .section-label { display: inline; margin: 0 6px 0 0; }
+.jira-using code { overflow-wrap: anywhere; }
+.jira-using .linkish { margin-left: auto; }
+.jira-filter-row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.jira-filter-row select, .jira-narrow select { font: 13px var(--sans); color: var(--text); padding: 6px 8px; border-radius: 8px; border: 1px solid var(--field); background: var(--bg); max-width: 100%; }
+.jira-jql { flex: 1 1 280px; min-width: 0; font: 13px var(--mono); color: var(--text); padding: 7px 9px; border-radius: 8px; border: 1px solid var(--field); background: var(--bg); }
+.jira-narrow { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.jira-narrow .hist-search { flex: 1 1 220px; margin: 0; }
+.jira-selects { display: inline-flex; gap: 6px; flex: none; min-width: 0; }
+.jira-selects select { max-width: 190px; text-overflow: ellipsis; }
+.jira-chip { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border: 2px solid var(--border); border-radius: 999px; background: none; color: var(--muted); font-size: 13px; font-weight: 600; }
+.jira-chip:hover { color: var(--text); border-color: var(--border-strong); }
+.jira-chip.on { border-color: var(--accent); color: var(--text); }
+.jira-chip small { font-weight: 500; color: var(--faint); }
+.jira-count { margin-left: auto; }
+.jira-grid { grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); }
+.jira-card { gap: 7px; }
+.jira-card-top { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.jira-card-top .pill { margin-left: auto; max-width: 55%; overflow: hidden; text-overflow: ellipsis; }
+.jira-card b { font-size: 14px; line-height: 1.35; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.jira-labels { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
+.jira-label { padding: 1px 7px; border-radius: 6px; background: var(--surface-2); color: var(--muted); font: 12px var(--mono); }
+/* Epics: on a card, as a section's heading, and in a ticket */
+.jira-epic { display: inline-flex; align-items: center; gap: 5px; min-width: 0; max-width: 100%; font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.jira-epic > .icon { width: 13px; height: 13px; flex: none; color: #8a6fd6; }
+.jira-section { display: grid; gap: 8px; }
+.jira-section + .jira-section { margin-top: 6px; }
+.jira-epic-head { display: flex; align-items: baseline; gap: 10px; min-width: 0; padding: 6px 2px 4px; border: 0; border-bottom: 1px solid var(--border); background: none; color: var(--text); text-align: left; }
+button.jira-epic-head:hover b { text-decoration: underline; text-underline-offset: 3px; }
+.jira-epic-head b { font-size: 14px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.jira-epic-head .meta { margin-left: auto; flex: none; }
+.jira-epic-head.loose b { color: var(--muted); }
+.jira-epic-link { margin: 8px 0 0; padding: 5px 9px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg); font-size: 13px; color: var(--text); white-space: normal; }
+.jira-epic-link:hover { border-color: var(--border-strong); }
+.jira-children { list-style: none; margin: 0; padding: 0; display: grid; }
+.jira-children button { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 10px; align-items: baseline; width: 100%; padding: 6px 4px; border: 0; border-top: 1px solid var(--border); background: none; color: var(--text); text-align: left; }
+.jira-children li:first-child button { border-top: 0; }
+.jira-children button:hover { background: var(--surface-2); }
+.dialog.jira-ticket { width: min(820px, calc(100vw - 32px)); }
+.jira-criteria { margin: 0; padding-left: 20px; display: grid; gap: 4px; font-size: 14px; }
+.conv-head .jira-key { font-family: var(--mono); font-size: 12px; }
+.jira-ticket .file-head b { font: 600 15px var(--sans); }
+.jira-ticket .file-head .pill { margin-left: auto; flex: none; }
+.jira-body { padding: 14px 18px 18px; background: var(--surface); }
+.jira-body h3 { margin: 18px 0 6px; font-family: var(--sans); }
+.ticket-debrief h4 { margin: 12px 0 4px; font: 600 13px var(--sans); }
+.ticket-debrief .debrief-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 12px; }
+/* The player: what's being read aloud, in the top bar beside the status chip. */
+.player { display: inline-flex; align-items: center; gap: 1px; flex: none; min-width: 0; height: 30px; margin-right: 6px; padding: 0 2px 0 10px; border: 1px solid var(--border); border-radius: 8px; font-size: 13px; }
+.player-what { display: inline-flex; align-items: baseline; gap: 8px; min-width: 0; max-width: 300px; margin-right: 6px; white-space: nowrap; }
+.player-what > b { overflow: hidden; text-overflow: ellipsis; font-weight: 600; }
+.player-what > span { flex: none; color: var(--muted); font-size: 12px; }
+.player .form-error { margin: 0 6px 0 0; max-width: 340px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.player-btn { display: inline-grid; place-items: center; flex: none; min-width: 26px; height: 24px; padding: 0 4px; border: 0; border-radius: 6px; background: none; color: inherit; font-size: 12.5px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.player-btn:hover:not(:disabled) { background: var(--surface-2); }
+.player-btn:disabled { opacity: .4; }
+.player-btn .icon { width: 15px; height: 15px; }
+.player-btn.speed { min-width: 40px; }
+@media (max-width: 1100px) { .player-what > b { display: none; } }
+@media (max-width: 720px) { .player-what { display: none; } .player { padding-left: 2px; } }
+.jira-facts { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px 16px; margin: 0 0 10px; }
+.jira-facts dt { font-size: 12px; letter-spacing: .05em; text-transform: uppercase; color: var(--faint); }
+.jira-facts dd { margin: 1px 0 0; font-size: 14px; overflow-wrap: anywhere; }
+.jira-comment { padding: 9px 0; border-top: 1px solid var(--border); }
+.jira-comment .meta { margin: 0 0 3px; }
+.jira-ticket .dialog-actions a.btn { display: inline-flex; align-items: center; gap: 6px; text-decoration: none; color: var(--text); margin-right: auto; }
+.jira-ticket .dialog-actions a.btn .icon { width: 14px; height: 14px; }
+/* Mae's own tickets (TicketsPage.tsx), on the same cards and dialogs as Jira's. Mae's mark says whose a card is. */
+.mae-mark { width: 14px; height: 14px; flex: none; color: var(--wordmark); }
+.jira-card-top .mae-mark { margin-right: -2px; }
+.jira-chip .mae-mark { width: 13px; height: 13px; }
+.ticket-sources { display: inline-flex; gap: 6px; padding-right: 6px; margin-right: 2px; border-right: 1px solid var(--border); }
+.ticket-priority { font: 600 11px var(--sans); letter-spacing: .04em; text-transform: uppercase; color: var(--faint); }
+.ticket-priority.medium { color: var(--muted); }
+.ticket-priority.high { color: var(--bad); }
+.tickets-more { justify-self: start; margin-top: 4px; font-size: 13px; }
+.tickets-empty { display: grid; gap: 4px; padding: 18px 2px; font-size: 14px; }
+.tickets-empty b { color: var(--text); font-weight: 600; }
+.mae-ticket .file-head { flex-wrap: wrap; }
+.mae-ticket .file-head b { flex: 1 1 200px; }
+.ticket-moves { display: inline-flex; gap: 4px; margin-left: auto; }
+.ticket-moves .jira-chip { padding: 2px 9px; font-size: 12px; }
+.ticket-from { margin: 0 0 6px; }
+.mae-ticket .dialog-actions .ticket-edit { margin-left: auto; }
+.ticket-form .file-body { padding: 14px 18px 6px; background: var(--surface); }
+.ticket-form-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr) minmax(0, 2fr); gap: 10px; }
+/* Start from a note or a plan: above the fields it fills, set off by a rule. */
+.ticket-start { margin-bottom: 12px; padding-bottom: 10px; border-bottom: 1px solid var(--border); }
+.ticket-start .field { margin-bottom: 4px; }
+.ticket-fill { line-height: 1.5; }
+.ticket-fill .linkish { margin-left: 4px; }
+.field span small { font-weight: 400; color: var(--faint); margin-left: 4px; }
+@media (max-width: 560px) { .ticket-form-row { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } .ticket-form-row .ticket-labels { grid-column: 1 / -1; } }
+/* Turning a note or a plan into tickets: the drafts, each kept or left out. */
+.draft-tickets .file-body { padding: 14px 18px; background: var(--surface); display: grid; gap: 10px; align-content: start; }
+.draft-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.draft { display: flex; gap: 10px; align-items: flex-start; padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg); }
+.draft > input[type="checkbox"] { margin-top: 8px; flex: none; }
+.draft.off { opacity: .55; }
+.draft.off .draft-title { text-decoration: line-through; }
+.draft-main { flex: 1; min-width: 0; display: grid; gap: 2px; justify-items: start; }
+.draft-main .linkish { font-size: 12px; }
+.draft-title { width: 100%; font: 600 14px var(--sans); color: var(--text); padding: 5px 6px; margin-left: -6px; border: 2px solid transparent; border-radius: 6px; background: none; }
+.draft-title:hover { border-color: var(--border); }
+.draft-title:focus { outline: none; border-color: var(--accent); background: var(--surface); }
+.draft-more { display: grid; gap: 6px; padding: 4px 0 2px; font-size: 14px; }
+.draft-project { display: inline-flex; align-items: center; gap: 6px; margin-right: auto; }
+.draft-project select { font: 13px var(--sans); color: var(--text); padding: 6px 8px; border-radius: 8px; border: 1px solid var(--field); background: var(--bg); }
+/* Where a note or a plan offers to become tickets, and says it already has. */
+.note-filed { display: inline-flex; gap: 4px; align-items: baseline; min-width: 0; overflow: hidden; white-space: nowrap; }
+.note-filed .jira-key { font-size: 11px; }
+.ask-tickets { margin-top: 8px; font-size: 13px; }
+.wizard-whose { padding: 6px 2px 2px; }
+/* A question before something that costs something */
+.dialog.confirm { width: min(460px, calc(100vw - 32px)); }
+.confirm-host { position: relative; z-index: 60; } /* a question asked from anywhere (ask() in Confirm.tsx) sits above whatever asked it */
+.confirm-body { font-size: 14px; color: var(--text); }
+.confirm-body p { margin: 0 0 10px; }
+.confirm-body p.meta { margin-top: 0; }
+.move-outposts { border: 0; margin: 0 0 12px; padding: 0; display: grid; gap: 6px; } /* "Move to another outpost…" (MoveOutpost.tsx) */
+.move-outposts legend { padding: 0; margin-bottom: 4px; font-size: 13px; color: var(--muted); }
+.move-outposts input { accent-color: var(--accent); }
+.move-outposts .meta { font-size: 12px; color: var(--faint); }
+.hist-empty { padding: 4px 12px 2px; font-size: 13px; color: var(--faint); }
+.hist-all { border: 0; background: none; padding: 4px 10px 2px; font-size: 13px; color: var(--muted); text-align: left; }
+.hist-all:hover { color: var(--text); text-decoration: underline; }
+.hist-open.hist-found { display: grid; gap: 1px; padding-right: 10px; }
+.hist-found small { color: var(--muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.conv-suggest { margin-left: auto; display: flex; gap: 8px; align-items: baseline; font-size: 13px; color: var(--muted); white-space: nowrap; }
+.pill-link { border: 0; cursor: pointer; }
+.pill-link:hover { color: var(--text); }
+

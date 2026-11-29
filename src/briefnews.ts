@@ -18,6 +18,7 @@ import { anthropicKey } from "./providers.js";
 import { campRuntime } from "./settings.js";
 import { SMALL_MODEL } from "./small.js";
 import { webFetch, webSearch } from "./tools.js";
+import { flatTrim } from "./helpers.js";
 
 export type NewsKind = "news" | "feature" | "practice" | "trend";
 export type NewsItem = { kind: NewsKind; title: string; url: string; says: string; why: string };
@@ -49,13 +50,12 @@ export function parseNews(text: string, seen: string[] = []): NewsItem[] {
   try { raw = JSON.parse(text.slice(start, end + 1)); } catch { return []; }
   if (!Array.isArray(raw)) return [];
   const known = new Set(seen.map(norm));
-  const line = (v: unknown, max: number) => { const t = String(v ?? "").replace(/\s+/g, " ").trim(); return t.length > max ? `${t.slice(0, max - 1).trimEnd()}…` : t; };
   const out: NewsItem[] = [];
   for (const r of raw) {
     if (!r || typeof r !== "object") continue;
     const url = String((r as any).url ?? "").trim();
     if (!/^https?:\/\/[^\s]+$/i.test(url) || known.has(norm(url))) continue;
-    const title = line((r as any).title, 120), says = line((r as any).says, 280), why = line((r as any).why, 280);
+    const title = flatTrim((r as any).title, 120), says = flatTrim((r as any).says, 280), why = flatTrim((r as any).why, 280);
     if (!title) continue;
     const kind = KINDS.has((r as any).kind) ? (r as any).kind as NewsKind : "news";
     known.add(norm(url));

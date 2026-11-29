@@ -19,7 +19,8 @@
 import { execFile } from "node:child_process";
 import { statSync } from "node:fs";
 import { SECRET_NAME } from "./links.js";
-import { campPath, clipOutput, type Tool } from "./tools.js";
+import { campPath, type Tool } from "./tools.js";
+import { clipOutput } from "./utils/tool-output.js";
 import { currentSignal } from "./context.js";
 import { gitFilterOverrides, gitSafeEnv } from "./sandbox.js";
 import { w } from "./words.js";

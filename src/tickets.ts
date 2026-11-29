@@ -22,6 +22,7 @@ import { askSmall } from "./small.js";
 import type { Tool } from "./tools.js";
 import { flatTrim as flat, jsonIn } from "./helpers.js";
 import { say } from "./words.js";
+import { fixable } from "./utils/errors.js";
 
 export const TICKETS_PATH = "camp/tickets.json";
 export const MAE_KEY = /^MAE-\d{1,7}$/;
@@ -42,7 +43,6 @@ type Kept = { next: number; tickets: MaeTicket[] };
 
 export const MAX_TICKETS = 2000;
 const MAX_TITLE = 200, MAX_DESCRIPTION = 50_000, MAX_CRITERIA = 12, MAX_CRITERION = 300, MAX_LABELS = 8, MAX_LABEL = 32;
-const fixable = (message: string) => Object.assign(new Error(message), { fixable: true });
 const keyNumber = (key: string) => Number(key.slice(4)) || 0;
 
 const isTicket = (t: any): t is MaeTicket => !!t && typeof t === "object" && typeof t.key === "string" && MAE_KEY.test(t.key)

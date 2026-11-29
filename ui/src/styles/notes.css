@@ -1,0 +1,285 @@
+/* ---------- Files flyout (right) ---------- */
+.files { position: relative; display: flex; flex-direction: column; min-height: 0; background: var(--surface); }
+.files-scrim { display: none; } /* only where the panel sits over the page (narrow, below) */
+/* ---------- Notes (right) ---------- */
+/* Your own notes (Notes.tsx): the list, or the one being written, filling its zone. */
+.notes { position: relative; display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--surface); }
+.notes-scrim { display: none; } /* only where the panel sits over the page (narrow, below) */
+.notes-error { margin: 8px 10px 0; font-size: 13px; }
+.notes-top { display: flex; align-items: center; gap: 6px; padding: 8px 8px 6px; }
+.notes-top > .hist-search { flex: 1; margin: 0; }
+.notes-top > .btn { flex: none; white-space: nowrap; }
+.notes-empty { padding: 8px 14px; font-size: 13px; line-height: 1.5; color: var(--muted); }
+.notes-empty > b { color: var(--text); }
+.notes-empty > p { margin: 6px 0 0; }
+/* The list is a board of cards, like the home page's: a column of them in a narrow panel, more side by side
+   as it widens, each as tall as its note (cards flow down one column, then the next). */
+.notes-list { flex: 1; min-height: 0; overflow: auto; padding: 4px 10px 14px; columns: 200px; column-gap: 10px; }
+.notes-list > [role="listitem"] { break-inside: avoid; margin-bottom: 10px; }
+.note-card { display: grid; gap: 6px; width: 100%; min-width: 0; text-align: left; padding: 12px 14px; color: var(--text);
+  border: 1px solid var(--border); border-radius: var(--radius); background: color-mix(in srgb, var(--surface-2) 55%, var(--surface)); box-shadow: var(--shadow);
+  transition: border-color .12s, box-shadow .12s, transform .12s; }
+.note-card:hover { border-color: var(--border-strong); box-shadow: var(--shadow-lg); transform: translateY(-1px); }
+.note-card:focus-visible { outline: none; border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.note-card.suggested { border-style: dashed; border-color: var(--border-strong); }
+.note-card > b { font: 600 15px/1.35 var(--sans); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+.note-card-text { font-size: 13.5px; line-height: 1.5; color: var(--muted); white-space: pre-line; display: -webkit-box; -webkit-line-clamp: 8; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+.note-card-tags { display: flex; flex-wrap: wrap; gap: 4px; }
+.note-tag { padding: 1px 8px; border: 1px solid var(--border-strong); border-radius: 999px; font-size: 11.5px; line-height: 1.5; color: var(--muted); }
+.note-tag.idea { border-color: var(--accent); color: var(--accent); }
+.note-card > small { font-size: 12px; color: var(--faint); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.note-edit { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.note-bar { display: flex; align-items: center; gap: 2px; padding: 5px 6px 5px 4px; border-bottom: 1px solid var(--border); }
+.note-bar .icon { width: 15px; height: 15px; }
+.note-bar .hist-icon.on { color: var(--accent); background: var(--accent-soft); }
+.note-bar .hist-icon:disabled { opacity: .45; cursor: default; background: none; color: var(--muted); }
+.note-title { flex: 1; min-width: 0; padding: 4px 6px; border: 0; border-radius: 6px; background: none; font-size: 15px; font-weight: 600; }
+.note-title::placeholder { color: var(--faint); font-weight: 500; }
+.note-text { flex: 1; min-height: 0; width: 100%; resize: none; border: 0; padding: 12px 14px; background: var(--bg); font-size: 14px; line-height: 1.55; }
+.note-text:focus-visible { outline: none; } /* the whole pane is the page being written on: the caret says where you are */
+.note-read { flex: 1; min-height: 0; overflow: auto; padding: 12px 14px; background: var(--bg); font-size: 14px; overflow-wrap: anywhere; }
+.note-foot { display: flex; align-items: center; gap: 10px; min-height: 24px; padding: 3px 12px; border-top: 1px solid var(--border); font-size: 12px; color: var(--faint); }
+.note-saved.bad { color: var(--bad); font-weight: 600; }
+.note-from { margin-left: auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.note-actions { display: flex; flex-wrap: wrap; gap: 6px; padding: 6px 10px 10px; }
+/* What the camp does with notes (Notes.tsx): asking for ideas, a suggestion and what "done" would mean for it, a note's ticket. */
+.notes-ideas { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 0 8px 8px; font-size: 13px; }
+.note-sides { padding: 0 8px; }
+.note-sides > .tab { padding: 6px 10px 7px; font-size: 13px; }
+.note-idea, .note-writing, .note-stale { display: flex; align-items: center; gap: 10px; padding: 7px 12px; border-bottom: 1px solid var(--border); background: var(--surface-2); font-size: 13px; line-height: 1.4; color: var(--muted); }
+.note-idea > span, .note-writing > span { flex: 1; min-width: 0; }
+.note-idea > .btn { flex: none; }
+.note-writing { border-bottom: 0; border-top: 1px solid var(--border); }
+.note-stale { margin: -12px -14px 12px; flex-wrap: wrap; gap: 4px 8px; }
+.note-criteria { max-height: 30%; overflow: auto; padding: 8px 14px; border-top: 1px solid var(--border); font-size: 13px; line-height: 1.45; }
+.note-criteria > b { font-size: 12px; color: var(--muted); }
+.note-criteria > ul { margin: 4px 0 0; padding-left: 18px; }
+.note-actions > .linkish { font-size: 13px; }
+/* Text selected in the thread: the small bar that keeps it in a note. It sits above the selection, centred on it. */
+.note-pick { position: fixed; z-index: 45; transform: translate(-50%, -100%); display: flex; gap: 2px; max-width: calc(100vw - 16px); padding: 3px; border: 1px solid var(--border-strong); border-radius: 9px; background: var(--surface); box-shadow: var(--shadow-menu); }
+.note-pick > button { display: inline-flex; align-items: center; gap: 6px; min-width: 0; max-width: 260px; padding: 5px 9px; border: 0; border-radius: 6px; background: none; font-size: 13px; font-weight: 600; white-space: nowrap; }
+.note-pick > button > span { overflow: hidden; text-overflow: ellipsis; }
+.note-pick > button:hover { background: var(--surface-2); }
+.note-pick .icon { width: 14px; height: 14px; flex: none; color: var(--muted); }
+/* The slim tab a closed panel leaves behind (Files, the terminal): click it to bring the panel back. */
+.zone-rail { display: flex; flex-direction: column; align-items: center; gap: 8px; width: 30px; padding: 12px 0; border: 0; background: var(--surface); color: var(--muted); }
+.zone[data-in="col"] > .zone-rail { flex-direction: row; width: auto; padding: 5px 14px; }
+.zone[data-in="col"] > .zone-rail > span { writing-mode: horizontal-tb; }
+/* A panel's tab turns the accent colour when it's open or pointed at, so it reads as something to click */
+.zone-rail:hover, .zone-rail.open { color: var(--accent); }
+.zone-rail:hover { background: var(--surface-2); }
+.zone-rail > span { writing-mode: vertical-rl; font-size: 12px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; }
+.zone-rail > .icon { width: 15px; height: 15px; }
+/* An open side drawer (Drawer in bits.tsx): the rail that opened it stays, on the inner edge (the
+   side facing the conversation), and clicking it closes the drawer. Along the top or bottom it
+   lies flat, again on the inner edge. */
+.side-drawer { display: flex; }
+.side-drawer > :not(.zone-rail) { flex: 1; min-width: 0; min-height: 0; }
+.zone-rail.open { flex: none; cursor: pointer; border-right: 1px solid var(--border); }
+.zone-rail.open:hover:has(.rail-tools button:hover) { background: var(--surface); }
+.split.row > .zone:first-child:not(:last-child) > .side-drawer { flex-direction: row-reverse; }
+.split.row > .zone:first-child:not(:last-child) > .side-drawer > .zone-rail.open { border-right: 0; border-left: 1px solid var(--border); }
+.zone[data-in="col"] > .side-drawer { flex-direction: column; }
+.zone[data-in="col"] > .side-drawer > .zone-rail.open { flex-direction: row; width: auto; padding: 5px 14px; border: 0; border-bottom: 1px solid var(--border); }
+.split.col > .zone:first-child:not(:last-child) > .side-drawer { flex-direction: column-reverse; }
+.split.col > .zone:first-child:not(:last-child) > .side-drawer > .zone-rail.open { border-bottom: 0; border-top: 1px solid var(--border); }
+.rail-main { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 0; border: 0; background: none; color: inherit; cursor: inherit; }
+.rail-main > span { writing-mode: vertical-rl; font-size: 12px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; }
+.rail-main > .icon { width: 15px; height: 15px; }
+.rail-main:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+.zone[data-in="col"] > .side-drawer .rail-main { flex-direction: row; }
+.zone[data-in="col"] > .side-drawer .rail-main > span { writing-mode: horizontal-tb; }
+.rail-tools { display: flex; flex-direction: column; gap: 2px; }
+.rail-tools .icon { width: 15px; height: 15px; }
+.zone[data-in="col"] > .side-drawer .rail-tools { flex-direction: row; margin-left: auto; }
+/* The hidden terminal's last line: only where the rail lies flat (a side rail is too narrow to read it; its tooltip has it). */
+.zone-rail > .rail-peek { display: none; min-width: 0; max-width: min(720px, 70%); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--mono); font-size: 12px; color: var(--muted); background: none; padding: 0; }
+.zone[data-in="col"] > .zone-rail > .rail-peek { display: block; }
+.files-tree { flex: 1; min-height: 0; overflow: auto; padding: 6px 0 12px; font-size: 13px; }
+.ft-row { display: flex; align-items: center; min-width: 0; padding-right: 4px; }
+.ft-row:hover, .ft-row:focus-within { background: var(--surface-2); }
+.ft-open { flex: 1; min-width: 0; display: flex; align-items: center; gap: 5px; border: 0; background: none; padding: 3px 4px 3px calc(8px + var(--depth) * 13px); color: var(--text); font-size: 13px; text-align: left; }
+.ft-open:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.ft-open > .icon { width: 15px; height: 15px; flex: none; color: var(--fk); }
+/* Icons take a colour from what the file or folder is (kindOf in Files.tsx). Mid tones, so they
+   read on the light and the dark page alike. The name keeps the text colour, or its git colour. */
+.ft-row { --fk: var(--muted); }
+.fk-folder, .fk-root { --fk: #b8902a; }
+.fk-code { --fk: #4a7fd6; }
+.fk-ts { --fk: #4a7fd6; }
+.fk-js { --fk: #b8902a; }
+.fk-test { --fk: #4f9a6a; }
+.fk-doc { --fk: #3c8f9f; }
+.fk-data { --fk: #c98a3c; }
+.fk-style { --fk: #c2577a; }
+.fk-markup { --fk: #d2703a; }
+.fk-media { --fk: #8a6fd6; }
+.fk-script { --fk: #5f9a3f; }
+.fk-config { --fk: #7d8794; }
+.fk-dim { --fk: var(--faint); }
+.fk-dim .ft-name { color: var(--muted); }
+.ft-row.locked { --fk: var(--faint); }
+.ft-twist { width: 14px; height: 14px; flex: none; display: grid; place-items: center; color: var(--faint); }
+.ft-twist > .icon { width: 14px; height: 14px; }
+.ft-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ft-root > .ft-open { font-weight: 600; padding-top: 5px; padding-bottom: 5px; }
+.ft-row.locked .ft-open { color: var(--faint); cursor: default; }
+.ft-row.locked { padding-right: 26px; } /* where the @ sits on other rows, so the letters line up */
+.ft-branch { flex: none; display: inline-flex; align-items: center; gap: 3px; max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 500 11px var(--mono); color: var(--muted); }
+.ft-branch > .icon { width: 12px; height: 12px; flex: none; }
+.ft-mark { margin-left: auto; flex: none; padding-left: 6px; font: 600 11px var(--mono); color: var(--muted); }
+.ft-M .ft-name, .ft-M .ft-mark { color: var(--accent); }
+.ft-A .ft-name, .ft-A .ft-mark, .ft-U .ft-name, .ft-U .ft-mark { color: var(--good); }
+.ft-at { visibility: hidden; flex: none; width: 22px; height: 22px; border: 0; border-radius: 6px; background: none; color: var(--muted); font: 600 12px var(--mono); }
+.ft-row:hover .ft-at, .ft-row:focus-within .ft-at { visibility: visible; }
+.ft-at:hover { background: var(--border); color: var(--text); }
+.ft-note { padding: 3px 10px 3px calc(27px + var(--depth, 0) * 13px); font-size: 13px; color: var(--faint); }
+.ft-note.bad { color: var(--bad); }
+/* What has changed, at the foot of the Files drawer (Changes.tsx): a section under the tree, 30% of
+   the drawer's height until you drag the line above it (its share is set on the element), or a
+   rail along the bottom once folded. */
+/* The line above it, to drag: the look of the lines between zones, but its own, since those are
+   put away on a narrow page and this one is still wanted there. */
+.changes-line { flex: none; position: relative; z-index: 4; height: 1px; background: var(--border); cursor: ns-resize; touch-action: none; }
+.changes-line::before { content: ""; position: absolute; inset: -4px 0; }
+.changes-line:hover::before, .changes-line:focus-visible::before { background: var(--accent-soft); }
+.changes-line:focus-visible { outline: none; background: var(--accent); }
+.changes { flex: 0 0 30%; min-height: 108px; max-height: 80%; display: flex; flex-direction: column; background: var(--surface); }
+.changes > .pane-head { flex: none; border-bottom: 0; }
+.changes-filter { flex: none; margin: 0 8px; }
+.changes-filter > .icon { flex: none; width: 14px; height: 14px; }
+.changes-filter > .hist-search { font-size: 13px; }
+.changes-sum { flex: none; padding: 7px 12px 4px; font-size: 12px; font-weight: 600; color: var(--muted); }
+.changes-list { flex: 1; min-height: 0; overflow: auto; list-style: none; margin: 0; padding: 0 0 8px; font-size: 13px; }
+.ch-row { display: flex; align-items: center; min-width: 0; padding-right: 4px; }
+.ch-row:hover, .ch-row:focus-within { background: var(--surface-2); }
+.ch-open { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; border: 0; background: none; padding: 4px 4px 4px 12px; color: var(--text); font-size: 13px; text-align: left; }
+.ch-open:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+/* The folder gives way first, so the file's own name stays readable: "apps/root/sr…/list.tsx". */
+.ch-path { flex: 1; min-width: 0; display: flex; }
+.ch-dir { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
+.ch-name { flex: 0 0 auto; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.ch-name > i { font-style: normal; font-weight: 400; color: var(--muted); }
+.ch-open[aria-disabled] { cursor: default; }
+.ch-open[aria-disabled] .ch-name { color: var(--muted); text-decoration: line-through; }
+.ch-row:has(> .ch-open[aria-disabled]) { padding-right: 26px; } /* where the @ sits on other rows, so the squares line up */
+.ch-mark { flex: none; width: 15px; height: 15px; color: var(--muted); }
+.ch-M { color: var(--accent); }
+.ch-A, .ch-U { color: var(--good); }
+.ch-D { color: var(--bad); }
+.ch-row:hover .ft-at, .ch-row:focus-within .ft-at { visibility: visible; }
+.ch-root { display: flex; align-items: center; gap: 6px; padding: 6px 12px 2px; font-size: 12px; font-weight: 600; color: var(--muted); }
+.ch-root > .icon { flex: none; width: 14px; height: 14px; }
+/* Folded: the same rail History, Files and the terminal have, lying flat along the bottom of the
+   drawer, with how many files changed and how (as the terminal's rail has its last line): the
+   total, then a count beside each kind's square. */
+.zone-rail.changes-rail { flex: none; flex-direction: row; width: 100%; padding: 5px 14px; cursor: pointer; border-top: 1px solid var(--border); }
+.zone-rail.changes-rail > span { writing-mode: horizontal-tb; }
+.zone-rail.changes-rail > .rail-counts { writing-mode: horizontal-tb; display: flex; align-items: center; gap: 10px; margin-left: auto; font: 500 12px var(--mono); letter-spacing: 0; text-transform: none; white-space: nowrap; }
+.rail-counts > b { font-weight: 600; color: var(--text); }
+.rail-counts > i { display: inline-flex; align-items: center; gap: 4px; font-style: normal; }
+.rail-counts .ch-mark { width: 13px; height: 13px; }
+/* A file, opened over the page */
+/* The file viewer: a wide flyout from the right edge, the full height of the page. The page behind
+   it is dimmed only lightly, so you can still see where you were. */
+.drawer.file-view { width: min(1120px, calc(100vw - 56px)); z-index: 50; overflow: hidden; }
+.drawer-backdrop.file-fly-backdrop { background: var(--scrim-light); z-index: 49; }
+/* A Markdown file laid out to read: a column the width of a page, in the answer's own type. */
+.file-page { max-width: 820px; margin: 0 auto; padding: 28px 32px 56px; font-size: 15px; }
+.file-page .md { line-height: 1.65; }
+.file-page .md h1 { font-size: 1.6em; } .file-page .md h2 { font-size: 1.3em; margin-top: 1.3em; } .file-page .md h3 { font-size: 1.1em; margin-top: 1.1em; }
+.file-meta { margin: 0 0 22px; padding: 10px 14px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); display: grid; gap: 4px; font-size: 13px; }
+.file-meta > div { display: grid; grid-template-columns: 110px minmax(0, 1fr); gap: 10px; }
+.file-meta dt { color: var(--muted); font-weight: 600; }
+.file-meta dd { margin: 0; overflow-wrap: anywhere; }
+.md-table { overflow-x: auto; margin: 0 0 .9em; }
+.md table { border-collapse: collapse; font-size: .94em; }
+.md th, .md td { border: 1px solid var(--border-strong); padding: 5px 10px; text-align: left; vertical-align: top; }
+.md th { background: var(--surface-2); font-weight: 600; }
+/* A cell breaks between words, never inside one ("Lin e"): a column is as wide as its longest word,
+   and a table wider than the space it's in scrolls sideways in its own box (.md-table). */
+.md :is(th, td) { overflow-wrap: break-word; word-break: normal; }
+.md tr.md-row-cut td { color: var(--muted); border-bottom-style: dashed; } /* a row still coming in, or cut off */
+.md li.md-task { list-style: none; margin-left: -1.3em; }
+.md li.md-task input { margin: 0 4px 0 0; vertical-align: -1px; accent-color: var(--accent); }
+@media (max-width: 760px) { .drawer.file-view { width: 100vw; } .file-page { padding: 20px 16px 40px; } }
+.file-head { display: flex; align-items: center; gap: 8px; padding: 10px 10px 10px 16px; border-bottom: 1px solid var(--border); min-width: 0; }
+.file-head > .icon { width: 16px; height: 16px; flex: none; color: var(--fk, var(--muted)); } /* the same colour its icon has in the tree */
+.file-head b { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 600 13px var(--mono); }
+.file-head small { margin-right: auto; flex: none; color: var(--faint); font-size: 12px; }
+.file-body { flex: 1; min-height: 0; overflow: auto; background: var(--bg); }
+.file-body > .ft-note, .file-body > .form-error { padding: 16px; margin: 0; }
+.file-text { display: flex; align-items: flex-start; min-width: max-content; font: 13px/1.5 var(--mono); }
+.file-text pre { margin: 0; font: inherit; }
+.file-nums { position: sticky; left: 0; flex: none; padding: 10px 10px 10px 12px; text-align: right; color: var(--faint); background: var(--bg); border-right: 1px solid var(--border); user-select: none; }
+.file-code { padding: 10px 16px 10px 12px; white-space: pre; tab-size: 2; }
+.file-text { position: relative; }
+.file-mark { position: absolute; left: 0; right: 0; height: 19.5px; background: var(--accent-soft); border-left: 2px solid var(--accent); pointer-events: none; } /* the line an answer pointed at */
+.file-mark ~ pre { position: relative; }
+.file-mark ~ .file-nums { background: none; }
+/* File or Changes */
+.file-tabs { display: flex; gap: 2px; flex: none; margin-right: 6px; }
+.file-tabs button { border: 0; border-bottom: 2px solid transparent; background: none; padding: 3px 9px; font-size: 13px; font-weight: 600; color: var(--muted); }
+.file-tabs button:hover { color: var(--text); }
+.file-tabs button[aria-selected="true"] { color: var(--text); border-bottom-color: var(--accent); }
+/* Changes: old on the left, new on the right */
+.file-diff { font: 13px/1.5 var(--mono); padding: 8px 0 12px; }
+.fd-row { display: grid; grid-template-columns: 46px minmax(0, 1fr) 46px minmax(0, 1fr); }
+.fd-n { padding: 0 8px; text-align: right; color: var(--faint); user-select: none; }
+.fd-t { padding: 0 10px; white-space: pre-wrap; overflow-wrap: anywhere; border-left: 1px solid var(--border); min-height: 19.5px; }
+.fd-t.del, .fd-n.del { background: var(--bad-soft); }
+.fd-t.add, .fd-n.add { background: var(--good-soft); }
+.fd-n.del { color: var(--bad); }
+.fd-n.add { color: var(--good); }
+.fd-t.none { background: repeating-linear-gradient(135deg, transparent 0 6px, var(--surface-2) 6px 7px); }
+.fd-hunk { padding: 3px 12px; margin: 6px 0; color: var(--faint); background: var(--surface-2); font-size: 12px; }
+/* A file path in an answer: click to open it */
+code.path-link { cursor: pointer; text-decoration: underline; text-decoration-color: var(--border-strong); text-underline-offset: 2px; }
+code.path-link:hover, code.path-link:focus-visible { color: var(--accent); text-decoration-color: var(--accent); outline: none; }
+/* The command palette */
+.dialog.palette { top: 14vh; transform: translate(-50%, 0); width: min(640px, calc(100vw - 32px)); max-height: 70dvh; padding: 0; display: flex; flex-direction: column; overflow: hidden; }
+.palette .fly-search { padding: 12px 14px; }
+.palette .fly-search input { font-size: 15px; }
+.palette-list { overflow-y: auto; padding: 4px 6px 8px; }
+.palette-item { display: flex; align-items: center; gap: 10px; width: 100%; padding: 7px 10px 7px 12px; border: 0; border-radius: 6px; background: none; color: var(--text); font-size: 14px; text-align: left; }
+.palette-item.active, .palette-item:focus-visible { background: var(--surface-2); outline: 2px solid var(--accent); outline-offset: -2px; } /* the same mark as a ticket row: a line all the way round */
+.palette-item > .icon { width: 16px; height: 16px; flex: none; color: var(--muted); }
+.palette-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.palette-item small { margin-left: auto; flex: none; max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--faint); font: 12px var(--mono); }
+/* Code colours: what each piece of the code is, as highlight.js names it (see code.ts). One set
+   of colours for the light page and one for the dark, each chosen to read against its own. */
+:root { --syn-key: #7549ab; --syn-str: #3c7036; --syn-num: #9f5110; --syn-fn: #2e59af; --syn-type: #216d76; --syn-prop: #845e0d; --syn-tag: #9e3758; --syn-meta: #64594c; }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) { --syn-key: #c4a7f5; --syn-str: #a5cf8f; --syn-num: #f0a36a; --syn-fn: #8fb4f7; --syn-type: #7fc8d2; --syn-prop: #e3bf6a; --syn-tag: #ee8fae; --syn-meta: #a3968a; }
+}
+:root[data-theme="dark"] { --syn-key: #c4a7f5; --syn-str: #a5cf8f; --syn-num: #f0a36a; --syn-fn: #8fb4f7; --syn-type: #7fc8d2; --syn-prop: #e3bf6a; --syn-tag: #ee8fae; --syn-meta: #a3968a; }
+.hljs-comment, .hljs-quote { color: var(--faint); font-style: italic; }
+.hljs-keyword, .hljs-selector-pseudo, .hljs-doctag, .hljs-template-tag { color: var(--syn-key); }
+.hljs-string, .hljs-regexp, .hljs-char.escape_, .hljs-code, .hljs-addition { color: var(--syn-str); }
+.hljs-number, .hljs-literal, .hljs-symbol, .hljs-bullet, .hljs-variable.constant_ { color: var(--syn-num); }
+.hljs-title, .hljs-title.function_, .hljs-section { color: var(--syn-fn); }
+.hljs-type, .hljs-built_in, .hljs-title.class_, .hljs-title.class_.inherited__ { color: var(--syn-type); }
+.hljs-attr, .hljs-attribute, .hljs-property, .hljs-selector-class, .hljs-selector-id, .hljs-selector-attr, .hljs-variable.language_ { color: var(--syn-prop); }
+.hljs-name, .hljs-selector-tag, .hljs-deletion { color: var(--syn-tag); }
+.hljs-meta, .hljs-meta .hljs-keyword, .hljs-punctuation, .hljs-operator, .hljs-tag { color: var(--syn-meta); }
+.hljs-tag .hljs-name { color: var(--syn-tag); }
+.hljs-tag .hljs-attr { color: var(--syn-prop); }
+.hljs-tag .hljs-string { color: var(--syn-str); }
+.hljs-section, .hljs-strong { font-weight: 700; }
+.hljs-emphasis { font-style: italic; }
+.hljs-link { color: var(--syn-fn); text-decoration: underline; text-underline-offset: 2px; }
+.hljs-addition { background: var(--good-soft); }
+.hljs-deletion { background: var(--bad-soft); }
+.hljs-subst, .hljs-params, .hljs-variable { color: var(--text); }
+.file-image { display: block; max-width: calc(100% - 32px); margin: 16px auto; border: 1px solid var(--border); border-radius: 8px; }
+.file-view .dialog-actions { margin: 0; padding: 10px 14px; border-top: 1px solid var(--border); }
+@media (max-width: 860px) {
+  /* Narrow: the files, and your notes, sit over the page. A panel that's closed is a bar in the stack, wherever its zone is. */
+  .app .zone:is([data-part="files"], [data-part="notes"]) { position: fixed; top: 0; right: 0; bottom: 0; z-index: 40; width: min(340px, 92vw); box-shadow: var(--shadow-side); }
+  .app .zone.collapsed[data-part] { position: static; width: auto; height: auto; box-shadow: none; }
+  .app .zone[data-part="files"] > .files-scrim, .app .zone[data-part="notes"] > .notes-scrim { display: block; position: fixed; inset: 0 min(340px, 92vw) 0 0; flex: none; border: 0; padding: 0; background: var(--scrim); cursor: default; }
+  .app .zone.collapsed > .zone-rail { flex-direction: row; width: 100%; padding: 6px 16px; }
+  .app .zone.collapsed > .zone-rail > span { writing-mode: horizontal-tb; }
+  .app .zone.collapsed > .zone-rail > .rail-peek { display: block; }
+}
+

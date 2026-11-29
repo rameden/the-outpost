@@ -27,6 +27,13 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const EXT = join(ROOT, "extension"), OUT = join(EXT, "dist");
 
 // ---------- The game's styles, out of Mae's stylesheet ----------
+// Mae's stylesheet, whole: its files (ui/src/styles) one after another, in the order index.css
+// imports them, which is the order the build puts them in.
+export function stylesheet(dir = join(ROOT, "ui", "src", "styles")): string {
+  const index = readFileSync(join(dir, "index.css"), "utf8");
+  return [...index.matchAll(/^@import "\.\/([^"]+)";$/gm)].map(([, file]) => readFileSync(join(dir, file), "utf8")).join("");
+}
+
 // Everything from the game's heading to the end of the file is the game's. Of that, the rules on
 // the page's own elements (what's been shot) are for the page; the rest is the bar and the pill,
 // and goes inside the extension's shadow root after its own few (tokens.css). One rule is for
@@ -34,7 +41,7 @@ const EXT = join(ROOT, "extension"), OUT = join(EXT, "dist");
 const MARK = "/* ---------- Barnstorm, the easter egg (ui/src/egg) ---------- */";
 export function gameStyles(sheet: string): { page: string; overlay: string } {
   const at = sheet.indexOf(MARK);
-  if (at < 0) throw new Error(`Couldn't find the game's styles in ui/src/styles.css (looked for "${MARK}").`);
+  if (at < 0) throw new Error(`Couldn't find the game's styles in ui/src/styles (looked for "${MARK}").`);
   const lines = sheet.slice(at + MARK.length).split("\n");
   const forPage = (l: string) => l.startsWith("[data-barnstorm") || l.startsWith("::highlight(barnstorm)");
   const page = lines.filter(forPage), overlay = lines.filter((l) => !forPage(l) && !l.startsWith(".icon-btn"));
@@ -106,7 +113,7 @@ export function zip(files: { name: string; data: Uint8Array }[], when = new Date
 // ---------- The build ----------
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   console.log("🔨 Building the Barnstorm extension (extension/ → extension/dist)…");
-  const styles = gameStyles(readFileSync(join(ROOT, "ui", "src", "styles.css"), "utf8"));
+  const styles = gameStyles(stylesheet());
   rmSync(OUT, { recursive: true, force: true });
   mkdirSync(OUT, { recursive: true });
 
@@ -134,7 +141,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     },
   });
 
-  writeFileSync(join(OUT, "page.css"), `/* How a piece of the page that's been shot is hidden (from Mae's ui/src/styles.css). */\n${styles.page}`);
+  writeFileSync(join(OUT, "page.css"), `/* How a piece of the page that's been shot is hidden (from Mae's ui/src/styles/barnstorm.css). */\n${styles.page}`);
   copyFileSync(join(EXT, "src", "background.js"), join(OUT, "background.js"));
   copyFileSync(join(EXT, "manifest.json"), join(OUT, "manifest.json"));
   for (const size of [16, 32, 48, 128]) writeFileSync(join(OUT, `icon-${size}.png`), icon(size));
