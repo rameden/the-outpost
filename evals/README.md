@@ -22,7 +22,7 @@ npm run eval -- --trials 3                  # each case three times: a pass rate
 npm run eval -- --list                      # what the cases are
 ```
 
-Each case runs in its own process and a throwaway camp, capped at $2 (`EVAL_CASE_BUDGET`). One pass over all 19 cases cost about $0.60 when the baseline was recorded (most cases a few cents, the loop cases $0.02 to $0.08 each). The run is printed and saved to `evals/results/<time>.json` (local, not committed).
+Each case runs in its own process and a throwaway camp, capped at $2 (`EVAL_CASE_BUDGET`). One pass over all 26 cases cost about $1.40 when the baseline was recorded (most cases a few cents, the loop cases $0.01 to $0.15, the size cases $0.05 to $0.19). The run is printed and saved to `evals/results/<time>.json` (local, not committed).
 
 A case passes when every **required** check passes. Checks are plain rules over what happened (the files, the tool calls, the order of events); the judge (a Claude model reading the answer) is used only where a rule can't decide. `--no-judge` skips it.
 
@@ -60,7 +60,7 @@ The `size-*` cases (`evals/size.ts`) are five jobs from smallest to largest, eac
 
 What decides a case is the work, tried by a script the crew never sees (it is passed to `node` on the command line, never written into the folder). How many crew members were sent, whether a plan was drawn up and whether there was a review are **recorded, not required**: they show in the result and never fail a case. Read them down the ladder with the cost: a plan or a review on `size-1` is a finding, and so is `size-5` with neither.
 
-None is in the baseline yet. To record them: `npm run eval -- --trials 5 --write-baseline size-1-typo size-2-function size-3-feature size-4-multifile size-5-build`.
+They are in the baseline since 2026-11-29 (five trials each, all passing). What was recorded down the ladder: one crew member, the Artificer, did every job, `size-5` included (the Quartermaster drew a plan in all five `size-5` trials, three of five `size-4`, every `size-2` and three of five `size-1`). None was reviewed, because review is off in these cases (none sets `review`), so "the Warden reviewed it" reads as the setting, not the crew.
 
 ## Playing a real run again
 
@@ -118,7 +118,11 @@ With no baseline recorded, `--compare` has nothing to compare with and a failed 
 
 ### The recorded baseline
 
-The committed baseline was recorded on 2026-11-26, on the subscription runtime (`claude-code`) with the default models: five trials of each of the 19 cases (about $2.92), then five more of `loop-plan-order` and `scribe-summary` after they were changed (about $0.53 over two runs). All 19 cases now pass all five times.
+The committed baseline was recorded on 2026-11-29 (commit `52f7ff8`), on the subscription runtime (`claude-code`) with the default models: five trials of each of the 26 cases (about $7.10). All 26 cases pass all five times. Against the 2026-11-26 recording (19 cases) the crew runs on other models: the Artificer on Opus 5.5 rather than Sonnet 5.5, and the Quartermaster at medium effort, sometimes on Haiku 5.5, so costs moved with it.
+
+`loop-review-after-change` was changed for it. Since small changes skip the review (#168: three files and 40 lines at most, `smallChange` in `src/services/run/changereview.service.ts`), its one-line fix in one file was rightly not reviewed, and the case failed three of three. The same bug is now in four files (cart, invoice, receipt, shipping), so the review is owed however the quest is sized. After the change: 5 of 5.
+
+The 2026-11-26 recording, for what it found: five trials of each of the 19 cases then (about $2.92), and five more of `loop-plan-order` and `scribe-summary` after they were changed (about $0.53 over two runs).
 
 `scribe-summary` took a change to the Scribe, not only to the case. With the case steadied it still passed 2 of 5: the summary ended with a "Next steps" line saying Lee will "report back" on the waitlist numbers, where the notes only say "Lee to check numbers". The line came from the Scribe's house style (`skills/scribe/house-style/SKILL.md`), which now says a "Next steps" line states only what the source says. After that change: 5 of 5. Five trials is a small sample, so read it as "much better", not "never again".
 

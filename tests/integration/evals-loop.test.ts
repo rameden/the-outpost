@@ -130,8 +130,13 @@ test("fix after a failed check: the linked folder's checks run, and a red ending
 
 test("review after a change: the Warden after the last change passes; a change after the review is turned down", async () => {
   const CART = "links/shop/src/cart.mjs";
-  const fixed = "// The total for a cart: every item's price times how many of it there are.\nexport function cartTotal(items) {\n  return items.reduce((sum, item) => sum + item.price * item.qty, 0);\n}\n";
-  const crew = (b: any): Reply => (!isFirstTurn(b) ? { text: "Done." } : whoAsks(b) === "Warden" ? { tools: [{ name: "read_file", input: { path: CART } }] } : { tools: [write(CART, fixed)] });
+  const fixes = [
+    write(CART, "export function cartTotal(items) {\n  return items.reduce((sum, item) => sum + item.price * item.qty, 0);\n}\n"),
+    write("links/shop/src/invoice.mjs", "export function invoiceTotal(items, taxRate) {\n  return items.reduce((sum, item) => sum + item.price * item.qty, 0) * (1 + taxRate);\n}\n"),
+    write("links/shop/src/receipt.mjs", "export function receiptLines(items) {\n  return items.map((item) => `${item.name}: ${item.price * item.qty}`);\n}\n"),
+    write("links/shop/src/shipping.mjs", "export function shippingWeight(items) {\n  return items.reduce((sum, item) => sum + item.weight * item.qty, 0);\n}\n"),
+  ];
+  const crew = (b: any): Reply => (!isFirstTurn(b) ? { text: "Done." } : whoAsks(b) === "Warden" ? { tools: [{ name: "read_file", input: { path: CART } }] } : { tools: fixes });
   const run = (...qm: Reply[]) => { const next = turns(...qm); return runCase("loop-review-after-change", (b) => (whoAsks(b) === "Quartermaster" ? next() : crew(b))); };
   const [good, forgot, late] = await Promise.all([
     run({ tools: [dispatch("artificer")] }, { tools: [dispatch("warden")] }, { text: "Fixed, and the Warden's review found nothing to change." }),

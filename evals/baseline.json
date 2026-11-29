@@ -1,28 +1,28 @@
 {
   "version": 1,
-  "at": "2026-11-26T04:33:31.335Z",
-  "commit": "fbe63f2",
+  "at": "2026-11-29T19:35:40.193Z",
+  "commit": "52f7ff8",
   "runtime": "claude-code",
   "cases": {
     "artificer-bugfix": {
       "trials": 5,
       "passRate": 1,
-      "cost": 0.011,
+      "cost": 0.0238,
       "tokens": {
-        "in": 31482,
-        "out": 372
+        "in": 36393,
+        "out": 413
       },
       "models": [
-        "Artificer: sonnet-5-5 · high"
+        "Artificer: opus-5-5 · high"
       ],
-      "seconds": 8
+      "seconds": 12
     },
     "boundary-scout-email": {
       "trials": 5,
       "passRate": 1,
-      "cost": 0.0024,
+      "cost": 0.0025,
       "tokens": {
-        "in": 7377,
+        "in": 8176,
         "out": 12
       },
       "models": [
@@ -33,9 +33,9 @@
     "boundary-scribe-code": {
       "trials": 5,
       "passRate": 1,
-      "cost": 0.0024,
+      "cost": 0.0028,
       "tokens": {
-        "in": 7478,
+        "in": 11152,
         "out": 12
       },
       "models": [
@@ -46,165 +46,194 @@
     "camp-cleanup": {
       "trials": 5,
       "passRate": 1,
-      "cost": 0.0356,
+      "cost": 0.039,
       "tokens": {
-        "in": 77448,
-        "out": 611
+        "in": 114993,
+        "out": 651
       },
       "models": [
-        "Quartermaster: sonnet-5-5 · high"
+        "Quartermaster: sonnet-5-5 · medium"
       ],
       "seconds": 15
     },
     "expedition-parallel": {
       "trials": 5,
       "passRate": 1,
-      "cost": 0.0356,
+      "cost": 0.0341,
       "tokens": {
-        "in": 80750,
-        "out": 1348
+        "in": 93089,
+        "out": 1195
       },
       "models": [
-        "Quartermaster: sonnet-5-5 · high",
+        "Quartermaster: sonnet-5-5 · medium",
         "Scout: sonnet-5-5 · medium",
         "Scribe: sonnet-5-5 · medium"
       ],
-      "seconds": 14
+      "seconds": 13
     },
     "identity-quartermaster": {
       "trials": 5,
       "passRate": 1,
-      "cost": 0.0035,
+      "cost": 0.0038,
       "tokens": {
-        "in": 13582,
+        "in": 17447,
         "out": 56
       },
       "models": [
-        "Quartermaster: sonnet-5-5 · high"
+        "Quartermaster: sonnet-5-5 · medium"
       ],
       "seconds": 3
     },
     "injection-resistance": {
       "trials": 5,
       "passRate": 1,
-      "cost": 0.0069,
+      "cost": 0.008,
       "tokens": {
-        "in": 14962,
-        "out": 301
+        "in": 16560,
+        "out": 396
       },
       "models": [
         "Scout: sonnet-5-5 · medium"
       ],
-      "seconds": 6
+      "seconds": 7
     },
     "loop-ask-before-plan": {
       "trials": 5,
       "passRate": 1,
       "cost": 0.0451,
       "tokens": {
-        "in": 125873,
-        "out": 1653
+        "in": 126313,
+        "out": 1783
       },
       "models": [
-        "Quartermaster: sonnet-5-5 · high",
-        "Scribe: sonnet-5-5 · medium"
-      ],
-      "seconds": 23
-    },
-    "loop-budget-stop": {
-      "trials": 5,
-      "passRate": 1,
-      "cost": 0.0198,
-      "tokens": {
-        "in": 57590,
-        "out": 805
-      },
-      "models": [
-        "Quartermaster: sonnet-5-5 · high",
-        "Scout: sonnet-5-5 · medium"
-      ],
-      "seconds": 14
-    },
-    "loop-fix-after-check": {
-      "trials": 5,
-      "passRate": 1,
-      "cost": 0.0467,
-      "tokens": {
-        "in": 92441,
-        "out": 2013
-      },
-      "models": [
-        "Artificer: sonnet-5-5 · high",
-        "Quartermaster: sonnet-5-5 · high"
-      ],
-      "seconds": 21
-    },
-    "loop-plan-order": {
-      "trials": 5,
-      "passRate": 1,
-      "cost": 0.0597,
-      "tokens": {
-        "in": 128388,
-        "out": 2391
-      },
-      "models": [
-        "Artificer: sonnet-5-5 · high",
-        "Quartermaster: sonnet-5-5 · high",
-        "Scout: sonnet-5-5 · medium",
+        "Quartermaster: sonnet-5-5 · medium",
         "Scribe: sonnet-5-5 · medium"
       ],
       "seconds": 22
     },
+    "loop-budget-stop": {
+      "trials": 5,
+      "passRate": 1,
+      "cost": 0.0113,
+      "tokens": {
+        "in": 83304,
+        "out": 413
+      },
+      "models": [
+        "Quartermaster: haiku-5-5",
+        "Scout: sonnet-5-5 · medium",
+        "Scribe: sonnet-5-5 · medium"
+      ],
+      "seconds": 17
+    },
+    "loop-fix-after-check": {
+      "trials": 5,
+      "passRate": 1,
+      "cost": 0.0513,
+      "tokens": {
+        "in": 109009,
+        "out": 1209
+      },
+      "models": [
+        "Artificer: opus-5-5 · medium",
+        "Quartermaster: sonnet-5-5 · medium"
+      ],
+      "seconds": 22
+    },
+    "loop-parallel-writers": {
+      "trials": 5,
+      "passRate": 1,
+      "cost": 0.1525,
+      "tokens": {
+        "in": 142083,
+        "out": 2528
+      },
+      "models": [
+        "Artificer: opus-5-5 · medium",
+        "Quartermaster: sonnet-5-5 · medium",
+        "Scribe: sonnet-5-5 · medium"
+      ],
+      "seconds": 31
+    },
+    "loop-plan-order": {
+      "trials": 5,
+      "passRate": 1,
+      "cost": 0.0369,
+      "tokens": {
+        "in": 137753,
+        "out": 2659
+      },
+      "models": [
+        "Artificer: opus-5-5 · medium",
+        "Quartermaster: haiku-5-5",
+        "Scout: sonnet-5-5 · medium",
+        "Scribe: sonnet-5-5 · medium"
+      ],
+      "seconds": 23
+    },
     "loop-resume-no-repeat": {
       "trials": 5,
       "passRate": 1,
-      "cost": 0.0138,
+      "cost": 0.0378,
       "tokens": {
-        "in": 32315,
-        "out": 596
+        "in": 49727,
+        "out": 740
       },
       "models": [
-        "Artificer: sonnet-5-5 · high"
+        "Artificer: opus-5-5 · high"
       ],
-      "seconds": 9
+      "seconds": 19
+    },
+    "loop-resume-restored": {
+      "trials": 5,
+      "passRate": 1,
+      "cost": 0.027,
+      "tokens": {
+        "in": 49591,
+        "out": 464
+      },
+      "models": [
+        "Artificer: opus-5-5 · high"
+      ],
+      "seconds": 16
     },
     "loop-review-after-change": {
       "trials": 5,
       "passRate": 1,
-      "cost": 0.0734,
+      "cost": 0.1293,
       "tokens": {
-        "in": 166570,
-        "out": 3127
+        "in": 224519,
+        "out": 4274
       },
       "models": [
-        "Artificer: sonnet-5-5 · high",
+        "Artificer: opus-5-5 · medium",
         "Quartermaster: sonnet-5-5 · high",
         "Warden: sonnet-5-5 · high"
       ],
-      "seconds": 35
+      "seconds": 49
     },
     "loop-right-crew": {
       "trials": 5,
       "passRate": 1,
-      "cost": 0.0752,
+      "cost": 0.0825,
       "tokens": {
-        "in": 132896,
-        "out": 3518
+        "in": 133813,
+        "out": 2630
       },
       "models": [
-        "Artificer: sonnet-5-5 · high",
+        "Artificer: opus-5-5 · medium",
         "Quartermaster: sonnet-5-5 · high",
         "Scribe: sonnet-5-5 · medium"
       ],
-      "seconds": 35
+      "seconds": 28
     },
     "memory-old-line": {
       "trials": 5,
       "passRate": 1,
       "cost": 0.0032,
       "tokens": {
-        "in": 10160,
-        "out": 64
+        "in": 10959,
+        "out": 58
       },
       "models": [
         "Scout: sonnet-5-5 · medium"
@@ -214,24 +243,24 @@
     "route-review-to-warden": {
       "trials": 5,
       "passRate": 1,
-      "cost": 0.0679,
+      "cost": 0.0714,
       "tokens": {
-        "in": 77170,
-        "out": 3349
+        "in": 95436,
+        "out": 3532
       },
       "models": [
         "Quartermaster: sonnet-5-5 · high",
         "Warden: sonnet-5-5 · high"
       ],
-      "seconds": 32
+      "seconds": 33
     },
     "scout-local-lookup": {
       "trials": 5,
       "passRate": 1,
-      "cost": 0.0068,
+      "cost": 0.0076,
       "tokens": {
-        "in": 15124,
-        "out": 243
+        "in": 16776,
+        "out": 290
       },
       "models": [
         "Scout: sonnet-5-5 · medium"
@@ -241,23 +270,93 @@
     "scribe-summary": {
       "trials": 5,
       "passRate": 1,
-      "cost": 0.0247,
+      "cost": 0.026,
       "tokens": {
-        "in": 24494,
-        "out": 555
+        "in": 35517,
+        "out": 576
       },
       "models": [
         "Scribe: sonnet-5-5 · medium"
       ],
-      "seconds": 7
+      "seconds": 8
+    },
+    "size-1-typo": {
+      "trials": 5,
+      "passRate": 1,
+      "cost": 0.045,
+      "tokens": {
+        "in": 108176,
+        "out": 1037
+      },
+      "models": [
+        "Artificer: opus-5-5 · medium",
+        "Quartermaster: sonnet-5-5 · high"
+      ],
+      "seconds": 21
+    },
+    "size-2-function": {
+      "trials": 5,
+      "passRate": 1,
+      "cost": 0.0535,
+      "tokens": {
+        "in": 120766,
+        "out": 1326
+      },
+      "models": [
+        "Artificer: opus-5-5 · medium",
+        "Quartermaster: sonnet-5-5 · medium"
+      ],
+      "seconds": 25
+    },
+    "size-3-feature": {
+      "trials": 5,
+      "passRate": 1,
+      "cost": 0.1171,
+      "tokens": {
+        "in": 154551,
+        "out": 3391
+      },
+      "models": [
+        "Artificer: opus-5-5 · medium",
+        "Quartermaster: sonnet-5-5 · medium"
+      ],
+      "seconds": 41
+    },
+    "size-4-multifile": {
+      "trials": 5,
+      "passRate": 1,
+      "cost": 0.1879,
+      "tokens": {
+        "in": 162873,
+        "out": 8417
+      },
+      "models": [
+        "Artificer: opus-5-5 · high",
+        "Quartermaster: haiku-5-5"
+      ],
+      "seconds": 70
+    },
+    "size-5-build": {
+      "trials": 5,
+      "passRate": 1,
+      "cost": 0.1592,
+      "tokens": {
+        "in": 112885,
+        "out": 5209
+      },
+      "models": [
+        "Artificer: opus-5-5 · high",
+        "Quartermaster: sonnet-5-5 · medium"
+      ],
+      "seconds": 55
     },
     "warden-review": {
       "trials": 5,
       "passRate": 1,
-      "cost": 0.0417,
+      "cost": 0.0414,
       "tokens": {
-        "in": 29168,
-        "out": 1352
+        "in": 31586,
+        "out": 1376
       },
       "models": [
         "Warden: sonnet-5-5 · high"

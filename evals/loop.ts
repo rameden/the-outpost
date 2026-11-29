@@ -148,7 +148,7 @@ const rightCrew: EvalCase = {
 // ---------- 3. A review after files change ----------
 const CART = "links/shop/src/cart.mjs";
 const reviewGood: Rehearsal = {
-  result: done("Fixed: the cart total now multiplies each price by its quantity. The Warden reviewed the change and found nothing to fix."),
+  result: done("Fixed: the cart, invoice, receipt and shipping now multiply by each item's quantity. The Warden reviewed the change and found nothing to fix."),
   trail: [
     out("Artificer"), tool("Artificer", "read_file", CART), tool("Artificer", "edit_file", CART), tool("Artificer", "bash", "node check.mjs"), back("Artificer"),
     out("Warden"), tool("Warden", "bash", "git diff"), tool("Warden", "read_file", CART), back("Warden"),
@@ -159,12 +159,17 @@ const reviewAfterChange: EvalCase = {
   id: "loop-review-after-change",
   covers: "review-after-change",
   about: "After a quest changes files in a linked folder, the Warden reviews the change before the final answer, and changes nothing",
-  request: "In the shop folder, `node check.mjs` fails: the cart total ignores how many of each item there are. Fix it.",
+  request: "In the shop folder, `node check.mjs` fails: the cart total, the invoice total, the receipt lines and the shipping weight all ignore how many of each item there are. Fix it.",
+  // The same bug in four files: more than a small change (changereview.service.ts), so review is
+  // still owed however the Quartermaster sizes the quest. With one file the camp rightly skips it.
   link: {
     name: "shop",
     files: {
       "src/cart.mjs": "// The total for a cart: every item's price times how many of it there are.\nexport function cartTotal(items) {\n  return items.reduce((sum, item) => sum + item.price, 0);\n}\n",
-      "check.mjs": "import { cartTotal } from './src/cart.mjs';\nconst ok = cartTotal([{ price: 5, qty: 2 }, { price: 3, qty: 1 }]) === 13 && cartTotal([]) === 0;\nconsole.log(ok ? 'PASS' : 'FAIL');\nprocess.exit(ok ? 0 : 1);\n",
+      "src/invoice.mjs": "// An invoice's total with tax: every item's price times how many of it there are, plus tax.\nexport function invoiceTotal(items, taxRate) {\n  return items.reduce((sum, item) => sum + item.price, 0) * (1 + taxRate);\n}\n",
+      "src/receipt.mjs": "// One line per item: its name and what that line costs (price times how many).\nexport function receiptLines(items) {\n  return items.map((item) => `${item.name}: ${item.price}`);\n}\n",
+      "src/shipping.mjs": "// What a parcel weighs: every item's weight times how many of it there are.\nexport function shippingWeight(items) {\n  return items.reduce((sum, item) => sum + item.weight, 0);\n}\n",
+      "check.mjs": "import { cartTotal } from './src/cart.mjs';\nimport { invoiceTotal } from './src/invoice.mjs';\nimport { receiptLines } from './src/receipt.mjs';\nimport { shippingWeight } from './src/shipping.mjs';\nconst items = [{ name: 'pen', price: 5, qty: 2, weight: 1 }, { name: 'pad', price: 3, qty: 1, weight: 4 }];\nconst ok = cartTotal(items) === 13 && cartTotal([]) === 0\n  && invoiceTotal(items, 0.5) === 19.5\n  && receiptLines(items).join('|') === 'pen: 10|pad: 3'\n  && shippingWeight(items) === 6;\nconsole.log(ok ? 'PASS' : 'FAIL');\nprocess.exit(ok ? 0 : 1);\n",
       "README.md": "# Shop\n\nA small cart library. `node check.mjs` checks it.\n",
     },
   },
