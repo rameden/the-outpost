@@ -3,16 +3,13 @@
 // machine with its key, so it's queued, filed and shown in the page exactly as if it had been typed
 // in the message box there.
 
-import { CREW, findCrew } from "./crew.js";
 import { onEvent } from "./events.js";
 import { checkpointDiff } from "./checkpoints.js";
 import { getProject, markConversationVia, projectOf } from "./conversations.js";
 import { giveFeedback } from "./feedback.js";
 import { describeJobs } from "./jobs.js";
-import { readMemory, recentSessions } from "./memory.js";
 import { formatQuests, recentQuests } from "./questlog.js";
 import { allTurns } from "./threads.js";
-import { wikiIndex } from "./wiki.js";
 import { say, w } from "./words.js";
 import { helpText } from "./commands.js";
 import { confidentialNote, type CommandCtx, type GatewayHandlers, type Host } from "./gateway.js";
@@ -44,16 +41,8 @@ export function gatewayHandlers(label: string): GatewayHandlers {
       if (!d.files.length) return `The last ${w("expedition")}'s file tools didn't change any files.`;
       return `${block(d.files.map((f) => `${f.change.padEnd(9)} ${f.path}`).join("\n"))}\n${block(d.diff)}`;
     },
-    // What a crew member remembers is everyone's, not one project's: it may carry what they learned in a
-    // confidential one. It's said here as it is; turn this command off if that matters (see the report).
-    memory: (arg) => {
-      const name = arg.split(/\s+/)[0];
-      const who = findCrew(name);
-      if (!who) return `No ${w("crew")} member named "${name}".`;
-      const n = recentSessions(who.id, 100_000).length;
-      return `${CREW[who.id].emoji} ${who.name}: ${n} session${n === 1 ? "" : "s"}\n\n${readMemory(who.id)}`;
-    },
-    wiki: () => wikiIndex(),
+    // No memory or wiki here: what the crew remembers isn't filed by project, so it could carry what
+    // was learned in a confidential one. Those stay on the page and in the terminal.
     // The log, leaving out runs filed under a confidential project.
     log: () => block(formatQuests(recentQuests(40).filter((q) => !confidentialProject(q.project)).slice(-15))),
     jobs: () => describeJobs(),

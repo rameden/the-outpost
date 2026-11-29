@@ -71,9 +71,9 @@ export const COMMAND_REGISTRY = [
   { name: "layout", description: "Arrange the page's zones", category: "Panes", surfaces: ["ui"], busy: "dispatch" },
 
   // ---- Records: what the camp keeps
-  { name: "memory", args: "[name]", description: "Open Memory: what the {crew} remembers, and the wiki", category: "Records", surfaces: ["cli", "ui", "gateway"], busy: "dispatch",
-    per: { cli: { args: "<name>", description: "What that {crew} member remembers, and how many sessions they've had" }, gateway: { args: "<name>", description: "What that {crew} member remembers, and how many sessions they've had" } } },
-  { name: "wiki", description: "The {camp} wiki's index (pages live in camp/wiki/)", category: "Records", surfaces: ["cli", "ui", "gateway"], busy: "dispatch", per: { ui: { description: "Open Memory, where the wiki is", hidden: true } } },
+  { name: "memory", args: "[name]", description: "Open Memory: what the {crew} remembers, and the wiki", category: "Records", surfaces: ["cli", "ui"], busy: "dispatch",
+    per: { cli: { args: "<name>", description: "What that {crew} member remembers, and how many sessions they've had" } } },
+  { name: "wiki", description: "The {camp} wiki's index (pages live in camp/wiki/)", category: "Records", surfaces: ["cli", "ui"], busy: "dispatch", per: { ui: { description: "Open Memory, where the wiki is", hidden: true } } },
   { name: "log", description: "The {log}: recent runs ({expeditions}, {quests} and jobs), with who went, how it ended, time, tokens, and cost", category: "Records", surfaces: ["cli", "gateway"], busy: "dispatch" },
   { name: "jobs", description: "Scheduled jobs (they run while {hq} is open; npm run watch:install for always)", category: "Records", surfaces: ["cli", "gateway"], busy: "dispatch" },
 

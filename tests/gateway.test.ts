@@ -49,7 +49,7 @@ function fakeHost(o: { confidential?: Set<string>; refuse?: string } = {}) {
     mark: (c, via) => void marked.push([c, via]),
     handlers: {
       help: () => "the commands", good: (_a, ctx) => { handled.push(`good ${ctx.lastRun}`); return "👍 Noted."; },
-      bad: () => "👎 Noted.", diff: () => "no changes", memory: (a) => `memory of ${a}`, wiki: () => "wiki", log: () => "log", jobs: () => "jobs",
+      bad: () => "👎 Noted.", diff: () => "no changes", log: () => "log", jobs: () => "jobs",
       reply: async (a, ctx) => { await ctx.request(a, ctx.conversation ?? host.lastConversation()); },
     },
   };
@@ -200,8 +200,13 @@ test("the gateway commands run with ! (Slack keeps /), in the thread's conversat
   await gw.receive(msg({ thread: "100.1", text: "!good nice" }));
   assert.deepEqual(h.handled, ["good run-1"]);
   assert.equal(posted.at(-1)!.text, "👍 Noted.");
-  await gw.receive(msg({ thread: "100.1", text: "/memory scout" })); // (a / that reaches it works too)
-  assert.equal(posted.at(-1)!.text, "memory of scout");
+  await gw.receive(msg({ thread: "100.1", text: "/log" })); // (a / that reaches it works too)
+  assert.equal(posted.at(-1)!.text, "log");
+  // What the crew remembers isn't filed by project, so memory and the wiki are never said in a chat app.
+  for (const kept of ["!memory scout", "!wiki"]) {
+    await gw.receive(msg({ thread: "100.1", text: kept }));
+    assert.match(posted.at(-1)!.text, /There's no !(memory|wiki)\./);
+  }
   await gw.receive(msg({ thread: "100.1", text: "!help" }));
   assert.match(posted.at(-1)!.text, /^the commands\n\nIn Slack, start a command with !/);
   await gw.receive(msg({ thread: "100.1", text: "!undo" })); // the page's and terminal's, not a gateway's
