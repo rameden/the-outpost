@@ -2,35 +2,40 @@
 // crew's answer under it (on the left: its quests, the crew's messages and tool calls, and any
 // approvals waiting inside it). Several can be running at once.
 
-import { createContext, memo, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { api, errorText, storeGet, storeSet } from "../api.ts";
-import { say } from "../bus.ts";
+import { memo, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { api, errorText, storeGet, storeSet } from "../services/api.service.ts";
+import { say } from "../services/bus.service.ts";
 import { AttachmentChip } from "../components/AttachmentChip.tsx";
 import { ItemBoundary } from "../components/ErrorBoundary.tsx";
-import { autoName, cClass, clock, crewId, crewNow, cx, emojiNow, handleFor, handlesNow, leadName, nameNow, plural, shortModel, shown, spaced } from "../format.ts";
+import { autoName, cClass, clock, crewId, crewNow, cx, emojiNow, handleFor, handlesNow, leadName, nameNow, plural, shortModel, shown, spaced } from "../utils/format.ts";
 import { Icon } from "../components/bits.tsx";
 import { ReadAloud } from "../components/ReadAloud.tsx";
 import { MaeSystem } from "../components/MaeSystem.tsx";
-import { Markdown } from "../markdown.tsx";
+import { Markdown } from "../components/Markdown.tsx";
 import { CopyButton } from "../components/CopyButton.tsx";
-import { motionOK } from "../motion.tsx";
+import { motionOK } from "../utils/motion.ts";
 import { AskCard } from "./AskCard.tsx";
 import { Changes } from "./Changes.tsx";
 import { FileCard } from "./FileCard.tsx";
-import { MergedWork, WorkspaceBox } from "./Workspaces.tsx";
+import { WorkspaceBox } from "./Workspaces.tsx";
+import { MergedWork } from "./context/MergedWork.tsx";
+import { Detail } from "./context/Detail.tsx";
+import { RunOf } from "./context/RunOf.tsx";
+import { StopInBox } from "./context/StopInBox.tsx";
 import { AsideButton } from "./Aside.tsx";
 import { ForkButton } from "./Fork.tsx";
-import { Resend, useEditAsk, type ResendFrom } from "./EditAsk.tsx";
+import { useEditAsk } from "./hooks/useEditAsk.tsx";
+import { Resend, type ResendFrom } from "./context/Resend.tsx";
 import { cardsFor, type View } from "./conversation.ts";
 import { condense, summarize, type FeedDetail, type StepsNode } from "./condense.ts";
 import { stepState, worksInRepo, type ExpNode, type FeedNode, type PlanNode, type QuestNode, type QuestTree } from "./reducer.ts";
-import { WorksInRepo } from "./Findings.tsx";
+import { WorksInRepo } from "./context/WorksInRepo.tsx";
 import { STEP_MARK, STEP_SAYS, stepPill } from "./steps.ts";
 import { Loose, looseOf, tally, TrailGround } from "../trail/Ground.tsx";
 import { useFeed, type FeedStore } from "./store.ts";
 import { complain } from "../components/StatusLine.tsx";
 
-import { w, a as an } from "../words.ts";
+import { w, a as an } from "../utils/words.ts";
 // Also what Today offers a newcomer to try (components/Home.tsx).
 export const examples = () => [
   `Have the ${nameNow("Scout")} look into how other agent harnesses handle memory, then the ${nameNow("Scribe")} write it up as a short doc.`,
@@ -47,15 +52,11 @@ const plainExamples = () => [
 
 export type OnReply = (expId: string, task: string) => void;
 
-// The run whose Stop is in the message box (the conversation's working run): its card doesn't show one too.
-const StopInBox = createContext<string | undefined>(undefined);
-
 // Each item is drawn on its own: one that can't be (a reply the page fails to lay out) leaves a
 // line saying so, and everything around it stays.
 // Condensed (the default) folds the behind-the-scenes lines into one per stretch (condense.ts);
-// detailed shows every one. live: the run or quest these are in is still going, so the newest
-// stretch says what it's doing right now.
-export const Detail = createContext<FeedDetail>("condensed");
+// detailed shows every one (context/Detail.tsx). live: the run or quest these are in is still
+// going, so the newest stretch says what it's doing right now.
 const Nodes = ({ nodes, onReply, live }: { nodes: FeedNode[]; onReply: OnReply; live?: boolean }) => {
   const detail = useContext(Detail);
   if (detail === "detailed") return <>{nodes.map((n) => <ItemBoundary key={n.id}><NodeView node={n} onReply={onReply} /></ItemBoundary>)}</>;
@@ -125,9 +126,6 @@ const NodeView = memo(function NodeView({ node, onReply }: { node: FeedNode; onR
 // "Full screen" opens the trail map over the page, on this plan (trail/Trail.tsx): the other plans,
 // the whole map and the replay are there.
 export { STEP_MARK, STEP_SAYS, stepPill } from "./steps.ts";
-// The run a plan card is in: what "Full screen" opens the map on, and where the quests that are on
-// none of the plan's steps are found.
-const RunOf = createContext<ExpNode | null>(null);
 type PlanView = "list" | "trail";
 const PLAN_VIEW = "camp-plan-view";
 const goToQuest = (id: string) => document.getElementById(`quest-${id}`)?.scrollIntoView({ block: "center", behavior: "smooth" });
@@ -222,7 +220,7 @@ const LONG_ASK = { chars: 900, lines: 14 };
 function Ask({ exp }: { exp: ExpNode }) {
   const [whole, setWhole] = useState(false);
   const long = exp.task.length > LONG_ASK.chars || exp.task.split("\n").length > LONG_ASK.lines;
-  // In a conversation, a message you sent can be changed and sent again (EditAsk.tsx).
+  // In a conversation, a message you sent can be changed and sent again (hooks/useEditAsk.tsx).
   const edit = useEditAsk(exp);
   return (
     <div className="exp-ask">
@@ -434,7 +432,7 @@ function inRotation() {
   return crew.length ? crew : undefined;
 }
 
-// Narrow (the same width as the stacked layout in styles.css): the page scrolls, and the thread
+// Narrow (the same width as the stacked layout in styles/responsive.css): the page scrolls, and the thread
 // grows to its full height inside it.
 const paged = () => typeof matchMedia === "function" && matchMedia("(max-width: 860px)").matches;
 // How far the thread's last line is below the bottom of what you can see. (On the page, the
@@ -483,7 +481,7 @@ export function Feed({ store, onReply, onExample, view = EVERYTHING, past = NO_P
     if (!el) return;
     // Scrolling up means you're reading; coming back near the bottom means follow again. A scroll
     // that only moved down (ours, or the layout shifting under it) doesn't change your choice.
-    // On a narrow screen the page scrolls, not the thread (styles.css), so it's the page that's read.
+    // On a narrow screen the page scrolls, not the thread (styles/responsive.css), so it's the page that's read.
     const top = () => (paged() ? window.scrollY : el.scrollTop);
     let last = top();
     const onScroll = () => {

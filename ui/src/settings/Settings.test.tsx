@@ -2,13 +2,13 @@
 // limits that used to live on the Quests card.
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import type { CampState } from "../types.ts";
+import type { CampState } from "../types/camp.ts";
 import { Settings, type SettingsSection } from "./Settings.tsx";
 import { SETTINGS_SECTIONS } from "./sections.ts";
 import { Header } from "../components/Header.tsx";
 import { ConfirmHost } from "../components/Confirm.tsx";
 import { createFeedStore } from "../feed/store.ts";
-import { hear } from "../bus.ts";
+import { hear } from "../services/bus.service.ts";
 import { Opener, expectTabWraps } from "../components/modalkit.tsx";
 
 const posts: { path: string; body: unknown }[] = [];
@@ -433,7 +433,7 @@ test("the notification sound row shows once notifications are on: a switch kept 
     createStereoPanner() { return { ...node(), pan: param() }; }
     createConvolver() { return node(); }
     createBufferSource() { return { ...node(), start: () => {} }; }
-    createBuffer(channels: number, length: number) { return { getChannelData: () => new Float32Array(length) }; }
+    createBuffer(_channels: number, length: number) { return { getChannelData: () => new Float32Array(length) }; }
     createDynamicsCompressor() { return { ...node(), threshold: param(), knee: param(), ratio: param(), attack: param(), release: param() }; }
     createDelay() { return { ...node(), delayTime: param() }; }
     createChannelMerger() { return node(); }

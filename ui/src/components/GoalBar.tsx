@@ -2,9 +2,9 @@
 // crew is on, what the judge last said, and the two things you can do about it.
 
 import { useState } from "react";
-import { api, errorText } from "../api.ts";
-import { goalStanding, type Goal } from "../goal.ts";
-import { cx } from "../format.ts";
+import { api, errorText } from "../services/api.service.ts";
+import { goalStanding, type Goal } from "../utils/goal.ts";
+import { cx } from "../utils/format.ts";
 import { complain } from "./StatusLine.tsx";
 
 export function GoalBar({ goal, paused, refresh }: { goal?: Goal; paused?: boolean; refresh: () => void }) {

@@ -3,31 +3,20 @@
 // say something to an expedition or stop it, and send them something new (Act.tsx). Below that,
 // what they carry: each skill and connector, which is what their satellites are.
 
-import { useEffect, useMemo, useState, type ReactNode, type RefObject } from "react";
+import { useMemo, type ReactNode, type RefObject } from "react";
 import { Icon } from "../components/bits.tsx";
 import type { CrewStatus, QuestOut } from "../feed/reducer.ts";
 import { useFeed, type FeedStore } from "../feed/store.ts";
-import { cClass, cx, leadName, shortModel, took } from "../format.ts";
+import { cClass, cx, leadName, shortModel, took } from "../utils/format.ts";
 import { Decisions, Dispatch, Steer, Stop } from "./Act.tsx";
 import { asksOf, questsOf, runsOf, type Line } from "./doing.ts";
 import { levelOf, questsDone, type KitItem } from "./kit.ts";
 import { quietFor, sayOf, spendLine, stalled, NEAR_FULL } from "./meaning.ts";
 import { lapOf } from "./scene.ts";
+import { useNow } from "./hooks/useNow.ts";
 
-import { w, a as an, cap, atCamp } from "../words.ts";
+import { w, a as an, cap, atCamp } from "../utils/words.ts";
 export type Body = { id: string; name: string; emoji?: string; role?: string; model?: string; effort?: string };
-
-// The time, ticking, for as long as there's something to time. clock: what time it is (a replay has its own).
-export function useNow(on: boolean, clock: () => number = Date.now) {
-  const [now, setNow] = useState(clock);
-  useEffect(() => {
-    if (!on) return;
-    setNow(clock());
-    const t = setInterval(() => setNow(clock()), 1000);
-    return () => clearInterval(t);
-  }, [on, clock]);
-  return now;
-}
 
 // (Its classes, here and for who's working or waiting below, are orb-… and st-…: the page has styles of its own for plain "ask", "tool" and "waiting".)
 const TAGS: Record<Line["tag"], string> = { said: "says", tool: "tool", file: "file", ask: "asks", note: "note", you: "you" };

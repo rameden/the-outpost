@@ -3,17 +3,13 @@
 
 import { useState } from "react";
 import { ReviewSpend } from "../components/SkillCare.tsx";
-import { api, errorText } from "../api.ts";
+import { api, errorText } from "../services/api.service.ts";
 import { Clamp, Empty } from "../components/bits.tsx";
-import { autoName, cash, cClass, cx, kTok, money, nameNow, plural, resetIn, shortModel, spaced, timeOfDay, took, when } from "../format.ts";
-import { MarkdownLine } from "../markdown.tsx";
-import { w } from "../words.ts";
-import type { CampState } from "../types.ts";
-import { complain } from "../components/StatusLine.tsx";
-
-const tryIt = async (work: () => Promise<unknown>, then: () => void) => {
-  try { await work(); then(); } catch (e) { complain(errorText(e)); }
-};
+import { autoName, cash, cClass, cx, kTok, money, nameNow, plural, resetIn, shortModel, spaced, timeOfDay, took, when } from "../utils/format.ts";
+import { MarkdownLine } from "../components/Markdown.tsx";
+import { w } from "../utils/words.ts";
+import type { CampState } from "../types/camp.ts";
+import { tryIt } from "../components/StatusLine.tsx";
 
 // Your plan's usage windows, as Claude Code last reported them.
 function Limits({ S, refresh }: { S: CampState; refresh: () => void }) {

@@ -3,7 +3,7 @@
 
 import { useState } from "react";
 import { createPortal } from "react-dom";
-import { api, errorText } from "../api.ts";
+import { api, errorText } from "../services/api.service.ts";
 import { Dialog } from "../components/Dialog.tsx";
 
 export function CommitDialog({ w, branch, changed, start, onClose, onDone }: {

@@ -3,7 +3,7 @@
 // tab is hidden.
 import { act, cleanup, render } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { RUN_DONE } from "../bus.ts";
+import { RUN_DONE } from "../services/bus.service.ts";
 import { Decor, MAX_PARTICLES, startFall } from "./Decor.tsx";
 
 // A canvas that counts what's drawn on it (jsdom has none of its own).

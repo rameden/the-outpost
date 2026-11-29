@@ -2,7 +2,7 @@
 // filter, narrowing what's on the page, and one ticket opened in full. (Mae's own: TicketsPage.test.tsx.)
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import type { CampState } from "../types.ts";
+import type { CampState } from "../types/camp.ts";
 import { JIRA_PRESETS } from "./Jira.tsx";
 import { JiraTicket, startBrief, ticketBranch } from "./JiraPage.tsx";
 import { TicketsPage as JiraPage } from "./TicketsPage.tsx";

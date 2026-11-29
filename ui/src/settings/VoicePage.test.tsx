@@ -1,7 +1,7 @@
 // Settings → Voice: connecting ElevenLabs with a key, choosing the voice and model, and forgetting the key.
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import type { CampState } from "../types.ts";
+import type { CampState } from "../types/camp.ts";
 import { VoicePage } from "./VoicePage.tsx";
 
 const posts: { path: string; body: any }[] = [];

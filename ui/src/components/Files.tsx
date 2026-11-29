@@ -11,15 +11,15 @@
 // (Changes.tsx): a section you can size, or fold down to a rail.
 
 import { Fragment, memo, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
-import { api, errorText, storeGet, storeSet, treeQuery } from "../api.ts";
-import { cx } from "../format.ts";
-import type { Listing, TreeEntry } from "../types.ts";
+import { api, errorText, storeGet, storeSet, treeQuery } from "../services/api.service.ts";
+import { cx } from "../utils/format.ts";
+import type { Listing, TreeEntry } from "../types/camp.ts";
 import { Drawer, Icon } from "./bits.tsx";
-import { Presence } from "../motion.tsx";
+import { Presence } from "./Presence.tsx";
 import { FileViewer } from "./FileViewer.tsx";
 import { Changes, type Change } from "./Changes.tsx";
 
-import { w } from "../words.ts";
+import { w } from "../utils/words.ts";
 // path and branch: a worktree of that linked folder, shown in its place.
 export type FileRoot = { link: string; path?: string; branch?: string };
 
@@ -33,7 +33,7 @@ export const refOf = (r: FileRoot, rel: string, dir: boolean) => (r.link === CAM
 export const sizeText = (n: number) => (n < 1024 ? `${n} B` : n < 1024 * 1024 ? `${Math.max(1, Math.round(n / 1024))} KB` : `${(n / 1024 / 1024).toFixed(1)} MB`);
 export const isImage = (name: string) => /\.(png|jpe?g|gif|webp)$/i.test(name);
 
-// What kind of thing a file or folder is, for the colour of its icon (see .fk-… in styles.css).
+// What kind of thing a file or folder is, for the colour of its icon (see .fk-… in styles/notes.css).
 // Folders are told apart by what they hold; files by what they're written in.
 const FOLDERS: [RegExp, string][] = [
   [/^(node_modules|dist|build|out|coverage|target|vendor|\.next|\.turbo|\.cache|\.yarn|\.pnpm-store|__pycache__)$/i, "dim"],

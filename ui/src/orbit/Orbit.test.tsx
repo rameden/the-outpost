@@ -6,8 +6,8 @@ import { join } from "node:path";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { Opener, expectTabWraps } from "../components/modalkit.tsx";
 import { createFeedStore } from "../feed/store.ts";
-import { setCrewColors } from "../format.ts";
-import type { CampEvent, CampState } from "../types.ts";
+import { setCrewColors } from "../utils/format.ts";
+import type { CampEvent, CampState } from "../types/camp.ts";
 import { FLIGHT_MS, Orbit, PING_MS, RING_MS } from "./Orbit.tsx";
 import { SUN_R, orbitOf } from "./scene.ts";
 
@@ -31,7 +31,6 @@ let seq = 0;
 function send(store: ReturnType<typeof createFeedStore>, ...bodies: object[]) {
   act(() => { for (const b of bodies) store.apply({ ...b, seq: ++seq, time: new Date().toISOString() } as CampEvent); vi.advanceTimersByTime(20); });
 }
-const qm = { who: "Quartermaster", emoji: "🧭", depth: 0 };
 const scout = { who: "Scout", emoji: "🏹", depth: 1 };
 const underWay = [
   { type: "expedition_start", id: "A", task: "Audit the login flow", source: "user", thread: "A" },

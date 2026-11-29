@@ -6,14 +6,14 @@
 // conversation, in this browser). It never takes the focus or opens anything unless you ask.
 
 import { useMemo, useState, type KeyboardEvent } from "react";
-import { api, errorText, storeGet, storeRemove, storeSet } from "../api.ts";
+import { api, errorText, storeGet, storeRemove, storeSet } from "../services/api.service.ts";
 import { useFeed, type FeedStore } from "../feed/store.ts";
 import { findNodes, stepState, type ExpNode, type PlanNode } from "../feed/reducer.ts";
 import { STEP_MARK, STEP_SAYS } from "../feed/steps.ts";
-import type { CampState } from "../types.ts";
-import { cx, plural } from "../format.ts";
-import { w } from "../words.ts";
-import { heldNote } from "../held.ts";
+import type { CampState } from "../types/camp.ts";
+import { cx, plural } from "../utils/format.ts";
+import { w } from "../utils/words.ts";
+import { heldNote } from "../utils/held.ts";
 import { Icon } from "./bits.tsx";
 
 type Queued = CampState["queued"][number];

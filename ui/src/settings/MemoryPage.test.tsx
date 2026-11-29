@@ -2,7 +2,7 @@
 // about you, and each memory line by line. The suggestions themselves (ProposalCard) are answered in the Inbox, which lists them.
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import type { CampState, MemoryPlace, Proposal } from "../types.ts";
+import type { CampState, MemoryPlace, Proposal } from "../types/camp.ts";
 import { MemoryLines, MemoryPage, ProposalCard } from "./MemoryPage.tsx";
 
 const posts: { path: string; body: any }[] = [];

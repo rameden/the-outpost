@@ -1,9 +1,9 @@
 // Approval cards: the wording for each kind of question the camp asks, and for how it ended.
 
-import type { AskKind } from "../types.ts";
+import type { AskKind } from "../types/camp.ts";
 
-import { leadName } from "../format.ts";
-import { w } from "../words.ts";
+import { leadName } from "../utils/format.ts";
+import { w } from "../utils/words.ts";
 export const ASK_LABELS: Record<AskKind, { note: string; yes?: string; done?: string }> = {
   plan: { note: "Nothing starts until you approve.", yes: "Approve and start" },
   shell: { note: "This runs on your machine.", yes: "Run command", done: "✓ Command allowed" },

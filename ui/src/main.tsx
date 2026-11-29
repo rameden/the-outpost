@@ -1,13 +1,13 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
-import { signIn } from "./api.ts";
-import { startThemes } from "./themes.ts";
-import { readyChimeOnFirstGesture } from "./chime.ts";
+import { signIn } from "./services/api.service.ts";
+import { startThemes } from "./stores/themes.store.ts";
+import { readyChimeOnFirstGesture } from "./services/chime.service.ts";
 import { SignIn } from "./components/SignIn.tsx";
-import { App } from "./App.tsx";
+import { App } from "./app/App.tsx";
 import { PageBoundary } from "./components/ErrorBoundary.tsx";
 import { createFeedStore } from "./feed/store.ts";
-import { installErrorReporting } from "./report-error.ts";
+import { installErrorReporting } from "./services/report-error.service.ts";
 import "./styles/index.css";
 
 // Your saved light/dark choice and palette, before anything is drawn; and from then on, whatever

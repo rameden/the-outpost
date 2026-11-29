@@ -1,5 +1,5 @@
 // Dates as a person reads them: day / month / year, everywhere (the page imports this too, through
-// ui/src/format.ts). Built by hand, in local time, so they read the same whatever the browser's or
+// ui/src/utils/format.ts). Built by hand, in local time, so they read the same whatever the browser's or
 // the machine's locale. Machine dates (file names, ids, payloads, text for a model) don't use this.
 //   date        28/11/2026
 //   dateTime    28/11/2026, 9:44 PM

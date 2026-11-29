@@ -16,7 +16,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type MouseEvent } from "react";
 import { Icon } from "../components/bits.tsx";
 import { contour } from "../components/MaeSystem.tsx";
-import { cx, date, plural } from "../format.ts";
+import { cx, date, plural } from "../utils/format.ts";
 import { PLANET_R, STARS, SUN_R } from "../orbit/scene.ts";
 import { chart, lapOf, lineAt, toneOf } from "./chart.ts";
 import { MaeMark } from "../components/MaeLogo.tsx";

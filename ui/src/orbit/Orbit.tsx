@@ -47,17 +47,17 @@
 // nothing is sent across the sky; what each is doing is still all there.
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent as ReactPointerEvent } from "react";
-import { api, errorText, storeGet, storeSet } from "../api.ts";
+import { api, errorText, storeGet, storeSet } from "../services/api.service.ts";
 import { contour, contourPoints, LAP, MARKS, stretch, TAIL } from "../components/MaeSystem.tsx";
 import { Icon } from "../components/bits.tsx";
-import { useModal } from "../components/Dialog.tsx";
+import { useModal } from "../hooks/useModal.ts";
 import { runningCount, type CrewStatus, type QuestOut } from "../feed/reducer.ts";
 import { createFeedStore, useFeed, type FeedStore } from "../feed/store.ts";
-import { calledEver, cClass, cx, leadName, money, nameNow } from "../format.ts";
-import { showCost } from "../prefs.ts";
-import { w } from "../words.ts";
-import { motionOK } from "../motion.tsx";
-import type { CampEvent, CampState } from "../types.ts";
+import { calledEver, cClass, cx, leadName, money, nameNow } from "../utils/format.ts";
+import { showCost } from "../stores/prefs.store.ts";
+import { w } from "../utils/words.ts";
+import { motionOK } from "../utils/motion.ts";
+import type { CampEvent, CampState } from "../types/camp.ts";
 import { direct, type Cut } from "./ambient.ts";
 import { DEMO_CREW, demoCamp, runDemo } from "./demo.ts";
 import { waysKey, waysOf } from "./doing.ts";
@@ -68,11 +68,12 @@ import { Slide, WorldMaker } from "./hd/Maker.tsx";
 import { customised, newSeed, worldsFor, type Custom, type World } from "./hd/worlds.ts";
 import { grownOf, kitOf, SATS_MAX } from "./kit.ts";
 import { arc, moonOf, sayOf, shipAt, shipsOf, spendOf, stalled, tightest, wayAt, MOON_R, NEAR_FULL, SHIP_OUT, SHIPS, WAY_APART, WAY_R, WAY_SIZE, WAYS, type Ship } from "./meaning.ts";
-import { Panel, useNow, type Body } from "./Panel.tsx";
+import { Panel, type Body } from "./Panel.tsx";
+import { useNow } from "./hooks/useNow.ts";
 import { reelOf, type Reel } from "./replay.ts";
 import { Timeline, type Time } from "./Timeline.tsx";
 import {
-  PLANET_R, STARS, SUN_R, angleAt, clampZoom, closeZoom, ease, fitZoom, hit, lapOf, linesFor, orbitOf, placeAt, reachOf, toScreen, withinReach, wrap, zoomAbout,
+  PLANET_R, STARS, SUN_R, angleAt, clampZoom, closeZoom, ease, fitZoom, hit, linesFor, orbitOf, placeAt, reachOf, toScreen, withinReach, wrap, zoomAbout,
   type Camera, type Point, type Spot,
 } from "./scene.ts";
 

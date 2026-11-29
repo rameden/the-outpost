@@ -4,7 +4,7 @@
 //
 // The page runs under a Content-Security-Policy with no inline scripts or styles. It holds
 // nothing of the camp (it's the same built files for everyone), so it and its assets are served
-// without the key; the page signs in for itself (ui/src/api.ts) before it asks for anything.
+// without the key; the page signs in for itself (ui/src/services/api.service.ts) before it asks for anything.
 
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { extname, join, resolve, sep } from "node:path";
@@ -60,7 +60,7 @@ export function uiPage(dist = UI_DIST, styleNonce = "", outpost?: string): strin
   return withOutpost(readFileSync(file, "utf8").replace("__CAMP_NONCE__", styleNonce), outpost);
 }
 
-// The page's own addresses (ui/src/address.ts): each page and conversation has one, and all of
+// The page's own addresses (ui/src/utils/address.ts): each page and conversation has one, and all of
 // them are this same page, which reads the address to know what to show. Only these first parts:
 // /api, /assets, /events, /splash and anything else keep their own answers.
 export const APP_PATHS = ["home", "all", "new", "c", "p", "projects", "tickets", "rate", "activity", "memory", "settings"];

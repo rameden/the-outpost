@@ -2,8 +2,8 @@
 // narrowed to one kind or the other with the Outpost / Jira chips. (Jira's side in full: JiraPage.test.tsx.)
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import type { CampState } from "../types.ts";
-import { closeDrafting, closeTicket, loadTickets, newTicket, roughTicket, showTicket, ticketsNow } from "../tickets.ts";
+import type { CampState } from "../types/camp.ts";
+import { closeDrafting, closeTicket, loadTickets, newTicket, roughTicket, showTicket, ticketsNow } from "../stores/tickets.store.ts";
 import { MaeTicketDialog, TicketsPage } from "./TicketsPage.tsx";
 
 const mae = (key: string, title: string, status: string, more: object = {}) =>

@@ -2,10 +2,10 @@
 // nothing is sent until Start on the last one.
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import type { CampState } from "../types.ts";
+import type { CampState } from "../types/camp.ts";
 import { AlwaysOn } from "../settings/Settings.tsx";
 import { TicketWizard, kickoff } from "./TicketWizard.tsx";
-import { loadTickets } from "../tickets.ts";
+import { loadTickets } from "../stores/tickets.store.ts";
 
 const ISSUES = [{ key: "MP-544", summary: "Open button on file citations", type: "Story", status: "To Do" }, { key: "MP-601", summary: "Fix the nav on small screens", type: "Bug", status: "To Do" }];
 const DETAIL = { key: "MP-544", summary: "Open button on file citations", type: "Story", status: "To Do", priority: "High", assignee: "Ryley", epic: null,

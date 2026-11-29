@@ -4,9 +4,9 @@
 // jobs, inbox), and its knowledge (memory, skills, connectors). (The wiki has a page of its own: components/Wiki.tsx.)
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
-import { api, errorText, storeGet, storeSet } from "../api.ts";
+import { api, errorText, storeGet, storeSet } from "../services/api.service.ts";
 import { About } from "../components/AgentDrawer.tsx";
-import { useModelList } from "../components/ModelPicker.tsx";
+import { useModelList } from "../hooks/useModelList.ts";
 import { ModelSelect } from "../components/ModelSelect.tsx";
 import { Connectors } from "../panels/Records.tsx";
 import { MemoryPage } from "./MemoryPage.tsx";
@@ -14,34 +14,30 @@ import { AutomaticPage } from "./DrivePage.tsx";
 import type { ActivityTab } from "../feed/conversation.ts";
 import { ModelsPage } from "./ModelsPage.tsx";
 import { VoicePage } from "./VoicePage.tsx";
-import { canNotify, notificationsOn, toggleNotifications } from "../notifications.ts";
-import { chimeOn, playChime, setChime } from "../chime.ts";
-import { showCost } from "../prefs.ts";
-import { outpostName } from "../outpost.ts";
-import { PALETTES, choosePack, modeNow, paletteNow, seasonChoice, seasonNow, setMode, setPalette, setSeason, type Mode, type PaletteId, type SeasonChoice } from "../themes.ts";
-import { SEASONS, seasonById } from "../seasons.ts";
-import { cClass, cx, isAuto, leadName, money, nameNow, plural, shortDate } from "../format.ts";
-import { w, a as an } from "../words.ts";
-import type { AgentDetail, CampState, Character, Link } from "../types.ts";
-import { Icon, type IconName } from "../components/bits.tsx";
+import { canNotify, notificationsOn, toggleNotifications } from "../services/notifications.service.ts";
+import { chimeOn, playChime, setChime } from "../services/chime.service.ts";
+import { showCost } from "../stores/prefs.store.ts";
+import { outpostName } from "../config/outpost.ts";
+import { PALETTES, choosePack, modeNow, paletteNow, seasonChoice, seasonNow, setMode, setPalette, setSeason, type Mode, type PaletteId, type SeasonChoice } from "../stores/themes.store.ts";
+import { SEASONS, seasonById } from "../utils/seasons.ts";
+import { cClass, cx, isAuto, leadName, money, nameNow, plural, shortDate } from "../utils/format.ts";
+import { w, a as an } from "../utils/words.ts";
+import type { AgentDetail, CampState, Character, Link } from "../types/camp.ts";
+import { Icon } from "../components/bits.tsx";
 import { ask, Confirm } from "../components/Confirm.tsx";
 import { PackDialog, type PackLine } from "../components/PackDialog.tsx";
-import { useModal } from "../components/Dialog.tsx";
-import { Presence } from "../motion.tsx";
+import { useModal } from "../hooks/useModal.ts";
+import { Presence } from "../components/Presence.tsx";
 import { SkillImport } from "./SkillImport.tsx";
 import { SkillEditor } from "./SkillEditor.tsx";
 import { ArchivedSkills, LearningSettings, SkillStanding } from "../components/SkillCare.tsx";
 import { TerminalActions } from "./TerminalActions.tsx";
 
 import { settingsGroups as groups, type SettingsSection } from "./sections.ts";
-import { complain, StatusLine } from "../components/StatusLine.tsx";
-import { switchRuntime } from "../runtime.ts";
+import { complain, StatusLine, tryIt } from "../components/StatusLine.tsx";
+import { switchRuntime } from "../services/runtime.service.ts";
 export { isSettingsSection, type SettingsSection } from "./sections.ts";
 const PACK_CREW = ["quartermaster", "scout", "artificer", "scribe", "warden", "wizard"] as const; // in the order the crew is listed
-const tryIt = async (work: () => Promise<unknown>, then: () => void) => {
-  try { await work(); then(); } catch (e) { complain(errorText(e)); }
-};
-
 // A labelled setting: name and explanation on the left, the control on the right.
 // A setting's explanation: two lines of it, and "More" for the rest when there is a rest, so a
 // page of settings reads as a list of settings.

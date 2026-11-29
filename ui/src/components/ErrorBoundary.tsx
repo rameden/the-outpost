@@ -6,10 +6,10 @@
 // Each keeps the damage to itself: a broken panel leaves the message box working.
 
 import { Component, type ErrorInfo, type ReactNode } from "react";
-import { storeGet, storeRemove } from "../api.ts";
-import { reportError } from "../report-error.ts";
+import { storeGet, storeRemove } from "../services/api.service.ts";
+import { reportError } from "../services/report-error.service.ts";
 
-import { w } from "../words.ts";
+import { w } from "../utils/words.ts";
 type Props = {
   children: ReactNode;
   // What to show instead. `retry` draws the children again (they may well throw again).

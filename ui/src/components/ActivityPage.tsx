@@ -5,15 +5,15 @@
 
 import type { ActivityTab, View } from "../feed/conversation.ts";
 import type { FeedStore } from "../feed/store.ts";
-import { NO_INBOX, type InboxCount } from "../inbox.ts";
-import type { Need } from "../needs.ts";
+import { NO_INBOX, type InboxCount } from "../utils/inbox.ts";
+import type { Need } from "../utils/needs.ts";
 import { Jobs } from "../panels/Records.tsx";
 import { Usage } from "../panels/Usage.tsx";
 import { AutomaticSummary, StatsPage } from "../settings/DrivePage.tsx";
 import type { SettingsSection } from "../settings/sections.ts";
-import type { CampState } from "../types.ts";
-import { outpostName } from "../outpost.ts";
-import { w } from "../words.ts";
+import type { CampState } from "../types/camp.ts";
+import { outpostName } from "../config/outpost.ts";
+import { w } from "../utils/words.ts";
 import { Inbox } from "./Inbox.tsx";
 import { PageTabs, type PageTab } from "./PageTabs.tsx";
 

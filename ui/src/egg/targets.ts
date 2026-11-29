@@ -8,7 +8,7 @@
 //
 // Nothing is removed or rewritten: React still owns every node, and would trip over a word
 // that had been cut out from under it. A part or shell is hidden by an attribute, an edge by
-// another (styles.css), and a word by a highlight over its range painted in no colour. So
+// another (styles/barnstorm.css), and a word by a highlight over its range painted in no colour. So
 // mending a piece is taking that off again, and anything React redraws meanwhile simply comes back.
 
 import { POINTS, wordAt, wordsIn, type Kind } from "./flight.ts";

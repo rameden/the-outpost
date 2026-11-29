@@ -4,11 +4,11 @@
 // switch off what isn't earning its keep.
 
 import { useEffect, useState } from "react";
-import { api } from "../api.ts";
-import { leadName, money, plural } from "../format.ts";
-import type { Payoff } from "../types.ts";
+import { api } from "../services/api.service.ts";
+import { leadName, money, plural } from "../utils/format.ts";
+import type { Payoff } from "../types/camp.ts";
 
-import { a as an } from "../words.ts";
+import { a as an } from "../utils/words.ts";
 // One line per thing, in plain words: what it was used for, what came of it, what it used.
 export function payoffRows(p: Payoff): { what: string; came: string; cost: number | null }[] {
   const rows: { what: string; came: string; cost: number | null }[] = [];

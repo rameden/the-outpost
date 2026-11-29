@@ -1,6 +1,6 @@
 // How a plan's step is said and marked, wherever it's shown: the plan card's list (Feed.tsx), its
 // trail (trail/Ground.tsx) and the trail map (trail/Trail.tsx).
-import { cx } from "../format.ts";
+import { cx } from "../utils/format.ts";
 import type { StepState } from "./reducer.ts";
 
 // A step's pill: lit while it is out, ticked when done, plain before it starts, red when it went wrong.

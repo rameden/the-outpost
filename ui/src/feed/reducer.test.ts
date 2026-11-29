@@ -1,6 +1,6 @@
 // The feed reducer: several expeditions at once, replies streaming in, approvals, and Stop.
 import { describe, expect, test } from "vitest";
-import type { CampEvent } from "../types.ts";
+import type { CampEvent } from "../types/camp.ts";
 import { addSysLine, applyEvent, emptyFeed, findNodes, runningCount, stepState, worksInRepo, type ExpNode, type FeedState, type PlanNode } from "./reducer.ts";
 
 // Events as the server sends them: numbered in order, a second apart.

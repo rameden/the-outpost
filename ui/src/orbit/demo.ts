@@ -12,11 +12,11 @@
 // what lets it be tested.
 
 import type { FeedStore } from "../feed/store.ts";
-import type { CampEvent } from "../types.ts";
+import type { CampEvent } from "../types/camp.ts";
 import type { KitItem } from "./kit.ts";
 import type { Ship } from "./meaning.ts";
-import { crewId, crewNow, nameNow, slug } from "../format.ts";
-import { w } from "../words.ts";
+import { crewId, crewNow, nameNow, slug } from "../utils/format.ts";
+import { w } from "../utils/words.ts";
 
 // id: which of the camp's six they are, if known. Names change with the theme pack, ids never do.
 export type Actor = { id?: string; name: string; emoji?: string };

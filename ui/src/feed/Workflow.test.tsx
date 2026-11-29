@@ -4,19 +4,21 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { hear, type Ask } from "../bus.ts";
-import { setCrewColors } from "../format.ts";
-import { Markdown } from "../markdown.tsx";
-import type { CampState } from "../types.ts";
+import { hear, type Ask } from "../services/bus.service.ts";
+import { setCrewColors } from "../utils/format.ts";
+import { Markdown } from "../components/Markdown.tsx";
+import type { CampState } from "../types/camp.ts";
 import { AsideButton } from "./Aside.tsx";
 import { ForkButton } from "./Fork.tsx";
-import { Findings, WorksInRepo, fixRequest, parseFindings, postRequest } from "./Findings.tsx";
+import { Findings, fixRequest, parseFindings, postRequest } from "./Findings.tsx";
+import { WorksInRepo } from "./context/WorksInRepo.tsx";
 import { AskCard } from "./AskCard.tsx";
 import { askOutcome } from "./asks.ts";
 import { NextStep, WorkStrip, commitStart, prSays, stageOf } from "./NextStep.tsx";
 import { CommitDialog } from "./CommitDialog.tsx";
 import { PrDialog } from "./PrDialog.tsx";
-import { MergedWork, WorkspaceBox } from "./Workspaces.tsx";
+import { WorkspaceBox } from "./Workspaces.tsx";
+import { MergedWork } from "./context/MergedWork.tsx";
 
 const calls: { url: string; body?: any }[] = [];
 let answer: (url: string, body?: any) => { status?: number; json: unknown } = () => ({ json: {} });

@@ -14,7 +14,7 @@
 // the page that lets every click through; only the bar along the bottom (Bar.tsx) takes the mouse.
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { storeGet, storeSet } from "../api.ts";
+import { storeGet, storeSet } from "../services/api.service.ts";
 import {
   BULLET_SPEED, FIRE_EVERY, GREMLIN_POINTS, PAINT, PIXEL, SPRITE, UP, muzzle, newPlane, scoreText, stepPlane,
   type Plane,
@@ -29,12 +29,13 @@ import {
   shotAngles, showing, tick as tickPowers, touching, type Active, type Crate,
 } from "./powerups.ts";
 import { Wreckage, type Hit, type Wreck } from "./targets.ts";
-import { cx } from "../format.ts";
-import { cap, w } from "../words.ts";
-import { EggBar, PausedPill, usePause, type GameProps, type Mode } from "./Bar.tsx";
+import { cx } from "../utils/format.ts";
+import { cap, w } from "../utils/words.ts";
+import { EggBar, PausedPill, type GameProps, type Mode } from "./Bar.tsx";
+import { usePause } from "./hooks/usePause.ts";
 import { Sortie } from "./Sortie.tsx";
 import { lookOf, skinFor, type Look } from "./skins.ts";
-import { packNow } from "../themes.ts";
+import { packNow } from "../stores/themes.store.ts";
 
 const BEST = "camp-barnstorm-best";
 const FLY: Record<string, [number, number]> = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };

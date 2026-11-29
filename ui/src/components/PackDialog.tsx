@@ -6,15 +6,15 @@
 // that no name in it is already someone else's; what it says when one is, is shown here as it is.
 
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { api, errorText } from "../api.ts";
-import { cx } from "../format.ts";
-import { PALETTES } from "../themes.ts";
-import { many, phrasesFor, w } from "../words.ts";
+import { api, errorText } from "../services/api.service.ts";
+import { cx } from "../utils/format.ts";
+import { PALETTES } from "../stores/themes.store.ts";
+import { many, phrasesFor, w } from "../utils/words.ts";
 export { phrasesFor };
-import type { CampState } from "../types.ts";
+import type { CampState } from "../types/camp.ts";
 import { ask } from "./Confirm.tsx";
 import { Dialog } from "./Dialog.tsx";
-import { outpostName } from "../outpost.ts";
+import { outpostName } from "../config/outpost.ts";
 
 export type PackLine = NonNullable<CampState["packs"]>[number];
 type Named = { name: string; emoji: string };

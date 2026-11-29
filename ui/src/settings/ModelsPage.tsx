@@ -7,15 +7,16 @@
 // model does the camp's own small jobs.
 
 import { useEffect, useState } from "react";
-import { api, errorText } from "../api.ts";
-import { say } from "../bus.ts";
-import { AUTO_CHOICES, forgetModelLists, useModelList } from "../components/ModelPicker.tsx";
+import { api, errorText } from "../services/api.service.ts";
+import { say } from "../services/bus.service.ts";
+import { AUTO_CHOICES } from "../components/ModelPicker.tsx";
+import { forgetModelLists, useModelList } from "../hooks/useModelList.ts";
 import { ModelSelect } from "../components/ModelSelect.tsx";
 import { ask } from "../components/Confirm.tsx";
-import { autoName, money } from "../format.ts";
-import type { CampState, ModelList, ProviderState } from "../types.ts";
+import { autoName, money } from "../utils/format.ts";
+import type { CampState, ModelList, ProviderState } from "../types/camp.ts";
 
-import { w, a as an, cap } from "../words.ts";
+import { w, a as an, cap } from "../utils/words.ts";
 type ModelProvider = Omit<ProviderState, "id"> & { id: ProviderState["id"] | "anthropic"; environment?: boolean };
 
 // away: this browser isn't on the camp's own machine. The Anthropic key is set only there (the

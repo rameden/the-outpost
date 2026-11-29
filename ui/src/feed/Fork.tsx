@@ -3,12 +3,12 @@
 // the conversation changed, so the files are as they were right after this one.
 
 import { useState } from "react";
-import { api, errorText } from "../api.ts";
-import { say } from "../bus.ts";
+import { api, errorText } from "../services/api.service.ts";
+import { say } from "../services/bus.service.ts";
 import { Confirm } from "../components/Confirm.tsx";
-import { cx, plural } from "../format.ts";
+import { cx, plural } from "../utils/format.ts";
 import { Icon } from "../components/bits.tsx";
-import { usePopover } from "../components/usePopover.ts";
+import { usePopover } from "../hooks/usePopover.ts";
 import { complain } from "../components/StatusLine.tsx";
 
 type ForkResult = { ok: true; thread: string; expedition: string; restored: string[]; skipped: string[] };

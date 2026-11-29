@@ -7,11 +7,12 @@
 // the reviewer's words are its opinion, and may be wrong. Posting them on the pull request puts a
 // request in the message box instead (the Warden drafts the comment and you approve it, word for word).
 
-import { createContext, useContext, useState } from "react";
-import { say, type Sent } from "../bus.ts";
-import { cx, plural } from "../format.ts";
+import { useContext, useState } from "react";
+import { WorksInRepo } from "./context/WorksInRepo.tsx";
+import { say, type Sent } from "../services/bus.service.ts";
+import { cx, plural } from "../utils/format.ts";
 
-import { w } from "../words.ts";
+import { w } from "../utils/words.ts";
 export type Finding = { severity: "blocker" | "should" | "nit"; file: string; line?: number; title: string; detail: string };
 const LABEL = { blocker: "Must fix", should: "Should fix", nit: "Small" } as const;
 const ORDER = { blocker: 0, should: 1, nit: 2 } as const;
@@ -23,11 +24,6 @@ const HINT = {
   failed: "It didn't go: the message box says why.",
   box: "It's in the message box: read it over, then send.",
 } as const;
-
-// Whether the conversation could have a pull request to post on (worksInRepo in reducer.ts: it
-// works in a linked git repository, or read a pull request). Only then is "Post on the pull
-// request…" offered: a conversation that built something in a plain folder has none. Feed provides it.
-export const WorksInRepo = createContext(false);
 
 // What the block holds, if it's a list of findings we can show (null: show it as code).
 export function parseFindings(text: string): Finding[] | null {

@@ -5,7 +5,7 @@
 // now and then a spark runs down it (they fire together). The joins of the star you picked are
 // lit, and fire steadily: a pulse runs out from it along each of them.
 import { memo, type CSSProperties } from "react";
-import { cx } from "../format.ts";
+import { cx } from "../utils/format.ts";
 
 export type End = { x: number; y: number; r: number }; // a star: where it is and how far out its edge is
 export const CLEFT = 3;    // the gap between a fibre's bulb and the star it reaches

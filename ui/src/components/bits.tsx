@@ -115,7 +115,7 @@ export function DrawerHead({ icon, label, hideLabel, hideTitle, onHide, classNam
 // An open side drawer (History, Files): the rail that opened it stays on its outer edge, and
 // clicking the rail (anywhere but its own buttons) closes the drawer again. tools: small buttons
 // that sit on the rail, under the name. In a zone along the top or bottom the rail lies flat
-// across the top instead (styles.css).
+// across the top instead (styles/notes.css).
 export function Drawer({ icon, label, hideLabel, hideTitle, onHide, tools, children }: {
   icon: IconName; label: string; hideLabel: string; hideTitle: string; onHide: () => void; tools?: ReactNode; children: ReactNode;
 }) {

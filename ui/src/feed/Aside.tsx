@@ -4,9 +4,9 @@
 // stays with whoever it was with. A review ends with findings the page shows as a list.
 
 import { useState } from "react";
-import { api, errorText } from "../api.ts";
-import { crewNow, cx } from "../format.ts";
-import { usePopover } from "../components/usePopover.ts";
+import { api, errorText } from "../services/api.service.ts";
+import { crewNow, cx } from "../utils/format.ts";
+import { usePopover } from "../hooks/usePopover.ts";
 import { complain } from "../components/StatusLine.tsx";
 import { Icon } from "../components/bits.tsx";
 

@@ -4,7 +4,7 @@
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { createFeedStore } from "../feed/store.ts";
-import type { CampEvent, CampState } from "../types.ts";
+import type { CampEvent, CampState } from "../types/camp.ts";
 import type { HdFrame } from "./hd/renderer.ts";
 
 const drawn: HdFrame[] = [];

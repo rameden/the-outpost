@@ -11,7 +11,7 @@ const CAMP = `http://127.0.0.1:${process.env.CAMP_PORT ?? 4747}`;
 export default defineConfig({
   root: import.meta.dirname,
   plugins: [react()],
-  // The page's own addresses (/c/<conversation>, /activity/jobs…: src/address.ts) are all this one
+  // The page's own addresses (/c/<conversation>, /activity/jobs…: src/utils/address.ts) are all this one
   // page: the dev server answers them with index.html, as the camp server does (isAppPath).
   appType: "spa",
   build: {

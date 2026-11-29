@@ -3,10 +3,10 @@
 // linked folder, for the likes of a dev server). Several commands run as a chain. At most five.
 
 import { useEffect, useState } from "react";
-import { api, errorText } from "../api.ts";
-import type { CampState, TermAction } from "../types.ts";
+import { api, errorText } from "../services/api.service.ts";
+import type { CampState, TermAction } from "../types/camp.ts";
 
-import { w } from "../words.ts";
+import { w } from "../utils/words.ts";
 export const TERM_ACTIONS_MAX = 5;
 // One being edited: its commands as the text in the box, one to a line.
 type Draft = Omit<TermAction, "commands"> & { commands: string };

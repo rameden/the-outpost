@@ -23,25 +23,25 @@
 // resumes a run, or opens the ticket kickoff, and what follows waits for your OK like any other work.
 
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
-import { api, errorText } from "../api.ts";
+import { api, errorText } from "../services/api.service.ts";
 import { examples } from "../feed/Feed.tsx";
-import { briefFrom, cx, date, money, plural, timeOfDay, weekday, when } from "../format.ts";
-import { briefOnly, inboxLabel, inboxPreview, NO_INBOX, type InboxCount } from "../inbox.ts";
-import type { Need } from "../needs.ts";
-import { switchRuntime } from "../runtime.ts";
+import { briefFrom, clock, cx, date, money, plural, weekday, when } from "../utils/format.ts";
+import { briefOnly, inboxLabel, inboxPreview, NO_INBOX, type InboxCount } from "../utils/inbox.ts";
+import type { Need } from "../utils/needs.ts";
+import { switchRuntime } from "../services/runtime.service.ts";
 import type { SettingsSection } from "../settings/sections.ts";
-import { outpostName } from "../outpost.ts";
-import { w } from "../words.ts";
+import { outpostName } from "../config/outpost.ts";
+import { w } from "../utils/words.ts";
 import type { View } from "../feed/conversation.ts";
 import { OfferCard } from "../settings/DrivePage.tsx";
-import type { Brief, BriefLine, CampState, HomePage } from "../types.ts";
+import type { Brief, BriefLine, CampState, HomePage } from "../types/camp.ts";
 import { Icon } from "./bits.tsx";
 import { Confirm } from "./Confirm.tsx";
 import { HomeSky, type HomeSkyHandle } from "./HomeSky.tsx";
 import { NightCard } from "./NightCard.tsx";
 import { WeekCalendar } from "./WeekCalendar.tsx";
 
-import { ACT } from "../inbox.ts";
+import { ACT } from "../utils/inbox.ts";
 import { quietFor } from "../../../src/ticketstate.ts";
 const said = (status: string) => { const s = status.replace(/_/g, " "); return s.charAt(0).toUpperCase() + s.slice(1); }; // "Stopped", "Over budget"
 const WORDS = ["No", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine"];
@@ -57,8 +57,6 @@ export function greeting(now: Date, name?: string): string {
 // held: how many plans you approved to start later are still waiting (they're live, not in the brief).
 // live: today, what's waiting on you is the Inbox's count, the same number the header shows; the
 // brief's own list (an earlier day's, or what only the brief found) is said only without it.
-const clock = (iso: string) => timeOfDay(iso);
-
 export function kickoff(b: Brief, held = 0, live?: InboxCount): string {
   const out: string[] = [];
   const first = live?.waiting ? undefined : b.needs[0];

@@ -3,27 +3,27 @@
 // menu (Orbit, the trail map and the constellation), a ··· menu for the page's occasional
 // switches and Barnstorm, and Settings. A problem shows by itself.
 
-import { memo, useEffect, useState } from "react";
-import { api, errorText, storeSet } from "../api.ts";
-import { toggleMode } from "../themes.ts";
-import type { Connection } from "../camp.ts";
+import { memo, useEffect } from "react";
+import { api, errorText } from "../services/api.service.ts";
+import { toggleMode } from "../stores/themes.store.ts";
+import type { Connection } from "../services/camp.service.ts";
 import type { ActivityTab } from "../feed/conversation.ts";
 import { runningCount } from "../feed/reducer.ts";
 import { useFeed, type FeedStore } from "../feed/store.ts";
-import { cash, cx, money, resetIn } from "../format.ts";
-import { w } from "../words.ts";
+import { cash, cx, money, resetIn } from "../utils/format.ts";
+import { w } from "../utils/words.ts";
 import { Icon, type IconName } from "./bits.tsx";
 import { ReadingPlayer } from "./ReadAloud.tsx";
 import { MaeLogo } from "./MaeLogo.tsx";
-import { outpostName, setOutpostName } from "../outpost.ts";
-import { inboxLabel, NO_INBOX, type InboxCount } from "../inbox.ts";
-import { showWaitingOnIcon } from "../favicon.ts";
-import { canNotify, notificationsOn, toggleNotifications } from "../notifications.ts";
-import { showCost } from "../prefs.ts";
+import { outpostName, setOutpostName } from "../config/outpost.ts";
+import { inboxLabel, NO_INBOX, type InboxCount } from "../utils/inbox.ts";
+import { showWaitingOnIcon } from "../services/favicon.service.ts";
+import { canNotify, notificationsOn, toggleNotifications } from "../services/notifications.service.ts";
+import { showCost } from "../stores/prefs.store.ts";
 import type { SettingsSection } from "../settings/sections.ts";
-import type { CampState, GithubStatus } from "../types.ts";
-import { ask } from "./Confirm.tsx";
-import { usePopover } from "./usePopover.ts";
+import type { CampState } from "../types/camp.ts";
+import { usePopover } from "../hooks/usePopover.ts";
+import { useGithub } from "../hooks/useGithub.ts";
 
 // Finished runs from the last 14 days with no thumb yet (/api/state; older servers leave it out).
 type Unrated = { count: number; latest?: { expedition: string; thread?: string } };
@@ -31,7 +31,7 @@ type Unrated = { count: number; latest?: { expedition: string; thread?: string }
 // Outpost's public landing page (docs/landing.html; scripts/site.sh puts it up). The tour is at /about there.
 export const PROMO = "https://outpostmae.app/";
 import { complain } from "./StatusLine.tsx";
-import { switchRuntime } from "../runtime.ts";
+import { switchRuntime } from "../services/runtime.service.ts";
 
 const capital = (s: string) => s[0].toUpperCase() + s.slice(1);
 
@@ -52,43 +52,6 @@ function useRuntime(S: CampState | null, refresh: () => void) {
   return { sub, problem, label, title, switchRuntime: toggleRuntime };
 }
 
-// Which GitHub account this outpost works as: its pull requests and pushes go out under it. Click
-// to choose another of the accounts gh is signed in to. It's this outpost's choice alone: gh's own
-// active account (your terminal's) and your other outposts stay as they are. Hidden without gh.
-function useGithub() {
-  const [st, setSt] = useState<GithubStatus | null>(null);
-  const [busy, setBusy] = useState(false);
-  useEffect(() => {
-    let gone = false;
-    const load = () => api<GithubStatus>("/api/github").then((s) => { if (!gone) setSt(s); }).catch(() => {});
-    load();
-    window.addEventListener("focus", load); // you may have signed in or out in a terminal meanwhile
-    return () => { gone = true; window.removeEventListener("focus", load); };
-  }, []);
-  const accounts = st?.available ? st.accounts : [];
-  const login = st?.available ? st.login : null;
-  // It chose an account gh is no longer signed in to: nothing is pushed until that's put right.
-  const signedOut = !!st?.available && st.signedOut;
-  const mine = accounts.find((a) => a.login === login);
-  const others = accounts.filter((a) => a !== mine);
-  // Two accounts: swap. More: go round them in order.
-  const next = others.length === 1 ? others[0] : accounts[(accounts.findIndex((a) => a === mine) + 1) % Math.max(accounts.length, 1)];
-  const canSwitch = !!next && next !== mine;
-  const name = !login ? "No account" : signedOut ? `${login} is signed out` : login;
-  const title = `GitHub: this outpost works as ${login ?? "no account"}. Its pull requests and pushes go out under that account; your terminal and your other outposts keep their own.` +
-    (signedOut ? ` gh is no longer signed in to it, so pushes and pull requests are refused. Run \`gh auth login\`${canSwitch ? `, or click to switch this outpost to ${next.login}` : ""}.` : "") +
-    (mine && !mine.ok ? " Its sign-in has a problem: run `gh auth login` again." : "") +
-    (signedOut ? "" : canSwitch ? ` Click to switch this outpost to ${next.login}.` : " Sign in to another account with `gh auth login` to choose between them here.");
-  async function swap() {
-    if (!canSwitch || busy) return;
-    setBusy(true);
-    try { setSt(await api<GithubStatus>("/api/github/switch", { login: next.login })); }
-    catch (e) { complain(errorText(e)); }
-    setBusy(false);
-  }
-  return { available: !!st?.available, name, next, canSwitch, signedOut, busy, title, swap, problem: signedOut || (!!mine && !mine.ok) };
-}
-
 const GH_MARK = <svg className="gh-mark" viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z" /></svg>;
 
 // This outpost's GitHub account, and the click that chooses another. In the top bar it shows only
@@ -106,7 +69,7 @@ function GithubButton({ gh }: { gh: ReturnType<typeof useGithub> }) {
 // How busy the camp is, as the one status chip in the bar; open, it holds what's set once and
 // seldom looked at: what runs the crew, the GitHub account, and today's spend, each with its switch, and how many runs are still to rate.
 // (A problem with any of them shows in the bar by itself: see the Header.)
-function StatusMenu({ S, refresh, onOpenSettings, onOpenActivity, onRate, unrated, gh, running, questsOut, queued }: {
+function StatusMenu({ S, refresh, onOpenActivity, onRate, unrated, gh, running, questsOut, queued }: {
   S: CampState | null; refresh: () => void; onOpenSettings?: (section?: SettingsSection) => void; onOpenActivity?: (tab: ActivityTab) => void;
   onRate?: () => void; unrated: number; // runs from the last two weeks with no thumb yet, and the way to the page that lists them
   gh: ReturnType<typeof useGithub>; running: number; questsOut: number; queued: number;
@@ -200,7 +163,7 @@ function ToolMenu({ name, title, icon, groups, className, waiting }: {
 
 // inbox: how many things are waiting on you (inbox.ts). The chip says it and opens Activity → Inbox,
 // the one place they're listed and answered.
-// stale: the panels' last reload failed (camp.ts), so what they show may be behind.
+// stale: the panels' last reload failed (useCampState.ts), so what they show may be behind.
 export const Header = memo(function Header({ S, store, conn, stale, refresh, onOpenSettings, onOpenActivity, onRate, focused, onToggleFocus, onOpenLayout, inbox = NO_INBOX, barnstorm = "off", onBarnstorm, onHome, orbit, onOrbit, trail, onTrail, constellation, onConstellation }: {
   onHome?: () => void; // the logo takes you to Today
   inbox?: InboxCount;
@@ -246,7 +209,7 @@ export const Header = memo(function Header({ S, store, conn, stale, refresh, onO
           : <MaeLogo name={name} />}</h1>
       </div>
       <div className="top-right">
-        {/* What the camp is doing, then the page's own switches. On a phone the first group scrolls sideways and the second stays put (styles.css). */}
+        {/* What the camp is doing, then the page's own switches. On a phone the first group scrolls sideways and the second stays put (styles/responsive.css). */}
         <div className="top-chips">
         {inbox.total > 0 && (
           <button className={cx("chip", inbox.waiting ? "needs" : "news")} type="button" title="Open the Inbox: everything waiting on you, and where you answer it" onClick={() => onOpenActivity?.("inbox")}>

@@ -13,8 +13,8 @@
 // are in its tooltip), and opens it again. Both are remembered.
 
 import { useMemo, useRef, useState, type KeyboardEvent, type PointerEvent as ReactPointerEvent } from "react";
-import { storeGet, storeSet } from "../api.ts";
-import { cx } from "../format.ts";
+import { storeGet, storeSet } from "../services/api.service.ts";
+import { cx } from "../utils/format.ts";
 import { DrawerHead, Icon } from "./bits.tsx";
 import { refOf, type FileRoot } from "./Files.tsx";
 

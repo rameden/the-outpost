@@ -82,7 +82,7 @@ test("which sort it is, and its sea, cloud, ice and desert; more cloud and more 
 });
 
 test("rolling this one again and putting it back are theirs to ask for; there's nothing to put back until something's changed", () => {
-  const { onRoll, onReset } = show();
+  const { onRoll } = show();
   fireEvent.click(screen.getByRole("button", { name: "Roll this one again" }));
   expect(onRoll).toHaveBeenCalledTimes(1);
   expect(screen.queryByRole("button", { name: "Put it back" })).toBe(null);

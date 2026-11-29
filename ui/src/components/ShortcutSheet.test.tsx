@@ -3,7 +3,7 @@
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
 import { ShortcutSheet } from "./ShortcutSheet.tsx";
-import { SHORTCUTS, matches, typingIn } from "../shortcuts.ts";
+import { SHORTCUTS, matches, typingIn } from "../config/shortcuts.ts";
 
 afterEach(cleanup);
 

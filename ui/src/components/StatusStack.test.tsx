@@ -4,7 +4,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-libra
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { emptyFeed, type FeedState } from "../feed/reducer.ts";
 import type { FeedStore } from "../feed/store.ts";
-import type { CampState } from "../types.ts";
+import type { CampState } from "../types/camp.ts";
 import { StatusStack, queueBehind } from "./StatusStack.tsx";
 
 const calls: { path: string; body: any }[] = [];

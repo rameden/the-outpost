@@ -1,7 +1,7 @@
 // The To rate page: every run still to rate, one under another; a thumb records it and it drops off.
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
-import type { CampState } from "../types.ts";
+import type { CampState } from "../types/camp.ts";
 import { RatePage } from "./RatePage.tsx";
 
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });

@@ -78,7 +78,7 @@ export function onEvent(fn: (e: CampEvent) => void): () => void {
 
 // The terminal view: the same output the camp has always printed.
 // words: the active pack's name for whoever leads, how it says someone is back, and say() to put a
-// notice's {tokens} in its words (a notice is kept with them: see shown() in ui/src/format.ts). They're
+// notice's {tokens} in its words (a notice is kept with them: see shown() in ui/src/utils/format.ts). They're
 // handed in by whoever attaches (events.ts can't read the pack itself: crew.ts → settings.ts → here).
 type ConsoleWords = { lead: string; back: string; say?: (text: string) => string };
 export function attachConsole(words: () => ConsoleWords = () => ({ lead: "Quartermaster", back: "returns to camp" })) {

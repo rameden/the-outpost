@@ -1,35 +1,16 @@
 // The model picker for one crew member: model, effort, and how many turns a run may take.
 
 import { useEffect, useRef, useState } from "react";
-import { api, errorText } from "../api.ts";
-import type { Character, ModelList } from "../types.ts";
-import { isAuto } from "../format.ts";
-import { useDismiss } from "./usePopover.ts";
+import { api, errorText } from "../services/api.service.ts";
+import type { Character } from "../types/camp.ts";
+import { isAuto } from "../utils/format.ts";
+import { useDismiss } from "../hooks/usePopover.ts";
+import { useModelList } from "../hooks/useModelList.ts";
 import { AUTO_CHOICES, ModelSelect } from "./ModelSelect.tsx";
 
-import { w } from "../words.ts";
-// The model list, per runtime (your subscription and the API offer different models).
-const lists = new Map<string, ModelList>();
-
-// The model list for this runtime, loaded once and shared (the picker and the Settings page).
-// A provider was connected or disconnected: the lists are out of date.
-export const forgetModelLists = () => lists.clear();
+import { w } from "../utils/words.ts";
 // Auto's three choices, and the one model chooser, live in ModelSelect.tsx.
 export { AUTO_CHOICES } from "./ModelSelect.tsx";
-export function useModelList(runtime: string) {
-  const [list, setList] = useState<ModelList | null>(lists.get(runtime) ?? null);
-  const [error, setError] = useState("");
-  useEffect(() => {
-    if (lists.has(runtime)) return void setList(lists.get(runtime)!);
-    let gone = false;
-    api<ModelList>("/api/models").then(
-      (l) => { lists.set(runtime, l); if (!gone) setList(l); },
-      (e) => { if (!gone) setError(errorText(e)); },
-    );
-    return () => { gone = true; };
-  }, [runtime]);
-  return { list, error };
-}
 
 export function ModelPicker({ c, runtime, at, onClose, onSaved }: {
   c: Character; runtime: string; at: { left: number; top: number }; onClose: () => void; onSaved: () => void;

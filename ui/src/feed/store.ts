@@ -2,7 +2,7 @@
 // whole page: components subscribe to just the part they show.
 
 import { useSyncExternalStore } from "react";
-import type { CampEvent } from "../types.ts";
+import type { CampEvent } from "../types/camp.ts";
 import { addSysLine, applyEvent, emptyFeed, liveKey, type FeedState } from "./reducer.ts";
 
 export type FeedStore = ReturnType<typeof createFeedStore>;

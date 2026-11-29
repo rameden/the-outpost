@@ -3,9 +3,9 @@
 // you last saw it here or on the crew's "schedule this?" card.
 
 import { useState } from "react";
-import { api, errorText } from "../api.ts";
-import type { CampState } from "../types.ts";
-import { w } from "../words.ts";
+import { api, errorText } from "../services/api.service.ts";
+import type { CampState } from "../types/camp.ts";
+import { w } from "../utils/words.ts";
 
 export type JobRow = CampState["jobs"][number];
 

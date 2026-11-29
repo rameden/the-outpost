@@ -1,0 +1,37 @@
+// The page's connection to the camp: the panels' state (/api/state) and the live event stream.
+
+import { RUN_DONE } from "./bus.service.ts";
+import { ASK_NOTIFY_TITLES } from "../feed/asks.ts";
+import type { FeedStore } from "../feed/store.ts";
+import { spaced } from "../utils/format.ts";
+import { loadNotes } from "../stores/notes.store.ts";
+import { loadTickets } from "../stores/tickets.store.ts";
+import { notify } from "./notifications.service.ts";
+import type { CampEvent } from "../types/camp.ts";
+
+import { w } from "../utils/words.ts";
+import { outpostName } from "../config/outpost.ts";
+// "offline": the stream has been down long enough that the camp has most likely been stopped.
+// The page keeps trying quietly; the header says what to do meanwhile.
+export type Connection = "connecting" | "live" | "reconnecting" | "offline";
+
+// One event from the stream: into the feed, plus what the feed itself doesn't do (pings, and
+// reloading the panels when something they show has changed).
+export function handleEvent(store: FeedStore, e: CampEvent, opts: { replaying: boolean; refresh: () => void }) {
+  const before = store.getState();
+  if (!store.apply(e)) return;
+  if (e.type === "ask" && !opts.replaying) notify(`${outpostName()}: ${ASK_NOTIFY_TITLES[e.kind] ?? "Decision needed"}`, e.body);
+  if (e.type === "expedition_end") {
+    const started = before.open[e.id]?.started;
+    if (started && Date.now() - started > 60_000 && !opts.replaying) notify(`${outpostName()}: ${w("expedition")} ${e.status === "done" ? "finished" : spaced(e.status)}`, e.text, e.status === "done" ? "done" : "fail");
+    if (e.status === "done" && !opts.replaying) window.dispatchEvent(new Event(RUN_DONE));
+  }
+  // "changed" includes the queue: something started, finished, or was stopped.
+  if (e.type === "expedition_end" || e.type === "job" || e.type === "changed") opts.refresh();
+  // A thumb, given in this tab or another: the header's count of runs to rate is one fewer.
+  if (e.type === "feedback" && !opts.replaying) opts.refresh();
+  // The camp changed a note itself (a ticket it was writing is done): the Notes panel reads them again.
+  if (e.type === "changed" && e.what === "notes") void loadNotes();
+  // Outpost tickets changed (filed by the crew, or moved along as their work started or merged).
+  if (e.type === "changed" && e.what === "tickets") void loadTickets();
+}

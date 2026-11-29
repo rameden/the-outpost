@@ -1,4 +1,4 @@
-// What a decoration draws (seasons.ts has the list; themes.ts says which is on): something falling
+// What a decoration draws (seasons.ts has the list; themes.store.ts says which is on): something falling
 // across the window, and a string of lights under the top bar. Only for looks: it takes no clicks,
 // screen readers skip it, and it's loaded only while a decoration is on (see App.tsx).
 //
@@ -6,13 +6,13 @@
 // handful of bat silhouettes, rectangles of confetti when an expedition finishes. It runs at about
 // thirty frames a second, stops while the tab is hidden, and never starts for anyone who has asked
 // their system for less motion. The lights are a plain SVG strip hung from the top bar's bottom
-// edge; their slow twinkle is CSS ("Decorations" in styles.css), and stands down the same way.
+// edge; their slow twinkle is CSS (styles/decorations.css), and stands down the same way.
 
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { RUN_DONE } from "../bus.ts";
-import { motionOK } from "../motion.tsx";
-import { seasonById, type Effect } from "../seasons.ts";
+import { RUN_DONE } from "../services/bus.service.ts";
+import { motionOK } from "../utils/motion.ts";
+import { seasonById, type Effect } from "../utils/seasons.ts";
 
 export const MAX_PARTICLES = 60;
 const FRAME_MS = 1000 / 30;
@@ -20,7 +20,7 @@ const REDUCE = "(prefers-reduced-motion: reduce)";
 const ROLES = ["quartermaster", "scout", "scribe", "artificer", "warden", "wizard"] as const;
 
 function useLessMotion(): boolean {
-  // (Where the page can't tell, it counts as less motion, as everywhere else: see motion.tsx.)
+  // (Where the page can't tell, it counts as less motion, as everywhere else: see utils/motion.ts.)
   const [less, setLess] = useState(() => !motionOK());
   useEffect(() => {
     if (typeof matchMedia !== "function") return;

@@ -3,14 +3,14 @@
 // checked with Jira and kept on your machine; it's never sent back to the page.
 
 import { useEffect, useState, type FormEvent } from "react";
-import { api, errorText } from "../api.ts";
-import type { CampState, JiraPull, JiraRef, JiraStatus } from "../types.ts";
+import { api, errorText } from "../services/api.service.ts";
+import type { CampState, JiraPull, JiraRef, JiraStatus } from "../types/camp.ts";
 import { Icon } from "./bits.tsx";
-import { useJiraSearch } from "./useJiraSearch.ts";
+import { useJiraSearch } from "../hooks/useJiraSearch.ts";
 import { ask } from "./Confirm.tsx";
-import { say } from "../bus.ts";
+import { say } from "../services/bus.service.ts";
 
-import { w as word } from "../words.ts";
+import { w as word } from "../utils/words.ts";
 // The usual filters. The first is where the camp starts.
 export const JIRA_PRESETS: { name: string; jql: string }[] = [
   { name: "Assigned to me, not done", jql: "assignee = currentUser() AND statusCategory != Done ORDER BY updated DESC" },

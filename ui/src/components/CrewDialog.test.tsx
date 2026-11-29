@@ -3,12 +3,12 @@
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { createFeedStore } from "../feed/store.ts";
-import { cClass, setCrewColors } from "../format.ts";
-import type { CampState, Character } from "../types.ts";
+import { cClass, setCrewColors } from "../utils/format.ts";
+import type { CampState, Character } from "../types/camp.ts";
 import { ConfirmHost } from "./Confirm.tsx";
 import { Crew } from "./Crew.tsx";
 import { CrewDialog } from "./CrewDialog.tsx";
-import { setWords } from "../words.ts";
+import { setWords } from "../utils/words.ts";
 
 const base = { model: "claude-sonnet-5-5", effort: "medium", maxTurns: 20, defaultMaxTurns: 20, defaultModel: "claude-sonnet-5-5", defaultEffort: "medium", overridden: false, helpers: false, personality: "" };
 const SCOUT = { ...base, id: "scout", name: "Scout", emoji: "🏹", role: "Research.", custom: false, color: null } as unknown as Character;

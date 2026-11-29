@@ -3,8 +3,8 @@
 // the page behind as you make them, and are remembered in this browser.
 
 import { useState } from "react";
-import { addZone, assign, canAssign, canRemove, defaultLayout, dirOf, fitsContent, isGrow, MAX_ZONES, partName, PARTS, placed, removeZone, setSize, zonesOf, type Layout, type Part, type Side, type Size, type Zone } from "../layout.ts";
-import { cx } from "../format.ts";
+import { addZone, assign, canAssign, canRemove, defaultLayout, dirOf, fitsContent, isGrow, MAX_ZONES, partName, PARTS, placed, removeZone, setSize, zonesOf, type Layout, type Part, type Side, type Size, type Zone } from "../utils/layout.ts";
+import { cx } from "../utils/format.ts";
 import { Icon, type IconName } from "./bits.tsx";
 import { LayoutFrame } from "./Zones.tsx";
 import { Dialog } from "./Dialog.tsx";

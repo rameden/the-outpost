@@ -10,10 +10,10 @@ import { memo, useCallback, useEffect, useRef, useState, type ReactNode } from "
 import { Terminal as Xterm, type ITheme } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
 import "@xterm/xterm/css/xterm.css";
-import { api, errorText, storeGet, storeSet, termStreamUrl } from "../api.ts";
-import { cx, youActed } from "../format.ts";
+import { api, errorText, storeGet, storeSet, termStreamUrl } from "../services/api.service.ts";
+import { cx, youActed } from "../utils/format.ts";
 import { DrawerHead, Icon } from "./bits.tsx";
-import type { TerminalInfo, TermAction } from "../types.ts";
+import type { TerminalInfo, TermAction } from "../types/camp.ts";
 
 // The page allows no inline styles, except <style> elements carrying this launch's nonce (the
 // camp server puts it in a <meta> tag). xterm.js writes its colours and cell sizes into style

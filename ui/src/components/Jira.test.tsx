@@ -2,7 +2,7 @@
 // form), and picking a ticket to attach.
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import type { CampState } from "../types.ts";
+import type { CampState } from "../types/camp.ts";
 import { ConfirmHost } from "./Confirm.tsx";
 import { JIRA_PRESETS, JiraConnection, JiraFilter, JiraPicker } from "./Jira.tsx";
 

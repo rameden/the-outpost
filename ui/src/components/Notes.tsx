@@ -7,7 +7,7 @@
 // thread gets a small "add to note" button (PickToNote, below), and every finished answer has a
 // Note button of its own.
 //
-// Notes are yours: the crew doesn't read them unless one is in a message you send (notes.ts on
+// Notes are yours: the crew doesn't read them unless one is in a message you send (notes.store.ts on
 // the camp's side). Its size is its zone's: drag the line beside it.
 //
 // Two things the camp does with them, both only when you ask. "Write up as a ticket" has the
@@ -16,22 +16,22 @@
 // work" puts it in your message. "Suggest ideas" asks what the project's record points at next:
 // what comes back sits in the list marked as suggested, until you keep it or delete it.
 //
-// And two that make Outpost tickets of it (tickets.ts): "Turn into tickets" splits the note into
+// And two that make Outpost tickets of it (tickets.store.ts): "Turn into tickets" splits the note into
 // pieces of work for you to choose from, and a ticket written up here can be added to them as it is.
 // A note that's been filed says so, and opens its tickets.
 
 import { memo, useContext, useEffect, useMemo, useRef, useState } from "react";
-import { cx, nameNow, plural, when, youActed } from "../format.ts";
-import { Markdown } from "../markdown.tsx";
-import { editNote, isWriting, keepIdea, loadNotes, newNote, openNote, removeNote, suggestIdeas, ticketBrief, ticketText, titleOf, useNotes, writeTicket } from "../notes.ts";
-import type { Note } from "../types.ts";
-import { createTicket, filedFrom, showTicket as openTicket, turnIntoTickets, useTickets } from "../tickets.ts";
+import { cx, nameNow, plural, when, youActed } from "../utils/format.ts";
+import { Markdown } from "./Markdown.tsx";
+import { editNote, isWriting, keepIdea, loadNotes, newNote, openNote, removeNote, suggestIdeas, ticketBrief, ticketText, titleOf, useNotes, writeTicket } from "../stores/notes.store.ts";
+import type { Note } from "../types/camp.ts";
+import { createTicket, filedFrom, showTicket as openTicket, turnIntoTickets, useTickets } from "../stores/tickets.store.ts";
 import { Drawer, Icon } from "./bits.tsx";
-import { VoiceOn } from "./ReadAloud.tsx";
-import { readAloud, spokenLines } from "../readaloud.ts";
+import { VoiceOn } from "../context/VoiceOn.tsx";
+import { readAloud, spokenLines } from "../services/readaloud.service.ts";
 import { ask } from "./Confirm.tsx";
 
-import { w } from "../words.ts";
+import { w } from "../utils/words.ts";
 // The slim tab down the edge that brings the panel back.
 export function NotesRail({ onShow }: { onShow: () => void }) {
   return (

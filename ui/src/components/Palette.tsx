@@ -10,12 +10,12 @@
 // Activity, Tickets, Notes and Memory only show once you type, so the box opens short.
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { api, treeQuery } from "../api.ts";
-import { cx } from "../format.ts";
+import { api, treeQuery } from "../services/api.service.ts";
+import { cx } from "../utils/format.ts";
 import { Icon, type IconName } from "./bits.tsx";
 import type { FileRoot } from "./Files.tsx";
 import { Dialog } from "./Dialog.tsx";
-import { w } from "../words.ts";
+import { w } from "../utils/words.ts";
 
 export type PaletteGroup = "Do" | "Pages" | "Activity" | "Settings" | "Conversations" | "Projects" | "Crew" | "Tickets" | "Notes" | "Memory" | "Files";
 export type PaletteItem = { id: string; group: PaletteGroup; label: string; hint?: string; icon: IconName; run: () => void };

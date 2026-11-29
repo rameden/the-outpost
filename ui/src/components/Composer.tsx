@@ -3,26 +3,27 @@
 
 import { memo, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type ClipboardEvent, type DragEvent, type FormEvent, type KeyboardEvent, type Ref } from "react";
 import { MessageInput, type MessageInputHandle } from "./MessageInput.tsx";
-import { api, errorText, storeGet, storeRemove, storeSet } from "../api.ts";
-import { COMMANDS, parseCommand, say, type Sent } from "../bus.ts";
+import { api, errorText, storeGet, storeRemove, storeSet } from "../services/api.service.ts";
+import { COMMANDS, parseCommand, say, type Sent } from "../services/bus.service.ts";
 import type { FeedStore } from "../feed/store.ts";
-import type { CampState, Link, PendingAttachment, SendResult, Uploaded, JiraRef } from "../types.ts";
+import type { CampState, Link, PendingAttachment, SendResult, Uploaded, JiraRef } from "../types/camp.ts";
 import { AttachmentChip } from "./AttachmentChip.tsx";
 import { AttachMenu, type MenuView } from "./AttachMenu.tsx";
-import { LEFT_OUT, USED, WorkIn, chosenWorkspaces, leftOut, outsideChoice, outsidePick, replyPick, useRepos, usedIn, type WorkChoice } from "./WorkIn.tsx";
+import { LEFT_OUT, USED, WorkIn, chosenWorkspaces, leftOut, outsideChoice, outsidePick, replyPick, usedIn, type WorkChoice } from "./WorkIn.tsx";
+import { useRepos } from "../hooks/useRepos.ts";
 import { Icon } from "./bits.tsx";
-import { cx, handleOf, leadName } from "../format.ts";
-import { w, cap, a as an } from "../words.ts";
+import { cx, handleOf, leadName } from "../utils/format.ts";
+import { w, cap, a as an } from "../utils/words.ts";
 import { ChatModel } from "./ChatModel.tsx";
 import { tell } from "./StatusLine.tsx";
-import { goalStanding, ownLine, parseTyped } from "../goal.ts";
-import { isZip, uploadFile as sendFile, uploadZip } from "../upload.ts";
-import { noteFile } from "../notes.ts";
-import { isMaeKey } from "../tickets.ts";
-import { useDismiss } from "./usePopover.ts";
+import { goalStanding, ownLine, parseTyped } from "../utils/goal.ts";
+import { isZip, uploadFile as sendFile, uploadZip } from "../services/upload.service.ts";
+import { noteFile } from "../stores/notes.store.ts";
+import { isMaeKey } from "../stores/tickets.store.ts";
+import { useDismiss } from "../hooks/usePopover.ts";
 import { StatusStack, queueBehind } from "./StatusStack.tsx";
-import { NO_RECALL, pastRequests, recallStep, type Recall } from "./recall.ts";
-import { whichOf } from "../shortcuts.ts";
+import { NO_RECALL, pastRequests, recallStep, type Recall } from "../utils/recall.ts";
+import { whichOf } from "../config/shortcuts.ts";
 
 const MAX_FOLDER_FILES = 200;
 
@@ -75,7 +76,7 @@ const SEND_OPTIONS = [
   { label: "Steer", now: true, get hint() { return `The ${w("crew")} reads it on their next step`; } },
 ];
 
-export const Composer = memo(function Composer({ S, store, refresh, patch, ref, context, onSent, onFolders, draftKey, hidden }: {
+export const Composer = memo(function Composer({ S, store, refresh, ref, context, onSent, onFolders, draftKey, hidden }: {
   hidden?: boolean;
   S: CampState | null; store: FeedStore; refresh: () => void; patch: (fn: (s: CampState) => CampState) => void; ref: Ref<ComposerHandle>;
   context?: SendContext; onSent?: (r: SendResult) => void; onFolders?: (names: string[]) => void; draftKey?: string;

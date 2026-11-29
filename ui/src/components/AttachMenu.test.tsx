@@ -5,7 +5,7 @@ import { useState } from "react";
 import { afterEach, expect, test, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { AttachMenu, type MenuView } from "./AttachMenu.tsx";
-import type { CampState, RepoInfo } from "../types.ts";
+import type { CampState, RepoInfo } from "../types/camp.ts";
 
 afterEach(() => { cleanup(); vi.useRealTimers(); });
 

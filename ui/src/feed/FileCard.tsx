@@ -4,11 +4,11 @@
 // shown in the card itself, so it's seen in the conversation the moment it's made.
 
 import { useState } from "react";
-import { treeImageUrl } from "../api.ts";
+import { treeImageUrl } from "../services/api.service.ts";
 
-import { say } from "../bus.ts";
-import { languageOf } from "../code.ts";
-import { cx } from "../format.ts";
+import { say } from "../services/bus.service.ts";
+import { languageOf } from "../utils/code.ts";
+import { cx } from "../utils/format.ts";
 import { Icon } from "../components/bits.tsx";
 import { CAMP_FILES, isImage, kindOf, sizeText } from "../components/Files.tsx";
 import { isMarkdown } from "../components/FileViewer.tsx";

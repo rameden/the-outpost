@@ -12,14 +12,15 @@
 // it is in a line, with how it works behind a disclosure. Nothing here starts work that doesn't then
 // wait for your OK. Activity keeps a summary of what's on, with a link here (AutomaticSummary).
 
-import { useCallback, useEffect, useState, type ReactNode } from "react";
-import { api, errorText } from "../api.ts";
+import { useState, type ReactNode } from "react";
+import { api, errorText } from "../services/api.service.ts";
 import { Icon } from "../components/bits.tsx";
-import { leadName, money, nameNow, plural, weekRange, when } from "../format.ts";
-import type { CampState, HomePage, Kind, Offer, WeekScore } from "../types.ts";
+import { leadName, money, nameNow, plural, weekRange, when } from "../utils/format.ts";
+import type { CampState, Kind, Offer, WeekScore } from "../types/camp.ts";
 
-import { w } from "../words.ts";
-import { outpostName } from "../outpost.ts";
+import { w } from "../utils/words.ts";
+import { outpostName } from "../config/outpost.ts";
+import { useHome } from "../hooks/useHome.ts";
 export const KIND: Record<Kind, string> = {
   work: "Building and changing", feedback: "Bringing in review feedback", writeup: "Asking for a write-up",
   goahead: "Saying “go ahead”", question: "Asking how something is", review: "Asking for a review",
@@ -31,15 +32,6 @@ export function shownWeek(weeks: WeekScore[]): { week: WeekScore; before?: WeekS
 }
 const hours = (seconds: number) => (seconds < 3600 ? `${Math.round(seconds / 60)} min` : `${(seconds / 3600).toFixed(1)} h`);
 const versus = (now: number, was: number | undefined, unit = "") => (was === undefined ? "" : now === was ? "same as the week before" : `${now > was ? "up" : "down"} from ${was}${unit} the week before`);
-
-// The page both sections read (the same one Today reads).
-export function useHome(project?: string) {
-  const [home, setHome] = useState<HomePage | null>(null);
-  const [note, setNote] = useState("");
-  const load = useCallback(() => api<HomePage>(`/api/home${project ? `?project=${encodeURIComponent(project)}` : ""}`).then((h) => { setHome(h); setNote(""); }, (e) => setNote(errorText(e))), [project]);
-  useEffect(() => { void load(); }, [load]);
-  return { home, note, setNote, load };
-}
 
 // One headline number: what it is, the figure, and how it compares with the week before.
 function Tile({ label, value, note, title }: { label: string; value: string; note?: string; title?: string }) {

@@ -6,12 +6,12 @@
 // the lines stay where they are, in Settings → Memory.
 
 import { useState } from "react";
-import { api, errorText } from "../api.ts";
-import { plural, shown, when } from "../format.ts";
-import type { HomePage } from "../types.ts";
+import { api, errorText } from "../services/api.service.ts";
+import { plural, shown, when } from "../utils/format.ts";
+import type { HomePage } from "../types/camp.ts";
 import { Icon } from "./bits.tsx";
 
-import { a as an } from "../words.ts";
+import { a as an } from "../utils/words.ts";
 export type Night = NonNullable<HomePage["night"]>;
 const names = (list: { name: string }[]) => list.map((x) => x.name).join(", ");
 

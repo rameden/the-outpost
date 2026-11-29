@@ -5,8 +5,8 @@
 import { memo, useEffect, useMemo, useRef, type CSSProperties } from "react";
 import { stepState, type FeedNode, type PlanNode, type PlanQuest, type StepState } from "../feed/reducer.ts";
 import { STEP_MARK, STEP_SAYS, stepPill } from "../feed/steps.ts";
-import { cClass, cx, leadName } from "../format.ts";
-import { w } from "../words.ts";
+import { cClass, cx, leadName } from "../utils/format.ts";
+import { w } from "../utils/words.ts";
 import { layoutOf, PAD, STEP_H, STEP_W } from "./layout.ts";
 
 // A plan in the feed: the run it belongs to (and the conversation that run is in, if any), and the
@@ -42,7 +42,7 @@ export const statesOf = (plan: PlanNode) => plan.steps.map((s) => stepState(s, p
 // A step, said aloud: "Step 4, not started: I read the diffs. Waits for steps 2 and 3."
 export const stepSays = (n: number, state: StepState, text: string, after: number[]) =>
   `Step ${n}, ${STEP_SAYS[state].toLowerCase()}: ${text.replace(/\.$/, "")}.${after.length ? ` Waits for step${after.length > 1 ? "s" : ""} ${listed(after)}.` : ""}`;
-// The whole map's tree. BOUGH: how far left of a plan's ground the trunk's middle is (styles.css
+// The whole map's tree. BOUGH: how far left of a plan's ground the trunk's middle is (styles/trail.css
 // leaves that much room). RISE: how far below its first step a bough leaves the trunk.
 export const BOUGH = 32, RISE = 44;
 const girth = (col: number) => Math.max(2, 4.5 - col * 0.75); // a line's width, by the column it leaves

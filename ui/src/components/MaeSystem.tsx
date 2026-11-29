@@ -16,7 +16,7 @@
 // them. With nobody (`crew` empty: outside a project there is no crew until you call one in) the
 // lines are empty and the sun just sends a ring out now and then.
 //
-// It's drawn as SVG. The stylesheet (.mae-system in styles.css) does all the moving, sets its size
+// It's drawn as SVG. The stylesheet (.mae-system in styles/decorations.css) does all the moving, sets its size
 // and its colours for each theme, and stops it for anyone who has asked their system for less
 // motion (the planets then rest where they start). The only script is whose turn it is.
 // Point at a line and it turns the sun's amber: each has a wider, unseen line over it to catch the pointer.
@@ -27,8 +27,8 @@
 // Decoration: the words beside it say what the page is.
 
 import { useEffect, useMemo, useRef, useState, type PointerEvent, type ReactNode } from "react";
-import { cClass } from "../format.ts";
-import { motionOK } from "../motion.tsx";
+import { cClass } from "../utils/format.ts";
+import { motionOK } from "../utils/motion.ts";
 
 export type Orbiter = { id: string; name: string; emoji?: string };
 

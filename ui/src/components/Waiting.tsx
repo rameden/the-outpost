@@ -7,12 +7,12 @@
 // request you queued an hour ago isn't forgotten: how many there are, and the way to the Inbox.
 
 import { useState } from "react";
-import { api, errorText } from "../api.ts";
-import { plural } from "../format.ts";
-import type { CampState } from "../types.ts";
+import { api, errorText } from "../services/api.service.ts";
+import { plural } from "../utils/format.ts";
+import type { CampState } from "../types/camp.ts";
 import { Icon } from "./bits.tsx";
-import { heldNote, RESTARTED } from "../held.ts";
-import { w } from "../words.ts";
+import { heldNote, RESTARTED } from "../utils/held.ts";
+import { w } from "../utils/words.ts";
 import { queueBehind } from "./StatusStack.tsx";
 
 export const chainedOf = (S: CampState) => (S.queued ?? []).filter((q) => q.after);

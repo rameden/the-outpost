@@ -4,13 +4,13 @@
 // own numbers and keys in it.
 //
 // It's the only part of the overlay that takes the mouse: the sky above the page lets every
-// click through (styles.css).
+// click through (styles/barnstorm.css).
 //
 // Paused, the bar goes too (the page is yours again, all of it), and a small pill in the
 // corner is all that's left: what was paused, and the way back into it.
 
-import { useEffect, useRef, type ReactNode } from "react";
-import { cx } from "../format.ts";
+import type { ReactNode } from "react";
+import { cx } from "../utils/format.ts";
 
 // wreck: fly over the page and shoot it to bits (Barnstorm.tsx). sortie: a top-down shooter over
 // the same page, against waves of enemy aircraft (Sortie.tsx).
@@ -23,14 +23,6 @@ export const MODES: { id: Mode; name: string; says: string }[] = [
 // What either game is handed: whether it's paused, and how to ask to be paused, resumed,
 // landed, or swapped for the other game.
 export type GameProps = { paused: boolean; onPause: () => void; onResume: () => void; onClose: () => void; onMode: (m: Mode) => void };
-
-// How a game is made pausable: its own loop fills in the two things to do (stop where it is;
-// carry on), and they're called whenever `paused` changes.
-export function usePause(paused: boolean) {
-  const ctl = useRef({ pause() {}, resume() {} });
-  useEffect(() => { if (paused) ctl.current.pause(); else ctl.current.resume(); }, [paused]);
-  return ctl;
-}
 
 export type Stat = { label: string; value: ReactNode; title?: string };
 export type KeyHint = [keys: string, does: string];

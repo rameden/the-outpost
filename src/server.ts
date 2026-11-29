@@ -795,7 +795,7 @@ async function agentDetail(id: CrewId) {
   };
 }
 
-// What /api/agent and /api/state send. The page imports these types (ui/src/types.ts), so it is
+// What /api/agent and /api/state send. The page imports these types (ui/src/types/camp.ts), so it is
 // checked against what the server really returns.
 export type AgentDetail = Awaited<ReturnType<typeof agentDetail>>;
 

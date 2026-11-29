@@ -4,7 +4,7 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { createFeedStore } from "../feed/store.ts";
 import { Header } from "../components/Header.tsx";
-import type { CampState } from "../types.ts";
+import type { CampState } from "../types/camp.ts";
 import { Barnstorm, useKonami } from "./Barnstorm.tsx";
 import { KONAMI } from "./flight.ts";
 import { EDGE, GONE, HIGHLIGHT, Wreckage } from "./targets.ts";

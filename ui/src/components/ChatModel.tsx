@@ -7,15 +7,15 @@
 // If you @ someone, it's the model they answer on for that conversation. Crew the Quartermaster
 // sends out on quests keep the models they're set to.
 
-import type { CampState } from "../types.ts";
+import type { CampState } from "../types/camp.ts";
 import { Icon } from "./bits.tsx";
-import { useModelList } from "./ModelPicker.tsx";
+import { useModelList } from "../hooks/useModelList.ts";
 import { ModelSelect } from "./ModelSelect.tsx";
-import { friendlyModel } from "./modelNames.ts";
-import { autoName, isAuto } from "../format.ts";
-import { inWindow, usePopover } from "./usePopover.ts";
+import { friendlyModel } from "../utils/modelNames.ts";
+import { autoName, isAuto } from "../utils/format.ts";
+import { inWindow, usePopover } from "../hooks/usePopover.ts";
 
-import { w, a as an } from "../words.ts";
+import { w, a as an } from "../utils/words.ts";
 // picked: what you've chosen for the next message (undefined: nothing yet; null: back to their own).
 // standing: what the conversation already runs on, if you picked one before.
 export function ChatModel({ S, picked, standing, onPick }: {

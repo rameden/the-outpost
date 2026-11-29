@@ -4,11 +4,11 @@ import { act, cleanup, fireEvent, render, screen, within } from "@testing-librar
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { createFeedStore } from "../feed/store.ts";
 import { Usage } from "../panels/Usage.tsx";
-import type { CampEvent, CampState } from "../types.ts";
-import { hear } from "../bus.ts";
+import type { CampEvent, CampState } from "../types/camp.ts";
+import { hear } from "../services/bus.service.ts";
 import { ConfirmHost } from "./Confirm.tsx";
 import { Header } from "./Header.tsx";
-import { readAloud } from "../readaloud.ts";
+import { readAloud } from "../services/readaloud.service.ts";
 
 const posts: { path: string; body: unknown }[] = [];
 beforeEach(() => {

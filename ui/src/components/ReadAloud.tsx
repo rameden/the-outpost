@@ -1,11 +1,9 @@
-import { createContext, useContext, useId, useSyncExternalStore } from "react";
-import { SPEEDS, onReading, player, readAloud, reading, spoken } from "../readaloud.ts";
+import { useContext, useId } from "react";
+import { VoiceOn } from "../context/VoiceOn.tsx";
+import { useReading } from "../hooks/useReading.ts";
+import { SPEEDS, player, readAloud, spoken } from "../services/readaloud.service.ts";
 import { Icon } from "./bits.tsx";
 
-// Whether a voice is connected (Settings, Voice). Without one there's nothing to read with, so the
-// Read aloud buttons stay away. (On by default, for a piece shown on its own.)
-export const VoiceOn = createContext(true);
-export const useReading = () => useSyncExternalStore(onReading, reading);
 
 // A button that reads some text aloud in your ElevenLabs voice. The reading itself is run from the
 // player (below), which stays in the top bar wherever you go; this button turns into Stop while its own text

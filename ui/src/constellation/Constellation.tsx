@@ -20,19 +20,19 @@
 // screen it's a dialog (Tab stays inside it); Esc steps back, then leaves full screen for the tab.
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKey, type PointerEvent as ReactPointer } from "react";
 import { createPortal } from "react-dom";
-import { api, errorText } from "../api.ts";
+import { api, errorText } from "../services/api.service.ts";
 import { Icon } from "../components/bits.tsx";
 import { Dialog } from "../components/Dialog.tsx";
 import { contour, MARKS } from "../components/MaeSystem.tsx";
-import { crewNow, cx, date, plural } from "../format.ts";
-import type { GraphNode, GraphRun, MemoryGraph } from "../types.ts";
+import { crewNow, cx, date, plural } from "../utils/format.ts";
+import type { GraphNode, GraphRun, MemoryGraph } from "../types/camp.ts";
 import { PLANET_R, STARS, wrap } from "../orbit/scene.ts";
 import { layout } from "./layout.ts";
 import { LinePanel, type Merge } from "./LinePanel.tsx";
 import { RunsPanel } from "./RunsPanel.tsx";
 import { Synapse, type End } from "./Synapse.tsx";
 
-import { w } from "../words.ts";
+import { w } from "../utils/words.ts";
 const BUILT_IN = ["quartermaster", "scout", "scribe", "artificer", "warden", "wizard"];
 // The class that colours a place's stars. A crew member's is theirs, found by their id (never by
 // the name they're shown under); a project's notes and the note about you have their own.

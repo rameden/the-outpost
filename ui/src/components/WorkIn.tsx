@@ -4,13 +4,13 @@
 // linked checkout (the default), a new worktree and branch (editable links only), or a
 // worktree that already exists. A follow-up keeps working where its conversation was.
 
-import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
-import { api, errorText } from "../api.ts";
-import type { RepoInfo } from "../types.ts";
-import { cx } from "../format.ts";
+import { useEffect, useRef, useState, type FormEvent } from "react";
+import { errorText } from "../services/api.service.ts";
+import type { RepoInfo } from "../types/camp.ts";
+import { cx } from "../utils/format.ts";
 import { Icon } from "./bits.tsx";
 
-import { w } from "../words.ts";
+import { w } from "../utils/words.ts";
 // link → "new" | "new:<branch>" (a new worktree on a branch by that name) | a worktree's path
 // | "none" (leave the folder out of this conversation altogether) | "use" (outside a project: bring
 // the folder in, in its linked checkout).
@@ -45,21 +45,6 @@ export function chosenWorkspaces(choice: WorkChoice) {
   const out: Record<string, { mode: "new"; branch?: string } | { mode: "existing"; path: string }> = {};
   for (const [link, v] of Object.entries(choice)) if (v !== LEFT_OUT && v !== USED) out[link] = isNewWork(v) ? { mode: "new", ...(branchOf(v) ? { branch: branchOf(v) } : {}) } : { mode: "existing", path: v };
   return Object.keys(out).length ? out : undefined;
-}
-
-// The linked repositories, reloaded when `reloadKey` changes (links added or removed, a send).
-export function useRepos(reloadKey: unknown) {
-  const [repos, setRepos] = useState<RepoInfo[]>([]);
-  const load = useCallback(async () => {
-    try { setRepos((await api<{ repos: RepoInfo[] }>("/api/repos")).repos); } catch { setRepos([]); }
-  }, []);
-  useEffect(() => { void load(); }, [load, reloadKey]);
-  // Switch your checkout of a linked repository to a branch (or a new one), then look again.
-  const switchBranch = useCallback(async (link: string, name: string, create: boolean) => {
-    const r = await api<{ repos: RepoInfo[] }>("/api/repo/branch", { link, name, create });
-    setRepos(r.repos);
-  }, []);
-  return { repos, reload: load, switchBranch };
 }
 
 // What the next request will work on in this repository: "" is the linked checkout, "new" a

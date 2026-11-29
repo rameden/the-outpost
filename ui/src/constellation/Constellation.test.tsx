@@ -6,7 +6,7 @@ import { useState } from "react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { ConfirmHost } from "../components/Confirm.tsx";
 import { Opener, expectTabWraps } from "../components/modalkit.tsx";
-import type { GraphNode, MemoryGraph, Why } from "../types.ts";
+import type { GraphNode, MemoryGraph, Why } from "../types/camp.ts";
 import { Constellation, labelAngle, placeClass, placeSays } from "./Constellation.tsx";
 import { BULB, CLEFT, fibre } from "./Synapse.tsx";
 

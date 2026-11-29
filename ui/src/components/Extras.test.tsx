@@ -2,7 +2,7 @@
 // packaged skill, and the switch that lets the camp write back to Jira.
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import type { CampState } from "../types.ts";
+import type { CampState } from "../types/camp.ts";
 import { SkillEditor } from "../settings/SkillEditor.tsx";
 import { SkillImport } from "../settings/SkillImport.tsx";
 import { ChronicleSection, plainTerms } from "./Chronicle.tsx";

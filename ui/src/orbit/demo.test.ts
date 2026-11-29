@@ -1,7 +1,7 @@
 // The demo's pretend camp: a feed of its own, played one expedition after another, each in stages.
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { setCrewColors } from "../format.ts";
-import { setWords } from "../words.ts";
+import { setCrewColors } from "../utils/format.ts";
+import { setWords } from "../utils/words.ts";
 import { PACKS } from "../../../src/packs.ts";
 import { runningCount } from "../feed/reducer.ts";
 import { createFeedStore } from "../feed/store.ts";

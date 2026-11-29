@@ -6,9 +6,9 @@
 //
 // It's built from the same record the page reads a conversation back from (/api/conversation).
 
-import { api } from "../api.ts";
-import { date, handlesNow, nameNow } from "../format.ts";
-import type { CampEvent } from "../types.ts";
+import { api } from "../services/api.service.ts";
+import { date, handlesNow, nameNow } from "../utils/format.ts";
+import type { CampEvent } from "../types/camp.ts";
 import { cardsFrom } from "./conversation.ts";
 import type { ExpNode, FeedNode } from "./reducer.ts";
 

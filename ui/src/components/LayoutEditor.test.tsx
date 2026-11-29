@@ -3,7 +3,7 @@
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { useState } from "react";
 import { afterEach, expect, test, vi } from "vitest";
-import { defaultLayout, zoneOf, zonesOf, type Item, type Layout } from "../layout.ts";
+import { defaultLayout, zoneOf, zonesOf, type Item, type Layout } from "../utils/layout.ts";
 import { LayoutEditor } from "./LayoutEditor.tsx";
 import { LayoutFrame, type ZoneState } from "./Zones.tsx";
 

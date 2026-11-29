@@ -8,7 +8,7 @@
 // model, so hearing the same thing again is instant and costs nothing. The oldest are cleared
 // once there are more than CACHE_MAX.
 //
-// The page sends text a part at a time (ui/src/readaloud.ts splits it at sentences), so a long
+// The page sends text a part at a time (ui/src/services/readaloud.service.ts splits it at sentences), so a long
 // read starts after the first short part instead of after the whole thing.
 
 import { createHash } from "node:crypto";

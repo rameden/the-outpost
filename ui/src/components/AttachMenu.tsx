@@ -4,14 +4,14 @@
 // nothing out, or the name of the panel that is.
 
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from "react";
-import type { CampState, Note, RepoInfo, JiraRef } from "../types.ts";
-import { loadNotes, titleOf, useNotes } from "../notes.ts";
+import type { CampState, Note, RepoInfo, JiraRef } from "../types/camp.ts";
+import { loadNotes, titleOf, useNotes } from "../stores/notes.store.ts";
 import { JiraPicker } from "./Jira.tsx";
 import { WorkOptions, outOnReply, workingOn, type WorkChoice } from "./WorkIn.tsx";
 import { Icon as LineIcon } from "./bits.tsx";
 
-import { w, a as an } from "../words.ts";
-import { handleOf } from "../format.ts";
+import { w, a as an } from "../utils/words.ts";
+import { handleOf } from "../utils/format.ts";
 export type MenuView = "main" | "crew" | "work" | "url" | "jira" | "notes";
 type Fly = Exclude<MenuView, "main">;
 
@@ -112,7 +112,7 @@ export function AttachMenu({ S, view, setView, repos, work, workLocked, workOpti
     setUrl("");
   }
 
-  // Your notes (notes.ts), read when their panel is first opened.
+  // Your notes (notes.store.ts), read when their panel is first opened.
   const noted = useNotes();
   useEffect(() => { if (view === "notes" && !noted.loaded) void loadNotes(); }, [view, noted.loaded]);
   const notes = noted.notes.filter((n) => n.text.trim());

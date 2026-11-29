@@ -22,12 +22,13 @@
 // every aircraft where it was) and nothing moves until you resume.
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { storeGet, storeSet } from "../api.ts";
-import { cx, shortDate } from "../format.ts";
-import { EggBar, PausedPill, usePause, type GameProps } from "./Bar.tsx";
+import { storeGet, storeSet } from "../services/api.service.ts";
+import { cx, shortDate } from "../utils/format.ts";
+import { EggBar, PausedPill, type GameProps } from "./Bar.tsx";
+import { usePause } from "./hooks/usePause.ts";
 import { PAINT, PIXEL, SPRITE, UP, scoreText } from "./flight.ts";
 import { bareOf, quiet, skinFor } from "./skins.ts";
-import { packNow } from "../themes.ts";
+import { packNow } from "../stores/themes.store.ts";
 import {
   CABLE, CHASE_WARN, ENEMY, FLAK_FUSE, FLAK_RADIUS, INTRO, LEVELS, LEVEL_ORDER, LOOP_LASTS, PERKS, SHIPS, TWISTS,
   chainTimes, dailySeed, liningUp, loopPose, newGame, shielded, step, wingAt,
@@ -38,7 +39,7 @@ const BEST = "camp-sortie-best";
 const LEVEL = "camp-sortie-level"; // the level last chosen
 const dailyBest = (day: number, level: Level) => `camp-sortie-daily-${day}-${level}`; // (a best for each day's run, at each level)
 const storedLevel = (): Level => { const it = storeGet(LEVEL); return it === "easy" || it === "hard" ? it : "normal"; };
-const BAR = 34; // the bar's height (styles.css): the sky stops above it
+const BAR = 34; // the bar's height (styles/barnstorm.css): the sky stops above it
 const FLY: Record<string, [number, number]> = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
 const FIRE = " ", LOOP = "x", PAUSE = "p", DAILY = "d", PICKS = ["1", "2", "3"];
 

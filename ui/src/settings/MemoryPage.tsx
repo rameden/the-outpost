@@ -7,13 +7,13 @@
 // a way to forget one line, and a way to ask for a tidy.
 
 import { useEffect, useState } from "react";
-import { api, errorText } from "../api.ts";
-import { say } from "../bus.ts";
-import { cClass, cx, dayOrText } from "../format.ts";
-import type { CampState, MemoryLine, MemoryPlace, Proposal } from "../types.ts";
+import { api, errorText } from "../services/api.service.ts";
+import { say } from "../services/bus.service.ts";
+import { cClass, cx, dayOrText } from "../utils/format.ts";
+import type { CampState, MemoryLine, MemoryPlace, Proposal } from "../types/camp.ts";
 import { complain } from "../components/StatusLine.tsx";
 
-import { w } from "../words.ts";
+import { w } from "../utils/words.ts";
 const HOW: Record<string, string> = { get remember() { return `the ${w("crew")} noted it`; }, feedback: "your feedback", suggestion: "a suggestion you approved", you: "you", tidy: "a shorter version you approved" };
 const linesOf = (text: string) => text.split("\n").map((l) => l.trim()).filter((l) => l.startsWith("-")).map((l) => l.replace(/^-\s*/, ""));
 

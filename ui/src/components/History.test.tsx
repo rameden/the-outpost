@@ -5,11 +5,11 @@ import { Profiler } from "react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { cardsFor, cardsFrom, latestLiveRun, homeProject, parseView, type View } from "../feed/conversation.ts";
 import { createFeedStore } from "../feed/store.ts";
-import type { CampEvent, CampState, History as HistoryData } from "../types.ts";
+import type { CampEvent, CampState, History as HistoryData } from "../types/camp.ts";
 import { History, HistoryRail } from "./History.tsx";
 import { ProjectDialog } from "./ProjectDialog.tsx";
 import { ProjectPage } from "./Projects.tsx";
-import { setCrewColors } from "../format.ts";
+import { setCrewColors } from "../utils/format.ts";
 
 const conv = (id: string, title: string, project: string, more: object = {}) =>
   ({ id, title, project, created: "2026-11-10T09:00:00Z", updated: "2026-11-10T09:05:00Z", agent: "quartermaster", direct: false, expeditions: [id], status: "done", ...more });

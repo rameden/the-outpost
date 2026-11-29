@@ -3,7 +3,7 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
 import { createFeedStore } from "../feed/store.ts";
-import type { CampState } from "../types.ts";
+import type { CampState } from "../types/camp.ts";
 import { Header } from "./Header.tsx";
 
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });

@@ -2,7 +2,7 @@
 // shortcuts" in the palette. Drawn from shortcuts.ts, the list the key handlers use.
 
 import { Dialog } from "./Dialog.tsx";
-import { SHORTCUTS, onMac, type ShortcutGroup } from "../shortcuts.ts";
+import { SHORTCUTS, onMac, type ShortcutGroup } from "../config/shortcuts.ts";
 
 const GROUPS: ShortcutGroup[] = ["Anywhere", "In the message box"];
 

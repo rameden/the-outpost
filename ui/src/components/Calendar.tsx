@@ -4,11 +4,11 @@
 // watches for the link to land.
 
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { api, errorText } from "../api.ts";
-import type { CampState } from "../types.ts";
+import { api, errorText } from "../services/api.service.ts";
+import type { CampState } from "../types/camp.ts";
 import { Icon } from "./bits.tsx";
 import { ask } from "./Confirm.tsx";
-import { w as word } from "../words.ts";
+import { w as word } from "../utils/words.ts";
 
 const WAIT_MS = 10 * 60_000; // as long as the camp keeps a sign-in open
 
