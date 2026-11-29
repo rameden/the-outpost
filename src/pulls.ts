@@ -10,7 +10,7 @@ import { readJsonFile, writeJsonAtomic } from "./atomic.js";
 import type { Workspace } from "./context.js";
 import { history, titleOf } from "./conversations.js";
 import { emit } from "./events.js";
-import { checkFailed, checkPending, gh } from "./github.js";
+import { checkFailed, checkPending, gh, githubIdentity, type GithubIdentity } from "./github.js";
 import { handEdits, handEditsSection, notesAfterEdits } from "./handedits.js";
 import { jiraConnected, ticketDetail } from "./jira.js";
 import { pullMerged } from "./jiramoments.js";
@@ -52,7 +52,9 @@ async function ghIn(dir: string, args: string[]): Promise<string> {
 // ---------- A description from the record ----------
 // handEdits: the files you changed yourself after the crew's last run there (handedits.ts), and
 // whether the run's notes were rewritten to match them.
-export type PrDraft = { title: string; body: string; branch: string; existing: { number: number; url: string } | null; handEdits?: { files: number; rewritten: boolean } };
+// as: the GitHub account this outpost will push and open it as (github.ts), and why it can't when
+// that account is signed out. Left out when gh isn't there to ask.
+export type PrDraft = { title: string; body: string; branch: string; existing: { number: number; url: string } | null; handEdits?: { files: number; rewritten: boolean }; as?: GithubIdentity };
 const MAX_FILES = 40;
 
 // The checks the camp ran for this folder after the last change, as they ended ("✓ npm test").
@@ -121,7 +123,8 @@ export async function draftPullRequest(w: Where, opts: { expedition?: string; ba
     const pr = JSON.parse(await ghIn(dir, ["pr", "view", "--json", "number,url,state"]));
     if (pr?.state === "OPEN") existing = { number: pr.number, url: pr.url };
   } catch { /* no pull request yet, or no gh: it's a new one */ }
-  return { title, body: parts.join("\n\n") + "\n", branch, existing, ...(byHand.files.length ? { handEdits: { files: byHand.files.length, rewritten } } : {}) };
+  const as = await githubIdentity().catch(() => null);
+  return { title, body: parts.join("\n\n") + "\n", branch, existing, ...(byHand.files.length ? { handEdits: { files: byHand.files.length, rewritten } } : {}), ...(as ? { as } : {}) };
 }
 
 // Change the title and description of the pull request this branch already has.
