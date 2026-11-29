@@ -33,6 +33,7 @@ import { dayOf, flat, jsonIn, median, SAFE_ID, WEEK, weekSpan } from "./helpers.
 import { say, w } from "./words.js";
 import { weekRange } from "./dates.js";
 import { oneLine, plural } from "./utils/text.js";
+import { dollars as money } from "./utils/money.js";
 
 // ========== The weekly chronicle (was chronicle.ts) ==========
 // The weekly chronicle: what happened in a project over one week, written up from the camp's
@@ -624,7 +625,6 @@ const MAX_POINTS = 5;        // things that went well, and things that could hav
 const DUE_WITHIN = 7 * 86_400_000; // a ticket done longer ago than this isn't debriefed unasked (turning it on doesn't dig up old work)
 const FACTS_MAX = 24_000;    // characters of record handed over: a long ticket keeps its start and its end
 const debriefFile = (key: string) => posix.join(DEBRIEFS_DIR, `${key}.json`);
-const money = (n: number) => `$${n.toFixed(2)}`;
 
 export type Lesson = { where: string; name: string; text: string };
 // runs: every run in its conversations. asks: the ones you typed. quests: crew sent out. cost: what the quests used.
