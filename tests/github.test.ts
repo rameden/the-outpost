@@ -3,7 +3,7 @@
 // changing gh's active account (which your terminal and your other outposts go by).
 // A stand-in gh has two accounts with a token each ("tok-<login>") and writes down which one each
 // command ran as, so your real gh sign-in is never touched.
-import { test as nodeTest } from "node:test";
+import { after, test as nodeTest } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
@@ -33,6 +33,10 @@ const { githubLogin, setGithubLogin } = await import("../src/settings.ts");
 const { childEnv } = await import("../src/sandbox.ts");
 const { addLink } = await import("../src/links.ts");
 const repos = await import("../src/repos.ts");
+const { pullRequestFor } = await import("../src/prtool.ts");
+// The crew's tools bring the terminal's line reader with them: closed at the end, so the run can finish.
+const { rl } = await import("../src/tools.ts");
+after(() => rl.close());
 
 const ACCOUNTS = [{ login: "rameden", active: true, ok: true }, { login: "rameden-melt", active: false, ok: true }];
 const ranAs = () => (existsSync(log) ? readFileSync(log, "utf8").trim().split("\n").filter(Boolean) : []);
@@ -217,4 +221,26 @@ test("signed out of the chosen account: no push and no pull request, rather than
   assert.equal(await repos.openPullRequest(w, "Another change", "Body."), "https://github.com/acme/web/pull/7");
   assert.equal(onRemote("second-branch"), "Another change");
   assert.deepEqual(ranAs(), ["rameden: pr create --head second-branch --title Another change --body Body."]);
+});
+
+// The crew's own pull_request tool (prtool.ts) reads through the same gh. With your personal
+// account active, a repository only the work account can see used to come back "Could not resolve
+// to a Repository"; now the outpost's account does the asking.
+test("the crew's pull_request tool reads as the outpost's account, and says why when it's signed out", async () => {
+  fresh();
+  const read = pullRequestFor("warden").run!;
+  const where = `links/${link.name}`;
+  await switchGithub("rameden-melt");
+  rmSync(log, { force: true });
+  await read({ action: "view", pr: "42", in: where });
+  await read({ action: "diff", pr: "42", in: where });
+  assert.equal(ranAs().length, 2);
+  assert.ok(ranAs().every((l) => /^rameden-melt: pr (view|diff) 42\b/.test(l)), ranAs().join("\n"));
+  // Signed out: the tool's answer is the reason, gh isn't started, and no token is in the answer.
+  rmSync(log, { force: true });
+  process.env.FAKE_GH_ACCOUNTS = "rameden";
+  const said = String(await read({ action: "view", pr: "42", in: where }));
+  assert.match(said, /rameden-melt is this outpost's GitHub account, but gh is no longer signed in to it/);
+  assert.ok(!said.includes("tok-"));
+  assert.deepEqual(ranAs(), [], "nothing was asked as rameden");
 });
