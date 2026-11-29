@@ -137,7 +137,7 @@ test("an approval card answers with its id and closes when the camp confirms", a
   send(store, { type: "ask", id: "ask-1", kind: "shell", title: "🖥️ Run a shell command", body: "npm test", expeditionId: "exp-a" });
   const a = within(card("Research memory"));
   expect(a.getByText("npm test")).toBeTruthy();
-  expect(a.getByRole("button", { name: "Always allow this command" })).toBeTruthy();
+  expect(a.getByRole("button", { name: "Always allow this exact command" })).toBeTruthy();
   await act(async () => { fireEvent.click(a.getByRole("button", { name: "Run command" })); });
   expect(posts).toEqual([{ path: "/api/answer", body: { id: "ask-1", answer: "y" } }]);
 
@@ -147,6 +147,39 @@ test("an approval card answers with its id and closes when the camp confirms", a
   expect(a.getByText("1 approved")).toBeTruthy();
   fireEvent.click(a.getByRole("button", { name: /Approvals/ }));
   expect(a.getByText("✓ Command allowed")).toBeTruthy();
+});
+
+test("a command's card offers a pattern you can change before it's kept, or the exact command", async () => {
+  const store = twoExpeditions();
+  send(store, { type: "ask", id: "ask-2", kind: "shell", title: "🖥️ Run a shell command", body: "cd /repo && TZ=UTC pnpm exec jest a.test.ts 2>&1 | tail -30", like: "pnpm exec jest *", expeditionId: "exp-a" });
+  const a = within(card("Research memory"));
+  expect(a.getByRole("button", { name: "Always allow this exact command" })).toBeTruthy();
+  // The pattern is shown first: opening it sends nothing.
+  fireEvent.click(a.getByRole("button", { name: "Always allow commands like this" }));
+  const box = a.getByLabelText("Pattern to always allow") as HTMLInputElement;
+  expect(box.value).toBe("pnpm exec jest *");
+  expect(posts).toEqual([]);
+  // Back out, and nothing was kept; the exact command is still on offer.
+  fireEvent.click(a.getByRole("button", { name: "Back" }));
+  expect(a.getByRole("button", { name: "Always allow this exact command" })).toBeTruthy();
+  expect(posts).toEqual([]);
+  // Narrowed by hand, it's the pattern as you left it that's sent.
+  fireEvent.click(a.getByRole("button", { name: "Always allow commands like this" }));
+  fireEvent.change(a.getByLabelText("Pattern to always allow"), { target: { value: "  pnpm exec jest   src/* " } });
+  await act(async () => { fireEvent.click(a.getByRole("button", { name: "Run, and always allow these" })); });
+  expect(posts).toEqual([{ path: "/api/answer", body: { id: "ask-2", answer: "like:pnpm exec jest src/*" } }]);
+
+  send(store, { type: "answered", id: "ask-2", answer: "like:pnpm exec jest src/*" });
+  fireEvent.click(a.getByRole("button", { name: /Approvals/ }));
+  expect(a.getByText("✓ Allowed, and won't ask again for commands like pnpm exec jest src/*")).toBeTruthy();
+});
+
+test("a command with no safe pattern to offer (or an emptied one) only offers the exact command", async () => {
+  const store = twoExpeditions();
+  send(store, { type: "ask", id: "ask-3", kind: "shell", title: "🖥️ Run a shell command", body: "git push origin main", expeditionId: "exp-a" });
+  const a = within(card("Research memory"));
+  expect(a.queryByRole("button", { name: "Always allow commands like this" })).toBeNull();
+  expect(a.getByRole("button", { name: "Always allow this exact command" })).toBeTruthy();
 });
 
 test("condensed (the default) folds tool calls into one line that opens to every call; detailed shows them all", () => {
@@ -573,4 +606,95 @@ test("a run cut off by a restart says so in the pack's words, from the token or 
     expect(screen.getAllByText("The ship was restarted while this was running.")).toHaveLength(2);
     expect(screen.queryByText(/The camp was restarted/)).toBeNull();
   } finally { setWords(undefined); }
+});
+
+test("Copy under a finished answer copies the answer's Markdown source", async () => {
+  const written: string[] = [];
+  vi.stubGlobal("navigator", { ...navigator, clipboard: { writeText: async (t: string) => { written.push(t); } } });
+  const store = createFeedStore();
+  render(<Feed store={store} onReply={() => {}} onExample={() => {}} />);
+  const text = "Run `git rebase main`, then **force-push**:\n\n```bash\ngit push -f\n```";
+  send(store,
+    { type: "expedition_start", id: "c1", task: "How do I rebase?", source: "user" },
+    { type: "text", ...qm, text, expeditionId: "c1" },
+  );
+  expect(within(card("How do I rebase?")).queryByRole("button", { name: "Copy" })).toBeNull(); // not while it's still being written
+  send(store, { type: "expedition_end", id: "c1", status: "done", text: "done" });
+  await act(async () => { fireEvent.click(within(card("How do I rebase?")).getByRole("button", { name: "Copy" })); });
+  expect(written).toEqual([text]);
+  expect(within(card("How do I rebase?")).getByRole("button", { name: "Copied" })).toBeTruthy();
+  act(() => { vi.advanceTimersByTime(1600); });
+  expect(within(card("How do I rebase?")).getByRole("button", { name: "Copy" })).toBeTruthy();
+});
+
+// jsdom lays nothing out: the feed is given a height, a content height and a scroll position by hand.
+function scrollable(el: HTMLElement) {
+  let top = 0;
+  const scrolls: ScrollToOptions[] = [];
+  Object.defineProperty(el, "scrollHeight", { configurable: true, get: () => 2000 });
+  Object.defineProperty(el, "clientHeight", { configurable: true, get: () => 500 });
+  Object.defineProperty(el, "scrollTop", { configurable: true, get: () => top, set: (v: number) => { top = Math.min(v, 1500); } });
+  el.scrollTo = ((o: ScrollToOptions) => { scrolls.push(o); top = Math.min(o.top ?? 0, 1500); }) as typeof el.scrollTo;
+  const scrollTo = (v: number) => act(() => { top = v; el.dispatchEvent(new Event("scroll")); });
+  return { scrolls, scrollTo, top: () => top };
+}
+
+test("scrolled up, Jump to latest appears, says when something new came in, and takes you back to following the end", () => {
+  const store = createFeedStore();
+  const { container } = render(<Feed store={store} onReply={() => {}} onExample={() => {}} />);
+  send(store, { type: "expedition_start", id: "j1", task: "Write the notes", source: "user" }, { type: "text", ...qm, text: "First part.", expeditionId: "j1" });
+  const feed = container.querySelector<HTMLElement>(".feed")!;
+  const box = scrollable(feed);
+  box.scrollTo(1500);
+  expect(screen.queryByRole("button", { name: /Jump to latest|New messages/ })).toBeNull(); // at the end: nothing to jump to
+
+  box.scrollTo(400); // up, to read
+  expect(screen.getByRole("button", { name: "Jump to latest" })).toBeTruthy();
+  send(store, { type: "text", ...qm, text: "Second part.", expeditionId: "j1" });
+  expect(box.top()).toBe(400); // it doesn't pull you down while you read
+  const jump = screen.getByRole("button", { name: "New messages" });
+  expect(jump.querySelector(".dot.live")).toBeTruthy();
+
+  fireEvent.click(jump);
+  expect(box.scrolls).toEqual([{ top: 2000, behavior: "auto" }]); // no motion preference to read here: straight there
+  expect(box.top()).toBe(1500);
+  expect(screen.queryByRole("button", { name: /Jump to latest|New messages/ })).toBeNull();
+  feed.scrollTop = 1000; // the layout moves it, not you
+  send(store, { type: "text", ...qm, text: "Third part.", expeditionId: "j1" });
+  expect(box.top()).toBe(1500); // following the end again
+});
+
+test("Jump to latest eases down, unless you've asked for less motion", () => {
+  for (const reduce of [false, true]) {
+    vi.stubGlobal("matchMedia", (q: string) => ({ matches: reduce && q.includes("reduce"), addEventListener() {}, removeEventListener() {} }));
+    const store = createFeedStore();
+    const { container, unmount } = render(<Feed store={store} onReply={() => {}} onExample={() => {}} />);
+    send(store, { type: "expedition_start", id: `m${reduce}`, task: "Long one", source: "user" });
+    const box = scrollable(container.querySelector<HTMLElement>(".feed")!);
+    box.scrollTo(1500);
+    box.scrollTo(200);
+    fireEvent.click(screen.getByRole("button", { name: "Jump to latest" }));
+    expect(box.scrolls[0].behavior).toBe(reduce ? "auto" : "smooth");
+    unmount();
+  }
+});
+
+test("on a narrow screen, where the page scrolls instead of the thread, Jump to latest reads and moves the page", () => {
+  vi.stubGlobal("matchMedia", (q: string) => ({ matches: q.includes("max-width"), addEventListener() {}, removeEventListener() {} }));
+  let y = 0;
+  const moves: ScrollToOptions[] = [];
+  Object.defineProperty(window, "scrollY", { configurable: true, get: () => y });
+  window.scrollBy = ((o: ScrollToOptions) => { moves.push(o); y += o.top ?? 0; }) as typeof window.scrollBy;
+  const store = createFeedStore();
+  const { container } = render(<Feed store={store} onReply={() => {}} onExample={() => {}} />);
+  send(store, { type: "expedition_start", id: "p1", task: "On the phone", source: "user" });
+  const feed = container.querySelector<HTMLElement>(".feed")!;
+  feed.getBoundingClientRect = () => ({ bottom: 2000 - y } as DOMRect); // the thread ends 2000px down the page
+  const pageTo = (v: number) => act(() => { y = v; window.dispatchEvent(new Event("scroll")); });
+  pageTo(2000 - window.innerHeight);
+  expect(screen.queryByRole("button", { name: "Jump to latest" })).toBeNull();
+  pageTo(300);
+  fireEvent.click(screen.getByRole("button", { name: "Jump to latest" }));
+  expect(moves).toEqual([{ top: 1700 - window.innerHeight, behavior: "smooth" }]);
+  expect(screen.queryByRole("button", { name: "Jump to latest" })).toBeNull();
 });

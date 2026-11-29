@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from "vitest";
-import { render } from "@testing-library/react";
+import { act, fireEvent, render } from "@testing-library/react";
 import { Markdown } from "./markdown.tsx";
 
 const md = (text: string) => render(<Markdown text={text} />).container.querySelector(".md")!;
@@ -59,7 +59,7 @@ describe("lists", () => {
 
   it("shows a code block set in under an item as code, even when its lines aren't set in", () => {
     const el = md("- `git verify-commit HEAD` (exit 0):\n  ```\ngpg: Good signature\n  ```\n- next");
-    expect(el.querySelector("li > pre > code")?.textContent).toBe("gpg: Good signature");
+    expect(el.querySelector("li > .code-block > pre > code")?.textContent).toBe("gpg: Good signature");
     expect(el.textContent).not.toContain("```");
     expect(el.querySelectorAll(":scope > ul > li")).toHaveLength(2);
   });
@@ -125,5 +125,44 @@ describe("tables", () => {
     const el = md("| a | b |\n|---|---|\n| 1 | 2 |\nAfter the table.");
     expect(rows(el)).toEqual(["1 / 2"]);
     expect(el.querySelector(":scope > p")?.textContent).toBe("After the table.");
+  });
+});
+
+describe("code typed straight after a fence", () => {
+  it("keeps the text on the fence's own line as the block's first line", () => {
+    const el = md("How could this be a game?\n```an Operations tool could be about a rebel cell\nand more");
+    expect(el.querySelector("pre code")?.textContent).toBe("an Operations tool could be about a rebel cell\nand more");
+  });
+
+  it("closes the block at a fence that ends the same line", () => {
+    const el = md("```npm run ui```\nthen look");
+    expect(el.querySelector("pre code")?.textContent).toBe("npm run ui");
+    expect(el.querySelector("p")?.textContent).toBe("then look");
+  });
+
+  it("still reads one word after the fence as the language", () => {
+    const el = md("```ts\nconst a = 1;\n```");
+    expect(el.querySelector("pre code")?.textContent).toBe("const a = 1;");
+  });
+});
+
+describe("copying a code block", () => {
+  it("has a labelled button, reachable by Tab, that copies exactly the code and says Copied", async () => {
+    const written: string[] = [];
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: async (t: string) => { written.push(t); } } });
+    const el = md("Run this:\n\n```bash\n$ npm run ui\n  indented line\n```\n\nThen look.");
+    const btn = el.querySelector<HTMLButtonElement>(".code-block > button.code-copy")!;
+    expect(btn.getAttribute("aria-label")).toBe("Copy the code");
+    expect(btn.tabIndex).toBe(0); // a real button: Tab reaches it
+    btn.focus();
+    expect(document.activeElement).toBe(btn);
+    await act(async () => { fireEvent.click(btn); });
+    expect(written).toEqual(["$ npm run ui\n  indented line"]); // what's between the fences: no fence, language or text around it
+    expect(btn.getAttribute("aria-label")).toBe("Copied");
+  });
+
+  it("puts one on every code block, in a list item too", () => {
+    const el = md("```\none\n```\n\n- step\n\n  ```\ntwo\n  ```");
+    expect(el.querySelectorAll("button.code-copy")).toHaveLength(2);
   });
 });

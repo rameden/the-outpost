@@ -5,11 +5,13 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { PrDialog } from "./PrDialog.tsx";
 
 const calls: { url: string; body?: any }[] = [];
+let as: { login: string; problem?: string } | undefined; // the GitHub account the draft says it goes out as
 beforeEach(() => {
   calls.length = 0;
+  as = undefined;
   vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
     calls.push({ url, body: init?.body ? JSON.parse(String(init.body)) : undefined });
-    if (url === "/api/repo/pr/draft") return new Response(JSON.stringify({ title: "Add the Open button", body: "Drafted from the record.", branch: "mp-544", existing: null }));
+    if (url === "/api/repo/pr/draft") return new Response(JSON.stringify({ title: "Add the Open button", body: "Drafted from the record.", branch: "mp-544", existing: null, ...(as ? { as } : {}) }));
     return new Response(JSON.stringify({ url: "https://github.com/acme/web/pull/7" }));
   }));
 });
@@ -60,4 +62,24 @@ test("a click outside closes it only while the draft is as it came: once you've 
   fireEvent.change(title, { target: { value: "Add the Open button" } }); // back to how it came
   fireEvent.click(backdrop);
   expect(onClose).toHaveBeenCalledTimes(2);
+});
+
+test("it says which GitHub account the pull request goes out as: this outpost's", async () => {
+  as = { login: "rameden-melt" };
+  render(<PrDialog w={W} onClose={() => {}} onDone={() => {}} />);
+  await screen.findByLabelText("Title");
+  expect(screen.getByText("rameden-melt").closest(".meta")?.textContent).toContain("opens a pull request with the GitHub CLI as rameden-melt, this outpost's GitHub account.");
+  expect((screen.getByRole("button", { name: "Push and open it" }) as HTMLButtonElement).disabled).toBe(false);
+});
+
+test("that account signed out of gh: it says so, and nothing can be pushed from here", async () => {
+  as = { login: "rameden-melt", problem: "rameden-melt is this outpost's GitHub account, but gh is no longer signed in to it." };
+  render(<PrDialog w={W} onClose={() => {}} onDone={() => {}} />);
+  await screen.findByLabelText("Title");
+  expect(screen.getByRole("alert").textContent).toContain("gh is no longer signed in to it");
+  const push = screen.getByRole("button", { name: "Push and open it" }) as HTMLButtonElement;
+  expect(push.disabled).toBe(true);
+  fireEvent.submit(push.closest("form")!);
+  await new Promise((r) => setTimeout(r, 20));
+  expect(calls.some((c) => c.url === "/api/repo/pr")).toBe(false);
 });

@@ -8,13 +8,13 @@ import { execFileSync } from "node:child_process";
 import { basename, dirname, isAbsolute, relative, resolve, sep } from "node:path";
 import { homedir } from "node:os";
 import { fileURLToPath } from "node:url";
-import { ask } from "./ask.js";
+import { ask, LIKE } from "./ask.js";
 import { currentQuestId, currentSignal, isUnattended } from "./context.js";
 import { emit } from "./events.js";
-import { autoApproval, approvalNow, shellRule } from "./shell.js";
+import { autoApproval, approvalNow, shellRule, proposePattern, patternProblem, patternCovers } from "./shell.js";
 import { reviewCommand, reviewerOn } from "./reviewer.js";
 import { resolveLinked, linkedDisplayPath, SECRET_NAME, inside, isSymlink, realTarget, loadLinks, linkRoot } from "./links.js";
-import { allowShellCommand, selfEditAllowed, shellSettings } from "./settings.js";
+import { allowShellCommand, allowShellPattern, selfEditAllowed, shellSettings } from "./settings.js";
 import { CREW } from "./crew.js";
 import { say, w } from "./words.js";
 import { childEnv, gitSafeEnv, sandboxAvailable, sandboxKind, sandboxed, type SandboxPlan } from "./sandbox.js";
@@ -531,7 +531,13 @@ function shellFor(self: string, was: string): Tool {
       if (rule?.verdict === "deny") return `Not run: the user's rules don't allow commands like this ("${rule.rule}"). Don't try to get around it with another command; find another way or say what you needed.`;
       // Simple, read-only commands (ls, git status…) run without asking; see shell.ts.
       // Commands the user allowed themselves ("Always allow", their allow list) run as approved.
-      const auto = autoApproval(String(command));
+      // A leading "cd <folder>" counts as harmless only where cwd could have named the same folder.
+      // (The same reading of the folder as shellStartDir: the camp, or a folder linked to this conversation.)
+      const cdOk = (to: string) => {
+        const path = to.replace(/^~(?=\/|$)/, homedir());
+        try { shellDir(isAbsolute(path) || dir !== CAMP_ROOT ? resolve(dir, path) : path, self); return true; } catch { return false; }
+      };
+      const auto = autoApproval(String(command), { cdOk });
       if (auto === "yours" || (auto === "builtin" && !sandboxAvailable())) return runShell(String(command), { signal, cwd: dir });
       // The built-in ones are read-only by definition, so where there is a sandbox they run in it
       // with nothing writable: "git diff" in a folder whose git config names a program to run
@@ -566,9 +572,23 @@ function shellFor(self: string, was: string): Tool {
         note = `\n\nReviewer: ${review.reason}`;
       }
       if (rule) note = `\n\nYour rule "${rule.rule}" says to always ask about this.`;
-      const ok = (await ask({ kind: "shell", title: `⚔️  The ${called()} wants to run a shell command:`, body: command + where + note })).toLowerCase();
-      // "always": run it, and stop asking about this exact command.
+      // A pattern to offer with "Always allow commands like this" (none for a command one of your rules asks about, or one too risky to generalise).
+      const like = rule ? null : proposePattern(String(command));
+      // "like:<pattern>": the pattern as the user left it. Kept only if it's one a card may keep and
+      // it covers this command; otherwise the answer counts as a plain yes, and a notice says why.
+      const settle = (answer: string) => {
+        if (!answer.toLowerCase().startsWith(LIKE)) return answer;
+        const pattern = answer.slice(LIKE.length).trim().replace(/\s+/g, " ");
+        const why = rule ? "one of your rules says to always ask about this command" : patternProblem(pattern) ?? (patternCovers(pattern, String(command)) ? null : "it doesn't cover the command it was offered for");
+        if (!why) return LIKE + pattern;
+        emit({ type: "notice", who: called(), emoji: "🛡️", depth: 1, questId: currentQuestId(), text: `Ran it this once. The pattern "${pattern.slice(0, 120)}" wasn't kept: ${why}.` });
+        return "y";
+      };
+      const said = await ask({ kind: "shell", title: `⚔️  The ${called()} wants to run a shell command:`, body: command + where + note, ...(like ? { like } : {}) }, undefined, settle);
+      const ok = said.toLowerCase();
+      // "always": run it, and stop asking about this exact command. "like:": stop asking about commands the pattern covers.
       if (ok === "a" || ok === "always") allowShellCommand(String(command));
+      else if (ok.startsWith(LIKE)) allowShellPattern(said.slice(LIKE.length));
       else if (ok !== "y") return "The user declined to run this command.";
       return runShell(String(command), { signal, cwd: dir });
     },

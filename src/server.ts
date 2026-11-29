@@ -18,7 +18,7 @@ import { readFileSync, existsSync, readdirSync } from "node:fs";
 import { randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import { join, normalize, resolve, sep } from "node:path";
 import { onEvent, attachConsole, emit, continueSeqFrom, type CampEvent } from "./events.js";
-import { setAsker, type Question } from "./ask.js";
+import { setAsker, LIKE, type Question } from "./ask.js";
 import { currentExpeditionId, newSteering, steer, type Steering } from "./context.js";
 import { checked, linkedRepos, prepareWorkspaces, workspaceStatus, commitWorkspace, openPullRequest, pullRequestFeedback, pushWorkspace, removeWorkspace, switchBranch, tryGit } from "./repos.js";
 import { sandboxAvailable, sandboxKind, SANDBOX_NEEDS } from "./sandbox.js";
@@ -1660,7 +1660,8 @@ const server = http.createServer(async (req, res) => {
       }
     }
 
-    // Switch gh's active GitHub account ({ login }, or {} to swap to the other of two).
+    // Choose the GitHub account this outpost works as ({ login }, or {} for the other of two). Kept in
+    // this outpost's settings: gh's own active account, and every other outpost, stay as they are.
     if (url.pathname === "/api/github/switch") {
       try {
         return send(res, 200, await switchGithub(typeof body.login === "string" && body.login ? body.login : undefined));
@@ -2115,6 +2116,8 @@ const server = http.createServer(async (req, res) => {
     if (url.pathname === "/api/answer") {
       const pending = pendingAsks.get(String(body.id));
       if (!pending) return send(res, 404, { error: "That question was already answered" });
+      // A pattern is a new line on the allow-list, and from another machine the rules only get stricter.
+      if (!fromHere(req) && String(body.answer ?? "").trim().toLowerCase().startsWith(LIKE)) return send(res, 403, { error: onlyHere("A pattern is added to the allow-list", "From here you can run the command this once, or decline it.") });
       pendingAsks.delete(String(body.id));
       noteAsked();
       pending.resolve(String(body.answer ?? ""));

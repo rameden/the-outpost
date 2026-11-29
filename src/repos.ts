@@ -12,12 +12,12 @@ import { basename, dirname, join, resolve } from "node:path";
 import { promisify } from "node:util";
 import { findLink, loadLinks, type Link } from "./links.js";
 import type { Workspace } from "./context.js";
-import { checkFailed, gh } from "./github.js";
+import { checkFailed, gh, githubGitEnv } from "./github.js";
 import { w } from "./words.js";
 
 const run = promisify(execFile);
-export async function git(cwd: string, args: string[], timeout = 60_000): Promise<string> {
-  const { stdout } = await run("git", args, { cwd, timeout, maxBuffer: 20_000_000, env: { ...process.env, GIT_TERMINAL_PROMPT: "0" } });
+export async function git(cwd: string, args: string[], timeout = 60_000, env: NodeJS.ProcessEnv = { ...process.env, GIT_TERMINAL_PROMPT: "0" }): Promise<string> {
+  const { stdout } = await run("git", args, { cwd, timeout, maxBuffer: 20_000_000, env });
   return stdout.trim();
 }
 export const tryGit = (cwd: string, args: string[]) => git(cwd, args).catch(() => "");
@@ -126,6 +126,18 @@ export async function commitWorkspace(w: Pick<Workspace, "link" | "path">, messa
   } catch (e) { throw fail(e); }
 }
 
+// The environment a push runs in: as this outpost's GitHub account (github.ts), which is asked
+// for before anything is pushed. If that account is signed out the push is refused here, so it
+// never goes out as another one. (A push to somewhere other than GitHub is refused with it: the
+// outpost can't tell which account your own git would have used.)
+async function pushEnv(): Promise<NodeJS.ProcessEnv> {
+  try { return await githubGitEnv(); }
+  catch (e: any) {
+    if (e?.code === "ENOENT") throw new Error("This outpost pushes as the GitHub account you chose for it, and the GitHub CLI (gh), which holds that sign-in, isn't installed. Nothing was pushed.");
+    throw fail(e);
+  }
+}
+
 // Push new commits to where the branch already goes (its upstream): what you do after
 // answering a pull request's feedback. A branch that was never pushed has nowhere to go yet;
 // opening its pull request is what pushes it the first time.
@@ -133,7 +145,8 @@ export async function pushWorkspace(w: Pick<Workspace, "link" | "path">): Promis
   const dir = await checked(w);
   const upstream = await tryGit(dir, ["rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}"]);
   if (!upstream) throw new Error("This branch hasn't been pushed before. Open its pull request first: that pushes it.");
-  try { await git(dir, ["push"], 300_000); } catch (e) { throw fail(e); }
+  const env = await pushEnv();
+  try { await git(dir, ["push"], 300_000, env); } catch (e) { throw fail(e); }
   return `${await git(dir, ["log", "-1", "--format=%h"])} to ${upstream}`;
 }
 
@@ -142,8 +155,9 @@ export async function openPullRequest(w: Pick<Workspace, "link" | "path">, title
   const dir = await checked(w);
   const branch = await git(dir, ["rev-parse", "--abbrev-ref", "HEAD"]);
   if (await tryGit(dir, ["status", "--porcelain"])) throw new Error("There are uncommitted changes. Commit them first.");
+  const env = await pushEnv();
   try {
-    await git(dir, ["push", "-u", "origin", branch], 300_000);
+    await git(dir, ["push", "-u", "origin", branch], 300_000, env);
     const stdout = await gh(["pr", "create", "--head", branch, "--title", title.trim() || branch, "--body", body], { cwd: dir, timeout: 120_000 });
     return stdout.trim().split("\n").pop() ?? "";
   } catch (e: any) {

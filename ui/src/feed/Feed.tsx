@@ -12,6 +12,8 @@ import { Icon } from "../components/bits.tsx";
 import { ReadAloud } from "../components/ReadAloud.tsx";
 import { MaeSystem } from "../components/MaeSystem.tsx";
 import { Markdown } from "../markdown.tsx";
+import { CopyButton } from "../components/CopyButton.tsx";
+import { motionOK } from "../motion.tsx";
 import { AskCard } from "./AskCard.tsx";
 import { Changes } from "./Changes.tsx";
 import { FileCard } from "./FileCard.tsx";
@@ -356,6 +358,7 @@ export function ExpeditionCard({ exp, onReply }: { exp: ExpNode; onReply: OnRepl
               {answer?.kind === "msg" && answer.text.trim() && (
                 <button type="button" className="icon-btn" aria-label="Note" title="Keep this answer in a note: the one you have open, or a new one" onClick={() => say({ do: "note", text: answer.text })}><Icon name="note" /></button>
               )}
+              {answer?.kind === "msg" && answer.text.trim() && <CopyButton text={answer.text} label="Copy" title="Copy this answer, as Markdown" />}
               {answer?.kind === "msg" && answer.text.trim() && <ReadAloud icon text={answer.text} markdown what={exp.source === "job" ? `Job report · ${exp.job}` : `${nameNow(answer.who)}'s answer`} />}
               {exp.source !== "job" && <ForkButton expId={exp.expId} />}
               {exp.source !== "job" && (
@@ -382,6 +385,15 @@ function inRotation() {
   const crew = crewNow().filter((c) => c.id !== "quartermaster");
   return crew.length ? crew : undefined;
 }
+
+// Narrow (the same width as the stacked layout in styles.css): the page scrolls, and the thread
+// grows to its full height inside it.
+const paged = () => typeof matchMedia === "function" && matchMedia("(max-width: 860px)").matches;
+// How far the thread's last line is below the bottom of what you can see. (On the page, the
+// message box sticks to the window's foot over it: its height, --dock-h, is counted as hidden.)
+const leftBelow = (el: HTMLElement) => paged()
+  ? el.getBoundingClientRect().bottom - window.innerHeight + (parseFloat(getComputedStyle(el).getPropertyValue("--dock-h")) || 0)
+  : el.scrollHeight - el.scrollTop - el.clientHeight;
 
 const EVERYTHING: View = { kind: "all" };
 const NO_PAST: FeedNode[] = [];
@@ -411,27 +423,36 @@ export function Feed({ store, onReply, onExample, view = EVERYTHING, past = NO_P
   const box = useRef<HTMLDivElement>(null);
   // Keep the newest lines in view, unless you've scrolled up to read something.
   const stick = useRef(true);
+  // Scrolled up from the end: a button to jump back, which says so when something new has come in since.
+  const [away, setAway] = useState(false);
+  const [fresh, setFresh] = useState(false);
   useEffect(() => {
     const el = box.current;
     if (!el) return;
     // Scrolling up means you're reading; coming back near the bottom means follow again. A scroll
     // that only moved down (ours, or the layout shifting under it) doesn't change your choice.
-    let last = el.scrollTop;
+    // On a narrow screen the page scrolls, not the thread (styles.css), so it's the page that's read.
+    const top = () => (paged() ? window.scrollY : el.scrollTop);
+    let last = top();
     const onScroll = () => {
-      if (el.scrollHeight - el.scrollTop - el.clientHeight < 140) stick.current = true;
-      else if (el.scrollTop < last - 2) stick.current = false;
-      last = el.scrollTop;
+      if (leftBelow(el) < 140) stick.current = true;
+      else if (top() < last - 2) stick.current = false;
+      last = top();
+      setAway(!stick.current);
+      if (stick.current) setFresh(false);
     };
     el.addEventListener("scroll", onScroll, { passive: true });
+    window.addEventListener("scroll", onScroll, { passive: true });
     // The feed's own box changes height too (the crew row loading in, attachments in the composer).
     const resized = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(() => { if (stick.current) el.scrollTop = el.scrollHeight; });
     resized?.observe(el);
-    return () => { el.removeEventListener("scroll", onScroll); resized?.disconnect(); };
+    return () => { el.removeEventListener("scroll", onScroll); window.removeEventListener("scroll", onScroll); resized?.disconnect(); };
   }, []);
   // Opening another conversation starts at its newest line.
-  useLayoutEffect(() => { stick.current = true; }, [viewKey]);
+  useLayoutEffect(() => { stick.current = true; setAway(false); setFresh(false); }, [viewKey]);
   useLayoutEffect(() => {
     const el = box.current;
+    if (el && !stick.current) setFresh(true); // more came in while you were reading further up
     if (!el || !stick.current) return;
     el.scrollTop = el.scrollHeight;
     // A card that's off-screen is only measured once it comes into view, so a long thread gets
@@ -445,7 +466,21 @@ export function Feed({ store, onReply, onExample, view = EVERYTHING, past = NO_P
     return () => cancelAnimationFrame(next);
   }, [items]);
 
+  // Back to the newest line, following it again from there (eased, unless you've asked for less motion).
+  function jump() {
+    const el = box.current;
+    if (!el) return;
+    stick.current = true;
+    setAway(false);
+    setFresh(false);
+    const behavior: ScrollBehavior = motionOK() ? "smooth" : "auto";
+    if (paged()) window.scrollBy({ top: leftBelow(el), behavior });
+    else if (typeof el.scrollTo === "function") el.scrollTo({ top: el.scrollHeight, behavior });
+    else el.scrollTop = el.scrollHeight;
+  }
+
   return (
+    <>
     <div className="feed" id="feed" aria-live="polite" ref={box}>
       {items.length === 0 && view.kind === "conversation" ? (
         <div className="empty-feed"><div>{waiting ?? "Loading this conversation…"}</div></div>
@@ -461,5 +496,14 @@ export function Feed({ store, onReply, onExample, view = EVERYTHING, past = NO_P
         </div>
       ) : <Detail.Provider value={detail}><StopInBox.Provider value={stopInBox}><Resend.Provider value={resend}><WorksInRepo.Provider value={inRepo}><Nodes nodes={items} onReply={onReply} /></WorksInRepo.Provider></Resend.Provider></StopInBox.Provider></Detail.Provider>}
     </div>
+    {away && items.length > 0 && (
+      <button type="button" className={cx("chip", "jump-latest", fresh && "fresh")} onClick={jump}
+        title={fresh ? "Something new came in: go to the newest message" : "Go to the newest message"}>
+        {fresh && <span className="dot live" aria-hidden="true" />}
+        <span>{fresh ? "New messages" : "Jump to latest"}</span>
+        <Icon name="chevron" />
+      </button>
+    )}
+    </>
   );
 }
