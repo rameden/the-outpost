@@ -22,6 +22,7 @@ import type { askSmall } from "./small.js";
 import { allTurns, shortened, type Turn } from "./threads.js";
 import { advanceTicket } from "./tickets.js";
 import { clip } from "./helpers.js";
+import { plural } from "./utils/text.js";
 
 // ---------- Shared ----------
 // GitHub's review decision on a pull request, as the camp keeps it.
@@ -418,15 +419,14 @@ export const readyToMerge = (p: Pull) => p.state === "OPEN" && !p.draft && p.rev
 // Where it stands, in a few words.
 export function pullSays(p: Pull): string {
   if (p.state !== "OPEN") return p.state.toLowerCase();
-  const n = (count: number, one: string) => `${count} ${one}${count === 1 ? "" : "s"}`;
   // Said on the pull request itself since your last push (a bare "changes requested" is already said above).
   const since = p.said.filter((s) => s.kind === "comment" || (s.kind === "review" && s.text !== NO_SUMMARY)).length;
   const bits = [
     p.conflicts ? "conflicts with its base" : "",
-    p.failing.length ? n(p.failing.length, "failing check") : "",
+    p.failing.length ? plural(p.failing.length, "failing check") : "",
     p.review === "changes" ? "changes requested" : "",
-    p.unresolved ? n(p.unresolved, "open comment thread") : "",
-    since ? n(since, "new comment") : "",
+    p.unresolved ? plural(p.unresolved, "open comment thread") : "",
+    since ? plural(since, "new comment") : "",
     !p.failing.length && p.pending ? "checks running" : "",
   ].filter(Boolean);
   if (bits.length) return bits.join(", ");

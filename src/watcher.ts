@@ -15,6 +15,7 @@
 // as Mae's watcher, and installing Mae's replaces them.
 
 import { existsSync, readFileSync } from "node:fs";
+import { escapeMarkup as xml } from "./utils/text.js";
 import { homedir } from "node:os";
 import { basename, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -44,7 +45,6 @@ export const launchAgentsDir = (env: NodeJS.ProcessEnv = process.env) => env.CAM
 export const plistPath = (label: string, agents = launchAgentsDir()) => join(agents, `${label}.plist`);
 
 export const sh = (s: string) => (/^[\w@%+=:,./-]+$/.test(s) ? s : `'${s.replace(/'/g, `'\\''`)}'`);
-const xml = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
 // What the agent runs, in a login shell (so node and claude are found as in your terminal): the
 // watch, once, in the outpost's folder, with the code and its loader from this checkout, the way

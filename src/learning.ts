@@ -23,6 +23,7 @@ import { emit } from "./events.js";
 import { CREW_IDS } from "./crew.js";
 import { learning } from "./settings.js";
 import type { Tool } from "./tools.js";
+import { oneLine } from "./utils/text.js";
 
 export const REVIEW_LOG = posix.join("camp", "review-log.jsonl");
 export const MAX_REVIEW_TURNS = 4;     // model replies in one review, tool round trips included
@@ -126,7 +127,6 @@ export function withPrompt(snapshot: Message[], prompt: string): Message[] {
 // ---------- What it may do ----------
 export type ReviewOutcome = { memory: string[]; skills: string[]; refused: string[]; read: Set<string> };
 export const emptyOutcome = (): ReviewOutcome => ({ memory: [], skills: [], refused: [], read: new Set() });
-const oneLine = (v: unknown) => String(v ?? "").replace(/\s+/g, " ").trim();
 const refusal = (name: string) =>
   `Refused: ${name} isn't available in a learning review. Only ${REVIEW_TOOLS.join(", ")} are answered here. Do not retry.`;
 

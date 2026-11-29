@@ -25,6 +25,7 @@
 import { existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
 import { dirname } from "node:path";
 import { writeJsonAtomic } from "./atomic.js";
+import { escapeMarkup as esc } from "./utils/text.js";
 import { emit } from "./events.js";
 import { Gateway, fileStore, type Host, type Inbound, type Place, type Rules, type ThreadStore } from "./gateway.js";
 
@@ -124,7 +125,6 @@ export function saveSlack(body: Record<string, unknown>, opts: { here: boolean }
 // ---------- Slack's markup ----------
 // Markdown as Slack shows it: & < > escaped, **bold** as *bold*, [text](url) as <url|text>,
 // headings as bold lines, bullets as •. Code is left as it is (escaped only).
-const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 export function toMrkdwn(md: string): string {
   return md.split(/(```[\s\S]*?(?:```|$))/g).map((part, i) => (i % 2 ? esc(part).replace(/^```[\w+#.-]*\n/, "```\n") : prose(part))).join("");
 }

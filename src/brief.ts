@@ -52,6 +52,7 @@ import { OUTPOST } from "./outpost.js";
 import { namesKey, quietFor, waitsOnOthers } from "./ticketstate.js";
 import { calendarConnected, weekEvents, type WeekEvent } from "./gcal.js";
 import { dateTime } from "./dates.js";
+import { plural } from "./utils/text.js";
 
 export const BRIEFS_DIR = posix.join("camp", "briefs");
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
@@ -183,31 +184,29 @@ export function gatherBrief(o: { now?: Date; pulls: Pulls; tickets: JiraCard[] |
 export function briefText(b: Brief): string {
   const quiet = (l: BriefLine) => { const q = l.kind === "ticket" ? quietFor(l.changed, false, new Date(b.written)) : null; return q ? ` · ${q}` : ""; };
   const list = (lines: BriefLine[]) => lines.map((l) => `- ${l.url ? `[${l.title}](${l.url})` : l.title}: ${l.says}${quiet(l)}`).join("\n");
-  const n = (count: number, one: string) => `${count} ${one}${count === 1 ? "" : "s"}`;
   const parts: string[] = [];
   if (b.needs.length) parts.push(`**Waiting on you (${b.needs.length})**\n${list(b.needs)}`);
   if (b.moving.length) parts.push(`**In motion (${b.moving.length})**\n${list(b.moving)}`);
-  if (b.calendar) parts.push(b.calendar.events.length ? `**Today on your calendar**\n${n(b.calendar.events.length, "event")}${b.calendar.more ? " or more" : ""}: open ${OUTPOST.name} to see them.` : "**Today on your calendar**\nNothing.");
+  if (b.calendar) parts.push(b.calendar.events.length ? `**Today on your calendar**\n${plural(b.calendar.events.length, "event")}${b.calendar.more ? " or more" : ""}: open ${OUTPOST.name} to see them.` : "**Today on your calendar**\nNothing.");
   if (b.tickets.length) parts.push(`**Your tickets (${b.tickets.length})**\n${list(b.tickets)}`);
   if (b.others?.length) parts.push(`**Waiting on others (${b.others.length})**\n${list(b.others)}`);
   if (b.next.length) parts.push(`**Upcoming (${b.next.length})**\n${list(b.next)}`);
   const d = b.done;
   const since = [
-    d.finished.length ? `${n(d.finished.length, "conversation")} had work finish` : "",
-    d.merged.length ? `${n(d.merged.length, "pull request")} merged` : "",
-    d.requests ? `${n(d.requests, "request")}${d.byMae ? ` (${d.byMae} started by ${OUTPOST.name})` : ""}` : "",
+    d.finished.length ? `${plural(d.finished.length, "conversation")} had work finish` : "",
+    d.merged.length ? `${plural(d.merged.length, "pull request")} merged` : "",
+    d.requests ? `${plural(d.requests, "request")}${d.byMae ? ` (${d.byMae} started by ${OUTPOST.name})` : ""}` : "",
   ].filter(Boolean);
   if (since.length) parts.push(`**Since last time**\n${since.join(", ")}.`);
   const say = b.waiting.memory + b.waiting.skills;
   if (b.news?.length) parts.push(`**AI news for Outpost (${b.news.length})**\n${b.news.map((x) => `- [${x.title}](${x.url}): ${[x.says, x.why].filter(Boolean).join(" ")}`).join("\n")}`);
-  if (say) parts.push(`${n(say, "suggestion")} ${say === 1 ? "is" : "are"} waiting for your say.`);
+  if (say) parts.push(`${plural(say, "suggestion")} ${say === 1 ? "is" : "are"} waiting for your say.`);
   if (b.notes.length) parts.push(b.notes.map((x) => `_${x}_`).join("\n"));
   return parts.join("\n\n") || "Nothing is waiting on you, and nothing is in motion."; // (your notes aren't in it: this text leaves the page)
 }
 // A brief in a line, for a notification.
 export function briefLine(b: Brief): string {
-  const n = (count: number, one: string) => `${count} ${one}${count === 1 ? "" : "s"}`;
-  return [b.needs.length ? `${n(b.needs.length, "thing")} waiting on you` : "Nothing waiting on you", b.calendar?.events.length ? `${n(b.calendar.events.length, "event")} today` : "", b.moving.length ? `${b.moving.length} in motion` : "", b.tickets.length ? `${n(b.tickets.length, "ticket")} under way` : "", b.others?.length ? `${b.others.length} waiting on others` : "", b.next.length ? `${b.next.length} upcoming` : ""].filter(Boolean).join(", ") + ".";
+  return [b.needs.length ? `${plural(b.needs.length, "thing")} waiting on you` : "Nothing waiting on you", b.calendar?.events.length ? `${plural(b.calendar.events.length, "event")} today` : "", b.moving.length ? `${b.moving.length} in motion` : "", b.tickets.length ? `${plural(b.tickets.length, "ticket")} under way` : "", b.others?.length ? `${b.others.length} waiting on others` : "", b.next.length ? `${b.next.length} upcoming` : ""].filter(Boolean).join(", ") + ".";
 }
 
 // ---------- Writing today's ----------

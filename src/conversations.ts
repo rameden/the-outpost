@@ -26,6 +26,7 @@ import { allTurns, copyTurns, foldersOf, THREADS_PATH, type Turn } from "./threa
 import { undoCheckpoint } from "./checkpoints.js";
 import { readJsonFile, writeJsonAtomic } from "./atomic.js";
 import { fileStamp } from "./helpers.js";
+import { oneLine } from "./utils/text.js";
 import { indexAvailable, searchTurns } from "./searchindex.js";
 
 export const CONVERSATIONS_PATH = "camp/conversations.json";
@@ -102,7 +103,7 @@ function save(s: Saved) {
 }
 
 const newId = () => randomBytes(4).toString("hex");
-const cleanName = (s: unknown) => String(s ?? "").replace(/\s+/g, " ").trim().slice(0, 60);
+const cleanName = (s: unknown) => oneLine(s, 60);
 
 // A linked folder gets a project of its own the first time it's seen (once: delete it and it stays gone).
 function withLinkProjects(s: Saved): Saved {

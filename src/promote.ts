@@ -34,6 +34,7 @@ import { SIGNALS_PATH } from "./signals.js";
 import { allTurns } from "./threads.js";
 import { appCommit } from "./version.js";
 import { w } from "./words.js";
+import { plural } from "./utils/text.js";
 
 export type Promoted = {
   id: string;          // the case's id (and its folder's name under camp/evals/)
@@ -124,7 +125,6 @@ const MAX_ASK = 2_000;
 const MAX_EXPECT = 4_000;
 
 const clip = (text: string, max: number) => (text.length > max ? `${text.slice(0, max)}\n[…cut: ${text.length - max} more characters]` : text);
-const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 const named = (paths: string[]) => `${paths.slice(0, 5).join(", ")}${paths.length > 5 ? `, and ${paths.length - 5} more` : ""}`;
 
 // ---------- Reading the cases back ----------

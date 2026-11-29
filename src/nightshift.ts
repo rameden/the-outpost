@@ -31,6 +31,7 @@ import { isAbsolute, join, posix } from "node:path";
 import { linkRoot, loadLinks } from "./links.js";
 import { writeJsonAtomic } from "./atomic.js";
 import { dayOf } from "./helpers.js";
+import { plural } from "./utils/text.js";
 import { emit } from "./events.js";
 import { findings, size, type Finding, type Step } from "./housekeeping.js";
 import { memoryOverview, nameOf, proposals, proposeTidy, type MemoryLine } from "./keeping.js";
@@ -62,7 +63,6 @@ export type NightRecord = { day: string; started: string; finished: string; tidi
 
 const fileOf = (day: string) => posix.join(NIGHT_DIR, `${day}.json`);
 const said = (e: unknown) => String((e as any)?.message ?? e).replace(/\s+/g, " ").slice(0, 200);
-const many = (n: number, one: string, more = `${one}s`) => `${n} ${n === 1 ? one : more}`;
 
 // ---------- When you last asked for something ----------
 let asked: { at: number; cwd: string } | null = null;
@@ -251,11 +251,11 @@ export function nightLine(r: NightRecord): string {
   const found = r.housekeeping ?? [];
   const did = [
     r.tidied.length ? `drafted ${r.tidied.length === 1 ? "a shorter version of 1 memory" : `shorter versions of ${r.tidied.length} memories`}` : "",
-    r.stale.length ? `listed ${many(r.stale.length, "old line")} worth a look` : "",
-    found.length ? `found ${many(found.length, "thing")} housekeeping could clear` : "",
+    r.stale.length ? `listed ${plural(r.stale.length, "old line")} worth a look` : "",
+    found.length ? `found ${plural(found.length, "thing")} housekeeping could clear` : "",
   ].filter(Boolean);
   const line = did.length ? `${did.join(", ")}.` : "nothing needed doing.";
-  return `${line.charAt(0).toUpperCase()}${line.slice(1)}${r.notes.length ? ` ${many(r.notes.length, "thing")} couldn't be done.` : ""}`;
+  return `${line.charAt(0).toUpperCase()}${line.slice(1)}${r.notes.length ? ` ${plural(r.notes.length, "thing")} couldn't be done.` : ""}`;
 }
 
 // What the "While you were away" card shows: the nights you haven't dismissed, as one. A tidy you've
