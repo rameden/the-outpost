@@ -19,6 +19,7 @@ import { join } from "node:path";
 import { UPLOADS_DIR } from "./attachments.js";
 import { CONVERSATIONS_PATH, history } from "./conversations.js";
 import { FEED_PATH } from "./feed.js";
+import { QUEUE_PATH } from "./queuefile.js";
 import { allTurns } from "./threads.js";
 import { WIKI_DIR } from "./wiki.js";
 
@@ -63,6 +64,8 @@ function referenced(batches: string[]): Set<string> {
       if (!thread || live.has(thread)) mark(line);
     }
   } catch { /* no feed yet */ }
+  // What a request still waiting in the queue was sent with (queuefile.ts).
+  try { mark(readFileSync(QUEUE_PATH, "utf8")); } catch { /* nothing waiting */ }
   // Files a project pins, and anything the wiki mentions.
   try { mark(readFileSync(CONVERSATIONS_PATH, "utf8")); } catch { /* none yet */ }
   const pages = (dir: string) => { try { for (const e of readdirSync(dir, { withFileTypes: true })) { const abs = join(dir, e.name); if (e.isDirectory()) pages(abs); else if (e.name.endsWith(".md")) mark(readFileSync(abs, "utf8")); } } catch { /* none yet */ } };

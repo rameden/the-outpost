@@ -10,6 +10,7 @@
 import { storeGet, storeSet } from "./api.ts";
 import type { Activity } from "./feed/conversation.ts";
 import { plural } from "./format.ts";
+import { heldShort } from "./held.ts";
 import type { CampState, Conversation } from "./types.ts";
 
 export type NeedKind = "decision" | "pr" | "held" | "failed" | "finished";
@@ -55,7 +56,7 @@ export function needsOf(o: { conversations: Conversation[]; prs?: CampState["prs
     if (p.attention && title.has(p.conversation)) out.push({ key: `pr:${p.path}`, kind: "pr", conversation: p.conversation, title: title.get(p.conversation)!, says: `Pull request #${p.number}: ${prNeed(p)}` });
   }
   for (const q of o.queued ?? []) {
-    if (q.held) out.push({ key: `held:${q.id}`, kind: "held", conversation: q.id, title: q.task || "A chained request", says: `Held: the work it was waiting on ended as ${q.held}` });
+    if (q.held) out.push({ key: `held:${q.id}`, kind: "held", conversation: q.id, title: q.task || "A chained request", says: heldShort(q.held) });
   }
   for (const c of o.conversations) {
     if (c.id === o.viewing || !unseen(o.seen, c) || o.activity[c.id]?.running) continue;
