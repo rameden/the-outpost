@@ -63,6 +63,17 @@ test("signing in: the link carries a code that works once, never the key; the pa
   assert.ok(!(await page.text()).includes(key));
   assert.equal((await get(c, "/assets/nope.js", null)).status, 404);
   assert.equal((await get(c, "/api/ping", null)).status, 401, "what the page asks for does need the key");
+  // Each page's own address is the same page (it reads the address to know what to show); the
+  // camp's own paths keep their answers, and an address that's none of them isn't the page.
+  const body = await (await get(c, "/", null)).text();
+  for (const at of ["/c/c-1a2b", "/p/site/new", "/activity/jobs", "/memory/map?page=wiki%2Fa.md", "/settings/models", "/home"]) {
+    const r = await get(c, at, null);
+    assert.equal(r.status, page.status, at);
+    assert.equal(await r.text(), body, at);
+  }
+  assert.equal((await get(c, "/api/nope", null)).status, 401);
+  assert.equal((await get(c, "/assets/c/x.js", null)).status, 404);
+  assert.equal((await get(c, "/elsewhere", null)).status, 401);
   // A wrong code gets nothing; the right one gets the key, once.
   assert.equal((await login(c.port, "0".repeat(32))).status, 401);
   assert.equal((await login(c.port, "")).status, 401);

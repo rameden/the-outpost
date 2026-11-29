@@ -94,7 +94,7 @@ import { connectJira, disconnectJira, findIssues, JIRA_KEY, JIRA_NOTE, JiraError
 import { runFinished } from "./jiramoments.js";
 import { CAMP_FILES, campFile, explorerRoot, listFolder, previewFile, imageFile, changedFiles, findFiles, fileDiff } from "./explorer.js";
 import { pickFolder } from "./picker.js";
-import { uiPage, uiAsset, uiCsp, uiNotBuilt, splashPage, SPLASH_CSP, ASSET_CACHE } from "./ui-files.js";
+import { uiPage, uiAsset, uiCsp, uiNotBuilt, splashPage, SPLASH_CSP, ASSET_CACHE, isAppPath } from "./ui-files.js";
 import { OUTPOST, describeOutpost, renameOutpost, withOutpost } from "./outpost.js";
 import { chartAddress } from "./hub.js";
 import { startReleaseNotes } from "./releases.js";
@@ -851,7 +851,8 @@ const server = http.createServer(async (req, res) => {
 
     // The page and its scripts and styles: the same built files for everyone, with nothing of the
     // camp in them, so they need no key. What the page then asks for does.
-    if (req.method === "GET" && url.pathname === "/") {
+    // The same page at each of its own addresses (/c/<conversation>, /activity/jobs…: isAppPath).
+    if (req.method === "GET" && (url.pathname === "/" || isAppPath(url.pathname))) {
       const page = uiPage(undefined, STYLE_NONCE);
       if (!page) return send(res, 503, uiNotBuilt(word("Hq")), "text/plain; charset=utf-8");
       res.setHeader("content-security-policy", uiCsp(STYLE_NONCE));

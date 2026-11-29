@@ -53,8 +53,8 @@ test("something opened over the page that throws leaves a dialog you can close",
 });
 
 test("the whole page: the error, Reload, and a way out of a saved place that breaks it only when there is one", () => {
-  const reload = vi.fn();
-  vi.stubGlobal("location", { ...window.location, reload });
+  const reload = vi.fn(), assign = vi.fn();
+  vi.stubGlobal("location", { ...window.location, reload, assign });
   const { unmount } = render(<PageBoundary><Bomb /></PageBoundary>);
   expect(screen.getByRole("alert").textContent).toContain("the panel blew up");
   expect(screen.getAllByRole("button").map((b) => b.textContent)).toEqual(["Reload"]); // nothing saved: nothing to clear
@@ -66,7 +66,8 @@ test("the whole page: the error, Reload, and a way out of a saved place that bre
   localStorage.setItem("camp-theme", "dark");
   render(<PageBoundary><Bomb /></PageBoundary>);
   fireEvent.click(screen.getByRole("button", { name: "Reload on a new conversation, default layout" }));
-  expect(reload).toHaveBeenCalledTimes(2);
+  expect(assign).toHaveBeenCalledWith("/"); // the bare address: the page's own (say /c/c1) would open the same place again
+  expect(reload).toHaveBeenCalledTimes(1);
   expect(localStorage.getItem("camp-view")).toBeNull();
   expect(localStorage.getItem("camp-theme")).toBe("dark"); // only where you were and the layout are forgotten
 });

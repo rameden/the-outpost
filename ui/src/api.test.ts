@@ -39,6 +39,15 @@ test("the code in the link is traded for the key, once, and neither stays in the
   expect(calls.at(-1)).toMatchObject({ path: "/api/state", key: "the-key" });
 });
 
+test("a sign-in link to a page's own address signs in and stays on that page, with the code gone", async () => {
+  history.replaceState(null, "", "/c/c-42#k=abc123");
+  const api = await load();
+  expect(await api.signIn()).toBe(true);
+  expect(calls[0]).toMatchObject({ path: "/api/login", body: { code: "abc123" } });
+  expect(location.hash).toBe("");
+  expect(location.pathname + location.search).toBe("/c/c-42");
+});
+
 test("next time the plain address is enough: the key kept in this browser signs it in", async () => {
   localStorage.setItem("camp-key", "kept-key");
   const api = await load();
