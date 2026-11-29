@@ -11,6 +11,7 @@ import type { ToolOutput } from "./tools.js";
 import { MAX_TOOL_OUTPUT, clipOutput } from "./utils/tool-output.js";
 import { safeName } from "./utils/paths.js";
 import { DAY_MS as DAY } from "./utils/time.js";
+import { oncePerCamp } from "./utils/throttle.js";
 
 export const SPILL_DIR = "camp/spill";
 export const SPILL_KEEP_DAYS = 7; // as long as a task can be picked up again from its saved transcript (runstore.ts)
@@ -63,10 +64,8 @@ export function pruneSpill(now = Date.now()): { files: number; bytes: number } {
   }
   return gone;
 }
-const swept = new Map<string, number>();
+const sweepDue = oncePerCamp(SWEEP_EVERY); // kept for each camp folder
 function sweep(now = Date.now()) {
-  const camp = process.cwd();
-  if (now - (swept.get(camp) ?? -Infinity) < SWEEP_EVERY) return;
-  swept.set(camp, now);
+  if (!sweepDue(now)) return;
   try { pruneSpill(now); } catch { /* an old file left lying is no loss */ }
 }

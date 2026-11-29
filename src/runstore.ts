@@ -15,6 +15,7 @@ import { readJsonFile, writeJsonAtomic } from "./atomic.js";
 import { isLiveRun } from "./oplog.js";
 import { DAY_MS as DAY } from "./utils/time.js";
 import { textOf } from "./utils/messages.js";
+import { oncePerCamp } from "./utils/throttle.js";
 
 export const RUNS_DIR = "camp/runs";
 export const RUN_KEEP_DAYS = 7; // a transcript nobody came back for in a week is removed; the journal still covers its side effects
@@ -164,10 +165,8 @@ export function pruneRuns(now = Date.now()): { files: number; bytes: number } {
   }
   return gone;
 }
-const swept = new Map<string, number>();
+const sweepDue = oncePerCamp(SWEEP_EVERY); // kept for each camp folder
 function sweep(now = Date.now()) {
-  const camp = process.cwd();
-  if (now - (swept.get(camp) ?? -Infinity) < SWEEP_EVERY) return;
-  swept.set(camp, now);
+  if (!sweepDue(now)) return;
   try { pruneRuns(now); } catch { /* an old file left lying is no loss */ }
 }

@@ -20,6 +20,7 @@ import { archiveFile } from "./archive.js";
 import { autoApproval } from "./shell.js";
 import type { Tool, ToolOutput } from "./tools.js";
 import { DAY_MS as DAY } from "./utils/time.js";
+import { oncePerCamp } from "./utils/throttle.js";
 
 export const OPS_DIR = "camp/ops";
 // The tools whose calls change something outside the conversation.
@@ -185,11 +186,9 @@ export function pruneJournals(now = Date.now()): { files: number; bytes: number 
   return gone;
 }
 // Looked for as a run begins, a few times a day at most. Never a reason for the run to fail.
-const swept = new Map<string, number>(); // camp folder → when its old journals were last looked for
+const sweepDue = oncePerCamp(SWEEP_EVERY); // kept for each camp folder
 function sweep(now = Date.now()) {
-  const camp = process.cwd();
-  if (now - (swept.get(camp) ?? -Infinity) < SWEEP_EVERY) return;
-  swept.set(camp, now);
+  if (!sweepDue(now)) return;
   try { pruneJournals(now); } catch { /* a journal left lying is no loss */ }
 }
 
