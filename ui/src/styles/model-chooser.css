@@ -34,3 +34,4 @@
   .shortcut-sheet dl { grid-template-columns: 1fr; gap: 2px; }
   .shortcut-sheet dd { justify-content: flex-start; margin-bottom: 8px; }
 }
+

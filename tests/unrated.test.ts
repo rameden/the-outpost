@@ -87,3 +87,17 @@ test("the answer is kept until something changes", () => {
   turn("kept-2");
   assert.equal(fb.unratedRuns(now).count, a.count, "a run was recorded: worked out again");
 });
+
+test("the Rate page's list: every run still to rate, newest first, with what was asked and answered", () => {
+  past("list-1", 2, { task: "Write the notes", reply: "Here they are." });
+  past("list-2", 1);
+  const runs = fb.unratedList();
+  const ids = runs.map((r) => r.expedition);
+  assert.equal(ids.length, fb.unratedRuns(Date.now() + ++asked * 60_000).count, "the same runs the count counts");
+  assert.ok(ids.indexOf("list-2") < ids.indexOf("list-1"), "newest first");
+  const one = runs.find((r) => r.expedition === "list-1")!;
+  assert.deepEqual([one.task, one.reply, one.thread, one.agent], ["Write the notes", "Here they are.", "list-1", "quartermaster"]);
+  assert.equal(typeof one.title, "string");
+  fb.giveFeedback("list-1", { rating: "up" });
+  assert.ok(!fb.unratedList().some((r) => r.expedition === "list-1"), "rated: gone from the list");
+});
