@@ -5,7 +5,7 @@ import { useContext, useEffect, useState } from "react";
 import { JiraConnection } from "../components/Jira.tsx";
 import { CalendarConnection } from "../components/Calendar.tsx";
 import { SlackConnection } from "../components/Slack.tsx";
-import { CrewSkills } from "../components/SkillCare.tsx";
+import { CrewSkills } from "../components/CrewSkills.tsx";
 import { api, errorText } from "../services/api.service.ts";
 import { Empty, Icon } from "../components/bits.tsx";
 import { ReadAloud } from "../components/ReadAloud.tsx";
