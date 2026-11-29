@@ -75,6 +75,7 @@ import { advanceTicket, createTicket, createTickets, draftTickets, getTicket, lo
 import { passIdea, suggestIdeas } from "./ideas.js";
 import { loadLinks, addLink, removeLink } from "./links.js";
 import { githubStatus, switchGithub } from "./github.js";
+import { listening, moveChoices, moveOut, startHandOvers } from "./handover.js";
 import { history, conversationEvents, addProject, updateProject, renameProject, removeProject, orderProjects, renameConversation, moveConversation, removeConversation, fileConversation, projectOf, getProject, searchConversations, forkConversation, historyVersion, GENERAL } from "./conversations.js";
 import { projectPage, setProjectNotes, setProjectBrief, surveyRequest } from "./projects.js";
 import { titleConversation } from "./titles.js";
@@ -320,6 +321,9 @@ setInterval(tidyUploads, 24 * 3_600_000).unref();
 // The feed file is trimmed at start-up; a camp that stays up for weeks checks now and then too.
 setInterval(() => { trimFeed(); }, 6 * 3_600_000).unref();
 
+// Conversations moved here from another outpost on this machine are taken in now and on a slow poll (handover.ts).
+startHandOvers();
+
 // ---------- Triggers: work that starts when an issue or ticket arrives (triggers.ts) ----------
 // Each new item starts an ordinary expedition, filed under the trigger's project, whose plan
 // waits for your OK like any other.
@@ -452,6 +456,8 @@ function afterResume() {
 // Both are worked out from the record (brief.ts, retro.ts). The brief calls no model; the retro
 // makes one small call per project per week, and only proposes: you approve what's kept.
 const isRunning = (id: string) => running.has(id) || queue.some((q) => q.id === id);
+// A conversation with a run of it going or waiting (one it could be moved away from mid-flight, say).
+const busyToMove = (thread: string, runs: string[]) => threadBusy(thread) || runs.some(isRunning);
 const waitingOnYou = () => { try { return { memory: proposals().length, skills: pendingDetails().length }; } catch { return { memory: 0, skills: 0 }; } };
 let retroing = false;
 // A ticket's debrief (debrief.ts): one small call when it's done, which only proposes too.
@@ -1070,6 +1076,9 @@ const server = http.createServer(async (req, res) => {
     }
     // A conversation's Status tab: cost, time, who did the work, and what fills its latest run's context.
     if (req.method === "GET" && url.pathname === "/api/conversation/stats") return send(res, 200, threadStats(String(url.searchParams.get("id") ?? "")));
+    // The other outposts this conversation could move to (names and whether each is running, nothing
+    // of what's in them), and why it can't go now, if it can't.
+    if (req.method === "GET" && url.pathname === "/api/conversation/outposts") return send(res, 200, await moveChoices(String(url.searchParams.get("id") ?? ""), { busy: busyToMove }));
 
     if (req.method === "GET" && url.pathname === "/api/checkpoint") {
       return send(res, 200, checkpointDiff(String(url.searchParams.get("id") ?? "")));
@@ -1550,6 +1559,20 @@ const server = http.createServer(async (req, res) => {
         : null;
       if (done === null) return send(res, 400, { error: "Unknown action" });
       return send(res, done ? 200 : 404, done ? { ok: true, history: history(), project } : { error: "That didn't work: it may be gone already, or still running." });
+    }
+
+    // Move a conversation to another outpost on this machine, by the id moveChoices gave (handover.ts).
+    if (url.pathname === "/api/conversation/move-outpost") {
+      const id = String(body.id ?? "");
+      const runs = new Set(history().conversations.find((c) => c.id === id)?.expeditions ?? []);
+      const moved = moveOut(id, body.to, { busy: busyToMove });
+      if (!moved.ok) return send(res, 409, { error: moved.error });
+      // Its events leave this outpost's live feed too.
+      for (let i = buffer.length - 1; i >= 0; i--) {
+        const e = buffer[i] as { type: string; id?: string; expeditionId?: string };
+        if (runs.has(e.expeditionId ?? (e.type === "expedition_start" || e.type === "expedition_end" ? e.id ?? "" : ""))) buffer.splice(i, 1);
+      }
+      return send(res, 200, { ok: true, history: history(), to: moved.to.name, running: await listening(moved.to.port) });
     }
 
     if (url.pathname === "/api/links") {

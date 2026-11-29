@@ -51,7 +51,7 @@ export type Project = {
 export type ProjectDetails = { name?: unknown; description?: unknown; links?: unknown; link?: unknown; pins?: unknown; pinned?: unknown; settings?: unknown };
 const MAX_DESCRIPTION = 4000;
 const MAX_PINS = 12;
-type Meta = { title?: string; project?: string; removed?: boolean; titled?: boolean }; // titled: you (or the camp) named it
+type Meta = { title?: string; project?: string; removed?: boolean; titled?: boolean; movedTo?: string }; // titled: you (or the camp) named it; movedTo: the outpost it was moved to (handover.ts)
 type Saved = { projects: Project[]; seenLinks: string[]; meta: Record<string, Meta> };
 
 export type Conversation = {
@@ -283,6 +283,20 @@ export function autoTitle(thread: string, title: string): boolean {
 }
 export const hasTitle = (thread: string) => !!load().meta[thread]?.titled;
 export const removeConversation = (thread: string) => setMeta(thread, { removed: true });
+// Moved to another outpost (handover.ts): gone from this one's history, with where it went.
+export function markMoved(thread: string, to: string) {
+  const s = load();
+  s.meta[thread] = { removed: true, movedTo: to };
+  save(s);
+}
+// The conversations moved away from here.
+export const movedAway = (): string[] => Object.entries(load().meta).flatMap(([id, m]) => (m?.movedTo ? [id] : []));
+// One that has come here from another outpost: in General, with the title it had there.
+export function markArrived(thread: string, title?: string) {
+  const s = load();
+  s.meta[thread] = cleanName(title) ? { title: cleanName(title), titled: true } : {};
+  save(s);
+}
 export function moveConversation(thread: string, project: string): boolean {
   if (!load().projects.some((p) => p.id === project)) return false;
   setMeta(thread, { project });
