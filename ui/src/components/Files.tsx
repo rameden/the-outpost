@@ -33,7 +33,7 @@ export const refOf = (r: FileRoot, rel: string, dir: boolean) => (r.link === CAM
 export const sizeText = (n: number) => (n < 1024 ? `${n} B` : n < 1024 * 1024 ? `${Math.max(1, Math.round(n / 1024))} KB` : `${(n / 1024 / 1024).toFixed(1)} MB`);
 export const isImage = (name: string) => /\.(png|jpe?g|gif|webp)$/i.test(name);
 
-// What kind of thing a file or folder is, for the colour of its icon (see .fk-… in styles.css).
+// What kind of thing a file or folder is, for the colour of its icon (see .fk-… in styles/notes.css).
 // Folders are told apart by what they hold; files by what they're written in.
 const FOLDERS: [RegExp, string][] = [
   [/^(node_modules|dist|build|out|coverage|target|vendor|\.next|\.turbo|\.cache|\.yarn|\.pnpm-store|__pycache__)$/i, "dim"],

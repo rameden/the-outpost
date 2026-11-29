@@ -1,7 +1,7 @@
 // The logo: the logo kit's mark, then "Outpost" with this outpost's name under it ("Mae", or what
 // it's been renamed to in Settings, General). The mark is the kit's small one, made for sizes like
 // the header's, where the full mark's lines would be thinner than a pixel. Its ink is the colour of
-// the text around it and its centre is the kit's amber (--wordmark and --logo-dot in styles.css).
+// the text around it and its centre is the kit's amber (--wordmark and --logo-dot in styles/layout.css).
 // The smaller amber dot sitting in a gap in the outer ring is an outpost.
 
 import { outpostName } from "../config/outpost.ts";

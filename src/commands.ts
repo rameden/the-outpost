@@ -1,5 +1,5 @@
 // Every /command, in one list: the terminal (camp.ts) runs its slash commands and writes /help
-// from it, and the page (ui/src/bus.ts) takes its commands, the message box's / menu and the
+// from it, and the page (ui/src/services/bus.service.ts) takes its commands, the message box's / menu and the
 // command palette (⌘K) from it. A chat gateway, when there is one, reads it too.
 //
 // A command says where it can be typed (its surfaces), what it takes, and whether it may run while
@@ -8,7 +8,7 @@
 // command added here for the terminal or the page doesn't typecheck until that surface does it.
 //
 // Descriptions are written with {tokens} for the theme pack's words ({crew}, {an expedition},
-// {log}…), filled where they're shown: say() in src/words.ts, fillWords() in ui/src/words.ts.
+// {log}…), filled where they're shown: say() in src/words.ts, fillWords() in ui/src/utils/words.ts.
 //
 // No imports, and nothing that needs Node: the page bundles this file as it is.
 // (Like Hermes Agent's hermes_cli/commands.py COMMAND_REGISTRY.)

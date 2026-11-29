@@ -70,7 +70,7 @@ export const History = memo(function History({ S, store, view, setView, patch, o
   const activity = useFeed(store, activityOf);
   const running = useFeed(store, runningCount);
   const [query, setQuery] = useState("");
-  // On a narrow window the history is a drawer behind a Menu bar (styles.css): shut until asked,
+  // On a narrow window the history is a drawer behind a Menu bar (styles/responsive.css): shut until asked,
   // and shut again when you go somewhere or press Esc.
   const [navOpen, setNavOpen] = useState(false);
   const viewKey = JSON.stringify(view);

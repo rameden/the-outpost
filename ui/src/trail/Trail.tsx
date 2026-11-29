@@ -21,7 +21,7 @@
 // runs of one conversation start on one bearing and are joined ring to ring, so a conversation
 // reaches further out the longer it went. Tree or rings is yours to pick, and is remembered.
 //
-// The map moves as the plans do, live or in a replay (styles.css, under reduced motion's "no
+// The map moves as the plans do, live or in a replay (styles/trail.css, under reduced motion's "no
 // preference"): a plan that joins grows in (a ring opens out from the one inside it and its
 // waypoints land round it one by one; a bough grows from the trunk and its steps come out along
 // it), the plans already there glide to make room, and one that goes (the day wound back) fades
@@ -57,7 +57,7 @@ const ZOOMS = [1, 0.8, 0.65, 0.5];
 // How the whole map is drawn, and where that's remembered.
 type Draw = "tree" | "rings";
 const DRAW_KEY = "camp-trail-whole";
-// How long a plan that has gone stays on the whole map while it fades (styles.css has the same).
+// How long a plan that has gone stays on the whole map while it fades (styles/trail.css has the same).
 const GO_MS = 260;
 
 // One of the crew on a step, on the rings: a moon by its waypoint, in their own colour, and (where

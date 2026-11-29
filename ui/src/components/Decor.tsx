@@ -6,7 +6,7 @@
 // handful of bat silhouettes, rectangles of confetti when an expedition finishes. It runs at about
 // thirty frames a second, stops while the tab is hidden, and never starts for anyone who has asked
 // their system for less motion. The lights are a plain SVG strip hung from the top bar's bottom
-// edge; their slow twinkle is CSS ("Decorations" in styles.css), and stands down the same way.
+// edge; their slow twinkle is CSS (styles/decorations.css), and stands down the same way.
 
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";

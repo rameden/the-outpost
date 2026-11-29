@@ -64,7 +64,7 @@ export type Pack = {
   custom?: boolean;              // one of yours (camp/packs.json): it can be changed and deleted, and never has orb colours
 };
 
-// The colours a pack may suggest (the page's palettes: ui/src/themes.ts).
+// The colours a pack may suggest (the page's palettes: ui/src/stores/themes.store.ts).
 export const PACK_PALETTES = ["camp", "harbor", "moss", "heather", "ochre"] as const;
 
 export const DEFAULT_PACK = "guild";
@@ -188,7 +188,7 @@ export const PACKS: Pack[] = [
     palette: "harbor",
     orb: true,
   },
-  // The holiday packs. Each shares its id with a decoration (ui/src/seasons.ts), and choosing one
+  // The holiday packs. Each shares its id with a decoration (ui/src/utils/seasons.ts), and choosing one
   // in Settings puts that decoration on with it.
   {
     id: "winter",

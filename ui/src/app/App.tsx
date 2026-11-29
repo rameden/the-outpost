@@ -719,7 +719,7 @@ export function App({ store }: { store: FeedStore }) {
               case "files": return state === "collapsed"
                 ? <FilesRail onShow={toggleFiles} />
                 : <ZoneBoundary name="Files">
-                    {/* On a narrow page the panel sits over everything: the rest is dimmed, and a press there closes it (styles.css). */}
+                    {/* On a narrow page the panel sits over everything: the rest is dimmed, and a press there closes it (styles/notes.css). */}
                     <button type="button" className="files-scrim" aria-label="Hide the files" tabIndex={-1} onClick={toggleFiles} />
                     <FilesPanel roots={fileRoots} refreshKey={running} onHide={toggleFiles} onMention={onMention} rootExtra={worktreeStep} />
                   </ZoneBoundary>;

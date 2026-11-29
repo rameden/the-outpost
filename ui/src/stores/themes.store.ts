@@ -77,7 +77,7 @@ function show(mode: unknown, palette: unknown) {
 
 // A change you make yourself cross-fades the whole page from the old colours to the new, rather
 // than snapping. The browser's view transition does it (a snapshot of before, faded into after;
-// the timing is in styles.css under ::view-transition). Where there's no view transition, or you
+// the timing is in styles/tokens.css under ::view-transition). Where there's no view transition, or you
 // asked the system for less motion, or the tab is hidden, it just changes.
 function fade(change: () => void) {
   const doc = document as Document & { startViewTransition?: (cb: () => void) => { ready?: Promise<unknown> } | undefined };

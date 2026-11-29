@@ -109,7 +109,7 @@ export const outpostsHome = () => process.env.OUTPOSTS_DIR || join(homedir(), "O
 const escapeHtml = (s: string) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
 
 // The page with this outpost's name in it: the title, and the <meta name="outpost"> the page reads
-// its name from before it has signed in (ui/src/outpost.ts). The page as built says Mae.
+// its name from before it has signed in (ui/src/config/outpost.ts). The page as built says Mae.
 export function withOutpost(html: string, name = OUTPOST.name): string {
   const n = escapeHtml(cleanName(name) || DEFAULT_NAME);
   return html

@@ -5,8 +5,8 @@
 // src/packs.ts, and choosing that pack puts the decoration on with it. See choosePack in themes.store.ts.)
 //
 // This file is the list and the calendar. Which one is on is kept by themes.store.ts ("camp-season", in
-// this browser); what it draws is components/Decor.tsx; how it's coloured is "Decorations" in
-// styles.css.
+// this browser); what it draws is components/Decor.tsx; how it's coloured is in
+// styles/decorations.css.
 
 import { a as an } from "./words.ts";
 

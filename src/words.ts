@@ -1,5 +1,5 @@
 // The active theme pack's words, for text the camp writes: prompts, tool descriptions, errors,
-// notices, the terminal. The page has the same helpers (ui/src/words.ts); these read the pack the
+// notices, the terminal. The page has the same helpers (ui/src/utils/words.ts); these read the pack the
 // camp has on (crew.ts), so they're right the moment Settings changes it.
 //
 // Three ways in:

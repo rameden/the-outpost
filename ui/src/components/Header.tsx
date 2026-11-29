@@ -209,7 +209,7 @@ export const Header = memo(function Header({ S, store, conn, stale, refresh, onO
           : <MaeLogo name={name} />}</h1>
       </div>
       <div className="top-right">
-        {/* What the camp is doing, then the page's own switches. On a phone the first group scrolls sideways and the second stays put (styles.css). */}
+        {/* What the camp is doing, then the page's own switches. On a phone the first group scrolls sideways and the second stays put (styles/responsive.css). */}
         <div className="top-chips">
         {inbox.total > 0 && (
           <button className={cx("chip", inbox.waiting ? "needs" : "news")} type="button" title="Open the Inbox: everything waiting on you, and where you answer it" onClick={() => onOpenActivity?.("inbox")}>

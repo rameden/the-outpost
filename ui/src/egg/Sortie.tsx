@@ -39,7 +39,7 @@ const BEST = "camp-sortie-best";
 const LEVEL = "camp-sortie-level"; // the level last chosen
 const dailyBest = (day: number, level: Level) => `camp-sortie-daily-${day}-${level}`; // (a best for each day's run, at each level)
 const storedLevel = (): Level => { const it = storeGet(LEVEL); return it === "easy" || it === "hard" ? it : "normal"; };
-const BAR = 34; // the bar's height (styles.css): the sky stops above it
+const BAR = 34; // the bar's height (styles/barnstorm.css): the sky stops above it
 const FLY: Record<string, [number, number]> = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
 const FIRE = " ", LOOP = "x", PAUSE = "p", DAILY = "d", PICKS = ["1", "2", "3"];
 

@@ -1,13 +1,13 @@
 // Motion: the small pieces that let things ease in and out instead of popping.
 //
-// Most of it is CSS (see "Motion" in styles.css). What CSS can't do alone is play something out
+// Most of it is CSS (see styles/motion.css). What CSS can't do alone is play something out
 // as it leaves, since React takes it off the page at once; and ease a box between two sizes that
 // its contents decide. Those two live here. All of it stands down for anyone who has asked their
 // system for less motion, and where the page can't tell (tests), nothing waits on an animation.
 
 import { flushSync } from "react-dom";
 
-export const LEAVE_MS = 160; // how long something takes to go; styles.css uses the same (--leave)
+export const LEAVE_MS = 160; // how long something takes to go; styles/motion.css uses the same (--leave)
 
 export function motionOK(): boolean {
   return typeof matchMedia === "function" && !matchMedia("(prefers-reduced-motion: reduce)").matches;

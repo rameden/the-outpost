@@ -4,7 +4,7 @@
 // own numbers and keys in it.
 //
 // It's the only part of the overlay that takes the mouse: the sky above the page lets every
-// click through (styles.css).
+// click through (styles/barnstorm.css).
 //
 // Paused, the bar goes too (the page is yours again, all of it), and a small pill in the
 // corner is all that's left: what was paused, and the way back into it.

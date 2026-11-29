@@ -7,7 +7,7 @@
 //
 // For that the thread has to know how tall this is, so its last lines can still be scrolled
 // clear of the box: the height is kept in --dock-h on the pane (the thread's bottom padding reads
-// it, in styles.css), and kept current as the box grows (a long message, attachments).
+// it, in styles/feed.css), and kept current as the box grows (a long message, attachments).
 
 import { useLayoutEffect, useRef, type ReactNode } from "react";
 

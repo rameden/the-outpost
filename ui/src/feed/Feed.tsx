@@ -432,7 +432,7 @@ function inRotation() {
   return crew.length ? crew : undefined;
 }
 
-// Narrow (the same width as the stacked layout in styles.css): the page scrolls, and the thread
+// Narrow (the same width as the stacked layout in styles/responsive.css): the page scrolls, and the thread
 // grows to its full height inside it.
 const paged = () => typeof matchMedia === "function" && matchMedia("(max-width: 860px)").matches;
 // How far the thread's last line is below the bottom of what you can see. (On the page, the
@@ -481,7 +481,7 @@ export function Feed({ store, onReply, onExample, view = EVERYTHING, past = NO_P
     if (!el) return;
     // Scrolling up means you're reading; coming back near the bottom means follow again. A scroll
     // that only moved down (ours, or the layout shifting under it) doesn't change your choice.
-    // On a narrow screen the page scrolls, not the thread (styles.css), so it's the page that's read.
+    // On a narrow screen the page scrolls, not the thread (styles/responsive.css), so it's the page that's read.
     const top = () => (paged() ? window.scrollY : el.scrollTop);
     let last = top();
     const onScroll = () => {

@@ -1,5 +1,5 @@
 /* ---------- Decorations ----------
-   Holiday dressing (ui/src/seasons.ts; Settings → General → Decorations), shown as data-season on
+   Holiday dressing (ui/src/utils/seasons.ts; Settings → General → Decorations), shown as data-season on
    <html>. Only for looks, and on top of everything else: any palette, light or dark, either pack.
    Each one names its colours here as --decor-… (an orb, an ink for what falls, a small mark by
    Today's date); the rules below the three put them to work. A decoration's orb wins over the
