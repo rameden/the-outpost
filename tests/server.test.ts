@@ -2,11 +2,12 @@
 // happens when it starts, is asked things, and is told to stop.
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
-import { spawn, type ChildProcess } from "node:child_process";
+import type { ChildProcess } from "node:child_process";
 import { readFileSync, statSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { join } from "node:path";
 import { enterSandbox, REPO, WINDOWS } from "./helpers/sandbox.ts";
+import { startServer } from "./helpers/server.ts";
 
 const camp = enterSandbox("server");
 
@@ -21,10 +22,7 @@ const started: ChildProcess[] = [];
 const login = (port: number, code: string) => fetch(`http://127.0.0.1:${port}/api/login`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ code }) });
 async function start(env: Record<string, string> = {}, opts: { signIn?: boolean } = {}): Promise<Camp> {
   const port = await freePort();
-  const child = spawn(process.execPath, ["--import", "tsx", join(REPO, "src", "server.ts")], {
-    cwd: camp, stdio: ["ignore", "pipe", "pipe"],
-    env: { ...process.env, CAMP_SIGN_IN_LINK: "1", CAMP_PORT: String(port), CAMP_RUNTIME: "api", ANTHROPIC_API_KEY: "test-key-not-real", ANTHROPIC_BASE_URL: "http://127.0.0.1:9", ...env },
-  });
+  const child = startServer(camp, { ...process.env, CAMP_SIGN_IN_LINK: "1", CAMP_PORT: String(port), CAMP_RUNTIME: "api", ANTHROPIC_API_KEY: "test-key-not-real", ANTHROPIC_BASE_URL: "http://127.0.0.1:9", ...env });
   started.push(child);
   let text = "";
   child.stdout!.on("data", (d) => (text += d));
@@ -356,10 +354,7 @@ test("with its output going to a file, it prints its plain address and no sign-i
   const agents = tempAt(join(tmpAt(), "mae-agents-"));
   mkdirAt(agents, { recursive: true });
   const port = await freePort();
-  const child = spawn(process.execPath, ["--import", "tsx", join(REPO, "src", "server.ts")], {
-    cwd: camp, stdio: ["ignore", "pipe", "pipe"],
-    env: { ...process.env, CAMP_SIGN_IN_LINK: "", CAMP_LAUNCH_AGENTS: agents, CAMP_PORT: String(port), CAMP_RUNTIME: "api", ANTHROPIC_API_KEY: "test-key-not-real", ANTHROPIC_BASE_URL: "http://127.0.0.1:9" },
-  });
+  const child = startServer(camp, { ...process.env, CAMP_SIGN_IN_LINK: "", CAMP_LAUNCH_AGENTS: agents, CAMP_PORT: String(port), CAMP_RUNTIME: "api", ANTHROPIC_API_KEY: "test-key-not-real", ANTHROPIC_BASE_URL: "http://127.0.0.1:9" });
   started.push(child);
   let text = "";
   child.stdout!.on("data", (d) => (text += d));

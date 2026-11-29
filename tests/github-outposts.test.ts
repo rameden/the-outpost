@@ -4,12 +4,13 @@
 // other, nor gh's own active account, and each opens its pull request as its own.
 import { test as nodeTest, after } from "node:test";
 import assert from "node:assert/strict";
-import { execFileSync, spawn, type ChildProcess } from "node:child_process";
+import { execFileSync, type ChildProcess } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { enterSandbox, REPO, NEEDS_SH } from "./helpers/sandbox.ts";
+import { startServer } from "./helpers/server.ts";
 
 const test = (name: string, fn: () => void | Promise<void>) => nodeTest(name, { skip: NEEDS_SH }, fn);
 
@@ -30,10 +31,7 @@ after(() => { for (const c of started) if (c.exitCode === null) c.kill("SIGKILL"
 async function outpost(name: string, env: Record<string, string> = {}): Promise<Camp> {
   const dir = enterSandbox(name);
   const port = await freePort();
-  const child = spawn(process.execPath, ["--import", "tsx", join(REPO, "src", "server.ts")], {
-    cwd: dir, stdio: ["ignore", "pipe", "pipe"],
-    env: { ...process.env, CAMP_SIGN_IN_LINK: "1", CAMP_PORT: String(port), CAMP_RUNTIME: "api", ANTHROPIC_API_KEY: "test-key-not-real", ANTHROPIC_BASE_URL: "http://127.0.0.1:9", ...GH, ...env },
-  });
+  const child = startServer(dir, { ...process.env, CAMP_SIGN_IN_LINK: "1", CAMP_PORT: String(port), CAMP_RUNTIME: "api", ANTHROPIC_API_KEY: "test-key-not-real", ANTHROPIC_BASE_URL: "http://127.0.0.1:9", ...GH, ...env });
   started.push(child);
   let text = "";
   child.stderr!.on("data", (d) => (text += d));

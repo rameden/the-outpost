@@ -3,11 +3,12 @@
 // the rest against a camp started for real.
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
-import { spawn, type ChildProcess } from "node:child_process";
+import type { ChildProcess } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { join } from "node:path";
-import { enterSandbox, REPO } from "./helpers/sandbox.ts";
+import { enterSandbox } from "./helpers/sandbox.ts";
+import { startServer } from "./helpers/server.ts";
 
 const camp = enterSandbox("orbit-feed");
 mkdirSync("camp", { recursive: true });
@@ -58,10 +59,7 @@ const started: ChildProcess[] = [];
 after(() => { for (const c of started) if (c.exitCode === null) c.kill("SIGKILL"); });
 async function start() {
   const port = await freePort();
-  const child = spawn(process.execPath, ["--import", "tsx", join(REPO, "src", "server.ts")], {
-    cwd: camp, stdio: ["ignore", "pipe", "pipe"],
-    env: { ...process.env, CAMP_SIGN_IN_LINK: "1", CAMP_PORT: String(port), CAMP_RUNTIME: "api", ANTHROPIC_API_KEY: "test-key-not-real", ANTHROPIC_BASE_URL: "http://127.0.0.1:9" },
-  });
+  const child = startServer(camp, { ...process.env, CAMP_SIGN_IN_LINK: "1", CAMP_PORT: String(port), CAMP_RUNTIME: "api", ANTHROPIC_API_KEY: "test-key-not-real", ANTHROPIC_BASE_URL: "http://127.0.0.1:9" });
   started.push(child);
   let text = "";
   child.stdout!.on("data", (d) => (text += d));

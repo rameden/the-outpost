@@ -3,11 +3,12 @@
 // the Guild pack on the prompts are exactly what they were before packs existed.
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
-import { spawn, type ChildProcess } from "node:child_process";
+import type { ChildProcess } from "node:child_process";
 import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { join } from "node:path";
-import { enterSandbox, REPO } from "./helpers/sandbox.ts";
+import { enterSandbox } from "./helpers/sandbox.ts";
+import { startServer } from "./helpers/server.ts";
 
 const camp = enterSandbox("packs");
 
@@ -451,10 +452,7 @@ test("the page reads the pack from /api/state and sets it with POST /api/pack", 
   crew.setPack("guild");
   writeFileSync(crew.CREW_PATH, JSON.stringify({ crew: [{ name: "Wizard", emoji: "🧙", role: "Hackathon work.", persona: "You are the Wizard." }] }));
   const port = await freePort();
-  const child = spawn(process.execPath, ["--import", "tsx", join(REPO, "src", "server.ts")], {
-    cwd: camp, stdio: ["ignore", "pipe", "pipe"],
-    env: { ...process.env, CAMP_SIGN_IN_LINK: "1", CAMP_PORT: String(port), CAMP_RUNTIME: "api", ANTHROPIC_API_KEY: "test-key-not-real", ANTHROPIC_BASE_URL: "http://127.0.0.1:9" },
-  });
+  const child = startServer(camp, { ...process.env, CAMP_SIGN_IN_LINK: "1", CAMP_PORT: String(port), CAMP_RUNTIME: "api", ANTHROPIC_API_KEY: "test-key-not-real", ANTHROPIC_BASE_URL: "http://127.0.0.1:9" });
   started.push(child);
   let out = "";
   const code = await new Promise<string>((ok, no) => {
@@ -495,10 +493,7 @@ test("the page reads the pack from /api/state and sets it with POST /api/pack", 
 // A camp started on this sandbox, signed in: where it is, and how to read its state and post to it.
 async function startCamp() {
   const port = await freePort();
-  const child = spawn(process.execPath, ["--import", "tsx", join(REPO, "src", "server.ts")], {
-    cwd: camp, stdio: ["ignore", "pipe", "pipe"],
-    env: { ...process.env, CAMP_SIGN_IN_LINK: "1", CAMP_PORT: String(port), CAMP_RUNTIME: "api", ANTHROPIC_API_KEY: "test-key-not-real", ANTHROPIC_BASE_URL: "http://127.0.0.1:9" },
-  });
+  const child = startServer(camp, { ...process.env, CAMP_SIGN_IN_LINK: "1", CAMP_PORT: String(port), CAMP_RUNTIME: "api", ANTHROPIC_API_KEY: "test-key-not-real", ANTHROPIC_BASE_URL: "http://127.0.0.1:9" });
   started.push(child);
   let out = "";
   const code = await new Promise<string>((ok, no) => {

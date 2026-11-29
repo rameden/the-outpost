@@ -3,11 +3,12 @@
 // and what you did after a run that says how it went (camp/signals.jsonl).
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
-import { spawn, type ChildProcess } from "node:child_process";
+import type { ChildProcess } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { join } from "node:path";
-import { enterSandbox, REPO } from "./helpers/sandbox.ts";
+import { enterSandbox } from "./helpers/sandbox.ts";
+import { startServer } from "./helpers/server.ts";
 import { startFakeApi } from "./helpers/fake-api.ts";
 
 const camp = enterSandbox("signals-server");
@@ -21,10 +22,7 @@ const port = await new Promise<number>((ok) => {
   const s = createServer();
   s.listen(0, "127.0.0.1", () => { const { port } = s.address() as { port: number }; s.close(() => ok(port)); });
 });
-const child: ChildProcess = spawn(process.execPath, ["--import", "tsx", join(REPO, "src", "server.ts")], {
-  cwd: camp, stdio: ["ignore", "pipe", "pipe"],
-  env: { ...process.env, CAMP_SIGN_IN_LINK: "1", CAMP_PORT: String(port), CAMP_RUNTIME: "api", ANTHROPIC_API_KEY: "test-key-not-real", ANTHROPIC_BASE_URL: fake.url, OUTPOST_COMMIT: "abc123def456" },
-});
+const child: ChildProcess = startServer(camp, { ...process.env, CAMP_SIGN_IN_LINK: "1", CAMP_PORT: String(port), CAMP_RUNTIME: "api", ANTHROPIC_API_KEY: "test-key-not-real", ANTHROPIC_BASE_URL: fake.url, OUTPOST_COMMIT: "abc123def456" });
 after(async () => { if (child.exitCode === null) child.kill("SIGKILL"); await fake.close(); });
 let printed = "";
 child.stderr!.on("data", (d) => (printed += d));
