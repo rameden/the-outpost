@@ -11,7 +11,7 @@ const runs = [
 ];
 
 test("lists them, a thumb (with its note) records the rating and takes the card off, and nothing else is sent", async () => {
-  const fetch = vi.fn(async (url: string) => new Response(JSON.stringify(String(url).includes("/api/unrated") ? { runs } : { ok: true }), { status: 200 }));
+  const fetch = vi.fn(async (url: string, _init?: RequestInit) => new Response(JSON.stringify(String(url).includes("/api/unrated") ? { runs } : { ok: true }), { status: 200 }));
   vi.stubGlobal("fetch", fetch);
   render(<RatePage S={{ unrated: { count: 2 } } as unknown as CampState} />);
   await screen.findByText("Fix the login");
