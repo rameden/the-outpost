@@ -12,6 +12,7 @@ import { terminalRoutes } from "./terminal.routes.js";
 import { projectsRoutes } from "./projects.routes.js";
 import { filesRoutes } from "./files.routes.js";
 import { skillsRoutes } from "./skills.routes.js";
+import { connectorsRoutes } from "./connectors.routes.js";
 
 export const ROUTES: Route[] = [
   ...uploadsRoutes,
@@ -24,4 +25,5 @@ export const ROUTES: Route[] = [
   ...projectsRoutes,
   ...filesRoutes,
   ...skillsRoutes,
+  ...connectorsRoutes,
 ];

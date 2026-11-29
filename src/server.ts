@@ -57,9 +57,8 @@ import { countPageError, logError, pageErrorRoom } from "./stores/errlog.store.j
 import { noteFollowup, recordSignal, sendsFindingsBack, signalText } from "./stores/signals.store.js";
 import { promoteRun } from "./services/reports/promote.service.js";
 import { weekReport } from "./services/reports/weekly.service.js";
-import { CALLBACK_PATH as GCAL_CALLBACK, CalendarError, finishCalendarLink, pickWeekCalendars, redirectFor, startCalendarLink, unlinkCalendar, weekCalendarChoices, weekEvents } from "./services/integrations/gcal.service.js";
-import { connectJira, disconnectJira, findIssues, JIRA_KEY, JIRA_NOTE, JiraError, pulledTickets, readIssue, saveJiraFilter, ticketDetail, writeBack, saveWriteBack } from "./services/integrations/jira.service.js";
-import { SlackSetupError, saveSlack, startSlackGateway, stopSlackGateway } from "./services/integrations/slack.service.js";
+import { JIRA_KEY, writeBack } from "./services/integrations/jira.service.js";
+import { startSlackGateway, stopSlackGateway } from "./services/integrations/slack.service.js";
 import { gatewayHost } from "./services/integrations/gateway-host.service.js";
 import { uiPage, uiAsset, uiCsp, uiNotBuilt, splashPage, SPLASH_CSP, ASSET_CACHE, isAppPath } from "./services/outposts/ui-files.service.js";
 import { OUTPOST, withOutpost } from "./config/outpost.js";
@@ -161,17 +160,6 @@ const server = http.createServer(async (req, res) => {
       if (!takeSignInCode(code)) return send(res, 401, { error: `That sign-in link has been used, has lapsed, or is from an earlier start. Press Enter in the ${word("camp")}'s terminal for a new one, or make one under Settings → General in a browser that's signed in.` });
       return send(res, 200, { token: TOKEN });
     }
-    // Google sends the browser back here after you allow Google Calendar (gcal.service.ts). It can't carry
-    // the page's key, so what lets it in is the sign-in's own one-time state, which only a page
-    // with the key could have started; and only on this machine, where Google sends it.
-    if (req.method === "GET" && url.pathname === GCAL_CALLBACK) {
-      if (!fromHere(req)) return send(res, 403, `Google Calendar is linked from a browser on the ${word("camp")}'s own machine.`, "text/plain; charset=utf-8");
-      let title = "Google Calendar is linked", line = "You can close this tab and go back to Settings → Connectors.";
-      try { const st = await finishCalendarLink(url.searchParams); if (st.email) line = `Linked as ${st.email}. ${line}`; }
-      catch (e: any) { title = "Google Calendar wasn't linked"; line = e instanceof CalendarError ? e.message : "Something went wrong talking to Google."; }
-      const esc = (t: string) => t.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
-      return send(res, 200, `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>${esc(title)}</title><body style="font:15px system-ui;max-width:32em;margin:15vh auto;padding:0 16px"><h1 style="font-size:20px">${esc(title)}</h1><p>${esc(line)}</p><p><a href="/">Back to the ${esc(word("camp"))}</a></p>`, "text/html; charset=utf-8");
-    }
 
     // The tour (docs/index.html): a static page with nothing of the camp in it, so no token.
     if (req.method === "GET" && url.pathname === "/splash") {
@@ -228,16 +216,6 @@ const server = http.createServer(async (req, res) => {
     // What a project's reviews, second opinions, fix-ups and pull requests came to lately, and what they used.
     // The entry page (?project= for one project's numbers), and one day's brief (?day=).
     if (req.method === "GET" && url.pathname === "/api/home") return send(res, 200, homePage(url.searchParams.get("project") ?? undefined));
-    // Your Google Calendar's week, for Home (?from= the week's first day, as the page counts it).
-    if (req.method === "GET" && url.pathname === "/api/gcal/week") {
-      try { return send(res, 200, await weekEvents({ from: url.searchParams.get("from") ?? undefined })); }
-      catch (e: any) { return send(res, e instanceof CalendarError && e.fixable ? 400 : 502, { error: e.message }); }
-    }
-    // Which calendars the week shows, and the others you could tick (names only, never a token).
-    if (req.method === "GET" && url.pathname === "/api/gcal/calendars") {
-      try { return send(res, 200, await weekCalendarChoices()); }
-      catch (e: any) { return send(res, e instanceof CalendarError && e.fixable ? 400 : 502, { error: e.message }); }
-    }
     if (req.method === "GET" && url.pathname === "/api/brief") {
       const b = readBrief(String(url.searchParams.get("day") ?? ""));
       return b ? send(res, 200, b) : send(res, 404, { error: "There's no brief for that day." });
@@ -245,18 +223,6 @@ const server = http.createServer(async (req, res) => {
 
     // Every run still to rate, newest first: the Rate page's waterfall (feedback.service.ts).
     if (req.method === "GET" && url.pathname === "/api/unrated") return send(res, 200, { runs: unratedList() });
-
-    // Jira tickets for the attach menu: the ones you looked at last, or a search (?q=).
-    if (req.method === "GET" && url.pathname === "/api/jira/issues") {
-      try { return send(res, 200, { issues: await findIssues(url.searchParams.get("q") ?? "") }); }
-      catch (e: any) { return send(res, e instanceof JiraError && e.fixable ? 400 : 502, { error: e.message }); }
-    }
-
-    // The Jira page: the tickets your filter pulls in (?jql= tries another filter without keeping it), and one ticket in full (?key=).
-    if (req.method === "GET" && (url.pathname === "/api/jira/tickets" || url.pathname === "/api/jira/ticket")) {
-      try { return send(res, 200, url.pathname === "/api/jira/ticket" ? await ticketDetail(url.searchParams.get("key") ?? "") : await pulledTickets(url.searchParams.get("jql") ?? undefined)); }
-      catch (e: any) { return send(res, e instanceof JiraError && e.fixable ? 400 : 502, { error: e.message }); }
-    }
 
     // Does this outpost run its jobs while it's closed (a background watcher, watcher.service.ts)? Looks, changes nothing.
     if (req.method === "GET" && url.pathname === "/api/jobs/background") return send(res, 200, watcherStatus(OUTPOST.name));
@@ -498,49 +464,6 @@ const server = http.createServer(async (req, res) => {
       emit({ type: "steer", id: w.id, text: said.slice(0, 8000), expeditionId: w.id });
       return send(res, 200, { ok: true });
     }
-
-    // Your own git actions on an expedition's worktree. Nothing here is ever triggered by an agent.
-    // Your Jira account: link it ({ siteUrl, email, apiToken }: checked with Jira first), or unlink it ({ disconnect: true }).
-    if (url.pathname === "/api/jira") {
-      try { return send(res, 200, body.disconnect ? disconnectJira() : await connectJira(body)); }
-      catch (e: any) { return send(res, e instanceof JiraError && e.fixable ? 400 : 502, { error: e.message }); }
-    }
-    // Slack (slack.service.ts): { appToken?, botToken?, users?, channel?, project?, on? }, or { disconnect: true }.
-    // Turning it on, a new token or someone new on the list: only from this machine.
-    if (url.pathname === "/api/slack") {
-      try { return send(res, 200, saveSlack(body, { here: fromHere(req) })); }
-      catch (e: any) { return send(res, e instanceof SlackSetupError ? e.status : 500, { error: e.message }); }
-    }
-    // Your Google Calendar: start linking it ({ clientId, clientSecret, write, origin }: gives back
-    // Google's sign-in address, which comes back to GET /oauth/google), or unlink it ({ disconnect: true }).
-    if (url.pathname === "/api/gcal") {
-      try {
-        if (body.disconnect) return send(res, 200, await unlinkCalendar());
-        if (!fromHere(req)) return send(res, 400, { error: `Google sends you back to the ${word("camp")}'s own machine after you sign in, so link Google Calendar from a browser there.` });
-        return send(res, 200, startCalendarLink(body, redirectFor(body.origin, PORT)));
-      } catch (e: any) { return send(res, e instanceof CalendarError && e.fixable ? 400 : 502, { error: e.message }); }
-    }
-    // Pick the calendars Home's week shows ({ ids }, or { ids: null } to follow Google Calendar's ticks again).
-    if (url.pathname === "/api/gcal/calendars") {
-      try { return send(res, 200, await pickWeekCalendars(body.ids)); }
-      catch (e: any) { return send(res, e instanceof CalendarError && e.fixable ? 400 : 502, { error: e.message }); }
-    }
-    // Which tickets are pulled in ({ jql }; empty goes back to "assigned to me, not done"). Jira runs it first: a filter it rejects isn't kept.
-    if (url.pathname === "/api/jira/filter") {
-      try { return send(res, 200, await saveJiraFilter(body.jql)); }
-      catch (e: any) { return send(res, e instanceof JiraError && e.fixable ? 400 : 502, { error: e.message }); }
-    }
-    // Attach a ticket to the message being written ({ key, batch? }): saved as a file in this
-    // message's uploads, so it's read like any other attachment and stays as it was when attached.
-    if (url.pathname === "/api/jira/attach") {
-      try {
-        const t = await readIssue(String(body.key ?? ""));
-        return send(res, 200, { ...attachTicket(t.key, `${JIRA_NOTE}\n\n${t.text}\n`, body.batch), summary: t.summary, url: t.url });
-      } catch (e: any) { return send(res, e instanceof JiraError && e.fixable ? 400 : 502, { error: e.message }); }
-    }
-
-    // What the camp may write to Jira ({ on, startStatus, reviewStatus, prStatus, doneStatus }): nothing unless on.
-    if (url.pathname === "/api/jira/write") return send(res, 200, saveWriteBack(body));
 
     // Outpost tickets (tickets.service.ts). { action: "create", title, criteria, description, status?, labels?, priority?, project?, from? },
     // { action: "createMany", tickets: [...], project?, from? } (drafts you chose to keep, filed together),
