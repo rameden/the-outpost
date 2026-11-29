@@ -13,6 +13,7 @@ import { activityOf, type View } from "../feed/conversation.ts";
 import type { Need } from "../needs.ts";
 import { inboxLabel, NO_INBOX, type InboxCount } from "../inbox.ts";
 import { runningCount } from "../feed/reducer.ts";
+import { exportConversation } from "../feed/exportMarkdown.ts";
 import { useFeed, type FeedStore } from "../feed/store.ts";
 import { cClass, cx, when } from "../format.ts";
 import { Drawer, Icon } from "./bits.tsx";
@@ -191,6 +192,7 @@ export const History = memo(function History({ S, store, view, setView, patch, o
           <>
             <button type="button" role="menuitem" onClick={() => { close(); setRenaming({ id: c.id, title: c.title }); }}>Rename…</button>
             <button type="button" role="menuitem" onClick={() => { close(); void copyLink(c.id); }}>Copy link</button>
+            <button type="button" role="menuitem" title="Save what you asked and the answers you saw, as a Markdown file" onClick={() => { close(); exportConversation(c).catch((e) => complain(errorText(e))); }}>Export as markdown</button>
             {projects.filter((p) => p.id !== c.project).length > 0 && <div className="hist-pop-label">Move to</div>}
             {projects.filter((p) => p.id !== c.project).map((p) => (
               <button key={p.id} type="button" role="menuitem" onClick={() => { close(); void change({ action: "conversation.move", id: c.id, project: p.id }); }}>{p.name}</button>

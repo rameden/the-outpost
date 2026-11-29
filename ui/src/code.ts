@@ -1,4 +1,5 @@
-// Colouring code by what each piece of it is (keywords, strings, comments…), for the file viewer.
+// Colouring code by what each piece of it is (keywords, strings, comments…), for the file viewer
+// and for code blocks in a conversation.
 //
 // The reading of each language is highlight.js's; only the languages named here are built into
 // the page. What comes back is HTML with every character of the file still in it, wrapped in
@@ -85,5 +86,16 @@ export function colourCode(text: string, fileName: string): string | null {
   const language = languageOf(fileName);
   if (!language || text.length > MAX_CHARS) return null;
   try { return hljs.highlight(text, { language: language.id, ignoreIllegals: true }).value; }
+  catch { return null; }
+}
+
+// A code block in a conversation, coloured by the language its fence names (```ts, ```python,
+// ```sh…): the names highlight.js knows for the languages above, short ones included. A name it
+// doesn't know, or none, leaves the block plain.
+const MAX_SNIPPET = 50_000;
+export function colourSnippet(text: string, fenceName: string): string | null {
+  const name = fenceName.trim().toLowerCase();
+  if (!name || text.length > MAX_SNIPPET || !hljs.getLanguage(name)) return null;
+  try { return hljs.highlight(text, { language: name, ignoreIllegals: true }).value; }
   catch { return null; }
 }
