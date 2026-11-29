@@ -8,10 +8,11 @@ import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { pathToFileURL } from "node:url";
 import { enterSandbox, REPO } from "./helpers/sandbox.ts";
 
 enterSandbox("watcher");
-const { MAE_WATCH_LABEL, OLD_MAE_LABELS, installCommand, plistPath, watchAgent, watchCommand, watchLabel, watchLabels, watchLog, watchPlist, watcherInstalled, watcherStatus } = await import("../src/watcher.ts");
+const { MAE_WATCH_LABEL, OLD_MAE_LABELS, installCommand, plistPath, sh, watchAgent, watchCommand, watchLabel, watchLabels, watchLog, watchPlist, watcherInstalled, watcherStatus } = await import("../src/watcher.ts");
 const { claimScheduler, releaseScheduler, SCHEDULER_LOCK } = await import("../src/scheduler.ts");
 const { printsSignInLink, SIGN_IN_LINK_ENV } = await import("../src/signin-print.ts");
 const { signInLinkIn } = await import("../src/hub.ts");
@@ -41,11 +42,13 @@ test("the watch runs once in the outpost's own folder, with the checkout's code,
   const cmd = watchCommand(lab, TSX, REPO);
   assert.ok(cmd.startsWith(`cd '${lab}' && exec node `), cmd);
   assert.ok(cmd.includes(`--import ${TSX}`));
-  assert.ok(cmd.includes(join(REPO, "scripts", "env.mjs")), "the env loader, which reads the outpost's own .env");
-  assert.ok(cmd.endsWith(`${join(REPO, "src", "watch.ts")} --once`));
+  // Paths are written the way the shell line holds them (sh quotes one with a space or a backslash
+  // in it), so this reads the same wherever the checkout is.
+  assert.ok(cmd.includes(`--import ${sh(pathToFileURL(join(REPO, "scripts", "env.mjs")).href)}`), "the env loader, which reads the outpost's own .env");
+  assert.ok(cmd.endsWith(`${sh(join(REPO, "src", "watch.ts"))} --once`));
   assert.equal(watchLog(work), join(work, "camp", "watch.log"));
   // A quote in a folder's name can't break out of the shell line.
-  assert.ok(watchCommand("/tmp/it's", TSX, REPO).startsWith(`cd '/tmp/it'\\''s' && `));
+  assert.match(watchCommand("/tmp/it's", TSX, REPO), /^cd '[^']*it'\\''s' && /);
 });
 
 test("the plist: its label, the login shell, every minute, its own log, and OUTPOSTS_DIR when it's set", () => {
@@ -88,9 +91,9 @@ test("installed or not is per outpost: one outpost's plist says nothing about an
 test("what the Scheduled jobs page is told: on, or the command to turn it on (macOS), or neither", () => {
   const agents = scratch("status");
   assert.deepEqual(watcherStatus("Work", work, REPO, "linux", agents), { on: false, command: null });
-  assert.deepEqual(watcherStatus("Home lab", lab, REPO, "darwin", agents), { on: false, command: `cd ${REPO} && npm run watch:install -- 'Home lab'` });
-  assert.equal(watcherStatus("Mae", REPO, REPO, "darwin", agents).command, `cd ${REPO} && npm run watch:install`);
-  assert.equal(installCommand("Work", work, REPO), `cd ${REPO} && npm run watch:install -- Work`);
+  assert.deepEqual(watcherStatus("Home lab", lab, REPO, "darwin", agents), { on: false, command: `cd ${sh(REPO)} && npm run watch:install -- 'Home lab'` });
+  assert.equal(watcherStatus("Mae", REPO, REPO, "darwin", agents).command, `cd ${sh(REPO)} && npm run watch:install`);
+  assert.equal(installCommand("Work", work, REPO), `cd ${sh(REPO)} && npm run watch:install -- Work`);
   writeFileSync(plistPath(watchLabel(lab, REPO), agents), watchPlist(watchAgent(lab, TSX, REPO, {})));
   assert.deepEqual(watcherStatus("Home lab", lab, REPO, "darwin", agents), { on: true, command: null });
 });
