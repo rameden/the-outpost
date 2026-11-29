@@ -1,0 +1,52 @@
+// Settings → Limits & budget.
+import type { FormEvent } from "react";
+import { api } from "../services/api.service.ts";
+import { leadName, money, nameNow } from "../utils/format.ts";
+import { w, a as an } from "../utils/words.ts";
+import type { CampState } from "../types/camp.ts";
+import { tryIt } from "../components/StatusLine.tsx";
+import { Row } from "./Row.tsx";
+
+export function Limits({ S, refresh }: { S: CampState; refresh: () => void }) {
+  const sub = S.runtime === "claude-code";
+  const range = (n: number) => Array.from({ length: n }, (_, i) => i + 1);
+  function saveBudget(ev: FormEvent<HTMLFormElement>) {
+    ev.preventDefault();
+    const v = String(new FormData(ev.currentTarget).get("budget") ?? "").trim();
+    void tryIt(() => api("/api/budget", { usd: v === "" || Number(v) === 0 ? null : Number(v) }), refresh);
+  }
+  return (
+    <>
+      <Row label={`Budget per ${w("expedition")}`} help={S.budgetUsd ? `Stops ${an("expedition")} at ${money(S.budgetUsd)}, the whole ${w("crew")} together.` : `No limit.${sub ? " On your subscription, costs are estimates at API prices." : ""}`}>
+        <form className="inline-form" onSubmit={saveBudget}>
+          <span>$</span><input key={S.budgetUsd ?? "none"} name="budget" aria-label={`Budget per ${w("expedition")}`} type="number" min="0" step="0.25" placeholder="none" defaultValue={S.budgetUsd ?? ""} />
+          <button className="btn small primary" type="submit">Save</button>
+        </form>
+      </Row>
+      <Row label={`${w("Expeditions")} at once`} help={`The rest wait their turn. More at once uses your ${sub ? "plan's limits" : "API budget"} faster.`}>
+        <select aria-label={`${w("Expeditions")} at once`} value={S.parallel} onChange={(ev) => tryIt(() => api("/api/parallel", { parallel: Number(ev.target.value) }), refresh)}>
+          {range(S.settings.parallelMax).map((n) => <option key={n}>{n}</option>)}
+        </select>
+      </Row>
+      <Row label={`${w("Quests")} at once`} help={`${w("Crew")} members working at the same time across every ${w("expedition")}. One ${leadName()} can send several in a turn.`}>
+        <select aria-label={`${w("Quests")} at once`} value={S.settings.questsAtOnce} onChange={(ev) => tryIt(() => api("/api/quests-at-once", { n: Number(ev.target.value) }), refresh)}>
+          {range(S.settings.questsMax).map((n) => <option key={n}>{n}</option>)}
+        </select>
+      </Row>
+      <Row label="When a check fails" help={`After ${an("quest")} changes files in a linked folder, the ${w("camp")} runs that folder's checks (set on its project page). If one fails, the same ${w("crew")} member is sent back with the failing output to fix what it broke, and the checks run again. Each time is another ${w("quest")}'s worth of usage.`}>
+        <select aria-label="When a check fails" value={S.settings.fixAttempts} onChange={(ev) => tryIt(() => api("/api/quest-checks", { fixAttempts: Number(ev.target.value) }), refresh)}>
+          <option value={0}>Just report it</option>
+          {range(S.settings.fixAttemptsMax).map((n) => <option key={n} value={n}>{n === 1 ? "Send it back once" : `Send it back up to ${n} times`}</option>)}
+        </select>
+      </Row>
+      <Row label="Review changes before reporting" help={`Before the ${leadName()} sums up ${an("expedition")} that changed files in a linked folder, it sends the ${nameNow("Warden")} to read the actual diff and look for bugs, missing pieces and changes beyond the request; a real problem gets one fix. Another ${w("quest")}'s worth of usage each time, so it's off unless you want it.`}>
+        <label className="switch"><input type="checkbox" checked={S.settings.reviewChanges}
+          onChange={(ev) => tryIt(() => api("/api/quest-checks", { review: ev.target.checked }), refresh)} /> {S.settings.reviewChanges ? "On" : "Off"}</label>
+      </Row>
+      <Row label="Watch open pull requests" help={`Every few minutes while ${w("hq")} is open, the ${w("camp")} looks (with the GitHub CLI, as you) at the pull requests of worktrees the ${w("crew")} worked in lately: failing checks, review comments, conflicts with the base. A conversation whose pull request needs you says so at its top, where one click brings the feedback into a reply for you to read and send. Nothing is answered, pushed or merged by itself.`}>
+        <label className="switch"><input type="checkbox" checked={S.settings.prWatch}
+          onChange={(ev) => tryIt(() => api("/api/pr-watch", { on: ev.target.checked }), refresh)} /> {S.settings.prWatch ? "On" : "Off"}</label>
+      </Row>
+    </>
+  );
+}
