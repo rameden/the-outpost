@@ -5,7 +5,9 @@ import { expect, test } from "vitest";
 import { LAPS, startOf } from "../components/MaeSystem.tsx";
 import { PLANET_R, ZOOM_MAX, ZOOM_MIN, angleAt, clampZoom, closeZoom, fitZoom, hit, lapOf, linesFor, orbitOf, placeAt, reachOf, toScreen, toWorld, withinReach, zoomAbout } from "./scene.ts";
 
-const css = readFileSync(join(__dirname, "..", "styles.css"), "utf8");
+// The whole stylesheet: its files in the order styles/index.css imports them.
+const STYLES = join(__dirname, "..", "styles");
+const css = [...readFileSync(join(STYLES, "index.css"), "utf8").matchAll(/^@import "\.\/([^"]+)";$/gm)].map(([, file]) => readFileSync(join(STYLES, file), "utf8")).join("");
 
 test("it is the small drawing with more room: the same starting places and the same pace round each orbit", () => {
   for (let i = 0; i < LAPS.length; i++) {

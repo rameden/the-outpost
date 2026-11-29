@@ -1,0 +1,64 @@
+/* ---------- What needs you ---------- */
+/* The header's chip for it: the Inbox's count (inbox.ts), and the way into Activity → Inbox. */
+.chip.needs > .icon, button.chip.news > .icon { width: 14px; height: 14px; flex: none; }
+
+/* ---------- The Inbox (Activity → Inbox): everything waiting on you, in sections ---------- */
+.inbox-page { display: grid; gap: 22px; }
+.inbox-page > .panel-note { margin: 0; }
+.inbox-page section { display: grid; gap: 8px; min-width: 0; }
+.inbox-page section > .set-note, .inbox-page section > .panel-note { margin: 0; }
+.inbox-head { display: flex; align-items: center; gap: 8px; margin: 0; font: 600 14px/1.4 var(--sans); color: var(--text); }
+.inbox-head .btn { margin-left: auto; }
+.inbox-asks { display: grid; gap: 14px; }
+.inbox-asks > li { display: grid; gap: 6px; min-width: 0; }
+.inbox-ask-from { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+.inbox-ask-from .meta { margin: 0; }
+.inbox-page .mem-waiting { margin: 0; }
+.inbox-page .waiting-list { padding: 0; }
+.inbox-lines .home-line { flex-wrap: wrap; }
+.inbox-lines .home-line-text { flex: 1 1 200px; }
+/* Today's short preview of it, and the way in. */
+.home-inbox-foot { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.home-inbox-foot .meta { margin: 0; }
+/* Today, when the crew has nothing to run on: said plainly, with the action that fixes it. */
+.home-setup { padding: 14px 16px; border: 2px solid var(--bad); border-radius: 10px; background: var(--surface); font-size: 14px; }
+.home-setup b { color: var(--text); }
+.home-setup p { margin: 0; color: var(--muted); max-width: 70ch; overflow-wrap: anywhere; }
+.home-setup-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.home-examples { margin-top: 0; }
+.home .example { background: color-mix(in srgb, var(--surface) 84%, transparent); }
+/* Automatic work: each switch is one line, with how it works behind a disclosure; Activity shows which are on. */
+.set-more > summary { margin-top: 4px; }
+.set-more > p { margin: 6px 0 0; }
+.auto-list { list-style: none; margin: 0; padding: 0; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); }
+.auto-list li { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; flex-wrap: wrap; padding: 10px 14px; font-size: 14px; }
+.auto-list li + li { border-top: 1px solid var(--border); }
+.auto-list b { font-weight: 600; }
+.auto-list .meta { margin: 0; }
+.auto-on { color: var(--text); font-size: 13px; }
+/* The status chip's menu and the ··· menu: rows with an icon, a name and what clicking does. */
+.top-pick { position: relative; display: inline-flex; flex: none; }
+.chip-status > .icon { width: 13px; height: 13px; margin-left: -2px; color: var(--faint); }
+.top-tools > .top-pick > .chip-status { padding-right: 6px; } /* the chevron is its edge: no more room after it than between the icons */
+.popover.top-menu { position: absolute; top: calc(100% + 8px); right: 0; left: auto; bottom: auto; width: 280px; max-height: 70dvh; overflow-y: auto; padding: 6px; z-index: 45; display: grid; gap: 1px; }
+.popover.top-more { width: 230px; }
+.top-item { display: grid; grid-template-columns: 16px minmax(0, 1fr) auto; gap: 10px; align-items: center; padding: 7px 9px; border: 0; border-radius: 8px; background: none; color: var(--text); text-align: left; font-size: 13px; }
+a.top-item { text-decoration: none; }
+button.top-item:hover, button.top-item:focus-visible, a.top-item:hover, a.top-item:focus-visible { background: var(--surface-2); }
+button.top-item:focus-visible, a.top-item:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.top-item > .icon, .top-item > .gh-mark { width: 15px; height: 15px; color: var(--muted); justify-self: center; }
+.top-item > .dot { justify-self: center; }
+.top-item > span { display: grid; min-width: 0; }
+.top-item b { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.top-item small { color: var(--muted); font-size: 12px; }
+.top-tool b { font-weight: 500; }
+.top-tool > .icon:last-child:not(:first-child) { color: var(--accent); } /* the tick on what's on */
+.top-item-sep { margin-top: 5px; position: relative; }
+.top-item-sep::before { content: ""; position: absolute; top: -3px; left: 6px; right: 6px; border-top: 1px solid var(--border); }
+.top-menu-foot { margin-top: 4px; padding: 8px 9px 4px; border-top: 1px solid var(--border); font-size: 12px; line-height: 1.45; color: var(--faint); }
+button.chip.news { border-color: var(--border); color: var(--text); margin-right: 6px; }
+.hist-mark { margin-left: auto; flex: none; font-size: 11px; font-weight: 700; line-height: 16px; color: var(--accent); }
+.hist-mark + .hist-mark { margin-left: 6px; }
+.hist-mark.finished { width: 7px; height: 7px; border-radius: 50%; background: var(--accent); }
+.hist-mark.failed { color: var(--bad); }
+

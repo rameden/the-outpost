@@ -3,7 +3,7 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { startThemes } from "../themes.ts";
 import { Hub } from "./Hub.tsx";
-import "../styles.css";
+import "../styles/index.css";
 
 startThemes();
 createRoot(document.getElementById("root")!).render(<StrictMode><Hub /></StrictMode>);

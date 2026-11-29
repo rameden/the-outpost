@@ -1,0 +1,81 @@
+/* ---------- Attachments ---------- */
+.composer { position: relative; }
+.composer > :not(.popover) { max-width: 1100px; margin-inline: auto; }
+.composer.dragging > .composer-box { outline: 2px dashed var(--accent); outline-offset: 3px; background: var(--accent-soft); }
+.attach-btn { flex: none; width: 32px; height: 32px; border-radius: 8px; border: 0; background: none; color: var(--muted); display: grid; place-items: center; }
+.attach-btn svg { width: 18px; height: 18px; transition: transform .15s; }
+.attach-btn:hover, .attach-btn[aria-expanded="true"] { color: var(--text); background: var(--surface-2); }
+.attach-btn[aria-expanded="true"] svg { transform: rotate(45deg); }
+.popover { position: absolute; bottom: calc(100% - 4px); left: clamp(16px, 3vw, 32px); z-index: 20; background: var(--surface); border: 1px solid var(--border-strong); border-radius: 12px; box-shadow: var(--shadow-menu); padding: 6px; }
+/* The message box is centred once the page is wider than it (1100px), so its menus start at the
+   box's own left edge, not the page's. */
+.composer > .popover { left: max(clamp(16px, 3vw, 32px), calc(50% - 550px)); }
+.attach-menu { width: min(300px, calc(100% - 32px)); }
+/* The menu opens upwards, so it's never taller than the room above it (AttachMenu.tsx measures that): its rows scroll, and the panel beside it (which hangs down from the menu's top) stays whole. */
+.attach-menu > .menu-view { max-height: var(--room, none); overflow-y: auto; }
+.menu-label { padding: 8px 10px 4px; }
+.menu-item { display: flex; align-items: center; gap: 12px; width: 100%; text-align: left; border: 0; background: none; padding: 8px 10px; border-radius: 8px; font-size: 14px; }
+.menu-item:hover, .menu-item:focus-visible { background: var(--surface-2); outline: none; }
+.menu-item svg { width: 18px; height: 18px; color: var(--muted); flex: none; }
+.menu-sep { height: 1px; background: var(--border); margin: 6px 4px; }
+/* A menu row that opens a panel beside the menu, and that panel: a search box, a list, key hints. */
+.menu-item.has-fly { border-left: 2px solid transparent; padding-left: 8px; }
+.menu-now { margin-left: auto; max-width: 120px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 500 12px var(--mono); color: var(--muted); }
+.menu-item.has-fly > .icon:last-child { margin-left: auto; width: 15px; height: 15px; color: var(--faint); }
+.menu-item.has-fly > .menu-now + .icon:last-child { margin-left: 0; }
+.menu-item.has-fly.open { border-left-color: var(--accent); border-radius: 0 8px 8px 0; background: var(--surface-2); font-weight: 600; }
+.fly { position: absolute; left: calc(100% + 6px); top: -1px; z-index: 21; width: 310px; display: flex; flex-direction: column; overflow: hidden; background: var(--surface); border: 1px solid var(--border-strong); border-radius: 12px; box-shadow: var(--shadow-lg); }
+.fly-search { display: flex; align-items: center; gap: 10px; padding: 10px 12px 9px; border-bottom: 2px solid var(--border); color: var(--muted); }
+.fly-search:focus-within { border-bottom-color: var(--accent); }
+.fly-search input { flex: 1; min-width: 0; border: 0; background: none; font-size: 14px; }
+.fly-search input:not([type="checkbox"]):not([type="radio"]):focus-visible { outline: none; } /* the amber line under the search row is its focus mark; outranks the general input rule */
+.fly > .menu-label { padding: 10px 12px 4px; }
+.fly-list { max-height: 264px; overflow: auto; display: grid; padding: 0 6px 6px 0; }
+.fly-item { display: grid; grid-template-columns: 24px minmax(0, 1fr) auto; gap: 0 10px; align-items: center; width: 100%; padding: 7px 8px 7px 10px; border: 0; border-left: 2px solid transparent; border-radius: 0 8px 8px 0; background: none; color: var(--text); text-align: left; }
+.fly-item.active { border-left-color: var(--accent); background: var(--surface-2); }
+.fly-emoji { grid-row: 1 / span 2; font-size: 17px; text-align: center; }
+.fly-name { grid-column: 2; font-size: 14px; }
+.fly-item.active .fly-name { font-weight: 600; }
+.fly-item small { grid-column: 2; font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fly-item kbd { grid-column: 3; grid-row: 1 / span 2; }
+.fly-foot { display: flex; gap: 14px; padding: 8px 12px; border-top: 1px solid var(--border); background: var(--surface-2); font-size: 12px; color: var(--muted); }
+.fly.fly-wide { width: 360px; }
+.fly-head { display: flex; align-items: baseline; gap: 8px; padding: 11px 12px 8px; font-size: 14px; font-weight: 600; }
+.fly-head small { font-size: 12px; font-weight: 400; color: var(--faint); }
+.composer .fly > .menu-form { padding: 0 12px 12px; }
+.fly > .snippet-list { padding: 0 6px 6px; }
+@media (max-width: 760px) { .fly { left: 0; right: 0; top: auto; bottom: 0; width: auto; max-height: var(--room, none); overflow-y: auto; } }
+.menu-tip { font-size: 13px; color: var(--faint); padding: 6px 10px 6px; }
+kbd { font-family: var(--mono); font-size: 12px; border: 1px solid var(--border-strong); border-radius: 6px; padding: 0 5px; background: var(--surface-2); color: var(--muted); }
+.menu-head { display: flex; align-items: center; gap: 6px; padding: 2px 2px 6px; font-weight: 600; font-size: 14px; }
+.menu-head .att-x { font-size: 15px; }
+.menu-form { display: flex; gap: 6px; padding: 2px 4px 6px; }
+.menu-form input { flex: 1; min-width: 0; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--field); background: var(--bg); }
+.snippet-list { max-height: 260px; overflow: auto; }
+.link-access { display: flex; gap: 14px; font-size: 13px; color: var(--muted); }
+.link-access input { accent-color: var(--accent); }
+.snippet { display: flex; align-items: flex-start; gap: 2px; border-radius: 8px; }
+.snippet:hover { background: var(--surface-2); }
+.snippet .use { flex: 1; min-width: 0; text-align: left; border: 0; background: none; padding: 7px 8px; }
+.snippet strong { display: block; font-size: 14px; }
+.snippet span { font-size: 13px; color: var(--muted); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.snippet .att-x { margin-top: 6px; }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+.chip-att { display: inline-flex; align-items: center; gap: 7px; max-width: 260px; min-width: 0; padding: 3px 4px; border: 1px solid var(--border-strong); border-radius: 10px; background: var(--bg); font-size: 13px; }
+.chip-att img { width: 28px; height: 28px; object-fit: cover; border-radius: 6px; flex: none; }
+.chip-att img.big { width: 64px; height: 64px; }
+.att-icon { width: 28px; height: 28px; display: grid; place-items: center; background: var(--surface-2); border-radius: 6px; flex: none; font-size: 14px; color: var(--muted); }
+.att-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; padding-right: 4px; color: inherit; }
+a.att-name { color: var(--accent); }
+.chip-att.uploading { opacity: .65; }
+.chip-att.error { border-color: var(--bad); color: var(--bad); }
+.att-x { border: 0; background: none; color: var(--faint); font-size: 16px; line-height: 1; padding: 3px 6px; border-radius: 6px; flex: none; }
+.att-x:hover { color: var(--text); background: var(--surface-2); }
+.mention { width: min(440px, calc(100% - 32px)); max-height: 290px; overflow: auto; }
+.mention-item { display: flex; justify-content: space-between; align-items: center; gap: 12px; width: 100%; border: 0; background: none; text-align: left; padding: 7px 10px; border-radius: 8px; font-family: var(--mono); font-size: 13px; min-width: 0; }
+.mention-item span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mention-item small { font-family: var(--sans); color: var(--faint); flex: none; }
+.mention-item.active { background: var(--accent-soft); }
+.exp-atts { display: flex; flex-wrap: wrap; gap: 6px; padding: 8px 16px; border-bottom: 1px solid var(--border); }
+.exp-atts .chip-att { background: var(--bg); }
+

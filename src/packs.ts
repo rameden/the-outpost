@@ -59,7 +59,7 @@ export type Pack = {
   words: PackWords;
   place: string;                 // "You are the Scout of <place>."
   palette?: string;              // the colours this pack puts on when you choose it (colours you choose afterwards win)
-  orb?: boolean;                 // it recolours the orb (styles.css, under [data-pack="<id>"])
+  orb?: boolean;                 // it recolours the orb (ui/src/styles/layout.css, under [data-pack="<id>"])
   custom?: boolean;              // one of yours (camp/packs.json): it can be changed and deleted, and never has orb colours
 };
 

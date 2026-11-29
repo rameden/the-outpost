@@ -1,0 +1,138 @@
+/* ---------- Other palettes ----------
+   The colours above are the camp's own. Each palette below swaps the paper, the ink and the accent,
+   on its light side and its dark side; light or dark is still chosen by data-theme (or the system),
+   so the header's switch and "match system" work the same for all of them. The crew's own colours,
+   and good/bad/info, stay as they are: they say who and what, not which palette. The tour
+   (docs/index.html) carries the same values: keep them in step (tests/ui-files.test.ts checks). */
+:root[data-palette="harbor"] {
+  --bg: #eef2f7; --surface: #fbfcfe; --surface-2: #e2e9f1; --border: #d2dbe6; --border-strong: #b4c1d1;
+  --text: #1b2634; --muted: #465568; --faint: #5d697a;
+  --accent: #1d62ad; --accent-soft: #d9e6f6; --accent-ink: #f6faff;
+  --shadow: 0 1px 2px rgba(20, 40, 70, .06), 0 4px 16px rgba(20, 40, 70, .05);
+  --shadow-lg: 0 1px 2px rgba(20, 40, 70, .06), 0 12px 32px rgba(20, 40, 70, .09);
+}
+@media (prefers-color-scheme: dark) {
+  :root[data-palette="harbor"]:not([data-theme="light"]) {
+  --bg: #0d131d; --surface: #141c29; --surface-2: #1c2635; --border: #283548; --border-strong: #3a4a63;
+  --text: #e4eaf3; --muted: #99a7ba; --faint: #808da0;
+  --accent: #63b0f4; --accent-soft: #15304e; --accent-ink: #06182b;
+  --shadow: 0 1px 2px rgba(0, 0, 0, .3), 0 6px 20px rgba(0, 0, 0, .25);
+  --shadow-lg: 0 1px 0 rgba(255, 255, 255, .03) inset, 0 2px 4px rgba(0, 0, 0, .35), 0 16px 40px rgba(0, 0, 0, .4);
+  }
+}
+:root[data-palette="harbor"][data-theme="dark"] {
+  --bg: #0d131d; --surface: #141c29; --surface-2: #1c2635; --border: #283548; --border-strong: #3a4a63;
+  --text: #e4eaf3; --muted: #99a7ba; --faint: #808da0;
+  --accent: #63b0f4; --accent-soft: #15304e; --accent-ink: #06182b;
+  --shadow: 0 1px 2px rgba(0, 0, 0, .3), 0 6px 20px rgba(0, 0, 0, .25);
+  --shadow-lg: 0 1px 0 rgba(255, 255, 255, .03) inset, 0 2px 4px rgba(0, 0, 0, .35), 0 16px 40px rgba(0, 0, 0, .4);
+}
+:root[data-palette="moss"] {
+  --bg: #f0f3ea; --surface: #fbfcf7; --surface-2: #e4e9da; --border: #d3dac6; --border-strong: #b6c0a5;
+  --text: #20271b; --muted: #4c5643; --faint: #626b59;
+  --accent: #3d7a2a; --accent-soft: #dcebd0; --accent-ink: #f8fcf4;
+  --shadow: 0 1px 2px rgba(35, 50, 25, .06), 0 4px 16px rgba(35, 50, 25, .05);
+  --shadow-lg: 0 1px 2px rgba(35, 50, 25, .06), 0 12px 32px rgba(35, 50, 25, .09);
+}
+@media (prefers-color-scheme: dark) {
+  :root[data-palette="moss"]:not([data-theme="light"]) {
+  --bg: #0f140f; --surface: #161d16; --surface-2: #1e271e; --border: #2a3629; --border-strong: #3d4d3b;
+  --text: #e6ecdf; --muted: #9ba991; --faint: #838f7b;
+  --accent: #a5cf5c; --accent-soft: #25341a; --accent-ink: #101a06;
+  --shadow: 0 1px 2px rgba(0, 0, 0, .3), 0 6px 20px rgba(0, 0, 0, .25);
+  --shadow-lg: 0 1px 0 rgba(255, 255, 255, .03) inset, 0 2px 4px rgba(0, 0, 0, .35), 0 16px 40px rgba(0, 0, 0, .4);
+  }
+}
+:root[data-palette="moss"][data-theme="dark"] {
+  --bg: #0f140f; --surface: #161d16; --surface-2: #1e271e; --border: #2a3629; --border-strong: #3d4d3b;
+  --text: #e6ecdf; --muted: #9ba991; --faint: #838f7b;
+  --accent: #a5cf5c; --accent-soft: #25341a; --accent-ink: #101a06;
+  --shadow: 0 1px 2px rgba(0, 0, 0, .3), 0 6px 20px rgba(0, 0, 0, .25);
+  --shadow-lg: 0 1px 0 rgba(255, 255, 255, .03) inset, 0 2px 4px rgba(0, 0, 0, .35), 0 16px 40px rgba(0, 0, 0, .4);
+}
+:root[data-palette="heather"] {
+  --bg: #f4f0f5; --surface: #fdfbfe; --surface-2: #eae3ed; --border: #dbd1e0; --border-strong: #c0b2c8;
+  --text: #29212e; --muted: #594e61; --faint: #6e6376;
+  --accent: #8a3f96; --accent-soft: #efddf3; --accent-ink: #fdf8ff;
+  --shadow: 0 1px 2px rgba(50, 30, 60, .06), 0 4px 16px rgba(50, 30, 60, .05);
+  --shadow-lg: 0 1px 2px rgba(50, 30, 60, .06), 0 12px 32px rgba(50, 30, 60, .09);
+}
+@media (prefers-color-scheme: dark) {
+  :root[data-palette="heather"]:not([data-theme="light"]) {
+  --bg: #15111a; --surface: #1d1823; --surface-2: #27202f; --border: #352c3f; --border-strong: #4a3e57;
+  --text: #ece4f2; --muted: #ac9eb8; --faint: #90859b;
+  --accent: #d79ae6; --accent-soft: #3a2145; --accent-ink: #1e0c26;
+  --shadow: 0 1px 2px rgba(0, 0, 0, .3), 0 6px 20px rgba(0, 0, 0, .25);
+  --shadow-lg: 0 1px 0 rgba(255, 255, 255, .03) inset, 0 2px 4px rgba(0, 0, 0, .35), 0 16px 40px rgba(0, 0, 0, .4);
+  }
+}
+:root[data-palette="heather"][data-theme="dark"] {
+  --bg: #15111a; --surface: #1d1823; --surface-2: #27202f; --border: #352c3f; --border-strong: #4a3e57;
+  --text: #ece4f2; --muted: #ac9eb8; --faint: #90859b;
+  --accent: #d79ae6; --accent-soft: #3a2145; --accent-ink: #1e0c26;
+  --shadow: 0 1px 2px rgba(0, 0, 0, .3), 0 6px 20px rgba(0, 0, 0, .25);
+  --shadow-lg: 0 1px 0 rgba(255, 255, 255, .03) inset, 0 2px 4px rgba(0, 0, 0, .35), 0 16px 40px rgba(0, 0, 0, .4);
+}
+/* Ochre is the Mae app's own cream, navy and ochre. Navy leads on its light side (ochre can't be
+   read as text on cream, so it's the tint there); on its dark side the page is navy and ochre leads. */
+:root[data-palette="ochre"] {
+  --bg: #f3efe6; --surface: #fbf9f4; --surface-2: #ebe6da; --border: #dcd8cc; --border-strong: #c4bfb0;
+  --text: #141a2b; --muted: #4f5464; --faint: #626776;
+  --accent: #27408a; --accent-soft: #f1dcb2; --accent-ink: #f8f5ee;
+  --shadow: 0 1px 2px rgba(20, 26, 43, .06), 0 4px 16px rgba(20, 26, 43, .05);
+  --shadow-lg: 0 1px 2px rgba(20, 26, 43, .06), 0 12px 32px rgba(20, 26, 43, .09);
+}
+@media (prefers-color-scheme: dark) {
+  :root[data-palette="ochre"]:not([data-theme="light"]) {
+  --bg: #141a2b; --surface: #1c2541; --surface-2: #252f50; --border: #2a3350; --border-strong: #3e4869;
+  --text: #f3efe6; --muted: #a9aebc; --faint: #9197a8;
+  --accent: #e9b44c; --accent-soft: #40371f; --accent-ink: #141a2b;
+  --shadow: 0 1px 2px rgba(0, 0, 0, .3), 0 6px 20px rgba(0, 0, 0, .25);
+  --shadow-lg: 0 1px 0 rgba(255, 255, 255, .03) inset, 0 2px 4px rgba(0, 0, 0, .35), 0 16px 40px rgba(0, 0, 0, .4);
+  }
+}
+:root[data-palette="ochre"][data-theme="dark"] {
+  --bg: #141a2b; --surface: #1c2541; --surface-2: #252f50; --border: #2a3350; --border-strong: #3e4869;
+  --text: #f3efe6; --muted: #a9aebc; --faint: #9197a8;
+  --accent: #e9b44c; --accent-soft: #40371f; --accent-ink: #141a2b;
+  --shadow: 0 1px 2px rgba(0, 0, 0, .3), 0 6px 20px rgba(0, 0, 0, .25);
+  --shadow-lg: 0 1px 0 rgba(255, 255, 255, .03) inset, 0 2px 4px rgba(0, 0, 0, .35), 0 16px 40px rgba(0, 0, 0, .4);
+}
+
+/* Type comes in five small sizes and no halves: 11 (capital labels), 12 (dates, counts, hints),
+   13 (secondary text), 14 (rows, menus, fields, buttons), 15 (what you read: answers, the message
+   box). Headings are larger, in the serif. Corners are 4, 6, 8, 10, 12 or 14px, or fully round. */
+
+/* Three colours worked out from each palette's own, so no palette has to carry them:
+   --accent-deep  the accent as small text on its own tint (a badge, a "running" pill);
+   --field        the edge of something you type in or choose from, which has to be seen to be found;
+   and, where a crew member's colour is used for their name (below), that colour deepened the same way. */
+:root {
+  --accent-deep: color-mix(in srgb, var(--accent) 75%, var(--text));
+  --field: color-mix(in srgb, var(--muted) 70%, var(--surface));
+  /* What floats over the page casts one of three shadows: a menu, a panel from the edge, a dialog. */
+  --shadow-menu: 0 14px 36px rgba(0, 0, 0, .18);
+  --shadow-side: -12px 0 40px rgba(0, 0, 0, .25);
+  --shadow-dialog: 0 24px 60px rgba(0, 0, 0, .35);
+}
+
+* { box-sizing: border-box; }
+html, body { margin: 0; }
+body { background: var(--bg); color: var(--text); font: 15px/1.55 var(--sans); -webkit-font-smoothing: antialiased; }
+button, input, textarea { font: inherit; color: inherit; }
+button { cursor: pointer; }
+a { color: var(--accent); }
+code, pre { font-family: var(--mono); font-size: .86em; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 6px; }
+[hidden] { display: none !important; }
+* { scrollbar-width: thin; scrollbar-color: var(--border-strong) transparent; }
+/* A see-through wash of the accent, not --accent-soft: your own chat bubble (and anything else tinted) is already
+   filled with --accent-soft, so a selection in that colour was invisible there. */
+::selection { background: color-mix(in srgb, var(--accent) 38%, transparent); color: var(--text); }
+.icon { width: 16px; height: 16px; flex: none; vertical-align: -.18em; }
+/* An icon sitting in a line of text takes its size from the text. */
+:is(b, strong, h2, .who, .badge, .hist-project-name, .proj-folder, .dialog-chip, .ws, .reply-bar) > .icon, .hist-project-name span > .icon { width: 1.05em; height: 1.05em; }
+:is(.proj-folder, .dialog-chip, .ws, .reply-bar, .who) > .icon { color: var(--muted); }
+input:not([type="checkbox"]):not([type="radio"]):focus-visible, select:focus-visible, textarea:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.xterm textarea:focus-visible { outline: none; }
+
