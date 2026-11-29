@@ -1660,7 +1660,8 @@ const server = http.createServer(async (req, res) => {
       }
     }
 
-    // Switch gh's active GitHub account ({ login }, or {} to swap to the other of two).
+    // Choose the GitHub account this outpost works as ({ login }, or {} for the other of two). Kept in
+    // this outpost's settings: gh's own active account, and every other outpost, stay as they are.
     if (url.pathname === "/api/github/switch") {
       try {
         return send(res, 200, await switchGithub(typeof body.login === "string" && body.login ? body.login : undefined));

@@ -51,6 +51,7 @@ type Settings = {
   reviewChanges?: boolean; // have the Warden review what changed before the Quartermaster reports
   runFoundChecks?: boolean; // in a folder with no checks of its own, run the ones the camp finds there (verify.ts); off unless true
   prWatch?: boolean;       // look at the pull requests of recent worktrees now and then (pulls.ts); on unless false
+  githubLogin?: string;    // the GitHub account this outpost works as: its gh calls, pushes and pull requests (github.ts); gh's active account unless set
   jiraWrite?: JiraWrite;   // what the camp may write to Jira (jira.ts); nothing unless "on"
   providersApproved?: string[];             // other providers you've said may be sent confidential projects' work (approved where you work, say)
   smallModel?: string;                      // what does the camp's own small jobs (titles, tidying a memory, suggestions): a Claude model, or "<provider>:<model>", or "auto"
@@ -274,6 +275,18 @@ export const prWatchOn = () => read().prWatch !== false;
 export function setPrWatch(on: boolean) {
   const s = load();
   if (on) delete s.prWatch; else s.prWatch = false;
+  save(s);
+}
+
+// The GitHub login this outpost has chosen to work as (github.ts), or null when it never chose:
+// then it goes by whatever account gh has active on this machine. Only a name gh could have
+// given: letters, digits, - and _ (a company's managed accounts have one), never a leading "-".
+const GITHUB_LOGIN = /^[A-Za-z0-9_][A-Za-z0-9_-]{0,63}$/;
+export const githubLogin = (): string | null => { const l = read().githubLogin; return typeof l === "string" && GITHUB_LOGIN.test(l) ? l : null; };
+export function setGithubLogin(login: string | null) {
+  if (login !== null && !GITHUB_LOGIN.test(login)) throw new Error(`"${login}" isn't a GitHub login.`);
+  const s = load();
+  if (login) s.githubLogin = login; else delete s.githubLogin;
   save(s);
 }
 
