@@ -17,7 +17,13 @@ enterSandbox(`eval-${id}`, { keepRuntime: true });
 // Measure the crew as you've configured it, plus any --set overrides from the runner.
 // (EVAL_PLAIN=1 leaves your settings out: the tests use it, so they never read a real camp.)
 const realSettings = join(REPO, "camp", "settings.json");
-if (process.env.EVAL_PLAIN !== "1" && existsSync(realSettings)) copyFileSync(realSettings, "camp/settings.json");
+if (process.env.EVAL_PLAIN !== "1" && existsSync(realSettings)) {
+  copyFileSync(realSettings, "camp/settings.json");
+  // ...but under the crew's own names. A theme pack renames them (the Warden becomes the Security
+  // Officer, say), and the cases' rules name who did what: "the Warden reviewed it".
+  const s = JSON.parse(readFileSync("camp/settings.json", "utf8"));
+  if (s.pack !== undefined) { delete s.pack; writeFileSync("camp/settings.json", JSON.stringify(s, null, 2)); }
+}
 const overrides = JSON.parse(process.env.EVAL_SET ?? "{}") as Record<string, { model: string; effort?: string }>;
 if (Object.keys(overrides).length) {
   const s = existsSync("camp/settings.json") ? JSON.parse(readFileSync("camp/settings.json", "utf8")) : { agents: {} };
