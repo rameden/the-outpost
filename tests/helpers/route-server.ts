@@ -47,12 +47,17 @@ export async function startRouteServer(camp: string, env: Record<string, string>
   const child = startServer(camp, {
     ...process.env,
     CAMP_SIGN_IN_LINK: "1", CAMP_PORT: String(port),
+    OUTPOST_SECRETS: "file", // a key kept or forgotten is a file in the camp, never your keychain
     CAMP_RUNTIME: "api", ANTHROPIC_API_KEY: "test-key-not-real", ANTHROPIC_BASE_URL: NOWHERE,
     // gh is the stand-in (tests/fixtures/fake-gh.sh), signed in as one account, with no token of yours.
     CAMP_GH: join(REPO, "tests", "fixtures", "fake-gh.sh"), FAKE_GH_STATE: join(camp, "elsewhere", "gh-state"), FAKE_GH_LOG: join(camp, "elsewhere", "gh.log"), FAKE_GH_ACCOUNTS: "tester",
     GH_TOKEN: "", GITHUB_TOKEN: "",
     CLAUDE_CODE_EXECUTABLE: join(camp, "elsewhere", "no-claude-here"),
-    GCAL_TEST_BASE: NOWHERE, ELEVENLABS_BASE_URL: NOWHERE, ELEVENLABS_API_KEY: "", PROVIDER_BASE_URL_OPENAI: NOWHERE,
+    GCAL_TEST_BASE: NOWHERE, ELEVENLABS_BASE_URL: NOWHERE, ELEVENLABS_API_KEY: "",
+    // Every other provider (src/providers.ts PRESETS) at the same nowhere, with no key from your shell.
+    ...Object.fromEntries(["DEEPSEEK", "GEMINI", "GROQ", "OPENAI", "OPENROUTER"].flatMap((p) => [[`PROVIDER_BASE_URL_${p}`, NOWHERE], [`${p}_API_KEY`, ""]])),
+    // Jira linked from the environment would be used before the camp's own link: never in a test.
+    JIRA_BASE_URL: "", JIRA_EMAIL: "", JIRA_API_TOKEN: "",
     OUTPOSTS_DIR: join(camp, "elsewhere", "outposts"), OUTPOST_PROJECTS_DIR: join(camp, "elsewhere", "projects"), CAMP_LAUNCH_AGENTS: join(camp, "elsewhere", "launch-agents"),
     ...env,
   });
