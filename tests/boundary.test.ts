@@ -329,7 +329,7 @@ test("Linux: the desktop's message bus and keyring are covered over, so a sandbo
     }
   }
   // macOS: the keychain's folder is denied (and Linux's keyring files, by the same list).
-  assert.match(sandboxProfile({ writable: ["/work/project"] }), /deny file-read\*[^\n]*Library\/Keychains[^\n]*\.local\/share\/keyrings/);
+  assert.match(sandboxProfile({ writable: ["/work/project"] }), /deny file-read\*[^\n]*Library[\\/]+Keychains[^\n]*\.local[\\/]+share[\\/]+keyrings/); // either separator: your home folder's own
 });
 
 test("the sandbox profile: an agent's own outputs are writable inside the read-only camp, and git's config and hooks there still aren't", () => {

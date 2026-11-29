@@ -23,7 +23,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { storeGet, storeSet } from "../api.ts";
-import { cx } from "../format.ts";
+import { cx, shortDate } from "../format.ts";
 import { EggBar, PausedPill, usePause, type GameProps } from "./Bar.tsx";
 import { PAINT, PIXEL, SPRITE, UP, scoreText } from "./flight.ts";
 import { bareOf, quiet, skinFor } from "./skins.ts";
@@ -639,7 +639,7 @@ export function Sortie({ paused, onPause, onResume, onClose, onMode }: GameProps
       // What the game has to say: the stage coming up, how the last one went, or that it's over.
       const switchHint = game.daily ? "D: BACK TO A RANDOM RUN" : "D: TODAY'S DAILY RUN";
       if (game.phase === "intro" && game.since < INTRO) {
-        if (game.daily) label(g, `DAILY RUN · ${new Date().toLocaleDateString(undefined, { day: "numeric", month: "short" }).toUpperCase()}`, cx, cy - 40, 13, "#c8f6ff");
+        if (game.daily) label(g, `DAILY RUN · ${shortDate(new Date())}`, cx, cy - 40, 13, "#c8f6ff");
         label(g, `STAGE ${game.stage}`, cx, cy, 34, "#ffd84a");
         const twist = TWISTS[game.twist];
         if (twist.name) { label(g, twist.name.toUpperCase(), cx, cy + 32, 18, "#ff8a3a"); label(g, twist.says, cx, cy + 54, 12); }

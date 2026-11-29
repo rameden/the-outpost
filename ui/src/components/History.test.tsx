@@ -129,6 +129,18 @@ test("renaming happens in the row: Enter keeps the new name once, Escape leaves 
   expect(posts).toEqual([]);
 });
 
+test("Copy link copies the conversation's own address on this outpost, with nothing else in it", async () => {
+  vi.useRealTimers();
+  const writeText = vi.fn(async () => {});
+  Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+  setup();
+  fireEvent.click(screen.getByRole("button", { name: "Options for Rebuild the UI" }));
+  fireEvent.click(screen.getByRole("menuitem", { name: "Copy link" }));
+  await vi.waitFor(() => expect(writeText).toHaveBeenCalledWith(`${location.origin}/c/c1`));
+  expect(screen.queryByRole("menu")).toBeNull();
+  expect(posts).toEqual([]);
+});
+
 test("search looks inside conversations and shows where the words were found", async () => {
   vi.useRealTimers();
   const { setView } = setup();
@@ -246,8 +258,11 @@ test("the project dialog: name, description, folders, pinned references, and def
   fireEvent.change(within(dialog).getByLabelText(/^Pinned references/), { target: { value: "links/notes/topology.md\nhttps://ui.com/docs" } });
   fireEvent.change(within(dialog).getByLabelText(/^Web access/), { target: { value: "off" } });
   fireEvent.change(within(dialog).getByLabelText(/^Budget/), { target: { value: "1.5" } });
-  await vi.waitFor(() => expect(within(dialog).getByRole("option", { name: "Claude Haiku 5.5" })).toBeTruthy());
-  fireEvent.change(within(dialog).getByLabelText("Scout's model in this project"), { target: { value: "claude-haiku-5-5" } });
+  const modelButton = () => within(dialog).getByRole("button", { name: /^Scout's model in this project:/ }) as HTMLButtonElement;
+  await vi.waitFor(() => expect(modelButton().disabled).toBe(false));
+  expect(modelButton().getAttribute("aria-label")).toBe("Scout's model in this project: Same as the camp (Claude Sonnet 5.5)");
+  fireEvent.click(modelButton());
+  fireEvent.click(within(dialog).getByRole("option", { name: /^Claude Haiku 5\.5/ }));
   fireEvent.click(within(dialog).getByRole("button", { name: "Create project" }));
   await vi.waitFor(() => expect(onSaved).toHaveBeenCalled());
   expect(posts.find((p) => p.path === "/api/history")!.body).toEqual({
@@ -304,6 +319,23 @@ test("a project's page: what the crew is told, what they've learned, usage, file
   fireEvent.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Survey" }));
   await vi.waitFor(() => expect(setView).toHaveBeenLastCalledWith({ kind: "conversation", id: "s1" }));
   expect(posts.find((p) => p.path === "/api/project/survey")!.body).toEqual({ id: "p1" });
+});
+
+test("a project's page stops offering a pull request for a worktree whose pull request is merged", async () => {
+  const ws = { link: "mi-web-app", path: "/code/web-camp/MP-544", branch: "MP-544-open-button", base: "abc123", created: true, changed: 0, commits: 3 };
+  const page = PAGE as { workspaces: object[] };
+  page.workspaces = [ws];
+  try {
+    const show = (prs: object[]) => render(<ProjectPage S={{ ...S, prs } as unknown as CampState} store={createFeedStore()} project={HISTORY.projects[1]}
+      setView={() => {}} refresh={() => {}} patch={() => {}} onEdit={() => {}} onDelete={() => {}} />);
+    const open = show([]);
+    await vi.waitFor(() => expect(screen.getByRole("button", { name: "Pull request…" })).toBeTruthy());
+    open.unmount();
+    show([{ path: ws.path, state: "MERGED", number: 12 }]);
+    await vi.waitFor(() => expect(screen.getByText(/pull request merged/)).toBeTruthy());
+    expect(screen.queryByRole("button", { name: /^Pull request/ })).toBeNull();
+    expect(screen.getByRole("button", { name: "Remove worktree" })).toBeTruthy(); // no strip here to offer it, so the box keeps it
+  } finally { page.workspaces = []; }
 });
 
 test("a conversation's view: its earlier runs from history, then its live ones, never twice", () => {

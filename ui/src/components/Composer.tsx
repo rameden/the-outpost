@@ -21,6 +21,8 @@ import { noteFile } from "../notes.ts";
 import { isMaeKey } from "../tickets.ts";
 import { useDismiss } from "./usePopover.ts";
 import { StatusStack, queueBehind } from "./StatusStack.tsx";
+import { NO_RECALL, pastRequests, recallStep, type Recall } from "./recall.ts";
+import { whichOf } from "../shortcuts.ts";
 
 const MAX_FOLDER_FILES = 200;
 
@@ -88,6 +90,8 @@ export const Composer = memo(function Composer({ S, store, refresh, patch, ref, 
   // it, so a message written in another conversation can't be sent to that one.
   const [repliedAt, setRepliedAt] = useState(draftKey);
   if (repliedAt !== draftKey) { setRepliedAt(draftKey); setReply(null); }
+  const recall = useRef<Recall>(NO_RECALL); // which earlier message ↑ has put back (recall.ts)
+  useEffect(() => { recall.current = NO_RECALL; }, [draftKey]);
   // One send at a time: a second Enter while the first is still on its way would start two runs.
   const sendingNow = useRef(false);
   const [sending, setSending] = useState(false);
@@ -412,6 +416,18 @@ export const Composer = memo(function Composer({ S, store, refresh, patch, ref, 
       }
       if (ev.key === "Enter" || ev.key === "Tab") { ev.preventDefault(); return pickMention(mention.index); }
       if (ev.key === "Escape") { ev.preventDefault(); return setMention(null); }
+    }
+    // ↑/↓ in an empty box: your earlier messages here (recall.ts). Never while a menu is open.
+    const dir = mention ? undefined : whichOf(["recall-back", "recall-on"], ev);
+    if (dir && draftKey?.startsWith("c:")) {
+      const box = input.current?.value ?? text;
+      const step = recallStep(pastRequests(store.getState().items, draftKey.slice(2)), recall.current, box, dir === "recall-back" ? "back" : "on");
+      if (step) {
+        ev.preventDefault();
+        recall.current = step;
+        select.current = [step.shown.length, step.shown.length];
+        return setText(step.shown);
+      }
     }
     if (ev.key === "Enter" && !ev.shiftKey && !ev.nativeEvent.isComposing) {
       ev.preventDefault();

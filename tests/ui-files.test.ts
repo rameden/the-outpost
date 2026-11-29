@@ -6,7 +6,7 @@ import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { withOutpost } from "../src/outpost.ts";
-import { uiPage, uiAsset, uiCsp, UI_CSP, splashPage, SPLASH_CSP, SPLASH_FILE, ASSET_CACHE } from "../src/ui-files.ts";
+import { uiPage, uiAsset, isAppPath, uiCsp, UI_CSP, splashPage, SPLASH_CSP, SPLASH_FILE, ASSET_CACHE } from "../src/ui-files.ts";
 import { withFilms } from "../scripts/tour-films.ts";
 
 const dist = mkdtempSync(join(tmpdir(), "mae-ui-"));
@@ -165,4 +165,9 @@ test("the tour's films are drawn by the page itself, so its policy needs nothing
   // The films take the page's colours; the few they need beyond those are set for light and for dark.
   const extra = [...page.matchAll(/--bad: (#[0-9a-f]{6});/g)].map((m) => m[1]);
   assert.deepEqual(extra, ["#a94630", "#e88468", "#e88468"], "light, then dark by the system, then dark by choice");
+});
+
+test("the page's own addresses are the page; the camp's paths and the tour keep theirs", () => {
+  for (const at of ["/home", "/all", "/new", "/c/abc", "/p/site", "/p/site/new", "/projects", "/tickets", "/activity", "/activity/jobs", "/memory/member/scout", "/settings/models"]) assert.ok(isAppPath(at), at);
+  for (const at of ["/", "/api/state", "/api/c", "/assets/index.js", "/events", "/splash", "/hub.html", "/oauth2/start", "/cats", "/c/../api/state"]) assert.ok(!isAppPath(at), at);
 });

@@ -5,6 +5,9 @@
 //                                        --about "what it's for" to describe it for the crew)
 //   npm run outpost -- start Work        run it, serving the last build of the page (like ui:serve)
 //   npm run outpost -- start Work --dev  run it with the page reloading as you edit (like npm run ui)
+//   npm run outpost -- link Work         a one-time sign-in link for a running outpost (ten minutes),
+//                                        for one that was started where its own link isn't printed
+//                                        (launchd, the relay: src/signin-print.ts)
 //   npm run outpost -- where Work        name, slug, port, folder and mae|other, tab-separated
 //                                        (for scripts/relay/relay.sh and scripts/tailscale.sh)
 //
@@ -17,7 +20,8 @@
 // outpost learns or installs stay in that outpost.
 
 import { spawn, spawnSync, type ChildProcess, type StdioOptions } from "node:child_process";
-import { copyFileSync, cpSync, existsSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
+import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { request } from "node:http";
 import { createConnection } from "node:net";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -115,6 +119,30 @@ async function start(o: Place, dev: boolean) {
   child.on("exit", (code) => process.exit(code ?? 0));
 }
 
+// A sign-in link from the running outpost itself, asked for with its key (camp/.token, which is
+// yours to read), the way scripts/relay/relay.sh link does. Printed here, never to a log.
+export function signInLink(o: Place): Promise<string> {
+  let token = "";
+  try { token = readFileSync(join(o.dir, "camp", ".token"), "utf8").trim(); } catch { /* none yet */ }
+  if (!token) return Promise.reject(new Error(`Outpost ${o.name} has no key yet: start it once first.`));
+  return new Promise((done, fail) => {
+    // To 127.0.0.1, but as localhost: the link names the address the request came to, and a browser keeps the key for that one.
+    const req = request({ host: "127.0.0.1", port: o.port, method: "POST", path: "/api/login/link", headers: { host: `localhost:${o.port}`, "x-camp-token": token, "content-type": "application/json" } }, (res) => {
+      let body = "";
+      res.on("data", (d) => { body += d; });
+      res.on("end", () => {
+        try {
+          const j = JSON.parse(body);
+          if (res.statusCode === 200 && typeof j.link === "string") return done(j.link);
+          fail(new Error(`Outpost ${o.name} said no: ${j.error ?? res.statusCode}`));
+        } catch { fail(new Error(`Outpost ${o.name} answered with something that isn't a link.`)); }
+      });
+    });
+    req.on("error", () => fail(new Error(`Outpost ${o.name} isn't running on port ${o.port}.`)));
+    req.end("{}");
+  });
+}
+
 async function list() {
   const all = outposts();
   const up = await Promise.all(all.map((o) => listening(o.port)));
@@ -143,13 +171,20 @@ async function main(args: string[]) {
     if (!o) throw new Error(`No outpost called ${name}. These are: ${outposts().map((x) => x.name).join(", ")}.`);
     return void process.stdout.write([o.name, outpostSlug(o.name), o.port, o.dir, o.dir === ROOT ? "mae" : "other"].join("\t") + "\n");
   }
+  if (cmd === "link") {
+    const name = words.join(" ") || DEFAULT_NAME;
+    const o = find(name);
+    if (!o) throw new Error(`No outpost called ${name}. These are: ${outposts().map((x) => x.name).join(", ")}.`);
+    console.log(`${await signInLink(o)}\n   Signs one browser into Outpost ${o.name}, once, within ten minutes.`);
+    return;
+  }
   if (cmd === "start") {
     const name = words.join(" ") || DEFAULT_NAME;
     const o = find(name);
     if (!o) throw new Error(`No outpost called ${name}. These are: ${outposts().map((x) => x.name).join(", ")}.`);
     return start(o, rest.includes("--dev"));
   }
-  throw new Error(`Unknown: ${cmd}. Try list, new <name>, start <name> [--dev] or where <name>.`);
+  throw new Error(`Unknown: ${cmd}. Try list, new <name>, start <name> [--dev], link <name> or where <name>.`);
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

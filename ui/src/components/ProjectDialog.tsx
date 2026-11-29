@@ -6,9 +6,11 @@
 
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { api, errorText } from "../api.ts";
-import { autoName, isAuto, nameNow, shortModel } from "../format.ts";
+import { nameNow } from "../format.ts";
+import { friendlyModel } from "./modelNames.ts";
 import type { CampState, History, PickResult, Project, ProjectSettings } from "../types.ts";
-import { AUTO_CHOICES, useModelList } from "./ModelPicker.tsx";
+import { useModelList } from "./ModelPicker.tsx";
+import { ModelSelect } from "./ModelSelect.tsx";
 import { Icon } from "./bits.tsx";
 import { Dialog } from "./Dialog.tsx";
 
@@ -211,12 +213,8 @@ export function ProjectDialog({ S, project, onClose, onSaved }: {
               return (
                 <div key={c.id} className="dialog-model">
                   <span>{c.emoji} {c.name}</span>
-                  <select aria-label={`${c.name}'s model in this project`} value={mine?.model ?? ""} onChange={(ev) => setAgent(c.id, { model: ev.target.value, effort: "" })}>
-                    <option value="">Same as the {w("camp")} ({shortModel(c.model)})</option>
-                    {mine?.model && !isAuto(mine.model) && !models?.models.some((m) => m.id === mine.model) && <option value={mine.model}>{shortModel(mine.model)}</option>}
-                    {AUTO_CHOICES.map((a) => <option key={a.id} value={a.id}>{autoName(a.id)}</option>)}
-                    {models?.models.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
-                  </select>
+                  <ModelSelect label={`${c.name}'s model in this project`} value={mine?.model ?? ""} models={models?.models} auto
+                    extras={[{ value: "", label: `Same as the ${w("camp")} (${friendlyModel(c.model, undefined, models?.models)})` }]} onChange={(v) => setAgent(c.id, { model: v, effort: "" })} />
                   <select aria-label={`${c.name}'s effort in this project`} value={mine?.effort ?? ""} disabled={!mine?.model} onChange={(ev) => setAgent(c.id, { effort: ev.target.value })}>
                     <option value="">default effort</option>
                     {efforts.map((e) => <option key={e} value={e}>{e}</option>)}

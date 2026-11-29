@@ -7,7 +7,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { api, errorText } from "../api.ts";
-import { cx } from "../format.ts";
+import { cx, date, shortDate, timeOfDay, weekday } from "../format.ts";
 import type { CalendarWeek, WeekCalendars, WeekEvent } from "../types.ts";
 import { Icon } from "./bits.tsx";
 import { Dialog } from "./Dialog.tsx";
@@ -22,7 +22,7 @@ export function weekStart(d: Date): Date {
 }
 const addDays = (d: Date, n: number) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + n);
 const dayKey = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-const time = (iso: string) => new Date(iso).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+const time = (iso: string) => timeOfDay(iso);
 const answerText = (a: string | null) => a === "needsAction" ? "Not answered yet" : a === "tentative" ? "Maybe" : a === "declined" ? "Declined" : "";
 
 // Which of the week's days an event shows on: an all-day one on each day it covers (Google's end
@@ -102,7 +102,7 @@ export function WeekCalendar({ now = new Date() }: { now?: Date }) {
   }, [week, days]);
 
   const last = days[6];
-  const span = `${start.toLocaleDateString([], { month: "short", day: "numeric" })} – ${last.toLocaleDateString([], { month: start.getMonth() === last.getMonth() ? undefined : "short", day: "numeric" })}`;
+  const span = start.getFullYear() === last.getFullYear() ? `${shortDate(start)} – ${shortDate(last)}` : `${date(start)} – ${date(last)}`;
 
   return (
     <section aria-label="Your week">
@@ -122,9 +122,9 @@ export function WeekCalendar({ now = new Date() }: { now?: Date }) {
             return (
               <li key={k} className={cx("home-week-day", k === today && "today", k < today && "past")} aria-current={k === today ? "date" : undefined}>
                 {/* The date is the button; it stretches over the whole card, under the event links. */}
-                <button type="button" className="home-week-date" aria-label={`Open ${d.toLocaleDateString([], { weekday: "long", month: "long", day: "numeric" })}`}
+                <button type="button" className="home-week-date" aria-label={`Open ${weekday(d)} ${date(d)}`}
                   aria-haspopup="dialog" onClick={() => setOpened(k)}>
-                  <span>{d.toLocaleDateString([], { weekday: "short" })}</span><b>{d.getDate()}</b>
+                  <span>{weekday(d, true)}</span><b>{d.getDate()}</b>
                 </button>
                 {!week ? <span className="meta">…</span> : list.length === 0 ? <span className="meta home-week-free">Free</span> : (
                   <ul className="home-week-events">
@@ -165,8 +165,8 @@ function DayDialog({ day, today, events, onClose }: { day: Date; today: string; 
     <Dialog className="dialog home-day" labelledBy="home-day-title" onClose={onClose}>
       <div className="home-day-head">
         <h2 id="home-day-title" className={cx(k === today && "today")}>
-          <span>{day.toLocaleDateString([], { weekday: "long" })}</span>
-          <b>{day.toLocaleDateString([], { month: "long", day: "numeric" })}</b>
+          <span>{weekday(day)}</span>
+          <b>{date(day)}</b>
         </h2>
         <button type="button" className="btn small" data-autofocus onClick={onClose} aria-label="Close">✕</button>
       </div>

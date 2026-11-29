@@ -16,7 +16,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type MouseEvent } from "react";
 import { Icon } from "../components/bits.tsx";
 import { contour } from "../components/MaeSystem.tsx";
-import { cx, plural } from "../format.ts";
+import { cx, date, plural } from "../format.ts";
 import { PLANET_R, STARS, SUN_R } from "../orbit/scene.ts";
 import { chart, lapOf, lineAt, toneOf } from "./chart.ts";
 import { MaeMark } from "../components/MaeLogo.tsx";
@@ -61,10 +61,10 @@ export function ago(then: number, now = Date.now()): string {
   if (hours < 24) return `${hours} ${plural(hours, "hour")} ago`;
   const days = Math.round(hours / 24);
   if (days < 30) return `${days} ${plural(days, "day")} ago`;
-  return new Date(then).toLocaleDateString([], { year: "numeric", month: "short", day: "numeric" });
+  return date(then);
 }
 
-const day = (t: number) => new Date(t).toLocaleDateString([], { year: "numeric", month: "short", day: "numeric" });
+const day = (t: number) => date(t);
 const tone = (line: number) => ({ "--c": `var(--c-${toneOf(line)})` }) as CSSProperties;
 const lap = (line: number) => ({ "--lap": `${lapOf(line)}s` }) as CSSProperties;
 const PANEL = 400, NARROW = 760; // the panel's room beside the chart, and the width under which it sits below instead (as the stylesheet has it)

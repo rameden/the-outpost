@@ -12,7 +12,8 @@
 //   - reports from scheduled jobs, to read and mark as read.
 
 import { useMemo, useState } from "react";
-import { errorText } from "../api.ts";
+import { api, errorText } from "../api.ts";
+import { ask } from "./Confirm.tsx";
 import { AskCard } from "../feed/AskCard.tsx";
 import type { View } from "../feed/conversation.ts";
 import { findNodes, type AskNode } from "../feed/reducer.ts";
@@ -23,10 +24,45 @@ import type { Need } from "../needs.ts";
 import { Inbox as Reports, Skills } from "../panels/Records.tsx";
 import { useHome } from "../settings/DrivePage.tsx";
 import { ProposalCard } from "../settings/MemoryPage.tsx";
-import type { BriefLine, CampState } from "../types.ts";
+import type { BriefLine, CampState, Proposal } from "../types.ts";
 import { w } from "../words.ts";
 import { Empty, Icon } from "./bits.tsx";
 import { Chained, chainedOf } from "./Waiting.tsx";
+
+// Keep all, or dismiss all, of the memory suggestions shown, one after another through the same
+// call each card makes. "Keep all" takes the suggestions to keep a new line, as they were written
+// (a tidy or a merge rewrites what's kept, so each of those is still approved on its own card).
+// "Dismiss all" turns every one down, after asking once. If one fails, it stops there, says how
+// many went through, and the list is fetched again, so what's left is what's still waiting.
+export function AllAtOnce({ proposals, refresh }: { proposals: Proposal[]; refresh: () => void }) {
+  const [busy, setBusy] = useState<"" | "keep" | "dismiss">("");
+  const [error, setError] = useState("");
+  const keepable = proposals.filter((p) => p.kind === "keep");
+  if (proposals.length < 2) return null; // one is decided on its own card
+  const run = async (how: "keep" | "dismiss") => {
+    const list = how === "keep" ? keepable : proposals;
+    if (how === "dismiss" && !(await ask({ title: `Dismiss all ${list.length} suggestions?`, body: "None of them is kept or changed in memory. This can't be undone.", action: `Dismiss all ${list.length}`, danger: true }))) return;
+    setBusy(how); setError("");
+    let done = 0;
+    try {
+      for (const p of list) {
+        await api("/api/memory/proposal", { id: p.id, action: how === "keep" ? "approve" : "dismiss" }); // kept as it was written
+        done++;
+      }
+    } catch (e) {
+      const did = how === "keep" ? "Kept" : "Dismissed";
+      setError(`${did} ${done} of ${list.length}; the rest are still here. What went wrong: ${errorText(e)}`);
+    }
+    setBusy(""); refresh();
+  };
+  return (
+    <div className="inbox-all">
+      {keepable.length > 1 && <button type="button" className="btn small" disabled={!!busy} onClick={() => void run("keep")}>{busy === "keep" ? "Keeping…" : `Keep all ${keepable.length}`}</button>}
+      <button type="button" className="btn small" disabled={!!busy} onClick={() => void run("dismiss")}>{busy === "dismiss" ? "Dismissing…" : `Dismiss all ${proposals.length}`}</button>
+      {error && <div className="form-error" role="alert">{error}</div>}
+    </div>
+  );
+}
 
 export function Inbox({ S, store, refresh, needs, count, onSeenAll, setView, onStartTicket }: {
   S: CampState; store: FeedStore; refresh: () => void;
@@ -131,6 +167,7 @@ export function Inbox({ S, store, refresh, needs, count, onSeenAll, setView, onS
         <section aria-label="Memory">
           <h3 className="inbox-head">Memory <span className="count needs">{proposals.length}</span></h3>
           <p className="set-note">What the {w("crew")} suggests remembering, tidying or merging. Nothing is kept or changed until you approve it; you can edit each one first. <button type="button" className="linkish" onClick={() => setView({ kind: "memory" })}>Open Memory</button></p>
+          <AllAtOnce proposals={proposals} refresh={refresh} />
           <ul className="mem-waiting">{proposals.map((p) => <ProposalCard key={p.id} p={p} refresh={refresh} />)}</ul>
         </section>
       )}

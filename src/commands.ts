@@ -13,8 +13,8 @@
 // No imports, and nothing that needs Node: the page bundles this file as it is.
 // (Like Hermes Agent's hermes_cli/commands.py COMMAND_REGISTRY.)
 
-// Where a command can be typed: the terminal (npm run cli), the page, a chat gateway (none yet:
-// marked on the ones that need nothing but text back, so one can start from them).
+// Where a command can be typed: the terminal (npm run cli), the page, a chat gateway (Slack,
+// gateway.ts: marked on the ones that need nothing but text back).
 export type Surface = "cli" | "ui" | "gateway";
 // While a run is going: "dispatch" runs it anyway; "reject" says to wait (it would change what the
 // run is working on, or asks you something in the middle of it).
@@ -71,12 +71,12 @@ export const COMMAND_REGISTRY = [
   { name: "layout", description: "Arrange the page's zones", category: "Panes", surfaces: ["ui"], busy: "dispatch" },
 
   // ---- Records: what the camp keeps
-  { name: "memory", args: "[name]", description: "Open Memory: what the {crew} remembers, and the wiki", category: "Records", surfaces: ["cli", "ui", "gateway"], busy: "dispatch",
-    per: { cli: { args: "<name>", description: "What that {crew} member remembers, and how many sessions they've had" }, gateway: { args: "<name>", description: "What that {crew} member remembers, and how many sessions they've had" } } },
-  { name: "wiki", description: "The {camp} wiki's index (pages live in camp/wiki/)", category: "Records", surfaces: ["cli", "ui", "gateway"], busy: "dispatch", per: { ui: { description: "Open Memory, where the wiki is", hidden: true } } },
+  { name: "memory", args: "[name]", description: "Open Memory: what the {crew} remembers, and the wiki", category: "Records", surfaces: ["cli", "ui"], busy: "dispatch",
+    per: { cli: { args: "<name>", description: "What that {crew} member remembers, and how many sessions they've had" } } },
+  { name: "wiki", description: "The {camp} wiki's index (pages live in camp/wiki/)", category: "Records", surfaces: ["cli", "ui"], busy: "dispatch", per: { ui: { description: "Open Memory, where the wiki is", hidden: true } } },
   { name: "log", description: "The {log}: recent runs ({expeditions}, {quests} and jobs), with who went, how it ended, time, tokens, and cost", category: "Records", surfaces: ["cli", "gateway"], busy: "dispatch" },
   { name: "jobs", description: "Scheduled jobs (they run while {hq} is open; npm run watch:install for always)", category: "Records", surfaces: ["cli", "gateway"], busy: "dispatch" },
-  { name: "week", args: "[last]", description: "The weekly review: the last seven days of runs counted up, with no model used (cost, ratings, what you stopped or corrected, errors, runs worth making into evals). /week last: last week, Monday to Sunday", category: "Records", surfaces: ["cli", "ui", "gateway"], busy: "dispatch" },
+  { name: "week", args: "[last]", description: "The weekly review: the last seven days of runs counted up, with no model used (cost, ratings, what you stopped or corrected, errors, runs worth making into evals). /week last: last week, Monday to Sunday", category: "Records", surfaces: ["cli", "ui"], busy: "dispatch" },
 
   // ---- Folders & work: where the crew works
   { name: "link", args: "<path> [--edit]", description: "Let the {crew} read a folder on your disk as links/<name>/ (no upload)", category: "Folders & work", surfaces: ["cli"], busy: "dispatch" },
@@ -92,6 +92,7 @@ export const COMMAND_REGISTRY = [
   { name: "budget", args: "[dollars | off]", description: "Stop each {expedition} once it has spent this much (all agents together)", category: "Models & spend", surfaces: ["cli"], busy: "dispatch" },
 
   // ---- Info
+  { name: "shortcuts", description: "Keyboard shortcuts", category: "Info", surfaces: ["ui"], busy: "dispatch" },
   { name: "help", description: "This list", category: "Info", surfaces: ["cli", "ui", "gateway"], busy: "dispatch", per: { ui: { description: "Every command, in the palette" } } },
   { name: "exit", aliases: ["quit"], description: "{Close}", category: "Info", surfaces: ["cli"], busy: "dispatch" },
 ] as const satisfies readonly CommandDef[];

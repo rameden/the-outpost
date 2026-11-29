@@ -23,7 +23,7 @@ async function start(env: Record<string, string> = {}, opts: { signIn?: boolean 
   const port = await freePort();
   const child = spawn(process.execPath, ["--import", "tsx", join(REPO, "src", "server.ts")], {
     cwd: camp, stdio: ["ignore", "pipe", "pipe"],
-    env: { ...process.env, CAMP_PORT: String(port), CAMP_RUNTIME: "api", ANTHROPIC_API_KEY: "test-key-not-real", ANTHROPIC_BASE_URL: "http://127.0.0.1:9", ...env },
+    env: { ...process.env, CAMP_SIGN_IN_LINK: "1", CAMP_PORT: String(port), CAMP_RUNTIME: "api", ANTHROPIC_API_KEY: "test-key-not-real", ANTHROPIC_BASE_URL: "http://127.0.0.1:9", ...env },
   });
   started.push(child);
   let text = "";
@@ -63,6 +63,17 @@ test("signing in: the link carries a code that works once, never the key; the pa
   assert.ok(!(await page.text()).includes(key));
   assert.equal((await get(c, "/assets/nope.js", null)).status, 404);
   assert.equal((await get(c, "/api/ping", null)).status, 401, "what the page asks for does need the key");
+  // Each page's own address is the same page (it reads the address to know what to show); the
+  // camp's own paths keep their answers, and an address that's none of them isn't the page.
+  const body = await (await get(c, "/", null)).text();
+  for (const at of ["/c/c-1a2b", "/p/site/new", "/activity/jobs", "/memory/map?page=wiki%2Fa.md", "/settings/models", "/home"]) {
+    const r = await get(c, at, null);
+    assert.equal(r.status, page.status, at);
+    assert.equal(await r.text(), body, at);
+  }
+  assert.equal((await get(c, "/api/nope", null)).status, 401);
+  assert.equal((await get(c, "/assets/c/x.js", null)).status, 404);
+  assert.equal((await get(c, "/elsewhere", null)).status, 401);
   // A wrong code gets nothing; the right one gets the key, once.
   assert.equal((await login(c.port, "0".repeat(32))).status, 401);
   assert.equal((await login(c.port, "")).status, 401);
@@ -331,5 +342,52 @@ test("LAN mode: other machines reach it by this machine's names; the terminal an
   assert.equal((await ask({ ...local, host: `127.0.0.1:${c.port}`, path: "/api/term" })).json.terminals.length, 0, "and nothing was opened by trying");
   const pick = await ask({ ...away, path: "/api/links/pick", body: {} });
   assert.match(pick.json.unsupported, /opens on the camp's own machine/);
+  assert.equal(await stop(c), 0);
+});
+
+// Started where its output may be kept in a file (launchd, the relay's job): no terminal and no
+// star chart reading it. The line has the plain address, and no code lands in the log; a way in
+// is still there (npm run outpost -- link), and the Scheduled jobs page can ask about the watcher.
+import { mkdirSync as mkdirAt, mkdtempSync as tempAt } from "node:fs";
+import { tmpdir as tmpAt } from "node:os";
+import { signInLink } from "../scripts/outpost.ts";
+import { watchAgent, watchLabel, watchPlist, plistPath } from "../src/watcher.ts";
+test("with its output going to a file, it prints its plain address and no sign-in code; a link is still to be had, and it says whether jobs run while it's closed", async () => {
+  const agents = tempAt(join(tmpAt(), "mae-agents-"));
+  mkdirAt(agents, { recursive: true });
+  const port = await freePort();
+  const child = spawn(process.execPath, ["--import", "tsx", join(REPO, "src", "server.ts")], {
+    cwd: camp, stdio: ["ignore", "pipe", "pipe"],
+    env: { ...process.env, CAMP_SIGN_IN_LINK: "", CAMP_LAUNCH_AGENTS: agents, CAMP_PORT: String(port), CAMP_RUNTIME: "api", ANTHROPIC_API_KEY: "test-key-not-real", ANTHROPIC_BASE_URL: "http://127.0.0.1:9" },
+  });
+  started.push(child);
+  let text = "";
+  child.stdout!.on("data", (d) => (text += d));
+  child.stderr!.on("data", (d) => (text += d));
+  const exited = new Promise<number | null>((ok) => child.on("exit", (code) => ok(code)));
+  await new Promise<void>((ok, no) => {
+    const giveUp = setTimeout(() => no(new Error(`the camp didn't start:\n${text}`)), 30_000);
+    const look = () => { if (/Scheduled jobs run while this is open/.test(text)) { clearTimeout(giveUp); child.stdout!.off("data", look); ok(); } };
+    child.stdout!.on("data", look);
+  });
+  assert.match(text, new RegExp(`is up: http://localhost:${port}/\\n`));
+  assert.doesNotMatch(text, /#k=/, "no sign-in code in what may be a log");
+  assert.doesNotMatch(text, /Press Enter here/);
+  assert.match(text, /make a sign-in link with: npm run outpost -- link/);
+  // The way in for a new browser: a link the outpost makes when asked with its key.
+  const c: Camp = { child, port, code: "", token: readFileSync(join(camp, "camp", ".token"), "utf8").trim(), out: () => text, exited };
+  const link = await signInLink({ name: "Mae", port, dir: camp });
+  const code = link.match(new RegExp(`^http://localhost:${port}/#k=([0-9a-f]{32})$`))?.[1];
+  assert.ok(code, link);
+  assert.equal((await login(port, code!)).status, 200);
+  assert.ok(!text.includes(code!), "and that link went to whoever asked, not to the output");
+  // Whether its jobs run while it's closed: looked up, nothing changed.
+  const ask = async () => (await (await get(c, "/api/jobs/background")).json()) as { on: boolean; command: string | null };
+  assert.equal((await ask()).on, false);
+  if (process.platform === "darwin") {
+    assert.match((await ask()).command ?? "", /npm run watch:install -- Mae$/);
+    writeFileSync(plistPath(watchLabel(camp, REPO), agents), watchPlist(watchAgent(camp, "file:///tsx", REPO, {})));
+    assert.deepEqual(await ask(), { on: true, command: null });
+  } else assert.equal((await ask()).command, null);
   assert.equal(await stop(c), 0);
 });

@@ -25,7 +25,7 @@
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { api, errorText } from "../api.ts";
 import { examples } from "../feed/Feed.tsx";
-import { cx, money, plural, when } from "../format.ts";
+import { briefFrom, cx, date, money, plural, timeOfDay, weekday, when } from "../format.ts";
 import { briefOnly, inboxLabel, inboxPreview, NO_INBOX, type InboxCount } from "../inbox.ts";
 import type { Need } from "../needs.ts";
 import { switchRuntime } from "../runtime.ts";
@@ -57,7 +57,7 @@ export function greeting(now: Date, name?: string): string {
 // held: how many plans you approved to start later are still waiting (they're live, not in the brief).
 // live: today, what's waiting on you is the Inbox's count, the same number the header shows; the
 // brief's own list (an earlier day's, or what only the brief found) is said only without it.
-const clock = (iso: string) => new Date(iso).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+const clock = (iso: string) => timeOfDay(iso);
 
 export function kickoff(b: Brief, held = 0, live?: InboxCount): string {
   const out: string[] = [];
@@ -254,17 +254,17 @@ export function Home({ S, setView, onStartTicket, onOpenNote, onOpenMemory, refr
     <HomeSky ref={sky} />
     <div className="feed proj-page home" onScroll={(ev) => sky.current?.scrolled(ev.currentTarget.scrollTop)}>
       <header className="home-hero">
-        <div className="home-date">{now.toLocaleDateString([], { weekday: "long", month: "long", day: "numeric" })}</div>
+        <div className="home-date">{weekday(now)}, {date(now)}</div>
         <h2>{greeting(now, home?.name)}</h2>
         <p className="home-kickoff" role="status">
           {!home ? "One moment: reading where things stand…" : brief ? kickoff(brief, day ? 0 : held.length, day ? undefined : inbox) : inbox.waiting ? `${waitingLine(inbox)} There's no brief yet.` : held.length ? `${heldLine(held.length)} There's no brief yet.` : "There's no brief yet. Write one, and this is where your day starts: what's waiting on you, your tickets, what's upcoming and your notes."}
         </p>
         <div className="home-hero-foot">
-          <span className="meta">{brief ? (day ? `The brief for ${day}.` : fresh ? `Written ${when(brief.written)}.` : `This is the brief from ${brief.day}.`) : ""}</span>
+          <span className="meta">{brief ? (day ? `The brief for ${date(day)}.` : fresh ? `Written ${when(brief.written)}.` : `This is ${briefFrom(brief.day, home?.today ?? brief.day)}.`) : ""}</span>
           {!!home?.days.length && (
             <select aria-label="Which day's brief" value={day ?? ""} onChange={(ev) => setDay(ev.target.value || null)}>
               <option value="">Latest brief</option>
-              {home.days.filter((d) => d !== home.brief?.day).map((d) => <option key={d} value={d}>{d}</option>)}
+              {home.days.filter((d) => d !== home.brief?.day).map((d) => <option key={d} value={d}>{date(d)}</option>)}
             </select>
           )}
           <button type="button" className="btn small" disabled={busy === "brief"} title="Look at GitHub and Jira again and write today's brief now" onClick={rewrite}>{busy === "brief" ? "Writing…" : fresh ? "Write it again" : "Write today's brief"}</button>

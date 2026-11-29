@@ -1,6 +1,7 @@
-// The Activity page: what the camp has been doing and what it costs, as tabs. Usage (the spend
+// The Activity page: what the camp has been doing and what it costs, as tabs. The Inbox first
+// (the one list of everything waiting on you, where the header's count leads), then Usage (the spend
 // and the log of every run), Stats, automatic work (what's on; the switches are in Settings →
-// Automatic work), scheduled jobs, and the Inbox: the one list of everything waiting on you.
+// Automatic work), and scheduled jobs.
 
 import type { ActivityTab, View } from "../feed/conversation.ts";
 import type { FeedStore } from "../feed/store.ts";
@@ -18,11 +19,11 @@ import { PageTabs, type PageTab } from "./PageTabs.tsx";
 
 // inbox: how many things are in the Inbox (inbox.ts), the same number the header and the sidebar show.
 export const activityTabs = (inbox = 0): PageTab<ActivityTab>[] => [
+  { id: "inbox", label: "Inbox", count: inbox, title: "Everything waiting on you, and where you answer it" },
   { id: "usage", label: "Usage", title: `What the ${w("camp")} has spent, and the log of every ${w("expedition")} and job run` },
   { id: "stats", label: "Stats" },
   { id: "unasked", label: "Automatic work", title: `What ${outpostName()} does before you ask` },
   { id: "jobs", label: "Scheduled jobs" },
-  { id: "inbox", label: "Inbox", count: inbox, title: "Everything waiting on you, and where you answer it" },
 ];
 
 const noNeeds: Need[] = [];
@@ -39,11 +40,11 @@ export function ActivityPage({ S, store, tab, setTab, refresh, onOpenSettings, s
       <header className="proj-head"><div><h2>Activity</h2><div className="meta">What the {w("camp")} has been doing, what it cost, and what's waiting on you.</div></div></header>
       <PageTabs label="Activity" tabs={tabs} value={tab} onChange={setTab} />
       <div className="page-panel" role="tabpanel" aria-label={tabs.find((t) => t.id === tab)?.label}>
-        {tab === "usage" ? <Usage S={S} refresh={refresh} onOpenSettings={() => onOpenSettings("limits")} />
+        {tab === "inbox" ? <Inbox S={S} store={store} refresh={refresh} needs={needs} count={inbox} onSeenAll={onSeenAll} setView={setView} onStartTicket={onStartTicket} />
+          : tab === "usage" ? <Usage S={S} refresh={refresh} onOpenSettings={() => onOpenSettings("limits")} />
           : tab === "stats" ? <StatsPage S={S} />
           : tab === "unasked" ? <AutomaticSummary S={S} onOpen={() => onOpenSettings("automatic")} />
-          : tab === "jobs" ? <Jobs S={S} refresh={refresh} />
-          : <Inbox S={S} store={store} refresh={refresh} needs={needs} count={inbox} onSeenAll={onSeenAll} setView={setView} onStartTicket={onStartTicket} />}
+          : <Jobs S={S} refresh={refresh} />}
       </div>
     </div>
   );

@@ -3,8 +3,9 @@
 import { useEffect, useRef, useState } from "react";
 import { api, errorText } from "../api.ts";
 import type { Character, ModelList } from "../types.ts";
-import { autoName, isAuto } from "../format.ts";
+import { isAuto } from "../format.ts";
 import { useDismiss } from "./usePopover.ts";
+import { AUTO_CHOICES, ModelSelect } from "./ModelSelect.tsx";
 
 import { w } from "../words.ts";
 // The model list, per runtime (your subscription and the API offer different models).
@@ -13,29 +14,8 @@ const lists = new Map<string, ModelList>();
 // The model list for this runtime, loaded once and shared (the picker and the Settings page).
 // A provider was connected or disconnected: the lists are out of date.
 export const forgetModelLists = () => lists.clear();
-// Auto picks a model (and effort) for each task. Balanced is what choosing Auto means unless you say otherwise.
-export const AUTO_CHOICES = [
-  { id: "auto:balanced", tip: "weighs the odds of finishing against cost and time" },
-  { id: "auto:economy", tip: "the cheapest model expected to do the task well" },
-  { id: "auto:quality", tip: "the model most likely to finish, whatever it costs" },
-];
-// The options of a model <select>: Auto first (where a task runs: a conversation, a crew member),
-// then Claude's, then each connected provider's under its own heading.
-export function ModelOptions({ models, defaultModel, auto = false }: { models: ModelList["models"]; defaultModel?: string; auto?: boolean }) {
-  const label = (x: ModelList["models"][number]) => `${x.name}${x.price ? ` · ${x.price}` : ""}${x.id === defaultModel ? " (default)" : ""}`;
-  const groups = [...new Set(models.filter((m) => m.provider).map((m) => m.provider!))];
-  return (
-    <>
-      {auto && (
-        <optgroup label="Auto">
-          {AUTO_CHOICES.map((a) => <option key={a.id} value={a.id}>{autoName(a.id)}{a.id === "auto:balanced" ? " (recommended)" : ""}</option>)}
-        </optgroup>
-      )}
-      {models.filter((m) => !m.provider).map((x) => <option key={x.id} value={x.id}>{label(x)}</option>)}
-      {groups.map((g) => <optgroup key={g} label={g}>{models.filter((m) => m.provider === g).map((x) => <option key={x.id} value={x.id}>{label(x)}</option>)}</optgroup>)}
-    </>
-  );
-}
+// Auto's three choices, and the one model chooser, live in ModelSelect.tsx.
+export { AUTO_CHOICES } from "./ModelSelect.tsx";
 export function useModelList(runtime: string) {
   const [list, setList] = useState<ModelList | null>(lists.get(runtime) ?? null);
   const [error, setError] = useState("");
@@ -60,9 +40,6 @@ export function ModelPicker({ c, runtime, at, onClose, onSaved }: {
   const [turns, setTurns] = useState(String(c.maxTurns));
   const [error, setError] = useState("");
   const box = useRef<HTMLDivElement>(null);
-  const select = useRef<HTMLSelectElement>(null);
-
-  useEffect(() => { if (list) select.current?.focus(); }, [list]);
   useEffect(() => { if (loadError) setError(loadError); }, [loadError]);
 
   useDismiss(true, onClose, box, ".kit-btn");
@@ -100,13 +77,10 @@ export function ModelPicker({ c, runtime, at, onClose, onSaved }: {
   return (
     <div className="popover model-picker" role="dialog" aria-label="Choose model" ref={box} style={{ left: at.left, top: at.top }}>
       <div className="menu-head">{c.emoji} {c.name}'s model</div>
-      <label className="field">Model
-        <select ref={select} value={list ? model : ""} disabled={!list} onChange={(ev) => { setModel(ev.target.value); setError(""); }}>
-          {!list && <option value="">Loading models…</option>}
-          {list && !isAuto(c.model) && !list.models.some((x) => x.id === c.model) && <option value={c.model}>{c.model}</option>}
-          {list && <ModelOptions models={list.models} defaultModel={c.defaultModel} auto />}
-        </select>
-      </label>
+      <div className="field">Model
+        <ModelSelect label="Model" value={model} models={list?.models} auto defaultModel={c.defaultModel} autoFocus
+          onChange={(v) => { setModel(v); setError(""); }} />
+      </div>
       <label className="field">Effort
         <select value={chosenEffort} disabled={efforts.length === 0} onChange={(ev) => { setEffort(ev.target.value); setError(""); }}>
           <option value="">{auto ? "Chosen by Auto" : "Model's own default"}</option>

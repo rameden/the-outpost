@@ -58,10 +58,13 @@ import { inboxCount } from "./inbox.ts";
 import { loadSeen, markSeen, needsOf, seenAll, type Need } from "./needs.ts";
 import { activityOf } from "./feed/conversation.ts";
 import { isSettingsSection, settingsGroups, type SettingsSection } from "./settings/sections.ts";
+import { placeAt, useAddress, type Address } from "./address.ts";
 import type { FeedStore } from "./feed/store.ts";
 import type { Character, Link, Note } from "./types.ts";
 import { ask, ConfirmHost } from "./components/Confirm.tsx";
 import { useKonami } from "./egg/konami.ts";
+import { ShortcutSheet } from "./components/ShortcutSheet.tsx";
+import { matches } from "./shortcuts.ts";
 
 // The big pieces that not every visit opens load when they're first opened, each its own script:
 // the terminal (xterm.js is a quarter of the page's code), Orbit, Settings, and the game. Until
@@ -87,6 +90,7 @@ function Decorations() {
 const COMMAND_ICONS: Record<string, IconName> = {
   new: "plus", next: "check", today: "hub", orbit: "orbit", trail: "trail", constellation: "constellation", tickets: "flag", ticket: "flag",
   settings: "gear", memory: "layers", wiki: "book", focus: "focus", files: "panelRight", terminal: "terminal", history: "list", notes: "note", note: "note", layout: "layout",
+  shortcuts: "list",
 };
 // The pages you can go to from the palette, as the history sidebar names them.
 const PAGES: [string, IconName, View][] = [
@@ -97,11 +101,14 @@ const PAGES: [string, IconName, View][] = [
 export function App({ store }: { store: FeedStore }) {
   // Settings opens over everything; the last section is remembered. (While it's open, refreshes
   // bring the records it shows; the rest of the time they're left out.)
-  const [settings, setSettings] = useState<SettingsSection | null>(null);
+  // The address opens its own page (address.ts); the bare "/", the one you had open last.
+  const [arrived] = useState(() => placeAt(location.pathname, location.search));
+  const [settings, setSettings] = useState<SettingsSection | null>(arrived?.settings ?? null);
   // Which conversation (or page) the middle of the screen shows (remembered across reloads).
-  const [view, setViewState] = useState<View>(() => parseView(storeGet("camp-view")));
+  const [view, setViewState] = useState<View>(() => arrived?.view ?? parseView(storeGet("camp-view")));
   // The camp's records (memories, the wiki, the quest log…) come along while something that shows them is open.
   const [palette, setPalette] = useState<{ start: string } | null>(null); // the command palette (below)
+  const [keysOpen, setKeysOpen] = useState(false); // the shortcut sheet (?)
   const [jiraKey, setJiraKey] = useState<string | null>(null); // a Jira ticket picked in the palette, for the Tickets page to open
   const { S, refresh, patch, stale } = useCampState(!!settings || !!palette || view.kind === "memory" || view.kind === "activity");
   const conn = useCampEvents(store, refresh);
@@ -167,6 +174,11 @@ export function App({ store }: { store: FeedStore }) {
   const past = usePast(thread);
   const liveRun = useFeed(store, (s) => (thread ? latestLiveRun(s.items, thread) : undefined));
   const conversation = thread ? S?.history.conversations.find((c) => c.id === thread) : undefined;
+  // The address bar follows the page, and Back and Forward move it. A conversation the address
+  // opened that the camp doesn't have (and isn't about to start) says so, with a way home.
+  const goTo = useCallback((a: Address) => { setSettings(a.settings ?? null); if (a.view) setView(a.view); }, [setView]);
+  const addressed = useAddress(view, settings, goTo);
+  const missing = !!S && !!thread && thread === addressed && !conversation && !liveRun && !S.queued?.some((q) => q.id === thread);
   // (From Today, what you send starts in the project you last worked in.)
   const project = S?.history.projects.find((p) => p.id === (view.kind === "new" ? view.project : view.kind === "home" ? homeProject(S?.history) : view.kind === "project" ? view.id : conversation?.project));
   // A project's page, or the list of them (also where a deleted project's page lands).
@@ -219,7 +231,7 @@ export function App({ store }: { store: FeedStore }) {
   const [terminal, setTerminal] = useState(() => storeGet("camp-term-open") === "1");
   const toggleTerminal = useCallback(() => setTerminal((on) => { storeSet("camp-term-open", on ? "0" : "1"); return !on; }), []);
   useEffect(() => {
-    const onKey = (ev: KeyboardEvent) => { if (ev.ctrlKey && !ev.metaKey && !ev.altKey && ev.code === "Backquote") { ev.preventDefault(); toggleTerminal(); } };
+    const onKey = (ev: KeyboardEvent) => { if (matches("terminal", ev)) { ev.preventDefault(); toggleTerminal(); } };
     addEventListener("keydown", onKey, true);
     return () => removeEventListener("keydown", onKey, true);
   }, [toggleTerminal]);
@@ -241,7 +253,7 @@ export function App({ store }: { store: FeedStore }) {
   const toggleFiles = useCallback(() => setFiles((on) => { storeSet("camp-files-open-pane", on ? "0" : "1"); return !on; }), []);
   useEffect(() => {
     if (!hasFiles) return;
-    const onKey = (ev: KeyboardEvent) => { if (ev.ctrlKey && ev.shiftKey && !ev.metaKey && !ev.altKey && ev.code === "KeyE") { ev.preventDefault(); toggleFiles(); } };
+    const onKey = (ev: KeyboardEvent) => { if (matches("files", ev)) { ev.preventDefault(); toggleFiles(); } };
     addEventListener("keydown", onKey, true);
     return () => removeEventListener("keydown", onKey, true);
   }, [hasFiles, toggleFiles]);
@@ -317,6 +329,7 @@ export function App({ store }: { store: FeedStore }) {
   // A conversation's worktrees, and where each stands: one strip under its title (WorkStrip) and,
   // with more than one repository, each one's own on its row in Files. A click in either looks again at both.
   const worktrees = useMemo<Place[]>(() => Object.entries(conversation?.workspaces ?? {}).map(([link, w]) => ({ link, ...w })), [conversation?.workspaces]);
+  const mergedPaths = useMemo(() => new Set((S?.prs ?? []).filter((p) => p.state === "MERGED").map((p) => p.path)), [S?.prs]);
   const [stepLooks, setStepLooks] = useState(0);
   const stepChanged = useCallback(() => setStepLooks((n) => n + 1), []);
   const showFiles = useCallback(() => setFiles(() => { storeSet("camp-files-open-pane", "1"); return true; }), []);
@@ -446,6 +459,7 @@ export function App({ store }: { store: FeedStore }) {
   const notesZone = () => { tell(store, "Notes has no zone in your layout yet: pick one for it here."); setLayoutEditor({}); };
   const commands: Handlers<"ui"> = {
     help: () => setPalette({ start: "/" }),
+    shortcuts: () => setKeysOpen(true),
     today: () => goHome(),
     orbit: (arg) => { setTrail(false); setMapFull(false); setOrbit(arg.trim().toLowerCase() === "demo" ? "demo" : "live"); },
     trail: (arg) => { setOrbit(false); setMapFull(false); setTrailPick(arg.trim() || undefined); setTrail(true); },
@@ -495,12 +509,10 @@ export function App({ store }: { store: FeedStore }) {
   }), []);
   useEffect(() => {
     const onKey = (ev: KeyboardEvent) => {
-      const mac = /Mac|iPhone|iPad/.test(navigator.platform ?? "");
-      const mod = mac ? ev.metaKey && !ev.ctrlKey : ev.ctrlKey && !ev.metaKey;
-      // ⌘K or ⌘P (Ctrl+K, Ctrl+P). Ctrl+K in the terminal pane is the shell's (cut to the end of the line).
-      const inShell = !mac && ev.target instanceof Element && !!ev.target.closest(".xterm");
-      if (mod && !ev.shiftKey && !ev.altKey && (ev.code === "KeyP" || (ev.code === "KeyK" && !inShell))) { ev.preventDefault(); setPalette((p) => (p ? null : { start: "" })); }
-      else if (ev.ctrlKey && ev.shiftKey && !ev.metaKey && !ev.altKey && ev.code === "KeyA") { ev.preventDefault(); act.current.command("next"); }
+      // The keys are the shortcut list's (shortcuts.ts), which the shortcut sheet shows.
+      if (matches("palette", ev)) { ev.preventDefault(); setPalette((p) => (p ? null : { start: "" })); }
+      else if (matches("next", ev)) { ev.preventDefault(); act.current.command("next"); }
+      else if (matches("shortcuts", ev) && !document.querySelector(".dialog, .popover")) { ev.preventDefault(); setKeysOpen(true); }
     };
     addEventListener("keydown", onKey, true);
     return () => removeEventListener("keydown", onKey, true);
@@ -643,7 +655,7 @@ export function App({ store }: { store: FeedStore }) {
                   ) : page === "memory" && S && view.kind === "memory" ? (
                     <MemoryHome S={S} tab={view.tab ?? "list"} member={view.member} page={view.page} setView={setView} refresh={refresh} mapFull={mapFull} onMapFull={setMapFull} onOpenConversation={openConversation} onOpenSettings={() => openSettings("memory")} onOpenInbox={openInbox} />
                   ) : page === "activity" && S && view.kind === "activity" ? (
-                    <ActivityPage S={S} store={store} tab={view.tab ?? "usage"} setTab={(tab) => setView({ kind: "activity", tab })} refresh={refresh} onOpenSettings={openSettings} setView={setView}
+                    <ActivityPage S={S} store={store} tab={view.tab ?? "inbox"} setTab={(tab) => setView({ kind: "activity", tab })} refresh={refresh} onOpenSettings={openSettings} setView={setView}
                       needs={needs} inbox={inbox} onSeenAll={onSeenAll} onStartTicket={(t) => setWizard({ ticket: t })} />
                   ) : page === "projects" && S ? (
                     <ProjectsOverview S={S} setView={setView} onNew={() => setDialog({ project: null })} />
@@ -653,6 +665,10 @@ export function App({ store }: { store: FeedStore }) {
                   ) : view.kind === "home" && S ? (
                     <Home S={S} setView={setView} onStartTicket={(t) => setWizard({ ticket: t })} onOpenNote={showNote} onOpenMemory={() => setView({ kind: "memory" })}
                       refresh={refresh} needs={needs} inbox={inbox} asks={asks.length} onOpenInbox={openInbox} onOpenSettings={openSettings} onExample={onExample} />
+                  ) : missing ? (
+                    <><div className="conv-head"><h2>No such conversation</h2></div>
+                      <div className="feed"><div className="empty-feed"><div>There's no conversation at this address. It may have been removed from your history.</div>
+                        <button type="button" className="linkish" onClick={goHome}>Go to Today</button></div></div></>
                   ) : (
                     <>
                       <div className="conv-head">
@@ -688,7 +704,7 @@ export function App({ store }: { store: FeedStore }) {
                       )}
                       {showStatus && conversation ? <ThreadStatus thread={conversation.id} version={`${conversation.expeditions.length}:${conversation.status}`} /> :
                       <Feed key={S?.pack /* its cards are memoised: a new pack draws them again in its words */} store={store} onReply={onReply} onExample={onExample} view={view} past={past} waiting={waiting} plain={plainPage} stopInBox={view.kind === "conversation" ? liveRun : undefined} detail={detail}
-                        project={project && project.id !== "general" ? project.id : undefined} />}
+                        project={project && project.id !== "general" ? project.id : undefined} merged={mergedPaths} />}
                     </>
                   )}
                   </ZoneBoundary>
@@ -701,7 +717,7 @@ export function App({ store }: { store: FeedStore }) {
                     {view.kind === "conversation" && thread && !page && <GoalBar goal={S?.goals?.find((g) => g.thread === thread)} paused={!!S?.paused} refresh={refresh} />}
                     <ZoneBoundary name="The message box">
                       <Composer ref={composer} S={S} store={store} refresh={refresh} patch={patch} context={context}
-                        onSent={onSent} onFolders={setAttached} draftKey={draftKey} hidden={!!page} />
+                        onSent={onSent} onFolders={setAttached} draftKey={draftKey} hidden={!!page || missing} />
                     </ZoneBoundary>
                   </Dock>
                 </main>
@@ -802,6 +818,7 @@ export function App({ store }: { store: FeedStore }) {
           <Palette items={paletteItems} roots={fileRoots} start={palette.start} jira={!!S?.jira?.connected} onOpenJira={(k) => { setSettings(null); setView({ kind: "tickets" }); setJiraKey(k); }} onOpenFile={openFile} onClose={closePalette} />
         </OverlayBoundary>
       )}</Presence>
+      {keysOpen && <ShortcutSheet onClose={() => setKeysOpen(false)} />}
       <Presence>{opened && (
         <OverlayBoundary key={`${opened.root.link}|${opened.rel}`} name="This file" onClose={closeOpened}>
           <FileViewer root={opened.root} rel={opened.rel} line={opened.line} onClose={closeOpened} onMention={(p) => { onMention(p); setOpened(null); }} />

@@ -13,6 +13,7 @@ import { STEP_MARK, STEP_SAYS } from "../feed/steps.ts";
 import type { CampState } from "../types.ts";
 import { cx, plural } from "../format.ts";
 import { w } from "../words.ts";
+import { heldNote } from "../held.ts";
 import { Icon } from "./bits.tsx";
 
 type Queued = CampState["queued"][number];
@@ -138,7 +139,7 @@ function QueuedRow({ q, n, live, refresh }: { q: Queued; n: number; live: string
         <>
           <span className="stack-said">
             <span>{said}</span>
-            {q.held && <small>{`The work it was waiting on ended as ${q.held}, so it hasn't gone.`}</small>}
+            {q.held && <small>{heldNote(q.held, "gone")}</small>}
           </span>
           <span className="stack-actions">
             {q.held && <button type="button" className="btn small" disabled={busy} onClick={() => void act(() => api("/api/queue/release", { id: q.id }))} title="Send it without waiting any longer">Send it anyway</button>}

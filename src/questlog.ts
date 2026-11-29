@@ -11,6 +11,7 @@ import { appendLine, readJsonl } from "./atomic.js";
 import { flat as clip } from "./helpers.js";
 import { currentName } from "./crew.js";
 import { w } from "./words.js";
+import { dateTime } from "./dates.js";
 import { redact } from "./redact.js";
 
 export const QUEST_LOG_PATH = "camp/quest-log.jsonl";
@@ -116,7 +117,7 @@ export function formatQuests(entries = recentQuests()): string {
   if (entries.length === 0) return `The ${w("log")} is empty.`;
   return entries
     .map((e) => {
-      const when = new Date(e.time).toLocaleString([], { dateStyle: "short", timeStyle: "short" });
+      const when = dateTime(e.time);
       const u = e.usage;
       const cached = u.input + u.cacheRead > 0 ? Math.round((100 * u.cacheRead) / (u.input + u.cacheRead + u.cacheWrite)) : 0;
       const tokens = `${((u.input + u.cacheRead + u.cacheWrite) / 1000).toFixed(1)}k in (${cached}% cached), ${(u.output / 1000).toFixed(1)}k out`;

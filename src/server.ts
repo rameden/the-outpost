@@ -42,6 +42,7 @@ import { briefFor, cleanTrigger, loadTriggers, pollTrigger, pullItems, saveTrigg
 import { draftPullRequest, updatePullRequest, ticketOf, prStates, needsYou, checkPullRequests, markSeen, startPrWatch, checkPulls, freshPulls, pulls as knownPulls } from "./pulls.js";
 import { briefDays, briefDue, readBrief, writeBrief } from "./brief.js";
 import { dayOf } from "./helpers.js";
+import { date, weekRange } from "./dates.js";
 import { readRetro, retrosDue, runRetro, type Retro } from "./reports.js";
 import { IDLE_FOR, lastAsked, markNightSeen, nightDue, nightPage, noteAsked, runNight } from "./nightshift.js";
 import { debriefsDue, readDebrief, runDebrief, workedOn } from "./reports.js";
@@ -65,16 +66,18 @@ import { creditState, planLimits, pausedUntil, pauseMessage, resumeNow, limitLab
 import { checkpointDiff, undoCheckpoint } from "./checkpoints.js";
 import { allTurns, latestDirect, setPlanAside, threadFor } from "./threads.js";
 import { chainNote, chainReady, unchain } from "./chains.js";
+import { followResume, loadQueue, planRestore, saveQueue, type SavedWork, type SentRequest } from "./queuefile.js";
 import { ASIDE_BRIEFS, isAsideBrief } from "./review.js";
 import { projectPayoff } from "./reports.js";
 import { phoneConfig, startPhoneBridge } from "./phone.js";
-import { buildRequest, imageType, saveUpload, saveZipFolder, searchFiles, UPLOADS_DIR, type Attachment } from "./attachments.js";
+import { buildRequest, imageType, saveUpload, saveZipFolder, searchFiles, UPLOADS_DIR, type Attachment, type RequestContent } from "./attachments.js";
 import { loadNotes, saveNote, removeNote, patchNote } from "./notes.js";
 import { noteName, parseTicket, ticketRequest } from "./ticket.js";
 import { advanceTicket, createTicket, createTickets, draftTickets, getTicket, loadTickets, MAE_KEY, MAE_NOTE, maeTicketMarkdown, removeTicket, updateTicket } from "./tickets.js";
 import { passIdea, suggestIdeas } from "./ideas.js";
 import { loadLinks, addLink, removeLink } from "./links.js";
 import { githubStatus, switchGithub } from "./github.js";
+import { listening, moveChoices, moveOut, startHandOvers } from "./handover.js";
 import { history, conversationEvents, addProject, updateProject, renameProject, removeProject, orderProjects, renameConversation, moveConversation, removeConversation, fileConversation, projectOf, getProject, searchConversations, forkConversation, historyVersion, GENERAL } from "./conversations.js";
 import { projectPage, setProjectNotes, setProjectBrief, surveyRequest } from "./projects.js";
 import { titleConversation } from "./titles.js";
@@ -96,11 +99,15 @@ import { listTerminals, openTerminal, streamTerminal, writeTerminal, resizeTermi
 import { CALLBACK_PATH as GCAL_CALLBACK, CalendarError, calendarStatus, finishCalendarLink, pickWeekCalendars, redirectFor, startCalendarLink, unlinkCalendar, weekCalendarChoices, weekEvents } from "./gcal.js";
 import { connectJira, disconnectJira, findIssues, JIRA_KEY, JIRA_NOTE, JiraError, jiraStatus, pulledTickets, readIssue, saveJiraFilter, ticketDetail, writeBack, writeBackSettings, saveWriteBack } from "./jira.js";
 import { runFinished } from "./jiramoments.js";
+import { SlackSetupError, saveSlack, slackStatus, startSlackGateway, stopSlackGateway } from "./slack.js";
+import { gatewayHost } from "./gateway-host.js";
 import { CAMP_FILES, campFile, explorerRoot, listFolder, previewFile, imageFile, changedFiles, findFiles, fileDiff } from "./explorer.js";
 import { pickFolder } from "./picker.js";
-import { uiPage, uiAsset, uiCsp, uiNotBuilt, splashPage, SPLASH_CSP, ASSET_CACHE } from "./ui-files.js";
+import { uiPage, uiAsset, uiCsp, uiNotBuilt, splashPage, SPLASH_CSP, ASSET_CACHE, isAppPath } from "./ui-files.js";
 import { OUTPOST, describeOutpost, renameOutpost, withOutpost } from "./outpost.js";
 import { chartAddress } from "./hub.js";
+import { SIGN_IN_LINK_ENV, printsSignInLink } from "./signin-print.js";
+import { isMae, sh, watcherStatus } from "./watcher.js";
 import { startReleaseNotes } from "./releases.js";
 
 // CAMP_PORT wins; else the port this outpost was given (camp/outpost.json); else 4747.
@@ -145,6 +152,11 @@ const linkAt = (origin: string, code: string) => `${origin}#k=${code}`;
 const HERE = `http://localhost:${PORT}/`;
 // The address to use from another machine (LAN mode): the first name this machine goes by.
 const fromElsewhere = () => (ACCESS.names.length ? addressOf(ACCESS.names[0], PORT) : null);
+// The code goes in what this prints only for a terminal or the star chart (signin-print.ts): in a
+// log file it would sit in plain text. The mark is this process's alone, not its children's.
+const PRINT_CODES = printsSignInLink();
+delete process.env[SIGN_IN_LINK_ENV];
+const linkCommand = () => `npm run outpost -- link${isMae(process.cwd()) ? "" : ` ${sh(OUTPOST.name)}`}`;
 // One code, good once, as a link for this machine and (in LAN mode) for another.
 function newSignInLink(): string {
   const code = newSignInCode();
@@ -204,9 +216,22 @@ const startedPlans = new Set<string>();
 // said: a message's words in full, and retext: change them while it waits (null if they can't be).
 type Work = { id: string; label: string; run: (signal: AbortSignal, id: string, steering: Steering) => Promise<unknown>; controller?: AbortController; steering: Steering;
   task?: string; after?: string; held?: string; said?: string; retext?: (said: string) => string | null;
-  thread?: string }; // the conversation it's a turn of, when it's one a goal could be set on (goals.ts)
+  thread?: string; // the conversation it's a turn of, when it's one a goal could be set on (goals.ts)
+  request?: SentRequest }; // a message sent from the page, as asked: what's kept on disk to start it after a restart
 const queue: Work[] = [];
 const running = new Map<string, Work>();
+
+// The queue is kept on disk (queuefile.ts), with the runs that are going, so a restart loses
+// nothing that was waiting. Written on every change: not before what was kept has been brought
+// back (restoreQueue), and not once the camp is closing, when what's left is what the next start picks up.
+let queueKept = false;
+const keptAs = (w: Work): SavedWork => ({ id: w.id, label: w.label, ...(w.task ? { task: w.task } : {}), ...(w.after ? { after: w.after } : {}),
+  ...(w.held ? { held: w.held } : {}), ...(w.thread ? { thread: w.thread } : {}), ...(w.request ? { request: w.request } : {}) });
+function keepQueue() {
+  if (!queueKept) return;
+  try { saveQueue({ queued: queue.map(keptAs), running: [...running.values()].map(keptAs) }); }
+  catch (e: any) { console.error(`💥 saving the queue: ${e?.message ?? e}`); }
+}
 
 // Something failed where nobody is waiting for an answer (a timer, a poll, work off the queue):
 // said in the terminal as before, and put on file so it's still there tomorrow (errlog.ts).
@@ -277,12 +302,92 @@ function drain() {
         drain();
       });
   }
+  keepQueue();
   emit({ type: "changed", what: "queue" });
 }
 
 // A chained request waits for the run it follows (chains.ts).
 const inFlight = (id: string) => running.has(id) || queue.some((q) => q.id === id);
 const ready = (w: Work) => chainReady(w, inFlight);
+
+// A message sent from the page, as a piece of work, made from what was asked: so it starts the
+// same way whether it was sent just now or brought back from camp/queue.json after a restart.
+// built: what it says, as read when it was sent; left out, it's read when it starts.
+function sentWork(r: SentRequest, built?: { content: RequestContent; attached: Attachment[] }): Omit<Work, "id" | "steering"> {
+  const words = (said: string) => (r.named ? said.match(/^@\w+\s+([\s\S]+)$/)?.[1] ?? "Take a look at what I attached." : said);
+  const request = () => (built ??= buildRequest(words(r.text), r.attachments));
+  const where = r.where;
+  // Worked out when it starts, not now: a chained request follows what its predecessor ended up doing.
+  const chained = () => {
+    if (!r.after) return { workspaces: r.workspaces, links: where.links, extraSystem: undefined as string | undefined };
+    const before = allTurns().find((t) => t.expedition === r.after);
+    const named = new Set(loadLinks().map((l) => l.name));
+    return {
+      workspaces: r.workspaces ?? (r.replyTo ? undefined : before?.workspaces),
+      links: [...new Set([...where.links, ...(before?.links ?? []), ...Object.keys(before?.workspaces ?? {})])].filter((l) => named.has(l) && !(where.without ?? []).includes(l)),
+      extraSystem: chainNote(before, !!r.inThread && before?.thread === r.inThread),
+    };
+  };
+  // While it waits its turn, what you wrote can be changed (the status stack's Edit). Who it's
+  // for and what's attached stay as they were; a goal it set is reworded with it.
+  const retext = r.editable ? (said: string) => {
+    const to = said.match(/^@(\w+)\s+([\s\S]+)$/);
+    if (r.named ? to?.[1].toLowerCase() !== r.named.toLowerCase() : to && findCrew(to[1])) return "It stays with whoever it was for. To send it to someone else, take it off and send a new one.";
+    r.text = said;
+    built = { content: buildRequest(words(said), r.attachments).content, attached: request().attached };
+    const goal = r.goal && goalFor(r.goal.thread);
+    if (r.goal && goal?.set === r.goal.set) r.goal = { thread: r.goal.thread, set: setGoal(r.goal.thread, r.named ? said.replace(/^@\w+\s+/, "") : said, goal.maxRounds).set };
+    return null;
+  } : undefined;
+  const task = (r.named ? r.text.match(/^@\w+\s+([\s\S]+)$/)?.[1] ?? r.text : r.text).replace(/\s+/g, " ").slice(0, 90);
+  const base = { task, after: r.after, said: r.text, retext, request: r };
+  if (r.kind === "chat") return { ...base, label: "chat", run: async (signal, id, steering) => {
+    const c = chained();
+    const res = await runChat(request().content, { attached: request().attached, signal, id, replyTo: r.replyTo, steering, stillRunning: inFlight, links: c.links, without: where.without, model: where.model, extraSystem: c.extraSystem });
+    if (r.isNew) void titleConversation(id, r.text, res.text);
+    return res;
+  } };
+  if (r.kind === "direct") return { ...base, label: `@${r.to}`, run: async (signal, id, steering) => {
+    const c = chained();
+    const res = await runDirect(r.to!, request().content, "direct", request().attached, signal, id, r.replyTo, { workspaces: c.workspaces, steering, stillRunning: inFlight, ...where, links: c.links, extraSystem: c.extraSystem, aside: !!r.aside });
+    if (r.isNew && res) void titleConversation(id, r.text, res.text);
+    if (res && !r.aside) void afterRun({ run: id, who: r.to!, project: where.project, task: r.text, reply: res.text });
+    if (res && !r.aside) void runFinished(id, res.status).catch(() => { /* the ticket goes without */ });
+    return res;
+  } };
+  return { ...base, label: "expedition", run: async (signal, id, steering) => {
+    const c = chained();
+    // review: have this run's changes reviewed before it reports, whatever the project and camp are set to.
+    const res = await runExpedition(request().content, { attached: request().attached, signal, id, replyTo: r.replyTo, workspaces: c.workspaces, steering, stillRunning: inFlight, ...where, links: c.links, extraSystem: c.extraSystem,
+      ...(typeof r.review === "boolean" ? { review: r.review } : {}), ...(r.plan ? { approvedPlan: r.plan } : {}) });
+    if (r.isNew) void titleConversation(id, r.text, res.text);
+    void afterRun({ run: id, who: "quartermaster", project: where.project, task: r.text, reply: res.text });
+    void runFinished(id, res.status).catch(() => { /* the ticket goes without */ });
+    return res;
+  } };
+}
+
+// What was waiting when the camp last went down goes back on the queue, as it was: the same ids,
+// the same order, what was attached. What waited behind a run the restart cut off is held until
+// that run is resumed (or you start it anyway); the rest carries on by itself (queuefile.ts).
+function restoreQueue() {
+  if (closing) return;
+  const saved = loadQueue();
+  queueKept = true;
+  if (!saved.queued.length && !saved.running.length) return keepQueue();
+  const turns = new Map(allTurns().map((t) => [t.expedition, t.status]));
+  const began = (id: string) => turns.has(id) || buffer.some((e) => e.type === "expedition_start" && e.id === id);
+  const plan = planRestore(saved, { began, endedAs: (id) => turns.get(id) });
+  for (const s of plan.queue) {
+    const w: Work = { ...sentWork(s.request!), id: s.id, label: s.label, steering: newSteering(), after: s.after, held: s.held, thread: s.thread };
+    if (s.task) w.task = s.task;
+    if (s.request!.plan) startedPlans.add(s.request!.plan.ask); // a plan already on its way isn't started a second time
+    queue.push(w);
+  }
+  if (plan.queue.length) console.log(`   ${plan.queue.length} waiting request${plan.queue.length === 1 ? " is" : "s are"} back in the queue from before the restart.`);
+  for (const d of plan.dropped) if (!d.request) console.log(`   Not brought back after the restart: ${d.task || d.label} (it starts again by its own means, or you can ask for it again).`);
+  drain();
+}
 
 // Stop one expedition (or, with no id, everything running): cancel its calls and answer the
 // approvals it's waiting on with "no". A queued one is simply taken off the queue.
@@ -311,7 +416,7 @@ function stopWork(id?: string): string[] {
       p.resolve("n");
     }
   }
-  if (stopped.length) emit({ type: "changed", what: "queue" });
+  if (stopped.length) { keepQueue(); emit({ type: "changed", what: "queue" }); }
   return stopped;
 }
 
@@ -357,6 +462,9 @@ setInterval(tidyUploads, 24 * 3_600_000).unref();
 
 // The feed file is trimmed at start-up; a camp that stays up for weeks checks now and then too.
 setInterval(() => { trimFeed(); }, 6 * 3_600_000).unref();
+
+// Conversations moved here from another outpost on this machine are taken in now and on a slow poll (handover.ts).
+startHandOvers();
 
 // ---------- Triggers: work that starts when an issue or ticket arrives (triggers.ts) ----------
 // Each new item starts an ordinary expedition, filed under the trigger's project, whose plan
@@ -490,6 +598,8 @@ function afterResume() {
 // Both are worked out from the record (brief.ts, retro.ts). The brief calls no model; the retro
 // makes one small call per project per week, and only proposes: you approve what's kept.
 const isRunning = (id: string) => running.has(id) || queue.some((q) => q.id === id);
+// A conversation with a run of it going or waiting (one it could be moved away from mid-flight, say).
+const busyToMove = (thread: string, runs: string[]) => threadBusy(thread) || runs.some(isRunning);
 const waitingOnYou = () => { try { return { memory: proposals().length, skills: pendingDetails().length }; } catch { return { memory: 0, skills: 0 }; } };
 let retroing = false;
 // A ticket's debrief (debrief.ts): one small call when it's done, which only proposes too.
@@ -525,7 +635,7 @@ setInterval(() => {
     // the last look is old enough. It archives, never deletes, and says what it moved.
     if (!pausedUntil()) {
       const pass = curatorTick(Date.now(), { busy: running.size > 0 || queue.length > 0 || retroing || debriefing || nighting, asked: lastAsked(), idleFor: IDLE_FOR });
-      if (pass?.archived.length) toInbox(`Skills archived (${pass.at.slice(0, 10)})`,
+      if (pass?.archived.length) toInbox(`Skills archived (${date(pass.at)})`,
         `Nobody had used ${pass.archived.length === 1 ? "this skill" : "these skills"} in a while, so ${pass.archived.length === 1 ? "it's" : "they're"} in the archive now (skills/_archive). Nothing was deleted: restore from Settings → Skills.\n\n${pass.archived.map((k) => `- ${k}`).join("\n")}`);
     }
     // The night shift (nightshift.ts): off unless switched on, and only when nothing else is going on.
@@ -814,6 +924,7 @@ async function fullState(full: boolean, historySeen: string | undefined, here: b
     history: sameHistory ? (undefined as unknown as ReturnType<typeof history>) : history(), // your conversations, filed under projects (the sidebar)
     historyVersion: historyNow,
     jira: jiraStatus(),   // whether your Jira account is linked, and as whom (never the token)
+    slack: slackStatus(), // whether Slack is on, who may use it, and whether it's connected (never a token)
     gcal: calendarStatus(), // whether your Google Calendar is linked, as whom, and whether the crew may add events (never a token)
     // The pull requests of recent worktrees, as the camp last saw them (prs.ts). attention: there's something new to look at.
     prs: prStates().map((p) => ({ ...p, attention: needsYou(p) })),
@@ -890,7 +1001,8 @@ const server = http.createServer(async (req, res) => {
 
     // The page and its scripts and styles: the same built files for everyone, with nothing of the
     // camp in them, so they need no key. What the page then asks for does.
-    if (req.method === "GET" && url.pathname === "/") {
+    // The same page at each of its own addresses (/c/<conversation>, /activity/jobs…: isAppPath).
+    if (req.method === "GET" && (url.pathname === "/" || isAppPath(url.pathname))) {
       const page = uiPage(undefined, STYLE_NONCE);
       if (!page) return send(res, 503, uiNotBuilt(word("Hq")), "text/plain; charset=utf-8");
       res.setHeader("content-security-policy", uiCsp(STYLE_NONCE));
@@ -1109,6 +1221,9 @@ const server = http.createServer(async (req, res) => {
     }
     // A conversation's Status tab: cost, time, who did the work, and what fills its latest run's context.
     if (req.method === "GET" && url.pathname === "/api/conversation/stats") return send(res, 200, threadStats(String(url.searchParams.get("id") ?? "")));
+    // The other outposts this conversation could move to (names and whether each is running, nothing
+    // of what's in them), and why it can't go now, if it can't.
+    if (req.method === "GET" && url.pathname === "/api/conversation/outposts") return send(res, 200, await moveChoices(String(url.searchParams.get("id") ?? ""), { busy: busyToMove }));
 
     if (req.method === "GET" && url.pathname === "/api/checkpoint") {
       return send(res, 200, checkpointDiff(String(url.searchParams.get("id") ?? "")));
@@ -1156,6 +1271,8 @@ const server = http.createServer(async (req, res) => {
 
     // Your notes (notes.ts): all of them. The Notes panel asks when it opens, and when you come back to the window.
     if (req.method === "GET" && url.pathname === "/api/notes") return send(res, 200, { notes: loadNotes() });
+    // Does this outpost run its jobs while it's closed (a background watcher, watcher.ts)? Looks, changes nothing.
+    if (req.method === "GET" && url.pathname === "/api/jobs/background") return send(res, 200, watcherStatus(OUTPOST.name));
     if (req.method === "GET" && url.pathname === "/api/tickets") return send(res, 200, { tickets: loadTickets() });
     // How the crew did on a ticket that's done (?key=): nothing until it's been debriefed (debrief.ts).
     if (req.method === "GET" && url.pathname === "/api/debrief") {
@@ -1326,7 +1443,6 @@ const server = http.createServer(async (req, res) => {
       if (direct && !who) return send(res, 400, { error: `No ${word("crew")} member named "${direct[1]}"` });
       const built = buildRequest(direct ? direct[2] ?? "Take a look at what I attached." : text, attachments);
       const attached = built.attached;
-      let content = built.content; // (a queued message's words can still change: retext, below)
       // A follow-up: { replyTo: <expedition id> } continues that conversation with whoever it was
       // with (unless the message names someone else). An agent's chat page sends { chat: true }
       // to carry on its latest direct chat.
@@ -1402,58 +1518,23 @@ const server = http.createServer(async (req, res) => {
       if (aside) model = undefined;
       const where = { project: project.id, links, ...(without.length ? { without } : {}), ...(jira ? { jira } : {}), ...(ticket ? { ticket } : {}), ...(model ? { model } : {}) };
       const isNew = !replyTo;
-      const task = (direct ? direct[2] ?? text : text).replace(/\s+/g, " ").slice(0, 90);
-      // While it waits its turn, what you wrote can be changed (the status stack's Edit). Who it's
-      // for and what's attached stay as they were. Not for a plan, a resume or someone stepping in.
-      const retext = !held && !resume && !aside ? (said: string) => {
-        const to = said.match(/^@(\w+)\s+([\s\S]+)$/);
-        if (direct ? to?.[1].toLowerCase() !== direct[1].toLowerCase() : to && findCrew(to[1])) return "It stays with whoever it was for. To send it to someone else, take it off and send a new one.";
-        text = said;
-        content = buildRequest(direct ? to![2] : said, attachments).content;
-        return null;
-      } : undefined;
-      const editable = { said: text, retext };
-      // Worked out when it starts, not now: a chained request follows what its predecessor ended up doing.
-      const chained = () => {
-        if (!after) return { workspaces, links: where.links, extraSystem: undefined as string | undefined };
-        const before = allTurns().find((t) => t.expedition === after);
-        return {
-          workspaces: workspaces ?? (replyTo ? undefined : before?.workspaces),
-          links: [...new Set([...where.links, ...(before?.links ?? []), ...Object.keys(before?.workspaces ?? {})])].filter((l) => named.has(l) && !without.includes(l)),
-          extraSystem: chainNote(before, !!thread && before?.thread === thread.thread),
-        };
-      };
       // A plain chat: outside any project, a message with no @ goes to a model and nobody else (no
       // Quartermaster, no plan, no quests). A reply in one stays one. Asking for a worktree, or
       // starting from a ticket, is asking for work to be done, so that still goes to the crew.
       const plain = !who && !aside && !jira && !ticket && !workspaces && (replyTo ? thread?.agent === CHAT : project.id === GENERAL);
-      const w = plain
-        ? enqueue({ label: "chat", task, after, ...editable, run: async (signal, id, steering) => {
-            const c = chained();
-            const r = await runChat(content, { attached, signal, id, replyTo, steering, stillRunning, links: c.links, without: where.without, model: where.model, extraSystem: c.extraSystem });
-            if (isNew) void titleConversation(id, text, r.text);
-            return r;
-          } })
-        : target && target.id !== "quartermaster"
-        ? enqueue({ label: `@${target.id}`, task, after, ...editable, run: async (signal, id, steering) => {
-            const c = chained();
-            const r = await runDirect(target.id, content, "direct", attached, signal, id, replyTo, { workspaces: c.workspaces, steering, stillRunning, ...where, links: c.links, extraSystem: c.extraSystem, aside });
-            if (isNew && r) void titleConversation(id, text, r.text);
-            if (r && !aside) void afterRun({ run: id, who: target.id, project: where.project, task: text, reply: r.text });
-            if (r && !aside) void runFinished(id, r.status).catch(() => { /* the ticket goes without */ });
-            return r;
-          } })
-        : enqueue({ label: "expedition", task, after, ...editable, run: async (signal, id, steering) => {
-            const c = chained();
-            // { review: true | false }: have this run's changes reviewed before it reports, whatever the project and camp are set to.
-            const r = await runExpedition(content, { attached, signal, id, replyTo, workspaces: c.workspaces, steering, stillRunning, ...where, links: c.links, extraSystem: c.extraSystem,
-              ...(typeof body.review === "boolean" ? { review: body.review } : {}), ...(held ? { approvedPlan: held } : {}) });
-            if (isNew) void titleConversation(id, text, r.text);
-            void afterRun({ run: id, who: "quartermaster", project: where.project, task: text, reply: r.text });
-            void runFinished(id, r.status).catch(() => { /* the ticket goes without */ });
-            return r;
-          } });
+      // What was asked, kept with the work (and on disk while it waits) so a restart can start it.
+      // While it waits it can be reworded: not a plan, a resume or someone stepping in.
+      const request: SentRequest = {
+        kind: plain ? "chat" : target && target.id !== "quartermaster" ? "direct" : "expedition",
+        ...(target && target.id !== "quartermaster" ? { to: target.id } : {}), ...(direct ? { named: direct[1] } : {}),
+        text, attachments, ...(replyTo ? { replyTo } : {}), ...(after ? { after } : {}), ...(thread ? { inThread: thread.thread } : {}),
+        isNew, where, ...(workspaces ? { workspaces } : {}), ...(typeof body.review === "boolean" ? { review: body.review } : {}),
+        ...(held ? { plan: held } : {}), ...(aside ? { aside } : {}), editable: !held && !resume && !aside,
+      };
+      const w = enqueue(sentWork(request, built));
       if (held) { startedPlans.add(held.ask); emit({ type: "plan_started", ask: held.ask, run: w.id }); }
+      // Resuming a run the restart cut off: what was queued behind it waits for this run instead.
+      if (resume && followResume(queue, resume, w.id)) drain();
       const position = queue.indexOf(w) + 1; // 0: it started right away
       const conversation = replyTo && thread ? thread.thread : w.id; // a new conversation is named after its first run
       if (isNew) fileConversation(conversation, project.id);
@@ -1473,18 +1554,13 @@ const server = http.createServer(async (req, res) => {
       }
       // { goal: true | { maxRounds } }: this message is a goal for the conversation (goals.ts):
       // after each run, a judge decides whether it's met, and the conversation carries on until it is.
+      // Reworded while it waits in the queue, the goal is what the message says now (sentWork).
       if (!aside) w.thread = conversation;
       if (body.goal && !aside) {
-        const goalText = (said: string) => (direct ? said.replace(/^@\w+\s+/, "") : said);
-        let goal = setGoal(conversation, goalText(text), typeof body.goal === "object" ? body.goal.maxRounds : undefined);
-        // Reworded while it waits in the queue: the goal is what the message says now.
-        const retext = w.retext;
-        if (retext) w.retext = (said) => {
-          const refused = retext(said);
-          if (!refused && goalFor(conversation)?.set === goal.set) goal = setGoal(conversation, goalText(said), goal.maxRounds);
-          return refused;
-        };
+        const goal = setGoal(conversation, direct ? text.replace(/^@\w+\s+/, "") : text, typeof body.goal === "object" ? body.goal.maxRounds : undefined);
+        request.goal = { thread: conversation, set: goal.set };
       }
+      keepQueue();
       // Started from a ticket, with write-back on: say so on the ticket (and move it, if you named a status).
       if (isNew && jira) void writeBack("start", jira, { branch: Object.values(workspaces ?? {})[0]?.branch }).then((note) => { if (note) emit({ type: "notice", who: "Jira", emoji: "🔖", depth: 0, text: note, expeditionId: w.id }); });
       // Started from an Outpost ticket: it's in progress now (unless it was already further along).
@@ -1641,6 +1717,20 @@ const server = http.createServer(async (req, res) => {
       return send(res, done ? 200 : 404, done ? { ok: true, history: history(), project } : { error: "That didn't work: it may be gone already, or still running." });
     }
 
+    // Move a conversation to another outpost on this machine, by the id moveChoices gave (handover.ts).
+    if (url.pathname === "/api/conversation/move-outpost") {
+      const id = String(body.id ?? "");
+      const runs = new Set(history().conversations.find((c) => c.id === id)?.expeditions ?? []);
+      const moved = moveOut(id, body.to, { busy: busyToMove });
+      if (!moved.ok) return send(res, 409, { error: moved.error });
+      // Its events leave this outpost's live feed too.
+      for (let i = buffer.length - 1; i >= 0; i--) {
+        const e = buffer[i] as { type: string; id?: string; expeditionId?: string };
+        if (runs.has(e.expeditionId ?? (e.type === "expedition_start" || e.type === "expedition_end" ? e.id ?? "" : ""))) buffer.splice(i, 1);
+      }
+      return send(res, 200, { ok: true, history: history(), to: moved.to.name, running: await listening(moved.to.port) });
+    }
+
     if (url.pathname === "/api/links") {
       try {
         const link = addLink(String(body.path ?? ""), body.access === "write" ? "write" : "read", CAMP_ROOT);
@@ -1678,6 +1768,12 @@ const server = http.createServer(async (req, res) => {
     if (url.pathname === "/api/jira") {
       try { return send(res, 200, body.disconnect ? disconnectJira() : await connectJira(body)); }
       catch (e: any) { return send(res, e instanceof JiraError && e.fixable ? 400 : 502, { error: e.message }); }
+    }
+    // Slack (slack.ts): { appToken?, botToken?, users?, channel?, project?, on? }, or { disconnect: true }.
+    // Turning it on, a new token or someone new on the list: only from this machine.
+    if (url.pathname === "/api/slack") {
+      try { return send(res, 200, saveSlack(body, { here: fromHere(req) })); }
+      catch (e: any) { return send(res, e instanceof SlackSetupError ? e.status : 500, { error: e.message }); }
     }
     // Your Google Calendar: start linking it ({ clientId, clientSecret, write, origin }: gives back
     // Google's sign-in address, which comes back to GET /oauth/google), or unlink it ({ disconnect: true }).
@@ -1893,14 +1989,14 @@ const server = http.createServer(async (req, res) => {
       let week: string, facts: string, conversations: number;
       try { ({ week, facts, conversations } = weekFacts(p, typeof body.week === "string" && body.week ? body.week : weekOf())); }
       catch (e: any) { return send(res, 400, { error: e.message }); }
-      if (!conversations) return send(res, 400, { error: `Nothing happened in ${p.name} in the week of ${weekLabel(week)}, so there's nothing to write up.` });
+      if (!conversations) return send(res, 400, { error: `Nothing happened in ${p.name} in the week of ${weekRange(week)}, so there's nothing to write up.` });
       const w = enqueue({ label: "@scribe", task: `Chronicle of ${p.name}`, run: async (signal, id, steering) => {
         const r = await runDirect("scribe", chronicleRequest(p, week, facts), "direct", undefined, signal, id, undefined, { steering, project: p.id, links: [] });
         if (r?.status === "done" && r.text.trim()) saveChronicle(p.id, week, r.text);
         return r;
       } });
       fileConversation(w.id, p.id);
-      renameConversation(w.id, `Chronicle: ${weekLabel(week)}`);
+      renameConversation(w.id, `Chronicle: ${weekRange(week)}`);
       return send(res, 200, { ok: true, id: w.id, thread: w.id, position: queue.indexOf(w) + 1, week });
     }
 
@@ -2195,6 +2291,7 @@ const server = http.createServer(async (req, res) => {
       if (refused) return send(res, 400, { error: refused });
       w.said = said;
       w.task = said.replace(/^@\w+\s+/, "").replace(/\s+/g, " ").slice(0, 90);
+      keepQueue();
       emit({ type: "changed", what: "queue" });
       return send(res, 200, { ok: true });
     }
@@ -2363,9 +2460,11 @@ let closing = false;
 function shutDown(signal: string) {
   if (closing) process.exit(1); // asked twice: go now
   closing = true;
+  keepQueue(); queueKept = false; // what's waiting, and what was running, as the next start finds it
   const stopped = stopWork();
-  if (stopped.length || queue.length) console.log(`\n${sign()}  ${word("closing")} (${signal}): stopped ${stopped.length} running, ${queue.length} waiting. Reply "resume" in a conversation to pick its work back up.`);
+  if (stopped.length || queue.length) console.log(`\n${sign()}  ${word("closing")} (${signal}): stopped ${stopped.length} running, ${queue.length} waiting. ${queue.length ? "What's waiting goes back in the queue when you start again. " : ""}Reply "resume" in a conversation to pick its work back up.`);
   queue.length = 0;
+  stopSlackGateway();
   for (const res of streams) res.end();
   server.close();
   // A moment for stopped commands to end and the connectors to close, then out (the exit hooks do the rest).
@@ -2398,18 +2497,28 @@ server.on("error", (err: NodeJS.ErrnoException) => {
 });
 server.listen(PORT, ACCESS.listen, () => {
   freshenUsage();
-  console.log(`${sign()}  Outpost ${OUTPOST.name} is up: ${newSignInLink()}`);
-  console.log(`   That link signs one browser in, once. After that, the plain address opens by itself there.`);
+  // What was waiting before a restart (queuefile.ts): only once this is the camp that's up, so a
+  // second start that finds the port taken never runs it beside the first.
+  try { restoreQueue(); } catch (e: any) { console.error(`💥 bringing back the queue: ${e?.message ?? e}`); }
+  if (PRINT_CODES) {
+    console.log(`${sign()}  Outpost ${OUTPOST.name} is up: ${newSignInLink()}`);
+    console.log(`   That link signs one browser in, once. After that, the plain address opens by itself there.`);
+  } else {
+    console.log(`${sign()}  Outpost ${OUTPOST.name} is up: ${HERE}${fromElsewhere() ? `\n   From another machine: ${fromElsewhere()}` : ""}`);
+    console.log(`   A browser that has signed in here before opens it by itself. For another, make a sign-in link with: ${linkCommand()}`);
+  }
   if (ACCESS.lan) {
     console.log(`   ⚠️  LAN mode: other machines on this network can reach it${fromElsewhere() ? ` (${ACCESS.names.map((n) => addressOf(n, PORT)).join(", ")})` : ", but this machine has no network address just now"}.`);
     console.log(`      It's plain HTTP: for a home network you trust, never a port forwarded to the internet. The terminal pane only opens on this machine.`);
   }
-  console.log(`   Press Enter here for another sign-in link. Scheduled jobs run while this is open. Ctrl+C to ${word("close")}.`);
+  console.log(`   ${PRINT_CODES ? "Press Enter here for another sign-in link. " : ""}Scheduled jobs run while this is open. Ctrl+C to ${word("close")}.`);
   void announceRuntime();
+  // Slack, if it's on (Settings → Connectors): its requests come in here like the page's.
+  startSlackGateway(gatewayHost({ base: `http://${ACCESS.listen === "0.0.0.0" ? "127.0.0.1" : ACCESS.listen}:${PORT}`, token: TOKEN, busy: (t) => threadBusy(t) }));
 });
 
 // Enter in the camp's terminal: a sign-in link for another browser (or after clearing this one's storage).
-rl.on("line", () => console.log(`   Sign in with: ${newSignInLink()}`));
+rl.on("line", () => console.log(PRINT_CODES ? `   Sign in with: ${newSignInLink()}` : `   Make a sign-in link with: ${linkCommand()}`));
 
 // Say up front what the crew runs on, and warn if the subscription login isn't usable.
 async function announceRuntime() {

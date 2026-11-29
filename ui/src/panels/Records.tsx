@@ -4,6 +4,7 @@
 import { useContext, useEffect, useState } from "react";
 import { JiraConnection } from "../components/Jira.tsx";
 import { CalendarConnection } from "../components/Calendar.tsx";
+import { SlackConnection } from "../components/Slack.tsx";
 import { CrewSkills } from "../components/SkillCare.tsx";
 import { api, errorText } from "../api.ts";
 import { Empty, Icon } from "../components/bits.tsx";
@@ -14,11 +15,28 @@ import type { CampState, Link } from "../types.ts";
 import { ask } from "../components/Confirm.tsx";
 import { complain } from "../components/StatusLine.tsx";
 import { JobForm } from "./JobForm.tsx";
+import { reportName } from "../inbox.ts";
 
 import { w, a as an, cap } from "../words.ts";
 type Panel = { S: CampState; refresh: () => void };
 
 // ---------- Jobs ----------
+// Whether this outpost's jobs run while it's closed: a background watcher installed for it
+// (src/watcher.ts). The camp only looks; installing is a command you run yourself.
+export type Background = { on: boolean; command: string | null };
+export function BackgroundJobs() {
+  const [bg, setBg] = useState<Background | null>(null);
+  useEffect(() => { let live = true; api<Background>("/api/jobs/background").then((b) => { if (live) setBg(b); }, () => {}); return () => { live = false; }; }, []);
+  if (!bg) return null;
+  return (
+    <p className="panel-note" data-testid="background-jobs">
+      {bg.on ? "A background watcher runs the jobs while this outpost is closed."
+        : bg.command ? <>Nothing runs the jobs while this outpost is closed. To install a background watcher that does, run: <code style={{ overflowWrap: "anywhere" }}>{bg.command}</code></>
+        : "Nothing runs the jobs while this outpost is closed."}
+    </p>
+  );
+}
+
 export function Jobs({ S, refresh }: Panel) {
   const act = (name: string, action: string) => api("/api/jobs", { name, action }).then(refresh, (e) => complain(errorText(e)));
   const [editing, setEditing] = useState<string | null>(null); // a job's name, or "" for a new one
@@ -28,10 +46,11 @@ export function Jobs({ S, refresh }: Panel) {
       <p className="panel-note">
         {S.jobsRunBy === "watch"
           ? `The background watcher is running the jobs right now, so ${w("hq")} is standing by.`
-          : `Jobs run on schedule while ${w("hq")} is open. To run them with nothing open, use npm run watch:install.`}
+          : `Jobs run on schedule while ${w("hq")} is open.`}
         {" "}Quiet runs (nothing new) don't ping you.{S.pausedUntil && <> <b>Paused until your plan's limit resets.</b></>}
         {S.paused && <> <b>Everything is paused: no job runs until you resume.</b></>}
       </p>
+      <BackgroundJobs />
       {!S.jobs.length ? editing === "" ? null : <Empty title="No scheduled jobs">Ask the {leadName()} for something recurring, like “Every weekday at 08:00, summarize what's new in the wiki.”</Empty> : (
         <ul className="list">
           {S.jobs.map((j) => editing === j.name ? <li key={j.name}><JobForm S={S} job={j} done={closeForm} /></li> : (
@@ -221,6 +240,7 @@ export function Connectors({ S, refresh, onAttachLink }: Panel & { onAttachLink:
     <>
       <JiraConnection S={S} refresh={refresh} />
       <CalendarConnection S={S} refresh={refresh} />
+      <SlackConnection S={S} refresh={refresh} />
       <div className="wiki-group">
         <h4>Linked folders</h4>
         <p>Folders on your disk the {w("crew")} can read as links/&lt;name&gt;/, without uploading. Add one by adding its folder to a project.</p>
@@ -282,14 +302,14 @@ export function Inbox({ S, refresh }: Panel) {
         {S.inbox.map((m, i) => (
           <li className={cx("card", m.seen && "inbox-read")} key={`${m.heading}-${i}`}>
             <div className="card-top">
-              <span className="who"><Icon name="inbox" /> {m.heading.split(" · ").pop()}{!m.seen && <span className="pill live">New</span>}</span>
+              <span className="who"><Icon name="inbox" /> {reportName(m.heading.split(" · ").pop()!)}{!m.seen && <span className="pill live">New</span>}</span>
               <time>{m.heading.split(" · ")[0]}</time>
             </div>
             <Markdown text={m.body} style={{ marginTop: 6, fontSize: 13.5 }} />
             {(!m.seen || voice) && (
               <div className="card-actions">
                 {!m.seen && <button className="btn small" type="button" onClick={() => markRead({ heading: m.heading })}>Mark as read</button>}
-                <ReadAloud text={m.body} markdown what={`Inbox · ${m.heading.split(" · ").pop()}`} />
+                <ReadAloud text={m.body} markdown what={`Inbox · ${reportName(m.heading.split(" · ").pop()!)}`} />
               </div>
             )}
           </li>

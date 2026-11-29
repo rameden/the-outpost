@@ -3,6 +3,7 @@
 
 import { EventEmitter } from "node:events";
 import { currentExpeditionId } from "./context.js";
+import { dateTime } from "./dates.js";
 import { appCommit } from "./version.js";
 
 // questId ties an adventurer's events to its quest, so parallel quests don't get mixed up.
@@ -99,7 +100,7 @@ export function attachConsole(words: () => ConsoleWords = () => ({ lead: "Quarte
       case "return":
         return console.log(`\n📬 ${e.who} ${words().back}.`);
       case "job":
-        if (e.outcome === "running") return console.log(`\n⏰ ${new Date(e.time).toLocaleString()}: running "${e.name}"`);
+        if (e.outcome === "running") return console.log(`\n⏰ ${dateTime(e.time)}: running "${e.name}"`);
         if (e.outcome === "quiet") return console.log(`🤫 "${e.name}": nothing new.`);
         if (e.outcome === "reported") return console.log(`📨 "${e.name}" reported. See camp/inbox.md.`);
         return console.error(`💥 "${e.name}" failed: ${e.text ?? ""}`);

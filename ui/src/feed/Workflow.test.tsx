@@ -16,6 +16,7 @@ import { askOutcome } from "./asks.ts";
 import { NextStep, WorkStrip, commitStart, prSays, stageOf } from "./NextStep.tsx";
 import { CommitDialog } from "./CommitDialog.tsx";
 import { PrDialog } from "./PrDialog.tsx";
+import { MergedWork, WorkspaceBox } from "./Workspaces.tsx";
 
 const calls: { url: string; body?: any }[] = [];
 let answer: (url: string, body?: any) => { status?: number; json: unknown } = () => ({ json: {} });
@@ -418,4 +419,31 @@ test("a command's card shows what it does in plain words, above the command, and
   expect(note.textContent).toMatch(/it can be wrong\. What runs is exactly the command below\./);
   expect(note.compareDocumentPosition(container.querySelector(".ask-body")!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   expect(screen.getByRole("button", { name: "Run command" })).toBeTruthy();
+});
+
+test("merged: no pull request to open, and Remove the worktree is offered once, in the strip", async () => {
+  answer = (url) => (url.startsWith("/api/repo/status") ? { json: standing(0, 3) } : { json: {} });
+  render(<>
+    <NextStep ws={WS} pr={pr({ state: "MERGED" })} running={false} status="done" title="Open button" lastRun="run2" />
+    <MergedWork.Provider value={{ paths: new Set([W.path]), strip: true }}>
+      <WorkspaceBox workspaces={[{ ...WS, changed: 0, commits: 3 }]} task="Open button" expId="run2" />
+    </MergedWork.Provider>
+  </>);
+  const strip = screen.getByRole("group", { name: "Where this work stands" });
+  await waitFor(() => expect(within(strip).getByRole("status").textContent).toBe("Pull request #7 was merged."));
+  expect(within(strip).getByText("Merged", { selector: "li" }).getAttribute("aria-current")).toBe("step");
+  expect(within(strip).getAllByRole("button").map((b) => b.textContent)).toEqual(["Remove the worktree"]); // nothing behind More
+  expect(screen.queryByRole("button", { name: /^Pull request/ })).toBeNull();
+  expect(screen.getAllByRole("button", { name: /^Remove (the )?worktree$/ })).toHaveLength(1);
+  expect(screen.getByText(/pull request merged/)).toBeTruthy();
+});
+
+test("not merged, or away from the conversation's strip, a run's worktree box keeps its own actions", () => {
+  const box = (paths: Set<string>, strip: boolean) => render(
+    <MergedWork.Provider value={{ paths, strip }}><WorkspaceBox workspaces={[{ ...WS, changed: 0, commits: 3 }]} task="Open button" /></MergedWork.Provider>);
+  const open = box(new Set(), true);
+  expect(open.getAllByRole("button").map((b) => b.textContent)).toEqual(["Pull request…", "Remove worktree"]);
+  open.unmount();
+  const allRuns = box(new Set([W.path]), false); // All runs has no strip: removing stays here
+  expect(allRuns.getAllByRole("button").map((b) => b.textContent)).toEqual(["Remove worktree"]);
 });

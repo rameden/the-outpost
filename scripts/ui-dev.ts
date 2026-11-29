@@ -5,7 +5,8 @@
 // /events through to the camp server. Open the link this prints: it carries a one-time sign-in
 // code, which the page trades for the camp's key exactly as the built page does (and keeps for
 // this address, so the next start needs no link). Vite adds nothing to the requests, so the dev
-// server is no way around the key.
+// server is no way around the key. The code is printed only to a terminal or the star chart, as
+// the camp's own is (src/signin-print.ts); otherwise this prints the plain address.
 //
 // Only the page reloads. The camp server itself (src/) keeps running until you restart this, so
 // an edit there doesn't cut off an expedition that's under way.
@@ -18,12 +19,17 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createServer, type ViteDevServer } from "vite";
 import { OUTPOST, readOutpost, withOutpost } from "../src/outpost.ts";
+import { SIGN_IN_LINK_ENV, printsSignInLink } from "../src/signin-print.ts";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
 // The camp server, with the environment this was started with (.env included). tsx is named by
 // where it's installed, not by name: an outpost runs in a folder of its own, with no node_modules.
-const camp = spawn(process.execPath, ["--import", import.meta.resolve("tsx"), join(ROOT, "src", "server.ts")], { env: process.env, stdio: ["inherit", "pipe", "inherit"] });
+// The camp's output comes here through a pipe, so it's told to print its code when this would.
+const showCode = printsSignInLink();
+const campEnv = { ...process.env };
+if (showCode) campEnv[SIGN_IN_LINK_ENV] = "1"; else delete campEnv[SIGN_IN_LINK_ENV];
+const camp = spawn(process.execPath, ["--import", import.meta.resolve("tsx"), join(ROOT, "src", "server.ts")], { env: campEnv, stdio: ["inherit", "pipe", "inherit"] });
 let vite: ViteDevServer | null = null;
 let starting = false;
 let pending = "";
@@ -38,15 +44,16 @@ camp.stdout.on("data", (chunk: Buffer) => {
   const lines = pending.split("\n");
   pending = lines.pop() ?? "";
   for (const line of lines) {
-    const code = line.match(/\/#k=([0-9a-f]+)/)?.[1];
-    if (!code || starting) { if (held) held.push(line); else process.stdout.write(ours(line) + "\n"); continue; }
-    starting = true; held = []; void startVite(code, line.match(/^(\S+)\s+Outpost /)?.[1] ?? "🏕️");
+    const up = / is up: http:\/\/\S+/.test(line);
+    if (!up || starting) { if (held) held.push(line); else process.stdout.write(ours(line) + "\n"); continue; }
+    starting = true; held = []; void startVite(line.match(/\/#k=([0-9a-f]+)/)?.[1] ?? null, line.match(/^(\S+)\s+Outpost /)?.[1] ?? "🏕️");
   }
 });
 camp.stdout.on("end", () => { if (pending) process.stdout.write(pending); });
 
 // sign: the camp's own mark at the start of its line (the pack's: 🏕️ for the Guild, the lead's emoji for another).
-async function startVite(code: string, sign: string) {
+// code: the camp's sign-in code, or null when it printed its plain address (not a terminal).
+async function startVite(code: string | null, sign: string) {
   try {
     vite = await createServer({
       configFile: join(ROOT, "ui", "vite.config.ts"),
@@ -54,7 +61,7 @@ async function startVite(code: string, sign: string) {
       plugins: [{ name: "outpost-name", transformIndexHtml: (html) => withOutpost(html, readOutpost().name) }],
     });
     await vite.listen();
-    console.log(`${sign}  Outpost ${OUTPOST.name} is up: http://localhost:${vite.config.server.port}/#k=${code}`);
+    console.log(`${sign}  Outpost ${OUTPOST.name} is up: http://localhost:${vite.config.server.port}/${code ? `#k=${code}` : ""}`);
     console.log("   The page reloads as you edit ui/src.");
     for (const line of held ?? []) console.log(ours(line));
     held = null;

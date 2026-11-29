@@ -14,6 +14,7 @@
 
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { emit } from "./events.js";
+import { dateTime } from "./dates.js";
 
 export const PAUSE_PATH = "camp/PAUSE";
 
@@ -53,6 +54,6 @@ export function resume(): boolean {
 // What to say to someone whose request can't start for now.
 export function pausedNote(state: PauseState | null = pauseState()): string {
   if (!state) return "";
-  const since = state.since && Number.isFinite(Date.parse(state.since)) ? ` since ${new Date(state.since).toLocaleString([], { dateStyle: "short", timeStyle: "short" })}` : "";
+  const since = state.since && Number.isFinite(Date.parse(state.since)) ? ` since ${dateTime(state.since)}` : "";
   return `Outpost is paused${since}${state.reason ? ` (${state.reason})` : ""}: nothing new starts until you resume it.`;
 }

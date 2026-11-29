@@ -24,7 +24,7 @@ import { api, errorText } from "../api.ts";
 import { Icon } from "../components/bits.tsx";
 import { Dialog } from "../components/Dialog.tsx";
 import { contour, MARKS } from "../components/MaeSystem.tsx";
-import { crewNow, cx, plural } from "../format.ts";
+import { crewNow, cx, date, plural } from "../format.ts";
 import type { GraphNode, GraphRun, MemoryGraph } from "../types.ts";
 import { PLANET_R, STARS, wrap } from "../orbit/scene.ts";
 import { layout } from "./layout.ts";
@@ -105,7 +105,7 @@ const NEAR = 4, FAR = 0.15, PANEL = 400;
 const RUNS = 292, NARROW = 760; // the room the runs take down the left side, and the width below which they sit along the bottom instead
 const clamp = (n: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, n));
 const short = (text: string, most = 110) => (text.length > most ? text.slice(0, most).trimEnd() + "…" : text);
-const day = (iso: string) => new Date(iso).toLocaleDateString([], { year: "numeric", month: "short", day: "numeric" });
+const day = (iso: string) => date(iso);
 
 // Where the map stands: in the Memory page, or over the whole page. The map's box is one element
 // (the host) that's moved here, never drawn again, so nothing about it is lost on the way.

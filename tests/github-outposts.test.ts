@@ -32,7 +32,7 @@ async function outpost(name: string, env: Record<string, string> = {}): Promise<
   const port = await freePort();
   const child = spawn(process.execPath, ["--import", "tsx", join(REPO, "src", "server.ts")], {
     cwd: dir, stdio: ["ignore", "pipe", "pipe"],
-    env: { ...process.env, CAMP_PORT: String(port), CAMP_RUNTIME: "api", ANTHROPIC_API_KEY: "test-key-not-real", ANTHROPIC_BASE_URL: "http://127.0.0.1:9", ...GH, ...env },
+    env: { ...process.env, CAMP_SIGN_IN_LINK: "1", CAMP_PORT: String(port), CAMP_RUNTIME: "api", ANTHROPIC_API_KEY: "test-key-not-real", ANTHROPIC_BASE_URL: "http://127.0.0.1:9", ...GH, ...env },
   });
   started.push(child);
   let text = "";

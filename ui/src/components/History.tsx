@@ -13,17 +13,29 @@ import { activityOf, type View } from "../feed/conversation.ts";
 import type { Need } from "../needs.ts";
 import { inboxLabel, NO_INBOX, type InboxCount } from "../inbox.ts";
 import { runningCount } from "../feed/reducer.ts";
+import { exportConversation } from "../feed/exportMarkdown.ts";
 import { useFeed, type FeedStore } from "../feed/store.ts";
 import { cClass, crewName, cx, when } from "../format.ts";
 import { Drawer, Icon } from "./bits.tsx";
 import type { CampState, Conversation, History as HistoryData, Project } from "../types.ts";
 import { ask } from "./Confirm.tsx";
 import { usePopover } from "./usePopover.ts";
-import { complain } from "./StatusLine.tsx";
+import { complain, tell } from "./StatusLine.tsx";
+import { say } from "../bus.ts";
+import { addressOf } from "../address.ts";
+import { MoveOutpost } from "./MoveOutpost.tsx";
 
 import { w } from "../words.ts";
 const GENERAL = "general";
 const SHOWN = 5; // conversations listed under a project before "View all"
+
+// A conversation's address (address.ts), for anyone who can already sign in to this outpost:
+// it says which conversation, and nothing that lets anyone in.
+async function copyLink(id: string) {
+  const link = location.origin + addressOf({ kind: "conversation", id });
+  try { await navigator.clipboard.writeText(link); say({ do: "tell", text: "Copied the link to this conversation." }); }
+  catch { complain(`Couldn't copy from here. The link is ${link}`); }
+}
 
 // A "⋯" button with a small menu under it. Closes on a click anywhere else, or Escape.
 function Menu({ label, children }: { label: string; children: (close: () => void) => ReactNode }) {
@@ -157,6 +169,16 @@ export const History = memo(function History({ S, store, view, setView, patch, o
     if (keep && r && r.title.trim()) void change({ action: "conversation.rename", id: r.id, title: r.title });
   };
 
+  // Moving one to another outpost on this machine: a dialog of its own (MoveOutpost.tsx).
+  const [moving, setMoving] = useState<{ id: string; title: string } | null>(null);
+  const moved = (h: HistoryData, to: string) => {
+    const was = moving;
+    setMoving(null);
+    patch((s) => ({ ...s, history: h }));
+    if (was && selected === was.id) setView({ kind: "new" });
+    tell(store, `Moved "${was?.title}" to ${to}.`);
+  };
+
   // grouped: it sits under its crew member's name already, so the title doesn't repeat it.
   const row = (c: Conversation, grouped = false) => {
     const a = activity[c.id];
@@ -171,6 +193,7 @@ export const History = memo(function History({ S, store, view, setView, patch, o
             onClick={() => setView({ kind: "conversation", id: c.id })}>
             {a?.running && <span className="dot live" title="Something is running here" />}
             <span className="hist-title">{c.direct && !grouped ? `${crewName(c.agent)} · ` : ""}{c.title}</span>
+            {c.via === "slack" && <span className="meta" style={{ flex: "none", fontSize: 11 }} title="Started from Slack: answers are posted back in its Slack thread">Slack</span>}
             {a?.needs ? <span className="hist-needs" title={`${a.needs} waiting for your decision`}>{a.needs}</span> : null}
             {!a?.needs && marks.get(c.id)?.map((n) => (
               <span key={n.key} className={cx("hist-mark", n.kind)} title={n.says}>{n.kind === "pr" ? "PR" : n.kind === "failed" ? "!" : ""}<span className="sr-only">{n.says}</span></span>
@@ -180,10 +203,13 @@ export const History = memo(function History({ S, store, view, setView, patch, o
         <Menu label={`Options for ${c.title}`}>{(close) => (
           <>
             <button type="button" role="menuitem" onClick={() => { close(); setRenaming({ id: c.id, title: c.title }); }}>Rename…</button>
+            <button type="button" role="menuitem" onClick={() => { close(); void copyLink(c.id); }}>Copy link</button>
+            <button type="button" role="menuitem" title="Save what you asked and the answers you saw, as a Markdown file" onClick={() => { close(); exportConversation(c).catch((e) => complain(errorText(e))); }}>Export as markdown</button>
             {projects.filter((p) => p.id !== c.project).length > 0 && <div className="hist-pop-label">Move to</div>}
             {projects.filter((p) => p.id !== c.project).map((p) => (
               <button key={p.id} type="button" role="menuitem" onClick={() => { close(); void change({ action: "conversation.move", id: c.id, project: p.id }); }}>{p.name}</button>
             ))}
+            <button type="button" role="menuitem" onClick={() => { close(); setMoving({ id: c.id, title: c.title }); }}>Move to another outpost…</button>
             <div className="hist-pop-sep" />
             <button type="button" role="menuitem" className="danger" onClick={async () => {
               close();
@@ -363,6 +389,7 @@ export const History = memo(function History({ S, store, view, setView, patch, o
       </button>
       {navOpen && <button type="button" className="hist-scrim" aria-label="Close the menu" tabIndex={-1} onClick={() => setNavOpen(false)} />}
       {panel}
+      {moving && <MoveOutpost id={moving.id} title={moving.title} onMoved={moved} onClose={() => setMoving(null)} />}
     </>
   );
   return onHide

@@ -15,6 +15,7 @@ import { OUTPOST } from "./outpost.js";
 import { CAMP_ROOT, runShell, sandboxPlanFor, type ShellExit } from "./tools.js";
 import { approvalNow } from "./shell.js";
 import { sandboxAvailable } from "./sandbox.js";
+import { dateTime } from "./dates.js";
 import { maybeWriteWeeklyReview } from "./weekly.js";
 
 // Only one process runs scheduled jobs at a time, so mission control, `npm run watch`, and a
@@ -147,9 +148,27 @@ export function notify(title: string, message: string) {
   }
 }
 
+// A report's own headings, moved down until the biggest is a "###": an entry starts at a "## ", so
+// a "## " inside a report would read back as a second entry (and count twice as unread). Lines
+// inside a code block are left as they are: a "# comment" there is code, not a heading. (A line
+// of code that starts with "## " still splits the entry; nothing here can change code.)
+export function underEntry(body: string): string {
+  const lines = body.split("\n");
+  const levels: (number | null)[] = [];
+  let fence = false;
+  for (const line of lines) {
+    if (/^\s*(```|~~~)/.test(line)) { fence = !fence; levels.push(null); continue; }
+    const hashes = fence ? null : /^(#{1,6}) /.exec(line);
+    levels.push(hashes ? hashes[1].length : null);
+  }
+  const top = Math.min(...levels.filter((n): n is number => n !== null));
+  if (!(top < 3)) return body; // no headings, or none bigger than "###"
+  return lines.map((line, i) => (levels[i] === null ? line : `${"#".repeat(Math.min(6, levels[i]! + 3 - top))}${line.slice(levels[i]!)}`)).join("\n");
+}
+
 export function toInbox(heading: string, body: string) {
   mkdirSync("camp", { recursive: true });
-  appendFileSync(INBOX_PATH, `\n## ${heading}\n\n${body}\n`);
+  appendFileSync(INBOX_PATH, `\n## ${heading}\n\n${underEntry(body)}\n`);
   emit({ type: "changed", what: "inbox" });
 }
 
@@ -178,7 +197,7 @@ export async function runJob(job: Job, signal?: AbortSignal, id?: string, opts: 
     return;
   }
   const report = (text: string) => {
-    toInbox(`${started.toLocaleString()} · ${job.name}`, text);
+    toInbox(`${dateTime(started)} · ${job.name}`, text);
     updateJob(job.name, { lastReport: text.slice(0, 3000), lastReportAt: started.toISOString() });
     notify(`${OUTPOST.name}: ${job.name}`, text);
     emit({ type: "job", name: job.name, outcome: "reported", text });
@@ -235,7 +254,7 @@ export async function runJob(job: Job, signal?: AbortSignal, id?: string, opts: 
       emit({ type: "job", name: job.name, outcome: "failed", text: `${err.message} It will run after the reset.` });
       return;
     }
-    toInbox(`${started.toLocaleString()} · ${job.name} (failed)`, err.message);
+    toInbox(`${dateTime(started)} · ${job.name} (failed)`, err.message);
     emit({ type: "job", name: job.name, outcome: "failed", text: err.message });
   }
 }

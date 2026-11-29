@@ -26,7 +26,7 @@ const limits = await import("../src/limits.ts");
 const { recordTurn, threadFor, latestDirect } = await import("../src/threads.ts");
 const { loadFeed, FEED_PATH } = await import("../src/feed.ts");
 const { parseReply } = await import("../src/phone.ts");
-const { claimScheduler, releaseScheduler, SCHEDULER_LOCK, dueJobs, toInbox, inboxEntries, inboxUnread, markInboxSeen } = await import("../src/scheduler.ts");
+const { claimScheduler, releaseScheduler, SCHEDULER_LOCK, dueJobs, toInbox, underEntry, inboxEntries, inboxUnread, markInboxSeen } = await import("../src/scheduler.ts");
 const { saveJobs } = await import("../src/jobs.ts");
 after(() => rl.close());
 
@@ -313,6 +313,19 @@ test("inbox entries can be marked as read, one or all, and only unread ones coun
   assert.equal(inboxUnread(), 0);
   toInbox("2026-11-16 11:00 · digest", "Something new.");
   assert.equal(inboxUnread(), 1, "a new report counts again");
+});
+
+test("a report with headings of its own is one inbox entry, not two", () => {
+  const before = inboxEntries(1000).length, unread = inboxUnread();
+  toInbox("2026-11-16 12:00 · digest", ["# Digest", "", "## What's new", "", "Two pages.", "", "```sh", "# a comment, kept as written", "```", "", "### Details", "", "None."].join("\n"));
+  assert.equal(inboxEntries(1000).length, before + 1);
+  assert.equal(inboxUnread(), unread + 1, "and it counts once");
+  const [entry] = inboxEntries(1);
+  assert.equal(entry.heading, "2026-11-16 12:00 · digest");
+  // Its headings moved down together, under the entry's own; the code block is untouched.
+  assert.equal(entry.body, ["### Digest", "", "#### What's new", "", "Two pages.", "", "```sh", "# a comment, kept as written", "```", "", "##### Details", "", "None."].join("\n"));
+  assert.equal(underEntry("No headings here.\n\n### Or only small ones"), "No headings here.\n\n### Or only small ones");
+  assert.equal(underEntry("## One\n\n###### Deepest"), "### One\n\n###### Deepest", "never past the smallest heading there is");
 });
 
 test("only one process runs scheduled jobs", () => {

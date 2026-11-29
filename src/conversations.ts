@@ -51,7 +51,7 @@ export type Project = {
 export type ProjectDetails = { name?: unknown; description?: unknown; links?: unknown; link?: unknown; pins?: unknown; pinned?: unknown; settings?: unknown };
 const MAX_DESCRIPTION = 4000;
 const MAX_PINS = 12;
-type Meta = { title?: string; project?: string; removed?: boolean; titled?: boolean }; // titled: you (or the camp) named it
+type Meta = { title?: string; project?: string; removed?: boolean; titled?: boolean; movedTo?: string; via?: string }; // titled: you (or the camp) named it; movedTo: the outpost it was moved to (handover.ts); via: the chat app it came from
 type Saved = { projects: Project[]; seenLinks: string[]; meta: Record<string, Meta> };
 
 export type Conversation = {
@@ -68,6 +68,7 @@ export type Conversation = {
   jira?: string;         // the Jira ticket it's working on (its key), if it was started from one
   ticket?: string;       // the Outpost ticket it's working on (tickets.ts), if it was started from one
   model?: string;        // the model you picked for it, as of its latest run (none: whoever it's with uses their own)
+  via?: string;          // the chat app it was started from ("slack": a Slack thread, gateway.ts), if not the page or terminal
   links?: string[];      // linked folders attached to it along the way, beyond its project's own
   without?: string[];    // folders it's without: left out when it started, or taken out since (the crew sees nothing of them here)
   // The worktrees its latest run worked in, by linked folder. base: the commit the work started from. created: the camp made it.
@@ -156,7 +157,7 @@ export function history(): History {
       id, title: meta.title || titleOf(first.task), project, ...(owners.length === 1 ? { suggest: owners[0].id } : {}),
       created: first.time, updated: last.time, agent: own.agent, direct: own.direct, ...(jira ? { jira } : {}), ...(ticket ? { ticket } : {}), ...(own.model ? { model: own.model } : {}),
       expeditions: turns.map((t) => t.expedition), status: last.status,
-      ...folders(turns),
+      ...folders(turns), ...(meta.via ? { via: meta.via } : {}),
     });
   }
   conversations.sort((a, b) => b.updated.localeCompare(a.updated));
@@ -171,6 +172,10 @@ function setMeta(thread: string, patch: Meta) {
   const s = load();
   s.meta[thread] = { ...(s.meta[thread] ?? {}), ...patch };
   save(s);
+}
+// It came from a chat app (gateway.ts): the page marks it so.
+export function markConversationVia(thread: string, via: string) {
+  if (load().meta[thread]?.via !== via) setMeta(thread, { via });
 }
 
 const cleanDescription = (d: unknown) => String(d ?? "").replace(/\r\n/g, "\n").trim().slice(0, MAX_DESCRIPTION);
@@ -283,6 +288,20 @@ export function autoTitle(thread: string, title: string): boolean {
 }
 export const hasTitle = (thread: string) => !!load().meta[thread]?.titled;
 export const removeConversation = (thread: string) => setMeta(thread, { removed: true });
+// Moved to another outpost (handover.ts): gone from this one's history, with where it went.
+export function markMoved(thread: string, to: string) {
+  const s = load();
+  s.meta[thread] = { removed: true, movedTo: to };
+  save(s);
+}
+// The conversations moved away from here.
+export const movedAway = (): string[] => Object.entries(load().meta).flatMap(([id, m]) => (m?.movedTo ? [id] : []));
+// One that has come here from another outpost: in General, with the title it had there.
+export function markArrived(thread: string, title?: string) {
+  const s = load();
+  s.meta[thread] = cleanName(title) ? { title: cleanName(title), titled: true } : {};
+  save(s);
+}
 export function moveConversation(thread: string, project: string): boolean {
   if (!load().projects.some((p) => p.id === project)) return false;
   setMeta(thread, { project });
