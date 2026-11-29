@@ -7,7 +7,7 @@
 // thread gets a small "add to note" button (PickToNote, below), and every finished answer has a
 // Note button of its own.
 //
-// Notes are yours: the crew doesn't read them unless one is in a message you send (notes.ts on
+// Notes are yours: the crew doesn't read them unless one is in a message you send (notes.store.ts on
 // the camp's side). Its size is its zone's: drag the line beside it.
 //
 // Two things the camp does with them, both only when you ask. "Write up as a ticket" has the
@@ -16,7 +16,7 @@
 // work" puts it in your message. "Suggest ideas" asks what the project's record points at next:
 // what comes back sits in the list marked as suggested, until you keep it or delete it.
 //
-// And two that make Outpost tickets of it (tickets.ts): "Turn into tickets" splits the note into
+// And two that make Outpost tickets of it (tickets.store.ts): "Turn into tickets" splits the note into
 // pieces of work for you to choose from, and a ticket written up here can be added to them as it is.
 // A note that's been filed says so, and opens its tickets.
 

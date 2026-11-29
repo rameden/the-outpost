@@ -13,7 +13,7 @@ export async function toggleNotifications() {
   else if (Notification.permission !== "denied") { await Notification.requestPermission(); storeSet("camp-notify", "on"); }
 }
 
-// `sound` picks the chime that goes with it (see chime.ts). The notification itself is asked to be
+// `sound` picks the chime that goes with it (see chime.service.ts). The notification itself is asked to be
 // silent so the system's own sound doesn't play on top of the chime (not every browser obeys).
 export function notify(title: string, body: string, sound: ChimeKind = "ask") {
   if (!notificationsOn()) return;

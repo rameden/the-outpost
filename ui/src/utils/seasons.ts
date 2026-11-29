@@ -2,9 +2,9 @@
 // of lights under the top bar, and a tint on the orb. They sit on top of whichever theme pack,
 // colours and light or dark you have, and change no words, no names and nothing the crew reads.
 // (The names and words are a theme pack's: each decoration has a pack of the same id in
-// src/packs.ts, and choosing that pack puts the decoration on with it. See choosePack in themes.ts.)
+// src/packs.ts, and choosing that pack puts the decoration on with it. See choosePack in themes.store.ts.)
 //
-// This file is the list and the calendar. Which one is on is kept by themes.ts ("camp-season", in
+// This file is the list and the calendar. Which one is on is kept by themes.store.ts ("camp-season", in
 // this browser); what it draws is components/Decor.tsx; how it's coloured is "Decorations" in
 // styles.css.
 

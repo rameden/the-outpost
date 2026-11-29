@@ -42,6 +42,6 @@ export function parseCommand(text: string): { name: string; arg: string } | null
 // A command by name or alias, hidden ones too (connectors), for the busy policy.
 export const pageCommand = (name: string): PageCommand | undefined => { const c = findCommand(name, "ui"); return c && page(c); };
 
-// An expedition just finished well (said by camp.ts as the event arrives, not for old ones played
+// An expedition just finished well (said by camp.service.ts as the event arrives, not for old ones played
 // back). Decorations listen for it: New Year's confetti.
 export const RUN_DONE = "camp:run-done";

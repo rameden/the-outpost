@@ -192,7 +192,7 @@ export function App({ store }: { store: FeedStore }) {
   const closeWizard = useCallback(() => setWizard(null), []);
   const [ticketOpen, setTicketOpen] = useState<string | null>(null); // a conversation's ticket, opened over it
   const closeTicket = useCallback(() => setTicketOpen(null), []);
-  // The Outpost's own tickets (tickets.ts): read on arriving and on coming back to the window; the camp's change events keep them current between.
+  // The Outpost's own tickets (tickets.store.ts): read on arriving and on coming back to the window; the camp's change events keep them current between.
   const tickets = useTickets();
   useEffect(() => {
     void loadTickets();

@@ -7,7 +7,7 @@
 //
 // The bare "/" is what it always was: the page you had open last (kept in this browser). An
 // address holds nothing secret, only which page; anyone it's sent to still has to be signed in to
-// this outpost to see it. The sign-in code rides in the hash (#k=…), which api.ts takes off.
+// this outpost to see it. The sign-in code rides in the hash (#k=…), which api.service.ts takes off.
 //
 // The camp server serves the page for these same first parts (APP_PATHS in src/ui-files.ts).
 

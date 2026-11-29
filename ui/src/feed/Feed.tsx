@@ -220,7 +220,7 @@ const LONG_ASK = { chars: 900, lines: 14 };
 function Ask({ exp }: { exp: ExpNode }) {
   const [whole, setWhole] = useState(false);
   const long = exp.task.length > LONG_ASK.chars || exp.task.split("\n").length > LONG_ASK.lines;
-  // In a conversation, a message you sent can be changed and sent again (EditAsk.tsx).
+  // In a conversation, a message you sent can be changed and sent again (hooks/useEditAsk.tsx).
   const edit = useEditAsk(exp);
   return (
     <div className="exp-ask">

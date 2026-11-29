@@ -1,5 +1,5 @@
 // What the game remembers (its best scores), for the extension. In the app this is the page's
-// own localStorage (ui/src/api.ts); here that would be whichever site you happened to be on,
+// own localStorage (ui/src/services/api.service.ts); here that would be whichever site you happened to be on,
 // so the bests are kept in the extension's storage instead: one best, wherever you play.
 //
 // The game reads these as it starts, without waiting, so they're read into memory first

@@ -164,7 +164,7 @@ function ToolMenu({ name, title, icon, groups, className, waiting }: {
 
 // inbox: how many things are waiting on you (inbox.ts). The chip says it and opens Activity → Inbox,
 // the one place they're listed and answered.
-// stale: the panels' last reload failed (camp.ts), so what they show may be behind.
+// stale: the panels' last reload failed (useCampState.ts), so what they show may be behind.
 export const Header = memo(function Header({ S, store, conn, stale, refresh, onOpenSettings, onOpenActivity, onRate, focused, onToggleFocus, onOpenLayout, inbox = NO_INBOX, barnstorm = "off", onBarnstorm, onHome, orbit, onOrbit, trail, onTrail, constellation, onConstellation }: {
   onHome?: () => void; // the logo takes you to Today
   inbox?: InboxCount;

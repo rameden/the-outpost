@@ -112,7 +112,7 @@ export function AttachMenu({ S, view, setView, repos, work, workLocked, workOpti
     setUrl("");
   }
 
-  // Your notes (notes.ts), read when their panel is first opened.
+  // Your notes (notes.store.ts), read when their panel is first opened.
   const noted = useNotes();
   useEffect(() => { if (view === "notes" && !noted.loaded) void loadNotes(); }, [view, noted.loaded]);
   const notes = noted.notes.filter((n) => n.text.trim());

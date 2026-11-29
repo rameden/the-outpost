@@ -307,7 +307,7 @@ const Labels = ({ list }: { list: string[] }) => (list.length > 0
   : null);
 
 // One Outpost ticket over the page: read it, move it along, change it, or pick it up.
-// Drawn by the app for whichever ticket is showing (tickets.ts), new ones included.
+// Drawn by the app for whichever ticket is showing (tickets.store.ts), new ones included.
 export function MaeTicketDialog({ S, onAttach, onStart, onOpenConversation }: {
   S: CampState; onAttach?: (issue: Pick<JiraRef, "key" | "summary">) => void; onStart?: (start: TicketStart) => void; onOpenConversation: (id: string) => void;
 }) {

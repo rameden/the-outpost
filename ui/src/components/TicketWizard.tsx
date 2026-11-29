@@ -6,7 +6,7 @@
 // most of the time it's Next, Next, Next, Start. Anything can be changed on the way, and the
 // brief on the last step is yours to edit: nothing is sent until you press Start there.
 //
-// The ticket is an Outpost ticket (MAE-3, tickets.ts) or, with Jira connected, a Jira one. A Mae
+// The ticket is an Outpost ticket (MAE-3, tickets.store.ts) or, with Jira connected, a Jira one. A Mae
 // ticket's details are its own; starting work on it moves it to In progress.
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";

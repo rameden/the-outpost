@@ -1,4 +1,4 @@
-// What a decoration draws (seasons.ts has the list; themes.ts says which is on): something falling
+// What a decoration draws (seasons.ts has the list; themes.store.ts says which is on): something falling
 // across the window, and a string of lights under the top bar. Only for looks: it takes no clicks,
 // screen readers skip it, and it's loaded only while a decoration is on (see App.tsx).
 //
@@ -20,7 +20,7 @@ const REDUCE = "(prefers-reduced-motion: reduce)";
 const ROLES = ["quartermaster", "scout", "scribe", "artificer", "warden", "wizard"] as const;
 
 function useLessMotion(): boolean {
-  // (Where the page can't tell, it counts as less motion, as everywhere else: see motion.tsx.)
+  // (Where the page can't tell, it counts as less motion, as everywhere else: see utils/motion.ts.)
   const [less, setLess] = useState(() => !motionOK());
   useEffect(() => {
     if (typeof matchMedia !== "function") return;
