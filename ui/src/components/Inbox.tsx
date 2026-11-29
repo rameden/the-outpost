@@ -23,7 +23,7 @@ import { ACT, briefAct, briefLineFor, briefOnly, inboxLabel, type InboxCount } f
 import type { Need } from "../utils/needs.ts";
 import { Inbox as Reports, Skills } from "../panels/Records.tsx";
 import { useHome } from "../hooks/useHome.ts";
-import { ProposalCard } from "../settings/MemoryPage.tsx";
+import { ProposalCard } from "../settings/ProposalCard.tsx";
 import type { BriefLine, CampState, Proposal } from "../types/camp.ts";
 import { w } from "../utils/words.ts";
 import { Empty, Icon } from "./bits.tsx";

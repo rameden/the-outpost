@@ -1,0 +1,78 @@
+import { useState } from "react";
+import { api, errorText } from "../services/api.service.ts";
+import { say } from "../services/bus.service.ts";
+import type { Proposal } from "../types/camp.ts";
+
+const linesOf = (text: string) => text.split("\n").map((l) => l.trim()).filter((l) => l.startsWith("-")).map((l) => l.replace(/^-\s*/, ""));
+
+// One thing the crew proposed about memory, to approve (edited first if you like) or turn down.
+// The Inbox lists them (components/Inbox.tsx).
+export function ProposalCard({ p, refresh }: { p: Proposal; refresh: () => void }) {
+  const [text, setText] = useState(p.kind === "tidy" ? p.after : p.text);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [open, setOpen] = useState(false);
+  const settle = async (action: "approve" | "dismiss") => {
+    setBusy(true); setError("");
+    try { await api("/api/memory/proposal", { id: p.id, action, ...(action === "approve" ? { text } : {}) }); refresh(); }
+    catch (e) { setError(errorText(e)); refresh(); }
+    setBusy(false);
+  };
+  if (p.kind === "keep") {
+    return (
+      <li className="mem-wait" aria-label={`Suggested for ${p.name}`}>
+        <div className="mem-wait-head"><b>Worth keeping?</b><span>for {p.name}{p.thread && <> · from <button type="button" className="linkish" onClick={() => say({ do: "open-conversation", id: p.thread! })}>{p.title || "a conversation"}</button></>}</span></div>
+        <textarea rows={2} value={text} aria-label="What to keep" onChange={(ev) => setText(ev.target.value)} />
+        <div className="mem-wait-actions">
+          <button type="button" className="btn small primary" disabled={busy || !text.trim()} onClick={() => settle("approve")}>Keep it</button>
+          <button type="button" className="btn small" disabled={busy} onClick={() => settle("dismiss")}>Don't keep</button>
+        </div>
+        {error && <div className="form-error" role="alert">{error}</div>}
+      </li>
+    );
+  }
+  // Two lines you asked to merge (on the memory map): the one line drafted to take their place.
+  if (p.kind === "merge") {
+    return (
+      <li className="mem-wait" aria-label={`A merge in ${p.name}`}>
+        <div className="mem-wait-head"><b>Merge these two?</b><span>in {p.name}</span></div>
+        <ul className="mem-left">{p.lines.map((l, i) => <li key={i}>{l}</li>)}</ul>
+        <p className="mem-wait-note">Drafted by the smallest model to say what both say. Approve it and it takes both lines' place; you can edit it here first.</p>
+        <textarea rows={2} value={text} aria-label="The merged line" onChange={(ev) => setText(ev.target.value)} />
+        <div className="mem-wait-actions">
+          <button type="button" className="btn small primary" disabled={busy || !text.trim()} onClick={() => settle("approve")}>Merge them</button>
+          <button type="button" className="btn small" disabled={busy} onClick={() => settle("dismiss")}>Keep both</button>
+        </div>
+        {error && <div className="form-error" role="alert">{error}</div>}
+      </li>
+    );
+  }
+  const was = linesOf(p.before), now = linesOf(text);
+  // It had outgrown what a prompt loads, so the draft was cut to fit, not only merged.
+  const cut = !!p.limit && p.before.length > p.limit;
+  const over = p.limit ? text.trim().length - p.limit : 0;
+  const leftOut = p.leftOut ?? [];
+  return (
+    <li className="mem-wait" aria-label={`A shorter version of ${p.name}`}>
+      <div className="mem-wait-head"><b>Tidy {p.name}?</b><span>{was.length} lines to {now.length} · {p.before.length.toLocaleString()} characters to {text.length.toLocaleString()}{cut && ` · a prompt loads ${p.limit!.toLocaleString()}`}</span></div>
+      <p className="mem-wait-note">{cut
+        ? "This had outgrown what a prompt loads, so the smallest model drafted it to fit: lines on one subject merged, each said in fewer words, and the least lasting dropped. More goes than usual, so read it before you approve: you can edit it here, and anything added since it was drafted is kept."
+        : "Duplicates merged and superseded lines dropped, drafted by the smallest model. Read it before you approve: you can edit it here, and anything added since it was drafted is kept."}</p>
+      {leftOut.length > 0 && (
+        <div className="mem-warn" role="status">
+          The draft was still too long, so {leftOut.length === 1 ? "the oldest unpinned line was" : `the ${leftOut.length} oldest unpinned lines were`} left out to make it fit. Put back what you'd rather keep:
+          <ul className="mem-left">{leftOut.map((l, i) => <li key={i}>{l.replace(/^-\s*/, "")}</li>)}</ul>
+        </div>
+      )}
+      {over > 0 && <div className="mem-warn" role="status">As edited, this is {over.toLocaleString()} characters over what a prompt loads: the oldest lines would be loaded only when a request is about them.</div>}
+      <textarea rows={Math.min(12, Math.max(4, now.length + 1))} value={text} aria-label={`The tidied ${p.name}`} spellCheck={false} onChange={(ev) => setText(ev.target.value)} />
+      <button type="button" className="linkish" aria-expanded={open} onClick={() => setOpen((v) => !v)}>{open ? "Hide what's there now" : "Show what's there now"}</button>
+      {open && <pre className="mem-before">{p.before}</pre>}
+      <div className="mem-wait-actions">
+        <button type="button" className="btn small primary" disabled={busy || !text.trim()} onClick={() => settle("approve")}>Replace it with this</button>
+        <button type="button" className="btn small" disabled={busy} onClick={() => settle("dismiss")}>Leave it as it is</button>
+      </div>
+      {error && <div className="form-error" role="alert">{error}</div>}
+    </li>
+  );
+}
