@@ -15,6 +15,7 @@ import { say } from "./words.js";
 import { EFFORTS, TURNS_MAX, TURNS_MIN, type Effort } from "./settings.js";
 import { cronMinGap, cronNext, looksLikeCron, parseCron, validTimeZone, type CronSpec } from "./cron.js";
 import { isPaused } from "./pause.js";
+import { dateTime } from "./dates.js";
 
 export const JOBS_PATH = "camp/jobs.json";
 export const QUIET_TOKEN = "NOTHING_NEW";
@@ -225,7 +226,7 @@ export function describeJobs(jobs = loadJobs()): string {
     .map((j) => {
       const state = j.enabled ? "on" : "off";
       const last = j.lastRun
-        ? `last ran ${new Date(j.lastRun).toLocaleString([], { dateStyle: "short", timeStyle: "short" })}`
+        ? `last ran ${dateTime(j.lastRun)}`
         : "never run";
       const cost = [j.model, j.effort && `${j.effort} effort`, j.maxTurns != null && `${j.maxTurns} turns`].filter(Boolean).join(", ");
       const watch = j.watch?.length ? `, skipped while ${j.watch.join(", ")} unchanged` : "";

@@ -6,10 +6,10 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { Drawer, Icon } from "../components/bits.tsx";
-import { plural } from "../format.ts";
+import { date, plural } from "../format.ts";
 import type { Releases, Release, Note } from "../../../src/releases.ts";
 
-const day = (iso: string) => new Date(iso).toLocaleDateString([], { month: "short", day: "numeric", year: "numeric" });
+const day = (iso: string) => date(iso);
 const DAY = 86_400_000;
 const KEY = "hub-notes"; // "open" or "closed"
 

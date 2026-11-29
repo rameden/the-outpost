@@ -4,13 +4,13 @@ import { useEffect, useState } from "react";
 import { api, errorText } from "../api.ts";
 import { ask } from "../components/Confirm.tsx";
 import { Icon } from "../components/bits.tsx";
-import { cx, plural, when } from "../format.ts";
+import { cx, date, dayOrText, plural, when } from "../format.ts";
 import type { GraphEdge, GraphNode, Why } from "../types.ts";
 
 import { w } from "../words.ts";
 const HOW: Record<string, string> = { get remember() { return `the ${w("crew")} noted it`; }, feedback: "your feedback", suggestion: "a suggestion you approved", you: "you", tidy: "a shorter version you approved" };
 const USED: Record<Why["how"], string> = { relevant: "Loaded: it bore on the request", recall: "Found with recall" };
-const day = (iso: string) => new Date(iso).toLocaleDateString([], { year: "numeric", month: "short", day: "numeric" });
+const day = (iso: string) => date(iso);
 
 // Merging takes a second line: "pick" while you choose it, then the draft is asked for, and it waits on the Memory page.
 export type Merge = null | { step: "pick" } | { step: "drafting" } | { step: "drafted"; text: string } | { step: "failed"; error: string };
@@ -66,7 +66,7 @@ export function LinePanel({ node, cls, edges, nodes, merge, onClose, onSelect, o
       <div className="con-panel-body">
         <p className="con-text">{node.pinned && <span className="con-pinned" title="Pinned: it's in every prompt"><Icon name="pin" /> Pinned</span>}{node.text}</p>
         <dl className="con-facts">
-          {node.date && <><dt>Kept</dt><dd>{node.date}</dd></>}
+          {node.date && <><dt>Kept</dt><dd>{dayOrText(node.date)}</dd></>}
           <dt>From</dt>
           <dd>{o ? <>{HOW[o.how] ?? o.how}{o.thread && <>, in <button type="button" className="linkish" title="Open that conversation" onClick={() => onOpenConversation(o.thread!)}>{o.title || "a conversation"}</button></>}</> : "not on record (written before origins were kept, or by hand)"}</dd>
           <dt>Used</dt>

@@ -15,6 +15,7 @@ import { OUTPOST } from "./outpost.js";
 import { CAMP_ROOT, runShell, sandboxPlanFor, type ShellExit } from "./tools.js";
 import { approvalNow } from "./shell.js";
 import { sandboxAvailable } from "./sandbox.js";
+import { dateTime } from "./dates.js";
 
 // Only one process runs scheduled jobs at a time, so mission control, `npm run watch`, and a
 // background `watch --once` can all be around without the same job running twice. The lock is a
@@ -177,7 +178,7 @@ export async function runJob(job: Job, signal?: AbortSignal, id?: string, opts: 
     return;
   }
   const report = (text: string) => {
-    toInbox(`${started.toLocaleString()} · ${job.name}`, text);
+    toInbox(`${dateTime(started)} · ${job.name}`, text);
     updateJob(job.name, { lastReport: text.slice(0, 3000), lastReportAt: started.toISOString() });
     notify(`${OUTPOST.name}: ${job.name}`, text);
     emit({ type: "job", name: job.name, outcome: "reported", text });
@@ -234,7 +235,7 @@ export async function runJob(job: Job, signal?: AbortSignal, id?: string, opts: 
       emit({ type: "job", name: job.name, outcome: "failed", text: `${err.message} It will run after the reset.` });
       return;
     }
-    toInbox(`${started.toLocaleString()} · ${job.name} (failed)`, err.message);
+    toInbox(`${dateTime(started)} · ${job.name} (failed)`, err.message);
     emit({ type: "job", name: job.name, outcome: "failed", text: err.message });
   }
 }

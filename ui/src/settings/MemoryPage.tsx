@@ -9,7 +9,7 @@
 import { useEffect, useState } from "react";
 import { api, errorText } from "../api.ts";
 import { say } from "../bus.ts";
-import { cClass, cx } from "../format.ts";
+import { cClass, cx, dayOrText } from "../format.ts";
 import type { CampState, MemoryLine, MemoryPlace, Proposal } from "../types.ts";
 import { complain } from "../components/StatusLine.tsx";
 
@@ -142,7 +142,7 @@ function Place({ m, refresh, waiting }: { m: MemoryPlace; refresh: () => void; w
       <ul className="mem-lines">
         {shown.map((l, i) => (
           <li key={`${l.date}|${l.text}|${i}`} className={cx(!l.loaded && "unloaded")}>
-            <div><span>{l.text}</span><small>{l.date && <time>{l.date}</time>}<Origin line={l} />{l.pinned && <span className="mem-pinned">pinned</span>}{!l.loaded && <span className="mem-out">{lists ? "only when relevant" : "not loaded"}</span>}</small></div>
+            <div><span>{l.text}</span><small>{l.date && <time dateTime={l.date}>{dayOrText(l.date)}</time>}<Origin line={l} />{l.pinned && <span className="mem-pinned">pinned</span>}{!l.loaded && <span className="mem-out">{lists ? "only when relevant" : "not loaded"}</span>}</small></div>
             {lists && <button type="button" className={cx("att-x mem-pin", l.pinned && "on")} aria-pressed={!!l.pinned} aria-label={`${l.pinned ? "Unpin" : "Pin"}: ${l.text}`} title={l.pinned ? "Pinned: in every prompt. Click to unpin." : "Pin: keep this line in every prompt"} disabled={!!busy} onClick={() => pin(l)}>📌</button>}
             <button type="button" className="att-x" aria-label={`Forget: ${l.text}`} title="Forget this line" disabled={!!busy} onClick={() => forget(l)}>×</button>
           </li>

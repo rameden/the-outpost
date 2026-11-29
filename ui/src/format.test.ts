@@ -2,7 +2,7 @@
 // called them when a line of history was written.
 import { beforeEach, expect, test } from "vitest";
 import { PACKS } from "../../src/packs.ts";
-import { calledEver, cClass, crewId, handlesNow, isLead, leadName, nameNow, namesNow, setCrewColors, shown } from "./format.ts";
+import { briefFrom, calledEver, cClass, clock, crewId, dayLabel, handlesNow, isLead, leadName, nameNow, namesNow, setCrewColors, shown, when } from "./format.ts";
 import { setWords } from "./words.ts";
 
 const crewOf = (pack: string) => {
@@ -123,4 +123,21 @@ test("a line written on the starship reads in the Guild's words after a switch, 
 test("someone you added keeps their name, even one a pack gives one of the six", () => {
   setCrewColors([...crewOf("guild"), { id: "nav", name: "Navigator", emoji: "🧿", role: "", custom: true, color: "teal" }], PACKS);
   expect(namesNow("The Navigator and the Commander")).toBe("The Navigator and the Quartermaster");
+});
+
+// Dates on the page read day / month / year, whatever the browser's language. 5 November: the day
+// and the month differ, so the order shows.
+test("dates on the page read day, month, year", () => {
+  const fifth = new Date(2026, 10, 5, 21, 44, 37).toISOString();
+  expect(when(fifth)).toBe("05/11/2026, 9:44 PM");
+  expect(clock(fifth)).toBe("9:44 PM");
+  expect(dayLabel(fifth)).toBe("Thu, 05/11/2026");
+});
+
+test("on a weekend, Home calls the latest brief Friday's; an older one goes by its date", () => {
+  expect(briefFrom("2026-11-27", "2026-11-28")).toBe("Friday's brief"); // Saturday
+  expect(briefFrom("2026-11-27", "2026-11-29")).toBe("Friday's brief"); // Sunday
+  expect(briefFrom("2026-11-23", "2026-11-29")).toBe("Monday's brief"); // six days back
+  expect(briefFrom("2026-11-20", "2026-11-28")).toBe("the brief from 20/11/2026");
+  expect(briefFrom("2026-11-28", "2026-11-28")).toBe("the brief from 28/11/2026");
 });

@@ -1,6 +1,7 @@
 // Small formatting helpers shared across the page.
 
 import { fillWords } from "./words.ts";
+import { date, dateTime, timeOfDay, weekday } from "../../src/dates.ts";
 
 export function slug(name: string | undefined | null) { return String(name || "").toLowerCase().replace(/[^a-z]/g, ""); }
 // Crew members you added, by name: the colour you picked for each (the page sets this when the
@@ -118,9 +119,17 @@ export function cClass(name: string | undefined | null) {
   const id = crewId(name);
   return id ? `c-${id}` : "";
 }
-export function when(iso: string) { return new Date(iso).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }); }
-export function clock(iso: string) { return new Date(iso).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }); }
-export function dayLabel(iso: string) { return new Date(iso).toLocaleDateString([], { weekday: "short", month: "short", day: "numeric" }); }
+// Dates read day / month / year (src/dates.ts, which the camp's own text uses too).
+export { date, dateTime, dayOrText, shortDate, timeOfDay, weekday, weekRange } from "../../src/dates.ts";
+export function when(iso: string) { return dateTime(iso); }
+export function clock(iso: string) { return timeOfDay(iso); }
+export function dayLabel(iso: string) { return `${weekday(iso, true)}, ${date(iso)}`; }
+// An earlier brief, by its day ("YYYY-MM-DD"), as Home names it: "Friday's brief" in the last
+// seven days (on a weekend, the one from Friday), and "the brief from 27/11/2026" before that.
+export function briefFrom(day: string, today: string) {
+  const back = Math.round((new Date(`${today}T12:00:00`).getTime() - new Date(`${day}T12:00:00`).getTime()) / 86_400_000);
+  return back >= 1 && back < 7 ? `${weekday(day)}'s brief` : `the brief from ${date(day)}`;
+}
 // How long something took, as you'd say it: 45s, 7m 06s, 1h 12m.
 export function took(seconds: number) {
   const s = Math.max(0, Math.round(seconds));

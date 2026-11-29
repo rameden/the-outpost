@@ -19,7 +19,7 @@ import { showCost } from "../prefs.ts";
 import { outpostName } from "../outpost.ts";
 import { PALETTES, choosePack, modeNow, paletteNow, seasonChoice, seasonNow, setMode, setPalette, setSeason, type Mode, type PaletteId, type SeasonChoice } from "../themes.ts";
 import { SEASONS, seasonById } from "../seasons.ts";
-import { autoName, cClass, cx, isAuto, leadName, money, nameNow, plural } from "../format.ts";
+import { autoName, cClass, cx, isAuto, leadName, money, nameNow, plural, shortDate } from "../format.ts";
 import { w, a as an } from "../words.ts";
 import type { AgentDetail, CampState, Character, Link } from "../types.ts";
 import { Icon, type IconName } from "../components/bits.tsx";
@@ -224,7 +224,7 @@ function OutpostDescription({ S, refresh }: { S: CampState; refresh: () => void 
 }
 
 // Decorations (seasons.ts): off, whatever the calendar says, or one by name.
-const monthDay = (mmdd: string) => { const [m, d] = mmdd.split("-").map(Number); return new Date(2024, m - 1, d).toLocaleDateString([], { month: "short", day: "numeric" }); };
+const monthDay = (mmdd: string) => { const [m, d] = mmdd.split("-").map(Number); return shortDate(new Date(2024, m - 1, d)); };
 const decorChoices = (): { id: SeasonChoice; name: string; about: string }[] => [
   { id: "", name: "Off", about: "No decorations." },
   { id: "auto", name: "Follow the calendar", about: `${SEASONS.map((s) => `${s.name} from ${monthDay(s.from)} to ${monthDay(s.to)}`).join("; ")}. Nothing the rest of the year.` },

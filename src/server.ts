@@ -42,6 +42,7 @@ import { briefFor, cleanTrigger, loadTriggers, pollTrigger, pullItems, saveTrigg
 import { draftPullRequest, updatePullRequest, ticketOf, prStates, needsYou, checkPullRequests, markSeen, startPrWatch, checkPulls, freshPulls, pulls as knownPulls } from "./pulls.js";
 import { briefDays, briefDue, readBrief, writeBrief } from "./brief.js";
 import { dayOf } from "./helpers.js";
+import { date, weekRange } from "./dates.js";
 import { readRetro, retrosDue, runRetro, type Retro } from "./reports.js";
 import { IDLE_FOR, lastAsked, markNightSeen, nightDue, nightPage, noteAsked, runNight } from "./nightshift.js";
 import { debriefsDue, readDebrief, runDebrief, workedOn } from "./reports.js";
@@ -487,7 +488,7 @@ setInterval(() => {
     // the last look is old enough. It archives, never deletes, and says what it moved.
     if (!pausedUntil()) {
       const pass = curatorTick(Date.now(), { busy: running.size > 0 || queue.length > 0 || retroing || debriefing || nighting, asked: lastAsked(), idleFor: IDLE_FOR });
-      if (pass?.archived.length) toInbox(`Skills archived (${pass.at.slice(0, 10)})`,
+      if (pass?.archived.length) toInbox(`Skills archived (${date(pass.at)})`,
         `Nobody had used ${pass.archived.length === 1 ? "this skill" : "these skills"} in a while, so ${pass.archived.length === 1 ? "it's" : "they're"} in the archive now (skills/_archive). Nothing was deleted: restore from Settings → Skills.\n\n${pass.archived.map((k) => `- ${k}`).join("\n")}`);
     }
     // The night shift (nightshift.ts): off unless switched on, and only when nothing else is going on.
@@ -1801,14 +1802,14 @@ const server = http.createServer(async (req, res) => {
       let week: string, facts: string, conversations: number;
       try { ({ week, facts, conversations } = weekFacts(p, typeof body.week === "string" && body.week ? body.week : weekOf())); }
       catch (e: any) { return send(res, 400, { error: e.message }); }
-      if (!conversations) return send(res, 400, { error: `Nothing happened in ${p.name} in the week of ${weekLabel(week)}, so there's nothing to write up.` });
+      if (!conversations) return send(res, 400, { error: `Nothing happened in ${p.name} in the week of ${weekRange(week)}, so there's nothing to write up.` });
       const w = enqueue({ label: "@scribe", task: `Chronicle of ${p.name}`, run: async (signal, id, steering) => {
         const r = await runDirect("scribe", chronicleRequest(p, week, facts), "direct", undefined, signal, id, undefined, { steering, project: p.id, links: [] });
         if (r?.status === "done" && r.text.trim()) saveChronicle(p.id, week, r.text);
         return r;
       } });
       fileConversation(w.id, p.id);
-      renameConversation(w.id, `Chronicle: ${weekLabel(week)}`);
+      renameConversation(w.id, `Chronicle: ${weekRange(week)}`);
       return send(res, 200, { ok: true, id: w.id, thread: w.id, position: queue.indexOf(w) + 1, week });
     }
 
