@@ -127,3 +127,21 @@ describe("tables", () => {
     expect(el.querySelector(":scope > p")?.textContent).toBe("After the table.");
   });
 });
+
+describe("code typed straight after a fence", () => {
+  it("keeps the text on the fence's own line as the block's first line", () => {
+    const el = md("How could this be a game?\n```an Operations tool could be about a rebel cell\nand more");
+    expect(el.querySelector("pre code")?.textContent).toBe("an Operations tool could be about a rebel cell\nand more");
+  });
+
+  it("closes the block at a fence that ends the same line", () => {
+    const el = md("```npm run ui```\nthen look");
+    expect(el.querySelector("pre code")?.textContent).toBe("npm run ui");
+    expect(el.querySelector("p")?.textContent).toBe("then look");
+  });
+
+  it("still reads one word after the fence as the language", () => {
+    const el = md("```ts\nconst a = 1;\n```");
+    expect(el.querySelector("pre code")?.textContent).toBe("const a = 1;");
+  });
+});
