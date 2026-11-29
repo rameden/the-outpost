@@ -16,25 +16,22 @@
 import http from "node:http";
 import { randomBytes, randomUUID } from "node:crypto";
 import { attachConsole, emit } from "./services/run/events.service.js";
-import { answerAsk, askOnThePage, isWaiting, LIKE } from "./services/run/ask.service.js";
-import { steer } from "./services/run/context.service.js";
+import { answerAsk, askOnThePage } from "./services/run/ask.service.js";
 import { linkedRepos, prepareWorkspaces } from "./services/projects/repos.service.js";
 import { CHAT } from "./services/run/quartermaster.service.js";
 import { listModels } from "./providers/models.provider.js";
 import { campRuntime } from "./services/outposts/settings.service.js";
-import { claudeLogin, refreshPlanUsage } from "./providers/claude-code.provider.js";
+import { claudeLogin } from "./providers/claude-code.provider.js";
 import { closeConnectors } from "./services/integrations/mcp.service.js";
 import { rl } from "./tools/tools.tool.js";
 import { CREW, findCrew, mentionedCrew, activePack } from "./services/crew/crew.service.js";
 import { say, w as word, withPack } from "./services/crew/words.service.js"; // "word": w is what a piece of queued work is called here
-import { pause, pauseState, resume } from "./stores/pause.store.js";
-import { clearGoal, goalFor, resumeGoal, setGoal } from "./services/run/goals.service.js";
+import { setGoal } from "./services/run/goals.service.js";
 import { startPrWatch } from "./services/projects/pulls.service.js";
 import { noteAsked } from "./services/jobs/nightshift.service.js";
 import { feedEventsOf, feedSince } from "./stores/feed.store.js";
 import { addressOf } from "./services/outposts/access.service.js";
-import { resumeNow } from "./stores/limits.store.js";
-import { allTurns, latestDirect, setPlanAside, threadFor } from "./stores/threads.store.js";
+import { allTurns, latestDirect, threadFor } from "./stores/threads.store.js";
 import { type SentRequest } from "./stores/queuefile.store.js";
 import { ASIDE_BRIEFS, isAsideBrief } from "./config/review.js";
 import { startPhoneBridge } from "./services/integrations/phone.service.js";
@@ -44,9 +41,8 @@ import { loadLinks } from "./services/projects/links.service.js";
 import { startHandOvers } from "./services/outposts/handover.service.js";
 import { fileConversation, projectOf, GENERAL } from "./services/projects/conversations.service.js";
 import { isAutoChoice } from "./services/routing/routing.service.js";
-import { giveFeedback, unratedList } from "./services/memory/feedback.service.js";
 import { countPageError, logError, pageErrorRoom } from "./stores/errlog.store.js";
-import { noteFollowup, recordSignal, sendsFindingsBack, signalText } from "./stores/signals.store.js";
+import { noteFollowup, recordSignal, sendsFindingsBack } from "./stores/signals.store.js";
 import { JIRA_KEY, writeBack } from "./services/integrations/jira.service.js";
 import { startSlackGateway, stopSlackGateway } from "./services/integrations/slack.service.js";
 import { gatewayHost } from "./services/integrations/gateway-host.service.js";
@@ -58,14 +54,14 @@ import { startReleaseNotes } from "./services/outposts/releases.service.js";
 import { newSignInCode, takeSignInCode } from "./services/outposts/signin.service.js";
 import { BOOT_ID, state } from "./services/outposts/campstate.service.js";
 import { addStream, dropStream, endStreams, recentEvents, startLiveFeed } from "./services/run/livefeed.service.js";
-import { aboutWork, afterResume, closeQueue, drain, endOf, enqueue, followResumed, inFlight, keepQueue, kickGoal, markPlanStarted, planStarted, queuedWork, restoreQueue, runningWork, sentWork, stopWork, threadBusy } from "./services/run/queue.service.js";
-import { notePaused, startFeedTrim, startJobTick, startPullRefresh, startUnasked, startUploadTidy } from "./services/jobs/ticks.service.js";
+import { closeQueue, endOf, enqueue, followResumed, inFlight, keepQueue, markPlanStarted, planStarted, queuedWork, restoreQueue, runningWork, sentWork, threadBusy } from "./services/run/queue.service.js";
+import { startFeedTrim, startJobTick, startPullRefresh, startUnasked, startUploadTidy } from "./services/jobs/ticks.service.js";
 import { startTriggerPolls } from "./services/jobs/trigger-work.service.js";
 import { learnYourName } from "./services/reports/home.service.js";
 import { router, type Ctx } from "./routes/router.js";
 import { ROUTES } from "./routes/table.js";
 import { send, readJson } from "./utils/http.js";
-import { ACCESS, HERE, PORT, fromElsewhere, fromHere, hostOk, linkAt, notFromHere, onlyHere } from "./services/outposts/here.service.js";
+import { ACCESS, HERE, PORT, fromElsewhere, fromHere, hostOk, linkAt, notFromHere } from "./services/outposts/here.service.js";
 import { TOKEN, isKey } from "./services/outposts/key.service.js";
 import { freshenUsage } from "./services/outposts/usage-refresh.service.js";
 
@@ -202,9 +198,6 @@ const server = http.createServer(async (req, res) => {
     if (req.method === "GET" && url.pathname === "/api/feed/day") return send(res, 200, { events: feedSince(Date.now() - 86_400_000) });
 
     if (req.method === "GET" && url.pathname === "/api/state") { freshenUsage(); return send(res, 200, await state(url.searchParams.get("full") !== "0", url.searchParams.get("history") ?? undefined, fromHere(req), ACCESS.lan ? ACCESS.names.map((n) => addressOf(n, PORT)) : null)); }
-
-    // Every run still to rate, newest first: the Rate page's waterfall (feedback.service.ts).
-    if (req.method === "GET" && url.pathname === "/api/unrated") return send(res, 200, { runs: unratedList() });
 
     if (req.method !== "POST") return send(res, 404, { error: "Not found" });
     if (route?.handler && route.raw) return void await route.handler(ctx);
@@ -384,128 +377,6 @@ const server = http.createServer(async (req, res) => {
       // Started from an Outpost ticket: it's in progress now (unless it was already further along).
       if (isNew && ticket && advanceTicket(ticket, "doing")) emit({ type: "changed", what: "tickets" });
       return send(res, 200, { ok: true, id: w.id, position, attached: attached.length, thread: conversation, ...(after ? { after } : {}) });
-    }
-
-    // Link a folder on your disk ({ path, access: "read" | "write" }) instead of uploading it.
-    // Your rating of a finished run ({ id, rating: "up" | "down", note?, keep? }); see feedback.service.ts.
-    if (url.pathname === "/api/feedback") {
-      try {
-        const f = giveFeedback(String(body.id ?? ""), { rating: body.rating, note: body.note, keep: body.keep });
-        return send(res, 200, { ok: true, rating: f.rating, note: f.note ?? "", kept: f.kept ?? null });
-      } catch (e: any) {
-        return send(res, 400, { error: e.message });
-      }
-    }
-
-    // Say something to a running expedition ({ id, text }). The agents working in it see it on their next step.
-    if (url.pathname === "/api/steer") {
-      const w = runningWork().get(String(body.id));
-      const said = String(body.text ?? "").trim();
-      if (!w) return send(res, 409, { error: `That ${word("expedition")} isn't running any more. Use Reply to follow up.` });
-      if (!said) return send(res, 400, { error: "Nothing to send" });
-      steer(w.steering, said.slice(0, 8000));
-      recordSignal("steered", { text: signalText(said) }, aboutWork(w)); // on record (signals.store.ts)
-      if (sendsFindingsBack(said)) recordSignal("sent_back", { why: "review", how: "steered" }, aboutWork(w)); // the page's Fix on a review's findings, said to a run that's still going
-      emit({ type: "steer", id: w.id, text: said.slice(0, 8000), expeditionId: w.id });
-      return send(res, 200, { ok: true });
-    }
-
-    // Read your plan's usage figures now (it sends no message, so it uses none of your plan).
-    if (url.pathname === "/api/limits/refresh") {
-      if (campRuntime() !== "claude-code") return send(res, 400, { error: `Plan limits only apply when the ${word("crew")} runs on your Claude subscription.` });
-      const ok = await refreshPlanUsage(true);
-      return send(res, ok ? 200 : 502, ok ? { ok: true } : { error: "Claude Code didn't report your plan's usage. Check that you're signed in (claude /login), then try again." });
-    }
-
-    // Pause everything, or resume (pause.store.ts). { on: true, reason? } stops anything new from
-    // starting; what's running carries on. { on: false } lifts it, and the queue starts again.
-    if (url.pathname === "/api/pause") {
-      if (body.on) { pause(typeof body.reason === "string" ? body.reason : undefined); notePaused(true); }
-      else { resume(); notePaused(false); afterResume(); }
-      emit({ type: "changed", what: "queue" });
-      return send(res, 200, { ok: true, paused: pauseState() });
-    }
-
-    // A conversation's goal (goals.service.ts). { thread, action: "set", goal, maxRounds? } sets one and,
-    // if nothing is running there, starts the first round; "resume" takes an ended one up again
-    // with a fresh count; "clear" removes it (a round already running finishes, and no more follow).
-    if (url.pathname === "/api/goal") {
-      const thread = String(body.thread ?? "");
-      if (body.action === "clear") { clearGoal(thread); return send(res, 200, { ok: true, goal: null }); }
-      if (!allTurns().some((t) => t.thread === thread)) return send(res, 404, { error: "That conversation can't be found." });
-      if (body.action === "set") {
-        const goal = typeof body.goal === "string" ? body.goal.trim() : "";
-        if (!goal) return send(res, 400, { error: "Say what the goal is." });
-        setGoal(thread, goal, body.maxRounds);
-        kickGoal(thread);
-      } else if (body.action === "resume") {
-        if (!resumeGoal(thread, body.maxRounds)) return send(res, 404, { error: "This conversation has no goal to resume." });
-        kickGoal(thread);
-      } else return send(res, 400, { error: "Unknown action" });
-      return send(res, 200, { ok: true, goal: goalFor(thread) });
-    }
-
-    // "Try anyway": start queued work even though the plan's limit was reported as used up.
-    if (url.pathname === "/api/limits/resume") {
-      resumeNow();
-      drain();
-      return send(res, 200, { ok: true });
-    }
-
-    // A chained request that's held (what it waited on didn't finish cleanly), or still waiting:
-    // start it without waiting any longer ({ id }).
-    if (url.pathname === "/api/queue/release") {
-      const w = queuedWork().find((q) => q.id === String(body.id));
-      if (!w) return send(res, 404, { error: "That one isn't waiting any more." });
-      delete w.after; delete w.held;
-      drain();
-      return send(res, 200, { ok: true });
-    }
-
-    // Change what a queued message says before it starts ({ id, text }): the status stack's Edit.
-    if (url.pathname === "/api/queue/edit") {
-      const w = queuedWork().find((q) => q.id === String(body.id));
-      const said = String(body.text ?? "").trim().slice(0, 100_000);
-      if (!w) return send(res, 404, { error: "That one has already started, or was taken off." });
-      if (!w.retext) return send(res, 409, { error: "This one can't be changed. Take it off and send a new one." });
-      if (!said) return send(res, 400, { error: "Nothing to send. To drop it, take it off." });
-      const refused = w.retext(said);
-      if (refused) return send(res, 400, { error: refused });
-      w.said = said;
-      w.task = said.replace(/^@\w+\s+/, "").replace(/\s+/g, " ").slice(0, 90);
-      keepQueue();
-      emit({ type: "changed", what: "queue" });
-      return send(res, 200, { ok: true });
-    }
-
-    if (url.pathname === "/api/stop") {
-      // On record (signals.store.ts): each run you stopped while it was going, and how far in it was.
-      // (One taken off the queue before it started isn't a run that was stopped.)
-      const going = [...runningWork().values()].filter((w) => (!body.id || w.id === String(body.id)) && w.controller && !w.controller.signal.aborted);
-      const stopped = stopWork(body.id ? String(body.id) : undefined);
-      for (const w of going) {
-        const began = Date.parse(allTurns().find((t) => t.expedition === w.id)?.time ?? "");
-        recordSignal("stopped", { label: w.label, ...(Number.isFinite(began) ? { secondsIn: Math.max(0, Math.round((Date.now() - began) / 1000)) } : {}), ...(body.id ? {} : { all: true }) }, aboutWork(w));
-      }
-      return send(res, stopped.length ? 200 : 409, stopped.length ? { ok: true, stopped } : { error: "Nothing is running" });
-    }
-
-    if (url.pathname === "/api/answer") {
-      if (!isWaiting(String(body.id))) return send(res, 404, { error: "That question was already answered" });
-      // A pattern is a new line on the allow-list, and from another machine the rules only get stricter.
-      if (!fromHere(req) && String(body.answer ?? "").trim().toLowerCase().startsWith(LIKE)) return send(res, 403, { error: onlyHere("A pattern is added to the allow-list", "From here you can run the command this once, or decline it.") });
-      noteAsked();
-      answerAsk(String(body.id), String(body.answer ?? ""));
-      return send(res, 200, { ok: true });
-    }
-
-    // { ask: <plan card id> }: take a plan you approved to start later off Ready to start, unstarted.
-    if (url.pathname === "/api/plans/aside") {
-      const ask = String(body.ask ?? "");
-      if (planStarted(ask)) return send(res, 409, { error: "That plan has already been started." });
-      if (!setPlanAside(ask)) return send(res, 404, { error: "That plan isn't waiting to start any more." });
-      emit({ type: "plan_aside", ask });
-      return send(res, 200, { ok: true });
     }
 
     return send(res, 404, { error: "Not found" });
