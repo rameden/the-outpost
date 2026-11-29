@@ -21,7 +21,7 @@ import { steer } from "./services/run/context.service.js";
 import { linkedRepos, prepareWorkspaces, workspaceStatus } from "./services/projects/repos.service.js";
 import { runDirect, CHAT, heldPlans } from "./services/run/quartermaster.service.js";
 import { listModels } from "./providers/models.provider.js";
-import { campRuntime, setTermActions } from "./services/outposts/settings.service.js";
+import { campRuntime } from "./services/outposts/settings.service.js";
 import { claudeLogin, refreshPlanUsage } from "./providers/claude-code.provider.js";
 import { closeConnectors } from "./services/integrations/mcp.service.js";
 import { CAMP_ROOT, rl } from "./tools/tools.tool.js";
@@ -65,7 +65,6 @@ import { countPageError, logError, pageErrorRoom } from "./stores/errlog.store.j
 import { noteFollowup, recordSignal, sendsFindingsBack, signalText } from "./stores/signals.store.js";
 import { promoteRun } from "./services/reports/promote.service.js";
 import { weekReport } from "./services/reports/weekly.service.js";
-import { listTerminals, openTerminal, streamTerminal, writeTerminal, resizeTerminal, closeTerminal, lockTerminal } from "./services/outposts/term.service.js";
 import { CALLBACK_PATH as GCAL_CALLBACK, CalendarError, finishCalendarLink, pickWeekCalendars, redirectFor, startCalendarLink, unlinkCalendar, weekCalendarChoices, weekEvents } from "./services/integrations/gcal.service.js";
 import { connectJira, disconnectJira, findIssues, JIRA_KEY, JIRA_NOTE, JiraError, pulledTickets, readIssue, saveJiraFilter, ticketDetail, writeBack, saveWriteBack } from "./services/integrations/jira.service.js";
 import { SlackSetupError, saveSlack, startSlackGateway, stopSlackGateway } from "./services/integrations/slack.service.js";
@@ -133,7 +132,7 @@ const sign = () => (activePack().id === "guild" ? "🏕️" : CREW.quartermaster
 // The key in the address (?t=) is for what a browser fetches by itself and can't put a header on:
 // the two event streams and three kinds of image. Nothing else takes it there, so a key in a
 // link never changes anything.
-const KEY_IN_ADDRESS = new Set<string>(["/api/term/stream", "/api/tree/raw", "/events"]);
+const KEY_IN_ADDRESS = new Set<string>(["/api/tree/raw", "/events"]);
 
 const find = router(ROUTES);
 const server = http.createServer(async (req, res) => {
@@ -235,18 +234,6 @@ const server = http.createServer(async (req, res) => {
     if (req.method === "GET" && url.pathname === "/api/feed/day") return send(res, 200, { events: feedSince(Date.now() - 86_400_000) });
 
     if (req.method === "GET" && url.pathname === "/api/state") { freshenUsage(); return send(res, 200, await state(url.searchParams.get("full") !== "0", url.searchParams.get("history") ?? undefined, fromHere(req), ACCESS.lan ? ACCESS.names.map((n) => addressOf(n, PORT)) : null)); }
-
-    // What an expedition's file tools changed: the files and a unified diff.
-    // The terminal pane: your own shell sessions (term.service.ts). No agent has a tool that reaches these.
-    // And no other machine does: a shell on this one isn't handed out over the network (access.service.ts).
-    if (url.pathname === "/api/term" || url.pathname.startsWith("/api/term/")) {
-      if (!fromHere(req)) return send(res, 403, { error: notFromHere() });
-    }
-    if (req.method === "GET" && url.pathname === "/api/term") return send(res, 200, { terminals: listTerminals() });
-    if (req.method === "GET" && url.pathname === "/api/term/stream") {
-      if (!streamTerminal(String(url.searchParams.get("id") ?? ""), res, (fn) => req.on("close", fn))) return send(res, 404, { error: "No such terminal" });
-      return;
-    }
 
     // A project's page: its notes and survey, usage, worktrees, recently changed files, and jobs.
     if (req.method === "GET" && url.pathname === "/api/project") {
@@ -738,22 +725,6 @@ const server = http.createServer(async (req, res) => {
 
     // What the camp may write to Jira ({ on, startStatus, reviewStatus, prStatus, doneStatus }): nothing unless on.
     if (url.pathname === "/api/jira/write") return send(res, 200, saveWriteBack(body));
-
-    if (url.pathname === "/api/term/open") {
-      // { folder, sub, title, action, type }: a quick action's new terminal (see openTerminal).
-      const str = (v: unknown) => (typeof v === "string" && v ? v : undefined);
-      try { return send(res, 200, openTerminal({ project: str(body.project), cols: body.cols, rows: body.rows, folder: str(body.folder), sub: str(body.sub), title: str(body.title), action: str(body.action), type: str(body.type), locked: body.locked === true })); }
-      catch (e: any) { return send(res, 400, { error: e.message }); }
-    }
-    // The terminal's quick actions ({ actions: [...] }, at most five): your own commands, kept in camp/settings.json.
-    if (url.pathname === "/api/term/actions") {
-      try { return send(res, 200, { ok: true, termActions: setTermActions(body.actions) }); }
-      catch (e: any) { return send(res, 400, { error: e.message }); }
-    }
-    if (url.pathname === "/api/term/lock") { const t = lockTerminal(String(body.id), body.on === true); return send(res, t ? 200 : 404, t ?? { error: "That terminal has closed." }); }
-    if (url.pathname === "/api/term/input") return send(res, writeTerminal(String(body.id), body.data) ? 200 : 404, { ok: true });
-    if (url.pathname === "/api/term/resize") return send(res, resizeTerminal(String(body.id), body.cols, body.rows) ? 200 : 404, { ok: true });
-    if (url.pathname === "/api/term/close") return send(res, closeTerminal(String(body.id)) ? 200 : 404, { ok: true });
 
     // Survey a project's folders ({ id }): the Scout reads through them and saves a brief to the project.
     if (url.pathname === "/api/project/survey") {

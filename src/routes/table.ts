@@ -8,6 +8,7 @@ import { memoryRoutes } from "./memory.routes.js";
 import { settingsRoutes } from "./settings.routes.js";
 import { crewRoutes } from "./crew.routes.js";
 import { reposRoutes } from "./repos.routes.js";
+import { terminalRoutes } from "./terminal.routes.js";
 
 export const ROUTES: Route[] = [
   ...uploadsRoutes,
@@ -16,4 +17,5 @@ export const ROUTES: Route[] = [
   ...settingsRoutes,
   ...crewRoutes,
   ...reposRoutes,
+  ...terminalRoutes,
 ];
