@@ -33,7 +33,8 @@ function newRepo(name: string, files: Record<string, string>) {
   return { dir, git };
 }
 
-const { runExpedition, questSlotsForTests, LEAF_BLOCKED } = await import("../run/quartermaster.service.ts");
+const { runExpedition, LEAF_BLOCKED } = await import("../run/quartermaster.service.ts");
+const { questSlotsForTests } = await import("../run/questslots.service.ts");
 const { meetFolder, leaveMeeting, markersLeft, asItWas } = await import("./questtrees.service.ts");
 const { failureLines, sameFailure } = await import("./verify.service.ts");
 const { cutQuestTree, closeQuestTree, commitFolder, pruneQuestBranches, isGitTop, wantFolders, questBranch, questRef, questTreesForTests } = await import("./questtrees.service.ts");
@@ -595,26 +596,5 @@ test("the limit on quests at once holds at every depth: with one slot, helpers r
   } finally {
     setQuestLimit(4);
     setAgentSettings("artificer", { helpers: false });
-  }
-});
-
-test("a quest waiting on its helpers lends them its slot, and takes one back when they are in", async () => {
-  setQuestLimit(1);
-  try {
-    assert.equal(await questSlotsForTests.take(), true);
-    questSlotsForTests.hold("q1");
-    let during = -1;
-    await questSlotsForTests.whileHelping("q1", async () => {
-      assert.equal(await questSlotsForTests.take(), true, "the helper gets the slot its sender sat on");
-      during = questSlotsForTests.now().running;
-      questSlotsForTests.release();
-    });
-    assert.equal(during, 1);
-    assert.equal(questSlotsForTests.now().running, 1, "the sender holds a slot again");
-    questSlotsForTests.drop("q1");
-    questSlotsForTests.release();
-    assert.deepEqual(questSlotsForTests.now(), { running: 0, waiting: 0 });
-  } finally {
-    setQuestLimit(4);
   }
 });

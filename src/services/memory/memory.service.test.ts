@@ -114,7 +114,7 @@ test("skills: proposals wait for approval", async () => {
 });
 
 test("skills: a description edited in its SKILL.md is what's listed next, without a restart", async () => {
-  const { skillIndex } = await import("../run/agent.service.ts");
+  const { skillIndex } = await import("../run/skillindex.service.ts");
   const path = "skills/scout/narrow-searches/SKILL.md";
   assert.match(skillIndex(["skills/scout"]), /narrow-searches: When research is broad\./);
   assert.match(skillCatalog(), /scout\/narrow-searches: When research is broad\./);

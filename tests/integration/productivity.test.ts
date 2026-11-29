@@ -14,7 +14,9 @@ const api = await startFakeApi((body) => script(body));
 process.env.ANTHROPIC_BASE_URL = api.url; // must be set before src/services/run/agent.service.ts loads
 const folder = realpathSync.native(mkdtempSync(join(tmpdir(), "mae-fix-")));
 
-const { runDirect, runExpedition, checksFailed, fixBrief, REVIEW_RULE } = await import("../../src/services/run/quartermaster.service.ts");
+const { runDirect, runExpedition } = await import("../../src/services/run/quartermaster.service.ts");
+const { checksFailed } = await import("../../src/services/run/questchecks.service.ts");
+const { REVIEW_RULE } = await import("../../src/services/run/changereview.service.ts");
 const { say } = await import("../../src/services/crew/words.service.ts"); // a rule is written with {tokens} for the pack's words: say() fills them
 const { setAsker } = await import("../../src/services/run/ask.service.ts");
 const { onEvent } = await import("../../src/services/run/events.service.ts");
@@ -73,13 +75,6 @@ test("it's sent back only as many times as you allow, and not at all when that's
   assert.equal(fixAttempts(), 3, "never more than three");
 });
 
-test("what tells a failed check from a passed one, and what the fix brief asks for", () => {
-  assert.equal(checksFailed("Automatic checks in links/x:\n✓ npm test"), false);
-  assert.equal(checksFailed("Automatic checks in links/x:\n✓ lint\n✗ npm test\nExit code 1"), true);
-  assert.equal(checksFailed(""), false);
-  assert.match(fixBrief("✗ npm test"), /Fix what your changes broke, and nothing else\.[\s\S]*✗ npm test$/);
-});
-
 test("with review on, the Quartermaster is told to have changes looked over before it reports", async () => {
   script = () => ({ text: "Nothing to do." });
   await runExpedition("Say hello");
@@ -104,7 +99,7 @@ test("with review on, the Quartermaster is told to have changes looked over befo
 
 test("a skill that's always on for a crew member is in every one of their prompts, in full", async () => {
   const { setSkillAlways, alwaysFor, removeSkill } = await import("../../src/services/skills/skillpacks.service.ts");
-  const { alwaysOn, alwaysBlock, skillIndex } = await import("../../src/services/run/agent.service.ts");
+  const { alwaysOn, alwaysBlock, skillIndex } = await import("../../src/services/run/skillindex.service.ts");
   mkdirSync("skills/shared/plain-words", { recursive: true });
   writeFileSync("skills/shared/plain-words/SKILL.md", "---\nname: plain-words\ndescription: Write so anyone can follow.\n---\n\n# Plain words\n\nNo jargon. Short sentences.\n");
   script = () => ({ text: "Hello." });

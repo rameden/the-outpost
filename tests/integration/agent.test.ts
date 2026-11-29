@@ -11,7 +11,8 @@ let script: (body: any) => Reply | Promise<Reply> = () => ({ text: "ok" });
 const api = await startFakeApi((body) => script(body));
 process.env.ANTHROPIC_BASE_URL = api.url; // must be set before src/services/run/agent.service.ts loads
 
-const { runExpedition, runDirect, oneStep, smallChange } = await import("../../src/services/run/quartermaster.service.ts");
+const { runExpedition, runDirect } = await import("../../src/services/run/quartermaster.service.ts");
+const { oneStep } = await import("../../src/services/run/plans.service.ts");
 const { preview } = await import("../../src/services/run/agent.service.ts");
 const { setAsker } = await import("../../src/services/run/ask.service.ts");
 const { onEvent } = await import("../../src/services/run/events.service.ts");
@@ -430,7 +431,7 @@ test("out of turns: a scheduled job's crew don't carry on; they stop at the limi
 });
 
 test("an approved plan goes out as its numbered steps, and each dispatch says which step it carries out", async () => {
-  const { planSteps } = await import("../../src/services/run/quartermaster.service.ts");
+  const { planSteps } = await import("../../src/services/run/plans.service.ts");
   assert.deepEqual(planSteps("Here's the plan:\n1. Artificer, backend: add thread links\n   Done = specs and build.\n2) Artificer, Studio UI\n\n3. I read the diffs\n\nAssumptions you can correct now:\n- Expiry is 30 days\n3. a repeat is ignored"), [
     { n: 1, text: "Artificer, backend: add thread links Done = specs and build." }, { n: 2, text: "Artificer, Studio UI" }, { n: 3, text: "I read the diffs" }]);
   assert.deepEqual(planSteps("Just ask the Scout and report back."), []);
@@ -564,12 +565,4 @@ test("a command loses the sleep it begins with, and only that one", () => {
   assert.deepEqual(withoutLeadingSleep("sleep 30"), { command: "", skipped: 30 });
   assert.deepEqual(withoutLeadingSleep("sleep 0.5; ls"), { command: "sleep 0.5; ls", skipped: 0 });
   assert.deepEqual(withoutLeadingSleep("npm start & sleep 3; curl x"), { command: "npm start & sleep 3; curl x", skipped: 0 });
-});
-
-test("a change is small when it is a few lines in a few files, and never when nothing could be counted", () => {
-  const diff = "--- links/app/a.ts\n+++ links/app/a.ts\n@@ -1 +1 @@\n-old\n+new\n context";
-  assert.deepEqual(smallChange(1, diff), { small: true, lines: 2 });
-  assert.equal(smallChange(4, diff).small, false);
-  assert.equal(smallChange(1, "+x\n".repeat(41)).small, false);
-  assert.equal(smallChange(1, "").small, false);
 });

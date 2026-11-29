@@ -12,7 +12,8 @@ let script: (body: any) => Reply | Promise<Reply> = () => ({ text: "ok" });
 const api = await startFakeApi((body) => script(body));
 process.env.ANTHROPIC_BASE_URL = api.url; // must be set before src/services/run/agent.service.ts loads
 
-const { runAgent, setRetryWaitsForTests, setContextForTests } = await import("../../src/services/run/agent.service.ts");
+const { runAgent, setContextForTests } = await import("../../src/services/run/agent.service.ts");
+const { setRetryWaitsForTests } = await import("../../src/services/run/retry.service.ts");
 const { withExpedition } = await import("../../src/services/run/context.service.ts");
 const { onEvent } = await import("../../src/services/run/events.service.ts");
 const { OpJournal } = await import("../../src/services/run/oplog.service.ts");

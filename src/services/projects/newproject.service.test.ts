@@ -25,7 +25,8 @@ const HOME = realpathSync.native(mkdtempSync(join(tmpdir(), "mae-projects-")));
 process.env.OUTPOST_PROJECTS_DIR = HOME;
 
 const { startProject, projectSlug, agreeCommands } = await import("./newproject.service.ts");
-const { runExpedition, hadRepo, questSlotsForTests } = await import("../run/quartermaster.service.ts");
+const { runExpedition, hadRepo } = await import("../run/quartermaster.service.ts");
+const { questSlotsForTests } = await import("../run/questslots.service.ts");
 const { isGitTop, questTreesForTests } = await import("./questtrees.service.ts");
 const { folderLocksForTests } = await import("./folderlock.service.ts");
 const { findLink, loadLinks } = await import("./links.service.ts");

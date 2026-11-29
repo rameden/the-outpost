@@ -2,11 +2,8 @@
 // A character = persona + tools + skill folders. The loop doesn't care who it's running.
 
 import Anthropic from "@anthropic-ai/sdk";
-import { readdirSync, existsSync, readFileSync, statSync } from "node:fs";
-import { skillsStamp } from "../../utils/helpers.js";
-import { isAbsolute, posix, resolve } from "node:path";
 import { homedir } from "node:os";
-import { CAMP_ROOT, campPath, displayPath, shellDir, type Tool, type ToolOutput } from "../../tools/tools.tool.js";
+import { CAMP_ROOT, displayPath, type Tool, type ToolOutput } from "../../tools/tools.tool.js";
 import { steerNote, wrapUpNote } from "../../utils/run-notes.js";
 import { wikiIndex } from "../memory/wiki.service.js";
 import { emit } from "./events.service.js";
@@ -17,7 +14,7 @@ import { aboutBlock } from "../../stores/memlog.store.js";
 import { outpostBlock } from "../../config/outpost.js";
 import { logAboutRelevant } from "../../stores/recalllog.store.js";
 import { requestText, type RequestContent } from "./attachments.service.js";
-import { agentSettings, alwaysSkills, campRuntime, compactAt, DEFAULT_TURNS, refusalFallbackOn, TURN_EXTENSIONS, type Effort, type Runtime } from "../outposts/settings.service.js";
+import { agentSettings, campRuntime, compactAt, DEFAULT_TURNS, TURN_EXTENSIONS, type Effort, type Runtime } from "../outposts/settings.service.js";
 import { runClaudeCode, SIDE_BY_SIDE, type ClaudeCodeFailure } from "../../providers/claude-code.provider.js";
 import { ProviderError, maySend, otherModel, providerChat } from "../../providers/providers.provider.js";
 import { anthropicClient } from "../../providers/anthropic.provider.js";
@@ -42,48 +39,19 @@ import { currentProjectId } from "./context.service.js";
 import { skillsDigest, startTrace, type RunStamp } from "../../stores/trace.store.js";
 import { appCommit } from "../outposts/version.service.js";
 import { logError } from "../../stores/errlog.store.js";
+import { isPassingFailure, pause, retryWaits } from "./retry.service.js";
+import { afterFallback, FALLBACK_BETA, fallsBack } from "./fallback.service.js";
+import { alwaysBlock, alwaysOn, skillIndex, skillNames } from "./skillindex.service.js";
+import { announcingFiles, resultText } from "./filecards.service.js";
 export type { Effort } from "../outposts/settings.service.js";
-// Paths inside the camp are written with forward slashes on every system (Windows takes them too),
-// so what the crew and the page are shown reads the same everywhere.
-const join = posix.join;
 
 const MAX_TOKENS = 32_000; // replies stream, so long ones can't time out; thinking counts against this too
 const MAX_CUTOFFS = 3;     // give up if a character keeps hitting the token limit
 
-// A reply that fails for a passing reason (the API is overloaded, the connection dropped part-way
-// through the stream) is asked for again, after a pause, instead of ending the whole run: by then
-// an expedition can be many turns and several quests in. The SDK already retries a request that
-// fails before it starts answering; this covers one that breaks once the reply is streaming.
-// Nothing was added to the transcript for the failed reply, so asking again is safe.
-const RETRY_WAITS_MS = [2_000, 8_000, 20_000];
-const PASSING_STATUS = new Set([408, 409, 425, 429, 500, 502, 503, 504, 529]);
-const PASSING_TYPE = new Set(["overloaded_error", "api_error", "rate_limit_error", "timeout_error"]);
-export function isPassingFailure(err: unknown): boolean {
-  if (err instanceof Anthropic.APIUserAbortError) return false;
-  if (err instanceof Anthropic.APIConnectionError) return true;
-  if (err instanceof Anthropic.APIError) return (err.status != null && PASSING_STATUS.has(err.status)) || PASSING_TYPE.has(String(err.type));
-  // A connection that drops once the reply is streaming isn't one of the SDK's typed errors: it
-  // comes up from the network layer ("terminated", ECONNRESET…), sometimes wrapped a level or two.
-  for (let e: any = err, depth = 0; e && depth < 4; e = e.cause, depth++) {
-    if (/^(ECONNRESET|ECONNREFUSED|ETIMEDOUT|EPIPE|ENOTFOUND|EAI_AGAIN|UND_ERR_)/.test(String(e.code ?? ""))) return true;
-    if (e instanceof TypeError && /^(terminated|fetch failed)$/.test(e.message)) return true;
-  }
-  return false;
-}
-// Tests shorten the waits.
-let retryWaits = RETRY_WAITS_MS;
-export const setRetryWaitsForTests = (ms: number[] | null) => { retryWaits = ms ?? RETRY_WAITS_MS; };
 // How much a model's context holds, in tokens. Tests make it small.
 let contextForTests: number | null = null;
 export const setContextForTests = (tokens: number | null) => { contextForTests = tokens; };
 const CONTEXT_ELSEWHERE: Record<string, number> = { deepseek: 128_000, gemini: 1_000_000, groq: 128_000, openai: 128_000, openrouter: 32_000 }; // as autoroute.service.ts has them
-// Wait, unless Stop comes first (true: waited it out; false: stopped).
-const pause = (ms: number, signal?: AbortSignal) => new Promise<boolean>((ok) => {
-  if (signal?.aborted) return ok(false);
-  const done = () => { clearTimeout(timer); signal?.removeEventListener("abort", done); ok(!signal?.aborted); };
-  const timer = setTimeout(done, ms);
-  signal?.addEventListener("abort", done, { once: true });
-});
 
 // Long quests: once a prompt passes 120k tokens, the API clears the oldest tool results (keeping
 // the 8 most recent) so the run doesn't run out of context. clear_at_least stops one-tool-per-turn
@@ -98,36 +66,6 @@ const CONTEXT_MANAGEMENT: Anthropic.Beta.BetaContextManagementConfig = {
     exclude_tools: ["submit_plan", "remember"],
   }],
 };
-
-// ---------- When a model declines ----------
-// The newest models run safety checks that now and then decline a request that was fine (security
-// tooling, a biology question). Left alone that ends the run: "the model declined". With the
-// API's server-side fallback the same request is carried on by another Claude model inside the
-// same call, chosen by Anthropic for the kind of refusal it was. The camp asks for that on the
-// models that have it; the feed says when it happens and who took over, and the run's cost counts
-// each attempt at the rate of the model that made it. Turn it off with "refusalFallback": false in
-// camp/settings.json. (Only on the API. On your subscription Claude Code decides for itself, and
-// the feed passes on what it reports.)
-const FALLBACK_BETA = "server-side-fallback-2026-07-01";
-const HAS_FALLBACK = /^claude-(fable-5(-[12])?|mythos-5(-[12])?|opus-5(-5)?|sonnet-5-5)$/; // not Haiku: it has none
-export const fallsBack = (model: string) => HAS_FALLBACK.test(model) && refusalFallbackOn();
-
-// A reply that fell back holds a "fallback" block where the switch happened. What the first
-// model wrote before it stays in the reply, but only its words carry over: its thinking and any
-// tool call it had begun belong to the attempt that was declined. So of what comes before the
-// last switch, the transcript keeps the text (and web tool calls that have their results) and the
-// switch marks themselves, exactly where they were; everything after it is kept whole. Tool
-// calls before the switch are never run.
-export function afterFallback(content: any[]): { content: any[]; live: any[] } {
-  const at = content.map((b) => b?.type).lastIndexOf("fallback");
-  if (at < 0) return { content, live: content };
-  const answered = new Set(content.slice(0, at).flatMap((b) => (typeof b?.type === "string" && b.type.endsWith("_tool_result") && b.tool_use_id ? [b.tool_use_id] : [])));
-  const before = content.slice(0, at).filter((b) =>
-    b?.type === "text" || b?.type === "fallback" ||
-    (b?.type === "server_tool_use" && answered.has(b.id)) ||
-    (typeof b?.type === "string" && b.type.endsWith("_tool_result") && b.type !== "tool_result"));
-  return { content: [...before, ...content.slice(at)], live: content.slice(at + 1) };
-}
 
 // What one reply cost. Usually the model asked, at its rate. When a fallback served it, each
 // attempt is listed with the model that made it, and is costed at that model's rate.
@@ -249,162 +187,7 @@ export type AgentResult = {
   stamp?: RunStamp;
 };
 
-// Skills you set to "always on" for a crew member: their instructions, in full, in every prompt.
-// (Only skills that member can use anyway: their own and the shared ones.)
-const ALWAYS_EACH = 8000, ALWAYS_ALL = 24_000;
-export function alwaysOn(id: string, dirs: string[]): { key: string; name: string; dir: string; body: string }[] {
-  const out: { key: string; name: string; dir: string; body: string }[] = [];
-  let used = 0;
-  for (const key of alwaysSkills()[id] ?? []) {
-    const dir = join("skills", key);
-    const path = join(dir, "SKILL.md");
-    if (!dirs.some((d) => dir.startsWith(`${d}/`)) || !/^[a-z0-9_-]+\/[a-z0-9-]+$/.test(key) || !existsSync(path)) continue;
-    const text = readFileSync(path, "utf8");
-    let body = text.replace(/^\uFEFF?---\r?\n[\s\S]*?\r?\n---\r?\n?/, "").trim();
-    const room = Math.min(ALWAYS_EACH, ALWAYS_ALL - used);
-    if (room <= 0) break;
-    if (body.length > room) body = `${body.slice(0, room)}\n…[cut for length: read the rest in ${path}]`;
-    used += body.length;
-    out.push({ key, name: text.match(/^name:\s*(.+)$/m)?.[1]?.trim() ?? key.split("/")[1], dir, body });
-  }
-  return out;
-}
-export function alwaysBlock(id: string, dirs: string[]): string {
-  const on = alwaysOn(id, dirs);
-  if (!on.length) return "";
-  return "\n\n## Skills you always follow\nThe user has set these to apply to everything you do. Their instructions are here in full: follow them without being asked, and without opening them first. " +
-    "Where one doesn't bear on the task in front of you, it simply doesn't apply.\n\n" +
-    on.map((s) => `### ${s.name}\n${s.body}\n(Anything else it refers to, scripts or reference pages, is in ${s.dir}/.)`).join("\n\n");
-}
-
-// A front-matter value as it reads, not as it's written: one in quotes (as a description with a
-// colon in it must be) comes out without them and without its backslashes.
-function unquoted(value: string): string {
-  const v = value.trim();
-  if (v.length >= 2 && v.startsWith('"') && v.endsWith('"')) { try { return String(JSON.parse(v)); } catch { return v.slice(1, -1); } }
-  if (v.length >= 2 && v.startsWith("'") && v.endsWith("'")) return v.slice(1, -1).replace(/''/g, "'");
-  return v;
-}
-
-// Progressive disclosure: only name + description go in the prompt.
-// always: skills whose instructions are in the prompt already (see alwaysBlock), marked so.
-// Cached per skills folder, stamped by each SKILL.md in it, so every QM roster rebuild doesn't
-// re-read every SKILL.md but an edit to one is picked up at once.
-type SkillMeta = { name: string; desc: string; path: string; dir: string };
-const skillMetaCache = new Map<string, { stamp: string; skills: SkillMeta[] }>();
-function skillsIn(dir: string): SkillMeta[] {
-  const at = `${process.cwd()}|${dir}`;
-  const stamp = skillsStamp(dir); // every SKILL.md's time and size, so an edit to one is seen
-  const hit = skillMetaCache.get(at);
-  if (hit?.stamp === stamp) return hit.skills;
-  const skills: SkillMeta[] = [];
-  if (existsSync(dir)) {
-    for (const sub of readdirSync(dir)) {
-      const path = join(dir, sub, "SKILL.md");
-      if (!existsSync(path)) continue;
-      try {
-        const text = readFileSync(path, "utf8");
-        skills.push({ name: unquoted(text.match(/^name:\s*(.+)$/m)?.[1] ?? sub), desc: unquoted(text.match(/^description:\s*(.+)$/m)?.[1] ?? ""), path, dir: join(dir, sub) });
-      } catch { /* gone */ }
-    }
-  }
-  skillMetaCache.set(at, { stamp, skills });
-  return skills;
-}
-// The names of the skills in these folders (what skillIndex lists, without the descriptions).
-export function skillNames(dirs: string[]): string[] {
-  return dirs.flatMap((dir) => skillsIn(dir).map((s) => s.name));
-}
-
-export function skillIndex(dirs: string[], always: string[] = []): string {
-  const lines: string[] = [];
-  for (const dir of dirs) {
-    for (const s of skillsIn(dir)) {
-      lines.push(always.includes(s.dir) ? `- ${s.name}: ${s.desc} (always on: its instructions are below)` : `- ${s.name}: ${s.desc} (read ${s.path} before using)`);
-    }
-  }
-  return lines.join("\n") || "(none)";
-}
-
-// write_file, made to say what it made: once a file is written, the feed gets a card for it (the
-// same in both runtimes, since they share these handlers). Edits to a file that's already there
-// are left to "View changes"; a write that was refused, or left the file as it was, says nothing.
-function announcingFiles(t: Tool, self: string, me: { who: string; emoji: string; depth: number; questId?: string }): Tool {
-  const run = t.run;
-  if (run && "name" in t.def && t.def.name === "bash") return announcingPictures(t, self, me);
-  if (!run || !("name" in t.def) || t.def.name !== "write_file") return t;
-  return {
-    ...t,
-    run: async (input: any) => {
-      let abs: string | null = null;
-      try { abs = campPath(String(input?.path ?? ""), "write", self); } catch { /* the tool itself says why */ }
-      const was = abs && existsSync(abs) ? statSync(abs) : null;
-      const out = await run(input);
-      const now = abs && existsSync(abs) ? statSync(abs) : null;
-      if (abs && now?.isFile() && (!was || now.mtimeMs !== was.mtimeMs || now.size !== was.size)) {
-        emit({ type: "file", ...me, path: displayPath(abs), change: was ? "updated" : "created", bytes: now.size });
-      }
-      return out;
-    },
-  };
-}
-
-// A picture a command made (a screenshot, a chart) is announced the same way, so the feed shows it
-// the moment it's taken instead of leaving it to be found in a folder. What counts: an image that
-// is new or changed after the command, in this crew member's outputs folder, or at a path the
-// command or its output names inside a linked folder. A handful at most per command.
-const PICTURE = /\.(?:png|jpe?g|gif|webp)$/i;
-const NAMED_PICTURE = /[^\s"'`<>|;=()]+\.(?:png|jpe?g|gif|webp)\b/gi;
-const SHOWN_FROM = /^(?:camp\/agents\/[^/]+\/outputs|links\/[^/]+)\/./; // where the page can open a file from
-const LOOK_PAST = new Set(["node_modules", ".git", "dist", "build", ".venv", ".cache"]);
-const MAX_PICTURES = 6;
-function picturesIn(dir: string, found: string[] = [], depth = 0): string[] {
-  let entries: import("node:fs").Dirent[] = [];
-  try { entries = readdirSync(dir, { withFileTypes: true }); } catch { return found; }
-  for (const e of entries) {
-    if (found.length >= 500) break;
-    if (e.isDirectory()) { if (depth < 5 && !LOOK_PAST.has(e.name)) picturesIn(resolve(dir, e.name), found, depth + 1); }
-    else if (e.isFile() && PICTURE.test(e.name)) found.push(resolve(dir, e.name));
-  }
-  return found;
-}
-const namedPictures = (text: string, dir: string): string[] =>
-  [...new Set(text.slice(0, 20_000).match(NAMED_PICTURE) ?? [])].slice(0, 40).map((p) => (isAbsolute(p) ? resolve(p) : resolve(dir, p)));
-function announcingPictures(t: Tool, self: string, me: { who: string; emoji: string; depth: number; questId?: string }): Tool {
-  const run = t.run!;
-  return {
-    ...t,
-    run: async (input: any, ctx) => {
-      const outputs = resolve(CAMP_ROOT, "camp", "agents", self, "outputs");
-      let dir = CAMP_ROOT;
-      try { dir = shellDir(input?.cwd, self); } catch { /* the tool itself says why */ }
-      const command = String(input?.command ?? "");
-      const stamp = (abs: string) => { try { const s = statSync(abs); return s.isFile() ? { key: `${s.mtimeMs}:${s.size}`, bytes: s.size, at: s.mtimeMs } : null; } catch { return null; } };
-      const before = new Map<string, string>();
-      for (const abs of [...picturesIn(outputs), ...namedPictures(command, dir)]) { const s = stamp(abs); if (s) before.set(abs, s.key); }
-      const from = Date.now();
-      const out = await run(input, ctx);
-      try {
-        const looked = new Set([...picturesIn(outputs), ...namedPictures(command, dir)]); // where a file that wasn't there before is new
-        let shown = 0;
-        for (const abs of new Set([...looked, ...namedPictures(resultText(out), dir)])) {
-          const s = stamp(abs), was = before.get(abs);
-          if (!s || !s.bytes || was === s.key) continue;
-          if (!was && !looked.has(abs) && s.at < from) continue; // only its output names it, and it's older than the command
-          const path = displayPath(abs);
-          if (!SHOWN_FROM.test(path)) continue;
-          if (++shown > MAX_PICTURES) break;
-          emit({ type: "file", ...me, path, change: was ? "updated" : "created", bytes: s.bytes });
-        }
-      } catch { /* a picture that can't be found is only not shown */ }
-      return out;
-    },
-  };
-}
-
 let runCount = 0;
-const resultText = (c: unknown): string =>
-  typeof c === "string" ? c : Array.isArray(c) ? c.map((b: any) => (b?.type === "text" ? String(b.text) : "")).join("\n") : "";
 
 // What a tool call looks like in the conversation. A shell command is shown as the command itself
 // (and where it ran), not as JSON; every path loses the outpost's own folder and your home folder.
