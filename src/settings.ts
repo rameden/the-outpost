@@ -178,6 +178,16 @@ export function allowShellCommand(command: string) {
   save(s);
 }
 
+// "Always allow commands like this": a pattern you agreed to on an approval card joins your
+// allow-list (shell.ts decides which patterns may be kept this way, before this is called).
+export function allowShellPattern(pattern: string) {
+  const s = load();
+  const allow = new Set(s.shell?.allow ?? []);
+  allow.add(pattern.trim().replace(/\s+/g, " "));
+  s.shell = { ...(s.shell ?? {}), allow: [...allow] };
+  save(s);
+}
+
 export function setShellSandbox(on: boolean) {
   const s = load();
   s.shell = { ...(s.shell ?? {}), sandbox: on };

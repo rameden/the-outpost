@@ -1485,6 +1485,7 @@ code.path-link:hover, code.path-link:focus-visible { color: var(--accent); text-
 .ask-row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
 .ask-row input { flex: 1 1 200px; min-width: 0; padding: 7px 10px; border-radius: 8px; border: 1px solid var(--field); background: var(--surface); }
 .ask-row .ask-question { flex: 1 0 100%; font-size: 14px; }
+.ask-row input.ask-pattern { font-family: var(--mono); font-size: 13px; }
 .ask.resolved { border: 1px solid var(--border); background: var(--surface-2); box-shadow: none; }
 .ask.resolved .ask-row { display: none; }
 .ask-outcome { font-size: 13px; font-weight: 600; }
@@ -2047,6 +2048,10 @@ pre.diff .file { font-weight: 700; display: block; margin-top: 6px; }
 .choice.off { opacity: .55; cursor: default; }
 .list-edit { display: flex; flex-direction: column; gap: 6px; margin-top: 4px; }
 .list-edit textarea { width: 100%; min-height: 96px; font-family: var(--mono); font-size: 13px; resize: vertical; }
+.exact-fold > summary { cursor: pointer; font-size: 14px; }
+.exact-tools { display: flex; gap: 8px; align-items: center; margin-top: 8px; }
+.exact-tools input { flex: 1; min-width: 0; }
+.exact-fold .exact-list { max-height: 420px; overflow-y: auto; }
 .exact-list { list-style: none; margin: 4px 0 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
 .exact-list li { display: flex; align-items: center; gap: 10px; padding: 6px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); }
 .exact-list code { flex: 1; min-width: 0; overflow-wrap: anywhere; }

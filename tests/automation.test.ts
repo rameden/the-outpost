@@ -161,6 +161,56 @@ test("a denied command never runs or asks; an ask-rule command always asks, and 
   assert.match(asked[0], /npm install left-pad[\s\S]*Your rule "npm install\*" says to always ask about this\./);
 });
 
+test("\"Always allow commands like this\" keeps the pattern as you left it, and a pattern that's risky or beside the point is not kept", { skip: process.platform === "win32" ? "the pattern reader knows sh" : false }, async () => {
+  const { shellSettings } = await import("../src/settings.ts");
+  setShellLists({ allow: [], exact: [], deny: [], ask: ["node ask-me*"] });
+  setShellReviewer(false);
+  const offered: (string | undefined)[] = [];
+  let reply = "n";
+  setAsker(async (q) => { offered.push(q.like); return reply; });
+  const notices: string[] = [];
+  const answers: string[] = [];
+  const off = onEvent((e) => { if (e.type === "notice") notices.push(e.text); if (e.type === "answered") answers.push(e.answer); });
+  const bash = bashFor("artificer").run!;
+  try {
+    await withExpedition({ id: "exp-like" }, async () => {
+      // Declined: the pattern was offered, and nothing is kept.
+      assert.match(String(await bash({ command: "node missing-a.mjs one 2>&1 | tail -5" })), /declined/);
+      assert.deepEqual(offered, ["node missing-a.mjs *"]);
+      assert.deepEqual(shellSettings().allow, []);
+
+      // A pattern widened by hand into something a card never keeps: the command runs this once, and that's all.
+      for (const bad of ["like:node *", "like:* ", "like:rm *", "like:node missing-a.mjs * && rm -rf .", "like:node other.mjs *"]) {
+        reply = bad;
+        assert.doesNotMatch(String(await bash({ command: "node missing-a.mjs one 2>&1 | tail -5" })), /declined/);
+        assert.deepEqual(shellSettings().allow, [], bad);
+        assert.equal(answers.at(-1), "y", `${bad} was recorded as a plain yes`);
+      }
+      assert.match(notices.join("\n"), /Ran it this once\. The pattern "node \*" wasn't kept/);
+
+      // Narrowed by hand, it's kept as left, and the next command it covers doesn't ask.
+      reply = "LIKE:node  missing-a.mjs one*";
+      await bash({ command: "node missing-a.mjs one 2>&1 | tail -5" });
+      assert.deepEqual(shellSettings().allow, ["node missing-a.mjs one*"]);
+      assert.deepEqual(shellSettings().exact ?? [], []);
+      const before = offered.length;
+      await bash({ command: "node missing-a.mjs one-more 2>&1 | tail -5; echo \"EXIT: $?\"" });
+      assert.equal(offered.length, before, "covered by the pattern: not asked");
+      await bash({ command: "node missing-a.mjs two" });
+      assert.equal(offered.length, before + 1, "outside the pattern: asked");
+      await bash({ command: "node missing-a.mjs one; rm -rf nothing-here" });
+      assert.equal(offered.length, before + 2, "a second command after it: asked");
+      assert.equal(offered.at(-1), undefined, "and no pattern is offered for the pair");
+
+      // A command one of your rules always asks about is offered no pattern, and can't be given one.
+      reply = "like:node ask-me.mjs *";
+      await bash({ command: "node ask-me.mjs x" });
+      assert.equal(offered.at(-1), undefined);
+      assert.deepEqual(shellSettings().allow, ["node missing-a.mjs one*"]);
+    });
+  } finally { off(); setShellLists({ allow: [], exact: [], deny: [], ask: [] }); }
+});
+
 test("the reviewer clears a routine command (and the feed says so), leaves the rest for you with its reason, and never sees the risky ones", async () => {
   setShellLists({ deny: [], ask: [] });
   setShellReviewer(true);

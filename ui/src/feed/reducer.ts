@@ -32,7 +32,8 @@ export type SteerNode = { kind: "steer"; id: string; text: string }; // what you
 // plan set aside unstarted ("replaced" by a newer plan, or "removed").
 export type AskNode = { kind: "ask"; id: string; askId: string; askKind: AskKind; title: string; body: string; who: string; outcome: string | null; listed?: boolean; plain?: string; // plain: what it does, in plain words
   held?: boolean; started?: string; waiting?: { ask: string; held: string }[]; aside?: "replaced" | "removed";
-  lapsed?: boolean }; // lapsed: never answered (the camp restarted): the card says so in the pack that's on now
+  lapsed?: boolean; // lapsed: never answered (the camp restarted): the card says so in the pack that's on now
+  like?: string }; // like: on a shell command, the pattern "Always allow commands like this" offers
 // The plan you approved, as a list that fills in: each numbered step, and the quests carrying it out.
 // ended: how the run finished, once it has (a step still out then was cut short).
 export type PlanQuest = { node: string; who: string; emoji: string; status: string | null };
@@ -289,7 +290,7 @@ function addAsk(s: FeedState, e: EventOf<"ask">) {
   const questOwner = e.expeditionId && e.questId ? s.open[e.expeditionId]?.quests[e.questId]?.who : undefined;
   const lead = e.lead ?? leadName(); // what the lead was called when it asked (theme packs rename them)
   const who = e.kind === "plan" || e.kind === "job" ? lead : questOwner ?? lead;
-  const node: AskNode = { kind: "ask", id: `a${e.seq}`, askId: e.id, askKind: e.kind, title: e.title, body: e.body, who, outcome: null, ...(e.waiting?.length ? { waiting: e.waiting } : {}) };
+  const node: AskNode = { kind: "ask", id: `a${e.seq}`, askId: e.id, askKind: e.kind, title: e.title, body: e.body, who, outcome: null, ...(e.waiting?.length ? { waiting: e.waiting } : {}), ...(e.kind === "shell" && e.like ? { like: e.like } : {}) };
   place(s, node, e.questId, e.expeditionId);
   s.asks = [...s.asks, { id: e.id, node: node.id, who, expId: e.expeditionId, questId: e.questId }];
   setCrew(s, who, "waiting");
