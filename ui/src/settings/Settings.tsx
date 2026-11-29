@@ -8,7 +8,7 @@ import { api, errorText, storeGet, storeSet } from "../services/api.service.ts";
 import { About } from "../components/AgentDrawer.tsx";
 import { useModelList } from "../hooks/useModelList.ts";
 import { ModelSelect } from "../components/ModelSelect.tsx";
-import { Connectors } from "../panels/Records.tsx";
+import { Connectors } from "../panels/Connectors.tsx";
 import { MemoryPage } from "./MemoryPage.tsx";
 import { AutomaticPage } from "./DrivePage.tsx";
 import type { ActivityTab } from "../feed/conversation.ts";

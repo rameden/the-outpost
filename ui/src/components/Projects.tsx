@@ -15,7 +15,7 @@ import { crewName, money, nameNow, plural, shortModel, spaced, when } from "../u
 import { Markdown } from "./Markdown.tsx";
 import type { CampState, Conversation, History, Project, ProjectPageData, SendResult } from "../types/camp.ts";
 import { Icon } from "./bits.tsx";
-import { LinkCommands } from "../panels/Records.tsx";
+import { LinkCommands } from "../panels/LinkCommands.tsx";
 import { Confirm } from "./Confirm.tsx";
 import { ChronicleSection } from "./Chronicle.tsx";
 import { PayoffSection } from "./Payoff.tsx";
