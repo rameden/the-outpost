@@ -30,6 +30,17 @@ test("a body that isn't a JSON object is turned down with a 400", () => {
   }
 });
 
+test("a field no text can be made of is turned down with a 400 that names it", () => {
+  const junk = { toString: 1 }; // what JSON can carry and String() can't take
+  const read = fields({ id: text, tags: strings, member: sent, on: flag, note: optionalText });
+  const turnedDown = (name: string) => (e: unknown) => e instanceof Refusal && e.status === 400 && e.message === `The request's "${name}" can't be read as text.`;
+  assert.throws(() => read({ id: junk }), turnedDown("id"));
+  assert.throws(() => read({ id: [junk] }), turnedDown("id"));
+  assert.throws(() => read({ id: "a", tags: ["a", junk] }), turnedDown("tags"));
+  // A reader that makes no string of it takes it as it takes anything else.
+  assert.deepEqual(read({ member: junk, on: junk, note: junk }), { id: "", tags: undefined, member: junk, on: true, note: undefined });
+});
+
 test("the whole body is handed on as it was sent", () => {
   const raw = { a: 1, b: [2] };
   assert.equal(whole(raw), raw);

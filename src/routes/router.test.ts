@@ -3,7 +3,7 @@
 import { after, test } from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
-import { createServer } from "node:net";
+import { connect, createServer } from "node:net";
 import { enterSandbox } from "../../tests/helpers/sandbox.ts";
 
 enterSandbox("router");
@@ -33,6 +33,7 @@ const server = http.createServer(listener([
   post("/fails-rule", { fix: flag }, ({ body }) => { throw body.fix ? fixable("Put it right.") : new Error("Not yours to fix."); }, { fails: fixableOr(502) }),
   post("/fails-refuses", () => { throw refuse(409, "Not now."); }, { fails: 400 }),
   post("/fails-own-status", () => { throw Object.assign(new Error("Upstream said 404."), { status: 404 }); }, { fails: 502 }),
+  post("/fails-502-reads", { id: text }, boom, { fails: 502 }),
   get("/read", boom, { fails: 400 }),
   get("/read/refuses", () => { throw refuse(404, "Not found"); }),
   post("/group/", () => { throw refuse(404, "Not found"); }, { match: "prefix" }),
@@ -85,6 +86,15 @@ test("what a handler throws is answered by its route's rule, and isn't put on fi
   assert.deepEqual(await ask("POST", "/fails-own-status"), [502, { error: "Upstream said 404." }]);
   // The body is checked before the handler, so the rule has no say in it.
   assert.deepEqual(await ask("POST", "/fails-rule", "null"), [400, { error: "The request has to be a JSON object." }]);
+  assert.deepEqual(await ask("POST", "/fails-502-reads", { id: { toString: 1 } }), [400, { error: "The request's \"id\" can't be read as text." }]);
+  assert.deepEqual(await ask("POST", "/fails-502-reads", { id: "a" }), [502, { error: "It broke." }]);
+  assert.deepEqual(onFile(), []);
+});
+
+test("a field no text can be made of is a 400 before the handler runs, and isn't put on file", async () => {
+  assert.deepEqual(await ask("POST", "/echo", { id: { toString: 1 } }), [400, { error: "The request's \"id\" can't be read as text." }]);
+  // Only a field read as text: one handed on as sent is the handler's to look at.
+  assert.deepEqual(await ask("POST", "/echo", { member: { toString: 1 } }), [200, { id: "", on: false, member: { toString: 1 } }]);
   assert.deepEqual(onFile(), []);
 });
 
@@ -93,6 +103,20 @@ test("with no rule, what a handler throws is a 500 put on file, or the status th
   assert.deepEqual(onFile(), []);
   assert.deepEqual(await ask("POST", "/fault"), [500, { error: "It broke." }]);
   assert.deepEqual(onFile(), ["route:/fault"]);
+});
+
+test("a body cut off half-way is a fault put on file, whether or not the route has a rule", async () => {
+  // The headers promise 100 bytes, 9 arrive, and the connection is dropped.
+  const cutOff = (path: string) => new Promise<void>((ok) => {
+    const socket = connect(port, "127.0.0.1", () => {
+      socket.write(`POST ${path} HTTP/1.1\r\nhost: 127.0.0.1:${port}\r\nx-camp-token: ${TOKEN}\r\ncontent-type: application/json\r\ncontent-length: 100\r\n\r\n{"id":"a"`, () => socket.destroy());
+    });
+    socket.on("close", () => ok());
+  });
+  const before = onFile().length;
+  for (const path of ["/fails-400", "/fails-502-reads", "/echo"]) await cutOff(path);
+  for (let i = 0; i < 100 && onFile().length < before + 3; i++) await new Promise((ok) => setTimeout(ok, 20));
+  assert.deepEqual(onFile().slice(before).sort(), ["route:/echo", "route:/fails-400", "route:/fails-502-reads"]);
 });
 
 test("an exact route under a wider one has its own handler and fields; the wider one answers the rest", async () => {
