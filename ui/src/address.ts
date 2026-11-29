@@ -1,7 +1,7 @@
 // Every page and every conversation has its own address, so it can be bookmarked, linked and
 // reloaded, and Back and Forward step through where you've been:
 //
-//   /home  /all  /new  /p/<project>/new  /c/<conversation>  /p/<project>  /projects  /tickets
+//   /home  /all  /new  /p/<project>/new  /c/<conversation>  /p/<project>  /projects  /tickets  /rate
 //   /activity[/inbox|usage|stats|automatic|jobs]  /memory[/map|/member/<id>][?page=<wiki page>]
 //   /settings/<section>  (Settings over whatever page is under it)
 //
@@ -39,6 +39,7 @@ export function addressOf(view: View, settings?: SettingsSection | null): string
     case "project": return `/p/${part(view.id)}`;
     case "projects": return "/projects";
     case "tickets": return "/tickets";
+    case "rate": return "/rate";
     case "activity": return view.tab ? `/activity/${ACTIVITY_SLUG[view.tab]}` : "/activity";
     case "memory": {
       const at = view.tab === "map" ? "/memory/map" : view.tab === "member" && view.member ? `/memory/member/${part(view.member)}` : "/memory";
@@ -59,6 +60,7 @@ export function placeAt(pathname: string, search = ""): Address | null {
     case "new": return { view: { kind: "new" } };
     case "projects": return { view: { kind: "projects" } };
     case "tickets": return { view: { kind: "tickets" } };
+    case "rate": return second ? null : { view: { kind: "rate" } };
     case "c": return id && !third ? { view: { kind: "conversation", id } } : null;
     case "p": return !id ? null : !third ? { view: { kind: "project", id } } : third === "new" ? { view: { kind: "new", project: id } } : null;
     case "activity": {

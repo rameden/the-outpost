@@ -90,7 +90,7 @@ import { writeModelGuide } from "./modelguide.js";
 import { isAutoChoice, POLICY } from "./routing.js";
 import { routingReport } from "./autoroute.js";
 import { chroniclePage, chronicleRequest, saveChronicle, weekFacts, weekLabel, weekOf } from "./reports.js";
-import { giveFeedback, feedbackFor, unratedRuns } from "./feedback.js";
+import { giveFeedback, feedbackFor, unratedList, unratedRuns } from "./feedback.js";
 import { logError } from "./errlog.js";
 import { noteFollowup, recordSignal, sendsFindingsBack, signalText } from "./signals.js";
 import { promoteRun } from "./promote.js";
@@ -1215,6 +1215,9 @@ const server = http.createServer(async (req, res) => {
     if (req.method === "GET" && url.pathname === "/api/history/search") {
       return send(res, 200, { results: searchConversations(String(url.searchParams.get("q") ?? "")) });
     }
+
+    // Every run still to rate, newest first: the Rate page's waterfall (feedback.ts).
+    if (req.method === "GET" && url.pathname === "/api/unrated") return send(res, 200, { runs: unratedList() });
 
     if (req.method === "GET" && url.pathname === "/api/conversation") {
       return send(res, 200, { events: conversationEvents(String(url.searchParams.get("id") ?? ""), feedbackFor) });

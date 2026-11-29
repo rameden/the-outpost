@@ -104,10 +104,11 @@ function GithubButton({ gh }: { gh: ReturnType<typeof useGithub> }) {
 }
 
 // How busy the camp is, as the one status chip in the bar; open, it holds what's set once and
-// seldom looked at: what runs the crew, the GitHub account, and today's spend, each with its switch.
+// seldom looked at: what runs the crew, the GitHub account, and today's spend, each with its switch, and how many runs are still to rate.
 // (A problem with any of them shows in the bar by itself: see the Header.)
-function StatusMenu({ S, refresh, onOpenSettings, onOpenActivity, gh, running, questsOut, queued }: {
+function StatusMenu({ S, refresh, onOpenSettings, onOpenActivity, onRate, unrated, gh, running, questsOut, queued }: {
   S: CampState | null; refresh: () => void; onOpenSettings?: (section?: SettingsSection) => void; onOpenActivity?: (tab: ActivityTab) => void;
+  onRate?: () => void; unrated: number; // runs from the last two weeks with no thumb yet, and the way to the page that lists them
   gh: ReturnType<typeof useGithub>; running: number; questsOut: number; queued: number;
 }) {
   const { open, setOpen, box } = usePopover();
@@ -140,6 +141,12 @@ function StatusMenu({ S, refresh, onOpenSettings, onOpenActivity, gh, running, q
             <button type="button" role="menuitem" className="top-item" onClick={shut(() => onOpenActivity?.("usage"))}
               title={rt.sub ? "Today's usage at API prices: an estimate, not a charge (you're on your Claude subscription)" : `Spend today on the API (the whole ${w("crew")})`}>
               <Icon name="chart" /><span><b>{money(S?.spend?.today ?? 0)} today{rt.sub ? " (est.)" : ""}</b><small>Usage and the {w("log")}</small></span>
+            </button>
+          )}
+          {unrated > 0 && onRate && (
+            <button type="button" role="menuitem" className="top-item" onClick={shut(onRate)}
+              title="Runs from the last two weeks with no thumbs up or down. Click to go through them all on one page.">
+              <Icon name="up" /><span><b>{unrated} to rate</b><small>Go through them all on one page</small></span>
             </button>
           )}
           <div className="top-menu-foot">Up to {S?.parallel ?? 3} {w("expeditions")} run at once; the rest wait their turn. Change it in Settings.</div>
@@ -197,7 +204,7 @@ function ToolMenu({ name, title, icon, groups, className, waiting }: {
 export const Header = memo(function Header({ S, store, conn, stale, refresh, onOpenSettings, onOpenActivity, onRate, focused, onToggleFocus, onOpenLayout, inbox = NO_INBOX, barnstorm = "off", onBarnstorm, onHome, orbit, onOrbit, trail, onTrail, constellation, onConstellation }: {
   onHome?: () => void; // the logo takes you to Today
   inbox?: InboxCount;
-  onRate?: (latest?: Unrated["latest"]) => void; // the "to rate" nudge: open the newest unrated run
+  onRate?: () => void; // the status menu's "to rate" row: the To rate page
   S: CampState | null; store: FeedStore; conn: Connection; stale?: boolean; refresh: () => void; onOpenSettings?: (section?: SettingsSection) => void; onOpenActivity?: (tab: ActivityTab) => void;
   // Focus: closes every open panel (history, files, the terminal) to its tab, leaving the
   // conversation; again brings back the ones it closed.
@@ -246,11 +253,6 @@ export const Header = memo(function Header({ S, store, conn, stale, refresh, onO
             <Icon name="inbox" /> {inboxLabel(inbox)}
           </button>
         )}
-        {unrated && unrated.count > 0 && (
-          <button className="chip" type="button" title="Runs from the last two weeks with no thumbs up or down. Click to open the newest." onClick={() => onRate?.(unrated.latest)}>
-            {unrated.count} to rate
-          </button>
-        )}
         {S?.paused && (
           <button className="chip paused" type="button" title={`Nothing new starts: jobs, triggers and queued work wait until you resume${S.paused.reason ? ` (${S.paused.reason})` : ""}. What's running finishes. Click to resume.`}
             onClick={() => void api("/api/pause", { on: false }).then(refresh, (e) => complain(errorText(e)))}>
@@ -294,7 +296,7 @@ export const Header = memo(function Header({ S, store, conn, stale, refresh, onO
         {/* Whatever is being read aloud, wherever it was started: its controls sit here while it reads. */}
         <ReadingPlayer />
         {/* With the icons, so it sits as close to them as they do to each other. */}
-        <StatusMenu S={S} refresh={refresh} onOpenSettings={onOpenSettings} onOpenActivity={onOpenActivity} gh={gh} running={running} questsOut={questsOut} queued={queued} />
+        <StatusMenu S={S} refresh={refresh} onOpenSettings={onOpenSettings} onOpenActivity={onOpenActivity} onRate={onRate} unrated={unrated?.count ?? 0} gh={gh} running={running} questsOut={questsOut} queued={queued} />
         {/* The way back to the star chart, beside the views: only where the chart answers (see chart above). */}
         {chart && (
           <a className="icon-btn" href={chart} aria-label="Outposts" title="Outposts: back to the star chart, to pick another outpost. This one keeps running.">

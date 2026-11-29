@@ -111,24 +111,31 @@ export function feedbackBlock(agent: string, project: string | undefined): strin
 const UNRATED_DAYS = 14;
 const FORK_COPY = /-f[0-9a-f]{8}$/; // how forkConversation names the runs it copies (conversations.ts)
 export type Unrated = { count: number; latest?: { expedition: string; thread?: string } };
+// One run still to rate, as the Rate page shows it: what was asked, what came back, and where.
+export type UnratedRun = { expedition: string; thread: string; title: string; agent: string; time: string; task: string; reply: string };
+// The turns still to rate, newest first (the rules above).
+function unratedTurns(now: number) {
+  const since = now - UNRATED_DAYS * 86_400_000;
+  const rated = new Set(allFeedback().map((f) => f.expedition));
+  const titles = new Map(history().conversations.map((c) => [c.id, c.title]));
+  return allTurns()
+    .filter((t) => t.status !== "running" && !rated.has(t.expedition) && !FORK_COPY.test(t.expedition) && titles.has(t.thread) && Date.parse(t.time) >= since)
+    .map((t, i) => ({ t, i, at: Date.parse(t.time), title: titles.get(t.thread) ?? "" }))
+    .sort((a, b) => b.at - a.at || b.i - a.i); // (the same moment: the one written last first)
+}
+// Every run still to rate, newest first, for the Rate page: one waterfall to go down.
+export function unratedList(now = Date.now()): UnratedRun[] {
+  return unratedTurns(now).map(({ t, title }) => ({ expedition: t.expedition, thread: t.thread, title, agent: t.agent, time: t.time, task: t.task, reply: t.reply }));
+}
 let unratedCache: { key: string; value: Unrated } | null = null;
 export function unratedRuns(now = Date.now()): Unrated {
   let ratings = "-";
   try { const st = statSync(FEEDBACK_PATH); ratings = `${st.mtimeMs}:${st.size}`; } catch { /* nothing rated yet */ }
   const key = `${process.cwd()}|${historyVersion()}|${ratings}|${Math.floor(now / 60_000)}`;
   if (unratedCache?.key === key) return unratedCache.value;
-  const since = now - UNRATED_DAYS * 86_400_000;
-  const rated = new Set(allFeedback().map((f) => f.expedition));
-  const listed = new Set(history().conversations.map((c) => c.id));
-  let count = 0, newest = -Infinity;
-  let latest: Unrated["latest"];
-  for (const t of allTurns()) {
-    if (t.status === "running" || rated.has(t.expedition) || FORK_COPY.test(t.expedition) || !listed.has(t.thread)) continue;
-    const at = Date.parse(t.time);
-    if (!(at >= since)) continue;
-    count++;
-    if (at >= newest) { newest = at; latest = { expedition: t.expedition, thread: t.thread }; }
-  }
+  const turns = unratedTurns(now);
+  const count = turns.length;
+  const latest: Unrated["latest"] = turns[0] ? { expedition: turns[0].t.expedition, thread: turns[0].t.thread } : undefined;
   const value: Unrated = { count, ...(latest ? { latest } : {}) };
   unratedCache = { key, value };
   return value;
