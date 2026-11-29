@@ -3,11 +3,12 @@
 // itself, stopped and started again with work waiting.
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
-import { spawn, type ChildProcess } from "node:child_process";
+import type { ChildProcess } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { join } from "node:path";
-import { enterSandbox, REPO, WINDOWS } from "./helpers/sandbox.ts";
+import { enterSandbox, WINDOWS } from "./helpers/sandbox.ts";
+import { startServer } from "./helpers/server.ts";
 
 let camp = enterSandbox("queue-restart");
 const { followResume, forgetSavedForTests, loadQueue, planRestore, saveQueue, RESTARTED } = await import("../src/queuefile.ts");
@@ -91,10 +92,7 @@ const started: ChildProcess[] = [];
 after(() => { for (const c of started) if (c.exitCode === null) c.kill("SIGKILL"); });
 async function start(api: string): Promise<Camp> {
   const port = await freePort();
-  const child = spawn(process.execPath, ["--import", "tsx", join(REPO, "src", "server.ts")], {
-    cwd: camp, stdio: ["ignore", "pipe", "pipe"],
-    env: { ...process.env, CAMP_SIGN_IN_LINK: "1", CAMP_PORT: String(port), CAMP_RUNTIME: "api", ANTHROPIC_API_KEY: "test-key-not-real", ANTHROPIC_BASE_URL: api },
-  });
+  const child = startServer(camp, { ...process.env, CAMP_SIGN_IN_LINK: "1", CAMP_PORT: String(port), CAMP_RUNTIME: "api", ANTHROPIC_API_KEY: "test-key-not-real", ANTHROPIC_BASE_URL: api });
   started.push(child);
   let text = "";
   child.stdout!.on("data", (d) => (text += d));
