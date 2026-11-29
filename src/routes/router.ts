@@ -6,7 +6,7 @@ import type http from "node:http";
 import { logError } from "../stores/errlog.store.js";
 import { fromHere, hostOk, notFromHere } from "../services/outposts/here.service.js";
 import { isKey } from "../services/outposts/key.service.js";
-import { readJson, Refusal, send } from "../utils/http.js";
+import { readJson, refuse, Refusal, send } from "../utils/http.js";
 import { fields, type Body, type Reader, type Shape } from "../utils/body.js";
 
 export type Method = "GET" | "POST" | "ANY";
@@ -56,6 +56,8 @@ export function post(path: string, a: Handler | Shape | Reader<unknown>, b?: Han
   if (typeof b !== "function") return { method: "POST", path, handler: a as Handler, ...b };
   return { method: "POST", path, handler: b, body: typeof a === "function" ? (a as Reader<unknown>) : fields(a), ...c };
 }
+// What a wider route answers for the addresses under it that no route names.
+export const notFound: Handler = () => { throw refuse(404, "Not found"); };
 export const guard = (path: string, flags: Flags = {}): Route => ({ method: "ANY", path, localOnly: true, ...flags });
 
 const covers = (r: Route, pathname: string) =>
