@@ -24,6 +24,7 @@ import { emit } from "./events.js";
 import { ROSTER } from "./roster.js";
 import { alwaysSkills, setAlwaysSkills, setSkillCommands, skillCommands, type SkillCommand } from "./settings.js";
 import { w } from "./words.js";
+import { fixable as bad } from "./utils/errors.js";
 // Paths inside the camp are written with forward slashes on every system (Windows takes them too),
 // so what the crew and the page are shown reads the same everywhere.
 const join = posix.join;
@@ -34,7 +35,6 @@ const MAX_FILE = 1024 * 1024;
 const MAX_TOTAL = 8 * 1024 * 1024;
 const NAME_RE = /^[a-z0-9]+(-[a-z0-9]+)*$/;
 const owners = () => ["shared", "quartermaster", ...Object.keys(ROSTER)];
-const bad = (message: string) => Object.assign(new Error(message), { fixable: true });
 
 // ---------- Reading the archive (zip.ts) ----------
 const SKILL_LIMITS: ArchiveLimits = {

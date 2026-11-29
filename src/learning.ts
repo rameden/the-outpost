@@ -24,6 +24,7 @@ import { CREW_IDS } from "./crew.js";
 import { learning } from "./settings.js";
 import type { Tool } from "./tools.js";
 import { oneLine } from "./utils/text.js";
+import { errorLine } from "./utils/errors.js";
 
 export const REVIEW_LOG = posix.join("camp", "review-log.jsonl");
 export const MAX_REVIEW_TURNS = 4;     // model replies in one review, tool round trips included
@@ -220,7 +221,6 @@ export type ReviewRun = ReviewScope & {
 };
 export type ReviewResult = ReviewEntry & { proposed: string[] };
 
-const said = (e: unknown) => String((e as any)?.message ?? e).replace(/\s+/g, " ").slice(0, 200);
 export const reviewNotice = (scope: ReviewScope, out: ReviewOutcome) => {
   const n = out.memory.length + out.skills.length;
   if (n) emit({ type: "notice", who: scope.name, emoji: "🔎", depth: 0,
@@ -252,13 +252,13 @@ export async function runReview(r: ReviewRun, snapshot: Message[], already: stri
       messages.push({ role: "assistant", content: reply.content });
       const results = [];
       for (const u of uses) {
-        const done = await reviewTool(String(u.name), u.input, r, out).catch((e) => ({ text: `Error: ${said(e)}`, refused: false }));
+        const done = await reviewTool(String(u.name), u.input, r, out).catch((e) => ({ text: `Error: ${errorLine(e)}`, refused: false }));
         results.push({ type: "tool_result" as const, tool_use_id: u.id, content: done.text, ...(done.refused ? { is_error: true } : {}) });
       }
       messages.push({ role: "user", content: results });
     }
   } catch (e) {
-    if (!r.signal?.aborted) error = said(e);
+    if (!r.signal?.aborted) error = errorLine(e);
   }
   const entry: ReviewEntry = { time: new Date().toISOString(), agent: r.agent, model: r.model, runtime: "api", ...(r.run ? { run: r.run } : {}), ...(r.project ? { project: r.project } : {}),
     turns, usage, costUsd, memory: out.memory.length, skills: out.skills.length, refused: out.refused.length, ...(error ? { error } : {}) };

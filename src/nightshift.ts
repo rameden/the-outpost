@@ -32,6 +32,7 @@ import { linkRoot, loadLinks } from "./links.js";
 import { writeJsonAtomic } from "./atomic.js";
 import { dayOf } from "./helpers.js";
 import { plural } from "./utils/text.js";
+import { errorLine } from "./utils/errors.js";
 import { emit } from "./events.js";
 import { findings, size, type Finding, type Step } from "./housekeeping.js";
 import { memoryOverview, nameOf, proposals, proposeTidy, type MemoryLine } from "./keeping.js";
@@ -62,7 +63,6 @@ export type NightRecord = { day: string; started: string; finished: string; tidi
   calls: number; tried?: Record<string, number>; seen?: string };
 
 const fileOf = (day: string) => posix.join(NIGHT_DIR, `${day}.json`);
-const said = (e: unknown) => String((e as any)?.message ?? e).replace(/\s+/g, " ").slice(0, 200);
 
 // ---------- When you last asked for something ----------
 let asked: { at: number; cwd: string } | null = null;
@@ -213,9 +213,9 @@ async function shift(o: NightOptions): Promise<NightRecord> {
       try {
         await proposeTidy(p.where, counted(o.ask ?? ((s, q, max = 1500) => askSmall(s, q, max, { project }))));
         tidied.push(p.where);
-      } catch (e) { notes.push(`No shorter version was drafted for ${p.name}: ${said(e)}`); }
+      } catch (e) { notes.push(`No shorter version was drafted for ${p.name}: ${errorLine(e)}`); }
     }
-  } catch (e) { notes.push(`The memories couldn't be read for tidying: ${said(e)}`); }
+  } catch (e) { notes.push(`The memories couldn't be read for tidying: ${errorLine(e)}`); }
 
   // b. Stale lines worth a look: listed here and nowhere else. Missing paths first, then old by date.
   // One already listed on an earlier night isn't listed again.
@@ -229,13 +229,13 @@ async function shift(o: NightOptions): Promise<NightRecord> {
       }))
       .filter((s) => !listed.has(lineKey(s)))
       .sort((a, b) => staleRank(a) - staleRank(b) || a.date.localeCompare(b.date)).slice(0, MAX_STALE);
-  } catch (e) { notes.push(`The old lines couldn't be listed: ${said(e)}`); }
+  } catch (e) { notes.push(`The old lines couldn't be listed: ${errorLine(e)}`); }
 
   // c. Housekeeping: what could be cleared. The report only; cleaning is yours to ask for.
   let housekeeping: HouseLine[] | null = null;
   try {
     housekeeping = (await (o.report ?? (() => findings(undefined, now.getTime())))()).map((f) => ({ step: f.step, title: f.title, count: f.count, bytes: f.bytes }));
-  } catch (e) { notes.push(`The housekeeping report couldn't be made: ${said(e)}`); }
+  } catch (e) { notes.push(`The housekeeping report couldn't be made: ${errorLine(e)}`); }
 
   const record: NightRecord = { day, started, finished: new Date().toISOString(), tidied: [...new Set([...(earlier?.tidied ?? []), ...tidied])], stale, housekeeping, notes, calls,
     ...(Object.keys(tried).length ? { tried } : {}) };
