@@ -415,6 +415,15 @@ if (ruled.length) console.log(`\nPlaced by rule, not by name:\n${ruled.map((r) =
 if (already.length) console.log(`\nAlready moved (left alone): ${already.length}`);
 
 const changed = [...works.values()].filter((w) => w.edits.length);
+const rewritten = (w: { text: string; edits: { start: number; end: number; text: string }[] }): string => {
+  let text = w.text;
+  for (const e of [...w.edits].sort((a, b) => b.start - a.start)) text = text.slice(0, e.start) + e.text + text.slice(e.end);
+  return text;
+};
+// A JSON file has to still be JSON afterwards (package.json: a quote in the map has to arrive escaped).
+for (const w of changed) if (w.path.endsWith(".json")) {
+  try { JSON.parse(rewritten(w)); } catch (e) { die(`${w.path} would no longer parse as JSON after its edits: ${(e as Error).message}`); }
+}
 const total = changed.reduce((n, w) => n + w.edits.length, 0);
 const SPEC_KINDS = ["import", "re-export", "import() type", "dynamic import", "require", "import.meta.resolve", "resolve call"];
 console.log(`\n${DRY ? "Would rewrite" : "Rewriting"} ${total} paths in ${changed.length} files:`);
@@ -452,9 +461,5 @@ for (const [from, to] of moves) {
   mkdirSync(resolve(ROOT, posix.dirname(to)), { recursive: true });
   git("mv", from, to);
 }
-for (const w of changed) {
-  let text = w.text;
-  for (const e of w.edits.sort((a, b) => b.start - a.start)) text = text.slice(0, e.start) + e.text + text.slice(e.end);
-  writeFileSync(resolve(ROOT, moved(w.path)), text);
-}
+for (const w of changed) writeFileSync(resolve(ROOT, moved(w.path)), rewritten(w));
 console.log(`\nDone: ${moves.size} files moved, ${total} paths rewritten in ${changed.length} files. Now: npm run typecheck && npm test && npx tsx scripts/server-build.ts`);
