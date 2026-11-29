@@ -9,6 +9,7 @@
 import { statSync } from "node:fs";
 import { appendLine, readJsonFile, readJsonl, writeAtomic, writeJsonAtomic } from "./atomic.js";
 import { rateOf } from "./costs.js";
+import { archiveText } from "./archive.js";
 import { anthropicKey, openaiTools, providersState } from "./providers.js";
 import { autoExcluded, campRuntime, type Effort } from "./settings.js";
 import { pausedUntil } from "./limits.js";
@@ -209,7 +210,9 @@ function record(rec: Logged) {
     const have = loadLog(); // as the file is now: another camp process may have written to it since
     const line = JSON.stringify(rec);
     if (have.list.length + 1 > ROUTING_MAX + ROUTING_SLACK) {
-      writeAtomic(ROUTING_LOG, [...have.list, rec].slice(-ROUTING_MAX).map((r) => JSON.stringify(r)).join("\n") + "\n");
+      const all = [...have.list, rec];
+      archiveText("routing", "routing", all.slice(0, -ROUTING_MAX).map((r) => JSON.stringify(r)).join("\n") + "\n"); // the oldest make way, into the archive
+      writeAtomic(ROUTING_LOG, all.slice(-ROUTING_MAX).map((r) => JSON.stringify(r)).join("\n") + "\n");
       logCache = null;
       return;
     }

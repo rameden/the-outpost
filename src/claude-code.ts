@@ -156,6 +156,8 @@ export type ClaudeCodeRun = {
   // Called after each model reply with what it cost (an estimate at API prices), so the
   // expedition's shared budget is current while the run is still going.
   onSpend?: (usd: number) => void;
+  // Called with each model reply's tokens as they're known (more than once for a reply that arrives in pieces: the last word on an id stands). For the run's trace.
+  onReply?: (reply: { id: string; model?: string; stop?: string | null; usage: { input: number; output: number; cacheRead: number; cacheWrite: number } }) => void;
   overBudget?: () => boolean;      // checked after each reply; true ends the run
   steering?: Steering;             // what the user says to the expedition while it runs
   // A narrower door: called with each tool's full name before it runs; a string refuses it with that message.
@@ -293,6 +295,7 @@ export async function runClaudeCode(r: ClaudeCodeRun): Promise<ClaudeCodeResult>
     const before = replies.get(message.id);
     const now = { input: u.input_tokens ?? 0, output: u.output_tokens ?? 0, cacheRead: u.cache_read_input_tokens ?? 0, cacheWrite: u.cache_creation_input_tokens ?? 0 };
     replies.set(message.id, now);
+    r.onReply?.({ id: message.id, model: message.model, stop: message.stop_reason ?? null, usage: now });
     const delta = costOf(r.model, now) - (before ? costOf(r.model, before) : 0);
     if (delta > 0) { spentLive += delta; r.onSpend?.(delta); }
     if (r.overBudget?.() && !abort.signal.aborted) { budgetStop = true; abort.abort(); }

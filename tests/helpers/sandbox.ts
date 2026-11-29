@@ -28,6 +28,9 @@ export function enterSandbox(name: string, opts: { keepRuntime?: boolean } = {})
   mkdirSync(join(dir, "camp"), { recursive: true });
   symlinkSync(join(REPO, "node_modules"), join(dir, "node_modules"), "junction"); // (a junction on Windows, which needs no special rights; an ordinary symlink elsewhere)
   process.chdir(dir);
+  // A test's secrets go in a file in its own folder, never in your real keychain (secrets.ts
+  // already does this under a test runner; this says so wherever a test starts from).
+  process.env.OUTPOST_SECRETS ??= "file";
   if (!opts.keepRuntime) {
     process.env.CAMP_RUNTIME = "api";
     process.env.ANTHROPIC_API_KEY ??= "test-key-not-real";

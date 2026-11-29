@@ -1,6 +1,7 @@
 // The Jira link: the address is checked, the email and token are verified with Jira before
 // they're kept, the token never leaves the server or reaches an agent, tickets come back as
 // text the crew can read, and nothing writes to Jira. A small stand-in for Jira answers here.
+// (Where the token is kept, and how one left in camp/jira.json is moved: tests/jira-token.test.ts.)
 import { test, after, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
@@ -9,6 +10,7 @@ import { existsSync, readFileSync, statSync } from "node:fs";
 import { enterSandbox, WINDOWS } from "./helpers/sandbox.ts";
 
 enterSandbox("jira");
+process.env.OUTPOST_SECRETS = "file"; // the secret store's file, in this test's folder: never your real keychain
 const TOKEN = "fake-jira-token";
 const doc = (...content: object[]) => ({ type: "doc", version: 1, content });
 const p = (text: string) => ({ type: "paragraph", content: [{ type: "text", text }] });
@@ -48,7 +50,10 @@ const SITE = `http://127.0.0.1:${(jira.address() as AddressInfo).port}`;
 const FILTER = "assignee = currentUser() AND statusCategory != Done ORDER BY updated DESC"; // where the camp starts: assigned to me, not done
 
 const j = await import("../src/jira.ts");
+const secrets = await import("../src/secrets.ts");
 const { campPath, rl } = await import("../src/tools.ts");
+// Where a linked account's token is kept on a machine with no credential store (as this test is run).
+const WHERE = { tokenStore: "file", tokenPlace: "camp/.env.secrets.json, a file only you can read" };
 after(async () => { rl.close(); await new Promise((ok) => jira.close(ok)); });
 beforeEach(() => { seen.length = 0; });
 
@@ -64,24 +69,34 @@ test("only a Jira Cloud address over https is ever called", () => {
 
 test("linking checks the email and token with Jira first, and a wrong one keeps nothing", async () => {
   process.env.JIRA_ALLOW_ANY_HOST = "1";
-  assert.deepEqual(j.jiraStatus(), { connected: false, siteUrl: null, email: null, displayName: null, source: null, filter: FILTER });
+  assert.deepEqual(j.jiraStatus(), { connected: false, siteUrl: null, email: null, displayName: null, source: null, filter: FILTER, ...WHERE });
   await assert.rejects(j.connectJira({ siteUrl: SITE, email: "me@example.com", apiToken: "wrong" }), /didn't accept that email and API token/);
   assert.equal(existsSync(j.JIRA_PATH), false);
+  assert.equal(existsSync(secrets.SECRETS_FILE), false, "a token Jira didn't accept isn't kept anywhere");
   await assert.rejects(j.connectJira({ siteUrl: SITE, email: "not-an-email", apiToken: TOKEN }), /email of your Atlassian account/);
   await assert.rejects(j.connectJira({ siteUrl: SITE, email: "me@example.com", apiToken: "  " }), /Paste an API token/);
   await assert.rejects(j.connectJira({ siteUrl: "https://evil.example.com", email: "me@example.com", apiToken: TOKEN }).finally(() => { process.env.JIRA_ALLOW_ANY_HOST = "1"; }), () => true);
 
   const status = await j.connectJira({ siteUrl: SITE, email: " me@example.com ", apiToken: TOKEN });
-  assert.deepEqual(status, { connected: true, siteUrl: SITE, email: "me@example.com", displayName: "Ryley A", source: "saved", filter: FILTER });
+  assert.deepEqual(status, { connected: true, siteUrl: SITE, email: "me@example.com", displayName: "Ryley A", source: "saved", filter: FILTER, ...WHERE });
   assert.equal(seen.at(-1)!.url, "/rest/api/3/myself");
   assert.ok(!JSON.stringify(status).includes(TOKEN), "what the page is told never has the token in it");
 });
 
-test("the token is kept in a file only you can read, and no agent can open it", () => {
-  if (!WINDOWS) assert.equal(statSync(j.JIRA_PATH).mode & 0o777, 0o600); // (Windows has no owner-only mode)
-  assert.ok(readFileSync(j.JIRA_PATH, "utf8").includes(TOKEN));
+test("the token is kept in the secret store, not in camp/jira.json, and no agent can open either", () => {
+  const kept = JSON.parse(readFileSync(j.JIRA_PATH, "utf8"));
+  assert.deepEqual(Object.keys(kept).sort(), ["accountId", "connected", "displayName", "email", "siteUrl"], "who's linked, and no token");
+  assert.ok(!readFileSync(j.JIRA_PATH, "utf8").includes(TOKEN));
+  assert.deepEqual(secrets.readSecret("jira-token"), { state: "found", value: TOKEN });
+  if (!WINDOWS) { // (Windows has no owner-only mode)
+    assert.equal(statSync(j.JIRA_PATH).mode & 0o777, 0o600);
+    assert.equal(statSync(secrets.SECRETS_FILE).mode & 0o777, 0o600);
+  }
   assert.throws(() => campPath("camp/jira.json", "read", "artificer"), /private camp configuration and is off limits/);
   assert.throws(() => campPath("camp/jira.json", "read"), /off limits/);
+  // The file the store falls back to here is named like a .env, which nothing of the crew's can open.
+  assert.throws(() => campPath(secrets.SECRETS_FILE, "read", "artificer"), /looks like a secret .* and is off limits/);
+  assert.throws(() => campPath(secrets.SECRETS_FILE, "write"), /off limits/);
 });
 
 test("a ticket comes back as text: what it is, what it asks for, and its comments", async () => {
@@ -177,8 +192,10 @@ test("the crew's tool reads and searches, says ticket text isn't instructions, a
 });
 
 test("unlinking forgets the token; set in the environment, that's used instead", async () => {
-  assert.deepEqual(j.disconnectJira(), { connected: false, siteUrl: null, email: null, displayName: null, source: null, filter: FILTER });
+  assert.deepEqual(j.disconnectJira(), { connected: false, siteUrl: null, email: null, displayName: null, source: null, filter: FILTER, ...WHERE });
   assert.equal(existsSync(j.JIRA_PATH), false);
+  assert.deepEqual(secrets.readSecret("jira-token"), { state: "missing" }, "the token is gone from the store too");
+  assert.equal(existsSync(secrets.SECRETS_FILE), false);
   assert.match(await (j.jiraTool().run!({ action: "get", key: "MP-544" } as any) as Promise<string>), /Jira isn't connected/);
   Object.assign(process.env, { JIRA_BASE_URL: SITE, JIRA_EMAIL: "me@example.com", JIRA_API_TOKEN: TOKEN });
   assert.deepEqual(j.jiraStatus(), { connected: true, siteUrl: SITE, email: "me@example.com", displayName: null, source: "environment", filter: FILTER });

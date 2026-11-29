@@ -128,8 +128,16 @@ export function JiraWriteBack({ S, refresh }: { S: CampState; refresh: () => voi
   );
 }
 
+// Where this machine keeps a linked account's API token, for the end of "kept in …". The camp
+// says which (the keychain, the keyring, a file): a file means it found no credential store to use.
+function tokenHome(j: JiraStatus | undefined): string {
+  if (!j?.tokenPlace) return "this machine's credential store";
+  return j.tokenStore === "file" ? `${j.tokenPlace} (this machine has no keychain the ${word("camp")} can use)` : j.tokenPlace;
+}
+
 export function JiraConnection({ S, refresh }: { S: CampState; refresh: () => void }) {
   const j = S.jira;
+  const site = j?.siteUrl?.replace(/^https?:\/\//, "");
   const [siteUrl, setSiteUrl] = useState("");
   const [email, setEmail] = useState("");
   const [apiToken, setApiToken] = useState("");
@@ -154,8 +162,11 @@ export function JiraConnection({ S, refresh }: { S: CampState; refresh: () => vo
       <p>Link your Jira Cloud account to attach tickets to a message, and to let the {word("crew")} read a ticket or search. The {word("crew")} can only read, and only what your account can see. Nothing is written to Jira unless you turn on writing back below.</p>
       {j?.connected ? (
         <div className="card">
-          <div className="card-top"><span className="who"><Icon name="link" /> {j.siteUrl?.replace(/^https?:\/\//, "")}</span><span className="pill done">Linked</span></div>
+          <div className="card-top"><span className="who"><Icon name="link" /> {site}</span><span className="pill done">Linked</span></div>
           <div className="meta">{j.displayName ? `${j.displayName} · ` : ""}{j.email}</div>
+          {j.source !== "environment" && (j.problem
+            ? <div className="form-error" role="status">{j.problem}</div>
+            : j.tokenPlace && <div className="meta">The API token is kept in {tokenHome(j)}.</div>)}
           {j.source === "environment"
             ? <div className="meta">Set with JIRA_BASE_URL, JIRA_EMAIL and JIRA_API_TOKEN where the {word("camp")} was started. Remove them there to unlink.</div>
             : <div className="card-actions"><button type="button" className="btn small danger" onClick={disconnect}>Unlink</button></div>}
@@ -165,6 +176,9 @@ export function JiraConnection({ S, refresh }: { S: CampState; refresh: () => vo
         </div>
       ) : (
         <form className="card jira-form" onSubmit={connect}>
+          {/* A link whose token can't be had (a locked keychain, a folder that was moved), or a token that wouldn't leave when Jira was unlinked. */}
+          {j?.source === "saved" && <div className="meta">{j.displayName ? `${j.displayName} · ` : ""}{j.email} · {site}</div>}
+          {j?.problem && <div className="form-error" role="status">{j.problem}</div>}
           <label className="field">Jira address
             <input aria-label="Jira address" placeholder="https://yourteam.atlassian.net" value={siteUrl} autoComplete="url" spellCheck={false} onChange={(ev) => setSiteUrl(ev.target.value)} />
           </label>
@@ -174,10 +188,13 @@ export function JiraConnection({ S, refresh }: { S: CampState; refresh: () => vo
           <label className="field">API token
             <input aria-label="API token" type="password" value={apiToken} autoComplete="off" spellCheck={false} onChange={(ev) => setApiToken(ev.target.value)} />
             <span className="field-hint">Make one at <a href="https://id.atlassian.com/manage-profile/security/api-tokens" target="_blank" rel="noopener noreferrer">id.atlassian.com → Security → API tokens</a>.
-              It's checked with Jira, then kept in camp/jira.json on this machine, readable only by you; no {word("crew")} member can open that file.</span>
+              It's checked with Jira, then kept in {tokenHome(j)}. It's never sent back to this page or handed to the {word("crew")}.</span>
           </label>
           {error && <div className="form-error" role="alert">{error}</div>}
-          <div className="card-actions"><button type="submit" className="btn small primary" disabled={busy || !siteUrl.trim() || !email.trim() || !apiToken.trim()}>{busy ? "Checking with Jira…" : "Link Jira"}</button></div>
+          <div className="card-actions">
+            <button type="submit" className="btn small primary" disabled={busy || !siteUrl.trim() || !email.trim() || !apiToken.trim()}>{busy ? "Checking with Jira…" : "Link Jira"}</button>
+            {j?.source === "saved" && <button type="button" className="btn small danger" onClick={disconnect}>Unlink</button>}
+          </div>
         </form>
       )}
     </div>

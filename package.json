@@ -22,6 +22,7 @@
     "typecheck": "tsc --noEmit && tsc --noEmit -p ui && tsc --noEmit -p extension",
     "eval": "tsx --import ./scripts/env.mjs evals/run.ts",
     "eval:routing": "tsx evals/routing.ts",
+    "eval:replay": "tsx --import ./scripts/env.mjs evals/replay.ts",
     "routing:report": "tsx scripts/routing-report.ts",
     "extension:build": "tsx scripts/extension-build.ts",
     "extension:pack": "tsx scripts/extension-build.ts --zip",

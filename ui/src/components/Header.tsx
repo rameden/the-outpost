@@ -24,6 +24,9 @@ import type { CampState, GithubStatus } from "../types.ts";
 import { ask } from "./Confirm.tsx";
 import { usePopover } from "./usePopover.ts";
 
+// Finished runs from the last 14 days with no thumb yet (/api/state; older servers leave it out).
+type Unrated = { count: number; latest?: { expedition: string; thread?: string } };
+
 // Outpost's public landing page (docs/landing.html; scripts/site.sh puts it up). The tour is at /about there.
 export const PROMO = "https://outpostmae.app/";
 import { complain } from "./StatusLine.tsx";
@@ -190,9 +193,10 @@ function ToolMenu({ name, title, icon, groups, className, waiting }: {
 // inbox: how many things are waiting on you (inbox.ts). The chip says it and opens Activity → Inbox,
 // the one place they're listed and answered.
 // stale: the panels' last reload failed (camp.ts), so what they show may be behind.
-export const Header = memo(function Header({ S, store, conn, stale, refresh, onOpenSettings, onOpenActivity, focused, onToggleFocus, onOpenLayout, inbox = NO_INBOX, barnstorm = "off", onBarnstorm, onHome, orbit, onOrbit, trail, onTrail, constellation, onConstellation }: {
+export const Header = memo(function Header({ S, store, conn, stale, refresh, onOpenSettings, onOpenActivity, onRate, focused, onToggleFocus, onOpenLayout, inbox = NO_INBOX, barnstorm = "off", onBarnstorm, onHome, orbit, onOrbit, trail, onTrail, constellation, onConstellation }: {
   onHome?: () => void; // the logo takes you to Today
   inbox?: InboxCount;
+  onRate?: (latest?: Unrated["latest"]) => void; // the "to rate" nudge: open the newest unrated run
   S: CampState | null; store: FeedStore; conn: Connection; stale?: boolean; refresh: () => void; onOpenSettings?: (section?: SettingsSection) => void; onOpenActivity?: (tab: ActivityTab) => void;
   // Focus: closes every open panel (history, files, the terminal) to its tab, leaving the
   // conversation; again brings back the ones it closed.
@@ -208,6 +212,7 @@ export const Header = memo(function Header({ S, store, conn, stale, refresh, onO
   const running = useFeed(store, runningCount);
   const questsOut = useFeed(store, (s) => s.quests.length);
   const queued = S?.queued?.length ?? 0;
+  const unrated = (S as (CampState & { unrated?: Unrated }) | null)?.unrated;
   const rt = useRuntime(S, refresh);
   const gh = useGithub();
 
@@ -237,6 +242,11 @@ export const Header = memo(function Header({ S, store, conn, stale, refresh, onO
         {inbox.total > 0 && (
           <button className={cx("chip", inbox.waiting ? "needs" : "news")} type="button" title="Open the Inbox: everything waiting on you, and where you answer it" onClick={() => onOpenActivity?.("inbox")}>
             <Icon name="inbox" /> {inboxLabel(inbox)}
+          </button>
+        )}
+        {unrated && unrated.count > 0 && (
+          <button className="chip" type="button" title="Runs from the last two weeks with no thumbs up or down. Click to open the newest." onClick={() => onRate?.(unrated.latest)}>
+            {unrated.count} to rate
           </button>
         )}
         {S?.paused && (

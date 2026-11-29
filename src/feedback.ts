@@ -12,7 +12,7 @@
 
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { appendLine } from "./atomic.js";
-import { GENERAL, getProject, projectOf } from "./conversations.js";
+import { GENERAL, getProject, history, historyVersion, projectOf } from "./conversations.js";
 import { CREW } from "./crew.js";
 import { emit } from "./events.js";
 import { appendMemory } from "./memory.js";
@@ -95,4 +95,41 @@ export function feedbackBlock(agent: string, project: string | undefined): strin
     `Let this shape how you work now: do more of what earned a 👍, and don't repeat what earned a 👎.` +
     (lines.length ? `\n${lines.join("\n")}` : "") +
     (mine.some((f) => f.kept) ? `\n(Notes the user chose to keep are in your memory or the project's notes, above.)` : "");
+}
+
+// ---------- Still to rate ----------
+// The header's nudge: how many recent runs have no thumb yet, and the newest of them (to open).
+// A run counts when all of these are true:
+//   - it's on record as a turn of a conversation and has ended (the page shows thumbs under a
+//     finished run unless a scheduled job sent it, and a job leaves no turn on record);
+//   - it started in the last 14 days (the record keeps when a run started, not when it ended);
+//   - its conversation is still in your list (not removed);
+//   - it isn't a fork's copy of an earlier run (the run it was copied from is the one to rate);
+//   - there's no rating for it in camp/feedback.jsonl.
+// The page asks with every refresh, so the answer is kept until a run is recorded, a
+// conversation is filed or removed, a rating is given, or a minute has passed (the 14 days move).
+const UNRATED_DAYS = 14;
+const FORK_COPY = /-f[0-9a-f]{8}$/; // how forkConversation names the runs it copies (conversations.ts)
+export type Unrated = { count: number; latest?: { expedition: string; thread?: string } };
+let unratedCache: { key: string; value: Unrated } | null = null;
+export function unratedRuns(now = Date.now()): Unrated {
+  let ratings = "-";
+  try { const st = statSync(FEEDBACK_PATH); ratings = `${st.mtimeMs}:${st.size}`; } catch { /* nothing rated yet */ }
+  const key = `${process.cwd()}|${historyVersion()}|${ratings}|${Math.floor(now / 60_000)}`;
+  if (unratedCache?.key === key) return unratedCache.value;
+  const since = now - UNRATED_DAYS * 86_400_000;
+  const rated = new Set(allFeedback().map((f) => f.expedition));
+  const listed = new Set(history().conversations.map((c) => c.id));
+  let count = 0, newest = -Infinity;
+  let latest: Unrated["latest"];
+  for (const t of allTurns()) {
+    if (t.status === "running" || rated.has(t.expedition) || FORK_COPY.test(t.expedition) || !listed.has(t.thread)) continue;
+    const at = Date.parse(t.time);
+    if (!(at >= since)) continue;
+    count++;
+    if (at >= newest) { newest = at; latest = { expedition: t.expedition, thread: t.thread }; }
+  }
+  const value: Unrated = { count, ...(latest ? { latest } : {}) };
+  unratedCache = { key, value };
+  return value;
 }

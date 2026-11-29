@@ -24,3 +24,10 @@ extension/*.zip
 
 # A demo run's own state (its camp, token, sessions and forge), made when the demo is run.
 demo/.instance/
+
+# Skills the crew forge as they work (skills/<owner>/<name>/, and the ones waiting for your say in
+# skills/_pending/) are written from your own runs, so they stay local. The built-in skills are
+# already tracked and stay tracked; to add a new built-in one, `git add -f skills/<owner>/<name>`.
+skills/_pending/
+skills/*/*
+!skills/*/.gitkeep

@@ -74,6 +74,8 @@ export function handleEvent(store: FeedStore, e: CampEvent, opts: { replaying: b
   }
   // "changed" includes the queue: something started, finished, or was stopped.
   if (e.type === "expedition_end" || e.type === "job" || e.type === "changed") opts.refresh();
+  // A thumb, given in this tab or another: the header's count of runs to rate is one fewer.
+  if (e.type === "feedback" && !opts.replaying) opts.refresh();
   // The camp changed a note itself (a ticket it was writing is done): the Notes panel reads them again.
   if (e.type === "changed" && e.what === "notes") void loadNotes();
   // Outpost tickets changed (filed by the crew, or moved along as their work started or merged).

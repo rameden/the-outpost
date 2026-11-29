@@ -39,7 +39,7 @@
 import { execFile, execFileSync } from "node:child_process";
 import { existsSync, lstatSync, readdirSync, statSync } from "node:fs";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { isAbsolute, join } from "node:path";
 
 export const SANDBOX_EXEC = "/usr/bin/sandbox-exec";
 export type SandboxKind = "seatbelt" | "bwrap";
@@ -67,6 +67,8 @@ const q = (p: string) => `"${p.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`;
 const HOME = homedir();
 // Credentials no command needs for building or testing.
 const PRIVATE_HOME = [".ssh", ".aws", ".gnupg", ".kube", ".docker", ".netrc", ".npmrc", ".pypirc", ".git-credentials", ".claude", ".config/gh", ".config/gcloud", ".config/anthropic", "Library/Keychains",
+  // Linux's keyrings on disk (the macOS keychain's counterpart; see busSockets for the running one).
+  ".local/share/keyrings", ".local/share/kwalletd",
   // Your browsers' own folders: history (which holds mission control's link, key and all, and a
   // sandboxed command can reach localhost), cookies, and saved sign-ins. Test browsers that tools
   // download for themselves (Playwright, Puppeteer) keep their files elsewhere and are unaffected.
@@ -186,6 +188,27 @@ export function sandboxProfile(plan: SandboxPlan): string {
   ].filter(Boolean).join("\n");
 }
 
+// Linux: where the desktop's message bus and its keyring listen. A token kept in the system's
+// credential store (secrets.ts) is handed to any program that asks over that bus, and binding a
+// folder read-only doesn't stop a program connecting to a socket in it. So a sandboxed command
+// gets these covered over, as it gets the keychain's folder denied on macOS. (The bus also takes
+// requests to start programs, outside the sandbox.) An address that names no path is an abstract
+// socket, which --unshare-net has already cut off.
+export function busSockets(env: NodeJS.ProcessEnv = process.env, uid: number | null = process.getuid?.() ?? null): string[] {
+  const out = new Set<string>();
+  const runtimes = [env.XDG_RUNTIME_DIR, uid === null ? undefined : `/run/user/${uid}`].filter((r): r is string => !!r && isAbsolute(r));
+  for (const runtime of runtimes) { out.add(join(runtime, "bus")); out.add(join(runtime, "keyring")); }
+  for (const address of (env.DBUS_SESSION_BUS_ADDRESS ?? "").split(";")) {
+    if (!address.startsWith("unix:")) continue;
+    const path = address.slice(5).split(",").find((part) => part.startsWith("path="))?.slice(5);
+    if (!path) continue;
+    let plain = path;
+    try { plain = decodeURIComponent(path); } catch { /* as written */ }
+    if (isAbsolute(plain)) out.add(plain);
+  }
+  return [...out];
+}
+
 // Linux: everything read-only, then the writable folders (and /tmp) bound back writable, the
 // read-only ones inside them bound read-only again, and what mustn't be read covered over.
 // --unshare-net: no network but its own localhost. --die-with-parent: Stop ends it.
@@ -206,7 +229,7 @@ export function bwrapArgs(plan: SandboxPlan, command: string): string[] {
     if (statSync(p).isDirectory()) args.push("--tmpfs", p);
     else args.push("--ro-bind", "/dev/null", p);
   };
-  for (const p of [...PRIVATE_HOME.map((x) => join(HOME, x)), ...(plan.unreadable ?? [])]) hide(p);
+  for (const p of [...PRIVATE_HOME.map((x) => join(HOME, x)), ...(plan.unreadable ?? []), ...busSockets()]) hide(p);
   for (const root of plan.envRoots ?? plan.writable) for (const env of envFilesIn(root)) hide(env);
   return [...args, "/bin/sh", "-c", command];
 }

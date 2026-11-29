@@ -12,13 +12,15 @@
 //   npm run eval -- --compare other.json          compare with another baseline file
 //   npm run eval -- --write-baseline              then save this run as evals/baseline.json (commit it)
 //   npm run eval -- --compare-only <results.json> compare a saved run with the baseline, running nothing (no model, no key)
-// Results are printed and saved to evals/results/<time>.json (local, gitignored). See evals/README.md.
+// Results are printed and saved to evals/results/<time>.json (local, gitignored), with the commit they ran on. See evals/README.md.
+// A real run made into a case (camp/evals/, never in the repo) is played again with evals/replay.ts, not here.
 // This spends real usage (your subscription, or API tokens): each case is capped at $2 (EVAL_CASE_BUDGET).
 
 import { spawn, spawnSync } from "node:child_process";
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { isAbsolute, join, relative, resolve } from "node:path";
 import { CASES, LOOP, caseProblems, loopGaps, rehearsalProblems } from "./cases.ts";
+import { appCommit } from "../src/version.ts";
 import { RECHECK, baselineFrom, baselineProblems, compare, emptyBaseline, formatComparison, markdownComparison, needsRecheck, summarise, summaryOf, type Baseline, type Comparison } from "./compare.ts";
 
 const REPO = resolve(import.meta.dirname, "..");
@@ -177,7 +179,9 @@ console.log(`\n${passed}/${cases.length} passed${results.length > cases.length ?
 const dir = process.env.EVAL_RESULTS_DIR ? resolve(process.env.EVAL_RESULTS_DIR) : join(REPO, "evals/results");
 mkdirSync(dir, { recursive: true });
 const file = join(dir, `${at.replace(/[:.]/g, "-")}.json`);
-writeFileSync(file, JSON.stringify({ at, set, trials, passed, total: cases.length, cost: total, cases: summary, results }, null, 2));
+// (commit: the build of the app these results are for, with a mark when it had uncommitted edits,
+// so two saved runs can be put beside the change in the code between them.)
+writeFileSync(file, JSON.stringify({ at, commit: appCommit() ?? null, set, trials, passed, total: cases.length, cost: total, cases: summary, results }, null, 2));
 console.log(`Saved ${shown(file)}`);
 
 // A failed case shows as a failed run (in CI too), unless there is a baseline to compare with:

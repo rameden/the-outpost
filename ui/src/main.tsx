@@ -7,11 +7,14 @@ import { SignIn } from "./components/SignIn.tsx";
 import { App } from "./App.tsx";
 import { PageBoundary } from "./components/ErrorBoundary.tsx";
 import { createFeedStore } from "./feed/store.ts";
+import { installErrorReporting } from "./report-error.ts";
 import "./styles.css";
 
 // Your saved light/dark choice and palette, before anything is drawn; and from then on, whatever
 // another tab changes (Settings in another window, or the tour's own switches).
 startThemes();
+// Errors nothing catches reach the camp too, not only this browser's console.
+installErrorReporting();
 // The notification chime can only sound after a click, so it's set up on the first one.
 readyChimeOnFirstGesture();
 
