@@ -29,14 +29,15 @@
     "serverPrefixes": ["routes-"]
   },
   "rewriteStringsIn": ["src/memory.ts", "src/secrets.ts", "tests/pack-words.test.ts", "scripts/route-inventory.ts"],
-  "reviewedMetaUses": ["src/version.ts"],
+  "reviewedMetaUses": ["src/version.ts", "tests/ui-files.test.ts"],
   "textEdits": [
+    {"file":"tests/ui-files.test.ts","find":"new URL(`../ui/src/styles/${file}`","replace":"new URL(`../../../ui/src/styles/${file}`"},
     {"file":"package.json","find":"tsx --test --test-reporter=spec tests/*.test.ts &&","replace":"tsx --test --test-reporter=spec \\\"src/**/*.test.ts\\\" \\\"tests/**/*.test.ts\\\" &&"},
     {"file":"scripts/route-inventory.ts","optional":true,"find":"read(\"ui-files.ts\")","replace":"read(\"services/outposts/ui-files.service.ts\")"},
     {"file":"scripts/route-inventory.ts","optional":true,"find":"from \"\\.\\/([\\w-]+)\\.js\";","replace":"from \"\\.\\/([\\w./-]+)\\.js\";"}
   ],
   "lineEdits": [
     {"file":"CLAUDE.md","startsWith":"- `src/` —","line":"- `src/` — Node/TS backend, in role folders. The entry points stay at the top: `server.ts` is the mission-control HTTP/SSE server (big: grep it, don't read it whole), `camp.ts` the terminal, `headless.ts` and `watch.ts`. `config/` is what's fixed (`outpost.ts` names the outpost the server runs in: its working folder. Mae is this checkout, others live in `~/Outposts`, made and started by `scripts/outpost.ts`). `services/<area>/<name>.service.ts` is the logic, by area: `run/` (`quartermaster` plans and dispatches; `agent` runs a crew member; `oplog` journals side-effecting tool calls so a resumed task never repeats them), `crew/`, `memory/` (`memory`, `memfit`, `recall`), `skills/`, `routing/` (Auto model selection: `routing` is the pure decisions, `autoroute` the registry, health and log), `jobs/` (`scheduler`, `jobs`), `reports/`, `projects/`, `integrations/` and `outposts/` (`hub` is the star chart with `scripts/launch.ts`, one page that lists the outposts and starts the one you pick; its page is `ui/hub.html` and `ui/src/hub/`). `stores/<name>.store.ts` are the files kept on disk; `providers/<name>.provider.ts` are the models (`claude-code` is the Claude Code subscription path, `providers` the other model providers); `tools/<name>.tool.ts` are the agent tools (`tools` holds most of them); `shared/` is the backend code the UI may import (`commands.ts` is the one registry of /commands: the terminal's, the page's / menu and ⌘K palette); `utils/` is helpers that know nothing about Outpost. No index files: import a module by its own path."},
-    {"file":"CLAUDE.md","startsWith":"- `tests/` —","line":"- `tests/` — node `--test` backend tests. A test of one module sits beside it in `src/` as `<module>.test.ts` (`src/services/memory/recall.service.test.ts`); `tests/integration/` holds tests that cross modules, `tests/server/` the ones that start the server, `tests/helpers/` and `tests/fixtures/` what they share. UI tests sit beside components as `*.test.tsx` (vitest)."}
+    {"file":"CLAUDE.md","startsWith":"- `tests/` —","line":"- `tests/` — node `--test` backend tests. A test of one module sits beside it in `src/` as `<module>.test.ts` (`src/services/memory/recall.service.test.ts`); `tests/integration/` holds tests that cross modules, `tests/server/` the ones that start the server, `tests/helpers/` and `tests/fixtures/` what they share. UI tests sit beside components as `*.test.tsx` (vitest); what several of them share sits beside them as `<name>.fixtures.ts`."}
   ]
 }
