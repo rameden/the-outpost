@@ -14,6 +14,15 @@ beforeEach(() => { forgetModelLists(); vi.stubGlobal("fetch", vi.fn(async () => 
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 const S = { runtime: "claude-code", providers: [{ id: "groq", connected: true }, { id: "gemini", connected: true }] } as unknown as CampState;
 
+// The list in the menu, once the models have arrived.
+async function list() {
+  const search = screen.getByRole("combobox", { name: "Model" }) as HTMLInputElement;
+  await waitFor(() => expect(search.disabled).toBe(false));
+  const box = screen.getByRole("listbox", { name: "Model" });
+  const option = (name: string | RegExp) => within(box).getByRole("option", { name });
+  return { search, box, option };
+}
+
 test("it starts on the default model; pick one and it's named; go back and it says so", async () => {
   const onPick = vi.fn();
   const { rerender } = render(<ChatModel S={S} picked={undefined} onPick={onPick} />);
@@ -22,12 +31,12 @@ test("it starts on the default model; pick one and it's named; go back and it sa
   expect(label().className).toBe("work-btn");
   fireEvent.click(label());
   const menu = screen.getByRole("dialog", { name: "Model for this conversation" });
-  const pick = within(menu).getByLabelText("Model") as HTMLSelectElement;
-  await waitFor(() => expect(pick.disabled).toBe(false));
-  expect(pick.querySelector("option")!.textContent).toBe("Default model (Claude Sonnet; a crew member's own if you @ one)");
-  expect([...pick.querySelectorAll("optgroup")].map((g) => g.label)).toEqual(["Auto", "Groq", "Gemini"]);
+  const { box, option } = await list();
+  expect(within(box).getAllByRole("option")[0].textContent).toBe("Default model (Claude Sonnet; a crew member's own if you @ one)");
+  const groups = within(box).getAllByRole("group");
+  expect(["Choices", "Auto", "Claude", "Groq", "Gemini"].map((name) => groups.indexOf(within(box).getByRole("group", { name })))).toEqual([0, 1, 2, 3, 4]);
   expect(within(menu).getByText(/With no @, your message goes straight to this model: a plain chat, no crew\./)).toBeTruthy();
-  fireEvent.change(pick, { target: { value: "groq:llama-fast" } });
+  fireEvent.click(option(/^Llama Fast/));
   expect(onPick).toHaveBeenLastCalledWith("groq:llama-fast");
   expect(screen.queryByRole("dialog")).toBeNull(); // picked: the list closes
 
@@ -44,9 +53,12 @@ test("in a conversation that already has one it shows that; another pick, or bac
   await waitFor(() => expect(label().getAttribute("aria-label")).toBe("Model for this conversation: Gemini · Gemini Flash"));
   expect(label().title).not.toMatch(/from this message on/); // it's what the conversation already runs on
   fireEvent.click(label());
-  const pick = screen.getByLabelText("Model") as HTMLSelectElement;
-  await waitFor(() => expect(pick.value).toBe("gemini:gemini-flash"));
-  fireEvent.change(pick, { target: { value: "" } });
+  const { search, box } = await list();
+  const chosen = within(box).getByRole("option", { selected: true });
+  expect(chosen.textContent).toMatch(/^Gemini Flash/);
+  expect(search.getAttribute("aria-activedescendant")).toBe(chosen.id); // it opens on what's chosen
+  fireEvent.keyDown(search, { key: "Home", ctrlKey: true }); // up to the default, and Enter
+  fireEvent.keyDown(search, { key: "Enter" });
   expect(onPick).toHaveBeenLastCalledWith(null);
   rerender(<ChatModel S={S} picked={null} standing="gemini:gemini-flash" onPick={onPick} />);
   expect(label().getAttribute("aria-label")).toBe("Model for this conversation: Default model");
@@ -64,12 +76,11 @@ test("Auto is offered first, Balanced recommended; picked, it's named as Auto wi
   const { rerender } = render(<ChatModel S={S} picked={undefined} onPick={onPick} />);
   const label = () => screen.getByRole("button", { name: /^Model for this conversation:/ });
   fireEvent.click(label());
-  const pick = screen.getByLabelText("Model") as HTMLSelectElement;
-  await waitFor(() => expect(pick.disabled).toBe(false));
-  const auto = [...pick.querySelectorAll("optgroup")].find((g) => g.label === "Auto")!;
-  expect([...auto.querySelectorAll("option")].map((o) => [o.value, o.textContent])).toEqual([
-    ["auto:balanced", "Auto · Balanced (recommended)"], ["auto:economy", "Auto · Economy"], ["auto:quality", "Auto · Quality"]]);
-  fireEvent.change(pick, { target: { value: "auto:economy" } });
+  const { box, option } = await list();
+  const auto = within(box).getByRole("group", { name: "Auto" });
+  expect(within(auto).getAllByRole("option").map((o) => o.querySelector(".model-select-name")!.textContent)).toEqual([
+    "Auto · Balanced (recommended)", "Auto · Economy", "Auto · Quality"]);
+  fireEvent.click(option(/^Auto · Economy/));
   expect(onPick).toHaveBeenLastCalledWith("auto:economy");
   rerender(<ChatModel S={S} picked={undefined} standing="auto:economy" onPick={onPick} />);
   expect(label().getAttribute("aria-label")).toBe("Model for this conversation: Auto · Economy");

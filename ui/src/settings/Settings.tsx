@@ -6,7 +6,8 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { api, errorText, storeGet, storeSet } from "../api.ts";
 import { About } from "../components/AgentDrawer.tsx";
-import { AUTO_CHOICES, useModelList } from "../components/ModelPicker.tsx";
+import { useModelList } from "../components/ModelPicker.tsx";
+import { ModelSelect } from "../components/ModelSelect.tsx";
 import { Connectors } from "../panels/Records.tsx";
 import { MemoryPage } from "./MemoryPage.tsx";
 import { AutomaticPage } from "./DrivePage.tsx";
@@ -19,7 +20,7 @@ import { showCost } from "../prefs.ts";
 import { outpostName } from "../outpost.ts";
 import { PALETTES, choosePack, modeNow, paletteNow, seasonChoice, seasonNow, setMode, setPalette, setSeason, type Mode, type PaletteId, type SeasonChoice } from "../themes.ts";
 import { SEASONS, seasonById } from "../seasons.ts";
-import { autoName, cClass, cx, isAuto, leadName, money, nameNow, plural } from "../format.ts";
+import { cClass, cx, isAuto, leadName, money, nameNow, plural } from "../format.ts";
 import { w, a as an } from "../words.ts";
 import type { AgentDetail, CampState, Character, Link } from "../types.ts";
 import { Icon, type IconName } from "../components/bits.tsx";
@@ -383,12 +384,7 @@ function ModelForm({ c, runtime, refresh }: { c: Character; runtime: string; ref
   return (
     <form onSubmit={save}>
       <Row label="Model" help={isAuto(model) ? "Auto picks the model and effort for each task, and says which it used and why." : m?.price ? `Per million tokens: ${m.price} (input / output).` : loadError || undefined}>
-        <select aria-label="Model" value={list ? model : ""} disabled={!list} onChange={(ev) => setModel(ev.target.value)}>
-          {!list && <option value="">Loading models…</option>}
-          {list && !isAuto(c.model) && !list.models.some((x) => x.id === c.model) && <option value={c.model}>{c.model}</option>}
-          {list && AUTO_CHOICES.map((a) => <option key={a.id} value={a.id}>{autoName(a.id)}{a.id === "auto:balanced" ? " (recommended)" : ""}</option>)}
-          {list?.models.map((x) => <option key={x.id} value={x.id}>{x.name}{x.id === c.defaultModel ? " (default)" : ""}</option>)}
-        </select>
+        <ModelSelect label="Model" value={model} models={list?.models} auto defaultModel={c.defaultModel} onChange={setModel} />
       </Row>
       <Row label="Reasoning effort" help={list && !efforts.length ? "This model doesn't take an effort setting." : "Higher thinks longer and costs more."}>
         <select aria-label="Effort" value={chosenEffort} disabled={!efforts.length} onChange={(ev) => setEffort(ev.target.value)}>

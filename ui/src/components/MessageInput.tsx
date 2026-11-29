@@ -13,6 +13,7 @@
 // (Enter itself belongs to whoever owns the box: see enterInCode.)
 
 import { useEffect, useImperativeHandle, useLayoutEffect, useRef, type ClipboardEvent, type KeyboardEvent, type Ref } from "react";
+import { whichOf } from "../shortcuts.ts";
 import { backspace, belowBlock, codeLine, forwardDelete, highlight, insideFence, link, newline, tidyPaste, wrap, type Edit } from "../compose.ts";
 
 export type MessageInputHandle = {
@@ -236,11 +237,13 @@ export function MessageInput({ value, onChange, onKeyDown, onPaste, onClick, pla
   function keyDown(ev: KeyboardEvent<HTMLElement>) {
     const mod = onMac ? ev.metaKey && !ev.ctrlKey : ev.ctrlKey && !ev.metaKey;
     if (mod && !ev.altKey) {
-      const k = ev.key.toLowerCase(), [a, b] = selection(), t = text();
-      const edit = k === "z" ? () => step(ev.shiftKey ? 1 : -1) : k === "y" && !onMac ? () => step(1)
-        : k === "b" && !ev.shiftKey ? () => apply(wrap(t, a, b, "**")) : k === "i" && !ev.shiftKey ? () => apply(wrap(t, a, b, "*"))
-        : k === "e" && !ev.shiftKey ? () => apply(wrap(t, a, b, "`")) : k === "x" && ev.shiftKey ? () => apply(wrap(t, a, b, "~~"))
-        : k === "k" && !ev.shiftKey ? () => apply(link(t, a, b)) : null;
+      // The keys are the shortcut list's (shortcuts.ts), so the shortcut sheet says what they do.
+      const [a, b] = selection(), t = text();
+      const edits: Record<string, () => void> = {
+        undo: () => step(-1), redo: () => step(1), bold: () => apply(wrap(t, a, b, "**")), italic: () => apply(wrap(t, a, b, "*")),
+        code: () => apply(wrap(t, a, b, "`")), strike: () => apply(wrap(t, a, b, "~~")), link: () => apply(link(t, a, b)),
+      };
+      const edit = edits[whichOf(Object.keys(edits), ev, onMac) ?? ""];
       if (edit) { ev.preventDefault(); return edit(); }
     }
     onKeyDown?.(ev);

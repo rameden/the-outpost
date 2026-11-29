@@ -111,15 +111,15 @@ test("the hidden tab shows the last line of the terminal you last had open, and 
     expect(screen.getByRole("button", { name: "Show terminal" }).title).toMatch(/^Last line: nothing to commit/);
 
     sessions[0] = { ...sessions[0], last: "3 files changed", exited: 0 };
-    await vi.advanceTimersByTimeAsync(2000);
+    await vi.advanceTimersByTimeAsync(15000);
     await vi.waitFor(() => expect(container.querySelector(".rail-peek")?.textContent).toBe("3 files changed (ended)"));
 
     sessions = sessions.slice(1); // that one was closed: the newest one left stands in
-    await vi.advanceTimersByTimeAsync(2000);
+    await vi.advanceTimersByTimeAsync(15000);
     await vi.waitFor(() => expect(container.querySelector(".rail-peek")?.textContent).toBe("VITE ready in 180 ms"));
 
     sessions = [];
-    await vi.advanceTimersByTimeAsync(2000);
+    await vi.advanceTimersByTimeAsync(15000);
     await vi.waitFor(() => expect(container.querySelector(".rail-peek")).toBeNull());
     expect(screen.getByRole("button", { name: "Show terminal" }).textContent).toBe("Terminal");
   } finally { vi.useRealTimers(); }

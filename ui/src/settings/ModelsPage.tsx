@@ -9,7 +9,8 @@
 import { useEffect, useState } from "react";
 import { api, errorText } from "../api.ts";
 import { say } from "../bus.ts";
-import { AUTO_CHOICES, ModelOptions, forgetModelLists, useModelList } from "../components/ModelPicker.tsx";
+import { AUTO_CHOICES, forgetModelLists, useModelList } from "../components/ModelPicker.tsx";
+import { ModelSelect } from "../components/ModelSelect.tsx";
 import { ask } from "../components/Confirm.tsx";
 import { autoName, money } from "../format.ts";
 import type { CampState, ModelList, ProviderState } from "../types.ts";
@@ -202,14 +203,10 @@ export function ModelsPage({ S, refresh }: { S: CampState; refresh: () => void }
 
       <h4 className="set-sub">Small jobs</h4>
       <p className="set-note">Naming a conversation, tidying a memory, and suggesting what to keep after a run are done by one small model. They're short and simple, so a free model usually does.</p>
-      <label className="field prov-small">Model for small jobs
-        <select value={small} disabled={!list} aria-label="Model for small jobs" onChange={(ev) => setSmall(ev.target.value)}>
-          <option value="">Claude Haiku (the default)</option>
-          <option value="auto">Auto (the cheapest model that's up to it)</option>
-          {list && small && small !== "auto" && !list.models.some((m) => m.id === small) && <option value={small}>{small} (not available right now)</option>}
-          {list && <ModelOptions models={list.models} />}
-        </select>
-      </label>
+      <div className="field prov-small">Model for small jobs
+        <ModelSelect label="Model for small jobs" value={small} models={list?.models} onChange={(v) => void setSmall(v)}
+          extras={[{ value: "", label: "Claude Haiku (the default)" }, { value: "auto", label: "Auto (the cheapest model that's up to it)" }]} />
+      </div>
       {small === "auto" && <p className="set-note">Auto sends each small job to the cheapest model that's connected and up to it (a free one, if you've connected one), and to the next best when that one fails or is rate limited. It chooses among Claude Haiku and other providers' models, never a large one.</p>}
       {(error || listError) && <div className="form-error" role="alert">{error || listError}</div>}
 

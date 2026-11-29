@@ -61,6 +61,8 @@ import type { FeedStore } from "./feed/store.ts";
 import type { Character, Link, Note } from "./types.ts";
 import { ask, ConfirmHost } from "./components/Confirm.tsx";
 import { useKonami } from "./egg/konami.ts";
+import { ShortcutSheet } from "./components/ShortcutSheet.tsx";
+import { matches } from "./shortcuts.ts";
 
 // The big pieces that not every visit opens load when they're first opened, each its own script:
 // the terminal (xterm.js is a quarter of the page's code), Orbit, Settings, and the game. Until
@@ -86,6 +88,7 @@ function Decorations() {
 const COMMAND_ICONS: Record<string, IconName> = {
   new: "plus", next: "check", today: "hub", orbit: "orbit", trail: "trail", constellation: "constellation", tickets: "flag", ticket: "flag",
   settings: "gear", memory: "layers", wiki: "book", focus: "focus", files: "panelRight", terminal: "terminal", history: "list", notes: "note", note: "note", layout: "layout",
+  shortcuts: "list",
 };
 // The pages you can go to from the palette, as the history sidebar names them.
 const PAGES: [string, IconName, View][] = [
@@ -101,6 +104,7 @@ export function App({ store }: { store: FeedStore }) {
   const [view, setViewState] = useState<View>(() => parseView(storeGet("camp-view")));
   // The camp's records (memories, the wiki, the quest log…) come along while something that shows them is open.
   const [palette, setPalette] = useState<{ start: string } | null>(null); // the command palette (below)
+  const [keysOpen, setKeysOpen] = useState(false); // the shortcut sheet (?)
   const [jiraKey, setJiraKey] = useState<string | null>(null); // a Jira ticket picked in the palette, for the Tickets page to open
   const { S, refresh, patch, stale } = useCampState(!!settings || !!palette || view.kind === "memory" || view.kind === "activity");
   const conn = useCampEvents(store, refresh);
@@ -217,7 +221,7 @@ export function App({ store }: { store: FeedStore }) {
   const [terminal, setTerminal] = useState(() => storeGet("camp-term-open") === "1");
   const toggleTerminal = useCallback(() => setTerminal((on) => { storeSet("camp-term-open", on ? "0" : "1"); return !on; }), []);
   useEffect(() => {
-    const onKey = (ev: KeyboardEvent) => { if (ev.ctrlKey && !ev.metaKey && !ev.altKey && ev.code === "Backquote") { ev.preventDefault(); toggleTerminal(); } };
+    const onKey = (ev: KeyboardEvent) => { if (matches("terminal", ev)) { ev.preventDefault(); toggleTerminal(); } };
     addEventListener("keydown", onKey, true);
     return () => removeEventListener("keydown", onKey, true);
   }, [toggleTerminal]);
@@ -239,7 +243,7 @@ export function App({ store }: { store: FeedStore }) {
   const toggleFiles = useCallback(() => setFiles((on) => { storeSet("camp-files-open-pane", on ? "0" : "1"); return !on; }), []);
   useEffect(() => {
     if (!hasFiles) return;
-    const onKey = (ev: KeyboardEvent) => { if (ev.ctrlKey && ev.shiftKey && !ev.metaKey && !ev.altKey && ev.code === "KeyE") { ev.preventDefault(); toggleFiles(); } };
+    const onKey = (ev: KeyboardEvent) => { if (matches("files", ev)) { ev.preventDefault(); toggleFiles(); } };
     addEventListener("keydown", onKey, true);
     return () => removeEventListener("keydown", onKey, true);
   }, [hasFiles, toggleFiles]);
@@ -423,6 +427,7 @@ export function App({ store }: { store: FeedStore }) {
   const notesZone = () => { tell(store, "Notes has no zone in your layout yet: pick one for it here."); setLayoutEditor({}); };
   const commands: Handlers<"ui"> = {
     help: () => setPalette({ start: "/" }),
+    shortcuts: () => setKeysOpen(true),
     today: () => goHome(),
     orbit: (arg) => { setTrail(false); setMapFull(false); setOrbit(arg.trim().toLowerCase() === "demo" ? "demo" : "live"); },
     trail: (arg) => { setOrbit(false); setMapFull(false); setTrailPick(arg.trim() || undefined); setTrail(true); },
@@ -471,12 +476,10 @@ export function App({ store }: { store: FeedStore }) {
   }), []);
   useEffect(() => {
     const onKey = (ev: KeyboardEvent) => {
-      const mac = /Mac|iPhone|iPad/.test(navigator.platform ?? "");
-      const mod = mac ? ev.metaKey && !ev.ctrlKey : ev.ctrlKey && !ev.metaKey;
-      // ⌘K or ⌘P (Ctrl+K, Ctrl+P). Ctrl+K in the terminal pane is the shell's (cut to the end of the line).
-      const inShell = !mac && ev.target instanceof Element && !!ev.target.closest(".xterm");
-      if (mod && !ev.shiftKey && !ev.altKey && (ev.code === "KeyP" || (ev.code === "KeyK" && !inShell))) { ev.preventDefault(); setPalette((p) => (p ? null : { start: "" })); }
-      else if (ev.ctrlKey && ev.shiftKey && !ev.metaKey && !ev.altKey && ev.code === "KeyA") { ev.preventDefault(); act.current.command("next"); }
+      // The keys are the shortcut list's (shortcuts.ts), which the shortcut sheet shows.
+      if (matches("palette", ev)) { ev.preventDefault(); setPalette((p) => (p ? null : { start: "" })); }
+      else if (matches("next", ev)) { ev.preventDefault(); act.current.command("next"); }
+      else if (matches("shortcuts", ev) && !document.querySelector(".dialog, .popover")) { ev.preventDefault(); setKeysOpen(true); }
     };
     addEventListener("keydown", onKey, true);
     return () => removeEventListener("keydown", onKey, true);
@@ -778,6 +781,7 @@ export function App({ store }: { store: FeedStore }) {
           <Palette items={paletteItems} roots={fileRoots} start={palette.start} jira={!!S?.jira?.connected} onOpenJira={(k) => { setSettings(null); setView({ kind: "tickets" }); setJiraKey(k); }} onOpenFile={openFile} onClose={closePalette} />
         </OverlayBoundary>
       )}</Presence>
+      {keysOpen && <ShortcutSheet onClose={() => setKeysOpen(false)} />}
       <Presence>{opened && (
         <OverlayBoundary key={`${opened.root.link}|${opened.rel}`} name="This file" onClose={closeOpened}>
           <FileViewer root={opened.root} rel={opened.rel} line={opened.line} onClose={closeOpened} onMention={(p) => { onMention(p); setOpened(null); }} />

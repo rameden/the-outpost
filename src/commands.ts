@@ -91,6 +91,7 @@ export const COMMAND_REGISTRY = [
   { name: "budget", args: "[dollars | off]", description: "Stop each {expedition} once it has spent this much (all agents together)", category: "Models & spend", surfaces: ["cli"], busy: "dispatch" },
 
   // ---- Info
+  { name: "shortcuts", description: "Keyboard shortcuts", category: "Info", surfaces: ["ui"], busy: "dispatch" },
   { name: "help", description: "This list", category: "Info", surfaces: ["cli", "ui", "gateway"], busy: "dispatch", per: { ui: { description: "Every command, in the palette" } } },
   { name: "exit", aliases: ["quit"], description: "{Close}", category: "Info", surfaces: ["cli"], busy: "dispatch" },
 ] as const satisfies readonly CommandDef[];

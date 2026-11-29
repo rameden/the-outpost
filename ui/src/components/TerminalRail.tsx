@@ -5,10 +5,11 @@ import { api, storeGet } from "../api.ts";
 import { Icon } from "./bits.tsx";
 import type { TerminalInfo } from "../types.ts";
 
-// While the pane is hidden: the last line your last terminal printed, checked every couple of
-// seconds (and when you come back to the page). Null when there's no terminal to show.
-const PEEK_EVERY = 2000;
-function useLastLine(): { line: string; ended: boolean } | null {
+// The last line your last terminal printed: checked every 2 seconds while the terminal is open,
+// every 15 while it's hidden (and when you come back to the page). Null when there's no terminal to show.
+export const PEEK_OPEN = 2000;
+export const PEEK_CLOSED = 15000;
+function useLastLine(open: boolean): { line: string; ended: boolean } | null {
   const [peek, setPeek] = useState<{ line: string; ended: boolean } | null>(null);
   useEffect(() => {
     let live = true;
@@ -22,18 +23,19 @@ function useLastLine(): { line: string; ended: boolean } | null {
       } catch { /* the camp is restarting: keep what's shown */ }
     };
     void check();
-    const timer = setInterval(check, PEEK_EVERY);
+    const timer = setInterval(check, open ? PEEK_OPEN : PEEK_CLOSED);
     const back = () => { void check(); };
     document.addEventListener("visibilitychange", back);
     return () => { live = false; clearInterval(timer); document.removeEventListener("visibilitychange", back); };
-  }, []);
+  }, [open]);
   return peek;
 }
 
 // The slim tab the terminal leaves behind while it's hidden; your shells keep running meanwhile.
 // Along the bottom (or top) it also shows the last line your last terminal printed.
-export function TerminalRail({ onShow }: { onShow: () => void }) {
-  const peek = useLastLine();
+// open: the terminal is showing too (the rail checks more often then).
+export function TerminalRail({ onShow, open = false }: { onShow: () => void; open?: boolean }) {
+  const peek = useLastLine(open);
   const line = peek?.line ? (peek.ended ? `${peek.line} (ended)` : peek.line) : "";
   return (
     <button type="button" className="zone-rail" aria-label="Show terminal" onClick={onShow}
