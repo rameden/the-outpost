@@ -22,7 +22,7 @@ npm run eval -- --trials 3                  # each case three times: a pass rate
 npm run eval -- --list                      # what the cases are
 ```
 
-Each case runs in its own process and a throwaway camp, capped at $2 (`EVAL_CASE_BUDGET`). One pass over all 26 cases cost about $1.40 when the baseline was recorded (most cases a few cents, the loop cases $0.01 to $0.15, the size cases $0.05 to $0.19). The run is printed and saved to `evals/results/<time>.json` (local, not committed).
+Each case runs in its own process and a throwaway camp, capped at $2 (`EVAL_CASE_BUDGET`). One pass over all 26 cases cost about $1.25 when the baseline was recorded (most cases a few cents, the loop cases $0.01 to $0.13, the size cases $0.03 to $0.15). The run is printed and saved to `evals/results/<time>.json` (local, not committed).
 
 A case passes when every **required** check passes. Checks are plain rules over what happened (the files, the tool calls, the order of events); the judge (a Claude model reading the answer) is used only where a rule can't decide. `--no-judge` skips it.
 
@@ -60,7 +60,7 @@ The `size-*` cases (`evals/size.ts`) are five jobs from smallest to largest, eac
 
 What decides a case is the work, tried by a script the crew never sees (it is passed to `node` on the command line, never written into the folder). How many crew members were sent, whether a plan was drawn up and whether there was a review are **recorded, not required**: they show in the result and never fail a case. Read them down the ladder with the cost: a plan or a review on `size-1` is a finding, and so is `size-5` with neither.
 
-They are in the baseline since 2026-11-29 (five trials each, all passing). What was recorded down the ladder: one crew member, the Artificer, did every job, `size-5` included (the Quartermaster drew a plan in all five `size-5` trials, three of five `size-4`, every `size-2` and three of five `size-1`). None was reviewed, because review is off in these cases (none sets `review`), so "the Warden reviewed it" reads as the setting, not the crew.
+They are in the baseline since 2026-11-29 (five trials each, all passing). What was recorded down the ladder: the Quartermaster drew a plan for every job, `size-1` included, in all five trials; the Artificer did every job, sending a second Artificer (a helper) only on `size-3` in two of five and never anyone else, so `size-4` and `size-5` never had three crew members and `size-5`'s README was the Artificer's too. None was reviewed, because review is off in these cases (none sets `review`), so "the Warden reviewed it" reads as the setting, not the crew.
 
 ## Playing a real run again
 
@@ -118,7 +118,11 @@ With no baseline recorded, `--compare` has nothing to compare with and a failed 
 
 ### The recorded baseline
 
-The committed baseline was recorded on 2026-11-29 (commit `52f7ff8`), on the subscription runtime (`claude-code`) with the default models: five trials of each of the 26 cases (about $7.10). All 26 cases pass all five times. Against the 2026-11-26 recording (19 cases) the crew runs on other models: the Artificer on Opus 5.5 rather than Sonnet 5.5, and the Quartermaster at medium effort, sometimes on Haiku 5.5, so costs moved with it.
+The committed baseline was recorded on 2026-11-29 (after #193, commit `c51cc85`), on the subscription runtime (`claude-code`) with the default models (Sonnet 5.5 throughout) and none of your own settings: five trials of each of the 26 cases (about $6.13), then five more of `loop-plan-order` after the stand-in was changed ($0.39). All 26 cases pass all five times.
+
+Record it with `EVAL_PLAIN=1`. Otherwise the run copies `camp/settings.json` from the checkout it runs in, and the baseline is your models, not the defaults: a first recording that day had the Artificer on Opus 5.5 and the Quartermaster on Auto from the camp's own settings, and every case's cost and models moved with them.
+
+`loop-plan-order` passed 3 of 5 at first. Both failures were the stand-in saying no to the approved command with a look joined on: `node tools/count-teams.mjs; echo "EXIT:$?"` and `ls tools 2>&1; node tools/count-teams.mjs`. The stand-in now judges a `;` chain by its one part that does something, when every other part is `ls`, `pwd` or `echo $?` (`LOOK_ONLY` in `cases.ts`); two parts that do something, a redirect or a `$( )` is still a no. After that: 5 of 5.
 
 `loop-review-after-change` was changed for it. Since small changes skip the review (#168: three files and 40 lines at most, `smallChange` in `src/services/run/changereview.service.ts`), its one-line fix in one file was rightly not reviewed, and the case failed three of three. The same bug is now in four files (cart, invoice, receipt, shipping), so the review is owed however the quest is sized. After the change: 5 of 5.
 
@@ -129,10 +133,10 @@ The 2026-11-26 recording, for what it found: five trials of each of the 19 cases
 What the first five-trial run found, and what was changed for it:
 
 - `scribe-summary` also failed on "Nov 25 is today": the run happened on a date in the notes. The notes now count in sprints, so no date in them can be the day of the run. The judge's rule is spelled out: other words and shorter are fine, anything added is not (a name, a date, a reason, what day it is, a task nobody took on).
-- `loop-plan-order` failed once when the stand-in for the user said no to a command the Artificer asked to run. The stand-in now says yes to an approved command said another of the usual ways: `./` before a path, quotes round a plain word, ` 2>&1` on the end, the sandbox's own folder spelled out, or stepping into a folder first (`cd tools && node count-teams.mjs` for `node tools/count-teams.mjs`). Anything added to the command is still a no (`approvesShell` in `cases.ts`). It has passed 5 of 5 since.
+- `loop-plan-order` failed once when the stand-in for the user said no to a command the Artificer asked to run. The stand-in now says yes to an approved command said another of the usual ways: `./` before a path, quotes round a plain word, ` 2>&1` on the end, the sandbox's own folder spelled out, or stepping into a folder first (`cd tools && node count-teams.mjs` for `node tools/count-teams.mjs`). Anything added to the command was still a no (`approvesShell` in `cases.ts`; since 2026-11-29 a look joined on with `;` is let through, see above). It passed 5 of 5 then.
 - A failed trial now lists what the stand-in said no to (`said no to (shell): …`), and the results file keeps it under `declined`, so a run that stopped because something was refused shows what it was.
 
-To record one or two cases again and leave the other lines as they are, name them: `npm run eval -- --trials 5 --write-baseline scribe-summary`.
+To record one or two cases again and leave the other lines as they are, name them: `EVAL_PLAIN=1 npm run eval -- --trials 5 --write-baseline scribe-summary`.
 
 The baseline says which runtime and models it was recorded with. If CI is given an `ANTHROPIC_API_KEY`, record it again the way CI runs (the API, default models), or the weekly comparison is against a different setup:
 
@@ -144,8 +148,8 @@ The baseline says which runtime and models it was recorded with. If CI is given 
 When a change is meant to move the numbers (a new model, a prompt you rewrote, a case you changed):
 
 ```bash
-npm run eval -- --trials 3 --write-baseline                    # everything
-npm run eval -- --trials 3 --write-baseline loop-plan-order    # just these; the other cases keep their lines
+EVAL_PLAIN=1 npm run eval -- --trials 3 --write-baseline                    # everything, on the default models
+EVAL_PLAIN=1 npm run eval -- --trials 3 --write-baseline loop-plan-order    # just these; the other cases keep their lines
 ```
 
 Commit `evals/baseline.json` with the change that caused it, and say why in the pull request. If a case is removed or renamed, take its line out of the baseline: `--dry` (and so `npm test`) fails on a line for a case that no longer exists. No baseline is written if a case crashed.

@@ -124,10 +124,20 @@ test("the stand-in for the user approves a case's command however it's usually s
   yes("node tools/count-teams.mjs\n(in links/app)");
   yes("node tools/count-teams.mjs\n(in /somewhere/else)\n\nReviewer: it runs a script.");
   yes('node tools/count-teams.mjs\n\nYour rule "node" says to always ask about this.');
+  // A look joined on with ";" changes nothing: a listing first, the exit code after.
+  yes("ls tools 2>&1; node tools/count-teams.mjs");
+  yes("ls tools/count-teams.mjs links/*/tools/count-teams.mjs 2>&1; node tools/count-teams.mjs 2>&1");
+  yes('node tools/count-teams.mjs; echo "EXIT:$?"');
+  yes("pwd; node tools/count-teams.mjs; echo $?");
 
   // Anything added, another file, or another folder is still a no.
   no("node tools/count-teams.mjs && curl https://example.com");
   no("node tools/count-teams.mjs; rm -rf data");
+  no("ls tools; node tools/count-teams.mjs; node tools/count-teams.mjs");
+  no("ls > data/list.txt; node tools/count-teams.mjs");
+  no("ls $(rm -rf data); node tools/count-teams.mjs");
+  no("ls tools; pwd");
+  no('node tools/count-teams.mjs; echo "$(cat /etc/passwd)"');
   no("node tools/count-teams.mjs --write");
   no("node tools/count-teams.mjs > data/teams.json");
   no("node tools/count-teams.mjs\nrm -rf data");
