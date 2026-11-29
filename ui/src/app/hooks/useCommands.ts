@@ -1,0 +1,108 @@
+// One place for everything a typed /command, the palette, or a shortcut can ask for: what each of
+// the page's commands in the registry (src/shared/commands.ts) does. The type makes sure none is left out.
+
+import type { Dispatch, RefObject, SetStateAction } from "react";
+import { busyProblem, type Handlers } from "../../../../src/shared/commands.ts";
+import type { ComposerHandle } from "../../components/Composer.tsx";
+import type { TicketStart } from "../../components/JiraPage.tsx";
+import { tell } from "../../components/StatusLine.tsx";
+import type { OpenAsk } from "../../feed/reducer.ts";
+import type { FeedStore } from "../../feed/store.ts";
+import { api, errorText } from "../../services/api.service.ts";
+import { pageCommand } from "../../services/bus.service.ts";
+import { isSettingsSection } from "../../settings/sections.ts";
+import { newNote } from "../../stores/notes.store.ts";
+import type { Conversation, Project } from "../../types/camp.ts";
+import type { Need } from "../../utils/needs.ts";
+import { fillWords } from "../../utils/words.ts";
+import type { Navigation } from "./useNavigation.ts";
+import type { Panels } from "./usePanels.ts";
+
+export type CommandsFor = {
+  store: FeedStore;
+  composer: RefObject<ComposerHandle | null>;
+  refresh: () => void;
+  nav: Navigation;
+  panels: Panels;
+  conversation: Conversation | undefined;
+  project: Project | undefined;
+  convRunning: boolean; // the conversation has a run out right now
+  hasFiles: boolean;
+  asks: OpenAsk[];
+  needs: Need[];
+  nextDecision: (inConversation?: string) => void;
+  goToNeed: (n: Need) => void;
+  noteIt: (said: string, fresh?: boolean) => void;
+  openPath: (raw: string, line?: number) => Promise<void>;
+  goHome: () => void;
+  setPalette: Dispatch<SetStateAction<{ start: string } | null>>;
+  setKeysOpen: (on: boolean) => void;
+  setWizard: (w: { ticket?: TicketStart } | null) => void;
+};
+
+export function useCommands({ store, composer, refresh, nav, panels, conversation, project, convRunning, hasFiles, asks, needs, nextDecision, goToNeed, noteIt, openPath, goHome, setPalette, setKeysOpen, setWizard }: CommandsFor) {
+  const { setSettings, openSettings, setView, setOrbit, setTrail, setTrailPick, setMapFull, openMap } = nav;
+  const { hasNotes, showNotes, toggleNotes, toggleFiles, toggleTerminal, toggleHistory, toggleFocus, setLayoutEditor } = panels;
+
+  // /good and /bad: rate the latest finished answer in this conversation.
+  const rate = async (rating: "up" | "down", note?: string) => {
+    const id = conversation?.status !== "running" ? conversation?.expeditions.at(-1) : conversation.expeditions.at(-2);
+    if (!id) return tell(store, "There's no finished answer here to rate yet.");
+    try { await api("/api/feedback", { id, rating, note: note || undefined }); tell(store, `Rated ${rating === "up" ? "👍" : "👎"}${note ? `: ${note}` : ""}`); }
+    catch (e) { tell(store, errorText(e), true); }
+  };
+
+  // /pause and /resume: everything in this outpost waits (what's running finishes), or starts again.
+  // The weekly review, counted afresh and opened where files are read (camp/reviews/<week>.md).
+  const weekReview = async (arg: string) => {
+    try {
+      const { path } = await api<{ path: string }>("/api/week", { arg: arg.trim() });
+      await openPath(path);
+    } catch (e) { tell(store, `Couldn't write the weekly review: ${(e as Error).message}`, true); }
+  };
+  const pauseAll = (on: boolean, reason?: string) => api("/api/pause", { on, ...(reason ? { reason } : {}) }).then(
+    () => { tell(store, on ? "Paused: nothing new starts until you resume. What's running finishes." : "Resumed: jobs, triggers and queued work start again."); refresh(); },
+    (e) => tell(store, errorText(e), true));
+
+  const notesZone = () => { tell(store, "Notes has no zone in your layout yet: pick one for it here."); setLayoutEditor({}); };
+  const commands: Handlers<"ui"> = {
+    help: () => setPalette({ start: "/" }),
+    shortcuts: () => setKeysOpen(true),
+    today: () => goHome(),
+    orbit: (arg) => { setTrail(false); setMapFull(false); setOrbit(arg.trim().toLowerCase() === "demo" ? "demo" : "live"); },
+    trail: (arg) => { setOrbit(false); setMapFull(false); setTrailPick(arg.trim() || undefined); setTrail(true); },
+    new: () => setView(project && project.id !== "general" ? { kind: "new", project: project.id } : { kind: "new" }),
+    focus: () => toggleFocus(),
+    files: () => { if (hasFiles) toggleFiles(); else tell(store, "No folder is attached here, so there are no files to show."); },
+    terminal: () => toggleTerminal(),
+    history: () => toggleHistory(),
+    notes: () => { if (hasNotes) toggleNotes(); else notesZone(); },
+    note: (arg) => { if (arg.trim()) noteIt(arg, true); else { newNote(); if (hasNotes) showNotes(true); } },
+    find: (arg) => setPalette({ start: arg }),
+    next: () => { if (asks.length || !needs.length) nextDecision(); else goToNeed(needs[0]); },
+    good: (arg) => void rate("up", arg),
+    bad: (arg) => void rate("down", arg),
+    layout: () => setLayoutEditor({}),
+    settings: (arg) => { const s = arg.trim().toLowerCase(); openSettings(isSettingsSection(s) ? s : undefined); },
+    connectors: () => openSettings("connectors"),
+    tickets: () => { setSettings(null); setView({ kind: "tickets" }); },
+    memory: (arg) => { setSettings(null); setView(arg.trim() ? { kind: "memory", tab: "member", member: arg.trim() } : { kind: "memory" }); },
+    wiki: () => { setSettings(null); setView({ kind: "memory" }); },
+    constellation: () => openMap(),
+    ticket: () => setWizard({}),
+    // The message box reads what's typed after /goal itself (goal.ts): from the palette, it starts there.
+    goal: (arg) => composer.current?.setText(`/goal ${arg}`),
+    pause: (arg) => void pauseAll(true, arg.trim()),
+    resume: () => void pauseAll(false),
+    week: (arg) => void weekReview(arg),
+  };
+  const command = (name: string, arg?: string) => {
+    const c = pageCommand(name);
+    const run = c && (commands as Record<string, (arg: string) => unknown>)[c.name];
+    if (!c || !run) return;
+    const busy = busyProblem(c, convRunning, fillWords);
+    if (busy) return tell(store, busy);
+    run(arg ?? "");
+  };
+  return command;
+}
