@@ -25,6 +25,7 @@ import { learning } from "./settings.js";
 import type { Tool } from "./tools.js";
 import { oneLine } from "./utils/text.js";
 import { errorLine } from "./utils/errors.js";
+import { zeroUsage } from "./utils/usage.js";
 
 export const REVIEW_LOG = posix.join("camp", "review-log.jsonl");
 export const MAX_REVIEW_TURNS = 4;     // model replies in one review, tool round trips included
@@ -36,7 +37,7 @@ export const REVIEW_TOOLS = ["remember", "project_remember", "propose_skill", "r
 
 type Message = Anthropic.MessageParam;
 type Usage = { input: number; output: number; cacheRead: number; cacheWrite: number };
-const zero = (): Usage => ({ input: 0, output: 0, cacheRead: 0, cacheWrite: 0 });
+const zero = (): Usage => zeroUsage();
 
 // ---------- When ----------
 // Pure: is a review due? calls: the run's tool calls so far. reviewedAt: the count when the last

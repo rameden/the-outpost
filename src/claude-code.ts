@@ -30,6 +30,7 @@ import type { RequestContent } from "./attachments.js";
 import { costOf } from "./costs.js";
 import { noteCredit, noteRateLimit, noteUsage, pausedUntil, pauseMessage, type UsageWindow } from "./limits.js";
 import { claudeOnWindows, isWindows } from "./platform.js";
+import { zeroUsage as zero } from "./utils/usage.js";
 
 const run = promisify(execFile);
 export const LOGIN_HELP = "Run `claude auth login` in a terminal and sign in with your Claude account (Pro or Max), then try again.";
@@ -393,8 +394,6 @@ function failure(err: any, partial: ClaudeCodeFailure["partial"]): ClaudeCodeFai
   e.partial = partial;
   return e;
 }
-
-const zero = () => ({ input: 0, output: 0, cacheRead: 0, cacheWrite: 0 });
 
 // A single question with no tools (the eval judge, on the subscription).
 export async function askClaudeCode(system: string, prompt: string, model: string): Promise<{ text: string; costUsd: number }> {

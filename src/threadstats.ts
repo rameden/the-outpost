@@ -8,6 +8,7 @@ import { allTurns, type Turn } from "./threads.js";
 import { measurePart } from "./routing.js";
 import { currentName } from "./crew.js";
 import { flat as clip } from "./helpers.js";
+import { zeroUsage } from "./utils/usage.js";
 
 type Usage = QuestEntry["usage"];
 export type StatsRun = { id: string; task: string; time: string; status: string; by: string; cost: number; seconds: number; turns: number; usage: Usage; quests: number; model?: string };
@@ -25,7 +26,7 @@ export type ThreadStats = {
   context: { run: string; tokens: number; messages: number; perCall: number; parts: ContextPart[]; heaviest: { name: string; tokens: number }[] } | null;
 };
 
-const zero = (): Usage => ({ input: 0, output: 0, cacheRead: 0, cacheWrite: 0 });
+const zero = (): Usage => zeroUsage();
 const add = (a: Usage, b: Usage) => { a.input += b.input; a.output += b.output; a.cacheRead += b.cacheRead ?? 0; a.cacheWrite += b.cacheWrite ?? 0; };
 const tokensIn = (u: Usage) => u.input + (u.cacheRead ?? 0) + (u.cacheWrite ?? 0) + u.output;
 const tok = (v: unknown) => { const p = measurePart(v); return Math.ceil(p.chars / 4) + p.images * 1_600; };
