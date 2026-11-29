@@ -95,6 +95,8 @@ import { listTerminals, openTerminal, streamTerminal, writeTerminal, resizeTermi
 import { CALLBACK_PATH as GCAL_CALLBACK, CalendarError, calendarStatus, finishCalendarLink, pickWeekCalendars, redirectFor, startCalendarLink, unlinkCalendar, weekCalendarChoices, weekEvents } from "./gcal.js";
 import { connectJira, disconnectJira, findIssues, JIRA_KEY, JIRA_NOTE, JiraError, jiraStatus, pulledTickets, readIssue, saveJiraFilter, ticketDetail, writeBack, writeBackSettings, saveWriteBack } from "./jira.js";
 import { runFinished } from "./jiramoments.js";
+import { SlackSetupError, saveSlack, slackStatus, startSlackGateway, stopSlackGateway } from "./slack.js";
+import { gatewayHost } from "./gateway-host.js";
 import { CAMP_FILES, campFile, explorerRoot, listFolder, previewFile, imageFile, changedFiles, findFiles, fileDiff } from "./explorer.js";
 import { pickFolder } from "./picker.js";
 import { uiPage, uiAsset, uiCsp, uiNotBuilt, splashPage, SPLASH_CSP, ASSET_CACHE, isAppPath } from "./ui-files.js";
@@ -883,6 +885,7 @@ async function fullState(full: boolean, historySeen: string | undefined, here: b
     history: sameHistory ? (undefined as unknown as ReturnType<typeof history>) : history(), // your conversations, filed under projects (the sidebar)
     historyVersion: historyNow,
     jira: jiraStatus(),   // whether your Jira account is linked, and as whom (never the token)
+    slack: slackStatus(), // whether Slack is on, who may use it, and whether it's connected (never a token)
     gcal: calendarStatus(), // whether your Google Calendar is linked, as whom, and whether the crew may add events (never a token)
     // The pull requests of recent worktrees, as the camp last saw them (prs.ts). attention: there's something new to look at.
     prs: prStates().map((p) => ({ ...p, attention: needsYou(p) })),
@@ -1675,6 +1678,12 @@ const server = http.createServer(async (req, res) => {
       try { return send(res, 200, body.disconnect ? disconnectJira() : await connectJira(body)); }
       catch (e: any) { return send(res, e instanceof JiraError && e.fixable ? 400 : 502, { error: e.message }); }
     }
+    // Slack (slack.ts): { appToken?, botToken?, users?, channel?, project?, on? }, or { disconnect: true }.
+    // Turning it on, a new token or someone new on the list: only from this machine.
+    if (url.pathname === "/api/slack") {
+      try { return send(res, 200, saveSlack(body, { here: fromHere(req) })); }
+      catch (e: any) { return send(res, e instanceof SlackSetupError ? e.status : 500, { error: e.message }); }
+    }
     // Your Google Calendar: start linking it ({ clientId, clientSecret, write, origin }: gives back
     // Google's sign-in address, which comes back to GET /oauth/google), or unlink it ({ disconnect: true }).
     if (url.pathname === "/api/gcal") {
@@ -2340,6 +2349,7 @@ function shutDown(signal: string) {
   const stopped = stopWork();
   if (stopped.length || queue.length) console.log(`\n${sign()}  ${word("closing")} (${signal}): stopped ${stopped.length} running, ${queue.length} waiting. ${queue.length ? "What's waiting goes back in the queue when you start again. " : ""}Reply "resume" in a conversation to pick its work back up.`);
   queue.length = 0;
+  stopSlackGateway();
   for (const res of streams) res.end();
   server.close();
   // A moment for stopped commands to end and the connectors to close, then out (the exit hooks do the rest).
@@ -2388,6 +2398,8 @@ server.listen(PORT, ACCESS.listen, () => {
   }
   console.log(`   ${PRINT_CODES ? "Press Enter here for another sign-in link. " : ""}Scheduled jobs run while this is open. Ctrl+C to ${word("close")}.`);
   void announceRuntime();
+  // Slack, if it's on (Settings → Connectors): its requests come in here like the page's.
+  startSlackGateway(gatewayHost({ base: `http://${ACCESS.listen === "0.0.0.0" ? "127.0.0.1" : ACCESS.listen}:${PORT}`, token: TOKEN, busy: (t) => threadBusy(t) }));
 });
 
 // Enter in the camp's terminal: a sign-in link for another browser (or after clearing this one's storage).
