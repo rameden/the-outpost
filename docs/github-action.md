@@ -56,3 +56,5 @@ Notes:
   change the command. The prompt also tells the crew it's someone else's words.
 - The JSON has `id`, `status`, `text`, `costUsd`, `changed`, `worktrees` and `declined`. The exit code is 0
   when the run finished, 1 when it failed, and 2 when it stopped short (budget, turn limit).
+- A paused outpost (`camp/PAUSE`, from `/pause` or Settings → Automatic work) runs nothing: the run
+  comes back as an error that says so.

@@ -2,6 +2,8 @@
 
 [← Back to the README](../README.md)
 
+One list of /commands (`src/shared/commands.ts`) drives the terminal, the page's / menu and ⌘K palette, and Slack, so `/help` in each shows what works there, in the theme pack's words.
+
 ## In the terminal
 
 In `npm run cli`, type a request for the Quartermaster, or:
@@ -20,13 +22,26 @@ In `npm run cli`, type a request for the Quartermaster, or:
 | `/goal [rounds] <goal>` | Work towards a goal: after each run a small model judges whether it's met, and the crew carries on until it is (10 rounds unless you say) |
 | `/pause [why]` · `/resume` | Pause everything: no job, trigger, queued or new request starts (what's running finishes) until `/resume` |
 | `/log` · `/jobs` · `/wiki` · `/memory <name>` | Recent quests; scheduled jobs; the wiki index; what a crew member remembers |
+| `/week [last]` | The weekly review: the last seven days of runs counted up with no model used (cost, ratings, what you stopped or corrected, errors, runs worth making into evals); `last` for last week, Monday to Sunday |
 | `/model [name model [effort] \| name auto[:economy\|balanced\|quality] \| name reset]` · `/turns <name> <n \| reset>` | A crew member's model (or Auto), or how many turns one run may take |
 | `/runtime [claude-code \| api]` · `/budget [dollars \| off]` | What runs the crew; a spending cap per expedition |
+| `/help` · `/exit` | Every command; close the terminal |
 | Ctrl+C | Stop the running expedition; press again to quit |
 
 ## In the page
 
-⌘P (Ctrl+P) opens the command palette, and a message starting with `/` is a command for the page: `/new`, `/find`, `/next`, `/settings`, `/today`, `/orbit`, `/trail`, `/constellation`, `/notes`… [How Outpost works](how-it-works.md#the-page) says what each view shows.
+⌘K (Ctrl+K) opens the command palette: pages, conversations, settings and commands in one search. With text selected in the message box, ⌘K makes it a link instead; ⌘P (Ctrl+P) is always the palette, and `?` shows the keyboard shortcuts. A message starting with `/` is a command for the page, and the / menu lists them as you type:
+
+- Getting about: `/today`, `/find [name]`, `/settings [section]` (`/settings models` opens that section), `/tickets`, `/ticket`, `/orbit [demo]`, `/trail`, `/constellation`.
+- The panes: `/files`, `/terminal`, `/history` (the workspace), `/notes`, `/note [text]`, `/focus` (close them all; again brings them back), `/layout`.
+- The work: `/new`, `/next` (the next decision waiting on you), `/goal [rounds] <goal> | clear | resume`, `/pause [why]` · `/resume`, `/good [note]` · `/bad [note]`, `/memory [name]`, `/week [last]`.
+- `/shortcuts` and `/help` (the palette, on every command).
+
+[How Outpost works](how-it-works.md#the-page) says what each view shows.
+
+## In Slack
+
+With Slack connected (Settings → Connectors), a direct message or a mention from someone you listed starts a conversation, and the answer comes back in its thread. `/help`, `/reply`, `/good`, `/bad`, `/diff`, `/log` and `/jobs` work there too, typed with `!` in place of `/` (`!help`) where Slack keeps `/` for its own. Approvals aren't given from Slack: a run that stops for one says so in the thread.
 
 ## Headless runs
 

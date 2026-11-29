@@ -15,7 +15,7 @@ It runs on your Claude subscription (through Claude Code) or an Anthropic API ke
 
 ## Words you'll meet
 
-**Outpost** (capital O) is the app. An **outpost** is one place it runs: a folder with its own crew, memory, settings, key and port, so one for work and one for home know nothing of each other. This checkout is the first outpost, **Mae** (short for **M**y **A**lter **E**go). The **crew** is the set of agents in an outpost: the Quartermaster, who plans and reviews, and the specialists it sends out (Scout, Scribe, Artificer, Warden and Test Pilot, to begin with). A **theme pack** renames the crew and the outpost's own words without changing what anything does: the default pack, Guild, calls a run an *expedition*, a step a *quest* and the page *mission control*, and Starship, Newsroom, Studio, Lab and Pirate each have their own.
+**Outpost** (capital O) is the app. An **outpost** is one place it runs: a folder with its own crew, memory, settings, key and port, so one for work and one for home know nothing of each other. This checkout is the first outpost, **Mae** (short for **M**y **A**lter **E**go). The **crew** is the set of agents in an outpost: the Quartermaster, who plans and reviews, and the specialists it sends out (Scout, Scribe, Artificer, Warden and Test Pilot, to begin with). A **theme pack** renames the crew and the outpost's own words without changing what anything does: the default pack, Guild, calls a run an *expedition*, a step a *quest* and the page *mission control*, and Starship, Newsroom, Studio, Lab and Pirate each have their own, as do the holiday packs Winter, Halloween and New Year.
 
 ## Install and first run
 
@@ -46,16 +46,17 @@ npm run outpost -- new Work   # a second outpost, apart from the first
 3. **Read the plan.** The Quartermaster answers with numbered steps and who does each. Nothing starts until you choose **Approve and start**, **Approve, start later** or **Request changes**.
 4. **Watch it run.** Each crew member's work shows in the conversation as it happens. A shell command, or anything that would leave your machine, stops and asks you first.
 5. **Read the report.** The Quartermaster sums up what was done and where the files are. [`examples/agent-harness-memory.md`](examples/agent-harness-memory.md) is what that request produced on one run.
-6. **Point it at your own work.** Open **Projects** in the sidebar, make a project and add a folder to it. The crew can now read that folder, and conversations filed under the project work there.
+6. **Point it at your own work.** Open **Projects** in the sidebar, make a project and add a folder to it. The crew can now read that folder, and conversations filed under the project work there. Ask for something new built from nothing and the Quartermaster can start a project of its own for it, a git repository in a folder beside the outposts.
 7. **Set a limit.** Settings → Limits & budget has a budget per expedition, which covers the Quartermaster and everyone it sends out.
-8. **Look around.** ⌘K (Ctrl+K) opens the command palette (⌘P still does; start with / for every command), and the header's Views menu has Orbit, a full-screen view of the crew at work.
+8. **Look around.** ⌘K (Ctrl+K) opens the command palette (so does ⌘P; start with / for every command, and `?` shows the keyboard shortcuts), and the header's Views menu has Orbit, a full-screen view of the crew at work. Every page and conversation has its own address, so Back, Forward and a reload stay put.
 
 ## If something goes wrong
 
 - **"Claude Code isn't installed."** Run `npm install -g @anthropic-ai/claude-code`, or set `CLAUDE_CODE_EXECUTABLE` to where your `claude` is.
 - **It asks you to sign in to Claude.** Run `claude auth login` in a terminal, sign in with your Pro or Max account, and try again.
 - **The port is taken.** The star chart uses 4700: start it with `HUB_PORT=4701 npm start` to move it. Mae uses 4747 unless its `camp/outpost.json` names another port (`CAMP_PORT` moves it when you start it by itself with `npm run ui`).
-- **"This browser isn't signed in."** Sign-in links work once. Open the link the outpost printed in its terminal when it started, or press Enter in that terminal for a new one. Launching from the star chart signs you in for you.
+- **"This browser isn't signed in."** Sign-in links work once. Open the link the outpost printed in its terminal when it started, or press Enter in that terminal for a new one. Launching from the star chart signs you in for you. An outpost started under launchd prints only its plain address, never a link: run `npm run outpost -- link <name>` for one.
+- **Nothing starts, and the header says paused.** Someone ran `/pause` (or flipped the switch in Settings → Automatic work). `/resume`, or the same switch, lets jobs, triggers and queued work start again.
 - **`npm install` or `npm start` fails on an old Node.** Check `node --version`: it needs 22.12 or later.
 - **You can't open it from your phone or another machine.** That's the default: an outpost listens only on the machine it runs on. [Remote access](docs/remote-access.md) has the ways to open it.
 - **Something behaves differently on Windows or Linux.** [Configuration](docs/configuration.md#windows-and-linux) lists what's different on each.
@@ -64,13 +65,13 @@ npm run outpost -- new Work   # a second outpost, apart from the first
 
 | | |
 |---|---|
-| [How Outpost works](docs/how-it-works.md) | The crew and what each one does, what the page shows, and the parts underneath: runtimes, model selection, memory, projects, scheduled jobs, what it does unasked |
-| [Commands](docs/commands.md) | Terminal commands, the page's own commands, and headless runs for scripts and CI |
+| [How Outpost works](docs/how-it-works.md) | The crew and what each one does, what the page shows, and the parts underneath: runtimes, model selection, long runs, plans and worktrees, memory, projects, scheduled jobs, connectors, what it does unasked |
+| [Commands](docs/commands.md) | The one list of /commands for the terminal, the page and Slack, the ⌘K palette, and headless runs for scripts and CI |
 | [Safety](docs/safety.md) | What the crew can and can't touch, what asks first, and approvals from your phone |
-| [Configuration](docs/configuration.md) | Subscription or API key, Windows and Linux, the files in `camp/`, and every environment variable ([`.env.example`](.env.example)) |
-| [Outposts](docs/outposts.md) | The star chart, and making, starting and renaming outposts |
+| [Configuration](docs/configuration.md) | Subscription or API key, other providers, Windows and Linux, the files in `camp/`, and every environment variable ([`.env.example`](.env.example)) |
+| [Outposts](docs/outposts.md) | The star chart and its release notes, and making, starting, renaming and describing outposts |
 | [Remote access](docs/remote-access.md) | Reaching an outpost from your other machines at home, or from anywhere |
-| [Development](docs/development.md) | Working on Outpost itself: the page, the tests, the evals, the extension |
+| [Development](docs/development.md) | Working on Outpost itself: where the code lives, the tests, the evals, the extension |
 | [GitHub Action](docs/github-action.md) | An example workflow for headless runs |
 
 [The relay runbook](docs/remote-relay.md) is the author's own operations note for the relay and the public landing page. Outpost is under the [ISC licence](LICENSE).

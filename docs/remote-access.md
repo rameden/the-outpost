@@ -6,7 +6,7 @@ Out of the box an outpost listens on `127.0.0.1`, and only the machine it runs o
 
 ## At home (LAN mode)
 
-By default only the machine the outpost runs on can reach it. Put `CAMP_LAN=1` in `.env` and start it with `npm run ui:serve`: it prints the address your other machines use (for example `http://winbox:4747/`) and a sign-in link for it. It's plain HTTP, so it's for a home network you trust: never an office or shared network, and never a port forwarded to the internet. The terminal pane only opens on the outpost's own machine (it's a shell there), and from another machine you paste a folder's path instead of using the folder dialog. What lets the crew do more is also changed only there: from another machine (the network, a relay or Tailscale) you can lower the approval level and tighten the shell rules, but not raise or loosen them, turn on the approval reviewer or self-editing, or set the Anthropic key. Each browser signs in once with a one-time link: the outpost's terminal prints one (only a terminal: under launchd, where the output goes to a file, it prints the plain address), `npm run outpost -- link <name>` makes one, or make one under Settings → Devices & uploads → Other devices. On Windows, allow Node through the firewall for private networks when it asks.
+By default only the machine the outpost runs on can reach it. Put `CAMP_LAN=1` in `.env` and start it with `npm run ui:serve`: it prints the address your other machines use (for example `http://winbox:4747/`) and a sign-in link for it. It's plain HTTP, so it's for a home network you trust: never an office or shared network, and never a port forwarded to the internet. The terminal pane only opens on the outpost's own machine (it's a shell there), and from another machine you paste a folder's path instead of using the folder dialog. What lets the crew do more is also changed only there: from another machine (the network, a relay or Tailscale) you can lower the approval level and tighten the shell rules, but not raise or loosen them (an approval card's "Always allow commands like this" included: from there it runs the command once and keeps nothing), turn on the approval reviewer or self-editing, or set the Anthropic key. Linking Google Calendar, and turning Slack on, giving it a new token or adding someone to its list, are done there too; turning Slack off or taking someone off works from anywhere you're signed in. Each browser signs in once with a one-time link: the outpost's terminal prints one (only a terminal: under launchd, where the output goes to a file, it prints the plain address), `npm run outpost -- link <name>` makes one, or make one under Settings → Devices & uploads → Other devices. On Windows, allow Node through the firewall for private networks when it asks.
 
 ## From anywhere
 
@@ -17,6 +17,10 @@ Two ways in, and both can be on at once. Each keeps the outpost running under la
 
 With either, the outpost itself stays on `127.0.0.1`; the proxy sits on the same machine and the outpost answers to the names in `CAMP_PROXY_NAMES`, which the scripts set. Each outpost keeps its own key behind the door.
 
+## From Slack
+
+You don't need remote access to ask an outpost for something from elsewhere: with Slack connected (Settings → Connectors), a direct message or a mention from someone you listed starts a conversation, and the answer comes back in its thread ([Commands](commands.md#in-slack)). The outpost opens the connection out to Slack, so nothing new listens on your network. A conversation in a confidential project, or one with the web turned off, stays in the outpost, and approvals aren't given from Slack.
+
 ## Approvals from your phone
 
-You don't need remote access to say yes from your phone: [phone approvals](safety.md#approvals-from-your-phone) go through ntfy and are set up under Settings → Phone.
+Nor do you need it to say yes from your phone: [phone approvals](safety.md#approvals-from-your-phone) go through ntfy and are set up under Settings → Phone.
