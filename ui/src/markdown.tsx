@@ -5,6 +5,7 @@
 import { Fragment, memo, useMemo, type CSSProperties, type ReactNode } from "react";
 import { say } from "./bus.ts";
 import { Findings, parseFindings } from "./feed/Findings.tsx";
+import { CopyButton } from "./components/CopyButton.tsx";
 
 type Part = string | { node: ReactNode };
 type Stage = { re: RegExp; render: (m: RegExpExecArray, next: (text: string) => ReactNode[]) => Part[] };
@@ -147,6 +148,17 @@ function listAt(lines: string[], from: number, key: number): { node: ReactNode; 
   return { node: ordered ? <ol key={key} start={start !== 1 ? start : undefined}>{items}</ol> : <ul key={key}>{items}</ul>, next: i };
 }
 
+// A code block, with a copy button in its corner (shown on hover and when the keyboard reaches
+// it) that copies exactly the code: what's between the fences, nothing added.
+function CodeBlock({ code }: { code: string }) {
+  return (
+    <div className="code-block">
+      <pre><code>{code}</code></pre>
+      <CopyButton className="icon-btn code-copy" text={code} label="Copy the code" />
+    </div>
+  );
+}
+
 export function renderMarkdown(src: string): ReactNode[] {
   return blocks(String(src ?? "").split("\n"));
 }
@@ -180,7 +192,7 @@ function blocks(lines: string[]): ReactNode[] {
       }
       // A review's findings come as a block of their own, shown as a list you can act on.
       const found = lang === "findings" ? parseFindings(code.join("\n")) : null;
-      out.push(found ? <Findings key={key} list={found} /> : <pre key={key}><code>{code.join("\n")}</code></pre>);
+      out.push(found ? <Findings key={key} list={found} /> : <CodeBlock key={key} code={code.join("\n")} />);
       continue;
     }
     const h = line.match(/^(#{1,4})\s+(.*)$/);
