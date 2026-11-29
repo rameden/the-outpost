@@ -1,5 +1,3 @@
-// A project's own page, and the page that lists them all.
-//
 // A project's page shows everything the crew is given about it (your description, the survey of
 // its folders, the notes the crew has kept, your pinned references), what it has cost, the
 // worktrees and files its conversations have touched, its scheduled jobs, and every conversation
@@ -21,11 +19,8 @@ import { ChronicleSection } from "./Chronicle.tsx";
 import { PayoffSection } from "./Payoff.tsx";
 import { Presence } from "./Presence.tsx";
 import { complain } from "./StatusLine.tsx";
+import { ofProject } from "../utils/projects.ts";
 import { w } from "../utils/words.ts";
-
-// A description as one plain line, for a card (the project's page shows it formatted).
-const plain = (text?: string) => (text ?? "").replace(/[*_`#>]+/g, "").replace(/^\s*[-•]\s+/gm, "").replace(/\s+/g, " ").trim();
-const ofProject = (S: CampState, id: string) => S.history.conversations.filter((c) => c.project === id);
 
 // The project's defaults, as short labels.
 function defaultsOf(p: Project): string[] {
@@ -228,32 +223,5 @@ function ConversationRow({ c, activity, onOpen }: { c: Conversation; activity?: 
         <span className="meta">{c.expeditions.length > 1 ? `${c.expeditions.length} ${w("expeditions")} · ` : ""}{when(c.updated)}</span>
       </button>
     </li>
-  );
-}
-
-export function ProjectsOverview({ S, setView, onNew }: { S: CampState; setView: (v: View) => void; onNew: () => void }) {
-  return (
-    <div className="feed proj-page">
-      <header className="proj-head">
-        <div>
-          <h2>Projects</h2>
-          <div className="meta">Each project keeps its conversations together and decides what the {w("crew")} sees: its folders, your notes, and what they've learned there.</div>
-        </div>
-        <div className="proj-actions"><button type="button" className="btn small primary" onClick={onNew}><span aria-hidden="true">＋ </span>New project</button></div>
-      </header>
-      <div className="proj-grid">
-        {S.history.projects.map((p) => {
-          const list = ofProject(S, p.id);
-          return (
-            <button key={p.id} type="button" className="proj-card" onClick={() => setView({ kind: "project", id: p.id })}>
-              <b>{p.pinned && <><Icon name="pin" /> </>}{p.name}</b>
-              {!!p.links?.length && <code>{p.links.map((l) => `links/${l}/`).join("  ")}</code>}
-              <span className="proj-card-desc">{plain(p.description) || (p.id === "general" ? "Anything not filed under a project." : "No description yet.")}</span>
-              <span className="meta">{list.length} {plural(list.length, "conversation")}{list[0] ? ` · last ${when(list[0].updated)}` : ""}</span>
-            </button>
-          );
-        })}
-      </div>
-    </div>
   );
 }
