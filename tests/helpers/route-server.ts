@@ -7,6 +7,7 @@
 //
 // Call enterSandbox first, as every test does, and hand its folder here.
 import { after } from "node:test";
+import assert from "node:assert/strict";
 import type { ChildProcess } from "node:child_process";
 import { mkdirSync } from "node:fs";
 import { createServer } from "node:net";
@@ -39,6 +40,16 @@ const freePort = () => new Promise<number>((ok) => {
 // What a reply is pinned by: its status, and the top-level keys of its JSON (sorted), if it has any.
 export function shape(r: Reply): Shape {
   return r.json && typeof r.json === "object" && !Array.isArray(r.json) ? { status: r.status, keys: Object.keys(r.json).sort() } : { status: r.status };
+}
+
+// A row of a thin pin: the request (a POST's body; a GET has none) and the status and top-level
+// keys it's answered with today. Rows run in order, so one can rely on what the one before made.
+export type Pin = [method: "GET" | "POST", path: string, body: unknown, status: number, keys?: string[]];
+export async function pins(s: RouteServer, rows: Pin[]): Promise<void> {
+  for (const [method, path, body, status, keys] of rows) {
+    const got = method === "GET" ? await s.get(path) : await s.post(path, body);
+    assert.deepEqual(shape(got), keys ? { status, keys } : { status }, `${method} ${path} ${method === "POST" ? JSON.stringify(body) : ""} answered ${got.text.slice(0, 300)}`);
+  }
 }
 
 export async function startRouteServer(camp: string, env: Record<string, string> = {}): Promise<RouteServer> {
