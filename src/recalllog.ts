@@ -18,6 +18,7 @@
 import { existsSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { appendLine, readJsonl, writeAtomic } from "./atomic.js";
+import { archiveText } from "./archive.js";
 import { fitMemory, parseEntry } from "./memfit.js";
 import { norm, readAbout, type Where } from "./memlog.js";
 
@@ -69,6 +70,7 @@ export function logRecalls(where: Where, lines: { text: string; score?: number }
     if (!fresh.length) return;
     have.list.push(...fresh);
     if (have.list.length > RECALL_MAX + SLACK) {
+      archiveText("recall", "recall", have.list.slice(0, -RECALL_MAX).map((r) => JSON.stringify(r)).join("\n") + "\n");
       have.list = have.list.slice(-RECALL_MAX);
       have.seen = new Set(have.list.map(once));
       writeAtomic(RECALL_LOG, have.list.map((r) => JSON.stringify(r)).join("\n") + "\n");

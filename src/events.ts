@@ -3,6 +3,7 @@
 
 import { EventEmitter } from "node:events";
 import { currentExpeditionId } from "./context.js";
+import { appCommit } from "./version.js";
 
 // questId ties an adventurer's events to its quest, so parallel quests don't get mixed up.
 type Who = { who: string; emoji: string; depth: number; questId?: string };
@@ -10,6 +11,7 @@ type Who = { who: string; emoji: string; depth: number; questId?: string };
 export type CampEventBody =
   // chat: a plain chat with a model, outside any project: nobody from the crew is in it.
   | { type: "expedition_start"; id: string; task: string; source: "user" | "direct" | "job"; job?: string; replyTo?: string; chat?: boolean;
+      commit?: string; // the build of the app it ran on (version.ts). Added by emit().
       lead?: string; // what whoever plans it is called (the theme pack's name for the Quartermaster)
       thread?: string; // the conversation it belongs to (its first run's id); jobs have none
       attachments?: { kind: string; name: string; path?: string; url?: string }[] }
@@ -63,7 +65,8 @@ export function continueSeqFrom(n: number) { seq = Math.max(seq, n); }
 
 export function emit(body: CampEventBody & { expeditionId?: string }) {
   const expeditionId = body.expeditionId ?? currentExpeditionId();
-  const event = { ...body, ...(expeditionId ? { expeditionId } : {}), time: new Date().toISOString(), seq: ++seq } as CampEvent;
+  const commit = body.type === "expedition_start" && !body.commit ? appCommit() : undefined;
+  const event = { ...body, ...(commit ? { commit } : {}), ...(expeditionId ? { expeditionId } : {}), time: new Date().toISOString(), seq: ++seq } as CampEvent;
   bus.emit("event", event);
 }
 

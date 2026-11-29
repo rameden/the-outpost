@@ -19,6 +19,7 @@ import { runExpedition, runDirect } from "./quartermaster.js";
 import { pendingSkills, reviewPending } from "./forge.js";
 import { formatQuests } from "./questlog.js";
 import { describeJobs } from "./jobs.js";
+import { weekReport } from "./weekly.js";
 import { isPaused, pause, pausedNote, resume } from "./pause.js";
 import { continuationPrompt, decide, judgeGoal, roundsFrom, runEndsGoal, type Goal } from "./goals.js";
 import { wikiIndex } from "./wiki.js";
@@ -133,6 +134,8 @@ const CLI: Handlers<"cli"> = {
   review: () => reviewPending(rl),
   log: () => console.log(`\n📒 ${w("Log")}\n${formatQuests()}`),
   jobs: () => console.log(`\n⏰ ${describeJobs()}`),
+  // /week [last]: the weekly review, counted afresh from the camp's records (no model) and shown.
+  week: (arg) => { const { path, text } = weekReport(arg); console.log(`\n${text}\nKept at ${path}`); },
   // /pause [why]: nothing new starts anywhere in this outpost (here, the page, the watcher) until /resume.
   pause: (arg) => console.log(`⏸  ${pausedNote(pause(arg || undefined))} Type /resume to carry on.`),
   resume: () => console.log(resume() ? "▶️  Resumed: jobs, triggers and queued work start again." : "Outpost wasn't paused."),

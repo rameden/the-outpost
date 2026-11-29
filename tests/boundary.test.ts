@@ -64,7 +64,7 @@ const { campPath, readFileFor, writeFileFor, bashFor, runShell, sandboxPlanFor, 
 const { addLink, removeLink } = await import("../src/links.ts");
 const { autoApproval, isAutoApproved } = await import("../src/shell.ts");
 const { setShellLists } = await import("../src/settings.ts");
-const { childEnv, sandboxKind, sandboxProfile, bwrapArgs } = await import("../src/sandbox.ts");
+const { childEnv, sandboxKind, sandboxProfile, bwrapArgs, busSockets } = await import("../src/sandbox.ts");
 const { gitFor } = await import("../src/git.ts");
 const explorer = await import("../src/explorer.ts");
 const { withExpedition } = await import("../src/context.ts");
@@ -161,10 +161,16 @@ test("the access token, the feed, the conversations and the checkpoints are priv
   assert.match(why("camp/checkpoints", "read"), /off limits/);
   assert.match(why("camp/briefs/2026-11-13.json", "read"), /off limits/, "a brief quotes your own notes");
   assert.equal(why("camp/crew.json", "read"), "");
+  // What's kept to learn from spans every project, so it's as private: what each run was sent
+  // (traces, blobs), what the records let go of (archive), cases made from real runs (evals), the
+  // weekly review, and the logs of errors and corrections.
+  const kept = ["traces", "blobs", "archive", "evals", "reviews"];
+  for (const dir of kept) assert.match(why(`camp/${dir}/2026-11/anything.jsonl.gz`, "read"), /off limits/, dir);
+  for (const name of ["errors.jsonl", "signals.jsonl"]) assert.match(why(`camp/${name}`, "read"), /off limits/, name);
   // And the sandbox hides the same ones from commands, read-only run or not.
   // (Windows has no sandbox to hide them from.)
   if (!WINDOWS) for (const plan of [sandboxPlanFor(camp), readOnlyPlanFor(camp)]) {
-    for (const name of [...files, "checkpoints", "briefs", "agents"]) assert.ok(plan.unreadable!.includes(join(camp, "camp", name)), `${name} is unreadable in the sandbox`);
+    for (const name of [...files, "checkpoints", "briefs", "agents", ...kept, "errors.jsonl", "signals.jsonl"]) assert.ok(plan.unreadable!.includes(join(camp, "camp", name)), `${name} is unreadable in the sandbox`);
   }
 });
 
@@ -295,6 +301,35 @@ test("the sandbox profile: git's config and hooks can't be written in any reposi
   const has = (...seq: string[]) => args.some((_, i) => seq.every((s, j) => args[i + j] === s));
   assert.ok(has("--ro-bind", join(armed, ".git", "config"), join(armed, ".git", "config")) && has("--ro-bind", join(armed, ".git", "hooks"), join(armed, ".git", "hooks")));
   assert.ok(has("--ro-bind", "/dev/null", join(site, ".env")));
+});
+
+test("Linux: the desktop's message bus and keyring are covered over, so a sandboxed command can't ask the credential store for a token", () => {
+  // Where the bus listens: the runtime folder (named or the usual one), and any path the address gives.
+  assert.deepEqual(busSockets({ XDG_RUNTIME_DIR: "/run/user/1000" }, 1000), ["/run/user/1000/bus", "/run/user/1000/keyring"]);
+  assert.deepEqual(busSockets({}, 501), ["/run/user/501/bus", "/run/user/501/keyring"]);
+  assert.deepEqual(busSockets({ DBUS_SESSION_BUS_ADDRESS: "unix:path=/tmp/dbus%2Dabc,guid=1f;unix:abstract=/tmp/dbus-x;tcp:host=localhost,port=1" }, null), ["/tmp/dbus-abc"]);
+  assert.deepEqual(busSockets({ XDG_RUNTIME_DIR: "relative", DBUS_SESSION_BUS_ADDRESS: "unix:path=also/relative" }, null), []);
+  // And bubblewrap is told to cover the ones that are there: a socket (a file) by /dev/null, the keyring's folder by an empty one.
+  const runtime = join(probe, "runtime");
+  mkdirSync(join(runtime, "keyring"), { recursive: true });
+  writeFileSync(join(runtime, "bus"), "");
+  writeFileSync(join(probe, "other-bus"), "");
+  const before = { runtime: process.env.XDG_RUNTIME_DIR, address: process.env.DBUS_SESSION_BUS_ADDRESS };
+  process.env.XDG_RUNTIME_DIR = runtime;
+  process.env.DBUS_SESSION_BUS_ADDRESS = `unix:path=${join(probe, "other-bus")}`;
+  try {
+    const args = bwrapArgs({ writable: [outside] }, "true");
+    const has = (...seq: string[]) => args.some((_, i) => seq.every((s, j) => args[i + j] === s));
+    assert.ok(has("--ro-bind", "/dev/null", join(runtime, "bus")), "the bus");
+    assert.ok(has("--tmpfs", join(runtime, "keyring")), "the keyring's own sockets");
+    assert.ok(has("--ro-bind", "/dev/null", join(probe, "other-bus")), "a bus somewhere else");
+  } finally {
+    for (const [name, value] of [["XDG_RUNTIME_DIR", before.runtime], ["DBUS_SESSION_BUS_ADDRESS", before.address]] as const) {
+      if (value === undefined) delete process.env[name]; else process.env[name] = value;
+    }
+  }
+  // macOS: the keychain's folder is denied (and Linux's keyring files, by the same list).
+  assert.match(sandboxProfile({ writable: ["/work/project"] }), /deny file-read\*[^\n]*Library\/Keychains[^\n]*\.local\/share\/keyrings/);
 });
 
 test("the sandbox profile: an agent's own outputs are writable inside the read-only camp, and git's config and hooks there still aren't", () => {

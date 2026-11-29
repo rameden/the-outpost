@@ -7,6 +7,7 @@
 
 import { Component, type ErrorInfo, type ReactNode } from "react";
 import { storeGet, storeRemove } from "../api.ts";
+import { reportError } from "../report-error.ts";
 
 import { w } from "../words.ts";
 type Props = {
@@ -23,7 +24,7 @@ export class ErrorBoundary extends Component<Props, { error: Error | null; key: 
   static getDerivedStateFromProps(props: Props, state: { error: Error | null; key: unknown }) {
     return Object.is(props.resetKey, state.key) ? null : { error: null, key: props.resetKey };
   }
-  componentDidCatch(error: Error, info: ErrorInfo) { console.error(error, info.componentStack); }
+  componentDidCatch(error: Error, info: ErrorInfo) { console.error(error, info.componentStack); reportError(error, "render"); }
   retry = () => this.setState({ error: null });
   render() { return this.state.error ? this.props.fallback(this.state.error, this.retry) : this.props.children; }
 }

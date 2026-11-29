@@ -8,6 +8,8 @@ import { closeSync, existsSync, openSync, readFileSync, readSync, statSync } fro
 import type { CampEvent } from "./events.js";
 import { appendLine, readJsonl, writeAtomic } from "./atomic.js";
 import { a, w } from "./words.js";
+import { archiveText } from "./archive.js";
+import { redact } from "./redact.js";
 
 export const FEED_PATH = "camp/feed.jsonl";
 // History reads conversations back from this file, so it keeps a lot before trimming.
@@ -18,7 +20,7 @@ export const keepInFeed = (e: CampEvent) => e.type !== "text_delta" && e.type !=
 
 export function saveToFeed(e: CampEvent) {
   try {
-    appendLine(FEED_PATH, JSON.stringify(e));
+    appendLine(FEED_PATH, redact(JSON.stringify(e))); // the saved feed is kept for good (the archive takes what's trimmed): no credentials in it
   } catch { /* the live feed still works */ }
 }
 
@@ -88,14 +90,16 @@ export function feedSince(since: number, limit = 6000): CampEvent[] {
 }
 const SINCE_CHUNK = 1_000_000;
 
-// Once the file is large, drop its older half. Called at start-up and now and then while the
+// Once the file is large, move its older half to the archive (camp/archive/feed/, gzipped). Called at start-up and now and then while the
 // camp runs (it can stay up for weeks). The new file is written beside the old one and renamed
 // into place, so a crash part-way leaves the feed as it was. Returns whether it trimmed.
 export function trimFeed(maxBytes = MAX_FILE_BYTES): boolean {
   try {
     if (statSync(FEED_PATH).size <= maxBytes) return false;
     const lines = readFileSync(FEED_PATH, "utf8").split("\n").filter(Boolean);
-    writeAtomic(FEED_PATH, lines.slice(-Math.ceil(lines.length / 2)).join("\n") + "\n");
+    const keep = Math.ceil(lines.length / 2);
+    archiveText("feed", "feed", lines.slice(0, lines.length - keep).join("\n") + "\n");
+    writeAtomic(FEED_PATH, lines.slice(-keep).join("\n") + "\n");
     index = null; // the file was rewritten: the next read indexes it again
     return true;
   } catch { return false; }

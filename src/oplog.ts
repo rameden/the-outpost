@@ -16,6 +16,7 @@
 import { createHash } from "node:crypto";
 import { mkdirSync, readdirSync, rmSync, statSync } from "node:fs";
 import { appendLine, readJsonl, writeAtomic } from "./atomic.js";
+import { archiveFile } from "./archive.js";
 import { autoApproval } from "./shell.js";
 import type { Tool, ToolOutput } from "./tools.js";
 
@@ -176,7 +177,7 @@ export function pruneJournals(now = Date.now()): { files: number; bytes: number 
       const recs = readJournal(path);
       if (resumable(recs) || recs.some((r) => live.has(r.run))) continue;
       if (statSync(path).mtimeMs !== st.mtimeMs) continue; // written to while it was being read: in use after all
-      rmSync(path);
+      archiveFile("ops", path) ?? rmSync(path); // out of the working folder, kept in camp/archive/ops/: what each run changed, and in what order
       gone.files++;
       gone.bytes += st.size;
     } catch { /* gone meanwhile, or not to be read: left as it is */ }

@@ -6,6 +6,7 @@
 import { mkdirSync, readdirSync, rmSync, statSync } from "node:fs";
 import { randomBytes } from "node:crypto";
 import { writeAtomic } from "./atomic.js";
+import { archiveFile } from "./archive.js";
 import { MAX_TOOL_OUTPUT, clipOutput, type ToolOutput } from "./tools.js";
 
 export const SPILL_DIR = "camp/spill";
@@ -42,7 +43,8 @@ export function spillOutput<T extends ToolOutput>(out: T, who: string): T {
   return out.map((b: any) => (b?.type === "text" && typeof b.text === "string" && b.text.length > MAX_TOOL_OUTPUT ? { ...b, text: spillText(b.text, who) } : b)) as T;
 }
 
-// Remove spill files older than the keeping time.
+// Move spill files older than the keeping time to the archive (camp/archive/spill/, gzipped): a
+// run's trace has the cut-down output the model saw, and this is the whole of it.
 export function pruneSpill(now = Date.now()): { files: number; bytes: number } {
   const gone = { files: 0, bytes: 0 };
   let names: string[];
@@ -52,7 +54,7 @@ export function pruneSpill(now = Date.now()): { files: number; bytes: number } {
     try {
       const st = statSync(path);
       if (!st.isFile() || now - st.mtimeMs < SPILL_KEEP_DAYS * DAY) continue;
-      rmSync(path);
+      archiveFile("spill", path) ?? rmSync(path);
       gone.files++;
       gone.bytes += st.size;
     } catch { /* gone meanwhile */ }

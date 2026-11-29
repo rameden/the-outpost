@@ -33,6 +33,7 @@ export type CaseContext = {
   read: (path: string) => string | null;    // a file as the run left it (links/<name>/… is the linked folder), or null
   ok: (command: string, cwd?: string) => boolean; // does this command succeed now (in the sandbox, or in links/<name>)
   judge: (rubric: string, evidence: string) => Promise<{ pass: boolean; reason: string }>;
+  changed?: string[];                       // the files the run changed with its file tools (a replay of a real run has this)
 };
 export type Check = { name: string; required?: boolean; run: (c: CaseContext) => boolean | string | Promise<boolean | string> };
 

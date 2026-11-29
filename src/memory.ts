@@ -20,6 +20,8 @@ import { norm } from "./memlog.js";
 import { logRelevant } from "./recalllog.js";
 import { flat as clip, today } from "./helpers.js";
 import { noteWritten } from "./searchindex.js";
+import { archiveFile, archiveText } from "./archive.js";
+import { redact, redactJson } from "./redact.js";
 
 // Paths inside the camp are written with forward slashes on every system (Windows takes them too),
 // so what the crew and the page are shown reads the same everywhere.
@@ -197,7 +199,14 @@ export function appendMemory(id: CrewId, entry: string, how: KeptHow = "feedback
 // ---------- Sessions ----------
 export type SessionSource = "user" | "direct" | "brief" | "job" | "discord";
 // project: the project the session was part of (recall keeps one project's sessions out of another's search).
-export type SessionLine = { time: string; source: SessionSource; task: string; result: string; status: string; file: string; project?: string };
+// run, expedition, quest, commit: which run it was, and the build of the app it ran on (what joins a
+// session to the feed, the quest log and its trace).
+export type SessionLine = { time: string; source: SessionSource; task: string; result: string; status: string; file: string; project?: string;
+  run?: string; expedition?: string; quest?: string; commit?: string };
+// What a session ran on, kept at the top of its file: its ids, the build, the model, hashes of its
+// prompt, tools and skills (trace.ts), and where its trace is.
+export type SessionMeta = { run?: string; expedition?: string; quest?: string; thread?: string; commit?: string; model?: string;
+  prompt?: string; tools?: string; skills?: string; trace?: string };
 
 // The same length, with its lines kept: for what's shown back to you as it was written (a reply
 // with a table or a list in it). Runs of blank lines are closed up.
@@ -208,7 +217,7 @@ const clipLines = (s: string, n: number) => {
 
 export function recordSession(
   id: CrewId,
-  s: { source: SessionSource; task: string; result: string; status: string; messages: unknown[] }
+  s: { source: SessionSource; task: string; result: string; status: string; messages: unknown[]; meta?: SessionMeta }
 ) {
   const ws = workspace(id);
   ensureWorkspace(id);
@@ -218,12 +227,15 @@ export function recordSession(
   // Image and PDF data is left out (it's most of a transcript's size and is never read back).
   // Skip the deep clone when nothing has base64 media.
   const messages = hasMedia(s.messages) ? stripMedia(s.messages) : s.messages;
-  writeFileSync(file, JSON.stringify({ time, agent: id, source: s.source, status: s.status, task: s.task, result: s.result, messages }));
-  maybePruneTranscripts(ws.sessions);
   const project = currentProjectId();
-  const line: SessionLine = { time, source: s.source, task: clip(s.task, 600), result: clipLines(s.result, 1500), status: s.status, file, ...(project ? { project } : {}) };
+  const meta = s.meta ?? {};
+  // Credentials are taken out as it's written (redactJson: no copy is made, and a thinking block's signature stays as it came).
+  writeFileSync(file, JSON.stringify({ time, agent: id, source: s.source, status: s.status, ...(project ? { project } : {}), ...meta, task: s.task, result: s.result, messages }, redactJson));
+  maybePruneTranscripts(ws.sessions, id);
+  const line: SessionLine = { time, source: s.source, task: redact(clip(s.task, 600)), result: redact(clipLines(s.result, 1500)), status: s.status, file, ...(project ? { project } : {}),
+    ...(meta.run ? { run: meta.run } : {}), ...(meta.expedition ? { expedition: meta.expedition } : {}), ...(meta.quest ? { quest: meta.quest } : {}), ...(meta.commit ? { commit: meta.commit } : {}) };
   appendLine(ws.index, JSON.stringify(line));
-  trimSessionIndex(ws.index);
+  trimSessionIndex(ws.index, id);
   noteWritten(); // the search index takes the new session in
   return file;
 }
@@ -245,12 +257,13 @@ const stripMedia = (v: any): any => {
   return v;
 };
 
-// Keep each agent's newest transcripts; older ones are deleted. The one-line summary of every
-// session stays in index.jsonl, so run history and "recent sessions" are unaffected.
+// Keep each agent's newest transcripts; older ones go to the archive (camp/archive/sessions/<agent>/,
+// gzipped). The one-line summary of every session stays in index.jsonl, so run history and
+// "recent sessions" are unaffected.
 export const TRANSCRIPTS_KEPT = 300;
 const INDEX_KEPT = 2000;
 const pruneEvery = new Map<string, number>(); // dir → writes since last prune
-function maybePruneTranscripts(dir: string) {
+function maybePruneTranscripts(dir: string, id: string) {
   const at = `${process.cwd()}|${dir}`;
   const n = (pruneEvery.get(at) ?? 0) + 1;
   pruneEvery.set(at, n);
@@ -261,14 +274,15 @@ function maybePruneTranscripts(dir: string) {
       if (files.length <= TRANSCRIPTS_KEPT + 20) return;
     } catch { return; }
   }
-  pruneTranscripts(dir);
+  pruneTranscripts(dir, id);
   pruneEvery.set(at, 0);
 }
-function pruneTranscripts(dir: string) {
+function pruneTranscripts(dir: string, id: string) {
   const files = readdirSync(dir).filter((f) => f.endsWith(".json")).sort(); // names start with the time
-  for (const f of files.slice(0, Math.max(0, files.length - TRANSCRIPTS_KEPT))) rmSync(join(dir, f), { force: true });
+  // Archived; deleted only if it couldn't be (a full disk), so the folder stays the size the camp counts on.
+  for (const f of files.slice(0, Math.max(0, files.length - TRANSCRIPTS_KEPT))) archiveFile("sessions", join(dir, f), id) ?? rmSync(join(dir, f), { force: true });
 }
-function trimSessionIndex(index: string) {
+function trimSessionIndex(index: string, id: string) {
   if (!existsSync(index)) return;
   try {
     const st = statSync(index);
@@ -276,6 +290,7 @@ function trimSessionIndex(index: string) {
     if (st.size < INDEX_KEPT * 400) return;
     const lines = readFileSync(index, "utf8").split("\n").filter(Boolean);
     if (lines.length <= INDEX_KEPT) return;
+    archiveText("session-index", id, lines.slice(0, -INDEX_KEPT).join("\n") + "\n");
     writeAtomic(index, lines.slice(-INDEX_KEPT).join("\n") + "\n");
   } catch { /* leave the index alone */ }
 }

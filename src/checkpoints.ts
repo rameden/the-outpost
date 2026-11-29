@@ -24,6 +24,7 @@ import { currentExpeditionId, currentRunKey } from "./context.js";
 import { writeJsonAtomic } from "./atomic.js";
 import { gitSafeEnv } from "./sandbox.js";
 import { OUTPOST } from "./outpost.js";
+import { archiveDir } from "./archive.js";
 
 export const CHECKPOINTS_DIR = join("camp", "checkpoints");
 const MAX_SNAPSHOT_BYTES = 5_000_000;
@@ -73,7 +74,9 @@ function prune() {
     .sort((a, b) => b.at - a.at);
   for (const d of dirs.slice(KEEP)) {
     for (const snap of load(d.name)?.snapshots ?? []) dropRefs(snap, d.name);
-    rmSync(join(CHECKPOINTS_DIR, d.name), { recursive: true, force: true });
+    // The files as they were before the run go to the archive (camp/archive/checkpoints/<id>/), so an
+    // eval can still be made of it later. Its git snapshots are let go (above), and it can't be undone from there.
+    archiveDir("checkpoints", join(CHECKPOINTS_DIR, d.name)) ?? rmSync(join(CHECKPOINTS_DIR, d.name), { recursive: true, force: true });
     manifestCache.delete(d.name);
   }
 }

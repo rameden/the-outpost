@@ -24,6 +24,7 @@ import { conversationOf, prStates, pulls as knownPulls, type Pull } from "./pull
 import { questCost, recentQuests, type QuestEntry } from "./questlog.js";
 import { ROSTER } from "./roster.js";
 import { drive } from "./settings.js";
+import { allSignals, sendsFindingsBack, signalsBegan } from "./signals.js";
 import { askSmall } from "./small.js";
 import { allTurns, shortened } from "./threads.js";
 import { MAE_KEY, getTicket, loadTickets, type MaeTicket } from "./tickets.js";
@@ -200,6 +201,13 @@ export function projectPayoff(id: string, days = 30, now = Date.now()) {
   const every = allTurns().filter((t) => ids.has(t.thread));
   const turns = every.filter((t) => recent(t.time));
 
+  // Someone sent back to the work is on record as it happens (signals.ts): that's what's counted.
+  // Anything from before the signals on file begin has none, because nobody was recording yet:
+  // for those it's told the way it always was, from how the next request is worded.
+  const began = signalsBegan();
+  const onRecord = (iso: string) => began !== null && new Date(iso).getTime() >= began;
+  const backs = allSignals().filter((s) => s.kind === "sent_back");
+
   // Reviews: what they found, and whether you sent the findings back to be fixed.
   const reviews = turns.filter((t) => spentOn(t.task) === "review" && t.status === "done");
   let findings = 0, blockers = 0, sentBack = 0, clean = 0;
@@ -207,8 +215,13 @@ export function projectPayoff(id: string, days = 30, now = Date.now()) {
     const f = findingsIn(r.reply);
     findings += f.n; blockers += f.blockers;
     if (!f.n) clean++;
+    if (onRecord(r.time)) {
+      const at = new Date(r.time).getTime();
+      if (backs.some((s) => s.detail?.why === "review" && s.thread === r.thread && new Date(s.time).getTime() >= at)) sentBack++;
+      continue;
+    }
     const later = every.slice(every.indexOf(r) + 1).filter((t) => t.thread === r.thread); // the record is in the order things happened
-    if (later.some((t) => t.task.trimStart().startsWith("Fix these review findings"))) sentBack++;
+    if (later.some((t) => sendsFindingsBack(t.task))) sentBack++;
   }
 
   // Pull requests of this project's conversations, as the camp last saw them.
@@ -226,6 +239,10 @@ export function projectPayoff(id: string, days = 30, now = Date.now()) {
   }
   const total = Object.values(usage).reduce((s, u) => s + u.cost, 0);
   const checking = usage.review.cost + usage.opinion.cost + usage.fixup.cost;
+  // Sent back after a failed check: each time on record, and from before that, each fix-up in
+  // the quest log (told by its brief). What they used is the quest log's either way (above).
+  const fixups = backs.filter((s) => s.detail?.why === "checks" && s.project === id && recent(s.time)).length +
+    recentQuests(Number.MAX_SAFE_INTEGER).filter((q) => q.project === id && recent(q.time) && !onRecord(q.time) && spentOn(q.task) === "fixup").length;
 
   const rated = allFeedback().filter((f) => turns.some((t) => t.expedition === f.expedition));
   return {
@@ -235,7 +252,7 @@ export function projectPayoff(id: string, days = 30, now = Date.now()) {
     checkingShare: total > 0 ? Math.round((100 * checking) / total) : 0, // percent of usage that went on reviews, second opinions and fix-ups
     reviews: { asked: reviews.length, findings, blockers, sentBack, clean },
     opinions: turns.filter((t) => spentOn(t.task) === "opinion").length,
-    fixups: usage.fixup.runs,
+    fixups,
     prs: { seen: prs.length, merged: prs.filter((x) => x.state === "MERGED").length, open: prs.filter((x) => x.state === "OPEN").length, feedbackRounds: rounds, medianHoursToPr: median(hours) },
     ratings: { up: rated.filter((f) => f.rating === "up").length, down: rated.filter((f) => f.rating === "down").length },
   };

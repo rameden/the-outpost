@@ -2,7 +2,7 @@
 // camp leaves it out as unchanged.
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
-import { useCampEvents, useCampState } from "./camp.ts";
+import { handleEvent, useCampEvents, useCampState } from "./camp.ts";
 import { createFeedStore } from "./feed/store.ts";
 
 afterEach(() => { vi.unstubAllGlobals(); vi.useRealTimers(); });
@@ -55,6 +55,20 @@ test("a reload that fails is flagged as out of date until one works", async () =
   await waitFor(() => expect(result.current.stale).toBe(false));
   expect(result.current.S?.running).toEqual([]);
   vi.restoreAllMocks();
+});
+
+// ---------- What an event sets off ----------
+test("a thumb given in any tab reloads the page's state (the header's count of runs to rate), but not while the saved feed is replaying", () => {
+  const store = createFeedStore();
+  const refresh = vi.fn();
+  let seq = 0;
+  const event = (body: object) => ({ ...body, seq: ++seq, time: new Date().toISOString() }) as Parameters<typeof handleEvent>[1];
+  handleEvent(store, event({ type: "expedition_start", id: "r1", task: "Tidy the notes", source: "user", expeditionId: "r1" }), { replaying: false, refresh });
+  expect(refresh).toHaveBeenCalledTimes(0);
+  handleEvent(store, event({ type: "feedback", id: "r1", rating: "up", expeditionId: "r1" }), { replaying: true, refresh });
+  expect(refresh).toHaveBeenCalledTimes(0); // the state is loaded once when the stream says hello
+  handleEvent(store, event({ type: "feedback", id: "r1", rating: "down", note: "Lost two files", expeditionId: "r1" }), { replaying: false, refresh });
+  expect(refresh).toHaveBeenCalledTimes(1);
 });
 
 // ---------- The live stream ----------

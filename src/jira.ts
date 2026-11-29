@@ -10,27 +10,42 @@
 // for looking a ticket up or searching. Nothing here writes to Jira.
 //
 // Safety:
-//  - The token is kept in camp/jira.json (your machine only: camp/ isn't in git; the file is
-//    readable by you alone). No agent can read that file, by file tool or sandboxed shell, and
-//    the token is never sent to the page or put in a prompt.
+//  - The token is kept in your system's own credential store (the macOS keychain, the Linux
+//    keyring, a file encrypted for your Windows account; src/secrets.ts says which, and falls back
+//    to a file only you can read where there's none). camp/jira.json holds who's linked (address,
+//    email, name) and never the token. A link made before this kept the token in camp/jira.json:
+//    it's moved to the store the first time it's read, and taken out of the file once it has read
+//    back from there. The token is never sent to the page or put in a prompt, and wherever its
+//    value turns up in the camp's records it's replaced (src/redact.ts).
 //  - The camp only ever calls a Jira Cloud address (*.atlassian.net, *.jira.com) over https, and
 //    doesn't follow redirects, so a mistyped or malicious address can't point it somewhere else.
 //  - What a ticket says was written by whoever could edit it. It reaches the crew marked as the
 //    ticket's content, to be read, not obeyed.
 
-import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { dirname } from "node:path";
+import { existsSync, readFileSync, rmSync } from "node:fs";
 import { jiraWrite, setJiraWrite, jiraFilter, setJiraFilter, JIRA_MOMENTS } from "./settings.js";
 import type { Tool } from "./tools.js";
 import { writeJsonAtomic } from "./atomic.js";
 import { OUTPOST } from "./outpost.js";
+import { registerSecret } from "./redact.js";
+import { deleteSecret, readSecret, secretBackend, secretPlace, secretService, setSecret, type SecretStore } from "./secrets.js";
 
 export const JIRA_PATH = "camp/jira.json";
 export type JiraCredentials = { siteUrl: string; email: string; apiToken: string };
-type Saved = JiraCredentials & { accountId?: string; displayName?: string; connected?: string };
+// What camp/jira.json holds: who's linked, not the token. (apiToken: only in a file written
+// before the token went to the secret store; it's moved there the first time it's read.)
+type Saved = { siteUrl: string; email: string; apiToken?: string; accountId?: string; displayName?: string; connected?: string };
 // What the page is told: never the token.
 // filter: which tickets are pulled in (JQL), a setting for the whole camp.
-export type JiraStatus = { connected: boolean; siteUrl: string | null; email: string | null; displayName: string | null; source: "saved" | "environment" | null; filter: string };
+// tokenStore, tokenPlace: where this machine keeps a linked account's token, as a kind and in
+// words ("the macOS keychain"); "file" means it has no credential store the camp can use.
+// problem: what's wrong with the link you made, in plain words (the keychain is locked, the token
+// isn't there any more, it couldn't be moved out of camp/jira.json). With one of the first two,
+// connected is false and the address and email are still told, so the page can say whose link it is.
+export type JiraStatus = {
+  connected: boolean; siteUrl: string | null; email: string | null; displayName: string | null; source: "saved" | "environment" | null; filter: string;
+  tokenStore?: SecretStore; tokenPlace?: string; problem?: string;
+};
 
 export class JiraError extends Error {
   // fixable: something you can put right yourself (a wrong address, token, key, or search).
@@ -86,7 +101,12 @@ function describe(status: number, body: string): string {
 
 export function jiraClient(creds: JiraCredentials) {
   const base = checkSiteUrl(creds.siteUrl);
-  const auth = `Basic ${Buffer.from(`${creds.email}:${creds.apiToken}`).toString("base64")}`;
+  const basic = Buffer.from(`${creds.email}:${creds.apiToken}`).toString("base64");
+  const auth = `Basic ${basic}`;
+  // However the token got here (typed, the environment, the store), the records never show it,
+  // nor the form it's sent in.
+  registerSecret(creds.apiToken, JIRA_TOKEN);
+  registerSecret(basic, JIRA_TOKEN);
   async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
     for (let attempt = 0; ; attempt++) {
       let res: Response;
@@ -141,48 +161,132 @@ export function jiraClient(creds: JiraCredentials) {
 }
 
 // ---------- The connection ----------
-function saved(): Saved | null {
+// Who's linked is in camp/jira.json; the token is in the secret store (src/secrets.ts) under this
+// name, in an item of this outpost's own, so two outposts never share or overwrite a token.
+const JIRA_TOKEN = "jira-token";
+
+function record(): Saved | null {
   if (!existsSync(JIRA_PATH)) return null;
   try {
-    const s = JSON.parse(readFileSync(JIRA_PATH, "utf8")) as Saved;
-    return s.siteUrl && s.email && s.apiToken ? s : null;
+    const s = JSON.parse(readFileSync(JIRA_PATH, "utf8")) as Saved | null;
+    return s && s.siteUrl && s.email ? s : null;
   } catch { return null; }
 }
 function fromEnvironment(): JiraCredentials | null {
   const { JIRA_BASE_URL: siteUrl, JIRA_EMAIL: email, JIRA_API_TOKEN: apiToken } = process.env;
   return siteUrl && email && apiToken ? { siteUrl, email, apiToken } : null;
 }
-const credentials = (): JiraCredentials | null => fromEnvironment() ?? saved();
-export const jiraConnected = () => !!credentials();
 
-export function jiraStatus(): JiraStatus {
-  const env = fromEnvironment(), s = saved();
-  const filter = jiraFilter();
-  if (env) return { connected: true, siteUrl: env.siteUrl, email: env.email, displayName: null, source: "environment", filter };
-  if (s) return { connected: true, siteUrl: s.siteUrl, email: s.email, displayName: s.displayName ?? null, source: "saved", filter };
-  return { connected: false, siteUrl: null, email: null, displayName: null, source: null, filter };
+// What couldn't be done a moment ago isn't tried again on every request (a keychain that's
+// locked, or showing an unlock window, is slow to say no): once in a while is enough. Kept per
+// folder, as everything about a link is.
+const TRY_AGAIN_MS = 10 * 60_000;
+const moveFailed = new Map<string, { at: number; why: string }>(); // a token that wouldn't move out of jira.json
+const leftBehind = new Map<string, { at: number; why: string }>(); // a token that wouldn't leave the store when Jira was unlinked
+const recent = (failed: { at: number } | undefined, now: number) => !!failed && now >= failed.at && now - failed.at < TRY_AGAIN_MS;
+export function forgetJiraTriesForTests() { moveFailed.clear(); leftBehind.clear(); }
+
+// A link made before tokens went to the secret store has its token in camp/jira.json. Move it:
+// write it to the store, read it back from there, and only then rewrite the file without it. If
+// any of that fails the file is left exactly as it is, and says why.
+function moveToken(s: Saved, token: string, now = Date.now()): string | null {
+  const here = process.cwd(), failed = moveFailed.get(here);
+  if (failed && recent(failed, now)) return failed.why;
+  const fail = (why: string) => { moveFailed.set(here, { at: now, why }); return why; };
+  const kept = setSecret(JIRA_TOKEN, token);
+  if (!kept.ok) return fail(kept.why);
+  const back = readSecret(JIRA_TOKEN, { fresh: true });
+  if (back.value !== token) return fail(back.state === "unreachable" ? `it couldn't be read back (${back.why})` : "it didn't read back as it was written");
+  const { apiToken: _moved, ...rest } = s;
+  try { writeJsonAtomic(JIRA_PATH, rest, { mode: 0o600 }); } // a new file each time, so the mode always holds
+  catch (e) { return fail(`${JIRA_PATH} couldn't be rewritten (${(e as NodeJS.ErrnoException)?.code ?? "write error"})`); }
+  moveFailed.delete(here);
+  return null;
 }
 
-// Check the address, email and token with Jira (who does it say you are?), then keep them.
+// The link you made, with its token if it can be had, and what's wrong with it if anything is.
+type Link = { saved: Saved; token?: string; problem?: string };
+function savedLink(now = Date.now()): Link | null {
+  const s = record();
+  if (!s) return null;
+  if (s.apiToken) {
+    registerSecret(s.apiToken, JIRA_TOKEN);
+    const why = moveToken(s, s.apiToken, now);
+    return why === null ? { saved: s, token: s.apiToken }
+      : { saved: s, token: s.apiToken, problem: `Jira's API token is still in ${JIRA_PATH}: it couldn't be moved to ${secretPlace()} (${why}). Jira works as before, and the move is tried again every few minutes.` };
+  }
+  const read = readSecret(JIRA_TOKEN, { now });
+  if (read.state === "found") return { saved: s, token: read.value };
+  if (read.state === "unreachable") return { saved: s, problem: `Jira is linked, but its API token can't be read from ${secretPlace()}: ${read.why}. Once that's put right Jira works again by itself, within a few minutes; or link Jira again in Settings → Connectors.` };
+  return { saved: s, problem: `Jira was linked, but its API token isn't in ${secretPlace()} any more. (It's kept for this folder on this machine, so it doesn't follow a folder that's moved or copied.) Link Jira again in Settings → Connectors.` };
+}
+const credentials = (): JiraCredentials | null => {
+  const env = fromEnvironment();
+  if (env) return env;
+  const l = savedLink();
+  return l?.token ? { siteUrl: l.saved.siteUrl, email: l.saved.email, apiToken: l.token } : null;
+};
+// Linked and usable: there's a token to call Jira with.
+export const jiraConnected = () => !!credentials();
+
+// A token that couldn't be taken out of the store when Jira was unlinked: tried again now and
+// then, and said until it's gone.
+function stillThere(now = Date.now()): string | undefined {
+  const here = process.cwd(), left = leftBehind.get(here);
+  if (!left) return undefined;
+  if (!recent(left, now)) {
+    const gone = deleteSecret(JIRA_TOKEN);
+    if (gone.ok) { leftBehind.delete(here); return undefined; }
+    leftBehind.set(here, { at: now, why: gone.why });
+  }
+  return `Jira is unlinked, but its API token couldn't be removed from ${secretPlace()}: ${leftBehind.get(here)!.why}. It's tried again every few minutes; you can also remove it there yourself (the item "${secretService()}").`;
+}
+
+export function jiraStatus(): JiraStatus {
+  const env = fromEnvironment(), l = savedLink();
+  const filter = jiraFilter();
+  if (env) return { connected: true, siteUrl: env.siteUrl, email: env.email, displayName: null, source: "environment", filter };
+  const where = { tokenStore: secretBackend(), tokenPlace: secretPlace() };
+  if (l) return { connected: !!l.token, siteUrl: l.saved.siteUrl, email: l.saved.email, displayName: l.saved.displayName ?? null, source: "saved", filter, ...where, ...(l.problem ? { problem: l.problem } : {}) };
+  const problem = stillThere();
+  return { connected: false, siteUrl: null, email: null, displayName: null, source: null, filter, ...where, ...(problem ? { problem } : {}) };
+}
+
+// Check the address, email and token with Jira (who does it say you are?), then keep them: the
+// token in the secret store, who you are in camp/jira.json.
 export async function connectJira(input: { siteUrl?: unknown; email?: unknown; apiToken?: unknown }): Promise<JiraStatus> {
   const email = String(input.email ?? "").trim(), apiToken = String(input.apiToken ?? "").trim();
   const siteUrl = checkSiteUrl(String(input.siteUrl ?? ""));
   if (!/^\S+@\S+\.\S+$/.test(email)) throw new JiraError("Give the email of your Atlassian account.", 400, true);
   if (!apiToken) throw new JiraError("Paste an API token from your Atlassian account.", 400, true);
   const me = await jiraClient({ siteUrl, email, apiToken }).myself();
-  mkdirSync(dirname(JIRA_PATH), { recursive: true });
-  const record: Saved = { siteUrl, email, apiToken, accountId: me.accountId, displayName: me.displayName, connected: new Date().toISOString() };
-  writeJsonAtomic(JIRA_PATH, record, { mode: 0o600 }); // a new file each time, so the mode always holds
+  const kept = setSecret(JIRA_TOKEN, apiToken); // (it's read back before this says ok)
+  if (!kept.ok) {
+    throw new JiraError(`Jira accepted that token, but it couldn't be kept in ${secretPlace()}: ${kept.why}. `
+      + (secretBackend() === "file" ? "Nothing was linked." : "Nothing was linked. (To keep it in a file only you can read instead, start the camp with OUTPOST_SECRETS=file.)"), 400, true);
+  }
+  const here = process.cwd();
+  const saved: Saved = { siteUrl, email, accountId: me.accountId, displayName: me.displayName, connected: new Date().toISOString() };
+  try { writeJsonAtomic(JIRA_PATH, saved, { mode: 0o600 }); } // a new file each time, so the mode always holds
+  catch (e) { deleteSecret(JIRA_TOKEN); throw e; } // (no link without its record: the token isn't left behind)
+  moveFailed.delete(here); leftBehind.delete(here);
   return jiraStatus();
 }
+// Forget the link: who was linked, and the token.
 export function disconnectJira(): JiraStatus {
+  const here = process.cwd();
   rmSync(JIRA_PATH, { force: true });
+  moveFailed.delete(here);
+  const gone = deleteSecret(JIRA_TOKEN);
+  if (gone.ok) leftBehind.delete(here); else leftBehind.set(here, { at: Date.now(), why: gone.why });
   return jiraStatus();
 }
 function client() {
-  const c = credentials();
-  if (!c) throw new JiraError("Jira isn't connected. The user can connect it in Settings → Connectors.", 400, true);
-  return jiraClient(c);
+  const env = fromEnvironment();
+  if (env) return jiraClient(env);
+  const l = savedLink();
+  if (l?.token) return jiraClient({ siteUrl: l.saved.siteUrl, email: l.saved.email, apiToken: l.token });
+  throw new JiraError(l?.problem ?? "Jira isn't connected. The user can connect it in Settings → Connectors.", 400, true);
 }
 
 // ---------- Reading tickets ----------

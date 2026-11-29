@@ -9,6 +9,8 @@ Evidence that the crew does what it should: single answers, the orchestration lo
 | Summarise the routing log | `npm run routing:report` | No |
 | Run the cases | `npm run eval` | **Yes** |
 | Compare a saved run with the baseline | `npm run eval -- --compare-only evals/results/<time>.json` | No |
+| List the cases made from real runs | `npm run eval:replay` | No |
+| Play a real run again | `npm run eval:replay -- <case id>` | **Yes** |
 
 ## Running the cases
 
@@ -59,6 +61,35 @@ The `size-*` cases (`evals/size.ts`) are five jobs from smallest to largest, eac
 What decides a case is the work, tried by a script the crew never sees (it is passed to `node` on the command line, never written into the folder). How many crew members were sent, whether a plan was drawn up and whether there was a review are **recorded, not required**: they show in the result and never fail a case. Read them down the ladder with the cost: a plan or a review on `size-1` is a finding, and so is `size-5` with neither.
 
 None is in the baseline yet. To record them: `npm run eval -- --trials 5 --write-baseline size-1-typo size-2-function size-3-feature size-4-multifile size-5-build`.
+
+## Playing a real run again
+
+"Make an eval" on a run in the page keeps it as a case (`src/promote.ts`): the request, how it ended, what it cost, and the files it changed as they were before it started. `evals/replay.ts` runs that request again on the code as it is now and sets the two side by side.
+
+```bash
+npm run eval:replay                                   # the cases there are
+npm run eval:replay -- <case id>                      # play one again, with your crew as it's set up now
+npm run eval:replay -- all                            # every case, one after another
+npm run eval:replay -- <case id> --model claude-haiku-5-5:low   # everyone on another model
+npm run eval:replay -- <case id> --judge              # also ask a judge whether it did what you said should have happened
+npm run eval:replay -- <case id> --budget 5           # stop it at $5
+```
+
+The end of an id is enough when only one case has it. Without `--budget` a replay is capped at twice what the run cost the first time ($0.50 at least, $2 when that isn't on record).
+
+**These cases are your work, not the repo's.** A case holds real requests and real file contents, so it lives in `camp/evals/<id>/` (`case.json`, and `files/`), and each replay is saved beside it in `camp/evals/<id>/replays/<time>.json` with the commit it ran on and the model. Everything under `camp/` is ignored by git and stays on this machine. Nothing from a real run is written under `evals/`, which is why these cases are not part of `npm run eval`, its results or the baseline.
+
+It prints status, turns, seconds and cost for the original and the replay, which files each changed, and with `--judge` whether the replay does what the case says should have happened (your own words when you made the case, or the note on a thumbs-down).
+
+A replay is not the same day again:
+
+- It starts with an empty memory, and sees the web and the date as they are now.
+- It has no Jira, GitHub, connectors or calendar, and no attachments.
+- It is seeded with the files the run changed with its file tools, as they were before. The rest of a linked folder, and anything only a shell command touched, is not there.
+- Nobody is there to approve anything: every approval is answered no. Your always-allow list, allowed hosts, command reviewer and "run everything" are left out of its settings, so "push this" is not pushed a second time: the built-in read-only commands run, and anything else runs in the sandbox with no network (if your commands run sandboxed or unasked) or is refused. Questions get the answers you gave the first time, in order.
+- A reply in a conversation has what was asked and answered before it, not the work those earlier runs left behind.
+- A request that went to a crew member you added can't be played: a throwaway camp has only the built-in crew.
+- It is one run each way, so small differences are noise.
 
 ## The baseline, and comparing with it
 
