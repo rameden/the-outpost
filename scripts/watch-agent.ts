@@ -1,73 +1,67 @@
-// Run scheduled jobs in the background on macOS, even when no terminal or dashboard is open.
-//   npm run watch:install     install and start it (checks for due jobs every minute)
-//   npm run watch:uninstall   stop and remove it
+// Run an outpost's scheduled jobs in the background on macOS, even when the outpost is closed.
+//   npm run watch:install              Mae's (this checkout): checks for due jobs every minute
+//   npm run watch:install -- Work      the same for Outpost Work (any name `npm run outpost` lists)
+//   npm run watch:uninstall [-- Work]  stop and remove that one; the others stay
 //
-// It adds a launchd agent for your user (~/Library/LaunchAgents/app.mae.watch.plist) that runs
-// `npm run watch -- --once` in this folder. Output goes to camp/watch.log. If mission control or
-// `npm run watch` is open, the background run stands by (they share camp/scheduler.lock).
+// Each outpost gets a launchd agent of its own (~/Library/LaunchAgents/<label>.plist; the label
+// and the rest are worked out in src/watcher.ts) that runs the watch once a minute in that
+// outpost's folder. Output goes to that outpost's camp/watch.log. While the outpost is open, the
+// background run stands by (they share the outpost's camp/scheduler.lock).
 // Jobs use your Claude login, so Claude Code needs to be signed in for your user.
 
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
-import { homedir } from "node:os";
-import { dirname, join, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
+import { dirname, join } from "node:path";
+import { find, outposts } from "./outpost.ts";
+import { DEFAULT_NAME } from "../src/outpost.ts";
+import { OLD_MAE_LABELS, isMae, plistPath, sh, watchAgent, watchCommand, watchLabels, watchPlist } from "../src/watcher.ts";
 
-const LABEL = "app.mae.watch";
-// What earlier versions installed, under the app's old names: replaced on install, removed on uninstall.
-const OLD_PLISTS = ["camp.guild.watch", "app.satchel.watch"].map((l) => join(homedir(), "Library", "LaunchAgents", `${l}.plist`));
-const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
-const PLIST = join(homedir(), "Library", "LaunchAgents", `${LABEL}.plist`);
 const domain = `gui/${process.getuid?.() ?? 501}`;
-const xml = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-const sh = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`;
 
 function launchctl(...args: string[]): boolean {
   try { execFileSync("launchctl", args, { stdio: "pipe" }); return true; } catch { return false; }
 }
 
-function install() {
-  mkdirSync(dirname(PLIST), { recursive: true });
-  mkdirSync(join(ROOT, "camp"), { recursive: true });
-  const log = join(ROOT, "camp", "watch.log");
-  // A login shell, so npm, node, and claude are found the same way they are in your terminal.
-  const command = `cd ${sh(ROOT)} && npm run --silent watch -- --once`;
-  writeFileSync(PLIST, `<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0">
-<dict>
-  <key>Label</key><string>${LABEL}</string>
-  <key>ProgramArguments</key>
-  <array><string>/bin/zsh</string><string>-lc</string><string>${xml(command)}</string></array>
-  <key>StartInterval</key><integer>60</integer>
-  <key>RunAtLoad</key><true/>
-  <key>ProcessType</key><string>Background</string>
-  <key>StandardOutPath</key><string>${xml(log)}</string>
-  <key>StandardErrorPath</key><string>${xml(log)}</string>
-</dict>
-</plist>
-`);
-  for (const old of OLD_PLISTS) if (existsSync(old)) { launchctl("bootout", domain, old); rmSync(old, { force: true }); }
-  launchctl("bootout", domain, PLIST); // replace an earlier install
-  if (!launchctl("bootstrap", domain, PLIST)) {
-    console.log(`Wrote ${PLIST}, but couldn't start it. Try: launchctl bootstrap ${domain} ${sh(PLIST)}`);
+const quoted = (name: string) => (name.includes(" ") ? `"${name}"` : name);
+
+function install(o: { name: string; dir: string }) {
+  const agent = watchAgent(o.dir, import.meta.resolve("tsx"));
+  const plist = plistPath(agent.label);
+  mkdirSync(dirname(plist), { recursive: true });
+  mkdirSync(join(o.dir, "camp"), { recursive: true });
+  writeFileSync(plist, watchPlist(agent));
+  // Mae's earlier labels give way to the one just written.
+  if (isMae(o.dir)) for (const old of OLD_MAE_LABELS.map((l) => plistPath(l))) if (existsSync(old)) { launchctl("bootout", domain, old); rmSync(old, { force: true }); }
+  launchctl("bootout", domain, plist); // replace an earlier install of this one
+  if (!launchctl("bootstrap", domain, plist)) {
+    console.log(`Wrote ${plist}, but couldn't start it. Try: launchctl bootstrap ${domain} ${sh(plist)}`);
     process.exit(1);
   }
-  console.log(`⏰ Installed. Due jobs now run in the background every minute.\n   Log: ${log}\n   Remove it with: npm run watch:uninstall`);
+  const more = isMae(o.dir) ? "" : ` -- ${quoted(o.name)}`;
+  console.log(`⏰ Installed for Outpost ${o.name}. Its due jobs now run in the background every minute, while it's closed too.\n   Log: ${agent.log}\n   Remove it with: npm run watch:uninstall${more}`);
 }
 
-function uninstall() {
-  const installed = [PLIST, ...OLD_PLISTS].filter((p) => existsSync(p));
-  if (!installed.length) return console.log("The background watcher isn't installed.");
+function uninstall(o: { name: string; dir: string }) {
+  const installed = watchLabels(o.dir).map((l) => plistPath(l)).filter((p) => existsSync(p));
+  if (!installed.length) return console.log(`Outpost ${o.name} has no background watcher installed.`);
   for (const p of installed) { launchctl("bootout", domain, p); rmSync(p, { force: true }); }
-  console.log("Removed the background watcher. Jobs run only while mission control or `npm run watch` is open.");
+  console.log(`Removed Outpost ${o.name}'s background watcher. Its jobs run only while it's open (or \`npm run watch\` is).`);
+}
+
+const args = process.argv.slice(2);
+const name = args.filter((a) => !a.startsWith("--")).join(" ") || DEFAULT_NAME;
+const o = args.some((a) => !a.startsWith("--")) ? find(name) : outposts()[0]; // no name: Mae, this checkout
+if (!o) {
+  console.error(`No outpost called ${name}. These are: ${outposts().map((x) => x.name).join(", ")}.`);
+  process.exit(1);
 }
 
 if (process.platform !== "darwin") {
+  const run = watchCommand(o.dir, import.meta.resolve("tsx"));
   console.log(process.platform === "win32"
-    ? `This installer is for macOS. On Windows, have Task Scheduler run the jobs every few minutes:\n  schtasks /Create /SC MINUTE /MO 5 /TN MaeWatch /TR "cmd /c cd /d \"${process.cwd()}\" && npm run watch -- --once"\n(Remove it with: schtasks /Delete /TN MaeWatch /F)`
-    : "This installer is for macOS. On Linux, run `npm run watch -- --once` from cron or a systemd timer.");
+    ? `This installer is for macOS. On Windows, have Task Scheduler run Outpost ${o.name}'s jobs every few minutes, with this in a Git Bash shell:\n  ${run}`
+    : `This installer is for macOS. On Linux, have cron or a systemd timer run Outpost ${o.name}'s jobs every minute:\n  ${run}`);
   process.exit(1);
 }
-if (process.argv.includes("--uninstall")) uninstall();
-else install();
+if (args.includes("--uninstall")) uninstall(o);
+else install(o);

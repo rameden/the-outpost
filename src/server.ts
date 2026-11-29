@@ -98,6 +98,8 @@ import { pickFolder } from "./picker.js";
 import { uiPage, uiAsset, uiCsp, uiNotBuilt, splashPage, SPLASH_CSP, ASSET_CACHE, isAppPath } from "./ui-files.js";
 import { OUTPOST, describeOutpost, renameOutpost, withOutpost } from "./outpost.js";
 import { chartAddress } from "./hub.js";
+import { SIGN_IN_LINK_ENV, printsSignInLink } from "./signin-print.js";
+import { isMae, sh, watcherStatus } from "./watcher.js";
 import { startReleaseNotes } from "./releases.js";
 
 // CAMP_PORT wins; else the port this outpost was given (camp/outpost.json); else 4747.
@@ -142,6 +144,11 @@ const linkAt = (origin: string, code: string) => `${origin}#k=${code}`;
 const HERE = `http://localhost:${PORT}/`;
 // The address to use from another machine (LAN mode): the first name this machine goes by.
 const fromElsewhere = () => (ACCESS.names.length ? addressOf(ACCESS.names[0], PORT) : null);
+// The code goes in what this prints only for a terminal or the star chart (signin-print.ts): in a
+// log file it would sit in plain text. The mark is this process's alone, not its children's.
+const PRINT_CODES = printsSignInLink();
+delete process.env[SIGN_IN_LINK_ENV];
+const linkCommand = () => `npm run outpost -- link${isMae(process.cwd()) ? "" : ` ${sh(OUTPOST.name)}`}`;
 // One code, good once, as a link for this machine and (in LAN mode) for another.
 function newSignInLink(): string {
   const code = newSignInCode();
@@ -1119,6 +1126,8 @@ const server = http.createServer(async (req, res) => {
 
     // Your notes (notes.ts): all of them. The Notes panel asks when it opens, and when you come back to the window.
     if (req.method === "GET" && url.pathname === "/api/notes") return send(res, 200, { notes: loadNotes() });
+    // Does this outpost run its jobs while it's closed (a background watcher, watcher.ts)? Looks, changes nothing.
+    if (req.method === "GET" && url.pathname === "/api/jobs/background") return send(res, 200, watcherStatus(OUTPOST.name));
     if (req.method === "GET" && url.pathname === "/api/tickets") return send(res, 200, { tickets: loadTickets() });
     // How the crew did on a ticket that's done (?key=): nothing until it's been debriefed (debrief.ts).
     if (req.method === "GET" && url.pathname === "/api/debrief") {
@@ -2285,18 +2294,23 @@ server.on("error", (err: NodeJS.ErrnoException) => {
 });
 server.listen(PORT, ACCESS.listen, () => {
   freshenUsage();
-  console.log(`${sign()}  Outpost ${OUTPOST.name} is up: ${newSignInLink()}`);
-  console.log(`   That link signs one browser in, once. After that, the plain address opens by itself there.`);
+  if (PRINT_CODES) {
+    console.log(`${sign()}  Outpost ${OUTPOST.name} is up: ${newSignInLink()}`);
+    console.log(`   That link signs one browser in, once. After that, the plain address opens by itself there.`);
+  } else {
+    console.log(`${sign()}  Outpost ${OUTPOST.name} is up: ${HERE}${fromElsewhere() ? `\n   From another machine: ${fromElsewhere()}` : ""}`);
+    console.log(`   A browser that has signed in here before opens it by itself. For another, make a sign-in link with: ${linkCommand()}`);
+  }
   if (ACCESS.lan) {
     console.log(`   ⚠️  LAN mode: other machines on this network can reach it${fromElsewhere() ? ` (${ACCESS.names.map((n) => addressOf(n, PORT)).join(", ")})` : ", but this machine has no network address just now"}.`);
     console.log(`      It's plain HTTP: for a home network you trust, never a port forwarded to the internet. The terminal pane only opens on this machine.`);
   }
-  console.log(`   Press Enter here for another sign-in link. Scheduled jobs run while this is open. Ctrl+C to ${word("close")}.`);
+  console.log(`   ${PRINT_CODES ? "Press Enter here for another sign-in link. " : ""}Scheduled jobs run while this is open. Ctrl+C to ${word("close")}.`);
   void announceRuntime();
 });
 
 // Enter in the camp's terminal: a sign-in link for another browser (or after clearing this one's storage).
-rl.on("line", () => console.log(`   Sign in with: ${newSignInLink()}`));
+rl.on("line", () => console.log(PRINT_CODES ? `   Sign in with: ${newSignInLink()}` : `   Make a sign-in link with: ${linkCommand()}`));
 
 // Say up front what the crew runs on, and warn if the subscription login isn't usable.
 async function announceRuntime() {

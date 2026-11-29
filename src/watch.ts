@@ -3,8 +3,9 @@
 //   npm run watch                    keep running; check for due jobs every 30 seconds
 //   npm run watch -- --once          run whatever is due now, then exit (for cron or launchd)
 //   npm run watch -- --run <name>    run one job right now, due or not (to try it out)
-//   npm run watch:install            (macOS) run due jobs in the background every minute, even with
-//                                    nothing open; npm run watch:uninstall removes it
+//   npm run watch:install [-- Work]  (macOS) run an outpost's due jobs in the background every
+//                                    minute, even while it's closed; npm run watch:uninstall
+//                                    [-- Work] removes that one (src/watcher.ts, one per outpost)
 // Mission control (`npm run ui`) runs jobs too. Only one of them runs jobs at a time (a lock in
 // camp/scheduler.lock), so it's safe to have both going.
 

@@ -20,6 +20,22 @@ import { w, a as an, cap } from "../words.ts";
 type Panel = { S: CampState; refresh: () => void };
 
 // ---------- Jobs ----------
+// Whether this outpost's jobs run while it's closed: a background watcher installed for it
+// (src/watcher.ts). The camp only looks; installing is a command you run yourself.
+export type Background = { on: boolean; command: string | null };
+export function BackgroundJobs() {
+  const [bg, setBg] = useState<Background | null>(null);
+  useEffect(() => { let live = true; api<Background>("/api/jobs/background").then((b) => { if (live) setBg(b); }, () => {}); return () => { live = false; }; }, []);
+  if (!bg) return null;
+  return (
+    <p className="panel-note" data-testid="background-jobs">
+      {bg.on ? "Jobs run while this outpost is closed."
+        : bg.command ? <>Jobs only run while this outpost is open. Turn it on with: <code style={{ overflowWrap: "anywhere" }}>{bg.command}</code></>
+        : "Jobs only run while this outpost is open."}
+    </p>
+  );
+}
+
 export function Jobs({ S, refresh }: Panel) {
   const act = (name: string, action: string) => api("/api/jobs", { name, action }).then(refresh, (e) => complain(errorText(e)));
   const [editing, setEditing] = useState<string | null>(null); // a job's name, or "" for a new one
@@ -29,10 +45,11 @@ export function Jobs({ S, refresh }: Panel) {
       <p className="panel-note">
         {S.jobsRunBy === "watch"
           ? `The background watcher is running the jobs right now, so ${w("hq")} is standing by.`
-          : `Jobs run on schedule while ${w("hq")} is open. To run them with nothing open, use npm run watch:install.`}
+          : `Jobs run on schedule while ${w("hq")} is open.`}
         {" "}Quiet runs (nothing new) don't ping you.{S.pausedUntil && <> <b>Paused until your plan's limit resets.</b></>}
         {S.paused && <> <b>Everything is paused: no job runs until you resume.</b></>}
       </p>
+      <BackgroundJobs />
       {!S.jobs.length ? editing === "" ? null : <Empty title="No scheduled jobs">Ask the {leadName()} for something recurring, like “Every weekday at 08:00, summarize what's new in the wiki.”</Empty> : (
         <ul className="list">
           {S.jobs.map((j) => editing === j.name ? <li key={j.name}><JobForm S={S} job={j} done={closeForm} /></li> : (

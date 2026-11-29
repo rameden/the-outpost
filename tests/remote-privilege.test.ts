@@ -23,7 +23,7 @@ async function start() {
   const port = await freePort();
   child = spawn(process.execPath, ["--import", "tsx", join(REPO, "src", "server.ts")], {
     cwd: camp, stdio: ["ignore", "pipe", "pipe"],
-    env: { ...process.env, CAMP_PORT: String(port), CAMP_RUNTIME: "api", ANTHROPIC_API_KEY: "test-key-not-real", ANTHROPIC_BASE_URL: "http://127.0.0.1:9" },
+    env: { ...process.env, CAMP_SIGN_IN_LINK: "1", CAMP_PORT: String(port), CAMP_RUNTIME: "api", ANTHROPIC_API_KEY: "test-key-not-real", ANTHROPIC_BASE_URL: "http://127.0.0.1:9" },
   });
   let text = "";
   child.stderr!.on("data", (d) => (text += d));

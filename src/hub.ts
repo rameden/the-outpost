@@ -29,6 +29,8 @@ export function chartAddress(said: string | undefined): string | null {
 }
 
 // The sign-in link in a line an outpost printed ("…is up: http://localhost:4748/#k=…"), if any.
+// An outpost prints its code only when it's told the chart is reading (CAMP_SIGN_IN_LINK=1,
+// signin-print.ts) or it has a terminal; one started elsewhere prints its plain address.
 export function signInLinkIn(line: string): string | null {
   return line.match(/http:\/\/(?:127\.0\.0\.1|localhost):\d+\/#k=[0-9a-f]+/)?.[0] ?? null;
 }
