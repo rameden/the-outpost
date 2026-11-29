@@ -5,6 +5,7 @@ import { createFeedStore } from "../feed/store.ts";
 import { NO_INBOX, inboxCount, type InboxCount } from "../inbox.ts";
 import type { Need } from "../needs.ts";
 import type { BriefLine, CampEvent, CampState } from "../types.ts";
+import { ConfirmHost } from "./Confirm.tsx";
 import { Inbox } from "./Inbox.tsx";
 
 const calls: { url: string; body?: any }[] = [];
@@ -40,6 +41,35 @@ function show(over: { S?: CampState; needs?: Need[]; count?: InboxCount; store?:
   return { ...on, store, ...view };
 }
 const section = (name: string) => within(screen.getByRole("region", { name }));
+
+test("Keep all and Dismiss all say how many they act on; dismissing asks once; a failure part-way says how far it got", async () => {
+  const keep = (id: string, text: string) => ({ id, kind: "keep", where: "agent:scout", name: "Scout", created: "2026-11-16", text });
+  const tidy = { id: "t1", kind: "tidy", where: "agent:scout", name: "Scout", created: "2026-11-16", before: "a\nb", after: "a" };
+  const S = camp({ memoryProposals: [keep("k1", "One"), keep("k2", "Two"), keep("k3", "Three"), tidy] });
+  const { refresh } = show({ S });
+  render(<ConfirmHost />);
+  const memory = section("Memory");
+  // Keep all keeps the new lines as written; the tidy rewrites, so it's approved on its own card.
+  answer = (_url, body) => body?.id === "k2" ? { status: 400, json: { error: "That's no longer waiting." } } : { json: { ok: true } };
+  await act(async () => { fireEvent.click(memory.getByRole("button", { name: "Keep all 3" })); });
+  expect(calls.map((c) => c.body)).toEqual([{ id: "k1", action: "approve" }, { id: "k2", action: "approve" }]); // it stopped at the one that failed
+  expect(memory.getByRole("alert").textContent).toBe("Kept 1 of 3; the rest are still here. What went wrong: That's no longer waiting.");
+  expect(refresh).toHaveBeenCalledTimes(1); // fetched again, so the list shows what's still waiting
+
+  calls.length = 0; answer = () => ({ json: { ok: true } });
+  await act(async () => { fireEvent.click(memory.getByRole("button", { name: "Dismiss all 4" })); });
+  expect(calls).toEqual([]); // nothing yet: it asks first
+  const dialog = screen.getByRole("alertdialog", { name: "Dismiss all 4 suggestions?" });
+  await act(async () => { fireEvent.click(within(dialog).getByRole("button", { name: "Dismiss all 4" })); });
+  expect(calls.map((c) => c.body)).toEqual(["k1", "k2", "k3", "t1"].map((id) => ({ id, action: "dismiss" })));
+  expect(memory.queryByRole("alert")).toBeNull();
+  expect(refresh).toHaveBeenCalledTimes(2);
+});
+
+test("with one suggestion there's nothing to do all at once", () => {
+  show({ S: camp({ memoryProposals: [{ id: "k1", kind: "keep", where: "agent:scout", name: "Scout", created: "2026-11-16", text: "One" }] }) });
+  expect(screen.queryByRole("button", { name: /^Keep all|^Dismiss all/ })).toBeNull();
+});
 const sections = () => screen.queryAllByRole("region").map((r) => r.getAttribute("aria-label"));
 
 test("with nothing in it, the Inbox says so and what will land here", async () => {

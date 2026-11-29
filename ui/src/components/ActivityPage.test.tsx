@@ -1,4 +1,4 @@
-// The Activity page: Usage, Stats, Automatic work, Scheduled jobs and the Inbox as tabs, with the
+// The Activity page: the Inbox, Usage, Stats, Automatic work and Scheduled jobs as tabs, with the
 // inbox's count on its tab (the number the header and the sidebar show) and ways into Settings.
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
@@ -36,17 +36,30 @@ function show(tab: "usage" | "stats" | "unasked" | "jobs" | "inbox", S = camp(),
   return { setTab, refresh, onOpenSettings, setView, onSeenAll };
 }
 
-test("the tabs are Usage, Stats, Automatic work, Scheduled jobs and Inbox; the Inbox tab carries the inbox's count", () => {
+test("Usage shows a request and its result with their formatting, not the marks that make it", () => {
+  const quest = { time: "2026-11-16T08:00:00Z", character: "Scout", status: "done", cost: 0.1, seconds: 12, turns: 2, model: "claude-opus-5-5",
+    usage: { input: 100, output: 50, cacheRead: 0, cacheWrite: 0 }, task: "## Look\n- read **the nav** and `src/nav.ts`", result: "Found *two* things" };
+  show("usage", camp({ quests: [quest] }));
+  const asked = screen.getByText("Asked").parentElement!;
+  expect(asked.textContent).toBe("Asked Look\nread the nav and src/nav.ts");
+  expect(asked.querySelector("strong")?.textContent).toBe("the nav");
+  expect(asked.querySelector("code")?.textContent).toBe("src/nav.ts");
+  const result = screen.getByText("Result").parentElement!;
+  expect(result.querySelector("em")?.textContent).toBe("two");
+  expect(result.textContent).not.toContain("*");
+});
+
+test("the tabs are Inbox (first, with the inbox's count), Usage, Stats, Automatic work and Scheduled jobs", () => {
   const { setTab } = show("usage", camp(), { waiting: 3, fresh: 2, total: 5 });
   const tabs = within(screen.getByRole("tablist", { name: "Activity" })).getAllByRole("tab");
-  expect(tabs.map((t) => t.textContent)).toEqual(["Usage", "Stats", "Automatic work", "Scheduled jobs", "Inbox5"]);
-  expect(tabs[0].getAttribute("aria-selected")).toBe("true");
-  fireEvent.click(tabs[3]);
+  expect(tabs.map((t) => t.textContent)).toEqual(["Inbox5", "Usage", "Stats", "Automatic work", "Scheduled jobs"]);
+  expect(tabs[1].getAttribute("aria-selected")).toBe("true"); // a tab chosen before is still the one shown
+  fireEvent.click(tabs[4]);
   expect(setTab).toHaveBeenCalledWith("jobs");
   expect(screen.getByText(/what's waiting on you\.$/)).toBeTruthy();
   // With nothing in the inbox the tab has no number.
-  expect(activityTabs().map((t) => [t.id, t.label, t.count ?? 0])).toEqual([["usage", "Usage", 0], ["stats", "Stats", 0], ["unasked", "Automatic work", 0], ["jobs", "Scheduled jobs", 0], ["inbox", "Inbox", 0]]);
-  expect(activityTabs(4).at(-1)!.count).toBe(4);
+  expect(activityTabs().map((t) => [t.id, t.label, t.count ?? 0])).toEqual([["inbox", "Inbox", 0], ["usage", "Usage", 0], ["stats", "Stats", 0], ["unasked", "Automatic work", 0], ["jobs", "Scheduled jobs", 0]]);
+  expect(activityTabs(4)[0].count).toBe(4);
 });
 
 test("Automatic work says what's on and off, and sends you to Settings to change it", async () => {
@@ -64,7 +77,7 @@ test("the arrow keys move along the tabs", () => {
   fireEvent.keyDown(screen.getByRole("tab", { name: "Usage" }), { key: "ArrowRight" });
   expect(setTab).toHaveBeenLastCalledWith("stats");
   fireEvent.keyDown(screen.getByRole("tab", { name: "Usage" }), { key: "ArrowLeft" });
-  expect(setTab).toHaveBeenLastCalledWith("inbox");
+  expect(setTab).toHaveBeenLastCalledWith("inbox"); // the Inbox is just before Usage now
 });
 
 test("Usage links to the limits in Settings, where they're changed", () => {
@@ -79,6 +92,10 @@ test("the Inbox tab is the Inbox: its count in a sentence, and reports that can 
   expect(screen.getByRole("status").textContent).toBe("2 new. Everything that waits on you is listed here, and this is where you answer it.");
   expect(screen.getByRole("region", { name: "Reports" })).toBeTruthy();
   expect(screen.getByText("2 unread")).toBeTruthy();
+  // Each report is headed by the job's name, not its id: the app's own name, or the id in words.
+  const from = screen.getAllByText(/^(Morning brief|Digest)/).map((e) => e.textContent?.replace("New", "").trim());
+  expect(from).toEqual(["Morning brief", "Digest", "Digest"]);
+  expect(screen.queryByText(/morning-brief/)).toBeNull();
   const buttons = screen.getAllByRole("button", { name: "Mark as read" });
   expect(buttons).toHaveLength(2); // the read one has none
   await act(async () => { fireEvent.click(buttons[0]); });

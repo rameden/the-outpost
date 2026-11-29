@@ -1,9 +1,18 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from "vitest";
 import { render } from "@testing-library/react";
-import { Markdown } from "./markdown.tsx";
+import { Markdown, MarkdownLine } from "./markdown.tsx";
 
 const md = (text: string) => render(<Markdown text={text} />).container.querySelector(".md")!;
+
+describe("one-line excerpts", () => {
+  it("keeps the inline formatting and leaves a line's own marks off", () => {
+    const el = render(<div><MarkdownLine text={"# Plan\n> quoted\n- [ ] **do** it\n* and `this`"} /></div>).container.firstElementChild!;
+    expect(el.textContent).toBe("Plan\nquoted\ndo it\nand this");
+    expect(el.querySelector("strong")?.textContent).toBe("do");
+    expect(el.querySelector("code")?.textContent).toBe("this");
+  });
+});
 
 describe("inline formatting", () => {
   it("lets bold wrap a code span", () => {
