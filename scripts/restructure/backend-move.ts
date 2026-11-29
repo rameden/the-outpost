@@ -62,7 +62,7 @@ interface BackendMap {
   /** Whole lines replaced: the first line of `file` starting with `startsWith` becomes `line`. */
   lineEdits: { file: string; startsWith: string; line: string }[];
   /** Text replaced in a file: `find` must be there exactly once (or `replace` already is). */
-  textEdits: { file: string; find: string; replace: string }[];
+  textEdits: { file: string; find: string; replace: string; optional?: boolean }[];
 }
 
 const map = JSON.parse(readFileSync(MAP_FILE, "utf8")) as BackendMap;
@@ -417,6 +417,7 @@ for (const e of map.lineEdits) {
 }
 for (const e of map.textEdits) {
   const work = works.get(e.file);
+  if (!work && e.optional) continue; // a file another branch adds: edited once it's there
   if (!work) die(`The map edits ${e.file}, which isn't a tracked text file.`);
   const at = work.text.indexOf(e.find);
   if (at < 0 && work.text.includes(e.replace)) continue;
