@@ -9,7 +9,7 @@ import { enterSandbox } from "../../tests/helpers/sandbox.ts";
 enterSandbox("errlog");
 process.env.OUTPOST_COMMIT = "abc123def456";
 
-const { ERRORS_PATH, logError, recentErrors, trimErrors, forgetErrorsForTests } = await import("./errlog.store.ts");
+const { ERRORS_PATH, logError, recentErrors, trimErrors, forgetErrorsForTests, failed, pageErrorRoom, countPageError } = await import("./errlog.store.ts");
 const { withExpedition } = await import("../services/run/context.service.ts");
 
 const lines = () => (existsSync(ERRORS_PATH) ? readFileSync(ERRORS_PATH, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l)) : []);
@@ -164,4 +164,27 @@ test("a large file keeps its newer half, and the older half goes to the archive"
   // And it goes on being written to afterwards.
   logError("server", "after the trim");
   assert.equal(lines().at(-1).message, "after the trim");
+});
+
+test("something that failed with nobody waiting is said in the terminal and put on file", () => {
+  const said: string[] = [];
+  const error = console.error;
+  console.error = (...a: unknown[]) => { said.push(a.join(" ")); };
+  try { failed("scheduled jobs", new Error("the timer fell over"), { job: "brief" }); } finally { console.error = error; }
+  assert.deepEqual(said, ["💥 scheduled jobs: the timer fell over"]);
+  const [l] = lines();
+  assert.equal(l.source, "server");
+  assert.equal(l.message, "the timer fell over");
+  assert.equal(l.what, "scheduled jobs");
+  assert.equal(l.job, "brief");
+});
+
+test("the page's own errors: twenty a minute are taken, the rest dropped, and a new minute starts again", () => {
+  const start = Date.parse("2026-03-01T10:00:00Z");
+  for (let i = 0; i < 20; i++) { assert.equal(pageErrorRoom(start + i), true); countPageError(); }
+  assert.equal(pageErrorRoom(start + 30_000), false);
+  assert.equal(pageErrorRoom(start + 60_000), false); // a minute is counted from the first of them
+  assert.equal(pageErrorRoom(start + 60_001), true);
+  countPageError();
+  assert.equal(pageErrorRoom(start + 60_002), true);
 });

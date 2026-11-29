@@ -1,0 +1,131 @@
+// What mission control does by the clock while it's up: scheduled jobs every tick, uploads and the
+// feed file kept tidy, the morning brief, retros, debriefs, the skills curator and the night shift,
+// and your pull requests read again. Nothing here runs until server.ts calls its start function.
+import { emit } from "../run/events.service.js";
+import { afterResume, enqueue, isRunning, queuedJob, queuedWork, runningWork } from "../run/queue.service.js";
+import { claimJob } from "./jobs.service.js";
+import { dueJobs, runJob, claimScheduler, toInbox } from "./scheduler.service.js";
+import { IDLE_FOR, lastAsked, nightDue, runNight } from "./nightshift.service.js";
+import { prWatchOn, uploadKeepDays } from "../outposts/settings.service.js";
+import { pruneUploads } from "../outposts/uploads.service.js";
+import { freshPulls } from "../projects/pulls.service.js";
+import { briefDue, writeBrief } from "../reports/brief.service.js";
+import { debriefsDue, retrosDue, runDebrief, runRetro } from "../reports/reports.service.js";
+import { proposals } from "../memory/keeping.service.js";
+import { pendingDetails } from "../skills/forge.service.js";
+import { curatorTick } from "../skills/curator.service.js";
+import { w as word } from "../crew/words.service.js";
+import { date } from "../../shared/dates.js";
+import { isPaused } from "../../stores/pause.store.js";
+import { pausedUntil } from "../../stores/limits.store.js";
+import { trimFeed } from "../../stores/feed.store.js";
+import { failed } from "../../stores/errlog.store.js";
+
+const TICK_MS = 30_000;
+// Every tick. Each due job is claimed before it's queued (claimJob stamps its last run, which
+// moves its next run on), so whatever happens between here and the run starting, the same slot is
+// never queued twice: not by the next tick, not by a watcher, not after a crash and restart.
+let wasPaused = false;
+// You paused or resumed from the page: the tick needn't notice it a second time.
+export const notePaused = (on: boolean) => { wasPaused = on; };
+export function startJobTick() {
+  wasPaused = isPaused();
+  setInterval(jobTick, TICK_MS);
+}
+function jobTick() {
+  try {
+    // camp/PAUSE can come and go by hand: the page hears of it, and a pause lifted starts the queue again.
+    if (isPaused() !== wasPaused) {
+      wasPaused = !wasPaused;
+      emit({ type: "changed", what: "pause" });
+      if (!wasPaused) afterResume();
+    }
+    if (!claimScheduler("ui")) return; // `npm run watch` already has the jobs
+    for (const due of dueJobs()) {
+      if (queuedJob(due.name)) continue;
+      const job = claimJob(due.name);
+      if (job) enqueue({ label: `job:${job.name}`, run: (signal, id) => runJob(job, signal, id, { claimed: true }) });
+    }
+  } catch (e: any) {
+    failed("scheduled jobs", e); // a timer has nobody to catch for it: one bad tick mustn't end the camp
+  }
+}
+
+// Uploads nothing uses any more are deleted once they're as old as you said (Settings → General),
+// a little after start-up and then once a day. Never, unless you set a number of days.
+function tidyUploads() {
+  const days = uploadKeepDays();
+  if (!days) return;
+  try {
+    const gone = pruneUploads(days);
+    if (gone.batches) console.log(`🧹 Cleared ${gone.files} upload${gone.files === 1 ? "" : "s"} nothing uses any more (older than ${days} days).`);
+  } catch (e: any) { failed("clearing uploads", e); }
+}
+export function startUploadTidy() {
+  setTimeout(tidyUploads, 60_000).unref();
+  setInterval(tidyUploads, 24 * 3_600_000).unref();
+}
+
+// The feed file is trimmed at start-up; a camp that stays up for weeks checks now and then too.
+export function startFeedTrim() {
+  setInterval(() => { trimFeed(); }, 6 * 3_600_000).unref();
+}
+
+// ---------- What the camp does unasked: the morning brief and the weekly retro ----------
+// Both are worked out from the record (brief.service.ts, retro.ts). The brief calls no model; the retro
+// makes one small call per project per week, and only proposes: you approve what's kept.
+export const waitingOnYou = () => { try { return { memory: proposals().length, skills: pendingDetails().length }; } catch { return { memory: 0, skills: 0 }; } };
+let retroing = false;
+// A ticket's debrief (debrief.ts): one small call when it's done, which only proposes too.
+let debriefing = false;
+const debriefFailed = new Map<string, number>(); // one that couldn't be written is tried again in an hour, not every minute
+const lessonsLine = (n: number) => (n ? ` ${n} ${n === 1 ? "lesson is" : "lessons are"} waiting for your say in Settings, Memory.` : "");
+let nighting = false;
+export function startUnasked() {
+  setInterval(unaskedTick, 60_000).unref();
+}
+function unaskedTick() {
+  try {
+    if (!isPaused() && briefDue()) void writeBrief({ running: isRunning, waiting: waitingOnYou(), announce: true }).catch((e) => failed("morning brief", e));
+    if (!retroing && !pausedUntil() && !isPaused()) {
+      const due = retrosDue();
+      if (due.length) {
+        retroing = true;
+        void (async () => { for (const r of due) await runRetro(r.id, r.week).catch((e) => failed("retro", e)); })().finally(() => { retroing = false; });
+      }
+    }
+    if (!debriefing && !pausedUntil() && !isPaused()) {
+      const due = debriefsDue().filter((key) => Date.now() - (debriefFailed.get(key) ?? 0) > 3_600_000);
+      if (due.length) {
+        debriefing = true;
+        void (async () => {
+          for (const key of due) {
+            try {
+              const d = await runDebrief(key);
+              emit({ type: "notice", who: "Tickets", emoji: "🎫", depth: 0, text: `${key} is debriefed: how the ${word("crew")} did on it is on the ticket.${lessonsLine(d.proposed.length)}` });
+            } catch (e: any) { debriefFailed.set(key, Date.now()); failed(`debrief ${key}`, e); }
+          }
+        })().finally(() => { debriefing = false; });
+      }
+    }
+    // The skills curator (curator.service.ts): a look over the crew's own skills when the camp is idle and
+    // the last look is old enough. It archives, never deletes, and says what it moved.
+    if (!pausedUntil()) {
+      const pass = curatorTick(Date.now(), { busy: runningWork().size > 0 || queuedWork().length > 0 || retroing || debriefing || nighting, asked: lastAsked(), idleFor: IDLE_FOR });
+      if (pass?.archived.length) toInbox(`Skills archived (${date(pass.at)})`,
+        `Nobody had used ${pass.archived.length === 1 ? "this skill" : "these skills"} in a while, so ${pass.archived.length === 1 ? "it's" : "they're"} in the archive now (skills/_archive). Nothing was deleted: restore from Settings → Skills.\n\n${pass.archived.map((k) => `- ${k}`).join("\n")}`);
+    }
+    // The night shift (nightshift.service.ts): off unless switched on, and only when nothing else is going on.
+    if (!nighting && !isPaused() && nightDue(new Date(), { busy: runningWork().size > 0 || queuedWork().length > 0 || retroing || debriefing })) {
+      nighting = true;
+      void runNight().catch((e) => failed("night shift", e)).finally(() => { nighting = false; });
+    }
+  } catch (e: any) {
+    failed("brief and retro", e);
+  }
+}
+// Your pull requests are read again every ten minutes while the watch is on (the same switch as prs.ts).
+export function startPullRefresh() {
+  setInterval(() => { if (prWatchOn()) void freshPulls(9 * 60_000).catch(() => { /* next time */ }); }, 10 * 60_000).unref();
+  setTimeout(() => { if (prWatchOn()) void freshPulls(9 * 60_000).catch(() => {}); }, 25_000).unref();
+}

@@ -16,7 +16,7 @@
 // can't answer at all doesn't burn every round.
 //
 // This module keeps the goals (camp/goals.json) and makes the decisions. Sending the next round
-// is mission control's job (server.ts), which owns the queue.
+// is the queue's job (queue.service.ts).
 
 import { readJsonFile, writeJsonAtomic } from "../../utils/atomic.js";
 import { emit } from "./events.service.js";

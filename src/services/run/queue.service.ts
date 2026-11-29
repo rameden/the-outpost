@@ -1,0 +1,330 @@
+// The work queue: several expeditions at once and, past the limit, work waiting its turn. It holds
+// what's waiting and what's running, makes a message sent from the page into a piece of work, keeps
+// the queue on disk across a restart, stops work, and sends a goal's next round (which goes
+// through the same queue, so the two live in one file). Mission control (server.ts) calls it.
+import { randomUUID } from "node:crypto";
+import { emit } from "./events.service.js";
+import { declineAsksOf } from "./ask.service.js";
+import { newSteering, type Steering } from "./context.service.js";
+import { runExpedition, runDirect, runChat, CHAT } from "./quartermaster.service.js";
+import { afterRound, clearGoal, continuationPrompt, goalFor, loadGoals, nextRound, runEndsGoal, setGoal, stopGoal, type Goal } from "./goals.service.js";
+import { chainNote, chainReady, unchain } from "./chains.service.js";
+import { buildRequest, type Attachment, type RequestContent } from "./attachments.service.js";
+import { titleConversation } from "./titles.service.js";
+import { recentEvents } from "./livefeed.service.js";
+import { findCrew } from "../crew/crew.service.js";
+import { parallelLimit } from "../outposts/settings.service.js";
+import { projectOf } from "../projects/conversations.service.js";
+import { loadLinks } from "../projects/links.service.js";
+import { afterRun } from "../memory/keeping.service.js";
+import { runFinished } from "../integrations/jiramoments.service.js";
+import { isPaused } from "../../stores/pause.store.js";
+import { pausedUntil } from "../../stores/limits.store.js";
+import { allQuests } from "../../stores/questlog.store.js";
+import { allTurns, threadFor } from "../../stores/threads.store.js";
+import { followResume, loadQueue, planRestore, saveQueue, type SavedWork, type SentRequest } from "../../stores/queuefile.store.js";
+import { failed } from "../../stores/errlog.store.js";
+
+// Plans held for later that have been started this time the camp is up (a run records it as it starts,
+// and this covers one still waiting in the queue), so a second click doesn't start one twice.
+const startedPlans = new Set<string>();
+export const planStarted = (ask: string) => startedPlans.has(ask);
+export const markPlanStarted = (ask: string) => { startedPlans.add(ask); };
+
+// ---------- Several expeditions at once; past the limit, work waits its turn ----------
+// Each piece of work has its own expedition id and stop signal, so its events, approvals, and
+// Stop button stay its own. The limit (settings "parallel", default 3) keeps a subscription's
+// usage limits (or API spend) from draining all at once.
+// steering: what you say to it while it runs (the Steer box on its card) reaches the agents working in it.
+// task: the request's opening words, for the page's list of what's running and waiting.
+// after: a chained request, held until that run has finished. held: the run it waited on didn't
+// finish cleanly (how it ended), so it stays put until you start it anyway or take it off.
+// said: a message's words in full, and retext: change them while it waits (null if they can't be).
+export type Work = { id: string; label: string; run: (signal: AbortSignal, id: string, steering: Steering) => Promise<unknown>; controller?: AbortController; steering: Steering;
+  task?: string; after?: string; held?: string; said?: string; retext?: (said: string) => string | null;
+  thread?: string; // the conversation it's a turn of, when it's one a goal could be set on (goals.service.ts)
+  request?: SentRequest }; // a message sent from the page, as asked: what's kept on disk to start it after a restart
+const queue: Work[] = [];
+const running = new Map<string, Work>();
+// What's waiting (in order) and what's running, to read: the queue is changed only by the functions here.
+export const queuedWork = (): readonly Work[] => queue;
+export const runningWork = (): ReadonlyMap<string, Work> => running;
+
+// The queue is kept on disk (queuefile.store.ts), with the runs that are going, so a restart loses
+// nothing that was waiting. Written on every change: not before what was kept has been brought
+// back (restoreQueue), and not once the camp is closing, when what's left is what the next start picks up.
+let queueKept = false;
+const keptAs = (w: Work): SavedWork => ({ id: w.id, label: w.label, ...(w.task ? { task: w.task } : {}), ...(w.after ? { after: w.after } : {}),
+  ...(w.held ? { held: w.held } : {}), ...(w.thread ? { thread: w.thread } : {}), ...(w.request ? { request: w.request } : {}) });
+export function keepQueue() {
+  if (!queueKept) return;
+  try { saveQueue({ queued: queue.map(keptAs), running: [...running.values()].map(keptAs) }); }
+  catch (e: any) { console.error(`💥 saving the queue: ${e?.message ?? e}`); }
+}
+
+// When each run ended (since this start): a conversation's record keeps when a run began, not
+// when it finished, and a follow-up signal says how long after the answer you wrote back.
+const endedAt = new Map<string, number>();
+function noteEnded(id: string) {
+  endedAt.set(id, Date.now());
+  if (endedAt.size > 500) endedAt.delete(endedAt.keys().next().value!); // the oldest: long past being followed up
+}
+// The same for a run from before this start, as near as the quest log says: its last piece of work, and how long that took.
+export function endOf(id: string): number | undefined {
+  const known = endedAt.get(id);
+  if (known) return known;
+  let end = 0;
+  for (const q of allQuests()) if (q.expedition === id) end = Math.max(end, Date.parse(q.time) + (q.seconds || 0) * 1000 || 0);
+  return end || undefined;
+}
+// The run a signal recorded here is about (signals.store.ts): its conversation and project and, where
+// its label says, who it was with.
+export const aboutWork = (w: Work) => ({
+  expedition: w.id,
+  ...(w.thread ? { thread: w.thread, project: projectOf(w.thread).id } : {}),
+  ...(w.label === "expedition" ? { agent: "quartermaster" } : w.label === "chat" ? { agent: CHAT } : w.label.startsWith("@") ? { agent: w.label.slice(1) } : {}),
+});
+
+export function enqueue(work: Omit<Work, "id" | "steering">): Work {
+  const w = { ...work, id: randomUUID(), steering: newSteering() };
+  queue.push(w);
+  drain();
+  return w;
+}
+
+// While your plan's usage limit is used up, nothing new starts; the queue picks up at the reset.
+// The same while everything is paused (camp/PAUSE, pause.store.ts): what's queued, chained or sent
+// meanwhile waits here, what's running runs on, and it all starts when you resume.
+let resumeTimer: NodeJS.Timeout | null = null;
+export function drain() {
+  const paused = pausedUntil();
+  if (resumeTimer) { clearTimeout(resumeTimer); resumeTimer = null; }
+  if (paused) {
+    resumeTimer = setTimeout(drain, Math.min(paused - Date.now() + 1000, 2_000_000_000));
+    resumeTimer.unref();
+  }
+  while (!paused && !isPaused() && running.size < parallelLimit()) {
+    const at = queue.findIndex(ready);
+    if (at < 0) break;
+    const w = queue.splice(at, 1)[0];
+    w.controller = new AbortController();
+    running.set(w.id, w);
+    w.run(w.controller.signal, w.id, w.steering)
+      .then((r) => (w.thread ? goalAfter(w, r) : undefined))
+      .catch((err: any) => failed(w.label, err, { expedition: w.id }))
+      .finally(() => {
+        running.delete(w.id);
+        noteEnded(w.id);
+        emit({ type: "changed", what: "queue" });
+        drain();
+      });
+  }
+  keepQueue();
+  emit({ type: "changed", what: "queue" });
+}
+
+// A chained request waits for the run it follows (chains.service.ts).
+export const inFlight = (id: string) => running.has(id) || queue.some((q) => q.id === id);
+const ready = (w: Work) => chainReady(w, inFlight);
+
+// A message sent from the page, as a piece of work, made from what was asked: so it starts the
+// same way whether it was sent just now or brought back from camp/queue.json after a restart.
+// built: what it says, as read when it was sent; left out, it's read when it starts.
+export function sentWork(r: SentRequest, built?: { content: RequestContent; attached: Attachment[] }): Omit<Work, "id" | "steering"> {
+  const words = (said: string) => (r.named ? said.match(/^@\w+\s+([\s\S]+)$/)?.[1] ?? "Take a look at what I attached." : said);
+  const request = () => (built ??= buildRequest(words(r.text), r.attachments));
+  const where = r.where;
+  // Worked out when it starts, not now: a chained request follows what its predecessor ended up doing.
+  const chained = () => {
+    if (!r.after) return { workspaces: r.workspaces, links: where.links, extraSystem: undefined as string | undefined };
+    const before = allTurns().find((t) => t.expedition === r.after);
+    const named = new Set(loadLinks().map((l) => l.name));
+    return {
+      workspaces: r.workspaces ?? (r.replyTo ? undefined : before?.workspaces),
+      links: [...new Set([...where.links, ...(before?.links ?? []), ...Object.keys(before?.workspaces ?? {})])].filter((l) => named.has(l) && !(where.without ?? []).includes(l)),
+      extraSystem: chainNote(before, !!r.inThread && before?.thread === r.inThread),
+    };
+  };
+  // While it waits its turn, what you wrote can be changed (the status stack's Edit). Who it's
+  // for and what's attached stay as they were; a goal it set is reworded with it.
+  const retext = r.editable ? (said: string) => {
+    const to = said.match(/^@(\w+)\s+([\s\S]+)$/);
+    if (r.named ? to?.[1].toLowerCase() !== r.named.toLowerCase() : to && findCrew(to[1])) return "It stays with whoever it was for. To send it to someone else, take it off and send a new one.";
+    r.text = said;
+    built = { content: buildRequest(words(said), r.attachments).content, attached: request().attached };
+    const goal = r.goal && goalFor(r.goal.thread);
+    if (r.goal && goal?.set === r.goal.set) r.goal = { thread: r.goal.thread, set: setGoal(r.goal.thread, r.named ? said.replace(/^@\w+\s+/, "") : said, goal.maxRounds).set };
+    return null;
+  } : undefined;
+  const task = (r.named ? r.text.match(/^@\w+\s+([\s\S]+)$/)?.[1] ?? r.text : r.text).replace(/\s+/g, " ").slice(0, 90);
+  const base = { task, after: r.after, said: r.text, retext, request: r };
+  if (r.kind === "chat") return { ...base, label: "chat", run: async (signal, id, steering) => {
+    const c = chained();
+    const res = await runChat(request().content, { attached: request().attached, signal, id, replyTo: r.replyTo, steering, stillRunning: inFlight, links: c.links, without: where.without, model: where.model, extraSystem: c.extraSystem });
+    if (r.isNew) void titleConversation(id, r.text, res.text);
+    return res;
+  } };
+  if (r.kind === "direct") return { ...base, label: `@${r.to}`, run: async (signal, id, steering) => {
+    const c = chained();
+    const res = await runDirect(r.to!, request().content, "direct", request().attached, signal, id, r.replyTo, { workspaces: c.workspaces, steering, stillRunning: inFlight, ...where, links: c.links, extraSystem: c.extraSystem, aside: !!r.aside });
+    if (r.isNew && res) void titleConversation(id, r.text, res.text);
+    if (res && !r.aside) void afterRun({ run: id, who: r.to!, project: where.project, task: r.text, reply: res.text });
+    if (res && !r.aside) void runFinished(id, res.status).catch(() => { /* the ticket goes without */ });
+    return res;
+  } };
+  return { ...base, label: "expedition", run: async (signal, id, steering) => {
+    const c = chained();
+    // review: have this run's changes reviewed before it reports, whatever the project and camp are set to.
+    const res = await runExpedition(request().content, { attached: request().attached, signal, id, replyTo: r.replyTo, workspaces: c.workspaces, steering, stillRunning: inFlight, ...where, links: c.links, extraSystem: c.extraSystem,
+      ...(typeof r.review === "boolean" ? { review: r.review } : {}), ...(r.plan ? { approvedPlan: r.plan } : {}) });
+    if (r.isNew) void titleConversation(id, r.text, res.text);
+    void afterRun({ run: id, who: "quartermaster", project: where.project, task: r.text, reply: res.text });
+    void runFinished(id, res.status).catch(() => { /* the ticket goes without */ });
+    return res;
+  } };
+}
+
+// What was waiting when the camp last went down goes back on the queue, as it was: the same ids,
+// the same order, what was attached. What waited behind a run the restart cut off is held until
+// that run is resumed (or you start it anyway); the rest carries on by itself (queuefile.store.ts).
+export function restoreQueue() {
+  if (closed) return;
+  const saved = loadQueue();
+  queueKept = true;
+  if (!saved.queued.length && !saved.running.length) return keepQueue();
+  const turns = new Map(allTurns().map((t) => [t.expedition, t.status]));
+  const began = (id: string) => turns.has(id) || recentEvents().some((e) => e.type === "expedition_start" && e.id === id);
+  const plan = planRestore(saved, { began, endedAs: (id) => turns.get(id) });
+  for (const s of plan.queue) {
+    const w: Work = { ...sentWork(s.request!), id: s.id, label: s.label, steering: newSteering(), after: s.after, held: s.held, thread: s.thread };
+    if (s.task) w.task = s.task;
+    if (s.request!.plan) startedPlans.add(s.request!.plan.ask); // a plan already on its way isn't started a second time
+    queue.push(w);
+  }
+  if (plan.queue.length) console.log(`   ${plan.queue.length} waiting request${plan.queue.length === 1 ? " is" : "s are"} back in the queue from before the restart.`);
+  for (const d of plan.dropped) if (!d.request) console.log(`   Not brought back after the restart: ${d.task || d.label} (it starts again by its own means, or you can ask for it again).`);
+  drain();
+}
+
+// Stop one expedition (or, with no id, everything running): cancel its calls and answer the
+// approvals it's waiting on with "no". A queued one is simply taken off the queue.
+export function stopWork(id?: string): string[] {
+  const stopped: string[] = [];
+  const waiting = id ? queue.findIndex((w) => w.id === id) : -1;
+  if (waiting >= 0) {
+    const [w] = queue.splice(waiting, 1);
+    unchain(queue, w); // what was queued behind it keeps waiting for what it waited for
+    stopped.push(w.label);
+    // Its goal has nothing left to carry it on: one whose conversation never started goes with
+    // it, and any other ends here, to be taken up again when you say.
+    if (w.thread && goalFor(w.thread)?.status === "active" && !threadBusy(w.thread)) {
+      if (allTurns().some((t) => t.thread === w.thread)) stopGoal(w.thread, runEndsGoal("stopped")!);
+      else clearGoal(w.thread);
+    }
+  }
+  for (const w of running.values()) {
+    if (id && w.id !== id) continue;
+    if (!w.controller || w.controller.signal.aborted) continue;
+    w.controller.abort();
+    stopped.push(w.label);
+    declineAsksOf(w.id);
+  }
+  if (stopped.length) { keepQueue(); emit({ type: "changed", what: "queue" }); }
+  return stopped;
+}
+
+export function queuedJob(name: string) {
+  return [...running.values(), ...queue].some((w) => w.label === `job:${name}`);
+}
+
+// ---------- A goal on a conversation (goals.service.ts) ----------
+// When a run in a conversation with a goal ends, the judge is asked and, if there's more to do,
+// the next round goes out as a reply in that conversation, through the same queue as a message of
+// yours: so the parallel limit, the usage pause, the budget and Stop all apply to it as usual.
+export const threadBusy = (thread: string, but?: string) => [...running.values(), ...queue].some((x) => x.thread === thread && x.id !== but);
+async function goalAfter(w: Work, r: unknown) {
+  const result = r as { status?: unknown; text?: unknown } | null | undefined;
+  if (!w.thread || !result || typeof result.status !== "string") return;
+  await goalCheck(w.thread, { id: w.id, status: result.status, text: typeof result.text === "string" ? result.text : "" });
+}
+async function goalCheck(thread: string, run: { id: string; status: string; text: string }) {
+  if (goalFor(thread)?.status !== "active") return;
+  // You (or a chain) already have something on its way in this conversation: how that run ends decides.
+  if (threadBusy(thread, run.id)) return;
+  const turn = allTurns().find((t) => t.expedition === run.id);
+  // A plan you approved to start later is yours to start: no round is sent past it.
+  const next = await afterRound(thread, run, { project: projectOf(thread).id, paused: isPaused(), waiting: !!turn?.parked && !turn.parked.aside });
+  const goal = goalFor(thread);
+  const started = next && !threadBusy(thread, run.id) ? sendGoalRound(next, run.id) : null;
+  if (goal?.lastReason && !goal.owed) {
+    const text = started ? `Not there yet: ${goal.lastReason} Round ${goal.rounds} of ${goal.maxRounds} is starting.`
+      : goal.status === "done" ? `Goal reached. ${goal.lastReason}`
+      : goal.status === "blocked" ? `The goal needs you. ${goal.lastReason}`
+      : goal.status === "stopped" ? `The goal stopped. ${goal.lastReason}` : "";
+    if (text) emit({ type: "notice", who: "Goal", emoji: "🎯", depth: 0, text, expeditionId: started ?? run.id });
+  }
+}
+// One more round: a reply in the conversation, to whoever it's with, saying keep going.
+function sendGoalRound(goal: Goal, lastRun: string): string | null {
+  const found = threadFor(lastRun, isRunning);
+  if (!found) return null;
+  const project = projectOf(found.thread).id;
+  const brief = continuationPrompt(goal);
+  const shown = `🎯 Goal, round ${goal.rounds} of ${goal.maxRounds}: ${goal.goal}`;
+  const where = { project, links: found.links ?? [], ...(found.without?.length ? { without: found.without } : {}), ...(found.model ? { model: found.model } : {}) };
+  const label = "goal", task = shown.replace(/\s+/g, " ").slice(0, 90);
+  const w = found.agent === CHAT
+    ? enqueue({ label, task, thread: found.thread, run: (signal, id, steering) =>
+        runChat(brief, { signal, id, replyTo: lastRun, steering, stillRunning: isRunning, links: where.links, without: where.without, model: where.model }) })
+    : found.direct
+    ? enqueue({ label, task, thread: found.thread, run: async (signal, id, steering) => {
+        const r = await runDirect(found.agent, brief, "direct", undefined, signal, id, lastRun, { steering, stillRunning: isRunning, ...where, by: "goal" });
+        if (r) void afterRun({ run: id, who: found.agent, project, task: goal.goal, reply: r.text });
+        if (r) void runFinished(id, r.status).catch(() => { /* the ticket goes without */ });
+        return r;
+      } })
+    : enqueue({ label, task, thread: found.thread, run: async (signal, id, steering) => {
+        const r = await runExpedition(brief, { signal, id, replyTo: lastRun, steering, stillRunning: isRunning, displayTask: shown, ...where, by: "goal" });
+        void afterRun({ run: id, who: "quartermaster", project, task: goal.goal, reply: r.text });
+        void runFinished(id, r.status).catch(() => { /* the ticket goes without */ });
+        return r;
+      } });
+  return w.id;
+}
+// Start a round yourself: a goal set on a conversation that's standing still, or one taken up again.
+export function kickGoal(thread: string): boolean {
+  if (threadBusy(thread)) return false;
+  const last = allTurns().filter((t) => t.thread === thread && !t.aside).pop();
+  const goal = last ? nextRound(thread) : null;
+  return !!goal && !!sendGoalRound(goal, last!.expedition);
+}
+// The pause is lifted: the queue starts again, and runs that ended meanwhile get their verdict.
+export function afterResume() {
+  drain();
+  for (const g of loadGoals()) {
+    if (g.status !== "active" || !g.owed) continue;
+    const turn = allTurns().find((t) => t.expedition === g.owed);
+    if (turn) void goalCheck(g.thread, { id: turn.expedition, status: turn.status, text: turn.reply }).catch((e) => failed("goal", e));
+  }
+}
+
+export const isRunning = (id: string) => running.has(id) || queue.some((q) => q.id === id);
+// A conversation with a run of it going or waiting (one it could be moved away from mid-flight, say).
+export const busyToMove = (thread: string, runs: string[]) => threadBusy(thread) || runs.some(isRunning);
+
+// A run the restart cut off has been resumed (as another run): what waited behind it follows the new one.
+export function followResumed(cutOff: string, resumedAs: string) {
+  if (followResume(queue, cutOff, resumedAs)) drain();
+}
+
+// The camp is closing. What's waiting, and what was running, is written as the next start should
+// find it; then every run is stopped and the queue emptied. Says how many of each there were.
+let closed = false;
+export function closeQueue(): { stopped: string[]; waiting: number } {
+  closed = true;
+  keepQueue(); queueKept = false; // what's waiting, and what was running, as the next start finds it
+  const stopped = stopWork();
+  const waiting = queue.length;
+  queue.length = 0;
+  return { stopped, waiting };
+}

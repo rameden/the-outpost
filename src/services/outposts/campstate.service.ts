@@ -1,0 +1,294 @@
+// What mission control's panels are sent: the whole state of the camp (GET /api/state) and one
+// crew member in detail (GET /api/agent). The page imports these types (ui/src/types/camp.ts).
+import { readFileSync, existsSync, readdirSync } from "node:fs";
+import { randomBytes } from "node:crypto";
+import { join } from "node:path";
+import { agentSettings, budgetUsd, campRuntime, parallelLimit, PARALLEL_MAX, shellSettings, approvalLevel, questLimit, QUESTS_MAX, selfEditAllowed, autoTitlesOn, fixAttempts, FIX_ATTEMPTS_MAX, reviewChangesOn, prWatchOn, phoneSettings, DEFAULT_TURNS, termActions, memoryCare, smallModel, autoExcluded, uploadKeepDays, learning, skillCommands } from "./settings.service.js";
+import { chartAddress } from "./hub.service.js";
+import { OUTPOST } from "../../config/outpost.js";
+import { ROSTER } from "../../config/roster.js";
+import { PACKS, RETIRED } from "../../shared/packs.js";
+import { openAsks } from "../run/ask.service.js";
+import { queuedWork, runningWork } from "../run/queue.service.js";
+import { QM_DEFAULTS, quartermasterSpec } from "../run/quartermaster.service.js";
+import { resolveTurns } from "../run/agent.service.js";
+import { sandboxAvailable, sandboxKind } from "../run/sandbox.service.js";
+import { DEFAULT_ALLOW } from "../run/shell.service.js";
+import { loadGoals } from "../run/goals.service.js";
+import { CREW, CREW_IDS, ownOf, activePack, packsLeftOut, currentName, type CrewId } from "../crew/crew.service.js";
+import { readMemory, recentSessions, listOutputs, workspace, ensureWorkspace } from "../memory/memory.service.js";
+import { memoryOverview, proposals } from "../memory/keeping.service.js";
+import { reviews as learningReviews } from "../memory/learning.service.js";
+import { unratedRuns } from "../memory/feedback.service.js";
+import { wikiPages } from "../memory/wiki.service.js";
+import { pendingDetails } from "../skills/forge.service.js";
+import { archivedSkills, lastPass, standings } from "../skills/curator.service.js";
+import { alwaysFor } from "../skills/skillpacks.service.js";
+import { loadJobs, nextRunOf, scriptApproved } from "../jobs/jobs.service.js";
+import { inboxEntries, inboxUnread, schedulerOwner } from "../jobs/scheduler.service.js";
+import { loadTriggers } from "../jobs/triggers.service.js";
+import { history, historyVersion } from "../projects/conversations.service.js";
+import { loadLinks } from "../projects/links.service.js";
+import { prStates, needsYou } from "../projects/pulls.service.js";
+import { connectorStatus, mcpToolsFor } from "../integrations/mcp.service.js";
+import { phoneConfig } from "../integrations/phone.service.js";
+import { voiceState } from "../integrations/voice.service.js";
+import { jiraStatus, writeBackSettings } from "../integrations/jira.service.js";
+import { slackStatus } from "../integrations/slack.service.js";
+import { calendarStatus } from "../integrations/gcal.service.js";
+import { DEFAULT_MODEL, resolveModel } from "../../providers/models.provider.js";
+import { claudeLogin } from "../../providers/claude-code.provider.js";
+import { anthropicKeyState, providersState } from "../../providers/providers.provider.js";
+import { recentQuests, questCost } from "../../stores/questlog.store.js";
+import { creditState, planLimits, pausedUntil, pauseMessage, limitLabel, usageMeasuredAt } from "../../stores/limits.store.js";
+import { pauseState } from "../../stores/pause.store.js";
+
+// A new one each start: a page that was open across a restart sees it change and reloads what it holds.
+export const BOOT_ID = randomBytes(6).toString("hex");
+
+// ---------- State for the panels ----------
+// Spending from the quest log: every API call is logged once (the Quartermaster's own calls,
+// and each quest's), so summing entries doesn't double count.
+function spending(all: ReturnType<typeof recentQuests>) {
+  const now = Date.now();
+  const day = new Date(); day.setHours(0, 0, 0, 0);
+  let today = 0, week = 0, total = 0;
+  const byAgent: Record<string, number> = {}; // today's, by whose calls they were (Orbit's gauge on each planet)
+  for (const q of all) {
+    const c = questCost(q);
+    total += c;
+    const t = new Date(q.time).getTime();
+    if (t >= day.getTime()) { today += c; if (q.character) { const who = currentName(q.character); byAgent[who] = (byAgent[who] ?? 0) + c; } }
+    if (now - t < 7 * 86_400_000) week += c;
+  }
+  // Learning reviews (learning.service.ts) are logged apart from the runs they looked at, so they're added
+  // here: the totals are everything spent, and `reviews` is how much of each was reviews.
+  const reviews = { today: 0, week: 0, total: 0, count: 0 };
+  for (const r of learningReviews()) {
+    const c = r.costUsd, t = new Date(r.time).getTime();
+    total += c; reviews.total += c; reviews.count++;
+    if (t >= day.getTime()) { today += c; reviews.today += c; const who = CREW[r.agent as CrewId]?.name; if (who) byAgent[who] = (byAgent[who] ?? 0) + c; }
+    if (now - t < 7 * 86_400_000) { week += c; reviews.week += c; }
+  }
+  return { today, week, total, byAgent, reviews };
+}
+
+// Skills a crew member can use: its own plus the shared ones.
+function skillsFor(id: CrewId) {
+  const out: { owner: string; name: string; description: string; always: boolean }[] = []; // always: its instructions are in every one of their prompts
+  for (const owner of [id, "shared"]) {
+    const dir = join("skills", owner);
+    if (!existsSync(dir)) continue;
+    for (const name of readdirSync(dir)) {
+      const file = join(dir, name, "SKILL.md");
+      if (!existsSync(file)) continue;
+      const description = readFileSync(file, "utf8").match(/^description:\s*(.+)$/m)?.[1]?.trim() ?? "";
+      out.push({ owner, name, description, always: alwaysFor(owner, name).includes(id) });
+    }
+  }
+  return out;
+}
+
+// Every approved skill on disk, by owner (a crew member, or "shared").
+function installedSkills() {
+  const out: ({ owner: string; name: string; description: string; path: string; commands: string[]; alwaysFor: string[] } & ReturnType<ReturnType<typeof standings>>)[] = [];
+  if (!existsSync("skills")) return out;
+  const standingOf = standings(); // how much each is used, and where the curator has it (curator.service.ts)
+  for (const owner of readdirSync("skills")) {
+    const dir = join("skills", owner);
+    if (!existsSync(dir) || owner.startsWith(".") || owner.startsWith("_")) continue; // (_pending and _archive aren't installed)
+    for (const name of readdirSync(dir)) {
+      const file = join(dir, name, "SKILL.md");
+      if (!existsSync(file)) continue;
+      const description = readFileSync(file, "utf8").match(/^description:\s*(.+)$/m)?.[1]?.trim() ?? "";
+      // commands: what you let this skill run without asking (an imported skill's scripts, or prefixes you gave it).
+      out.push({ owner, name, description, path: file, commands: (skillCommands()[`${owner}/${name}`] ?? []).map((c) => c.prefix),
+        alwaysFor: alwaysFor(owner, name), // the crew members who follow it always, not just when a task matches
+        ...standingOf(owner, name) });
+    }
+  }
+  return out;
+}
+
+export async function agentDetail(id: CrewId) {
+  const c = CREW[id];
+  const spec = id === "quartermaster" ? quartermasterSpec() : ROSTER[id];
+  const { model, effort } = resolveModel({ id, model: spec.model, effort: spec.effort });
+  const runs = recentQuests(Number.MAX_SAFE_INTEGER).filter((q) => currentName(q.character) === c.name).reverse();
+  const done = runs.filter((r) => r.status === "done").length;
+  const costs = runs.map((r) => questCost(r));
+  ensureWorkspace(id);
+  const memoryFile = workspace(id).memory;
+  const mcp = await mcpToolsFor(id);
+  // Runs from before runs were linked to transcripts: find the session that ended during the run.
+  const sessions = recentSessions(id, 2000);
+  const linked = runs.map((r) => {
+    if (r.session) return r;
+    const start = new Date(r.time).getTime();
+    const match = sessions.find((s) => {
+      const end = new Date(s.time).getTime();
+      return end >= start && end <= start + (r.seconds + 10) * 1000;
+    });
+    return match ? { ...r, session: match.file } : r;
+  });
+  return {
+    id, name: c.name, emoji: c.emoji, role: c.role, personality: c.personality, handles: c.handles, notFor: c.notFor, aliases: c.aliases,
+    model, effort: effort ?? "default", defaultModel: spec.model ?? DEFAULT_MODEL, defaultEffort: spec.effort ?? "default",
+    overridden: !!(agentSettings(id).model || agentSettings(id).effort),
+    xp: done * 10,
+    stats: {
+      runs: runs.length,
+      done,
+      successRate: runs.length ? Math.round((100 * done) / runs.length) : null,
+      cost: costs.reduce((a, b) => a + b, 0),
+      avgSeconds: runs.length ? Math.round(runs.reduce((s, r) => s + r.seconds, 0) / runs.length) : null,
+      lastActive: runs[0]?.time ?? null,
+    },
+    runs: linked.slice(0, 100).map((r, i) => ({ ...r, cost: costs[i] })),
+    sessions: recentSessions(id, 60),
+    memory: existsSync(memoryFile) ? readFileSync(memoryFile, "utf8").replace(/^# .*\n+/, "") : "",
+    outputs: listOutputs(id),
+    tools: [...spec.tools, ...mcp].map((t) => ("name" in t.def ? t.def.name : "tool")),
+    skills: skillsFor(id),
+  };
+}
+
+// What /api/agent and /api/state send. The page imports these types (ui/src/types/camp.ts), so it is
+// checked against what the server really returns.
+export type AgentDetail = Awaited<ReturnType<typeof agentDetail>>;
+
+// full: everything. Otherwise the records only Settings shows (every agent's memory, the quest
+// log, the wiki, connectors, the inbox, installed skills) are left out: the page asks for those
+// when Settings is open, and every other refresh stays light.
+export type CampState = Awaited<ReturnType<typeof fullState>>;
+// historySeen: the history stamp the page already has. A light refresh leaves history out when
+// it's unchanged (it's most of the answer, and the sidebar needn't redraw).
+// here: is the browser asking on the camp's own machine? Some settings are changed only there (see onlyHere).
+// lan: the addresses your other machines reach it at (LAN mode), or null: the server knows, and says.
+export async function state(full: boolean, historySeen: string | undefined, here: boolean, lan: string[] | null): Promise<CampState> {
+  return fullState(full, historySeen, here, lan);
+}
+async function fullState(full: boolean, historySeen: string | undefined, here: boolean, lan: string[] | null) {
+  const historyNow = historyVersion();
+  const sameHistory = !full && historySeen === historyNow;
+  const all = recentQuests(Number.MAX_SAFE_INTEGER);
+  const none = <T,>(make: () => T): T => (full ? make() : (undefined as T)); // not sent: the page keeps what it had
+  const xp: Record<string, number> = {};
+  for (const q of all) if (q.status === "done") { const who = currentName(q.character); xp[who] = (xp[who] ?? 0) + 10; }
+  return {
+    bootId: BOOT_ID,
+    here,
+    characters: CREW_IDS.map((id) => {
+      const c = CREW[id];
+      const base = id === "quartermaster" ? QM_DEFAULTS : ROSTER[id];
+      const { model, effort } = resolveModel({ id, model: base?.model, effort: base?.effort });
+      const override = agentSettings(id);
+      return {
+        id, name: c.name, emoji: c.emoji, role: c.role, personality: c.personality,
+        // A crew member you added: everything the dialog needs to show and edit them.
+        custom: !!c.custom, color: c.color ?? null,
+        ...(c.custom ? { handles: c.handles, notFor: c.notFor, persona: (ownOf(id) ?? c).persona ?? "", abilities: c.abilities ?? {}, aliases: (ownOf(id) ?? c).aliases,
+          // Their own name and icon (what the dialog edits), and their names under theme packs.
+          ownName: (ownOf(id) ?? c).name, ownEmoji: (ownOf(id) ?? c).emoji, matchTheme: !!ownOf(id)?.matchTheme, themed: ownOf(id)?.themed ?? {} } : {}),
+        model, effort: effort ?? "default",
+        maxTurns: resolveTurns({ id, maxTurns: base?.maxTurns }), defaultMaxTurns: base?.maxTurns ?? DEFAULT_TURNS,
+        defaultModel: base?.model ?? DEFAULT_MODEL, defaultEffort: base?.effort ?? "default",
+        overridden: !!(override.model || override.effort || override.maxTurns),
+        helpers: id !== "quartermaster" && override.helpers === true, // may send helpers of its own while it works
+      };
+    }),
+    // The theme pack that's on, and every pack there is: the page needs the others' names for the
+    // six too, to know whose an old name in the history is.
+    pack: activePack().id,
+    packs: PACKS,
+    // Packs of yours in camp/packs.json that didn't pass the check, and why (Settings says so), and
+    // the names your packs used to give, by crew id: old history is still written with them.
+    packsLeftOut: packsLeftOut(),
+    packNamesBefore: RETIRED,
+    // Other models you've connected (DeepSeek, Gemini, Groq, OpenAI, OpenRouter): which, and how many models each offers. Never a key.
+    providers: none(() => providersState()),
+    anthropic: anthropicKeyState(),
+    // Reading aloud (voice.service.ts): whether ElevenLabs is connected, and which voice and model read. Never the key.
+    voice: voiceState(),
+    // What's remembered, line by line, and what's waiting for your say (keeping.service.ts).
+    memory: none(() => memoryOverview()),
+    memoryProposals: none(() => proposals()),
+    memories: none(() => CREW_IDS.map((id) => ({ id, name: CREW[id].name, emoji: CREW[id].emoji, memory: readMemory(id), sessions: recentSessions(id, 1000).length }))),
+    xp,
+    running: [...runningWork().values()].map((w) => ({ id: w.id, label: w.label, task: w.task ?? "" })),
+    queued: queuedWork().map((w) => ({ id: w.id, label: w.label, task: w.task ?? "", after: w.after ?? null, held: w.held ?? null, ...(w.retext ? { text: w.said ?? "" } : {}) })),
+    parallel: parallelLimit(),
+    sandbox: { on: shellSettings().sandbox === true, available: sandboxAvailable(), kind: sandboxKind() },
+    // Everything the Settings page shows that isn't already above.
+    settings: {
+      approval: approvalLevel(),
+      allow: shellSettings().allow ?? [],
+      exact: shellSettings().exact ?? [],
+      deny: shellSettings().deny ?? [],
+      allowHosts: shellSettings().allowHosts ?? [],
+      askAlways: shellSettings().ask ?? [],
+      reviewer: shellSettings().reviewer === true,
+      plainApprovals: shellSettings().explain === true,
+      defaultAllow: DEFAULT_ALLOW,
+      questsAtOnce: questLimit(),
+      questsMax: QUESTS_MAX,
+      parallelMax: PARALLEL_MAX,
+      selfEdit: selfEditAllowed(),
+      autoTitles: autoTitlesOn(),
+      uploadKeepDays: uploadKeepDays(), // null: uploads are never deleted by themselves
+      fixAttempts: fixAttempts(),
+      fixAttemptsMax: FIX_ATTEMPTS_MAX,
+      reviewChanges: reviewChangesOn(),
+      prWatch: prWatchOn(),
+      termActions: termActions(),
+      memoryCare: memoryCare(),
+      learning: learning(), // the learning review and the skills curator (Settings → Skills)
+      smallModel: smallModel(),
+      autoExclude: autoExcluded(), // models Auto never picks
+      jiraWrite: writeBackSettings(),
+      phone: { topic: phoneSettings().topic ?? "", server: phoneSettings().server ?? "", approve: phoneSettings().approve ?? null, on: !!phoneConfig() },
+      runtimeLocked: process.env.CAMP_RUNTIME ?? null,
+      outpost: OUTPOST.name, // this outpost's name ("Outpost Mae"); Settings, General renames it
+      outpostDescription: OUTPOST.description ?? "", // what it's for, in the user's words; Settings, General edits it
+      chart: chartAddress(process.env.CAMP_CHART), // the star chart that started this outpost, if one did: the header links back to it
+      // Where it can be reached from: only here, or (LAN mode) your other machines, at these addresses.
+      lan,
+    },
+    installedSkills: none(() => installedSkills()),
+    archivedSkills: none(() => archivedSkills()), // skills the curator set aside (skills/_archive): kept, and one click to restore
+    curator: none(() => lastPass()),               // its last look: when, and what it moved
+    reviews: none(() => learningReviews().slice(-40).reverse()), // the latest learning reviews, for Usage
+    limits: campRuntime() === "claude-code" ? planLimits().map((l) => ({ ...l, label: limitLabel(l.type) })) : [],
+    credit: campRuntime() === "claude-code" ? creditState() : null, // extra usage: running on credit, and how much is left
+    limitsMeasured: usageMeasuredAt() || null, // when the plan's own usage figures were last read
+    pausedUntil: pausedUntil(),
+    pauseMessage: pausedUntil() ? pauseMessage(pausedUntil()!) : null,
+    jobsRunBy: schedulerOwner()?.owner ?? null, // "ui" (here), "watch" (a terminal or background watcher), or nobody yet
+    phone: !!phoneConfig(),
+    asks: openAsks(),
+    paused: pauseState(), // everything is paused by you (camp/PAUSE): { since?, reason? }, or null
+    goals: loadGoals(),
+    // next: when it next comes due, worked out here so the page needn't know cron. scriptApproved: false means its script won't run until you approve it.
+    jobs: loadJobs().map((j) => ({ ...j, next: j.enabled ? nextRunOf(j)?.toISOString() ?? null : null, ...(j.script ? { scriptApproved: scriptApproved(j) } : {}) })),
+    triggers: loadTriggers().map(({ seen, ...t }) => ({ ...t, seen: seen?.length ?? 0 })),
+    quests: none(() => all.slice(-80).reverse().map((q) => ({ ...q, cost: questCost(q) }))),
+    spend: spending(all),
+    budgetUsd: budgetUsd() ?? null,
+    connectors: full ? await connectorStatus() : (undefined as unknown as Awaited<ReturnType<typeof connectorStatus>>),
+    wiki: none(() => wikiPages()),
+    skills: pendingDetails(),
+    inboxCount: inboxUnread(), // for the badge in Settings' own menu: what you haven't marked as read
+    unrated: unratedRuns(),    // runs from the last two weeks you haven't given a thumb, and the newest of them (feedback.service.ts)
+    inbox: none(() => inboxEntries()),
+    links: loadLinks(),
+    history: sameHistory ? (undefined as unknown as ReturnType<typeof history>) : history(), // your conversations, filed under projects (the sidebar)
+    historyVersion: historyNow,
+    jira: jiraStatus(),   // whether your Jira account is linked, and as whom (never the token)
+    slack: slackStatus(), // whether Slack is on, who may use it, and whether it's connected (never a token)
+    gcal: calendarStatus(), // whether your Google Calendar is linked, as whom, and whether the crew may add events (never a token)
+    // The pull requests of recent worktrees, as the camp last saw them (prs.ts). attention: there's something new to look at.
+    prs: prStates().map((p) => ({ ...p, attention: needsYou(p) })),
+    runtime: campRuntime(),
+    login: campRuntime() === "claude-code" ? await claudeLogin() : null,
+  };
+}
