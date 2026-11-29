@@ -7,7 +7,8 @@ import { mkdirSync, readdirSync, rmSync, statSync } from "node:fs";
 import { randomBytes } from "node:crypto";
 import { writeAtomic } from "./atomic.js";
 import { archiveFile } from "./archive.js";
-import { MAX_TOOL_OUTPUT, clipOutput, type ToolOutput } from "./tools.js";
+import type { ToolOutput } from "./tools.js";
+import { MAX_TOOL_OUTPUT, clipOutput } from "./utils/tool-output.js";
 
 export const SPILL_DIR = "camp/spill";
 export const SPILL_KEEP_DAYS = 7; // as long as a task can be picked up again from its saved transcript (runstore.ts)

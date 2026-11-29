@@ -88,27 +88,6 @@ const PRIVATE_CAMP_DIRS = new Set(["checkpoints", "briefs", "runs", "traces", "b
 // read (settings.json.damaged-<time>), and the temp file a write goes through (….tmp-<pid>-<x>).
 const privateName = (name: string) => PRIVATE_CAMP_FILES.has(name.replace(/\.(damaged-[\w-]+|tmp-\d+-[a-z0-9]+)$/, ""));
 
-// Near the turn limit, a note rides along with a tool result so the agent lands the work instead
-// of being cut off mid-step. Used by both runtimes.
-export function wrapUpNote(left: number): string | null {
-  if (left === 3) return `[${w("Camp")} note: you have 3 turns left in this run. Finish the step you're on, then use your last turn for the report: what is done, what is left, and exactly where to pick up (files, commands, findings). Don't start anything new.]`;
-  if (left === 1) return `[${w("Camp")} note: this is your last turn. Don't call another tool. Write the report now: done, left to do, and where to pick up.]`;
-  return null;
-}
-
-// What the user says to an expedition while it's running, as the agent sees it.
-export const steerNote = (texts: string[]) =>
-  `[The user sent this while you were working. It's addressed to the whole ${w("expedition")}: act on it if it concerns your part, and carry on otherwise.]\n${texts.join("\n\n")}`;
-
-// Long tool output is cut so one call can't flood the context. Used by both runtimes.
-export const MAX_TOOL_OUTPUT = 50_000;
-export function clipOutput<T>(out: T): T {
-  if (typeof out === "string" && out.length > MAX_TOOL_OUTPUT) {
-    return (out.slice(0, MAX_TOOL_OUTPUT) + `\n…[cut at ${MAX_TOOL_OUTPUT.toLocaleString()} characters; narrow the request to see the rest]`) as T;
-  }
-  return out;
-}
-
 // A folder's real path, and the real camp folder: a path can reach either through a symlink (on
 // macOS /var is one, to /private/var), so "is this inside that" compares real paths.
 const realOf = (p: string) => { try { return realpathSync.native(p); } catch { return resolve(p); } };

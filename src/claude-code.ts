@@ -21,7 +21,9 @@ import type { Options, SDKMessage, SDKUserMessage, McpSdkServerConfigWithInstanc
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { CallToolRequestSchema, ListToolsRequestSchema } from "@modelcontextprotocol/sdk/types.js";
 import { spillOutput } from "./spill.js";
-import { clipOutput, steerNote, wrapUpNote, type Tool, type ToolOutput } from "./tools.js";
+import type { Tool, ToolOutput } from "./tools.js";
+import { steerNote, wrapUpNote } from "./utils/run-notes.js";
+import { clipOutput } from "./utils/tool-output.js";
 import type { Steering } from "./context.js";
 import { w } from "./words.js";
 import type { RequestContent } from "./attachments.js";

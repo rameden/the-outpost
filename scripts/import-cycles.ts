@@ -331,13 +331,20 @@ export function edgesInside(graph: ImportGraph, cycle: string[]): { from: string
   return out;
 }
 
+/** The same graph with every dynamic import() counted as an edge: what would be a cycle if
+ *  the lazy imports were ordinary ones. */
+export function withDynamicEdges(graph: ImportGraph): ImportGraph {
+  const edges = new Map([...graph.edges].map(([from, to]): [string, string[]] => [from, [...to]]));
+  for (const d of graph.dynamic) edges.set(d.from, [...new Set([...(edges.get(d.from) ?? []), d.to])].sort());
+  return { ...graph, edges };
+}
+
 // --- the command --------------------------------------------------------------------
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const args = process.argv.slice(2);
   const root = resolve(args.find((a) => !a.startsWith("--")) ?? join(dirname(fileURLToPath(import.meta.url)), "..", "src"));
-  const graph = buildImportGraph(root);
-  if (args.includes("--lazy")) for (const d of graph.dynamic) graph.edges.set(d.from, [...new Set([...graph.edges.get(d.from)!, d.to])].sort());
+  const graph = args.includes("--lazy") ? withDynamicEdges(buildImportGraph(root)) : buildImportGraph(root);
   const cycles = findCycles(graph);
   const edgeCount = [...graph.edges.values()].reduce((sum, to) => sum + to.length, 0);
   console.log(`${graph.files.length} files, ${edgeCount} runtime edges, ${graph.dynamic.length} dynamic import() calls, ${cycles.length} cycle${cycles.length === 1 ? "" : "s"}`);

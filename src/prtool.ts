@@ -30,7 +30,8 @@ import { ask } from "./ask.js";
 import { currentSignal } from "./context.js";
 import { CREW } from "./crew.js";
 import { SECRET_NAME } from "./links.js";
-import { campMode, campPath, clipOutput, type Tool } from "./tools.js";
+import { campMode, campPath, type Tool } from "./tools.js";
+import { clipOutput } from "./utils/tool-output.js";
 import { checkFailed, checkPending, gh } from "./github.js";
 import { w } from "./words.js";
 
