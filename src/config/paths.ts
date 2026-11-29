@@ -5,7 +5,7 @@
 // scripts/server-build.ts has bundled the server into dist/server.js.
 //
 // The code root is not the working folder. Every outpost runs this same code, but each runs in its
-// own folder (src/outpost.ts), and that folder is process.cwd(): never use one for the other.
+// own folder (src/config/outpost.ts), and that folder is process.cwd(): never use one for the other.
 
 import { existsSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";

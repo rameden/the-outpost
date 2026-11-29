@@ -1,6 +1,6 @@
 // What you can type in the message box that's for the outpost rather than the page or the crew:
 // a goal for the conversation (/goal), and pausing everything (/pause, /resume). They're in the
-// one command registry (src/commands.ts), so the / menu and the palette offer them; the message
+// one command registry (src/shared/commands.ts), so the / menu and the palette offer them; the message
 // box reads what's typed after them itself (Composer.tsx), since "/goal <what>" is also a message.
 
 import type { CampState } from "../types/camp.ts";

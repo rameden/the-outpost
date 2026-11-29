@@ -1,5 +1,5 @@
 // Release notes, in the star chart's drawer down its left side: what changed in Outpost itself,
-// written up from the pull requests merged into its repository (src/releases.ts). A running outpost
+// written up from the pull requests merged into its repository (src/services/outposts/releases.service.ts). A running outpost
 // writes one every 48 hours, split into the front end and the back end, with the big features
 // first; Check now, the refresh button on the drawer's rail, writes the next one here. Newest first. The drawer's rail closes it, as the
 // workspace's rail does in an outpost (Drawer in components/bits.tsx), and the page remembers which.
@@ -7,7 +7,7 @@
 import { useState } from "react";
 import { Drawer, Icon } from "../components/bits.tsx";
 import { date, plural } from "../utils/format.ts";
-import type { Release, Note } from "../../../src/releases.ts";
+import type { Release, Note } from "../../../src/services/outposts/releases.service.ts";
 import { useReleases, type Ask, type Notes } from "./hooks/useReleases.ts";
 
 const day = (iso: string) => date(iso);

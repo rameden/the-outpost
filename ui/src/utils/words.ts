@@ -5,7 +5,7 @@
 // (Outpost, the outpost's own name) and identifiers are not packs' to change. The crew's names, the
 // Quartermaster's included, come from the pack too: leadName() and nameNow() in format.ts.
 // An expedition is the whole request; a quest is one crew member's piece of it; the camp is the running thing.
-// The pack's phrases go with them where one word won't do (src/packs.ts, PackPhrases): w("member")
+// The pack's phrases go with them where one word won't do (src/shared/packs.ts, PackPhrases): w("member")
 // "adventurer", w("log") "quest log", w("ready") "The camp is set", w("close") "break camp",
 // w("closing") "Breaking camp", w("back") "returns to camp", w("depart") "sets out", w("hq") "mission control".
 //
@@ -28,7 +28,7 @@ export const cap = (word: string) => (word ? word[0].toUpperCase() + word.slice(
 // More than one of a word, as English usually has it: "voyage" → "voyages", "story" → "stories".
 export const many = (word: string) => (/[^aeiou]y$/.test(word) ? `${word.slice(0, -1)}ies` : /(s|x|ch|sh)$/.test(word) ? `${word}es` : `${word}s`);
 
-// The phrases a pack's words make when it doesn't give its own: phrasesFor in src/packs.ts, which the
+// The phrases a pack's words make when it doesn't give its own: phrasesFor in src/shared/packs.ts, which the
 // camp uses when a pack is saved, so the page and the camp say the same.
 export const phrasesFor = (w: { crew: string; quest: string; camp: string }): Omit<Words, "crew" | "quest" | "quests" | "camp" | "expedition"> => ({
   member: `${w.crew} member`, log: `${w.quest} log`, ready: `The ${w.camp} is set`, close: `close the ${w.camp}`,
@@ -73,7 +73,7 @@ export const atCamp = (): string => (now.camp.toLowerCase() === "camp" ? `At ${n
 // Text the camp keeps (a notice in the feed, an approval's title) is written with {tokens} where
 // the pack's words go, so it reads in whichever pack is on when it's shown, not the one it was
 // written under: fillWords("⏳ The Scout's {quest} is waiting") → "⏳ The Scout's mission is waiting".
-// The same tokens as say() in src/words.ts: {crew}, {Quest}, {a quest}, {An expedition}, {members}, {hq}…
+// The same tokens as say() in src/services/crew/words.service.ts: {crew}, {Quest}, {a quest}, {An expedition}, {members}, {hq}…
 // Names are format.ts's to change (namesNow); shown() in shown.ts does both.
 const NOUNS = "crew|quests?|camps?|expeditions?|members?|log|ready|close|closing|back|depart|hq";
 const TOKEN = new RegExp(`\\{(an? |An? )?(${NOUNS}|${NOUNS.replace(/(^|\|)(\w)/g, (_m, bar: string, c: string) => bar + c.toUpperCase())})\\}`, "g");

@@ -1,7 +1,7 @@
 // A model's name as a person reads it. The lists can carry a raw id for a name (Claude Code on a
 // subscription names some models by id), and a 1M-context model is the base id with "[1m]" on the
 // end: "claude-fable-5-2[1m]" reads "Claude Fable 5.2 · 1M context". The same rule as the server's
-// modelName() in src/agent.ts, which names it for the Quartermaster.
+// modelName() in src/services/run/agent.service.ts, which names it for the Quartermaster.
 
 import { autoName, isAuto } from "./format.ts";
 

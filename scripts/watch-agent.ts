@@ -4,7 +4,7 @@
 //   npm run watch:uninstall [-- Work]  stop and remove that one; the others stay
 //
 // Each outpost gets a launchd agent of its own (~/Library/LaunchAgents/<label>.plist; the label
-// and the rest are worked out in src/watcher.ts) that runs the watch once a minute in that
+// and the rest are worked out in src/services/jobs/watcher.service.ts) that runs the watch once a minute in that
 // outpost's folder. Output goes to that outpost's camp/watch.log. While the outpost is open, the
 // background run stands by (they share the outpost's camp/scheduler.lock).
 // Jobs use your Claude login, so Claude Code needs to be signed in for your user.
@@ -13,8 +13,8 @@ import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { find, outposts } from "./outpost.ts";
-import { DEFAULT_NAME } from "../src/outpost.ts";
-import { OLD_MAE_LABELS, isMae, plistPath, sh, watchAgent, watchCommand, watchLabels, watchPlist } from "../src/watcher.ts";
+import { DEFAULT_NAME } from "../src/config/outpost.ts";
+import { OLD_MAE_LABELS, isMae, plistPath, sh, watchAgent, watchCommand, watchLabels, watchPlist } from "../src/services/jobs/watcher.service.ts";
 
 const domain = `gui/${process.getuid?.() ?? 501}`;
 

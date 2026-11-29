@@ -25,7 +25,7 @@ const CREW = ["quartermaster", "scout", "artificer", "scribe", "warden", "wizard
 const WORDS: WordKey[] = ["crew", "quest", "quests", "camp", "expedition"];
 const GUILD_WORDS: Record<WordKey, string> = { crew: "crew", quest: "quest", quests: "quests", camp: "camp", expedition: "expedition" };
 // The phrases that go with the words, each optional: what a pack that leaves it out gets. This mirrors
-// phrasesFor in src/packs.ts, which makes the same ones when the pack is saved.
+// phrasesFor in src/shared/packs.ts, which makes the same ones when the pack is saved.
 export const PHRASES: [PhraseKey, string][] = [
   ["member", "One member"], ["log", "Past work"], ["ready", "It's up"], ["close", "Shut down"],
   ["closing", "Shutting down"], ["back", "Comes back"], ["depart", "Heads out"], ["hq", "Watch from"],

@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { api } from "../services/api.service.ts";
 
 // Whether this outpost's jobs run while it's closed: a background watcher installed for it
-// (src/watcher.ts). The camp only looks; installing is a command you run yourself.
+// (src/services/jobs/watcher.service.ts). The camp only looks; installing is a command you run yourself.
 export type Background = { on: boolean; command: string | null };
 export function BackgroundJobs() {
   const [bg, setBg] = useState<Background | null>(null);

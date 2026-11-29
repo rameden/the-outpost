@@ -2,7 +2,7 @@
 // pack), changes one, and deletes one. The camp does the checking; what it says is shown as it is.
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { PACKS } from "../../../src/packs.ts";
+import { PACKS } from "../../../src/shared/packs.ts";
 import { ConfirmHost } from "./Confirm.tsx";
 import { PackDialog, type PackLine } from "./PackDialog.tsx";
 

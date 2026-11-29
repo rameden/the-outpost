@@ -1,6 +1,6 @@
 // One real server in the test's own camp, signed in the way the page is, for the tests that pin
-// what each route answers (tests/route-auth.test.ts, tests/routes-*.test.ts). It's started the way
-// tests/signals-server.test.ts starts one (startServer, so it goes when the test does) and stopped
+// what each route answers (tests/server/route-auth.test.ts, tests/routes-*.test.ts). It's started the way
+// tests/server/signals-server.test.ts starts one (startServer, so it goes when the test does) and stopped
 // in after(). Nothing it's given reaches past this machine: the model, GitHub, Google Calendar,
 // ElevenLabs and other providers all point at a port nothing listens on (or a stand-in), and
 // other outposts, new projects and launchd agents at folders in the camp.
@@ -65,7 +65,7 @@ export async function startRouteServer(camp: string, env: Record<string, string>
     GH_TOKEN: "", GITHUB_TOKEN: "",
     CLAUDE_CODE_EXECUTABLE: join(camp, "elsewhere", "no-claude-here"),
     GCAL_TEST_BASE: NOWHERE, ELEVENLABS_BASE_URL: NOWHERE, ELEVENLABS_API_KEY: "",
-    // Every other provider (src/providers.ts PRESETS) at the same nowhere, with no key from your shell.
+    // Every other provider (src/providers/providers.provider.ts PRESETS) at the same nowhere, with no key from your shell.
     ...Object.fromEntries(["DEEPSEEK", "GEMINI", "GROQ", "OPENAI", "OPENROUTER"].flatMap((p) => [[`PROVIDER_BASE_URL_${p}`, NOWHERE], [`${p}_API_KEY`, ""]])),
     // Jira linked from the environment would be used before the camp's own link: never in a test.
     JIRA_BASE_URL: "", JIRA_EMAIL: "", JIRA_API_TOKEN: "",

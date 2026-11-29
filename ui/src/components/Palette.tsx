@@ -1,6 +1,6 @@
 // The command palette: one box to jump to a page, a conversation, a project, a crew member, a
 // file, a ticket, a note, a memory, a Settings section or an Activity tab, or to run one of the
-// page's commands (the registry's, src/commands.ts). ⌘K or ⌘P (Ctrl+K, Ctrl+P elsewhere).
+// page's commands (the registry's, src/shared/commands.ts). ⌘K or ⌘P (Ctrl+K, Ctrl+P elsewhere).
 //
 // Type to narrow it, loosely: each word you type has to be found in an item, in order, starting at
 // the start of a word ("nw conv" finds "Start a new conversation"); closer matches come first.

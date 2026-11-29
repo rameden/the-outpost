@@ -25,7 +25,7 @@ import { JiraTicket, pillOf, type TicketStart } from "./JiraPage.tsx";
 import { MaeMark } from "./MaeLogo.tsx";
 
 import { w } from "../utils/words.ts";
-import { quietFor } from "../../../src/ticketstate.ts";
+import { quietFor } from "../../../src/shared/ticketstate.ts";
 const DONE_SHOWN = 12; // The Outpost's Done grows for ever: the latest few, and the rest on asking
 const SOURCE_KEY = "camp-tickets-source";
 const EPIC_KEY = "camp-jira-by-epic";

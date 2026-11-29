@@ -1,6 +1,6 @@
 // The theme pack's nouns: the Guild's until the camp says otherwise, with capitals and plurals.
 import { afterEach, expect, test } from "vitest";
-import { PACKS } from "../../../src/packs.ts";
+import { PACKS } from "../../../src/shared/packs.ts";
 import { a, atCamp, cap, fillWords, many, setWords, w } from "./words.ts";
 
 afterEach(() => setWords(undefined));

@@ -1,5 +1,5 @@
 // Scores Auto's model choices against the labelled set in routing-cases.ts. Nothing is sent to a
-// model: the decision is src/routing.ts, which is pure, over a fixed list of Claude routes at
+// model: the decision is src/services/routing/routing.service.ts, which is pure, over a fixed list of Claude routes at
 // today's prices. So this costs nothing and gives the same answer every time.
 //
 //   npm run eval:routing              the table, the misses and the cost against the biggest model
@@ -12,8 +12,8 @@
 
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { rateOf } from "../src/costs.ts";
-import { POLICY, profileTask, routeId, selectRoute, type CandidateSnapshot, type Policy, type Route, type SessionState, type Tier } from "../src/routing.ts";
+import { rateOf } from "../src/services/run/costs.service.ts";
+import { POLICY, profileTask, routeId, selectRoute, type CandidateSnapshot, type Policy, type Route, type SessionState, type Tier } from "../src/services/routing/routing.service.ts";
 import { ROUTING_CASES, SIZE_TOKENS, type RoutingCase, type RoutingKind, type Stakes } from "./routing-cases.ts";
 
 // The models a camp on Claude alone offers, newest of each tier.

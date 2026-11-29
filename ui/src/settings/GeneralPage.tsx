@@ -40,7 +40,7 @@ function OutpostName({ S, refresh }: { S: CampState; refresh: () => void }) {
 
 // What this outpost is for, in a sentence or three: the crew reads it in every prompt, and the star
 // chart shows it on the outpost's card. Kept in camp/outpost.json beside the name.
-const DESCRIPTION_MAX = 400; // src/outpost.ts
+const DESCRIPTION_MAX = 400; // src/config/outpost.ts
 function OutpostDescription({ S, refresh }: { S: CampState; refresh: () => void }) {
   const now = S.settings.outpostDescription ?? "";
   const [text, setText] = useState(now);

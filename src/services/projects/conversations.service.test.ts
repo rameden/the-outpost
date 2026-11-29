@@ -1,0 +1,212 @@
+// History: conversations are read from the camp's own record of runs, filed under projects you
+// can add, rename, and delete; and a conversation can be read back as feed events, even after the
+// feed itself has forgotten it.
+import { test, after } from "node:test";
+import assert from "node:assert/strict";
+import { mkdirSync, mkdtempSync, realpathSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { enterSandbox } from "../../../tests/helpers/sandbox.ts";
+
+enterSandbox("conversations");
+const repo = realpathSync.native(mkdtempSync(join(tmpdir(), "mae-proj-")));
+mkdirSync(join(repo, "src"));
+
+const { recordTurn, threadFor } = await import("../../stores/threads.store.ts");
+const { saveToFeed } = await import("../../stores/feed.store.ts");
+const { addLink } = await import("./links.service.ts");
+const c = await import("./conversations.service.ts");
+const { projectBlock } = await import("./projects.service.ts");
+const { rl } = await import("../../tools/tools.tool.ts");
+after(() => rl.close());
+
+const turn = (thread: string, expedition: string, task: string, reply: string, status = "done", more: object = {}) =>
+  recordTurn({ thread, expedition, agent: "quartermaster", direct: false, task, reply, status, ...more });
+const linkName = addLink(repo, "read").name;
+
+test("conversations come from the record of runs, newest first, titled by their first request", () => {
+  turn("a", "a", "Rebuild the mission control page in React, keeping every feature it has today and adding tests", "", "running");
+  turn("a", "a", "Rebuild the mission control page in React, keeping every feature it has today and adding tests", "Rebuilt.");
+  turn("b", "b", "What's new this month?", "Three things.", "done", { agent: "scout", direct: true });
+  turn("a", "a2", "Now add a dark theme", "", "running");
+  const h = c.history();
+  assert.deepEqual(h.conversations.map((x) => x.id), ["a", "b"], "the one with the newest run first");
+  const a = h.conversations[0];
+  assert.equal(a.title, "Rebuild the mission control page in React, keeping every featur…");
+  assert.deepEqual(a.expeditions, ["a", "a2"]);
+  assert.equal(a.status, "running");
+  assert.equal(a.project, "general");
+  assert.deepEqual([h.conversations[1].agent, h.conversations[1].direct], ["scout", true]);
+});
+
+test("projects: General, one per linked folder, and your own; filing, moving, renaming, removing", () => {
+  let h = c.history();
+  assert.deepEqual(h.projects.map((p) => [p.name, p.links]), [["General", undefined], [linkName, [linkName]]]);
+  const linked = h.projects[1];
+  const mine = c.addProject("  Mae  ");
+  assert.equal(mine.name, "Mae");
+
+  c.fileConversation("b", mine.id); // a new conversation started inside a project
+  c.fileConversation("b", linked.id); // already filed: a later send doesn't move it
+  assert.ok(c.moveConversation("a", linked.id));
+  assert.ok(!c.moveConversation("a", "no-such-project"));
+  c.renameConversation("a", "React rebuild");
+  h = c.history();
+  assert.deepEqual(h.conversations.map((x) => [x.title, x.project]), [["React rebuild", linked.id], ["What's new this month?", mine.id]]);
+
+  // What you write about a project reaches the crew, along with its folders.
+  assert.match(projectBlock("scout", linked.id), new RegExp(`project "${linkName}"[\\s\\S]*links/${linkName}/ \\(read-only\\)`));
+  assert.match(projectBlock("scout", mine.id), /^## Project: Mae\nThe user filed this conversation under their project "Mae"\./);
+  assert.equal(projectBlock("scout", "general"), "");
+  assert.equal(projectBlock("scout", undefined), "", "no project, nothing added");
+  assert.ok(c.updateProject(mine.id, { description: "  My home assistant.\nNever restart the hub without asking.  ", links: [linkName, "not-a-link", linkName] }));
+  assert.deepEqual(c.getProject(mine.id)!.links, [linkName], "only folders that are really linked, each once");
+  const note = projectBlock("scout", mine.id);
+  assert.match(note, new RegExp(`links/${linkName}/ \\(read-only\\)`));
+  assert.match(note, /### What the user wrote about this project[^\n]*\nMy home assistant\.\nNever restart the hub without asking\./);
+  assert.ok(c.updateProject(mine.id, { links: [] }), "the folders can be taken off again");
+  assert.doesNotMatch(projectBlock("scout", mine.id), /links\//);
+  assert.ok(c.updateProject("general", { description: "Odds and ends.", links: [linkName] }));
+  assert.match(projectBlock("scout", "general"), /isn't filed under a particular project[\s\S]*Odds and ends\./);
+  assert.equal(c.history().projects[0].links, undefined, "General has no folders of its own");
+  c.updateProject("general", { description: "" });
+
+  assert.ok(c.renameProject(mine.id, "Mae (home)"));
+  assert.ok(!c.removeProject("general"), "General can't be deleted");
+  assert.ok(c.removeProject(linked.id));
+  h = c.history();
+  assert.deepEqual(h.projects.map((p) => p.name), ["General", "Mae (home)"], "a deleted link project doesn't come back");
+  assert.equal(h.conversations.find((x) => x.id === "a")!.project, "general", "its conversations go back to General");
+
+  c.removeConversation("b");
+  assert.deepEqual(c.history().conversations.map((x) => x.id), ["a"]);
+  assert.deepEqual(c.history().removed, ["b"], "named, so the trail map can leave its plans out too");
+  assert.ok(threadFor("b"), "removing only hides it: the record is still there");
+});
+
+test("projects keep the order you drag them into, with General and pinned ones on top", () => {
+  const a = c.addProject("Alpha"), b = c.addProject("Beta"), d = c.addProject("Delta");
+  const names = () => c.history().projects.map((p) => p.name).filter((n) => ["General", "Alpha", "Beta", "Delta"].includes(n));
+  assert.deepEqual(names(), ["General", "Alpha", "Beta", "Delta"], "in the order you made them, to start with");
+  assert.ok(c.orderProjects([d.id, a.id]));
+  assert.deepEqual(names(), ["General", "Delta", "Alpha", "Beta"], "ones it doesn't name keep their place after the ones it does");
+  c.updateProject(b.id, { pinned: true });
+  assert.deepEqual(names(), ["General", "Beta", "Delta", "Alpha"], "pinned goes up beside General");
+  assert.ok(c.orderProjects([b.id, "general", d.id, a.id]));
+  assert.deepEqual(names(), ["Beta", "General", "Delta", "Alpha"], "General can go below a pinned project");
+  assert.ok(!c.orderProjects("nope"));
+  for (const p of [a, b, d]) c.removeProject(p.id);
+});
+
+test("a project made with a folder doesn't get a second, automatic project for that folder", () => {
+  const other = realpathSync.native(mkdtempSync(join(tmpdir(), "mae-proj2-")));
+  const name = addLink(other, "write").name; // what the dialog's "Link another folder…" does first
+  const p = c.addProject({ name: "Garden sensors", description: "ESP32 boards.", links: [name] });
+  assert.deepEqual([p.name, p.links, p.description], ["Garden sensors", [name], "ESP32 boards."]);
+  assert.equal(c.history().projects.filter((x) => x.links?.includes(name)).length, 1);
+  assert.equal(c.addProject({ link: "not-a-link" }).links, undefined, "only folders that are really linked");
+  assert.deepEqual(c.addProject({ name: "Older form", link: name }).links, [name], "one folder by name still works");
+});
+
+test("a conversation reads back as feed events; a run the feed has forgotten is rebuilt from its record", () => {
+  const ev = (seq: number, id: string, body: object) => saveToFeed({ time: new Date().toISOString(), seq, expeditionId: id, ...body } as any);
+  turn("a", "a2", "Now add a dark theme", "Added it.");
+  ev(1, "a2", { type: "expedition_start", id: "a2", task: "Now add a dark theme", source: "user", thread: "a", replyTo: "a" });
+  ev(2, "a2", { type: "tool", who: "Quartermaster", emoji: "🧭", depth: 0, tool: "read_file", input: "{}" });
+  ev(3, "other", { type: "expedition_start", id: "other", task: "Someone else's", source: "user", thread: "other" });
+  ev(4, "a2", { type: "expedition_end", id: "a2", status: "done", text: "Added it." });
+  const events = c.conversationEvents("a");
+  assert.deepEqual(events.map((e) => `${e.expeditionId}:${e.type}`), [
+    "a:expedition_start", "a:text", "a:expedition_end",   // not in the feed: from the record
+    "a2:expedition_start", "a2:tool", "a2:expedition_end", // as the feed recorded it
+  ]);
+  assert.equal((events[1] as any).text, "Rebuilt.");
+  assert.equal((events[0] as any).thread, "a");
+  assert.deepEqual(c.conversationEvents("nope"), []);
+});
+
+test("a reply to a run that is still going says so, instead of calling it cut off", () => {
+  turn("live", "live", "Long job", "", "running");
+  assert.match(threadFor("live", () => true)!.history, /still going, in parallel with this one/);
+  assert.match(threadFor("live")!.history, /cut off before it finished/);
+});
+
+test("a conversation can be forked from any finished run, or gone back to with later runs' file changes put back", async () => {
+  const { withExpedition } = await import("../run/context.service.ts");
+  const { writeFileFor } = await import("../../tools/tools.tool.ts");
+  const { readFileSync } = await import("node:fs");
+  turn("fk", "fk1", "Write a plan", "Plan written.", "done", { agent: "scribe", direct: true });
+  // A later run changes a file with the file tools.
+  await withExpedition({ id: "fk2" }, () => writeFileFor("scribe").run!({ path: "camp/agents/scribe/outputs/plan.md", content: "second draft\n" }));
+  turn("fk", "fk2", "Redo it", "Redone.", "done", { agent: "scribe", direct: true });
+  c.renameConversation("fk", "The plan");
+
+  const f = c.forkConversation("fk1");
+  assert.ok(!("error" in f));
+  if ("error" in f) return;
+  const h = c.history();
+  const copy = h.conversations.find((x) => x.id === f.thread)!;
+  assert.equal(copy.title, "The plan (fork)");
+  assert.equal(copy.expeditions.length, 1, "the copy stops at the run you picked");
+  assert.equal(f.expedition, copy.expeditions[0]);
+  assert.ok(h.conversations.find((x) => x.id === "fk")!.expeditions.length === 2, "the original is untouched");
+  assert.match(threadFor(f.expedition)!.history, /Write a plan[\s\S]*Plan written\./);
+  assert.doesNotMatch(threadFor(f.expedition)!.history, /Redo it/);
+  assert.equal(readFileSync("camp/agents/scribe/outputs/plan.md", "utf8"), "second draft\n", "a plain fork leaves files alone");
+
+  const back = c.forkConversation("fk1", { rewind: true });
+  assert.ok(!("error" in back) && back.restored.includes("camp/agents/scribe/outputs/plan.md"));
+  assert.throws(() => readFileSync("camp/agents/scribe/outputs/plan.md", "utf8"), /ENOENT/, "the later run's new file is gone again");
+  assert.deepEqual(c.forkConversation("fk1", { rewind: true, running: (e) => e === "fk2" }), { error: "A later run in this conversation is still going. Stop it first." });
+  assert.deepEqual(c.forkConversation("nope"), { error: "There's no record of that run." });
+});
+
+test("one expedition's events are read from the feed without reading the rest, as the file grows and after it's rewritten", async () => {
+  const { feedEventsOf, FEED_PATH } = await import("../../stores/feed.store.ts");
+  const { appendFileSync, writeFileSync } = await import("node:fs");
+  const ev = (exp: string, text: string) => JSON.stringify({ type: "text", who: "Scout", emoji: "🏹", depth: 0, text, expeditionId: exp, time: "t", seq: 1 });
+  writeFileSync(FEED_PATH, [ev("ix1", "one"), ev("ix2", "two"), ev("ix1", 'quotes "expeditionId":"ix2" inside a text')].join("\n") + "\n");
+  assert.deepEqual(feedEventsOf(["ix1"]).map((e: any) => e.text), ["one", 'quotes "expeditionId":"ix2" inside a text']);
+  assert.deepEqual(feedEventsOf(["ix2"]).map((e: any) => e.text), ["two"], "a text that looks like a key doesn't count");
+  appendFileSync(FEED_PATH, ev("ix2", "three") + "\n" + ev("ix1", "half-writ").slice(0, 20));
+  assert.deepEqual(feedEventsOf(["ix2"]).map((e: any) => e.text), ["two", "three"], "what's appended is picked up");
+  assert.deepEqual(feedEventsOf(["ix1"]).length, 2, "a line still being written isn't read");
+  appendFileSync(FEED_PATH, ev("ix1", "half-writ").slice(20) + "\n");
+  assert.deepEqual(feedEventsOf(["ix1"]).map((e: any) => e.text).at(-1), "half-writ", "and is once it's finished");
+  assert.deepEqual(feedEventsOf(["ix1", "ix2"]).map((e: any) => e.text), ["one", "two", 'quotes "expeditionId":"ix2" inside a text', "three", "half-writ"], "several at once, in file order");
+  writeFileSync(FEED_PATH, ev("ix3", "after a trim") + "\n");
+  assert.deepEqual(feedEventsOf(["ix1"]), [], "a rewritten file is read again from the start");
+  assert.deepEqual(feedEventsOf(["ix3"]).map((e: any) => e.text), ["after a trim"]);
+});
+
+test("an expedition's start and end come back with its events, though they name it only as \"id\"", async () => {
+  const { feedEventsOf, FEED_PATH } = await import("../../stores/feed.store.ts");
+  const { writeFileSync } = await import("node:fs");
+  // As emit() writes them: no expeditionId on the start or the end.
+  const lines = [
+    { type: "expedition_start", id: "ed1", task: 'mentions "expeditionId":"ed2"', source: "user", thread: "ed1", time: "t", seq: 1 },
+    { type: "tool", who: "Scout", emoji: "🏹", depth: 0, tool: "read_file", input: "{}", expeditionId: "ed1", time: "t", seq: 2 },
+    { type: "expedition_start", id: "ed2", task: "another", source: "user", thread: "ed2", time: "t", seq: 3 },
+    { type: "expedition_end", id: "ed1", status: "done", text: "Done.", time: "t", seq: 4 },
+  ];
+  writeFileSync(FEED_PATH, ""); feedEventsOf(["ed1"]); // a file that shrank is read again from the start (the test above left its own)
+  writeFileSync(FEED_PATH, lines.map((l) => JSON.stringify(l)).join("\n") + "\n");
+  const got = feedEventsOf(["ed1"]);
+  assert.deepEqual(got.map((e) => e.type), ["expedition_start", "tool", "expedition_end"]);
+  assert.ok(got.every((e) => e.expeditionId === "ed1"), "each says whose it is");
+  assert.deepEqual(feedEventsOf(["ed2"]).map((e) => e.seq), [3], "a still-running one has its start");
+});
+
+test("the history stamp changes with a new run, a rename, or a new linked folder, and not otherwise", async () => {
+  const { mkdtempSync: mk, realpathSync: real } = await import("node:fs");
+  const v0 = c.historyVersion();
+  assert.equal(c.historyVersion(), v0, "steady while nothing changes");
+  turn("hv", "hv1", "Stamp me", "Stamped.");
+  const v1 = c.historyVersion();
+  assert.notEqual(v1, v0, "a run is recorded");
+  c.renameConversation("hv", "Stamped conversation");
+  const v2 = c.historyVersion();
+  assert.notEqual(v2, v1, "a title changes");
+  addLink(real(mk(join(tmpdir(), "mae-hv-"))), "read");
+  assert.notEqual(c.historyVersion(), v2, "a folder is linked");
+});

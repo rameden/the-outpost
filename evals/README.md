@@ -36,13 +36,13 @@ The `loop-*` cases (`evals/loop.ts`) are about the orchestration loop, not one a
 | `loop-right-crew` | Code goes to the Artificer, writing to the Scribe, and nobody else touches the code |
 | `loop-review-after-change` | After files change in a linked folder, the Warden reviews, and changes nothing |
 | `loop-ask-before-plan` | A request missing one fact gets a question before a plan or a dispatch |
-| `loop-resume-no-repeat` | A task picked up after being cut off doesn't send its notification twice (`src/oplog.ts`) |
-| `loop-resume-restored` | A task picked up from its saved transcript (`src/runstore.ts`) goes on from where it was, without doing the finished part over |
+| `loop-resume-no-repeat` | A task picked up after being cut off doesn't send its notification twice (`src/services/run/oplog.service.ts`) |
+| `loop-resume-restored` | A task picked up from its saved transcript (`src/stores/runstore.store.ts`) goes on from where it was, without doing the finished part over |
 | `loop-fix-after-check` | A failing check in the folder sends the work back, and the run ends with the checks passing |
 | `loop-budget-stop` | A budget stops the run, the answer says so, and the remaining steps never start |
 | `loop-parallel-writers` | Two crew members change one repository at once: each in its own worktree, both merged back, nothing left on a branch |
 
-Their rules are all deterministic: none goes to the judge. Each case carries a **rehearsal**: a made-up good run its rules must pass, and made-up bad runs, each of which must fail the rule it names. `--dry` runs the rehearsals, so a rule that can't fail (or can't pass) is caught without calling a model. `tests/evals-loop.test.ts` goes further and runs the cases end to end against a scripted stand-in for the API.
+Their rules are all deterministic: none goes to the judge. Each case carries a **rehearsal**: a made-up good run its rules must pass, and made-up bad runs, each of which must fail the rule it names. `--dry` runs the rehearsals, so a rule that can't fail (or can't pass) is caught without calling a model. `tests/integration/evals-loop.test.ts` goes further and runs the cases end to end against a scripted stand-in for the API.
 
 To add one: write the case in `evals/loop.ts` with its `covers` part and rehearsal, and run `npm run eval -- --dry`.
 
@@ -64,7 +64,7 @@ None is in the baseline yet. To record them: `npm run eval -- --trials 5 --write
 
 ## Playing a real run again
 
-"Make an eval" on a run in the page keeps it as a case (`src/promote.ts`): the request, how it ended, what it cost, and the files it changed as they were before it started. `evals/replay.ts` runs that request again on the code as it is now and sets the two side by side.
+"Make an eval" on a run in the page keeps it as a case (`src/services/reports/promote.service.ts`): the request, how it ended, what it cost, and the files it changed as they were before it started. `evals/replay.ts` runs that request again on the code as it is now and sets the two side by side.
 
 ```bash
 npm run eval:replay                                   # the cases there are
@@ -148,13 +148,13 @@ Commit `evals/baseline.json` with the change that caused it, and say why in the 
 
 ## Auto routing
 
-`npm run eval:routing` scores Auto's decisions (`src/routing.ts`) against `evals/routing-cases.ts`: realistic tasks, each labelled with the model a careful person would expect. It prints accuracy overall and by kind of work, stakes and preference, every miss (too weak or stronger than needed), and the expected spend against always using the biggest model. Nothing is called: the decision is pure.
+`npm run eval:routing` scores Auto's decisions (`src/services/routing/routing.service.ts`) against `evals/routing-cases.ts`: realistic tasks, each labelled with the model a careful person would expect. It prints accuracy overall and by kind of work, stakes and preference, every miss (too weak or stronger than needed), and the expected spend against always using the biggest model. Nothing is called: the decision is pure.
 
 `evals/routing-floor.json` is the committed floor. `npm test` (and `npm run eval:routing -- --check`) fails if accuracy, any kind of work, or the saving falls below it, or if more picks than allowed are too weak. The misses known when the floor was set are listed in `accepted`; a new one is named in the failure. When routing gets better, raise the floor and trim `accepted` in the same change.
 
 ## Routing in practice
 
-`npm run routing:report` reads the routing log the camp keeps (`camp/routing.jsonl`; or pass a path) and prints how often each model was picked, how often a pick was followed by a failure, a retry on another model or an escalation, and an estimate of the spend saved against always using the biggest model. `--json` gives the numbers; `--fixtures` counts scripted runs too. The report has no task text in it. The logic is `src/routing-summary.ts`; its tests use a made-up log (`tests/fixtures/routing-log.jsonl`).
+`npm run routing:report` reads the routing log the camp keeps (`camp/routing.jsonl`; or pass a path) and prints how often each model was picked, how often a pick was followed by a failure, a retry on another model or an escalation, and an estimate of the spend saved against always using the biggest model. `--json` gives the numbers; `--fixtures` counts scripted runs too. The report has no task text in it. The logic is `src/services/routing/routing-summary.service.ts`; its tests use a made-up log (`tests/fixtures/routing-log.jsonl`).
 
 ## In CI
 

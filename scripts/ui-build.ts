@@ -35,7 +35,7 @@ console.log("🔨 Building mission control's page (ui/ → ui/dist)…");
 await build({ configFile: join(UI, "vite.config.ts"), logLevel: "warn" });
 
 // A compressed copy of each script and stylesheet beside it (.br, .gz), made once here at the
-// best settings so the camp server never compresses anything as it serves (src/ui-files.ts picks
+// best settings so the camp server never compresses anything as it serves (src/services/outposts/ui-files.service.ts picks
 // the copy the browser takes). On this machine it changes little; over LAN mode it's ~4x less.
 const ASSETS = join(UI, "dist", "assets");
 for (const name of readdirSync(ASSETS)) {

@@ -8,7 +8,7 @@
 //   npm run eval:replay -- <case id> --budget 5       stop it at $5 (otherwise: twice what the run cost, $0.50 at least; $2 when that isn't known)
 // (The same with `npx tsx evals/replay.ts …`. The end of an id is enough when only one case has it.)
 //
-// A case is made from a run with "Make an eval" (src/promote.ts) and lives in camp/evals/<id>/ in
+// A case is made from a run with "Make an eval" (src/services/reports/promote.service.ts) and lives in camp/evals/<id>/ in
 // the folder you run this from: your outpost's, local to this machine. It holds real requests and
 // real file contents, so what a replay writes goes beside it, camp/evals/<id>/replays/<time>.json,
 // and never under evals/, which git tracks.
@@ -23,9 +23,9 @@
 import { spawn } from "node:child_process";
 import { mkdirSync, readdirSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { BUILT_IN } from "../src/builtin.ts";
-import { redactDeep } from "../src/redact.ts";
-import { appCommit } from "../src/version.ts";
+import { BUILT_IN } from "../src/config/builtin.ts";
+import { redactDeep } from "../src/utils/redact.ts";
+import { appCommit } from "../src/services/outposts/version.service.ts";
 import { CAPTURED, NOT_REPRODUCED, compareReplay, formatReplay, listCaptured, replayed, type ReplayResult, type Seed } from "./captured.ts";
 
 const REPO = resolve(import.meta.dirname, "..");
@@ -79,7 +79,7 @@ for (const name of wanted.includes("all") ? seeds.map((s) => s.case.id) : wanted
 if (!chosen.length) stop(`No cases in ${resolve(CAPTURED)} yet.`);
 
 // On the API runtime a replay needs a key; on the subscription runtime it uses Claude Code's login.
-const { campRuntime } = await import("../src/settings.ts");
+const { campRuntime } = await import("../src/services/outposts/settings.service.ts");
 if (campRuntime() === "api" && !process.env.ANTHROPIC_API_KEY) stop("Set ANTHROPIC_API_KEY (or put it in .env) to replay on the API runtime.");
 
 // --model puts everyone on it: the crew through their settings, and whoever the request went to

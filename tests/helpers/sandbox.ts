@@ -1,5 +1,5 @@
 // Every test file runs in its own throwaway camp folder, so tests never touch your real camp.
-// Call this BEFORE importing anything from src/: the camp root is fixed when src/tools.ts loads.
+// Call this BEFORE importing anything from src/: the camp root is fixed when src/tools/tools.tool.ts loads.
 
 import { execFileSync } from "node:child_process";
 import { cpSync, mkdtempSync, mkdirSync, realpathSync, symlinkSync } from "node:fs";

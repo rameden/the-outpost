@@ -6,7 +6,7 @@
 // code, which the page trades for the camp's key exactly as the built page does (and keeps for
 // this address, so the next start needs no link). Vite adds nothing to the requests, so the dev
 // server is no way around the key. The code is printed only to a terminal or the star chart, as
-// the camp's own is (src/signin-print.ts); otherwise this prints the plain address.
+// the camp's own is (src/services/outposts/signin-print.service.ts); otherwise this prints the plain address.
 //
 // Only the page reloads. The camp server itself (src/) keeps running until you restart this, so
 // an edit there doesn't cut off an expedition that's under way.
@@ -18,8 +18,8 @@ import { spawn } from "node:child_process";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createServer, type ViteDevServer } from "vite";
-import { OUTPOST, readOutpost, withOutpost } from "../src/outpost.ts";
-import { SIGN_IN_LINK_ENV, printsSignInLink } from "../src/signin-print.ts";
+import { OUTPOST, readOutpost, withOutpost } from "../src/config/outpost.ts";
+import { SIGN_IN_LINK_ENV, printsSignInLink } from "../src/services/outposts/signin-print.service.ts";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -57,7 +57,7 @@ async function startVite(code: string | null, sign: string) {
   try {
     vite = await createServer({
       configFile: join(ROOT, "ui", "vite.config.ts"),
-      // The outpost's name in the page, as the camp server puts it there (src/outpost.ts).
+      // The outpost's name in the page, as the camp server puts it there (src/config/outpost.ts).
       plugins: [{ name: "outpost-name", transformIndexHtml: (html) => withOutpost(html, readOutpost().name) }],
     });
     await vite.listen();

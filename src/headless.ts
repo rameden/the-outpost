@@ -23,20 +23,20 @@
 //
 // Exit codes: 0 finished, 1 failed or refused, 2 stopped short (budget, turn limit, cut off).
 
-import { rl } from "./tools.js";
-import { setAsker } from "./ask.js";
-import { attachConsole } from "./events.js";
-import { CREW, findCrew } from "./crew.js";
-import { say, w } from "./words.js";
-import { runDirect, runExpedition } from "./quartermaster.js";
-import { prepareWorkspaces, workspaceStatus, type WorkspaceChoice } from "./repos.js";
-import { changedFiles } from "./checkpoints.js";
-import { getProject } from "./conversations.js";
-import { costOf } from "./costs.js";
-import { questsCostOf } from "./questlog.js";
+import { rl } from "./tools/tools.tool.js";
+import { setAsker } from "./services/run/ask.service.js";
+import { attachConsole } from "./services/run/events.service.js";
+import { CREW, findCrew } from "./services/crew/crew.service.js";
+import { say, w } from "./services/crew/words.service.js";
+import { runDirect, runExpedition } from "./services/run/quartermaster.service.js";
+import { prepareWorkspaces, workspaceStatus, type WorkspaceChoice } from "./services/projects/repos.service.js";
+import { changedFiles } from "./services/run/checkpoints.service.js";
+import { getProject } from "./services/projects/conversations.service.js";
+import { costOf } from "./services/run/costs.service.js";
+import { questsCostOf } from "./stores/questlog.store.js";
 import { randomUUID } from "node:crypto";
-import type { AgentResult } from "./agent.js";
-import { isPaused, pausedNote } from "./pause.js";
+import type { AgentResult } from "./services/run/agent.service.js";
+import { isPaused, pausedNote } from "./stores/pause.store.js";
 
 export type HeadlessArgs = { task: string; json: boolean; approvePlan: boolean; project?: string; worktrees: string[]; agent?: string; quiet: boolean };
 

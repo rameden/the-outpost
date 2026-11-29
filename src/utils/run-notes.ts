@@ -1,6 +1,6 @@
 // Notes the camp slips into a run while it is under way. Used by both runtimes.
 
-import { w } from "../words.js";
+import { w } from "../services/crew/words.service.js";
 
 // Near the turn limit, a note rides along with a tool result so the agent lands the work instead
 // of being cut off mid-step. Used by both runtimes.

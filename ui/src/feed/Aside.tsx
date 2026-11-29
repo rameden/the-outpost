@@ -18,7 +18,7 @@ export function AsideButton({ expId, kind, answeredBy }: { expId: string; kind: 
   if (!crew.length) return null;
   async function ask(id: string) {
     setBusy(true);
-    // The camp has the standing brief for each (src/review.ts): a review's ends in findings the page shows as a list.
+    // The camp has the standing brief for each (src/config/review.ts): a review's ends in findings the page shows as a list.
     try { await api("/api/send", { text: `@${id}`, replyTo: expId, aside: true, brief: kind }); setOpen(false); }
     catch (e) { complain(errorText(e)); }
     setBusy(false);

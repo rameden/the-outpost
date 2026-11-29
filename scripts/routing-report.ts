@@ -6,10 +6,10 @@
 //   npm run routing:report -- --fixtures   also count runs an evaluation scripted
 //
 // It prints counts and dollar totals only: no task text, no file names. The work is in
-// src/routing-summary.ts, which is pure.
+// src/services/routing/routing-summary.service.ts, which is pure.
 
 import { existsSync, readFileSync } from "node:fs";
-import { formatRoutingSummary, parseRoutingLog, summariseRouting } from "../src/routing-summary.ts";
+import { formatRoutingSummary, parseRoutingLog, summariseRouting } from "../src/services/routing/routing-summary.service.ts";
 
 const args = process.argv.slice(2);
 const path = args.find((a) => !a.startsWith("--")) ?? "camp/routing.jsonl";

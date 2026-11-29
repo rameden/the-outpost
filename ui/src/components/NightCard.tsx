@@ -1,4 +1,4 @@
-// "While you were away": what the night shift (src/nightshift.ts) left for the morning, on Today.
+// "While you were away": what the night shift (src/services/jobs/nightshift.service.ts) left for the morning, on Today.
 //
 // The night shift only drafts and reports, so everything here is something to look at, not
 // something that happened to your camp: memory tidies drafted and waiting for your say, old

@@ -3,9 +3,9 @@
 // crew does: on your Claude subscription through Claude Code, or on the API with an API key.
 
 import Anthropic from "@anthropic-ai/sdk";
-import { costOf } from "../src/costs.ts";
-import { campRuntime } from "../src/settings.ts";
-import { askClaudeCode } from "../src/claude-code.ts";
+import { costOf } from "../src/services/run/costs.service.ts";
+import { campRuntime } from "../src/services/outposts/settings.service.ts";
+import { askClaudeCode } from "../src/providers/claude-code.provider.ts";
 
 const JUDGE_MODEL = process.env.EVAL_JUDGE_MODEL ?? "claude-opus-5-5";
 const SYSTEM = "You grade an AI assistant's work against a rubric. Be strict and literal. Reply with exactly one line: PASS or FAIL, then a colon and a short reason.";

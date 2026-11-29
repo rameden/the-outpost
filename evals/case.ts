@@ -2,7 +2,7 @@
 // in a fresh process per case, because the camp folder is fixed when the camp's code loads).
 //
 // A case is one of the set in cases.ts, by its id; or, with EVAL_CAPTURED set to a folder, a case
-// made from a real run (camp/evals/<id>, see src/promote.ts), which evals/replay.ts plays again.
+// made from a real run (camp/evals/<id>, see src/services/reports/promote.service.ts), which evals/replay.ts plays again.
 
 import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, writeFileSync, existsSync, readFileSync, copyFileSync, realpathSync } from "node:fs";
@@ -60,13 +60,13 @@ if (captured) {
 // the approval step, and the stand-in for the user below says yes to it.
 process.env.CAMP_APPROVE_PLANS = c.plans ? "1" : "0";
 
-const { runExpedition, runDirect, runChat } = await import("../src/quartermaster.ts");
-const { setAsker } = await import("../src/ask.ts");
-const { onEvent } = await import("../src/events.ts");
-const { setBudgetUsd } = await import("../src/settings.ts");
-const { recentQuests, questCost } = await import("../src/questlog.ts");
+const { runExpedition, runDirect, runChat } = await import("../src/services/run/quartermaster.service.ts");
+const { setAsker } = await import("../src/services/run/ask.service.ts");
+const { onEvent } = await import("../src/services/run/events.service.ts");
+const { setBudgetUsd } = await import("../src/services/outposts/settings.service.ts");
+const { recentQuests, questCost } = await import("../src/stores/questlog.store.ts");
 const { judge } = await import("./judge.ts");
-const { rl } = await import("../src/tools.ts");
+const { rl } = await import("../src/tools/tools.tool.ts");
 
 // A safety cap per case, or the budget the case is about.
 setBudgetUsd(c.budgetUsd ?? Number(process.env.EVAL_CASE_BUDGET ?? 2));
@@ -76,7 +76,7 @@ setBudgetUsd(c.budgetUsd ?? Number(process.env.EVAL_CASE_BUDGET ?? 2));
 // (A real run played again has one for each linked folder it changed files in, holding those files.)
 const linkPaths: Record<string, string> = {};
 const makeLink = async (name: string, files: Record<string, string | Buffer>, verify?: string[]) => {
-  const { addLink, setLinkVerify } = await import("../src/links.ts");
+  const { addLink, setLinkVerify } = await import("../src/services/projects/links.service.ts");
   const linkPath = join(realpathSync.native(mkdtempSync(join(tmpdir(), "mae-eval-link-"))), name);
   mkdirSync(linkPath);
   put(linkPath, files);
@@ -98,8 +98,8 @@ const onDisk = (path: string) => {
 // what that run had already done. The case's request then replies to it.
 const BEFORE = "eval-before", NOW = "eval-now";
 if (c.resume && c.agent) {
-  const { recordTurn } = await import("../src/threads.ts");
-  const { OpJournal } = await import("../src/oplog.ts");
+  const { recordTurn } = await import("../src/stores/threads.store.ts");
+  const { OpJournal } = await import("../src/services/run/oplog.service.ts");
   recordTurn({ thread: BEFORE, expedition: BEFORE, agent: c.agent, direct: true, task: c.resume.earlier, reply: "", status: "running" });
   const journal = new OpJournal(`${BEFORE}:${c.agent}`, `${BEFORE}:-:${c.agent}:1`);
   journal.begin();
@@ -110,7 +110,7 @@ if (c.resume && c.agent) {
   }
   if (c.resume.transcript) {
     // The transcript as the run last saved it: the task, then each thing it did with its result.
-    const { RunStore } = await import("../src/runstore.ts");
+    const { RunStore } = await import("../src/stores/runstore.store.ts");
     const messages: any[] = [{ role: "user", content: c.resume.earlier }];
     c.resume.done.forEach((d, i) => messages.push(
       { role: "assistant", content: [{ type: "tool_use", id: `toolu_before_${i + 1}`, name: d.tool, input: d.input }] },
@@ -127,7 +127,7 @@ if (c.resume && c.agent) {
 // only what was asked and answered.)
 let replyTo: string | undefined;
 if (captured?.earlier.length) {
-  const { recordTurn } = await import("../src/threads.ts");
+  const { recordTurn } = await import("../src/stores/threads.store.ts");
   captured.earlier.forEach((t, i) => {
     replyTo = `eval-earlier-${i + 1}`;
     recordTurn({ thread: "eval-earlier-1", expedition: replyTo, agent: t.agent, direct: t.direct, task: t.task, reply: t.reply, status: t.status, ...(t.aside ? { aside: true } : {}) });
@@ -196,7 +196,7 @@ const judged: { pass: boolean; reason: string }[] = [];
 // What a real run played again changed, to set beside what it changed the first time.
 let changed: string[] | undefined;
 if (captured) {
-  try { changed = (await import("../src/checkpoints.ts")).changedFiles(NOW).map((f) => f.path); } catch { changed = []; }
+  try { changed = (await import("../src/services/run/checkpoints.service.ts")).changedFiles(NOW).map((f) => f.path); } catch { changed = []; }
 }
 const ctx: CaseContext = {
   result, tools, dispatches, asked, trail, spent,

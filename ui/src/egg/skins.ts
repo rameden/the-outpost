@@ -1,4 +1,4 @@
-// What Barnstorm looks like under each theme pack (src/packs.ts). The game is the same game
+// What Barnstorm looks like under each theme pack (src/shared/packs.ts). The game is the same game
 // whichever pack the camp is wearing: the same arithmetic, the same sizes, the same keys. A skin
 // only changes the pictures: what you fly, what you fire, what comes at you in the Sortie, and
 // who mends the page in the Wreck. The Guild (and a pack of your own) has no skin: that's the

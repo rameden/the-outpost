@@ -2,7 +2,7 @@
 // crew, quest, camp or expedition as a noun (code samples and file paths are the exception).
 import { cleanup, render } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { PACKS } from "../../../src/packs.ts";
+import { PACKS } from "../../../src/shared/packs.ts";
 import { setWords } from "../utils/words.ts";
 import type { CampState } from "../types/camp.ts";
 import { Settings } from "./Settings.tsx";

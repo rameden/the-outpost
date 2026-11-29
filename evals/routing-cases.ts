@@ -1,6 +1,6 @@
 // A labelled set of realistic tasks for Auto: what was asked, by whom, how big the request is, and
 // the model a careful person would expect to see chosen. evals/routing.ts scores Auto against it,
-// offline (src/routing.ts is pure, so nothing here calls a model).
+// offline (src/services/routing/routing.service.ts is pure, so nothing here calls a model).
 //
 // How the labels were set. They are written from the task, not from what Auto picks today, so a
 // miss is a finding, not a mistake in the set:
@@ -15,7 +15,7 @@
 // `expect` lists every tier that would be a sensible choice; anything weaker is under-routed (a
 // quality risk), anything stronger is over-routed (money).
 
-import type { AutoPreference, SessionState, Tier } from "../src/routing.ts";
+import type { AutoPreference, SessionState, Tier } from "../src/services/routing/routing.service.ts";
 
 export type RoutingKind = "search" | "explanation" | "summary" | "editing" | "debugging" | "review" | "planning" | "chat" | "build";
 export type Stakes = "low" | "normal" | "high" | "critical";

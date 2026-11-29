@@ -13,7 +13,7 @@
 // (npm run ui, npm run outpost -- start) is shown as running and opened as it is.
 //
 // The chart never holds an outpost's key. To get you in, it passes on the one-time sign-in link
-// the outpost's own server prints (src/hub.ts). Only this machine can reach it, and only its own
+// the outpost's own server prints (src/services/outposts/hub.service.ts). Only this machine can reach it, and only its own
 // page can ask it for anything: each launch has a token, written into the page as it's served.
 
 import { spawn, type ChildProcess } from "node:child_process";
@@ -21,15 +21,15 @@ import { randomBytes } from "node:crypto";
 import http from "node:http";
 import { basename, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { HUB_PORT, hubHostOk, hubPage, outpostFacts, signInLinkIn } from "../src/hub.ts";
-import { outpostsHome } from "../src/outpost.ts";
-import { SIGN_IN_LINK_ENV } from "../src/signin-print.ts";
-import { readJsonFile } from "../src/atomic.ts";
-import type { Releases } from "../src/releases.ts";
-import { ASSET_CACHE, UI_CSP, UI_DIST, UI_NOT_BUILT, uiAsset } from "../src/ui-files.ts";
+import { HUB_PORT, hubHostOk, hubPage, outpostFacts, signInLinkIn } from "../src/services/outposts/hub.service.ts";
+import { outpostsHome } from "../src/config/outpost.ts";
+import { SIGN_IN_LINK_ENV } from "../src/services/outposts/signin-print.service.ts";
+import { readJsonFile } from "../src/utils/atomic.ts";
+import type { Releases } from "../src/services/outposts/releases.service.ts";
+import { ASSET_CACHE, UI_CSP, UI_DIST, UI_NOT_BUILT, uiAsset } from "../src/services/outposts/ui-files.service.ts";
 import { ROOT, buildPage, writeReleaseNotesNow, create, listening, outposts, spawnOutpost, type Place } from "./outpost.ts";
 
-// What src/releases.ts keeps, read as a file: importing that module would hold the terminal open (scripts/release-notes.ts).
+// What src/services/outposts/releases.service.ts keeps, read as a file: importing that module would hold the terminal open (scripts/release-notes.ts).
 const RELEASES_FILE = join(ROOT, "camp", "releases.json");
 const readReleases = (): Releases => {
   const r = readJsonFile(RELEASES_FILE, null) as Releases | null;
@@ -164,7 +164,7 @@ export function startHub({ port = HUB_PORT, dev = false, log = (s: string) => co
       }
       if (req.headers["x-hub-token"] !== token) return send(res, 401, { error: "This page is from an earlier launch. Reload it." });
       if (req.method === "GET" && path === "/api/outposts") return send(res, 200, await chart());
-      // Release notes (src/releases.ts): what changed in Outpost itself, kept in this checkout's camp/. The page's
+      // Release notes (src/services/outposts/releases.service.ts): what changed in Outpost itself, kept in this checkout's camp/. The page's
       // drawer reads them; Check now writes the next ones from the pull requests merged since.
       if (req.method === "GET" && path === "/api/releases") return send(res, 200, readReleases());
       if (req.method !== "POST") return send(res, 404, { error: "Not found" });

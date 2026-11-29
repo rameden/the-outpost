@@ -22,7 +22,7 @@ export default defineConfig({
     // opened (the terminal, Orbit, Settings, the game: see App.tsx); those are fetched by the
     // script itself, as built files that need no key, so the policy allows them as it is.
     // No module preload: Vite's preload helper would add an inline script.
-    // Two pages: mission control, and the star chart of outposts (`npm start`, src/hub.ts).
+    // Two pages: mission control, and the star chart of outposts (`npm start`, src/services/outposts/hub.service.ts).
     rollupOptions: { input: { index: join(import.meta.dirname, "index.html"), hub: join(import.meta.dirname, "hub.html") } },
     cssCodeSplit: false,
     modulePreload: false,

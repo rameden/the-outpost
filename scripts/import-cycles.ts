@@ -11,7 +11,7 @@
 // whose every binding is `type`-prefixed load nothing at runtime, so they are not edges. A
 // dynamic `import()` is not a static edge either; those are collected separately.
 //
-// tests/import-cycles.test.ts uses the same code to keep src/ free of cycles. It reads the
+// tests/integration/import-cycles.test.ts uses the same code to keep src/ free of cycles. It reads the
 // source itself (a small tokeniser, no parser dependency) so it has nothing to install.
 
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
@@ -226,7 +226,8 @@ function walk(dir: string, out: string[]): void {
     if (name === "node_modules" || name.startsWith(".")) continue;
     const full = join(dir, name);
     if (statSync(full).isDirectory()) walk(full, out);
-    else if (SOURCE.test(name) && !name.endsWith(".d.ts")) out.push(full);
+    // A test beside its module is not part of what runs: nothing imports it, so it can't be in a cycle.
+    else if (SOURCE.test(name) && !name.endsWith(".d.ts") && !/\.test\.(ts|tsx|mts)$/.test(name)) out.push(full);
   }
 }
 

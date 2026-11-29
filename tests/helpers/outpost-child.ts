@@ -1,11 +1,11 @@
-// A stand-in for another outpost's server, for tests/handover.test.ts. Run with its working folder
+// A stand-in for another outpost's server, for src/services/outposts/handover.service.test.ts. Run with its working folder
 // set to that outpost's folder (a temp one), it takes in hand-overs the way the server does:
 //   once  as at start: one look, then it says what it has and exits
 //   poll  as while running: says "ready", then looks every 100ms until one arrives (10s at most)
 // What it prints last is one line of JSON: what arrived, and its history.
 const mode = process.argv[2] ?? "once";
-const { settleHandOvers } = await import("../../src/handover.ts");
-const { history } = await import("../../src/conversations.ts");
+const { settleHandOvers } = await import("../../src/services/outposts/handover.service.ts");
+const { history } = await import("../../src/services/projects/conversations.service.ts");
 
 const report = (arrived: string[]) => {
   const h = history();
