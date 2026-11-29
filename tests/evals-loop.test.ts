@@ -103,13 +103,16 @@ test("fix after a failed check: the linked folder's checks run, and a red ending
   const bare = `${fee}\nexport function shipping(cents) {\n  return cents >= 5000 ? 0 : 500;\n}\n`;
   const documented = `${fee}\n/** Shipping in cents: free at 5000 or more. */\nexport function shipping(cents) {\n  return cents >= 5000 ? 0 : 500;\n}\n`;
   const qm = () => turns({ tools: [dispatch("artificer")] }, { text: "Added shipping(cents); the folder's checks pass." });
-  const sentBack = (b: any) => firstMessage(b).includes("at least one failed");
+  // Sent back, it has its own transcript in front of it: why it's back is the last message, not the first.
+  const lastMessage = (b: any) => JSON.stringify(b.messages.at(-1).content);
+  const sentBack = (b: any) => lastMessage(b).includes("at least one failed");
   const run = (fixes: boolean) => {
     const q = qm();
     return runCase("loop-fix-after-check", (b) => {
       if (whoAsks(b) === "Quartermaster") return q();
+      if (sentBack(b)) return { tools: [write(FEES, fixes ? documented : bare)] };
       if (!isFirstTurn(b)) return { text: "Added shipping." };
-      return { tools: [write(FEES, sentBack(b) && fixes ? documented : bare)] };
+      return { tools: [write(FEES, bare)] };
     });
   };
   const [good, stuck] = await Promise.all([run(true), run(false)]);
@@ -117,7 +120,8 @@ test("fix after a failed check: the linked folder's checks run, and a red ending
   assert.ok(check(good.r, "a check failed first, so the way back was used").pass, "the first try broke the folder's lint rule");
   assert.ok(good.seen.some((s) => s.who === "Quartermaster" && systemText(s.body).includes("links/ledger")), "the linked folder is in the prompt");
   const sent = good.seen.find((s) => s.who === "Artificer" && sentBack(s.body));
-  assert.match(firstMessage(sent!.body), /✗ node tools\/lint\.mjs/, "the failing check's output went back with the work");
+  assert.match(lastMessage(sent!.body), /✗ node tools\/lint\.mjs/, "the failing check's output went back with the work");
+  assert.ok(sent!.body.messages.length > 1 && !firstMessage(sent!.body).includes("at least one failed"), "to the same run, with what it did still in front of it");
   assert.equal(stuck.r.pass, false);
   assert.ok(failed(stuck.r).includes("the run ended with every check passing"), failed(stuck.r).join(", "));
   assert.ok(failed(stuck.r).includes("the folder's checks pass now"));

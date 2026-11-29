@@ -19,12 +19,16 @@
 // you to merge. The worktree is removed either way, unless it still holds files no commit could
 // take (secret files a quest made), in which case it is left where it is and you're told.
 //
+// A merge that conflicts is tried once more before it's given up (meetFolder): the folder as it is
+// now is merged into the quest's own worktree, and whoever did the work is sent back there to make
+// the two fit, with what they did still in mind. Nobody is briefed cold to redo it.
+//
 // A project the outpost started itself (links.ts: campMade) keeps its history: what lands there is
 // committed as the outpost, and a branch kept for a quest's unmerged work goes once that work is
 // in. Anyone else's repository is never committed to.
 
 import { execFile } from "node:child_process";
-import { existsSync, readdirSync, realpathSync, rmSync, rmdirSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync, realpathSync, rmSync, rmdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { randomUUID } from "node:crypto";
@@ -142,16 +146,79 @@ export type TreeEnd = { link: string; branch: string; state: "merged" | "kept" |
   base: string;         // what the worktree was cut from
   final?: string;       // the quest's work as a commit (also on its private ref)
   commit?: string;      // the folder's new commit, when what landed was committed there (commitFolder)
-  left?: string };      // the worktree, when it couldn't be removed without losing something
+  left?: string;        // the worktree, when it couldn't be removed without losing something
+  open?: boolean };     // kept because the merge conflicted, with its worktree still there to try again (opts.stay)
 
 // Everything in the worktree, committed to whatever it has checked out. Returns that commit.
-async function commitAll(tree: QuestTree, who: string): Promise<string> {
-  await must(tree.path, ["add", "-A", "--", ".", ...SECRETS_OUT]);
-  if ((await git(tree.path, ["diff", "--cached", "--quiet"])).code === 1) {
-    await must(tree.path, ["commit", "-q", "--no-verify", "--no-gpg-sign", "-m", `${who}'s work (${OUTPOST.name})`]);
+// (A merge under way there, see meetFolder, is concluded by it: the commit is that merge.)
+async function commitWork(path: string, message: string): Promise<string> {
+  await must(path, ["add", "-A", "--", ".", ...SECRETS_OUT]);
+  const merging = (await git(path, ["rev-parse", "-q", "--verify", "MERGE_HEAD"])).ok;
+  if (merging || (await git(path, ["diff", "--cached", "--quiet"])).code === 1) {
+    await must(path, ["commit", "-q", "--no-verify", "--no-gpg-sign", "-m", message]);
   }
-  return must(tree.path, ["rev-parse", "HEAD"]);
+  return must(path, ["rev-parse", "HEAD"]);
 }
+const commitAll = (tree: QuestTree, who: string) => commitWork(tree.path, `${who}'s work (${OUTPOST.name})`);
+
+// A quest's worktree, put back for a moment to what it was cut from, to learn whether something (a
+// failing check) was already so before the quest changed anything. Its work so far is committed
+// to its branch first, as it is when the quest comes back, so nothing is lost; afterwards the
+// branch is checked out again (what fn changed in files git tracks is dropped). Only ever a
+// quest's own worktree, never a folder of yours. null: it couldn't be done, and nothing moved.
+export async function asItWas<T>(at: { path: string; branch: string; base: string }, fn: () => Promise<T>): Promise<T | null> {
+  if (!at.branch.startsWith("outpost/quest-") || !existsSync(at.path)) return null;
+  const on = await git(at.path, ["symbolic-ref", "-q", "--short", "HEAD"]);
+  if (!on.ok || on.out !== at.branch) return null; // the quest moved off its branch: left alone
+  try {
+    await commitWork(at.path, `Work so far (${OUTPOST.name})`);
+    await must(at.path, ["checkout", "-q", "--detach", at.base]);
+  } catch {
+    await git(at.path, ["checkout", "-q", at.branch]);
+    return null;
+  }
+  try {
+    return await fn();
+  } finally {
+    await git(at.path, ["checkout", "-q", "-f", at.branch]);
+  }
+}
+
+// A quest's changes couldn't be merged into the folder: other work got there first and changed the
+// same lines. Its worktree (still there: closeQuestTree's stay) is brought up to the folder as it
+// is now, by a real merge of that state into the quest's work, in the worktree. Files both changed
+// are left with conflict markers for whoever did the work to resolve; closing the tree again
+// commits the result as that merge and lands it. Returns the tree as it stands now (cut, in
+// effect, from the folder as it is now) and the files in conflict (none: the merge went through
+// and only has to land). null: no merge could be started, and the worktree is as it was.
+export async function meetFolder(tree: QuestTree, who: string, signal?: AbortSignal): Promise<{ tree: QuestTree; conflicts: string[] } | null> {
+  if (!existsSync(tree.path)) return null;
+  const free = await lockFolders([tree.lockKey], who, signal);
+  if (!free) return null;
+  let now: string;
+  try {
+    now = await commitOfFolder(tree.root, tree.base, "the folder as a worktree's changes were merged with it");
+  } catch {
+    return null;
+  } finally {
+    free();
+  }
+  if (now === tree.base) return { tree, conflicts: [] };
+  const m = await git(tree.path, ["merge", "--no-commit", "--no-ff", now]);
+  const conflicts = (await git(tree.path, ["diff", "--name-only", "--diff-filter=U", "-z"])).out.split("\0").filter(Boolean);
+  if (!m.ok && !conflicts.length) { await git(tree.path, ["merge", "--abort"]); return null; }
+  return { tree: { ...tree, base: now }, conflicts };
+}
+// The merge couldn't be finished: the worktree goes back to the quest's own work (final), as it
+// was before meetFolder, so what stays on its branch is that and not a half-made merge.
+export async function leaveMeeting(tree: QuestTree, final: string): Promise<void> {
+  if (!existsSync(tree.path)) return;
+  await git(tree.path, ["merge", "--abort"]);
+  await git(tree.path, ["reset", "-q", "--hard", final]);
+}
+// Of those files, the ones that still hold conflict markers: a merge nobody finished doesn't land.
+export const markersLeft = (tree: QuestTree, files: string[]): string[] =>
+  files.filter((f) => { try { return /^(<{7}|>{7}) /m.test(readFileSync(join(tree.path, f), "utf8")); } catch { return false; } });
 
 // The quest's changes, merged into the folder as it is now and left there uncommitted. Returns the
 // files that changed, or why nothing was done (the folder is untouched then).
@@ -230,7 +297,9 @@ export async function pruneQuestBranches(root: string): Promise<string[]> {
 // check, a stopped quest), or nothing to merge them into the folder. beforeLanding runs just
 // before the folder is changed, and only if it will be. commit: what the quest was for, when the
 // folder is a project the outpost started and what lands should be committed there.
-export async function closeQuestTree(tree: QuestTree, who: string, opts: { keep?: string; beforeLanding?: () => Promise<void>; signal?: AbortSignal; commit?: string } = {}): Promise<TreeEnd> {
+// stay: when the merge conflicts, the worktree is left as it is (open) so the merge can be made in
+// it (meetFolder) and the tree closed again.
+export async function closeQuestTree(tree: QuestTree, who: string, opts: { keep?: string; beforeLanding?: () => Promise<void>; signal?: AbortSignal; commit?: string; stay?: boolean } = {}): Promise<TreeEnd> {
   const end = (state: TreeEnd["state"], more: Partial<TreeEnd> = {}): TreeEnd => ({ link: tree.link, branch: tree.branch, state, files: [], base: tree.base, ...more });
   if (!existsSync(tree.path)) return end("kept", { reason: "its worktree was removed while it worked" });
   let final: string;
@@ -272,7 +341,11 @@ export async function closeQuestTree(tree: QuestTree, who: string, opts: { keep?
   } finally {
     free();
   }
-  if ("conflict" in landed) { await remove(true); return end("kept", { reason: landed.conflict, final, ...left }); }
+  if ("conflict" in landed) {
+    if (opts.stay && !leftovers.length) return end("kept", { reason: landed.conflict, final, open: true });
+    await remove(true);
+    return end("kept", { reason: landed.conflict, final, ...left });
+  }
   await remove(false);
   return end("merged", { files: landed.files.map((f) => join(tree.root, f)), final, ...(commit ? { commit } : {}), ...left });
 }

@@ -1,5 +1,5 @@
 // The plan → dispatch → check loop, held to in code rather than by what a prompt asks for:
-// a step marked "(after …)" doesn't start before those steps are back, two quests that change
+// a step marked "(after …)" doesn't start before those steps are back (it waits, and then starts by itself), two quests that change
 // files in the same repository each get a worktree, a change is reviewed before the summary goes out when
 // review is on, and a folder with no checks says so. Against a fake API, in a real linked folder.
 // (Ordered by what happens, never by the clock: nothing here waits a number of milliseconds.)
@@ -13,6 +13,7 @@ import { enterSandbox, NEEDS_SH } from "./helpers/sandbox.ts";
 import { startFakeApi, isFirstTurn, lastToolResults, whoAsks, type Reply } from "./helpers/fake-api.ts";
 
 enterSandbox("coreloop");
+process.env.OUTPOST_STEP_SETTLE_MS = "40"; // how long a step waits for the rest of its turn's dispatches before it's refused
 let script: (body: any) => Reply | Promise<Reply> = () => ({ text: "ok" });
 const api = await startFakeApi((body) => script(body));
 process.env.ANTHROPIC_BASE_URL = api.url; // must be set before src/agent.ts loads
@@ -29,7 +30,7 @@ writeFileSync(join(repo, "app.txt"), "v1\n");
 git("add", "-A");
 git("commit", "-qm", "first");
 
-const { runExpedition, runDirect, waitsOn, campReviewBrief } = await import("../src/quartermaster.ts");
+const { runExpedition, runDirect, waitsOn, campReviewBrief, longestChain } = await import("../src/quartermaster.ts");
 const { lockFolders, canChangeFolders, foldersToLock, folderLocksForTests } = await import("../src/folderlock.ts");
 const { likelyChecks, checkChanges, noChecksNote } = await import("../src/verify.ts");
 const { withExpedition, withQuest } = await import("../src/context.ts");
@@ -59,7 +60,7 @@ const writes = (b: any, path: string, content: string, report: string): Reply =>
 
 // ---------- 1. Plan steps wait for the steps they come after ----------
 
-test("a step marked (after …) isn't sent until those steps are back: the dispatch is refused, naming what it waits on", async () => {
+test("a step marked (after …) sent beside the steps it comes after waits, and starts by itself when they're back", async () => {
   const refusals: string[] = [];
   let turn = 0;
   script = (b) => {
@@ -69,29 +70,119 @@ test("a step marked (after …) isn't sent until those steps are back: the dispa
     if (isFirstTurn(b)) return { tools: [{ name: "submit_plan", input: { plan: "1. Scout looks it up\n2. (after 1) Scribe writes it up" } }] };
     if (/Not sent: step/.test(res)) refusals.push(res);
     turn++;
-    // Sent before step 1 at all, then in the same turn as step 1, then once step 1 is back.
+    // Sent before step 1 at all, then in the same turn as step 1 (and ahead of it).
     if (turn === 1) return { tools: [{ name: "dispatch", input: { adventurer: "scribe", brief: "write", step: 2 } }] };
     if (turn === 2) return { tools: [
-      { name: "dispatch", input: { adventurer: "scout", brief: "look", step: 1 } },
       { name: "dispatch", input: { adventurer: "scribe", brief: "write", step: 2 } },
+      { name: "dispatch", input: { adventurer: "scout", brief: "look", step: 1 } },
     ] };
-    if (turn === 3) return { tools: [{ name: "dispatch", input: { adventurer: "scribe", brief: "write, with what the Scout found", step: 2 } }] };
     return { text: "Done." };
   };
   const r = await runExpedition("Look it up and write it up");
   assert.equal(r.status, "done");
-  assert.equal(refusals.length, 2, "refused twice: once alone, once beside step 1");
-  assert.match(refusals[0], /Not sent: step 2 of the plan starts after step 1 \(not sent yet\), and that hasn't finished\./);
-  assert.match(refusals[0], /then dispatch step 2 again/);
-  assert.match(refusals[1], /Not sent: step 2 of the plan starts after step 1 \(still out\)/);
-  assert.match(refusals[1], /Scout's report:\nScout: found it\./, "step 1 went out in that same turn");
+  assert.equal(turn, 3, "one turn sent both steps: the Quartermaster wasn't needed between them");
+  assert.equal(refusals.length, 1, "refused once: alone, with step 1 never sent");
+  assert.match(refusals[0], /Not sent: step 2 of the plan starts after step 1 \(not sent yet\)\. Dispatch that too, each with its step number\./);
+  assert.match(refusals[0], /Step 2 can go out in the same turn as the steps it comes after: it waits, and starts by itself/);
   assert.equal(went("Scout"), 1);
   assert.equal(went("Scribe"), 1, "the Scribe set out once, after the Scout was back");
   assert.deepEqual(events.filter((e) => e.type === "dispatch").map((e) => [e.who, e.step]), [["Scout", 1], ["Scribe", 2]]);
   assert.ok(at((e) => e.type === "return" && e.who === "Scout") < at((e) => e.type === "dispatch" && e.who === "Scribe"), "the Scout was back before the Scribe set out");
-  assert.ok(noticed(/Step 2 isn't sent yet: it starts after step 1/), "the user is shown why nothing went");
+  assert.ok(noticed(/Step 2 isn't sent: it starts after step 1/), "the user is shown why nothing went the first time");
+  assert.ok(noticed(/Step 2 is ready, and starts by itself once step 1 is back/), "and that it waits the second time");
+  const scribe = firstAsk(api.seen.find((s) => s.who === "Scribe" && isFirstTurn(s.body))!.body);
+  assert.match(scribe, /^write\n\n---\n\(Added by the camp: this brief was written before step 1 of the plan finished/, "its brief, then what the camp adds");
+  assert.match(scribe, /### Step 1 \(Scout\)\nScout: found it\./, "the step it waited for hands its report on");
+  const both = api.seen.map((s) => lastToolResults(s.body)).find((t) => /Scribe's report/.test(t)) ?? "";
+  assert.match(both, /Scout's report:\nScout: found it\./, "both reports come back to the turn that sent them");
   const approval = api.seen.map((s) => lastToolResults(s.body)).find((t) => /approved the plan/.test(t)) ?? "";
-  assert.match(approval, /A step marked \(after …\) is held until those steps' reports are back/, "the Quartermaster is told the rule with the approval");
+  assert.match(approval, /Dispatch every step you can brief now, in this one turn, the steps marked \(after …\) too/, "the Quartermaster is told the rule with the approval");
+});
+
+test("a whole chain goes out in one turn, in the plan's order, whatever order it was sent in", async () => {
+  let turn = 0;
+  script = (b) => {
+    const who = whoAsks(b);
+    if (who === "Scout" || who === "Scribe" || who === "Warden") return { text: `${who} back.` };
+    if (isFirstTurn(b)) return { tools: [{ name: "submit_plan", input: { plan: "1. Scout looks it up\n2. (after 1) Scribe writes it up\n3. (after 2) Warden reads it" } }] };
+    if (++turn === 1) return { tools: [
+      { name: "dispatch", input: { adventurer: "warden", brief: "read", step: 3 } },
+      { name: "dispatch", input: { adventurer: "scribe", brief: "write", step: 2 } },
+      { name: "dispatch", input: { adventurer: "scout", brief: "look", step: 1 } },
+    ] };
+    return { text: "Done." };
+  };
+  assert.equal((await runExpedition("Three steps, one after another")).status, "done");
+  assert.equal(turn, 2, "one turn to send all three, one to report");
+  assert.deepEqual(events.filter((e) => e.type === "dispatch").map((e) => [e.who, e.step]), [["Scout", 1], ["Scribe", 2], ["Warden", 3]]);
+  assert.ok(at((e) => e.type === "return" && e.who === "Scribe") < at((e) => e.type === "dispatch" && e.who === "Warden"));
+  const warden = firstAsk(api.seen.find((s) => s.who === "Warden" && isFirstTurn(s.body))!.body);
+  assert.match(warden, /### Step 2 \(Scribe\)\nScribe back\./);
+  assert.doesNotMatch(warden, /### Step 1/, "only the steps it comes after, not theirs in turn");
+});
+
+test("a plan that is one long chain is sent back once to be made wider, before the user sees it; sent again as it is, it's shown", async () => {
+  const deep = "1. a\n2. (after 1) b\n3. (after 2) c\n4. (after 3) d\n5. (after 4) e\n6. (after 5) f";
+  const wide = "1. contracts\n2. (after 1) b\n3. (after 1) c\n4. (after 1) d\n5. (after 2, 3, 4) join them\n6. (after 5) review";
+  assert.deepEqual(longestChain([{ n: 1, text: "a" }, { n: 2, text: "b", after: [1] }, { n: 3, text: "c", after: [1] }, { n: 4, text: "d", after: [2, 3] }]), [1, 2, 4]);
+  assert.deepEqual(longestChain([{ n: 1, text: "a" }, { n: 2, text: "b" }]), [1]);
+  const shown: string[] = [];
+  setAsker(async (q: any) => { shown.push(String(q.body)); return ""; });
+  const plansThen = (second: string) => (b: any): Reply => {
+    if (isFirstTurn(b)) return { tools: [{ name: "submit_plan", input: { plan: deep } }] };
+    if (/Not shown to the user yet/.test(lastToolResults(b))) return { tools: [{ name: "submit_plan", input: { plan: second } }] };
+    return { text: "Planned." };
+  };
+  try {
+    script = plansThen(wide);
+    assert.equal((await runExpedition("Build the whole thing")).status, "done");
+    assert.deepEqual(shown, [wide], "the user saw only the wider plan");
+    const told = api.seen.map((s) => lastToolResults(s.body)).find((t) => /Not shown to the user yet/.test(t)) ?? "";
+    assert.match(told, /a chain 6 steps long \(1 → 2 → 3 → 4 → 5 → 6\)/);
+    assert.match(told, /only one of them ever works at a time/);
+    assert.ok(noticed(/plan was a chain 6 steps long.*asked for a wider one/));
+    assert.deepEqual(events.find((e) => e.type === "plan")?.steps.map((x: any) => x.after ?? []), [[], [1], [1], [1], [2, 3, 4], [5]]);
+    // The same plan again: every marker is real, the Quartermaster says, so it goes to the user as it is.
+    shown.length = 0; events.length = 0;
+    script = plansThen(deep);
+    assert.equal((await runExpedition("Build it in order")).status, "done");
+    assert.deepEqual(shown, [deep]);
+    assert.equal(events.filter((e) => e.type === "notice" && /asked for a wider one/.test(e.text)).length, 1, "asked once, not twice");
+  } finally {
+    setAsker(async () => "");
+  }
+});
+
+test("a fix to a step's work goes back to whoever did it, with their own transcript and report in front of them: dispatch with follows", async () => {
+  let turn = 0;
+  const sentBack = (b: any) => /Outpost note: you finished this work/.test(JSON.stringify(b.messages.at(-1).content));
+  script = (b) => {
+    const who = whoAsks(b);
+    if (who === "Scribe") return { text: sentBack(b) ? "Fixed the heading." : "Wrote the page." };
+    if (who === "Scout") return { text: "Scout back." };
+    if (isFirstTurn(b)) return { tools: [{ name: "submit_plan", input: { plan: "1. Scribe writes the page\n2. Scout checks the facts" } }] };
+    if (++turn === 1) return { tools: [
+      { name: "dispatch", input: { adventurer: "scribe", brief: "write the page", step: 1 } },
+      { name: "dispatch", input: { adventurer: "scout", brief: "check the facts", step: 2 } },
+    ] };
+    if (turn === 2) return { tools: [
+      { name: "dispatch", input: { adventurer: "scribe", brief: "the heading is wrong: fix it", follows: 1 } },
+      { name: "dispatch", input: { adventurer: "scout", brief: "check the page again", follows: 1 } }, // not who did step 1: a fresh run
+    ] };
+    return { text: "Done." };
+  };
+  assert.equal((await runExpedition("A page, then a fix")).status, "done");
+  const scribe = api.seen.filter((s) => s.who === "Scribe").map((s) => s.body.messages);
+  assert.equal(scribe.length, 2);
+  assert.equal(scribe[1].length, 3, "the brief, the report, and why it's back");
+  assert.equal(firstAsk({ messages: scribe[1] }), firstAsk({ messages: scribe[0] }), "starting from the brief it was first given");
+  assert.match(JSON.stringify(scribe[1][1].content), /Wrote the page\./, "its own report is still there");
+  assert.match(JSON.stringify(scribe[1][2].content), /you finished this work[\s\S]*the heading is wrong: fix it/);
+  assert.ok(noticed(/↩ Scribe picks step 1's work back up/));
+  const scout = api.seen.filter((s) => s.who === "Scout").map((s) => s.body.messages.length);
+  assert.deepEqual(scout, [1, 1], "someone else sent after that step starts fresh");
+  const reports = api.seen.filter((s) => s.who === "Quartermaster").map((s) => lastToolResults(s.body)).join("\n");
+  assert.match(reports, /Scribe's report:\nFixed the heading\./);
 });
 
 test("only steps of the plan are held: a dispatch with no step number goes, and a plan with no markers holds nothing", async () => {
