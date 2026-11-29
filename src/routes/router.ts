@@ -6,21 +6,25 @@ import type http from "node:http";
 import { logError } from "../stores/errlog.store.js";
 import { fromHere, hostOk, notFromHere } from "../services/outposts/here.service.js";
 import { isKey } from "../services/outposts/key.service.js";
-import { readJson, send } from "../utils/http.js";
+import { readJson, Refusal, send } from "../utils/http.js";
+import { fields, type Body, type Reader, type Shape } from "../utils/body.js";
 
 export type Method = "GET" | "POST" | "ANY";
 // exact: the address is the path. prefix: it starts with it. segment: its first part is the
 // path's (the page's own addresses, /c and /c/<id>…), and it holds no "..".
 export type Match = "exact" | "prefix" | "segment";
 
-export interface Ctx {
+export interface Ctx<B = undefined> {
   req: http.IncomingMessage;
   res: http.ServerResponse;
   url: URL;
-  // What a POST sent, read as JSON before the handler runs. Nothing for a GET, a public route or a raw one.
-  body: any;
+  // What a POST sent, read into the fields its route names (utils/body.ts) before the handler
+  // runs. Nothing for a route that names none: a GET, a public route, a raw one.
+  body: B;
 }
-export type Handler = (ctx: Ctx) => unknown;
+export type Handler<B = any> = (ctx: Ctx<B>) => unknown; // MOVING: undefined once every route names its fields
+// What to answer when a handler throws something that isn't a refusal: a status, or a rule that picks one.
+export type Fails = number | ((err: unknown) => number);
 
 export interface Flags {
   match?: Match; // exact when not said
@@ -29,17 +33,29 @@ export interface Flags {
   localOnly?: boolean; // refused (403) unless the request came from the outpost's own machine
   bodyLimit?: number; // a POST that takes more than the usual body (an upload): how much
   raw?: boolean; // a POST whose handler reads the request itself: no body is read for it
+  // What the handler throws is the request's doing, not a fault of the camp's: it's answered with
+  // this status and the error's message, and not put on file. Without it, it's a 500 on file.
+  fails?: Fails;
 }
 export interface Route extends Flags {
   method: Method;
   path: string;
   // A route with no handler is a guard: it answers nothing itself, and its localOnly holds for
   // every method and address it covers that no other route names.
-  handler?: Handler;
+  handler?: Handler<any>;
+  // How a POST's body is read for the handler. A body that isn't a JSON object is refused (400) first.
+  body?: Reader<unknown>;
 }
 
 export const get = (path: string, handler: Handler, flags: Flags = {}): Route => ({ method: "GET", path, handler, ...flags });
-export const post = (path: string, handler: Handler, flags: Flags = {}): Route => ({ method: "POST", path, handler, ...flags });
+// A POST that reads nothing of its body; one that names its body's fields; one given a reader for all of it.
+export function post(path: string, handler: Handler, flags?: Flags): Route;
+export function post<S extends Shape>(path: string, body: S, handler: Handler<Body<S>>, flags?: Flags): Route;
+export function post<B>(path: string, body: Reader<B>, handler: Handler<B>, flags?: Flags): Route;
+export function post(path: string, a: Handler | Shape | Reader<unknown>, b?: Handler<any> | Flags, c: Flags = {}): Route {
+  if (typeof b !== "function") return { method: "POST", path, handler: a as Handler, ...b };
+  return { method: "POST", path, handler: b, body: typeof a === "function" ? (a as Reader<unknown>) : fields(a), ...c };
+}
 export const guard = (path: string, flags: Flags = {}): Route => ({ method: "ANY", path, localOnly: true, ...flags });
 
 const covers = (r: Route, pathname: string) =>
@@ -56,6 +72,7 @@ export function router(routes: Route[]): Find {
   for (const r of routes) {
     if (r.keyInAddress && (r.method !== "GET" || (r.match ?? "exact") !== "exact" || r.public)) throw new Error(`routes: ${r.method} ${r.path} takes the key in the address, which only an exact GET behind the key may`);
     if ((r.bodyLimit !== undefined || r.raw) && r.method !== "POST") throw new Error(`routes: ${r.method} ${r.path} says how its body is read, which only a POST may`);
+    if (r.body && (r.method !== "POST" || r.raw || r.public)) throw new Error(`routes: ${r.method} ${r.path} names its body's fields, which only a POST behind the key that has its body read may`);
     if (r.method === "ANY" && (r.handler || !r.localOnly)) throw new Error(`routes: ${r.path} is for any method, which only a this-machine guard may be`);
     if ((r.match ?? "exact") !== "exact") { rest.push(r); continue; }
     const key = `${r.method} ${r.path}`;
@@ -65,7 +82,9 @@ export function router(routes: Route[]): Find {
   for (const r of exact.values()) {
     if (exact.get(`ANY ${r.path}`) && !r.localOnly) throw new Error(`routes: ${r.method} ${r.path} is under a this-machine guard but doesn't say so`);
     for (const wide of rest.filter((x) => (x.method === r.method || x.method === "ANY" || r.method === "ANY") && covers(x, r.path))) {
-      const same = wide.handler ? wide.handler === r.handler && !!wide.public === !!r.public : !!r.localOnly;
+      // (An exact route always answers before a wider one, so it may have a handler of its own.
+      // What it may not do is ask something else of the request before the handler runs.)
+      const same = wide.handler ? !!r.handler && !!wide.public === !!r.public && !!wide.localOnly === !!r.localOnly : !!r.localOnly;
       if (!same) throw new Error(`routes: ${r.method} ${r.path} and ${wide.method} ${wide.path}… would answer the same address differently`);
     }
   }
@@ -78,15 +97,16 @@ export function router(routes: Route[]): Find {
 export function listener(routes: Route[]): http.RequestListener {
   const find = router(routes);
   return async (req, res) => {
+    let route: Route | undefined;
     try {
       if (!hostOk(req)) return send(res, 403, { error: "Bad host" });
       const url = new URL(req.url ?? "/", `http://${req.headers.host}`);
-      const route = find(req.method, url.pathname);
+      route = find(req.method, url.pathname);
       // The key in the address (?t=) is for what a browser fetches by itself and can't put a header on:
       // the two event streams and three kinds of image. Nothing else takes it there, so a key in a
       // link never changes anything.
       const authed = isKey(req.headers["x-camp-token"]) || (!!route?.keyInAddress && isKey(url.searchParams.get("t")));
-      const ctx: Ctx = { req, res, url, body: undefined };
+      const ctx: Ctx<unknown> = { req, res, url, body: undefined };
 
       if (route?.public && route.handler) return void await route.handler(ctx);
       if (!authed) return send(res, 401, { error: "Missing or wrong camp token" });
@@ -96,14 +116,20 @@ export function listener(routes: Route[]): http.RequestListener {
       if (route?.handler && route.raw) return void await route.handler(ctx);
       // (Read whether or not the address is one of ours, so a body that's too big or isn't JSON
       // is told so before it's told there's no such route.)
-      ctx.body = await readJson(req, route?.bodyLimit);
+      const body = await readJson(req, route?.bodyLimit);
+      ctx.body = route?.body ? route.body(body) : body; // MOVING: nothing for a route that names no fields
       if (route?.handler) return void await route.handler(ctx);
       return send(res, 404, { error: "Not found" });
     } catch (err: any) {
-      // A handler that threw without saying what to answer is a fault of the camp's, not of the
-      // request: put on file, named by its route (the path only: a query can carry the key).
-      const status = Number.isInteger(err?.status) ? err.status : 500;
-      if (status >= 500) logError(`route:${String(req.url ?? "").split(/[?#]/)[0].slice(0, 60)}`, err, { method: req.method });
+      // A refusal says what to answer. Anything else a handler threw is answered by its route's
+      // rule, if it has one; otherwise it's a fault of the camp's, not of the request: put on
+      // file, named by its route (the path only: a query can carry the key).
+      const ruled = err instanceof Refusal || route?.fails !== undefined;
+      const status = err instanceof Refusal ? err.status
+        : typeof route?.fails === "number" ? route.fails
+        : route?.fails ? route.fails(err)
+        : Number.isInteger(err?.status) ? err.status : 500;
+      if (status >= 500 && !ruled) logError(`route:${String(req.url ?? "").split(/[?#]/)[0].slice(0, 60)}`, err, { method: req.method });
       if (res.headersSent) return void res.end(); // it failed part-way through an answer: nothing more to say
       return send(res, status, { error: err?.message ?? String(err) });
     }
