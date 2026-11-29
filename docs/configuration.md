@@ -10,6 +10,8 @@ On your subscription the crew runs through Claude Code: usage counts against you
 
 **On the API instead:** connect Anthropic in Settings → Models, then select the API runtime in Settings → General (or `/runtime api` in the terminal). Keys are verified before saving, kept in the owner-only `camp/providers.json`, and never returned to the page. A saved key takes precedence over `ANTHROPIC_API_KEY` in `.env`; disconnecting it falls back to the environment key. An existing environment key can be imported directly in Settings → Models without displaying it. API billing and limits are separate from your Claude subscription.
 
+**Other providers.** OpenAI, DeepSeek, Gemini, Groq and OpenRouter connect the same way in Settings → Models (or by their environment keys, below), and their models show up beside Claude's in every picker as `openai:<model>` and so on, all in one searchable list grouped by provider. OpenAI's is an API key from platform.openai.com, billed by OpenAI by the token, apart from any ChatGPT plan; its costs are counted at OpenAI's listed prices. The same OpenAI key draws pictures for crew members you give the **images** ability, billed per picture.
+
 ## Windows and Linux
 
 **On Windows** it works the same way. The crew's commands run in Git Bash (or PowerShell without it; set `CAMP_SHELL` to choose), there's no sandbox (run inside WSL 2 for one), and `npm run watch:install` (or `npm run watch:install -- Work` for another outpost) prints the command to have Task Scheduler run instead of installing a macOS agent.
@@ -22,18 +24,23 @@ Everything in `camp/` is local to you and gitignored. The main files:
 
 | File | Holds |
 |---|---|
-| `camp/outpost.json` | The outpost's name and port |
-| `camp/settings.json` | Models, budget, runtime, how much runs at once, shell rules, `selfEdit`, `phone`, terminal quick actions, `autoExclude` (models Auto never picks) |
+| `camp/outpost.json` | The outpost's name, port and what it's for (`description`, set in Settings → General) |
+| `camp/settings.json` | Models, budget, runtime, how much runs at once, shell rules, `selfEdit`, `phone`, terminal quick actions, `autoExclude` (models Auto never picks), `compactAt` (the share of a model's context at which a long run is compacted: 0.7 unless set, `0` for never), `githubLogin` (the GitHub account this outpost works as; `gh`'s active account unless set) |
 | `camp/mcp.json` | MCP connectors (copy `mcp.example.json`) and which agents may use each |
 | `camp/links.json` | Linked folders, their access, and their check commands |
 | `camp/conversations.json` · `camp/projects/<id>/` | Projects and conversation filing; each project's survey, notes and chronicle |
 | `camp/agents/<id>/` | Each agent's memory, sessions, and outputs |
 | `camp/wiki/` · `camp/inbox.md` · `camp/quest-log.jsonl` | Shared knowledge, job reports, run history |
 | `camp/feed.jsonl` | The saved feed, reloaded on restart |
-| `camp/briefs/` · `camp/pulls.json` | Each day's brief; your pull requests in linked repositories, as last read |
+| `camp/runs/` · `camp/spill/` · `camp/ops/` | A run's messages as it goes, so one that broke off can be picked up (removed when it finishes, or after 7 days); tool output too long for a prompt (7 days); the journal of side effects, so a resumed run never repeats one |
+| `camp/index.db` | The search index for recall and the conversation search. Built from the other files, so it can be deleted at any time |
+| `camp/jobs.json` · `camp/job-scripts.json` · `camp/PAUSE` | Scheduled jobs; each job's script as you last approved it; present while everything is paused (`/pause`) |
+| `camp/skill-usage.json` · `camp/review-log.jsonl` · `camp/skill-backups/` | How often each skill is used (for the curator); what each learning review cost and proposed; a copy of the skills before each curator pass (the last 5) |
+| `camp/briefs/` · `camp/pulls.json` · `camp/releases.json` | Each day's brief; your pull requests in linked repositories, as last read; the release notes the star chart shows |
 | `camp/notes.json` | Your own notes (the Notes panel): off limits to the crew unless you put one in a message |
 | `camp/tickets.json` · `camp/packs.json` · `camp/night/` | The outpost's own tickets; theme packs you made; what each night shift left |
 | `camp/providers.json` · `camp/.token` | Credentials and the outpost's key: readable only by you, off limits to the crew |
+| `camp/gcal.json` · `camp/slack.json` · `camp/gateway.json` | Your Google Calendar sign-in; your Slack app's tokens; which Slack thread is which conversation. All three readable only by you and off limits to the crew |
 | `camp/jira.json` | Whose Jira is linked. The API token itself is in your system's credential store (the macOS keychain, the Linux keyring, a file encrypted for your Windows account), or in `camp/.env.secrets.json` where there is none. `OUTPOST_SECRETS=file` forces the file |
 | `camp/traces/` · `camp/blobs/` | What each run was sent and what came back, turn by turn; system prompts and tool definitions stored once by hash. `OUTPOST_TRACE=off` turns it off |
 | `camp/archive/` | What the records let go of (older feed, transcripts, long tool output, checkpoints), gzipped. It only grows: delete what you don't want by hand |
@@ -68,7 +75,13 @@ Every `CAMP_` variable also answers to an `OUTPOST_` name: `OUTPOST_PORT` is `CA
 | `ELEVENLABS_BASE_URL` | Where the ElevenLabs API is. `https://api.elevenlabs.io` unless set; the tests point it at a stand-in. |
 | `JIRA_BASE_URL` · `JIRA_EMAIL` · `JIRA_API_TOKEN` | Jira's address and credentials from the environment. All three together are used ahead of what Settings saved. |
 | `JIRA_ALLOW_ANY_HOST` | `=1` lets Jira be a stand-in on this machine. For tests only. |
+| `OUTPOST_PROJECTS_DIR` | Where projects the outpost starts for a new build go. `<outposts folder>/<outpost>-projects/` unless set (for Mae, `~/Outposts/mae-projects/`). |
+| `OUTPOST_IMAGE_MODEL` | The OpenAI image model for crew members with the images ability. `gpt-image-2.6-sunburst` unless set; `gpt-image-2.6-flare` is faster and cheaper. |
+| `OUTPOST_SECRETS` | `=file` keeps tokens such as Jira's in `camp/.env.secrets.json` (readable only by you) instead of the system's credential store. |
+| `OUTPOST_TRACE` | `=off` stops saving what each run was sent to `camp/traces/`. |
+| `CAMP_SEARCH_INDEX` | `=off` searches the files directly, without `camp/index.db`. |
+| `CAMP_SIGN_IN_LINK` | `=1` prints the one-time sign-in link even when the output isn't a terminal. The star chart and `npm run ui` set it, since they read the line as it comes; anywhere the output goes to a file, leave it unset, so no code sits in a log. |
 | `CAMP_CHART` | Set by the star chart on each outpost it starts, so the header can link back to it. Not one to set yourself. |
-| `EVAL_SET` · `EVAL_CASE_BUDGET` · `EVAL_JUDGE_MODEL` · `EVAL_NO_JUDGE` | Read by `npm run eval`. |
+| `EVAL_SET` · `EVAL_CASE_BUDGET` · `EVAL_JUDGE_MODEL` · `EVAL_NO_JUDGE` · `EVAL_RESULTS_DIR` | Read by `npm run eval` ([`evals/README.md`](../evals/README.md)). |
 
 The relay, Tailscale and site scripts read a few of their own (`RELAY_ZONE`, `RELAY_DOMAIN`, `RELAY_NAME`, `RELAY_REGION`, `SITE_DOMAIN`, `OUTPOST`): see [the relay runbook](remote-relay.md) and each script's header.
