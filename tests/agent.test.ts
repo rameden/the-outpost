@@ -352,6 +352,24 @@ test("out of turns: Stop during an extension stops the run at once", async () =>
   }
 });
 
+test("out of turns: the Quartermaster's own run carries on too, so a long build isn't cut off half-way through its plan", async () => {
+  setAgentSettings("quartermaster", { maxTurns: 5 });
+  try {
+    let asked = 0;
+    script = (b) => {
+      if (whoAsks(b) === "Scout") return { text: "Looked." };
+      return ++asked < 8 ? { tools: [{ name: "dispatch", input: { adventurer: "scout", brief: `look around, part ${asked}` } }] } : { text: "All built." };
+    };
+    const r = await runExpedition("Build the whole thing", { id: "exp-long-build" });
+    assert.equal(r?.status, "done");
+    assert.equal(r?.text, "All built.");
+    assert.equal(asked, 8, "its 5 turns, then 3 more in the same run");
+    assert.deepEqual(events.filter((e) => e.type === "notice" && /carrying on/.test(e.text)).map((e) => e.text), ["🔁 Quartermaster used its 5 turns and is carrying on, 1 of 2."]);
+  } finally {
+    setAgentSettings("quartermaster", { maxTurns: null });
+  }
+});
+
 test("out of turns: a scheduled job's crew don't carry on; they stop at the limit as before", async () => {
   setAgentSettings("scout", { maxTurns: 5 });
   try {

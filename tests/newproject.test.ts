@@ -29,7 +29,7 @@ const { runExpedition, hadRepo, questSlotsForTests } = await import("../src/quar
 const { isGitTop, questTreesForTests } = await import("../src/questtrees.ts");
 const { folderLocksForTests } = await import("../src/folderlock.ts");
 const { findLink, loadLinks } = await import("../src/links.ts");
-const { allTurns } = await import("../src/threads.ts");
+const { allTurns, threadFor } = await import("../src/threads.ts");
 const { setAsker } = await import("../src/ask.ts");
 const { onEvent } = await import("../src/events.ts");
 const { rl } = await import("../src/tools.ts");
@@ -278,14 +278,15 @@ test("a project the Quartermaster starts joins the conversation, and two writers
     }
     if (isFirstTurn(b)) return { tools: [{ name: "submit_plan", input: { plan: "1. Start the project and set down the contracts\n2. (after 1) Scribe's part\n3. (after 1) Artificer's part" } }] };
     if (res.includes("approved the plan")) return { tools: [{ name: "start_project", input: { name: "orrery", checks: ["test -d .git || test -f .git"] } }] };
-    if (res.startsWith("Done: links/orrery/")) return { tools: [
+    if (res.startsWith("Done: links/orrery/")) { midRun = threadFor(id, () => true)?.links; return { tools: [
       { name: "dispatch", input: { adventurer: "scribe", brief: "build your part" } },
       { name: "dispatch", input: { adventurer: "artificer", brief: "build your part" } },
-    ] };
+    ] }; }
     return { text: "Both parts are in." };
   };
   // A conversation that started with no folders: its scope is empty until the project joins it.
   const id = "orrery-run";
+  let midRun: string[] | undefined;
   const r = await runExpedition("Build an orrery app", { id, links: [] }).finally(watch.done);
   assert.equal(r.status, "done");
   assert.ok(events.some((e) => e.type === "notice" && /started a new project at .*orrery: a git repository, linked with edit access as links\/orrery\//.test(e.text)), "the user sees it happen");
@@ -306,7 +307,12 @@ test("a project the Quartermaster starts joins the conversation, and two writers
   assert.equal(readFileSync(join(dir, "Scribe", "part.txt"), "utf8"), "Scribe's part\n");
   assert.equal(readFileSync(join(dir, "Artificer", "part.txt"), "utf8"), "Artificer's part\n");
   assert.equal(git(dir, "branch", "--list", "outpost/*"), "", "the worktrees' branches are gone");
-  // The conversation keeps it: its next turn is in the project too.
+  // It's the outpost's own project, so what landed is committed as it landed.
+  assert.equal(git(dir, "status", "--porcelain"), "", "nothing is left uncommitted");
+  assert.deepEqual(git(dir, "log", "--format=%s").split("\n").slice(0, -1).sort(), ["Artificer: build your part", "Scribe: build your part"]);
+  assert.ok(api.seen.some((x) => /merged back into the folder: 1 file, committed there as [0-9a-f]{10}/.test(lastToolResults(x.body))), "and the Quartermaster is told");
+  // The conversation keeps it: its next turn is in the project too, and so is a message sent while this run was still going.
+  assert.deepEqual(midRun, ["orrery"], "a reply sent mid-run is in the project");
   assert.ok(allTurns().find((t) => t.expedition === id)?.links?.includes("orrery"));
   assert.deepEqual(folderLocksForTests.now(), { held: {}, waiting: 0 });
   assert.deepEqual(questTreesForTests.wanting(), []);

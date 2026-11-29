@@ -34,10 +34,11 @@ function newRepo(name: string, files: Record<string, string>) {
 }
 
 const { runExpedition, questSlotsForTests, LEAF_BLOCKED } = await import("../src/quartermaster.ts");
-const { cutQuestTree, closeQuestTree, isGitTop, wantFolders, questBranch, questRef, questTreesForTests } = await import("../src/questtrees.ts");
+const { cutQuestTree, closeQuestTree, commitFolder, pruneQuestBranches, isGitTop, wantFolders, questBranch, questRef, questTreesForTests } = await import("../src/questtrees.ts");
+const { OUTPOST } = await import("../src/outpost.ts");
 const { folderLocksForTests } = await import("../src/folderlock.ts");
 const { changedFiles } = await import("../src/checkpoints.ts");
-const { addLink, setLinkVerify } = await import("../src/links.ts");
+const { addLink, setLinkVerify, markCampMade } = await import("../src/links.ts");
 const { setAgentSettings, setQuestLimit } = await import("../src/settings.ts");
 const { setAsker } = await import("../src/ask.ts");
 const { onEvent } = await import("../src/events.ts");
@@ -140,6 +141,45 @@ test("a worktree that still holds files no commit takes (a secret file) is left 
   assert.equal(readFileSync(join(a!.path, ".env"), "utf8"), "TOKEN=not-a-real-one\n");
   assert.ok(!existsSync(join(repo.dir, ".env")), "the secret file isn't copied anywhere");
   assert.equal(readFileSync(join(repo.dir, "a.txt"), "utf8"), "two\n");
+});
+
+test("asked to commit (a project the outpost started): what lands is committed as the outpost, and a kept branch goes once its work is in", async () => {
+  const repo = newRepo("ours", { "a.txt": "one\n" });
+  const [a, b] = [await cut(repo, "aaaaaaaa-6"), await cut(repo, "bbbbbbbb-6")];
+  writeFileSync(join(a!.path, "a.txt"), "from a\n");
+  writeFileSync(join(b!.path, "b.txt"), "b\n");
+  assert.equal((await closeQuestTree(a!, "A", { keep: "its checks failed", commit: "change a" })).state, "kept");
+  assert.equal(repo.git("rev-list", "--count", "HEAD"), "1", "held work is never committed");
+  const end = await closeQuestTree(b!, "B", { commit: "Add b\nand a second line" });
+  assert.equal(end.state, "merged");
+  assert.equal(end.commit, repo.git("rev-parse", "HEAD"));
+  assert.equal(repo.git("log", "-1", "--format=%an|%s"), `${OUTPOST.name}|B: Add b and a second line`);
+  assert.equal(repo.git("status", "--porcelain"), "", "nothing is left uncommitted");
+  assert.equal(repo.git("show", "HEAD:b.txt"), "b");
+  assert.ok(repo.git("branch", "--list", a!.branch), "the kept branch stays: HEAD doesn't have its work");
+  // The same work comes in another way (someone redid it): the branch has done its job.
+  const c = await cut(repo, "cccccccc-6");
+  assert.equal(repo.git("rev-parse", `${c!.base}^{tree}`), repo.git("rev-parse", "HEAD^{tree}"), "the next worktree is cut from the commit");
+  writeFileSync(join(c!.path, "a.txt"), "from a\n");
+  assert.equal((await closeQuestTree(c!, "C", { commit: "" })).state, "merged");
+  assert.equal(repo.git("log", "-1", "--format=%s"), "C's work");
+  assert.equal(repo.git("branch", "--list", "outpost/*"), "", "no branch is left");
+  assert.equal(repo.git("show", `${questRef("aaaaaaaa-6")}:a.txt`), "from a", "its private ref still names the work");
+  assert.equal(worktrees(repo), 1);
+});
+
+test("committing leaves alone a folder that's in the middle of something by hand, and pruning keeps a branch someone is working on", async () => {
+  const repo = newRepo("by-hand", { "a.txt": "one\n" });
+  const a = await cut(repo, "aaaaaaaa-7");
+  assert.deepEqual(await pruneQuestBranches(repo.dir), [], "a working quest's branch adds nothing yet, and stays");
+  assert.ok(repo.git("branch", "--list", a!.branch));
+  repo.git("checkout", "-q", "--detach");
+  writeFileSync(join(repo.dir, "new.txt"), "x\n");
+  assert.equal(await commitFolder(repo.dir, "A", "anything"), null, "no branch is checked out");
+  repo.git("checkout", "-q", "main");
+  assert.equal(await commitFolder(repo.dir, "A", "anything"), repo.git("rev-parse", "HEAD"));
+  assert.equal(await commitFolder(repo.dir, "A", "anything"), null, "nothing new to commit");
+  assert.equal((await closeQuestTree(a!, "A")).state, "unchanged");
 });
 
 test("who gets a worktree: quests that want the same git folder at once; a quest alone, or a folder that isn't git, doesn't", async () => {
@@ -251,6 +291,39 @@ test("a quest alone in a repository works in the folder itself, as it always did
   assert.equal((await runExpedition("One change", { links: [link.name] })).status, "done");
   assert.equal(events.filter((e) => e.type === "quest_tree").length, 0);
   assert.equal(readFileSync(join(web.dir, "alone.txt"), "utf8"), "x\n");
+  assert.match(web.git("status", "--porcelain"), /alone\.txt/, "a folder you linked yourself is never committed to");
+  assert.equal(web.git("log", "-1", "--format=%s"), "first");
+});
+
+test("a quest alone in a project the outpost started: its changes are committed when its checks don't fail, and left uncommitted when they do", async () => {
+  const mine = newRepo("mine", { "a.txt": "one\n" });
+  const made = addLink(mine.dir, "write");
+  markCampMade(made.name);
+  setLinkVerify(made.name, ["test ! -f broken.txt"]);
+  const M = `links/${made.name}`;
+  const send = (file: string, brief: string) => {
+    script = (b) => {
+      const who = whoAsks(b), res = lastToolResults(b);
+      if (who === "Artificer") return isFirstTurn(b) ? { tools: [{ name: "write_file", input: { path: `${M}/${file}`, content: "x\n" } }] } : { text: "Done." };
+      if (who === "Warden") return { text: "Looks fine." };
+      if (isFirstTurn(b)) return { tools: [{ name: "submit_plan", input: { plan: "one" } }] };
+      if (res.includes("approved the plan")) return { tools: [{ name: "dispatch", input: { adventurer: "artificer", brief } }] };
+      if (res.includes("Automatic checks") && !res.includes("Looks fine.")) return { tools: [{ name: "dispatch", input: { adventurer: "warden", brief: "look it over" } }] };
+      return { text: "Back." };
+    };
+    return runExpedition("One change", { links: [made.name], review: false });
+  };
+  assert.equal((await send("good.txt", "Add the good file")).status, "done");
+  assert.equal(mine.git("log", "-1", "--format=%an|%s"), `${OUTPOST.name}|Artificer: Add the good file`);
+  assert.equal(mine.git("status", "--porcelain"), "");
+  const told = api.seen.map((x) => lastToolResults(x.body)).find((t) => /are committed there/.test(t)) ?? "";
+  assert.match(told, new RegExp(`Artificer's changes in ${M} are committed there: ${mine.git("rev-parse", "HEAD").slice(0, 10)}`));
+  // A failed check: the change is in the folder (it worked there), and stays out of the history. A
+  // review after it that writes nothing doesn't commit it either.
+  assert.equal((await send("broken.txt", "Add the broken file")).status, "done");
+  assert.match(mine.git("status", "--porcelain"), /broken\.txt/);
+  assert.equal(mine.git("rev-list", "--count", "HEAD"), "2");
+  assert.deepEqual(folderLocksForTests.now(), { held: {}, waiting: 0 });
 });
 
 test("in a folder that isn't a git repository, two writers still take turns", async () => {
