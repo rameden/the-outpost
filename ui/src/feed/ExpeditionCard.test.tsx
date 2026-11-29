@@ -1,0 +1,198 @@
+// One run in the feed: your message, the answer under it, and what its footer offers once it's done.
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import type { CampEvent } from "../types/camp.ts";
+import { Feed } from "./Feed.tsx";
+import { createFeedStore } from "./store.ts";
+import { player, reading } from "../services/readaloud.service.ts";
+
+const posts: { path: string; body: unknown }[] = [];
+beforeEach(() => {
+  posts.length = 0;
+  vi.useFakeTimers();
+  vi.stubGlobal("fetch", vi.fn(async (path: string, init?: RequestInit) => {
+    posts.push({ path, body: init?.body ? JSON.parse(String(init.body)) : undefined });
+    return new Response(JSON.stringify({ ok: true }), { status: 200 });
+  }));
+});
+afterEach(() => { cleanup(); vi.useRealTimers(); vi.unstubAllGlobals(); localStorage.clear(); });
+
+let seq = 0;
+function send(store: ReturnType<typeof createFeedStore>, ...bodies: object[]) {
+  act(() => {
+    for (const b of bodies) store.apply({ ...b, seq: ++seq, time: new Date().toISOString() } as CampEvent);
+    vi.advanceTimersByTime(20); // the store tells React once per frame
+  });
+}
+const qm = { who: "Quartermaster", emoji: "🧭", depth: 0 };
+const card = (task: string) => screen.getByRole("heading", { name: task }).closest("article")!;
+
+test("feedback: a thumb is saved at once, a note on Save, and it shows where the note was kept", async () => {
+  vi.useRealTimers();
+  vi.stubGlobal("fetch", vi.fn(async (path: string, init?: RequestInit) => {
+    const body = init?.body ? JSON.parse(String(init.body)) : undefined;
+    posts.push({ path, body });
+    return new Response(JSON.stringify({ ok: true, rating: body.rating, note: body.note ?? "", kept: body.note && body.keep ? "the Quartermaster's memory" : null }), { status: 200 });
+  }));
+  const store = createFeedStore();
+  render(<Feed store={store} onReply={() => {}} onExample={() => {}} />);
+  const apply = (...bodies: object[]) => act(() => { for (const b of bodies) store.apply({ ...b, seq: ++seq, time: new Date().toISOString() } as CampEvent); });
+  apply({ type: "expedition_start", id: "f1", task: "Plan the release", source: "user", expeditionId: "f1" });
+  await vi.waitFor(() => expect(screen.getByRole("heading", { name: "Plan the release" })).toBeTruthy());
+  expect(screen.queryByRole("group", { name: "How was this?" })).toBeNull(); // not while it's running
+  apply({ type: "expedition_end", id: "f1", status: "done", text: "Planned.", expeditionId: "f1" });
+  await vi.waitFor(() => expect(screen.getByRole("group", { name: "How was this?" })).toBeTruthy());
+
+  fireEvent.click(screen.getByRole("button", { name: "Not what I wanted" }));
+  await vi.waitFor(() => expect(posts.at(-1)).toEqual({ path: "/api/feedback", body: { id: "f1", rating: "down", note: "" } }));
+  await vi.waitFor(() => expect(screen.getByRole("button", { name: "Not what I wanted" }).getAttribute("aria-pressed")).toBe("true"));
+  const note = screen.getByRole("textbox", { name: "Feedback note" });
+  expect(note.getAttribute("placeholder")).toMatch(/do differently next time/);
+  fireEvent.change(note, { target: { value: "Too many quests. Batch the small ones." } });
+  fireEvent.click(screen.getByRole("button", { name: "Save note" }));
+  await vi.waitFor(() => expect(screen.getByText("Kept in the Quartermaster's memory")).toBeTruthy());
+  expect(posts.at(-1)!.body).toEqual({ id: "f1", rating: "down", note: "Too many quests. Batch the small ones.", keep: true });
+  expect(screen.queryByRole("textbox", { name: "Feedback note" })).toBeNull();
+});
+
+test("feedback given earlier comes back with the feed, and jobs aren't rated", async () => {
+  vi.useRealTimers();
+  const store = createFeedStore();
+  render(<Feed store={store} onReply={() => {}} onExample={() => {}} />);
+  act(() => {
+    for (const b of [
+      { type: "expedition_start", id: "g1", task: "Summarize the wiki", source: "user", expeditionId: "g1" },
+      { type: "expedition_end", id: "g1", status: "done", text: "ok", expeditionId: "g1" },
+      { type: "feedback", id: "g1", rating: "up", note: "Right length.", kept: "the Quartermaster's memory", expeditionId: "g1" },
+      { type: "expedition_start", id: "j1", task: "Nightly check", source: "job", job: "nightly", expeditionId: "j1" },
+      { type: "expedition_end", id: "j1", status: "done", text: "ok", expeditionId: "j1" },
+    ]) store.apply({ ...b, seq: ++seq, time: new Date().toISOString() } as CampEvent);
+  });
+  await vi.waitFor(() => expect(screen.getByRole("group", { name: "Your feedback" })).toBeTruthy());
+  const rated = card("Summarize the wiki");
+  expect(within(rated).getByRole("button", { name: "Good answer" }).getAttribute("aria-pressed")).toBe("true");
+  expect(within(rated).getByText("“Right length.”")).toBeTruthy();
+  expect(within(card("Nightly check")).queryByRole("button", { name: "Good answer" })).toBeNull();
+});
+
+test("a run reads as an exchange: your message, formatted, then the answer; no card header", () => {
+  const store = createFeedStore();
+  render(<Feed store={store} onReply={() => {}} onExample={() => {}} />);
+  send(store, { type: "expedition_start", id: "exp-m", task: "Swap the buttons in `mp-544`: it should be **Open** then Export\n- keep the icons", source: "user" });
+  const ask = screen.getByRole("heading", { level: 3 });
+  // What you typed is shown the way the message box showed it, not with its markers.
+  expect(ask.className).toBe("ask-bubble");
+  expect(within(ask).getByText("mp-544").tagName).toBe("CODE");
+  expect(within(ask).getByText("Open").tagName).toBe("STRONG");
+  expect(within(ask).getByRole("listitem").textContent).toBe("keep the icons");
+  const run = ask.closest("article")!;
+  expect(run.querySelector(".exp-head")).toBeNull();
+  expect(within(run).queryByText("Expedition")).toBeNull();
+  expect(within(run).queryByText(/Follow-up/)).toBeNull();
+  expect(run.querySelector(".exp-ask time")).toBeTruthy();
+  // Your message first, the answer after it, and while it runs, Stop under the answer. Until something comes back, the answer says it's on its way.
+  expect([...run.children].map((c) => c.className)).toEqual(["exp-ask", "exp-reply", "run-stop"]);
+  expect(within(run).getByRole("status").textContent).toBe("Reading your message…");
+  // Stop floats under the answer: an icon, not a row inside it.
+  const stop = within(run).getByRole("button", { name: "Stop" });
+  expect(stop.closest(".run-stop")).toBeTruthy();
+  expect(stop.closest(".exp-reply")).toBeNull();
+  expect(stop.textContent).toBe("");
+  send(store, { type: "text", ...qm, text: "On it.", expeditionId: "exp-m" });
+  expect(within(run).queryByRole("status")).toBeNull();
+  expect(within(run.querySelector(".exp-reply") as HTMLElement).getByText("On it.")).toBeTruthy();
+});
+
+test("under the message: a reply says it follows on, and a scheduled job says it wasn't typed just now", () => {
+  const store = createFeedStore();
+  render(<Feed store={store} onReply={() => {}} onExample={() => {}} />);
+  send(store,
+    { type: "expedition_start", id: "exp-1", task: "First question", source: "user" },
+    { type: "expedition_end", id: "exp-1", status: "done", text: "Answered." },
+    { type: "expedition_start", id: "exp-2", task: "And another thing", source: "user", replyTo: "exp-1" },
+    { type: "expedition_start", id: "exp-3", task: "Summarise the wiki", source: "job", job: "wiki-digest" },
+  );
+  expect(card("First question").querySelector(".ask-meta")!.textContent).not.toMatch(/Follow-up|job/);
+  expect(within(card("And another thing")).getByText("Follow-up").title).toBe("Carries the earlier conversation");
+  const job = card("Summarise the wiki");
+  expect(within(job).getByText("Scheduled job · wiki-digest")).toBeTruthy();
+  // A job has nobody to talk to: it can be stopped, and that's all.
+  expect(within(job).getByText("A scheduled job is running.")).toBeTruthy();
+  expect(within(job).getByRole("button", { name: "Stop" })).toBeTruthy();
+  expect(within(job).getByRole("status").textContent).toBe("Starting…");
+});
+
+test("a very long message is folded until you ask for all of it", () => {
+  const store = createFeedStore();
+  render(<Feed store={store} onReply={() => {}} onExample={() => {}} />);
+  const brief = "Pick up APP-12\n" + Array.from({ length: 20 }, (_, i) => `- criterion ${i + 1}`).join("\n");
+  send(store, { type: "expedition_start", id: "exp-long", task: brief, source: "user" }, { type: "expedition_start", id: "exp-short", task: "Short one", source: "user" });
+  const ask = card("Short one").parentElement!.querySelector<HTMLElement>('[data-id="exp-long"] .ask-bubble')!;
+  expect(ask.className).toBe("ask-bubble folded");
+  const more = within(ask.closest("article")!).getByRole("button", { name: "Show all of it" });
+  expect(more.getAttribute("aria-expanded")).toBe("false");
+  fireEvent.click(more);
+  expect(ask.className).toBe("ask-bubble");
+  expect(within(ask.closest("article")!).getByRole("button", { name: "Show less" }).getAttribute("aria-expanded")).toBe("true");
+  expect(within(card("Short one")).queryByRole("button", { name: /Show/ })).toBeNull();
+});
+
+test("Note under a finished answer asks for the answer itself to be kept in a note", () => {
+  const store = createFeedStore();
+  render(<Feed store={store} onReply={() => {}} onExample={() => {}} />);
+  send(store,
+    { type: "expedition_start", id: "n1", task: "How do I rebase?", source: "user" },
+    { type: "tool", ...qm, tool: "read_file", input: "docs/git.md", expeditionId: "n1" },
+    { type: "text", ...qm, text: "Looking it up.", expeditionId: "n1" },
+    { type: "text", ...qm, text: "Run `git rebase main`, then force-push.", expeditionId: "n1" },
+  );
+  expect(within(card("How do I rebase?")).queryByRole("button", { name: "Note" })).toBeNull(); // not while it's still being written
+  send(store, { type: "expedition_end", id: "n1", status: "done", text: "done" });
+  const heard: unknown[] = [];
+  const on = (ev: Event) => heard.push((ev as CustomEvent).detail);
+  window.addEventListener("camp:ask", on);
+  fireEvent.click(within(card("How do I rebase?")).getByRole("button", { name: "Note" }));
+  window.removeEventListener("camp:ask", on);
+  expect(heard).toEqual([{ do: "note", text: "Run `git rebase main`, then force-push." }]);
+});
+
+test("Read aloud under a finished answer reads the answer, said without its Markdown", async () => {
+  const asked: string[] = [];
+  vi.stubGlobal("Audio", class { src = ""; playbackRate = 1; onended = null; onerror = null; play() { return Promise.resolve(); } pause() {} removeAttribute() {} });
+  URL.createObjectURL = vi.fn(() => "blob:speech");
+  URL.revokeObjectURL = vi.fn();
+  vi.stubGlobal("fetch", vi.fn(async (_path: string, init?: RequestInit) => { asked.push(JSON.parse(String(init?.body)).text); return new Response(new Blob(["mp3"])); }));
+  const store = createFeedStore();
+  render(<Feed store={store} onReply={() => {}} onExample={() => {}} />);
+  send(store,
+    { type: "expedition_start", id: "r1", task: "How do I rebase?", source: "user" },
+    { type: "text", ...qm, text: "Run `git rebase main`, then **force-push**.", expeditionId: "r1" },
+  );
+  expect(within(card("How do I rebase?")).queryByRole("button", { name: "Read aloud" })).toBeNull(); // not while it's still being written
+  send(store, { type: "expedition_end", id: "r1", status: "done", text: "done" });
+  fireEvent.click(within(card("How do I rebase?")).getByRole("button", { name: "Read aloud" }));
+  expect(asked).toEqual(["Run git rebase main, then force-push."]);
+  expect(reading().what).toBe("Quartermaster's answer");
+  expect(within(card("How do I rebase?")).getByRole("button", { name: "Stop reading" })).toBeTruthy();
+  player.stop();
+  vi.unstubAllGlobals();
+});
+
+test("Copy under a finished answer copies the answer's Markdown source", async () => {
+  const written: string[] = [];
+  vi.stubGlobal("navigator", { ...navigator, clipboard: { writeText: async (t: string) => { written.push(t); } } });
+  const store = createFeedStore();
+  render(<Feed store={store} onReply={() => {}} onExample={() => {}} />);
+  const text = "Run `git rebase main`, then **force-push**:\n\n```bash\ngit push -f\n```";
+  send(store,
+    { type: "expedition_start", id: "c1", task: "How do I rebase?", source: "user" },
+    { type: "text", ...qm, text, expeditionId: "c1" },
+  );
+  expect(within(card("How do I rebase?")).queryByRole("button", { name: "Copy" })).toBeNull(); // not while it's still being written
+  send(store, { type: "expedition_end", id: "c1", status: "done", text: "done" });
+  await act(async () => { fireEvent.click(within(card("How do I rebase?")).getByRole("button", { name: "Copy" })); });
+  expect(written).toEqual([text]);
+  expect(within(card("How do I rebase?")).getByRole("button", { name: "Copied" })).toBeTruthy();
+  act(() => { vi.advanceTimersByTime(1600); });
+  expect(within(card("How do I rebase?")).getByRole("button", { name: "Copy" })).toBeTruthy();
+});

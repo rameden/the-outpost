@@ -1,4 +1,4 @@
-// How a plan's step is said and marked, wherever it's shown: the plan card's list (Feed.tsx), its
+// How a plan's step is said and marked, wherever it's shown: the plan card's list (PlanList.tsx), its
 // trail (trail/Ground.tsx) and the trail map (trail/Trail.tsx).
 import { cx } from "../utils/format.ts";
 import type { StepState } from "./reducer.ts";

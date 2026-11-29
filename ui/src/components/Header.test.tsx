@@ -142,7 +142,7 @@ test("the Views menu holds Orbit, the trail map and the constellation, and is li
   expect(screen.queryByRole("button", { name: "Orbit" })).toBeNull(); // none of them has a button of its own in the bar
   fireEvent.click(views);
   const menu = screen.getByRole("menu", { name: "Views" });
-  // The trail map also opens from a plan's card, and the constellation is Memory's Map (feed/Feed.tsx, MemoryHome.tsx).
+  // The trail map also opens from a plan's card, and the constellation is Memory's Map (feed/PlanList.tsx, MemoryHome.tsx).
   expect(within(menu).getAllByRole("menuitemcheckbox").map((i) => i.getAttribute("aria-label"))).toEqual(["Orbit", "Trail map", "Constellation"]);
   fireEvent.click(within(menu).getByRole("menuitemcheckbox", { name: "Constellation" }));
   expect(onConstellation).toHaveBeenCalledTimes(1);

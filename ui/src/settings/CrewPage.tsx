@@ -1,7 +1,7 @@
 // Settings → Crew: each crew member's model, effort and turns, whether they may send helpers, and who they are.
 import { useEffect, useState, type FormEvent } from "react";
 import { api, errorText, storeGet, storeSet } from "../services/api.service.ts";
-import { About } from "../components/AgentDrawer.tsx";
+import { About } from "../components/About.tsx";
 import { useModelList } from "../hooks/useModelList.ts";
 import { ModelSelect } from "../components/ModelSelect.tsx";
 import { cClass, cx, isAuto } from "../utils/format.ts";
