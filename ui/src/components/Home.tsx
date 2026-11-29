@@ -19,7 +19,7 @@
 // offers a few requests to try, which go into the message box.
 //
 // The week's numbers and the switches for what the camp does unasked live in Settings
-// (settings/DrivePage.tsx: Stats, and What Mae does unasked). Nothing here starts by itself: a button brings feedback to the crew,
+// (settings/StatsPage.tsx: Stats; settings/DrivePage.tsx: What Mae does unasked). Nothing here starts by itself: a button brings feedback to the crew,
 // resumes a run, or opens the ticket kickoff, and what follows waits for your OK like any other work.
 
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
@@ -33,7 +33,7 @@ import type { SettingsSection } from "../settings/sections.ts";
 import { outpostName } from "../config/outpost.ts";
 import { w } from "../utils/words.ts";
 import type { View } from "../feed/conversation.ts";
-import { OfferCard } from "../settings/DrivePage.tsx";
+import { OfferCard } from "../settings/OfferCard.tsx";
 import type { Brief, BriefLine, CampState, HomePage } from "../types/camp.ts";
 import { Icon } from "./bits.tsx";
 import { Confirm } from "./Confirm.tsx";
