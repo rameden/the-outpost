@@ -63,7 +63,7 @@ export function uiPage(dist = UI_DIST, styleNonce = "", outpost?: string): strin
 // The page's own addresses (ui/src/address.ts): each page and conversation has one, and all of
 // them are this same page, which reads the address to know what to show. Only these first parts:
 // /api, /assets, /events, /splash and anything else keep their own answers.
-export const APP_PATHS = ["home", "all", "new", "c", "p", "projects", "tickets", "activity", "memory", "settings"];
+export const APP_PATHS = ["home", "all", "new", "c", "p", "projects", "tickets", "rate", "activity", "memory", "settings"];
 export function isAppPath(pathname: string): boolean {
   return APP_PATHS.includes(pathname.split("/")[1] ?? "") && !pathname.includes("..");
 }

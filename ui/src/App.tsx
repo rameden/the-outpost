@@ -26,6 +26,7 @@ import { VoiceOn } from "./components/ReadAloud.tsx";
 import { FileViewer } from "./components/FileViewer.tsx";
 import { JiraTicket, type TicketStart } from "./components/JiraPage.tsx";
 import { DraftTicketsDialog, MaeTicketDialog, TicketsPage } from "./components/TicketsPage.tsx";
+import { RatePage } from "./components/RatePage.tsx";
 import { closeDrafting, closeTicket as closeMaeTicket, loadTickets, showTicket, useTickets } from "./tickets.ts";
 import { TicketWizard } from "./components/TicketWizard.tsx";
 import { MemoryHome } from "./components/MemoryHome.tsx";
@@ -94,7 +95,7 @@ const COMMAND_ICONS: Record<string, IconName> = {
 };
 // The pages you can go to from the palette, as the history sidebar names them.
 const PAGES: [string, IconName, View][] = [
-  ["Today", "hub", { kind: "home" }], ["All runs", "list", { kind: "all" }], ["Projects", "folder", { kind: "projects" }], ["Tickets", "check", { kind: "tickets" }],
+  ["Today", "hub", { kind: "home" }], ["All runs", "list", { kind: "all" }], ["Projects", "folder", { kind: "projects" }], ["Tickets", "check", { kind: "tickets" }], ["To rate", "up", { kind: "rate" }],
   ["Activity", "activity", { kind: "activity" }], ["Memory", "layers", { kind: "memory", tab: "list" }], ["Memory: map", "map", { kind: "memory", tab: "map" }],
 ];
 
@@ -182,7 +183,7 @@ export function App({ store }: { store: FeedStore }) {
   // (From Today, what you send starts in the project you last worked in.)
   const project = S?.history.projects.find((p) => p.id === (view.kind === "new" ? view.project : view.kind === "home" ? homeProject(S?.history) : view.kind === "project" ? view.id : conversation?.project));
   // A project's page, or the list of them (also where a deleted project's page lands).
-  const page = view.kind === "memory" ? "memory" : view.kind === "activity" ? "activity" : view.kind === "tickets" ? "tickets"
+  const page = view.kind === "memory" ? "memory" : view.kind === "activity" ? "activity" : view.kind === "tickets" ? "tickets" : view.kind === "rate" ? "rate"
     : view.kind === "project" && project ? "project" : view.kind === "project" || view.kind === "projects" ? "projects" : null;
   // The ticket kickoff stepper: open, and on which ticket if one was already picked.
   const [wizard, setWizard] = useState<{ ticket?: TicketStart } | null>(null);
@@ -377,19 +378,8 @@ export function App({ store }: { store: FeedStore }) {
     look();
   };
 
-  // The header's "to rate" nudge: open the conversation holding the newest unrated run and bring its thumbs into view.
-  const openRate = (latest?: { expedition: string; thread?: string }) => {
-    if (!latest) return;
-    if (latest.thread && view.kind !== "all" && !(view.kind === "conversation" && view.id === latest.thread)) setView({ kind: "conversation", id: latest.thread });
-    let tries = 0;
-    const look = () => {
-      const row = Array.from(document.querySelectorAll<HTMLElement>("article.exp")).find((a) => a.dataset.id === latest.expedition)?.querySelector<HTMLElement>(".fb-row");
-      if (!row) { if (tries++ < 30) setTimeout(look, 50); return; }
-      row.scrollIntoView({ block: "center", behavior: "smooth" });
-      row.querySelector<HTMLElement>("button")?.focus();
-    };
-    look();
-  };
+  // The status menu's "to rate" row: the To rate page, every run still to rate one under another.
+  const openRate = () => { setSettings(null); setView({ kind: "rate" }); };
 
   // A quest that's out, picked in the crew bar: open its conversation and bring its own block into view.
   const openQuest = (q: { expId: string; node: string }) => {
@@ -652,6 +642,8 @@ export function App({ store }: { store: FeedStore }) {
                     <ProjectPage key={project.id} S={S} store={store} project={project} setView={setView} refresh={refresh} patch={patch} onEdit={(p) => setDialog({ project: p })} onDelete={deleteProject} />
                   ) : page === "tickets" && S ? (
                     <TicketsPage S={S} onAttach={attachTicket} refresh={refresh} openKey={jiraKey} onOpened={() => setJiraKey(null)} onStart={(t) => setWizard({ ticket: t })} onKickoff={() => setWizard({})} />
+                  ) : page === "rate" && S ? (
+                    <RatePage S={S} onOpenConversation={openConversation} />
                   ) : page === "memory" && S && view.kind === "memory" ? (
                     <MemoryHome S={S} tab={view.tab ?? "list"} member={view.member} page={view.page} setView={setView} refresh={refresh} mapFull={mapFull} onMapFull={setMapFull} onOpenConversation={openConversation} onOpenSettings={() => openSettings("memory")} onOpenInbox={openInbox} />
                   ) : page === "activity" && S && view.kind === "activity" ? (
