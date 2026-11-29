@@ -1,0 +1,225 @@
+/* ---------- The trail map (ui/src/trail): the plan as a trail of steps, over the whole page ---------- */
+/* It wears the page's own colours, so it follows light, dark and the palettes. The --o-* names are
+   for the replay's timeline, which is Orbit's own (orbit/Timeline.tsx) and is drawn in them. */
+.trail {
+  --o-panel: var(--surface); --o-line-2: var(--border-strong); --o-warn: var(--accent); --o-dim: var(--faint); --o-ink: var(--text);
+  position: absolute; inset: 0; display: flex; flex-direction: column; outline: none; background: var(--bg); color: var(--text);
+}
+/* The trail map and the memory map, full screen, are dialogs that cover the page (components/Dialog.tsx): the box they're drawn in. */
+.whole-page { position: fixed; inset: 0; z-index: 44; outline: none; }
+.drawer-backdrop.no-veil { display: none; } /* nothing shows round it to dim */
+.trail i { font-style: normal; }
+.trail-top { display: flex; align-items: center; gap: 12px; padding: 10px 16px; border-bottom: 1px solid var(--border); background: var(--surface); }
+.trail.replaying .trail-top { border-bottom: 2px solid var(--accent); padding-bottom: 9px; }
+.trail-title { flex: 1; min-width: 0; display: flex; align-items: baseline; gap: 12px; }
+.trail-title h2 { margin: 0; font: 600 19px var(--serif); white-space: nowrap; }
+.trail-title span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; color: var(--muted); }
+.trail-title .trail-note { color: var(--accent-deep); font-weight: 600; }
+.trail-tools { display: flex; align-items: center; gap: 8px; }
+.trail-pick { max-width: 320px; padding: 5px 8px; border: 1px solid var(--field); border-radius: 8px; background: var(--bg); color: var(--text); font: 13px var(--sans); text-overflow: ellipsis; }
+.trail-btn { padding: 5px 12px; border: 1px solid var(--border-strong); border-radius: 8px; background: var(--surface); color: var(--text); font: 600 12px var(--sans); }
+.trail-btn:hover { background: var(--surface-2); }
+.trail-btn[aria-pressed="true"] { padding: 4px 11px; border: 2px solid var(--accent); color: var(--accent-deep); }
+.trail-ask { display: flex; align-items: baseline; gap: 14px; padding: 14px 28px 0; }
+.trail-ask b { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 600 16px var(--serif); }
+.trail-count { font-size: 13px; color: var(--muted); white-space: nowrap; }
+/* The map scrolls both ways when the trail is bigger than the screen, and sits in the middle when it isn't. */
+.trail-map { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: auto; }
+.trail-ground { position: relative; flex: none; margin: auto; }
+.trail-lines { position: absolute; inset: 0; pointer-events: none; }
+.trail-edge path { fill: none; stroke: var(--border-strong); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.trail-edge.walked path { stroke: var(--good); }
+.trail-edge.live path { stroke: var(--accent); }
+.trail-steps { list-style: none; margin: 0; padding: 0; }
+/* A waypoint. How it stands is its whole border (and its pill, in words): dashed until someone sets out on it. */
+.trail-step { position: absolute; box-sizing: border-box; width: var(--step-w); height: var(--step-h); display: flex; flex-direction: column; gap: 6px; padding: 8px 12px; overflow: hidden;
+  border: 2px dashed var(--border-strong); border-radius: 10px; background: var(--surface); box-shadow: var(--shadow); }
+.trail-step.out { border: 2px solid var(--accent); }
+.trail-step.done { border: 2px solid var(--good); }
+.trail-step:is(.failed, .stopped) { border: 2px solid var(--bad); }
+.trail-step:focus-visible { border-radius: 10px; }
+/* Under the pointer or the keyboard, a waypoint grows to show all of its text and everyone on it. */
+.trail-step:is(:hover, :focus, :has(:focus-visible)) { height: auto; min-height: var(--step-h); z-index: 2; box-shadow: var(--shadow-lg); }
+.trail-step:is(:hover, :focus, :has(:focus-visible)) .trail-text { display: block; }
+.trail-step:is(:hover, :focus, :has(:focus-visible)) .trail-crew { max-height: none; }
+.trail-step-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.trail-n { min-width: 22px; height: 22px; box-sizing: border-box; padding: 0 5px; display: inline-grid; place-items: center; border-radius: 11px; background: var(--surface-2); color: var(--text); font: 700 12px var(--mono); }
+.trail-step.out .trail-n { background: var(--accent-soft); color: var(--accent-deep); }
+.trail-step.done .trail-n { background: var(--good-soft); color: var(--good); }
+.trail-step:is(.failed, .stopped) .trail-n { background: var(--bad-soft); color: var(--bad); }
+.trail-text { margin: 0; overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; font-size: 13px; line-height: 1.35; overflow-wrap: anywhere; }
+.trail-crew { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; max-height: 24px; overflow: hidden; margin-top: auto; }
+.trail-nobody { font-size: 12px; color: var(--faint); }
+/* One of the crew, in their own colour. A chip that goes somewhere is a button. */
+.trail-chip { display: inline-flex; align-items: center; gap: 4px; height: 24px; box-sizing: border-box; padding: 0 8px; border: 1px solid color-mix(in srgb, var(--c, var(--c-other)) 45%, var(--surface)); border-radius: 12px;
+  background: color-mix(in srgb, var(--c, var(--c-other)) 9%, var(--surface)); color: var(--c, var(--c-other)); font: 12px var(--sans); white-space: nowrap; }
+.trail-chip b { font-weight: 600; }
+.trail-chip i { font-size: 11px; color: var(--muted); }
+.trail-chip.q-done i { color: var(--good); } .trail-chip:is(.q-failed, .q-stopped) i { color: var(--bad); } .trail-chip.q-out i { color: var(--accent); }
+button.trail-chip:hover { border-color: var(--c, var(--c-other)); background: color-mix(in srgb, var(--c, var(--c-other)) 16%, var(--surface)); }
+.trail-chip:focus-visible { border-radius: 12px; }
+.trail-loose { position: sticky; left: 0; bottom: 0; flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 10px 28px; border-top: 1px solid var(--border); background: var(--bg); font-size: 12px; color: var(--muted); }
+.trail-loose > span:first-child { margin-right: 4px; }
+/* The whole map: every plan at once, as a tree. One trunk up the left (the day: oldest at the foot and thickest there,
+   newest at the tip), and each plan a bough that leaves it at a knot and grows up and out to its first steps.
+   It stands on the foot of the window and grows upward: the box is filled from its bottom edge (column-reverse),
+   so it opens at the ground, and a plan that joins is added overhead without moving the ones below. */
+.trail-zoom { display: inline-flex; align-items: center; gap: 4px; }
+.trail-zoom .trail-btn { width: 28px; padding: 5px 0; }
+.trail-zoom output { min-width: 38px; text-align: center; font: 12px var(--mono); color: var(--muted); }
+.trail-btn:disabled { color: var(--faint); border-color: var(--border); background: var(--surface); }
+.trail-map.whole { --bark: color-mix(in srgb, var(--border-strong) 55%, var(--faint)); display: flex; flex-direction: column-reverse; padding: 16px 28px 28px; }
+.trail-all { position: relative; flex: none; align-self: flex-start; list-style: none; width: max-content; min-width: 100%; box-sizing: border-box; margin: 0; padding: 0 0 20px; }
+.trail-all::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 14px; background: var(--bark); clip-path: polygon(5.5px 0, 8.5px 0, 14px 100%, 0 100%); }
+/* The ground it stands on. */
+.trail-all::after { content: ""; position: absolute; left: -16px; bottom: 0; width: 46px; height: 2px; background: var(--bark); }
+.trail-branch { position: relative; padding-bottom: 18px; }
+.trail-branch:last-child { padding-bottom: 0; }
+.trail-branch-head { position: sticky; left: 0; width: fit-content; max-width: calc(100vw - 80px); display: flex; align-items: baseline; gap: 12px; padding-left: 26px; }
+.trail-branch-head time { font: 12px var(--mono); color: var(--muted); white-space: nowrap; }
+.trail-branch-head b { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 600 15px var(--serif); }
+.trail-branch-head .trail-btn { padding: 2px 9px; white-space: nowrap; }
+/* 39px: the trunk's middle (7) and how far back a bough reaches to it (BOUGH in Trail.tsx). */
+.trail-map.whole .trail-ground { margin: 0 0 0 39px; }
+.trail-map.whole .trail-lines { overflow: visible; }
+.trail-bough { fill: none; stroke: var(--bark); stroke-width: 5; stroke-linecap: round; }
+/* Where a plan leaves the trunk: a knot, filled while that plan is still being walked. */
+.trail-knot { fill: var(--bg); stroke: var(--bark); stroke-width: 2; }
+.trail-branch.running .trail-knot { fill: var(--accent); stroke: var(--accent); }
+.trail-map.whole .trail-loose { position: static; padding: 0 0 4px 67px; border-top: 0; background: none; }
+/* The whole map as rings (rings.ts): every plan a ring round one centre, the first asked innermost.
+   Orbit's instrument (rim, bearings, a sun, square number tags, moons for the crew), in the page's own
+   colours. Down the side every plan by name; under the rings, what the waypoint you're on says in full. */
+.trail-draw { display: inline-flex; align-items: center; gap: 4px; }
+.trail-map.whole.rings { display: grid; grid-template-columns: minmax(230px, 312px) minmax(0, 1fr); margin-top: 12px; padding: 0; overflow: hidden; border-top: 1px solid var(--border); }
+.trail-runs { list-style: none; min-height: 0; margin: 0; padding: 12px 12px 16px 16px; display: flex; flex-direction: column; gap: 8px; overflow: auto; border-right: 1px solid var(--border); }
+.trail-run { flex: none; padding: 8px 10px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); }
+.trail-run.hot { padding: 7px 9px; border: 2px solid var(--accent); }
+.trail-run-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+.trail-run-head time { font: 12px var(--mono); color: var(--muted); }
+.trail-run-head b { flex-basis: 100%; overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; font: 600 14px/1.3 var(--serif); overflow-wrap: anywhere; }
+.trail-run-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin-top: 6px; }
+.trail-run-foot .trail-btn { margin-left: auto; padding: 2px 9px; white-space: nowrap; }
+.trail-follows { font: 11px var(--mono); color: var(--muted); white-space: nowrap; }
+.trail-map.whole.rings .trail-loose { padding: 8px 0 0; }
+/* A ring's number: by its name down the side, and on the ring itself just before its first step. */
+.trail-ring-no { min-width: 20px; height: 20px; box-sizing: border-box; padding: 0 4px; display: inline-grid; place-items: center; border: 1px solid var(--border-strong); background: var(--bg); color: var(--text); font: 700 11px var(--mono); }
+.trail-sky .trail-ring-no { position: absolute; transform: translate(-50%, -50%); }
+:is(.trail-run, .trail-ring-run).running .trail-ring-no { border-color: var(--accent); color: var(--accent-deep); }
+.trail-ring-run.hot .trail-ring-no { padding: 0 3px; border: 2px solid var(--accent); }
+.trail-sky-side { min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+.trail-sky-well { position: relative; flex: 1; min-height: 0; display: flex; isolation: isolate; }
+.trail-sky-box { position: relative; flex: 1; min-width: 0; min-height: 0; display: flex; overflow: auto; padding: 16px 28px; }
+/* Orbit's night sky behind the rings (Orbit's sheets, which reach a tile past the top and left: clipped here. Styled as "> *": the class names are Orbit's own). On a light page the stars are in ink. */
+.trail-stars { position: absolute; inset: 0; z-index: -1; overflow: clip; pointer-events: none; }
+.trail-stars > * { filter: invert(1) hue-rotate(180deg) saturate(.6); opacity: .45; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .trail-stars > * { filter: none; opacity: .9; } }
+:root[data-theme="dark"] .trail-stars > * { filter: none; opacity: .9; }
+.trail-sky { position: relative; flex: none; margin: auto; }
+.trail-bearing { stroke: var(--border); stroke-width: 1; }
+.trail-rim { fill: none; stroke: var(--border-strong); stroke-width: 1; }
+.trail-ticks { fill: none; stroke: var(--border-strong); stroke-width: 6; }
+.trail-ticks.long { stroke: var(--muted); stroke-width: 10; }
+.trail-sun { fill: var(--accent); }
+.trail-sun-dial { fill: var(--bg); stroke: var(--accent); stroke-width: 1; }
+.trail-sun-dial.inner { stroke: var(--border-strong); }
+.trail-orbit { fill: none; stroke: var(--border-strong); stroke-width: 1.25; }
+.trail-ring.running .trail-orbit { stroke: color-mix(in srgb, var(--accent) 60%, var(--border-strong)); }
+.trail-ring.hot .trail-orbit { stroke: var(--accent); stroke-width: 2; }
+/* From a run to the one before it in the same conversation: dotted, so it isn't taken for a step's line. */
+.trail-link { fill: none; stroke: var(--muted); stroke-width: 2; stroke-linecap: round; stroke-dasharray: 1 6; }
+.trail-link.hot { stroke: var(--accent); }
+.trail-ring-list, .trail-ways { list-style: none; margin: 0; padding: 0; }
+/* A step: a waypoint on its ring, with its number and how it stands. */
+.trail-way { position: absolute; width: var(--disc); height: var(--disc); box-sizing: border-box; transform: translate(-50%, -50%); display: inline-flex; align-items: center; justify-content: center; gap: 1px;
+  border: 2px solid var(--border-strong); border-radius: 50%; background: var(--surface); color: var(--muted); font: 700 11px var(--mono); cursor: default; }
+.trail-way b { font: inherit; }
+.trail-way > i { font-size: 10px; }
+.trail-way.out { border-color: var(--accent); background: var(--accent-soft); color: var(--accent-deep); }
+.trail-way.done { border-color: var(--good); background: var(--good-soft); color: var(--good); }
+.trail-way:is(.failed, .stopped) { border-color: var(--bad); background: var(--bad-soft); color: var(--bad); }
+.trail-way:is(:hover, :focus, :has(:focus-visible)) { z-index: 2; }
+.trail-way:hover { border-color: var(--text); }
+.trail-way:focus-visible, .trail-moon:focus-visible { border-radius: 50%; }
+/* One of the crew sent on it: a moon, on the side away from the sun, in their own colour. */
+.trail-moon { position: absolute; width: var(--moon); height: var(--moon); box-sizing: border-box; transform: translate(-50%, -50%); display: grid; place-items: center; padding: 0;
+  border: 1px solid color-mix(in srgb, var(--c, var(--c-other)) 45%, var(--surface)); border-radius: 50%; background: color-mix(in srgb, var(--c, var(--c-other)) 9%, var(--surface)); font: 11px/1 var(--sans); }
+.trail-moon i { position: absolute; right: -3px; bottom: -3px; width: 10px; height: 10px; border-radius: 50%; background: var(--bg); color: var(--muted); font: 700 8px/10px var(--mono); text-align: center; }
+.trail-moon.q-done i { color: var(--good); } .trail-moon:is(.q-failed, .q-stopped) i { color: var(--bad); } .trail-moon.q-out i { color: var(--accent); }
+button.trail-moon { cursor: pointer; }
+button.trail-moon:hover { border-color: var(--c, var(--c-other)); background: color-mix(in srgb, var(--c, var(--c-other)) 22%, var(--surface)); }
+.trail-readout { flex: none; height: 44px; box-sizing: border-box; display: flex; align-items: center; gap: 10px; margin: 0; padding: 0 28px; overflow: hidden; border-top: 1px solid var(--border); background: var(--surface); font-size: 13px; }
+.trail-readout b { font: 700 12px var(--mono); white-space: nowrap; }
+.trail-readout-text { flex: 1; min-width: 0; overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; line-height: 1.3; }
+.trail-readout-text.hint, .trail-readout-who { color: var(--muted); }
+.trail-readout-who { max-width: 40%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
+.trail-empty { flex: 1; display: grid; place-content: center; justify-items: center; gap: 6px; padding: 24px; text-align: center; color: var(--muted); }
+.trail-empty .icon { width: 36px; height: 36px; color: var(--faint); }
+.trail-empty b { font: 600 17px var(--serif); color: var(--text); }
+.trail-empty p { max-width: 46ch; margin: 0; font-size: 13px; }
+/* The replay's timeline, along the bottom (Orbit lays it over its sky; here it takes its own row). */
+.trail .orb-reel { position: static; flex: none; margin: 0 16px 16px; font: 12px/1.45 var(--mono); }
+.trail .orb-reel :focus-visible { border-radius: 0; }
+@media (max-width: 640px) {
+  .trail-title span:not(.trail-note), .trail .orb-reel-speed { display: none; }
+  .trail-pick { max-width: 132px; }
+  .trail-ask { flex-wrap: wrap; gap: 2px 14px; padding: 10px 16px 0; }
+  .trail-ask b { flex-basis: 100%; }
+  .trail-loose { padding: 8px 16px; }
+  .trail-zoom output { display: none; }
+  .trail-map.whole { padding: 12px 16px 20px; }
+  .trail-branch-head { max-width: calc(100vw - 48px); flex-wrap: wrap; gap: 2px 10px; }
+  /* Rings on a narrow screen: the plans by name above, the rings below. */
+  .trail-map.whole.rings { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 34%) minmax(0, 1fr); padding: 0; }
+  .trail-runs { padding: 10px 16px; border-right: 0; border-bottom: 1px solid var(--border); }
+  .trail-sky-box { padding: 12px 16px; }
+  .trail-readout { padding: 0 16px; }
+  .trail-readout-who { display: none; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .trail { animation: fade-in 220ms ease-out; }
+  .presence.leaving .trail { animation: fade-out var(--leave) ease-in forwards; }
+  /* The line into the step that's out now moves along, the way the crew is going. */
+  .trail-edge.live path:not(.tip) { stroke-dasharray: 7 6; animation: trail-walk 900ms linear infinite; }
+
+  /* The map moves as the plans do, live or in a replay. A plan that joins grows in; one that goes
+     (the day wound back) fades where it stood: Trail.tsx keeps it drawn for these 260ms, and glides
+     the plans already there to make room. How a step stands changes colour rather than snapping.
+     Changing how you look at the map plays none of it: Trail.tsx skips a new view to its end. */
+  :is(.trail, .plan-trail) :is(.trail-step, .trail-n, .trail-way, .trail-chip i, .trail-moon i) { transition: background-color 260ms ease-out, border-color 260ms ease-out, color 260ms ease-out; }
+  :is(.trail, .plan-trail) :is(.trail-orbit, .trail-edge path, .trail-knot) { transition: stroke 260ms ease-out, fill 260ms ease-out; }
+  /* The tree: a bough grows from the trunk, then its steps come out along it, nearest the trunk first. */
+  .trail .trail-branch-head { animation: fade-in 320ms ease-out; }
+  .trail .trail-bough { animation: trail-grow 420ms var(--ease) backwards; }
+  .trail .trail-knot { animation: fade-in 200ms ease-out; }
+  .trail .trail-step { animation: trail-leaf-in 320ms var(--ease) backwards; animation-delay: calc(160ms + (var(--col, 1) - 1) * 90ms); }
+  .trail .trail-ground .trail-edge { animation: fade-in 320ms ease-out backwards; animation-delay: 300ms; }
+  .trail .trail-chip { animation: trail-pop 260ms var(--ease); }
+  .trail .trail-loose { animation: fade-in 320ms ease-out; }
+  .trail .trail-branch.leaving { animation: fade-out 260ms ease-in forwards; }
+  .trail .trail-branch.leaving .trail-step { animation: trail-leaf-out 260ms ease-in forwards; }
+  .trail .trail-branch.leaving .trail-bough { animation: trail-shrink 260ms ease-in forwards; }
+  /* The rings: a ring opens out from the one inside it, then its waypoints land round it in turn. */
+  .trail .trail-ring { transform-box: view-box; transform-origin: 50% 50%; animation: trail-ring-in 420ms var(--ease); }
+  .trail .trail-link { animation: fade-in 360ms ease-out backwards; animation-delay: 200ms; }
+  .trail .trail-sky .trail-ring-no { animation: trail-way-in 260ms var(--ease) backwards; animation-delay: 80ms; }
+  .trail .trail-way { animation: trail-way-in 280ms var(--ease) backwards; animation-delay: calc(140ms + var(--slot, 0) * 45ms); }
+  .trail .trail-moon { animation: trail-way-in 260ms var(--ease); }
+  .trail .trail-run { animation: trail-run-in 320ms var(--ease); }
+  .trail .trail-ring.leaving { animation: trail-ring-out 260ms ease-in forwards; }
+  .trail .trail-link.leaving { animation: fade-out 260ms ease-in forwards; }
+  .trail .trail-ring-run.leaving :is(.trail-way, .trail-ring-no) { animation: trail-way-out 260ms ease-in forwards; }
+  .trail .trail-run.leaving { animation: fade-out 260ms ease-in forwards; }
+}
+@keyframes trail-walk { to { stroke-dashoffset: -13; } }
+@keyframes trail-grow { from { stroke-dasharray: 1; stroke-dashoffset: 1; } to { stroke-dasharray: 1; stroke-dashoffset: 0; } }
+@keyframes trail-shrink { from { stroke-dasharray: 1; stroke-dashoffset: 0; } to { stroke-dasharray: 1; stroke-dashoffset: 1; } }
+@keyframes trail-leaf-in { from { opacity: 0; transform: translateX(-12px) scale(.96); } }
+@keyframes trail-leaf-out { to { opacity: 0; transform: translateY(10px); } }
+@keyframes trail-pop { from { opacity: 0; transform: scale(.7); } }
+@keyframes trail-ring-in { from { opacity: 0; transform: scale(.88); } }
+@keyframes trail-ring-out { to { opacity: 0; transform: scale(.92); } }
+@keyframes trail-way-in { from { opacity: 0; transform: translate(-50%, -50%) scale(.3); } }
+@keyframes trail-way-out { to { opacity: 0; transform: translate(-50%, -50%) scale(.3); } }
+@keyframes trail-run-in { from { opacity: 0; transform: translateY(-8px); } }
+

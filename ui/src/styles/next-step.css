@@ -1,0 +1,41 @@
+/* ---------- Where the work stands, and the next step ---------- */
+/* Its stage is a class prefixed at- (at-changes…), so it can't pick up another rule of the same name (.changes is the Files list). */
+.next-step { container-type: inline-size; display: flex; align-items: center; gap: 14px; padding: 7px clamp(16px, 3vw, 32px); border-bottom: 1px solid var(--border); background: var(--surface); font-size: 13px; min-width: 0; }
+.next-steps { display: flex; gap: 14px; list-style: none; margin: 0; padding: 0; flex: none; color: var(--faint); }
+.next-steps li { padding: 2px 0; border-bottom: 2px solid transparent; white-space: nowrap; }
+.next-steps li.done { color: var(--muted); }
+.next-steps li.now { color: var(--text); font-weight: 600; border-bottom-color: var(--accent); }
+.next-step.at-failed .next-steps li.now, .next-step.at-feedback .next-steps li.now, .next-step.at-closed .next-steps li.now { border-bottom-color: var(--bad); }
+.next-says { display: flex; align-items: center; gap: 10px; min-width: 0; flex: 1; color: var(--muted); }
+.next-says code { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; max-width: 26ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 0 100 auto; min-width: 0; }
+.next-says code .icon { width: 12px; height: 12px; flex: none; }
+.next-says [role="status"] { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); }
+.next-says a { display: inline-flex; align-items: center; gap: 4px; flex: none; color: var(--muted); }
+.next-says a .icon { width: 12px; height: 12px; }
+.next-actions { display: inline-flex; gap: 8px; flex: none; }
+.next-repo { flex: none; font-weight: 600; color: var(--text); }
+.next-says .linkish { flex: none; font-size: 12px; white-space: nowrap; }
+/* One repository's own, under its row in Files (several repositories in one conversation). */
+.ft-stage:empty { display: none; }
+.next-step.compact { gap: 8px; padding: 0 4px 6px calc(8px + 20px); border-bottom: 0; background: none; font-size: 12px; }
+.next-step.compact .next-says { gap: 6px; }
+.next-step.compact .next-actions { gap: 4px; }
+.next-more { position: relative; display: inline-flex; }
+.popover.next-menu { position: absolute; top: calc(100% + 6px); right: 0; left: auto; bottom: auto; width: 230px; padding: 6px; z-index: 30; display: grid; }
+.commit-dialog { width: min(560px, calc(100vw - 32px)); }
+/* Where the strip itself is narrow (a zone beside others), only the stage it's at is named, then the branch gives way too. */
+@container (max-width: 940px) { .next-steps li:not(.now) { display: none; } }
+@container (max-width: 620px) { .next-says code { display: none; } }
+
+.payoff { width: 100%; border-collapse: collapse; font-size: 13px; margin: 2px 0 8px; }
+.payoff th, .payoff td { text-align: left; padding: 6px 12px 6px 0; border-top: 1px solid var(--border); vertical-align: top; font-weight: 400; }
+.payoff tr:first-child th, .payoff tr:first-child td { border-top: 0; }
+.payoff th { white-space: nowrap; font-weight: 600; color: var(--text); width: 1%; }
+.payoff td { color: var(--muted); }
+.payoff .payoff-cost { text-align: right; white-space: nowrap; color: var(--text); font-variant-numeric: tabular-nums; padding-right: 0; width: 1%; }
+
+.skill-always { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin-top: 6px; }
+.skill-always-who { display: inline-flex; align-items: center; gap: 5px; padding: 2px 9px 2px 7px; border: 1px solid var(--border); border-radius: 999px; font-size: 13px; color: var(--muted); cursor: pointer; }
+.skill-always-who input { accent-color: var(--accent); width: 13px; height: 13px; margin: 0; }
+.skill-always-who.on { border: 2px solid var(--accent); padding: 1px 8px 1px 6px; color: var(--text); }
+

@@ -1,0 +1,62 @@
+/* ---------- Motion ----------
+   Everything here moves with transform and opacity only, which the browser can animate without
+   laying the page out again: nothing eases a width, height, padding or blur, because doing that
+   on every frame beside a long conversation stutters.
+   Things ease in and out rather than popping: overlays fade and settle, panels slide into their
+   zones and back out, and what you open up unfolds. Short on purpose (about a fifth of a
+   second in, a little less out), and switched off entirely for anyone whose system asks for
+   reduced motion. What has to stay on the page while it leaves is held there by motion.tsx. */
+:root { --ease: cubic-bezier(.22, 1, .36, 1); --enter: 220ms; --leave: 160ms; --scrim: rgba(10, 8, 6, .5); --scrim-light: rgba(10, 8, 6, .28); }
+.presence { display: contents; }
+@media (prefers-reduced-motion: no-preference) {
+  /* Overlays: the dimmed backdrop fades, and what's on it settles into place. */
+  .drawer-backdrop, .settings-backdrop { animation: fade-in var(--enter) ease-out; }
+  .dialog { animation: dialog-in var(--enter) var(--ease); }
+  .drawer { animation: drawer-in 240ms var(--ease); }
+  .settings { animation: rise-in var(--enter) var(--ease); }
+  .presence.leaving :is(.drawer-backdrop, .settings-backdrop) { animation: fade-out var(--leave) ease-in forwards; }
+  .presence.leaving .dialog { animation: dialog-out var(--leave) ease-in forwards; }
+  .dialog.palette { animation-name: palette-in; }
+  .presence.leaving .dialog.palette { animation-name: palette-out; }
+  .presence.leaving .drawer { animation: drawer-out var(--leave) ease-in forwards; }
+  .presence.leaving .settings { animation: rise-out var(--leave) ease-in forwards; }
+
+  /* Menus open from where they're anchored. They close at once: a menu that lingers gets in the way. */
+  .popover { animation: pop-up 130ms var(--ease); transform-origin: bottom left; }
+  .hist-pop { animation: pop-down 130ms var(--ease); transform-origin: top right; }
+  .popover.model-picker { animation-name: pop-down; transform-origin: top left; }
+  .fly { animation: fly-in 130ms var(--ease); }
+
+  /* Panels: a zone that's switched on or off takes or gives up its room in one step, and what's
+     in it slides in from its side of the page, or back out. (Easing the zone's size instead lays
+     the whole page out again on every frame, and a long conversation makes that stutter.) */
+  .app .zone.entering, .app .zone.leaving { overflow: hidden; }
+  .app .zone.entering > * { animation: slide-in var(--enter) var(--ease) backwards; }
+  .app .zone.leaving > * { animation: slide-out var(--leave) ease-in forwards; pointer-events: none; }
+  .app .zone[data-in="row"][data-edge="end"] { --dx: 28px; }
+  .app .zone[data-in="row"][data-edge="start"] { --dx: -28px; }
+  .app .zone[data-in="col"][data-edge="end"] { --dy: 28px; }
+  .app .zone[data-in="col"][data-edge="start"] { --dy: -28px; }
+
+  /* Things that open up */
+  .hist-list { animation: row-in 160ms ease-out; }
+  .crew:not(.slim) :is(.kit-btn, .member-level), .crew .member-status > span:last-child { animation: fade-in 240ms ease-out; }
+  details[open] > :not(summary) { animation: row-in 160ms ease-out; }
+}
+@keyframes fade-in { from { opacity: 0; } }
+@keyframes fade-out { to { opacity: 0; } }
+@keyframes dialog-in { from { opacity: 0; transform: translate(-50%, -48.5%) scale(.98); } }
+@keyframes dialog-out { to { opacity: 0; transform: translate(-50%, -49%) scale(.985); } }
+@keyframes palette-in { from { opacity: 0; transform: translate(-50%, -8px) scale(.985); } }
+@keyframes palette-out { to { opacity: 0; transform: translate(-50%, -6px) scale(.99); } }
+@keyframes drawer-in { from { opacity: 0; transform: translateX(32px); } }
+@keyframes drawer-out { to { opacity: 0; transform: translateX(32px); } }
+@keyframes rise-in { from { opacity: 0; transform: translateY(8px) scale(.985); } }
+@keyframes rise-out { to { opacity: 0; transform: translateY(6px) scale(.99); } }
+@keyframes pop-up { from { opacity: 0; transform: translateY(4px) scale(.98); } }
+@keyframes pop-down { from { opacity: 0; transform: translateY(-4px) scale(.98); } }
+@keyframes fly-in { from { opacity: 0; transform: translateX(-4px); } }
+@keyframes slide-in { from { opacity: 0; transform: translate(var(--dx, 0px), var(--dy, 0px)); } }
+@keyframes slide-out { to { opacity: 0; transform: translate(var(--dx, 0px), var(--dy, 0px)); } }
+@keyframes row-in { from { opacity: 0; transform: translateY(-3px); } }
+

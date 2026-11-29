@@ -1,0 +1,89 @@
+/* ---------- The star chart (hub/Hub.tsx): `npm start`'s page ----------
+   A page of its own that stands on the memory map's sky (.constellation above: Orbit's night,
+   whatever the theme) and is drawn with its parts and Orbit's: the star sheets, contour lines, the
+   sun and planets, the top bar, the panel and the key. Only what those don't cover is here.
+   --k is how far the chart is scaled, so names stay the same size on the page. */
+.hub-sky { position: absolute; inset: 0; display: block; width: 100%; height: 100%; user-select: none; -webkit-user-select: none; }
+.hub .con-title h1 { display: flex; align-items: center; gap: 8px; margin: 0; font: 600 20px/1.2 var(--sans); }
+.hub .con-title h1 .mae-mark { width: 24px; height: 24px; } /* the logo's mark (MaeLogo.tsx), before the name */
+.hub-far { opacity: .4; }
+/* Every outpost goes slowly round the sun, and its line with it (a line is uneven, so the two turn
+   as one); .hub-level turns the planet back as far, so it and its name stay upright. They hold still
+   while you point at one or reach it with the keyboard. */
+@media (prefers-reduced-motion: no-preference) {
+  .hub-turn { animation: orb-turn var(--lap, 300s) linear infinite; }
+  .hub-level { animation: orb-turn-back var(--lap, 300s) linear infinite; }
+  .hub-sky:has(.hub-body:hover, .hub-body:focus-visible) :is(.hub-turn, .hub-level) { animation-play-state: paused; }
+}
+.hub-body text { pointer-events: none; }
+.hub-body text.hub-initial { fill: var(--c, var(--c-other)); font: 600 10.5px var(--sans); }
+.hub-name { fill: var(--text); font: 600 calc(13px / var(--k, 1)) var(--sans); transform: translateY(calc(17px / var(--k, 1))); }
+.hub-says { fill: var(--faint); font: 400 calc(11px / var(--k, 1)) var(--sans); transform: translateY(calc(31px / var(--k, 1))); }
+.hub-body.off .hub-name { fill: var(--muted); }
+.hub-body.starting:not(.sel) .con-ring { stroke: var(--muted); stroke-dasharray: 3 4; }
+.hub-key-halo { fill: var(--c); opacity: .3; }
+.hub-mono { font-family: var(--mono); font-size: 12px; }
+.hub code { font: 12px var(--mono); color: var(--text); }
+.hub-new { display: grid; gap: 6px; }
+.hub-new label { font-size: 13px; font-weight: 600; }
+.hub-new input, .hub-new textarea { min-width: 0; padding: 8px 10px; border: 1px solid var(--border-strong); border-radius: 8px; background: var(--surface-2); color: var(--text); font: 15px/1.4 var(--sans); }
+.hub-new textarea { resize: vertical; font-size: 14px; }
+.hub-new label:not(:first-child) { margin-top: 8px; }
+.hub-new label .con-quiet { font-weight: 400; }
+.hub-new input:focus-visible, .hub-new textarea:focus-visible { outline: 2px solid var(--text); outline-offset: 0; }
+.hub-new input::placeholder, .hub-new textarea::placeholder { color: var(--faint); }
+.hub :is(button, [tabindex]):focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
+.hub .hub-body:focus-visible { outline: none; } /* its ring says so */
+/* Under the title: what The Outpost is, the Tour, and what to do next. */
+.hub-about { position: absolute; left: 16px; top: 62px; width: min(430px, calc(100% - 32px)); display: grid; gap: 10px; justify-items: start; font-size: 13px; line-height: 1.5; color: var(--muted); }
+.hub-about { pointer-events: none; } /* an outpost drawn under it can still be clicked */
+.hub-about :is(a, button) { pointer-events: auto; }
+.hub-about p { margin: 0; }
+.hub-about a { color: var(--text); text-decoration: underline; text-underline-offset: 3px; }
+.hub-next { display: grid; gap: 4px; justify-items: start; padding: 10px 12px; border: 1px solid var(--border-strong); border-radius: 10px; background: color-mix(in srgb, var(--surface) 86%, transparent); }
+.hub-next b { color: var(--text); font-weight: 600; }
+.hub-next .btn { margin-top: 4px; }
+@media (max-width: 760px) { .hub.has-panel .hub-about > p:first-child { display: none; } }
+@media (min-width: 761px) { .hub.has-panel .con-foot { right: 400px; } }
+@media (max-width: 760px) { .hub .con-panel { height: 50%; } .hub.has-panel .con-foot { display: none; } }
+
+/* Release notes (hub/ReleaseNotes.tsx), in the star chart's drawer down its left side: the rail, as an outpost's
+   workspace has (.zone-rail, Drawer in bits.tsx), and beside it while open, one section per write-up, front end
+   then back end, big features first. The chart's title, words and key move over by what it takes (--notes). */
+.hub { --notes: 30px; }
+@media (min-width: 761px) { .hub.notes-open { --notes: 410px; } }
+.hub .con-top { left: var(--notes); }
+.hub .hub-about, .hub .con-foot { left: calc(var(--notes) + 16px); }
+.hub-notes { position: absolute; left: 0; top: 0; bottom: 0; z-index: 2; display: flex; }
+.hub-notes > .zone-rail { border-right: 1px solid var(--border); cursor: pointer; }
+.hub-notes .side-drawer { height: 100%; flex-direction: row-reverse; } /* the notes against the page's edge, the rail beside them */
+.hub-notes .side-drawer > .zone-rail.open { border-left: 0; border-right: 1px solid var(--border); }
+.hub-notes-panel { width: 380px; display: flex; flex-direction: column; min-height: 0; background: var(--surface); border-right: 1px solid var(--border); box-shadow: var(--shadow-lg); }
+.hub-notes-body { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 18px; padding: 14px 16px 20px; font-size: 14px; }
+.hub-notes .hist-icon.checking { color: var(--text); }
+.hub-notes .hist-icon.checking .icon, .hub-notes-checking .icon { animation: notes-turn 1s linear infinite; }
+.hub-notes-checking { display: flex; align-items: center; gap: 8px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 8px; font-size: 13px; color: var(--muted); }
+.hub-notes-checking .icon { width: 15px; height: 15px; flex: none; }
+@keyframes notes-turn { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .hub-notes .hist-icon.checking .icon, .hub-notes-checking .icon { animation: none; } }
+.hub-notes-body > .meta { margin: 0; font-size: 13px; color: var(--muted); }
+.hub-notes-body a { color: var(--text); }
+@media (max-width: 760px) { .hub-notes-panel { width: calc(100vw - 30px); } }
+.release { display: flex; flex-direction: column; gap: 10px; }
+.release-side h3 { margin: 0 0 8px; font: 600 13px var(--sans); }
+.release-side.folded h3 { margin-bottom: 0; }
+.release-fold { display: flex; align-items: center; gap: 6px; width: 100%; padding: 6px 0; border: 0; border-bottom: 1px solid var(--border); background: none; color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+.release-fold .icon { width: 14px; height: 14px; color: var(--muted); }
+.release-fold:hover .icon { color: var(--text); }
+.release-count { margin-left: auto; font-weight: 400; font-size: 12px; color: var(--faint); }
+.release-note b { font-weight: 600; }
+.release-side ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+.release-note > div:first-child { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px; }
+.release-note .meta { font-size: 13px; color: var(--muted); margin-top: 2px; max-width: 72ch; }
+.release-major { font-size: 11px; padding: 1px 7px; color: var(--accent); border: 1px solid var(--accent); background: transparent; }
+.release-pr { font-size: 12px; color: var(--faint); text-decoration: none; }
+.release-pr:hover { color: var(--accent); text-decoration: underline; }
+/* A page's tab row wraps on a phone rather than hiding tabs off the right edge. */
+@media (max-width: 640px) { .page-tabs { flex-wrap: wrap; overflow-x: visible; } .page-tabs .tab { padding-inline: 8px; } }
+.gcal-steps { margin: 4px 0 10px; padding-left: 20px; display: grid; gap: 4px; }
+

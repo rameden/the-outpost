@@ -1,0 +1,114 @@
+/* ---------- Layout ---------- */
+.app { display: flex; flex-direction: column; height: 100dvh; }
+.top { flex: none; }
+
+/* ---------- Zones: the page's layout (see layout.ts) ---------- */
+.zones { min-height: 0; min-width: 0; }
+.split { display: flex; min-width: 0; min-height: 0; }
+.split.col { flex-direction: column; }
+.zone { position: relative; display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+.zone > * { flex: 1 1 auto; min-height: 0; min-width: 0; }
+/* The line between two zones: a hair wide, with more room than that to grab. */
+.zone-line { flex: none; position: relative; z-index: 4; background: var(--border); }
+.split.row > .zone-line { width: 1px; }
+.split.col > .zone-line { height: 1px; }
+.zone-line.drag { touch-action: none; }
+.split.row > .zone-line.drag { cursor: ew-resize; }
+.split.col > .zone-line.drag { cursor: ns-resize; }
+.zone-line.drag::before { content: ""; position: absolute; }
+.split.row > .zone-line.drag::before { inset: 0 -4px; }
+.split.col > .zone-line.drag::before { inset: -4px 0; }
+.zone-line.drag:hover::before, .zone-line.drag:focus-visible::before { background: var(--accent-soft); }
+.zone-line.drag:focus-visible { outline: none; background: var(--accent); }
+.zone-empty { display: grid; place-content: center; justify-items: center; gap: 6px; padding: 16px; color: var(--faint); font-size: 13px; text-align: center; background: var(--surface); }
+.zone-empty b { color: var(--muted); font-weight: 600; }
+/* A part of the page that couldn't be drawn (ErrorBoundary.tsx), and the whole page when it's that. */
+.zone-broken { overflow-wrap: anywhere; }
+.mission > .zone-broken { flex: 1; }
+.page-broken { max-width: 560px; margin: 18vh auto 0; padding: 0 24px; overflow-wrap: anywhere; }
+.page-broken h1 { margin: 0 0 10px; font: 600 24px/1.3 var(--serif); }
+.page-broken p { margin: 0 0 10px; }
+.page-broken .dialog-actions { justify-content: flex-start; flex-wrap: wrap; }
+/* The roster is a bar where there's width for one, and a list where there isn't. (.app: the page
+   itself, not the layout editor's map, which is drawn with the same zones.) */
+.app .zone[data-part="roster"] { container-type: inline-size; background: var(--bg); }
+.app .zone[data-part="roster"] > .crew { flex: none; }
+.app .split.row > .zone[data-part="roster"] { min-width: 232px; }
+@container (max-width: 560px) {
+  .crew { flex: 1 1 auto; flex-direction: column; padding: 10px; overflow: hidden auto; }
+  .crew .member { flex: none; min-width: 0; }
+}
+.top { grid-column: 1 / -1; display: flex; align-items: center; gap: 14px; padding: 9px 16px 9px 20px; border-bottom: 1px solid var(--border); background: var(--surface); }
+.brand { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.brand h1 { margin: 0; display: flex; align-items: center; color: var(--wordmark); }
+.outpost-logo { display: flex; align-items: center; gap: 9px; min-width: 0; } /* the logo (MaeLogo.tsx): the mark, then "Outpost" over this outpost's name */
+.outpost-logo .mae-mark { width: 28px; height: 28px; }
+.outpost-words { display: flex; flex-direction: column; min-width: 0; text-align: left; }
+.outpost-title { font-family: var(--sans); font-weight: 700; font-size: 17px; line-height: 1.05; letter-spacing: -.01em; color: var(--wordmark); }
+.outpost-sub { font-family: var(--sans); font-weight: 600; font-size: 11px; line-height: 1.2; letter-spacing: .06em; text-transform: uppercase; color: var(--faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.logo-dot { fill: var(--logo-dot); }
+/* The logo kit's ink and its amber (docs/brand): navy on a light page, cream on a dark one. */
+:root { --wordmark: #14233F; --logo-dot: #B97A12; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --wordmark: #F3EDE0; --logo-dot: #D9982B; } }
+:root[data-theme="dark"] { --wordmark: #F3EDE0; --logo-dot: #D9982B; }
+/* The Mae orb (MaeOrb.tsx), shown on the sign-in page: a lit core inside two turning dials, with rings rippling
+   outward. Everything scales from --orb, its width. Its navy and ochre are its own in every
+   palette; on a dark page the lines are a lighter navy, so they still show. The tour
+   (docs/index.html) draws the same orb with the same rules. */
+.mae-orb { --orb: 26px; --orb-speed: 1; --orb-navy: #1c2541; --orb-ochre: #e9b44c; --orb-line: #1c2541; --orb-glint: #141a2b;
+  position: relative; display: inline-block; flex: none; width: var(--orb); height: var(--orb); }
+.mae-orb[data-state="listening"] { --orb-speed: .5; }
+.mae-orb[data-state="thinking"] { --orb-speed: .7; }
+.mae-orb[data-state="speaking"] { --orb-speed: .4; }
+.mae-orb > span { position: absolute; border-radius: 50%; box-sizing: border-box; }
+.orb-glow { inset: 0; background: radial-gradient(circle at center, var(--orb-line) 0%, transparent 65%); filter: blur(calc(var(--orb) * .16)); opacity: .6; transition: opacity .5s; }
+.mae-orb:not([data-state="idle"]) .orb-glow { opacity: .9; }
+.orb-ripple { inset: 0; border: 1px solid var(--orb-line); opacity: 0; animation: orb-ripple calc(3s * var(--orb-speed)) ease-out infinite; }
+.orb-ripple.late { border-color: var(--orb-ochre); animation-delay: 1.5s; }
+.orb-ripple.busy { border-width: 2px; animation-delay: .75s; display: none; } /* a third ring, only while it's at work */
+.mae-orb:not([data-state="idle"]) .orb-ripple.busy { display: block; }
+.orb-dial { inset: 8%; border: 1px solid var(--orb-line); animation: orb-turn calc(14s * var(--orb-speed)) linear infinite; }
+.orb-dial i { position: absolute; border-radius: 50%; width: max(2px, calc(var(--orb) * .02)); height: max(2px, calc(var(--orb) * .02)); background: var(--orb-line); transform: translate(-50%, -50%); }
+.orb-dial i:nth-child(1) { top: 0; left: 50%; width: max(3px, calc(var(--orb) * .03)); height: max(3px, calc(var(--orb) * .03)); box-shadow: 0 0 calc(var(--orb) * .05) var(--orb-line); }
+.orb-dial i:nth-child(2) { top: 50%; left: 100%; background: var(--orb-ochre); }
+.orb-dial i:nth-child(3) { top: 100%; left: 50%; }
+.orb-dial.inner { inset: 20%; border: 1px dashed var(--orb-ochre); animation: orb-turn-back calc(9s * var(--orb-speed)) linear infinite; }
+.orb-core { inset: 32%; animation: orb-breathe calc(3.4s * var(--orb-speed)) ease-in-out infinite; }
+.orb-core i { position: absolute; inset: 0; border-radius: 50%; background: radial-gradient(circle at 35% 30%, var(--orb-ochre) 0%, var(--orb-navy) 45%, oklch(0.3 0.08 240) 100%); box-shadow: 0 0 calc(var(--orb) * .2) var(--orb-line), inset 0 0 calc(var(--orb) * .12) oklch(1 0 0 / .35); animation: orb-flicker calc(4s * var(--orb-speed)) ease-in-out infinite; }
+.orb-light { inset: 42%; background: var(--orb-glint); opacity: .7; filter: blur(calc(var(--orb) * .01)); }
+@keyframes orb-turn { to { transform: rotate(360deg); } }
+@keyframes orb-turn-back { to { transform: rotate(-360deg); } }
+@keyframes orb-breathe { 0%, 100% { transform: scale(1); opacity: .9; } 50% { transform: scale(1.12); opacity: 1; } }
+@keyframes orb-ripple { 0% { transform: scale(.85); opacity: .7; } 100% { transform: scale(1.6); opacity: 0; } }
+@keyframes orb-flicker { 0%, 100% { opacity: .85; } 45% { opacity: 1; } 55% { opacity: .6; } }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .mae-orb { --orb-line: #8ea0d6; --orb-glint: #f3efe6; } }
+:root[data-theme="dark"] .mae-orb { --orb-line: #8ea0d6; --orb-glint: #f3efe6; }
+/* Each theme pack's orb (src/packs.ts), in every palette. Starship: deep space and an engine's
+   blue-white glow. Newsroom: ink and a red masthead. Studio: a dark stage and a violet light.
+   Lab: bottle green and a reagent's bright green. Pirate: ship's timber and a gold doubloon. */
+[data-pack="starship"] .mae-orb { --orb-navy: #0f2a40; --orb-ochre: #2fb4d0; --orb-line: #0f2a40; --orb-glint: #0a1620; }
+@media (prefers-color-scheme: dark) { :root[data-pack="starship"]:not([data-theme="light"]) .mae-orb { --orb-ochre: #6fdcf0; --orb-line: #8fc6de; --orb-glint: #eafaff; } }
+:root[data-pack="starship"][data-theme="dark"] .mae-orb { --orb-ochre: #6fdcf0; --orb-line: #8fc6de; --orb-glint: #eafaff; }
+[data-pack="newsroom"] .mae-orb { --orb-navy: #1b1b1f; --orb-ochre: #c8402f; --orb-line: #1b1b1f; --orb-glint: #0e0e10; }
+@media (prefers-color-scheme: dark) { :root[data-pack="newsroom"]:not([data-theme="light"]) .mae-orb { --orb-ochre: #f07a63; --orb-line: #b9b4aa; --orb-glint: #fbf6ea; } }
+:root[data-pack="newsroom"][data-theme="dark"] .mae-orb { --orb-ochre: #f07a63; --orb-line: #b9b4aa; --orb-glint: #fbf6ea; }
+[data-pack="studio"] .mae-orb { --orb-navy: #2e1838; --orb-ochre: #a44fb4; --orb-line: #2e1838; --orb-glint: #1c0e22; }
+@media (prefers-color-scheme: dark) { :root[data-pack="studio"]:not([data-theme="light"]) .mae-orb { --orb-ochre: #e3a6f0; --orb-line: #c3a3d6; --orb-glint: #fdf3ff; } }
+:root[data-pack="studio"][data-theme="dark"] .mae-orb { --orb-ochre: #e3a6f0; --orb-line: #c3a3d6; --orb-glint: #fdf3ff; }
+[data-pack="lab"] .mae-orb { --orb-navy: #12301f; --orb-ochre: #5ea832; --orb-line: #12301f; --orb-glint: #0b1c12; }
+@media (prefers-color-scheme: dark) { :root[data-pack="lab"]:not([data-theme="light"]) .mae-orb { --orb-ochre: #b4e06a; --orb-line: #9fc9a4; --orb-glint: #f2ffe6; } }
+:root[data-pack="lab"][data-theme="dark"] .mae-orb { --orb-ochre: #b4e06a; --orb-line: #9fc9a4; --orb-glint: #f2ffe6; }
+[data-pack="pirate"] .mae-orb { --orb-navy: #2a1608; --orb-ochre: #d99a1c; --orb-line: #2a1608; --orb-glint: #160b04; }
+@media (prefers-color-scheme: dark) { :root[data-pack="pirate"]:not([data-theme="light"]) .mae-orb { --orb-ochre: #ffd060; --orb-line: #d6b98f; --orb-glint: #fff6e0; } }
+:root[data-pack="pirate"][data-theme="dark"] .mae-orb { --orb-ochre: #ffd060; --orb-line: #d6b98f; --orb-glint: #fff6e0; }
+[data-pack="winter"] .mae-orb { --orb-navy: #1d3f63; --orb-ochre: #9fd8ee; --orb-line: #24527c; --orb-glint: #0f2438; }
+@media (prefers-color-scheme: dark) { :root[data-pack="winter"]:not([data-theme="light"]) .mae-orb { --orb-ochre: #c9ecf8; --orb-line: #a7d2ee; --orb-glint: #f1fbff; } }
+:root[data-pack="winter"][data-theme="dark"] .mae-orb { --orb-ochre: #c9ecf8; --orb-line: #a7d2ee; --orb-glint: #f1fbff; }
+[data-pack="halloween"] .mae-orb { --orb-navy: #33194a; --orb-ochre: #f08a1c; --orb-line: #4a2a6b; --orb-glint: #1c0f29; }
+@media (prefers-color-scheme: dark) { :root[data-pack="halloween"]:not([data-theme="light"]) .mae-orb { --orb-ochre: #ff9f3f; --orb-line: #c8a5ec; --orb-glint: #fff1df; } }
+:root[data-pack="halloween"][data-theme="dark"] .mae-orb { --orb-ochre: #ff9f3f; --orb-line: #c8a5ec; --orb-glint: #fff1df; }
+[data-pack="newyear"] .mae-orb { --orb-navy: #171a33; --orb-ochre: #f1c84b; --orb-line: #6b5410; --orb-glint: #1a1506; }
+@media (prefers-color-scheme: dark) { :root[data-pack="newyear"]:not([data-theme="light"]) .mae-orb { --orb-ochre: #f8dc7a; --orb-line: #ead28a; --orb-glint: #fffbe6; } }
+:root[data-pack="newyear"][data-theme="dark"] .mae-orb { --orb-ochre: #f8dc7a; --orb-line: #ead28a; --orb-glint: #fffbe6; }
+@media (prefers-reduced-motion: reduce) { .mae-orb span, .mae-orb i { animation: none; } .orb-ripple { display: none; } }
+

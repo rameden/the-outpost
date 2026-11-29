@@ -5,12 +5,12 @@ import { dirname, join, resolve } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { inflateRawSync, inflateSync } from "node:zlib";
-import { gameStyles, icon, zip } from "../scripts/extension-build.ts";
+import { gameStyles, icon, stylesheet, zip } from "../scripts/extension-build.ts";
 
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
 test("the game's styles come out of Mae's stylesheet in two parts: the page's, and the game's own", () => {
-  const { page, overlay } = gameStyles(readFileSync(join(REPO, "ui/src/styles.css"), "utf8"));
+  const { page, overlay } = gameStyles(stylesheet());
   // For the page: what hides a part that's been shot, each side of a border, and a word.
   assert.match(page, /^\[data-barnstormed\] \{ visibility: hidden !important; \}$/m);
   for (const side of ["top", "right", "bottom", "left"]) assert.ok(page.includes(`[data-barnstorm-edge~="${side}"]`), side);
