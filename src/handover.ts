@@ -97,7 +97,7 @@ export function whyNotMove(thread: string, o: { busy?: (thread: string, expediti
   const open = prStates().some((p) => p.conversation === thread && p.state === "OPEN")
     || pulls().pulls.some((p) => p.state === "OPEN" && conversationOf(p, turns)?.thread === thread);
   if (open) return "It has an open pull request. Its checks and comments are followed here, so merge or close it first.";
-  if (projectOf(thread).settings?.web === "careful") return `It's in a confidential project ("${projectOf(thread).name}"), so it stays in this outpost.`;
+  if (["careful", "off"].includes(String(projectOf(thread).settings?.web ?? ""))) return `It's in a confidential project ("${projectOf(thread).name}"), so it stays in this outpost.`;
   return null;
 }
 
