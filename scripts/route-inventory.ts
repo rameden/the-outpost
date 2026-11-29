@@ -14,7 +14,8 @@
 // fixture against what this reads today; once the routes are a table, that test compares the
 // table with the same fixture instead.
 
-import { readFileSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -32,6 +33,31 @@ export interface Route {
   public: boolean; // answered before the key is asked for
   keyInAddress: boolean; // a GET that takes the key as ?t= (KEY_IN_ADDRESS)
   thisMachineOnly: boolean; // the handler (or a guard over it) asks fromHere(req)
+}
+
+// A route as src/routes/router.ts holds it: only what's read here, so this file loads nothing of the server's.
+export interface TableRoute { method: Method; path: string; match?: Match; public?: boolean; keyInAddress?: boolean; localOnly?: boolean; handler?: unknown }
+
+// The route table, described as the list's Routes. A route is for this machine only when it says
+// so (localOnly) or when its handler asks fromHere(req) itself; `source` is how a handler's text
+// is read (the Windows test passes one that gives it CRLF line ends). A guard, which has no
+// handler, is listed by the prefix it covers.
+export function describeRoutes(table: TableRoute[], source: (handler: unknown) => string = String): Route[] {
+  const routes: Route[] = [];
+  for (const r of table) {
+    const match = r.match ?? "exact";
+    if (!r.handler) { if (match === "prefix") routes.push({ method: r.method, path: r.path, match, public: false, keyInAddress: false, thisMachineOnly: true }); continue; }
+    routes.push({ method: r.method, path: r.path, match, public: !!r.public, keyInAddress: !!r.keyInAddress, thisMachineOnly: !!r.localOnly || /fromHere\(req\)/.test(source(r.handler)) });
+  }
+  return routes;
+}
+
+// The table itself. Loading it loads the server's modules, which fix the camp's folder as they
+// load (and make its key): so it's loaded from a folder of its own, never from this checkout.
+// A test that has entered its sandbox is already in one.
+export async function loadTable(): Promise<TableRoute[]> {
+  if (resolve(process.cwd()) === ROOT) process.chdir(mkdtempSync(join(tmpdir(), "outpost-routes-")));
+  return (await import("../src/routes/table.ts")).ROUTES;
 }
 
 const INDENT = "    "; // the chain's statements, inside createServer's try
@@ -86,7 +112,7 @@ export function extractRoutes(server: string, read: (file: string) => string = r
   const end = lines.findIndex((l, i) => i > start && l === "});");
   const body = lines.slice(start + 1, end);
 
-  const keySet = server.match(/const KEY_IN_ADDRESS = new Set\(\[([^\]]*)\]\)/);
+  const keySet = server.match(/const KEY_IN_ADDRESS = new Set(?:<string>)?\(\[([^\]]*)\]\)/);
   if (!keySet) throw new Error("route-inventory: KEY_IN_ADDRESS isn't a Set literal");
   const inAddress = new Set([...keySet[1].matchAll(/"([^"]+)"/g)].map((m) => m[1]));
   if (!body.some((l) => l.includes('req.method === "GET" && KEY_IN_ADDRESS.has(url.pathname)'))) throw new Error("route-inventory: the key-in-address check has changed shape");
@@ -157,12 +183,14 @@ export function extractRoutes(server: string, read: (file: string) => string = r
   return sortRoutes(routes);
 }
 
-export function readRoutes(): Route[] {
-  return extractRoutes(readSrc("server.ts"));
+// While the routes move: the table's, and what is still in the chain.
+export async function readRoutes(): Promise<Route[]> {
+  return sortRoutes([...describeRoutes(await loadTable()), ...extractRoutes(readSrc("server.ts"))]);
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  const text = formatRoutes(readRoutes());
+  const text = formatRoutes(await readRoutes());
   if (process.argv.includes("--write")) { writeFileSync(FIXTURE, text); console.log(`Saved ${JSON.parse(text).length} routes to ${FIXTURE}`); }
   else process.stdout.write(text);
+  process.exit(0); // the server's modules keep the terminal open
 }

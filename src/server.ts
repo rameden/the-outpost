@@ -102,6 +102,8 @@ import { aboutWork, afterResume, busyToMove, closeQueue, drain, endOf, enqueue, 
 import { notePaused, startFeedTrim, startJobTick, startPullRefresh, startUnasked, startUploadTidy, waitingOnYou } from "./services/jobs/ticks.service.js";
 import { pollTriggers, startFromPull, startTriggerPolls } from "./services/jobs/trigger-work.service.js";
 import { homePage, learnYourName } from "./services/reports/home.service.js";
+import { router, type Ctx } from "./routes/router.js";
+import { ROUTES } from "./routes/table.js";
 import { send, readJson, MAX_UPLOAD_BODY } from "./utils/http.js";
 import { ACCESS, HERE, PORT, fromElsewhere, fromHere, hostOk, linkAt, notFromHere, onlyHere } from "./services/outposts/here.service.js";
 import { TOKEN, isKey } from "./services/outposts/key.service.js";
@@ -151,12 +153,17 @@ const sign = () => (activePack().id === "guild" ? "🏕️" : CREW.quartermaster
 // link never changes anything.
 const KEY_IN_ADDRESS = new Set(["/events", "/api/term/stream", "/api/tree/raw", "/api/upload", "/api/agent/output"]);
 
+const find = router(ROUTES);
 const server = http.createServer(async (req, res) => {
   try {
     if (!hostOk(req)) return send(res, 403, { error: "Bad host" });
     const url = new URL(req.url ?? "/", `http://${req.headers.host}`);
+    const route = find(req.method, url.pathname);
     const authed = isKey(req.headers["x-camp-token"])
-      || (req.method === "GET" && KEY_IN_ADDRESS.has(url.pathname) && isKey(url.searchParams.get("t")));
+      || (req.method === "GET" && KEY_IN_ADDRESS.has(url.pathname) && isKey(url.searchParams.get("t")))
+      || (!!route?.keyInAddress && isKey(url.searchParams.get("t")));
+    const ctx: Ctx = { req, res, url, body: undefined };
+    if (route?.public && route.handler) return void await route.handler(ctx);
 
     // The page and its scripts and styles: the same built files for everyone, with nothing of the
     // camp in them, so they need no key. What the page then asks for does.
@@ -203,6 +210,8 @@ const server = http.createServer(async (req, res) => {
       return send(res, 200, withPack(withOutpost(page)), "text/html; charset=utf-8"); // and the pack on, its names and words
     }
     if (!authed) return send(res, 401, { error: "Missing or wrong camp token" });
+    if (route?.localOnly && !fromHere(req)) return send(res, 403, { error: notFromHere() });
+    if (req.method === "GET" && route?.handler) return void await route.handler(ctx);
     // Uploads: how much is kept, and how much of it nothing uses any more (?days= how old that must be).
     if (req.method === "GET" && url.pathname === "/api/uploads/usage") return send(res, 200, { ...uploadsUsage(Number(url.searchParams.get("days")) || undefined), keepDays: uploadKeepDays() });
     // { } → { link, lasts }: a one-time sign-in link for another device, from a browser that's
@@ -454,6 +463,8 @@ const server = http.createServer(async (req, res) => {
     }
 
     if (req.method !== "POST") return send(res, 404, { error: "Not found" });
+    if (route?.handler && route.raw) return void await route.handler(ctx);
+    if (route?.handler && route.bodyLimit !== undefined) { ctx.body = await readJson(req, route.bodyLimit); return void await route.handler(ctx); }
 
     if (url.pathname === "/api/upload") {
       const body = await readJson(req, MAX_UPLOAD_BODY);
@@ -495,6 +506,7 @@ const server = http.createServer(async (req, res) => {
     }
 
     const body = await readJson(req);
+    if (route?.handler) { ctx.body = body; return void await route.handler(ctx); }
 
     // Make an eval case out of a real run ({ expedition, expect? }): what it was asked, the files
     // as it found them and what you say should have happened, under camp/evals/ (promote.service.ts).
