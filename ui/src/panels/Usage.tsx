@@ -9,11 +9,7 @@ import { autoName, cash, cClass, cx, kTok, money, nameNow, plural, resetIn, shor
 import { MarkdownLine } from "../components/Markdown.tsx";
 import { w } from "../utils/words.ts";
 import type { CampState } from "../types/camp.ts";
-import { complain } from "../components/StatusLine.tsx";
-
-const tryIt = async (work: () => Promise<unknown>, then: () => void) => {
-  try { await work(); then(); } catch (e) { complain(errorText(e)); }
-};
+import { tryIt } from "../components/StatusLine.tsx";
 
 // Your plan's usage windows, as Claude Code last reported them.
 function Limits({ S, refresh }: { S: CampState; refresh: () => void }) {

@@ -23,7 +23,7 @@ import { SEASONS, seasonById } from "../utils/seasons.ts";
 import { cClass, cx, isAuto, leadName, money, nameNow, plural, shortDate } from "../utils/format.ts";
 import { w, a as an } from "../utils/words.ts";
 import type { AgentDetail, CampState, Character, Link } from "../types/camp.ts";
-import { Icon, type IconName } from "../components/bits.tsx";
+import { Icon } from "../components/bits.tsx";
 import { ask, Confirm } from "../components/Confirm.tsx";
 import { PackDialog, type PackLine } from "../components/PackDialog.tsx";
 import { useModal } from "../hooks/useModal.ts";
@@ -34,14 +34,10 @@ import { ArchivedSkills, LearningSettings, SkillStanding } from "../components/S
 import { TerminalActions } from "./TerminalActions.tsx";
 
 import { settingsGroups as groups, type SettingsSection } from "./sections.ts";
-import { complain, StatusLine } from "../components/StatusLine.tsx";
+import { complain, StatusLine, tryIt } from "../components/StatusLine.tsx";
 import { switchRuntime } from "../services/runtime.service.ts";
 export { isSettingsSection, type SettingsSection } from "./sections.ts";
 const PACK_CREW = ["quartermaster", "scout", "artificer", "scribe", "warden", "wizard"] as const; // in the order the crew is listed
-const tryIt = async (work: () => Promise<unknown>, then: () => void) => {
-  try { await work(); then(); } catch (e) { complain(errorText(e)); }
-};
-
 // A labelled setting: name and explanation on the left, the control on the right.
 // A setting's explanation: two lines of it, and "More" for the rest when there is a rest, so a
 // page of settings reads as a list of settings.

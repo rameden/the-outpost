@@ -25,7 +25,7 @@
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { api, errorText } from "../services/api.service.ts";
 import { examples } from "../feed/Feed.tsx";
-import { briefFrom, cx, date, money, plural, timeOfDay, weekday, when } from "../utils/format.ts";
+import { briefFrom, clock, cx, date, money, plural, weekday, when } from "../utils/format.ts";
 import { briefOnly, inboxLabel, inboxPreview, NO_INBOX, type InboxCount } from "../utils/inbox.ts";
 import type { Need } from "../utils/needs.ts";
 import { switchRuntime } from "../services/runtime.service.ts";
@@ -57,8 +57,6 @@ export function greeting(now: Date, name?: string): string {
 // held: how many plans you approved to start later are still waiting (they're live, not in the brief).
 // live: today, what's waiting on you is the Inbox's count, the same number the header shows; the
 // brief's own list (an earlier day's, or what only the brief found) is said only without it.
-const clock = (iso: string) => timeOfDay(iso);
-
 export function kickoff(b: Brief, held = 0, live?: InboxCount): string {
   const out: string[] = [];
   const first = live?.waiting ? undefined : b.needs[0];

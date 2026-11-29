@@ -6,6 +6,7 @@
 // dismiss it.
 
 import { useEffect, useState } from "react";
+import { errorText } from "../services/api.service.ts";
 import { hear, say } from "../services/bus.service.ts";
 import type { FeedStore } from "../feed/store.ts";
 
@@ -23,6 +24,11 @@ export function tell(store: FeedStore, text: string, error?: boolean) {
 export function complain(text: string) {
   say({ do: "tell", text, error: true });
 }
+
+// Do the work, then what follows it; if the work fails, say why on that line.
+export const tryIt = async (work: () => Promise<unknown>, then: () => void) => {
+  try { await work(); then(); } catch (e) { complain(errorText(e)); }
+};
 
 type Line = { id: number; text: string; error: boolean; until: number };
 let nextId = 1;
