@@ -32,10 +32,7 @@ import { isPaused, pause, pauseState, resume } from "./stores/pause.store.js";
 import { clearGoal, goalFor, resumeGoal, setGoal } from "./services/run/goals.service.js";
 import { cleanTrigger, loadTriggers, saveTriggers, setTriggerEnabled } from "./services/jobs/triggers.service.js";
 import { startPrWatch } from "./services/projects/pulls.service.js";
-import { readBrief, writeBrief } from "./services/reports/brief.service.js";
-import { runRetro } from "./services/reports/reports.service.js";
-import { markNightSeen, nightPage, noteAsked, runNight } from "./services/jobs/nightshift.service.js";
-import { readDebrief, runDebrief, workedOn } from "./services/reports/reports.service.js";
+import { noteAsked } from "./services/jobs/nightshift.service.js";
 import { runJob, inboxUnread, markInboxSeen } from "./services/jobs/scheduler.service.js";
 import { feedEventsOf, feedSince } from "./stores/feed.store.js";
 import { addressOf } from "./services/outposts/access.service.js";
@@ -53,8 +50,6 @@ import { isAutoChoice } from "./services/routing/routing.service.js";
 import { giveFeedback, unratedList } from "./services/memory/feedback.service.js";
 import { countPageError, logError, pageErrorRoom } from "./stores/errlog.store.js";
 import { noteFollowup, recordSignal, sendsFindingsBack, signalText } from "./stores/signals.store.js";
-import { promoteRun } from "./services/reports/promote.service.js";
-import { weekReport } from "./services/reports/weekly.service.js";
 import { JIRA_KEY, writeBack } from "./services/integrations/jira.service.js";
 import { startSlackGateway, stopSlackGateway } from "./services/integrations/slack.service.js";
 import { gatewayHost } from "./services/integrations/gateway-host.service.js";
@@ -66,10 +61,10 @@ import { startReleaseNotes } from "./services/outposts/releases.service.js";
 import { newSignInCode, takeSignInCode } from "./services/outposts/signin.service.js";
 import { BOOT_ID, state } from "./services/outposts/campstate.service.js";
 import { addStream, dropStream, endStreams, recentEvents, startLiveFeed } from "./services/run/livefeed.service.js";
-import { aboutWork, afterResume, closeQueue, drain, endOf, enqueue, followResumed, inFlight, isRunning, keepQueue, kickGoal, markPlanStarted, planStarted, queuedJob, queuedWork, restoreQueue, runningWork, sentWork, stopWork, threadBusy } from "./services/run/queue.service.js";
-import { notePaused, startFeedTrim, startJobTick, startPullRefresh, startUnasked, startUploadTidy, waitingOnYou } from "./services/jobs/ticks.service.js";
+import { aboutWork, afterResume, closeQueue, drain, endOf, enqueue, followResumed, inFlight, keepQueue, kickGoal, markPlanStarted, planStarted, queuedJob, queuedWork, restoreQueue, runningWork, sentWork, stopWork, threadBusy } from "./services/run/queue.service.js";
+import { notePaused, startFeedTrim, startJobTick, startPullRefresh, startUnasked, startUploadTidy } from "./services/jobs/ticks.service.js";
 import { pollTriggers, startTriggerPolls } from "./services/jobs/trigger-work.service.js";
-import { homePage, learnYourName } from "./services/reports/home.service.js";
+import { learnYourName } from "./services/reports/home.service.js";
 import { router, type Ctx } from "./routes/router.js";
 import { ROUTES } from "./routes/table.js";
 import { send, readJson } from "./utils/http.js";
@@ -211,24 +206,11 @@ const server = http.createServer(async (req, res) => {
 
     if (req.method === "GET" && url.pathname === "/api/state") { freshenUsage(); return send(res, 200, await state(url.searchParams.get("full") !== "0", url.searchParams.get("history") ?? undefined, fromHere(req), ACCESS.lan ? ACCESS.names.map((n) => addressOf(n, PORT)) : null)); }
 
-    // What a project's reviews, second opinions, fix-ups and pull requests came to lately, and what they used.
-    // The entry page (?project= for one project's numbers), and one day's brief (?day=).
-    if (req.method === "GET" && url.pathname === "/api/home") return send(res, 200, homePage(url.searchParams.get("project") ?? undefined));
-    if (req.method === "GET" && url.pathname === "/api/brief") {
-      const b = readBrief(String(url.searchParams.get("day") ?? ""));
-      return b ? send(res, 200, b) : send(res, 404, { error: "There's no brief for that day." });
-    }
-
     // Every run still to rate, newest first: the Rate page's waterfall (feedback.service.ts).
     if (req.method === "GET" && url.pathname === "/api/unrated") return send(res, 200, { runs: unratedList() });
 
     // Does this outpost run its jobs while it's closed (a background watcher, watcher.service.ts)? Looks, changes nothing.
     if (req.method === "GET" && url.pathname === "/api/jobs/background") return send(res, 200, watcherStatus(OUTPOST.name));
-    // How the crew did on a ticket that's done (?key=): nothing until it's been debriefed (debrief.ts).
-    if (req.method === "GET" && url.pathname === "/api/debrief") {
-      const key = String(url.searchParams.get("key") ?? "").trim().toUpperCase();
-      return send(res, 200, { debrief: readDebrief(key), worked: workedOn(key) });
-    }
 
     if (req.method !== "POST") return send(res, 404, { error: "Not found" });
     if (route?.handler && route.raw) return void await route.handler(ctx);
@@ -253,23 +235,6 @@ const server = http.createServer(async (req, res) => {
 
     const body = await readJson(req);
     if (route?.handler) { ctx.body = body; return void await route.handler(ctx); }
-
-    // Make an eval case out of a real run ({ expedition, expect? }): what it was asked, the files
-    // as it found them and what you say should have happened, under camp/evals/ (promote.service.ts).
-    if (url.pathname === "/api/evals/promote") {
-      if (typeof body.expedition !== "string" || !body.expedition.trim()) return send(res, 400, { ok: false, error: "Which run? Send its id as { expedition }." });
-      if (body.expect !== undefined && typeof body.expect !== "string") return send(res, 400, { ok: false, error: "What should have happened ({ expect }) has to be text." });
-      try { return send(res, 200, { ok: true, ...(await promoteRun(body.expedition.trim(), { expect: body.expect })) }); }
-      catch (e: any) { return send(res, 400, { ok: false, error: String(e?.message ?? e) }); }
-    }
-
-    // The weekly review, written fresh ({ arg: "" | "last" }): the seven days up to now, or last
-    // week Monday to Sunday (weekly.service.ts). It's counted from what's on file and asks no model, so
-    // it doesn't wait for anything that's running.
-    if (url.pathname === "/api/week") {
-      try { return send(res, 200, { ok: true, ...weekReport(typeof body?.arg === "string" ? body.arg : "") }); }
-      catch (e: any) { logError("route:/api/week", e); return send(res, 400, { error: String(e?.message ?? e) }); }
-    }
 
     // { heading } or { all: true }: mark inbox entries as read, so they stop counting on the badge.
     if (url.pathname === "/api/inbox/seen") {
@@ -554,26 +519,6 @@ const server = http.createServer(async (req, res) => {
       emit({ type: "plan_aside", ask });
       return send(res, 200, { ok: true });
     }
-
-    // Write today's brief now (it replaces this morning's; nothing is announced).
-    if (url.pathname === "/api/brief") return send(res, 200, await writeBrief({ running: isRunning, waiting: waitingOnYou() }));
-    // Hold a project's retro for a week now ({ id, week? }).
-    if (url.pathname === "/api/retro") {
-      try { return send(res, 200, await runRetro(String(body.id ?? ""), typeof body.week === "string" ? body.week : undefined)); }
-      catch (e: any) { return send(res, 400, { error: e.message }); }
-    }
-    // Debrief a ticket now ({ key }): again, if it has been already.
-    if (url.pathname === "/api/debrief") {
-      try { return send(res, 200, { debrief: await runDebrief(String(body.key ?? "").trim().toUpperCase()) }); }
-      catch (e: any) { return send(res, 400, { error: e.message }); }
-    }
-    // The night shift, now (nightshift.service.ts): it drafts and reports, and changes nothing itself.
-    if (url.pathname === "/api/night") {
-      try { return send(res, 200, { ok: true, night: await runNight(), ...nightPage() }); }
-      catch (e: any) { return send(res, 400, { error: e.message }); }
-    }
-    // You've read the "While you were away" card.
-    if (url.pathname === "/api/night/seen") return send(res, 200, { ok: true, seen: markNightSeen() });
 
     // Triggers ({ action: "add", trigger } | { action: "enable" | "disable" | "delete" | "check", name }).
     if (url.pathname === "/api/triggers") {
