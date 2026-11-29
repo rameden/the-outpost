@@ -47,7 +47,7 @@
 .outpost-title { font-family: var(--sans); font-weight: 700; font-size: 17px; line-height: 1.05; letter-spacing: -.01em; color: var(--wordmark); }
 .outpost-sub { font-family: var(--sans); font-weight: 600; font-size: 11px; line-height: 1.2; letter-spacing: .06em; text-transform: uppercase; color: var(--faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .logo-dot { fill: var(--logo-dot); }
-.beta-tag { flex: none; font-family: var(--sans); font-weight: 700; font-size: 10px; line-height: 1; letter-spacing: .08em; text-transform: uppercase; color: var(--accent-ink); background: var(--accent-soft); border: 1px solid var(--accent); border-radius: 4px; padding: 3px 6px; }
+.beta-tag { flex: none; font-family: var(--sans); font-size: 11px; font-weight: 700; line-height: 1; letter-spacing: .08em; text-transform: uppercase; color: var(--accent); } /* plain text, like the history's project headers (.hist-project-name): the theme's accent, no chip */
 /* The logo kit's ink and its amber (docs/brand): navy on a light page, cream on a dark one. */
 :root { --wordmark: #14233F; --logo-dot: #B97A12; }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --wordmark: #F3EDE0; --logo-dot: #D9982B; } }
