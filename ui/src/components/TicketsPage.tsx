@@ -34,6 +34,7 @@ import { Dialog } from "./Dialog.tsx";
 
 import { w } from "../words.ts";
 import { outpostName } from "../outpost.ts";
+import { quietFor } from "../../../src/ticketstate.ts";
 const DONE_SHOWN = 12; // The Outpost's Done grows for ever: the latest few, and the rest on asking
 const SOURCE_KEY = "camp-tickets-source";
 const EPIC_KEY = "camp-jira-by-epic";
@@ -275,7 +276,7 @@ export function TicketsPage({ S, onAttach, refresh, openKey, onOpened, onStart, 
                 <span className="jira-card-top"><MaeMark title="Outpost ticket" /><span className="jira-key">{c.key}</span>{c.mae.priority && <span className={cx("ticket-priority", c.mae.priority)}>{c.mae.priority}</span>}<span className={pillOf(c.group)}>{STATUS_NAMES[c.group]}</span></span>
                 <b>{c.title}</b>
                 <Labels list={c.labels} />
-                <span className="meta">{[nameOf(c.mae.project), c.mae.criteria.length ? `${c.mae.criteria.length} ${c.mae.criteria.length === 1 ? "criterion" : "criteria"}` : "", `changed ${when(c.mae.updated)}`].filter(Boolean).join(" · ")}</span>
+                <span className="meta">{[nameOf(c.mae.project), c.mae.criteria.length ? `${c.mae.criteria.length} ${c.mae.criteria.length === 1 ? "criterion" : "criteria"}` : "", changed(c.mae.updated, c.group === "done")].filter(Boolean).join(" · ")}</span>
               </button>
             ) : (
               <button key={c.key} type="button" className="proj-card jira-card" data-key={c.key} aria-label={`${c.key}: ${c.title}`} onClick={() => setOpen(c.key)}>
@@ -283,7 +284,7 @@ export function TicketsPage({ S, onAttach, refresh, openKey, onOpened, onStart, 
                 <b>{c.title}</b>
                 {c.jira.epic && !sec.titled && <span className="jira-epic" title={`In ${c.jira.epic.type ?? "its parent"} ${c.jira.epic.key}`}><Icon name="bookmark" />{c.jira.epic.key}{c.jira.epic.summary ? ` · ${c.jira.epic.summary}` : ""}</span>}
                 <Labels list={c.labels} />
-                <span className="meta">{[c.jira.priority, c.jira.assignee ?? "Unassigned", c.jira.updated ? `changed ${when(c.jira.updated)}` : ""].filter(Boolean).join(" · ")}</span>
+                <span className="meta">{[c.jira.priority, c.jira.assignee ?? "Unassigned", c.jira.updated ? changed(c.jira.updated, c.group === "done") : ""].filter(Boolean).join(" · ")}</span>
               </button>
             ))}
           </div>
@@ -296,6 +297,10 @@ export function TicketsPage({ S, onAttach, refresh, openKey, onOpened, onStart, 
     </div>
   );
 }
+
+// When a ticket last changed, and for one that isn't done and hasn't moved in a while, how long
+// it's been quiet in plain words ("quiet for 5 months") instead of a date that looks like this week's.
+const changed = (updated: string, done: boolean, now?: Date) => quietFor(updated, done, now) ?? `changed ${when(updated)}`;
 
 const Labels = ({ list }: { list: string[] }) => (list.length > 0
   ? <span className="jira-labels">{list.slice(0, 4).map((l) => <span key={l} className="jira-label">{l}</span>)}{list.length > 4 && <span className="meta">+{list.length - 4}</span>}</span>

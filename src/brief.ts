@@ -9,7 +9,9 @@
 //     approved and ready to merge; runs that stopped or failed.
 //   - In motion: pull requests waiting on someone else.
 //   - Your tickets: the Jira tickets you're in the middle of, each with where it stands here (the
-//     conversation working on it, its pull request).
+//     conversation working on it, its pull request), and how long it's been quiet if it has.
+//   - Waiting on others: tickets of yours that someone else has now (in review, in QA, ready to
+//     deploy: ticketstate.ts has the list), so they aren't counted as ones you're in the middle of.
 //   - Today on your calendar (when Google Calendar is linked): today's events on the calendars
 //     you picked for Home's week (gcal.ts). Like your notes, the events are shown on the page
 //     only: an invitation's words are whoever sent it, and the inbox is readable by the crew, so
@@ -47,6 +49,7 @@ import { dayOf } from "./helpers.js";
 import { gatherNews, type NewsItem } from "./briefnews.js";
 import { pausedUntil } from "./limits.js";
 import { OUTPOST } from "./outpost.js";
+import { namesKey, quietFor, waitsOnOthers } from "./ticketstate.js";
 import { calendarConnected, weekEvents, type WeekEvent } from "./gcal.js";
 
 export const BRIEFS_DIR = posix.join("camp", "briefs");
@@ -62,7 +65,8 @@ const NEWS_SEEN_DAYS = 14; // links in this many past briefs aren't reported aga
 // What one click on a line does. address: bring a pull request's feedback to the crew. resume:
 // pick a stopped run back up. start: begin work on a ticket.
 export type BriefAct = { do: "address"; url: string } | { do: "resume"; run: string } | { do: "start"; jira: string };
-export type BriefLine = { kind: "pull" | "run" | "ticket" | "job"; title: string; says: string; url?: string; conversation?: string; act?: BriefAct };
+// changed: when a ticket last changed (Jira's updated), so how long it's been quiet can be said.
+export type BriefLine = { kind: "pull" | "run" | "ticket" | "job"; title: string; says: string; url?: string; conversation?: string; act?: BriefAct; changed?: string };
 // One of your notes, as the brief shows it: its title and how it starts.
 export type BriefNote = { id: string; title: string; text: string; updated: string };
 export type Brief = {
@@ -70,6 +74,7 @@ export type Brief = {
   needs: BriefLine[];     // waiting on you
   moving: BriefLine[];    // waiting on someone else
   tickets: BriefLine[];   // the tickets you're in the middle of, and where each stands here
+  others: BriefLine[];    // your tickets someone else has now (review, QA, ready to deploy…)
   next: BriefLine[];      // upcoming: tickets nothing has picked up, and scheduled jobs
   yourNotes: BriefNote[]; // your latest notes (shown on the page only)
   calendar?: { events: WeekEvent[]; timeZone: string | null; more: boolean }; // today on your picked calendars (page only; left out when it isn't linked)
@@ -85,7 +90,7 @@ const fileOf = (day: string) => posix.join(BRIEFS_DIR, `${day}.json`);
 export function readBrief(day: string): Brief | null {
   if (!DAY.test(day) || !existsSync(fileOf(day))) return null;
   // (One written before tickets and notes were part of it reads as having none.)
-  try { const b = JSON.parse(readFileSync(fileOf(day), "utf8")) as Brief; return b && Array.isArray(b.needs) ? { ...b, tickets: b.tickets ?? [], yourNotes: b.yourNotes ?? [] } : null; } catch { return null; }
+  try { const b = JSON.parse(readFileSync(fileOf(day), "utf8")) as Brief; return b && Array.isArray(b.needs) ? { ...b, tickets: b.tickets ?? [], others: b.others ?? [], yourNotes: b.yourNotes ?? [] } : null; } catch { return null; }
 }
 // The days there's a brief for, newest first.
 export function briefDays(limit = 14): string[] {
@@ -125,22 +130,31 @@ export function gatherBrief(o: { now?: Date; pulls: Pulls; tickets: JiraCard[] |
     needs.push({ kind: "run", title: c.title, says: c.status === "running" ? "Cut off before it finished" : `Ended as ${c.status.replace(/_/g, " ")}`, conversation: c.id, act: { do: "resume", run: last } });
   }
 
-  // Your tickets. One you're in the middle of (Jira says so, a conversation here is working on it,
-  // or an open pull request is named for it) is listed with where it stands. The rest are upcoming.
-  const pullFor = (key: string) => open.find((p) => new RegExp(`(^|[^a-z0-9])${key.toLowerCase()}(?![0-9])`).test(`${p.branch} ${p.title}`.toLowerCase()));
-  const talkFor = (key: string) => conversations.find((c) => c.jira === key); // the latest one: they're newest first
-  const tickets: BriefLine[] = [], next: BriefLine[] = [];
+  // Your tickets. One someone else has now (its status says review, QA, ready to deploy…) is
+  // waiting on others. One you're in the middle of (Jira says so, a conversation here is working on
+  // it, or an open pull request is named for it) is listed with where it stands. The rest are upcoming.
+  const pullFor = (key: string) => open.find((p) => namesKey(`${p.branch} ${p.title}`, key));
+  // A conversation working on it: one started from it, or else one whose title or first request
+  // names its key (the latest of each: they're newest first).
+  const firstAsk = new Map<string, string>();
+  for (const t of turns) if (!firstAsk.has(t.thread)) firstAsk.set(t.thread, t.task);
+  const talkFor = (key: string) => conversations.find((c) => c.jira === key)
+    ?? conversations.find((c) => !c.jira && (namesKey(c.title, key) || namesKey(firstAsk.get(c.id), key)));
+  const tickets: BriefLine[] = [], others: BriefLine[] = [], next: BriefLine[] = [];
   for (const t of [...(o.tickets ?? [])].sort((a, b) => Number(b.group === "doing") - Number(a.group === "doing"))) {
     if (t.group === "done") continue;
     const pr = pullFor(t.key), talk = talkFor(t.key);
-    const line = { kind: "ticket" as const, title: `${t.key} ${t.summary}`, url: t.url };
+    const line = { kind: "ticket" as const, title: `${t.key} ${t.summary}`, url: t.url, ...(t.updated ? { changed: t.updated } : {}) };
     const status = [t.status, t.priority].filter(Boolean).join(" · ");
-    if (pr || talk || t.group === "doing") {
+    if (waitsOnOthers(t.status)) {
+      const here = pr ? `pull request #${pr.number} ${pullSays(pr)}` : talk ? "a conversation here worked on it" : "with someone else";
+      others.push({ ...line, says: [status, here].filter(Boolean).join(" · "), ...(talk ? { conversation: talk.id } : {}) });
+    } else if (pr || talk || t.group === "doing") {
       const here = pr ? `pull request #${pr.number} ${pullSays(pr)}` : talk ? "a conversation here is working on it" : "nothing here has picked it up";
       tickets.push({ ...line, says: [status, here].filter(Boolean).join(" · "), ...(talk ? { conversation: talk.id } : {}), ...(!pr && !talk ? { act: { do: "start" as const, jira: t.key } } : {}) });
     } else next.push({ ...line, says: status || "Not started", act: { do: "start", jira: t.key } });
   }
-  tickets.splice(MAX_TICKETS); next.splice(MAX_NEXT);
+  tickets.splice(MAX_TICKETS); others.splice(MAX_TICKETS); next.splice(MAX_NEXT);
   for (const j of o.jobs ?? []) if (j.enabled) next.push({ kind: "job", title: j.name, says: `Runs by itself, ${j.schedule}` });
   const first = (text: string) => { const t = text.replace(/\s+/g, " ").trim(); return t.length > NOTE_CHARS ? `${t.slice(0, NOTE_CHARS - 1).trimEnd()}…` : t; };
   const yourNotes: BriefNote[] = (o.yours ?? []).slice(0, MAX_NOTES).map((n) => ({ id: n.id, title: n.title.trim() || first(n.text).slice(0, 60) || "Untitled", text: first(n.text), updated: n.updated }));
@@ -151,7 +165,7 @@ export function gatherBrief(o: { now?: Date; pulls: Pulls; tickets: JiraCard[] |
   for (const t of ended) if (title.has(t.thread)) byThread.set(t.thread, (byThread.get(t.thread) ?? 0) + 1);
   const cost = recentQuests(Number.MAX_SAFE_INTEGER).filter((q) => q.time > since).reduce((s, q) => s + questCost(q), 0);
   return {
-    day, written: now.toISOString(), since, needs, moving, tickets, next, yourNotes,
+    day, written: now.toISOString(), since, needs, moving, tickets, others, next, yourNotes,
     done: {
       finished: [...byThread].map(([conversation, runs]) => ({ conversation, title: title.get(conversation)!, runs })),
       merged: o.pulls.pulls.filter((p) => p.merged && p.merged > since).map((p) => ({ title: `#${p.number} ${p.title}`, url: p.url })),
@@ -166,13 +180,15 @@ export function gatherBrief(o: { now?: Date; pulls: Pulls; tickets: JiraCard[] |
 
 // The brief in words: for the inbox, a notification, or to paste somewhere.
 export function briefText(b: Brief): string {
-  const list = (lines: BriefLine[]) => lines.map((l) => `- ${l.url ? `[${l.title}](${l.url})` : l.title}: ${l.says}`).join("\n");
+  const quiet = (l: BriefLine) => { const q = l.kind === "ticket" ? quietFor(l.changed, false, new Date(b.written)) : null; return q ? ` · ${q}` : ""; };
+  const list = (lines: BriefLine[]) => lines.map((l) => `- ${l.url ? `[${l.title}](${l.url})` : l.title}: ${l.says}${quiet(l)}`).join("\n");
   const n = (count: number, one: string) => `${count} ${one}${count === 1 ? "" : "s"}`;
   const parts: string[] = [];
   if (b.needs.length) parts.push(`**Waiting on you (${b.needs.length})**\n${list(b.needs)}`);
   if (b.moving.length) parts.push(`**In motion (${b.moving.length})**\n${list(b.moving)}`);
   if (b.calendar) parts.push(b.calendar.events.length ? `**Today on your calendar**\n${n(b.calendar.events.length, "event")}${b.calendar.more ? " or more" : ""}: open ${OUTPOST.name} to see them.` : "**Today on your calendar**\nNothing.");
   if (b.tickets.length) parts.push(`**Your tickets (${b.tickets.length})**\n${list(b.tickets)}`);
+  if (b.others?.length) parts.push(`**Waiting on others (${b.others.length})**\n${list(b.others)}`);
   if (b.next.length) parts.push(`**Upcoming (${b.next.length})**\n${list(b.next)}`);
   const d = b.done;
   const since = [
@@ -190,7 +206,7 @@ export function briefText(b: Brief): string {
 // A brief in a line, for a notification.
 export function briefLine(b: Brief): string {
   const n = (count: number, one: string) => `${count} ${one}${count === 1 ? "" : "s"}`;
-  return [b.needs.length ? `${n(b.needs.length, "thing")} waiting on you` : "Nothing waiting on you", b.calendar?.events.length ? `${n(b.calendar.events.length, "event")} today` : "", b.moving.length ? `${b.moving.length} in motion` : "", b.tickets.length ? `${n(b.tickets.length, "ticket")} under way` : "", b.next.length ? `${b.next.length} upcoming` : ""].filter(Boolean).join(", ") + ".";
+  return [b.needs.length ? `${n(b.needs.length, "thing")} waiting on you` : "Nothing waiting on you", b.calendar?.events.length ? `${n(b.calendar.events.length, "event")} today` : "", b.moving.length ? `${b.moving.length} in motion` : "", b.tickets.length ? `${n(b.tickets.length, "ticket")} under way` : "", b.others?.length ? `${b.others.length} waiting on others` : "", b.next.length ? `${b.next.length} upcoming` : ""].filter(Boolean).join(", ") + ".";
 }
 
 // ---------- Writing today's ----------
