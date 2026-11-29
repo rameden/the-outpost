@@ -24,8 +24,7 @@ import { checked, linkedRepos, prepareWorkspaces, workspaceStatus, commitWorkspa
 import { sandboxAvailable, SANDBOX_NEEDS } from "./services/run/sandbox.service.js";
 import { runDirect, CHAT, heldPlans } from "./services/run/quartermaster.service.js";
 import { listModels } from "./providers/models.provider.js";
-import { setAgentSettings, EFFORTS, budgetUsd, setBudgetUsd, campRuntime, setRuntime, parallelLimit, setParallelLimit, PARALLEL_MAX, shellSettings, approvalLevel, setApprovalLevel, setShellLists, loosensApproval, loosensShell, setShellReviewer, setPlainApprovals, questLimit, setQuestLimit, QUESTS_MAX, selfEditAllowed, setSelfEdit, autoTitlesOn, setAutoTitles, fixAttempts, setFixAttempts, FIX_ATTEMPTS_MAX, reviewChangesOn, setReviewChanges, prWatchOn, setPrWatch, setPhoneSettings, TURNS_MIN, TURNS_MAX, type Effort, setTermActions, memoryCare, setMemoryCare, smallModel, setSmallModel, autoExcluded, setAutoExcluded, uploadKeepDays, setUploadKeepDays } from "./services/outposts/settings.service.js";
-import { pruneUploads, uploadsUsage } from "./services/outposts/uploads.service.js";
+import { setAgentSettings, EFFORTS, budgetUsd, setBudgetUsd, campRuntime, setRuntime, parallelLimit, setParallelLimit, PARALLEL_MAX, shellSettings, approvalLevel, setApprovalLevel, setShellLists, loosensApproval, loosensShell, setShellReviewer, setPlainApprovals, questLimit, setQuestLimit, QUESTS_MAX, selfEditAllowed, setSelfEdit, autoTitlesOn, setAutoTitles, fixAttempts, setFixAttempts, FIX_ATTEMPTS_MAX, reviewChangesOn, setReviewChanges, prWatchOn, setPrWatch, setPhoneSettings, TURNS_MIN, TURNS_MAX, type Effort, setTermActions, memoryCare, setMemoryCare, smallModel, setSmallModel, autoExcluded, setAutoExcluded } from "./services/outposts/settings.service.js";
 import { claudeLogin, refreshPlanUsage } from "./providers/claude-code.provider.js";
 import { closeConnectors } from "./services/integrations/mcp.service.js";
 import { CAMP_ROOT, rl } from "./tools/tools.tool.js";
@@ -59,7 +58,7 @@ import { type SentRequest } from "./stores/queuefile.store.js";
 import { ASIDE_BRIEFS, isAsideBrief } from "./config/review.js";
 import { projectPayoff } from "./services/reports/reports.service.js";
 import { phoneConfig, startPhoneBridge } from "./services/integrations/phone.service.js";
-import { attachTicket, buildRequest, imageType, saveUpload, saveZipFolder, searchFiles, UPLOADS_DIR, type Attachment } from "./services/run/attachments.service.js";
+import { attachTicket, buildRequest, imageType, searchFiles, type Attachment } from "./services/run/attachments.service.js";
 import { loadNotes, saveNote, removeNote, patchNote } from "./stores/notes.store.js";
 import { noteName, parseTicket, ticketRequest } from "./services/projects/ticket.service.js";
 import { advanceTicket, createTicket, createTickets, draftTickets, getTicket, loadTickets, MAE_KEY, MAE_NOTE, maeTicketMarkdown, removeTicket, updateTicket } from "./services/projects/tickets.service.js";
@@ -151,7 +150,7 @@ const sign = () => (activePack().id === "guild" ? "🏕️" : CREW.quartermaster
 // The key in the address (?t=) is for what a browser fetches by itself and can't put a header on:
 // the two event streams and three kinds of image. Nothing else takes it there, so a key in a
 // link never changes anything.
-const KEY_IN_ADDRESS = new Set(["/events", "/api/term/stream", "/api/tree/raw", "/api/upload", "/api/agent/output"]);
+const KEY_IN_ADDRESS = new Set<string>(["/api/agent/output", "/api/term/stream", "/api/tree/raw", "/events"]);
 
 const find = router(ROUTES);
 const server = http.createServer(async (req, res) => {
@@ -212,8 +211,6 @@ const server = http.createServer(async (req, res) => {
     if (!authed) return send(res, 401, { error: "Missing or wrong camp token" });
     if (route?.localOnly && !fromHere(req)) return send(res, 403, { error: notFromHere() });
     if (req.method === "GET" && route?.handler) return void await route.handler(ctx);
-    // Uploads: how much is kept, and how much of it nothing uses any more (?days= how old that must be).
-    if (req.method === "GET" && url.pathname === "/api/uploads/usage") return send(res, 200, { ...uploadsUsage(Number(url.searchParams.get("days")) || undefined), keepDays: uploadKeepDays() });
     // { } → { link, lasts }: a one-time sign-in link for another device, from a browser that's
     // already signed in. For the address that device will use: this machine's name on the
     // network in LAN mode, else the one this request came to.
@@ -262,15 +259,6 @@ const server = http.createServer(async (req, res) => {
       const wikiRoot = resolve(CAMP_ROOT, WIKI_DIR) + sep;
       if (!abs.startsWith(wikiRoot) || !abs.endsWith(".md") || !existsSync(abs)) return send(res, 404, { error: "No such page" });
       return send(res, 200, { path: rel, text: readFileSync(abs, "utf8") });
-    }
-
-    // Uploaded images, for thumbnails in the feed and the composer. Images only, from camp/uploads/.
-    if (req.method === "GET" && url.pathname === "/api/upload") {
-      const abs = resolve(CAMP_ROOT, normalize(url.searchParams.get("path") ?? ""));
-      const media = imageType(abs);
-      if (!abs.startsWith(resolve(CAMP_ROOT, UPLOADS_DIR) + sep) || !media || !existsSync(abs)) return send(res, 404, { error: "No such image" });
-      res.writeHead(200, { "content-type": media, "cache-control": "private, max-age=3600", "x-content-type-options": "nosniff" });
-      return res.end(readFileSync(abs));
     }
 
     // One crew member's page: identity, model, stats, runs, chat history, memory, outputs, tools, skills.
@@ -466,19 +454,6 @@ const server = http.createServer(async (req, res) => {
     if (route?.handler && route.raw) return void await route.handler(ctx);
     if (route?.handler && route.bodyLimit !== undefined) { ctx.body = await readJson(req, route.bodyLimit); return void await route.handler(ctx); }
 
-    if (url.pathname === "/api/upload") {
-      const body = await readJson(req, MAX_UPLOAD_BODY);
-      if (typeof body.data !== "string" || typeof body.name !== "string") return send(res, 400, { error: "Missing file" });
-      return send(res, 200, saveUpload({ name: body.name, data: body.data, batch: body.batch, relPath: body.relPath }));
-    }
-    // A folder sent as a .zip ({ name, data, batch }): unpacked into the batch, and attached as a folder.
-    if (url.pathname === "/api/upload/zip") {
-      const body = await readJson(req, MAX_UPLOAD_BODY);
-      if (typeof body.data !== "string" || typeof body.name !== "string") return send(res, 400, { error: "Missing file" });
-      try { return send(res, 200, saveZipFolder({ name: body.name, data: body.data, batch: body.batch })); }
-      catch (e: any) { return send(res, e.fixable ? 400 : 500, { error: e.message }); }
-    }
-
     // A packaged skill ({ name, data }: the .skill file, base64): opened in memory and described.
     // Nothing is written and nothing in it runs; installing is a second step (/api/skills/install).
     if (url.pathname === "/api/skills/inspect") {
@@ -544,15 +519,6 @@ const server = http.createServer(async (req, res) => {
     if (url.pathname === "/api/skills/always") {
       try { return send(res, 200, { ok: true, alwaysFor: setSkillAlways(String(body.owner ?? ""), String(body.name ?? ""), body.agents) }); }
       catch (e: any) { return send(res, e.fixable ? 400 : 500, { error: e.message }); }
-    }
-    // { days }: delete uploads nothing uses that are at least that old (a day at the least). For good.
-    if (url.pathname === "/api/uploads/clear") return send(res, 200, { ok: true, cleared: pruneUploads(Number(body.days) || undefined) });
-    // { days: 30 | null }: from now on, delete them by themselves at that age; null stops that.
-    if (url.pathname === "/api/uploads/keep") {
-      const days = body.days === null ? null : Number(body.days);
-      if (days !== null && !(Number.isFinite(days) && days >= 1)) return send(res, 400, { error: "Give a number of days (1 or more), or turn it off." });
-      setUploadKeepDays(days);
-      return send(res, 200, { ok: true, keepDays: uploadKeepDays() });
     }
     // { heading } or { all: true }: mark inbox entries as read, so they stop counting on the badge.
     if (url.pathname === "/api/inbox/seen") {
@@ -1293,7 +1259,6 @@ const server = http.createServer(async (req, res) => {
         return send(res, 200, { ok: true, added: r.added.length, cleared: r.cleared, notes: loadNotes() });
       } catch (e: any) { return send(res, 502, { error: `Ideas couldn't be suggested: ${e.message}` }); }
     }
-
 
     // Other models (providers.provider.ts). connect: keep a provider's key ({ id, key }), once the provider
     // has accepted it. disconnect: forget it ({ id }). small: which model does the camp's own small
