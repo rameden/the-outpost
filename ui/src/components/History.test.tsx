@@ -257,8 +257,11 @@ test("the project dialog: name, description, folders, pinned references, and def
   fireEvent.change(within(dialog).getByLabelText(/^Pinned references/), { target: { value: "links/notes/topology.md\nhttps://ui.com/docs" } });
   fireEvent.change(within(dialog).getByLabelText(/^Web access/), { target: { value: "off" } });
   fireEvent.change(within(dialog).getByLabelText(/^Budget/), { target: { value: "1.5" } });
-  await vi.waitFor(() => expect(within(dialog).getByRole("option", { name: "Claude Haiku 5.5" })).toBeTruthy());
-  fireEvent.change(within(dialog).getByLabelText("Scout's model in this project"), { target: { value: "claude-haiku-5-5" } });
+  const modelButton = () => within(dialog).getByRole("button", { name: /^Scout's model in this project:/ }) as HTMLButtonElement;
+  await vi.waitFor(() => expect(modelButton().disabled).toBe(false));
+  expect(modelButton().getAttribute("aria-label")).toBe("Scout's model in this project: Same as the camp (Claude Sonnet 5.5)");
+  fireEvent.click(modelButton());
+  fireEvent.click(within(dialog).getByRole("option", { name: /^Claude Haiku 5\.5/ }));
   fireEvent.click(within(dialog).getByRole("button", { name: "Create project" }));
   await vi.waitFor(() => expect(onSaved).toHaveBeenCalled());
   expect(posts.find((p) => p.path === "/api/history")!.body).toEqual({

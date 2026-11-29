@@ -145,18 +145,23 @@ test("a connected provider says what it offers and can be forgotten; one set whe
 test("the small-jobs model: Claude Haiku unless you choose another, with each provider's models under its name", async () => {
   const refresh = vi.fn();
   render(<ModelsPage S={state([prov("groq", "Groq", { connected: true, from: "camp", models: 1 })], "groq:gone-model")} refresh={refresh} />);
-  const pick = screen.getByLabelText("Model for small jobs") as HTMLSelectElement;
-  await waitFor(() => expect(pick.disabled).toBe(false));
-  expect([...pick.querySelectorAll("optgroup")].map((g) => `${g.label}: ${[...g.querySelectorAll("option")].map((o) => o.textContent).join(", ")}`)).toEqual(["Groq: Llama Fast", "OpenRouter: Llama (free) · free"]);
-  expect(pick.querySelector("option")!.textContent).toBe("Claude Haiku (the default)");
-  expect(within(pick).getByText("groq:gone-model (not available right now)")).toBeTruthy(); // what's set is shown even if the provider no longer lists it
-  fireEvent.change(pick, { target: { value: "openrouter:meta/llama:free" } });
+  const button = () => screen.getByRole("button", { name: /^Model for small jobs:/ }) as HTMLButtonElement;
+  await waitFor(() => expect(button().disabled).toBe(false));
+  // Pick by name from the list the button opens.
+  const choose = (name: RegExp) => { fireEvent.click(button()); fireEvent.click(within(screen.getByRole("listbox", { name: "Model for small jobs" })).getByRole("option", { name })); };
+  fireEvent.click(button());
+  const list = screen.getByRole("listbox", { name: "Model for small jobs" });
+  const names = (el: HTMLElement) => within(el).getAllByRole("option").map((o) => o.querySelector(".model-select-name")!.textContent);
+  expect(names(within(list).getByRole("group", { name: "Groq" }))).toEqual(["Llama Fast"]);
+  expect(within(list).getByRole("group", { name: "OpenRouter" }).textContent).toContain("Llama (free)openrouter:meta/llama:free · free");
+  // The default and Auto come first, and what's set is shown even if the provider no longer lists it.
+  expect(names(within(list).getByRole("group", { name: "Choices" }))).toEqual(["Claude Haiku (the default)", "Auto (the cheapest model that's up to it)", "groq:gone-model (not available right now)"]);
+  fireEvent.click(button()); // shut it again
+  choose(/^Llama \(free\)/);
   await waitFor(() => expect(posts.at(-1)).toEqual({ path: "/api/providers/small", body: { model: "openrouter:meta/llama:free" } }));
-  fireEvent.change(pick, { target: { value: "" } });
+  choose(/^Claude Haiku \(the default\)/);
   await waitFor(() => expect(posts.at(-1)).toEqual({ path: "/api/providers/small", body: { model: null } }));
-  // Auto is one of the choices, after the default.
-  expect([...pick.querySelectorAll(":scope > option")].map((o) => o.textContent).slice(0, 2)).toEqual(["Claude Haiku (the default)", "Auto (the cheapest model that's up to it)"]);
-  fireEvent.change(pick, { target: { value: "auto" } });
+  choose(/^Auto \(the cheapest/);
   await waitFor(() => expect(posts.at(-1)).toEqual({ path: "/api/providers/small", body: { model: "auto" } }));
   expect(screen.getByText(/Confidential projects stay with Claude unless you approve a provider\./)).toBeTruthy();
   // The wiki's models guide: rewritten on request, and opened from here.
@@ -187,10 +192,11 @@ test("Auto: what it is, its three settings, how it has done so far, and what it 
   expect(done.textContent).toBe("So far: Auto · Balanced has run 12 tasks and finished 11 ($0.25 each); Auto · Economy has run 1 task and finished 1. Policy auto-test.1.");
   await waitFor(() => expect(screen.getByText(/\(3 right now\)/)).toBeTruthy()); // how many models it's choosing among
   // Small jobs set to Auto: the choice is shown, and what it means is said under it.
-  const pick = screen.getByLabelText("Model for small jobs") as HTMLSelectElement;
-  expect(pick.value).toBe("auto");
+  const pick = screen.getByRole("button", { name: /^Model for small jobs:/ });
+  expect(pick.getAttribute("aria-label")).toBe("Model for small jobs: Auto (the cheapest model that's up to it)");
   expect(screen.getByText(/Auto sends each small job to the cheapest model that's connected and up to it/)).toBeTruthy();
-  expect(within(pick).queryByText(/not available right now/)).toBeNull();
+  fireEvent.click(pick);
+  expect(within(screen.getByRole("listbox")).queryByText(/not available right now/)).toBeNull();
   expect(posts).toEqual([]); // (looking is all it did)
 });
 

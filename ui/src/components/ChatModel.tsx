@@ -9,7 +9,9 @@
 
 import type { CampState } from "../types.ts";
 import { Icon } from "./bits.tsx";
-import { ModelOptions, useModelList } from "./ModelPicker.tsx";
+import { useModelList } from "./ModelPicker.tsx";
+import { ModelSelect } from "./ModelSelect.tsx";
+import { friendlyModel } from "./modelNames.ts";
 import { autoName, isAuto } from "../format.ts";
 import { usePopover } from "./usePopover.ts";
 
@@ -25,7 +27,7 @@ export function ChatModel({ S, picked, standing, onPick }: {
 
   const now = picked === undefined ? standing ?? "" : picked ?? "";
   const info = list?.models.find((m) => m.id === now);
-  const name = !now ? "Default model" : isAuto(now) ? autoName(now) : info ? `${info.provider ? `${info.provider} · ` : ""}${info.name}` : now;
+  const name = !now ? "Default model" : isAuto(now) ? autoName(now) : info ? `${info.provider ? `${info.provider} · ` : ""}${friendlyModel(info.id, info.name, list?.models)}` : now;
   const changed = picked !== undefined && (picked ?? "") !== (standing ?? "");
   return (
     <span className="model-pick" ref={box}>
@@ -34,13 +36,11 @@ export function ChatModel({ S, picked, standing, onPick }: {
         onClick={() => setOpen((o) => !o)}><Icon name="cpu" /><b>{name}</b></button>
       {open && (
         <div className="popover model-menu" role="dialog" aria-label="Model for this conversation">
-          <label className="field">Model for this conversation
-            <select autoFocus value={now} disabled={!list} aria-label="Model" onChange={(ev) => { onPick(ev.target.value || null); setOpen(false); }}>
-              <option value="">Default model (Claude Sonnet; {an("crew")} member's own if you @ one)</option>
-              {list && now && !info && !isAuto(now) && <option value={now}>{now} (not available right now)</option>}
-              {list && <ModelOptions models={list.models} auto />}
-            </select>
-          </label>
+          <div className="field">Model for this conversation
+            <ModelSelect inline autoFocus label="Model" value={now} models={list?.models} auto
+              extras={[{ value: "", label: `Default model (Claude Sonnet; ${an("crew")} member's own if you @ one)` }]}
+              onChange={(v) => { onPick(v || null); setOpen(false); }} />
+          </div>
           <div className="menu-tip">With no @, your message goes straight to this model: a plain chat, no {w("crew")}. If you @ {an("crew")} member, they answer on it. {w("Crew")} sent out on {w("quests")} keep their own models. Replies keep your choice until you change it.
             {isAuto(now) && " Auto picks a model for each task and can switch part-way; each run says which model it used and why."}</div>
         </div>
