@@ -48,6 +48,7 @@ import { gatherNews, type NewsItem } from "./briefnews.js";
 import { pausedUntil } from "./limits.js";
 import { OUTPOST } from "./outpost.js";
 import { calendarConnected, weekEvents, type WeekEvent } from "./gcal.js";
+import { dateTime } from "./dates.js";
 
 export const BRIEFS_DIR = posix.join("camp", "briefs");
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
@@ -214,7 +215,7 @@ export function writeBrief(o: { now?: Date; running?: (expedition: string) => bo
     for (const old of briefDays(1000).slice(KEEP)) rmSync(fileOf(old), { force: true });
     emit({ type: "changed", what: "inbox" });
     if (o.announce) {
-      toInbox(`${(o.now ?? new Date()).toLocaleString()} · morning-brief`, briefText(b));
+      toInbox(`${dateTime(o.now ?? new Date())} · morning-brief`, briefText(b));
       notify(`${OUTPOST.name}: morning brief`, briefLine(b));
       emit({ type: "job", name: "morning-brief", outcome: "reported", text: `${briefLine(b)}\n\n${briefText(b)}` });
     }

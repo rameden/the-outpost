@@ -15,7 +15,7 @@
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { api, errorText } from "../api.ts";
 import { Icon } from "../components/bits.tsx";
-import { leadName, money, nameNow, plural, when } from "../format.ts";
+import { leadName, money, nameNow, plural, weekRange, when } from "../format.ts";
 import type { CampState, HomePage, Kind, Offer, WeekScore } from "../types.ts";
 
 import { w } from "../words.ts";
@@ -114,7 +114,7 @@ export function StatsPage({ S }: { S: CampState }) {
             <thead><tr><th scope="col">Week of</th><th scope="col">You typed</th><th scope="col">Operating</th><th scope="col">Started by {outpostName()}</th><th scope="col">Merged</th><th scope="col">{w("Crew")} time</th><th scope="col">Used</th></tr></thead>
             <tbody>
               {[...home.board.weeks].reverse().map((w) => (
-                <tr key={w.week}><th scope="row">{w.label.replace(/,.*$/, "")}</th><td>{w.requests}</td><td>{w.requests ? `${w.operating}%` : "–"}</td><td>{w.byMae}</td><td>{w.prs.merged}</td><td>{w.seconds ? hours(w.seconds) : "–"}</td><td>{w.cost ? money(w.cost) : "–"}</td></tr>
+                <tr key={w.week}><th scope="row">{weekRange(w.week, false)}</th><td>{w.requests}</td><td>{w.requests ? `${w.operating}%` : "–"}</td><td>{w.byMae}</td><td>{w.prs.merged}</td><td>{w.seconds ? hours(w.seconds) : "–"}</td><td>{w.cost ? money(w.cost) : "–"}</td></tr>
               ))}
             </tbody>
           </table>
@@ -171,7 +171,7 @@ export function AutomaticPage({ S, refresh, onOpenSection }: { S: CampState; ref
       <div className={S.paused ? "set-row pause-row on" : "set-row pause-row"}>
         <div className="set-label"><b>Pause everything</b>
           <p>{S.paused
-            ? <>Paused{S.paused.since ? ` since ${new Date(S.paused.since).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })}` : ""}{S.paused.reason ? ` (${S.paused.reason})` : ""}. Nothing new starts until you resume.</>
+            ? <>Paused{S.paused.since ? ` since ${when(S.paused.since)}` : ""}{S.paused.reason ? ` (${S.paused.reason})` : ""}. Nothing new starts until you resume.</>
             : "Stop anything new from starting, here and in the background: scheduled jobs, triggers, queued and chained requests, goals, and everything on this page."}</p>
           <More>Work that's already running is left to finish (Stop ends a run). Requests you send while paused wait in the queue. Pausing is a file, <code>camp/PAUSE</code>, so it also works from the terminal (<code>/pause</code> and <code>/resume</code> in <code>npm run cli</code>, or by making and deleting the file), and the background watcher honours it too.</More></div>
         <div className="set-control unasked-control">
@@ -206,7 +206,7 @@ export function AutomaticPage({ S, refresh, onOpenSection }: { S: CampState; ref
           <p>On Friday afternoon, up to five things from the week worth keeping, for you to approve.</p>
           <More>The smallest model reads what you asked for that week and what reviewers said on your pull requests, and proposes up to five things worth keeping. If you asked for the same kind of work three times or more in the last four weeks, it also drafts a how-to for it. Two small calls per project per week; nothing is kept until you approve it in the Inbox.</More>
           {home.retros.map((r) => (
-            <p key={`${r.project}:${r.week}`}>{r.name}, {r.label}: read {r.requests} {plural(r.requests, "request")} and {r.heard} reviewer {plural(r.heard, "comment")}, and proposed {r.proposed.length} {plural(r.proposed.length, "thing")} to keep.
+            <p key={`${r.project}:${r.week}`}>{r.name}, {weekRange(r.week)}: read {r.requests} {plural(r.requests, "request")} and {r.heard} reviewer {plural(r.heard, "comment")}, and proposed {r.proposed.length} {plural(r.proposed.length, "thing")} to keep.
               {r.proposed.length > 0 && <> <button type="button" className="linkish" onClick={() => onOpenSection("memory")}>Look them over</button></>}
               {r.skill && <> It drafted a how-to, <code>{r.skill}</code>, for work you kept asking for. <button type="button" className="linkish" onClick={() => onOpenSection("skills")}>Review the draft</button></>}</p>
           ))}

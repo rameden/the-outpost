@@ -181,7 +181,7 @@ test("Automatic work is a section under Camp, and the nav carries no counts: wha
 
 test("Automatic work holds the switches; its links to what was proposed lead to the Inbox, and the one to scheduled jobs to that tab", async () => {
   const home = { name: "Ryley", today: "2026-11-13", brief: null, days: [], board: { weeks: [] }, offers: [], held: [],
-    retros: [{ project: "p1", name: "web", week: "2026-11-09", label: "Nov 9 to Nov 15, 2026", written: "", requests: 12, heard: 4, proposed: ["Sign every commit."], skill: "scribe/release-notes" }],
+    retros: [{ project: "p1", name: "web", week: "2026-11-09", label: "09/11 to 15/11/2026", written: "", requests: 12, heard: 4, proposed: ["Sign every commit."], skill: "scribe/release-notes" }],
     drive: { brief: true, briefAt: "08:00", retro: false, debrief: false }, pulls: { count: 0 } };
   vi.stubGlobal("fetch", vi.fn(async (path: string, init?: RequestInit) => {
     if (init?.body) posts.push({ path, body: JSON.parse(String(init.body)) });

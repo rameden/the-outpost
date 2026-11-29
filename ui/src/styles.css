@@ -3297,8 +3297,12 @@ a.orb-btn { display: inline-block; text-decoration: none; }
 .home-week { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 8px; margin: 6px 0 0; padding: 0; list-style: none; }
 .home-week-day { display: grid; align-content: start; gap: 6px; min-width: 0; min-height: 96px; padding: 10px; border: 1px solid var(--border); border-radius: 12px;
   background: color-mix(in srgb, var(--surface) 84%, transparent); -webkit-backdrop-filter: blur(10px) saturate(1.15); backdrop-filter: blur(10px) saturate(1.15); }
-.home-week-day.today { border: 2px solid var(--accent); padding: 9px; }
-.home-week-day.past { opacity: .62; }
+.home-week-day.today { border: 2px solid var(--accent); padding: 9px; background: var(--surface); }
+.home-week-day.today:hover { border-color: var(--accent); }
+/* Days gone by sit back: no card edge, a thinner wash, and their words in the faint colour. */
+.home-week-day.past { border-color: transparent; background: color-mix(in srgb, var(--surface) 45%, transparent); }
+.home-week-day.past :is(.home-week-date b, .home-week-event > :is(a, span), .home-week-time) { color: var(--faint); font-weight: 500; }
+.home-week-day.past .home-week-event.all-day > :is(a, span) { background: var(--surface-2); }
 .home-week-day { position: relative; cursor: pointer; transition: border-color .15s; }
 .home-week-day:hover { border-color: var(--border-strong); }
 .home-week-date { display: flex; align-items: baseline; gap: 6px; padding: 0; border: 0; background: none; font: inherit; font-size: 12px; color: var(--faint); text-transform: uppercase; letter-spacing: .06em; text-align: left; cursor: pointer; }
@@ -3309,7 +3313,7 @@ a.orb-btn { display: inline-block; text-decoration: none; }
 .home-week-events, .home-week-free { position: relative; pointer-events: none; }
 .home-week-event > a { pointer-events: auto; }
 .home-week-date b { font: 600 18px/1 var(--serif); color: var(--text); letter-spacing: 0; }
-.home-week-day.today .home-week-date b { color: var(--accent); }
+.home-week-day.today .home-week-date b { color: var(--accent); text-decoration: underline 2px; text-underline-offset: 4px; }
 .home-week-free { margin: 0; font-size: 12px; }
 .home-week-events { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; }
 .home-week-event > :is(a, span) { display: flex; gap: 6px; min-width: 0; font-size: 12.5px; line-height: 1.35; color: var(--text); text-decoration: none; }

@@ -30,6 +30,7 @@ import { MAE_KEY, getTicket, loadTickets, type MaeTicket } from "./tickets.js";
 import { loadTriggers, type Trigger } from "./triggers.js";
 import { dayOf, flat, jsonIn, median, SAFE_ID, WEEK, weekSpan } from "./helpers.js";
 import { say, w } from "./words.js";
+import { weekRange } from "./dates.js";
 
 // ========== The weekly chronicle (was chronicle.ts) ==========
 // The weekly chronicle: what happened in a project over one week, written up from the camp's
@@ -142,7 +143,7 @@ export function chronicles(id: string): Chronicle[] {
   if (!SAFE_ID.test(id) || !existsSync(chronicleDir(id))) return [];
   return readdirSync(chronicleDir(id)).filter((f) => /^\d{4}-\d{2}-\d{2}\.md$/.test(f)).sort().reverse().map((f) => {
     const file = join(chronicleDir(id), f), week = f.slice(0, 10);
-    return { week, label: weekLabel(week), text: readFileSync(file, "utf8").trim(), written: statSync(file).mtime.toISOString() };
+    return { week, label: weekRange(week), text: readFileSync(file, "utf8").trim(), written: statSync(file).mtime.toISOString() };
   });
 }
 
@@ -153,7 +154,7 @@ export function chroniclePage(id: string) {
   const now = weekOf(), before = weekOf(new Date(Date.now() - 7 * 86_400_000));
   return {
     weeks: chronicles(id),
-    open: [now, before].map((week) => ({ week, label: weekLabel(week), conversations: weekFacts(p, week).conversations })),
+    open: [now, before].map((week) => ({ week, label: weekRange(week), conversations: weekFacts(p, week).conversations })),
   };
 }
 
@@ -341,7 +342,7 @@ export function scoreboard(o: { project?: string; weeks?: number; now?: Date; pu
     const runs = new Set(here.map((t) => t.expedition));
     const rated = ratings.filter((f) => runs.has(f.expedition));
     weeks.push({
-      week, label: weekLabel(week),
+      week, label: weekRange(week),
       requests: typed.length, byMae: here.filter((t) => t.by).length, conversations: new Set(here.map((t) => t.thread)).size,
       kinds, operating: typed.length ? Math.round((100 * OPERATING.reduce((n, k) => n + kinds[k], 0)) / typed.length) : 0,
       perTicket: median([...perTicket.values()]),
@@ -551,7 +552,7 @@ export async function runRetro(id: string, week = weekOf(), ask: (system: string
     // A how-to is extra: if drafting one fails, the retro is still written.
     skill = await draftFromRepeats(project, week, ask).catch((e) => { console.error(`💥 retro, drafting a skill: ${e?.message ?? e}`); return undefined; });
   }
-  const retro: Retro = { week, label: weekLabel(week), written: new Date().toISOString(), requests: f.requests, heard: f.heard, proposed, ...(skill ? { skill } : {}) };
+  const retro: Retro = { week, label: weekRange(week), written: new Date().toISOString(), requests: f.requests, heard: f.heard, proposed, ...(skill ? { skill } : {}) };
   mkdirSync(posix.join(PROJECTS_DIR, id, "retro"), { recursive: true });
   writeJsonAtomic(retroFile(id, week), retro);
   emit({ type: "changed", what: "memory" });

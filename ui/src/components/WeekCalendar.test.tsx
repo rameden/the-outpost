@@ -29,6 +29,10 @@ test("shows the seven days with today marked, and steps to the next week", async
   const today = await screen.findByText("Standup");
   const cell = today.closest("li.home-week-day")!;
   expect(cell.getAttribute("aria-current")).toBe("date");
+  // Today stands out; the days before it sit back, and the ones after it don't.
+  const cells = [...document.querySelectorAll("li.home-week-day")];
+  expect(cells.map((c) => (c.classList.contains("today") ? "today" : c.classList.contains("past") ? "past" : "-"))).toEqual(["past", "past", "past", "today", "-", "-", "-"]);
+  expect(screen.getByText("This week · 23/11 – 29/11")).toBeTruthy();
   expect(today.closest("a")!.getAttribute("href")).toBe("https://calendar.google.com/event?eid=a");
   expect(screen.getAllByText("Offsite")).toHaveLength(2);
   expect(document.querySelectorAll("li.home-week-day")).toHaveLength(7);
@@ -72,13 +76,13 @@ test("clicking a day opens it large, with each event in full, and Escape closes 
   vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify(week), { status: 200 })));
   render(<WeekCalendar now={now} />);
   await screen.findByText("Standup");
-  fireEvent.click(screen.getByRole("button", { name: /Open Thursday, November 26/ }));
+  fireEvent.click(screen.getByRole("button", { name: /Open Thursday 26\/11\/2026/ }));
   const dialog = screen.getByRole("dialog", { name: /Thursday/ });
   expect(dialog.textContent).toContain("Standup");
   expect(dialog.textContent).toMatch(/9:00\s?AM – 9:15\s?AM/);
   expect(dialog.querySelector("a")!.getAttribute("href")).toBe("https://calendar.google.com/event?eid=a");
   fireEvent.keyDown(document, { key: "Escape" });
   expect(screen.queryByRole("dialog")).toBeNull();
-  fireEvent.click(screen.getByRole("button", { name: /Open Monday, November 23/ }));
+  fireEvent.click(screen.getByRole("button", { name: /Open Monday 23\/11\/2026/ }));
   expect(screen.getByRole("dialog").textContent).toContain("A free day");
 });
