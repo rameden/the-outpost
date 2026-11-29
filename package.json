@@ -17,7 +17,7 @@
     "ui:build": "tsx scripts/ui-build.ts",
     "build": "npm run typecheck && tsx scripts/ui-build.ts && tsx scripts/server-build.ts",
     "prod": "npm run build && npm run prod:start",
-    "prod:start": "NODE_ENV=production node --import ./scripts/env.mjs dist/server.js",
+    "prod:start": "tsx scripts/launch.ts --prod",
     "test": "tsx --test --test-reporter=spec \"src/**/*.test.ts\" \"tests/**/*.test.ts\" && vitest run --config ui/vite.config.ts",
     "typecheck": "tsc --noEmit && tsc --noEmit -p ui && tsc --noEmit -p extension",
     "eval": "tsx --import ./scripts/env.mjs evals/run.ts",
