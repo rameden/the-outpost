@@ -18,10 +18,10 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { attachConsole, emit } from "./services/run/events.service.js";
 import { answerAsk, askOnThePage, isWaiting, LIKE } from "./services/run/ask.service.js";
 import { steer } from "./services/run/context.service.js";
-import { checked, linkedRepos, prepareWorkspaces, workspaceStatus, commitWorkspace, openPullRequest, pullRequestFeedback, pushWorkspace, removeWorkspace, switchBranch } from "./services/projects/repos.service.js";
+import { linkedRepos, prepareWorkspaces, workspaceStatus } from "./services/projects/repos.service.js";
 import { runDirect, CHAT, heldPlans } from "./services/run/quartermaster.service.js";
 import { listModels } from "./providers/models.provider.js";
-import { campRuntime, prWatchOn, setPrWatch, setTermActions } from "./services/outposts/settings.service.js";
+import { campRuntime, setTermActions } from "./services/outposts/settings.service.js";
 import { claudeLogin, refreshPlanUsage } from "./providers/claude-code.provider.js";
 import { closeConnectors } from "./services/integrations/mcp.service.js";
 import { CAMP_ROOT, rl } from "./tools/tools.tool.js";
@@ -30,8 +30,8 @@ import { say, w as word, withPack } from "./services/crew/words.service.js"; // 
 import { loadJobs, saveJobs, approveScript, saveJobByHand } from "./services/jobs/jobs.service.js";
 import { isPaused, pause, pauseState, resume } from "./stores/pause.store.js";
 import { clearGoal, goalFor, resumeGoal, setGoal } from "./services/run/goals.service.js";
-import { briefFor, cleanTrigger, loadTriggers, pullItems, saveTriggers, setTriggerEnabled, PR_TASK, type Trigger } from "./services/jobs/triggers.service.js";
-import { draftPullRequest, updatePullRequest, ticketOf, checkPullRequests, markSeen, startPrWatch, checkPulls } from "./services/projects/pulls.service.js";
+import { cleanTrigger, loadTriggers, saveTriggers, setTriggerEnabled } from "./services/jobs/triggers.service.js";
+import { startPrWatch } from "./services/projects/pulls.service.js";
 import { readBrief, writeBrief } from "./services/reports/brief.service.js";
 import { weekRange } from "./shared/dates.js";
 import { runRetro } from "./services/reports/reports.service.js";
@@ -45,7 +45,6 @@ import { threadStats } from "./services/reports/threadstats.service.js";
 import { feedEventsOf, feedSince } from "./stores/feed.store.js";
 import { addressOf } from "./services/outposts/access.service.js";
 import { resumeNow } from "./stores/limits.store.js";
-import { checkpointDiff, undoCheckpoint } from "./services/run/checkpoints.service.js";
 import { allTurns, latestDirect, setPlanAside, threadFor } from "./stores/threads.store.js";
 import { type SentRequest } from "./stores/queuefile.store.js";
 import { ASIDE_BRIEFS, isAsideBrief } from "./config/review.js";
@@ -56,7 +55,6 @@ import { loadNotes } from "./stores/notes.store.js";
 import { advanceTicket, createTicket, createTickets, draftTickets, getTicket, loadTickets, MAE_KEY, MAE_NOTE, maeTicketMarkdown, removeTicket, updateTicket } from "./services/projects/tickets.service.js";
 import { suggestIdeas } from "./services/projects/ideas.service.js";
 import { loadLinks, addLink, removeLink } from "./services/projects/links.service.js";
-import { githubStatus, switchGithub } from "./services/integrations/github.service.js";
 import { listening, moveChoices, moveOut, startHandOvers } from "./services/outposts/handover.service.js";
 import { history, conversationEvents, addProject, updateProject, renameProject, removeProject, orderProjects, renameConversation, moveConversation, removeConversation, fileConversation, projectOf, getProject, searchConversations, forkConversation, GENERAL } from "./services/projects/conversations.service.js";
 import { projectPage, setProjectNotes, setProjectBrief, surveyRequest } from "./services/projects/projects.service.js";
@@ -84,7 +82,7 @@ import { BOOT_ID, state } from "./services/outposts/campstate.service.js";
 import { addStream, dropStream, endStreams, forgetRuns, recentEvents, startLiveFeed } from "./services/run/livefeed.service.js";
 import { aboutWork, afterResume, busyToMove, closeQueue, drain, endOf, enqueue, followResumed, inFlight, isRunning, keepQueue, kickGoal, markPlanStarted, planStarted, queuedJob, queuedWork, restoreQueue, runningWork, sentWork, stopWork, threadBusy } from "./services/run/queue.service.js";
 import { notePaused, startFeedTrim, startJobTick, startPullRefresh, startUnasked, startUploadTidy, waitingOnYou } from "./services/jobs/ticks.service.js";
-import { pollTriggers, startFromPull, startTriggerPolls } from "./services/jobs/trigger-work.service.js";
+import { pollTriggers, startTriggerPolls } from "./services/jobs/trigger-work.service.js";
 import { homePage, learnYourName } from "./services/reports/home.service.js";
 import { router, type Ctx } from "./routes/router.js";
 import { ROUTES } from "./routes/table.js";
@@ -238,21 +236,6 @@ const server = http.createServer(async (req, res) => {
 
     if (req.method === "GET" && url.pathname === "/api/state") { freshenUsage(); return send(res, 200, await state(url.searchParams.get("full") !== "0", url.searchParams.get("history") ?? undefined, fromHere(req), ACCESS.lan ? ACCESS.names.map((n) => addressOf(n, PORT)) : null)); }
 
-    // Linked folders that are git repositories, with their worktrees (for the "work in" picker).
-    if (req.method === "GET" && url.pathname === "/api/repos") return send(res, 200, { repos: await linkedRepos() });
-
-    // Which GitHub account gh is using (the header's account button).
-    if (req.method === "GET" && url.pathname === "/api/github") return send(res, 200, await githubStatus());
-
-    // Where one worktree stands now: uncommitted files and commits since the expedition started.
-    if (req.method === "GET" && url.pathname === "/api/repo/status") {
-      const q = url.searchParams;
-      const w = { link: String(q.get("link")), path: String(q.get("path")), branch: "", base: /^[0-9a-f]{7,64}$/.test(q.get("base") ?? "") ? q.get("base")! : undefined };
-      // Only a real worktree of a linked repo is looked at (git never runs in a folder the page merely names).
-      try { w.path = await checked(w); } catch { return send(res, 200, { ...w, changed: 0, commits: 0, exists: false, ahead: 0 }); }
-      return send(res, 200, await workspaceStatus(w));
-    }
-
     // What an expedition's file tools changed: the files and a unified diff.
     // The terminal pane: your own shell sessions (term.service.ts). No agent has a tool that reaches these.
     // And no other machine does: a shell on this one isn't handed out over the network (access.service.ts).
@@ -324,10 +307,6 @@ const server = http.createServer(async (req, res) => {
     // The other outposts this conversation could move to (names and whether each is running, nothing
     // of what's in them), and why it can't go now, if it can't.
     if (req.method === "GET" && url.pathname === "/api/conversation/outposts") return send(res, 200, await moveChoices(String(url.searchParams.get("id") ?? ""), { busy: busyToMove }));
-
-    if (req.method === "GET" && url.pathname === "/api/checkpoint") {
-      return send(res, 200, checkpointDiff(String(url.searchParams.get("id") ?? "")));
-    }
 
     // The Files flyout: one folder's contents inside a linked folder (or one of its worktrees), a
     // file to preview, or an image's bytes. link: the linked folder; root: a worktree of it; path:
@@ -757,59 +736,8 @@ const server = http.createServer(async (req, res) => {
       } catch (e: any) { return send(res, e instanceof JiraError && e.fixable ? 400 : 502, { error: e.message }); }
     }
 
-    // Switch your checkout of a linked repository to a branch, or make a new one ({ link, name, create }).
-    if (url.pathname === "/api/repo/branch") {
-      try { return send(res, 200, { ok: true, branch: await switchBranch(String(body.link ?? ""), String(body.name ?? ""), body.create === true), repos: await linkedRepos() }); }
-      catch (e: any) { return send(res, 400, { error: e.message }); }
-    }
-
-    // Whether recent worktrees' pull requests are looked at now and then ({ on }).
-    if (url.pathname === "/api/pr-watch") {
-      setPrWatch(!!body.on);
-      return send(res, 200, { ok: true, prWatch: prWatchOn() });
-    }
     // What the camp may write to Jira ({ on, startStatus, reviewStatus, prStatus, doneStatus }): nothing unless on.
     if (url.pathname === "/api/jira/write") return send(res, 200, saveWriteBack(body));
-
-    if (url.pathname === "/api/repo/commit" || url.pathname === "/api/repo/pr" || url.pathname === "/api/repo/pr/draft" || url.pathname === "/api/repo/remove" || url.pathname === "/api/repo/feedback" || url.pathname === "/api/repo/push") {
-      const w = { link: String(body.link ?? ""), path: String(body.path ?? "") };
-      const expedition = typeof body.expedition === "string" ? body.expedition : undefined;
-      try {
-        // What reviewers and the checks have said on the branch's pull request: for you to read and send on.
-        if (url.pathname === "/api/repo/feedback") { const f = await pullRequestFeedback(w); markSeen(w.path); return send(res, 200, f); }
-        if (url.pathname === "/api/repo/commit") return send(res, 200, { ok: true, commit: await commitWorkspace(w, String(body.message ?? "")) });
-        // New commits, pushed to where the branch already goes (its pull request).
-        if (url.pathname === "/api/repo/push") { const pushed = await pushWorkspace(w); void checkPullRequests().catch(() => {}); return send(res, 200, { ok: true, pushed }); }
-        // A title and description drafted from the record, for you to edit ({ expedition, base }).
-        if (url.pathname === "/api/repo/pr/draft") return send(res, 200, await draftPullRequest(w, { expedition, base: typeof body.base === "string" ? body.base : undefined }));
-        if (url.pathname === "/api/repo/pr") {
-          // { update: true }: the branch has a pull request already; change its title and description.
-          if (body.update === true) {
-            const at = await updatePullRequest(w, String(body.title ?? ""), String(body.body ?? ""));
-            void checkPullRequests().catch(() => {});
-            return send(res, 200, { ok: true, url: at, updated: true });
-          }
-          const at = await openPullRequest(w, String(body.title ?? ""), String(body.body ?? ""));
-          const jira = await writeBack("pr", ticketOf(w, expedition), { url: at });
-          void checkPullRequests().catch(() => {});
-          return send(res, 200, { ok: true, url: at, ...(jira ? { jira } : {}) });
-        }
-        await removeWorkspace(w);
-        return send(res, 200, { ok: true });
-      } catch (e: any) {
-        return send(res, 400, { error: e.message });
-      }
-    }
-
-    // Choose the GitHub account this outpost works as ({ login }, or {} for the other of two). Kept in
-    // this outpost's settings: gh's own active account, and every other outpost, stay as they are.
-    if (url.pathname === "/api/github/switch") {
-      try {
-        return send(res, 200, await switchGithub(typeof body.login === "string" && body.login ? body.login : undefined));
-      } catch (e: any) {
-        return send(res, 400, { error: e.message });
-      }
-    }
 
     if (url.pathname === "/api/term/open") {
       // { folder, sub, title, action, type }: a quick action's new terminal (see openTerminal).
@@ -911,18 +839,6 @@ const server = http.createServer(async (req, res) => {
         const r = await suggestIdeas(p, { replace: body.replace === true });
         return send(res, 200, { ok: true, added: r.added.length, cleared: r.cleared, notes: loadNotes() });
       } catch (e: any) { return send(res, 502, { error: `Ideas couldn't be suggested: ${e.message}` }); }
-    }
-
-    // Put back every file an expedition's file tools changed ({ id }).
-    if (url.pathname === "/api/checkpoint/undo") {
-      const id = String(body.id ?? "");
-      if (runningWork().has(id)) return send(res, 409, { error: `That ${word("expedition")} is still running. Stop it first.` });
-      const r = undoCheckpoint(id);
-      // On record (signals.store.ts), when it's a run there's a record of: you put back what it changed.
-      const undone = allTurns().find((t) => t.expedition === id);
-      if (undone) recordSignal("undone", { restored: r.restored.length, skipped: r.skipped.length }, { expedition: id, thread: undone.thread, agent: undone.agent, project: projectOf(undone.thread).id });
-      emit({ type: "changed", what: "checkpoints" });
-      return send(res, 200, { ok: true, ...r });
     }
 
     // Read your plan's usage figures now (it sends no message, so it uses none of your plan).
@@ -1063,22 +979,6 @@ const server = http.createServer(async (req, res) => {
     }
     // You've read the "While you were away" card.
     if (url.pathname === "/api/night/seen") return send(res, 200, { ok: true, seen: markNightSeen() });
-    // Bring one of your pull requests' feedback to the crew ({ url }): what the pull-request
-    // trigger does by itself, as one click from the brief. Triggers watching that repository are
-    // told it's been dealt with, so the same comments don't start work twice.
-    if (url.pathname === "/api/pulls/address") {
-      noteAsked();
-      const read = await checkPulls();
-      const p = read.pulls.find((x) => x.url === body.url);
-      if (!p) return send(res, 404, { error: read.error ?? `That pull request isn't one the ${word("camp")} knows of any more.` });
-      const item = pullItems([p], false)[0];
-      if (!item) return send(res, 400, { error: "Nothing is waiting on that pull request right now." });
-      const watching = loadTriggers().find((t) => t.kind === "github-pr" && t.link === p.link);
-      const t: Trigger = watching ?? { name: "brief", kind: "github-pr", task: PR_TASK, enabled: true, created: new Date().toISOString(), link: p.link };
-      const unseen = (x: Trigger) => x.kind === "github-pr" && x.link === p.link && !x.seen?.includes(item.id);
-      if (loadTriggers().some(unseen)) saveTriggers(loadTriggers().map((x) => (unseen(x) ? { ...x, seen: [...(x.seen ?? []), item.id] } : x)));
-      return send(res, 200, { ok: true, ...startFromPull(t, item, await briefFor(t, item), "brief") });
-    }
 
     // Triggers ({ action: "add", trigger } | { action: "enable" | "disable" | "delete" | "check", name }).
     if (url.pathname === "/api/triggers") {
