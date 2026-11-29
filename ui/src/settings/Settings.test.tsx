@@ -6,8 +6,8 @@ import type { CampState } from "../types/camp.ts";
 import { Settings } from "./Settings.tsx";
 import { SETTINGS_SECTIONS } from "./sections.ts";
 import { hear } from "../services/bus.service.ts";
-import { Opener, expectTabWraps } from "../components/modalkit.tsx";
-import { camp, posts, show, stubPosts } from "./settingskit.tsx";
+import { Opener, expectTabWraps } from "../components/modal.fixtures.tsx";
+import { camp, posts, show, stubPosts } from "./settings.fixtures.tsx";
 
 beforeEach(stubPosts);
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });

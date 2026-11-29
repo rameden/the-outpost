@@ -3,7 +3,7 @@ import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
 import { afterEach, expect, test, vi } from "vitest";
 import { ask, Confirm, ConfirmHost } from "./Confirm.tsx";
 import { Dialog } from "./Dialog.tsx";
-import { Opener, expectTabWraps } from "./modalkit.tsx";
+import { Opener, expectTabWraps } from "./modal.fixtures.tsx";
 
 afterEach(cleanup);
 

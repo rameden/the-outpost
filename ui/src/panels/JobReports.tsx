@@ -13,7 +13,7 @@ import type { Panel } from "./types.ts";
 
 
 // Unread entries count on the badge in Settings' menu. Marking one as read keeps it here, quieter.
-export function Inbox({ S, refresh }: Panel) {
+export function JobReports({ S, refresh }: Panel) {
   const voice = useContext(VoiceOn);
   if (!S.inbox.length) return <Empty title="Inbox is empty">Reports from scheduled jobs land here, newest first. Runs that find nothing new stay quiet.</Empty>;
   const unread = S.inbox.filter((m) => !m.seen).length;

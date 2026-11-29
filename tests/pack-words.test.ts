@@ -28,7 +28,8 @@ function* files(dir: string): Generator<string> {
   for (const f of readdirSync(dir)) {
     const p = join(dir, f);
     if (statSync(p).isDirectory()) yield* files(p);
-    else if (/\.tsx?$/.test(f) && !/\.test\./.test(f)) yield p;
+    // Tests and what tests share (<name>.fixtures.ts) hold sample data, not words the app says.
+    else if (/\.tsx?$/.test(f) && !/\.(test|fixtures)\./.test(f)) yield p;
   }
 }
 

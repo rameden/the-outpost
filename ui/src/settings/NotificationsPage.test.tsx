@@ -1,7 +1,7 @@
 // Settings → Notifications: the chime that goes with a notification.
 import { cleanup, fireEvent, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { show, stubPosts } from "./settingskit.tsx";
+import { show, stubPosts } from "./settings.fixtures.tsx";
 
 beforeEach(stubPosts);
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });

@@ -3,7 +3,7 @@ import { cleanup, fireEvent, render, screen, within } from "@testing-library/rea
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { CampState } from "../types/camp.ts";
 import { Settings } from "./Settings.tsx";
-import { camp, stubPosts } from "./settingskit.tsx";
+import { camp, stubPosts } from "./settings.fixtures.tsx";
 
 beforeEach(stubPosts);
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });

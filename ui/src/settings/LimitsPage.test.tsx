@@ -2,7 +2,7 @@
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { Settings } from "./Settings.tsx";
-import { camp, posts, stubPosts } from "./settingskit.tsx";
+import { camp, posts, stubPosts } from "./settings.fixtures.tsx";
 
 beforeEach(stubPosts);
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });

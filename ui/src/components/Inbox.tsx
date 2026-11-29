@@ -21,7 +21,7 @@ import { useFeed, type FeedStore } from "../feed/store.ts";
 import { leadName, when } from "../utils/format.ts";
 import { ACT, briefAct, briefLineFor, briefOnly, inboxLabel, type InboxCount } from "../utils/inbox.ts";
 import type { Need } from "../utils/needs.ts";
-import { Inbox as Reports } from "../panels/JobReports.tsx";
+import { JobReports as Reports } from "../panels/JobReports.tsx";
 import { Skills } from "../panels/Skills.tsx";
 import { useHome } from "../hooks/useHome.ts";
 import { ProposalCard } from "../settings/ProposalCard.tsx";

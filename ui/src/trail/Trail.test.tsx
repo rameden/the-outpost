@@ -2,7 +2,7 @@
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { api } from "../services/api.service.ts";
-import { Opener, expectTabWraps } from "../components/modalkit.tsx";
+import { Opener, expectTabWraps } from "../components/modal.fixtures.tsx";
 import { createFeedStore, type FeedStore } from "../feed/store.ts";
 import type { CampEvent, CampState } from "../types/camp.ts";
 import { layoutOf, STEP_H, STEP_W, waitsOf } from "./layout.ts";

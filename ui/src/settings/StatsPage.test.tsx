@@ -2,7 +2,7 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
 import { StatsPage, shownWeek } from "./StatsPage.tsx";
-import { S, camp, page, week } from "./drivekit.ts";
+import { S, camp, page, week } from "./drive.fixtures.ts";
 
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 

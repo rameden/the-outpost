@@ -4,7 +4,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { Proposal } from "../types/camp.ts";
 import { ProposalCard } from "./ProposalCard.tsx";
 import { MemoryLines } from "./MemoryLines.tsx";
-import { keep, state, tidy } from "./memorykit.ts";
+import { keep, state, tidy } from "./memory.fixtures.ts";
 
 const posts: { path: string; body: any }[] = [];
 let answer: (path: string) => Response = () => new Response(JSON.stringify({ ok: true }));

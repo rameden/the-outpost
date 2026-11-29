@@ -4,7 +4,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { CampState } from "../types/camp.ts";
 import { Settings } from "./Settings.tsx";
 import { ConfirmHost } from "../components/Confirm.tsx";
-import { camp, posts, show, stubPosts } from "./settingskit.tsx";
+import { camp, posts, show, stubPosts } from "./settings.fixtures.tsx";
 
 beforeEach(stubPosts);
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
