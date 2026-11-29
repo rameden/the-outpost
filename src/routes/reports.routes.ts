@@ -10,7 +10,8 @@ import { weekReport } from "../services/reports/weekly.service.js";
 import { isRunning } from "../services/run/queue.service.js";
 import { waitingOnYou } from "../services/jobs/ticks.service.js";
 import { homePage } from "../services/reports/home.service.js";
-import { send } from "../utils/http.js";
+import { refuse, send } from "../utils/http.js";
+import { optionalText, sent, text } from "../utils/body.js";
 import { get, post, type Route } from "./router.js";
 
 export const reportsRoutes: Route[] = [
@@ -20,7 +21,8 @@ export const reportsRoutes: Route[] = [
 
   get("/api/brief", ({ res, url }) => {
     const b = readBrief(String(url.searchParams.get("day") ?? ""));
-    return b ? send(res, 200, b) : send(res, 404, { error: "There's no brief for that day." });
+    if (!b) throw refuse(404, "There's no brief for that day.");
+    return send(res, 200, b);
   }),
 
   // How the crew did on a ticket that's done (?key=): nothing until it's been debriefed (debrief.ts).
@@ -31,7 +33,7 @@ export const reportsRoutes: Route[] = [
 
   // Make an eval case out of a real run ({ expedition, expect? }): what it was asked, the files
   // as it found them and what you say should have happened, under camp/evals/ (promote.service.ts).
-  post("/api/evals/promote", async ({ res, body }) => {
+  post("/api/evals/promote", { expedition: sent, expect: sent }, async ({ res, body }) => {
     if (typeof body.expedition !== "string" || !body.expedition.trim()) return send(res, 400, { ok: false, error: "Which run? Send its id as { expedition }." });
     if (body.expect !== undefined && typeof body.expect !== "string") return send(res, 400, { ok: false, error: "What should have happened ({ expect }) has to be text." });
     try { return send(res, 200, { ok: true, ...(await promoteRun(body.expedition.trim(), { expect: body.expect })) }); }
@@ -41,31 +43,22 @@ export const reportsRoutes: Route[] = [
   // The weekly review, written fresh ({ arg: "" | "last" }): the seven days up to now, or last
   // week Monday to Sunday (weekly.service.ts). It's counted from what's on file and asks no model, so
   // it doesn't wait for anything that's running.
-  post("/api/week", ({ res, body }) => {
-    try { return send(res, 200, { ok: true, ...weekReport(typeof body?.arg === "string" ? body.arg : "") }); }
-    catch (e: any) { logError("route:/api/week", e); return send(res, 400, { error: String(e?.message ?? e) }); }
+  post("/api/week", { arg: optionalText }, ({ res, body }) => {
+    try { return send(res, 200, { ok: true, ...weekReport(body.arg ?? "") }); }
+    catch (e: any) { logError("route:/api/week", e); throw refuse(400, String(e?.message ?? e)); }
   }),
 
   // Write today's brief now (it replaces this morning's; nothing is announced).
   post("/api/brief", async ({ res }) => send(res, 200, await writeBrief({ running: isRunning, waiting: waitingOnYou() }))),
 
   // Hold a project's retro for a week now ({ id, week? }).
-  post("/api/retro", async ({ res, body }) => {
-    try { return send(res, 200, await runRetro(String(body.id ?? ""), typeof body.week === "string" ? body.week : undefined)); }
-    catch (e: any) { return send(res, 400, { error: e.message }); }
-  }),
+  post("/api/retro", { id: text, week: optionalText }, async ({ res, body }) => send(res, 200, await runRetro(body.id, body.week)), { fails: 400 }),
 
   // Debrief a ticket now ({ key }): again, if it has been already.
-  post("/api/debrief", async ({ res, body }) => {
-    try { return send(res, 200, { debrief: await runDebrief(String(body.key ?? "").trim().toUpperCase()) }); }
-    catch (e: any) { return send(res, 400, { error: e.message }); }
-  }),
+  post("/api/debrief", { key: text }, async ({ res, body }) => send(res, 200, { debrief: await runDebrief(body.key.trim().toUpperCase()) }), { fails: 400 }),
 
   // The night shift, now (nightshift.service.ts): it drafts and reports, and changes nothing itself.
-  post("/api/night", async ({ res }) => {
-    try { return send(res, 200, { ok: true, night: await runNight(), ...nightPage() }); }
-    catch (e: any) { return send(res, 400, { error: e.message }); }
-  }),
+  post("/api/night", async ({ res }) => send(res, 200, { ok: true, night: await runNight(), ...nightPage() }), { fails: 400 }),
 
   // You've read the "While you were away" card.
   post("/api/night/seen", ({ res }) => send(res, 200, { ok: true, seen: markNightSeen() })),

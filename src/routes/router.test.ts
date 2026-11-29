@@ -1,0 +1,117 @@
+// The route table's listener: a POST's body read into the fields its route names, and the one
+// place a handler's errors are answered. A table of this test's own, on a port of its own.
+import { after, test } from "node:test";
+import assert from "node:assert/strict";
+import http from "node:http";
+import { createServer } from "node:net";
+import { enterSandbox } from "../../tests/helpers/sandbox.ts";
+
+enterSandbox("router");
+const port = await new Promise<number>((ok) => {
+  const s = createServer();
+  s.listen(0, "127.0.0.1", () => { const { port } = s.address() as { port: number }; s.close(() => ok(port)); });
+});
+process.env.CAMP_PORT = String(port);
+
+const { get, post, guard, listener, router } = await import("./router.ts");
+const { TOKEN } = await import("../services/outposts/key.service.ts");
+const { recentErrors } = await import("../stores/errlog.store.ts");
+const { fixableOr, refuse, send } = await import("../utils/http.ts");
+const { flag, sent, text, whole } = await import("../utils/body.ts");
+const { fixable } = await import("../utils/errors.ts");
+
+const boom = () => { throw new Error("It broke."); };
+const server = http.createServer(listener([
+  post("/echo", { id: text, on: flag, member: sent }, ({ res, body }) => send(res, 200, body)),
+  post("/whole", whole, ({ res, body }) => send(res, 200, body)),
+  post("/none", ({ res, body }) => send(res, 200, { body: body === undefined ? "nothing" : body })),
+  post("/refuses", { id: text }, ({ body }) => { throw refuse(404, `No such thing as ${body.id}.`); }),
+  post("/refuses-502", () => { throw refuse(502, "They didn't answer."); }),
+  post("/fault", boom),
+  post("/own-status", () => { throw Object.assign(new Error("Gone."), { status: 410 }); }),
+  post("/fails-400", boom, { fails: 400 }),
+  post("/fails-rule", { fix: flag }, ({ body }) => { throw body.fix ? fixable("Put it right.") : new Error("Not yours to fix."); }, { fails: fixableOr(502) }),
+  post("/fails-refuses", () => { throw refuse(409, "Not now."); }, { fails: 400 }),
+  post("/fails-own-status", () => { throw Object.assign(new Error("Upstream said 404."), { status: 404 }); }, { fails: 502 }),
+  get("/read", boom, { fails: 400 }),
+  get("/read/refuses", () => { throw refuse(404, "Not found"); }),
+  post("/group/", () => { throw refuse(404, "Not found"); }, { match: "prefix" }),
+  post("/group/one", { id: text }, ({ res, body }) => send(res, 200, { one: body.id })),
+]));
+await new Promise<void>((ok) => server.listen(port, "127.0.0.1", ok));
+after(() => { server.close(); server.closeAllConnections(); });
+
+async function ask(method: "GET" | "POST", path: string, body?: unknown): Promise<[number, any]> {
+  const r = await fetch(`http://127.0.0.1:${port}${path}`, {
+    method, headers: { "x-camp-token": TOKEN, ...(method === "POST" ? { "content-type": "application/json" } : {}) },
+    ...(method === "POST" ? { body: typeof body === "string" ? body : JSON.stringify(body ?? {}) } : {}),
+  });
+  return [r.status, await r.json()];
+}
+const onFile = () => recentErrors(200).filter((e) => e.source.startsWith("route:")).map((e) => e.source);
+
+test("a handler is given the fields its route names, read the way it says", async () => {
+  assert.deepEqual(await ask("POST", "/echo", { id: 7, on: "yes", member: { name: "x" }, extra: 1 }), [200, { id: "7", on: true, member: { name: "x" } }]);
+  assert.deepEqual(await ask("POST", "/echo", {}), [200, { id: "", on: false }]);
+  assert.deepEqual(await ask("POST", "/whole", { a: 1, b: [2] }), [200, { a: 1, b: [2] }]);
+});
+
+test("a body that isn't a JSON object is a 400 where the route reads fields, and nothing to a route that reads none", async () => {
+  for (const raw of ["null", "5", "\"text\"", "[]"]) {
+    assert.deepEqual(await ask("POST", "/echo", raw), [400, { error: "The request has to be a JSON object." }], raw);
+    assert.deepEqual(await ask("POST", "/whole", raw), [400, { error: "The request has to be a JSON object." }], raw);
+    assert.deepEqual(await ask("POST", "/none", raw), [200, { body: "nothing" }], raw);
+  }
+  assert.deepEqual(await ask("POST", "/echo", "{not json"), [400, { error: "The request wasn't valid JSON." }]);
+  // Told so before it's told there's no such route, as it always was.
+  assert.deepEqual(await ask("POST", "/nowhere", "{not json"), [400, { error: "The request wasn't valid JSON." }]);
+  assert.deepEqual(await ask("POST", "/nowhere", "null"), [404, { error: "Not found" }]);
+});
+
+test("a refusal is answered with its status and its sentence, and isn't put on file", async () => {
+  assert.deepEqual(await ask("POST", "/refuses", { id: "x" }), [404, { error: "No such thing as x." }]);
+  assert.deepEqual(await ask("POST", "/refuses-502"), [502, { error: "They didn't answer." }]);
+  assert.deepEqual(await ask("GET", "/read/refuses"), [404, { error: "Not found" }]);
+  assert.deepEqual(onFile(), []);
+});
+
+test("what a handler throws is answered by its route's rule, and isn't put on file", async () => {
+  assert.deepEqual(await ask("POST", "/fails-400"), [400, { error: "It broke." }]);
+  assert.deepEqual(await ask("GET", "/read"), [400, { error: "It broke." }]);
+  assert.deepEqual(await ask("POST", "/fails-rule", { fix: true }), [400, { error: "Put it right." }]);
+  assert.deepEqual(await ask("POST", "/fails-rule", { fix: false }), [502, { error: "Not yours to fix." }]);
+  // A refusal keeps its own status under a rule; a status some other error happens to carry doesn't.
+  assert.deepEqual(await ask("POST", "/fails-refuses"), [409, { error: "Not now." }]);
+  assert.deepEqual(await ask("POST", "/fails-own-status"), [502, { error: "Upstream said 404." }]);
+  // The body is checked before the handler, so the rule has no say in it.
+  assert.deepEqual(await ask("POST", "/fails-rule", "null"), [400, { error: "The request has to be a JSON object." }]);
+  assert.deepEqual(onFile(), []);
+});
+
+test("with no rule, what a handler throws is a 500 put on file, or the status the error carries", async () => {
+  assert.deepEqual(await ask("POST", "/own-status"), [410, { error: "Gone." }]);
+  assert.deepEqual(onFile(), []);
+  assert.deepEqual(await ask("POST", "/fault"), [500, { error: "It broke." }]);
+  assert.deepEqual(onFile(), ["route:/fault"]);
+});
+
+test("an exact route under a wider one has its own handler and fields; the wider one answers the rest", async () => {
+  assert.deepEqual(await ask("POST", "/group/one", { id: "a" }), [200, { one: "a" }]);
+  assert.deepEqual(await ask("POST", "/group/two", { id: "a" }), [404, { error: "Not found" }]);
+});
+
+test("a table that asks different things of the same address is refused as it's read", () => {
+  const h = () => {};
+  assert.throws(() => router([post("/a/", h, { match: "prefix" }), post("/a/b", h, { public: true })]), /would answer the same address differently/);
+  assert.throws(() => router([post("/a/", h, { match: "prefix", localOnly: true }), post("/a/b", h)]), /would answer the same address differently/);
+  assert.throws(() => router([guard("/a/", { match: "prefix" }), post("/a/b", h)]), /would answer the same address differently/);
+  assert.doesNotThrow(() => router([guard("/a/", { match: "prefix" }), post("/a/b", h, { localOnly: true })]));
+  assert.doesNotThrow(() => router([post("/a/", h, { match: "prefix" }), post("/a/b", () => {})]));
+  assert.throws(() => router([post("/a", h), post("/a", h)]), /answered twice/);
+});
+
+test("only a POST behind the key that has its body read may name its fields", () => {
+  const h = () => {};
+  assert.throws(() => router([post("/a", { id: text }, h, { raw: true })]), /names its body's fields/);
+  assert.throws(() => router([post("/a", { id: text }, h, { public: true })]), /names its body's fields/);
+});

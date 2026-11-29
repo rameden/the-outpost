@@ -5,15 +5,16 @@ import { attachTicket } from "../services/run/attachments.service.js";
 import { CALLBACK_PATH as GCAL_CALLBACK, CalendarError, finishCalendarLink, pickWeekCalendars, redirectFor, startCalendarLink, unlinkCalendar, weekCalendarChoices, weekEvents } from "../services/integrations/gcal.service.js";
 import { connectJira, disconnectJira, findIssues, JIRA_NOTE, JiraError, pulledTickets, readIssue, saveJiraFilter, ticketDetail, saveWriteBack } from "../services/integrations/jira.service.js";
 import { SlackSetupError, saveSlack } from "../services/integrations/slack.service.js";
-import { send } from "../utils/http.js";
+import { refuse, send } from "../utils/http.js";
+import { sent, text, whole } from "../utils/body.js";
 import { PORT, fromHere } from "../services/outposts/here.service.js";
-import { get, post, type Handler, type Route } from "./router.js";
+import { get, post, type Route } from "./router.js";
 
-// The Jira page: the tickets your filter pulls in (?jql= tries another filter without keeping it), and one ticket in full (?key=).
-const jiraTickets: Handler = async ({ res, url }) => {
-  try { return send(res, 200, url.pathname === "/api/jira/ticket" ? await ticketDetail(url.searchParams.get("key") ?? "") : await pulledTickets(url.searchParams.get("jql") ?? undefined)); }
-  catch (e: any) { return send(res, e instanceof JiraError && e.fixable ? 400 : 502, { error: e.message }); }
-};
+// What Jira, Google Calendar and Slack's services throw: something you can put right is a 400,
+// anything else is the other side's fault (502); Slack's set-up says its own status.
+const jiraFault = (e: unknown) => (e instanceof JiraError && e.fixable ? 400 : 502);
+const calendarFault = (e: unknown) => (e instanceof CalendarError && e.fixable ? 400 : 502);
+const slackFault = (e: unknown) => (e instanceof SlackSetupError ? e.status : 500);
 
 export const connectorsRoutes: Route[] = [
   // Google sends the browser back here after you allow Google Calendar (gcal.service.ts). It can't carry
@@ -29,71 +30,47 @@ export const connectorsRoutes: Route[] = [
   }, { public: true }),
 
   // Your Google Calendar's week, for Home (?from= the week's first day, as the page counts it).
-  get("/api/gcal/week", async ({ res, url }) => {
-    try { return send(res, 200, await weekEvents({ from: url.searchParams.get("from") ?? undefined })); }
-    catch (e: any) { return send(res, e instanceof CalendarError && e.fixable ? 400 : 502, { error: e.message }); }
-  }),
+  get("/api/gcal/week", async ({ res, url }) => send(res, 200, await weekEvents({ from: url.searchParams.get("from") ?? undefined })), { fails: calendarFault }),
 
   // Which calendars the week shows, and the others you could tick (names only, never a token).
-  get("/api/gcal/calendars", async ({ res }) => {
-    try { return send(res, 200, await weekCalendarChoices()); }
-    catch (e: any) { return send(res, e instanceof CalendarError && e.fixable ? 400 : 502, { error: e.message }); }
-  }),
+  get("/api/gcal/calendars", async ({ res }) => send(res, 200, await weekCalendarChoices()), { fails: calendarFault }),
 
   // Jira tickets for the attach menu: the ones you looked at last, or a search (?q=).
-  get("/api/jira/issues", async ({ res, url }) => {
-    try { return send(res, 200, { issues: await findIssues(url.searchParams.get("q") ?? "") }); }
-    catch (e: any) { return send(res, e instanceof JiraError && e.fixable ? 400 : 502, { error: e.message }); }
-  }),
+  get("/api/jira/issues", async ({ res, url }) => send(res, 200, { issues: await findIssues(url.searchParams.get("q") ?? "") }), { fails: jiraFault }),
 
-  get("/api/jira/tickets", jiraTickets),
-  get("/api/jira/ticket", jiraTickets),
+  // The Jira page: the tickets your filter pulls in (?jql= tries another filter without keeping it), and one ticket in full (?key=).
+  get("/api/jira/tickets", async ({ res, url }) => send(res, 200, await pulledTickets(url.searchParams.get("jql") ?? undefined)), { fails: jiraFault }),
+  get("/api/jira/ticket", async ({ res, url }) => send(res, 200, await ticketDetail(url.searchParams.get("key") ?? "")), { fails: jiraFault }),
 
   // Your own git actions on an expedition's worktree. Nothing here is ever triggered by an agent.
   // Your Jira account: link it ({ siteUrl, email, apiToken }: checked with Jira first), or unlink it ({ disconnect: true }).
-  post("/api/jira", async ({ res, body }) => {
-    try { return send(res, 200, body.disconnect ? disconnectJira() : await connectJira(body)); }
-    catch (e: any) { return send(res, e instanceof JiraError && e.fixable ? 400 : 502, { error: e.message }); }
-  }),
+  post("/api/jira", whole, async ({ res, body }) => send(res, 200, body.disconnect ? disconnectJira() : await connectJira(body)), { fails: jiraFault }),
 
   // Slack (slack.service.ts): { appToken?, botToken?, users?, channel?, project?, on? }, or { disconnect: true }.
   // Turning it on, a new token or someone new on the list: only from this machine.
-  post("/api/slack", ({ req, res, body }) => {
-    try { return send(res, 200, saveSlack(body, { here: fromHere(req) })); }
-    catch (e: any) { return send(res, e instanceof SlackSetupError ? e.status : 500, { error: e.message }); }
-  }),
+  post("/api/slack", whole, ({ req, res, body }) => send(res, 200, saveSlack(body, { here: fromHere(req) })), { fails: slackFault }),
 
   // Your Google Calendar: start linking it ({ clientId, clientSecret, write, origin }: gives back
   // Google's sign-in address, which comes back to GET /oauth/google), or unlink it ({ disconnect: true }).
-  post("/api/gcal", async ({ req, res, body }) => {
-    try {
-      if (body.disconnect) return send(res, 200, await unlinkCalendar());
-      if (!fromHere(req)) return send(res, 400, { error: `Google sends you back to the ${word("camp")}'s own machine after you sign in, so link Google Calendar from a browser there.` });
-      return send(res, 200, startCalendarLink(body, redirectFor(body.origin, PORT)));
-    } catch (e: any) { return send(res, e instanceof CalendarError && e.fixable ? 400 : 502, { error: e.message }); }
-  }),
+  post("/api/gcal", whole, async ({ req, res, body }) => {
+    if (body.disconnect) return send(res, 200, await unlinkCalendar());
+    if (!fromHere(req)) throw refuse(400, `Google sends you back to the ${word("camp")}'s own machine after you sign in, so link Google Calendar from a browser there.`);
+    return send(res, 200, startCalendarLink(body, redirectFor(body.origin, PORT)));
+  }, { fails: calendarFault }),
 
   // Pick the calendars Home's week shows ({ ids }, or { ids: null } to follow Google Calendar's ticks again).
-  post("/api/gcal/calendars", async ({ res, body }) => {
-    try { return send(res, 200, await pickWeekCalendars(body.ids)); }
-    catch (e: any) { return send(res, e instanceof CalendarError && e.fixable ? 400 : 502, { error: e.message }); }
-  }),
+  post("/api/gcal/calendars", { ids: sent }, async ({ res, body }) => send(res, 200, await pickWeekCalendars(body.ids)), { fails: calendarFault }),
 
   // Which tickets are pulled in ({ jql }; empty goes back to "assigned to me, not done"). Jira runs it first: a filter it rejects isn't kept.
-  post("/api/jira/filter", async ({ res, body }) => {
-    try { return send(res, 200, await saveJiraFilter(body.jql)); }
-    catch (e: any) { return send(res, e instanceof JiraError && e.fixable ? 400 : 502, { error: e.message }); }
-  }),
+  post("/api/jira/filter", { jql: sent }, async ({ res, body }) => send(res, 200, await saveJiraFilter(body.jql)), { fails: jiraFault }),
 
   // Attach a ticket to the message being written ({ key, batch? }): saved as a file in this
   // message's uploads, so it's read like any other attachment and stays as it was when attached.
-  post("/api/jira/attach", async ({ res, body }) => {
-    try {
-      const t = await readIssue(String(body.key ?? ""));
-      return send(res, 200, { ...attachTicket(t.key, `${JIRA_NOTE}\n\n${t.text}\n`, body.batch), summary: t.summary, url: t.url });
-    } catch (e: any) { return send(res, e instanceof JiraError && e.fixable ? 400 : 502, { error: e.message }); }
-  }),
+  post("/api/jira/attach", { key: text, batch: sent }, async ({ res, body }) => {
+    const t = await readIssue(body.key);
+    return send(res, 200, { ...attachTicket(t.key, `${JIRA_NOTE}\n\n${t.text}\n`, body.batch), summary: t.summary, url: t.url });
+  }, { fails: jiraFault }),
 
   // What the camp may write to Jira ({ on, startStatus, reviewStatus, prStatus, doneStatus }): nothing unless on.
-  post("/api/jira/write", ({ res, body }) => send(res, 200, saveWriteBack(body))),
+  post("/api/jira/write", whole, ({ res, body }) => send(res, 200, saveWriteBack(body))),
 ];

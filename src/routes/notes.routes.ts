@@ -7,7 +7,8 @@ import { noteName, parseTicket, ticketRequest } from "../services/projects/ticke
 import { passIdea } from "../services/projects/ideas.service.js";
 import { renameConversation, fileConversation, getProject } from "../services/projects/conversations.service.js";
 import { enqueue, queuedWork } from "../services/run/queue.service.js";
-import { send } from "../utils/http.js";
+import { fixableOr, refuse, send } from "../utils/http.js";
+import { sent, text, whole } from "../utils/body.js";
 import { get, post, type Route } from "./router.js";
 
 export const notesRoutes: Route[] = [
@@ -16,29 +17,28 @@ export const notesRoutes: Route[] = [
 
   // Keep a note ({ action: "save", id, title, text, from? }: new, or a change to one that's there), delete one ({ action: "remove", id }),
   // or say a suggestion of the camp's is yours to keep ({ action: "keep", id }).
-  post("/api/notes", ({ res, body }) => {
-    try {
-      if (body.action === "save") return send(res, 200, { ok: true, note: saveNote(body) });
-      if (body.action === "remove") {
-        // A suggestion you never kept: its title is remembered, so it isn't suggested again (ideas.service.ts).
-        const going = loadNotes().find((n) => n.id === String(body.id ?? ""));
-        if (going) passIdea(going);
-        return send(res, 200, { ok: removeNote(String(body.id ?? "")) });
-      }
-      if (body.action === "keep") {
-        const note = patchNote(String(body.id ?? ""), (n) => (n.idea ? { ...n, idea: { ...n.idea, kept: true } } : n));
-        return send(res, note ? 200 : 404, note ? { ok: true, note } : { error: "That note isn't there any more." });
-      }
-      return send(res, 400, { error: "Unknown action" });
-    } catch (e: any) { return send(res, e.fixable ? 400 : 500, { error: e.message }); }
-  }),
+  post("/api/notes", whole, ({ res, body }) => {
+    if (body.action === "save") return send(res, 200, { ok: true, note: saveNote(body) });
+    if (body.action === "remove") {
+      // A suggestion you never kept: its title is remembered, so it isn't suggested again (ideas.service.ts).
+      const going = loadNotes().find((n) => n.id === String(body.id ?? ""));
+      if (going) passIdea(going);
+      return send(res, 200, { ok: removeNote(String(body.id ?? "")) });
+    }
+    if (body.action === "keep") {
+      const note = patchNote(String(body.id ?? ""), (n) => (n.idea ? { ...n, idea: { ...n.idea, kept: true } } : n));
+      if (!note) throw refuse(404, "That note isn't there any more.");
+      return send(res, 200, { ok: true, note });
+    }
+    throw refuse(400, "Unknown action");
+  }, { fails: fixableOr(500) }),
 
   // Write a note up as a ticket ({ id, project? }): the Scout reads the project's code and writes
   // it, as a conversation you can open, and the ticket is kept on the note (ticket.service.ts).
-  post("/api/notes/ticket", async ({ res, body }) => {
-    const note = loadNotes().find((n) => n.id === String(body.id ?? ""));
-    if (!note) return send(res, 404, { error: "That note isn't there any more." });
-    if (!note.title.trim() && !note.text.trim()) return send(res, 400, { error: "Write something in the note first: there's nothing to write up." });
+  post("/api/notes/ticket", { id: text, project: sent }, async ({ res, body }) => {
+    const note = loadNotes().find((n) => n.id === body.id);
+    if (!note) throw refuse(404, "That note isn't there any more.");
+    if (!note.title.trim() && !note.text.trim()) throw refuse(400, "Write something in the note first: there's nothing to write up.");
     const found = getProject(String(body.project ?? note.idea?.project ?? ""));
     const p = found && found.id !== "general" ? found : undefined;
     const name = noteName(note);

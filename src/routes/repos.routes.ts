@@ -15,38 +15,14 @@ import { recordSignal } from "../stores/signals.store.js";
 import { writeBack } from "../services/integrations/jira.service.js";
 import { runningWork } from "../services/run/queue.service.js";
 import { startFromPull } from "../services/jobs/trigger-work.service.js";
-import { send } from "../utils/http.js";
-import { get, post, type Handler, type Route } from "./router.js";
+import { refuse, send } from "../utils/http.js";
+import { flag, isTrue, optionalText, sent, text } from "../utils/body.js";
+import { get, post, type Route } from "./router.js";
 
-const repoCommit: Handler = async ({ res, url, body }) => {
-  const w = { link: String(body.link ?? ""), path: String(body.path ?? "") };
-  const expedition = typeof body.expedition === "string" ? body.expedition : undefined;
-  try {
-    // What reviewers and the checks have said on the branch's pull request: for you to read and send on.
-    if (url.pathname === "/api/repo/feedback") { const f = await pullRequestFeedback(w); markSeen(w.path); return send(res, 200, f); }
-    if (url.pathname === "/api/repo/commit") return send(res, 200, { ok: true, commit: await commitWorkspace(w, String(body.message ?? "")) });
-    // New commits, pushed to where the branch already goes (its pull request).
-    if (url.pathname === "/api/repo/push") { const pushed = await pushWorkspace(w); void checkPullRequests().catch(() => {}); return send(res, 200, { ok: true, pushed }); }
-    // A title and description drafted from the record, for you to edit ({ expedition, base }).
-    if (url.pathname === "/api/repo/pr/draft") return send(res, 200, await draftPullRequest(w, { expedition, base: typeof body.base === "string" ? body.base : undefined }));
-    if (url.pathname === "/api/repo/pr") {
-      // { update: true }: the branch has a pull request already; change its title and description.
-      if (body.update === true) {
-        const at = await updatePullRequest(w, String(body.title ?? ""), String(body.body ?? ""));
-        void checkPullRequests().catch(() => {});
-        return send(res, 200, { ok: true, url: at, updated: true });
-      }
-      const at = await openPullRequest(w, String(body.title ?? ""), String(body.body ?? ""));
-      const jira = await writeBack("pr", ticketOf(w, expedition), { url: at });
-      void checkPullRequests().catch(() => {});
-      return send(res, 200, { ok: true, url: at, ...(jira ? { jira } : {}) });
-    }
-    await removeWorkspace(w);
-    return send(res, 200, { ok: true });
-  } catch (e: any) {
-    return send(res, 400, { error: e.message });
-  }
-};
+// A work folder, as the page names it ({ link, path }): each route below that works in one reads these two.
+const AT = { link: text, path: text };
+const at = (body: { link: string; path: string }) => ({ link: body.link, path: body.path });
+const after = () => void checkPullRequests().catch(() => {}); // a push or a pull request changes what the pull requests say
 
 export const reposRoutes: Route[] = [
   // Linked folders that are git repositories, with their worktrees (for the "work in" picker).
@@ -69,38 +45,43 @@ export const reposRoutes: Route[] = [
   }),
 
   // Switch your checkout of a linked repository to a branch, or make a new one ({ link, name, create }).
-  post("/api/repo/branch", async ({ res, body }) => {
-    try { return send(res, 200, { ok: true, branch: await switchBranch(String(body.link ?? ""), String(body.name ?? ""), body.create === true), repos: await linkedRepos() }); }
-    catch (e: any) { return send(res, 400, { error: e.message }); }
-  }),
+  post("/api/repo/branch", { link: text, name: text, create: isTrue }, async ({ res, body }) => send(res, 200, { ok: true, branch: await switchBranch(body.link, body.name, body.create), repos: await linkedRepos() }), { fails: 400 }),
 
   // Whether recent worktrees' pull requests are looked at now and then ({ on }).
-  post("/api/pr-watch", ({ res, body }) => {
-    setPrWatch(!!body.on);
+  post("/api/pr-watch", { on: flag }, ({ res, body }) => {
+    setPrWatch(body.on);
     return send(res, 200, { ok: true, prWatch: prWatchOn() });
   }),
 
-  post("/api/repo/commit", repoCommit),
-  post("/api/repo/pr", repoCommit),
-  post("/api/repo/pr/draft", repoCommit),
-  post("/api/repo/remove", repoCommit),
-  post("/api/repo/feedback", repoCommit),
-  post("/api/repo/push", repoCommit),
+  post("/api/repo/commit", { ...AT, message: text }, async ({ res, body }) => send(res, 200, { ok: true, commit: await commitWorkspace(at(body), body.message) }), { fails: 400 }),
+  post("/api/repo/pr", { ...AT, expedition: optionalText, update: isTrue, title: text, body: text }, async ({ res, body }) => {
+    // { update: true }: the branch has a pull request already; change its title and description.
+    if (body.update) {
+      const url = await updatePullRequest(at(body), body.title, body.body);
+      after();
+      return send(res, 200, { ok: true, url, updated: true });
+    }
+    const url = await openPullRequest(at(body), body.title, body.body);
+    const jira = await writeBack("pr", ticketOf(at(body), body.expedition), { url });
+    after();
+    return send(res, 200, { ok: true, url, ...(jira ? { jira } : {}) });
+  }, { fails: 400 }),
+  // A title and description drafted from the record, for you to edit ({ expedition, base }).
+  post("/api/repo/pr/draft", { ...AT, expedition: optionalText, base: optionalText }, async ({ res, body }) => send(res, 200, await draftPullRequest(at(body), { expedition: body.expedition, base: body.base })), { fails: 400 }),
+  post("/api/repo/remove", AT, async ({ res, body }) => { await removeWorkspace(at(body)); return send(res, 200, { ok: true }); }, { fails: 400 }),
+  // What reviewers and the checks have said on the branch's pull request: for you to read and send on.
+  post("/api/repo/feedback", AT, async ({ res, body }) => { const f = await pullRequestFeedback(at(body)); markSeen(body.path); return send(res, 200, f); }, { fails: 400 }),
+  // New commits, pushed to where the branch already goes (its pull request).
+  post("/api/repo/push", AT, async ({ res, body }) => { const pushed = await pushWorkspace(at(body)); after(); return send(res, 200, { ok: true, pushed }); }, { fails: 400 }),
 
   // Choose the GitHub account this outpost works as ({ login }, or {} for the other of two). Kept in
   // this outpost's settings: gh's own active account, and every other outpost, stay as they are.
-  post("/api/github/switch", async ({ res, body }) => {
-    try {
-      return send(res, 200, await switchGithub(typeof body.login === "string" && body.login ? body.login : undefined));
-    } catch (e: any) {
-      return send(res, 400, { error: e.message });
-    }
-  }),
+  post("/api/github/switch", { login: optionalText }, async ({ res, body }) => send(res, 200, await switchGithub(body.login || undefined)), { fails: 400 }),
 
   // Put back every file an expedition's file tools changed ({ id }).
-  post("/api/checkpoint/undo", ({ res, body }) => {
-    const id = String(body.id ?? "");
-    if (runningWork().has(id)) return send(res, 409, { error: `That ${word("expedition")} is still running. Stop it first.` });
+  post("/api/checkpoint/undo", { id: text }, ({ res, body }) => {
+    const id = body.id;
+    if (runningWork().has(id)) throw refuse(409, `That ${word("expedition")} is still running. Stop it first.`);
     const r = undoCheckpoint(id);
     // On record (signals.store.ts), when it's a run there's a record of: you put back what it changed.
     const undone = allTurns().find((t) => t.expedition === id);
@@ -112,13 +93,13 @@ export const reposRoutes: Route[] = [
   // Bring one of your pull requests' feedback to the crew ({ url }): what the pull-request
   // trigger does by itself, as one click from the brief. Triggers watching that repository are
   // told it's been dealt with, so the same comments don't start work twice.
-  post("/api/pulls/address", async ({ res, body }) => {
+  post("/api/pulls/address", { url: sent }, async ({ res, body }) => {
     noteAsked();
     const read = await checkPulls();
     const p = read.pulls.find((x) => x.url === body.url);
-    if (!p) return send(res, 404, { error: read.error ?? `That pull request isn't one the ${word("camp")} knows of any more.` });
+    if (!p) throw refuse(404, read.error ?? `That pull request isn't one the ${word("camp")} knows of any more.`);
     const item = pullItems([p], false)[0];
-    if (!item) return send(res, 400, { error: "Nothing is waiting on that pull request right now." });
+    if (!item) throw refuse(400, "Nothing is waiting on that pull request right now.");
     const watching = loadTriggers().find((t) => t.kind === "github-pr" && t.link === p.link);
     const t: Trigger = watching ?? { name: "brief", kind: "github-pr", task: PR_TASK, enabled: true, created: new Date().toISOString(), link: p.link };
     const unseen = (x: Trigger) => x.kind === "github-pr" && x.link === p.link && !x.seen?.includes(item.id);

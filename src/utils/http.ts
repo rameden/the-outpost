@@ -15,10 +15,21 @@ export function send(res: http.ServerResponse, status: number, body: unknown, ty
   res.end(type === "application/json" ? JSON.stringify(body) : String(body));
 }
 
+// What a handler throws to turn a request down: the status and the sentence to answer with. The
+// listener (src/routes/router.ts) answers it as { error: message }; it isn't a fault, so it isn't put on file.
+export class Refusal extends Error {
+  constructor(readonly status: number, message: string) { super(message); }
+}
+export const refuse = (status: number, message: string) => new Refusal(status, message);
+
+// A rule for what a route's handler throws without saying what to answer: an error the person
+// can put right (utils/errors.ts) is a 400, anything else the status given.
+export const fixableOr = (otherwise: number) => (e: unknown) => ((e as { fixable?: unknown } | null)?.fixable ? 400 : otherwise);
+
 export async function readJson(req: http.IncomingMessage, limit = MAX_BODY): Promise<any> {
   let size = 0;
   const chunks: Buffer[] = [];
-  const tooLarge = () => Object.assign(new Error(limit === MAX_BODY ? "Request too large" : "File too large (25 MB max)"), { status: 413 });
+  const tooLarge = () => refuse(413, limit === MAX_BODY ? "Request too large" : "File too large (25 MB max)");
   for await (const chunk of req) {
     size += chunk.length;
     // Past the limit the rest is read and thrown away, so the sender gets the answer saying why:
@@ -30,5 +41,5 @@ export async function readJson(req: http.IncomingMessage, limit = MAX_BODY): Pro
   if (size > limit) throw tooLarge();
   if (!chunks.length) return {};
   try { return JSON.parse(Buffer.concat(chunks).toString("utf8")); }
-  catch { throw Object.assign(new Error("The request wasn't valid JSON."), { status: 400 }); }
+  catch { throw refuse(400, "The request wasn't valid JSON."); }
 }
