@@ -24,7 +24,7 @@ import { listModels } from "./providers/models.provider.js";
 import { campRuntime } from "./services/outposts/settings.service.js";
 import { claudeLogin, refreshPlanUsage } from "./providers/claude-code.provider.js";
 import { closeConnectors } from "./services/integrations/mcp.service.js";
-import { CAMP_ROOT, rl } from "./tools/tools.tool.js";
+import { rl } from "./tools/tools.tool.js";
 import { CREW, findCrew, mentionedCrew, activePack } from "./services/crew/crew.service.js";
 import { say, w as word, withPack } from "./services/crew/words.service.js"; // "word": w is what a piece of queued work is called here
 import { loadJobs, saveJobs, approveScript, saveJobByHand } from "./services/jobs/jobs.service.js";
@@ -47,7 +47,7 @@ import { allTurns, latestDirect, setPlanAside, threadFor } from "./stores/thread
 import { type SentRequest } from "./stores/queuefile.store.js";
 import { ASIDE_BRIEFS, isAsideBrief } from "./config/review.js";
 import { startPhoneBridge } from "./services/integrations/phone.service.js";
-import { attachTicket, buildRequest, searchFiles, type Attachment } from "./services/run/attachments.service.js";
+import { attachTicket, buildRequest, type Attachment } from "./services/run/attachments.service.js";
 import { loadNotes } from "./stores/notes.store.js";
 import { advanceTicket, createTicket, createTickets, draftTickets, getTicket, loadTickets, MAE_KEY, MAE_NOTE, maeTicketMarkdown, removeTicket, updateTicket } from "./services/projects/tickets.service.js";
 import { suggestIdeas } from "./services/projects/ideas.service.js";
@@ -64,7 +64,6 @@ import { CALLBACK_PATH as GCAL_CALLBACK, CalendarError, finishCalendarLink, pick
 import { connectJira, disconnectJira, findIssues, JIRA_KEY, JIRA_NOTE, JiraError, pulledTickets, readIssue, saveJiraFilter, ticketDetail, writeBack, saveWriteBack } from "./services/integrations/jira.service.js";
 import { SlackSetupError, saveSlack, startSlackGateway, stopSlackGateway } from "./services/integrations/slack.service.js";
 import { gatewayHost } from "./services/integrations/gateway-host.service.js";
-import { CAMP_FILES, campFile, explorerRoot, listFolder, previewFile, imageFile, changedFiles, findFiles, fileDiff } from "./services/projects/explorer.service.js";
 import { uiPage, uiAsset, uiCsp, uiNotBuilt, splashPage, SPLASH_CSP, ASSET_CACHE, isAppPath } from "./services/outposts/ui-files.service.js";
 import { OUTPOST, withOutpost } from "./config/outpost.js";
 import { SIGN_IN_LINK_ENV, printsSignInLink } from "./services/outposts/signin-print.service.js";
@@ -126,7 +125,7 @@ const sign = () => (activePack().id === "guild" ? "🏕️" : CREW.quartermaster
 // The key in the address (?t=) is for what a browser fetches by itself and can't put a header on:
 // the two event streams and three kinds of image. Nothing else takes it there, so a key in a
 // link never changes anything.
-const KEY_IN_ADDRESS = new Set<string>(["/api/tree/raw", "/events"]);
+const KEY_IN_ADDRESS = new Set<string>(["/events"]);
 
 const find = router(ROUTES);
 const server = http.createServer(async (req, res) => {
@@ -257,29 +256,6 @@ const server = http.createServer(async (req, res) => {
     // Every run still to rate, newest first: the Rate page's waterfall (feedback.service.ts).
     if (req.method === "GET" && url.pathname === "/api/unrated") return send(res, 200, { runs: unratedList() });
 
-    // The Files flyout: one folder's contents inside a linked folder (or one of its worktrees), a
-    // file to preview, or an image's bytes. link: the linked folder; root: a worktree of it; path:
-    // where, from the top of that folder.
-    if (req.method === "GET" && url.pathname.startsWith("/api/tree")) {
-      const q = url.searchParams;
-      try {
-        // link "@camp": a file the camp keeps for you (a crew member's output, a wiki page, an upload). Opened, never listed.
-        const own = q.get("link") === CAMP_FILES ? campFile(q.get("path") ?? "", CAMP_ROOT) : null;
-        if (own && url.pathname !== "/api/tree/file" && url.pathname !== "/api/tree/raw") return send(res, 400, { error: `The ${word("camp")}'s own files can be opened, not listed.` });
-        const root = own?.root ?? await explorerRoot(String(q.get("link") ?? ""), q.get("root") || undefined);
-        const path = own?.path ?? q.get("path") ?? "";
-        if (url.pathname === "/api/tree") return send(res, 200, { ...listFolder(root, path), ...(path ? {} : { changed: await changedFiles(root) }) });
-        if (url.pathname === "/api/tree/file") return send(res, 200, previewFile(root, path));
-        if (url.pathname === "/api/tree/find") return send(res, 200, { files: await findFiles(root, q.get("q") ?? "") });
-        if (url.pathname === "/api/tree/diff") return send(res, 200, await fileDiff(root, path));
-        if (url.pathname === "/api/tree/raw") {
-          const { media, bytes } = imageFile(root, path);
-          res.writeHead(200, { "content-type": media, "cache-control": "no-store", "x-content-type-options": "nosniff" });
-          return res.end(bytes);
-        }
-      } catch (e: any) { return send(res, 400, { error: e.message }); }
-    }
-
     // Jira tickets for the attach menu: the ones you looked at last, or a search (?q=).
     if (req.method === "GET" && url.pathname === "/api/jira/issues") {
       try { return send(res, 200, { issues: await findIssues(url.searchParams.get("q") ?? "") }); }
@@ -304,11 +280,6 @@ const server = http.createServer(async (req, res) => {
     if (req.method === "GET" && url.pathname === "/api/tickets/plans") {
       const plans = heldPlans().map((h) => ({ id: h.ask, body: h.plan.trim(), time: h.held, conversation: h.conversation, conversationTitle: h.title, ...(h.project !== GENERAL ? { project: h.project } : {}) }));
       return send(res, 200, { plans });
-    }
-
-    // Project files for @ autocomplete.
-    if (req.method === "GET" && url.pathname === "/api/files") {
-      return send(res, 200, { files: searchFiles(url.searchParams.get("q") ?? "") });
     }
 
     if (req.method !== "POST") return send(res, 404, { error: "Not found" });
