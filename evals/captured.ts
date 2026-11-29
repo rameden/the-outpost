@@ -1,4 +1,4 @@
-// Cases made from real runs, read for a replay. src/promote.ts writes one under camp/evals/<id>/
+// Cases made from real runs, read for a replay. src/services/reports/promote.service.ts writes one under camp/evals/<id>/
 // (case.json, and the files as they were before the run); this turns it into what evals/case.ts
 // runs, and compares how the replay went with how the run went the first time.
 //
@@ -11,11 +11,11 @@
 
 import { lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { BUILT_IN } from "../src/builtin.ts";
-import type { CapturedCase } from "../src/promote.ts";
+import { BUILT_IN } from "../src/config/builtin.ts";
+import type { CapturedCase } from "../src/services/reports/promote.service.ts";
 import type { CaseContext, EvalCase } from "./cases.ts";
 
-/** Where the cases are, from the outpost's folder (the same place src/promote.ts writes them). */
+/** Where the cases are, from the outpost's folder (the same place src/services/reports/promote.service.ts writes them). */
 export const CAPTURED = join("camp", "evals");
 const CASE_ID = /^[a-z0-9]+(-[a-z0-9]+)*$/;
 

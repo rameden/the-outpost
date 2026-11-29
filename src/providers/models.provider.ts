@@ -1,15 +1,15 @@
 // The models you can pick from: Claude's (from Claude Code on your subscription, or the Models API
 // with an API key) and those of each provider you've connected, and what a crew member runs on.
 
-import type { AgentSpec } from "../agent.js";
-import { claudeCodeModels } from "../claude-code.js";
-import { getProject } from "../conversations.js";
-import { currentProjectId } from "../context.js";
-import { priceLabel } from "../costs.js";
-import { PROVIDERS, providerModels, providersState } from "../providers.js";
-import { isAutoChoice } from "../routing.js";
-import { agentSettings, campRuntime, EFFORTS, type Effort, type Runtime } from "../settings.js";
-import { w } from "../words.js";
+import type { AgentSpec } from "../services/run/agent.service.js";
+import { claudeCodeModels } from "./claude-code.provider.js";
+import { getProject } from "../services/projects/conversations.service.js";
+import { currentProjectId } from "../services/run/context.service.js";
+import { priceLabel } from "../services/run/costs.service.js";
+import { PROVIDERS, providerModels, providersState } from "./providers.provider.js";
+import { isAutoChoice } from "../services/routing/routing.service.js";
+import { agentSettings, campRuntime, EFFORTS, type Effort, type Runtime } from "../services/outposts/settings.service.js";
+import { w } from "../services/crew/words.service.js";
 import { anthropicClient } from "./anthropic.provider.js";
 
 export const DEFAULT_MODEL = "claude-sonnet-5-5";

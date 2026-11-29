@@ -3,7 +3,7 @@
    on its light side and its dark side; light or dark is still chosen by data-theme (or the system),
    so the header's switch and "match system" work the same for all of them. The crew's own colours,
    and good/bad/info, stay as they are: they say who and what, not which palette. The tour
-   (docs/index.html) carries the same values: keep them in step (tests/ui-files.test.ts checks). */
+   (docs/index.html) carries the same values: keep them in step (src/services/outposts/ui-files.service.test.ts checks). */
 :root[data-palette="harbor"] {
   --bg: #eef2f7; --surface: #fbfcfe; --surface-2: #e2e9f1; --border: #d2dbe6; --border-strong: #b4c1d1;
   --text: #1b2634; --muted: #465568; --faint: #5d697a;

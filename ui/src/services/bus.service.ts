@@ -1,5 +1,5 @@
 import { fillWords } from "../utils/words.ts";
-import { commandsOn, findCommand, parseSlash, type BusyPolicy, type Category, type SurfaceCommand } from "../../../src/commands.ts";
+import { commandsOn, findCommand, parseSlash, type BusyPolicy, type Category, type SurfaceCommand } from "../../../src/shared/commands.ts";
 
 // A few things one part of the page asks of another that sits far from it in the tree: an
 // answer's file path asking for the file viewer, a worktree's row putting text in the message
@@ -28,7 +28,7 @@ export function hear(fn: (ask: Ask) => void): () => void {
 }
 
 // The commands you can type at the start of a message (and find in the command palette): the
-// page's share of the one registry (src/commands.ts), which the terminal's /help reads too. What
+// page's share of the one registry (src/shared/commands.ts), which the terminal's /help reads too. What
 // each does is App.tsx's command(). arg is what it takes, as the / menu shows it ("[demo]").
 export type PageCommand = { name: string; aliases: readonly string[]; arg?: string; does: string; category: Category; busy: BusyPolicy };
 const page = (c: SurfaceCommand): PageCommand => ({ name: c.name, aliases: c.aliases, arg: c.args, get does() { return fillWords(c.description); }, category: c.category, busy: c.busy });

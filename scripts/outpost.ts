@@ -1,4 +1,4 @@
-// Outposts: make, list and start them (src/outpost.ts says what an outpost is).
+// Outposts: make, list and start them (src/config/outpost.ts says what an outpost is).
 //
 //   npm run outpost                      list them: Mae (this checkout) and those in ~/Outposts
 //   npm run outpost -- new Work          make one, on the next free port (--port 4800 to choose;
@@ -7,7 +7,7 @@
 //   npm run outpost -- start Work --dev  run it with the page reloading as you edit (like npm run ui)
 //   npm run outpost -- link Work         a one-time sign-in link for a running outpost (ten minutes),
 //                                        for one that was started where its own link isn't printed
-//                                        (launchd, the relay: src/signin-print.ts)
+//                                        (launchd, the relay: src/services/outposts/signin-print.service.ts)
 //   npm run outpost -- where Work        name, slug, port, folder and mae|other, tab-separated
 //                                        (for scripts/relay/relay.sh and scripts/tailscale.sh)
 //
@@ -25,7 +25,7 @@ import { request } from "node:http";
 import { createConnection } from "node:net";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { DEFAULT_NAME, OUTPOST_FILE, cleanDescription, cleanName, outpostSlug, outpostsHome, readOutpost, type Outpost } from "../src/outpost.ts";
+import { DEFAULT_NAME, OUTPOST_FILE, cleanDescription, cleanName, outpostSlug, outpostsHome, readOutpost, type Outpost } from "../src/config/outpost.ts";
 
 export const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 

@@ -1,6 +1,6 @@
 // "Move to another outpost…" in a conversation's menu (History): pick one of the other outposts on
 // this machine, see what moving does, and confirm. The outposts and whether this conversation can
-// go come from this outpost's own server (src/handover.ts); the page sends back only the id it was
+// go come from this outpost's own server (src/services/outposts/handover.service.ts); the page sends back only the id it was
 // given. When it can't go (work in flight, a worktree, an open pull request, a confidential
 // project), the dialog says why instead of offering the move.
 

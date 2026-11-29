@@ -10,7 +10,7 @@
 // condition, a prefix group with its own `if`s inside (/api/tree, /api/voice/, /api/providers/,
 // /api/memory/), a guard that covers a prefix without answering itself (/api/term/), the
 // page's own addresses (isAppPath), and a path named by a constant from another file. A shape
-// it doesn't know is an error, not a route left out. tests/route-inventory.test.ts checks the
+// it doesn't know is an error, not a route left out. tests/server/route-inventory.test.ts checks the
 // fixture against what this reads today; once the routes are a table, that test compares the
 // table with the same fixture instead.
 
@@ -23,7 +23,7 @@ export const FIXTURE = join(ROOT, "tests", "fixtures", "routes.json");
 
 export type Method = "GET" | "POST" | "ANY";
 // exact: url.pathname === path. prefix: url.pathname.startsWith(path). segment: the page's own
-// addresses, matched by their first part (/c, /c/<id>…: isAppPath in src/ui-files.ts).
+// addresses, matched by their first part (/c, /c/<id>…: isAppPath in src/services/outposts/ui-files.service.ts).
 export type Match = "exact" | "prefix" | "segment";
 export interface Route {
   method: Method;
@@ -51,7 +51,7 @@ const readSrc = (file: string) => readFileSync(join(ROOT, "src", file), "utf8");
 // A path named by a constant (GCAL_CALLBACK): followed through server.ts's import to the string
 // the other file exports.
 function constant(name: string, server: string, read: (file: string) => string): string {
-  const imp = [...server.matchAll(/^import \{([^}]*)\} from "\.\/([\w-]+)\.js";/gm)]
+  const imp = [...server.matchAll(/^import \{([^}]*)\} from "\.\/([\w./-]+)\.js";/gm)]
     .map((m) => ({ names: m[1].split(",").map((s) => s.trim()), file: `${m[2]}.ts` }))
     .find((i) => i.names.some((n) => n === name || n.endsWith(` as ${name}`)));
   if (!imp) throw new Error(`route-inventory: can't find where ${name} comes from`);
@@ -61,10 +61,10 @@ function constant(name: string, server: string, read: (file: string) => string):
   return m[1];
 }
 
-// The pages of the app (APP_PATHS in src/ui-files.ts), each one a first part of the address.
+// The pages of the app (APP_PATHS in src/services/outposts/ui-files.service.ts), each one a first part of the address.
 function appPaths(read: (file: string) => string): string[] {
-  const m = read("ui-files.ts").match(/export const APP_PATHS = \[([^\]]*)\]/);
-  if (!m) throw new Error("route-inventory: APP_PATHS isn't in src/ui-files.ts");
+  const m = read("services/outposts/ui-files.service.ts").match(/export const APP_PATHS = \[([^\]]*)\]/);
+  if (!m) throw new Error("route-inventory: APP_PATHS isn't in src/services/outposts/ui-files.service.ts");
   return [...m[1].matchAll(/"([^"]+)"/g)].map((x) => `/${x[1]}`);
 }
 

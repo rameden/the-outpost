@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import type { Releases } from "../../../../src/releases.ts";
+import type { Releases } from "../../../../src/services/outposts/releases.service.ts";
 
 export type Ask = <T>(path: string, body?: object) => Promise<T>;
 

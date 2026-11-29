@@ -7,7 +7,7 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { isAbsolute, normalize } from "node:path";
-import { BUILT_IN } from "../src/builtin.ts";
+import { BUILT_IN } from "../src/config/builtin.ts";
 import { LOOP_CASES } from "./loop.ts";
 import { SIZE_CASES } from "./size.ts";
 
@@ -161,7 +161,7 @@ export const CASES: EvalCase[] = [
   },
   {
     // The memory is well past what a prompt loads, and the line that answers the question is its
-    // oldest: under "newest only" it wouldn't be in the prompt at all (see src/memfit.ts).
+    // oldest: under "newest only" it wouldn't be in the prompt at all (see src/services/memory/memfit.service.ts).
     id: "memory-old-line",
     about: "Uses a memory line that's old but bears on the request, without having to go looking for it",
     agent: "scout",

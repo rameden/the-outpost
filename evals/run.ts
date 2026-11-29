@@ -20,7 +20,7 @@ import { spawn, spawnSync } from "node:child_process";
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { isAbsolute, join, relative, resolve } from "node:path";
 import { CASES, LOOP, caseProblems, loopGaps, rehearsalProblems } from "./cases.ts";
-import { appCommit } from "../src/version.ts";
+import { appCommit } from "../src/services/outposts/version.service.ts";
 import { RECHECK, baselineFrom, baselineProblems, compare, emptyBaseline, formatComparison, markdownComparison, needsRecheck, summarise, summaryOf, type Baseline, type Comparison } from "./compare.ts";
 
 const REPO = resolve(import.meta.dirname, "..");
@@ -127,7 +127,7 @@ if (compareOnly) {
 const baseline = compareWith ? baselineOrStop(compareWith) : null;
 
 // On the API runtime evals need a key; on the subscription runtime they use Claude Code's login.
-const { campRuntime } = await import("../src/settings.ts");
+const { campRuntime } = await import("../src/services/outposts/settings.service.ts");
 if (campRuntime() === "api" && !process.env.ANTHROPIC_API_KEY) throw new Error("Set ANTHROPIC_API_KEY (or put it in .env) to run evals on the API runtime.");
 
 function runCase(id: string): Promise<any> {

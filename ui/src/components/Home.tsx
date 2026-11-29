@@ -42,7 +42,7 @@ import { NightCard } from "./NightCard.tsx";
 import { WeekCalendar } from "./WeekCalendar.tsx";
 
 import { ACT } from "../utils/inbox.ts";
-import { quietFor } from "../../../src/ticketstate.ts";
+import { quietFor } from "../../../src/shared/ticketstate.ts";
 const said = (status: string) => { const s = status.replace(/_/g, " "); return s.charAt(0).toUpperCase() + s.slice(1); }; // "Stopped", "Over budget"
 const WORDS = ["No", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine"];
 const count = (n: number, one: string, many = `${one}s`) => `${WORDS[n] ?? n} ${n === 1 ? one : many}`;

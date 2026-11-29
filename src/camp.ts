@@ -1,38 +1,38 @@
 // The camp: talk to the Quartermaster, or straight to one adventurer.
 // Run: npm run cli          (scheduled jobs run in mission control, or with nothing open after npm run watch:install)
 
-import { rl } from "./tools.js";
-import { onInterrupt } from "./terminal.js";
-import { CREW, CREW_IDS, activePack, findCrew } from "./crew.js";
-import { say, w } from "./words.js";
-import { readMemory, recentSessions } from "./memory.js";
-import { buildRequest } from "./attachments.js";
-import { addLink, loadLinks, removeLink } from "./links.js";
-import { resolveTurns } from "./agent.js";
+import { rl } from "./tools/tools.tool.js";
+import { onInterrupt } from "./services/run/terminal.service.js";
+import { CREW, CREW_IDS, activePack, findCrew } from "./services/crew/crew.service.js";
+import { say, w } from "./services/crew/words.service.js";
+import { readMemory, recentSessions } from "./services/memory/memory.service.js";
+import { buildRequest } from "./services/run/attachments.service.js";
+import { addLink, loadLinks, removeLink } from "./services/projects/links.service.js";
+import { resolveTurns } from "./services/run/agent.service.js";
 import { listModels, resolveModel } from "./providers/models.provider.js";
-import { isAutoChoice } from "./routing.js";
-import { agentSettings, setAgentSettings, budgetUsd, setBudgetUsd, campRuntime, setRuntime, TURNS_MIN, TURNS_MAX, type Effort } from "./settings.js";
-import { claudeLogin } from "./claude-code.js";
-import { ROSTER } from "./roster.js";
-import { QM_DEFAULTS } from "./quartermaster.js";
-import type { CrewId } from "./crew.js";
-import { runExpedition, runDirect } from "./quartermaster.js";
-import { pendingSkills, reviewPending } from "./forge.js";
-import { formatQuests } from "./questlog.js";
-import { describeJobs } from "./jobs.js";
-import { weekReport } from "./weekly.js";
-import { isPaused, pause, pausedNote, resume } from "./pause.js";
-import { continuationPrompt, decide, judgeGoal, roundsFrom, runEndsGoal, type Goal } from "./goals.js";
-import { wikiIndex } from "./wiki.js";
-import { attachConsole } from "./events.js";
+import { isAutoChoice } from "./services/routing/routing.service.js";
+import { agentSettings, setAgentSettings, budgetUsd, setBudgetUsd, campRuntime, setRuntime, TURNS_MIN, TURNS_MAX, type Effort } from "./services/outposts/settings.service.js";
+import { claudeLogin } from "./providers/claude-code.provider.js";
+import { ROSTER } from "./config/roster.js";
+import { QM_DEFAULTS } from "./services/run/quartermaster.service.js";
+import type { CrewId } from "./services/crew/crew.service.js";
+import { runExpedition, runDirect } from "./services/run/quartermaster.service.js";
+import { pendingSkills, reviewPending } from "./services/skills/forge.service.js";
+import { formatQuests } from "./stores/questlog.store.js";
+import { describeJobs } from "./services/jobs/jobs.service.js";
+import { weekReport } from "./services/reports/weekly.service.js";
+import { isPaused, pause, pausedNote, resume } from "./stores/pause.store.js";
+import { continuationPrompt, decide, judgeGoal, roundsFrom, runEndsGoal, type Goal } from "./services/run/goals.service.js";
+import { wikiIndex } from "./services/memory/wiki.service.js";
+import { attachConsole } from "./services/run/events.service.js";
 import { randomUUID } from "node:crypto";
-import { threadFor } from "./threads.js";
-import { linkedRepos, prepareWorkspaces, type WorkspaceChoice } from "./repos.js";
-import { history, fileConversation, getProject } from "./conversations.js";
-import { giveFeedback } from "./feedback.js";
-import { checkpointDiff, undoCheckpoint } from "./checkpoints.js";
-import { pausedUntil, pauseMessage } from "./limits.js";
-import { dispatch, helpText, type Handlers } from "./commands.js";
+import { threadFor } from "./stores/threads.store.js";
+import { linkedRepos, prepareWorkspaces, type WorkspaceChoice } from "./services/projects/repos.service.js";
+import { history, fileConversation, getProject } from "./services/projects/conversations.service.js";
+import { giveFeedback } from "./services/memory/feedback.service.js";
+import { checkpointDiff, undoCheckpoint } from "./services/run/checkpoints.service.js";
+import { pausedUntil, pauseMessage } from "./stores/limits.store.js";
+import { dispatch, helpText, type Handlers } from "./shared/commands.js";
 
 // The last expedition or direct chat in this terminal, for /reply, /diff, and /undo.
 let lastId: string | undefined;

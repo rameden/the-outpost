@@ -5,17 +5,17 @@
 //   npm run watch -- --run <name>    run one job right now, due or not (to try it out)
 //   npm run watch:install [-- Work]  (macOS) run an outpost's due jobs in the background every
 //                                    minute, even while it's closed; npm run watch:uninstall
-//                                    [-- Work] removes that one (src/watcher.ts, one per outpost)
+//                                    [-- Work] removes that one (src/services/jobs/watcher.service.ts, one per outpost)
 // Mission control (`npm run ui`) runs jobs too. Only one of them runs jobs at a time (a lock in
 // camp/scheduler.lock), so it's safe to have both going.
 
-import { rl } from "./tools.js";
-import { attachConsole } from "./events.js";
-import { CREW } from "./crew.js";
-import { say, w } from "./words.js";
-import { claimJob, loadJobs } from "./jobs.js";
-import { isPaused, pausedNote } from "./pause.js";
-import { claimScheduler, dueJobs, runJob, schedulerOwner } from "./scheduler.js";
+import { rl } from "./tools/tools.tool.js";
+import { attachConsole } from "./services/run/events.service.js";
+import { CREW } from "./services/crew/crew.service.js";
+import { say, w } from "./services/crew/words.service.js";
+import { claimJob, loadJobs } from "./services/jobs/jobs.service.js";
+import { isPaused, pausedNote } from "./stores/pause.store.js";
+import { claimScheduler, dueJobs, runJob, schedulerOwner } from "./services/jobs/scheduler.service.js";
 
 const TICK_MS = 30_000;
 attachConsole(() => ({ lead: CREW.quartermaster.name, back: w("back"), say }));

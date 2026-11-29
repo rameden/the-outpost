@@ -29,7 +29,7 @@ export const ASK_NOTIFY_TITLES: Record<AskKind, string> = {
 export const START_LATER = "later";
 export const REPLACE_START = "y+replace";
 export const REPLACE_LATER = "later+replace";
-// The answer that keeps a pattern for commands like this one: "like:" and then the pattern (src/ask.ts).
+// The answer that keeps a pattern for commands like this one: "like:" and then the pattern (src/services/run/ask.service.ts).
 export const LIKE = "like:";
 export const heldAnswer = (answer: string) => [START_LATER, REPLACE_LATER].includes(answer.trim().toLowerCase());
 

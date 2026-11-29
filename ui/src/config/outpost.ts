@@ -1,4 +1,4 @@
-// The outpost this page belongs to (src/outpost.ts): the camp server writes its name into the
+// The outpost this page belongs to (src/config/outpost.ts): the camp server writes its name into the
 // page as it serves it, so the name is there before the page has signed in. The page as built,
 // or with nothing filled in, is Mae's.
 

@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { setCrewColors } from "../utils/format.ts";
 import { setWords } from "../utils/words.ts";
-import { PACKS } from "../../../src/packs.ts";
+import { PACKS } from "../../../src/shared/packs.ts";
 import { runningCount } from "../feed/reducer.ts";
 import { createFeedStore } from "../feed/store.ts";
 import { DEMO_CREW, castFor, demoCamp, demoRun, runDemo } from "./demo.ts";

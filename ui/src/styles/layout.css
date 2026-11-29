@@ -83,7 +83,7 @@
 @keyframes orb-flicker { 0%, 100% { opacity: .85; } 45% { opacity: 1; } 55% { opacity: .6; } }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .mae-orb { --orb-line: #8ea0d6; --orb-glint: #f3efe6; } }
 :root[data-theme="dark"] .mae-orb { --orb-line: #8ea0d6; --orb-glint: #f3efe6; }
-/* Each theme pack's orb (src/packs.ts), in every palette. Starship: deep space and an engine's
+/* Each theme pack's orb (src/shared/packs.ts), in every palette. Starship: deep space and an engine's
    blue-white glow. Newsroom: ink and a red masthead. Studio: a dark stage and a violet light.
    Lab: bottle green and a reagent's bright green. Pirate: ship's timber and a gold doubloon. */
 [data-pack="starship"] .mae-orb { --orb-navy: #0f2a40; --orb-ochre: #2fb4d0; --orb-line: #0f2a40; --orb-glint: #0a1620; }

@@ -1,7 +1,7 @@
 // A crew member's colour and who they are go by id, whatever a theme pack calls them now or
 // called them when a line of history was written.
 import { beforeEach, expect, test } from "vitest";
-import { PACKS } from "../../../src/packs.ts";
+import { PACKS } from "../../../src/shared/packs.ts";
 import { briefFrom, calledEver, cClass, clock, crewId, crewName, dayLabel, handlesNow, isLead, leadName, nameNow, namesNow, setCrewColors, shown, when } from "./format.ts";
 import { setWords } from "./words.ts";
 

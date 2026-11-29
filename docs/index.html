@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <!-- Outpost's promotional page. Standalone: open it in a browser, or serve docs/ with GitHub Pages. -->
 <title>Outpost</title>
-<!-- The outpost's name: the camp server fills in its own as it serves the Tour (src/outpost.ts). -->
+<!-- The outpost's name: the camp server fills in its own as it serves the Tour (src/config/outpost.ts). -->
 <meta name="outpost" content="">
 <meta name="description" content="Outpost: a small, hackable multi-agent harness on Claude. A Quartermaster plans, you approve, and a crew of specialists does the work.">
 <link rel="canonical" href="https://outpostmae.app/">
@@ -1300,7 +1300,7 @@ footer .outpost-sub { font-size: 10px; }
 <script>
 (function () {
   // The outpost's name under "Outpost" in the logo, from the <meta name="outpost"> the camp server
-  // fills in as it serves this page (src/outpost.ts). On the public site, or opened as a file, it's
+  // fills in as it serves this page (src/config/outpost.ts). On the public site, or opened as a file, it's
   // empty and the logo just says Outpost.
   var outpost = (document.querySelector('meta[name="outpost"]') || {}).content || '';
   if (outpost) {
@@ -1408,7 +1408,7 @@ footer .outpost-sub { font-size: 10px; }
   });
 
   // A theme pack: this page dresses for it (the crew's names and icons, its words, the orb, the
-  // colours it suggests), as src/packs.ts has them. The camp keeps the real one. Served by the camp
+  // colours it suggests), as src/shared/packs.ts has them. The camp keeps the real one. Served by the camp
   // (/splash), the page carries the active pack as <script type="application/json" id="mae-pack">,
   // custom packs too; opened as a file it falls back to the built-in packs below, by the id this
   // browser last wore ("camp-pack"), and then to the Guild. The picker below only changes this page.

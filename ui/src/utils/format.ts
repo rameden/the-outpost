@@ -1,7 +1,7 @@
 // Small formatting helpers shared across the page.
 
 import { fillWords } from "./words.ts";
-import { date, dateTime, timeOfDay, weekday } from "../../../src/dates.ts";
+import { date, dateTime, timeOfDay, weekday } from "../../../src/shared/dates.ts";
 
 export function slug(name: string | undefined | null) { return String(name || "").toLowerCase().replace(/[^a-z]/g, ""); }
 // Crew members you added, by name: the colour you picked for each (the page sets this when the
@@ -122,8 +122,8 @@ export function cClass(name: string | undefined | null) {
   const id = crewId(name);
   return id ? `c-${id}` : "";
 }
-// Dates read day / month / year (src/dates.ts, which the camp's own text uses too).
-export { date, dateTime, dayOrText, shortDate, timeOfDay, weekday, weekRange } from "../../../src/dates.ts";
+// Dates read day / month / year (src/shared/dates.ts, which the camp's own text uses too).
+export { date, dateTime, dayOrText, shortDate, timeOfDay, weekday, weekRange } from "../../../src/shared/dates.ts";
 export function when(iso: string) { return dateTime(iso); }
 export function clock(iso: string) { return timeOfDay(iso); }
 export function dayLabel(iso: string) { return `${weekday(iso, true)}, ${date(iso)}`; }

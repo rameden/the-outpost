@@ -11,7 +11,7 @@
 // whose every binding is `type`-prefixed load nothing at runtime, so they are not edges. A
 // dynamic `import()` is not a static edge either; those are collected separately.
 //
-// tests/import-cycles.test.ts uses the same code to keep src/ free of cycles. It reads the
+// tests/integration/import-cycles.test.ts uses the same code to keep src/ free of cycles. It reads the
 // source itself (a small tokeniser, no parser dependency) so it has nothing to install.
 
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";

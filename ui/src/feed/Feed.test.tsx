@@ -295,7 +295,7 @@ test("a blank page outside a project offers a plain chat, and says how to bring 
 // (a notice, an approval's title) reads in the Guild's words. The page draws the feed again on a
 // switch (App keys it by pack), which a fresh render stands in for here.
 test("a notice and an approval written under one pack read in the pack that's on now", async () => {
-  const { PACKS } = await import("../../../src/packs.ts");
+  const { PACKS } = await import("../../../src/shared/packs.ts");
   const { setCrewColors } = await import("../utils/format.ts");
   const { setWords } = await import("../utils/words.ts");
   const crewOf = (id: string) => Object.entries(PACKS.find((p) => p.id === id)!.crew).map(([cid, c]) => ({ id: cid, name: c.name, emoji: c.emoji, role: "" }));
@@ -334,7 +334,7 @@ test("a notice and an approval written under one pack read in the pack that's on
 });
 
 test("a run cut off by a restart says so in the pack's words, from the token or from an older camp's line with the place written in", async () => {
-  const { PACKS } = await import("../../../src/packs.ts");
+  const { PACKS } = await import("../../../src/shared/packs.ts");
   const { setWords } = await import("../utils/words.ts");
   const store = createFeedStore();
   setWords("starship", PACKS);

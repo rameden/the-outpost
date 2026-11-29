@@ -3,7 +3,7 @@
 // elsewhere, the Inbox's list), in the theme pack's words, with its buttons as before.
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { PACKS } from "../../../src/packs.ts";
+import { PACKS } from "../../../src/shared/packs.ts";
 import { emptyFeed, type FeedState } from "../feed/reducer.ts";
 import type { FeedStore } from "../feed/store.ts";
 import { heldNote, heldShort, RESTARTED } from "./held.ts";

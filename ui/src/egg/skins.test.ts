@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { PACKS } from "../../../src/packs.ts";
+import { PACKS } from "../../../src/shared/packs.ts";
 import { GREMLIN_PAINT, QUOTES as GREMLIN_QUOTES } from "./gremlins.ts";
 import { SKINS, bareOf, lookOf, quiet, skinFor, type Art, type Paint } from "./skins.ts";
 

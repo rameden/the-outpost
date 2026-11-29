@@ -20,7 +20,7 @@ import { LayoutEditor } from "../components/LayoutEditor.tsx";
 import { focusPlan, loadLayout, PANELS, placed, saveLayout, type Layout, type Panel, type Part } from "../utils/layout.ts";
 import { Presence } from "../components/Presence.tsx";
 import { hear, COMMANDS, pageCommand } from "../services/bus.service.ts";
-import { busyProblem, type Handlers } from "../../../src/commands.ts";
+import { busyProblem, type Handlers } from "../../../src/shared/commands.ts";
 import { GoalBar } from "../components/GoalBar.tsx";
 import { Palette, type PaletteItem } from "../components/Palette.tsx";
 import type { IconName } from "../components/bits.tsx";
@@ -451,7 +451,7 @@ export function App({ store }: { store: FeedStore }) {
     if (hasNotes) showNotes(true); else { tell(store, "Notes has no zone in your layout yet: pick one for it here."); setLayoutEditor({}); }
   };
   // One place for everything a typed /command, the palette, or a shortcut can ask for: what each of
-  // the page's commands in the registry (src/commands.ts) does. The type makes sure none is left out.
+  // the page's commands in the registry (src/shared/commands.ts) does. The type makes sure none is left out.
   const notesZone = () => { tell(store, "Notes has no zone in your layout yet: pick one for it here."); setLayoutEditor({}); };
   const commands: Handlers<"ui"> = {
     help: () => setPalette({ start: "/" }),

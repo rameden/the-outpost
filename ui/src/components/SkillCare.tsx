@@ -1,7 +1,7 @@
 // How the crew's skills are looked after, in the two places skills are shown (Settings → Skills,
 // and Skills in Records): how much each is used, where the curator has it (active, stale or in
 // the archive), pinning, restoring, and the switches for the learning review and the curator.
-// The rules themselves are the server's (src/curator.ts, src/learning.ts); this only shows them.
+// The rules themselves are the server's (src/services/skills/curator.service.ts, src/services/memory/learning.service.ts); this only shows them.
 
 import { useEffect, useState } from "react";
 import { api, errorText } from "../services/api.service.ts";

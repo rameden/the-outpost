@@ -34,7 +34,7 @@ test("Appearance has a Decorations row right under the colours: only for looks, 
 });
 
 test("Appearance has a theme pack row above the colours: it says the crew is renamed for the crew too, and the camp keeps the choice", async () => {
-  const { PACKS } = await import("../../../src/packs.ts");
+  const { PACKS } = await import("../../../src/shared/packs.ts");
   const { refresh } = show("appearance", { ...camp(), pack: "guild", packs: PACKS } as CampState);
   const group = screen.getByRole("group", { name: "Theme pack" });
   expect(group.compareDocumentPosition(screen.getByRole("group", { name: "Colours" })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
@@ -56,7 +56,7 @@ test("Appearance has a theme pack row above the colours: it says the crew is ren
 });
 
 test("choosing a theme pack shows even after you've chosen colours: the pack's colours go on in their place", async () => {
-  const { PACKS } = await import("../../../src/packs.ts");
+  const { PACKS } = await import("../../../src/shared/packs.ts");
   show("appearance", { ...camp(), pack: "guild", packs: PACKS } as CampState);
   fireEvent.click(screen.getByRole("button", { name: "Moss" }));
   expect(document.documentElement.dataset.palette).toBe("moss");
@@ -69,7 +69,7 @@ test("choosing a theme pack shows even after you've chosen colours: the pack's c
 });
 
 test("the theme pack row makes packs of your own: New pack… opens the dialog, yours have an edit button, and one that was left out says why", async () => {
-  const { PACKS } = await import("../../../src/packs.ts");
+  const { PACKS } = await import("../../../src/shared/packs.ts");
   const pirates = {
     id: "pirates", name: "Pirates", about: "A ship and her hands.", custom: true, palette: "moss",
     crew: { quartermaster: { name: "Captain", emoji: "🦜" }, scout: { name: "Lookout", emoji: "🔭" }, scribe: { name: "Chronicler", emoji: "📜" }, artificer: { name: "Shipwright", emoji: "🪚" }, warden: { name: "Bosun", emoji: "⚓" }, wizard: { name: "Sea Witch", emoji: "🌊" } },
