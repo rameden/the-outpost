@@ -13,8 +13,8 @@
 // No imports, and nothing that needs Node: the page bundles this file as it is.
 // (Like Hermes Agent's hermes_cli/commands.py COMMAND_REGISTRY.)
 
-// Where a command can be typed: the terminal (npm run cli), the page, a chat gateway (none yet:
-// marked on the ones that need nothing but text back, so one can start from them).
+// Where a command can be typed: the terminal (npm run cli), the page, a chat gateway (Slack,
+// gateway.ts: marked on the ones that need nothing but text back).
 export type Surface = "cli" | "ui" | "gateway";
 // While a run is going: "dispatch" runs it anyway; "reject" says to wait (it would change what the
 // run is working on, or asks you something in the middle of it).

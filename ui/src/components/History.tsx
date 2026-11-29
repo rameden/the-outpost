@@ -171,6 +171,7 @@ export const History = memo(function History({ S, store, view, setView, patch, o
             onClick={() => setView({ kind: "conversation", id: c.id })}>
             {a?.running && <span className="dot live" title="Something is running here" />}
             <span className="hist-title">{c.direct && !grouped ? `@${c.agent} · ` : ""}{c.title}</span>
+            {c.via === "slack" && <span className="meta" style={{ flex: "none", fontSize: 11 }} title="Started from Slack: answers are posted back in its Slack thread">Slack</span>}
             {a?.needs ? <span className="hist-needs" title={`${a.needs} waiting for your decision`}>{a.needs}</span> : null}
             {!a?.needs && marks.get(c.id)?.map((n) => (
               <span key={n.key} className={cx("hist-mark", n.kind)} title={n.says}>{n.kind === "pr" ? "PR" : n.kind === "failed" ? "!" : ""}<span className="sr-only">{n.says}</span></span>
