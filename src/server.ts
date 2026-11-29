@@ -59,10 +59,9 @@ import { ASIDE_BRIEFS, isAsideBrief } from "./config/review.js";
 import { projectPayoff } from "./services/reports/reports.service.js";
 import { phoneConfig, startPhoneBridge } from "./services/integrations/phone.service.js";
 import { attachTicket, buildRequest, imageType, searchFiles, type Attachment } from "./services/run/attachments.service.js";
-import { loadNotes, saveNote, removeNote, patchNote } from "./stores/notes.store.js";
-import { noteName, parseTicket, ticketRequest } from "./services/projects/ticket.service.js";
+import { loadNotes } from "./stores/notes.store.js";
 import { advanceTicket, createTicket, createTickets, draftTickets, getTicket, loadTickets, MAE_KEY, MAE_NOTE, maeTicketMarkdown, removeTicket, updateTicket } from "./services/projects/tickets.service.js";
-import { passIdea, suggestIdeas } from "./services/projects/ideas.service.js";
+import { suggestIdeas } from "./services/projects/ideas.service.js";
 import { loadLinks, addLink, removeLink } from "./services/projects/links.service.js";
 import { githubStatus, switchGithub } from "./services/integrations/github.service.js";
 import { listening, moveChoices, moveOut, startHandOvers } from "./services/outposts/handover.service.js";
@@ -429,8 +428,6 @@ const server = http.createServer(async (req, res) => {
       catch (e: any) { return send(res, e instanceof JiraError && e.fixable ? 400 : 502, { error: e.message }); }
     }
 
-    // Your notes (notes.store.ts): all of them. The Notes panel asks when it opens, and when you come back to the window.
-    if (req.method === "GET" && url.pathname === "/api/notes") return send(res, 200, { notes: loadNotes() });
     // Does this outpost run its jobs while it's closed (a background watcher, watcher.service.ts)? Looks, changes nothing.
     if (req.method === "GET" && url.pathname === "/api/jobs/background") return send(res, 200, watcherStatus(OUTPOST.name));
     if (req.method === "GET" && url.pathname === "/api/tickets") return send(res, 200, { tickets: loadTickets() });
@@ -1161,25 +1158,6 @@ const server = http.createServer(async (req, res) => {
       return send(res, ok ? 200 : 404, { ok });
     }
 
-    // Keep a note ({ action: "save", id, title, text, from? }: new, or a change to one that's there), delete one ({ action: "remove", id }),
-    // or say a suggestion of the camp's is yours to keep ({ action: "keep", id }).
-    if (url.pathname === "/api/notes") {
-      try {
-        if (body.action === "save") return send(res, 200, { ok: true, note: saveNote(body) });
-        if (body.action === "remove") {
-          // A suggestion you never kept: its title is remembered, so it isn't suggested again (ideas.service.ts).
-          const going = loadNotes().find((n) => n.id === String(body.id ?? ""));
-          if (going) passIdea(going);
-          return send(res, 200, { ok: removeNote(String(body.id ?? "")) });
-        }
-        if (body.action === "keep") {
-          const note = patchNote(String(body.id ?? ""), (n) => (n.idea ? { ...n, idea: { ...n.idea, kept: true } } : n));
-          return send(res, note ? 200 : 404, note ? { ok: true, note } : { error: "That note isn't there any more." });
-        }
-        return send(res, 400, { error: "Unknown action" });
-      } catch (e: any) { return send(res, e.fixable ? 400 : 500, { error: e.message }); }
-    }
-
     // Outpost tickets (tickets.service.ts). { action: "create", title, criteria, description, status?, labels?, priority?, project?, from? },
     // { action: "createMany", tickets: [...], project?, from? } (drafts you chose to keep, filed together),
     // { action: "update", key, ...fields }, { action: "remove", key }.
@@ -1217,36 +1195,6 @@ const server = http.createServer(async (req, res) => {
       if (!t) return send(res, 404, { error: "That ticket isn't there any more." });
       const projectName = t.project ? getProject(t.project)?.name : undefined;
       return send(res, 200, { ...attachTicket(t.key, `${MAE_NOTE}\n\n${maeTicketMarkdown(t, projectName)}`, body.batch), summary: t.title });
-    }
-
-    // Write a note up as a ticket ({ id, project? }): the Scout reads the project's code and writes
-    // it, as a conversation you can open, and the ticket is kept on the note (ticket.service.ts).
-    if (url.pathname === "/api/notes/ticket") {
-      const note = loadNotes().find((n) => n.id === String(body.id ?? ""));
-      if (!note) return send(res, 404, { error: "That note isn't there any more." });
-      if (!note.title.trim() && !note.text.trim()) return send(res, 400, { error: "Write something in the note first: there's nothing to write up." });
-      const found = getProject(String(body.project ?? note.idea?.project ?? ""));
-      const p = found && found.id !== "general" ? found : undefined;
-      const name = noteName(note);
-      const w = enqueue({ label: "@scout", task: `Ticket: ${name}`, run: async (signal, id, steering) => {
-        let ticket: ReturnType<typeof parseTicket> = null;
-        try {
-          const r = await runDirect("scout", ticketRequest(note, p), "direct", undefined, signal, id, undefined, { steering, ...(p ? { project: p.id } : {}), links: [] });
-          if (r?.status === "done") ticket = parseTicket(r.text);
-          return r;
-        } finally {
-          // Kept on the note; if its words changed while this was being written, the ticket is already older than it.
-          patchNote(note.id, (n) => {
-            const { writing: _done, ...rest } = n;
-            return ticket ? { ...rest, ticket: { ...ticket, written: new Date().toISOString(), conversation: id, ...(n.title !== note.title || n.text !== note.text ? { stale: true } : {}) } } : rest;
-          });
-          emit({ type: "changed", what: "notes" });
-        }
-      } });
-      patchNote(note.id, (n) => ({ ...n, writing: { run: w.id, started: new Date().toISOString() } }));
-      if (p) fileConversation(w.id, p.id);
-      renameConversation(w.id, `Ticket: ${name}`);
-      return send(res, 200, { ok: true, id: w.id, thread: w.id, position: queuedWork().indexOf(w) + 1, notes: loadNotes() });
     }
 
     // Ideas for a project ({ project, replace? }): the camp asks the smallest model what the project's
