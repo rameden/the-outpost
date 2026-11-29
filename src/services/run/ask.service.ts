@@ -3,7 +3,7 @@
 
 import { emit, type AskKind } from "./events.service.js";
 import { rl } from "./terminal.service.js";
-import { currentQuestId } from "./context.service.js";
+import { currentExpeditionId, currentQuestId } from "./context.service.js";
 import { CREW } from "../crew/crew.service.js";
 import { explainAsk } from "./explain.service.js";
 import { say } from "../crew/words.service.js";
@@ -56,4 +56,31 @@ export async function ask(q: Question, asked?: (id: string) => void, settle?: (a
   const answer = settle ? settle(given) : given;
   emit({ type: "answered", id, answer });
   return answer;
+}
+
+// ---------- Approvals answered from the browser ----------
+// Each remembers its expedition, so stopping one expedition only declines its own questions.
+const pendingAsks = new Map<string, { q: Question; resolve: (answer: string) => void; expeditionId?: string }>();
+// Mission control's asker: each question waits here until the page (or your phone) answers it.
+export function askOnThePage() {
+  setAsker((q) => new Promise((resolve) => pendingAsks.set(q.id, { q, resolve, expeditionId: currentExpeditionId() })));
+}
+// The questions still waiting for an answer, for the page's cards.
+export const openAsks = () => [...pendingAsks.entries()].map(([id, { q }]) => ({ id, ...q }));
+export const isWaiting = (id: string) => pendingAsks.has(id);
+// Answer one. False: it isn't waiting any more (it was answered already, or its run was stopped).
+export function answerAsk(id: string, answer: string): boolean {
+  const pending = pendingAsks.get(id);
+  if (!pending) return false;
+  pendingAsks.delete(id);
+  pending.resolve(answer);
+  return true;
+}
+// An expedition was stopped: the approvals it's waiting on are answered with "no".
+export function declineAsksOf(expeditionId: string) {
+  for (const [askId, p] of pendingAsks) {
+    if (p.expeditionId !== expeditionId) continue;
+    pendingAsks.delete(askId);
+    p.resolve("n");
+  }
 }

@@ -2,7 +2,7 @@
 // server's code ends up in the page). If the server changes what it sends, typecheck fails here.
 
 export type { CampEvent, AskKind } from "../../../src/services/run/events.service.ts";
-export type { CampState, AgentDetail } from "../../../src/server.ts";
+export type { CampState, AgentDetail } from "../../../src/services/outposts/campstate.service.ts";
 export type { CalendarWeek, WeekEvent, WeekCalendars } from "../../../src/services/integrations/gcal.service.ts";
 export type { ModelInfo } from "../../../src/providers/models.provider.ts";
 export type { Link } from "../../../src/services/projects/links.service.ts";
@@ -22,7 +22,7 @@ export type { JiraCard, JiraDetail, JiraPull, JiraRef, JiraStatus } from "../../
 export type { TreeEntry, Listing, FilePreview } from "../../../src/services/projects/explorer.service.ts";
 
 import type { CampEvent } from "../../../src/services/run/events.service.ts";
-import type { CampState } from "../../../src/server.ts";
+import type { CampState } from "../../../src/services/outposts/campstate.service.ts";
 import type { listModels } from "../../../src/providers/models.provider.ts";
 import type { checkpointDiff, undoCheckpoint } from "../../../src/services/run/checkpoints.service.ts";
 import type { saveUpload, saveZipFolder } from "../../../src/services/run/attachments.service.ts";
@@ -60,5 +60,5 @@ export type { PackPreview, SkillDetail, SkillFile } from "../../../src/services/
 export type { Payoff } from "../../../src/services/reports/reports.service.ts";
 export type { Brief, BriefLine } from "../../../src/services/reports/brief.service.ts";
 export type { Kind, WeekScore, Offer } from "../../../src/services/reports/reports.service.ts";
-export type { HomePage } from "../../../src/server.ts";
+export type { HomePage } from "../../../src/services/reports/home.service.ts";
 export type { ThreadStats, ContextPart } from "../../../src/services/reports/threadstats.service.ts";

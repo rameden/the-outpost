@@ -1,0 +1,53 @@
+// The live feed: the newest events kept in memory, and the pages' open event streams they go out on.
+// Mission control (server.ts) starts it, replays the buffer to a page that opens, and hands it each stream.
+import type { ServerResponse } from "node:http";
+import { onEvent, continueSeqFrom, type CampEvent } from "./events.service.js";
+import { keepInFeed, loadFeed, saveToFeed } from "../../stores/feed.store.js";
+
+const BUFFER_SIZE = 800;
+const STREAM_BACKLOG_MAX = 8_000_000;
+
+let buffer: CampEvent[] = [];
+const streams = new Set<ServerResponse>();
+
+// The feed is saved to camp/feed.jsonl and reloaded here, so it survives a restart. Called once,
+// as mission control starts: from then on every event is buffered, saved and sent to the open pages.
+export function startLiveFeed() {
+  buffer = loadFeed(BUFFER_SIZE);
+  continueSeqFrom(buffer.reduce((m, e) => Math.max(m, e.seq), 0));
+  onEvent(onCampEvent);
+}
+
+function onCampEvent(e: CampEvent) {
+  // Live streaming text goes out as it happens but isn't replayed (the final "text" event is).
+  if (e.type !== "text_delta") {
+    buffer.push(e);
+    if (buffer.length > BUFFER_SIZE) buffer.shift();
+  }
+  if (keepInFeed(e)) saveToFeed(e);
+  const line = `data: ${JSON.stringify(e)}\n\n`;
+  for (const res of streams) {
+    // A tab that has stopped reading (asleep, or stalled) would otherwise have every event held
+    // in memory for it. Past a few megabytes it's dropped: the page reconnects and is replayed the feed.
+    if (res.writableLength > STREAM_BACKLOG_MAX) { streams.delete(res); res.destroy(); continue; }
+    res.write(line);
+  }
+}
+
+// The newest events, oldest first: what a page that opens now is replayed.
+export const recentEvents = (): readonly CampEvent[] => buffer;
+
+// A conversation moved to another outpost: its runs' events leave this one's live feed too.
+export function forgetRuns(runs: Set<string>) {
+  for (let i = buffer.length - 1; i >= 0; i--) {
+    const e = buffer[i] as { type: string; id?: string; expeditionId?: string };
+    if (runs.has(e.expeditionId ?? (e.type === "expedition_start" || e.type === "expedition_end" ? e.id ?? "" : ""))) buffer.splice(i, 1);
+  }
+}
+
+// A page's open event stream: it gets every event from here on, until it closes (or is closed with the camp).
+export const addStream = (res: ServerResponse) => { streams.add(res); };
+export const dropStream = (res: ServerResponse) => { streams.delete(res); };
+export function endStreams() {
+  for (const res of streams) res.end();
+}

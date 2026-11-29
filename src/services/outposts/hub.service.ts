@@ -4,7 +4,7 @@
 // it reads an outpost's sign-in link out of what that outpost prints.
 //
 // The chart is a launcher, not a way in. It never holds an outpost's key: it starts the outpost's
-// own server and passes on the one-time sign-in link that server prints (src/server.ts, "Signing
+// own server and passes on the one-time sign-in link that server prints (signin.service.ts, "Signing
 // in"), exactly as you'd have copied it from the terminal.
 
 import { existsSync, readFileSync, statSync } from "node:fs";

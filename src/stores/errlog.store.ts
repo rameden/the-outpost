@@ -171,6 +171,24 @@ export function logError(source: string, err: unknown, extra?: Record<string, un
   } catch { /* never throws */ }
 }
 
+// Something failed where nobody is waiting for an answer (a timer, a poll, work off the queue):
+// said in the terminal as before, and put on file so it's still there tomorrow.
+export function failed(what: string, e: any, extra: Record<string, unknown> = {}) {
+  console.error(`💥 ${what}: ${e?.message ?? e}`);
+  logError("server", e, { what, ...extra });
+}
+
+// The page reports errors of its own (POST /api/client-error). A page stuck failing reports as
+// fast as it can, so past a few a minute the rest are dropped.
+const PAGE_ERRORS_A_MINUTE = 20;     // more than that in a minute is one fault repeating: the rest are dropped
+let pageErrors = { since: 0, count: 0 };
+// Is there room for one more this minute? (A new minute starts the count again.)
+export function pageErrorRoom(now = Date.now()): boolean {
+  if (now - pageErrors.since > 60_000) pageErrors = { since: now, count: 0 };
+  return pageErrors.count < PAGE_ERRORS_A_MINUTE;
+}
+export const countPageError = () => { pageErrors.count++; };
+
 // The newest n errors on file, oldest first (newest last, like the other logs).
 export function recentErrors(n = 50): ErrorLine[] {
   try {

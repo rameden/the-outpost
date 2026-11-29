@@ -10,68 +10,57 @@
 // requires a random token on everything that reads or changes the camp, so other websites can't
 // drive it. The token is kept between starts (camp/.token, see campToken) and never appears in a
 // link: the page (which holds nothing of the camp, and is served to anyone on this machine)
-// trades a one-time sign-in code for it, and keeps it in this browser (see "Signing in" below). The page runs under a Content-Security-Policy that
+// trades a one-time sign-in code for it, and keeps it in this browser (see signin.service.ts). The page runs under a Content-Security-Policy that
 // allows no inline code: only the scripts and styles this server serves.
 
 import http from "node:http";
-import { readFileSync, existsSync, readdirSync } from "node:fs";
+import { readFileSync, existsSync } from "node:fs";
 import { randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
-import { join, normalize, resolve, sep } from "node:path";
-import { onEvent, attachConsole, emit, continueSeqFrom, type CampEvent } from "./services/run/events.service.js";
-import { setAsker, LIKE, type Question } from "./services/run/ask.service.js";
-import { currentExpeditionId, newSteering, steer, type Steering } from "./services/run/context.service.js";
-import { checked, linkedRepos, prepareWorkspaces, workspaceStatus, commitWorkspace, openPullRequest, pullRequestFeedback, pushWorkspace, removeWorkspace, switchBranch, tryGit } from "./services/projects/repos.service.js";
-import { sandboxAvailable, sandboxKind, SANDBOX_NEEDS } from "./services/run/sandbox.service.js";
-import { DEFAULT_ALLOW } from "./services/run/shell.service.js";
-import { runExpedition, runDirect, QM_DEFAULTS, quartermasterSpec, runChat, CHAT, heldPlans } from "./services/run/quartermaster.service.js";
-import { ROSTER } from "./config/roster.js";
-import { resolveTurns } from "./services/run/agent.service.js";
-import { DEFAULT_MODEL, listModels, resolveModel } from "./providers/models.provider.js";
-import { agentSettings, setAgentSettings, EFFORTS, budgetUsd, setBudgetUsd, campRuntime, setRuntime, parallelLimit, setParallelLimit, PARALLEL_MAX, shellSettings, approvalLevel, setApprovalLevel, setShellLists, loosensApproval, loosensShell, setShellReviewer, setPlainApprovals, questLimit, setQuestLimit, QUESTS_MAX, selfEditAllowed, setSelfEdit, autoTitlesOn, setAutoTitles, fixAttempts, setFixAttempts, FIX_ATTEMPTS_MAX, reviewChangesOn, setReviewChanges, prWatchOn, setPrWatch, phoneSettings, setPhoneSettings, DEFAULT_TURNS, TURNS_MIN, TURNS_MAX, type Effort, termActions, setTermActions, memoryCare, setMemoryCare, smallModel, setSmallModel, autoExcluded, setAutoExcluded, uploadKeepDays, setUploadKeepDays } from "./services/outposts/settings.service.js";
+import { normalize, resolve, sep } from "node:path";
+import { attachConsole, emit } from "./services/run/events.service.js";
+import { answerAsk, askOnThePage, isWaiting, LIKE } from "./services/run/ask.service.js";
+import { steer } from "./services/run/context.service.js";
+import { checked, linkedRepos, prepareWorkspaces, workspaceStatus, commitWorkspace, openPullRequest, pullRequestFeedback, pushWorkspace, removeWorkspace, switchBranch } from "./services/projects/repos.service.js";
+import { sandboxAvailable, SANDBOX_NEEDS } from "./services/run/sandbox.service.js";
+import { runDirect, CHAT, heldPlans } from "./services/run/quartermaster.service.js";
+import { listModels } from "./providers/models.provider.js";
+import { setAgentSettings, EFFORTS, budgetUsd, setBudgetUsd, campRuntime, setRuntime, parallelLimit, setParallelLimit, PARALLEL_MAX, shellSettings, approvalLevel, setApprovalLevel, setShellLists, loosensApproval, loosensShell, setShellReviewer, setPlainApprovals, questLimit, setQuestLimit, QUESTS_MAX, selfEditAllowed, setSelfEdit, autoTitlesOn, setAutoTitles, fixAttempts, setFixAttempts, FIX_ATTEMPTS_MAX, reviewChangesOn, setReviewChanges, prWatchOn, setPrWatch, setPhoneSettings, TURNS_MIN, TURNS_MAX, type Effort, setTermActions, memoryCare, setMemoryCare, smallModel, setSmallModel, autoExcluded, setAutoExcluded, uploadKeepDays, setUploadKeepDays } from "./services/outposts/settings.service.js";
 import { pruneUploads, uploadsUsage } from "./services/outposts/uploads.service.js";
 import { claudeLogin, refreshPlanUsage } from "./providers/claude-code.provider.js";
-import { connectorStatus, closeConnectors, mcpToolsFor } from "./services/integrations/mcp.service.js";
+import { closeConnectors } from "./services/integrations/mcp.service.js";
 import { CAMP_ROOT, rl } from "./tools/tools.tool.js";
-import { CREW, CREW_IDS, findCrew, mentionedCrew, addMember, updateMember, removeMember, ownOf, activePack, setPack, addPack, updatePack, removePack, packsLeftOut, currentName, type CrewId } from "./services/crew/crew.service.js";
-import { PACKS, RETIRED } from "./shared/packs.js";
+import { CREW, findCrew, mentionedCrew, addMember, updateMember, removeMember, activePack, setPack, addPack, updatePack, removePack, type CrewId } from "./services/crew/crew.service.js";
 import { say, w as word, withPack } from "./services/crew/words.service.js"; // "word": w is what a piece of queued work is called here
-import { readMemory, recentSessions, readSession, writeMemory, listOutputs, workspace, ensureWorkspace } from "./services/memory/memory.service.js";
-import { loadJobs, saveJobs, claimJob, nextRunOf, scriptApproved, approveScript, saveJobByHand } from "./services/jobs/jobs.service.js";
+import { readSession, writeMemory, workspace } from "./services/memory/memory.service.js";
+import { loadJobs, saveJobs, approveScript, saveJobByHand } from "./services/jobs/jobs.service.js";
 import { isPaused, pause, pauseState, resume } from "./stores/pause.store.js";
-import { afterRound, clearGoal, continuationPrompt, goalFor, loadGoals, nextRound, resumeGoal, runEndsGoal, setGoal, stopGoal, type Goal } from "./services/run/goals.service.js";
-import { briefFor, cleanTrigger, loadTriggers, pollTrigger, pullItems, saveTriggers, setTriggerEnabled, POLL_MS, PR_TASK, type Trigger, type TriggerItem } from "./services/jobs/triggers.service.js";
-import { draftPullRequest, updatePullRequest, ticketOf, prStates, needsYou, checkPullRequests, markSeen, startPrWatch, checkPulls, freshPulls, pulls as knownPulls } from "./services/projects/pulls.service.js";
-import { briefDays, briefDue, readBrief, writeBrief } from "./services/reports/brief.service.js";
-import { dayOf } from "./utils/helpers.js";
-import { date, weekRange } from "./shared/dates.js";
-import { readRetro, retrosDue, runRetro, type Retro } from "./services/reports/reports.service.js";
-import { IDLE_FOR, lastAsked, markNightSeen, nightDue, nightPage, noteAsked, runNight } from "./services/jobs/nightshift.service.js";
-import { debriefsDue, readDebrief, runDebrief, workedOn } from "./services/reports/reports.service.js";
-import { offers, scoreboard } from "./services/reports/reports.service.js";
+import { clearGoal, goalFor, resumeGoal, setGoal } from "./services/run/goals.service.js";
+import { briefFor, cleanTrigger, loadTriggers, pullItems, saveTriggers, setTriggerEnabled, PR_TASK, type Trigger } from "./services/jobs/triggers.service.js";
+import { draftPullRequest, updatePullRequest, ticketOf, checkPullRequests, markSeen, startPrWatch, checkPulls } from "./services/projects/pulls.service.js";
+import { readBrief, writeBrief } from "./services/reports/brief.service.js";
+import { weekRange } from "./shared/dates.js";
+import { runRetro } from "./services/reports/reports.service.js";
+import { markNightSeen, nightPage, noteAsked, runNight } from "./services/jobs/nightshift.service.js";
+import { readDebrief, runDebrief, workedOn } from "./services/reports/reports.service.js";
 import { drive, setDrive } from "./services/outposts/settings.service.js";
-import { allQuests, recentQuests, questCost } from "./stores/questlog.store.js";
-import { wikiPages, WIKI_DIR, saveWikiPage, removeWikiPage } from "./services/memory/wiki.service.js";
-import { pendingDetails, approveSkill, rejectSkill } from "./services/skills/forge.service.js";
-import { archivedSkills, curate, curatorTick, lastPass, pinSkill, restoreSkill, standings } from "./services/skills/curator.service.js";
-import { reviews as learningReviews } from "./services/memory/learning.service.js";
-import { learning, setLearning } from "./services/outposts/settings.service.js";
-import { inspectPack, installPack, removeSkill, skillDetail, readSkillFile, saveSkillFile, alwaysFor, setSkillAlways } from "./services/skills/skillpacks.service.js";
-import { skillCommands } from "./services/outposts/settings.service.js";
-import { dueJobs, runJob, inboxEntries, inboxUnread, markInboxSeen, claimScheduler, schedulerOwner, toInbox } from "./services/jobs/scheduler.service.js";
+import { WIKI_DIR, saveWikiPage, removeWikiPage } from "./services/memory/wiki.service.js";
+import { approveSkill, rejectSkill } from "./services/skills/forge.service.js";
+import { curate, pinSkill, restoreSkill } from "./services/skills/curator.service.js";
+import { setLearning } from "./services/outposts/settings.service.js";
+import { inspectPack, installPack, removeSkill, skillDetail, readSkillFile, saveSkillFile, setSkillAlways } from "./services/skills/skillpacks.service.js";
+import { runJob, inboxUnread, markInboxSeen } from "./services/jobs/scheduler.service.js";
 import { threadStats } from "./services/reports/threadstats.service.js";
-import { feedEventsOf, feedSince, keepInFeed, loadFeed, saveToFeed, trimFeed } from "./stores/feed.store.js";
+import { feedEventsOf, feedSince } from "./stores/feed.store.js";
 import { accessFrom, addressOf, hostAllowed, isLocal, relayed } from "./services/outposts/access.service.js";
 import { hostname, networkInterfaces } from "node:os";
-import { writeAtomic } from "./utils/atomic.js";
-import { creditState, planLimits, pausedUntil, pauseMessage, resumeNow, limitLabel, usageMeasuredAt } from "./stores/limits.store.js";
+import { resumeNow, usageMeasuredAt } from "./stores/limits.store.js";
 import { checkpointDiff, undoCheckpoint } from "./services/run/checkpoints.service.js";
 import { allTurns, latestDirect, setPlanAside, threadFor } from "./stores/threads.store.js";
-import { chainNote, chainReady, unchain } from "./services/run/chains.service.js";
-import { followResume, loadQueue, planRestore, saveQueue, type SavedWork, type SentRequest } from "./stores/queuefile.store.js";
+import { type SentRequest } from "./stores/queuefile.store.js";
 import { ASIDE_BRIEFS, isAsideBrief } from "./config/review.js";
 import { projectPayoff } from "./services/reports/reports.service.js";
 import { phoneConfig, startPhoneBridge } from "./services/integrations/phone.service.js";
-import { buildRequest, imageType, saveUpload, saveZipFolder, searchFiles, UPLOADS_DIR, type Attachment, type RequestContent } from "./services/run/attachments.service.js";
+import { buildRequest, imageType, saveUpload, saveZipFolder, searchFiles, UPLOADS_DIR, type Attachment } from "./services/run/attachments.service.js";
 import { loadNotes, saveNote, removeNote, patchNote } from "./stores/notes.store.js";
 import { noteName, parseTicket, ticketRequest } from "./services/projects/ticket.service.js";
 import { advanceTicket, createTicket, createTickets, draftTickets, getTicket, loadTickets, MAE_KEY, MAE_NOTE, maeTicketMarkdown, removeTicket, updateTicket } from "./services/projects/tickets.service.js";
@@ -79,76 +68,48 @@ import { passIdea, suggestIdeas } from "./services/projects/ideas.service.js";
 import { loadLinks, addLink, removeLink } from "./services/projects/links.service.js";
 import { githubStatus, switchGithub } from "./services/integrations/github.service.js";
 import { listening, moveChoices, moveOut, startHandOvers } from "./services/outposts/handover.service.js";
-import { history, conversationEvents, addProject, updateProject, renameProject, removeProject, orderProjects, renameConversation, moveConversation, removeConversation, fileConversation, projectOf, getProject, searchConversations, forkConversation, historyVersion, GENERAL } from "./services/projects/conversations.service.js";
+import { history, conversationEvents, addProject, updateProject, renameProject, removeProject, orderProjects, renameConversation, moveConversation, removeConversation, fileConversation, projectOf, getProject, searchConversations, forkConversation, GENERAL } from "./services/projects/conversations.service.js";
 import { projectPage, setProjectNotes, setProjectBrief, surveyRequest } from "./services/projects/projects.service.js";
-import { titleConversation } from "./services/run/titles.service.js";
-import { afterRun, forgetLine, pinLine, memoryOverview, proposals, proposeMerge, proposeTidy, settleProposal } from "./services/memory/keeping.service.js";
+import { forgetLine, pinLine, proposeMerge, proposeTidy, settleProposal } from "./services/memory/keeping.service.js";
 import { memoryGraph, memoryWhy } from "./services/memory/memgraph.service.js";
 import { logKept, writeAbout } from "./stores/memlog.store.js";
-import { anthropicKeyState, setAnthropicKey, approveProvider, connectProvider, disconnectProvider, providersState } from "./providers/providers.provider.js";
-import { connectVoice, disconnectVoice, listVoices, setVoice, speak, voiceState } from "./services/integrations/voice.service.js";
+import { setAnthropicKey, approveProvider, connectProvider, disconnectProvider } from "./providers/providers.provider.js";
+import { connectVoice, disconnectVoice, listVoices, setVoice, speak } from "./services/integrations/voice.service.js";
 import { writeModelGuide } from "./services/routing/modelguide.service.js";
 import { isAutoChoice, POLICY } from "./services/routing/routing.service.js";
 import { routingReport } from "./services/routing/autoroute.service.js";
 import { chroniclePage, chronicleRequest, saveChronicle, weekFacts, weekOf } from "./services/reports/reports.service.js";
-import { giveFeedback, feedbackFor, unratedList, unratedRuns } from "./services/memory/feedback.service.js";
-import { logError } from "./stores/errlog.store.js";
+import { giveFeedback, feedbackFor, unratedList } from "./services/memory/feedback.service.js";
+import { countPageError, logError, pageErrorRoom } from "./stores/errlog.store.js";
 import { noteFollowup, recordSignal, sendsFindingsBack, signalText } from "./stores/signals.store.js";
 import { promoteRun } from "./services/reports/promote.service.js";
 import { weekReport } from "./services/reports/weekly.service.js";
 import { listTerminals, openTerminal, streamTerminal, writeTerminal, resizeTerminal, closeTerminal, lockTerminal } from "./services/outposts/term.service.js";
-import { CALLBACK_PATH as GCAL_CALLBACK, CalendarError, calendarStatus, finishCalendarLink, pickWeekCalendars, redirectFor, startCalendarLink, unlinkCalendar, weekCalendarChoices, weekEvents } from "./services/integrations/gcal.service.js";
-import { connectJira, disconnectJira, findIssues, JIRA_KEY, JIRA_NOTE, JiraError, jiraStatus, pulledTickets, readIssue, saveJiraFilter, ticketDetail, writeBack, writeBackSettings, saveWriteBack } from "./services/integrations/jira.service.js";
-import { runFinished } from "./services/integrations/jiramoments.service.js";
-import { SlackSetupError, saveSlack, slackStatus, startSlackGateway, stopSlackGateway } from "./services/integrations/slack.service.js";
+import { CALLBACK_PATH as GCAL_CALLBACK, CalendarError, finishCalendarLink, pickWeekCalendars, redirectFor, startCalendarLink, unlinkCalendar, weekCalendarChoices, weekEvents } from "./services/integrations/gcal.service.js";
+import { connectJira, disconnectJira, findIssues, JIRA_KEY, JIRA_NOTE, JiraError, pulledTickets, readIssue, saveJiraFilter, ticketDetail, writeBack, saveWriteBack } from "./services/integrations/jira.service.js";
+import { SlackSetupError, saveSlack, startSlackGateway, stopSlackGateway } from "./services/integrations/slack.service.js";
 import { gatewayHost } from "./services/integrations/gateway-host.service.js";
 import { CAMP_FILES, campFile, explorerRoot, listFolder, previewFile, imageFile, changedFiles, findFiles, fileDiff } from "./services/projects/explorer.service.js";
 import { pickFolder } from "./services/projects/picker.service.js";
 import { uiPage, uiAsset, uiCsp, uiNotBuilt, splashPage, SPLASH_CSP, ASSET_CACHE, isAppPath } from "./services/outposts/ui-files.service.js";
 import { OUTPOST, describeOutpost, renameOutpost, withOutpost } from "./config/outpost.js";
-import { chartAddress } from "./services/outposts/hub.service.js";
 import { SIGN_IN_LINK_ENV, printsSignInLink } from "./services/outposts/signin-print.service.js";
 import { isMae, sh, watcherStatus } from "./services/jobs/watcher.service.js";
 import { startReleaseNotes } from "./services/outposts/releases.service.js";
+import { campToken, newSignInCode, takeSignInCode } from "./services/outposts/signin.service.js";
+import { agentDetail, BOOT_ID, state } from "./services/outposts/campstate.service.js";
+import { addStream, dropStream, endStreams, forgetRuns, recentEvents, startLiveFeed } from "./services/run/livefeed.service.js";
+import { aboutWork, afterResume, busyToMove, closeQueue, drain, endOf, enqueue, followResumed, inFlight, isRunning, keepQueue, kickGoal, markPlanStarted, planStarted, queuedJob, queuedWork, restoreQueue, runningWork, sentWork, stopWork, threadBusy } from "./services/run/queue.service.js";
+import { notePaused, startFeedTrim, startJobTick, startPullRefresh, startUnasked, startUploadTidy, waitingOnYou } from "./services/jobs/ticks.service.js";
+import { pollTriggers, startFromPull, startTriggerPolls } from "./services/jobs/trigger-work.service.js";
+import { homePage, learnYourName } from "./services/reports/home.service.js";
 
 // CAMP_PORT wins; else the port this outpost was given (camp/outpost.json); else 4747.
 const PORT = Number(process.env.CAMP_PORT ?? OUTPOST.port);
-// The page's key. It's kept in camp/.token (yours alone to read, and off limits to the crew's
-// tools) and used again on the next start, so a tab you left open carries on after the camp
-// restarts instead of being locked out. Start with CAMP_NEW_TOKEN=1 (or delete the file) for a new one.
-const TOKEN_PATH = "camp/.token";
-function campToken(): string {
-  if (process.env.CAMP_NEW_TOKEN !== "1") {
-    try {
-      const kept = readFileSync(TOKEN_PATH, "utf8").trim();
-      if (/^[0-9a-f]{48}$/.test(kept)) return kept;
-    } catch { /* none yet */ }
-  }
-  const fresh = randomBytes(24).toString("hex");
-  try { writeAtomic(TOKEN_PATH, fresh + "\n", { mode: 0o600 }); } catch { /* it still works for this launch */ }
-  return fresh;
-}
 const TOKEN = campToken();
 
-// ---------- Signing in ----------
-// The link the camp prints carries a sign-in code, not the key: good once, for one browser. The
-// page trades it for the key (POST /api/login) and keeps the key in that browser's own storage
-// for this address and port, which no other site or local server can read. So nothing lasting
-// ends up in the browser's history, the address bar, or a bookmark, and after the first time
-// http://localhost:<port>/ opens by itself. (A cookie would have been simpler, but browsers send
-// a cookie to every port on a host: any other local server you opened would be handed it.)
 // Who can reach it: this machine only, or (CAMP_LAN=1) your other machines at home too. See access.service.ts.
 const ACCESS = accessFrom(process.env, hostname(), networkInterfaces());
-const signInCodes = new Map<string, number>(); // code → when it lapses (Infinity: when it's used, or the camp stops)
-// lasts: how long the code is good for, in minutes. The ones the camp's own terminal prints keep
-// until used; one made from the page, for another device, lapses after ten minutes.
-function newSignInCode(lasts = Infinity): string {
-  const code = randomBytes(16).toString("hex");
-  signInCodes.set(code, lasts === Infinity ? Infinity : Date.now() + lasts * 60_000);
-  if (signInCodes.size > 20) signInCodes.delete(signInCodes.keys().next().value!); // the oldest unused ones lapse
-  return code;
-}
-const takeSignInCode = (code: string) => { const until = signInCodes.get(code); signInCodes.delete(code); return until !== undefined && Date.now() < until; };
 const linkAt = (origin: string, code: string) => `${origin}#k=${code}`;
 const HERE = `http://localhost:${PORT}/`;
 // The address to use from another machine (LAN mode): the first name this machine goes by.
@@ -164,775 +125,38 @@ function newSignInLink(): string {
   return linkAt(HERE, code) + (fromElsewhere() ? `\n   From another machine: ${linkAt(fromElsewhere()!, code)}` : "");
 }
 const STYLE_NONCE = randomBytes(18).toString("base64url"); // for the terminal pane's style rules (see ui-files.service.ts)
-const BOOT_ID = randomBytes(6).toString("hex");
 const MAX_BODY = 1_000_000;
 const MAX_UPLOAD_BODY = 36_000_000; // one file per request: ~25 MB once base64-encoded
 const MAX_PAGE_ERROR_BODY = 32_000;  // the page reporting an error of its own: a message and a stack, nothing more
-const PAGE_ERRORS_A_MINUTE = 20;     // more than that in a minute is one fault repeating: the rest are dropped
-let pageErrors = { since: 0, count: 0 };
-const BUFFER_SIZE = 800;
-const TICK_MS = 30_000;
-const STREAM_BACKLOG_MAX = 8_000_000;
 
 attachConsole(() => ({ lead: CREW.quartermaster.name, back: word("back"), say })); // the terminal still shows everything
 
-// ---------- Event buffer + live streams ----------
-// The feed is saved to camp/feed.jsonl and reloaded here, so it survives a restart.
-const buffer: CampEvent[] = loadFeed(BUFFER_SIZE);
-continueSeqFrom(buffer.reduce((m, e) => Math.max(m, e.seq), 0));
-const streams = new Set<http.ServerResponse>();
-onEvent((e) => {
-  // Live streaming text goes out as it happens but isn't replayed (the final "text" event is).
-  if (e.type !== "text_delta") {
-    buffer.push(e);
-    if (buffer.length > BUFFER_SIZE) buffer.shift();
-  }
-  if (keepInFeed(e)) saveToFeed(e);
-  const line = `data: ${JSON.stringify(e)}\n\n`;
-  for (const res of streams) {
-    // A tab that has stopped reading (asleep, or stalled) would otherwise have every event held
-    // in memory for it. Past a few megabytes it's dropped: the page reconnects and is replayed the feed.
-    if (res.writableLength > STREAM_BACKLOG_MAX) { streams.delete(res); res.destroy(); continue; }
-    res.write(line);
-  }
-});
+// ---------- Event buffer + live streams (livefeed.service.ts) ----------
+startLiveFeed();
 
-// ---------- Approvals answered from the browser ----------
-// Each remembers its expedition, so stopping one expedition only declines its own questions.
-const pendingAsks = new Map<string, { q: Question; resolve: (answer: string) => void; expeditionId?: string }>();
-setAsker((q) => new Promise((resolve) => pendingAsks.set(q.id, { q, resolve, expeditionId: currentExpeditionId() })));
-
-// Plans held for later that have been started this time the camp is up (a run records it as it starts,
-// and this covers one still waiting in the queue), so a second click doesn't start one twice.
-const startedPlans = new Set<string>();
-
-// ---------- Several expeditions at once; past the limit, work waits its turn ----------
-// Each piece of work has its own expedition id and stop signal, so its events, approvals, and
-// Stop button stay its own. The limit (settings "parallel", default 3) keeps a subscription's
-// usage limits (or API spend) from draining all at once.
-// steering: what you say to it while it runs (the Steer box on its card) reaches the agents working in it.
-// task: the request's opening words, for the page's list of what's running and waiting.
-// after: a chained request, held until that run has finished. held: the run it waited on didn't
-// finish cleanly (how it ended), so it stays put until you start it anyway or take it off.
-// said: a message's words in full, and retext: change them while it waits (null if they can't be).
-type Work = { id: string; label: string; run: (signal: AbortSignal, id: string, steering: Steering) => Promise<unknown>; controller?: AbortController; steering: Steering;
-  task?: string; after?: string; held?: string; said?: string; retext?: (said: string) => string | null;
-  thread?: string; // the conversation it's a turn of, when it's one a goal could be set on (goals.service.ts)
-  request?: SentRequest }; // a message sent from the page, as asked: what's kept on disk to start it after a restart
-const queue: Work[] = [];
-const running = new Map<string, Work>();
-
-// The queue is kept on disk (queuefile.store.ts), with the runs that are going, so a restart loses
-// nothing that was waiting. Written on every change: not before what was kept has been brought
-// back (restoreQueue), and not once the camp is closing, when what's left is what the next start picks up.
-let queueKept = false;
-const keptAs = (w: Work): SavedWork => ({ id: w.id, label: w.label, ...(w.task ? { task: w.task } : {}), ...(w.after ? { after: w.after } : {}),
-  ...(w.held ? { held: w.held } : {}), ...(w.thread ? { thread: w.thread } : {}), ...(w.request ? { request: w.request } : {}) });
-function keepQueue() {
-  if (!queueKept) return;
-  try { saveQueue({ queued: queue.map(keptAs), running: [...running.values()].map(keptAs) }); }
-  catch (e: any) { console.error(`💥 saving the queue: ${e?.message ?? e}`); }
-}
-
-// Something failed where nobody is waiting for an answer (a timer, a poll, work off the queue):
-// said in the terminal as before, and put on file so it's still there tomorrow (errlog.store.ts).
-function failed(what: string, e: any, extra: Record<string, unknown> = {}) {
-  console.error(`💥 ${what}: ${e?.message ?? e}`);
-  logError("server", e, { what, ...extra });
-}
-
-// When each run ended (since this start): a conversation's record keeps when a run began, not
-// when it finished, and a follow-up signal says how long after the answer you wrote back.
-const endedAt = new Map<string, number>();
-function noteEnded(id: string) {
-  endedAt.set(id, Date.now());
-  if (endedAt.size > 500) endedAt.delete(endedAt.keys().next().value!); // the oldest: long past being followed up
-}
-// The same for a run from before this start, as near as the quest log says: its last piece of work, and how long that took.
-function endOf(id: string): number | undefined {
-  const known = endedAt.get(id);
-  if (known) return known;
-  let end = 0;
-  for (const q of allQuests()) if (q.expedition === id) end = Math.max(end, Date.parse(q.time) + (q.seconds || 0) * 1000 || 0);
-  return end || undefined;
-}
-// The run a signal recorded here is about (signals.store.ts): its conversation and project and, where
-// its label says, who it was with.
-const aboutWork = (w: Work) => ({
-  expedition: w.id,
-  ...(w.thread ? { thread: w.thread, project: projectOf(w.thread).id } : {}),
-  ...(w.label === "expedition" ? { agent: "quartermaster" } : w.label === "chat" ? { agent: CHAT } : w.label.startsWith("@") ? { agent: w.label.slice(1) } : {}),
-});
+// Approvals answered from the browser (ask.service.ts).
+askOnThePage();
 
 // A ticket (Jira's or Mae's) attached to the message being written: saved as a file in that
 // message's uploads, so it's read like any other attachment and stays as it was when attached.
 const attachTicket = (key: string, text: string, batch: unknown) =>
   ({ ...saveUpload({ name: `${key}.md`, data: Buffer.from(text).toString("base64"), batch: batch as string | undefined }), key });
 
-function enqueue(work: Omit<Work, "id" | "steering">): Work {
-  const w = { ...work, id: randomUUID(), steering: newSteering() };
-  queue.push(w);
-  drain();
-  return w;
-}
-
-// While your plan's usage limit is used up, nothing new starts; the queue picks up at the reset.
-// The same while everything is paused (camp/PAUSE, pause.store.ts): what's queued, chained or sent
-// meanwhile waits here, what's running runs on, and it all starts when you resume.
-let resumeTimer: NodeJS.Timeout | null = null;
-function drain() {
-  const paused = pausedUntil();
-  if (resumeTimer) { clearTimeout(resumeTimer); resumeTimer = null; }
-  if (paused) {
-    resumeTimer = setTimeout(drain, Math.min(paused - Date.now() + 1000, 2_000_000_000));
-    resumeTimer.unref();
-  }
-  while (!paused && !isPaused() && running.size < parallelLimit()) {
-    const at = queue.findIndex(ready);
-    if (at < 0) break;
-    const w = queue.splice(at, 1)[0];
-    w.controller = new AbortController();
-    running.set(w.id, w);
-    w.run(w.controller.signal, w.id, w.steering)
-      .then((r) => (w.thread ? goalAfter(w, r) : undefined))
-      .catch((err: any) => failed(w.label, err, { expedition: w.id }))
-      .finally(() => {
-        running.delete(w.id);
-        noteEnded(w.id);
-        emit({ type: "changed", what: "queue" });
-        drain();
-      });
-  }
-  keepQueue();
-  emit({ type: "changed", what: "queue" });
-}
-
-// A chained request waits for the run it follows (chains.service.ts).
-const inFlight = (id: string) => running.has(id) || queue.some((q) => q.id === id);
-const ready = (w: Work) => chainReady(w, inFlight);
-
-// A message sent from the page, as a piece of work, made from what was asked: so it starts the
-// same way whether it was sent just now or brought back from camp/queue.json after a restart.
-// built: what it says, as read when it was sent; left out, it's read when it starts.
-function sentWork(r: SentRequest, built?: { content: RequestContent; attached: Attachment[] }): Omit<Work, "id" | "steering"> {
-  const words = (said: string) => (r.named ? said.match(/^@\w+\s+([\s\S]+)$/)?.[1] ?? "Take a look at what I attached." : said);
-  const request = () => (built ??= buildRequest(words(r.text), r.attachments));
-  const where = r.where;
-  // Worked out when it starts, not now: a chained request follows what its predecessor ended up doing.
-  const chained = () => {
-    if (!r.after) return { workspaces: r.workspaces, links: where.links, extraSystem: undefined as string | undefined };
-    const before = allTurns().find((t) => t.expedition === r.after);
-    const named = new Set(loadLinks().map((l) => l.name));
-    return {
-      workspaces: r.workspaces ?? (r.replyTo ? undefined : before?.workspaces),
-      links: [...new Set([...where.links, ...(before?.links ?? []), ...Object.keys(before?.workspaces ?? {})])].filter((l) => named.has(l) && !(where.without ?? []).includes(l)),
-      extraSystem: chainNote(before, !!r.inThread && before?.thread === r.inThread),
-    };
-  };
-  // While it waits its turn, what you wrote can be changed (the status stack's Edit). Who it's
-  // for and what's attached stay as they were; a goal it set is reworded with it.
-  const retext = r.editable ? (said: string) => {
-    const to = said.match(/^@(\w+)\s+([\s\S]+)$/);
-    if (r.named ? to?.[1].toLowerCase() !== r.named.toLowerCase() : to && findCrew(to[1])) return "It stays with whoever it was for. To send it to someone else, take it off and send a new one.";
-    r.text = said;
-    built = { content: buildRequest(words(said), r.attachments).content, attached: request().attached };
-    const goal = r.goal && goalFor(r.goal.thread);
-    if (r.goal && goal?.set === r.goal.set) r.goal = { thread: r.goal.thread, set: setGoal(r.goal.thread, r.named ? said.replace(/^@\w+\s+/, "") : said, goal.maxRounds).set };
-    return null;
-  } : undefined;
-  const task = (r.named ? r.text.match(/^@\w+\s+([\s\S]+)$/)?.[1] ?? r.text : r.text).replace(/\s+/g, " ").slice(0, 90);
-  const base = { task, after: r.after, said: r.text, retext, request: r };
-  if (r.kind === "chat") return { ...base, label: "chat", run: async (signal, id, steering) => {
-    const c = chained();
-    const res = await runChat(request().content, { attached: request().attached, signal, id, replyTo: r.replyTo, steering, stillRunning: inFlight, links: c.links, without: where.without, model: where.model, extraSystem: c.extraSystem });
-    if (r.isNew) void titleConversation(id, r.text, res.text);
-    return res;
-  } };
-  if (r.kind === "direct") return { ...base, label: `@${r.to}`, run: async (signal, id, steering) => {
-    const c = chained();
-    const res = await runDirect(r.to!, request().content, "direct", request().attached, signal, id, r.replyTo, { workspaces: c.workspaces, steering, stillRunning: inFlight, ...where, links: c.links, extraSystem: c.extraSystem, aside: !!r.aside });
-    if (r.isNew && res) void titleConversation(id, r.text, res.text);
-    if (res && !r.aside) void afterRun({ run: id, who: r.to!, project: where.project, task: r.text, reply: res.text });
-    if (res && !r.aside) void runFinished(id, res.status).catch(() => { /* the ticket goes without */ });
-    return res;
-  } };
-  return { ...base, label: "expedition", run: async (signal, id, steering) => {
-    const c = chained();
-    // review: have this run's changes reviewed before it reports, whatever the project and camp are set to.
-    const res = await runExpedition(request().content, { attached: request().attached, signal, id, replyTo: r.replyTo, workspaces: c.workspaces, steering, stillRunning: inFlight, ...where, links: c.links, extraSystem: c.extraSystem,
-      ...(typeof r.review === "boolean" ? { review: r.review } : {}), ...(r.plan ? { approvedPlan: r.plan } : {}) });
-    if (r.isNew) void titleConversation(id, r.text, res.text);
-    void afterRun({ run: id, who: "quartermaster", project: where.project, task: r.text, reply: res.text });
-    void runFinished(id, res.status).catch(() => { /* the ticket goes without */ });
-    return res;
-  } };
-}
-
-// What was waiting when the camp last went down goes back on the queue, as it was: the same ids,
-// the same order, what was attached. What waited behind a run the restart cut off is held until
-// that run is resumed (or you start it anyway); the rest carries on by itself (queuefile.store.ts).
-function restoreQueue() {
-  if (closing) return;
-  const saved = loadQueue();
-  queueKept = true;
-  if (!saved.queued.length && !saved.running.length) return keepQueue();
-  const turns = new Map(allTurns().map((t) => [t.expedition, t.status]));
-  const began = (id: string) => turns.has(id) || buffer.some((e) => e.type === "expedition_start" && e.id === id);
-  const plan = planRestore(saved, { began, endedAs: (id) => turns.get(id) });
-  for (const s of plan.queue) {
-    const w: Work = { ...sentWork(s.request!), id: s.id, label: s.label, steering: newSteering(), after: s.after, held: s.held, thread: s.thread };
-    if (s.task) w.task = s.task;
-    if (s.request!.plan) startedPlans.add(s.request!.plan.ask); // a plan already on its way isn't started a second time
-    queue.push(w);
-  }
-  if (plan.queue.length) console.log(`   ${plan.queue.length} waiting request${plan.queue.length === 1 ? " is" : "s are"} back in the queue from before the restart.`);
-  for (const d of plan.dropped) if (!d.request) console.log(`   Not brought back after the restart: ${d.task || d.label} (it starts again by its own means, or you can ask for it again).`);
-  drain();
-}
-
-// Stop one expedition (or, with no id, everything running): cancel its calls and answer the
-// approvals it's waiting on with "no". A queued one is simply taken off the queue.
-function stopWork(id?: string): string[] {
-  const stopped: string[] = [];
-  const waiting = id ? queue.findIndex((w) => w.id === id) : -1;
-  if (waiting >= 0) {
-    const [w] = queue.splice(waiting, 1);
-    unchain(queue, w); // what was queued behind it keeps waiting for what it waited for
-    stopped.push(w.label);
-    // Its goal has nothing left to carry it on: one whose conversation never started goes with
-    // it, and any other ends here, to be taken up again when you say.
-    if (w.thread && goalFor(w.thread)?.status === "active" && !threadBusy(w.thread)) {
-      if (allTurns().some((t) => t.thread === w.thread)) stopGoal(w.thread, runEndsGoal("stopped")!);
-      else clearGoal(w.thread);
-    }
-  }
-  for (const w of running.values()) {
-    if (id && w.id !== id) continue;
-    if (!w.controller || w.controller.signal.aborted) continue;
-    w.controller.abort();
-    stopped.push(w.label);
-    for (const [askId, p] of pendingAsks) {
-      if (p.expeditionId !== w.id) continue;
-      pendingAsks.delete(askId);
-      p.resolve("n");
-    }
-  }
-  if (stopped.length) { keepQueue(); emit({ type: "changed", what: "queue" }); }
-  return stopped;
-}
-
-function queuedJob(name: string) {
-  return [...running.values(), ...queue].some((w) => w.label === `job:${name}`);
-}
-
-// Every tick. Each due job is claimed before it's queued (claimJob stamps its last run, which
-// moves its next run on), so whatever happens between here and the run starting, the same slot is
-// never queued twice: not by the next tick, not by a watcher, not after a crash and restart.
-let wasPaused = isPaused();
-setInterval(() => {
-  try {
-    // camp/PAUSE can come and go by hand: the page hears of it, and a pause lifted starts the queue again.
-    if (isPaused() !== wasPaused) {
-      wasPaused = !wasPaused;
-      emit({ type: "changed", what: "pause" });
-      if (!wasPaused) afterResume();
-    }
-    if (!claimScheduler("ui")) return; // `npm run watch` already has the jobs
-    for (const due of dueJobs()) {
-      if (queuedJob(due.name)) continue;
-      const job = claimJob(due.name);
-      if (job) enqueue({ label: `job:${job.name}`, run: (signal, id) => runJob(job, signal, id, { claimed: true }) });
-    }
-  } catch (e: any) {
-    failed("scheduled jobs", e); // a timer has nobody to catch for it: one bad tick mustn't end the camp
-  }
-}, TICK_MS);
-
-// Uploads nothing uses any more are deleted once they're as old as you said (Settings → General),
-// a little after start-up and then once a day. Never, unless you set a number of days.
-function tidyUploads() {
-  const days = uploadKeepDays();
-  if (!days) return;
-  try {
-    const gone = pruneUploads(days);
-    if (gone.batches) console.log(`🧹 Cleared ${gone.files} upload${gone.files === 1 ? "" : "s"} nothing uses any more (older than ${days} days).`);
-  } catch (e: any) { failed("clearing uploads", e); }
-}
-setTimeout(tidyUploads, 60_000).unref();
-setInterval(tidyUploads, 24 * 3_600_000).unref();
-
-// The feed file is trimmed at start-up; a camp that stays up for weeks checks now and then too.
-setInterval(() => { trimFeed(); }, 6 * 3_600_000).unref();
+// What the outpost does by the clock (ticks.service.ts): scheduled jobs every tick, uploads and the
+// feed kept tidy, and (after the hand-overs) the brief, retros, debriefs, curator and night shift.
+startJobTick();
+startUploadTidy();
+startFeedTrim();
 
 // Conversations moved here from another outpost on this machine are taken in now and on a slow poll (handover.service.ts).
 startHandOvers();
+startUnasked();
+startPullRefresh();
 
-// ---------- Triggers: work that starts when an issue or ticket arrives (triggers.service.ts) ----------
-// Each new item starts an ordinary expedition, filed under the trigger's project, whose plan
-// waits for your OK like any other.
-async function startFromTrigger(t: Trigger, item: TriggerItem) {
-  const brief = await briefFor(t, item);
-  if (t.kind === "github-pr" && item.pr) return startFromPull(t, item, brief);
-  const project = projectOf(undefined, t.project);
-  let workspaces: Awaited<ReturnType<typeof prepareWorkspaces>> | undefined;
-  if (t.worktree) {
-    const repos = new Set((await linkedRepos()).filter((r) => r.access === "write").map((r) => r.link));
-    const wanted = t.link ? [t.link] : project.links ?? [];
-    const chosen = Object.fromEntries(wanted.filter((l) => repos.has(l)).map((l) => [l, { mode: "new" as const, branch: `camp/${t.kind === "jira" ? item.id.toLowerCase() : `issue-${item.id.slice(1)}`}` }]));
-    try { if (Object.keys(chosen).length) workspaces = await prepareWorkspaces(chosen, item.title, randomUUID()); }
-    catch (e: any) { failed(`trigger ${t.name}`, e); }
-  }
-  const links = [...new Set([...(t.link ? [t.link] : []), ...Object.keys(workspaces ?? {})])];
-  const shown = `${t.kind === "jira" ? item.id : `Issue ${item.id}`}: ${item.title}`;
-  const stillRunning = (id: string) => running.has(id) || queue.some((q) => q.id === id);
-  const w = enqueue({ label: `trigger:${t.name}`, task: shown.slice(0, 90), run: async (signal, id, steering) => {
-    const r = await runExpedition(brief, { signal, id, steering, stillRunning, displayTask: shown, workspaces, project: project.id, links, by: `trigger:${t.name}`,
-      ...(item.jira ? { jira: item.jira } : {}) });
-    void titleConversation(id, shown, r.text);
-    return r;
-  } });
-  fileConversation(w.id, project.id);
-}
-
-// Something new on one of your pull requests (pulls.service.ts). Feedback carries on the conversation
-// that did the work, so the crew has what was done and why in front of it; with no such
-// conversation it starts one. New commits to describe go to the Scribe, who steps into that
-// conversation for the one turn. Either way what happens next waits for you: a plan to approve,
-// or the exact new description on a card.
-function startFromPull(t: Trigger, item: TriggerItem, brief: string, by = `trigger:${t.name}`) {
-  const pr = item.pr!;
-  const stillRunning = (id: string) => running.has(id) || queue.some((q) => q.id === id);
-  const found = threadFor(pr.continues, stillRunning);
-  // The Quartermaster's conversations are carried on; someone else's (a chat with one crew member) is left as it is.
-  const thread = found && (pr.describe || !found.direct) && found.agent !== CHAT ? found : null;
-  const replyTo = thread ? pr.continues : undefined;
-  const project = projectOf(thread?.thread, t.project);
-  const links = [...new Set([...(thread?.links ?? []), ...(t.link ? [t.link] : [])])];
-  const shown = `Pull request #${pr.number}: ${pr.describe ? "new commits to describe" : "new feedback"} (${item.title})`;
-  const w = pr.describe
-    ? enqueue({ label: by, task: shown.slice(0, 90), run: async (signal, id, steering) => {
-        const r = await runDirect("scribe", brief, "direct", undefined, signal, id, replyTo, { steering, stillRunning, project: project.id, links, by, aside: !!thread && thread.agent !== "scribe" });
-        if (!replyTo && r) void titleConversation(id, shown, r.text);
-        return r;
-      } })
-    : enqueue({ label: by, task: shown.slice(0, 90), run: async (signal, id, steering) => {
-        const r = await runExpedition(brief, { signal, id, steering, stillRunning, displayTask: shown, replyTo, project: project.id, links, by, ...(thread?.model ? { model: thread.model } : {}) });
-        if (!replyTo) void titleConversation(id, shown, r.text);
-        return r;
-      } });
-  if (!replyTo) fileConversation(w.id, project.id);
-  return { id: w.id, thread: thread?.thread ?? w.id };
-}
-
-// ---------- A goal on a conversation (goals.service.ts) ----------
-// When a run in a conversation with a goal ends, the judge is asked and, if there's more to do,
-// the next round goes out as a reply in that conversation, through the same queue as a message of
-// yours: so the parallel limit, the usage pause, the budget and Stop all apply to it as usual.
-const threadBusy = (thread: string, but?: string) => [...running.values(), ...queue].some((x) => x.thread === thread && x.id !== but);
-async function goalAfter(w: Work, r: unknown) {
-  const result = r as { status?: unknown; text?: unknown } | null | undefined;
-  if (!w.thread || !result || typeof result.status !== "string") return;
-  await goalCheck(w.thread, { id: w.id, status: result.status, text: typeof result.text === "string" ? result.text : "" });
-}
-async function goalCheck(thread: string, run: { id: string; status: string; text: string }) {
-  if (goalFor(thread)?.status !== "active") return;
-  // You (or a chain) already have something on its way in this conversation: how that run ends decides.
-  if (threadBusy(thread, run.id)) return;
-  const turn = allTurns().find((t) => t.expedition === run.id);
-  // A plan you approved to start later is yours to start: no round is sent past it.
-  const next = await afterRound(thread, run, { project: projectOf(thread).id, paused: isPaused(), waiting: !!turn?.parked && !turn.parked.aside });
-  const goal = goalFor(thread);
-  const started = next && !threadBusy(thread, run.id) ? sendGoalRound(next, run.id) : null;
-  if (goal?.lastReason && !goal.owed) {
-    const text = started ? `Not there yet: ${goal.lastReason} Round ${goal.rounds} of ${goal.maxRounds} is starting.`
-      : goal.status === "done" ? `Goal reached. ${goal.lastReason}`
-      : goal.status === "blocked" ? `The goal needs you. ${goal.lastReason}`
-      : goal.status === "stopped" ? `The goal stopped. ${goal.lastReason}` : "";
-    if (text) emit({ type: "notice", who: "Goal", emoji: "🎯", depth: 0, text, expeditionId: started ?? run.id });
-  }
-}
-// One more round: a reply in the conversation, to whoever it's with, saying keep going.
-function sendGoalRound(goal: Goal, lastRun: string): string | null {
-  const found = threadFor(lastRun, isRunning);
-  if (!found) return null;
-  const project = projectOf(found.thread).id;
-  const brief = continuationPrompt(goal);
-  const shown = `🎯 Goal, round ${goal.rounds} of ${goal.maxRounds}: ${goal.goal}`;
-  const where = { project, links: found.links ?? [], ...(found.without?.length ? { without: found.without } : {}), ...(found.model ? { model: found.model } : {}) };
-  const label = "goal", task = shown.replace(/\s+/g, " ").slice(0, 90);
-  const w = found.agent === CHAT
-    ? enqueue({ label, task, thread: found.thread, run: (signal, id, steering) =>
-        runChat(brief, { signal, id, replyTo: lastRun, steering, stillRunning: isRunning, links: where.links, without: where.without, model: where.model }) })
-    : found.direct
-    ? enqueue({ label, task, thread: found.thread, run: async (signal, id, steering) => {
-        const r = await runDirect(found.agent, brief, "direct", undefined, signal, id, lastRun, { steering, stillRunning: isRunning, ...where, by: "goal" });
-        if (r) void afterRun({ run: id, who: found.agent, project, task: goal.goal, reply: r.text });
-        if (r) void runFinished(id, r.status).catch(() => { /* the ticket goes without */ });
-        return r;
-      } })
-    : enqueue({ label, task, thread: found.thread, run: async (signal, id, steering) => {
-        const r = await runExpedition(brief, { signal, id, replyTo: lastRun, steering, stillRunning: isRunning, displayTask: shown, ...where, by: "goal" });
-        void afterRun({ run: id, who: "quartermaster", project, task: goal.goal, reply: r.text });
-        void runFinished(id, r.status).catch(() => { /* the ticket goes without */ });
-        return r;
-      } });
-  return w.id;
-}
-// Start a round yourself: a goal set on a conversation that's standing still, or one taken up again.
-function kickGoal(thread: string): boolean {
-  if (threadBusy(thread)) return false;
-  const last = allTurns().filter((t) => t.thread === thread && !t.aside).pop();
-  const goal = last ? nextRound(thread) : null;
-  return !!goal && !!sendGoalRound(goal, last!.expedition);
-}
-// The pause is lifted: the queue starts again, and runs that ended meanwhile get their verdict.
-function afterResume() {
-  drain();
-  for (const g of loadGoals()) {
-    if (g.status !== "active" || !g.owed) continue;
-    const turn = allTurns().find((t) => t.expedition === g.owed);
-    if (turn) void goalCheck(g.thread, { id: turn.expedition, status: turn.status, text: turn.reply }).catch((e) => failed("goal", e));
-  }
-}
-
-// ---------- What the camp does unasked: the morning brief and the weekly retro ----------
-// Both are worked out from the record (brief.service.ts, retro.ts). The brief calls no model; the retro
-// makes one small call per project per week, and only proposes: you approve what's kept.
-const isRunning = (id: string) => running.has(id) || queue.some((q) => q.id === id);
-// A conversation with a run of it going or waiting (one it could be moved away from mid-flight, say).
-const busyToMove = (thread: string, runs: string[]) => threadBusy(thread) || runs.some(isRunning);
-const waitingOnYou = () => { try { return { memory: proposals().length, skills: pendingDetails().length }; } catch { return { memory: 0, skills: 0 }; } };
-let retroing = false;
-// A ticket's debrief (debrief.ts): one small call when it's done, which only proposes too.
-let debriefing = false;
-const debriefFailed = new Map<string, number>(); // one that couldn't be written is tried again in an hour, not every minute
-const lessonsLine = (n: number) => (n ? ` ${n} ${n === 1 ? "lesson is" : "lessons are"} waiting for your say in Settings, Memory.` : "");
-let nighting = false;
-setInterval(() => {
-  try {
-    if (!isPaused() && briefDue()) void writeBrief({ running: isRunning, waiting: waitingOnYou(), announce: true }).catch((e) => failed("morning brief", e));
-    if (!retroing && !pausedUntil() && !isPaused()) {
-      const due = retrosDue();
-      if (due.length) {
-        retroing = true;
-        void (async () => { for (const r of due) await runRetro(r.id, r.week).catch((e) => failed("retro", e)); })().finally(() => { retroing = false; });
-      }
-    }
-    if (!debriefing && !pausedUntil() && !isPaused()) {
-      const due = debriefsDue().filter((key) => Date.now() - (debriefFailed.get(key) ?? 0) > 3_600_000);
-      if (due.length) {
-        debriefing = true;
-        void (async () => {
-          for (const key of due) {
-            try {
-              const d = await runDebrief(key);
-              emit({ type: "notice", who: "Tickets", emoji: "🎫", depth: 0, text: `${key} is debriefed: how the ${word("crew")} did on it is on the ticket.${lessonsLine(d.proposed.length)}` });
-            } catch (e: any) { debriefFailed.set(key, Date.now()); failed(`debrief ${key}`, e); }
-          }
-        })().finally(() => { debriefing = false; });
-      }
-    }
-    // The skills curator (curator.service.ts): a look over the crew's own skills when the camp is idle and
-    // the last look is old enough. It archives, never deletes, and says what it moved.
-    if (!pausedUntil()) {
-      const pass = curatorTick(Date.now(), { busy: running.size > 0 || queue.length > 0 || retroing || debriefing || nighting, asked: lastAsked(), idleFor: IDLE_FOR });
-      if (pass?.archived.length) toInbox(`Skills archived (${date(pass.at)})`,
-        `Nobody had used ${pass.archived.length === 1 ? "this skill" : "these skills"} in a while, so ${pass.archived.length === 1 ? "it's" : "they're"} in the archive now (skills/_archive). Nothing was deleted: restore from Settings → Skills.\n\n${pass.archived.map((k) => `- ${k}`).join("\n")}`);
-    }
-    // The night shift (nightshift.service.ts): off unless switched on, and only when nothing else is going on.
-    if (!nighting && !isPaused() && nightDue(new Date(), { busy: running.size > 0 || queue.length > 0 || retroing || debriefing })) {
-      nighting = true;
-      void runNight().catch((e) => failed("night shift", e)).finally(() => { nighting = false; });
-    }
-  } catch (e: any) {
-    failed("brief and retro", e);
-  }
-}, 60_000).unref();
-// Your pull requests are read again every ten minutes while the watch is on (the same switch as prs.ts).
-setInterval(() => { if (prWatchOn()) void freshPulls(9 * 60_000).catch(() => { /* next time */ }); }, 10 * 60_000).unref();
-setTimeout(() => { if (prWatchOn()) void freshPulls(9 * 60_000).catch(() => {}); }, 25_000).unref();
-
-// What to call you on the entry page: the first name git commits under here, if it has one.
-let yourName = "";
-void tryGit(process.cwd(), ["config", "user.name"]).then((n) => { yourName = n.trim().split(/\s+/)[0] ?? ""; });
-
-// The entry page: today's brief (or the latest there is), the scoreboard, what the camp could
-// take over, and each project's latest retro. project: one project's numbers only.
-function homePage(project?: string) {
-  const days = briefDays();
-  const board = scoreboard({ project });
-  const retros: (Retro & { project: string; name: string })[] = [];
-  for (const p of history().projects) {
-    if (p.id === GENERAL) continue;
-    const latest = [board.weeks.at(-1)?.week, board.weeks.at(-2)?.week].flatMap((w) => (w ? [readRetro(p.id, w)] : [])).find(Boolean);
-    if (latest) retros.push({ ...latest, project: p.id, name: p.name });
-  }
-  const known = knownPulls();
-  // held: plans approved to start later, waiting for you (read live, not from the morning's brief).
-  const held = heldPlans().filter((h) => !project || h.project === project);
-  return { name: yourName, today: dayOf(new Date()), brief: days.length ? readBrief(days[0]) : null, days, board, offers: offers(board), retros, drive: drive(), held,
-    pulls: { fetched: known.fetched, count: known.pulls.filter((p) => p.state === "OPEN").length, ...(known.error ? { error: known.error } : {}) },
-    ...nightPage() }; // night: what the night shift left that you haven't seen; lastNight: a line on the latest one
-}
-export type HomePage = ReturnType<typeof homePage>;
-let polling = false;
-async function pollTriggers() {
-  if (polling || pausedUntil() || isPaused()) return;
-  polling = true;
-  try {
-    for (const t of loadTriggers().filter((x) => x.enabled)) {
-      for (const item of await pollTrigger(t)) await startFromTrigger(t, item).catch((e) => failed(`trigger ${t.name}`, e));
-    }
-  } finally { polling = false; }
-}
-setInterval(() => void pollTriggers(), POLL_MS).unref();
-setTimeout(() => void pollTriggers(), 15_000).unref();
-
-// ---------- State for the panels ----------
-// Spending from the quest log: every API call is logged once (the Quartermaster's own calls,
-// and each quest's), so summing entries doesn't double count.
-function spending(all: ReturnType<typeof recentQuests>) {
-  const now = Date.now();
-  const day = new Date(); day.setHours(0, 0, 0, 0);
-  let today = 0, week = 0, total = 0;
-  const byAgent: Record<string, number> = {}; // today's, by whose calls they were (Orbit's gauge on each planet)
-  for (const q of all) {
-    const c = questCost(q);
-    total += c;
-    const t = new Date(q.time).getTime();
-    if (t >= day.getTime()) { today += c; if (q.character) { const who = currentName(q.character); byAgent[who] = (byAgent[who] ?? 0) + c; } }
-    if (now - t < 7 * 86_400_000) week += c;
-  }
-  // Learning reviews (learning.service.ts) are logged apart from the runs they looked at, so they're added
-  // here: the totals are everything spent, and `reviews` is how much of each was reviews.
-  const reviews = { today: 0, week: 0, total: 0, count: 0 };
-  for (const r of learningReviews()) {
-    const c = r.costUsd, t = new Date(r.time).getTime();
-    total += c; reviews.total += c; reviews.count++;
-    if (t >= day.getTime()) { today += c; reviews.today += c; const who = CREW[r.agent as CrewId]?.name; if (who) byAgent[who] = (byAgent[who] ?? 0) + c; }
-    if (now - t < 7 * 86_400_000) { week += c; reviews.week += c; }
-  }
-  return { today, week, total, byAgent, reviews };
-}
-
-// Skills a crew member can use: its own plus the shared ones.
-function skillsFor(id: CrewId) {
-  const out: { owner: string; name: string; description: string; always: boolean }[] = []; // always: its instructions are in every one of their prompts
-  for (const owner of [id, "shared"]) {
-    const dir = join("skills", owner);
-    if (!existsSync(dir)) continue;
-    for (const name of readdirSync(dir)) {
-      const file = join(dir, name, "SKILL.md");
-      if (!existsSync(file)) continue;
-      const description = readFileSync(file, "utf8").match(/^description:\s*(.+)$/m)?.[1]?.trim() ?? "";
-      out.push({ owner, name, description, always: alwaysFor(owner, name).includes(id) });
-    }
-  }
-  return out;
-}
-
-// Every approved skill on disk, by owner (a crew member, or "shared").
-function installedSkills() {
-  const out: ({ owner: string; name: string; description: string; path: string; commands: string[]; alwaysFor: string[] } & ReturnType<ReturnType<typeof standings>>)[] = [];
-  if (!existsSync("skills")) return out;
-  const standingOf = standings(); // how much each is used, and where the curator has it (curator.service.ts)
-  for (const owner of readdirSync("skills")) {
-    const dir = join("skills", owner);
-    if (!existsSync(dir) || owner.startsWith(".") || owner.startsWith("_")) continue; // (_pending and _archive aren't installed)
-    for (const name of readdirSync(dir)) {
-      const file = join(dir, name, "SKILL.md");
-      if (!existsSync(file)) continue;
-      const description = readFileSync(file, "utf8").match(/^description:\s*(.+)$/m)?.[1]?.trim() ?? "";
-      // commands: what you let this skill run without asking (an imported skill's scripts, or prefixes you gave it).
-      out.push({ owner, name, description, path: file, commands: (skillCommands()[`${owner}/${name}`] ?? []).map((c) => c.prefix),
-        alwaysFor: alwaysFor(owner, name), // the crew members who follow it always, not just when a task matches
-        ...standingOf(owner, name) });
-    }
-  }
-  return out;
-}
-
-async function agentDetail(id: CrewId) {
-  const c = CREW[id];
-  const spec = id === "quartermaster" ? quartermasterSpec() : ROSTER[id];
-  const { model, effort } = resolveModel({ id, model: spec.model, effort: spec.effort });
-  const runs = recentQuests(Number.MAX_SAFE_INTEGER).filter((q) => currentName(q.character) === c.name).reverse();
-  const done = runs.filter((r) => r.status === "done").length;
-  const costs = runs.map((r) => questCost(r));
-  ensureWorkspace(id);
-  const memoryFile = workspace(id).memory;
-  const mcp = await mcpToolsFor(id);
-  // Runs from before runs were linked to transcripts: find the session that ended during the run.
-  const sessions = recentSessions(id, 2000);
-  const linked = runs.map((r) => {
-    if (r.session) return r;
-    const start = new Date(r.time).getTime();
-    const match = sessions.find((s) => {
-      const end = new Date(s.time).getTime();
-      return end >= start && end <= start + (r.seconds + 10) * 1000;
-    });
-    return match ? { ...r, session: match.file } : r;
-  });
-  return {
-    id, name: c.name, emoji: c.emoji, role: c.role, personality: c.personality, handles: c.handles, notFor: c.notFor, aliases: c.aliases,
-    model, effort: effort ?? "default", defaultModel: spec.model ?? DEFAULT_MODEL, defaultEffort: spec.effort ?? "default",
-    overridden: !!(agentSettings(id).model || agentSettings(id).effort),
-    xp: done * 10,
-    stats: {
-      runs: runs.length,
-      done,
-      successRate: runs.length ? Math.round((100 * done) / runs.length) : null,
-      cost: costs.reduce((a, b) => a + b, 0),
-      avgSeconds: runs.length ? Math.round(runs.reduce((s, r) => s + r.seconds, 0) / runs.length) : null,
-      lastActive: runs[0]?.time ?? null,
-    },
-    runs: linked.slice(0, 100).map((r, i) => ({ ...r, cost: costs[i] })),
-    sessions: recentSessions(id, 60),
-    memory: existsSync(memoryFile) ? readFileSync(memoryFile, "utf8").replace(/^# .*\n+/, "") : "",
-    outputs: listOutputs(id),
-    tools: [...spec.tools, ...mcp].map((t) => ("name" in t.def ? t.def.name : "tool")),
-    skills: skillsFor(id),
-  };
-}
-
-// What /api/agent and /api/state send. The page imports these types (ui/src/types/camp.ts), so it is
-// checked against what the server really returns.
-export type AgentDetail = Awaited<ReturnType<typeof agentDetail>>;
-
-// full: everything. Otherwise the records only Settings shows (every agent's memory, the quest
-// log, the wiki, connectors, the inbox, installed skills) are left out: the page asks for those
-// when Settings is open, and every other refresh stays light.
-export type CampState = Awaited<ReturnType<typeof fullState>>;
-// historySeen: the history stamp the page already has. A light refresh leaves history out when
-// it's unchanged (it's most of the answer, and the sidebar needn't redraw).
-// here: is the browser asking on the camp's own machine? Some settings are changed only there (see onlyHere).
-async function state(full = true, historySeen?: string, here = true): Promise<CampState> {
-  return fullState(full, historySeen, here);
-}
-async function fullState(full: boolean, historySeen: string | undefined, here: boolean) {
-  const historyNow = historyVersion();
-  const sameHistory = !full && historySeen === historyNow;
-  const all = recentQuests(Number.MAX_SAFE_INTEGER);
-  const none = <T,>(make: () => T): T => (full ? make() : (undefined as T)); // not sent: the page keeps what it had
-  const xp: Record<string, number> = {};
-  for (const q of all) if (q.status === "done") { const who = currentName(q.character); xp[who] = (xp[who] ?? 0) + 10; }
-  return {
-    bootId: BOOT_ID,
-    here,
-    characters: CREW_IDS.map((id) => {
-      const c = CREW[id];
-      const base = id === "quartermaster" ? QM_DEFAULTS : ROSTER[id];
-      const { model, effort } = resolveModel({ id, model: base?.model, effort: base?.effort });
-      const override = agentSettings(id);
-      return {
-        id, name: c.name, emoji: c.emoji, role: c.role, personality: c.personality,
-        // A crew member you added: everything the dialog needs to show and edit them.
-        custom: !!c.custom, color: c.color ?? null,
-        ...(c.custom ? { handles: c.handles, notFor: c.notFor, persona: (ownOf(id) ?? c).persona ?? "", abilities: c.abilities ?? {}, aliases: (ownOf(id) ?? c).aliases,
-          // Their own name and icon (what the dialog edits), and their names under theme packs.
-          ownName: (ownOf(id) ?? c).name, ownEmoji: (ownOf(id) ?? c).emoji, matchTheme: !!ownOf(id)?.matchTheme, themed: ownOf(id)?.themed ?? {} } : {}),
-        model, effort: effort ?? "default",
-        maxTurns: resolveTurns({ id, maxTurns: base?.maxTurns }), defaultMaxTurns: base?.maxTurns ?? DEFAULT_TURNS,
-        defaultModel: base?.model ?? DEFAULT_MODEL, defaultEffort: base?.effort ?? "default",
-        overridden: !!(override.model || override.effort || override.maxTurns),
-        helpers: id !== "quartermaster" && override.helpers === true, // may send helpers of its own while it works
-      };
-    }),
-    // The theme pack that's on, and every pack there is: the page needs the others' names for the
-    // six too, to know whose an old name in the history is.
-    pack: activePack().id,
-    packs: PACKS,
-    // Packs of yours in camp/packs.json that didn't pass the check, and why (Settings says so), and
-    // the names your packs used to give, by crew id: old history is still written with them.
-    packsLeftOut: packsLeftOut(),
-    packNamesBefore: RETIRED,
-    // Other models you've connected (DeepSeek, Gemini, Groq, OpenAI, OpenRouter): which, and how many models each offers. Never a key.
-    providers: none(() => providersState()),
-    anthropic: anthropicKeyState(),
-    // Reading aloud (voice.service.ts): whether ElevenLabs is connected, and which voice and model read. Never the key.
-    voice: voiceState(),
-    // What's remembered, line by line, and what's waiting for your say (keeping.service.ts).
-    memory: none(() => memoryOverview()),
-    memoryProposals: none(() => proposals()),
-    memories: none(() => CREW_IDS.map((id) => ({ id, name: CREW[id].name, emoji: CREW[id].emoji, memory: readMemory(id), sessions: recentSessions(id, 1000).length }))),
-    xp,
-    running: [...running.values()].map((w) => ({ id: w.id, label: w.label, task: w.task ?? "" })),
-    queued: queue.map((w) => ({ id: w.id, label: w.label, task: w.task ?? "", after: w.after ?? null, held: w.held ?? null, ...(w.retext ? { text: w.said ?? "" } : {}) })),
-    parallel: parallelLimit(),
-    sandbox: { on: shellSettings().sandbox === true, available: sandboxAvailable(), kind: sandboxKind() },
-    // Everything the Settings page shows that isn't already above.
-    settings: {
-      approval: approvalLevel(),
-      allow: shellSettings().allow ?? [],
-      exact: shellSettings().exact ?? [],
-      deny: shellSettings().deny ?? [],
-      allowHosts: shellSettings().allowHosts ?? [],
-      askAlways: shellSettings().ask ?? [],
-      reviewer: shellSettings().reviewer === true,
-      plainApprovals: shellSettings().explain === true,
-      defaultAllow: DEFAULT_ALLOW,
-      questsAtOnce: questLimit(),
-      questsMax: QUESTS_MAX,
-      parallelMax: PARALLEL_MAX,
-      selfEdit: selfEditAllowed(),
-      autoTitles: autoTitlesOn(),
-      uploadKeepDays: uploadKeepDays(), // null: uploads are never deleted by themselves
-      fixAttempts: fixAttempts(),
-      fixAttemptsMax: FIX_ATTEMPTS_MAX,
-      reviewChanges: reviewChangesOn(),
-      prWatch: prWatchOn(),
-      termActions: termActions(),
-      memoryCare: memoryCare(),
-      learning: learning(), // the learning review and the skills curator (Settings → Skills)
-      smallModel: smallModel(),
-      autoExclude: autoExcluded(), // models Auto never picks
-      jiraWrite: writeBackSettings(),
-      phone: { topic: phoneSettings().topic ?? "", server: phoneSettings().server ?? "", approve: phoneSettings().approve ?? null, on: !!phoneConfig() },
-      runtimeLocked: process.env.CAMP_RUNTIME ?? null,
-      outpost: OUTPOST.name, // this outpost's name ("Outpost Mae"); Settings, General renames it
-      outpostDescription: OUTPOST.description ?? "", // what it's for, in the user's words; Settings, General edits it
-      chart: chartAddress(process.env.CAMP_CHART), // the star chart that started this outpost, if one did: the header links back to it
-      // Where it can be reached from: only here, or (LAN mode) your other machines, at these addresses.
-      lan: ACCESS.lan ? ACCESS.names.map((n) => addressOf(n, PORT)) : null,
-    },
-    installedSkills: none(() => installedSkills()),
-    archivedSkills: none(() => archivedSkills()), // skills the curator set aside (skills/_archive): kept, and one click to restore
-    curator: none(() => lastPass()),               // its last look: when, and what it moved
-    reviews: none(() => learningReviews().slice(-40).reverse()), // the latest learning reviews, for Usage
-    limits: campRuntime() === "claude-code" ? planLimits().map((l) => ({ ...l, label: limitLabel(l.type) })) : [],
-    credit: campRuntime() === "claude-code" ? creditState() : null, // extra usage: running on credit, and how much is left
-    limitsMeasured: usageMeasuredAt() || null, // when the plan's own usage figures were last read
-    pausedUntil: pausedUntil(),
-    pauseMessage: pausedUntil() ? pauseMessage(pausedUntil()!) : null,
-    jobsRunBy: schedulerOwner()?.owner ?? null, // "ui" (here), "watch" (a terminal or background watcher), or nobody yet
-    phone: !!phoneConfig(),
-    asks: [...pendingAsks.entries()].map(([id, { q }]) => ({ id, ...q })),
-    paused: pauseState(), // everything is paused by you (camp/PAUSE): { since?, reason? }, or null
-    goals: loadGoals(),
-    // next: when it next comes due, worked out here so the page needn't know cron. scriptApproved: false means its script won't run until you approve it.
-    jobs: loadJobs().map((j) => ({ ...j, next: j.enabled ? nextRunOf(j)?.toISOString() ?? null : null, ...(j.script ? { scriptApproved: scriptApproved(j) } : {}) })),
-    triggers: loadTriggers().map(({ seen, ...t }) => ({ ...t, seen: seen?.length ?? 0 })),
-    quests: none(() => all.slice(-80).reverse().map((q) => ({ ...q, cost: questCost(q) }))),
-    spend: spending(all),
-    budgetUsd: budgetUsd() ?? null,
-    connectors: full ? await connectorStatus() : (undefined as unknown as Awaited<ReturnType<typeof connectorStatus>>),
-    wiki: none(() => wikiPages()),
-    skills: pendingDetails(),
-    inboxCount: inboxUnread(), // for the badge in Settings' own menu: what you haven't marked as read
-    unrated: unratedRuns(),    // runs from the last two weeks you haven't given a thumb, and the newest of them (feedback.service.ts)
-    inbox: none(() => inboxEntries()),
-    links: loadLinks(),
-    history: sameHistory ? (undefined as unknown as ReturnType<typeof history>) : history(), // your conversations, filed under projects (the sidebar)
-    historyVersion: historyNow,
-    jira: jiraStatus(),   // whether your Jira account is linked, and as whom (never the token)
-    slack: slackStatus(), // whether Slack is on, who may use it, and whether it's connected (never a token)
-    gcal: calendarStatus(), // whether your Google Calendar is linked, as whom, and whether the crew may add events (never a token)
-    // The pull requests of recent worktrees, as the camp last saw them (prs.ts). attention: there's something new to look at.
-    prs: prStates().map((p) => ({ ...p, attention: needsYou(p) })),
-    runtime: campRuntime(),
-    login: campRuntime() === "claude-code" ? await claudeLogin() : null,
-  };
-}
+// What to call you on the entry page (home.service.ts).
+learnYourName();
+// Triggers: work that starts when an issue or ticket arrives (trigger-work.service.ts).
+startTriggerPolls();
 
 // ---------- HTTP plumbing ----------
 function send(res: http.ServerResponse, status: number, body: unknown, type = "application/json") {
@@ -1066,19 +290,20 @@ const server = http.createServer(async (req, res) => {
       // page that loads then would have nowhere to put that run's events: send the earlier part of
       // every running expedition first (from the feed on disk), then the buffer. Events arrive in
       // order, and a page that's only reconnecting skips the ones it has by number.
+      const buffer = recentEvents();
       const from = buffer[0]?.seq ?? Infinity;
       const begun = new Set(buffer.flatMap((e) => (e.type === "expedition_start" ? [e.id] : [])));
-      const cutOff = [...running.keys()].filter((id) => !begun.has(id));
+      const cutOff = [...runningWork().keys()].filter((id) => !begun.has(id));
       if (cutOff.length) {
         try { for (const e of feedEventsOf(cutOff)) if (e.seq < from) res.write(`data: ${JSON.stringify(e)}\n\n`); }
         catch { /* the feed file couldn't be read: the page shows what the buffer has */ }
       }
       for (const e of buffer) res.write(`data: ${JSON.stringify(e)}\n\n`);
-      streams.add(res);
+      addStream(res);
       const ping = setInterval(() => res.write(": ping\n\n"), 20_000);
       req.on("close", () => {
         clearInterval(ping);
-        streams.delete(res);
+        dropStream(res);
       });
       return;
     }
@@ -1086,7 +311,7 @@ const server = http.createServer(async (req, res) => {
     // The last day of the feed, for Orbit to play back.
     if (req.method === "GET" && url.pathname === "/api/feed/day") return send(res, 200, { events: feedSince(Date.now() - 86_400_000) });
 
-    if (req.method === "GET" && url.pathname === "/api/state") { freshenUsage(); return send(res, 200, await state(url.searchParams.get("full") !== "0", url.searchParams.get("history") ?? undefined, fromHere(req))); }
+    if (req.method === "GET" && url.pathname === "/api/state") { freshenUsage(); return send(res, 200, await state(url.searchParams.get("full") !== "0", url.searchParams.get("history") ?? undefined, fromHere(req), ACCESS.lan ? ACCESS.names.map((n) => addressOf(n, PORT)) : null)); }
 
     if (req.method === "GET" && url.pathname === "/api/wiki") {
       const rel = normalize(url.searchParams.get("path") ?? "");
@@ -1324,11 +549,9 @@ const server = http.createServer(async (req, res) => {
     // report that's too big, isn't JSON or says nothing is dropped without a word; so is anything
     // past a few a minute, since a page stuck failing reports as fast as it can.
     if (url.pathname === "/api/client-error") {
-      const now = Date.now();
-      if (now - pageErrors.since > 60_000) pageErrors = { since: now, count: 0 };
-      const report = pageErrors.count < PAGE_ERRORS_A_MINUTE ? await readJson(req, MAX_PAGE_ERROR_BODY).catch(() => null) : null;
+      const report = pageErrorRoom() ? await readJson(req, MAX_PAGE_ERROR_BODY).catch(() => null) : null;
       if (report && typeof report === "object" && typeof report.message === "string" && report.message.trim()) {
-        pageErrors.count++;
+        countPageError();
         const source = ["render", "window", "promise"].includes(report.source) ? report.source : "window";
         logError(`page:${source}`, { message: report.message, stack: typeof report.stack === "string" ? report.stack : undefined },
           typeof report.view === "string" && report.view.trim() ? { view: report.view.trim().slice(0, 80) } : undefined);
@@ -1423,7 +646,7 @@ const server = http.createServer(async (req, res) => {
       // { resume: <expedition id> }: pick up a run that was cut off or stopped, from what it had done.
       const resume = typeof body.resume === "string" ? body.resume : undefined;
       // A run that's still going (or waiting its turn) has nothing to pick up: a second run beside it would only get in its way.
-      if (resume && (running.has(resume) || queue.some((q) => q.id === resume))) return send(res, 409, { error: "That run is still going, so there's nothing to resume. Reload the page if it isn't showing as running." });
+      if (resume && (runningWork().has(resume) || queuedWork().some((q) => q.id === resume))) return send(res, 409, { error: "That run is still going, so there's nothing to resume. Reload the page if it isn't showing as running." });
       if (resume) { body.replyTo = resume; text ||= "Pick up where this left off and finish the job. Check what's already done before redoing anything."; }
       // { start: <plan card id> }: start a plan you approved earlier to start later. It carries on
       // the conversation it was planned in, already approved, and goes once.
@@ -1432,7 +655,7 @@ const server = http.createServer(async (req, res) => {
         const planned = allTurns().find((t) => t.parked?.ask === body.start);
         if (!planned?.parked) return send(res, 404, { error: "That plan can't be found any more. Ask for it again." });
         if (planned.parked.aside) return send(res, 410, { error: "That plan was set aside, so it won't start. Start the plan that took its place, or ask for it again." });
-        if (startedPlans.has(body.start) || allTurns().some((t) => t.started === body.start)) return send(res, 409, { error: "That plan has already been started." });
+        if (planStarted(body.start) || allTurns().some((t) => t.started === body.start)) return send(res, 409, { error: "That plan has already been started." });
         held = planned.parked;
         body.replyTo = planned.expedition;
         text ||= "Start the plan.";
@@ -1452,7 +675,7 @@ const server = http.createServer(async (req, res) => {
       // to carry on its latest direct chat.
       let replyTo = typeof body.replyTo === "string" ? body.replyTo : undefined;
       if (!replyTo && body.chat && who && who.id !== "quartermaster") replyTo = latestDirect(who.id);
-      const stillRunning = (id: string) => running.has(id) || queue.some((q) => q.id === id);
+      const stillRunning = (id: string) => runningWork().has(id) || queuedWork().some((q) => q.id === id);
       const thread = threadFor(replyTo, stillRunning);
       // In a plain chat (which has no crew), "@scribe" anywhere in the message hands it to them,
       // not only at the start. In a chat that's going, they step in for the turn and read it.
@@ -1536,10 +759,10 @@ const server = http.createServer(async (req, res) => {
         ...(held ? { plan: held } : {}), ...(aside ? { aside } : {}), editable: !held && !resume && !aside,
       };
       const w = enqueue(sentWork(request, built));
-      if (held) { startedPlans.add(held.ask); emit({ type: "plan_started", ask: held.ask, run: w.id }); }
+      if (held) { markPlanStarted(held.ask); emit({ type: "plan_started", ask: held.ask, run: w.id }); }
       // Resuming a run the restart cut off: what was queued behind it waits for this run instead.
-      if (resume && followResume(queue, resume, w.id)) drain();
-      const position = queue.indexOf(w) + 1; // 0: it started right away
+      if (resume) followResumed(resume, w.id);
+      const position = queuedWork().indexOf(w) + 1; // 0: it started right away
       const conversation = replyTo && thread ? thread.thread : w.id; // a new conversation is named after its first run
       if (isNew) fileConversation(conversation, project.id);
       // On record (signals.store.ts): this message follows a run that has ended, so it says something
@@ -1675,7 +898,7 @@ const server = http.createServer(async (req, res) => {
       try {
         const id = String(body.id ?? "");
         if (body.action === "remove") {
-          if ([...running.values(), ...queue].some((w) => w.label === `@${id}`)) return send(res, 409, { error: "They're in the middle of something. Wait for it to finish, or stop it first." });
+          if ([...runningWork().values(), ...queuedWork()].some((w) => w.label === `@${id}`)) return send(res, 409, { error: "They're in the middle of something. Wait for it to finish, or stop it first." });
           if (!removeMember(id)) return send(res, 404, { error: `${noSuch()} (the original ones can't be removed).` });
         } else if (body.action === "update") updateMember(id, body.member ?? {});
         else if (body.action === "add") addMember(body.member ?? {});
@@ -1715,7 +938,7 @@ const server = http.createServer(async (req, res) => {
         : body.action === "project.order" ? orderProjects(body.ids)
         : body.action === "conversation.rename" ? (renameConversation(id, body.title), true)
         : body.action === "conversation.move" ? moveConversation(id, String(body.project ?? ""))
-        : body.action === "conversation.remove" ? (running.has(id) ? false : (removeConversation(id), true))
+        : body.action === "conversation.remove" ? (runningWork().has(id) ? false : (removeConversation(id), true))
         : null;
       if (done === null) return send(res, 400, { error: "Unknown action" });
       return send(res, done ? 200 : 404, done ? { ok: true, history: history(), project } : { error: "That didn't work: it may be gone already, or still running." });
@@ -1728,10 +951,7 @@ const server = http.createServer(async (req, res) => {
       const moved = moveOut(id, body.to, { busy: busyToMove });
       if (!moved.ok) return send(res, 409, { error: moved.error });
       // Its events leave this outpost's live feed too.
-      for (let i = buffer.length - 1; i >= 0; i--) {
-        const e = buffer[i] as { type: string; id?: string; expeditionId?: string };
-        if (runs.has(e.expeditionId ?? (e.type === "expedition_start" || e.type === "expedition_end" ? e.id ?? "" : ""))) buffer.splice(i, 1);
-      }
+      forgetRuns(runs);
       return send(res, 200, { ok: true, history: history(), to: moved.to.name, running: await listening(moved.to.port) });
     }
 
@@ -1756,7 +976,7 @@ const server = http.createServer(async (req, res) => {
     }
     // Say something to a running expedition ({ id, text }). The agents working in it see it on their next step.
     if (url.pathname === "/api/steer") {
-      const w = running.get(String(body.id));
+      const w = runningWork().get(String(body.id));
       const said = String(body.text ?? "").trim();
       if (!w) return send(res, 409, { error: `That ${word("expedition")} isn't running any more. Use Reply to follow up.` });
       if (!said) return send(res, 400, { error: "Nothing to send" });
@@ -1982,7 +1202,7 @@ const server = http.createServer(async (req, res) => {
       const w = enqueue({ label: "@scout", run: (signal, id, steering) => runDirect("scout", request, "direct", undefined, signal, id, undefined, { steering, project: p.id, links: [] }) });
       fileConversation(w.id, p.id);
       renameConversation(w.id, `Survey of ${p.name}`);
-      return send(res, 200, { ok: true, id: w.id, thread: w.id, position: queue.indexOf(w) + 1 });
+      return send(res, 200, { ok: true, id: w.id, thread: w.id, position: queuedWork().indexOf(w) + 1 });
     }
 
     // Write a week's chronicle for a project ({ id, week? }): the camp gathers the week's record,
@@ -2001,7 +1221,7 @@ const server = http.createServer(async (req, res) => {
       } });
       fileConversation(w.id, p.id);
       renameConversation(w.id, `Chronicle: ${weekRange(week)}`);
-      return send(res, 200, { ok: true, id: w.id, thread: w.id, position: queue.indexOf(w) + 1, week });
+      return send(res, 200, { ok: true, id: w.id, thread: w.id, position: queuedWork().indexOf(w) + 1, week });
     }
 
     // Let agents edit the camp's own source ({ on }).
@@ -2114,7 +1334,7 @@ const server = http.createServer(async (req, res) => {
       patchNote(note.id, (n) => ({ ...n, writing: { run: w.id, started: new Date().toISOString() } }));
       if (p) fileConversation(w.id, p.id);
       renameConversation(w.id, `Ticket: ${name}`);
-      return send(res, 200, { ok: true, id: w.id, thread: w.id, position: queue.indexOf(w) + 1, notes: loadNotes() });
+      return send(res, 200, { ok: true, id: w.id, thread: w.id, position: queuedWork().indexOf(w) + 1, notes: loadNotes() });
     }
 
     // Ideas for a project ({ project, replace? }): the camp asks the smallest model what the project's
@@ -2208,7 +1428,7 @@ const server = http.createServer(async (req, res) => {
     // Put back every file an expedition's file tools changed ({ id }).
     if (url.pathname === "/api/checkpoint/undo") {
       const id = String(body.id ?? "");
-      if (running.has(id)) return send(res, 409, { error: `That ${word("expedition")} is still running. Stop it first.` });
+      if (runningWork().has(id)) return send(res, 409, { error: `That ${word("expedition")} is still running. Stop it first.` });
       const r = undoCheckpoint(id);
       // On record (signals.store.ts), when it's a run there's a record of: you put back what it changed.
       const undone = allTurns().find((t) => t.expedition === id);
@@ -2232,7 +1452,7 @@ const server = http.createServer(async (req, res) => {
       const picked = record.find((t) => t.expedition === String(body.id ?? ""));
       const itsTurns = picked ? record.filter((t) => t.thread === picked.thread) : [];
       const later = picked ? itsTurns.slice(itsTurns.indexOf(picked) + 1) : [];
-      const r = forkConversation(String(body.id ?? ""), { rewind: !!body.rewind, running: (e) => running.has(e) });
+      const r = forkConversation(String(body.id ?? ""), { rewind: !!body.rewind, running: (e) => runningWork().has(e) });
       if ("error" in r) return send(res, 409, r);
       for (const t of later) recordSignal("undone", { how: "went back", to: picked!.expedition }, { expedition: t.expedition, thread: t.thread, agent: t.agent, project: projectOf(t.thread).id }); // on record (signals.store.ts)
       if (body.rewind) emit({ type: "changed", what: "checkpoints" });
@@ -2242,8 +1462,8 @@ const server = http.createServer(async (req, res) => {
     // Pause everything, or resume (pause.store.ts). { on: true, reason? } stops anything new from
     // starting; what's running carries on. { on: false } lifts it, and the queue starts again.
     if (url.pathname === "/api/pause") {
-      if (body.on) { pause(typeof body.reason === "string" ? body.reason : undefined); wasPaused = true; }
-      else { resume(); wasPaused = false; afterResume(); }
+      if (body.on) { pause(typeof body.reason === "string" ? body.reason : undefined); notePaused(true); }
+      else { resume(); notePaused(false); afterResume(); }
       emit({ type: "changed", what: "queue" });
       return send(res, 200, { ok: true, paused: pauseState() });
     }
@@ -2277,7 +1497,7 @@ const server = http.createServer(async (req, res) => {
     // A chained request that's held (what it waited on didn't finish cleanly), or still waiting:
     // start it without waiting any longer ({ id }).
     if (url.pathname === "/api/queue/release") {
-      const w = queue.find((q) => q.id === String(body.id));
+      const w = queuedWork().find((q) => q.id === String(body.id));
       if (!w) return send(res, 404, { error: "That one isn't waiting any more." });
       delete w.after; delete w.held;
       drain();
@@ -2286,7 +1506,7 @@ const server = http.createServer(async (req, res) => {
 
     // Change what a queued message says before it starts ({ id, text }): the status stack's Edit.
     if (url.pathname === "/api/queue/edit") {
-      const w = queue.find((q) => q.id === String(body.id));
+      const w = queuedWork().find((q) => q.id === String(body.id));
       const said = String(body.text ?? "").trim().slice(0, 100_000);
       if (!w) return send(res, 404, { error: "That one has already started, or was taken off." });
       if (!w.retext) return send(res, 409, { error: "This one can't be changed. Take it off and send a new one." });
@@ -2303,7 +1523,7 @@ const server = http.createServer(async (req, res) => {
     if (url.pathname === "/api/stop") {
       // On record (signals.store.ts): each run you stopped while it was going, and how far in it was.
       // (One taken off the queue before it started isn't a run that was stopped.)
-      const going = [...running.values()].filter((w) => (!body.id || w.id === String(body.id)) && w.controller && !w.controller.signal.aborted);
+      const going = [...runningWork().values()].filter((w) => (!body.id || w.id === String(body.id)) && w.controller && !w.controller.signal.aborted);
       const stopped = stopWork(body.id ? String(body.id) : undefined);
       for (const w of going) {
         const began = Date.parse(allTurns().find((t) => t.expedition === w.id)?.time ?? "");
@@ -2322,20 +1542,18 @@ const server = http.createServer(async (req, res) => {
     }
 
     if (url.pathname === "/api/answer") {
-      const pending = pendingAsks.get(String(body.id));
-      if (!pending) return send(res, 404, { error: "That question was already answered" });
+      if (!isWaiting(String(body.id))) return send(res, 404, { error: "That question was already answered" });
       // A pattern is a new line on the allow-list, and from another machine the rules only get stricter.
       if (!fromHere(req) && String(body.answer ?? "").trim().toLowerCase().startsWith(LIKE)) return send(res, 403, { error: onlyHere("A pattern is added to the allow-list", "From here you can run the command this once, or decline it.") });
-      pendingAsks.delete(String(body.id));
       noteAsked();
-      pending.resolve(String(body.answer ?? ""));
+      answerAsk(String(body.id), String(body.answer ?? ""));
       return send(res, 200, { ok: true });
     }
 
     // { ask: <plan card id> }: take a plan you approved to start later off Ready to start, unstarted.
     if (url.pathname === "/api/plans/aside") {
       const ask = String(body.ask ?? "");
-      if (startedPlans.has(ask)) return send(res, 409, { error: "That plan has already been started." });
+      if (planStarted(ask)) return send(res, 409, { error: "That plan has already been started." });
       if (!setPlanAside(ask)) return send(res, 404, { error: "That plan isn't waiting to start any more." });
       emit({ type: "plan_aside", ask });
       return send(res, 200, { ok: true });
@@ -2457,19 +1675,17 @@ process.on("unhandledRejection", (err) => { console.error(`💥 Unhandled reject
 // it: stopping each run also ends the commands it spawned, which run in their own process groups
 // and would otherwise be left behind. This part has to be immediate: nothing is waited for on exit.
 process.on("exit", () => {
-  for (const w of running.values()) { try { w.controller?.abort(); } catch { /* already stopped */ } }
+  for (const w of runningWork().values()) { try { w.controller?.abort(); } catch { /* already stopped */ } }
   void closeConnectors();
 });
 let closing = false;
 function shutDown(signal: string) {
   if (closing) process.exit(1); // asked twice: go now
   closing = true;
-  keepQueue(); queueKept = false; // what's waiting, and what was running, as the next start finds it
-  const stopped = stopWork();
-  if (stopped.length || queue.length) console.log(`\n${sign()}  ${word("closing")} (${signal}): stopped ${stopped.length} running, ${queue.length} waiting. ${queue.length ? "What's waiting goes back in the queue when you start again. " : ""}Reply "resume" in a conversation to pick its work back up.`);
-  queue.length = 0;
+  const { stopped, waiting } = closeQueue();
+  if (stopped.length || waiting) console.log(`\n${sign()}  ${word("closing")} (${signal}): stopped ${stopped.length} running, ${waiting} waiting. ${waiting ? "What's waiting goes back in the queue when you start again. " : ""}Reply "resume" in a conversation to pick its work back up.`);
   stopSlackGateway();
-  for (const res of streams) res.end();
+  endStreams();
   server.close();
   // A moment for stopped commands to end and the connectors to close, then out (the exit hooks do the rest).
   void closeConnectors().catch(() => {}).finally(() => setTimeout(() => process.exit(0), 300));
@@ -2478,13 +1694,7 @@ function shutDown(signal: string) {
 for (const sig of ["SIGINT", "SIGTERM", "SIGHUP"] as const) process.on(sig, () => shutDown(sig));
 
 // Approvals from your phone (off unless camp/settings.json has a "phone" topic; see phone.service.ts).
-startPhoneBridge((askId, answer) => {
-  const pending = pendingAsks.get(askId);
-  if (!pending) return false;
-  pendingAsks.delete(askId);
-  pending.resolve(answer);
-  return true;
-});
+startPhoneBridge(answerAsk);
 
 startPrWatch();
 startReleaseNotes(); // release notes from the merged pull requests, every 48 hours (releases.service.ts); the star chart shows them
