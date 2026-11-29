@@ -1,0 +1,178 @@
+// Projects and their conversations: a project's page, payoff and chronicle, its links, and the history of what was said.
+
+import { emit } from "../services/run/events.service.js";
+import { workspaceStatus } from "../services/projects/repos.service.js";
+import { runDirect } from "../services/run/quartermaster.service.js";
+import { CAMP_ROOT } from "../tools/tools.tool.js";
+import { w as word } from "../services/crew/words.service.js";
+import { weekRange } from "../shared/dates.js";
+import { threadStats } from "../services/reports/threadstats.service.js";
+import { allTurns } from "../stores/threads.store.js";
+import { projectPayoff } from "../services/reports/reports.service.js";
+import { addLink, removeLink } from "../services/projects/links.service.js";
+import { listening, moveChoices, moveOut } from "../services/outposts/handover.service.js";
+import { history, conversationEvents, addProject, updateProject, renameProject, removeProject, orderProjects, renameConversation, moveConversation, removeConversation, fileConversation, projectOf, getProject, searchConversations, forkConversation, GENERAL } from "../services/projects/conversations.service.js";
+import { projectPage, setProjectNotes, setProjectBrief, surveyRequest } from "../services/projects/projects.service.js";
+import { chroniclePage, chronicleRequest, saveChronicle, weekFacts, weekOf } from "../services/reports/reports.service.js";
+import { feedbackFor } from "../services/memory/feedback.service.js";
+import { recordSignal } from "../stores/signals.store.js";
+import { pickFolder } from "../services/projects/picker.service.js";
+import { forgetRuns } from "../services/run/livefeed.service.js";
+import { busyToMove, enqueue, queuedWork, runningWork } from "../services/run/queue.service.js";
+import { send } from "../utils/http.js";
+import { fromHere } from "../services/outposts/here.service.js";
+import { get, post, type Route } from "./router.js";
+
+export const projectsRoutes: Route[] = [
+  // A project's page: its notes and survey, usage, worktrees, recently changed files, and jobs.
+  get("/api/project", async ({ res, url }) => {
+    const page = projectPage(String(url.searchParams.get("id") ?? ""));
+    if (!page) return send(res, 404, { error: "No such project" });
+    const workspaces = (await Promise.all(page.workspaces.map((w) => workspaceStatus(w).catch(() => null)))).filter((w) => w?.exists);
+    return send(res, 200, { ...page, workspaces });
+  }),
+
+  get("/api/project/payoff", ({ res, url }) => {
+    const p = projectPayoff(String(url.searchParams.get("id") ?? ""));
+    return p ? send(res, 200, p) : send(res, 404, { error: "No such project" });
+  }),
+
+  // A project's weekly chronicles, and whether this week and last have anything to write up.
+  get("/api/project/chronicle", ({ res, url }) => {
+    const page = chroniclePage(String(url.searchParams.get("id") ?? ""));
+    return page ? send(res, 200, page) : send(res, 404, { error: "No such project" });
+  }),
+
+  // Conversations that mention the words, in their title, requests, or answers.
+  get("/api/history/search", ({ res, url }) => {
+    return send(res, 200, { results: searchConversations(String(url.searchParams.get("q") ?? "")) });
+  }),
+
+  get("/api/conversation", ({ res, url }) => {
+    return send(res, 200, { events: conversationEvents(String(url.searchParams.get("id") ?? ""), feedbackFor) });
+  }),
+
+  // A conversation's Status tab: cost, time, who did the work, and what fills its latest run's context.
+  get("/api/conversation/stats", ({ res, url }) => send(res, 200, threadStats(String(url.searchParams.get("id") ?? "")))),
+
+  // The other outposts this conversation could move to (names and whether each is running, nothing
+  // of what's in them), and why it can't go now, if it can't.
+  get("/api/conversation/outposts", async ({ res, url }) => send(res, 200, await moveChoices(String(url.searchParams.get("id") ?? ""), { busy: busyToMove }))),
+
+  // History: projects and conversations ({ action, ... }).
+  post("/api/history", ({ res, body }) => {
+    const id = String(body.id ?? "");
+    // { folders: [{ path, access }] }: link those folders first, and add them to the project's own.
+    let links: unknown = body.links;
+    const saving = body.action === "project.add" || body.action === "project.update";
+    if (saving && Array.isArray(body.folders) && body.folders.length) {
+      try {
+        const added = body.folders.map((f: any) => addLink(String(f?.path ?? ""), f?.access === "write" ? "write" : "read", CAMP_ROOT).name);
+        links = [...(Array.isArray(body.links) ? body.links : []), ...added];
+        emit({ type: "changed", what: "links" });
+      } catch (e: any) {
+        return send(res, 400, { error: e.message });
+      }
+    }
+    const details = { name: body.name, description: body.description, links, pins: body.pins, pinned: body.pinned, settings: body.settings };
+    let project: string | undefined;
+    const done =
+      body.action === "project.add" ? !!(project = addProject(details).id)
+      : body.action === "project.update" ? updateProject(id, details)
+      : body.action === "project.pin" ? updateProject(id, { pinned: !!body.pinned })
+      : body.action === "project.notes" ? (id !== GENERAL && !!getProject(id) ? (setProjectNotes(id, String(body.notes ?? "")), true) : false)
+      : body.action === "project.brief" ? (id !== GENERAL && !!getProject(id) ? (setProjectBrief(id, String(body.brief ?? "")), true) : false)
+      : body.action === "project.rename" ? renameProject(id, body.name)
+      : body.action === "project.remove" ? removeProject(id)
+      : body.action === "project.order" ? orderProjects(body.ids)
+      : body.action === "conversation.rename" ? (renameConversation(id, body.title), true)
+      : body.action === "conversation.move" ? moveConversation(id, String(body.project ?? ""))
+      : body.action === "conversation.remove" ? (runningWork().has(id) ? false : (removeConversation(id), true))
+      : null;
+    if (done === null) return send(res, 400, { error: "Unknown action" });
+    return send(res, done ? 200 : 404, done ? { ok: true, history: history(), project } : { error: "That didn't work: it may be gone already, or still running." });
+  }),
+
+  // Move a conversation to another outpost on this machine, by the id moveChoices gave (handover.service.ts).
+  post("/api/conversation/move-outpost", async ({ res, body }) => {
+    const id = String(body.id ?? "");
+    const runs = new Set(history().conversations.find((c) => c.id === id)?.expeditions ?? []);
+    const moved = moveOut(id, body.to, { busy: busyToMove });
+    if (!moved.ok) return send(res, 409, { error: moved.error });
+    // Its events leave this outpost's live feed too.
+    forgetRuns(runs);
+    return send(res, 200, { ok: true, history: history(), to: moved.to.name, running: await listening(moved.to.port) });
+  }),
+
+  post("/api/links", ({ res, body }) => {
+    try {
+      const link = addLink(String(body.path ?? ""), body.access === "write" ? "write" : "read", CAMP_ROOT);
+      emit({ type: "changed", what: "links" });
+      return send(res, 200, link);
+    } catch (e: any) {
+      return send(res, 400, { error: e.message });
+    }
+  }),
+
+  // Open the system's folder dialog on this machine and return the chosen path (not linked yet).
+  post("/api/links/pick", async ({ req, res }) => {
+    // The dialog opens on the camp's machine: no use to someone sitting at another one.
+    if (!fromHere(req)) return send(res, 200, { unsupported: `The folder dialog opens on the ${word("camp")}'s own machine, not this one. Paste the folder's full path (as it is on the ${word("camp")}'s machine) instead.` });
+    try {
+      return send(res, 200, await pickFolder());
+    } catch (e: any) {
+      return send(res, 500, { error: `The folder dialog didn't open: ${e.message}` });
+    }
+  }),
+
+  // Survey a project's folders ({ id }): the Scout reads through them and saves a brief to the project.
+  post("/api/project/survey", ({ res, body }) => {
+    const p = getProject(String(body.id ?? ""));
+    if (!p || !p.links?.length) return send(res, 400, { error: "Give the project a folder first: there's nothing to survey." });
+    const request = surveyRequest(p);
+    const w = enqueue({ label: "@scout", run: (signal, id, steering) => runDirect("scout", request, "direct", undefined, signal, id, undefined, { steering, project: p.id, links: [] }) });
+    fileConversation(w.id, p.id);
+    renameConversation(w.id, `Survey of ${p.name}`);
+    return send(res, 200, { ok: true, id: w.id, thread: w.id, position: queuedWork().indexOf(w) + 1 });
+  }),
+
+  // Write a week's chronicle for a project ({ id, week? }): the camp gathers the week's record,
+  // the Scribe writes it up from that alone, and the result is kept with the project.
+  post("/api/project/chronicle", async ({ res, body }) => {
+    const p = getProject(String(body.id ?? ""));
+    if (!p) return send(res, 404, { error: "No such project" });
+    let week: string, facts: string, conversations: number;
+    try { ({ week, facts, conversations } = weekFacts(p, typeof body.week === "string" && body.week ? body.week : weekOf())); }
+    catch (e: any) { return send(res, 400, { error: e.message }); }
+    if (!conversations) return send(res, 400, { error: `Nothing happened in ${p.name} in the week of ${weekRange(week)}, so there's nothing to write up.` });
+    const w = enqueue({ label: "@scribe", task: `Chronicle of ${p.name}`, run: async (signal, id, steering) => {
+      const r = await runDirect("scribe", chronicleRequest(p, week, facts), "direct", undefined, signal, id, undefined, { steering, project: p.id, links: [] });
+      if (r?.status === "done" && r.text.trim()) saveChronicle(p.id, week, r.text);
+      return r;
+    } });
+    fileConversation(w.id, p.id);
+    renameConversation(w.id, `Chronicle: ${weekRange(week)}`);
+    return send(res, 200, { ok: true, id: w.id, thread: w.id, position: queuedWork().indexOf(w) + 1, week });
+  }),
+
+  post("/api/links/remove", ({ res, body }) => {
+    const ok = removeLink(String(body.name));
+    if (ok) emit({ type: "changed", what: "links" });
+    return send(res, ok ? 200 : 404, { ok });
+  }),
+
+  // Fork a conversation from one of its runs ({ id, rewind }): a copy up to that run, to carry on
+  // from there. With rewind, what every later run changed is put back first.
+  post("/api/fork", ({ res, body }) => {
+    // Going back puts back what every later run in the conversation changed: those are the runs undone.
+    const record = body.rewind ? allTurns() : [];
+    const picked = record.find((t) => t.expedition === String(body.id ?? ""));
+    const itsTurns = picked ? record.filter((t) => t.thread === picked.thread) : [];
+    const later = picked ? itsTurns.slice(itsTurns.indexOf(picked) + 1) : [];
+    const r = forkConversation(String(body.id ?? ""), { rewind: !!body.rewind, running: (e) => runningWork().has(e) });
+    if ("error" in r) return send(res, 409, r);
+    for (const t of later) recordSignal("undone", { how: "went back", to: picked!.expedition }, { expedition: t.expedition, thread: t.thread, agent: t.agent, project: projectOf(t.thread).id }); // on record (signals.store.ts)
+    if (body.rewind) emit({ type: "changed", what: "checkpoints" });
+    return send(res, 200, { ok: true, ...r });
+  }),
+];

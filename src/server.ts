@@ -18,8 +18,8 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { attachConsole, emit } from "./services/run/events.service.js";
 import { answerAsk, askOnThePage, isWaiting, LIKE } from "./services/run/ask.service.js";
 import { steer } from "./services/run/context.service.js";
-import { linkedRepos, prepareWorkspaces, workspaceStatus } from "./services/projects/repos.service.js";
-import { runDirect, CHAT, heldPlans } from "./services/run/quartermaster.service.js";
+import { linkedRepos, prepareWorkspaces } from "./services/projects/repos.service.js";
+import { CHAT, heldPlans } from "./services/run/quartermaster.service.js";
 import { listModels } from "./providers/models.provider.js";
 import { campRuntime } from "./services/outposts/settings.service.js";
 import { claudeLogin, refreshPlanUsage } from "./providers/claude-code.provider.js";
@@ -33,7 +33,6 @@ import { clearGoal, goalFor, resumeGoal, setGoal } from "./services/run/goals.se
 import { cleanTrigger, loadTriggers, saveTriggers, setTriggerEnabled } from "./services/jobs/triggers.service.js";
 import { startPrWatch } from "./services/projects/pulls.service.js";
 import { readBrief, writeBrief } from "./services/reports/brief.service.js";
-import { weekRange } from "./shared/dates.js";
 import { runRetro } from "./services/reports/reports.service.js";
 import { markNightSeen, nightPage, noteAsked, runNight } from "./services/jobs/nightshift.service.js";
 import { readDebrief, runDebrief, workedOn } from "./services/reports/reports.service.js";
@@ -41,26 +40,22 @@ import { approveSkill, rejectSkill } from "./services/skills/forge.service.js";
 import { curate, pinSkill, restoreSkill } from "./services/skills/curator.service.js";
 import { inspectPack, installPack, removeSkill, skillDetail, readSkillFile, saveSkillFile, setSkillAlways } from "./services/skills/skillpacks.service.js";
 import { runJob, inboxUnread, markInboxSeen } from "./services/jobs/scheduler.service.js";
-import { threadStats } from "./services/reports/threadstats.service.js";
 import { feedEventsOf, feedSince } from "./stores/feed.store.js";
 import { addressOf } from "./services/outposts/access.service.js";
 import { resumeNow } from "./stores/limits.store.js";
 import { allTurns, latestDirect, setPlanAside, threadFor } from "./stores/threads.store.js";
 import { type SentRequest } from "./stores/queuefile.store.js";
 import { ASIDE_BRIEFS, isAsideBrief } from "./config/review.js";
-import { projectPayoff } from "./services/reports/reports.service.js";
 import { startPhoneBridge } from "./services/integrations/phone.service.js";
 import { attachTicket, buildRequest, searchFiles, type Attachment } from "./services/run/attachments.service.js";
 import { loadNotes } from "./stores/notes.store.js";
 import { advanceTicket, createTicket, createTickets, draftTickets, getTicket, loadTickets, MAE_KEY, MAE_NOTE, maeTicketMarkdown, removeTicket, updateTicket } from "./services/projects/tickets.service.js";
 import { suggestIdeas } from "./services/projects/ideas.service.js";
-import { loadLinks, addLink, removeLink } from "./services/projects/links.service.js";
-import { listening, moveChoices, moveOut, startHandOvers } from "./services/outposts/handover.service.js";
-import { history, conversationEvents, addProject, updateProject, renameProject, removeProject, orderProjects, renameConversation, moveConversation, removeConversation, fileConversation, projectOf, getProject, searchConversations, forkConversation, GENERAL } from "./services/projects/conversations.service.js";
-import { projectPage, setProjectNotes, setProjectBrief, surveyRequest } from "./services/projects/projects.service.js";
+import { loadLinks } from "./services/projects/links.service.js";
+import { startHandOvers } from "./services/outposts/handover.service.js";
+import { fileConversation, projectOf, getProject, GENERAL } from "./services/projects/conversations.service.js";
 import { isAutoChoice } from "./services/routing/routing.service.js";
-import { chroniclePage, chronicleRequest, saveChronicle, weekFacts, weekOf } from "./services/reports/reports.service.js";
-import { giveFeedback, feedbackFor, unratedList } from "./services/memory/feedback.service.js";
+import { giveFeedback, unratedList } from "./services/memory/feedback.service.js";
 import { countPageError, logError, pageErrorRoom } from "./stores/errlog.store.js";
 import { noteFollowup, recordSignal, sendsFindingsBack, signalText } from "./stores/signals.store.js";
 import { promoteRun } from "./services/reports/promote.service.js";
@@ -70,7 +65,6 @@ import { connectJira, disconnectJira, findIssues, JIRA_KEY, JIRA_NOTE, JiraError
 import { SlackSetupError, saveSlack, startSlackGateway, stopSlackGateway } from "./services/integrations/slack.service.js";
 import { gatewayHost } from "./services/integrations/gateway-host.service.js";
 import { CAMP_FILES, campFile, explorerRoot, listFolder, previewFile, imageFile, changedFiles, findFiles, fileDiff } from "./services/projects/explorer.service.js";
-import { pickFolder } from "./services/projects/picker.service.js";
 import { uiPage, uiAsset, uiCsp, uiNotBuilt, splashPage, SPLASH_CSP, ASSET_CACHE, isAppPath } from "./services/outposts/ui-files.service.js";
 import { OUTPOST, withOutpost } from "./config/outpost.js";
 import { SIGN_IN_LINK_ENV, printsSignInLink } from "./services/outposts/signin-print.service.js";
@@ -78,8 +72,8 @@ import { isMae, sh, watcherStatus } from "./services/jobs/watcher.service.js";
 import { startReleaseNotes } from "./services/outposts/releases.service.js";
 import { newSignInCode, takeSignInCode } from "./services/outposts/signin.service.js";
 import { BOOT_ID, state } from "./services/outposts/campstate.service.js";
-import { addStream, dropStream, endStreams, forgetRuns, recentEvents, startLiveFeed } from "./services/run/livefeed.service.js";
-import { aboutWork, afterResume, busyToMove, closeQueue, drain, endOf, enqueue, followResumed, inFlight, isRunning, keepQueue, kickGoal, markPlanStarted, planStarted, queuedJob, queuedWork, restoreQueue, runningWork, sentWork, stopWork, threadBusy } from "./services/run/queue.service.js";
+import { addStream, dropStream, endStreams, recentEvents, startLiveFeed } from "./services/run/livefeed.service.js";
+import { aboutWork, afterResume, closeQueue, drain, endOf, enqueue, followResumed, inFlight, isRunning, keepQueue, kickGoal, markPlanStarted, planStarted, queuedJob, queuedWork, restoreQueue, runningWork, sentWork, stopWork, threadBusy } from "./services/run/queue.service.js";
 import { notePaused, startFeedTrim, startJobTick, startPullRefresh, startUnasked, startUploadTidy, waitingOnYou } from "./services/jobs/ticks.service.js";
 import { pollTriggers, startTriggerPolls } from "./services/jobs/trigger-work.service.js";
 import { homePage, learnYourName } from "./services/reports/home.service.js";
@@ -235,14 +229,6 @@ const server = http.createServer(async (req, res) => {
 
     if (req.method === "GET" && url.pathname === "/api/state") { freshenUsage(); return send(res, 200, await state(url.searchParams.get("full") !== "0", url.searchParams.get("history") ?? undefined, fromHere(req), ACCESS.lan ? ACCESS.names.map((n) => addressOf(n, PORT)) : null)); }
 
-    // A project's page: its notes and survey, usage, worktrees, recently changed files, and jobs.
-    if (req.method === "GET" && url.pathname === "/api/project") {
-      const page = projectPage(String(url.searchParams.get("id") ?? ""));
-      if (!page) return send(res, 404, { error: "No such project" });
-      const workspaces = (await Promise.all(page.workspaces.map((w) => workspaceStatus(w).catch(() => null)))).filter((w) => w?.exists);
-      return send(res, 200, { ...page, workspaces });
-    }
-
     // An installed skill, for editing: its files (?owner=&name=), or one of them as text (&path=).
     if (req.method === "GET" && url.pathname === "/api/skills/files") {
       const q = url.searchParams, owner = String(q.get("owner") ?? ""), name = String(q.get("name") ?? "");
@@ -267,33 +253,9 @@ const server = http.createServer(async (req, res) => {
       const b = readBrief(String(url.searchParams.get("day") ?? ""));
       return b ? send(res, 200, b) : send(res, 404, { error: "There's no brief for that day." });
     }
-    if (req.method === "GET" && url.pathname === "/api/project/payoff") {
-      const p = projectPayoff(String(url.searchParams.get("id") ?? ""));
-      return p ? send(res, 200, p) : send(res, 404, { error: "No such project" });
-    }
-
-    // A project's weekly chronicles, and whether this week and last have anything to write up.
-    if (req.method === "GET" && url.pathname === "/api/project/chronicle") {
-      const page = chroniclePage(String(url.searchParams.get("id") ?? ""));
-      return page ? send(res, 200, page) : send(res, 404, { error: "No such project" });
-    }
-
-    // Conversations that mention the words, in their title, requests, or answers.
-    if (req.method === "GET" && url.pathname === "/api/history/search") {
-      return send(res, 200, { results: searchConversations(String(url.searchParams.get("q") ?? "")) });
-    }
 
     // Every run still to rate, newest first: the Rate page's waterfall (feedback.service.ts).
     if (req.method === "GET" && url.pathname === "/api/unrated") return send(res, 200, { runs: unratedList() });
-
-    if (req.method === "GET" && url.pathname === "/api/conversation") {
-      return send(res, 200, { events: conversationEvents(String(url.searchParams.get("id") ?? ""), feedbackFor) });
-    }
-    // A conversation's Status tab: cost, time, who did the work, and what fills its latest run's context.
-    if (req.method === "GET" && url.pathname === "/api/conversation/stats") return send(res, 200, threadStats(String(url.searchParams.get("id") ?? "")));
-    // The other outposts this conversation could move to (names and whether each is running, nothing
-    // of what's in them), and why it can't go now, if it can't.
-    if (req.method === "GET" && url.pathname === "/api/conversation/outposts") return send(res, 200, await moveChoices(String(url.searchParams.get("id") ?? ""), { busy: busyToMove }));
 
     // The Files flyout: one folder's contents inside a linked folder (or one of its worktrees), a
     // file to preview, or an image's bytes. link: the linked folder; root: a worktree of it; path:
@@ -606,70 +568,6 @@ const server = http.createServer(async (req, res) => {
       }
     }
 
-    // History: projects and conversations ({ action, ... }).
-    if (url.pathname === "/api/history") {
-      const id = String(body.id ?? "");
-      // { folders: [{ path, access }] }: link those folders first, and add them to the project's own.
-      let links: unknown = body.links;
-      const saving = body.action === "project.add" || body.action === "project.update";
-      if (saving && Array.isArray(body.folders) && body.folders.length) {
-        try {
-          const added = body.folders.map((f: any) => addLink(String(f?.path ?? ""), f?.access === "write" ? "write" : "read", CAMP_ROOT).name);
-          links = [...(Array.isArray(body.links) ? body.links : []), ...added];
-          emit({ type: "changed", what: "links" });
-        } catch (e: any) {
-          return send(res, 400, { error: e.message });
-        }
-      }
-      const details = { name: body.name, description: body.description, links, pins: body.pins, pinned: body.pinned, settings: body.settings };
-      let project: string | undefined;
-      const done =
-        body.action === "project.add" ? !!(project = addProject(details).id)
-        : body.action === "project.update" ? updateProject(id, details)
-        : body.action === "project.pin" ? updateProject(id, { pinned: !!body.pinned })
-        : body.action === "project.notes" ? (id !== GENERAL && !!getProject(id) ? (setProjectNotes(id, String(body.notes ?? "")), true) : false)
-        : body.action === "project.brief" ? (id !== GENERAL && !!getProject(id) ? (setProjectBrief(id, String(body.brief ?? "")), true) : false)
-        : body.action === "project.rename" ? renameProject(id, body.name)
-        : body.action === "project.remove" ? removeProject(id)
-        : body.action === "project.order" ? orderProjects(body.ids)
-        : body.action === "conversation.rename" ? (renameConversation(id, body.title), true)
-        : body.action === "conversation.move" ? moveConversation(id, String(body.project ?? ""))
-        : body.action === "conversation.remove" ? (runningWork().has(id) ? false : (removeConversation(id), true))
-        : null;
-      if (done === null) return send(res, 400, { error: "Unknown action" });
-      return send(res, done ? 200 : 404, done ? { ok: true, history: history(), project } : { error: "That didn't work: it may be gone already, or still running." });
-    }
-
-    // Move a conversation to another outpost on this machine, by the id moveChoices gave (handover.service.ts).
-    if (url.pathname === "/api/conversation/move-outpost") {
-      const id = String(body.id ?? "");
-      const runs = new Set(history().conversations.find((c) => c.id === id)?.expeditions ?? []);
-      const moved = moveOut(id, body.to, { busy: busyToMove });
-      if (!moved.ok) return send(res, 409, { error: moved.error });
-      // Its events leave this outpost's live feed too.
-      forgetRuns(runs);
-      return send(res, 200, { ok: true, history: history(), to: moved.to.name, running: await listening(moved.to.port) });
-    }
-
-    if (url.pathname === "/api/links") {
-      try {
-        const link = addLink(String(body.path ?? ""), body.access === "write" ? "write" : "read", CAMP_ROOT);
-        emit({ type: "changed", what: "links" });
-        return send(res, 200, link);
-      } catch (e: any) {
-        return send(res, 400, { error: e.message });
-      }
-    }
-    // Open the system's folder dialog on this machine and return the chosen path (not linked yet).
-    if (url.pathname === "/api/links/pick") {
-      // The dialog opens on the camp's machine: no use to someone sitting at another one.
-      if (!fromHere(req)) return send(res, 200, { unsupported: `The folder dialog opens on the ${word("camp")}'s own machine, not this one. Paste the folder's full path (as it is on the ${word("camp")}'s machine) instead.` });
-      try {
-        return send(res, 200, await pickFolder());
-      } catch (e: any) {
-        return send(res, 500, { error: `The folder dialog didn't open: ${e.message}` });
-      }
-    }
     // Say something to a running expedition ({ id, text }). The agents working in it see it on their next step.
     if (url.pathname === "/api/steer") {
       const w = runningWork().get(String(body.id));
@@ -726,42 +624,6 @@ const server = http.createServer(async (req, res) => {
     // What the camp may write to Jira ({ on, startStatus, reviewStatus, prStatus, doneStatus }): nothing unless on.
     if (url.pathname === "/api/jira/write") return send(res, 200, saveWriteBack(body));
 
-    // Survey a project's folders ({ id }): the Scout reads through them and saves a brief to the project.
-    if (url.pathname === "/api/project/survey") {
-      const p = getProject(String(body.id ?? ""));
-      if (!p || !p.links?.length) return send(res, 400, { error: "Give the project a folder first: there's nothing to survey." });
-      const request = surveyRequest(p);
-      const w = enqueue({ label: "@scout", run: (signal, id, steering) => runDirect("scout", request, "direct", undefined, signal, id, undefined, { steering, project: p.id, links: [] }) });
-      fileConversation(w.id, p.id);
-      renameConversation(w.id, `Survey of ${p.name}`);
-      return send(res, 200, { ok: true, id: w.id, thread: w.id, position: queuedWork().indexOf(w) + 1 });
-    }
-
-    // Write a week's chronicle for a project ({ id, week? }): the camp gathers the week's record,
-    // the Scribe writes it up from that alone, and the result is kept with the project.
-    if (url.pathname === "/api/project/chronicle") {
-      const p = getProject(String(body.id ?? ""));
-      if (!p) return send(res, 404, { error: "No such project" });
-      let week: string, facts: string, conversations: number;
-      try { ({ week, facts, conversations } = weekFacts(p, typeof body.week === "string" && body.week ? body.week : weekOf())); }
-      catch (e: any) { return send(res, 400, { error: e.message }); }
-      if (!conversations) return send(res, 400, { error: `Nothing happened in ${p.name} in the week of ${weekRange(week)}, so there's nothing to write up.` });
-      const w = enqueue({ label: "@scribe", task: `Chronicle of ${p.name}`, run: async (signal, id, steering) => {
-        const r = await runDirect("scribe", chronicleRequest(p, week, facts), "direct", undefined, signal, id, undefined, { steering, project: p.id, links: [] });
-        if (r?.status === "done" && r.text.trim()) saveChronicle(p.id, week, r.text);
-        return r;
-      } });
-      fileConversation(w.id, p.id);
-      renameConversation(w.id, `Chronicle: ${weekRange(week)}`);
-      return send(res, 200, { ok: true, id: w.id, thread: w.id, position: queuedWork().indexOf(w) + 1, week });
-    }
-
-    if (url.pathname === "/api/links/remove") {
-      const ok = removeLink(String(body.name));
-      if (ok) emit({ type: "changed", what: "links" });
-      return send(res, ok ? 200 : 404, { ok });
-    }
-
     // Outpost tickets (tickets.service.ts). { action: "create", title, criteria, description, status?, labels?, priority?, project?, from? },
     // { action: "createMany", tickets: [...], project?, from? } (drafts you chose to keep, filed together),
     // { action: "update", key, ...fields }, { action: "remove", key }.
@@ -817,21 +679,6 @@ const server = http.createServer(async (req, res) => {
       if (campRuntime() !== "claude-code") return send(res, 400, { error: `Plan limits only apply when the ${word("crew")} runs on your Claude subscription.` });
       const ok = await refreshPlanUsage(true);
       return send(res, ok ? 200 : 502, ok ? { ok: true } : { error: "Claude Code didn't report your plan's usage. Check that you're signed in (claude /login), then try again." });
-    }
-
-    // Fork a conversation from one of its runs ({ id, rewind }): a copy up to that run, to carry on
-    // from there. With rewind, what every later run changed is put back first.
-    if (url.pathname === "/api/fork") {
-      // Going back puts back what every later run in the conversation changed: those are the runs undone.
-      const record = body.rewind ? allTurns() : [];
-      const picked = record.find((t) => t.expedition === String(body.id ?? ""));
-      const itsTurns = picked ? record.filter((t) => t.thread === picked.thread) : [];
-      const later = picked ? itsTurns.slice(itsTurns.indexOf(picked) + 1) : [];
-      const r = forkConversation(String(body.id ?? ""), { rewind: !!body.rewind, running: (e) => runningWork().has(e) });
-      if ("error" in r) return send(res, 409, r);
-      for (const t of later) recordSignal("undone", { how: "went back", to: picked!.expedition }, { expedition: t.expedition, thread: t.thread, agent: t.agent, project: projectOf(t.thread).id }); // on record (signals.store.ts)
-      if (body.rewind) emit({ type: "changed", what: "checkpoints" });
-      return send(res, 200, { ok: true, ...r });
     }
 
     // Pause everything, or resume (pause.store.ts). { on: true, reason? } stops anything new from
