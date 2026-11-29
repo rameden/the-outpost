@@ -13,7 +13,7 @@ import { useModelList } from "./ModelPicker.tsx";
 import { ModelSelect } from "./ModelSelect.tsx";
 import { friendlyModel } from "./modelNames.ts";
 import { autoName, isAuto } from "../format.ts";
-import { usePopover } from "./usePopover.ts";
+import { inWindow, usePopover } from "./usePopover.ts";
 
 import { w, a as an } from "../words.ts";
 // picked: what you've chosen for the next message (undefined: nothing yet; null: back to their own).
@@ -35,7 +35,7 @@ export function ChatModel({ S, picked, standing, onPick }: {
         title={now ? `This conversation is answered by ${name}${changed ? ", from this message on" : ""}. Click to change.` : `A message with no @ goes straight to the ${w("camp")}'s default model (Claude Sonnet). Click to pick another for this conversation.`}
         onClick={() => setOpen((o) => !o)}><Icon name="cpu" /><b>{name}</b></button>
       {open && (
-        <div className="popover model-menu" role="dialog" aria-label="Model for this conversation">
+        <div className="popover model-menu" ref={inWindow} role="dialog" aria-label="Model for this conversation">
           <div className="field">Model for this conversation
             <ModelSelect inline autoFocus label="Model" value={now} models={list?.models} auto
               extras={[{ value: "", label: `Default model (Claude Sonnet; ${an("crew")} member's own if you @ one)` }]}

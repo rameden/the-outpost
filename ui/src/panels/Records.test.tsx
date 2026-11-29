@@ -11,25 +11,25 @@ function camp(answer: unknown) {
   return asked;
 }
 
-test("with a watcher installed, it says jobs run while the outpost is closed", async () => {
+test("with a watcher installed, it says the watcher runs the jobs while the outpost is closed", async () => {
   const asked = camp({ on: true, command: null });
   render(<BackgroundJobs />);
-  expect((await screen.findByTestId("background-jobs")).textContent).toBe("Jobs run while this outpost is closed.");
+  expect((await screen.findByTestId("background-jobs")).textContent).toBe("A background watcher runs the jobs while this outpost is closed.");
   expect(asked).toEqual(["/api/jobs/background"]);
 });
 
-test("without one, it says jobs only run while it's open, and gives the command to turn it on", async () => {
+test("without one, it says nothing runs them while it's closed, and gives the command that installs a watcher", async () => {
   camp({ on: false, command: "cd /code && npm run watch:install -- Work" });
   render(<BackgroundJobs />);
   const line = await screen.findByTestId("background-jobs");
-  expect(line.textContent).toBe("Jobs only run while this outpost is open. Turn it on with: cd /code && npm run watch:install -- Work");
+  expect(line.textContent).toBe("Nothing runs the jobs while this outpost is closed. To install a background watcher that does, run: cd /code && npm run watch:install -- Work");
   expect(line.querySelector("code")?.textContent).toBe("cd /code && npm run watch:install -- Work");
 });
 
 test("where there's no installer (not macOS), it says so without a command; if the camp can't say, nothing shows", async () => {
   camp({ on: false, command: null });
   render(<BackgroundJobs />);
-  expect((await screen.findByTestId("background-jobs")).textContent).toBe("Jobs only run while this outpost is open.");
+  expect((await screen.findByTestId("background-jobs")).textContent).toBe("Nothing runs the jobs while this outpost is closed.");
   cleanup();
   vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ error: "no" }), { status: 500 })));
   render(<BackgroundJobs />);

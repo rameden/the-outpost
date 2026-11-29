@@ -45,7 +45,34 @@ test("the handlers answer to the keys the sheet shows", () => {
   const field = document.createElement("input");
   const area = document.createElement("textarea");
   const box = document.createElement("div"); box.setAttribute("contenteditable", "true");
+  const plain = document.createElement("div"); plain.setAttribute("contenteditable", "plaintext-only"); // the message box
+  const inside = plain.appendChild(document.createElement("span"));
   const tick = document.createElement("input"); tick.type = "checkbox";
-  for (const t of [field, area, box]) expect(matches("shortcuts", k("?", "Slash", { shiftKey: true }, t))).toBe(false);
+  const off = document.createElement("div"); off.setAttribute("contenteditable", "false");
+  for (const t of [field, area, box, plain, inside]) expect(matches("shortcuts", k("?", "Slash", { shiftKey: true }, t))).toBe(false);
   expect(typingIn(tick)).toBe(false);
+  expect(typingIn(off)).toBe(false);
+});
+
+test("⌘K is one thing at a time: a link with text selected in the message box, the palette otherwise", () => {
+  const k = (target: EventTarget | null) => ({ key: "k", code: "KeyK", ctrlKey: false, metaKey: true, shiftKey: false, altKey: false, target });
+  const box = document.createElement("div"); box.setAttribute("contenteditable", "plaintext-only");
+  box.textContent = "make this stand out";
+  const other = document.createElement("p"); other.textContent = "an answer";
+  document.body.append(box, other);
+  const select = (node: Node, from: number, to: number) => getSelection()!.setBaseAndExtent(node.firstChild!, from, node.firstChild!, to);
+  try {
+    // Nothing selected: the palette, and no link.
+    getSelection()!.collapse(box.firstChild, 4);
+    expect([matches("palette", k(box), true), matches("link", k(box), true)]).toEqual([true, false]);
+    // Text selected in the box: a link, and the palette stays shut.
+    select(box, 5, 9);
+    expect([matches("palette", k(box), true), matches("link", k(box), true)]).toEqual([false, true]);
+    // ⌘P is always the palette.
+    expect(matches("palette", { ...k(box), key: "p", code: "KeyP" }, true)).toBe(true);
+    // Text selected somewhere else on the page doesn't count.
+    select(other, 0, 2);
+    expect([matches("palette", k(box), true), matches("link", k(box), true)]).toEqual([true, false]);
+    expect([matches("palette", k(document.body), true), matches("link", k(document.body), true)]).toEqual([true, false]);
+  } finally { getSelection()!.removeAllRanges(); box.remove(); other.remove(); }
 });

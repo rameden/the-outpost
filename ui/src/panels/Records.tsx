@@ -30,9 +30,9 @@ export function BackgroundJobs() {
   if (!bg) return null;
   return (
     <p className="panel-note" data-testid="background-jobs">
-      {bg.on ? "Jobs run while this outpost is closed."
-        : bg.command ? <>Jobs only run while this outpost is open. Turn it on with: <code style={{ overflowWrap: "anywhere" }}>{bg.command}</code></>
-        : "Jobs only run while this outpost is open."}
+      {bg.on ? "A background watcher runs the jobs while this outpost is closed."
+        : bg.command ? <>Nothing runs the jobs while this outpost is closed. To install a background watcher that does, run: <code style={{ overflowWrap: "anywhere" }}>{bg.command}</code></>
+        : "Nothing runs the jobs while this outpost is closed."}
     </p>
   );
 }

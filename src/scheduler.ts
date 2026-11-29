@@ -147,9 +147,27 @@ export function notify(title: string, message: string) {
   }
 }
 
+// A report's own headings, moved down until the biggest is a "###": an entry starts at a "## ", so
+// a "## " inside a report would read back as a second entry (and count twice as unread). Lines
+// inside a code block are left as they are: a "# comment" there is code, not a heading. (A line
+// of code that starts with "## " still splits the entry; nothing here can change code.)
+export function underEntry(body: string): string {
+  const lines = body.split("\n");
+  const levels: (number | null)[] = [];
+  let fence = false;
+  for (const line of lines) {
+    if (/^\s*(```|~~~)/.test(line)) { fence = !fence; levels.push(null); continue; }
+    const hashes = fence ? null : /^(#{1,6}) /.exec(line);
+    levels.push(hashes ? hashes[1].length : null);
+  }
+  const top = Math.min(...levels.filter((n): n is number => n !== null));
+  if (!(top < 3)) return body; // no headings, or none bigger than "###"
+  return lines.map((line, i) => (levels[i] === null ? line : `${"#".repeat(Math.min(6, levels[i]! + 3 - top))}${line.slice(levels[i]!)}`)).join("\n");
+}
+
 export function toInbox(heading: string, body: string) {
   mkdirSync("camp", { recursive: true });
-  appendFileSync(INBOX_PATH, `\n## ${heading}\n\n${body}\n`);
+  appendFileSync(INBOX_PATH, `\n## ${heading}\n\n${underEntry(body)}\n`);
   emit({ type: "changed", what: "inbox" });
 }
 

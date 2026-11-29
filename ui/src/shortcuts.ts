@@ -21,19 +21,32 @@ const ctrlShift = (ev: KeyLike, code: string) => ev.ctrlKey && ev.shiftKey && !e
 // Plain mod+letter (no Shift, no Alt), by the letter typed.
 const modLetter = (letter: string, shift = false) => (ev: KeyLike, mac: boolean) => modKey(ev, mac) && !ev.altKey && ev.shiftKey === shift && ev.key.toLowerCase() === letter;
 
+// A box you type in that isn't a field: the message box. (Its contenteditable is "plaintext-only"
+// where the browser has that, "true" elsewhere.)
+const EDITABLE = "[contenteditable]:not([contenteditable='false'])";
 // Typing somewhere: a key there is a character, not a shortcut.
 export function typingIn(target: EventTarget | null | undefined): boolean {
   if (!(target instanceof Element)) return false;
-  if (target.closest(".xterm, [contenteditable=''], [contenteditable='true'], textarea, select")) return true;
+  if (target.closest(`.xterm, ${EDITABLE}, textarea, select`)) return true;
   if (target instanceof HTMLInputElement) return !["checkbox", "radio", "button", "submit", "reset", "range", "color", "file"].includes(target.type);
   return false;
 }
+
+// Text is selected in the message box the key was pressed in.
+export function selectedIn(target: EventTarget | null | undefined): boolean {
+  if (!(target instanceof Element) || typeof getSelection !== "function") return false;
+  const box = target.closest(EDITABLE), sel = getSelection();
+  return !!box && !!sel && !sel.isCollapsed && box.contains(sel.anchorNode);
+}
+// ⌘K is two things, and one key press is only ever one of them: with text selected in the message
+// box it makes that text a link; anywhere else, or with nothing selected, it opens the palette.
+const linkKey = (ev: KeyLike, mac: boolean) => modLetter("k")(ev, mac) && selectedIn(ev.target);
 
 export const SHORTCUTS: Shortcut[] = [
   // ---- Anywhere on the page (App.tsx listens for these)
   { id: "palette", group: "Anywhere", does: "Go to anything, or run a command (the palette)", keys: (m) => [mod(m, "K"), mod(m, "P")],
     // Ctrl+K in the terminal pane is the shell's (cut to the end of the line).
-    match: (ev, m) => modKey(ev, m) && !ev.shiftKey && !ev.altKey && (ev.code === "KeyP" || (ev.code === "KeyK" && (m || !(ev.target instanceof Element && ev.target.closest(".xterm"))))) },
+    match: (ev, m) => modKey(ev, m) && !ev.shiftKey && !ev.altKey && (ev.code === "KeyP" || (ev.code === "KeyK" && !linkKey(ev, m) && (m || !(ev.target instanceof Element && ev.target.closest(".xterm"))))) },
   { id: "shortcuts", group: "Anywhere", does: "This list of shortcuts", keys: () => ["?"],
     match: (ev) => ev.key === "?" && !ev.ctrlKey && !ev.metaKey && !ev.altKey && !typingIn(ev.target) },
   { id: "next", group: "Anywhere", does: "Go to the next decision waiting on you", keys: () => ["Ctrl+Shift+A"], match: (ev) => ctrlShift(ev, "KeyA") },
@@ -56,7 +69,7 @@ export const SHORTCUTS: Shortcut[] = [
   { id: "italic", group: "In the message box", does: "Italic", keys: (m) => [mod(m, "I")], match: modLetter("i") },
   { id: "code", group: "In the message box", does: "Code", keys: (m) => [mod(m, "E")], match: modLetter("e") },
   { id: "strike", group: "In the message box", does: "Strikethrough", keys: (m) => [modShift(m, "X")], match: modLetter("x", true) },
-  { id: "link", group: "In the message box", does: "Link", keys: (m) => [mod(m, "K")], match: modLetter("k") },
+  { id: "link", group: "In the message box", does: "Link, with text selected", keys: (m) => [mod(m, "K")], match: linkKey },
   { id: "undo", group: "In the message box", does: "Undo", keys: (m) => [mod(m, "Z")], match: modLetter("z") },
   { id: "redo", group: "In the message box", does: "Redo", keys: (m) => (m ? [modShift(m, "Z")] : [modShift(m, "Z"), "Ctrl+Y"]),
     match: (ev, m) => modLetter("z", true)(ev, m) || (!m && modLetter("y")(ev, m)) },

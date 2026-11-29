@@ -3593,7 +3593,8 @@ button.home-line-title:hover { text-decoration: underline; text-underline-offset
 .model-select-search { display: flex; align-items: center; gap: 6px; padding: 0 8px; border: 1px solid var(--border-strong); border-radius: 8px; background: var(--bg); }
 .model-select-search > .icon { flex: none; width: 14px; height: 14px; color: var(--muted); }
 .model-select-search > input { flex: 1; min-width: 0; border: 0; background: none; padding: 7px 0; font: 14px var(--sans); color: var(--text); }
-.model-select-search > input:focus-visible { outline: none; }
+/* (The ring is the box's, below. The :nots are there to out-rank the page's rule for every field.) */
+.model-select-search > input:not([type="checkbox"]):not([type="radio"]):focus-visible { outline: none; }
 .model-select-search:focus-within { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
 .model-select-list { max-height: min(320px, 50vh); overflow-y: auto; margin-top: 6px; }
 .model-select-list .menu-label { font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--faint); }
