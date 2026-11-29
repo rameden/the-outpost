@@ -501,7 +501,13 @@ const resultText = (c: unknown): string =>
 // What a tool call looks like in the conversation. A shell command is shown as the command itself
 // (and where it ran), not as JSON; every path loses the outpost's own folder and your home folder.
 export function preview(input: unknown, tool = ""): string {
-  const short = (s: string) => s.split(CAMP_ROOT + "/").join("").split(CAMP_ROOT).join(".").split(homedir()).join("~");
+  // A folder is looked for as it's written and as JSON writes it: on Windows its backslashes are doubled there.
+  const forms = (dir: string) => [...new Set([JSON.stringify(dir).slice(1, -1), dir])];
+  const short = (s: string) => {
+    for (const root of forms(CAMP_ROOT)) { for (const sep of ["/", "\\\\", "\\"]) s = s.split(root + sep).join(""); s = s.split(root).join("."); }
+    for (const home of forms(homedir())) s = s.split(home).join("~");
+    return s;
+  };
   const cmd = /(^|__)bash$/i.test(tool) && input && typeof (input as any).command === "string" ? (input as { command: string; cwd?: unknown }) : null;
   if (cmd) {
     const line = short(cmd.command).replace(/\s*\n\s*/g, " ⏎ ").trim();

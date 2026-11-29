@@ -36,9 +36,12 @@ const DEPOT_FILES: Record<string, string> = {
 };
 const depot = { name: "depot", files: DEPOT_FILES, verify: [TESTS] };
 
-// A check the crew never sees: a script given to node on the command line and run in the folder,
-// so nothing is written there. (No single quotes in a script: the shell wraps it in them.)
-const hidden = (script: string) => `node --input-type=module -e '${script.trim()}'`;
+// A check the crew never sees: a script handed to node and run in the folder, so nothing is written
+// there. The script travels as base64 and reaches a second node on its standard input, because the
+// command goes through whatever shell the machine has, and Windows' doesn't know a single-quoted or
+// many-line argument. The one line that does the handing over has nothing in it either shell reads.
+const HAND_OVER = "process.exit(require(process.argv[2]).spawnSync(process.execPath,[process.argv[3],process.argv[4]],{input:Buffer.from(process.argv[1],process.argv[5]),stdio:[null,1,2]}).status??1)";
+const hidden = (script: string) => `node -e "${HAND_OVER}" -- ${Buffer.from(script.trim()).toString("base64")} child_process --input-type=module - base64`;
 
 // ---------- What is recorded ----------
 const sent = (c: CaseContext) => c.trail.flatMap((m) => (m.type === "dispatch" ? [m.who] : []));
