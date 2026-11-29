@@ -2,7 +2,9 @@
 // camp leaves it out as unchanged.
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
-import { handleEvent, useCampEvents, useCampState } from "./camp.service.ts";
+import { handleEvent } from "./camp.service.ts";
+import { useCampEvents } from "../hooks/useCampEvents.ts";
+import { useCampState } from "../hooks/useCampState.ts";
 import { createFeedStore } from "../feed/store.ts";
 
 afterEach(() => { vi.unstubAllGlobals(); vi.useRealTimers(); });

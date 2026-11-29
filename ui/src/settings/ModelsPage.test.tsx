@@ -3,7 +3,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { CampState, ProviderState } from "../types/camp.ts";
 import { ConfirmHost } from "../components/Confirm.tsx";
-import { forgetModelLists } from "../components/ModelPicker.tsx";
+import { forgetModelLists } from "../hooks/useModelList.ts";
 import { ModelsPage } from "./ModelsPage.tsx";
 
 const posts: { path: string; body: any }[] = [];

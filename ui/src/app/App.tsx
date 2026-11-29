@@ -4,7 +4,8 @@
 
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { storeGet, storeSet } from "../services/api.service.ts";
-import { useCampEvents, useCampState } from "../services/camp.service.ts";
+import { useCampEvents } from "../hooks/useCampEvents.ts";
+import { useCampState } from "../hooks/useCampState.ts";
 import { AgentDrawer, type AgentTab } from "../components/AgentDrawer.tsx";
 import { Composer, type ComposerHandle, type SendContext } from "../components/Composer.tsx";
 import { Dock } from "../components/Dock.tsx";
@@ -59,7 +60,8 @@ import { inboxCount } from "../utils/inbox.ts";
 import { loadSeen, markSeen, needsOf, seenAll, type Need } from "../utils/needs.ts";
 import { activityOf } from "../feed/conversation.ts";
 import { isSettingsSection, settingsGroups, type SettingsSection } from "../settings/sections.ts";
-import { placeAt, useAddress, type Address } from "../hooks/useAddress.ts";
+import { placeAt, type Address } from "../utils/address.ts";
+import { useAddress } from "../hooks/useAddress.ts";
 import type { FeedStore } from "../feed/store.ts";
 import type { Character, Link, Note } from "../types/camp.ts";
 import { ask, ConfirmHost } from "../components/Confirm.tsx";

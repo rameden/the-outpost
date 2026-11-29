@@ -4,13 +4,13 @@
 // every later one changed is put back first, so the new answer starts from the files as they were.
 
 import { createContext, useContext, useState, type KeyboardEvent } from "react";
-import { api, errorText } from "../services/api.service.ts";
-import { say } from "../services/bus.service.ts";
-import { Confirm } from "../components/Confirm.tsx";
-import { plural } from "../utils/format.ts";
-import { w } from "../utils/words.ts";
-import type { Attached, SendResult } from "../types/camp.ts";
-import type { ExpNode } from "./reducer.ts";
+import { api, errorText } from "../../services/api.service.ts";
+import { say } from "../../services/bus.service.ts";
+import { Confirm } from "../../components/Confirm.tsx";
+import { plural } from "../../utils/format.ts";
+import { w } from "../../utils/words.ts";
+import type { Attached, SendResult } from "../../types/camp.ts";
+import type { ExpNode } from "../reducer.ts";
 
 // The conversation's runs, oldest first, and the project it's in (for one whose first message is
 // changed: there's nothing before it to fork, so it starts afresh in the same project).

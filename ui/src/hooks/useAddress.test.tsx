@@ -3,7 +3,8 @@
 import { act, cleanup, render } from "@testing-library/react";
 import { useCallback, useState } from "react";
 import { afterEach, beforeEach, expect, test } from "vitest";
-import { addressOf, placeAt, useAddress, type Address } from "./useAddress.ts";
+import { useAddress } from "./useAddress.ts";
+import { addressOf, placeAt, type Address } from "../utils/address.ts";
 import type { View } from "../feed/conversation.ts";
 import type { SettingsSection } from "../settings/sections.ts";
 

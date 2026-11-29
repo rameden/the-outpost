@@ -4,7 +4,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { CampState } from "../types/camp.ts";
 import { ChatModel } from "./ChatModel.tsx";
-import { forgetModelLists } from "./ModelPicker.tsx";
+import { forgetModelLists } from "../hooks/useModelList.ts";
 
 const MODELS = { live: true, models: [
   { id: "claude-opus-5-5", name: "Claude Opus 5.5", efforts: [] },

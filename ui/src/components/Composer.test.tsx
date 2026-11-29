@@ -6,7 +6,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { createFeedStore } from "../feed/store.ts";
 import type { CampState } from "../types/camp.ts";
 import { Composer, type ComposerHandle, type SendContext } from "./Composer.tsx";
-import { forgetModelLists } from "./ModelPicker.tsx";
+import { forgetModelLists } from "../hooks/useModelList.ts";
 import { StatusLine } from "./StatusLine.tsx";
 
 const sends: any[] = [];

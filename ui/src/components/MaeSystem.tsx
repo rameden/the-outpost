@@ -28,7 +28,7 @@
 
 import { useEffect, useMemo, useRef, useState, type PointerEvent, type ReactNode } from "react";
 import { cClass } from "../utils/format.ts";
-import { motionOK } from "./Presence.tsx";
+import { motionOK } from "../utils/motion.ts";
 
 export type Orbiter = { id: string; name: string; emoji?: string };
 

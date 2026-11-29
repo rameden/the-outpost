@@ -18,7 +18,7 @@
 
 import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent as ReactPointerEvent } from "react";
 import { storeGet, storeSet } from "../services/api.service.ts";
-import { glide } from "./Presence.tsx";
+import { glide } from "../utils/motion.ts";
 import { Icon } from "./bits.tsx";
 import { useFeed, type FeedStore } from "../feed/store.ts";
 import { cClass, cx, shortModel, took } from "../utils/format.ts";

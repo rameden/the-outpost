@@ -8,7 +8,8 @@ vi.mock("../services/api.service.ts", () => ({
   api: async (path: string) => { asked.push(path); return { terminals: [] }; },
   storeGet: () => null,
 }));
-const { TerminalRail, PEEK_OPEN, PEEK_CLOSED } = await import("./TerminalRail.tsx");
+const { TerminalRail } = await import("./TerminalRail.tsx");
+const { PEEK_OPEN, PEEK_CLOSED } = await import("../hooks/useLastLine.ts");
 
 beforeEach(() => { asked.length = 0; vi.useFakeTimers(); });
 afterEach(() => { cleanup(); vi.useRealTimers(); });

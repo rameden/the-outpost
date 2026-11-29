@@ -3,7 +3,7 @@
 // menu (Orbit, the trail map and the constellation), a ··· menu for the page's occasional
 // switches and Barnstorm, and Settings. A problem shows by itself.
 
-import { memo, useEffect, useState } from "react";
+import { memo, useEffect } from "react";
 import { api, errorText, storeSet } from "../services/api.service.ts";
 import { toggleMode } from "../stores/themes.store.ts";
 import type { Connection } from "../services/camp.service.ts";
@@ -21,9 +21,10 @@ import { showWaitingOnIcon } from "../services/favicon.service.ts";
 import { canNotify, notificationsOn, toggleNotifications } from "../services/notifications.service.ts";
 import { showCost } from "../stores/prefs.store.ts";
 import type { SettingsSection } from "../settings/sections.ts";
-import type { CampState, GithubStatus } from "../types/camp.ts";
+import type { CampState } from "../types/camp.ts";
 import { ask } from "./Confirm.tsx";
 import { usePopover } from "../hooks/usePopover.ts";
+import { useGithub } from "../hooks/useGithub.ts";
 
 // Finished runs from the last 14 days with no thumb yet (/api/state; older servers leave it out).
 type Unrated = { count: number; latest?: { expedition: string; thread?: string } };
@@ -50,43 +51,6 @@ function useRuntime(S: CampState | null, refresh: () => void) {
     await switchRuntime(sub ? "api" : "claude-code", refresh);
   }
   return { sub, problem, label, title, switchRuntime: toggleRuntime };
-}
-
-// Which GitHub account this outpost works as: its pull requests and pushes go out under it. Click
-// to choose another of the accounts gh is signed in to. It's this outpost's choice alone: gh's own
-// active account (your terminal's) and your other outposts stay as they are. Hidden without gh.
-function useGithub() {
-  const [st, setSt] = useState<GithubStatus | null>(null);
-  const [busy, setBusy] = useState(false);
-  useEffect(() => {
-    let gone = false;
-    const load = () => api<GithubStatus>("/api/github").then((s) => { if (!gone) setSt(s); }).catch(() => {});
-    load();
-    window.addEventListener("focus", load); // you may have signed in or out in a terminal meanwhile
-    return () => { gone = true; window.removeEventListener("focus", load); };
-  }, []);
-  const accounts = st?.available ? st.accounts : [];
-  const login = st?.available ? st.login : null;
-  // It chose an account gh is no longer signed in to: nothing is pushed until that's put right.
-  const signedOut = !!st?.available && st.signedOut;
-  const mine = accounts.find((a) => a.login === login);
-  const others = accounts.filter((a) => a !== mine);
-  // Two accounts: swap. More: go round them in order.
-  const next = others.length === 1 ? others[0] : accounts[(accounts.findIndex((a) => a === mine) + 1) % Math.max(accounts.length, 1)];
-  const canSwitch = !!next && next !== mine;
-  const name = !login ? "No account" : signedOut ? `${login} is signed out` : login;
-  const title = `GitHub: this outpost works as ${login ?? "no account"}. Its pull requests and pushes go out under that account; your terminal and your other outposts keep their own.` +
-    (signedOut ? ` gh is no longer signed in to it, so pushes and pull requests are refused. Run \`gh auth login\`${canSwitch ? `, or click to switch this outpost to ${next.login}` : ""}.` : "") +
-    (mine && !mine.ok ? " Its sign-in has a problem: run `gh auth login` again." : "") +
-    (signedOut ? "" : canSwitch ? ` Click to switch this outpost to ${next.login}.` : " Sign in to another account with `gh auth login` to choose between them here.");
-  async function swap() {
-    if (!canSwitch || busy) return;
-    setBusy(true);
-    try { setSt(await api<GithubStatus>("/api/github/switch", { login: next.login })); }
-    catch (e) { complain(errorText(e)); }
-    setBusy(false);
-  }
-  return { available: !!st?.available, name, next, canSwitch, signedOut, busy, title, swap, problem: signedOut || (!!mine && !mine.ok) };
 }
 
 const GH_MARK = <svg className="gh-mark" viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z" /></svg>;

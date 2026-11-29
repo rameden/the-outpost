@@ -4,7 +4,7 @@
 
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { Presence } from "./Presence.tsx";
-import { useModal } from "./Dialog.tsx";
+import { useModal } from "../hooks/useModal.ts";
 
 export function Confirm({ title, children, action, danger, busy, onConfirm, onCancel }: {
   title: string; children: ReactNode; action: string; danger?: boolean; busy?: boolean; onConfirm: () => void; onCancel: () => void;

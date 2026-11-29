@@ -9,7 +9,7 @@
 
 import type { CampState } from "../types/camp.ts";
 import { Icon } from "./bits.tsx";
-import { useModelList } from "./ModelPicker.tsx";
+import { useModelList } from "../hooks/useModelList.ts";
 import { ModelSelect } from "./ModelSelect.tsx";
 import { friendlyModel } from "../utils/modelNames.ts";
 import { autoName, isAuto } from "../utils/format.ts";

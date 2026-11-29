@@ -22,7 +22,7 @@ import { ask } from "./Confirm.tsx";
 import { usePopover } from "../hooks/usePopover.ts";
 import { complain, tell } from "./StatusLine.tsx";
 import { say } from "../services/bus.service.ts";
-import { addressOf } from "../hooks/useAddress.ts";
+import { addressOf } from "../utils/address.ts";
 import { MoveOutpost } from "./MoveOutpost.tsx";
 
 import { w } from "../utils/words.ts";

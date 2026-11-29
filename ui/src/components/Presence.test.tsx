@@ -5,7 +5,9 @@ import { useState } from "react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { defaultLayout } from "../utils/layout.ts";
 import { LayoutFrame, type ZoneState } from "./Zones.tsx";
-import { glide, LEAVE_MS, motionOK, Presence, useLingering } from "./Presence.tsx";
+import { Presence } from "./Presence.tsx";
+import { useLingering } from "../hooks/useLingering.ts";
+import { glide, LEAVE_MS, motionOK } from "../utils/motion.ts";
 
 beforeEach(() => vi.useFakeTimers());
 afterEach(() => { cleanup(); vi.useRealTimers(); vi.unstubAllGlobals(); });

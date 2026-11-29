@@ -31,7 +31,8 @@ import {
 import { Wreckage, type Hit, type Wreck } from "./targets.ts";
 import { cx } from "../utils/format.ts";
 import { cap, w } from "../utils/words.ts";
-import { EggBar, PausedPill, usePause, type GameProps, type Mode } from "./Bar.tsx";
+import { EggBar, PausedPill, type GameProps, type Mode } from "./Bar.tsx";
+import { usePause } from "./hooks/usePause.ts";
 import { Sortie } from "./Sortie.tsx";
 import { lookOf, skinFor, type Look } from "./skins.ts";
 import { packNow } from "../stores/themes.store.ts";

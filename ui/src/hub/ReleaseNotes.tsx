@@ -4,10 +4,11 @@
 // first; Check now, the refresh button on the drawer's rail, writes the next one here. Newest first. The drawer's rail closes it, as the
 // workspace's rail does in an outpost (Drawer in components/bits.tsx), and the page remembers which.
 
-import { useCallback, useEffect, useState } from "react";
+import { useState } from "react";
 import { Drawer, Icon } from "../components/bits.tsx";
 import { date, plural } from "../utils/format.ts";
-import type { Releases, Release, Note } from "../../../src/releases.ts";
+import type { Release, Note } from "../../../src/releases.ts";
+import { useReleases, type Ask, type Notes } from "./hooks/useReleases.ts";
 
 const day = (iso: string) => date(iso);
 const DAY = 86_400_000;
@@ -16,8 +17,6 @@ const KEY = "hub-notes"; // "open" or "closed"
 // Open unless it was closed here before: the page's first look shows what's new.
 export const notesOpenAtFirst = () => { try { return localStorage.getItem(KEY) !== "closed"; } catch { return true; } };
 export const keepNotesOpen = (open: boolean) => { try { localStorage.setItem(KEY, open ? "open" : "closed"); } catch { /* private mode */ } };
-
-type Ask = <T>(path: string, body?: object) => Promise<T>;
 
 // The rail while it's closed; the rail, with Check now on it, and the notes while it's open.
 export function ReleaseDrawer({ open, onToggle, ask }: { open: boolean; onToggle: () => void; ask: Ask }) {
@@ -48,27 +47,6 @@ function OpenDrawer({ onToggle, ask }: { onToggle: () => void; ask: Ask }) {
       </Drawer>
     </div>
   );
-}
-
-type Notes = { data: Releases | null; error: string; checking: boolean; checkNow: () => Promise<void> };
-
-// The notes, read when the drawer opens and again on coming back from an outpost (which may have written new ones).
-function useReleases(ask: Ask): Notes {
-  const [data, setData] = useState<Releases | null>(null);
-  const [error, setError] = useState("");
-  const [checking, setChecking] = useState(false);
-  const why = (e: unknown) => (e instanceof Error ? e.message : String(e));
-  const load = useCallback(() => { ask<Releases>("/api/releases").then((r) => { setData(r); setError(""); }, (e) => setError(why(e))); }, [ask]);
-  useEffect(() => {
-    load();
-    window.addEventListener("pageshow", load);
-    return () => window.removeEventListener("pageshow", load);
-  }, [load]);
-  const checkNow = async () => {
-    setChecking(true);
-    try { setData(await ask<Releases>("/api/releases/refresh", {})); setError(""); } catch (e) { setError(why(e)); } finally { setChecking(false); }
-  };
-  return { data, error, checking, checkNow };
 }
 
 export function ReleaseNotes({ data, error, checking, checkNow }: Notes) {

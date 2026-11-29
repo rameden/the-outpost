@@ -40,7 +40,11 @@ import { reelOf, type Reel } from "../orbit/replay.ts";
 import { STARS, wrap } from "../orbit/scene.ts";
 import { Timeline, type Time } from "../orbit/Timeline.tsx";
 import type { CampEvent, CampState } from "../types/camp.ts";
-import { motionOK, useLingering } from "../components/Presence.tsx";
+import { motionOK } from "../utils/motion.ts";
+import { useLingering } from "../hooks/useLingering.ts";
+import { glideFrom } from "./glide.ts";
+import { useMiddle } from "./hooks/useMiddle.ts";
+import { useSettle } from "./hooks/useSettle.ts";
 import { Loose, QUEST_SAYS, questState, statesOf, stepSays, tally, TrailGround, plansOf, type CrewId, type Open, type Trailhead } from "./Ground.tsx";
 import { DISC, MOON, moonsOf, ringsOf } from "./rings.ts";
 
@@ -55,61 +59,6 @@ type Draw = "tree" | "rings";
 const DRAW_KEY = "camp-trail-whole";
 // How long a plan that has gone stays on the whole map while it fades (styles.css has the same).
 const GO_MS = 260;
-
-// In a replay, when a plan joins a list or goes from it, the ones already there glide to where they
-// now sit instead of jumping. list: its rows, each marked with its plan (data-exp). zoom: how big
-// the list is drawn. Places are read from the layout, not from the screen, so a row that's still
-// gliding is read as where it will end up.
-// Have `el` glide to where it now is from (dx, dy) back, in its own px; or, if an earlier glide of
-// it is still going, from wherever that had got it to.
-const gliding = new WeakMap<HTMLElement, Animation>();
-function glideFrom(el: HTMLElement, dx: number, dy: number) {
-  if (typeof el.animate !== "function") return;
-  const going = gliding.get(el);
-  if (going?.playState === "running") {
-    const m = new DOMMatrixReadOnly(getComputedStyle(el).transform);
-    dx += m.m41; dy += m.m42;
-    going.cancel();
-  }
-  gliding.set(el, el.animate([{ transform: `translate(${dx}px, ${dy}px)` }, { transform: "none" }], { duration: 320, easing: "cubic-bezier(.22, 1, .36, 1)" }));
-}
-
-// foot: the list stands on its last row (the tree, which grows upward), so a row has moved when it's
-// a different height above that, not when rows joining overhead have pushed the list's top up.
-function useSettle(list: RefObject<HTMLElement | null>, zoom = 1, foot = false) {
-  const tops = useRef(new Map<string, number>());
-  useLayoutEffect(() => {
-    const now = new Map<string, number>(), was = tops.current;
-    if (list.current && motionOK()) {
-      const rows = (Array.from(list.current.children) as HTMLElement[]).filter((row) => row.dataset.exp && row.offsetHeight);
-      const last = rows.at(-1), ground = foot && last ? last.offsetTop + last.offsetHeight : 0;
-      for (const row of rows) {
-        const id = row.dataset.exp!;
-        // (Browsers differ on whether offsetTop counts the zoom: the row's own two heights say which.)
-        const top = ((row.offsetTop - ground) * row.getBoundingClientRect().height) / row.offsetHeight / zoom, from = was.get(id);
-        now.set(id, top);
-        if (from !== undefined && Math.abs(from - top) > 1) glideFrom(row, 0, from - top);
-      }
-    }
-    tops.current = now;
-  });
-}
-
-// The same for the one thing a box holds in its middle, as the ring map is: it grows as rings join,
-// and once it's bigger than its box its middle moves, and every ring with it.
-function useMiddle(el: RefObject<HTMLElement | null>, zoom: number) {
-  const at = useRef<{ x: number; y: number; zoom: number; w: number; h: number } | null>(null);
-  useLayoutEffect(() => {
-    const it = el.current, box = it?.parentElement, was = at.current;
-    at.current = null;
-    if (!it || !box || !it.offsetHeight || !motionOK()) return;
-    const k = it.getBoundingClientRect().height / it.offsetHeight / zoom; // (as above)
-    const now = at.current = { x: (it.offsetLeft + it.offsetWidth / 2) * k, y: (it.offsetTop + it.offsetHeight / 2) * k, zoom, w: box.clientWidth, h: box.clientHeight };
-    // Not when the zoom or the box itself has changed: then it hasn't moved, the room has.
-    if (was && was.zoom === zoom && was.w === now.w && was.h === now.h && Math.hypot(was.x - now.x, was.y - now.y) > 1) glideFrom(it, was.x - now.x, was.y - now.y);
-  });
-}
-
 
 // One of the crew on a step, on the rings: a moon by its waypoint, in their own colour, and (where
 // there's somewhere to go) a button to their quest. at: where it sits, from the waypoint's middle.

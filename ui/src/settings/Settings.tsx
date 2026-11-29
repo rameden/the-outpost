@@ -6,7 +6,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { api, errorText, storeGet, storeSet } from "../services/api.service.ts";
 import { About } from "../components/AgentDrawer.tsx";
-import { useModelList } from "../components/ModelPicker.tsx";
+import { useModelList } from "../hooks/useModelList.ts";
 import { ModelSelect } from "../components/ModelSelect.tsx";
 import { Connectors } from "../panels/Records.tsx";
 import { MemoryPage } from "./MemoryPage.tsx";
@@ -26,7 +26,7 @@ import type { AgentDetail, CampState, Character, Link } from "../types/camp.ts";
 import { Icon, type IconName } from "../components/bits.tsx";
 import { ask, Confirm } from "../components/Confirm.tsx";
 import { PackDialog, type PackLine } from "../components/PackDialog.tsx";
-import { useModal } from "../components/Dialog.tsx";
+import { useModal } from "../hooks/useModal.ts";
 import { Presence } from "../components/Presence.tsx";
 import { SkillImport } from "./SkillImport.tsx";
 import { SkillEditor } from "./SkillEditor.tsx";

@@ -24,7 +24,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { storeGet, storeSet } from "../services/api.service.ts";
 import { cx, shortDate } from "../utils/format.ts";
-import { EggBar, PausedPill, usePause, type GameProps } from "./Bar.tsx";
+import { EggBar, PausedPill, type GameProps } from "./Bar.tsx";
+import { usePause } from "./hooks/usePause.ts";
 import { PAINT, PIXEL, SPRITE, UP, scoreText } from "./flight.ts";
 import { bareOf, quiet, skinFor } from "./skins.ts";
 import { packNow } from "../stores/themes.store.ts";

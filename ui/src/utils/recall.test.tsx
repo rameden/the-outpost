@@ -7,7 +7,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { createFeedStore } from "../feed/store.ts";
 import type { CampEvent, CampState } from "../types/camp.ts";
 import { Composer, type ComposerHandle } from "../components/Composer.tsx";
-import { forgetModelLists } from "../components/ModelPicker.tsx";
+import { forgetModelLists } from "../hooks/useModelList.ts";
 import { NO_RECALL, pastRequests, recallStep } from "./recall.ts";
 
 // ---- The rules, on their own

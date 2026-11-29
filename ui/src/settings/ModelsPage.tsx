@@ -9,7 +9,8 @@
 import { useEffect, useState } from "react";
 import { api, errorText } from "../services/api.service.ts";
 import { say } from "../services/bus.service.ts";
-import { AUTO_CHOICES, forgetModelLists, useModelList } from "../components/ModelPicker.tsx";
+import { AUTO_CHOICES } from "../components/ModelPicker.tsx";
+import { forgetModelLists, useModelList } from "../hooks/useModelList.ts";
 import { ModelSelect } from "../components/ModelSelect.tsx";
 import { ask } from "../components/Confirm.tsx";
 import { autoName, money } from "../utils/format.ts";

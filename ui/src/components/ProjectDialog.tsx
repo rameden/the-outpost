@@ -9,7 +9,7 @@ import { api, errorText } from "../services/api.service.ts";
 import { nameNow } from "../utils/format.ts";
 import { friendlyModel } from "../utils/modelNames.ts";
 import type { CampState, History, PickResult, Project, ProjectSettings } from "../types/camp.ts";
-import { useModelList } from "./ModelPicker.tsx";
+import { useModelList } from "../hooks/useModelList.ts";
 import { ModelSelect } from "./ModelSelect.tsx";
 import { Icon } from "./bits.tsx";
 import { Dialog } from "./Dialog.tsx";

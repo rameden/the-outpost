@@ -11,7 +11,7 @@
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { RUN_DONE } from "../services/bus.service.ts";
-import { motionOK } from "./Presence.tsx";
+import { motionOK } from "../utils/motion.ts";
 import { seasonById, type Effect } from "../utils/seasons.ts";
 
 export const MAX_PARTICLES = 60;
