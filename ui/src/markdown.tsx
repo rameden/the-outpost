@@ -80,7 +80,15 @@ function inline(text: string): ReactNode[] {
   return run(held, 0);
 }
 
-const BULLET = /^\s*[-*]\s+/;
+// A short excerpt (a request, a result) shown in a line or two, not as a document: the inline
+// formatting as the thread shows it (bold, italic, code, links), and a line's own marks (a heading's
+// #, a quote's >, a bullet) left off so they don't show as stray characters.
+export function MarkdownLine({ text }: { text: string }) {
+  const plain = useMemo(() => text.split("\n").map((l) => l.replace(/^\s*(?:#{1,6}\s+|>\s?|[-*+]\s+(?:\[[ xX]\]\s+)?)/, "")).join("\n"), [text]);
+  return <>{inline(plain)}</>;
+}
+
+const BULLET =/^\s*[-*]\s+/;
 const NUMBERED = /^\s*(\d+)[.)]\s+/;
 const QUOTE = /^>\s?/;
 const FENCE = /^\s*```/; // set in or not: under a list item it usually is

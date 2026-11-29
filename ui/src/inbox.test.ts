@@ -1,10 +1,19 @@
 // The inbox's count, its label, the short preview, and which of the brief's lines the live list already has.
 import { afterEach, expect, test, vi } from "vitest";
-import { ACT, NO_INBOX, briefAct, briefLineFor, briefOnly, inboxCount, inboxLabel, inboxPreview } from "./inbox.ts";
+import { ACT, NO_INBOX, briefAct, briefLineFor, briefOnly, inboxCount, inboxLabel, inboxPreview, reportName } from "./inbox.ts";
 import type { Need } from "./needs.ts";
 import type { BriefLine, CampState } from "./types.ts";
 
 afterEach(() => vi.unstubAllGlobals());
+
+test("a report is headed by the job's name: the app's own, or its id in words; other headings stay as written", () => {
+  expect(reportName("morning-brief")).toBe("Morning brief");
+  expect(reportName("morning-brief (failed)")).toBe("Morning brief (failed)");
+  expect(reportName("nightly-tidy_up")).toBe("Nightly tidy up");
+  expect(reportName("digest (failed)")).toBe("Digest (failed)");
+  expect(reportName("Skills archived (2026-11-16)")).toBe("Skills archived (2026-11-16)");
+  expect(reportName("Weekly Review")).toBe("Weekly Review");
+});
 
 const need = (kind: Need["kind"], conversation: string, title: string, says: string): Need => ({ key: `${kind}:${conversation}`, kind, conversation, title, says });
 const camp = (over: object = {}) => ({ memoryProposals: [], skills: [], inbox: [], ...over }) as unknown as CampState;

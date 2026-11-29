@@ -619,7 +619,7 @@ export function App({ store }: { store: FeedStore }) {
                   ) : page === "memory" && S && view.kind === "memory" ? (
                     <MemoryHome S={S} tab={view.tab ?? "list"} member={view.member} page={view.page} setView={setView} refresh={refresh} mapFull={mapFull} onMapFull={setMapFull} onOpenConversation={openConversation} onOpenSettings={() => openSettings("memory")} onOpenInbox={openInbox} />
                   ) : page === "activity" && S && view.kind === "activity" ? (
-                    <ActivityPage S={S} store={store} tab={view.tab ?? "usage"} setTab={(tab) => setView({ kind: "activity", tab })} refresh={refresh} onOpenSettings={openSettings} setView={setView}
+                    <ActivityPage S={S} store={store} tab={view.tab ?? "inbox"} setTab={(tab) => setView({ kind: "activity", tab })} refresh={refresh} onOpenSettings={openSettings} setView={setView}
                       needs={needs} inbox={inbox} onSeenAll={onSeenAll} onStartTicket={(t) => setWizard({ ticket: t })} />
                   ) : page === "projects" && S ? (
                     <ProjectsOverview S={S} setView={setView} onNew={() => setDialog({ project: null })} />

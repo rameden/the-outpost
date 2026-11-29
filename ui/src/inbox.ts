@@ -57,6 +57,19 @@ export const briefLineFor = (n: Need, lines: BriefLine[]) => lines.find((l) => s
 // The brief's lines that the live list doesn't already have.
 export const briefOnly = (lines: BriefLine[], needs: Need[]) => lines.filter((l) => !needs.some((n) => sameThing(l, n)));
 
+// ---------- Who a report is from ----------
+// A report's heading ends with what wrote it: a scheduled job's id ("morning-brief", or
+// "nightly-tidy (failed)") or a few words of its own ("Skills archived (…)"). Shown by name: the
+// one the app gives it where it has one, otherwise the id tidied into words ("Nightly tidy").
+const NAMED: Record<string, string> = { "morning-brief": "Morning brief" };
+export function reportName(from: string): string {
+  const [, id = from, tail = ""] = /^(.*?)( \(failed\))?$/.exec(from) ?? [];
+  if (NAMED[id]) return NAMED[id] + tail;
+  if (!/^[a-z0-9]+(?:[-_][a-z0-9]+)*$/.test(id)) return from; // not an id: it's already words
+  const words = id.replace(/[-_]+/g, " ");
+  return words[0].toUpperCase() + words.slice(1) + tail;
+}
+
 export const ACT: Record<NonNullable<BriefLine["act"]>["do"], string> = { address: "Address it", resume: "Resume", start: "Start…" };
 // A line's one next step: bring a pull request's feedback to the crew, resume a run, or open the ticket kickoff.
 export async function briefAct(l: BriefLine, go: { open: (conversation: string) => void; startTicket: (t: { key: string; summary: string }) => void }) {

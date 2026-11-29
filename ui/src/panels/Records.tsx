@@ -14,6 +14,7 @@ import type { CampState, Link } from "../types.ts";
 import { ask } from "../components/Confirm.tsx";
 import { complain } from "../components/StatusLine.tsx";
 import { JobForm } from "./JobForm.tsx";
+import { reportName } from "../inbox.ts";
 
 import { w, a as an, cap } from "../words.ts";
 type Panel = { S: CampState; refresh: () => void };
@@ -282,14 +283,14 @@ export function Inbox({ S, refresh }: Panel) {
         {S.inbox.map((m, i) => (
           <li className={cx("card", m.seen && "inbox-read")} key={`${m.heading}-${i}`}>
             <div className="card-top">
-              <span className="who"><Icon name="inbox" /> {m.heading.split(" · ").pop()}{!m.seen && <span className="pill live">New</span>}</span>
+              <span className="who"><Icon name="inbox" /> {reportName(m.heading.split(" · ").pop()!)}{!m.seen && <span className="pill live">New</span>}</span>
               <time>{m.heading.split(" · ")[0]}</time>
             </div>
             <Markdown text={m.body} style={{ marginTop: 6, fontSize: 13.5 }} />
             {(!m.seen || voice) && (
               <div className="card-actions">
                 {!m.seen && <button className="btn small" type="button" onClick={() => markRead({ heading: m.heading })}>Mark as read</button>}
-                <ReadAloud text={m.body} markdown what={`Inbox · ${m.heading.split(" · ").pop()}`} />
+                <ReadAloud text={m.body} markdown what={`Inbox · ${reportName(m.heading.split(" · ").pop()!)}`} />
               </div>
             )}
           </li>

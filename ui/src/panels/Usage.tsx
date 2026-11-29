@@ -6,6 +6,7 @@ import { ReviewSpend } from "../components/SkillCare.tsx";
 import { api, errorText } from "../api.ts";
 import { Clamp, Empty } from "../components/bits.tsx";
 import { autoName, cash, cClass, cx, kTok, money, nameNow, plural, resetIn, shortModel, spaced, took, when } from "../format.ts";
+import { MarkdownLine } from "../markdown.tsx";
 import { w } from "../words.ts";
 import type { CampState } from "../types.ts";
 import { complain } from "../components/StatusLine.tsx";
@@ -128,8 +129,8 @@ export function Usage({ S, refresh, onOpenSettings }: { S: CampState; refresh: (
                     <b>{money(q.cost)}{q.runtime === "claude-code" ? " est." : ""}</b> · {took(q.seconds)} · {q.turns} {plural(q.turns, "turn")} · {kTok(total)} in ({cached}% cached) · {kTok(u.output)} out · {shortModel(q.model)} · {q.effort ?? "default"}
                   </div>
                   {q.route && <Clamp><b>{autoName(q.route.choice)}</b> {q.route.steps.map((st) => `${shortModel(st.model)}${st.effort ? ` · ${st.effort}` : ""}: ${st.reason}`).join(" → ")}</Clamp>}
-                  <Clamp><b>Asked</b> {q.task}</Clamp>
-                  <Clamp><b>Result</b> {q.result}</Clamp>
+                  <Clamp><b>Asked</b> <MarkdownLine text={q.task} /></Clamp>
+                  <Clamp><b>Result</b> <MarkdownLine text={q.result} /></Clamp>
                 </li>
               );
             })}

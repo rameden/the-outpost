@@ -17,6 +17,7 @@ import { ReadingPlayer } from "./ReadAloud.tsx";
 import { MaeLogo } from "./MaeLogo.tsx";
 import { outpostName, setOutpostName } from "../outpost.ts";
 import { inboxLabel, NO_INBOX, type InboxCount } from "../inbox.ts";
+import { showWaitingOnIcon } from "../favicon.ts";
 import { canNotify, notificationsOn, toggleNotifications } from "../notifications.ts";
 import { showCost } from "../prefs.ts";
 import type { SettingsSection } from "../settings/sections.ts";
@@ -217,6 +218,7 @@ export const Header = memo(function Header({ S, store, conn, stale, refresh, onO
   // it: the chart answers only there, so from anywhere else the link would lead nowhere.
   const chart = S?.settings?.chart && ["127.0.0.1", "localhost"].includes(location.hostname) ? S.settings.chart : null;
   useEffect(() => { document.title = inbox.total ? `(${inbox.total}) ${outpost}` : outpost; }, [inbox.total, outpost]);
+  useEffect(() => showWaitingOnIcon(inbox.total), [inbox.total]); // and a badge on the tab's icon
 
   return (
     <header className="top">
