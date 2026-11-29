@@ -31,7 +31,8 @@ process.env.PROVIDER_BASE_URL_GROQ = `http://127.0.0.1:${(cut.address() as Addre
 delete process.env.GROQ_API_KEY; // connected only for the test that needs it, so the other tests' routes are Claude's alone
 
 const { runDirect } = await import("../../src/services/run/quartermaster.service.ts");
-const { runAgent, setRetryWaitsForTests } = await import("../../src/services/run/agent.service.ts");
+const { runAgent } = await import("../../src/services/run/agent.service.ts");
+const { setRetryWaitsForTests } = await import("../../src/services/run/retry.service.ts");
 const { setAsker } = await import("../../src/services/run/ask.service.ts");
 const { onEvent } = await import("../../src/services/run/events.service.ts");
 const { rl } = await import("../../src/tools/tools.tool.ts");

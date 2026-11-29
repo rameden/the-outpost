@@ -99,7 +99,7 @@ test("with review on, the Quartermaster is told to have changes looked over befo
 
 test("a skill that's always on for a crew member is in every one of their prompts, in full", async () => {
   const { setSkillAlways, alwaysFor, removeSkill } = await import("../../src/services/skills/skillpacks.service.ts");
-  const { alwaysOn, alwaysBlock, skillIndex } = await import("../../src/services/run/agent.service.ts");
+  const { alwaysOn, alwaysBlock, skillIndex } = await import("../../src/services/run/skillindex.service.ts");
   mkdirSync("skills/shared/plain-words", { recursive: true });
   writeFileSync("skills/shared/plain-words/SKILL.md", "---\nname: plain-words\ndescription: Write so anyone can follow.\n---\n\n# Plain words\n\nNo jargon. Short sentences.\n");
   script = () => ({ text: "Hello." });
