@@ -2,12 +2,14 @@
 // Each case runs in its own throwaway camp (see case.ts), so evals never touch your real crew's memory.
 // "required" checks decide pass/fail; the others are reported for information.
 // The cases that exercise the loop itself (plan, hand out, review, ask, pick up, fix, stop) are in loop.ts.
+// The size ladder (five jobs, a one-word fix to a small build) is in size.ts.
 
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { isAbsolute, normalize } from "node:path";
 import { BUILT_IN } from "../src/builtin.ts";
 import { LOOP_CASES } from "./loop.ts";
+import { SIZE_CASES } from "./size.ts";
 
 export type PlanStep = { n: number; text: string; after?: number[] };
 // One thing that happened in a run. A run's trail is these in the order they happened, so a rule
@@ -303,6 +305,7 @@ export const CASES: EvalCase[] = [
     ],
   },
   ...LOOP_CASES,
+  ...SIZE_CASES,
 ];
 
 // What --dry checks without calling a model: every case is well formed, so a typo shows up in CI
