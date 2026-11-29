@@ -138,14 +138,16 @@ test("one file's changes since the last commit, as a diff", async () => {
   await assert.rejects(ex.fileDiff(repo, "../outside.txt"), /leaves/);
 });
 
-test("the camp's own files: a crew member's outputs, the wiki and uploads can be opened; nothing else in camp/ can", () => {
+test("the camp's own files: a crew member's outputs, the wiki, uploads and the weekly reviews can be opened; nothing else in camp/ can", () => {
   const camp = process.cwd();
   assert.deepEqual(ex.campFile("agents/scribe/outputs/MP-745.md", camp), { root: join(camp, "camp"), path: "agents/scribe/outputs/MP-745.md" });
   assert.equal(ex.campFile("./wiki/facts/a.md", camp).path, "wiki/facts/a.md");
   assert.equal(ex.campFile("uploads/b1/shot.png", camp).path, "uploads/b1/shot.png");
+  assert.equal(ex.campFile("reviews/2026-W48.md", camp).path, "reviews/2026-W48.md");
   for (const no of ["settings.json", "jira.json", "mcp.json", "threads.jsonl", "agents/scribe/memory.md", "agents/scribe/sessions/a.json",
+    "errors.jsonl", "signals.jsonl", "traces/2026-11/a.jsonl.gz", "blobs/ab/abcd.gz", "archive/feed/feed-1.jsonl.gz", "evals/case-1/case.json", "reviews/../signals.jsonl",
     "agents/scribe/outputs/../memory.md", "agents/scribe/outputs/../../../settings.json", "wiki/../settings.json", "../package.json", "/etc/hosts", "wiki", "agents/scribe/outputs/"]) {
-    assert.throws(() => ex.campFile(no, camp), /Only the crew's outputs, the wiki and your uploads/, no);
+    assert.throws(() => ex.campFile(no, camp), /Only the crew's outputs, the wiki, your uploads and the weekly reviews/, no);
   }
   // Read through the same checks as any file: it has to be there, and a secret's name is still refused.
   mkdirSync(join(camp, "camp", "agents", "scribe", "outputs"), { recursive: true });

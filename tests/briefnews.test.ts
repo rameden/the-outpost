@@ -35,6 +35,20 @@ test("the prompt names what's already been reported", () => {
   assert.match(p, /https:\/\/example\.com\/a/);
 });
 
+test("the news is about the product, Outpost, whatever this outpost is called", async () => {
+  const { OUTPOST } = await import("../src/outpost.ts");
+  const was = OUTPOST.name;
+  OUTPOST.name = "Acme";
+  try {
+    const p = N.newsPrompt({ since: "2026-11-18T00:00:00Z", seen: [] });
+    assert.match(p, /^Outpost is a multi-agent harness/);
+    assert.doesNotMatch(p, /Acme/);
+    const item = { kind: "news" as const, title: "T", url: "https://example.com/t", says: "s", why: "w" };
+    const text = B.briefText({ ...(await B.writeBrief({ now: new Date(2026, 10, 15, 8, 0), read: read(async () => []) })), news: [item] });
+    assert.match(text, /\*\*AI news for Outpost \(1\)\*\*/);
+  } finally { OUTPOST.name = was; }
+});
+
 test("the brief has no news unless it's turned on", async () => {
   assert.equal(drive().briefNews, false);
   let asked = 0;
@@ -51,7 +65,7 @@ test("turned on, the brief lists the news, keeps it for the day, and doesn't rep
   const news = async (_since: string, seen: string[]) => { asked++; seenLast = seen; return [item]; };
   const b = await B.writeBrief({ now: new Date(2026, 10, 17, 8, 0), read: read(news) });
   assert.deepEqual(b.news, [item]);
-  assert.match(B.briefText(b), /AI news for .* \(1\)[\s\S]*\[Evals for agents\]\(https:\/\/example\.com\/evals\)/);
+  assert.match(B.briefText(b), /AI news for Outpost \(1\)[\s\S]*\[Evals for agents\]\(https:\/\/example\.com\/evals\)/);
 
   await B.writeBrief({ now: new Date(2026, 10, 17, 9, 0), read: read(news) }); // the same day: no second search
   assert.equal(asked, 1);

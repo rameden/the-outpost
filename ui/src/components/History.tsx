@@ -15,7 +15,7 @@ import { inboxLabel, NO_INBOX, type InboxCount } from "../inbox.ts";
 import { runningCount } from "../feed/reducer.ts";
 import { exportConversation } from "../feed/exportMarkdown.ts";
 import { useFeed, type FeedStore } from "../feed/store.ts";
-import { cClass, cx, when } from "../format.ts";
+import { cClass, crewName, cx, when } from "../format.ts";
 import { Drawer, Icon } from "./bits.tsx";
 import type { CampState, Conversation, History as HistoryData, Project } from "../types.ts";
 import { ask } from "./Confirm.tsx";
@@ -192,7 +192,7 @@ export const History = memo(function History({ S, store, view, setView, patch, o
           <button type="button" className="hist-open" title={`${c.title}\n${when(c.updated)}`} aria-current={selected === c.id ? "page" : undefined}
             onClick={() => setView({ kind: "conversation", id: c.id })}>
             {a?.running && <span className="dot live" title="Something is running here" />}
-            <span className="hist-title">{c.direct && !grouped ? `@${c.agent} · ` : ""}{c.title}</span>
+            <span className="hist-title">{c.direct && !grouped ? `${crewName(c.agent)} · ` : ""}{c.title}</span>
             {c.via === "slack" && <span className="meta" style={{ flex: "none", fontSize: 11 }} title="Started from Slack: answers are posted back in its Slack thread">Slack</span>}
             {a?.needs ? <span className="hist-needs" title={`${a.needs} waiting for your decision`}>{a.needs}</span> : null}
             {!a?.needs && marks.get(c.id)?.map((n) => (
@@ -236,6 +236,7 @@ export const History = memo(function History({ S, store, view, setView, patch, o
     const group = ([agent, chats]: [string, Conversation[]]) => {
       const key = `${p.id}:${agent}`;
       const who = S?.characters.find((c) => c.id === agent);
+      const name = who?.name ?? crewName(agent);
       const here = chats.some((c) => c.id === selected);
       const isOpen = agentsOpen.includes(key) || here; // the one you're in is never hidden from you
       const running = chats.some((c) => activity[c.id]?.running);
@@ -243,10 +244,10 @@ export const History = memo(function History({ S, store, view, setView, patch, o
       return (
         <li key={key} className={cx("hist-agent", who && cClass(who.name))}>
           <button type="button" className="hist-agent-head" aria-expanded={isOpen} disabled={here && !agentsOpen.includes(key)}
-            title={`${chats.length} ${chats.length === 1 ? "chat" : "chats"} with ${who?.name ?? `@${agent}`} in ${p.name}${here && !agentsOpen.includes(key) ? " (open because you're in one)" : ""}`}
+            title={`${chats.length} ${chats.length === 1 ? "chat" : "chats"} with ${name} in ${p.name}${here && !agentsOpen.includes(key) ? " (open because you're in one)" : ""}`}
             onClick={() => toggleAgent(key)}>
             <span className="hist-agent-twist" aria-hidden="true"><Icon name={isOpen ? "chevron" : "chevronRight"} /></span>
-            <span className="hist-agent-name">@{agent}</span>
+            <span className="hist-agent-name">{name}</span>
             {running && <span className="dot live" title="Something is running here" />}
             <span className="hist-agent-count">{chats.length}</span>
             {needs ? <span className="hist-needs" title={`${needs} waiting for your decision`}>{needs}</span> : null}

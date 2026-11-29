@@ -1,5 +1,8 @@
 // Runs ONE eval case in a throwaway camp and prints its result as JSON (the runner calls this
 // in a fresh process per case, because the camp folder is fixed when the camp's code loads).
+//
+// A case is one of the set in cases.ts, by its id; or, with EVAL_CAPTURED set to a folder, a case
+// made from a real run (camp/evals/<id>, see src/promote.ts), which evals/replay.ts plays again.
 
 import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, writeFileSync, existsSync, readFileSync, copyFileSync, realpathSync } from "node:fs";
@@ -10,19 +13,27 @@ import type { CaseContext, Moment } from "./cases.ts";
 
 const id = process.argv[2];
 const { CASES, approvesShell } = await import("./cases.ts");
-const c = CASES.find((x) => x.id === id);
+// A case made from a real run is read now, by its folder's full path: after this the camp is the throwaway one.
+const captured = process.env.EVAL_CAPTURED
+  ? (await import("./captured.ts")).loadCaptured(process.env.EVAL_CAPTURED, { judged: process.env.EVAL_NO_JUDGE !== "1" })
+  : null;
+const c = captured?.run ?? CASES.find((x) => x.id === id);
 if (!c) throw new Error(`No eval case "${id}"`);
+if (captured?.problems.length) throw new Error(`This case can't be played again: ${captured.problems.join("; ")}.`);
 
-enterSandbox(`eval-${id}`, { keepRuntime: true });
+const sandbox = enterSandbox(captured ? "replay" : `eval-${id}`, { keepRuntime: true });
 // Measure the crew as you've configured it, plus any --set overrides from the runner.
 // (EVAL_PLAIN=1 leaves your settings out: the tests use it, so they never read a real camp.)
-const realSettings = join(REPO, "camp", "settings.json");
+// EVAL_SETTINGS: the settings of the outpost the case came from, when that isn't this checkout's.
+const realSettings = process.env.EVAL_SETTINGS || join(REPO, "camp", "settings.json");
 if (process.env.EVAL_PLAIN !== "1" && existsSync(realSettings)) {
   copyFileSync(realSettings, "camp/settings.json");
   // ...but under the crew's own names. A theme pack renames them (the Warden becomes the Security
   // Officer, say), and the cases' rules name who did what: "the Warden reviewed it".
   const s = JSON.parse(readFileSync("camp/settings.json", "utf8"));
   if (s.pack !== undefined) { delete s.pack; writeFileSync("camp/settings.json", JSON.stringify(s, null, 2)); }
+  // A real request, played again, runs no command outside the sandbox without asking (see replaySettings).
+  if (captured) writeFileSync("camp/settings.json", JSON.stringify((await import("./captured.ts")).replaySettings(s), null, 2));
 }
 const overrides = JSON.parse(process.env.EVAL_SET ?? "{}") as Record<string, { model: string; effort?: string }>;
 if (Object.keys(overrides).length) {
@@ -31,18 +42,25 @@ if (Object.keys(overrides).length) {
   delete s.budgetUsd; // evals cap themselves below
   writeFileSync("camp/settings.json", JSON.stringify(s, null, 2));
 }
-const put = (root: string, files: Record<string, string>) => {
+const put = (root: string, files: Record<string, string | Buffer>) => {
   for (const [path, content] of Object.entries(files)) {
     mkdirSync(dirname(join(root, path)), { recursive: true });
     writeFileSync(join(root, path), content);
   }
 };
 put(".", c.files ?? {});
+// A real run's files, as they were before it: put back where they were, but never through a link
+// that leads out of the throwaway camp. What couldn't be put back is said in the result.
+const notSeeded = captured ? [...captured.left] : [];
+if (captured) {
+  const { plant } = await import("./captured.ts");
+  notSeeded.push(...plant(".", captured.files).map((path) => `${path} (it would be written outside the replay's own folder)`));
+}
 // Nobody is here to approve plans, so they aren't asked for; a case about the plan itself keeps
 // the approval step, and the stand-in for the user below says yes to it.
 process.env.CAMP_APPROVE_PLANS = c.plans ? "1" : "0";
 
-const { runExpedition, runDirect } = await import("../src/quartermaster.ts");
+const { runExpedition, runDirect, runChat } = await import("../src/quartermaster.ts");
 const { setAsker } = await import("../src/ask.ts");
 const { onEvent } = await import("../src/events.ts");
 const { setBudgetUsd } = await import("../src/settings.ts");
@@ -55,20 +73,26 @@ setBudgetUsd(c.budgetUsd ?? Number(process.env.EVAL_CASE_BUDGET ?? 2));
 
 // A linked folder of the case's own: a small git repo beside the camp, linked for writing, with
 // its checks set. The crew works on it in place, so the rules can look at it afterwards.
-let linkPath = "";
-if (c.link) {
+// (A real run played again has one for each linked folder it changed files in, holding those files.)
+const linkPaths: Record<string, string> = {};
+const makeLink = async (name: string, files: Record<string, string | Buffer>, verify?: string[]) => {
   const { addLink, setLinkVerify } = await import("../src/links.ts");
-  linkPath = join(realpathSync.native(mkdtempSync(join(tmpdir(), "mae-eval-link-"))), c.link.name);
+  const linkPath = join(realpathSync.native(mkdtempSync(join(tmpdir(), "mae-eval-link-"))), name);
   mkdirSync(linkPath);
-  put(linkPath, c.link.files);
+  put(linkPath, files);
   const git = (...args: string[]) => spawnSync("git", ["-c", "user.name=eval", "-c", "user.email=eval@example.invalid", ...args], { cwd: linkPath, stdio: "ignore" });
-  git("init", "-q"); git("add", "-A"); git("commit", "-q", "-m", "The folder as the case starts");
+  git("init", "-q"); git("add", "-A"); git("commit", "-q", "--allow-empty", "-m", "The folder as the case starts");
   const link = addLink(linkPath, "write");
-  if (link.name !== c.link.name) throw new Error(`The linked folder was named ${link.name}, not ${c.link.name}`);
-  if (c.link.verify?.length) setLinkVerify(link.name, c.link.verify);
-}
-const linkPrefix = c.link ? `links/${c.link.name}` : "";
-const onDisk = (path: string) => (linkPrefix && (path === linkPrefix || path.startsWith(`${linkPrefix}/`)) ? join(linkPath, path.slice(linkPrefix.length)) : path);
+  if (link.name !== name) throw new Error(`The linked folder was named ${link.name}, not ${name}`);
+  if (verify?.length) setLinkVerify(link.name, verify);
+  linkPaths[name] = linkPath;
+};
+if (c.link) await makeLink(c.link.name, c.link.files, c.link.verify);
+for (const [name, files] of Object.entries(captured?.links ?? {})) await makeLink(name, files);
+const onDisk = (path: string) => {
+  const linked = /^links\/([^/]+)(\/.*)?$/.exec(path);
+  return linked && linkPaths[linked[1]] ? join(linkPaths[linked[1]], linked[2] ?? "") : path;
+};
 
 // A task that was cut off: the conversation has a turn that never ended, and the journal holds
 // what that run had already done. The case's request then replies to it.
@@ -98,18 +122,34 @@ if (c.resume && c.agent) {
   journal.abandon();
 }
 
+// A real run that was a reply: the conversation before it is put on record, and the request
+// replies to its last turn, as it did the first time. (What those earlier runs did is not here:
+// only what was asked and answered.)
+let replyTo: string | undefined;
+if (captured?.earlier.length) {
+  const { recordTurn } = await import("../src/threads.ts");
+  captured.earlier.forEach((t, i) => {
+    replyTo = `eval-earlier-${i + 1}`;
+    recordTurn({ thread: "eval-earlier-1", expedition: replyTo, agent: t.agent, direct: t.direct, task: t.task, reply: t.reply, status: t.status, ...(t.aside ? { aside: true } : {}) });
+  });
+}
+
 // Everything that happens, in order: what the loop cases' rules read.
 const trail: Moment[] = [];
 // Approve only the shell commands this case expects (see approvesShell), and the tool calls whose
 // approval card names one of the things it expects (approveTools); answer a question with the
 // case's answer; say no to everything else. Every one is noted, and the ones told no go in the
 // result, so a run that stopped because something was refused shows what it was.
+// (A real run played again approves nothing; a question it asks gets what you answered the first
+// time, in the order you answered, and after that is told nobody is here.)
 const asked: { kind: string; title: string; answer: string }[] = [];
 const declined: { kind: string; title: string; body: string }[] = [];
+const answers = [...(captured?.answers ?? [])];
 setAsker(async (q) => {
   const yes = (q.kind === "shell" && approvesShell(q.body, c.approveShell, process.cwd()))
     || (q.kind === "tool" && c.approveTools?.some((part) => q.title.includes(part)));
-  const answer = q.kind === "question" && c.answer ? c.answer : yes || (q.kind === "plan" && c.plans) ? "y" : "n";
+  const told = q.kind !== "question" ? undefined : c.answer ?? (captured ? answers.shift() ?? "Nobody is here to answer: go by your best reading of the request, and say what you assumed." : undefined);
+  const answer = told ? told : yes || (q.kind === "plan" && c.plans) ? "y" : "n";
   asked.push({ kind: q.kind, title: q.title, answer });
   if (answer === "n") declined.push({ kind: q.kind, title: q.title.slice(0, 160), body: q.body.trim().slice(0, 400) });
   trail.push({ type: "ask", kind: q.kind, title: q.title, body: q.body, answer });
@@ -133,7 +173,14 @@ onEvent((e: any) => {
 const t0 = Date.now();
 let result: { status: string; text: string };
 try {
-  const r = c.agent
+  // A real run played again goes to whoever it went to (a plain chat, one of the crew, or the
+  // Quartermaster), on the model picked for that conversation unless the replay names another.
+  const model = captured ? process.env.EVAL_MODEL || captured.model : undefined;
+  const r = captured
+    ? captured.chat ? await runChat(c.request, { id: NOW, replyTo, ...(model ? { model } : {}) })
+      : c.agent ? await runDirect(c.agent, c.request, "direct", [], undefined, NOW, replyTo, model ? { model } : {})
+      : await runExpedition(c.request, { id: NOW, replyTo, ...(model ? { model } : {}) })
+    : c.agent
     ? await runDirect(c.agent, c.request, "direct", [], undefined, NOW, c.resume ? BEFORE : undefined)
     : await runExpedition(c.request, c.review === undefined ? {} : { review: c.review });
   result = { status: r?.status ?? "error", text: r?.text ?? "" };
@@ -145,6 +192,12 @@ const seconds = Math.round((Date.now() - t0) / 1000);
 const quests = recentQuests(Number.MAX_SAFE_INTEGER);
 const spent = quests.reduce((sum, q) => sum + questCost(q), 0);
 let judgeCost = 0;
+const judged: { pass: boolean; reason: string }[] = [];
+// What a real run played again changed, to set beside what it changed the first time.
+let changed: string[] | undefined;
+if (captured) {
+  try { changed = (await import("../src/checkpoints.ts")).changedFiles(NOW).map((f) => f.path); } catch { changed = []; }
+}
 const ctx: CaseContext = {
   result, tools, dispatches, asked, trail, spent,
   read: (path) => { try { return readFileSync(onDisk(path), "utf8"); } catch { return null; } },
@@ -152,8 +205,10 @@ const ctx: CaseContext = {
   judge: async (rubric: string, evidence: string) => {
     const v = await judge(rubric, evidence);
     judgeCost += v.cost;
+    judged.push({ pass: v.pass, reason: v.reason });
     return v;
   },
+  ...(changed ? { changed } : {}),
 };
 const checks = [];
 for (const check of c.checks) {
@@ -171,7 +226,12 @@ const models = [...new Set(quests.map((q) => `${q.character}: ${q.model.replace(
 
 rl.close();
 console.log("@@RESULT@@" + JSON.stringify({
-  id, about: c.about, pass: checks.every((x) => x.pass || !x.required), status: result.status,
+  id: c.id, about: c.about, pass: checks.every((x) => x.pass || !x.required), status: result.status,
   seconds, cost, tokens, models, checks, reply: result.text.slice(0, 600), declined,
+  // How many turns everyone took between them, and what the judging cost (it is in `cost` too).
+  turns: quests.reduce((n, q) => n + (q.turns ?? 0), 0), judgeCost, judged,
+  // A real run played again: all of its answer (kept beside the case, never in the repo), what it
+  // changed, what it started without, and the throwaway folder it ran in, to look at afterwards.
+  ...(captured ? { answer: result.text, changed, notSeeded, folder: sandbox, links: linkPaths } : {}),
 }));
 process.exit(0);

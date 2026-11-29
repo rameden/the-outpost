@@ -35,16 +35,21 @@ import { proposeSkill, skillCatalog } from "./forge.js";
 import { wikiWrite } from "./wiki.js";
 import { scheduleJob, listJobs, cancelJob } from "./jobs.js";
 import { logQuest } from "./questlog.js";
+import { recordSignal, signalText } from "./signals.js";
 import { housekeeping } from "./housekeeping.js";
 
 // Set CAMP_APPROVE_PLANS=0 to let the Quartermaster dispatch without asking first.
 const APPROVE_PLANS = process.env.CAMP_APPROVE_PLANS !== "0";
 
 // Who can be sent, as of now (crew members can be added while the camp runs), with how each one
-// is set up: plan around their real turn limit, model and tools, not a guess at them.
-export const rosterLines = () => Object.entries(ROSTER)
-  .map(([id, a]) => `- ${id} (${a.emoji} ${a.name}): ${a.role}\n  Setup: ${crewSetup(a)}${sendsHelpers(a) ? "; may send helpers of its own (dispatch_helper)" : ""}.`)
-  .join("\n");
+// is set up: plan around their real turn limit, model and tools, not a guess at them. Each is
+// named as the theme pack calls them, with the id that dispatch takes beside it: the id is only
+// for the tool, so plans and answers say "the Engineer", not "artificer" (or "Artificer").
+export const rosterLines = () => [
+  "Call each one by their name when you write for the user (plans, questions, summaries); the id after it is only for dispatch.",
+  ...Object.entries(ROSTER)
+    .map(([id, a]) => `- ${a.name} (${a.emoji}, id: ${id}): ${a.role}\n  Setup: ${crewSetup(a)}${sendsHelpers(a) ? "; may send helpers of its own (dispatch_helper)" : ""}.`),
+].join("\n");
 
 // parked: a plan you approved to start later (its text and its card). The run ends without
 // dispatching anyone, and the plan is kept with the conversation until you start it.
@@ -277,6 +282,8 @@ function makeSubmitPlan(exp: Expedition): Tool {
           (steps.some((s) => s.after) ? AFTER_NOTE : "");
       }
       exp.planApproved = false;
+      // On record (signals.ts): the plan turned down, or answered with changes. (Stop answers a waiting plan with "n" too: that's the run stopped, not the plan turned down.)
+      if (!currentSignal()?.aborted) recordSignal(answer.toLowerCase() === "n" ? "plan_rejected" : "plan_edited", { steps: steps.length, ...(answer.toLowerCase() === "n" ? {} : { text: signalText(answer) }) }, { agent: "quartermaster" });
       if (answer.toLowerCase() === "n") return "The user stopped this plan. Don't dispatch; ask what they want instead.";
       return `The user wants changes before you start: "${answer}". Revise the plan and submit it again.`;
     },
@@ -688,6 +695,7 @@ async function sendQuest(exp: QuestHome, asked: AgentSpec, brief: string, step?:
         if (!met.conflicts.length) return { tree: met.tree };
         const undo = async (why: string) => { await leaveMeeting(tree, end.final!); return { keep: `${end.reason}; ${why}` }; };
         if (signal?.aborted) return undo("the run was stopped before that was sorted out");
+        recordSignal("sent_back", { why: "conflict", link: tree.link }, { agent: spec.id }); // on record (signals.ts)
         emit({ type: "notice", ...me, depth, text: `🔀 ${spec.name}'s changes to links/${tree.link} meet other work in the same lines (${met.conflicts.slice(0, 5).join(", ")}): sending ${spec.name} back to make them fit.` });
         own[tree.link] = { ...own[tree.link], base: met.tree.base };
         const again = await go(mergeBrief(tree.link, met.conflicts));
@@ -818,7 +826,7 @@ async function reviewBeforeReport(exp: Expedition, result: AgentResult, asked: s
 // reports of every run joined in order.
 export const checksFailed = (checks: string) => /^✗ /m.test(checks);
 async function questWithChecks(
-  spec: { name: string; emoji: string }, questId: string,
+  spec: { name: string; emoji: string; id?: string }, questId: string,
   run: (fixTask?: string) => Promise<AgentResult>,
   log: (result: AgentResult, fixTask: string | undefined, started: Date) => void,
 ): Promise<{ result: AgentResult; checks: string; text: string; unchecked: ChecksReport["unchecked"] }> {
@@ -831,6 +839,7 @@ async function questWithChecks(
   let text = result.text;
   for (let n = 1; n <= fixAttempts() && checksFailed(checks) && result.status === "done" && !currentSignal()?.aborted; n++) {
     emit({ type: "notice", ...who, depth: 1, text: `🔁 A check failed: sending ${spec.name} back to fix it (${n} of ${fixAttempts()}).` });
+    recordSignal("sent_back", { why: "checks", attempt: n }, { agent: spec.id }); // on record (signals.ts)
     const fixTask = fixBrief(checks);
     started = new Date();
     result = await run(fixTask);

@@ -36,6 +36,9 @@ import { getProject } from "./conversations.js";
 import { leftOutBlock, projectBlock, projectRemember } from "./projects.js";
 import { feedbackBlock } from "./feedback.js";
 import { currentProjectId } from "./context.js";
+import { skillsDigest, startTrace, type RunStamp } from "./trace.js";
+import { appCommit } from "./version.js";
+import { logError } from "./errlog.js";
 export type { Effort } from "./settings.js";
 // Paths inside the camp are written with forward slashes on every system (Windows takes them too),
 // so what the crew and the page are shown reads the same everywhere.
@@ -339,6 +342,8 @@ export type AgentResult = {
   costUsd?: number;    // Claude Code's own figure at API prices (an estimate on a subscription)
   // Auto: what you picked ("auto:balanced"…), each route it ran on and why, and what each one cost.
   route?: { choice: string; steps: RouteStep[]; use: RouteUse[] };
+  // What it ran on, for its records: its own id, the build of the app, hashes of its prompt, tools and skills, and where its trace is.
+  stamp?: RunStamp;
 };
 
 // Skills you set to "always on" for a crew member: their instructions, in full, in every prompt.
@@ -629,6 +634,15 @@ export async function runAgent(
     journal!.seedCounts(restored.ops);
     notice(`⏪ Picked up from the saved transcript of the run that broke off (${restored.messages.length} messages), so finished steps aren't done again.`);
   }
+  // What the model is sent and what comes back is kept turn by turn (trace.ts), and this run's
+  // records are stamped with what it ran on: the build of the app, its prompt, tools and skills.
+  const commit = appCommit();
+  const skillsHash = opts.plain ? undefined : skillsDigest(spec.skillDirs);
+  const trace = startTrace({ run: runId, agent: spec.id, expedition: currentExpeditionId(), quest: currentQuestId(), thread, project: currentProjectId(),
+    source: opts.source ?? "user", commit, skills: skillsHash, model, effort, depth: opts.depth ?? 0,
+    ...(opts.plain ? { plain: true } : {}), ...(restored ? { resumed: true } : {}), ...(prior ? { sentBack: true } : {}) }, startedAt);
+  const sentTo = (m: string) => trace.sent(m, () => ({ fixed, moving: movingFor(m), tools: defsFor(m) }));
+  const ccReplies = new Map<string, { model?: string; stop?: string | null; usage: Usage }>(); // on the subscription: each reply's tokens, for the trace
   const usage: Usage = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
   let lastText = "";
   let cutoffs = 0;
@@ -643,7 +657,12 @@ export async function runAgent(
     const asked = requestText(task).replace(/^\(Sent directly by the user[^)]*\)\s*/, "");
     // (A plain chat has no crew member to keep it for: its conversation is its record.)
     if (opts.carried) opts.carried.messages = messages;
-    if (!opts.plain) result.session = recordSession(spec.id, { source: opts.source ?? "user", task: asked, result: result.text, status, messages });
+    const sent = sentTo(model);
+    const stamp: RunStamp = { run: runId, ...(me.questId ? { quest: me.questId } : {}), ...(commit ? { commit } : {}), ...(sent.prompt ? { prompt: sent.prompt } : {}),
+      ...(sent.tools ? { tools: sent.tools } : {}), ...(skillsHash ? { skills: skillsHash } : {}), ...(trace.path ? { trace: trace.path } : {}) };
+    result.stamp = stamp;
+    if (!opts.plain) result.session = recordSession(spec.id, { source: opts.source ?? "user", task: asked, result: result.text, status, messages,
+      meta: { ...stamp, model, ...(currentExpeditionId() ? { expedition: currentExpeditionId() } : {}), ...(thread ? { thread } : {}) } });
     return result;
   };
 
@@ -745,7 +764,7 @@ export async function runAgent(
     for (const m of messages) if (m.role === "assistant" && Array.isArray(m.content)) for (const b of m.content as any[]) if (b?.type === "tool_use") usedIds.add(String(b.id));
   }
   // Saved after every message added, so what's on disk is never more than a turn behind.
-  const saveRun = () => store?.save({ model, turn, messages, authorOf: (m) => authorOf.get(m), ops: journal?.callCounts() ?? [] });
+  const saveRun = () => { trace.sync(messages); store?.save({ model, turn, messages, authorOf: (m) => authorOf.get(m), ops: journal?.callCounts() ?? [] }); };
   const add = (m: Anthropic.MessageParam) => { messages.push(m); sizer.addMessage(m); saveRun(); };
 
   // ---------- Keeping within the context ----------
@@ -769,6 +788,8 @@ export async function runAgent(
     if (done) {
       messages.splice(0, messages.length, ...done.messages);
       sizer.setMessages(messages);
+      // (Every message it replaced is already in the trace, as it was; this is what the model is sent from here on.)
+      trace.compacted(messages, { before: done.before, after: done.after, pruned: done.pruned, summarised: done.summarised });
       saveRun();
       notice(`🗜️ The conversation was nearing ${spec.name}'s context limit, so it was made smaller (about ${Math.round(done.before / 1000)}k tokens to ${Math.round(done.after / 1000)}k): ` +
         [done.pruned ? `${done.pruned} old tool result${done.pruned === 1 ? "" : "s"} cleared` : "", done.summarised ? `${done.summarised} earlier messages replaced by a summary${done.fallback ? " (put together without a model: the summariser didn't answer)" : ""}` : ""].filter(Boolean).join(", ") + ".");
@@ -900,6 +921,7 @@ export async function runAgent(
       saveRun();
       const r = await runClaudeCode({
         model, effort, system: systemFor(model), task: ccTask, tools, signal, messages, steering, spillAs: spec.id, onMessage: saveRun,
+        onReply: (reply) => ccReplies.set(reply.id, reply),
         // The shared tally moves with every reply, so parallel quests and the Quartermaster see
         // each other's spending while they run, and the run ends itself once the budget is gone.
         onSpend: (usd) => { spentLive += usd; if (ledger) ledger.spent += usd; },
@@ -937,6 +959,7 @@ export async function runAgent(
       if (last?.role !== "user") return;
       last.content = typeof last.content === "string" ? [{ type: "text", text: last.content }, { type: "text", text }] : [...last.content, { type: "text", text }];
       sizer.setMessages(messages);
+      trace.note("carry_on", { text }); // added to a message the trace already has
       saveRun();
     };
     for (turn = 1; ; turn++) {
@@ -960,6 +983,7 @@ export async function runAgent(
         if (t) { const stopped = await reroute(t.trigger, t.evidence); if (stopped) { turn--; return stopped; } }
       }
       let resp!: Reply;
+      const askedAt = Date.now();
       const servedBy = () => router?.route;
       let route = servedBy();
       for (let attempt = 0, got = false; !got; attempt++) {
@@ -1020,6 +1044,8 @@ export async function runAgent(
       usage.cacheWrite += turnUsage.cacheWrite;
       const cost = replyCost(model, turnUsage, resp.usage.iterations);
       spentHere += cost;
+      trace.turn({ turn, model, ...(effort ? { effort } : {}), stop: resp.stop_reason, usage: turnUsage, costUsd: cost, ms: Date.now() - askedAt, ...sentTo(model),
+        ...(resp.model && resp.model !== model ? { answeredBy: resp.model } : {}), ...(fellBack ? { fellBack: true } : {}) });
       if (router && route) router.account(route, cost, turnUsage.input + turnUsage.cacheRead + turnUsage.cacheWrite, turnUsage.output);
       if (ledger) ledger.spent += cost;
 
@@ -1120,6 +1146,12 @@ export async function runAgent(
   // one that failed part-way, so the run that picks it up again can reuse what it did.
   const settle = (r: AgentResult) => {
     const total = r.costUsd ?? spentHere;
+    // The trace is closed with how it ended (on the subscription, each reply's tokens first: Claude Code ran the turns itself).
+    trace.sync(messages);
+    let n = 0;
+    for (const reply of ccReplies.values()) trace.turn({ turn: ++n, model: reply.model ?? r.model, stop: reply.stop ?? null, usage: reply.usage, costUsd: costOf(reply.model ?? r.model, reply.usage) });
+    trace.end({ status: r.status, turns: r.turns, usage: r.usage, costUsd: total, seconds: Math.round((Date.now() - startedAt) / 1000), model: r.model,
+      ...(r.session ? { session: r.session } : {}), ...(r.status === "error" ? { error: r.text.slice(-600) } : {}) });
     try {
       if (router) return router.finish(r.status, total);
       const { family, difficulty } = profileTask({ text: requestText(task), role: spec.id, requestTokens: 0 });
@@ -1146,6 +1178,7 @@ export async function runAgent(
     saveRun();
     store?.abandon();
     const e: AgentFailure = err instanceof Error ? err : new Error(String(err));
+    logError(`run:${spec.id}`, e, { run: runId, model }); // the feed shows it once; camp/errors.jsonl keeps it
     const partial = finish("error", `\n\n[Failed: ${e.message}]`);
     e.partial = campRuntime() === "claude-code" && !other ? { ...partial, runtime: "claude-code", costUsd: failedCost ?? 0 } : partial;
     settle(e.partial);

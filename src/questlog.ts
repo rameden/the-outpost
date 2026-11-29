@@ -12,6 +12,7 @@ import { flat as clip } from "./helpers.js";
 import { currentName } from "./crew.js";
 import { w } from "./words.js";
 import { dateTime } from "./dates.js";
+import { redact } from "./redact.js";
 
 export const QUEST_LOG_PATH = "camp/quest-log.jsonl";
 
@@ -35,6 +36,14 @@ export type QuestEntry = {
   costUsd?: number;                      // Claude Code's own figure at API prices (subscription runs)
   // Auto: what you picked, and each model it ran on with the reason (model is the last of them).
   route?: { choice: string; steps: { model: string; effort?: string; trigger: string; reason: string }[] };
+  // What it ran on (trace.ts's RunStamp), so a change in how runs go can be put beside what changed:
+  quest?: string;    // the dispatch it was, within its expedition (the feed's questId)
+  run?: string;      // its own id: <expedition>:<quest>:<agent>:<n>, as in the routing and ops logs
+  commit?: string;   // the build of the app: the git commit, "+<hash>" when there were uncommitted edits
+  prompt?: string;   // hash of its system prompt (the text is in camp/blobs/)
+  tools?: string;    // hash of its tool definitions
+  skills?: string;   // hash of the skills it could read
+  trace?: string;    // everything it was sent and sent back, turn by turn (camp/traces/…)
 };
 
 // What a quest cost: Claude Code's own figure when it ran on the subscription (an estimate at API
@@ -61,8 +70,8 @@ export function logQuest(
     ...(job ? { job } : {}),
     ...(run ? { expedition: run } : {}),
     ...(project && project !== "general" ? { project } : {}),
-    task: clip(task, 200),
-    result: clip(result.text, 300),
+    task: redact(clip(task, 200)),
+    result: redact(clip(result.text, 300)),
     status: result.status,
     model: result.model,
     ...(result.effort ? { effort: result.effort } : {}),
@@ -73,6 +82,7 @@ export function logQuest(
     ...(result.runtime ? { runtime: result.runtime } : {}),
     ...(result.costUsd != null ? { costUsd: result.costUsd } : {}),
     ...(result.route ? { route: { choice: result.route.choice, steps: result.route.steps.map(({ model, effort, trigger, reason }) => ({ model, ...(effort ? { effort } : {}), trigger, reason })) } } : {}),
+    ...(result.stamp ?? {}),
   };
   // Add to the cache so the next read doesn't re-parse the whole file, but only when the cache
   // matched the file just before this write; otherwise drop it and let the next read rebuild.

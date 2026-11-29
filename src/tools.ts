@@ -8,13 +8,13 @@ import { execFileSync } from "node:child_process";
 import { basename, dirname, isAbsolute, relative, resolve, sep } from "node:path";
 import { homedir } from "node:os";
 import { fileURLToPath } from "node:url";
-import { ask } from "./ask.js";
+import { ask, LIKE } from "./ask.js";
 import { currentQuestId, currentSignal, isUnattended } from "./context.js";
 import { emit } from "./events.js";
-import { autoApproval, approvalNow, shellRule } from "./shell.js";
+import { autoApproval, approvalNow, shellRule, proposePattern, patternProblem, patternCovers } from "./shell.js";
 import { reviewCommand, reviewerOn } from "./reviewer.js";
 import { resolveLinked, linkedDisplayPath, SECRET_NAME, inside, isSymlink, realTarget, loadLinks, linkRoot } from "./links.js";
-import { allowShellCommand, selfEditAllowed, shellSettings } from "./settings.js";
+import { allowShellCommand, allowShellPattern, selfEditAllowed, shellSettings } from "./settings.js";
 import { CREW } from "./crew.js";
 import { say, w } from "./words.js";
 import { childEnv, gitSafeEnv, sandboxAvailable, sandboxKind, sandboxed, type SandboxPlan } from "./sandbox.js";
@@ -64,8 +64,9 @@ function isHarnessCode(abs: string): boolean {
 }
 // Camp files that can hold tokens (connector env, the phone topic). Nobody's file tools read them.
 const PRIVATE_CAMP_FILES = new Set([
-  "mcp.json", "settings.json", "jira.json", "gcal.json", "providers.json", "triggers.json", // jira.json holds your Jira API token; gcal.json your Google Calendar sign-in; providers.json your other models' keys; triggers.json what starts work on its own
+  "mcp.json", "settings.json", "jira.json", "gcal.json", "providers.json", "triggers.json", // jira.json says whose Jira is linked (and, in a link made before secrets.ts, its token); gcal.json your Google Calendar sign-in; providers.json your other models' keys; triggers.json what starts work on its own
   "slack.json", "gateway.json", // slack.json holds your Slack app's tokens; gateway.json which Slack thread is which conversation
+  ".env.secrets.json", // where secrets.ts keeps a token on a machine with no credential store of its own (its .env name already hides it; this says so twice)
   ".token", // mission control's access token: with it, a command could drive the camp as you
   // The camp's own records of every conversation: what you asked, what each agent answered (other
   // agents' private work included), what was kept in memory, and how you rated it.
@@ -74,12 +75,16 @@ const PRIVATE_CAMP_FILES = new Set([
   "tickets.json", // Outpost tickets (tickets.ts): the crew reads and files them through its `tickets` tool, which checks what it writes
   "job-scripts.json", // which job scripts you approved (jobs.ts): only your say-so writes it, so nothing else can make a script run
   "PAUSE", // the switch that stops new work (pause.ts): yours to lift, not a running agent's
+  "errors.jsonl", "signals.jsonl", // what went wrong and what you corrected, across every project (errlog.ts, signals.ts)
 ]);
 // And whole folders: checkpoints/ keeps copies of files as they were before each change, from every
 // conversation and project, whatever this one may see.
 // briefs/ holds each morning's brief, which quotes your own notes (brief.ts).
 // runs/ holds the transcript of every task that's under way (runstore.ts), private work included.
-const PRIVATE_CAMP_DIRS = new Set(["checkpoints", "briefs", "runs"]);
+// traces/ and blobs/ hold what every run was sent and answered (trace.ts); archive/ what the
+// records above let go of (archive.ts); evals/ cases made from real runs (promote.ts); reviews/ the
+// weekly count of them all (weekly.ts). Each spans every project, a confidential one included.
+const PRIVATE_CAMP_DIRS = new Set(["checkpoints", "briefs", "runs", "traces", "blobs", "archive", "evals", "reviews"]);
 // A private file's other forms are as private as it is: the copy set aside when it couldn't be
 // read (settings.json.damaged-<time>), and the temp file a write goes through (….tmp-<pid>-<x>).
 const privateName = (name: string) => PRIVATE_CAMP_FILES.has(name.replace(/\.(damaged-[\w-]+|tmp-\d+-[a-z0-9]+)$/, ""));
@@ -532,7 +537,13 @@ function shellFor(self: string, was: string): Tool {
       if (rule?.verdict === "deny") return `Not run: the user's rules don't allow commands like this ("${rule.rule}"). Don't try to get around it with another command; find another way or say what you needed.`;
       // Simple, read-only commands (ls, git status…) run without asking; see shell.ts.
       // Commands the user allowed themselves ("Always allow", their allow list) run as approved.
-      const auto = autoApproval(String(command));
+      // A leading "cd <folder>" counts as harmless only where cwd could have named the same folder.
+      // (The same reading of the folder as shellStartDir: the camp, or a folder linked to this conversation.)
+      const cdOk = (to: string) => {
+        const path = to.replace(/^~(?=\/|$)/, homedir());
+        try { shellDir(isAbsolute(path) || dir !== CAMP_ROOT ? resolve(dir, path) : path, self); return true; } catch { return false; }
+      };
+      const auto = autoApproval(String(command), { cdOk });
       if (auto === "yours" || (auto === "builtin" && !sandboxAvailable())) return runShell(String(command), { signal, cwd: dir });
       // The built-in ones are read-only by definition, so where there is a sandbox they run in it
       // with nothing writable: "git diff" in a folder whose git config names a program to run
@@ -567,9 +578,23 @@ function shellFor(self: string, was: string): Tool {
         note = `\n\nReviewer: ${review.reason}`;
       }
       if (rule) note = `\n\nYour rule "${rule.rule}" says to always ask about this.`;
-      const ok = (await ask({ kind: "shell", title: `⚔️  The ${called()} wants to run a shell command:`, body: command + where + note })).toLowerCase();
-      // "always": run it, and stop asking about this exact command.
+      // A pattern to offer with "Always allow commands like this" (none for a command one of your rules asks about, or one too risky to generalise).
+      const like = rule ? null : proposePattern(String(command));
+      // "like:<pattern>": the pattern as the user left it. Kept only if it's one a card may keep and
+      // it covers this command; otherwise the answer counts as a plain yes, and a notice says why.
+      const settle = (answer: string) => {
+        if (!answer.toLowerCase().startsWith(LIKE)) return answer;
+        const pattern = answer.slice(LIKE.length).trim().replace(/\s+/g, " ");
+        const why = rule ? "one of your rules says to always ask about this command" : patternProblem(pattern) ?? (patternCovers(pattern, String(command)) ? null : "it doesn't cover the command it was offered for");
+        if (!why) return LIKE + pattern;
+        emit({ type: "notice", who: called(), emoji: "🛡️", depth: 1, questId: currentQuestId(), text: `Ran it this once. The pattern "${pattern.slice(0, 120)}" wasn't kept: ${why}.` });
+        return "y";
+      };
+      const said = await ask({ kind: "shell", title: `⚔️  The ${called()} wants to run a shell command:`, body: command + where + note, ...(like ? { like } : {}) }, undefined, settle);
+      const ok = said.toLowerCase();
+      // "always": run it, and stop asking about this exact command. "like:": stop asking about commands the pattern covers.
       if (ok === "a" || ok === "always") allowShellCommand(String(command));
+      else if (ok.startsWith(LIKE)) allowShellPattern(said.slice(LIKE.length));
       else if (ok !== "y") return "The user declined to run this command.";
       return runShell(String(command), { signal, cwd: dir });
     },

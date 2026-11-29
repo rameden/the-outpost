@@ -2,7 +2,7 @@
 // called them when a line of history was written.
 import { beforeEach, expect, test } from "vitest";
 import { PACKS } from "../../src/packs.ts";
-import { briefFrom, calledEver, cClass, clock, crewId, dayLabel, handlesNow, isLead, leadName, nameNow, namesNow, setCrewColors, shown, when } from "./format.ts";
+import { briefFrom, calledEver, cClass, clock, crewId, crewName, dayLabel, handlesNow, isLead, leadName, nameNow, namesNow, setCrewColors, shown, when } from "./format.ts";
 import { setWords } from "./words.ts";
 
 const crewOf = (pack: string) => {
@@ -30,6 +30,12 @@ test("under Starship, the new names and the old ones both give the member's own 
   expect([isLead("Commander"), isLead("Quartermaster"), isLead("Navigator")]).toEqual([true, true, false]);
   expect([leadName(), nameNow("Scout"), nameNow("Navigator"), nameNow("Somebody")]).toEqual(["Commander", "Navigator", "Navigator", "Somebody"]);
   expect(calledEver("scout")).toEqual(["Scout", "Navigator", "Reporter", "Location Scout", "Field Researcher", "Spyglass", "Reindeer", "Bat", "Herald"]);
+});
+
+test("crewName gives an id the name its member has now, or their default name before the crew has loaded", () => {
+  expect([crewName("scout"), crewName("wizard"), crewName("nobody")]).toEqual(["Scout", "Test Pilot", "nobody"]);
+  setCrewColors(crewOf("starship"), PACKS);
+  expect([crewName("scout"), crewName("artificer")]).toEqual(["Navigator", "Engineer"]);
 });
 
 test("back under Guild, a name from the Starship pack still finds its colour", () => {

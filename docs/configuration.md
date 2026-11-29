@@ -33,7 +33,12 @@ Everything in `camp/` is local to you and gitignored. The main files:
 | `camp/briefs/` · `camp/pulls.json` | Each day's brief; your pull requests in linked repositories, as last read |
 | `camp/notes.json` | Your own notes (the Notes panel): off limits to the crew unless you put one in a message |
 | `camp/tickets.json` · `camp/packs.json` · `camp/night/` | The outpost's own tickets; theme packs you made; what each night shift left |
-| `camp/jira.json` · `camp/providers.json` · `camp/.token` | Credentials and the outpost's key: readable only by you, off limits to the crew |
+| `camp/providers.json` · `camp/.token` | Credentials and the outpost's key: readable only by you, off limits to the crew |
+| `camp/jira.json` | Whose Jira is linked. The API token itself is in your system's credential store (the macOS keychain, the Linux keyring, a file encrypted for your Windows account), or in `camp/.env.secrets.json` where there is none. `OUTPOST_SECRETS=file` forces the file |
+| `camp/traces/` · `camp/blobs/` | What each run was sent and what came back, turn by turn; system prompts and tool definitions stored once by hash. `OUTPOST_TRACE=off` turns it off |
+| `camp/archive/` | What the records let go of (older feed, transcripts, long tool output, checkpoints), gzipped. It only grows: delete what you don't want by hand |
+| `camp/errors.jsonl` · `camp/signals.jsonl` | Errors from the server, runs and the page; what you stopped, steered, corrected or undid |
+| `camp/reviews/` · `camp/evals/` | The weekly review (`/week`); eval cases made from real runs |
 
 ## Environment
 

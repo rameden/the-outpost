@@ -18,7 +18,7 @@ import { readFileSync, existsSync, readdirSync } from "node:fs";
 import { randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import { join, normalize, resolve, sep } from "node:path";
 import { onEvent, attachConsole, emit, continueSeqFrom, type CampEvent } from "./events.js";
-import { setAsker, type Question } from "./ask.js";
+import { setAsker, LIKE, type Question } from "./ask.js";
 import { currentExpeditionId, newSteering, steer, type Steering } from "./context.js";
 import { checked, linkedRepos, prepareWorkspaces, workspaceStatus, commitWorkspace, openPullRequest, pullRequestFeedback, pushWorkspace, removeWorkspace, switchBranch, tryGit } from "./repos.js";
 import { sandboxAvailable, sandboxKind, SANDBOX_NEEDS } from "./sandbox.js";
@@ -48,7 +48,7 @@ import { IDLE_FOR, lastAsked, markNightSeen, nightDue, nightPage, noteAsked, run
 import { debriefsDue, readDebrief, runDebrief, workedOn } from "./reports.js";
 import { offers, scoreboard } from "./reports.js";
 import { drive, setDrive } from "./settings.js";
-import { recentQuests, questCost } from "./questlog.js";
+import { allQuests, recentQuests, questCost } from "./questlog.js";
 import { wikiPages, WIKI_DIR, saveWikiPage, removeWikiPage } from "./wiki.js";
 import { pendingDetails, approveSkill, rejectSkill } from "./forge.js";
 import { archivedSkills, curate, curatorTick, lastPass, pinSkill, restoreSkill, standings } from "./curator.js";
@@ -90,7 +90,11 @@ import { writeModelGuide } from "./modelguide.js";
 import { isAutoChoice, POLICY } from "./routing.js";
 import { routingReport } from "./autoroute.js";
 import { chroniclePage, chronicleRequest, saveChronicle, weekFacts, weekLabel, weekOf } from "./reports.js";
-import { giveFeedback, feedbackFor } from "./feedback.js";
+import { giveFeedback, feedbackFor, unratedRuns } from "./feedback.js";
+import { logError } from "./errlog.js";
+import { noteFollowup, recordSignal, sendsFindingsBack, signalText } from "./signals.js";
+import { promoteRun } from "./promote.js";
+import { weekReport } from "./weekly.js";
 import { listTerminals, openTerminal, streamTerminal, writeTerminal, resizeTerminal, closeTerminal, lockTerminal } from "./term.js";
 import { CALLBACK_PATH as GCAL_CALLBACK, CalendarError, calendarStatus, finishCalendarLink, pickWeekCalendars, redirectFor, startCalendarLink, unlinkCalendar, weekCalendarChoices, weekEvents } from "./gcal.js";
 import { connectJira, disconnectJira, findIssues, JIRA_KEY, JIRA_NOTE, JiraError, jiraStatus, pulledTickets, readIssue, saveJiraFilter, ticketDetail, writeBack, writeBackSettings, saveWriteBack } from "./jira.js";
@@ -162,6 +166,9 @@ const STYLE_NONCE = randomBytes(18).toString("base64url"); // for the terminal p
 const BOOT_ID = randomBytes(6).toString("hex");
 const MAX_BODY = 1_000_000;
 const MAX_UPLOAD_BODY = 36_000_000; // one file per request: ~25 MB once base64-encoded
+const MAX_PAGE_ERROR_BODY = 32_000;  // the page reporting an error of its own: a message and a stack, nothing more
+const PAGE_ERRORS_A_MINUTE = 20;     // more than that in a minute is one fault repeating: the rest are dropped
+let pageErrors = { since: 0, count: 0 };
 const BUFFER_SIZE = 800;
 const TICK_MS = 30_000;
 const STREAM_BACKLOG_MAX = 8_000_000;
@@ -226,6 +233,36 @@ function keepQueue() {
   catch (e: any) { console.error(`💥 saving the queue: ${e?.message ?? e}`); }
 }
 
+// Something failed where nobody is waiting for an answer (a timer, a poll, work off the queue):
+// said in the terminal as before, and put on file so it's still there tomorrow (errlog.ts).
+function failed(what: string, e: any, extra: Record<string, unknown> = {}) {
+  console.error(`💥 ${what}: ${e?.message ?? e}`);
+  logError("server", e, { what, ...extra });
+}
+
+// When each run ended (since this start): a conversation's record keeps when a run began, not
+// when it finished, and a follow-up signal says how long after the answer you wrote back.
+const endedAt = new Map<string, number>();
+function noteEnded(id: string) {
+  endedAt.set(id, Date.now());
+  if (endedAt.size > 500) endedAt.delete(endedAt.keys().next().value!); // the oldest: long past being followed up
+}
+// The same for a run from before this start, as near as the quest log says: its last piece of work, and how long that took.
+function endOf(id: string): number | undefined {
+  const known = endedAt.get(id);
+  if (known) return known;
+  let end = 0;
+  for (const q of allQuests()) if (q.expedition === id) end = Math.max(end, Date.parse(q.time) + (q.seconds || 0) * 1000 || 0);
+  return end || undefined;
+}
+// The run a signal recorded here is about (signals.ts): its conversation and project and, where
+// its label says, who it was with.
+const aboutWork = (w: Work) => ({
+  expedition: w.id,
+  ...(w.thread ? { thread: w.thread, project: projectOf(w.thread).id } : {}),
+  ...(w.label === "expedition" ? { agent: "quartermaster" } : w.label === "chat" ? { agent: CHAT } : w.label.startsWith("@") ? { agent: w.label.slice(1) } : {}),
+});
+
 // A ticket (Jira's or Mae's) attached to the message being written: saved as a file in that
 // message's uploads, so it's read like any other attachment and stays as it was when attached.
 const attachTicket = (key: string, text: string, batch: unknown) =>
@@ -257,9 +294,10 @@ function drain() {
     running.set(w.id, w);
     w.run(w.controller.signal, w.id, w.steering)
       .then((r) => (w.thread ? goalAfter(w, r) : undefined))
-      .catch((err: any) => console.error(`💥 ${w.label}: ${err.message}`))
+      .catch((err: any) => failed(w.label, err, { expedition: w.id }))
       .finally(() => {
         running.delete(w.id);
+        noteEnded(w.id);
         emit({ type: "changed", what: "queue" });
         drain();
       });
@@ -405,7 +443,7 @@ setInterval(() => {
       if (job) enqueue({ label: `job:${job.name}`, run: (signal, id) => runJob(job, signal, id, { claimed: true }) });
     }
   } catch (e: any) {
-    console.error(`💥 scheduled jobs: ${e?.message ?? e}`); // a timer has nobody to catch for it: one bad tick mustn't end the camp
+    failed("scheduled jobs", e); // a timer has nobody to catch for it: one bad tick mustn't end the camp
   }
 }, TICK_MS);
 
@@ -417,7 +455,7 @@ function tidyUploads() {
   try {
     const gone = pruneUploads(days);
     if (gone.batches) console.log(`🧹 Cleared ${gone.files} upload${gone.files === 1 ? "" : "s"} nothing uses any more (older than ${days} days).`);
-  } catch (e: any) { console.error(`💥 clearing uploads: ${e?.message ?? e}`); }
+  } catch (e: any) { failed("clearing uploads", e); }
 }
 setTimeout(tidyUploads, 60_000).unref();
 setInterval(tidyUploads, 24 * 3_600_000).unref();
@@ -441,7 +479,7 @@ async function startFromTrigger(t: Trigger, item: TriggerItem) {
     const wanted = t.link ? [t.link] : project.links ?? [];
     const chosen = Object.fromEntries(wanted.filter((l) => repos.has(l)).map((l) => [l, { mode: "new" as const, branch: `camp/${t.kind === "jira" ? item.id.toLowerCase() : `issue-${item.id.slice(1)}`}` }]));
     try { if (Object.keys(chosen).length) workspaces = await prepareWorkspaces(chosen, item.title, randomUUID()); }
-    catch (e: any) { console.error(`💥 trigger ${t.name}: ${e.message}`); }
+    catch (e: any) { failed(`trigger ${t.name}`, e); }
   }
   const links = [...new Set([...(t.link ? [t.link] : []), ...Object.keys(workspaces ?? {})])];
   const shown = `${t.kind === "jira" ? item.id : `Issue ${item.id}`}: ${item.title}`;
@@ -552,7 +590,7 @@ function afterResume() {
   for (const g of loadGoals()) {
     if (g.status !== "active" || !g.owed) continue;
     const turn = allTurns().find((t) => t.expedition === g.owed);
-    if (turn) void goalCheck(g.thread, { id: turn.expedition, status: turn.status, text: turn.reply }).catch((e) => console.error(`💥 goal: ${e?.message ?? e}`));
+    if (turn) void goalCheck(g.thread, { id: turn.expedition, status: turn.status, text: turn.reply }).catch((e) => failed("goal", e));
   }
 }
 
@@ -571,12 +609,12 @@ const lessonsLine = (n: number) => (n ? ` ${n} ${n === 1 ? "lesson is" : "lesson
 let nighting = false;
 setInterval(() => {
   try {
-    if (!isPaused() && briefDue()) void writeBrief({ running: isRunning, waiting: waitingOnYou(), announce: true }).catch((e) => console.error(`💥 morning brief: ${e?.message ?? e}`));
+    if (!isPaused() && briefDue()) void writeBrief({ running: isRunning, waiting: waitingOnYou(), announce: true }).catch((e) => failed("morning brief", e));
     if (!retroing && !pausedUntil() && !isPaused()) {
       const due = retrosDue();
       if (due.length) {
         retroing = true;
-        void (async () => { for (const r of due) await runRetro(r.id, r.week).catch((e) => console.error(`💥 retro: ${e?.message ?? e}`)); })().finally(() => { retroing = false; });
+        void (async () => { for (const r of due) await runRetro(r.id, r.week).catch((e) => failed("retro", e)); })().finally(() => { retroing = false; });
       }
     }
     if (!debriefing && !pausedUntil() && !isPaused()) {
@@ -588,7 +626,7 @@ setInterval(() => {
             try {
               const d = await runDebrief(key);
               emit({ type: "notice", who: "Tickets", emoji: "🎫", depth: 0, text: `${key} is debriefed: how the ${word("crew")} did on it is on the ticket.${lessonsLine(d.proposed.length)}` });
-            } catch (e: any) { debriefFailed.set(key, Date.now()); console.error(`💥 debrief ${key}: ${e?.message ?? e}`); }
+            } catch (e: any) { debriefFailed.set(key, Date.now()); failed(`debrief ${key}`, e); }
           }
         })().finally(() => { debriefing = false; });
       }
@@ -603,10 +641,10 @@ setInterval(() => {
     // The night shift (nightshift.ts): off unless switched on, and only when nothing else is going on.
     if (!nighting && !isPaused() && nightDue(new Date(), { busy: running.size > 0 || queue.length > 0 || retroing || debriefing })) {
       nighting = true;
-      void runNight().catch((e) => console.error(`💥 night shift: ${e?.message ?? e}`)).finally(() => { nighting = false; });
+      void runNight().catch((e) => failed("night shift", e)).finally(() => { nighting = false; });
     }
   } catch (e: any) {
-    console.error(`💥 brief and retro: ${e?.message ?? e}`);
+    failed("brief and retro", e);
   }
 }, 60_000).unref();
 // Your pull requests are read again every ten minutes while the watch is on (the same switch as prs.ts).
@@ -642,7 +680,7 @@ async function pollTriggers() {
   polling = true;
   try {
     for (const t of loadTriggers().filter((x) => x.enabled)) {
-      for (const item of await pollTrigger(t)) await startFromTrigger(t, item).catch((e) => console.error(`💥 trigger ${t.name}: ${e.message}`));
+      for (const item of await pollTrigger(t)) await startFromTrigger(t, item).catch((e) => failed(`trigger ${t.name}`, e));
     }
   } finally { polling = false; }
 }
@@ -880,6 +918,7 @@ async function fullState(full: boolean, historySeen: string | undefined, here: b
     wiki: none(() => wikiPages()),
     skills: pendingDetails(),
     inboxCount: inboxUnread(), // for the badge in Settings' own menu: what you haven't marked as read
+    unrated: unratedRuns(),    // runs from the last two weeks you haven't given a thumb, and the newest of them (feedback.ts)
     inbox: none(() => inboxEntries()),
     links: loadLinks(),
     history: sameHistory ? (undefined as unknown as ReturnType<typeof history>) : history(), // your conversations, filed under projects (the sidebar)
@@ -1275,7 +1314,43 @@ const server = http.createServer(async (req, res) => {
       catch (e: any) { return send(res, e.fixable ? 400 : 500, { error: e.message }); }
     }
 
+    // The page reporting an error of its own ({ message, stack?, source?: "render" | "window" |
+    // "promise", view? }): put on file beside the server's (errlog.ts). The answer is always
+    // empty. A page that's already failing shouldn't be handed another failure to deal with, so a
+    // report that's too big, isn't JSON or says nothing is dropped without a word; so is anything
+    // past a few a minute, since a page stuck failing reports as fast as it can.
+    if (url.pathname === "/api/client-error") {
+      const now = Date.now();
+      if (now - pageErrors.since > 60_000) pageErrors = { since: now, count: 0 };
+      const report = pageErrors.count < PAGE_ERRORS_A_MINUTE ? await readJson(req, MAX_PAGE_ERROR_BODY).catch(() => null) : null;
+      if (report && typeof report === "object" && typeof report.message === "string" && report.message.trim()) {
+        pageErrors.count++;
+        const source = ["render", "window", "promise"].includes(report.source) ? report.source : "window";
+        logError(`page:${source}`, { message: report.message, stack: typeof report.stack === "string" ? report.stack : undefined },
+          typeof report.view === "string" && report.view.trim() ? { view: report.view.trim().slice(0, 80) } : undefined);
+      }
+      res.writeHead(204, { "cache-control": "no-store" });
+      return void res.end();
+    }
+
     const body = await readJson(req);
+
+    // Make an eval case out of a real run ({ expedition, expect? }): what it was asked, the files
+    // as it found them and what you say should have happened, under camp/evals/ (promote.ts).
+    if (url.pathname === "/api/evals/promote") {
+      if (typeof body.expedition !== "string" || !body.expedition.trim()) return send(res, 400, { ok: false, error: "Which run? Send its id as { expedition }." });
+      if (body.expect !== undefined && typeof body.expect !== "string") return send(res, 400, { ok: false, error: "What should have happened ({ expect }) has to be text." });
+      try { return send(res, 200, { ok: true, ...(await promoteRun(body.expedition.trim(), { expect: body.expect })) }); }
+      catch (e: any) { return send(res, 400, { ok: false, error: String(e?.message ?? e) }); }
+    }
+
+    // The weekly review, written fresh ({ arg: "" | "last" }): the seven days up to now, or last
+    // week Monday to Sunday (weekly.ts). It's counted from what's on file and asks no model, so
+    // it doesn't wait for anything that's running.
+    if (url.pathname === "/api/week") {
+      try { return send(res, 200, { ok: true, ...weekReport(typeof body?.arg === "string" ? body.arg : "") }); }
+      catch (e: any) { logError("route:/api/week", e); return send(res, 400, { error: String(e?.message ?? e) }); }
+    }
 
     // Install a skill you've looked at ({ id, owner, scripts, commands, replace }), or take one off the disk ({ owner, name }).
     if (url.pathname === "/api/skills/install") {
@@ -1463,6 +1538,20 @@ const server = http.createServer(async (req, res) => {
       const position = queue.indexOf(w) + 1; // 0: it started right away
       const conversation = replyTo && thread ? thread.thread : w.id; // a new conversation is named after its first run
       if (isNew) fileConversation(conversation, project.id);
+      // On record (signals.ts): this message follows a run that has ended, so it says something
+      // about that run: how soon you wrote back, whether to correct it, whether to ask again. The
+      // run it's about is the one the conversation is with (someone who stepped in for a turn
+      // isn't it). Not while the conversation still has work going or waiting (that's a message
+      // sent alongside, not an answer to how it went), and not for starting a plan you'd approved.
+      if (replyTo && thread && !held) {
+        const before = allTurns().filter((t) => t.thread === conversation && t.expedition !== w.id);
+        const last = [...before].reverse().find((t) => !t.aside) ?? before[before.length - 1];
+        const about = { thread: conversation, project: project.id };
+        const going = !!last && (stillRunning(last.expedition) || threadBusy(conversation, w.id));
+        if (last && !going) noteFollowup(text, { expedition: last.expedition, task: last.task, agent: last.agent, endedAt: endOf(last.expedition) }, about, { resume: !!resume, aside });
+        // (A review's findings sent back are that, whenever they're sent.)
+        else if (last && !resume && !aside && sendsFindingsBack(text)) recordSignal("sent_back", { why: "review", previous: last.expedition }, { ...about, expedition: last.expedition, agent: last.agent });
+      }
       // { goal: true | { maxRounds } }: this message is a goal for the conversation (goals.ts):
       // after each run, a judge decides whether it's met, and the conversation carries on until it is.
       // Reworded while it waits in the queue, the goal is what the message says now (sentWork).
@@ -1668,6 +1757,8 @@ const server = http.createServer(async (req, res) => {
       if (!w) return send(res, 409, { error: `That ${word("expedition")} isn't running any more. Use Reply to follow up.` });
       if (!said) return send(res, 400, { error: "Nothing to send" });
       steer(w.steering, said.slice(0, 8000));
+      recordSignal("steered", { text: signalText(said) }, aboutWork(w)); // on record (signals.ts)
+      if (sendsFindingsBack(said)) recordSignal("sent_back", { why: "review", how: "steered" }, aboutWork(w)); // the page's Fix on a review's findings, said to a run that's still going
       emit({ type: "steer", id: w.id, text: said.slice(0, 8000), expeditionId: w.id });
       return send(res, 200, { ok: true });
     }
@@ -1756,7 +1847,8 @@ const server = http.createServer(async (req, res) => {
       }
     }
 
-    // Switch gh's active GitHub account ({ login }, or {} to swap to the other of two).
+    // Choose the GitHub account this outpost works as ({ login }, or {} for the other of two). Kept in
+    // this outpost's settings: gh's own active account, and every other outpost, stay as they are.
     if (url.pathname === "/api/github/switch") {
       try {
         return send(res, 200, await switchGithub(typeof body.login === "string" && body.login ? body.login : undefined));
@@ -2114,6 +2206,9 @@ const server = http.createServer(async (req, res) => {
       const id = String(body.id ?? "");
       if (running.has(id)) return send(res, 409, { error: `That ${word("expedition")} is still running. Stop it first.` });
       const r = undoCheckpoint(id);
+      // On record (signals.ts), when it's a run there's a record of: you put back what it changed.
+      const undone = allTurns().find((t) => t.expedition === id);
+      if (undone) recordSignal("undone", { restored: r.restored.length, skipped: r.skipped.length }, { expedition: id, thread: undone.thread, agent: undone.agent, project: projectOf(undone.thread).id });
       emit({ type: "changed", what: "checkpoints" });
       return send(res, 200, { ok: true, ...r });
     }
@@ -2128,8 +2223,14 @@ const server = http.createServer(async (req, res) => {
     // Fork a conversation from one of its runs ({ id, rewind }): a copy up to that run, to carry on
     // from there. With rewind, what every later run changed is put back first.
     if (url.pathname === "/api/fork") {
+      // Going back puts back what every later run in the conversation changed: those are the runs undone.
+      const record = body.rewind ? allTurns() : [];
+      const picked = record.find((t) => t.expedition === String(body.id ?? ""));
+      const itsTurns = picked ? record.filter((t) => t.thread === picked.thread) : [];
+      const later = picked ? itsTurns.slice(itsTurns.indexOf(picked) + 1) : [];
       const r = forkConversation(String(body.id ?? ""), { rewind: !!body.rewind, running: (e) => running.has(e) });
       if ("error" in r) return send(res, 409, r);
+      for (const t of later) recordSignal("undone", { how: "went back", to: picked!.expedition }, { expedition: t.expedition, thread: t.thread, agent: t.agent, project: projectOf(t.thread).id }); // on record (signals.ts)
       if (body.rewind) emit({ type: "changed", what: "checkpoints" });
       return send(res, 200, { ok: true, ...r });
     }
@@ -2196,7 +2297,14 @@ const server = http.createServer(async (req, res) => {
     }
 
     if (url.pathname === "/api/stop") {
+      // On record (signals.ts): each run you stopped while it was going, and how far in it was.
+      // (One taken off the queue before it started isn't a run that was stopped.)
+      const going = [...running.values()].filter((w) => (!body.id || w.id === String(body.id)) && w.controller && !w.controller.signal.aborted);
       const stopped = stopWork(body.id ? String(body.id) : undefined);
+      for (const w of going) {
+        const began = Date.parse(allTurns().find((t) => t.expedition === w.id)?.time ?? "");
+        recordSignal("stopped", { label: w.label, ...(Number.isFinite(began) ? { secondsIn: Math.max(0, Math.round((Date.now() - began) / 1000)) } : {}), ...(body.id ? {} : { all: true }) }, aboutWork(w));
+      }
       return send(res, stopped.length ? 200 : 409, stopped.length ? { ok: true, stopped } : { error: "Nothing is running" });
     }
 
@@ -2212,6 +2320,8 @@ const server = http.createServer(async (req, res) => {
     if (url.pathname === "/api/answer") {
       const pending = pendingAsks.get(String(body.id));
       if (!pending) return send(res, 404, { error: "That question was already answered" });
+      // A pattern is a new line on the allow-list, and from another machine the rules only get stricter.
+      if (!fromHere(req) && String(body.answer ?? "").trim().toLowerCase().startsWith(LIKE)) return send(res, 403, { error: onlyHere("A pattern is added to the allow-list", "From here you can run the command this once, or decline it.") });
       pendingAsks.delete(String(body.id));
       noteAsked();
       pending.resolve(String(body.answer ?? ""));
@@ -2323,16 +2433,21 @@ const server = http.createServer(async (req, res) => {
 
     return send(res, 404, { error: "Not found" });
   } catch (err: any) {
+    // A handler that threw without saying what to answer is a fault of the camp's, not of the
+    // request: put on file, named by its route (the path only: a query can carry the key).
+    const status = Number.isInteger(err?.status) ? err.status : 500;
+    if (status >= 500) logError(`route:${String(req.url ?? "").split(/[?#]/)[0].slice(0, 60)}`, err, { method: req.method });
     if (res.headersSent) return void res.end(); // it failed part-way through an answer: nothing more to say
-    return send(res, Number.isInteger(err?.status) ? err.status : 500, { error: err.message });
+    return send(res, status, { error: err?.message ?? String(err) });
   }
 });
 
 // ---------- Staying up, and going down cleanly ----------
 // The camp runs for days with work in flight, so one stray error (a socket that reset, a bug in
 // a timer) is logged and the camp carries on, instead of every running expedition dying with it.
-process.on("uncaughtException", (err) => console.error(`💥 Unexpected error (the ${word("camp")} keeps running):`, err));
-process.on("unhandledRejection", (err) => console.error(`💥 Unhandled rejection (the ${word("camp")} keeps running):`, err));
+// Each is also put on file (errlog.ts): the terminal it was printed in is long gone by the time anyone asks.
+process.on("uncaughtException", (err) => { console.error(`💥 Unexpected error (the ${word("camp")} keeps running):`, err); logError("server", err, { what: "uncaught exception" }); });
+process.on("unhandledRejection", (err) => { console.error(`💥 Unhandled rejection (the ${word("camp")} keeps running):`, err); logError("server", err, { what: "unhandled rejection" }); });
 
 // However the camp ends (Ctrl+C, a closed terminal window, `kill`), the work it started ends with
 // it: stopping each run also ends the commands it spawned, which run in their own process groups

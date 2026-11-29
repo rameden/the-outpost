@@ -9,6 +9,7 @@ import type { CampEvent, CampState, History as HistoryData } from "../types.ts";
 import { History, HistoryRail } from "./History.tsx";
 import { ProjectDialog } from "./ProjectDialog.tsx";
 import { ProjectPage } from "./Projects.tsx";
+import { setCrewColors } from "../format.ts";
 
 const conv = (id: string, title: string, project: string, more: object = {}) =>
   ({ id, title, project, created: "2026-11-10T09:00:00Z", updated: "2026-11-10T09:05:00Z", agent: "quartermaster", direct: false, expeditions: [id], status: "done", ...more });
@@ -62,7 +63,7 @@ const project = (name: string) => screen.getByRole("button", { name: name }).clo
 test("conversations sit under their projects, and opening one selects it", () => {
   const { setView } = setup({ kind: "conversation", id: "c2" });
   // The Quartermaster's conversation is listed; the chat with the Scout waits behind the Scout's name.
-  expect(within(project("General")).getAllByRole("listitem").map((li) => li.textContent)).toEqual(["Rebuild the UI⋯", "@scout1"]);
+  expect(within(project("General")).getAllByRole("listitem").map((li) => li.textContent)).toEqual(["Rebuild the UI⋯", "Scout1"]);
   expect(within(project("mi-web-app")).getByRole("button", { name: /^Fix the flaky test/ }).getAttribute("aria-current")).toBe("page");
   fireEvent.click(screen.getByRole("button", { name: /^Rebuild the UI/ }));
   expect(setView).toHaveBeenCalledWith({ kind: "conversation", id: "c1" });
@@ -403,13 +404,13 @@ test("chats with a crew member are kept together under the project, behind their
   const draw = (view: View) => render(<History S={{ ...S, history } as CampState} store={store} view={view} setView={setView} patch={() => {}} onNewProject={() => {}} onEditProject={() => {}} />);
   const { unmount } = draw({ kind: "new" });
   const items = () => within(project("mi-web-app")).getAllByRole("listitem").map((li) => li.textContent);
-  expect(items()).toEqual(["Fix the flaky test⋯", "@scout2", "@scribe1"]); // the Quartermaster's stays out in the open
-  const scout = screen.getByRole("button", { name: /@scout/ });
+  expect(items()).toEqual(["Fix the flaky test⋯", "Scout2", "Scribe1"]); // the Quartermaster's stays out in the open
+  const scout = screen.getByRole("button", { name: /^Scout/ });
   expect(scout.getAttribute("aria-expanded")).toBe("false");
   expect(scout.closest("li")!.className).toContain("c-scout"); // in the Scout's colour
   fireEvent.click(scout);
   expect(scout.getAttribute("aria-expanded")).toBe("true");
-  expect(within(scout.closest("li")!).getAllByRole("listitem").map((li) => li.textContent)).toEqual(["Survey of mi-web-app⋯", "What changed in v5?⋯"]); // no "@scout ·" in front: it's under the name
+  expect(within(scout.closest("li")!).getAllByRole("listitem").map((li) => li.textContent)).toEqual(["Survey of mi-web-app⋯", "What changed in v5?⋯"]); // no "Scout ·" in front: it's under the name
   fireEvent.click(screen.getByRole("button", { name: /^What changed in v5\?/ }));
   expect(setView).toHaveBeenLastCalledWith({ kind: "conversation", id: "s2" });
   fireEvent.click(scout);
@@ -419,9 +420,32 @@ test("chats with a crew member are kept together under the project, behind their
 
   // The group holding the chat you're in is open whether or not you opened it.
   draw({ kind: "conversation", id: "w1" });
-  expect(screen.getByRole("button", { name: /@scribe/ }).getAttribute("aria-expanded")).toBe("true");
+  expect(screen.getByRole("button", { name: /^Scribe/ }).getAttribute("aria-expanded")).toBe("true");
   expect(screen.getByRole("button", { name: /^Tidy the README/ }).getAttribute("aria-current")).toBe("page");
-  expect(screen.getByRole("button", { name: /@scout/ }).getAttribute("aria-expanded")).toBe("false");
+  expect(screen.getByRole("button", { name: /^Scout/ }).getAttribute("aria-expanded")).toBe("false");
+});
+
+test("under a theme pack, crew chats are labelled with the names the pack gives, not their ids", () => {
+  const history: HistoryData = {
+    projects: HISTORY.projects,
+    conversations: [conv("s1", "Survey of mi-web-app", "p1", { agent: "scout", direct: true }), conv("s2", "What changed in v5?", "general", { agent: "wizard", direct: true })],
+  };
+  const characters = [{ id: "scout", name: "Navigator", emoji: "🧭", model: "claude-sonnet-5-5" }, { id: "wizard", name: "Test Pilot", emoji: "🛩", model: "claude-sonnet-5-5" }];
+  render(<History S={{ ...S, history, characters } as unknown as CampState} store={createFeedStore()} view={{ kind: "new" }} setView={() => {}} patch={() => {}} onNewProject={() => {}} onEditProject={() => {}} />);
+  const nav = screen.getByRole("button", { name: /^Navigator/ });
+  expect(nav.getAttribute("title")).toMatch(/^1 chat with Navigator in mi-web-app/);
+  expect(nav.textContent).not.toContain("@");
+  expect(screen.getByRole("button", { name: /^Test Pilot/ })).toBeTruthy();
+  expect(screen.queryByText(/@scout|@wizard/)).toBeNull();
+  cleanup();
+
+  // The project page's list of conversations names them the same way.
+  setCrewColors(characters.map((c) => ({ ...c, role: "" })));
+  try {
+    render(<ProjectPage S={{ ...S, history, characters } as unknown as CampState} store={createFeedStore()} project={HISTORY.projects[1]} setView={() => {}} refresh={() => {}} patch={() => {}} onEdit={() => {}} onDelete={() => {}} />);
+    expect(screen.getByText("Navigator · Survey of mi-web-app")).toBeTruthy();
+    expect(screen.queryByText(/@scout/)).toBeNull();
+  } finally { setCrewColors([]); }
 });
 
 test("the sidebar offers Start a ticket, then Tickets, Activity and Memory under Projects, with Jira linked or not", () => {

@@ -8,7 +8,8 @@
 //   - plans you approved to start later, as cards under it, each with its Start button;
 //   - what's waiting on you: the Inbox's count (inbox.ts) and its first few lines, which open the
 //     Inbox (Activity → Inbox), where each is answered and has its next step;
-//   - your Jira tickets under way, and what's upcoming;
+//   - your Jira tickets under way, the ones waiting on others, and what's upcoming (each saying how
+//     long it's been quiet, if it has: ticketstate.ts);
 //   - your latest notes;
 //   - what happened since last time.
 // The message box sits under it, so a new conversation starts from here too.
@@ -41,6 +42,7 @@ import { NightCard } from "./NightCard.tsx";
 import { WeekCalendar } from "./WeekCalendar.tsx";
 
 import { ACT } from "../inbox.ts";
+import { quietFor } from "../../../src/ticketstate.ts";
 const said = (status: string) => { const s = status.replace(/_/g, " "); return s.charAt(0).toUpperCase() + s.slice(1); }; // "Stopped", "Over budget"
 const WORDS = ["No", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine"];
 const count = (n: number, one: string, many = `${one}s`) => `${WORDS[n] ?? n} ${n === 1 ? one : many}`;
@@ -65,14 +67,16 @@ export function kickoff(b: Brief, held = 0, live?: InboxCount): string {
   else if (!held) out.push("Nothing is waiting on you.");
   if (held) out.push(heldLine(held));
   if (b.moving.length) out.push(`${count(b.moving.length, "pull request")} ${b.moving.length === 1 ? "is" : "are"} with reviewers.`);
-  if (b.tickets.length) out.push(`You're in the middle of ${lower(count(b.tickets.length, "ticket"))}.`);
+  const others = b.others?.length ?? 0;
+  if (b.tickets.length) out.push(`You're in the middle of ${lower(count(b.tickets.length, "ticket"))}${others ? `, and ${lower(count(others, "more is", "more are"))} waiting on others` : ""}.`);
+  else if (others) out.push(`${count(others, "ticket")} of yours ${others === 1 ? "is" : "are"} waiting on others.`);
   const next = b.next.find((l) => l.kind === "ticket");
   if (next) out.push(`${next.title} is next up.`);
   const d = b.done;
   if (d.finished.length || d.merged.length) {
     out.push(`Since last time, ${[d.finished.length ? `${lower(count(d.finished.length, "conversation"))} had work finish` : "", d.merged.length ? `${lower(count(d.merged.length, "pull request"))} merged` : ""].filter(Boolean).join(" and ")}.`);
   }
-  if (!first && !live?.waiting && !held && !b.moving.length && !b.tickets.length && !next) out.push("A good day to start something.");
+  if (!first && !live?.waiting && !held && !b.moving.length && !b.tickets.length && !others && !next) out.push("A good day to start something.");
   return out.join(" ");
 }
 
@@ -240,7 +244,8 @@ export function Home({ S, setView, onStartTicket, onOpenNote, onOpenMemory, refr
   const ticketCard = (l: BriefLine, underWay: boolean): Card => {
     const [, key = "", summary = l.title] = /^([A-Z][A-Z0-9]+-\d+)\s+(.*)$/.exec(l.title) ?? [];
     const parts = l.says.split(" · "), here = underWay ? parts.pop() : undefined, [status, ...rest] = parts;
-    return { id: l.title, tag: key, meta: rest.join(" · "), pill: status && <span className="pill">{status}</span>, title: summary, name: l.title, foot: here, url: l.url, urlTitle: "Open the ticket", line: l, ...(l.conversation ? { open: () => setView({ kind: "conversation", id: l.conversation! }) } : {}) };
+    const quiet = quietFor(l.changed, false);
+    return { id: l.title, tag: key, meta: [...rest, quiet].filter(Boolean).join(" · "), pill: status && <span className="pill">{status}</span>, title: summary, name: l.title, foot: here, url: l.url, urlTitle: "Open the ticket", line: l, ...(l.conversation ? { open: () => setView({ kind: "conversation", id: l.conversation! }) } : {}) };
   };
   // A scheduled job: what it is, and when it runs.
   const jobCard = (l: BriefLine): Card => ({ id: `job:${l.title}`, pill: <span className="pill">Scheduled</span>, title: l.title, foot: l.says, line: l });
@@ -379,6 +384,7 @@ export function Home({ S, setView, onStartTicket, onOpenNote, onOpenMemory, refr
           )}
           {section("In motion", brief.moving)}
           {cards("Your tickets", brief.tickets.map((l) => ticketCard(l, true)))}
+          {cards("Waiting on others", (brief.others ?? []).map((l) => ticketCard(l, true)))}
           {cards("Upcoming", brief.next.map((l) => l.kind === "job" ? jobCard(l) : ticketCard(l, false)))}
           {brief.yourNotes.length > 0 && (
             <section>
@@ -406,7 +412,7 @@ export function Home({ S, setView, onStartTicket, onOpenNote, onOpenMemory, refr
           )}
           {!!brief.news?.length && (
             <section>
-              <div className="section-label">AI news for {outpostName()} · {brief.news.length}</div>
+              <div className="section-label">AI news for Outpost · {brief.news.length}</div>
               <ul className="list home-lines">
                 {brief.news.map((x) => (
                   <li className="home-line" key={x.url}>

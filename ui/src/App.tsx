@@ -45,6 +45,7 @@ import { homeProject, latestLiveRun, parseView, usePast, type ActivityTab, type 
 import { useFeed } from "./feed/store.ts";
 import { Crew } from "./components/Crew.tsx";
 import { Header } from "./components/Header.tsx";
+import { setErrorView } from "./report-error.ts";
 import { ErrorBoundary, OverlayBoundary, ZoneBoundary } from "./components/ErrorBoundary.tsx";
 import { StatusLine, tell, complain } from "./components/StatusLine.tsx";
 import { ModelPicker } from "./components/ModelPicker.tsx";
@@ -168,6 +169,7 @@ export function App({ store }: { store: FeedStore }) {
     storeSet("camp-view", JSON.stringify(v));
     if (v.kind !== "memory" && v.kind !== "activity") composer.current?.focus(); // (their tabs keep the focus they were given)
   }, []);
+  useEffect(() => setErrorView(() => view.kind), [view.kind]); // error reports say which view was open
   const thread = view.kind === "conversation" ? view.id : null;
   const past = usePast(thread);
   const liveRun = useFeed(store, (s) => (thread ? latestLiveRun(s.items, thread) : undefined));
@@ -375,6 +377,20 @@ export function App({ store }: { store: FeedStore }) {
     look();
   };
 
+  // The header's "to rate" nudge: open the conversation holding the newest unrated run and bring its thumbs into view.
+  const openRate = (latest?: { expedition: string; thread?: string }) => {
+    if (!latest) return;
+    if (latest.thread && view.kind !== "all" && !(view.kind === "conversation" && view.id === latest.thread)) setView({ kind: "conversation", id: latest.thread });
+    let tries = 0;
+    const look = () => {
+      const row = Array.from(document.querySelectorAll<HTMLElement>("article.exp")).find((a) => a.dataset.id === latest.expedition)?.querySelector<HTMLElement>(".fb-row");
+      if (!row) { if (tries++ < 30) setTimeout(look, 50); return; }
+      row.scrollIntoView({ block: "center", behavior: "smooth" });
+      row.querySelector<HTMLElement>("button")?.focus();
+    };
+    look();
+  };
+
   // A quest that's out, picked in the crew bar: open its conversation and bring its own block into view.
   const openQuest = (q: { expId: string; node: string }) => {
     const run = store.getState().items.find((n) => n.kind === "exp" && n.expId === q.expId);
@@ -395,7 +411,7 @@ export function App({ store }: { store: FeedStore }) {
     const path = raw.replace(/^\.\//, "");
     const tries: { root: FileRoot; rel: string }[] = [];
     const named = path.match(/^links\/([A-Za-z0-9_-]+)\/(.+)$/);
-    const own = path.match(/^(?:.*\/)?camp\/((?:agents\/[^/]+\/outputs|wiki|uploads)\/.+)$/); // what the camp keeps: an output, a wiki page, an upload
+    const own = path.match(/^(?:.*\/)?camp\/((?:agents\/[^/]+\/outputs|wiki|uploads|reviews)\/.+)$/); // what the camp keeps: an output, a wiki page, an upload, a weekly review
     if (named && S?.links.some((l) => l.name === named[1])) {
       tries.push({ root: fileRoots.find((r) => r.link === named[1]) ?? { link: named[1] }, rel: named[2] });
     } else if (own) {
@@ -420,6 +436,13 @@ export function App({ store }: { store: FeedStore }) {
   };
 
   // /pause and /resume: everything in this outpost waits (what's running finishes), or starts again.
+  // The weekly review, counted afresh and opened where files are read (camp/reviews/<week>.md).
+  const weekReview = async (arg: string) => {
+    try {
+      const { path } = await api<{ path: string }>("/api/week", { arg: arg.trim() });
+      await openPath(path);
+    } catch (e) { tell(store, `Couldn't write the weekly review: ${(e as Error).message}`, true); }
+  };
   const pauseAll = (on: boolean, reason?: string) => api("/api/pause", { on, ...(reason ? { reason } : {}) }).then(
     () => { tell(store, on ? "Paused: nothing new starts until you resume. What's running finishes." : "Resumed: jobs, triggers and queued work start again."); refresh(); },
     (e) => tell(store, errorText(e), true));
@@ -463,6 +486,7 @@ export function App({ store }: { store: FeedStore }) {
     goal: (arg) => composer.current?.setText(`/goal ${arg}`),
     pause: (arg) => void pauseAll(true, arg.trim()),
     resume: () => void pauseAll(false),
+    week: (arg) => void weekReview(arg),
   };
   const command = (name: string, arg?: string) => {
     const c = pageCommand(name);
@@ -600,7 +624,7 @@ export function App({ store }: { store: FeedStore }) {
     <VoiceOn.Provider value={!!S?.voice?.connected}>
       <div className="app">
         <ZoneBoundary name="The top bar">
-          <Header S={S} store={store} conn={conn} stale={stale} refresh={refresh} onOpenSettings={openSettings} onOpenActivity={openActivity} focused={focused} onToggleFocus={onToggleFocus}
+          <Header S={S} store={store} conn={conn} stale={stale} refresh={refresh} onOpenSettings={openSettings} onOpenActivity={openActivity} onRate={openRate} focused={focused} onToggleFocus={onToggleFocus}
             onOpenLayout={openLayout} inbox={inbox} barnstorm={barnstorm} onBarnstorm={toggleBarnstorm} onHome={goHome} orbit={!!orbit} onOrbit={toggleOrbit} trail={trail} onTrail={toggleTrail} constellation={mapOpen} onConstellation={toggleMap} />
         </ZoneBoundary>
         <LayoutFrame layout={layout} onChange={setLayout} className="zones" stateOf={(z) => stateOf(z.part)} animate>

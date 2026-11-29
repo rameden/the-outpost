@@ -16,6 +16,7 @@ import { CAMP_ROOT, runShell, sandboxPlanFor, type ShellExit } from "./tools.js"
 import { approvalNow } from "./shell.js";
 import { sandboxAvailable } from "./sandbox.js";
 import { dateTime } from "./dates.js";
+import { maybeWriteWeeklyReview } from "./weekly.js";
 
 // Only one process runs scheduled jobs at a time, so mission control, `npm run watch`, and a
 // background `watch --once` can all be around without the same job running twice. The lock is a
@@ -261,6 +262,11 @@ export async function runJob(job: Job, signal?: AbortSignal, id?: string, opts: 
 // While your plan's usage limit is used up, or everything is paused, nothing is due: jobs wait.
 // What comes back is a list to try, not a go-ahead: each one is handed out with claimJob (jobs.ts).
 export function dueJobs(): Job[] {
+  // The weekly review rides on this check: mission control's tick and the watcher's both come
+  // through here, and only the one holding the scheduler lock does. It asks no model (it's
+  // counting), so it isn't a job and doesn't wait for a pause or a usage limit. Once a week it
+  // writes one file; the rest of the time it's a single comparison, and it never throws.
+  maybeWriteWeeklyReview();
   if (pausedUntil() || isPaused()) return [];
   return loadJobs().filter((j) => isDue(j));
 }

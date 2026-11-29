@@ -6,6 +6,7 @@ import type { CampState } from "../types.ts";
 import { Settings, type SettingsSection } from "./Settings.tsx";
 import { SETTINGS_SECTIONS } from "./sections.ts";
 import { Header } from "../components/Header.tsx";
+import { ConfirmHost } from "../components/Confirm.tsx";
 import { createFeedStore } from "../feed/store.ts";
 import { hear } from "../bus.ts";
 import { Opener, expectTabWraps } from "../components/modalkit.tsx";
@@ -74,6 +75,25 @@ test("the approval level, the allow-list, and removing an always-allowed command
     { path: "/api/shell", body: { exact: [] } },
   ]);
   expect(refresh).toHaveBeenCalledTimes(3);
+});
+
+test("always-allowed commands fold to a count, can be searched, and are all removed only once you confirm", async () => {
+  const exact = ["npm test -- --watch=false", "cd /repo && pnpm exec jest one.test.ts 2>&1 | tail -30", "pnpm lint"];
+  const refresh = vi.fn();
+  render(<><Settings S={camp({ exact })} section="approvals" setSection={() => {}} refresh={refresh} onAttachLink={() => {}} onClose={() => {}} /><ConfirmHost /></>);
+  const fold = screen.getByText("3 commands").closest("details")!;
+  expect(fold.open).toBe(false);
+  fireEvent.change(screen.getByLabelText("Search always-allowed commands"), { target: { value: "PNPM" } });
+  expect(within(fold).getByText("2 of 3 match")).toBeTruthy();
+  expect(within(fold).queryByText("npm test -- --watch=false")).toBeNull();
+  expect(within(fold).getAllByRole("button", { name: "Remove" })).toHaveLength(2);
+
+  await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Remove all" })); });
+  expect(posts).toEqual([]); // asked first: nothing is removed yet
+  const sure = screen.getByRole("alertdialog");
+  expect(within(sure).getByText("Remove all 3 always-allowed commands?")).toBeTruthy();
+  await act(async () => { fireEvent.click(within(sure).getByRole("button", { name: "Remove all" })); });
+  expect(posts).toEqual([{ path: "/api/shell", body: { exact: [] } }]);
 });
 
 test("the sandbox level is off where the sandbox isn't available", () => {

@@ -6,7 +6,7 @@
 import { memo, useState } from "react";
 import { api, errorText } from "../api.ts";
 import { cx, shown, when } from "../format.ts";
-import { ASK_LABELS, REPLACE_LATER, REPLACE_START, START_LATER, askOutcome, heldAnswer } from "./asks.ts";
+import { ASK_LABELS, LIKE, REPLACE_LATER, REPLACE_START, START_LATER, askOutcome, heldAnswer } from "./asks.ts";
 import type { AskNode } from "./reducer.ts";
 import { turnIntoTickets } from "../tickets.ts";
 import { complain } from "../components/StatusLine.tsx";
@@ -19,6 +19,8 @@ export const AskCard = memo(function AskCard({ ask }: { ask: AskNode }) {
   // Approving a plan when its conversation already has one waiting to start: which approve you
   // pressed, while the card asks whether this plan replaces the waiting one or joins it.
   const [choosing, setChoosing] = useState<"start" | "later" | null>(null);
+  // "Always allow commands like this": the pattern it would keep, open to change before anything is saved.
+  const [pattern, setPattern] = useState<string | null>(null);
   const kind = ask.askKind;
   const resolved = ask.outcome !== null;
   // Kept as it was worked out, except "not answered (the camp was restarted)": that names the pack's word, so it's worked out again.
@@ -42,6 +44,7 @@ export const AskCard = memo(function AskCard({ ask }: { ask: AskNode }) {
   }
   const waiting = !!ask.held && !ask.started && !ask.aside; // approved, and waiting for you to start it
   const sendAnswer = () => { if (typed) void answer(typed); };
+  const savePattern = () => { const p = (pattern ?? "").trim().replace(/\s+/g, " "); if (p) void answer(LIKE + p); };
 
   // A command that's been answered is a record, and a run can have dozens: each folds to one
   // line (what you said, and the start of the command) that opens to the whole card.
@@ -134,12 +137,26 @@ export const AskCard = memo(function AskCard({ ask }: { ask: AskNode }) {
                   onChange={(ev) => setDraft(ev.target.value)} onKeyDown={(ev) => { if (ev.key === "Enter") sendChanges(); }} />
                 <button type="button" className="btn" disabled={sending} onClick={sendChanges}>Request changes</button>
               </>
+            ) : kind === "shell" && pattern !== null ? (
+              <>
+                <label className="ask-question" htmlFor={`like-${ask.askId}`}>
+                  Commands that match this run without asking from now on. <code>*</code> stands for anything. Change it if it allows more than you mean; nothing is saved until you press the button.
+                </label>
+                <input id={`like-${ask.askId}`} className="ask-pattern" aria-label="Pattern to always allow" value={pattern} disabled={sending} spellCheck={false} autoFocus
+                  onChange={(ev) => setPattern(ev.target.value)} onKeyDown={(ev) => { if (ev.key === "Enter") savePattern(); }} />
+                <button type="button" className="btn primary" disabled={sending || !pattern.trim()} onClick={savePattern}>Run, and always allow these</button>
+                <button type="button" className="btn" disabled={sending} onClick={() => setPattern(null)}>Back</button>
+              </>
             ) : (
               <>
                 <button type="button" className="btn primary" disabled={sending} onClick={() => answer("y")}>{ASK_LABELS[kind]?.yes ?? "Allow"}</button>
+                {kind === "shell" && ask.like && (
+                  <button type="button" className="btn" disabled={sending} onClick={() => setPattern(ask.like ?? "")}
+                    title="Shows a pattern for commands like this one, which you can change before it's saved">Always allow commands like this</button>
+                )}
                 {kind === "shell" && (
                   <button type="button" className="btn" disabled={sending} onClick={() => answer("always")}
-                    title="Run it, and stop asking about this exact command (saved in camp/settings.json)">Always allow this command</button>
+                    title="Run it, and stop asking about this exact command (saved in camp/settings.json)">Always allow this exact command</button>
                 )}
                 <button type="button" className="btn danger" disabled={sending} onClick={() => answer("n")}>Decline</button>
               </>

@@ -42,7 +42,8 @@ export function gatewayHandlers(label: string): GatewayHandlers {
       return `${block(d.files.map((f) => `${f.change.padEnd(9)} ${f.path}`).join("\n"))}\n${block(d.diff)}`;
     },
     // No memory or wiki here: what the crew remembers isn't filed by project, so it could carry what
-    // was learned in a confidential one. Those stay on the page and in the terminal.
+    // was learned in a confidential one. No weekly review either: it quotes the week's requests, your
+    // notes and its errors from every project. Those stay on the page and in the terminal.
     // The log, leaving out runs filed under a confidential project.
     log: () => block(formatQuests(recentQuests(40).filter((q) => !confidentialProject(q.project)).slice(-15))),
     jobs: () => describeJobs(),

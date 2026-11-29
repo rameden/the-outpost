@@ -43,15 +43,15 @@ export async function explorerRoot(linkName: string, worktree?: string): Promise
 }
 
 // What the camp itself keeps for you to read, opened in the same viewer: a crew member's outputs,
-// the wiki, and what you uploaded. The page names it "@camp" (no linked folder can be called
+// the wiki, what you uploaded, and the weekly reviews (weekly.ts). The page names it "@camp" (no linked folder can be called
 // that) and a path under camp/. Nothing else in camp/ is opened this way: not its settings, its
 // connectors, its Jira token, or anyone's memory. The path is tidied before it's checked, so
 // "outputs/../../settings.json" is judged as what it is.
 export const CAMP_FILES = "@camp";
-const CAMP_READABLE = /^(agents\/[A-Za-z0-9_-]+\/outputs|wiki|uploads)\/./;
+const CAMP_READABLE = /^(agents\/[A-Za-z0-9_-]+\/outputs|wiki|uploads|reviews)\/./;
 export function campFile(rel: string, campRoot = process.cwd()): { root: string; path: string } {
   const path = posix.normalize(String(rel).replace(/\\/g, "/")).replace(/^\.\//, "");
-  if (!CAMP_READABLE.test(path)) throw new Error(`Only the ${w("crew")}'s outputs, the wiki and your uploads are opened from the outpost's folder.`);
+  if (!CAMP_READABLE.test(path)) throw new Error(`Only the ${w("crew")}'s outputs, the wiki, your uploads and the weekly reviews are opened from the outpost's folder.`);
   return { root: resolve(campRoot, "camp"), path };
 }
 

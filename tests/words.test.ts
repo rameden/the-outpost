@@ -55,6 +55,13 @@ test("on the starship, they say voyage, mission, ship and officer", () => {
     assert.match(dispatch.description, /^Send an officer on a mission and wait for their report\./);
     assert.doesNotMatch(dispatch.description.split("\n\nRoster:")[0], /\b(quests?|adventurer)\b/i);
     assert.ok("adventurer" in dispatch.input_schema.properties, "the field keeps its name: only what's said changes");
+    // The roster names them as the pack does, with the id dispatch takes beside it, and says which to write.
+    const roster = dispatch.description.split("\n\nRoster:\n")[1];
+    assert.match(roster, /^Call each one by their name when you write for the user[^\n]*the id after it is only for dispatch\./);
+    assert.match(roster, /\n- Engineer \([^,]+, id: artificer\): /);
+    assert.match(roster, /\n- Navigator \([^,]+, id: scout\): /);
+    assert.doesNotMatch(roster, /\n- (artificer|scout|wizard|Artificer|Scout)\b/);
+    assert.deepEqual(dispatch.input_schema.properties.adventurer.enum, Object.keys(ROSTER), "dispatch still takes ids");
     assert.match(dispatch.input_schema.properties.step.description, /this mission carries out/);
     assert.match(tool(qm, "submit_plan").description, /each mission, who goes/);
     for (const id of crew.BUILT_IN.filter((x) => x !== "quartermaster")) {

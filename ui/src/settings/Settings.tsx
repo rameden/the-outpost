@@ -470,6 +470,35 @@ function ListEditor({ label, value, placeholder, onSave, away }: { label: string
   );
 }
 
+// The exact commands you always allow: folded to a count (a long-lived outpost collects a hundred
+// of them), with a search, a Remove beside each, and one button that clears the lot.
+function ExactList({ exact, save }: { exact: string[]; save: (exact: string[]) => void }) {
+  const [find, setFind] = useState("");
+  if (!exact.length) return <div className="meta">None yet.</div>;
+  const q = find.trim().toLowerCase();
+  const shownNow = q ? exact.filter((cmd) => cmd.toLowerCase().includes(q)) : exact;
+  const removeAll = async () => {
+    if (await ask({ title: `Remove all ${exact.length} always-allowed ${plural(exact.length, "command")}?`, body: "You'll be asked about each of them again the next time it comes up.", action: "Remove all", danger: true })) save([]);
+  };
+  return (
+    <details className="exact-fold">
+      <summary>{exact.length} {plural(exact.length, "command")}</summary>
+      <div className="exact-tools">
+        <input type="search" placeholder="Search these commands…" aria-label="Search always-allowed commands" value={find} onChange={(ev) => setFind(ev.target.value)} />
+        <button type="button" className="btn small danger" onClick={removeAll}>Remove all</button>
+      </div>
+      {q && <div className="meta" role="status">{shownNow.length ? `${shownNow.length} of ${exact.length} match` : "None match."}</div>}
+      <ul className="exact-list">
+        {shownNow.map((cmd) => (
+          <li key={cmd}><code>{cmd}</code>
+            <button type="button" className="btn small danger" onClick={() => save(exact.filter((x) => x !== cmd))}>Remove</button>
+          </li>
+        ))}
+      </ul>
+    </details>
+  );
+}
+
 function Approvals({ S, refresh }: { S: CampState; refresh: () => void }) {
   const st = S.settings;
   const noSandbox = S.sandbox.available ? undefined : "Needs macOS (sandbox-exec), or Linux with bubblewrap (bwrap) installed.";
@@ -508,19 +537,11 @@ function Approvals({ S, refresh }: { S: CampState; refresh: () => void }) {
       <Row label="Approvals in plain words" help="When a shell command or a connector call waits for you, the smallest model adds a short summary to its card: what it does, what it changes, what it contacts outside this machine, and anything worth a second look. It's a reading aid: it never approves anything, it can be wrong, and what runs is the command on the card. Each summary is one small call (free if your small jobs run on a free model, under Models); the same command isn't summarized twice.">
         <label className="switch"><input type="checkbox" checked={st.plainApprovals} onChange={(ev) => tryIt(() => api("/api/plain-approvals", { on: ev.target.checked }), refresh)} /> {st.plainApprovals ? "On" : "Off"}</label>
       </Row>
-      <Row label="Your allow-list" help={<>Command prefixes that run without asking, one per line. <code>npm run build</code> also allows <code>npm run build --watch</code>, and <code>*</code> matches anything (<code>npm run test:*</code>). Only simple commands match (no pipes, chaining or paths outside the {w("camp")}). Test runners run project code the {nameNow("Artificer")} can edit, so add them only if that's fine with you.</>} wide>
+      <Row label="Your allow-list" help={<>Command prefixes that run without asking, one per line. <code>npm run build</code> also allows <code>npm run build --watch</code>, and <code>*</code> matches anything (<code>npm run test:*</code>). A command can be wrapped and still match: a <code>cd</code> into a linked folder first, <code>export PATH=…</code> of the usual tool folders, a <code>TZ=UTC</code>-style prefix, and <code>2&gt;&amp;1 | tail -30; echo "EXIT: $?"</code> after it. Every other part of the command has to match a line here or a built-in safe command, or you're asked. Never run and Always ask win over this list. Test runners run project code the {nameNow("Artificer")} can edit, so add them only if that's fine with you.</>} wide>
         <ListEditor label="Allowed command prefixes" value={st.allow} placeholder={"npm run build\npytest"} onSave={(allow) => tryIt(() => api("/api/shell", { allow }), refresh)} away={away ? "shorter" : undefined} />
       </Row>
-      <Row label="Always allowed" help="Exact commands you chose “Always allow” for on an approval. Remove one to be asked again." wide>
-        {!st.exact.length ? <div className="meta">None yet.</div> : (
-          <ul className="exact-list">
-            {st.exact.map((cmd) => (
-              <li key={cmd}><code>{cmd}</code>
-                <button type="button" className="btn small danger" onClick={() => tryIt(() => api("/api/shell", { exact: st.exact.filter((x) => x !== cmd) }), refresh)}>Remove</button>
-              </li>
-            ))}
-          </ul>
-        )}
+      <Row label="Always allowed" help="Exact commands you chose “Always allow this exact command” for on an approval. An exact command matches only itself, letter for letter; patterns you kept with “Always allow commands like this” are in your allow-list above. Remove one to be asked again." wide>
+        <ExactList exact={st.exact} save={(exact) => tryIt(() => api("/api/shell", { exact }), refresh)} />
       </Row>
       <Row label="Built-in safe commands" help="Always allowed at the default level." wide>
         <div className="tool-chips" style={{ margin: 0 }}>{st.defaultAllow.map((c) => <code key={c}>{c}</code>)}</div>

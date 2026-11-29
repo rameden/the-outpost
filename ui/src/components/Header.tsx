@@ -25,6 +25,9 @@ import type { CampState, GithubStatus } from "../types.ts";
 import { ask } from "./Confirm.tsx";
 import { usePopover } from "./usePopover.ts";
 
+// Finished runs from the last 14 days with no thumb yet (/api/state; older servers leave it out).
+type Unrated = { count: number; latest?: { expedition: string; thread?: string } };
+
 // Outpost's public landing page (docs/landing.html; scripts/site.sh puts it up). The tour is at /about there.
 export const PROMO = "https://outpostmae.app/";
 import { complain } from "./StatusLine.tsx";
@@ -49,8 +52,9 @@ function useRuntime(S: CampState | null, refresh: () => void) {
   return { sub, problem, label, title, switchRuntime: toggleRuntime };
 }
 
-// Which GitHub account gh is using (pull requests, and git pushes if gh is your credential
-// helper). Click to swap to your other account, like `gh auth switch`. Hidden without gh.
+// Which GitHub account this outpost works as: its pull requests and pushes go out under it. Click
+// to choose another of the accounts gh is signed in to. It's this outpost's choice alone: gh's own
+// active account (your terminal's) and your other outposts stay as they are. Hidden without gh.
 function useGithub() {
   const [st, setSt] = useState<GithubStatus | null>(null);
   const [busy, setBusy] = useState(false);
@@ -58,19 +62,23 @@ function useGithub() {
     let gone = false;
     const load = () => api<GithubStatus>("/api/github").then((s) => { if (!gone) setSt(s); }).catch(() => {});
     load();
-    window.addEventListener("focus", load); // you may have switched in a terminal meanwhile
+    window.addEventListener("focus", load); // you may have signed in or out in a terminal meanwhile
     return () => { gone = true; window.removeEventListener("focus", load); };
   }, []);
   const accounts = st?.available ? st.accounts : [];
-  const active = accounts.find((a) => a.active);
-  const others = accounts.filter((a) => !a.active);
+  const login = st?.available ? st.login : null;
+  // It chose an account gh is no longer signed in to: nothing is pushed until that's put right.
+  const signedOut = !!st?.available && st.signedOut;
+  const mine = accounts.find((a) => a.login === login);
+  const others = accounts.filter((a) => a !== mine);
   // Two accounts: swap. More: go round them in order.
-  const at = accounts.findIndex((a) => a.active);
-  const next = others.length === 1 ? others[0] : accounts[(at + 1) % Math.max(accounts.length, 1)];
-  const canSwitch = accounts.length > 1 && !!next && !next.active;
-  const title = `GitHub: gh is using ${active?.login ?? "no account"} (pull requests, and git pushes if gh is your git credential helper).` +
-    (active && !active.ok ? " Its sign-in has a problem: run `gh auth login` again." : "") +
-    (canSwitch ? ` Click to switch to ${next.login}.` : " Sign in to another account with `gh auth login` to switch between them here.");
+  const next = others.length === 1 ? others[0] : accounts[(accounts.findIndex((a) => a === mine) + 1) % Math.max(accounts.length, 1)];
+  const canSwitch = !!next && next !== mine;
+  const name = !login ? "No account" : signedOut ? `${login} is signed out` : login;
+  const title = `GitHub: this outpost works as ${login ?? "no account"}. Its pull requests and pushes go out under that account; your terminal and your other outposts keep their own.` +
+    (signedOut ? ` gh is no longer signed in to it, so pushes and pull requests are refused. Run \`gh auth login\`${canSwitch ? `, or click to switch this outpost to ${next.login}` : ""}.` : "") +
+    (mine && !mine.ok ? " Its sign-in has a problem: run `gh auth login` again." : "") +
+    (signedOut ? "" : canSwitch ? ` Click to switch this outpost to ${next.login}.` : " Sign in to another account with `gh auth login` to choose between them here.");
   async function swap() {
     if (!canSwitch || busy) return;
     setBusy(true);
@@ -78,19 +86,18 @@ function useGithub() {
     catch (e) { complain(errorText(e)); }
     setBusy(false);
   }
-  return { available: !!st?.available, active, next, canSwitch, busy, title, swap, problem: !!active && !active.ok };
+  return { available: !!st?.available, name, next, canSwitch, signedOut, busy, title, swap, problem: signedOut || (!!mine && !mine.ok) };
 }
 
 const GH_MARK = <svg className="gh-mark" viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z" /></svg>;
 
-// Which GitHub account gh is using (pull requests, and git pushes if gh is your credential
-// helper). Click to swap to your other account, like `gh auth switch`. In the top bar it shows
-// only when its sign-in has a problem; otherwise it's a row of the status menu.
+// This outpost's GitHub account, and the click that chooses another. In the top bar it shows only
+// when its sign-in has a problem (or it's signed out); otherwise it's a row of the status menu.
 function GithubButton({ gh }: { gh: ReturnType<typeof useGithub> }) {
   return (
     <button className={cx("chip", gh.problem && "needs")} type="button" title={gh.title} aria-label={gh.title} disabled={gh.busy} onClick={gh.swap}>
       {GH_MARK}
-      <span>{gh.busy ? "Switching…" : gh.active?.login ?? "No account"}</span>
+      <span>{gh.busy ? "Switching…" : gh.name}</span>
       {gh.canSwitch && !gh.busy && <span className="gh-swap" aria-hidden="true">⇄</span>}
     </button>
   );
@@ -111,7 +118,7 @@ function StatusMenu({ S, refresh, onOpenSettings, onOpenActivity, gh, running, q
   return (
     <span className="top-pick" ref={box}>
       <button className={cx("chip", "chip-status", running > 0 && "busy")} type="button" aria-haspopup="menu" aria-expanded={open}
-        title={`How busy the ${w("camp")} is. Click for what runs the ${w("crew")}, your GitHub account and today's spend.`} onClick={() => setOpen((o) => !o)}>
+        title={`How busy the ${w("camp")} is. Click for what runs the ${w("crew")}, this outpost's GitHub account and today's spend.`} onClick={() => setOpen((o) => !o)}>
         <span className={cx("dot", running > 0 && "live")} /><span>{says}</span><Icon name="chevron" />
       </button>
       {open && (
@@ -122,11 +129,11 @@ function StatusMenu({ S, refresh, onOpenSettings, onOpenActivity, gh, running, q
           </button>
           {gh.available && (gh.canSwitch ? (
             <button type="button" role="menuitem" className="top-item" title={gh.title} disabled={gh.busy} onClick={() => void gh.swap()}>
-              {GH_MARK}<span><b>{gh.busy ? "Switching…" : gh.active?.login ?? "No account"}</b><small>Switch GitHub to {gh.next.login}</small></span>
+              {GH_MARK}<span><b>{gh.busy ? "Switching…" : gh.name}</b><small>{gh.signedOut ? "Nothing is pushed until it's signed in. " : ""}Switch this outpost to {gh.next.login}</small></span>
             </button>
           ) : (
             <div className="top-item" role="presentation" title={gh.title}>
-              {GH_MARK}<span><b>{gh.active?.login ?? "No account"}</b><small>Your GitHub account (gh)</small></span>
+              {GH_MARK}<span><b>{gh.name}</b><small>{gh.signedOut ? "Pushes and pull requests are refused. Sign in with gh auth login" : "This outpost's GitHub account"}</small></span>
             </div>
           ))}
           {costShown && (
@@ -187,9 +194,10 @@ function ToolMenu({ name, title, icon, groups, className, waiting }: {
 // inbox: how many things are waiting on you (inbox.ts). The chip says it and opens Activity → Inbox,
 // the one place they're listed and answered.
 // stale: the panels' last reload failed (camp.ts), so what they show may be behind.
-export const Header = memo(function Header({ S, store, conn, stale, refresh, onOpenSettings, onOpenActivity, focused, onToggleFocus, onOpenLayout, inbox = NO_INBOX, barnstorm = "off", onBarnstorm, onHome, orbit, onOrbit, trail, onTrail, constellation, onConstellation }: {
+export const Header = memo(function Header({ S, store, conn, stale, refresh, onOpenSettings, onOpenActivity, onRate, focused, onToggleFocus, onOpenLayout, inbox = NO_INBOX, barnstorm = "off", onBarnstorm, onHome, orbit, onOrbit, trail, onTrail, constellation, onConstellation }: {
   onHome?: () => void; // the logo takes you to Today
   inbox?: InboxCount;
+  onRate?: (latest?: Unrated["latest"]) => void; // the "to rate" nudge: open the newest unrated run
   S: CampState | null; store: FeedStore; conn: Connection; stale?: boolean; refresh: () => void; onOpenSettings?: (section?: SettingsSection) => void; onOpenActivity?: (tab: ActivityTab) => void;
   // Focus: closes every open panel (history, files, the terminal) to its tab, leaving the
   // conversation; again brings back the ones it closed.
@@ -205,6 +213,7 @@ export const Header = memo(function Header({ S, store, conn, stale, refresh, onO
   const running = useFeed(store, runningCount);
   const questsOut = useFeed(store, (s) => s.quests.length);
   const queued = S?.queued?.length ?? 0;
+  const unrated = (S as (CampState & { unrated?: Unrated }) | null)?.unrated;
   const rt = useRuntime(S, refresh);
   const gh = useGithub();
 
@@ -235,6 +244,11 @@ export const Header = memo(function Header({ S, store, conn, stale, refresh, onO
         {inbox.total > 0 && (
           <button className={cx("chip", inbox.waiting ? "needs" : "news")} type="button" title="Open the Inbox: everything waiting on you, and where you answer it" onClick={() => onOpenActivity?.("inbox")}>
             <Icon name="inbox" /> {inboxLabel(inbox)}
+          </button>
+        )}
+        {unrated && unrated.count > 0 && (
+          <button className="chip" type="button" title="Runs from the last two weeks with no thumbs up or down. Click to open the newest." onClick={() => onRate?.(unrated.latest)}>
+            {unrated.count} to rate
           </button>
         )}
         {S?.paused && (

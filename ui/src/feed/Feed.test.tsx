@@ -137,7 +137,7 @@ test("an approval card answers with its id and closes when the camp confirms", a
   send(store, { type: "ask", id: "ask-1", kind: "shell", title: "🖥️ Run a shell command", body: "npm test", expeditionId: "exp-a" });
   const a = within(card("Research memory"));
   expect(a.getByText("npm test")).toBeTruthy();
-  expect(a.getByRole("button", { name: "Always allow this command" })).toBeTruthy();
+  expect(a.getByRole("button", { name: "Always allow this exact command" })).toBeTruthy();
   await act(async () => { fireEvent.click(a.getByRole("button", { name: "Run command" })); });
   expect(posts).toEqual([{ path: "/api/answer", body: { id: "ask-1", answer: "y" } }]);
 
@@ -147,6 +147,39 @@ test("an approval card answers with its id and closes when the camp confirms", a
   expect(a.getByText("1 approved")).toBeTruthy();
   fireEvent.click(a.getByRole("button", { name: /Approvals/ }));
   expect(a.getByText("✓ Command allowed")).toBeTruthy();
+});
+
+test("a command's card offers a pattern you can change before it's kept, or the exact command", async () => {
+  const store = twoExpeditions();
+  send(store, { type: "ask", id: "ask-2", kind: "shell", title: "🖥️ Run a shell command", body: "cd /repo && TZ=UTC pnpm exec jest a.test.ts 2>&1 | tail -30", like: "pnpm exec jest *", expeditionId: "exp-a" });
+  const a = within(card("Research memory"));
+  expect(a.getByRole("button", { name: "Always allow this exact command" })).toBeTruthy();
+  // The pattern is shown first: opening it sends nothing.
+  fireEvent.click(a.getByRole("button", { name: "Always allow commands like this" }));
+  const box = a.getByLabelText("Pattern to always allow") as HTMLInputElement;
+  expect(box.value).toBe("pnpm exec jest *");
+  expect(posts).toEqual([]);
+  // Back out, and nothing was kept; the exact command is still on offer.
+  fireEvent.click(a.getByRole("button", { name: "Back" }));
+  expect(a.getByRole("button", { name: "Always allow this exact command" })).toBeTruthy();
+  expect(posts).toEqual([]);
+  // Narrowed by hand, it's the pattern as you left it that's sent.
+  fireEvent.click(a.getByRole("button", { name: "Always allow commands like this" }));
+  fireEvent.change(a.getByLabelText("Pattern to always allow"), { target: { value: "  pnpm exec jest   src/* " } });
+  await act(async () => { fireEvent.click(a.getByRole("button", { name: "Run, and always allow these" })); });
+  expect(posts).toEqual([{ path: "/api/answer", body: { id: "ask-2", answer: "like:pnpm exec jest src/*" } }]);
+
+  send(store, { type: "answered", id: "ask-2", answer: "like:pnpm exec jest src/*" });
+  fireEvent.click(a.getByRole("button", { name: /Approvals/ }));
+  expect(a.getByText("✓ Allowed, and won't ask again for commands like pnpm exec jest src/*")).toBeTruthy();
+});
+
+test("a command with no safe pattern to offer (or an emptied one) only offers the exact command", async () => {
+  const store = twoExpeditions();
+  send(store, { type: "ask", id: "ask-3", kind: "shell", title: "🖥️ Run a shell command", body: "git push origin main", expeditionId: "exp-a" });
+  const a = within(card("Research memory"));
+  expect(a.queryByRole("button", { name: "Always allow commands like this" })).toBeNull();
+  expect(a.getByRole("button", { name: "Always allow this exact command" })).toBeTruthy();
 });
 
 test("condensed (the default) folds tool calls into one line that opens to every call; detailed shows them all", () => {
@@ -555,6 +588,24 @@ test("a notice and an approval written under one pack read in the pack that's on
     // What you were asked is shown as it was written.
     expect(screen.getByText("main or next?")).toBeTruthy();
   } finally { setWords(undefined); setCrewColors([]); }
+});
+
+test("a run cut off by a restart says so in the pack's words, from the token or from an older camp's line with the place written in", async () => {
+  const { PACKS } = await import("../../../src/packs.ts");
+  const { setWords } = await import("../words.ts");
+  const store = createFeedStore();
+  setWords("starship", PACKS);
+  try {
+    send(store,
+      { type: "expedition_start", id: "exp-a", task: "Check the release", source: "user" },
+      { type: "expedition_end", id: "exp-a", status: "interrupted", text: "The {camp} was restarted while this was running." },
+      { type: "expedition_start", id: "exp-b", task: "Tidy the README", source: "user" },
+      { type: "expedition_end", id: "exp-b", status: "interrupted", text: "The camp was restarted while this was running." },
+    );
+    render(<Feed store={store} onReply={() => {}} onExample={() => {}} />);
+    expect(screen.getAllByText("The ship was restarted while this was running.")).toHaveLength(2);
+    expect(screen.queryByText(/The camp was restarted/)).toBeNull();
+  } finally { setWords(undefined); }
 });
 
 test("Copy under a finished answer copies the answer's Markdown source", async () => {
