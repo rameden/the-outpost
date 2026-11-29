@@ -43,7 +43,7 @@ test("every palette is named and described, and the first is the camp's own", ()
   for (const p of PALETTES) expect(p.name.length > 0 && p.about.length > 0).toBe(true);
 });
 
-const PACKS = [{ id: "guild" }, { id: "starship", palette: "harbor" }];
+const PACKS = [{ id: "guild" }, { id: "starship", palette: "harbor" }, { id: "winter", palette: "harbor" }, { id: "halloween", palette: "heather" }];
 
 test("a theme pack shows on the page and suggests colours, until you choose your own", () => {
   wearPack("starship", PACKS);
@@ -76,6 +76,25 @@ test("choosing a pack yourself puts its colours on over the ones you chose, and 
   // A pack with no colours of its own gives back the camp's.
   choosePack("guild", PACKS);
   expect([root.dataset.pack, root.dataset.palette, paletteNow()]).toEqual([undefined, undefined, "camp"]);
+});
+
+test("a holiday pack puts its decoration on, and takes it off when you leave; the calendar and your own choice are left alone", () => {
+  choosePack("winter", PACKS);
+  expect([root.dataset.pack, root.dataset.season, seasonChoice(), root.dataset.palette]).toEqual(["winter", "winter", "winter", "harbor"]);
+  choosePack("halloween", PACKS);
+  expect([root.dataset.pack, root.dataset.season]).toEqual(["halloween", "halloween"]);
+  choosePack("starship", PACKS);
+  expect([root.dataset.pack, root.dataset.season, seasonChoice()]).toEqual(["starship", undefined, ""]);
+  // A decoration you chose yourself stays when the pack you leave isn't its own.
+  setSeason("newyear");
+  choosePack("guild", PACKS);
+  expect(seasonChoice()).toBe("newyear");
+  // Following the calendar is never changed by a pack.
+  setSeason("auto");
+  choosePack("winter", PACKS);
+  choosePack("guild", PACKS);
+  expect(seasonChoice()).toBe("auto");
+  setSeason("");
 });
 
 test("with no colours chosen, leaving a pack gives back the camp's own", () => {
