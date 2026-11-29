@@ -18,8 +18,8 @@ import { optionalText, sent, text, whole } from "../utils/body.js";
 import { get, notFound, post, type Route } from "./router.js";
 
 // What the memory services throw: an error you can put right, or a place in memory that isn't there, is a 400.
-const memoryFault = (e: any) => (e.fixable || /no such memory/i.test(e.message) ? 400 : 500);
-const noSuchMemory = (e: any) => (/no such memory/i.test(e.message) ? 400 : 500);
+const memoryFault = (e: any) => (e?.fixable || /no such memory/i.test(e?.message) ? 400 : 500);
+const noSuchMemory = (e: any) => (/no such memory/i.test(e?.message) ? 400 : 500);
 
 export const memoryRoutes: Route[] = [
   get("/api/wiki", ({ res, url }) => {
