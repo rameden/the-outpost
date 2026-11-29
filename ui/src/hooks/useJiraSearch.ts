@@ -1,23 +1,24 @@
 // The Jira search behind the + menu's panel and the ticket wizard: your filter's tickets when
 // nothing is typed, otherwise what matches as you type (after a short pause). `issues` is null until
 // the first answer. `report` hears each answer's error text ("" when it went well), for a caller
-// that shows errors in its own place.
-import { useEffect, useState } from "react";
-import { api, errorText } from "../services/api.service.ts";
+// that shows errors in its own place. Answers are kept (services/cache.service.ts), so the filter's
+// tickets, or a search made before, show at once and are asked for again behind it.
+import { useEffect, useRef, useState } from "react";
+import { useCached } from "../services/cache.service.ts";
 import type { JiraRef } from "../types/camp.ts";
 
 export function useJiraSearch(query: string, on: boolean, report?: (error: string) => void) {
-  const [issues, setIssues] = useState<JiraRef[] | null>(null);
-  const [error, setError] = useState("");
+  const q = query.trim();
+  const [asked, setAsked] = useState<string | null>(null); // the words asked for, once typing pauses
   useEffect(() => {
     if (!on) return;
-    let gone = false;
-    const t = setTimeout(() => {
-      api<{ issues: JiraRef[] }>(`/api/jira/issues?q=${encodeURIComponent(query.trim())}`)
-        .then((r) => { if (!gone) { setIssues(r.issues); setError(""); report?.(""); } },
-          (e) => { if (!gone) { setIssues([]); setError(errorText(e)); report?.(errorText(e)); } });
-    }, query ? 250 : 0);
-    return () => { gone = true; clearTimeout(t); };
-  }, [query, on]); // eslint-disable-line react-hooks/exhaustive-deps
-  return { issues, error };
+    const t = setTimeout(() => setAsked(q), q ? 250 : 0);
+    return () => clearTimeout(t);
+  }, [q, on]);
+  const { data, error, refreshing } = useCached<{ issues: JiraRef[] }>(on && asked !== null ? `/api/jira/issues?q=${encodeURIComponent(asked)}` : null);
+  useEffect(() => { if (on && asked !== null && !refreshing && (data || error)) report?.(error); }, [data, error, refreshing]); // eslint-disable-line react-hooks/exhaustive-deps
+  // While new words are asked for, the last answer stays up rather than going blank.
+  const last = useRef<JiraRef[] | null>(null);
+  if (data) last.current = data.issues;
+  return { issues: error && !data ? [] : data?.issues ?? last.current, error };
 }

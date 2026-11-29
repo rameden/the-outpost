@@ -1,0 +1,23 @@
+/* Skeletons (components/Skeleton.tsx): grey bars where something is on its way, with a slow
+   shimmer across them unless motion is turned down. */
+.skeleton { display: flex; flex-direction: column; gap: 8px; }
+.bone {
+  display: block; height: 0.8em; min-height: 8px; border-radius: 4px;
+  background: var(--surface-2);
+  background-image: linear-gradient(90deg, transparent 0, color-mix(in srgb, var(--border) 70%, transparent) 50%, transparent 100%);
+  background-size: 200% 100%; background-repeat: no-repeat;
+  animation: bone-shimmer 1.4s ease-in-out infinite;
+}
+@keyframes bone-shimmer { from { background-position: 150% 0; } to { background-position: -50% 0; } }
+@media (prefers-reduced-motion: reduce) { .bone { animation: none; background-image: none; } }
+
+/* Where each one sits. */
+.home-week-day .skeleton { gap: 6px; margin-top: 4px; }
+.home-week-day .bone { height: 18px; }
+.home-week-cals-menu .skeleton { min-width: 160px; padding: 4px 0; }
+.jira-grid .skeleton-card { pointer-events: none; gap: 10px; }
+.jira-ticket .skeleton { gap: 10px; }
+.jira-ticket .skeleton .bone-facts { height: 54px; }
+.home-skeleton { gap: 10px; margin-top: 8px; }
+.home-skeleton .bone-card { height: 64px; border-radius: var(--radius); }
+.menu-skeleton { padding: 6px 10px; }
