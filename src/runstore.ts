@@ -14,6 +14,7 @@ import type Anthropic from "@anthropic-ai/sdk";
 import { readJsonFile, writeJsonAtomic } from "./atomic.js";
 import { isLiveRun } from "./oplog.js";
 import { DAY_MS as DAY } from "./utils/time.js";
+import { textOf } from "./utils/messages.js";
 
 export const RUNS_DIR = "camp/runs";
 export const RUN_KEEP_DAYS = 7; // a transcript nobody came back for in a week is removed; the journal still covers its side effects
@@ -133,7 +134,6 @@ const hasToolUse = (m: Msg) => Array.isArray(m.content) && (m.content as any[]).
 export function transcriptText(messages: Msg[], max = 60_000): string {
   const lines: string[] = [];
   const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n)}… [${(s.length - n).toLocaleString()} more characters]` : s);
-  const textOf = (c: any): string => (typeof c === "string" ? c : Array.isArray(c) ? c.map((b) => (b?.type === "text" ? b.text : `[${b?.type ?? "content"}]`)).join("\n") : "");
   for (const m of messages) {
     const blocks: any[] = typeof m.content === "string" ? [{ type: "text", text: m.content }] : (m.content as any[]);
     for (const b of blocks) {
