@@ -94,7 +94,25 @@ export const githubEnv = async (signal?: AbortSignal): Promise<NodeJS.ProcessEnv
 // and the token is never part of an address. An outpost that never chose gets none of it.
 export async function githubGitEnv(signal?: AbortSignal): Promise<NodeJS.ProcessEnv> {
   const { env, login } = await asAccount(signal);
-  if (!login) return env;
+  if (login) withGitCredentials(env);
+  return env;
+}
+
+// What a shell in the terminal pane adds to its environment so the gh and git push you type there
+// go as this outpost's account too: its token and the same git credentials as a push. It's your
+// own shell (no agent reaches it, routes/terminal.routes.ts), so it gets only these, not the
+// settings above that quiet gh and git for a process nobody watches. Empty when this outpost
+// never chose (gh's active account, as your other terminals). Throws when the chosen account is
+// signed out, with the words the terminal shows.
+export async function githubShellEnv(): Promise<{ set: NodeJS.ProcessEnv; unset: string[] }> {
+  const login = githubLogin();
+  if (!login) return { set: {}, unset: [] };
+  const set: NodeJS.ProcessEnv = { GH_TOKEN: await tokenFor(login), GIT_CONFIG_COUNT: process.env.GIT_CONFIG_COUNT };
+  withGitCredentials(set);
+  return { set, unset: ["GITHUB_TOKEN"] };
+}
+
+function withGitCredentials(env: NodeJS.ProcessEnv): void {
   const quoted = `'${ghPath().replace(/'/g, `'\\''`)}'`;
   const pairs: [string, string][] = [
     [`credential.https://${HOST}.helper`, ""], // forget the helpers set up elsewhere (yours may answer as another account)
@@ -105,7 +123,6 @@ export async function githubGitEnv(signal?: AbortSignal): Promise<NodeJS.Process
   let n = Number(env.GIT_CONFIG_COUNT) || 0; // after any you set yourself
   for (const [key, value] of pairs) { env[`GIT_CONFIG_KEY_${n}`] = key; env[`GIT_CONFIG_VALUE_${n}`] = value; n++; }
   env.GIT_CONFIG_COUNT = String(n);
-  return env;
 }
 
 // A check on a pull request, as gh or GitHub's API describes it: did it fail, and is it still going?

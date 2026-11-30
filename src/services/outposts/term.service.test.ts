@@ -170,3 +170,20 @@ test("a quick action's new terminal: it starts in the folder named, carries the 
   assert.throws(() => term.openTerminal({ folder: link.name, sub: "../.." }), /isn't a folder that's there/);
   assert.equal(term.listTerminals().length, 0);
 });
+
+test("the shell works as this outpost's GitHub account: its token is set, another one taken out, and a signed-out account says so first", { skip: !works }, async () => {
+  process.env.GITHUB_TOKEN = "someone-else";
+  try {
+    const t = term.openTerminal({ type: "echo gh=[$GH_TOKEN] other=[$GITHUB_TOKEN]\r" }, { set: { GH_TOKEN: "outpost-login" }, unset: ["GITHUB_TOKEN"] });
+    const l = listener();
+    term.streamTerminal(t.id, l.res, () => {});
+    assert.match(await l.until(/gh=\[outpost-login\] other=\[\]/), /gh=\[outpost-login\] other=\[\]/);
+    term.closeTerminal(t.id);
+  } finally { delete process.env.GITHUB_TOKEN; }
+
+  const n = term.openTerminal({}, { notice: "rameden-melt is signed out. This terminal uses gh's active account." });
+  const l = listener();
+  term.streamTerminal(n.id, l.res, () => {});
+  assert.match(await l.until(/signed out/), /rameden-melt is signed out/);
+  term.closeTerminal(n.id);
+});
