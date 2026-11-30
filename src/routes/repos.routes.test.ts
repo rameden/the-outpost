@@ -58,3 +58,27 @@ test("with no linked repositories GitHub isn't asked, and the team list carries 
   const page = openPulls({ fetched: "", login: "", pulls: [] }, { fetched: "x", login: "me", pulls: [readTeamPull(teamNode(), "me", "r")] });
   assert.equal(page.team.pulls[0].says, "your review is requested, checks failing");
 });
+
+test("a pull request's checks are read from its latest commit, which is the only one asked for them", () => {
+  const latest = { nodes: [{ commit: { statusCheckRollup: { contexts: { nodes: [{ __typename: "CheckRun", name: "lint", status: "COMPLETED", conclusion: "FAILURE" }] } } } }] };
+  const p = readPull(node({ commits: { nodes: [{ commit: { committedDate: "2026-11-29T10:00:00Z" } }] }, latest }), "me", "r");
+  assert.deepEqual(p.failing, ["lint"]);
+});
+
+const { reposRoutes } = await import("./repos.routes.ts");
+const { writeJsonAtomic } = await import("../utils/atomic.ts");
+const { PULLS_PATH } = await import("../services/projects/pulls.service.ts");
+const { TEAM_PULLS_PATH } = await import("../services/projects/teampulls.service.ts");
+
+test("the list answers with what was last read, without waiting on GitHub, even when that's old", async () => {
+  const old = "2026-11-01T09:00:00Z";
+  writeJsonAtomic(PULLS_PATH, { fetched: old, login: "me", pulls: [readPull(node(), "me", "r")] });
+  writeJsonAtomic(TEAM_PULLS_PATH, { fetched: old, login: "me", pulls: [] });
+  const route = reposRoutes.find((r) => r.method === "GET" && r.path === "/api/pulls")!;
+  let sent = "";
+  const res = { writeHead() { return res; }, end(b: string) { sent = b; } };
+  await route.handler!({ req: {} as any, res: res as any, url: new URL("http://x/api/pulls"), body: undefined });
+  const read = JSON.parse(sent);
+  assert.equal(read.fetched, old);
+  assert.equal(read.pulls[0].number, 7);
+});

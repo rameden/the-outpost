@@ -1,7 +1,9 @@
 // Your open pull requests in the linked repositories, then your teammates' open ones there, read
-// from GitHub (as you, with the GitHub CLI). The camp asks GitHub every ten minutes while it watches pull requests, and again when this
-// list opens on something a few minutes old; Refresh asks now. Each one says where it stands and
-// opens on GitHub, or in the conversation that worked on it.
+// from GitHub (as you, with the GitHub CLI). The camp asks GitHub every ten minutes while it watches
+// pull requests, and again, behind its answer, when this list opens on something a few minutes old;
+// Refresh asks now. The last list read is kept while the page is open, so coming back to the tab
+// shows it at once. Each one says where it stands and opens on GitHub, or in the conversation that
+// worked on it.
 
 import { useCallback, useEffect, useState } from "react";
 import { api, errorText } from "../services/api.service.ts";
@@ -16,17 +18,26 @@ type TeamPull = OpenPulls["team"]["pulls"][number];
 const tone = (p: Pull) => (p.waiting || p.failing ? "bad" : p.ready ? "done" : p.draft ? "" : "live");
 const teamTone = (p: TeamPull) => (p.askedOfYou ? "live" : p.checks === "failing" || p.conflicts ? "bad" : p.review === "approved" ? "done" : "");
 
+// The last list read, kept across visits to the tab.
+let kept: OpenPulls | null = null;
+export const forgetPulls = () => { kept = null; }; // for tests
+const LOOK_AGAIN_MS = 5 * 60_000; // while the tab is open
+
 export function PullRequests({ store, setView }: { store: FeedStore; setView: (v: View) => void }) {
-  const [read, setRead] = useState<OpenPulls | null>(null);
+  const [read, setRead] = useState<OpenPulls | null>(kept);
   const [note, setNote] = useState("");
   const [checking, setChecking] = useState(false);
   const load = useCallback((now = false) => {
     if (now) setChecking(true);
     return (now ? api<OpenPulls>("/api/pulls/check", {}, { timeoutMs: 120_000 }) : api<OpenPulls>("/api/pulls"))
-      .then((r) => { setRead(r); setNote(""); }, (e) => setNote(errorText(e)))
+      .then((r) => { kept = r; setRead(r); setNote(""); }, (e) => setNote(errorText(e)))
       .finally(() => setChecking(false));
   }, []);
-  useEffect(() => { void load(); }, [load]);
+  useEffect(() => {
+    void load();
+    const t = setInterval(() => void load(), LOOK_AGAIN_MS);
+    return () => clearInterval(t);
+  }, [load]);
   // The camp read them again by itself (the ten-minute poll, or another page asked).
   useEffect(() => store.onEvent((e) => { if (e.type === "changed" && e.what === "prs") void load(); }), [store, load]);
 
