@@ -6,6 +6,7 @@ import { Opener, expectTabWraps } from "../components/modal.fixtures.tsx";
 import { createFeedStore, type FeedStore } from "../feed/store.ts";
 import type { CampEvent, CampState } from "../types/camp.ts";
 import { layoutOf, STEP_H, STEP_W, waitsOf } from "./layout.ts";
+import { runsOf, trailsOf } from "./Ground.tsx";
 import { Trail } from "./Trail.tsx";
 
 vi.mock("../services/api.service.ts", async (real) => ({ ...(await real<typeof import("../services/api.service.ts")>()), api: vi.fn() }));
@@ -88,9 +89,9 @@ const stands = (c: HTMLElement) => [...c.querySelectorAll<HTMLElement>(".trail-s
 const edge = (c: HTMLElement, id: string) => c.querySelector(`[data-line="${id}"]`)!;
 
 describe("the trail map", () => {
-  test("with no plan it says so, and Esc leaves", () => {
-    const { container, onClose } = mount([begin()]);
-    expect(screen.getByText("No plan yet")).toBeTruthy();
+  test("with nothing asked it says so, and Esc leaves", () => {
+    const { container, onClose } = mount([]);
+    expect(screen.getByText("Nothing asked yet today")).toBeTruthy();
     expect(container.querySelector(".trail-step")).toBeNull();
     expect(screen.queryByLabelText("Which plan")).toBeNull();
     const map = screen.getByRole("dialog", { name: /Trail map/ });
@@ -146,12 +147,12 @@ describe("the trail map", () => {
 
   test("a plan that arrives while it's open appears, and a crew chip goes to its quest", () => {
     const { container, store, onOpenQuest } = mount([begin()]);
-    expect(screen.getByText("No plan yet")).toBeTruthy();
+    expect(stands(container)).toEqual(["1 todo"]); // (until it has a plan, the ask is a step of its own)
     const plan = planned([{ n: 1, text: "Scout reads" }, { n: 2, text: "Scribe writes" }]);
     const sent = ev({ type: "dispatch", ...scout, questId: "q1", expeditionId: "A", brief: "Read", step: 1 });
     send(store, plan, sent);
-    expect(screen.queryByText("No plan yet")).toBeNull();
     expect(stands(container)).toEqual(["1 out", "2 todo"]);
+    expect(step(container, 2).textContent).toContain("Scribe writes");
     fireEvent.click(screen.getByRole("button", { name: "Scout, out now: go to this quest" }));
     expect(onOpenQuest).toHaveBeenCalledWith({ expId: "A", node: `q${sent.seq}` });
   });
@@ -167,6 +168,40 @@ describe("the trail map", () => {
     send(store, ev({ type: "dispatch", ...smith, questId: "q2", expeditionId: "A", brief: "Backend", step: 1 }));
     expect(loose.querySelectorAll(".trail-chip")).toHaveLength(1);
     expect(stands(container)[0]).toBe("1 out");
+  });
+
+  test("asks with no plan are one trail per conversation, an ask a step, each chip going to its own run's quest", () => {
+    const ask = (id: string, thread: string, task: string) => ev({ type: "expedition_start", id, task, source: "user", thread });
+    const sent = (q: string, exp: string) => ev({ type: "dispatch", ...smith, questId: q, expeditionId: exp, brief: "Do it" });
+    const back = (q: string, exp: string) => ev({ type: "return", ...smith, status: "done", questId: q, expeditionId: exp });
+    const end = (id: string) => ev({ type: "expedition_end", id, status: "done", text: "Done." });
+    const a = ask("A", "t1", "Fix the conflicts"), s1 = sent("q1", "A"); // (made in order: the feed keeps events in the order they're numbered)
+    const { container, store, onOpenQuest } = mount([
+      a, s1, back("q1", "A"), end("A"),
+      ask("B", "t2", "Work on MP-823"), // another conversation, in between
+      ask("C", "t1", "Push the changes"), sent("q3", "C"),
+    ]);
+    // Two trails, not three, each named by its first ask. The one asked of last is the newest, and is shown.
+    expect([...(screen.getByLabelText("Which plan") as HTMLSelectElement).options].map((o) => o.textContent!.replace(/^.*· /, ""))).toEqual(["Fix the conflicts (newest)", "Work on MP-823"]);
+    expect(stands(container)).toEqual(["1 done", "2 out"]);
+    expect(step(container, 2).textContent).toContain("Push the changes");
+    expect(step(container, 2).getAttribute("aria-label")).toBe("Step 2, out: Push the changes. Waits for step 1.");
+    expect(edge(container, "1-2")).toBeTruthy();
+    // The first ask's chip goes to its own run, not the trail's.
+    fireEvent.click(step(container, 1).querySelector("button.trail-chip")!);
+    expect(onOpenQuest).toHaveBeenCalledWith({ expId: "A", node: `q${s1.seq}` });
+    // A plan in the conversation ends its trail of asks: the ask after it starts the next.
+    send(store, end("C"), ask("D", "t1", "Plan the next part"), planned(diamond, "D"), ask("E", "t1", "And then this"));
+    expect([...(screen.getByLabelText("Which plan") as HTMLSelectElement).options].map((o) => o.value)).toEqual(["E", "D", "A", "B"]);
+    // An ask the Quartermaster answered itself is its own step, done when the run is.
+    expect(trailsOf(runsOf(store.getState().items)).find((t) => t.expId === "B")!.plan.steps[0].quests).toEqual([]);
+  });
+
+  test("a scheduled job's runs are one trail; a run in no conversation and no job is a trail by itself", () => {
+    const job = (id: string) => ev({ type: "expedition_start", id, task: `Nightly ${id}`, source: "job", job: "nightly" });
+    const store = createFeedStore();
+    for (const e of [job("J1"), begin("X", "Loose"), job("J2"), begin("W", "Loose too")]) store.apply(e);
+    expect(trailsOf(runsOf(store.getState().items)).map((t) => [t.expId, t.runs])).toEqual([["X", ["X"]], ["J1", ["J1", "J2"]], ["W", ["W"]]]);
   });
 
   test("a crew member's colour hangs on who they are, not on what they're called", () => {
@@ -241,7 +276,7 @@ describe("the trail map", () => {
     // Each branch leaves the line at the steps that wait for nothing.
     // Each plan is a bough off the trunk: one line to each first step, from one knot.
     expect(branches().map((b) => [b.querySelectorAll(".trail-bough").length, b.querySelectorAll(".trail-knot").length])).toEqual([[1, 1], [1, 1]]);
-    expect(container.querySelector(".trail-ask b")!.textContent).toBe("All 2 plans, newest first");
+    expect(container.querySelector(".trail-ask b")!.textContent).toBe("All 2 trails, newest first");
     expect(container.querySelector(".trail-ask .trail-count")!.textContent).toBe("0 of 5 steps done · 1 out");
     expect(screen.queryByLabelText("Which plan")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Scout, out now: go to this quest" }));
@@ -334,7 +369,7 @@ describe("the whole map as rings", () => {
     // Rings unless you've chosen the tree.
     expect(screen.getByRole("button", { name: "Rings" }).getAttribute("aria-pressed")).toBe("true");
     expect(container.querySelector(".trail-all")).toBeNull();
-    expect(container.querySelector(".trail-ask b")!.textContent).toBe("All 2 plans, a ring each: the first asked innermost");
+    expect(container.querySelector(".trail-ask b")!.textContent).toBe("All 2 trails, a ring each: the first asked innermost");
     expect(container.querySelector(".trail-ask .trail-count")!.textContent).toBe("0 of 5 steps done · 1 out");
     // The rings, from the middle out; and each by name down the side, newest first.
     const orbits = [...container.querySelectorAll<SVGGElement>(".trail-ring")];
@@ -578,8 +613,9 @@ describe("the whole map as rings", () => {
 
   test("wound back in a replay, a plan that goes stays drawn while it fades: a ring, and a bough of the tree", async () => {
     vi.stubGlobal("matchMedia", (q: string) => ({ matches: false, media: q })); // (someone who hasn't asked for less motion)
-    const day = [inThread("Y", "Y", "Yesterday's first"), planned([{ n: 1, text: "Scout reads" }, { n: 2, text: "Scribe writes" }], "Y"),
-      begin("Z", "Yesterday's second"), inThread("Y2", "Y", "More of the first"), planned([{ n: 1, text: "x" }], "Y2")];
+    // (The day opens before anything is asked: a run with no plan yet is already a trail.)
+    const day = [ev({ type: "notice", text: "The camp is up." }), inThread("Y", "Y", "Yesterday's first"), planned([{ n: 1, text: "Scout reads" }, { n: 2, text: "Scribe writes" }], "Y"),
+      inThread("Y2", "Y", "More of the first"), planned([{ n: 1, text: "x" }], "Y2")];
     vi.mocked(api).mockResolvedValue({ events: day });
     seq = 100;
     const { container } = mount(two());
@@ -601,11 +637,11 @@ describe("the whole map as rings", () => {
     expect(container.querySelector(".trail-link")!.classList.contains("leaving")).toBe(true);
     expect([...container.querySelectorAll<HTMLElement>(".trail-run")].map((li) => [li.dataset.exp, li.classList.contains("leaving"), li.hasAttribute("inert")])).toEqual([["Y2", true, true], ["Y", true, true]]);
     expect([...container.querySelectorAll<HTMLElement>(".trail-ring-run")].every((li) => li.classList.contains("leaving") && li.hasAttribute("inert"))).toBe(true);
-    expect(container.querySelector(".trail-ask b")!.textContent).toBe("No plan at this point in the day");
+    expect(container.querySelector(".trail-ask b")!.textContent).toBe("Nothing asked at this point in the day");
     // Then they're gone, and the map says there's nothing yet.
     act(() => { vi.advanceTimersByTime(300); });
     expect(rings()).toEqual([]);
-    expect(screen.getByText("No plan yet at this point in the day")).toBeTruthy();
+    expect(screen.getByText("Nothing asked yet at this point in the day")).toBeTruthy();
 
     // Forward again, then back while it's drawn as a tree.
     seek(line.max);
@@ -641,7 +677,7 @@ describe("the whole map as rings", () => {
     expect(rings()).toEqual(["A leaving", "B leaving", "C leaving"]);
     act(() => { vi.advanceTimersByTime(300); });
     expect(rings()).toEqual([]);
-    expect(screen.getByText("No plan yet")).toBeTruthy();
+    expect(screen.getByText("Nothing asked yet today")).toBeTruthy();
     vi.unstubAllGlobals();
   });
 

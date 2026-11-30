@@ -92,7 +92,7 @@ test("the trail map and the constellation are in the Views menu too: it or /trai
 
   act(() => say({ do: "command", name: "trail" })); // what typing /trail does, and a plan card's "Full screen"
   const trail = await screen.findByRole("dialog", { name: /^Trail map/ });
-  expect(within(trail).getByText("No plan yet")).toBeTruthy();
+  expect(within(trail).getByText("Nothing asked yet today")).toBeTruthy();
   fireEvent.keyDown(trail, { key: "Escape" });
   expect(screen.queryByRole("dialog", { name: /^Trail map/ })).toBeNull();
 

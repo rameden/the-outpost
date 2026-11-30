@@ -36,13 +36,16 @@ export type AskNode = { kind: "ask"; id: string; askId: string; askKind: AskKind
   like?: string }; // like: on a shell command, the pattern "Always allow commands like this" offers
 // The plan you approved, as a list that fills in: each numbered step, and the quests carrying it out.
 // ended: how the run finished, once it has (a step still out then was cut short).
-export type PlanQuest = { node: string; who: string; emoji: string; status: string | null };
+// exp: the run the quest is in, where that isn't the plan's own (a conversation's trail on the trail map, trail/Ground.tsx).
+export type PlanQuest = { node: string; who: string; emoji: string; status: string | null; exp?: string };
 // after: the steps this one waits for, when the plan said so (the trail map, trail/Trail.tsx, draws them as its edges).
-export type PlanStep = { n: number; text: string; after?: number[]; quests: PlanQuest[] };
+// ended: how this step's own run finished, where a step is a run of its own (a conversation's trail), not one plan's step.
+export type PlanStep = { n: number; text: string; after?: number[]; quests: PlanQuest[]; ended?: string };
 export type PlanNode = { kind: "plan"; id: string; steps: PlanStep[]; ended?: string };
 export type StepState = "todo" | "out" | "done" | "failed" | "stopped";
 // How a step stands. With no quest of its own it's the Quartermaster's to do: done when the run finishes well.
-export function stepState(step: PlanStep, ended?: string): StepState {
+export function stepState(step: PlanStep, planEnded?: string): StepState {
+  const ended = step.ended ?? planEnded;
   if (!step.quests.length) return ended === "done" ? "done" : ended ? "stopped" : "todo";
   if (step.quests.some((q) => q.status === null)) return ended ? "stopped" : "out";
   return step.quests.every((q) => q.status === "done") ? "done" : "failed";

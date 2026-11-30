@@ -11,22 +11,54 @@ import { layoutOf, PAD, STEP_H, STEP_W } from "./layout.ts";
 
 // A plan in the feed: the run it belongs to (and the conversation that run is in, if any), and the
 // quests of that run that are on none of its steps.
-export type Trailhead = { expId: string; thread?: string; task: string; time: string; running: boolean; plan: PlanNode; loose: PlanQuest[] };
+// runs: it's a conversation's trail, not a plan (see trailsOf): the runs it gathers, oldest first.
+export type Trailhead = { expId: string; thread?: string; task: string; time: string; running: boolean; plan: PlanNode; loose: PlanQuest[]; runs?: string[] };
 // The quests of a run that are on none of its plan's steps.
 export function looseOf(nodes: FeedNode[], plan: PlanNode): PlanQuest[] {
   const onStep = new Set(plan.steps.flatMap((st) => st.quests.map((q) => q.node)));
   return nodes.flatMap((n) => (n.kind === "quest" && !onStep.has(n.id) ? [{ node: n.id, who: n.who, emoji: n.emoji, status: n.status }] : []));
 }
-export function plansOf(items: FeedNode[]): Trailhead[] {
+// Every run in the feed, oldest first. One with a plan is that plan. One without (most asks: the
+// Quartermaster sends one of the crew, or answers itself) is a trail of one step: what was asked,
+// with every quest it sent on it. trailsOf then joins those into their conversation's trail.
+export function runsOf(items: FeedNode[]): Trailhead[] {
   const out: Trailhead[] = [];
   for (const x of items) {
     if (x.kind !== "exp") continue;
+    const at = { expId: x.expId, thread: x.thread ?? (x.job ? `job:${x.job}` : undefined), task: x.task, time: x.time, running: x.end === null };
     const plan = x.nodes.findLast((n): n is PlanNode => n.kind === "plan");
-    if (!plan) continue;
-    out.push({ expId: x.expId, thread: x.thread, task: x.task, time: x.time, running: x.end === null, plan, loose: looseOf(x.nodes, plan) });
+    if (plan) { out.push({ ...at, plan, loose: looseOf(x.nodes, plan) }); continue; }
+    const quests = x.nodes.flatMap((n): PlanQuest[] => (n.kind === "quest" ? [{ node: n.id, who: n.who, emoji: n.emoji, status: n.status, exp: x.expId }] : []));
+    const step = { n: 1, text: x.task, quests, ...(x.end ? { ended: x.end.status } : {}) };
+    out.push({ ...at, plan: { kind: "plan", id: `a${x.expId}`, steps: [step], ...(x.end ? { ended: x.end.status } : {}) }, loose: [], runs: [x.expId] });
   }
   return out;
 }
+
+// The runs drawn on the map, oldest first. A plan is a trail of its own. The asks without one are
+// joined into their conversation's trail, a step each, each waiting for the one before, so a
+// conversation of small asks is one trail on the map, not one each; the trail moves up to where its
+// newest ask is, so the newest trail is the one asked of last. A plan in the conversation ends its
+// trail: the asks after it start the next. A scheduled job's runs are a trail of the job's own; a
+// run in no conversation and no job is a trail by itself.
+export function trailsOf(runs: Trailhead[]): Trailhead[] {
+  const out: Trailhead[] = [], open = new Map<string, Trailhead>(); // each conversation's trail that's still gathering asks
+  for (const run of runs) {
+    const key = run.thread, was = key === undefined ? undefined : open.get(key);
+    if (!run.runs) { if (key !== undefined) open.delete(key); out.push(run); continue; }
+    if (!was) { if (key !== undefined) open.set(key, run); out.push(run); continue; }
+    const n = was.plan.steps.length + 1;
+    const trail: Trailhead = {
+      ...was, running: was.running || run.running, runs: [...was.runs!, run.expId],
+      plan: { ...was.plan, steps: [...was.plan.steps, { ...run.plan.steps[0], n, after: [n - 1] }], ended: run.plan.ended },
+    };
+    out.splice(out.indexOf(was), 1);
+    out.push(trail);
+    open.set(key!, trail);
+  }
+  return out;
+}
+export const plansOf = (items: FeedNode[]) => trailsOf(runsOf(items));
 
 export const QUEST_SAYS: Record<StepState, string> = { todo: "not started", out: "out now", done: "back, done", failed: "didn't finish", stopped: "cut short" };
 export const questState = (q: PlanQuest, ended?: string): StepState => (q.status === null ? (ended ? "stopped" : "out") : q.status === "done" ? "done" : "failed");
@@ -51,13 +83,13 @@ const girth = (col: number) => Math.max(2, 4.5 - col * 0.75); // a line's width,
 // each going to its own block in the conversation. crewId: who they are whatever they're called
 // (a colour, or anything else about a role, hangs on the id, not on the name shown).
 export function Chip({ q, ended, expId, crewId, onOpen }: { q: PlanQuest; ended?: string; expId: string; crewId: CrewId; onOpen?: Open }) {
-  const state = questState(q, ended), id = crewId(q.who);
+  const state = questState(q, ended), id = crewId(q.who), exp = q.exp ?? expId;
   const cls = cx("trail-chip", cClass(id) || cClass(q.who), `q-${state}`);
   const inner = <><span aria-hidden="true">{q.emoji}</span><b>{q.who}</b><i aria-hidden="true">{STEP_MARK[state]}</i></>;
   if (!onOpen) return <span className={cls} data-who={id} title={`${q.who}: ${QUEST_SAYS[state]}`}>{inner}<span className="sr-only">, {QUEST_SAYS[state]}</span></span>;
   return (
     <button type="button" className={cls} data-who={id} title={`${q.who}: ${QUEST_SAYS[state]}. Go to this ${w("quest")}`} aria-label={`${q.who}, ${QUEST_SAYS[state]}: go to this ${w("quest")}`}
-      onClick={() => onOpen(expId, q.node)}>{inner}</button>
+      onClick={() => onOpen(exp, q.node)}>{inner}</button>
   );
 }
 
@@ -117,7 +149,7 @@ export const TrailGround = memo(function TrailGround({ plan, expId, crewId, onOp
               <p className="trail-text" title={step.text}>{step.text}</p>
               <div className="trail-crew">
                 {step.quests.length
-                  ? step.quests.map((q) => <Chip key={q.node} q={q} ended={plan.ended} expId={expId} crewId={crewId} onOpen={onOpen} />)
+                  ? step.quests.map((q) => <Chip key={q.node} q={q} ended={step.ended ?? plan.ended} expId={expId} crewId={crewId} onOpen={onOpen} />)
                   : <span className="trail-nobody">{state === "todo" ? "Nobody sent yet" : `The ${leadName()}'s own`}</span>}
               </div>
             </li>
