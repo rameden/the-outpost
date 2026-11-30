@@ -6,6 +6,8 @@
 // code makes a thumbnail (k=1) and an 8K file (k=6, 7680×4320).
 // &d=<n> widens the space the art is drawn in (1280·d × 720·d) without enlarging the art, so a big
 // screen gets finer art and more of the pattern; the scenes that read W and H follow it.
+// &w=<px>&h=<px> draws for a screen of another shape (3440×1440): the art keeps the size d gives it
+// against the screen's height, and the scene fills the extra width. Open it at that window size, k left out.
 //   ?scene=<name>&k=<n>&d=<n>   one scene        ?scene=sheet   all of them, numbered, for choosing
 const Q=new URLSearchParams(location.search),K=+Q.get('k')||1,D=+Q.get('d')||1,TAU=Math.PI*2,PI=Math.PI;
 let g,SC=1,seed=1,W=1280,H=720;
@@ -140,20 +142,20 @@ const SCENES={
       case 5:circ(cn[0],cn[1],s*.72,fg);circ(2*mx-cn[0],2*my-cn[1],s*.72,fg);break;
       case 6:g.fillStyle=fg;for(const[i,j]of[[.27,.27],[.73,.27],[.27,.73],[.73,.73]])circ(x+w*i,y+h*j,s*.13,fg);break;
       case 7:circ(mx,y+h,s*.5,fg);circ(mx,y+h,s*.28,f2);break}g.restore()};
-  const T=160,cols=Math.round(W/T),rows=Math.floor(H/T),rem=H-rows*T,occ=new Set(),four=(i,j)=>[[i,j],[i+1,j],[i,j+1],[i+1,j+1]].map(p=>p.join());
+  const T=160,cols=Math.ceil(W/T),rows=Math.floor(H/T),rem=H-rows*T,occ=new Set(),four=(i,j)=>[[i,j],[i+1,j],[i,j+1],[i+1,j+1]].map(p=>p.join());
   const mi=Math.round(cols*.625),mj=Math.floor((rows-2)/2);four(mi,mj).forEach(k=>occ.add(k));
   const big=cols>8?Math.round(cols*rows/18):0;for(let b=0,t=0;b<big&&t<400;t++){const i=(rnd()*(cols-1))|0,j=(rnd()*(rows-1))|0,ks=four(i,j);if(ks.some(k=>occ.has(k)))continue;ks.forEach(k=>occ.add(k));tile(i*T,j*T,2*T,2*T,(rnd()*7)|0);b++}
   for(let j=0;j<rows;j++)for(let i=0;i<cols;i++)if(!occ.has(i+','+j))tile(i*T,j*T,T,T,(rnd()*7)|0);
   if(rem>0)for(let i=0;i<cols;i++)tile(i*T,rows*T,T,rem,[7,4,7,1][(rnd()*4)|0]);
   g.fillStyle='#16213f';g.fillRect(mi*T,mj*T,2*T,2*T);mark((mi+1)*T,(mj+1)*T,236,'#efe7da','#d9982b')},
-'neo-sunrise'(){fill('#0f1a36');const d=W/1280,cx=W*.344,hy=H*.658,bw=d>1?40:60,n=Math.round(420*d/bw),R=n*bw,cols=['#3d5f9e','#6a55c9','#9b4ea3','#b4572a','#d9782b','#f0a640','#F3EDE0'];
+'neo-sunrise'(){fill('#0f1a36');const d=H/720,cx=W*.344,hy=H*.658,bw=d>1?40:60,n=Math.round(420*d/bw),R=n*bw,cols=['#3d5f9e','#6a55c9','#9b4ea3','#b4572a','#d9782b','#f0a640','#F3EDE0'];
   g.fillStyle='#0a1228';g.fillRect(0,hy,W,H-hy);
   for(let i=0;i<n;i++){const r=R-i*bw,c=ramp(cols,i/(n-1));g.beginPath();g.arc(cx,hy,r,PI,0);g.closePath();g.fillStyle=c;g.fill();
     g.beginPath();g.arc(cx,hy,r-bw*.2,0,PI);g.strokeStyle=c;g.lineWidth=2.2;g.stroke()}
   g.beginPath();g.arc(cx,hy,R+100,PI,-.8-13/(R+100)-.035);g.strokeStyle=rgba(CREAM,.55);g.lineWidth=2;g.stroke();g.beginPath();g.arc(cx,hy,R+100,-.8+13/(R+100)+.035,0);g.stroke();
   circ(cx+(R+100)*Math.cos(-.8),hy+(R+100)*Math.sin(-.8),13,AMBER);
   line([[0,hy],[W,hy]],CREAM,2);
-  seed=12;for(let i=0;i<60*d*d;i++){const x=rr(0,W),y=rr(20,hy-30);if(Math.hypot(x-cx,y-hy)>R+140)circ(x,y,rr(1,2.6),rgba(CREAM,rr(.4,.9)))}},
+  seed=12;for(let i=0;i<60*W*H/921600;i++){const x=rr(0,W),y=rr(20,hy-30);if(Math.hypot(x-cx,y-hy)>R+140)circ(x,y,rr(1,2.6),rgba(CREAM,rr(.4,.9)))}},
 // ================= cyberpunk =================
 'cyber-grid'(){const hy=430;fill('#07021a');g.fillStyle=grad(0,0,0,hy,'#06021a','#1a0638','#4a0f5c','#c42a86');g.fillRect(0,0,W,hy);stars(320,7,300);
   const cx=640,cy=318,R=186;g.save();g.beginPath();g.arc(cx,cy,R,0,TAU);g.clip();g.fillStyle=grad(0,cy-R,0,cy+R,'#ffe27a','#ff9a3d','#ff2e88','#b0189a');
@@ -183,8 +185,8 @@ const SCENES={
   g.save();seed=3;for(let i=0;i<7;i++){const x=rr(60,1220),y=rr(500,640),c=NEON[i%3];sh(c,16);g.fillStyle=c;g.fillRect(x,y,4,rr(30,70))}g.restore();
   seed=8;g.lineCap='round';for(let i=0;i<520;i++){const x=rr(-40,W),y=rr(-20,H),l=rr(10,34);line([[x,y],[x+l*.22,y+l]],`rgba(190,225,255,${rr(.05,.2)})`,.8)}
   g.fillStyle=grad(0,600,0,H,'rgba(255,46,136,0)','rgba(255,46,136,.28)');g.fillRect(0,600,W,120)},
-'cyber-hud'(){fill('#04060c');const d=W/1280,cx=W*.67,cy=H/2,cy2='rgba(41,230,255,';for(let y=16;y<H;y+=32)for(let x=16;x<W;x+=32)circ(x,y,.9,cy2+'.16)');
-  seed=31;for(let i=0;i<46*d*d;i++){const x=Math.round(rr(0,W)/32)*32+16,y=Math.round(rr(0,H)/32)*32+16,l1=((rnd()*6)|0)*32+64,dg=((rnd()*4)|0)*32+32,sx=rnd()<.5?1:-1,sy=rnd()<.5?1:-1,l2=((rnd()*5)|0)*32,ex=x+sx*(l1+dg+l2),ey=y+sy*dg;
+'cyber-hud'(){fill('#04060c');const d=H/720,cx=W*.67,cy=H/2,cy2='rgba(41,230,255,';for(let y=16;y<H;y+=32)for(let x=16;x<W;x+=32)circ(x,y,.9,cy2+'.16)');
+  seed=31;for(let i=0;i<46*W*H/921600;i++){const x=Math.round(rr(0,W)/32)*32+16,y=Math.round(rr(0,H)/32)*32+16,l1=((rnd()*6)|0)*32+64,dg=((rnd()*4)|0)*32+32,sx=rnd()<.5?1:-1,sy=rnd()<.5?1:-1,l2=((rnd()*5)|0)*32,ex=x+sx*(l1+dg+l2),ey=y+sy*dg;
     if(Math.hypot(x-cx,y-cy)<340||Math.hypot(ex-cx,ey-cy)<340||Math.hypot(x+sx*l1-cx,y-cy)<340)continue;line([[x,y],[x+sx*l1,y],[x+sx*(l1+dg),ey],[ex,ey]],cy2+'.14)',1.2);circ(x,y,3.2,'#04060c',cy2+'.3)',1.2);g.fillStyle=cy2+'.3)';g.fillRect(ex-2.5,ey-2.5,5,5)}
   glow(cx,cy,460,'#19d3ff',.12);glow(cx,cy,300,'#ff2e88',.1);
   g.save();g.strokeStyle=cy2+'.6)';for(let i=0;i<120;i++){const a=i/120*TAU,r0=206,r1=i%5?212:220;g.lineWidth=i%5?1:1.8;g.beginPath();g.moveTo(cx+r0*Math.cos(a),cy+r0*Math.sin(a));g.lineTo(cx+r1*Math.cos(a),cy+r1*Math.sin(a));g.stroke()}
@@ -308,18 +310,18 @@ Object.assign(SCENES,{
     g.closePath();g.fillStyle=C[(i*7+((i/5)|0))%C.length];g.fill()}
   circ(cx,cy,150,'#101b3a');circ(cx,cy,150,null,'#efe7da',3);mark(cx,cy,230)},
 'wild-flow'(){fill('#0b0a12');const cx=W*.66,cy=H*.48,f=field(33),f2=field(71),C=['#19e6ff','#6a55c9','#ff2e88','#f0a640','#ffd166','#efe7da'];glow(cx,cy,800,'#6a55c9',.16);
-  seed=3;g.lineCap='round';g.lineJoin='round';const n=2200*(W/1280)**2;
+  seed=3;g.lineCap='round';g.lineJoin='round';const n=2200*W*H/921600;
   for(let i=0;i<n;i++){let x=rr(-60,W+60),y=rr(-60,H+60);const c=ramp(C,(f2(x*.6,y*.6)+2.6)/5.2+rr(-.06,.06)),steps=rr(40,150)|0,lw=Math.pow(rnd(),2)*4.5+.8,al=rr(.55,1);
     if(Math.hypot(x-cx,y-cy)<200)continue;g.beginPath();g.moveTo(x,y);
     for(let k=0;k<steps;k++){const a=f(x,y)*1.25,dx=x-cx,dy=y-cy,dd=Math.hypot(dx,dy),t=Math.exp(-dd/420),vx=Math.cos(a)*(1-t)-dy/dd*t,vy=Math.sin(a)*(1-t)+dx/dd*t,l=Math.hypot(vx,vy)||1;x+=vx/l*4;y+=vy/l*4;if(Math.hypot(x-cx,y-cy)<190)break;g.lineTo(x,y)}
     g.globalAlpha=al;g.strokeStyle=c;g.lineWidth=lw;g.stroke()}
   g.globalAlpha=1;circ(cx,cy,160,'#0b0a12');mark(cx,cy,240)},
 });
-function render(name,k,d=1){W=1280*d;H=720*d;const sc=k/d,cv=document.createElement('canvas');cv.width=1280*k;cv.height=720*k;const pg=g,ps=SC;g=cv.getContext('2d');SC=sc;g.scale(sc,sc);SCENES[name]();g=pg;SC=ps;W=1280;H=720;return cv}
+function render(name,k,d=1,w=0,h=0){H=720*d;const sc=w?h/H:k/d,cv=document.createElement('canvas');W=w?w/sc:1280*d;cv.width=w||1280*k;cv.height=w?h:720*k;const pg=g,ps=SC;g=cv.getContext('2d');SC=sc;g.scale(sc,sc);SCENES[name]();g=pg;SC=ps;W=1280;H=720;return cv}
 const names=Object.keys(SCENES),scene=Q.get('scene')||'sheet';
 if(scene=='sheet'){const cw=640,ch=360,gap=24,lab=40,cols=3,rows=Math.ceil(names.length/cols),cv=document.createElement('canvas');cv.width=gap+cols*(cw+gap);cv.height=gap+rows*(ch+lab+gap)-gap+gap;
   const s=cv.getContext('2d');s.fillStyle='#0c0b0a';s.fillRect(0,0,cv.width,cv.height);s.font='600 17px ui-sans-serif,system-ui';s.textBaseline='middle';
   names.forEach((n,i)=>{const x=gap+(i%cols)*(cw+gap),y=gap+Math.floor(i/cols)*(ch+lab+gap);s.imageSmoothingQuality='high';s.drawImage(render(n,1),x,y,cw,ch);s.fillStyle='#f0a640';s.fillText(String(i+1).padStart(2,'0'),x,y+ch+lab/2);s.fillStyle='#efe7da';s.fillText(n,x+32,y+ch+lab/2)});
   document.body.append(cv);document.title=cv.width+'x'+cv.height}
-else{const cv=render(scene,K,D);cv.style.width='1280px';cv.style.height='720px';document.body.append(cv)}
+else{const pw=+Q.get('w')||0,ph=+Q.get('h')||0,cv=render(scene,K,D,pw,ph);cv.style.width=(pw||1280)+'px';cv.style.height=(pw?ph:720)+'px';document.body.append(cv)}
 </script></body></html>

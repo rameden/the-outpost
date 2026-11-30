@@ -62,3 +62,13 @@ pattern; the ten above follow it, the other eight are drawn for `d=1` only. To r
   --force-device-scale-factor=6 --window-size=1280,720 --virtual-time-budget=180000 \
   --screenshot="$PWD/desktop/8k/outpost-neo-split-8k.png" "file://$PWD/desktop.html?scene=neo-split&k=6&d=2"
 ```
+
+The same ten for an ultrawide screen are in `desktop/3440x1440/` as `outpost-<scene>-3440x1440.png`. They are drawn for
+that shape, not cropped: `&w=3440&h=1440` in place of `k` keeps the art the size `d` gives it against the screen's height
+and lets the scene fill the extra width. The window is the screen's size and the scale factor is 1:
+
+```bash
+"/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" --headless=new --disable-gpu --hide-scrollbars \
+  --force-device-scale-factor=1 --window-size=3440,1440 --virtual-time-budget=180000 \
+  --screenshot="$PWD/desktop/3440x1440/outpost-neo-split-3440x1440.png" "file://$PWD/desktop.html?scene=neo-split&w=3440&h=1440&d=2"
+```
