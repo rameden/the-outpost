@@ -27,6 +27,7 @@ import { MoveOutpost } from "./MoveOutpost.tsx";
 
 import { w } from "../utils/words.ts";
 const GENERAL = "general";
+const CHAT_DRAG = "application/x-outpost-conversation"; // a conversation being dragged, kept apart from a project's "text/plain"
 const SHOWN = 5; // conversations listed under a project before "View all"
 
 // A conversation's address (address.ts), for anyone who can already sign in to this outpost:
@@ -138,6 +139,14 @@ export const History = memo(function History({ S, store, view, setView, patch, o
     patch((s) => ({ ...s, history: { ...s.history, projects: next } })); // show it at once; the camp's answer follows
     void change({ action: "project.order", ids: next.map((p) => p.id) });
   }
+  // A conversation can be dragged onto another project to move it there, as "Move to" in its ⋯ menu does.
+  const [carrying, setCarrying] = useState<Conversation | null>(null);
+  const [dropInto, setDropInto] = useState<string | null>(null);
+  function moveChat(c: Conversation, to: string) {
+    if (c.project === to) return;
+    patch((s) => ({ ...s, history: { ...s.history, conversations: s.history.conversations.map((x) => (x.id === c.id ? { ...x, project: to } : x)) } })); // at once; the camp's answer follows
+    void change({ action: "conversation.move", id: c.id, project: to });
+  }
   const neighbour = (p: Project, step: -1 | 1) => {
     const same = projects.filter((x) => tier(x) === tier(p));
     return same[same.indexOf(p) + step];
@@ -183,7 +192,10 @@ export const History = memo(function History({ S, store, view, setView, patch, o
   const row = (c: Conversation, grouped = false) => {
     const a = activity[c.id];
     return (
-      <li key={c.id} className={cx("hist-row", selected === c.id && "selected")}>
+      <li key={c.id} className={cx("hist-row", selected === c.id && "selected", carrying?.id === c.id && "dragging")}
+        draggable={renaming?.id !== c.id}
+        onDragStart={(ev) => { ev.stopPropagation(); ev.dataTransfer.effectAllowed = "move"; ev.dataTransfer.setData(CHAT_DRAG, c.id); setCarrying(c); }}
+        onDragEnd={() => { setCarrying(null); setDropInto(null); }}>
         {renaming?.id === c.id
           ? <input className="hist-search" autoFocus aria-label="Rename this conversation" value={renaming.title} maxLength={200}
               onFocus={(ev) => ev.currentTarget.select()} onChange={(ev) => setRenaming({ id: c.id, title: ev.target.value })} onBlur={() => finishRename(true)}
@@ -257,10 +269,17 @@ export const History = memo(function History({ S, store, view, setView, patch, o
       );
     };
     const up = neighbour(p, -1), down = neighbour(p, 1);
+    const canTake = (ev: DragEvent) => carrying && carrying.project !== p.id && ev.dataTransfer.types.includes(CHAT_DRAG);
     const canDrop = (ev: DragEvent) => dragging && dragging !== p.id && tier(projects.find((x) => x.id === dragging) ?? p) === tier(p) && ev.dataTransfer.types.includes("text/plain");
     return (
-      <section key={p.id} className={cx("hist-project", dragging === p.id && "dragging", dropAt?.id === p.id && (dropAt.after ? "drop-after" : "drop-before"))}
+      <section key={p.id} className={cx("hist-project", dragging === p.id && "dragging", dropAt?.id === p.id && (dropAt.after ? "drop-after" : "drop-before"), dropInto === p.id && "drop-into")}
         onDragOver={(ev) => {
+          if (canTake(ev)) {
+            ev.preventDefault();
+            ev.dataTransfer.dropEffect = "move";
+            if (dropInto !== p.id) setDropInto(p.id);
+            return;
+          }
           if (!canDrop(ev)) return;
           ev.preventDefault();
           ev.dataTransfer.dropEffect = "move";
@@ -269,8 +288,18 @@ export const History = memo(function History({ S, store, view, setView, patch, o
           const after = ev.clientY > head.top + head.height / 2;
           if (dropAt?.id !== p.id || dropAt.after !== after) setDropAt({ id: p.id, after });
         }}
-        onDragLeave={(ev) => { if (!ev.currentTarget.contains(ev.relatedTarget as Node | null)) setDropAt((d) => (d?.id === p.id ? null : d)); }}
+        onDragLeave={(ev) => {
+          if (ev.currentTarget.contains(ev.relatedTarget as Node | null)) return;
+          setDropAt((d) => (d?.id === p.id ? null : d));
+          setDropInto((d) => (d === p.id ? null : d));
+        }}
         onDrop={(ev) => {
+          if (canTake(ev) && carrying) {
+            ev.preventDefault();
+            moveChat(carrying, p.id);
+            setCarrying(null); setDropInto(null);
+            return;
+          }
           if (!canDrop(ev) || !dragging) return;
           ev.preventDefault();
           reorder(dragging, p.id, dropAt?.id === p.id ? dropAt.after : true);

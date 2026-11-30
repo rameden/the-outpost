@@ -109,6 +109,31 @@ test("moving a conversation to another project asks the camp, and the list comes
   expect(screen.queryByRole("menu")).toBeNull();
 });
 
+test("dragging a conversation onto another project moves it there; its own project doesn't take it", async () => {
+  vi.useRealTimers();
+  const { patch } = setup();
+  const dataTransfer = { types: ["application/x-outpost-conversation"], setData: vi.fn(), effectAllowed: "", dropEffect: "" };
+  const row = screen.getByRole("button", { name: /^Rebuild the UI/ }).closest("li")!;
+  expect(row.getAttribute("draggable")).toBe("true");
+  fireEvent.dragStart(row, { dataTransfer });
+  expect(row.className).toContain("dragging");
+  // Not into the project it's already in, and a project being dragged isn't mistaken for it.
+  fireEvent.dragOver(project("General"), { dataTransfer });
+  expect(project("General").className).not.toContain("drop-into");
+  expect(project("General").className).not.toContain("dragging");
+  fireEvent.dragOver(project("mi-web-app"), { dataTransfer });
+  expect(project("mi-web-app").className).toContain("drop-into");
+  expect(project("mi-web-app").className).not.toMatch(/drop-(before|after)/);
+  fireEvent.drop(project("mi-web-app"), { dataTransfer });
+  expect(project("mi-web-app").className).not.toContain("drop-into");
+  expect(row.className).not.toContain("dragging");
+  await vi.waitFor(() => expect(posts.length).toBe(1));
+  expect(posts[0]).toEqual({ path: "/api/history", body: { action: "conversation.move", id: "c1", project: "p1" } });
+  // It shows in its new place at once, before the camp answers.
+  const first = patch.mock.calls[0][0] as (s: CampState) => CampState;
+  expect(first(S).history.conversations.find((c) => c.id === "c1")?.project).toBe("p1");
+});
+
 test("renaming happens in the row: Enter keeps the new name once, Escape leaves it", async () => {
   vi.useRealTimers();
   const { patch } = setup();
