@@ -42,6 +42,7 @@ execFileSync("git", ["init", "-q"], { cwd: dir });
 execFileSync("git", ["remote", "add", "origin", "git@github.com:Acme/widgets.git"], { cwd: dir });
 
 const crew = await import("../../src/services/crew/crew.service.ts");
+const { turnedDownFor } = crew;
 const { ROSTER } = await import("../../src/config/roster.ts");
 const { runDirect, runExpedition, quartermasterSpec } = await import("../../src/services/run/quartermaster.service.ts");
 const { REVIEW_RULE } = await import("../../src/services/run/changereview.service.ts");
@@ -304,4 +305,27 @@ test("the Warden isn't sent to a pull request they can't read: the Quartermaster
   held.length = 0; before = went();
   await send(there, true);
   assert.deepEqual([held.length, went()], [1, before + 1], "held once, then it goes if it's sent again");
+});
+
+// ---------- Sent to the wrong member ----------
+test("a review the Artificer turns down as the Warden's goes to the Warden, not back to you as the answer", async () => {
+  assert.equal(turnedDownFor("That's the Warden's job.", "artificer")?.id, "warden");
+  assert.equal(turnedDownFor("That’s a job for the Warden, not mine.", "artificer")?.id, "warden");
+  assert.equal(turnedDownFor("Fixed the parser and ran the tests. Ready for the Warden to review.", "artificer"), undefined, "a report that mentions a teammate");
+  assert.equal(turnedDownFor("That's the Quartermaster's job.", "artificer"), undefined, "planning isn't sent back to the planner");
+  assert.equal(turnedDownFor("That's the Warden's job.", "warden"), undefined);
+
+  const went: string[] = [], told: string[] = [];
+  script = (b) => {
+    const who = whoAsks(b), res = lastToolResults(b);
+    if (who === "Artificer") { went.push(who); return { text: "That's the Warden's job." }; }
+    if (who === "Warden") { went.push(who); return { text: "REPORT: read it, two findings." }; }
+    if (isFirstTurn(b)) return { tools: [{ name: "dispatch", input: { adventurer: "artificer", brief: "Review pull request 42" } }] };
+    if (res.includes("turned this down")) { told.push(res); return { tools: [{ name: "dispatch", input: { adventurer: "warden", brief: "Review pull request 42" } }] }; }
+    return { text: "Done." };
+  };
+  await runExpedition("@artificer review pull request 42");
+  assert.deepEqual(went, ["Artificer", "Warden"]);
+  assert.match(told[0], /Artificer turned this down as Warden's work and did none of it/);
+  assert.match(told[0], /Dispatch the same brief to Warden now,/);
 });

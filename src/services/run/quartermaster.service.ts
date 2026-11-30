@@ -5,7 +5,7 @@ import { crewSetup, runAgent, type AgentFailure, type AgentResult, type AgentSpe
 import { resolveModel } from "../../providers/models.provider.js";
 import { ROSTER } from "../../config/roster.js";
 import { readFileFor, campMode, webSearch, webFetch, type Tool } from "../../tools/tools.tool.js";
-import { CREW, findCrew } from "../crew/crew.service.js";
+import { CREW, findCrew, turnedDownFor } from "../crew/crew.service.js";
 import { say, w } from "../crew/words.service.js";
 import { OUTPOST } from "../../config/outpost.js";
 import { rememberTool, type SessionSource } from "../memory/memory.service.js";
@@ -305,6 +305,14 @@ function makeDispatch(exp: Expedition): Tool {
           board.reports.set(onPlan, { who: spec.name, text: shortened(back.text, REPORT_HAND_ON) });
         }
         const { checks, text } = back;
+        // Turned down as someone else's work: that isn't an answer to hand the user, it's the wrong one sent.
+        const theirs = turnedDownFor(text, spec.id);
+        if (theirs && ROSTER[theirs.id]) {
+          return `${spec.name} turned this down as ${theirs.name}'s work and did none of it:\n${text.trim()}\n\n` +
+            `Don't report that to the user as the outcome. Dispatch the same brief to ${theirs.name} now, ` +
+            `and say in your summary that ${theirs.name} went instead of ${spec.name} and why. ` +
+            `Only if ${theirs.name} has already turned this same work down, stop and tell the user.`;
+        }
         // Cap what stays in the Quartermaster's context: full transcripts are in sessions/ and the quest log.
         const REPORT_KEEP = 12_000;
         const body = text.length > REPORT_KEEP
