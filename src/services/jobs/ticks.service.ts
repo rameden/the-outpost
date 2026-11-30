@@ -10,6 +10,7 @@ import { IDLE_FOR, lastAsked, nightDue, runNight } from "./nightshift.service.js
 import { prWatchOn, uploadKeepDays } from "../outposts/settings.service.js";
 import { pruneUploads } from "../outposts/uploads.service.js";
 import { freshPulls } from "../projects/pulls.service.js";
+import { freshTeamPulls } from "../projects/teampulls.service.js";
 import { briefDue, writeBrief } from "../reports/brief.service.js";
 import { debriefsDue, retrosDue, runDebrief, runRetro } from "../reports/reports.service.js";
 import { proposals } from "../memory/keeping.service.js";
@@ -129,8 +130,10 @@ function unaskedTick() {
     failed("brief and retro", e);
   }
 }
-// Your pull requests are read again every ten minutes while the watch is on (the same switch as prs.ts).
+// Your pull requests, and your teammates' open ones, are read again every ten minutes while the watch
+// is on (the same switch as prs.ts).
 export function startPullRefresh() {
-  setInterval(() => { if (prWatchOn()) void freshPulls(9 * 60_000).catch(() => { /* next time */ }); }, 10 * 60_000).unref();
-  setTimeout(() => { if (prWatchOn()) void freshPulls(9 * 60_000).catch(() => {}); }, 25_000).unref();
+  const read = () => { if (prWatchOn()) { void freshPulls(9 * 60_000).catch(() => { /* next time */ }); void freshTeamPulls(9 * 60_000).catch(() => {}); } };
+  setInterval(read, 10 * 60_000).unref();
+  setTimeout(read, 25_000).unref();
 }

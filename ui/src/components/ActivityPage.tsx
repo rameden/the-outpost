@@ -1,5 +1,6 @@
 // The Activity page: what the camp has been doing and what it costs, as tabs. The Inbox first
-// (the one list of everything waiting on you, where the header's count leads), then Usage (the spend
+// (the one list of everything waiting on you, where the header's count leads), then your open pull
+// requests on GitHub, then Usage (the spend
 // and the log of every run), Stats, automatic work (what's on; the switches are in Settings →
 // Automatic work), and scheduled jobs.
 
@@ -8,6 +9,7 @@ import type { FeedStore } from "../feed/store.ts";
 import { NO_INBOX, type InboxCount } from "../utils/inbox.ts";
 import type { Need } from "../utils/needs.ts";
 import { Jobs } from "../panels/Jobs.tsx";
+import { PullRequests } from "../panels/PullRequests.tsx";
 import { Usage } from "../panels/Usage.tsx";
 import { AutomaticSummary } from "../settings/DrivePage.tsx";
 import { StatsPage } from "../settings/StatsPage.tsx";
@@ -21,6 +23,7 @@ import { PageTabs, type PageTab } from "./PageTabs.tsx";
 // inbox: how many things are in the Inbox (inbox.ts), the same number the header and the sidebar show.
 export const activityTabs = (inbox = 0): PageTab<ActivityTab>[] => [
   { id: "inbox", label: "Inbox", count: inbox, title: "Everything waiting on you, and where you answer it" },
+  { id: "pulls", label: "Pull requests", title: "Your open pull requests in the linked repositories, read from GitHub" },
   { id: "usage", label: "Usage", title: `What the ${w("camp")} has spent, and the log of every ${w("expedition")} and job run` },
   { id: "stats", label: "Stats" },
   { id: "unasked", label: "Automatic work", title: `What ${outpostName()} does before you ask` },
@@ -42,6 +45,7 @@ export function ActivityPage({ S, store, tab, setTab, refresh, onOpenSettings, s
       <PageTabs label="Activity" tabs={tabs} value={tab} onChange={setTab} />
       <div className="page-panel" role="tabpanel" aria-label={tabs.find((t) => t.id === tab)?.label}>
         {tab === "inbox" ? <Inbox S={S} store={store} refresh={refresh} needs={needs} count={inbox} onSeenAll={onSeenAll} setView={setView} onStartTicket={onStartTicket} />
+          : tab === "pulls" ? <PullRequests store={store} setView={setView} />
           : tab === "usage" ? <Usage S={S} refresh={refresh} onOpenSettings={() => onOpenSettings("limits")} />
           : tab === "stats" ? <StatsPage S={S} />
           : tab === "unasked" ? <AutomaticSummary S={S} onOpen={() => onOpenSettings("automatic")} />

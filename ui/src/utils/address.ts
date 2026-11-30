@@ -18,7 +18,7 @@ import { isSettingsSection, type SettingsSection } from "../settings/sections.ts
 export type Address = { view?: View; settings?: SettingsSection };
 
 // Activity's tabs as they read in an address ("unasked" is Automatic work).
-const ACTIVITY_SLUG: Record<ActivityTab, string> = { inbox: "inbox", usage: "usage", stats: "stats", unasked: "automatic", jobs: "jobs" };
+const ACTIVITY_SLUG: Record<ActivityTab, string> = { inbox: "inbox", pulls: "pull-requests", usage: "usage", stats: "stats", unasked: "automatic", jobs: "jobs" };
 
 const part = (s: string) => encodeURIComponent(s);
 const unpart = (s: string | undefined): string | undefined => {

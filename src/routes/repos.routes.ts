@@ -5,7 +5,8 @@ import { checked, linkedRepos, workspaceStatus, commitWorkspace, openPullRequest
 import { prWatchOn, setPrWatch } from "../services/outposts/settings.service.js";
 import { w as word } from "../services/crew/words.service.js";
 import { briefFor, loadTriggers, pullItems, saveTriggers, PR_TASK, type Trigger } from "../services/jobs/triggers.service.js";
-import { draftPullRequest, updatePullRequest, ticketOf, checkPullRequests, markSeen, checkPulls } from "../services/projects/pulls.service.js";
+import { draftPullRequest, updatePullRequest, ticketOf, checkPullRequests, markSeen, checkPulls, conversationOf, freshPulls, pullSays, readyToMerge, waitsOnYou, type Pulls } from "../services/projects/pulls.service.js";
+import { checkTeamPulls, freshTeamPulls, teamPullSays, type TeamPulls } from "../services/projects/teampulls.service.js";
 import { noteAsked } from "../services/jobs/nightshift.service.js";
 import { checkpointDiff, undoCheckpoint } from "../services/run/checkpoints.service.js";
 import { allTurns } from "../stores/threads.store.js";
@@ -23,6 +24,24 @@ import { get, post, type Route } from "./router.js";
 const AT = { link: text, path: text };
 const at = (body: { link: string; path: string }) => ({ link: body.link, path: body.path });
 const after = () => void checkPullRequests().catch(() => {}); // a push or a pull request changes what the pull requests say
+
+// Your open pull requests in the linked repositories, as the Activity page lists them: where each
+// stands in a few words, and the conversation that worked on it, if there is one. team: your
+// teammates' open ones there (teampulls.service.ts), with why they couldn't be read if they couldn't.
+export function openPulls(read: Pulls, team: TeamPulls = { fetched: "", login: "", pulls: [] }) {
+  const turns = allTurns();
+  const pulls = read.pulls.filter((p) => p.state === "OPEN").map((p) => ({
+    url: p.url, number: p.number, repo: p.repo, link: p.link, title: p.title, branch: p.branch, draft: p.draft, created: p.created,
+    review: p.review, conflicts: p.conflicts, failing: p.failing.length, pending: p.pending,
+    says: pullSays(p), waiting: waitsOnYou(p), ready: readyToMerge(p), conversation: conversationOf(p, turns)?.thread ?? null,
+  }));
+  return {
+    fetched: read.fetched, login: read.login, ...(read.error ? { error: read.error } : {}), pulls,
+    team: { fetched: team.fetched, ...(team.error ? { error: team.error } : {}), pulls: team.pulls.map((p) => ({ ...p, says: teamPullSays(p) })) },
+  };
+}
+export type OpenPulls = ReturnType<typeof openPulls>;
+const PULLS_FRESH_MS = 5 * 60_000; // older than this, opening the list asks GitHub again
 
 export const reposRoutes: Route[] = [
   // Linked folders that are git repositories, with their worktrees (for the "work in" picker).
@@ -88,6 +107,17 @@ export const reposRoutes: Route[] = [
     if (undone) recordSignal("undone", { restored: r.restored.length, skipped: r.skipped.length }, { expedition: id, thread: undone.thread, agent: undone.agent, project: projectOf(undone.thread).id });
     emit({ type: "changed", what: "checkpoints" });
     return send(res, 200, { ok: true, ...r });
+  }),
+
+  // Your open pull requests and your teammates' (the Activity page's list). GitHub is asked again when what's known is a few minutes old.
+  get("/api/pulls", async ({ res }) => {
+    const [mine, team] = await Promise.all([freshPulls(PULLS_FRESH_MS), freshTeamPulls(PULLS_FRESH_MS)]);
+    return send(res, 200, openPulls(mine, team));
+  }),
+  // Ask GitHub again now (the list's Refresh).
+  post("/api/pulls/check", async ({ res }) => {
+    const [mine, team] = await Promise.all([checkPulls(), checkTeamPulls()]);
+    return send(res, 200, openPulls(mine, team));
   }),
 
   // Bring one of your pull requests' feedback to the crew ({ url }): what the pull-request

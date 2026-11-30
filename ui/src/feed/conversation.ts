@@ -18,7 +18,7 @@ export type View = { kind: "home" } | { kind: "all" } | { kind: "new"; project?:
   | { kind: "activity"; tab?: ActivityTab }; // Activity: usage, stats, scheduled jobs, inbox
 export const MEMORY_TABS = ["list", "map", "member"] as const;
 export type MemoryTab = (typeof MEMORY_TABS)[number];
-export const ACTIVITY_TABS = ["inbox", "usage", "stats", "unasked", "jobs"] as const;
+export const ACTIVITY_TABS = ["inbox", "pulls", "usage", "stats", "unasked", "jobs"] as const;
 export type ActivityTab = (typeof ACTIVITY_TABS)[number];
 
 // The project worth suggesting as your default, while there's none: the one at least
