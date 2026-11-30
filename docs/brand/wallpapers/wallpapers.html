@@ -1,0 +1,397 @@
+<!doctype html>
+<!-- Phone wallpapers (1280×2856, a Pixel Pro screen), drawn from the app's own pictures on the HD view's night sky.
+     ?scene=system|memory|crew|trail picks one, &screen=lock|home the screen it's for, &k=3 three times the size, &ui=1 shows the phone's own things in red. The README beside this says how to render them. -->
+<html><head><meta charset="utf-8"><title>Mae wallpapers</title>
+<style>html,body{margin:0;background:#04060d;overflow:hidden}canvas{display:block;width:1280px;height:2856px}</style></head><body>
+<canvas id="c"></canvas>
+<script>
+const Q=new URLSearchParams(location.search), SCENE=Q.get('scene')||'system', K=+(Q.get('k')||1);
+const W=1280,H=2856,TAU=Math.PI*2;
+const c=document.getElementById('c');c.width=W*K;c.height=H*K;const g=c.getContext('2d');
+let seed=20261116;const R=()=>{seed=(Math.imul(seed,1664525)+1013904223)|0;return (seed>>>0)/4294967296;};
+const reseed=s=>{seed=s;};
+
+// ---- noise ----
+const P=new Float32Array(512*512);for(let i=0;i<P.length;i++)P[i]=R();
+const vn=(x,y)=>{const xi=Math.floor(x),yi=Math.floor(y),xf=x-xi,yf=y-yi,u=xf*xf*(3-2*xf),v=yf*yf*(3-2*yf);
+ const a=P[(yi&511)*512+(xi&511)],b=P[(yi&511)*512+((xi+1)&511)],cc=P[((yi+1)&511)*512+(xi&511)],d=P[((yi+1)&511)*512+((xi+1)&511)];
+ return a+(b-a)*u+(cc-a)*v+(a-b-cc+d)*u*v;};
+const fbm=(x,y,o)=>{let s=0,amp=.5,f=1;for(let k=0;k<o;k++){s+=amp*vn(x*f,y*f);f*=2.03;amp*=.5;}return s/(1-Math.pow(.5,o));};
+
+// ---- the sky: the HD view's colours (ui/src/orbit/hd/renderer.ts FS_SKY), its dust band laid across the screen ----
+function sky({cx=640,cy=1580,th=-0.52,dim=1,coreGlow=1}={}){
+ let ds=7;const DR=()=>{ds=(Math.imul(ds,1664525)+1013904223)|0;return (ds>>>0)/4294967296;};
+ const img=g.createImageData(W*K,H*K),D=img.data,sn=Math.sin(th),cs=Math.cos(th);
+ for(let Y=0;Y<H*K;Y++)for(let X=0;X<W*K;X++){
+  const x=X/K,y=Y/K,ux=x/520,uy=y/520;
+  const n1=fbm(ux+3.1,uy+7.7,5),n2=fbm(ux*2+11+n1*1.2,uy*2+5+n1*1.2,5);
+  const along=((x-cx)*cs+(y-cy)*sn)/H,across=(-(x-cx)*sn+(y-cy)*cs)/H;
+  const band=Math.exp(-Math.pow(across*5.2+(n1-.5)*.9,2)*3)*(.75+.25*Math.exp(-along*along*4));
+  const core=Math.exp(-((x-cx)**2+(y-cy)**2)/(2*380*380))*coreGlow;
+  let r=.018,gg=.024,b=.052;
+  r+=.07*band*n2*2.1;gg+=.10*band*n2*2.1;b+=.24*band*n2*2.1;
+  const am=Math.pow(Math.max(n2-.42,0),2)*5*band;r+=.30*am;gg+=.13*am;b+=.05*am;
+  const vi=Math.pow(Math.max(n1-.48,0),2)*6;r+=.11*vi;gg+=.05*vi;b+=.19*vi;
+  r+=.10*core;gg+=.065*core;b+=.03*core;
+  const dz=(DR()-.5)/255*2.2,i=(Y*W*K+X)*4,f=.62*dim;
+  D[i]=Math.min(255,(Math.sqrt(r)*f+dz)*255);D[i+1]=Math.min(255,(Math.sqrt(gg)*f+dz)*255);D[i+2]=Math.min(255,(Math.sqrt(b)*f+dz)*255);D[i+3]=255;}
+ g.putImageData(img,0,0);g.setTransform(K,0,0,K,0,0);
+ // stars, thicker in the band
+ for(let k=0;k<2600;k++){
+  let x=R()*W,y=R()*H;
+  if(k<1400){const t=(R()-.5)*1.9*H,s=(R()+R()+R()-1.5)*.11*H;x=cx+t*cs-s*sn;y=cy+t*sn+s*cs;}
+  const bright=R()**3,tint=R(),rad=.5+bright*2.1,col=tint<.12?'255,214,160':tint>.85?'200,218,255':'244,236,220';
+  g.fillStyle=`rgba(${col},${(.25+bright*.75)*dim})`;g.beginPath();g.arc(x,y,rad,0,TAU);g.fill();
+  if(bright>.72)glow(x,y,rad*5,col,.16*dim);
+ }
+}
+
+// ---- shared pieces ----
+const CREAM='243,237,224',AMBER='240,166,64';
+// The crew's colours on a dark page (styles.css --c-*), and their marks (components/MaeSystem.tsx MARKS), drawn in a 24-unit box.
+const CREW={quartermaster:'240,166,64',scout:'147,196,125',scribe:'173,162,242',artificer:'232,147,95',warden:'143,176,234',other:'124,183,196'};
+const MARKS={
+ scout:['M7 3.5 C16.5 6.5 16.5 17.5 7 20.5','M7 3.5 V20.5','M2.5 12 H20.5 M17.5 9 L20.5 12 L17.5 15'],
+ artificer:{rot:40,paths:['M7 3.5 H17 A1.5 1.5 0 0 1 18.5 5 V8.5 A1.5 1.5 0 0 1 17 10 H7 A1.5 1.5 0 0 1 5.5 8.5 V5 A1.5 1.5 0 0 1 7 3.5 Z','M12 10 V21.5']},
+ scribe:['M20 4 C12 4.5 7 9 6 17 C13.5 16.5 19 12 20 4 Z','M3.8 20.2 L13 11'],
+ warden:['M12 3 L19.5 6 V11.5 C19.5 16.2 16.4 19.4 12 21 C7.6 19.4 4.5 16.2 4.5 11.5 V6 Z','M8.8 11.9 L11.2 14.3 L15.4 9.9'],
+};
+function glow(x,y,r,col,a){const gr=g.createRadialGradient(x,y,0,x,y,r);gr.addColorStop(0,`rgba(${col},${a})`);gr.addColorStop(1,`rgba(${col},0)`);g.fillStyle=gr;g.fillRect(x-r,y-r,2*r,2*r);}
+// A contour line (MaeSystem.tsx contourPoints): a ring that wanders in and out a little, more so further out.
+function contourPoints(r,i,n=240){const w=Math.min(1,.25+i*.15);
+ const p=(i%2?Math.PI:0)+.6*Math.sin(2.1*i+1),q0=Math.asin(Math.max(-1,Math.min(1,1.5*Math.sin(p)))),q=i%3?q0:Math.PI-q0;
+ return Array.from({length:n},(_,k)=>{const a=k/n*TAU,at=r*(1+w*(.06*Math.sin(3*a+p)-.04*Math.sin(5*a+q)));return [at*Math.cos(a),at*Math.sin(a)];});}
+function strokePts(pts,close){g.beginPath();pts.forEach(([x,y],k)=>k?g.lineTo(x,y):g.moveTo(x,y));if(close)g.closePath();g.stroke();}
+// The logo mark (docs/brand/mae-mark-on-dark.svg), its dot glowing.
+const MARK_SVG='<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200" width="2460" height="2460"><path fill="#F3EDE0" d="M100 10 A90 90 0 0 0 100 190 L100 166.5 A66.5 66.5 0 0 1 100 33.5 Z M100 38.5 A61.5 61.5 0 0 0 100 161.5 L100 142.5 A42.5 42.5 0 0 1 100 57.5 Z M100 62.5 A37.5 37.5 0 0 0 100 137.5 L100 120.5 A20.5 20.5 0 0 1 100 79.5 Z"/><g fill="none" stroke="#F3EDE0" stroke-width="3"><path d="M100 60 A40 40 0 0 1 100 140"/><path d="M100 36 A64 64 0 0 1 100 164"/><path d="M100 11.5 A88.5 88.5 0 0 1 152.02 28.4 M171.6 47.98 A88.5 88.5 0 0 1 100 188.5"/></g><circle cx="100" cy="100" r="15.5" fill="#D9982B"/><circle cx="162.58" cy="37.42" r="9" fill="#D9982B"/></svg>';
+const MARK=new Image();
+function mark(x,y,S){
+ glow(x,y,160*S,'217,152,43',.30);
+ g.save();g.shadowColor='rgba(243,237,224,.25)';g.shadowBlur=14*S/2.05*K;g.drawImage(MARK,x-100*S,y-100*S,200*S,200*S);g.restore();
+ g.save();g.shadowColor='rgba(240,166,64,.9)';g.shadowBlur=40*S/2.05*K;g.fillStyle='#D9982B';g.beginPath();g.arc(x,y,15.5*S,0,TAU);g.fill();g.restore();
+}
+function crewMark(id,x,y,size,col,lw=1.7){
+ const m=MARKS[id],s=size/24;g.save();g.translate(x-size/2,y-size/2);g.scale(s,s);
+ if(m.rot){g.translate(12,12);g.rotate(m.rot*Math.PI/180);g.translate(-12,-12);}
+ g.strokeStyle=`rgb(${col})`;g.lineWidth=lw;g.lineCap='round';g.lineJoin='round';
+ (m.paths||m).forEach(d=>g.stroke(new Path2D(d)));g.restore();
+}
+function planet(x,y,r,col){glow(x,y,r*4.5,col,.5);g.fillStyle=`rgb(${col})`;g.beginPath();g.arc(x,y,r,0,TAU);g.fill();}
+
+// ---- the phone: where its own things sit on each screen (from screenshots of a Pixel Pro, in this page's pixels), so
+// nothing small and bright lands under them. The lock screen's big clock takes the middle, so its focus is the band
+// above it; the home screen is all icons but for one cell left empty in the middle of row 2, so its focus is there. ----
+const rect=(x0,y0,x1,y1)=>({x0,y0,x1,y1}),circ=(x,y,r)=>({x,y,r});
+const COLS=[157,399,640,882,1124],ROWS=[1018,1349,1680,2011];
+const SCREENS={
+ lock:{F:[640,450],ui:[rect(0,0,1280,157),rect(343,780,958,1640),rect(380,1700,870,1830),circ(640,2095,115),rect(450,2640,830,2735),circ(124,2686,75),circ(1156,2686,75),rect(470,2800,810,2845)]},
+ home:{F:[640,1349],ui:[rect(0,0,1280,157),rect(68,290,335,460),circ(640,690,92),rect(530,780,750,835),rect(786,570,1222,865),
+  ...ROWS.flatMap(y=>COLS.filter(x=>!(x===640&&y===1349)).flatMap(x=>[circ(x,y,84),rect(x-100,y+95,x+100,y+150)])),
+  ...COLS.map(x=>circ(x,2400,84)),rect(74,2553,1205,2712),rect(470,2800,810,2845)]},
+};
+const SCREEN=Q.get('screen')||'lock',V=SCREENS[SCREEN],[FX,FY]=V.F,HOME=SCREEN==='home';
+function free(x,y,m){if(x<m||x>W-m||y<m||y>H-m)return false;
+ return V.ui.every(u=>u.r!==undefined?Math.hypot(x-u.x,y-u.y)>u.r+m:!(x>u.x0-m&&x<u.x1+m&&y>u.y0-m&&y<u.y1+m));}
+function overlay(){if(!Q.get('ui'))return;g.fillStyle='rgba(255,40,40,.35)';
+ V.ui.forEach(u=>{g.beginPath();u.r!==undefined?g.arc(u.x,u.y,u.r,0,TAU):g.rect(u.x0,u.y0,u.x1-u.x0,u.y1-u.y0);g.fill();});}
+// a smooth curve through points (Catmull-Rom, as Béziers)
+function through(pts){g.beginPath();g.moveTo(...pts[0]);for(let i=0;i<pts.length-1;i++){const p0=pts[Math.max(0,i-1)],p1=pts[i],p2=pts[i+1],p3=pts[Math.min(pts.length-1,i+2)];
+ g.bezierCurveTo(p1[0]+(p2[0]-p0[0])/6,p1[1]+(p2[1]-p0[1])/6,p2[0]-(p3[0]-p1[0])/6,p2[1]-(p3[1]-p1[1])/6,p2[0],p2[1]);}}
+
+// ---- the camp at rest: the solar system (components/MaeSystem.tsx), the sun at the screen's focus ----
+function system(){
+ const S=HOME?1.15:1.5;sky({cx:FX,cy:FY});
+ const far=Math.max(...[[0,0],[W,0],[0,H],[W,H]].map(([x,y])=>Math.hypot(x-FX,y-FY)));
+ const startOf=i=>((60+i*137.5)%360)*Math.PI/180,ORDER=['other','scribe','artificer','warden','warden','scout'];
+ for(let i=0;;i++){
+  const r=90*S+75+80*i+i*i*1.4;if(r>far+80)break;
+  // a planet sits where its line is exactly r out; turn the line until that spot is clear of the phone's own things
+  let rot=startOf(i);const has=i<6&&i!==3;
+  if(has)for(let s=0;s<72;s++){const a=startOf(i)+s*5*Math.PI/180;if(free(FX+r*Math.cos(a),FY+r*Math.sin(a),40)){rot=a;break;}}
+  const pts=contourPoints(r,i);g.save();g.translate(FX,FY);g.rotate(rot);
+  g.strokeStyle=`rgba(${CREAM},${Math.max(.05,.34-i*.014)})`;g.lineWidth=i<5?2.2:1.8;g.lineJoin='round';strokePts(pts,true);
+  if(i===3){g.strokeStyle='rgba(217,152,43,.22)';g.lineWidth=7;g.filter=`blur(${6*K}px)`;g.stroke();g.filter='none';g.strokeStyle=`rgba(${AMBER},.55)`;g.lineWidth=2.2;g.stroke();}
+  if(has){const col=CREW[ORDER[i]],n=pts.length,tail=Math.round(n*Math.max(.05,.15-i*.018));
+   for(let k=0;k<tail;k++){const a=pts[(n-k)%n],b=pts[(n-k-1+n)%n];g.strokeStyle=`rgba(${col},${.85*(1-k/tail)**1.6})`;g.lineWidth=4.5*(1-k/tail)+1;g.beginPath();g.moveTo(a[0],a[1]);g.lineTo(b[0],b[1]);g.stroke();}
+   planet(pts[0][0],pts[0][1],i===2?11:9,col);}
+  g.restore();
+ }
+ mark(FX,FY,S);
+}
+
+// ---- memory: the constellation (ui/src/constellation): each place a cluster of stars on an open contour line,
+// its owner on that line, the lines joined by nerve fibres that bow, stop short of each star and end in a bulb.
+// Stars only stand where the phone has nothing of its own, so on the home screen they gather in the gaps between the icons. ----
+function memory(){
+ sky({cx:FX,cy:FY+200,th:-.9,coreGlow:.4});reseed(4242);
+ const PLACES=HOME?[
+  {id:'quartermaster',x:640,y:1360,n:20,r:150},{id:'scout',x:930,y:300,n:16,r:190},{id:'scribe',x:270,y:690,n:12,r:150},
+  {id:'artificer',x:260,y:1880,n:16,r:220},{id:'warden',x:1010,y:1960,n:16,r:220},{id:'other',x:640,y:2260,n:12,r:200},
+ ]:[
+  {id:'quartermaster',x:640,y:460,n:24,r:190},{id:'scout',x:175,y:1220,n:11,r:120},{id:'scribe',x:1105,y:1140,n:11,r:120},
+  {id:'artificer',x:330,y:2050,n:15,r:170},{id:'warden',x:990,y:2290,n:15,r:170},{id:'other',x:200,y:2470,n:7,r:90},
+ ];
+ const all=[];
+ PLACES.forEach(p=>{p.col=CREW[p.id];p.stars=[];
+  for(let k=0,tries=0;k<p.n&&tries<4000;tries++){const a=R()*TAU,d=Math.sqrt(R())*p.r,s={x:p.x+d*Math.cos(a),y:p.y+d*Math.sin(a),r:2.5+R()**3*(HOME?8:11),p};
+   if(!free(s.x,s.y,s.r+14)||all.some(o=>Math.hypot(o.x-s.x,o.y-s.y)<o.r+s.r+16))continue;p.stars.push(s);all.push(s);k++;}
+  p.big=[...p.stars].sort((a,b)=>b.r-a.r).slice(0,3);});
+ const fibres=[];
+ PLACES.forEach(p=>p.stars.forEach(s=>{const near=p.stars.filter(o=>o!==s).sort((a,b)=>Math.hypot(a.x-s.x,a.y-s.y)-Math.hypot(b.x-s.x,b.y-s.y));
+  near.slice(0,R()<.4?2:1).forEach(o=>{if(!fibres.some(f=>(f.a===o&&f.b===s)||(f.a===s&&f.b===o)))fibres.push({a:s,b:o,beads:R()<.3});});}));
+ [[0,1],[0,2],[0,3],[0,4],[1,2],[3,4],[3,5],[4,5],[2,3]].forEach(([i,j])=>{const a=PLACES[i].big[Math.floor(R()*3)],b=PLACES[j].big[Math.floor(R()*3)];if(a&&b)fibres.push({a,b,beads:true,far:true});});
+ PLACES.forEach((p,pi)=>{const rr=p.r+70,pts=contourPoints(rr,pi+2),keep=Math.round(pts.length*.78);
+  let rot=R()*TAU;for(let s=0;s<60;s++){const a=rot+s*.105;if(free(p.x+rr*Math.cos(a),p.y+rr*Math.sin(a),34)){rot=a;break;}}
+  g.save();g.translate(p.x,p.y);g.rotate(rot);g.lineCap='round';
+  for(const [w,a] of [[1.6,.42],[1.2,.18]]){g.strokeStyle=`rgba(${p.col},${a})`;g.lineWidth=w;strokePts(pts.slice(0,keep),false);g.scale(1.22,1.22);g.lineWidth/=1.22;}
+  g.restore();
+  const px=p.x+rr*Math.cos(rot),py=p.y+rr*Math.sin(rot);
+  if(p.id==='quartermaster'){glow(px,py,60,'217,152,43',.55);g.fillStyle='#D9982B';g.beginPath();g.arc(px,py,16,0,TAU);g.fill();}
+  else planet(px,py,12,p.col);
+ });
+ fibres.forEach(f=>{const {a,b}=f,dx=b.x-a.x,dy=b.y-a.y,L=Math.hypot(dx,dy)||1,ux=dx/L,uy=dy/L;
+  const bow=Math.min(.2*L,f.far?90:40)*(R()<.5?-1:1),mx=(a.x+b.x)/2-uy*bow,my=(a.y+b.y)/2+ux*bow;
+  const end=(s,gap=6)=>{const d=Math.hypot(mx-s.x,my-s.y)||1;return [s.x+(mx-s.x)/d*(s.r+gap),s.y+(my-s.y)/d*(s.r+gap)];};
+  const [ax,ay]=end(a),[bx,by]=end(b);
+  const gr=g.createLinearGradient(ax,ay,bx,by);gr.addColorStop(0,`rgba(${a.p.col},${f.far?.42:.55})`);gr.addColorStop(1,`rgba(${b.p.col},${f.far?.42:.55})`);
+  g.save();g.strokeStyle=gr;g.lineCap='round';
+  g.lineWidth=5;g.globalAlpha=.25;g.filter=`blur(${4*K}px)`;g.beginPath();g.moveTo(ax,ay);g.quadraticCurveTo(mx,my,bx,by);g.stroke();
+  g.filter='none';g.globalAlpha=1;g.lineWidth=f.far?1.4:1.7;g.stroke();g.restore();
+  for(const [x,y,col] of [[ax,ay,a.p.col],[bx,by,b.p.col]]){g.fillStyle=`rgba(${col},.85)`;g.beginPath();g.arc(x,y,3.4,0,TAU);g.fill();}
+  if(f.beads)for(const t of [.3,.5,.7]){const x=(1-t)**2*ax+2*(1-t)*t*mx+t*t*bx,y=(1-t)**2*ay+2*(1-t)*t*my+t*t*by;if(!free(x,y,4))continue;g.fillStyle=`rgba(${CREAM},.7)`;g.beginPath();g.arc(x,y,2.2,0,TAU);g.fill();}
+ });
+ all.forEach(s=>{glow(s.x,s.y,s.r*4.5,s.p.col,.38);g.fillStyle=`rgb(${s.p.col})`;g.beginPath();g.arc(s.x,s.y,s.r,0,TAU);g.fill();
+  g.fillStyle='rgba(255,250,240,.85)';g.beginPath();g.arc(s.x,s.y,s.r*.45,0,TAU);g.fill();});
+ const pick=PLACES[0].big[0];g.strokeStyle=`rgba(${AMBER},.6)`;g.lineWidth=2;for(const k of [1.9,2.8,3.9]){g.globalAlpha=1/k;g.beginPath();g.arc(pick.x,pick.y,pick.r*k+6,0,TAU);g.stroke();}g.globalAlpha=1;
+}
+
+// ---- crew: the agent list as badges on a trail, the Quartermaster (the logo) at the screen's focus, each badge ringed with its own contour lines.
+// On the lock screen they flank the logo in the band above the clock; on the home screen they line the free band at the top. ----
+function crew(){
+ sky({cx:FX,cy:FY+300,th:-1.2,coreGlow:.35});
+ const S=HOME?1.1:1.2,br=HOME?58:64;
+ const B=HOME?[{id:'scout',x:450,y:270},{id:'scribe',x:680,y:225},{id:'artificer',x:910,y:260},{id:'warden',x:1120,y:350}]
+             :[{id:'scout',x:185,y:330},{id:'scribe',x:345,y:640},{id:'artificer',x:935,y:640},{id:'warden',x:1095,y:330}];
+ const Qm={id:'quartermaster',x:FX,y:FY};
+ [Qm,...B].forEach((b,bi)=>{const col=CREW[b.id],r0=b===Qm?90*S+40:br+36;g.lineJoin='round';
+  for(let i=0;i<(b===Qm?12:7);i++){const pts=contourPoints(r0+i*(b===Qm?62:52)+i*i*3,i+bi);g.save();g.translate(b.x,b.y);g.rotate(bi*1.3+i*.4);
+   g.strokeStyle=`rgba(${i<2?col:CREAM},${Math.max(.05,(i<2?.42:.26)-i*.025)})`;g.lineWidth=i<2?2:1.6;strokePts(pts,true);g.restore();}});
+ g.save();g.strokeStyle=`rgba(${CREAM},.45)`;g.lineWidth=3;g.setLineDash([14,16]);g.lineCap='round';
+ through(HOME?[[FX,FY],[470,880],[B[0].x,B[0].y],[B[1].x,B[1].y],[B[2].x,B[2].y],[B[3].x,B[3].y]]
+             :[[B[0].x,B[0].y],[B[1].x,B[1].y],[FX,FY],[B[2].x,B[2].y],[B[3].x,B[3].y]]);g.stroke();g.restore();
+ mark(FX,FY,S);
+ B.forEach(b=>{const col=CREW[b.id];glow(b.x,b.y,br*2.1,col,.28);g.fillStyle='rgba(8,11,22,.88)';g.beginPath();g.arc(b.x,b.y,br,0,TAU);g.fill();
+  g.strokeStyle=`rgb(${col})`;g.lineWidth=3.5;g.stroke();g.strokeStyle=`rgba(${col},.35)`;g.lineWidth=1.4;g.beginPath();g.arc(b.x,b.y,br-10,0,TAU);g.stroke();
+  crewMark(b.id,b.x,b.y,br*1.15,col,1.7);});
+}
+
+// ---- trail: a topographic map (docs/films/trail-map.html), the mark on the summit at the screen's focus and a dashed route
+// up to it, a waypoint for each of the crew where the phone leaves room (on the home screen, the crossings between icon rows) ----
+function trail(){
+ sky({cx:FX,cy:FY,th:-.4,dim:.8,coreGlow:.5});
+ const [P2,P3]=HOME?[[1050,420],[230,2300]]:[[1100,1550],[230,2350]];
+ const height=(x,y)=>{const n=fbm(x/430+2,y/430+9,4),d=Math.hypot(x-FX,(y-FY)*.85);
+  return .95*Math.exp(-d*d/(2*620*620))+.45*Math.exp(-((x-P3[0])**2+(y-P3[1])**2)/(2*300*300))+.35*Math.exp(-((x-P2[0])**2+(y-P2[1])**2)/(2*260*260))+.55*(n-.5);};
+ const STEP=6,NX=Math.ceil(W/STEP)+1,NY=Math.ceil(H/STEP)+1,F=new Float32Array(NX*NY);
+ for(let j=0;j<NY;j++)for(let i=0;i<NX;i++)F[j*NX+i]=height(i*STEP,j*STEP);
+ const LEVELS=34,lo=-.3,hi=1.12;g.lineCap='round';
+ const SEG={1:[[3,0]],2:[[0,1]],3:[[3,1]],4:[[1,2]],5:[[3,0],[1,2]],6:[[0,2]],7:[[3,2]],8:[[2,3]],9:[[0,2]],10:[[0,1],[2,3]],11:[[1,2]],12:[[1,3]],13:[[0,1]],14:[[0,3]]};
+ for(let L=0;L<LEVELS;L++){const v=lo+(hi-lo)*L/LEVELS,index=L%5===0,top=L>LEVELS*.72;
+  g.strokeStyle=top?`rgba(${AMBER},${index?.55:.32})`:`rgba(${CREAM},${index?.36:.17})`;g.lineWidth=index?2.2:1.3;g.beginPath();
+  for(let j=0;j<NY-1;j++)for(let i=0;i<NX-1;i++){
+   const a=F[j*NX+i],b=F[j*NX+i+1],cc=F[(j+1)*NX+i+1],d=F[(j+1)*NX+i],x=i*STEP,y=j*STEP;
+   const cs=(a>v)|((b>v)<<1)|((cc>v)<<2)|((d>v)<<3);if(cs===0||cs===15)continue;
+   const e=[[x+STEP*(v-a)/(b-a),y],[x+STEP,y+STEP*(v-b)/(cc-b)],[x+STEP*(v-d)/(cc-d),y+STEP],[x,y+STEP*(v-a)/(d-a)]];
+   for(const [p,q] of SEG[cs]){g.moveTo(e[p][0],e[p][1]);g.lineTo(e[q][0],e[q][1]);}}
+  g.stroke();}
+ const wr=HOME?30:48;
+ const route=HOME?[[640,2755],[1003,2240],[278,1860],[1003,1530],[278,1200],[FX,FY]]
+                 :[[640,2590],[330,2420],[950,2330],[1100,1900],[1120,1250],[FX,FY]];
+ g.save();through(route);g.strokeStyle='rgba(4,6,13,.8)';g.lineWidth=9;g.stroke();g.strokeStyle=`rgba(${AMBER},.9)`;g.lineWidth=3.4;g.setLineDash([16,13]);g.stroke();g.restore();
+ ['scout','scribe','artificer','warden'].forEach((id,k)=>{const [x,y]=route[k+1],col=CREW[id];glow(x,y,wr*2,col,.4);
+  g.fillStyle='rgba(8,11,22,.92)';g.beginPath();g.arc(x,y,wr,0,TAU);g.fill();g.strokeStyle=`rgb(${col})`;g.lineWidth=HOME?2.6:3.5;g.stroke();crewMark(id,x,y,wr*1.17,col,1.8);});
+ g.fillStyle=`rgb(${CREAM})`;g.beginPath();g.arc(...route[0],8,0,TAU);g.fill();
+ mark(FX,FY,HOME?1.1:1.3);
+}
+
+// ================= The Outpost: four more, for the product rather than one camp =================
+const TONES=['scout','scribe','artificer','warden','wizard','other'];CREW.wizard='215,155,224';
+const farFrom=(x,y)=>Math.max(...[[0,0],[W,0],[0,H],[W,H]].map(([a,b])=>Math.hypot(a-x,b-y)));
+// A flat ground, one colour per pixel from fn(x,y) → [r,g,b], with a little dither so slow gradients don't band.
+function ground(fn){let ds=11;const DR=()=>{ds=(Math.imul(ds,1664525)+1013904223)|0;return (ds>>>0)/4294967296;};
+ const img=g.createImageData(W*K,H*K),D=img.data;
+ for(let Y=0;Y<H*K;Y++)for(let X=0;X<W*K;X++){const c=fn(X/K,Y/K),dz=(DR()-.5)*2.2,i=(Y*W*K+X)*4;D[i]=c[0]+dz;D[i+1]=c[1]+dz;D[i+2]=c[2]+dz;D[i+3]=255;}
+ g.putImageData(img,0,0);g.setTransform(K,0,0,K,0,0);}
+const disc=(x,y,r)=>{g.beginPath();g.arc(x,y,r,0,TAU);g.fill();};
+
+// ---- chart: the star chart (ui/src/hub): a sun that is nobody's, and every outpost a planet on a contour line of its own,
+// in the crew's colours turn by turn. The running ones glow; the one picked wears a ring. Bearings and a ticked dial make it a chart. ----
+function chart(){
+ const sunR=HOME?44:60,first=sunR*3.1,apart=HOME?94:114,pr=HOME?15:20;
+ sky({cx:FX,cy:FY,th:-.75,coreGlow:1.15});const far=farFrom(FX,FY);
+ // bearings: twelve faint spokes, and a dial of ticks between the sixth and seventh lines
+ g.lineCap='round';g.strokeStyle=`rgba(${CREAM},.08)`;g.lineWidth=1.3;g.beginPath();
+ for(let k=0;k<12;k++){const a=k*TAU/12+.26;g.moveTo(FX+first*.72*Math.cos(a),FY+first*.72*Math.sin(a));g.lineTo(FX+far*Math.cos(a),FY+far*Math.sin(a));}g.stroke();
+ const dial=first+apart*5.5+36;
+ for(let k=0;k<180;k++){const a=k*TAU/180+.26,long=k%15===0,mid=k%5===0,len=long?26:mid?15:8;
+  g.strokeStyle=`rgba(${long?AMBER:CREAM},${long?.75:mid?.45:.28})`;g.lineWidth=long?2:1.3;g.beginPath();
+  g.moveTo(FX+(dial-len/2)*Math.cos(a),FY+(dial-len/2)*Math.sin(a));g.lineTo(FX+(dial+len/2)*Math.cos(a),FY+(dial+len/2)*Math.sin(a));g.stroke();}
+ const startOf=i=>((60+i*137.5)%360)*Math.PI/180,RUNNING=[0,1,3,4];
+ for(let i=0;;i++){
+  const r=first+apart*i+i*i*1.3;if(r>far+80)break;
+  const has=i<6;let rot=startOf(i);
+  if(has)for(let s=0;s<72;s++){const a=startOf(i)+s*5*Math.PI/180;if(free(FX+r*Math.cos(a),FY+r*Math.sin(a),pr*2.6+10)){rot=a;break;}}
+  const pts=contourPoints(r,i);g.save();g.translate(FX,FY);g.rotate(rot);
+  g.strokeStyle=`rgba(${CREAM},${Math.max(.05,.36-i*.016)})`;g.lineWidth=i<6?2.2:1.7;g.lineJoin='round';strokePts(pts,true);
+  if(has){const col=CREW[TONES[i]],[x,y]=pts[0],on=RUNNING.includes(i);
+   g.fillStyle='rgba(6,8,18,.9)';disc(x,y,pr+7);                       // a gap in its line, as the logo's outpost has
+   if(on)glow(x,y,pr*4.6,col,.55);
+   const gr=g.createRadialGradient(x-pr*.35,y-pr*.35,pr*.1,x,y,pr);gr.addColorStop(0,`rgba(255,250,240,${on?.95:.5})`);gr.addColorStop(.45,`rgb(${col})`);gr.addColorStop(1,`rgba(${col},${on?.92:.7})`);
+   g.fillStyle=gr;g.globalAlpha=on?1:.72;disc(x,y,pr);g.globalAlpha=1;
+   if(i===0){g.strokeStyle=`rgba(${AMBER},.9)`;g.lineWidth=2.2;g.beginPath();g.arc(x,y,pr*2.05,0,TAU);g.stroke();
+    g.strokeStyle=`rgba(${AMBER},.35)`;g.lineWidth=1.4;g.setLineDash([3,7]);g.beginPath();g.arc(x,y,pr*2.6,0,TAU);g.stroke();g.setLineDash([]);}}
+  g.restore();
+ }
+ // the sun, with its corona and its two dials
+ glow(FX,FY,sunR*5.2,AMBER,.5);glow(FX,FY,sunR*2.4,'255,214,150',.5);
+ g.strokeStyle=`rgba(${AMBER},.6)`;g.lineWidth=2;g.setLineDash([2,9]);g.beginPath();g.arc(FX,FY,sunR+26,0,TAU);g.stroke();
+ g.setLineDash([]);g.strokeStyle=`rgba(${AMBER},.42)`;g.lineWidth=1.6;g.beginPath();g.arc(FX,FY,sunR+13,0,TAU);g.stroke();
+ const sg=g.createRadialGradient(FX-sunR*.3,FY-sunR*.3,sunR*.1,FX,FY,sunR);sg.addColorStop(0,'#fff0cf');sg.addColorStop(.5,'#f6b655');sg.addColorStop(1,'#d9982b');
+ g.save();g.shadowColor='rgba(240,166,64,.9)';g.shadowBlur=46*K;g.fillStyle=sg;disc(FX,FY,sunR);g.restore();
+}
+
+// ---- rings: the logo, and its rings carried on outwards. Each new ring is as the logo's outer one: solid on the left,
+// a thin line on the right with a gap in it, and an outpost's dot sitting in the gap. On the app icon's own navy, no sky. ----
+function rings(){
+ const S=HOME?1.2:1.7,far=farFrom(FX,FY);
+ ground((x,y)=>{const t=Math.min(1,Math.hypot(x-FX,y-FY)/far*1.12),n=fbm(x/700+1.3,y/700+4.1,3)-.5,e=t*t*(3-2*t);
+  return [26-17*e+n*5,44-28*e+n*6,82-50*e+n*9];});
+ glow(FX,FY,560*S,'70,110,180',.2);
+ const PREF=[28,-64,58,-20,44,-48,10];let prev=88.5;
+ for(let k=0;;k++){
+  const r=prev+27+k*3.4;if(prev*S>far+40)break;
+  const fa=Math.max(.02,.12*Math.pow(.8,k)),la=Math.max(.06,.42*Math.pow(.87,k)),rp=r*S;
+  g.fillStyle=`rgba(${CREAM},${fa})`;g.beginPath();g.arc(FX,FY,(r-2.5)*S,Math.PI/2,Math.PI*1.5);g.arc(FX,FY,(prev+2.5)*S,Math.PI*1.5,Math.PI/2,true);g.closePath();g.fill();
+  g.strokeStyle=`rgba(${CREAM},${la})`;g.lineWidth=Math.max(2,3*S*Math.pow(.9,k));g.lineCap='butt';
+  let at=null;const dr=Math.max(9,9*S*Math.pow(.96,k));
+  if(k<PREF.length)for(let s=0;s<60&&at===null;s++){const deg=PREF[k]+(s%2?-1:1)*Math.ceil(s/2)*3;if(Math.abs(deg)>80)continue;
+   const a=deg*Math.PI/180;if(free(FX+rp*Math.cos(a),FY+rp*Math.sin(a),dr+16))at=a;}
+  if(at===null){g.beginPath();g.arc(FX,FY,rp,-Math.PI/2,Math.PI/2);g.stroke();}
+  else{const gw=dr*1.75/rp,col=CREW[TONES[k%TONES.length]];
+   g.beginPath();g.arc(FX,FY,rp,-Math.PI/2,at-gw);g.stroke();g.beginPath();g.arc(FX,FY,rp,at+gw,Math.PI/2);g.stroke();
+   const x=FX+rp*Math.cos(at),y=FY+rp*Math.sin(at);glow(x,y,dr*4.2,col,.45);g.fillStyle=`rgb(${col})`;disc(x,y,dr);}
+  prev=r;
+ }
+ mark(FX,FY,S);
+}
+
+// ---- beacon: an outpost for real. A lookout on a ridge at night, its windows lit and its mast carrying the logo's dot, sending
+// rings out as the logo does; the hills are layers of contour lines; the logo is the moon. ----
+function lookout(x,y,s){
+ const line=`rgba(${CREAM},.82)`,ink='rgb(7,9,18)';
+ g.save();g.translate(x,y);g.scale(s,s);g.lineJoin='round';g.lineCap='round';g.strokeStyle=line;
+ g.lineWidth=2.6;g.beginPath();g.moveTo(-34,8);g.lineTo(-22,-92);g.moveTo(34,8);g.lineTo(22,-92);g.stroke();
+ g.lineWidth=1.7;g.beginPath();g.moveTo(-31,-18);g.lineTo(26,-58);g.moveTo(31,-18);g.lineTo(-26,-58);g.moveTo(-31,-18);g.lineTo(31,-18);g.moveTo(-26,-58);g.lineTo(26,-58);
+ g.moveTo(-26,-58);g.lineTo(22,-92);g.moveTo(26,-58);g.lineTo(-22,-92);g.stroke();
+ g.lineWidth=3.2;g.beginPath();g.moveTo(-48,-92);g.lineTo(48,-92);g.stroke();
+ g.lineWidth=1.6;g.beginPath();g.moveTo(-48,-92);g.lineTo(-48,-107);g.lineTo(-34,-107);g.moveTo(48,-92);g.lineTo(48,-107);g.lineTo(34,-107);g.stroke();
+ glow(0,-116,120,AMBER,.5);
+ g.fillStyle=ink;g.fillRect(-32,-138,64,46);
+ const wg=g.createLinearGradient(0,-131,0,-105);wg.addColorStop(0,'#ffe2a6');wg.addColorStop(1,'#f0a640');g.fillStyle=wg;g.fillRect(-25,-131,50,25);
+ g.fillStyle=ink;g.fillRect(-9.5,-131,3,25);g.fillRect(6.5,-131,3,25);
+ g.lineWidth=2.6;g.strokeRect(-32,-138,64,46);
+ g.fillStyle=ink;g.beginPath();g.moveTo(-46,-138);g.lineTo(0,-168);g.lineTo(46,-138);g.closePath();g.fill();g.stroke();
+ g.lineWidth=2.2;g.beginPath();g.moveTo(0,-168);g.lineTo(0,-222);g.stroke();
+ [[34,.62],[58,.4],[86,.22]].forEach(([r,a])=>{g.strokeStyle=`rgba(${CREAM},${a})`;g.lineWidth=2.2;g.beginPath();g.arc(0,-222,r,-Math.PI*.86,-Math.PI*.14);g.stroke();});
+ glow(0,-222,46,AMBER,.75);g.fillStyle='#D9982B';disc(0,-222,8.5);g.fillStyle='rgba(255,236,196,.9)';disc(0,-222,3.4);
+ g.restore();
+}
+function beacon(){
+ const [MX,MY,MS]=HOME?[905,345,.82]:[FX,FY,1.3],[TX,TY,TS]=HOME?[FX,1512,1]:[962,2240,1.2];
+ sky({cx:MX,cy:MY+260,th:-.5,coreGlow:.7});
+ mark(MX,MY,MS);
+ // back to front: two ranges of mountains, then hills. `at` pins a ridge so it passes through that point (the lookout stands
+ // there, on a rise of its own); `far` puts another outpost's light on that range, a long way off.
+ const LAYERS=HOME?[
+  {base:1400,amp:260,scale:300,sharp:1,col:'27,31,54',far:980},{base:1480,amp:200,scale:260,sharp:1,col:'21,24,43',far:150},
+  {at:[TX,TY],amp:110,scale:380,rise:[120,200],col:'15,17,32',post:1},
+  {base:1830,amp:130,scale:340,col:'12,14,27'},{base:2130,amp:140,scale:320,col:'9,11,22'},{base:2450,amp:130,scale:300,col:'7,9,18'},{base:2770,amp:110,scale:300,col:'5,7,14'},
+ ]:[
+  {base:2080,amp:230,scale:300,sharp:1,col:'27,31,54',far:170},{base:2170,amp:190,scale:260,sharp:1,col:'21,24,43',far:420},
+  {at:[TX,TY],amp:110,scale:380,rise:[120,200],col:'15,17,32',post:1},
+  {base:2530,amp:120,scale:330,col:'10,12,24'},{base:2770,amp:110,scale:300,col:'6,8,16'},
+ ];
+ LAYERS.forEach((L,li)=>{
+  const off=li*5.37+1.9;
+  const raw=x=>{const n=fbm(x/L.scale+off,off*1.7,4),h=Math.max(0,Math.min(1,L.sharp?1-Math.abs(2*n-1)*2:(n-.25)*2));
+   return -L.amp*h-(L.rise?L.rise[0]*Math.exp(-((x-L.at[0])**2)/(2*L.rise[1]**2)):0);};
+  const base=L.at?L.at[1]-raw(L.at[0]):L.base,pts=[];for(let x=-24;x<=W+24;x+=6)pts.push([x,base+raw(x)]);
+  const top=Math.min(...pts.map(p=>p[1]));
+  if(L.far)for(let x=L.far;x<W-60;x+=14){const y=base+raw(x);if(!free(x,y-12,26)||Math.abs(x-TX)<200)continue;
+   g.strokeStyle=`rgba(${CREAM},.6)`;g.lineWidth=1.5;g.beginPath();g.moveTo(x,y+2);g.lineTo(x,y-17);g.stroke();
+   glow(x,y-17,30,AMBER,.7);g.fillStyle='#f0a640';disc(x,y-17,3.6);break;}
+  if(L.post)lookout(TX,TY+6,TS);                                           // behind its own ridge's edge, in front of the mountains
+  g.save();g.beginPath();g.moveTo(-24,H+24);pts.forEach(p=>g.lineTo(p[0],p[1]));g.lineTo(W+24,H+24);g.closePath();
+  const gr=g.createLinearGradient(0,top,0,top+(L.sharp?620:760));gr.addColorStop(0,`rgb(${L.col})`);gr.addColorStop(1,'rgb(5,7,15)');g.fillStyle=gr;g.fill();g.clip();
+  if(L.post)glow(TX,TY+40,320,AMBER,.2);
+  g.lineJoin='round';g.lineCap='round';
+  for(let j=0;j<11;j++){const dy=j?(L.sharp?30:24)*j+j*j*5:0,flat=Math.max(.1,1-j*(L.sharp?.11:.075));
+   g.strokeStyle=j?`rgba(${CREAM},${Math.max(.03,.21-j*.02)})`:`rgba(${CREAM},${.52-li*.03})`;g.lineWidth=j?1.4:2.2;g.beginPath();
+   pts.forEach(([x,y],k)=>{const yy=top+(y-top)*flat+dy+(j?j*7*(fbm(x/240+j*3.1+off,j*1.3+off,3)-.5):0);k?g.lineTo(x,yy):g.moveTo(x,yy);});g.stroke();}
+  g.restore();
+ });
+}
+
+// ---- paper: the same country by day, as a map on the app's own paper: contour lines in ink, a dashed route in the accent,
+// and an outpost at each stop, drawn as a little logo with its dot in its own colour. The one light wallpaper. ----
+const INK='42,35,28',NAVY='20,35,63',RUST='158,92,12';
+const LIGHT={scout:'63,125,58',scribe:'106,85,201',artificer:'180,87,42',warden:'61,95,158',wizard:'155,78,163',other:'47,111,125'};
+const MARK_L=new Image(),MARK_L_SVG='<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200" width="2460" height="2460"><path fill="#14233F" d="M100 10 A90 90 0 0 0 100 190 L100 166.5 A66.5 66.5 0 0 1 100 33.5 Z M100 38.5 A61.5 61.5 0 0 0 100 161.5 L100 142.5 A42.5 42.5 0 0 1 100 57.5 Z M100 62.5 A37.5 37.5 0 0 0 100 137.5 L100 120.5 A20.5 20.5 0 0 1 100 79.5 Z"/><g fill="none" stroke="#14233F" stroke-width="4"><path d="M100 60 A40 40 0 0 1 100 140"/><path d="M100 36 A64 64 0 0 1 100 164"/><path d="M100 12.0 A88.0 88.0 0 0 1 151.73 28.81 M171.19 48.27 A88.0 88.0 0 0 1 100 188.0"/></g><circle cx="100" cy="100" r="15.5" fill="#B97A12"/><circle cx="162.23" cy="37.77" r="9" fill="#B97A12"/></svg>';
+function post(x,y,r,col,D){
+ g.save();g.shadowColor=D?'rgba(0,0,0,.55)':'rgba(60,40,20,.22)';g.shadowBlur=14*K;g.shadowOffsetY=3*K;g.fillStyle=D?'#24201b':'#fffcf6';disc(x,y,r+r*.34);g.restore();
+ if(D){g.strokeStyle='#453d34';g.lineWidth=1.6;g.beginPath();g.arc(x,y,r+r*.34,0,TAU);g.stroke();}
+ const a=-Math.PI/4,dr=r*.2,gw=dr*1.7/r,NAVY=D?CREAM:'20,35,63';
+ g.fillStyle=`rgb(${NAVY})`;g.beginPath();g.arc(x,y,r*.74,Math.PI/2,Math.PI*1.5);g.arc(x,y,r*.34,Math.PI*1.5,Math.PI/2,true);g.closePath();g.fill();
+ g.strokeStyle=`rgb(${NAVY})`;g.lineCap='butt';g.lineWidth=Math.max(2,r*.07);
+ g.beginPath();g.arc(x,y,r*.55,-Math.PI/2,Math.PI/2);g.stroke();
+ g.beginPath();g.arc(x,y,r,a+gw,a-gw+TAU);g.stroke();
+ g.save();if(D){g.shadowColor=`rgba(${col},.85)`;g.shadowBlur=r*.45*K;}
+ g.fillStyle=`rgb(${col})`;disc(x,y,r*.19);disc(x+r*Math.cos(a),y+r*Math.sin(a),dr);g.restore();
+}
+// paper(true) is the same map in the app's dark theme: its dark ground, cream lines, amber summit and route (`scene=paper-dark`).
+function paper(D){
+ ground(D?(x,y)=>{const n=fbm(x/380+5,y/380+2,4)-.5,v=Math.max(0,Math.hypot((x-W/2)/W,(y-H/2)/H)-.22)*11;return [23+n*7-v,20+n*6-v*.92,17.5+n*6-v*.85];}:(x,y)=>{const n=fbm(x/380+5,y/380+2,4)-.5,v=Math.max(0,Math.hypot((x-W/2)/W,(y-H/2)/H)-.22)*34;return [245+n*9-v,239+n*9-v*1.08,228+n*10-v*1.35];});
+ const [P2,P3]=HOME?[[1050,420],[230,2300]]:[[1100,1550],[230,2350]];
+ const height=(x,y)=>{const n=fbm(x/430+2,y/430+9,4),d=Math.hypot(x-FX,(y-FY)*.85);
+  return .95*Math.exp(-d*d/(2*620*620))+.45*Math.exp(-((x-P3[0])**2+(y-P3[1])**2)/(2*300*300))+.35*Math.exp(-((x-P2[0])**2+(y-P2[1])**2)/(2*260*260))+.55*(n-.5);};
+ // the map's own grid, faint
+ g.strokeStyle=D?`rgba(${CREAM},.05)`:`rgba(${INK},.06)`;g.lineWidth=1.2;g.beginPath();for(let x=160;x<W;x+=320){g.moveTo(x,0);g.lineTo(x,H);}for(let y=228;y<H;y+=320){g.moveTo(0,y);g.lineTo(W,y);}g.stroke();
+ const STEP=6,NX=Math.ceil(W/STEP)+1,NY=Math.ceil(H/STEP)+1,F=new Float32Array(NX*NY);
+ for(let j=0;j<NY;j++)for(let i=0;i<NX;i++)F[j*NX+i]=height(i*STEP,j*STEP);
+ const LEVELS=34,lo=-.3,hi=1.12;g.lineCap='round';
+ const SEG={1:[[3,0]],2:[[0,1]],3:[[3,1]],4:[[1,2]],5:[[3,0],[1,2]],6:[[0,2]],7:[[3,2]],8:[[2,3]],9:[[0,2]],10:[[0,1],[2,3]],11:[[1,2]],12:[[1,3]],13:[[0,1]],14:[[0,3]]};
+ for(let L=0;L<LEVELS;L++){const v=lo+(hi-lo)*L/LEVELS,index=L%5===0,top=L>LEVELS*.72;
+  g.strokeStyle=D?(top?`rgba(${AMBER},${index?.6:.34})`:`rgba(${CREAM},${index?.34:.15})`):top?`rgba(${RUST},${index?.7:.42})`:`rgba(${INK},${index?.4:.2})`;g.lineWidth=index?2.2:1.3;g.beginPath();
+  for(let j=0;j<NY-1;j++)for(let i=0;i<NX-1;i++){
+   const a=F[j*NX+i],b=F[j*NX+i+1],cc=F[(j+1)*NX+i+1],d=F[(j+1)*NX+i],x=i*STEP,y=j*STEP;
+   const cs=(a>v)|((b>v)<<1)|((cc>v)<<2)|((d>v)<<3);if(cs===0||cs===15)continue;
+   const e=[[x+STEP*(v-a)/(b-a),y],[x+STEP,y+STEP*(v-b)/(cc-b)],[x+STEP*(v-d)/(cc-d),y+STEP],[x,y+STEP*(v-a)/(d-a)]];
+   for(const [p,q] of SEG[cs]){g.moveTo(e[p][0],e[p][1]);g.lineTo(e[q][0],e[q][1]);}}
+  g.stroke();}
+ const wr=HOME?27:42,S=HOME?1.1:1.3;
+ const route=HOME?[[640,2755],[1003,2240],[278,1860],[1003,1530],[278,1200],[FX,FY]]
+                 :[[640,2590],[330,2420],[950,2330],[1100,1900],[1120,1250],[FX,FY]];
+ g.save();through(route);g.strokeStyle=D?'rgba(19,17,15,.92)':'rgba(245,239,228,.92)';g.lineWidth=10;g.stroke();g.strokeStyle=`rgb(${D?AMBER:RUST})`;g.lineWidth=3.6;g.setLineDash([16,13]);g.stroke();g.restore();
+ ['scout','scribe','artificer','warden'].forEach((id,k)=>post(route[k+1][0],route[k+1][1],wr,(D?CREW:LIGHT)[id],D));
+ g.fillStyle=`rgb(${D?CREAM:NAVY})`;disc(...route[0],8);
+ g.save();g.shadowColor=D?'rgba(0,0,0,.6)':'rgba(60,40,20,.25)';g.shadowBlur=22*K;g.shadowOffsetY=4*K;g.fillStyle=D?'#24201b':'#fffcf6';disc(FX,FY,100*S+20*S);g.restore();
+ if(D){g.strokeStyle='#453d34';g.lineWidth=2;g.beginPath();g.arc(FX,FY,120*S,0,TAU);g.stroke();mark(FX,FY,S);}
+ else g.drawImage(MARK_L,FX-100*S,FY-100*S,200*S,200*S);
+}
+
+const SCENES={system,memory,crew,trail,chart,rings,beacon,paper,'paper-dark':()=>paper(true)};
+if(SCENE.startsWith('paper'))document.documentElement.style.background=document.body.style.background=SCENE==='paper'?'#f5efe4':'#13110f';
+let loaded=0;MARK.onload=MARK_L.onload=()=>{if(++loaded<2)return;SCENES[SCENE]();overlay();document.title='done';};
+MARK.src='data:image/svg+xml;charset=utf-8,'+encodeURIComponent(MARK_SVG);
+MARK_L.src='data:image/svg+xml;charset=utf-8,'+encodeURIComponent(MARK_L_SVG);
+</script></body></html>
