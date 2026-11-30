@@ -414,7 +414,7 @@ test("a chronicle is kept per week, the newest first", () => {
   const all = chron.chronicles(project.id);
   assert.deepEqual(all.map((c) => c.week), ["2026-11-09", "2026-11-02"]);
   assert.equal(all[0].text, written.trim());
-  assert.equal(all[0].label, "09/11 to 15/11/2026"); // what a person reads; the prompt keeps weekLabel's words
+  assert.equal(all[0].label, "11/09 to 11/15/2026"); // what a person reads; the prompt keeps weekLabel's words
   assert.throws(() => chron.saveChronicle("../x", "2026-11-09", "x"), /No such project or week/);
   assert.throws(() => chron.saveChronicle(project.id, "../../x", "x"), /No such project or week/);
   const page = chron.chroniclePage(project.id)!;

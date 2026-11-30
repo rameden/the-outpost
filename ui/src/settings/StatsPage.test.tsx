@@ -15,7 +15,7 @@ test("the week whose numbers are shown is this one once it has anything in it, o
 test("Stats: the week in headline numbers, ranked bars, and every week as a table; one project's on request", async () => {
   const asked = camp({ "/api/home": page() });
   render(<StatsPage S={S()} />);
-  expect(await screen.findByText("The week of 09/11 to 15/11/2026")).toBeTruthy();
+  expect(await screen.findByText("The week of 11/09 to 11/15/2026")).toBeTruthy();
   const tile = (label: string) => screen.getAllByText(label)[0].parentElement!.textContent; // (the table below names some of the same things)
   expect(tile("Requests you typed")).toBe("Requests you typed12down from 20 the week before");
   expect(tile("Spent operating")).toBe("Spent operating58%down from 70% the week before");
@@ -25,7 +25,7 @@ test("Stats: the week in headline numbers, ranked bars, and every week as a tabl
   expect(asks).toEqual(["Building and changing5", "Bringing in review feedback3", "Asking for a write-up3", "Saying “go ahead”1"]); // largest first; a kind with none isn't listed
   expect(within(screen.getByText("Who did the work").parentElement!).getAllByRole("listitem")[0].getAttribute("title")).toBe("Quartermaster: 9 runs (60%)");
   const rows = within(screen.getByRole("table")).getAllByRole("row").map((r) => r.textContent);
-  expect(rows).toEqual(["Week ofYou typedOperatingStarted by MaeMergedCrew timeUsed", "09/11 to 15/111258%111.5 h$12.50", "02/11 to 08/112070%011.5 h$12.50"]); // newest first
+  expect(rows).toEqual(["Week ofYou typedOperatingStarted by MaeMergedCrew timeUsed", "11/09 to 11/151258%111.5 h$12.50", "11/02 to 11/082070%011.5 h$12.50"]); // newest first
   fireEvent.change(screen.getByRole("combobox"), { target: { value: "p1" } });
   await waitFor(() => expect(asked).toContain("GET /api/home?project=p1"));
   cleanup();

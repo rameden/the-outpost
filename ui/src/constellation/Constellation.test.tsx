@@ -230,7 +230,7 @@ test("picking a star opens its panel: the line, where it came from, when it was 
   const panel = within(screen.getByRole("complementary", { name: "The line you picked" }));
   expect(panel.getByRole("heading", { name: "Scribe's memory" })).toBeTruthy();
   expect(panel.getByText("Use British spelling")).toBeTruthy();
-  expect(panel.getByText("02/01/2026")).toBeTruthy();
+  expect(panel.getByText("01/02/2026")).toBeTruthy();
   expect(panel.getByText(/the crew noted it/)).toBeTruthy();
   expect(panel.getByText(/^Recalled 3 times, last on /)).toBeTruthy();
   fireEvent.click(panel.getByRole("button", { name: "Write the release notes" }));

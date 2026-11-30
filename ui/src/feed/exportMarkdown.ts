@@ -22,7 +22,7 @@ function closed(text: string): string {
 
 const day = (iso: string) => {
   const d = new Date(iso);
-  return Number.isNaN(d.getTime()) ? "" : date(d); // day / month / year, as everywhere else
+  return Number.isNaN(d.getTime()) ? "" : date(d); // month / day / year, as everywhere else
 };
 
 export function conversationMarkdown(title: string, started: string, nodes: FeedNode[]): string {

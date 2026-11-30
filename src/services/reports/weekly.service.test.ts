@@ -127,7 +127,7 @@ test("an empty camp gets a short, honest review, and no error", () => {
   const path = writeWeeklyReview(END);
   assert.equal(path, "camp/reviews/2026-W47.md");
   const text = readFileSync(path, "utf8");
-  assert.match(text, /^# Outpost weekly review: 2026-W47\n\nMon 16 Nov to Sun 22 Nov 2026\.\n/);
+  assert.match(text, /^# Outpost weekly review: 2026-W47\n\nMon Nov 16 to Sun Nov 22, 2026\.\n/);
   assert.match(text, /\nNothing ran this week\.\n/);
   assert.doesNotMatch(text, /^## /m, "no sections with nothing in them");
   assert.ok(text.split("\n").length < 12, "short");
@@ -219,7 +219,7 @@ test("the page has its sections in order, in plain words", () => {
     "## Worth making into evals",
   ]);
   for (const line of [
-    "Mon 16 Nov to Sun 22 Nov 2026.",
+    "Mon Nov 16 to Sun Nov 22, 2026.",
     "- Runs: 8 (2 scheduled jobs, 6 you asked for)",
     "- How they ended: 4 finished, 1 stopped, 1 ran out of turns, 2 failed with an error",
     "- Cost: $12.95 ($0.20 of it is an estimate for work done on your Claude subscription, not a bill)",
@@ -259,7 +259,7 @@ test("part of a week says so, and counts only the days it covers", () => {
   const r = weeklyReview(at(18, 9).getTime(), 2); // Monday 09:00 to Wednesday 09:00
   assert.equal(r.wholeWeek, false);
   assert.deepEqual(ids(r.costliest), ["exp-a", "exp-b", undefined], "the last is the line with no id");
-  assert.match(renderWeeklyReview(r), /\nThe 2 days up to Wed 18 Nov 2026, 09:00\. The week isn't over, so this is how it looks so far\.\n/);
+  assert.match(renderWeeklyReview(r), /\nThe 2 days up to Wed Nov 18, 2026, 09:00\. The week isn't over, so this is how it looks so far\.\n/);
 });
 
 test("lines without a build are counted all the same, and there's no By build section", () => {
@@ -330,7 +330,7 @@ test("the file is named for the ISO week, across a year's end too", () => {
   // The week that ends on Sunday 3 January 2027 is written whole under the old year's name.
   const whole = writeWeeklyReview(new Date(2027, 0, 4).getTime() - 1);
   assert.equal(whole, "camp/reviews/2026-W53.md");
-  assert.match(readFileSync(whole, "utf8"), /\nMon 28 Dec to Sun 3 Jan 2027\.\n/);
+  assert.match(readFileSync(whole, "utf8"), /\nMon Dec 28 to Sun Jan 3, 2027\.\n/);
 });
 
 test("/week writes the days up to now; /week last writes last week whole", () => {
@@ -339,12 +339,12 @@ test("/week writes the days up to now; /week last writes last week whole", () =>
   const so = weekReport("", now);
   assert.equal(so.path, "camp/reviews/2026-W48.md");
   assert.equal(so.text, readFileSync(so.path, "utf8"));
-  assert.match(so.text, /The 7 days up to Wed 25 Nov 2026, 10:00\./);
+  assert.match(so.text, /The 7 days up to Wed Nov 25, 2026, 10:00\./);
   assert.match(so.text, /- Runs: 7 \(/, "Wednesday 10:00 to Wednesday 10:00: five from last week, and the two that ended on Monday");
 
   const last = weekReport(" Last ", now);
   assert.equal(last.path, "camp/reviews/2026-W47.md");
-  assert.match(last.text, /Mon 16 Nov to Sun 22 Nov 2026\./);
+  assert.match(last.text, /Mon Nov 16 to Sun Nov 22, 2026\./);
   assert.match(last.text, /- Runs: 8 /);
 });
 
@@ -358,7 +358,7 @@ test("by itself: last week's review is written once the week is over, and only o
   assert.equal(reviewPath(end), path);
 
   assert.equal(maybeWriteWeeklyReview(wednesday), path);
-  assert.match(readFileSync(path, "utf8"), /\nMon 11 Nov to Sun 17 Nov 2024\.\n/);
+  assert.match(readFileSync(path, "utf8"), /\nMon Nov 11 to Sun Nov 17, 2024\.\n/);
   assert.match(readFileSync(path, "utf8"), /\nNothing ran this week\.\n/, "a quiet week still gets its page");
 
   // Again in the same process: nothing to do. Again after a restart: the file says it's done.

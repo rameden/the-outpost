@@ -249,7 +249,7 @@ test("with no brief yet it says so and offers to write one; an earlier day's can
   camp({ "/api/home": page(), "/api/brief": { ...brief, day: "2026-11-12" } });
   show();
   fireEvent.change(await screen.findByRole("combobox", { name: "Which day's brief" }), { target: { value: "2026-11-12" } });
-  expect(await screen.findByText("The brief for 12/11/2026.")).toBeTruthy();
+  expect(await screen.findByText("The brief for 11/12/2026.")).toBeTruthy();
   expect(screen.queryByRole("button", { name: /^Address it/ })).toBeNull(); // yesterday's next steps aren't today's
   expect(screen.queryByText("Where you left off")).toBeNull();
   // It reads as it was written: its own count and lines, and no way into today's Inbox from it.
@@ -259,12 +259,12 @@ test("with no brief yet it says so and offers to write one; an earlier day's can
   expect(within(then).queryByRole("button", { name: "Open the inbox" })).toBeNull();
 });
 
-test("on a weekend Home shows Friday's brief as Friday's, and a day's date in the picker reads day / month / year", async () => {
+test("on a weekend Home shows Friday's brief as Friday's, and a day's date in the picker reads month / day / year", async () => {
   camp({ "/api/home": page({ today: "2026-11-14" }) }); // a Saturday; the latest brief is from Friday the 13th
   show();
   expect(await screen.findByText("This is Friday's brief.")).toBeTruthy();
   const picker = screen.getByRole("combobox", { name: "Which day's brief" });
-  expect([...(picker as HTMLSelectElement).options].map((o) => [o.value, o.textContent])).toEqual([["", "Latest brief"], ["2026-11-12", "12/11/2026"]]);
+  expect([...(picker as HTMLSelectElement).options].map((o) => [o.value, o.textContent])).toEqual([["", "Latest brief"], ["2026-11-12", "11/12/2026"]]);
 });
 
 const night = (over: Partial<NonNullable<HomePage["night"]>> = {}): NonNullable<HomePage["night"]> => ({
@@ -438,6 +438,6 @@ test("Today carries the notice above everything else, and not on an earlier day'
   fireEvent.click(within(box).getByRole("button", { name: "Add an API key" }));
   expect(props.onOpenSettings).toHaveBeenCalledWith("models");
   fireEvent.change(screen.getByRole("combobox", { name: "Which day's brief" }), { target: { value: "2026-11-12" } });
-  await screen.findByText("The brief for 12/11/2026.");
+  await screen.findByText("The brief for 11/12/2026.");
   expect(screen.queryByRole("alert", { name: "What the crew runs on" })).toBeNull();
 });
