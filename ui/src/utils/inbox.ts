@@ -1,10 +1,11 @@
 // The inbox's count: one number for everything waiting on you, worked out in one place so the
 // header, the sidebar, Today, Memory, the dock and the Inbox itself always say the same.
 //
-// waiting: what needs you to do something. Decisions the crew is waiting on, pull requests with
-// something new, chained requests that are held, runs that failed, and what the crew proposed to
-// remember or to add as a skill.
+// waiting: what needs you to do something. Decisions the crew is waiting on, chained requests that
+// are held, runs that failed, and what the crew proposed to remember or to add as a skill.
 // fresh: what is only news. Runs that finished since you looked, and unread reports.
+// Pull requests with something new aren't counted (they'd keep the tab's number up for as long as
+// a review takes): the Inbox still lists them, and Activity → Pull requests has them all.
 // The Inbox (components/Inbox.tsx) lists every one of them and is where each is handled.
 
 import { api } from "../services/api.service.ts";
@@ -18,7 +19,7 @@ export const NO_INBOX: InboxCount = { waiting: 0, fresh: 0, total: 0 };
 
 // asks: how many decisions are open in the feed (every one, whichever conversation it belongs to).
 export function inboxCount(S: CampState | null | undefined, needs: Need[], asks: number): InboxCount {
-  const doing = needs.filter((n) => n.kind === "pr" || n.kind === "held" || n.kind === "failed").length;
+  const doing = needs.filter((n) => n.kind === "held" || n.kind === "failed").length;
   const waiting = asks + doing + (S?.memoryProposals?.length ?? 0) + (S?.skills?.length ?? 0);
   const fresh = needs.filter((n) => n.kind === "finished").length + unreadCount(S);
   return { waiting, fresh, total: waiting + fresh };

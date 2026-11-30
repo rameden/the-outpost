@@ -13,6 +13,7 @@ export type { GithubStatus } from "../../../src/services/integrations/github.ser
 export type { SessionLine } from "../../../src/services/memory/memory.service.ts";
 export type { RepoInfo, WorkspaceStatus } from "../../../src/services/projects/repos.service.ts";
 export type { PrDraft, PrState } from "../../../src/services/projects/pulls.service.ts";
+export type { OpenPulls } from "../../../src/routes/repos.routes.ts";
 export type { TerminalInfo } from "../../../src/services/outposts/term.service.ts";
 export type { TermAction } from "../../../src/services/outposts/settings.service.ts";
 export type { MemoryPlace, MemoryLine, Proposal } from "../../../src/services/memory/keeping.service.ts";

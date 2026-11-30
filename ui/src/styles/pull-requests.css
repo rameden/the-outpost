@@ -110,3 +110,13 @@
 .skill-editor-note { margin-right: auto; min-width: 0; }
 @media (max-width: 720px) { .skill-editor-body { grid-template-columns: 1fr; grid-template-rows: auto minmax(0, 1fr); } .skill-editor-files { border-right: 0; border-bottom: 1px solid var(--border); max-height: 120px; } }
 
+
+/* The Activity page's open pull requests */
+.pull-card .card-top a.who { color: var(--text); text-decoration: none; min-width: 0; overflow-wrap: anywhere; }
+.pull-card .card-top a.who:hover { text-decoration: underline; }
+.pull-card .meta code { font-size: 12px; }
+.pull-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 8px; }
+.pulls-error { color: var(--bad); }
+.pulls-head { margin: 16px 0 8px; font-size: 14px; font-weight: 600; }
+.pulls-head .meta { font-weight: 400; }
+.pulls-page > .pulls-head:first-of-type { margin-top: 4px; }

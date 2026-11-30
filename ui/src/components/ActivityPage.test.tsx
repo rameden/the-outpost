@@ -13,6 +13,7 @@ beforeEach(() => {
   vi.stubGlobal("fetch", vi.fn(async (path: string, init?: RequestInit) => {
     if (init?.body) posts.push({ path, body: JSON.parse(String(init.body)) });
     if (String(path).startsWith("/api/home")) return new Response(JSON.stringify(home), { status: 200 });
+    if (String(path).startsWith("/api/pulls")) return new Response(JSON.stringify(pullsRead), { status: 200 });
     return new Response(JSON.stringify({ ok: true }), { status: 200 });
   }));
 });
@@ -20,6 +21,12 @@ afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
 const home = { name: "Ryley", today: "2026-11-16", brief: null, days: [], board: { weeks: [] }, offers: [], held: [], retros: [],
   drive: { brief: true, briefAt: "08:00", retro: true, debrief: false }, pulls: { count: 0 } };
+const pull = { url: "https://github.com/o/r/pull/7", number: 7, repo: "o/r", link: "r", title: "Speed up the feed", branch: "feed-speed", draft: false,
+  created: "2026-11-29T10:00:00Z", review: null, conflicts: false, failing: 1, pending: 0, says: "1 failing check", waiting: true, ready: false, conversation: "c1" };
+const teamPull = { url: "https://github.com/o/r/pull/9", number: 9, repo: "o/r", link: "r", title: "Fix the login page", branch: "login-fix", author: "sam", draft: false,
+  created: "2026-11-28T10:00:00Z", updated: "2026-11-30T08:00:00Z", review: null, conflicts: false, checks: "passing", askedOfYou: true, says: "your review is requested" };
+const noTeam = { fetched: "", pulls: [] };
+let pullsRead: object = { fetched: "2026-11-30T09:00:00Z", login: "me", pulls: [pull], team: noTeam };
 const inbox = [
   { heading: "2026-11-16 08:00 · morning-brief", body: "Where things stand.", seen: false },
   { heading: "2026-11-15 09:00 · digest", body: "Two new pages.", seen: false },
@@ -30,7 +37,7 @@ const camp = (over: object = {}) => ({
   settings: { questsAtOnce: 4, outpost: "Home", prWatch: true }, history: { conversations: [], projects: [] }, queued: [], running: [], memoryProposals: [], triggers: [], ...over,
 }) as unknown as CampState;
 
-function show(tab: "usage" | "stats" | "unasked" | "jobs" | "inbox", S = camp(), count: InboxCount = { waiting: 0, fresh: 2, total: 2 }) {
+function show(tab: "usage" | "stats" | "unasked" | "jobs" | "inbox" | "pulls", S = camp(), count: InboxCount = { waiting: 0, fresh: 2, total: 2 }) {
   const setTab = vi.fn(), refresh = vi.fn(), onOpenSettings = vi.fn(), setView = vi.fn(), onSeenAll = vi.fn(), onStartTicket = vi.fn();
   render(<ActivityPage S={S} store={createFeedStore()} tab={tab} setTab={setTab} refresh={refresh} onOpenSettings={onOpenSettings} setView={setView} inbox={count} onSeenAll={onSeenAll} onStartTicket={onStartTicket} />);
   return { setTab, refresh, onOpenSettings, setView, onSeenAll };
@@ -49,16 +56,16 @@ test("Usage shows a request and its result with their formatting, not the marks 
   expect(result.textContent).not.toContain("*");
 });
 
-test("the tabs are Inbox (first, with the inbox's count), Usage, Stats, Automatic work and Scheduled jobs", () => {
+test("the tabs are Inbox (first, with the inbox's count), Pull requests, Usage, Stats, Automatic work and Scheduled jobs", () => {
   const { setTab } = show("usage", camp(), { waiting: 3, fresh: 2, total: 5 });
   const tabs = within(screen.getByRole("tablist", { name: "Activity" })).getAllByRole("tab");
-  expect(tabs.map((t) => t.textContent)).toEqual(["Inbox5", "Usage", "Stats", "Automatic work", "Scheduled jobs"]);
-  expect(tabs[1].getAttribute("aria-selected")).toBe("true"); // a tab chosen before is still the one shown
-  fireEvent.click(tabs[4]);
+  expect(tabs.map((t) => t.textContent)).toEqual(["Inbox5", "Pull requests", "Usage", "Stats", "Automatic work", "Scheduled jobs"]);
+  expect(tabs[2].getAttribute("aria-selected")).toBe("true"); // a tab chosen before is still the one shown
+  fireEvent.click(tabs[5]);
   expect(setTab).toHaveBeenCalledWith("jobs");
   expect(screen.getByText(/what's waiting on you\.$/)).toBeTruthy();
   // With nothing in the inbox the tab has no number.
-  expect(activityTabs().map((t) => [t.id, t.label, t.count ?? 0])).toEqual([["inbox", "Inbox", 0], ["usage", "Usage", 0], ["stats", "Stats", 0], ["unasked", "Automatic work", 0], ["jobs", "Scheduled jobs", 0]]);
+  expect(activityTabs().map((t) => [t.id, t.label, t.count ?? 0])).toEqual([["inbox", "Inbox", 0], ["pulls", "Pull requests", 0], ["usage", "Usage", 0], ["stats", "Stats", 0], ["unasked", "Automatic work", 0], ["jobs", "Scheduled jobs", 0]]);
   expect(activityTabs(4)[0].count).toBe(4);
 });
 
@@ -77,7 +84,7 @@ test("the arrow keys move along the tabs", () => {
   fireEvent.keyDown(screen.getByRole("tab", { name: "Usage" }), { key: "ArrowRight" });
   expect(setTab).toHaveBeenLastCalledWith("stats");
   fireEvent.keyDown(screen.getByRole("tab", { name: "Usage" }), { key: "ArrowLeft" });
-  expect(setTab).toHaveBeenLastCalledWith("inbox"); // the Inbox is just before Usage now
+  expect(setTab).toHaveBeenLastCalledWith("pulls"); // Pull requests is just before Usage now
 });
 
 test("Usage links to the limits in Settings, where they're changed", () => {
@@ -105,4 +112,36 @@ test("the Inbox tab is the Inbox: its count in a sentence, and reports that can 
     { path: "/api/inbox/seen", body: { all: true } },
   ]);
   expect(refresh).toHaveBeenCalledTimes(2);
+});
+
+test("Pull requests lists your open ones from GitHub, links each, and opens the conversation that worked on it", async () => {
+  pullsRead = { fetched: "2026-11-30T09:00:00Z", login: "me", pulls: [pull], team: noTeam };
+  const { setView } = show("pulls");
+  const link = await screen.findByRole("link", { name: "Speed up the feed" });
+  expect(link.getAttribute("href")).toBe(pull.url);
+  expect(screen.getByText(/1 open pull request by me/)).toBeTruthy();
+  expect(screen.getByText("1 failing check").className).toContain("bad");
+  fireEvent.click(screen.getByRole("button", { name: "Open conversation" }));
+  expect(setView).toHaveBeenCalledWith({ kind: "conversation", id: "c1" });
+  fireEvent.click(screen.getByRole("button", { name: "Refresh" }));
+  await act(async () => {});
+  expect(posts.some((p) => p.path === "/api/pulls/check")).toBe(true);
+});
+
+test("Pull requests says when nothing is open, and why GitHub couldn't be read", async () => {
+  pullsRead = { fetched: "", login: "", pulls: [], error: "The GitHub CLI (gh) isn't installed", team: noTeam };
+  show("pulls");
+  expect(await screen.findByText("Nothing open")).toBeTruthy();
+  expect(screen.getByText("Nothing open from teammates")).toBeTruthy();
+  expect(screen.getByRole("alert").textContent).toContain("gh) isn't installed");
+});
+
+test("Pull requests lists teammates' open ones under yours, with who opened each and whether your review is asked for", async () => {
+  pullsRead = { fetched: "2026-11-30T09:00:00Z", login: "me", pulls: [pull], team: { fetched: "2026-11-30T09:00:00Z", pulls: [teamPull] } };
+  show("pulls");
+  const link = await screen.findByRole("link", { name: "Fix the login page" });
+  expect(link.getAttribute("href")).toBe(teamPull.url);
+  expect(screen.getByText(/1 open, 1 asking for your review/)).toBeTruthy();
+  expect(link.closest("li")!.textContent).toContain("sam · o/r#9");
+  expect(screen.getByText("your review is requested").className).toContain("live");
 });

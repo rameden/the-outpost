@@ -25,12 +25,13 @@ const needs = [
   need("finished", "c7", "Fix the footer", "Finished since you last looked"),
 ];
 
-test("the count: decisions, pull requests, held and failed runs and proposals are waiting on you; finished runs and unread reports are new", () => {
+test("the count: decisions, held and failed runs and proposals are waiting on you; finished runs and unread reports are new", () => {
   const S = camp({ memoryProposals: [{ id: "m1" }, { id: "m2" }], skills: [{ name: "s" }], inbox: [{ seen: false }, { seen: true }, { seen: false }] });
-  // 3 decisions open in the feed + pr, held, failed + 2 memory + 1 skill; 1 finished + 2 unread.
-  expect(inboxCount(S, needs, 3)).toEqual({ waiting: 9, fresh: 3, total: 12 });
+  // 3 decisions open in the feed + held, failed + 2 memory + 1 skill; 1 finished + 2 unread.
+  // The pull request is listed in the Inbox but not counted, so it never shows on the tab.
+  expect(inboxCount(S, needs, 3)).toEqual({ waiting: 8, fresh: 3, total: 11 });
   // Decisions are counted from the feed, not from the list: a decision line with no open ask adds nothing.
-  expect(inboxCount(S, needs, 0)).toEqual({ waiting: 6, fresh: 3, total: 9 });
+  expect(inboxCount(S, needs, 0)).toEqual({ waiting: 5, fresh: 3, total: 8 });
   // The camp's own count of unread reports wins over counting the ones it sent.
   expect(inboxCount(camp({ inboxCount: 5, inbox: [{ seen: false }] }), [], 0)).toEqual({ waiting: 0, fresh: 5, total: 5 });
   // Nothing anywhere, and before the camp has loaded.
