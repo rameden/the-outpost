@@ -48,11 +48,15 @@ export type Project = {
   pins?: string[];         // files (camp paths) or web addresses always given to the crew
   pinned?: boolean;        // kept at the top of the list
   settings?: ProjectSettings;
+  // Folders of its own that you file its conversations into (Copy, Dev, R&D…), in the order you made them.
+  // "categories" here, so they're never mixed up with the linked folders above; the page calls them folders.
+  categories?: Category[];
 };
+export type Category = { id: string; name: string };
 export type ProjectDetails = { name?: unknown; description?: unknown; links?: unknown; link?: unknown; pins?: unknown; pinned?: unknown; settings?: unknown };
 const MAX_DESCRIPTION = 4000;
 const MAX_PINS = 12;
-type Meta = { title?: string; project?: string; removed?: boolean; titled?: boolean; movedTo?: string; via?: string }; // titled: you (or the camp) named it; movedTo: the outpost it was moved to (handover.service.ts); via: the chat app it came from
+type Meta = { title?: string; project?: string; category?: string; removed?: boolean; titled?: boolean; movedTo?: string; via?: string }; // titled: you (or the camp) named it; movedTo: the outpost it was moved to (handover.service.ts); via: the chat app it came from
 type Saved = { projects: Project[]; seenLinks: string[]; meta: Record<string, Meta>; defaultProject?: string }; // defaultProject: where a chat from Today starts, unless you pick another
 
 export type Conversation = {
@@ -65,6 +69,7 @@ export type Conversation = {
   direct: boolean;
   expeditions: string[]; // its runs, oldest first
   status: string;        // how the latest run ended ("running" while it's going)
+  category?: string;     // the folder it's filed in, within its project (one of the project's categories)
   suggest?: string;      // filed under General, but it used a folder that belongs to this project
   jira?: string;         // the Jira ticket it's working on (its key), if it was started from one
   ticket?: string;       // the Outpost ticket it's working on (tickets.service.ts), if it was started from one
@@ -152,11 +157,13 @@ export function history(): History {
     const jira = turns.find((t) => t.jira)?.jira;
     const ticket = turns.find((t) => t.ticket)?.ticket;
     const project = meta.project && known.has(meta.project) ? meta.project : GENERAL;
+    // A folder that's gone (or belongs to another project) leaves it loose in its project.
+    const category = meta.category && s.projects.find((p) => p.id === project)?.categories?.some((c) => c.id === meta.category) ? meta.category : undefined;
     // Unfiled, but it used exactly one project's folder: offer to move it there.
     const used = new Set(turns.flatMap((t) => [...(t.links ?? []), ...Object.keys(t.workspaces ?? {})]));
     const owners = project === GENERAL ? s.projects.filter((p) => p.links?.some((l) => used.has(l))) : [];
     conversations.push({
-      id, title: meta.title || titleOf(first.task), project, ...(owners.length === 1 ? { suggest: owners[0].id } : {}),
+      id, title: meta.title || titleOf(first.task), project, ...(category ? { category } : {}), ...(owners.length === 1 ? { suggest: owners[0].id } : {}),
       created: first.time, updated: last.time, agent: own.agent, direct: own.direct, ...(jira ? { jira } : {}), ...(ticket ? { ticket } : {}), ...(own.model ? { model: own.model } : {}),
       expeditions: turns.map((t) => t.expedition), status: last.status,
       ...folders(turns), ...(meta.via ? { via: meta.via } : {}),
@@ -318,7 +325,53 @@ export function markArrived(thread: string, title?: string) {
 }
 export function moveConversation(thread: string, project: string): boolean {
   if (!load().projects.some((p) => p.id === project)) return false;
-  setMeta(thread, { project });
+  // Its folder belongs to the project it's leaving.
+  setMeta(thread, { project, category: undefined });
+  return true;
+}
+
+// ---------- Folders within a project ----------
+// A project's folders sort its conversations (Copy, Dev, R&D, whatever you like). A conversation
+// is in one folder or none; taking a folder away leaves its conversations loose in the project.
+const MAX_CATEGORIES = 50;
+export function addCategory(project: string, name: unknown): Category | undefined {
+  const s = load();
+  const p = s.projects.find((x) => x.id === project);
+  const clean = cleanName(name);
+  if (!p || !clean || (p.categories?.length ?? 0) >= MAX_CATEGORIES) return undefined;
+  const category = { id: newId(), name: clean };
+  p.categories = [...(p.categories ?? []), category];
+  save(s);
+  return category;
+}
+export function renameCategory(project: string, id: string, name: unknown): boolean {
+  const s = load();
+  const c = s.projects.find((x) => x.id === project)?.categories?.find((x) => x.id === id);
+  const clean = cleanName(name);
+  if (!c || !clean) return false;
+  c.name = clean;
+  save(s);
+  return true;
+}
+export function removeCategory(project: string, id: string): boolean {
+  const s = load();
+  const p = s.projects.find((x) => x.id === project);
+  if (!p?.categories?.some((c) => c.id === id)) return false;
+  p.categories = p.categories.filter((c) => c.id !== id);
+  if (!p.categories.length) delete p.categories;
+  for (const m of Object.values(s.meta)) if (m?.category === id) delete m.category;
+  save(s);
+  return true;
+}
+// File a conversation in one of its project's folders, or take it out of its folder ("" or none).
+export function fileInCategory(thread: string, category: unknown): boolean {
+  const s = load();
+  const id = typeof category === "string" ? category : "";
+  if (!allTurns().some((t) => t.thread === thread)) return false;
+  const project = s.meta[thread]?.project && s.projects.some((p) => p.id === s.meta[thread]?.project) ? s.meta[thread]!.project! : GENERAL;
+  if (id && !s.projects.find((p) => p.id === project)?.categories?.some((c) => c.id === id)) return false;
+  s.meta[thread] = { ...(s.meta[thread] ?? {}), category: id || undefined };
+  save(s);
   return true;
 }
 
