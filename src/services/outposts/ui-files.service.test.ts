@@ -94,7 +94,7 @@ test("the tour is the repo's docs page, under a policy that reaches nothing of t
   // which the logo reads from this meta.
   assert.match(page, /<title>Outpost<\/title>/);
   assert.match(page, /<meta name="outpost" content="">/);
-  assert.match(withOutpost(page, "Work"), /<title>Outpost Work<\/title>[\s\S]*<meta name="outpost" content="Work">/);
+  assert.match(withOutpost(page, "Work"), /<title>Outpost: Work<\/title>[\s\S]*<meta name="outpost" content="Work">/);
   // It wears the theme picked in mission control (the same saved choice), set before anything is drawn,
   // and carries both of mission control's palettes.
   assert.ok(page.indexOf("localStorage.getItem('camp-theme')") < page.indexOf("<style>"), "the saved theme is applied in the head, ahead of the styles");

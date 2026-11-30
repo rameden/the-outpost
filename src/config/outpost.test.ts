@@ -43,13 +43,13 @@ test("the page wears the outpost's name, in its title and the meta the page read
   assert.match(html, /<meta name="outpost" content="Mae">/, "as built, the page is Mae's");
   const work = withOutpost(html, "Work");
   assert.match(work, /<meta name="outpost" content="Work">/);
-  assert.match(work, /<title>Outpost Work<\/title>/);
-  assert.doesNotMatch(work, /Outpost Mae<\/title>/);
+  assert.match(work, /<title>Outpost: Work<\/title>/);
+  assert.doesNotMatch(work, /Outpost: Mae<\/title>/);
   const dist = mkdtempSync(join(tmpdir(), "mae-ui-"));
   writeFileSync(join(dist, "index.html"), html);
-  assert.match(uiPage(dist, "", "Home lab")!, /<title>Outpost Home lab<\/title>/);
+  assert.match(uiPage(dist, "", "Home lab")!, /<title>Outpost: Home lab<\/title>/);
   // With no name given, it's the outpost the server runs in: whatever this checkout is called (Mae until it's renamed).
-  assert.ok(uiPage(dist, "")!.includes(`<title>Outpost ${OUTPOST.name}</title>`), `the tests run in this checkout: ${OUTPOST.name}`);
+  assert.ok(uiPage(dist, "")!.includes(`<title>Outpost: ${OUTPOST.name}</title>`), `the tests run in this checkout: ${OUTPOST.name}`);
 });
 
 test("renaming keeps the new name in outpost.json with the port it had, and the running outpost takes it", () => {
@@ -70,8 +70,8 @@ test("the packs' places follow a rename without a restart", () => {
   try {
     OUTPOST.name = "Home";
     assert.equal(packById("starship").place, "the starship Home");
-    assert.equal(withOutpost('<meta name="outpost" content="Mae"><title>Outpost Mae</title>'), '<meta name="outpost" content="Home"><title>Outpost Home</title>');
-    assert.equal(withOutpost('<meta name="outpost" content=""><title>Outpost</title>'), '<meta name="outpost" content="Home"><title>Outpost Home</title>');
+    assert.equal(withOutpost('<meta name="outpost" content="Mae"><title>Outpost: Mae</title>'), '<meta name="outpost" content="Home"><title>Outpost: Home</title>');
+    assert.equal(withOutpost('<meta name="outpost" content=""><title>Outpost</title>'), '<meta name="outpost" content="Home"><title>Outpost: Home</title>');
   } finally { OUTPOST.name = was; }
 });
 

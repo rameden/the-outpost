@@ -195,7 +195,7 @@ export const Header = memo(function Header({ S, store, conn, stale, refresh, onO
   const renamed = S?.settings?.outpost;
   const name = renamed || outpostName();
   useEffect(() => { if (renamed) setOutpostName(renamed); }, [renamed]);
-  const outpost = `Outpost ${name}`;
+  const outpost = `Outpost: ${name}`;
   // The star chart that started this outpost (npm start), when this page is on the same machine as
   // it: the chart answers only there, so from anywhere else the link would lead nowhere.
   const chart = S?.settings?.chart && ["127.0.0.1", "localhost"].includes(location.hostname) ? S.settings.chart : null;
