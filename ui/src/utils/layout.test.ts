@@ -1,7 +1,7 @@
 // The layout's rules: zones are added beside others, removed, given parts, and resized, and a
 // saved layout is only used if it's one the page can show.
 import { expect, test } from "vitest";
-import { addZone, assign, canAssign, canRemove, defaultLayout, drag, focusPlan, loadLayout, MAX_ZONES, parseLayout, placed, removeZone, saveLayout, setSize, withNotes, zoneOf, zonesOf, type Item, type Layout } from "./layout.ts";
+import { addZone, assign, canAssign, canRemove, defaultLayout, drag, dropPart, focusPlan, loadLayout, MAX_ZONES, minOf, normalize, parseLayout, placed, removeZone, resetPair, resizePair, saveLayout, setSize, wanted, withNotes, zoneOf, zonesOf, type Item, type Layout, type Part } from "./layout.ts";
 
 // A layout as a line of text: row(history:272 chat:* files:300 notes:320)
 const show = (n: Item): string => {
@@ -59,8 +59,8 @@ test("chat's zone can't be removed, nor the last zone", () => {
 test("a part that's already on the page trades places; chat is never left without a zone", () => {
   const l = defaultLayout();
   const chat = zoneOf(l, "chat")!.id, files = zoneOf(l, "files")!.id;
-  expect(show(assign(l, files, "history"))).toContain("row(files:272 chat history:300 notes:320)");
-  expect(show(assign(l, chat, "files"))).toContain("row(history:272 files chat:300 notes:320)");
+  expect(show(assign(l, files, "history"))).toContain("row(files:300 chat history:272 notes:320)"); // each takes its size with it
+  expect(show(assign(l, chat, "files"))).toContain("row(history:272 files:300 chat notes:320)");
   expect(show(assign(l, files, null))).toContain("row(history:272 chat empty:300 notes:320)");
   expect(placed(assign(l, files, null), "files")).toBe(false);
   expect(canAssign(l, chat, null)).toBe(false);
@@ -75,8 +75,10 @@ test("dragging the line: fixed zones take pixels, and two that share space trade
   const [history, chat, files] = ["history", "chat", "files"].map((p) => zoneOf(l, p as "chat")!.id);
   expect(show(drag(l, history, chat, 272, 800, 48))).toContain("row(history:320 chat files:300 notes:320)");
   expect(show(drag(l, chat, files, 800, 300, 60))).toContain("row(history:272 chat files:240 notes:320)");
-  expect(show(drag(l, history, chat, 272, 800, -500))).toContain("history:80 "); // no smaller than this
-  expect(show(drag(l, chat, files, 800, 300, 900))).toContain("files:80 ");
+  expect(show(drag(l, history, chat, 272, 800, -500))).toContain("history:160 "); // no smaller than it can work in
+  expect(show(drag(l, chat, files, 800, 300, 900))).toContain("files:160 ");
+  expect(show(drag(l, history, chat, 272, 800, 900))).toContain("history:792 "); // nor is Chat squeezed below what it can
+  expect(show(drag(l, history, chat, 272, 800, -500, 80))).toContain("history:80 ");
   const roster = zoneOf(l, "roster")!.id;
   expect(show(drag(l, roster, "s2", 76, 500, 24))).toBe("col(roster:100 row(history:272 chat files:300 notes:320) terminal:280)");
 
@@ -127,4 +129,67 @@ test("a layout kept from before Notes is given a zone for them, right of Files (
   saveLayout(old);
   expect(placed(loadLayout(), "notes")).toBe(false);
   localStorage.clear();
+});
+
+test("any part can go in any zone, and is sized for where it lands", () => {
+  const l = defaultLayout();
+  const id = (p: Part) => zoneOf(l, p)!.id;
+  // Chat and the roster trade places: Chat can't fit its content, so along the top it shares the
+  // space; the roster, beside other zones, is a list with a width.
+  expect(show(assign(l, id("roster"), "chat"))).toBe("col(chat row(history:272 roster:260 files:300 notes:320) terminal:280)");
+  // A side panel moved along the bottom starts at its height for there, and the terminal at its width.
+  expect(show(assign(l, id("terminal"), "notes"))).toBe("col(roster:auto row(history:272 chat files:300 terminal:480) notes:260)");
+  // Back again, the roster's bar fits its content once more.
+  const back = assign(assign(l, id("roster"), "chat"), id("roster"), "roster");
+  expect(show(back)).toBe("col(roster:auto row(history:272 chat files:300 notes:320) terminal:280)");
+});
+
+test("a size a part can't have where it is gets put right", () => {
+  const l = defaultLayout();
+  if (l.items[1].kind !== "split") throw new Error("the default has a row in the middle");
+  l.items[1].items[1].size = { auto: true };
+  l.items[1].items[0].size = { px: 30 };
+  l.items[0].size = { px: 57 };
+  expect(show(normalize(l))).toBe("col(roster:auto row(history:160 chat files:300 notes:320) terminal:280)");
+  expect(minOf(l, "row")).toBe(160 + 280 + 160 + 180); // a row needs room for all of its zones
+  expect(minOf(l, "col")).toBe(40 + 200 + 100);
+  expect([wanted("chat", "row"), wanted("terminal", "col"), wanted("roster", "col"), wanted(null, "row")]).toEqual([{ grow: 1 }, { px: 280 }, { auto: true }, { grow: 1 }]);
+});
+
+test("a part dropped on a zone goes into it, or into a new zone on the side it was dropped", () => {
+  const l = defaultLayout();
+  const id = (p: Part) => zoneOf(l, p)!.id;
+  expect(show(dropPart(l, "notes", id("chat"), "into").layout)).toContain("row(history:272 notes:320 files:300 chat)");
+  const beside = dropPart(l, "notes", id("terminal"), "left");
+  expect(show(beside.layout)).toBe("col(roster:auto row(history:272 chat files:300) row(notes:320 terminal):280)");
+  expect(zoneOf(beside.layout, "notes")!.id).toBe(beside.id);
+  expect(show(dropPart(l, "terminal", id("files"), "below").layout)).toBe("col(roster:auto row(history:272 chat col(files terminal:280):300 notes:320))");
+  expect(show(dropPart(l, "chat", id("history"), "left").layout)).toContain("row(chat history:272 files:300 notes:320)"); // Chat moves too
+  expect(dropPart(l, "notes", id("notes"), "left").layout).toBe(l); // beside itself
+  expect(dropPart(l, "notes", "nope", "into").layout).toBe(l);
+
+  // A full layout still has room for a move, but not for a part that isn't on the page.
+  let full = l;
+  for (const side of ["right", "right"] as const) full = addZone(full, id("chat"), side).layout;
+  expect(zonesOf(full).length).toBe(8);
+  expect(zonesOf(dropPart(full, "notes", id("terminal"), "left").layout).length).toBe(8);
+  const without = removeZone(full, id("files"));
+  const refilled = addZone(without, id("chat"), "left").layout;
+  expect(dropPart(refilled, "files", id("terminal"), "left").layout).toBe(refilled);
+});
+
+test("a line between two zones: what each side becomes, and how it's set back", () => {
+  // A fixed zone beside one that shares the space: only the fixed one is given a size.
+  expect(resizePair({ px: 272 }, { grow: 1 }, 272, 800, 100)).toEqual([{ px: 372 }, { grow: 1 }]);
+  expect(resizePair({ grow: 1 }, { px: 300 }, 800, 300, 100)).toEqual([{ grow: 1 }, { px: 200 }]);
+  // Two fixed zones trade the pixels between them; neither goes below its least.
+  expect(resizePair({ px: 300 }, { px: 300 }, 300, 300, 500, 100, 120)).toEqual([{ px: 480 }, { px: 120 }]);
+  expect(resizePair({ px: 300 }, { px: 300 }, 300, 300, -500, 100, 120)).toEqual([{ px: 100 }, { px: 500 }]);
+
+  const l = defaultLayout();
+  const id = (p: Part) => zoneOf(l, p)!.id;
+  const moved = drag(drag(l, id("history"), id("chat"), 272, 800, 100), id("files"), id("notes"), 300, 320, 60);
+  expect(show(moved)).toContain("row(history:372 chat files:360 notes:260)");
+  expect(show(resetPair(moved, id("files"), id("notes")))).toContain("row(history:372 chat files:300 notes:320)");
+  expect(show(resetPair(moved, id("history"), id("chat")))).toContain("row(history:272 chat files:360 notes:260)");
 });

@@ -4,21 +4,42 @@
 // column); an item is a zone or another split. A zone shows one part (or nothing yet), and each
 // part sits in at most one zone. Chat always has a zone: without it there's nowhere to talk to
 // the crew. Sizes are a fixed number of pixels, a share of what's left over, or "fits its
-// content" (the roster bar). Everything here is plain data in, plain data out; the layout is
-// kept in the browser (camp-layout).
+// content". Everything here is plain data in, plain data out; the layout is kept in the browser
+// (camp-layout).
+//
+// Nothing below knows one part from another by name. What a part needs from the zone it's in is
+// written once, in PARTS: the least room it can work in, the size it starts at when it's given a
+// fixed one, whether it's the part that takes the leftover space (Chat), and whether it fits its
+// content when stacked (the roster's bar). So any part can go in any zone, and is sized for
+// where it lands: a part that moves along the same direction takes its size with it, and one
+// that turns (a side panel moved along the bottom) starts at its own size for that direction.
 
 import { storeGet, storeSet } from "../services/api.service.ts";
 
 import { w, cap } from "./words.ts";
 export type Part = "roster" | "history" | "chat" | "files" | "notes" | "terminal";
-export const PARTS: { id: Part; name: string; about: string }[] = [
-  { id: "chat", name: "Chat", about: "The conversation and the message box" },
-  { id: "history", name: "Workspace", about: "Your conversations, projects, tickets and wiki" },
-  { id: "roster", get name() { return `${cap(w("crew"))} roster`; }, get about() { return `The ${w("crew")}, and what each is doing`; } },
-  { id: "files", name: "Files", about: "The attached folder, as a tree" },
-  { id: "notes", name: "Notes", about: "Your own notes, beside the conversation" },
-  { id: "terminal", name: "Terminal", about: "Your own shell" },
+export type Axis = "row" | "col";
+// Along a row a size is a width, along a column a height.
+type Along = Record<Axis, number>;
+type PartInfo = {
+  id: Part; name: string; about: string;
+  min: Along; // the least room it can work in
+  base: Along; // the size it starts at when it's given a fixed one
+  flexible?: true; // takes the leftover space unless you say otherwise
+  fits?: Axis; // in a split of this direction it's as big as what's in it, and has no size of its own
+};
+export const PARTS: PartInfo[] = [
+  { id: "chat", name: "Chat", about: "The conversation and the message box", min: { row: 280, col: 200 }, base: { row: 480, col: 360 }, flexible: true },
+  { id: "history", name: "Workspace", about: "Your conversations, projects, tickets and wiki", min: { row: 160, col: 120 }, base: { row: 272, col: 240 } },
+  // The roster is a bar when it sits in a column of zones, and a bar is as tall as what's in it:
+  // slim, or opened up into cards. A height of its own would only cut the cards off or leave a
+  // gap. (Beside other zones, in a row, it's a list with a width like any other.)
+  { id: "roster", get name() { return `${cap(w("crew"))} roster`; }, get about() { return `The ${w("crew")}, and what each is doing`; }, min: { row: 232, col: 40 }, base: { row: 260, col: 120 }, fits: "col" },
+  { id: "files", name: "Files", about: "The attached folder, as a tree", min: { row: 160, col: 120 }, base: { row: 300, col: 260 } },
+  { id: "notes", name: "Notes", about: "Your own notes, beside the conversation", min: { row: 180, col: 120 }, base: { row: 320, col: 260 } },
+  { id: "terminal", name: "Terminal", about: "Your own shell", min: { row: 240, col: 100 }, base: { row: 480, col: 280 } },
 ];
+const infoOf = (p: Part | null) => PARTS.find((x) => x.id === p);
 export const partName = (p: Part | null) => PARTS.find((x) => x.id === p)?.name ?? "Empty";
 
 export type Size = { px: number } | { grow: number } | { auto: true };
@@ -29,17 +50,42 @@ export type Layout = Split; // the outermost split
 export type Side = "left" | "right" | "above" | "below";
 
 export const MAX_ZONES = 8;
-export const MIN_ZONE = 80; // the smallest a zone can be dragged to, in pixels
+export const MIN_ZONE = 80; // the smallest an empty zone can be dragged to, in pixels
 const MAX_DEPTH = 6;
 
 export const isGrow = (s: Size): s is { grow: number } => "grow" in s;
-// The roster is a bar when it sits in a column of zones, and a bar is as tall as what's in it:
-// slim, or opened up into cards. A height of its own would only cut the cards off or leave a gap,
-// so there it always fits its content, whatever size was set. (Beside other zones, in a row, it's
-// a list with a width like any other.)
-export const fitsContent = (item: Item, within: "row" | "col") => item.kind === "zone" && item.part === "roster" && within === "col";
+// Whether an item fits its content here, whatever size was set (see PARTS).
+export const fitsContent = (item: Item, within: Axis) => item.kind === "zone" && infoOf(item.part)?.fits === within;
 const fill = (): Size => ({ grow: 1 });
 const NOTES_WIDTH = 320;
+
+// The least room an item can work in along a direction. A split needs room for all of its items
+// along its own direction, and for the neediest of them across it.
+export function minOf(item: Item, along: Axis): number {
+  if (item.kind === "zone") return infoOf(item.part)?.min[along] ?? MIN_ZONE;
+  const each = item.items.map((i) => minOf(i, along));
+  return item.dir === along ? each.reduce((a, b) => a + b, 0) : Math.max(...each);
+}
+// The size a part starts at in a zone of a split going this way.
+export const wanted = (part: Part | null, along: Axis): Size => {
+  const info = infoOf(part);
+  return !info || info.flexible ? fill() : info.fits === along ? { auto: true } : { px: info.base[along] };
+};
+// The size an item is drawn at. Only a part that fits its content can be "auto"; a fixed size is
+// never less than the part can work in.
+export function sizeIn(item: Item, within: Axis): Size {
+  if (fitsContent(item, within)) return { auto: true };
+  if ("auto" in item.size) return item.kind === "zone" ? wanted(item.part, within) : fill();
+  if ("px" in item.size) return { px: Math.max(item.size.px, minOf(item, within)) };
+  return item.size;
+}
+// A layout with every size one its part can be drawn at where it is: what's kept, and what every
+// change below gives back.
+export function normalize(layout: Layout): Layout {
+  const next = structuredClone(layout);
+  for (const s of splitsOf(next)) for (const item of s.items) item.size = sizeIn(item, s.dir);
+  return next;
+}
 
 // The layout the page starts with: the roster across the top, history on the left, chat in the
 // middle, files and then your notes on the right, and the terminal along the bottom.
@@ -86,8 +132,8 @@ function nextId(layout: Layout, letter: "z" | "s"): string {
 
 // A new, empty zone beside one that's there. Returns the layout and the new zone's id (the
 // layout comes back unchanged, with no id, when there's no room for another).
-export function addZone(layout: Layout, id: string, side: Side): { layout: Layout; id?: string } {
-  if (zonesOf(layout).length >= MAX_ZONES) return { layout };
+export function addZone(layout: Layout, id: string, side: Side, evenIfFull = false): { layout: Layout; id?: string } {
+  if (!evenIfFull && zonesOf(layout).length >= MAX_ZONES) return { layout };
   const next = structuredClone(layout);
   const at = locate(next, id);
   if (!at) return { layout };
@@ -103,7 +149,7 @@ export function addZone(layout: Layout, id: string, side: Side): { layout: Layou
     const inner: Split = { kind: "split", id: nextId(next, "s"), dir, size: old.size, items: before ? [fresh, { ...old, size: fill() }] : [{ ...old, size: fill() }, fresh] };
     parent.items[index] = inner;
   }
-  return { layout: next, id: fresh.id };
+  return { layout: normalize(next), id: fresh.id };
 }
 
 // Chat's zone stays, and so does the last zone.
@@ -134,7 +180,7 @@ export function removeZone(layout: Layout, id: string): Layout {
       }
     }
   }
-  return next;
+  return normalize(next);
 }
 
 // Whether a zone can show this part (or nothing). A part that's already somewhere else trades
@@ -153,9 +199,35 @@ export function assign(layout: Layout, id: string, part: Part | null): Layout {
   const zone = all.find((z) => z.id === id)!;
   if (zone.part === part) return layout;
   const other = part ? all.find((z) => z.part === part) : undefined;
-  if (other) other.part = zone.part;
+  const here = dirOf(next, zone.id)!;
+  if (other) {
+    // Two zones trade what they show. Along the same direction each part takes its size with it
+    // (Chat moved to the far right is still the one that takes the leftover space); a part that
+    // turns starts at its own size for the new direction.
+    const there = dirOf(next, other.id)!, moved = zone.part;
+    if (here === there) [zone.size, other.size] = [other.size, moved ? zone.size : other.size]; // (the zone left empty stays the size of the gap)
+    else { zone.size = wanted(part, here); if (moved) other.size = wanted(moved, there); }
+    other.part = moved;
+  } else if (part && zone.part === null && isGrow(zone.size)) {
+    zone.size = wanted(part, here); // a part new to the page, in a zone nobody has sized
+  }
   zone.part = part;
-  return next;
+  return normalize(next);
+}
+
+// A part dropped on a zone. "into" puts it there (trading places with what's there). A side
+// makes a new zone on that side of the target for it, and the zone it came from is closed up.
+export type Drop = Side | "into";
+export function dropPart(layout: Layout, part: Part, targetId: string, where: Drop): { layout: Layout; id?: string } {
+  if (!zonesOf(layout).some((z) => z.id === targetId)) return { layout };
+  if (where === "into") return canAssign(layout, targetId, part) ? { layout: assign(layout, targetId, part), id: targetId } : { layout };
+  const from = zoneOf(layout, part);
+  if (from?.id === targetId) return { layout }; // beside itself: where it already is
+  const added = addZone(layout, targetId, where, !!from); // one zone opens and one closes, so there's always room for a move
+  if (!added.id) return { layout };
+  let next = assign(added.layout, added.id, part);
+  if (from) next = removeZone(next, from.id);
+  return { layout: next, id: added.id };
 }
 
 export function setSize(layout: Layout, id: string, size: Size): Layout {
@@ -166,26 +238,38 @@ export function setSize(layout: Layout, id: string, size: Size): Layout {
   return next;
 }
 
-// Dragging the line between two neighbours. a and b are their sizes on screen now (pixels along
-// the split), delta how far the line moved toward b. Zones with a fixed or fitted size take the
+// Dragging the line between two neighbours: the sizes the two end up with. sizeA and sizeB are
+// what they have now, a and b their sizes on screen (pixels along the split), delta how far the
+// line moved toward b, and minA and minB the least each can be. One with a fixed size takes the
 // new size in pixels; two that share the leftover space trade shares instead.
-export function drag(layout: Layout, aId: string, bId: string, a: number, b: number, delta: number, min = MIN_ZONE): Layout {
-  const next = structuredClone(layout);
-  const at = locate(next, aId), bt = locate(next, bId);
-  if (!at || !bt || at.parent !== bt.parent) return layout;
-  const A = at.parent.items[at.index], B = bt.parent.items[bt.index];
-  const d = Math.max(Math.min(delta, b - Math.min(min, b)), Math.min(min, a) - a);
+export function resizePair(sizeA: Size, sizeB: Size, a: number, b: number, delta: number, minA = MIN_ZONE, minB = MIN_ZONE): [Size, Size] {
+  const d = Math.max(Math.min(delta, b - Math.min(minB, b)), Math.min(minA, a) - a);
   const na = a + d, nb = b - d;
-  if (isGrow(A.size) && isGrow(B.size)) {
-    const total = A.size.grow + B.size.grow;
+  if (isGrow(sizeA) && isGrow(sizeB)) {
+    const total = sizeA.grow + sizeB.grow;
     const share = na + nb > 0 ? na / (na + nb) : 0.5;
-    A.size = { grow: +(total * share).toFixed(4) };
-    B.size = { grow: +(total * (1 - share)).toFixed(4) };
-  } else {
-    if (!isGrow(A.size)) A.size = { px: Math.round(na) };
-    if (!isGrow(B.size)) B.size = { px: Math.round(nb) };
+    return [{ grow: +(total * share).toFixed(4) }, { grow: +(total * (1 - share)).toFixed(4) }];
   }
+  return [isGrow(sizeA) ? sizeA : { px: Math.round(na) }, isGrow(sizeB) ? sizeB : { px: Math.round(nb) }];
+}
+// The same, on a layout. Without a min, each is kept to what its parts can work in.
+export function drag(layout: Layout, aId: string, bId: string, a: number, b: number, delta: number, min?: number): Layout {
+  const at = locate(layout, aId), bt = locate(layout, bId);
+  if (!at || !bt || at.parent !== bt.parent) return layout;
+  const A = at.parent.items[at.index], B = bt.parent.items[bt.index], dir = at.parent.dir;
+  const [sa, sb] = resizePair(A.size, B.size, a, b, delta, min ?? minOf(A, dir), min ?? minOf(B, dir));
+  return setSizes(layout, { [aId]: sa, [bId]: sb });
+}
+export function setSizes(layout: Layout, sizes: Record<string, Size>): Layout {
+  const next = structuredClone(layout);
+  for (const [id, size] of Object.entries(sizes)) { const at = locate(next, id); if (at) at.parent.items[at.index].size = size; }
   return next;
+}
+// Both sides of a line back to the sizes their parts start at (a double click on the line).
+export function resetPair(layout: Layout, aId: string, bId: string): Layout {
+  const dir = dirOf(layout, aId);
+  const fresh = (id: string): Size => { const z = zonesOf(layout).find((x) => x.id === id); return z && dir ? wanted(z.part, dir) : fill(); };
+  return dir ? setSizes(layout, { [aId]: fresh(aId), [bId]: fresh(bId) }) : layout;
 }
 
 // ---------- Focus mode ----------
@@ -241,7 +325,8 @@ const KNOWS_NOTES = "camp-layout-notes"; // set once a layout has been kept by a
 export function loadLayout(): Layout {
   // Before there were zones, the terminal's height and the files flyout's width were kept on their own.
   const px = (key: string) => { const n = Number(storeGet(key)); return n >= 120 && n <= 2000 ? n : undefined; };
-  const kept = parseLayout(storeGet("camp-layout"));
+  const read = parseLayout(storeGet("camp-layout"));
+  const kept = read && normalize(read); // (a layout kept by an older page may hold a size its part can't be drawn at)
   if (!kept) return defaultLayout({ files: px("camp-files-width"), terminal: px("camp-term-height") });
   // Only the once: a layout you've since taken Notes out of stays without them.
   if (storeGet(KNOWS_NOTES)) return kept;
