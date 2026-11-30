@@ -2,7 +2,7 @@
 .proj-page { display: flex; flex-direction: column; gap: 18px; }
 .proj-page > * { width: 100%; max-width: 860px; margin-inline: auto; }
 .proj-head { display: flex; align-items: flex-start; gap: 16px; }
-.proj-head h2 { margin: 0 0 2px; font: 600 24px/1.25 var(--serif); }
+.proj-head h2 { margin: 0 0 2px; font: 600 24px/1.25 var(--sans); }
 .proj-head .meta { font-size: 13px; color: var(--muted); max-width: 64ch; }
 .proj-actions { margin-left: auto; display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; flex: none; }
 .proj-actions > .proj-default { margin-right: 6px; }
@@ -16,7 +16,7 @@
 .proj-page section > .section-label, .proj-page .proj-section-head .section-label { color: var(--accent); }
 .proj-page section > .section-label, .proj-page .proj-section-head { padding-bottom: 6px; border-bottom: 1px solid var(--border); }
 .proj-edit-actions { display: flex; align-items: center; gap: 10px; }
-.proj-edit { width: 100%; min-height: 160px; padding: 9px 10px; border-radius: 8px; border: 1px solid var(--field); background: var(--bg); color: var(--text); font: 13px/1.5 var(--mono); resize: vertical; }
+.proj-edit { width: 100%; min-height: 160px; padding: 9px 10px; border-radius: 8px; border: 1px solid var(--field); background: var(--bg); color: var(--text); font: 13px/1.5 var(--sans); resize: vertical; }
 .proj-folder .checks-edit { flex-basis: 100%; }
 .proj-defaults { margin-top: -8px; }
 .proj-pins { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: baseline; margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--border); font-size: 13px; overflow-wrap: anywhere; }
