@@ -6,6 +6,7 @@ import { createFeedStore } from "../feed/store.ts";
 import type { InboxCount } from "../utils/inbox.ts";
 import type { CampState } from "../types/camp.ts";
 import { ActivityPage, activityTabs } from "./ActivityPage.tsx";
+import { forgetPulls } from "../panels/PullRequests.tsx";
 
 const posts: { path: string; body: unknown }[] = [];
 beforeEach(() => {
@@ -17,7 +18,7 @@ beforeEach(() => {
     return new Response(JSON.stringify({ ok: true }), { status: 200 });
   }));
 });
-afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); forgetPulls(); });
 
 const home = { name: "Ryley", today: "2026-11-16", brief: null, days: [], board: { weeks: [] }, offers: [], held: [], retros: [],
   drive: { brief: true, briefAt: "08:00", retro: true, debrief: false }, pulls: { count: 0 } };
@@ -126,6 +127,16 @@ test("Pull requests lists your open ones from GitHub, links each, and opens the 
   fireEvent.click(screen.getByRole("button", { name: "Refresh" }));
   await act(async () => {});
   expect(posts.some((p) => p.path === "/api/pulls/check")).toBe(true);
+});
+
+test("Pull requests keeps the last list read, so coming back to the tab shows it at once", async () => {
+  pullsRead = { fetched: "2026-11-30T09:00:00Z", login: "me", pulls: [pull], team: noTeam };
+  show("pulls");
+  await screen.findByRole("link", { name: "Speed up the feed" });
+  cleanup();
+  show("pulls");
+  expect(screen.getByRole("link", { name: "Speed up the feed" })).toBeTruthy(); // before any answer comes back
+  expect(screen.queryByText(/Asking GitHub/)).toBeNull();
 });
 
 test("Pull requests says when nothing is open, and why GitHub couldn't be read", async () => {

@@ -5,8 +5,8 @@ import { checked, linkedRepos, workspaceStatus, commitWorkspace, openPullRequest
 import { prWatchOn, setPrWatch } from "../services/outposts/settings.service.js";
 import { w as word } from "../services/crew/words.service.js";
 import { briefFor, loadTriggers, pullItems, saveTriggers, PR_TASK, type Trigger } from "../services/jobs/triggers.service.js";
-import { draftPullRequest, updatePullRequest, ticketOf, checkPullRequests, markSeen, checkPulls, conversationOf, freshPulls, pullSays, readyToMerge, waitsOnYou, type Pulls } from "../services/projects/pulls.service.js";
-import { checkTeamPulls, freshTeamPulls, teamPullSays, type TeamPulls } from "../services/projects/teampulls.service.js";
+import { draftPullRequest, updatePullRequest, ticketOf, checkPullRequests, markSeen, checkPulls, conversationOf, freshPulls, pulls, pullSays, readyToMerge, waitsOnYou, type Pulls } from "../services/projects/pulls.service.js";
+import { checkTeamPulls, freshTeamPulls, teamPulls, teamPullSays, type TeamPulls } from "../services/projects/teampulls.service.js";
 import { noteAsked } from "../services/jobs/nightshift.service.js";
 import { checkpointDiff, undoCheckpoint } from "../services/run/checkpoints.service.js";
 import { allTurns } from "../stores/threads.store.js";
@@ -41,7 +41,13 @@ export function openPulls(read: Pulls, team: TeamPulls = { fetched: "", login: "
   };
 }
 export type OpenPulls = ReturnType<typeof openPulls>;
-const PULLS_FRESH_MS = 5 * 60_000; // older than this, opening the list asks GitHub again
+const PULLS_FRESH_MS = 5 * 60_000; // older than this, opening the list asks GitHub again, behind the answer
+// Read both again without anyone waiting, and say so when done (even when nothing changed, so the
+// page's "Checked" time moves on).
+function refreshPullsBehind() {
+  void Promise.all([freshPulls(PULLS_FRESH_MS), freshTeamPulls(PULLS_FRESH_MS)])
+    .then(() => emit({ type: "changed", what: "prs" }), () => { /* the next look tries again */ });
+}
 
 export const reposRoutes: Route[] = [
   // Linked folders that are git repositories, with their worktrees (for the "work in" picker).
@@ -109,9 +115,16 @@ export const reposRoutes: Route[] = [
     return send(res, 200, { ok: true, ...r });
   }),
 
-  // Your open pull requests and your teammates' (the Activity page's list). GitHub is asked again when what's known is a few minutes old.
+  // Your open pull requests and your teammates' (the Activity page's list), as last read: the answer
+  // never waits on GitHub unless nothing has been read yet. When what's known is a few minutes old,
+  // GitHub is asked again behind it, and the page hears `changed:prs` when that's done.
   get("/api/pulls", async ({ res }) => {
-    const [mine, team] = await Promise.all([freshPulls(PULLS_FRESH_MS), freshTeamPulls(PULLS_FRESH_MS)]);
+    const mine = pulls(), team = teamPulls();
+    if (!mine.fetched && !team.fetched) {
+      const [m, t] = await Promise.all([checkPulls(), checkTeamPulls()]);
+      return send(res, 200, openPulls(m, t));
+    }
+    if ([mine, team].some((p) => !p.fetched || Date.now() - new Date(p.fetched).getTime() >= PULLS_FRESH_MS)) refreshPullsBehind();
     return send(res, 200, openPulls(mine, team));
   }),
   // Ask GitHub again now (the list's Refresh).

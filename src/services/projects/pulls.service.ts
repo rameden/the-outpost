@@ -301,7 +301,8 @@ const QUERY = `query($q: String!) {
         comments(last: 40) { nodes { author { login __typename } createdAt body } }
         reviews(last: 40) { nodes { author { login __typename } submittedAt state body } }
         reviewThreads(last: 60) { nodes { isResolved path line comments(last: 6) { nodes { author { login __typename } createdAt body } } } }
-        commits(last: 60) { nodes { commit { committedDate statusCheckRollup { contexts(first: 60) { nodes { __typename ... on CheckRun { name conclusion status } ... on StatusContext { context state } } } } } } }
+        commits(last: 60) { nodes { commit { committedDate } } }
+        latest: commits(last: 1) { nodes { commit { statusCheckRollup { contexts(first: 60) { nodes { __typename ... on CheckRun { name conclusion status } ... on StatusContext { context state } } } } } } }
       }
     }
   }
@@ -341,7 +342,9 @@ export function readPull(n: any, me: string, link: string): Pull {
   const other = (a: any) => !!a?.login && a.__typename !== "Bot" && a.login.toLowerCase() !== me.toLowerCase();
   const commits: string[] = (n.commits?.nodes ?? []).map((c: any) => String(c.commit?.committedDate ?? "")).filter(Boolean).sort();
   const pushed = commits[commits.length - 1] ?? "";
-  const checks: any[] = n.commits?.nodes?.at(-1)?.commit?.statusCheckRollup?.contexts?.nodes ?? [];
+  // The checks are asked of the latest commit only (`latest`): asking each of 60 commits for its checks made the
+  // query big enough for GitHub to give up on it (HTTP 504).
+  const checks: any[] = (n.latest ?? n.commits)?.nodes?.at(-1)?.commit?.statusCheckRollup?.contexts?.nodes ?? [];
   const pending = checks.filter((c) => (c.__typename === "CheckRun" ? c.status !== "COMPLETED" : /^(PENDING|EXPECTED)$/.test(String(c.state)))).length;
   const failed = checks.filter(checkFailed).map((c) => String(c.name ?? c.context ?? "check"));
 
