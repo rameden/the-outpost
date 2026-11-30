@@ -56,7 +56,7 @@ test("what you changed after the run is listed, and the notes are rewritten to m
   const edits = await handEdits(repo, link.name, ["he-1"]);
   assert.deepEqual(edits.files, [{ path: "app.ts", change: "deleted" }, { path: "b.ts", change: "modified" }, { path: "c.ts", change: "created" }], "a secret file the record leaves out isn't counted");
   const asked: string[] = [];
-  const d = await prs.draftPullRequest(w, { expedition: "he-1", ask: async (_system, prompt) => { asked.push(prompt); return "Added b.ts, exporting b (now 3).\n\nHand edits after the run: b changed to 3, c.ts added, app.ts removed."; } });
+  const d = await prs.draftPullRequest(w, { expedition: "he-1", ask: async (system, prompt) => { if (!/bring the notes/.test(system)) throw new Error("no write-up here"); asked.push(prompt); return "Added b.ts, exporting b (now 3).\n\nHand edits after the run: b changed to 3, c.ts added, app.ts removed."; } });
   assert.deepEqual(d.handEdits, { files: 3, rewritten: true });
   assert.match(d.body, /## Changed by hand after the run\n- `app\.ts` \(deleted\)\n- `b\.ts` \(modified\)\n- `c\.ts` \(created\)/);
   assert.match(d.body, /## Notes from the run\nAdded b\.ts, exporting b \(now 3\)\.\n\nHand edits after the run: b changed to 3/);

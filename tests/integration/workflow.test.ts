@@ -166,12 +166,13 @@ test("someone stepping in for a turn reads the conversation as another's work, a
 test("a pull request's description is drafted from the record: the ticket, its criteria, what changed, the checks, the report", { skip: NEEDS_SH }, async () => {
   const w = ws[link.name];
   assert.deepEqual(prs.checksIn(`x\n\nAutomatic checks in links/${link.name} (run by the camp after the changes):\n✓ npm test\n✗ npm run lint\nExit code 1\n\nlater`, link.name), ["✓ npm test", "✗ npm run lint"]);
-  const d = await prs.draftPullRequest(w, { expedition: "run1" });
+  const noModel = async () => { throw new Error("no model"); };
+  const d = await prs.draftPullRequest(w, { expedition: "run1", ask: noModel });
   assert.equal(d.title, "MP-544: Open button on file citations");
   assert.equal(d.branch, "MP-544-open-button");
   assert.equal(d.existing, null);
-  assert.match(d.body, new RegExp(`## Summary\\nWork for \\[MP-544\\]\\(${SITE}/browse/MP-544\\): Open button on file citations`));
-  assert.match(d.body, /## Changes\n2 files changed, \+2 −0\.\n\n- `app\.txt` \(\+1 −0\)\n- `open\.ts` \(\+1 −0\)/);
+  assert.match(d.body, new RegExp(`## Summary\\nFor \\[MP-544\\]\\(${SITE}/browse/MP-544\\): Open button on file citations`));
+  assert.match(d.body, /<details><summary>2 files changed, \+2 −0<\/summary>\n\n- `app\.txt` \(\+1 −0\)\n- `open\.ts` \(\+1 −0\)/);
   assert.match(d.body, /## Acceptance criteria\n- \[ \] An Open button on web reports\n- \[ \] Closing returns to the chat/);
   assert.match(d.body, /## Checks\n- Passed: `npm test`/);
   assert.match(d.body, /## Notes from the run\nAdded the Open button and wired it to the viewer\./);
@@ -179,9 +180,18 @@ test("a pull request's description is drafted from the record: the ticket, its c
   assert.doesNotMatch(d.body, /closing doesn't return/, "a second opinion isn't the run's report");
   assert.equal(prs.ticketOf(w), "MP-544");
 
+  // With a model, the crew's reply is rewritten as the top of a pull request, under the ticket's link, and isn't repeated below.
+  const asked: string[] = [];
+  const said = await prs.draftPullRequest(w, { expedition: "run1", ask: async (_s, prompt) => { asked.push(prompt); return "Adds an Open button to file citations, which opens the file in the viewer."; } });
+  assert.match(said.body, new RegExp(`^For \\[MP-544\\]\\(${SITE}/browse/MP-544\\): Open button on file citations\\n\\nAdds an Open button to file citations`));
+  assert.doesNotMatch(said.body, /## Summary|## Notes from the run/);
+  assert.match(said.body, /## Checks\n- Passed: `npm test`/);
+  assert.match(asked[0], /<notes>\nAdded the Open button and wired it to the viewer\.\n<\/notes>/);
+  assert.match(asked[0], /<files>\napp\.txt\nopen\.ts\n<\/files>/);
+
   // The branch has a pull request already: the draft says so, and updating edits that one.
   writeFileSync(GH_PR, JSON.stringify({ number: 7, url: "https://github.com/o/r/pull/7", state: "OPEN" }));
-  assert.deepEqual((await prs.draftPullRequest(w, { expedition: "run1" })).existing, { number: 7, url: "https://github.com/o/r/pull/7" });
+  assert.deepEqual((await prs.draftPullRequest(w, { expedition: "run1", ask: noModel })).existing, { number: 7, url: "https://github.com/o/r/pull/7" });
   assert.equal(await prs.updatePullRequest(w, "A title", "A body"), "https://github.com/o/r/pull/7");
   assert.ok(ghCalls().includes("pr edit --title A title --body A body"));
   await assert.rejects(prs.draftPullRequest({ link: link.name, path: "/etc" }), /isn't a worktree/);
