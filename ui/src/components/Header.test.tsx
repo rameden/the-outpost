@@ -55,7 +55,7 @@ test("the busy chip counts running expeditions and what's queued, and the tab ti
   expect(within(screen.getByRole("menu", { name: "The camp" })).getByText("$1.50 today")).toBeTruthy();
   expect(screen.getByText(/Up to 3 expeditions run at once/)).toBeTruthy();
   expect(screen.queryByText("Live")).toBeNull(); // connected is the normal state: nothing to show
-  expect(document.title).toBe("Outpost Mae");
+  expect(document.title).toBe("Outpost: Mae");
 
   events(store, { type: "expedition_start", id: "a", task: "One", source: "user" });
   expect(screen.getByText("On expedition · 1 queued")).toBeTruthy();
@@ -67,9 +67,9 @@ test("the busy chip counts running expeditions and what's queued, and the tab ti
   expect(screen.getByText("2 expeditions running · 1 queued")).toBeTruthy();
   // The tab's number is the inbox's (the page works it out once, for every place that shows it).
   rerender(<Header S={S} store={store} conn="live" refresh={() => {}} inbox={{ waiting: 2, fresh: 1, total: 3 }} />);
-  expect(document.title).toBe("(3) Outpost Mae");
+  expect(document.title).toBe("(3) Outpost: Mae");
   rerender(<Header S={S} store={store} conn="live" refresh={() => {}} inbox={{ waiting: 1, fresh: 0, total: 1 }} />);
-  expect(document.title).toBe("(1) Outpost Mae");
+  expect(document.title).toBe("(1) Outpost: Mae");
 });
 
 test("the runtime chip switches what runs the crew, after you confirm", async () => {
@@ -211,7 +211,7 @@ test("the title is Outpost, with the outpost's name under it, and the tab says b
     expect(logo.querySelector(".mae-mark")).toBeTruthy();
     expect(logo.querySelector(".outpost-title")!.textContent).toBe("Outpost");
     expect(logo.querySelector(".outpost-sub")!.textContent).toBe("Work");
-    expect(document.title).toBe("Outpost Work");
+    expect(document.title).toBe("Outpost: Work");
   } finally { meta.remove(); }
 });
 
@@ -223,7 +223,7 @@ test("a rename in the camp's state shows at once, and the page keeps the new nam
     const S = { ...camp(), settings: { ...camp().settings, outpost: "Home" } } as CampState;
     render(<Header S={S} store={createFeedStore()} conn="live" refresh={() => {}} />);
     expect(within(screen.getByRole("heading", { level: 1 })).getByRole("img", { name: "Outpost Home" }).querySelector(".outpost-sub")!.textContent).toBe("Home");
-    expect(document.title).toBe("Outpost Home");
+    expect(document.title).toBe("Outpost: Home");
     expect(meta.content).toBe("Home");
   } finally { meta.remove(); }
 });
