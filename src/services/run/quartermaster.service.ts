@@ -5,13 +5,14 @@ import { crewSetup, runAgent, type AgentFailure, type AgentResult, type AgentSpe
 import { resolveModel } from "../../providers/models.provider.js";
 import { ROSTER } from "../../config/roster.js";
 import { readFileFor, campMode, webSearch, webFetch, type Tool } from "../../tools/tools.tool.js";
-import { CREW, findCrew } from "../crew/crew.service.js";
+import { CREW, findCrew, turnedDownFor } from "../crew/crew.service.js";
 import { say, w } from "../crew/words.service.js";
 import { OUTPOST } from "../../config/outpost.js";
 import { rememberTool, type SessionSource } from "../memory/memory.service.js";
 import { recallTool } from "../memory/recall.service.js";
 import { listDirFor, globFor, grepFor, outlineFor } from "../../tools/codetools.tool.js";
 import { gitFor } from "../../tools/git.tool.js";
+import { pullRequestRepos, unlinkedPullRequests } from "../../tools/prtool.tool.js";
 import { jiraTool } from "../integrations/jira.service.js";
 import { calendarTool } from "../integrations/gcal.service.js";
 import { ticketsTool } from "../projects/tickets.service.js";
@@ -19,7 +20,7 @@ import { requestDisplay, viewFileFor, type Attachment, type RequestContent } fro
 import { ask } from "./ask.service.js";
 import { emit } from "./events.service.js";
 import { randomUUID } from "node:crypto";
-import { bringIntoScope, currentDepth, currentExpeditionId, currentQuestId, currentSignal, withExpedition, withQuest, withWorkspaces, type Steering, type Workspace } from "./context.service.js";
+import { bringIntoScope, inScope, currentDepth, currentExpeditionId, currentQuestId, currentSignal, withExpedition, withQuest, withWorkspaces, type Steering, type Workspace } from "./context.service.js";
 import { noChecksNote } from "../projects/verify.service.js";
 import { foldersToLock, lockFolders } from "../projects/folderlock.service.js";
 import { setUpWorkspaces } from "../projects/setup.service.js";
@@ -71,7 +72,8 @@ type Expedition = { planApproved: boolean; job?: string; parked?: { text: string
   // What each plan step's {member} had in front of them when they finished it (their transcript),
   // so a fix to that step goes back to whoever did it, with it (dispatch's "follows").
   sessions?: Map<number, { who: string; name: string; carried: Carried }>;
-  widened?: boolean };  // a plan that was one long chain has been sent back once to be made wider
+  widened?: boolean;    // a plan that was one long chain has been sent back once to be made wider
+  unlinkedTold?: Set<string> };  // repositories a dispatch was held for because a pull request in them can't be read (not linked): held once each
 
 // A plan stands (approved now, or held earlier and started now). A revised plan keeps as done the
 // steps that are in it unchanged (same number, same words) and had finished under the last one.
@@ -258,6 +260,20 @@ function makeDispatch(exp: Expedition): Tool {
       if (!spec) return `No ${w("member")} named ${adventurer}.`;
       if (exp.parked) return "Blocked: the user approved the plan to start later, not now. Don't start any work; end your turn.";
       if (!exp.planApproved) return "Blocked: submit your plan with submit_plan and get the user's approval first.";
+      // Someone whose only way to a pull request is pull_request can't read one in a repository that
+      // isn't linked. Said here, once for each repository, instead of sending them out to find that out.
+      const kit = new Set(spec.tools.map((t) => ("name" in t.def ? t.def.name : "")));
+      if (kit.has("pull_request") && !kit.has("bash") && pullRequestRepos(String(brief)).length) { // (no link, no wait: dispatches in one turn set out in order)
+        const told = (exp.unlinkedTold ??= new Set());
+        const missing = (await unlinkedPullRequests(String(brief), currentSignal())).filter((r) => !told.has(r.toLowerCase()));
+        if (missing.length) {
+          for (const r of missing) told.add(r.toLowerCase());
+          const here = loadLinks().filter((l) => inScope(l.name)).map((l) => `links/${l.name}`).join(", ") || "none";
+          return `Not sent: ${spec.name} can only read a pull request in a linked repository, and ${missing.join(", ")} ${missing.length > 1 ? "aren't" : "isn't"} linked in this conversation (linked: ${here}). ` +
+            `Send nobody for this yet. Tell the user that repository's folder has to be linked first, and that you'll send ${spec.name} once it is. ` +
+            "If the brief only mentions that pull request and the work doesn't need it read, dispatch again as it is.";
+        }
+      }
       // A small change is thought about less hard: medium effort for anyone set higher (not when
       // Auto picks, and never raising anyone). Anything else sent to someone who can change files counts as full, which keeps review on.
       if (size === "small") spec = eased(spec);
@@ -289,6 +305,14 @@ function makeDispatch(exp: Expedition): Tool {
           board.reports.set(onPlan, { who: spec.name, text: shortened(back.text, REPORT_HAND_ON) });
         }
         const { checks, text } = back;
+        // Turned down as someone else's work: that isn't an answer to hand the user, it's the wrong one sent.
+        const theirs = turnedDownFor(text, spec.id);
+        if (theirs && ROSTER[theirs.id]) {
+          return `${spec.name} turned this down as ${theirs.name}'s work and did none of it:\n${text.trim()}\n\n` +
+            `Don't report that to the user as the outcome. Dispatch the same brief to ${theirs.name} now, ` +
+            `and say in your summary that ${theirs.name} went instead of ${spec.name} and why. ` +
+            `Only if ${theirs.name} has already turned this same work down, stop and tell the user.`;
+        }
         // Cap what stays in the Quartermaster's context: full transcripts are in sessions/ and the quest log.
         const REPORT_KEEP = 12_000;
         const body = text.length > REPORT_KEEP

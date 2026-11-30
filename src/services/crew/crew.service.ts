@@ -422,6 +422,16 @@ export function mentionedCrew(text: string): Identity | undefined {
   return undefined;
 }
 
+// Whose job a member says it is when they turn work down, the way their boundaries tell them to: a
+// short reply ("That's the Warden's job.") that names one other member. Not the Quartermaster, who
+// is the one reading it, and not a report that only mentions a teammate along the way.
+export function turnedDownFor(report: string, me: CrewId): Identity | undefined {
+  const text = report.trim();
+  if (!text || text.length > 300 || !/\b(job|belongs|not (mine|my)|one for|work for)\b/i.test(text)) return undefined;
+  const named = Object.values(CREW).filter((c) => c.id !== me && new RegExp(`\\b${c.name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`, "i").test(text));
+  return named.length === 1 && named[0].id !== CREW.quartermaster.id ? named[0] : undefined;
+}
+
 // Who they are, their place on the team, and where their job ends. Goes at the top of every prompt.
 export function identityBlock(id: CrewId): string {
   const me = CREW[id];

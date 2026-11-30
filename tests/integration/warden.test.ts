@@ -10,7 +10,7 @@ import { enterSandbox, REPO, NEEDS_SH } from "../helpers/sandbox.ts";
 
 // Every test here runs against a shell-script stand-in (see NEEDS_SH): on Windows they're left out, and say so.
 const test = (name: string, fn: () => void | Promise<void>) => nodeTest(name, { skip: NEEDS_SH }, fn);
-import { startFakeApi } from "../helpers/fake-api.ts";
+import { startFakeApi, isFirstTurn, lastToolResults, whoAsks } from "../helpers/fake-api.ts";
 
 const dir = enterSandbox("warden");
 let script: (body: any) => any = () => ({ text: "ok" });
@@ -42,10 +42,11 @@ execFileSync("git", ["init", "-q"], { cwd: dir });
 execFileSync("git", ["remote", "add", "origin", "git@github.com:Acme/widgets.git"], { cwd: dir });
 
 const crew = await import("../../src/services/crew/crew.service.ts");
+const { turnedDownFor } = crew;
 const { ROSTER } = await import("../../src/config/roster.ts");
-const { runDirect, quartermasterSpec } = await import("../../src/services/run/quartermaster.service.ts");
+const { runDirect, runExpedition, quartermasterSpec } = await import("../../src/services/run/quartermaster.service.ts");
 const { REVIEW_RULE } = await import("../../src/services/run/changereview.service.ts");
-const { pullRequestFor, postReviewFor, describePrFor, descriptionFrom, prRef, remoteMatches, withoutSecrets, draftFrom, postCard } = await import("../../src/tools/prtool.tool.ts");
+const { pullRequestFor, postReviewFor, describePrFor, descriptionFrom, prRef, remoteMatches, pullRequestRepos, unlinkedPullRequests, withoutSecrets, draftFrom, postCard } = await import("../../src/tools/prtool.tool.ts");
 const { setAsker } = await import("../../src/services/run/ask.service.ts");
 const { onEvent } = await import("../../src/services/run/events.service.ts");
 const { withExpedition } = await import("../../src/services/run/context.service.ts");
@@ -266,4 +267,65 @@ test("declined, sent back, unattended, not open, another repository, or already 
   assert.match(String(await describe({ pr: 42, body: NEW })), /Not updated: pull request #42 is closed, not open/);
   writeFileSync(join(dir, "pr.json"), open);
   assert.deepEqual([asked.length, patched().length], [n, before]);
+});
+
+// ---------- A pull request in a repository that isn't linked ----------
+test("the Warden isn't sent to a pull request they can't read: the Quartermaster is told to ask for the folder, once", async () => {
+  const there = "https://github.com/acme/gadgets/pull/9", here = "https://github.com/Acme/widgets/pull/42/files";
+  assert.deepEqual(pullRequestRepos(`Review ${there} and ${there}#discussion, like ${here}`), ["acme/gadgets", "Acme/widgets"]);
+  assert.deepEqual(await unlinkedPullRequests(`Review ${there}, like ${here}`), ["acme/gadgets"]);
+  assert.deepEqual(await unlinkedPullRequests("Review pull request 42"), []);
+
+  const went = () => api.seen.filter((s) => whoAsks(s.body) === "Warden").length;
+  const held: string[] = [];
+  const send = (link: string, again = false) => {
+    script = (b) => {
+      const res = lastToolResults(b);
+      if (whoAsks(b) === "Warden") return { text: "REPORT: read it." };
+      if (isFirstTurn(b)) return { tools: [{ name: "dispatch", input: { adventurer: "warden", brief: `Review ${link}` } }] };
+      if (res.includes("Not sent")) {
+        held.push(res);
+        if (again) return { tools: [{ name: "dispatch", input: { adventurer: "warden", brief: `Review ${link}` } }] };
+      }
+      return { text: "Done." };
+    };
+    return runExpedition(`Review ${link}`);
+  };
+
+  let before = went();
+  await send(there);
+  assert.equal(went(), before, "nobody set out");
+  assert.match(held[0], /Not sent: Warden can only read a pull request in a linked repository, and acme\/gadgets isn't linked/);
+  assert.match(held[0], /Send nobody for this yet/);
+
+  before = went();
+  await send(here);
+  assert.equal(went(), before + 1, "a pull request in the linked repository goes straight out");
+
+  held.length = 0; before = went();
+  await send(there, true);
+  assert.deepEqual([held.length, went()], [1, before + 1], "held once, then it goes if it's sent again");
+});
+
+// ---------- Sent to the wrong member ----------
+test("a review the Artificer turns down as the Warden's goes to the Warden, not back to you as the answer", async () => {
+  assert.equal(turnedDownFor("That's the Warden's job.", "artificer")?.id, "warden");
+  assert.equal(turnedDownFor("That’s a job for the Warden, not mine.", "artificer")?.id, "warden");
+  assert.equal(turnedDownFor("Fixed the parser and ran the tests. Ready for the Warden to review.", "artificer"), undefined, "a report that mentions a teammate");
+  assert.equal(turnedDownFor("That's the Quartermaster's job.", "artificer"), undefined, "planning isn't sent back to the planner");
+  assert.equal(turnedDownFor("That's the Warden's job.", "warden"), undefined);
+
+  const went: string[] = [], told: string[] = [];
+  script = (b) => {
+    const who = whoAsks(b), res = lastToolResults(b);
+    if (who === "Artificer") { went.push(who); return { text: "That's the Warden's job." }; }
+    if (who === "Warden") { went.push(who); return { text: "REPORT: read it, two findings." }; }
+    if (isFirstTurn(b)) return { tools: [{ name: "dispatch", input: { adventurer: "artificer", brief: "Review pull request 42" } }] };
+    if (res.includes("turned this down")) { told.push(res); return { tools: [{ name: "dispatch", input: { adventurer: "warden", brief: "Review pull request 42" } }] }; }
+    return { text: "Done." };
+  };
+  await runExpedition("@artificer review pull request 42");
+  assert.deepEqual(went, ["Artificer", "Warden"]);
+  assert.match(told[0], /Artificer turned this down as Warden's work and did none of it/);
+  assert.match(told[0], /Dispatch the same brief to Warden now,/);
 });
