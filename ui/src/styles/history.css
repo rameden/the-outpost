@@ -1,6 +1,6 @@
 /* ---------- History (the left side) ---------- */
 .history { background: var(--surface); display: flex; flex-direction: column; min-height: 0; padding: 12px 8px 10px; gap: 6px; }
-.hist-nav { display: grid; gap: 1px; }
+.hist-nav { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1px; } /* one column that can shrink below the search box's own width, so a skinny drawer never pushes it past its edge */
 .hist-nav-item { display: flex; align-items: center; gap: 10px; width: 100%; padding: 6px 10px; border: 0; border-radius: 8px; background: none; color: var(--text); font-size: 14px; text-align: left; }
 .hist-nav-item > .icon { color: var(--muted); }
 .hist-top { display: flex; align-items: center; gap: 2px; margin-bottom: 6px; }
