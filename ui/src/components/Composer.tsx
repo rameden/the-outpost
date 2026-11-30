@@ -88,6 +88,7 @@ export const Composer = memo(function Composer({ S, store, refresh, ref, context
   const [pending, setPending] = useState<PendingAttachment[]>([]);
   const [error, setError] = useState("");
   const [menu, setMenu] = useState<MenuView | null>(null);
+  const [workAlone, setWorkAlone] = useState(false); // the Folders panel opened from its label in the bar: by itself, without the + menu
   const [mention, setMention] = useState<Mention | null>(null);
   const [reply, setReply] = useState<{ id: string; task: string } | null>(null);
   // "Reply" names a run in the conversation you pressed it in. Going anywhere else lets go of
@@ -616,7 +617,7 @@ export const Composer = memo(function Composer({ S, store, refresh, ref, context
         </div>
       )}
       {menu && (
-        <AttachMenu S={S} view={menu} setView={setMenu} onClose={closeMenu}
+        <AttachMenu S={S} view={menu} setView={setMenu} onClose={closeMenu} alone={workAlone}
           repos={workRepos} work={shownChoice} workLocked={followsUp} workOptional workOptIn={optIn} workWithout={notUsed} workPlain={plainFolders} workWorking={working}
           onWorkAll={(v) => {
             // A reply: take out everything the conversation has, or bring back everything it's without.
@@ -646,14 +647,14 @@ export const Composer = memo(function Composer({ S, store, refresh, ref, context
         {/* One row under the text: the + menu, the branch the request will work on (click for the menu's Work in panel), send. */}
         <div className="composer-bar">
           <button className="attach-btn" type="button" ref={attachBtn} aria-label="Attach files, images, or links, or pick who to talk to" aria-haspopup="menu" aria-expanded={!!menu}
-            onClick={() => { setMention(null); setMenu(menu ? null : "main"); }}>
+            onClick={() => { setMention(null); setWorkAlone(false); setMenu(menu ? null : "main"); }}>
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M12 5v14M5 12h14" /></svg>
           </button>
           {/* Which project a new conversation starts in. */}
           {projectPick && S && !followsUp && <ProjectPick projects={S.history.projects} defaultId={S.history.defaultProject} {...projectPick} />}
           {/* A follow-up to a run that isn't in the record yet: nothing is known about its folders, so nothing is claimed. */}
           {!(optIn && followsUp && !there) && <WorkIn repos={workRepos} choice={shownChoice} setChoice={setWorkChoice} followUp={followsUp} open={menu === "work"} working={working} without={notUsed} plain={plainFolders} optIn={optIn}
-            onOpen={() => { setMention(null); setMenu(menu === "work" ? null : "work"); }} />}
+            onOpen={() => { setMention(null); setWorkAlone(true); setMenu(menu === "work" ? null : "work"); }} />}
           {/* Outside a project you choose who answers: the model for this conversation. */}
           {optIn && S && !followedProject && <ChatModel S={S} picked={chatModelNow} standing={followed?.model} onPick={pickChatModel} />}
           {inFlight.length > 0 && (

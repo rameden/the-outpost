@@ -1,7 +1,7 @@
-import { useRef, useState } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import type { RepoInfo } from "../types/camp.ts";
 import { cx } from "../utils/format.ts";
-import { LEFT_OUT, USED, branchOf, isNewWork, type WorkChoice } from "../utils/workIn.ts";
+import { LEFT_OUT, USED, branchOf, isNewWork, workingOn, type WorkChoice } from "../utils/workIn.ts";
 import { Icon } from "./bits.tsx";
 import { BranchPicker } from "./BranchPicker.tsx";
 import { WorktreePicker } from "./WorktreePicker.tsx";
@@ -37,7 +37,9 @@ function UseSwitch({ link, on, onChange }: { link: string; on: boolean; onChange
 // plain: the project's folders that aren't git repositories: each can be used or left out.
 // onPickAll: leave every folder out in one go, or bring them all back.
 // optIn: outside a project, where nothing is used until it's switched on.
-export function WorkOptions({ repos, choice, locked, onPick, onBranch, canLeaveOut, without, plain = [], onPickAll, optIn, working }: {
+// fold: there are many folders, so each card is folded to its name and what it's on, and opens for its choices (one at a time).
+export function WorkOptions({ repos, choice, locked, onPick, onBranch, canLeaveOut, without, plain = [], onPickAll, optIn, working, fold }: {
+  fold?: boolean;
   working?: Record<string, string>; canLeaveOut?: boolean; without?: string[]; plain?: string[]; onPickAll?: (value: "" | "none") => void; optIn?: boolean;
   repos: RepoInfo[]; choice: WorkChoice; locked: boolean; onPick: (link: string, value: string) => void;
   onBranch?: (link: string, name: string, create: boolean) => Promise<void>;
@@ -64,17 +66,22 @@ export function WorkOptions({ repos, choice, locked, onPick, onBranch, canLeaveO
     : locked ? "Not part of this conversation. Turn it on to bring it in." : `Not used: the ${w("crew")} is given nothing from it.`);
   const bulk = !!(canLeaveOut && onPickAll && (optIn ? inUse > 1 : every.length > 1));
   const showPlain = canLeaveOut || locked || plain.some((l) => valueOf(l) === LEFT_OUT);
+  const [opened, setOpened] = useState<string | null>(null);
+  // A card's head: when folded, the name and what it's on are the button that opens it.
+  const head = (link: string, icon: "branch" | "folder", now: string, marked: boolean, rest: ReactNode) => (
+    <div className="work-card-head">
+      {fold ? (
+        <button type="button" className="work-card-fold" aria-expanded={opened === link} onClick={() => setOpened((o) => (o === link ? null : link))}>
+          <Icon name={icon} /><span className="work-card-name">{link}</span>
+          {now && <span className={cx("work-card-now", marked && "changed")}>{now}</span>}
+          <Icon name={opened === link ? "chevronUp" : "chevron"} />
+        </button>
+      ) : <><Icon name={icon} /><span className="work-card-name">{link}</span></>}
+      {rest}
+    </div>
+  );
   return (
     <>
-      {/* No heading or explanation: the cards say it. Only the one bulk action, when there's something to do in bulk. */}
-      {bulk && (
-        <div className="work-bar">
-          <button type="button" className="work-all" onClick={() => onPickAll!(allOut ? "" : LEFT_OUT)}
-            title={allOut ? "Use all of this project's folders again" : optIn ? `Take out the ${inUse} in use: the ${w("crew")} is given nothing from them` : `Leave out all ${every.length} folders: the ${w("crew")} is given nothing from them`}>
-            {allOut ? "Use all" : "Use none"}
-          </button>
-        </div>
-      )}
       <div className="fly-list work-list">
         {repos.map((r) => {
           const value = valueOf(r.link);
@@ -95,12 +102,11 @@ export function WorkOptions({ repos, choice, locked, onPick, onBranch, canLeaveO
           const picker = open === "branch" && onBranch && <BranchPicker r={r} onBranch={onBranch} onClose={() => unfold(r.link, "branch")} />;
           return (
             <section key={r.link} className={cx("work-card", off && "off")} role="group" aria-label={r.link}>
-              <div className="work-card-head">
-                <Icon name="branch" /><span className="work-card-name">{r.link}</span>
+              {head(r.link, "branch", off ? "not used" : (locked && there && working?.[r.link]) || workingOn(r, value), !off && (locked ? !!there : !!value), <>
                 {r.access !== "write" && <small className="work-tag">read-only</small>}
                 {switchable(r.link) && <UseSwitch link={r.link} on={!off} onChange={(on) => use(r.link, on)} />}
-              </div>
-              {off ? !optIn && <div className="work-card-note">{offNote(r.link)}</div>
+              </>)}
+              {fold && opened !== r.link ? null : off ? !optIn && <div className="work-card-note">{offNote(r.link)}</div>
                 : locked ? (
                   <>
                     <div className="work-row work-fixed">
@@ -140,15 +146,21 @@ export function WorkOptions({ repos, choice, locked, onPick, onBranch, canLeaveO
           const off = valueOf(l) === LEFT_OUT;
           return (
             <section key={l} className={cx("work-card", off && "off")} role="group" aria-label={l}>
-              <div className="work-card-head">
-                <Icon name="folder" /><span className="work-card-name">{l}</span>
-                {switchable(l) && <UseSwitch link={l} on={!off} onChange={(on) => use(l, on)} />}
-              </div>
-              {!(off && optIn) && <div className="work-card-note">{off ? offNote(l) : "Used as it is (not a git repository, so no branch to pick)."}</div>}
+              {head(l, "folder", off ? "not used" : "", false, switchable(l) && <UseSwitch link={l} on={!off} onChange={(on) => use(l, on)} />)}
+              {!(fold && opened !== l) && !(off && optIn) && <div className="work-card-note">{off ? offNote(l) : "Used as it is (not a git repository, so no branch to pick)."}</div>}
             </section>
           );
         })}
       </div>
+      {/* The one bulk action, under the cards, when there's something to do in bulk. */}
+      {bulk && (
+        <div className="work-bar">
+          <button type="button" className="work-all" onClick={() => onPickAll!(allOut ? "" : LEFT_OUT)}
+            title={allOut ? "Use all of this project's folders again" : optIn ? `Take out the ${inUse} in use: the ${w("crew")} is given nothing from them` : `Leave out all ${every.length} folders: the ${w("crew")} is given nothing from them`}>
+            {allOut ? "Use all" : "Use none"}
+          </button>
+        </div>
+      )}
     </>
   );
 }
