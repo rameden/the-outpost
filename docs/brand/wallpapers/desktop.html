@@ -133,21 +133,29 @@ const SCENES={
     if(i>2){const hi=R>H/2-30?Math.asin((H/2-30)/R):1.35,lo=R>W-cx-30?Math.acos((W-cx-30)/R):0;if(lo>=hi)return;a=rr(lo,hi)*(rnd()<.5?-1:1)}
     const x=cx+R*Math.cos(a),y=cy+R*Math.sin(a);circ(x,y,23,navy);circ(x,y,16,cols[n++%cols.length])});g.restore();
   circ(cx,cy,15.5*u,'#d9982b')},
-'neo-blocks'(){const C=['#16213f','#d9982b','#b4572a','#3f7d3a','#6a55c9','#3d5f9e','#2f6f7d','#efe7da','#efe7da','#2a231c'];fill('#efe7da');seed=6;
+'neo-blocks'(){const C=['#16213f','#d9982b','#b4572a','#3f7d3a','#6a55c9','#3d5f9e','#2f6f7d','#efe7da','#efe7da','#2a231c'];fill('#efe7da');
   const tile=(x,y,w,h,t)=>{const bg=C[(rnd()*C.length)|0];let fg;do fg=C[(rnd()*C.length)|0];while(fg==bg);let f2;do f2=C[(rnd()*C.length)|0];while(f2==bg||f2==fg);
     g.save();g.beginPath();g.rect(x,y,w,h);g.clip();g.fillStyle=bg;g.fillRect(x,y,w,h);const s=Math.min(w,h),mx=x+w/2,my=y+h/2,cn=[[x,y],[x+w,y],[x+w,y+h],[x,y+h]][(rnd()*4)|0];
     switch(t){case 0:circ(cn[0],cn[1],s,fg);circ(cn[0],cn[1],s*.45,f2);break;case 1:circ(mx,my,s*.38,fg);break;
       case 2:for(const[r,c]of[[.46,fg],[.36,bg],[.28,fg],[.18,bg],[.1,f2]])circ(mx,my,s*r,c);break;
       case 3:circ(x,my,s/2,fg);circ(x+w,my,s/2,f2);break;case 4:g.fillStyle=fg;for(let i=0;i<4;i++)g.fillRect(x,y+h*(i*2+.5)/8,w,h/8);break;
       case 5:circ(cn[0],cn[1],s*.72,fg);circ(2*mx-cn[0],2*my-cn[1],s*.72,fg);break;
-      case 6:g.fillStyle=fg;for(const[i,j]of[[.27,.27],[.73,.27],[.27,.73],[.73,.73]])circ(x+w*i,y+h*j,s*.13,fg);break;
-      case 7:circ(mx,y+h,s*.5,fg);circ(mx,y+h,s*.28,f2);break}g.restore()};
-  const T=160,cols=Math.ceil(W/T),rows=Math.floor(H/T),rem=H-rows*T,occ=new Set(),four=(i,j)=>[[i,j],[i+1,j],[i,j+1],[i+1,j+1]].map(p=>p.join());
-  const mi=Math.round(cols*.625),mj=Math.floor((rows-2)/2);four(mi,mj).forEach(k=>occ.add(k));
-  const big=cols>8?Math.round(cols*rows/18):0;for(let b=0,t=0;b<big&&t<400;t++){const i=(rnd()*(cols-1))|0,j=(rnd()*(rows-1))|0,ks=four(i,j);if(ks.some(k=>occ.has(k)))continue;ks.forEach(k=>occ.add(k));tile(i*T,j*T,2*T,2*T,(rnd()*7)|0);b++}
-  for(let j=0;j<rows;j++)for(let i=0;i<cols;i++)if(!occ.has(i+','+j))tile(i*T,j*T,T,T,(rnd()*7)|0);
-  if(rem>0)for(let i=0;i<cols;i++)tile(i*T,rows*T,T,rem,[7,4,7,1][(rnd()*4)|0]);
-  g.fillStyle='#16213f';g.fillRect(mi*T,mj*T,2*T,2*T);mark((mi+1)*T,(mj+1)*T,236,'#efe7da','#d9982b')},
+      case 6:g.fillStyle=fg;for(const[i,j]of[[.27,.27],[.73,.27],[.27,.73],[.73,.73]])circ(x+w*i,y+h*j,s*.13,fg);break}g.restore()};
+  // Three groups of 6×6 tiles repeat. Every group has the same shapes on its border (a target on each corner,
+  // two circles on each side), each drawn about the seam, so whichever group sits next door completes them.
+  const T=120,G=6,N=[['#16213f',[[.5,'#d9982b'],[.22,'#efe7da']]],['#6a55c9',[[.46,'#efe7da'],[.36,'#6a55c9'],[.28,'#b4572a'],[.18,'#6a55c9'],[.1,'#efe7da']]],
+    ['#efe7da',[[.5,'#3f7d3a'],[.22,'#16213f']]],['#2a231c',[[.46,'#3d5f9e'],[.36,'#2a231c'],[.28,'#efe7da'],[.18,'#2a231c'],[.1,'#d9982b']]],
+    ['#b4572a',[[.85,'#efe7da'],[.62,'#16213f'],[.38,'#d9982b'],[.16,'#16213f']]]];
+  const seam=(x,y,cx,cy,[bg,rings])=>{g.save();g.beginPath();g.rect(x,y,T,T);g.clip();g.fillStyle=bg;g.fillRect(x,y,T,T);for(const[r,c]of rings)circ(cx,cy,r*T,c);g.restore()};
+  const group=(k,X,Y)=>{seed=611+k*37;const occ=new Set(),at=(i,j)=>[X+i*T,Y+j*T],put=(i,j,cx,cy,n)=>{occ.add(i+','+j);seam(...at(i,j),cx,cy,N[n])};
+    for(const[r,n]of[[1,0],[4,1]]){put(0,r,X,Y+(r+.5)*T,n);put(5,r,X+G*T,Y+(r+.5)*T,n)}
+    for(const[c,n]of[[1,2],[4,3]]){put(c,0,X+(c+.5)*T,Y,n);put(c,5,X+(c+.5)*T,Y+G*T,n)}
+    for(const[i,j]of[[0,0],[5,0],[0,5],[5,5]])put(i,j,X+(i?G*T:0),Y+(j?G*T:0),4);
+    for(let b=0,t=0;b<2&&t<200;t++){const i=1+((rnd()*3)|0),j=1+((rnd()*3)|0),ks=[[i,j],[i+1,j],[i,j+1],[i+1,j+1]].map(p=>p.join());if(ks.some(q=>occ.has(q)))continue;ks.forEach(q=>occ.add(q));tile(...at(i,j),2*T,2*T,(rnd()*7)|0);b++}
+    for(let j=0;j<G;j++)for(let i=0;i<G;i++)if(!occ.has(i+','+j)){const edge=!i||!j||i==5||j==5;tile(...at(i,j),T,T,edge?[1,2,6][(rnd()*3)|0]:(rnd()*7)|0)}};
+  const mi=G*Math.max(0,Math.round((W*.625/T-3)/G))+2,mj=Math.round(H/2/T)-1,oy=(((mj-2)%G)-G)%G*T,gc=Math.ceil(W/(G*T)),gr=Math.ceil((H-oy)/(G*T));
+  for(let b=0;b<gr;b++)for(let a=0;a<gc;a++)group((a+2*b)%3,a*G*T,oy+b*G*T);
+  g.fillStyle='#16213f';g.fillRect(mi*T,mj*T,2*T,2*T);mark((mi+1)*T,(mj+1)*T,177,'#efe7da','#d9982b')},
 'neo-sunrise'(){fill('#0f1a36');const d=H/720,cx=W*.344,hy=H*.658,bw=d>1?40:60,n=Math.round(420*d/bw),R=n*bw,cols=['#3d5f9e','#6a55c9','#9b4ea3','#b4572a','#d9782b','#f0a640','#F3EDE0'];
   g.fillStyle='#0a1228';g.fillRect(0,hy,W,H-hy);
   for(let i=0;i<n;i++){const r=R-i*bw,c=ramp(cols,i/(n-1));g.beginPath();g.arc(cx,hy,r,PI,0);g.closePath();g.fillStyle=c;g.fill();

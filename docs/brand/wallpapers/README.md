@@ -42,7 +42,7 @@ Ten 16:9 wallpapers for The Outpost at 8K (7680×4320), in `desktop/8k/` as `out
 
 - `classic-paper-dark` — the paper map in the app's dark theme: contour lines, a dashed route, an outpost at each stop.
 - `neo-split` — half paper, half navy, the logo's rings carried out to the edges with crew dots on the thin ones.
-- `neo-blocks` — a grid of flat geometric tiles in the app's colours, the logo in one block.
+- `neo-blocks` — flat geometric tiles in the app's colours, in three 6×6 groups that repeat; the shapes on a group's edge finish in the group beside it. The logo sits in one block.
 - `neo-sunrise` — thin bands from blue through amber to cream rising over a horizon, mirrored as lines below it.
 - `cyber-hud` — the logo as a glitched reticle, a trace out to each crew member, circuitry behind.
 - `neo-weave` — cream triple-line arcs weaving across navy, crew dots on the lines.
