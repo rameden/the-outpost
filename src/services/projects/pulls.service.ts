@@ -12,6 +12,7 @@ import { history, titleOf } from "./conversations.service.js";
 import { emit } from "../run/events.service.js";
 import { checkFailed, checkPending, gh, githubIdentity, type GithubIdentity } from "../integrations/github.service.js";
 import { handEdits, handEditsSection, notesAfterEdits } from "./handedits.service.js";
+import { writeUp } from "./prvoice.service.js";
 import { jiraConnected, ticketDetail } from "../integrations/jira.service.js";
 import { pullMerged } from "../integrations/jiramoments.service.js";
 import { loadLinks } from "./links.service.js";
@@ -92,32 +93,40 @@ export async function draftPullRequest(w: Where, opts: { expedition?: string; ba
   const subject = ticket ? ticket.summary : titled ?? (first ? titleOf(first.task) : commits[0] ?? branch);
   const title = clip(`${key ? `${key}: ` : ""}${subject}`.replace(/\s+/g, " "), 120);
 
-  const parts: string[] = [];
-  parts.push("## Summary\n" + (ticket ? `Work for [${ticket.key}](${ticket.url}): ${ticket.summary}`
-    : key ? `Work for ${key}.`
-    : first ? clip(first.task.replace(/^@\w+\s+/, ""), 600) : "(Say what this changes and why.)"));
-  if (stats.length) {
-    const added = stats.reduce((n, s) => n + s.added, 0), removed = stats.reduce((n, s) => n + s.removed, 0);
-    parts.push(`## Changes\n${stats.length} ${stats.length === 1 ? "file" : "files"} changed, +${added} −${removed}.\n\n` +
-      stats.slice(0, MAX_FILES).map((s) => `- \`${s.path}\` ${s.binary ? "(binary)" : `(+${s.added} −${s.removed})`}`).join("\n") +
-      (stats.length > MAX_FILES ? `\n- …and ${stats.length - MAX_FILES} more` : ""));
+  // What you changed by hand since the crew finished: listed, and the notes brought up to date with it.
+  const project = history().conversations.find((c) => c.id === hit?.thread)?.project;
+  const byHand = await handEdits(dir, w.link, mine.filter((t) => !t.aside && t.workspaces?.[w.link]?.path === w.path).map((t) => t.expedition)).catch(() => ({ files: [], since: null }));
+  let rewritten = false, notes = "";
+  if (last) {
+    const raw = shortened(last.reply.replace(/\n*Automatic checks in links\/[\s\S]*$/, ""), 1500);
+    const after = byHand.files.length ? await notesAfterEdits(dir, raw, byHand, { project, ask: opts.ask }) : { notes: raw, rewritten: false };
+    rewritten = after.rewritten;
+    notes = after.notes;
   }
-  if (commits.length > 1) parts.push("## Commits\n" + commits.slice(0, 30).map((c) => `- ${c}`).join("\n") + (commits.length > 30 ? `\n- …and ${commits.length - 30} more` : ""));
+  // The crew's reply was written to you in the conversation; the top of the description is that, rewritten as a pull request (prvoice.service.ts).
+  const asked = ticket ? ticket.summary : first ? first.task.replace(/^@\w+\s+/, "") : subject;
+  const written = notes ? await writeUp({ asked, notes, files: stats.map((s) => s.path), commits }, { project, ask: opts.ask }) : null;
+
+  const parts: string[] = [];
+  const forTicket = ticket ? `For [${ticket.key}](${ticket.url}): ${ticket.summary}` : key ? `For ${key}.` : "";
+  if (written) parts.push([forTicket, written].filter(Boolean).join("\n\n"));
+  else parts.push("## Summary\n" + (forTicket || (first ? clip(first.task.replace(/^@\w+\s+/, ""), 600) : "(Say what this changes and why.)")));
   // Left unticked on purpose: you tick what you've checked yourself.
   if (ticket?.criteria.length) parts.push("## Acceptance criteria\n" + ticket.criteria.map((c) => `- [ ] ${c}`).join("\n"));
   const checks = last ? checksIn(last.reply, w.link) : [];
   parts.push("## Checks\n" + (checks.length ? checks.map((c) => `- ${c[0] === "✓" ? "Passed" : c[0] === "⚠" ? "Failing, as it was before this change" : "FAILED"}: \`${c.slice(2)}\``).join("\n") + `\n\n(Run by Outpost ${OUTPOST.name} after the last change.)`
     : "No automatic checks ran for this change."));
-  // What you changed by hand since the crew finished: listed, and the notes brought up to date with it.
-  const byHand = await handEdits(dir, w.link, mine.filter((t) => !t.aside && t.workspaces?.[w.link]?.path === w.path).map((t) => t.expedition)).catch(() => ({ files: [], since: null }));
   if (byHand.files.length) parts.push(handEditsSection(byHand.files));
-  let rewritten = false;
-  if (last) {
-    const notes = shortened(last.reply.replace(/\n*Automatic checks in links\/[\s\S]*$/, ""), 1500);
-    const after = byHand.files.length ? await notesAfterEdits(dir, notes, byHand, { project: history().conversations.find((c) => c.id === hit?.thread)?.project, ask: opts.ask }) : { notes, rewritten: false };
-    rewritten = after.rewritten;
-    parts.push("## Notes from the run\n" + after.notes);
+  // Without a write-up, the crew's reply as it was, under its own heading.
+  if (!written && notes) parts.push("## Notes from the run\n" + notes);
+  // GitHub lists the files and commits itself: here they're folded away, for the reader who wants them in the description.
+  if (stats.length) {
+    const added = stats.reduce((n, s) => n + s.added, 0), removed = stats.reduce((n, s) => n + s.removed, 0);
+    parts.push(`<details><summary>${stats.length} ${stats.length === 1 ? "file" : "files"} changed, +${added} −${removed}</summary>\n\n` +
+      stats.slice(0, MAX_FILES).map((s) => `- \`${s.path}\` ${s.binary ? "(binary)" : `(+${s.added} −${s.removed})`}`).join("\n") +
+      (stats.length > MAX_FILES ? `\n- …and ${stats.length - MAX_FILES} more` : "") + "\n\n</details>");
   }
+  if (commits.length > 1) parts.push(`<details><summary>${commits.length} commits</summary>\n\n` + commits.slice(0, 30).map((c) => `- ${c}`).join("\n") + (commits.length > 30 ? `\n- …and ${commits.length - 30} more` : "") + "\n\n</details>");
 
   let existing: PrDraft["existing"] = null;
   try {

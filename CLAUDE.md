@@ -14,6 +14,16 @@ A multi-agent harness on Claude: a Quartermaster plans and dispatches a crew (Sc
 
 - `npm start` — the star chart of outposts: the way into the app. `npm run ui` — one outpost's dev server (Mae, page reloading as you edit). `npm run cli` — the camp in the terminal. `npm test` — all tests. `npm run typecheck` — all three tsconfigs.
 
+## Pull request descriptions
+
+Write them the way a developer would describe their own change, not as a reply to whoever asked for it.
+
+- Open with one or two plain sentences on what changes and why, stated about the code ("The ticket view now shows screenshots", "Adds folders to a project's history"). Never "Done!", "Here's what I did", "I added…", or anything aimed at the reader ("you asked", "let me know", "want me to…").
+- Then only what a reviewer needs: how it behaves, anything surprising, what was left out. Short bullets or a short paragraph. Skip the `## What changed` / `## For the reviewer` scaffolding unless the change is big enough to need sections.
+- Don't list every file or commit; GitHub already does. Name a file only when the reviewer should look at it.
+- Testing: one or two lines on what was run and what wasn't tried (e.g. "Not tried against a live Jira"). No pass counts unless they mean something.
+- Plain words and a normal tone: no bold-label bullets for every point, no marketing, no emoji besides the attribution line.
+
 ## Keeping context small
 
 - Read only the part of a file you need: grep for the symbol, then read that range. Don't re-read a file that's already in this conversation unless it has changed.
