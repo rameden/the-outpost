@@ -27,7 +27,7 @@ export function uiBuildId(dist = UI_DIST): string | null {
 }
 
 export const UI_CSP =
-  "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data:; media-src 'self' blob:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
+  "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; font-src 'self'; img-src 'self' data:; media-src 'self' blob:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
 
 // The same policy, plus one exception for styles: a <style> element carrying this launch's
 // nonce. The terminal pane needs it (xterm.js writes its colours and cell sizes into style
@@ -62,6 +62,7 @@ const ASSET_TYPES: Record<string, string> = {
   ".png": "image/png",
   ".jpg": "image/jpeg",
   ".webp": "image/webp",
+  ".woff2": "font/woff2",
 };
 
 // The page, or null when ui/dist hasn't been built. The only things filled in are this launch's
