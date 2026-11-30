@@ -175,7 +175,7 @@
    total, then a count beside each kind's square. */
 .zone-rail.changes-rail { flex: none; flex-direction: row; width: 100%; padding: 5px 14px; cursor: pointer; border-top: 1px solid var(--border); }
 .zone-rail.changes-rail > span { writing-mode: horizontal-tb; }
-.zone-rail.changes-rail > .rail-counts { writing-mode: horizontal-tb; display: flex; align-items: center; gap: 10px; margin-left: auto; font: 500 12px var(--mono); letter-spacing: 0; text-transform: none; white-space: nowrap; }
+.zone-rail.changes-rail > .rail-counts { writing-mode: horizontal-tb; display: flex; align-items: center; gap: 10px; margin-left: auto; font: 500 12px var(--sans); font-variant-numeric: tabular-nums; letter-spacing: 0; text-transform: none; white-space: nowrap; }
 .rail-counts > b { font-weight: 600; color: var(--text); }
 .rail-counts > i { display: inline-flex; align-items: center; gap: 4px; font-style: normal; }
 .rail-counts .ch-mark { width: 13px; height: 13px; }
@@ -245,7 +245,7 @@ code.path-link:hover, code.path-link:focus-visible { color: var(--accent); text-
 .palette-item.active, .palette-item:focus-visible { background: var(--surface-2); outline: 2px solid var(--accent); outline-offset: -2px; } /* the same mark as a ticket row: a line all the way round */
 .palette-item > .icon { width: 16px; height: 16px; flex: none; color: var(--muted); }
 .palette-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.palette-item small { margin-left: auto; flex: none; max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--faint); font: 12px var(--mono); }
+.palette-item small { margin-left: auto; flex: none; max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--faint); font: 12px var(--sans); }
 /* Code colours: what each piece of the code is, as highlight.js names it (see code.ts). One set
    of colours for the light page and one for the dark, each chosen to read against its own. */
 :root { --syn-key: #7549ab; --syn-str: #3c7036; --syn-num: #9f5110; --syn-fn: #2e59af; --syn-type: #216d76; --syn-prop: #845e0d; --syn-tag: #9e3758; --syn-meta: #64594c; }

@@ -4,7 +4,7 @@
 .pr-dialog h2 { margin: 0; }
 .pr-dialog .field { display: grid; gap: 4px; font-size: 13px; color: var(--muted); }
 .pr-dialog .field input, .pr-dialog .field textarea { padding: 8px 9px; border: 1px solid var(--field); border-radius: 8px; background: var(--bg); color: var(--text); font: 14px/1.5 var(--sans); }
-.pr-dialog textarea.pr-body { font: 13px/1.5 var(--mono); min-height: 280px; resize: vertical; }
+.pr-dialog textarea.pr-body { font: 13px/1.5 var(--sans); min-height: 280px; resize: vertical; }
 .pr-dialog .dialog-actions { margin-top: 4px; }
 
 .findings { margin: 10px 0; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); overflow: hidden; }

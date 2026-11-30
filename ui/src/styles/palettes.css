@@ -101,7 +101,7 @@
 
 /* Type comes in five small sizes and no halves: 11 (capital labels), 12 (dates, counts, hints),
    13 (secondary text), 14 (rows, menus, fields, buttons), 15 (what you read: answers, the message
-   box). Headings are larger, in the serif. Corners are 4, 6, 8, 10, 12 or 14px, or fully round. */
+   box). Headings are larger, in Outpost Display (--display). Corners are 4, 6, 8, 10, 12 or 14px, or fully round. */
 
 /* Three colours worked out from each palette's own, so no palette has to carry them:
    --accent-deep  the accent as small text on its own tint (a badge, a "running" pill);
@@ -119,7 +119,7 @@
 * { box-sizing: border-box; }
 html, body { margin: 0; }
 body { background: var(--bg); color: var(--text); font: 15px/1.55 var(--sans); -webkit-font-smoothing: antialiased; }
-button, input, textarea { font: inherit; color: inherit; }
+button, input, select, textarea { font: inherit; color: inherit; }
 button { cursor: pointer; }
 a { color: var(--accent); }
 code, pre { font-family: var(--mono); font-size: .86em; }

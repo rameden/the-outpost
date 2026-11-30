@@ -13,7 +13,7 @@
 .orbit {
   --o-bg: #05070c; --o-ink: #ece6d9; --o-dim: #98a0b2; --o-faint: #626b7d; --o-line: #262e3e; --o-line-2: #3d485e; --o-panel: #0a0d15; --o-sun: #e6a53a; --o-warn: #f0b24a; --o-bad: #e5604d;
   --c-quartermaster: #f0a640; --c-scout: #93c47d; --c-scribe: #ada2f2; --c-artificer: #e8935f; --c-warden: #8fb0ea; --c-wizard: #d79be0; --c-other: #7cb7c4;
-  position: fixed; inset: 0; z-index: 44; overflow: clip; outline: none; user-select: none; color: var(--o-ink); font: 12px/1.45 var(--mono); color-scheme: dark;
+  position: fixed; inset: 0; z-index: 44; overflow: clip; outline: none; user-select: none; color: var(--o-ink); font: 12px/1.45 var(--sans); color-scheme: dark;
   background: radial-gradient(120% 95% at 50% 42%, #101627 0%, #090c15 48%, var(--o-bg) 100%);
 }
 .orbit :is(button, [tabindex]):focus-visible { outline: 2px solid var(--o-ink); outline-offset: 2px; }
@@ -89,7 +89,7 @@
 .orb-top { position: absolute; inset: 0 0 auto 0; display: flex; align-items: center; gap: 22px; padding: 20px 26px 0 30px; pointer-events: none; }
 .orb-top > * { pointer-events: auto; }
 .orb-title { display: flex; align-items: baseline; gap: 12px; min-width: 0; }
-.orb-title h2 { margin: 0; font: 700 13px/1 var(--mono); letter-spacing: .32em; text-transform: uppercase; color: var(--o-sun); }
+.orb-title h2 { margin: 0; font: 700 13px/1 var(--sans); letter-spacing: .32em; text-transform: uppercase; color: var(--o-sun); }
 .orb-title span { color: var(--o-faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .orb-read { display: flex; gap: 22px; margin: 0 0 0 auto; }
 .orb-read > div { display: grid; gap: 1px; }
@@ -124,25 +124,25 @@
 .orb-panel { position: absolute; top: 74px; right: 26px; bottom: 100px; width: 354px; display: flex; flex-direction: column; min-height: 0; background: var(--o-panel); border: 1px solid var(--o-line-2); border-top: 2px solid var(--c, var(--c-other)); user-select: text; }
 .orb-panel > header { display: grid; grid-template-columns: 38px minmax(0, 1fr) auto; gap: 12px; align-items: center; padding: 14px 14px 12px 16px; border-bottom: 1px solid var(--o-line); }
 .orb-p-face { width: 38px; height: 38px; display: grid; place-items: center; border: 1px solid var(--c, var(--c-other)); font-size: 19px; }
-.orb-panel h3 { margin: 0; font: 700 13px/1.2 var(--mono); letter-spacing: .2em; text-transform: uppercase; color: var(--c, var(--c-other)); }
+.orb-panel h3 { margin: 0; font: 700 13px/1.2 var(--sans); letter-spacing: .2em; text-transform: uppercase; color: var(--c, var(--c-other)); }
 .orb-panel > header p { margin: 3px 0 0; font: 12px/1.35 var(--sans); color: var(--o-dim); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .orb-facts { display: grid; gap: 7px; margin: 0; padding: 12px 16px; border-bottom: 1px solid var(--o-line); }
 .orb-facts > div { display: grid; grid-template-columns: 62px minmax(0, 1fr); gap: 10px; align-items: baseline; }
 .orb-facts dd { margin: 0; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .orb-state { font: 13px/1.4 var(--sans); } .orb-panel.st-active .orb-state { color: var(--c, var(--c-other)); } .orb-panel.st-waiting .orb-state { color: var(--o-warn); }
 .orb-p-body { flex: 1; min-height: 0; overflow-y: auto; padding: 4px 16px 14px; scrollbar-width: thin; scrollbar-color: var(--o-line-2) transparent; }
-.orb-panel h4 { margin: 12px 0 8px; font: 600 10px/1 var(--mono); letter-spacing: .14em; text-transform: uppercase; color: var(--o-faint); }
+.orb-panel h4 { margin: 12px 0 8px; font: 600 10px/1 var(--sans); letter-spacing: .14em; text-transform: uppercase; color: var(--o-faint); }
 .orb-work-card { display: grid; gap: 7px; margin: 0 0 10px; padding: 0 0 12px 12px; border-left: 2px solid var(--c, var(--c-other)); }
 .orb-work-card.st-waiting { border-left-color: var(--o-warn); }
 .orb-w-head { display: flex; align-items: baseline; gap: 8px; font: 13px/1.4 var(--sans); }
 .orb-w-head span { flex: 1; min-width: 0; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
-.orb-w-head time { flex: none; font: 11px/1.4 var(--mono); font-variant-numeric: tabular-nums; color: var(--o-dim); }
-.orb-step { flex: none; min-width: 18px; padding: 0 4px; border: 1px solid var(--c, var(--c-other)); font: 600 11px/16px var(--mono); text-align: center; color: var(--c, var(--c-other)); }
+.orb-w-head time { flex: none; font: 11px/1.4 var(--sans); font-variant-numeric: tabular-nums; color: var(--o-dim); }
+.orb-step { flex: none; min-width: 18px; padding: 0 4px; border: 1px solid var(--c, var(--c-other)); font: 600 11px/16px var(--sans); font-variant-numeric: tabular-nums; text-align: center; color: var(--c, var(--c-other)); }
 .orb-w-doing { margin: 0; font: 12px/1.4 var(--sans); color: var(--c, var(--c-other)); overflow-wrap: anywhere; }
 .orb-work-card.st-waiting .orb-w-doing { color: var(--o-warn); }
 .orb-log { list-style: none; display: grid; gap: 5px; margin: 0; padding: 8px 0 0; border-top: 1px solid var(--o-line); }
 .orb-log li { display: grid; grid-template-columns: 34px minmax(0, 1fr); gap: 8px; align-items: baseline; }
-.orb-log i { font: 10px/1.5 var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--o-faint); }
+.orb-log i { font: 10px/1.5 var(--sans); letter-spacing: .08em; text-transform: uppercase; color: var(--o-faint); }
 .orb-log span { font: 12px/1.45 var(--sans); color: var(--o-dim); overflow-wrap: anywhere; }
 .orb-log :is(.orb-l-tool, .orb-l-file) span { font: 11px/1.5 var(--mono); }
 .orb-log li:last-child span { color: var(--o-ink); } .orb-log .orb-l-ask span { color: var(--o-warn); }
@@ -150,13 +150,13 @@
 /* The world maker (orbit/hd/Maker.tsx), in the panel while HD is on: folded away until it's wanted. Each setting is a row: its
    name, then what's slid, counted or switched. */
 .orb-make { margin: 10px 0 2px; border: 1px solid var(--o-line); }
-.orb-make > summary { display: flex; align-items: baseline; gap: 8px; margin: 0; padding: 7px 10px; cursor: pointer; list-style: none; font: 600 10px/1.4 var(--mono); letter-spacing: .14em; text-transform: uppercase; color: var(--o-dim); }
+.orb-make > summary { display: flex; align-items: baseline; gap: 8px; margin: 0; padding: 7px 10px; cursor: pointer; list-style: none; font: 600 10px/1.4 var(--sans); letter-spacing: .14em; text-transform: uppercase; color: var(--o-dim); }
 .orb-make > summary::-webkit-details-marker { display: none; }
 .orb-make > summary::before { content: "+"; color: var(--c, var(--c-other)); } .orb-make[open] > summary::before { content: "−"; }
 .orb-make > summary small { margin-left: auto; font: 11px/1.4 var(--sans); letter-spacing: 0; text-transform: none; color: var(--o-faint); }
 .orb-make[open] > summary { border-bottom: 1px solid var(--o-line); color: var(--o-ink); }
 .orb-make-acts { display: flex; flex-wrap: wrap; gap: 6px; padding: 9px 10px 4px; }
-.orb-set { display: grid; grid-template-columns: 74px minmax(0, 1fr) auto; gap: 8px; align-items: center; min-height: 26px; padding: 0 10px; font: 11px/1.3 var(--mono); color: var(--o-dim); }
+.orb-set { display: grid; grid-template-columns: 74px minmax(0, 1fr) auto; gap: 8px; align-items: center; min-height: 26px; padding: 0 10px; font: 11px/1.3 var(--sans); color: var(--o-dim); }
 .orb-set:last-child { padding-bottom: 8px; }
 .orb-set > span:first-child { font-size: 10px; letter-spacing: .12em; text-transform: uppercase; color: var(--o-faint); }
 .orb-set small { font: 11px/1.3 var(--sans); color: var(--o-faint); }
@@ -169,14 +169,14 @@
 .orb-dimmer input[type="range"]::-webkit-slider-thumb { background: var(--o-sun); } .orb-dimmer input[type="range"]::-moz-range-thumb { background: var(--o-sun); }
 .orb-dimmer .orb-set { grid-template-columns: auto minmax(0, 1fr) 4ch; padding: 4px 10px; } .orb-dimmer small { text-align: right; }
 .orb-count { display: inline-flex; align-items: center; gap: 8px; } .orb-count b { min-width: 14px; text-align: center; font-weight: 600; color: var(--o-ink); font-variant-numeric: tabular-nums; }
-.orb-step-btn { min-width: 22px; height: 22px; display: inline-grid; place-items: center; padding: 0 6px; border: 1px solid var(--o-line-2); border-radius: 0; background: none; color: var(--o-ink); font: 12px/1 var(--mono); justify-self: start; }
+.orb-step-btn { min-width: 22px; height: 22px; display: inline-grid; place-items: center; padding: 0 6px; border: 1px solid var(--o-line-2); border-radius: 0; background: none; color: var(--o-ink); font: 12px/1 var(--sans); justify-self: start; }
 .orb-step-btn.worded { font-size: 10px; letter-spacing: .08em; text-transform: uppercase; color: var(--o-dim); }
 .orb-step-btn:hover:not(:disabled) { border-color: var(--c, var(--c-other)); color: var(--c, var(--c-other)); }
 .orb-step-btn:disabled { opacity: .35; cursor: default; }
 .orb-step-btn:is([aria-pressed="true"], [aria-checked="true"]) { border: 2px solid var(--c, var(--c-other)); color: var(--c, var(--c-other)); padding: 0 5px; }
 .orb-sorts { grid-template-columns: 1fr; padding-top: 4px; padding-bottom: 4px; } .orb-sorts { display: flex; flex-wrap: wrap; gap: 4px; }
 .orb-quiet { margin: 14px 0 0; font: 13px/1.5 var(--sans); color: var(--o-dim); }
-.orb-btn { justify-self: start; padding: 5px 10px; border: 1px solid var(--o-line-2); border-radius: 0; background: none; color: var(--o-ink); font: 11px/1.3 var(--mono); letter-spacing: .04em; }
+.orb-btn { justify-self: start; padding: 5px 10px; border: 1px solid var(--o-line-2); border-radius: 0; background: none; color: var(--o-ink); font: 11px/1.3 var(--sans); letter-spacing: .04em; }
 .orb-btn:hover { border-color: var(--c, var(--c-other)); color: var(--c, var(--c-other)); }
 .orb-panel > footer { display: grid; gap: 8px; padding: 10px 16px 12px; border-top: 1px solid var(--o-line); }
 .orb-btn:disabled { opacity: .45; cursor: default; }
@@ -212,7 +212,7 @@ a.orb-btn { display: inline-block; text-decoration: none; }
 .orb-kit { margin-top: 14px; border-top: 1px solid var(--o-line); }
 .orb-panel h4 small { margin-left: 8px; font: 11px/1 var(--sans); letter-spacing: 0; text-transform: none; }
 :is(.orb-kit, .orb-holding) ul { list-style: none; display: grid; gap: 2px; margin: 0; padding: 0; }
-:is(.orb-kit, .orb-holding) li > button { width: 100%; display: grid; grid-template-columns: 8px minmax(0, 1fr) auto; gap: 8px; align-items: center; padding: 5px 6px; border: 1px solid transparent; border-radius: 0; background: none; color: var(--o-ink); text-align: left; font: 12px/1.3 var(--mono); }
+:is(.orb-kit, .orb-holding) li > button { width: 100%; display: grid; grid-template-columns: 8px minmax(0, 1fr) auto; gap: 8px; align-items: center; padding: 5px 6px; border: 1px solid transparent; border-radius: 0; background: none; color: var(--o-ink); text-align: left; font: 12px/1.3 var(--sans); }
 :is(.orb-kit, .orb-holding) li > button:hover { border-color: var(--o-line-2); }
 :is(.orb-kit, .orb-holding) li.on > button { border: 2px solid var(--o-ink); padding: 4px 5px; }
 :is(.orb-kit, .orb-holding) li span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
@@ -226,7 +226,7 @@ a.orb-btn { display: inline-block; text-decoration: none; }
 .orb-kit-tools { font: 11px/1.5 var(--mono); color: var(--o-faint); }
 .orb-make-told { margin: 0; padding: 0 10px 9px; font: 11px/1.4 var(--sans); color: var(--o-faint); }
 .orb-holding { position: absolute; top: 76px; left: 30px; width: 264px; max-height: 42%; overflow-y: auto; padding: 2px 8px 8px; background: rgba(10, 13, 21, .84); border: 1px solid var(--o-line); scrollbar-width: thin; scrollbar-color: var(--o-line-2) transparent; }
-.orb-holding h4 { margin: 9px 6px 6px; font: 600 10px/1 var(--mono); letter-spacing: .14em; text-transform: uppercase; color: var(--o-faint); }
+.orb-holding h4 { margin: 9px 6px 6px; font: 600 10px/1 var(--sans); letter-spacing: .14em; text-transform: uppercase; color: var(--o-faint); }
 
 /* Work that's gone quiet: its ring stops and thins, its words dim, and its card's edge is broken. */
 .orb-planet.st-stalled .orb-busy circle { stroke-dasharray: 1 4.8; }
@@ -248,7 +248,7 @@ a.orb-btn { display: inline-block; text-decoration: none; }
 .orb-ship.bad path { fill: var(--o-bad); stroke: var(--o-bad); } .orb-ship.on path { stroke-width: 3; }
 .orb-sat rect { fill: var(--o-bg); stroke: var(--o-ink); stroke-width: 1.2; } .orb-sat.kit-connector rect { fill: var(--o-dim); stroke: var(--o-dim); }
 .orb-sat.bad rect { fill: var(--o-bad); stroke: var(--o-bad); } .orb-sat.on rect { stroke: var(--o-ink); stroke-width: 2.5; }
-:is(.orb-ship, .orb-sat) text { fill: var(--o-ink); font: 11px var(--mono); paint-order: stroke; stroke: var(--o-bg); stroke-width: 4px; }
+:is(.orb-ship, .orb-sat) text { fill: var(--o-ink); font: 11px var(--sans); paint-order: stroke; stroke: var(--o-bg); stroke-width: 4px; }
 
 /* The replay's timeline (Timeline.tsx), along the bottom above the crew. */
 .orb-reel { position: absolute; inset: auto 26px 100px 26px; display: flex; align-items: center; gap: 12px; padding: 8px 10px; background: var(--o-panel); border: 1px solid var(--o-line-2); border-top: 2px solid var(--o-warn); }
@@ -267,9 +267,9 @@ a.orb-btn { display: inline-block; text-decoration: none; }
 .orb-caption { position: absolute; left: 30px; bottom: 28px; display: grid; gap: 9px; justify-items: start; max-width: min(620px, calc(100% - 60px)); }
 .orbit:has(.orb-reel) .orb-caption { bottom: 164px; }
 .orb-caption p { margin: 0; font: 16px/1.4 var(--sans); color: var(--o-ink); }
-.orb-caption b { display: block; margin-bottom: 3px; font: 600 11px/1.3 var(--mono); letter-spacing: .16em; text-transform: uppercase; color: var(--o-dim); }
+.orb-caption b { display: block; margin-bottom: 3px; font: 600 11px/1.3 var(--sans); letter-spacing: .16em; text-transform: uppercase; color: var(--o-dim); }
 .orb-caption small { font-size: 11px; color: var(--o-faint); }
-.orb-need { padding: 7px 12px; border: 2px solid var(--o-warn); border-radius: 0; background: none; color: var(--o-warn); font: 600 12px/1.3 var(--mono); letter-spacing: .04em; }
+.orb-need { padding: 7px 12px; border: 2px solid var(--o-warn); border-radius: 0; background: none; color: var(--o-warn); font: 600 12px/1.3 var(--sans); letter-spacing: .04em; }
 .orb-need:hover { background: var(--o-warn); color: var(--o-bg); }
 .orbit.ambient.needs::after { content: ""; position: absolute; inset: 0 0 auto 0; border-top: 2px solid var(--o-warn); pointer-events: none; }
 @media (max-width: 899px) {

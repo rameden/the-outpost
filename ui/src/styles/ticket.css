@@ -42,7 +42,7 @@
 .wizard-summary div { display: grid; grid-template-columns: 96px minmax(0, 1fr); gap: 10px; }
 .wizard-summary dt { color: var(--faint); font-size: 12px; letter-spacing: .05em; text-transform: uppercase; padding-top: 2px; }
 .wizard-summary dd { margin: 0; overflow-wrap: anywhere; }
-.wizard-body textarea.wizard-brief { font: 13px/1.55 var(--mono); resize: vertical; }
+.wizard-body textarea.wizard-brief { font: 13px/1.55 var(--sans); resize: vertical; }
 .wizard > .form-error { margin: 0; padding: 8px 18px; border-top: 1px solid var(--border); }
 .wizard .dialog-actions .wizard-back { margin-right: auto; }
 .hist-nav-item.hist-ticket .icon { color: var(--accent); }
@@ -56,7 +56,7 @@
 .wiki-edit { display: grid; gap: 14px; align-content: start; }
 .wiki-edit .field { display: grid; gap: 4px; font-size: 13px; color: var(--muted); }
 .wiki-edit .field input, .wiki-edit .field textarea { padding: 8px 10px; border: 1px solid var(--field); border-radius: 8px; background: var(--bg); color: var(--text); font: 14px/1.55 var(--sans); }
-.wiki-edit textarea.wiki-text { font: 13px/1.6 var(--mono); min-height: 320px; resize: vertical; }
+.wiki-edit textarea.wiki-text { font: 13px/1.6 var(--sans); min-height: 320px; resize: vertical; }
 .wiki-kinds { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 8px; }
 
 .work-btn.none-used, .work-btn.none-used > .icon { color: var(--faint); } /* outside a project, nothing picked: quiet */

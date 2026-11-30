@@ -1,10 +1,16 @@
-/* Galano Grotesque by René Bieder, the page's primary face (--sans in tokens.css). Only the weights
-   the stylesheet uses are here: 400, 500, 600 and 700, with italics at 400 and 700. The files sit in
-   ./fonts as woff2, converted from the foundry's .otf; Vite copies them into the build's assets,
-   which the camp server serves under font-src 'self' (src/services/outposts/ui-files.service.ts). */
-@font-face { font-family: "Galano Grotesque"; font-style: normal; font-weight: 400; font-display: swap; src: url("./fonts/galano-grotesque-regular.woff2") format("woff2"); }
-@font-face { font-family: "Galano Grotesque"; font-style: italic; font-weight: 400; font-display: swap; src: url("./fonts/galano-grotesque-italic.woff2") format("woff2"); }
-@font-face { font-family: "Galano Grotesque"; font-style: normal; font-weight: 500; font-display: swap; src: url("./fonts/galano-grotesque-medium.woff2") format("woff2"); }
-@font-face { font-family: "Galano Grotesque"; font-style: normal; font-weight: 600; font-display: swap; src: url("./fonts/galano-grotesque-semibold.woff2") format("woff2"); }
-@font-face { font-family: "Galano Grotesque"; font-style: normal; font-weight: 700; font-display: swap; src: url("./fonts/galano-grotesque-bold.woff2") format("woff2"); }
-@font-face { font-family: "Galano Grotesque"; font-style: italic; font-weight: 700; font-display: swap; src: url("./fonts/galano-grotesque-bold-italic.woff2") format("woff2"); }
+/* The Outpost faces, 0.500: Outpost Sans for what you read (--sans in tokens.css), Outpost Display for
+   headings (--display) and Outpost Mono for code and the terminal (--mono). They are open source under the
+   SIL Open Font License 1.1 (./fonts/OFL.txt). Only the cuts the stylesheet uses are here; Display has 400
+   and 700, so a 600 heading takes the 700. The files sit in ./fonts as woff2; Vite copies them into the
+   build's assets, which the camp server serves under font-src 'self' (src/services/outposts/ui-files.service.ts). */
+@font-face { font-family: "Outpost Sans"; font-style: normal; font-weight: 400; font-display: swap; src: url("./fonts/outpost-sans-regular.woff2") format("woff2"); }
+@font-face { font-family: "Outpost Sans"; font-style: italic; font-weight: 400; font-display: swap; src: url("./fonts/outpost-sans-italic.woff2") format("woff2"); }
+@font-face { font-family: "Outpost Sans"; font-style: normal; font-weight: 500; font-display: swap; src: url("./fonts/outpost-sans-medium.woff2") format("woff2"); }
+@font-face { font-family: "Outpost Sans"; font-style: normal; font-weight: 600; font-display: swap; src: url("./fonts/outpost-sans-semibold.woff2") format("woff2"); }
+@font-face { font-family: "Outpost Sans"; font-style: normal; font-weight: 700; font-display: swap; src: url("./fonts/outpost-sans-bold.woff2") format("woff2"); }
+@font-face { font-family: "Outpost Sans"; font-style: italic; font-weight: 700; font-display: swap; src: url("./fonts/outpost-sans-bold-italic.woff2") format("woff2"); }
+@font-face { font-family: "Outpost Display"; font-style: normal; font-weight: 400; font-display: swap; src: url("./fonts/outpost-display-regular.woff2") format("woff2"); }
+@font-face { font-family: "Outpost Display"; font-style: normal; font-weight: 700; font-display: swap; src: url("./fonts/outpost-display-bold.woff2") format("woff2"); }
+@font-face { font-family: "Outpost Mono"; font-style: normal; font-weight: 400; font-display: swap; src: url("./fonts/outpost-mono-regular.woff2") format("woff2"); }
+@font-face { font-family: "Outpost Mono"; font-style: normal; font-weight: 500; font-display: swap; src: url("./fonts/outpost-mono-medium.woff2") format("woff2"); }
+@font-face { font-family: "Outpost Mono"; font-style: normal; font-weight: 700; font-display: swap; src: url("./fonts/outpost-mono-bold.woff2") format("woff2"); }

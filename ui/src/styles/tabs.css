@@ -22,7 +22,7 @@
 /* Settings → Models */
 .prov { border: 1px solid var(--border); border-radius: 10px; background: var(--surface); padding: 12px 14px; margin: 0 0 10px; }
 .prov-head { display: flex; align-items: center; gap: 10px; margin-bottom: 4px; }
-.prov-head h4 { margin: 0 auto 0 0; font: 600 15px var(--serif); }
+.prov-head h4 { margin: 0 auto 0 0; font: 600 15px var(--display); }
 .prov .set-note { margin-bottom: 8px; }
 .prov .set-actions { padding: 0; }
 .prov-approve { display: grid; grid-template-columns: auto 1fr; gap: 2px 8px; align-items: baseline; margin: 0 0 10px; font-size: 13px; }
@@ -70,7 +70,7 @@
 .review-spend .list { margin-top: 8px; }
 .mem-place { --c: var(--c-other); padding: 16px 0 8px; border-top: 1px solid var(--border); }
 .mem-place-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin-bottom: 6px; }
-.mem-place-head h4 { margin: 0 auto 0 0; font: 600 15px var(--serif); color: color-mix(in srgb, var(--c) 60%, var(--text)); }
+.mem-place-head h4 { margin: 0 auto 0 0; font: 600 15px var(--display); color: color-mix(in srgb, var(--c) 60%, var(--text)); }
 .mem-meter { display: inline-flex; align-items: center; gap: 8px; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
 .mem-bar { width: 72px; height: 5px; border-radius: 3px; background: var(--surface-2); overflow: hidden; }
 .mem-bar > span { display: block; height: 100%; background: var(--good); }
@@ -130,7 +130,7 @@
 .mem-origin .linkish { font-size: 12px; }
 .panel-note { font-size: 13px; color: var(--muted); margin: 0 0 12px; }
 .empty { color: var(--muted); font-size: 14px; text-align: center; padding: 28px 10px; }
-.empty b { display: block; color: var(--text); font-family: var(--serif); font-size: 16px; margin-bottom: 4px; }
+.empty b { display: block; color: var(--text); font-family: var(--display); font-size: 16px; margin-bottom: 4px; }
 .list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
 .card { border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; background: var(--bg); min-width: 0; }
 .card-top { display: flex; align-items: center; gap: 8px; min-width: 0; }
@@ -156,7 +156,7 @@
 .switch input[type="checkbox"]:checked { background: radial-gradient(circle 7px at calc(100% - 9px) 50%, var(--accent-ink) 98%, transparent) var(--accent); }
 .switch input[type="checkbox"]:disabled { opacity: .5; cursor: default; }
 .switch input[type="checkbox"]:focus-visible { border-radius: 999px; }
-.wiki-group h4 { margin: 4px 0 8px; font: 600 14px var(--serif); }
+.wiki-group h4 { margin: 4px 0 8px; font: 600 14px var(--display); }
 .wiki-group + .wiki-group { margin-top: 18px; }
 .wiki-group p { margin: -4px 0 8px; font-size: 13px; color: var(--muted); }
 .page-link { display: block; width: 100%; text-align: left; border: 1px solid var(--border); background: var(--bg); border-radius: 10px; padding: 8px 11px; margin-bottom: 6px; }

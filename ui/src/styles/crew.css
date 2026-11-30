@@ -30,7 +30,7 @@
 .member.waiting .member-status .dot { background: var(--accent); }
 .member-status span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
-.kit-btn { justify-self: start; display: inline-flex; align-items: center; gap: 4px; border: 1px solid transparent; background: none; padding: 0 5px; margin-left: -5px; border-radius: 6px; font: 11px var(--mono); color: var(--faint); max-width: 100%; }
+.kit-btn { justify-self: start; display: inline-flex; align-items: center; gap: 4px; border: 1px solid transparent; background: none; padding: 0 5px; margin-left: -5px; border-radius: 6px; font: 11px var(--sans); color: var(--faint); max-width: 100%; }
 .kit-btn span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .kit-btn:hover, .kit-btn[aria-expanded="true"] { border-color: var(--border-strong); color: var(--text); background: var(--surface-2); }
 .kit-btn.custom::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--accent); flex: none; }
