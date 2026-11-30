@@ -21,10 +21,11 @@ const Icon = ({ d, children }: { d?: string; children?: ReactNode }) => (
 );
 const FOLDER = "M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z";
 
-export function AttachMenu({ S, view, setView, repos, work, workLocked, workOptional, workWithout, workPlain = [], workOptIn, workWorking, onWorkAll, onWork, onBranch, onJira, onConnectJira, onClose, onTalkTo, onPick, onPaste, onUrl, onNote }: {
+export function AttachMenu({ S, view, setView, alone, repos, work, workLocked, workOptional, workWithout, workPlain = [], workOptIn, workWorking, onWorkAll, onWork, onBranch, onJira, onConnectJira, onClose, onTalkTo, onPick, onPaste, onUrl, onNote }: {
   S: CampState | null;
   view: MenuView;
   setView: (v: MenuView) => void;
+  alone?: boolean;                                // opened from the folders label under the message: the Folders panel by itself, without the menu
   repos: RepoInfo[];                              // linked git repositories the next request could work in
   work: WorkChoice;                               // where it will, for each
   workLocked: boolean;                            // a follow-up: it stays where its conversation was
@@ -86,7 +87,7 @@ export function AttachMenu({ S, view, setView, repos, work, workLocked, workOpti
   // Left arrow in a panel (not while editing text) goes back to its row.
   function onFlyKeys(ev: KeyboardEvent<HTMLDivElement>) {
     const t = ev.target as HTMLInputElement;
-    if (ev.key !== "ArrowLeft" || ((t.tagName === "INPUT" || t.tagName === "TEXTAREA") && t.value)) return;
+    if (alone || ev.key !== "ArrowLeft" || ((t.tagName === "INPUT" || t.tagName === "TEXTAREA") && t.value)) return;
     const row = box.current?.querySelector<HTMLElement>(`[data-fly="${view}"]`);
     ev.preventDefault();
     flyTo("main");
@@ -120,7 +121,7 @@ export function AttachMenu({ S, view, setView, repos, work, workLocked, workOpti
 
   const showWork = repos.length > 0 || (!!workOptional && workPlain.length > 0);
   return (
-    <div className="popover attach-menu" ref={box}>
+    <div className={alone && view === "work" ? "popover attach-menu alone" : "popover attach-menu"} ref={box}>
       <div className="menu-view" data-view="main" role="menu" onMouseLeave={() => window.clearTimeout(intent.current)}
         onMouseOver={(ev) => { const item = (ev.target as HTMLElement).closest<HTMLElement>(".menu-item"); if (item) rest((item.dataset.fly as MenuView | undefined) ?? "main"); }}>
         <div className="menu-label">Attach</div>
@@ -175,7 +176,7 @@ export function AttachMenu({ S, view, setView, repos, work, workLocked, workOpti
 
       {view === "work" && (
         <div className="fly fly-wide work-fly" role="dialog" aria-label="Where to work" onKeyDown={onFlyKeys}>
-          <WorkOptions repos={repos} choice={work} locked={workLocked} onPick={onWork} onBranch={onBranch} canLeaveOut={workOptional} without={workWithout} plain={workPlain} onPickAll={onWorkAll} optIn={workOptIn} working={workWorking} />
+          <WorkOptions fold={repos.length + workPlain.length > 2} repos={repos} choice={work} locked={workLocked} onPick={onWork} onBranch={onBranch} canLeaveOut={workOptional} without={workWithout} plain={workPlain} onPickAll={onWorkAll} optIn={workOptIn} working={workWorking} />
         </div>
       )}
 

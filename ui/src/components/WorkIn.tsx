@@ -17,6 +17,8 @@ import { w } from "../utils/words.ts";
 // plain: the folders that aren't git repositories (no branch to show: in a project they appear here only when left out).
 // optIn: outside a project, where a conversation gets no linked folder unless one is picked: only
 // the folders in use are shown, and "No folder" when there are none.
+// How many labels the row holds before it folds into a count.
+const MANY = 3;
 export function WorkIn({ repos, choice, setChoice, followUp, open, onOpen, working, without, plain = [], optIn }: {
   without?: string[]; plain?: string[]; optIn?: boolean;
   repos: RepoInfo[]; choice: WorkChoice; setChoice: (fn: (c: WorkChoice) => WorkChoice) => void; followUp: boolean;
@@ -42,6 +44,23 @@ export function WorkIn({ repos, choice, setChoice, followUp, open, onOpen, worki
   const plainIn = optIn ? plain.filter((l) => !isOut(l)) : [];
   const shown = optIn ? repos.filter((r) => !isOut(r.link)) : repos;
   if (!repos.length && !plain.length) return null;
+  // Three or more would each be squeezed to a stub: one button with the count instead. What each is on is in the box it opens.
+  if (plainIn.length + plainOut.length + shown.length >= MANY) {
+    const every = optIn ? [...shown.map((r) => r.link), ...plainIn] : [...repos.map((r) => r.link), ...plain];
+    const used = every.filter((l) => !isOut(l));
+    const on = (r: RepoInfo) => (isOut(r.link) ? "not used" : (followUp ? working?.[r.link] : undefined) ?? workingOn(r, choice[r.link] ?? ""));
+    const changed = shown.some((r) => !isOut(r.link) && !!(choice[r.link] || (followUp && working?.[r.link])));
+    const count = used.length === every.length ? `${every.length}` : `${used.length} of ${every.length}`;
+    return (
+      <div className="work-in">
+        <button type="button" className={cx("work-btn work-count", changed && "changed")} aria-haspopup="dialog" aria-expanded={open} onClick={onOpen}
+          aria-label={`Folders ${followUp ? "this conversation works in" : "the next request works in"}: ${count}`}
+          title={[...shown.map((r) => `${r.link}: ${on(r)}`), ...(optIn ? plainIn : plain).map((l) => `${l}${isOut(l) ? ": not used" : ""}`), "Click to change."].join("\n")}>
+          <Icon name={repos.length ? "branch" : "folder"} /><b>{used.length}</b>{used.length < every.length && <span>of {every.length}</span>}
+        </button>
+      </div>
+    );
+  }
   return (
     <div className="work-in">
       {/* Outside a project nothing is used until it's picked: say so, in one quiet button that opens the choices. */}

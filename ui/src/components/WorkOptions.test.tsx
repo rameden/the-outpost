@@ -327,7 +327,22 @@ test("on a reply a folder can be taken out of the conversation, or brought in, a
     render(<WorkIn repos={[web, api]} plain={["notes"]} choice={choice} setChoice={() => {}} followUp open={false} onOpen={() => {}} without={["notes"]} working={{ web: "camp/w2" }} />);
     return screen.getAllByRole("button").map((b) => b.getAttribute("aria-label"));
   };
-  expect(label({})).toEqual(["Folder notes: not used", "Where to work in web: camp/w2", "Where to work in api: dev"]);
+  expect(label({})).toEqual(["Folders this conversation works in: 2 of 3"]); // three labels fold into a count
+  expect(screen.getByRole("button").title).toBe("web: camp/w2\napi: dev\nnotes: not used\nClick to change.");
   expect(label({ web: "none", notes: "use" })).toEqual(["Where to work in web: not used", "Where to work in api: dev"]);
   expect(screen.getByRole("button", { name: "Where to work in web: not used" }).title).toMatch(/From this message on, links\/web is out of this conversation/);
+});
+
+test("folded, a card shows its name and what it's on, and opens for its choices one at a time", () => {
+  const web = { link: "web", access: "write", branch: "main", worktrees: [{ path: "/wt/web", branch: "MP-810" }], branches: ["main"] } as RepoInfo;
+  const api = { link: "api", access: "write", branch: "dev", worktrees: [], branches: ["dev"] } as RepoInfo;
+  render(<WorkOptions fold locked={false} repos={[web, api]} plain={["notes"]} choice={{ web: "/wt/web", notes: "none" }} onPick={() => {}} canLeaveOut />);
+  const heads = () => screen.getAllByRole("button", { expanded: false }).map((b) => b.textContent);
+  expect(heads()).toEqual(["webMP-810", "apidev", "notesnot used"]);
+  expect(screen.queryByRole("radiogroup")).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: /^api/ }));
+  expect(screen.getByRole("radiogroup").getAttribute("aria-label")).toBe("Where to work in api");
+  fireEvent.click(screen.getByRole("button", { name: /^web/ }));
+  expect(screen.getAllByRole("radiogroup").map((g) => g.getAttribute("aria-label"))).toEqual(["Where to work in web"]);
+  expect(screen.getAllByRole("switch")).toHaveLength(3); // used or not is still one click away, folded or open
 });

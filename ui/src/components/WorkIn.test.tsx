@@ -62,3 +62,27 @@ test("outside a project the label is 'No folder' until one is picked, then only 
   expect(labels()).toEqual(["Which folders to use: none"]);
   expect(screen.getByRole("button").title).toMatch(/This conversation has no linked folder\. Click to bring one in\./);
 });
+
+test("three labels or more fold into one count, which says how many are in use", () => {
+  const repo = (link: string, branch: string) => ({ link, access: "write", branch, worktrees: [{ path: `/wt/${link}`, branch: "MP-810" }], branches: [branch] }) as RepoInfo;
+  const repos = [repo("web", "main"), repo("api", "dev"), repo("app", "main")];
+  const onOpen = vi.fn();
+  const at = (choice: Record<string, string>) => <WorkIn repos={repos} plain={["notes"]} choice={choice} setChoice={() => {}} followUp={false} open={false} onOpen={onOpen} />;
+  const { rerender } = render(at({}));
+  const count = () => screen.getByRole("button");
+  expect(count().getAttribute("aria-label")).toBe("Folders the next request works in: 4");
+  expect(count().textContent).toBe("4");
+  expect(count().title).toBe("web: main\napi: dev\napp: main\nnotes\nClick to change.");
+  expect(count().className).not.toContain("changed");
+  fireEvent.click(count());
+  expect(onOpen).toHaveBeenCalledTimes(1);
+  // One left out, one in a worktree: the count says so, and is underlined like a label that isn't the linked checkout.
+  rerender(at({ api: "none", web: "/wt/web" }));
+  expect(count().textContent).toBe("3of 4");
+  expect(count().title).toMatch(/^web: MP-810\napi: not used\n/);
+  expect(count().className).toContain("changed");
+  // Two repositories keep their own labels.
+  cleanup();
+  render(<WorkIn repos={repos.slice(0, 2)} choice={{}} setChoice={() => {}} followUp={false} open={false} onOpen={onOpen} />);
+  expect(screen.getAllByRole("button").map((b) => b.getAttribute("aria-label"))).toEqual(["Where to work in web: main", "Where to work in api: dev"]);
+});
