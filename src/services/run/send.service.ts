@@ -85,7 +85,10 @@ export async function sendMessage(body: Sent): Promise<Answer> {
   // { aside: true }: someone else steps into the conversation for this one turn (a second
   // opinion, a review): it reads the conversation, and the conversation stays who it was with.
   const aside = (body.aside || !!handOff) && !!thread && !!who && who.id !== "quartermaster";
-  if (!thread || (who && who.id !== thread.agent && !aside)) replyTo = undefined; // addressed to someone else: a fresh start
+  // "@quartermaster" in a plain chat that's going puts the crew on that conversation: he takes it
+  // over from there, reading what was said, rather than starting a conversation of his own.
+  const takeOver = !!thread && thread.agent === CHAT && who?.id === "quartermaster";
+  if (!thread || (who && who.id !== thread.agent && !aside && !takeOver)) replyTo = undefined; // addressed to someone else: a fresh start
   // { jira: "APP-123" }: the ticket a new conversation is working on; a reply keeps its conversation's.
   const jira = replyTo ? thread?.jira : (body.jira !== undefined && JIRA_KEY.test(body.jira.toUpperCase()) ? body.jira.toUpperCase() : undefined);
   // { ticket: "MAE-3" }: the same for an Outpost ticket (tickets.service.ts). It has to be one that's there.
@@ -145,7 +148,7 @@ export async function sendMessage(body: Sent): Promise<Answer> {
     if (!isAutoChoice(choice) && !(await listModels()).models.some((m) => m.id === choice)) return answer(400, { error: `Unknown model "${choice}". Pick another beside the message box.` });
     model = choice;
   }
-  if (aside) model = undefined;
+  if (aside || (takeOver && body.model === undefined)) model = undefined; // (the chat's model was the chat's, not his)
   const where = { project: project.id, links, ...(without.length ? { without } : {}), ...(jira ? { jira } : {}), ...(ticket ? { ticket } : {}), ...(model ? { model } : {}) };
   const isNew = !replyTo;
   // A plain chat: outside any project, a message with no @ goes to a model and nobody else (no

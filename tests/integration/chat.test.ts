@@ -82,3 +82,21 @@ test("a reply carries the conversation on, on the model you picked; and the Quar
   assert.equal(asked, 1);
   assert.equal(events.find((e) => e.type === "expedition_start").chat, undefined);
 });
+
+test("@quartermaster in a chat that's going puts the crew on that conversation, not on a new one", async () => {
+  const { sendMessage } = await import("../../src/services/run/send.service.ts");
+  script = () => ({ text: "Here's a game design: a turn-based campaign with fog of war." });
+  await runChat("How could we turn this into a game?", { id: "c4", model: "claude-haiku-5-5" });
+  api.seen.length = 0; events.length = 0;
+  script = (b) => (isFirstTurn(b) ? { tools: [{ name: "submit_plan", input: { plan: "1. Build it\n2. Test it" } }] } : { text: "Built." });
+  const ended = new Promise<any>((done) => onEvent((e) => { if (e.type === "expedition_end") done(e); }));
+  const sent = await sendMessage({ text: "@quartermaster start", replyTo: "c4" } as Parameters<typeof sendMessage>[0]);
+  assert.equal(sent.status, 200);
+  assert.equal((sent.body as any).thread, "c4");
+  await ended;
+  assert.match(system(), /You are the Quartermaster/);
+  assert.match(system(), /## This conversation so far[\s\S]*How could we turn this into a game\?[\s\S]*turn-based campaign/);
+  assert.equal(api.seen[0].body.model === "claude-haiku-5-5", false); // the chat's model stays the chat's
+  const t = threadFor("c4")!;
+  assert.deepEqual([t.thread, t.agent, t.turns], ["c4", "quartermaster", 2]);
+});
