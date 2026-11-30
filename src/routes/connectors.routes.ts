@@ -3,7 +3,7 @@
 import { w as word } from "../services/crew/words.service.js";
 import { attachTicket } from "../services/run/attachments.service.js";
 import { CALLBACK_PATH as GCAL_CALLBACK, CalendarError, finishCalendarLink, pickWeekCalendars, redirectFor, startCalendarLink, unlinkCalendar, weekCalendarChoices, weekEvents } from "../services/integrations/gcal.service.js";
-import { connectJira, disconnectJira, findIssues, JIRA_NOTE, JiraError, pulledTickets, readIssue, saveJiraFilter, ticketDetail, saveWriteBack, uploadSaver } from "../services/integrations/jira.service.js";
+import { connectJira, disconnectJira, findIssues, JIRA_NOTE, JiraError, pulledTickets, readIssue, saveJiraFilter, ticketDetail, ticketImage, saveWriteBack, uploadSaver } from "../services/integrations/jira.service.js";
 import { SlackSetupError, saveSlack } from "../services/integrations/slack.service.js";
 import { refuse, send } from "../utils/http.js";
 import { sent, text, whole } from "../utils/body.js";
@@ -41,6 +41,13 @@ export const connectorsRoutes: Route[] = [
   // The Jira page: the tickets your filter pulls in (?jql= tries another filter without keeping it), and one ticket in full (?key=).
   get("/api/jira/tickets", async ({ res, url }) => send(res, 200, await pulledTickets(url.searchParams.get("jql") ?? undefined)), { fails: jiraFault }),
   get("/api/jira/ticket", async ({ res, url }) => send(res, 200, await ticketDetail(url.searchParams.get("key") ?? "")), { fails: jiraFault }),
+  // One of a ticket's images (?key=APP-1&id=…), for showing it in the ticket: only an image on that ticket.
+  // Its type is the one Jira listed it with (png, jpg, gif, webp), never what the download says.
+  get("/api/jira/image", async ({ res, url }) => {
+    const img = await ticketImage(url.searchParams.get("key") ?? "", url.searchParams.get("id") ?? "");
+    res.writeHead(200, { "content-type": img.type, "cache-control": "private, max-age=3600", "x-content-type-options": "nosniff", "content-security-policy": "default-src 'none'" });
+    return res.end(img.bytes);
+  }, { keyInAddress: true, fails: jiraFault }),
 
   // Your own git actions on an expedition's worktree. Nothing here is ever triggered by an agent.
   // Your Jira account: link it ({ siteUrl, email, apiToken }: checked with Jira first), or unlink it ({ disconnect: true }).

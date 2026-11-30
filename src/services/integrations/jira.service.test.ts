@@ -240,6 +240,21 @@ test("a ticket's screenshots come with it, named the way its text names them", a
   assert.equal(readFileSync(at!, "utf8"), "png1");
 });
 
+test("the page shows a ticket's images, and only ones that are on that ticket", async () => {
+  const d = await j.ticketDetail("MP-544");
+  // Images, in Jira's order, under the names the text uses; a PDF isn't one, and a 6 MB one still shows on the page.
+  assert.deepEqual(d.images, [{ id: "1", name: "shot.png" }, { id: "2", name: "image.png" }, { id: "3", name: "image.png" }, { id: "5", name: "huge.png" }, { id: "6", name: "gone.png" }]);
+  assert.match(d.description, /\[image: shot\.png\]/);
+  seen.length = 0;
+  assert.deepEqual(await j.ticketImage("mp-544", "1"), { type: "image/png", bytes: Buffer.from("png1") });
+  assert.ok(!seen.some((s) => s.url.startsWith("/rest/api/3/issue/")), "which images it has is remembered from the ticket just read");
+  await assert.rejects(j.ticketImage("MP-544", "4"), /isn't an image on this ticket/, "a PDF on it isn't served");
+  await assert.rejects(j.ticketImage("MP-544", "99"), /isn't an image on this ticket/);
+  await assert.rejects(j.ticketImage("MP-544", "../myself"), /isn't an image on a Jira ticket/);
+  await assert.rejects(j.ticketImage("nope", "1"), /isn't an image on a Jira ticket/);
+  await assert.rejects(j.ticketImage("MP-544", "6"), /couldn't find that/);
+});
+
 test("unlinking forgets the token; set in the environment, that's used instead", async () => {
   assert.deepEqual(j.disconnectJira(), { connected: false, siteUrl: null, email: null, displayName: null, source: null, filter: FILTER, ...WHERE });
   assert.equal(existsSync(j.JIRA_PATH), false);

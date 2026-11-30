@@ -188,6 +188,12 @@ button.jira-epic-head:hover b { text-decoration: underline; text-underline-offse
 .jira-facts dt { font-size: 12px; letter-spacing: .05em; text-transform: uppercase; color: var(--faint); }
 .jira-facts dd { margin: 1px 0 0; font-size: 14px; overflow-wrap: anywhere; }
 .jira-comment { padding: 9px 0; border-top: 1px solid var(--border); }
+/* A ticket's images, where its text has them; the ones it doesn't name, in a row after the description. */
+.jira-image { margin: 8px 0; }
+.jira-image img { display: block; max-width: 100%; max-height: 480px; height: auto; border: 1px solid var(--border); border-radius: 6px; background: var(--bg); }
+.jira-images { display: flex; flex-wrap: wrap; gap: 10px; }
+.jira-images .jira-image { margin: 0; }
+.jira-images .jira-image img { max-height: 180px; max-width: 280px; }
 .jira-comment .meta { margin: 0 0 3px; }
 .jira-ticket .dialog-actions a.btn { display: inline-flex; align-items: center; gap: 6px; text-decoration: none; color: var(--text); margin-right: auto; }
 .jira-ticket .dialog-actions a.btn .icon { width: 14px; height: 14px; }
