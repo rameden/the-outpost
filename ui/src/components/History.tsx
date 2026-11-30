@@ -19,7 +19,8 @@ import { exportConversation } from "../feed/exportMarkdown.ts";
 import { useFeed, type FeedStore } from "../feed/store.ts";
 import { cClass, crewName, cx, when } from "../utils/format.ts";
 import { Drawer, Icon } from "./bits.tsx";
-import type { CampState, Conversation, History as HistoryData, Project } from "../types/camp.ts";
+import type { CampState, Conversation, Footprint, History as HistoryData, Project } from "../types/camp.ts";
+import { FootprintList, footprintEmpty } from "./Footprint.tsx";
 type Category = NonNullable<Project["categories"]>[number];
 import { ask } from "./Confirm.tsx";
 import { usePopover } from "../hooks/usePopover.ts";
@@ -109,8 +110,9 @@ export const History = memo(function History({ S, store, view, setView, patch, o
   // Every change goes to the camp and comes back as the new list.
   async function change(body: Record<string, unknown>): Promise<boolean> {
     try {
-      const r = await api<{ history: HistoryData }>("/api/history", body);
+      const r = await api<{ history: HistoryData; cleaned?: { removed: number; kept: string[] } }>("/api/history", body);
       patch((s) => ({ ...s, history: r.history }));
+      if (r.cleaned?.kept.length) complain(`Left as it was: ${r.cleaned.kept.join("; ")}`);
       return true;
     } catch (e) { complain(errorText(e)); return false; }
   }
@@ -284,9 +286,11 @@ export const History = memo(function History({ S, store, view, setView, patch, o
             <div className="hist-pop-sep" />
             <button type="button" role="menuitem" className="danger" onClick={async () => {
               close();
-              if (!await ask({ title: `Remove "${c.title}" from your history?`, body: `The ${w("crew")}'s files and its record in the ${w("camp")} folder stay.`, action: "Remove", danger: true })) return;
-              if (await change({ action: "conversation.remove", id: c.id }) && selected === c.id) setView({ kind: "new" });
-            }}>Remove from history</button>
+              // What it left behind is listed first, and goes with it; if that can't be read, only the conversation goes.
+              const f = await api<Footprint>(`/api/conversation/footprint?id=${encodeURIComponent(c.id)}`).catch(() => null);
+              if (!await ask({ title: `Delete "${c.title}"?`, body: f ? undefined : `The ${w("crew")}'s files and its record in the ${w("camp")} folder stay.`, more: f && <FootprintList f={f} />, action: "Delete", danger: true })) return;
+              if (await change({ action: "conversation.remove", id: c.id, clean: !!f && !footprintEmpty(f) }) && selected === c.id) setView({ kind: "new" });
+            }}>Delete…</button>
           </>
         )}</Menu>
       </li>

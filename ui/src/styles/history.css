@@ -262,3 +262,6 @@ button.jira-epic-head:hover b { text-decoration: underline; text-underline-offse
 .pill-link { border: 0; cursor: pointer; }
 .pill-link:hover { color: var(--text); }
 
+.footprint ul { margin: 0 0 10px; padding-left: 18px; }
+.footprint li { margin: 2px 0; overflow-wrap: anywhere; }
+.footprint code { font-size: 12px; }

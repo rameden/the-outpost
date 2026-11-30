@@ -44,14 +44,16 @@ function measure(dir: string): { bytes: number; files: number; newest: number } 
   return { bytes, files, newest };
 }
 
-// Every batch the camp's own records still point at.
-function referenced(batches: string[]): Set<string> {
+// Every batch the camp's own records still point at. without: a conversation to count as gone
+// already (one about to be deleted), so what only it was sent shows as unused.
+function referenced(batches: string[], without?: string): Set<string> {
   const used = new Set<string>();
   if (!batches.length) return used;
   // (A path may be written with either slash, and in a JSON file a backslash is doubled: any run of them counts as one.)
   const mark = (raw: string) => { const text = raw.replace(/[\\/]+/g, "/"); for (const b of batches) if (!used.has(b) && text.includes(`uploads/${b}/`)) used.add(b); };
   // Conversations still in your history: what each of their runs was sent is in the feed.
   const live = new Set(history().conversations.map((c) => c.id));
+  if (without) live.delete(without);
   const threadOf = new Map(allTurns().map((t) => [t.expedition, t.thread]));
   try {
     for (const line of readFileSync(FEED_PATH, "utf8").split("\n")) {
@@ -71,6 +73,30 @@ function referenced(batches: string[]): Set<string> {
   const pages = (dir: string) => { try { for (const e of readdirSync(dir, { withFileTypes: true })) { const abs = join(dir, e.name); if (e.isDirectory()) pages(abs); else if (e.name.endsWith(".md")) mark(readFileSync(abs, "utf8")); } } catch { /* none yet */ } };
   pages(WIKI_DIR);
   return used;
+}
+
+// The batches a conversation was sent that nothing else uses: what deleting it may take with it.
+export function uploadsOnlyIn(thread: string): Batch[] {
+  if (!existsSync(UPLOADS_DIR)) return [];
+  const names = readdirSync(UPLOADS_DIR, { withFileTypes: true }).filter((e) => e.isDirectory() && BATCH.test(e.name)).map((e) => e.name);
+  const runs = new Set(allTurns().filter((t) => t.thread === thread).map((t) => t.expedition));
+  const sent = new Set<string>();
+  try {
+    for (const line of readFileSync(FEED_PATH, "utf8").split("\n")) {
+      if (!/uploads[\\/]/.test(line)) continue;
+      let e: any;
+      try { e = JSON.parse(line); } catch { continue; }
+      if (e.thread !== thread && !runs.has(e.expeditionId ?? e.id)) continue;
+      const text = line.replace(/[\\/]+/g, "/");
+      for (const b of names) if (text.includes(`uploads/${b}/`)) sent.add(b);
+    }
+  } catch { /* no feed yet */ }
+  if (!sent.size) return [];
+  const used = referenced([...sent], thread);
+  return [...sent].filter((b) => !used.has(b)).map((name) => {
+    const m = measure(join(UPLOADS_DIR, name));
+    return { name, bytes: m.bytes, files: m.files, modified: m.newest, inUse: false };
+  });
 }
 
 export function uploadBatches(dir = UPLOADS_DIR): Batch[] {
