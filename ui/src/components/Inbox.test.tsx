@@ -149,7 +149,7 @@ test("pull requests with something new and runs that didn't finish each open the
   answer = (url) => ({ json: { thread: url === "/api/send" ? "c8-again" : "c1" } });
   const needs = [need("pr", "c1", "Open button", "Pull request #7: changes requested"), need("pr", "c2", "Footer", "Pull request #9: checks failed"), need("failed", "c8", "Bump the deps", "Ended as failed")];
   const { setView } = show({ needs });
-  expect(screen.getByRole("status").textContent).toMatch(/^3 waiting on you\./);
+  expect(screen.getByRole("status").textContent).toMatch(/^1 waiting on you\./); // the failed run: pull requests are listed but not counted
   const prs = section("Pull requests");
   expect(prs.getByRole("heading").textContent).toBe("Pull requests 2");
   expect(within(prs.getByRole("list", { name: "Pull requests with something new" })).getAllByRole("listitem").map((r) => r.querySelector(".home-line-text")!.textContent)).toEqual([
@@ -291,6 +291,6 @@ test("the sections come in the order you'd get to them", async () => {
     need("failed", "c8", "Bump the deps", "Ended as failed"), need("finished", "c7", "Fix the footer", "Finished since you last looked")];
   show({ S, needs, store });
   await screen.findByRole("region", { name: "From the brief" });
-  expect(screen.getByRole("status").textContent).toMatch(/^6 waiting on you · 2 new\. /);
+  expect(screen.getByRole("status").textContent).toMatch(/^5 waiting on you · 2 new\. /);
   expect(sections()).toEqual(["Decisions", "Chained requests", "Pull requests", "Runs that didn't finish", "Memory", "Skills", "Finished since you looked", "From the brief", "Reports"]);
 });
