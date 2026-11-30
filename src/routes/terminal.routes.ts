@@ -3,7 +3,8 @@
 // And no other machine does: a shell on this one isn't handed out over the network (access.service.ts).
 
 import { setTermActions } from "../services/outposts/settings.service.js";
-import { listTerminals, openTerminal, streamTerminal, writeTerminal, resizeTerminal, closeTerminal, lockTerminal } from "../services/outposts/term.service.js";
+import { listTerminals, openTerminal, streamTerminal, writeTerminal, resizeTerminal, closeTerminal, lockTerminal, type ShellAccount } from "../services/outposts/term.service.js";
+import { githubShellEnv } from "../services/integrations/github.service.js";
 import { refuse, send } from "../utils/http.js";
 import { isTrue, sent } from "../utils/body.js";
 import { get, post, guard, type Route } from "./router.js";
@@ -18,9 +19,13 @@ export const terminalRoutes: Route[] = [
     if (!streamTerminal(String(url.searchParams.get("id") ?? ""), res, (fn) => req.on("close", fn))) throw refuse(404, "No such terminal");
   }, { keyInAddress: true, localOnly: true }),
 
-  post("/api/term/open", { project: word, cols: sent, rows: sent, folder: word, sub: word, title: word, action: word, type: word, locked: isTrue }, ({ res, body }) => {
+  post("/api/term/open", { project: word, cols: sent, rows: sent, folder: word, sub: word, title: word, action: word, type: word, locked: isTrue }, async ({ res, body }) => {
     // { folder, sub, title, action, type }: a quick action's new terminal (see openTerminal).
-    return send(res, 200, openTerminal(body));
+    // The shell works as this outpost's GitHub account, like its pushes and pull requests.
+    let account: ShellAccount;
+    try { account = await githubShellEnv(); }
+    catch (e: any) { account = { notice: `${e?.code === "ENOENT" ? "gh isn't installed" : e?.message ?? "gh couldn't be asked for this outpost's GitHub account"}. This terminal uses gh's active account.` }; }
+    return send(res, 200, openTerminal(body, account));
   }, { localOnly: true, fails: 400 }),
 
   // The terminal's quick actions ({ actions: [...] }, at most five): your own commands, kept in camp/settings.json.

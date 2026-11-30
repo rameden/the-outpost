@@ -121,17 +121,25 @@ const sse = (res: ServerResponse, event: string, data: unknown) => res.write(`ev
 
 // title, action, type: a quick action's own tab name, the action's name, and what to type into the
 // new shell once it's up (the action's commands, with or without Enter).
-export function openTerminal(o: { project?: string; cols?: unknown; rows?: unknown; folder?: string; sub?: string; title?: string; action?: string; type?: string; locked?: boolean }): TerminalInfo {
+// account: what the shell's environment gets so it works as this outpost's GitHub account
+// (githubShellEnv in github.service.ts), or the words to show first when that account can't be
+// used (signed out): the shell then opens as gh's active account, and says so.
+export type ShellAccount = { set?: NodeJS.ProcessEnv; unset?: string[]; notice?: string };
+export function openTerminal(o: { project?: string; cols?: unknown; rows?: unknown; folder?: string; sub?: string; title?: string; action?: string; type?: string; locked?: boolean }, account: ShellAccount = {}): TerminalInfo {
   if ([...sessions.values()].filter((s) => s.exited === null).length >= MAX_SESSIONS) throw new Error(`That's ${MAX_SESSIONS} terminals already. Close one first.`);
   const cwd = startFolder(o.project, o.folder, o.sub);
   const shell = terminalShell(); // your login shell; on Windows, PowerShell (platform.ts)
   const cols = clamp(o.cols, 20, 400, 100), rows = clamp(o.rows, 5, 200, 24);
-  const pty = loadPty().spawn(shell.file, shell.args, {
-    name: "xterm-256color", cols, rows, cwd,
-    env: { ...process.env, TERM: "xterm-256color", COLORTERM: "truecolor", MAE_TERMINAL: "1" },
-  });
+  const env: NodeJS.ProcessEnv = { ...process.env, ...account.set, TERM: "xterm-256color", COLORTERM: "truecolor", MAE_TERMINAL: "1" };
+  for (const name of account.unset ?? []) delete env[name];
+  const pty = loadPty().spawn(shell.file, shell.args, { name: "xterm-256color", cols, rows, cwd, env });
   const s: Session = { id: randomBytes(6).toString("hex"), title: o.title?.trim().slice(0, 40) || (cwd === homedir() ? "~" : basename(cwd)), ...(o.action ? { action: o.action.slice(0, 40) } : {}), ...(o.locked ? { locked: true } : {}), cwd, pty, screen: makeScreen(cols, rows), buffer: "", clients: new Map(), exited: null, opened: Date.now() };
   sessions.set(s.id, s);
+  if (account.notice) {
+    const line = `\x1b[33m${account.notice.replace(/[\r\n]+/g, " ")}\x1b[0m\r\n`;
+    s.buffer += line;
+    s.screen?.write(line);
+  }
   pty.onData((d) => {
     s.buffer += d;
     s.screen?.write(d);
