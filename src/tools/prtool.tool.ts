@@ -27,9 +27,9 @@
 import { execFile } from "node:child_process";
 import { statSync } from "node:fs";
 import { ask } from "../services/run/ask.service.js";
-import { currentSignal } from "../services/run/context.service.js";
+import { currentSignal, inScope } from "../services/run/context.service.js";
 import { CREW } from "../services/crew/crew.service.js";
-import { SECRET_NAME } from "../services/projects/links.service.js";
+import { SECRET_NAME, linkRoot, loadLinks } from "../services/projects/links.service.js";
 import { campMode, campPath, type Tool } from "./tools.tool.js";
 import { clipOutput } from "../utils/tool-output.js";
 import { checkFailed, checkPending, gh } from "../services/integrations/github.service.js";
@@ -63,6 +63,26 @@ export function prRef(pr: unknown): { number: string; repo?: string } | { error:
   const m = s.match(/^https:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/pull\/(\d{1,7})(?:[/?#].*)?$/i);
   if (m) return { number: m[2], repo: m[1].replace(/\.git$/i, "") };
   return { error: "Say which pull request: its number (42) or its github.com link." };
+}
+
+// The repositories ("owner/name") that the pull request links in a text point at, each once.
+export function pullRequestRepos(text: string): string[] {
+  const seen = new Map<string, string>();
+  for (const m of text.matchAll(/https:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/pull\/\d{1,7}/gi)) {
+    const repo = m[1].replace(/\.git$/i, "");
+    if (!seen.has(repo.toLowerCase())) seen.set(repo.toLowerCase(), repo);
+  }
+  return [...seen.values()];
+}
+
+// Of those, the ones pull_request would refuse: no linked folder in this conversation (nor the
+// camp's own folder) is that repository. Asked before someone is sent who has no other way to read one.
+export async function unlinkedPullRequests(text: string, signal?: AbortSignal): Promise<string[]> {
+  const repos = pullRequestRepos(text);
+  if (!repos.length) return [];
+  const folders = [process.cwd(), ...loadLinks().filter((l) => inScope(l.name)).map(linkRoot)];
+  const remotes = (await Promise.all(folders.map((dir) => gitRemotes(dir, signal)))).filter((r) => r.ok).map((r) => r.out);
+  return repos.filter((repo) => !remotes.some((out) => remoteMatches(out, repo)));
 }
 
 // Whether the folder's remotes include that repository ("owner/name").
