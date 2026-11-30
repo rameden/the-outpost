@@ -51,7 +51,8 @@ Ten 16:9 wallpapers for The Outpost at 8K (7680×4320), in `desktop/8k/` as `out
 - `wild-agate` — warped bands in loud colours rippling out from the logo.
 - `wild-flow` — thousands of fine strokes following a flow field round the logo.
 
-`desktop.html` draws them, and eight more that were not taken to 8K (`desktop/thumbs/`, `desktop/sheet.png`):
+`desktop.html` draws them, and eight more that were not taken to 8K (all twelve of the first round are on
+`desktop/sheet.png`; `desktop/thumbs/` keeps the thumbnails of the five chosen from it):
 `?scene=<name>` for one, `?scene=sheet` for all of them numbered. `&k=6` is the output size (1280×720 times `k`).
 `&d=2` draws the art in a space twice as wide without enlarging it, so an 8K screen gets finer art and more of the
 pattern; the ten above follow it, the other eight are drawn for `d=1` only. To render one:
