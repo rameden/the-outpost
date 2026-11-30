@@ -6,7 +6,7 @@
 .settings { width: min(1040px, 100%); height: min(780px, 100%); display: grid; grid-template-columns: 220px minmax(0, 1fr); background: var(--bg); border: 1px solid var(--border-strong); border-radius: 14px; overflow: hidden; box-shadow: var(--shadow-dialog); }
 .set-nav { background: var(--surface); border-right: 1px solid var(--border); padding: 16px 10px; overflow: auto; }
 .set-nav-select { display: none; }
-.set-nav-head { font: 600 18px/1.2 var(--sans); padding: 4px 10px 14px; }
+.set-nav-head { font: 600 18px/1.2 var(--display); padding: 4px 10px 14px; }
 .set-group + .set-group { margin-top: 14px; }
 .set-group-title { padding: 0 10px 6px; }
 .set-nav-item { display: flex; align-items: center; gap: 10px; width: 100%; border: 0; background: none; text-align: left; padding: 7px 10px; border-left: 2px solid transparent; border-radius: 8px; color: var(--muted); font-size: 14px; }
@@ -36,7 +36,7 @@
 .set-control .switch { margin-right: 0; }
 .set-actions { display: flex; align-items: center; gap: 8px; padding: 14px 0; flex-wrap: wrap; }
 .set-note { font-size: 13px; color: var(--muted); margin: 0 0 10px; }
-.set-sub { font: 600 15px var(--sans); margin: 24px 0 2px; }
+.set-sub { font: 600 15px var(--display); margin: 24px 0 2px; }
 .set-applies { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 18px; font-size: 13px; color: var(--muted); }
 .seg { display: flex; gap: 6px; flex-wrap: wrap; }
 .seg-btn { --c: var(--c-other); border: 1px solid var(--border-strong); background: var(--surface); border-radius: 999px; padding: 5px 13px; font-size: 14px; color: var(--muted); }
@@ -44,7 +44,7 @@
 .seg-btn[aria-pressed="true"] { color: var(--text); border-color: var(--c); background: var(--accent-soft); font-weight: 600; }
 .set-agent { --c: var(--c-other); display: flex; gap: 14px; align-items: center; padding: 14px; border: 1px solid color-mix(in srgb, var(--c) 35%, var(--border)); border-radius: 10px; background: var(--surface); }
 .set-agent .avatar { width: 48px; height: 48px; font-size: 24px; }
-.set-agent h3 { margin: 0; font: 600 18px/1.2 var(--sans); color: color-mix(in srgb, var(--c) 60%, var(--text)); }
+.set-agent h3 { margin: 0; font: 600 18px/1.2 var(--display); color: color-mix(in srgb, var(--c) 60%, var(--text)); }
 .set-agent p { margin: 2px 0 0; font-size: 14px; color: var(--muted); }
 .choices { display: flex; flex-direction: column; gap: 8px; margin-top: 4px; }
 .choice { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); cursor: pointer; }

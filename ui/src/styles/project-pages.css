@@ -2,7 +2,7 @@
 .proj-page { display: flex; flex-direction: column; gap: 18px; }
 .proj-page > * { width: 100%; max-width: 860px; margin-inline: auto; }
 .proj-head { display: flex; align-items: flex-start; gap: 16px; }
-.proj-head h2 { margin: 0 0 2px; font: 600 24px/1.25 var(--sans); }
+.proj-head h2 { margin: 0 0 2px; font: 600 24px/1.25 var(--display); }
 .proj-head .meta { font-size: 13px; color: var(--muted); max-width: 64ch; }
 .proj-actions { margin-left: auto; display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; flex: none; }
 .proj-actions > .proj-default { margin-right: 6px; }

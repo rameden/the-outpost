@@ -101,7 +101,7 @@
 
 /* Type comes in five small sizes and no halves: 11 (capital labels), 12 (dates, counts, hints),
    13 (secondary text), 14 (rows, menus, fields, buttons), 15 (what you read: answers, the message
-   box). Headings are larger, in the same face (Galano Grotesque, --sans). Corners are 4, 6, 8, 10, 12 or 14px, or fully round. */
+   box). Headings are larger, in Outpost Display (--display). Corners are 4, 6, 8, 10, 12 or 14px, or fully round. */
 
 /* Three colours worked out from each palette's own, so no palette has to carry them:
    --accent-deep  the accent as small text on its own tint (a badge, a "running" pill);

@@ -22,7 +22,7 @@ button.jump-latest:hover { background: var(--surface-2); }
 .feed > .exp { content-visibility: auto; contain-intrinsic-size: auto 320px; }
 .feed > * { flex-shrink: 0; width: 100%; max-width: 1100px; margin-inline: auto; } /* cards grow and the feed scrolls, instead of cards being squeezed */
 .empty-feed { margin: auto; text-align: center; max-width: 440px; color: var(--muted); padding: 40px 0; }
-.empty-feed h2 { font: 600 22px/1.3 var(--sans); color: var(--text); margin: 8px 0 6px; }
+.empty-feed h2 { font: 600 22px/1.3 var(--display); color: var(--text); margin: 8px 0 6px; }
 .examples { display: flex; flex-direction: column; gap: 8px; margin-top: 18px; }
 .example { text-align: left; padding: 10px 14px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); color: var(--muted); font-size: 14px; transition: border-color .12s, color .12s, box-shadow .12s; }
 .example:hover { border-color: var(--border-strong); color: var(--text); box-shadow: var(--shadow); }
@@ -115,7 +115,7 @@ button.jump-latest:hover { background: var(--surface-2); }
 /* The approved plan as a live list. */
 .plan-list { border: 1px solid var(--border); border-radius: 10px; background: var(--bg); padding: 8px 6px 6px; }
 .plan-head { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: center; padding: 0 8px 4px; font-size: 13px; color: var(--muted); }
-.plan-head b { color: var(--text); font: 600 14px var(--sans); }
+.plan-head b { color: var(--text); font: 600 14px var(--display); }
 /* The plan is a list or a trail (the trail map's own ground, drawn in the card), and the map opens full screen from here. */
 .plan-views { display: inline-flex; gap: 4px; margin-left: auto; }
 .plan-view { display: inline-flex; align-items: center; gap: 5px; padding: 3px 10px; border: 1px solid var(--border-strong); border-radius: 8px; background: var(--surface); color: var(--text); font: 600 12px var(--sans); cursor: pointer; }
@@ -182,7 +182,7 @@ button.jump-latest:hover { background: var(--surface-2); }
 .md li + li { margin-top: .25em; }
 .md li > :is(p, ul, ol, pre, .code-block, blockquote, .md-table) { margin: .3em 0 0; } /* what's set in under an item sits close to it */
 .md ul, .md ol { padding-left: 1.3em; }
-.md h1, .md h2, .md h3, .md h4 { font-family: var(--sans); margin: .8em 0 .35em; line-height: 1.3; }
+.md h1, .md h2, .md h3, .md h4 { font-family: var(--display); margin: .8em 0 .35em; line-height: 1.3; }
 .md h1 { font-size: 1.3em; } .md h2 { font-size: 1.15em; } .md h3, .md h4 { font-size: 1.02em; }
 .md code { background: var(--surface-2); padding: 1px 5px; border-radius: 6px; }
 .md pre { background: var(--surface-2); padding: 10px 12px; border-radius: 8px; overflow: auto; }
@@ -207,7 +207,7 @@ button.jump-latest:hover { background: var(--surface-2); }
 .spend-card { border: 1px solid var(--border); border-radius: 10px; background: var(--bg); padding: 12px; margin-bottom: 14px; }
 .spend-row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
 .spend-row div { display: flex; flex-direction: column; }
-.spend-row b { font: 600 18px/1.2 var(--sans); }
+.spend-row b { font: 600 18px/1.2 var(--display); }
 .spend-row span { font-size: 12px; color: var(--faint); }
 .budget-form { display: flex; gap: 6px; align-items: center; margin-top: 12px; font-size: 13px; color: var(--muted); flex-wrap: wrap; }
 .budget-form input { width: 90px; padding: 5px 8px; border-radius: 8px; border: 1px solid var(--field); background: var(--surface); }

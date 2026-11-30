@@ -51,8 +51,9 @@ function TerminalView({ id, onExit }: { id: string; onExit: (code: number) => vo
   useEffect(() => {
     const el = box.current;
     if (!el) return;
+    const family = cssVar("--mono") || "ui-monospace, SFMono-Regular, Menlo, monospace";
     const term = new Xterm({
-      fontFamily: cssVar("--mono") || "ui-monospace, SFMono-Regular, Menlo, monospace", fontSize: 13, lineHeight: 1.2,
+      fontFamily: family, fontSize: 13, lineHeight: 1.2,
       cursorBlink: true, scrollback: 5000, theme: themeNow(), allowProposedApi: false, macOptionIsMeta: true,
     });
     const fit = new FitAddon();
@@ -89,6 +90,17 @@ function TerminalView({ id, onExit }: { id: string; onExit: (code: number) => vo
     const watching = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(() => { clearTimeout(settle); settle = setTimeout(resize, 70); });
     watching?.observe(el);
     resize();
+    // xterm measures its cells once, with whatever face is there: if Outpost Mono (fonts.css) is still
+    // on its way, measure again once it has come, so the columns fit it. A changed family is what makes
+    // xterm measure, so it's set to a fallback for a moment and back.
+    let gone = false;
+    void document.fonts?.load(`13px ${family}`).then(() => {
+      if (gone) return;
+      term.options.fontFamily = "monospace";
+      term.options.fontFamily = family;
+      last = "";
+      resize();
+    }).catch(() => {});
 
     const stream = new EventSource(termStreamUrl(id));
     // The camp sends everything the session has printed so far each time the stream connects.
@@ -113,7 +125,7 @@ function TerminalView({ id, onExit }: { id: string; onExit: (code: number) => vo
 
     if (youActed()) term.focus(); // (not when it's only come back open with the page)
     return () => {
-      clearTimeout(settle); stream.close(); typed.dispose(); watching?.disconnect(); themed.disconnect(); scheme?.removeEventListener("change", onScheme);
+      gone = true; clearTimeout(settle); stream.close(); typed.dispose(); watching?.disconnect(); themed.disconnect(); scheme?.removeEventListener("change", onScheme);
       term.dispose();
     };
   }, [id]);
