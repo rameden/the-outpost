@@ -3,7 +3,7 @@
 import { w as word } from "../services/crew/words.service.js";
 import { attachTicket } from "../services/run/attachments.service.js";
 import { CALLBACK_PATH as GCAL_CALLBACK, CalendarError, finishCalendarLink, pickWeekCalendars, redirectFor, startCalendarLink, unlinkCalendar, weekCalendarChoices, weekEvents } from "../services/integrations/gcal.service.js";
-import { connectJira, disconnectJira, findIssues, JIRA_NOTE, JiraError, pulledTickets, readIssue, saveJiraFilter, ticketDetail, saveWriteBack } from "../services/integrations/jira.service.js";
+import { connectJira, disconnectJira, findIssues, JIRA_NOTE, JiraError, pulledTickets, readIssue, saveJiraFilter, ticketDetail, saveWriteBack, uploadSaver } from "../services/integrations/jira.service.js";
 import { SlackSetupError, saveSlack } from "../services/integrations/slack.service.js";
 import { refuse, send } from "../utils/http.js";
 import { sent, text, whole } from "../utils/body.js";
@@ -66,9 +66,11 @@ export const connectorsRoutes: Route[] = [
 
   // Attach a ticket to the message being written ({ key, batch? }): saved as a file in this
   // message's uploads, so it's read like any other attachment and stays as it was when attached.
+  // Its screenshots come too (images: each saved beside it, for the page to attach as well).
   post("/api/jira/attach", { key: text, batch: sent }, async ({ res, body }) => {
-    const t = await readIssue(body.key);
-    return send(res, 200, { ...attachTicket(t.key, `${JIRA_NOTE}\n\n${t.text}\n`, body.batch), summary: t.summary, url: t.url });
+    const save = await uploadSaver(body.key, body.batch);
+    const t = await readIssue(body.key, save);
+    return send(res, 200, { ...attachTicket(t.key, `${JIRA_NOTE}\n\n${t.text}\n`, save.batch), summary: t.summary, url: t.url, images: t.images });
   }, { fails: jiraFault }),
 
   // What the camp may write to Jira ({ on, startStatus, reviewStatus, prStatus, doneStatus }): nothing unless on.

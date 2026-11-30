@@ -15,7 +15,7 @@ import { cached, setCached } from "../services/cache.service.ts";
 import { api, errorText, storeGet, storeSet } from "../services/api.service.ts";
 import { cx, nameNow, plural } from "../utils/format.ts";
 import { Markdown } from "./Markdown.tsx";
-import type { CampState, JiraDetail, PendingAttachment, RepoInfo, SendResult, Uploaded } from "../types/camp.ts";
+import type { CampState, JiraDetail, PendingAttachment, RepoInfo, SendResult, TicketAttached } from "../types/camp.ts";
 import { linkAttachment, uploadFile } from "../services/upload.service.ts";
 import { AttachmentChip } from "./AttachmentChip.tsx";
 import { Icon } from "./bits.tsx";
@@ -30,11 +30,11 @@ type Criterion = { text: string; on: boolean };
 type Detail = Pick<JiraDetail, "summary" | "description" | "criteria" | "type" | "status" | "priority" | "assignee" | "epic">;
 
 // What the wizard sends: everything /api/send needs to start the work (the ticket itself is attached first).
-export function kickoff(o: { key: string; brief: string; who: string; project: string; repos: string[]; branch: string; review: boolean | null; attachment: { name: string; path: string };
+export function kickoff(o: { key: string; brief: string; who: string; project: string; repos: string[]; branch: string; review: boolean | null; attachment: { name: string; path: string; images?: { name: string; path: string }[] }; // the ticket, and its screenshots
   extras?: { kind: string; name: string; path?: string; url?: string }[] }) { // what you added for context: designs, files, links
   return {
     text: (o.who === "quartermaster" ? "" : `@${o.who} `) + o.brief.trim(),
-    attachments: [{ kind: "file", name: o.attachment.name, path: o.attachment.path }, ...(o.extras ?? [])],
+    attachments: [{ kind: "file", name: o.attachment.name, path: o.attachment.path }, ...(o.attachment.images ?? []).map((i) => ({ kind: "file", name: i.name, path: i.path })), ...(o.extras ?? [])],
     ...(isMaeKey(o.key) ? { ticket: o.key } : { jira: o.key }),
     ...(o.project === "general" ? {} : { project: o.project }),
     ...(o.repos.length ? { workspaces: Object.fromEntries(o.repos.map((l) => [l, { mode: "new", branch: o.branch }])) } : {}),
@@ -154,7 +154,7 @@ export function TicketWizard({ S, start, onClose, onStarted }: {
     if (uploading) return setError("Still uploading. It'll be ready in a moment.");
     setBusy(true); setError("");
     try {
-      const attachment = await api<Uploaded>(isMaeKey(ticket.key) ? "/api/tickets/attach" : "/api/jira/attach", { key: ticket.key, batch: batch.current });
+      const attachment = await api<TicketAttached>(isMaeKey(ticket.key) ? "/api/tickets/attach" : "/api/jira/attach", { key: ticket.key, batch: batch.current });
       storeSet("camp-jira-project", project);
       const r = await api<SendResult>("/api/send", kickoff({ key: ticket.key, brief: brief ?? drafted, who, project, repos: inWorktree ? editable : [], branch, review: reviewPick, attachment,
         extras: ready.map(({ kind, name, path, url }) => ({ kind, name, path, url })) }));

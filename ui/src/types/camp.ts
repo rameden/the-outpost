@@ -19,6 +19,7 @@ export type { MemoryPlace, MemoryLine, Proposal } from "../../../src/services/me
 export type { MemoryGraph, GraphNode, GraphEdge, GraphRun, Why } from "../../../src/services/memory/memgraph.service.ts";
 export type { ProviderState } from "../../../src/providers/providers.provider.ts";
 export type { JiraCard, JiraDetail, JiraPull, JiraRef, JiraStatus } from "../../../src/services/integrations/jira.service.ts";
+import type { ReadTicket } from "../../../src/services/integrations/jira.service.ts";
 export type { TreeEntry, Listing, FilePreview } from "../../../src/services/projects/explorer.service.ts";
 
 import type { CampEvent } from "../../../src/services/run/events.service.ts";
@@ -34,6 +35,8 @@ export type ModelList = Awaited<ReturnType<typeof listModels>>;
 export type CheckpointDiff = ReturnType<typeof checkpointDiff>;
 export type UndoResult = { ok: true } & ReturnType<typeof undoCheckpoint>;
 export type Uploaded = ReturnType<typeof saveUpload>;
+// A ticket attached to a message: its text as a file, and (a Jira ticket's) screenshots saved beside it.
+export type TicketAttached = Uploaded & { images?: ReadTicket["images"] };
 export type UploadedZip = ReturnType<typeof saveZipFolder>;
 // The worktrees a finished expedition worked in, and where each stood when it ended.
 export type Workspaces = NonNullable<EventOf<"expedition_end">["workspaces"]>;

@@ -6,7 +6,7 @@ import { MessageInput, type MessageInputHandle } from "./MessageInput.tsx";
 import { api, errorText, newKey, statusOf, storeGet, storeRemove, storeSet } from "../services/api.service.ts";
 import { COMMANDS, parseCommand, say, type Sent } from "../services/bus.service.ts";
 import type { FeedStore } from "../feed/store.ts";
-import type { CampState, Link, PendingAttachment, SendResult, Uploaded, JiraRef } from "../types/camp.ts";
+import type { CampState, Link, PendingAttachment, SendResult, TicketAttached, JiraRef } from "../types/camp.ts";
 import { AttachmentChip } from "./AttachmentChip.tsx";
 import { AttachMenu, type MenuView } from "./AttachMenu.tsx";
 import { WorkIn } from "./WorkIn.tsx";
@@ -260,9 +260,11 @@ export const Composer = memo(function Composer({ S, store, refresh, ref, context
     const key = add({ kind: "file", name: `${issue.key} · ${issue.summary}`.slice(0, 80), status: "uploading" });
     try {
       // An Outpost ticket (OP-3) is the camp's own; any other key is Jira's.
-      const r = await api<Uploaded>(isMaeKey(issue.key) ? "/api/tickets/attach" : "/api/jira/attach", { key: issue.key, batch: batch.current });
+      const r = await api<TicketAttached>(isMaeKey(issue.key) ? "/api/tickets/attach" : "/api/jira/attach", { key: issue.key, batch: batch.current });
       batch.current = r.batch;
       update(key, { path: r.path, status: "ready" });
+      // The ticket's screenshots, each its own attachment beside it (the crew sees them).
+      for (const img of r.images ?? []) add({ kind: "file", name: img.name, path: img.path, status: "ready", image: true });
     } catch (e) { update(key, { status: "error" }); setError(errorText(e)); }
   }
 
