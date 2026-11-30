@@ -6,6 +6,8 @@
 // + on this row, opens the project dialog). "All runs" is everything at once, scheduled jobs
 // included. Clicking a project's name opens that project's page.
 // A dot marks a conversation with something running; a number, decisions waiting on you.
+// A project can have folders of its own (Copy, Dev, R&D…) to sort its conversations into: made from
+// the project's ⋯ menu, filled by dragging a conversation onto one or from the conversation's ⋯ menu.
 
 import { memo, useEffect, useMemo, useRef, useState, type DragEvent, type ReactNode } from "react";
 import { api, errorText, storeGet, storeSet } from "../services/api.service.ts";
@@ -18,6 +20,7 @@ import { useFeed, type FeedStore } from "../feed/store.ts";
 import { cClass, crewName, cx, when } from "../utils/format.ts";
 import { Drawer, Icon } from "./bits.tsx";
 import type { CampState, Conversation, History as HistoryData, Project } from "../types/camp.ts";
+type Category = NonNullable<Project["categories"]>[number];
 import { ask } from "./Confirm.tsx";
 import { usePopover } from "../hooks/usePopover.ts";
 import { complain, tell } from "./StatusLine.tsx";
@@ -144,8 +147,58 @@ export const History = memo(function History({ S, store, view, setView, patch, o
   const [dropInto, setDropInto] = useState<string | null>(null);
   function moveChat(c: Conversation, to: string) {
     if (c.project === to) return;
-    patch((s) => ({ ...s, history: { ...s.history, conversations: s.history.conversations.map((x) => (x.id === c.id ? { ...x, project: to } : x)) } })); // at once; the camp's answer follows
+    patch((s) => ({ ...s, history: { ...s.history, conversations: s.history.conversations.map((x) => (x.id === c.id ? { ...unfiled(x), project: to } : x)) } })); // at once; the camp's answer follows
     void change({ action: "conversation.move", id: c.id, project: to });
+  }
+
+  // Folders within a project. A conversation is in one of them or loose in its project; "" takes it out.
+  const unfiled = ({ category: _, ...rest }: Conversation): Conversation => rest;
+  function fileChat(c: Conversation, category: string) {
+    if ((c.category ?? "") === category) return;
+    patch((s) => ({ ...s, history: { ...s.history, conversations: s.history.conversations.map((x) => (x.id === c.id ? (category ? { ...x, category } : unfiled(x)) : x)) } }));
+    void change({ action: "conversation.category", id: c.id, category });
+  }
+  // Onto a folder of another project: it moves there first, then goes in.
+  async function dropInFolder(c: Conversation, project: string, category: string) {
+    if (c.project !== project && !await change({ action: "conversation.move", id: c.id, project })) return;
+    await change({ action: "conversation.category", id: c.id, category });
+  }
+  // Folders start open; the ones you fold stay folded, in this browser.
+  const [foldersClosed, setFoldersClosed] = useState<string[]>(() => { try { return JSON.parse(storeGet("camp-folders-closed") ?? "[]") as string[]; } catch { return []; } });
+  function toggleFolder(key: string) {
+    setFoldersClosed((list) => {
+      const next = list.includes(key) ? list.filter((x) => x !== key) : [...list, key];
+      storeSet("camp-folders-closed", JSON.stringify(next.slice(-200)));
+      return next;
+    });
+  }
+  const [dropFolder, setDropFolder] = useState<string | null>(null);
+  // Naming a folder happens in the list itself, as renaming a conversation does. file: a conversation
+  // to put in the new folder once it's made ("New folder…" in that conversation's menu).
+  const [naming, setNamingNow] = useState<{ project: string; category?: string; name: string; file?: string } | null>(null);
+  const namingRef = useRef(naming);
+  const setNaming = (n: typeof naming) => { namingRef.current = n; setNamingNow(n); };
+  async function finishNaming(keep: boolean) {
+    const n = namingRef.current;
+    if (!n) return;
+    setNaming(null);
+    const name = n.name.trim();
+    if (!keep || !name) return;
+    if (n.category) { void change({ action: "category.rename", id: n.project, category: n.category, name }); return; }
+    try {
+      const r = await api<{ history: HistoryData; category?: string }>("/api/history", { action: "category.add", id: n.project, name });
+      patch((s) => ({ ...s, history: r.history }));
+      if (n.file && r.category) await change({ action: "conversation.category", id: n.file, category: r.category });
+    } catch (e) { complain(errorText(e)); }
+  }
+  const nameField = (label: string) => naming && (
+    <input className="hist-search hist-folder-name" autoFocus aria-label={label} placeholder="Folder name" value={naming.name} maxLength={60}
+      onFocus={(ev) => ev.currentTarget.select()} onChange={(ev) => setNaming({ ...naming, name: ev.target.value })} onBlur={() => void finishNaming(true)}
+      onKeyDown={(ev) => { if (ev.key === "Enter") { ev.preventDefault(); void finishNaming(true); } else if (ev.key === "Escape") { ev.preventDefault(); ev.stopPropagation(); void finishNaming(false); } }} />
+  );
+  function newFolder(project: string, file?: string) {
+    if (closed.includes(project)) toggle(project); // so you can see where it goes
+    setNaming({ project, name: "", ...(file ? { file } : {}) });
   }
   const neighbour = (p: Project, step: -1 | 1) => {
     const same = projects.filter((x) => tier(x) === tier(p));
@@ -217,6 +270,12 @@ export const History = memo(function History({ S, store, view, setView, patch, o
             <button type="button" role="menuitem" onClick={() => { close(); setRenaming({ id: c.id, title: c.title }); }}>Rename…</button>
             <button type="button" role="menuitem" onClick={() => { close(); void copyLink(c.id); }}>Copy link</button>
             <button type="button" role="menuitem" title="Save what you asked and the answers you saw, as a Markdown file" onClick={() => { close(); exportConversation(c).catch((e) => complain(errorText(e))); }}>Export as markdown</button>
+            <div className="hist-pop-label">Folder</div>
+            {(projects.find((p) => p.id === c.project)?.categories ?? []).filter((f) => f.id !== c.category).map((f) => (
+              <button key={f.id} type="button" role="menuitem" onClick={() => { close(); fileChat(c, f.id); }}><Icon name="folder" /> {f.name}</button>
+            ))}
+            {c.category && <button type="button" role="menuitem" onClick={() => { close(); fileChat(c, ""); }}>Take out of its folder</button>}
+            <button type="button" role="menuitem" onClick={() => { close(); newFolder(c.project, c.id); }}>New folder…</button>
             {projects.filter((p) => p.id !== c.project).length > 0 && <div className="hist-pop-label">Move to</div>}
             {projects.filter((p) => p.id !== c.project).map((p) => (
               <button key={p.id} type="button" role="menuitem" onClick={() => { close(); void change({ action: "conversation.move", id: c.id, project: p.id }); }}>{p.name}</button>
@@ -237,11 +296,14 @@ export const History = memo(function History({ S, store, view, setView, patch, o
   const section = (p: Project) => {
     const list = grouped.get(p.id) ?? [];
     const open = !closed.includes(p.id);
+    // A conversation in one of the project's folders is listed in it; the rest are loose below them.
+    const cats = p.categories ?? [];
+    const loose = list.filter((c) => !c.category || !cats.some((f) => f.id === c.category));
     // The Quartermaster's conversations are listed as they are; a direct chat with a crew member
     // goes in that crew member's group.
-    const own = list.filter((c) => !c.direct);
+    const own = loose.filter((c) => !c.direct);
     const byAgent = new Map<string, Conversation[]>();
-    for (const c of list) if (c.direct) byAgent.set(c.agent, [...(byAgent.get(c.agent) ?? []), c]);
+    for (const c of loose) if (c.direct) byAgent.set(c.agent, [...(byAgent.get(c.agent) ?? []), c]);
     // The newest few, plus the one you're in if it's further down.
     const shown = own.filter((c, i) => i < SHOWN || c.id === selected);
     const onPage = view.kind === "project" && view.id === p.id;
@@ -268,8 +330,65 @@ export const History = memo(function History({ S, store, view, setView, patch, o
         </li>
       );
     };
+    const folder = (f: Category) => {
+      const key = `${p.id}:${f.id}`;
+      const chats = list.filter((c) => c.category === f.id);
+      const here = chats.some((c) => c.id === selected);
+      const isOpen = !foldersClosed.includes(key) || here; // the one you're in is never hidden from you
+      const running = chats.some((c) => activity[c.id]?.running);
+      const needs = chats.reduce((n, c) => n + (activity[c.id]?.needs ?? 0), 0);
+      const takes = (ev: DragEvent) => carrying && carrying.category !== f.id && ev.dataTransfer.types.includes(CHAT_DRAG);
+      return (
+        <li key={key} className={cx("hist-agent", "hist-folder", dropFolder === key && "drop-into")}
+          onDragOver={(ev) => {
+            if (!takes(ev)) return;
+            ev.preventDefault(); ev.stopPropagation();
+            ev.dataTransfer.dropEffect = "move";
+            if (dropFolder !== key) setDropFolder(key);
+            setDropInto(null);
+          }}
+          onDragLeave={(ev) => { if (!ev.currentTarget.contains(ev.relatedTarget as Node | null)) setDropFolder((d) => (d === key ? null : d)); }}
+          onDrop={(ev) => {
+            if (!takes(ev) || !carrying) return;
+            ev.preventDefault(); ev.stopPropagation();
+            if (carrying.project === p.id) fileChat(carrying, f.id); else void dropInFolder(carrying, p.id, f.id);
+            setCarrying(null); setDropFolder(null); setDropInto(null);
+          }}>
+          {naming?.category === f.id ? nameField(`Rename the folder ${f.name}`) : (
+            <div className="hist-folder-row">
+              <button type="button" className="hist-agent-head" aria-expanded={isOpen} disabled={here && foldersClosed.includes(key)}
+                title={`${chats.length} ${chats.length === 1 ? "conversation" : "conversations"} in ${f.name}${here && foldersClosed.includes(key) ? " (open because you're in one)" : ""}`}
+                onClick={() => toggleFolder(key)}>
+                <span className="hist-agent-twist" aria-hidden="true"><Icon name={isOpen ? "chevron" : "chevronRight"} /></span>
+                <Icon name="folder" />
+                <span className="hist-agent-name">{f.name}</span>
+                {running && <span className="dot live" title="Something is running here" />}
+                <span className="hist-agent-count">{chats.length}</span>
+                {needs ? <span className="hist-needs" title={`${needs} waiting for your decision`}>{needs}</span> : null}
+              </button>
+              <Menu label={`Options for the folder ${f.name}`}>{(close) => (
+                <>
+                  <button type="button" role="menuitem" onClick={() => { close(); setNaming({ project: p.id, category: f.id, name: f.name }); }}>Rename…</button>
+                  <div className="hist-pop-sep" />
+                  <button type="button" role="menuitem" className="danger" onClick={async () => {
+                    close();
+                    if (await ask({ title: `Delete the folder "${f.name}"?`, body: chats.length ? `Its ${chats.length === 1 ? "conversation stays" : `${chats.length} conversations stay`} in ${p.name}, out of any folder.` : "It's empty.", action: "Delete folder", danger: true }))
+                      void change({ action: "category.remove", id: p.id, category: f.id });
+                  }}>Delete folder</button>
+                </>
+              )}</Menu>
+            </div>
+          )}
+          {isOpen && (chats.length
+            ? <ul className="hist-list hist-agent-list">{chats.map((c) => row(c))}</ul>
+            : <div className="hist-empty hist-folder-empty">Drag a conversation here, or file one from its ⋯ menu.</div>)}
+        </li>
+      );
+    };
+    const adding = naming?.project === p.id && !naming.category;
     const up = neighbour(p, -1), down = neighbour(p, 1);
-    const canTake = (ev: DragEvent) => carrying && carrying.project !== p.id && ev.dataTransfer.types.includes(CHAT_DRAG);
+    // A conversation from another project moves here; one of this project's own, dropped outside its folders, comes out of its folder.
+    const canTake = (ev: DragEvent) => carrying && (carrying.project !== p.id || !!carrying.category) && ev.dataTransfer.types.includes(CHAT_DRAG);
     const canDrop = (ev: DragEvent) => dragging && dragging !== p.id && tier(projects.find((x) => x.id === dragging) ?? p) === tier(p) && ev.dataTransfer.types.includes("text/plain");
     return (
       <section key={p.id} className={cx("hist-project", dragging === p.id && "dragging", dropAt?.id === p.id && (dropAt.after ? "drop-after" : "drop-before"), dropInto === p.id && "drop-into")}
@@ -296,7 +415,7 @@ export const History = memo(function History({ S, store, view, setView, patch, o
         onDrop={(ev) => {
           if (canTake(ev) && carrying) {
             ev.preventDefault();
-            moveChat(carrying, p.id);
+            if (carrying.project === p.id) fileChat(carrying, ""); else moveChat(carrying, p.id);
             setCarrying(null); setDropInto(null);
             return;
           }
@@ -318,6 +437,7 @@ export const History = memo(function History({ S, store, view, setView, patch, o
           <Menu label={`Options for ${p.name}`}>{(close) => (
             <>
               <button type="button" role="menuitem" onClick={() => { close(); onEditProject(p); }}>Edit…</button>
+              <button type="button" role="menuitem" onClick={() => { close(); newFolder(p.id); }}>New folder…</button>
               {up && <button type="button" role="menuitem" onClick={() => { close(); reorder(p.id, up.id, false); }}>Move up</button>}
               {down && <button type="button" role="menuitem" onClick={() => { close(); reorder(p.id, down.id, true); }}>Move down</button>}
               {p.id !== GENERAL && (
@@ -334,8 +454,12 @@ export const History = memo(function History({ S, store, view, setView, patch, o
           <button type="button" className="hist-icon" aria-label={`New conversation in ${p.name}`} title={`New conversation in ${p.name}`}
             onClick={() => setView({ kind: "new", project: p.id })}>+</button>
         </header>
-        {open && (list.length
-          ? <ul className="hist-list">{shown.map((c) => row(c))}{[...byAgent].map(group)}</ul>
+        {open && (list.length || cats.length || adding
+          ? <ul className="hist-list">
+              {cats.map(folder)}
+              {adding && <li className="hist-agent hist-folder">{nameField(`Name the new folder in ${p.name}`)}</li>}
+              {shown.map((c) => row(c))}{[...byAgent].map(group)}
+            </ul>
           : <div className="hist-empty">No conversations yet.</div>)}
         {open && own.length > shown.length && (
           <button type="button" className="hist-all" onClick={() => setView({ kind: "project", id: p.id })}>View all {list.length}</button>
@@ -400,7 +524,7 @@ export const History = memo(function History({ S, store, view, setView, patch, o
                   <li key={r.id} className={cx("hist-row", selected === r.id && "selected")}>
                     <button type="button" className="hist-open hist-found" title={c.title} onClick={() => setView({ kind: "conversation", id: r.id })}>
                       <span className="hist-title">{c.title}</span>
-                      <small>{projects.find((p) => p.id === c.project)?.name} · {r.snippet}</small>
+                      <small>{(() => { const p = projects.find((x) => x.id === c.project); const f = p?.categories?.find((x) => x.id === c.category); return f ? `${p?.name} / ${f.name}` : p?.name; })()} · {r.snippet}</small>
                     </button>
                   </li>
                 );

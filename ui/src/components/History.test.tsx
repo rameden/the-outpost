@@ -527,3 +527,51 @@ test("words arriving in a reply don't redraw History: only a run starting, endin
   expect(draws).toBeGreaterThan(before);
   expect(screen.getByTitle("1 waiting for your decision")).toBeTruthy();
 });
+
+test("a project's folders hold the conversations filed in them; new ones are named in the list, and a conversation is filed from its menu or by dragging", async () => {
+  vi.useRealTimers();
+  const filed: HistoryData = {
+    projects: [{ id: "general", name: "General" }, { id: "p1", name: "mi-web-app", categories: [{ id: "k1", name: "Copy" }, { id: "k2", name: "Dev" }] }],
+    conversations: [conv("c1", "Launch copy", "p1", { category: "k1" }), conv("c2", "Fix the build", "p1"), conv("c3", "Loose one", "general")],
+  };
+  const patch = vi.fn();
+  render(<History S={{ ...S, history: filed } as CampState} store={createFeedStore()} view={{ kind: "new" }} setView={vi.fn()} patch={patch} onNewProject={vi.fn()} onEditProject={vi.fn()} />);
+  const web = project("mi-web-app");
+  // Folders first, each with what's in it; the loose conversation after them.
+  const copy = within(web).getByRole("button", { name: /^Copy/ }).closest("li")!;
+  expect(within(copy).getByRole("button", { name: /^Launch copy/ })).toBeTruthy();
+  expect(within(web).getByText(/Drag a conversation here/)).toBeTruthy(); // Dev is empty
+  // Folding one keeps it folded.
+  fireEvent.click(within(web).getByRole("button", { name: /^Copy/ }));
+  expect(within(copy).queryByRole("button", { name: /^Launch copy/ })).toBeNull();
+  expect(localStorage.getItem("camp-folders-closed")).toContain("p1:k1");
+
+  // Filed from its menu.
+  fireEvent.click(screen.getByRole("button", { name: "Options for Fix the build" }));
+  fireEvent.click(screen.getByRole("menuitem", { name: "Dev" }));
+  await vi.waitFor(() => expect(posts.length).toBe(1));
+  expect(posts[0].body).toEqual({ action: "conversation.category", id: "c2", category: "k2" });
+  expect((patch.mock.calls[0][0] as (s: CampState) => CampState)({ ...S, history: filed } as CampState).history.conversations.find((c) => c.id === "c2")?.category).toBe("k2");
+
+  // Dragged onto a folder of another project: it moves there, then goes in.
+  posts.length = 0;
+  const dataTransfer = { types: ["application/x-outpost-conversation"], setData: vi.fn(), effectAllowed: "", dropEffect: "" };
+  fireEvent.dragStart(screen.getByRole("button", { name: /^Loose one/ }).closest("li")!, { dataTransfer });
+  const dev = within(web).getByRole("button", { name: /^Dev/ }).closest("li")!;
+  fireEvent.dragOver(dev, { dataTransfer });
+  expect(dev.className).toContain("drop-into");
+  fireEvent.drop(dev, { dataTransfer });
+  await vi.waitFor(() => expect(posts.length).toBe(2));
+  expect(posts.map((p) => p.body)).toEqual([{ action: "conversation.move", id: "c3", project: "p1" }, { action: "conversation.category", id: "c3", category: "k2" }]);
+
+  // A new folder is named in the list, from the project's menu.
+  posts.length = 0;
+  fireEvent.click(screen.getByRole("button", { name: "Options for mi-web-app" }));
+  fireEvent.click(screen.getByRole("menuitem", { name: "New folder…" }));
+  const field = screen.getByRole("textbox", { name: "Name the new folder in mi-web-app" });
+  fireEvent.change(field, { target: { value: "R&D" } });
+  fireEvent.keyDown(field, { key: "Enter" });
+  fireEvent.blur(field);
+  await vi.waitFor(() => expect(posts.length).toBe(1));
+  expect(posts[0].body).toEqual({ action: "category.add", id: "p1", name: "R&D" });
+});

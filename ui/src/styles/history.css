@@ -86,6 +86,16 @@
 .hist-agent-count { margin-left: auto; flex: none; font-size: 12px; font-weight: 500; color: var(--faint); }
 .hist-agent-head .hist-needs { margin-left: 0; }
 .hist-agent-list { margin-left: 12px; padding-left: 6px; border-left: 1px solid var(--border); }
+/* A project's own folders (Copy, Dev, R&D…): a row like a crew member's group, with a ⋯ menu of its own. */
+.hist-folder { --c: var(--text); }
+.hist-folder-row { display: flex; align-items: center; min-width: 0; }
+.hist-folder-row .hist-agent-head { flex: 1; min-width: 0; }
+.hist-folder-row .hist-agent-head > .icon { width: 14px; height: 14px; flex: none; color: var(--muted); }
+.hist-folder-row .hist-menu { visibility: hidden; }
+.hist-folder-row:hover .hist-menu, .hist-folder-row:focus-within .hist-menu { visibility: visible; }
+.hist-folder.drop-into { background: var(--surface-2); outline: 2px solid var(--accent); outline-offset: -2px; }
+.hist-folder-name { margin: 2px 0; }
+.hist-folder-empty { margin-left: 18px; font-size: 12px; }
 /* Switching your checkout's branch, in the "where to work" panel: a box right under "Linked checkout" */
 /* Jira: the link form in Settings, and the ticket picker in the + menu */
 .jira-form { display: grid; gap: 2px; }

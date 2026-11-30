@@ -11,7 +11,7 @@ import { allTurns } from "../stores/threads.store.js";
 import { projectPayoff } from "../services/reports/reports.service.js";
 import { addLink, removeLink } from "../services/projects/links.service.js";
 import { listening, moveChoices, moveOut } from "../services/outposts/handover.service.js";
-import { history, conversationEvents, addProject, updateProject, renameProject, removeProject, setDefaultProject, orderProjects, renameConversation, moveConversation, removeConversation, fileConversation, projectOf, getProject, searchConversations, forkConversation, GENERAL } from "../services/projects/conversations.service.js";
+import { history, conversationEvents, addProject, updateProject, renameProject, removeProject, setDefaultProject, orderProjects, renameConversation, moveConversation, removeConversation, addCategory, renameCategory, removeCategory, fileInCategory, fileConversation, projectOf, getProject, searchConversations, forkConversation, GENERAL } from "../services/projects/conversations.service.js";
 import { projectPage, setProjectNotes, setProjectBrief, surveyRequest } from "../services/projects/projects.service.js";
 import { chroniclePage, chronicleRequest, saveChronicle, weekFacts, weekOf } from "../services/reports/reports.service.js";
 import { feedbackFor } from "../services/memory/feedback.service.js";
@@ -78,7 +78,7 @@ export const projectsRoutes: Route[] = [
       }
     }
     const details = { name: body.name, description: body.description, links, pins: body.pins, pinned: body.pinned, settings: body.settings };
-    let project: string | undefined;
+    let project: string | undefined, category: string | undefined;
     const done =
       body.action === "project.add" ? !!(project = addProject(details).id)
       : body.action === "project.update" ? updateProject(id, details)
@@ -91,11 +91,15 @@ export const projectsRoutes: Route[] = [
       : body.action === "project.order" ? orderProjects(body.ids)
       : body.action === "conversation.rename" ? (renameConversation(id, body.title), true)
       : body.action === "conversation.move" ? moveConversation(id, String(body.project ?? ""))
+      : body.action === "category.add" ? !!(category = addCategory(id, body.name)?.id)
+      : body.action === "category.rename" ? renameCategory(id, String(body.category ?? ""), body.name)
+      : body.action === "category.remove" ? removeCategory(id, String(body.category ?? ""))
+      : body.action === "conversation.category" ? fileInCategory(id, body.category)
       : body.action === "conversation.remove" ? (runningWork().has(id) ? false : (removeConversation(id), true))
       : null;
     if (done === null) throw refuse(400, "Unknown action");
     if (!done) throw refuse(404, "That didn't work: it may be gone already, or still running.");
-    return send(res, 200, { ok: true, history: history(), project });
+    return send(res, 200, { ok: true, history: history(), project, ...(category ? { category } : {}) });
   }),
 
   // Move a conversation to another outpost on this machine, by the id moveChoices gave (handover.service.ts).

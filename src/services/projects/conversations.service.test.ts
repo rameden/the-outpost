@@ -224,3 +224,40 @@ test("the history stamp changes with a new run, a rename, or a new linked folder
   addLink(real(mk(join(tmpdir(), "mae-hv-"))), "read");
   assert.notEqual(c.historyVersion(), v2, "a folder is linked");
 });
+
+test("folders within a project: filing a conversation, renaming, and taking a folder away", () => {
+  const p = c.addProject("Folders");
+  turn("f1", "f1", "Write the launch copy", "Written.");
+  turn("f2", "f2", "Fix the build", "Fixed.");
+  assert.ok(c.moveConversation("f1", p.id));
+  assert.ok(c.moveConversation("f2", p.id));
+  const copy = c.addCategory(p.id, "  Copy ")!;
+  const dev = c.addCategory(p.id, "Dev")!;
+  assert.equal(copy.name, "Copy");
+  assert.equal(c.addCategory(p.id, "   "), undefined, "a folder needs a name");
+  assert.equal(c.addCategory("no-such-project", "R&D"), undefined);
+
+  assert.ok(c.fileInCategory("f1", copy.id));
+  assert.ok(c.fileInCategory("f2", dev.id));
+  assert.ok(!c.fileInCategory("f2", "no-such-folder"));
+  assert.ok(!c.fileInCategory("no-such-thread", dev.id));
+  const of = (id: string) => c.history().conversations.find((x) => x.id === id)?.category;
+  assert.equal(of("f1"), copy.id);
+  assert.equal(of("f2"), dev.id);
+
+  assert.ok(c.renameCategory(p.id, copy.id, "Copywriting"));
+  assert.deepEqual(c.history().projects.find((x) => x.id === p.id)?.categories?.map((x) => x.name), ["Copywriting", "Dev"]);
+
+  // Taken out of its folder, or its folder taken away: loose in the project, still there.
+  assert.ok(c.fileInCategory("f1", ""));
+  assert.equal(of("f1"), undefined);
+  assert.ok(c.removeCategory(p.id, dev.id));
+  assert.equal(of("f2"), undefined);
+  assert.equal(c.history().conversations.find((x) => x.id === "f2")?.project, p.id);
+
+  // Moving to another project leaves its folder behind.
+  assert.ok(c.fileInCategory("f1", copy.id));
+  assert.ok(c.moveConversation("f1", "general"));
+  assert.ok(c.moveConversation("f1", p.id));
+  assert.equal(of("f1"), undefined);
+});
