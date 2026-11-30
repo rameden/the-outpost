@@ -16,6 +16,7 @@ import { Icon } from "./bits.tsx";
 import { cx, handleOf, leadName } from "../utils/format.ts";
 import { w, cap, a as an } from "../utils/words.ts";
 import { ChatModel } from "./ChatModel.tsx";
+import { ProjectPick } from "./ProjectPick.tsx";
 import { tell } from "./StatusLine.tsx";
 import { goalStanding, ownLine, parseTyped } from "../utils/goal.ts";
 import { isZip, uploadFile as sendFile, uploadZip } from "../services/upload.service.ts";
@@ -77,8 +78,9 @@ const SEND_OPTIONS = [
   { label: "Steer", now: true, get hint() { return `The ${w("crew")} reads it on their next step`; } },
 ];
 
-export const Composer = memo(function Composer({ S, store, refresh, ref, context, onSent, onFolders, draftKey, hidden }: {
-  hidden?: boolean;
+// projectPick: on a new conversation's page (Today too), the project it starts in, with the picker for it.
+export const Composer = memo(function Composer({ S, store, refresh, ref, context, onSent, onFolders, draftKey, hidden, projectPick }: {
+  hidden?: boolean; projectPick?: { current?: string; onPick: (id: string | undefined) => void; onDefault: (id: string | undefined) => void };
   S: CampState | null; store: FeedStore; refresh: () => void; patch: (fn: (s: CampState) => CampState) => void; ref: Ref<ComposerHandle>;
   context?: SendContext; onSent?: (r: SendResult) => void; onFolders?: (names: string[]) => void; draftKey?: string;
 }) {
@@ -645,6 +647,8 @@ export const Composer = memo(function Composer({ S, store, refresh, ref, context
             onClick={() => { setMention(null); setMenu(menu ? null : "main"); }}>
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M12 5v14M5 12h14" /></svg>
           </button>
+          {/* Which project a new conversation starts in. */}
+          {projectPick && S && !followsUp && <ProjectPick projects={S.history.projects} defaultId={S.history.defaultProject} {...projectPick} />}
           {/* A follow-up to a run that isn't in the record yet: nothing is known about its folders, so nothing is claimed. */}
           {!(optIn && followsUp && !there) && <WorkIn repos={workRepos} choice={shownChoice} setChoice={setWorkChoice} followUp={followsUp} open={menu === "work"} working={working} without={notUsed} plain={plainFolders} optIn={optIn}
             onOpen={() => { setMention(null); setMenu(menu === "work" ? null : "work"); }} />}

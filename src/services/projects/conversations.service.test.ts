@@ -84,6 +84,20 @@ test("projects: General, one per linked folder, and your own; filing, moving, re
   assert.ok(threadFor("b"), "removing only hides it: the record is still there");
 });
 
+test("a default project is where a chat from Today starts, until it's taken off or deleted", () => {
+  const p = c.addProject("Home base");
+  assert.equal(c.history().defaultProject, undefined, "none unless you set one");
+  assert.ok(!c.setDefaultProject("general"), "General isn't a default: no default already means outside every project");
+  assert.ok(!c.setDefaultProject("nope"), "only a project that exists");
+  assert.ok(c.setDefaultProject(p.id));
+  assert.equal(c.history().defaultProject, p.id);
+  assert.ok(c.setDefaultProject(undefined));
+  assert.equal(c.history().defaultProject, undefined, "taken off again");
+  c.setDefaultProject(p.id);
+  c.removeProject(p.id);
+  assert.equal(c.history().defaultProject, undefined, "deleting the project clears it");
+});
+
 test("projects keep the order you drag them into, with General and pinned ones on top", () => {
   const a = c.addProject("Alpha"), b = c.addProject("Beta"), d = c.addProject("Delta");
   const names = () => c.history().projects.map((p) => p.name).filter((n) => ["General", "Alpha", "Beta", "Delta"].includes(n));

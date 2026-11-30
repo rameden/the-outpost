@@ -53,7 +53,7 @@ export type ProjectDetails = { name?: unknown; description?: unknown; links?: un
 const MAX_DESCRIPTION = 4000;
 const MAX_PINS = 12;
 type Meta = { title?: string; project?: string; removed?: boolean; titled?: boolean; movedTo?: string; via?: string }; // titled: you (or the camp) named it; movedTo: the outpost it was moved to (handover.service.ts); via: the chat app it came from
-type Saved = { projects: Project[]; seenLinks: string[]; meta: Record<string, Meta> };
+type Saved = { projects: Project[]; seenLinks: string[]; meta: Record<string, Meta>; defaultProject?: string }; // defaultProject: where a chat from Today starts, unless you pick another
 
 export type Conversation = {
   id: string;            // the thread: its first run's id
@@ -76,7 +76,7 @@ export type Conversation = {
   workspaces?: Record<string, { path: string; branch: string; base?: string; created?: boolean }>;
 };
 // removed: the conversations you took off the list, so views drawn from the feed (the trail map) leave them out too.
-export type History = { projects: Project[]; conversations: Conversation[]; removed?: string[] };
+export type History = { projects: Project[]; conversations: Conversation[]; removed?: string[]; defaultProject?: string };
 
 let conversationsCache: { stamp: string; s: Saved } | null = null;
 function load(): Saved {
@@ -91,7 +91,8 @@ function load(): Saved {
     return link && !rest.links?.length ? { ...rest, links: [link] } : rest;
   });
   if (!projects.some((p) => p.id === GENERAL)) projects.unshift({ id: GENERAL, name: "General" });
-  const saved: Saved = { projects, seenLinks: Array.isArray(s.seenLinks) ? s.seenLinks : [], meta: s.meta && typeof s.meta === "object" ? s.meta : {} };
+  const saved: Saved = { projects, seenLinks: Array.isArray(s.seenLinks) ? s.seenLinks : [], meta: s.meta && typeof s.meta === "object" ? s.meta : {},
+    ...(typeof s.defaultProject === "string" && s.defaultProject ? { defaultProject: s.defaultProject } : {}) };
   conversationsCache = { stamp, s: saved };
   return saved;
 }
@@ -165,7 +166,8 @@ export function history(): History {
   // General and the ones you pinned on top, then the rest; each in the order you dragged them into
   // (or made them, until you have).
   const removed = Object.keys(s.meta).filter((id) => s.meta[id]?.removed);
-  return { projects: [...s.projects].sort((a, b) => projectTier(a) - projectTier(b)), conversations, ...(removed.length ? { removed } : {}) };
+  const fallback = s.defaultProject && s.defaultProject !== GENERAL && known.has(s.defaultProject) ? s.defaultProject : undefined;
+  return { projects: [...s.projects].sort((a, b) => projectTier(a) - projectTier(b)), conversations, ...(removed.length ? { removed } : {}), ...(fallback ? { defaultProject: fallback } : {}) };
 }
 
 // ---------- Your changes ----------
@@ -274,6 +276,17 @@ export function removeProject(id: string): boolean {
   const s = load();
   if (id === GENERAL || !s.projects.some((p) => p.id === id)) return false;
   s.projects = s.projects.filter((p) => p.id !== id);
+  if (s.defaultProject === id) delete s.defaultProject;
+  save(s);
+  return true;
+}
+
+// The project a chat from Today starts in until you pick another (none: outside any project).
+// General isn't one: a chat outside every project is what no default already means.
+export function setDefaultProject(id: string | undefined): boolean {
+  const s = load();
+  if (id && (id === GENERAL || !s.projects.some((p) => p.id === id))) return false;
+  if (id) s.defaultProject = id; else delete s.defaultProject;
   save(s);
   return true;
 }
