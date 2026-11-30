@@ -111,7 +111,10 @@ button.jump-latest:hover { background: var(--surface-2); }
 .co-doing { color: var(--muted); font: 12px var(--sans); }
 .co-row.waiting .co-doing { color: var(--accent); font: 600 12px var(--sans); }
 .co-time { color: var(--faint); font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; text-align: right; }
+/* Where the roster hasn't the width for two halves side by side, they stack: in a narrow window, and in a narrow
+   zone of a wide one (the roster's zone is a container: styles/layout.css). */
 @media (max-width: 760px) { .crew-area, .crew-area:is(.fold-crew, .fold-out) { grid-template-columns: minmax(0, 1fr); } .crew-line, .half-hide { display: none; } .zone-rail.half-rail { flex-direction: row; width: 100%; border: 0; } .crew-out { flex-direction: column; padding: 2px 16px 8px; } .co-row { grid-template-columns: var(--co-who, 11ch) minmax(0, 1fr) 8ch; } .co-doing { display: none; } }
+@container (max-width: 760px) { .crew-area, .crew-area:is(.fold-crew, .fold-out) { grid-template-columns: minmax(0, 1fr); } .crew-line, .half-hide { display: none; } .zone-rail.half-rail { flex-direction: row; width: 100%; border: 0; } .crew-out { flex-direction: column; padding: 2px 16px 8px; } .co-row { grid-template-columns: var(--co-who, 11ch) minmax(0, 1fr) 8ch; } .co-doing { display: none; } }
 /* The approved plan as a live list. */
 .plan-list { border: 1px solid var(--border); border-radius: 10px; background: var(--bg); padding: 8px 6px 6px; }
 .plan-head { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: center; padding: 0 8px 4px; font-size: 13px; color: var(--muted); }
