@@ -1,0 +1,63 @@
+// Deleting a conversation takes what it left behind: files its tools made that nothing else has
+// claimed, uploads only it was sent, and the camp's records of its runs. What git tracks, what
+// another conversation made or was sent, and the conversation itself until it's deleted, stay.
+import { test, after } from "node:test";
+import assert from "node:assert/strict";
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { enterSandbox } from "../../../tests/helpers/sandbox.ts";
+
+enterSandbox("cleanup");
+const repo = realpathSync.native(mkdtempSync(join(tmpdir(), "mae-cleanup-repo-")));
+const git = (...args: string[]) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", ...args], { cwd: repo });
+git("init", "-q");
+
+const { recordTurn } = await import("../../stores/threads.store.ts");
+const { removeConversation } = await import("./conversations.service.ts");
+const { footprintOf, clearFootprint } = await import("./cleanup.service.ts");
+const { rl } = await import("../../tools/tools.tool.ts");
+after(() => rl.close());
+
+const turn = (thread: string, expedition: string) =>
+  recordTurn({ thread, expedition, agent: "quartermaster", direct: false, task: "Write it up", reply: "Done.", status: "done" });
+const made = (run: string, files: string[]) => {
+  mkdirSync(join("camp", "checkpoints", run), { recursive: true });
+  writeFileSync(join("camp", "checkpoints", run, "manifest.json"), JSON.stringify({ id: run, started: new Date().toISOString(), files: files.map((abs) => ({ path: abs, abs, existed: false })) }));
+  for (const f of files) { mkdirSync(resolve(f, ".."), { recursive: true }); writeFileSync(f, "x"); }
+};
+
+const output = resolve("camp/agents/scribe/outputs/notes.md");
+const untracked = join(repo, "draft.md");
+const tracked = join(repo, "kept.md");
+const theirs = resolve("camp/agents/scribe/outputs/theirs.md");
+
+test("what a conversation left is listed, and goes only once it's deleted", async () => {
+  turn("t1", "run-a");
+  turn("t2", "run-b");
+  made("run-a", [output, untracked, tracked]);
+  made("run-b", [theirs]);
+  git("add", "kept.md");
+  git("commit", "-qm", "kept");
+  mkdirSync("camp/runs", { recursive: true });
+  mkdirSync("camp/ops", { recursive: true });
+  writeFileSync("camp/runs/run-a_scribe.json", "{}");
+  writeFileSync("camp/ops/run-a_scribe.jsonl", "");
+  for (const b of ["batch-only", "batch-shared"]) { mkdirSync(`camp/uploads/${b}`, { recursive: true }); writeFileSync(`camp/uploads/${b}/a.png`, "png"); }
+  appendFileSync("camp/feed.jsonl", JSON.stringify({ type: "start", expeditionId: "run-a", task: "see camp/uploads/batch-only/a.png and camp/uploads/batch-shared/a.png" }) + "\n");
+  appendFileSync("camp/feed.jsonl", JSON.stringify({ type: "start", expeditionId: "run-b", task: "see camp/uploads/batch-shared/a.png" }) + "\n");
+
+  const f = await footprintOf("t1");
+  assert.deepEqual(f.files.map((x) => x.abs).sort(), [output, untracked].sort(), "the committed file is the project's now");
+  assert.deepEqual(f.uploads.map((u) => u.name), ["batch-only"], "an upload the other conversation was sent too stays");
+  assert.equal(f.records, 3, "its transcript, its journal and its checkpoint");
+
+  await assert.rejects(clearFootprint("t1"), /deleted/, "nothing goes while the conversation is still in your history");
+  assert.ok(existsSync(output));
+
+  removeConversation("t1");
+  await clearFootprint("t1");
+  for (const p of [output, untracked, "camp/uploads/batch-only", "camp/runs/run-a_scribe.json", "camp/ops/run-a_scribe.jsonl", "camp/checkpoints/run-a"]) assert.ok(!existsSync(p), `${p} went`);
+  for (const p of [tracked, theirs, "camp/uploads/batch-shared", "camp/checkpoints/run-b"]) assert.ok(existsSync(p), `${p} stayed`);
+});

@@ -18,6 +18,7 @@
   {"method":"POST","path":"/api/checkpoint/undo","match":"exact","public":false,"keyInAddress":false,"thisMachineOnly":false},
   {"method":"POST","path":"/api/client-error","match":"exact","public":false,"keyInAddress":false,"thisMachineOnly":false},
   {"method":"GET","path":"/api/conversation","match":"exact","public":false,"keyInAddress":false,"thisMachineOnly":false},
+  {"method":"GET","path":"/api/conversation/footprint","match":"exact","public":false,"keyInAddress":false,"thisMachineOnly":false},
   {"method":"POST","path":"/api/conversation/move-outpost","match":"exact","public":false,"keyInAddress":false,"thisMachineOnly":false},
   {"method":"GET","path":"/api/conversation/outposts","match":"exact","public":false,"keyInAddress":false,"thisMachineOnly":false},
   {"method":"GET","path":"/api/conversation/stats","match":"exact","public":false,"keyInAddress":false,"thisMachineOnly":false},

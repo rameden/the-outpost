@@ -12,6 +12,7 @@ export type { PickResult } from "../../../src/services/projects/picker.service.t
 export type { GithubStatus } from "../../../src/services/integrations/github.service.ts";
 export type { SessionLine } from "../../../src/services/memory/memory.service.ts";
 export type { RepoInfo, WorkspaceStatus } from "../../../src/services/projects/repos.service.ts";
+export type { Footprint } from "../../../src/services/projects/cleanup.service.ts";
 export type { PrDraft, PrState } from "../../../src/services/projects/pulls.service.ts";
 export type { OpenPulls } from "../../../src/routes/repos.routes.ts";
 export type { TerminalInfo } from "../../../src/services/outposts/term.service.ts";

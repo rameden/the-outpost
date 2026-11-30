@@ -469,3 +469,22 @@ export function undoCheckpoint(id: string): { restored: string[]; skipped: strin
   save({ ...m, undone: new Date().toISOString() });
   return { restored, skipped };
 }
+
+// The files an expedition's file tools made from nothing that are still there (abs paths). Shell
+// commands' new files aren't counted: what they made is mixed in with the rest of the tree.
+export function filesCreatedBy(id: string): { path: string; abs: string }[] {
+  const m = load(id);
+  if (!m || m.undone) return [];
+  return m.files.filter((f) => !f.existed && !f.gone && existsSync(f.abs)).map((f) => ({ path: f.path, abs: f.abs }));
+}
+
+// An expedition's checkpoint let go entirely: its saved originals and its git snapshots. Nothing
+// can be undone from it after this (a conversation being deleted, cleanup.service.ts).
+export function forgetCheckpoint(id: string): boolean {
+  const m = load(id);
+  if (!m) return false;
+  for (const snap of m.snapshots ?? []) dropRefs(snap, id);
+  rmSync(dirFor(id), { recursive: true, force: true });
+  manifestCache.delete(id);
+  return true;
+}

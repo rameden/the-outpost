@@ -29,7 +29,8 @@ export function Confirm({ title, children, action, danger, busy, onConfirm, onCa
 // The same question from anywhere, without a dialog of your own to keep: `if (await ask({ … }))`.
 // The page has one <ConfirmHost /> (in App) that shows it. A piece of the page drawn on its own,
 // with no host (a test of one component) has nobody to ask, and the answer is no.
-export type Question = { title: string; body?: string; action: string; danger?: boolean };
+// more: anything past the one line of body (a list of what goes with it, say).
+export type Question = { title: string; body?: string; more?: ReactNode; action: string; danger?: boolean };
 let host: ((q: Question, done: (yes: boolean) => void) => void) | null = null;
 export function ask(q: Question): Promise<boolean> {
   if (!host) return Promise.resolve(false); // no host on the page: nothing was asked, so nothing goes ahead
@@ -50,7 +51,7 @@ export function ConfirmHost() {
     <Presence>{asked && (
       // Above whatever asked it, Settings included.
       <div className="confirm-host">
-        <Confirm title={asked.title} action={asked.action} danger={asked.danger} onConfirm={yes} onCancel={no}>{asked.body && <p>{asked.body}</p>}</Confirm>
+        <Confirm title={asked.title} action={asked.action} danger={asked.danger} onConfirm={yes} onCancel={no}>{asked.body && <p>{asked.body}</p>}{asked.more}</Confirm>
       </div>
     )}</Presence>
   );

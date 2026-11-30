@@ -12,6 +12,7 @@ import { projectPayoff } from "../services/reports/reports.service.js";
 import { addLink, removeLink } from "../services/projects/links.service.js";
 import { listening, moveChoices, moveOut } from "../services/outposts/handover.service.js";
 import { history, conversationEvents, addProject, updateProject, renameProject, removeProject, setDefaultProject, orderProjects, renameConversation, moveConversation, removeConversation, addCategory, renameCategory, removeCategory, fileInCategory, fileConversation, projectOf, getProject, searchConversations, forkConversation, GENERAL } from "../services/projects/conversations.service.js";
+import { footprintOf, clearFootprint } from "../services/projects/cleanup.service.js";
 import { projectPage, setProjectNotes, setProjectBrief, surveyRequest } from "../services/projects/projects.service.js";
 import { chroniclePage, chronicleRequest, saveChronicle, weekFacts, weekOf } from "../services/reports/reports.service.js";
 import { feedbackFor } from "../services/memory/feedback.service.js";
@@ -63,7 +64,10 @@ export const projectsRoutes: Route[] = [
   get("/api/conversation/outposts", async ({ res, url }) => send(res, 200, await moveChoices(String(url.searchParams.get("id") ?? ""), { busy: busyToMove }))),
 
   // History: projects and conversations ({ action, ... }).
-  post("/api/history", whole, ({ res, body }) => {
+  // What deleting a conversation would take with it (cleanup.service.ts), for the confirmation.
+  get("/api/conversation/footprint", async ({ res, url }) => send(res, 200, await footprintOf(String(url.searchParams.get("id") ?? "")))),
+
+  post("/api/history", whole, async ({ res, body }) => {
     const id = String(body.id ?? "");
     // { folders: [{ path, access }] }: link those folders first, and add them to the project's own.
     let links: unknown = body.links;
@@ -99,7 +103,9 @@ export const projectsRoutes: Route[] = [
       : null;
     if (done === null) throw refuse(400, "Unknown action");
     if (!done) throw refuse(404, "That didn't work: it may be gone already, or still running.");
-    return send(res, 200, { ok: true, history: history(), project, ...(category ? { category } : {}) });
+    // { clean: true }: what the conversation left behind goes too (the list its confirmation showed).
+    const cleaned = body.action === "conversation.remove" && body.clean ? await clearFootprint(id) : undefined;
+    return send(res, 200, { ok: true, history: history(), project, ...(category ? { category } : {}), ...(cleaned ? { cleaned } : {}) });
   }),
 
   // Move a conversation to another outpost on this machine, by the id moveChoices gave (handover.service.ts).
