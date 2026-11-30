@@ -383,7 +383,9 @@ export function extractCriteria(text: string): string[] {
 // Everything about one ticket, for reading it on the page.
 // children: for an epic, the tickets in it (for any ticket, its sub-tasks); the first 50.
 // criteria: the ticket's acceptance criteria, when its description lists them.
-export type JiraDetail = JiraCard & { criteria: string[]; reporter: string | null; description: string; comments: { author: string; created: string | null; text: string }[]; earlierComments: number; children: JiraCard[]; moreChildren: boolean };
+// images: the ticket's images, in its order, for the page to show (/api/jira/image): name is
+// the file's name as the text says it ([image: name]), the same name twice in the order Jira has them.
+export type JiraDetail = JiraCard & { criteria: string[]; reporter: string | null; description: string; comments: { author: string; created: string | null; text: string }[]; earlierComments: number; children: JiraCard[]; moreChildren: boolean; images: { id: string; name: string }[] };
 export async function ticketDetail(key: string): Promise<JiraDetail> {
   const k = String(key ?? "").trim().toUpperCase();
   if (!JIRA_KEY.test(k)) throw new JiraError(`"${key}" isn't a Jira ticket key. A key looks like APP-123.`, 400, true);
@@ -397,7 +399,32 @@ export async function ticketDetail(key: string): Promise<JiraDetail> {
     ...card(i, c.issueUrl(i.key)), reporter: i.fields.reporter?.displayName ?? null, description: adfToText(i.fields.description), criteria: extractCriteria(adfToText(i.fields.description)),
     comments: shown.map((m) => ({ author: m.author?.displayName ?? "Someone", created: m.created ?? null, text: adfToText(m.body) })),
     earlierComments: Math.max(0, (i.fields.comment?.total ?? all.length) - shown.length),
+    images: pageImages(i).map((a) => ({ id: a.id, name: a.filename ?? `attachment-${a.id}` })),
   };
+}
+
+// ---------- A ticket's images on the page ----------
+// The page shows a ticket's images as they sit in its text. Each is fetched from Jira when the
+// page asks (/api/jira/image), and only one that's on that ticket and is an image: which ones
+// those are is remembered from the ticket last read, for a while, or asked of Jira again.
+const PAGE_IMAGE_BYTES = 10 * 1024 * 1024;
+const SHOWN_FOR = 10 * 60_000;
+const shown = new Map<string, { at: number; images: Map<string, string> }>(); // key → (id → its type)
+const pageImages = (i: JiraIssue) => {
+  const list = (i.fields.attachment ?? []).filter((a) => a.id && IMAGE_MIME.has(String(a.mimeType ?? "").toLowerCase()) && (a.size ?? 0) <= PAGE_IMAGE_BYTES);
+  shown.set(i.key, { at: Date.now(), images: new Map(list.map((a) => [a.id, String(a.mimeType).toLowerCase()])) });
+  if (shown.size > 200) shown.delete(shown.keys().next().value!);
+  return list;
+};
+export async function ticketImage(key: string, id: string): Promise<{ type: string; bytes: Buffer }> {
+  const k = String(key ?? "").trim().toUpperCase(), a = String(id ?? "").trim();
+  if (!JIRA_KEY.test(k) || !/^\d{1,20}$/.test(a)) throw new JiraError("That isn't an image on a Jira ticket.", 404, true);
+  const c = client();
+  let known = shown.get(k);
+  if (!known || Date.now() - known.at > SHOWN_FOR || !known.images.has(a)) { pageImages(await c.issue(k)); known = shown.get(k); }
+  const type = known?.images.get(a);
+  if (!type) throw new JiraError("That isn't an image on this ticket.", 404, true);
+  return { type, bytes: await c.attachment(a, PAGE_IMAGE_BYTES) };
 }
 
 // Tickets for the attach menu: with nothing typed, the ones your filter pulls in; a key, that

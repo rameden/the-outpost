@@ -4,7 +4,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { CampState } from "../types/camp.ts";
 import { JIRA_PRESETS } from "./JiraFilter.tsx";
-import { JiraTicket, startBrief, ticketBranch } from "./JiraPage.tsx";
+import { imageTaker, JiraTicket, startBrief, ticketBranch, withImages } from "./JiraPage.tsx";
 import { TicketsPage as JiraPage } from "./TicketsPage.tsx";
 
 const MINE = JIRA_PRESETS[0].jql;
@@ -16,6 +16,10 @@ const TICKETS = [card("MP-544", "Open button on file citations", "doing", "In Pr
 const EPIC = { ...card("MP-500", "Reports canvas", "doing", "In Progress", { type: "Epic" }), reporter: "Sam", description: "Everything for the canvas.", comments: [], earlierComments: 0, children: [TICKETS[0], TICKETS[2]], moreChildren: false, criteria: [] };
 const DETAIL = { ...TICKETS[0], children: [], moreChildren: false, criteria: ["An Open button on web reports", "It opens the cited file"], reporter: "Sam", description: "## Acceptance criteria\n\n- An **Open** button on web reports", earlierComments: 3,
   comments: [{ author: "Sam", created: "2026-11-08T09:00:00.000Z", text: "Looks good <script>alert(1)</script>" }] };
+// A ticket with screenshots: two named in the text (one of them twice over), one never named.
+const SHOTS = { ...DETAIL, key: "MP-700", summary: "The broken header", description: "It looks like this:\n\n[image: header.png]\n\nOn phones too.",
+  comments: [{ author: "Sam", created: "2026-11-08T09:00:00.000Z", text: "Same here:\n- [image: image.png]" }],
+  images: [{ id: "11", name: "header.png" }, { id: "12", name: "image.png" }, { id: "13", name: "image.png" }] };
 
 const calls: { url: string; body?: any }[] = [];
 let saved = MINE;
@@ -27,7 +31,7 @@ beforeEach(() => {
     calls.push({ url, body });
     const u = new URL(url, "http://camp");
     if (u.pathname === "/api/tickets") return new Response(JSON.stringify({ tickets: [] })); // no Mae tickets here
-    if (u.pathname === "/api/jira/ticket") return new Response(JSON.stringify(u.searchParams.get("key") === "MP-500" ? EPIC : DETAIL));
+    if (u.pathname === "/api/jira/ticket") return new Response(JSON.stringify(({ "MP-500": EPIC, "MP-700": SHOTS } as Record<string, object>)[u.searchParams.get("key") ?? ""] ?? DETAIL));
     const jql = body?.jql ?? u.searchParams.get("jql") ?? saved;
     if (jql.includes("BROKEN")) return new Response(JSON.stringify({ error: "Jira refused the request. Error in the JQL Query." }), { status: 400 });
     if (u.pathname === "/api/jira/filter") saved = jql;
@@ -218,4 +222,20 @@ test("a Jira ticket the crew worked on shows how they did; one they never touche
   render(ticket);
   expect(await screen.findByText("The button landed in one quest.")).toBeTruthy();
   expect(screen.getByRole("button", { name: "Debrief again" })).toBeTruthy();
+});
+
+test("a ticket's images sit where its text names them, each once, and the rest come after the description", async () => {
+  const { take, left } = imageTaker([{ id: "1", name: "a.png" }, { id: "2", name: "a.png" }]);
+  expect(withImages("Before\n[image: A.PNG]\nmiddle\n1. [image: a.png]\n[image: a.png]\n[file: spec.pdf]", take)).toEqual([
+    { text: "Before" }, { image: { id: "1", name: "a.png" } }, { text: "middle" }, { image: { id: "2", name: "a.png" } }, { text: "[image: a.png]\n[file: spec.pdf]" }]);
+  expect(left).toEqual([]);
+  render(<JiraTicket id="MP-700" summary="The broken header" onClose={() => {}} onOpen={() => {}} />);
+  const dialog = await screen.findByRole("dialog", { name: "MP-700: The broken header" });
+  await waitFor(() => expect(dialog.querySelectorAll("img").length).toBe(3));
+  const ids = [...dialog.querySelectorAll("img")].map((i) => new URL(i.getAttribute("src")!, "http://camp").searchParams.get("id"));
+  const where = [...dialog.querySelectorAll("img")].map((i) => i.closest(".jira-comment") ? "comment" : i.closest(".jira-images") ? "attachments" : "description");
+  expect(where).toEqual(["description", "attachments", "comment"]);
+  expect(ids).toEqual(["11", "13", "12"]);
+  expect(within(dialog).getByText("Attachments (1)")).toBeTruthy();
+  expect(within(dialog).queryByText(/\[image:/)).toBeNull();
 });

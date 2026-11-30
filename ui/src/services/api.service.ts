@@ -114,6 +114,7 @@ export const termStreamUrl = (id: string) => withToken(`/api/term/stream?id=${en
 export const treeQuery = (link: string, root: string | undefined, path: string) =>
   `link=${encodeURIComponent(link)}${root ? `&root=${encodeURIComponent(root)}` : ""}&path=${encodeURIComponent(path)}`;
 export const treeImageUrl = (link: string, root: string | undefined, path: string) => withToken(`/api/tree/raw?${treeQuery(link, root, path)}`);
+export const jiraImageUrl = (key: string, id: string) => withToken(`/api/jira/image?key=${encodeURIComponent(key)}&id=${encodeURIComponent(id)}`);
 export const thumbUrl = (path: string) => withToken(`/api/upload?path=${encodeURIComponent(path)}`);
 export const outputUrl = (id: string, path: string) => withToken(`/api/agent/output?id=${encodeURIComponent(id)}&path=${encodeURIComponent(path)}`);
 

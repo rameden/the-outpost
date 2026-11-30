@@ -8,12 +8,41 @@ import { useCached } from "../services/cache.service.ts";
 import { Bone, Lines, Skeleton } from "./Skeleton.tsx";
 import { when } from "../utils/format.ts";
 import { Markdown } from "./Markdown.tsx";
+import { jiraImageUrl } from "../services/api.service.ts";
 import type { CampState, JiraCard, JiraDetail, JiraRef } from "../types/camp.ts";
 import { Icon } from "./bits.tsx";
 import { TicketDebrief } from "./TicketDebrief.tsx";
 import { Dialog } from "./Dialog.tsx";
 import { STATUS_NAMES } from "../stores/tickets.store.ts";
 export const pillOf = (g: JiraCard["group"]) => (g === "done" ? "pill done" : g === "doing" ? "pill live" : "pill");
+
+// A ticket's text with its images where they sit: a line that's only [image: name] is that image.
+// The same name twice (image.png) is the ticket's images of that name in turn. take hands out each
+// image once, across the description and the comments; one the text never names is left for the end.
+export type TextPart = { text: string } | { image: { id: string; name: string } };
+const IMAGE_LINE = /^\s*(?:[-*]\s+|\d+\.\s+)?\[image: (.+)\]\s*$/;
+export function withImages(text: string, take: (name: string) => { id: string; name: string } | undefined): TextPart[] {
+  const out: TextPart[] = [];
+  let held: string[] = [];
+  const flush = () => { if (held.join("").trim()) out.push({ text: held.join("\n").trim() }); held = []; };
+  for (const line of text.split("\n")) {
+    const m = IMAGE_LINE.exec(line), image = m ? take(m[1].trim()) : undefined;
+    if (image) { flush(); out.push({ image }); } else held.push(line);
+  }
+  flush();
+  return out;
+}
+export function imageTaker(images: { id: string; name: string }[]) {
+  const left = [...images];
+  const take = (name: string) => { const i = left.findIndex((x) => x.name.toLowerCase() === name.toLowerCase()); return i < 0 ? undefined : left.splice(i, 1)[0]; };
+  return { take, left };
+}
+function TicketText({ parts, ticket }: { parts: TextPart[]; ticket: string }) {
+  return <>{parts.map((p, i) => ("text" in p ? <Markdown key={i} text={p.text} /> : <TicketImage key={i} ticket={ticket} image={p.image} />))}</>;
+}
+function TicketImage({ ticket, image }: { ticket: string; image: { id: string; name: string } }) {
+  return <figure className="jira-image"><img src={jiraImageUrl(ticket, image.id)} alt={image.name} title={image.name} loading="lazy" /></figure>;
+}
 
 // The ticket to start work on: "Start work…" hands it to the kickoff stepper (TicketWizard.tsx).
 export type TicketStart = { key: string; summary: string };
@@ -46,6 +75,9 @@ export function JiraTicket({ id, summary, onClose, onAttach, onOpen, onStart }: 
   const error = t ? "" : readError;
   const facts: [string, string | null | undefined][] = t ? [["Status", t.status], ["Type", t.type], ["Priority", t.priority], ["Assignee", t.assignee ?? "Unassigned"], ["Reporter", t.reporter],
     ["Project", t.project], ["Changed", t.updated ? when(t.updated) : null]] : [];
+  // The text with its images in place, the description's first. (images: none from a ticket kept before there were any.)
+  const { take, left } = imageTaker(t?.images ?? []);
+  const text = { description: withImages(t?.description ?? "", take), comments: (t?.comments ?? []).map((c) => withImages(c.text, take)), left };
   return (
     <Dialog className="dialog file-view jira-ticket" label={`${id}: ${t?.summary ?? summary}`} onClose={onClose}>
         <header className="file-head">
@@ -68,7 +100,13 @@ export function JiraTicket({ id, summary, onClose, onAttach, onOpen, onStart }: 
                 </button>
               )}
               <h3>Description</h3>
-              {t.description ? <Markdown text={t.description} /> : <div className="meta">No description.</div>}
+              {t.description ? <TicketText ticket={t.key} parts={text.description} /> : <div className="meta">No description.</div>}
+              {text.left.length > 0 && (
+                <>
+                  <h3>Attachments ({text.left.length})</h3>
+                  <div className="jira-images">{text.left.map((im) => <TicketImage key={im.id} ticket={t.key} image={im} />)}</div>
+                </>
+              )}
               {t.criteria.length > 0 && (
                 <>
                   <h3>Acceptance criteria ({t.criteria.length})</h3>
@@ -97,7 +135,7 @@ export function JiraTicket({ id, summary, onClose, onAttach, onOpen, onStart }: 
               {t.comments.map((c, i) => (
                 <div key={i} className="jira-comment">
                   <div className="meta"><b>{c.author}</b>{c.created ? ` · ${when(c.created)}` : ""}</div>
-                  <Markdown text={c.text} />
+                  <TicketText ticket={t.key} parts={text.comments[i]} />
                 </div>
               ))}
             </>
