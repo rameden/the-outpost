@@ -20,6 +20,13 @@
 .split.col > .zone-line.drag::before { inset: -4px 0; }
 .zone-line.drag:hover::before, .zone-line.drag:focus-visible::before { background: var(--accent-soft); }
 .zone-line.drag:focus-visible { outline: none; background: var(--accent); }
+.zone-line.dragging { background: var(--accent); }
+/* While a line is being dragged (Zones.tsx): the pointer is the line's wherever it goes, and
+   nothing under it selects text or swallows the drag (a terminal, a frame). */
+:root.resizing { user-select: none; -webkit-user-select: none; }
+:root.resizing-row, :root.resizing-row * { cursor: ew-resize !important; }
+:root.resizing-col, :root.resizing-col * { cursor: ns-resize !important; }
+:root.resizing :is(iframe, canvas, .xterm) { pointer-events: none; }
 .zone-empty { display: grid; place-content: center; justify-items: center; gap: 6px; padding: 16px; color: var(--faint); font-size: 13px; text-align: center; background: var(--surface); }
 .zone-empty b { color: var(--muted); font-weight: 600; }
 /* A part of the page that couldn't be drawn (ErrorBoundary.tsx), and the whole page when it's that. */

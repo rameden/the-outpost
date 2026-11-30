@@ -4,7 +4,7 @@ import { cleanup, fireEvent, render, screen, within } from "@testing-library/rea
 import { useState } from "react";
 import { afterEach, expect, test, vi } from "vitest";
 import { defaultLayout, zoneOf, zonesOf, type Item, type Layout } from "../utils/layout.ts";
-import { LayoutEditor } from "./LayoutEditor.tsx";
+import { dropSpot, LayoutEditor } from "./LayoutEditor.tsx";
 import { LayoutFrame, type ZoneState } from "./Zones.tsx";
 
 afterEach(cleanup);
@@ -80,12 +80,48 @@ test("the line between two zones resizes them, by dragging or with the arrow key
   fireEvent.keyDown(line, { key: "ArrowUp" }); // not this line's direction
   expect(onChange).toHaveBeenCalledTimes(1);
 
+  // A drag is drawn on the zones as it goes, and changes the layout once, on letting go.
   fireEvent.pointerDown(line, { clientX: 272 });
+  expect(document.documentElement.classList.contains("resizing")).toBe(true);
   fireEvent(window, new MouseEvent("pointermove", { clientX: 372 }));
-  expect(show(onChange.mock.lastCall![0])).toContain("row(history:372 chat files:300 notes:320)");
+  expect(onChange).toHaveBeenCalledTimes(1);
   fireEvent(window, new MouseEvent("pointerup"));
+  expect(show(onChange.mock.lastCall![0])).toContain("row(history:372 chat files:300 notes:320)");
+  expect(zone(container, "history").style.flex).toBe("0 1 272px"); // back to what the layout says, until it's drawn again
+  expect(document.documentElement.classList.contains("resizing")).toBe(false);
   fireEvent(window, new MouseEvent("pointermove", { clientX: 500 }));
   expect(onChange).toHaveBeenCalledTimes(2);
+
+  // No smaller than what's in the zone can work in; a drag that's cancelled changes nothing.
+  fireEvent.pointerDown(line, { clientX: 272 });
+  fireEvent(window, new MouseEvent("pointermove", { clientX: 0 }));
+  fireEvent(window, new MouseEvent("pointerup"));
+  expect(show(onChange.mock.lastCall![0])).toContain("row(history:160 chat");
+  fireEvent.pointerDown(line, { clientX: 272 });
+  fireEvent(window, new MouseEvent("pointermove", { clientX: 400 }));
+  fireEvent(window, new MouseEvent("pointercancel"));
+  expect(onChange).toHaveBeenCalledTimes(3);
+
+  // A double click sets both sides back to the sizes their parts start at.
+  const wide = defaultLayout();
+  wide.items[1].kind === "split" && (wide.items[1].items[0].size = { px: 500 });
+  cleanup();
+  const again = page(wide);
+  fireEvent.doubleClick(zone(again.container, "history").nextElementSibling!);
+  expect(show(again.onChange.mock.lastCall![0])).toContain("row(history:272 chat files:300 notes:320)");
+});
+
+test("a zone on show is never squeezed below what's in it can work in, and a size its part can't have is put right", () => {
+  const odd = defaultLayout();
+  if (odd.items[1].kind !== "split") throw new Error("the default has a row in the middle");
+  odd.items[1].items[1].size = { auto: true }; // Chat can't fit its content: it shares the space instead
+  odd.items[1].items[0].size = { px: 40 };
+  const { container } = page(odd, { files: "collapsed" });
+  expect(zone(container, "chat").style.flex).toBe("1 1 0px");
+  expect([zone(container, "chat").style.minWidth, zone(container, "history").style.minWidth]).toEqual(["280px", "160px"]);
+  expect(zone(container, "history").style.flex).toBe("0 1 160px");
+  expect(zone(container, "files").style.minWidth).toBe(""); // a tab is as slim as a tab
+  expect(zone(container, "terminal").style.minHeight).toBe("100px");
 });
 
 // The editor over a layout it can change, as the page uses it.
@@ -118,10 +154,46 @@ test("pick a zone and change what it shows; a part that's elsewhere trades place
   fireEvent.click(mapZone("Files"));
   expect(showsSelect().value).toBe("files");
   fireEvent.change(showsSelect(), { target: { value: "history" } });
-  expect(show(now())).toContain("row(files:272 chat history:300 notes:320)");
+  expect(show(now())).toContain("row(files:300 chat history:272 notes:320)"); // each takes its size with it
   fireEvent.change(showsSelect(), { target: { value: "" } });
-  expect(show(now())).toContain("row(files:272 chat empty:300 notes:320)");
-  expect(screen.getByText("Workspace", { selector: "b" })).toBeTruthy(); // listed as not on the page
+  expect(show(now())).toContain("row(files:300 chat empty:272 notes:320)");
+  expect(screen.getByText("Workspace", { selector: ".map-chip" })).toBeTruthy(); // listed as not on the page
+});
+
+test("drag a zone onto another and they trade places; onto its edge, and it moves in beside it", () => {
+  const { now } = editor();
+  fireEvent.dragStart(mapZone("Notes"));
+  fireEvent.dragOver(mapZone("Chat"));
+  expect(mapZone("Chat").className).toContain("drop-into");
+  fireEvent.drop(mapZone("Chat"));
+  expect(show(now())).toContain("row(history:272 notes:320 files:300 chat)"); // Chat still takes the leftover space
+  expect(mapZone("Notes").getAttribute("aria-pressed")).toBe("true");
+  expect(mapZone("Notes").className).not.toContain("drop-");
+
+  // The left edge of the terminal: Notes gets a zone of its own there, and the one it left closes up.
+  const box = () => ({ width: 400, height: 100, top: 0, left: 0, right: 400, bottom: 100, x: 0, y: 0, toJSON() {} });
+  mapZone("Terminal").getBoundingClientRect = box;
+  // (jsdom's drag events don't carry where the pointer is, so it's put on by hand)
+  const at = (type: string, clientX: number, clientY: number) => Object.assign(new Event(type, { bubbles: true, cancelable: true }), { clientX, clientY });
+  fireEvent.dragStart(mapZone("Notes"));
+  fireEvent(mapZone("Terminal"), at("dragover", 20, 50));
+  expect(mapZone("Terminal").className).toContain("drop-left");
+  fireEvent(mapZone("Terminal"), at("drop", 20, 50));
+  expect(show(now())).toBe("col(roster:auto row(history:272 files:300 chat) row(notes:320 terminal):280)");
+
+  // A part that isn't on the page is dragged on from the list under the map.
+  fireEvent.click(mapZone("Files"));
+  fireEvent.change(showsSelect(), { target: { value: "" } });
+  fireEvent.dragStart(screen.getByText("Files", { selector: ".map-chip" }));
+  fireEvent.drop(mapZone("Empty"));
+  expect(show(now())).toContain("row(history:272 files:300 chat)");
+});
+
+test("where a drop lands: near an edge is beside, anywhere else is into", () => {
+  const box = { left: 100, top: 100, width: 400, height: 200 };
+  expect(dropSpot(box, 300, 200)).toBe("into");
+  expect([dropSpot(box, 110, 200), dropSpot(box, 490, 200), dropSpot(box, 300, 105), dropSpot(box, 300, 295)]).toEqual(["left", "right", "above", "below"]);
+  expect(dropSpot({ ...box, width: 0 }, 0, 0)).toBe("into");
 });
 
 test("add a zone beside one, say what goes in it, and remove it again", () => {
@@ -131,7 +203,7 @@ test("add a zone beside one, say what goes in it, and remove it again", () => {
   expect(show(now())).toContain("row(col(history empty):272 chat files:300 notes:320)");
   expect(mapZone("Empty").getAttribute("aria-pressed")).toBe("true"); // the new one is picked
   fireEvent.change(showsSelect(), { target: { value: "terminal" } });
-  expect(show(now())).toBe("col(roster:auto row(col(history terminal):272 chat files:300 notes:320) empty:280)");
+  expect(show(now())).toBe("col(roster:auto row(col(history terminal:280):272 chat files:300 notes:320) empty:280)"); // the terminal keeps its height; the gap it left stays
   fireEvent.click(screen.getByRole("button", { name: "Remove zone" }));
   expect(show(now())).toBe("col(roster:auto row(history:272 chat files:300 notes:320) empty:280)");
   expect(zonesOf(now()).length).toBe(6);
@@ -146,7 +218,7 @@ test("the roster's bar has no size to choose", () => {
   expect((screen.getByLabelText("Its size") as HTMLSelectElement).disabled).toBe(false);
 });
 
-test("a zone's size can be switched between fixed, shared and fitted", () => {
+test("a zone's size can be switched between fixed and shared", () => {
   const { now } = editor();
   fireEvent.click(mapZone("Workspace"));
   const size = screen.getByLabelText("Its size") as HTMLSelectElement;

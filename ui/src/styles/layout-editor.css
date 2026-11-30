@@ -13,6 +13,19 @@
 .map-zone:hover { border-color: var(--border-strong); }
 .map-zone.empty { background: none; border: 2px dashed var(--border-strong); color: var(--faint); font-weight: 500; }
 .map-zone.selected { border: 2px solid var(--accent); }
+/* Dragging a zone onto another (LayoutEditor.tsx): the one being carried fades, and the one
+   under it shows where it would land: all of it (they trade places) or the half on that side. */
+.map-zone { position: relative; }
+.map-zone[draggable="true"] { cursor: grab; }
+.map-zone.carried { opacity: .45; }
+.map-zone[class*="drop-"]::after { content: ""; position: absolute; inset: 4px; background: var(--accent-soft); border: 2px solid var(--accent); pointer-events: none; }
+.map-zone.drop-left::after { right: 50%; }
+.map-zone.drop-right::after { left: 50%; }
+.map-zone.drop-above::after { bottom: 50%; }
+.map-zone.drop-below::after { top: 50%; }
+.map-zone > * { pointer-events: none; } /* so the zone itself is what's dragged over, not its label */
+.map-chip { display: inline-flex; align-items: center; gap: 5px; margin: 0 6px 0 2px; padding: 2px 8px; border: 1px solid var(--border-strong); border-radius: 6px; background: var(--surface-2); color: var(--text); font-weight: 600; cursor: grab; vertical-align: middle; }
+.map-chip > .icon { width: 13px; height: 13px; color: var(--muted); }
 .layout-zone { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 4px 12px; margin-top: 14px; }
 .layout-add { grid-column: 1 / -1; }
 .layout-add > div { display: flex; flex-wrap: wrap; gap: 6px; }
