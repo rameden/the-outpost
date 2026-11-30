@@ -107,6 +107,17 @@ export function ProjectPage({ S, store, project, setView, refresh, patch, onEdit
   }
   const defaults = defaultsOf(project);
   const hasFolders = !!project.links?.length;
+  // The project new chats start in (Today's and the sidebar's New chat), or not: one project at most.
+  const isDefault = S.history.defaultProject === project.id;
+  const [settingDefault, setSettingDefault] = useState(false);
+  async function toggleDefault(on: boolean) {
+    setSettingDefault(true);
+    try {
+      const r = await api<{ history: History }>("/api/history", { action: "project.default", id: on ? project.id : "" });
+      patch((s) => ({ ...s, history: r.history }));
+    } catch (e) { complain(errorText(e)); }
+    setSettingDefault(false);
+  }
 
   return (
     <div className="feed proj-page">
@@ -125,6 +136,11 @@ export function ProjectPage({ S, store, project, setView, refresh, patch, onEdit
           <div className="meta">{list.length} {plural(list.length, "conversation")}{general ? " · anything not filed under a project" : ""}</div>
         </div>
         <div className="proj-actions">
+          {!general && (
+            <label className="switch proj-default" title={isDefault ? `New chats start in ${project.name}. Turn off to start them outside any project.` : `Start new chats in ${project.name}${S.history.defaultProject ? " instead of the current default" : ""}`}>
+              <input type="checkbox" checked={isDefault} disabled={settingDefault} onChange={(ev) => void toggleDefault(ev.target.checked)} /> Default project
+            </label>
+          )}
           <button type="button" className="btn small primary" onClick={() => setView({ kind: "new", project: general ? undefined : project.id })}>New conversation</button>
           {hasFolders && <button type="button" className="btn small" disabled={surveying} title={`The ${nameNow("Scout")} reads through the project's folders and writes a brief for the ${w("crew")}`} onClick={() => setAskSurvey(true)}>{page?.brief ? "Survey again" : "Survey this project"}</button>}
           <button type="button" className="btn small" onClick={() => onEdit(project)}>Edit…</button>

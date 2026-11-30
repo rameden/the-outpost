@@ -11,7 +11,7 @@ import { allTurns } from "../stores/threads.store.js";
 import { projectPayoff } from "../services/reports/reports.service.js";
 import { addLink, removeLink } from "../services/projects/links.service.js";
 import { listening, moveChoices, moveOut } from "../services/outposts/handover.service.js";
-import { history, conversationEvents, addProject, updateProject, renameProject, removeProject, orderProjects, renameConversation, moveConversation, removeConversation, fileConversation, projectOf, getProject, searchConversations, forkConversation, GENERAL } from "../services/projects/conversations.service.js";
+import { history, conversationEvents, addProject, updateProject, renameProject, removeProject, setDefaultProject, orderProjects, renameConversation, moveConversation, removeConversation, fileConversation, projectOf, getProject, searchConversations, forkConversation, GENERAL } from "../services/projects/conversations.service.js";
 import { projectPage, setProjectNotes, setProjectBrief, surveyRequest } from "../services/projects/projects.service.js";
 import { chroniclePage, chronicleRequest, saveChronicle, weekFacts, weekOf } from "../services/reports/reports.service.js";
 import { feedbackFor } from "../services/memory/feedback.service.js";
@@ -87,6 +87,7 @@ export const projectsRoutes: Route[] = [
       : body.action === "project.brief" ? (id !== GENERAL && !!getProject(id) ? (setProjectBrief(id, String(body.brief ?? "")), true) : false)
       : body.action === "project.rename" ? renameProject(id, body.name)
       : body.action === "project.remove" ? removeProject(id)
+      : body.action === "project.default" ? setDefaultProject(id || undefined)
       : body.action === "project.order" ? orderProjects(body.ids)
       : body.action === "conversation.rename" ? (renameConversation(id, body.title), true)
       : body.action === "conversation.move" ? moveConversation(id, String(body.project ?? ""))

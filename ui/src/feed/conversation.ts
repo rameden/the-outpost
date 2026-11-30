@@ -21,11 +21,15 @@ export type MemoryTab = (typeof MEMORY_TABS)[number];
 export const ACTIVITY_TABS = ["inbox", "usage", "stats", "unasked", "jobs"] as const;
 export type ActivityTab = (typeof ACTIVITY_TABS)[number];
 
-// Where a message sent from Today starts: the project you last worked in (the latest
-// conversation's), or outside any project if that was General or there's nothing yet.
-export function homeProject(history: { conversations: { project: string }[] } | undefined): string | undefined {
-  const last = history?.conversations[0]?.project; // they're newest first
-  return last && last !== "general" ? last : undefined;
+// The project worth suggesting as your default, while there's none: the one at least
+// SUGGEST_AT of your conversations are in, if that's at least half of all of them.
+export const SUGGEST_AT = 5;
+export function suggestedDefault(history: { conversations: { project: string }[]; defaultProject?: string } | undefined): string | undefined {
+  if (!history || history.defaultProject) return undefined;
+  const counts = new Map<string, number>();
+  for (const c of history.conversations) if (c.project !== "general") counts.set(c.project, (counts.get(c.project) ?? 0) + 1);
+  const [top, n] = [...counts].sort((a, b) => b[1] - a[1])[0] ?? [];
+  return top && n! >= SUGGEST_AT && n! * 2 >= history.conversations.length ? top : undefined;
 }
 
 export function parseView(saved: string | null): View {

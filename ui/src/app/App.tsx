@@ -43,7 +43,7 @@ import { ProjectsOverview } from "../components/ProjectsOverview.tsx";
 import { Home } from "../components/Home.tsx";
 import { api, errorText } from "../services/api.service.ts";
 import type { History as HistoryData, Project, SendResult } from "../types/camp.ts";
-import { homeProject, latestLiveRun, usePast, type ActivityTab, type View } from "../feed/conversation.ts";
+import { suggestedDefault, latestLiveRun, usePast, type ActivityTab, type View } from "../feed/conversation.ts";
 import { useFeed } from "../feed/store.ts";
 import { Crew } from "../components/Crew.tsx";
 import { Header } from "../components/Header.tsx";
@@ -54,6 +54,7 @@ import { ModelPicker } from "../components/ModelPicker.tsx";
 import { DETAIL_KEY, parseDetail, type FeedDetail } from "../feed/condense.ts";
 import { Waiting } from "../components/Waiting.tsx";
 import { activityOf } from "../feed/conversation.ts";
+import { DefaultProjectHint } from "../components/DefaultProjectHint.tsx";
 import type { Address } from "../utils/address.ts";
 import { useAddress } from "../hooks/useAddress.ts";
 import type { FeedStore } from "../feed/store.ts";
@@ -128,8 +129,11 @@ export function App({ store }: { store: FeedStore }) {
   const goTo = useCallback((a: Address) => { setSettings(a.settings ?? null); if (a.view) setView(a.view); }, [setView]);
   const addressed = useAddress(view, settings, goTo);
   const missing = !!S && !!thread && thread === addressed && !conversation && !liveRun && !S.queued?.some((q) => q.id === thread);
-  // (From Today, what you send starts in the project you last worked in.)
-  const project = S?.history.projects.find((p) => p.id === (view.kind === "new" ? view.project : view.kind === "home" ? homeProject(S?.history) : view.kind === "project" ? view.id : conversation?.project));
+  // From Today, what you send starts in the project picked beside the message box: your default
+  // project until you pick another (none, unless you've set one).
+  const [homePick, setHomePick] = useState<string | null | undefined>(undefined);
+  const homeId = homePick === undefined ? S?.history.defaultProject : homePick ?? undefined;
+  const project = S?.history.projects.find((p) => p.id === (view.kind === "new" ? view.project : view.kind === "home" ? homeId : view.kind === "project" ? view.id : conversation?.project));
   // A project's page, or the list of them (also where a deleted project's page lands).
   const page = view.kind === "memory" ? "memory" : view.kind === "activity" ? "activity" : view.kind === "tickets" ? "tickets" : view.kind === "rate" ? "rate"
     : view.kind === "project" && project ? "project" : view.kind === "project" || view.kind === "projects" ? "projects" : null;
@@ -252,6 +256,24 @@ export function App({ store }: { store: FeedStore }) {
     } catch (e) { complain(errorText(e)); }
   }, [patch, setView]);
 
+  // The project picker beside the message box, on Today and a new conversation's page, and the default it sets.
+  const setDefaultProject = useCallback(async (id: string | undefined) => {
+    try {
+      const r = await api<{ history: HistoryData }>("/api/history", { action: "project.default", id: id ?? "" });
+      patch((s) => ({ ...s, history: r.history }));
+      setHomePick(undefined); // Today follows the default again
+    } catch (e) { complain(errorText(e)); }
+  }, [patch]);
+  const picksProject = view.kind === "home" || view.kind === "new";
+  const projectPick = useMemo(() => picksProject ? {
+    current: project && project.id !== "general" ? project.id : undefined,
+    onPick: (id: string | undefined) => view.kind === "home" ? setHomePick(id ?? null) : setView({ kind: "new", project: id }),
+    onDefault: (id: string | undefined) => void setDefaultProject(id),
+  } : undefined, [picksProject, project?.id, view.kind, setView, setDefaultProject]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Most of your conversations are in one project and there's no default: suggest it, on Today and on its own new conversation page.
+  const suggested = suggestedDefault(S?.history);
+  const suggestHere = suggested && (view.kind === "home" || (view.kind === "new" && view.project === suggested)) ? S?.history.projects.find((p) => p.id === suggested) : undefined;
+
   // Where you were last talking (a conversation, or a new one): where "Attach to message" on a page takes you back to.
   const talking = useRef<View>({ kind: "new" });
   if (view.kind === "conversation" || view.kind === "new" || view.kind === "all") talking.current = view;
@@ -354,13 +376,14 @@ export function App({ store }: { store: FeedStore }) {
                   {/* The foot of the pane floats over the thread, which scrolls underneath it (Dock.tsx). */}
                   <Dock>
                     {/* The message box belongs to conversations: the pages (Projects, a project, Jira, the wiki) don't have one. */}
+                    {suggestHere && !page && <DefaultProjectHint key={suggestHere.id} project={suggestHere} onSet={(id) => void setDefaultProject(id)} />}
                     {S && !page && <ZoneBoundary name="What's waiting"><Waiting S={S} onOpenInbox={openInbox} here={context?.live ?? context?.replyTo} /></ZoneBoundary>}
                     {/* What the page has to say back (nothing to rate, a file it couldn't find, "queued"). All runs shows the ones it records in the feed itself. */}
                     <StatusLine skipFed={inAll} />
                     {view.kind === "conversation" && thread && !page && <GoalBar goal={S?.goals?.find((g) => g.thread === thread)} paused={!!S?.paused} refresh={refresh} />}
                     <ZoneBoundary name="The message box">
                       <Composer ref={composer} S={S} store={store} refresh={refresh} patch={patch} context={context}
-                        onSent={onSent} onFolders={setAttached} draftKey={draftKey} hidden={!!page || missing} />
+                        onSent={onSent} onFolders={setAttached} draftKey={draftKey} hidden={!!page || missing} projectPick={projectPick} />
                     </ZoneBoundary>
                   </Dock>
                 </main>

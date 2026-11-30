@@ -5,6 +5,7 @@
 .proj-head h2 { margin: 0 0 2px; font: 600 24px/1.25 var(--serif); }
 .proj-head .meta { font-size: 13px; color: var(--muted); max-width: 64ch; }
 .proj-actions { margin-left: auto; display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; flex: none; }
+.proj-actions > .proj-default { margin-right: 6px; }
 .proj-folder { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; padding: 9px 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); font-size: 13px; color: var(--muted); overflow-wrap: anywhere; }
 .proj-folder code { color: var(--text); }
 .proj-about { padding: 12px 14px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); }

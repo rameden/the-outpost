@@ -355,7 +355,7 @@ export const History = memo(function History({ S, store, view, setView, patch, o
           {query && <button type="button" className="hist-icon" aria-label="Clear the search" title="Clear the search (Esc)" onClick={() => setQuery("")}><Icon name="x" /></button>}
         </div>
         <div className="hist-top">
-          <button type="button" className={cx("hist-nav-item", "hist-new", view.kind === "new" && !view.project && "selected")} onClick={() => setView({ kind: "new" })}>
+          <button type="button" className={cx("hist-nav-item", "hist-new", view.kind === "new" && (!view.project || view.project === S?.history.defaultProject) && "selected")} onClick={() => setView({ kind: "new", project: S?.history.defaultProject })}>
             <Icon name="plus" />New conversation
           </button>
         </div>

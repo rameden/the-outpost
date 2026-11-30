@@ -3,7 +3,7 @@
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { Profiler } from "react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { cardsFor, cardsFrom, latestLiveRun, homeProject, parseView, type View } from "../feed/conversation.ts";
+import { cardsFor, cardsFrom, latestLiveRun, suggestedDefault, parseView, type View } from "../feed/conversation.ts";
 import { createFeedStore } from "../feed/store.ts";
 import type { CampEvent, CampState, History as HistoryData } from "../types/camp.ts";
 import { History, HistoryRail } from "./History.tsx";
@@ -393,11 +393,14 @@ test("the page remembers which conversation you were in", () => {
   expect(parseView(JSON.stringify({ kind: "projects" }))).toEqual({ kind: "projects" });
   expect(parseView(JSON.stringify({ kind: "new" }))).toEqual({ kind: "new" });
   expect(parseView(JSON.stringify({ kind: "home" }))).toEqual({ kind: "home" });
-  // A message sent from Today starts in the project you last worked in.
-  expect(homeProject({ conversations: [{ project: "p1" }, { project: "general" }] })).toBe("p1");
-  expect(homeProject({ conversations: [{ project: "general" }, { project: "p1" }] })).toBeUndefined();
-  expect(homeProject({ conversations: [] })).toBeUndefined();
-  expect(homeProject(undefined)).toBeUndefined();
+  // A project is suggested as the default once most conversations (five or more) are in it, and only while there's none.
+  const many = (p: string, n: number) => Array.from({ length: n }, () => ({ project: p }));
+  expect(suggestedDefault({ conversations: [...many("p1", 5), ...many("general", 3), ...many("p2", 2)] })).toBe("p1");
+  expect(suggestedDefault({ conversations: many("p1", 4) })).toBeUndefined(); // not a lot yet
+  expect(suggestedDefault({ conversations: [...many("p1", 5), ...many("general", 6)] })).toBeUndefined(); // not most of them
+  expect(suggestedDefault({ conversations: many("general", 9) })).toBeUndefined(); // General is never suggested
+  expect(suggestedDefault({ conversations: many("p1", 8), defaultProject: "p2" })).toBeUndefined(); // there's a default already
+  expect(suggestedDefault(undefined)).toBeUndefined();
   expect(parseView(null)).toEqual({ kind: "home" }); // the camp opens on today's page
   expect(parseView("not json")).toEqual({ kind: "home" });
 });
