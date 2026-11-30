@@ -3,7 +3,7 @@
 import type http from "node:http";
 
 export const MAX_BODY = 1_000_000;
-export const MAX_UPLOAD_BODY = 36_000_000; // one file per request: ~25 MB once base64-encoded
+export const MAX_UPLOAD_BODY = 141_000_000; // one file per request: 100 MB once base64-encoded, and the JSON round it
 
 export function send(res: http.ServerResponse, status: number, body: unknown, type = "application/json") {
   res.writeHead(status, {
@@ -29,7 +29,7 @@ export const fixableOr = (otherwise: number) => (e: unknown) => ((e as { fixable
 export async function readJson(req: http.IncomingMessage, limit = MAX_BODY): Promise<any> {
   let size = 0;
   const chunks: Buffer[] = [];
-  const tooLarge = () => refuse(413, limit === MAX_BODY ? "Request too large" : "File too large (25 MB max)");
+  const tooLarge = () => refuse(413, limit === MAX_BODY ? "Request too large" : "File too large (100 MB max)");
   for await (const chunk of req) {
     size += chunk.length;
     // Past the limit the rest is read and thrown away, so the sender gets the answer saying why:

@@ -4,7 +4,7 @@
 import { api } from "./api.service.ts";
 import type { Uploaded, UploadedZip } from "../types/camp.ts";
 
-export const MAX_FILE = 25 * 1024 * 1024;
+export const MAX_FILE = 100 * 1024 * 1024;
 
 export function toBase64(file: File) {
   return new Promise<string>((resolve, reject) => {
@@ -16,14 +16,14 @@ export function toBase64(file: File) {
 }
 
 export async function uploadFile(file: File, batch?: string, relPath?: string): Promise<Uploaded> {
-  if (file.size > MAX_FILE) throw new Error(`${file.name} is over 25 MB`);
+  if (file.size > MAX_FILE) throw new Error(`${file.name} is over 100 MB`);
   return api<Uploaded>("/api/upload", { name: file.name, data: await toBase64(file), batch, relPath });
 }
 
 // A folder sent as a .zip: the camp unpacks it into the batch and it's attached as that folder.
 export const isZip = (file: File) => /\.zip$/i.test(file.name);
 export async function uploadZip(file: File, batch?: string): Promise<UploadedZip> {
-  if (file.size > MAX_FILE) throw new Error(`${file.name} is over 25 MB`);
+  if (file.size > MAX_FILE) throw new Error(`${file.name} is over 100 MB`);
   return api<UploadedZip>("/api/upload/zip", { name: file.name, data: await toBase64(file), batch });
 }
 

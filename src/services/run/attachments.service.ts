@@ -65,7 +65,7 @@ export function saveUpload(u: { name: string; data: string; batch?: string; relP
 // macOS's __MACOSX copies too, which can double it.
 export const MAX_ZIP_FILES = 5000;
 const ZIP_LIMITS: ArchiveLimits = {
-  archive: 25 * 1024 * 1024, entries: 20_000, file: 25 * 1024 * 1024, total: 200 * 1024 * 1024,
+  archive: 100 * 1024 * 1024, entries: 20_000, file: 100 * 1024 * 1024, total: 400 * 1024 * 1024,
   what: "a folder", notOne: "That isn't a .zip file.",
 };
 const SKIP_IN_ZIP = /(^|\/)(node_modules|\.git)(\/|$)/;
