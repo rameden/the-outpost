@@ -42,6 +42,7 @@ test("a session starts in the project's folder, runs what's typed, and reattache
 
   const first = listener();
   assert.ok(term.streamTerminal(t.id, first.res, () => {}));
+  assert.match(first.raw(), /^event: size\ndata: \{"cols":90,"rows":20\}\n/, "first, the size what follows was written for");
   assert.ok(term.writeTerminal(t.id, "echo camp-$((40+2)); pwd; stty size\r"));
   const out = await first.until(/camp-42[\s\S]*20 90/);
   assert.match(out, /camp-42/);
@@ -56,6 +57,7 @@ test("a session starts in the project's folder, runs what's typed, and reattache
   const second = listener();
   term.streamTerminal(t.id, second.res, () => {});
   assert.match(second.data(), /camp-42/);
+  assert.ok(second.raw().indexOf('event: size\ndata: {"cols":120,"rows":30}') < second.raw().indexOf("event: data"), "its size now, before what it missed");
 
   term.writeTerminal(t.id, "exit\r");
   for (let i = 0; i < 100 && !/event: exit/.test(first.raw()); i++) await new Promise((r) => setTimeout(r, 50));

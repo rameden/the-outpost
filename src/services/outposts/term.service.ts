@@ -27,7 +27,7 @@ type Pty = {
 };
 // clients: the pages watching it, each with what to tidy up when it stops watching.
 // screen: the same output drawn off-page, so the camp can say what the shell last printed.
-type Session = { id: string; title: string; action?: string; locked?: boolean; cwd: string; pty: Pty; screen: Screen | null; buffer: string; clients: Map<ServerResponse, () => void>; exited: number | null; opened: number };
+type Session = { id: string; title: string; cols: number; rows: number; action?: string; locked?: boolean; cwd: string; pty: Pty; screen: Screen | null; buffer: string; clients: Map<ServerResponse, () => void>; exited: number | null; opened: number };
 
 const MAX_SESSIONS = 8;
 const FIRST_PROMPT_SETTLE = 150, FIRST_PROMPT_WAIT = 1500; // ms: after a new shell's first output, and at most
@@ -133,7 +133,7 @@ export function openTerminal(o: { project?: string; cols?: unknown; rows?: unkno
   const env: NodeJS.ProcessEnv = { ...process.env, ...account.set, TERM: "xterm-256color", COLORTERM: "truecolor", MAE_TERMINAL: "1" };
   for (const name of account.unset ?? []) delete env[name];
   const pty = loadPty().spawn(shell.file, shell.args, { name: "xterm-256color", cols, rows, cwd, env });
-  const s: Session = { id: randomBytes(6).toString("hex"), title: o.title?.trim().slice(0, 40) || (cwd === homedir() ? "~" : basename(cwd)), ...(o.action ? { action: o.action.slice(0, 40) } : {}), ...(o.locked ? { locked: true } : {}), cwd, pty, screen: makeScreen(cols, rows), buffer: "", clients: new Map(), exited: null, opened: Date.now() };
+  const s: Session = { id: randomBytes(6).toString("hex"), cols, rows, title: o.title?.trim().slice(0, 40) || (cwd === homedir() ? "~" : basename(cwd)), ...(o.action ? { action: o.action.slice(0, 40) } : {}), ...(o.locked ? { locked: true } : {}), cwd, pty, screen: makeScreen(cols, rows), buffer: "", clients: new Map(), exited: null, opened: Date.now() };
   sessions.set(s.id, s);
   if (account.notice) {
     const line = `\x1b[33m${account.notice.replace(/[\r\n]+/g, " ")}\x1b[0m\r\n`;
@@ -169,6 +169,9 @@ export function streamTerminal(id: string, res: ServerResponse, onClose: (fn: ()
   const s = sessions.get(id);
   if (!s) return false;
   res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-store", connection: "keep-alive", "x-content-type-options": "nosniff" });
+  // What it missed was written for a terminal this size: the page draws it at that size first, and
+  // only then fits the terminal to its pane, so lines written for a wide pane aren't broken in a narrow one.
+  sse(res, "size", { cols: s.cols, rows: s.rows });
   if (s.buffer) sse(res, "data", s.buffer);
   if (s.exited !== null) { sse(res, "exit", { code: s.exited }); res.end(); return true; }
   const ping = setInterval(() => res.write(": ping\n\n"), 20_000);
@@ -201,6 +204,7 @@ export function resizeTerminal(id: string, cols: unknown, rows: unknown): boolea
   const c = clamp(cols, 20, 400, 100), r = clamp(rows, 5, 200, 24);
   try { s.pty.resize(c, r); } catch { /* it just exited */ }
   s.screen?.resize(c, r);
+  s.cols = c; s.rows = r;
   return true;
 }
 

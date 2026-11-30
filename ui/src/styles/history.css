@@ -1,5 +1,8 @@
 /* ---------- History (the left side) ---------- */
-.history { background: var(--surface); display: flex; flex-direction: column; min-height: 0; padding: 12px 8px 10px; gap: 6px; }
+/* In a short zone (under the conversation, say) the whole panel scrolls, so the list of pages can always be reached;
+   the conversations keep at least a few lines of their own. */
+.history { background: var(--surface); display: flex; flex-direction: column; min-height: 0; overflow-y: auto; padding: 12px 8px 10px; gap: 6px; }
+.history > .hist-nav { flex: none; }
 .hist-nav { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1px; } /* one column that can shrink below the search box's own width, so a skinny drawer never pushes it past its edge */
 .hist-nav-item { display: flex; align-items: center; gap: 10px; width: 100%; padding: 6px 10px; border: 0; border-radius: 8px; background: none; color: var(--text); font-size: 14px; text-align: left; }
 .hist-nav-item > .icon { color: var(--muted); }
@@ -20,7 +23,7 @@
 .hist-search-row > .hist-icon { width: 24px; height: 24px; }
 .hist-search-row > .hist-icon > .icon { width: 13px; height: 13px; }
 .hist-search-top { min-height: 32px; margin-bottom: 6px; } /* the clear button coming and going doesn't move the menu */
-.hist-projects { flex: 1; min-height: 0; overflow-x: hidden; overflow-y: auto; display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: 12px; padding-top: 8px; border-top: 1px solid var(--border); margin-top: 4px; }
+.hist-projects { flex: 1 0 112px; min-height: 0; overflow-x: hidden; overflow-y: auto; display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: 12px; padding-top: 8px; border-top: 1px solid var(--border); margin-top: 4px; }
 .hist-project { min-width: 0; }
 .hist-project-head { display: flex; align-items: center; gap: 2px; padding: 0 2px 0 4px; }
 .hist-nav-row { display: flex; align-items: center; border-radius: 8px; padding-right: 2px; }

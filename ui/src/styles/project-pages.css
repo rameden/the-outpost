@@ -1,10 +1,12 @@
 /* ---------- Project pages ---------- */
 .proj-page { display: flex; flex-direction: column; gap: 18px; }
 .proj-page > * { width: 100%; max-width: 860px; margin-inline: auto; }
-.proj-head { display: flex; align-items: flex-start; gap: 16px; }
+/* The title gives way first; where there still isn't room beside it (a narrow zone), the buttons go on the next line. */
+.proj-head { display: flex; align-items: flex-start; flex-wrap: wrap; gap: 10px 16px; }
+.proj-head > :first-child:not(.proj-actions) { flex: 1 1 240px; min-width: 0; }
 .proj-head h2 { margin: 0 0 2px; font: 600 24px/1.25 var(--display); }
 .proj-head .meta { font-size: 13px; color: var(--muted); max-width: 64ch; }
-.proj-actions { margin-left: auto; display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; flex: none; }
+.proj-actions { margin-left: auto; display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; flex: 0 1 auto; max-width: 100%; }
 .proj-actions > .proj-default { margin-right: 6px; }
 .proj-folder { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; padding: 9px 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); font-size: 13px; color: var(--muted); overflow-wrap: anywhere; }
 .proj-folder code { color: var(--text); }

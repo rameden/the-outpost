@@ -42,11 +42,24 @@ function themeNow(): ITheme {
   };
 }
 
+type Fit = { cols: number; rows: number };
+// The size a shell starts at when nothing says how big its terminal will be.
+const USUAL: Fit = { cols: 100, rows: 24 };
+// About how many columns and rows fit in a terminal pane of this size, before there's a terminal in
+// it to measure: its head and padding taken off, and a cell of the 13px face. A little under, never
+// over: a shell told it has more columns than are drawn breaks its lines in the wrong places.
+export function roughFit(width: number, height: number): Fit {
+  if (!(width > 0 && height > 0)) return USUAL;
+  return { cols: Math.max(20, Math.floor((width - 28) / 8)), rows: Math.max(5, Math.floor((height - 72) / 16)) };
+}
+
 // One session on screen.
-function TerminalView({ id, onExit }: { id: string; onExit: (code: number) => void }) {
+function TerminalView({ id, onExit, onFit }: { id: string; onExit: (code: number) => void; onFit: (fit: Fit) => void }) {
   const box = useRef<HTMLDivElement>(null);
   const exited = useRef(onExit);
   exited.current = onExit;
+  const fitted = useRef(onFit);
+  fitted.current = onFit;
 
   useEffect(() => {
     const el = box.current;
@@ -75,11 +88,18 @@ function TerminalView({ id, onExit }: { id: string; onExit: (code: number) => vo
     };
     const typed = term.onData((d) => { pending += d; void flush(); });
 
+    // What the session printed before now was laid out for the size its terminal was then (wider,
+    // if it has been moved to a narrow zone since). So it's drawn at that size first, and the
+    // terminal is fitted to its pane after: xterm then wraps the old lines as a terminal would, and
+    // the shell is told its new size once, with nothing half-drawn at the wrong width.
+    let caughtUp = false;
     let last = "";
     const resize = () => {
+      if (!caughtUp) return;
       if (!el.clientWidth || !el.clientHeight) return; // hidden
       try { fit.fit(); } catch { return; }
       const size = `${term.cols}x${term.rows}`;
+      fitted.current({ cols: term.cols, rows: term.rows });
       if (size === last) return;
       last = size;
       void api("/api/term/resize", { id, cols: term.cols, rows: term.rows }).catch(() => {});
@@ -102,7 +122,17 @@ function TerminalView({ id, onExit }: { id: string; onExit: (code: number) => vo
       resize();
     }).catch(() => {});
 
+    const catchUp = () => { if (gone || caughtUp) return; caughtUp = true; last = ""; resize(); };
+    // (If the camp never says what size the session is, the terminal is fitted anyway.)
+    const waited = setTimeout(catchUp, 1500);
     const stream = new EventSource(termStreamUrl(id));
+    stream.addEventListener("size", (m) => {
+      const { cols, rows } = JSON.parse((m as MessageEvent).data) as Fit;
+      caughtUp = false;
+      try { if (cols > 0 && rows > 0) term.resize(cols, rows); } catch { /* fitted below, all the same */ }
+      // The missed output comes right behind this; once xterm has drawn it, fit.
+      setTimeout(() => term.write("", catchUp), 30);
+    });
     // The camp sends everything the session has printed so far each time the stream connects.
     // The first time that fills the screen; after a dropped connection it would write it all a
     // second time under what's there, so the screen is cleared for it first.
@@ -125,7 +155,7 @@ function TerminalView({ id, onExit }: { id: string; onExit: (code: number) => vo
 
     if (youActed()) term.focus(); // (not when it's only come back open with the page)
     return () => {
-      gone = true; clearTimeout(settle); stream.close(); typed.dispose(); watching?.disconnect(); themed.disconnect(); scheme?.removeEventListener("change", onScheme);
+      gone = true; clearTimeout(settle); clearTimeout(waited); stream.close(); typed.dispose(); watching?.disconnect(); themed.disconnect(); scheme?.removeEventListener("change", onScheme);
       term.dispose();
     };
   }, [id]);
@@ -186,10 +216,17 @@ export const TerminalPanel = memo(function TerminalPanel({ project, onHide, read
   const [error, setError] = useState("");
   const choose = useCallback((id: string | null) => { setActive(id); if (id) storeSet("camp-term-tab", id); }, []);
 
+  // A new shell starts at the size of the pane it's drawn in, wherever on the page that is: the
+  // size the terminal on show was last fitted to, or a measure of the empty pane. A shell started
+  // wider than its pane (a terminal in a narrow zone at the side) breaks its first lines.
+  const lastFit = useRef<Fit | null>(null);
+  const noteFit = useCallback((fit: Fit) => { lastFit.current = fit; }, []);
+  const sizeNow = useCallback((): Fit => lastFit.current ?? roughFit(pane.current?.clientWidth ?? 0, pane.current?.clientHeight ?? 0), []);
+
   const open = useCallback(async () => {
     setError("");
     try {
-      const t = await api<TerminalInfo>("/api/term/open", { project, cols: 100, rows: 24 });
+      const t = await api<TerminalInfo>("/api/term/open", { project, ...sizeNow() });
       setTabs((list) => [...(list ?? []), t]);
       choose(t.id);
     } catch (e) { setError(errorText(e)); }
@@ -247,7 +284,7 @@ export const TerminalPanel = memo(function TerminalPanel({ project, onHide, read
       else {
         // A terminal a chip opens for itself (a dev server, say) starts locked: the other chips don't type into it.
         const made = a.where === "new" ? { folder: a.folder, sub: a.sub, title: a.label, action: a.label, locked: true } : {};
-        const t = await api<TerminalInfo>("/api/term/open", { project, cols: 100, rows: 24, ...made, type: actionInput(a) });
+        const t = await api<TerminalInfo>("/api/term/open", { project, ...sizeNow(), ...made, type: actionInput(a) });
         setTabs((list) => [...(list ?? []), t]);
         choose(t.id);
       }
@@ -300,7 +337,7 @@ export const TerminalPanel = memo(function TerminalPanel({ project, onHide, read
         </LockedWarning>
       )}
       {shown
-        ? <TerminalView key={shown.id} id={shown.id} onExit={(code) => setTabs((list) => (list ?? []).map((t) => (t.id === shown.id ? { ...t, exited: code } : t)))} />
+        ? <TerminalView key={shown.id} id={shown.id} onFit={noteFit} onExit={(code) => setTabs((list) => (list ?? []).map((t) => (t.id === shown.id ? { ...t, exited: code } : t)))} />
         : tabs && !error && <div className="term-empty">No terminal open. <button type="button" className="linkish" onClick={open}>Open one</button></div>}
     </section>
   );

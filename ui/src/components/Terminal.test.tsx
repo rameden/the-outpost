@@ -4,15 +4,16 @@
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
-const made: { opened: boolean; written: string[]; resets: number; onData?: (d: string) => void }[] = [];
+const made: { opened: boolean; written: string[]; sizes: string[]; resets: number; onData?: (d: string) => void }[] = [];
 vi.mock("@xterm/xterm", () => ({
   Terminal: class {
     cols = 80; rows = 24; options: Record<string, unknown> = {};
-    me = { opened: false, written: [] as string[], resets: 0, onData: undefined as ((d: string) => void) | undefined };
+    me = { opened: false, written: [] as string[], sizes: [] as string[], resets: 0, onData: undefined as ((d: string) => void) | undefined };
     constructor() { made.push(this.me); }
     loadAddon() {} focus() {} dispose() {}
     open() { this.me.opened = true; }
-    write(d: string) { this.me.written.push(d); }
+    write(d: string, then?: () => void) { if (d) this.me.written.push(d); then?.(); }
+    resize(cols: number, rows: number) { this.cols = cols; this.rows = rows; this.me.sizes.push(`${cols}x${rows}`); }
     reset() { this.me.resets++; this.me.written.length = 0; }
     onData(fn: (d: string) => void) { this.me.onData = fn; return { dispose() {} }; }
   },
@@ -20,7 +21,7 @@ vi.mock("@xterm/xterm", () => ({
 vi.mock("@xterm/addon-fit", () => ({ FitAddon: class { fit() {} } }));
 vi.mock("@xterm/xterm/css/xterm.css", () => ({}));
 
-const { TerminalPanel, TerminalRail, actionInput, actionTitle } = await import("./Terminal.tsx");
+const { TerminalPanel, TerminalRail, actionInput, actionTitle, roughFit } = await import("./Terminal.tsx");
 
 let sessions: { id: string; title: string; cwd: string; exited: number | null; last?: string; action?: string; locked?: boolean }[] = [];
 const posts: { path: string; body: any }[] = [];
@@ -267,4 +268,30 @@ test("when the stream reconnects, the screen is cleared before the camp sends th
   expect(made[0].resets).toBe(1);
   stream.data({ data: JSON.stringify("$ npm test\r\nok\r\n") });
   expect(made[0].written).toEqual(["$ npm test\r\nok\r\n"]); // once, not under a copy of itself
+});
+
+test("a shell starts at the size of the pane it's in, and what it printed before is drawn at the size it was printed for", async () => {
+  // A pane with nothing in it to measure yet: about what fits, never more. (Nothing to go on: the usual size.)
+  expect(roughFit(480, 600)).toEqual({ cols: 56, rows: 33 });
+  expect(roughFit(1400, 280)).toEqual({ cols: 171, rows: 13 });
+  expect(roughFit(0, 0)).toEqual({ cols: 100, rows: 24 });
+  expect(roughFit(60, 60)).toEqual({ cols: 20, rows: 5 });
+
+  // In a narrow zone at the side, the session isn't started 100 columns wide.
+  const width = vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(480);
+  const height = vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(600);
+  try {
+    render(<TerminalPanel project="p1" onHide={() => {}} />);
+    await vi.waitFor(() => expect(tabs()).toEqual(["1: mi-web-app *"]));
+    expect(posts[0]).toEqual({ path: "/api/term/open", body: { project: "p1", cols: 56, rows: 33 } });
+
+    // The camp says what size the session's output was written for: the terminal takes that size
+    // for it, and the shell isn't told a size until it has all been drawn.
+    await vi.waitFor(() => expect(streams[0]?.listeners.size).toBeTruthy());
+    expect(posts.some((p) => p.path === "/api/term/resize")).toBe(false);
+    streams[0].listeners.size({ data: JSON.stringify({ cols: 140, rows: 20 }) });
+    expect(made[0].sizes).toEqual(["140x20"]);
+    streams[0].listeners.data({ data: JSON.stringify("a long line\r\n") });
+    await vi.waitFor(() => expect(posts.find((p) => p.path === "/api/term/resize")?.body).toEqual({ id: "t1", cols: 140, rows: 20 })); // (the stand-in fit changes nothing)
+  } finally { width.mockRestore(); height.mockRestore(); }
 });
