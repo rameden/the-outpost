@@ -5,9 +5,9 @@
 import { test, after, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
-import type { AddressInfo } from "node:net";
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { enterSandbox, WINDOWS } from "../../../tests/helpers/sandbox.ts";
+import { listenLocally } from "../../../tests/helpers/stand-in.ts";
 
 enterSandbox("jira");
 process.env.OUTPOST_SECRETS = "file"; // the secret store's file, in this test's folder: never your real keychain
@@ -45,8 +45,7 @@ const jira = http.createServer((req, res) => {
     json(404, {});
   });
 });
-await new Promise<void>((ok) => jira.listen(0, "127.0.0.1", ok));
-const SITE = `http://127.0.0.1:${(jira.address() as AddressInfo).port}`;
+const SITE = await listenLocally(jira);
 const FILTER = "assignee = currentUser() AND statusCategory != Done ORDER BY updated DESC"; // where the camp starts: assigned to me, not done
 
 const j = await import("./jira.service.ts");

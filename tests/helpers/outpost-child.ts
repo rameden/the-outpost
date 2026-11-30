@@ -7,18 +7,20 @@ const mode = process.argv[2] ?? "once";
 const { settleHandOvers } = await import("../../src/services/outposts/handover.service.ts");
 const { history } = await import("../../src/services/projects/conversations.service.ts");
 
+// Says what arrived, then exits once that has been written out. On Windows a write to a pipe is
+// asynchronous, so process.exit straight after console.log can end the process with the line unsent.
 const report = (arrived: string[]) => {
   const h = history();
-  console.log(JSON.stringify({ arrived, conversations: h.conversations.map((c) => ({ id: c.id, title: c.title, project: c.project, expeditions: c.expeditions })) }));
+  const line = JSON.stringify({ arrived, conversations: h.conversations.map((c) => ({ id: c.id, title: c.title, project: c.project, expeditions: c.expeditions })) });
+  process.stdout.write(line + "\n", () => process.exit(0));
 };
 
-if (mode === "once") {
-  report(settleHandOvers().arrived);
-  process.exit(0);
+if (mode === "once") report(settleHandOvers().arrived);
+else {
+  console.log("ready");
+  const until = Date.now() + 10_000;
+  const look = setInterval(() => {
+    const got = settleHandOvers().arrived;
+    if (got.length || Date.now() > until) { clearInterval(look); report(got); }
+  }, 100);
 }
-console.log("ready");
-const until = Date.now() + 10_000;
-const look = setInterval(() => {
-  const got = settleHandOvers().arrived;
-  if (got.length || Date.now() > until) { clearInterval(look); report(got); process.exit(0); }
-}, 100);

@@ -5,11 +5,11 @@
 import { test, after, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
-import type { AddressInfo } from "node:net";
 import { execFileSync } from "node:child_process";
 import { mkdirSync, readFileSync, writeFileSync, existsSync } from "node:fs";
 import { enterSandbox } from "../helpers/sandbox.ts";
 import { startFakeApi, type Reply } from "../helpers/fake-api.ts";
+import { listenLocally } from "../helpers/stand-in.ts";
 
 enterSandbox("auto");
 let script: (body: any) => Reply | Promise<Reply> = () => ({ text: "ok" });
@@ -26,8 +26,7 @@ const cut = http.createServer((req, res) => {
     res.end(); // no finish_reason, no [DONE]
   });
 });
-await new Promise<void>((ok) => cut.listen(0, "127.0.0.1", ok));
-process.env.PROVIDER_BASE_URL_GROQ = `http://127.0.0.1:${(cut.address() as AddressInfo).port}`;
+process.env.PROVIDER_BASE_URL_GROQ = await listenLocally(cut);
 delete process.env.GROQ_API_KEY; // connected only for the test that needs it, so the other tests' routes are Claude's alone
 
 const { runDirect } = await import("../../src/services/run/quartermaster.service.ts");

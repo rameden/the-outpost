@@ -5,12 +5,12 @@
 import { test, after, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
-import type { AddressInfo } from "node:net";
 import { execFileSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { enterSandbox, NEEDS_SH } from "../helpers/sandbox.ts";
+import { listenLocally } from "../helpers/stand-in.ts";
 
 enterSandbox("workflow");
 
@@ -78,8 +78,7 @@ const jira = http.createServer((req, res) => {
     json(404, { errorMessages: ["Issue does not exist."] });
   });
 });
-await new Promise<void>((ok) => jira.listen(0, "127.0.0.1", ok));
-const SITE = `http://127.0.0.1:${(jira.address() as AddressInfo).port}`;
+const SITE = await listenLocally(jira);
 process.env.JIRA_ALLOW_ANY_HOST = "1";
 
 const j = await import("../../src/services/integrations/jira.service.ts");

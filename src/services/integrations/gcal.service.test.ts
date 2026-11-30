@@ -6,9 +6,9 @@ import { test, after, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
 import { createHash } from "node:crypto";
-import type { AddressInfo } from "node:net";
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { enterSandbox, WINDOWS } from "../../../tests/helpers/sandbox.ts";
+import { listenLocally } from "../../../tests/helpers/stand-in.ts";
 
 enterSandbox("gcal");
 const CLIENT = "123-abc.apps.googleusercontent.com", SECRET = "fake-client-secret";
@@ -55,8 +55,7 @@ const google = http.createServer((req, res) => {
     json(404, { error: { message: "Not Found" } });
   });
 });
-await new Promise<void>((ok) => google.listen(0, "127.0.0.1", ok));
-process.env.GCAL_TEST_BASE = `http://127.0.0.1:${(google.address() as AddressInfo).port}`;
+process.env.GCAL_TEST_BASE = await listenLocally(google);
 
 const g = await import("./gcal.service.ts");
 const { campPath, rl } = await import("../../tools/tools.tool.ts");
