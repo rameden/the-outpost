@@ -8,6 +8,10 @@
 // day back through it, with Orbit's own reel and timeline (orbit/replay.ts, orbit/Timeline.tsx),
 // into a feed of its own; nothing in a replay can be opened, because none of it is happening now.
 //
+// An ask with no plan (the Quartermaster sent one of the crew, or answered itself) is a step on its
+// conversation's trail instead: the asks of one conversation are one trail, an ask a step, so a day
+// of small asks draws a trail or two, not a plan each (Ground.tsx: trailsOf).
+//
 // A quest the Quartermaster sent without saying which step it's for belongs to no waypoint: those
 // are listed under the map ("off the trail") rather than guessed onto a step.
 //
@@ -45,7 +49,7 @@ import { useLingering } from "../hooks/useLingering.ts";
 import { glideFrom } from "./glide.ts";
 import { useMiddle } from "./hooks/useMiddle.ts";
 import { useSettle } from "./hooks/useSettle.ts";
-import { Loose, QUEST_SAYS, questState, statesOf, stepSays, tally, TrailGround, plansOf, type CrewId, type Open, type Trailhead } from "./Ground.tsx";
+import { Loose, QUEST_SAYS, questState, runsOf, statesOf, stepSays, tally, TrailGround, trailsOf, type CrewId, type Open, type Trailhead } from "./Ground.tsx";
 import { DISC, MOON, moonsOf, ringsOf } from "./rings.ts";
 
 import { w } from "../utils/words.ts";
@@ -69,7 +73,7 @@ function Moon({ q, at, ended, expId, crewId, onOpen }: { q: PlanQuest; at: { dx:
   if (!onOpen) return <span className={cls} style={style} data-who={id} title={`${q.who}: ${QUEST_SAYS[state]}`}>{inner}<span className="sr-only">{q.who}, {QUEST_SAYS[state]}</span></span>;
   return (
     <button type="button" className={cls} style={style} data-who={id} title={`${q.who}: ${QUEST_SAYS[state]}. Go to this ${w("quest")}`} aria-label={`${q.who}, ${QUEST_SAYS[state]}: go to this ${w("quest")}`}
-      onClick={() => onOpen(expId, q.node)}>{inner}</button>
+      onClick={() => onOpen(q.exp ?? expId, q.node)}>{inner}</button>
   );
 }
 
@@ -177,7 +181,7 @@ function TrailRings({ plans, going, crewId, openIn, onOnly, zoom, sky }: {
                               <li key={w.n} className={cx("trail-way", state)} data-n={w.n} data-slot={w.slot} data-state={state} tabIndex={0} style={{ left: w.x, top: w.y, "--slot": w.slot } as CSSProperties}
                                 title={`${w.n}. ${step.text}`} aria-label={stepSays(w.n, state, step.text, w.after)} {...over(ring.expId, w.n)}>
                                 <b>{w.n}</b>{state !== "todo" && <i aria-hidden="true">{STEP_MARK[state]}</i>}
-                                {step.quests.map((q, i) => <Moon key={q.node} q={q} at={moons[i]} ended={p.plan.ended} expId={ring.expId} crewId={crewId} onOpen={openIn(p)} />)}
+                                {step.quests.map((q, i) => <Moon key={q.node} q={q} at={moons[i]} ended={step.ended ?? p.plan.ended} expId={ring.expId} crewId={crewId} onOpen={openIn(p)} />)}
                               </li>
                             );
                           })}
@@ -239,19 +243,21 @@ export function Trail({ S, store, onClose, onOpenQuest, pick }: {
       try {
         const earlier = createFeedStore();
         for (const e of reelOf((await api<{ events: CampEvent[] }>("/api/feed/day")).events).events) earlier.apply(e);
-        if (!gone) setDay(plansOf(earlier.getState().items));
+        if (!gone) setDay(runsOf(earlier.getState().items));
       } catch { /* the map shows what the page has */ }
     })();
     return () => { gone = true; };
   }, []);
-  // A conversation you removed takes its plans off the map with it, live and in a replay.
+  // A conversation you removed takes its plans off the map with it, live and in a replay. The runs
+  // are joined into trails (Ground.tsx: trailsOf) once the day's and the page's are together, so a
+  // conversation that began before the page's feed goes back is still one trail.
   const removedList = S?.history?.removed;
   const [plans, old] = useMemo(() => {
     const removed = new Set(removedList ?? []);
     const kept = (ps: Trailhead[]) => (removed.size ? ps.filter((p) => !p.thread || !removed.has(p.thread)) : ps);
-    const here = kept(plansOf(items)), have = new Set(here.map((p) => p.expId));
+    const here = kept(runsOf(items)), have = new Set(here.map((p) => p.expId));
     const before = replay ? [] : kept(day).filter((p) => !have.has(p.expId));
-    return [before.length ? [...before, ...here] : here, new Set(before.map((p) => p.expId))] as const;
+    return [trailsOf(before.length ? [...before, ...here] : here), new Set(before.map((p) => p.expId))] as const;
   }, [items, day, replay, removedList]);
   const shown = plans.find((p) => p.expId === picked) ?? plans.at(-1);
   // On the whole map, a plan that goes (the day wound back, in a replay) is drawn while it fades.
@@ -294,7 +300,7 @@ export function Trail({ S, store, onClose, onOpenQuest, pick }: {
   // A quest opens on the page underneath, so only where the page has it: not in a replay, and not
   // in a plan from earlier in the day than the page's feed goes back.
   const opens = useMemo<Open | undefined>(() => (live && onOpenQuest ? (expId, node) => onOpenQuest({ expId, node }) : undefined), [live, onOpenQuest]);
-  const openIn = (p: Trailhead) => (old.has(p.expId) ? undefined : opens);
+  const openIn = (p: Trailhead) => ((p.runs ?? [p.expId]).some((id) => old.has(id)) ? undefined : opens);
 
   // The whole map is drawn as big as it can be with all of it in sight; failing that, with its width
   // in sight (it scrolls down); failing that, as small as it goes. It's fitted again whenever a plan
@@ -389,7 +395,7 @@ export function Trail({ S, store, onClose, onOpenQuest, pick }: {
       {whole && drawn.length ? (
         <>
           <div className="trail-ask">
-            <b>{plans.length === 0 ? "No plan at this point in the day" : plans.length === 1 ? "The one plan so far" : draw === "rings" ? `All ${plans.length} plans, a ring each: the first asked innermost` : `All ${plans.length} plans, newest first`}</b>
+            <b>{plans.length === 0 ? "Nothing asked at this point in the day" : plans.length === 1 ? "The one trail so far" : draw === "rings" ? `All ${plans.length} trails, a ring each: the first asked innermost` : `All ${plans.length} trails, newest first`}</b>
             <span className="trail-count" role="status">{tally(plans.flatMap((p) => statesOf(p.plan)), " steps")}</span>
           </div>
           {draw === "rings" ? <TrailRings plans={drawn} going={going} crewId={crewId} openIn={openIn} onOnly={only} zoom={zoom} sky={sky} /> : (
@@ -425,8 +431,8 @@ export function Trail({ S, store, onClose, onOpenQuest, pick }: {
       ) : (
         <div className="trail-empty">
           <Icon name="trail" />
-          <b>{replay ? "No plan yet at this point in the day" : "No plan yet"}</b>
-          <p>{replay ? "Plans appear here as the day plays on." : `When the ${leadName()}'s plan is approved, its steps appear here as a trail, and fill in as the ${w("crew")} works.`}</p>
+          <b>{replay ? "Nothing asked yet at this point in the day" : "Nothing asked yet today"}</b>
+          <p>{replay ? "Trails appear here as the day plays on." : `When you ask the ${leadName()} something, it appears here as a trail (a plan's steps, or a conversation's asks), and fills in as the ${w("crew")} works.`}</p>
         </div>
       )}
       {replay && <Timeline reel={replay.reel} store={replay.store} time={time} onLeave={leaveReplay} />}
