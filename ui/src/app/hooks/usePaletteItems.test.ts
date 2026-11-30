@@ -29,7 +29,7 @@ beforeEach(() => {
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 
 const items = (o: Partial<PaletteFor> = {}) => renderHook((p: Partial<PaletteFor>) => usePaletteItems({
-  palette: { start: "" }, S, inbox: { waiting: 0, fresh: 0, total: 0 }, tickets: { tickets: [{ key: "MAE-7", title: "Fix it" }] } as never, act: act_, ...fns, ...p,
+  palette: { start: "" }, S, inbox: { waiting: 0, fresh: 0, total: 0 }, tickets: { tickets: [{ key: "OP-7", title: "Fix it" }] } as never, act: act_, ...fns, ...p,
 }), { initialProps: o });
 const find = (list: PaletteItem[], id: string) => list.find((i) => i.id === id)!;
 
@@ -94,8 +94,8 @@ test("Settings sections open Settings on that section", () => {
 
 test("a ticket opens the tickets page", () => {
   const { result } = items();
-  expect(find(result.current, "t:MAE-7").label).toBe("MAE-7: Fix it");
-  find(result.current, "t:MAE-7").run();
+  expect(find(result.current, "t:OP-7").label).toBe("OP-7: Fix it");
+  find(result.current, "t:OP-7").run();
   expect(fns.setView).toHaveBeenCalledWith({ kind: "tickets" });
 });
 

@@ -6,7 +6,7 @@
 // most of the time it's Next, Next, Next, Start. Anything can be changed on the way, and the
 // brief on the last step is yours to edit: nothing is sent until you press Start there.
 //
-// The ticket is an Outpost ticket (MAE-3, tickets.store.ts) or, with Jira connected, a Jira one. A Mae
+// The ticket is an Outpost ticket (OP-3, tickets.store.ts) or, with Jira connected, a Jira one. A Mae
 // ticket's details are its own; starting work on it moves it to In progress.
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -193,7 +193,7 @@ export function TicketWizard({ S, start, onClose, onStarted }: {
             <section aria-label="Choose a ticket">
               <label className="fly-search wizard-search">
                 <Icon name="search" />
-                <input autoFocus aria-label="Find a ticket" placeholder={jiraOn ? "A key like MAE-3 or APP-123, or words…" : "A key like MAE-3, or words…"} value={query} autoComplete="off" spellCheck={false} onChange={(ev) => setQuery(ev.target.value)} />
+                <input autoFocus aria-label="Find a ticket" placeholder={jiraOn ? "A key like OP-3 or APP-123, or words…" : "A key like OP-3, or words…"} value={query} autoComplete="off" spellCheck={false} onChange={(ev) => setQuery(ev.target.value)} />
               </label>
               <div className="wizard-list" role="listbox" aria-label="Tickets">
                 {jiraOn && <div className="section-label wizard-whose">Yours</div>}

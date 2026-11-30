@@ -3,7 +3,8 @@
 // carries Mae's mark; the Mae / Jira chips narrow the page to one or the other.
 //
 // Outpost tickets: starting work on one moves it to In progress, and its pull request merging moves
-// it to Done; you can move it either way yourself. An Outpost ticket opens over whatever page you're
+// it to Done; you can move it either way yourself, and delete one from its card (the bin, or the
+// Delete key), after saying yes. An Outpost ticket opens over whatever page you're
 // on (MaeTicketDialog.tsx), so a note that was filed as one can open it too. Notes and plans become
 // tickets through DraftTicketsDialog.tsx: the small model splits the text into pieces of work, and
 // you choose which to file.
@@ -19,7 +20,8 @@ import { errorText, storeGet, storeSet } from "../services/api.service.ts";
 import { cx, leadName, when } from "../utils/format.ts";
 import { Presence } from "./Presence.tsx";
 import type { CampState, JiraCard, JiraPull, JiraRef, MaeTicket, TicketStatus } from "../types/camp.ts";
-import { STATUS_NAMES, STATUS_ORDER, loadTickets, newTicket, showTicket, updateTicket, useTickets } from "../stores/tickets.store.ts";
+import { STATUS_NAMES, STATUS_ORDER, loadTickets, newTicket, removeTicket, showTicket, updateTicket, useTickets } from "../stores/tickets.store.ts";
+import { ask } from "./Confirm.tsx";
 import { Icon } from "./bits.tsx";
 import { useCached } from "../services/cache.service.ts";
 import { Bone, Lines, Skeleton } from "./Skeleton.tsx";
@@ -75,7 +77,7 @@ export function TicketsPage({ S, onAttach, refresh, openKey, onOpened, onStart, 
   const [byEpic, setByEpic] = useState(() => storeGet(EPIC_KEY) === "1");
   const [allDone, setAllDone] = useState(false);
   const [editFilter, setEditFilter] = useState(false);
-  const [moved, setMoved] = useState(""); // said aloud to a screen reader after a card is moved
+  const [moved, setMoved] = useState(""); // said aloud to a screen reader after a card is moved or deleted
   const [open, setOpen] = useState<string | null>(null); // the Jira ticket open over the page
   useEffect(() => { if (openKey) { setOpen(openKey); onOpened?.(); } }, [openKey, onOpened]);
   const projects = S.history.projects.filter((p) => p.id !== "general");
@@ -125,14 +127,35 @@ export function TicketsPage({ S, onAttach, refresh, openKey, onOpened, onStart, 
     sections = epics.map((e) => ({ epic: e, list: drawn.filter((c) => c.source === "jira" && c.jira.epic?.key === e.key), titled: true })).filter((x) => x.list.length);
     if (loose.length) sections.push({ epic: null, list: loose, titled: true });
   }
+  // Deleting an Outpost ticket from its card, once you've said yes. Focus goes on to the card that
+  // takes its place (or the one before, if it was the last), so the keyboard isn't left nowhere.
+  const remove = async (card: Extract<Card, { source: "mae" }>) => {
+    if (!await ask({ title: `Delete ${card.key}?`, body: `“${card.title}” is deleted for good, and its key isn't used again.`, action: "Delete ticket", danger: true })) return;
+    const list = [...document.querySelectorAll<HTMLElement>(".tickets-page .jira-card")];
+    const at = list.findIndex((c) => c.dataset.key === card.key);
+    const after = list[at + 1]?.dataset.key ?? list[at - 1]?.dataset.key;
+    try {
+      await removeTicket(card.key);
+      setMoved(`${card.key} deleted`);
+      if (after) document.querySelector<HTMLElement>(`.tickets-page .jira-card[data-key="${after}"]`)?.focus();
+    } catch (e) { setMoved(errorText(e)); }
+  };
   // Keyboard on the board: the arrows walk the cards (up and down to the nearest card in the next row),
-  // and Shift+Left / Shift+Right move an Outpost ticket back or on a state. Enter opens a card (it's a button).
+  // Shift+Left / Shift+Right move an Outpost ticket back or on a state, and Delete (or Backspace)
+  // deletes one, asking first. Enter opens a card (it's a button).
   const WORKFLOW: TicketStatus[] = ["todo", "doing", "done"];
   const onBoardKey = (ev: React.KeyboardEvent<HTMLElement>) => {
     const k = ev.key;
-    if (!["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(k)) return;
     const el = (ev.target as HTMLElement).closest<HTMLElement>(".jira-card");
     if (!el) return;
+    if ((k === "Delete" || k === "Backspace") && !ev.shiftKey && !ev.altKey && !ev.metaKey && !ev.ctrlKey) {
+      const card = drawn.find((c) => c.key === el.dataset.key);
+      if (card?.source !== "mae") return;
+      ev.preventDefault();
+      void remove(card);
+      return;
+    }
+    if (!["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(k)) return;
     if (ev.shiftKey && (k === "ArrowLeft" || k === "ArrowRight")) {
       const card = drawn.find((c) => c.key === el.dataset.key);
       if (card?.source !== "mae") return;
@@ -259,12 +282,16 @@ export function TicketsPage({ S, onAttach, refresh, openKey, onOpened, onStart, 
           ) : <div className="jira-epic-head loose"><b>In no epic</b><span className="meta">{sec.list.length} {sec.list.length === 1 ? "ticket" : "tickets"}</span></div>)}
           <div className="proj-grid jira-grid" onKeyDown={onBoardKey}>
             {sec.list.map((c) => c.source === "mae" ? (
-              <button key={c.key} type="button" className="proj-card jira-card ticket-card" data-key={c.key} aria-keyshortcuts="Shift+ArrowLeft Shift+ArrowRight" aria-label={`${c.key}: ${c.title}`} title="Enter opens it. Shift and the left or right arrow move it back or on a state" onClick={() => showTicket(c.key)}>
+              // The bin sits beside the card's button, not in it (a button can't hold another), over its bottom corner.
+              <div key={c.key} className="ticket-card-wrap">
+              <button type="button" className="proj-card jira-card ticket-card" data-key={c.key} aria-keyshortcuts="Shift+ArrowLeft Shift+ArrowRight Delete" aria-label={`${c.key}: ${c.title}`} title="Enter opens it. Shift and the left or right arrow move it back or on a state. Delete deletes it" onClick={() => showTicket(c.key)}>
                 <span className="jira-card-top"><MaeMark title="Outpost ticket" /><span className="jira-key">{c.key}</span>{c.mae.priority && <span className={cx("ticket-priority", c.mae.priority)}>{c.mae.priority}</span>}<span className={pillOf(c.group)}>{STATUS_NAMES[c.group]}</span></span>
                 <b>{c.title}</b>
                 <Labels list={c.labels} />
                 <span className="meta">{[nameOf(c.mae.project), c.mae.criteria.length ? `${c.mae.criteria.length} ${c.mae.criteria.length === 1 ? "criterion" : "criteria"}` : "", changed(c.mae.updated, c.group === "done")].filter(Boolean).join(" · ")}</span>
               </button>
+              <button type="button" className="hist-icon ticket-card-del" aria-label={`Delete ${c.key}`} title="Delete this ticket" onClick={() => void remove(c)}><Icon name="trash" /></button>
+              </div>
             ) : (
               <button key={c.key} type="button" className="proj-card jira-card" data-key={c.key} aria-label={`${c.key}: ${c.title}`} onClick={() => setOpen(c.key)}>
                 <span className="jira-card-top"><span className="jira-key">{c.key}</span>{c.jira.type && <span className="meta">{c.jira.type}</span>}<span className={pillOf(c.group)}>{c.jira.status ?? STATUS_NAMES[c.group]}</span></span>

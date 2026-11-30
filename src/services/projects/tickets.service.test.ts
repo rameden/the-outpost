@@ -1,4 +1,4 @@
-// Mae tickets: kept in camp/tickets.json under keys that are never reused, moved along only forward by the camp.
+// Outpost tickets: kept in camp/tickets.json under keys that are never reused, moved along only forward by the camp.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
@@ -12,7 +12,7 @@ rl.close();
 
 test("a ticket gets the next key, its fields tidied, and starts To do", () => {
   const t = createTicket({ title: "  # Add   a dark mode ", criteria: "- [ ] It follows the system\n\n2. It can be forced on", labels: "UI, Look and feel,ui", priority: "high", project: "app" });
-  assert.equal(t.key, "MAE-1");
+  assert.equal(t.key, "OP-1");
   assert.equal(t.title, "Add a dark mode");
   assert.deepEqual(t.criteria, ["It follows the system", "It can be forced on"]);
   assert.deepEqual(t.labels, ["ui", "look-and-feel"]);
@@ -20,7 +20,7 @@ test("a ticket gets the next key, its fields tidied, and starts To do", () => {
   assert.equal(t.priority, "high");
   assert.equal(t.project, "app");
   assert.equal(createTicket({ title: "Second", project: "general" }).project, undefined, "General is no project");
-  assert.deepEqual(loadTickets().map((x) => x.key), ["MAE-2", "MAE-1"]);
+  assert.deepEqual(loadTickets().map((x) => x.key), ["OP-2", "OP-1"]);
 });
 
 test("what isn't a ticket is refused, and says why", () => {
@@ -32,13 +32,13 @@ test("what isn't a ticket is refused, and says why", () => {
 
 test("a batch is filed together, in order, and a deleted key is never handed out again", () => {
   const made = createTickets([{ title: "One" }, { title: "Two" }], );
-  assert.deepEqual(made.map((t) => t.key), ["MAE-3", "MAE-4"]);
-  assert.ok(removeTicket("MAE-4"));
-  assert.equal(createTicket({ title: "Three" }).key, "MAE-5");
+  assert.deepEqual(made.map((t) => t.key), ["OP-3", "OP-4"]);
+  assert.ok(removeTicket("OP-4"));
+  assert.equal(createTicket({ title: "Three" }).key, "OP-5");
   // Even if the file is edited by hand and its counter lost.
   const kept = JSON.parse(readFileSync(TICKETS_PATH, "utf8"));
   writeFileSync(TICKETS_PATH, JSON.stringify({ tickets: kept.tickets }));
-  assert.equal(createTicket({ title: "Four" }).key, "MAE-6");
+  assert.equal(createTicket({ title: "Four" }).key, "OP-6");
 });
 
 test("moving a ticket keeps when it started and finished; the camp only moves it forward", () => {
@@ -54,7 +54,7 @@ test("moving a ticket keeps when it started and finished; the camp only moves it
   assert.equal(reopened.done, undefined);
   assert.equal(updateTicket(t.key, { title: "Renamed" })!.criteria.length, 0, "what's left out stays as it was");
   assert.equal(advanceTicket(undefined, "done"), null);
-  assert.equal(advanceTicket("MAE-999", "done"), null);
+  assert.equal(advanceTicket("OP-999", "done"), null);
 });
 
 test("the crew's file tools can't open the tickets file", () => {
@@ -88,7 +88,7 @@ test("a note written up as one ticket comes back as one, with a priority and lab
 test("the tickets tool lists, reads, files and moves them; filing is journaled, reading isn't", async () => {
   const tool = ticketsTool({ project: () => "app", conversation: () => ({ id: "conv1", title: "Planning" }) });
   const filed = String(await tool.run!({ action: "create", tickets: [{ title: "From a plan", criteria: ["works"] }] }));
-  const key = /MAE-\d+/.exec(filed)![0];
+  const key = /OP-\d+/.exec(filed)![0];
   const t = getTicket(key)!;
   assert.equal(t.project, "app");
   assert.deepEqual(t.from, { kind: "conversation", id: "conv1", title: "Planning" });
@@ -102,5 +102,12 @@ test("the tickets tool lists, reads, files and moves them; filing is journaled, 
 
 test("a ticket as Markdown has its key, facts and criteria", () => {
   const md = maeTicketMarkdown(createTicket({ title: "Doc", criteria: ["one"], description: "## Summary\nHi", labels: "x" }), "App");
-  assert.match(md, /^# MAE-\d+: Doc\n\nStatus: To do · Project: App · Labels: x\n\n## Acceptance criteria\n- \[ \] one\n\n## Summary\nHi\n$/);
+  assert.match(md, /^# OP-\d+: Doc\n\nStatus: To do · Project: App · Labels: x\n\n## Acceptance criteria\n- \[ \] one\n\n## Summary\nHi\n$/);
+});
+
+test("a ticket made before the prefix changed keeps its MAE- key, and new ones carry on after it", () => {
+  writeFileSync(TICKETS_PATH, JSON.stringify({ next: 1, tickets: [{ key: "MAE-40", title: "Old", criteria: [], description: "", status: "todo", labels: [], created: "2026-01-01T00:00:00.000Z", updated: "2026-01-01T00:00:00.000Z" }] }));
+  assert.equal(getTicket("mae-40")?.title, "Old");
+  assert.equal(advanceTicket("MAE-40", "doing")?.status, "doing");
+  assert.equal(createTicket({ title: "New" }).key, "OP-41");
 });

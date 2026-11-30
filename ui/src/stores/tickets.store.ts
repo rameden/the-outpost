@@ -25,8 +25,8 @@ export const ticketsNow = () => state;
 
 export const STATUS_NAMES: Record<TicketStatus, string> = { todo: "To do", doing: "In progress", done: "Done" };
 export const STATUS_ORDER: TicketStatus[] = ["todo", "doing", "done"];
-// An Outpost ticket's key (MAE-3); anything else is a Jira key.
-export const isMaeKey = (key: string | undefined) => /^MAE-\d{1,7}$/i.test(String(key ?? "").trim());
+// An Outpost ticket's key (OP-3, or MAE-3 for one made before the prefix changed); anything else is a Jira key.
+export const isMaeKey = (key: string | undefined) => /^(?:OP|MAE)-\d{1,7}$/i.test(String(key ?? "").trim());
 
 export async function loadTickets() {
   try {
