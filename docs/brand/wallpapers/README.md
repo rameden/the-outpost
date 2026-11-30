@@ -38,11 +38,13 @@ The `-3x` files are not kept in the repo (26 MB each): render them with the comm
 
 # Desktop wallpapers
 
-Ten 16:9 wallpapers for The Outpost at 8K (7680×4320), in `desktop/8k/` as `outpost-<scene>-8k.png`:
+Twelve 16:9 wallpapers for The Outpost at 8K (7680×4320), in `desktop/8k/` as `outpost-<scene>-8k.png`:
 
 - `classic-paper-dark` — the paper map in the app's dark theme: contour lines, a dashed route, an outpost at each stop.
 - `neo-split` — half paper, half navy, the logo's rings carried out to the edges with crew dots on the thin ones.
 - `neo-blocks` — flat geometric tiles in the app's colours, in three 6×6 groups that repeat; the shapes on a group's edge finish in the group beside it. The logo sits in one block.
+- `neo-blocks-night` — Neo Blocks on dark navy, with purple, teal, amber and rust; its own three groups, the logo in a cream block.
+- `neo-blocks-ember` — Neo Blocks in warm colours only (cream, sand, amber, rust, ink, navy); its own three groups.
 - `neo-sunrise` — thin bands from blue through amber to cream rising over a horizon, mirrored as lines below it.
 - `cyber-hud` — the logo as a glitched reticle, a trace out to each crew member, circuitry behind.
 - `neo-weave` — cream triple-line arcs weaving across navy, crew dots on the lines.
@@ -55,7 +57,7 @@ Ten 16:9 wallpapers for The Outpost at 8K (7680×4320), in `desktop/8k/` as `out
 `desktop/sheet.png`; `desktop/thumbs/` keeps the thumbnails of the five chosen from it):
 `?scene=<name>` for one, `?scene=sheet` for all of them numbered. `&k=6` is the output size (1280×720 times `k`).
 `&d=2` draws the art in a space twice as wide without enlarging it, so an 8K screen gets finer art and more of the
-pattern; the ten above follow it, the other eight are drawn for `d=1` only. To render one:
+pattern; the twelve above follow it, the other eight are drawn for `d=1` only. To render one:
 
 ```bash
 "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" --headless=new --disable-gpu --hide-scrollbars \
@@ -63,7 +65,7 @@ pattern; the ten above follow it, the other eight are drawn for `d=1` only. To r
   --screenshot="$PWD/desktop/8k/outpost-neo-split-8k.png" "file://$PWD/desktop.html?scene=neo-split&k=6&d=2"
 ```
 
-The same ten for an ultrawide screen are in `desktop/3440x1440/` as `outpost-<scene>-3440x1440.png`. They are drawn for
+The same twelve for an ultrawide screen are in `desktop/3440x1440/` as `outpost-<scene>-3440x1440.png`. They are drawn for
 that shape, not cropped: `&w=3440&h=1440` in place of `k` keeps the art the size `d` gives it against the screen's height
 and lets the scene fill the extra width. The window is the screen's size and the scale factor is 1:
 

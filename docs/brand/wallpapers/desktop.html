@@ -133,7 +133,7 @@ const SCENES={
     if(i>2){const hi=R>H/2-30?Math.asin((H/2-30)/R):1.35,lo=R>W-cx-30?Math.acos((W-cx-30)/R):0;if(lo>=hi)return;a=rr(lo,hi)*(rnd()<.5?-1:1)}
     const x=cx+R*Math.cos(a),y=cy+R*Math.sin(a);circ(x,y,23,navy);circ(x,y,16,cols[n++%cols.length])});g.restore();
   circ(cx,cy,15.5*u,'#d9982b')},
-'neo-blocks'(){const C=['#16213f','#d9982b','#b4572a','#3f7d3a','#6a55c9','#3d5f9e','#2f6f7d','#efe7da','#efe7da','#2a231c'];fill('#efe7da');
+'neo-blocks'(v){v=v&&v.C?v:{};const C=v.C||['#16213f','#d9982b','#b4572a','#3f7d3a','#6a55c9','#3d5f9e','#2f6f7d','#efe7da','#efe7da','#2a231c'];fill(v.bg||'#efe7da');
   const tile=(x,y,w,h,t)=>{const bg=C[(rnd()*C.length)|0];let fg;do fg=C[(rnd()*C.length)|0];while(fg==bg);let f2;do f2=C[(rnd()*C.length)|0];while(f2==bg||f2==fg);
     g.save();g.beginPath();g.rect(x,y,w,h);g.clip();g.fillStyle=bg;g.fillRect(x,y,w,h);const s=Math.min(w,h),mx=x+w/2,my=y+h/2,cn=[[x,y],[x+w,y],[x+w,y+h],[x,y+h]][(rnd()*4)|0];
     switch(t){case 0:circ(cn[0],cn[1],s,fg);circ(cn[0],cn[1],s*.45,f2);break;case 1:circ(mx,my,s*.38,fg);break;
@@ -143,11 +143,11 @@ const SCENES={
       case 6:g.fillStyle=fg;for(const[i,j]of[[.27,.27],[.73,.27],[.27,.73],[.73,.73]])circ(x+w*i,y+h*j,s*.13,fg);break}g.restore()};
   // Three groups of 6×6 tiles repeat. Every group has the same shapes on its border (a target on each corner,
   // two circles on each side), each drawn about the seam, so whichever group sits next door completes them.
-  const T=120,G=6,N=[['#16213f',[[.5,'#d9982b'],[.22,'#efe7da']]],['#6a55c9',[[.46,'#efe7da'],[.36,'#6a55c9'],[.28,'#b4572a'],[.18,'#6a55c9'],[.1,'#efe7da']]],
+  const T=120,G=6,N=v.N||[['#16213f',[[.5,'#d9982b'],[.22,'#efe7da']]],['#6a55c9',[[.46,'#efe7da'],[.36,'#6a55c9'],[.28,'#b4572a'],[.18,'#6a55c9'],[.1,'#efe7da']]],
     ['#efe7da',[[.5,'#3f7d3a'],[.22,'#16213f']]],['#2a231c',[[.46,'#3d5f9e'],[.36,'#2a231c'],[.28,'#efe7da'],[.18,'#2a231c'],[.1,'#d9982b']]],
     ['#b4572a',[[.85,'#efe7da'],[.62,'#16213f'],[.38,'#d9982b'],[.16,'#16213f']]]];
   const seam=(x,y,cx,cy,[bg,rings])=>{g.save();g.beginPath();g.rect(x,y,T,T);g.clip();g.fillStyle=bg;g.fillRect(x,y,T,T);for(const[r,c]of rings)circ(cx,cy,r*T,c);g.restore()};
-  const group=(k,X,Y)=>{seed=611+k*37;const occ=new Set(),at=(i,j)=>[X+i*T,Y+j*T],put=(i,j,cx,cy,n)=>{occ.add(i+','+j);seam(...at(i,j),cx,cy,N[n])};
+  const group=(k,X,Y)=>{seed=(v.seed||611)+k*37;const occ=new Set(),at=(i,j)=>[X+i*T,Y+j*T],put=(i,j,cx,cy,n)=>{occ.add(i+','+j);seam(...at(i,j),cx,cy,N[n])};
     for(const[r,n]of[[1,0],[4,1]]){put(0,r,X,Y+(r+.5)*T,n);put(5,r,X+G*T,Y+(r+.5)*T,n)}
     for(const[c,n]of[[1,2],[4,3]]){put(c,0,X+(c+.5)*T,Y,n);put(c,5,X+(c+.5)*T,Y+G*T,n)}
     for(const[i,j]of[[0,0],[5,0],[0,5],[5,5]])put(i,j,X+(i?G*T:0),Y+(j?G*T:0),4);
@@ -155,7 +155,18 @@ const SCENES={
     for(let j=0;j<G;j++)for(let i=0;i<G;i++)if(!occ.has(i+','+j)){const edge=!i||!j||i==5||j==5;tile(...at(i,j),T,T,edge?[1,2,6][(rnd()*3)|0]:(rnd()*7)|0)}};
   const mi=G*Math.max(0,Math.round((W*.625/T-3)/G))+2,mj=Math.round(H/2/T)-1,oy=(((mj-2)%G)-G)%G*T,gc=Math.ceil(W/(G*T)),gr=Math.ceil((H-oy)/(G*T));
   for(let b=0;b<gr;b++)for(let a=0;a<gc;a++)group((a+2*b)%3,a*G*T,oy+b*G*T);
-  g.fillStyle='#16213f';g.fillRect(mi*T,mj*T,2*T,2*T);mark((mi+1)*T,(mj+1)*T,177,'#efe7da','#d9982b')},
+  const L=v.logo||['#16213f','#efe7da','#d9982b'];g.fillStyle=L[0];g.fillRect(mi*T,mj*T,2*T,2*T);mark((mi+1)*T,(mj+1)*T,177,L[1],L[2])},
+// Two more versions of Neo Blocks: the same three-group build, with other colours and other groups.
+'neo-blocks-night'(){SCENES['neo-blocks']({bg:'#0f1a36',seed:823,logo:['#efe7da','#16213f','#b4572a'],
+  C:['#16213f','#16213f','#0f1a36','#2a231c','#1d2b52','#d9982b','#b4572a','#6a55c9','#3d5f9e','#2f6f7d','#efe7da'],
+  N:[['#0f1a36',[[.5,'#d9982b'],[.22,'#0f1a36']]],['#6a55c9',[[.46,'#16213f'],[.36,'#6a55c9'],[.28,'#d9982b'],[.18,'#6a55c9'],[.1,'#efe7da']]],
+    ['#16213f',[[.5,'#2f6f7d'],[.22,'#efe7da']]],['#2a231c',[[.46,'#3d5f9e'],[.36,'#2a231c'],[.28,'#b4572a'],[.18,'#2a231c'],[.1,'#d9982b']]],
+    ['#1d2b52',[[.85,'#b4572a'],[.62,'#0f1a36'],[.38,'#d9982b'],[.16,'#efe7da']]]]})},
+'neo-blocks-ember'(){SCENES['neo-blocks']({bg:'#efe7da',seed:947,logo:['#16213f','#efe7da','#d9982b'],
+  C:['#efe7da','#efe7da','#e4d6bd','#d9982b','#b4572a','#8a3d1f','#2a231c','#16213f'],
+  N:[['#16213f',[[.5,'#d9982b'],[.22,'#efe7da']]],['#b4572a',[[.46,'#efe7da'],[.36,'#b4572a'],[.28,'#16213f'],[.18,'#b4572a'],[.1,'#efe7da']]],
+    ['#efe7da',[[.5,'#b4572a'],[.22,'#2a231c']]],['#2a231c',[[.46,'#d9982b'],[.36,'#2a231c'],[.28,'#efe7da'],[.18,'#2a231c'],[.1,'#b4572a']]],
+    ['#d9982b',[[.85,'#efe7da'],[.62,'#16213f'],[.38,'#b4572a'],[.16,'#efe7da']]]]})},
 'neo-sunrise'(){fill('#0f1a36');const d=H/720,cx=W*.344,hy=H*.658,bw=d>1?40:60,n=Math.round(420*d/bw),R=n*bw,cols=['#3d5f9e','#6a55c9','#9b4ea3','#b4572a','#d9782b','#f0a640','#F3EDE0'];
   g.fillStyle='#0a1228';g.fillRect(0,hy,W,H-hy);
   for(let i=0;i<n;i++){const r=R-i*bw,c=ramp(cols,i/(n-1));g.beginPath();g.arc(cx,hy,r,PI,0);g.closePath();g.fillStyle=c;g.fill();
