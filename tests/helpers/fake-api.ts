@@ -2,7 +2,7 @@
 // Tests decide each reply from the request (who's asking, what came last).
 
 import http from "node:http";
-import type { AddressInfo } from "node:net";
+import { listenLocally } from "./stand-in.ts";
 
 export type Reply = {
   text?: string;
@@ -87,8 +87,7 @@ export async function startFakeApi(respond: (body: any) => Reply | Promise<Reply
       res.end();
     });
   });
-  await new Promise<void>((ok) => server.listen(0, "127.0.0.1", ok));
-  const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  const url = await listenLocally(server);
   return {
     url,
     seen,

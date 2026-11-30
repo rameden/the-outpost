@@ -3,9 +3,9 @@
 import { test, after, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
-import type { AddressInfo } from "node:net";
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { enterSandbox, WINDOWS } from "../../../tests/helpers/sandbox.ts";
+import { listenLocally } from "../../../tests/helpers/stand-in.ts";
 
 enterSandbox("voice");
 
@@ -36,8 +36,7 @@ const eleven = http.createServer((req, res) => {
     json(404, { detail: "Not found" });
   });
 });
-await new Promise<void>((ok) => eleven.listen(0, "127.0.0.1", ok));
-process.env.ELEVENLABS_BASE_URL = `http://127.0.0.1:${(eleven.address() as AddressInfo).port}`;
+process.env.ELEVENLABS_BASE_URL = await listenLocally(eleven);
 delete process.env.ELEVENLABS_API_KEY;
 after(() => eleven.close());
 

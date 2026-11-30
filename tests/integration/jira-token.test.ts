@@ -8,11 +8,11 @@
 import { test, after, beforeEach, mock } from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
-import type { AddressInfo } from "node:net";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { enterSandbox, WINDOWS } from "../helpers/sandbox.ts";
+import { listenLocally } from "../helpers/stand-in.ts";
 import type { SecretBackend, SecretItem } from "../../src/services/outposts/secrets.service.ts";
 
 const HOME = enterSandbox("jira-token");
@@ -37,8 +37,7 @@ const jira = http.createServer((req, res) => {
     json(404, {});
   });
 });
-await new Promise<void>((ok) => jira.listen(0, "127.0.0.1", ok));
-const SITE = `http://127.0.0.1:${(jira.address() as AddressInfo).port}`;
+const SITE = await listenLocally(jira);
 
 const j = await import("../../src/services/integrations/jira.service.ts");
 const secrets = await import("../../src/services/outposts/secrets.service.ts");

@@ -118,13 +118,17 @@ test("budget: an expedition stops once it has spent its budget", async () => {
 });
 
 test("stop: cancels a running quest", async () => {
-  script = (b) => ({ text: "slow reply", delayMs: 3000 });
+  // Stopped once the request has reached the API, not after a set time: stopped while it's still on
+  // its way, it can land after this test is over and take the next test's first reply.
   const controller = new AbortController();
-  setTimeout(() => controller.abort(), 200);
-  const t0 = Date.now();
+  let stoppedAt = 0;
+  script = () => {
+    setTimeout(() => { stoppedAt = Date.now(); controller.abort(); }, 50);
+    return { text: "slow reply", delayMs: 3000 };
+  };
   const r = await runDirect("scout", "take your time", "direct", undefined, controller.signal);
   assert.equal(r?.status, "stopped");
-  assert.ok(Date.now() - t0 < 1500, "stopped quickly, without waiting for the reply");
+  assert.ok(stoppedAt > 0 && Date.now() - stoppedAt < 1300, "stopped quickly, without waiting for the reply");
 });
 
 test("cut-off replies: tool calls in a truncated reply are never run", async () => {

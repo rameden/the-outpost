@@ -4,10 +4,10 @@
 import { test, after, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
-import type { AddressInfo } from "node:net";
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { enterSandbox, WINDOWS } from "../../tests/helpers/sandbox.ts";
 import { startFakeApi } from "../../tests/helpers/fake-api.ts";
+import { listenLocally } from "../../tests/helpers/stand-in.ts";
 
 enterSandbox("providers");
 const claude = await startFakeApi(() => ({ text: "claude answered" }));
@@ -45,8 +45,7 @@ const provider = http.createServer((req, res) => {
     res.end();
   });
 });
-await new Promise<void>((ok) => provider.listen(0, "127.0.0.1", ok));
-const base = `http://127.0.0.1:${(provider.address() as AddressInfo).port}`;
+const base = await listenLocally(provider);
 for (const id of ["DEEPSEEK", "GEMINI", "GROQ", "OPENAI", "OPENROUTER"]) process.env[`PROVIDER_BASE_URL_${id}`] = base;
 for (const k of ["DEEPSEEK_API_KEY", "GEMINI_API_KEY", "GROQ_API_KEY", "OPENAI_API_KEY", "OPENROUTER_API_KEY"]) delete process.env[k];
 
