@@ -4,6 +4,7 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { loadTickets, ticketsNow } from "../stores/tickets.store.ts";
 import { TicketsPage } from "./TicketsPage.tsx";
+import { ConfirmHost } from "./Confirm.tsx";
 import { JIRA, MAE, S, calls, jira, mae, setUp, tearDown } from "./tickets.fixtures.ts";
 
 beforeEach(setUp);
@@ -89,6 +90,45 @@ test("keyboard: Enter opens a card, the arrows walk the cards, Shift and an arro
   // A Jira card isn't moved from here.
   const before = calls.length;
   fireEvent.keyDown(screen.getByRole("button", { name: "MP-601: Fix the nav" }), { key: "ArrowRight", shiftKey: true });
+  expect(calls.length).toBe(before);
+});
+
+test("an Outpost ticket is deleted from its card, by its bin or the Delete key, only after saying yes; a Jira card has neither", async () => {
+  let left = MAE;
+  vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
+    const body = init?.body ? JSON.parse(String(init.body)) : {};
+    calls.push(`${init?.method ?? "GET"} ${url}${body.action ? ` ${body.action} ${body.key}` : ""}`);
+    if (url === "/api/tickets") {
+      if (body.action === "remove") left = left.filter((t) => t.key !== body.key);
+      return new Response(JSON.stringify({ tickets: left, ok: true }));
+    }
+    return new Response(JSON.stringify({ jql: "", saved: "", tickets: JIRA, more: false }));
+  }));
+  render(<><TicketsPage S={S(true)} onAttach={() => {}} refresh={() => {}} onStart={() => {}} /><ConfirmHost /></>);
+  await waitFor(() => expect(cards().length).toBe(4));
+  expect(screen.queryByRole("button", { name: "Delete MP-544" })).toBeNull();
+  // The bin asks first; saying no leaves the ticket be.
+  fireEvent.click(screen.getByRole("button", { name: "Delete MAE-2" }));
+  await screen.findByText("Delete MAE-2?");
+  fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+  await waitFor(() => expect(screen.queryByText("Delete MAE-2?")).toBeNull());
+  expect(calls.some((c) => c.includes("remove"))).toBe(false);
+  fireEvent.click(screen.getByRole("button", { name: "Delete MAE-2" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Delete ticket" }));
+  await waitFor(() => expect(cards()).toEqual(["◉ MAE-1", "MP-544", "MP-601"]));
+  expect(calls).toContain("POST /api/tickets remove MAE-2");
+  expect(screen.getByRole("status").textContent).toBe("MAE-2 deleted");
+  // The Delete key on a focused card does the same, and focus goes on to the next card.
+  const first = screen.getByRole("button", { name: "MAE-1: Write the tour" });
+  first.focus();
+  fireEvent.keyDown(first, { key: "Delete" });
+  fireEvent.click(await screen.findByRole("button", { name: "Delete ticket" }));
+  await waitFor(() => expect(cards()).toEqual(["MP-544", "MP-601"]));
+  expect(document.activeElement!.getAttribute("aria-label")).toBe("MP-544: Open button on file citations");
+  // On a Jira card the key does nothing.
+  const before = calls.length;
+  fireEvent.keyDown(screen.getByRole("button", { name: "MP-601: Fix the nav" }), { key: "Delete" });
+  expect(screen.queryByText(/^Delete MP-601/)).toBeNull();
   expect(calls.length).toBe(before);
 });
 

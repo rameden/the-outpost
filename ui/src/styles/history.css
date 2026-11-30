@@ -116,6 +116,18 @@
 .jira-count { margin-left: auto; }
 .jira-grid { grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); }
 .jira-card { gap: 7px; }
+/* An Outpost card's bin: beside the card's button (a button can't hold another), over its bottom-right
+   corner, shown while the card is hovered or has focus (always, where nothing hovers). The card lifts
+   as one with it, so moving onto the bin doesn't drop the card back. */
+.ticket-card-wrap { position: relative; display: grid; }
+.ticket-card-wrap > .ticket-card .meta:last-child { padding-right: 24px; }
+.ticket-card-wrap:hover > .ticket-card { border-color: var(--border-strong); box-shadow: var(--shadow-lg); transform: translateY(-1px); }
+.ticket-card-del { position: absolute; right: 8px; bottom: 8px; visibility: hidden; transition: transform .12s; }
+.ticket-card-wrap:hover > .ticket-card-del { transform: translateY(-1px); }
+.ticket-card-wrap:hover > .ticket-card-del, .ticket-card-wrap:focus-within > .ticket-card-del { visibility: visible; }
+.ticket-card-del:hover { color: var(--bad); background: var(--bad-soft); }
+@media (hover: none) { .ticket-card-del { visibility: visible; } }
+@media (prefers-reduced-motion: reduce) { .ticket-card-wrap:hover > .ticket-card, .ticket-card-wrap:hover > .ticket-card-del { transform: none; } }
 .jira-card-top { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .jira-card-top .pill { margin-left: auto; max-width: 55%; overflow: hidden; text-overflow: ellipsis; }
 .jira-card b { font-size: 14px; line-height: 1.35; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
