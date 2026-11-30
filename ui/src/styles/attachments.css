@@ -20,7 +20,7 @@
 .menu-sep { height: 1px; background: var(--border); margin: 6px 4px; }
 /* A menu row that opens a panel beside the menu, and that panel: a search box, a list, key hints. */
 .menu-item.has-fly { border-left: 2px solid transparent; padding-left: 8px; }
-.menu-now { margin-left: auto; max-width: 120px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 500 12px var(--mono); color: var(--muted); }
+.menu-now { margin-left: auto; max-width: 120px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 500 12px var(--sans); color: var(--muted); }
 .menu-item.has-fly > .icon:last-child { margin-left: auto; width: 15px; height: 15px; color: var(--faint); }
 .menu-item.has-fly > .menu-now + .icon:last-child { margin-left: 0; }
 .menu-item.has-fly.open { border-left-color: var(--accent); border-radius: 0 8px 8px 0; background: var(--surface-2); font-weight: 600; }

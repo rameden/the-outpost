@@ -124,7 +124,7 @@ pre.diff .file { font-weight: 700; display: block; margin-top: 6px; }
 .work-btn { align-items: baseline; }
 .work-btn > .icon { align-self: center; }
 .work-btn span, .work-btn b { line-height: 28px; }
-.work-btn b { max-width: 220px; overflow: hidden; text-overflow: ellipsis; font: 500 12px/28px var(--mono); color: var(--text); }
+.work-btn b { max-width: 220px; overflow: hidden; text-overflow: ellipsis; font: 500 12px/28px var(--sans); color: var(--text); }
 .work-btn.changed b { text-decoration: underline solid var(--accent) 2px; text-underline-offset: 4px; } /* not the linked checkout: underlined */
 .work-btn:hover, .work-btn[aria-expanded="true"] { background: var(--surface-2); color: var(--text); }
 .steer-msg { align-self: flex-end; max-width: 80%; margin: 4px 0 4px auto; padding: 7px 12px; border-radius: 14px 14px 6px 14px; background: var(--accent-soft); font-size: 14px; white-space: pre-wrap; overflow-wrap: anywhere; width: fit-content; }

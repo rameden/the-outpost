@@ -26,7 +26,7 @@
 .zone-broken { overflow-wrap: anywhere; }
 .mission > .zone-broken { flex: 1; }
 .page-broken { max-width: 560px; margin: 18vh auto 0; padding: 0 24px; overflow-wrap: anywhere; }
-.page-broken h1 { margin: 0 0 10px; font: 600 24px/1.3 var(--serif); }
+.page-broken h1 { margin: 0 0 10px; font: 600 24px/1.3 var(--sans); }
 .page-broken p { margin: 0 0 10px; }
 .page-broken .dialog-actions { justify-content: flex-start; flex-wrap: wrap; }
 /* The roster is a bar where there's width for one, and a list where there isn't. (.app: the page

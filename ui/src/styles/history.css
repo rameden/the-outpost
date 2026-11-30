@@ -132,7 +132,7 @@
 .jira-card-top .pill { margin-left: auto; max-width: 55%; overflow: hidden; text-overflow: ellipsis; }
 .jira-card b { font-size: 14px; line-height: 1.35; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 .jira-labels { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
-.jira-label { padding: 1px 7px; border-radius: 6px; background: var(--surface-2); color: var(--muted); font: 12px var(--mono); }
+.jira-label { padding: 1px 7px; border-radius: 6px; background: var(--surface-2); color: var(--muted); font: 12px var(--sans); }
 /* Epics: on a card, as a section's heading, and in a ticket */
 .jira-epic { display: inline-flex; align-items: center; gap: 5px; min-width: 0; max-width: 100%; font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .jira-epic > .icon { width: 13px; height: 13px; flex: none; color: #8a6fd6; }
