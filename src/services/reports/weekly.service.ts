@@ -392,7 +392,7 @@ export function weeklyReview(now = Date.now(), days = 7): WeeklyReview {
 const DAY_NAMES = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const two = (n: number) => String(n).padStart(2, "0");
-const dayText = (ms: number) => { const d = new Date(ms); return `${DAY_NAMES[d.getDay()]} ${d.getDate()} ${MONTHS[d.getMonth()]}`; };
+const dayText = (ms: number) => { const d = new Date(ms); return `${DAY_NAMES[d.getDay()]} ${MONTHS[d.getMonth()]} ${d.getDate()}`; };
 const clock = (ms: number) => { const d = new Date(ms); return `${two(d.getHours())}:${two(d.getMinutes())}`; };
 function took(seconds: number): string {
   const s = Math.max(0, Math.round(seconds));
@@ -427,8 +427,8 @@ export function renderWeeklyReview(r: WeeklyReview): string {
   const out: string[] = [`# Outpost weekly review: ${r.week}`, ""];
   const year = new Date(r.to).getFullYear();
   out.push(r.wholeWeek
-    ? `${dayText(r.from + 1)} to ${dayText(r.to)} ${year}.`
-    : `The ${count(r.days, "day")} up to ${dayText(r.to)} ${year}, ${clock(r.to)}. The week isn't over, so this is how it looks so far.`);
+    ? `${dayText(r.from + 1)} to ${dayText(r.to)}, ${year}.`
+    : `The ${count(r.days, "day")} up to ${dayText(r.to)}, ${year}, ${clock(r.to)}. The week isn't over, so this is how it looks so far.`);
   out.push("", "Counted from Outpost's own records. No model was asked, so it cost nothing to write.", "");
 
   const section = (title: string, lines: string[]) => { out.push(`## ${title}`, "", ...lines, ""); };

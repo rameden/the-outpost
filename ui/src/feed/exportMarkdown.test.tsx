@@ -25,7 +25,7 @@ test("a small conversation: title, date, each request and the answer shown, code
     run({ expId: "run3", task: "One more", end: { status: "out_of_turns", seconds: 9, changed: 0, workspaces: [] } }),
   ];
   const md = conversationMarkdown("Starting the page", "2026-11-20T10:00:00.000Z", nodes);
-  const date = "20/11/2026";
+  const date = "11/20/2026";
   expect(md).toBe([
     "# Starting the page", "", date, "",
     "## You", "", "How do I start the page?", "", "Attached: notes.md, shot.png", "",

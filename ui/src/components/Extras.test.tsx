@@ -68,8 +68,8 @@ test("above the message box, what's chained is one line that opens the Inbox, wh
 
 // ---------- The chronicle ----------
 const TEXT = "The week was about the Open button.\n\n## What got done\n- MP-544 shipped.\n\n## In plain terms\n- The Open button now works.\n- One review comment is still open.";
-const PAGE = { weeks: [{ week: "2026-11-02", label: "02/11 to 08/11/2026", text: TEXT, written: "2026-11-09T09:00:00.000Z" }],
-  open: [{ week: "2026-11-09", label: "09/11 to 15/11/2026", conversations: 3 }, { week: "2026-11-02", label: "02/11 to 08/11/2026", conversations: 2 }] };
+const PAGE = { weeks: [{ week: "2026-11-02", label: "11/02 to 11/08/2026", text: TEXT, written: "2026-11-09T09:00:00.000Z" }],
+  open: [{ week: "2026-11-09", label: "11/09 to 11/15/2026", conversations: 3 }, { week: "2026-11-02", label: "11/02 to 11/08/2026", conversations: 2 }] };
 
 test("a project's chronicle: the last one written is shown, its plain bullets copy, and another week can be written up", async () => {
   const write = vi.fn(async () => {});
@@ -81,7 +81,7 @@ test("a project's chronicle: the last one written is shown, its plain bullets co
   expect(calls[0].url).toBe("/api/project/chronicle?id=p1");
   const week = screen.getByLabelText("Week") as HTMLSelectElement;
   expect(week.value).toBe("2026-11-02"); // the one that's written, rather than an empty week
-  expect([...week.options].map((o) => o.textContent)).toEqual(["09/11 to 15/11/2026", "02/11 to 08/11/2026"]);
+  expect([...week.options].map((o) => o.textContent)).toEqual(["11/09 to 11/15/2026", "11/02 to 11/08/2026"]);
   fireEvent.click(screen.getByRole("button", { name: "Copy the plain bullets" }));
   await waitFor(() => expect(write).toHaveBeenCalledWith("- The Open button now works.\n- One review comment is still open."));
   expect(screen.getByRole("button", { name: "Write it again" })).toBeTruthy();

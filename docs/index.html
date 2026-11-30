@@ -6587,7 +6587,7 @@ function linePanel(key, name, lines, kept, from, used) {
   o.forget.box.setAttribute('class', 'btn-bad'); o.forget.tn.setAttribute('class', 'b btn-t f-bad');
   return o;
 }
-const pA = linePanel('art', `${TP.name('art')}`, ['Dates from the API are UTC: never', 'format them in local time.'], '06/10/2026', 'your feedback', 'Recalled 7 times, last on 18/11/2026');
+const pA = linePanel('art', `${TP.name('art')}`, ['Dates from the API are UTC: never', 'format them in local time.'], '10/06/2026', 'your feedback', 'Recalled 7 times, last on 11/18/2026');
 const pinned = el('g', null, pA.g);
 el('rect', { x: PX + PW - 24 - 78, y: PY + 26, width: 78, height: 22, rx: 11, class: 'pill-a' }, pinned);
 tx(pinned, PX + PW - 24 - 39, PY + 41, 'm pill-t', 'PINNED', { 'text-anchor': 'middle' });
@@ -6610,7 +6610,7 @@ const draft1 = typer(aDraft, IX + 16, PY + 259, 'b t15 f-text', 'Dates from the 
 const draft2 = typer(aDraft, IX + 16, PY + 282, 'b t15 f-text', 'as UTC, never in local time.');
 const draftCaret = el('rect', { width: 2, height: 17, class: 'caret' }, aDraft);
 const bReview = button(aDraft, IX + 52, PY + PH - 42, 104, 'Review it');
-const pF = linePanel('scribe', `${TP.name('scribe')}`, ['Use the old changelog template', 'until March.'], '14/09/2026', `the ${TP.w('crew')} noted it`, 'Not recalled yet');
+const pF = linePanel('scribe', `${TP.name('scribe')}`, ['Use the old changelog template', 'until March.'], '09/14/2026', `the ${TP.w('crew')} noted it`, 'Not recalled yet');
 // the forget asks first
 const gAsk = el('g', null, gScene);
 el('rect', { width: 1280, height: 720, class: 'scrim', opacity: .62 }, gAsk);

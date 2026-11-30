@@ -122,13 +122,13 @@ export function cClass(name: string | undefined | null) {
   const id = crewId(name);
   return id ? `c-${id}` : "";
 }
-// Dates read day / month / year (src/shared/dates.ts, which the camp's own text uses too).
+// Dates read month / day / year (src/shared/dates.ts, which the camp's own text uses too).
 export { date, dateTime, dayOrText, shortDate, timeOfDay, weekday, weekRange } from "../../../src/shared/dates.ts";
 export function when(iso: string) { return dateTime(iso); }
 export function clock(iso: string) { return timeOfDay(iso); }
 export function dayLabel(iso: string) { return `${weekday(iso, true)}, ${date(iso)}`; }
 // An earlier brief, by its day ("YYYY-MM-DD"), as Home names it: "Friday's brief" in the last
-// seven days (on a weekend, the one from Friday), and "the brief from 27/11/2026" before that.
+// seven days (on a weekend, the one from Friday), and "the brief from 11/27/2026" before that.
 export function briefFrom(day: string, today: string) {
   const back = Math.round((new Date(`${today}T12:00:00`).getTime() - new Date(`${day}T12:00:00`).getTime()) / 86_400_000);
   return back >= 1 && back < 7 ? `${weekday(day)}'s brief` : `the brief from ${date(day)}`;

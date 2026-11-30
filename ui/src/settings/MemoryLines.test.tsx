@@ -29,7 +29,7 @@ test("each memory: how full it is, what no longer fits, where a line came from, 
   expect(rows[0]).toContain("your feedback");
   expect(rows[0]).toContain("pinned");
   expect(place.getByRole("button", { name: "Unpin: No emoji in headings" }).getAttribute("aria-pressed")).toBe("true");
-  expect(rows[3]).toMatch(/Use British spelling02\/01\/2026only when relevant/);
+  expect(rows[3]).toMatch(/Use British spelling01\/02\/2026only when relevant/);
   // Pinning a line keeps it in every prompt; a pinned one says so and can be unpinned.
   fireEvent.click(place.getByRole("button", { name: "Pin: Use British spelling" }));
   await waitFor(() => expect(refresh).toHaveBeenCalledTimes(1));
