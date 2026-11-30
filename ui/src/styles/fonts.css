@@ -1,0 +1,10 @@
+/* Galano Grotesque by René Bieder, the page's primary face (--sans in tokens.css). Only the weights
+   the stylesheet uses are here: 400, 500, 600 and 700, with italics at 400 and 700. The files sit in
+   ./fonts as woff2, converted from the foundry's .otf; Vite copies them into the build's assets,
+   which the camp server serves under font-src 'self' (src/services/outposts/ui-files.service.ts). */
+@font-face { font-family: "Galano Grotesque"; font-style: normal; font-weight: 400; font-display: swap; src: url("./fonts/galano-grotesque-regular.woff2") format("woff2"); }
+@font-face { font-family: "Galano Grotesque"; font-style: italic; font-weight: 400; font-display: swap; src: url("./fonts/galano-grotesque-italic.woff2") format("woff2"); }
+@font-face { font-family: "Galano Grotesque"; font-style: normal; font-weight: 500; font-display: swap; src: url("./fonts/galano-grotesque-medium.woff2") format("woff2"); }
+@font-face { font-family: "Galano Grotesque"; font-style: normal; font-weight: 600; font-display: swap; src: url("./fonts/galano-grotesque-semibold.woff2") format("woff2"); }
+@font-face { font-family: "Galano Grotesque"; font-style: normal; font-weight: 700; font-display: swap; src: url("./fonts/galano-grotesque-bold.woff2") format("woff2"); }
+@font-face { font-family: "Galano Grotesque"; font-style: italic; font-weight: 700; font-display: swap; src: url("./fonts/galano-grotesque-bold-italic.woff2") format("woff2"); }

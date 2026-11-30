@@ -19,6 +19,7 @@ writeFileSync(join(dist, "index.html"), [
 ].join("\n"));
 writeFileSync(join(dist, "assets", "index-abc123.js"), "console.log('camp')");
 writeFileSync(join(dist, "assets", "style-def456.css"), "body{}");
+writeFileSync(join(dist, "assets", "galano-grotesque-regular-ghi789.woff2"), "wOF2");
 writeFileSync(join(dist, "assets", "notes.txt"), "not a page asset");
 writeFileSync(join(dist, "assets", "index-abc123.js.br"), "BR");
 writeFileSync(join(dist, "assets", "index-abc123.js.gz"), "GZ");
@@ -39,6 +40,7 @@ test("no build yet: no page", () => {
 test("assets are served with the right type", () => {
   assert.equal(uiAsset("/assets/index-abc123.js", dist)?.type, "text/javascript; charset=utf-8");
   assert.equal(uiAsset("/assets/style-def456.css", dist)?.type, "text/css; charset=utf-8");
+  assert.equal(uiAsset("/assets/galano-grotesque-regular-ghi789.woff2", dist)?.type, "font/woff2");
   assert.equal(uiAsset("/assets/index-abc123.js", dist)?.body.toString(), "console.log('camp')");
 });
 
@@ -74,6 +76,8 @@ test("the page's policy allows only the camp's own scripts and styles", () => {
   assert.match(UI_CSP, /frame-ancestors 'none'/);
   // Read aloud plays each part from a blob: URL, which media-src must allow (default-src 'none' would block it).
   assert.match(UI_CSP, /media-src 'self' blob:/);
+  // The page's typeface (ui/src/styles/fonts.css) is a built asset, so font-src must allow the camp itself.
+  assert.match(UI_CSP, /font-src 'self'/);
 });
 
 test("the terminal's style rules get a per-launch nonce, and nothing else is loosened", () => {
