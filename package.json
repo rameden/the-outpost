@@ -6,6 +6,7 @@
   "scripts": {
     "start": "tsx scripts/launch.ts",
     "app": "tsx scripts/desktop-build.ts && tsx scripts/desktop-start.ts",
+    "app:build": "tsx scripts/desktop-build.ts && tsx scripts/desktop-app.ts",
     "release-notes": "tsx --import ./scripts/env.mjs scripts/release-notes.ts",
     "cli": "tsx --import ./scripts/env.mjs src/camp.ts",
     "headless": "tsx --import ./scripts/env.mjs src/headless.ts",

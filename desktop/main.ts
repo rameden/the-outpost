@@ -13,19 +13,28 @@
 // with it the outposts it started) when the app quits, asking first if that would cut a run off.
 // Closing a window never stops anything.
 //
+// This same file is what Outpost.app runs, the app you open from Finder (npm run app:build): its
+// loader (loader.ts) finds the checkout and loads this from it. Nothing has a terminal then, so
+// two things differ: the chart is started with the PATH of your login shell (shellpath.ts), not
+// the bare one Finder hands an app, and what it prints is read in the log (log.ts; View → Show
+// Log), which is kept either way.
+//
 // The rules are in files of their own, free of Electron so they can be tested, and this file only
 // does what they say: windows.ts (which window a link opens in, or whether it goes to the
-// system's browser), places.ts (where a window was left), menu.ts (the menus) and quitting.ts
-// (what to say before a quit that would cut a run off).
+// system's browser), places.ts (where a window was left), menu.ts (the menus), quitting.ts
+// (what to say before a quit that would cut a run off), shellpath.ts and log.ts.
 
 import { spawn, type ChildProcess } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import net from "node:net";
 import { dirname, join, resolve } from "node:path";
 import { BrowserWindow, Menu, app, dialog, screen, session, shell, type WebContents } from "electron";
+import { STARTED_BY } from "./checkout.ts";
+import { openLog, type Log } from "./log.ts";
 import { dockTemplate, menuTemplate } from "./menu.ts";
 import { placeFor, readPlaces, type Place, type Places, type Size } from "./places.ts";
 import { hubTokenIn, quitWarning, stopsIn, type Stop } from "./quitting.ts";
+import { loginPath } from "./shellpath.ts";
 import { blankWent, chartAddressIn, navigate, permitted, popup, signInHash } from "./windows.ts";
 
 // The chart's port when HUB_PORT doesn't say: src/services/outposts/hub.service.ts's HUB_PORT,
@@ -37,6 +46,10 @@ const ROOT = resolve(__dirname, "..", "..");
 // The app's icon, drawn from the brand kit by scripts/desktop-icon.mjs. The Dock takes it as the
 // app starts; off macOS each window carries it (there, a window's icon is the taskbar's).
 const ICON = join(ROOT, "desktop", "icon.png");
+// The app bundle whose loader started this (Outpost.app, opened from Finder), or nothing under
+// `npm run app`. Taken out of the environment here so the chart and its outposts don't inherit it.
+const BUNDLE = process.env[STARTED_BY] || null;
+delete process.env[STARTED_BY];
 const FLAGS = ["--dev", "--prod"].filter((f) => process.argv.includes(f));
 const HUB = Number(process.env.HUB_PORT ?? DEFAULT_HUB_PORT);
 const BLANK_WAIT = 60_000;   // how long a hidden empty window may wait to be sent somewhere
@@ -59,6 +72,25 @@ let sure = false;     // the quit needs no asking: it's been agreed to, or there
 
 const SAFE = { contextIsolation: true, nodeIntegration: false, sandbox: true, webviewTag: false } as const;
 
+// ---------- The log ----------
+
+// Opened once the app is ready (desktop/log.ts): what the chart prints, and the app's own lines.
+let log: Log | null = null;
+
+// Something worth a line that isn't worth a box: to the terminal, if there is one, and the log.
+function note(text: string) {
+  console.error(text);
+  log?.say(text);
+}
+
+// View → Show Log: the log in whatever the system reads logs with (Console, on macOS, which
+// follows it as it grows), or failing that the file picked out in its folder.
+function showLog() {
+  const file = log?.file;
+  if (!file) return;
+  void shell.openPath(file).then((failed) => { if (failed) shell.showItemInFolder(file); });
+}
+
 // ---------- Where the windows were left ----------
 
 // Kept with the app's own data (beside its sign-ins), not in the checkout or an outpost's folder.
@@ -75,7 +107,7 @@ function savePlaces() {
     mkdirSync(dirname(file), { recursive: true });
     writeFileSync(`${file}.tmp`, `${JSON.stringify(places, null, 2)}\n`);
     renameSync(`${file}.tmp`, file);
-  } catch (e) { console.error(`Couldn't keep where the windows are (${file}):`, e instanceof Error ? e.message : e); }
+  } catch (e) { note(`Couldn't keep where the windows are (${file}): ${e instanceof Error ? e.message : String(e)}`); }
 }
 
 // A window where it was left (places.ts says whether that's still somewhere on a screen), or at
@@ -138,7 +170,7 @@ function openOutpost(port: number, url: string) {
 // the template lists the outposts' windows, so it's built again as they open, close and are named.
 function setMenus() {
   const outposts = [...outpostWins.values()].filter((w) => !w.isDestroyed()).map((w) => ({ name: w.getTitle() || "Outpost", show: () => show(w) }));
-  Menu.setApplicationMenu(Menu.buildFromTemplate(menuTemplate(process.platform, { chart: openChart, outposts })));
+  Menu.setApplicationMenu(Menu.buildFromTemplate(menuTemplate(process.platform, { chart: openChart, outposts, log: showLog })));
 }
 function relist() {
   if (process.platform !== "darwin" && app.isReady()) setMenus();
@@ -164,7 +196,7 @@ function tell(message: string, detail: string) {
 }
 
 function external(url: string) {
-  shell.openExternal(url).catch((e) => console.error(`Couldn't open ${url}:`, e instanceof Error ? e.message : e));
+  shell.openExternal(url).catch((e) => note(`Couldn't open ${url}: ${e instanceof Error ? e.message : String(e)}`));
 }
 
 // The chart's page expects to leave for the outpost it launched, and waits ("Entering…", every
@@ -255,10 +287,17 @@ const listening = (port: number) => new Promise<boolean>((done) => {
 });
 
 // Start the chart as `npm start` does, on your own Node (tsx's own launcher finds it on the
-// PATH), and resolve with its address once it has said it.
-function startChart(): Promise<string> {
+// PATH), and resolve with its address once it has said it. Opened from Finder the app's PATH is
+// the system's bare one, with neither your node nor claude on it, so there the chart (and through
+// it the outposts) gets your login shell's instead (desktop/shellpath.ts).
+async function startChart(): Promise<string> {
   const tsx = join(ROOT, "node_modules", ".bin", process.platform === "win32" ? "tsx.cmd" : "tsx");
-  if (!existsSync(tsx)) return Promise.reject(new Error(`${tsx} isn't there: run npm install first.`));
+  if (!existsSync(tsx)) throw new Error(`${tsx} isn't there: run npm install first.`);
+  if (BUNDLE) {
+    const got = await loginPath(process.env);
+    process.env.PATH = got.path;
+    note(got.note);
+  }
   const child = spawn(tsx, ["scripts/launch.ts", "--no-open", ...FLAGS], { cwd: ROOT, env: process.env, stdio: ["ignore", "pipe", "pipe"] });
   chart = child;
   const tail: string[] = [];
@@ -268,6 +307,7 @@ function startChart(): Promise<string> {
       let pending = "";
       from?.on("data", (chunk: Buffer) => {
         to.write(chunk); // as it is: what the chart and its outposts print shows here, as under npm start
+        log?.write(chunk); // and is kept, for when there's no terminal to show it
         pending += chunk.toString("utf8");
         const lines = pending.split("\n");
         pending = lines.pop() ?? "";
@@ -283,8 +323,9 @@ function startChart(): Promise<string> {
     child.once("error", (e) => { if (!said) fail(e); });
     child.once("exit", (code, signal) => {
       chart = null;
-      if (quitting) return app.quit(); // the quit that was waiting on it (before-quit)
       const how = signal ? `was stopped (${signal})` : `exited${code ? ` with code ${code}` : ""}`;
+      log?.say(`The star chart ${how}.`);
+      if (quitting) return app.quit(); // the quit that was waiting on it (before-quit)
       if (!said) return fail(new Error(`The star chart ${how} before it was up.\n\n${tail.join("\n").trim()}`));
       tell("The star chart stopped", `The star chart ${how}, so Outpost will close.\n\n${tail.slice(-8).join("\n").trim()}`);
       app.quit();
@@ -347,18 +388,25 @@ if (!app.requestSingleInstanceLock()) {
   void app.whenReady().then(async () => {
     session.defaultSession.setPermissionRequestHandler((_wc, permission, answer, details) => answer(permitted(permission, details.requestingUrl)));
     session.defaultSession.setPermissionCheckHandler((_wc, permission, origin) => permitted(permission, origin));
+    log = openLog(app.getPath("userData"));
+    log.say(`Outpost started from ${BUNDLE ?? "a terminal (npm run app)"}, on the checkout at ${ROOT}.`);
     loadPlaces();
-    try { app.dock?.setIcon(ICON); } catch (e) { console.error(`The Dock keeps Electron's icon: ${e instanceof Error ? e.message : String(e)}`); }
+    // The bundle carries the icon itself; started any other way, the Dock is handed it here.
+    try { app.dock?.setIcon(ICON); } catch (e) { note(`The Dock keeps the icon it has: ${e instanceof Error ? e.message : String(e)}`); }
     setAbout();
     setMenus();
     app.dock?.setMenu(Menu.buildFromTemplate(dockTemplate({ chart: openChart })));
 
-    if (await listening(HUB)) chartUrl = `http://localhost:${HUB}/`;
-    else {
+    if (await listening(HUB)) {
+      chartUrl = `http://localhost:${HUB}/`;
+      log.say(`The star chart was already up on port ${HUB}, so what it prints is wherever it was started, not here.`);
+    } else {
       const wait = startingWindow();
       try { chartUrl = await startChart(); }
       catch (e) {
-        tell("The star chart didn't start", e instanceof Error ? e.message : String(e));
+        const why = e instanceof Error ? e.message : String(e);
+        log.say(`The star chart didn't start: ${why}`);
+        tell("The star chart didn't start", `${why}\n\nThe log is at ${log.file}`);
         wait.destroy();
         app.quit();
         return;
