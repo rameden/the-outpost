@@ -22,7 +22,8 @@ ui/dist/
 extension/dist/
 extension/*.zip
 
-# The desktop app's main process, built (`npm run app` builds it from desktop/).
+# The desktop app's main process, built (`npm run app` builds it from desktop/), and on macOS the
+# copy of Electron's bundle it runs from, named Outpost (scripts/desktop-start.ts).
 desktop/dist/
 
 # A demo run's own state (its camp, token, sessions and forge), made when the demo is run.
