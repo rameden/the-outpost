@@ -463,8 +463,11 @@ describe("the whole map as rings", () => {
     const group = screen.getByRole("group", { name: "How the whole map is drawn" });
     const pressed = () => [...group.querySelectorAll("button")].map((b) => `${b.textContent} ${b.getAttribute("aria-pressed")}`);
     expect(pressed()).toEqual(["Tree false", "Rings true"]);
+    const scale = () => first.container.querySelector(".trail-zoom output")!.textContent;
+    expect(scale()).toBe("100%");
     fireEvent.click(screen.getByRole("button", { name: "Draw the map smaller" }));
-    expect(first.container.querySelector<HTMLElement>(".trail-sky")!.style.zoom).toBe("0.8");
+    expect(scale()).toBe("71%");
+    expect(first.container.querySelector<HTMLElement>(".trail-sky")!.style.transform).toContain("scale(0.7143)");
     fireEvent.click(screen.getByRole("button", { name: "Tree" }));
     expect(pressed()).toEqual(["Tree true", "Rings false"]);
     expect(first.container.querySelector(".trail-sky")).toBeNull();
@@ -483,6 +486,35 @@ describe("the whole map as rings", () => {
     fireEvent.keyDown(screen.getByRole("dialog"), { key: "m" });
     expect(again.container.querySelectorAll(".trail-branch")).toHaveLength(2);
     expect(again.container.querySelector(".trail-sky")).toBeNull();
+  });
+
+  test("the rings are looked at as Orbit is: scroll to zoom about the pointer, drag to move, arrows to move, 0 for all of it", () => {
+    const { container } = mount(two());
+    const dialog = screen.getByRole("dialog");
+    fireEvent.keyDown(dialog, { key: "m" });
+    const box = container.querySelector<HTMLElement>(".trail-sky-box")!, sky = container.querySelector<HTMLElement>(".trail-sky")!;
+    const scale = () => container.querySelector(".trail-zoom output")!.textContent;
+    const at = () => sky.style.transform.match(/translate\((-?[\d.]+)px, (-?[\d.]+)px\)/)!.slice(1).map(Number);
+    const start = at();
+    // Scrolling in zooms closer; the stars behind are Orbit's own sheets, moved with it.
+    fireEvent.wheel(box, { deltaY: -200 });
+    expect(parseInt(scale()!)).toBeGreaterThan(100);
+    expect(container.querySelectorAll(".trail-stars .orb-stars")).toHaveLength(3);
+    // A drag moves the map with the pointer; a nudge of a few pixels is still a click.
+    const before = at();
+    fireEvent.pointerDown(box, { button: 0, pointerId: 1, clientX: 100, clientY: 100 });
+    fireEvent.pointerMove(box, { pointerId: 1, clientX: 102, clientY: 101 });
+    expect(at()).toEqual(before);
+    fireEvent.pointerMove(box, { pointerId: 1, clientX: 140, clientY: 80 });
+    fireEvent.pointerUp(box, { pointerId: 1 });
+    expect(at()[0]).toBeCloseTo(before[0] + 40, 1);
+    expect(at()[1]).toBeCloseTo(before[1] - 20, 1);
+    fireEvent.keyDown(dialog, { key: "ArrowLeft" });
+    expect(at()[0]).toBeCloseTo(before[0] + 100, 1);
+    // 0: all of it in sight again, as it opened.
+    fireEvent.keyDown(dialog, { key: "0" });
+    expect(scale()).toBe("100%");
+    expect(at()).toEqual(start);
   });
 
   test("Replay with the rings on: the day's plans join as rings, and a moon goes nowhere", async () => {

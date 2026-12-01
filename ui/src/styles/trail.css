@@ -108,14 +108,25 @@ button.trail-chip:hover { border-color: var(--c, var(--c-other)); background: co
 :is(.trail-run, .trail-ring-run).running .trail-ring-no { border-color: var(--accent); color: var(--accent-deep); }
 .trail-ring-run.hot .trail-ring-no { padding: 0 3px; border: 2px solid var(--accent); }
 .trail-sky-side { min-width: 0; min-height: 0; display: flex; flex-direction: column; }
-.trail-sky-well { position: relative; flex: 1; min-height: 0; display: flex; isolation: isolate; }
-.trail-sky-box { position: relative; flex: 1; min-width: 0; min-height: 0; display: flex; overflow: auto; padding: 16px 28px; }
-/* Orbit's night sky behind the rings (Orbit's sheets, which reach a tile past the top and left: clipped here. Styled as "> *": the class names are Orbit's own). On a light page the stars are in ink. */
+/* The rings stand on Orbit's night sky, dark whatever the theme: Orbit's own background and its
+   colours (as orbit.css gives them), given here as the page's names so everything drawn on it follows. */
+.trail-sky-well {
+  --bg: #0a0d15; --surface: #0e131d; --surface-2: #151b28; --border: #262e3e; --border-strong: #3d485e;
+  --text: #ece6d9; --muted: #98a0b2; --faint: #626b7d;
+  --accent: #e6a53a; --accent-deep: #f0b24a; --accent-soft: #3a2a14; --accent-ink: #1b1308;
+  --good: #93c47d; --good-soft: #1f2a1b; --bad: #e5604d; --bad-soft: #33201a;
+  --c-quartermaster: #f0a640; --c-scout: #93c47d; --c-scribe: #ada2f2; --c-artificer: #e8935f; --c-warden: #8fb0ea; --c-wizard: #d79be0; --c-other: #7cb7c4;
+  position: relative; flex: 1; min-height: 0; display: flex; isolation: isolate; color: var(--text); color-scheme: dark;
+  background: radial-gradient(120% 95% at 50% 42%, #101627 0%, #090c15 48%, #05070c 100%);
+}
+/* The window on the rings: nothing in it scrolls; the camera (Trail.tsx: TrailRings) moves the drawing.
+   Clipped, not hidden, so tabbing to a waypoint can't scroll it either. The padding is the room kept round the rings when they're fitted. */
+.trail-sky-box { position: relative; flex: 1; min-width: 0; min-height: 0; overflow: clip; padding: 16px 28px; cursor: grab; touch-action: none; }
+.trail-sky-box.dragging { cursor: grabbing; }
+.trail-sky-box.dragging * { cursor: grabbing; }
+/* Orbit's three sheets of stars (which reach a tile past the top and left: clipped here). */
 .trail-stars { position: absolute; inset: 0; z-index: -1; overflow: clip; pointer-events: none; }
-.trail-stars > * { filter: invert(1) hue-rotate(180deg) saturate(.6); opacity: .45; }
-@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .trail-stars > * { filter: none; opacity: .9; } }
-:root[data-theme="dark"] .trail-stars > * { filter: none; opacity: .9; }
-.trail-sky { position: relative; flex: none; margin: auto; }
+.trail-sky { position: absolute; top: 0; left: 0; transform-origin: 0 0; will-change: transform; }
 .trail-bearing { stroke: var(--border); stroke-width: 1; }
 .trail-rim { fill: none; stroke: var(--border-strong); stroke-width: 1; }
 .trail-ticks { fill: none; stroke: var(--border-strong); stroke-width: 6; }
