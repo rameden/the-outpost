@@ -139,3 +139,27 @@ test("an outpost started elsewhere is launched with a link asked of it, else its
     if (before === undefined) delete process.env.OUTPOSTS_DIR; else process.env.OUTPOSTS_DIR = before;
   }
 });
+
+test("the chart restarts only when the desktop app started it, and answers before it goes", async () => {
+  const ask = (url: string, token: string, path: string) => fetch(`${url}${path}`, { method: "POST", headers: { "x-hub-token": token, "content-type": "application/json" }, body: "{}" });
+  const port = 47000 + Math.floor(Math.random() * 900);
+  const terminal = startHub({ port, log: () => {} });
+  const url = await terminal.listen();
+  try {
+    const r = await ask(url, terminal.token, "api/restart");
+    assert.equal(r.status, 409);
+    assert.match(((await r.json()) as { error: string }).error, /npm start again/);
+  } finally { await terminal.close(); }
+
+  let restarted = 0;
+  const app = startHub({ port: port + 1, log: () => {}, restart: () => { restarted++; } });
+  const appUrl = await app.listen();
+  try {
+    const r = await ask(appUrl, app.token, "api/restart");
+    assert.equal(r.status, 200);
+    await new Promise((done) => setImmediate(done));
+    assert.equal(restarted, 1);
+    const s = await fetch(`${appUrl}api/update`, { headers: { "x-hub-token": app.token } });
+    assert.equal(((await s.json()) as { canRestart: boolean }).canRestart, true);
+  } finally { await app.close(); }
+});

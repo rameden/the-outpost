@@ -1,0 +1,153 @@
+// Updating Outpost from the star chart. The app runs this checkout's code, so updating it is
+// moving the checkout's main forward to what's been merged, and then starting again on it.
+//
+// Looking (status): fetch main's upstream (origin/main) and say how far behind it this checkout
+// is, with the commits an update would bring. A fetch is kept for half an hour unless asked
+// afresh, so the page can ask each time it loads.
+//
+// Updating (apply): only a fast-forward of main, never a merge or a rebase, so a checkout with
+// commits of its own on main, or on another branch, is left alone and says why. Git itself
+// refuses when an edit that isn't committed is in a file the update changes. After the move it
+// installs packages when package.json or its lock changed, and builds the desktop app's main
+// process again when the desktop shell changed (it's what the app loads as it starts). The page
+// isn't built here: the chart builds it as it starts again, and building it now would hand the
+// outposts still running the old server a page made for the new one.
+//
+// What's running doesn't change until it starts again: the chart and every outpost hold the code
+// they started with. `running` is the commit the chart started on, so the page can say a restart
+// is due even after a `git pull` made in a terminal.
+//
+// No imports from the rest of the camp: the chart (scripts/launch.ts) uses it.
+
+import { execFile, execFileSync } from "node:child_process";
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+
+export const BRANCH = "main";
+export const FRESH_MS = 30 * 60_000;
+const SHOWN = 30; // commits listed
+
+export type Commit = { sha: string; subject: string; when: string };
+export type UpdateStatus = {
+  branch: string;      // the checkout's branch, "" when it's on none
+  upstream: string;    // where main comes from ("origin/main"), "" when it has nowhere
+  head: string;        // the checkout's commit now (short)
+  running: string;     // the commit the chart started on (short)
+  behind: number;      // commits on the upstream that aren't here
+  ahead: number;       // commits here that aren't on the upstream
+  commits: Commit[];   // what an update brings, newest first
+  checked: string;     // when the upstream was last fetched (ISO), "" if never
+  restart: boolean;    // the checkout has moved since the chart started: start again to run it
+  canRestart: boolean; // the desktop app started the chart, so the chart can have it start again
+  blocked?: string;    // why this checkout can't be updated from here
+  error?: string;      // why the last look failed (no network, no access)
+};
+export type UpdateResult = { status: UpdateStatus; did: string[]; appAgain?: string };
+
+export type Ran = { ok: boolean; out: string };
+export type Run = (cmd: string, args: string[], timeoutMs?: number) => Promise<Ran>;
+
+// A command in the checkout, never waiting on a password (a remote that needs one fails instead).
+export const runIn = (root: string): Run => (cmd, args, timeoutMs = 60_000) => new Promise((done) => {
+  execFile(cmd, args, {
+    cwd: root, timeout: timeoutMs, maxBuffer: 32 * 1024 * 1024, windowsHide: true,
+    env: { ...process.env, GIT_TERMINAL_PROMPT: "0", GIT_SSH_COMMAND: process.env.GIT_SSH_COMMAND ?? "ssh -o BatchMode=yes" },
+  }, (err, stdout, stderr) => done({ ok: !err, out: `${stdout}${stderr}`.trim() || (err ? err.message : "") }));
+});
+
+// The checkout's commit as the chart starts (the one it and its outposts run), "" if it isn't one.
+export function headNow(root: string): string {
+  try { return execFileSync("git", ["rev-parse", "--short=12", "HEAD"], { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim(); }
+  catch { return ""; }
+}
+
+const electronVersion = (root: string) => {
+  try { return String(JSON.parse(readFileSync(join(root, "node_modules", "electron", "package.json"), "utf8")).version ?? ""); }
+  catch { return ""; }
+};
+
+// Files that change what the desktop app's main process is (scripts/desktop-build.ts), and the
+// ones that change the app bundle itself (scripts/desktop-app.ts), which only app:install makes again.
+const SHELL = /^(desktop\/(?!dist\/)|scripts\/desktop-)/;
+const BUNDLE = /^desktop\/(loader\.ts|checkout\.ts|icon\.png)$/;
+const PACKAGES = /^(package\.json|package-lock\.json)$/;
+
+const lastLines = (s: string, n = 6) => s.split("\n").filter(Boolean).slice(-n).join("\n");
+
+export function updater(o: { root: string; running: string; canRestart: boolean; run?: Run; now?: () => number }) {
+  const run = o.run ?? runIn(o.root);
+  const now = o.now ?? Date.now;
+  const git = (...args: string[]) => run("git", args);
+  let fetchedAt = 0;
+  let fetchError = "";
+  let going: Promise<UpdateResult> | null = null;
+
+  async function look(fresh: boolean): Promise<UpdateStatus> {
+    const branch = (await git("symbolic-ref", "--short", "-q", "HEAD")).out;
+    const head = (await git("rev-parse", "--short=12", "HEAD")).out;
+    const up = await git("rev-parse", "--abbrev-ref", "--symbolic-full-name", `${BRANCH}@{upstream}`);
+    const upstream = up.ok ? up.out : "";
+    const base = { branch, upstream, head, running: o.running, behind: 0, ahead: 0, commits: [] as Commit[], checked: fetchedAt ? new Date(fetchedAt).toISOString() : "", restart: !!o.running && !!head && head !== o.running, canRestart: o.canRestart };
+    if (!upstream) return { ...base, blocked: `${BRANCH} here doesn't follow a branch anywhere else, so there's nowhere to update it from.` };
+
+    if (fresh || !fetchedAt || now() - fetchedAt > FRESH_MS) {
+      const slash = upstream.indexOf("/");
+      const got = await run("git", ["fetch", "--quiet", "--no-tags", upstream.slice(0, slash), upstream.slice(slash + 1)], 60_000);
+      fetchedAt = now();
+      fetchError = got.ok ? "" : lastLines(got.out, 3) || "git fetch failed.";
+    }
+    const status: UpdateStatus = { ...base, checked: new Date(fetchedAt).toISOString(), ...(fetchError ? { error: fetchError } : {}) };
+
+    // Counted from main (not HEAD), so a checkout on another branch still says how far main is behind.
+    const counts = (await git("rev-list", "--left-right", "--count", `${BRANCH}...${upstream}`)).out.split(/\s+/).map(Number);
+    status.ahead = counts[0] || 0;
+    status.behind = counts[1] || 0;
+    if (status.behind) {
+      const log = await git("log", `--max-count=${SHOWN}`, "--format=%h%x1f%s%x1f%cI", `${BRANCH}..${upstream}`);
+      status.commits = log.out.split("\n").filter(Boolean).map((l) => { const [sha, subject, when] = l.split("\x1f"); return { sha, subject, when }; });
+    }
+    if (branch !== BRANCH) status.blocked = `This checkout is on ${branch ? `the branch ${branch}` : "no branch"}, not ${BRANCH}, and Outpost runs whatever it's on. Switch it back to ${BRANCH} to update it here.`;
+    else if (status.ahead && status.behind) status.blocked = `${BRANCH} here has ${status.ahead} ${status.ahead === 1 ? "commit" : "commits"} that ${upstream} doesn't, so it can't just move forward. Sort that out in a terminal first.`;
+    return status;
+  }
+
+  async function apply(): Promise<UpdateResult> {
+    const before = await look(true);
+    if (before.error) throw new Error(`Couldn't reach ${before.upstream}: ${before.error}`);
+    if (before.blocked) throw new Error(before.blocked);
+    if (!before.behind) return { status: before, did: ["Already up to date."] };
+
+    const from = (await git("rev-parse", "HEAD")).out;
+    const electron = electronVersion(o.root);
+    const moved = await git("merge", "--ff-only", "--quiet", before.upstream);
+    if (!moved.ok) throw new Error(`Git wouldn't move ${BRANCH} forward:\n${lastLines(moved.out)}`);
+    const did = [`Moved ${BRANCH} forward ${before.behind} ${before.behind === 1 ? "commit" : "commits"}, to ${before.upstream}.`];
+    const changed = (await git("diff", "--name-only", from, "HEAD")).out.split("\n").filter(Boolean);
+
+    if (changed.some((f) => PACKAGES.test(f))) {
+      const npm = await run("npm", ["install", "--no-audit", "--no-fund"], 10 * 60_000);
+      if (!npm.ok) throw new Error(`${did[0]} But npm install failed, so restart only once it has worked (run it in the checkout):\n${lastLines(npm.out)}`);
+      did.push("Installed packages: package.json changed.");
+    }
+    const shellBuilt = existsSync(join(o.root, "desktop", "dist", "main.cjs"));
+    if (shellBuilt && changed.some((f) => SHELL.test(f))) {
+      const built = await run(process.execPath, ["--import", "tsx", join("scripts", "desktop-build.ts")], 2 * 60_000);
+      if (!built.ok) throw new Error(`${did.join(" ")} But the desktop app's shell didn't build (npm run app builds it again):\n${lastLines(built.out)}`);
+      did.push("Built the desktop app's shell again.");
+    }
+    const bundleChanged = changed.some((f) => BUNDLE.test(f)) || (!!electron && electronVersion(o.root) !== electron);
+    const appAgain = bundleChanged && existsSync(join(o.root, "desktop", "dist", "Outpost.app"))
+      ? "The app's own bundle changed too. Once Outpost has started again, quit it and run npm run app:install in the checkout, then open it again."
+      : undefined;
+    return { status: await look(false), did, ...(appAgain ? { appAgain } : {}) };
+  }
+
+  return {
+    status: (fresh = false) => look(fresh),
+    // One at a time: a second ask while one is going waits on that one.
+    apply: () => {
+      if (!going) going = apply().finally(() => { going = null; });
+      return going;
+    },
+  };
+}

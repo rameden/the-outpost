@@ -11,7 +11,8 @@
 // running, or go into one that is.
 //
 // Down its left side is the Release notes drawer (ReleaseNotes.tsx): what's changed in Outpost,
-// open beside the chart or folded to a rail, like the workspace in an outpost.
+// open beside the chart or folded to a rail, like the workspace in an outpost. Updates, in the
+// header, brings this checkout up to date and restarts it (Updates.tsx).
 
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type MouseEvent } from "react";
 import { Icon } from "../components/bits.tsx";
@@ -21,6 +22,9 @@ import { PLANET_R, STARS, SUN_R } from "../orbit/scene.ts";
 import { chart, lapOf, lineAt, toneOf } from "./chart.ts";
 import { MaeMark } from "../components/MaeLogo.tsx";
 import { ReleaseDrawer, keepNotesOpen, notesOpenAtFirst } from "./ReleaseNotes.tsx";
+import { ago } from "./ago.ts";
+import { UpdatesButton, UpdatesPanel } from "./Updates.tsx";
+import { useUpdates } from "./hooks/useUpdates.ts";
 
 export type HubOutpost = {
   id: string; name: string; port: number; dir: string;
@@ -50,18 +54,6 @@ async function ask<T>(path: string, body?: object): Promise<T> {
   const j = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(typeof j.error === "string" ? j.error : `The chart's server answered ${r.status}.`);
   return j as T;
-}
-
-// "just now", "5 minutes ago", "3 days ago", then the date.
-export function ago(then: number, now = Date.now()): string {
-  const mins = Math.round((now - then) / 60_000);
-  if (mins < 2) return "just now";
-  if (mins < 60) return `${mins} minutes ago`;
-  const hours = Math.round(mins / 60);
-  if (hours < 24) return `${hours} ${plural(hours, "hour")} ago`;
-  const days = Math.round(hours / 24);
-  if (days < 30) return `${days} ${plural(days, "day")} ago`;
-  return date(then);
 }
 
 const day = (t: number) => date(t);
@@ -108,6 +100,8 @@ export function Hub({ go = (url: string) => location.assign(url) }: { go?: (url:
   const nameField = useRef<HTMLInputElement>(null);
   const [notes, setNotes] = useState(notesOpenAtFirst);
   const toggleNotes = () => setNotes((on) => { keepNotesOpen(!on); return !on; });
+  const updates = useUpdates(ask);
+  const [updating, setUpdating] = useState(false); // the Updates panel is open
 
   const load = useCallback(async () => {
     try { setOutposts((await ask<{ outposts: HubOutpost[] }>("/api/outposts")).outposts); setLost(false); }
@@ -135,8 +129,13 @@ export function Hub({ go = (url: string) => location.assign(url) }: { go?: (url:
   const next = outposts?.length ? latest(up ? outposts.filter((o) => o.running) : outposts) : undefined;
   const starting = outposts?.some((o) => o.starting) ?? false;
 
-  const pick = (id: string) => { setPicked(id); setError(""); setNaming(false); };
-  const shut = () => { setPicked(null); setNaming(false); setError(""); };
+  const pick = (id: string) => { setPicked(id); setError(""); setNaming(false); setUpdating(false); };
+  const shut = () => { setPicked(null); setNaming(false); setUpdating(false); setError(""); };
+  const showUpdates = () => {
+    const on = !updating;
+    setUpdating(on); setNaming(false); setPicked(null); setError("");
+    if (on) void updates.check(true);
+  };
 
   // A double-click on an outpost launches it. The first click opens the panel, which moves the chart
   // over, so the second click lands where the planet was, not on it, and the browser never calls that
@@ -160,7 +159,7 @@ export function Hub({ go = (url: string) => location.assign(url) }: { go?: (url:
   };
 
   // Esc steps back: out of the panel that's open.
-  const open = naming || !!sel;
+  const open = naming || updating || !!sel;
   useEffect(() => {
     if (!open) return;
     const onKey = (ev: KeyboardEvent) => { if (ev.key === "Escape") shut(); };
@@ -244,7 +243,8 @@ export function Hub({ go = (url: string) => location.assign(url) }: { go?: (url:
           {outposts && <p>{outposts.length} {plural(outposts.length, "outpost")} · {up} running</p>}
         </div>
         <div className="con-tools">
-          <button type="button" className="con-tool worded" aria-pressed={naming} onClick={() => { setNaming(!naming); setPicked(null); setError(""); }}>New outpost</button>
+          <UpdatesButton u={updates} pressed={updating} onClick={showUpdates} />
+          <button type="button" className="con-tool worded" aria-pressed={naming} onClick={() => { setNaming(!naming); setPicked(null); setUpdating(false); setError(""); }}>New outpost</button>
         </div>
       </header>
 
@@ -263,7 +263,7 @@ export function Hub({ go = (url: string) => location.assign(url) }: { go?: (url:
               {!outposts.length ? <>
                 <b>There are no outposts yet.</b>
                 <span>Make your first one: it starts empty, with a team, memory and settings of its own.</span>
-                <button type="button" className="btn small primary" onClick={() => { setNaming(true); setPicked(null); setError(""); }}>Make an outpost</button>
+                <button type="button" className="btn small primary" onClick={() => { setNaming(true); setPicked(null); setUpdating(false); setError(""); }}>Make an outpost</button>
               </> : !up ? <>
                 <b>{starting ? "An outpost is starting…" : "No outpost is running."}</b>
                 {!starting && <span>Launch one to go in: it starts, and this page takes you to it, signed in.{outposts.length > 1 ? " Or pick another on the chart." : ""}</span>}
@@ -292,7 +292,9 @@ export function Hub({ go = (url: string) => location.assign(url) }: { go?: (url:
 
       <ReleaseDrawer open={notes} onToggle={toggleNotes} ask={ask} />
 
-      {naming ? (
+      {updating ? (
+        <UpdatesPanel u={updates} onClose={shut} />
+      ) : naming ? (
         <aside className="con-panel" aria-label="A new outpost">
           <header>
             <h3>A new outpost</h3>
