@@ -5,66 +5,34 @@
 // the program runs from, and Electron's own bundle in node_modules says "Electron"; nothing the
 // app does once it's running changes it. So there this runs the app from a copy of that bundle
 // that says Outpost and carries Outpost's icon: desktop/dist/mac.noindex/Outpost.app, made the
-// first time and again when Electron's version or the icon changes.
+// first time and again when Electron's version or the icon changes (scripts/desktop-bundle.ts).
 //
-// The copy is a clone (APFS shares the files, so it takes next to no room) with two things changed:
-// the names in its Info.plist and its icon. Electron's signature is the one the linker gave its
-// program and covers neither, so the copy runs as it is and is the same program to the keychain.
-// Its folder ends in .noindex so Spotlight doesn't offer the copy as an app: opened on its own it
-// has no Outpost in it, only Electron's welcome page. An app you can open from Finder is a later step.
+// The copy has two things changed: the names in its Info.plist and its icon. Electron's signature
+// is the one the linker gave its program and covers neither, so the copy runs as it is and is the
+// same program to the keychain. Its folder ends in .noindex so Spotlight doesn't offer the copy as
+// an app: opened on its own it has no Outpost in it, only Electron's welcome page. The app you
+// open from Finder is a different copy, with a loader in it: `npm run app:build` makes that one
+// (scripts/desktop-app.ts).
 //
 // Off macOS, and if the copy can't be made, it's Electron as installed, as before.
 
-import { execFileSync, spawn } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { createRequire } from "node:module";
-import { dirname, join, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
+import { spawn } from "node:child_process";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { NAME, NOINDEX, ROOT, cloneBundle, electronBundle, electronProgram, iconMark } from "./desktop-bundle.ts";
 
-const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
-const NAME = "Outpost";
-const ICON = join(ROOT, "desktop", "icon.png");
-const HOME = join(ROOT, "desktop", "dist", "mac.noindex");
-const COPY = join(HOME, `${NAME}.app`);
-const MADE_FROM = join(COPY, "Contents", "Resources", "made-from.txt"); // what the copy was made from
-const ICON_SIZES = [16, 32, 128, 256, 512]; // each at 1x and 2x: what an .icns holds
-
-// Under plain Node the electron package is the path to its program.
-const installed = createRequire(import.meta.url)("electron") as unknown as string;
-
-const run = (cmd: string, args: string[]) => { execFileSync(cmd, args, { stdio: ["ignore", "ignore", "pipe"] }); };
+const COPY = join(NOINDEX, `${NAME}.app`);
+const MADE_FROM = join("Contents", "Resources", "made-from.txt"); // in the copy: what it was made from
 
 // The program to run: the copy's on macOS, made first if it's missing or out of date.
 function program(): string {
+  const installed = electronProgram();
   if (process.platform !== "darwin") return installed;
-  const bundle = resolve(dirname(installed), "..", ".."); // …/Electron.app/Contents/MacOS/Electron
   const within = join("Contents", "MacOS", "Electron");
   try {
-    const icon = statSync(ICON);
-    const from = `${readFileSync(join(dirname(bundle), "version"), "utf8").trim()} ${icon.size} ${Math.round(icon.mtimeMs)}`;
-    if (existsSync(MADE_FROM) && readFileSync(MADE_FROM, "utf8") === from) return join(COPY, within);
-
-    const making = join(HOME, "making.app");
-    rmSync(making, { recursive: true, force: true });
-    mkdirSync(HOME, { recursive: true });
-    run("cp", ["-cR", bundle, making]);
-    const plist = join(making, "Contents", "Info.plist");
-    for (const key of ["CFBundleName", "CFBundleDisplayName"]) run("plutil", ["-replace", key, "-string", NAME, plist]);
-
-    const set = join(HOME, "icon.iconset");
-    rmSync(set, { recursive: true, force: true });
-    mkdirSync(set);
-    for (const size of ICON_SIZES) {
-      for (const [times, tag] of [[1, ""], [2, "@2x"]] as const) {
-        run("sips", ["-z", String(size * times), String(size * times), ICON, "--out", join(set, `icon_${size}x${size}${tag}.png`)]);
-      }
-    }
-    run("iconutil", ["-c", "icns", set, "-o", join(making, "Contents", "Resources", "electron.icns")]);
-    rmSync(set, { recursive: true, force: true });
-
-    writeFileSync(join(making, "Contents", "Resources", "made-from.txt"), from);
-    rmSync(COPY, { recursive: true, force: true });
-    renameSync(making, COPY);
+    const from = `${electronBundle().version} ${iconMark()}`;
+    if (existsSync(join(COPY, MADE_FROM)) && readFileSync(join(COPY, MADE_FROM), "utf8") === from) return join(COPY, within);
+    cloneBundle(COPY, join(NOINDEX, "making.app"), (making) => writeFileSync(join(making, MADE_FROM), from));
     return join(COPY, within);
   } catch (e) {
     console.error(`Couldn't make the app's own copy of Electron, so the menu bar says Electron: ${e instanceof Error ? e.message : String(e)}`);

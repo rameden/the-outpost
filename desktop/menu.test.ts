@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import type { MenuItemConstructorOptions } from "electron";
 import { asWritten, dockTemplate, keysIn, menuTemplate } from "./menu.ts";
 
-const NOTHING = { chart: () => {}, outposts: [] };
+const NOTHING = { chart: () => {}, outposts: [], log: () => {} };
 const labels = (items: MenuItemConstructorOptions[]) => items.map((i) => i.label);
 const under = (items: MenuItemConstructorOptions[], label: string) => (items.find((i) => i.label === label)?.submenu ?? []) as MenuItemConstructorOptions[];
 
@@ -19,7 +19,7 @@ test("the menu bar: the app's own menu on a Mac, and File, Edit, View and Window
 
 test("Window: Star Chart shows the chart, and the open outposts are listed where the system doesn't list them", () => {
   const seen: string[] = [];
-  const does = { chart: () => seen.push("chart"), outposts: [{ name: "Outpost: Mae", show: () => seen.push("Mae") }, { name: "Outpost: Work", show: () => seen.push("Work") }] };
+  const does = { chart: () => seen.push("chart"), outposts: [{ name: "Outpost: Mae", show: () => seen.push("Mae") }, { name: "Outpost: Work", show: () => seen.push("Work") }], log: () => seen.push("log") };
   const click = (items: MenuItemConstructorOptions[], label: string) => (items.find((i) => i.label === label)?.click as (() => void) | undefined)?.();
 
   const mac = under(menuTemplate("darwin", does), "Window");
@@ -29,6 +29,16 @@ test("Window: Star Chart shows the chart, and the open outposts are listed where
   click(other, "Star Chart"); click(other, "Outpost: Work");
   click(dockTemplate(does), "Star Chart");
   assert.deepEqual(seen, ["chart", "chart", "Work", "chart"]);
+});
+
+test("View: Show Log opens the log, on every system", () => {
+  for (const platform of ["darwin", "win32", "linux"] as const) {
+    let opened = 0;
+    const item = under(menuTemplate(platform, { ...NOTHING, log: () => { opened++; } }), "View").find((i) => i.label === "Show Log");
+    (item?.click as (() => void) | undefined)?.();
+    assert.equal(opened, 1, platform);
+    assert.equal(item?.accelerator, undefined);
+  }
 });
 
 test("asWritten: a menu key the way the page's shortcut sheet writes one", () => {

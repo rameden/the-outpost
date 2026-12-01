@@ -14,6 +14,7 @@ import type { MenuItemConstructorOptions } from "electron";
 export type MenuDoes = {
   chart: () => void;                              // show the star chart's window, opening it if it was closed
   outposts: { name: string; show: () => void }[]; // the outposts' windows that are open (listed where the system doesn't list them itself)
+  log: () => void;                                // open the app's log (desktop/log.ts)
 };
 
 type Item = MenuItemConstructorOptions;
@@ -41,7 +42,8 @@ export function menuTemplate(platform: NodeJS.Platform, does: MenuDoes): Item[] 
   ] };
   const view: Item = { label: "View", submenu: [
     { role: "reload", accelerator: "CmdOrCtrl+R" }, { role: "forceReload", accelerator: "Shift+CmdOrCtrl+R" },
-    { role: "toggleDevTools", accelerator: mac ? "Alt+Cmd+I" : "Ctrl+Shift+I" }, line,
+    { role: "toggleDevTools", accelerator: mac ? "Alt+Cmd+I" : "Ctrl+Shift+I" },
+    { label: "Show Log", click: does.log }, line, // no key: it's rarely wanted, and the page has most of them
     { role: "resetZoom", accelerator: "CmdOrCtrl+0" }, { role: "zoomIn", accelerator: "CmdOrCtrl+Plus" }, { role: "zoomOut", accelerator: "CmdOrCtrl+-" }, line,
     { role: "togglefullscreen", accelerator: mac ? "Ctrl+Cmd+F" : "F11" },
   ] };
