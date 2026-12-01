@@ -94,7 +94,7 @@ export const reposRoutes: Route[] = [
   // A title and description drafted from the record, for you to edit ({ expedition, base }).
   post("/api/repo/pr/draft", { ...AT, expedition: optionalText, base: optionalText }, async ({ res, body }) => send(res, 200, await draftPullRequest(at(body), { expedition: body.expedition, base: body.base })), { fails: 400 }),
   post("/api/repo/remove", AT, async ({ res, body }) => { await removeWorkspace(at(body)); return send(res, 200, { ok: true }); }, { fails: 400 }),
-  // What reviewers and the checks have said on the branch's pull request: for you to read and send on.
+  // What reviewers and the checks have said on the branch's pull request: the page sends it to the crew when you click.
   post("/api/repo/feedback", AT, async ({ res, body }) => { const f = await pullRequestFeedback(at(body)); markSeen(body.path); return send(res, 200, f); }, { fails: 400 }),
   // New commits, pushed to where the branch already goes (its pull request).
   post("/api/repo/push", AT, async ({ res, body }) => { const pushed = await pushWorkspace(at(body)); after(); return send(res, 200, { ok: true, pushed }); }, { fails: 400 }),
