@@ -34,6 +34,9 @@ const DEFAULT_HUB_PORT = 4700;
 
 // This file runs as desktop/dist/main.cjs, so the checkout is two folders up.
 const ROOT = resolve(__dirname, "..", "..");
+// The app's icon, drawn from the brand kit by scripts/desktop-icon.mjs. The Dock takes it as the
+// app starts; off macOS each window carries it (there, a window's icon is the taskbar's).
+const ICON = join(ROOT, "desktop", "icon.png");
 const FLAGS = ["--dev", "--prod"].filter((f) => process.argv.includes(f));
 const HUB = Number(process.env.HUB_PORT ?? DEFAULT_HUB_PORT);
 const BLANK_WAIT = 60_000;   // how long a hidden empty window may wait to be sent somewhere
@@ -81,7 +84,7 @@ function savePlaces() {
 // before it did, and that it was filling it; one in full screen comes back as an ordinary window.
 function placedWindow(kept: Place | undefined, fresh: Size, keep: (p: Place) => void): BrowserWindow {
   const { maximized, ...bounds } = placeFor(kept, screen.getAllDisplays().map((d) => d.workArea), fresh);
-  const win = new BrowserWindow({ ...bounds, webPreferences: SAFE });
+  const win = new BrowserWindow({ ...bounds, icon: ICON, webPreferences: SAFE });
   if (maximized) win.maximize();
   let timer: NodeJS.Timeout | null = null;
   const note = () => {
@@ -214,7 +217,7 @@ function watchBlank(win: BrowserWindow, openerPort: number) {
     done = true;
     prevent?.();
     if (v.act === "child") {
-      const shown = new BrowserWindow({ width: 1100, height: 800, webPreferences: SAFE });
+      const shown = new BrowserWindow({ width: 1100, height: 800, icon: ICON, webPreferences: SAFE });
       guard(shown.webContents, openerPort);
       void shown.loadURL(to);
     } else if (v.act === "browser") external(v.url);
@@ -232,7 +235,7 @@ function startingWindow(): BrowserWindow {
   const html = `<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">
 <title>Outpost</title><style>body{margin:0;height:100vh;display:grid;place-items:center;font:15px -apple-system,system-ui,sans-serif;background:#14161a;color:#d8dbe0}</style>
 <p>Starting the star chart…</p>`;
-  const win = new BrowserWindow({ width: 360, height: 160, resizable: false, title: "Outpost", backgroundColor: "#14161a", webPreferences: SAFE });
+  const win = new BrowserWindow({ width: 360, height: 160, resizable: false, title: "Outpost", backgroundColor: "#14161a", icon: ICON, webPreferences: SAFE });
   win.webContents.on("will-navigate", (e) => e.preventDefault());
   win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
   void win.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(html)}`);
@@ -345,6 +348,7 @@ if (!app.requestSingleInstanceLock()) {
     session.defaultSession.setPermissionRequestHandler((_wc, permission, answer, details) => answer(permitted(permission, details.requestingUrl)));
     session.defaultSession.setPermissionCheckHandler((_wc, permission, origin) => permitted(permission, origin));
     loadPlaces();
+    try { app.dock?.setIcon(ICON); } catch (e) { console.error(`The Dock keeps Electron's icon: ${e instanceof Error ? e.message : String(e)}`); }
     setAbout();
     setMenus();
     app.dock?.setMenu(Menu.buildFromTemplate(dockTemplate({ chart: openChart })));
