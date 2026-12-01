@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { chartAddress, hubHostOk, hubPage, outpostFacts, signInLinkIn } from "./hub.service.ts";
+import { chartAddress, hubHostOk, hubPage, outpostFacts, runsGoing, signInLinkIn } from "./hub.service.ts";
 import { startHub } from "../../../scripts/launch.ts";
 
 test("the chart answers only to its own address on this machine", () => {
@@ -50,6 +50,16 @@ test("the chart tells counts and dates about an outpost, and nothing for a new o
   assert.equal(outpostFacts(dir).crew, null);
 });
 
+test("the runs going in an outpost are counted from the queue it keeps, and none where it keeps none", () => {
+  const dir = mkdtempSync(join(tmpdir(), "hub-runs-"));
+  assert.equal(runsGoing(dir), 0);
+  mkdirSync(join(dir, "camp"));
+  writeFileSync(join(dir, "camp", "queue.json"), JSON.stringify({ queued: [{ id: "q1", label: "waiting" }], running: [{ id: "r1", label: "one" }, { id: "r2", label: "two" }] }));
+  assert.equal(runsGoing(dir), 2);
+  writeFileSync(join(dir, "camp", "queue.json"), "not json");
+  assert.equal(runsGoing(dir), 0);
+});
+
 test("the page carries this launch's token, and is null before a build", () => {
   const dist = mkdtempSync(join(tmpdir(), "mae-hub-dist-"));
   assert.equal(hubPage(dist, "abc"), null);
@@ -69,6 +79,9 @@ test("the chart's server turns away other hosts and requests without its token",
     const { outposts } = await list.json() as { outposts: { id: string; here: boolean }[] };
     assert.equal(outposts[0].id, "_here");
     assert.equal(outposts[0].here, true);
+    assert.equal((await fetch(`${url}api/quitting`)).status, 401);
+    const stops = await fetch(`${url}api/quitting`, { headers: { "x-hub-token": hub.token } });
+    assert.deepEqual(await stops.json(), { stops: [] }); // it has started none, so stopping it stops none
     assert.equal((await fetch(`${url}api/releases`)).status, 401);
     const notes = await fetch(`${url}api/releases`, { headers: { "x-hub-token": hub.token } });
     assert.equal(notes.status, 200); // the release notes drawer's, read from this checkout's camp/

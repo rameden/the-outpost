@@ -26,7 +26,7 @@ import { randomBytes } from "node:crypto";
 import http from "node:http";
 import { basename, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { HUB_PORT, hubHostOk, hubPage, outpostFacts, signInLinkIn } from "../src/services/outposts/hub.service.ts";
+import { HUB_PORT, hubHostOk, hubPage, outpostFacts, runsGoing, signInLinkIn } from "../src/services/outposts/hub.service.ts";
 import { outpostsHome } from "../src/config/outpost.ts";
 import { SIGN_IN_LINK_ENV } from "../src/services/outposts/signin-print.service.ts";
 import { readJsonFile } from "../src/utils/atomic.ts";
@@ -184,6 +184,9 @@ export function startHub({ port = HUB_PORT, mode = "src" as RunMode, log = (s: s
       // Release notes (src/services/outposts/releases.service.ts): what changed in Outpost itself, kept in this checkout's camp/. The page's
       // drawer reads them; Check now writes the next ones from the pull requests merged since.
       if (req.method === "GET" && path === "/api/releases") return send(res, 200, readReleases());
+      // What stopping the chart now would stop: the outposts it started, each with the runs going
+      // in it. The desktop app asks before it quits (desktop/main.ts), to warn before cutting one off.
+      if (req.method === "GET" && path === "/api/quitting") return send(res, 200, { stops: outposts().filter((o) => kids.has(idOf(o))).map((o) => ({ name: o.name, runs: runsGoing(o.dir) })) });
       if (req.method !== "POST") return send(res, 404, { error: "Not found" });
       const body = await readJson(req);
       const pick = () => outposts().find((o) => idOf(o) === String(body.id ?? ""));

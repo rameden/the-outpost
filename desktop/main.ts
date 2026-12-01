@@ -10,16 +10,22 @@
 //
 // If the chart is already up (npm start in a terminal), the app opens a window on it and leaves
 // it alone when it quits. Otherwise the app starts it, prints what it prints, and stops it (and
-// with it the outposts it started) when the app quits. Closing a window never stops anything.
+// with it the outposts it started) when the app quits, asking first if that would cut a run off.
+// Closing a window never stops anything.
 //
-// Which window a link opens in, or whether it goes to the system's browser, is decided in
-// desktop/windows.ts; this file only does what that says.
+// The rules are in files of their own, free of Electron so they can be tested, and this file only
+// does what they say: windows.ts (which window a link opens in, or whether it goes to the
+// system's browser), places.ts (where a window was left), menu.ts (the menus) and quitting.ts
+// (what to say before a quit that would cut a run off).
 
 import { spawn, type ChildProcess } from "node:child_process";
-import { existsSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import net from "node:net";
-import { join, resolve } from "node:path";
-import { BrowserWindow, app, dialog, session, shell, type WebContents } from "electron";
+import { dirname, join, resolve } from "node:path";
+import { BrowserWindow, Menu, app, dialog, screen, session, shell, type WebContents } from "electron";
+import { dockTemplate, menuTemplate } from "./menu.ts";
+import { placeFor, readPlaces, type Place, type Places, type Size } from "./places.ts";
+import { hubTokenIn, quitWarning, stopsIn, type Stop } from "./quitting.ts";
 import { blankWent, chartAddressIn, navigate, permitted, popup, signInHash } from "./windows.ts";
 
 // The chart's port when HUB_PORT doesn't say: src/services/outposts/hub.service.ts's HUB_PORT,
@@ -32,6 +38,8 @@ const FLAGS = ["--dev", "--prod"].filter((f) => process.argv.includes(f));
 const HUB = Number(process.env.HUB_PORT ?? DEFAULT_HUB_PORT);
 const BLANK_WAIT = 60_000;   // how long a hidden empty window may wait to be sent somewhere
 const STOP_WAIT = 20_000;    // how long the chart gets to stop its outposts before it's killed
+const ASK_WAIT = 1_500;      // how long the chart gets to say what a quit would stop
+const PLACE_WAIT = 400;      // how long a window has to sit still before its place is written down
 
 app.setName("Outpost");
 
@@ -42,16 +50,61 @@ const outpostWins = new Map<number, BrowserWindow>(); // by port
 
 // The chart, when the app started it.
 let chart: ChildProcess | null = null;
-let quitting = false;
+let quitting = false; // the chart has been told to stop, and the quit is waiting on it
+let asking = false;   // the quit is waiting on what the chart would stop, or on the box that asks
+let sure = false;     // the quit needs no asking: it's been agreed to, or there's no one to ask (a signal)
 
 const SAFE = { contextIsolation: true, nodeIntegration: false, sandbox: true, webviewTag: false } as const;
+
+// ---------- Where the windows were left ----------
+
+// Kept with the app's own data (beside its sign-ins), not in the checkout or an outpost's folder.
+const placesFile = () => join(app.getPath("userData"), "windows.json");
+let places: Places = { outposts: {} };
+
+function loadPlaces() {
+  try { places = readPlaces(readFileSync(placesFile(), "utf8")); } catch { /* none kept yet */ }
+}
+
+function savePlaces() {
+  const file = placesFile();
+  try {
+    mkdirSync(dirname(file), { recursive: true });
+    writeFileSync(`${file}.tmp`, `${JSON.stringify(places, null, 2)}\n`);
+    renameSync(`${file}.tmp`, file);
+  } catch (e) { console.error(`Couldn't keep where the windows are (${file}):`, e instanceof Error ? e.message : e); }
+}
+
+// A window where it was left (places.ts says whether that's still somewhere on a screen), or at
+// `fresh` the first time. `keep` is handed its place whenever it's moved or resized and has sat
+// still a moment, and once more as it closes. A window filling the screen keeps the place it had
+// before it did, and that it was filling it; one in full screen comes back as an ordinary window.
+function placedWindow(kept: Place | undefined, fresh: Size, keep: (p: Place) => void): BrowserWindow {
+  const { maximized, ...bounds } = placeFor(kept, screen.getAllDisplays().map((d) => d.workArea), fresh);
+  const win = new BrowserWindow({ ...bounds, webPreferences: SAFE });
+  if (maximized) win.maximize();
+  let timer: NodeJS.Timeout | null = null;
+  const note = () => {
+    timer = null;
+    if (win.isDestroyed()) return;
+    keep({ ...win.getNormalBounds(), ...(win.isMaximized() ? { maximized: true } : {}) });
+    savePlaces();
+  };
+  const soon = () => { if (timer) clearTimeout(timer); timer = setTimeout(note, PLACE_WAIT); };
+  win.on("move", soon);
+  win.on("resize", soon);
+  win.on("maximize", soon);
+  win.on("unmaximize", soon);
+  win.on("close", () => { if (timer) clearTimeout(timer); note(); });
+  return win;
+}
 
 // ---------- The windows ----------
 
 function openChart() {
   if (!chartUrl) return;
   if (chartWin && !chartWin.isDestroyed()) { show(chartWin); return; }
-  chartWin = new BrowserWindow({ width: 1100, height: 800, webPreferences: SAFE });
+  chartWin = placedWindow(places.chart, { width: 1100, height: 800 }, (p) => { places.chart = p; });
   guard(chartWin.webContents, HUB);
   chartWin.on("closed", () => { chartWin = null; });
   void chartWin.loadURL(chartUrl);
@@ -67,11 +120,32 @@ function openOutpost(port: number, url: string) {
     show(open);
     return;
   }
-  const win = new BrowserWindow({ width: 1400, height: 900, webPreferences: SAFE });
+  const win = placedWindow(places.outposts[port], { width: 1400, height: 900 }, (p) => { places.outposts[port] = p; });
   outpostWins.set(port, win);
   guard(win.webContents, port);
-  win.on("closed", () => { if (outpostWins.get(port) === win) outpostWins.delete(port); });
+  win.on("closed", () => { if (outpostWins.get(port) === win) outpostWins.delete(port); relist(); });
+  win.on("page-title-updated", () => setImmediate(relist)); // once the window has taken the new title
   void win.loadURL(url);
+  relist();
+}
+
+// ---------- The menus ----------
+
+// The menu bar, from desktop/menu.ts. macOS lists the open windows under Window itself; elsewhere
+// the template lists the outposts' windows, so it's built again as they open, close and are named.
+function setMenus() {
+  const outposts = [...outpostWins.values()].filter((w) => !w.isDestroyed()).map((w) => ({ name: w.getTitle() || "Outpost", show: () => show(w) }));
+  Menu.setApplicationMenu(Menu.buildFromTemplate(menuTemplate(process.platform, { chart: openChart, outposts })));
+}
+function relist() {
+  if (process.platform !== "darwin" && app.isReady()) setMenus();
+}
+
+// About Outpost says Outpost and the checkout's version, not Electron's.
+function setAbout() {
+  let version = "";
+  try { version = String(JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8")).version ?? ""); } catch { /* it says no version */ }
+  app.setAboutPanelOptions({ applicationName: "Outpost", applicationVersion: version, version: "" });
 }
 
 function show(win: BrowserWindow) {
@@ -215,6 +289,31 @@ function startChart(): Promise<string> {
   });
 }
 
+// What quitting would stop, as the chart tells it, asked the way its own page asks: the token the
+// page carries, then /api/quitting with it (scripts/launch.ts). A chart that doesn't answer, or
+// takes long, or is an older one without the route, is no reason to hold a quit up: nothing to warn of.
+async function stops(): Promise<Stop[]> {
+  try {
+    const cut = AbortSignal.timeout(ASK_WAIT);
+    const at = `http://127.0.0.1:${HUB}/`;
+    const token = hubTokenIn(await (await fetch(at, { signal: cut })).text());
+    if (!token) return [];
+    const res = await fetch(`${at}api/quitting`, { headers: { "x-hub-token": token }, signal: cut });
+    return res.ok ? stopsIn(await res.json()) : [];
+  } catch { return []; }
+}
+
+// Quit, asking first when a run is going in an outpost the quit would stop (desktop/quitting.ts).
+async function askToQuit() {
+  asking = true;
+  const warning = quitWarning(await stops());
+  const go = !warning || dialog.showMessageBoxSync({ type: "warning", title: "Outpost", ...warning, buttons: ["Quit", "Cancel"], defaultId: 1, cancelId: 1 }) === 0;
+  asking = false;
+  if (!go) return;
+  sure = true;
+  app.quit();
+}
+
 // ---------- The app ----------
 
 if (!app.requestSingleInstanceLock()) {
@@ -222,17 +321,21 @@ if (!app.requestSingleInstanceLock()) {
 } else {
   app.on("second-instance", () => openChart());
 
-  // Quitting with the chart ours: hold the quit until it has stopped its outposts and gone.
+  // Quitting with the chart ours: ask first if it would cut a run off, then hold the quit until
+  // the chart has stopped its outposts and gone. (A chart that was already up is left as it is,
+  // so there's nothing to ask and nothing to wait for.)
   app.on("before-quit", (e) => {
     if (!chart || chart.exitCode !== null || chart.signalCode !== null) return;
     e.preventDefault();
-    if (quitting) return;
+    if (quitting || asking) return;
+    if (!sure) { void askToQuit(); return; }
     quitting = true;
     const kid = chart;
     setTimeout(() => { if (kid.exitCode === null && kid.signalCode === null) kid.kill("SIGKILL"); }, STOP_WAIT).unref();
     kid.kill("SIGTERM");
   });
-  for (const sig of ["SIGINT", "SIGTERM", "SIGHUP"] as const) process.on(sig, () => app.quit());
+  // Told to stop from outside (Ctrl+C in the terminal it was started from): no box to answer.
+  for (const sig of ["SIGINT", "SIGTERM", "SIGHUP"] as const) process.on(sig, () => { sure = true; app.quit(); });
 
   // macOS keeps an app open with no windows (the Dock brings the chart back); elsewhere it closes.
   app.on("window-all-closed", () => { if (process.platform !== "darwin") app.quit(); });
@@ -241,6 +344,10 @@ if (!app.requestSingleInstanceLock()) {
   void app.whenReady().then(async () => {
     session.defaultSession.setPermissionRequestHandler((_wc, permission, answer, details) => answer(permitted(permission, details.requestingUrl)));
     session.defaultSession.setPermissionCheckHandler((_wc, permission, origin) => permitted(permission, origin));
+    loadPlaces();
+    setAbout();
+    setMenus();
+    app.dock?.setMenu(Menu.buildFromTemplate(dockTemplate({ chart: openChart })));
 
     if (await listening(HUB)) chartUrl = `http://localhost:${HUB}/`;
     else {
