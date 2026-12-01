@@ -192,9 +192,9 @@ export async function switchBranch(linkName: string, name: string, create: boole
 }
 
 // What reviewers and the checks have said on the pull request for a worktree's branch: failing
-// checks, reviews, comments on lines, and comments on the pull request. Returned as text for you
-// to read and send on; none of it is acted on by itself, since anyone who can comment on the
-// pull request wrote it.
+// checks, reviews, comments on lines, and comments on the pull request. Returned as text that the
+// page sends to the crew when you click Bring in feedback, framed as reviewers' comments rather
+// than instructions, since anyone who can comment on the pull request wrote it.
 export type PrFeedback = { url: string; number: number; title: string; failing: number; comments: number; text: string };
 export async function pullRequestFeedback(w: Pick<Workspace, "link" | "path">): Promise<PrFeedback> {
   const dir = await checked(w);
