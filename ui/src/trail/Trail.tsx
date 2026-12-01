@@ -32,7 +32,7 @@
 // where it stood first. Changing how you look at the map (one plan or all, tree or rings, bigger or
 // smaller, into or out of a replay) moves nothing: that view is simply there.
 
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type RefObject } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type FocusEvent, type KeyboardEvent, type PointerEvent as ReactPointer, type RefObject } from "react";
 import { api, errorText, storeGet, storeSet } from "../services/api.service.ts";
 import { Icon } from "../components/bits.tsx";
 import { Dialog } from "../components/Dialog.tsx";
@@ -47,7 +47,6 @@ import type { CampEvent, CampState } from "../types/camp.ts";
 import { motionOK } from "../utils/motion.ts";
 import { useLingering } from "../hooks/useLingering.ts";
 import { glideFrom } from "./glide.ts";
-import { useMiddle } from "./hooks/useMiddle.ts";
 import { useSettle } from "./hooks/useSettle.ts";
 import { Loose, QUEST_SAYS, questState, runsOf, statesOf, stepSays, tally, TrailGround, trailsOf, type CrewId, type Open, type Trailhead } from "./Ground.tsx";
 import { DISC, MOON, moonsOf, ringsOf } from "./rings.ts";
@@ -83,19 +82,21 @@ function Moon({ q, at, ended, expId, crewId, onOpen }: { q: PlanQuest; at: { dx:
 // pointing at (or have tabbed to) says in full. sky: the drawing, for the map to be fitted to the window.
 // going: the plans that have just gone, still drawn while they fade. The plans by name, and the
 // map itself, glide to make room when one joins or goes.
-// How far each sheet of stars drifts for a pixel the rings are scrolled: Orbit's depths, made big enough to be felt.
-const STAR_DRIFT = 2.4;
+// The rings are looked at the way Orbit is: scroll to zoom about the pointer, drag to move, the
+// keyboard's + and - closer and further, 0 back to all of it in sight, and the arrows to move. Until
+// you've moved it the camera keeps all of it in sight (fitted again as a plan joins); once you have,
+// it stays where you put it. It's moved a frame at a time from here, not drawn again by React.
+export type RingCam = { zoom: (by: number) => void; pan: (dx: number, dy: number) => void; fit: () => void };
+const NEAR = 4, FAR = 0.1; // how close and how far the camera goes (1: drawn its own size)
+type Cam = { x: number; y: number; k: number }; // the point of the map in the middle of the window, and how big it's drawn
 
-function TrailRings({ plans, going, crewId, openIn, onOnly, zoom, sky }: {
-  plans: Trailhead[]; going: Set<string>; crewId: CrewId; openIn: (p: Trailhead) => Open | undefined; onOnly: (expId: string) => void; zoom: number; sky: RefObject<HTMLDivElement | null>;
+function TrailRings({ plans, going, crewId, openIn, onOnly, cam: ctl, scale }: {
+  plans: Trailhead[]; going: Set<string>; crewId: CrewId; openIn: (p: Trailhead) => Open | undefined; onOnly: (expId: string) => void;
+  cam: RefObject<RingCam | null>; scale: RefObject<HTMLOutputElement | null>;
 }) {
   const runs = useRef<HTMLOListElement>(null), stars = useRef<(HTMLDivElement | null)[]>([]);
+  const box = useRef<HTMLDivElement>(null), sky = useRef<HTMLDivElement>(null);
   useSettle(runs);
-  useMiddle(sky, zoom);
-  const drift = (box: HTMLElement) => STARS.forEach(([tile, depth], j) => {
-    const el = stars.current[j];
-    if (el) el.style.transform = `translate3d(${wrap(-box.scrollLeft * depth * STAR_DRIFT, tile).toFixed(1)}px, ${wrap(-box.scrollTop * depth * STAR_DRIFT, tile).toFixed(1)}px, 0)`;
-  });
   // Laid out again only when a plan's shape changes or one joins, not each time a quest moves.
   const shape = JSON.stringify(plans.map((p) => [p.expId, p.thread, p.plan.steps.map((s) => [s.n, s.after])]));
   const map = useMemo(() => ringsOf(plans.map((p) => ({ expId: p.expId, thread: p.thread, steps: p.plan.steps }))), [shape]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -105,6 +106,108 @@ function TrailRings({ plans, going, crewId, openIn, onOnly, zoom, sky }: {
   const hotPlan = hot && by.get(hot.expId), hotStep = hotPlan?.plan.steps.find((s) => s.n === hot?.n);
   const hotState = hotPlan && hotStep ? stepState(hotStep, hotPlan.plan.ended) : undefined;
   const { c, size } = map, far = c - 14; // far: the rim
+  // The camera. mine: where you've put it (null: all of it in sight). seen: the size it was last drawn
+  // for, so a map that grows round its middle keeps what you were looking at where it was.
+  const mine = useRef<Cam | null>(null), seen = useRef({ c, glide: false });
+  const fitted = (): Cam => {
+    const el = box.current;
+    if (!el?.clientWidth) return { x: c, y: c, k: 1 };
+    const pad = getComputedStyle(el), px = (v: string) => parseFloat(v) || 0;
+    const wide = el.clientWidth - px(pad.paddingLeft) - px(pad.paddingRight), tall = el.clientHeight - px(pad.paddingTop) - px(pad.paddingBottom);
+    return { x: c, y: c, k: Math.max(FAR, Math.min(1, wide / size, tall / size)) };
+  };
+  const view = () => mine.current ?? fitted();
+  const show = () => {
+    const el = box.current, it = sky.current;
+    if (!el || !it) return;
+    const v = view(), w = el.clientWidth, h = el.clientHeight;
+    it.style.transition = seen.current.glide ? "transform 420ms var(--ease)" : "";
+    seen.current.glide = false;
+    it.style.transform = `translate(${(w / 2 - v.x * v.k).toFixed(2)}px, ${(h / 2 - v.y * v.k).toFixed(2)}px) scale(${v.k.toFixed(4)})`;
+    // Orbit's three sheets of stars, shifted as the camera moves, the nearer the further.
+    STARS.forEach(([tile, depth], j) => {
+      const sheet = stars.current[j];
+      if (sheet) sheet.style.transform = `translate3d(${wrap(-v.x * v.k * depth, tile).toFixed(1)}px, ${wrap(-v.y * v.k * depth, tile).toFixed(1)}px, 0)`;
+    });
+    const says = `${Math.round(v.k * 100)}%`;
+    if (scale.current && scale.current.textContent !== says) scale.current.textContent = says;
+  };
+  const zoom = (by: number, px?: number, py?: number) => {
+    const el = box.current, v = view(), k = Math.min(NEAR, Math.max(FAR, v.k * by));
+    if (!el) return;
+    const dx = (px ?? el.clientWidth / 2) - el.clientWidth / 2, dy = (py ?? el.clientHeight / 2) - el.clientHeight / 2;
+    const wx = v.x + dx / v.k, wy = v.y + dy / v.k; // what's under the pointer stays under it
+    mine.current = { k, x: wx - dx / k, y: wy - dy / k };
+    show();
+  };
+  const pan = (dx: number, dy: number) => { const v = view(); mine.current = { ...v, x: v.x - dx / v.k, y: v.y - dy / v.k }; show(); };
+  const fit = () => { mine.current = null; seen.current.glide = motionOK(); show(); };
+  const act = useRef({ zoom, pan, fit, show });
+  act.current = { zoom, pan, fit, show };
+  useLayoutEffect(() => {
+    ctl.current = { zoom: (by) => act.current.zoom(by), pan: (dx, dy) => act.current.pan(dx, dy), fit: () => act.current.fit() };
+    return () => { ctl.current = null; };
+  }, [ctl]);
+  // The map grows round its middle as rings join: a camera you've put somewhere moves with it, and
+  // one that's keeping it all in sight glides to the new fit.
+  useLayoutEffect(() => {
+    const was = seen.current.c;
+    if (was !== c) {
+      if (mine.current) mine.current = { ...mine.current, x: mine.current.x + c - was, y: mine.current.y + c - was };
+      else seen.current.glide = motionOK();
+      seen.current.c = c;
+    }
+    show();
+  });
+  // And when the window changes size.
+  useEffect(() => {
+    const el = box.current;
+    if (!el || typeof ResizeObserver !== "function") return;
+    const ro = new ResizeObserver(() => act.current.show());
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  // Scroll to zoom, about the pointer. (Set by hand: React's own wheel listener can't stop the page scrolling.)
+  useEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    const onWheel = (ev: WheelEvent) => {
+      ev.preventDefault();
+      const r = el.getBoundingClientRect();
+      act.current.zoom(Math.exp(-ev.deltaY * (ev.ctrlKey ? 0.012 : ev.deltaMode === 1 ? 0.05 : 0.0016)), ev.clientX - r.left, ev.clientY - r.top);
+    };
+    el.addEventListener("wheel", onWheel, { passive: false });
+    return () => el.removeEventListener("wheel", onWheel);
+  }, []);
+  // Drag to move. The pointer is only held once it has really moved, so a click on a waypoint or a moon stays a click.
+  const drag = useRef<{ id: number; x: number; y: number; moving: boolean } | null>(null);
+  const onDown = (ev: ReactPointer<HTMLDivElement>) => { if (ev.button === 0) drag.current = { id: ev.pointerId, x: ev.clientX, y: ev.clientY, moving: false }; };
+  const onMove = (ev: ReactPointer<HTMLDivElement>) => {
+    const d = drag.current;
+    if (!d || d.id !== ev.pointerId) return;
+    const dx = ev.clientX - d.x, dy = ev.clientY - d.y;
+    if (!d.moving) {
+      if (Math.hypot(dx, dy) < 5) return;
+      d.moving = true;
+      ev.currentTarget.setPointerCapture?.(ev.pointerId);
+      ev.currentTarget.classList.add("dragging");
+    }
+    d.x = ev.clientX; d.y = ev.clientY;
+    pan(dx, dy);
+  };
+  const onUp = (ev: ReactPointer<HTMLDivElement>) => {
+    // (A drag that ends over a waypoint or a moon isn't a click on it.)
+    if (drag.current?.moving) ev.currentTarget.addEventListener("click", (e) => { e.stopPropagation(); e.preventDefault(); }, { capture: true, once: true });
+    drag.current = null;
+    ev.currentTarget.classList.remove("dragging");
+  };
+  // A waypoint tabbed to that's out of sight is brought into the middle.
+  const onFocus = (ev: FocusEvent<HTMLDivElement>) => {
+    const el = box.current, at = ev.target.getBoundingClientRect(), r = el?.getBoundingClientRect();
+    if (!el || !r || !r.width) return;
+    const mx = at.left + at.width / 2, my = at.top + at.height / 2;
+    if (mx < r.left + 24 || mx > r.right - 24 || my < r.top + 24 || my > r.bottom - 24) pan(r.left + r.width / 2 - mx, r.top + r.height / 2 - my);
+  };
   return (
     <div className="trail-map whole rings">
       <ol className="trail-runs" ref={runs} aria-label="Every plan, newest first">
@@ -131,12 +234,12 @@ function TrailRings({ plans, going, crewId, openIn, onOnly, zoom, sky }: {
       </ol>
       <div className="trail-sky-side">
         <div className="trail-sky-well">
-          {/* Orbit's night sky behind the rings: its three sheets of stars, drifting as you scroll round the map, the nearer ones further. */}
+          {/* Orbit's night sky behind the rings: its three sheets of stars, shifted as the camera moves, the nearer ones further. */}
           <div className="trail-stars" aria-hidden="true">
             {STARS.map((_, j) => <div key={j} className={`orb-stars s${j + 1}`} ref={(el) => { stars.current[j] = el; }} />)}
           </div>
-          <div className="trail-sky-box" onScroll={(e) => drift(e.currentTarget)}>
-            <div className="trail-sky" ref={sky} style={{ width: size, height: size, zoom, "--disc": `${DISC}px`, "--moon": `${MOON}px` } as CSSProperties}>
+          <div className="trail-sky-box" ref={box} onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onUp} onFocus={onFocus}>
+            <div className="trail-sky" ref={sky} style={{ width: size, height: size, "--disc": `${DISC}px`, "--moon": `${MOON}px` } as CSSProperties}>
               <svg className="trail-lines" width={size} height={size} viewBox={`0 0 ${size} ${size}`} aria-hidden="true">
                 {/* The instrument behind it all, as in Orbit: bearings, and a rim with its ticks. */}
                 {[0, 30, 60, 90, 120, 150].map((a) => <line key={a} className="trail-bearing" x1={c - far} y1={c} x2={c + far} y2={c} transform={`rotate(${a} ${c} ${c})`} />)}
@@ -202,7 +305,7 @@ function TrailRings({ plans, going, crewId, openIn, onOnly, zoom, sky }: {
               <span className="trail-readout-who">{hotStep.quests.length ? [...new Set(hotStep.quests.map((q) => `${q.emoji} ${q.who}`))].join(", ") : hotState === "todo" ? "Nobody sent yet" : `The ${leadName()}'s own`}</span></>
           ) : hotPlan ? (
             <><b>Ring {ringNo.get(hotPlan.expId)}</b><span className="trail-readout-text">{hotPlan.task}</span><span className="trail-readout-who">{tally(statesOf(hotPlan.plan))}</span></>
-          ) : <span className="trail-readout-text hint">Each ring is a plan, the first asked innermost. Point at a waypoint, or Tab to one, to read its step.</span>}
+          ) : <span className="trail-readout-text hint">Each ring is a plan, the first asked innermost. Point at a waypoint, or Tab to one, to read its step. Scroll to zoom, drag to move, 0 for all of it.</span>}
         </p>
       </div>
     </div>
@@ -222,7 +325,8 @@ export function Trail({ S, store, onClose, onOpenQuest, pick }: {
   const [whole, setWhole] = useState(false); // every plan at once, on one map
   const [zoom, setZoom] = useState(1); // how big the whole map is drawn (one of ZOOMS)
   const [draw, setDraw] = useState<Draw>(() => (storeGet(DRAW_KEY) === "tree" ? "tree" : "rings")); // how the whole map is drawn
-  const root = useRef<HTMLDivElement>(null), all = useRef<HTMLOListElement>(null), sky = useRef<HTMLDivElement>(null);
+  const root = useRef<HTMLDivElement>(null), all = useRef<HTMLOListElement>(null);
+  const ringCam = useRef<RingCam | null>(null), ringScale = useRef<HTMLOutputElement>(null); // the rings' camera (TrailRings), and where its size is shown
   const byHand = useRef(false), fitted = useRef(""), grew = useRef(false); // the size: yours? fitted for which view? just refitted as a plan joined?
   // It's a dialog over the whole page: Dialog.tsx (useModal, as every overlay) keeps Tab inside it and gives the
   // keyboard back as it closes. Escape is answered below first; what's left of it closes the map.
@@ -309,10 +413,10 @@ export function Trail({ S, store, onClose, onOpenQuest, pick }: {
   // or redrawn afresh.
   const toggleWhole = () => { byHand.current = false; setZoom(1); setWhole((on) => !on); };
   useLayoutEffect(() => {
-    const list = draw === "rings" ? sky.current : all.current, box = list?.parentElement;
+    const list = all.current, box = list?.parentElement;
     const view = `${whole} ${draw}`, same = fitted.current === view;
     fitted.current = view;
-    if (!whole || byHand.current || !list || !box?.clientWidth) return;
+    if (!whole || draw !== "tree" || byHand.current || !list || !box?.clientWidth) return; // (the rings keep themselves in sight: TrailRings)
     const pad = getComputedStyle(box), px = (v: string) => parseFloat(v) || 0;
     const wide = box.clientWidth - px(pad.paddingLeft) - px(pad.paddingRight), tall = box.clientHeight - px(pad.paddingTop) - px(pad.paddingBottom);
     // (Measured at full size, whatever size it's drawn at now.)
@@ -327,7 +431,9 @@ export function Trail({ S, store, onClose, onOpenQuest, pick }: {
   }, [whole, draw, drawn.length]); // eslint-disable-line react-hooks/exhaustive-deps
   // Tree or rings: remembered for next time, and fitted to the window afresh.
   const drawAs = (d: Draw) => { if (d === draw) return; byHand.current = false; setZoom(1); setDraw(d); storeSet(DRAW_KEY, d); };
-  const zoomBy = (d: 1 | -1) => { byHand.current = true; setZoom((z) => ZOOMS[Math.min(ZOOMS.length - 1, Math.max(0, ZOOMS.indexOf(z) - d))]); };
+  const zoomBy = (d: 1 | -1) => {
+    if (draw === "rings") return ringCam.current?.zoom(d > 0 ? 1.4 : 1 / 1.4);
+    byHand.current = true; setZoom((z) => ZOOMS[Math.min(ZOOMS.length - 1, Math.max(0, ZOOMS.indexOf(z) - d))]); };
   const only = (expId: string) => { setPicked(expId === plans.at(-1)?.expId ? null : expId); setWhole(false); };
 
   const startReplay = useCallback(async () => {
@@ -355,6 +461,11 @@ export function Trail({ S, store, onClose, onOpenQuest, pick }: {
     else if (whole && (ev.key === "-" || ev.key === "_")) zoomBy(-1);
     else if (whole && (ev.key === "+" || ev.key === "=")) zoomBy(1);
     else if (whole && (ev.key === "r" || ev.key === "R")) drawAs(draw === "rings" ? "tree" : "rings");
+    else if (whole && draw === "rings" && ev.key === "0") ringCam.current?.fit();
+    else if (whole && draw === "rings" && ev.key.startsWith("Arrow")) {
+      ev.preventDefault();
+      ringCam.current?.pan(ev.key === "ArrowLeft" ? 60 : ev.key === "ArrowRight" ? -60 : 0, ev.key === "ArrowUp" ? 60 : ev.key === "ArrowDown" ? -60 : 0);
+    }
   };
 
   return (
@@ -368,9 +479,11 @@ export function Trail({ S, store, onClose, onOpenQuest, pick }: {
         <div className="trail-tools">
           {whole && (
             <span className="trail-zoom" role="group" aria-label="How big the map is drawn">
-              <button type="button" className="trail-btn" aria-label="Draw the map smaller" title="Smaller (-)" disabled={zoom === ZOOMS.at(-1)} onClick={() => zoomBy(-1)}>−</button>
-              <output aria-label="Size">{Math.round(zoom * 100)}%</output>
-              <button type="button" className="trail-btn" aria-label="Draw the map bigger" title="Bigger (+)" disabled={zoom === ZOOMS[0]} onClick={() => zoomBy(1)}>+</button>
+              <button type="button" className="trail-btn" aria-label="Draw the map smaller" title={draw === "rings" ? "Further (-, or scroll)" : "Smaller (-)"} disabled={draw === "tree" && zoom === ZOOMS.at(-1)} onClick={() => zoomBy(-1)}>−</button>
+              {draw === "rings"
+                ? <output key="rings" aria-label="Size" ref={ringScale} title="All of it in sight: 0" />
+                : <output key="tree" aria-label="Size">{Math.round(zoom * 100)}%</output>}
+              <button type="button" className="trail-btn" aria-label="Draw the map bigger" title={draw === "rings" ? "Closer (+, or scroll)" : "Bigger (+)"} disabled={draw === "tree" && zoom === ZOOMS[0]} onClick={() => zoomBy(1)}>+</button>
             </span>
           )}
           {whole && (
@@ -398,7 +511,7 @@ export function Trail({ S, store, onClose, onOpenQuest, pick }: {
             <b>{plans.length === 0 ? "Nothing asked at this point in the day" : plans.length === 1 ? "The one trail so far" : draw === "rings" ? `All ${plans.length} trails, a ring each: the first asked innermost` : `All ${plans.length} trails, newest first`}</b>
             <span className="trail-count" role="status">{tally(plans.flatMap((p) => statesOf(p.plan)), " steps")}</span>
           </div>
-          {draw === "rings" ? <TrailRings plans={drawn} going={going} crewId={crewId} openIn={openIn} onOnly={only} zoom={zoom} sky={sky} /> : (
+          {draw === "rings" ? <TrailRings plans={drawn} going={going} crewId={crewId} openIn={openIn} onOnly={only} cam={ringCam} scale={ringScale} /> : (
           <div className="trail-map whole">
             <ol className="trail-all" ref={all} style={{ zoom }} aria-label="Every plan, newest first">
               {drawn.toReversed().map((p) => (
