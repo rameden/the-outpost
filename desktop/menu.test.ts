@@ -1,0 +1,61 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import type { MenuItemConstructorOptions } from "electron";
+import { asWritten, dockTemplate, keysIn, menuTemplate } from "./menu.ts";
+
+const NOTHING = { chart: () => {}, outposts: [] };
+const labels = (items: MenuItemConstructorOptions[]) => items.map((i) => i.label);
+const under = (items: MenuItemConstructorOptions[], label: string) => (items.find((i) => i.label === label)?.submenu ?? []) as MenuItemConstructorOptions[];
+
+test("the menu bar: the app's own menu on a Mac, and File, Edit, View and Window everywhere", () => {
+  assert.deepEqual(labels(menuTemplate("darwin", NOTHING)), ["Outpost", "File", "Edit", "View", "Window"]);
+  assert.deepEqual(labels(menuTemplate("linux", NOTHING)), ["File", "Edit", "View", "Window"]);
+  // Copy and paste are keys only because Edit is there.
+  for (const platform of ["darwin", "win32"] as const) {
+    const roles = under(menuTemplate(platform, NOTHING), "Edit").map((i) => i.role);
+    for (const role of ["undo", "redo", "cut", "copy", "paste", "selectAll"]) assert.ok(roles.includes(role as never), `${platform}: Edit has ${role}`);
+  }
+});
+
+test("Window: Star Chart shows the chart, and the open outposts are listed where the system doesn't list them", () => {
+  const seen: string[] = [];
+  const does = { chart: () => seen.push("chart"), outposts: [{ name: "Outpost: Mae", show: () => seen.push("Mae") }, { name: "Outpost: Work", show: () => seen.push("Work") }] };
+  const click = (items: MenuItemConstructorOptions[], label: string) => (items.find((i) => i.label === label)?.click as (() => void) | undefined)?.();
+
+  const mac = under(menuTemplate("darwin", does), "Window");
+  click(mac, "Star Chart");
+  assert.equal(mac.some((i) => i.label === "Outpost: Mae"), false); // macOS lists the windows itself
+  const other = under(menuTemplate("win32", does), "Window");
+  click(other, "Star Chart"); click(other, "Outpost: Work");
+  click(dockTemplate(does), "Star Chart");
+  assert.deepEqual(seen, ["chart", "chart", "Work", "chart"]);
+});
+
+test("asWritten: a menu key the way the page's shortcut sheet writes one", () => {
+  assert.equal(asWritten("CmdOrCtrl+Z", true), "⌘Z");
+  assert.equal(asWritten("CmdOrCtrl+Z", false), "Ctrl+Z");
+  assert.equal(asWritten("Shift+CmdOrCtrl+Z", true), "⌘⇧Z");
+  assert.equal(asWritten("Shift+CmdOrCtrl+Z", false), "Ctrl+Shift+Z");
+  assert.equal(asWritten("Ctrl+Shift+I", true), "Ctrl+Shift+I");
+  assert.equal(asWritten("Alt+Cmd+I", true), "⌥⌘I");
+  assert.equal(asWritten("CmdOrCtrl+Plus", true), "⌘+");
+  assert.equal(asWritten("F11", false), "F11");
+});
+
+test("no key in a menu is one of the page's shortcuts, but for Undo and Redo, which the message box hears either way", async () => {
+  // The page's own list, read as it is. Its path is put together here so the desktop's type check
+  // (which knows nothing of a page) doesn't follow it.
+  const file = new URL(["..", "ui", "src", "config", "shortcuts.ts"].join("/"), import.meta.url).href;
+  const { SHORTCUTS } = await import(file) as { SHORTCUTS: { id: string; keys: (mac: boolean) => string[] }[] };
+  assert.ok(SHORTCUTS.length > 10);
+  const SHARED = new Set(["undo", "redo"]);
+  for (const [platform, mac] of [["darwin", true], ["win32", false], ["linux", false]] as const) {
+    const keys = keysIn(menuTemplate(platform, NOTHING)).map((k) => ({ ...k, key: asWritten(k.key, mac) }));
+    assert.equal(new Set(keys.map((k) => k.key)).size, keys.length, `${platform}: a key is in the menus twice`);
+    const pages = new Map(SHORTCUTS.flatMap((s) => s.keys(mac).map((k) => [k, s.id] as const)));
+    const clashes = keys.filter((k) => pages.has(k.key) && !SHARED.has(pages.get(k.key)!)).map((k) => `${k.key} is ${k.item} in the menu and "${pages.get(k.key)}" on the page`);
+    assert.deepEqual(clashes, [], platform);
+    // The exception is a real one: the page does have both, on the same keys as the menu.
+    for (const id of SHARED) assert.ok(keys.some((k) => pages.get(k.key) === id), `${platform}: ${id} is on the same key in both`);
+  }
+});

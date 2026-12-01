@@ -3,14 +3,17 @@
 // running anything: what the chart may say about an outpost, which requests it answers, and how
 // it reads an outpost's sign-in link out of what that outpost prints.
 //
-// The chart is a launcher, not a way in. It never holds an outpost's key: it starts the outpost's
-// own server and passes on the one-time sign-in link that server prints (signin.service.ts, "Signing
-// in"), exactly as you'd have copied it from the terminal.
+// The chart is a launcher, not a way in. It keeps no outpost's key: it starts the outpost's own
+// server and passes on the one-time sign-in link that server prints (signin.service.ts, "Signing
+// in"), exactly as you'd have copied it from the terminal. For an outpost started elsewhere it
+// reads that outpost's key just long enough to ask it for a one-time link (as npm run outpost --
+// link does), and neither keeps the key nor sends it to the page.
 
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { BUILT_IN } from "../../config/builtin.js";
 import { OUTPOST_FILE } from "../../config/outpost.js";
+import { QUEUE_PATH, loadQueue } from "../../stores/queuefile.store.js";
 
 export const HUB_PORT = 4700;
 
@@ -60,6 +63,13 @@ export function outpostFacts(dir: string): OutpostFacts {
   let since: number | null = null;
   try { since = statSync(join(dir, OUTPOST_FILE)).birthtimeMs || null; } catch { /* Mae has no outpost.json until it's renamed */ }
   return { crew, lastActive: active.length ? Math.max(...active) : null, since };
+}
+
+// How many runs are going in the outpost in `dir`, by the queue it keeps on disk as it works
+// (stores/queuefile.store.ts): what stopping the outpost now would cut off. Read from the file, so
+// the chart needs no key for it.
+export function runsGoing(dir: string): number {
+  return loadQueue(join(dir, QUEUE_PATH)).running.length;
 }
 
 // The page, with this launch's token in it. null when ui/dist hasn't been built.

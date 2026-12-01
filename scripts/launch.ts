@@ -12,25 +12,28 @@
 //
 // Outposts started from the chart run under this command: what they print shows here with their
 // name in front, and stopping this (Ctrl-C) stops them. One that was already running by itself
-// (npm run ui, npm run outpost -- start) is shown as running and opened as it is.
+// (npm run ui, npm run outpost -- start, launchd) is shown as running, and opened with a sign-in link
+// asked of it.
 //
-// The chart never holds an outpost's key. To get you in, it passes on the one-time sign-in link
-// the outpost's own server prints (src/services/outposts/hub.service.ts). Only this machine can reach it, and only its own
-// page can ask it for anything: each launch has a token, written into the page as it's served.
+// The chart keeps no outpost's key. To get you in, it passes on the one-time sign-in link the
+// outpost's own server prints (src/services/outposts/hub.service.ts). For one started elsewhere it
+// reads that outpost's key just long enough to ask it for a one-time link, as npm run outpost -- link
+// does, and neither keeps the key nor sends it to the page. Only this machine can reach the chart, and
+// only its own page can ask it for anything: each launch has a token, written into the page as it's served.
 
 import { spawn, type ChildProcess } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import http from "node:http";
 import { basename, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { HUB_PORT, hubHostOk, hubPage, outpostFacts, signInLinkIn } from "../src/services/outposts/hub.service.ts";
+import { HUB_PORT, hubHostOk, hubPage, outpostFacts, runsGoing, signInLinkIn } from "../src/services/outposts/hub.service.ts";
 import { outpostsHome } from "../src/config/outpost.ts";
 import { SIGN_IN_LINK_ENV } from "../src/services/outposts/signin-print.service.ts";
 import { readJsonFile } from "../src/utils/atomic.ts";
 import { sameSecret } from "../src/utils/hash.ts";
 import type { Releases } from "../src/services/outposts/releases.service.ts";
 import { ASSET_CACHE, UI_CSP, UI_DIST, UI_NOT_BUILT, uiAsset } from "../src/services/outposts/ui-files.service.ts";
-import { ROOT, buildPage, writeReleaseNotesNow, create, listening, outposts, spawnOutpost, needServerBuild, type Place, type RunMode } from "./outpost.ts";
+import { ROOT, buildPage, writeReleaseNotesNow, create, listening, outposts, signInLink, spawnOutpost, needServerBuild, type Place, type RunMode } from "./outpost.ts";
 
 // What src/services/outposts/releases.service.ts keeps, read as a file: importing that module would hold the terminal open (scripts/release-notes.ts).
 const RELEASES_FILE = join(ROOT, "camp", "releases.json");
@@ -97,8 +100,10 @@ export function startHub({ port = HUB_PORT, mode = "src" as RunMode, log = (s: s
     return kid;
   }
 
-  // Where to send the page so it lands in this outpost: a fresh sign-in link when it's ours to
-  // ask, else its plain address (a browser that has been there before opens it by itself).
+  // Where to send the page so it lands in this outpost: a fresh sign-in link, from what it prints
+  // when it's one we started, else asked of it with its key (a window with no address bar and no
+  // past visits, like the desktop app's, has no other way in). If that asking fails, its plain
+  // address: a browser that has been there before opens it by itself.
   async function launch(o: Place): Promise<string> {
     const id = idOf(o);
     const plain = `http://localhost:${o.port}/`;
@@ -111,7 +116,12 @@ export function startHub({ port = HUB_PORT, mode = "src" as RunMode, log = (s: s
       return (await wait) ?? ours.base;
     }
     if (starting.has(id)) { await starting.get(id); return launch(o); }
-    if (await listening(o.port)) return plain;
+    if (await listening(o.port)) {
+      // Never longer than a few seconds: an outpost that's stuck still gets its plain address.
+      let timer: NodeJS.Timeout | undefined;
+      const late = new Promise<string>((done) => { timer = setTimeout(() => done(plain), 4000); });
+      try { return await Promise.race([signInLink(o).catch(() => plain), late]); } finally { clearTimeout(timer); }
+    }
     const kid = run(o);
     const up = nextLink(kid, 120_000).then((link) => {
       if (link) return link;
@@ -174,6 +184,9 @@ export function startHub({ port = HUB_PORT, mode = "src" as RunMode, log = (s: s
       // Release notes (src/services/outposts/releases.service.ts): what changed in Outpost itself, kept in this checkout's camp/. The page's
       // drawer reads them; Check now writes the next ones from the pull requests merged since.
       if (req.method === "GET" && path === "/api/releases") return send(res, 200, readReleases());
+      // What stopping the chart now would stop: the outposts it started, each with the runs going
+      // in it. The desktop app asks before it quits (desktop/main.ts), to warn before cutting one off.
+      if (req.method === "GET" && path === "/api/quitting") return send(res, 200, { stops: outposts().filter((o) => kids.has(idOf(o))).map((o) => ({ name: o.name, runs: runsGoing(o.dir) })) });
       if (req.method !== "POST") return send(res, 404, { error: "Not found" });
       const body = await readJson(req);
       const pick = () => outposts().find((o) => idOf(o) === String(body.id ?? ""));

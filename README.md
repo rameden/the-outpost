@@ -34,6 +34,7 @@ On your subscription, usage counts against your plan's limits, and the costs an 
 Other ways in:
 
 ```bash
+npm run app                   # the star chart and outposts in windows of their own (Electron)
 npm run cli                   # an outpost in your terminal
 npm run headless -- "…"       # one request, nobody at the keyboard
 npm run outpost -- new Work   # a second outpost, apart from the first
