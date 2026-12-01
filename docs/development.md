@@ -6,6 +6,7 @@ The page is a React app in `ui/` (React 19, TypeScript, plain CSS, Vite).
 
 ```bash
 npm start -- --dev  # the star chart, with each outpost's page reloading as you edit
+npm run app -- --dev  # the same in the desktop app's windows (app:build and app:install make and install Outpost.app on macOS)
 npm run ui          # Mae alone, plus Vite: page edits reload live (restart it for edits under src/)
 npm run ui:serve    # the outpost alone, serving the built page
 npm run prod        # production: typecheck, build the page and the server (dist/server.js), then the star chart, every outpost on the build under plain node
@@ -24,6 +25,7 @@ npm run extension:build   # Barnstorm, the plane game, as a Chrome extension (ex
 - The page's types come from the server's code (`ui/src/types/camp.ts`), so `npm run typecheck` fails if the two disagree.
 - Tests run each file in a throwaway outpost against a fake streaming API. A test of one module sits beside it as `<module>.test.ts` (`src/services/memory/memory.service.test.ts`); `tests/integration/` holds the ones that cross modules, `tests/server/` the ones that start the server, and `tests/helpers/` and `tests/fixtures/` what they share. The page's tests sit beside their components as `*.test.tsx` (vitest), with anything several share in a `<name>.fixtures.ts` beside them. CI (`.github/workflows/ci.yml`) runs the types and the whole suite on every pull request.
 - The built-in crew is defined in `src/services/crew/crew.service.ts` and `src/config/roster.ts`, with skills in `skills/<id>/`. Crew members you add from the page live in `camp/crew.json`.
+- The desktop app (`desktop/`) is a thin Electron shell that hosts windows and runs no server code: `main.ts` starts or finds the star chart and opens its page and each outpost's in windows of their own. The modules beside it (`windows`, `places`, `menu`, `quitting`, `shellpath`, `log`, `checkout`, `install`) are kept free of Electron so `node --test` runs them. `scripts/desktop-build.ts` builds it into `desktop/dist`, `scripts/desktop-app.ts` makes `Outpost.app` (a launcher tied to the checkout, signed ad hoc) and `scripts/desktop-install.ts` puts it in `/Applications`. Nothing in the page may need Electron: the browser path has to keep working. [Outposts](outposts.md#the-desktop-app) covers how it behaves.
 - The Barnstorm extension (`extension/`) puts the plane game over any web page; [`extension/README.md`](../extension/README.md) covers loading it in Chrome and handing it to someone.
 
 ## Evals

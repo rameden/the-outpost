@@ -261,6 +261,18 @@ h2 { font-size: clamp(34px, 5vw, 64px); line-height: 1.04; }
 .term li small code { color: #c9bfb3; }
 .term li button { font: 500 11px/1 var(--mono); color: #ab9f93; background: none; border: 1px solid #3a332c; border-radius: 6px; padding: 5px 8px; cursor: pointer; }
 .term li button:hover { color: #efe7da; border-color: #f0a640; }
+.app { max-width: 760px; margin: 16px auto 0; text-align: left; display: grid; grid-template-columns: 56px 1fr; gap: 20px; align-items: start; padding: 24px; border-radius: 16px; border: 1px solid var(--border); background: var(--surface); }
+.app .ic { width: 56px; height: 56px; }
+.app h3 { font-size: 23px; line-height: 1.15; }
+.app p { margin: 8px 0 0; color: var(--muted); font-size: 16px; }
+.app .cmd { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; margin-top: 16px; }
+.app .cmd code { font: 400 14.5px/24px var(--mono); padding: 7px 14px; border-radius: 8px; background: #0f0d0b; border: 1px solid #2a2520; color: #efe7da; }
+.app .cmd code::before { content: "$ "; color: #f0a640; }
+.app .cmd button { font: 500 11px/1 var(--mono); color: var(--muted); background: none; border: 1px solid var(--border-strong); border-radius: 6px; padding: 7px 10px; cursor: pointer; }
+.app .cmd button:hover { color: var(--text); border-color: var(--accent); }
+.app small { display: block; margin-top: 12px; color: var(--faint); font-size: 13.5px; line-height: 1.45; }
+.app small code { font-family: var(--mono); font-size: .92em; }
+@media (max-width: 600px) { .app { grid-template-columns: 1fr; gap: 14px; } }
 .needs { display: flex; flex-wrap: wrap; gap: 10px; justify-content: center; margin: 34px auto 0; max-width: 820px; }
 .needs span { font-size: 14px; color: var(--muted); padding: 8px 14px; border-radius: 999px; border: 1px solid var(--border); background: var(--surface); }
 .needs b { color: var(--text); font-weight: 600; }
@@ -363,8 +375,8 @@ footer nav a:hover { color: var(--text); border-bottom-color: var(--accent); }
   <div class="wrap">
     <div class="sec-head reveal">
       <div class="eyebrow">The kit</div>
-      <h2>Mission control, at localhost.</h2>
-      <p class="lede">A dashboard for the whole outpost: conversations filed under projects, a live feed, plans you approve with a button, a file pane, a terminal along the bottom, your week from Google Calendar on Home, every command a ⌘K away, and a layout you arrange yourself.</p>
+      <h2>Mission control, in a window of its own.</h2>
+      <p class="lede">A dashboard for the whole outpost, in a desktop app or a browser tab: conversations filed under projects, a live feed, plans you approve with a button, a file pane, a terminal along the bottom, your week from Google Calendar on Home, every command a ⌘K away, and a layout you arrange yourself.</p>
     </div>
     <div class="shots" id="shots">
       <figure class="shot b" data-speed=".10" style="margin:0"><img data-shot="today" alt="Today in mission control: what is waiting on you" loading="lazy" width="2720" height="1700"><figcaption>TODAY</figcaption></figure>
@@ -377,7 +389,7 @@ footer nav a:hover { color: var(--text); border-bottom-color: var(--accent); }
       <div class="feat reveal" style="--d:.16s"><svg class="ic" viewBox="0 0 40 40" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="20" r="3"/><path d="M11 20h6M17 20c4 0 4-9 9-9h4M17 20h13M17 20c4 0 4 9 9 9h4"/><circle cx="33" cy="11" r="2"/><circle cx="33" cy="20" r="2"/><circle cx="33" cy="29" r="2"/></svg><h3>A router picks the model</h3><p>Pick Auto and it sizes up each task: Economy, Balanced or Quality. Most of the crew starts on Sonnet, the Test Pilot on Opus.</p></div>
       <div class="feat reveal"><svg class="ic" viewBox="0 0 40 40" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M28 24.5A10 10 0 0 1 15.5 12a10 10 0 1 0 12.5 12.5Z"/><path d="M29 7v4M27 9h4M33 15v3M31.5 16.5h3"/></svg><h3>Leave it running</h3><p>Jobs on a schedule, even while the outpost is closed, and a night shift that works while you sleep. Long runs carry on past the model's context and pick up where a crash left them, with reports waiting when you're back.</p></div>
       <div class="feat reveal" style="--d:.08s"><svg class="ic" viewBox="0 0 40 40" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M8 32 20 8l12 24"/><path d="M14 32l6-12 6 12"/><path d="M5 32h30"/></svg><h3>From a note to a pull request</h3><p>Tickets of its own, worked to a branch and a pull request that waits for you, and a look back when one's done.</p></div>
-      <div class="feat reveal" style="--d:.16s"><svg class="ic" viewBox="0 0 40 40" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="20" cy="20" r="4" fill="currentColor" stroke="none"/><ellipse cx="20" cy="20" rx="15" ry="6"/><circle cx="34" cy="19" r="2"/><circle cx="8" cy="23" r="2"/></svg><h3>As many outposts as you need</h3><p>One for work, one for home, each with the name you give it and its own GitHub account. The star chart lists them all and starts the one you pick.</p></div>
+      <div class="feat reveal" style="--d:.16s"><svg class="ic" viewBox="0 0 40 40" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="20" cy="20" r="4" fill="currentColor" stroke="none"/><ellipse cx="20" cy="20" rx="15" ry="6"/><circle cx="34" cy="19" r="2"/><circle cx="8" cy="23" r="2"/></svg><h3>As many outposts as you need</h3><p>One for work, one for home, each with the name you give it and its own GitHub account. The star chart lists them all and opens the one you pick in a window of its own.</p></div>
     </div>
   </div>
 </section>
@@ -427,11 +439,20 @@ footer nav a:hover { color: var(--text); border-bottom-color: var(--accent); }
         <li><code>npm start</code><button type="button">Copy</button><small>The star chart opens in your browser. Launch your first outpost (it's called Mae until you rename it) and you land in mission control, signed in.</small></li>
       </ol>
     </div>
+    <div class="app reveal">
+      <svg class="ic" viewBox="0 0 1024 1024" aria-hidden="true"><rect width="1024" height="1024" rx="230" fill="#14233F"/><g transform="translate(182 182) scale(3.3)"><path fill="#F3EDE0" d="M100 10 A90 90 0 0 0 100 190 L100 166.5 A66.5 66.5 0 0 1 100 33.5 Z M100 38.5 A61.5 61.5 0 0 0 100 161.5 L100 142.5 A42.5 42.5 0 0 1 100 57.5 Z M100 62.5 A37.5 37.5 0 0 0 100 137.5 L100 120.5 A20.5 20.5 0 0 1 100 79.5 Z"/><g fill="none" stroke="#F3EDE0" stroke-width="3.5"><path d="M100 60 A40 40 0 0 1 100 140"/><path d="M100 36 A64 64 0 0 1 100 164"/><path d="M100 11.75 A88.25 88.25 0 0 1 151.87 28.61 M171.39 48.13 A88.25 88.25 0 0 1 100 188.25"/></g><circle cx="100" cy="100" r="15.5" fill="#D9982B"/><circle cx="162.4" cy="37.6" r="9" fill="#D9982B"/></g></svg>
+      <div>
+        <h3>On a Mac, keep it in your Dock.</h3>
+        <p>One more command puts Outpost in your Applications folder. From then on it opens like any other app, with no terminal: the star chart in one window, each outpost in a window of its own, and an Updates button that brings it up to date.</p>
+        <div class="cmd"><code>npm run app:install</code><button type="button">Copy</button></div>
+        <small>It runs from the folder you cloned, so leave that where it is. On Windows, <code>npm run app</code> opens the same windows from a terminal.</small>
+      </div>
+    </div>
     <div class="needs reveal">
       <span><b>Node</b> 22.12 or later, with npm</span>
       <span><b>Claude</b> Pro or Max via Claude Code, or an API key</span>
       <span><b>Optional</b> OpenAI, DeepSeek, Gemini, Groq or OpenRouter keys</span>
-      <span><b>macOS</b> first · Windows works · Linux untested</span>
+      <span><b>macOS</b> first, with a desktop app · Windows works · Linux untested</span>
     </div>
     <p class="fine reveal">First thing to try: <em>"Research how other agent harnesses handle memory, then write it up as a short doc."</em> Want every detail first? <a href="index.html">Take the Tour</a>.</p>
   </div>
@@ -671,6 +692,7 @@ function copy(text, btn) {
   else { const ta = document.createElement('textarea'); ta.value = text; document.body.appendChild(ta); ta.select(); try { document.execCommand('copy'); done(); } catch {} ta.remove(); }
 }
 $$('#steps li').forEach(li => li.querySelector('button').addEventListener('click', e => copy(li.querySelector('code').textContent, e.currentTarget)));
+$$('.app .cmd').forEach(c => c.querySelector('button').addEventListener('click', e => copy(c.querySelector('code').textContent, e.currentTarget)));
 $('#copyAll').addEventListener('click', e => copy($$('#steps li > code').map(c => c.textContent).filter(s => !s.startsWith('npm install -g')).join('\n'), e.currentTarget));
 })();
 </script>
