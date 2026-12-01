@@ -25,26 +25,28 @@
 // Allow" gets the loader's box saying so. The permission is kept against the bundle as signed, so
 // macOS may ask again after the bundle has been made again.
 //
-// It's left in desktop/dist. Nothing here puts it in /Applications or the Dock.
+// It's left in desktop/dist. `npm run app:install` runs this and then puts a copy of it in
+// /Applications (scripts/desktop-install.ts); nothing puts it in the Dock.
 
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { join, sep } from "node:path";
+import { join } from "node:path";
 import { build } from "esbuild";
 import { NOTE, noteFor } from "../desktop/checkout.ts";
+import { BUNDLE_ID, INSTALLING, MADE_FROM, askedNote, runningFrom } from "../desktop/install.ts";
 import { DIST, NAME, NOINDEX, ROOT, cloneBundle, electronBundle, iconMark, run } from "./desktop-bundle.ts";
 
-// The app's id to macOS: what its settings, permissions and place in the Dock are kept under.
-// Its own, so none of that is shared with other apps built on Electron.
-const BUNDLE_ID = "io.github.rameden.outpost";
 const APP = join(DIST, `${NAME}.app`);
 const RESOURCES = join("Contents", "Resources");
-const MADE_FROM = join(RESOURCES, "made-from.json"); // in the app: what it was made from
+// Run as the first half of `npm run app:install`, what's said names that command and leaves the
+// closing lines to it.
+const installing = Boolean(process.env[INSTALLING]);
+const command = installing ? "npm run app:install" : "npm run app:build";
 
 if (process.platform !== "darwin") {
-  console.error("npm run app:build makes the macOS app. On this system, npm run app starts Outpost's desktop app from the checkout.");
+  console.error("npm run app:build and app:install make the macOS app. On this system, npm run app starts Outpost's desktop app from the checkout.");
   process.exit(1);
 }
 
@@ -80,9 +82,9 @@ if (existsSync(join(APP, MADE_FROM)) && readFileSync(join(APP, MADE_FROM), "utf8
 }
 
 // Making it again takes the old one away, which an app that's open wouldn't survive.
-const open = execFileSync("ps", ["-axo", "command="], { encoding: "utf8", maxBuffer: 32 * 1024 * 1024 }).split("\n").some((line) => line.startsWith(`${APP}/`));
+const open = runningFrom(execFileSync("ps", ["-axo", "command="], { encoding: "utf8", maxBuffer: 32 * 1024 * 1024 }), APP);
 if (open) {
-  console.error(`${where} is open, and it has to be made again (Electron, the icon, the loader or the checkout's version changed). Quit Outpost, then run npm run app:build again.`);
+  console.error(`${where} is open, and it has to be made again (Electron, the icon, the loader or the checkout's version changed). Quit Outpost, then run ${command} again.`);
   process.exit(1);
 }
 
@@ -111,7 +113,10 @@ cloneBundle(APP, join(NOINDEX, "making-app.app"), (making) => {
 });
 
 console.log(`Made ${where} (Electron ${electronBundle().version}, ${BUNDLE_ID}). It runs Outpost from ${ROOT}.`);
-console.log(`Open it from Finder, or:  open ${JSON.stringify(APP)}`);
-// Said here because the first time it's opened is when macOS asks, and the app shows nothing until it's answered.
-const asked = ["Documents", "Desktop", "Downloads"].find((folder) => ROOT.startsWith(join(homedir(), folder) + sep));
-if (asked) console.log(`This checkout is under ${asked}: the first time the app is opened, macOS asks whether Outpost may read files in your ${asked} folder. Allow it, or the app can't read the checkout.`);
+if (!installing) {
+  console.log(`Open it from Finder, or:  open ${JSON.stringify(APP)}`);
+  console.log(`To keep it with your other apps:  npm run app:install  (puts a copy in /Applications)`);
+  // Said here because the first time it's opened is when macOS asks, and the app shows nothing until it's answered.
+  const asked = askedNote(ROOT, homedir());
+  if (asked) console.log(asked);
+}

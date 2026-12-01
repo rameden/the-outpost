@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { checkoutIn, mainFor, noteFor, seenFrom, type Seen } from "./checkout.ts";
+import { againFor, checkoutIn, mainFor, noteFor, seenFrom, type Seen } from "./checkout.ts";
 
 const AT = "/Users/someone/code/outpost";
 const MAIN = `${AT}/desktop/dist/main.cjs`;
@@ -48,5 +48,20 @@ test("mainFor: a checkout macOS keeps the app out of is said to be that, not mis
     const kept = mainFor(noteFor(AT), keptOut(from, AT, MAIN));
     assert.ok("message" in kept && /isn't allowed/.test(kept.message), from);
     assert.ok("detail" in kept && kept.detail.includes(from) && /Files and Folders/.test(kept.detail) && !/app:build/.test(kept.detail), from);
+  }
+});
+
+test("againFor: the copy in the checkout is made by app:build, one put elsewhere by app:install", () => {
+  assert.equal(againFor(`${AT}/desktop/dist/Outpost.app`), "npm run app:build");
+  assert.equal(againFor(null), "npm run app:build");
+  assert.equal(againFor("/Applications/Outpost.app"), "npm run app:install");
+  assert.equal(againFor("/Users/someone/Applications/Outpost.app"), 'npm run app:install -- --to "/Users/someone/Applications"');
+  assert.equal(againFor("/Users/someone/My Apps/Outpost.app"), 'npm run app:install -- --to "/Users/someone/My Apps"');
+});
+
+test("mainFor: an installed copy is told to run app:install, never app:build", () => {
+  const again = againFor("/Applications/Outpost.app");
+  for (const found of [mainFor(null, there(), again), mainFor(noteFor(AT), there(), again), mainFor(noteFor(AT), there(AT), again)]) {
+    assert.ok("detail" in found && /npm run app:install/.test(found.detail) && !/app:build/.test(found.detail), JSON.stringify(found));
   }
 });

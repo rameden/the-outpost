@@ -2,12 +2,16 @@
 // scripts/desktop-app.ts) is a launcher, not a copy of Outpost: it holds a small loader
 // (desktop/loader.ts) and a note of where the checkout is, and runs desktop/dist/main.cjs from
 // there. So a `git pull` and a build changes what the app runs, and the app is only made again
-// when Electron, the icon or the checkout's place changes.
+// when Electron, the icon or the checkout's place changes. `npm run app:install` puts a copy of
+// it in /Applications (desktop/install.ts), and that copy runs the same loader.
 //
 // This is the note, and what the loader decides from it. Nothing here imports Electron, so
 // `node --test` runs it (desktop/checkout.test.ts).
 
-import { join } from "node:path";
+import { posix } from "node:path";
+
+// The paths here are macOS's (the app is only made there), whatever system the tests run on.
+const { join } = posix;
 
 // The note's file, beside the loader in the bundle (Contents/Resources/app).
 export const NOTE = "checkout.json";
@@ -45,7 +49,15 @@ export function seenFrom(code?: string): Seen {
   return code === "EPERM" || code === "EACCES" ? "refused" : "missing";
 }
 
-const AGAIN = "npm run app:build";
+// The command that makes an app again, for the copy that's asking: the one in the checkout's own
+// desktop/dist is made by app:build, and one put anywhere else by app:install (which builds
+// first), told the folder when it isn't /Applications. `bundle` is the app's own path.
+const BUILT = "npm run app:build";
+export function againFor(bundle: string | null): string {
+  if (!bundle || bundle.endsWith("/desktop/dist/Outpost.app")) return BUILT;
+  const folder = posix.dirname(bundle);
+  return folder === "/Applications" ? "npm run app:install" : `npm run app:install -- --to ${JSON.stringify(folder)}`;
+}
 
 // What to say when the system keeps the app out of `path`.
 export function refused(path: string): { message: string; detail: string } {
@@ -55,15 +67,16 @@ export function refused(path: string): { message: string; detail: string } {
   };
 }
 
-export function mainFor(note: string | null, look: (path: string) => Seen): Found {
+// `again` is the command to name for making the app again (againFor): app:build unless told.
+export function mainFor(note: string | null, look: (path: string) => Seen, again = BUILT): Found {
   const checkout = checkoutIn(note);
-  if (!checkout) return { message: "Outpost.app is incomplete", detail: `It has no note of where Outpost's checkout is. Make the app again: run ${AGAIN} in the checkout.` };
+  if (!checkout) return { message: "Outpost.app is incomplete", detail: `It has no note of where Outpost's checkout is. Make the app again: run ${again} in the checkout.` };
   const folder = look(checkout);
   if (folder === "refused") return refused(checkout);
-  if (folder === "missing") return { message: "Outpost's checkout isn't where it was", detail: `This app runs Outpost from ${checkout}, and that folder isn't there now. If it was moved, run ${AGAIN} in its new place to make the app again.` };
+  if (folder === "missing") return { message: "Outpost's checkout isn't where it was", detail: `This app runs Outpost from ${checkout}, and that folder isn't there now. If it was moved, run ${again} in its new place to make the app again.` };
   const main = join(checkout, "desktop", "dist", "main.cjs");
   const file = look(main);
   if (file === "refused") return refused(main);
-  if (file === "missing") return { message: "Outpost hasn't been built", detail: `${main} isn't there. Run ${AGAIN} in ${checkout}, then open the app again.` };
+  if (file === "missing") return { message: "Outpost hasn't been built", detail: `${main} isn't there. Run ${again} in ${checkout}, then open the app again.` };
   return { main, checkout };
 }
