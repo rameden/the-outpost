@@ -14,6 +14,7 @@ import { findLink, loadLinks, type Link } from "./links.service.js";
 import type { Workspace } from "../run/context.service.js";
 import { checkFailed, gh, githubGitEnv } from "../integrations/github.service.js";
 import { w } from "../crew/words.service.js";
+import { signFlags, signUnpushed } from "./signing.service.js";
 
 const run = promisify(execFile);
 export async function git(cwd: string, args: string[], timeout = 60_000, env: NodeJS.ProcessEnv = { ...process.env, GIT_TERMINAL_PROMPT: "0" }): Promise<string> {
@@ -115,13 +116,14 @@ export async function checked(w: Pick<Workspace, "link" | "path">): Promise<stri
   return hit.path;
 }
 
-// Commit everything in the workspace (your own git hooks run as usual).
+// Commit everything in the workspace (your own git hooks run as usual). Signed when this computer
+// has a signing key (signing.service.ts).
 export async function commitWorkspace(w: Pick<Workspace, "link" | "path">, message: string): Promise<string> {
   const dir = await checked(w);
   if (!message.trim()) throw new Error("A commit needs a message.");
   try {
     await git(dir, ["add", "-A"]);
-    await git(dir, ["commit", "-m", message.trim()], 300_000);
+    await git(dir, ["commit", ...(await signFlags(dir)), "-m", message.trim()], 300_000);
     return await git(dir, ["log", "-1", "--format=%h %s"]);
   } catch (e) { throw fail(e); }
 }
@@ -146,16 +148,20 @@ export async function pushWorkspace(w: Pick<Workspace, "link" | "path">): Promis
   const upstream = await tryGit(dir, ["rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}"]);
   if (!upstream) throw new Error("This branch hasn't been pushed before. Open its pull request first: that pushes it.");
   const env = await pushEnv();
+  await signUnpushed(dir); // what's about to go out is signed first
   try { await git(dir, ["push"], 300_000, env); } catch (e) { throw fail(e); }
   return `${await git(dir, ["log", "-1", "--format=%h"])} to ${upstream}`;
 }
 
-// Push the branch and open a pull request with the GitHub CLI. Returns the PR's address.
+// Push the branch and open a pull request with the GitHub CLI. Returns the PR's address. Commits
+// on the branch that were made without a signature (the crew's, in the shell) are signed before
+// they're pushed, so the pull request's commits show as Verified.
 export async function openPullRequest(w: Pick<Workspace, "link" | "path">, title: string, body: string): Promise<string> {
   const dir = await checked(w);
   const branch = await git(dir, ["rev-parse", "--abbrev-ref", "HEAD"]);
   if (await tryGit(dir, ["status", "--porcelain"])) throw new Error("There are uncommitted changes. Commit them first.");
   const env = await pushEnv();
+  await signUnpushed(dir); // every commit the pull request will show is signed first
   try {
     await git(dir, ["push", "-u", "origin", branch], 300_000, env);
     const stdout = await gh(["pr", "create", "--head", branch, "--title", title.trim() || branch, "--body", body], { cwd: dir, timeout: 120_000 });
