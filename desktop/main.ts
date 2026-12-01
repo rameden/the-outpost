@@ -16,14 +16,15 @@
 // The rules are in files of their own, free of Electron so they can be tested, and this file only
 // does what they say: windows.ts (which window a link opens in, or whether it goes to the
 // system's browser), places.ts (where a window was left), menu.ts (the menus) and quitting.ts
-// (what to say before a quit that would cut a run off).
+// (what to say before a quit that would cut a run off), and theme.ts (the title bar's light or dark).
 
 import { spawn, type ChildProcess } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import net from "node:net";
 import { dirname, join, resolve } from "node:path";
-import { BrowserWindow, Menu, app, dialog, screen, session, shell, type WebContents } from "electron";
+import { BrowserWindow, Menu, app, dialog, ipcMain, nativeTheme, screen, session, shell, type WebContents } from "electron";
 import { dockTemplate, menuTemplate } from "./menu.ts";
+import { appearanceFor, THEME_CHANNEL, type Appearance } from "./theme.ts";
 import { placeFor, readPlaces, type Place, type Places, type Size } from "./places.ts";
 import { hubTokenIn, quitWarning, stopsIn, type Stop } from "./quitting.ts";
 import { blankWent, chartAddressIn, navigate, permitted, popup, signInHash } from "./windows.ts";
@@ -57,7 +58,30 @@ let quitting = false; // the chart has been told to stop, and the quit is waitin
 let asking = false;   // the quit is waiting on what the chart would stop, or on the box that asks
 let sure = false;     // the quit needs no asking: it's been agreed to, or there's no one to ask (a signal)
 
-const SAFE = { contextIsolation: true, nodeIntegration: false, sandbox: true, webviewTag: false } as const;
+// Every window runs desktop/preload.ts (built beside this file), which only tells the app the
+// page's theme.
+const SAFE = { contextIsolation: true, nodeIntegration: false, sandbox: true, webviewTag: false, preload: join(__dirname, "preload.cjs") } as const;
+
+// ---------- The title bar's light or dark (theme.ts) ----------
+
+// What each page last said it's wearing, by its webContents. The window in front decides.
+const appearances = new Map<number, Appearance>();
+
+function wear(win: BrowserWindow | null | undefined) {
+  const a = win && !win.isDestroyed() ? appearances.get(win.webContents.id) : undefined;
+  if (a && nativeTheme.themeSource !== a) nativeTheme.themeSource = a;
+}
+
+function watchThemes() {
+  ipcMain.on(THEME_CHANNEL, (e, said: unknown) => {
+    const contents = e.sender;
+    if (!appearances.has(contents.id)) contents.once("destroyed", () => appearances.delete(contents.id));
+    appearances.set(contents.id, appearanceFor(said));
+    const win = BrowserWindow.fromWebContents(contents);
+    if (win?.isFocused()) wear(win);
+  });
+  app.on("browser-window-focus", (_e, win) => wear(win));
+}
 
 // ---------- Where the windows were left ----------
 
@@ -348,6 +372,7 @@ if (!app.requestSingleInstanceLock()) {
     session.defaultSession.setPermissionRequestHandler((_wc, permission, answer, details) => answer(permitted(permission, details.requestingUrl)));
     session.defaultSession.setPermissionCheckHandler((_wc, permission, origin) => permitted(permission, origin));
     loadPlaces();
+    watchThemes();
     try { app.dock?.setIcon(ICON); } catch (e) { console.error(`The Dock keeps Electron's icon: ${e instanceof Error ? e.message : String(e)}`); }
     setAbout();
     setMenus();
