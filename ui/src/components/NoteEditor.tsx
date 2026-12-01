@@ -1,8 +1,12 @@
 // The note open in the Notes panel (Notes.tsx): writing it, its ticket, and what it can be sent to.
+// Three ways to see your words: writing them, as a checklist to tick (NoteChecklist.tsx), or formatted.
+// A note that has a checklist opens as one.
 
 import { useEffect, useRef, useState } from "react";
 import { cx, nameNow, youActed } from "../utils/format.ts";
 import { Markdown } from "./Markdown.tsx";
+import { NoteChecklist } from "./NoteChecklist.tsx";
+import { checklistOf } from "../../../src/shared/checklist.ts";
 import { editNote, isWriting, keepIdea, openNote, removeNote, ticketBrief, ticketText, titleOf, writeTicket } from "../stores/notes.store.ts";
 import type { Note } from "../types/camp.ts";
 import { createTicket, filedFrom, showTicket as openTicket, turnIntoTickets, useTickets } from "../stores/tickets.store.ts";
@@ -10,10 +14,12 @@ import { Icon } from "./bits.tsx";
 import { ask } from "./Confirm.tsx";
 import { w } from "../utils/words.ts";
 
-export function NoteEditor({ note, unsaved, failed, onInsert, onAttach, onOpenConversation, project }: {
-  note: Note; unsaved: boolean; failed: boolean; onInsert?: (text: string) => void; onAttach?: (note: Note) => void; onOpenConversation?: (id: string) => void; project?: { id: string; name: string };
+export function NoteEditor({ note, unsaved, failed, nightShift = false, onInsert, onAttach, onOpenConversation, project }: {
+  note: Note; unsaved: boolean; failed: boolean; nightShift?: boolean; onInsert?: (text: string) => void; onAttach?: (note: Note) => void; onOpenConversation?: (id: string) => void; project?: { id: string; name: string };
 }) {
-  const [preview, setPreview] = useState(false);
+  const [view, setView] = useState<"write" | "list" | "read">(() => (checklistOf(note.text).total ? "list" : "write"));
+  const preview = view === "read";
+  const toggle = (v: "list" | "read") => setView((was) => (was === v ? "write" : v));
   // Which side of the note is showing, once it has a ticket: your words, or the ticket written from them.
   const [side, setSide] = useState<"note" | "ticket">("note");
   const ticket = note.ticket;
@@ -66,8 +72,10 @@ export function NoteEditor({ note, unsaved, failed, onInsert, onAttach, onOpenCo
         <button type="button" className="hist-icon" aria-label="All notes" title="Back to all your notes" onClick={() => openNote(null)}><Icon name="chevronLeft" /></button>
         <input className="note-title" aria-label="Title" placeholder={empty ? "Untitled note" : titleOf({ title: "", text: note.text })} maxLength={120} value={note.title}
           onChange={(ev) => editNote(note.id, { title: ev.target.value })} />
+        <button type="button" className={cx("hist-icon", view === "list" && "on")} aria-pressed={view === "list"} aria-label="Checklist" title={view === "list" ? "Back to writing" : "Checklist: tick items off, and add to them"}
+          disabled={showTicket} onClick={() => toggle("list")}><Icon name="checklist" /></button>
         <button type="button" className={cx("hist-icon", preview && "on")} aria-pressed={preview} aria-label="Preview" title={preview ? "Back to writing" : "Preview: show the note formatted"}
-          disabled={showTicket || (empty && !preview)} onClick={() => setPreview((v) => !v)}><Icon name="eye" /></button>
+          disabled={showTicket || (empty && !preview)} onClick={() => toggle("read")}><Icon name="eye" /></button>
         <button type="button" className="hist-icon" aria-label={copied ? "Copied" : showTicket ? "Copy the ticket" : "Copy the note"} title={showTicket ? "Copy the ticket, as Markdown" : "Copy the note (or the part you've selected)"} disabled={empty && !showTicket} onClick={copy}><Icon name={copied ? "check" : "copy"} /></button>
         <button type="button" className="hist-icon" aria-label="Delete this note" title={suggested ? "Delete this suggestion: it won't be suggested again" : "Delete this note"} onClick={remove}><Icon name="trash" /></button>
       </div>
@@ -88,9 +96,11 @@ export function NoteEditor({ note, unsaved, failed, onInsert, onAttach, onOpenCo
           {ticket!.stale && <div className="note-stale" role="note">The note has changed since this was written. <button type="button" className="linkish" disabled={writing} onClick={write}>Write it again</button></div>}
           <Markdown text={ticketText(ticket!)} />
         </div>
-      ) : preview
+      ) : view === "list"
+        ? <NoteChecklist note={note} nightShift={nightShift} />
+        : preview
         ? <div className="note-read"><Markdown text={note.text} /></div>
-        : <textarea ref={box} className="note-text" aria-label="The note" spellCheck placeholder="Write here. Markdown works: # headings, - lists, `code`." value={note.text}
+        : <textarea ref={box} className="note-text" aria-label="The note" spellCheck placeholder="Write here. Markdown works: # headings, - lists, - [ ] checklist items, `code`." value={note.text}
             onChange={(ev) => editNote(note.id, { text: ev.target.value })} />}
       {!showTicket && !!note.idea?.criteria.length && (
         <div className="note-criteria">

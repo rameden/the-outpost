@@ -28,6 +28,7 @@
 .note-card-tags { display: flex; flex-wrap: wrap; gap: 4px; }
 .note-tag { padding: 1px 8px; border: 1px solid var(--border-strong); border-radius: 999px; font-size: 11.5px; line-height: 1.5; color: var(--muted); }
 .note-tag.idea { border-color: var(--accent); color: var(--accent); }
+.note-tag.all-done { color: var(--text); }
 .note-card > small { font-size: 12px; color: var(--faint); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .note-edit { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .note-bar { display: flex; align-items: center; gap: 2px; padding: 5px 6px 5px 4px; border-bottom: 1px solid var(--border); }
@@ -39,6 +40,23 @@
 .note-text { flex: 1; min-height: 0; width: 100%; resize: none; border: 0; padding: 12px 14px; background: var(--bg); font-size: 14px; line-height: 1.55; }
 .note-text:focus-visible { outline: none; } /* the whole pane is the page being written on: the caret says where you are */
 .note-read { flex: 1; min-height: 0; overflow: auto; padding: 12px 14px; background: var(--bg); font-size: 14px; overflow-wrap: anywhere; }
+/* A note as a checklist (NoteChecklist.tsx): a box per item, the note's other words between them. */
+.note-list { display: flex; flex-direction: column; gap: 8px; }
+.note-list-none { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; font-size: 13px; color: var(--muted); }
+.note-items { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 2px; }
+.note-item > label { display: flex; align-items: flex-start; gap: 8px; padding: 4px 4px; border-radius: 6px; cursor: pointer; line-height: 1.45; }
+.note-item > label:hover { background: var(--surface-2); }
+.note-item input { flex: none; margin: 3px 0 0; width: 15px; height: 15px; accent-color: var(--accent); cursor: pointer; }
+.note-item.done > label > span { color: var(--faint); text-decoration: line-through; }
+.note-line { padding: 4px 4px 0; color: var(--muted); line-height: 1.45; }
+.note-line.head { padding-top: 8px; font-weight: 600; color: var(--text); }
+.note-line.code code { font-size: 12.5px; white-space: pre-wrap; }
+.note-add { display: flex; gap: 6px; }
+.note-add > input { flex: 1; min-width: 0; padding: 5px 8px; border: 1px solid var(--border); border-radius: 6px; background: var(--bg); font-size: 13.5px; }
+.note-list-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; padding-top: 6px; border-top: 1px solid var(--border); font-size: 12.5px; }
+.note-list-foot > .switch { margin: 0 0 0 auto; font-size: 12.5px; }
+.note-list-foot > .linkish:disabled { color: var(--faint); cursor: default; }
+.note-list-hint { margin: 0; font-size: 12.5px; line-height: 1.45; color: var(--muted); }
 .note-foot { display: flex; align-items: center; gap: 10px; min-height: 24px; padding: 3px 12px; border-top: 1px solid var(--border); font-size: 12px; color: var(--faint); }
 .note-saved.bad { color: var(--bad); font-weight: 600; }
 .note-from { margin-left: auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

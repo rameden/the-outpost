@@ -5,7 +5,7 @@ import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { enterSandbox } from "../../tests/helpers/sandbox.ts";
 
 enterSandbox("notes");
-const { loadNotes, saveNote, removeNote, NOTES_PATH, MAX_NOTE } = await import("./notes.store.ts");
+const { loadNotes, saveNote, removeNote, patchNote, uncheckNightly, NOTES_PATH, MAX_NOTE } = await import("./notes.store.ts");
 const { campPath, rl } = await import("../tools/tools.tool.ts");
 rl.close();
 
@@ -52,4 +52,33 @@ test("a notes file that can't be read is set aside, not written over", () => {
   assert.ok(readdirSync("camp").some((f) => f.startsWith("notes.json.damaged-")), "the file as it was is kept beside it");
   saveNote({ id: "dddddd444444", text: "after the damage" });
   assert.equal(loadNotes().length, 1);
+});
+
+test("a checklist set to start the day unchecked is unticked, and nothing else about it moves", async () => {
+  saveNote({ id: "eeeeee555555", title: "Morning", text: "- [x] stretch\n- [ ] water the plants\n- [X] coffee", nightly: true });
+  await new Promise((ok) => setTimeout(ok, 5));
+  saveNote({ id: "ffffff666666", title: "Packing", text: "- [x] passport\n- [ ] charger" });
+  const before = loadNotes();
+  const morning = before.find((n) => n.id === "eeeeee555555")!;
+  assert.equal(morning.nightly, true);
+  assert.equal(before.find((n) => n.id === "ffffff666666")!.nightly, undefined, "a plain checklist isn't reset");
+
+  assert.deepEqual(uncheckNightly().map((n) => n.id), ["eeeeee555555"]);
+  const after = loadNotes();
+  const reset = after.find((n) => n.id === "eeeeee555555")!;
+  assert.equal(reset.text, "- [ ] stretch\n- [ ] water the plants\n- [ ] coffee");
+  assert.equal(reset.updated, morning.updated, "you didn't change it, so it doesn't jump up the list");
+  assert.deepEqual(after.map((n) => n.id), before.map((n) => n.id));
+  assert.equal(after.find((n) => n.id === "ffffff666666")!.text, "- [x] passport\n- [ ] charger");
+  assert.deepEqual(uncheckNightly(), [], "nothing ticked: nothing written");
+
+  // Saved without it (switched off on the page), it's a plain checklist again.
+  assert.equal(saveNote({ id: "eeeeee555555", title: "Morning", text: reset.text }).nightly, undefined);
+});
+
+test("ticking a box isn't rewording the note: its ticket stays current", () => {
+  saveNote({ id: "gggggg777777", title: "Launch", text: "- [ ] docs\n- [ ] blog post" });
+  patchNote("gggggg777777", (n) => ({ ...n, ticket: { title: "Launch", criteria: [], description: "", written: "2026-11-01T00:00:00.000Z" } }));
+  assert.equal(saveNote({ id: "gggggg777777", title: "Launch", text: "- [x] docs\n- [ ] blog post" }).ticket!.stale, undefined);
+  assert.equal(saveNote({ id: "gggggg777777", title: "Launch", text: "- [x] docs\n- [ ] blog post\n- [ ] tweet" }).ticket!.stale, true);
 });

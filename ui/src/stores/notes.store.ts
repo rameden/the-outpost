@@ -16,12 +16,13 @@ export type NotesState = {
   open: string | null;  // the note in the editor (remembered across reloads)
   unsaved: boolean;     // something typed here hasn't reached the camp yet
   error: string;        // why the last load or save didn't go through
+  nightShift: boolean;  // the night shift is on: it unchecks the checklists set to start each day afresh
 };
 
 const SAVE_AFTER_MS = 700;
 const OPEN_KEY = "camp-note-open";
 
-let state: NotesState = { notes: [], loaded: false, open: storeGet(OPEN_KEY), unsaved: false, error: "" };
+let state: NotesState = { notes: [], loaded: false, open: storeGet(OPEN_KEY), unsaved: false, error: "", nightShift: false };
 const heard = new Set<() => void>();
 const dirty = new Set<string>(); // changed here, not saved yet
 const fresh = new Set<string>(); // made here and never saved: the camp doesn't have them
@@ -59,7 +60,7 @@ function take(fromCamp: Note[]) {
 
 // What a note is called: its title, or (without one) its first line.
 export function titleOf(n: Pick<Note, "title" | "text">) {
-  const first = n.text.split("\n").map((l) => l.replace(/^[#>\-*\s]+/, "").trim()).find(Boolean) ?? "";
+  const first = n.text.split("\n").map((l) => l.replace(/^[#>\-*\s]+(\[[ xX]\]\s*)?/, "").trim()).find(Boolean) ?? "";
   return n.title.trim() || (first.length > 60 ? `${first.slice(0, 60).trimEnd()}…` : first) || "Untitled note";
 }
 
@@ -73,7 +74,9 @@ export function noteFile(n: Pick<Note, "title" | "text">): File {
 // Read them from the camp. What's being written here stays as it is here: it's the newer.
 export async function loadNotes() {
   try {
-    take((await api<{ notes: Note[] }>("/api/notes")).notes);
+    const r = await api<{ notes: Note[]; nightShift?: boolean }>("/api/notes");
+    state = { ...state, nightShift: r.nightShift === true };
+    take(r.notes);
   } catch (e) { set({ loaded: true, error: errorText(e) }); }
 }
 
@@ -92,7 +95,7 @@ export function flushNotes(): Promise<void> {
       dirty.delete(id);
       if (!n || isEmpty(n)) continue;
       try {
-        const r = await api<{ note?: Note }>("/api/notes", { action: "save", id, title: n.title, text: n.text, from: n.from });
+        const r = await api<{ note?: Note }>("/api/notes", { action: "save", id, title: n.title, text: n.text, from: n.from, ...(n.nightly ? { nightly: true } : {}) });
         fresh.delete(id);
         // (The camp says what became of its own additions: a ticket older than the note now, a suggestion that's yours.)
         set({ error: "", ...(r.note ? { notes: state.notes.map((x) => (x.id === id ? { ...x, ...camps(r.note) } : x)) } : {}) });
@@ -130,7 +133,8 @@ export function newNote(init: { title?: string; text?: string; from?: Note["from
   return note;
 }
 
-export function editNote(id: string, change: { title?: string; text?: string }) {
+// nightly: uncheck its checklist every night (the night shift does it).
+export function editNote(id: string, change: { title?: string; text?: string; nightly?: boolean }) {
   if (!state.notes.some((n) => n.id === id)) return;
   dirty.add(id);
   set({ notes: state.notes.map((n) => (n.id === id ? { ...n, ...change, updated: new Date().toISOString() } : n)) });
@@ -210,6 +214,6 @@ export function resetNotes() {
   dirty.clear();
   fresh.clear();
   saving = Promise.resolve();
-  state = { notes: [], loaded: false, open: null, unsaved: false, error: "" };
+  state = { notes: [], loaded: false, open: null, unsaved: false, error: "", nightShift: false };
   for (const fn of heard) fn();
 }

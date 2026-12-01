@@ -14,6 +14,7 @@ const { fullMemory, writeMemory } = await import("../memory/memory.service.ts");
 const { readAbout } = await import("../../stores/memlog.store.ts");
 const { drive, setDrive } = await import("../outposts/settings.service.ts");
 const { rl } = await import("../../tools/tools.tool.ts");
+const { loadNotes, saveNote } = await import("../../stores/notes.store.ts");
 after(() => rl.close());
 
 const CREW = ["scout", "scribe", "artificer", "warden"] as const;
@@ -316,4 +317,18 @@ test("only one night shift runs at a time", async () => {
   release();
   assert.equal(await first, await second, "asking again while one is under way gets the same night back");
   assert.equal(calls, 1);
+});
+
+test("checklists you've set to start the day unchecked are unticked, and the record says how many", async () => {
+  empty();
+  saveNote({ id: "aaaaaa111111", title: "Morning", text: "- [x] stretch\n- [ ] water the plants", nightly: true });
+  saveNote({ id: "bbbbbb222222", title: "Packing", text: "- [x] passport" });
+  const record = await N.runNight({ now: at(14, 2), ask: async () => { throw new Error("no model is needed for this"); }, report: async () => [], paused: null });
+  assert.deepEqual(record.unchecked, ["aaaaaa111111"]);
+  assert.equal(loadNotes().find((n) => n.id === "aaaaaa111111")!.text, "- [ ] stretch\n- [ ] water the plants");
+  assert.equal(loadNotes().find((n) => n.id === "bbbbbb222222")!.text, "- [x] passport", "a checklist that isn't set to reset is left alone");
+  assert.match(N.nightLine(record), /^Unchecked 1 checklist\./);
+  assert.equal(N.nightCard([record]), null, "unticking boxes isn't news for the morning card");
+  const next = await N.runNight({ now: at(15, 2), report: async () => [], paused: null });
+  assert.equal(next.unchecked, undefined, "nothing was ticked since");
 });

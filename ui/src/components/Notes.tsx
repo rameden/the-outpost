@@ -7,6 +7,9 @@
 // thread gets a small "add to note" button (PickToNote.tsx), and every finished answer has a
 // Note button of its own.
 //
+// A note can be a checklist: its "- [ ]" lines are boxes to tick (NoteChecklist.tsx), and its card
+// says how far through you are. One set to "Uncheck every night" is reset by the night shift.
+//
 // Notes are yours: the crew doesn't read them unless one is in a message you send (notes.store.ts on
 // the camp's side). Its size is its zone's: drag the line beside it.
 //
@@ -26,6 +29,7 @@ import { isWriting, loadNotes, newNote, openNote, suggestIdeas, titleOf, useNote
 import type { Note } from "../types/camp.ts";
 import { Drawer, Icon } from "./bits.tsx";
 import { NoteEditor } from "./NoteEditor.tsx";
+import { checklistOf } from "../../../src/shared/checklist.ts";
 
 import { w } from "../utils/words.ts";
 // The slim tab down the edge that brings the panel back.
@@ -43,7 +47,7 @@ export function NotesRail({ onShow }: { onShow: () => void }) {
 export const NotesPanel = memo(function NotesPanel({ onHide, onInsert, onAttach, onOpenConversation, project }: {
   onHide: () => void; onInsert?: (text: string) => void; onAttach?: (note: Note) => void; onOpenConversation?: (id: string) => void; project?: { id: string; name: string };
 }) {
-  const { notes, loaded, open, unsaved, error } = useNotes();
+  const { notes, loaded, open, unsaved, error, nightShift } = useNotes();
   const [words, setWords] = useState("");
   // Asking for ideas: while the camp thinks, and what came of it.
   const [thinking, setThinking] = useState(false);
@@ -76,7 +80,7 @@ export const NotesPanel = memo(function NotesPanel({ onHide, onInsert, onAttach,
       <aside className="notes" aria-label="Notes">
         {error && <div className="form-error notes-error" role="alert">{error}</div>}
         {note ? (
-          <NoteEditor key={note.id} note={note} unsaved={unsaved} failed={!!error} onInsert={onInsert} onAttach={onAttach} onOpenConversation={onOpenConversation} project={project} />
+          <NoteEditor key={note.id} note={note} unsaved={unsaved} failed={!!error} nightShift={nightShift} onInsert={onInsert} onAttach={onAttach} onOpenConversation={onOpenConversation} project={project} />
         ) : (
           <>
             <div className="notes-top">
@@ -105,8 +109,9 @@ export const NotesPanel = memo(function NotesPanel({ onHide, onInsert, onAttach,
                       <button type="button" className={cx("note-card", n.idea && !n.idea.kept && "suggested")} onClick={() => openNote(n.id)}>
                         <b>{titleOf(n)}</b>
                         {excerpt(n) && <span className="note-card-text">{excerpt(n)}</span>}
-                        {(n.idea && !n.idea.kept || isWriting(n) || n.ticket) && (
+                        {(n.idea && !n.idea.kept || isWriting(n) || n.ticket || checklistOf(n.text).total > 0) && (
                           <span className="note-card-tags">
+                            <ChecklistTag note={n} />
                             {n.idea && !n.idea.kept && <span className="note-tag idea">Suggested</span>}
                             {isWriting(n) ? <span className="note-tag">Ticket being written</span> : n.ticket && <span className="note-tag">Has a ticket</span>}
                           </span>
@@ -128,4 +133,11 @@ export const NotesPanel = memo(function NotesPanel({ onHide, onInsert, onAttach,
 function excerpt(n: Note) {
   const lines = n.text.split("\n").map((l) => l.trim()).filter(Boolean);
   return (n.title.trim() ? lines : lines.slice(1)).join("\n").slice(0, 400);
+}
+
+// How far through its checklist a note is, on its card (and that it starts each day afresh).
+function ChecklistTag({ note }: { note: Note }) {
+  const { done, total } = checklistOf(note.text);
+  if (!total) return null;
+  return <span className={cx("note-tag", done === total && "all-done")} title={note.nightly ? "Unchecked every night" : undefined}>{done}/{total} done{note.nightly ? " · daily" : ""}</span>;
 }

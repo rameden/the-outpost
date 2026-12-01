@@ -11,9 +11,13 @@
 // (ticket.service.ts), that one is being written right now, and that the note is an idea the camp
 // suggested (ideas.service.ts). Saving a note keeps them; changing its words marks its ticket as older
 // than the note, and makes a suggestion yours.
+//
+// A note may hold a checklist ("- [ ] …" lines, checklist.ts). nightly: you want its boxes
+// unchecked every night, which the night shift does (uncheckNightly, nightshift.service.ts).
 
 import { readJsonFile, writeJsonAtomic } from "../utils/atomic.js";
 import { fixable } from "../utils/errors.js";
+import { uncheckAll } from "../shared/checklist.js";
 
 export const NOTES_PATH = "camp/notes.json";
 // A note written up as a ticket the crew can work from. conversation: the run that wrote it.
@@ -25,7 +29,7 @@ export type NoteIdea = { project: string; criteria: string[]; suggested: string;
 // from: the conversation it was started from (text picked out of its thread), if any.
 // writing: a ticket is being written for it, by that run.
 export type Note = { id: string; title: string; text: string; created: string; updated: string; from?: { conversation: string; title: string };
-  ticket?: NoteTicket; writing?: { run: string; started: string }; idea?: NoteIdea };
+  ticket?: NoteTicket; writing?: { run: string; started: string }; idea?: NoteIdea; nightly?: boolean };
 
 export const MAX_NOTES = 500;
 export const MAX_NOTE = 200_000;
@@ -44,7 +48,7 @@ export function loadNotes(): Note[] {
 
 // Keep a note: a new one (an id not seen before) or a change to one that's there. A note with
 // nothing in it isn't kept.
-export function saveNote(input: { id?: unknown; title?: unknown; text?: unknown; from?: unknown }): Note {
+export function saveNote(input: { id?: unknown; title?: unknown; text?: unknown; from?: unknown; nightly?: unknown }): Note {
   const id = String(input.id ?? "");
   if (!ID_RE.test(id)) throw fixable("That isn't a note.");
   const title = String(input.title ?? "").replace(/\s+/g, " ").trim().slice(0, MAX_TITLE);
@@ -59,11 +63,13 @@ export function saveNote(input: { id?: unknown; title?: unknown; text?: unknown;
   const f = input.from as { conversation?: unknown; title?: unknown } | undefined;
   const from = was?.from ?? (f && typeof f.conversation === "string" && f.conversation
     ? { conversation: f.conversation.slice(0, 80), title: String(f.title ?? "").replace(/\s+/g, " ").trim().slice(0, MAX_TITLE) } : undefined);
-  const reworded = !!was && (was.title !== title || was.text !== text);
+  // (Ticking a box isn't rewording it.)
+  const reworded = !!was && (was.title !== title || uncheckAll(was.text) !== uncheckAll(text));
   const note: Note = { id, title, text, created: was?.created ?? now, updated: now, ...(from ? { from } : {}),
     ...(was?.ticket ? { ticket: reworded ? { ...was.ticket, stale: true } : was.ticket } : {}),
     ...(was?.writing ? { writing: was.writing } : {}),
-    ...(was?.idea ? { idea: reworded ? { ...was.idea, kept: true } : was.idea } : {}) };
+    ...(was?.idea ? { idea: reworded ? { ...was.idea, kept: true } : was.idea } : {}),
+    ...(input.nightly === true ? { nightly: true } : {}) };
   writeJsonAtomic(NOTES_PATH, [note, ...list.filter((n) => n.id !== id)]);
   return note;
 }
@@ -92,4 +98,21 @@ export function removeNote(id: string): boolean {
   if (!list.some((n) => n.id === id)) return false;
   writeJsonAtomic(NOTES_PATH, list.filter((n) => n.id !== id));
   return true;
+}
+
+// The night shift's part: every note set to start the day unchecked has its ticked boxes unticked.
+// Where it is in the list, and when you last changed it, stay as they were. Returns the notes that changed.
+export function uncheckNightly(): Note[] {
+  const list = loadNotes();
+  const changed: Note[] = [];
+  const next = list.map((n) => {
+    if (!n.nightly) return n;
+    const text = uncheckAll(n.text);
+    if (text === n.text) return n;
+    const fresh = { ...n, text };
+    changed.push(fresh);
+    return fresh;
+  });
+  if (changed.length) writeJsonAtomic(NOTES_PATH, next);
+  return changed;
 }

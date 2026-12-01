@@ -5631,8 +5631,8 @@ el('rect', { x: SX, y: SY, width: SW, height: SH, rx: 14, class: 'card shadow' }
 tx(gSet, IX, SY + 38, 'm lbl', 'WHAT MAE DOES UNASKED');
 tx(gSet, IX, SY + 76, 'd tk-title', 'Night shift');
 [`Off unless you turn it on. Between these hours, once the ${TP.w('camp')} has sat idle for half an hour, it drafts shorter`,
-  'versions of the memories that are getting full, lists old lines worth a look, and notes what housekeeping',
-  'could clear. It only drafts and reports: nothing is applied, deleted or changed until you approve it.',
+  'versions of full memories, lists old lines worth a look, notes what housekeeping could clear, and unchecks the',
+  'checklists you asked it to. Besides those, it only drafts and reports: nothing changes until you approve it.',
 ].forEach((l, i) => tx(gSet, IX, SY + 110 + i * 23, 'b t15 f-muted', l));
 el('line', { x1: IX, y1: SY + 176, x2: SX + SW - 28, y2: SY + 176, class: 'hr' }, gSet);
 const swTrack = el('rect', { x: IX, y: swY - 12, width: 44, height: 24, rx: 12 }, gSet), swKnob = el('circle', { cy: swY, r: 8 }, gSet);
