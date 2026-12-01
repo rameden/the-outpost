@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { Hub, TOUR, ago, tourOf, type HubOutpost } from "./Hub.tsx";
+import { Hub, TOUR, tourOf, type HubOutpost } from "./Hub.tsx";
+import { ago } from "./ago.ts";
 
 const outpost = (over: Partial<HubOutpost>): HubOutpost => ({
   id: "_here", name: "Mae", port: 4747, dir: "/code/mae", here: true, running: false, starting: false, ours: false, crew: 6, lastActive: Date.now() - 3 * 3_600_000, since: null, ...over,
@@ -232,5 +233,62 @@ describe("the star chart's first words: what The Outpost is, and what to do next
     const next = await nextStep();
     expect(next.getByText("1 of 1 is running.")).toBeTruthy();
     expect(next.getByRole("button", { name: "Enter Mae" })).toBeTruthy();
+  });
+});
+
+describe("the star chart's Updates", () => {
+  const status = (over: object = {}) => ({ branch: "main", upstream: "origin/main", head: "aaaaaaaaaaaa", running: "aaaaaaaaaaaa", behind: 0, ahead: 0, commits: [], checked: new Date().toISOString(), restart: false, canRestart: true, ...over });
+
+  it("says how many updates are waiting, lists them, and updates, then asks for a restart", async () => {
+    const calls = serve([outpost({ running: true, ours: true })], {
+      "/api/update": (body) => body
+        ? { json: { did: ["Moved main forward 2 commits, to origin/main."], status: status({ head: "bbbbbbbbbbbb", restart: true }) } }
+        : { json: status({ behind: 2, commits: [{ sha: "bbbbbbb", subject: "Adds b", when: new Date().toISOString() }, { sha: "ccccccc", subject: "Adds a", when: new Date().toISOString() }] }) },
+      "/api/update?fresh=1": () => ({ json: status({ behind: 2, commits: [{ sha: "bbbbbbb", subject: "Adds b", when: new Date().toISOString() }] }) }),
+      "/api/quitting": () => ({ json: { stops: [{ name: "Mae", runs: 1 }] } }),
+      "/api/restart": () => ({ json: { restarting: true } }),
+    });
+    render(<Hub />);
+    const button = await screen.findByRole("button", { name: /^Updates/ });
+    await waitFor(() => expect(button.textContent).toBe("Updates2"));
+    fireEvent.click(button);
+    const panel = await screen.findByRole("complementary", { name: "Updates" });
+    expect(await within(panel).findByText("Adds b")).toBeTruthy();
+    expect(calls.some((c) => c.path === "/api/update?fresh=1")).toBe(true);
+
+    fireEvent.click(within(panel).getByRole("button", { name: "Update" }));
+    expect(await within(panel).findByText("Moved main forward 2 commits, to origin/main.")).toBeTruthy();
+    expect(within(panel).getByText(/Restart Outpost to use the update/)).toBeTruthy();
+    expect(await within(panel).findByText(/1 run is going/)).toBeTruthy();
+    fireEvent.click(within(panel).getByRole("button", { name: "Restart anyway" }));
+    await waitFor(() => expect(calls.some((c) => c.path === "/api/restart")).toBe(true));
+    expect(within(panel).getByRole("button", { name: "Restarting…" })).toBeTruthy();
+  });
+
+  it("explains why a checkout on another branch can't be updated, and offers no Update", async () => {
+    serve([outpost({})], {
+      "/api/update": () => ({ json: status({ branch: "feature", behind: 1, blocked: "This checkout is on the branch feature, not main." }) }),
+      "/api/update?fresh=1": () => ({ json: status({ branch: "feature", behind: 1, blocked: "This checkout is on the branch feature, not main." }) }),
+    });
+    render(<Hub />);
+    fireEvent.click(await screen.findByRole("button", { name: /^Updates/ }));
+    const panel = await screen.findByRole("complementary", { name: "Updates" });
+    expect(await within(panel).findByText(/on the branch feature/)).toBeTruthy();
+    expect((within(panel).getByRole("button", { name: "Update" }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it("under npm start, says how to restart instead of offering to", async () => {
+    serve([outpost({})], {
+      "/api/update": () => ({ json: status({ head: "bbbbbbbbbbbb", restart: true, canRestart: false }) }),
+      "/api/update?fresh=1": () => ({ json: status({ head: "bbbbbbbbbbbb", restart: true, canRestart: false }) }),
+      "/api/quitting": () => ({ json: { stops: [] } }),
+    });
+    render(<Hub />);
+    const button = await screen.findByRole("button", { name: /^Updates/ });
+    await waitFor(() => expect(button.textContent).toBe("Updatesrestart"));
+    fireEvent.click(button);
+    const panel = await screen.findByRole("complementary", { name: "Updates" });
+    expect(await within(panel).findByText(/run npm start again|npm start/)).toBeTruthy();
+    expect(within(panel).queryByRole("button", { name: /^Restart/ })).toBeNull();
   });
 });

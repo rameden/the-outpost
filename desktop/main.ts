@@ -55,6 +55,8 @@ delete process.env[STARTED_BY];
 const FLAGS = ["--dev", "--prod"].filter((f) => process.argv.includes(f));
 const HUB = Number(process.env.HUB_PORT ?? DEFAULT_HUB_PORT);
 const BLANK_WAIT = 60_000;   // how long a hidden empty window may wait to be sent somewhere
+// The chart's exit that asks the app to start again, after an update (scripts/launch.ts's RESTART_EXIT).
+const RESTART_EXIT = 75;
 const STOP_WAIT = 20_000;    // how long the chart gets to stop its outposts before it's killed
 const ASK_WAIT = 1_500;      // how long the chart gets to say what a quit would stop
 const PLACE_WAIT = 400;      // how long a window has to sit still before its place is written down
@@ -323,7 +325,7 @@ async function startChart(): Promise<string> {
     process.env.PATH = got.path;
     note(got.note);
   }
-  const child = spawn(tsx, ["scripts/launch.ts", "--no-open", ...FLAGS], { cwd: ROOT, env: process.env, stdio: ["ignore", "pipe", "pipe"] });
+  const child = spawn(tsx, ["scripts/launch.ts", "--no-open", "--in-app", ...FLAGS], { cwd: ROOT, env: process.env, stdio: ["ignore", "pipe", "pipe"] });
   chart = child;
   const tail: string[] = [];
   return new Promise((done, fail) => {
@@ -351,6 +353,14 @@ async function startChart(): Promise<string> {
       const how = signal ? `was stopped (${signal})` : `exited${code ? ` with code ${code}` : ""}`;
       log?.say(`The star chart ${how}.`);
       if (quitting) return app.quit(); // the quit that was waiting on it (before-quit)
+      // The chart's Updates panel moved the checkout forward and stopped its outposts: start again,
+      // from the loader (or npm run app's Electron), so the new main.cjs and chart are what run.
+      if (said && code === RESTART_EXIT) {
+        log?.say("Starting again after an update.");
+        app.relaunch();
+        app.exit(0);
+        return;
+      }
       if (!said) return fail(new Error(`The star chart ${how} before it was up.\n\n${tail.join("\n").trim()}`));
       tell("The star chart stopped", `The star chart ${how}, so Outpost will close.\n\n${tail.slice(-8).join("\n").trim()}`);
       app.quit();

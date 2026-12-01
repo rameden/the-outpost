@@ -87,3 +87,11 @@
 @media (max-width: 640px) { .page-tabs { flex-wrap: wrap; overflow-x: visible; } .page-tabs .tab { padding-inline: 8px; } }
 .gcal-steps { margin: 4px 0 10px; padding-left: 20px; display: grid; gap: 4px; }
 
+
+/* The Updates panel (hub/Updates.tsx): what an update brings, one commit a line. */
+.con-tool.worded .pill { padding: 1px 7px; font-size: 11px; }
+.hub-update-list, .hub-update-did { display: grid; gap: 8px; margin: 4px 0 12px; padding: 0; list-style: none; }
+.hub-update-list li { display: grid; gap: 2px; font-size: 14px; line-height: 1.35; }
+.hub-update-list li .con-quiet { font-size: 12px; }
+.hub-update-did li { font-size: 14px; }
+.hub-update-did li::before { content: "✓ "; color: var(--good); }

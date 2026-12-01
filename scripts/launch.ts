@@ -9,6 +9,8 @@
 //   npm start -- --dev      outposts start with the page reloading as you edit (like npm run ui)
 //   npm start -- --prod     outposts start from the production build, dist/server.js under plain
 //                           node (npm run prod builds it, then runs this)
+//   --in-app                the desktop app started it (desktop/main.ts), so it may ask the app
+//                           to start again after an update
 //
 // Outposts started from the chart run under this command: what they print shows here with their
 // name in front, and stopping this (Ctrl-C) stops them. One that was already running by itself
@@ -20,6 +22,12 @@
 // reads that outpost's key just long enough to ask it for a one-time link, as npm run outpost -- link
 // does, and neither keeps the key nor sends it to the page. Only this machine can reach the chart, and
 // only its own page can ask it for anything: each launch has a token, written into the page as it's served.
+//
+// Updates: the page's Updates panel asks here how far this checkout is behind what's been merged,
+// and moves it forward (src/services/outposts/update.service.ts). What's running keeps its code
+// until it starts again. Started by the desktop app, the chart can do that too: it stops its
+// outposts and exits with RESTART_EXIT, and the app starts again on the new code. Under npm start
+// there's nothing to start it again, so the page says to.
 
 import { spawn, type ChildProcess } from "node:child_process";
 import { randomBytes } from "node:crypto";
@@ -32,6 +40,7 @@ import { SIGN_IN_LINK_ENV } from "../src/services/outposts/signin-print.service.
 import { readJsonFile } from "../src/utils/atomic.ts";
 import { sameSecret } from "../src/utils/hash.ts";
 import type { Releases } from "../src/services/outposts/releases.service.ts";
+import { headNow, updater } from "../src/services/outposts/update.service.ts";
 import { ASSET_CACHE, UI_CSP, UI_DIST, UI_NOT_BUILT, uiAsset } from "../src/services/outposts/ui-files.service.ts";
 import { ROOT, buildPage, writeReleaseNotesNow, create, listening, outposts, signInLink, spawnOutpost, needServerBuild, type Place, type RunMode } from "./outpost.ts";
 
@@ -41,6 +50,9 @@ const readReleases = (): Releases => {
   const r = readJsonFile(RELEASES_FILE, null) as Releases | null;
   return r && Array.isArray(r.releases) ? r : { checked: "", repo: "", releases: [] };
 };
+
+// The exit that asks the desktop app to start again (desktop/main.ts has the same number).
+export const RESTART_EXIT = 75;
 
 const HERE_ID = "_here"; // this checkout's outpost; the others go by their folder's name, which never starts with _
 const idOf = (o: Place) => (o.dir === ROOT ? HERE_ID : basename(o.dir));
@@ -53,8 +65,9 @@ type Kid = {
   tail: string[];                            // the last things it printed, for when it fails to start
 };
 
-export function startHub({ port = HUB_PORT, mode = "src" as RunMode, log = (s: string) => console.log(s) } = {}) {
+export function startHub({ port = HUB_PORT, mode = "src" as RunMode, log = (s: string) => console.log(s), root = ROOT, restart = null as (() => void) | null } = {}) {
   const token = randomBytes(24).toString("hex");
+  const updates = updater({ root, running: headNow(root), canRestart: !!restart });
   const kids = new Map<string, Kid>();
   const starting = new Map<string, Promise<string>>();
 
@@ -186,11 +199,24 @@ export function startHub({ port = HUB_PORT, mode = "src" as RunMode, log = (s: s
       if (req.method === "GET" && path === "/api/releases") return send(res, 200, readReleases());
       // What stopping the chart now would stop: the outposts it started, each with the runs going
       // in it. The desktop app asks before it quits (desktop/main.ts), to warn before cutting one off.
+      // Updates: how far behind this checkout is (fetched afresh with ?fresh=1, else at most every half hour).
+      if (req.method === "GET" && path === "/api/update") return send(res, 200, await updates.status(new URL(req.url ?? "/", "http://x").searchParams.has("fresh")));
       if (req.method === "GET" && path === "/api/quitting") return send(res, 200, { stops: outposts().filter((o) => kids.has(idOf(o))).map((o) => ({ name: o.name, runs: runsGoing(o.dir) })) });
       if (req.method !== "POST") return send(res, 404, { error: "Not found" });
       const body = await readJson(req);
       const pick = () => outposts().find((o) => idOf(o) === String(body.id ?? ""));
       if (path === "/api/releases/refresh") { await writeReleaseNotesNow(); return send(res, 200, readReleases()); }
+      if (path === "/api/update") {
+        try { return send(res, 200, await updates.apply()); }
+        catch (e) { return send(res, 409, { error: e instanceof Error ? e.message : String(e), status: await updates.status() }); }
+      }
+      if (path === "/api/restart") {
+        if (!restart) return send(res, 409, { error: "The star chart was started in a terminal: stop it there (Ctrl-C) and run npm start again." });
+        log("Starting again on the updated code: stopping the outposts started here.");
+        send(res, 200, { restarting: true });
+        setImmediate(restart);
+        return;
+      }
       if (path === "/api/launch") {
         const o = pick();
         if (!o) return send(res, 404, { error: "That outpost isn't on the chart any more." });
@@ -237,7 +263,10 @@ async function main(args: string[]) {
   const mode: RunMode = args.includes("--dev") ? "dev" : args.includes("--prod") ? "prod" : "src";
   if (mode === "prod") needServerBuild(); // npm run prod has just built the page and the server
   else { const built = buildPage(); if (built !== 0) process.exit(built); }
-  const hub = startHub({ port, mode });
+  // Started by the desktop app: restarting is stopping the outposts and exiting with the code that asks it to start again.
+  let closing = false;
+  const restart = () => { if (closing) return; closing = true; void hub.close().then(() => process.exit(RESTART_EXIT)); };
+  const hub = startHub({ port, mode, restart: args.includes("--in-app") ? restart : null });
   let url: string;
   try { url = await hub.listen(); }
   catch (e) {
@@ -252,7 +281,6 @@ async function main(args: string[]) {
   process.on("uncaughtException", (err) => console.error("💥 Unexpected error (the star chart keeps running):", err));
   process.on("unhandledRejection", (err) => console.error("💥 Unhandled rejection (the star chart keeps running):", err));
   // However it ends (Ctrl-C, `kill`, a closed terminal window), the outposts it started end with it.
-  let closing = false;
   for (const sig of ["SIGINT", "SIGTERM", "SIGHUP"] as const) process.on(sig, () => { if (closing) return; closing = true; void hub.close().then(() => process.exit(0)); });
 }
 
