@@ -9,10 +9,11 @@ A multi-agent harness on Claude: a Quartermaster plans and dispatches a crew (Sc
 - `tests/` — node `--test` backend tests. A test of one module sits beside it in `src/` as `<module>.test.ts` (`src/services/memory/memory.service.test.ts`); `tests/integration/` holds tests that cross modules, `tests/server/` the ones that start the server, `tests/helpers/` and `tests/fixtures/` what they share. UI tests sit beside components as `*.test.tsx` (vitest); what several of them share sits beside them as `<name>.fixtures.ts`.
 - `camp/` — runtime state (crew, memory, feeds). It's data, not code, so don't explore it unless the task is about it.
 - `docs/index.html` — the in-app Tour. `evals/` — eval runner. `extension/` — browser extension.
+- `desktop/` — the desktop app, a thin Electron shell: `main.ts` starts (or finds) the star chart and opens its page and each outpost's in windows of their own; `windows.ts` is the rules for which window a link opens in, kept free of Electron so `node --test` runs them. It hosts windows only and runs no server code; built into `desktop/dist` by `scripts/desktop-build.ts`.
 
 ## Commands
 
-- `npm start` — the star chart of outposts: the way into the app. `npm run ui` — one outpost's dev server (Mae, page reloading as you edit). `npm run cli` — the camp in the terminal. `npm test` — all tests. `npm run typecheck` — all three tsconfigs.
+- `npm start` — the star chart of outposts: the way into the app. `npm run ui` — one outpost's dev server (Mae, page reloading as you edit). `npm run app` — the star chart and its outposts in desktop windows (`-- --dev`/`--prod` as for `npm start`). `npm run cli` — the camp in the terminal. `npm test` — all tests. `npm run typecheck` — all four tsconfigs.
 
 ## Pull request descriptions
 

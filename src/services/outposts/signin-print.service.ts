@@ -8,7 +8,8 @@
 // in plain text, so the line has the plain address and no code.
 //
 // To get into an outpost that was started that way: a browser that has signed in there before
-// opens the plain address by itself; for a new one, `npm run outpost -- link <name>` (or
+// opens the plain address by itself; for a new one, Launch on the star chart (which asks the
+// outpost for a link with its key), `npm run outpost -- link <name>` (or
 // Settings → Devices & uploads → Other devices in a signed-in browser, or
 // scripts/relay/relay.sh link) makes a link.
 

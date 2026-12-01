@@ -3,9 +3,11 @@
 // running anything: what the chart may say about an outpost, which requests it answers, and how
 // it reads an outpost's sign-in link out of what that outpost prints.
 //
-// The chart is a launcher, not a way in. It never holds an outpost's key: it starts the outpost's
-// own server and passes on the one-time sign-in link that server prints (signin.service.ts, "Signing
-// in"), exactly as you'd have copied it from the terminal.
+// The chart is a launcher, not a way in. It keeps no outpost's key: it starts the outpost's own
+// server and passes on the one-time sign-in link that server prints (signin.service.ts, "Signing
+// in"), exactly as you'd have copied it from the terminal. For an outpost started elsewhere it
+// reads that outpost's key just long enough to ask it for a one-time link (as npm run outpost --
+// link does), and neither keeps the key nor sends it to the page.
 
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";

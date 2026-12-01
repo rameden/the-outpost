@@ -1,6 +1,8 @@
 // The star chart (src/services/outposts/hub.service.ts, scripts/launch.ts): what it says about an outpost, who it answers,
 // and how it reads an outpost's sign-in link.
 import { test } from "node:test";
+import http from "node:http";
+import { randomBytes } from "node:crypto";
 import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -75,4 +77,52 @@ test("the chart's server turns away other hosts and requests without its token",
     assert.equal(gone.status, 404);
     assert.equal((await fetch(`http://localhost:${port + 1}/`).catch(() => ({ status: 0 }))).status, 0);
   } finally { await hub.close(); }
+});
+
+// A stand-in for an outpost someone started elsewhere: it answers POST /api/login/link, only to its own key.
+function fakeOutpost(key: string, link: (port: number) => string) {
+  const server = http.createServer((req, res) => {
+    const ok = req.method === "POST" && req.url === "/api/login/link" && req.headers["x-camp-token"] === key;
+    res.writeHead(ok ? 200 : 401, { "content-type": "application/json" });
+    res.end(JSON.stringify(ok ? { link: link((server.address() as { port: number }).port) } : { error: "Not signed in" }));
+  });
+  return new Promise<{ port: number; close: () => Promise<void> }>((done) => server.listen(0, "127.0.0.1", () => done({
+    port: (server.address() as { port: number }).port,
+    close: () => new Promise<void>((shut) => { server.closeAllConnections(); server.close(() => shut()); }),
+  })));
+}
+
+test("an outpost started elsewhere is launched with a link asked of it, else its plain address", async () => {
+  const home = mkdtempSync(join(tmpdir(), "mae-hub-outposts-"));
+  const key = randomBytes(24).toString("hex");
+  const keyed = await fakeOutpost(key, (p) => `http://localhost:${p}/#k=0123abcd`);
+  const refuses = await fakeOutpost(key, () => "unused");
+  const keyless = await fakeOutpost(key, () => "unused");
+  const place = (slug: string, port: number, token?: string) => {
+    mkdirSync(join(home, slug, "camp"), { recursive: true });
+    writeFileSync(join(home, slug, "camp", "outpost.json"), JSON.stringify({ name: slug, port }));
+    if (token) writeFileSync(join(home, slug, "camp", ".token"), token);
+  };
+  place("keyed", keyed.port, key);
+  place("refuses", refuses.port, randomBytes(24).toString("hex")); // a key it doesn't take
+  place("keyless", keyless.port);                                  // never started, so no key yet
+  const before = process.env.OUTPOSTS_DIR;
+  process.env.OUTPOSTS_DIR = home;
+  const port = 47000 + Math.floor(Math.random() * 900);
+  const hub = startHub({ port, log: () => {} });
+  const url = await hub.listen();
+  const launch = async (id: string) => {
+    const r = await fetch(`${url}api/launch`, { method: "POST", headers: { "x-hub-token": hub.token, "content-type": "application/json" }, body: JSON.stringify({ id }) });
+    assert.equal(r.status, 200);
+    return ((await r.json()) as { url: string }).url;
+  };
+  try {
+    assert.equal(await launch("keyed"), `http://localhost:${keyed.port}/#k=0123abcd`);
+    assert.equal(await launch("refuses"), `http://localhost:${refuses.port}/`);
+    assert.equal(await launch("keyless"), `http://localhost:${keyless.port}/`);
+  } finally {
+    await hub.close();
+    await Promise.all([keyed.close(), refuses.close(), keyless.close()]);
+    if (before === undefined) delete process.env.OUTPOSTS_DIR; else process.env.OUTPOSTS_DIR = before;
+  }
 });

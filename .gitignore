@@ -22,6 +22,9 @@ ui/dist/
 extension/dist/
 extension/*.zip
 
+# The desktop app's main process, built (`npm run app` builds it from desktop/).
+desktop/dist/
+
 # A demo run's own state (its camp, token, sessions and forge), made when the demo is run.
 demo/.instance/
 
