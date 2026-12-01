@@ -172,6 +172,7 @@ git(scratch, "init", "-q", "--bare", "remote.git");
 git(repo, "init", "-q", "-b", "main");
 git(repo, "config", "user.email", "test@example.com");
 git(repo, "config", "user.name", "Test");
+git(repo, "config", "user.signingkey", ""); // no key here, whatever this computer signs with: these commits aren't signed
 writeFileSync(join(repo, "app.txt"), "v1\n");
 git(repo, "add", "-A");
 git(repo, "commit", "-qm", "first");
