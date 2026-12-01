@@ -9,13 +9,15 @@ import { renameConversation, fileConversation, getProject } from "../services/pr
 import { enqueue, queuedWork } from "../services/run/queue.service.js";
 import { fixableOr, refuse, send } from "../utils/http.js";
 import { sent, text, whole } from "../utils/body.js";
+import { drive } from "../services/outposts/settings.service.js";
 import { get, post, type Route } from "./router.js";
 
 export const notesRoutes: Route[] = [
   // Your notes (notes.store.ts): all of them. The Notes panel asks when it opens, and when you come back to the window.
-  get("/api/notes", ({ res }) => send(res, 200, { notes: loadNotes() })),
+  // nightShift: whether the night shift is on, the one that unchecks the checklists you've asked it to.
+  get("/api/notes", ({ res }) => send(res, 200, { notes: loadNotes(), nightShift: drive().night === true })),
 
-  // Keep a note ({ action: "save", id, title, text, from? }: new, or a change to one that's there), delete one ({ action: "remove", id }),
+  // Keep a note ({ action: "save", id, title, text, from?, nightly? }: new, or a change to one that's there), delete one ({ action: "remove", id }),
   // or say a suggestion of the camp's is yours to keep ({ action: "keep", id }).
   post("/api/notes", whole, ({ res, body }) => {
     if (body.action === "save") return send(res, 200, { ok: true, note: saveNote(body) });

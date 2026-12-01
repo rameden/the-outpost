@@ -2,7 +2,7 @@
 // for the morning.
 //
 // It's off unless you turn it on (Activity → Unasked). When it's on, once a night,
-// inside the hours you set and only after the camp has sat idle for half an hour, it does three
+// inside the hours you set and only after the camp has sat idle for half an hour, it does four
 // things:
 //
 //   - memory tidies: for up to three memories that are past 60% of what a prompt loads and have no
@@ -12,10 +12,13 @@
 //     a file path that no longer exists, are listed in the night's record (missing paths first).
 //     No model is called and nothing is touched: it's a list for you to read;
 //   - housekeeping: the report only (housekeeping.service.ts), never the clean. What could be cleared, and
-//     how much room it would give back, is written down.
+//     how much room it would give back, is written down;
+//   - checklists: a note you've set to start each day unchecked has its boxes unticked
+//     (notes.store.ts). The note's words stay as they are.
 //
-// That's all of it. The night shift never applies, deletes or changes anything: everything it
-// leaves behind is a proposal or a line in its own record (camp/night/<day>.json). It makes at
+// That's all of it. Besides the checklists you asked it to reset, the night shift never applies,
+// deletes or changes anything: everything else it leaves behind is a proposal or a line in its own
+// record (camp/night/<day>.json). It makes at
 // most three model calls a night, and none while your plan's usage limit is used up. Each chore
 // stands alone: one that fails is noted in plain words and the others still run.
 //
@@ -40,6 +43,7 @@ import { pausedUntil } from "../../stores/limits.store.js";
 import { norm } from "../../stores/memlog.store.js";
 import { drive, type Drive } from "../outposts/settings.service.js";
 import { askSmall } from "../../providers/small.provider.js";
+import { uncheckNightly } from "../../stores/notes.store.js";
 
 export const NIGHT_DIR = posix.join("camp", "night");
 const ASKED = posix.join(NIGHT_DIR, "asked.json");
@@ -58,9 +62,9 @@ export type HouseLine = { step: Step; title: string; count: number; bytes: numbe
 // listed for the first time. housekeeping: what the report found (null if it couldn't be made).
 // notes: what couldn't be done, in plain words. calls: model calls made. tried: each memory a tidy
 // was attempted for and its size then, so the same text isn't sent again night after night.
-// seen: when you dismissed the morning card.
+// seen: when you dismissed the morning card. unchecked: the notes whose checklists were reset (their ids).
 export type NightRecord = { day: string; started: string; finished: string; tidied: string[]; stale: StaleLine[]; housekeeping: HouseLine[] | null; notes: string[];
-  calls: number; tried?: Record<string, number>; seen?: string };
+  calls: number; tried?: Record<string, number>; seen?: string; unchecked?: string[] };
 
 const fileOf = (day: string) => posix.join(NIGHT_DIR, `${day}.json`);
 
@@ -237,8 +241,15 @@ async function shift(o: NightOptions): Promise<NightRecord> {
     housekeeping = (await (o.report ?? (() => findings(undefined, now.getTime())))()).map((f) => ({ step: f.step, title: f.title, count: f.count, bytes: f.bytes }));
   } catch (e) { notes.push(`The housekeeping report couldn't be made: ${errorLine(e)}`); }
 
+  // d. Checklists you've set to start each day unchecked. No model, and only the boxes change.
+  let unchecked: string[] = [];
+  try {
+    unchecked = uncheckNightly().map((n) => n.id);
+    if (unchecked.length) emit({ type: "changed", what: "notes" });
+  } catch (e) { notes.push(`The checklists couldn't be unchecked: ${errorLine(e)}`); }
+
   const record: NightRecord = { day, started, finished: new Date().toISOString(), tidied: [...new Set([...(earlier?.tidied ?? []), ...tidied])], stale, housekeeping, notes, calls,
-    ...(Object.keys(tried).length ? { tried } : {}) };
+    ...(Object.keys(tried).length ? { tried } : {}), ...(unchecked.length ? { unchecked } : {}) };
   mkdirSync(NIGHT_DIR, { recursive: true });
   writeJsonAtomic(fileOf(day), record);
   emit({ type: "changed", what: "memory" });
@@ -253,6 +264,7 @@ export function nightLine(r: NightRecord): string {
     r.tidied.length ? `drafted ${r.tidied.length === 1 ? "a shorter version of 1 memory" : `shorter versions of ${r.tidied.length} memories`}` : "",
     r.stale.length ? `listed ${plural(r.stale.length, "old line")} worth a look` : "",
     found.length ? `found ${plural(found.length, "thing")} housekeeping could clear` : "",
+    r.unchecked?.length ? `unchecked ${plural(r.unchecked.length, "checklist")}` : "",
   ].filter(Boolean);
   const line = did.length ? `${did.join(", ")}.` : "nothing needed doing.";
   return `${line.charAt(0).toUpperCase()}${line.slice(1)}${r.notes.length ? ` ${plural(r.notes.length, "thing")} couldn't be done.` : ""}`;

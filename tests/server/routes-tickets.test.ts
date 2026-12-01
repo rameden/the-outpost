@@ -11,7 +11,7 @@ const s = await startRouteServer(camp);
 
 test("notes: the list, and the actions it turns down", async () => {
   await pins(s, [
-    ["GET", "/api/notes", null, 200, ["notes"]],
+    ["GET", "/api/notes", null, 200, ["nightShift", "notes"]],
     // Saving is for a note that's there: one with no id isn't.
     ["POST", "/api/notes", { action: "save", title: "A note", text: "Words." }, 400, ["error"]],
     ["POST", "/api/notes", { action: "nope" }, 400, ["error"]],

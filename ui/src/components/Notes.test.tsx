@@ -189,3 +189,53 @@ test("ideas are suggested for the project you're in; one is kept, or the unkept 
   fireEvent.click(screen.getByRole("button", { name: "All notes" }));
   expect(screen.queryByRole("button", { name: /Replace the/ })).toBeNull(); // nothing unkept is left to replace
 });
+
+const CHECKLIST = { id: "cccccc333333", title: "Morning", text: "Before work:\n- [x] stretch\n- [ ] water the plants", created: "2026-11-10T09:00:00.000Z", updated: "2026-11-13T09:00:00.000Z" };
+const withChecklist = (nightShift: boolean) => vi.stubGlobal("fetch", vi.fn(async (_url: string, init?: RequestInit) => {
+  if (init?.method === "POST") { sent.push(JSON.parse(String(init.body))); return new Response(JSON.stringify({ ok: true })); }
+  return new Response(JSON.stringify({ notes: [CHECKLIST, ...NOTES], nightShift }));
+}));
+
+test("a note with a checklist says how far through it is, and opens as boxes to tick", async () => {
+  withChecklist(true);
+  render(<NotesPanel onHide={() => {}} />);
+  expect(await screen.findByText("1/2 done")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: /Morning/ }));
+  expect(screen.queryByLabelText("The note")).toBeNull(); // the checklist, not the writing box
+  expect(screen.getByText("Before work:")).toBeTruthy();
+  const plants = screen.getByRole("checkbox", { name: "water the plants" }) as HTMLInputElement;
+  expect([(screen.getByRole("checkbox", { name: "stretch" }) as HTMLInputElement).checked, plants.checked]).toEqual([true, false]);
+  fireEvent.click(plants);
+  expect(screen.getByText("2 of 2 done")).toBeTruthy();
+  fireEvent.change(screen.getByLabelText("Add an item"), { target: { value: "make coffee" } });
+  fireEvent.click(screen.getByRole("button", { name: "Add" }));
+  fireEvent.click(screen.getByRole("button", { name: "Uncheck all" }));
+  await act(() => flushNotes());
+  expect(sent.at(-1)).toEqual({ action: "save", id: "cccccc333333", title: "Morning", text: "Before work:\n- [ ] stretch\n- [ ] water the plants\n- [ ] make coffee" });
+  // And back to writing it as text.
+  fireEvent.click(screen.getByRole("button", { name: "Checklist" }));
+  expect((screen.getByLabelText("The note") as HTMLTextAreaElement).value).toMatch(/- \[ \] make coffee$/);
+});
+
+test("a checklist can be set to start each day unchecked, and says so when the night shift is off", async () => {
+  withChecklist(false);
+  render(<NotesPanel onHide={() => {}} />);
+  fireEvent.click(await screen.findByRole("button", { name: /Morning/ }));
+  expect(screen.queryByText(/The night shift is off/)).toBeNull();
+  fireEvent.click(screen.getByRole("checkbox", { name: "Uncheck every night" }));
+  expect(screen.getByText(/The night shift is off/)).toBeTruthy();
+  await act(() => flushNotes());
+  expect(sent.at(-1)).toMatchObject({ action: "save", id: "cccccc333333", nightly: true });
+  fireEvent.click(screen.getByRole("button", { name: "All notes" }));
+  expect(screen.getByText("1/2 done · daily")).toBeTruthy();
+});
+
+test("any note can become a checklist: its lines turn into items", async () => {
+  render(<NotesPanel onHide={() => {}} />);
+  fireEvent.click(await screen.findByRole("button", { name: /Release steps/ }));
+  fireEvent.click(screen.getByRole("button", { name: "Checklist" }));
+  expect(screen.getByText("This note has no checklist yet.")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Turn its lines into items" }));
+  expect(screen.getByRole("list", { name: "Checklist" }).textContent).toBe("TagDeploy");
+  expect(screen.getByRole("checkbox", { name: "Tag" })).toBeTruthy();
+});

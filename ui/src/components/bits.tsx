@@ -27,6 +27,7 @@ const ICONS = {
   forward: "M6.500 6.500l8 5.500-8 5.500zM17.500 6.500v11",
   speaker: "M4 9.500h3.500l4.500-4v13l-4.500-4H4zM15.500 9.500a3.500 3.500 0 010 5M18 7a7 7 0 010 10",
   check: "M5 12.500l4.500 4.500L19 7.500",
+  checklist: "M4 5h5v5H4zM5.500 7.500l1 1 2-2M12 7.500h8M4 14h5v5H4zM12 16.500h8",
   chevron: "M7 10l5 5 5-5",
   chevronRight: "M10 7l5 5-5 5",
   chevronLeft: "M14 7l-5 5 5 5",

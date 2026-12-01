@@ -69,6 +69,7 @@ test("a note is called by its title, or its first line; as a file it's Markdown 
   expect(titleOf({ title: "", text: "\n## Things to ask\n- one" })).toBe("Things to ask");
   expect(titleOf({ title: " Plan ", text: "x" })).toBe("Plan");
   expect(titleOf({ title: "", text: "" })).toBe("Untitled note");
+  expect(titleOf({ title: "", text: "- [x] water plants\n- [ ] standup" })).toBe("water plants");
   const f = noteFile({ title: "Plan: v2/beta?", text: "ship it" });
   expect(f.name).toBe("Plan v2 beta.md");
   expect(noteFile({ title: "", text: "Rebase before the PR." }).name).toBe("Rebase before the PR.md");

@@ -21,7 +21,7 @@ const MAX_CRITERIA = 8;
 
 // What a note is called when it has no title: its first line.
 export function noteName(n: Pick<Note, "title" | "text">): string {
-  const first = n.text.split("\n").map((l) => l.replace(/^[#>\-*\s]+/, "").trim()).find(Boolean) ?? "";
+  const first = n.text.split("\n").map((l) => l.replace(/^[#>\-*\s]+(\[[ xX]\]\s*)?/, "").trim()).find(Boolean) ?? "";
   return flat(n.title.trim() || first || "Untitled note", 80);
 }
 

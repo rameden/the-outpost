@@ -59,7 +59,7 @@ test("Night shift: off until you switch it on, with its hours, a run on request 
   render(<AutomaticPage S={S()} refresh={vi.fn()} onOpenSection={vi.fn()} />);
   const row = (await screen.findByText("Night shift")).closest(".set-row") as HTMLElement;
   // It says plainly what it will and won't do.
-  expect(row.textContent).toMatch(/It only drafts and reports: nothing is applied, deleted or changed until you approve it\./);
+  expect(row.textContent).toMatch(/unchecks the note checklists you've set to "Uncheck every night"\. Besides those checklists it only drafts and reports: nothing is applied, deleted or changed until you approve it\./);
   expect(row.textContent).toMatch(/at most three small model calls a night, and waits while your usage limit is used up/);
   expect((within(row).getByRole("checkbox") as HTMLInputElement).checked).toBe(false);
   expect(within(row).queryByLabelText("When the night shift may start")).toBeNull(); // no hours to set while it's off

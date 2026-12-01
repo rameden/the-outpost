@@ -101,7 +101,7 @@ export function AutomaticPage({ S, refresh, onOpenSection }: { S: CampState; ref
       <div className="set-row">
         <div className="set-label"><b>Night shift</b>
           <p>While the {w("camp")} sits idle at night, it drafts memory tidy-ups for you to approve.</p>
-          <More>Off unless you turn it on. Between these hours, once the {w("camp")} has sat idle for half an hour, it drafts shorter versions of the memories that are getting full, lists old lines worth a look, and notes what housekeeping could clear. It only drafts and reports: nothing is applied, deleted or changed until you approve it. It makes at most three small model calls a night, and waits while your usage limit is used up.</More>
+          <More>Off unless you turn it on. Between these hours, once the {w("camp")} has sat idle for half an hour, it drafts shorter versions of the memories that are getting full, lists old lines worth a look, notes what housekeeping could clear, and unchecks the note checklists you've set to "Uncheck every night". Besides those checklists it only drafts and reports: nothing is applied, deleted or changed until you approve it. It makes at most three small model calls a night, and waits while your usage limit is used up.</More>
           {home.lastNight && <p className="night-last">Last night shift, {when(home.lastNight.finished)}: {home.lastNight.line}</p>}
         </div>
         <div className="set-control unasked-control">
