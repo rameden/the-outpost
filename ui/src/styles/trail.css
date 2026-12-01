@@ -109,7 +109,7 @@ button.trail-chip:hover { border-color: var(--c, var(--c-other)); background: co
 .trail-ring-run.hot .trail-ring-no { padding: 0 3px; border: 2px solid var(--accent); }
 .trail-sky-side { min-width: 0; min-height: 0; display: flex; flex-direction: column; }
 /* The rings stand on Orbit's night sky, dark whatever the theme: Orbit's own background and its
-   colours (orbit.css: .orbit), given here as the page's names so everything drawn on it follows. */
+   colours (as orbit.css gives them), given here as the page's names so everything drawn on it follows. */
 .trail-sky-well {
   --bg: #0a0d15; --surface: #0e131d; --surface-2: #151b28; --border: #262e3e; --border-strong: #3d485e;
   --text: #ece6d9; --muted: #98a0b2; --faint: #626b7d;
