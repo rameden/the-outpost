@@ -21,6 +21,7 @@ export type Abilities = {
   shell?: boolean;                  // run shell commands (they ask you first, like the Artificer's)
   wiki?: boolean;                   // save findings to the camp wiki's notes
   images?: boolean;                 // draw pictures with OpenAI's image model, into their outputs folder (imagegen.tool.ts)
+  browser?: boolean;                // use the outpost's browser in a tab of their own (browser.tool.ts)
 };
 export const CREW_COLORS = ["teal", "rose", "blue", "gold", "green", "violet", "slate"] as const;
 
@@ -308,6 +309,7 @@ export function memberFrom(input: NewMember, editing?: string): Identity {
     ...(a.shell ? { shell: true } : {}),
     ...(a.wiki ? { wiki: true } : {}),
     ...(a.images ? { images: true } : {}),
+    ...(a.browser ? { browser: true } : {}),
   };
   const emoji = [...String(input.emoji ?? "").trim()].slice(0, 4).join("") || "✦";
   // Their names under theme packs: each one is held to the same rule as their own name.

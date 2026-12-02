@@ -9,10 +9,14 @@ export type BrowserTab = {
   loading: boolean;
   canGoBack: boolean;
   canGoForward: boolean;
+  crew?: BrowserCrew; // the crew member whose tab this is: each one that browses gets one of its own
 };
 
-// Who is acting on the page. Phase 1 only ever says "you"; the crew arrives later.
-export type BrowserDriver = { kind: "you" } | { kind: "crew"; id: string; name: string };
+export type BrowserCrew = { id: string; name: string; emoji?: string };
+
+// Who is acting on the page: you, or a crew member on their own tab (tab), from their first
+// browser tool call until 30 seconds after their last, or until their run ends.
+export type BrowserDriver = { kind: "you" } | ({ kind: "crew"; tab: string } & BrowserCrew);
 
 export type BrowserState = {
   available: boolean; // false when no Chrome was found
@@ -21,6 +25,9 @@ export type BrowserState = {
   tabs: BrowserTab[];
   front?: string; // the id of the tab the panel shows
   driver: BrowserDriver;
+  // You took the page over from this crew member (Take over): their browser tools are told to wait
+  // until you give it back, or their run ends.
+  held?: BrowserCrew & { tab: string };
 };
 
 // One picture of a tab: a base64 JPEG, width×height device pixels, for a viewport of
@@ -35,6 +42,10 @@ export type BrowserInput =
   | { kind: "wheel"; x: number; y: number; dx: number; dy: number; modifiers: number }
   | { kind: "key"; type: "down" | "up"; key: string; code: string; text?: string; modifiers: number }
   | { kind: "text"; text: string };
+
+// POST /api/browser/driver: { take: true } takes the page from the crew member using it (or, with
+// tab, from the one whose tab that is); { take: false } gives it back. Answers with the state.
+export type BrowserDriverRequest = { take: boolean; tab?: string };
 
 // Named events on GET /api/browser/stream, each with JSON data:
 //   state    BrowserState         first on connect, then whenever tabs, the front tab or the driver change

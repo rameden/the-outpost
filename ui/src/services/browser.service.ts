@@ -19,3 +19,6 @@ export const resizeTab = (tab: string, width: number, height: number, scale: num
   api<{ ok: true }>("/api/browser/resize", { tab, width, height, scale });
 // A picture of the tab (the visible area, or with full the whole page), saved with the uploads.
 export const screenshot = (tab: string, full = false) => api<BrowserScreenshot>("/api/browser/screenshot", { tab, full });
+// Take the page from the crew member using it (or from the one whose tab `tab` is), or give it back.
+export const takeOver = (tab?: string) => api<BrowserState>("/api/browser/driver", tab ? { take: true, tab } : { take: true });
+export const giveBack = () => api<BrowserState>("/api/browser/driver", { take: false });

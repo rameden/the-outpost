@@ -32,3 +32,25 @@ function isLocalHost(t: string): boolean {
   const name = host.toLowerCase();
   return name === "localhost" || name.endsWith(".localhost") || /^\d{1,3}(\.\d{1,3}){3}$/.test(name);
 }
+
+// A page on this machine, or a name kept for testing: localhost (and names under it), the
+// loopback addresses, and *.test. A blank page counts too: there's nothing on it to harm.
+export function isLocalPage(url: string): boolean {
+  if (/^about:blank$/i.test(url)) return true;
+  let u: URL;
+  try { u = new URL(url); } catch { return false; }
+  if (u.protocol !== "http:" && u.protocol !== "https:") return false;
+  const host = u.hostname.toLowerCase().replace(/^\[|\]$/g, "").replace(/\.$/, "");
+  return host === "localhost" || host.endsWith(".localhost") || host.endsWith(".test") || host === "::1" || /^127(\.\d{1,3}){3}$/.test(host);
+}
+
+// Whether a crew member may do something in the browser, on the page it's on now. Looking (opening
+// a page, reading it, a picture, its console) is free anywhere. Acting (clicking, typing, keys) is
+// free on a local page; elsewhere it follows the approval level as a shell command does: free in
+// god mode, refused in a scheduled job (nobody is there to say yes), and otherwise asked.
+export type BrowserGate = "free" | "ask" | "refuse";
+export function browserGate(action: "look" | "act", url: string, o: { level: string; unattended: boolean }): BrowserGate {
+  if (action === "look" || isLocalPage(url)) return "free";
+  if (o.unattended) return "refuse";
+  return o.level === "god" ? "free" : "ask";
+}

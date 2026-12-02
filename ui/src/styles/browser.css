@@ -36,7 +36,12 @@
 .popover.browser-shot-menu { top: calc(100% + 4px); bottom: auto; left: auto; right: 0; width: 200px; z-index: 30; display: grid; }
 .browser-error { margin: 6px 12px 0; }
 .browser-said { margin: 6px 12px 0; padding: 6px 10px; border-radius: 6px; background: var(--surface-2); color: var(--text); font-size: 12px; }
-.browser-driver { margin: 6px 12px 0; padding: 6px 10px; border-radius: 6px; background: var(--info-soft); color: var(--text); font-size: 12px; }
+/* Who has the page, when it isn't simply you: a crew member (Take over), or you, having taken it (Give back). */
+.browser-driver { display: flex; align-items: center; gap: 8px; margin: 6px 12px 0; padding: 4px 4px 4px 10px; border-radius: 6px; background: var(--info-soft); color: var(--text); font-size: 12px; }
+.browser-driver > span { flex: 1; min-width: 0; }
+.browser-driver.held { background: var(--surface-2); }
+.browser-view.locked { cursor: not-allowed; }
+.browser-tab-crew { margin-right: 4px; }
 
 /* The page. Its picture is drawn from the top left corner, fitted (input.ts maps a point the same way). */
 .browser-view { position: relative; flex: 1; min-height: 0; overflow: hidden; background: var(--surface-2); touch-action: none; user-select: none; -webkit-user-select: none; cursor: default; }

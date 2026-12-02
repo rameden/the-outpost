@@ -48,6 +48,13 @@ test("abilities decide the kit: a reader with the web keeps to its own outputs f
   crew.addMember({ name: "Librarian", role: "Finds and summarizes documents.", abilities: { web: true, write: "outputs", wiki: true } });
   assert.deepEqual(toolNames("librarian"), ["calendar", "git", "glob", "grep", "jira", "list_dir", "outline", "read_file", "recall", "remember", "view_file", "web_fetch", "web_search", "wiki_write", "write_file"]);
   assert.match((ROSTER.librarian.tools.find((t) => "name" in t.def && t.def.name === "write_file")!.def as any).description, /You can't write anywhere else/);
+  crew.addMember({ name: "Page Looker", role: "Looks at pages in the browser.", abilities: { browser: true } });
+  assert.deepEqual(crew.CREW.pagelooker.abilities, { browser: true });
+  assert.deepEqual(toolNames("pagelooker").filter((n) => n.startsWith("browser_")),
+    ["browser_click", "browser_console", "browser_key", "browser_network", "browser_open", "browser_read", "browser_screenshot", "browser_tabs", "browser_type"]);
+  for (const id of ["wizard", "artificer"]) assert.ok(toolNames(id).includes("browser_open"), `the ${id} has the browser`);
+  for (const id of ["scout", "scribe", "warden"]) assert.ok(!toolNames(id).includes("browser_open"), `the ${id} doesn't`);
+  assert.ok(crew.removeMember("pagelooker"));
   crew.addMember({ name: "Reader", role: "Reads things." });
   assert.deepEqual(toolNames("reader"), ["calendar", "git", "glob", "grep", "jira", "list_dir", "outline", "read_file", "recall", "remember", "view_file"], "no abilities: read, search (git history, Jira tickets and the calendar too), recall, remember");
 });

@@ -3,6 +3,8 @@
 import { act, cleanup, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { usePanels } from "./usePanels.ts";
+import { CREW_BROWSING } from "../../services/bus.service.ts";
+import { defaultLayout, removeZone, saveLayout, zoneOf } from "../../utils/layout.ts";
 
 beforeEach(() => { localStorage.clear(); });
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
@@ -110,4 +112,20 @@ test("the layout editor opens and closes", () => {
   expect(result.current.layoutEditor).toEqual({ select: "z6" });
   act(() => result.current.closeLayoutEditor());
   expect(result.current.layoutEditor).toBeNull();
+});
+
+test("the browser shows itself when a crew member opens a page, only where the layout has a place for it", () => {
+  const crewBrowses = () => act(() => { window.dispatchEvent(new Event(CREW_BROWSING)); });
+  const placed = renderHook(() => usePanels(false));
+  expect(placed.result.current.stateOf("browser")).toBe("collapsed");
+  crewBrowses();
+  expect(placed.result.current.stateOf("browser")).toBe("shown");
+  placed.unmount();
+
+  localStorage.clear();
+  saveLayout(removeZone(defaultLayout(), zoneOf(defaultLayout(), "browser")!.id));
+  const none = renderHook(() => usePanels(false));
+  crewBrowses();
+  expect(none.result.current.stateOf("browser")).toBe("collapsed");
+  expect(localStorage.getItem("camp-browser-open")).toBeNull();
 });
