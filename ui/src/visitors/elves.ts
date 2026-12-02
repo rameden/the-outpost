@@ -1,7 +1,7 @@
 // Winter's visitors: Christmas elves. Who they are, what they say, and the odd jobs they do.
 // (What a job is made of is in visit.ts; the moves and the shared jobs are in moves.ts.)
 
-import { CREW, INK, NOTE, POST, RING, SPARK, STAR, blink, d, dyed, fall, floats, fly, gone, grow, juggle, list, lob, nap, notes, pop, present, pulse, reach, rise, sparks, sweep, swing, throws, turn, twinkle, wipe } from "./moves.ts";
+import { CREW, INK, NOTE, POST, RING, SPARK, STAR, blink, d, drift, dyed, fall, floats, fly, gone, grow, juggle, list, lob, nap, notes, pop, present, pulse, reach, rise, sparks, sweep, swing, throws, turn, twinkle, wipe } from "./moves.ts";
 import { pick, type Cast, type Job, type Look, type Paint, type Part } from "./visit.ts";
 
 // An elf: a green hat with a bobble and a red brim, ears out either side, rosy cheeks, a red
@@ -97,6 +97,9 @@ const LAMP = d("NNNN", "N..N", "N...", "N...", "N...", "N...", "N...", "N...", "
 const LANTERN = d("KKK", "YYY", "YYY", "KKK");
 const POSTBOX = d(".RRRR.", "RRRRRR", "RKKKKR", "RRRRRR", "RRWWRR", "RRRRRR", "..RR..", "..RR..");
 const LETTER = d("WWWW", "WRRW", "WWWW");
+// For the snow that's settled along the bottom of the window (components/Snowdrift.tsx).
+const SHOVEL = d("n.....", ".n....", "..n...", "...n..", "..SSSS", "..sSSS");
+const LUMP = d(".ww", "wwL");
 
 // ---------- The jobs ----------
 
@@ -119,6 +122,28 @@ const JOBS: Job[] = [
     done: ["He's called Kevin.", "Don't get attached.", "A masterpiece. Briefly.", "He's a good listener.", "Carrot's from the reindeer's lunch."],
     // Built from the bottom up; it melts.
     parts: () => [{ k: "snowman", x: 22, y: 0, w: 21, h: 36, kids: SNOWMAN.map((part, i): Part => ({ k: `sm${i}`, ...part, x: 0, y: [30, 21, 12, 0][i], a: [pop([0.83, 0.58, 0.33, 0.08][i])] })) }],
+  },
+  {
+    // The drift's got deep: dug back towards the edge, a shovelful at a time over the shoulder.
+    name: "shovel", ground: true, travel: { speed: 48, span: 200 },
+    hello: ["That drift's up to my knees.", "Who ordered all this snow?", "Path needs digging out.", "Shovel's out. Stand back.", "Can't find my boots in this."],
+    done: ["Path's clear. For now.", "My back's had better days.", "That's a proper path, that is.", "It'll only snow again. Still.", "Dug out. Cocoa's earned."],
+    held: () => [
+      { k: "held-shovel", ...SHOVEL, x: 20, y: 0, on: ["hello", "work", "done"], vars: { "--r": "-14deg", "--r2": "6deg" }, busy: swing(0.35) },
+      ...[0, 1, 2].map((i) => ({ k: "shovel-lump", ...LUMP, x: 16, y: 18, on: ["work"] as const, vars: { "--dx": `${-22 - i * 8}px`, "--dy": `${-14 - i * 6}px` }, a: [drift(0, 1.05, i * 0.35)] })),
+    ],
+  },
+  {
+    // Three scoops off the drift, patted into a snowman; it melts when the elf goes.
+    name: "snowbank", ground: true, ms: 4600,
+    hello: ["Plenty of snow down here now.", "Enough for a snowman. A big one.", "This drift wants to be a snowman.", "Scoop, scoop, pat. Watch."],
+    done: ["Made from the finest drift.", "He's called Drift. Obviously.", "Built to code.", "He's guarding the page now.", "Not bad for three scoops."],
+    held: () => [{ k: "held-shovel", ...SHOVEL, x: 20, y: 0, on: ["hello", "done"] }],
+    parts: () => [
+      ...[0, 1, 2].map((i) => lob("lump", LUMP, 2, 0, 24, -20 - i * 4, 0.04 + i * 0.12, 0.4, 0)).map((p): Part => ({ ...p, a: [...p.a ?? [], gone(0.46)] })),
+      { k: "snowman", x: 22, y: 0, w: 21, h: 36, kids: SNOWMAN.map((part, i): Part => ({ k: `sm${i}`, ...part, x: 0, y: [30, 21, 12, 0][i], a: [pop([0.88, 0.74, 0.6, 0.46][i])] })) },
+      ...sparks(0.9, [[46, 30], [14, 34]]),
+    ],
   },
   {
     name: "tree", ms: 4200,

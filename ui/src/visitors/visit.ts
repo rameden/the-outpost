@@ -47,6 +47,7 @@ export interface Job {
   travel?: { speed: number; span: number };   // the work is done on the move: px a second, over this much floor, back towards its edge
   pops?: boolean;                             // it doesn't walk in: it comes up from under the edge where it stands
   pose?: Pose;
+  ground?: boolean;                           // it's done on the window's bottom edge (in Winter's drift), never up the window
   by?: readonly string[];                     // the only kinds of figure that do it, by name (any of the cast's, if not said)
   held?: (v: Visit) => readonly Held[];
   parts?: (v: Visit) => readonly Part[];      // what the job puts on the floor, from when the work starts
@@ -151,7 +152,7 @@ export function planVisit(cast: Cast, width: number, rand: () => number = Math.r
     look: pick(by.length ? by : cast.looks, rand()),
     width,
     // Now and then along the bottom, as it used to; more often somewhere up the window.
-    rise: rand() < BOTTOM ? 0 : rand(),
+    rise: job.ground || rand() < BOTTOM ? 0 : rand(),
   };
 }
 

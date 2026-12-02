@@ -1,7 +1,7 @@
 // What a decoration draws (seasons.ts has the list; themes.store.ts says which is on): something falling
 // across the window, a string of lights under the top bar, and for some a visitor who drops by
 // now and then (visitors/Visitors.tsx): an elf in Winter, a pumpkin-head, a ghost or one of their
-// friends at Halloween, a dwarf dressed for the party at New Year. Only for looks: it takes no clicks, screen readers skip it, and it's loaded only while a
+// friends at Halloween, a dwarf dressed for the party at New Year. Only for looks: it takes no clicks (but for the odd hidden find, finds/Finds.tsx), screen readers skip it, and it's loaded only while a
 // decoration is on (see App.tsx).
 //
 // The falling is one canvas over the whole window, drawn in flat shapes: circles for snow, a
@@ -19,6 +19,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { Finds } from "../finds/Finds.tsx";
 import { MOMENT, RUN_DONE } from "../services/bus.service.ts";
 import { Advent } from "./Advent.tsx";
 import { visitorPace, visitorsAtOnce } from "../stores/prefs.store.ts";
@@ -35,6 +36,7 @@ import { SPRITES } from "../visitors/sprites.ts";
 import { MIDNIGHT } from "../visitors/midnight.ts";
 import { Midnight } from "../visitors/Midnight.tsx";
 import { Visitors } from "../visitors/Visitors.tsx";
+import { Snowdrift } from "./Snowdrift.tsx";
 import { Pumpkins } from "../visitors/Pumpkins.tsx";
 
 export const MAX_PARTICLES = 60;
@@ -67,7 +69,9 @@ export function Decor({ season, working = [], finished }: { season: string | nul
   return (
     <>
       {s.effect && !less && <Fall effect={s.effect} busy={working.length} />}
+      {s.effect && !less && <Finds season={s.id} effect={s.effect} />}{/* (the one piece of the falling that takes a click) */}
       {s.lights && <Lights working={working} />}
+      {s.id === "winter" && <Snowdrift />}
       {s.id === "halloween" && <Pumpkins finished={finished} />}
       {s.visitors && !less && pace > 0 && <Visitors cast={CASTS[s.visitors]} pace={pace} many={many} />}
       {s.visitors === "dwarves" && pace > 0 && <Midnight still={less} />}

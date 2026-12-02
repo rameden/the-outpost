@@ -1,0 +1,45 @@
+/* Trick or treat (trickortreat/TrickOrTreat.tsx): Halloween's pumpkin after Today's date, as a button.
+   It takes the place of the plain mark decorations.css draws there. */
+[data-season] .home-date:has(.tot)::after { display: none; }
+.tot { position: relative; display: inline-flex; align-items: center; gap: 8px; margin-left: 4px; vertical-align: -6px; }
+.tot-door { position: relative; width: 24px; height: 24px; padding: 0; border: 2px solid transparent; border-radius: 6px; background: none; cursor: pointer; }
+.tot-door::before { content: ""; position: absolute; inset: 3px; background: var(--decor-mark-ink); -webkit-mask: var(--decor-mark) center / contain no-repeat; mask: var(--decor-mark) center / contain no-repeat; }
+.tot-door:hover { background: var(--surface-2); }
+.tot-door:focus-visible { outline: none; border-color: var(--accent); }
+.tot-door[aria-disabled] { cursor: default; opacity: .6; }
+.tot-line { font-size: 13px; font-weight: 400; letter-spacing: normal; text-transform: none; color: var(--muted); }
+.tot-line:empty { display: none; }
+
+/* A treat: pieces thrown up and out from the pumpkin, falling back as they fade. */
+.tot-burst { position: absolute; left: 12px; top: 12px; width: 0; height: 0; pointer-events: none; z-index: 5; }
+.tot-piece { position: absolute; left: -3px; top: -3px; width: 7px; height: 4px; border-radius: 2px; background: var(--c); animation: tot-fly 1.1s cubic-bezier(.2, .7, .4, 1) forwards; }
+.tot-piece.b0 { --c: var(--c-quartermaster); } .tot-piece.b1 { --c: var(--c-scout); } .tot-piece.b2 { --c: var(--c-scribe); }
+.tot-piece.b3 { --c: var(--c-artificer); } .tot-piece.b4 { --c: var(--c-warden); } .tot-piece.b5 { --c: var(--c-wizard); }
+/* Wrapped sweets: a round middle in the crew's colours, its paper twisted at either end. */
+.tot-sweets .tot-piece { width: 8px; height: 8px; border-radius: 50%; }
+.tot-sweets .tot-piece::before, .tot-sweets .tot-piece::after { content: ""; position: absolute; top: 1px; width: 4px; height: 6px; background: inherit; opacity: .75; }
+.tot-sweets .tot-piece::before { left: -3px; clip-path: polygon(0 0, 100% 50%, 0 100%); }
+.tot-sweets .tot-piece::after { right: -3px; clip-path: polygon(100% 0, 0 50%, 100% 100%); }
+/* Candy corn: a little triangle in three bands, whatever the crew's colours. */
+.tot-candy-corn .tot-piece { width: 7px; height: 9px; border-radius: 0; clip-path: polygon(50% 0, 100% 100%, 0 100%);
+  background: linear-gradient(#fdf6e3 0 33%, #f6b93b 33% 66%, #e8692c 66%); }
+/* Confetti: plain paper, a little longer. */
+.tot-confetti .tot-piece { width: 8px; height: 3px; border-radius: 0; }
+@keyframes tot-fly {
+  0% { transform: translate(0, 0) rotate(0); opacity: 1; }
+  60% { transform: translate(var(--dx), var(--dy)) rotate(calc(var(--turn) * .7)); opacity: 1; }
+  100% { transform: translate(var(--dx), calc(var(--dy) + 26px)) rotate(var(--turn)); opacity: 0; }
+}
+
+/* The tricks: each is a mark on <html> (data-trick) for a moment, and gone again. While the
+   pumpkin is on the page, what a trick touches eases into it and back out. (For anyone who has
+   asked for less motion no trick is played: the line says what would have happened.) */
+@media (prefers-reduced-motion: no-preference) {
+  :root:has(.tot) :is(.brand h1, .home-hero, header.top, .feed.home) { transition: transform .45s cubic-bezier(.3, 1.4, .5, 1), filter .45s; }
+}
+:root[data-trick="flip-logo"] .brand h1 { transform: rotate(180deg); }
+:root[data-trick="backwards-greeting"] .home-hero h2 { unicode-bidi: bidi-override; direction: rtl; text-align: left; }
+:root[data-trick="backwards-crew"] .member-name > span:first-child { unicode-bidi: bidi-override; direction: rtl; }
+:root[data-trick="crooked"] .home-hero { transform: rotate(-2.5deg); }
+:root[data-trick="repaint"] header.top { filter: hue-rotate(180deg); }
+:root[data-trick="lights-out"] .feed.home { filter: brightness(.5); }
