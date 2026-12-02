@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { capRows, columnsPath, driftRows, keepClear, seasonProgress, skyline, snowDepth } from "./snowdrift.ts";
+import { capRows, columnsPath, driftRows, floors, keepClear, seasonProgress, skyline, snowDepth } from "./snowdrift.ts";
 
 const on = (y: number, m: number, d: number, h = 12) => new Date(y, m - 1, d, h);
 
@@ -76,5 +76,15 @@ describe("the drift's shape", () => {
     expect(columnsPath([2, 0, 1], 3, 24)).toBe("M0 18h3v6h-3zM6 21h3v3h-3z");
     expect(columnsPath([2], 3, 24, true)).toBe("M0 18h3v3h-3z");
     expect(columnsPath([2], 2, 0, true, true)).toBe("M0 2h2v2h-2z");
+  });
+
+  it("settles on a rail along the bottom instead of covering it", () => {
+    // A rail 29 px tall under the first 30 px of a 60 px window.
+    const under = floors(20, 3, [{ left: 0, right: 30, top: 29 }]);
+    expect(under).toEqual([...Array(10).fill(29), ...Array(10).fill(0)]);
+    // Standing on it, a column's foot is the rail's top.
+    expect(columnsPath([2, 2], 3, 53, false, false, [29, 0])).toBe("M0 18h3v6h-3zM3 47h3v6h-3z");
+    // A box's bottom is still kept clear, counted from the rail's top: 40 px up is 11 above it.
+    expect(keepClear([8, 8], 3, [{ left: 0, right: 6, above: 40 }], 0, [29, 0])).toEqual([3, 8]);
   });
 });
