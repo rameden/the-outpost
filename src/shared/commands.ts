@@ -60,6 +60,7 @@ export const COMMAND_REGISTRY = [
   { name: "ticket", description: "Start a ticket: pick it, check it, say where and who", category: "Getting about", surfaces: ["ui"], busy: "dispatch" },
   { name: "settings", args: "[section]", description: "Open Settings (on a section, if you name one: /settings models)", category: "Getting about", surfaces: ["ui"], busy: "dispatch" },
   { name: "connectors", description: "Open Settings → Connectors", category: "Getting about", surfaces: ["ui"], busy: "dispatch", hidden: true },
+  { name: "folders", description: "Open Settings → Folders", category: "Getting about", surfaces: ["ui"], busy: "dispatch", hidden: true },
 
   // ---- Panes: the page's zones
   { name: "focus", description: "Close the workspace, files, notes, terminal and browser (again brings them back)", category: "Panes", surfaces: ["ui"], busy: "dispatch" },
