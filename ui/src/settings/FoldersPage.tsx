@@ -51,13 +51,13 @@ function LinkFolder({ S, refresh }: { S: CampState; refresh: () => void }) {
       <p>The {w("crew")} reads it as links/&lt;name&gt;/, named after the folder. Linking it here doesn't add it to a project: attach it to a conversation, or add it on a project's page.</p>
       <div className="dialog-folder">
         <div className="dialog-folder-row">
-          <button type="button" className="btn small" disabled={picking || away} title={away ? "The folder dialog opens on the camp's own machine" : undefined} onClick={choose}>{picking ? "Choosing…" : "Choose folder…"}</button>
+          <button type="button" className="btn small" disabled={picking || away} title={away ? `The folder dialog opens on the ${w("camp")}'s own machine` : undefined} onClick={choose}>{picking ? "Choosing…" : "Choose folder…"}</button>
           <input value={path} placeholder="/Users/you/Projects/site" aria-label="Folder path" spellCheck={false} autoComplete="off"
             onChange={(ev) => setPath(ev.target.value)} onKeyDown={(ev) => { if (ev.key === "Enter") { ev.preventDefault(); void link(path); } }} />
           <button type="button" className="btn small primary" disabled={linking || !path.trim()} onClick={() => link(path)}>{linking ? "Linking…" : "Link"}</button>
         </div>
         <div className="link-access">
-          <label title={away ? "Only from the camp's own machine" : undefined}><input type="radio" name="folderAccess" disabled={away} checked={access === "write"} onChange={() => setAccess("write")} /> Can edit</label>
+          <label title={away ? `Only from the ${w("camp")}'s own machine` : undefined}><input type="radio" name="folderAccess" disabled={away} checked={access === "write"} onChange={() => setAccess("write")} /> Can edit</label>
           <label><input type="radio" name="folderAccess" checked={access === "read"} onChange={() => setAccess("read")} /> Read-only</label>
         </div>
         {error && <div className="meta bad" role="alert">{error}</div>}
