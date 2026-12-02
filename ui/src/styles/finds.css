@@ -1,0 +1,28 @@
+/* A decoration's hidden find (finds/Finds.tsx): one odd piece that comes down with the falling,
+   or for the bats flies across, and is the one piece that takes a click. It holds still while
+   the pointer is on it or it has the focus, so it's easy to catch. */
+.find { position: fixed; z-index: 16; width: 46px; height: 46px; margin: -23px 0 0 -23px; padding: 0; border: 0; border-radius: 0; background: none; cursor: pointer; pointer-events: auto; display: grid; place-items: center; animation: var(--ms) linear both; }
+.find.falling { left: calc(var(--at) * 100%); top: 0; animation-name: find-fall; }
+.find.across { top: calc(12% + var(--at) * 45%); left: 0; }
+.find.from-left { animation-name: find-across; }
+.find.from-right { animation-name: find-across; animation-direction: reverse; }
+.find:hover, .find:hover *, .find:focus-visible, .find:focus-visible * { animation-play-state: paused; }
+.find:focus-visible { outline: 2px solid var(--accent); outline-offset: 0; }
+.find-art { display: block; filter: drop-shadow(0 0 4px rgba(255, 236, 150, .75)); animation: find-sway 2.6s ease-in-out infinite alternate; }
+.find-art svg { display: block; }
+.find[data-effect="snow"] .find-art { filter: drop-shadow(0 0 5px rgba(170, 215, 255, .95)); }
+.find[data-effect="snow"] svg { animation: find-turn 9s linear infinite; }
+.find[data-effect="bats"] .find-art { filter: drop-shadow(0 0 4px rgba(255, 170, 60, .7)); animation: find-flap .32s ease-in-out infinite alternate; }
+.find[data-effect="confetti"] .find-art { animation: find-tumble 1.6s linear infinite; }
+.find[data-effect="pixels"] .find-art { animation: find-spin 1.2s steps(6) infinite; }
+.find-note { position: fixed; z-index: 16; translate: -50% 0; pointer-events: none; font: 700 12px/1 var(--mono, monospace); color: var(--text); background: var(--surface); border: 1px solid var(--border-strong); padding: 3px 6px; animation: find-note 1.6s ease-out both; }
+
+@keyframes find-fall { from { transform: translateY(-40px); } to { transform: translateY(calc(100vh + 40px)); } }
+@keyframes find-across { from { transform: translateX(-40px); } to { transform: translateX(calc(100vw + 40px)); } }
+@keyframes find-sway { from { translate: -14px 0; rotate: -18deg; } to { translate: 14px 0; rotate: 18deg; } }
+@keyframes find-turn { to { rotate: 360deg; } }
+@keyframes find-flap { from { scale: 1 1; translate: 0 -3px; } to { scale: .72 1; translate: 0 3px; } }
+@keyframes find-tumble { 0% { rotate: 0deg; scale: 1 1; } 50% { scale: 1 .35; } 100% { rotate: 360deg; scale: 1 1; } }
+@keyframes find-spin { 0%, 100% { scale: 1 1; } 50% { scale: .15 1; } }
+@keyframes find-note { from { translate: -50% 0; opacity: 0; } 15% { opacity: 1; } to { translate: -50% -36px; opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .find, .find-note { display: none; } }
