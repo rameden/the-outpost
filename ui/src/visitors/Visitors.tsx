@@ -1,8 +1,12 @@
 // A decoration's visitors on the page (what a visit is, is in visit.ts): when one turns up, and
 // the figure, what it says, what's in its hands and what its job puts on the floor. Only for
-// looks, like the rest of a decoration: it takes no clicks, screen readers skip it, one is about
-// at a time, none turns up while the tab is hidden or Barnstorm is being played, and Decor.tsx
-// doesn't put this on the page at all for anyone who has asked for less motion.
+// looks, like the rest of a decoration: it takes no clicks, screen readers skip it, none turns up
+// while the tab is hidden or Barnstorm is being played, and Decor.tsx doesn't put this on the page
+// at all for anyone who has asked for less motion, or who has set visitors to never come.
+//
+// How often they come, and how many can be about at once, are yours to choose (Settings →
+// Appearance; stores/prefs.store.ts keeps them). Each of the ones that can be about keeps its own
+// time, and a newcomer finds a place away from the others.
 //
 // How it moves is CSS (styles/visitors.css): a visit is five stages, and the page only says which
 // one it's in and how long that one lasts.
@@ -10,47 +14,64 @@
 import { useEffect, useState, type CSSProperties } from "react";
 import { cx } from "../utils/format.ts";
 import { PX } from "./moves.ts";
-import { STAGES, lasts, planVisit, type Cast, type Job, type Paint, type Part, type Stage, type Visit } from "./visit.ts";
+import { PACE, STAGES, VISIT_PACES, lasts, planVisit, type Cast, type Job, type Paint, type Part, type Stage, type Visit } from "./visit.ts";
 
-// The first one comes a little after the page opens, and then one every few minutes (ms, at the least and the most).
-export const FIRST_MS = [20_000, 50_000] as const;
-export const EVERY_MS = [90_000, 240_000] as const;
-export const RETRY_MS = [20_000, 40_000] as const; // nobody was looking: it tries again
+// (How often they come is in visit.ts, as VISIT_PACES. These are the usual pace's.)
+export const FIRST_MS = VISIT_PACES[PACE]!.first;
+export const EVERY_MS = VISIT_PACES[PACE]!.every;
+export const RETRY_MS = [15_000, 30_000] as const; // nobody was looking: it tries again
 // How many of the lines said lately the next one keeps off (and it keeps off the last third of the jobs).
 const LINES_KEPT = 24;
+// A newcomer keeps this far from the others (px, up or across), if it can in a few tries.
+const APART = { up: 70, across: 220 };
+const TRIES = 6;
 
-export function Visitors({ cast, rand = Math.random }: { cast: Cast; rand?: () => number }) {
-  const [now, setNow] = useState<{ visit: Visit; stage: Stage } | null>(null);
+interface Here { slot: number; visit: Visit; stage: Stage }
+
+export function Visitors({ cast, rand = Math.random, pace = PACE, many = 1 }: { cast: Cast; rand?: () => number; pace?: number; many?: number }) {
+  const [now, setNow] = useState<readonly Here[]>([]);
   useEffect(() => {
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    let busy = false;
+    const when = VISIT_PACES[pace];
+    if (!when) return;
+    const slots = Math.max(1, Math.floor(many));
+    const timers: (ReturnType<typeof setTimeout> | undefined)[] = Array(slots).fill(undefined);
+    const here: (Here | null)[] = Array(slots).fill(null);
+    const show = () => setNow(here.filter((h): h is Here => !!h));
     const jobs: string[] = [], lines: string[] = []; // done, and said, a little while back
-    const wait = (range: readonly [number, number]) => { timer = setTimeout(() => arrive(), range[0] + (range[1] - range[0]) * rand()); };
-    const play = (visit: Visit, i: number) => {
-      setNow({ visit, stage: STAGES[i] });
-      timer = setTimeout(() => {
-        if (i + 1 < STAGES.length) return play(visit, i + 1);
-        busy = false; setNow(null); wait(EVERY_MS);
+    const wait = (slot: number, range: readonly [number, number]) => { timers[slot] = setTimeout(() => arrive(slot), range[0] + (range[1] - range[0]) * rand()); };
+    const play = (slot: number, visit: Visit, i: number) => {
+      here[slot] = { slot, visit, stage: STAGES[i] };
+      show();
+      timers[slot] = setTimeout(() => {
+        if (i + 1 < STAGES.length) return play(slot, visit, i + 1);
+        here[slot] = null; show(); wait(slot, when.every);
       }, lasts(visit, STAGES[i]));
     };
-    const arrive = (asked = false, only?: Job) => {
-      if (busy) return;
-      clearTimeout(timer);
+    // Where it walks: up the window, and along it.
+    const floor = (v: Visit) => v.rise * Math.max(0, window.innerHeight - 270);
+    const clear = (v: Visit) => here.every((h) => !h || Math.abs(floor(h.visit) - floor(v)) > APART.up || Math.abs(h.visit.to - v.to) > APART.across);
+    const arrive = (slot: number, asked = false, only?: Job) => {
+      if (here[slot]) return;
+      clearTimeout(timers[slot]);
       // Not to an empty room, and not into the middle of a dogfight (unless it was asked for).
-      if (!asked && (document.hidden || document.querySelector(".barnstorm:not(.paused)"))) return wait(RETRY_MS);
-      const visit = planVisit(cast, window.innerWidth, rand, new Set([...jobs, ...lines]), only);
+      if (!asked && (document.hidden || document.querySelector(".barnstorm:not(.paused)"))) return wait(slot, RETRY_MS);
+      const lately = new Set([...jobs, ...lines]);
+      let visit = planVisit(cast, window.innerWidth, rand, lately, only);
+      for (let t = 1; t < TRIES && !clear(visit); t++) visit = planVisit(cast, window.innerWidth, rand, lately, only);
       jobs.push(visit.job.name); lines.push(visit.hello, visit.done);
       jobs.splice(0, jobs.length - Math.ceil(cast.jobs.length / 3)); lines.splice(0, lines.length - LINES_KEPT);
-      busy = true;
-      play(visit, 0);
+      play(slot, visit, 0);
     };
-    // Asked for (the cast's window event): one comes now, to do the job named, or whichever is next.
-    const asked = (ev: Event) => { const name = (ev as CustomEvent).detail; arrive(true, cast.jobs.find((job) => job.name === name)); };
-    wait(FIRST_MS);
+    // Asked for (the cast's window event): one comes now, if there's room for one more, to do the job named, or whichever is next.
+    const asked = (ev: Event) => {
+      const slot = here.findIndex((h) => !h);
+      if (slot >= 0) arrive(slot, true, cast.jobs.find((job) => job.name === (ev as CustomEvent).detail));
+    };
+    for (let slot = 0; slot < slots; slot++) wait(slot, when.first);
     window.addEventListener(cast.event, asked);
-    return () => { clearTimeout(timer); window.removeEventListener(cast.event, asked); setNow(null); };
-  }, [cast, rand]);
-  return now && <Scene cast={cast} visit={now.visit} stage={now.stage} />;
+    return () => { timers.forEach((timer) => clearTimeout(timer)); window.removeEventListener(cast.event, asked); setNow([]); };
+  }, [cast, rand, pace, many]);
+  return <>{now.map((h) => <Scene key={h.slot} cast={cast} visit={h.visit} stage={h.stage} />)}</>;
 }
 
 // One moment of a visit.
@@ -58,20 +79,20 @@ export function Scene({ cast, visit: v, stage }: { cast: Cast; visit: Visit; sta
   // What the job puts on the floor is there from when the work starts, and goes as the visitor does.
   const parts = stage === "work" || stage === "done" || stage === "out" ? v.job.parts?.(v) ?? [] : [];
   return (
-    <div className="visitors" aria-hidden="true" data-cast={cast.id} data-job={v.job.name} data-stage={stage} data-side={v.side < 0 ? "left" : "right"} style={{ "--work": `${lasts(v, "work")}ms` } as CSSProperties}>
+    <div className="visitors" aria-hidden="true" data-cast={cast.id} data-job={v.job.name} data-stage={stage} data-side={v.side < 0 ? "left" : "right"} style={{ "--work": `${lasts(v, "work")}ms`, "--rise": v.rise } as CSSProperties}>
       {parts.length > 0 && (
         // Drawn as if the visitor faced right, and turned round with it.
         <div className="visitor-props" style={{ transform: `translateX(${v.x}px) scaleX(${-v.side})` }}>
           <div className={cx("visitor-set", stage === "out" && "going")}>{parts.map((part, i) => <Piece key={i} part={part} />)}</div>
         </div>
       )}
-      <Figure cast={cast} v={v} stage={stage} />
+      <Figure v={v} stage={stage} />
     </div>
   );
 }
 
-function Figure({ cast, v, stage }: { cast: Cast; v: Visit; stage: Stage }) {
-  const { job } = v;
+function Figure({ v, stage }: { v: Visit; stage: Stage }) {
+  const { job, look } = v;
   const [from, to] = job.pops ? [v.x, v.x] : stage === "in" ? [v.start, v.x] : stage === "hello" ? [v.x, v.x] : stage === "work" ? [v.x, v.to] : stage === "done" ? [v.to, v.to] : [v.to, v.start];
   const moving = from !== to;
   // It faces the way it's going; standing, it faces into the page (after work done on the move, it keeps facing the way it went).
@@ -82,12 +103,13 @@ function Figure({ cast, v, stage }: { cast: Cast; v: Visit; stage: Stage }) {
   return (
     // (Keyed by stage, so each stage's movement starts afresh.)
     <div key={stage} className={cx("visitor", `s-${stage}`, moving && "walking", job.pops && "pops", stage === "work" && job.pose && `pose-${job.pose}`)} style={style}>
-      {line && <div className={cx("visitor-bubble", v.side < 0 ? "left" : "right")}>{line}</div>}
-      <div className={cx("visitor-body", facing < 0 && "flip")}>
+      {/* (It opens towards the middle of the window from where the figure stands, so it stays inside it.) */}
+      {line && <div className={cx("visitor-bubble", to < v.width / 2 ? "left" : "right")}>{line}</div>}
+      <div className={cx("visitor-body", facing < 0 && "flip", look.floats && "floats")} data-look={look.name}>
         <div className="visitor-sprite">
-          <Pixels className="v-a" rows={cast.frames[0]} paint={cast.paint} />
-          <Pixels className="v-b" rows={cast.frames[1]} paint={cast.paint} />
-          {cast.glitter?.map((glint, i) => <Pixels key={i} className={cx("v-glit", i > 0 && "g1")} rows={glint.rows} paint={glint.paint} />)}
+          <Pixels className="v-a" rows={look.frames[0]} paint={look.paint} />
+          <Pixels className="v-b" rows={look.frames[1]} paint={look.paint} />
+          {look.glitter?.map((glint, i) => <Pixels key={i} className={cx("v-glit", i > 0 && "g1")} rows={glint.rows} paint={glint.paint} />)}
           {/* In its hands: placed from the figure's back foot, not from where it stands. */}
           {held.map((thing) => <Piece key={thing.k} part={thing} a={stage === "work" && thing.busy ? [thing.busy] : thing.a} />)}
         </div>

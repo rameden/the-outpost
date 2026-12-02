@@ -3,7 +3,7 @@
 // are in moves.ts.)
 
 import { CREW, INK, POST, RING, SPARK, STAR, blink, burst, d, digit, drift, dyed, fly, gone, juggle, list, lob, nap, notes, number, pop, present, reach, rise, sparks, sweep, swing, throws, turn, twinkle, upright, wipe } from "./moves.ts";
-import { pick, type Cast, type Drawing, type Job, type Paint, type Part } from "./visit.ts";
+import { pick, type Cast, type Drawing, type Job, type Look, type Paint, type Part } from "./visit.ts";
 
 // A dwarf, as Barnstorm draws its builders (egg/gremlins.ts) but out of its work clothes: a
 // striped party hat with a pom-pom, sunglasses, the ginger beard, a purple jacket with a gold
@@ -338,4 +338,5 @@ const JOBS: Job[] = [
   },
 ];
 
-export const DWARVES: Cast = { id: "dwarves", event: "camp:dwarf", frames: [[...BODY, "..TT.TT..", ".FF...FF."], [...BODY, "...T.T...", "..FF.FF.."]], paint: DWARF_PAINT, glitter: GLITTER, greetings: GREETINGS, jobs: JOBS };
+const DWARF: Look = { name: "dwarf", frames: [[...BODY, "..TT.TT..", ".FF...FF."], [...BODY, "...T.T...", "..FF.FF.."]], paint: DWARF_PAINT, glitter: GLITTER };
+export const DWARVES: Cast = { id: "dwarves", event: "camp:dwarf", looks: [DWARF], greetings: GREETINGS, jobs: JOBS };

@@ -5,8 +5,9 @@ import { act, cleanup, render } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { DWARVES } from "./dwarves.ts";
 import { ELVES } from "./elves.ts";
+import { SPOOKS } from "./spooks.ts";
 import { EVERY_MS, FIRST_MS, RETRY_MS, Visitors } from "./Visitors.tsx";
-import { STAGES, lasts, planVisit, type Cast } from "./visit.ts";
+import { STAGES, VISIT_PACES, lasts, planVisit, type Cast } from "./visit.ts";
 
 const seeded = (seed: number) => { let n = (seed * 2654435761) % 2147483647 || 1; return () => (n = (n * 48271) % 2147483647) / 2147483647; };
 let hidden = false;
@@ -102,12 +103,14 @@ test("asked for by its window event, one comes at once: to do the job named, or 
   expect(scene()).toBeNull();
 });
 
-test("every job of both casts turns up, with its things on the floor or in its hands while it works", () => {
-  for (const cast of [ELVES, DWARVES]) {
+test("every job of every cast turns up, done by one who does it, with its things on the floor or in its hands while it works", () => {
+  for (const cast of [ELVES, SPOOKS, DWARVES]) {
     for (const job of cast.jobs) {
       const { unmount } = render(<Visitors cast={cast} rand={seeded(11)} />);
       ask(cast, job.name);
-      const v = planVisit(cast, 1280, seeded(11), new Set(), job);
+      // (The page's first roll went on how long till the first visit.)
+      const rolls = seeded(11); rolls();
+      const v = planVisit(cast, 1280, rolls, new Set(), job);
       pass(lasts(v, "in") + lasts(v, "hello"));
       expect([job.name, at()]).toEqual([job.name, "work"]);
       const figure = document.querySelector(".visitor")!;
@@ -117,14 +120,18 @@ test("every job of both casts turns up, with its things on the floor or in its h
       expect([job.name, figure.classList.contains(`pose-${job.pose}`)]).toEqual([job.name, !!job.pose]);
       expect([job.name, figure.classList.contains("pops"), figure.classList.contains("walking")]).toEqual([job.name, !!job.pops, !!job.travel]);
       expect(scene()!.style.getPropertyValue("--work")).toBe(`${lasts(v, "work")}ms`);
-      expect(document.querySelectorAll(".visitor-sprite > .v-glit").length).toBe(cast.glitter ? 2 : 0);
+      expect(document.querySelectorAll(".visitor-sprite > .v-glit").length).toBe(v.look.glitter ? 2 : 0);
+      // Which of the cast's figures came: one that does this job, hovering if it has no feet.
+      const body = document.querySelector<HTMLElement>(".visitor-body")!;
+      expect([job.name, body.dataset.look, body.classList.contains("floats")]).toEqual([job.name, v.look.name, !!v.look.floats]);
+      if (job.by) expect(job.by).toContain(v.look.name);
       unmount();
     }
   }
 });
 
 test("left to itself it doesn't do a job again, or say a line again, for a good while", () => {
-  for (const cast of [ELVES, DWARVES]) {
+  for (const cast of [ELVES, SPOOKS, DWARVES]) {
     const { unmount } = render(<Visitors cast={cast} rand={seeded(5)} />);
     const jobs: string[] = [], said: string[] = [];
     let here = false;
@@ -154,4 +161,44 @@ test("taken off the page mid-visit, it goes at once and nothing is left waiting"
   expect(vi.getTimerCount()).toBe(0);
   ask(ELVES, "snowman");
   expect(scene()).toBeNull();
+});
+
+test("set to never, none comes, not even when asked for", () => {
+  render(<Visitors cast={ELVES} rand={() => 0} pace={0} />);
+  pass(VISIT_PACES[VISIT_PACES.length - 1]!.first[1] + EVERY_MS[1] * 3);
+  ask(ELVES, "tree");
+  expect(scene()).toBeNull();
+});
+
+test("the pace sets when they come: all the time is sooner than rarely", () => {
+  for (const pace of [1, 4]) {
+    const { unmount } = render(<Visitors cast={ELVES} rand={() => 0} pace={pace} />);
+    pass(VISIT_PACES[pace]!.first[0] - 1);
+    expect(scene()).toBeNull();
+    pass(1);
+    expect(at()).toBe("in");
+    unmount();
+  }
+});
+
+test("with room for more than one, several are about at once, each away from the others, and asking fills a place that's free", () => {
+  render(<Visitors cast={DWARVES} rand={seeded(5)} many={3} />);
+  pass(FIRST_MS[1]);
+  const here = () => [...document.querySelectorAll<HTMLElement>(".visitors")];
+  expect(here()).toHaveLength(3);
+  // Each visit has its own scene, and none stands right on top of another.
+  const spots = here().map((el) => [Number(el.style.getPropertyValue("--rise")), el.querySelector<HTMLElement>(".visitor")!.style.getPropertyValue("--to")]);
+  expect(new Set(spots.map((s) => s.join(" "))).size).toBe(3);
+  // Full: asking brings nobody more.
+  ask(DWARVES, "toast");
+  expect(here()).toHaveLength(3);
+});
+
+test("with room for two, asking brings the second while the first is still about", () => {
+  render(<Visitors cast={DWARVES} rand={seeded(9)} many={2} />);
+  ask(DWARVES, "rocket");
+  ask(DWARVES, "toast");
+  expect([...document.querySelectorAll<HTMLElement>(".visitors")].map((el) => el.dataset.job)).toEqual(["rocket", "toast"]);
+  ask(DWARVES, "sweep");
+  expect(document.querySelectorAll(".visitors")).toHaveLength(2);
 });

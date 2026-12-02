@@ -7,6 +7,8 @@ import { RUN_DONE } from "../services/bus.service.ts";
 import { Decor, MAX_PARTICLES, startFall } from "./Decor.tsx";
 import { DWARVES } from "../visitors/dwarves.ts";
 import { ELVES } from "../visitors/elves.ts";
+import { SPOOKS } from "../visitors/spooks.ts";
+import { visitorPace, visitorsAtOnce } from "../stores/prefs.store.ts";
 
 // A canvas that counts what's drawn on it (jsdom has none of its own).
 const drawn = { arc: 0, fill: 0, fillRect: 0 };
@@ -144,16 +146,30 @@ test("New Year's confetti falls from the start, like the snow, and an expedition
   expect(frames).toHaveLength(1); // and it goes on falling
 });
 
-test("Winter has elves and New Year dwarves, Halloween nobody, and none comes for anyone who asked for less motion", () => {
+test("Winter has elves, Halloween spooks and New Year dwarves, and none comes for anyone who asked for less motion", () => {
   const asked = (season: string, reduce: boolean) => {
     motion(reduce);
     const { unmount } = render(<Decor season={season} />);
     // (Ask for one now, rather than wait for it.)
-    act(() => { for (const cast of [ELVES, DWARVES]) window.dispatchEvent(new CustomEvent(cast.event, { detail: "present" })); });
+    act(() => { for (const cast of [ELVES, SPOOKS, DWARVES]) window.dispatchEvent(new CustomEvent(cast.event, { detail: "present" })); });
     const came = document.querySelector<HTMLElement>(".visitors")?.dataset.cast ?? null;
     unmount();
     expect(document.querySelector(".visitors")).toBeNull();
     return came;
   };
-  expect([asked("winter", false), asked("winter", true), asked("halloween", false), asked("newyear", false), asked("newyear", true)]).toEqual(["elves", null, null, "dwarves", null]);
+  expect([asked("winter", false), asked("winter", true), asked("halloween", false), asked("halloween", true), asked("newyear", false), asked("newyear", true)]).toEqual(["elves", null, "spooks", null, "dwarves", null]);
+});
+
+test("visitors set to never (Settings → Appearance) don't come, and the snow still falls; set back, they come again, as many as are allowed", () => {
+  motion(false);
+  const call = () => act(() => { window.dispatchEvent(new CustomEvent(ELVES.event, { detail: "present" })); });
+  visitorPace.set(0);
+  const { unmount } = render(<Decor season="winter" />);
+  call();
+  expect([document.querySelector(".visitors"), !!document.querySelector("canvas.decor-fall")]).toEqual([null, true]);
+  act(() => { visitorPace.set(3); visitorsAtOnce.set(2); });
+  call(); call();
+  expect(document.querySelectorAll(".visitors")).toHaveLength(2);
+  unmount();
+  localStorage.removeItem("camp-visitor-pace"); localStorage.removeItem("camp-visitors-at-once");
 });

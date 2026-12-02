@@ -1,7 +1,7 @@
 // What a decoration draws (seasons.ts has the list; themes.store.ts says which is on): something falling
 // across the window, a string of lights under the top bar, and for some a visitor who drops by
-// now and then (visitors/Visitors.tsx): an elf in Winter, a dwarf dressed for the party at New
-// Year. Only for looks: it takes no clicks, screen readers skip it, and it's loaded only while a
+// now and then (visitors/Visitors.tsx): an elf in Winter, a pumpkin-head, a ghost or one of their
+// friends at Halloween, a dwarf dressed for the party at New Year. Only for looks: it takes no clicks, screen readers skip it, and it's loaded only while a
 // decoration is on (see App.tsx).
 //
 // The falling is one canvas over the whole window, drawn in flat shapes: circles for snow, a
@@ -14,17 +14,19 @@
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { RUN_DONE } from "../services/bus.service.ts";
+import { visitorPace, visitorsAtOnce } from "../stores/prefs.store.ts";
 import { motionOK } from "../utils/motion.ts";
 import { seasonById, type Effect } from "../utils/seasons.ts";
 import { DWARVES } from "../visitors/dwarves.ts";
 import { ELVES } from "../visitors/elves.ts";
+import { SPOOKS } from "../visitors/spooks.ts";
 import { Visitors } from "../visitors/Visitors.tsx";
 
 export const MAX_PARTICLES = 60;
 const FRAME_MS = 1000 / 30;
 const REDUCE = "(prefers-reduced-motion: reduce)";
 const ROLES = ["quartermaster", "scout", "scribe", "artificer", "warden", "wizard"] as const;
-const CASTS = { elves: ELVES, dwarves: DWARVES };
+const CASTS = { elves: ELVES, spooks: SPOOKS, dwarves: DWARVES };
 
 function useLessMotion(): boolean {
   // (Where the page can't tell, it counts as less motion, as everywhere else: see utils/motion.ts.)
@@ -42,12 +44,13 @@ function useLessMotion(): boolean {
 export function Decor({ season }: { season: string | null }) {
   const s = seasonById(season);
   const less = useLessMotion();
+  const pace = visitorPace.use(), many = visitorsAtOnce.use(); // (Settings → Appearance)
   if (!s) return null;
   return (
     <>
       {s.effect && !less && <Fall effect={s.effect} />}
       {s.lights && <Lights />}
-      {s.visitors && !less && <Visitors cast={CASTS[s.visitors]} />}
+      {s.visitors && !less && pace > 0 && <Visitors cast={CASTS[s.visitors]} pace={pace} many={many} />}
     </>
   );
 }

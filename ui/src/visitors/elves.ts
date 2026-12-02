@@ -2,7 +2,7 @@
 // (What a job is made of is in visit.ts; the moves and the shared jobs are in moves.ts.)
 
 import { CREW, INK, NOTE, POST, RING, SPARK, STAR, blink, d, dyed, fall, floats, fly, gone, grow, juggle, list, lob, nap, notes, pop, present, pulse, reach, rise, sparks, sweep, swing, throws, turn, twinkle, wipe } from "./moves.ts";
-import { pick, type Cast, type Job, type Paint, type Part } from "./visit.ts";
+import { pick, type Cast, type Job, type Look, type Paint, type Part } from "./visit.ts";
 
 // An elf: a green hat with a bobble and a red brim, ears out either side, rosy cheeks, a red
 // tunic with a white collar and a belt, green stockings. Two frames for its legs.
@@ -349,5 +349,6 @@ const JOBS: Job[] = [
 // A puff of smoke that keeps coming while the train runs.
 function drift2(): string { return "v-drift .5s linear calc(var(--work) * 0.26) infinite both"; }
 
-export const ELVES: Cast = { id: "elves", event: "camp:elf", frames: [[...BODY, "..LL.LL..", ".FF...FF."], [...BODY, "...L.L...", "..FF.FF.."]], paint: ELF_PAINT, greetings: GREETINGS, jobs: JOBS };
+const ELF: Look = { name: "elf", frames: [[...BODY, "..LL.LL..", ".FF...FF."], [...BODY, "...L.L...", "..FF.FF.."]], paint: ELF_PAINT };
+export const ELVES: Cast = { id: "elves", event: "camp:elf", looks: [ELF], greetings: GREETINGS, jobs: JOBS };
 

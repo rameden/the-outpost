@@ -111,3 +111,28 @@ test("the theme pack row makes packs of your own: New pack… opens the dialog, 
   expect(refresh).toHaveBeenCalled();
   delete document.documentElement.dataset.pack; delete document.documentElement.dataset.palette; localStorage.clear();
 });
+
+test("Appearance has sliders for how often visitors come and how many at once, only while a decoration is on: kept in this browser, and Never turns them off", () => {
+  localStorage.clear();
+  show("appearance");
+  // Decorations off: no visitors, so nothing to set.
+  expect(screen.queryByRole("slider")).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Winter" }));
+  const often = screen.getByRole("slider", { name: /How often/ }) as HTMLInputElement;
+  const many = screen.getByRole("slider", { name: /At once/ }) as HTMLInputElement;
+  expect([often.value, often.getAttribute("aria-valuetext"), many.value, many.disabled]).toEqual(["3", "Often", "1", false]);
+  fireEvent.change(often, { target: { value: "4" } });
+  fireEvent.change(many, { target: { value: "3" } });
+  expect([localStorage.getItem("camp-visitor-pace"), localStorage.getItem("camp-visitors-at-once")]).toEqual(["4", "3"]);
+  expect([often.getAttribute("aria-valuetext"), many.getAttribute("aria-valuetext")]).toEqual(["All the time", "Up to 3"]);
+  // Never: none come, so how many at once has nothing to say.
+  fireEvent.change(often, { target: { value: "0" } });
+  expect([often.getAttribute("aria-valuetext"), many.disabled, localStorage.getItem("camp-visitor-pace")]).toEqual(["Never", true, "0"]);
+  // Following the calendar counts as on; Off takes the sliders away again, and what was set is kept.
+  fireEvent.click(screen.getByRole("button", { name: "Follow the calendar" }));
+  expect(screen.getAllByRole("slider")).toHaveLength(2);
+  fireEvent.click(screen.getByRole("button", { name: "Off" }));
+  expect([screen.queryByRole("slider"), localStorage.getItem("camp-visitor-pace")]).toEqual([null, "0"]);
+  expect(posts).toEqual([]);
+  localStorage.clear();
+});
