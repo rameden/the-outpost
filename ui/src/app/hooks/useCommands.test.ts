@@ -8,7 +8,7 @@ import type { Need } from "../../utils/needs.ts";
 import { createFeedStore } from "../../feed/store.ts";
 import { conv, fakeComposer, project, said } from "../app.fixtures.ts";
 import { commandsOn } from "../../../../src/shared/commands.ts";
-import { addZone, defaultLayout, MAX_ZONES, placed, zoneOf, zonesOf, type Layout } from "../../utils/layout.ts";
+import { addZone, defaultLayout, MAX_ZONES, placed, removeZone, zoneOf, zonesOf, type Layout } from "../../utils/layout.ts";
 
 const actual = await vi.importActual<typeof import("../../services/bus.service.ts")>("../../services/bus.service.ts");
 const bus = vi.hoisted(() => ({ pageCommand: undefined as undefined | ((name: string) => unknown) }));
@@ -87,19 +87,19 @@ test("files toggles the files panel, or says there's no folder to show", () => {
   expect(said(none.store)).toEqual(["No folder is attached here, so there are no files to show."]);
 });
 
-test("browser is a page command: with a zone it toggles the panel, without one it gets one beside the chat", () => {
+test("browser is a page command: with a zone it toggles the panel, without one it gets one back right of Notes", () => {
   expect(commandsOn("ui").map((c) => c.name)).toContain("browser");
   const there = setup({ hasBrowser: true });
   there.command("browser");
   expect(there.panels.toggleBrowser).toHaveBeenCalled();
   expect(there.panels.setLayout).not.toHaveBeenCalled();
 
-  const fresh = setup();
+  const fresh = setup({ layout: removeZone(defaultLayout(), zoneOf(defaultLayout(), "browser")!.id) });
   fresh.command("browser");
   const next = fresh.panels.setLayout.mock.calls[0][0] as Layout;
   expect(placed(next, "browser")).toBe(true);
   const row = zonesOf(next).map((z) => z.part);
-  expect(row.indexOf("browser")).toBe(row.indexOf("chat") + 1); // right of the conversation
+  expect(row.indexOf("browser")).toBe(row.indexOf("notes") + 1); // right of Notes
   expect(zoneOf(next, "browser")?.size).toEqual({ px: 560 });
   expect(fresh.panels.showBrowser).toHaveBeenCalledWith(true);
 });

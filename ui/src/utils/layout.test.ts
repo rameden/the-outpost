@@ -1,32 +1,32 @@
 // The layout's rules: zones are added beside others, removed, given parts, and resized, and a
 // saved layout is only used if it's one the page can show.
 import { expect, test } from "vitest";
-import { addZone, assign, canAssign, canRemove, defaultLayout, drag, dropPart, focusPlan, loadLayout, MAX_ZONES, minOf, normalize, parseLayout, placed, removeZone, resetPair, resizePair, saveLayout, setSize, wanted, withNotes, zoneOf, zonesOf, type Item, type Layout, type Part } from "./layout.ts";
+import { addZone, assign, canAssign, canRemove, defaultLayout, drag, dropPart, focusPlan, loadLayout, MAX_ZONES, minOf, normalize, parseLayout, placed, removeZone, resetPair, resizePair, saveLayout, setSize, wanted, withBrowser, withNotes, zoneOf, zonesOf, type Item, type Layout, type Part } from "./layout.ts";
 
-// A layout as a line of text: row(history:272 chat:* files:300 notes:320)
+// A layout as a line of text: row(history:272 chat:* files:300 notes:320 browser:560)
 const show = (n: Item): string => {
   const size = "px" in n.size ? `:${n.size.px}` : "grow" in n.size ? (n.size.grow === 1 ? "" : `*${n.size.grow}`) : ":auto";
   return n.kind === "zone" ? `${n.part ?? "empty"}${size}` : `${n.dir}(${n.items.map(show).join(" ")})${size}`;
 };
 
 test("the default: roster on top, history, chat, files and notes side by side, the terminal below", () => {
-  expect(show(defaultLayout())).toBe("col(roster:auto row(history:272 chat files:300 notes:320) terminal:280)");
-  expect(show(defaultLayout({ files: 420, terminal: 200 }))).toContain("files:420 notes:320) terminal:200");
+  expect(show(defaultLayout())).toBe("col(roster:auto row(history:272 chat files:300 notes:320 browser:560) terminal:280)");
+  expect(show(defaultLayout({ files: 420, terminal: 200 }))).toContain("files:420 notes:320 browser:560) terminal:200");
 });
 
 test("a zone added in the split's own direction goes in beside it", () => {
   const l = defaultLayout();
   const right = addZone(l, zoneOf(l, "chat")!.id, "right");
-  expect(show(right.layout)).toBe("col(roster:auto row(history:272 chat empty files:300 notes:320) terminal:280)");
+  expect(show(right.layout)).toBe("col(roster:auto row(history:272 chat empty files:300 notes:320 browser:560) terminal:280)");
   expect(zonesOf(right.layout).find((z) => z.id === right.id)?.part).toBeNull();
-  expect(show(addZone(l, zoneOf(l, "chat")!.id, "left").layout)).toContain("row(history:272 empty chat files:300 notes:320)");
+  expect(show(addZone(l, zoneOf(l, "chat")!.id, "left").layout)).toContain("row(history:272 empty chat files:300 notes:320 browser:560)");
   expect(show(l)).toBe(show(defaultLayout())); // the layout passed in isn't changed
 });
 
 test("a zone added across the split's direction shares the first one's place", () => {
   const l = defaultLayout();
-  expect(show(addZone(l, zoneOf(l, "history")!.id, "below").layout)).toContain("row(col(history empty):272 chat files:300 notes:320)");
-  expect(show(addZone(l, zoneOf(l, "chat")!.id, "above").layout)).toContain("row(history:272 col(empty chat) files:300 notes:320)");
+  expect(show(addZone(l, zoneOf(l, "history")!.id, "below").layout)).toContain("row(col(history empty):272 chat files:300 notes:320 browser:560)");
+  expect(show(addZone(l, zoneOf(l, "chat")!.id, "above").layout)).toContain("row(history:272 col(empty chat) files:300 notes:320 browser:560)");
   expect(show(addZone(l, zoneOf(l, "terminal")!.id, "right").layout)).toMatch(/row\(terminal empty\):280\)$/);
 });
 
@@ -39,8 +39,8 @@ test("there's a limit to how many zones a layout holds", () => {
 
 test("removing a zone closes the gap, and a split left with one item goes with it", () => {
   const l = defaultLayout();
-  expect(show(removeZone(l, zoneOf(l, "files")!.id))).toBe("col(roster:auto row(history:272 chat notes:320) terminal:280)");
-  const two = removeZone(removeZone(removeZone(l, zoneOf(l, "files")!.id), zoneOf(l, "notes")!.id), zoneOf(l, "history")!.id);
+  expect(show(removeZone(l, zoneOf(l, "files")!.id))).toBe("col(roster:auto row(history:272 chat notes:320 browser:560) terminal:280)");
+  const two = [ "files", "notes", "history", "browser"].reduce((acc, p) => removeZone(acc, zoneOf(acc, p as Part)!.id), l);
   expect(show(two)).toBe("col(roster:auto chat terminal:280)");
   const one = removeZone(removeZone(two, zoneOf(l, "roster")!.id), zoneOf(l, "terminal")!.id);
   expect(show(one)).toBe("col(chat)");
@@ -59,9 +59,9 @@ test("chat's zone can't be removed, nor the last zone", () => {
 test("a part that's already on the page trades places; chat is never left without a zone", () => {
   const l = defaultLayout();
   const chat = zoneOf(l, "chat")!.id, files = zoneOf(l, "files")!.id;
-  expect(show(assign(l, files, "history"))).toContain("row(files:300 chat history:272 notes:320)"); // each takes its size with it
-  expect(show(assign(l, chat, "files"))).toContain("row(history:272 files:300 chat notes:320)");
-  expect(show(assign(l, files, null))).toContain("row(history:272 chat empty:300 notes:320)");
+  expect(show(assign(l, files, "history"))).toContain("row(files:300 chat history:272 notes:320 browser:560)"); // each takes its size with it
+  expect(show(assign(l, chat, "files"))).toContain("row(history:272 files:300 chat notes:320 browser:560)");
+  expect(show(assign(l, files, null))).toContain("row(history:272 chat empty:300 notes:320 browser:560)");
   expect(placed(assign(l, files, null), "files")).toBe(false);
   expect(canAssign(l, chat, null)).toBe(false);
   expect(assign(l, chat, null)).toBe(l);
@@ -73,14 +73,14 @@ test("a part that's already on the page trades places; chat is never left withou
 test("dragging the line: fixed zones take pixels, and two that share space trade shares", () => {
   const l = defaultLayout();
   const [history, chat, files] = ["history", "chat", "files"].map((p) => zoneOf(l, p as "chat")!.id);
-  expect(show(drag(l, history, chat, 272, 800, 48))).toContain("row(history:320 chat files:300 notes:320)");
-  expect(show(drag(l, chat, files, 800, 300, 60))).toContain("row(history:272 chat files:240 notes:320)");
+  expect(show(drag(l, history, chat, 272, 800, 48))).toContain("row(history:320 chat files:300 notes:320 browser:560)");
+  expect(show(drag(l, chat, files, 800, 300, 60))).toContain("row(history:272 chat files:240 notes:320 browser:560)");
   expect(show(drag(l, history, chat, 272, 800, -500))).toContain("history:160 "); // no smaller than it can work in
   expect(show(drag(l, chat, files, 800, 300, 900))).toContain("files:160 ");
   expect(show(drag(l, history, chat, 272, 800, 900))).toContain("history:792 "); // nor is Chat squeezed below what it can
   expect(show(drag(l, history, chat, 272, 800, -500, 80))).toContain("history:80 ");
   const roster = zoneOf(l, "roster")!.id;
-  expect(show(drag(l, roster, "s2", 76, 500, 24))).toBe("col(roster:100 row(history:272 chat files:300 notes:320) terminal:280)");
+  expect(show(drag(l, roster, "s2", 76, 500, 24))).toBe("col(roster:100 row(history:272 chat files:300 notes:320 browser:560) terminal:280)");
 
   const two = addZone(l, chat, "right");
   expect(show(drag(two.layout, chat, two.id!, 400, 400, 200))).toContain("chat*1.5 empty*0.5");
@@ -122,7 +122,7 @@ test("a layout kept from before Notes is given a zone for them, right of Files (
   expect(show(withNotes(old))).toBe(show(defaultLayout()));
   expect(withNotes(defaultLayout())).toEqual(defaultLayout()); // already there: left alone
   const bare = removeZone(old, zoneOf(old, "files")!.id);
-  expect(show(withNotes(bare))).toContain("row(history:272 chat notes:320)");
+  expect(show(withNotes(bare))).toContain("row(history:272 chat notes:320 browser:560)");
   // Asked for once: a layout kept since by a page that has Notes is yours as it is.
   localStorage.setItem("camp-layout", JSON.stringify(old));
   expect(placed(loadLayout(), "notes")).toBe(true);
@@ -131,17 +131,39 @@ test("a layout kept from before Notes is given a zone for them, right of Files (
   localStorage.clear();
 });
 
+test("a layout kept from before the browser is given its zone once, and the browser goes right of Notes (or Files, or Chat)", () => {
+  localStorage.clear();
+  const old = removeZone(defaultLayout(), zoneOf(defaultLayout(), "browser")!.id);
+  expect(show(withBrowser(old))).toBe(show(defaultLayout()));
+  expect(withBrowser(defaultLayout())).toEqual(defaultLayout()); // already there: left alone
+  // Only Files, then only Chat, in the row: the browser goes right of what's there.
+  const noNotes = removeZone(old, zoneOf(old, "notes")!.id);
+  expect(show(withBrowser(noNotes))).toContain("row(history:272 chat files:300 browser:560)");
+  const bare = removeZone(removeZone(removeZone(old, zoneOf(old, "notes")!.id), zoneOf(old, "files")!.id), zoneOf(old, "history")!.id);
+  expect(show(withBrowser(bare))).toBe("col(roster:auto row(chat browser:560) terminal:280)");
+  // A page that has Notes but not the browser: loading gives it the zone, once.
+  localStorage.setItem("camp-layout", JSON.stringify(old));
+  localStorage.setItem("camp-layout-notes", "1");
+  expect(placed(loadLayout(), "browser")).toBe(true);
+  expect(show(loadLayout())).toBe(show(defaultLayout()));
+  // Kept since by a page that has it, a layout without it stays without it.
+  saveLayout(old);
+  expect(placed(loadLayout(), "browser")).toBe(false);
+  expect(placed(loadLayout(), "notes")).toBe(true);
+  localStorage.clear();
+});
+
 test("any part can go in any zone, and is sized for where it lands", () => {
   const l = defaultLayout();
   const id = (p: Part) => zoneOf(l, p)!.id;
   // Chat and the roster trade places: Chat can't fit its content, so along the top it shares the
   // space; the roster, beside other zones, is a list with a width.
-  expect(show(assign(l, id("roster"), "chat"))).toBe("col(chat row(history:272 roster:260 files:300 notes:320) terminal:280)");
+  expect(show(assign(l, id("roster"), "chat"))).toBe("col(chat row(history:272 roster:260 files:300 notes:320 browser:560) terminal:280)");
   // A side panel moved along the bottom starts at its height for there, and the terminal at its width.
-  expect(show(assign(l, id("terminal"), "notes"))).toBe("col(roster:auto row(history:272 chat files:300 terminal:480) notes:260)");
+  expect(show(assign(l, id("terminal"), "notes"))).toBe("col(roster:auto row(history:272 chat files:300 terminal:480 browser:560) notes:260)");
   // Back again, the roster's bar fits its content once more.
   const back = assign(assign(l, id("roster"), "chat"), id("roster"), "roster");
-  expect(show(back)).toBe("col(roster:auto row(history:272 chat files:300 notes:320) terminal:280)");
+  expect(show(back)).toBe("col(roster:auto row(history:272 chat files:300 notes:320 browser:560) terminal:280)");
 });
 
 test("a size a part can't have where it is gets put right", () => {
@@ -150,8 +172,8 @@ test("a size a part can't have where it is gets put right", () => {
   l.items[1].items[1].size = { auto: true };
   l.items[1].items[0].size = { px: 30 };
   l.items[0].size = { px: 57 };
-  expect(show(normalize(l))).toBe("col(roster:auto row(history:160 chat files:300 notes:320) terminal:280)");
-  expect(minOf(l, "row")).toBe(160 + 280 + 160 + 180); // a row needs room for all of its zones
+  expect(show(normalize(l))).toBe("col(roster:auto row(history:160 chat files:300 notes:320 browser:560) terminal:280)");
+  expect(minOf(l, "row")).toBe(160 + 280 + 160 + 180 + 320); // a row needs room for all of its zones
   expect(minOf(l, "col")).toBe(40 + 200 + 100);
   expect([wanted("chat", "row"), wanted("terminal", "col"), wanted("roster", "col"), wanted(null, "row")]).toEqual([{ grow: 1 }, { px: 280 }, { auto: true }, { grow: 1 }]);
 });
@@ -159,12 +181,12 @@ test("a size a part can't have where it is gets put right", () => {
 test("a part dropped on a zone goes into it, or into a new zone on the side it was dropped", () => {
   const l = defaultLayout();
   const id = (p: Part) => zoneOf(l, p)!.id;
-  expect(show(dropPart(l, "notes", id("chat"), "into").layout)).toContain("row(history:272 notes:320 files:300 chat)");
+  expect(show(dropPart(l, "notes", id("chat"), "into").layout)).toContain("row(history:272 notes:320 files:300 chat browser:560)");
   const beside = dropPart(l, "notes", id("terminal"), "left");
-  expect(show(beside.layout)).toBe("col(roster:auto row(history:272 chat files:300) row(notes:320 terminal):280)");
+  expect(show(beside.layout)).toBe("col(roster:auto row(history:272 chat files:300 browser:560) row(notes:320 terminal):280)");
   expect(zoneOf(beside.layout, "notes")!.id).toBe(beside.id);
-  expect(show(dropPart(l, "terminal", id("files"), "below").layout)).toBe("col(roster:auto row(history:272 chat col(files terminal:280):300 notes:320))");
-  expect(show(dropPart(l, "chat", id("history"), "left").layout)).toContain("row(chat history:272 files:300 notes:320)"); // Chat moves too
+  expect(show(dropPart(l, "terminal", id("files"), "below").layout)).toBe("col(roster:auto row(history:272 chat col(files terminal:280):300 notes:320 browser:560))");
+  expect(show(dropPart(l, "chat", id("history"), "left").layout)).toContain("row(chat history:272 files:300 notes:320 browser:560)"); // Chat moves too
   expect(dropPart(l, "notes", id("notes"), "left").layout).toBe(l); // beside itself
   expect(dropPart(l, "notes", "nope", "into").layout).toBe(l);
 
@@ -189,7 +211,7 @@ test("a line between two zones: what each side becomes, and how it's set back", 
   const l = defaultLayout();
   const id = (p: Part) => zoneOf(l, p)!.id;
   const moved = drag(drag(l, id("history"), id("chat"), 272, 800, 100), id("files"), id("notes"), 300, 320, 60);
-  expect(show(moved)).toContain("row(history:372 chat files:360 notes:260)");
-  expect(show(resetPair(moved, id("files"), id("notes")))).toContain("row(history:372 chat files:300 notes:320)");
-  expect(show(resetPair(moved, id("history"), id("chat")))).toContain("row(history:272 chat files:360 notes:260)");
+  expect(show(moved)).toContain("row(history:372 chat files:360 notes:260 browser:560)");
+  expect(show(resetPair(moved, id("files"), id("notes")))).toContain("row(history:372 chat files:300 notes:320 browser:560)");
+  expect(show(resetPair(moved, id("history"), id("chat")))).toContain("row(history:272 chat files:360 notes:260 browser:560)");
 });

@@ -6,7 +6,7 @@ import { Icon } from "../components/bits.tsx";
 export function BrowserRail({ onShow }: { onShow: () => void }) {
   return (
     <button type="button" className="zone-rail" aria-label="Show browser" title="Show the browser (/browser)" onClick={onShow}>
-      <Icon name="views" /><span>Browser</span>
+      <Icon name="globe" /><span>Browser</span>
     </button>
   );
 }

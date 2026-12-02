@@ -79,7 +79,7 @@ export const BrowserPanel = memo(function BrowserPanel({ onHide }: { onHide: () 
   const driver = state?.driver.kind === "crew" ? state.driver.name : null;
   return (
     <section className="browser" aria-label="Browser">
-      <DrawerHead className="browser-head" icon="views" label="Browser" onHide={onHide}
+      <DrawerHead className="browser-head" icon="globe" label="Browser" onHide={onHide}
         hideLabel="Hide the browser" hideTitle="Hide the browser. Its tabs stay open.">
         <div className="browser-tabs" role="tablist" aria-label="Browser tabs">
           {tabs.map((t) => {

@@ -65,7 +65,7 @@ export function useCommands({ store, composer, refresh, nav, panels, conversatio
     () => { tell(store, on ? "Paused: nothing new starts until you resume. What's running finishes." : "Resumed: jobs, triggers and queued work start again."); refresh(); },
     (e) => tell(store, errorText(e), true));
 
-  // The browser has no zone until it's first asked for: then it gets one at the right of the conversation.
+  // The browser has a zone like Files and Notes; taken out of the layout, it gets one back where the default has it.
   const browser = () => {
     if (hasBrowser) return toggleBrowser();
     const next = withBrowser(layout);
