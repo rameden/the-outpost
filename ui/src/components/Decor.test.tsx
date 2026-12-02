@@ -4,7 +4,7 @@
 import { act, cleanup, render } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { MOMENT, RUN_DONE } from "../services/bus.service.ts";
-import { Decor, MAX_PARTICLES, startFall } from "./Decor.tsx";
+import { Decor, MAX_PARTICLES, startFall, workingLine } from "./Decor.tsx";
 import { DWARVES } from "../visitors/dwarves.ts";
 import { ELVES } from "../visitors/elves.ts";
 import { SPOOKS } from "../visitors/spooks.ts";
@@ -215,4 +215,23 @@ test("visitors set to never (Settings → Appearance) don't come, and the snow s
   expect(document.querySelectorAll(".visitors")).toHaveLength(2);
   unmount();
   localStorage.removeItem("camp-visitor-pace"); localStorage.removeItem("camp-visitors-at-once");
+});
+
+test("the lights show who's working: every third bulb in their colours, with a title, and the season's again when all are idle", () => {
+  motion(false);
+  const { rerender } = render(<Decor season="winter" working={["Scout", "Artificer"]} />);
+  const busy = [...document.querySelectorAll(".decor-bulb.busy")];
+  const all = document.querySelectorAll(".decor-bulb");
+  expect(busy.length).toBe(Math.ceil(all.length / 3));
+  expect(busy[0].classList.contains("c-scout")).toBe(true);
+  expect(busy[1].classList.contains("c-artificer")).toBe(true);
+  expect(busy[0].querySelector("title")?.textContent).toBe("Scout and Artificer are working");
+  expect(document.querySelector(".decor-lights")?.getAttribute("aria-hidden")).toBe("true");
+  rerender(<Decor season="winter" working={[]} />);
+  expect(document.querySelector(".decor-bulb.busy, .decor-bulb title")).toBeNull();
+});
+
+test("who's working, said plainly", () => {
+  expect(workingLine(["Scout"])).toBe("Scout is working");
+  expect(workingLine(["Scout", "Scribe", "Warden"])).toBe("Scout, Scribe and Warden are working");
 });

@@ -12,16 +12,18 @@
 // their system for less motion. It follows the crew: the more of them are busy, the more falls and
 // the brisker it moves (utils/weather.ts), settling back once they're idle; and at Halloween a run
 // setting out startles a flock of bats that scatter from the middle of the window. The lights are a plain SVG strip hung from the top bar's bottom
-// edge; their slow twinkle is CSS (styles/decorations.css), and stands down the same way.
+// edge; their slow twinkle is CSS (styles/decorations.css), and stands down the same way. They're
+// also a quiet status bar: while a crew member works, every third bulb takes that member's colour
+// and blinks (steady, for less motion), and when everyone is idle they're the season's again.
 
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import type { FeedStore } from "../feed/store.ts";
 import { MOMENT, RUN_DONE } from "../services/bus.service.ts";
 import { visitorPace, visitorsAtOnce } from "../stores/prefs.store.ts";
 import { motionOK } from "../utils/motion.ts";
+import { cClass, cx } from "../utils/format.ts";
 import { seasonById, type Effect } from "../utils/seasons.ts";
-import { busyCrew, howMany, intensity, pace, settle } from "../utils/weather.ts";
+import { howMany, intensity, pace, settle } from "../utils/weather.ts";
 import { BUNNIES } from "../visitors/bunnies.ts";
 import { CRITTERS } from "../visitors/critters.ts";
 import { DWARVES } from "../visitors/dwarves.ts";
@@ -49,15 +51,16 @@ function useLessMotion(): boolean {
   return less;
 }
 
-export function Decor({ season, store }: { season: string | null; store?: FeedStore }) {
+// working: the crew members at work now, by name (Decorations.tsx reads it from the feed).
+export function Decor({ season, working = [] }: { season: string | null; working?: string[] }) {
   const s = seasonById(season);
   const less = useLessMotion();
   const pace = visitorPace.use(), many = visitorsAtOnce.use(); // (Settings → Appearance)
   if (!s) return null;
   return (
     <>
-      {s.effect && !less && <Fall effect={s.effect} store={store} />}
-      {s.lights && <Lights />}
+      {s.effect && !less && <Fall effect={s.effect} busy={working.length} />}
+      {s.lights && <Lights working={working} />}
       {s.visitors && !less && pace > 0 && <Visitors cast={CASTS[s.visitors]} pace={pace} many={many} />}
     </>
   );
@@ -69,8 +72,16 @@ const GAP = 34; // px from one bulb to the next
 
 // A straight wire along the top bar's bottom edge, with small flat bulbs in the crew's six
 // colours. It hangs from the bar (absolutely placed, so the bar keeps its height and nothing
-// moves), and is clipped to the bar's width.
-function Lights() {
+// moves), and is clipped to the bar's width. While anyone works, every STATUS-th bulb is theirs
+// instead (taking turns when there are several), with a title saying who, for a pointer that
+// rests on one; the strip is still hidden from screen readers.
+const STATUS = 3;
+export function workingLine(names: string[]): string {
+  const who = names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
+  return `${who} ${names.length === 1 ? "is" : "are"} working`;
+}
+
+function Lights({ working }: { working: string[] }) {
   const [bar, setBar] = useState<Element | null>(null);
   useEffect(() => { setBar(document.querySelector("header.top")); }, []);
   if (!bar) return null;
@@ -83,8 +94,10 @@ function Lights() {
         <line className="decor-wire" x1="0" y1="0.5" x2={n * GAP} y2="0.5" />
         {Array.from({ length: n }, (_, i) => {
           const x = i * GAP + GAP / 2;
+          const who = working.length && i % STATUS === 0 ? working[(i / STATUS) % working.length] : null;
           return (
-            <g key={i} className={`decor-bulb b${i % ROLES.length}`}>
+            <g key={i} className={cx("decor-bulb", `b${i % ROLES.length}`, who && "busy", who && cClass(who))}>
+              {who && <title>{workingLine(working)}</title>}
               <rect className="decor-cap" x={x - 1.5} y="1" width="3" height="2.5" />
               <ellipse cx={x} cy="7.2" rx="2.8" ry="3.8" />
             </g>
@@ -98,17 +111,11 @@ function Lights() {
 
 // ---------- The falling ----------
 
-// How many of the crew are working, from the feed (none, where there's no feed to ask).
-const unsubscribed = () => () => {};
-function useBusy(store?: FeedStore): number {
-  return useSyncExternalStore(store?.subscribe ?? unsubscribed, () => (store ? busyCrew(store.getState().crew) : 0));
-}
-
-function Fall({ effect, store }: { effect: Effect; store?: FeedStore }) {
+function Fall({ effect, busy }: { effect: Effect; busy: number }) {
   const ref = useRef<HTMLCanvasElement>(null);
-  const busy = useRef(0);
-  busy.current = useBusy(store);
-  useEffect(() => (ref.current ? startFall(ref.current, effect, () => busy.current) : undefined), [effect]);
+  const crew = useRef(busy);
+  crew.current = busy;
+  useEffect(() => (ref.current ? startFall(ref.current, effect, () => crew.current) : undefined), [effect]);
   return <canvas ref={ref} className="decor-fall" data-effect={effect} aria-hidden="true" />;
 }
 

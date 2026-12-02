@@ -1,6 +1,6 @@
 // The falling follows the crew: light at rest, heavier the more are busy, and it changes gradually.
 import { expect, test } from "vitest";
-import { BUSIEST, IDLE_SHARE, busyCrew, howMany, intensity, pace, settle } from "./weather.ts";
+import { BUSIEST, IDLE_SHARE, howMany, intensity, pace, settle } from "./weather.ts";
 
 test("nobody busy is at rest; each one busy makes it heavier, up to the most", () => {
   expect(intensity(0)).toBe(0);
@@ -10,11 +10,6 @@ test("nobody busy is at rest; each one busy makes it heavier, up to the most", (
   expect(intensity(2)).toBeGreaterThan(intensity(1));
   expect(intensity(BUSIEST)).toBe(1);
   expect(intensity(BUSIEST + 5)).toBe(1);
-});
-
-test("only crew members at work count as busy, not those idle or waiting on you", () => {
-  expect(busyCrew({})).toBe(0);
-  expect(busyCrew({ scout: { status: "active", line: "" }, scribe: { status: "waiting", line: "" }, warden: { status: "idle", line: "" }, artificer: { status: "active", line: "x" } })).toBe(2);
 });
 
 test("it builds up quickly when work starts and settles back slowly once the crew is idle", () => {

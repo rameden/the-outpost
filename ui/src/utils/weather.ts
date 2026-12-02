@@ -1,8 +1,6 @@
 // How hard a decoration's falling comes down (components/Decor.tsx): lighter while the crew is at
 // rest, heavier the more of them are busy. Kept apart from the drawing so it can be tested on its own.
 
-import type { CrewStatus } from "../feed/reducer.ts";
-
 // From this many crew members busy at once, it's as heavy as it gets.
 export const BUSIEST = 4;
 // How much of the most a decoration ever shows falls while nobody's working.
@@ -10,9 +8,6 @@ export const IDLE_SHARE = 0.6;
 // How long it takes to get most of the way there, in seconds: it builds up quickly when work
 // starts and settles back slowly once everyone's idle, as weather does.
 const RISE = 2.5, FALL = 8;
-
-// How many of the crew are working this moment (waiting on you doesn't count).
-export const busyCrew = (crew: Record<string, CrewStatus>): number => Object.values(crew).filter((c) => c.status === "active").length;
 
 // How heavy the falling should be with this many busy: 0 at rest, 1 at its heaviest.
 export function intensity(busy: number): number {
