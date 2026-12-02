@@ -62,7 +62,7 @@ async function until<T>(what: string, check: () => T | undefined | false, ms = 1
   }
 }
 
-test("a real Chrome: open a tab, watch it, click, type, go back, close", { skip: NO_CHROME, timeout: 60_000 }, async () => {
+test("a real Chrome: open a tab, watch it, click, type, go back, close", { skip: NO_CHROME, timeout: 90_000 }, async () => {
   assert.equal(b.browserState().running, false, "looking never starts Chrome");
   const { s, stop } = watch(null); // follows the front tab, whatever it turns out to be
   assert.equal(s.head, 200);
@@ -138,7 +138,7 @@ test("a real Chrome: open a tab, watch it, click, type, go back, close", { skip:
   assert.deepEqual(b.browserState().tabs, []);
 });
 
-test("a screenshot: the visible area or the whole page, saved with the uploads; a page too long for one is cut", { skip: NO_CHROME, timeout: 60_000 }, async () => {
+test("a screenshot: the visible area or the whole page, saved with the uploads; a page too long for one is cut", { skip: NO_CHROME, timeout: 90_000 }, async () => {
   const tab = await b.openTab(`${at}/tall?h=3000`);
   await b.resizeTab(tab.id, 800, 600, 1);
   await until("the tall page", () => b.browserState().tabs.find((t) => t.id === tab.id)?.title === "Tall");
@@ -169,7 +169,7 @@ test("a screenshot: the visible area or the whole page, saved with the uploads; 
   b.stopBrowser();
 });
 
-test("the crew: a tab of their own, the driver while they act, taking over and giving back", { skip: NO_CHROME, timeout: 60_000 }, async () => {
+test("the crew: a tab of their own, the driver while they act, taking over and giving back", { skip: NO_CHROME, timeout: 90_000 }, async () => {
   const pilot = { id: "wizard", name: "Test Pilot", emoji: "🧪" };
   const mine = await b.openTab(`${at}/`);
   const press = { kind: "mouse", type: "move", x: 5, y: 5, button: "none", modifiers: 0 } as const;

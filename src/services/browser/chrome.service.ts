@@ -65,8 +65,9 @@ export function chromeArgs(profile: string): string[] {
   ];
 }
 
-// Start Chrome and connect to it. Fails with words the panel can show.
-export async function launchChrome(path: string, profile = profileDir(), timeoutMs = 20_000): Promise<Chrome> {
+// Start Chrome and connect to it. Fails with words the panel can show. A cold start on a busy machine
+// (a CI runner with every test file going at once) can pass 20 seconds, so it is given 40.
+export async function launchChrome(path: string, profile = profileDir(), timeoutMs = 40_000): Promise<Chrome> {
   mkdirSync(profile, { recursive: true });
   const portFile = join(profile, "DevToolsActivePort");
   rmSync(portFile, { force: true }); // the last Chrome's, if it didn't tidy up

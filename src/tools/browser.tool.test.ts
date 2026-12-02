@@ -49,7 +49,7 @@ test("the tools are the ones journaled where they change something", () => {
   for (const name of ["browser_open", "browser_read", "browser_screenshot", "browser_console", "browser_network", "browser_tabs"]) assert.equal(journals(name, {}), false, name);
 });
 
-test("a crew member reads, types and clicks in their own tab, on a local page", { skip: NO_CHROME, timeout: 60_000 }, async () => {
+test("a crew member reads, types and clicks in their own tab, on a local page", { skip: NO_CHROME, timeout: 90_000 }, async () => {
   const t = kit("wizard");
   assert.match(text(await t.browser_read({})), /no page open: open one with browser_open first/);
 
@@ -103,7 +103,7 @@ test("a crew member reads, types and clicks in their own tab, on a local page", 
   B.stopBrowser();
 });
 
-test("on a site that isn't local, acting is asked once per site per task, and refused in a scheduled job", { skip: NO_CHROME, timeout: 60_000 }, async () => {
+test("on a site that isn't local, acting is asked once per site per task, and refused in a scheduled job", { skip: NO_CHROME, timeout: 90_000 }, async () => {
   const asked: string[] = [];
   let answer = "y";
   setAsker(async (q) => { asked.push(q.title); assert.equal(q.kind, "browser"); return answer; });
