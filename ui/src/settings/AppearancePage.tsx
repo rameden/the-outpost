@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { api } from "../services/api.service.ts";
 import { visitorPace, visitorsAtOnce } from "../stores/prefs.store.ts";
 import { PALETTES, choosePack, modeNow, paletteNow, seasonChoice, seasonNow, setMode, setPalette, setSeason, type Mode, type PaletteId, type SeasonChoice } from "../stores/themes.store.ts";
-import { SEASONS, seasonById } from "../utils/seasons.ts";
+import { ALL_SEASONS, SEASONS, seasonById } from "../utils/seasons.ts";
 import { VISIT_PACES } from "../visitors/visit.ts";
 import { shortDate } from "../utils/format.ts";
 import { w } from "../utils/words.ts";
@@ -17,7 +17,7 @@ const PACK_CREW = ["quartermaster", "scout", "artificer", "scribe", "warden", "w
 const monthDay = (mmdd: string) => { const [m, d] = mmdd.split("-").map(Number); return shortDate(new Date(2024, m - 1, d)); };
 const decorChoices = (): { id: SeasonChoice; name: string; about: string }[] => [
   { id: "", name: "Off", about: "No decorations." },
-  { id: "auto", name: "Follow the calendar", about: `${SEASONS.map((s) => `${s.name} from ${monthDay(s.from)} to ${monthDay(s.to)}`).join("; ")}. Nothing the rest of the year.` },
+  { id: "auto", name: "Follow the calendar", about: `${ALL_SEASONS.flatMap((s): string[] => (s.from && s.to ? [`${s.name} from ${monthDay(s.from)} to ${monthDay(s.to)}`] : [])).join("; ")}. Nothing the rest of the year.` },
   ...SEASONS.map((s) => ({ id: s.id, name: s.name, about: s.about })), // about is read now: some of it names the pack's words
 ];
 // Appearance: light or dark, the theme pack, colours and decorations.

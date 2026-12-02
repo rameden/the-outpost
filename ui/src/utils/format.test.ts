@@ -29,7 +29,7 @@ test("under Starship, the new names and the old ones both give the member's own 
   expect([crewId("comms"), crewId("Comms Officer"), crewId("scribe"), crewId("Nobody")]).toEqual(["scribe", "scribe", "scribe", undefined]);
   expect([isLead("Commander"), isLead("Quartermaster"), isLead("Navigator")]).toEqual([true, true, false]);
   expect([leadName(), nameNow("Scout"), nameNow("Navigator"), nameNow("Somebody")]).toEqual(["Commander", "Navigator", "Navigator", "Somebody"]);
-  expect(calledEver("scout")).toEqual(["Scout", "Navigator", "Reporter", "Location Scout", "Field Researcher", "Spyglass", "Reindeer", "Bat", "Herald"]);
+  expect(calledEver("scout")).toEqual(["Scout", "Navigator", "Reporter", "Location Scout", "Field Researcher", "Spyglass", "Reindeer", "Bat", "Herald", "Bumblebee", "Squirrel", "Speedrunner"]);
 });
 
 test("crewName gives an id the name its member has now, or their default name before the crew has loaded", () => {
@@ -48,7 +48,7 @@ test("someone you added keeps their own name and colour, even when a pack uses t
     { id: "mage", name: "Wizard", emoji: "🪄", role: "", custom: true, color: "gold" }], PACKS);
   expect(cClass("Navigator")).toBe("c-x-teal");
   expect(crewId("Navigator")).toBeUndefined();
-  expect(calledEver("scout")).toEqual(["Scout", "Reporter", "Location Scout", "Field Researcher", "Spyglass", "Reindeer", "Bat", "Herald"]);
+  expect(calledEver("scout")).toEqual(["Scout", "Reporter", "Location Scout", "Field Researcher", "Spyglass", "Reindeer", "Bat", "Herald", "Bumblebee", "Squirrel", "Speedrunner"]);
   // "Wizard" is what the Guild called the Test Pilot once; someone you added with that name is not them.
   expect([cClass("Wizard"), crewId("Wizard"), nameNow("Wizard")]).toEqual(["c-x-gold", undefined, "Wizard"]);
   expect(cClass("Scout")).toBe("c-scout");
@@ -60,7 +60,7 @@ test("the Test Pilot is the sixth of the camp's own: every name any pack has giv
   expect(all.map(cClass)).toEqual(Array(all.length).fill("c-wizard"));
   expect(all.map((n) => crewId(n))).toEqual(Array(all.length).fill("wizard"));
   expect(["Wizard", "Tinkerer", "Test Pilot"].map(nameNow)).toEqual(Array(3).fill("Test Pilot"));
-  expect(calledEver("wizard")).toEqual(["Test Pilot", "Wizard", "Stringer", "Stunt Double", "Tinkerer", "Powder Monkey", "Sleigh Pilot", "Black Cat", "Bell Ringer"]);
+  expect(calledEver("wizard")).toEqual(["Test Pilot", "Wizard", "Stringer", "Stunt Double", "Tinkerer", "Powder Monkey", "Sleigh Pilot", "Black Cat", "Bell Ringer", "Kite Flyer", "Leaf Jumper", "Player Two"]);
   // Under Newsroom, the old "Wizard" and the Guild's "Test Pilot" are the Stringer.
   setCrewColors(crewOf("newsroom"), PACKS);
   expect([nameNow("Test Pilot"), nameNow("Wizard"), cClass("Stringer"), isLead("Stringer")]).toEqual(["Stringer", "Stringer", "c-wizard", false]);

@@ -339,4 +339,14 @@ const JOBS: Job[] = [
 ];
 
 const DWARF: Look = { name: "dwarf", frames: [[...BODY, "..TT.TT..", ".FF...FF."], [...BODY, "...T.T...", "..FF.FF.."]], paint: DWARF_PAINT, glitter: GLITTER };
-export const DWARVES: Cast = { id: "dwarves", event: "camp:dwarf", looks: [DWARF], greetings: GREETINGS, jobs: JOBS };
+// When something happens in the camp.
+const ON: Cast["on"] = {
+  start: { jobs: ["rocket", "horn"], hello: ["And they're off!", "Toot toot, good luck!", "Off you go, back by midnight!"] },
+  done: { jobs: ["cork", "popper", "toast", "fountain"], hello: ["Pop the cork, that one's done!", "Here's to that one!", "Cheers to a job well done!"] },
+  failed: { jobs: ["clock", "dj"], hello: ["Next year's resolution: try again.", "Shake it off, the night's young.", "Not every firework goes up."] },
+  merged: { jobs: ["sparkler", "balloons", "countdown"], hello: ["Merged! Three, two, one... in!", "Into the new year it goes!", "Raise a glass, it's in!"] },
+};
+// When you click one.
+const POKES = ["Mind the jacket, it's sequins!", "Whoa, careful with the bubbly!", "Happy New Year to you too!", "Is it midnight yet?"];
+
+export const DWARVES: Cast = { id: "dwarves", event: "camp:dwarf", looks: [DWARF], greetings: GREETINGS, jobs: JOBS, on: ON, pokes: POKES };

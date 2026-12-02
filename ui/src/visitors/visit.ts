@@ -61,12 +61,22 @@ export interface Look {
   floats?: boolean;                           // it has no feet to put down: it hovers
 }
 
+// Something that happened in the camp that a visitor may drop by about (camp.service.ts says them,
+// as MOMENT in bus.service.ts): an expedition set out, finished, failed, or a quest's work was
+// merged back in.
+export const MOMENTS = ["start", "done", "failed", "merged"] as const;
+export type Moment = (typeof MOMENTS)[number];
+// How a cast answers one: one of these jobs (by name), and one of these lines as it turns up.
+export interface Answer { jobs: readonly string[]; hello: readonly string[] }
+
 export interface Cast {
   id: string;
   event: string;                              // the window event that asks for one now (its detail: a job's name, or nothing)
   looks: readonly Look[];                     // the kinds of figure that come: one, or several to pick from
   greetings: readonly string[];               // what one says as it turns up, more often than not
   jobs: readonly Job[];
+  on?: Partial<Record<Moment, Answer>>;       // the moments it drops by for, and what it does about them
+  pokes?: readonly string[];                  // what one says when you click it (the third click sends it off)
 }
 
 export interface Visit {
@@ -111,9 +121,11 @@ export const pick = <T,>(from: readonly T[], roll: number): T => from[Math.min(f
 // Who turns up next in a window this wide. lately: the names of the jobs done and the lines said
 // a little while back, so the next one does and says something else (while there's anything else
 // left). only: the job asked for by name.
-export function planVisit(cast: Cast, width: number, rand: () => number = Math.random, lately: ReadonlySet<string> = new Set(), only?: Job): Visit {
+// answer: the moment it came about, which picks the job (if only doesn't) and what's said first.
+export function planVisit(cast: Cast, width: number, rand: () => number = Math.random, lately: ReadonlySet<string> = new Set(), only?: Job, answer?: Answer): Visit {
   const fresh = <T,>(all: readonly T[], name: (one: T) => string) => { const left = all.filter((one) => !lately.has(name(one))); return left.length ? left : all; };
-  const jobs = fresh(cast.jobs, (j) => j.name);
+  const asked = answer ? cast.jobs.filter((j) => answer.jobs.includes(j.name)) : [];
+  const jobs = asked.length ? fresh(asked, (j) => j.name) : fresh(cast.jobs, (j) => j.name);
   let roll = rand() * jobs.reduce((sum, j) => sum + (j.share ?? 1), 0);
   const job = only ?? jobs.find((j) => (roll -= j.share ?? 1) < 0) ?? jobs[jobs.length - 1];
   const side = rand() < 0.5 ? -1 : 1;
@@ -130,7 +142,7 @@ export function planVisit(cast: Cast, width: number, rand: () => number = Math.r
     start: edge - inward * OFF,
     // Work done on the move starts further in and comes back out.
     x: job.travel ? Math.round(to + inward * Math.min(job.travel.span, Math.max(60, width - depth - 60))) : to,
-    hello: say(rand() < 0.6 ? cast.greetings : job.hello),
+    hello: answer ? say(answer.hello) : say(rand() < 0.6 ? cast.greetings : job.hello),
     done: say(job.done),
     a: rand(),
     b: rand(),
