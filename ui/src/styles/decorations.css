@@ -167,3 +167,14 @@ a.icon-btn { text-decoration: none; } /* the Outposts link, beside Views: an ico
 .icon-btn.on { color: var(--accent); background: var(--accent-soft); }
 .icon-btn.egg-paused { color: var(--accent); } /* Barnstorm paused: there's a game to come back to */
 
+/* Winter's snow that settles (components/Snowdrift.tsx): a drift along the bottom of the window and
+   a cap along the top of the top bar, deeper each day of the season. Flat, square pixels, its top
+   edge a colour of its own; it takes no clicks, and sits under every menu and dialog and under
+   the visitors, who stand in it. */
+.snow-drift { position: fixed; left: 0; bottom: 0; display: block; pointer-events: none; z-index: 14; shape-rendering: crispEdges; }
+.snow-cap { position: absolute; left: 0; top: 0; display: block; pointer-events: none; z-index: 2; shape-rendering: crispEdges; }
+:root { --snow-body: #fbfdff; --snow-rim: #c3d9ea; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --snow-body: #d4e2ee; --snow-rim: #f6fbff; } }
+:root[data-theme="dark"] { --snow-body: #d4e2ee; --snow-rim: #f6fbff; }
+.snow-body { fill: var(--snow-body); }
+.snow-rim { fill: var(--snow-rim); }

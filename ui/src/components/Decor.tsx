@@ -25,6 +25,7 @@ import { ELVES } from "../visitors/elves.ts";
 import { SPOOKS } from "../visitors/spooks.ts";
 import { SPRITES } from "../visitors/sprites.ts";
 import { Visitors } from "../visitors/Visitors.tsx";
+import { Snowdrift } from "./Snowdrift.tsx";
 
 export const MAX_PARTICLES = 60;
 const FRAME_MS = 1000 / 30;
@@ -54,6 +55,7 @@ export function Decor({ season }: { season: string | null }) {
     <>
       {s.effect && !less && <Fall effect={s.effect} />}
       {s.lights && <Lights />}
+      {s.id === "winter" && <Snowdrift />}
       {s.visitors && !less && pace > 0 && <Visitors cast={CASTS[s.visitors]} pace={pace} many={many} />}
     </>
   );
