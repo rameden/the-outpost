@@ -34,6 +34,19 @@
 .browser-bar .browser-shot-more { width: 16px; min-width: 16px; padding: 0; }
 .browser-bar .browser-shot-more > .icon { width: 12px; height: 12px; }
 .popover.browser-shot-menu { top: calc(100% + 4px); bottom: auto; left: auto; right: 0; width: 200px; z-index: 30; display: grid; }
+/* The size and colour scheme menu; its button is marked while the tab isn't simply fitted and as Chrome draws it. */
+.browser-look { position: relative; display: inline-flex; align-items: center; }
+.browser-bar .browser-look .hist-icon.on { color: var(--accent); }
+.popover.browser-look-menu { top: calc(100% + 4px); bottom: auto; left: auto; right: 0; width: 210px; z-index: 30; display: grid; }
+.browser-look-head { padding: 6px 10px 2px; font-size: 11px; color: var(--muted); }
+.browser-look-menu .mention-item[aria-checked="true"] > span { font-weight: 600; }
+.browser-look-menu .mention-item[aria-checked="true"] > span::before { content: "✓ "; }
+.browser-look-menu .mention-item[aria-checked="false"] > span::before { content: "✓ "; visibility: hidden; }
+/* What the address bar suggests: dev servers that are up, this project's last page, recent addresses. */
+.popover.browser-suggestions { top: calc(100% + 2px); bottom: auto; left: 86px; right: 8px; z-index: 30; margin: 0; padding: 4px; list-style: none; display: grid; max-height: 320px; overflow-y: auto; }
+.browser-suggestions .mention-item { display: grid; gap: 1px; cursor: pointer; }
+.browser-suggestions .mention-item small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.browser-suggestion-url { font: 12px var(--mono); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .browser-error { margin: 6px 12px 0; }
 .browser-said { margin: 6px 12px 0; padding: 6px 10px; border-radius: 6px; background: var(--surface-2); color: var(--text); font-size: 12px; }
 /* Who has the page, when it isn't simply you: a crew member (Take over), or you, having taken it (Give back). */
@@ -48,6 +61,9 @@
 .browser-view:focus { outline: none; }
 .browser-view:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .browser-frame { display: block; width: 100%; height: 100%; object-fit: contain; object-position: left top; pointer-events: none; }
+/* A tab at a phone's or a tablet's size: in the middle, at its own size or scaled down to fit (input.ts). */
+.browser-view.fixed { display: flex; align-items: center; justify-content: center; }
+.browser-view.fixed .browser-frame { flex: none; min-width: 0; min-height: 0; max-width: 100%; max-height: 100%; object-position: center; }
 .browser-wait { padding: 14px; font-size: 13px; color: var(--muted); }
 
 .browser-empty, .browser-off { display: flex; flex-direction: column; gap: 6px; padding: 18px 16px; font-size: 13px; color: var(--muted); }

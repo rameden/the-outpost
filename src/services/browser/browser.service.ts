@@ -19,7 +19,7 @@
 // screenshotTab saves one with the uploads, for the camera button to attach to a message.
 
 import type { ServerResponse } from "node:http";
-import type { BrowserConsoleLine, BrowserCrew, BrowserDriver, BrowserFrame, BrowserInput, BrowserScreenshot, BrowserState, BrowserTab } from "../../shared/browser.js";
+import { BROWSER_SIZES, type BrowserConsoleLine, type BrowserCrew, type BrowserDriver, type BrowserEmulation, type BrowserFrame, type BrowserInput, type BrowserScreenshot, type BrowserState, type BrowserTab } from "../../shared/browser.js";
 import { refuse } from "../../utils/http.js";
 import { findChrome, launchChrome, stopChrome, type Chrome } from "./chrome.service.js";
 import { toAddress } from "./address.service.js";
@@ -36,7 +36,9 @@ type Tab = BrowserTab & {
   console: BrowserConsoleLine[];
   frame?: BrowserFrame; // the newest one
   casting: boolean;
-  viewport: Viewport;
+  viewport: Viewport; // the size it's drawn at now
+  panel: Viewport; // the size the panel last asked for: the viewport, unless emulation names a fixed size
+  emulation: BrowserEmulation;
   spare?: boolean; // the blank tab Chrome starts with, used for the first tab you open
   refs: Map<string, number>; // the crew's element refs from its last read of the page, to backend node ids
   failed: BrowserFailedRequest[]; // the last requests that failed, newest last
@@ -64,7 +66,7 @@ const chromeFound = () => (found ??= findChrome());
 
 // ---- state ----
 
-const publicTab = (t: Tab): BrowserTab => ({ id: t.id, url: t.url, title: t.title, loading: t.loading, canGoBack: t.canGoBack, canGoForward: t.canGoForward, ...(t.crew ? { crew: { ...t.crew } } : {}) });
+const publicTab = (t: Tab): BrowserTab => ({ id: t.id, url: t.url, title: t.title, loading: t.loading, canGoBack: t.canGoBack, canGoForward: t.canGoForward, ...(t.crew ? { crew: { ...t.crew } } : {}), emulation: { ...t.emulation } });
 
 export function browserState(): BrowserState {
   const f = chromeFound();
@@ -183,7 +185,7 @@ function idleCheck() {
 function adopt(info: { targetId: string; url: string; title: string }, spare = false): Tab {
   const existing = tabs.get(info.targetId);
   if (existing) return existing;
-  const t: Tab = { id: info.targetId, url: info.url, title: info.title, loading: false, canGoBack: false, canGoForward: false, console: [], casting: false, viewport: { ...viewport }, ready: Promise.resolve(),
+  const t: Tab = { id: info.targetId, url: info.url, title: info.title, loading: false, canGoBack: false, canGoForward: false, console: [], casting: false, viewport: { ...viewport }, panel: { ...viewport }, emulation: { size: "fit", scheme: "auto" }, ready: Promise.resolve(),
     refs: new Map(), failed: [], requests: new Map(), ...(spare ? { spare } : {}) };
   tabs.set(t.id, t);
   t.ready = attach(t).catch((e) => { console.error(`browser: couldn't attach to a tab: ${e instanceof Error ? e.message : e}`); });
@@ -409,14 +411,51 @@ export function keyCode(key: string, code: string): number | undefined {
 
 const clamp = (v: unknown, lo: number, hi: number, d: number) => (finite(v) ? Math.min(hi, Math.max(lo, v as number)) : d);
 
+// The panel's drawing area has this size (CSS pixels, at the screen's scale). A tab fitted to the
+// panel takes it; one at a fixed size keeps that, at the new scale.
 export async function resizeTab(id: unknown, width: unknown, height: unknown, scale: unknown): Promise<void> {
   const v: Viewport = { width: Math.round(clamp(width, 200, 4096, 1280)), height: Math.round(clamp(height, 150, 4096, 800)), scale: clamp(scale, 1, 2, 1) };
   const { t, send } = await sessionOf(id);
   viewport = v;
+  t.panel = v;
+  await applyViewport(t, send);
+}
+
+// The size a tab is drawn at: the panel's, or the fixed one its emulation names.
+export function viewportOf(panel: Viewport, size: BrowserEmulation["size"]): Viewport {
+  return size === "fit" ? { ...panel } : { ...BROWSER_SIZES[size], scale: panel.scale };
+}
+
+// (Even at the size it had: the screencast started again sends a frame at once, which is how a
+// panel that has just opened a stream on a quiet page gets its first picture.)
+async function applyViewport(t: Tab, send: (method: string, params?: Record<string, unknown>) => Promise<any>) {
+  const v = viewportOf(t.panel, t.emulation.size);
   t.viewport = v;
   await send("Emulation.setDeviceMetricsOverride", { width: v.width, height: v.height, deviceScaleFactor: v.scale, mobile: false });
   // The screencast is started again at the new size, which also sends a frame of it straight away.
   if (t.casting) { await stopCast(t); await startCast(t); }
+}
+
+const SIZES = ["fit", "phone", "tablet"];
+const SCHEMES = ["auto", "light", "dark"];
+
+// A tab's size (fit to the panel, phone or tablet) and colour scheme (prefers-color-scheme), kept
+// with the tab until it closes. Not on a tab a crew member is using: their clicks go by its layout.
+export async function emulateTab(id: unknown, o: { size?: unknown; scheme?: unknown }): Promise<BrowserTab> {
+  if (o.size !== undefined && !SIZES.includes(o.size as string)) throw refuse(400, 'size is "fit", "phone" or "tablet".');
+  if (o.scheme !== undefined && !SCHEMES.includes(o.scheme as string)) throw refuse(400, 'scheme is "auto", "light" or "dark".');
+  const { t, send } = await sessionOf(id);
+  notWhileDriven(t);
+  if (o.scheme !== undefined && o.scheme !== t.emulation.scheme) {
+    t.emulation.scheme = o.scheme as BrowserEmulation["scheme"];
+    await send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: t.emulation.scheme === "auto" ? "" : t.emulation.scheme }] });
+  }
+  if (o.size !== undefined && o.size !== t.emulation.size) {
+    t.emulation.size = o.size as BrowserEmulation["size"];
+    await applyViewport(t, send);
+  }
+  stateChanged();
+  return publicTab(t);
 }
 
 // ---- screenshots ----

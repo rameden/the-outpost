@@ -48,6 +48,8 @@ export const pageCommand = (name: string): PageCommand | undefined => { const c 
 export const RUN_DONE = "camp:run-done";
 // A crew member opened a page in the outpost's browser (browser_open): the Browser panel shows itself, if it has a place.
 export const CREW_BROWSING = "camp:crew-browsing";
+// View → Browser in the desktop app's menu (desktop/menu.ts, BROWSER_EVENT, fired by its preload): as /browser.
+export const MENU_BROWSER = "outpost:menu-browser";
 
 // Something happened in the camp that a decoration's visitor may drop by about (a Moment,
 // visitors/visit.ts), as its detail. Said by camp.service.ts as

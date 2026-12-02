@@ -2,7 +2,7 @@
 // while drawing itself says so in its own space, leaving the message box (and the rest) working.
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { say } from "../services/bus.service.ts";
+import { MENU_BROWSER, say } from "../services/bus.service.ts";
 import { createFeedStore } from "../feed/store.ts";
 
 // xterm.js needs a real browser to draw; the terminal isn't what's being looked at here.
@@ -179,4 +179,13 @@ test("the bare / opens the page kept last, and the address follows it", async ()
   localStorage.setItem("camp-view", JSON.stringify({ kind: "tickets" }));
   render(<App store={createFeedStore()} />);
   await waitFor(() => expect(location.pathname).toBe("/tickets"));
+});
+
+test("View → Browser in the desktop app's menu shows the browser as /browser does, and hides it again", async () => {
+  render(<App store={createFeedStore()} />);
+  expect(localStorage.getItem("camp-browser-open")).not.toBe("1");
+  act(() => { window.dispatchEvent(new Event(MENU_BROWSER)); }); // what the desktop app's preload fires
+  await waitFor(() => expect(localStorage.getItem("camp-browser-open")).toBe("1"));
+  act(() => { window.dispatchEvent(new Event(MENU_BROWSER)); });
+  await waitFor(() => expect(localStorage.getItem("camp-browser-open")).toBe("0"));
 });

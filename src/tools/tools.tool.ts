@@ -21,6 +21,7 @@ import { childEnv, gitSafeEnv, sandboxAvailable, sandboxKind, sandboxed, type Sa
 import { allowedHosts, ensureProxy, proxyEnv, refusedSince } from "../services/run/netproxy.service.js";
 import { afterWrite, beforeWrite, noteRead, snapshotBeforeShell, snapshotFolderBeforeShell } from "../services/run/checkpoints.service.js";
 import { agentShell, canon as realOf, shellNote, stopTree } from "../utils/platform.js";
+import { noteShell, shellEnded } from "../services/browser/devservers.service.js";
 import { noteSkillUse, skillKeyOf } from "../services/skills/curator.service.js";
 
 // How a real path is shown to agents: relative inside the camp, links/<name>/… inside a linked folder.
@@ -302,6 +303,7 @@ export async function runShell(command: string, signalOrOpts?: AbortSignal | She
     let out = "";
     let ended: string | null = null;
     let stdout = "";
+    noteShell(child.pid, command, cwd); // (a dev server it starts is one the browser can suggest)
     const take = (chunk: Buffer) => { if (out.length < SHELL_MAX_BYTES) out += chunk.toString("utf8"); };
     child.stdout.on("data", take);
     if (o.onExit) child.stdout.on("data", (chunk: Buffer) => { if (stdout.length < SHELL_MAX_BYTES) stdout += chunk.toString("utf8"); });
@@ -320,6 +322,7 @@ export async function runShell(command: string, signalOrOpts?: AbortSignal | She
     };
     child.on("error", (err) => { o.onExit?.({ code: null, stdout, ended: `Couldn't run it: ${err.message}` }); finish(`Couldn't run it: ${err.message}`); });
     child.on("close", (code) => {
+      shellEnded(child.pid);
       o.onExit?.({ code, stdout, ended });
       const body = out.trim();
       if (ended) return finish(`${ended}\n${body}`.trim());

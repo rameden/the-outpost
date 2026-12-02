@@ -32,7 +32,7 @@ import { dirname, join, resolve } from "node:path";
 import { BrowserWindow, Menu, app, dialog, ipcMain, nativeTheme, screen, session, shell, type WebContents } from "electron";
 import { STARTED_BY } from "./checkout.ts";
 import { openLog, type Log } from "./log.ts";
-import { dockTemplate, menuTemplate } from "./menu.ts";
+import { dockTemplate, menuTemplate, PAGE_CHANNEL } from "./menu.ts";
 import { appearanceFor, THEME_CHANNEL, type Appearance } from "./theme.ts";
 import { placeFor, readPlaces, type Place, type Places, type Size } from "./places.ts";
 import { hubTokenIn, quitWarning, stopsIn, type Stop } from "./quitting.ts";
@@ -197,7 +197,13 @@ function openOutpost(port: number, url: string) {
 // the template lists the outposts' windows, so it's built again as they open, close and are named.
 function setMenus() {
   const outposts = [...outpostWins.values()].filter((w) => !w.isDestroyed()).map((w) => ({ name: w.getTitle() || "Outpost", show: () => show(w) }));
-  Menu.setApplicationMenu(Menu.buildFromTemplate(menuTemplate(process.platform, { chart: openChart, outposts, log: showLog })));
+  Menu.setApplicationMenu(Menu.buildFromTemplate(menuTemplate(process.platform, { chart: openChart, outposts, log: showLog, browser: browserInFront })));
+}
+// View → Browser: the outpost window in front shows or hides its Browser section (as /browser
+// does there). With the star chart in front, or no window, there's none to do it in.
+function browserInFront() {
+  const win = BrowserWindow.getFocusedWindow();
+  if (win && !win.isDestroyed() && [...outpostWins.values()].includes(win)) win.webContents.send(PAGE_CHANNEL, "browser");
 }
 function relist() {
   if (process.platform !== "darwin" && app.isReady()) setMenus();

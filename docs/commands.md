@@ -33,7 +33,7 @@ In `npm run cli`, type a request for the Quartermaster, or:
 ⌘K (Ctrl+K) opens the command palette: pages, conversations, settings and commands in one search. With text selected in the message box, ⌘K makes it a link instead; ⌘P (Ctrl+P) is always the palette, and `?` shows the keyboard shortcuts. A message starting with `/` is a command for the page, and the / menu lists them as you type:
 
 - Getting about: `/today`, `/find [name]`, `/settings [section]` (`/settings models` opens that section), `/tickets`, `/ticket`, `/orbit [demo]`, `/trail`, `/constellation`.
-- The panes: `/files`, `/terminal`, `/history` (the workspace), `/notes`, `/note [text]`, `/focus` (close them all; again brings them back), `/layout`.
+- The panes: `/files`, `/terminal`, `/history` (the workspace), `/notes`, `/note [text]`, `/browser` ([the in-app browser](how-it-works.md#the-browser); View → Browser in the desktop app does the same), `/focus` (close them all; again brings them back), `/layout`.
 - The work: `/new`, `/next` (the next decision waiting on you), `/goal [rounds] <goal> | clear | resume`, `/pause [why]` · `/resume`, `/good [note]` · `/bad [note]`, `/memory [name]`, `/week [last]`.
 - `/shortcuts` and `/help` (the palette, on every command).
 

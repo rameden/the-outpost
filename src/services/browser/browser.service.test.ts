@@ -23,6 +23,11 @@ const PAGE = `<!doctype html><title>Start</title>
 const site = http.createServer((req, res) => {
   res.writeHead(200, { "content-type": "text/html" });
   // A page /tall?h= that many CSS pixels long, red at the top.
+  // A page /look whose title says its width and its colour scheme, as they change.
+  if (req.url!.startsWith("/look")) return res.end(`<!doctype html><title>?</title><script>
+const dark = matchMedia("(prefers-color-scheme: dark)");
+const say = () => { document.title = innerWidth + "x" + innerHeight + " " + (dark.matches ? "dark" : "light"); };
+say(); addEventListener("resize", say); dark.addEventListener("change", say);</script>`);
   if (req.url!.startsWith("/tall")) return res.end(`<!doctype html><title>Tall</title><body style="margin:0"><div style="height:${new URL(req.url!, "http://x").searchParams.get("h")}px;background:linear-gradient(red,blue)"></div>`);
   res.end(req.url!.startsWith("/found") ? `<title>Found ${new URL(req.url!, "http://x").searchParams.get("q")}</title>` : PAGE);
 });
@@ -235,4 +240,39 @@ test("a screenshot's name, and a PNG's size from its header", () => {
   header.writeUInt32BE(0x89504e47, 0); header.write("IHDR", 12, "latin1"); header.writeUInt32BE(1600, 16); header.writeUInt32BE(1200, 20);
   assert.deepEqual(b.pngSize(header.toString("base64")), { width: 1600, height: 1200 });
   assert.equal(b.pngSize(Buffer.from("not a png at all, not at all!!").toString("base64")), null);
+});
+
+test("a real Chrome: a tab drawn at a phone's or a tablet's size, and dark, kept per tab", { skip: NO_CHROME, timeout: 60_000 }, async () => {
+  const { s, stop } = watch(null);
+  const tab = await b.openTab(`${at}/look`);
+  await b.resizeTab(tab.id, 1000, 700, 1);
+  const title = () => b.browserState().tabs.find((t) => t.id === tab.id)?.title;
+  await until("the panel's size", () => title() === "1000x700 light");
+  assert.deepEqual(b.browserState().tabs.find((t) => t.id === tab.id)?.emulation, { size: "fit", scheme: "auto" });
+
+  let got = await b.emulateTab(tab.id, { size: "phone" });
+  assert.deepEqual(got.emulation, { size: "phone", scheme: "auto" });
+  await until("a phone's size", () => title() === "375x812 light");
+  await until("a frame at a phone's size", () => s.of("frame").find((f) => f.tab === tab.id && f.width === 375 && f.height === 812));
+  // The panel changing size leaves a phone a phone; at a new scale the frames come at that scale.
+  await b.resizeTab(tab.id, 900, 600, 2);
+  await until("a frame at twice the scale", () => s.of("frame").find((f) => f.tab === tab.id && f.width === 750 && f.scale === 2));
+  assert.equal(title(), "375x812 light");
+
+  got = await b.emulateTab(tab.id, { scheme: "dark", size: "tablet" });
+  assert.deepEqual(got.emulation, { size: "tablet", scheme: "dark" });
+  await until("a dark tablet", () => title() === "768x1024 dark");
+  // Its scheme stays across a reload, and a new tab is fitted and as the system again.
+  await b.historyTab(tab.id, "reload");
+  await until("the reload, still dark", () => title() === "768x1024 dark");
+  const other = await b.openTab(`${at}/look`);
+  await until("the new tab, light", () => /light$/.test(b.browserState().tabs.find((t) => t.id === other.id)?.title ?? ""));
+  assert.deepEqual(b.browserState().tabs.find((t) => t.id === other.id)?.emulation, { size: "fit", scheme: "auto" });
+
+  await b.closeTab(other.id); // (a tab behind another isn't drawn, so it doesn't hear it has changed until it's in front)
+  got = await b.emulateTab(tab.id, { size: "fit", scheme: "auto" });
+  await until("back to the panel's size, light", () => title() === "900x600 light");
+  await assert.rejects(b.emulateTab(tab.id, { size: "watch" }), /size is/);
+  await b.closeTab(tab.id);
+  stop();
 });
