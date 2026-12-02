@@ -1,9 +1,8 @@
 /* ---------- The browser (browser/BrowserPanel.tsx) ----------
-   A tab strip in the panel's header, a bar with back / forward / reload and the address, and the
-   page itself: a picture of the tab, fitted into what's left. */
+   The panel's rail (a Drawer, like Notes), then a strip of its tabs, a bar with back / forward /
+   reload and the address, and the page itself: a picture of the tab, fitted into what's left. */
 .browser { position: relative; display: flex; flex-direction: column; min-width: 0; min-height: 0; height: 100%; background: var(--bg); }
-.browser-head { flex-wrap: wrap; }
-.browser-tabs { flex: 1 1 120px; min-width: 0; display: flex; gap: 2px; overflow-x: auto; }
+.browser-tabs { flex: none; min-width: 0; display: flex; gap: 2px; overflow-x: auto; padding: 4px 8px 0; border-bottom: 1px solid var(--border); background: var(--surface); }
 .browser-tab { display: inline-flex; align-items: center; flex: none; max-width: 200px; border-bottom: 2px solid transparent; }
 .browser-tab.selected { background: var(--surface-2); border-bottom-color: var(--accent); }
 .browser-tab > button[role="tab"] { display: inline-flex; align-items: center; gap: 6px; min-width: 0; border: 0; background: none; padding: 4px 2px 4px 9px; font: 12px var(--sans); color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -12,7 +11,7 @@
 /* A tab still loading: a small ring that turns. */
 .browser-tab-busy { flex: none; width: 9px; height: 9px; border: 2px solid var(--border-strong); border-top-color: var(--accent); border-radius: 50%; animation: browser-spin .8s linear infinite; }
 @keyframes browser-spin { to { transform: rotate(360deg); } }
-.browser-head .hist-icon > .icon, .browser-bar .hist-icon > .icon { width: 15px; height: 15px; }
+.browser-bar .hist-icon > .icon { width: 15px; height: 15px; }
 
 .browser-bar { position: relative; display: flex; align-items: center; gap: 2px; padding: 5px 8px; border-bottom: 1px solid var(--border); background: var(--surface); }
 .browser-bar .hist-icon:hover:not(:disabled) { background: var(--surface-2); color: var(--text); }
