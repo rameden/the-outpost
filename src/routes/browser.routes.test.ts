@@ -21,10 +21,7 @@ const { TOKEN } = await import("../services/outposts/key.service.ts");
 
 const server = http.createServer(listener(browserRoutes));
 await new Promise<void>((ok) => server.listen(port, "127.0.0.1", ok));
-after(async () => {
-  server.close(); server.closeAllConnections();
-  (await import("../tools/tools.tool.ts")).rl.close(); // (asking for the dev servers loads the terminals, and with them the terminal's prompt)
-});
+after(() => { server.close(); server.closeAllConnections(); });
 
 const RELAY = { "x-forwarded-for": "203.0.113.9" }; // what a relay's proxy adds
 async function ask(method: "GET" | "POST", path: string, body?: unknown, away = false): Promise<[number, any]> {

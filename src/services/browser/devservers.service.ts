@@ -24,6 +24,15 @@ export type Proc = { ppid: number; pgid: number; command: string };
 // process group is its own pid: runShell starts each one detached).
 export type Root = { pid: number; from: "terminal" | "crew"; folder: string; terminal?: string; command?: string };
 
+// ---- the terminals ----
+
+// The terminals' shells still running, as term.service.ts lists them: it hands its list over when
+// it loads (the terminals load the bash tool, which notes its commands here, so this module can't
+// load them). No terminal module loaded means no terminals open.
+type Shell = { pid: number; title: string; cwd: string };
+let terminalShells: () => Shell[] = () => [];
+export function listTerminalsWith(list: () => Shell[]): void { terminalShells = list; }
+
 // ---- the crew's commands ----
 
 const SHELLS_KEPT = 500;
@@ -174,15 +183,9 @@ export function linkName(links: { name: string; path: string }[], folder: string
 const FRESH_MS = 2000;
 let last: { at: number; answer: Promise<BrowserDevServer[]> } | null = null;
 
-export function devServers(): Promise<BrowserDevServer[]> {
-  if (process.platform !== "darwin" && process.platform !== "linux") return Promise.resolve([]);
+export async function devServers(): Promise<BrowserDevServer[]> {
+  if (process.platform !== "darwin" && process.platform !== "linux") return [];
   if (last && Date.now() - last.at < FRESH_MS) return last.answer;
-  return fromRoots();
-}
-
-async function fromRoots(): Promise<BrowserDevServer[]> {
-  // (The terminals are loaded only now: the bash tool notes its commands here, and they load it.)
-  const { terminalShells } = await import("../outposts/term.service.js");
   const roots: Root[] = [
     ...terminalShells().map((t): Root => ({ pid: t.pid, from: "terminal", folder: t.cwd, terminal: t.title })),
     ...[...shells].map(([pid, s]): Root => ({ pid, from: "crew", folder: s.folder, command: s.command })),
