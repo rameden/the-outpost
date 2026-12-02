@@ -4,15 +4,17 @@ import type { ReactNode } from "react";
 import { Dialog } from "../components/Dialog.tsx";
 import { cx } from "../utils/format.ts";
 
-// What's on now: a little picture of it, its name and a line about it, and Change.
+// What's on now: a little picture of it, its name and a line about it, and Change. The whole card
+// opens the sheet; Change is still the button a keyboard or screen reader reaches, and its click
+// bubbles up to the card, so it opens once.
 export function LookNow({ art, name, about, change, onChange }: {
   art?: ReactNode; name: string; about?: ReactNode; change: string; onChange: () => void;
 }) {
   return (
-    <div className="look-now">
+    <div className="look-now" onClick={onChange}>
       {art && <span className="look-art" aria-hidden="true">{art}</span>}
       <span className="look-text"><b>{name}</b>{about && <small>{about}</small>}</span>
-      <button type="button" className="btn small" aria-label={change} onClick={onChange}>Change</button>
+      <button type="button" className="btn small" aria-label={change}>Change</button>
     </div>
   );
 }
