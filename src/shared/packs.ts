@@ -4,8 +4,8 @@
 // skills stay filed where they were whichever pack is on.
 // Pure data, no imports: the server, the crew and the page (through /api/state) all read it.
 //
-// Six packs come with the camp, here. You can make more (Settings → Appearance → New pack…): those
-// are kept in camp/packs.json, checked by packFrom below, and joined on after these six by
+// The packs that come with the camp are here. You can make more (Settings → Appearance → New pack…): those
+// are kept in camp/packs.json, checked by packFrom below, and joined on after these by
 // crew.service.ts, which reads and writes the file.
 
 import { OUTPOST } from "../config/outpost.js"; // the packs' places are named for the outpost (read as they're used, so a rename shows at once)
@@ -188,7 +188,7 @@ export const PACKS: Pack[] = [
     palette: "harbor",
     orb: true,
   },
-  // The holiday packs. Each shares its id with a decoration (ui/src/utils/seasons.ts), and choosing one
+  // The holiday packs (and the arcade). Each shares its id with a decoration (ui/src/utils/seasons.ts), and choosing one
   // in Settings puts that decoration on with it.
   {
     id: "winter",
@@ -248,6 +248,68 @@ export const PACKS: Pack[] = [
     },
     get place() { return `the ${OUTPOST.name} New Year's Eve party`; },
     palette: "ochre",
+    orb: true,
+  },
+  {
+    id: "spring",
+    name: "Spring",
+    about: "A garden waking up in spring.",
+    crew: {
+      quartermaster: { name: "Head Gardener", emoji: "🌷", short: ["gardener"] },
+      scout: { name: "Bumblebee", emoji: "🐝", short: ["bee"] },
+      scribe: { name: "Songbird", emoji: "🐦", short: ["bird"] },
+      artificer: { name: "Potter", emoji: "🪴" },
+      warden: { name: "Weeder", emoji: "🌿" },
+      wizard: { name: "Kite Flyer", emoji: "🪁", short: ["kite"] },
+    },
+    words: {
+      crew: "gardeners", quest: "seedling", quests: "seedlings", camp: "garden", expedition: "planting",
+      member: "gardener", log: "garden journal", ready: "The garden is blooming", close: "close the garden gate", closing: "Closing the garden gate", back: "comes back to the garden", depart: "sets off down the path", hq: "the greenhouse",
+    },
+    get place() { return `the ${OUTPOST.name} garden in spring`; },
+    palette: "moss",
+    orb: true,
+  },
+  {
+    id: "autumn",
+    name: "Autumn",
+    about: "A farm at harvest, with the leaves turning.",
+    crew: {
+      quartermaster: { name: "Farmer", emoji: "🌾" },
+      scout: { name: "Squirrel", emoji: "🐿️" },
+      scribe: { name: "Almanac Keeper", emoji: "📖", short: ["almanac"] },
+      artificer: { name: "Cider Maker", emoji: "🍎", short: ["cider"] },
+      warden: { name: "Owl", emoji: "🦉" },
+      wizard: { name: "Leaf Jumper", emoji: "🍂", short: ["jumper"] },
+    },
+    words: {
+      crew: "farmhands", quest: "chore", quests: "chores", camp: "farm", expedition: "harvest",
+      member: "farmhand", log: "almanac", ready: "The barn doors are open", close: "shut the barn", closing: "Shutting the barn", back: "comes back to the barn", depart: "heads into the fields", hq: "the farmhouse",
+    },
+    get place() { return `the ${OUTPOST.name} farm at harvest time`; },
+    palette: "ochre",
+    orb: true,
+  },
+  // Not a holiday, but dressed like one: it has a decoration of its own (with no dates, so only
+  // when you choose it).
+  {
+    id: "arcade",
+    name: "Retro Arcade",
+    about: "A neon arcade after hours, all in pixels.",
+    crew: {
+      quartermaster: { name: "Game Master", emoji: "🕹️" },
+      scout: { name: "Speedrunner", emoji: "🏃", short: ["runner"] },
+      scribe: { name: "Scorekeeper", emoji: "🏆" },
+      artificer: { name: "Cabinet Tech", emoji: "🔧", short: ["tech"] },
+      warden: { name: "Referee", emoji: "🏁", short: ["ref"] },
+      wizard: { name: "Player Two", emoji: "👾", short: ["p2"] },
+    },
+    words: {
+      crew: "players", quest: "level", quests: "levels", camp: "arcade", expedition: "playthrough",
+      member: "player", log: "high score table", ready: "Player one, ready", close: "close the arcade", closing: "Closing the arcade", back: "returns to the arcade", depart: "presses start", hq: "the control panel",
+    },
+    get place() { return `the ${OUTPOST.name} arcade`; },
+    palette: "heather",
     orb: true,
   },
 ];

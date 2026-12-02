@@ -350,5 +350,15 @@ const JOBS: Job[] = [
 function drift2(): string { return "v-drift .5s linear calc(var(--work) * 0.26) infinite both"; }
 
 const ELF: Look = { name: "elf", frames: [[...BODY, "..LL.LL..", ".FF...FF."], [...BODY, "...L.L...", "..FF.FF.."]], paint: ELF_PAINT };
-export const ELVES: Cast = { id: "elves", event: "camp:elf", looks: [ELF], greetings: GREETINGS, jobs: JOBS };
+// When something happens in the camp.
+const ON: Cast["on"] = {
+  start: { jobs: ["sled", "sack", "letter"], hello: ["Off you go! I'll mind the workshop.", "Sleigh's loaded. Go, go, go!", "Got the list? Good luck out there!"] },
+  done: { jobs: ["toy", "sack", "star", "jig"], hello: ["Wrapped that one up for you!", "Another one for the nice list!", "Done and dusted, bow on top."] },
+  failed: { jobs: ["cocoa", "fire"], hello: ["Rough one. Have some cocoa.", "Even Santa misses a chimney.", "Warm your hands, then try again."] },
+  merged: { jobs: ["bell", "jig", "carol"], hello: ["Merged! Ring the bells!", "It's in! Hats off!", "Into the sack it goes!"] },
+};
+// When you click one.
+const POKES = ["Hey, that tickles!", "Careful, I'm on the clock!", "Psst, I've seen the list.", "Jingle jingle!", "Elf business, move along."];
+
+export const ELVES: Cast = { id: "elves", event: "camp:elf", looks: [ELF], greetings: GREETINGS, jobs: JOBS, on: ON, pokes: POKES };
 

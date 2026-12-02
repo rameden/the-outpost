@@ -507,4 +507,14 @@ const JOBS: Job[] = [
   },
 ];
 
-export const SPOOKS: Cast = { id: "spooks", event: "camp:spook", looks: [JACK, GHOST, WITCH, BONES, COUNT], greetings: GREETINGS, jobs: JOBS };
+// When something happens in the camp.
+const ON: Cast["on"] = {
+  start: { jobs: ["bats", "fog", "swoop", "ride"], hello: ["Off into the night with you!", "Go on, haunt something.", "The moon's up. Off you go!"] },
+  done: { jobs: ["treats", "carve", "bop"], hello: ["A treat for a job well done!", "Spooktacular work!", "Frightfully good!"] },
+  failed: { jobs: ["grave", "coffin", "chains"], hello: ["That one's dead. Let's bury it.", "Rest in pieces.", "Boo... hoo."] },
+  merged: { jobs: ["bop", "potion", "lanterns"], hello: ["It's alive! It's merged!", "The spell took!", "Into the cauldron it goes!"] },
+};
+// When you click one.
+const POKES = ["BOO! ...did I get you?", "Hands off the cape!", "Ooooh, ticklish.", "I'm not scared of you.", "Trick or treat?"];
+
+export const SPOOKS: Cast = { id: "spooks", event: "camp:spook", looks: [JACK, GHOST, WITCH, BONES, COUNT], greetings: GREETINGS, jobs: JOBS, on: ON, pokes: POKES };

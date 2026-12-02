@@ -6,7 +6,8 @@
 //
 // The falling is one canvas over the whole window, drawn in flat shapes: circles for snow, a
 // handful of bat silhouettes, paper rectangles and ribbons of confetti, which come down a few at
-// a time like the snow and all at once when an expedition finishes. It runs at about
+// a time like the snow and all at once when an expedition finishes, Spring's petals, Autumn's
+// leaves (which tumble), and the arcade's square pixels, which blink as they drift down. It runs at about
 // thirty frames a second, stops while the tab is hidden, and never starts for anyone who has asked
 // their system for less motion. The lights are a plain SVG strip hung from the top bar's bottom
 // edge; their slow twinkle is CSS (styles/decorations.css), and stands down the same way.
@@ -17,16 +18,19 @@ import { RUN_DONE } from "../services/bus.service.ts";
 import { visitorPace, visitorsAtOnce } from "../stores/prefs.store.ts";
 import { motionOK } from "../utils/motion.ts";
 import { seasonById, type Effect } from "../utils/seasons.ts";
+import { BUNNIES } from "../visitors/bunnies.ts";
+import { CRITTERS } from "../visitors/critters.ts";
 import { DWARVES } from "../visitors/dwarves.ts";
 import { ELVES } from "../visitors/elves.ts";
 import { SPOOKS } from "../visitors/spooks.ts";
+import { SPRITES } from "../visitors/sprites.ts";
 import { Visitors } from "../visitors/Visitors.tsx";
 
 export const MAX_PARTICLES = 60;
 const FRAME_MS = 1000 / 30;
 const REDUCE = "(prefers-reduced-motion: reduce)";
 const ROLES = ["quartermaster", "scout", "scribe", "artificer", "warden", "wizard"] as const;
-const CASTS = { elves: ELVES, spooks: SPOOKS, dwarves: DWARVES };
+const CASTS = { elves: ELVES, spooks: SPOOKS, dwarves: DWARVES, bunnies: BUNNIES, critters: CRITTERS, sprites: SPRITES };
 
 function useLessMotion(): boolean {
   // (Where the page can't tell, it counts as less motion, as everywhere else: see utils/motion.ts.)
@@ -102,7 +106,7 @@ interface Bit {
   phase: number;  // where it is in its sway, flap or tumble
   speed: number;  // how fast that phase turns
   alpha: number;
-  colour: number; // confetti: which of the crew's colours, or (after them) the decoration's gold
+  colour: number; // confetti: which of the crew's colours, or (after them) the decoration's gold; petals, leaves, pixels: which of the decoration's four
   thin?: number;  // confetti: its short side, as a part of the long one (paper, a ribbon, a square)
   once?: boolean; // confetti: thrown when an expedition finished, so it falls away and isn't replaced
 }
@@ -121,6 +125,7 @@ export function startFall(canvas: HTMLCanvasElement, effect: Effect): () => void
   let bits: Bit[] = [];
   let ink = "#888";
   let inks: string[] = [];
+  let tints: string[] = []; // petals, leaves and pixels: the decoration's four colours (--decor-bit-1 … 4)
   let frame = 0, last = 0, stopped = false;
 
   // The colours come from the stylesheet, so they follow light and dark, the palette and the pack:
@@ -133,6 +138,7 @@ export function startFall(canvas: HTMLCanvasElement, effect: Effect): () => void
     inks = ROLES.map((r) => { probe.style.color = `var(--c-${r})`; return getComputedStyle(probe).color || ink; });
     probe.style.color = "var(--decor-ochre, #f1c84b)";
     inks.push(getComputedStyle(probe).color || ink);
+    tints = [1, 2, 3, 4].map((n) => { probe.style.color = `var(--decor-bit-${n}, ${ink})`; return getComputedStyle(probe).color || ink; });
     probe.remove();
   };
   const resize = () => {
@@ -152,8 +158,14 @@ export function startFall(canvas: HTMLCanvasElement, effect: Effect): () => void
   const paper = (i: number) => ({ size: rand(6, 11), phase: rand(0, 6.28), colour: i % 3 === 0 ? ROLES.length : i % ROLES.length, thin: i % 5 === 0 ? 0.22 : i % 7 === 0 ? 0.9 : 0.5 });
   // A piece that drifts down as the snow does, turning as it comes.
   const drift = (i: number, anywhere: boolean): Bit => ({ ...paper(i), x: rand(0, w), y: anywhere ? rand(0, h) : -12, vx: rand(10, 30), vy: rand(24, 62), speed: rand(1, 3), alpha: rand(0.7, 0.95) });
+  // Petals and leaves drift and sway like the snow, bigger and turning; a pixel only drifts down.
+  const petal = (anywhere: boolean): Bit => ({ x: rand(0, w), y: anywhere ? rand(0, h) : -8, vx: rand(14, 34), vy: rand(16, 38), size: rand(3, 5.5), phase: rand(0, 6.28), speed: rand(0.7, 1.6), alpha: rand(0.6, 0.9), colour: Math.floor(rand(0, 4)) });
+  const leaf = (anywhere: boolean): Bit => ({ x: rand(0, w), y: anywhere ? rand(0, h) : -12, vx: rand(28, 60), vy: rand(22, 48), size: rand(6, 10), phase: rand(0, 6.28), speed: rand(0.8, 1.8), alpha: rand(0.7, 0.95), colour: Math.floor(rand(0, 4)) });
+  const pixel = (anywhere: boolean): Bit => ({ x: Math.round(rand(0, w) / 6) * 6, y: anywhere ? rand(0, h) : -8, vx: 0, vy: rand(18, 46), size: [3, 4, 6][Math.floor(rand(0, 3))], phase: rand(0, 6.28), speed: rand(1.5, 4), alpha: rand(0.55, 0.9), colour: Math.floor(rand(0, 4)) });
+  const spawn = { petals: petal, leaves: leaf, pixels: pixel } as const;
   const fill = () => {
-    if (effect === "snow") bits = Array.from({ length: Math.min(MAX_PARTICLES, Math.max(12, Math.round(w / 26))) }, () => flake(true));
+    if (effect === "petals" || effect === "leaves" || effect === "pixels") bits = Array.from({ length: Math.min(effect === "pixels" ? 48 : effect === "petals" ? 40 : 28, Math.max(10, Math.round(w / (effect === "leaves" ? 50 : 36)))) }, () => spawn[effect](true));
+    else if (effect === "snow") bits = Array.from({ length: Math.min(MAX_PARTICLES, Math.max(12, Math.round(w / 26))) }, () => flake(true));
     else if (effect === "bats") bits = Array.from({ length: Math.min(8, Math.max(3, Math.round(w / 280))) }, () => bat(true));
     // (What an expedition's end threw is still on its way down: it stays.)
     else bits = [...Array.from({ length: Math.min(MAX_PARTICLES, Math.max(14, Math.round(w / 30))) }, (_, i) => drift(i, true)), ...bits.filter((b) => b.once)];
@@ -169,7 +181,10 @@ export function startFall(canvas: HTMLCanvasElement, effect: Effect): () => void
     for (let i = bits.length - 1; i >= 0; i--) {
       const b = bits[i];
       b.phase += b.speed * dt;
-      if (effect === "snow") {
+      if (effect === "petals" || effect === "leaves" || effect === "pixels") {
+        b.x += Math.sin(b.phase * 0.7) * b.vx * dt; b.y += b.vy * dt;
+        if (b.y > h + 12) bits[i] = spawn[effect](false);
+      } else if (effect === "snow") {
         b.x += Math.sin(b.phase) * b.vx * dt; b.y += b.vy * dt;
         if (b.y > h + 6) bits[i] = flake(false);
       } else if (effect === "bats") {
@@ -188,7 +203,23 @@ export function startFall(canvas: HTMLCanvasElement, effect: Effect): () => void
     ctx.clearRect(0, 0, w, h);
     for (const b of bits) {
       ctx.globalAlpha = b.alpha;
-      if (effect === "snow") {
+      if (effect === "petals") {
+        // An oval that turns as it falls.
+        ctx.fillStyle = tints[b.colour] ?? ink;
+        ctx.beginPath(); ctx.ellipse(b.x, b.y, b.size, b.size * 0.55, b.phase, 0, Math.PI * 2); ctx.fill();
+      } else if (effect === "leaves") {
+        // A pointed leaf with its middle vein left out, turning, and tumbling over (it narrows and widens).
+        ctx.fillStyle = tints[b.colour] ?? ink;
+        ctx.save(); ctx.translate(b.x, b.y); ctx.rotate(b.phase * 0.8); ctx.scale(1, 0.25 + 0.75 * Math.abs(Math.cos(b.phase * 1.3)));
+        const s = b.size;
+        ctx.beginPath(); ctx.moveTo(-s, 0); ctx.quadraticCurveTo(0, -s * 0.75, s, 0); ctx.quadraticCurveTo(0, s * 0.75, -s, 0); ctx.fill();
+        ctx.restore();
+      } else if (effect === "pixels") {
+        // Whole squares on whole pixels, blinking down to dim now and then.
+        ctx.globalAlpha = Math.sin(b.phase) > -0.5 ? b.alpha : b.alpha * 0.3;
+        ctx.fillStyle = tints[b.colour] ?? ink;
+        ctx.fillRect(Math.round(b.x), Math.round(b.y), b.size, b.size);
+      } else if (effect === "snow") {
         ctx.fillStyle = ink;
         ctx.beginPath(); ctx.arc(b.x, b.y, b.size, 0, Math.PI * 2); ctx.fill();
       } else if (effect === "bats") {

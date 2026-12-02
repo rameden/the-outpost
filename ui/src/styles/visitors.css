@@ -1,7 +1,7 @@
 /* ---------- A decoration's visitors ----------
    Winter's elves, Halloween's spooks and New Year's dwarves (visitors/Visitors.tsx): one at a time,
    along the bottom of the window or somewhere up it (--rise: 0 the bottom, 1 as high as leaves room
-   for the job above), over the page and under every menu and dialog, taking no clicks. A visit is five
+   for the job above), over the page and under every menu and dialog, taking no clicks but on the figure itself. A visit is five
    stages (.s-in, .s-hello, .s-work, .s-done, .s-out); the page gives each one's length as --lasts,
    the job's as --work, and where the figure walks from and to as --from and --to. Everything is
    drawn in whole pixels and mostly moves in steps, as Barnstorm's builders do; the colours are the
@@ -52,6 +52,12 @@
 @media (max-width: 420px) { .visitor-bubble { white-space: normal; width: max-content; max-width: 200px; } } /* a phone: a long line takes two */
 .visitor-bubble.left { left: -20px; } .visitor-bubble.left::after { left: 15px; }
 .visitor-bubble.right { right: -20px; } .visitor-bubble.right::after { right: 15px; }
+/* The figure takes a click (and nothing else here does): it jumps and wobbles, and says something
+   back for a moment. */
+.visitor-body { pointer-events: auto; cursor: pointer; }
+.visitor .visitor-body .visitor-sprite.poked { animation: v-poke .5s ease-out; }
+.visitor-bubble.poked { animation-duration: 1.8s; }
+@keyframes v-poke { 30% { transform: translateY(-12px) rotate(-8deg); } 60% { transform: translateY(-4px) rotate(6deg); } }
 /* What the job puts on the floor, ahead of where the figure stopped; it goes as the figure does. */
 .visitor-props { position: absolute; left: 0; bottom: var(--floor); width: 0; height: 0; }
 .visitor-set.going { animation: v-fade 1s steps(4, jump-none) .4s both; }

@@ -1,4 +1,5 @@
 import { fillWords } from "../utils/words.ts";
+import type { Moment } from "../visitors/visit.ts";
 import { commandsOn, findCommand, parseSlash, type BusyPolicy, type Category, type SurfaceCommand } from "../../../src/shared/commands.ts";
 
 // A few things one part of the page asks of another that sits far from it in the tree: an
@@ -45,3 +46,9 @@ export const pageCommand = (name: string): PageCommand | undefined => { const c 
 // An expedition just finished well (said by camp.service.ts as the event arrives, not for old ones played
 // back). Decorations listen for it: New Year throws a burst of confetti.
 export const RUN_DONE = "camp:run-done";
+
+// Something happened in the camp that a decoration's visitor may drop by about (a Moment,
+// visitors/visit.ts), as its detail. Said by camp.service.ts as
+// events arrive, never for old ones played back.
+export const MOMENT = "camp:moment";
+export const sayMoment = (moment: Moment) => window.dispatchEvent(new CustomEvent(MOMENT, { detail: moment }));

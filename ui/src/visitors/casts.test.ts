@@ -1,12 +1,15 @@
-// The three casts (Winter's elves, Halloween's spooks, New Year's dwarves): enough to do and say that a visit doesn't
+// The casts (Winter's elves, Halloween's spooks, New Year's dwarves, Spring's bunnies, Autumn's critters, the arcade's sprites): enough to do and say that a visit doesn't
 // feel like the last one, drawings with no slips in them, and visits that fit the window.
 import { expect, test } from "vitest";
+import { BUNNIES } from "./bunnies.ts";
+import { CRITTERS } from "./critters.ts";
 import { DWARVES, year } from "./dwarves.ts";
 import { ELVES } from "./elves.ts";
 import { SPOOKS } from "./spooks.ts";
-import { STAGES, lasts, planVisit, type Cast, type Part, type Visit } from "./visit.ts";
+import { SPRITES } from "./sprites.ts";
+import { MOMENTS, STAGES, lasts, planVisit, type Cast, type Part, type Visit } from "./visit.ts";
 
-const CASTS = [ELVES, SPOOKS, DWARVES];
+const CASTS = [ELVES, SPOOKS, DWARVES, BUNNIES, CRITTERS, SPRITES];
 // A run of numbers from 0 to 1 that's the same every time (the multiplier spreads small seeds out).
 const seeded = (seed: number) => { let n = (seed * 2654435761) % 2147483647 || 1; return () => (n = (n * 48271) % 2147483647) / 2147483647; };
 const visits = (cast: Cast, n: number, width = 1280) => Array.from({ length: n }, (_, i) => planVisit(cast, width, seeded(i + 1)));
@@ -140,4 +143,28 @@ test("a visit's stages last as long as the walking, the talking and the job take
 
 test("the year a dwarf sees in is the next one from July on, and this one until then", () => {
   expect([year(new Date(2026, 11, 1)), year(new Date(2026, 11, 31)), year(new Date(2027, 0, 1)), year(new Date(2027, 5, 30)), year(new Date(2027, 6, 1))]).toEqual(["2027", "2027", "2027", "2027", "2028"]);
+});
+
+test("each drops by for all four moments, with jobs it has and lines that fit a bubble, and says something when clicked", () => {
+  for (const cast of CASTS) {
+    expect([cast.id, Object.keys(cast.on ?? {}).sort()]).toEqual([cast.id, [...MOMENTS].sort()]);
+    for (const [moment, answer] of Object.entries(cast.on ?? {})) {
+      expect([cast.id, moment, answer.jobs.filter((name) => !cast.jobs.some((job) => job.name === name))]).toEqual([cast.id, moment, []]);
+      expect(answer.hello.length).toBeGreaterThanOrEqual(3);
+      expect(answer.hello.filter((line) => line.length < 3 || line.length > 38)).toEqual([]);
+    }
+    expect(cast.pokes?.length ?? 0).toBeGreaterThanOrEqual(4);
+    expect((cast.pokes ?? []).filter((line) => line.length < 3 || line.length > 38)).toEqual([]);
+  }
+});
+
+test("a visit about a moment does one of that moment's jobs and opens with one of its lines", () => {
+  for (const cast of CASTS) {
+    const answer = cast.on!.done!;
+    for (let i = 1; i <= 20; i++) {
+      const v = planVisit(cast, 1280, seeded(i), new Set(), undefined, answer);
+      expect(answer.jobs).toContain(v.job.name);
+      expect(answer.hello).toContain(v.hello);
+    }
+  }
 });

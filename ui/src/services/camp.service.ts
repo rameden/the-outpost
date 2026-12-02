@@ -1,6 +1,6 @@
 // The page's connection to the camp: the panels' state (/api/state) and the live event stream.
 
-import { RUN_DONE } from "./bus.service.ts";
+import { RUN_DONE, sayMoment } from "./bus.service.ts";
 import { ASK_NOTIFY_TITLES } from "../feed/asks.ts";
 import type { FeedStore } from "../feed/store.ts";
 import { spaced } from "../utils/format.ts";
@@ -25,7 +25,11 @@ export function handleEvent(store: FeedStore, e: CampEvent, opts: { replaying: b
     const started = before.open[e.id]?.started;
     if (started && Date.now() - started > 60_000 && !opts.replaying) notify(`${outpostName()}: ${w("expedition")} ${e.status === "done" ? "finished" : spaced(e.status)}`, e.text, e.status === "done" ? "done" : "fail");
     if (e.status === "done" && !opts.replaying) window.dispatchEvent(new Event(RUN_DONE));
+    if (!opts.replaying && (e.status === "done" || e.status === "error")) sayMoment(e.status === "done" ? "done" : "failed");
   }
+  // For a decoration's visitors: an expedition set out, or a quest's work was merged back in.
+  if (e.type === "expedition_start" && !opts.replaying && !e.chat) sayMoment("start");
+  if (e.type === "quest_tree" && e.state === "merged" && !opts.replaying) sayMoment("merged");
   // "changed" includes the queue: something started, finished, or was stopped.
   if (e.type === "expedition_end" || e.type === "job" || e.type === "changed") opts.refresh();
   // A thumb, given in this tab or another: the header's count of runs to rate is one fewer.

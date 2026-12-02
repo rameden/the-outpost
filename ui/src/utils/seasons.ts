@@ -10,24 +10,29 @@
 
 import { a as an } from "./words.ts";
 
-export type Effect = "snow" | "bats" | "confetti";
+export type Effect = "snow" | "bats" | "confetti" | "petals" | "leaves" | "pixels";
 export interface Season {
   id: string;
   name: string;
   about: string;
-  from: string; // "MM-DD", the first day it's in season
-  to: string;   // "MM-DD", the last day (it may be in the next year)
+  from?: string; // "MM-DD", the first day it's in season
+  to?: string;   // "MM-DD", the last day (it may be in the next year). With neither, it's never in season: only on when you choose it.
   effect: Effect | null;
   lights: boolean;
-  visitors?: "elves" | "spooks" | "dwarves"; // who drops by to do odd jobs along the bottom of the window (visitors/Visitors.tsx)
+  visitors?: "elves" | "spooks" | "dwarves" | "bunnies" | "critters" | "sprites"; // who drops by to do odd jobs along the bottom of the window (visitors/Visitors.tsx)
 }
 
 export const SEASONS = [
-  { id: "winter", name: "Winter", about: "Snow, a string of lights, a frosty orb, and an elf who drops by now and then to do an odd job.", from: "12-01", to: "01-06", effect: "snow", lights: true, visitors: "elves" },
+  { id: "spring", name: "Spring", about: "Petals on the breeze, a fresh green orb, and a bunny, a duckling or a bee who drops by now and then to tend the garden.", from: "03-20", to: "04-30", effect: "petals", lights: false, visitors: "bunnies" },
+  { id: "autumn", name: "Autumn", about: "Falling leaves, a harvest-orange orb, and a squirrel, a hedgehog or the scarecrow who drops by now and then to do a chore.", from: "09-22", to: "10-23", effect: "leaves", lights: false, visitors: "critters" },
   { id: "halloween", name: "Halloween", about: "A few bats, lights, a pumpkin-and-plum orb, and a pumpkin-head, a ghost or one of their friends who drops by now and then to do an odd job.", from: "10-24", to: "10-31", effect: "bats", lights: true, visitors: "spooks" },
+  { id: "winter", name: "Winter", about: "Snow, a string of lights, a frosty orb, and an elf who drops by now and then to do an odd job.", from: "12-01", to: "01-06", effect: "snow", lights: true, visitors: "elves" },
   { id: "newyear", name: "New Year", get about() { return `Falling confetti, with a burst of it each time ${an("expedition")} finishes, gold lights and a gold orb, and a dwarf in a sparkly jacket who drops by now and then.`; }, from: "12-31", to: "01-01", effect: "confetti", lights: true, visitors: "dwarves" },
+  { id: "arcade", name: "Retro Arcade", about: "Scanlines, drifting pixels, neon lights, a neon orb, and a little pixel sprite who drops by now and then. Not tied to a date.", effect: "pixels", lights: true, visitors: "sprites" },
 ] as const satisfies readonly Season[];
 export type SeasonId = (typeof SEASONS)[number]["id"];
+// The list as plain Seasons (some have no dates).
+export const ALL_SEASONS: readonly Season[] = SEASONS;
 
 export const isSeason = (v: unknown): v is SeasonId => SEASONS.some((s) => s.id === v);
 export const seasonById = (id: unknown): Season | null => SEASONS.find((s) => s.id === id) ?? null;
@@ -38,16 +43,18 @@ const YEAR = 366;
 const dayOf = (month: number, day: number) => BEFORE[month - 1] + day;
 const dayOfText = (mmdd: string) => { const [m, d] = mmdd.split("-").map(Number); return dayOf(m, d); };
 // How many days a window covers, both ends counted, round the year end if it crosses it.
-const span = (s: Season) => ((dayOfText(s.to) - dayOfText(s.from) + YEAR) % YEAR) + 1;
+const span = (s: Season & { from: string; to: string }) => ((dayOfText(s.to) - dayOfText(s.from) + YEAR) % YEAR) + 1;
+const dated = (s: Season): s is Season & { from: string; to: string } => !!s.from && !!s.to;
 
 // The decoration in season on a date (the date as this machine's clock has it), or null. Where
 // two windows overlap, the shorter one wins: New Year's two days sit inside Winter's five weeks.
 export function seasonFor(date: Date): (typeof SEASONS)[number] | null {
   const day = dayOf(date.getMonth() + 1, date.getDate());
-  let best: (typeof SEASONS)[number] | null = null;
+  let best: (typeof SEASONS)[number] | null = null, bestSpan = YEAR + 1;
   for (const s of SEASONS) {
+    if (!dated(s)) continue;
     const since = (day - dayOfText(s.from) + YEAR) % YEAR; // days since it began, round the year end
-    if (since < span(s) && (!best || span(s) < span(best))) best = s;
+    if (since < span(s) && span(s) < bestSpan) { best = s; bestSpan = span(s); }
   }
   return best;
 }
