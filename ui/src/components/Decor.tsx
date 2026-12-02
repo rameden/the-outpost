@@ -32,6 +32,7 @@ import { SPRITES } from "../visitors/sprites.ts";
 import { MIDNIGHT } from "../visitors/midnight.ts";
 import { Midnight } from "../visitors/Midnight.tsx";
 import { Visitors } from "../visitors/Visitors.tsx";
+import { Snowdrift } from "./Snowdrift.tsx";
 import { Pumpkins } from "../visitors/Pumpkins.tsx";
 
 export const MAX_PARTICLES = 60;
@@ -65,6 +66,7 @@ export function Decor({ season, working = [], finished }: { season: string | nul
     <>
       {s.effect && !less && <Fall effect={s.effect} />}
       {s.lights && <Lights working={working} />}
+      {s.id === "winter" && <Snowdrift />}
       {s.id === "halloween" && <Pumpkins finished={finished} />}
       {s.visitors && !less && pace > 0 && <Visitors cast={CASTS[s.visitors]} pace={pace} many={many} />}
       {s.visitors === "dwarves" && pace > 0 && <Midnight still={less} />}
