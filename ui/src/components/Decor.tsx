@@ -18,6 +18,7 @@
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { RUN_DONE } from "../services/bus.service.ts";
+import { Advent } from "./Advent.tsx";
 import { visitorPace, visitorsAtOnce } from "../stores/prefs.store.ts";
 import { motionOK } from "../utils/motion.ts";
 import { cClass, cx } from "../utils/format.ts";
@@ -64,6 +65,7 @@ export function Decor({ season, working = [] }: { season: string | null; working
       {s.lights && <Lights working={working} />}
       {s.visitors && !less && pace > 0 && <Visitors cast={CASTS[s.visitors]} pace={pace} many={many} />}
       {s.visitors === "dwarves" && pace > 0 && <Midnight still={less} />}
+      {s.id === "winter" && <Advent />}
     </>
   );
 }
