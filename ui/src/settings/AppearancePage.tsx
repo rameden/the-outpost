@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { api } from "../services/api.service.ts";
 import { visitorPace, visitorsAtOnce } from "../stores/prefs.store.ts";
 import { PALETTES, choosePack, modeNow, paletteNow, seasonChoice, seasonNow, setMode, setPalette, setSeason, type Mode, type PaletteId, type SeasonChoice } from "../stores/themes.store.ts";
-import { ALL_SEASONS, SEASONS, seasonById, type Effect, type Season } from "../utils/seasons.ts";
+import { ALL_SEASONS, SEASONS, seasonById } from "../utils/seasons.ts";
 import { VISIT_PACES } from "../visitors/visit.ts";
 import { shortDate } from "../utils/format.ts";
 import { w } from "../utils/words.ts";
@@ -10,49 +10,28 @@ import type { CampState } from "../types/camp.ts";
 import { PackDialog, type PackLine } from "../components/PackDialog.tsx";
 import { tryIt } from "../components/StatusLine.tsx";
 import { Row } from "./Row.tsx";
-import { LookCard, LookGroup, LookNow, LookSheet } from "./LookSheet.tsx";
 
 const PACK_CREW = ["quartermaster", "scout", "artificer", "scribe", "warden", "wizard"] as const; // in the order the crew is listed
 
-// A pack's card shows its six by their icons and names.
-const crewArt = (p: PackLine) => <span className="look-crew">{PACK_CREW.map((id) => <span key={id}>{p.crew[id]?.emoji}</span>)}</span>;
-const crewNames = (p: PackLine) => PACK_CREW.map((id) => p.crew[id]?.name).filter(Boolean).join(", ");
-// The packs in three groups: the everyday ones, the ones that go with a decoration, and yours.
-const groupPacks = (packs: PackLine[]) => [
-  { heading: "Everyday", packs: packs.filter((p) => !p.custom && !seasonById(p.id)), mine: false },
-  { heading: "With a decoration", packs: packs.filter((p) => !p.custom && seasonById(p.id)), mine: false },
-  { heading: "Your own", packs: packs.filter((p) => p.custom), mine: true },
-].filter((g) => g.packs.length || g.mine);
-
-// Decorations (seasons.ts): off, whatever the calendar says, or one by name. Each card has the
-// decoration's own falling thing on it, and when it's in season.
-const EFFECT_ART: Record<Effect, string> = { snow: "❄️", bats: "🦇", confetti: "🎉", petals: "🌸", leaves: "🍂", pixels: "👾" };
+// Decorations (seasons.ts): off, whatever the calendar says, or one by name.
 const monthDay = (mmdd: string) => { const [m, d] = mmdd.split("-").map(Number); return shortDate(new Date(2024, m - 1, d)); };
-const decorChoices = (): { id: SeasonChoice; name: string; about: string; when: string; art: string }[] => [
-  { id: "", name: "Off", about: "No decorations.", when: "No decorations", art: "–" },
-  { id: "auto", name: "Follow the calendar", about: `${ALL_SEASONS.flatMap((s): string[] => (s.from && s.to ? [`${s.name} from ${monthDay(s.from)} to ${monthDay(s.to)}`] : [])).join("; ")}. Nothing the rest of the year.`, when: "Each in its season", art: "📅" },
-  ...SEASONS.map((x) => { const s: Season = x; return { id: x.id, name: s.name, about: s.about, when: s.from && s.to ? `${monthDay(s.from)} to ${monthDay(s.to)}` : "Any time", art: s.effect ? EFFECT_ART[s.effect] : "✨" }; }), // about is read now: some of it names the pack's words
+const decorChoices = (): { id: SeasonChoice; name: string; about: string }[] => [
+  { id: "", name: "Off", about: "No decorations." },
+  { id: "auto", name: "Follow the calendar", about: `${ALL_SEASONS.flatMap((s): string[] => (s.from && s.to ? [`${s.name} from ${monthDay(s.from)} to ${monthDay(s.to)}`] : [])).join("; ")}. Nothing the rest of the year.` },
+  ...SEASONS.map((s) => ({ id: s.id, name: s.name, about: s.about })), // about is read now: some of it names the pack's words
 ];
 // Appearance: light or dark, the theme pack, colours and decorations.
 export function Appearance({ S, refresh }: { S: CampState; refresh: () => void }) {
   const [theme, setTheme] = useState<Mode>(modeNow);
   const [palette, setPaletteShown] = useState<PaletteId>(paletteNow);
   const [season, setSeasonShown] = useState<SeasonChoice>(seasonChoice);
+  const inSeason = seasonById(seasonNow())?.name;
   const pace = visitorPace.use(), many = visitorsAtOnce.use();
   const paceName = VISIT_PACES[pace]?.name ?? "Never";
-  const decors = decorChoices();
-  const decorNow = decors.find((d) => d.id === season) ?? decors[0];
-  const inSeason = seasonById(seasonNow())?.name;
-  const decorAbout = season === "auto" ? (inSeason ? `Today that's ${inSeason}.` : "Nothing is in season today.") : season ? seasonById(season)?.about : "No decorations.";
-  const paletteLine = PALETTES.find((p) => p.id === palette);
-  // Which sheet of choices is open, if any.
-  const [sheet, setSheet] = useState<"pack" | "colours" | "decor" | null>(null);
-  const closeSheet = useCallback(() => setSheet(null), []);
+  const decorNow = season === "auto" ? (inSeason ? `Today that's ${inSeason}.` : "Nothing is in season today.") : season ? seasonById(season)?.about ?? "" : "";
   // The camp keeps the pack (the crew is renamed in what they read and write too); the page wears
   // it at once, colours and all: colours you chose before give way to the pack's.
   const packs = S.packs ?? [];
-  const packNow = packs.find((p) => p.id === S.pack) ?? packs[0];
-  const packGroups = groupPacks(packs);
   const setPack = (id: string) => tryIt(async () => {
     await api("/api/pack", { id });
     choosePack(id, packs);
@@ -72,61 +51,44 @@ export function Appearance({ S, refresh }: { S: CampState; refresh: () => void }
         </select>
       </Row>
       <Row label="Theme pack" wide help={<>Renames the {w("camp")}'s own six, for you <b>and for the {w("crew")} too</b>: from the next run on they call themselves and each other by the pack's names in what they write. It also changes a few of the page's words and the orb's colours, and puts its colours on (choose others below whenever you like). Winter, Halloween and New Year put their decoration on as well. Old names still work after @, and history keeps the names it was written with. You can make a pack of your own: it's kept in <code>camp/packs.json</code>, and it leaves the orb's colours as they are.</>}>
-        <LookNow art={packNow && crewArt(packNow)} name={packNow?.name ?? "Guild"} about={packNow && crewNames(packNow)} change="Change theme pack" onChange={() => setSheet("pack")} />
+        <div className="looks" role="group" aria-label="Theme pack">
+          {packs.map((p) => {
+            const button = (
+              <button key={p.id} type="button" className="look pack" aria-pressed={S.pack === p.id} title={`${p.about} ${PACK_CREW.map((id) => p.crew[id]?.name).filter(Boolean).join(", ")}.`}
+                onClick={() => { if (p.id !== S.pack) void setPack(p.id); }}><span aria-hidden="true">{p.crew.quartermaster?.emoji}</span>{p.name}</button>
+            );
+            return p.custom ? (
+              <span key={p.id} className="look-pair">{button}
+                <button type="button" className="icon-btn look-edit" aria-label={`Edit the ${p.name} pack`} title={`Edit the ${p.name} pack`} onClick={() => setPackDialog({ pack: p })}>✎</button>
+              </span>
+            ) : button;
+          })}
+          <button type="button" className="look pack-new" onClick={() => setPackDialog({ pack: null })}>New pack…</button>
+        </div>
         {(S.packsLeftOut ?? []).map((p) => (
           <p key={p.id} className="field-hint pack-left-out" role="note">The pack "{p.id}" in <code>camp/packs.json</code> was left out. {p.why}</p>
         ))}
       </Row>
-      {sheet === "pack" && (
-        <LookSheet title="Theme pack" onClose={closeSheet}>
-          {packGroups.map((g) => (
-            <LookGroup key={g.heading} label={g.heading} heading={g.heading}>
-              {g.packs.map((p) => {
-                const card = (
-                  <LookCard key={p.id} className="pack" art={crewArt(p)} name={p.name} about={crewNames(p)} on={S.pack === p.id}
-                    title={p.about} onPick={() => { if (p.id !== S.pack) void setPack(p.id); }} />
-                );
-                return p.custom ? (
-                  <span key={p.id} className="look-pair">{card}
-                    <button type="button" className="icon-btn look-edit" aria-label={`Edit the ${p.name} pack`} title={`Edit the ${p.name} pack`} onClick={() => { closeSheet(); setPackDialog({ pack: p }); }}>✎</button>
-                  </span>
-                ) : card;
-              })}
-              {g.mine && <button type="button" className="look-card pack-new" onClick={() => { closeSheet(); setPackDialog({ pack: null }); }}>New pack…</button>}
-            </LookGroup>
-          ))}
-        </LookSheet>
-      )}
       {packDialog && (
         <PackDialog pack={packDialog.pack} packs={packs} on={packDialog.pack?.id === S.pack}
           onClose={closePack} onSaved={() => { closePack(); refresh(); }} />
       )}
-      <Row label="Colours" help="Each has a light and a dark side, and the tour wears it too." wide>
-        <LookNow art={<i className={`look-swatch p-${palette}`} />} name={paletteLine?.name ?? ""} about={paletteLine?.about} change="Change colours" onChange={() => setSheet("colours")} />
+      <Row label="Colours" help={`${PALETTES.find((p) => p.id === palette)?.about ?? ""} Each has a light and a dark side, and the tour wears it too.`} wide>
+        <div className="looks" role="group" aria-label="Colours">
+          {PALETTES.map((p) => (
+            <button key={p.id} type="button" className={`look p-${p.id}`} aria-pressed={palette === p.id}
+              onClick={() => { setPaletteShown(p.id); setPalette(p.id); }}><i aria-hidden="true" />{p.name}</button>
+          ))}
+        </div>
       </Row>
-      {sheet === "colours" && (
-        <LookSheet title="Colours" onClose={closeSheet}>
-          <LookGroup label="Colours">
-            {PALETTES.map((p) => (
-              <LookCard key={p.id} className="colours" art={<i className={`look-swatch p-${p.id}`} />} name={p.name} about={p.about} on={palette === p.id}
-                onPick={() => { setPaletteShown(p.id); setPalette(p.id); }} />
-            ))}
-          </LookGroup>
-        </LookSheet>
-      )}
-      <Row label="Decorations" wide help={<>Only for looks: snow, bats or confetti, a string of lights, a tint on the orb, and a little visitor who drops by now and then to do an odd job, on top of any theme pack and colours. Nothing the {w("crew")} reads or writes changes, and the choice is kept in this browser. To rename the {w("crew")} to match, choose the theme pack of the same name. If your system asks for less motion, nothing moves.</>}>
-        <LookNow art={decorNow.art} name={decorNow.name} about={decorAbout} change="Change decorations" onChange={() => setSheet("decor")} />
+      <Row label="Decorations" wide help={<>Only for looks: snow, bats or confetti, a string of lights, a tint on the orb, and a little visitor who drops by now and then to do an odd job, on top of any theme pack and colours. Nothing the {w("crew")} reads or writes changes, and the choice is kept in this browser. To rename the {w("crew")} to match, choose the theme pack of the same name. {decorNow} If your system asks for less motion, nothing moves.</>}>
+        <div className="looks" role="group" aria-label="Decorations">
+          {decorChoices().map((d) => (
+            <button key={d.id || "off"} type="button" className="look decor" aria-pressed={season === d.id} title={d.about}
+              onClick={() => { setSeasonShown(d.id); setSeason(d.id); }}>{d.name}</button>
+          ))}
+        </div>
       </Row>
-      {sheet === "decor" && (
-        <LookSheet title="Decorations" onClose={closeSheet}>
-          <LookGroup label="Decorations">
-            {decors.map((d) => (
-              <LookCard key={d.id || "off"} className="decor" art={d.art} name={d.name} about={d.when} title={d.about} on={season === d.id}
-                onPick={() => { setSeasonShown(d.id); setSeason(d.id); }} />
-            ))}
-          </LookGroup>
-        </LookSheet>
-      )}
       {season && <Row label="Visitors" wide help="How often a decoration's little visitor drops by to do an odd job, and how many can be about at once. Never keeps them away, and leaves the rest of the decoration as it is. Kept in this browser.">
         <div className="visitor-sliders">
           <label>
