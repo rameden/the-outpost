@@ -40,6 +40,7 @@ import { startFeedTrim, startJobTick, startPullRefresh, startUnasked, startUploa
 import { startTriggerPolls } from "./services/jobs/trigger-work.service.js";
 import { learnYourName } from "./services/reports/home.service.js";
 import { ROUTES } from "./routes/table.js";
+import { endBrowser, stopBrowser } from "./services/browser/browser.service.js";
 import { listener } from "./routes/router.js";
 import { ACCESS, HERE, PORT, fromElsewhere, linkAt } from "./services/outposts/here.service.js";
 import { TOKEN } from "./services/outposts/key.service.js";
@@ -113,6 +114,7 @@ process.on("unhandledRejection", (err) => { console.error(`💥 Unhandled reject
 process.on("exit", () => {
   for (const w of runningWork().values()) { try { w.controller?.abort(); } catch { /* already stopped */ } }
   void closeConnectors();
+  stopBrowser();
 });
 let closing = false;
 function shutDown(signal: string) {
@@ -122,6 +124,7 @@ function shutDown(signal: string) {
   if (stopped.length || waiting) console.log(`\n${sign()}  ${word("closing")} (${signal}): stopped ${stopped.length} running, ${waiting} waiting. ${waiting ? "What's waiting goes back in the queue when you start again. " : ""}Reply "resume" in a conversation to pick its work back up.`);
   stopSlackGateway();
   endStreams();
+  endBrowser();
   server.close();
   // A moment for stopped commands to end and the connectors to close, then out (the exit hooks do the rest).
   void closeConnectors().catch(() => {}).finally(() => setTimeout(() => process.exit(0), 300));

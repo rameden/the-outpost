@@ -1,0 +1,133 @@
+// The in-app browser against a real headless Chrome, on a little page served by this test: tabs,
+// frames, the console, clicks and keys, history, and the screencast stopping when nobody watches.
+// Skipped where no Chrome is installed.
+import { after, test } from "node:test";
+import assert from "node:assert/strict";
+import http from "node:http";
+import { EventEmitter } from "node:events";
+import { existsSync } from "node:fs";
+import { join } from "node:path";
+import { enterSandbox } from "../../../tests/helpers/sandbox.ts";
+
+const camp = enterSandbox("browser");
+const { findChrome } = await import("./chrome.service.ts");
+const NO_CHROME = "path" in findChrome() ? false : "no Chrome on this machine";
+const b = await import("./browser.service.ts");
+
+const PAGE = `<!doctype html><title>Start</title>
+<body style="margin:0">
+<button id="b" style="position:absolute;left:0;top:0;width:200px;height:100px" onclick="document.title='Clicked'; console.warn('clicked', 2)">Go</button>
+<form action="/found" style="position:absolute;top:150px"><input id="q" name="q" autofocus style="width:300px;height:40px"></form>
+<script>console.log('hello from', location.pathname)</script>`;
+const site = http.createServer((req, res) => {
+  res.writeHead(200, { "content-type": "text/html" });
+  res.end(req.url!.startsWith("/found") ? `<title>Found ${new URL(req.url!, "http://x").searchParams.get("q")}</title>` : PAGE);
+});
+await new Promise<void>((ok) => site.listen(0, "127.0.0.1", ok));
+const at = `127.0.0.1:${(site.address() as { port: number }).port}`;
+after(() => { b.endBrowser(); site.close(); site.closeAllConnections(); });
+
+// A stand-in for a page's stream: what it was sent, by event.
+class Stream extends EventEmitter {
+  events: { event: string; data: any }[] = [];
+  head = 0;
+  writeHead(status: number) { this.head = status; return this; }
+  write(chunk: string) {
+    const m = chunk.match(/^event: (\w+)\ndata: (.*)\n\n$/s);
+    if (m) this.events.push({ event: m[1], data: JSON.parse(m[2]) });
+    return true;
+  }
+  end() { this.emit("close"); }
+  of(event: string) { return this.events.filter((e) => e.event === event).map((e) => e.data); }
+}
+function watch(tab: string | null) {
+  const s = new Stream();
+  let closed = () => {};
+  b.streamBrowser(s as any, tab, (fn) => { closed = fn; });
+  return { s, stop: () => closed() };
+}
+async function until<T>(what: string, check: () => T | undefined | false, ms = 10_000): Promise<T> {
+  const end = Date.now() + ms;
+  for (;;) {
+    const v = check();
+    if (v) return v;
+    if (Date.now() > end) throw new Error(`waited for ${what}`);
+    await new Promise((r) => setTimeout(r, 50));
+  }
+}
+
+test("a real Chrome: open a tab, watch it, click, type, go back, close", { skip: NO_CHROME, timeout: 60_000 }, async () => {
+  assert.equal(b.browserState().running, false, "looking never starts Chrome");
+  const { s, stop } = watch(null); // follows the front tab, whatever it turns out to be
+  assert.equal(s.head, 200);
+  assert.equal(s.of("state")[0].running, false);
+
+  const tab = await b.openTab(`${at}/`);
+  assert.match(tab.url, /^http:\/\/127\.0\.0\.1:\d+\/$/);
+  assert.ok(existsSync(join(camp, "camp", "browser", "profile")), "Chrome keeps its own profile in the camp");
+  let state = b.browserState();
+  assert.equal(state.running, true);
+  assert.deepEqual(state.tabs.map((t) => t.id), [tab.id], "the blank tab Chrome starts with became this one");
+  assert.equal(state.front, tab.id);
+
+  await b.resizeTab(tab.id, 800, 600, 2);
+  const frame = await until("a frame at the new size", () => s.of("frame").find((f) => f.width === 1600));
+  assert.equal(frame.tab, tab.id);
+  assert.equal(frame.height, 1200);
+  assert.equal(frame.scale, 2);
+  assert.ok(Buffer.from(frame.data, "base64").subarray(0, 2).equals(Buffer.from([0xff, 0xd8])), "a JPEG");
+  assert.equal(b.casting(tab.id), true);
+
+  await until("the page's title", () => s.of("state").some((st) => st.tabs[0]?.title === "Start"));
+  await until("the console line", () => s.of("console").some((l) => l.text === "hello from /" && l.level === "log"));
+
+  await b.inputTab(tab.id, { kind: "mouse", type: "down", x: 50, y: 50, button: "left", modifiers: 0 });
+  await b.inputTab(tab.id, { kind: "mouse", type: "up", x: 50, y: 50, button: "left", modifiers: 0 });
+  await until("the click to change the title", () => b.browserState().tabs[0].title === "Clicked");
+  await until("the click's console line", () => s.of("console").some((l) => l.text === "clicked 2" && l.level === "warn"));
+
+  await b.inputTab(tab.id, { kind: "mouse", type: "down", x: 20, y: 170, button: "left", modifiers: 0 });
+  await b.inputTab(tab.id, { kind: "mouse", type: "up", x: 20, y: 170, button: "left", modifiers: 0 });
+  await b.inputTab(tab.id, { kind: "key", type: "down", key: "h", code: "KeyH", modifiers: 0 });
+  await b.inputTab(tab.id, { kind: "key", type: "up", key: "h", code: "KeyH", modifiers: 0 });
+  await b.inputTab(tab.id, { kind: "text", text: "ey" });
+  await b.inputTab(tab.id, { kind: "key", type: "down", key: "Enter", code: "Enter", modifiers: 0 });
+  await b.inputTab(tab.id, { kind: "key", type: "up", key: "Enter", code: "Enter", modifiers: 0 });
+  state = await until("the form to be sent", () => { const st = b.browserState(); return st.tabs[0].title === "Found hey" && st.tabs[0].canGoBack && st; });
+  assert.match(state.tabs[0].url, /\/found\?q=hey$/);
+  assert.equal(state.tabs[0].loading, false);
+
+  await b.historyTab(tab.id, "back");
+  await until("going back", () => { const t = b.browserState().tabs[0]; return t.url.endsWith(":" + at.split(":")[1] + "/") && t.canGoForward && !t.canGoBack; }); // (not back to the blank page it opened on)
+  // (Back comes from Chrome's back/forward cache, title and all; a reload starts the page afresh.)
+  await b.historyTab(tab.id, "reload");
+  await until("the reload", () => b.browserState().tabs[0].title === "Start");
+
+  await assert.rejects(b.navigateTab(tab.id, "file:///etc/passwd"), /Not an address/);
+  await assert.rejects(b.inputTab(tab.id, { kind: "mouse", type: "down", x: "1" }), /isn't input/);
+  await assert.rejects(b.frontTab("gone"), /That tab has closed/);
+
+  // A second tab comes to the front; the stream that follows the front follows it.
+  const second = await b.openTab();
+  assert.equal(second.url, "about:blank");
+  assert.equal(b.browserState().front, second.id);
+  await until("the first tab's screencast to stop", () => !b.casting(tab.id));
+  assert.equal(b.casting(second.id), true);
+
+  // A stream of its own on the first tab; when it goes, so does that tab's screencast.
+  const own = watch(tab.id);
+  assert.ok(own.s.of("frame").length >= 1, "the latest frame comes at once");
+  assert.ok(own.s.of("console").length >= 2, "and the console so far");
+  await until("the first tab's screencast to start again", () => b.casting(tab.id));
+  own.stop();
+  await until("it to stop again", () => !b.casting(tab.id));
+
+  const after = await b.closeTab(second.id);
+  assert.deepEqual(after.tabs.map((t) => t.id), [tab.id]);
+  assert.equal(after.front, tab.id);
+  stop();
+  assert.equal(b.browserWatchers(), 0);
+  b.stopBrowser();
+  assert.equal(b.browserState().running, false);
+  assert.deepEqual(b.browserState().tabs, []);
+});
