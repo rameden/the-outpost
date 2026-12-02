@@ -1,0 +1,228 @@
+// The Browser panel against a stand-in server (the /api/browser routes, src/shared/browser.ts):
+// the address bar goes places and shows what the server says no to, tabs switch and close, the
+// stream is for the front tab, a click lands at the right place on the page, and a computer
+// with no Chrome is told how to point at one.
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import type { BrowserState, BrowserTab } from "../../../src/shared/browser.ts";
+import { BrowserPanel, tabLabel } from "./BrowserPanel.tsx";
+import { keyInput, toViewport } from "./input.ts";
+
+const tab = (id: string, over: Partial<BrowserTab> = {}): BrowserTab => ({ id, url: `http://localhost:5173/${id}`, title: `Page ${id}`, loading: false, canGoBack: false, canGoForward: false, ...over });
+let state: BrowserState;
+let answers: Record<string, { status: number; body: unknown }>; // a path answered other than by the defaults below
+const posts: { path: string; body: any }[] = [];
+const streams: { url: string; listeners: Record<string, (m: { data: string }) => void>; closed: boolean }[] = [];
+const send = (name: string, data: unknown, at = streams.at(-1)!) => act(() => at.listeners[name]({ data: JSON.stringify(data) }));
+
+beforeEach(() => {
+  state = { available: true, running: true, tabs: [], driver: { kind: "you" } };
+  answers = {}; posts.length = 0; streams.length = 0;
+  vi.stubGlobal("EventSource", class {
+    me: (typeof streams)[number];
+    constructor(url: string) { this.me = { url, listeners: {}, closed: false }; streams.push(this.me); }
+    addEventListener(name: string, fn: (m: { data: string }) => void) { this.me.listeners[name] = fn; }
+    close() { this.me.closed = true; }
+  });
+  vi.stubGlobal("fetch", vi.fn(async (path: string, init?: RequestInit) => {
+    const body = init?.body ? JSON.parse(String(init.body)) : undefined;
+    if (init?.method === "POST") posts.push({ path, body });
+    const json = (b: unknown, status = 200) => new Response(JSON.stringify(b), { status });
+    if (answers[path]) return json(answers[path].body, answers[path].status);
+    if (path === "/api/browser") return json(state);
+    if (path === "/api/browser/open") {
+      const t = tab(`t${state.tabs.length + 1}`, { url: body.url ? `http://${body.url}/` : "about:blank", title: "" });
+      state = { ...state, tabs: [...state.tabs, t], front: t.id };
+      return json({ tab: t.id });
+    }
+    if (path === "/api/browser/front") { state = { ...state, front: body.tab }; return json(state); }
+    if (path === "/api/browser/close") {
+      const tabs = state.tabs.filter((t) => t.id !== body.tab);
+      state = { ...state, tabs, front: state.front === body.tab ? tabs.at(-1)?.id : state.front };
+      return json(state);
+    }
+    if (path === "/api/browser/navigate" || path === "/api/browser/history") return json({ tab: body.tab });
+    return json({ ok: true });
+  }));
+});
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
+
+const tabs = () => screen.queryAllByRole("tab").map((t) => `${t.textContent}${t.getAttribute("aria-selected") === "true" ? " *" : ""}`);
+const address = () => screen.getByRole("textbox", { name: "Address" }) as HTMLInputElement;
+const typeAndGo = (text: string) => {
+  fireEvent.change(address(), { target: { value: text } });
+  fireEvent.submit(address().closest("form")!);
+};
+
+test("a fresh panel has no tabs and the address bar ready; the first Enter opens a tab there", async () => {
+  render(<BrowserPanel onHide={() => {}} />);
+  await screen.findByText("No page open");
+  expect(tabs()).toEqual([]);
+  // No tab to watch yet: the stream follows whichever comes to the front.
+  await vi.waitFor(() => expect(streams.length).toBe(1));
+  expect(streams[0].url.startsWith("/api/browser/stream?t=") || streams[0].url === "/api/browser/stream").toBe(true);
+  typeAndGo("localhost:5173");
+  await vi.waitFor(() => expect(tabs()).toEqual(["localhost:5173 *"]));
+  expect(posts[0]).toEqual({ path: "/api/browser/open", body: { url: "localhost:5173" } });
+  expect(address().value).toBe("http://localhost:5173/");
+  await vi.waitFor(() => expect(streams.at(-1)?.url).toContain("/api/browser/stream?tab=t1"));
+  expect(streams[0].closed).toBe(true);
+});
+
+test("a panel with no tabs shows a tab opened somewhere else as it comes to the front", async () => {
+  render(<BrowserPanel onHide={() => {}} />);
+  await screen.findByText("No page open");
+  await vi.waitFor(() => expect(streams.length).toBe(1));
+  send("state", { ...state, tabs: [tab("z")], front: "z" });
+  await vi.waitFor(() => expect(tabs()).toEqual(["Page z *"]));
+  await vi.waitFor(() => expect(streams.at(-1)?.url).toContain("tab=z"));
+  expect(streams[0].closed).toBe(true);
+});
+
+test("Enter in the address bar sends what was typed, as it was typed, and shows the server's no beside it", async () => {
+  state = { ...state, tabs: [tab("a")], front: "a" };
+  render(<BrowserPanel onHide={() => {}} />);
+  await vi.waitFor(() => expect(address().value).toBe("http://localhost:5173/a"));
+  typeAndGo("  example.com/docs ");
+  await vi.waitFor(() => expect(posts.at(-1)).toEqual({ path: "/api/browser/navigate", body: { tab: "a", url: "example.com/docs" } }));
+  expect(screen.queryByRole("alert")).toBeNull();
+
+  answers["/api/browser/navigate"] = { status: 400, body: { error: "Not an address" } };
+  typeAndGo("what is this");
+  expect((await screen.findByRole("alert")).textContent).toBe("Not an address");
+  expect(address().value).toBe("what is this"); // what you typed stays, to fix
+  expect(address().getAttribute("aria-invalid")).toBe("true");
+  fireEvent.keyDown(address(), { key: "Escape" });
+  expect(address().value).toBe("http://localhost:5173/a");
+  expect(screen.queryByRole("alert")).toBeNull();
+});
+
+test("tabs show their titles, switch the stream with the front tab, and close", async () => {
+  state = { ...state, tabs: [tab("a"), tab("b", { title: "", url: "http://localhost:3000/x" }), tab("c", { title: "", url: "about:blank" })], front: "a" };
+  render(<BrowserPanel onHide={() => {}} />);
+  await vi.waitFor(() => expect(tabs()).toEqual(["Page a *", "localhost:3000", "New tab"]));
+  await vi.waitFor(() => expect(streams.at(-1)?.url).toContain("tab=a"));
+
+  fireEvent.click(screen.getByRole("tab", { name: "localhost:3000" }));
+  await vi.waitFor(() => expect(tabs()).toEqual(["Page a", "localhost:3000 *", "New tab"]));
+  expect(posts.at(-1)).toEqual({ path: "/api/browser/front", body: { tab: "b" } });
+  await vi.waitFor(() => expect(streams.at(-1)?.url).toContain("tab=b"));
+  expect(streams[0].closed).toBe(true); // the old tab's stream stops
+  expect(address().value).toBe("http://localhost:3000/x");
+
+  fireEvent.click(screen.getByRole("button", { name: "Close localhost:3000" }));
+  await vi.waitFor(() => expect(tabs()).toEqual(["Page a", "New tab *"]));
+  expect(posts.at(-1)).toEqual({ path: "/api/browser/close", body: { tab: "b" } });
+  expect(address().value).toBe(""); // a blank tab's address bar is empty
+
+  // The server's own word on the tabs (another window opened one) comes on the stream.
+  send("state", { ...state, tabs: [...state.tabs, tab("d")], front: "c" });
+  expect(tabs()).toEqual(["Page a", "New tab *", "Page d"]);
+});
+
+test("back, forward and reload follow what the tab can do; a loading tab says so; the page opens in your own browser", async () => {
+  state = { ...state, tabs: [tab("a", { canGoBack: true, loading: true })], front: "a" };
+  render(<BrowserPanel onHide={() => {}} />);
+  const back = await screen.findByRole("button", { name: "Back" });
+  await vi.waitFor(() => expect(back).not.toHaveProperty("disabled", true));
+  expect(screen.getByRole("button", { name: "Forward" })).toHaveProperty("disabled", true);
+  expect(screen.getByRole("progressbar", { name: "Loading" })).toBeTruthy();
+  fireEvent.click(back);
+  await vi.waitFor(() => expect(posts.at(-1)).toEqual({ path: "/api/browser/history", body: { tab: "a", go: "back" } }));
+  fireEvent.click(screen.getByRole("button", { name: "Reload" }));
+  await vi.waitFor(() => expect(posts.at(-1)).toEqual({ path: "/api/browser/history", body: { tab: "a", go: "reload" } }));
+  const own = screen.getByRole("link", { name: "Open in your own browser" });
+  expect(own.getAttribute("href")).toBe("http://localhost:5173/a");
+  expect(own.getAttribute("target")).toBe("_blank");
+});
+
+test("with no Chrome, it says why and how to point the outpost at one", async () => {
+  state = { ...state, available: false, running: false, reason: "No Chrome was found in the usual places." };
+  render(<BrowserPanel onHide={() => {}} />);
+  const off = await screen.findByText("The browser can't start here");
+  expect(off.parentElement!.textContent).toContain("No Chrome was found in the usual places.");
+  expect(off.parentElement!.textContent).toContain("OUTPOST_CHROME");
+  expect(screen.queryByRole("textbox", { name: "Address" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "New tab" })).toBeNull();
+  expect(streams).toEqual([]);
+});
+
+test("opening a tab when Chrome can't start shows the server's reason", async () => {
+  answers["/api/browser/open"] = { status: 503, body: { error: "Chrome isn't available here." } };
+  render(<BrowserPanel onHide={() => {}} />);
+  await screen.findByText("No page open");
+  typeAndGo("localhost:5173");
+  expect((await screen.findByRole("alert")).textContent).toBe("Chrome isn't available here.");
+});
+
+test("the stream's address carries the tab and the key, and hiding the panel closes it", async () => {
+  localStorage.setItem("camp-key", "k1");
+  state = { ...state, tabs: [tab("x y")], front: "x y" };
+  const { unmount } = render(<BrowserPanel onHide={() => {}} />);
+  await vi.waitFor(() => expect(streams.length).toBe(1));
+  expect(streams[0].url.startsWith("/api/browser/stream?tab=x%20y&t=")).toBe(true);
+  unmount();
+  expect(streams[0].closed).toBe(true);
+});
+
+test("a click on the page is sent as a press and a release at that spot in the tab's own pixels", async () => {
+  state = { ...state, tabs: [tab("a")], front: "a" };
+  render(<BrowserPanel onHide={() => {}} />);
+  await vi.waitFor(() => expect(streams.length).toBe(1));
+  // A picture of an 800×600 CSS-pixel viewport at 2×, drawn into a 400×300 area: half size.
+  send("frame", { tab: "a", data: "AAAA", width: 1600, height: 1200, scale: 2 });
+  const view = screen.getByRole("application");
+  expect(view.querySelector("img")?.getAttribute("src")).toBe("data:image/jpeg;base64,AAAA");
+  view.getBoundingClientRect = () => ({ left: 10, top: 20, width: 400, height: 300, right: 410, bottom: 320, x: 10, y: 20, toJSON() {} });
+  view.setPointerCapture = () => {};
+  posts.length = 0;
+  fireEvent.pointerDown(view, { clientX: 110, clientY: 70, button: 0, buttons: 1, pointerId: 1, shiftKey: true });
+  fireEvent.pointerUp(view, { clientX: 110, clientY: 70, button: 0, pointerId: 1 });
+  await vi.waitFor(() => expect(posts.filter((p) => p.path === "/api/browser/input").map((p) => p.body)).toEqual([
+    { tab: "a", input: { kind: "mouse", type: "down", x: 200, y: 100, button: "left", clicks: 1, modifiers: 8 } },
+    { tab: "a", input: { kind: "mouse", type: "up", x: 200, y: 100, button: "left", clicks: 1, modifiers: 0 } },
+  ]));
+  expect(document.activeElement).toBe(view);
+
+  // Keys go to the page while it has focus; Escape gives the keyboard back.
+  fireEvent.keyDown(view, { key: "a", code: "KeyA" });
+  await vi.waitFor(() => expect(posts.at(-1)?.body).toEqual({ tab: "a", input: { kind: "key", type: "down", key: "a", code: "KeyA", text: "a", modifiers: 0 } }));
+  fireEvent.keyDown(view, { key: "Escape", code: "Escape" });
+  expect(document.activeElement).not.toBe(view);
+});
+
+test("a picture of another tab, still on its way, isn't shown", async () => {
+  state = { ...state, tabs: [tab("a")], front: "a" };
+  render(<BrowserPanel onHide={() => {}} />);
+  await vi.waitFor(() => expect(streams.length).toBe(1));
+  send("frame", { tab: "b", data: "BBBB", width: 100, height: 100, scale: 1 });
+  expect(screen.getByRole("application").querySelector("img")).toBeNull();
+});
+
+test("the panel resizes the tab to its drawing area", async () => {
+  const proto = HTMLElement.prototype.getBoundingClientRect;
+  HTMLElement.prototype.getBoundingClientRect = function () { return { left: 0, top: 0, width: 640.4, height: 480, right: 640, bottom: 480, x: 0, y: 0, toJSON() {} } as DOMRect; };
+  try {
+    state = { ...state, tabs: [tab("a")], front: "a" };
+    render(<BrowserPanel onHide={() => {}} />);
+    await vi.waitFor(() => expect(posts.find((p) => p.path === "/api/browser/resize")?.body).toEqual({ tab: "a", width: 640, height: 480, scale: 1 }));
+  } finally { HTMLElement.prototype.getBoundingClientRect = proto; }
+});
+
+test("the pieces: tab names, points on the picture, and what a key types", () => {
+  expect(tabLabel({ title: "", url: "http://127.0.0.1:8080/a" })).toBe("127.0.0.1:8080");
+  expect(tabLabel({ title: "about:blank", url: "about:blank" })).toBe("New tab");
+  expect(toViewport({ width: 400, height: 400 }, { width: 800, height: 600, scale: 1 }, 100, 100)).toEqual({ x: 200, y: 200 });
+  expect(toViewport({ width: 400, height: 400 }, { width: 800, height: 600, scale: 1 }, 100, 350)).toBeNull(); // below the picture
+  expect(keyInput({ key: "Enter", code: "Enter", altKey: false, ctrlKey: false, metaKey: false, shiftKey: false }, "down")).toMatchObject({ text: "\r" });
+  expect(keyInput({ key: "a", code: "KeyA", altKey: false, ctrlKey: false, metaKey: true, shiftKey: false }, "down")).toEqual({ kind: "key", type: "down", key: "a", code: "KeyA", modifiers: 4 });
+});
+
+test("while the page has focus, Outpost's own shortcuts stay quiet", async () => {
+  const { matches } = await import("../config/shortcuts.ts");
+  const view = document.createElement("div");
+  view.className = "browser-view";
+  const ctrlTick = { key: "`", code: "Backquote", ctrlKey: true, metaKey: false, shiftKey: false, altKey: false };
+  expect(matches("terminal", { ...ctrlTick, target: document.body })).toBe(true);
+  expect(matches("terminal", { ...ctrlTick, target: view })).toBe(false);
+});

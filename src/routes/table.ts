@@ -9,6 +9,7 @@ import { settingsRoutes } from "./settings.routes.js";
 import { crewRoutes } from "./crew.routes.js";
 import { reposRoutes } from "./repos.routes.js";
 import { terminalRoutes } from "./terminal.routes.js";
+import { browserRoutes } from "./browser.routes.js";
 import { projectsRoutes } from "./projects.routes.js";
 import { filesRoutes } from "./files.routes.js";
 import { skillsRoutes } from "./skills.routes.js";
@@ -28,6 +29,7 @@ export const ROUTES: Route[] = [
   ...crewRoutes,
   ...reposRoutes,
   ...terminalRoutes,
+  ...browserRoutes,
   ...projectsRoutes,
   ...filesRoutes,
   ...skillsRoutes,

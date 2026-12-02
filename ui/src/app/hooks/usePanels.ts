@@ -1,4 +1,4 @@
-// The panels around the conversation (History, Files, Notes, the terminal): which are open, the
+// The panels around the conversation (History, Files, Notes, the terminal, the browser): which are open, the
 // layout they sit in, and focus mode, which closes them all and brings them back.
 
 import { useCallback, useEffect, useState } from "react";
@@ -36,6 +36,12 @@ export function usePanels(hasFiles: boolean) {
   const showNotes = useCallback((on: boolean) => { setNotesOpen(on); storeSet("camp-notes-open", on ? "1" : "0"); }, []);
   const toggleNotes = useCallback(() => setNotesOpen((on) => { storeSet("camp-notes-open", on ? "0" : "1"); return !on; }), []);
 
+  // The in-app browser (browser/BrowserPanel.tsx): shown or closed to a tab (remembered). It has no
+  // zone until /browser gives it one (withBrowser).
+  const [browserOpen, setBrowserOpen] = useState(() => storeGet("camp-browser-open") === "1");
+  const showBrowser = useCallback((on: boolean) => { setBrowserOpen(on); storeSet("camp-browser-open", on ? "1" : "0"); }, []);
+  const toggleBrowser = useCallback(() => setBrowserOpen((on) => { storeSet("camp-browser-open", on ? "0" : "1"); return !on; }), []);
+
   // History closes to a tab too (remembered).
   // On a narrow page, where it would sit above the conversation, it starts closed unless you've opened it.
   const [historyOpen, setHistoryOpen] = useState(() => {
@@ -49,12 +55,13 @@ export function usePanels(hasFiles: boolean) {
   const setLayout = useCallback((next: Layout) => { setLayoutState(next); saveLayout(next); }, []);
   const [layoutEditor, setLayoutEditor] = useState<{ select?: string } | null>(null);
   const closeLayoutEditor = useCallback(() => setLayoutEditor(null), []);
-  // History, Files, Notes and the terminal each close to a slim tab; Files has nothing to show without a folder.
+  // History, Files, Notes, the terminal and the browser each close to a slim tab; Files has nothing to show without a folder.
   const stateOf = (part: Part | null): ZoneState =>
     part === "terminal" ? (terminal ? "shown" : "collapsed") : part === "history" ? (historyOpen ? "shown" : "collapsed")
-    : part === "notes" ? (notesOpen ? "shown" : "collapsed")
+    : part === "notes" ? (notesOpen ? "shown" : "collapsed") : part === "browser" ? (browserOpen ? "shown" : "collapsed")
     : part === "files" ? (!hasFiles ? "hidden" : files ? "shown" : "collapsed") : "shown";
   const hasNotes = placed(layout, "notes");
+  const hasBrowser = placed(layout, "browser");
 
   // Focus mode: close whichever of those panels are open, leaving the conversation. Leaving
   // focus brings back the ones it closed (remembered, so it survives a reload).
@@ -66,6 +73,7 @@ export function usePanels(hasFiles: boolean) {
       if (part === "files") { setFiles(on); storeSet("camp-files-open-pane", on ? "1" : "0"); }
       if (part === "notes") showNotes(on);
       if (part === "terminal") { setTerminal(on); storeSet("camp-term-open", on ? "1" : "0"); }
+      if (part === "browser") showBrowser(on);
     };
     const plan = focusPlan(openNow, storeGet("camp-focus-closed"));
     if (plan.close.length) storeSet("camp-focus-closed", plan.close.join(","));
@@ -74,7 +82,7 @@ export function usePanels(hasFiles: boolean) {
   };
 
   return {
-    toggleTerminal, toggleFiles, showFiles, notesOpen, showNotes, toggleNotes, toggleHistory,
+    toggleTerminal, toggleFiles, showFiles, notesOpen, showNotes, toggleNotes, toggleHistory, showBrowser, toggleBrowser, hasBrowser,
     layout, setLayout, layoutEditor, setLayoutEditor, closeLayoutEditor, stateOf, hasNotes, focused, toggleFocus,
   };
 }

@@ -77,9 +77,11 @@ export const SHORTCUTS: Shortcut[] = [
 ];
 
 const byId = new Map(SHORTCUTS.map((s) => [s.id, s]));
+// Keys pressed in the in-app browser's page (browser/BrowserView.tsx) are that page's: none of them is a shortcut here.
+const inBrowser = (target: EventTarget | null | undefined) => target instanceof Element && !!target.closest(".browser-view");
 // Whether this key is that shortcut.
 export function matches(id: string, ev: KeyLike, mac = onMac()): boolean {
-  return !!byId.get(id)?.match?.(ev, mac);
+  return !inBrowser(ev.target) && !!byId.get(id)?.match?.(ev, mac);
 }
 // The first of these shortcuts the key is, if any.
 export function whichOf(ids: readonly string[], ev: KeyLike, mac = onMac()): string | undefined {

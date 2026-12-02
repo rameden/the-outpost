@@ -22,7 +22,7 @@ const wrongSameLength = () => s.token.replace(/./g, (c) => (c === "0" ? "1" : "0
 
 test("every route behind the gate turns away no key and a wrong one", async () => {
   const gated = routes.filter((r) => !r.public);
-  assert.equal(gated.length, 173);
+  assert.equal(gated.length, 183);
   for (const r of gated) {
     for (const key of [null, "", "nope", wrongSameLength(), `${s.token}x`]) {
       const got = await ask(r, key);
@@ -32,7 +32,7 @@ test("every route behind the gate turns away no key and a wrong one", async () =
   }
 });
 
-test("the key in the address opens only the five GETs that take it there, and only when it's right", async () => {
+test("the key in the address opens only the six GETs that take it there, and only when it's right", async () => {
   for (const r of routes.filter((x) => !x.public)) {
     const wrong = await ask(r, null, `?t=${wrongSameLength()}`);
     assert.equal(wrong.status, 401, `${r.method} ${pathOf(r)} with a wrong ?t=`);

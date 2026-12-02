@@ -110,6 +110,9 @@ export async function api<T = unknown>(path: string, body?: unknown, opts: { tim
 const withToken = (url: string) => `${url}${url.includes("?") ? "&" : "?"}t=${encodeURIComponent(TOKEN)}`;
 export const eventsUrl = () => withToken("/events");
 export const termStreamUrl = (id: string) => withToken(`/api/term/stream?id=${encodeURIComponent(id)}`);
+// The in-app browser's stream of one tab: its pictures, the tabs, and its console (browser.service.ts).
+// No tab: the stream follows whichever tab is in front, so a panel with none hears of the first.
+export const browserStreamUrl = (tab?: string) => withToken(tab ? `/api/browser/stream?tab=${encodeURIComponent(tab)}` : "/api/browser/stream");
 // A place inside a linked folder (root: one of its worktrees), for the Files flyout.
 export const treeQuery = (link: string, root: string | undefined, path: string) =>
   `link=${encodeURIComponent(link)}${root ? `&root=${encodeURIComponent(root)}` : ""}&path=${encodeURIComponent(path)}`;

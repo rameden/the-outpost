@@ -1,0 +1,29 @@
+// The in-app browser: a headless Chrome on the outpost's own machine, shown in the page's Browser
+// panel (services/browser/). Every route here is for that machine only, like the terminal's: the
+// browser can reach what this machine can, so it isn't handed out over the network.
+
+import { browserState, closeTab, frontTab, historyTab, inputTab, navigateTab, openTab, resizeTab, streamBrowser } from "../services/browser/browser.service.js";
+import { send } from "../utils/http.js";
+import { sent } from "../utils/body.js";
+import { get, post, guard, type Route } from "./router.js";
+
+export const browserRoutes: Route[] = [
+  // What there is: never starts Chrome.
+  get("/api/browser", ({ res }) => send(res, 200, browserState()), { localOnly: true }),
+
+  // state, frame and console events for one tab (?tab=), or for whichever is in front.
+  get("/api/browser/stream", ({ req, res, url }) => {
+    streamBrowser(res, url.searchParams.get("tab") || null, (fn) => req.on("close", fn));
+  }, { keyInAddress: true, localOnly: true }),
+
+  post("/api/browser/open", { url: sent }, async ({ res, body }) => send(res, 200, { tab: await openTab(body.url) }), { localOnly: true }),
+  post("/api/browser/close", { tab: sent }, async ({ res, body }) => send(res, 200, await closeTab(body.tab)), { localOnly: true }),
+  post("/api/browser/front", { tab: sent }, async ({ res, body }) => send(res, 200, await frontTab(body.tab)), { localOnly: true }),
+  post("/api/browser/navigate", { tab: sent, url: sent }, async ({ res, body }) => send(res, 200, { tab: await navigateTab(body.tab, body.url) }), { localOnly: true }),
+  post("/api/browser/history", { tab: sent, go: sent }, async ({ res, body }) => send(res, 200, { tab: await historyTab(body.tab, body.go) }), { localOnly: true }),
+  post("/api/browser/input", { tab: sent, input: sent }, async ({ res, body }) => { await inputTab(body.tab, body.input); return send(res, 200, { ok: true }); }, { localOnly: true }),
+  post("/api/browser/resize", { tab: sent, width: sent, height: sent, scale: sent }, async ({ res, body }) => { await resizeTab(body.tab, body.width, body.height, body.scale); return send(res, 200, { ok: true }); }, { localOnly: true }),
+  // Whatever else is asked of the browser, by any method, is refused from another machine before it is not found.
+  guard("/api/browser"),
+  guard("/api/browser/", { match: "prefix" }),
+];

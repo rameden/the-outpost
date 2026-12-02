@@ -16,7 +16,7 @@ import type { InboxCount } from "../../utils/inbox.ts";
 // The page's commands' icons in the palette (focus for the rest).
 const COMMAND_ICONS: Record<string, IconName> = {
   new: "plus", next: "check", today: "hub", orbit: "orbit", trail: "trail", constellation: "constellation", tickets: "flag", ticket: "flag",
-  settings: "gear", memory: "layers", wiki: "book", focus: "focus", files: "panelRight", terminal: "terminal", history: "list", notes: "note", note: "note", layout: "layout",
+  settings: "gear", memory: "layers", wiki: "book", focus: "focus", files: "panelRight", terminal: "terminal", history: "list", notes: "note", note: "note", layout: "layout", browser: "globe",
   shortcuts: "list",
 };
 // The pages you can go to from the palette, as the history sidebar names them.

@@ -17,7 +17,7 @@
 import { storeGet, storeSet } from "../services/api.service.ts";
 
 import { w, cap } from "./words.ts";
-export type Part = "roster" | "history" | "chat" | "files" | "notes" | "terminal";
+export type Part = "roster" | "history" | "chat" | "files" | "notes" | "terminal" | "browser";
 export type Axis = "row" | "col";
 // Along a row a size is a width, along a column a height.
 type Along = Record<Axis, number>;
@@ -38,6 +38,7 @@ export const PARTS: PartInfo[] = [
   { id: "files", name: "Files", about: "The attached folder, as a tree", min: { row: 160, col: 120 }, base: { row: 300, col: 260 } },
   { id: "notes", name: "Notes", about: "Your own notes, beside the conversation", min: { row: 180, col: 120 }, base: { row: 320, col: 260 } },
   { id: "terminal", name: "Terminal", about: "Your own shell", min: { row: 240, col: 100 }, base: { row: 480, col: 280 } },
+  { id: "browser", name: "Browser", about: "A web page beside the conversation, such as a local preview", min: { row: 320, col: 200 }, base: { row: 560, col: 420 } },
 ];
 const infoOf = (p: Part | null) => PARTS.find((x) => x.id === p);
 export const partName = (p: Part | null) => PARTS.find((x) => x.id === p)?.name ?? "Empty";
@@ -58,6 +59,7 @@ export const isGrow = (s: Size): s is { grow: number } => "grow" in s;
 export const fitsContent = (item: Item, within: Axis) => item.kind === "zone" && infoOf(item.part)?.fits === within;
 const fill = (): Size => ({ grow: 1 });
 const NOTES_WIDTH = 320;
+const BROWSER_WIDTH = 560;
 
 // The least room an item can work in along a direction. A split needs room for all of its items
 // along its own direction, and for the neediest of them across it.
@@ -88,7 +90,8 @@ export function normalize(layout: Layout): Layout {
 }
 
 // The layout the page starts with: the roster across the top, history on the left, chat in the
-// middle, files and then your notes on the right, and the terminal along the bottom.
+// middle, files, your notes and the browser on the right, and the terminal along the bottom.
+// (The browser starts closed to its tab, so it takes no room until it's opened.)
 export function defaultLayout(sizes: { files?: number; terminal?: number } = {}): Layout {
   return {
     kind: "split", id: "s1", dir: "col", size: fill(), items: [
@@ -99,6 +102,7 @@ export function defaultLayout(sizes: { files?: number; terminal?: number } = {})
           { kind: "zone", id: "z3", part: "chat", size: fill() },
           { kind: "zone", id: "z4", part: "files", size: { px: sizes.files ?? 300 } },
           { kind: "zone", id: "z6", part: "notes", size: { px: NOTES_WIDTH } },
+          { kind: "zone", id: "z7", part: "browser", size: { px: BROWSER_WIDTH } },
         ],
       },
       { kind: "zone", id: "z5", part: "terminal", size: { px: sizes.terminal ?? 280 } },
@@ -275,7 +279,7 @@ export function resetPair(layout: Layout, aId: string, bId: string): Layout {
 // ---------- Focus mode ----------
 // The panels that close to a tab. Focus mode closes whichever are open, leaving the conversation;
 // used again with none open, it brings back the ones it closed (history, if it closed nothing).
-export const PANELS = ["history", "files", "notes", "terminal"] as const;
+export const PANELS = ["history", "files", "notes", "terminal", "browser"] as const;
 export type Panel = (typeof PANELS)[number];
 export function focusPlan(open: Panel[], closedBefore: string | null): { close: Panel[]; reopen: Panel[] } {
   if (open.length) return { close: open, reopen: [] };
@@ -321,20 +325,34 @@ export function withNotes(layout: Layout): Layout {
   return setSize(assign(added.layout, added.id, "notes"), added.id, { px: NOTES_WIDTH });
 }
 
+// The browser came later still, so a layout kept from before it has no zone for it either. It's
+// given one where the default has it: at the right of Notes (or of Files, or of Chat). /browser
+// does the same for a layout you've taken it out of. Unchanged when there's no room for another
+// zone (the layout editor can make some).
+export function withBrowser(layout: Layout): Layout {
+  if (placed(layout, "browser")) return layout;
+  const beside = zoneOf(layout, "notes") ?? zoneOf(layout, "files") ?? zoneOf(layout, "chat")!;
+  const added = addZone(layout, beside.id, "right");
+  if (!added.id) return layout;
+  return setSize(assign(added.layout, added.id, "browser"), added.id, { px: BROWSER_WIDTH });
+}
+
 const KNOWS_NOTES = "camp-layout-notes"; // set once a layout has been kept by a page that has Notes
+const KNOWS_BROWSER = "camp-layout-browser"; // and the browser
 export function loadLayout(): Layout {
   // Before there were zones, the terminal's height and the files flyout's width were kept on their own.
   const px = (key: string) => { const n = Number(storeGet(key)); return n >= 120 && n <= 2000 ? n : undefined; };
   const read = parseLayout(storeGet("camp-layout"));
   const kept = read && normalize(read); // (a layout kept by an older page may hold a size its part can't be drawn at)
   if (!kept) return defaultLayout({ files: px("camp-files-width"), terminal: px("camp-term-height") });
-  // Only the once: a layout you've since taken Notes out of stays without them.
-  if (storeGet(KNOWS_NOTES)) return kept;
-  const next = withNotes(kept);
+  // Only the once each: a layout you've since taken Notes or the browser out of stays without them.
+  if (storeGet(KNOWS_NOTES) && storeGet(KNOWS_BROWSER)) return kept;
+  const next = withBrowser(storeGet(KNOWS_NOTES) ? kept : withNotes(kept));
   saveLayout(next);
   return next;
 }
 export function saveLayout(layout: Layout) {
   storeSet("camp-layout", JSON.stringify(layout));
   storeSet(KNOWS_NOTES, "1");
+  storeSet(KNOWS_BROWSER, "1");
 }
