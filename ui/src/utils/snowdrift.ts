@@ -55,28 +55,44 @@ export function skyline(columns: number, rows: number, shift = 0): number[] {
   return Array.from({ length: Math.max(0, columns) }, (_, i) => Math.max(1, Math.round(rows * (0.55 + 0.45 * swell(i + shift)))));
 }
 
+// What each column stands on, in page px above the window's bottom: 0 for the window's edge, or
+// the top of a ledge along the bottom (a folded-away zone's rail, such as the terminal's), so the
+// snow settles on the rail instead of covering it. Each ledge is in page px: its left and right,
+// and how far its top is above the window's bottom.
+export interface Ledge { left: number; right: number; top: number }
+export function floors(columns: number, px: number, ledges: readonly Ledge[]): number[] {
+  return Array.from({ length: Math.max(0, columns) }, (_, i) => {
+    const x0 = i * px, x1 = x0 + px;
+    let most = 0;
+    for (const l of ledges) if (x1 > l.left && x0 < l.right) most = Math.max(most, l.top);
+    return most;
+  });
+}
+
 // The same, kept down out of the way of some boxes (the Composer's): over a column a box covers,
 // or comes within `margin` of, the snow comes no higher than the box's bottom edge. Each box is
-// in page px: its left and right, and how far its bottom is above the window's bottom.
+// in page px: its left and right, and how far its bottom is above the window's bottom. under: what
+// each column stands on (floors above), when it isn't the window's edge.
 export interface Clear { left: number; right: number; above: number }
-export function keepClear(heights: readonly number[], px: number, boxes: readonly Clear[], margin = px * 2): number[] {
+export function keepClear(heights: readonly number[], px: number, boxes: readonly Clear[], margin = px * 2, under: readonly number[] = []): number[] {
   return heights.map((h, i) => {
     const x0 = i * px, x1 = x0 + px;
     let most = h;
-    for (const b of boxes) if (x1 > b.left - margin && x0 < b.right + margin) most = Math.min(most, Math.max(0, Math.floor((b.above - 1) / px)));
+    for (const b of boxes) if (x1 > b.left - margin && x0 < b.right + margin) most = Math.min(most, Math.max(0, Math.floor((b.above - (under[i] ?? 0) - 1) / px)));
     return most;
   });
 }
 
 // The outline of a run of columns, as SVG path data, standing on a floor `floor` px down (the
 // drift) or hanging from the top (the cap, with floor 0 and down). rim: only each column's top
-// pixel (or bottom, hanging), the edge the light catches.
-export function columnsPath(heights: readonly number[], px: number, floor: number, rim = false, hanging = false): string {
+// pixel (or bottom, hanging), the edge the light catches. under: how far above the floor each
+// column stands (floors above), for a drift that settles on a rail.
+export function columnsPath(heights: readonly number[], px: number, floor: number, rim = false, hanging = false, under: readonly number[] = []): string {
   let out = "";
   heights.forEach((h, i) => {
     if (h <= 0) return;
     const tall = (rim ? 1 : h) * px;
-    const y = hanging ? (rim ? (h - 1) * px : 0) : floor - h * px;
+    const y = hanging ? (rim ? (h - 1) * px : 0) : floor - (under[i] ?? 0) - h * px;
     out += `M${i * px} ${y}h${px}v${tall}h-${px}z`;
   });
   return out;

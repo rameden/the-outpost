@@ -45,6 +45,22 @@ test("over the Composer's box it comes no higher than the box's bottom", () => {
   expect(Math.max(...columns.map((c) => c.tall))).toBeGreaterThan(9);
 });
 
+test("over a rail along the bottom it settles on the rail, never over it", () => {
+  on(2027, 1, 6);
+  const rail = document.createElement("button");
+  rail.className = "zone-rail";
+  document.body.append(rail);
+  const h = window.innerHeight;
+  vi.spyOn(rail, "getBoundingClientRect").mockReturnValue({ left: 0, right: 600, top: h - 29, bottom: h, width: 600, height: 29 } as DOMRect);
+  render(<Snowdrift />);
+  const tall = +drift().getAttribute("height")!;
+  expect(tall).toBe(24 + 29);
+  // Each column is "M{x} {y}h3v{tall}h-3z": over the rail, none reaches lower than its top.
+  const columns = [...drift().querySelector(".snow-body")!.getAttribute("d")!.matchAll(/M(\d+) (\d+)h3v(\d+)/g)].map(([, x, y, t]) => ({ x: +x, foot: +y + +t }));
+  expect(columns.filter((c) => c.x < 600).every((c) => c.foot === tall - 29)).toBe(true);
+  expect(columns.filter((c) => c.x >= 600).every((c) => c.foot === tall)).toBe(true);
+});
+
 test("the elves shovel it and build with it along the bottom of the window", () => {
   for (const name of ["shovel", "snowbank"]) {
     const job = ELVES.jobs.find((j) => j.name === name)!;
