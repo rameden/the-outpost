@@ -7,9 +7,13 @@ import { DWARVES, year } from "./dwarves.ts";
 import { ELVES } from "./elves.ts";
 import { SPOOKS } from "./spooks.ts";
 import { SPRITES } from "./sprites.ts";
+import { RARES } from "./rares.ts";
+import { SEASONS } from "../utils/seasons.ts";
 import { MOMENTS, STAGES, lasts, planVisit, type Cast, type Part, type Visit } from "./visit.ts";
 
 const CASTS = [ELVES, SPOOKS, DWARVES, BUNNIES, CRITTERS, SPRITES];
+// With the rare visitors, who come for three hidden finds (rares.ts): smaller casts, drawn the same way.
+const ALL = [...CASTS, ...Object.values(RARES)];
 // A run of numbers from 0 to 1 that's the same every time (the multiplier spreads small seeds out).
 const seeded = (seed: number) => { let n = (seed * 2654435761) % 2147483647 || 1; return () => (n = (n * 48271) % 2147483647) / 2147483647; };
 const visits = (cast: Cast, n: number, width = 1280) => Array.from({ length: n }, (_, i) => planVisit(cast, width, seeded(i + 1)));
@@ -37,7 +41,7 @@ test("each has at least twenty-five jobs, each its own, and a few hundred lines 
 });
 
 test("each figure is nine by eleven, its two frames differ only in the legs, and a dwarf's jacket sparkles", () => {
-  for (const cast of CASTS) {
+  for (const cast of ALL) {
     expect(cast.looks.length).toBeGreaterThanOrEqual(1);
     expect(new Set(cast.looks.map((look) => look.name)).size).toBe(cast.looks.length);
     for (const look of cast.looks) {
@@ -79,7 +83,7 @@ test("Halloween has five kinds of figure, they all come, and a job that's one's 
 });
 
 test("every drawing is a rectangle of letters its paint knows, and every part says where it goes", () => {
-  for (const cast of CASTS) {
+  for (const cast of ALL) {
     for (const job of cast.jobs) {
       for (const seed of [1, 2, 3]) {
         const v = planVisit(cast, 1280, seeded(seed), new Set(), job);
@@ -97,7 +101,7 @@ test("every drawing is a rectangle of letters its paint knows, and every part sa
 });
 
 test("every job comes up, in a visit that fits the window, whatever its width", () => {
-  for (const cast of CASTS) {
+  for (const cast of ALL) {
     expect(new Set(visits(cast, 1500).map((v) => v.job.name)).size).toBe(cast.jobs.length);
     for (const width of [320, 390, 768, 1280, 2560]) {
       for (const v of visits(cast, 200, width)) {
@@ -166,5 +170,23 @@ test("a visit about a moment does one of that moment's jobs and opens with one o
       expect(answer.jobs).toContain(v.job.name);
       expect(answer.hello).toContain(v.hello);
     }
+  }
+});
+
+test("each decoration has a rare visitor of its own: one figure, a few jobs and lines, who never comes unasked", () => {
+  expect(Object.keys(RARES).sort()).toEqual(SEASONS.map((s) => s.id).sort());
+  expect(Object.values(RARES).map((cast) => cast.looks[0].name)).toEqual(["krampus", "cat", "time", "hare", "owl", "champ"]);
+  const ids = [...CASTS, ...Object.values(RARES)].map((cast) => cast.id), events = [...CASTS, ...Object.values(RARES)].map((cast) => cast.event);
+  expect([new Set(ids).size, new Set(events).size]).toEqual([ids.length, events.length]);
+  for (const cast of Object.values(RARES)) {
+    expect([cast.id, cast.looks.length, cast.on]).toEqual([cast.id, 1, undefined]);
+    expect(cast.jobs.length).toBeGreaterThanOrEqual(5);
+    expect(new Set(cast.jobs.map((job) => job.name)).size).toBe(cast.jobs.length);
+    expect(cast.greetings.length).toBeGreaterThanOrEqual(6);
+    for (const job of cast.jobs) expect([job.name, job.hello.length >= 3, job.done.length >= 4, !!(job.parts || job.held || job.pose || job.travel)]).toEqual([job.name, true, true, true]);
+    const said = [...lines(cast), ...(cast.pokes ?? [])];
+    expect(said.filter((line, i) => said.indexOf(line) !== i)).toEqual([]);
+    expect(said.filter((line) => line.length < 3 || line.length > 38)).toEqual([]);
+    expect(cast.pokes?.length ?? 0).toBeGreaterThanOrEqual(4);
   }
 });

@@ -39,12 +39,13 @@ export const POKES_TO_GO = 3;
 
 interface Here { slot: number; visit: Visit; stage: Stage; pokes: number; said?: string }
 
-export function Visitors({ cast, rand = Math.random, pace = PACE, many = 1 }: { cast: Cast; rand?: () => number; pace?: number; many?: number }) {
+// called: it never drops by on its own, only when its cast's event asks (a rare visitor: finds/Finds.tsx).
+export function Visitors({ cast, rand = Math.random, pace = PACE, many = 1, called = false }: { cast: Cast; rand?: () => number; pace?: number; many?: number; called?: boolean }) {
   const [now, setNow] = useState<readonly Here[]>([]);
   const poke = useRef<(slot: number) => void>(() => {});
   useEffect(() => {
     const when = VISIT_PACES[pace];
-    if (!when) return;
+    if (!when && !called) return;
     const slots = Math.max(1, Math.floor(many));
     const timers: (ReturnType<typeof setTimeout> | undefined)[] = Array(slots).fill(undefined);
     const here: (Here | null)[] = Array(slots).fill(null);
@@ -57,7 +58,7 @@ export function Visitors({ cast, rand = Math.random, pace = PACE, many = 1 }: { 
       show();
       timers[slot] = setTimeout(() => {
         if (i + 1 < STAGES.length) return play(slot, visit, i + 1);
-        here[slot] = null; show(); wait(slot, when.every);
+        here[slot] = null; show(); if (when && !called) wait(slot, when.every);
       }, lasts(visit, STAGES[i]));
     };
     // Where it walks: up the window, and along it.
@@ -104,11 +105,11 @@ export function Visitors({ cast, rand = Math.random, pace = PACE, many = 1 }: { 
       here[slot] = { ...h, pokes, said: pick(cast.pokes?.length ? cast.pokes : SHOO, rand()) };
       show();
     };
-    for (let slot = 0; slot < slots; slot++) wait(slot, when.first);
+    if (when && !called) for (let slot = 0; slot < slots; slot++) wait(slot, when.first);
     window.addEventListener(cast.event, asked);
     window.addEventListener(MOMENT, happened);
     return () => { timers.forEach((timer) => clearTimeout(timer)); window.removeEventListener(cast.event, asked); window.removeEventListener(MOMENT, happened); poke.current = () => {}; setNow([]); };
-  }, [cast, rand, pace, many]);
+  }, [cast, rand, pace, many, called]);
   return <>{now.map((h) => <Scene key={h.slot} cast={cast} visit={h.visit} stage={h.stage} said={h.said} pokes={h.pokes} onPoke={() => poke.current(h.slot)} />)}</>;
 }
 
