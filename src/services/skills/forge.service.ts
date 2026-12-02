@@ -73,14 +73,18 @@ export const proposeSkill: Tool = {
           type: "string",
           description: "One line saying when to use it. This is all the character sees until they open it.",
         },
+        triggers: {
+          type: "array", items: { type: "string" },
+          description: "2 to 6 short phrases a brief for this kind of work would hold ('review comment', 'merge conflict'). A run whose task holds every word of one gets the skill's instructions in full.",
+        },
         instructions: { type: "string", description: "The SKILL.md body in Markdown." },
         reason: { type: "string", description: "One or two sentences for the user: what this captures and why." },
       },
       required: ["owner", "name", "description", "instructions", "reason"],
     },
   }; },
-  run: async ({ owner, name, description, instructions, reason }) => {
-    const done = draftSkill({ owner, name, description, instructions, reason });
+  run: async ({ owner, name, description, triggers, instructions, reason }) => {
+    const done = draftSkill({ owner, name, description, triggers, instructions, reason });
     if (!done.ok) return done.error;
     const replaces = done.replaces ? " It would replace the current version." : "";
     return `Proposed ${owner}/${name}.${replaces} It is NOT active until the user approves it with /review.`;
@@ -89,19 +93,25 @@ export const proposeSkill: Tool = {
 
 // by: who wrote it. It's kept as `created_by` in the skill's front matter once approved, which is
 // how the curator (curator.service.ts) knows a skill is the crew's own and not one you wrote or installed.
-export type SkillDraft = { owner: string; name: string; description: string; instructions: string; reason: string; by?: string };
+export type SkillDraft = { owner: string; name: string; description: string; triggers?: string[] | string; instructions: string; reason: string; by?: string };
+// Trigger phrases as front matter keeps them: one line, comma-separated, each a few plain words.
+export function triggersLine(triggers: SkillDraft["triggers"]): string {
+  const list = (Array.isArray(triggers) ? triggers : String(triggers ?? "").split(","))
+    .map((t) => String(t).replace(/[\n\r,:"'\[\]]+/g, " ").replace(/\s+/g, " ").trim().toLowerCase()).filter((t) => t && t.length <= 40);
+  return list.length ? `triggers: ${[...new Set(list)].slice(0, 6).join(", ")}\n` : "";
+}
 
 // Put a skill in the waiting pile. The Quartermaster does it through propose_skill; the weekly
 // retro does it when the same kind of work keeps being asked for (reports.service.ts). Either way it waits
 // for you.
-export function draftSkill({ owner, name, description, instructions, reason, by }: SkillDraft): { ok: true; replaces: boolean } | { ok: false; error: string } {
+export function draftSkill({ owner, name, description, triggers, instructions, reason, by }: SkillDraft): { ok: true; replaces: boolean } | { ok: false; error: string } {
   if (!owners().includes(owner)) return { ok: false, error: `Unknown owner '${owner}'. Use one of: ${owners().join(", ")}.` };
   if (!NAME_RE.test(name)) return { ok: false, error: `Skill names must be kebab-case (got '${name}').` };
   const desc = String(description).replace(/\s+/g, " ").trim();
   const why = String(reason).replace(/\s+/g, " ").trim();
   const author = String(by ?? "").replace(/[^\w .()-]+/g, " ").replace(/\s+/g, " ").trim().slice(0, 60) || "quartermaster";
   const body =
-    `---\nname: ${name}\ndescription: ${desc}\ncreated_by: ${author}\nproposed: ${new Date().toISOString().slice(0, 10)}\n` +
+    `---\nname: ${name}\ndescription: ${desc}\n${triggersLine(triggers)}created_by: ${author}\nproposed: ${new Date().toISOString().slice(0, 10)}\n` +
     `reason: ${why}\n---\n\n${String(instructions).trim()}\n`;
   mkdirSync(join(PENDING_DIR, owner, name), { recursive: true });
   writeFileSync(pendingPath(owner, name), body);

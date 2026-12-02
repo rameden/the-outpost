@@ -56,53 +56,39 @@ test("a review is due every N tool calls, and never when it's switched off", () 
   assert.equal(L.reviewEvery(), 25);
 });
 
-test("a run's reviews: one at the interval, one at a time, the next after N more calls", async () => {
-  const launched: { calls: number; already: string[] }[] = [];
-  let calls = 0;
-  let release!: (v: { proposed: string[] } | null) => void;
-  const r = new L.Reviewer(3, (snapshot, already) => {
-    launched.push({ calls: snapshot.length, already });
-    return new Promise((ok) => (release = ok));
-  });
-  const note = (n: number) => { calls += n; r.note(n, () => Array.from({ length: calls }, () => ({ role: "user" as const, content: "x" }))); };
-
-  note(1); note(1);
-  assert.equal(launched.length, 0, "two calls: not yet");
-  note(1);
-  assert.deepEqual(launched.map((l) => l.calls), [3], "the third call sets one off");
-  note(2); note(2);
-  assert.equal(launched.length, 1, "it's due again, but the first is still out");
-  release({ proposed: ["about: Prefers short answers"] });
-  await L.reviewsSettled();
-  note(1);
-  assert.deepEqual(launched.map((l) => l.calls), [3, 8], "the next call after it's back");
-  assert.deepEqual(launched[1].already, ["about: Prefers short answers"], "and it's told what the first put forward");
-  release(null);
-  await L.reviewsSettled();
-  note(2);
-  assert.equal(launched.length, 2, "two calls since the last: not yet");
-  note(1);
-  assert.equal(launched.length, 3);
-  assert.equal(r.reviews, 3);
-  release(null);
+test("a run's review: once, at the end, and only for a run that made enough tool calls", async () => {
+  const launched: number[] = [];
+  const r = new L.Reviewer(3, async (snapshot) => { launched.push(snapshot.length); return { proposed: [] }; });
+  const shot = () => [{ role: "user" as const, content: "x" }, { role: "assistant" as const, content: "y" }];
+  r.note(1); r.note(1);
+  r.finish(shot);
+  assert.equal(launched.length, 0, "two calls: too short to have taught anything");
+  r.note(5);
+  assert.equal(launched.length, 0, "counting calls never sets one off mid-run");
+  r.finish(shot);
+  assert.deepEqual(launched, [2], "finished after seven calls: reviewed, from the snapshot");
+  r.finish(shot);
+  assert.equal(r.reviews, 1, "only once");
   await L.reviewsSettled();
 });
 
-test("a turn with several tool calls counts them all, and a failed review never reaches the run", async () => {
+test("a failed review never reaches the run, and switched off nothing is sent", async () => {
   let launched = 0;
   const r = new L.Reviewer(4, async () => { launched++; throw new Error("the API fell over"); });
-  r.note(5, () => []);
+  r.note(5);
+  r.finish(() => []);
   assert.equal(launched, 1);
   await L.reviewsSettled();
-  r.note(4, () => { throw new Error("couldn't copy"); });
-  await tick();
-  r.note(4, () => []);
-  assert.equal(launched, 2, "a snapshot that couldn't be taken is skipped, and the next one still goes");
-  await L.reviewsSettled();
+
+  const bad = new L.Reviewer(1, async () => { launched++; return null; });
+  bad.note(2);
+  assert.doesNotThrow(() => bad.finish(() => { throw new Error("couldn't copy"); }), "a snapshot that couldn't be taken is skipped");
+  assert.equal(launched, 1);
 
   let off = 0;
   const none = new L.Reviewer(null, async () => { off++; return null; });
-  none.note(1000, () => []);
+  none.note(1000);
+  none.finish(() => []);
   assert.equal(off, 0, "switched off: nothing is ever sent");
 });
 
@@ -351,7 +337,7 @@ test("off by default: a long run sends nothing but its own turns", async () => {
   assert.ok(!existsSync(L.REVIEW_LOG));
 });
 
-test("on: the review is the run's own request with one block added; it only proposes, and the run goes on untouched", async () => {
+test("on: once the run has finished, the review is its own request with one block added; it only proposes, and the run is untouched", async () => {
   setLearning({ review: true, every: 2 });
   script = (b) => {
     if (inReview(b)) {
@@ -384,9 +370,11 @@ test("on: the review is the run's own request with one block added; it only prop
   assert.deepEqual(its.tools, mine.tools, "the tool list");
   assert.equal(its.model, mine.model);
   for (const key of ["max_tokens", "cache_control", "context_management", "output_config"]) assert.deepEqual(its[key], mine[key], key);
-  // …and the conversation as it stood, plus one block of text on the end.
-  assert.deepEqual(its.messages.slice(0, -1), mine.messages.slice(0, -1));
-  assert.deepEqual(its.messages.at(-1).content.slice(0, -1), mine.messages.at(-1).content);
+  // …and the whole conversation once the run had finished (its last request, then its report), plus the review's text.
+  assert.deepEqual(its.messages.slice(0, mine.messages.length), mine.messages);
+  assert.equal(its.messages.length, mine.messages.length + 2);
+  assert.equal(its.messages.at(-2).role, "assistant");
+  assert.match(JSON.stringify(its.messages.at(-2).content), /REPORT: looked around\./);
   assert.match(its.messages.at(-1).content.at(-1).text, /^\[Learning review\./);
 
   // What it tried that isn't allowed was refused, and did nothing.

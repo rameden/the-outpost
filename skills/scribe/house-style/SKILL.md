@@ -1,6 +1,7 @@
 ---
 name: house-style
-description: Use for any written deliverable (docs, READMEs, posts, emails) to match Outpost's house style.
+description: "Use for any written deliverable: docs, READMEs, release notes, posts, emails, Slack replies, PR text. Matches Outpost's house style."
+triggers: readme, release notes, blog post, email, slack, documentation
 ---
 
 # House style

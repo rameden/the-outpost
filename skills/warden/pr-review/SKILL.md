@@ -1,6 +1,7 @@
 ---
 name: pr-review
-description: Use when asked to review a pull request, a branch, or a diff and give feedback on it.
+description: "Use whenever you review a pull request, a branch or a diff, or check someone's changes before they go out, and give feedback on them."
+triggers: review
 ---
 
 # Reviewing a pull request

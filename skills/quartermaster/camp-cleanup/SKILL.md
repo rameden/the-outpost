@@ -1,6 +1,7 @@
 ---
 name: camp-cleanup
 description: "Use whenever the user asks to clean up, tidy, declutter, free disk space in, or do housekeeping or maintenance on the camp or the app itself: old uploads, finished worktrees, leftover files, a large feed or log, \"what's taking up space\", \"spring clean\", \"run the cleanup\". It walks every clean-up step with the housekeeping tool, each behind the user's approval. Not for cleaning up code in a project (that's the Artificer's) or tidying a memory (Settings → Memory)."
+triggers: housekeeping, disk space, free space, clean up the camp, tidy the camp, spring clean
 metadata:
   guild-title: "Camp clean-up"
   guild-version: "1"

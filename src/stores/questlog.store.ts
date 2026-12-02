@@ -3,7 +3,7 @@
 // Mission control reads it for run history, usage, and XP.
 
 import { existsSync, statSync } from "node:fs";
-import type { AgentResult } from "../services/run/agent.service.js";
+import type { AgentResult, RunSkills } from "../services/run/agent.service.js";
 import { emit } from "../services/run/events.service.js";
 import { costOf, usd } from "../services/run/costs.service.js";
 import { currentExpeditionId, currentProjectId } from "../services/run/context.service.js";
@@ -43,6 +43,7 @@ export type QuestEntry = {
   prompt?: string;   // hash of its system prompt (the text is in camp/blobs/)
   tools?: string;    // hash of its tool definitions
   skills?: string;   // hash of the skills it could read
+  skillUse?: RunSkills; // which skills it had in full, was pointed to, and opened
   trace?: string;    // everything it was sent and sent back, turn by turn (camp/traces/…)
 };
 
@@ -83,6 +84,7 @@ export function logQuest(
     ...(result.costUsd != null ? { costUsd: result.costUsd } : {}),
     ...(result.route ? { route: { choice: result.route.choice, steps: result.route.steps.map(({ model, effort, trigger, reason }) => ({ model, ...(effort ? { effort } : {}), trigger, reason })) } } : {}),
     ...(result.stamp ?? {}),
+    ...(result.skills ? { skillUse: result.skills } : {}),
   };
   // Add to the cache so the next read doesn't re-parse the whole file, but only when the cache
   // matched the file just before this write; otherwise drop it and let the next read rebuild.
