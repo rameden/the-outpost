@@ -41,6 +41,7 @@ import { Confirm } from "./Confirm.tsx";
 import { HomeSky, type HomeSkyHandle } from "./HomeSky.tsx";
 import { NightCard } from "./NightCard.tsx";
 import { WeekCalendar } from "./WeekCalendar.tsx";
+import { TrickOrTreat } from "../trickortreat/TrickOrTreat.tsx";
 import { useCached } from "../services/cache.service.ts";
 import { Bone, Skeleton } from "./Skeleton.tsx";
 
@@ -258,7 +259,7 @@ export function Home({ S, setView, onStartTicket, onOpenNote, onOpenMemory, refr
     <HomeSky ref={sky} />
     <div className="feed proj-page home" onScroll={(ev) => sky.current?.scrolled(ev.currentTarget.scrollTop)}>
       <header className="home-hero">
-        <div className="home-date">{weekday(now)}, {date(now)}</div>
+        <div className="home-date">{weekday(now)}, {date(now)}<TrickOrTreat /></div>
         <h2>{greeting(now, home?.name)}</h2>
         <p className="home-kickoff" role="status">
           {!home ? "One moment: reading where things stand…" : brief ? kickoff(brief, day ? 0 : held.length, day ? undefined : inbox) : inbox.waiting ? `${waitingLine(inbox)} There's no brief yet.` : held.length ? `${heldLine(held.length)} There's no brief yet.` : "There's no brief yet. Write one, and this is where your day starts: what's waiting on you, your tickets, what's upcoming and your notes."}
