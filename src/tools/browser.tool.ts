@@ -44,25 +44,26 @@ export function browserFor(self: string, o: { root?: string } = {}): Tool[] {
   // Sites the user said yes to this task, as "<run>\n<host>".
   const approved = new Set<string>();
 
-  // Before acting on the page they're on: null if they may, else why not.
-  const mayAct = async (what: string): Promise<string | null> => {
+  // Before acting on the page they're on: { no } says why not; { yes } is the user's yes given just
+  // now, which the tool's answer passes on (from where the crew member is, it was only a slow click).
+  const mayAct = async (what: string): Promise<{ no?: string; yes?: string }> => {
     const page = B.crewPage(self);
-    if (!page) return null; // (the tool itself says to open a page first)
+    if (!page) return {}; // (the tool itself says to open a page first)
     const gate = browserGate("act", page.url, { level: approvalNow(), unattended: isUnattended() });
-    if (gate === "free") return null;
+    if (gate === "free") return {};
     const host = hostOf(page.url);
-    if (gate === "refuse") return `Not done: ${host} isn't a local page, and this is a scheduled job with nobody here to approve clicking and typing on other sites. Report what you would have done.`;
+    if (gate === "refuse") return { no: `Not done: ${host} isn't a local page, and this is a scheduled job with nobody here to approve clicking and typing on other sites. Report what you would have done.` };
     const key = `${currentRunKey()}\n${host}`;
-    if (approved.has(key)) return null;
+    if (approved.has(key)) return {};
     const said = await ask({
-      kind: "tool",
+      kind: "browser",
       title: `🌐 The ${me().name} wants to click and type on ${host}:`,
       body: `${what}\n\nOn ${page.url}\n\nYes lets them click, type and press keys on ${host} for the rest of this task.`,
     });
-    if (said.trim().toLowerCase() !== "y") return `The user didn't allow clicking and typing on ${host}. Don't look for another way to do it; say what you needed to do there.`;
+    if (said.trim().toLowerCase() !== "y") return { no: `The user didn't allow clicking and typing on ${host}. Don't look for another way to do it; say what you needed to do there.` };
     if (approved.size > 500) approved.clear();
     approved.add(key);
-    return null;
+    return { yes: `The user allowed clicking and typing on ${host} for this task. ` };
   };
 
   // Every tool says what went wrong in words, rather than failing the call.
@@ -106,18 +107,18 @@ export function browserFor(self: string, o: { root?: string } = {}): Tool[] {
       "Clicking on a site that isn't local may need the user's approval.",
       { ref: { type: "string", description: "e.g. ref_12" }, x: { type: "number" }, y: { type: "number" } }, [],
       async ({ ref, x, y }) => {
-        const no = await mayAct(`Click ${ref ? String(ref) : `at ${x}, ${y}`}`);
-        if (no) return no;
-        return after(`Clicked ${ref ? String(ref) : `at ${x}, ${y}`}.`, await B.crewClick(me(), { ...(ref ? { ref: String(ref) } : {}), x, y }));
+        const may = await mayAct(`Click ${ref ? String(ref) : `at ${x}, ${y}`}`);
+        if (may.no) return may.no;
+        return (may.yes ?? "") + after(`Clicked ${ref ? String(ref) : `at ${x}, ${y}`}.`, await B.crewClick(me(), { ...(ref ? { ref: String(ref) } : {}), x, y }));
       }),
     tool("browser_type",
       "Type text into a field in your tab: the one ref names (it's focused first), or the one that has focus. submit: press Enter after. " +
       "You can't type into password or card fields: ask the user to. Typing on a site that isn't local may need the user's approval.",
       { text: { type: "string" }, ref: { type: "string", description: "The field's ref from browser_read, e.g. ref_14." }, submit: { type: "boolean" } }, ["text"],
       async ({ text, ref, submit }) => {
-        const no = await mayAct(`Type "${String(text ?? "").slice(0, 200)}"${ref ? ` into ${ref}` : ""}${submit ? " and press Enter" : ""}`);
-        if (no) return no;
-        return after(`Typed it${submit ? " and pressed Enter" : ""}.`, await B.crewType(me(), String(text ?? ""), { ...(ref ? { ref: String(ref) } : {}), submit: submit === true }));
+        const may = await mayAct(`Type "${String(text ?? "").slice(0, 200)}"${ref ? ` into ${ref}` : ""}${submit ? " and press Enter" : ""}`);
+        if (may.no) return may.no;
+        return (may.yes ?? "") + after(`Typed it${submit ? " and pressed Enter" : ""}.`, await B.crewType(me(), String(text ?? ""), { ...(ref ? { ref: String(ref) } : {}), submit: submit === true }));
       }),
     tool("browser_key",
       "Press one key in your tab: Enter, Tab, Escape, Backspace, Delete, ArrowUp/Down/Left/Right, Home, End, PageUp, PageDown, Space, or a single character. " +
@@ -126,9 +127,9 @@ export function browserFor(self: string, o: { root?: string } = {}): Tool[] {
       async ({ key, modifiers }) => {
         const mods = Array.isArray(modifiers) ? modifiers.map(String) : [];
         const said = [...mods, String(key ?? "")].join("+");
-        const no = await mayAct(`Press ${said}`);
-        if (no) return no;
-        return after(`Pressed ${said}.`, await B.crewKey(me(), String(key ?? ""), mods));
+        const may = await mayAct(`Press ${said}`);
+        if (may.no) return may.no;
+        return (may.yes ?? "") + after(`Pressed ${said}.`, await B.crewKey(me(), String(key ?? ""), mods));
       }),
     tool("browser_screenshot",
       "Take a picture of your tab, to see how it looks: the visible area, or with full the whole page. It's saved in your outputs folder and shown " +

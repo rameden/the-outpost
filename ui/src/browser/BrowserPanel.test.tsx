@@ -44,8 +44,9 @@ beforeEach(() => {
     if (path === "/api/browser/navigate" || path === "/api/browser/history") return json({ tab: body.tab });
     if (path === "/api/browser/driver") {
       const d = state.driver;
-      state = body.take && d.kind === "crew"
-        ? { ...state, driver: { kind: "you" }, held: { id: d.id, name: d.name, emoji: d.emoji, tab: d.tab } }
+      const of = state.tabs.find((t) => t.id === body.tab)?.crew;
+      state = body.take && d.kind === "crew" ? { ...state, driver: { kind: "you" }, held: { id: d.id, name: d.name, emoji: d.emoji, tab: d.tab } }
+        : body.take && of ? { ...state, held: { ...of, tab: body.tab } }
         : { ...state, held: undefined };
       return json(state);
     }
@@ -304,7 +305,7 @@ test("a crew member's tab wears their emoji; while they use it you watch, and Ta
   expect(posts.filter((p) => p.path === "/api/browser/input")).toEqual([]);
 
   fireEvent.click(screen.getByRole("button", { name: "Take over" }));
-  await screen.findByText("You have the page. 🧪 Test Pilot is waiting for it.");
+  await screen.findByText("You have the page. 🧪 Test Pilot can't use it until you give it back.");
   expect(posts.at(-1)).toEqual({ path: "/api/browser/driver", body: { take: true, tab: "tp" } });
   expect(view.getAttribute("aria-disabled")).toBe(null);
   fireEvent.pointerDown(view, { clientX: 10, clientY: 10, button: 0, buttons: 1, pointerId: 1 });
@@ -324,6 +325,15 @@ test("a crew member busy in a tab that isn't showing can be shown, and nothing i
   await vi.waitFor(() => expect(tabs()).toEqual(["Page mine", "🧪Page tp *"]));
   await screen.findByText("🧪 Test Pilot is using this page.");
 
-  send("state", { ...state, driver: { kind: "you" } });
+  // They're between calls (or waiting on an approval): their tab can still be taken over.
+  send("state", { ...state, front: "tp", driver: { kind: "you" } });
+  await screen.findByText("🧪 Test Pilot's tab.");
+  fireEvent.click(screen.getByRole("button", { name: "Take over" }));
+  await screen.findByText("You have the page. 🧪 Test Pilot can't use it until you give it back.");
+  expect(posts.at(-1)).toEqual({ path: "/api/browser/driver", body: { take: true, tab: "tp" } });
+
+  // On your own tab, with nobody driving, there's nothing to say.
+  send("state", { ...state, front: "mine", driver: { kind: "you" }, held: undefined });
   await vi.waitFor(() => expect(screen.queryByRole("button", { name: "Take over" })).toBeNull());
+  expect(screen.queryByRole("status", { name: /tab/ })).toBeNull();
 });

@@ -106,17 +106,18 @@ test("a crew member reads, types and clicks in their own tab, on a local page", 
 test("on a site that isn't local, acting is asked once per site per task, and refused in a scheduled job", { skip: NO_CHROME, timeout: 60_000 }, async () => {
   const asked: string[] = [];
   let answer = "y";
-  setAsker(async (q) => { asked.push(q.title); return answer; });
+  setAsker(async (q) => { asked.push(q.title); assert.equal(q.kind, "browser"); return answer; });
   const t = kit("wizard");
   // (.invalid never resolves: Chrome shows its error page, at that address, with nothing sent anywhere.)
   await t.browser_open({ url: "http://shop.invalid/" });
   assert.match(text(await t.browser_read({})), /<page url="http:\/\/shop\.invalid\/"/, "looking is free anywhere");
 
   await withExpedition({ id: "one" }, async () => {
-    assert.match(text(await t.browser_click({ x: 10, y: 10 })), /^Clicked at 10, 10\./);
+    assert.match(text(await t.browser_click({ x: 10, y: 10 })), /^The user allowed clicking and typing on shop\.invalid for this task\. Clicked at 10, 10\./, "told it was asked, and allowed");
     assert.match(text(await t.browser_key({ key: "Tab" })), /^Pressed Tab\./);
   });
   assert.deepEqual(asked, ["🌐 The Test Pilot wants to click and type on shop.invalid:"], "once for the whole task");
+  // (and the second call, not asked, says nothing of it: checked by the ^Pressed above)
 
   answer = "n";
   await withExpedition({ id: "two" }, async () => {

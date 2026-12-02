@@ -705,6 +705,7 @@ export async function crewOpen(who: BrowserCrew, typed: unknown, wait = 10_000):
     await t.ready;
     front = t.id;
     for (const w of watchers) if (w.follows) w.tab = front;
+    await c.cdp.send("Target.activateTarget", { targetId: t.id }).catch(() => {}); // (as frontTab does: the tab in front is Chrome's active one)
     await castWhatIsWatched();
     stateChanged();
   }

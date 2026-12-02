@@ -54,7 +54,7 @@ export type CampEventBody =
   | { type: "job"; name: string; outcome: "running" | "quiet" | "reported" | "failed"; text?: string }
   | { type: "changed"; what: "jobs" | "wiki" | "skills" | "log" | "memory" | "inbox" | "settings" | "connectors" | "links" | "queue" | "limits" | "checkpoints" | "history" | "crew" | "prs" | "chronicle" | "triggers" | "notes" | "tickets" | "releases" | "pause" | "goals" };
 
-export type AskKind = "plan" | "shell" | "job" | "tool" | "question" | "post" | "describe"; // post, describe: a review comment, or a new description, put on GitHub as you
+export type AskKind = "plan" | "shell" | "job" | "tool" | "browser" | "question" | "post" | "describe"; // post, describe: a review comment, or a new description, put on GitHub as you. browser: clicking and typing on a site (browser.tool.ts)
 // expeditionId: which expedition an event belongs to (several can run at once). Added by emit().
 export type CampEvent = CampEventBody & { time: string; seq: number; expeditionId?: string };
 
