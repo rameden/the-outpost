@@ -29,7 +29,11 @@ export type EnemyArt = { rows?: string[]; paint: Paint; upright?: boolean; bare?
 export type Skin = {
   craft: string; // what you fly, in a word, for "EXTRA …"
   boss: string; // what the flagship is, for "… INBOUND"
-  player: Art & { flicker?: string; upright?: boolean }; // (flicker: a letter that comes and goes: an engine's flame)
+  // (flicker: a letter that comes and goes: an engine's flame. side: an upright craft side-on,
+  // going right, for the free flight, where it turns to face the way it's going, in frames shown
+  // in turn (a gallop); the Sortie, always flying up the page, keeps the rows. trail: the colours
+  // of what it leaves behind with the throttle open, if not the plane's grey exhaust.)
+  player: Art & { flicker?: string; upright?: boolean; side?: string[][]; trail?: string[] };
   shot: Art & { spin?: boolean }; // what you fire (spin: it tumbles as it goes)
   enemies: Record<EnemyKind, EnemyArt>;
   builders?: string; // what the Wreck's builders are called, if not dwarves: "deckhands"

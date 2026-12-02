@@ -27,6 +27,11 @@ test("every picture in every skin can be drawn, and nothing in the game is left 
     expect(skin.craft, id).toMatch(/^[A-Z]+$/);
     expect(skin.boss, id).toMatch(/^[A-Z' -]+$/);
     drawable(`${id} player`, skin.player);
+    for (const frame of skin.player.side ?? []) {
+      drawable(`${id} player side-on`, { rows: frame, paint: skin.player.paint });
+      expect([frame[0].length, frame.length], `${id}: every side-on frame the same size`).toEqual([skin.player.side![0][0].length, skin.player.side![0].length]);
+    }
+    for (const c of skin.player.trail ?? []) expect(c, `${id} trail`).toMatch(/^#[0-9a-f]{6}$/);
     drawable(`${id} shot`, skin.shot);
     if (skin.player.flicker) expect(skin.player.rows.join(""), `${id}: its flicker`).toContain(skin.player.flicker);
     expect(Object.keys(skin.enemies).sort(), id).toEqual([...KINDS].sort());
