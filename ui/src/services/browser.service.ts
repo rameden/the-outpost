@@ -2,7 +2,7 @@
 // its state, opening, closing and switching tabs, going places, and your input on the page.
 // The stream of pictures is useBrowser's (ui/src/browser/useBrowser.ts), at browserStreamUrl.
 
-import type { BrowserBookmarks, BrowserDevServer, BrowserInput, BrowserScheme, BrowserScreenshot, BrowserSize, BrowserState, BrowserTab } from "../../../src/shared/browser.ts";
+import type { BrowserBookmarks, BrowserClear, BrowserDevServer, BrowserEvaluate, BrowserInput, BrowserRequestDetails, BrowserResponseBody, BrowserScheme, BrowserScreenshot, BrowserSize, BrowserState, BrowserTab } from "../../../src/shared/browser.ts";
 import { api } from "./api.service.ts";
 
 export const browserState = () => api<BrowserState>("/api/browser");
@@ -32,3 +32,10 @@ export const addBookmark = (url: string, title?: string) => api<BrowserBookmarks
 export const renameBookmark = (id: string, title: string) => api<BrowserBookmarks>("/api/browser/bookmarks/rename", { id, title });
 export const removeBookmark = (id: string) => api<BrowserBookmarks>("/api/browser/bookmarks/remove", { id });
 export const moveBookmark = (id: string, to: number) => api<BrowserBookmarks>("/api/browser/bookmarks/move", { id, to });
+// The devtools under the page: a request's headers and timing, its answer's body (asked of Chrome
+// when you look), clearing the console or the requests (every window watching is told), and
+// running what you typed in the Console in the page.
+export const requestDetails = (tab: string, id: string) => api<BrowserRequestDetails>("/api/browser/request", { tab, id });
+export const responseBody = (tab: string, id: string) => api<BrowserResponseBody>("/api/browser/request/body", { tab, id });
+export const clearDevtools = (tab: string, what: BrowserClear["what"]) => api<{ ok: true }>("/api/browser/clear", { tab, what });
+export const evaluate = (tab: string, expression: string) => api<BrowserEvaluate>("/api/browser/evaluate", { tab, expression });

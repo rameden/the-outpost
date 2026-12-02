@@ -151,7 +151,7 @@ export function browserFor(self: string, o: { root?: string } = {}): Tool[] {
       async ({ level }) => {
         const r = await B.crewLogs(me());
         const lines = r.console.filter((l) => level === "error" ? l.level === "error" : level === "warn" ? l.level === "error" || l.level === "warn" : true).slice(-60);
-        return lines.length ? asData(r.tab, lines.map((l) => `[${l.level}] ${l.text.slice(0, 1000)}`).join("\n")) : `Nothing ${level === "error" ? "logged as an error" : level === "warn" ? "logged as a warning or error" : "in the console"} on ${where(r.tab)}.`;
+        return lines.length ? asData(r.tab, lines.map((l) => `[${l.level}] ${l.text.slice(0, 1000)}${l.source ? ` (${l.source.slice(0, 300)})` : ""}${l.kind === "exception" && l.stack ? `\n${l.stack.split("\n").slice(0, 4).join("\n")}` : ""}`).join("\n")) : `Nothing ${level === "error" ? "logged as an error" : level === "warn" ? "logged as a warning or error" : "in the console"} on ${where(r.tab)}.`;
       }),
     tool("browser_network",
       "The requests your tab's page made that failed (an answer of 400 or more, or none at all), newest last: for an API call that broke, a missing file.",

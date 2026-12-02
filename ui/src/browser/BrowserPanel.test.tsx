@@ -2,9 +2,9 @@
 // the address bar goes places and shows what the server says no to, tabs switch and close, the
 // stream is for the front tab, a click lands at the right place on the page, and a computer
 // with no Chrome is told how to point at one.
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import type { BrowserState, BrowserTab } from "../../../src/shared/browser.ts";
+import type { BrowserConsoleLine, BrowserRequest, BrowserRequestDetails, BrowserState, BrowserTab } from "../../../src/shared/browser.ts";
 import { BrowserPanel, tabLabel } from "./BrowserPanel.tsx";
 import { keyInput, toViewport } from "./input.ts";
 import { addressLabel, rememberAddress, suggestionsFor } from "./suggestions.ts";
@@ -650,4 +650,211 @@ test("typing in the address bar lists matching bookmarks", async () => {
   expect(option.textContent).toContain("Bookmark · Style guide");
   fireEvent.click(option);
   await vi.waitFor(() => expect(posts.at(-1)).toEqual({ path: "/api/browser/navigate", body: { tab: "t1", url: "https://docs.example.com/guide" } }));
+});
+
+// ---- the developer tools under the page ----
+
+const line = (text: string, over: Partial<BrowserConsoleLine> = {}): BrowserConsoleLine => ({ tab: "a", level: "log", text, at: 1_700_000_000_000, ...over });
+const req = (id: string, over: Partial<BrowserRequest> = {}): BrowserRequest => ({ tab: "a", id, url: `http://localhost:5173/${id}`, method: "GET", type: "Fetch", at: 1_700_000_000_000 + Number(id.replace(/\D/g, "") || 0), done: true, status: 200, size: 1200, ms: 12, ...over });
+const devtoolsButton = () => screen.getByRole("button", { name: /^Developer tools/ });
+const drawer = () => screen.getByRole("region", { name: "Developer tools" });
+const openOn = async (t = "a") => {
+  state = { ...state, tabs: [tab("a"), tab("b")], front: t };
+  render(<BrowserPanel onHide={() => {}} />);
+  await vi.waitFor(() => expect(streams.at(-1)?.url).toContain(`tab=${t}`));
+};
+
+test("the </> button shows the page's errors while closed, opens the drawer under the page, and is remembered", async () => {
+  await openOn();
+  expect(screen.queryByRole("region", { name: "Developer tools" })).toBeNull();
+  send("console", line("boom", { level: "error", kind: "exception" }));
+  send("console", line("again", { level: "error" }));
+  send("console", line("fine"));
+  send("console", line("from another tab", { tab: "b", level: "error" }));
+  await vi.waitFor(() => expect(devtoolsButton().getAttribute("aria-label")).toBe("Developer tools, 2 errors"));
+  expect(devtoolsButton().textContent).toBe("2");
+  fireEvent.click(devtoolsButton());
+  expect(drawer()).toBeTruthy();
+  expect(devtoolsButton().getAttribute("aria-pressed")).toBe("true");
+  expect(devtoolsButton().getAttribute("aria-label")).toBe("Developer tools");
+  expect(localStorage.getItem("camp-browser-devtools")).toBe("1");
+  // The console's tab carries the count too; the lines are there, newest last.
+  expect(within(drawer()).getByRole("tab", { name: /Console/ }).textContent).toBe("Console2");
+  expect(within(drawer()).getByRole("log", { name: "Console" }).textContent).toMatch(/boom.*again.*fine/);
+  fireEvent.click(within(drawer()).getByRole("button", { name: "Close the developer tools" }));
+  expect(screen.queryByRole("region", { name: "Developer tools" })).toBeNull();
+  expect(localStorage.getItem("camp-browser-devtools")).toBe("0");
+});
+
+test("the drawer opens as you left it, on the half you left it on, and its edge resizes it", async () => {
+  localStorage.setItem("camp-browser-devtools", "1");
+  localStorage.setItem("camp-browser-devtools-tab", "network");
+  localStorage.setItem("camp-browser-devtools-height", "300");
+  await openOn();
+  expect(within(drawer()).getByRole("tab", { name: /Network/ }).getAttribute("aria-selected")).toBe("true");
+  expect(drawer().style.height).toBe("300px");
+  const edge = within(drawer()).getByRole("separator", { name: "Resize the developer tools" });
+  fireEvent.keyDown(edge, { key: "ArrowUp" });
+  expect(drawer().style.height).toBe("324px");
+  expect(localStorage.getItem("camp-browser-devtools-height")).toBe("324");
+  fireEvent.pointerDown(edge, { button: 0, clientY: 500, pointerId: 1 });
+  fireEvent.pointerMove(edge, { clientY: 400, pointerId: 1 });
+  fireEvent.pointerUp(edge, { pointerId: 1 });
+  expect(drawer().style.height).toBe("424px");
+  expect(localStorage.getItem("camp-browser-devtools-height")).toBe("424");
+  fireEvent.doubleClick(edge);
+  expect(drawer().style.height).toBe("240px");
+  fireEvent.click(within(drawer()).getByRole("tab", { name: /Console/ }));
+  expect(localStorage.getItem("camp-browser-devtools-tab")).toBe("console");
+});
+
+test("the console: repeats fold with a count, an error opens to its stack, levels and text filter, clear empties it", async () => {
+  localStorage.setItem("camp-browser-devtools", "1");
+  await openOn();
+  send("console", line("tick", { source: "http://localhost:5173/app.js:4" }));
+  send("console", line("tick", { source: "http://localhost:5173/app.js:4" }));
+  send("console", line("tick", { source: "http://localhost:5173/app.js:4" }));
+  send("console", line("careful", { level: "warn" }));
+  send("console", line("Uncaught Error: boom", { level: "error", kind: "exception", stack: "    at go (http://localhost:5173/app.js:9:3)" }));
+  const log = () => within(drawer()).getByRole("log", { name: "Console" });
+  await vi.waitFor(() => expect(log().querySelectorAll(".devtools-line").length).toBe(3));
+  const [tick, warn, err] = [...log().querySelectorAll(".devtools-line")] as HTMLElement[];
+  expect(within(tick).getByLabelText("3 times").textContent).toBe("3");
+  expect(within(tick).getByTitle("http://localhost:5173/app.js:4").textContent).toBe("app.js:4");
+  expect(warn.className).toContain("warn");
+  expect(err.className).toContain("error");
+  // The stack is out of sight until the error is opened.
+  expect(err.textContent).not.toContain("at go");
+  fireEvent.click(within(err).getByRole("button", { name: /Uncaught Error: boom/ }));
+  expect(err.textContent).toContain("at go (http://localhost:5173/app.js:9:3)");
+
+  fireEvent.click(within(drawer()).getByRole("button", { name: /^Logs/ }));
+  expect(log().textContent).not.toContain("tick");
+  expect(log().textContent).toContain("3 hidden by the filter");
+  fireEvent.click(within(drawer()).getByRole("button", { name: /^Logs/ }));
+  fireEvent.change(within(drawer()).getByRole("searchbox", { name: "Filter the console" }), { target: { value: "CAREFUL" } });
+  expect(log().querySelectorAll(".devtools-line").length).toBe(1);
+  fireEvent.change(within(drawer()).getByRole("searchbox", { name: "Filter the console" }), { target: { value: "" } });
+
+  fireEvent.click(within(drawer()).getByRole("button", { name: "Clear the console" }));
+  await vi.waitFor(() => expect(posts.at(-1)).toEqual({ path: "/api/browser/clear", body: { tab: "a", what: "console" } }));
+  send("clear", { tab: "a", what: "console" });
+  expect(log().textContent).toContain("Nothing logged yet.");
+});
+
+test("the console's prompt runs JS in the page with Enter, goes back through what you ran, and is off while someone else drives", async () => {
+  localStorage.setItem("camp-browser-devtools", "1");
+  await openOn();
+  const prompt = () => within(drawer()).getByRole("textbox", { name: "Run JavaScript in the page" }) as HTMLTextAreaElement;
+  fireEvent.change(prompt(), { target: { value: "document.title" } });
+  fireEvent.keyDown(prompt(), { key: "Enter", shiftKey: true }); // a new line, not a run
+  expect(posts.some((p) => p.path === "/api/browser/evaluate")).toBe(false);
+  fireEvent.keyDown(prompt(), { key: "Enter" });
+  await vi.waitFor(() => expect(posts.at(-1)).toEqual({ path: "/api/browser/evaluate", body: { tab: "a", expression: "document.title" } }));
+  await vi.waitFor(() => expect(prompt().value).toBe(""));
+  fireEvent.keyDown(prompt(), { key: "ArrowUp" });
+  expect(prompt().value).toBe("document.title");
+  // What it ran and gave come back on the stream, like any line.
+  send("console", line("document.title", { kind: "input" }));
+  send("console", line('"Page a"', { kind: "result" }));
+  await vi.waitFor(() => expect(within(drawer()).getByRole("log", { name: "Console" }).textContent).toContain('"Page a"'));
+
+  answers["/api/browser/evaluate"] = { status: 409, body: { error: "Test Pilot is using this page. Take over to use it yourself." } };
+  fireEvent.keyDown(prompt(), { key: "Enter" });
+  expect((await within(drawer()).findByRole("alert")).textContent).toMatch(/Take over/);
+  send("state", { ...state, driver: { kind: "crew", tab: "a", id: "w", name: "Test Pilot" } });
+  await vi.waitFor(() => expect(prompt().disabled).toBe(true));
+});
+
+test("the network: rows stream in and change in place, failures stand out, filters, preserve log, clear", async () => {
+  localStorage.setItem("camp-browser-devtools", "1");
+  localStorage.setItem("camp-browser-devtools-tab", "network");
+  await openOn();
+  const rows = () => [...within(drawer()).getByRole("table", { name: "Requests" }).querySelectorAll("tbody tr")].map((r) => [...r.querySelectorAll("td")].map((td) => td.textContent).join(" | "));
+  send("network", req("1", { url: "http://localhost:5173/", type: "Document", nav: true, size: 2000 }));
+  send("network", req("2", { url: "http://localhost:5173/api/items?page=2", done: false, status: undefined, size: undefined, ms: undefined }));
+  send("network", req("3", { url: "http://localhost:5173/missing.png", type: "Image", status: 404 }));
+  send("network", req("4", { url: "http://localhost:9/down.js", type: "Script", status: undefined, error: "net::ERR_CONNECTION_REFUSED" }));
+  await vi.waitFor(() => expect(rows().length).toBe(4));
+  expect(rows()[1]).toBe("GET | items?page=2 | (pending) | fetch |  | ");
+  send("network", req("2", { url: "http://localhost:5173/api/items?page=2", size: 52_000, ms: 1500 }));
+  await vi.waitFor(() => expect(rows()[1]).toBe("GET | items?page=2 | 200 | fetch | 52 kB | 1.50 s"));
+  const trs = within(drawer()).getByRole("table", { name: "Requests" }).querySelectorAll("tbody tr");
+  expect([...trs].map((r) => r.classList.contains("bad"))).toEqual([false, false, true, true]);
+  expect(rows()[3]).toContain("(failed)");
+  expect(within(drawer()).getByRole("tab", { name: /Network/ }).textContent).toBe("Network4");
+
+  fireEvent.click(within(drawer()).getByRole("radio", { name: "Img" }));
+  expect(rows()).toEqual(["GET | missing.png | 404 | image | 1.2 kB | 12 ms"]);
+  fireEvent.click(within(drawer()).getByRole("radio", { name: "All" }));
+  fireEvent.change(within(drawer()).getByRole("searchbox", { name: "Filter the requests" }), { target: { value: "api/" } });
+  expect(rows().length).toBe(1);
+  fireEvent.change(within(drawer()).getByRole("searchbox", { name: "Filter the requests" }), { target: { value: "" } });
+
+  // A new page starts the list again, unless the log is kept.
+  send("network", req("5", { url: "http://localhost:5173/next", type: "Document", nav: true }));
+  await vi.waitFor(() => expect(rows()).toEqual(["GET | next | 200 | document | 1.2 kB | 12 ms"]));
+  fireEvent.click(within(drawer()).getByRole("checkbox", { name: "Preserve log" }));
+  expect(rows().length).toBe(5);
+  expect(localStorage.getItem("camp-browser-devtools-preserve")).toBe("1");
+
+  fireEvent.click(within(drawer()).getByRole("button", { name: "Clear the requests" }));
+  await vi.waitFor(() => expect(posts.at(-1)).toEqual({ path: "/api/browser/clear", body: { tab: "a", what: "network" } }));
+  send("clear", { tab: "a", what: "network" });
+  expect(within(drawer()).getByText(/No requests yet/)).toBeTruthy();
+});
+
+test("a request's details: headers with cookies and credentials hidden until shown, the body pretty-printed, the timing", async () => {
+  localStorage.setItem("camp-browser-devtools", "1");
+  localStorage.setItem("camp-browser-devtools-tab", "network");
+  await openOn();
+  const r = req("7", { url: "http://localhost:5173/api/me", mimeType: "application/json", statusText: "OK" });
+  answers["/api/browser/request"] = { status: 200, body: {
+    ...r, remote: "127.0.0.1:5173", protocol: "http/1.1",
+    requestHeaders: { Accept: "application/json", Cookie: "session=s3cret", Authorization: "Bearer t0ken" },
+    responseHeaders: { "content-type": "application/json", "set-cookie": "session=n3w" },
+    timing: { dns: 1.5, connect: 3, send: 0.4, wait: 20, download: 2 },
+  } satisfies BrowserRequestDetails };
+  answers["/api/browser/request/body"] = { status: 200, body: { body: '{"name":"Ann","tags":["a"]}', base64: false, cut: false, size: 27, mimeType: "application/json" } };
+  send("network", r);
+  const row = await within(drawer()).findByText("me");
+  fireEvent.click(row);
+  const details = await screen.findByRole("region", { name: "Request http://localhost:5173/api/me" });
+  await vi.waitFor(() => expect(details.textContent).toContain("127.0.0.1:5173"));
+  expect(posts.find((p) => p.path === "/api/browser/request")?.body).toEqual({ tab: "a", id: "7" });
+  for (const secret of ["s3cret", "t0ken", "n3w"]) expect(details.textContent).not.toContain(secret);
+  expect(details.textContent).toContain("application/json");
+  fireEvent.click(within(details).getByRole("button", { name: "Show the cookie header" }));
+  expect(details.textContent).toContain("session=s3cret");
+  expect(details.textContent).not.toContain("t0ken");
+  fireEvent.click(within(details).getByRole("button", { name: "Hide the cookie header" }));
+  expect(details.textContent).not.toContain("s3cret");
+
+  fireEvent.click(within(details).getByRole("tab", { name: "Response" }));
+  await vi.waitFor(() => expect(details.querySelector("pre")?.textContent).toBe('{\n  "name": "Ann",\n  "tags": [\n    "a"\n  ]\n}'));
+  expect(posts.find((p) => p.path === "/api/browser/request/body")?.body).toEqual({ tab: "a", id: "7" });
+  fireEvent.click(within(details).getByRole("tab", { name: "Timing" }));
+  expect(within(details).getByRole("row", { name: /Waiting \(first byte\)/ }).textContent).toContain("20 ms");
+  expect(within(details).getByRole("row", { name: /DNS lookup/ }).textContent).toContain("1.5 ms");
+
+  // A body Chrome no longer has says so.
+  answers["/api/browser/request/body"] = { status: 404, body: { error: "Chrome no longer has this answer's body." } };
+  fireEvent.click(within(details).getByRole("tab", { name: "Response" }));
+  expect((await within(details).findByRole("status")).textContent).toBe("Chrome no longer has this answer's body.");
+  fireEvent.click(within(details).getByRole("button", { name: "Close the details" }));
+  expect(screen.queryByRole("region", { name: /^Request / })).toBeNull();
+});
+
+test("the drawer follows the front tab: switching starts its lists afresh from the new tab's stream", async () => {
+  localStorage.setItem("camp-browser-devtools", "1");
+  await openOn();
+  send("console", line("on a"));
+  await vi.waitFor(() => expect(drawer().textContent).toContain("on a"));
+  fireEvent.click(screen.getByRole("tab", { name: "Page b" }));
+  await vi.waitFor(() => expect(streams.at(-1)?.url).toContain("tab=b"));
+  expect(drawer().textContent).not.toContain("on a");
+  send("console", line("on b", { tab: "b" }));
+  send("console", line("late from a"));
+  await vi.waitFor(() => expect(drawer().textContent).toContain("on b"));
+  expect(drawer().textContent).not.toContain("late from a");
 });

@@ -4,7 +4,7 @@
 
 import { devServers } from "../services/browser/devservers.service.js";
 import { addBookmark, loadBookmarks, moveBookmark, removeBookmark, renameBookmark } from "../stores/bookmarks.store.js";
-import { bookmarksChanged, browserState, closeTab, emulateTab, frontTab, giveBack, historyTab, inputTab, navigateTab, openTab, resizeTab, screenshotTab, streamBrowser, takeOver } from "../services/browser/browser.service.js";
+import { bookmarksChanged, browserState, clearTab, closeTab, emulateTab, evaluateTab, frontTab, giveBack, historyTab, inputTab, navigateTab, openTab, requestDetails, resizeTab, responseBody, screenshotTab, streamBrowser, takeOver } from "../services/browser/browser.service.js";
 import { send } from "../utils/http.js";
 import { sent } from "../utils/body.js";
 import { get, post, guard, type Route } from "./router.js";
@@ -17,7 +17,7 @@ export const browserRoutes: Route[] = [
   // What there is: never starts Chrome.
   get("/api/browser", ({ res }) => send(res, 200, browserState()), { localOnly: true }),
 
-  // state, frame and console events for one tab (?tab=), or for whichever is in front.
+  // state, frame, console, network and clear events for one tab (?tab=), or for whichever is in front.
   get("/api/browser/stream", ({ req, res, url }) => {
     streamBrowser(res, url.searchParams.get("tab") || null, (fn) => req.on("close", fn));
   }, { keyInAddress: true, localOnly: true }),
@@ -35,6 +35,13 @@ export const browserRoutes: Route[] = [
   get("/api/browser/servers", async ({ res }) => send(res, 200, { servers: await devServers() }), { localOnly: true }),
   // { tab, full? }: a picture of the tab, saved with the uploads, for the message box (BrowserScreenshot).
   post("/api/browser/screenshot", { tab: sent, full: sent }, async ({ res, body }) => send(res, 200, await screenshotTab(body.tab, { full: body.full === true })), { localOnly: true }),
+  // The devtools under the page: a request's details (BrowserRequestDetails) and its answer's body
+  // (BrowserResponseBody), clearing the console or the requests, and running JS in the page from
+  // the Console (BrowserEvaluate). Yours only: the crew's tools never reach these.
+  post("/api/browser/request", { tab: sent, id: sent }, ({ res, body }) => send(res, 200, requestDetails(body.tab, body.id)), { localOnly: true }),
+  post("/api/browser/request/body", { tab: sent, id: sent }, async ({ res, body }) => send(res, 200, await responseBody(body.tab, body.id)), { localOnly: true }),
+  post("/api/browser/clear", { tab: sent, what: sent }, ({ res, body }) => send(res, 200, clearTab(body.tab, body.what)), { localOnly: true }),
+  post("/api/browser/evaluate", { tab: sent, expression: sent }, async ({ res, body }) => send(res, 200, await evaluateTab(body.tab, body.expression)), { localOnly: true }),
   // The bookmarks (BrowserBookmark): the outpost's, in their order, for the panel's bar and star.
   get("/api/browser/bookmarks", ({ res }) => send(res, 200, { bookmarks: loadBookmarks() }), { localOnly: true }),
   post("/api/browser/bookmarks/add", { url: sent, title: sent }, ({ res, body }) => send(res, 200, changed(addBookmark(body))), { localOnly: true }),
