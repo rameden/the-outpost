@@ -29,6 +29,7 @@ import { ELVES } from "../visitors/elves.ts";
 import { SPOOKS } from "../visitors/spooks.ts";
 import { SPRITES } from "../visitors/sprites.ts";
 import { Visitors } from "../visitors/Visitors.tsx";
+import { Pumpkins } from "../visitors/Pumpkins.tsx";
 
 export const MAX_PARTICLES = 60;
 const FRAME_MS = 1000 / 30;
@@ -50,7 +51,8 @@ function useLessMotion(): boolean {
 }
 
 // working: the crew members at work now, by name (Decorations.tsx reads it from the feed).
-export function Decor({ season, working = [] }: { season: string | null; working?: string[] }) {
+// finished: when recent expeditions finished (the state's finishedLately), for Halloween's pumpkins.
+export function Decor({ season, working = [], finished }: { season: string | null; working?: string[]; finished?: readonly string[] }) {
   const s = seasonById(season);
   const less = useLessMotion();
   const pace = visitorPace.use(), many = visitorsAtOnce.use(); // (Settings → Appearance)
@@ -59,6 +61,7 @@ export function Decor({ season, working = [] }: { season: string | null; working
     <>
       {s.effect && !less && <Fall effect={s.effect} />}
       {s.lights && <Lights working={working} />}
+      {s.id === "halloween" && <Pumpkins finished={finished} />}
       {s.visitors && !less && pace > 0 && <Visitors cast={CASTS[s.visitors]} pace={pace} many={many} />}
       {s.id === "winter" && <Advent />}
     </>

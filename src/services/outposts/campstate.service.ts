@@ -39,7 +39,7 @@ import { calendarStatus } from "../integrations/gcal.service.js";
 import { DEFAULT_MODEL, resolveModel } from "../../providers/models.provider.js";
 import { claudeLogin } from "../../providers/claude-code.provider.js";
 import { anthropicKeyState, providersState } from "../../providers/providers.provider.js";
-import { recentQuests, questCost } from "../../stores/questlog.store.js";
+import { expeditionsFinished, recentQuests, questCost } from "../../stores/questlog.store.js";
 import { creditState, planLimits, pausedUntil, pauseMessage, limitLabel, usageMeasuredAt } from "../../stores/limits.store.js";
 import { pauseState } from "../../stores/pause.store.js";
 
@@ -215,6 +215,8 @@ async function fullState(full: boolean, historySeen: string | undefined, here: b
     memoryProposals: none(() => proposals()),
     memories: none(() => CREW_IDS.map((id) => ({ id, name: CREW[id].name, emoji: CREW[id].emoji, memory: readMemory(id), sessions: recentSessions(id, 1000).length }))),
     xp,
+    // When the expeditions of the last fortnight that went well finished (Halloween's pumpkins are carved from them).
+    finishedLately: expeditionsFinished(all, Date.now() - 14 * 86_400_000),
     running: [...runningWork().values()].map((w) => ({ id: w.id, label: w.label, task: w.task ?? "" })),
     queued: queuedWork().map((w) => ({ id: w.id, label: w.label, task: w.task ?? "", after: w.after ?? null, held: w.held ?? null, ...(w.retext ? { text: w.said ?? "" } : {}) })),
     parallel: parallelLimit(),

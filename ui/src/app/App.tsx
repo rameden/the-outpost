@@ -499,7 +499,7 @@ export function App({ store }: { store: FeedStore }) {
       {!page && <PickToNote active={hasNotes && notesOpen} onAdd={onPickToNote} />}
       {/* "Are you sure?", asked from anywhere on the page (ask() in Confirm.tsx). */}
       <ConfirmHost />
-      <Decorations store={store} />
+      <Decorations store={store} finished={S?.finishedLately} />
       {barnstorm !== "off" && (
         <OverlayBoundary name="Barnstorm" onClose={endBarnstorm}>
           <Suspense fallback={null}><Barnstorm paused={barnstorm === "paused"} onPause={pauseBarnstorm} onResume={resumeBarnstorm} onClose={endBarnstorm} /></Suspense>
