@@ -7,6 +7,8 @@
 // moment. It changes no data, no settings and nothing the crew reads, and it's gone on a reload.
 // A treat is a small burst of sweets or confetti from the pumpkin.
 
+import { w } from "../utils/words.ts";
+
 export type Who = "quartermaster" | "scout" | "scribe" | "artificer" | "warden" | "wizard";
 export const WHO: readonly Who[] = ["quartermaster", "scout", "scribe", "artificer", "warden", "wizard"];
 
@@ -16,7 +18,7 @@ export interface Treat { id: string; gave: string } // gave: what they gave, aft
 export const TRICKS: readonly Trick[] = [
   { id: "flip-logo", did: "turned the logo upside down" },
   { id: "backwards-greeting", did: "wrote your greeting backwards" },
-  { id: "backwards-crew", did: "spelled the crew's names backwards" },
+  { id: "backwards-crew", get did() { return `spelled the ${w("crew")}'s names backwards`; } },
   { id: "crooked", did: "hung the page crooked" },
   { id: "repaint", did: "repainted the top bar" },
   { id: "lights-out", did: "turned the lights down" },
