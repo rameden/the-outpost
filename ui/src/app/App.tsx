@@ -19,7 +19,7 @@ import { appendToNote, newNote, noteFile, notesNow, openNote, titleOf } from "..
 import { LayoutFrame } from "../components/Zones.tsx";
 import { LayoutEditor } from "../components/LayoutEditor.tsx";
 import { Presence } from "../components/Presence.tsx";
-import { hear } from "../services/bus.service.ts";
+import { hear, MENU_BROWSER } from "../services/bus.service.ts";
 import { GoalBar } from "../components/GoalBar.tsx";
 import { Palette } from "../components/Palette.tsx";
 import { VoiceOn } from "../context/VoiceOn.tsx";
@@ -220,6 +220,12 @@ export function App({ store }: { store: FeedStore }) {
     else if (ask.do === "compose") { if (ask.replyTo) composer.current?.setReply(ask.replyTo, ask.task ?? ""); composer.current?.setText(ask.text); }
     else if (ask.do === "send") void (composer.current?.send(ask.text) ?? Promise.resolve(null)).then((how) => ask.sent?.(how));
   }), []);
+  // View → Browser in the desktop app's menu: as /browser.
+  useEffect(() => {
+    const browser = () => act.current.command("browser");
+    addEventListener(MENU_BROWSER, browser);
+    return () => removeEventListener(MENU_BROWSER, browser);
+  }, []);
   useEffect(() => {
     const onKey = (ev: KeyboardEvent) => {
       // The keys are the shortcut list's (shortcuts.ts), which the shortcut sheet shows.
@@ -411,7 +417,7 @@ export function App({ store }: { store: FeedStore }) {
                 : <ZoneBoundary name="The terminal"><Suspense fallback={<LazyWait inline />}><TerminalPanel project={project?.id} onHide={toggleTerminal} ready={!!S} actions={S?.settings.termActions} onSetUp={setUpTerminal} /></Suspense></ZoneBoundary>;
               case "browser": return state === "collapsed"
                 ? <BrowserRail onShow={toggleBrowser} />
-                : <ZoneBoundary name="The browser"><Suspense fallback={<LazyWait inline />}><BrowserPanel onHide={toggleBrowser} onAttach={page ? undefined : onAttachShot} /></Suspense></ZoneBoundary>;
+                : <ZoneBoundary name="The browser"><Suspense fallback={<LazyWait inline />}><BrowserPanel onHide={toggleBrowser} onAttach={page ? undefined : onAttachShot} project={project?.id} /></Suspense></ZoneBoundary>;
               default: return (
                 <div className="zone-empty">
                   <b>Empty zone</b>

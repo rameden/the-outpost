@@ -10,7 +10,24 @@ export type BrowserTab = {
   canGoBack: boolean;
   canGoForward: boolean;
   crew?: BrowserCrew; // the crew member whose tab this is: each one that browses gets one of its own
+  emulation?: BrowserEmulation; // the size it's drawn at and its colour scheme (absent: fit to the panel, as the system)
 };
+
+// How a tab is drawn. size: "fit" keeps the tab the panel's size; "phone" and "tablet" give it that
+// fixed viewport (BROWSER_SIZES), drawn centred in the panel and scaled down to fit. scheme: what
+// the page's prefers-color-scheme says ("auto": whatever Chrome's own default is, light).
+export type BrowserSize = "fit" | "phone" | "tablet";
+export type BrowserScheme = "auto" | "light" | "dark";
+export type BrowserEmulation = { size: BrowserSize; scheme: BrowserScheme };
+export const BROWSER_SIZES = { phone: { width: 375, height: 812 }, tablet: { width: 768, height: 1024 } } as const;
+// POST /api/browser/emulate: change either or both. Answers { tab: BrowserTab }.
+export type BrowserEmulateRequest = { tab: string; size?: BrowserSize; scheme?: BrowserScheme };
+
+// GET /api/browser/servers: the dev servers up on this machine that this outpost started, for the
+// address bar to suggest. A port something listens on, whose process came from one of the
+// outpost's terminals or from a command the crew ran (from), with the folder it was started in
+// (project: the linked folder's name, else the folder's own) and, for a terminal, its tab's title.
+export type BrowserDevServer = { port: number; url: string; command: string; from: "terminal" | "crew"; project?: string; terminal?: string };
 
 export type BrowserCrew = { id: string; name: string; emoji?: string };
 

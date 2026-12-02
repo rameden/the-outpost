@@ -81,6 +81,7 @@ Every `CAMP_` variable also answers to an `OUTPOST_` name: `OUTPOST_PORT` is `CA
 | `OUTPOST_IMAGE_MODEL` | The OpenAI image model for crew members with the images ability. `gpt-image-2.6-sunburst` unless set; `gpt-image-2.6-flare` is faster and cheaper. |
 | `OUTPOST_SECRETS` | `=file` keeps tokens such as Jira's in `camp/.env.secrets.json` (readable only by you) instead of the system's credential store. |
 | `OUTPOST_TRACE` | `=off` stops saving what each run was sent to `camp/traces/`. |
+| `OUTPOST_CHROME` | The path to Chrome, Chromium or Edge for [the in-app browser](how-it-works.md#the-browser), where the outpost can't find one by itself. |
 | `CAMP_SEARCH_INDEX` | `=off` searches the files directly, without `camp/index.db`. |
 | `CAMP_SIGN_IN_LINK` | `=1` prints the one-time sign-in link even when the output isn't a terminal. The star chart and `npm run ui` set it, since they read the line as it comes; anywhere the output goes to a file, leave it unset, so no code sits in a log. |
 | `CAMP_CHART` | Set by the star chart on each outpost it starts, so the header can link back to it. Not one to set yourself. |

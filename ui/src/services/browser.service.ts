@@ -2,7 +2,7 @@
 // its state, opening, closing and switching tabs, going places, and your input on the page.
 // The stream of pictures is useBrowser's (ui/src/browser/useBrowser.ts), at browserStreamUrl.
 
-import type { BrowserInput, BrowserScreenshot, BrowserState } from "../../../src/shared/browser.ts";
+import type { BrowserDevServer, BrowserInput, BrowserScheme, BrowserScreenshot, BrowserSize, BrowserState, BrowserTab } from "../../../src/shared/browser.ts";
 import { api } from "./api.service.ts";
 
 export const browserState = () => api<BrowserState>("/api/browser");
@@ -22,3 +22,7 @@ export const screenshot = (tab: string, full = false) => api<BrowserScreenshot>(
 // Take the page from the crew member using it (or from the one whose tab `tab` is), or give it back.
 export const takeOver = (tab?: string) => api<BrowserState>("/api/browser/driver", tab ? { take: true, tab } : { take: true });
 export const giveBack = () => api<BrowserState>("/api/browser/driver", { take: false });
+// Draw a tab at a fixed size or fitted to the panel, and light or dark (either or both).
+export const emulate = (tab: string, change: { size?: BrowserSize; scheme?: BrowserScheme }) => api<{ tab: BrowserTab }>("/api/browser/emulate", { tab, ...change });
+// The dev servers this outpost's terminals and the crew's commands have up, for the address bar.
+export const devServers = () => api<{ servers: BrowserDevServer[] }>("/api/browser/servers");

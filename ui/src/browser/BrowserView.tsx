@@ -7,10 +7,13 @@
 // focus its keys are the page's, not Outpost's: the page's own shortcuts stay quiet (matches() in
 // config/shortcuts.ts), and Escape lets go of the keyboard. Paste sends what's on the clipboard as text.
 // While a crew member drives the tab (locked), you watch: nothing you do is sent until you take over.
+// A tab at a fixed size (fixed: a phone's or a tablet's, from ViewportMenu.tsx) is drawn centred,
+// at its own size or scaled down to fit, never up; the panel's size is still sent, for its scale.
 
 import { useEffect, useMemo, useRef, type KeyboardEvent, type PointerEvent } from "react";
 import type { BrowserFrame } from "../../../src/shared/browser.ts";
 import { resizeTab, sendInput } from "../services/browser.service.ts";
+import { cx } from "../utils/format.ts";
 import { buttonOf, InputQueue, keyInput, modifiersOf, toViewport } from "./input.ts";
 
 const RESIZE_PAUSE_MS = 150;
@@ -18,11 +21,11 @@ const MAX_SCALE = 2;
 const DOUBLE_CLICK_MS = 500;
 
 // tab: the tab shown. onError: an input or resize the server turned down (the tab may have closed).
-// locked: a crew member is using it, so your input isn't sent.
-export function BrowserView({ tab, frame, onError, locked = false }: { tab: string; frame: BrowserFrame | null; onError?: (e: unknown) => void; locked?: boolean }) {
+// locked: a crew member is using it, so your input isn't sent. fixed: it's at a fixed size, drawn centred.
+export function BrowserView({ tab, frame, onError, locked = false, fixed = false }: { tab: string; frame: BrowserFrame | null; onError?: (e: unknown) => void; locked?: boolean; fixed?: boolean }) {
   const area = useRef<HTMLDivElement>(null);
-  const latest = useRef({ frame, onError, locked });
-  latest.current = { frame, onError, locked };
+  const latest = useRef({ frame, onError, locked, fixed });
+  latest.current = { frame, onError, locked, fixed };
   const queue = useMemo(() => {
     const q = new InputQueue((input) => sendInput(tab, input), (e) => latest.current.onError?.(e));
     const push = q.push.bind(q);
@@ -56,7 +59,7 @@ export function BrowserView({ tab, frame, onError, locked = false }: { tab: stri
     const f = latest.current.frame, el = area.current;
     if (!f || !el) return null;
     const r = el.getBoundingClientRect();
-    return toViewport(r, f, ev.clientX - r.left, ev.clientY - r.top);
+    return toViewport(r, f, ev.clientX - r.left, ev.clientY - r.top, latest.current.fixed);
   };
 
   // A second press close by, soon after the first, is a double click (and a third a triple).
@@ -122,14 +125,15 @@ export function BrowserView({ tab, frame, onError, locked = false }: { tab: stri
   };
 
   return (
-    <div className={locked ? "browser-view locked" : "browser-view"} ref={area} tabIndex={0} role="application" aria-roledescription="browser page"
+    <div className={cx("browser-view", locked && "locked", fixed && "fixed")} ref={area} tabIndex={0} role="application" aria-roledescription="browser page"
       aria-label={locked ? "The page, in use by someone else. Take over to use it yourself." : "The page. Click to use it; Escape gives the keyboard back."}
       aria-disabled={locked || undefined}
       onPointerDown={down} onPointerUp={up} onPointerMove={moved} onContextMenu={(e) => e.preventDefault()}
       onKeyDown={key("down")} onKeyUp={key("up")}
       onPaste={(e) => { const text = e.clipboardData.getData("text/plain"); e.preventDefault(); if (text) queue.push({ kind: "text", text }); }}>
       {frame
-        ? <img className="browser-frame" src={`data:image/jpeg;base64,${frame.data}`} alt="" draggable={false} />
+        ? <img className="browser-frame" src={`data:image/jpeg;base64,${frame.data}`} alt="" draggable={false}
+          style={fixed ? { width: frame.width / (frame.scale || 1), height: frame.height / (frame.scale || 1) } : undefined} />
         : <div className="browser-wait" role="status">Waiting for the page…</div>}
     </div>
   );

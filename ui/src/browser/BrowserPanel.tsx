@@ -11,17 +11,24 @@
 //
 // The crew browse here too, each in a tab of their own (marked with their emoji). While one is
 // using the page you watch it, and DriverBar.tsx offers Take over (and then Give back).
+//
+// Clicking in the address bar lists the dev servers this outpost has up, the page you were last on
+// in this project and your recent addresses (suggestions.ts): arrow keys and Enter, or a click, go
+// to one. The phone button (ViewportMenu.tsx) draws the tab at a phone's or tablet's size, and
+// light or dark.
 
-import { memo, useEffect, useRef, useState, type FormEvent } from "react";
-import type { BrowserScreenshot, BrowserTab } from "../../../src/shared/browser.ts";
+import { memo, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import type { BrowserDevServer, BrowserEmulation, BrowserScreenshot, BrowserTab } from "../../../src/shared/browser.ts";
 import { Drawer, Icon } from "../components/bits.tsx";
 import { errorText, statusOf } from "../services/api.service.ts";
-import { closeTab, frontTab, goHistory, navigate, openTab, screenshot } from "../services/browser.service.ts";
+import { closeTab, devServers, emulate, frontTab, goHistory, navigate, openTab, screenshot } from "../services/browser.service.ts";
 import { usePopover } from "../hooks/usePopover.ts";
 import { cx } from "../utils/format.ts";
 import { BrowserView } from "./BrowserView.tsx";
 import { DriverBar } from "./DriverBar.tsx";
+import { lastAddress, recentAddresses, rememberAddress, suggestionsFor } from "./suggestions.ts";
 import { useBrowser } from "./useBrowser.ts";
+import { ViewportMenu } from "./ViewportMenu.tsx";
 
 const BLANK = /^about:blank$/i;
 // What a tab's address bar shows: nothing for a blank tab.
@@ -37,7 +44,8 @@ const openable = (url: string) => /^https?:\/\//i.test(url);
 const SAID_MS = 4000; // how long "Attached …" stays
 
 // onAttach: hands a saved picture to the message box. Without it (a page with no message box) there's no camera.
-export const BrowserPanel = memo(function BrowserPanel({ onHide, onAttach }: { onHide: () => void; onAttach?: (shot: BrowserScreenshot) => void }) {
+// project: the id of the project you're in, whose last page the address bar suggests.
+export const BrowserPanel = memo(function BrowserPanel({ onHide, onAttach, project }: { onHide: () => void; onAttach?: (shot: BrowserScreenshot) => void; project?: string }) {
   const { state, frame, error: unreachable, refresh, setState } = useBrowser(true);
   const tabs = state?.tabs ?? [];
   const front = tabs.find((t) => t.id === state?.front) ?? null;
@@ -58,9 +66,10 @@ export const BrowserPanel = memo(function BrowserPanel({ onHide, onAttach }: { o
     setProblem(errorText(e));
     if (statusOf(e) === 404 || statusOf(e) === 503) void refresh();
   };
-  const go = async (ev?: FormEvent) => {
+  const go = async (ev?: FormEvent, to?: string) => {
     ev?.preventDefault();
-    const typed = draft.trim();
+    setListed(false);
+    const typed = (to ?? draft).trim();
     if (!typed) return;
     setProblem("");
     try {
@@ -69,6 +78,26 @@ export const BrowserPanel = memo(function BrowserPanel({ onHide, onAttach }: { o
       if (typedNow.current.trim() === typed) setEditing(false); // (unless you've typed something else meanwhile)
     } catch (e) { fail(e); }
   };
+  // Your own pages (not a crew member's) are remembered for the suggestions, once they've loaded.
+  useEffect(() => {
+    if (front && !front.crew && !front.loading) rememberAddress(front.url, project);
+  }, [front?.url, front?.loading, front?.crew, project]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // The suggestions under the address bar: asked for each time it gets focus.
+  const [listed, setListed] = useState(false);
+  const [servers, setServers] = useState<BrowserDevServer[]>([]);
+  const [active, setActive] = useState(-1);
+  const stored = useMemo(() => (listed ? { last: lastAddress(project), recent: recentAddresses() } : { recent: [] }), [listed, project]);
+  const suggestions = listed ? suggestionsFor({ servers, ...stored, typed: editing ? draft : "" }) : [];
+  useEffect(() => { setActive(-1); }, [listed, draft]);
+  const asked = useRef(0);
+  const focused = () => {
+    setListed(true);
+    const n = ++asked.current;
+    devServers().then((r) => { if (n === asked.current) setServers(r.servers); }).catch(() => { if (n === asked.current) setServers([]); });
+  };
+  const pick = (url: string) => { setDraft(url); setEditing(true); void go(undefined, url); };
+
   const newTab = async () => {
     setProblem("");
     try { await openTab(); await refresh(); setEditing(false); address.current?.focus(); } catch (e) { fail(e); }
@@ -101,6 +130,13 @@ export const BrowserPanel = memo(function BrowserPanel({ onHide, onAttach }: { o
       setSaid(`Attached ${full ? "the whole page" : "the visible area"} to your message${shot.cut ? " (the page is too long for one picture, so it stops partway)" : ""}.`);
     } catch (e) { fail(e); }
     finally { setShooting(false); }
+  };
+
+  // The front tab's size and colour scheme.
+  const look = async (change: Partial<BrowserEmulation>) => {
+    if (!front) return;
+    setProblem("");
+    try { await emulate(front.id, change); } catch (e) { fail(e); }
   };
 
   const off = state && !state.available;
@@ -143,9 +179,38 @@ export const BrowserPanel = memo(function BrowserPanel({ onHide, onAttach }: { o
               <button type="button" className="hist-icon" aria-label="Reload" title="Reload" disabled={!front} onClick={() => void history("reload")}><Icon name="refresh" /></button>
               <input ref={address} className="browser-address" aria-label="Address" value={draft} placeholder="An address, like localhost:5173"
                 spellCheck={false} autoCapitalize="off" autoCorrect="off" autoComplete="off" aria-invalid={!!problem || undefined}
-                onChange={(e) => { setDraft(e.target.value); setEditing(true); }}
-                onFocus={(e) => e.target.select()}
-                onKeyDown={(e) => { if (e.key === "Escape" && editing) { e.preventDefault(); setEditing(false); setProblem(""); } }} />
+                role="combobox" aria-autocomplete="list" aria-controls="browser-suggestions" aria-expanded={suggestions.length > 0}
+                aria-activedescendant={active >= 0 && suggestions[active] ? `browser-suggestion-${active}` : undefined}
+                onChange={(e) => { setDraft(e.target.value); setEditing(true); setListed(true); }}
+                onFocus={(e) => { e.target.select(); focused(); }}
+                onBlur={() => setListed(false)}
+                onKeyDown={(e) => {
+                  if ((e.key === "ArrowDown" || e.key === "ArrowUp") && suggestions.length) {
+                    e.preventDefault();
+                    const step = e.key === "ArrowDown" ? 1 : -1;
+                    // (-1 is the address as you typed it: past either end the choice goes back to it.)
+                    setActive((a) => { const next = a + step; return next >= suggestions.length ? -1 : next < -1 ? suggestions.length - 1 : next; });
+                  } else if (e.key === "Enter" && active >= 0 && suggestions[active]) {
+                    e.preventDefault();
+                    pick(suggestions[active].url);
+                  } else if (e.key === "Escape" && (listed || editing)) {
+                    e.preventDefault();
+                    if (suggestions.length && listed) setListed(false);
+                    else { setEditing(false); setProblem(""); }
+                  }
+                }} />
+              {suggestions.length > 0 && (
+                <ul className="popover browser-suggestions" id="browser-suggestions" role="listbox" aria-label="Suggestions">
+                  {suggestions.map((sg, i) => (
+                    <li key={sg.url} id={`browser-suggestion-${i}`} role="option" aria-selected={i === active} className={i === active ? "mention-item active" : "mention-item"}
+                      onMouseDown={(e) => e.preventDefault()} onMouseEnter={() => setActive(i)} onClick={() => pick(sg.url)}>
+                      <span className="browser-suggestion-url">{sg.label}</span>
+                      <small>{sg.kind === "server" ? `Dev server${sg.detail ? ` · ${sg.detail}` : ""}` : sg.detail ?? "Recent"}</small>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              <ViewportMenu emulation={front?.emulation} disabled={!front || locked} onChange={(c) => void look(c)} />
               {onAttach && (
                 <span className="browser-shot" ref={shotMenu.box}>
                   <button type="button" className="hist-icon" aria-label="Screenshot" disabled={!front || shooting} aria-busy={shooting || undefined}
@@ -171,7 +236,7 @@ export const BrowserPanel = memo(function BrowserPanel({ onHide, onAttach }: { o
             {unreachable && !state && <div className="form-error browser-error" role="alert">{unreachable}</div>}
             {state && <DriverBar state={state} front={front?.id} onState={setState} onShow={(id) => void choose(id)} onError={fail} />}
             {front
-              ? <BrowserView key={front.id} tab={front.id} frame={frame} onError={fail} locked={locked} />
+              ? <BrowserView key={front.id} tab={front.id} frame={frame} onError={fail} locked={locked} fixed={!!front.emulation && front.emulation.size !== "fit"} />
               : state && (
                 <div className="browser-empty">
                   <b>No page open</b>

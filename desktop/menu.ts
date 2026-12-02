@@ -15,7 +15,15 @@ export type MenuDoes = {
   chart: () => void;                              // show the star chart's window, opening it if it was closed
   outposts: { name: string; show: () => void }[]; // the outposts' windows that are open (listed where the system doesn't list them itself)
   log: () => void;                                // open the app's log (desktop/log.ts)
+  browser: () => void;                            // show or hide the Browser section of the outpost window in front
 };
+
+// View → Browser reaches the page this way: main.ts sends "browser" on PAGE_CHANNEL to the outpost
+// window in front, and its preload (desktop/preload.ts) fires BROWSER_EVENT on the page's window,
+// which the page takes as /browser (ui/src/services/bus.service.ts, MENU_BROWSER). A plain event
+// with nothing in it: the page is given nothing it could call back with.
+export const PAGE_CHANNEL = "outpost:menu";
+export const BROWSER_EVENT = "outpost:menu-browser";
 
 type Item = MenuItemConstructorOptions;
 const line: Item = { type: "separator" };
@@ -41,6 +49,7 @@ export function menuTemplate(platform: NodeJS.Platform, does: MenuDoes): Item[] 
     { role: "pasteAndMatchStyle", accelerator: "Shift+CmdOrCtrl+V" }, { role: "selectAll", accelerator: "CmdOrCtrl+A" },
   ] };
   const view: Item = { label: "View", submenu: [
+    { label: "Browser", click: does.browser }, line, // no key: /browser is the page's own way
     { role: "reload", accelerator: "CmdOrCtrl+R" }, { role: "forceReload", accelerator: "Shift+CmdOrCtrl+R" },
     { role: "toggleDevTools", accelerator: mac ? "Alt+Cmd+I" : "Ctrl+Shift+I" },
     { label: "Show Log", click: does.log }, line, // no key: it's rarely wanted, and the page has most of them

@@ -1,9 +1,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import type { MenuItemConstructorOptions } from "electron";
-import { asWritten, dockTemplate, keysIn, menuTemplate } from "./menu.ts";
+import { asWritten, BROWSER_EVENT, dockTemplate, keysIn, menuTemplate } from "./menu.ts";
 
-const NOTHING = { chart: () => {}, outposts: [], log: () => {} };
+const NOTHING = { chart: () => {}, outposts: [], log: () => {}, browser: () => {} };
 const labels = (items: MenuItemConstructorOptions[]) => items.map((i) => i.label);
 const under = (items: MenuItemConstructorOptions[], label: string) => (items.find((i) => i.label === label)?.submenu ?? []) as MenuItemConstructorOptions[];
 
@@ -19,7 +20,7 @@ test("the menu bar: the app's own menu on a Mac, and File, Edit, View and Window
 
 test("Window: Star Chart shows the chart, and the open outposts are listed where the system doesn't list them", () => {
   const seen: string[] = [];
-  const does = { chart: () => seen.push("chart"), outposts: [{ name: "Outpost: Mae", show: () => seen.push("Mae") }, { name: "Outpost: Work", show: () => seen.push("Work") }], log: () => seen.push("log") };
+  const does = { chart: () => seen.push("chart"), outposts: [{ name: "Outpost: Mae", show: () => seen.push("Mae") }, { name: "Outpost: Work", show: () => seen.push("Work") }], log: () => seen.push("log"), browser: () => seen.push("browser") };
   const click = (items: MenuItemConstructorOptions[], label: string) => (items.find((i) => i.label === label)?.click as (() => void) | undefined)?.();
 
   const mac = under(menuTemplate("darwin", does), "Window");
@@ -39,6 +40,21 @@ test("View: Show Log opens the log, on every system", () => {
     assert.equal(opened, 1, platform);
     assert.equal(item?.accelerator, undefined);
   }
+});
+
+test("View: Browser shows or hides the browser, on every system, with no key; the page hears the same event", async () => {
+  for (const platform of ["darwin", "win32", "linux"] as const) {
+    let asked = 0;
+    const items = under(menuTemplate(platform, { ...NOTHING, browser: () => { asked++; } }), "View");
+    const item = items.find((i) => i.label === "Browser");
+    assert.equal(items[0], item, `${platform}: first in View`);
+    (item?.click as (() => void) | undefined)?.();
+    assert.equal(asked, 1, platform);
+    assert.equal(item?.accelerator, undefined);
+  }
+  // The page's side of it, read as it is (bus.service.ts can't be loaded here: it is the page's).
+  const bus = await readFile(new URL(["..", "ui", "src", "services", "bus.service.ts"].join("/"), import.meta.url), "utf8");
+  assert.ok(bus.includes(`MENU_BROWSER = ${JSON.stringify(BROWSER_EVENT)}`), "the page listens for the event the preload fires");
 });
 
 test("asWritten: a menu key the way the page's shortcut sheet writes one", () => {

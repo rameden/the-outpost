@@ -19,9 +19,11 @@ import { randomBytes } from "node:crypto";
 import type { Terminal as Screen } from "@xterm/headless";
 import { getProject } from "../projects/conversations.service.js";
 import { loadLinks } from "../projects/links.service.js";
+import { listTerminalsWith } from "../browser/devservers.service.js";
 import { CAMP_ROOT } from "../../tools/tools.tool.js";
 
 type Pty = {
+  pid: number;
   onData: (fn: (d: string) => void) => void; onExit: (fn: (e: { exitCode: number }) => void) => void;
   write: (d: string) => void; resize: (cols: number, rows: number) => void; kill: (signal?: string) => void;
 };
@@ -38,6 +40,10 @@ const sessions = new Map<string, Session>();
 export type TerminalInfo = { id: string; title: string; cwd: string; exited: number | null; last: string; action?: string;
   locked?: boolean }; // you locked it: quick actions (other than the one that opened it) don't type into it
 const info = (s: Session): TerminalInfo => ({ id: s.id, title: s.title, cwd: s.cwd, exited: s.exited, last: s.screen ? lastLine(s.screen) : "", ...(s.action ? { action: s.action } : {}), ...(s.locked ? { locked: true } : {}) });
+// The shells of the sessions still running: where the browser looks for dev servers you started (devservers.service.ts).
+export const terminalShells = (): { pid: number; title: string; cwd: string }[] =>
+  [...sessions.values()].filter((s) => s.exited === null && s.pty.pid).map((s) => ({ pid: s.pty.pid, title: s.title, cwd: s.cwd }));
+listTerminalsWith(terminalShells);
 export const listTerminals = (): TerminalInfo[] => [...sessions.values()].sort((a, b) => a.opened - b.opened).map(info);
 
 // node-pty ships ready-built for macOS and Windows, but its macOS helper can arrive without its

@@ -7,6 +7,8 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { BrowserState, BrowserTab } from "../../../src/shared/browser.ts";
 import { BrowserPanel, tabLabel } from "./BrowserPanel.tsx";
 import { keyInput, toViewport } from "./input.ts";
+import { addressLabel, rememberAddress, suggestionsFor } from "./suggestions.ts";
+import { emulationLabel } from "./ViewportMenu.tsx";
 
 const tab = (id: string, over: Partial<BrowserTab> = {}): BrowserTab => ({ id, url: `http://localhost:5173/${id}`, title: `Page ${id}`, loading: false, canGoBack: false, canGoForward: false, ...over });
 let state: BrowserState;
@@ -18,6 +20,7 @@ const send = (name: string, data: unknown, at = streams.at(-1)!) => act(() => at
 beforeEach(() => {
   state = { available: true, running: true, tabs: [], driver: { kind: "you" } };
   answers = {}; posts.length = 0; streams.length = 0;
+  localStorage.clear();
   vi.stubGlobal("EventSource", class {
     me: (typeof streams)[number];
     constructor(url: string) { this.me = { url, listeners: {}, closed: false }; streams.push(this.me); }
@@ -42,6 +45,12 @@ beforeEach(() => {
       return json(state);
     }
     if (path === "/api/browser/navigate" || path === "/api/browser/history") return json({ tab: body.tab });
+    if (path === "/api/browser/servers") return json({ servers: [] });
+    if (path === "/api/browser/emulate") {
+      const t = state.tabs.find((x) => x.id === body.tab)!;
+      const emulation = { size: "fit", scheme: "auto", ...t.emulation, ...(body.size ? { size: body.size } : {}), ...(body.scheme ? { scheme: body.scheme } : {}) };
+      return json({ tab: { ...t, emulation } });
+    }
     if (path === "/api/browser/driver") {
       const d = state.driver;
       const of = state.tabs.find((t) => t.id === body.tab)?.crew;
@@ -56,7 +65,7 @@ beforeEach(() => {
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
 const tabs = () => screen.queryAllByRole("tab").map((t) => `${t.textContent}${t.getAttribute("aria-selected") === "true" ? " *" : ""}`);
-const address = () => screen.getByRole("textbox", { name: "Address" }) as HTMLInputElement;
+const address = () => screen.getByRole("combobox", { name: "Address" }) as HTMLInputElement;
 const typeAndGo = (text: string) => {
   fireEvent.change(address(), { target: { value: text } });
   fireEvent.submit(address().closest("form")!);
@@ -336,4 +345,139 @@ test("a crew member busy in a tab that isn't showing can be shown, and nothing i
   send("state", { ...state, front: "mine", driver: { kind: "you" }, held: undefined });
   await vi.waitFor(() => expect(screen.queryByRole("button", { name: "Take over" })).toBeNull());
   expect(screen.queryByRole("status", { name: /tab/ })).toBeNull();
+});
+
+// ---- the address bar's suggestions ----
+
+const SERVERS = [
+  { port: 5173, url: "http://localhost:5173/", command: "node vite", from: "terminal" as const, project: "web", terminal: "web" },
+  { port: 3000, url: "http://localhost:3000/", command: "npm start", from: "crew" as const, project: "api" },
+];
+
+test("suggestions: dev servers first, then this project's last page, then recent ones, each once; typing narrows them", () => {
+  const all = suggestionsFor({ servers: SERVERS, last: "http://localhost:5173/settings", recent: ["https://example.com/", "http://localhost:5173/", "file:///etc/passwd"] });
+  expect(all.map((s) => [s.kind, s.label, s.detail])).toEqual([
+    ["server", "localhost:5173", "web · node vite"],
+    ["server", "localhost:3000", "api · started by the crew: npm start"],
+    ["last", "localhost:5173/settings", "Last page in this project"],
+    ["recent", "example.com", undefined],
+  ]);
+  expect(suggestionsFor({ servers: SERVERS, recent: [], typed: "api" }).map((s) => s.label)).toEqual(["localhost:3000"]);
+  expect(suggestionsFor({ servers: [], recent: ["https://example.com/a"], typed: "EXAMPLE" }).map((s) => s.label)).toEqual(["example.com/a"]);
+  expect(suggestionsFor({ servers: [], recent: [] })).toEqual([]);
+  expect(addressLabel("https://example.com/")).toBe("example.com");
+  expect(addressLabel("http://localhost:5173/a/")).toBe("localhost:5173/a/");
+});
+
+test("pages you were on are remembered, newest first, eight at most; a project keeps its last", () => {
+  for (let i = 0; i < 10; i++) rememberAddress(`http://localhost:${4000 + i}/`, i % 2 ? "p1" : undefined);
+  rememberAddress("about:blank", "p1");
+  rememberAddress("http://localhost:4002/", undefined);
+  const list = suggestionsFor({ servers: [], recent: JSON.parse(localStorage.getItem("camp-browser-recent")!), last: localStorage.getItem("camp-browser-last:p1")! });
+  expect(list[0]).toMatchObject({ kind: "last", label: "localhost:4009" });
+  expect(list.slice(1).map((s) => s.label)).toEqual(["localhost:4002", "localhost:4008", "localhost:4007", "localhost:4006", "localhost:4005", "localhost:4004", "localhost:4003"]);
+});
+
+test("clicking in the address bar asks for the dev servers and lists them; arrows and Enter go to one, Escape closes the list", async () => {
+  answers["/api/browser/servers"] = { status: 200, body: { servers: SERVERS } };
+  state = { ...state, tabs: [tab("a", { url: "about:blank", title: "" })], front: "a" };
+  render(<BrowserPanel onHide={() => {}} project="p1" />);
+  await vi.waitFor(() => expect(tabs()).toEqual(["New tab *"]));
+  fireEvent.focus(address());
+  const options = async () => (await screen.findAllByRole("option")).map((o) => o.textContent);
+  expect(await options()).toEqual(["localhost:5173Dev server · web · node vite", "localhost:3000Dev server · api · started by the crew: npm start"]);
+  expect(address().getAttribute("aria-expanded")).toBe("true");
+
+  fireEvent.keyDown(address(), { key: "ArrowDown" });
+  fireEvent.keyDown(address(), { key: "ArrowDown" });
+  expect(screen.getAllByRole("option")[1].getAttribute("aria-selected")).toBe("true");
+  expect(address().getAttribute("aria-activedescendant")).toBe("browser-suggestion-1");
+  fireEvent.keyDown(address(), { key: "Enter" });
+  await vi.waitFor(() => expect(posts.at(-1)).toEqual({ path: "/api/browser/navigate", body: { tab: "a", url: "http://localhost:3000/" } }));
+  expect(screen.queryByRole("listbox")).toBeNull();
+
+  // Typing narrows the list; a click goes there too. Escape closes the list and keeps what you typed.
+  fireEvent.change(address(), { target: { value: "5173" } });
+  await vi.waitFor(() => expect(screen.getAllByRole("option").map((o) => o.textContent?.slice(0, 14))).toEqual(["localhost:5173"]));
+  fireEvent.keyDown(address(), { key: "Escape" });
+  expect(screen.queryByRole("listbox")).toBeNull();
+  expect(address().value).toBe("5173");
+  fireEvent.change(address(), { target: { value: "517" } });
+  fireEvent.click(await screen.findByRole("option"));
+  await vi.waitFor(() => expect(posts.at(-1)).toEqual({ path: "/api/browser/navigate", body: { tab: "a", url: "http://localhost:5173/" } }));
+});
+
+test("a page you were on is suggested next time, as this project's last; a crew member's isn't", async () => {
+  state = { ...state, tabs: [tab("a", { url: "http://localhost:8080/docs" }), tab("c", { url: "http://localhost:9090/", crew: { id: "test-pilot", name: "Test Pilot" } })], front: "a" };
+  const first = render(<BrowserPanel onHide={() => {}} project="p1" />);
+  await vi.waitFor(() => expect(address().value).toBe("http://localhost:8080/docs"));
+  send("state", { ...state, front: "c" });
+  await vi.waitFor(() => expect(address().value).toBe("http://localhost:9090/"));
+  first.unmount();
+  state = { ...state, tabs: [tab("b", { url: "about:blank", title: "" })], front: "b" };
+  render(<BrowserPanel onHide={() => {}} project="p1" />);
+  await vi.waitFor(() => expect(tabs()).toEqual(["New tab *"]));
+  fireEvent.focus(address());
+  expect((await screen.findAllByRole("option")).map((o) => o.textContent)).toEqual(["localhost:8080/docsLast page in this project"]);
+});
+
+test("a server that can't be asked just means no dev servers", async () => {
+  answers["/api/browser/servers"] = { status: 500, body: { error: "no" } };
+  state = { ...state, tabs: [tab("a", { url: "about:blank", title: "" })], front: "a" };
+  render(<BrowserPanel onHide={() => {}} />);
+  await vi.waitFor(() => expect(tabs()).toEqual(["New tab *"]));
+  fireEvent.focus(address());
+  await new Promise((r) => setTimeout(r, 20));
+  expect(screen.queryByRole("listbox")).toBeNull();
+  expect(screen.queryByRole("alert")).toBeNull();
+});
+
+// ---- size and colour scheme ----
+
+test("the size and colour scheme menu shows the tab's own and sends a change for the front tab", async () => {
+  state = { ...state, tabs: [tab("a", { emulation: { size: "phone", scheme: "dark" } })], front: "a" };
+  render(<BrowserPanel onHide={() => {}} />);
+  const button = await screen.findByRole("button", { name: "Size and colour scheme" });
+  await vi.waitFor(() => expect(button.getAttribute("title")).toBe("Size and colour scheme: Phone, dark"));
+  fireEvent.click(button);
+  const checked = () => screen.getAllByRole("menuitemradio").filter((i) => i.getAttribute("aria-checked") === "true").map((i) => i.textContent);
+  expect(checked()).toEqual(["Phone375 × 812", "Dark"]);
+  fireEvent.click(screen.getByRole("menuitemradio", { name: /Tablet/ }));
+  await vi.waitFor(() => expect(posts.at(-1)).toEqual({ path: "/api/browser/emulate", body: { tab: "a", size: "tablet" } }));
+  expect(screen.queryByRole("menu")).toBeNull();
+  fireEvent.click(button);
+  fireEvent.click(screen.getByRole("menuitemradio", { name: "Default" }));
+  await vi.waitFor(() => expect(posts.at(-1)).toEqual({ path: "/api/browser/emulate", body: { tab: "a", scheme: "auto" } }));
+  expect(emulationLabel({ size: "fit", scheme: "auto" })).toBe("");
+  expect(emulationLabel({ size: "tablet", scheme: "auto" })).toBe("Tablet");
+});
+
+test("the menu is off with no tab, and while a crew member drives the tab", async () => {
+  render(<BrowserPanel onHide={() => {}} />);
+  await screen.findByText("No page open");
+  expect((screen.getByRole("button", { name: "Size and colour scheme" }) as HTMLButtonElement).disabled).toBe(true);
+  cleanup();
+  state = { ...state, tabs: [tab("c", { crew: { id: "test-pilot", name: "Test Pilot" } })], front: "c", driver: { kind: "crew", id: "test-pilot", name: "Test Pilot", tab: "c" } };
+  render(<BrowserPanel onHide={() => {}} />);
+  await vi.waitFor(() => expect((screen.getByRole("button", { name: "Size and colour scheme" }) as HTMLButtonElement).disabled).toBe(true));
+});
+
+test("a phone-sized tab is drawn centred, never larger than itself, and a click maps through that", async () => {
+  // A 375×812 tab at scale 2 in an 800×600 area: scaled to 600/812, centred across.
+  const frame = { width: 750, height: 1624, scale: 2 };
+  const fit = 600 / 812, left = (800 - 375 * fit) / 2;
+  expect(toViewport({ width: 800, height: 600 }, frame, left + 10 * fit, 20 * fit, true)).toEqual({ x: 10, y: 20 });
+  expect(toViewport({ width: 800, height: 600 }, frame, left - 2, 100, true)).toBeNull(); // in the margin beside it
+  // In an area bigger than it, it stays its own size, in the middle.
+  expect(toViewport({ width: 1000, height: 1000 }, frame, (1000 - 375) / 2 + 5, (1000 - 812) / 2 + 7, true)).toEqual({ x: 5, y: 7 });
+  // Fitted to the panel as before: from the top left, scaled either way.
+  expect(toViewport({ width: 1000, height: 1000 }, frame, 5, 7)).toEqual({ x: Math.round((5 / (1000 / 812)) * 100) / 100, y: Math.round((7 / (1000 / 812)) * 100) / 100 });
+
+  state = { ...state, tabs: [tab("a", { emulation: { size: "phone", scheme: "auto" } })], front: "a" };
+  render(<BrowserPanel onHide={() => {}} />);
+  await vi.waitFor(() => expect(streams.at(-1)?.url).toContain("tab=a"));
+  send("frame", { tab: "a", data: "AAAA", ...frame });
+  const img = await vi.waitFor(() => document.querySelector(".browser-view.fixed .browser-frame") as HTMLImageElement);
+  expect(img.style.width).toBe("375px");
+  expect(img.style.height).toBe("812px");
 });
