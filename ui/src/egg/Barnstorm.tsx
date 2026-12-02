@@ -40,6 +40,8 @@ import { packNow } from "../stores/themes.store.ts";
 const BEST = "camp-barnstorm-best";
 const FLY: Record<string, [number, number]> = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
 const FIRE = " ";
+const STEEPEST = Math.PI / 3; // the most a side-on craft tips its nose up or down
+const TURN_ROUND = 0.32; // ...and how long it takes to turn round, in seconds
 
 // useKonami lives in konami.ts, so the page can listen for the code without loading the game.
 export { useKonami } from "./konami.ts";
@@ -102,6 +104,9 @@ function WreckThePage({ paused, onPause, onResume, onClose, onMode }: GameProps)
     let sky = { width: innerWidth, height: innerHeight };
     let plane: Plane = newPlane(sky);
     let facing = 1; // which way an upright craft (a kid on a bike, say) is looking: 1 right, -1 left
+    // ...and, for one drawn side-on, how far round it's got turning to face that way (0 right, a
+    // half-turn left) and how far its nose is tipped up, both eased toward where they're going.
+    let turnedBy = 0, tipped = 0, drawnAt = 0;
     let bullets: Bullet[] = [], bits: Bit[] = [], tallies: Tally[] = [];
     let gremlins: Gremlin<Wreck>[] = [];
     let points = 0, top = Number(storeGet(BEST)) || 0;
@@ -254,15 +259,18 @@ function WreckThePage({ paused, onPause, onResume, onClose, onMode }: GameProps)
       for (const k of held) { const d = FLY[k]; if (d) { stick.x += d[0]; stick.y += d[1]; } }
       plane = stepPlane(plane, stick, dt, sky);
 
-      // A puff of exhaust behind the tail while the throttle's open.
+      // A puff of exhaust behind the tail while the throttle's open (or the craft's own trail:
+      // the sleigh's stardust, from behind the sleigh, lingering a little).
       puffing -= dt;
       if (stick.y < 0 && puffing <= 0) {
         puffing = 0.045;
-        const back = 7 * PIXEL;
+        const me = skinFor(packNow())?.player, trail = me?.trail;
+        const back = me?.side?.length ? (me.side[0][0].length / 2 - 2) * PIXEL : 7 * PIXEL;
         bits.push({
           x: plane.x - Math.cos(plane.heading) * back, y: plane.y - Math.sin(plane.heading) * back,
           vx: -plane.vx * 0.15 + (Math.random() - 0.5) * 30, vy: -plane.vy * 0.15 + (Math.random() - 0.5) * 30,
-          size: 3, color: "rgba(140, 146, 158, .7)", age: 0, life: 0.3, falls: false,
+          size: trail ? 2 + Math.round(Math.random()) : 3, color: trail ? trail[Math.floor(Math.random() * trail.length)] : "rgba(140, 146, 158, .7)",
+          age: 0, life: trail ? 0.5 : 0.3, falls: false,
         });
       }
 
@@ -379,7 +387,8 @@ function WreckThePage({ paused, onPause, onResume, onClose, onMode }: GameProps)
     };
     // The plane, or whatever the theme pack flies instead.
     const drawPlane = (g: CanvasRenderingContext2D, silhouette?: string) => {
-      const me = skinFor(packNow())?.player, rows = me?.rows ?? SPRITE, paint = me?.paint ?? PAINT;
+      const me = skinFor(packNow())?.player, side = me?.side;
+      const rows = side?.length ? side[Math.floor(clock * 8) % side.length] : me?.rows ?? SPRITE, paint = me?.paint ?? PAINT;
       const w = rows[0].length, h = rows.length;
       const spin = Math.floor(clock * 24) % 2 === 0; // the propeller (or an engine's flame), flickering
       for (let r = 0; r < h; r++) for (let c = 0; c < w; c++) {
@@ -570,10 +579,23 @@ function WreckThePage({ paused, onPause, onResume, onClose, onMode }: GameProps)
       // The plane turns in sixteenths of a half-turn, so its pixels stay pixels; and it narrows as it rolls.
       const notch = Math.PI / 16;
       // (Someone on foot, or a ship, stays the right way up, and looks the way they're going.)
-      const upright = !!skin?.player.upright;
-      if (Math.abs(Math.cos(plane.heading)) > 0.25) facing = Math.cos(plane.heading) < 0 ? -1 : 1;
-      const angle = upright ? 0 : Math.round((plane.heading - UP) / notch) * notch;
-      const roll = upright ? facing : 1 - 0.32 * Math.abs(plane.bank);
+      // One drawn side-on (Santa's sleigh) turns round the moment it's past straight up or down,
+      // like a coin turning over: slow out, quick through the middle (where it's seen end-on, never
+      // quite gone), slow in, in a third of a second. It tips its nose up or down as far as it's
+      // climbing or diving, to a point (past that its driver would be on his side), easing there
+      // in finer steps than the plane turns in.
+      const upright = !!skin?.player.upright, sideOn = upright && !!skin?.player.side?.length;
+      const across = Math.cos(plane.heading);
+      if (Math.abs(across) > (sideOn ? 0.02 : 0.25)) facing = across < 0 ? -1 : 1;
+      const since = Math.min(0.05, Math.max(0, clock - drawnAt)); drawnAt = clock;
+      const goal = facing < 0 ? Math.PI : 0;
+      turnedBy += Math.sign(goal - turnedBy) * Math.min(Math.abs(goal - turnedBy), since * Math.PI / TURN_ROUND);
+      const climb = Math.max(-STEEPEST, Math.min(STEEPEST, Math.atan2(-Math.sin(plane.heading), Math.abs(across))));
+      tipped += (climb - tipped) * Math.min(1, since * 14);
+      const face = Math.cos(turnedBy), fine = notch / 2;
+      const angle = sideOn ? Math.round((face < 0 ? tipped : -tipped) / fine) * fine
+        : upright ? 0 : Math.round((plane.heading - UP) / notch) * notch;
+      const roll = sideOn ? (face < 0 ? -1 : 1) * Math.max(0.12, Math.abs(face)) : upright ? facing : 1 - 0.32 * Math.abs(plane.bank);
       // Its shadow on the page below is what says it's flying.
       g.save(); g.translate(plane.x + 9, plane.y + 12); g.rotate(angle); g.scale(roll * 0.9, 0.9); drawPlane(g, "rgba(0, 0, 0, .22)"); g.restore();
       g.save(); g.translate(plane.x, plane.y); g.rotate(angle); g.scale(roll, 1); drawPlane(g); g.restore();
