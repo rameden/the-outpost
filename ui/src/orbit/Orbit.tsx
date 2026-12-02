@@ -50,6 +50,9 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, typ
 import { api, errorText, storeGet, storeSet } from "../services/api.service.ts";
 import { contour, contourPoints, LAP, MARKS, stretch, TAIL } from "../components/MaeSystem.tsx";
 import { Icon } from "../components/bits.tsx";
+import { CostumeArt } from "../components/Costume.tsx";
+import { useSeason } from "../stores/themes.store.ts";
+import { costumeFor } from "../utils/costumes.ts";
 import { useModal } from "../hooks/useModal.ts";
 import { runningCount, type CrewStatus, type QuestOut } from "../feed/reducer.ts";
 import { createFeedStore, useFeed, type FeedStore } from "../feed/store.ts";
@@ -243,6 +246,7 @@ export function Orbit({ S, store, onClose, onOpenAgent, onOpenQuest, onOpenConve
   // away a frame at a time, so it arrives exactly, however the planet moves meanwhile.
   const [focus, setFocus] = useState<string | null>(null);
   const [over, setOver] = useState<string | null>(null);
+  const season = useSeason(); // a decoration on dresses the crew for it
   const [ship, setShip] = useState<string | null>(null);     // which of what's holding at the edge is open
   const [picked, setPicked] = useState<string | null>(null); // which satellite of the one you're with is open
   const v = useRef({
@@ -799,6 +803,8 @@ export function Orbit({ S, store, onClose, onOpenAgent, onOpenQuest, onOpenConve
                       <circle className="orb-disc" r={PLANET_R} />
                       {mark ? <g className="orb-mark" transform="translate(-6 -6) scale(.5)">{mark}</g>
                         : <text className="orb-emoji" y="3.7" textAnchor="middle">{p.emoji ?? p.name.slice(0, 1)}</text>}
+                      {/* With a decoration on, a hat (or a mask) for the season: utils/costumes.ts. */}
+                      {(() => { const dress = costumeFor(season, p.name); return dress && <g className="orb-costume" transform={`scale(${PLANET_R / 10})`}><CostumeArt costume={dress} /></g>; })()}
                     </g>
                   </g>
                 </g>

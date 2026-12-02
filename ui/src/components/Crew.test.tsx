@@ -234,3 +234,22 @@ test("a folded half's rail still counts: crew who are busy, and quests that are 
   expect(crew.title).toContain("2 of the crew are busy");
   expect(within(screen.getByRole("group", { name: "Quests out now" })).getAllByRole("listitem").length).toBe(2);
 });
+
+test("with a decoration on, each crew member wears its costume over their icon, and nothing they announce changes", () => {
+  document.documentElement.dataset.season = "winter";
+  try {
+    const { container } = show();
+    const avatars = container.querySelectorAll(".member .avatar");
+    expect(avatars.length).toBe(2);
+    for (const a of avatars) {
+      expect(a.getAttribute("aria-hidden")).toBe("true");
+      expect(a.querySelector("svg.costume .costume-santa")).not.toBeNull();
+    }
+    expect(screen.getByRole("button", { name: "Open Scout's page" })).toBeTruthy();
+  } finally { delete document.documentElement.dataset.season; }
+});
+
+test("with no decoration on, nobody wears a costume", () => {
+  const { container } = show();
+  expect(container.querySelector(".costume")).toBeNull();
+});

@@ -20,6 +20,7 @@ import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent, ty
 import { storeGet, storeSet } from "../services/api.service.ts";
 import { glide } from "../utils/motion.ts";
 import { Icon } from "./bits.tsx";
+import { AvatarCostume } from "./Costume.tsx";
 import { useFeed, type FeedStore } from "../feed/store.ts";
 import { cClass, cx, shortModel, took } from "../utils/format.ts";
 import { w, a as an, cap } from "../utils/words.ts";
@@ -142,7 +143,7 @@ export function Crew({ S, store, pickerFor, onOpenAgent, onOpenPicker, onAdd, on
               : `${several ? `${statusText}${outLines}\n\n` : ""}${c.role}\n${c.personality ?? ""}\nClick to open ${c.name}'s page.`} aria-label={`Open ${c.name}'s page`}
             onClick={() => onOpenAgent(c.id)}
             onKeyDown={(ev) => { if ((ev.key === "Enter" || ev.key === " ") && ev.target === ev.currentTarget) { ev.preventDefault(); onOpenAgent(c.id); } }}>
-            <div className="avatar" aria-hidden="true">{c.emoji}</div>
+            <div className="avatar" aria-hidden="true">{c.emoji}<AvatarCostume name={c.name} /></div>
             <div className="member-main">
               <div className="member-name">
                 <span>{c.name}</span>
