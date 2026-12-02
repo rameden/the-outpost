@@ -93,7 +93,7 @@
 .skill-commands { display: flex; flex-wrap: wrap; gap: 6px; align-items: baseline; }
 
 .skill-actions { display: inline-flex; gap: 12px; }
-.dialog.skill-editor { width: min(1040px, calc(100vw - 32px)); }
+.dialog.skill-editor { width: min(1040px, calc(100vw - 32px)); height: min(860px, calc(100dvh - 48px)); display: flex; flex-direction: column; overflow: hidden; }
 .skill-editor-body { flex: 1; min-height: 0; display: grid; grid-template-columns: 220px minmax(0, 1fr); }
 .skill-editor-files { display: flex; flex-direction: column; gap: 1px; padding: 8px; border-right: 1px solid var(--border); overflow-y: auto; background: var(--surface); }
 .skill-editor-file { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; padding: 5px 8px; border: 2px solid transparent; border-radius: 6px; background: none; color: var(--text); font: 13px var(--mono); text-align: left; }
