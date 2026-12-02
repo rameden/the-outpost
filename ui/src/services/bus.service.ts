@@ -43,5 +43,5 @@ export function parseCommand(text: string): { name: string; arg: string } | null
 export const pageCommand = (name: string): PageCommand | undefined => { const c = findCommand(name, "ui"); return c && page(c); };
 
 // An expedition just finished well (said by camp.service.ts as the event arrives, not for old ones played
-// back). Decorations listen for it: New Year's confetti.
+// back). Decorations listen for it: New Year throws a burst of confetti.
 export const RUN_DONE = "camp:run-done";

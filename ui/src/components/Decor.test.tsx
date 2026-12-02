@@ -5,6 +5,8 @@ import { act, cleanup, render } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { RUN_DONE } from "../services/bus.service.ts";
 import { Decor, MAX_PARTICLES, startFall } from "./Decor.tsx";
+import { DWARVES } from "../visitors/dwarves.ts";
+import { ELVES } from "../visitors/elves.ts";
 
 // A canvas that counts what's drawn on it (jsdom has none of its own).
 const drawn = { arc: 0, fill: 0, fillRect: 0 };
@@ -115,16 +117,43 @@ test("it rests while the tab is hidden and picks up again when you come back", (
   stop();
 });
 
-test("New Year's confetti waits for an expedition to finish, bursts once, and stops when it has fallen", () => {
+test("New Year's confetti falls from the start, like the snow, and an expedition's end throws a burst that falls away", () => {
   motion(false);
   render(<Decor season="newyear" />);
-  expect(raf).not.toHaveBeenCalled(); // nothing falls until then
-  act(() => { window.dispatchEvent(new Event(RUN_DONE)); });
-  expect(raf).toHaveBeenCalledTimes(1);
+  expect(raf).toHaveBeenCalledTimes(1); // it's falling already
   frame(40);
-  expect(drawn.fillRect).toBeGreaterThan(0);
-  expect(drawn.fillRect).toBeLessThanOrEqual(MAX_PARTICLES);
-  // Long enough for every piece to fall past the bottom: then no frame is left waiting.
-  for (let t = 80; t < 60_000 && frames.length; t += 40) frame(t);
-  expect(frames).toHaveLength(0);
+  const standing = drawn.fillRect;
+  expect(standing).toBeGreaterThanOrEqual(14);
+  expect(standing).toBeLessThanOrEqual(MAX_PARTICLES);
+  frame(80);
+  expect(drawn.fillRect).toBe(standing * 2); // a piece that reaches the bottom is replaced, so there are always as many
+  act(() => { window.dispatchEvent(new Event(RUN_DONE)); });
+  drawn.fillRect = 0;
+  frame(120);
+  expect(drawn.fillRect).toBe(standing + MAX_PARTICLES); // the burst, on top
+  // A second one before the first has fallen takes its place, so they never pile up.
+  act(() => { window.dispatchEvent(new Event(RUN_DONE)); });
+  drawn.fillRect = 0;
+  frame(160);
+  expect(drawn.fillRect).toBe(standing + MAX_PARTICLES);
+  // Long enough for the burst to fall past the bottom: what's left is what falls all the time.
+  for (let t = 200; t < 60_000; t += 40) frame(t);
+  drawn.fillRect = 0;
+  frame(60_040);
+  expect(drawn.fillRect).toBe(standing);
+  expect(frames).toHaveLength(1); // and it goes on falling
+});
+
+test("Winter has elves and New Year dwarves, Halloween nobody, and none comes for anyone who asked for less motion", () => {
+  const asked = (season: string, reduce: boolean) => {
+    motion(reduce);
+    const { unmount } = render(<Decor season={season} />);
+    // (Ask for one now, rather than wait for it.)
+    act(() => { for (const cast of [ELVES, DWARVES]) window.dispatchEvent(new CustomEvent(cast.event, { detail: "present" })); });
+    const came = document.querySelector<HTMLElement>(".visitors")?.dataset.cast ?? null;
+    unmount();
+    expect(document.querySelector(".visitors")).toBeNull();
+    return came;
+  };
+  expect([asked("winter", false), asked("winter", true), asked("halloween", false), asked("newyear", false), asked("newyear", true)]).toEqual(["elves", null, null, "dwarves", null]);
 });

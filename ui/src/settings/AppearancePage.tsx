@@ -77,7 +77,7 @@ export function Appearance({ S, refresh }: { S: CampState; refresh: () => void }
           ))}
         </div>
       </Row>
-      <Row label="Decorations" wide help={<>Only for looks: snow, bats or confetti, a string of lights and a tint on the orb, on top of any theme pack and colours. Nothing the {w("crew")} reads or writes changes, and the choice is kept in this browser. To rename the {w("crew")} to match, choose the theme pack of the same name. {decorNow} If your system asks for less motion, nothing moves.</>}>
+      <Row label="Decorations" wide help={<>Only for looks: snow, bats or confetti, a string of lights, a tint on the orb, and in Winter and at New Year a little visitor who drops by now and then to do an odd job, on top of any theme pack and colours. Nothing the {w("crew")} reads or writes changes, and the choice is kept in this browser. To rename the {w("crew")} to match, choose the theme pack of the same name. {decorNow} If your system asks for less motion, nothing moves.</>}>
         <div className="looks" role="group" aria-label="Decorations">
           {decorChoices().map((d) => (
             <button key={d.id || "off"} type="button" className="look decor" aria-pressed={season === d.id} title={d.about}
