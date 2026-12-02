@@ -9,15 +9,19 @@
 // a time like the snow and all at once when an expedition finishes, Spring's petals, Autumn's
 // leaves (which tumble), and the arcade's square pixels, which blink as they drift down. It runs at about
 // thirty frames a second, stops while the tab is hidden, and never starts for anyone who has asked
-// their system for less motion. The lights are a plain SVG strip hung from the top bar's bottom
+// their system for less motion. It follows the crew: the more of them are busy, the more falls and
+// the brisker it moves (utils/weather.ts), settling back once they're idle; and at Halloween a run
+// setting out startles a flock of bats that scatter from the middle of the window. The lights are a plain SVG strip hung from the top bar's bottom
 // edge; their slow twinkle is CSS (styles/decorations.css), and stands down the same way.
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
-import { RUN_DONE } from "../services/bus.service.ts";
+import type { FeedStore } from "../feed/store.ts";
+import { MOMENT, RUN_DONE } from "../services/bus.service.ts";
 import { visitorPace, visitorsAtOnce } from "../stores/prefs.store.ts";
 import { motionOK } from "../utils/motion.ts";
 import { seasonById, type Effect } from "../utils/seasons.ts";
+import { busyCrew, howMany, intensity, pace, settle } from "../utils/weather.ts";
 import { BUNNIES } from "../visitors/bunnies.ts";
 import { CRITTERS } from "../visitors/critters.ts";
 import { DWARVES } from "../visitors/dwarves.ts";
@@ -45,14 +49,14 @@ function useLessMotion(): boolean {
   return less;
 }
 
-export function Decor({ season }: { season: string | null }) {
+export function Decor({ season, store }: { season: string | null; store?: FeedStore }) {
   const s = seasonById(season);
   const less = useLessMotion();
   const pace = visitorPace.use(), many = visitorsAtOnce.use(); // (Settings → Appearance)
   if (!s) return null;
   return (
     <>
-      {s.effect && !less && <Fall effect={s.effect} />}
+      {s.effect && !less && <Fall effect={s.effect} store={store} />}
       {s.lights && <Lights />}
       {s.visitors && !less && pace > 0 && <Visitors cast={CASTS[s.visitors]} pace={pace} many={many} />}
     </>
@@ -94,9 +98,17 @@ function Lights() {
 
 // ---------- The falling ----------
 
-function Fall({ effect }: { effect: Effect }) {
+// How many of the crew are working, from the feed (none, where there's no feed to ask).
+const unsubscribed = () => () => {};
+function useBusy(store?: FeedStore): number {
+  return useSyncExternalStore(store?.subscribe ?? unsubscribed, () => (store ? busyCrew(store.getState().crew) : 0));
+}
+
+function Fall({ effect, store }: { effect: Effect; store?: FeedStore }) {
   const ref = useRef<HTMLCanvasElement>(null);
-  useEffect(() => (ref.current ? startFall(ref.current, effect) : undefined), [effect]);
+  const busy = useRef(0);
+  busy.current = useBusy(store);
+  useEffect(() => (ref.current ? startFall(ref.current, effect, () => busy.current) : undefined), [effect]);
   return <canvas ref={ref} className="decor-fall" data-effect={effect} aria-hidden="true" />;
 }
 
@@ -108,7 +120,7 @@ interface Bit {
   alpha: number;
   colour: number; // confetti: which of the crew's colours, or (after them) the decoration's gold; petals, leaves, pixels: which of the decoration's four
   thin?: number;  // confetti: its short side, as a part of the long one (paper, a ribbon, a square)
-  once?: boolean; // confetti: thrown when an expedition finished, so it falls away and isn't replaced
+  once?: boolean; // thrown once (confetti when an expedition finished, bats startled when one set out), so it goes and isn't replaced
 }
 
 const rand = (a: number, b: number) => a + Math.random() * (b - a);
@@ -117,8 +129,12 @@ const rand = (a: number, b: number) => a + Math.random() * (b - a);
 // x is in half-wingspans, y in the same unit; the wing's lower edge is three flat scallops.
 const BAT: [number, number][] = [[0, -0.24], [0.1, -0.48], [0.18, -0.24], [0.42, -0.32], [1, -0.42], [0.86, -0.02], [0.68, -0.14], [0.52, 0.14], [0.34, -0.04], [0.16, 0.26], [0, 0.4]];
 
-// Draw on a canvas until the returned function is called. Exported for the tests.
-export function startFall(canvas: HTMLCanvasElement, effect: Effect): () => void {
+// How many bats a run setting out startles.
+const SCATTER = 14;
+
+// Draw on a canvas until the returned function is called; busy says how many of the crew are
+// working this moment. Exported for the tests.
+export function startFall(canvas: HTMLCanvasElement, effect: Effect, busy: () => number = () => 0): () => void {
   const ctx = canvas.getContext("2d");
   if (!ctx) return () => {};
   let w = 0, h = 0;
@@ -127,6 +143,8 @@ export function startFall(canvas: HTMLCanvasElement, effect: Effect): () => void
   let inks: string[] = [];
   let tints: string[] = []; // petals, leaves and pixels: the decoration's four colours (--decor-bit-1 … 4)
   let frame = 0, last = 0, stopped = false;
+  let most = 0; // the most of the steady falling this window takes; how much of it falls follows the crew
+  let k = intensity(busy()); // how heavy it is now, 0 at rest to 1 (it moves toward what the crew says, gradually)
 
   // The colours come from the stylesheet, so they follow light and dark, the palette and the pack:
   // the canvas's own `color` for snow and bats, the crew's six and the decoration's gold for confetti.
@@ -163,12 +181,14 @@ export function startFall(canvas: HTMLCanvasElement, effect: Effect): () => void
   const leaf = (anywhere: boolean): Bit => ({ x: rand(0, w), y: anywhere ? rand(0, h) : -12, vx: rand(28, 60), vy: rand(22, 48), size: rand(6, 10), phase: rand(0, 6.28), speed: rand(0.8, 1.8), alpha: rand(0.7, 0.95), colour: Math.floor(rand(0, 4)) });
   const pixel = (anywhere: boolean): Bit => ({ x: Math.round(rand(0, w) / 6) * 6, y: anywhere ? rand(0, h) : -8, vx: 0, vy: rand(18, 46), size: [3, 4, 6][Math.floor(rand(0, 3))], phase: rand(0, 6.28), speed: rand(1.5, 4), alpha: rand(0.55, 0.9), colour: Math.floor(rand(0, 4)) });
   const spawn = { petals: petal, leaves: leaf, pixels: pixel } as const;
+  const one = (i: number, anywhere: boolean): Bit => (effect === "snow" ? flake(anywhere) : effect === "bats" ? bat(anywhere) : effect === "confetti" ? drift(i, anywhere) : spawn[effect](anywhere));
   const fill = () => {
-    if (effect === "petals" || effect === "leaves" || effect === "pixels") bits = Array.from({ length: Math.min(effect === "pixels" ? 48 : effect === "petals" ? 40 : 28, Math.max(10, Math.round(w / (effect === "leaves" ? 50 : 36)))) }, () => spawn[effect](true));
-    else if (effect === "snow") bits = Array.from({ length: Math.min(MAX_PARTICLES, Math.max(12, Math.round(w / 26))) }, () => flake(true));
-    else if (effect === "bats") bits = Array.from({ length: Math.min(8, Math.max(3, Math.round(w / 280))) }, () => bat(true));
-    // (What an expedition's end threw is still on its way down: it stays.)
-    else bits = [...Array.from({ length: Math.min(MAX_PARTICLES, Math.max(14, Math.round(w / 30))) }, (_, i) => drift(i, true)), ...bits.filter((b) => b.once)];
+    if (effect === "petals" || effect === "leaves" || effect === "pixels") most = Math.min(effect === "pixels" ? 48 : effect === "petals" ? 40 : 28, Math.max(10, Math.round(w / (effect === "leaves" ? 50 : 36))));
+    else if (effect === "snow") most = Math.min(MAX_PARTICLES, Math.max(12, Math.round(w / 26)));
+    else if (effect === "bats") most = Math.min(8, Math.max(3, Math.round(w / 280)));
+    else most = Math.min(MAX_PARTICLES, Math.max(14, Math.round(w / 30)));
+    // (What was thrown once, an expedition's confetti or startled bats, is still on its way: it stays.)
+    bits = [...Array.from({ length: howMany(most, k) }, (_, i) => one(i, true)), ...bits.filter((b) => b.once)];
   };
   // An expedition finished: a burst from along the top as well, which falls away and is gone.
   const burst = () => {
@@ -176,28 +196,49 @@ export function startFall(canvas: HTMLCanvasElement, effect: Effect): () => void
     bits = [...bits.filter((b) => !b.once), ...Array.from({ length: MAX_PARTICLES }, (_, i): Bit => ({ ...paper(i), x: rand(0, w), y: rand(-h * 0.25, -8), vx: rand(-40, 40), vy: rand(90, 220), speed: rand(2, 6), alpha: 0.9, once: true }))];
     run();
   };
+  // A run set out: a flock of bats startled from the middle of the window, flying fast every way
+  // out, and gone. A second before the first has flown takes its place.
+  const scatter = (ev: Event) => {
+    if (stopped || (ev as CustomEvent).detail !== "start") return;
+    const cx = w / 2, cy = h * 0.4;
+    bits = [...bits.filter((b) => !b.once), ...Array.from({ length: SCATTER }, (): Bit => {
+      const a = rand(0, Math.PI * 2), v = rand(170, 320);
+      return { x: cx + rand(-60, 60), y: cy + rand(-30, 30), vx: Math.cos(a) * v, vy: Math.sin(a) * v * 0.6, size: rand(7, 12), phase: rand(0, 6.28), speed: rand(11, 15), alpha: rand(0.45, 0.7), colour: 0, once: true };
+    })];
+    run();
+  };
 
   const step = (dt: number) => {
+    // Heavier or lighter as the crew gets busy or idle: more pieces, and everything a little quicker.
+    k = settle(k, intensity(busy()), dt);
+    const go = dt * pace(k);
+    // One too many: a piece that goes out isn't replaced. One too few: one more comes in (below).
+    let extra = bits.reduce((n, b) => n + (b.once ? 0 : 1), 0) - howMany(most, k);
+    const renew = (i: number) => { if (extra > 0) { bits.splice(i, 1); extra--; } else bits[i] = one(i, false); };
     for (let i = bits.length - 1; i >= 0; i--) {
       const b = bits[i];
-      b.phase += b.speed * dt;
+      b.phase += b.speed * go;
       if (effect === "petals" || effect === "leaves" || effect === "pixels") {
-        b.x += Math.sin(b.phase * 0.7) * b.vx * dt; b.y += b.vy * dt;
-        if (b.y > h + 12) bits[i] = spawn[effect](false);
+        b.x += Math.sin(b.phase * 0.7) * b.vx * go; b.y += b.vy * go;
+        if (b.y > h + 12) renew(i);
       } else if (effect === "snow") {
-        b.x += Math.sin(b.phase) * b.vx * dt; b.y += b.vy * dt;
-        if (b.y > h + 6) bits[i] = flake(false);
+        b.x += Math.sin(b.phase) * b.vx * go; b.y += b.vy * go;
+        if (b.y > h + 6) renew(i);
+      } else if (effect === "bats" && b.once) {
+        b.x += b.vx * dt; b.y += b.vy * dt;
+        if (b.x < -b.size * 2 || b.x > w + b.size * 2 || b.y < -b.size * 2 || b.y > h + b.size * 2) bits.splice(i, 1);
       } else if (effect === "bats") {
-        b.x += b.vx * dt; b.y += Math.sin(b.phase * 0.25) * b.vy * dt;
-        if (b.x < -b.size * 2 || b.x > w + b.size * 2) bits[i] = bat(false);
+        b.x += b.vx * go; b.y += Math.sin(b.phase * 0.25) * b.vy * go;
+        if (b.x < -b.size * 2 || b.x > w + b.size * 2) renew(i);
       } else if (b.once) {
         b.vy += 160 * dt; b.x += (b.vx + Math.sin(b.phase) * 30) * dt; b.y += b.vy * dt;
         if (b.y > h + 12) bits.splice(i, 1);
       } else {
-        b.x += Math.sin(b.phase * 0.6) * b.vx * dt; b.y += b.vy * dt;
-        if (b.y > h + 12) bits[i] = drift(i, false);
+        b.x += Math.sin(b.phase * 0.6) * b.vx * go; b.y += b.vy * go;
+        if (b.y > h + 12) renew(i);
       }
     }
+    if (extra < 0) bits.push(one(bits.length, false));
   };
   const draw = () => {
     ctx.clearRect(0, 0, w, h);
@@ -264,6 +305,7 @@ export function startFall(canvas: HTMLCanvasElement, effect: Effect): () => void
   window.addEventListener("resize", onResize);
   document.addEventListener("visibilitychange", onVisible);
   if (effect === "confetti") window.addEventListener(RUN_DONE, burst);
+  if (effect === "bats") window.addEventListener(MOMENT, scatter);
   // Light or dark, the palette or the pack changed: take the colours again.
   const watch = typeof MutationObserver === "function" ? new MutationObserver(readColours) : null;
   watch?.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme", "data-palette", "data-pack", "data-season"] });
@@ -276,6 +318,7 @@ export function startFall(canvas: HTMLCanvasElement, effect: Effect): () => void
     window.removeEventListener("resize", onResize);
     document.removeEventListener("visibilitychange", onVisible);
     window.removeEventListener(RUN_DONE, burst);
+    window.removeEventListener(MOMENT, scatter);
     watch?.disconnect();
     scheme?.removeEventListener?.("change", readColours);
   };

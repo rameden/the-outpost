@@ -3,7 +3,7 @@
 // tab is hidden.
 import { act, cleanup, render } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { RUN_DONE } from "../services/bus.service.ts";
+import { MOMENT, RUN_DONE } from "../services/bus.service.ts";
 import { Decor, MAX_PARTICLES, startFall } from "./Decor.tsx";
 import { DWARVES } from "../visitors/dwarves.ts";
 import { ELVES } from "../visitors/elves.ts";
@@ -84,8 +84,8 @@ test("Winter: one canvas over the window that screen readers and clicks skip, an
 
 test("snow is plain circles, never more than the cap, drawn at most about thirty times a second", () => {
   motion(false);
-  vi.stubGlobal("innerWidth", 6000); // a very wide window still gets no more than the cap
-  const stop = startFall(document.createElement("canvas"), "snow");
+  vi.stubGlobal("innerWidth", 6000); // a very wide window, with the whole crew busy, still gets no more than the cap
+  const stop = startFall(document.createElement("canvas"), "snow", () => 10);
   frame(10); // too soon after the start: nothing is drawn
   expect(drawn.arc).toBe(0);
   frame(40);
@@ -116,6 +116,49 @@ test("it rests while the tab is hidden and picks up again when you come back", (
   document.dispatchEvent(new Event("visibilitychange"));
   expect(cancel).toHaveBeenCalled();
   expect(frames).toHaveLength(0);
+  stop();
+});
+
+test("snow comes down heavier while several of the crew are busy, and settles back once they're idle", () => {
+  motion(false);
+  vi.stubGlobal("innerWidth", 6000);
+  let busy = 0;
+  const stop = startFall(document.createElement("canvas"), "snow", () => busy);
+  const count = (t: number) => { drawn.arc = 0; frame(t); return drawn.arc; };
+  let t = 40;
+  const resting = count(t);
+  expect(resting).toBeLessThan(MAX_PARTICLES);
+  busy = 4;
+  for (; t < 30_000; t += 40) frame(t);
+  expect(count(t += 40)).toBe(MAX_PARTICLES);
+  busy = 0;
+  expect(count(t += 40)).toBe(MAX_PARTICLES); // it doesn't stop at once
+  for (; t < 120_000; t += 40) frame(t);
+  expect(count(t += 40)).toBe(resting);
+  stop();
+});
+
+test("Halloween: a run setting out startles a flock of bats, which fly off and are gone", () => {
+  motion(false);
+  const stop = startFall(document.createElement("canvas"), "bats");
+  frame(40);
+  const resting = drawn.fill;
+  // A run that finished, or failed, startles nobody.
+  act(() => { window.dispatchEvent(new CustomEvent(MOMENT, { detail: "done" })); });
+  drawn.fill = 0; frame(80);
+  expect(drawn.fill).toBe(resting);
+  act(() => { window.dispatchEvent(new CustomEvent(MOMENT, { detail: "start" })); });
+  drawn.fill = 0; frame(120);
+  expect(drawn.fill).toBeGreaterThan(resting + 8);
+  expect(drawn.fill).toBeLessThanOrEqual(MAX_PARTICLES);
+  // A second before the first has gone takes its place.
+  const flock = drawn.fill;
+  act(() => { window.dispatchEvent(new CustomEvent(MOMENT, { detail: "start" })); });
+  drawn.fill = 0; frame(160);
+  expect(drawn.fill).toBe(flock);
+  for (let t = 200; t < 10_000; t += 40) frame(t);
+  drawn.fill = 0; frame(10_040);
+  expect(drawn.fill).toBe(resting);
   stop();
 });
 

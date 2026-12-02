@@ -5,9 +5,10 @@ import { Suspense } from "react";
 import { lazyView } from "../services/build.service.ts";
 import { ErrorBoundary } from "../components/ErrorBoundary.tsx";
 import { useSeason } from "../stores/themes.store.ts";
+import type { FeedStore } from "../feed/store.ts";
 
 const Decor = lazyView(() => import("../components/Decor.tsx").then((m) => ({ default: m.Decor })));
-export function Decorations() {
+export function Decorations({ store }: { store?: FeedStore }) {
   const season = useSeason();
-  return season ? <ErrorBoundary fallback={() => null}><Suspense fallback={null}><Decor season={season} /></Suspense></ErrorBoundary> : null;
+  return season ? <ErrorBoundary fallback={() => null}><Suspense fallback={null}><Decor season={season} store={store} /></Suspense></ErrorBoundary> : null;
 }
