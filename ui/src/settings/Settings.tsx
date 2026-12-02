@@ -1,10 +1,11 @@
 // Settings: one place for how the camp runs. A modal over mission control (the camp stays in
 // view behind it; click outside or press Escape to close), with a section list on the left: the runtime and look, each crew member (who they are, their model),
 // how much the crew may do without asking, limits, phone approvals, the camp's activity (usage,
-// jobs, inbox), and its knowledge (memory, skills, connectors). (The wiki has a page of its own: components/Wiki.tsx.)
+// jobs, inbox), and its knowledge (memory, skills, connectors, folders). (The wiki has a page of its own: components/Wiki.tsx.)
 
 import { useRef } from "react";
 import { Connectors } from "../panels/Connectors.tsx";
+import { FoldersPage } from "./FoldersPage.tsx";
 import { MemoryPage } from "./MemoryPage.tsx";
 import { AutomaticPage } from "./DrivePage.tsx";
 import type { ActivityTab } from "../feed/conversation.ts";
@@ -91,7 +92,8 @@ export function Settings({ S, section, setSection, refresh, onAttachLink, onClos
             : section === "automatic" ? <AutomaticPage S={S} refresh={refresh} onOpenSection={(s) => onOpenActivity?.(s === "jobs" ? "jobs" : "inbox")} />
             : section === "memory" ? <MemoryPage S={S} refresh={refresh} />
             : section === "skills" ? <><SkillProposals S={S} onOpenInbox={onOpenActivity && (() => onOpenActivity("inbox"))} /><LearningSettings S={S} refresh={refresh} /><SkillImport S={S} refresh={refresh} /><InstalledSkills S={S} refresh={refresh} /><ArchivedSkills S={S} refresh={refresh} /></>
-            : <Connectors S={S} refresh={refresh} onAttachLink={(l) => { onAttachLink(l); onClose(); }} />}
+            : section === "folders" ? <FoldersPage S={S} refresh={refresh} onAttachLink={(l) => { onAttachLink(l); onClose(); }} />
+            : <Connectors S={S} refresh={refresh} />}
         </div>
         {/* What a button here couldn't do: the page's own line by the message box is behind this. */}
         <StatusLine />

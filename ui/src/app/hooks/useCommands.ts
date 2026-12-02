@@ -85,6 +85,7 @@ export function useCommands({ store, composer, refresh, nav, panels, conversatio
     layout: () => setLayoutEditor({}),
     settings: (arg) => { const s = arg.trim().toLowerCase(); openSettings(isSettingsSection(s) ? s : undefined); },
     connectors: () => openSettings("connectors"),
+    folders: () => openSettings("folders"),
     tickets: () => { setSettings(null); setView({ kind: "tickets" }); },
     memory: (arg) => { setSettings(null); setView(arg.trim() ? { kind: "memory", tab: "member", member: arg.trim() } : { kind: "memory" }); },
     wiki: () => { setSettings(null); setView({ kind: "memory" }); },

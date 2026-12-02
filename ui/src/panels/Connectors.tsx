@@ -1,5 +1,5 @@
-// Connectors (and linked folders): Jira, the calendar, Slack, the folders the crew can read, and MCP servers.
-// A linked folder's own commands (LinkCommands) are edited here and on a project's folders too; they
+// Connectors: Jira, the calendar, Slack and MCP servers. (Linked folders have their own page: settings/FoldersPage.tsx.)
+// A linked folder's own commands (LinkCommands) are edited on that page and on a project's folders too; they
 // share this file so the panel stays in the page's main chunk, as it always was, rather than moving
 // into Settings' lazily loaded one with Jira's, the calendar's and Slack's linking.
 
@@ -44,36 +44,12 @@ export function LinkCommands({ link, kind, refresh, open }: { link: Link; kind: 
   );
 }
 
-export function Connectors({ S, refresh, onAttachLink }: Panel & { onAttachLink: (link: Link) => void }) {
-  async function unlink(l: Link) {
-    if (!await ask({ title: `Unlink ${l.path}?`, body: "The folder itself isn't touched.", action: "Unlink", danger: true })) return;
-    try { await api("/api/links/remove", { name: l.name }); refresh(); } catch (e) { complain(errorText(e)); }
-  }
-  const links = S.links ?? [];
+export function Connectors({ S, refresh }: Panel) {
   return (
     <>
       <JiraConnection S={S} refresh={refresh} />
       <CalendarConnection S={S} refresh={refresh} />
       <SlackConnection S={S} refresh={refresh} />
-      <div className="wiki-group">
-        <h4>Linked folders</h4>
-        <p>Folders on your disk the {w("crew")} can read as links/&lt;name&gt;/, without uploading. Add one by adding its folder to a project.</p>
-        {!links.length && <div className="meta">None yet.</div>}
-        <ul className="list">
-          {links.map((l) => (
-            <li className="card" key={l.name}>
-              <div className="card-top"><span className="who"><Icon name="folder" /> links/{l.name}</span><span className={cx("pill", l.access === "write" && "live")}>{l.access === "write" ? "Can edit" : "Read-only"}</span></div>
-              <div className="meta" style={{ overflowWrap: "anywhere" }}>{l.path} · {l.files ?? "?"} files</div>
-              <LinkCommands link={l} kind="verify" refresh={refresh} />
-              <LinkCommands link={l} kind="setup" refresh={refresh} />
-              <div className="card-actions">
-                <button type="button" className="btn small" onClick={() => onAttachLink(l)}>Attach</button>
-                <button type="button" className="btn small danger" onClick={() => unlink(l)}>Unlink</button>
-              </div>
-            </li>
-          ))}
-        </ul>
-      </div>
       <div className="wiki-group" style={{ marginTop: 18 }}>
         <h4>MCP connectors</h4>
         <p>Servers from camp/mcp.json. Read-only unless a server allows writes, and then each write asks you first.</p>
