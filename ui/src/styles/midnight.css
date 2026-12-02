@@ -1,0 +1,30 @@
+/* ---------- New Year's Eve at midnight ----------
+   Three dwarves at the bottom of the window (visitors/Midnight.tsx): they walk on (.m-gather),
+   hop as they call out each second (.m-count) and keep hopping as they cheer (.m-cheer). Drawn and
+   spoken as the other visitors are (visitors.css), over the page and under every menu and dialog.
+   For anyone who has asked for less motion (.still, or the system's own setting) they just stand
+   there and say it. */
+.midnight { position: fixed; inset: 0; overflow: hidden; pointer-events: none; z-index: 15; }
+.midnight svg { display: block; }
+.midnight-dwarf { position: absolute; left: 50%; bottom: 0; width: 0; height: 0; transform: translateX(var(--at)); }
+.midnight-dwarf.walking { animation: m-walk 3.4s ease-out var(--ago, 0ms) both; }
+.midnight-body { position: absolute; left: -14px; bottom: 0; width: 27px; height: 33px; }
+.midnight-body.flip { transform: scaleX(-1); }
+.midnight-sprite { position: absolute; inset: 0; transform-origin: 50% 100%; }
+.m-count .midnight-sprite { animation: v-hop .4s ease-out; }
+.m-cheer .midnight-sprite { animation: v-hop .45s ease-out infinite; }
+.midnight-dwarf:nth-child(2) .midnight-sprite { animation-delay: .08s; }
+.midnight-dwarf:nth-child(3) .midnight-sprite { animation-delay: .16s; }
+/* What they say: the same square bubble as the other visitors', over each one's head. */
+.midnight-bubble { position: absolute; bottom: 41px; left: 0; transform: translateX(-50%); padding: 3px 6px; border: 2px solid #16233f; background: #fffdf5; color: #16233f; font: bold 11px/12px ui-monospace, Menlo, Consolas, monospace; white-space: nowrap; animation: m-say .25s steps(2, jump-none) both; }
+.midnight-bubble::after { content: ""; position: absolute; top: 100%; left: calc(50% - 4px); width: 4px; height: 5px; border: 2px solid #16233f; border-top: 0; background: #fffdf5; }
+.m-count .midnight-bubble { font-size: 16px; line-height: 16px; }
+.midnight-bubble.middle { bottom: 47px; }
+.m-cheer .midnight-bubble.middle { font-size: 13px; line-height: 14px; }
+@keyframes m-walk { from { transform: translateX(var(--from)); } }
+@keyframes m-say { from { transform: translateX(-50%) scale(.6); } }
+.midnight.still .midnight-sprite, .midnight.still .midnight-bubble, .midnight.still .v-glit { animation: none; }
+@media (prefers-reduced-motion: reduce) {
+  .midnight-dwarf.walking, .midnight-sprite, .midnight-bubble, .midnight .v-glit, .midnight .v-a, .midnight .v-b { animation: none; }
+  .midnight .v-b { visibility: hidden; }
+}
