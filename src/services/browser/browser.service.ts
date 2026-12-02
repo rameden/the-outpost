@@ -29,6 +29,8 @@ const CONSOLE_KEEP = 200;
 const IDLE_MS = 10 * 60_000;
 const PING_MS = 20_000;
 const QUALITY = 70;
+const CAST_RETRY_MS = 250;
+const CAST_TRIES = 20;
 
 type Viewport = { width: number; height: number; scale: number };
 type Tab = BrowserTab & {
@@ -37,6 +39,8 @@ type Tab = BrowserTab & {
   console: BrowserConsoleLine[];
   frame?: BrowserFrame; // the newest one
   casting: boolean;
+  castRetry?: NodeJS.Timeout; // a refused screencast start, tried again (castAgain)
+  castTries: number;
   viewport: Viewport; // the size it's drawn at now
   panel: Viewport; // the size the panel last asked for: the viewport, unless emulation names a fixed size
   emulation: BrowserEmulation;
@@ -129,6 +133,7 @@ async function start(path: string): Promise<Chrome> {
   cdp.on("Runtime.consoleAPICalled", (p, s) => { const t = bySession(s); if (t) consoleLine(t, consoleLevel(p.type), (p.args ?? []).map(describe).join(" ")); });
   cdp.on("Log.entryAdded", ({ entry }, s) => { const t = bySession(s); if (t) consoleLine(t, logLevel(entry.level), entry.text + (entry.url ? ` (${entry.url})` : "")); });
   cdp.on("Page.frameNavigated", ({ frame }, s) => { const t = bySession(s); if (t && !frame.parentId) t.refs.clear(); }); // (a new page: the old refs point at nothing)
+  cdp.on("Page.frameNavigated", ({ frame }, s) => { const t = bySession(s); if (t && !frame.parentId) pageCommitted(t); });
   cdp.on("Network.requestWillBeSent", ({ requestId, request, type }, s) => { const t = bySession(s); if (t) requestStarted(t, requestId, { url: request.url, method: request.method, type }); });
   cdp.on("Network.responseReceived", ({ requestId, response }, s) => {
     const t = bySession(s);
@@ -189,7 +194,7 @@ function idleCheck() {
 function adopt(info: { targetId: string; url: string; title: string }, spare = false): Tab {
   const existing = tabs.get(info.targetId);
   if (existing) return existing;
-  const t: Tab = { id: info.targetId, url: info.url, title: info.title, loading: false, canGoBack: false, canGoForward: false, console: [], casting: false, viewport: { ...viewport }, panel: { ...viewport }, emulation: { size: "fit", scheme: "auto" }, ready: Promise.resolve(),
+  const t: Tab = { id: info.targetId, url: info.url, title: info.title, loading: false, canGoBack: false, canGoForward: false, console: [], casting: false, castTries: 0, viewport: { ...viewport }, panel: { ...viewport }, emulation: { size: "fit", scheme: "auto" }, ready: Promise.resolve(),
     refs: new Map(), failed: [], requests: new Map(), ...(spare ? { spare } : {}) };
   tabs.set(t.id, t);
   t.ready = attach(t).catch((e) => { console.error(`browser: couldn't attach to a tab: ${e instanceof Error ? e.message : e}`); });
@@ -555,8 +560,31 @@ async function startCast(t: Tab) {
   t.casting = true;
   // (At most the viewport's size in device pixels: the frames come at the tab's own scale.)
   const { width, height, scale } = t.viewport;
-  try { await chrome.cdp.send("Page.startScreencast", { format: "jpeg", quality: QUALITY, everyNthFrame: 1, maxWidth: Math.round(width * scale), maxHeight: Math.round(height * scale) }, t.session); }
-  catch { t.casting = false; }
+  try {
+    await chrome.cdp.send("Page.startScreencast", { format: "jpeg", quality: QUALITY, everyNthFrame: 1, maxWidth: Math.round(width * scale), maxHeight: Math.round(height * scale) }, t.session);
+    t.castTries = 0;
+  } catch { t.casting = false; castAgain(t); }
+}
+
+// Chrome refuses to start a screencast while a navigation's answer has come but the new page hasn't
+// committed yet ("Not attached to an active page"), which is just when a tab opened at an address is
+// first watched, or a panel resizes a tab that is loading. So a refused start is tried again: as
+// soon as the page commits (pageCommitted), and meanwhile every quarter second for a few seconds,
+// for as long as a stream still watches the tab.
+function castAgain(t: Tab) {
+  if (t.castRetry || t.castTries >= CAST_TRIES) return;
+  t.castRetry = setTimeout(() => {
+    t.castRetry = undefined;
+    t.castTries++;
+    if (tabs.get(t.id) === t && watching(t.id)) void startCast(t);
+  }, CAST_RETRY_MS);
+  t.castRetry.unref();
+}
+
+function pageCommitted(t: Tab) {
+  if (t.casting || !watching(t.id)) return;
+  t.castTries = 0;
+  void startCast(t);
 }
 
 async function stopCast(t: Tab) {

@@ -21,6 +21,8 @@ const PAGE = `<!doctype html><title>Start</title>
 <form action="/found" style="position:absolute;top:150px"><input id="q" name="q" autofocus style="width:300px;height:40px"></form>
 <script>console.log('hello from', location.pathname)</script>`;
 const site = http.createServer((req, res) => {
+  // A page /data that is JSON, which Chrome draws itself.
+  if (req.url!.startsWith("/data")) { res.writeHead(200, { "content-type": "application/json" }); return res.end('{"ok":true}'); }
   res.writeHead(200, { "content-type": "text/html" });
   // A page /tall?h= that many CSS pixels long, red at the top.
   // A page /look whose title says its width and its colour scheme, as they change.
@@ -275,4 +277,21 @@ test("a real Chrome: a tab drawn at a phone's or a tablet's size, and dark, kept
   await assert.rejects(b.emulateTab(tab.id, { size: "watch" }), /size is/);
   await b.closeTab(tab.id);
   stop();
+});
+
+// A stream opened on a tab just after it was opened at an address (the panel does this) starts the
+// screencast while the page is between its answer and its commit, when Chrome refuses one; it is
+// tried again, so the frames still come, quiet page or not.
+test("a real Chrome: a tab watched while its page is still arriving gets frames", { skip: NO_CHROME, timeout: 60_000 }, async () => {
+  for (const path of ["/data", "/tall?h=100"]) {
+    const tab = await b.openTab(`${at}${path}`);
+    const { s, stop } = watch(tab.id);
+    await b.resizeTab(tab.id, 700, 400, 2);
+    const frame = await until(`a frame of ${path}`, () => s.of("frame").find((f) => f.tab === tab.id && f.width === 1400));
+    assert.equal(frame.height, 800);
+    assert.equal(b.casting(tab.id), true);
+    stop();
+    await b.closeTab(tab.id);
+  }
+  b.stopBrowser();
 });
