@@ -71,8 +71,6 @@
 /* A small flat mark after Today's date: a snowflake, a pumpkin, a star, a tulip, a leaf, a pixel heart. */
 [data-season] .home-date::after { content: ""; display: inline-block; width: 13px; height: 13px; margin-left: 8px; vertical-align: -2px; background: var(--decor-mark-ink);
   -webkit-mask: var(--decor-mark) center / contain no-repeat; mask: var(--decor-mark) center / contain no-repeat; }
-/* The choices in Settings have no swatch before their name. */
-.look.decor { padding: 6px 12px; }
 /* The camp at rest (MaeSystem.tsx): the films' solar system, on a page with nothing on it yet. The
    sun is the logo's amber dot, and each planet takes its crew member's colour (--c, from its c-…
    class). It is drawn about its own centre, so everything turns and grows about that, and in its own
