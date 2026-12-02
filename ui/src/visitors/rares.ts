@@ -235,7 +235,7 @@ const SPRING: Cast = {
     {
       name: "blossom", ms: 4000, pose: "still",
       hello: ["Blossom, coming up.", "A little spring in here.", "Bud, bud, bloom."],
-      done: ["Pretty, isn't it?", "In full bloom.", "That smells of April.", "Flowers for the camp."],
+      done: ["Pretty, isn't it?", "In full bloom.", "That smells of April.", "Flowers for everyone."],
       parts: () => [0, 1, 2].map((i): Part => ({ k: "blossom", ...BLOSSOM, x: 20 + i * 14, y: 4 + (i % 2) * 8, a: [grow(0.15 + i * 0.2)] })),
     },
     {
