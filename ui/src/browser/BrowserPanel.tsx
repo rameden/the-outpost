@@ -8,6 +8,9 @@
 //
 // The camera attaches a picture of the page to the message box (onAttach): the visible area, or
 // the whole page from its menu or with Shift held. Nothing is sent: it waits there like any file.
+//
+// The crew browse here too, each in a tab of their own (marked with their emoji). While one is
+// using the page you watch it, and DriverBar.tsx offers Take over (and then Give back).
 
 import { memo, useEffect, useRef, useState, type FormEvent } from "react";
 import type { BrowserScreenshot, BrowserTab } from "../../../src/shared/browser.ts";
@@ -17,6 +20,7 @@ import { closeTab, frontTab, goHistory, navigate, openTab, screenshot } from "..
 import { usePopover } from "../hooks/usePopover.ts";
 import { cx } from "../utils/format.ts";
 import { BrowserView } from "./BrowserView.tsx";
+import { DriverBar } from "./DriverBar.tsx";
 import { useBrowser } from "./useBrowser.ts";
 
 const BLANK = /^about:blank$/i;
@@ -100,7 +104,8 @@ export const BrowserPanel = memo(function BrowserPanel({ onHide, onAttach }: { o
   };
 
   const off = state && !state.available;
-  const driver = state?.driver.kind === "crew" ? state.driver.name : null;
+  // A crew member is using the tab that's showing: you watch until you take over.
+  const locked = !!front && state?.driver.kind === "crew" && state.driver.tab === front.id;
   return (
     <section className="browser" aria-label="Browser">
       <DrawerHead className="browser-head" icon="globe" label="Browser" onHide={onHide}
@@ -110,8 +115,9 @@ export const BrowserPanel = memo(function BrowserPanel({ onHide, onAttach }: { o
             const label = tabLabel(t);
             return (
               <span key={t.id} className={cx("browser-tab", t.id === front?.id && "selected")}>
-                <button type="button" role="tab" aria-selected={t.id === front?.id} title={shownUrl(t.url) || label} onClick={() => void choose(t.id)}>
-                  {t.loading && <span className="browser-tab-busy" aria-hidden="true" />}{label}
+                <button type="button" role="tab" aria-selected={t.id === front?.id} title={t.crew ? `${t.crew.name}'s tab: ${shownUrl(t.url) || label}` : shownUrl(t.url) || label} onClick={() => void choose(t.id)}>
+                  {t.loading && <span className="browser-tab-busy" aria-hidden="true" />}
+                  {t.crew && <span className="browser-tab-crew" aria-label={`${t.crew.name}'s tab:`}>{t.crew.emoji ?? "✦"}</span>}{label}
                 </button>
                 <button type="button" className="att-x" aria-label={`Close ${label}`} title="Close this tab" onClick={() => void close(t.id)}>×</button>
               </span>
@@ -160,9 +166,9 @@ export const BrowserPanel = memo(function BrowserPanel({ onHide, onAttach }: { o
           {problem && <div className="form-error browser-error" role="alert">{problem}</div>}
           {said && !problem && <div className="browser-said" role="status">{said}</div>}
           {unreachable && !state && <div className="form-error browser-error" role="alert">{unreachable}</div>}
-          {driver && <div className="browser-driver" role="status">{driver} is using this page.</div>}
+          {state && <DriverBar state={state} front={front?.id} onState={setState} onShow={(id) => void choose(id)} onError={fail} />}
           {front
-            ? <BrowserView key={front.id} tab={front.id} frame={frame} onError={fail} />
+            ? <BrowserView key={front.id} tab={front.id} frame={frame} onError={fail} locked={locked} />
             : state && (
               <div className="browser-empty">
                 <b>No page open</b>

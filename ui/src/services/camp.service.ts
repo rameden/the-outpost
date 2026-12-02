@@ -1,6 +1,6 @@
 // The page's connection to the camp: the panels' state (/api/state) and the live event stream.
 
-import { RUN_DONE, sayMoment } from "./bus.service.ts";
+import { CREW_BROWSING, RUN_DONE, sayMoment } from "./bus.service.ts";
 import { ASK_NOTIFY_TITLES } from "../feed/asks.ts";
 import type { FeedStore } from "../feed/store.ts";
 import { spaced } from "../utils/format.ts";
@@ -27,6 +27,8 @@ export function handleEvent(store: FeedStore, e: CampEvent, opts: { replaying: b
     if (e.status === "done" && !opts.replaying) window.dispatchEvent(new Event(RUN_DONE));
     if (!opts.replaying && (e.status === "done" || e.status === "error")) sayMoment(e.status === "done" ? "done" : "failed");
   }
+  // (The Claude Code runtime names its tools mcp__camp__browser_open.)
+  if (e.type === "tool" && !opts.replaying && /(^|__)browser_open$/.test(e.tool)) window.dispatchEvent(new Event(CREW_BROWSING));
   // For a decoration's visitors: an expedition set out, or a quest's work was merged back in.
   if (e.type === "expedition_start" && !opts.replaying && !e.chat) sayMoment("start");
   if (e.type === "quest_tree" && e.state === "merged" && !opts.replaying) sayMoment("merged");

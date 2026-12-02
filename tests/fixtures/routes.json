@@ -16,6 +16,7 @@
   {"method":"GET","path":"/api/browser","match":"exact","public":false,"keyInAddress":false,"thisMachineOnly":true},
   {"method":"ANY","path":"/api/browser/","match":"prefix","public":false,"keyInAddress":false,"thisMachineOnly":true},
   {"method":"POST","path":"/api/browser/close","match":"exact","public":false,"keyInAddress":false,"thisMachineOnly":true},
+  {"method":"POST","path":"/api/browser/driver","match":"exact","public":false,"keyInAddress":false,"thisMachineOnly":true},
   {"method":"POST","path":"/api/browser/front","match":"exact","public":false,"keyInAddress":false,"thisMachineOnly":true},
   {"method":"POST","path":"/api/browser/history","match":"exact","public":false,"keyInAddress":false,"thisMachineOnly":true},
   {"method":"POST","path":"/api/browser/input","match":"exact","public":false,"keyInAddress":false,"thisMachineOnly":true},

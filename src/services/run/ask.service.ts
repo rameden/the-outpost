@@ -20,6 +20,7 @@ const CLI_PROMPTS: Record<AskKind, string> = {
   shell: "   Run it? [y/N, a = always allow this exact command] ",
   job: "   Schedule it? [y/N] ",
   tool: "   Allow it? [y/N] ",
+  browser: "   Allow it on this site for this task? [y/N] ",
   question: "   Your answer: ",
   post: "   Post it as you? [y/N, or type what to change] ",
   describe: "   Update it as you? [y/N, or type what to change] ",

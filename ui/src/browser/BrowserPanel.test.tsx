@@ -42,6 +42,14 @@ beforeEach(() => {
       return json(state);
     }
     if (path === "/api/browser/navigate" || path === "/api/browser/history") return json({ tab: body.tab });
+    if (path === "/api/browser/driver") {
+      const d = state.driver;
+      const of = state.tabs.find((t) => t.id === body.tab)?.crew;
+      state = body.take && d.kind === "crew" ? { ...state, driver: { kind: "you" }, held: { id: d.id, name: d.name, emoji: d.emoji, tab: d.tab } }
+        : body.take && of ? { ...state, held: { ...of, tab: body.tab } }
+        : { ...state, held: undefined };
+      return json(state);
+    }
     return json({ ok: true });
   }));
 });
@@ -271,4 +279,61 @@ test("a screenshot the server can't take shows its error and attaches nothing; w
   render(<BrowserPanel onHide={() => {}} />);
   await screen.findByRole("tab", { name: /Page a/ });
   expect(screen.queryByRole("button", { name: "Screenshot" })).toBeNull();
+});
+
+const pilot = { id: "wizard", name: "Test Pilot", emoji: "🧪" };
+
+test("a crew member's tab wears their emoji; while they use it you watch, and Take over makes it yours until you give it back", async () => {
+  state = { ...state, tabs: [tab("mine"), tab("tp", { crew: pilot })], front: "tp", driver: { kind: "crew", tab: "tp", ...pilot } };
+  render(<BrowserPanel onHide={() => {}} />);
+  await screen.findByText("🧪 Test Pilot is using this page.");
+  expect(tabs()).toEqual(["Page mine", "🧪Page tp *"]);
+  expect(screen.getByRole("tab", { name: /Test Pilot's tab/ })).toBeTruthy();
+
+  // Your clicks and keys aren't sent while they drive.
+  await vi.waitFor(() => expect(streams.length).toBe(1));
+  send("frame", { tab: "tp", data: "AAAA", width: 800, height: 600, scale: 1 });
+  const view = screen.getByRole("application");
+  expect(view.getAttribute("aria-disabled")).toBe("true");
+  view.getBoundingClientRect = () => ({ left: 0, top: 0, width: 800, height: 600, right: 800, bottom: 600, x: 0, y: 0, toJSON() {} });
+  view.setPointerCapture = () => {};
+  posts.length = 0;
+  fireEvent.pointerDown(view, { clientX: 10, clientY: 10, button: 0, buttons: 1, pointerId: 1 });
+  fireEvent.pointerUp(view, { clientX: 10, clientY: 10, button: 0, pointerId: 1 });
+  fireEvent.keyDown(view, { key: "a", code: "KeyA" });
+  await new Promise((r) => setTimeout(r, 20));
+  expect(posts.filter((p) => p.path === "/api/browser/input")).toEqual([]);
+
+  fireEvent.click(screen.getByRole("button", { name: "Take over" }));
+  await screen.findByText("You have the page. 🧪 Test Pilot can't use it until you give it back.");
+  expect(posts.at(-1)).toEqual({ path: "/api/browser/driver", body: { take: true, tab: "tp" } });
+  expect(view.getAttribute("aria-disabled")).toBe(null);
+  fireEvent.pointerDown(view, { clientX: 10, clientY: 10, button: 0, buttons: 1, pointerId: 1 });
+  await vi.waitFor(() => expect(posts.at(-1)?.path).toBe("/api/browser/input"));
+
+  fireEvent.click(screen.getByRole("button", { name: "Give back" }));
+  await vi.waitFor(() => expect(screen.queryByRole("button", { name: "Give back" })).toBeNull());
+  expect(posts.at(-1)).toEqual({ path: "/api/browser/driver", body: { take: false } });
+});
+
+test("a crew member busy in a tab that isn't showing can be shown, and nothing is said when you're the only one driving", async () => {
+  state = { ...state, tabs: [tab("mine"), tab("tp", { crew: pilot })], front: "mine", driver: { kind: "crew", tab: "tp", ...pilot } };
+  render(<BrowserPanel onHide={() => {}} />);
+  await screen.findByText("🧪 Test Pilot is using their own tab.");
+  expect(screen.getByRole("application").getAttribute("aria-disabled")).toBe(null);
+  fireEvent.click(screen.getByRole("button", { name: "Show" }));
+  await vi.waitFor(() => expect(tabs()).toEqual(["Page mine", "🧪Page tp *"]));
+  await screen.findByText("🧪 Test Pilot is using this page.");
+
+  // They're between calls (or waiting on an approval): their tab can still be taken over.
+  send("state", { ...state, front: "tp", driver: { kind: "you" } });
+  await screen.findByText("🧪 Test Pilot's tab.");
+  fireEvent.click(screen.getByRole("button", { name: "Take over" }));
+  await screen.findByText("You have the page. 🧪 Test Pilot can't use it until you give it back.");
+  expect(posts.at(-1)).toEqual({ path: "/api/browser/driver", body: { take: true, tab: "tp" } });
+
+  // On your own tab, with nobody driving, there's nothing to say.
+  send("state", { ...state, front: "mine", driver: { kind: "you" }, held: undefined });
+  await vi.waitFor(() => expect(screen.queryByRole("button", { name: "Take over" })).toBeNull());
+  expect(screen.queryByRole("status", { name: /tab/ })).toBeNull();
 });

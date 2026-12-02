@@ -10,13 +10,16 @@
 // crashed, and stopped when no stream has watched for ten minutes, or when the server stops
 // (chrome.service.ts). It's for this machine only: every route to it is localOnly.
 //
-// Who is driving is kept in the state too. It's always you for now; the crew comes later.
+// Who is driving is kept in the state too: you, or a crew member on their own tab (the crew's
+// browser tools, src/tools/browser.tool.ts, use the functions under "the crew" below). While one
+// drives, your clicks and keys on their tab wait for you to take over; once you have, their tools
+// are told you have the page until you give it back.
 //
 // A picture of a tab (captureTab) is taken by Chrome itself, at the tab's own size and scale, and
 // screenshotTab saves one with the uploads, for the camera button to attach to a message.
 
 import type { ServerResponse } from "node:http";
-import type { BrowserConsoleLine, BrowserDriver, BrowserFrame, BrowserInput, BrowserScreenshot, BrowserState, BrowserTab } from "../../shared/browser.js";
+import type { BrowserConsoleLine, BrowserCrew, BrowserDriver, BrowserFrame, BrowserInput, BrowserScreenshot, BrowserState, BrowserTab } from "../../shared/browser.js";
 import { refuse } from "../../utils/http.js";
 import { findChrome, launchChrome, stopChrome, type Chrome } from "./chrome.service.js";
 import { toAddress } from "./address.service.js";
@@ -35,7 +38,13 @@ type Tab = BrowserTab & {
   casting: boolean;
   viewport: Viewport;
   spare?: boolean; // the blank tab Chrome starts with, used for the first tab you open
+  refs: Map<string, number>; // the crew's element refs from its last read of the page, to backend node ids
+  failed: BrowserFailedRequest[]; // the last requests that failed, newest last
+  requests: Map<string, { url: string; method: string; type?: string }>; // the ones under way
 };
+// A request the page made that failed: an answer of 400 or more, or none at all (error).
+export type BrowserFailedRequest = { url: string; method: string; type?: string; status?: number; statusText?: string; error?: string; at: number };
+const FAILED_KEEP = 100;
 // A stream from a page. tab: the tab it asked for; none means it follows the front tab.
 type Watcher = { res: ServerResponse; tab?: string; follows: boolean };
 
@@ -45,6 +54,7 @@ let userAgent = "";
 const tabs = new Map<string, Tab>();
 let front: string | undefined;
 let driver: BrowserDriver = { kind: "you" };
+let held: (BrowserCrew & { tab: string }) | undefined; // you took the page from them
 const watchers = new Set<Watcher>();
 let viewport: Viewport = { width: 1280, height: 800, scale: 1 }; // the last size the panel asked for: new tabs open at it
 let idle: NodeJS.Timeout | null = null;
@@ -54,7 +64,7 @@ const chromeFound = () => (found ??= findChrome());
 
 // ---- state ----
 
-const publicTab = (t: Tab): BrowserTab => ({ id: t.id, url: t.url, title: t.title, loading: t.loading, canGoBack: t.canGoBack, canGoForward: t.canGoForward });
+const publicTab = (t: Tab): BrowserTab => ({ id: t.id, url: t.url, title: t.title, loading: t.loading, canGoBack: t.canGoBack, canGoForward: t.canGoForward, ...(t.crew ? { crew: { ...t.crew } } : {}) });
 
 export function browserState(): BrowserState {
   const f = chromeFound();
@@ -65,6 +75,7 @@ export function browserState(): BrowserState {
     tabs: [...tabs.values()].filter((t) => !t.spare).map(publicTab),
     ...(front ? { front } : {}),
     driver,
+    ...(held ? { held: { ...held } } : {}),
   };
 }
 
@@ -111,6 +122,14 @@ async function start(path: string): Promise<Chrome> {
   cdp.on("Page.navigatedWithinDocument", ({ frameId }, s) => { const t = bySession(s); if (t && frameId === t.id) void historyChanged(t); });
   cdp.on("Runtime.consoleAPICalled", (p, s) => { const t = bySession(s); if (t) consoleLine(t, consoleLevel(p.type), (p.args ?? []).map(describe).join(" ")); });
   cdp.on("Log.entryAdded", ({ entry }, s) => { const t = bySession(s); if (t) consoleLine(t, logLevel(entry.level), entry.text + (entry.url ? ` (${entry.url})` : "")); });
+  cdp.on("Page.frameNavigated", ({ frame }, s) => { const t = bySession(s); if (t && !frame.parentId) t.refs.clear(); }); // (a new page: the old refs point at nothing)
+  cdp.on("Network.requestWillBeSent", ({ requestId, request, type }, s) => { const t = bySession(s); if (t) requestStarted(t, requestId, { url: request.url, method: request.method, type }); });
+  cdp.on("Network.responseReceived", ({ requestId, response }, s) => {
+    const t = bySession(s);
+    if (t && response.status >= 400) requestFailed(t, requestId, { status: response.status, statusText: response.statusText || undefined }, response.url);
+  });
+  cdp.on("Network.loadingFailed", ({ requestId, errorText, canceled }, s) => { const t = bySession(s); if (t && !canceled) requestFailed(t, requestId, { error: errorText }); });
+  cdp.on("Network.loadingFinished", ({ requestId }, s) => { bySession(s)?.requests.delete(requestId); });
 
   chrome = c;
   try {
@@ -138,6 +157,8 @@ function gone() {
   if (c) stopChrome(c);
   tabs.clear();
   front = undefined;
+  driver = { kind: "you" };
+  held = undefined;
   for (const w of watchers) if (!w.follows) w.tab = undefined;
   idleCheck(); // (with no Chrome: stops the timers)
   stateChanged();
@@ -162,7 +183,8 @@ function idleCheck() {
 function adopt(info: { targetId: string; url: string; title: string }, spare = false): Tab {
   const existing = tabs.get(info.targetId);
   if (existing) return existing;
-  const t: Tab = { id: info.targetId, url: info.url, title: info.title, loading: false, canGoBack: false, canGoForward: false, console: [], casting: false, viewport: { ...viewport }, ready: Promise.resolve(), ...(spare ? { spare } : {}) };
+  const t: Tab = { id: info.targetId, url: info.url, title: info.title, loading: false, canGoBack: false, canGoForward: false, console: [], casting: false, viewport: { ...viewport }, ready: Promise.resolve(),
+    refs: new Map(), failed: [], requests: new Map(), ...(spare ? { spare } : {}) };
   tabs.set(t.id, t);
   t.ready = attach(t).catch((e) => { console.error(`browser: couldn't attach to a tab: ${e instanceof Error ? e.message : e}`); });
   stateChanged();
@@ -179,6 +201,9 @@ async function attach(t: Tab) {
     s("Page.enable"),
     s("Runtime.enable"),
     s("Log.enable"),
+    s("Network.enable"),
+    // No file is ever chosen for a page: a file input's chooser is caught here and goes nowhere.
+    s("Page.setInterceptFileChooserDialog", { enabled: true }),
     s("Emulation.setDeviceMetricsOverride", { width: t.viewport.width, height: t.viewport.height, deviceScaleFactor: t.viewport.scale, mobile: false }),
     ...(userAgent ? [s("Emulation.setUserAgentOverride", { userAgent })] : []),
   ]);
@@ -190,6 +215,8 @@ function dropTab(id: string) {
   if (!t) return;
   tabs.delete(id);
   if (front === id) front = [...tabs.values()].filter((x) => !x.spare).at(-1)?.id;
+  if (driver.kind === "crew" && driver.tab === id) driver = { kind: "you" };
+  if (held?.tab === id) held = undefined;
   for (const w of watchers) {
     if (w.follows) w.tab = front;
     else if (w.tab === id) w.tab = undefined;
@@ -253,6 +280,7 @@ export async function navigateTab(id: unknown, typed: unknown): Promise<BrowserT
   const address = toAddress(String(typed ?? ""));
   if (!address) throw refuse(400, "Not an address");
   const { t, send } = await sessionOf(id);
+  notWhileDriven(t);
   await send("Page.navigate", { url: address });
   // (A page that can't be reached still opens: Chrome shows its own error page, as it would for you.)
   t.url = address;
@@ -263,6 +291,7 @@ export async function navigateTab(id: unknown, typed: unknown): Promise<BrowserT
 export async function historyTab(id: unknown, go: unknown): Promise<BrowserTab> {
   if (go !== "back" && go !== "forward" && go !== "reload") throw refuse(400, 'go is "back", "forward" or "reload".');
   const { t, send } = await sessionOf(id);
+  notWhileDriven(t);
   if (go === "reload") await send("Page.reload");
   else {
     const { currentIndex, entries } = await send("Page.getNavigationHistory");
@@ -342,7 +371,8 @@ export async function inputTab(id: unknown, input: unknown): Promise<void> {
     if (typeof i.text !== "string") throw bad();
     call = ["Input.insertText", { text: i.text.slice(0, 100_000) }];
   } else throw bad();
-  const { send } = await sessionOf(id);
+  const { t, send } = await sessionOf(id);
+  notWhileDriven(t);
   await send(...call);
 }
 
@@ -564,5 +594,327 @@ export function endBrowser(): void {
 // For tests: how many streams are watching, and whether a tab's screencast runs.
 export const browserWatchers = () => watchers.size;
 export const casting = (id: string) => !!tabs.get(id)?.casting;
-// (The driver is part of the state now so the panel can show it; the crew taking over sets it later.)
-export function setDriver(d: BrowserDriver) { driver = d; stateChanged(); }
+export const failedOf = (id: string): BrowserFailedRequest[] => [...(tabs.get(id)?.failed ?? [])];
+
+// ---- failed requests ----
+
+function requestStarted(t: Tab, id: string, r: { url: string; method: string; type?: string }) {
+  t.requests.set(id, r);
+  if (t.requests.size > 500) t.requests.delete(t.requests.keys().next().value!); // (one that never finished)
+}
+
+function requestFailed(t: Tab, id: string, how: { status?: number; statusText?: string; error?: string }, url?: string) {
+  const r = t.requests.get(id);
+  t.requests.delete(id);
+  t.failed.push({ url: r?.url ?? url ?? "", method: r?.method ?? "GET", ...(r?.type ? { type: r.type } : {}), ...how, at: Date.now() });
+  if (t.failed.length > FAILED_KEEP) t.failed.splice(0, t.failed.length - FAILED_KEEP);
+}
+
+// ---- the crew ----
+//
+// A crew member browses in a tab of their own, never the one you're on. The first time they open
+// it, it comes to the front, so the panel shows what they're doing. While they act, the state's
+// driver names them, until 30 seconds after their last call or their run ends (crewDone); your
+// own clicks and keys on their tab meanwhile are turned down until you take over. Taking over
+// (takeOver) makes their next browser call fail with BrowserHeld, until you give it back.
+
+const DRIVE_MS = 30_000;
+let driving: NodeJS.Timeout | null = null;
+
+// Thrown to a crew member's browser tool while you have their page.
+export class BrowserHeld extends Error {
+  constructor(name: string) { super(`The user has taken over the browser from ${name}.`); }
+}
+
+function notWhileDriven(t: Tab) {
+  if (driver.kind === "crew" && driver.tab === t.id) throw refuse(409, `${driver.name} is using this page. Take over to use it yourself.`);
+}
+
+// A crew member acts on their tab: the driver is them for the next while. Not while you have it.
+function drive(who: BrowserCrew, tab: string) {
+  if (held?.id === who.id) throw new BrowserHeld(who.name);
+  const was = driver;
+  driver = { kind: "crew", tab, id: who.id, name: who.name, ...(who.emoji ? { emoji: who.emoji } : {}) };
+  if (driving) clearTimeout(driving);
+  driving = setTimeout(() => { driving = null; if (driver.kind === "crew" && driver.id === who.id) { driver = { kind: "you" }; stateChanged(); } }, DRIVE_MS);
+  driving.unref();
+  if (was.kind !== "crew" || was.id !== who.id || was.tab !== tab) stateChanged();
+}
+
+// You take the page from the crew member using it, or from the one whose tab `tab` is.
+export function takeOver(tab?: unknown): BrowserState {
+  let from: BrowserCrew & { tab: string };
+  if (tab !== undefined && tab !== null && tab !== "") {
+    const t = tabOf(tab);
+    if (!t.crew) throw refuse(400, "That tab is yours already.");
+    from = { ...t.crew, tab: t.id };
+  } else if (driver.kind === "crew") {
+    from = { id: driver.id, name: driver.name, ...(driver.emoji ? { emoji: driver.emoji } : {}), tab: driver.tab };
+  } else throw refuse(409, "Nobody else is using the browser: it's yours already.");
+  held = from;
+  driver = { kind: "you" };
+  if (driving) { clearTimeout(driving); driving = null; }
+  stateChanged();
+  return browserState();
+}
+
+// And give it back: their browser tools work again.
+export function giveBack(): BrowserState {
+  if (held) { held = undefined; stateChanged(); }
+  return browserState();
+}
+
+// A crew member's run has ended: they're not driving, and there's nothing to give back to them.
+export function crewDone(id: string): void {
+  let changed = false;
+  if (driver.kind === "crew" && driver.id === id) { driver = { kind: "you" }; changed = true; }
+  if (held?.id === id) { held = undefined; changed = true; }
+  if (changed) stateChanged();
+}
+
+// Their tab, if they have one open (none: they haven't opened a page yet, or Chrome restarted).
+const crewTabOf = (id: string) => [...tabs.values()].find((t) => t.crew?.id === id);
+
+// The page a crew member's tab is on now, if they have one.
+export const crewPage = (id: string): BrowserTab | undefined => { const t = crewTabOf(id); return t ? publicTab(t) : undefined; };
+
+// The tab a crew member acts on, made theirs: it's driven by them from now. Throws BrowserHeld
+// while you have it, and a refusal when they have no page open.
+async function crewSession(who: BrowserCrew) {
+  if (held?.id === who.id) throw new BrowserHeld(who.name);
+  const t = crewTabOf(who.id);
+  if (!t) throw refuse(404, "You have no page open: open one with browser_open first.");
+  const s = await sessionOf(t.id);
+  drive(who, t.id);
+  return s;
+}
+
+// Open a page in a crew member's tab (made the first time, and brought to the front then), and
+// wait for it to load, up to `wait` ms. An address it can't go to is refused as the panel's is.
+export async function crewOpen(who: BrowserCrew, typed: unknown, wait = 10_000): Promise<{ tab: BrowserTab; loaded: boolean }> {
+  if (held?.id === who.id) throw new BrowserHeld(who.name);
+  const address = toAddress(String(typed ?? ""));
+  if (!address) throw refuse(400, "Not an address: give a web address such as http://localhost:5173 or https://example.com.");
+  let t = crewTabOf(who.id);
+  if (!t) {
+    const c = await ensureChrome();
+    const { targetId } = await c.cdp.send("Target.createTarget", { url: "about:blank" });
+    t = tabs.get(targetId) ?? adopt({ targetId, url: "about:blank", title: "" });
+    delete t.spare;
+    t.crew = { id: who.id, name: who.name, ...(who.emoji ? { emoji: who.emoji } : {}) };
+    await t.ready;
+    front = t.id;
+    for (const w of watchers) if (w.follows) w.tab = front;
+    await c.cdp.send("Target.activateTarget", { targetId: t.id }).catch(() => {}); // (as frontTab does: the tab in front is Chrome's active one)
+    await castWhatIsWatched();
+    stateChanged();
+  }
+  const { send } = await sessionOf(t.id);
+  drive(who, t.id);
+  const nav = await send("Page.navigate", { url: address });
+  t.url = address;
+  stateChanged();
+  if (nav?.errorText) return { tab: publicTab(t), loaded: false };
+  const loaded = await settled(send, wait);
+  return { tab: publicTab(t), loaded };
+}
+
+// Wait for the page to finish loading (its document complete), up to ms. After a click, a short
+// pause first, so a navigation it started has begun.
+async function settled(send: (m: string, p?: Record<string, unknown>) => Promise<any>, ms: number, pause = 0): Promise<boolean> {
+  if (pause) await new Promise((ok) => setTimeout(ok, pause));
+  const end = Date.now() + ms;
+  for (;;) {
+    try {
+      const r = await send("Runtime.evaluate", { expression: "document.readyState", returnByValue: true });
+      if (r?.result?.value === "complete") { await refreshInfo(); return true; } // (with its title: Chrome may not have said yet)
+    } catch { /* between documents */ }
+    if (Date.now() > end) { await refreshInfo(); return false; }
+    await new Promise((ok) => setTimeout(ok, 100));
+  }
+}
+
+const tabNow = (id: string) => { const t = tabs.get(id); return t ? publicTab(t) : undefined; };
+
+// The page's visible text.
+export async function crewText(who: BrowserCrew): Promise<{ tab: BrowserTab; text: string }> {
+  const { t, send } = await crewSession(who);
+  const r = await send("Runtime.evaluate", { expression: "document.body ? document.body.innerText : ''", returnByValue: true });
+  return { tab: publicTab(t), text: String(r?.result?.value ?? "") };
+}
+
+// What can be acted on, and the headings between: one line each, in the page's order, the ones
+// that can be acted on with a ref (ref_12) that crewClick and crewType take. Refs last until the
+// next read or the next page.
+const ACTIONABLE = new Set(["button", "link", "textbox", "searchbox", "combobox", "checkbox", "radio", "switch", "slider", "spinbutton",
+  "menuitem", "menuitemcheckbox", "menuitemradio", "tab", "option", "listbox", "treeitem", "ListBoxOption", "TextField"]);
+const SHOWN = new Set(["heading", "img", "image", "dialog", "alert", "alertdialog", "navigation", "main", "form"]);
+type AxNode = { nodeId: string; ignored?: boolean; role?: { value?: string }; name?: { value?: string }; value?: { value?: unknown };
+  properties?: { name: string; value?: { value?: unknown } }[]; childIds?: string[]; parentId?: string; backendDOMNodeId?: number };
+export async function crewTree(who: BrowserCrew): Promise<{ tab: BrowserTab; lines: string[] }> {
+  const { t, send } = await crewSession(who);
+  const { nodes } = (await send("Accessibility.getFullAXTree")) as { nodes: AxNode[] };
+  return { tab: publicTab(t), lines: treeLines(nodes, t) };
+}
+
+export function treeLines(nodes: AxNode[], t: { refs: Map<string, number> }): string[] {
+  t.refs.clear();
+  const byId = new Map(nodes.map((n) => [n.nodeId, n]));
+  const root = nodes.find((n) => !n.parentId) ?? nodes[0];
+  const lines: string[] = [];
+  let next = 1;
+  const quote = (v: unknown) => JSON.stringify(String(v).replace(/\s+/g, " ").trim().slice(0, 120));
+  const walk = (n: AxNode | undefined) => {
+    if (!n) return;
+    const role = String(n.role?.value ?? "");
+    const name = String(n.name?.value ?? "").trim();
+    if (!n.ignored && (ACTIONABLE.has(role) || (SHOWN.has(role) && name))) {
+      const props = Object.fromEntries((n.properties ?? []).map((p) => [p.name, p.value?.value]));
+      let line = role;
+      if (ACTIONABLE.has(role) && n.backendDOMNodeId) {
+        const ref = `ref_${next++}`;
+        t.refs.set(ref, n.backendDOMNodeId);
+        line = `${ref} ${role}`;
+      }
+      if (role === "heading" && props.level) line += ` (h${props.level})`;
+      if (name) line += ` ${quote(name)}`;
+      const value = n.value?.value;
+      if (value !== undefined && value !== "" && String(value) !== name) line += ` value=${quote(value)}`;
+      for (const flag of ["disabled", "focused", "required", "readonly"]) if (props[flag] === true) line += ` (${flag})`;
+      if (props.checked === true || props.checked === "true") line += " (checked)";
+      if (props.expanded === true) line += " (expanded)";
+      if (props.expanded === false) line += " (collapsed)";
+      lines.push(line);
+    }
+    for (const c of n.childIds ?? []) walk(byId.get(c));
+  };
+  walk(root);
+  return lines;
+}
+
+// A ref from the last read, as a handle on its element.
+async function element(t: Tab, send: (m: string, p?: Record<string, unknown>) => Promise<any>, ref: string): Promise<string> {
+  const node = t.refs.get(ref);
+  if (!node) throw refuse(404, `There's no ${ref} on this page now: read the page again (browser_read with mode "tree") for fresh refs.`);
+  try { return (await send("DOM.resolveNode", { backendNodeId: node })).object.objectId as string; }
+  catch { throw refuse(404, `${ref} has gone from the page: read it again for fresh refs.`); }
+}
+
+// What sort of field an element is, to keep the crew out of passwords and card details, and away
+// from choosing files.
+const FIELD_INFO = `function () {
+  let e = this; while (e && e.shadowRoot && e.shadowRoot.activeElement) e = e.shadowRoot.activeElement;
+  if (!e || !e.tagName) return null;
+  return { tag: e.tagName.toLowerCase(), type: (e.getAttribute("type") || "").toLowerCase(), auto: (e.getAttribute("autocomplete") || "").toLowerCase(),
+    name: (e.getAttribute("name") || "") + " " + (e.id || ""), editable: !!(e.isContentEditable || (/^(input|textarea|select)$/i.test(e.tagName) && !e.disabled && !e.readOnly)) };
+}`;
+export type FieldInfo = { tag: string; type: string; auto: string; name: string; editable: boolean };
+// A field the crew doesn't type into: a password, a one-time code, or a card's details.
+export function sensitiveField(f: FieldInfo | null): string | null {
+  if (!f) return null;
+  if (f.type === "password" || /(^|\s)(current-password|new-password|one-time-code)\b/.test(f.auto)) return "a password field";
+  if (/(^|\s)cc-/.test(f.auto) || /\b(card.?num|cc.?num|cvv|cvc|card.?code|security.?code)/i.test(f.name.replace(/[-_]/g, " ").replace(/\s+/g, " "))) return "a card details field";
+  return null;
+}
+async function fieldOf(send: (m: string, p?: Record<string, unknown>) => Promise<any>, objectId?: string): Promise<FieldInfo | null> {
+  let target = objectId;
+  if (!target) target = (await send("Runtime.evaluate", { expression: "document.activeElement" }))?.result?.objectId;
+  if (!target) return null;
+  const r = await send("Runtime.callFunctionOn", { objectId: target, functionDeclaration: FIELD_INFO, returnByValue: true });
+  return (r?.result?.value as FieldInfo | null) ?? null;
+}
+
+async function clickAtPoint(send: (m: string, p?: Record<string, unknown>) => Promise<any>, x: number, y: number) {
+  await send("Input.dispatchMouseEvent", { type: "mouseMoved", x, y, button: "none", buttons: 0, clickCount: 0, modifiers: 0 });
+  await send("Input.dispatchMouseEvent", { type: "mousePressed", x, y, button: "left", buttons: 1, clickCount: 1, modifiers: 0 });
+  await send("Input.dispatchMouseEvent", { type: "mouseReleased", x, y, button: "left", buttons: 0, clickCount: 1, modifiers: 0 });
+}
+
+// Click an element by its ref (scrolled into view, clicked in its middle), or a point in CSS
+// pixels of the visible area. Answers with the tab as it is afterwards, and whether it went
+// somewhere else.
+export async function crewClick(who: BrowserCrew, at: { ref?: string; x?: number; y?: number }): Promise<{ tab: BrowserTab; moved: boolean }> {
+  const { t, send } = await crewSession(who);
+  const before = t.url;
+  let x: number, y: number;
+  if (at.ref) {
+    const id = await element(t, send, at.ref);
+    const f = await fieldOf(send, id).catch(() => null);
+    if (f?.tag === "input" && f.type === "file") throw refuse(403, "That's a file input: choosing a file for a page is left to the user.");
+    await send("DOM.scrollIntoViewIfNeeded", { objectId: id }).catch(() => {});
+    const { quads } = await send("DOM.getContentQuads", { objectId: id }).catch(() => ({ quads: [] }));
+    const q: number[] | undefined = quads?.find((q: number[]) => q.length >= 8);
+    if (!q) throw refuse(409, `${at.ref} isn't showing on the page (hidden, or no size), so it can't be clicked.`);
+    x = (q[0] + q[2] + q[4] + q[6]) / 4; y = (q[1] + q[3] + q[5] + q[7]) / 4;
+  } else if (finite(at.x) && finite(at.y)) { x = at.x!; y = at.y!; }
+  else throw refuse(400, "Say what to click: a ref from browser_read, or x and y.");
+  await clickAtPoint(send, x, y);
+  await settled(send, 5000, 300);
+  return { tab: tabNow(t.id) ?? publicTab(t), moved: t.url !== before };
+}
+
+// Type text into a field: the one a ref names (focused first), or the one that has focus. Never a
+// password or card details. With submit, Enter after it.
+export async function crewType(who: BrowserCrew, text: string, o: { ref?: string; submit?: boolean } = {}): Promise<{ tab: BrowserTab; moved: boolean }> {
+  const { t, send } = await crewSession(who);
+  const before = t.url;
+  let id: string | undefined;
+  if (o.ref) {
+    id = await element(t, send, o.ref);
+    await send("DOM.scrollIntoViewIfNeeded", { objectId: id }).catch(() => {});
+    await send("DOM.focus", { objectId: id }).catch(() => { throw refuse(409, `${o.ref} can't take focus, so it can't be typed into.`); });
+  }
+  const f = await fieldOf(send, undefined);
+  if (!f?.editable) throw refuse(409, o.ref ? `${o.ref} doesn't take text.` : "Nothing that takes text has focus: give the ref of a text field.");
+  const no = sensitiveField(f);
+  if (no) throw refuse(403, `That's ${no}: passwords and card details are left to the user to type. Ask them to.`);
+  if (text) await send("Input.insertText", { text: text.slice(0, 20_000) });
+  if (o.submit) { await pressKey(send, "Enter", 0); await settled(send, 5000, 300); }
+  return { tab: tabNow(t.id) ?? publicTab(t), moved: t.url !== before };
+}
+
+// Press one key (Enter, Tab, Escape, an arrow, a letter…), with modifiers held.
+export async function crewKey(who: BrowserCrew, key: string, modifiers: string[] = []): Promise<{ tab: BrowserTab; moved: boolean }> {
+  const { t, send } = await crewSession(who);
+  const k = keyNamed(key);
+  if (!k) throw refuse(400, `"${key}" isn't a key: use a name like Enter, Tab, Escape, Backspace, ArrowDown, PageDown, or one character.`);
+  const mods = modifiers.reduce((m, name) => m | (({ alt: 1, ctrl: 2, control: 2, meta: 4, cmd: 4, shift: 8 } as Record<string, number>)[name.toLowerCase()] ?? 0), 0);
+  if (k.key.length === 1 && !(mods & 6)) {
+    const no = sensitiveField(await fieldOf(send, undefined).catch(() => null));
+    if (no) throw refuse(403, `That's ${no}: passwords and card details are left to the user to type. Ask them to.`);
+  }
+  const before = t.url;
+  await pressKey(send, k.key, mods, k.code);
+  if (k.key === "Enter") await settled(send, 5000, 300);
+  return { tab: tabNow(t.id) ?? publicTab(t), moved: t.url !== before };
+}
+
+const KEY_CODES: Record<string, string> = { Enter: "Enter", Tab: "Tab", Escape: "Escape", Backspace: "Backspace", Delete: "Delete", " ": "Space",
+  ArrowUp: "ArrowUp", ArrowDown: "ArrowDown", ArrowLeft: "ArrowLeft", ArrowRight: "ArrowRight", Home: "Home", End: "End", PageUp: "PageUp", PageDown: "PageDown" };
+const KEY_ALIASES: Record<string, string> = { return: "Enter", esc: "Escape", space: "Space", up: "ArrowUp", down: "ArrowDown", left: "ArrowLeft", right: "ArrowRight", del: "Delete" };
+export function keyNamed(name: string): { key: string; code: string } | null {
+  let key = KEY_ALIASES[name.toLowerCase()] ?? name;
+  if (key === "Space") key = " ";
+  const named = Object.keys(KEY_CODES).find((k) => k.toLowerCase() === key.toLowerCase());
+  if (named) return { key: named, code: KEY_CODES[named] };
+  if ([...key].length !== 1) return null;
+  const code = /^[a-z]$/i.test(key) ? `Key${key.toUpperCase()}` : /^\d$/.test(key) ? `Digit${key}` : "";
+  return { key, code };
+}
+
+async function pressKey(send: (m: string, p?: Record<string, unknown>) => Promise<any>, key: string, modifiers: number, code = KEY_CODES[key] ?? "") {
+  await send("Input.dispatchKeyEvent", keyEvent({ kind: "key", type: "down", key, code, modifiers }));
+  await send("Input.dispatchKeyEvent", keyEvent({ kind: "key", type: "up", key, code, modifiers }));
+}
+
+// A picture of a crew member's tab (the visible area, or the whole page).
+export async function crewCapture(who: BrowserCrew, full = false): Promise<BrowserCapture> {
+  const { t } = await crewSession(who);
+  return captureTab(t.id, { full });
+}
+
+// Their tab's console and failed requests, and every tab there is (with theirs marked by crew).
+export async function crewLogs(who: BrowserCrew): Promise<{ tab: BrowserTab; console: BrowserConsoleLine[]; failed: BrowserFailedRequest[] }> {
+  const { t } = await crewSession(who);
+  return { tab: publicTab(t), console: [...t.console], failed: [...t.failed] };
+}

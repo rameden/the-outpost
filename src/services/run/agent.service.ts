@@ -44,6 +44,7 @@ import { isPassingFailure, pause, retryWaits } from "./retry.service.js";
 import { afterFallback, FALLBACK_BETA, fallsBack } from "./fallback.service.js";
 import { allSkillDirs, alwaysBlock, alwaysOn, fitsBlock, skillIndex, skillNames } from "./skillindex.service.js";
 import { announcingFiles, resultText } from "./filecards.service.js";
+import { crewDone } from "../browser/browser.service.js";
 export type { Effort } from "../outposts/settings.service.js";
 
 const MAX_TOKENS = 32_000; // replies stream, so long ones can't time out; thinking counts against this too
@@ -909,6 +910,7 @@ export async function runAgent(
   // and doesn't make the same change twice. Nothing is written now (see saveRun): both files are
   // already there if the process goes this instant.
   const close = (r: AgentResult) => {
+    crewDone(spec.id); // (they're no longer using the browser, and nothing waits to be given back to them)
     if (r.status === "stopped" && campClosing()) { journal?.abandon(); store?.abandon(); return; }
     journal?.end();
     store?.finish();

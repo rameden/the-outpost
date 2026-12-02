@@ -3,6 +3,7 @@
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
 import { handleEvent } from "./camp.service.ts";
+import { CREW_BROWSING } from "./bus.service.ts";
 import { useCampEvents } from "../hooks/useCampEvents.ts";
 import { useCampState } from "../hooks/useCampState.ts";
 import { createFeedStore } from "../feed/store.ts";
@@ -91,6 +92,25 @@ test("a thumb given in any tab reloads the page's state (the header's count of r
   expect(refresh).toHaveBeenCalledTimes(0); // the state is loaded once when the stream says hello
   handleEvent(store, event({ type: "feedback", id: "r1", rating: "down", note: "Lost two files", expeditionId: "r1" }), { replaying: false, refresh });
   expect(refresh).toHaveBeenCalledTimes(1);
+});
+
+test("a crew member opening a page in the browser says so to the page, live only, whichever runtime named the tool", () => {
+  const store = createFeedStore();
+  const refresh = vi.fn();
+  const heard = vi.fn();
+  window.addEventListener(CREW_BROWSING, heard);
+  let seq = 0;
+  const event = (body: object) => ({ ...body, seq: ++seq, time: new Date().toISOString() }) as Parameters<typeof handleEvent>[1];
+  const tool = (name: string, replaying = false) =>
+    handleEvent(store, event({ type: "tool", who: "Test Pilot", emoji: "🧪", depth: 1, expeditionId: "r1", tool: name, input: "http://localhost:5173" }), { replaying, refresh });
+  handleEvent(store, event({ type: "expedition_start", id: "r1", task: "Check the page", source: "user", expeditionId: "r1" }), { replaying: false, refresh });
+  tool("browser_open", true);
+  tool("browser_read");
+  expect(heard).toHaveBeenCalledTimes(0);
+  tool("browser_open");
+  tool("mcp__camp__browser_open");
+  expect(heard).toHaveBeenCalledTimes(2);
+  window.removeEventListener(CREW_BROWSING, heard);
 });
 
 // ---------- The live stream ----------

@@ -6,6 +6,7 @@
 // are sent back as input on the tab, in the tab's own CSS pixels (input.ts). While the view has
 // focus its keys are the page's, not Outpost's: the page's own shortcuts stay quiet (matches() in
 // config/shortcuts.ts), and Escape lets go of the keyboard. Paste sends what's on the clipboard as text.
+// While a crew member drives the tab (locked), you watch: nothing you do is sent until you take over.
 
 import { useEffect, useMemo, useRef, type KeyboardEvent, type PointerEvent } from "react";
 import type { BrowserFrame } from "../../../src/shared/browser.ts";
@@ -17,11 +18,17 @@ const MAX_SCALE = 2;
 const DOUBLE_CLICK_MS = 500;
 
 // tab: the tab shown. onError: an input or resize the server turned down (the tab may have closed).
-export function BrowserView({ tab, frame, onError }: { tab: string; frame: BrowserFrame | null; onError?: (e: unknown) => void }) {
+// locked: a crew member is using it, so your input isn't sent.
+export function BrowserView({ tab, frame, onError, locked = false }: { tab: string; frame: BrowserFrame | null; onError?: (e: unknown) => void; locked?: boolean }) {
   const area = useRef<HTMLDivElement>(null);
-  const latest = useRef({ frame, onError });
-  latest.current = { frame, onError };
-  const queue = useMemo(() => new InputQueue((input) => sendInput(tab, input), (e) => latest.current.onError?.(e)), [tab]);
+  const latest = useRef({ frame, onError, locked });
+  latest.current = { frame, onError, locked };
+  const queue = useMemo(() => {
+    const q = new InputQueue((input) => sendInput(tab, input), (e) => latest.current.onError?.(e));
+    const push = q.push.bind(q);
+    q.push = (input) => { if (!latest.current.locked) push(input); };
+    return q;
+  }, [tab]);
 
   // Keep the tab the drawing area's size.
   useEffect(() => {
@@ -115,8 +122,9 @@ export function BrowserView({ tab, frame, onError }: { tab: string; frame: Brows
   };
 
   return (
-    <div className="browser-view" ref={area} tabIndex={0} role="application" aria-roledescription="browser page"
-      aria-label="The page. Click to use it; Escape gives the keyboard back."
+    <div className={locked ? "browser-view locked" : "browser-view"} ref={area} tabIndex={0} role="application" aria-roledescription="browser page"
+      aria-label={locked ? "The page, in use by someone else. Take over to use it yourself." : "The page. Click to use it; Escape gives the keyboard back."}
+      aria-disabled={locked || undefined}
       onPointerDown={down} onPointerUp={up} onPointerMove={moved} onContextMenu={(e) => e.preventDefault()}
       onKeyDown={key("down")} onKeyUp={key("up")}
       onPaste={(e) => { const text = e.clipboardData.getData("text/plain"); e.preventDefault(); if (text) queue.push({ kind: "text", text }); }}>

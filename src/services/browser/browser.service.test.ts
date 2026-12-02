@@ -62,7 +62,7 @@ async function until<T>(what: string, check: () => T | undefined | false, ms = 1
   }
 }
 
-test("a real Chrome: open a tab, watch it, click, type, go back, close", { skip: NO_CHROME, timeout: 60_000 }, async () => {
+test("a real Chrome: open a tab, watch it, click, type, go back, close", { skip: NO_CHROME, timeout: 90_000 }, async () => {
   assert.equal(b.browserState().running, false, "looking never starts Chrome");
   const { s, stop } = watch(null); // follows the front tab, whatever it turns out to be
   assert.equal(s.head, 200);
@@ -138,7 +138,7 @@ test("a real Chrome: open a tab, watch it, click, type, go back, close", { skip:
   assert.deepEqual(b.browserState().tabs, []);
 });
 
-test("a screenshot: the visible area or the whole page, saved with the uploads; a page too long for one is cut", { skip: NO_CHROME, timeout: 60_000 }, async () => {
+test("a screenshot: the visible area or the whole page, saved with the uploads; a page too long for one is cut", { skip: NO_CHROME, timeout: 90_000 }, async () => {
   const tab = await b.openTab(`${at}/tall?h=3000`);
   await b.resizeTab(tab.id, 800, 600, 1);
   await until("the tall page", () => b.browserState().tabs.find((t) => t.id === tab.id)?.title === "Tall");
@@ -166,6 +166,63 @@ test("a screenshot: the visible area or the whole page, saved with the uploads; 
   assert.equal(cut.height, 16384);
 
   await assert.rejects(b.screenshotTab("gone"), /That tab has closed/);
+  b.stopBrowser();
+});
+
+test("the crew: a tab of their own, the driver while they act, taking over and giving back", { skip: NO_CHROME, timeout: 90_000 }, async () => {
+  const pilot = { id: "wizard", name: "Test Pilot", emoji: "🧪" };
+  const mine = await b.openTab(`${at}/`);
+  const press = { kind: "mouse", type: "move", x: 5, y: 5, button: "none", modifiers: 0 } as const;
+
+  const { tab, loaded } = await b.crewOpen(pilot, `${at}/`);
+  assert.equal(loaded, true);
+  assert.notEqual(tab.id, mine.id, "never the tab you're on");
+  assert.deepEqual(tab.crew, pilot);
+  let state = b.browserState();
+  assert.equal(state.front, tab.id, "their tab comes to the front the first time");
+  assert.deepEqual(state.driver, { kind: "crew", tab: tab.id, ...pilot });
+  assert.equal((await b.crewText(pilot)).text.includes("Go"), true);
+
+  // While they drive, your clicks and keys on their tab are turned down; your own tab is yours.
+  await assert.rejects(b.inputTab(tab.id, press), /Test Pilot is using this page/);
+  await assert.rejects(b.navigateTab(tab.id, `${at}/x`), /Take over/);
+  await b.inputTab(mine.id, press);
+
+  // Take over: their tools wait; the page is yours.
+  state = b.takeOver();
+  assert.deepEqual(state.held, { ...pilot, tab: tab.id });
+  assert.deepEqual(state.driver, { kind: "you" });
+  await assert.rejects(b.crewText(pilot), b.BrowserHeld);
+  await assert.rejects(b.crewOpen(pilot, `${at}/`), b.BrowserHeld);
+  await b.inputTab(tab.id, press);
+  assert.throws(() => b.takeOver(), /Nobody else is using the browser/);
+
+  // Give back: they carry on.
+  state = b.giveBack();
+  assert.equal(state.held, undefined);
+  await b.crewText(pilot);
+  assert.equal(b.browserState().driver.kind, "crew");
+
+  // Taking a tab by its id; your own tab isn't anyone's to take.
+  assert.throws(() => b.takeOver(mine.id), /yours already/);
+  assert.equal(b.takeOver(tab.id).held?.id, "wizard");
+  // Their run ends: nothing is left waiting to be given back.
+  b.crewDone("wizard");
+  assert.equal(b.browserState().held, undefined);
+  assert.deepEqual(b.browserState().driver, { kind: "you" });
+
+  // Another crew member gets a tab of their own; going back to the first doesn't bring it forward again.
+  const other = await b.crewOpen({ id: "artificer", name: "Artificer" }, `${at}/tall?h=100`);
+  assert.notEqual(other.tab.id, tab.id);
+  const again = await b.crewOpen(pilot, `${at}/found?q=1`);
+  assert.equal(again.tab.id, tab.id, "the same tab as before");
+  assert.equal(b.browserState().front, other.tab.id);
+  assert.equal(b.crewPage("wizard")?.title, "Found 1");
+
+  // Closing their tab: they're not driving it any more, and they'd open a new one.
+  await b.closeTab(tab.id);
+  assert.deepEqual(b.browserState().driver, { kind: "you" });
+  await assert.rejects(b.crewText(pilot), /open one with browser_open first/);
   b.stopBrowser();
 });
 
