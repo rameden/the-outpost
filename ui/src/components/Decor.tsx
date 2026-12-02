@@ -1,9 +1,12 @@
 // What a decoration draws (seasons.ts has the list; themes.store.ts says which is on): something falling
-// across the window, and a string of lights under the top bar. Only for looks: it takes no clicks,
-// screen readers skip it, and it's loaded only while a decoration is on (see App.tsx).
+// across the window, a string of lights under the top bar, and for some a visitor who drops by
+// now and then (visitors/Visitors.tsx): an elf in Winter, a dwarf dressed for the party at New
+// Year. Only for looks: it takes no clicks, screen readers skip it, and it's loaded only while a
+// decoration is on (see App.tsx).
 //
 // The falling is one canvas over the whole window, drawn in flat shapes: circles for snow, a
-// handful of bat silhouettes, rectangles of confetti when an expedition finishes. It runs at about
+// handful of bat silhouettes, paper rectangles and ribbons of confetti, which come down a few at
+// a time like the snow and all at once when an expedition finishes. It runs at about
 // thirty frames a second, stops while the tab is hidden, and never starts for anyone who has asked
 // their system for less motion. The lights are a plain SVG strip hung from the top bar's bottom
 // edge; their slow twinkle is CSS (styles/decorations.css), and stands down the same way.
@@ -13,11 +16,15 @@ import { createPortal } from "react-dom";
 import { RUN_DONE } from "../services/bus.service.ts";
 import { motionOK } from "../utils/motion.ts";
 import { seasonById, type Effect } from "../utils/seasons.ts";
+import { DWARVES } from "../visitors/dwarves.ts";
+import { ELVES } from "../visitors/elves.ts";
+import { Visitors } from "../visitors/Visitors.tsx";
 
 export const MAX_PARTICLES = 60;
 const FRAME_MS = 1000 / 30;
 const REDUCE = "(prefers-reduced-motion: reduce)";
 const ROLES = ["quartermaster", "scout", "scribe", "artificer", "warden", "wizard"] as const;
+const CASTS = { elves: ELVES, dwarves: DWARVES };
 
 function useLessMotion(): boolean {
   // (Where the page can't tell, it counts as less motion, as everywhere else: see utils/motion.ts.)
@@ -40,6 +47,7 @@ export function Decor({ season }: { season: string | null }) {
     <>
       {s.effect && !less && <Fall effect={s.effect} />}
       {s.lights && <Lights />}
+      {s.visitors && !less && <Visitors cast={CASTS[s.visitors]} />}
     </>
   );
 }
@@ -91,7 +99,9 @@ interface Bit {
   phase: number;  // where it is in its sway, flap or tumble
   speed: number;  // how fast that phase turns
   alpha: number;
-  colour: number; // confetti: which of the crew's colours
+  colour: number; // confetti: which of the crew's colours, or (after them) the decoration's gold
+  thin?: number;  // confetti: its short side, as a part of the long one (paper, a ribbon, a square)
+  once?: boolean; // confetti: thrown when an expedition finished, so it falls away and isn't replaced
 }
 
 const rand = (a: number, b: number) => a + Math.random() * (b - a);
@@ -111,13 +121,15 @@ export function startFall(canvas: HTMLCanvasElement, effect: Effect): () => void
   let frame = 0, last = 0, stopped = false;
 
   // The colours come from the stylesheet, so they follow light and dark, the palette and the pack:
-  // the canvas's own `color` for snow and bats, the crew's six for confetti.
+  // the canvas's own `color` for snow and bats, the crew's six and the decoration's gold for confetti.
   const readColours = () => {
     ink = getComputedStyle(canvas).color || ink;
     const probe = document.createElement("i");
     probe.style.display = "none";
     canvas.after(probe);
     inks = ROLES.map((r) => { probe.style.color = `var(--c-${r})`; return getComputedStyle(probe).color || ink; });
+    probe.style.color = "var(--decor-ochre, #f1c84b)";
+    inks.push(getComputedStyle(probe).color || ink);
     probe.remove();
   };
   const resize = () => {
@@ -133,14 +145,20 @@ export function startFall(canvas: HTMLCanvasElement, effect: Effect): () => void
     const size = rand(9, 16);
     return { x: anywhere ? rand(0, w) : right ? -size : w + size, y: rand(h * 0.08, h * 0.6), vx: (right ? 1 : -1) * rand(26, 58), vy: rand(6, 14), size, phase: rand(0, 6.28), speed: rand(5, 8), alpha: rand(0.4, 0.65), colour: 0 };
   };
+  // Confetti: paper, mostly, with a ribbon or a small square here and there, and more gold than any other colour.
+  const paper = (i: number) => ({ size: rand(6, 11), phase: rand(0, 6.28), colour: i % 3 === 0 ? ROLES.length : i % ROLES.length, thin: i % 5 === 0 ? 0.22 : i % 7 === 0 ? 0.9 : 0.5 });
+  // A piece that drifts down as the snow does, turning as it comes.
+  const drift = (i: number, anywhere: boolean): Bit => ({ ...paper(i), x: rand(0, w), y: anywhere ? rand(0, h) : -12, vx: rand(10, 30), vy: rand(24, 62), speed: rand(1, 3), alpha: rand(0.7, 0.95) });
   const fill = () => {
     if (effect === "snow") bits = Array.from({ length: Math.min(MAX_PARTICLES, Math.max(12, Math.round(w / 26))) }, () => flake(true));
     else if (effect === "bats") bits = Array.from({ length: Math.min(8, Math.max(3, Math.round(w / 280))) }, () => bat(true));
+    // (What an expedition's end threw is still on its way down: it stays.)
+    else bits = [...Array.from({ length: Math.min(MAX_PARTICLES, Math.max(14, Math.round(w / 30))) }, (_, i) => drift(i, true)), ...bits.filter((b) => b.once)];
   };
-  // Confetti: one burst from along the top, which falls away and is gone.
+  // An expedition finished: a burst from along the top as well, which falls away and is gone.
   const burst = () => {
     if (stopped) return;
-    bits = Array.from({ length: MAX_PARTICLES }, (_, i) => ({ x: rand(0, w), y: rand(-h * 0.25, -8), vx: rand(-40, 40), vy: rand(90, 220), size: rand(6, 11), phase: rand(0, 6.28), speed: rand(2, 6), alpha: 0.9, colour: i % ROLES.length }));
+    bits = [...bits.filter((b) => !b.once), ...Array.from({ length: MAX_PARTICLES }, (_, i): Bit => ({ ...paper(i), x: rand(0, w), y: rand(-h * 0.25, -8), vx: rand(-40, 40), vy: rand(90, 220), speed: rand(2, 6), alpha: 0.9, once: true }))];
     run();
   };
 
@@ -154,9 +172,12 @@ export function startFall(canvas: HTMLCanvasElement, effect: Effect): () => void
       } else if (effect === "bats") {
         b.x += b.vx * dt; b.y += Math.sin(b.phase * 0.25) * b.vy * dt;
         if (b.x < -b.size * 2 || b.x > w + b.size * 2) bits[i] = bat(false);
-      } else {
+      } else if (b.once) {
         b.vy += 160 * dt; b.x += (b.vx + Math.sin(b.phase) * 30) * dt; b.y += b.vy * dt;
         if (b.y > h + 12) bits.splice(i, 1);
+      } else {
+        b.x += Math.sin(b.phase * 0.6) * b.vx * dt; b.y += b.vy * dt;
+        if (b.y > h + 12) bits[i] = drift(i, false);
       }
     }
   };
@@ -175,9 +196,11 @@ export function startFall(canvas: HTMLCanvasElement, effect: Effect): () => void
         for (let i = BAT.length - 2; i > 0; i--) ctx.lineTo(b.x - BAT[i][0] * b.size * flap, b.y + BAT[i][1] * b.size);
         ctx.closePath(); ctx.fill();
       } else {
+        // It turns flat on, and over: its short side comes and goes as it tumbles.
+        const short = b.size * (b.thin ?? 0.5) * (0.35 + 0.65 * Math.abs(Math.cos(b.phase * 1.7)));
         ctx.fillStyle = inks[b.colour] ?? ink;
         ctx.save(); ctx.translate(b.x, b.y); ctx.rotate(b.phase);
-        ctx.fillRect(-b.size / 2, -b.size / 4, b.size, b.size / 2);
+        ctx.fillRect(-b.size / 2, -short / 2, b.size, short);
         ctx.restore();
       }
     }
@@ -192,7 +215,7 @@ export function startFall(canvas: HTMLCanvasElement, effect: Effect): () => void
       last = now;
       draw();
     }
-    if (bits.length) frame = requestAnimationFrame(tick); // confetti that has all fallen: nothing left to run
+    if (bits.length) frame = requestAnimationFrame(tick);
   };
   function run() {
     if (frame || stopped || document.hidden || !bits.length) return;
@@ -201,7 +224,7 @@ export function startFall(canvas: HTMLCanvasElement, effect: Effect): () => void
   }
   const pause = () => { if (frame) cancelAnimationFrame(frame); frame = 0; };
   const onVisible = () => (document.hidden ? pause() : run());
-  const onResize = () => { resize(); if (effect !== "confetti") fill(); draw(); };
+  const onResize = () => { resize(); fill(); draw(); };
 
   resize(); readColours(); fill(); run();
   window.addEventListener("resize", onResize);

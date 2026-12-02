@@ -1,5 +1,5 @@
 // Decorations: holiday dressing for the page, and nothing more. Snow, bats or confetti, a string
-// of lights under the top bar, and a tint on the orb. They sit on top of whichever theme pack,
+// of lights under the top bar, a tint on the orb, and for some a visitor now and then (Winter's elves, New Year's dwarves). They sit on top of whichever theme pack,
 // colours and light or dark you have, and change no words, no names and nothing the crew reads.
 // (The names and words are a theme pack's: each decoration has a pack of the same id in
 // src/shared/packs.ts, and choosing that pack puts the decoration on with it. See choosePack in themes.store.ts.)
@@ -19,12 +19,13 @@ export interface Season {
   to: string;   // "MM-DD", the last day (it may be in the next year)
   effect: Effect | null;
   lights: boolean;
+  visitors?: "elves" | "dwarves"; // who drops by to do odd jobs along the bottom of the window (visitors/Visitors.tsx)
 }
 
 export const SEASONS = [
-  { id: "winter", name: "Winter", about: "Snow, a string of lights and a frosty orb.", from: "12-01", to: "01-06", effect: "snow", lights: true },
+  { id: "winter", name: "Winter", about: "Snow, a string of lights, a frosty orb, and an elf who drops by now and then to do an odd job.", from: "12-01", to: "01-06", effect: "snow", lights: true, visitors: "elves" },
   { id: "halloween", name: "Halloween", about: "A few bats, lights and a pumpkin-and-plum orb.", from: "10-24", to: "10-31", effect: "bats", lights: true },
-  { id: "newyear", name: "New Year", get about() { return `Lights and a gold orb, and confetti each time ${an("expedition")} finishes.`; }, from: "12-31", to: "01-01", effect: "confetti", lights: true },
+  { id: "newyear", name: "New Year", get about() { return `Falling confetti, with a burst of it each time ${an("expedition")} finishes, gold lights and a gold orb, and a dwarf in a sparkly jacket who drops by now and then.`; }, from: "12-31", to: "01-01", effect: "confetti", lights: true, visitors: "dwarves" },
 ] as const satisfies readonly Season[];
 export type SeasonId = (typeof SEASONS)[number]["id"];
 

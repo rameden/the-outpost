@@ -40,6 +40,8 @@
 .decor-bulb.b3 ellipse { fill: var(--c-artificer); animation-delay: -.8s; }
 .decor-bulb.b4 ellipse { fill: var(--c-warden); animation-delay: -2.3s; }
 .decor-bulb.b5 ellipse { fill: var(--c-wizard); animation-delay: -1.1s; }
+/* New Year's are a party's: every other bulb is gold. */
+[data-season="newyear"] .decor-bulb:is(.b1, .b3, .b5) ellipse { fill: var(--decor-ochre); }
 @keyframes decor-twinkle { 0%, 100% { opacity: 1; } 50% { opacity: .4; } }
 @media (prefers-reduced-motion: reduce) { .decor-bulb ellipse { animation: none; } }
 /* A small flat mark after Today's date: a snowflake, a pumpkin, a star. */

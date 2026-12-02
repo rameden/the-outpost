@@ -1,0 +1,122 @@
+// A decoration's visitors: now and then a little figure (Winter's elves, New Year's dwarves: cousins
+// of Barnstorm's builders, drawn the same way, a pixel at a time) walks in along the bottom of the
+// window, says something, does one small job and goes.
+//
+// This file is what a visit is and how one is planned, and knows nothing of the page: a cast
+// (elves.ts, dwarves.ts) is who comes, what they say and the jobs they do; a job is its lines, how
+// long it takes, and what's in the visitor's hands and on the floor while it's done; planVisit
+// rolls the dice for the next one. Visitors.tsx puts it on the page; how it moves is
+// styles/visitors.css, by way of the moves in moves.ts.
+
+export type Paint = Record<string, string>;
+// A drawing: rows of letters, a letter a colour (by its paint), a dot nothing.
+export interface Drawing { rows: readonly string[]; paint: Paint }
+
+export const STAGES = ["in", "hello", "work", "done", "out"] as const;
+export type Stage = (typeof STAGES)[number];
+
+// One thing on the page: a drawing, or with no rows a plain box (w × h px, filled, perhaps with
+// more parts inside it, placed from its own corner).
+export interface Part extends Partial<Drawing> {
+  k: string;             // its class: what the stylesheet and the tests know it by
+  x: number;             // px ahead of where the visitor stands (it's drawn as if facing right)...
+  y: number | string;    // ...and up from the floor
+  w?: number;
+  h?: number;
+  fill?: string;
+  a?: readonly string[]; // how it moves: CSS animations, from moves.ts
+  vars?: Record<string, string>;
+  kids?: readonly Part[];
+}
+// Something in the visitor's hands: there for the stages it names (all of them, if none), and
+// moving while the work is done, if it says how.
+// (A held thing is placed from the corner of the figure's own box, behind its back foot, not from where it stands.)
+export interface Held extends Part { on?: readonly Stage[]; busy?: string }
+
+// What the visitor itself does while it works: looks busy (if nothing's said), or stands still,
+// hops, dances, sways, lies down, climbs, skates out and back, or jumps once.
+export type Pose = "still" | "hop" | "dance" | "sway" | "lie" | "climb" | "skate" | "jump";
+
+export interface Job {
+  name: string;
+  share?: number;                             // how often it comes up, against the others (1, if not said)
+  hello: readonly string[];                   // what's said about the job before it starts...
+  done: readonly string[];                    // ...and once it's done
+  ms?: number;                                // how long the work takes (WORK_MS, if not said)
+  travel?: { speed: number; span: number };   // the work is done on the move: px a second, over this much floor, back towards its edge
+  pops?: boolean;                             // it doesn't walk in: it comes up from under the edge where it stands
+  pose?: Pose;
+  held?: (v: Visit) => readonly Held[];
+  parts?: (v: Visit) => readonly Part[];      // what the job puts on the floor, from when the work starts
+}
+
+export interface Cast {
+  id: string;
+  event: string;                              // the window event that asks for one now (its detail: a job's name, or nothing)
+  frames: readonly [readonly string[], readonly string[]]; // the figure, with its legs one way and the other
+  paint: Paint;
+  glitter?: readonly [Drawing, Drawing];      // sparkles on its clothes, turn and turn about
+  greetings: readonly string[];               // what one says as it turns up, more often than not
+  jobs: readonly Job[];
+}
+
+export interface Visit {
+  job: Job;
+  side: -1 | 1;  // the edge it comes in from, and leaves by: -1 the left, 1 the right
+  start: number; // where it starts and ends, just off that edge (all of these are px from the window's left)
+  x: number;     // where it stops to say hello
+  to: number;    // where the job leaves it: x, unless it worked its way back towards its edge
+  hello: string;
+  done: string;
+  a: number;     // two rolls of the dice (0 to 1) for a job with a choice to make: which paper, which toy
+  b: number;
+  dx: number;    // a throw: how far ahead of it it lands, and how far up (dy is negative)
+  dy: number;
+}
+
+const WALK = 95;                  // px a second
+const OFF = 40;                   // px off the edge it starts from
+const SAY = { hello: 2400, done: 2000 };
+export const WORK_MS = 3600;
+const POP = 450, GONE = 1600;     // popping up from below the edge; and the least a leaving takes, so what was made has time to go
+
+const lerp = (range: readonly [number, number], t: number) => range[0] + (range[1] - range[0]) * t;
+export const pick = <T,>(from: readonly T[], roll: number): T => from[Math.min(from.length - 1, Math.floor(roll * from.length))];
+
+// Who turns up next in a window this wide. lately: the names of the jobs done and the lines said
+// a little while back, so the next one does and says something else (while there's anything else
+// left). only: the job asked for by name.
+export function planVisit(cast: Cast, width: number, rand: () => number = Math.random, lately: ReadonlySet<string> = new Set(), only?: Job): Visit {
+  const fresh = <T,>(all: readonly T[], name: (one: T) => string) => { const left = all.filter((one) => !lately.has(name(one))); return left.length ? left : all; };
+  const jobs = fresh(cast.jobs, (j) => j.name);
+  let roll = rand() * jobs.reduce((sum, j) => sum + (j.share ?? 1), 0);
+  const job = only ?? jobs.find((j) => (roll -= j.share ?? 1) < 0) ?? jobs[jobs.length - 1];
+  const side = rand() < 0.5 ? -1 : 1;
+  const inward = -side;
+  const edge = side < 0 ? 0 : width;
+  // It stops a little way in from its edge: far enough that what it says fits, near enough that the walk is short.
+  const depth = lerp([110, Math.max(140, Math.min(360, width * 0.4))], rand());
+  const to = Math.round(edge + inward * depth);
+  const say = (lines: readonly string[]) => pick(fresh(lines, (line) => line), rand());
+  return {
+    job, side, to,
+    start: edge - inward * OFF,
+    // Work done on the move starts further in and comes back out.
+    x: job.travel ? Math.round(to + inward * Math.min(job.travel.span, Math.max(60, width - depth - 60))) : to,
+    hello: say(rand() < 0.6 ? cast.greetings : job.hello),
+    done: say(job.done),
+    a: rand(),
+    b: rand(),
+    dx: Math.round(lerp([110, 190], rand())),
+    dy: -Math.round(lerp([120, 210], rand())),
+  };
+}
+
+// How long a stage of a visit lasts, in ms.
+export function lasts(v: Visit, stage: Stage): number {
+  const walk = (a: number, b: number, speed = WALK) => Math.round((Math.abs(a - b) / speed) * 1000);
+  if (stage === "hello" || stage === "done") return SAY[stage];
+  if (stage === "work") return v.job.travel ? walk(v.x, v.to, v.job.travel.speed) : v.job.ms ?? WORK_MS;
+  if (v.job.pops) return stage === "in" ? POP : GONE; // up from under the edge, and back down
+  return stage === "in" ? walk(v.start, v.x) : Math.max(GONE, walk(v.to, v.start));
+}

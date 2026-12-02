@@ -1,0 +1,115 @@
+// The two casts (Winter's elves, New Year's dwarves): enough to do and say that a visit doesn't
+// feel like the last one, drawings with no slips in them, and visits that fit the window.
+import { expect, test } from "vitest";
+import { DWARVES, year } from "./dwarves.ts";
+import { ELVES } from "./elves.ts";
+import { STAGES, lasts, planVisit, type Cast, type Part, type Visit } from "./visit.ts";
+
+const CASTS = [ELVES, DWARVES];
+// A run of numbers from 0 to 1 that's the same every time (the multiplier spreads small seeds out).
+const seeded = (seed: number) => { let n = (seed * 2654435761) % 2147483647 || 1; return () => (n = (n * 48271) % 2147483647) / 2147483647; };
+const visits = (cast: Cast, n: number, width = 1280) => Array.from({ length: n }, (_, i) => planVisit(cast, width, seeded(i + 1)));
+const lines = (cast: Cast) => [...cast.greetings, ...cast.jobs.flatMap((job) => [...job.hello, ...job.done])];
+// Everything a job draws: what's on the floor and what's in its hands, and what's inside those.
+const drawn = (cast: Cast, v: Visit): Part[] => {
+  const all = (parts: readonly Part[]): Part[] => parts.flatMap((part) => [part, ...all(part.kids ?? [])]);
+  return all([...(v.job.parts?.(v) ?? []), ...(v.job.held?.(v) ?? [])]);
+};
+
+test("each has at least twenty-five jobs, each its own, and a few hundred lines with none said twice", () => {
+  for (const cast of CASTS) {
+    expect(cast.jobs.length).toBeGreaterThanOrEqual(25);
+    expect(new Set(cast.jobs.map((job) => job.name)).size).toBe(cast.jobs.length);
+    expect(cast.greetings.length).toBeGreaterThanOrEqual(60);
+    for (const job of cast.jobs) expect([job.name, job.hello.length >= 3, job.done.length >= 4]).toEqual([job.name, true, true]);
+    const said = lines(cast);
+    expect(said.length).toBeGreaterThanOrEqual(280);
+    expect(said.filter((line, i) => said.indexOf(line) !== i)).toEqual([]);
+    // Short enough for a bubble on one line, and never empty.
+    expect(said.filter((line) => line.length < 3 || line.length > 38)).toEqual([]);
+  }
+  // Every job does something of its own to look at: a thing on the floor, in its hands, or a way of moving.
+  for (const cast of CASTS) for (const job of cast.jobs) expect([job.name, !!(job.parts || job.held || job.pose || job.travel)]).toEqual([job.name, true]);
+});
+
+test("the figure is nine by eleven, its two frames differ only in the legs, and a dwarf's jacket sparkles", () => {
+  for (const cast of CASTS) {
+    const [a, b] = cast.frames;
+    expect([a.length, b.length, ...new Set([...a, ...b].map((row) => row.length))]).toEqual([11, 11, 9]);
+    expect(a.slice(0, 9)).toEqual(b.slice(0, 9));
+    expect(a.slice(9)).not.toEqual(b.slice(9));
+    for (const letter of new Set([...a, ...b].join("").replaceAll(".", ""))) expect([letter, !!cast.paint[letter]]).toEqual([letter, true]);
+  }
+  expect(ELVES.glitter).toBeUndefined();
+  const [one, two] = DWARVES.glitter!;
+  for (const glint of [one, two]) expect([glint.rows.length, ...new Set(glint.rows.map((row) => row.length))]).toEqual([11, 9]);
+  expect(one.rows).not.toEqual(two.rows);
+  expect(DWARVES.frames[0][4]).toBe(".SKKSKKS."); // sunglasses
+});
+
+test("every drawing is a rectangle of letters its paint knows, and every part says where it goes", () => {
+  for (const cast of CASTS) {
+    for (const job of cast.jobs) {
+      for (const seed of [1, 2, 3]) {
+        const v = planVisit(cast, 1280, seeded(seed), new Set(), job);
+        for (const part of drawn(cast, v)) {
+          const where = `${cast.id}/${job.name}/${part.k}`;
+          expect([where, typeof part.x, part.y !== undefined]).toEqual([where, "number", true]);
+          if (!part.rows) { expect([where, !!part.kids || (!!part.w && !!part.h) || part.k.startsWith("wipe-")]).toEqual([where, true]); continue; } // a box holds things, or has a size (the stylesheet's, for a wipe)
+          expect([where, new Set(part.rows.map((row) => row.length)).size]).toEqual([where, 1]);
+          const unknown = [...new Set(part.rows.join("").replaceAll(".", ""))].filter((letter) => !part.paint?.[letter]);
+          expect([where, unknown]).toEqual([where, []]);
+        }
+      }
+    }
+  }
+});
+
+test("every job comes up, in a visit that fits the window, whatever its width", () => {
+  for (const cast of CASTS) {
+    expect(new Set(visits(cast, 1500).map((v) => v.job.name)).size).toBe(cast.jobs.length);
+    for (const width of [320, 390, 768, 1280, 2560]) {
+      for (const v of visits(cast, 200, width)) {
+        const off = v.side < 0 ? v.start < 0 : v.start > width;
+        expect([v.job.name, off, v.x >= 0 && v.x <= width, v.to >= 0 && v.to <= width]).toEqual([v.job.name, true, true, true]);
+        expect(v.job.hello.includes(v.hello) || cast.greetings.includes(v.hello)).toBe(true);
+        expect(v.job.done).toContain(v.done);
+        expect([v.a, v.b].every((roll) => roll >= 0 && roll < 1)).toBe(true);
+        // Work done on the move ends nearer the edge it came from; the rest stay where they stopped.
+        if (v.job.travel) expect(Math.sign(v.to - v.x)).toBe(v.side); else expect(v.to).toBe(v.x);
+        for (const stage of STAGES) expect(lasts(v, stage)).toBeGreaterThan(0);
+      }
+    }
+  }
+});
+
+test("the next one does and says something else, unless a job is asked for by name", () => {
+  for (const cast of CASTS) {
+    const all = cast.jobs.map((job) => job.name);
+    const lately = new Set([...all.slice(1), ...cast.greetings.slice(1), ...cast.jobs[0].hello.slice(1), ...cast.jobs[0].done.slice(1)]);
+    for (let seed = 1; seed <= 40; seed++) {
+      const v = planVisit(cast, 1280, seeded(seed), lately);
+      expect(v.job.name).toBe(all[0]); // the only one not done lately
+      expect([cast.greetings[0], cast.jobs[0].hello[0]]).toContain(v.hello);
+      expect(v.done).toBe(cast.jobs[0].done[0]);
+    }
+    // Everything done lately: any of them, then, rather than nobody.
+    expect(all).toContain(planVisit(cast, 1280, seeded(7), new Set(all)).job.name);
+    expect(planVisit(cast, 1280, seeded(7), new Set(all), cast.jobs[3]).job).toBe(cast.jobs[3]);
+  }
+});
+
+test("a visit's stages last as long as the walking, the talking and the job take", () => {
+  const stand = planVisit(ELVES, 1280, () => 0, new Set(), ELVES.jobs.find((job) => job.name === "tree"));
+  expect([stand.side, stand.start, stand.x, stand.to]).toEqual([-1, -40, 110, 110]);
+  expect(STAGES.map((stage) => lasts(stand, stage))).toEqual([1579, 2400, stand.job.ms, 2000, 1600]);
+  const sweep = planVisit(DWARVES, 1280, () => 0, new Set(), DWARVES.jobs.find((job) => job.name === "sweep"));
+  expect([sweep.x, sweep.to]).toEqual([300, 110]);
+  expect(lasts(sweep, "work")).toBe(Math.round((190 / sweep.job.travel!.speed) * 1000));
+  const pops = planVisit(DWARVES, 1280, () => 0, new Set(), DWARVES.jobs.find((job) => job.name === "streamer"));
+  expect([lasts(pops, "in"), lasts(pops, "out")]).toEqual([450, 1600]);
+});
+
+test("the year a dwarf sees in is the next one from July on, and this one until then", () => {
+  expect([year(new Date(2026, 11, 1)), year(new Date(2026, 11, 31)), year(new Date(2027, 0, 1)), year(new Date(2027, 5, 30)), year(new Date(2027, 6, 1))]).toEqual(["2027", "2027", "2027", "2027", "2028"]);
+});
