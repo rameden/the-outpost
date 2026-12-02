@@ -4,7 +4,8 @@
 import { act, cleanup, render } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { RUN_DONE } from "../services/bus.service.ts";
-import { Decor, MAX_PARTICLES, startFall } from "./Decor.tsx";
+import { Decor, MAX_PARTICLES, MIDNIGHT_WAVES_MS, startFall } from "./Decor.tsx";
+import { MIDNIGHT } from "../visitors/midnight.ts";
 import { DWARVES } from "../visitors/dwarves.ts";
 import { ELVES } from "../visitors/elves.ts";
 import { SPOOKS } from "../visitors/spooks.ts";
@@ -144,6 +145,25 @@ test("New Year's confetti falls from the start, like the snow, and an expedition
   frame(60_040);
   expect(drawn.fillRect).toBe(standing);
   expect(frames).toHaveLength(1); // and it goes on falling
+});
+
+test("at New Year's midnight the confetti comes down in waves for a few seconds, then falls away", () => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+  vi.setSystemTime(new Date(2026, 11, 1, 12, 0, 0)); // (not New Year's Eve: no dwarves turn up of themselves)
+  motion(false);
+  render(<Decor season="newyear" />);
+  frame(40);
+  const standing = drawn.fillRect;
+  act(() => { window.dispatchEvent(new Event(MIDNIGHT)); });
+  act(() => { vi.advanceTimersByTime(MIDNIGHT_WAVES_MS[MIDNIGHT_WAVES_MS.length - 1]); });
+  drawn.fillRect = 0;
+  frame(80);
+  expect(drawn.fillRect).toBe(standing + MIDNIGHT_WAVES_MS.length * MAX_PARTICLES); // every wave, none taking another's place
+  for (let t = 120; t < 60_000; t += 40) frame(t);
+  drawn.fillRect = 0;
+  frame(60_040);
+  expect(drawn.fillRect).toBe(standing);
+  vi.useRealTimers();
 });
 
 test("Winter has elves, Halloween spooks and New Year dwarves, and none comes for anyone who asked for less motion", () => {

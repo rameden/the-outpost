@@ -6,10 +6,11 @@
 //
 // The falling is one canvas over the whole window, drawn in flat shapes: circles for snow, a
 // handful of bat silhouettes, paper rectangles and ribbons of confetti, which come down a few at
-// a time like the snow and all at once when an expedition finishes, Spring's petals, Autumn's
-// leaves (which tumble), and the arcade's square pixels, which blink as they drift down. It runs at about
-// thirty frames a second, stops while the tab is hidden, and never starts for anyone who has asked
-// their system for less motion. The lights are a plain SVG strip hung from the top bar's bottom
+// a time like the snow, all at once when an expedition finishes, and wave after wave for a few
+// seconds at New Year's midnight (visitors/Midnight.tsx), Spring's petals, Autumn's leaves
+// (which tumble), and the arcade's square pixels, which blink as they drift down. It runs at
+// about thirty frames a second, stops while the tab is hidden, and never starts for anyone who
+// has asked their system for less motion. The lights are a plain SVG strip hung from the top bar's bottom
 // edge; their slow twinkle is CSS (styles/decorations.css), and stands down the same way.
 
 import { useEffect, useRef, useState } from "react";
@@ -24,9 +25,12 @@ import { DWARVES } from "../visitors/dwarves.ts";
 import { ELVES } from "../visitors/elves.ts";
 import { SPOOKS } from "../visitors/spooks.ts";
 import { SPRITES } from "../visitors/sprites.ts";
+import { MIDNIGHT } from "../visitors/midnight.ts";
+import { Midnight } from "../visitors/Midnight.tsx";
 import { Visitors } from "../visitors/Visitors.tsx";
 
 export const MAX_PARTICLES = 60;
+export const MIDNIGHT_WAVES_MS = [0, 600, 1200, 1800, 2400]; // when each of midnight's bursts goes up
 const FRAME_MS = 1000 / 30;
 const REDUCE = "(prefers-reduced-motion: reduce)";
 const ROLES = ["quartermaster", "scout", "scribe", "artificer", "warden", "wizard"] as const;
@@ -55,6 +59,7 @@ export function Decor({ season }: { season: string | null }) {
       {s.effect && !less && <Fall effect={s.effect} />}
       {s.lights && <Lights />}
       {s.visitors && !less && pace > 0 && <Visitors cast={CASTS[s.visitors]} pace={pace} many={many} />}
+      {s.visitors === "dwarves" && pace > 0 && <Midnight still={less} />}
     </>
   );
 }
@@ -171,11 +176,16 @@ export function startFall(canvas: HTMLCanvasElement, effect: Effect): () => void
     else bits = [...Array.from({ length: Math.min(MAX_PARTICLES, Math.max(14, Math.round(w / 30))) }, (_, i) => drift(i, true)), ...bits.filter((b) => b.once)];
   };
   // An expedition finished: a burst from along the top as well, which falls away and is gone.
-  const burst = () => {
+  // (keep: what an earlier one threw stays, as it does for the waves at midnight.)
+  const toss = (keep = false) => {
     if (stopped) return;
-    bits = [...bits.filter((b) => !b.once), ...Array.from({ length: MAX_PARTICLES }, (_, i): Bit => ({ ...paper(i), x: rand(0, w), y: rand(-h * 0.25, -8), vx: rand(-40, 40), vy: rand(90, 220), speed: rand(2, 6), alpha: 0.9, once: true }))];
+    bits = [...bits.filter((b) => keep || !b.once), ...Array.from({ length: MAX_PARTICLES }, (_, i): Bit => ({ ...paper(i), x: rand(0, w), y: rand(-h * 0.25, -8), vx: rand(-40, 40), vy: rand(90, 220), speed: rand(2, 6), alpha: 0.9, once: true }))];
     run();
   };
+  const burst = () => toss();
+  // New Year's midnight (visitors/Midnight.tsx): a few seconds of it, wave after wave.
+  const waves: ReturnType<typeof setTimeout>[] = [];
+  const midnight = () => MIDNIGHT_WAVES_MS.forEach((ms) => waves.push(setTimeout(() => toss(true), ms)));
 
   const step = (dt: number) => {
     for (let i = bits.length - 1; i >= 0; i--) {
@@ -264,6 +274,7 @@ export function startFall(canvas: HTMLCanvasElement, effect: Effect): () => void
   window.addEventListener("resize", onResize);
   document.addEventListener("visibilitychange", onVisible);
   if (effect === "confetti") window.addEventListener(RUN_DONE, burst);
+  if (effect === "confetti") window.addEventListener(MIDNIGHT, midnight);
   // Light or dark, the palette or the pack changed: take the colours again.
   const watch = typeof MutationObserver === "function" ? new MutationObserver(readColours) : null;
   watch?.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme", "data-palette", "data-pack", "data-season"] });
@@ -276,6 +287,8 @@ export function startFall(canvas: HTMLCanvasElement, effect: Effect): () => void
     window.removeEventListener("resize", onResize);
     document.removeEventListener("visibilitychange", onVisible);
     window.removeEventListener(RUN_DONE, burst);
+    window.removeEventListener(MIDNIGHT, midnight);
+    waves.forEach((wave) => clearTimeout(wave));
     watch?.disconnect();
     scheme?.removeEventListener?.("change", readColours);
   };
