@@ -196,3 +196,25 @@ test("Copy under a finished answer copies the answer's Markdown source", async (
   act(() => { vi.advanceTimersByTime(1600); });
   expect(within(card("How do I rebase?")).getByRole("button", { name: "Copy" })).toBeTruthy();
 });
+
+test("a quest's head says the crew member sets out, then is back, in the season's words while a decoration is on", async () => {
+  const { SEASON_WORDS } = await import("../utils/seasonwords.ts");
+  const store = createFeedStore();
+  render(<Feed store={store} onReply={() => {}} onExample={() => {}} />);
+  const scout = { who: "Scout", emoji: "🔭", depth: 1 };
+  send(store, { type: "expedition_start", id: "s1", task: "Look around", source: "user", expeditionId: "s1" }, { type: "dispatch", ...scout, questId: "q1", expeditionId: "s1" });
+  const head = () => card("Look around").querySelector(".quest-who")!.textContent!;
+  expect(head()).toBe("🔭 Scout sets out");
+
+  act(() => { document.documentElement.dataset.season = "winter"; window.dispatchEvent(new Event("camp:season")); });
+  const out = head().replace("🔭 Scout ", "");
+  expect(SEASON_WORDS.winter.depart).toContain(out);
+
+  send(store, { type: "return", ...scout, status: "done", questId: "q1", expeditionId: "s1" });
+  const back = head().replace("🔭 Scout ", "");
+  expect(SEASON_WORDS.winter.back).toContain(back);
+  expect(head().replace("🔭 Scout ", "")).toBe(back); // drawn again, the same words
+
+  act(() => { delete document.documentElement.dataset.season; window.dispatchEvent(new Event("camp:season")); });
+  expect(head()).toBe("🔭 Scout returns to camp");
+});

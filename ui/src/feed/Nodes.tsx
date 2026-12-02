@@ -15,6 +15,8 @@ import { Markdown } from "../components/Markdown.tsx";
 import { CopyButton } from "../components/CopyButton.tsx";
 import { complain } from "../components/StatusLine.tsx";
 import { w } from "../utils/words.ts";
+import { goingWord } from "../utils/seasonwords.ts";
+import { useSeason } from "../stores/themes.store.ts";
 import { AskCard } from "./AskCard.tsx";
 import { FileCard } from "./FileCard.tsx";
 import { Changes } from "./Changes.tsx";
@@ -114,10 +116,11 @@ function TreeChip({ tree }: { tree: QuestTree }) {
 
 function QuestCard({ quest, onReply }: { quest: QuestNode; onReply: OnReply }) {
   const ok = quest.status === "done";
+  const season = useSeason();
   return (
     <section className={cx("quest", cClass(quest.who))} id={`quest-${quest.id}`}>
       <div className="quest-head">
-        <span className="quest-who">{emojiNow(quest.who, quest.emoji)} {nameNow(quest.who)} {w("depart")}</span>
+        <span className="quest-who">{emojiNow(quest.who, quest.emoji)} {nameNow(quest.who)} {goingWord(season, ok ? "back" : "depart", `${quest.who}@${quest.started ?? quest.id}`)}</span>
         {quest.step && <span className="quest-step" title={`Step ${quest.step} of the plan`}>Step {quest.step}</span>}
         {quest.helper && <span className="quest-step" title={`Sent by another ${w("quest")} as its helper`}>Helper</span>}
         {quest.brief && <span className="quest-brief" title={quest.brief}>{quest.brief}</span>}
