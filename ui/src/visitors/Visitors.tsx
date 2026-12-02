@@ -167,7 +167,7 @@ function Piece({ part, a = part.a }: { part: Part; a?: readonly string[] }) {
 
 // A drawing, a pixel at a time, as Barnstorm draws its builders (egg/gremlins.ts): rows of
 // letters, a letter a colour, a dot nothing, three page pixels to one of theirs.
-function Pixels({ rows, paint, className, style }: { rows: readonly string[]; paint: Paint; className?: string; style?: CSSProperties }) {
+export function Pixels({ rows, paint, className, style }: { rows: readonly string[]; paint: Paint; className?: string; style?: CSSProperties }) {
   const wide = Math.max(...rows.map((row) => row.length));
   const boxes: { x: number; y: number; n: number; fill: string }[] = [];
   rows.forEach((row, y) => {

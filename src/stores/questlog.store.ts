@@ -135,3 +135,15 @@ export const questsOf = (expedition: string) => allQuests().filter((q) => q.expe
 // What an expedition's quests cost, from their log lines (the Quartermaster's own run is logged
 // outside the expedition, so whoever has its result adds that).
 export const questsCostOf = (expedition: string) => questsOf(expedition).reduce((sum, q) => sum + questCost(q), 0);
+
+// When each expedition that went well finished (its start plus how long it took), oldest first,
+// for those that finished at or after `since` (ms). The page carves Halloween's pumpkins from these.
+export function expeditionsFinished(entries: readonly QuestEntry[], since: number): string[] {
+  const ends: number[] = [];
+  for (const q of entries) {
+    if (q.kind !== "expedition" || q.status !== "done") continue;
+    const end = Date.parse(q.time) + (q.seconds || 0) * 1000;
+    if (end >= since) ends.push(end);
+  }
+  return ends.sort((a, b) => a - b).map((t) => new Date(t).toISOString());
+}
