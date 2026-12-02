@@ -34,7 +34,7 @@ async function ask(method: "GET" | "POST", path: string, body?: unknown, away = 
 
 test("every browser route is refused from another machine", async () => {
   const gets = ["/api/browser", "/api/browser/stream", "/api/browser/elsewhere"];
-  const posts = ["/api/browser/open", "/api/browser/close", "/api/browser/front", "/api/browser/navigate", "/api/browser/history", "/api/browser/input", "/api/browser/resize", "/api/browser/elsewhere", "/api/browser"];
+  const posts = ["/api/browser/open", "/api/browser/close", "/api/browser/front", "/api/browser/navigate", "/api/browser/history", "/api/browser/input", "/api/browser/resize", "/api/browser/screenshot", "/api/browser/elsewhere", "/api/browser"];
   for (const path of gets) assert.equal((await ask("GET", path, undefined, true))[0], 403, `GET ${path}`);
   for (const path of posts) assert.equal((await ask("POST", path, { url: "https://example.com" }, true))[0], 403, `POST ${path}`);
 });
@@ -57,4 +57,5 @@ test("without Chrome, opening is a 503 with the reason; a tab that isn't there i
   assert.deepEqual(await ask("POST", "/api/browser/navigate", { tab: "nope", url: "javascript:alert(1)" }), [400, { error: "Not an address" }]);
   assert.deepEqual(await ask("POST", "/api/browser/open", { url: "file:///etc/passwd" }), [400, { error: "Not an address" }]);
   assert.equal((await ask("GET", "/api/browser/stream?tab=nope"))[0], 404);
+  assert.deepEqual(await ask("POST", "/api/browser/screenshot", { tab: "nope", full: true }), [404, { error: "That tab has closed." }]);
 });

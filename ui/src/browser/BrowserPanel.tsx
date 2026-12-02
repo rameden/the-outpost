@@ -5,12 +5,16 @@
 // for a new one), back, forward and reload, an address bar, and the front tab's page as a stream
 // of pictures you can click and type into (BrowserView.tsx). Hiding the panel stops the pictures,
 // not the tabs. Where no Chrome can be found it says why, and how to point the outpost at one.
+//
+// The camera attaches a picture of the page to the message box (onAttach): the visible area, or
+// the whole page from its menu or with Shift held. Nothing is sent: it waits there like any file.
 
 import { memo, useEffect, useRef, useState, type FormEvent } from "react";
-import type { BrowserTab } from "../../../src/shared/browser.ts";
+import type { BrowserScreenshot, BrowserTab } from "../../../src/shared/browser.ts";
 import { DrawerHead, Icon } from "../components/bits.tsx";
 import { errorText, statusOf } from "../services/api.service.ts";
-import { closeTab, frontTab, goHistory, navigate, openTab } from "../services/browser.service.ts";
+import { closeTab, frontTab, goHistory, navigate, openTab, screenshot } from "../services/browser.service.ts";
+import { usePopover } from "../hooks/usePopover.ts";
 import { cx } from "../utils/format.ts";
 import { BrowserView } from "./BrowserView.tsx";
 import { useBrowser } from "./useBrowser.ts";
@@ -26,7 +30,10 @@ export function tabLabel(t: Pick<BrowserTab, "title" | "url">): string {
 }
 const openable = (url: string) => /^https?:\/\//i.test(url);
 
-export const BrowserPanel = memo(function BrowserPanel({ onHide }: { onHide: () => void }) {
+const SAID_MS = 4000; // how long "Attached …" stays
+
+// onAttach: hands a saved picture to the message box. Without it (a page with no message box) there's no camera.
+export const BrowserPanel = memo(function BrowserPanel({ onHide, onAttach }: { onHide: () => void; onAttach?: (shot: BrowserScreenshot) => void }) {
   const { state, frame, error: unreachable, refresh, setState } = useBrowser(true);
   const tabs = state?.tabs ?? [];
   const front = tabs.find((t) => t.id === state?.front) ?? null;
@@ -75,6 +82,23 @@ export const BrowserPanel = memo(function BrowserPanel({ onHide }: { onHide: () 
     try { await goHistory(front.id, how); } catch (e) { fail(e); }
   };
 
+  // A picture of the front tab, attached to the message box.
+  const [shooting, setShooting] = useState(false);
+  const [said, setSaid] = useState("");
+  const shotMenu = usePopover();
+  useEffect(() => { if (!said) return; const t = setTimeout(() => setSaid(""), SAID_MS); return () => clearTimeout(t); }, [said]);
+  const shoot = async (full: boolean) => {
+    shotMenu.setOpen(false);
+    if (!front || !onAttach || shooting) return;
+    setProblem(""); setSaid(""); setShooting(true);
+    try {
+      const shot = await screenshot(front.id, full);
+      onAttach(shot);
+      setSaid(`Attached ${full ? "the whole page" : "the visible area"} to your message${shot.cut ? " (the page is too long for one picture, so it stops partway)" : ""}.`);
+    } catch (e) { fail(e); }
+    finally { setShooting(false); }
+  };
+
   const off = state && !state.available;
   const driver = state?.driver.kind === "crew" ? state.driver.name : null;
   return (
@@ -113,12 +137,28 @@ export const BrowserPanel = memo(function BrowserPanel({ onHide }: { onHide: () 
               onChange={(e) => { setDraft(e.target.value); setEditing(true); }}
               onFocus={(e) => e.target.select()}
               onKeyDown={(e) => { if (e.key === "Escape" && editing) { e.preventDefault(); setEditing(false); setProblem(""); } }} />
+            {onAttach && (
+              <span className="browser-shot" ref={shotMenu.box}>
+                <button type="button" className="hist-icon" aria-label="Screenshot" disabled={!front || shooting} aria-busy={shooting || undefined}
+                  title="Attach a picture of what's showing to your message. Shift-click for the whole page."
+                  onClick={(e) => void shoot(e.shiftKey)}><Icon name="camera" /></button>
+                <button type="button" className="hist-icon browser-shot-more" aria-label="Screenshot options" aria-haspopup="menu" aria-expanded={shotMenu.open}
+                  disabled={!front || shooting} onClick={() => shotMenu.setOpen((o) => !o)}><Icon name="chevron" /></button>
+                {shotMenu.open && (
+                  <div className="popover browser-shot-menu" role="menu" aria-label="Screenshot">
+                    <button type="button" role="menuitem" className="mention-item" onClick={() => void shoot(false)}><span>Visible area</span></button>
+                    <button type="button" role="menuitem" className="mention-item" onClick={() => void shoot(true)}><span>Whole page</span><small>Shift-click</small></button>
+                  </div>
+                )}
+              </span>
+            )}
             {front && openable(front.url)
               ? <a className="hist-icon" href={front.url} target="_blank" rel="noreferrer" aria-label="Open in your own browser" title="Open this page in your own browser"><Icon name="link" /></a>
               : <span className="hist-icon" aria-hidden="true" />}
             {front?.loading && <span className="browser-loading" role="progressbar" aria-label="Loading" />}
           </form>
           {problem && <div className="form-error browser-error" role="alert">{problem}</div>}
+          {said && !problem && <div className="browser-said" role="status">{said}</div>}
           {unreachable && !state && <div className="form-error browser-error" role="alert">{unreachable}</div>}
           {driver && <div className="browser-driver" role="status">{driver} is using this page.</div>}
           {front

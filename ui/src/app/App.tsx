@@ -59,7 +59,7 @@ import { DefaultProjectHint } from "../components/DefaultProjectHint.tsx";
 import type { Address } from "../utils/address.ts";
 import { useAddress } from "../hooks/useAddress.ts";
 import type { FeedStore } from "../feed/store.ts";
-import type { Character, Link, Note } from "../types/camp.ts";
+import type { Character, Link, Note, Uploaded } from "../types/camp.ts";
 import { ask, ConfirmHost } from "../components/Confirm.tsx";
 import { ConversationPane } from "./ConversationPane.tsx";
 import { Decorations } from "./Decorations.tsx";
@@ -299,6 +299,7 @@ export function App({ store }: { store: FeedStore }) {
   const onAttachLink = useCallback((link: Link) => composer.current?.attachLink(link), []);
   const onInsertNote = useCallback((text: string) => composer.current?.insert(text), []);
   const onAttachNote = useCallback((note: Note) => composer.current?.attachFiles([noteFile(note)]), []);
+  const onAttachShot = useCallback((shot: Uploaded) => composer.current?.attachUploaded(shot), []);
   // The project the Notes panel works for (a ticket is written from its code; ideas are suggested for it): none, outside one.
   const notesProject = useMemo(() => (project && project.id !== "general" ? { id: project.id, name: project.name } : undefined), [project?.id, project?.name]); // eslint-disable-line react-hooks/exhaustive-deps
   const onPickToNote = useCallback((text: string, fresh: boolean) => act.current.noteIt(text, fresh), []);
@@ -410,7 +411,7 @@ export function App({ store }: { store: FeedStore }) {
                 : <ZoneBoundary name="The terminal"><Suspense fallback={<LazyWait inline />}><TerminalPanel project={project?.id} onHide={toggleTerminal} ready={!!S} actions={S?.settings.termActions} onSetUp={setUpTerminal} /></Suspense></ZoneBoundary>;
               case "browser": return state === "collapsed"
                 ? <BrowserRail onShow={toggleBrowser} />
-                : <ZoneBoundary name="The browser"><Suspense fallback={<LazyWait inline />}><BrowserPanel onHide={toggleBrowser} /></Suspense></ZoneBoundary>;
+                : <ZoneBoundary name="The browser"><Suspense fallback={<LazyWait inline />}><BrowserPanel onHide={toggleBrowser} onAttach={page ? undefined : onAttachShot} /></Suspense></ZoneBoundary>;
               default: return (
                 <div className="zone-empty">
                   <b>Empty zone</b>

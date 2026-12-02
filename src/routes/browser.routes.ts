@@ -2,7 +2,7 @@
 // panel (services/browser/). Every route here is for that machine only, like the terminal's: the
 // browser can reach what this machine can, so it isn't handed out over the network.
 
-import { browserState, closeTab, frontTab, historyTab, inputTab, navigateTab, openTab, resizeTab, streamBrowser } from "../services/browser/browser.service.js";
+import { browserState, closeTab, frontTab, historyTab, inputTab, navigateTab, openTab, resizeTab, screenshotTab, streamBrowser } from "../services/browser/browser.service.js";
 import { send } from "../utils/http.js";
 import { sent } from "../utils/body.js";
 import { get, post, guard, type Route } from "./router.js";
@@ -23,6 +23,8 @@ export const browserRoutes: Route[] = [
   post("/api/browser/history", { tab: sent, go: sent }, async ({ res, body }) => send(res, 200, { tab: await historyTab(body.tab, body.go) }), { localOnly: true }),
   post("/api/browser/input", { tab: sent, input: sent }, async ({ res, body }) => { await inputTab(body.tab, body.input); return send(res, 200, { ok: true }); }, { localOnly: true }),
   post("/api/browser/resize", { tab: sent, width: sent, height: sent, scale: sent }, async ({ res, body }) => { await resizeTab(body.tab, body.width, body.height, body.scale); return send(res, 200, { ok: true }); }, { localOnly: true }),
+  // { tab, full? }: a picture of the tab, saved with the uploads, for the message box (BrowserScreenshot).
+  post("/api/browser/screenshot", { tab: sent, full: sent }, async ({ res, body }) => send(res, 200, await screenshotTab(body.tab, { full: body.full === true })), { localOnly: true }),
   // Whatever else is asked of the browser, by any method, is refused from another machine before it is not found.
   guard("/api/browser"),
   guard("/api/browser/", { match: "prefix" }),
