@@ -8,6 +8,8 @@ The app is Outpost, and each place it runs is an outpost with a name of its own:
 
 **Release notes** open in a drawer at the chart's left edge: what's changed in Outpost itself, from the pull requests merged into its repository, front end and back end apart, newest first. Each running outpost writes new ones every 48 hours; the refresh button on the drawer's rail checks now, and `npm run release-notes` does the same from a terminal.
 
+**Updates**, in the chart's header, brings this checkout up to date. The button counts the commits on `origin/main` that the checkout doesn't have yet, and its panel lists them. **Update** moves `main` forward to them (a fast-forward only, never a merge or a rebase), runs `npm install` when `package.json` changed and rebuilds the desktop app's code when that changed. Nothing you've committed or edited is overwritten: a checkout on another branch, or one whose `main` has commits of its own, is left alone, and the panel says why. What's running keeps the code it started with until it's restarted. In the desktop app, **Restart** stops the chart and the outposts it started and opens the app again on the new code, warning first if a run is going; under `npm start`, stop it (Ctrl-C) and start it again.
+
 The same from the terminal:
 
 <img src="shots/chart-dark.webp" alt="The star chart. Four outposts drawn as planets round a sun, named Mae, Juniper, Home and Work, each marked running or stopped, with a New outpost button in the corner." width="880">
@@ -23,5 +25,27 @@ npm run outpost -- link Work          # a one-time sign-in link for a new browse
 ```
 
 The header reads "Outpost" with the outpost's name under it. Rename an outpost from its Settings, General: the new name is kept in its `camp/outpost.json` and shows at once, while its folder stays where it is (`start` finds it by either name). The same page has **What this outpost is for**: one short paragraph ("Work: the payments team. Jira project PAY. Never touch personal repos.") that every crew member's prompt carries and the star chart shows on the outpost's card. Anything true of only one project belongs in that project instead. A new outpost starts empty: connect its models and accounts from its own Settings. Each outpost works as its own GitHub account ("Switch this outpost to …" in its status menu), so two outposts on one machine can push as two people without either changing the machine's `gh` account. A conversation can move to another outpost on this machine from its menu in the history list (**Move to another outpost…**), with its whole thread and attachments. Each outpost runs its own scheduled jobs while it's open; `npm run watch:install -- Work` keeps Work's running while it's closed ([How it works](how-it-works.md)). The crew's built-in skills are copied from this checkout and brought up to date each time an outpost starts, while skills an outpost learns stay in that outpost.
+
+## The desktop app
+
+Outpost also runs as a desktop app: the star chart in one window and each outpost you launch in a window of its own, beside your browser, not in it. It's a thin Electron shell (`desktop/`) that starts the chart as `npm start` does, or finds the one already up, and opens its pages. The servers and the page are unchanged, so the browser, your phone and the relay reach an outpost as before.
+
+```
+npm run app                           # the app, started from a terminal (--dev and --prod as for npm start)
+npm run app:build                     # macOS: make desktop/dist/Outpost.app, to open from Finder
+npm run app:install                   # macOS: build it and put a copy in /Applications
+npm run app:install -- --to ~/Applications   # or in another folder
+```
+
+- **Installed, it opens like any other app**, from Applications, Spotlight or the Dock. Opened that way the chart is started with your login shell's PATH, so `node` and `claude` are found, and what it prints is kept in `outpost.log` with the app's data (View → Show Log).
+- **It's a launcher tied to this checkout**, not a self-contained app: it runs `desktop/dist/main.cjs` from the checkout it was made in, and says so in a box when that folder has moved or was never built. Run `npm run app:install` again after moving the checkout. Run it in the main checkout, never a linked git worktree. It's signed ad hoc, for this machine: there's no download to hand to someone else yet.
+- **Installing is careful about what's there.** The copy in the folder is replaced only when the app as built differs from it, never while it's open, and never when it's an Outpost.app this command didn't make. It doesn't use sudo.
+- **macOS may ask about a folder.** With the checkout under Documents, Desktop or Downloads, the first open asks whether Outpost may read that folder, and asks again after the app is made again. Allow it, or turn it on later under System Settings → Privacy & Security → Files and Folders.
+- **Windows keep their places.** Each window reopens at the size and place it was left, kept per outpost. The title bar follows the page's light or dark.
+- **Menus of its own:** Outpost, File, Edit, View and Window. Star Chart (⌘⇧O) is in the Window menu and the Dock menu, with every open outpost listed beside it.
+- **Closing a window leaves its outpost running.** Quitting stops the outposts the chart started, and warns first when one of them has a run going.
+- **Links that lead outside** open in your own browser.
+
+On Windows and Linux there's no app to install yet: `npm run app` opens the same windows from a terminal.
 
 To reach an outpost from another machine or from your phone, see [Remote access](remote-access.md).
