@@ -14,7 +14,7 @@
 
 import { memo, useEffect, useRef, useState, type FormEvent } from "react";
 import type { BrowserScreenshot, BrowserTab } from "../../../src/shared/browser.ts";
-import { DrawerHead, Icon } from "../components/bits.tsx";
+import { Drawer, Icon } from "../components/bits.tsx";
 import { errorText, statusOf } from "../services/api.service.ts";
 import { closeTab, frontTab, goHistory, navigate, openTab, screenshot } from "../services/browser.service.ts";
 import { usePopover } from "../hooks/usePopover.ts";
@@ -107,76 +107,80 @@ export const BrowserPanel = memo(function BrowserPanel({ onHide, onAttach }: { o
   // A crew member is using the tab that's showing: you watch until you take over.
   const locked = !!front && state?.driver.kind === "crew" && state.driver.tab === front.id;
   return (
-    <section className="browser" aria-label="Browser">
-      <DrawerHead className="browser-head" icon="globe" label="Browser" onHide={onHide}
-        hideLabel="Hide the browser" hideTitle="Hide the browser. Its tabs stay open.">
-        <div className="browser-tabs" role="tablist" aria-label="Browser tabs">
-          {tabs.map((t) => {
-            const label = tabLabel(t);
-            return (
-              <span key={t.id} className={cx("browser-tab", t.id === front?.id && "selected")}>
-                <button type="button" role="tab" aria-selected={t.id === front?.id} title={t.crew ? `${t.crew.name}'s tab: ${shownUrl(t.url) || label}` : shownUrl(t.url) || label} onClick={() => void choose(t.id)}>
-                  {t.loading && <span className="browser-tab-busy" aria-hidden="true" />}
-                  {t.crew && <span className="browser-tab-crew" aria-label={`${t.crew.name}'s tab:`}>{t.crew.emoji ?? "✦"}</span>}{label}
-                </button>
-                <button type="button" className="att-x" aria-label={`Close ${label}`} title="Close this tab" onClick={() => void close(t.id)}>×</button>
-              </span>
-            );
-          })}
-        </div>
-        {!off && <button type="button" className="hist-icon" aria-label="New tab" title="New tab" onClick={() => void newTab()}><Icon name="plus" /></button>}
-      </DrawerHead>
-      {off ? (
-        <div className="browser-off" role="status">
-          <b>The browser can't start here</b>
-          <p>{state.reason || "No Chrome was found on this computer."}</p>
-          <p>Set <code>OUTPOST_CHROME</code> to the path of Chrome (or Chromium, or Edge) and start the outpost again.</p>
-        </div>
-      ) : (
-        <>
-          <form className="browser-bar" onSubmit={(e) => void go(e)}>
-            <button type="button" className="hist-icon" aria-label="Back" title="Back" disabled={!front?.canGoBack} onClick={() => void history("back")}><Icon name="chevronLeft" /></button>
-            <button type="button" className="hist-icon" aria-label="Forward" title="Forward" disabled={!front?.canGoForward} onClick={() => void history("forward")}><Icon name="chevronRight" /></button>
-            <button type="button" className="hist-icon" aria-label="Reload" title="Reload" disabled={!front} onClick={() => void history("reload")}><Icon name="refresh" /></button>
-            <input ref={address} className="browser-address" aria-label="Address" value={draft} placeholder="An address, like localhost:5173"
-              spellCheck={false} autoCapitalize="off" autoCorrect="off" autoComplete="off" aria-invalid={!!problem || undefined}
-              onChange={(e) => { setDraft(e.target.value); setEditing(true); }}
-              onFocus={(e) => e.target.select()}
-              onKeyDown={(e) => { if (e.key === "Escape" && editing) { e.preventDefault(); setEditing(false); setProblem(""); } }} />
-            {onAttach && (
-              <span className="browser-shot" ref={shotMenu.box}>
-                <button type="button" className="hist-icon" aria-label="Screenshot" disabled={!front || shooting} aria-busy={shooting || undefined}
-                  title="Attach a picture of what's showing to your message. Shift-click for the whole page."
-                  onClick={(e) => void shoot(e.shiftKey)}><Icon name="camera" /></button>
-                <button type="button" className="hist-icon browser-shot-more" aria-label="Screenshot options" aria-haspopup="menu" aria-expanded={shotMenu.open}
-                  disabled={!front || shooting} onClick={() => shotMenu.setOpen((o) => !o)}><Icon name="chevron" /></button>
-                {shotMenu.open && (
-                  <div className="popover browser-shot-menu" role="menu" aria-label="Screenshot">
-                    <button type="button" role="menuitem" className="mention-item" onClick={() => void shoot(false)}><span>Visible area</span></button>
-                    <button type="button" role="menuitem" className="mention-item" onClick={() => void shoot(true)}><span>Whole page</span><small>Shift-click</small></button>
-                  </div>
-                )}
-              </span>
-            )}
-            {front && openable(front.url)
-              ? <a className="hist-icon" href={front.url} target="_blank" rel="noreferrer" aria-label="Open in your own browser" title="Open this page in your own browser"><Icon name="link" /></a>
-              : <span className="hist-icon" aria-hidden="true" />}
-            {front?.loading && <span className="browser-loading" role="progressbar" aria-label="Loading" />}
-          </form>
-          {problem && <div className="form-error browser-error" role="alert">{problem}</div>}
-          {said && !problem && <div className="browser-said" role="status">{said}</div>}
-          {unreachable && !state && <div className="form-error browser-error" role="alert">{unreachable}</div>}
-          {state && <DriverBar state={state} front={front?.id} onState={setState} onShow={(id) => void choose(id)} onError={fail} />}
-          {front
-            ? <BrowserView key={front.id} tab={front.id} frame={frame} onError={fail} locked={locked} />
-            : state && (
-              <div className="browser-empty">
-                <b>No page open</b>
-                <p>Type an address above and press Enter: a local preview like <code>localhost:5173</code>, or any site.</p>
-              </div>
-            )}
-        </>
-      )}
-    </section>
+    // Like Notes and Files, the open panel keeps its rail: upright on its inner edge beside other
+    // panels, flat across the top in a stack of them (styles/notes.css). New tab sits on the rail;
+    // the tabs have their own strip above the address.
+    <Drawer icon="globe" label="Browser" onHide={onHide} hideLabel="Hide the browser" hideTitle="Hide the browser. Its tabs stay open."
+      tools={!off && <button type="button" className="hist-icon" aria-label="New tab" title="New tab" onClick={() => void newTab()}><Icon name="plus" /></button>}>
+      <section className="browser" aria-label="Browser">
+        {tabs.length > 0 && (
+          <div className="browser-tabs" role="tablist" aria-label="Browser tabs">
+            {tabs.map((t) => {
+              const label = tabLabel(t);
+              return (
+                <span key={t.id} className={cx("browser-tab", t.id === front?.id && "selected")}>
+                  <button type="button" role="tab" aria-selected={t.id === front?.id} title={t.crew ? `${t.crew.name}'s tab: ${shownUrl(t.url) || label}` : shownUrl(t.url) || label} onClick={() => void choose(t.id)}>
+                    {t.loading && <span className="browser-tab-busy" aria-hidden="true" />}
+                    {t.crew && <span className="browser-tab-crew" aria-label={`${t.crew.name}'s tab:`}>{t.crew.emoji ?? "✦"}</span>}{label}
+                  </button>
+                  <button type="button" className="att-x" aria-label={`Close ${label}`} title="Close this tab" onClick={() => void close(t.id)}>×</button>
+                </span>
+              );
+            })}
+          </div>
+        )}
+        {off ? (
+          <div className="browser-off" role="status">
+            <b>The browser can't start here</b>
+            <p>{state.reason || "No Chrome was found on this computer."}</p>
+            <p>Set <code>OUTPOST_CHROME</code> to the path of Chrome (or Chromium, or Edge) and start the outpost again.</p>
+          </div>
+        ) : (
+          <>
+            <form className="browser-bar" onSubmit={(e) => void go(e)}>
+              <button type="button" className="hist-icon" aria-label="Back" title="Back" disabled={!front?.canGoBack} onClick={() => void history("back")}><Icon name="chevronLeft" /></button>
+              <button type="button" className="hist-icon" aria-label="Forward" title="Forward" disabled={!front?.canGoForward} onClick={() => void history("forward")}><Icon name="chevronRight" /></button>
+              <button type="button" className="hist-icon" aria-label="Reload" title="Reload" disabled={!front} onClick={() => void history("reload")}><Icon name="refresh" /></button>
+              <input ref={address} className="browser-address" aria-label="Address" value={draft} placeholder="An address, like localhost:5173"
+                spellCheck={false} autoCapitalize="off" autoCorrect="off" autoComplete="off" aria-invalid={!!problem || undefined}
+                onChange={(e) => { setDraft(e.target.value); setEditing(true); }}
+                onFocus={(e) => e.target.select()}
+                onKeyDown={(e) => { if (e.key === "Escape" && editing) { e.preventDefault(); setEditing(false); setProblem(""); } }} />
+              {onAttach && (
+                <span className="browser-shot" ref={shotMenu.box}>
+                  <button type="button" className="hist-icon" aria-label="Screenshot" disabled={!front || shooting} aria-busy={shooting || undefined}
+                    title="Attach a picture of what's showing to your message. Shift-click for the whole page."
+                    onClick={(e) => void shoot(e.shiftKey)}><Icon name="camera" /></button>
+                  <button type="button" className="hist-icon browser-shot-more" aria-label="Screenshot options" aria-haspopup="menu" aria-expanded={shotMenu.open}
+                    disabled={!front || shooting} onClick={() => shotMenu.setOpen((o) => !o)}><Icon name="chevron" /></button>
+                  {shotMenu.open && (
+                    <div className="popover browser-shot-menu" role="menu" aria-label="Screenshot">
+                      <button type="button" role="menuitem" className="mention-item" onClick={() => void shoot(false)}><span>Visible area</span></button>
+                      <button type="button" role="menuitem" className="mention-item" onClick={() => void shoot(true)}><span>Whole page</span><small>Shift-click</small></button>
+                    </div>
+                  )}
+                </span>
+              )}
+              {front && openable(front.url)
+                ? <a className="hist-icon" href={front.url} target="_blank" rel="noreferrer" aria-label="Open in your own browser" title="Open this page in your own browser"><Icon name="link" /></a>
+                : <span className="hist-icon" aria-hidden="true" />}
+              {front?.loading && <span className="browser-loading" role="progressbar" aria-label="Loading" />}
+            </form>
+            {problem && <div className="form-error browser-error" role="alert">{problem}</div>}
+            {said && !problem && <div className="browser-said" role="status">{said}</div>}
+            {unreachable && !state && <div className="form-error browser-error" role="alert">{unreachable}</div>}
+            {state && <DriverBar state={state} front={front?.id} onState={setState} onShow={(id) => void choose(id)} onError={fail} />}
+            {front
+              ? <BrowserView key={front.id} tab={front.id} frame={frame} onError={fail} locked={locked} />
+              : state && (
+                <div className="browser-empty">
+                  <b>No page open</b>
+                  <p>Type an address above and press Enter: a local preview like <code>localhost:5173</code>, or any site.</p>
+                </div>
+              )}
+          </>
+        )}
+      </section>
+    </Drawer>
   );
 });

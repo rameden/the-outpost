@@ -52,12 +52,14 @@ test("the roster's bar is as tall as what's in it, whatever height it was given;
   expect(zone(list.container, "roster").nextElementSibling?.className).toBe("zone-line drag");
 });
 
-test("a part that's switched off takes no room, and one closed to a tab can't be dragged", () => {
+test("a part that's switched off takes no room; one closed to a tab can't be dragged, but the panel beyond it can", () => {
   const { container } = page(defaultLayout(), { terminal: "hidden", files: "collapsed" });
   expect(zone(container, "terminal")).toBeNull();
   expect(zone(container, "files").textContent).toBe("files (tab)");
   expect(zone(container, "files").style.flex).toBe("0 0 auto");
-  expect(container.querySelectorAll(".zone-line.drag").length).toBe(2); // history | chat, notes | browser
+  expect(container.querySelectorAll(".zone-line.drag").length).toBe(3); // history | chat, files' tab | notes, notes | browser
+  expect((zone(container, "files").previousElementSibling as HTMLElement).classList.contains("drag")).toBe(false);
+  expect((zone(container, "notes").previousElementSibling as HTMLElement).getAttribute("aria-label")).toBe("Resize this zone");
   expect(container.querySelectorAll(".zone-line").length).toBe(5);
 });
 

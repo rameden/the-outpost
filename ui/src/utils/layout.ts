@@ -269,11 +269,56 @@ export function setSizes(layout: Layout, sizes: Record<string, Size>): Layout {
   for (const [id, size] of Object.entries(sizes)) { const at = locate(next, id); if (at) at.parent.items[at.index].size = size; }
   return next;
 }
+// Which side of a line a drag resizes. A line beside a panel belongs to that panel: the one on
+// the far side of it from the space the others share (Chat, most often, or whatever is filling
+// the leftover room). Dragging it resizes that panel alone; the panels between it and the shared
+// space keep their widths and are pushed along, and the shared space gives or takes the room.
+// So the browser can be resized with Notes closed to its tab beside it, and as far as Chat can
+// give, not only as far as Notes can. Between two items that share the space, a line beside a
+// fixed panel is that panel's too; one with sharers on both sides trades between the two, as
+// before. i is the line's place: it sits between items i - 1 and i; takers are the places of the
+// items that share the leftover space, in order.
+export type LineOwner = "a" | "b" | "pair";
+export function lineOwner(i: number, takers: number[]): LineOwner {
+  if (!takers.length) return "pair";
+  if (i <= takers[0]) return "a";
+  if (i > takers[takers.length - 1]) return "b";
+  const a = takers.includes(i - 1), b = takers.includes(i);
+  return a === b ? "pair" : a ? "b" : "a";
+}
+// One panel resized by a line: px is its size on screen now, grow how much bigger the drag makes
+// it, min the least it can work in and room how much the shared space can still give up. It's
+// never made smaller than it can work in, nor bigger than the room there is.
+export function resizeOne(size: Size, px: number, grow: number, min = MIN_ZONE, room = Infinity): Size {
+  if (isGrow(size)) return size;
+  const next = Math.min(Math.max(px + grow, Math.min(min, px)), px + Math.max(0, room));
+  return { px: Math.round(next) };
+}
+
+// Once the shared space is down to what it can work in, a panel that's still being made bigger
+// squeezes the panels it's pushing, the one nearest the shared space first, each no smaller than
+// it can work in. have is their sizes now and least sizes, nearest first; need is how much room
+// to find. Returns their new sizes, in the same order.
+export function squeeze(have: { px: number; min: number }[], need: number): number[] {
+  let left = Math.max(0, need);
+  return have.map(({ px, min }) => {
+    const take = Math.min(left, Math.max(0, px - min));
+    left -= take;
+    return Math.round(px - take);
+  });
+}
+
 // Both sides of a line back to the sizes their parts start at (a double click on the line).
 export function resetPair(layout: Layout, aId: string, bId: string): Layout {
   const dir = dirOf(layout, aId);
   const fresh = (id: string): Size => { const z = zonesOf(layout).find((x) => x.id === id); return z && dir ? wanted(z.part, dir) : fill(); };
   return dir ? setSizes(layout, { [aId]: fresh(aId), [bId]: fresh(bId) }) : layout;
+}
+// One item back to the size its part starts at (a double click on a panel's own line).
+export function resetOne(layout: Layout, id: string): Layout {
+  const dir = dirOf(layout, id);
+  const z = zonesOf(layout).find((x) => x.id === id);
+  return dir ? setSizes(layout, { [id]: z ? wanted(z.part, dir) : fill() }) : layout;
 }
 
 // ---------- Focus mode ----------

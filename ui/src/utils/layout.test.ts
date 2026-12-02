@@ -1,7 +1,7 @@
 // The layout's rules: zones are added beside others, removed, given parts, and resized, and a
 // saved layout is only used if it's one the page can show.
 import { expect, test } from "vitest";
-import { addZone, assign, canAssign, canRemove, defaultLayout, drag, dropPart, focusPlan, loadLayout, MAX_ZONES, minOf, normalize, parseLayout, placed, removeZone, resetPair, resizePair, saveLayout, setSize, wanted, withBrowser, withNotes, zoneOf, zonesOf, type Item, type Layout, type Part } from "./layout.ts";
+import { addZone, assign, canAssign, canRemove, defaultLayout, drag, dropPart, focusPlan, lineOwner, loadLayout, MAX_ZONES, minOf, normalize, parseLayout, placed, removeZone, resetOne, resetPair, resizeOne, resizePair, saveLayout, squeeze, setSize, wanted, withBrowser, withNotes, zoneOf, zonesOf, type Item, type Layout, type Part } from "./layout.ts";
 
 // A layout as a line of text: row(history:272 chat:* files:300 notes:320 browser:560)
 const show = (n: Item): string => {
@@ -85,6 +85,34 @@ test("dragging the line: fixed zones take pixels, and two that share space trade
   const two = addZone(l, chat, "right");
   expect(show(drag(two.layout, chat, two.id!, 400, 400, 200))).toContain("chat*1.5 empty*0.5");
   expect(drag(l, history, "z5", 272, 280, 10)).toBe(l); // not neighbours in one split
+});
+
+test("a panel's own line is the one on its far side from the shared space", () => {
+  // row(history chat files notes browser): Chat (1) shares the space.
+  expect([1, 2, 3, 4].map((i) => lineOwner(i, [1]))).toEqual(["a", "b", "b", "b"]);
+  // Chat and the browser both share it: a line beside one of them is the fixed panel's own, and
+  // one between two fixed panels in the middle trades between them.
+  expect([1, 2, 3, 4].map((i) => lineOwner(i, [1, 4]))).toEqual(["a", "b", "pair", "a"]);
+  expect(lineOwner(1, [0, 1])).toBe("pair"); // two sharers side by side trade
+  expect(lineOwner(2, [])).toBe("pair");
+});
+
+test("resizing one panel: never below what it can work in, nor past the room the shared space has", () => {
+  expect(resizeOne({ px: 560 }, 560, 200)).toEqual({ px: 760 });
+  expect(resizeOne({ px: 560 }, 560, 200, 320, 120)).toEqual({ px: 680 }); // Chat had only 120 to give
+  expect(resizeOne({ px: 560 }, 560, -400, 320)).toEqual({ px: 320 });
+  expect(resizeOne({ px: 560 }, 560, 50, 320, -10)).toEqual({ px: 560 });
+  expect(resizeOne({ grow: 1 }, 400, 100)).toEqual({ grow: 1 });
+  const l = defaultLayout(), browser = zoneOf(l, "browser")!.id;
+  expect(show(resetOne(setSize(l, browser, { px: 900 }), browser))).toContain("browser:560)");
+});
+
+test("past what Chat can give, a growing panel squeezes the ones it pushes, nearest Chat first", () => {
+  const filesThenNotes = [{ px: 300, min: 160 }, { px: 320, min: 180 }];
+  expect(squeeze(filesThenNotes, 0)).toEqual([300, 320]);
+  expect(squeeze(filesThenNotes, 100)).toEqual([200, 320]);
+  expect(squeeze(filesThenNotes, 200)).toEqual([160, 260]);
+  expect(squeeze(filesThenNotes, 9999)).toEqual([160, 180]); // never below what they can work in
 });
 
 test("a zone's size can be set outright", () => {
