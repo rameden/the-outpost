@@ -58,12 +58,25 @@ test("a fresh panel has no tabs and the address bar ready; the first Enter opens
   render(<BrowserPanel onHide={() => {}} />);
   await screen.findByText("No page open");
   expect(tabs()).toEqual([]);
-  expect(streams).toEqual([]); // nothing to watch yet
+  // No tab to watch yet: the stream follows whichever comes to the front.
+  await vi.waitFor(() => expect(streams.length).toBe(1));
+  expect(streams[0].url.startsWith("/api/browser/stream?t=") || streams[0].url === "/api/browser/stream").toBe(true);
   typeAndGo("localhost:5173");
   await vi.waitFor(() => expect(tabs()).toEqual(["localhost:5173 *"]));
   expect(posts[0]).toEqual({ path: "/api/browser/open", body: { url: "localhost:5173" } });
   expect(address().value).toBe("http://localhost:5173/");
-  await vi.waitFor(() => expect(streams[0]?.url).toContain("/api/browser/stream?tab=t1"));
+  await vi.waitFor(() => expect(streams.at(-1)?.url).toContain("/api/browser/stream?tab=t1"));
+  expect(streams[0].closed).toBe(true);
+});
+
+test("a panel with no tabs shows a tab opened somewhere else as it comes to the front", async () => {
+  render(<BrowserPanel onHide={() => {}} />);
+  await screen.findByText("No page open");
+  await vi.waitFor(() => expect(streams.length).toBe(1));
+  send("state", { ...state, tabs: [tab("z")], front: "z" });
+  await vi.waitFor(() => expect(tabs()).toEqual(["Page z *"]));
+  await vi.waitFor(() => expect(streams.at(-1)?.url).toContain("tab=z"));
+  expect(streams[0].closed).toBe(true);
 });
 
 test("Enter in the address bar sends what was typed, as it was typed, and shows the server's no beside it", async () => {

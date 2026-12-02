@@ -4,6 +4,8 @@
 // It asks the server once when the panel opens, then keeps a stream open for the front tab
 // (useBrowser closes it when the panel is hidden, so the server stops sending pictures, and opens
 // a new one when the front tab changes). The stream's own "state" events keep the tabs current.
+// With no tab in front it still keeps one open, for no tab in particular, so a tab opened
+// somewhere else (another window, later the crew) shows up here without reopening the panel.
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { BrowserConsoleLine, BrowserFrame, BrowserState } from "../../../src/shared/browser.ts";
@@ -36,12 +38,13 @@ export function useBrowser(on = true): Browser {
   }, []);
   useEffect(() => { if (on) void refresh(); }, [on, refresh]);
 
-  const front = on && state?.available ? state.front : undefined;
+  const watching = on && !!state?.available;
+  const front = watching ? state.front : undefined;
   // A picture or console line from another tab is the old one's, still on its way: it isn't shown.
   useEffect(() => {
     setFrame((f) => (f && f.tab === front ? f : null));
     setLines([]);
-    if (!front) return;
+    if (!watching) return;
     const es = new EventSource(browserStreamUrl(front));
     const read = <T,>(m: MessageEvent | { data: string }): T | null => { try { return JSON.parse(m.data) as T; } catch { return null; } };
     es.addEventListener("state", (m) => { const s = read<BrowserState>(m); if (s) setState(s); });
@@ -51,7 +54,7 @@ export function useBrowser(on = true): Browser {
       if (l && l.tab === front) setLines((all) => [...all.slice(-(CONSOLE_KEPT - 1)), l]);
     });
     return () => es.close();
-  }, [front]);
+  }, [watching, front]);
 
   return { state, frame, console: lines, error, refresh, setState };
 }
