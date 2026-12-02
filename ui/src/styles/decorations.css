@@ -66,8 +66,14 @@
    take no clicks and sit under every menu and dialog, with what falls. */
 :root[data-season="arcade"] body::after { content: ""; position: fixed; inset: 0; pointer-events: none; z-index: 14;
   background: repeating-linear-gradient(to bottom, transparent 0 2px, rgb(0 0 0 / .045) 2px 3px); }
+/* A crew member at work: their bulbs take their colour (--c, from the c-… class) and blink, all
+   together, quicker than the twinkle. :root so it outranks every season's own colours. They take a
+   pointer, for their title saying who's working; the rest of the strip still takes no clicks. */
+:root .decor-lights .decor-bulb.busy ellipse { fill: var(--c, var(--accent)); animation: decor-blink 1.1s steps(2, jump-none) infinite; animation-delay: 0s; }
+.decor-bulb.busy { pointer-events: auto; }
 @keyframes decor-twinkle { 0%, 100% { opacity: 1; } 50% { opacity: .4; } }
-@media (prefers-reduced-motion: reduce) { .decor-bulb ellipse { animation: none; } }
+@keyframes decor-blink { 0%, 100% { opacity: 1; } 50% { opacity: .25; } }
+@media (prefers-reduced-motion: reduce) { .decor-bulb ellipse, :root .decor-lights .decor-bulb.busy ellipse { animation: none; } }
 /* A small flat mark after Today's date: a snowflake, a pumpkin, a star, a tulip, a leaf, a pixel heart. */
 [data-season] .home-date::after { content: ""; display: inline-block; width: 13px; height: 13px; margin-left: 8px; vertical-align: -2px; background: var(--decor-mark-ink);
   -webkit-mask: var(--decor-mark) center / contain no-repeat; mask: var(--decor-mark) center / contain no-repeat; }
