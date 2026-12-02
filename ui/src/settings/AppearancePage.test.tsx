@@ -173,3 +173,10 @@ test("Appearance has sliders for how often visitors come and how many at once, o
   expect(posts).toEqual([]);
   localStorage.clear();
 });
+
+test("clicking anywhere on a look's card opens its sheet, not just Change", () => {
+  localStorage.clear();
+  show("appearance");
+  fireEvent.click(rowOf("Decorations").querySelector(".look-text b")!);
+  expect(screen.getByRole("dialog", { name: "Decorations" })).toBeTruthy();
+});
