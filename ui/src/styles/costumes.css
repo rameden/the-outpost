@@ -1,0 +1,3 @@
+/* ---------- Costumes: the crew dressed for a decoration (components/Costume.tsx) ---------- */
+/* Over a round avatar: the drawing's head (radius 10 round 0,0, in a 24 by 34 box from -12,-22) lines up with the avatar's circle. (Orbit draws its own inside the planet.) */
+.avatar > .costume { position: absolute; left: -10%; top: -60%; width: 120%; height: 170%; overflow: visible; pointer-events: none; }

@@ -338,7 +338,7 @@ const JOBS: Job[] = [
   },
 ];
 
-const DWARF: Look = { name: "dwarf", frames: [[...BODY, "..TT.TT..", ".FF...FF."], [...BODY, "...T.T...", "..FF.FF.."]], paint: DWARF_PAINT, glitter: GLITTER };
+export const DWARF: Look = { name: "dwarf", frames: [[...BODY, "..TT.TT..", ".FF...FF."], [...BODY, "...T.T...", "..FF.FF.."]], paint: DWARF_PAINT, glitter: GLITTER };
 // When something happens in the camp.
 const ON: Cast["on"] = {
   start: { jobs: ["rocket", "horn"], hello: ["And they're off!", "Toot toot, good luck!", "Off you go, back by midnight!"] },
