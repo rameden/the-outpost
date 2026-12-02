@@ -2,7 +2,7 @@
 // its state, opening, closing and switching tabs, going places, and your input on the page.
 // The stream of pictures is useBrowser's (ui/src/browser/useBrowser.ts), at browserStreamUrl.
 
-import type { BrowserInput, BrowserState } from "../../../src/shared/browser.ts";
+import type { BrowserInput, BrowserScreenshot, BrowserState } from "../../../src/shared/browser.ts";
 import { api } from "./api.service.ts";
 
 export const browserState = () => api<BrowserState>("/api/browser");
@@ -17,3 +17,5 @@ export const sendInput = (tab: string, input: BrowserInput) => api<{ ok: true }>
 // The drawing area's size in CSS pixels, so the tab's viewport matches it; scale is the screen's pixel ratio (at most 2).
 export const resizeTab = (tab: string, width: number, height: number, scale: number) =>
   api<{ ok: true }>("/api/browser/resize", { tab, width, height, scale });
+// A picture of the tab (the visible area, or with full the whole page), saved with the uploads.
+export const screenshot = (tab: string, full = false) => api<BrowserScreenshot>("/api/browser/screenshot", { tab, full });

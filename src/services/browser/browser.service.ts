@@ -11,9 +11,12 @@
 // (chrome.service.ts). It's for this machine only: every route to it is localOnly.
 //
 // Who is driving is kept in the state too. It's always you for now; the crew comes later.
+//
+// A picture of a tab (captureTab) is taken by Chrome itself, at the tab's own size and scale, and
+// screenshotTab saves one with the uploads, for the camera button to attach to a message.
 
 import type { ServerResponse } from "node:http";
-import type { BrowserConsoleLine, BrowserDriver, BrowserFrame, BrowserInput, BrowserState, BrowserTab } from "../../shared/browser.js";
+import type { BrowserConsoleLine, BrowserDriver, BrowserFrame, BrowserInput, BrowserScreenshot, BrowserState, BrowserTab } from "../../shared/browser.js";
 import { refuse } from "../../utils/http.js";
 import { findChrome, launchChrome, stopChrome, type Chrome } from "./chrome.service.js";
 import { toAddress } from "./address.service.js";
@@ -384,6 +387,70 @@ export async function resizeTab(id: unknown, width: unknown, height: unknown, sc
   await send("Emulation.setDeviceMetricsOverride", { width: v.width, height: v.height, deviceScaleFactor: v.scale, mobile: false });
   // The screencast is started again at the new size, which also sends a frame of it straight away.
   if (t.casting) { await stopCast(t); await startCast(t); }
+}
+
+// ---- screenshots ----
+
+// A whole page can be any length: a picture of one stops at Chrome's own limit on a side, and at
+// about 32 million pixels (some 128 MB once Chrome has drawn it), whichever comes first.
+const MAX_SIDE = 16_384;
+const MAX_PIXELS = 32_000_000;
+const INLINE_BYTES = 5 * 1024 * 1024; // the largest image the crew is shown inline (MAX_IMAGE_BYTES in attachments.service.ts)
+
+export type BrowserCapture = { data: string; type: "png" | "jpeg"; width: number; height: number; full: boolean; cut: boolean; url: string; title: string };
+
+// A picture of a tab, in memory: the visible area, or with full the whole page from the top. A PNG,
+// unless that comes out over the size the crew is shown inline, when it's taken again as a JPEG.
+// (The crew's own browser tools use this too; screenshotTab saves one for the message box.)
+export async function captureTab(id: unknown, { full = false }: { full?: boolean } = {}): Promise<BrowserCapture> {
+  const { t, send } = await sessionOf(id);
+  let clip: Record<string, number> | undefined;
+  let cut = false;
+  if (full) {
+    const m = await send("Page.getLayoutMetrics");
+    const size = m.cssContentSize ?? m.contentSize;
+    const scale = t.viewport.scale;
+    const width = Math.max(1, Math.min(Math.ceil(size.width), Math.floor(MAX_SIDE / scale)));
+    const tall = Math.max(1, Math.ceil(size.height));
+    const height = Math.min(tall, Math.floor(MAX_SIDE / scale), Math.floor(MAX_PIXELS / (width * scale * scale)));
+    cut = height < tall;
+    clip = { x: 0, y: 0, width, height, scale: 1 };
+  }
+  const take = async (format: "png" | "jpeg") => (await send("Page.captureScreenshot", {
+    format, ...(format === "jpeg" ? { quality: 85 } : {}), ...(clip ? { clip, captureBeyondViewport: true } : {}),
+  })).data as string;
+  let type: "png" | "jpeg" = "png";
+  let data = await take("png");
+  if ((data.length * 3) / 4 > INLINE_BYTES) { type = "jpeg"; data = await take("jpeg"); }
+  const size = (type === "png" ? pngSize(data) : jpegSize(data)) ?? { width: Math.round(t.viewport.width * t.viewport.scale), height: Math.round(t.viewport.height * t.viewport.scale) };
+  return { data, type, ...size, full, cut, url: t.url, title: t.title };
+}
+
+// A picture of a tab, saved with the uploads like a file you attach: named after the page's host
+// and the time, so it can go in the message box and ages out with the rest of the uploads.
+export async function screenshotTab(id: unknown, { full = false }: { full?: boolean } = {}): Promise<BrowserScreenshot> {
+  const shot = await captureTab(id, { full });
+  const name = `${shotName(shot.url, new Date())}${full ? " (full page)" : ""}.${shot.type === "png" ? "png" : "jpg"}`;
+  // (Loaded only now: the uploads come with the crew's tools, which this module shouldn't need to load.)
+  const { saveUpload } = await import("../run/attachments.service.js");
+  const saved = saveUpload({ name, data: shot.data });
+  return { ...saved, width: shot.width, height: shot.height, full: shot.full, cut: shot.cut };
+}
+
+// "localhost-5173 12-02-2026 14.05.33": the page's host (or "page", for one with none) and the
+// local time, month first. (No slashes or colons: it's a file's name.)
+export function shotName(url: string, at: Date): string {
+  let host = "";
+  try { const u = new URL(url); if (/^https?:$/.test(u.protocol)) host = u.host.replace(/:/g, "-"); } catch { /* not an address */ }
+  const two = (n: number) => String(n).padStart(2, "0");
+  return `${host || "page"} ${two(at.getMonth() + 1)}-${two(at.getDate())}-${at.getFullYear()} ${two(at.getHours())}.${two(at.getMinutes())}.${two(at.getSeconds())}`;
+}
+
+// A PNG's size in pixels, from its header.
+export function pngSize(base64: string): { width: number; height: number } | null {
+  const b = Buffer.from(base64.slice(0, 32), "base64");
+  if (b.length < 24 || b.readUInt32BE(0) !== 0x89504e47 || b.toString("latin1", 12, 16) !== "IHDR") return null;
+  return { width: b.readUInt32BE(16), height: b.readUInt32BE(20) };
 }
 
 // ---- console ----

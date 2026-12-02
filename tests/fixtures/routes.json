@@ -22,6 +22,7 @@
   {"method":"POST","path":"/api/browser/navigate","match":"exact","public":false,"keyInAddress":false,"thisMachineOnly":true},
   {"method":"POST","path":"/api/browser/open","match":"exact","public":false,"keyInAddress":false,"thisMachineOnly":true},
   {"method":"POST","path":"/api/browser/resize","match":"exact","public":false,"keyInAddress":false,"thisMachineOnly":true},
+  {"method":"POST","path":"/api/browser/screenshot","match":"exact","public":false,"keyInAddress":false,"thisMachineOnly":true},
   {"method":"GET","path":"/api/browser/stream","match":"exact","public":false,"keyInAddress":true,"thisMachineOnly":true},
   {"method":"POST","path":"/api/budget","match":"exact","public":false,"keyInAddress":false,"thisMachineOnly":false},
   {"method":"GET","path":"/api/checkpoint","match":"exact","public":false,"keyInAddress":false,"thisMachineOnly":false},

@@ -226,3 +226,49 @@ test("while the page has focus, Outpost's own shortcuts stay quiet", async () =>
   expect(matches("terminal", { ...ctrlTick, target: document.body })).toBe(true);
   expect(matches("terminal", { ...ctrlTick, target: view })).toBe(false);
 });
+
+const SHOT = { path: "camp/uploads/2026-12-02-abc123/localhost-5173 12-02-2026 14.05.33.png", name: "localhost-5173 12-02-2026 14.05.33.png", size: 1234, batch: "2026-12-02-abc123", image: true, width: 800, height: 600, full: false, cut: false };
+
+test("the camera takes the visible area and hands the saved picture to the message box", async () => {
+  state = { ...state, tabs: [tab("a")], front: "a" };
+  answers["/api/browser/screenshot"] = { status: 200, body: SHOT };
+  const onAttach = vi.fn();
+  render(<BrowserPanel onHide={() => {}} onAttach={onAttach} />);
+  fireEvent.click(await screen.findByRole("button", { name: "Screenshot" }));
+  await vi.waitFor(() => expect(onAttach).toHaveBeenCalledWith(SHOT));
+  expect(posts).toContainEqual({ path: "/api/browser/screenshot", body: { tab: "a", full: false } });
+  expect(await screen.findByText("Attached the visible area to your message.")).toBeTruthy();
+  expect(posts.some((p) => !p.path.startsWith("/api/browser/"))).toBe(false); // nothing is sent anywhere else
+});
+
+test("the whole page, from the camera's menu or with Shift; a page too long for one picture says so", async () => {
+  state = { ...state, tabs: [tab("a")], front: "a" };
+  answers["/api/browser/screenshot"] = { status: 200, body: { ...SHOT, full: true, cut: true } };
+  const onAttach = vi.fn();
+  render(<BrowserPanel onHide={() => {}} onAttach={onAttach} />);
+  fireEvent.click(await screen.findByRole("button", { name: "Screenshot options" }));
+  fireEvent.click(screen.getByRole("menuitem", { name: /Whole page/ }));
+  await vi.waitFor(() => expect(onAttach).toHaveBeenCalledTimes(1));
+  expect(posts.at(-1)).toEqual({ path: "/api/browser/screenshot", body: { tab: "a", full: true } });
+  expect(screen.queryByRole("menu")).toBeNull();
+  expect(await screen.findByText(/^Attached the whole page to your message \(the page is too long/)).toBeTruthy();
+  await vi.waitFor(() => expect(screen.getByRole("button", { name: "Screenshot" }).hasAttribute("disabled")).toBe(false));
+  fireEvent.click(screen.getByRole("button", { name: "Screenshot" }), { shiftKey: true });
+  await vi.waitFor(() => expect(onAttach).toHaveBeenCalledTimes(2));
+  expect(posts.at(-1)).toEqual({ path: "/api/browser/screenshot", body: { tab: "a", full: true } });
+});
+
+test("a screenshot the server can't take shows its error and attaches nothing; with no message box there's no camera", async () => {
+  state = { ...state, tabs: [tab("a")], front: "a" };
+  answers["/api/browser/screenshot"] = { status: 404, body: { error: "That tab has closed." } };
+  const onAttach = vi.fn();
+  const { unmount } = render(<BrowserPanel onHide={() => {}} onAttach={onAttach} />);
+  fireEvent.click(await screen.findByRole("button", { name: "Screenshot" }));
+  expect((await screen.findByRole("alert")).textContent).toBe("That tab has closed.");
+  expect(onAttach).not.toHaveBeenCalled();
+  expect(screen.queryByText(/^Attached/)).toBeNull();
+  unmount();
+  render(<BrowserPanel onHide={() => {}} />);
+  await screen.findByRole("tab", { name: /Page a/ });
+  expect(screen.queryByRole("button", { name: "Screenshot" })).toBeNull();
+});

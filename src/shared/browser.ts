@@ -42,4 +42,14 @@ export type BrowserInput =
 //   console  BrowserConsoleLine
 export type BrowserStreamEvent = "state" | "frame" | "console";
 
+// POST /api/browser/screenshot: a picture of a tab, the visible area or (full) the whole page.
+export type BrowserScreenshotRequest = { tab: string; full?: boolean };
+// The answer: the picture, saved with the uploads (camp/uploads/<batch>/), so its first five fields
+// are any upload's (what POST /api/upload answers) and it's attached the same way. width×height
+// are its pixels. cut: the page was longer than a picture is allowed to be, so it stops partway.
+export type BrowserScreenshot = {
+  path: string; name: string; size: number; batch: string; image: boolean;
+  width: number; height: number; full: boolean; cut: boolean;
+};
+
 export const BROWSER_MODIFIERS = { alt: 1, ctrl: 2, meta: 4, shift: 8 } as const;

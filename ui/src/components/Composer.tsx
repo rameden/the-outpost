@@ -6,7 +6,7 @@ import { MessageInput, type MessageInputHandle } from "./MessageInput.tsx";
 import { api, errorText, newKey, statusOf, storeGet, storeRemove, storeSet } from "../services/api.service.ts";
 import { COMMANDS, parseCommand, say, type Sent } from "../services/bus.service.ts";
 import type { FeedStore } from "../feed/store.ts";
-import type { CampState, Link, PendingAttachment, SendResult, TicketAttached, JiraRef } from "../types/camp.ts";
+import type { CampState, Link, PendingAttachment, SendResult, TicketAttached, JiraRef, Uploaded } from "../types/camp.ts";
 import { AttachmentChip } from "./AttachmentChip.tsx";
 import { AttachMenu, type MenuView } from "./AttachMenu.tsx";
 import { WorkIn } from "./WorkIn.tsx";
@@ -39,6 +39,7 @@ export type ComposerHandle = {
   setReply: (expId: string, task: string) => void; // "Reply" on a finished expedition
   insert: (text: string) => void;                // a note's text, added after what's already written
   attachFiles: (files: File[]) => void;          // a note, attached as a file
+  attachUploaded: (file: Uploaded) => void;      // a file the camp has already saved with the uploads (a browser screenshot)
   focus: () => void;
 };
 
@@ -581,6 +582,7 @@ export const Composer = memo(function Composer({ S, store, refresh, ref, context
     setReply: (id, task) => { setReply({ id, task }); focus(); },
     insert: insertText,
     attachFiles: (files) => { void addFiles(files); focus(); },
+    attachUploaded: (file) => { setError(""); add({ kind: "file", name: file.name, path: file.path, status: "ready", image: file.image }); focus(); },
     focus,
   }));
 

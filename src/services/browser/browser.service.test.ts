@@ -1,11 +1,12 @@
 // The in-app browser against a real headless Chrome, on a little page served by this test: tabs,
-// frames, the console, clicks and keys, history, and the screencast stopping when nobody watches.
+// frames, the console, clicks and keys, history, the screencast stopping when nobody watches, and
+// screenshots saved with the uploads.
 // Skipped where no Chrome is installed.
 import { after, test } from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
 import { EventEmitter } from "node:events";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { enterSandbox } from "../../../tests/helpers/sandbox.ts";
 
@@ -21,11 +22,16 @@ const PAGE = `<!doctype html><title>Start</title>
 <script>console.log('hello from', location.pathname)</script>`;
 const site = http.createServer((req, res) => {
   res.writeHead(200, { "content-type": "text/html" });
+  // A page /tall?h= that many CSS pixels long, red at the top.
+  if (req.url!.startsWith("/tall")) return res.end(`<!doctype html><title>Tall</title><body style="margin:0"><div style="height:${new URL(req.url!, "http://x").searchParams.get("h")}px;background:linear-gradient(red,blue)"></div>`);
   res.end(req.url!.startsWith("/found") ? `<title>Found ${new URL(req.url!, "http://x").searchParams.get("q")}</title>` : PAGE);
 });
 await new Promise<void>((ok) => site.listen(0, "127.0.0.1", ok));
 const at = `127.0.0.1:${(site.address() as { port: number }).port}`;
-after(() => { b.endBrowser(); site.close(); site.closeAllConnections(); });
+after(async () => {
+  b.endBrowser(); site.close(); site.closeAllConnections();
+  (await import("../run/terminal.service.ts")).rl.close(); // (saving a screenshot loads the uploads, and with them the terminal's prompt)
+});
 
 // A stand-in for a page's stream: what it was sent, by event.
 class Stream extends EventEmitter {
@@ -130,4 +136,46 @@ test("a real Chrome: open a tab, watch it, click, type, go back, close", { skip:
   b.stopBrowser();
   assert.equal(b.browserState().running, false);
   assert.deepEqual(b.browserState().tabs, []);
+});
+
+test("a screenshot: the visible area or the whole page, saved with the uploads; a page too long for one is cut", { skip: NO_CHROME, timeout: 60_000 }, async () => {
+  const tab = await b.openTab(`${at}/tall?h=3000`);
+  await b.resizeTab(tab.id, 800, 600, 1);
+  await until("the tall page", () => b.browserState().tabs.find((t) => t.id === tab.id)?.title === "Tall");
+
+  const shot = await b.screenshotTab(tab.id);
+  assert.match(shot.name, /^127\.0\.0\.1-\d+ \d\d-\d\d-\d{4} \d\d\.\d\d\.\d\d\.png$/, "named after the host and the time");
+  assert.match(shot.path, /^camp\/uploads\/[\w-]+\/.+\.png$/);
+  assert.deepEqual([shot.width, shot.height, shot.full, shot.cut, shot.image], [800, 600, false, false, true]);
+  const png = readFileSync(join(camp, shot.path));
+  assert.equal(png.length, shot.size);
+  assert.deepEqual(b.pngSize(png.toString("base64")), { width: 800, height: 600 }, "a PNG of the viewport");
+
+  const whole = await b.screenshotTab(tab.id, { full: true });
+  assert.match(whole.name, /\(full page\)\.png$/);
+  assert.deepEqual([whole.width, whole.height, whole.full, whole.cut], [800, 3000, true, false]);
+  assert.notEqual(whole.batch, shot.batch, "each in a batch of its own");
+
+  // At scale 2 a picture stops at 16384 device pixels: 8192 CSS pixels of a page 20000 long.
+  await b.navigateTab(tab.id, `${at}/tall?h=20000`);
+  await b.resizeTab(tab.id, 800, 600, 2);
+  await until("the longer page", () => b.browserState().tabs.find((t) => t.id === tab.id)?.url.endsWith("h=20000") && !b.browserState().tabs.find((t) => t.id === tab.id)?.loading);
+  const cut = await b.captureTab(tab.id, { full: true });
+  assert.equal(cut.cut, true);
+  assert.equal(cut.width, 1600);
+  assert.equal(cut.height, 16384);
+
+  await assert.rejects(b.screenshotTab("gone"), /That tab has closed/);
+  b.stopBrowser();
+});
+
+test("a screenshot's name, and a PNG's size from its header", () => {
+  const at = new Date(2026, 11, 2, 9, 5, 7);
+  assert.equal(b.shotName("http://localhost:5173/x", at), "localhost-5173 12-02-2026 09.05.07");
+  assert.equal(b.shotName("https://example.com/", at), "example.com 12-02-2026 09.05.07");
+  assert.equal(b.shotName("about:blank", at), "page 12-02-2026 09.05.07");
+  const header = Buffer.alloc(24);
+  header.writeUInt32BE(0x89504e47, 0); header.write("IHDR", 12, "latin1"); header.writeUInt32BE(1600, 16); header.writeUInt32BE(1200, 20);
+  assert.deepEqual(b.pngSize(header.toString("base64")), { width: 1600, height: 1200 });
+  assert.equal(b.pngSize(Buffer.from("not a png at all, not at all!!").toString("base64")), null);
 });
