@@ -31,6 +31,17 @@ export type BrowserDevServer = { port: number; url: string; command: string; fro
 
 export type BrowserCrew = { id: string; name: string; emoji?: string };
 
+// A page you bookmarked: the outpost's, kept on the server (camp/browser/bookmarks.json), so every
+// window sees the same ones. A flat list in the order you put them in. added: an ISO time.
+export type BrowserBookmark = { id: string; url: string; title: string; added: string };
+// The bookmark routes (each answers { bookmarks: BrowserBookmark[] }, the whole list as it now is):
+//   GET  /api/browser/bookmarks
+//   POST /api/browser/bookmarks/add     { url, title? }  an address already kept isn't added again
+//   POST /api/browser/bookmarks/rename  { id, title }    an empty title names it by its address
+//   POST /api/browser/bookmarks/remove  { id }
+//   POST /api/browser/bookmarks/move    { id, to }       to: its new place, counted from 0
+export type BrowserBookmarks = { bookmarks: BrowserBookmark[] };
+
 // Who is acting on the page: you, or a crew member on their own tab (tab), from their first
 // browser tool call until 30 seconds after their last, or until their run ends.
 export type BrowserDriver = { kind: "you" } | ({ kind: "crew"; tab: string } & BrowserCrew);
@@ -45,6 +56,7 @@ export type BrowserState = {
   // You took the page over from this crew member (Take over): their browser tools are told to wait
   // until you give it back, or their run ends.
   held?: BrowserCrew & { tab: string };
+  bookmarks: BrowserBookmark[]; // sent with every state, so a change in one window shows in the others
 };
 
 // One picture of a tab: a base64 JPEG, width×height device pixels, for a viewport of
@@ -65,7 +77,7 @@ export type BrowserInput =
 export type BrowserDriverRequest = { take: boolean; tab?: string };
 
 // Named events on GET /api/browser/stream, each with JSON data:
-//   state    BrowserState         first on connect, then whenever tabs, the front tab or the driver change
+//   state    BrowserState         first on connect, then whenever tabs, the front tab, the driver or the bookmarks change
 //   frame    BrowserFrame         the newest picture of the watched tab (the latest one is sent on connect)
 //   console  BrowserConsoleLine
 export type BrowserStreamEvent = "state" | "frame" | "console";
