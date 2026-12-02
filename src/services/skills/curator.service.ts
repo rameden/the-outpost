@@ -36,7 +36,8 @@ const ownersIn = (dir: string) => (existsSync(dir) ? readdirSync(dir).filter((o)
 export type SkillState = "active" | "stale" | "archived";
 // reads: times its SKILL.md was opened. always: times it was inlined as always-on. last: the last
 // of either. since: when it was first seen (or approved). restored: when you brought it back.
-export type SkillRecord = { reads: number; always: number; last?: string; since: string; restored?: string; pinned?: boolean; state: SkillState; archived?: string };
+// suggested: runs it was named to as fitting their task; followed: of those, the ones that opened it.
+export type SkillRecord = { reads: number; always: number; suggested?: number; followed?: number; last?: string; since: string; restored?: string; pinned?: boolean; state: SkillState; archived?: string };
 export type CuratorPass = { at: string; checked: number; stale: string[]; archived: string[]; reactivated: string[]; backup: string | null };
 type UsageFile = { skills: Record<string, SkillRecord>; lastPass?: string; last?: CuratorPass };
 
@@ -99,6 +100,21 @@ export function noteSkillsInlined(keys: string[], now = Date.now()) {
     save(f);
   } catch { /* as above */ }
 }
+// What one run had of its skills (agent.service.ts): each suggested one counts as suggested, and as
+// followed if the run opened it. Opening and inlining are counted as they happen, not here.
+export function noteSkillRun(run: { suggested: string[]; read: string[] }, now = Date.now()) {
+  if (!run.suggested.length) return;
+  try {
+    const f = load();
+    for (const key of run.suggested) {
+      const r = f.skills[key] ?? fresh(now);
+      r.suggested = (r.suggested ?? 0) + 1;
+      if (run.read.includes(key)) r.followed = (r.followed ?? 0) + 1;
+      f.skills[key] = r;
+    }
+    save(f);
+  } catch { /* as above */ }
+}
 // A skill just went live (approved): its clock starts now. What it was used before, as an earlier version, is kept.
 export function noteSkillCreated(key: string, now = Date.now()) {
   try {
@@ -123,7 +139,7 @@ export function standing(r: SkillRecord, now: number, o: { staleDays: number; ar
 }
 const isAlways = (key: string) => Object.values(alwaysSkills()).some((list) => list.includes(key)); // someone follows it in every prompt
 
-export type SkillStanding = { uses: number; reads: number; always: number; last: string | null; state: SkillState; pinned: boolean; createdBy: string };
+export type SkillStanding = { uses: number; reads: number; always: number; suggested: number; followed: number; last: string | null; state: SkillState; pinned: boolean; createdBy: string };
 // What the skills pages show beside each live skill: one read of the usage file for the lot.
 // A skill that isn't the crew's own is always active, and so is a pinned or always-on one.
 export function standings(now = Date.now()): (owner: string, name: string) => SkillStanding {
@@ -136,7 +152,7 @@ export function standings(now = Date.now()): (owner: string, name: string) => Sk
     const by = createdBy(livePath(key));
     const exempt = !by || r?.pinned === true || followed.has(key);
     const where = r && !exempt ? standing(r, now, cfg) : "active";
-    return { uses: (r?.reads ?? 0) + (r?.always ?? 0), reads: r?.reads ?? 0, always: r?.always ?? 0, last: r?.last ?? null,
+    return { uses: (r?.reads ?? 0) + (r?.always ?? 0), reads: r?.reads ?? 0, always: r?.always ?? 0, suggested: r?.suggested ?? 0, followed: r?.followed ?? 0, last: r?.last ?? null,
       state: where === "active" ? "active" : "stale", pinned: r?.pinned === true, createdBy: by };
   };
 }

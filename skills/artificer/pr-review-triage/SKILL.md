@@ -1,6 +1,7 @@
 ---
 name: pr-review-triage
-description: Use when asked to pull a branch and collect, triage, or address review comments on an open GitHub PR.
+description: "Use whenever review comments or threads on an open GitHub pull request are involved: pulling them, triaging them, fixing what they ask, replying, or resolving threads."
+triggers: review comment, review thread, review feedback, resolve thread, address review
 ---
 
 # PR review triage

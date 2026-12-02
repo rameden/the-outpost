@@ -1,6 +1,7 @@
 ---
 name: eng-synthesis
 description: "Senior-engineer synthesis of large, messy inputs into decisions and plans. Takes big chunks of material (specs, PRDs, RFCs, meeting transcripts, Slack or email dumps, call-analysis exports, tool inventories, incident notes, spreadsheets) and extracts the key points, findings, decisions, risks and open questions with traceable sources, then turns them into PRDs, architecture decision records, phased roadmaps with dependency matrices, team and ownership plans, or briefings. Use this skill whenever the user pastes or uploads long documents and asks to summarize, distill, \"pull out the key points\", find decisions, compare docs, write or review a PRD/RFC/ADR/tech spec, make an architectural call, sequence a roadmap, plan a build, staff a team, or \"help me understand / organize / plan\" anything at the scale of a SaaS product or platform — even if they never say \"PRD\" or \"ADR\"."
+triggers: meeting transcript, prd, rfc, architecture decision, synthesise, synthesize
 metadata:
   guild-title: "Engineering synthesis"
   guild-version: "1"

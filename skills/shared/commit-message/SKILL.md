@@ -1,6 +1,7 @@
 ---
 name: commit-message
-description: Use when the user asks to write, suggest, or create a git commit message for their changes.
+description: "Use whenever you make, write or suggest a git commit: \"commit and push\", a signed commit, amending one, or a message for the user to paste. Sets how the message is shaped."
+triggers: commit, amend
 ---
 
 # Writing commit messages

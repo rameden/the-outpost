@@ -1,6 +1,7 @@
 ---
 name: ts-react-next
 description: "Master rules for writing, fixing, reviewing and verifying TypeScript in React and Next.js, built to defer to each repo's own AI guidance (AGENTS.md, CLAUDE.md, .claude/ and .agents/ and .github/ skills, ADRs) and to Meltwater's mi-web-app conventions (Fjord, MUI sx, React Query, Apollo, Zustand, i18n). Use whenever the task touches .ts/.tsx files in a React or Next.js project — building components or pages, typing props or API calls, Server Components, Server Actions, caching, forms, state, effects, hydration or type errors, performance, accessibility, PR review, or \"make sure it works\" — even if the user just says \"fix this\" or \"add a feature\" in a frontend repo."
+triggers: tsx, react component, next.js
 metadata:
   guild-title: "TypeScript · React · Next.js — master rules"
   guild-version: "1"

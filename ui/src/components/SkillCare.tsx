@@ -24,6 +24,11 @@ export function ago(iso: string | null | undefined, now = Date.now()): string {
 export const usedLine = (s: { uses: number; last: string | null }) =>
   s.uses ? `Used ${s.uses} ${plural(s.uses, "time")}, last ${ago(s.last)}` : "Not used yet";
 
+// "Suggested for 8 runs, opened in 3." How often a run whose task it fitted was pointed to it, and
+// how often that run then opened it: a low share means its description doesn't say what it's for.
+export const hitLine = (s: { suggested?: number; followed?: number }) =>
+  s.suggested ? `Suggested for ${s.suggested} ${plural(s.suggested, "run")}, opened in ${s.followed ?? 0}` : "";
+
 const post = (path: string, body: object, refresh: () => void) => api(path, body).then(refresh, (e) => complain(errorText(e)));
 
 // On an installed skill's card: its use, and (for one the crew wrote) its state and a pin.
@@ -32,6 +37,7 @@ export function SkillStanding({ skill, refresh }: { skill: Skill; refresh: () =>
   return (
     <div className="meta skill-standing">
       <span>{usedLine(skill)}</span>
+      {!!skill.suggested && <span title="Runs whose task this skill fitted were pointed to it. A low share opened means its description doesn't say plainly what it's for.">{hitLine(skill)}</span>}
       {byCrew && <span>Written by {skill.createdBy}</span>}
       {byCrew && skill.state === "stale" && <span className="pill bad" title="Nobody has used it in a while. If that goes on, it moves to the archive (nothing is deleted).">Stale</span>}
       {byCrew && skill.pinned && <span className="pill live" title="Pinned: it's never marked stale or archived.">Pinned</span>}
@@ -106,7 +112,7 @@ export function LearningSettings({ S, refresh }: { S: CampState; refresh: () => 
       <div className="mem-care learn-care">
         <label className="switch"><input type="checkbox" checked={l.review} onChange={(ev) => set({ review: ev.target.checked })} /> Review long runs for what's worth keeping</label>
         <span className="field-hint">
-          Every <Count label="Tool calls between reviews" value={l.every} min={2} max={200} disabled={!l.review} onSave={(every) => set({ every })} /> tool calls, a copy of the run is asked whether anything in it is worth remembering or turning into a skill.
+          When a run of at least <Count label="Fewest tool calls for a review" value={l.every} min={2} max={200} disabled={!l.review} onSave={(every) => set({ every })} /> tool calls finishes well, a copy of it is asked whether anything in it is worth remembering or turning into a skill. Work that keeps coming back with no skill for it is pointed out to that review.
           It can only propose: memory lines wait on the Memory page and skills in the Inbox. The copy reads the run's own prompt from the cache, so a review costs a small part of a turn; what they add up to is in Usage.
         </span>
         <label className="switch"><input type="checkbox" checked={l.curator} onChange={(ev) => set({ curator: ev.target.checked })} /> Set aside skills the {w("crew")} wrote and nobody uses</label>

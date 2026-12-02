@@ -756,7 +756,8 @@ export async function runExpedition(
       const result = await runAgent(buildQuartermaster(exp, cost, forRun), task, {
         source: opts.source ?? (opts.job ? "job" : "user"),
         extraSystem:
-          `## Skill catalog (every live skill in the ${w("camp")}, by owner)\n${skillCatalog()}` +
+          `## Skill catalog (every live skill in the ${w("camp")}, by owner)\nWho has which skill decides who gets the work, and every brief names the skills that fit it ` +
+          `(see Dispatch). A skill under shared/ is everyone's. It's also what to check before proposing a skill, so you don't propose one twice.\n${skillCatalog()}` +
           (reviewOn ? `\n\n${say(REVIEW_RULE)}` : "") +
           (setup ? `\n\n${setup}\nMention a failed setup in your briefs: the ${w("crew")}'s checks and tests may fail because of it.` : "") +
           (opts.extraSystem ? `\n\n${opts.extraSystem}` : "") +

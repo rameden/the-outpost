@@ -27,8 +27,9 @@ import { RunStore, resumeMessages, transcriptText, SENT_BACK_NOTE } from "../../
 import { compact, tokensOf } from "./compaction.service.js";
 import { spillOutput } from "../../stores/spill.store.js";
 import { filesWrittenBy } from "./checkpoints.service.js";
-import { noteSkillsInlined } from "../skills/curator.service.js";
-import { Reviewer, digest, emptyOutcome, logReview, proposeFromText, reviewEvery, reviewNotice, reviewPrompt, reviewTools, runReview, type ReviewScope } from "../memory/learning.service.js";
+import { noteSkillRun, noteSkillsInlined, skillKeyOf } from "../skills/curator.service.js";
+import { Reviewer, digest, emptyOutcome, logReview, proposeFromText, repeatsOf, reviewEvery, reviewNotice, reviewPrompt, reviewTools, runReview, type ReviewScope } from "../memory/learning.service.js";
+import { allQuests } from "../../stores/questlog.store.js";
 import { costOf, usd } from "./costs.service.js";
 import { connectorsFor, mcpToolsFor } from "../integrations/mcp.service.js";
 import { linksBlock, projectInstructions } from "../projects/links.service.js";
@@ -41,7 +42,7 @@ import { appCommit } from "../outposts/version.service.js";
 import { logError } from "../../stores/errlog.store.js";
 import { isPassingFailure, pause, retryWaits } from "./retry.service.js";
 import { afterFallback, FALLBACK_BETA, fallsBack } from "./fallback.service.js";
-import { alwaysBlock, alwaysOn, skillIndex, skillNames } from "./skillindex.service.js";
+import { allSkillDirs, alwaysBlock, alwaysOn, fitsBlock, skillIndex, skillNames } from "./skillindex.service.js";
 import { announcingFiles, resultText } from "./filecards.service.js";
 export type { Effort } from "../outposts/settings.service.js";
 
@@ -186,7 +187,23 @@ export type AgentResult = {
   route?: { choice: string; steps: RouteStep[]; use: RouteUse[] };
   // What it ran on, for its records: its own id, the build of the app, hashes of its prompt, tools and skills, and where its trace is.
   stamp?: RunStamp;
+  // The skills it had: always on, put in whole because the task matched, suggested by name, and
+  // the ones it opened (skillindex.service.ts). For the quest log and the skills' hit rate.
+  skills?: RunSkills;
 };
+export type RunSkills = { always: string[]; inlined: string[]; suggested: string[]; read: string[] };
+
+// Which skills a run opens: a read of a SKILL.md, by whatever tool reads files.
+function noticingSkills(t: Tool, read: Set<string>): Tool {
+  const run = t.run;
+  if (!run || !("name" in t.def) || !["read_file", "view_file", "Read"].includes(t.def.name)) return t;
+  return { ...t, run: async (input: any) => {
+    const out = await run(input);
+    const key = typeof input?.path === "string" ? skillKeyOf(input.path) : typeof input?.file_path === "string" ? skillKeyOf(input.file_path) : null;
+    if (key) read.add(key);
+    return out;
+  } };
+}
 
 let runCount = 0;
 
@@ -257,12 +274,22 @@ export async function runAgent(
     : parts([
         identityBlock(spec.id),
         `## How you work\n${spec.persona}`,
-        `## Your skills\nWhen a task matches one, read its SKILL.md first and follow it.\n${skillIndex(spec.skillDirs, always.map((s) => s.dir))}` + alwaysBlock(spec.id, spec.skillDirs),
+        `## Your skills\nBefore you start, go down this list. If a skill fits the task or any part of it (a commit, a review, a write-up along the way), ` +
+          "open its SKILL.md and follow it: it's how this user wants that work done, and working from habit instead is the usual reason work comes back.\n" +
+          `${skillIndex(spec.skillDirs, always.map((s) => s.dir))}` + alwaysBlock(spec.id, spec.skillDirs),
       ]);
   const taskText = requestText(task);
+  // The skills this task looks like (skillindex.service.ts): strong matches in full, the rest named.
+  // What was suggested and what the run then opened is counted when it ends (curator.service.ts).
+  const fits = opts.plain ? { text: "", inlined: [], suggested: [] } : (spec.id === "quartermaster"
+    ? fitsBlock(allSkillDirs(), taskText, [], true) // it picks who does the work, so every crew member's skills, named for its briefs
+    : fitsBlock(spec.skillDirs, taskText, always.map((s) => s.dir)));
+  noteSkillsInlined(fits.inlined);
+  const skillsRead = new Set<string>();
   logAboutRelevant(taskText, currentExpeditionId()); // which lines of the note about you bore on this request
   // Models block last: an Auto route switch only invalidates that trailing piece, not the whole moving block.
   const movingRest = parts([
+    fits.text,
     !opts.plain && continuityBlock(spec.id, taskText),
     outpostBlock(),
     aboutBlock(taskText),
@@ -299,6 +326,7 @@ export async function runAgent(
   };
   const tools = [...spec.tools.filter((t) => !(webOff && isWeb(t))), ...(inProject && !opts.plain && !opts.leaf ? [projectRemember] : []), ...(opts.plain ? [] : await mcpToolsFor(spec.id))]
     .map((t) => announcingFiles(t, spec.id, me))
+    .map((t) => noticingSkills(t, skillsRead))
     .map((t) => (journal ? journaled(t, journal, notice) : t));
   const defsFor = (m: string) => toolsFor(m, tools.map((t) => t.def));
   let defs = defsFor(model);
@@ -336,6 +364,7 @@ export async function runAgent(
   let turn = 0;
   let spentHere = 0;      // what this run's replies cost, attempt by attempt
   let fellBack = false;   // another model carried on for at least one reply
+  let reviewAtEnd = () => {}; // the learning review, once a run has finished well (set below, with the reviewers)
   const finish = (status: AgentResult["status"], note = ""): AgentResult => {
     // (After a fallback the tokens were used at two models' rates: the cost worked out reply by reply is the right one.)
     const result: AgentResult = { text: lastText + note, status, turns: turn, usage, model, effort, ...(fellBack || router ? { costUsd: spentHere } : {}),
@@ -348,6 +377,12 @@ export async function runAgent(
     const stamp: RunStamp = { run: runId, ...(me.questId ? { quest: me.questId } : {}), ...(commit ? { commit } : {}), ...(sent.prompt ? { prompt: sent.prompt } : {}),
       ...(sent.tools ? { tools: sent.tools } : {}), ...(skillsHash ? { skills: skillsHash } : {}), ...(trace.path ? { trace: trace.path } : {}) };
     result.stamp = stamp;
+    if (!opts.plain) {
+      const skills = { always: always.map((a) => a.key), inlined: fits.inlined, suggested: fits.suggested, read: [...skillsRead] };
+      if (Object.values(skills).some((l) => l.length)) result.skills = skills;
+      if (spec.id !== "quartermaster") noteSkillRun(skills); // (the Quartermaster names skills in briefs: not opening one isn't a miss)
+    }
+    if (status === "done") reviewAtEnd();
     if (!opts.plain) result.session = recordSession(spec.id, { source: opts.source ?? "user", task: asked, result: result.text, status, messages,
       meta: { ...stamp, model, ...(currentExpeditionId() ? { expedition: currentExpeditionId() } : {}), ...(thread ? { thread } : {}) } });
     return result;
@@ -546,7 +581,11 @@ export async function runAgent(
   // Every so many tool calls a copy of this run is asked what's worth keeping. It only proposes
   // (memory and skills, into the queues you approve from), and the run never waits for it.
   const every = opts.plain ? null : reviewEvery();
+  // Briefs like this one that keep coming back with no skill for them: the review is asked to write one.
+  let repeats: string[] | null = null;
+  const repeatsHere = () => (repeats ??= fits.inlined.length || fits.suggested.length ? [] : repeatsOf(spec.name, taskText, allQuests()));
   const scope = (): ReviewScope => ({ agent: spec.id, name: spec.name, toolNames: tools.flatMap((t) => ("name" in t.def ? [t.def.name] : [])),
+    ...(repeatsHere().length ? { repeats: repeatsHere() } : {}),
     ...(inProject && project ? { project: project.id } : {}), ...(currentExpeditionId() ? { run: currentExpeditionId()! } : {}) });
   const spend = (usd: number) => { if (ledger) ledger.spent += usd; };
   const reviewer = !every ? null : new Reviewer(every, async (snapshot, already) => {
@@ -583,6 +622,11 @@ export async function runAgent(
     reviewNotice(sc, out);
     return { proposed: [...out.memory, ...out.skills.map((k) => `skill ${k}`)] };
   });
+
+  reviewAtEnd = () => {
+    reviewer?.finish(() => structuredClone(router ? forRoute(messages, model) : messages));
+    codeReviewer?.finish(() => structuredClone(messages));
+  };
 
   const work = async (): Promise<AgentResult> => {
     if (router) {
@@ -624,7 +668,7 @@ export async function runAgent(
         budgetLeftUsd: ledger?.budget != null ? ledger.budget - ledger.spent : undefined,
         onDelta: (delta) => emit({ type: "text_delta", ...me, delta }),
         onText: (text) => emit({ type: "text", ...me, text }),
-        onTool: (tool, input) => { emit({ type: "tool", ...me, tool, input: preview(input, tool) }); ccSteps.push(`${tool} ${preview(input, tool)}`); codeReviewer?.note(1, () => structuredClone(messages)); },
+        onTool: (tool, input) => { emit({ type: "tool", ...me, tool, input: preview(input, tool) }); ccSteps.push(`${tool} ${preview(input, tool)}`); codeReviewer?.note(1); },
         onNotice: (text) => emit({ type: "notice", ...me, text }),
       }).catch((err: ClaudeCodeFailure) => {
         if (err.partial) { Object.assign(usage, err.partial.usage); turn = err.partial.turns; lastText = err.partial.text; failedCost = err.partial.costUsd; }
@@ -827,7 +871,7 @@ export async function runAgent(
       const notes = [takeSteer(), maxTurns >= 6 && carried >= extensions ? wrapUpNote(allowed - turn) : null].filter((n): n is string => !!n);
       const toolMsg: Anthropic.MessageParam = { role: "user", content: [...results, ...notes.map((text) => ({ type: "text" as const, text }))] };
       add(toolMsg);
-      reviewer?.note(uses.length, () => structuredClone(router ? forRoute(messages, model) : messages));
+      reviewer?.note(uses.length);
       // What the tools turned up: a failure reproduced after distinct fixes, or a bigger task than it looked.
       const calls = uses.map((b, i) => ({ name: b.name, input: b.input, output: resultText(results[i]?.content), failed: !!results[i]?.is_error }));
       if (router) router.observe(calls, reqTokens());

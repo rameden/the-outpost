@@ -1,7 +1,7 @@
 // The background review: while a run goes, a copy of it is asked what's worth keeping.
 //
-// Off unless you turn it on (Settings → Skills → Learning). With it on, every N tool calls of a
-// run (10 unless you change it) the run is forked:
+// Off unless you turn it on (Settings → Skills → Learning). With it on, a run that finishes well
+// after at least N tool calls (10 unless you change it) is forked once, at its end:
 // - The fork sends the run's own request again: the same system prompt, the same tools, the same
 //   model, and a snapshot of the conversation, with one more piece of text at the end (the review
 //   prompt). Everything up to that text is byte for byte what the run itself sent, so it's read
@@ -26,6 +26,8 @@ import type { Tool } from "../../tools/tools.tool.js";
 import { oneLine } from "../../utils/text.js";
 import { errorLine } from "../../utils/errors.js";
 import { zeroUsage } from "../../utils/usage.js";
+import { wordsOf } from "./memfit.service.js";
+import type { QuestEntry } from "../../stores/questlog.store.js";
 
 export const REVIEW_LOG = posix.join("camp", "review-log.jsonl");
 export const MAX_REVIEW_TURNS = 4;     // model replies in one review, tool round trips included
@@ -41,11 +43,11 @@ const zero = (): Usage => zeroUsage();
 
 // ---------- When ----------
 // Pure: is a review due? calls: the run's tool calls so far. reviewedAt: the count when the last
-// review set out. every: the interval (null or 0: reviews are off).
+// review set out (0: none has). every: the fewest calls worth one (null or 0: reviews are off).
 export function reviewDue(calls: number, reviewedAt: number, every: number | null): boolean {
   return !!every && every > 0 && calls - reviewedAt >= every;
 }
-// The interval for a run starting now, or null when reviews are off.
+// The fewest tool calls a run needs to be reviewed, for a run starting now, or null when reviews are off.
 export const reviewEvery = (): number | null => { const l = learning(); return l.review ? l.every : null; };
 
 // ---------- What it's asked ----------
@@ -55,7 +57,27 @@ export type ReviewScope = {
   toolNames: string[];           // the tools in the run's own list
   project?: string;              // the project the run is filed under, when it's a real one
   run?: string;                  // the expedition, so a suggestion can say where it came from
+  repeats?: string[];            // earlier briefs much like this one, when no skill covers them (repeatsOf)
 };
+
+// ---------- Work that keeps coming back ----------
+// Pure: the earlier briefs (from the quest log) to this crew member that look like this one, in the
+// last `days`. Words most of their briefs share (the repo, the branch, "Goal:") are left out of the
+// comparison, so what's left is the kind of work. Two or more is a pattern worth a skill; fewer, none.
+export function repeatsOf(name: string, task: string, quests: readonly Pick<QuestEntry, "time" | "character" | "task">[], now = Date.now(), days = 14): string[] {
+  const since = now - days * 86_400_000;
+  const earlier = quests.filter((q) => q.character === name && Date.parse(q.time) >= since && q.task.trim() !== task.trim().slice(0, q.task.length));
+  if (earlier.length < 2) return [];
+  const sets = earlier.map((q) => wordsOf(q.task));
+  const count = new Map<string, number>();
+  for (const set of sets) for (const w of set) count.set(w, (count.get(w) ?? 0) + 1);
+  const common = (w: string) => sets.length >= 5 && (count.get(w) ?? 0) / sets.length > 0.4;
+  const keep = (set: Set<string>) => new Set([...set].filter((w) => !common(w)));
+  const mine = keep(wordsOf(task.slice(0, 400))); // as much of it as the log keeps of the others, give or take
+  const alike = (other: Set<string>) => { let both = 0; for (const w of other) if (mine.has(w)) both++; return both / (mine.size + other.size - both || 1); };
+  const like = earlier.map((q, i) => ({ q, score: alike(keep(sets[i])) })).filter((x) => x.score >= 0.3).sort((a, b) => b.score - a.score);
+  return like.length >= 2 ? like.slice(0, 4).map((x) => x.q.task) : [];
+}
 
 const ROUTING =
   "Where a fact goes. There are separate places, and each fact goes to exactly ONE of them, never two: " +
@@ -96,7 +118,7 @@ export function reviewPrompt(scope: ReviewScope, already: string[] = []): string
   if (has("propose_skill")) ways.push("propose_skill");
   if (has("read_file")) ways.push("read_file, for files under skills/ only");
   const block =
-    "<skill_proposal>\nowner: " + ["shared", ...CREW_IDS].join(" | ") + "\nname: kebab-case-name\ndescription: one line saying when to use it\nreason: one or two sentences for the user\n---\nThe SKILL.md body in Markdown.\n</skill_proposal>";
+    "<skill_proposal>\nowner: " + ["shared", ...CREW_IDS].join(" | ") + "\nname: kebab-case-name\ndescription: one line saying when to use it\ntriggers: two to six short phrases a brief for this work would hold, comma-separated\nreason: one or two sentences for the user\n---\nThe SKILL.md body in Markdown.\n</skill_proposal>";
   return [
     "[Learning review. This is a side copy of the conversation above, made by Outpost, not a message from the user. " +
       "The work itself carries on elsewhere: do NOT continue it, answer the user, or touch any file.]",
@@ -109,7 +131,11 @@ export function reviewPrompt(scope: ReviewScope, already: string[] = []): string
     `## Skills\n${SKILL_SHAPE}\nPropose one when a technique, fix or way of working came out of this that wasn't obvious and would be needed again, or when the user corrected how a kind of task is done ` +
       "(a correction to how a task is done belongs in the skill for that task, not in memory, and never in both).",
     `## ${NEVER}`,
-    already.length ? `## Already put forward from this run (don't repeat them)\n${already.map((a) => `- ${a}`).join("\n")}` : "",
+    scope.repeats?.length ? `## This kind of work keeps coming back\n${scope.name} has been sent ${scope.repeats.length} briefs like this one in the last two weeks, and no skill covers them:\n` +
+      scope.repeats.map((r) => `- ${r}`).join("\n") +
+      "\nIf this run shows how this kind of work is done here (the steps, the commands, what the user corrected), a skill for it is the most useful thing this review can put forward. " +
+      "Give it triggers: short phrases briefs like these hold, so the next one is handed the skill." : "",
+        already.length ? `## Already put forward from this run (don't repeat them)\n${already.map((a) => `- ${a}`).join("\n")}` : "",
   ].filter(Boolean).join("\n\n");
 }
 
@@ -153,7 +179,7 @@ async function proposeSkillDraft(input: any, scope: ReviewScope, out: ReviewOutc
   if (existsSync(posix.join("skills", owner, name, "SKILL.md")) && !out.read.has(key))
     return `Refused: ${key} already exists. Read skills/${key}/SKILL.md first (read_file), then propose the improved version once.`;
   const { draftSkill } = await import("../skills/forge.service.js");
-  const done = draftSkill({ owner, name, description: String(input?.description ?? ""), instructions: String(input?.instructions ?? ""),
+  const done = draftSkill({ owner, name, description: String(input?.description ?? ""), triggers: input?.triggers, instructions: String(input?.instructions ?? ""),
     reason: oneLine(input?.reason) || "Came out of a learning review.", by: `${scope.agent} (learning review)` });
   if (!done.ok) return done.error;
   out.skills.push(key);
@@ -186,14 +212,14 @@ export async function reviewTool(name: string, input: any, scope: ReviewScope, o
 }
 
 // A skill written out in the reply itself, for a crew member who has no propose_skill tool.
-export function skillBlocks(text: string): { owner: string; name: string; description: string; reason: string; instructions: string }[] {
+export function skillBlocks(text: string): { owner: string; name: string; description: string; triggers?: string; reason: string; instructions: string }[] {
   const out = [];
   for (const m of text.matchAll(/<skill_proposal>\s*([\s\S]*?)\s*<\/skill_proposal>/g)) {
     const cut = m[1].search(/^---\s*$/m);
     if (cut < 0) continue;
     const head = m[1].slice(0, cut), body = m[1].slice(cut).replace(/^---\s*\n?/, "").trim();
     const field = (key: string) => head.match(new RegExp(`^${key}:\\s*(.+)$`, "m"))?.[1]?.trim() ?? "";
-    if (field("owner") && field("name") && body) out.push({ owner: field("owner"), name: field("name"), description: field("description"), reason: field("reason"), instructions: body });
+    if (field("owner") && field("name") && body) out.push({ owner: field("owner"), name: field("name"), description: field("description"), ...(field("triggers") ? { triggers: field("triggers") } : {}), reason: field("reason"), instructions: body });
   }
   return out;
 }
@@ -304,29 +330,30 @@ export function digest(task: string, messages: Message[], limit = 60_000): strin
 }
 
 // ---------- One run's reviews ----------
-// Counts the run's tool calls and sets a review off each time the interval comes round. One at a
-// time: a review that's due while another is still out waits for the next tool call after it's back.
+// Counts the run's tool calls while it goes, and reviews it once, when it has finished well and
+// made at least `every` of them. At the end the review sees how the work turned out (what was
+// tried, what the user corrected, what finally worked), which a copy taken half-way can't: reviews
+// taken every N calls proposed almost nothing for what they cost. A run that failed or was stopped
+// isn't reviewed, and nor is one too short to have taught anything.
 const inFlight = new Set<Promise<unknown>>();
 export class Reviewer {
   private calls = 0;
-  private reviewedAt = 0;
-  private busy = false;
-  private proposed: string[] = [];
+  private done = false;
   reviews = 0;
-  // every: the interval, or null when reviews are off. launch: do one review of this snapshot.
+  // every: the fewest tool calls worth a review, or null when reviews are off. launch: do one review of this snapshot.
   constructor(private every: number | null, private launch: (snapshot: Message[], already: string[]) => Promise<{ proposed: string[] } | null>) {}
-  // n more tool calls were made. snapshot is only called when a review sets out.
-  note(n: number, snapshot: () => Message[]) {
-    this.calls += n;
-    if (this.busy || !reviewDue(this.calls, this.reviewedAt, this.every)) return;
-    this.reviewedAt = this.calls;
-    this.busy = true;
-    this.reviews++;
+  // n more tool calls were made.
+  note(n: number) { this.calls += n; }
+  // The run finished well: review it, once. snapshot is only called when a review sets out.
+  finish(snapshot: () => Message[]) {
+    if (this.done || !reviewDue(this.calls, 0, this.every)) return;
+    this.done = true;
     let shot: Message[];
-    try { shot = snapshot(); } catch { this.busy = false; return; }
-    const going: Promise<unknown> = this.launch(shot, [...this.proposed])
-      .then((done) => { if (done) this.proposed.push(...done.proposed); }, () => { /* a review never fails the run */ })
-      .finally(() => { this.busy = false; inFlight.delete(going); });
+    try { shot = snapshot(); } catch { return; }
+    this.reviews++;
+    const going: Promise<unknown> = this.launch(shot, [])
+      .then(() => {}, () => { /* a review never fails the run */ })
+      .finally(() => { inFlight.delete(going); });
     inFlight.add(going);
   }
 }

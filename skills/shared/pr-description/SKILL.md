@@ -1,6 +1,7 @@
 ---
 name: pr-description
-description: Use when asked to write a PR title and description for code changes in a linked repo.
+description: "Use whenever a pull request's title or description is written, revised, checked or updated, in any linked repo, including when you open the PR yourself."
+triggers: pull request description, pull request title, title and description, open a pull request, draft pull request
 ---
 
 # PR title and description
