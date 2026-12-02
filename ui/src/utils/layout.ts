@@ -17,7 +17,7 @@
 import { storeGet, storeSet } from "../services/api.service.ts";
 
 import { w, cap } from "./words.ts";
-export type Part = "roster" | "history" | "chat" | "files" | "notes" | "terminal";
+export type Part = "roster" | "history" | "chat" | "files" | "notes" | "terminal" | "browser";
 export type Axis = "row" | "col";
 // Along a row a size is a width, along a column a height.
 type Along = Record<Axis, number>;
@@ -38,6 +38,7 @@ export const PARTS: PartInfo[] = [
   { id: "files", name: "Files", about: "The attached folder, as a tree", min: { row: 160, col: 120 }, base: { row: 300, col: 260 } },
   { id: "notes", name: "Notes", about: "Your own notes, beside the conversation", min: { row: 180, col: 120 }, base: { row: 320, col: 260 } },
   { id: "terminal", name: "Terminal", about: "Your own shell", min: { row: 240, col: 100 }, base: { row: 480, col: 280 } },
+  { id: "browser", name: "Browser", about: "A web page beside the conversation, such as a local preview", min: { row: 320, col: 200 }, base: { row: 560, col: 420 } },
 ];
 const infoOf = (p: Part | null) => PARTS.find((x) => x.id === p);
 export const partName = (p: Part | null) => PARTS.find((x) => x.id === p)?.name ?? "Empty";
@@ -275,7 +276,7 @@ export function resetPair(layout: Layout, aId: string, bId: string): Layout {
 // ---------- Focus mode ----------
 // The panels that close to a tab. Focus mode closes whichever are open, leaving the conversation;
 // used again with none open, it brings back the ones it closed (history, if it closed nothing).
-export const PANELS = ["history", "files", "notes", "terminal"] as const;
+export const PANELS = ["history", "files", "notes", "terminal", "browser"] as const;
 export type Panel = (typeof PANELS)[number];
 export function focusPlan(open: Panel[], closedBefore: string | null): { close: Panel[]; reopen: Panel[] } {
   if (open.length) return { close: open, reopen: [] };
@@ -319,6 +320,16 @@ export function withNotes(layout: Layout): Layout {
   const added = addZone(layout, beside.id, "right");
   if (!added.id) return layout; // no room for another zone: Notes can be given one in the layout editor
   return setSize(assign(added.layout, added.id, "notes"), added.id, { px: NOTES_WIDTH });
+}
+
+// The browser isn't in the layout the page starts with: /browser gives it a zone the first time,
+// at the right of Chat. Unchanged when there's no room for another zone (the layout editor can
+// make some).
+export function withBrowser(layout: Layout): Layout {
+  if (placed(layout, "browser")) return layout;
+  const added = addZone(layout, zoneOf(layout, "chat")!.id, "right");
+  if (!added.id) return layout;
+  return assign(added.layout, added.id, "browser");
 }
 
 const KNOWS_NOTES = "camp-layout-notes"; // set once a layout has been kept by a page that has Notes

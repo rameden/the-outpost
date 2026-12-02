@@ -11,7 +11,7 @@ import { LayoutFrame } from "./Zones.tsx";
 import { Dialog } from "./Dialog.tsx";
 
 const MAP_WIDTH = 596;
-const PART_ICON: Record<Part, IconName> = { chat: "reply", history: "list", roster: "users", files: "folder", notes: "note", terminal: "terminal" };
+const PART_ICON: Record<Part, IconName> = { chat: "reply", history: "list", roster: "users", files: "folder", notes: "note", terminal: "terminal", browser: "views" };
 const SIDES: { side: Side; label: string }[] = [{ side: "left", label: "← Left" }, { side: "right", label: "Right →" }, { side: "above", label: "↑ Above" }, { side: "below", label: "↓ Below" }];
 type Mode = "grow" | "px";
 const modeOf = (s: Size): Mode => (isGrow(s) ? "grow" : "px");

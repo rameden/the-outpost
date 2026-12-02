@@ -11,6 +11,7 @@ import { Composer, type ComposerHandle } from "../components/Composer.tsx";
 import { Dock } from "../components/Dock.tsx";
 import { History, HistoryRail } from "../components/History.tsx";
 import { TerminalRail } from "../components/TerminalRail.tsx";
+import { BrowserRail } from "../browser/BrowserRail.tsx";
 import { FilesPanel, FilesRail } from "../components/Files.tsx";
 import { NotesPanel, NotesRail } from "../components/Notes.tsx";
 import { PickToNote } from "../components/PickToNote.tsx";
@@ -78,9 +79,10 @@ import { ShortcutSheet } from "../components/ShortcutSheet.tsx";
 import { matches } from "../config/shortcuts.ts";
 
 // The big pieces that not every visit opens load when they're first opened, each its own script:
-// the terminal (xterm.js is a quarter of the page's code), Orbit, Settings, and the game. Until
+// the terminal (xterm.js is a quarter of the page's code), the browser, Orbit, Settings, and the game. Until
 // one arrives (a moment, from this machine) nothing shows in its place.
 const TerminalPanel = lazyView(() => import("../components/Terminal.tsx").then((m) => ({ default: m.TerminalPanel })));
+const BrowserPanel = lazyView(() => import("../browser/BrowserPanel.tsx").then((m) => ({ default: m.BrowserPanel })));
 const Orbit = lazyView(() => import("../orbit/Orbit.tsx").then((m) => ({ default: m.Orbit })));
 const Trail = lazyView(() => import("../trail/Trail.tsx").then((m) => ({ default: m.Trail })));
 const Settings = lazyView(() => import("../settings/Settings.tsx").then((m) => ({ default: m.Settings })));
@@ -163,7 +165,7 @@ export function App({ store }: { store: FeedStore }) {
   // they sit in, and focus mode (useFileRoots.ts, usePanels.ts).
   const { fileRoots, hasFiles, setAttached } = useFileRoots(S, project, conversation);
   const panels = usePanels(hasFiles);
-  const { toggleTerminal, toggleFiles, showFiles, notesOpen, showNotes, toggleNotes, toggleHistory, layout, setLayout, layoutEditor, setLayoutEditor, closeLayoutEditor, stateOf, hasNotes, focused, toggleFocus } = panels;
+  const { toggleTerminal, toggleFiles, showFiles, notesOpen, showNotes, toggleNotes, toggleHistory, toggleBrowser, layout, setLayout, layoutEditor, setLayoutEditor, closeLayoutEditor, stateOf, hasNotes, focused, toggleFocus } = panels;
   const running = useFeed(store, runningCount);
   const onMention = useCallback((path: string) => composer.current?.mention(path), []);
 
@@ -406,6 +408,9 @@ export function App({ store }: { store: FeedStore }) {
               case "terminal": return state === "collapsed"
                 ? <TerminalRail onShow={toggleTerminal} />
                 : <ZoneBoundary name="The terminal"><Suspense fallback={<LazyWait inline />}><TerminalPanel project={project?.id} onHide={toggleTerminal} ready={!!S} actions={S?.settings.termActions} onSetUp={setUpTerminal} /></Suspense></ZoneBoundary>;
+              case "browser": return state === "collapsed"
+                ? <BrowserRail onShow={toggleBrowser} />
+                : <ZoneBoundary name="The browser"><Suspense fallback={<LazyWait inline />}><BrowserPanel onHide={toggleBrowser} /></Suspense></ZoneBoundary>;
               default: return (
                 <div className="zone-empty">
                   <b>Empty zone</b>

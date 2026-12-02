@@ -1,0 +1,19 @@
+// Talking to the outpost's in-app browser (the server's /api/browser routes, src/shared/browser.ts):
+// its state, opening, closing and switching tabs, going places, and your input on the page.
+// The stream of pictures is useBrowser's (ui/src/browser/useBrowser.ts), at browserStreamUrl.
+
+import type { BrowserInput, BrowserState } from "../../../src/shared/browser.ts";
+import { api } from "./api.service.ts";
+
+export const browserState = () => api<BrowserState>("/api/browser");
+// A new tab (starting Chrome if it isn't up), which becomes the front one. Without a url, a blank page.
+export const openTab = (url?: string) => api<{ tab: string }>("/api/browser/open", url ? { url } : {});
+export const closeTab = (tab: string) => api<BrowserState>("/api/browser/close", { tab });
+export const frontTab = (tab: string) => api<BrowserState>("/api/browser/front", { tab });
+// What was typed, as it was typed: the server makes an address of it, or answers "Not an address".
+export const navigate = (tab: string, url: string) => api<{ tab: string }>("/api/browser/navigate", { tab, url });
+export const goHistory = (tab: string, go: "back" | "forward" | "reload") => api<{ tab: string }>("/api/browser/history", { tab, go });
+export const sendInput = (tab: string, input: BrowserInput) => api<{ ok: true }>("/api/browser/input", { tab, input });
+// The drawing area's size in CSS pixels, so the tab's viewport matches it; scale is the screen's pixel ratio (at most 2).
+export const resizeTab = (tab: string, width: number, height: number, scale: number) =>
+  api<{ ok: true }>("/api/browser/resize", { tab, width, height, scale });

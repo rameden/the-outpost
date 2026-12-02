@@ -62,11 +62,12 @@ export const COMMAND_REGISTRY = [
   { name: "connectors", description: "Open Settings → Connectors", category: "Getting about", surfaces: ["ui"], busy: "dispatch", hidden: true },
 
   // ---- Panes: the page's zones
-  { name: "focus", description: "Close the workspace, files, notes and terminal (again brings them back)", category: "Panes", surfaces: ["ui"], busy: "dispatch" },
+  { name: "focus", description: "Close the workspace, files, notes, terminal and browser (again brings them back)", category: "Panes", surfaces: ["ui"], busy: "dispatch" },
   { name: "files", description: "Show or hide the files", category: "Panes", surfaces: ["ui"], busy: "dispatch" },
   { name: "terminal", description: "Show or hide the terminal", category: "Panes", surfaces: ["ui"], busy: "dispatch" },
   { name: "history", description: "Show or hide the workspace", category: "Panes", surfaces: ["ui"], busy: "dispatch" },
   { name: "notes", description: "Show or hide your notes", category: "Panes", surfaces: ["ui"], busy: "dispatch" },
+  { name: "browser", description: "Show or hide the browser: a web page beside the conversation, such as a local preview", category: "Panes", surfaces: ["ui"], busy: "dispatch" },
   { name: "note", args: "[text]", description: "Jot down a new note", category: "Panes", surfaces: ["ui"], busy: "dispatch" },
   { name: "layout", description: "Arrange the page's zones", category: "Panes", surfaces: ["ui"], busy: "dispatch" },
 
