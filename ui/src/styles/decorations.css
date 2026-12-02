@@ -173,3 +173,18 @@ a.icon-btn { text-decoration: none; } /* the Outposts link, beside Views: an ico
 .icon-btn.on { color: var(--accent); background: var(--accent-soft); }
 .icon-btn.egg-paused { color: var(--accent); } /* Barnstorm paused: there's a game to come back to */
 
+
+/* Halloween's pumpkins (visitors/Pumpkins.tsx): a row low in the bottom-right corner, carved one by one
+   as expeditions finish. Clicks go through them, and they sit under the visitors. A carved one's
+   candle flickers; one carved while you watch flares up as it's lit. */
+.decor-pumpkins { position: fixed; right: 14px; bottom: 2px; display: flex; gap: 3px; align-items: flex-end; pointer-events: none; z-index: 14; }
+.decor-pumpkins svg { display: block; }
+.pumpkin:not(.carved) { opacity: .8; }
+.pumpkin.carved { filter: drop-shadow(0 0 2px rgb(255 180 58 / .55)); }
+.pumpkin.carved .pumpkin-cut { animation: pumpkin-flicker 2.6s steps(1) infinite; }
+.pumpkin.carved:nth-child(3n + 1) .pumpkin-cut { animation-delay: -.9s; }
+.pumpkin.carved:nth-child(3n + 2) .pumpkin-cut { animation-delay: -1.7s; }
+.pumpkin.fresh { animation: pumpkin-lit 1.2s ease-out both; }
+@keyframes pumpkin-flicker { 0%, 100% { fill: #ffd84a; } 40% { fill: #ffb43a; } 46% { fill: #fff0a8; } 70% { fill: #ffc84a; } }
+@keyframes pumpkin-lit { 0% { transform: translateY(0) scale(1); filter: drop-shadow(0 0 0 rgb(255 180 58 / 0)); } 30% { transform: translateY(-3px) scale(1.15); filter: drop-shadow(0 0 6px rgb(255 200 80 / .9)); } 100% { transform: none; } }
+@media (prefers-reduced-motion: reduce) { .pumpkin.carved .pumpkin-cut, .pumpkin.fresh { animation: none; } }
