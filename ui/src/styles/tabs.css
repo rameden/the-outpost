@@ -85,22 +85,35 @@
 .mem-lines li > div { flex: 1; min-width: 0; display: grid; gap: 2px; overflow-wrap: anywhere; }
 .mem-lines small { display: flex; flex-wrap: wrap; gap: 4px 10px; font-size: 12px; color: var(--faint); }
 .mem-lines li.unloaded > div > span { color: var(--muted); }
-/* Settings → General: picking a palette. The one in use is marked by its border, all the way round. */
-.looks { display: flex; flex-wrap: wrap; gap: 8px; }
-.look { display: inline-flex; align-items: center; gap: 8px; padding: 6px 12px 6px 8px; border: 2px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--text); font-size: 14px; font-weight: 600; }
-.look:hover { border-color: var(--border-strong); }
-.look[aria-pressed="true"] { border-color: var(--accent); }
-.look i { width: 16px; height: 16px; border-radius: 50%; flex: none; border: 3px solid var(--sw-paper); background: var(--sw-accent); box-shadow: 0 0 0 1px var(--border-strong); }
-.look.p-camp { --sw-paper: #f5efe4; --sw-accent: #9e5c0c; }
-.look.p-harbor { --sw-paper: #eef2f7; --sw-accent: #1d62ad; }
-.look.p-moss { --sw-paper: #f0f3ea; --sw-accent: #3d7a2a; }
-.look.p-heather { --sw-paper: #f4f0f5; --sw-accent: #8a3f96; }
-.look.p-ochre { --sw-paper: #1c2541; --sw-accent: #e9b44c; } /* its two namesakes: ochre in a navy ring */
-/* A pack of your own: its edit button sits against it, and "New pack…" is the dashed one at the end. */
-.look-pair { display: inline-flex; align-items: center; gap: 2px; }
-.look-edit { font-size: 13px; }
-.look.pack-new { padding: 6px 12px; border-style: dashed; color: var(--muted); }
-.look.pack-new:hover { color: var(--text); }
+/* Settings → Appearance (LookSheet.tsx): each look is one line with what's on and Change, and Change
+   opens a sheet of cards. The card that's on is marked by its border, all the way round. */
+.look-now { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); }
+.look-text { flex: 1; min-width: 0; display: grid; gap: 2px; }
+.look-text b { font-size: 14px; font-weight: 600; }
+.look-text small, .look-card small { font-size: 12px; color: var(--muted); line-height: 1.4; }
+.look-art { flex: none; display: inline-flex; align-items: center; justify-content: center; min-width: 28px; font-size: 20px; line-height: 1; }
+.look-crew { display: inline-flex; gap: 1px; font-size: 15px; }
+.look-swatch { display: block; width: 40px; height: 26px; border-radius: 6px; border: 1px solid var(--border-strong); background: linear-gradient(90deg, var(--sw-paper) 0 60%, var(--sw-accent) 60% 100%); }
+.look-swatch.p-camp { --sw-paper: #f5efe4; --sw-accent: #9e5c0c; }
+.look-swatch.p-harbor { --sw-paper: #eef2f7; --sw-accent: #1d62ad; }
+.look-swatch.p-moss { --sw-paper: #f0f3ea; --sw-accent: #3d7a2a; }
+.look-swatch.p-heather { --sw-paper: #f4f0f5; --sw-accent: #8a3f96; }
+.look-swatch.p-ochre { --sw-paper: #1c2541; --sw-accent: #e9b44c; } /* its two namesakes: ochre on navy */
+.dialog.look-sheet { width: min(760px, calc(100vw - 32px)); }
+.look-group + .look-group { margin-top: 16px; }
+.look-group h3 { margin: 0 0 8px; font-size: 12px; font-weight: 600; color: var(--muted); text-transform: none; }
+.look-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(168px, 1fr)); gap: 8px; }
+.look-card { display: grid; align-content: start; justify-items: start; gap: 4px; padding: 10px 12px; text-align: left; border: 2px solid var(--border); border-radius: 10px; background: var(--surface); color: var(--text); font: inherit; }
+.look-card b { font-size: 14px; font-weight: 600; }
+.look-card .look-art { justify-content: flex-start; min-width: 0; margin-bottom: 2px; }
+.look-card:hover { border-color: var(--border-strong); }
+.look-card[aria-pressed="true"] { border-color: var(--accent); }
+/* A pack of your own: its edit button sits in the card's corner, and "New pack…" is the dashed one at the end. */
+.look-pair { position: relative; display: grid; }
+.look-pair .look-card { padding-right: 32px; }
+.look-edit { position: absolute; top: 6px; right: 6px; font-size: 13px; }
+.look-card.pack-new { place-items: center; align-content: center; min-height: 72px; border-style: dashed; color: var(--muted); font-weight: 600; }
+.look-card.pack-new:hover { color: var(--text); }
 .pack-left-out { margin: 8px 0 0; color: var(--bad); }
 /* The pack dialog: who (or which word) on the left, what this pack calls it on the right. */
 .pack-names { display: grid; gap: 6px; }
