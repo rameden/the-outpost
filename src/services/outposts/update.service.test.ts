@@ -77,7 +77,7 @@ test("packages are installed when package.json changed, and the desktop shell bu
   w.commit("package.json", "{}\n", "Bumps a package");
   w.commit("desktop/menu.ts", "//\n", "Changes a menu");
   const r = await updater({ root: w.checkout, running: headNow(w.checkout), canRestart: true, run: w.run }).apply();
-  assert.deepEqual(w.ran, ["npm install --no-audit --no-fund", "node --import tsx scripts/desktop-build.ts"]);
+  assert.deepEqual(w.ran, ["npm install --no-audit --no-fund", `node --import tsx ${join("scripts", "desktop-build.ts")}`]);
   assert.equal(r.did.length, 3);
   assert.equal(r.appAgain, undefined, "the bundle itself didn't change");
 });
