@@ -176,7 +176,10 @@ async function listening(): Promise<Listening[]> {
 export function linkName(links: { name: string; path: string }[], folder: string): string | undefined {
   const at = resolve(folder);
   let best: { name: string; path: string } | undefined;
-  for (const l of links) if ((at === l.path || at.startsWith(l.path + sep)) && (!best || l.path.length > best.path.length)) best = l;
+  for (const l of links) {
+    const p = resolve(l.path); // (both sides alike: on Windows a bare /path gets the drive's letter)
+    if ((at === p || at.startsWith(p + sep)) && (!best || p.length > best.path.length)) best = { name: l.name, path: p };
+  }
   return best?.name;
 }
 
@@ -196,7 +199,7 @@ export async function devServers(): Promise<BrowserDevServer[]> {
       const [ports, ps] = await Promise.all([listening(), run("ps", ["-A", "-o", "pid=,ppid=,pgid=,command="])]);
       if (!ports.length || ps === null) return [];
       let links: { name: string; path: string }[] = [];
-      try { links = loadLinks().map((l) => ({ name: l.name, path: resolve(l.path) })); } catch { /* none: folders go by their own names */ }
+      try { links = loadLinks().map((l) => ({ name: l.name, path: l.path })); } catch { /* none: folders go by their own names */ }
       return pickServers(ports, parsePs(ps), roots, (folder) => linkName(links, folder));
     } catch { return []; }
   })();
