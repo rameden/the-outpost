@@ -8,6 +8,7 @@ import type { BrowserState, BrowserTab } from "../../../src/shared/browser.ts";
 import { BrowserPanel, tabLabel } from "./BrowserPanel.tsx";
 import { keyInput, toViewport } from "./input.ts";
 import { addressLabel, rememberAddress, suggestionsFor } from "./suggestions.ts";
+import type { BrowserBookmark } from "../../../src/shared/browser.ts";
 import { emulationLabel } from "./ViewportMenu.tsx";
 
 const tab = (id: string, over: Partial<BrowserTab> = {}): BrowserTab => ({ id, url: `http://localhost:5173/${id}`, title: `Page ${id}`, loading: false, canGoBack: false, canGoForward: false, ...over });
@@ -18,7 +19,7 @@ const streams: { url: string; listeners: Record<string, (m: { data: string }) =>
 const send = (name: string, data: unknown, at = streams.at(-1)!) => act(() => at.listeners[name]({ data: JSON.stringify(data) }));
 
 beforeEach(() => {
-  state = { available: true, running: true, tabs: [], driver: { kind: "you" } };
+  state = { available: true, running: true, tabs: [], driver: { kind: "you" }, bookmarks: [] };
   answers = {}; posts.length = 0; streams.length = 0;
   localStorage.clear();
   vi.stubGlobal("EventSource", class {
@@ -46,6 +47,16 @@ beforeEach(() => {
     }
     if (path === "/api/browser/navigate" || path === "/api/browser/history") return json({ tab: body.tab });
     if (path === "/api/browser/servers") return json({ servers: [] });
+    if (path.startsWith("/api/browser/bookmarks/")) {
+      let list = [...state.bookmarks];
+      const i = list.findIndex((b) => b.id === body.id);
+      if (path.endsWith("/add")) list.push({ id: `b${list.length + 1}`, url: body.url, title: body.title ?? body.url, added: "2026-12-02T00:00:00.000Z" });
+      if (path.endsWith("/rename")) list[i] = { ...list[i], title: body.title };
+      if (path.endsWith("/remove")) list = list.filter((b) => b.id !== body.id);
+      if (path.endsWith("/move")) { const [b] = list.splice(i, 1); list.splice(body.to, 0, b); }
+      state = { ...state, bookmarks: list };
+      return json({ bookmarks: list });
+    }
     if (path === "/api/browser/emulate") {
       const t = state.tabs.find((x) => x.id === body.tab)!;
       const emulation = { size: "fit", scheme: "auto", ...t.emulation, ...(body.size ? { size: body.size } : {}), ...(body.scheme ? { scheme: body.scheme } : {}) };
@@ -480,4 +491,163 @@ test("a phone-sized tab is drawn centred, never larger than itself, and a click 
   const img = await vi.waitFor(() => document.querySelector(".browser-view.fixed .browser-frame") as HTMLImageElement);
   expect(img.style.width).toBe("375px");
   expect(img.style.height).toBe("812px");
+});
+
+// ---- bookmarks ----
+
+const mark = (id: string, url: string, title: string): BrowserBookmark => ({ id, url, title, added: "2026-12-02T00:00:00.000Z" });
+const star = () => screen.getByRole("button", { name: /Bookmark this page|Remove the bookmark/ });
+const bar = () => screen.queryByRole("toolbar", { name: "Bookmarks" });
+const marks = () => (bar() ? [...bar()!.querySelectorAll(".browser-mark-open")].map((b) => b.textContent) : []);
+
+test("the star bookmarks the page you're on, filled while it is, and takes it off again; the bar shows up with the first one", async () => {
+  state = { ...state, tabs: [tab("t1")], front: "t1" };
+  render(<BrowserPanel onHide={() => {}} />);
+  await vi.waitFor(() => expect((star() as HTMLButtonElement).disabled).toBe(false));
+  expect(star().getAttribute("aria-pressed")).toBe("false");
+  expect(bar()).toBeNull();
+  fireEvent.click(star());
+  await vi.waitFor(() => expect(star().getAttribute("aria-label")).toBe("Remove the bookmark"));
+  expect(star().getAttribute("aria-pressed")).toBe("true");
+  expect(star().className).toContain("on");
+  expect(posts.at(-1)).toEqual({ path: "/api/browser/bookmarks/add", body: { url: "http://localhost:5173/t1", title: "Page t1" } });
+  expect(marks()).toEqual(["Page t1"]);
+  fireEvent.click(star());
+  await vi.waitFor(() => expect(star().getAttribute("aria-pressed")).toBe("false"));
+  expect(posts.at(-1)).toEqual({ path: "/api/browser/bookmarks/remove", body: { id: "b1" } });
+  expect(bar()).toBeNull();
+});
+
+test("the star is off with no tab, and on a page that isn't a web page", async () => {
+  render(<BrowserPanel onHide={() => {}} />);
+  await screen.findByText("No page open");
+  expect((star() as HTMLButtonElement).disabled).toBe(true);
+  cleanup();
+  state = { ...state, tabs: [tab("t1", { url: "about:blank", title: "" })], front: "t1" };
+  render(<BrowserPanel onHide={() => {}} />);
+  await vi.waitFor(() => expect(tabs()).toEqual(["New tab *"]));
+  expect((star() as HTMLButtonElement).disabled).toBe(true);
+});
+
+test("a bookmark changed in another window shows here when the stream says so", async () => {
+  state = { ...state, tabs: [tab("t1")], front: "t1" };
+  render(<BrowserPanel onHide={() => {}} />);
+  await vi.waitFor(() => expect(streams.length).toBeGreaterThan(0));
+  send("state", { ...state, bookmarks: [mark("b1", "http://localhost:5173/t1", "Mine")] });
+  expect(marks()).toEqual(["Mine"]);
+  expect(star().getAttribute("aria-pressed")).toBe("true");
+});
+
+test("a click on a bookmark goes there in the front tab; ⌘ or Ctrl, or a middle click, opens a new tab", async () => {
+  state = { ...state, tabs: [tab("t1")], front: "t1", bookmarks: [mark("b1", "https://example.com/", "Example")] };
+  render(<BrowserPanel onHide={() => {}} />);
+  const open = await screen.findByRole("button", { name: "Example" });
+  fireEvent.click(open);
+  await vi.waitFor(() => expect(posts.at(-1)).toEqual({ path: "/api/browser/navigate", body: { tab: "t1", url: "https://example.com/" } }));
+  fireEvent.click(open, { metaKey: true });
+  await vi.waitFor(() => expect(posts.at(-1)).toEqual({ path: "/api/browser/open", body: { url: "https://example.com/" } }));
+  fireEvent.click(open, { ctrlKey: true });
+  await vi.waitFor(() => expect(posts.filter((p) => p.path === "/api/browser/open").length).toBe(2));
+  fireEvent(open, new MouseEvent("auxclick", { bubbles: true, button: 1 }));
+  await vi.waitFor(() => expect(posts.filter((p) => p.path === "/api/browser/open").length).toBe(3));
+});
+
+test("with no tab open, a bookmark opens one", async () => {
+  state = { ...state, bookmarks: [mark("b1", "https://example.com/", "Example")] };
+  render(<BrowserPanel onHide={() => {}} />);
+  fireEvent.click(await screen.findByRole("button", { name: "Example" }));
+  await vi.waitFor(() => expect(posts.at(-1)).toEqual({ path: "/api/browser/open", body: { url: "https://example.com/" } }));
+});
+
+test("a bookmark's menu renames it, moves it left and right, and removes it; the ends can't move further", async () => {
+  state = { ...state, bookmarks: [mark("b1", "https://one.example/", "One"), mark("b2", "https://two.example/", "Two"), mark("b3", "https://three.example/", "Three")] };
+  render(<BrowserPanel onHide={() => {}} />);
+  await vi.waitFor(() => expect(marks()).toEqual(["One", "Two", "Three"]));
+  const menuOf = (title: string) => { fireEvent.click(screen.getByRole("button", { name: `More for ${title}` })); return screen.getByRole("menu", { name: title }); };
+  const item = (name: string) => screen.getByRole("menuitem", { name }) as HTMLButtonElement;
+
+  menuOf("One");
+  expect(item("Move left").disabled).toBe(true);
+  fireEvent.click(item("Move right"));
+  await vi.waitFor(() => expect(marks()).toEqual(["Two", "One", "Three"]));
+  expect(posts.at(-1)).toEqual({ path: "/api/browser/bookmarks/move", body: { id: "b1", to: 1 } });
+  expect(screen.queryByRole("menu")).toBeNull();
+
+  menuOf("Three");
+  expect(item("Move right").disabled).toBe(true);
+  fireEvent.click(item("Move left"));
+  await vi.waitFor(() => expect(marks()).toEqual(["Two", "Three", "One"]));
+
+  menuOf("Two");
+  fireEvent.click(item("Rename…"));
+  const field = screen.getByRole("textbox", { name: "Bookmark name" });
+  fireEvent.change(field, { target: { value: "  Second  " } });
+  fireEvent.keyDown(field, { key: "Enter" });
+  await vi.waitFor(() => expect(marks()).toEqual(["Second", "Three", "One"]));
+  expect(posts.at(-1)).toEqual({ path: "/api/browser/bookmarks/rename", body: { id: "b2", title: "Second" } });
+
+  // Escape leaves the name as it was, and sends nothing.
+  const before = posts.length;
+  menuOf("One");
+  fireEvent.click(item("Rename…"));
+  fireEvent.change(screen.getByRole("textbox", { name: "Bookmark name" }), { target: { value: "Nope" } });
+  fireEvent.keyDown(screen.getByRole("textbox", { name: "Bookmark name" }), { key: "Escape" });
+  expect(marks()).toEqual(["Second", "Three", "One"]);
+  expect(posts.length).toBe(before);
+
+  // A right-click opens the same menu.
+  fireEvent.contextMenu(screen.getByRole("button", { name: "Three" }));
+  fireEvent.click(item("Remove"));
+  await vi.waitFor(() => expect(marks()).toEqual(["Second", "One"]));
+  expect(posts.at(-1)).toEqual({ path: "/api/browser/bookmarks/remove", body: { id: "b3" } });
+});
+
+test("dragging a bookmark onto another puts it in that one's place", async () => {
+  state = { ...state, bookmarks: [mark("b1", "https://one.example/", "One"), mark("b2", "https://two.example/", "Two"), mark("b3", "https://three.example/", "Three")] };
+  render(<BrowserPanel onHide={() => {}} />);
+  await vi.waitFor(() => expect(marks()).toEqual(["One", "Two", "Three"]));
+  const chip = (title: string) => screen.getByRole("button", { name: title }).closest(".browser-mark")!;
+  fireEvent.dragStart(chip("One"));
+  fireEvent.dragOver(chip("Three"));
+  expect(chip("Three").className).toContain("after");
+  fireEvent.drop(chip("Three"));
+  await vi.waitFor(() => expect(marks()).toEqual(["Two", "Three", "One"]));
+  expect(posts.at(-1)).toEqual({ path: "/api/browser/bookmarks/move", body: { id: "b1", to: 2 } });
+  fireEvent.dragStart(chip("One"));
+  fireEvent.dragOver(chip("Two"));
+  expect(chip("Two").className).toContain("before");
+  fireEvent.drop(chip("Two"));
+  await vi.waitFor(() => expect(marks()).toEqual(["One", "Two", "Three"]));
+});
+
+test("a bookmark the server can't change shows its error", async () => {
+  state = { ...state, bookmarks: [mark("b1", "https://one.example/", "One")] };
+  answers["/api/browser/bookmarks/remove"] = { status: 404, body: { error: "That bookmark has gone." } };
+  render(<BrowserPanel onHide={() => {}} />);
+  fireEvent.contextMenu(await screen.findByRole("button", { name: "One" }));
+  fireEvent.click(screen.getByRole("menuitem", { name: "Remove" }));
+  expect((await screen.findByRole("alert")).textContent).toBe("That bookmark has gone.");
+});
+
+test("suggestions: bookmarks that match what's typed, by address or name, come after the dev servers; none before typing", () => {
+  const bookmarks = [mark("b1", "https://docs.example.com/guide", "Style guide"), mark("b2", "http://localhost:3000/", "API")];
+  const servers = [{ port: 3000, url: "http://localhost:3000/", command: "npm run dev", from: "terminal" as const }];
+  expect(suggestionsFor({ servers: [], bookmarks, recent: [] })).toEqual([]);
+  expect(suggestionsFor({ servers: [], bookmarks, recent: ["https://docs.example.com/other"], typed: "style" }))
+    .toEqual([{ url: "https://docs.example.com/guide", label: "docs.example.com/guide", detail: "Bookmark · Style guide", kind: "bookmark" }]);
+  expect(suggestionsFor({ servers, bookmarks, recent: ["https://docs.example.com/other"], typed: "docs" }).map((s) => s.kind)).toEqual(["bookmark", "recent"]);
+  // A bookmarked dev server is shown once, as the dev server.
+  expect(suggestionsFor({ servers, bookmarks, recent: [], typed: "localhost" }).map((s) => s.kind)).toEqual(["server"]);
+});
+
+test("typing in the address bar lists matching bookmarks", async () => {
+  state = { ...state, tabs: [tab("t1")], front: "t1", bookmarks: [mark("b1", "https://docs.example.com/guide", "Style guide")] };
+  render(<BrowserPanel onHide={() => {}} />);
+  await vi.waitFor(() => expect(tabs()).toEqual(["Page t1 *"]));
+  fireEvent.focus(address());
+  fireEvent.change(address(), { target: { value: "guide" } });
+  const option = await screen.findByRole("option", { name: /docs\.example\.com\/guide/ });
+  expect(option.textContent).toContain("Bookmark · Style guide");
+  fireEvent.click(option);
+  await vi.waitFor(() => expect(posts.at(-1)).toEqual({ path: "/api/browser/navigate", body: { tab: "t1", url: "https://docs.example.com/guide" } }));
 });

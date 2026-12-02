@@ -1,9 +1,10 @@
 // What the browser's address bar suggests when you click in it: the dev servers this outpost has up
 // (GET /api/browser/servers: started from its terminals or by the crew), the page you were last on
-// in this project, and the addresses you went to lately. Kept in this browser (localStorage): the
+// in this project, and the addresses you went to lately. Once you type, the bookmarks that match
+// (by address or name) come in after the dev servers. Kept in this browser (localStorage): the
 // recent ones for every project, the last one per project.
 
-import type { BrowserDevServer } from "../../../src/shared/browser.ts";
+import type { BrowserBookmark, BrowserDevServer } from "../../../src/shared/browser.ts";
 import { storeGet, storeSet } from "../services/api.service.ts";
 import { w } from "../utils/words.ts";
 
@@ -11,7 +12,7 @@ export type Suggestion = {
   url: string;
   label: string; // the address as it reads best: "localhost:5173/about"
   detail?: string; // where it came from: "web · npm run dev"
-  kind: "server" | "last" | "recent";
+  kind: "server" | "bookmark" | "last" | "recent";
 };
 
 const RECENT_KEY = "camp-browser-recent";
@@ -50,11 +51,15 @@ function serverDetail(s: BrowserDevServer): string {
   return [where, what].filter(Boolean).join(" · ");
 }
 
-// The list to show, best first: dev servers, then this project's last page, then the recent ones;
-// each address once. With typed text, only those it matches (in the address or where it came from).
-export function suggestionsFor(o: { servers: BrowserDevServer[]; last?: string; recent: string[]; typed?: string }): Suggestion[] {
+// The list to show, best first: dev servers, then bookmarks, then this project's last page, then
+// the recent ones; each address once. With typed text, only those it matches (in the address or
+// where it came from, a bookmark's name included). Bookmarks only once something is typed: the
+// bar under the toolbar already shows them all.
+export function suggestionsFor(o: { servers: BrowserDevServer[]; bookmarks?: BrowserBookmark[]; last?: string; recent: string[]; typed?: string }): Suggestion[] {
+  const typing = !!(o.typed ?? "").trim();
   const all: Suggestion[] = [
     ...o.servers.map((s): Suggestion => ({ url: s.url, label: addressLabel(s.url), detail: serverDetail(s), kind: "server" })),
+    ...(typing ? o.bookmarks ?? [] : []).map((b): Suggestion => ({ url: b.url, label: addressLabel(b.url), detail: `Bookmark · ${b.title}`, kind: "bookmark" })),
     ...(o.last && worthKeeping(o.last) ? [{ url: o.last, label: addressLabel(o.last), detail: "Last page in this project", kind: "last" } as Suggestion] : []),
     ...o.recent.filter(worthKeeping).map((url): Suggestion => ({ url, label: addressLabel(url), kind: "recent" })),
   ];

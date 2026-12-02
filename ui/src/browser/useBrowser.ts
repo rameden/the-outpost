@@ -8,7 +8,7 @@
 // somewhere else (another window, later the crew) shows up here without reopening the panel.
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { BrowserConsoleLine, BrowserFrame, BrowserState } from "../../../src/shared/browser.ts";
+import type { BrowserBookmark, BrowserConsoleLine, BrowserFrame, BrowserState } from "../../../src/shared/browser.ts";
 import { browserStreamUrl, errorText } from "../services/api.service.ts";
 import { browserState } from "../services/browser.service.ts";
 
@@ -21,6 +21,7 @@ export type Browser = {
   error: string; // the server couldn't be asked
   refresh: () => Promise<void>;
   setState: (s: BrowserState) => void; // an answer that carries the whole state (closing, switching tabs)
+  setBookmarks: (b: BrowserBookmark[]) => void; // an answer that carries the bookmarks
 };
 
 // on: the panel is showing. While it's hidden nothing is asked and no stream is open.
@@ -56,5 +57,6 @@ export function useBrowser(on = true): Browser {
     return () => es.close();
   }, [watching, front]);
 
-  return { state, frame, console: lines, error, refresh, setState };
+  const setBookmarks = useCallback((bookmarks: BrowserBookmark[]) => setState((s) => (s ? { ...s, bookmarks } : s)), []);
+  return { state, frame, console: lines, error, refresh, setState, setBookmarks };
 }

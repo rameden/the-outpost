@@ -3,10 +3,15 @@
 // browser can reach what this machine can, so it isn't handed out over the network.
 
 import { devServers } from "../services/browser/devservers.service.js";
-import { browserState, closeTab, emulateTab, frontTab, giveBack, historyTab, inputTab, navigateTab, openTab, resizeTab, screenshotTab, streamBrowser, takeOver } from "../services/browser/browser.service.js";
+import { addBookmark, loadBookmarks, moveBookmark, removeBookmark, renameBookmark } from "../stores/bookmarks.store.js";
+import { bookmarksChanged, browserState, closeTab, emulateTab, frontTab, giveBack, historyTab, inputTab, navigateTab, openTab, resizeTab, screenshotTab, streamBrowser, takeOver } from "../services/browser/browser.service.js";
 import { send } from "../utils/http.js";
 import { sent } from "../utils/body.js";
 import { get, post, guard, type Route } from "./router.js";
+import type { BrowserBookmark } from "../shared/browser.js";
+
+// A change to the bookmarks: the list as it now is, and every open panel told (BrowserBookmarks).
+const changed = (bookmarks: BrowserBookmark[]) => { bookmarksChanged(); return { bookmarks }; };
 
 export const browserRoutes: Route[] = [
   // What there is: never starts Chrome.
@@ -30,6 +35,12 @@ export const browserRoutes: Route[] = [
   get("/api/browser/servers", async ({ res }) => send(res, 200, { servers: await devServers() }), { localOnly: true }),
   // { tab, full? }: a picture of the tab, saved with the uploads, for the message box (BrowserScreenshot).
   post("/api/browser/screenshot", { tab: sent, full: sent }, async ({ res, body }) => send(res, 200, await screenshotTab(body.tab, { full: body.full === true })), { localOnly: true }),
+  // The bookmarks (BrowserBookmark): the outpost's, in their order, for the panel's bar and star.
+  get("/api/browser/bookmarks", ({ res }) => send(res, 200, { bookmarks: loadBookmarks() }), { localOnly: true }),
+  post("/api/browser/bookmarks/add", { url: sent, title: sent }, ({ res, body }) => send(res, 200, changed(addBookmark(body))), { localOnly: true }),
+  post("/api/browser/bookmarks/rename", { id: sent, title: sent }, ({ res, body }) => send(res, 200, changed(renameBookmark(body.id, body.title))), { localOnly: true }),
+  post("/api/browser/bookmarks/remove", { id: sent }, ({ res, body }) => send(res, 200, changed(removeBookmark(body.id))), { localOnly: true }),
+  post("/api/browser/bookmarks/move", { id: sent, to: sent }, ({ res, body }) => send(res, 200, changed(moveBookmark(body.id, body.to))), { localOnly: true }),
   // { take: true, tab? }: take the page from the crew member using it; { take: false }: give it back (BrowserDriverRequest).
   post("/api/browser/driver", { take: sent, tab: sent }, ({ res, body }) => send(res, 200, body.take === true ? takeOver(body.tab) : giveBack()), { localOnly: true }),
   // Whatever else is asked of the browser, by any method, is refused from another machine before it is not found.

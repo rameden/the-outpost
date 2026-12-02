@@ -16,14 +16,20 @@
 // in this project and your recent addresses (suggestions.ts): arrow keys and Enter, or a click, go
 // to one. The phone button (ViewportMenu.tsx) draws the tab at a phone's or tablet's size, and
 // light or dark.
+//
+// Bookmarks are the outpost's (kept on the server, so every window has the same ones): the star in
+// the address bar adds or removes the page you're on, and the bar under the toolbar
+// (BookmarksBar.tsx) opens, renames, moves and removes them. Typing in the address bar suggests
+// the ones that match.
 
 import { memo, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
-import type { BrowserDevServer, BrowserEmulation, BrowserScreenshot, BrowserTab } from "../../../src/shared/browser.ts";
+import type { BrowserBookmark, BrowserDevServer, BrowserEmulation, BrowserScreenshot, BrowserTab } from "../../../src/shared/browser.ts";
 import { Drawer, Icon } from "../components/bits.tsx";
 import { errorText, statusOf } from "../services/api.service.ts";
-import { closeTab, devServers, emulate, frontTab, goHistory, navigate, openTab, screenshot } from "../services/browser.service.ts";
+import { addBookmark, closeTab, devServers, emulate, frontTab, goHistory, moveBookmark, navigate, openTab, removeBookmark, renameBookmark, screenshot } from "../services/browser.service.ts";
 import { usePopover } from "../hooks/usePopover.ts";
 import { cx } from "../utils/format.ts";
+import { BookmarksBar } from "./BookmarksBar.tsx";
 import { BrowserView } from "./BrowserView.tsx";
 import { DriverBar } from "./DriverBar.tsx";
 import { lastAddress, recentAddresses, rememberAddress, suggestionsFor } from "./suggestions.ts";
@@ -46,7 +52,7 @@ const SAID_MS = 4000; // how long "Attached …" stays
 // onAttach: hands a saved picture to the message box. Without it (a page with no message box) there's no camera.
 // project: the id of the project you're in, whose last page the address bar suggests.
 export const BrowserPanel = memo(function BrowserPanel({ onHide, onAttach, project }: { onHide: () => void; onAttach?: (shot: BrowserScreenshot) => void; project?: string }) {
-  const { state, frame, error: unreachable, refresh, setState } = useBrowser(true);
+  const { state, frame, error: unreachable, refresh, setState, setBookmarks } = useBrowser(true);
   const tabs = state?.tabs ?? [];
   const front = tabs.find((t) => t.id === state?.front) ?? null;
 
@@ -88,7 +94,8 @@ export const BrowserPanel = memo(function BrowserPanel({ onHide, onAttach, proje
   const [servers, setServers] = useState<BrowserDevServer[]>([]);
   const [active, setActive] = useState(-1);
   const stored = useMemo(() => (listed ? { last: lastAddress(project), recent: recentAddresses() } : { recent: [] }), [listed, project]);
-  const suggestions = listed ? suggestionsFor({ servers, ...stored, typed: editing ? draft : "" }) : [];
+  const bookmarks = state?.bookmarks ?? [];
+  const suggestions = listed ? suggestionsFor({ servers, bookmarks, ...stored, typed: editing ? draft : "" }) : [];
   useEffect(() => { setActive(-1); }, [listed, draft]);
   const asked = useRef(0);
   const focused = () => {
@@ -130,6 +137,26 @@ export const BrowserPanel = memo(function BrowserPanel({ onHide, onAttach, proje
       setSaid(`Attached ${full ? "the whole page" : "the visible area"} to your message${shot.cut ? " (the page is too long for one picture, so it stops partway)" : ""}.`);
     } catch (e) { fail(e); }
     finally { setShooting(false); }
+  };
+
+  // Bookmarks. Each change answers the whole list, shown at once; the stream brings the same to
+  // every other window.
+  const marked = front ? bookmarks.find((b) => b.url === front.url) : undefined;
+  const markable = !!front && openable(front.url);
+  const changeMarks = async (change: Promise<{ bookmarks: BrowserBookmark[] }>) => {
+    setProblem("");
+    try { setBookmarks((await change).bookmarks); } catch (e) { fail(e); }
+  };
+  const star = () => {
+    if (!front) return;
+    void changeMarks(marked ? removeBookmark(marked.id) : addBookmark(front.url, tabLabel(front)));
+  };
+  const openMark = async (url: string, newTab: boolean) => {
+    setProblem("");
+    try {
+      if (front && !newTab) await navigate(front.id, url);
+      else { await openTab(url); await refresh(); }
+    } catch (e) { fail(e); }
   };
 
   // The front tab's size and colour scheme.
@@ -199,6 +226,9 @@ export const BrowserPanel = memo(function BrowserPanel({ onHide, onAttach, proje
                     else { setEditing(false); setProblem(""); }
                   }
                 }} />
+              <button type="button" className={cx("hist-icon browser-star", marked && "on")} aria-pressed={!!marked} disabled={!markable}
+                aria-label={marked ? "Remove the bookmark" : "Bookmark this page"} title={marked ? `Remove the bookmark “${marked.title}”` : "Bookmark this page"}
+                onClick={star}><Icon name="star" /></button>
               {suggestions.length > 0 && (
                 <ul className="popover browser-suggestions" id="browser-suggestions" role="listbox" aria-label="Suggestions">
                   {suggestions.map((sg, i) => (
@@ -231,6 +261,10 @@ export const BrowserPanel = memo(function BrowserPanel({ onHide, onAttach, proje
                 : <span className="hist-icon" aria-hidden="true" />}
               {front?.loading && <span className="browser-loading" role="progressbar" aria-label="Loading" />}
             </form>
+            <BookmarksBar bookmarks={bookmarks} onOpen={(url, newTab) => void openMark(url, newTab)}
+              onRename={(id, title) => void changeMarks(renameBookmark(id, title))}
+              onRemove={(id) => void changeMarks(removeBookmark(id))}
+              onMove={(id, to) => void changeMarks(moveBookmark(id, to))} />
             {problem && <div className="form-error browser-error" role="alert">{problem}</div>}
             {said && !problem && <div className="browser-said" role="status">{said}</div>}
             {unreachable && !state && <div className="form-error browser-error" role="alert">{unreachable}</div>}

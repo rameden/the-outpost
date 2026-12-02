@@ -21,6 +21,7 @@
 import type { ServerResponse } from "node:http";
 import { BROWSER_SIZES, type BrowserConsoleLine, type BrowserCrew, type BrowserDriver, type BrowserEmulation, type BrowserFrame, type BrowserInput, type BrowserScreenshot, type BrowserState, type BrowserTab } from "../../shared/browser.js";
 import { refuse } from "../../utils/http.js";
+import { loadBookmarks } from "../../stores/bookmarks.store.js";
 import { findChrome, launchChrome, stopChrome, type Chrome } from "./chrome.service.js";
 import { toAddress } from "./address.service.js";
 
@@ -78,11 +79,14 @@ export function browserState(): BrowserState {
     ...(front ? { front } : {}),
     driver,
     ...(held ? { held: { ...held } } : {}),
+    bookmarks: loadBookmarks(),
   };
 }
 
 const sse = (res: ServerResponse, event: string, data: unknown) => res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
 let stateQueued = false;
+// The bookmarks changed (bookmarks.store.ts): every open panel is sent the state again.
+export const bookmarksChanged = () => stateChanged();
 // Told to every stream, once per turn of the event loop however many things changed in it.
 function stateChanged() {
   if (stateQueued) return;

@@ -2,7 +2,7 @@
 // its state, opening, closing and switching tabs, going places, and your input on the page.
 // The stream of pictures is useBrowser's (ui/src/browser/useBrowser.ts), at browserStreamUrl.
 
-import type { BrowserDevServer, BrowserInput, BrowserScheme, BrowserScreenshot, BrowserSize, BrowserState, BrowserTab } from "../../../src/shared/browser.ts";
+import type { BrowserBookmarks, BrowserDevServer, BrowserInput, BrowserScheme, BrowserScreenshot, BrowserSize, BrowserState, BrowserTab } from "../../../src/shared/browser.ts";
 import { api } from "./api.service.ts";
 
 export const browserState = () => api<BrowserState>("/api/browser");
@@ -26,3 +26,9 @@ export const giveBack = () => api<BrowserState>("/api/browser/driver", { take: f
 export const emulate = (tab: string, change: { size?: BrowserSize; scheme?: BrowserScheme }) => api<{ tab: BrowserTab }>("/api/browser/emulate", { tab, ...change });
 // The dev servers this outpost's terminals and the crew's commands have up, for the address bar.
 export const devServers = () => api<{ servers: BrowserDevServer[] }>("/api/browser/servers");
+// The outpost's bookmarks: each change answers the whole list as it now is (and every open panel
+// is sent it in the browser's state).
+export const addBookmark = (url: string, title?: string) => api<BrowserBookmarks>("/api/browser/bookmarks/add", { url, ...(title ? { title } : {}) });
+export const renameBookmark = (id: string, title: string) => api<BrowserBookmarks>("/api/browser/bookmarks/rename", { id, title });
+export const removeBookmark = (id: string) => api<BrowserBookmarks>("/api/browser/bookmarks/remove", { id });
+export const moveBookmark = (id: string, to: number) => api<BrowserBookmarks>("/api/browser/bookmarks/move", { id, to });
