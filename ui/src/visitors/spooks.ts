@@ -116,7 +116,7 @@ const GREETINGS = [
   "Behind you! Kidding.", "No tricks. Mostly treats.", "Things going bump? That's us.", "A chill in the air. You're welcome.",
   "Witching hour's my lunch break.", "Creeping it real.", "Just passing through. Literally.", "Fangs for having me.",
   "Lovely night for a fright.", "Keep the porch light on.", "Is that a cold spot? Cosy.", "One night a year. Worth it.",
-  "The cat let me in.", "Mind the bats. They're shy.", "Costume? What costume?", "Halloween crew, reporting in.",
+  "The cat let me in.", "Mind the bats. They're shy.", "Costume? What costume?", "Fright night, reporting in.",
   "I heard there's a backlog. Spooky.", "Your bugs don't scare me.", "The scariest thing here? Mondays.", "Ooooooh. That's hello.",
   "From the pumpkin patch, with love.", "Don't look under the desk.", "Midnight shift. Again.", "I come in pieces. Peace! Peace.",
   "Eerie in here. Well done.", "Somebody order a haunting?", "I only rattle on request.", "Dead on time. As ever.",
