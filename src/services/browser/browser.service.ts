@@ -3,7 +3,8 @@
 // The Browser panel beside the conversation shows a tab as a stream of JPEG frames (Chrome's
 // screencast) and sends your clicks and keys back; this is what sits between them. It keeps the
 // tabs' addresses, titles and loading state current from Chrome's own events, keeps each tab's
-// last 200 console lines, and runs a tab's screencast only while some stream watches it, acking
+// last 200 console lines and 300 requests (devtools.service.ts, for the panel's Console and
+// Network, and the crew's browser_console and browser_network), and runs a tab's screencast only while some stream watches it, acking
 // each frame once it has gone out so a slow page is sent fewer frames rather than a backlog.
 //
 // Chrome is started when a tab is first opened (never just by looking), started again if it has
@@ -19,11 +20,13 @@
 // screenshotTab saves one with the uploads, for the camera button to attach to a message.
 
 import type { ServerResponse } from "node:http";
-import { BROWSER_SIZES, type BrowserConsoleLine, type BrowserCrew, type BrowserDriver, type BrowserEmulation, type BrowserFrame, type BrowserInput, type BrowserScreenshot, type BrowserState, type BrowserTab } from "../../shared/browser.js";
+import { BROWSER_SIZES, type BrowserConsoleLine, type BrowserEvaluate, type BrowserRequest, type BrowserRequestDetails, type BrowserResponseBody, type BrowserCrew, type BrowserDriver, type BrowserEmulation, type BrowserFrame, type BrowserInput, type BrowserScreenshot, type BrowserState, type BrowserTab } from "../../shared/browser.js";
 import { refuse } from "../../utils/http.js";
 import { loadBookmarks } from "../../stores/bookmarks.store.js";
 import { findChrome, launchChrome, stopChrome, type Chrome } from "./chrome.service.js";
 import { toAddress } from "./address.service.js";
+import { apiLine, bodyOf, describe, exceptionLine, keptLine, logLine, Requests, type BrowserFailedRequest } from "./devtools.service.js";
+export type { BrowserFailedRequest } from "./devtools.service.js";
 
 const CONSOLE_KEEP = 200;
 const IDLE_MS = 10 * 60_000;
@@ -42,12 +45,8 @@ type Tab = BrowserTab & {
   emulation: BrowserEmulation;
   spare?: boolean; // the blank tab Chrome starts with, used for the first tab you open
   refs: Map<string, number>; // the crew's element refs from its last read of the page, to backend node ids
-  failed: BrowserFailedRequest[]; // the last requests that failed, newest last
-  requests: Map<string, { url: string; method: string; type?: string }>; // the ones under way
+  net: Requests; // its last requests, oldest first
 };
-// A request the page made that failed: an answer of 400 or more, or none at all (error).
-export type BrowserFailedRequest = { url: string; method: string; type?: string; status?: number; statusText?: string; error?: string; at: number };
-const FAILED_KEEP = 100;
 // A stream from a page. tab: the tab it asked for; none means it follows the front tab.
 type Watcher = { res: ServerResponse; tab?: string; follows: boolean };
 
@@ -126,16 +125,20 @@ async function start(path: string): Promise<Chrome> {
   cdp.on("Page.frameStoppedLoading", ({ frameId }, s) => { const t = bySession(s); if (t && frameId === t.id) setLoading(t, false); });
   cdp.on("Page.frameNavigated", ({ frame }, s) => { const t = bySession(s); if (t && !frame.parentId) void historyChanged(t); });
   cdp.on("Page.navigatedWithinDocument", ({ frameId }, s) => { const t = bySession(s); if (t && frameId === t.id) void historyChanged(t); });
-  cdp.on("Runtime.consoleAPICalled", (p, s) => { const t = bySession(s); if (t) consoleLine(t, consoleLevel(p.type), (p.args ?? []).map(describe).join(" ")); });
-  cdp.on("Log.entryAdded", ({ entry }, s) => { const t = bySession(s); if (t) consoleLine(t, logLevel(entry.level), entry.text + (entry.url ? ` (${entry.url})` : "")); });
+  cdp.on("Runtime.consoleAPICalled", (p, s) => { const t = bySession(s); if (t) consoleLine(t, apiLine(p)); });
+  cdp.on("Runtime.exceptionThrown", ({ exceptionDetails }, s) => { const t = bySession(s); if (t) consoleLine(t, exceptionLine(exceptionDetails)); });
+  cdp.on("Log.entryAdded", ({ entry }, s) => { const t = bySession(s); if (t) consoleLine(t, logLine(entry)); });
   cdp.on("Page.frameNavigated", ({ frame }, s) => { const t = bySession(s); if (t && !frame.parentId) t.refs.clear(); }); // (a new page: the old refs point at nothing)
-  cdp.on("Network.requestWillBeSent", ({ requestId, request, type }, s) => { const t = bySession(s); if (t) requestStarted(t, requestId, { url: request.url, method: request.method, type }); });
-  cdp.on("Network.responseReceived", ({ requestId, response }, s) => {
-    const t = bySession(s);
-    if (t && response.status >= 400) requestFailed(t, requestId, { status: response.status, statusText: response.statusText || undefined }, response.url);
-  });
-  cdp.on("Network.loadingFailed", ({ requestId, errorText, canceled }, s) => { const t = bySession(s); if (t && !canceled) requestFailed(t, requestId, { error: errorText }); });
-  cdp.on("Network.loadingFinished", ({ requestId }, s) => { bySession(s)?.requests.delete(requestId); });
+  // Each request the page makes, as it goes: sent (again, if redirected), answered, done or failed.
+  const net = (event: string, change: (r: Requests, p: any) => BrowserRequest[] | void) =>
+    cdp.on(event, (p, s) => { const t = bySession(s); if (t) requestsChanged(t, change(t.net, p) ?? []); });
+  net("Network.requestWillBeSent", (r, p) => r.sent(p));
+  net("Network.requestWillBeSentExtraInfo", (r, p) => r.extraRequest(p));
+  net("Network.responseReceived", (r, p) => r.received(p));
+  net("Network.responseReceivedExtraInfo", (r, p) => r.extraResponse(p));
+  net("Network.requestServedFromCache", (r, p) => r.cached(p.requestId));
+  net("Network.loadingFinished", (r, p) => r.finished(p));
+  net("Network.loadingFailed", (r, p) => r.failed(p));
 
   chrome = c;
   try {
@@ -190,7 +193,7 @@ function adopt(info: { targetId: string; url: string; title: string }, spare = f
   const existing = tabs.get(info.targetId);
   if (existing) return existing;
   const t: Tab = { id: info.targetId, url: info.url, title: info.title, loading: false, canGoBack: false, canGoForward: false, console: [], casting: false, viewport: { ...viewport }, panel: { ...viewport }, emulation: { size: "fit", scheme: "auto" }, ready: Promise.resolve(),
-    refs: new Map(), failed: [], requests: new Map(), ...(spare ? { spare } : {}) };
+    refs: new Map(), net: new Requests(info.targetId), ...(spare ? { spare } : {}) };
   tabs.set(t.id, t);
   t.ready = attach(t).catch((e) => { console.error(`browser: couldn't attach to a tab: ${e instanceof Error ? e.message : e}`); });
   stateChanged();
@@ -528,23 +531,78 @@ export function pngSize(base64: string): { width: number; height: number } | nul
 
 // ---- console ----
 
-const consoleLevel = (type: string): BrowserConsoleLine["level"] =>
-  type === "warning" ? "warn" : type === "error" || type === "assert" ? "error" : type === "info" ? "info" : type === "debug" ? "debug" : "log";
-const logLevel = (level: string): BrowserConsoleLine["level"] =>
-  level === "warning" ? "warn" : level === "error" ? "error" : level === "verbose" ? "debug" : "info";
-function describe(a: { type?: string; value?: unknown; description?: string; unserializableValue?: string }): string {
-  if (a.value !== undefined) return typeof a.value === "string" ? a.value : JSON.stringify(a.value);
-  return a.unserializableValue ?? a.description ?? a.type ?? "";
-}
-
-function consoleLine(t: Tab, level: BrowserConsoleLine["level"], text: string) {
-  const line: BrowserConsoleLine = { tab: t.id, level, text: text.slice(0, 10_000), at: Date.now() };
+function consoleLine(t: Tab, l: Parameters<typeof keptLine>[1]): BrowserConsoleLine {
+  const line = keptLine(t.id, l);
   t.console.push(line);
   if (t.console.length > CONSOLE_KEEP) t.console.splice(0, t.console.length - CONSOLE_KEEP);
   for (const w of watchers) if (w.tab === t.id) sse(w.res, "console", line);
+  return line;
 }
 
 export const consoleOf = (id: string): BrowserConsoleLine[] => [...(tabs.get(id)?.console ?? [])];
+// What the crew may read of a console: the page's own lines, never what you ran in it.
+const pageLines = (t: Tab) => t.console.filter((l) => l.kind !== "input" && l.kind !== "result");
+
+const EVAL_MS = 10_000;
+// Run what you typed in the Console in the tab's page, as Chrome's console would (await works, and
+// $0, $$ and the like), and log it and what it gave. Not on a page a crew member is using.
+export async function evaluateTab(id: unknown, expression: unknown): Promise<BrowserEvaluate> {
+  if (typeof expression !== "string" || !expression.trim()) throw refuse(400, "Nothing to run.");
+  if (expression.length > 100_000) throw refuse(400, "That's too long to run.");
+  const { t, send } = await sessionOf(id);
+  notWhileDriven(t);
+  const lines = [consoleLine(t, { level: "log", text: expression, kind: "input" })];
+  let late: NodeJS.Timeout | undefined;
+  try {
+    const r = await Promise.race([
+      send("Runtime.evaluate", { expression, replMode: true, includeCommandLineAPI: true, awaitPromise: true, generatePreview: true, userGesture: true }),
+      new Promise<null>((ok) => { late = setTimeout(() => ok(null), EVAL_MS); }),
+    ]);
+    if (!r) lines.push(consoleLine(t, { level: "warn", text: `Still running after ${EVAL_MS / 1000} seconds: its answer won't be shown.`, kind: "result" }));
+    else if (r.exceptionDetails) lines.push(consoleLine(t, { ...exceptionLine(r.exceptionDetails), kind: "result" }));
+    else lines.push(consoleLine(t, { level: "log", text: describe(r.result ?? {}, true), kind: "result" }));
+  } catch (e) {
+    lines.push(consoleLine(t, { level: "error", text: e instanceof Error ? e.message : String(e), kind: "result" }));
+  } finally { clearTimeout(late); }
+  return { lines };
+}
+
+// Forget a tab's console or its requests; every stream on it is told.
+export function clearTab(id: unknown, what: unknown): { ok: true } {
+  if (what !== "console" && what !== "network") throw refuse(400, 'what is "console" or "network".');
+  const t = tabOf(id);
+  if (what === "console") t.console = [];
+  else t.net.clear();
+  for (const w of watchers) if (w.tab === t.id) sse(w.res, "clear", { tab: t.id, what });
+  return { ok: true };
+}
+
+// ---- requests ----
+
+function requestsChanged(t: Tab, rows: BrowserRequest[]) {
+  if (!rows.length) return;
+  for (const w of watchers) if (w.tab === t.id) for (const r of rows) sse(w.res, "network", r);
+}
+
+// A request's headers, timing and the rest, while the tab still keeps it.
+export function requestDetails(tab: unknown, id: unknown): BrowserRequestDetails {
+  const d = typeof id === "string" ? tabOf(tab).net.details(id) : undefined;
+  if (!d) throw refuse(404, "That request isn't kept any more.");
+  return d;
+}
+
+// What a request was answered with, asked of Chrome when you look (it keeps bodies only for a while).
+export async function responseBody(tab: unknown, id: unknown): Promise<BrowserResponseBody> {
+  const { t, send } = await sessionOf(tab);
+  const row = typeof id === "string" ? t.net.get(id) : undefined;
+  if (!row) throw refuse(404, "That request isn't kept any more.");
+  if (!row.done) throw refuse(409, "It hasn't finished yet.");
+  if (row.error) throw refuse(404, "It got no answer, so there's no body.");
+  // (A redirect's row, "<id>:<n>", has no body of its own.)
+  if (/:\d+$/.test(row.id)) throw refuse(404, "A redirect has no body.");
+  try { return bodyOf(await send("Network.getResponseBody", { requestId: row.id }), row.mimeType); }
+  catch { throw refuse(404, "Chrome no longer has this answer's body."); }
+}
 
 // ---- the screencast ----
 
@@ -604,7 +662,7 @@ export function jpegSize(base64: string): { width: number; height: number } | nu
 
 // ---- streams ----
 
-// A page's stream: the state at once, then the watched tab's newest frame and its console so far,
+// A page's stream: the state at once, then the watched tab's newest frame, its console and its requests so far,
 // then whatever changes. With no tab asked for it follows the front tab. Never starts Chrome.
 export function streamBrowser(res: ServerResponse, tab: string | null, onClose: (fn: () => void) => void): void {
   if (tab) tabOf(tab); // 404 for a tab that has gone
@@ -615,6 +673,7 @@ export function streamBrowser(res: ServerResponse, tab: string | null, onClose: 
   const t = w.tab ? tabs.get(w.tab) : undefined;
   if (t?.frame) sse(res, "frame", t.frame);
   for (const line of t?.console ?? []) sse(res, "console", line);
+  for (const r of t?.net.list() ?? []) sse(res, "network", r);
   idleCheck();
   void castWhatIsWatched();
   const ping = setInterval(() => res.write(": ping\n\n"), PING_MS);
@@ -637,21 +696,7 @@ export function endBrowser(): void {
 // For tests: how many streams are watching, and whether a tab's screencast runs.
 export const browserWatchers = () => watchers.size;
 export const casting = (id: string) => !!tabs.get(id)?.casting;
-export const failedOf = (id: string): BrowserFailedRequest[] => [...(tabs.get(id)?.failed ?? [])];
-
-// ---- failed requests ----
-
-function requestStarted(t: Tab, id: string, r: { url: string; method: string; type?: string }) {
-  t.requests.set(id, r);
-  if (t.requests.size > 500) t.requests.delete(t.requests.keys().next().value!); // (one that never finished)
-}
-
-function requestFailed(t: Tab, id: string, how: { status?: number; statusText?: string; error?: string }, url?: string) {
-  const r = t.requests.get(id);
-  t.requests.delete(id);
-  t.failed.push({ url: r?.url ?? url ?? "", method: r?.method ?? "GET", ...(r?.type ? { type: r.type } : {}), ...how, at: Date.now() });
-  if (t.failed.length > FAILED_KEEP) t.failed.splice(0, t.failed.length - FAILED_KEEP);
-}
+export const failedOf = (id: string): BrowserFailedRequest[] => tabs.get(id)?.net.failures() ?? [];
 
 // ---- the crew ----
 //
@@ -959,5 +1004,5 @@ export async function crewCapture(who: BrowserCrew, full = false): Promise<Brows
 // Their tab's console and failed requests, and every tab there is (with theirs marked by crew).
 export async function crewLogs(who: BrowserCrew): Promise<{ tab: BrowserTab; console: BrowserConsoleLine[]; failed: BrowserFailedRequest[] }> {
   const { t } = await crewSession(who);
-  return { tab: publicTab(t), console: [...t.console], failed: [...t.failed] };
+  return { tab: publicTab(t), console: pageLines(t), failed: t.net.failures().slice(-100) };
 }
