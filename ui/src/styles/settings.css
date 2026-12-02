@@ -32,6 +32,12 @@
   font: 14px var(--sans); color: var(--text); padding: 7px 10px; border-radius: 8px; border: 1px solid var(--field); background: var(--surface); min-width: 0;
 }
 .set-control > select, .set-control > input:not([type="checkbox"]) { width: 100%; max-width: 320px; }
+/* Settings → Appearance: how often a decoration's visitors come, and how many at once. */
+.visitor-sliders { display: grid; gap: 6px; width: min(420px, 100%); }
+.visitor-sliders label { display: grid; grid-template-columns: 74px 1fr 92px; align-items: center; gap: 10px; font-size: 13px; color: var(--muted); }
+.set-control .visitor-sliders input[type="range"] { width: 100%; margin: 0; padding: 0; border: 0; background: none; accent-color: var(--accent); }
+.visitor-sliders input[type="range"]:disabled { opacity: .45; }
+.visitor-sliders output { color: var(--text); font-weight: 600; }
 .set-control input.grow { width: 100%; max-width: none; flex: 1; }
 .set-control .switch { margin-right: 0; }
 .set-actions { display: flex; align-items: center; gap: 8px; padding: 14px 0; flex-wrap: wrap; }

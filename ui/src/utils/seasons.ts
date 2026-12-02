@@ -19,12 +19,12 @@ export interface Season {
   to: string;   // "MM-DD", the last day (it may be in the next year)
   effect: Effect | null;
   lights: boolean;
-  visitors?: "elves" | "dwarves"; // who drops by to do odd jobs along the bottom of the window (visitors/Visitors.tsx)
+  visitors?: "elves" | "spooks" | "dwarves"; // who drops by to do odd jobs along the bottom of the window (visitors/Visitors.tsx)
 }
 
 export const SEASONS = [
   { id: "winter", name: "Winter", about: "Snow, a string of lights, a frosty orb, and an elf who drops by now and then to do an odd job.", from: "12-01", to: "01-06", effect: "snow", lights: true, visitors: "elves" },
-  { id: "halloween", name: "Halloween", about: "A few bats, lights and a pumpkin-and-plum orb.", from: "10-24", to: "10-31", effect: "bats", lights: true },
+  { id: "halloween", name: "Halloween", about: "A few bats, lights, a pumpkin-and-plum orb, and a pumpkin-head, a ghost or one of their friends who drops by now and then to do an odd job.", from: "10-24", to: "10-31", effect: "bats", lights: true, visitors: "spooks" },
   { id: "newyear", name: "New Year", get about() { return `Falling confetti, with a burst of it each time ${an("expedition")} finishes, gold lights and a gold orb, and a dwarf in a sparkly jacket who drops by now and then.`; }, from: "12-31", to: "01-01", effect: "confetti", lights: true, visitors: "dwarves" },
 ] as const satisfies readonly Season[];
 export type SeasonId = (typeof SEASONS)[number]["id"];

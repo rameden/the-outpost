@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useState } from "react";
 import { api } from "../services/api.service.ts";
+import { visitorPace, visitorsAtOnce } from "../stores/prefs.store.ts";
 import { PALETTES, choosePack, modeNow, paletteNow, seasonChoice, seasonNow, setMode, setPalette, setSeason, type Mode, type PaletteId, type SeasonChoice } from "../stores/themes.store.ts";
 import { SEASONS, seasonById } from "../utils/seasons.ts";
+import { VISIT_PACES } from "../visitors/visit.ts";
 import { shortDate } from "../utils/format.ts";
 import { w } from "../utils/words.ts";
 import type { CampState } from "../types/camp.ts";
@@ -24,6 +26,8 @@ export function Appearance({ S, refresh }: { S: CampState; refresh: () => void }
   const [palette, setPaletteShown] = useState<PaletteId>(paletteNow);
   const [season, setSeasonShown] = useState<SeasonChoice>(seasonChoice);
   const inSeason = seasonById(seasonNow())?.name;
+  const pace = visitorPace.use(), many = visitorsAtOnce.use();
+  const paceName = VISIT_PACES[pace]?.name ?? "Never";
   const decorNow = season === "auto" ? (inSeason ? `Today that's ${inSeason}.` : "Nothing is in season today.") : season ? seasonById(season)?.about ?? "" : "";
   // The camp keeps the pack (the crew is renamed in what they read and write too); the page wears
   // it at once, colours and all: colours you chose before give way to the pack's.
@@ -77,7 +81,7 @@ export function Appearance({ S, refresh }: { S: CampState; refresh: () => void }
           ))}
         </div>
       </Row>
-      <Row label="Decorations" wide help={<>Only for looks: snow, bats or confetti, a string of lights, a tint on the orb, and in Winter and at New Year a little visitor who drops by now and then to do an odd job, on top of any theme pack and colours. Nothing the {w("crew")} reads or writes changes, and the choice is kept in this browser. To rename the {w("crew")} to match, choose the theme pack of the same name. {decorNow} If your system asks for less motion, nothing moves.</>}>
+      <Row label="Decorations" wide help={<>Only for looks: snow, bats or confetti, a string of lights, a tint on the orb, and a little visitor who drops by now and then to do an odd job, on top of any theme pack and colours. Nothing the {w("crew")} reads or writes changes, and the choice is kept in this browser. To rename the {w("crew")} to match, choose the theme pack of the same name. {decorNow} If your system asks for less motion, nothing moves.</>}>
         <div className="looks" role="group" aria-label="Decorations">
           {decorChoices().map((d) => (
             <button key={d.id || "off"} type="button" className="look decor" aria-pressed={season === d.id} title={d.about}
@@ -85,6 +89,22 @@ export function Appearance({ S, refresh }: { S: CampState; refresh: () => void }
           ))}
         </div>
       </Row>
+      {season && <Row label="Visitors" wide help="How often a decoration's little visitor drops by to do an odd job, and how many can be about at once. Never keeps them away, and leaves the rest of the decoration as it is. Kept in this browser.">
+        <div className="visitor-sliders">
+          <label>
+            <span>How often</span>
+            <input type="range" min={visitorPace.min} max={visitorPace.max} step={1} value={pace} aria-valuetext={paceName}
+              onChange={(ev) => visitorPace.set(Number(ev.target.value))} />
+            <output>{paceName}</output>
+          </label>
+          <label>
+            <span>At once</span>
+            <input type="range" min={visitorsAtOnce.min} max={visitorsAtOnce.max} step={1} value={many} disabled={pace === 0}
+              aria-valuetext={`Up to ${many}`} onChange={(ev) => visitorsAtOnce.set(Number(ev.target.value))} />
+            <output>{`Up to ${many}`}</output>
+          </label>
+        </div>
+      </Row>}
     </>
   );
 }

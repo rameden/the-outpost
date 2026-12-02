@@ -1,6 +1,7 @@
 /* ---------- A decoration's visitors ----------
-   Winter's elves and New Year's dwarves (visitors/Visitors.tsx): one at a time, along the bottom of
-   the window, over the page and under every menu and dialog, taking no clicks. A visit is five
+   Winter's elves, Halloween's spooks and New Year's dwarves (visitors/Visitors.tsx): one at a time,
+   along the bottom of the window or somewhere up it (--rise: 0 the bottom, 1 as high as leaves room
+   for the job above), over the page and under every menu and dialog, taking no clicks. A visit is five
    stages (.s-in, .s-hello, .s-work, .s-done, .s-out); the page gives each one's length as --lasts,
    the job's as --work, and where the figure walks from and to as --from and --to. Everything is
    drawn in whole pixels and mostly moves in steps, as Barnstorm's builders do; the colours are the
@@ -12,11 +13,15 @@
    two of them can be at work on one thing at once. */
 .visitors { position: fixed; inset: 0; overflow: hidden; pointer-events: none; z-index: 15; }
 .visitors svg { display: block; }
-.visitor { position: absolute; left: 0; bottom: 0; width: 0; height: 0; transform: translateX(var(--to)); }
+.visitors { --floor: calc(var(--rise, 0) * max(0px, 100% - 270px)); }
+.visitor { position: absolute; left: 0; bottom: var(--floor); width: 0; height: 0; transform: translateX(var(--to)); }
 .visitor.walking { animation: v-go var(--lasts) linear both; }
 .visitor-body { position: absolute; left: -14px; bottom: 0; width: 27px; height: 33px; }
 .visitor-body.flip { transform: scaleX(-1); }
 .visitor-sprite { position: absolute; inset: 0; transform-origin: 50% 100%; }
+/* One with no feet to put down hovers a little off the floor, and bobs. */
+.visitor-body.floats { animation: v-float 1.4s steps(1) infinite; }
+.pops.s-in .floats, .pops.s-out .floats { animation: none; }
 .v-a, .v-b, .v-glit { position: absolute; left: 0; bottom: 0; }
 .v-b { visibility: hidden; }
 .walking .v-a, .pose-dance .v-a { animation: v-step .2s steps(1) infinite; }
@@ -36,9 +41,11 @@
 .s-work.pose-climb .visitor-sprite { animation: v-climb var(--lasts) steps(1) both; }
 .s-work.pose-skate .visitor-sprite { animation: v-skate calc(var(--lasts) / 2) ease-in-out 2 both; }
 .s-work.pose-jump .visitor-sprite { animation: v-jump var(--lasts) ease-out both; }
+.s-work.pose-soar .visitor-sprite { animation: v-soar var(--lasts) ease-in-out both; }
 .s-done .visitor-sprite { animation: v-hop .36s ease-out; }                    /* job done: a little jump */
 .pops.s-in .visitor-sprite { animation: v-up var(--lasts) ease-out both; }     /* up from under the edge, and back */
 .pops.s-out .visitor-sprite { animation: v-down .4s ease-in both; }
+.pops.s-in .visitor-body, .pops.s-out .visitor-body { clip-path: inset(-300px -300px 0 -300px); } /* up through its floor, wherever that is */
 /* What it says: a square bubble over its head, opening towards the middle of the page so it stays in the window. */
 .visitor-bubble { position: absolute; bottom: 41px; padding: 3px 6px; border: 2px solid #16233f; background: #fffdf5; color: #16233f; font: bold 11px/12px ui-monospace, Menlo, Consolas, monospace; white-space: nowrap; animation: v-say var(--lasts) steps(1) both; }
 .visitor-bubble::after { content: ""; position: absolute; top: 100%; width: 4px; height: 5px; border: 2px solid #16233f; border-top: 0; background: #fffdf5; }
@@ -46,7 +53,7 @@
 .visitor-bubble.left { left: -20px; } .visitor-bubble.left::after { left: 15px; }
 .visitor-bubble.right { right: -20px; } .visitor-bubble.right::after { right: 15px; }
 /* What the job puts on the floor, ahead of where the figure stopped; it goes as the figure does. */
-.visitor-props { position: absolute; left: 0; bottom: 0; width: 0; height: 0; }
+.visitor-props { position: absolute; left: 0; bottom: var(--floor); width: 0; height: 0; }
 .visitor-set.going { animation: v-fade 1s steps(4, jump-none) .4s both; }
 .vp { position: absolute; }
 /* A number or a letter reads the right way round, whichever side the figure came in from. */
@@ -75,6 +82,7 @@
 
 /* The figure. */
 @keyframes v-go { from { transform: translateX(var(--from)); } }
+@keyframes v-float { 0% { translate: 0 -3px; } 50%, 100% { translate: 0 -6px; } }
 @keyframes v-bob { 50%, 100% { transform: translateY(-3px); } }
 @keyframes v-hop { 50% { transform: translateY(-9px); } }
 @keyframes v-up { from { transform: translateY(36px); } }
@@ -88,6 +96,8 @@
 /* Out along the ice, round, and back. */
 @keyframes v-skate { 0% { transform: none; } 46% { transform: translateX(78px); } 50% { transform: translateX(78px) scaleX(-1); } 96% { transform: scaleX(-1); } 100% { transform: none; } }
 @keyframes v-jump { 0%, 44% { transform: none; } 52% { transform: translateY(-14px); } 60%, 100% { transform: none; } }
+/* Up off the floor, out over the page, round, and back down. */
+@keyframes v-soar { 0%, 6% { transform: none; } 22% { transform: translate(24px, -39px); } 48% { transform: translate(102px, -54px); } 52% { transform: translate(102px, -54px) scaleX(-1); } 78% { transform: translate(24px, -39px) scaleX(-1); } 94% { transform: scaleX(-1); } 95%, 100% { transform: none; } }
 @keyframes v-say { 0%, 86%, 92%, 97% { opacity: 1; } 89%, 95%, 100% { opacity: 0; } } /* it flickers out */
 @keyframes v-fade { to { opacity: 0; } }
 @keyframes v-melt { to { transform: scaleY(.15); } }

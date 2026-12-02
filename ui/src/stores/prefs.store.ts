@@ -4,6 +4,7 @@
 
 import { useSyncExternalStore } from "react";
 import { storeGet, storeSet } from "../services/api.service.ts";
+import { PACE, VISIT_PACES } from "../visitors/visit.ts";
 
 const CHANGED = "camp:pref";
 
@@ -25,3 +26,18 @@ function flag(key: string) {
 
 // Today's cost (or, on the subscription, its estimate at API prices) in the top bar's status menu.
 export const showCost = flag("camp-show-cost");
+
+// A number from min to max, `fallback` until you choose another.
+function level(key: string, min: number, max: number, fallback: number) {
+  const get = () => { const kept = storeGet(key); const n = kept ? Number(kept) : NaN; return Number.isInteger(n) && n >= min && n <= max ? n : fallback; };
+  return {
+    get, min, max,
+    set(n: number) { storeSet(key, String(Math.min(max, Math.max(min, Math.round(n))))); window.dispatchEvent(new Event(CHANGED)); },
+    use: () => useSyncExternalStore(subscribe, get),
+  };
+}
+
+// A decoration's visitors (visitors/Visitors.tsx): how often one comes, from never (0) to all the
+// time (VISIT_PACES in visit.ts has what each step means), and how many can be about at once.
+export const visitorPace = level("camp-visitor-pace", 0, VISIT_PACES.length - 1, PACE);
+export const visitorsAtOnce = level("camp-visitors-at-once", 1, 4, 1);

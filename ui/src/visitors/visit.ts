@@ -1,9 +1,10 @@
-// A decoration's visitors: now and then a little figure (Winter's elves, New Year's dwarves: cousins
-// of Barnstorm's builders, drawn the same way, a pixel at a time) walks in along the bottom of the
-// window, says something, does one small job and goes.
+// A decoration's visitors: now and then a little figure (Winter's elves, Halloween's spooks, New
+// Year's dwarves: cousins of Barnstorm's builders, drawn the same way, a pixel at a time) walks in
+// from the side of the window, along the bottom or somewhere up it, says something, does one
+// small job and goes.
 //
 // This file is what a visit is and how one is planned, and knows nothing of the page: a cast
-// (elves.ts, dwarves.ts) is who comes, what they say and the jobs they do; a job is its lines, how
+// (elves.ts, spooks.ts, dwarves.ts) is who comes, what they say and the jobs they do; a job is its lines, how
 // long it takes, and what's in the visitor's hands and on the floor while it's done; planVisit
 // rolls the dice for the next one. Visitors.tsx puts it on the page; how it moves is
 // styles/visitors.css, by way of the moves in moves.ts.
@@ -34,8 +35,8 @@ export interface Part extends Partial<Drawing> {
 export interface Held extends Part { on?: readonly Stage[]; busy?: string }
 
 // What the visitor itself does while it works: looks busy (if nothing's said), or stands still,
-// hops, dances, sways, lies down, climbs, skates out and back, or jumps once.
-export type Pose = "still" | "hop" | "dance" | "sway" | "lie" | "climb" | "skate" | "jump";
+// hops, dances, sways, lies down, climbs, skates out and back, jumps once, or flies a lap over the page.
+export type Pose = "still" | "hop" | "dance" | "sway" | "lie" | "climb" | "skate" | "jump" | "soar";
 
 export interface Job {
   name: string;
@@ -46,26 +47,37 @@ export interface Job {
   travel?: { speed: number; span: number };   // the work is done on the move: px a second, over this much floor, back towards its edge
   pops?: boolean;                             // it doesn't walk in: it comes up from under the edge where it stands
   pose?: Pose;
+  by?: readonly string[];                     // the only kinds of figure that do it, by name (any of the cast's, if not said)
   held?: (v: Visit) => readonly Held[];
   parts?: (v: Visit) => readonly Part[];      // what the job puts on the floor, from when the work starts
+}
+
+// One kind of figure: nine pixels by eleven, the last two rows its legs.
+export interface Look {
+  name: string;
+  frames: readonly [readonly string[], readonly string[]]; // the figure, with its legs one way and the other
+  paint: Paint;
+  glitter?: readonly [Drawing, Drawing];      // sparkles on its clothes, turn and turn about
+  floats?: boolean;                           // it has no feet to put down: it hovers
 }
 
 export interface Cast {
   id: string;
   event: string;                              // the window event that asks for one now (its detail: a job's name, or nothing)
-  frames: readonly [readonly string[], readonly string[]]; // the figure, with its legs one way and the other
-  paint: Paint;
-  glitter?: readonly [Drawing, Drawing];      // sparkles on its clothes, turn and turn about
+  looks: readonly Look[];                     // the kinds of figure that come: one, or several to pick from
   greetings: readonly string[];               // what one says as it turns up, more often than not
   jobs: readonly Job[];
 }
 
 export interface Visit {
   job: Job;
+  look: Look;    // which of the cast's figures came
   side: -1 | 1;  // the edge it comes in from, and leaves by: -1 the left, 1 the right
   start: number; // where it starts and ends, just off that edge (all of these are px from the window's left)
   x: number;     // where it stops to say hello
   to: number;    // where the job leaves it: x, unless it worked its way back towards its edge
+  width: number; // the window's, when it came: what it says opens towards the middle of it
+  rise: number;  // how far up the window it walks (0 the bottom, 1 as high as leaves room for its job above it)
   hello: string;
   done: string;
   a: number;     // two rolls of the dice (0 to 1) for a job with a choice to make: which paper, which toy
@@ -79,6 +91,19 @@ const OFF = 40;                   // px off the edge it starts from
 const SAY = { hello: 2400, done: 2000 };
 export const WORK_MS = 3600;
 const POP = 450, GONE = 1600;     // popping up from below the edge; and the least a leaving takes, so what was made has time to go
+const BOTTOM = 0.25;              // how many walk along the bottom of the window, the rest somewhere up it
+
+// How often they come, from never to all the time: the first a little after the page opens, and
+// then one every so often after the last has gone (ms, at the least and the most).
+export interface Pace { name: string; first: readonly [number, number]; every: readonly [number, number] }
+export const VISIT_PACES: readonly (Pace | null)[] = [
+  null,
+  { name: "Rarely", first: [60_000, 180_000], every: [240_000, 600_000] },
+  { name: "Now and then", first: [20_000, 50_000], every: [90_000, 240_000] },
+  { name: "Often", first: [8_000, 20_000], every: [30_000, 90_000] },
+  { name: "All the time", first: [3_000, 8_000], every: [8_000, 25_000] },
+];
+export const PACE = 3; // unless you choose another
 
 const lerp = (range: readonly [number, number], t: number) => range[0] + (range[1] - range[0]) * t;
 export const pick = <T,>(from: readonly T[], roll: number): T => from[Math.min(from.length - 1, Math.floor(roll * from.length))];
@@ -94,9 +119,11 @@ export function planVisit(cast: Cast, width: number, rand: () => number = Math.r
   const side = rand() < 0.5 ? -1 : 1;
   const inward = -side;
   const edge = side < 0 ? 0 : width;
-  // It stops a little way in from its edge: far enough that what it says fits, near enough that the walk is short.
-  const depth = lerp([110, Math.max(140, Math.min(360, width * 0.4))], rand());
+  // It stops anywhere from a little way in from its edge to well across the window, leaving room
+  // ahead of it for what its job puts down.
+  const depth = lerp([110, Math.max(140, width - 240)], rand());
   const to = Math.round(edge + inward * depth);
+  const by = cast.looks.filter((look) => job.by?.includes(look.name));
   const say = (lines: readonly string[]) => pick(fresh(lines, (line) => line), rand());
   return {
     job, side, to,
@@ -109,6 +136,10 @@ export function planVisit(cast: Cast, width: number, rand: () => number = Math.r
     b: rand(),
     dx: Math.round(lerp([110, 190], rand())),
     dy: -Math.round(lerp([120, 210], rand())),
+    look: pick(by.length ? by : cast.looks, rand()),
+    width,
+    // Now and then along the bottom, as it used to; more often somewhere up the window.
+    rise: rand() < BOTTOM ? 0 : rand(),
   };
 }
 

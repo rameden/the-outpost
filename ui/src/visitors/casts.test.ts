@@ -1,11 +1,12 @@
-// The two casts (Winter's elves, New Year's dwarves): enough to do and say that a visit doesn't
+// The three casts (Winter's elves, Halloween's spooks, New Year's dwarves): enough to do and say that a visit doesn't
 // feel like the last one, drawings with no slips in them, and visits that fit the window.
 import { expect, test } from "vitest";
 import { DWARVES, year } from "./dwarves.ts";
 import { ELVES } from "./elves.ts";
+import { SPOOKS } from "./spooks.ts";
 import { STAGES, lasts, planVisit, type Cast, type Part, type Visit } from "./visit.ts";
 
-const CASTS = [ELVES, DWARVES];
+const CASTS = [ELVES, SPOOKS, DWARVES];
 // A run of numbers from 0 to 1 that's the same every time (the multiplier spreads small seeds out).
 const seeded = (seed: number) => { let n = (seed * 2654435761) % 2147483647 || 1; return () => (n = (n * 48271) % 2147483647) / 2147483647; };
 const visits = (cast: Cast, n: number, width = 1280) => Array.from({ length: n }, (_, i) => planVisit(cast, width, seeded(i + 1)));
@@ -32,19 +33,46 @@ test("each has at least twenty-five jobs, each its own, and a few hundred lines 
   for (const cast of CASTS) for (const job of cast.jobs) expect([job.name, !!(job.parts || job.held || job.pose || job.travel)]).toEqual([job.name, true]);
 });
 
-test("the figure is nine by eleven, its two frames differ only in the legs, and a dwarf's jacket sparkles", () => {
+test("each figure is nine by eleven, its two frames differ only in the legs, and a dwarf's jacket sparkles", () => {
   for (const cast of CASTS) {
-    const [a, b] = cast.frames;
-    expect([a.length, b.length, ...new Set([...a, ...b].map((row) => row.length))]).toEqual([11, 11, 9]);
-    expect(a.slice(0, 9)).toEqual(b.slice(0, 9));
-    expect(a.slice(9)).not.toEqual(b.slice(9));
-    for (const letter of new Set([...a, ...b].join("").replaceAll(".", ""))) expect([letter, !!cast.paint[letter]]).toEqual([letter, true]);
+    expect(cast.looks.length).toBeGreaterThanOrEqual(1);
+    expect(new Set(cast.looks.map((look) => look.name)).size).toBe(cast.looks.length);
+    for (const look of cast.looks) {
+      const who = `${cast.id}/${look.name}`;
+      const [a, b] = look.frames;
+      expect([who, a.length, b.length, ...new Set([...a, ...b].map((row) => row.length))]).toEqual([who, 11, 11, 9]);
+      expect([who, a.slice(0, 9)]).toEqual([who, b.slice(0, 9)]);
+      expect([who, a.slice(9)]).not.toEqual([who, b.slice(9)]);
+      for (const letter of new Set([...a, ...b].join("").replaceAll(".", ""))) expect([who, letter, !!look.paint[letter]]).toEqual([who, letter, true]);
+      // What's on its clothes (a dwarf's sequins, the candle in a pumpkin) is two drawings its own size, not the same.
+      if (!look.glitter) continue;
+      const [one, two] = look.glitter;
+      for (const glint of [one, two]) {
+        expect([who, glint.rows.length, ...new Set(glint.rows.map((row) => row.length))]).toEqual([who, 11, 9]);
+        expect([who, [...new Set(glint.rows.join("").replaceAll(".", ""))].filter((letter) => !glint.paint[letter])]).toEqual([who, []]);
+      }
+      expect([who, one.rows, one.paint]).not.toEqual([who, two.rows, two.paint]);
+    }
   }
-  expect(ELVES.glitter).toBeUndefined();
-  const [one, two] = DWARVES.glitter!;
-  for (const glint of [one, two]) expect([glint.rows.length, ...new Set(glint.rows.map((row) => row.length))]).toEqual([11, 9]);
-  expect(one.rows).not.toEqual(two.rows);
-  expect(DWARVES.frames[0][4]).toBe(".SKKSKKS."); // sunglasses
+  expect(ELVES.looks.map((look) => [look.name, !!look.glitter])).toEqual([["elf", false]]);
+  expect(DWARVES.looks.map((look) => [look.name, !!look.glitter])).toEqual([["dwarf", true]]);
+  expect(DWARVES.looks[0].frames[0][4]).toBe(".SKKSKKS."); // sunglasses
+});
+
+test("Halloween has five kinds of figure, they all come, and a job that's one's own is only ever done by that one", () => {
+  expect(SPOOKS.looks.map((look) => look.name)).toEqual(["jack", "ghost", "witch", "bones", "count"]);
+  // Only the ghost has no feet to put down.
+  expect(SPOOKS.looks.filter((look) => look.floats).map((look) => look.name)).toEqual(["ghost"]);
+  const came = visits(SPOOKS, 600);
+  expect(new Set(came.map((v) => v.look.name)).size).toBe(5);
+  const own = SPOOKS.jobs.filter((job) => job.by);
+  expect(own.map((job) => job.by)).toEqual([["jack"], ["ghost"], ["witch"], ["bones"], ["count"]]);
+  for (const v of came) if (v.job.by) expect([v.job.name, v.job.by.includes(v.look.name)]).toEqual([v.job.name, true]);
+  for (const job of own) for (const seed of [1, 2, 3, 4]) expect(planVisit(SPOOKS, 1280, seeded(seed), new Set(), job).look.name).toBe(job.by![0]);
+  // (A name nobody answers to would be done by anyone, so there are none.)
+  for (const job of own) expect(job.by!.every((name) => SPOOKS.looks.some((look) => look.name === name))).toBe(true);
+  // The others have the one kind each, and no job kept for it.
+  for (const cast of [ELVES, DWARVES]) expect([cast.looks.length, cast.jobs.filter((job) => job.by).length]).toEqual([1, 0]);
 });
 
 test("every drawing is a rectangle of letters its paint knows, and every part says where it goes", () => {
