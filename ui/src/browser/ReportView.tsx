@@ -9,7 +9,8 @@
 // nothing is filed until you save it there. A ticket filed from the report is named here afterwards.
 
 import { useEffect, useState } from "react";
-import { isFailed, stepLine, type BugReport, type ReportCut, type ReportStep } from "../../../src/shared/bugreport.ts";
+import { isFailed, stepLine, type BugReport, type ReportStep } from "../../../src/shared/bugreport.ts";
+import type { ReportCut } from "../../../src/shared/reportcut.ts";
 import { Icon } from "../components/bits.tsx";
 import { ask } from "../components/Confirm.tsx";
 import { reportShotUrl } from "../services/api.service.ts";
@@ -27,6 +28,7 @@ const stepBefore = (steps: ReportStep[], at: number) => steps.filter((s) => s.at
 export function ReportView({ id, onClose, onDeleted, onError }: { id: string; onClose: () => void; onDeleted: () => void; onError: (e: unknown) => void }) {
   const [report, setReport] = useState<BugReport | null>(null);
   const [kept, setKept] = useState<ReportCut | undefined>(undefined); // what was kept to leave out of it
+  const [broken, setBroken] = useState(false); // ...and that couldn't be read
   const [leaving, setLeaving] = useState(false); // showing what would leave, before a ticket is drafted
   const [gone, setGone] = useState("");
   const [pane, setPane] = useState<Pane>("steps");
@@ -37,7 +39,7 @@ export function ReportView({ id, onClose, onDeleted, onError }: { id: string; on
     setReport(null); setGone(""); setLeaving(false);
     loadReport(id).then((r) => {
       if (!alive) return;
-      setReport(r.report); setKept(r.cut);
+      setReport(r.report); setKept(r.cut); setBroken(!!r.cutBroken);
       // It opens on where it went wrong, if you marked that; else on how the page was left.
       const wrong = r.report.steps.find((s) => s.kind === "note" && s.wrong);
       setPicked(wrong?.shot ?? r.report.endShot ?? r.report.steps.findLast((s) => s.shot)?.shot ?? "");
@@ -86,8 +88,8 @@ export function ReportView({ id, onClose, onDeleted, onError }: { id: string; on
         <button type="button" className="btn small quiet danger" onClick={() => void remove()}>Delete</button>
       </div>
       {leaving ? (
-        <ReportLeaving report={report} kept={kept} onBack={() => setLeaving(false)} onError={onError}
-          onDrafted={(draft, cut) => { setKept(cut); setLeaving(false); newTicket(draft); }} />
+        <ReportLeaving report={report} kept={kept} broken={broken} onBack={() => setLeaving(false)} onError={onError}
+          onDrafted={(draft, cut) => { setKept(cut); setBroken(false); setLeaving(false); newTicket(draft); }} />
       ) : <>
       {picked && <img className="browser-report-shot" src={reportShotUrl(report.id, picked)} alt={picked === "end.jpg" ? "The page as you left it" : `The page after step ${parseInt(picked, 10)}`} />}
       <div role="tablist" aria-label="Bug report" className="browser-devtools-tabs browser-report-tabs">

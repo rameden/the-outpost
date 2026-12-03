@@ -40,7 +40,8 @@ export type ReportStep = StepBase & (
   | { kind: "navigate"; to: string; how: "address" | "back" | "forward" | "reload" | "start" }
   | { kind: "click"; target: StepLocator; x: number; y: number }
   // What the field held once you'd finished typing in it. masked: a password or card field, so text is empty.
-  | { kind: "type"; target: StepLocator; text: string; masked?: true }
+  // left: what was typed is left out of what's sent from the report (you chose so: src/shared/reportcut.ts), so text is empty.
+  | { kind: "type"; target: StepLocator; text: string; masked?: true; left?: true }
   | { kind: "select"; target: StepLocator; value: string; option?: string }
   // seen: the recorder could tell what the key went to (nothing hidden there), so it's kept as a key wherever it was pressed.
   | { kind: "key"; key: string; code: string; modifiers: string[]; target?: StepLocator; seen?: true }
@@ -112,10 +113,10 @@ export type BrowserLookback = { paused?: true; held?: true; since: number };
 //   POST /api/browser/record/note    { tab, text, wrong? }            → { recording }
 //   POST /api/browser/record/stop    { tab, title?, expected?, actual?, discard? } → { report?: BugReportSummary }
 //   GET  /api/browser/reports                                         → { reports: BugReportSummary[] }
-//   GET  /api/browser/report?id=                                      → { report: BugReport, cut?: ReportCut }   cut: the one kept with it
+//   GET  /api/browser/report?id=                                      → { report: BugReport, cut?: ReportCut, cutBroken?: true }   the cut kept with it (reportcut.ts)
 //   GET  /api/browser/report/shot?id=&name=                           → the picture (a JPEG)
 //   POST /api/browser/report/remove  { id }                           → { reports }
-//   POST /api/browser/report/draft   { id, cut: ReportCut, keep }     → { draft: BugTicketDraft, kept }   keep: store the cut with the report (false: drop one stored)
+//   POST /api/browser/report/draft   { id, cut: ReportCut, keep, replace? } → { draft: BugTicketDraft, kept }   keep: the cut is kept with the report; replace: putting back what a kept one left out, or starting over from one that can't be read
 //   POST /api/browser/lookback        { on?, paused? }                 → { lookback?: BrowserLookback }
 //   POST /api/browser/lookback/report { tab, title?, expected?, actual?, wrong? } → { report: BugReportSummary }
 //   POST /api/browser/report/import  { name, data }                   → { report: BugReportSummary }   a report's archive, base64
@@ -149,18 +150,6 @@ export const errorLine = (l: ReportConsoleLine) => l.level === "error" && !/^Fai
 export const IN_TICKET = 5;
 export const IN_READING = 20;
 
-// What you leave out of what's made from a report, chosen before a ticket is drafted from it
-// (POST /api/browser/report/draft). Requests and console lines by their place in the report's
-// lists; bodies: requests kept but without what was sent and answered; shots: pictures by name
-// (shots/<n>.jpg, end.jpg); boxes: parts of a picture blocked out, in the picture's own pixels.
-// It only ever takes away: nothing in it can put back what the report itself left out or masked.
-// Kept with the report (its cuts.json) when you say so, and then the crew's reading of it is cut the same way.
-export type CutBox = { x: number; y: number; w: number; h: number };
-export type ReportCut = { shots: string[]; requests: number[]; bodies: number[]; console: number[]; boxes: Record<string, CutBox[]> };
-export const MAX_BOXES = 20; // on one picture
-export const MAX_ALL_BOXES = 200; // on all of a report's
-export const noCut = (): ReportCut => ({ shots: [], requests: [], bodies: [], console: [], boxes: {} });
-export const isNoCut = (c: ReportCut) => !c.shots.length && !c.requests.length && !c.bodies.length && !c.console.length && !Object.values(c.boxes).some((b) => b.length);
 // Every picture a report has, in its order: the steps', then the page as it was left.
 export const shotsOf = (r: Pick<BugReport, "steps" | "endShot">): string[] => [...r.steps.flatMap((s) => (s.shot ? [s.shot] : [])), ...(r.endShot ? [r.endShot] : [])];
 
@@ -182,7 +171,7 @@ export function stepLine(s: ReportStep): string {
   switch (s.kind) {
     case "navigate": return s.how === "back" ? `Go back to ${s.to}` : s.how === "forward" ? `Go forward to ${s.to}` : s.how === "reload" ? `Reload ${s.to}` : `Open ${s.to}`;
     case "click": return `Click ${sayLocator(s.target)}`;
-    case "type": return s.masked ? `Type into ${sayLocator(s.target)} (masked: a password or card field)` : `Type ${JSON.stringify(s.text)} into ${sayLocator(s.target)}`;
+    case "type": return s.masked ? `Type into ${sayLocator(s.target)} (masked: a password or card field)` : s.left ? `Type into ${sayLocator(s.target)} (what was typed is left out)` : `Type ${JSON.stringify(s.text)} into ${sayLocator(s.target)}`;
     case "select": return `Choose ${JSON.stringify(s.option || s.value)} in ${sayLocator(s.target)}`;
     case "key": return `Press ${[...s.modifiers, s.key === " " ? "Space" : s.key].join("+")}${s.target ? ` in ${sayLocator(s.target)}` : ""}`;
     case "scroll": return `Scroll ${s.target ? sayLocator(s.target) : "the page"} to ${s.x}, ${s.y}`;

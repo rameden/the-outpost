@@ -16,6 +16,10 @@ export type Box = { x: number; y: number; w: number; h: number };
 
 export class JpegUnsupported extends Error {}
 
+// The most pixels a picture may have for this (4096×4096): what it says of itself is checked
+// before anything is decoded, since decoding costs time and memory by its size, not its bytes.
+export const MAX_PIXELS = 4096 * 4096;
+
 const SOI = 0xd8, EOI = 0xd9, SOS = 0xda, DQT = 0xdb, DHT = 0xc4, DRI = 0xdd;
 const RST0 = 0xd0, RST7 = 0xd7;
 const BASELINE = new Set([0xc0, 0xc1]); // (0xc1, extended, is the same scan at 8 bits)
@@ -41,17 +45,18 @@ function table(bits: number[], vals: number[]): Table {
 // The entropy-coded data between restarts, unstuffed, and where the scan ends.
 function intervals(buf: Buffer, p: number): { parts: Buffer[]; end: number } {
   const parts: Buffer[] = [];
-  let cur: number[] = [];
+  const out = Buffer.allocUnsafe(buf.length - p); // (unstuffed, it's never longer than it was)
+  let n = 0, from = 0;
   while (p < buf.length) {
     const b = buf[p];
-    if (b !== 0xff) { cur.push(b); p++; continue; }
+    if (b !== 0xff) { out[n++] = b; p++; continue; }
     const next = buf[p + 1];
-    if (next === 0x00) { cur.push(0xff); p += 2; continue; }
+    if (next === 0x00) { out[n++] = 0xff; p += 2; continue; }
     if (next === 0xff) { p++; continue; } // a fill byte
-    if (next >= RST0 && next <= RST7) { parts.push(Buffer.from(cur)); cur = []; p += 2; continue; }
+    if (next >= RST0 && next <= RST7) { parts.push(out.subarray(from, n)); from = n; p += 2; continue; }
     break; // any other marker ends the scan
   }
-  parts.push(Buffer.from(cur));
+  parts.push(out.subarray(from, n));
   return { parts, end: p };
 }
 
@@ -82,9 +87,13 @@ export function unblockable(buf: Buffer): string | null {
   while (p + 4 <= buf.length) {
     if (buf[p] !== 0xff) return "The picture's markers don't read.";
     while (buf[p] === 0xff) p++;
-    const marker = buf[p++], len = buf.readUInt16BE(p);
+    const marker = buf[p++];
+    if (p + 10 > buf.length) return "The picture is cut short.";
+    const len = buf.readUInt16BE(p);
+    if (len < 2) return "The picture's markers don't read.";
     if (marker >= 0xc0 && marker <= 0xcf && marker !== DHT && marker !== 0xc8 && marker !== 0xcc) {
       if (!BASELINE.has(marker) || buf[p + 2] !== 8) return "Only a baseline JPEG's parts can be blocked out (this one is progressive or more than 8-bit).";
+      if (buf.readUInt16BE(p + 3) * buf.readUInt16BE(p + 5) > MAX_PIXELS) return `The picture is bigger than ${MAX_PIXELS / 1024 / 1024} million pixels.`;
       colours = buf[p + 7];
     } else if (marker === SOS) return colours && buf[p + 2] === colours ? null : "Only a picture with all its colours in one scan can be blocked out.";
     p += len;
@@ -119,7 +128,7 @@ export function readBlocks(buf: Buffer): JpegBlocks {
         (tc === 0 ? dc : ac).set(th, table(bits, vals));
         q += 17 + count;
       }
-    } else if (marker === DRI) restart = body.readUInt16BE(0);
+    } else if (marker === DRI) { if (body.length < 2) throw new JpegUnsupported("The picture's restart interval is cut short."); restart = body.readUInt16BE(0); }
     else if (marker >= 0xc0 && marker <= 0xcf && marker !== DHT && marker !== 0xc8 && marker !== 0xcc) {
       if (!BASELINE.has(marker) || body[0] !== 8) throw new JpegUnsupported("Only a baseline JPEG's parts can be blocked out (this one is progressive or more than 8-bit).");
       if (frame) throw new JpegUnsupported("The picture has two frames.");
@@ -156,7 +165,8 @@ function decodeScan(f: { width: number; height: number; marker: number; componen
   const mcusX = Math.ceil(f.width / (8 * hmax)), mcusY = Math.ceil(f.height / (8 * vmax));
   for (const c of f.components) {
     c.perLine = mcusX * c.h; c.perColumn = mcusY * c.v;
-    c.blocks = Array.from({ length: c.perLine * c.perColumn }, () => new Int16Array(64));
+    const all = new Int16Array(c.perLine * c.perColumn * 64); // (one buffer for all of them: a buffer each costs far more than its 128 bytes)
+    c.blocks = Array.from({ length: c.perLine * c.perColumn }, (_, i) => all.subarray(i * 64, i * 64 + 64));
     if (!dc.has(c.td) || !ac.has(c.ta)) throw new JpegUnsupported("The picture's scan names a table it doesn't have.");
   }
   const total = mcusX * mcusY, every = f.restart || total;
@@ -219,11 +229,16 @@ function codes({ bits, vals }: { bits: number[]; vals: number[] }): Codes {
 const ENC = { dcL: codes(STD.dcL), dcC: codes(STD.dcC), acL: codes(STD.acL), acC: codes(STD.acC) };
 
 class Writer {
-  out: number[] = []; private acc = 0; private n = 0;
+  private buf = Buffer.allocUnsafe(1 << 16); private len = 0; private acc = 0; private n = 0;
+  byte(b: number) {
+    if (this.len === this.buf.length) { const bigger = Buffer.allocUnsafe(this.buf.length * 2); this.buf.copy(bigger); this.buf = bigger; }
+    this.buf[this.len++] = b;
+  }
+  get out() { return this.buf.subarray(0, this.len); }
   put(v: number, k: number) {
     for (let i = k - 1; i >= 0; i--) {
       this.acc = (this.acc << 1) | ((v >> i) & 1); this.n++;
-      if (this.n === 8) { this.out.push(this.acc); if (this.acc === 0xff) this.out.push(0); this.acc = 0; this.n = 0; }
+      if (this.n === 8) { this.byte(this.acc); if (this.acc === 0xff) this.byte(0); this.acc = 0; this.n = 0; }
     }
   }
   sym(t: Codes, s: number) { if (!t.size[s]) throw new JpegUnsupported("A value in the picture can't be written."); this.put(t.code[s], t.size[s]); }
@@ -241,7 +256,7 @@ export function writeBlocks(j: JpegBlocks): Buffer {
   const pred = j.components.map(() => 0);
   let rst = 0;
   for (let m = 0; m < total; m++) {
-    if (m && m % every === 0) { w.flush(); w.out.push(0xff, RST0 + (rst++ & 7)); pred.fill(0); }
+    if (m && m % every === 0) { w.flush(); w.byte(0xff); w.byte(RST0 + (rst++ & 7)); pred.fill(0); }
     const mx = m % j.mcusX, my = Math.floor(m / j.mcusX);
     j.components.forEach((c, ci) => {
       const dt = ci === 0 ? ENC.dcL : ENC.dcC, at = ci === 0 ? ENC.acL : ENC.acC;
@@ -274,7 +289,7 @@ export function writeBlocks(j: JpegBlocks): Buffer {
     seg(DHT, [...dht(0, 0, STD.dcL), ...dht(1, 0, STD.acL), ...(chroma ? [...dht(0, 1, STD.dcC), ...dht(1, 1, STD.acC)] : [])]),
     ...(j.restart ? [seg(DRI, [j.restart >> 8, j.restart & 255])] : []),
     seg(SOS, [j.components.length, ...j.components.flatMap((c, i) => [c.id, i === 0 ? 0x00 : 0x11]), 0, 63, 0]),
-    Buffer.from(w.out), Buffer.from([0xff, EOI]),
+    w.out, Buffer.from([0xff, EOI]),
   ]);
 }
 
@@ -295,7 +310,10 @@ export function touched(j: JpegBlocks, box: Box): { component: number; index: nu
 // The picture with every box blocked out: a new JPEG; the one given is left as it was.
 // Throws JpegUnsupported for a picture it can't do this to.
 export function blockOut(jpeg: Buffer, boxes: Box[]): Buffer {
-  const j = readBlocks(jpeg);
-  for (const box of boxes) for (const { component, index } of touched(j, box)) j.components[component].blocks[index] = new Int16Array(64); // (all zero: no detail, and the middle grey)
+  const why = unblockable(jpeg);
+  if (why) throw new JpegUnsupported(why);
+  let j: JpegBlocks;
+  try { j = readBlocks(jpeg); } catch (e) { throw e instanceof JpegUnsupported ? e : new JpegUnsupported("The picture doesn't read."); }
+  for (const box of boxes) for (const { component, index } of touched(j, box)) j.components[component].blocks[index].fill(0); // (all zero: no detail, and the middle grey)
   return writeBlocks(j);
 }

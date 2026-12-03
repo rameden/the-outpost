@@ -69,3 +69,29 @@ test("what it writes reads back as it was written", () => {
   assert.equal(back.components[0].blocks[3][5], -700);
   assert.equal(back.components[1].blocks[0][0], 1000);
 });
+
+test("nothing inside a box survives: two pictures that differ only inside it come out byte for byte the same", () => {
+  // Written by libjpeg from one picture with different writing in one place (a card number, a key).
+  const a = fixture("pair-a.jpg"), b = fixture("pair-b.jpg"), box = { x: 16, y: 16, w: 64, h: 16 };
+  assert.notDeepEqual(a, b);
+  assert.notDeepEqual(blockOut(a, []), blockOut(b, []), "(they do differ, as pictures)");
+  assert.deepEqual(blockOut(a, [box]), blockOut(b, [box]));
+  // And the same of any change inside, made here: random values in every block the box touches.
+  const j = readBlocks(fixture("shot-restart.jpg")), inside = { x: 20, y: 10, w: 40, h: 30 };
+  for (const { component, index } of touched(j, inside)) j.components[component].blocks[index].forEach((_, k, blk) => { blk[k] = Math.round(Math.sin(index * 64 + k) * (k ? 40 : 900)); });
+  assert.deepEqual(blockOut(writeBlocks(j), [inside]), blockOut(fixture("shot-restart.jpg"), [inside]));
+});
+
+test("a picture's size is judged from what it says of itself before anything is decoded; a broken header is the same refusal as any other", async () => {
+  const { fakeJpeg } = await import("../../tests/helpers/jpeg.ts");
+  const huge = fakeJpeg({ width: 5000, height: 4000 }); // a few hundred bytes that say they're 20 million pixels
+  assert.match(unblockable(huge)!, /bigger than 16 million pixels/);
+  const t = performance.now();
+  assert.throws(() => blockOut(huge, [{ x: 0, y: 0, w: 8, h: 8 }]), JpegUnsupported);
+  assert.ok(performance.now() - t < 50, "refused without decoding");
+  // A restart interval cut short.
+  const shot = fixture("shot-420.jpg"), at = shot.indexOf(Buffer.from([0xff, 0xda]));
+  const dri = Buffer.concat([shot.subarray(0, at), Buffer.from([0xff, 0xdd, 0x00, 0x02]), shot.subarray(at)]);
+  assert.throws(() => blockOut(dri, []), JpegUnsupported);
+  assert.throws(() => readBlocks(dri), JpegUnsupported);
+});

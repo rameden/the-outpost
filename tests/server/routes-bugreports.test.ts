@@ -47,7 +47,7 @@ test("bug reports: what's turned down before anything is recorded", async () => 
 });
 
 test("bug reports: a ticket is drafted only with what to leave out, checked against the report, and that can be kept with it", async () => {
-  const { readFileSync, existsSync } = await import("node:fs");
+  const { readFileSync, existsSync, writeFileSync } = await import("node:fs");
   const { join } = await import("node:path");
   const { REPO } = await import("../helpers/sandbox.ts");
   const { saveReport } = await import("../../src/stores/bugreports.store.ts");
@@ -79,13 +79,27 @@ test("bug reports: a ticket is drafted only with what to leave out, checked agai
   for (const gone of ["token-AAA", "answer-DDD"]) assert.ok(!made.json.draft.description.includes(gone), gone);
   assert.match(made.json.draft.description, /Reading the report with `bug_report` leaves out the same\._$/);
   const opened = (await s.get(`/api/browser/report?id=${id}`)).json;
-  assert.deepEqual(opened.cut, { shots: [], requests: [], bodies: [0], console: [0], boxes: cut.boxes }, "kept with the report, for the next draft to start from");
+  assert.deepEqual(opened.cut, { shots: [], requests: [], bodies: [0], console: [0], stacks: [], typed: [], notes: [], said: [], boxes: cut.boxes }, "kept with the report, for the next draft to start from");
   assert.equal(opened.report.console.length, 1, "the report itself isn't changed");
   assert.deepEqual(readFileSync(join("camp", "bugreports", id, "shots", "1.jpg")), picture, "nor its picture");
 
-  assert.equal((await draft({ cut: {}, keep: false })).json.kept, false);
-  assert.equal((await s.get(`/api/browser/report?id=${id}`)).json.cut, undefined, "drafting without keeping drops the one kept");
+  // One cut per report: adding to it is free; putting something back needs saying so.
+  assert.equal((await draft({ cut: { ...cut, console: [0], bodies: [0], requests: [0] }, keep: true })).status, 200, "adding to it");
+  const back = await draft({ cut: {}, keep: false });
+  assert.deepEqual([back.status, back.json.error], [409, "That puts back some of what tickets drafted from this report before say is left out. Say so to go ahead."]);
+  assert.equal((await draft({ cut: { console: [0], requests: [0] }, keep: true })).status, 409, "a box taken away");
+  assert.ok(existsSync(join("camp", "bugreports", id, "cuts.json")), "the kept one is still there");
+  assert.equal((await draft({ cut: {}, keep: false, replace: true })).json.kept, false);
+  assert.equal((await s.get(`/api/browser/report?id=${id}`)).json.cut, undefined, "drafting without keeping, when said so, drops the one kept");
   assert.equal(existsSync(join("camp", "bugreports", id, "cuts.json")), false);
+
+  // One that can't be read is said to be broken, and kept until the user starts over.
+  writeFileSync(join("camp", "bugreports", id, "cuts.json"), "{not json");
+  assert.deepEqual(Object.keys((await s.get(`/api/browser/report?id=${id}`)).json).sort(), ["cutBroken", "report"]);
+  assert.equal((await draft({ cut: { console: [0] }, keep: true })).status, 409);
+  assert.equal(readFileSync(join("camp", "bugreports", id, "cuts.json"), "utf8"), "{not json");
+  assert.equal((await draft({ cut: { console: [0] }, keep: true, replace: true })).json.kept, true);
+  assert.deepEqual((await s.get(`/api/browser/report?id=${id}`)).json.cut.console, [0]);
   await s.post("/api/browser/report/remove", { id });
 });
 
@@ -115,9 +129,19 @@ test("bug reports: record on a page, stop into a report, read it, draft and file
 
   const shot = await fetch(`${s.at}/api/browser/report/shot?id=${id}&name=2.jpg&t=${s.token}`);
   assert.deepEqual([shot.status, shot.headers.get("content-type")], [200, "image/jpeg"]);
-  assert.deepEqual([...new Uint8Array(await shot.arrayBuffer()).slice(0, 2)], [0xff, 0xd8], "a JPEG");
+  const real = Buffer.from(await shot.arrayBuffer());
+  assert.deepEqual([...real.subarray(0, 2)], [0xff, 0xd8], "a JPEG");
+  // Chrome's own screenshot through the block-out: it reads, its untouched blocks come back as they were, and the box's are flat.
+  const { blockOut, readBlocks, touched } = await import("../../src/utils/jpegblock.ts");
+  const box = { x: 0, y: 0, w: 200, h: 80 }; // (the button)
+  const was = readBlocks(real), now = readBlocks(blockOut(real, [box]));
+  const hit = new Set(touched(was, box).map((b) => `${b.component}:${b.index}`));
+  was.components.forEach((c, ci) => c.blocks.forEach((b, i) => {
+    const after = now.components[ci].blocks[i];
+    assert.ok(hit.has(`${ci}:${i}`) ? after.every((v) => v === 0) : after.every((v, k) => v === b[k]), `block ${ci}:${i}`);
+  }));
 
-  const draft = (await s.post("/api/browser/report/draft", { id, cut: {}, keep: false })).json.draft;
+  const draft = (await s.post("/api/browser/report/draft", { id, cut: {}, keep: true })).json.draft;
   assert.deepEqual(draft.from, { kind: "report", id, title: "Adding a guest does nothing" });
   assert.match(draft.description, /## Steps to reproduce\n1\. Open [^\n]+\n2\. Click button "Add guest"\n\n## Expected\nThe guest is on the list\n\n## Actual\nAdding a guest does nothing/);
   assert.match(draft.description, /## What failed\n- `POST \/api\/add → 500 Internal Server Error` after step 2/);

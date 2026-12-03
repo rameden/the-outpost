@@ -158,8 +158,8 @@ export function playwrightSpec(report: BugReport): string {
     lines.push(`  // ${s.n}. ${stepLine(s).replace(/\s+/g, " ")}`);
     if (s.kind === "navigate") lines.push(s.how === "reload" ? "  await page.reload();" : `  await page.goto(${address(s.to)});`);
     else if (s.kind === "click") lines.push(`  await ${playwrightLocator(s.target)}.click();`);
-    else if (s.kind === "type") lines.push(s.masked
-      ? `  await ${playwrightLocator(s.target)}.fill(process.env.BUG_REPORT_SECRET_${++secrets} ?? ""); // masked in the report: set it in the environment`
+    else if (s.kind === "type") lines.push(s.masked || s.left
+      ? `  await ${playwrightLocator(s.target)}.fill(process.env.BUG_REPORT_SECRET_${++secrets} ?? ""); // ${s.masked ? "masked in the report" : "left out of the report"}: set it in the environment`
       : `  await ${playwrightLocator(s.target)}.fill(${q(s.text)});`);
     else if (s.kind === "select") lines.push(`  await ${playwrightLocator(s.target)}.selectOption(${q(s.value)});`);
     else if (s.kind === "key") {

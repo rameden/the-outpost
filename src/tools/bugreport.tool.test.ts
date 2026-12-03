@@ -145,10 +145,22 @@ test("a report with a cut kept with it is read without what was left out, and it
   const end = await run("bug_report", { action: "shot", id: "br-cutt00l0", step: "end" }) as any[];
   assert.deepEqual(Buffer.from(end[1].source.data, "base64"), picture, "a picture with no box goes as it is");
 
-  // A kept cut that can't be read, or doesn't fit, refuses the report rather than handing it all on.
+  // A kept cut that can't be read, or doesn't fit, withholds everything a cut could rather than handing it all on.
   writeFileSync(join("camp", "bugreports", "br-cutt00l0", "cuts.json"), "{not json");
-  assert.match(String(await run("bug_report", { action: "read", id: "br-cutt00l0" })), /^That couldn't be done: What was kept to leave out of br-cutt00l0 can't be read\./);
+  const unread = String(await run("bug_report", { action: "read", id: "br-cutt00l0" }));
+  assert.match(unread, /^What the user chose to leave out of br-cutt00l0 can't be read, so everything that could be left out .* is withheld/);
+  for (const s of ["token-AAA", "body-CCC", "path-EEE", "/api/save", "Nothing happens"]) assert.ok(!unread.includes(s), `${s} is withheld`);
   keepCut("br-cutt00l0", { console: [5] });
-  assert.match(String(await run("bug_report", { action: "shot", id: "br-cutt00l0", step: 1 })), /doesn't fit it/);
+  for (const step of [1, 2, "end"]) assert.match(String(await run("bug_report", { action: "shot", id: "br-cutt00l0", step })), /can't be read, so everything that could be left out/);
   keepCut("br-cutt00l0", null);
+});
+
+test("a picture too big to show isn't decoded to block parts out of it: it's said to be there, at once", async () => {
+  const { fakeJpeg } = await import("../../tests/helpers/jpeg.ts");
+  const { keepCut } = await import("../stores/bugreports.store.ts");
+  saveReport({ ...report, id: "br-b1gcut00" }, new Map([["1.jpg", fakeJpeg({ width: 8100, height: 4000 })]]));
+  keepCut("br-b1gcut00", { boxes: { "1.jpg": [{ x: 0, y: 0, w: 100, h: 100 }] } });
+  const t = performance.now();
+  assert.match(String(await run("bug_report", { action: "shot", id: "br-b1gcut00", step: 1 })), /^The picture for step 1 of br-b1gcut00 is too big to show you here \(8100×4000\)/);
+  assert.ok(performance.now() - t < 200);
 });

@@ -336,6 +336,14 @@
 .browser-leave-box.drawing { background: rgba(128, 128, 128, 0.7); border: 1px dashed var(--text); }
 .browser-leave-box .hist-icon { position: absolute; top: 0; right: 0; width: 18px; height: 18px; padding: 2px; background: var(--surface); border-radius: 0; color: var(--text); cursor: pointer; }
 .browser-leave-picture.out .browser-leave-canvas { display: none; }
+.browser-leave-list .struck, .browser-leave-list .struck code { color: var(--faint); text-decoration: line-through; }
+.browser-leave-url { color: var(--muted); font: 11px var(--mono); overflow-wrap: anywhere; }
+.browser-leave-url.sub, .browser-leave-body { margin-left: 22px; }
+.browser-leave-list ol, ol.browser-leave-list { padding: 0; }
+.browser-leave-body > summary { cursor: pointer; color: var(--muted); font-size: 11px; }
+.browser-leave-body > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.browser-leave-body pre { margin: 2px 0 4px; padding: 0; border: 0; background: none; color: var(--text); font: 11px/1.45 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+.browser-leave-pictools { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px; margin-left: 22px; }
 .browser-leave-foot { display: grid; gap: 6px; padding-top: 8px; border-top: 1px solid var(--border); }
 .browser-leave-foot .browser-report-actions { padding: 0; }
 .browser-leave-keep { display: flex; align-items: baseline; gap: 8px; cursor: pointer; }

@@ -1,11 +1,17 @@
-// What you leave out of what's made from a bug report (ReportCut, src/shared/bugreport.ts): checked
+// What you leave out of what's made from a bug report (ReportCut, src/shared/reportcut.ts): checked
 // against the report, then applied before a ticket is drafted from it, and, when it's kept with
 // the report, before the crew reads it (tools/bugreport.tool.ts).
 //
-// A cut only takes away. Applying one gives a copy of the report with requests, bodies, console
-// lines and pictures removed, and nothing else changed: the report as kept (already masked by
-// reportbuild.ts, with no picture of a masked field) is the most that's ever used, and no cut can
-// name something it doesn't have. A picture's boxes are blocked out in the picture that's handed
+// A cut only takes away. Applying one (applyCut, shared with the page) gives a copy of the report
+// with less in it and nothing else changed: the report as kept (already masked by reportbuild.ts,
+// with no picture of a masked field) is the most that's ever used, and no cut can name something
+// it doesn't have.
+//
+// One cut per report: a later draft starts from the one kept and may add to it freely, but putting
+// back what it left out (or not keeping it any more) is refused unless the page says the user
+// chose to (replace), since tickets drafted before say it's left out. One that can't be read is
+// never taken as nothing left out: the crew's reading withholds everything a cut could, and a
+// draft replaces it only when the user chose to start over. A picture's boxes are blocked out in the picture that's handed
 // on (utils/jpegblock.ts: the pixels themselves, not a mask beside them); the stored one isn't touched.
 //
 // A cut that doesn't fit the report (a place past the end of a list, a picture it doesn't have, a
@@ -14,11 +20,12 @@
 import { cleanJpeg } from "../../utils/jpeg.js";
 import { blockOut, unblockable, type Box } from "../../utils/jpegblock.js";
 import { refuse } from "../../utils/http.js";
-import { isNoCut, MAX_ALL_BOXES, MAX_BOXES, noCut, shotsOf, type BugReport, type BugTicketDraft, type CutBox, type ReportCut } from "../../shared/bugreport.js";
+import { shotsOf, type BugReport, type BugTicketDraft } from "../../shared/bugreport.js";
+import { allOut, applyCut, covers, isNoCut, MAX_ALL_BOXES, MAX_BOXES, noCut, type CutBox, type ReportCut, type Said } from "../../shared/reportcut.js";
 import { keptCut as storedCut, reportShot } from "../../stores/bugreports.store.js";
 import { ticketDraftOf } from "./bugreport.service.js";
 
-const KEYS = new Set(["shots", "requests", "bodies", "console", "boxes"]);
+const KEYS = new Set(["shots", "requests", "bodies", "console", "stacks", "typed", "notes", "said", "boxes"]);
 const plain = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v) && Object.getPrototypeOf(v) === Object.prototype;
 const bad = (why: string) => refuse(400, `What to leave out doesn't fit this report: ${why}.`);
 // A picture's name in words.
@@ -46,6 +53,19 @@ export function checkCut(report: BugReport, raw: unknown, size: (name: string) =
   const bodies = places(raw.bodies, report.network.length, "bodies");
   for (const i of bodies) if (!report.network[i].requestBody && !report.network[i].responseBody) throw bad(`request ${i} has no body to leave out`);
   const console = places(raw.console, report.console.length, "console");
+  const stacks = places(raw.stacks, report.console.length, "stacks");
+  for (const i of stacks) if (!report.console[i].stack) throw bad(`console line ${i} has no stack to leave out`);
+  const typed = places(raw.typed, report.steps.length, "typed");
+  for (const i of typed) { const st = report.steps[i]; if (st.kind !== "type" || st.masked || !st.text) throw bad(`step ${st.n} has nothing typed to leave out`); }
+  const notes = places(raw.notes, report.steps.length, "notes");
+  for (const i of notes) if (report.steps[i].kind !== "note") throw bad(`step ${report.steps[i].n} isn't a note`);
+  let said: Said[] = [];
+  if (raw.said !== undefined) {
+    if (!Array.isArray(raw.said) || raw.said.length > 2) throw bad("said isn't a list of what you said");
+    for (const k of raw.said as unknown[]) if ((k !== "expected" && k !== "actual") || !report[k]) throw bad(`it has no ${JSON.stringify(k).slice(0, 40)} to leave out`);
+    said = [...new Set(raw.said as Said[])];
+    if (said.length !== raw.said.length) throw bad("said names one twice");
+  }
   let shots: string[] = [];
   if (raw.shots !== undefined) {
     if (!Array.isArray(raw.shots) || raw.shots.length > pictures.size) throw bad("shots isn't a list of its pictures");
@@ -74,25 +94,7 @@ export function checkCut(report: BugReport, raw: unknown, size: (name: string) =
       });
     }
   }
-  return { shots, requests, bodies, console, boxes };
-}
-
-// The report with the cut applied: a copy, with less in it and nothing else changed.
-export function applyCut(report: BugReport, cut: ReportCut): BugReport {
-  const dropShots = new Set(cut.shots), dropReq = new Set(cut.requests), dropBody = new Set(cut.bodies), dropLine = new Set(cut.console);
-  const { endShot, ...rest } = report;
-  return {
-    ...rest,
-    steps: report.steps.map((s) => { if (!s.shot || !dropShots.has(s.shot)) return { ...s }; const { shot: _, ...kept } = s; return kept as typeof s; }),
-    network: report.network.flatMap((r, i) => {
-      if (dropReq.has(i)) return [];
-      if (!dropBody.has(i)) return [{ ...r }];
-      const { requestBody: _a, responseBody: _b, ...kept } = r;
-      return [kept];
-    }),
-    console: report.console.filter((_, i) => !dropLine.has(i)).map((l) => ({ ...l })),
-    ...(endShot && !dropShots.has(endShot) ? { endShot } : {}),
-  };
+  return { shots, requests, bodies, console, stacks, typed, notes, said, boxes };
 }
 
 // One of the report's pictures as it may leave: nothing if it's left out, blocked out where the
@@ -117,14 +119,36 @@ export function cutFor(report: BugReport, raw: unknown): ReportCut {
   return cut;
 }
 
-// The cut kept with a report: nothing if none is, and a refusal if the one kept can't be read or
-// doesn't fit (so the crew is never handed the whole report because its cut went wrong).
-export function keptCutOf(report: BugReport): ReportCut | undefined {
+// The cut kept with a report: nothing if none is; "broken" if the one kept can't be read or doesn't
+// fit the report (never taken as nothing left out).
+export function keptCutOf(report: BugReport): ReportCut | "broken" | undefined {
   const raw = storedCut(report.id);
   if (raw === undefined) return undefined;
-  if (raw === "unread") throw refuse(500, `What was kept to leave out of ${report.id} can't be read. Draft a ticket from it in the Browser panel to choose again.`);
-  try { return checkCut(report, raw, sizeIn(report)); }
-  catch { throw refuse(500, `What was kept to leave out of ${report.id} doesn't fit it. Draft a ticket from it in the Browser panel to choose again.`); }
+  if (raw === "unread") return "broken";
+  try { return checkCut(report, raw, sizeIn(report)); } catch { return "broken"; }
+}
+
+// What the crew reads of a report: with the cut kept with it applied, with everything a cut could
+// leave out withheld if that cut is broken, or whole if there's none. said: a line to put first.
+export function crewCopy(report: BugReport): { report: BugReport; cut?: ReportCut; said?: string } {
+  const kept = keptCutOf(report);
+  if (kept === undefined) return { report };
+  if (kept === "broken") {
+    const cut = allOut(report);
+    return { report: applyCut(report, cut), cut, said: `What the user chose to leave out of ${report.id} can't be read, so everything that could be left out (requests, console lines, typed text, notes, what they said, pictures) is withheld until they draft a ticket from it again in the Browser panel.` };
+  }
+  return { report: applyCut(report, kept), cut: kept };
+}
+
+// Whether a draft with this cut may go ahead given the one kept: it may if it leaves out at least
+// as much and keeps it, or if the user chose to put things back (replace). Otherwise it's refused,
+// saying why, for the page to ask.
+export function mayReplace(report: BugReport, cut: ReportCut, keep: boolean, replace: boolean): void {
+  if (replace) return;
+  const kept = keptCutOf(report);
+  if (kept === undefined) return;
+  if (kept === "broken") throw refuse(409, "What was kept to leave out of this report can't be read. Start over to choose again: tickets drafted from it before said some of it was left out.");
+  if (!keep || !covers(cut, kept)) throw refuse(409, "That puts back some of what tickets drafted from this report before say is left out. Say so to go ahead.");
 }
 
 // What was left out, in a line for the ticket, so whoever works on it knows the report holds more,
@@ -133,7 +157,9 @@ export function keptCutOf(report: BugReport): ReportCut | undefined {
 export function cutLine(cut: ReportCut, kept: boolean): string {
   const n = (k: number, one: string, many: string) => (k ? `${k} ${k === 1 ? one : many}` : "");
   const boxed = Object.keys(cut.boxes).length;
-  const parts = [n(cut.requests.length, "request", "requests"), n(cut.bodies.length, "request's body", "requests' bodies"), n(cut.console.length, "console line", "console lines")].filter(Boolean);
+  const parts = [n(cut.requests.length, "request", "requests"), n(cut.bodies.length, "request's body", "requests' bodies"), n(cut.console.length, "console line", "console lines"),
+    n(cut.stacks.length, "console line's stack", "console lines' stacks"), n(cut.typed.length, "step's typed text", "steps' typed text"), n(cut.notes.length, "note", "notes"),
+    ...cut.said.map((k) => (k === "expected" ? "what was expected" : "what happened"))].filter(Boolean);
   const pictures = kept ? [n(cut.shots.length, "picture", "pictures"), boxed ? `parts of ${n(boxed, "picture", "pictures")}` : ""].filter(Boolean) : [];
   if (!parts.length && !pictures.length) return "";
   return `_Left out when this was drafted from the report: ${[...parts, ...pictures].join(", ")}. ` +
@@ -147,4 +173,4 @@ export function draftWithCut(report: BugReport, cut: ReportCut, kept: boolean): 
   return line ? { ...draft, description: `${draft.description}\n\n${line}` } : draft;
 }
 
-export { isNoCut, noCut };
+export { applyCut, isNoCut, noCut };
