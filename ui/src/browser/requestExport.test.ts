@@ -13,16 +13,21 @@ const req = (o: Partial<BrowserRequestDetails> = {}): BrowserRequestDetails => (
 });
 
 // What a shell makes of a word: the word given back, unchanged. (bash: $'…' isn't in every sh.)
-const shellSays = (word: string) => execFileSync("/bin/bash", ["-c", `printf %s ${word}`], { encoding: "utf8" });
+// The tests that run one are skipped, and say so, where there's no /bin/bash (Windows).
+const BASH = "/bin/bash";
+const shellSays = (word: string) => execFileSync(BASH, ["-c", `printf %s ${word}`], { encoding: "utf8" });
+const inBash = test.skipIf(!existsSync(BASH));
 // The command's own line joins (a space, a backslash, a newline, two spaces), and its words.
 const JOIN = " \\\n  ";
 const wordsOf = (command: string) => command.split(JOIN);
 // Control characters: none of the command but its own joins may hold one.
 const CONTROL = /[\u0000-\u001F\u007F-\u009F]/;
 
-test("a word is single-quoted, and quotes, newlines and non-ASCII come through a shell unchanged", () => {
+test("a word is single-quoted, its quotes closed, escaped and opened again", () => {
   expect(shellQuote("plain")).toBe("'plain'");
   expect(shellQuote("it's")).toBe("'it'\\''s'");
+});
+inBash("in bash: quotes, newlines and non-ASCII come through a shell unchanged", () => {
   for (const s of ["it's", "''", "a\nb\nc", "naïve — 日本語 🙂", "$HOME `x` \\n \"q\"", ""]) expect(shellSays(shellQuote(s))).toBe(s);
 });
 
@@ -53,8 +58,11 @@ test("a body with quotes, newlines and non-ASCII goes as it was sent", () => {
   const text = "name=O'Brien\nnote=café ☕";
   const { command } = curlOf(req({ method: "PUT", postData: text }));
   expect(command).toContain("-X 'PUT'");
-  const data = command.split("--data-raw ")[1];
-  expect(shellSays(data)).toBe(text);
+  expect(command).toContain(`--data-raw 'name=O'\\''Brien\nnote=café ☕'`);
+});
+inBash("in bash: a body with quotes, newlines and non-ASCII reads back as it was sent", () => {
+  const text = "name=O'Brien\nnote=café ☕";
+  expect(shellSays(curlOf(req({ method: "PUT", postData: text })).command.split("--data-raw ")[1])).toBe(text);
 });
 
 test("a binary body is left out, and so is one the server didn't keep: said in what's returned, never as a line in the command", () => {
@@ -76,36 +84,43 @@ test("a body the server cut at 64 KB is left out of the command and said to be; 
   expect(curlOf(req({ method: "POST", postData: "x".repeat(65_536), requestHeaders: { "content-length": "65536" } })).body).toBe("sent");
 });
 
-test("nothing the page chose reaches the clipboard as a control character: a word holding one is written $'…', and a shell reads it back as it was", () => {
-  const evil = "a\u0015; touch /tmp/pwned #";
-  const esc = "\u001b[201~; touch /tmp/pwned";
-  const { command } = curlOf(req({ url: "https://example.com/a\u0085b", method: "P\u0007UT", postData: "x=1\ty=2\rz=3",
-    requestHeaders: { "X-A": evil, "X-B": esc, "X\u0003C": "c", "X-D": "it's \\ here\u009b" } }));
-  const words = wordsOf(command);
+const evil = "a\u0015; touch /tmp/pwned #";
+const esc = "\u001b[201~; touch /tmp/pwned";
+const controlled = () => wordsOf(curlOf(req({ url: "https://example.com/a\u0085b", method: "P\u0007UT", postData: "x=1\ty=2\rz=3",
+  requestHeaders: { "X-A": evil, "X-B": esc, "X\u0003C": "c", "X-D": "it's \\ here\u009b" } })).command);
+test("nothing the page chose reaches the clipboard as a control character: a word holding one is written $'…'", () => {
+  const words = controlled();
   for (const w of words) expect(w).not.toMatch(CONTROL);
-  expect(shellSays(words[0].slice("curl ".length))).toBe("https://example.com/a\u0085b");
-  expect(words.filter((w) => w.startsWith("-H ")).map((w) => shellSays(w.slice(3)))).toEqual([`X-A: ${evil}`, `X-B: ${esc}`, "X\u0003C: c", "X-D: it's \\ here\u009b"]);
-  expect(shellSays(words.find((w) => w.startsWith("-X "))!.slice(3))).toBe("P\u0007UT");
   // (A body with any other control character is binary, and left out: below.)
   expect(words.find((w) => w.startsWith("--data-raw "))!.startsWith("--data-raw $'")).toBe(true);
-  expect(shellSays(words.find((w) => w.startsWith("--data-raw "))!.slice("--data-raw ".length))).toBe("x=1\ty=2\rz=3");
   expect(curlOf(req({ method: "POST", postData: "x=1\u001b[201~" })).body).toBe("binary");
   expect(shellQuote("\u0015")).toBe("$'\\x15'");
   expect(shellQuote("\u0085")).toBe("$'\\xc2\\x85'");
   expect(shellQuote("it's\u0015")).toBe("$'it\\x27s\\x15'");
 });
+inBash("in bash: a word written $'…' reads back as it was", () => {
+  const words = controlled();
+  expect(shellSays(words[0].slice("curl ".length))).toBe("https://example.com/a\u0085b");
+  expect(words.filter((w) => w.startsWith("-H ")).map((w) => shellSays(w.slice(3)))).toEqual([`X-A: ${evil}`, `X-B: ${esc}`, "X\u0003C: c", "X-D: it's \\ here\u009b"]);
+  expect(shellSays(words.find((w) => w.startsWith("-X "))!.slice(3))).toBe("P\u0007UT");
+  expect(shellSays(words.find((w) => w.startsWith("--data-raw "))!.slice("--data-raw ".length))).toBe("x=1\ty=2\rz=3");
+});
 test("a tab is written $'…' too (an interactive bash takes it for completion, even inside quotes); only a newline stays raw in plain single quotes", () => {
   const c = curlOf(req({ method: "POST", postData: "a\tb\nc" }));
   expect(c.command).toContain("--data-raw $'a\\x09b\\x0ac'");
-  expect(shellSays(c.command.split("--data-raw ")[1])).toBe("a\tb\nc");
   expect(c.bash).toBe(true);
   const lines = curlOf(req({ method: "POST", postData: "a b\nc" }));
   expect(lines.command).toContain("--data-raw 'a b\nc'");
   expect(lines.bash).toBe(false);
   // Two tabs ask bash "Display all … possibilities?", and what's pasted next is taken for the answer.
-  const pair = curlOf(req({ url: "https://example.com/\t", requestHeaders: { "X-A": "a'/usr/bin/s\t\tZ", "X-B": "; touch /tmp/pwned-tab #", "X\tC": "c" } }));
+  const pair = tabbed();
   expect(pair.command).not.toContain("\t");
   expect(pair.bash).toBe(true);
+});
+const tabbed = () => curlOf(req({ url: "https://example.com/\t", requestHeaders: { "X-A": "a'/usr/bin/s\t\tZ", "X-B": "; touch /tmp/pwned-tab #", "X\tC": "c" } }));
+inBash("in bash: a tab written $'…' reads back as a tab", () => {
+  expect(shellSays(curlOf(req({ method: "POST", postData: "a\tb\nc" })).command.split("--data-raw ")[1])).toBe("a\tb\nc");
+  const pair = tabbed();
   expect(wordsOf(pair.command).filter((w) => w.startsWith("-H ")).map((w) => shellSays(w.slice(3)))).toEqual(["X-A: a'/usr/bin/s\t\tZ", "X-B: ; touch /tmp/pwned-tab #", "X\tC: c"]);
 });
 
@@ -134,12 +149,16 @@ test("whatever a request holds, the command holds no control character but a new
 // The shells there are here: dash where there is one (sh on Debian and Ubuntu, which has no $'…'),
 // and sh, and bash.
 const SHELLS = ["/bin/dash", "/usr/bin/dash", "/bin/sh", "/bin/bash"].filter((s) => existsSync(s));
-test(`a header made to break out of $'…' runs nothing, in ${SHELLS.join(", ")}`, () => {
+const breakout = (marker: string) => curlOf(req({ requestHeaders: { "X-A": `a\u0015'; touch ${marker} #`, "X-B": `b\u0015\\'; touch ${marker} #` } }));
+test("a header made to break out of $'…' has no quote escaped inside it at all", () => {
+  const c = breakout("/tmp/pwned");
+  expect(c.bash).toBe(true);
+  expect(c.command).not.toMatch(/\$'[^']*\\'/);
+});
+test.skipIf(!SHELLS.length)(`a header made to break out of $'…' runs nothing, in ${SHELLS.join(", ") || "a POSIX shell (none here)"}`, () => {
   const dir = mkdtempSync(join(tmpdir(), "curl-quote-"));
   const marker = join(dir, "pwned");
-  const c = curlOf(req({ requestHeaders: { "X-A": `a\u0015'; touch ${marker} #`, "X-B": `b\u0015\\'; touch ${marker} #` } }));
-  expect(c.bash).toBe(true);
-  expect(c.command).not.toMatch(/\$'[^']*\\'/); // (no quote escaped inside $'…' at all)
+  const c = breakout(marker);
   for (const shell of SHELLS) {
     // (curl itself swapped for printf: the words are what's tried, not the request.)
     execFileSync(shell, ["-c", c.command.replace(/^curl /, "printf '%s\\n' ")], { cwd: dir, encoding: "utf8" });
