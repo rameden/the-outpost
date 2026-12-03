@@ -88,9 +88,38 @@ test("a field's name, one by one: which hold a credential and which only look as
     // And what isn't one at all.
     ["name", false], ["email user-email", false], ["search q", false], [" ", false], ["username", false], ["postcode", false], ["promo_code", false], ["country_code", false], ["code", false], ["keyword", false],
     ["description", false], ["author", false], ["authority", false], ["captcha", false], ["session_name", false], ["amount", false],
+    // A name and an id, each judged by itself: an id that only adds "id" or what the element is takes nothing back.
+    ["apiKey apiKeyId", true], ["password txtPasswordId", true], ["secret secret-input-id", true], ["password_id", true], ["secret_id", true], ["txtPassword", true], ["passwordField", true],
+    ["secret_value", true], ["email password", true], ["password email", true], ["token_count password", true], ["user[password]", true], ["login[pass]", true],
+    ["token_count token_count_id", false], ["token_count tokenCountId", false], ["email emailInputId", false],
+    // In other languages, with their accents or without.
+    ["kennwort", true], ["contraseña", true], ["contrasena", true], ["motdepasse", true], ["mot_de_passe", true], ["senha", true], ["wachtwoord", true], ["пароль", true],
+    // A card, and a second factor's code.
+    ["credit_card", true], ["creditCard", true], ["cc_number", true], ["ccnum", true], ["csc", true], ["card_csc", true], ["csc_code", true],
+    ["twoFactorCode", true], ["2fa_code", true], ["verifyCode", true], ["recovery_code", true], ["backup_code", true], ["newpin", true], ["tan", true],
+    // And what only reads like those.
+    ["otpimize", false], ["map_pin", false], ["drop-pin", false], ["mfa_method", false], ["csc_region", false], ["creditcardtype", false], ["pwdless", false], ["passwordless", false], ["assn", false],
+    ["titan", false], ["hotpink", false], ["desktop", false], ["id", false], ["input", false], ["value", false],
   ];
   const wrong = table.filter(([name, is]) => credentialName(name) !== is || credentialName(`${name} `) !== is || credentialName(` ${name}`) !== is).map(([name, is]) => `${name}: should be ${is}`);
   assert.deepEqual(wrong, []);
+  // Never weaker than it was: the rule as it stood before any of this, run beside the one there is now. A
+  // name it masked is still masked, but for the ones that are about a credential and don't hold one.
+  const before = (name: string) => {
+    const words = name.replace(/([a-z])([A-Z])/g, "$1 $2").toLowerCase().split(/[^a-z]+/).filter(Boolean);
+    return words.some((w, i) => /^(pass(word|wd|code|phrase)?|pwd|secret|token|apikey|authorization|credentials?|cvv|cvc|ssn|otp)$/.test(w) || /(password|passwd|passcode|secret|token|apikey)$/.test(w)
+      || w.startsWith("password") || (i > 0 && /^(api|access|private|secret) key$|^card (num|number)$|^one time$/.test(`${words[i - 1]} ${w}`)));
+  };
+  const about = ["token_count", "secretQuestion", "password_reset_email", "password_hint", "passwordStrength", "api_key_name", "tokenType", "mfaEnabled", "token_count token_count_id", "token_count tokenCountId", "passwordless"];
+  const letters = (t: string) => t.toLowerCase().replace(/[^a-z]/g, "");
+  const ids = ["", "id", "Id", "_id", "-input-id", "Input", "_field", "Field", "-box", "Value", "Text", "1", "_2"];
+  const names = [...table.map(([name]) => name), ...table.flatMap(([name]) => name.includes(" ") ? [] : ids.flatMap((id) => [`${name} ${name}${id}`, `${name}${id} `, `txt${name[0].toUpperCase()}${name.slice(1)} `, ` ${name}${id}`]))];
+  assert.ok(names.length > 5000 && names.filter(before).length > 1500, "the table is run with an id beside each name");
+  const weaker = names.filter((name) => before(name) && !credentialName(name) && !about.some((a) => name.split(/\s+/).filter(Boolean).every((part) => letters(part).includes(letters(a.split(" ")[0])))));
+  assert.deepEqual(weaker, []);
+  // And an id doesn't make a credential of a name that's about one, nor one of a name that isn't.
+  const wider = table.filter(([name, is]) => !is && !name.includes(" ") && name.trim()).flatMap(([name]) => ids.slice(2, 9).map((id) => `${name} ${name}${id}`)).filter((name) => credentialName(name));
+  assert.deepEqual(wider, []);
   // What a field says it is by autocomplete or type decides, whatever its name: these names say nothing.
   for (const auto of ["current-password", "new-password", "one-time-code", "cc-number", "cc-csc", "cc-exp", "section-pay cc-number", "shipping one-time-code"]) assert.ok(maskedField(field("text", "f1 ", auto)), auto);
   for (const auto of ["", "off", "name", "email", "username", "street-address", "tel"]) assert.equal(maskedField(field("text", "f1 ", auto)), null, auto);
@@ -250,6 +279,61 @@ test("every value a masked field held is taken out, and a short one only where i
   assert.equal(maskedCss(many).includes(fieldKey(at, { tag: "input", css: "#f0" })), false, "the first field made way");
   assert.ok(secretsOf(many).includes("493021"));
   assert.equal(scrubber(secretsOf(many))('{"otp":"493021"}'), '{"otp":"[masked]"}');
+});
+
+// What took values out before short ones were looked for only where they stand whole: every value
+// of four characters or more, wherever it was written. Kept here to be run beside what does it now.
+function scrubberBefore(secrets: Iterable<string>): (text: string) => string {
+  const forms = new Set<string>();
+  for (const x of secrets) { if (x.length < 4) continue; forms.add(x); forms.add(encodeURIComponent(x)); forms.add(encodeURIComponent(x).replace(/%20/g, "+")); forms.add(JSON.stringify(x).slice(1, -1)); }
+  if (!forms.size) return (t) => t;
+  const re = new RegExp([...forms].sort((x, y) => y.length - x.length).map((x) => x.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|"), "g");
+  return (t) => (t ? t.replace(re, "[masked]") : t);
+}
+
+test("a short value is taken out of everything it was taken out of before, however it's encoded, except where it's part of a longer word", () => {
+  const secrets = ["hunter2", "admin", "493021", "p@ss w"];
+  const now = scrubber(secrets), before = scrubberBefore(secrets);
+  // [the text, what's left of it now, and "word" where leaving it is the point: the value is part of a longer word or number]
+  const table: [string, string, "word"?][] = [
+    ['{"pw":"hunter2"}', '{"pw":"[masked]"}'],
+    ["pw=hunter2&next=%2Fhome", "pw=[masked]&next=%2Fhome"],
+    // JSON in a form's field, the quote before it written %22: its 2 isn't a letter against the value.
+    ["data=%7B%22pw%22%3A%22hunter2%22%7D", "data=%7B%22pw%22%3A%22[masked]%22%7D"],
+    ["note=my%20hunter2", "note=my%20[masked]"],
+    ["note=my+hunter2+again", "note=my+[masked]+again"],
+    ["q=%E2%9C%93hunter2", "q=%E2%9C%93[masked]"],
+    // After a line break as JSON writes it: the n of \n isn't one either. Nor a tab's t, nor \u000a.
+    ['{"note":"user\\nhunter2"}', '{"note":"user\\n[masked]"}'],
+    ['{"note":"a\\thunter2\\r\\n"}', '{"note":"a\\t[masked]\\r\\n"}'],
+    ['{"note":"a\\u000ahunter2"}', '{"note":"a\\u000a[masked]"}'],
+    // An underscore isn't a letter.
+    ["login_hunter2", "login_[masked]"], ["hunter2_old", "[masked]_old"], ["user=ada_admin_1", "user=ada_[masked]_1"],
+    // JSON inside JSON, and inside that again.
+    ['{"a":"{\\"pw\\":\\"hunter2\\"}"}', '{"a":"{\\"pw\\":\\"[masked]\\"}"}'],
+    ['{"a":"{\\\\\\"pw\\\\\\":\\\\\\"hunter2\\\\\\"}"}', '{"a":"{\\\\\\"pw\\\\\\":\\\\\\"[masked]\\\\\\"}"}'],
+    // Other signs around it.
+    ["user:hunter2@host", "user:[masked]@host"], ["(hunter2)", "([masked])"], ["hunter2", "[masked]"], ["see admin.", "see [masked]."], ["code 493021 sent", "code [masked] sent"],
+    ["pw=p%40ss+w&x=1", "pw=[masked]&x=1"], ["pw=p%40ss%20w", "pw=[masked]"],
+    // Part of a longer word or number: this is what a short value is no longer taken out of.
+    ["role=administrator", "role=administrator", "word"], ["ahunter2b", "ahunter2b", "word"], ["id=14930217", "id=14930217", "word"], ["admins", "admins", "word"],
+  ];
+  for (const [text, left, word] of table) {
+    assert.equal(now(text), left, text);
+    const was = before(text);
+    if (word) assert.notEqual(was, text, `${text}: it was taken out before, and leaving it is on purpose`);
+    else assert.ok(was === text || !secrets.some((x) => now(text).includes(x)), `${text}: taken out before (${was}), so it must be now`);
+  }
+  // Encoded twice, a value isn't where it can be cut out of: the whole stretch it's in goes. (Before, the one with a sign in it was missed.)
+  assert.equal(now("data=%257B%2522pw%2522%253A%2522hunter2%2522%257D&x=1"), "data=[masked]&x=1");
+  assert.equal(now("pw=p%2540ss%2520w&x=1"), "pw=[masked]&x=1");
+  assert.equal(before("pw=p%2540ss%2520w&x=1"), "pw=p%2540ss%2520w&x=1");
+  assert.equal(now("next=%252Fhome%253Fa%253D1&x=100%25"), "next=%252Fhome%253Fa%253D1&x=100%25", "a stretch with none in it is left as it is");
+  // In an address, before the ? or #: a plain word is the page's name; a code or a value with a digit in it is still a value.
+  const m = masker(secrets);
+  assert.equal(m.url("https://app.example.com/admin/users?role=administrator"), "https://app.example.com/admin/users?role=administrator");
+  assert.equal(m.url("https://app.example.com/verify/493021"), "https://app.example.com/verify/[masked]");
+  assert.equal(m.url("https://app.example.com/u/hunter2/edit?next=%2Fadmin%2F&pw=admin"), "https://app.example.com/u/[masked]/edit?next=%2F[masked]%2F&pw=[masked]");
 });
 
 test("a field of the page that holds what a masked field held is that field drawn again, and is masked as it was", () => {

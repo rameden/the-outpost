@@ -72,67 +72,123 @@ const SENSITIVE_KEY = /pass(word|wd)?|pwd|secret|token|api[-_ ]?key|authorizatio
 const SENSITIVE_PARAM = /^(code|key|sig|auth|jwt|hmac)$|signature|sess(ion)?[-_ ]?id/i;
 const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
-// Is a field's name (its name and id, as the page gives them) a credential's? By its words, split
-// where the case changes and at anything that isn't a letter: "passenger_name", "businessName" and
-// "footprint" hold "pass", "ssn" and "otp" and are none of them. A name written as one lowercase
-// word (userpwd, secretkey, creditcardnumber) has no such places to split at, so the stems that
-// are nobody's ordinary word are looked for inside a word as well.
+// Is a field's name a credential's? The page gives a field's name and its id with a space between,
+// and each is judged on its own: either saying so is enough. By its words, split where the case
+// changes and at anything that isn't a letter: "passenger_name", "businessName" and "footprint"
+// hold "pass", "ssn" and "otp" and are none of them. A name written as one lowercase word
+// (userpwd, secretkey, creditcardnumber) has no such places to split at, so the stems that are
+// nobody's ordinary word are looked for inside a word as well.
+//
+// The two ways of being wrong don't cost the same. A credential that's missed is in a report for
+// whoever reads it; a field masked for nothing loses its value and holds pictures back. So a name
+// that could be either is masked, and what's let off is only what says plainly it's something else.
 //
 // A word that is one, whole:
-const CREDENTIAL_WORD = /^(pass|pw|pin|mfa|otp|ssn|cvv|cvc|csc|credentials?)$/;
-// A stem that is one wherever it's written in a word. (otp and ssn only at a word's start or end,
-// secret and token only at its end: "footprint", "businessname", "secretary", "tokenizer".)
-const CREDENTIAL_STEM = /password|passwd|passwort|passcode|passphrase|pwd|apikey|secretkey|authorization|totp|creditcard|cardnumber|verificationcode|securitycode|secret$|token$|^otp|otp$|^ssn|ssn$/;
-// (A PIN is one where the name ends with it or goes on to say so: not "pin-to-top", and not a
-// PIN code, which is a postcode in India and on every address form there.)
-const PIN_THEN = /^(number|num|no|input|field|entry|confirm|confirmation|again)$/;
+const CREDENTIAL_WORD = /^(pass|pw|mfa|otp|totp|tan|ssn|cvv|cvc|credentials?|senha|sifre|parola|heslo|haslo|salasana)$/;
+// A stem that is one wherever it's written in a word. (secret and token only at a word's end, otp
+// and ssn at its start or end and pin after a word that says whose: "secretary", "tokenizer",
+// "otpimize", "footprint", "businessname", "assn", "spinner".)
+const CREDENTIAL_STEM = new RegExp([
+  "password|passwd|passwort|kennwort|wachtwoord|losenord|contrasen|motdepasse|passcode|passphrase|pwd|apikey|secretkey|authorization|creditcard|cardnumber|verificationcode|securitycode",
+  "secret$|token$|^ssn|(?<!a)ssn$|otp$|^otp(code|token|value|auth|secret|key|pass|pin|sms)$",
+  "^(new|old|user|card|current|confirm|atm|my|your|verify|security|login|account|debit|credit|sim|enter)pin$|pin(number|num|no)$",
+].join("|"));
 // Words that are one together, written apart or run together, from where a word starts:
-// api_key, accessKey, card-number, one_time_code, verificationCode, auth_code.
-const CREDENTIAL_RUN = /^((api|access|private|secret|auth)key|card(num|number|cvc|cvv)|onetime|(verification|security|auth|access|sms|mfa|login|confirmation)code)/;
-// And what a name ends in when it's about a credential and doesn't hold one: token_count,
-// secretQuestion, password_reset_email, api_key_name.
-const ABOUT_ONE = /^(count|question|hint|email|length|strength|expiry|expires|expiration|ttl|type|policy|url|link|label|name|id|description|enabled|required)$/;
-export function credentialName(name: string): boolean {
-  const words = name.replace(/([a-z])([A-Z])/g, "$1 $2").replace(/([A-Z]+)([A-Z][a-z])/g, "$1 $2").toLowerCase().split(/[^a-z]+/).filter(Boolean);
+// api_key, accessKey, card-number, credit_card, one_time_code, twoFactorCode, verifyCode, mot_de_passe.
+const CREDENTIAL_RUN = /^((api|access|private|secret|auth|encryption|signing)key|card(num|number|cvc|cvv|csc|code|pin)|cc(num|number|cvc|cvv|csc|code)|creditcard|debitcard|onetime|twofactor|motdepasse|(verify|verification|security|auth|access|sms|mfa|login|confirmation|recovery|backup)code)/;
+// A PIN is one where the name ends with it or goes on to say so, and not where it's a pin on a
+// map ("map_pin", "drop-pin", "pin-to-top"), nor a PIN code, which is a postcode in India and on
+// every address form there. CSC is a card's code alone or as a code, and otherwise most often
+// country, state and city.
+const PIN_THEN = /^(number|num|no|confirm|confirmation|again|entry)$/, NOT_A_PIN = /^(map|drop|dropped|push|location|marker|geo|hair|safety|bowling)$/, CSC_THEN = /^(code|number|num|no)$/;
+// What a name ends in when it's about a credential and doesn't hold one (token_count,
+// secretQuestion, password_reset_email, mfa_method), as a word or run on to the end of one
+// (creditcardtype, pwdless).
+const ABOUT = "count|question|hint|email|length|strength|expiry|expires|expiration|ttl|types?|policy|url|link|label|name|description|enabled|required|methods?|region|status|mode";
+const ABOUT_ONE = new RegExp(`^(${ABOUT})$`), ABOUT_RUN = new RegExp(`(password|passwd|pwd|token|secret|creditcard|card|key|otp|pin|mfa|code)(${ABOUT}|less)$`);
+// And what only says what the element is: txtPasswordId, secret-input-id, password_field.
+const ELEMENT_WORD = /^(id|input|field|box|txt|text|value|ctrl|control|el|elem|element)$/;
+// (Written in other letters, where there are no words to split.)
+const CREDENTIAL_ELSEWHERE = /пароль|密码|密碼|パスワード|비밀번호|كلمة|סיסמ/;
+function credentialToken(token: string): boolean {
+  if (CREDENTIAL_ELSEWHERE.test(token.toLowerCase())) return true;
+  const latin = token.normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/2fa/gi, " twofactor ");
+  const words = latin.replace(/([a-z])([A-Z])/g, "$1 $2").replace(/([A-Z]+)([A-Z][a-z])/g, "$1 $2").toLowerCase().split(/[^a-z]+/).filter(Boolean);
+  while (words.length > 1 && ELEMENT_WORD.test(words.at(-1)!)) words.pop();
+  while (words.length > 1 && ELEMENT_WORD.test(words[0])) words.shift();
+  const last = words.length - 1;
   const is = (w: string, i: number) =>
-    (CREDENTIAL_WORD.test(w) && (w !== "pin" || i === words.length - 1 || PIN_THEN.test(words[i + 1]))) || CREDENTIAL_STEM.test(w) || CREDENTIAL_RUN.test(words.slice(i, i + 3).join(""));
+    CREDENTIAL_WORD.test(w) || CREDENTIAL_STEM.test(w) || CREDENTIAL_RUN.test(words.slice(i, i + 4).join(""))
+    || (w === "pin" && (i === last || PIN_THEN.test(words[i + 1])) && !(i > 0 && NOT_A_PIN.test(words[i - 1])))
+    || (w === "csc" && (i === last || CSC_THEN.test(words[i + 1])));
   const at = words.findIndex(is);
   if (at < 0) return false;
   // What it's about, unless the last word is itself one (password_reset_token).
-  const last = words.length - 1;
+  if (ABOUT_RUN.test(words[last])) return false;
   return !(at < last && ABOUT_ONE.test(words[last]) && !is(words[last], last));
 }
+export const credentialName = (name: string): boolean => name.split(/\s+/).some((token) => !!token && credentialToken(token));
 
 // Whatever was typed into a masked field, taken out of a text wherever it shows up (as typed, as a
 // form posts it, as JSON writes it): a password is posted to the server in a request this report keeps.
 //
 // How much of a text a value takes with it goes by its length. Eight characters or more are taken
 // out wherever they are. Four to seven only where they stand whole, with no letter or digit
-// against them: the password "admin" is in {"pw":"admin"} and isn't in "administrator". Fewer
-// than four (a card's three digits) only as the whole of a posted form's or JSON's value.
-// In an address (`url`), a short value is looked for only after the ? or #: a path isn't where a
-// field's value goes, and /admin/users with its first word masked is a page replay can't find.
-const WORDY = /[\p{L}\p{N}_]/u;
+// against them: the password "admin" is in {"pw":"admin"} and isn't in "administrator". An
+// underscore isn't a letter (login_admin), and neither are the letters of an escape: the 2 of %22
+// before it, or the n of \n. Fewer than four (a card's three digits) only as the whole of a
+// posted form's or JSON's value.
+//
+// A text may hold a value encoded more than once (JSON inside a form's field inside a query): each
+// stretch of it between spaces, quotes, & and = is decoded as an address and as JSON until it
+// stops changing, and if a value turns up only then, the whole stretch goes.
+//
+// In an address (`url`), before the ? or #, a short value that's a plain word of letters is left:
+// a path isn't where a field's value goes, and /admin/users with its first word masked is a page
+// replay can't find. (One with a digit or a sign in it, a code in /verify/493021, still goes.)
+const WORDY = /[\p{L}\p{N}]/u;
+const BEFORE = String.raw`(?:(?<![\p{L}\p{N}])|(?<=%[0-9A-Fa-f]{2})|(?<=\\[bfnrt])|(?<=\\u[0-9A-Fa-f]{4}))`;
+const AFTER = String.raw`(?![\p{L}\p{N}])`;
+const unJson = (s: string) => s.replace(/\\u([0-9a-fA-F]{4})/g, (_, h) => String.fromCharCode(parseInt(h, 16))).replace(/\\([bfnrt"\\/])/g, (_, c: string) => ({ b: "\b", f: "\f", n: "\n", r: "\r", t: "\t" } as Record<string, string>)[c] ?? c);
+const unUrl = (s: string) => s.replace(/\+/g, " ").replace(/(?:%[0-9A-Fa-f]{2})+/g, (m) => { try { return decodeURIComponent(m); } catch { return m; } });
 export function scrubber(secrets: Iterable<string>): (text: string, url?: boolean) => string {
-  const anywhere = new Set<string>(), whole = new Set<string>(), value = new Set<string>();
+  const anywhere = new Set<string>(), whole = new Set<string>(), wordless = new Set<string>(), value = new Set<string>();
   for (const s of secrets) {
     if (!s) continue;
-    const to = s.length >= 8 ? anywhere : s.length >= 4 ? whole : value;
-    for (const form of [s, encodeURIComponent(s), encodeURIComponent(s).replace(/%20/g, "+"), JSON.stringify(s).slice(1, -1)]) to.add(form);
+    const forms = [s, encodeURIComponent(s), encodeURIComponent(s).replace(/%20/g, "+"), JSON.stringify(s).slice(1, -1)];
+    for (const form of forms) (s.length >= 8 ? anywhere : s.length >= 4 ? whole : value).add(form);
+    if (s.length >= 4 && s.length < 8 && !/^\p{L}+$/u.test(s)) for (const form of forms) wordless.add(form);
   }
   const longest = (forms: Set<string>) => [...forms].sort((a, b) => b.length - a.length);
+  const stands = (f: string) => `${WORDY.test(f[0]) ? BEFORE : ""}${escapeRe(f)}${WORDY.test(f.at(-1)!) ? AFTER : ""}`;
   const any = longest(anywhere).map(escapeRe);
-  const standing = longest(whole).map((f) => `${WORDY.test(f[0]) ? "(?<![\\p{L}\\p{N}_])" : ""}${escapeRe(f)}${WORDY.test(f.at(-1)!) ? "(?![\\p{L}\\p{N}_])" : ""}`);
   const valued = longest(value).map(escapeRe).map((f) => `(?<=":\\s*")${f}(?=")|(?<=":\\s*)${f}(?=\\s*[,}\\]])|(?<==)${f}(?=[&\\s"']|$)`);
-  const long = any.length ? new RegExp(any.join("|"), "gu") : null;
-  const all = any.length + standing.length + valued.length ? new RegExp([...any, ...standing, ...valued].join("|"), "gu") : null;
+  const re = (parts: string[]) => (parts.length ? new RegExp(parts.join("|"), "gu") : null);
+  const all = re([...any, ...longest(whole).map(stands), ...valued]), path = re([...any, ...longest(wordless).map(stands)]);
   if (!all) return (t) => t;
+  // What's found as it's written, then what only shows once a stretch is decoded.
+  const take = (t: string, by: RegExp | null): string => {
+    if (!by) return t;
+    const plain = t.replace(by, MASKED);
+    if (!/[%\\+]/.test(plain)) return plain;
+    return plain.split(/([\s"'&=?#<>,;]+)/).map((piece, i) => {
+      if (i % 2 || !/[%\\+]/.test(piece)) return piece;
+      let was = piece;
+      for (let round = 0; round < 4; round++) {
+        const now = unJson(unUrl(was));
+        if (now === was) break;
+        was = now;
+        by.lastIndex = 0;
+        if (by.test(was)) return MASKED;
+      }
+      return piece;
+    }).join("");
+  };
   return (t, url) => {
     if (!t) return t;
-    if (!url) return t.replace(all, MASKED);
+    if (!url) return take(t, all);
     const cut = t.search(/[?#]/);
-    const path = cut < 0 ? t : t.slice(0, cut);
-    return (long ? path.replace(long, MASKED) : path) + (cut < 0 ? "" : t.slice(cut).replace(all, MASKED));
+    return take(cut < 0 ? t : t.slice(0, cut), path) + (cut < 0 ? "" : take(t.slice(cut), all));
   };
 }
 
