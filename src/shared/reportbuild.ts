@@ -344,23 +344,39 @@ export function frameNote(m: { title?: unknown; name?: unknown; src?: unknown })
 const FRAME_GUARDED = " It looks like one that takes a payment or a sign-in, so no picture is kept while it's showing.";
 const frameText = (host: string, guarded: boolean) => `Focus went into a frame here${host ? ` (${host})` : ""}: what's done inside a frame isn't recorded, so there may be steps missing.${guarded ? FRAME_GUARDED : ""}`;
 
-// A key that puts a character in, pressed at a custom element (a tag with a hyphen in it). A web
-// component can keep its fields in a closed shadow root, and then the page's recorder is told of
-// the component and never of the field: it can't know a password field from a search box, so
-// every key would be kept as a plain key step, a password's included. So none is: the keys become
-// one note, and the component is held with the masked fields (holding nothing) so pictures wait
-// while it shows. A key that types nothing (Enter, Tab, an arrow) and a shortcut are still steps.
+// A key that types a character, pressed where the recorder can't tell what's being typed into.
+// A page can keep a field in a closed shadow root, and then the page's recorder is told of the
+// element that holds the root and never of the field: it can't know a password field from a
+// search box, so every key would be kept as a plain key step, a password's included. So none is:
+// the keys become one note, and the element is held with the masked fields (holding nothing) so
+// pictures wait while it shows. A key that types nothing (Enter, Tab, an arrow) and a shortcut
+// are still steps.
+//
+// Which key types a character: one character, with no ctrl or meta held, or with ctrl and alt
+// together (AltGr, which is how @ and € are typed on many keyboards, is both).
+export const typesCharacter = (key: string, modifiers: string[]): boolean =>
+  [...key].length === 1 && !modifiers.includes("meta") && (!modifiers.includes("ctrl") || modifiers.includes("alt"));
+// Where a closed root can be: any custom element, and the plain elements attachShadow takes.
+const CAN_HOST = /^(article|aside|blockquote|body|div|footer|h[1-6]|header|main|nav|p|section|span)$/;
+export const canHostShadow = (tag: string): boolean => tag.includes("-") || CAN_HOST.test(tag);
+// Going by the step alone, with no word from the page on what it could see (a report from a file,
+// or a page's recorder from before it said): a typing key at anything that could hold a closed
+// root, or at a field itself (an older recorder kept Alt- and AltGr-typed characters as key steps
+// even there, and what a field takes is its type step's to hold).
 export const typedBlind = (s: { key: string; modifiers: string[]; target?: StepLocator }): boolean =>
-  !!s.target && s.target.tag.includes("-") && [...s.key].length === 1 && !s.modifiers.includes("ctrl") && !s.modifiers.includes("meta");
+  !!s.target && typesCharacter(s.key, s.modifiers) && (canHostShadow(s.target.tag) || /^(input|textarea)$/.test(s.target.tag));
 const COMPONENT = /^[a-z][a-z0-9._-]{0,60}$/;
-export const closedNote = (tag: string) =>
-  `Keys were typed at ${COMPONENT.test(tag) ? `<${tag}>` : "a web component"} here. A component like that can keep its fields where the recorder can't tell what they are, so the keys aren't recorded, and no picture is kept while it's showing.`;
+const CLOSED_SAID = "A page can keep a field there where the recorder can't tell what it is, so the keys aren't recorded";
+const CLOSED_HELD = ", and no picture is kept while it's showing.";
+// held: pictures wait while it shows (it's sure, or likely by its name, that a field is hidden there).
+export const closedNote = (tag: string, held = true) =>
+  `Keys were typed at ${COMPONENT.test(tag) ? `<${tag}>` : "a part of the page"} here. ${CLOSED_SAID}${held ? CLOSED_HELD : "."}`;
 
 // The recorder's own notes as a report from a file has them, in the recorder's words again: such
 // a note is shown as the recorder's and not as "Note: …", so its words aren't the file's to choose.
 // Only which site a frame was on, whether it looked guarded, and which component, are taken from it.
 export function recorderNote(kind: "frame" | "closed", text: string): string {
-  if (kind === "closed") return closedNote(/^Keys were typed at <([^<>\s]{1,61})> here\./.exec(text)?.[1] ?? "");
+  if (kind === "closed") return closedNote(/^Keys were typed at <([^<>\s]{1,61})> here\./.exec(text)?.[1] ?? "", !text.endsWith(`${CLOSED_SAID}.`));
   const host = /^Focus went into a frame here \(([a-z0-9.-]{1,253}(?::\d{1,5})?)\): /i.exec(text)?.[1] ?? "";
   return frameText(host.toLowerCase(), text.endsWith(FRAME_GUARDED));
 }
@@ -392,8 +408,23 @@ export function heardStep(payload: string, here: string, now = Date.now(), ear?:
   if (m.kind === "select" && target && typeof m.value === "string") return { when, step: { kind: "select", target, value: m.value.slice(0, 500), ...(typeof m.option === "string" && m.option ? { option: m.option.slice(0, 120) } : {}), at: 0, url } };
   if (m.kind === "key" && typeof m.key === "string" && m.key.length <= 20) {
     const modifiers = (Array.isArray(m.modifiers) ? m.modifiers : []).filter((x): x is string => ["alt", "ctrl", "meta", "shift"].includes(x as string));
-    if (target && typedBlind({ key: m.key, modifiers, target })) return { when, step: { kind: "note", text: closedNote(target.tag), closed: true, at: 0, url }, secret: { css: fieldKey(url, target), text: "" } };
-    return { when, step: { kind: "key", key: m.key, code: typeof m.code === "string" ? m.code.slice(0, 20) : "", modifiers, ...(target ? { target } : {}), at: 0, url } };
+    // The page says whether it could see what the key was typed into (blind: it couldn't, and then
+    // it doesn't say which key either). A page that doesn't say is judged by the step alone.
+    // (A typing key at a field is never a step: the field's text is, masked or not.)
+    if (m.blind !== true && target && /^(input|textarea)$/.test(target.tag) && typesCharacter(m.key, modifiers)) return null;
+    const blind = m.blind === true || (m.blind !== false && typedBlind({ key: m.key, modifiers, target }));
+    if (blind) {
+      const at: StepLocator = target ?? { tag: "body", css: "body" };
+      // Pictures wait while it shows when a field is surely hidden there (sure: the element can't
+      // have taken the key itself, or Chrome said so), or when it has the name of something that
+      // takes a payment or a sign-in. An element that takes keys itself, and may or may not hide
+      // a field, keeps its pictures: only the keys go.
+      const held = m.sure !== false || GUARDED_FRAME.test(typeof m.hint === "string" ? m.hint.slice(0, 400) : "");
+      return { when, step: { kind: "note", text: closedNote(at.tag, held), closed: true, at: 0, url }, ...(held ? { secret: { css: fieldKey(url, at), text: "" } } : {}) };
+    }
+    if (!m.key) return null;
+    const seen = m.blind === false && typedBlind({ key: m.key, modifiers, target });
+    return { when, step: { kind: "key", key: m.key, code: typeof m.code === "string" ? m.code.slice(0, 20) : "", modifiers, ...(target ? { target } : {}), ...(seen ? { seen: true as const } : {}), at: 0, url } };
   }
   if (m.kind === "scroll") return { when, step: { kind: "scroll", x: num(m.x), y: num(m.y), ...(target ? { target } : {}), at: 0, url } };
   // Focus went into a frame: a note in the recorder's words, and, for one that may be typed a

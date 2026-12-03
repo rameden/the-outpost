@@ -76,6 +76,15 @@ customElements.define("x-vault", class extends HTMLElement {
 });
 setTimeout(() => { document.getElementById("late").style.visibility = "visible"; }, 1200);
 </script>`;
+// A closed shadow root on a plain div (attachShadow takes more than custom elements), a div that
+// takes keys itself and hides nothing, and a button.
+const PLAIN = `<!doctype html><title>App</title><body style="margin:0;font:16px sans-serif">
+<button id="go" style="position:absolute;left:0;top:0;width:200px;height:40px">Go</button>
+<div id="board" tabindex="0" style="position:absolute;left:0;top:60px;width:300px;height:40px">Board</div>
+<div id="box" style="position:absolute;left:0;top:120px;width:300px;height:40px"></div>
+<script>
+document.getElementById("box").attachShadow({ mode: "closed" }).innerHTML = '<input type="password" aria-label="Passcode" style="width:290px;height:34px">';
+</script>`;
 const page = (pw: boolean) => `<!doctype html><title>App</title><body style="margin:0;font:16px sans-serif">
 <label for="name" style="position:absolute;left:0;top:0;height:30px">Name <select hidden><option>Zed</option></select></label>
 <input id="name" style="position:absolute;left:0;top:40px;width:300px;height:40px">
@@ -117,7 +126,7 @@ const site = http.createServer((req, res) => {
   // A page that sends whoever opens it on to the app at another host (the same machine, by its other name).
   if (req.url === "/hop") { res.writeHead(302, { location: `http://localhost:${(site.address() as { port: number }).port}/app` }); return res.end(); }
   res.writeHead(200, { "content-type": "text/html" });
-  res.end(req.url === "/pay" ? PAY : req.url === "/start" ? START : req.url === "/parts" ? PARTS : req.url === "/framed" ? FRAMED : req.url === "/closed" ? CLOSED : page(req.url!.includes("pw")));
+  res.end(req.url === "/pay" ? PAY : req.url === "/start" ? START : req.url === "/parts" ? PARTS : req.url === "/framed" ? FRAMED : req.url === "/closed" ? CLOSED : req.url === "/plain" ? PLAIN : page(req.url!.includes("pw")));
 });
 await new Promise<void>((ok) => site.listen(0, "127.0.0.1", ok));
 const origin = `http://127.0.0.1:${(site.address() as { port: number }).port}`;
@@ -520,6 +529,41 @@ test("replay: a report from outside acts only on the sites that were named: not 
   assert.notEqual(here.stopped?.kind, "refused");
 });
 
+test("recording: keys typed into a closed root on a plain div are one note and never key steps, AltGr's too, and pictures wait; a div that takes keys itself loses its keys and keeps its pictures", { skip: NO_CHROME, timeout: 120_000 }, async (t) => {
+  const tab = await freshTab(t, "/plain");
+  await rec.startRecording(tab);
+  const did = async (n: number) => { await steps(n); await new Promise((r) => setTimeout(r, rec.SHOT_AFTER_MS + 300)); };
+  const press = async (key: string, code: string, modifiers = 0) => {
+    await b.inputTab(tab, { kind: "key", type: "down", key, code, modifiers });
+    await b.inputTab(tab, { kind: "key", type: "up", key, code, modifiers });
+  };
+  await did(1);
+  await click(tab, 100, 20); await did(2);
+  await press("j", "KeyJ"); await did(3); // at a button: nothing can be hidden in one
+  await click(tab, 100, 80); await did(4);
+  await press("j", "KeyJ"); await press("k", "KeyK"); await did(5); // at the board: it may be the board's own key, or a field's in a root that can't be seen
+  await click(tab, 100, 140); await did(6); // the passcode field: the page's recorder is told of the div, not of the field in it
+  await press("@", "KeyQ", 3); // (ctrl and alt: AltGr)
+  for (const ch of "hunter2") await press(ch, /\d/.test(ch) ? `Digit${ch}` : `Key${ch.toUpperCase()}`);
+  await did(7);
+  await press("Enter", "Enter"); await did(8);
+  const made = await rec.stopRecording(tab, { title: "A closed root on a div" });
+  const r = loadReport(made!.id)!;
+
+  const said = "A page can keep a field there where the recorder can't tell what it is, so the keys aren't recorded";
+  assert.deepEqual(r.steps.map((s) => [s.kind, (s as any).key, (s as any).closed, (s as any).target?.css]), [
+    ["navigate", undefined, undefined, undefined], ["click", undefined, undefined, "#go"], ["key", "j", undefined, "#go"],
+    ["click", undefined, undefined, "#board"], ["note", undefined, true, undefined],
+    ["click", undefined, undefined, "#box"], ["note", undefined, true, undefined], ["key", "Enter", undefined, "#box"],
+  ]);
+  assert.equal((r.steps[4] as any).text, `Keys were typed at <div> here. ${said}.`);
+  assert.equal((r.steps[6] as any).text, `Keys were typed at <div> here. ${said}, and no picture is kept while it's showing.`);
+  const kept = JSON.stringify(r);
+  assert.ok(!/hunter|"key":"[@hunter2k]"/.test(kept), "none of the keys typed there is anywhere in the report");
+  assert.deepEqual(r.steps.filter((s) => s.shot).map((s) => s.n), [1, 2, 3, 4, 5, 6], "pictures until keys were typed into the closed root, and none after");
+  assert.equal(r.endShot, undefined);
+});
+
 test("recording: keys typed at a web component that keeps its fields closed are one note and never key steps; replay waits for a button to show before it's clicked", { skip: NO_CHROME, timeout: 120_000 }, async (t) => {
   const tab = await freshTab(t, "/closed");
   const { send } = await b.tabDriver(tab);
@@ -544,7 +588,7 @@ test("recording: keys typed at a web component that keeps its fields closed are 
 
   assert.deepEqual(r.steps.map((s) => [s.kind, (s as any).key, (s as any).closed]), [["navigate", undefined, undefined], ["click", undefined, undefined], ["note", undefined, true], ["key", "Enter", undefined], ["click", undefined, undefined]],
     "seven keys typed there are one note; a key that types nothing is still a step");
-  assert.equal((r.steps[2] as any).text, "Keys were typed at <x-vault> here. A component like that can keep its fields where the recorder can't tell what they are, so the keys aren't recorded, and no picture is kept while it's showing.");
+  assert.equal((r.steps[2] as any).text, "Keys were typed at <x-vault> here. A page can keep a field there where the recorder can't tell what it is, so the keys aren't recorded, and no picture is kept while it's showing.");
   assert.equal((r.steps[1] as any).target.css, "#vault");
   assert.deepEqual(r.steps.filter((s) => s.shot).map((s) => s.n), [1, 2], "pictures until keys were typed there, and none after, with what was typed still showing");
   assert.equal(r.endShot, undefined);

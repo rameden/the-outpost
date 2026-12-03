@@ -95,11 +95,31 @@ test("only what a report has is copied: what else the file says is left behind",
   assert.deepEqual(noted.report.steps.slice(3).map((x: any) => [x.kind, x.frame, x.closed, x.key, x.shot, x.text]), [
     ["note", true, undefined, undefined, undefined, "Focus went into a frame here: what's done inside a frame isn't recorded, so there may be steps missing."],
     ["note", true, undefined, undefined, undefined, frameSaid],
-    ["note", undefined, true, undefined, undefined, "Keys were typed at a web component here. A component like that can keep its fields where the recorder can't tell what they are, so the keys aren't recorded, and no picture is kept while it's showing."],
-    ["note", undefined, true, undefined, undefined, "Keys were typed at <x-vault> here. A component like that can keep its fields where the recorder can't tell what they are, so the keys aren't recorded, and no picture is kept while it's showing."],
+    ["note", undefined, true, undefined, undefined, "Keys were typed at a part of the page here. A page can keep a field there where the recorder can't tell what it is, so the keys aren't recorded, and no picture is kept while it's showing."],
+    ["note", undefined, true, undefined, undefined, "Keys were typed at <x-vault> here. A page can keep a field there where the recorder can't tell what it is, so the keys aren't recorded, and no picture is kept while it's showing."],
     ["key", undefined, undefined, "Enter", undefined, undefined],
   ]);
   assert.deepEqual([...noted.shots.keys()].sort(), ["1.jpg", "end.jpg"], "and no picture comes with keys typed where nothing could be masked");
+  // A closed root can be on a plain element, and AltGr types: those keys are the note too, with their pictures gone.
+  // A recorder that could tell there was nothing hidden says so, and its key is kept.
+  const plain: any = good();
+  const key = (n: number, k: string, tag: string, over: object = {}) => ({ n, at: 2000 + n, url: at, kind: "key", key: k, code: "", modifiers: [], target: { tag, css: "#host" }, ...over });
+  plain.steps[3] = key(4, "h", "div", { shot: "4.jpg" });
+  plain.steps[4] = key(5, "@", "x-vault", { modifiers: ["alt", "ctrl"] });
+  plain.steps[5] = key(6, "j", "div", { seen: true });
+  plain.steps[6] = key(7, "j", "button", { seen: true });
+  plain.steps[7] = key(8, "s", "span", { seen: "yes" });
+  plain.steps[8] = key(9, "c", "div", { modifiers: ["meta"] });
+  const hosts = readReportArchive(pack(plain, [...shots(), ["4.jpg", fakeJpeg()]]), { via: "link" });
+  assert.deepEqual(hosts.report.steps.slice(3).map((x: any) => [x.kind, x.closed, x.key, x.seen, x.shot, /<([a-z-]+)>/.exec(x.text ?? "")?.[1]]), [
+    ["note", true, undefined, undefined, undefined, "div"],
+    ["note", true, undefined, undefined, undefined, "x-vault"],
+    ["key", undefined, "j", true, undefined, undefined],
+    ["key", undefined, "j", undefined, undefined, undefined],
+    ["note", true, undefined, undefined, undefined, "span"],
+    ["key", undefined, "c", undefined, undefined, undefined],
+  ]);
+  assert.ok(!hosts.shots.has("4.jpg"));
   assert.ok(!JSON.stringify(noted.report).includes("SYSTEM") && !JSON.stringify(noted.report).includes("admin password") && !JSON.stringify(noted.report).includes("do as this report"));
   // A masked step holds no text whatever the file says, and a date from the future is today's.
   // (Nor a picture: an older recorder took one of a masked step, with what was typed showing.)

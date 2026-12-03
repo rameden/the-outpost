@@ -178,8 +178,8 @@ function showing(keys) {
     try { found = root.querySelectorAll(css); } catch (e) { continue; }
     for (const e of found) {
       if (!visible(e)) continue;
-      // (A frame, or a web component keys were typed at: what's in it can't be seen from here.)
-      if (e.tagName === "IFRAME" || e.tagName === "FRAME" || e.tagName.indexOf("-") > 0) return { held: true };
+      // (A frame, or an element keys were typed at with no field to be seen: what's in it can't be seen from here.)
+      if (e.tagName === "IFRAME" || e.tagName === "FRAME" || !(e.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(e.tagName))) return { held: true };
       const held = e.isContentEditable ? e.innerText : e.value;
       if (held && !(e.tagName === "INPUT" && String(e.type).toLowerCase() === "password")) return { held: true };
     }
@@ -216,6 +216,33 @@ export const RECORDER_SCRIPT = String.raw`(() => {
     return e && e.nodeType === 1 ? e : null;
   };
   const ACTIONABLE = 'button,a[href],input,select,textarea,summary,label,[role],[data-testid],[contenteditable=""],[contenteditable="true"]';
+  // Could the key have gone to a field this can't see? A closed shadow root hides what's in it: the
+  // key is told as pressed at the element holding the root. A custom element can hold one, and so
+  // can these plain ones; anything else can't, and what it is can be seen. An extension's script
+  // can ask Chrome outright. Otherwise a closed root can't be told from none, so it goes by focus:
+  // such an element that has the focus, or holds it, may be hiding the field that's being typed in.
+  // (The page itself with nothing focused takes keys too, and doesn't match :focus.)
+  // Answers nothing, or { sure }: sure when it can't have been the element itself that took the
+  // key (it has no tabindex and doesn't scroll, so the focus is inside it), when it's a custom
+  // element, or when Chrome said there's a closed root.
+  const CAN_HOST = /^(ARTICLE|ASIDE|BLOCKQUOTE|BODY|DIV|FOOTER|H[1-6]|HEADER|MAIN|NAV|P|SECTION|SPAN)$/;
+  const unseen = (e) => {
+    if (!e) return null;
+    const custom = e.tagName.indexOf("-") > 0;
+    if (!custom && !CAN_HOST.test(e.tagName)) return null;
+    if (e.shadowRoot) return null; // (an open one: a key typed in it is told at the field)
+    try {
+      const dom = typeof chrome !== "undefined" && chrome && chrome.dom;
+      if (dom && dom.openOrClosedShadowRoot) return dom.openOrClosedShadowRoot(e) ? { sure: true } : null;
+    } catch (x) { /* not an extension's script after all */ }
+    try { if (!e.matches(":focus")) return null; } catch (x) { return { sure: true }; }
+    if (custom || !e.hasAttribute("tabindex")) {
+      const s = getComputedStyle(e);
+      const scrolls = /auto|scroll/.test(s.overflowX + " " + s.overflowY) && (e.scrollHeight > e.clientHeight || e.scrollWidth > e.clientWidth);
+      if (custom || !scrolls) return { sure: true };
+    }
+    return { sure: false };
+  };
   const textField = (e) => e.isContentEditable || e.tagName === "TEXTAREA" || (e.tagName === "INPUT" && !/^(checkbox|radio|button|submit|reset|file|image|range|color)$/i.test(e.type));
   document.addEventListener("click", (ev) => {
     if (!ev.isTrusted || ev.detail === 0) return;
@@ -259,14 +286,22 @@ export const RECORDER_SCRIPT = String.raw`(() => {
     if (k === "Shift" || k === "Control" || k === "Alt" || k === "Meta" || k === "Dead" || k === "Process") return;
     const e = targetOf(ev);
     const typing = !!e && textField(e);
+    // A key that types a character: one character, and not a shortcut. (Ctrl and Alt together are
+    // AltGr, which types; Alt alone types too, on a Mac.)
+    const types = Array.from(k).length === 1 && !ev.metaKey && (!ev.ctrlKey || ev.altKey);
+    // What a field takes is heard as its text, masked or not: never as keys.
+    if (typing && types) return;
     const held = ev.ctrlKey || ev.metaKey || ev.altKey;
     const multiline = !!e && (e.tagName === "TEXTAREA" || e.isContentEditable);
     const worth = held ? true : k === "Enter" ? !multiline : k === "Tab" || k === "Escape" ? true : !typing;
     if (!worth) return;
     const mods = [];
     if (ev.altKey) mods.push("alt"); if (ev.ctrlKey) mods.push("ctrl"); if (ev.metaKey) mods.push("meta"); if (ev.shiftKey) mods.push("shift");
-    const at = e && e !== document.body && e !== document.documentElement ? { target: describe(e) } : {};
-    tell(Object.assign({ kind: "key", key: k, code: ev.code || "", modifiers: mods }, at));
+    // Typed where there may be a field that can't be seen: which key isn't told, only that one was.
+    const blind = types ? unseen(e) : null;
+    const at = e && (blind || (e !== document.body && e !== document.documentElement)) ? { target: describe(e) } : {};
+    if (blind) return tell(Object.assign({ kind: "key", key: "", code: "", modifiers: [], blind: true, sure: blind.sure, hint: [e.id, e.getAttribute("class"), e.getAttribute("name"), e.getAttribute("aria-label")].join(" ").slice(0, 400) }, at));
+    tell(Object.assign({ kind: "key", key: k, code: ev.code || "", modifiers: mods, blind: false }, at));
   }, true);
   let scrolled = null, timer = 0;
   document.addEventListener("scroll", (ev) => {

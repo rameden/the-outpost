@@ -227,7 +227,7 @@ test("past sixty masked fields the oldest that holds nothing makes way, and one 
 test("a key that types a character at a web component is never a step: the keys are one note, and the component is kept with the masked fields", () => {
   const key = (k: string, over: object = {}) => JSON.stringify({ kind: "key", key: k, code: "", modifiers: [], target: { tag: "x-vault", css: "#vault" }, url: at, t: T0, ...over });
   const h = heardStep(key("h"), at, T0)!;
-  assert.deepEqual(h.step, { kind: "note", closed: true, at: 0, url: at, text: "Keys were typed at <x-vault> here. A component like that can keep its fields where the recorder can't tell what they are, so the keys aren't recorded, and no picture is kept while it's showing." });
+  assert.deepEqual(h.step, { kind: "note", closed: true, at: 0, url: at, text: "Keys were typed at <x-vault> here. A page can keep a field there where the recorder can't tell what it is, so the keys aren't recorded, and no picture is kept while it's showing." });
   assert.deepEqual(h.secret, { css: "https://app.example.com/login\n#vault", text: "" }, "pictures wait while it shows");
   assert.equal(stepLine({ ...h.step, n: 2 } as ReportStep), (h.step as any).text, "said as it is, not as a note of yours");
   // Which key isn't anywhere in what's kept, shifted or alt'd or not a letter at all.
@@ -239,8 +239,14 @@ test("a key that types a character at a web component is never a step: the keys 
   for (const [k, modifiers] of [["Enter", []], ["Tab", []], ["Escape", []], ["ArrowDown", []], ["Backspace", []], ["c", ["meta"]], ["v", ["ctrl"]], ["z", ["ctrl", "shift"]]] as const) {
     assert.deepEqual([heardStep(key(k, { modifiers }), at, T0)!.step.kind, typedBlind({ key: k, modifiers: [...modifiers], target: { tag: "x-vault", css: "#vault" } })], ["key", false], k);
   }
-  assert.equal(heardStep(key("j", { target: { tag: "div", css: "#board" } }), at, T0)!.step.kind, "key");
+  assert.equal(heardStep(key("j", { target: { tag: "button", css: "#go" } }), at, T0)!.step.kind, "key");
   assert.equal(heardStep(key("j", { target: undefined }), at, T0)!.step.kind, "key");
+  // Ctrl and Alt together are AltGr, which types (@ and € on many keyboards): never a step either.
+  for (const modifiers of [["alt", "ctrl"], ["alt", "ctrl", "shift"]]) for (const k of ["@", "€", "q"]) {
+    assert.deepEqual([heardStep(key(k, { modifiers }), at, T0)!.step.kind, typedBlind({ key: k, modifiers, target: { tag: "x-vault", css: "#vault" } })], ["note", true], `${k} ${modifiers}`);
+    assert.equal(heardStep(key(k, { modifiers, target: { tag: "input", css: "#pw" } }), at, T0), null, "and at a field it's the field's text, as any typed character is");
+  }
+  assert.equal(heardStep(key("a", { modifiers: ["alt", "meta"] }), at, T0)!.step.kind, "key");
 
   // However many keys, one note; typed at another component, another.
   const steps: ReportStep[] = [];
@@ -250,7 +256,40 @@ test("a key that types a character at a web component is never a step: the keys 
   assert.ok(!JSON.stringify(steps).includes("hunter"));
 
   // A tag that isn't a tag's shape isn't put in the note.
-  assert.match(closedNote("x-a<b>"), /^Keys were typed at a web component here\./);
+  assert.match(closedNote("x-a<b>"), /^Keys were typed at a part of the page here\./);
+});
+
+test("a closed root can be on a plain element too: it goes by whether what the key went to could be seen, not by the tag", () => {
+  const key = (k: string, tag: string, over: object = {}) => JSON.stringify({ kind: "key", key: k, code: "", modifiers: [], target: { tag, css: "#host" }, url: at, t: T0, ...over });
+  const said = "A page can keep a field there where the recorder can't tell what it is, so the keys aren't recorded";
+  // With no word from the page, anything attachShadow takes may be hiding a field.
+  for (const tag of ["div", "span", "section", "article", "main", "p", "body", "aside", "blockquote", "footer", "header", "nav", "h1", "h6"]) {
+    const h = heardStep(key("h", tag), at, T0)!;
+    assert.deepEqual(h.step, { kind: "note", closed: true, at: 0, url: at, text: `Keys were typed at <${tag}> here. ${said}, and no picture is kept while it's showing.` }, tag);
+    assert.deepEqual(h.secret, { css: "https://app.example.com/login\n#host", text: "" }, tag);
+    assert.ok(typedBlind({ key: "h", modifiers: [], target: { tag, css: "#host" } }), tag);
+  }
+  // What can't hold one is seen for what it is.
+  for (const tag of ["button", "a", "li", "td", "canvas", "ul", "form", "label", "h7"]) assert.equal(heardStep(key("h", tag), at, T0)!.step.kind, "key", tag);
+
+  // The page's recorder says what it saw. Blind: it tells that a key was typed and not which.
+  const blind = heardStep(key("", "div", { blind: true, sure: true }), at, T0)!;
+  assert.deepEqual([blind.step.kind, (blind.step as any).closed, blind.secret], ["note", true, { css: "https://app.example.com/login\n#host", text: "" }]);
+  assert.ok(!JSON.stringify(heardStep(key("h", "div", { blind: true }), at, T0)).includes('"h"'), "and a key that came with it all the same isn't kept");
+  // With nothing focused the keys go to the page, and the recorder has no target to give.
+  assert.deepEqual(heardStep(JSON.stringify({ kind: "key", key: "", code: "", modifiers: [], blind: true, url: at, t: T0 }), at, T0)!.secret, { css: "https://app.example.com/login\nbody", text: "" });
+  // Seen: there's nothing hidden there, so it's the key it was, marked as seen for whoever reads the report from a file.
+  assert.deepEqual(heardStep(key("j", "div", { blind: false }), at, T0)!.step, { kind: "key", key: "j", code: "", modifiers: [], target: { tag: "div", css: "#host" }, seen: true, at: 0, url: at });
+  assert.equal((heardStep(key("Enter", "div", { blind: false }), at, T0)!.step as any).seen, undefined, "(only a key that types needs the word)");
+  assert.equal((heardStep(key("j", "button", { blind: false }), at, T0)!.step as any).seen, undefined);
+  // Not sure: the element takes keys itself and may or may not hide a field. The keys still go;
+  // pictures wait only if it has the name of something that takes a payment or a sign-in.
+  const unsure = heardStep(key("", "div", { blind: true, sure: false, hint: "board grid" }), at, T0)!;
+  assert.deepEqual([unsure.step, unsure.secret], [{ kind: "note", closed: true, at: 0, url: at, text: `Keys were typed at <div> here. ${said}.` }, undefined]);
+  const named = heardStep(key("", "div", { blind: true, sure: false, hint: "card-number-field" }), at, T0)!;
+  assert.deepEqual([(named.step as any).text.endsWith("no picture is kept while it's showing."), named.secret], [true, { css: "https://app.example.com/login\n#host", text: "" }]);
+  assert.equal(recorderNote("closed", closedNote("div", false)), closedNote("div", false));
+  assert.equal(recorderNote("closed", closedNote("div")), closedNote("div"));
 });
 
 test("a recorder's note out of a file is put in the recorder's words again: only the frame's site, whether it looked guarded, and the component are taken from it", () => {
