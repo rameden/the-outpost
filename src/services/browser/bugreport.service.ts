@@ -5,7 +5,7 @@
 // Recording itself is recorder.service.ts; replaying one is replay.service.ts; where they're kept
 // is stores/bugreports.store.ts. The format is src/shared/bugreport.ts.
 
-import { isFailed, stepLine, type BugReport, type BugTicketDraft, type ReportConsoleLine, type ReportOrigin, type ReportRequest, type ReportStep } from "../../shared/bugreport.js";
+import { errorLine, failedRequest, IN_READING, IN_TICKET, stepLine, type BugReport, type BugTicketDraft, type ReportConsoleLine, type ReportOrigin, type ReportRequest, type ReportStep } from "../../shared/bugreport.js";
 import { date } from "../../shared/dates.js";
 import { clip, flatTrim } from "../../utils/helpers.js";
 import { playwrightLocator } from "./locators.service.js";
@@ -28,9 +28,8 @@ export const requestLine = (r: ReportRequest) => `${r.method} ${pathOf(r.url)} â
 // What the recording caught going wrong: requests that failed and errors in the console, oldest
 // first, and the step you marked. (A favicon nobody has is left out: it isn't the bug.)
 export function failuresOf(report: BugReport): { requests: ReportRequest[]; errors: ReportConsoleLine[]; wrong?: Extract<ReportStep, { kind: "note" }> } {
-  const requests = report.network.filter((r) => isFailed(r) && !/\/favicon\.ico(\?|$)/.test(r.url));
-  // (Chrome logs a line for each failed request: the request itself says more.)
-  const errors = report.console.filter((l) => l.level === "error" && !/^Failed to load resource:/.test(l.text));
+  const requests = report.network.filter(failedRequest);
+  const errors = report.console.filter(errorLine);
   const wrong = report.steps.find((s): s is Extract<ReportStep, { kind: "note" }> => s.kind === "note" && !!s.wrong);
   return { requests, errors, ...(wrong ? { wrong } : {}) };
 }
@@ -55,7 +54,7 @@ export function reportText(report: BugReport): string {
   ];
   if (f.requests.length) {
     out.push("", `Requests that failed (${f.requests.length}):`);
-    for (const r of f.requests.slice(0, 20)) {
+    for (const r of f.requests.slice(0, IN_READING)) {
       out.push(`- after step ${stepBefore(report, r.at)}: ${requestLine(r)} (${r.type})`);
       if (r.requestBody) out.push(`  sent: ${flatTrim(r.requestBody, 600)}`);
       if (r.responseBody) out.push(`  answered: ${flatTrim(r.responseBody, 1200)}`);
@@ -63,7 +62,7 @@ export function reportText(report: BugReport): string {
   }
   if (f.errors.length) {
     out.push("", `Console errors (${f.errors.length}):`);
-    for (const l of f.errors.slice(0, 20)) out.push(`- after step ${stepBefore(report, l.at)}: ${flatTrim(l.text, 600)}${l.source ? ` (${l.source})` : ""}${l.stack ? `\n  ${l.stack.split("\n").slice(0, 3).join("\n  ")}` : ""}`);
+    for (const l of f.errors.slice(0, IN_READING)) out.push(`- after step ${stepBefore(report, l.at)}: ${flatTrim(l.text, 600)}${l.source ? ` (${l.source})` : ""}${l.stack ? `\n  ${l.stack.split("\n").slice(0, 3).join("\n  ")}` : ""}`);
   }
   if (!f.requests.length && !f.errors.length) out.push("", "No request failed and nothing was logged as an error while recording.");
   return out.filter((l, i, a) => l !== "" || a[i - 1] !== "").join("\n");
@@ -104,11 +103,11 @@ export function ticketDraftOf(report: BugReport): BugTicketDraft {
     : report.title;
   const actual = [report.actual, f.wrong ? `Marked while recording, after step ${stepBefore(report, f.wrong.at)}: ${f.wrong.text || "this is where it went wrong."}` : ""].filter(Boolean).join("\n\n");
   const failed: string[] = [];
-  for (const r of f.requests.slice(0, 5)) {
+  for (const r of f.requests.slice(0, IN_TICKET)) {
     failed.push(`- \`${line(r)}\` after step ${stepBefore(report, r.at)}` + (outside ? `\n\n  As the report has it:\n\n${fence(`${flatTrim(requestLine(r), 600)}\n${flatTrim(r.url, 600)}`)}` : "") + (r.requestBody ? `\n\n  Sent:\n\n${fence(clip(r.requestBody, 800))}` : "") + (r.responseBody ? `\n\n  Answered:\n\n${fence(clip(r.responseBody, 1200))}` : ""));
   }
   // (A console line of a report recorded here is written as it always was; a sender's is fenced.)
-  for (const l of f.errors.slice(0, 5)) failed.push(outside
+  for (const l of f.errors.slice(0, IN_TICKET)) failed.push(outside
     ? `- Console error after step ${stepBefore(report, l.at)}:\n\n${fence(flatTrim(l.text, 400) + (l.source ? `\n(${flatTrim(l.source, 300)})` : ""))}`
     : `- Console error after step ${stepBefore(report, l.at)}: ${flatTrim(l.text, 400)}${l.source ? ` (\`${l.source}\`)` : ""}`);
   const notes = report.steps.filter((s) => s.kind === "note" && !s.wrong).map((s) => `- After step ${stepBefore(report, s.at)}:${outside ? `\n\n${fence((s as { text: string }).text)}` : ` ${(s as { text: string }).text}`}`);
@@ -159,8 +158,8 @@ export function playwrightSpec(report: BugReport): string {
     lines.push(`  // ${s.n}. ${stepLine(s).replace(/\s+/g, " ")}`);
     if (s.kind === "navigate") lines.push(s.how === "reload" ? "  await page.reload();" : `  await page.goto(${address(s.to)});`);
     else if (s.kind === "click") lines.push(`  await ${playwrightLocator(s.target)}.click();`);
-    else if (s.kind === "type") lines.push(s.masked
-      ? `  await ${playwrightLocator(s.target)}.fill(process.env.BUG_REPORT_SECRET_${++secrets} ?? ""); // masked in the report: set it in the environment`
+    else if (s.kind === "type") lines.push(s.masked || s.left
+      ? `  await ${playwrightLocator(s.target)}.fill(process.env.BUG_REPORT_SECRET_${++secrets} ?? ""); // ${s.masked ? "masked in the report" : "left out of the report"}: set it in the environment`
       : `  await ${playwrightLocator(s.target)}.fill(${q(s.text)});`);
     else if (s.kind === "select") lines.push(`  await ${playwrightLocator(s.target)}.selectOption(${q(s.value)});`);
     else if (s.kind === "key") {

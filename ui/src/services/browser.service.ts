@@ -4,6 +4,7 @@
 
 import type { BrowserBookmarks, BrowserClear, BrowserDevServer, BrowserEvaluate, BrowserInput, BrowserRequestDetails, BrowserRequestsDetails, BrowserResponseBody, BrowserScheme, BrowserScreenshot, BrowserSize, BrowserState, BrowserTab, BrowserText } from "../../../src/shared/browser.ts";
 import type { BrowserLookback, BrowserRecording, BugReport, BugReportSummary, BugTicketDraft, ReportLink } from "../../../src/shared/bugreport.ts";
+import type { ReportCut } from "../../../src/shared/reportcut.ts";
 import { api } from "./api.service.ts";
 
 export const browserState = () => api<BrowserState>("/api/browser");
@@ -57,9 +58,12 @@ export const setLookback = (o: { on?: boolean; paused?: boolean }) => api<{ look
 export const reportLookback = (tab: string, form: { title?: string; expected?: string; actual?: string; wrong?: string | boolean }) =>
   api<{ report: BugReportSummary | null }>("/api/browser/lookback/report", { tab, ...form });
 export const listReports = () => api<{ reports: BugReportSummary[] }>("/api/browser/reports");
-export const loadReport = (id: string) => api<{ report: BugReport }>(`/api/browser/report?id=${encodeURIComponent(id)}`);
+export const loadReport = (id: string) => api<{ report: BugReport; cut?: ReportCut; cutBroken?: true }>(`/api/browser/report?id=${encodeURIComponent(id)}`);
 export const removeReport = (id: string) => api<{ reports: BugReportSummary[] }>("/api/browser/report/remove", { id });
-export const draftReportTicket = (id: string) => api<{ draft: BugTicketDraft }>("/api/browser/report/draft", { id });
+// A ticket's draft, with what to leave out of it (and whether to keep that with the report).
+// replace: the user chose to put back what the kept cut left out, or to start over from one that can't be read.
+export const draftReportTicket = (id: string, cut: ReportCut, keep: boolean, replace = false) =>
+  api<{ draft: BugTicketDraft; kept: boolean }>("/api/browser/report/draft", { id, cut, keep, ...(replace ? { replace: true } : {}) });
 // A report made somewhere else (the recorder extension's .zip), as base64: checked and kept by the server.
 export const importReport = (name: string, data: string) => api<{ report: BugReportSummary }>("/api/browser/report/import", { name, data });
 // Upload links ("Ask for a bug report"): one lets someone with no key send a single report in.

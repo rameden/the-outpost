@@ -11,6 +11,11 @@
 // user has said so, told which sites it opens, local pages included; a scheduled job, with nobody
 // to ask, doesn't replay one at all.
 //
+// A report with a cut kept with it (what the user chose to leave out when drafting a ticket from it,
+// reportcut.service.ts) is read with the cut applied, here and in replay and the test: what was
+// left out isn't there, and a picture's blocked-out parts are blocked out in the picture handed on.
+// A kept cut that can't be read withholds everything a cut could leave out, pictures included.
+//
 // bug_report_test only writes the test's text: putting it in the project is the crew member's own
 // write_file, with the checks that has.
 
@@ -20,15 +25,31 @@ import { CREW } from "../services/crew/crew.service.js";
 import { listReports, loadReport, reportShot } from "../stores/bugreports.store.js";
 import { originLine, playwrightSpec, reportText, stepLine } from "../services/browser/bugreport.service.js";
 import { replayReport, replayText } from "../services/browser/replay.service.js";
+import { crewCopy, cutShot } from "../services/browser/reportcut.service.js";
+import { JpegUnsupported } from "../utils/jpegblock.js";
 import { BrowserHeld, crewCapture } from "../services/browser/browser.service.js";
 import { ask } from "../services/run/ask.service.js";
 import { currentRunKey, currentSignal, isUnattended } from "../services/run/context.service.js";
 import { HELD, mayActFor } from "./browser.tool.js";
 import type { BugReport } from "../shared/bugreport.js";
+import type { ReportCut } from "../shared/reportcut.js";
 import { date, dateTime } from "../shared/dates.js";
 import { flatTrim } from "../utils/text.js";
 import { cleanJpeg } from "../utils/jpeg.js";
 
+// The cut a report was read with, carried on the copy it was applied to, and a line to say first.
+const CUT = Symbol("cut"), SAID = Symbol("said");
+type Read = BugReport & { [CUT]?: ReportCut; [SAID]?: string };
+// Pictures with parts blocked out, made once each for the cut they were made for (a few at a time).
+const blocked = new Map<string, Buffer>();
+function blockedShot(id: string, name: string, cut: ReportCut, data: Buffer): Buffer | null {
+  const key = `${id}\n${name}\n${JSON.stringify(cut.boxes[name] ?? [])}`;
+  const had = blocked.get(key);
+  if (had) return had;
+  const out = cutShot(cut, name, data);
+  if (out && out !== data) { if (blocked.size >= 16) blocked.delete(blocked.keys().next().value!); blocked.set(key, out); }
+  return out;
+}
 export const BUG_REPORT_TOOLS = ["bug_report", "bug_report_replay", "bug_report_test"];
 
 // What's inside can't close the tags it's between: the tag's name ends in letters made up for
@@ -110,7 +131,8 @@ export function bugReportFor(self: string): Tool[] {
   const report = (id: unknown) => {
     const r = loadReport(String(id ?? "").trim().toLowerCase());
     if (!r) throw new Error(`there's no bug report ${String(id ?? "")}. List them with bug_report {action: "list"}.`);
-    return r;
+    const read = crewCopy(r);
+    return (read.cut ? Object.assign(read.report, { [CUT]: read.cut, [SAID]: read.said }) : read.report) as Read;
   };
   const ID = { type: "string", description: "The report's id, like br-4f9k2m1x (a ticket filed from one names it)." };
 
@@ -129,16 +151,22 @@ export function bugReportFor(self: string): Tool[] {
         const r = report(id);
         if (action === "shot") {
           const name = step === "end" ? "end.jpg" : `${Math.round(Number(step))}.jpg`;
-          const data = reportShot(r.id, name);
-          if (!data) return `There's no picture for step ${String(step)} of ${r.id}.`;
-          const s = r.steps[Math.round(Number(step)) - 1];
+          const kept = reportShot(r.id, name);
+          const cut = r[CUT];
+          if (kept && cut?.shots.includes(name)) return r[SAID] ?? `The user left the picture for step ${String(step)} of ${r.id} out of what you're shown.`;
+          if (!kept) return `There's no picture for step ${String(step)} of ${r.id}.`;
+          const s = r.steps.find((x) => x.n === Math.round(Number(step)));
           // Shown only within what a model takes: a picture bigger than that (one that came in a file can be) is said to be there, not shown.
-          const size = cleanJpeg(data);
-          if (data.length > SHOW_BYTES || (size && (size.width > SHOW_SIDE || size.height > SHOW_SIDE))) return `The picture for step ${String(step)} of ${r.id} is too big to show you here${size ? ` (${size.width}×${size.height})` : ""}. The user can see it in the Browser panel.`;
+          // (Judged by what it says of itself before anything is decoded, so blocking parts out never starts on one that's too big.)
+          const size = cleanJpeg(kept);
+          if (kept.length > SHOW_BYTES || (size && (size.width > SHOW_SIDE || size.height > SHOW_SIDE))) return `The picture for step ${String(step)} of ${r.id} is too big to show you here${size ? ` (${size.width}×${size.height})` : ""}. The user can see it in the Browser panel.`;
+          let data: Buffer | null = kept;
+          try { data = cut ? blockedShot(r.id, name, cut, kept) : kept; } catch (e) { if (e instanceof JpegUnsupported) return `The picture for step ${String(step)} of ${r.id} has parts the user blocked out, and it can't be shown here with them blocked out.`; throw e; }
+          if (!data) return `There's no picture for step ${String(step)} of ${r.id}.`;
           // (Which step it is, in the report's own words: a page's and a sender's, so marked as the rest is, with the picture inside the same marks.)
-          return reportPictureAsData(r.id, step === "end" ? `The picture is of the page as it was left (${r.end.url}).` : `The picture was taken after step ${s?.n}: ${s ? stepLine(s) : ""}`, data, !!r.from);
+          return reportPictureAsData(r.id, step === "end" ? `The picture is of the page as it was left (${r.end.url}).` : `The picture was taken after step ${s?.n ?? Math.round(Number(step))}: ${s ? stepLine(s) : ""}`, data, !!r.from);
         }
-        if (action === "read") return reportAsData(r.id, reportText(r));
+        if (action === "read") return (r[SAID] ? `${r[SAID]}\n\n` : "") + reportAsData(r.id, reportText(r));
         return 'action is "list", "read" or "shot".';
       }),
     tool("bug_report_replay",

@@ -40,7 +40,8 @@ export type ReportStep = StepBase & (
   | { kind: "navigate"; to: string; how: "address" | "back" | "forward" | "reload" | "start" }
   | { kind: "click"; target: StepLocator; x: number; y: number }
   // What the field held once you'd finished typing in it. masked: a password or card field, so text is empty.
-  | { kind: "type"; target: StepLocator; text: string; masked?: true }
+  // left: what was typed is left out of what's sent from the report (you chose so: src/shared/reportcut.ts), so text is empty.
+  | { kind: "type"; target: StepLocator; text: string; masked?: true; left?: true }
   | { kind: "select"; target: StepLocator; value: string; option?: string }
   // seen: the recorder could tell what the key went to (nothing hidden there), so it's kept as a key wherever it was pressed.
   | { kind: "key"; key: string; code: string; modifiers: string[]; target?: StepLocator; seen?: true }
@@ -112,10 +113,10 @@ export type BrowserLookback = { paused?: true; held?: true; since: number };
 //   POST /api/browser/record/note    { tab, text, wrong? }            → { recording }
 //   POST /api/browser/record/stop    { tab, title?, expected?, actual?, discard? } → { report?: BugReportSummary }
 //   GET  /api/browser/reports                                         → { reports: BugReportSummary[] }
-//   GET  /api/browser/report?id=                                      → { report: BugReport }
+//   GET  /api/browser/report?id=                                      → { report: BugReport, cut?: ReportCut, cutBroken?: true }   the cut kept with it (reportcut.ts)
 //   GET  /api/browser/report/shot?id=&name=                           → the picture (a JPEG)
 //   POST /api/browser/report/remove  { id }                           → { reports }
-//   POST /api/browser/report/draft   { id }                           → { draft: BugTicketDraft }
+//   POST /api/browser/report/draft   { id, cut: ReportCut, keep, replace? } → { draft: BugTicketDraft, kept }   keep: the cut is kept with the report; replace: putting back what a kept one left out, or starting over from one that can't be read
 //   POST /api/browser/lookback        { on?, paused? }                 → { lookback?: BrowserLookback }
 //   POST /api/browser/lookback/report { tab, title?, expected?, actual?, wrong? } → { report: BugReportSummary }
 //   POST /api/browser/report/import  { name, data }                   → { report: BugReportSummary }   a report's archive, base64
@@ -138,6 +139,20 @@ export const REPORT_KEEPING = `A bug report is kept for ${MAX_REPORT_DAYS} days 
 
 export const isFailed = (r: Pick<ReportRequest, "status" | "error">) => !!r.error || (r.status ?? 0) >= 400;
 
+// ---- what leaves this machine, and what you leave out of it ----
+// What's made from a report and read by a model: a ticket's draft (its text, kept here as an
+// Outpost ticket and read by whichever crew member works on it), and the crew's own reading of
+// the report (the bug_report tool: its text, and a picture when one is asked for). Of the
+// requests and console lines, both carry only what went wrong: these two say which.
+export const failedRequest = (r: ReportRequest) => isFailed(r) && !/\/favicon\.ico(\?|$)/.test(r.url); // (a favicon nobody has isn't the bug)
+export const errorLine = (l: ReportConsoleLine) => l.level === "error" && !/^Failed to load resource:/.test(l.text); // (Chrome's line for a failed request: the request says more)
+// How many of each a ticket names, and the crew's reading.
+export const IN_TICKET = 5;
+export const IN_READING = 20;
+
+// Every picture a report has, in its order: the steps', then the page as it was left.
+export const shotsOf = (r: Pick<BugReport, "steps" | "endShot">): string[] => [...r.steps.flatMap((s) => (s.shot ? [s.shot] : [])), ...(r.endShot ? [r.endShot] : [])];
+
 // A locator in words, for a step's line: button "Save", the field labelled "Email", <div> "Total".
 export function sayLocator(l: StepLocator | undefined): string {
   if (!l) return "the page";
@@ -156,7 +171,7 @@ export function stepLine(s: ReportStep): string {
   switch (s.kind) {
     case "navigate": return s.how === "back" ? `Go back to ${s.to}` : s.how === "forward" ? `Go forward to ${s.to}` : s.how === "reload" ? `Reload ${s.to}` : `Open ${s.to}`;
     case "click": return `Click ${sayLocator(s.target)}`;
-    case "type": return s.masked ? `Type into ${sayLocator(s.target)} (masked: a password or card field)` : `Type ${JSON.stringify(s.text)} into ${sayLocator(s.target)}`;
+    case "type": return s.masked ? `Type into ${sayLocator(s.target)} (masked: a password or card field)` : s.left ? `Type into ${sayLocator(s.target)} (what was typed is left out)` : `Type ${JSON.stringify(s.text)} into ${sayLocator(s.target)}`;
     case "select": return `Choose ${JSON.stringify(s.option || s.value)} in ${sayLocator(s.target)}`;
     case "key": return `Press ${[...s.modifiers, s.key === " " ? "Space" : s.key].join("+")}${s.target ? ` in ${sayLocator(s.target)}` : ""}`;
     case "scroll": return `Scroll ${s.target ? sayLocator(s.target) : "the page"} to ${s.x}, ${s.y}`;

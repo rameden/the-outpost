@@ -2,19 +2,22 @@
 // the picture taken after it, and the console and the requests the recording kept, with what
 // failed marked and placed after the step it followed.
 //
-// "Draft a ticket" asks the server for a ticket written from the report (its steps, what you said
-// happened and expected, the failing request or console error called out) and opens the ticket's
-// own form with it: nothing is filed until you save it there. A ticket filed from the report is
-// named here afterwards.
+// "Draft a ticket" first shows what of the report would leave this machine, and where it would go
+// (ReportLeaving), to leave out what shouldn't. Its own button asks the server for a ticket
+// written from the report less what you left out (its steps, what you said happened and expected,
+// the failing request or console error called out) and opens the ticket's own form with it:
+// nothing is filed until you save it there. A ticket filed from the report is named here afterwards.
 
 import { useEffect, useState } from "react";
 import { isFailed, stepLine, type BugReport, type ReportStep } from "../../../src/shared/bugreport.ts";
+import type { ReportCut } from "../../../src/shared/reportcut.ts";
 import { Icon } from "../components/bits.tsx";
 import { ask } from "../components/Confirm.tsx";
 import { reportShotUrl } from "../services/api.service.ts";
-import { draftReportTicket, loadReport, removeReport } from "../services/browser.service.ts";
+import { loadReport, removeReport } from "../services/browser.service.ts";
 import { filedFrom, newTicket, showTicket, useTickets } from "../stores/tickets.store.ts";
 import { cx, when } from "../utils/format.ts";
+import { ReportLeaving } from "./ReportLeaving.tsx";
 
 type Pane = "steps" | "console" | "network";
 const seconds = (ms: number) => `${(ms / 1000).toFixed(1)}s`;
@@ -24,17 +27,19 @@ const stepBefore = (steps: ReportStep[], at: number) => steps.filter((s) => s.at
 
 export function ReportView({ id, onClose, onDeleted, onError }: { id: string; onClose: () => void; onDeleted: () => void; onError: (e: unknown) => void }) {
   const [report, setReport] = useState<BugReport | null>(null);
+  const [kept, setKept] = useState<ReportCut | undefined>(undefined); // what was kept to leave out of it
+  const [broken, setBroken] = useState(false); // ...and that couldn't be read
+  const [leaving, setLeaving] = useState(false); // showing what would leave, before a ticket is drafted
   const [gone, setGone] = useState("");
   const [pane, setPane] = useState<Pane>("steps");
   const [picked, setPicked] = useState<string>(""); // the picture showing: a step's, or the end's
-  const [busy, setBusy] = useState(false);
   const { tickets } = useTickets();
   useEffect(() => {
     let alive = true;
-    setReport(null); setGone("");
+    setReport(null); setGone(""); setLeaving(false);
     loadReport(id).then((r) => {
       if (!alive) return;
-      setReport(r.report);
+      setReport(r.report); setKept(r.cut); setBroken(!!r.cutBroken);
       // It opens on where it went wrong, if you marked that; else on how the page was left.
       const wrong = r.report.steps.find((s) => s.kind === "note" && s.wrong);
       setPicked(wrong?.shot ?? r.report.endShot ?? r.report.steps.findLast((s) => s.shot)?.shot ?? "");
@@ -54,12 +59,6 @@ export function ReportView({ id, onClose, onDeleted, onError }: { id: string; on
   const filed = filedFrom(tickets, report.id);
   const failed = report.network.filter(isFailed);
   const errors = report.console.filter((l) => l.level === "error");
-  const draft = async () => {
-    if (busy) return;
-    setBusy(true);
-    try { newTicket((await draftReportTicket(report.id)).draft); } catch (e) { onError(e); }
-    finally { setBusy(false); }
-  };
   const remove = async () => {
     if (!(await ask({ title: "Delete this bug report?", body: "Its steps, pictures, console and requests are deleted. A ticket filed from it stays.", action: "Delete", danger: true }))) return;
     try { await removeReport(report.id); onDeleted(); } catch (e) { onError(e); }
@@ -85,9 +84,13 @@ export function ReportView({ id, onClose, onDeleted, onError }: { id: string; on
       )}
       <div className="browser-report-actions">
         {filed.map((t) => <button key={t.key} type="button" className="btn small quiet" title={t.title} onClick={() => showTicket(t.key)}>{t.key}</button>)}
-        <button type="button" className="btn small primary" disabled={busy} title="Write a ticket from this report. Nothing is filed until you save it." onClick={() => void draft()}>{filed.length ? "Draft another ticket" : "Draft a ticket"}</button>
+        <button type="button" className="btn small primary" aria-pressed={leaving} title="See what of the report would leave this machine, then write a ticket from it. Nothing is filed until you save it." onClick={() => setLeaving(true)}>{filed.length ? "Draft another ticket" : "Draft a ticket"}</button>
         <button type="button" className="btn small quiet danger" onClick={() => void remove()}>Delete</button>
       </div>
+      {leaving ? (
+        <ReportLeaving report={report} kept={kept} broken={broken} onBack={() => setLeaving(false)} onError={onError}
+          onDrafted={(draft, cut) => { setKept(cut); setBroken(false); setLeaving(false); newTicket(draft); }} />
+      ) : <>
       {picked && <img className="browser-report-shot" src={reportShotUrl(report.id, picked)} alt={picked === "end.jpg" ? "The page as you left it" : `The page after step ${parseInt(picked, 10)}`} />}
       <div role="tablist" aria-label="Bug report" className="browser-devtools-tabs browser-report-tabs">
         {([["steps", "Steps", report.steps.length, false], ["console", "Console", errors.length, true], ["network", "Network", failed.length, true]] as const).map(([p, label, n, bad]) => (
@@ -147,6 +150,7 @@ export function ReportView({ id, onClose, onDeleted, onError }: { id: string; on
           </ul>
         ) : <p className="browser-wait">The page made no requests while you recorded.</p>)}
       </div>
+      </>}
     </section>
   );
 }

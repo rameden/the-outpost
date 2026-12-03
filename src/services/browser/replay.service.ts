@@ -425,6 +425,7 @@ export async function replayReport(who: BrowserCrew, report: BugReport, o: Repla
         await d.settle();
       } else if (s.kind === "type") {
         if (s.masked) { out.stopped = { n: s.n, kind: "masked", why: `What was typed into ${sayLocator(s.target)} is masked in the report (a password or card field). Ask the user to type it in your tab, then replay from step ${s.n + 1}.` }; break; }
+        if (s.left) { out.stopped = { n: s.n, kind: "masked", why: `What was typed into ${sayLocator(s.target)} is left out of what you're given of the report (the user chose so). Ask the user to type it in your tab, then replay from step ${s.n + 1}.` }; break; }
         // (Typed into once it has the keyboard, which a hidden or a disabled field never takes.)
         const r = await act("focus", undefined, (r) => !!r.has);
         if (!r.found) { lost(); break; }

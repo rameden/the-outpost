@@ -23,6 +23,11 @@
 // nothing. sweepReports is called by the clock (ticks.service.ts, through tidyReports in
 // reportkeeping.service.ts, which says what went and holds back a report something still refers to).
 //
+// cuts.json, beside report.json, is what you chose to leave out of what's made from the report
+// (ReportCut), kept when you said to keep it with the report: a later ticket's draft starts from
+// it, and the crew's reading of the report is cut the same way (reportcut.service.ts). The report
+// and its pictures are never changed by it.
+//
 // The crew's file tools can't open the folder (tools.tool.ts): a report holds what a page said and
 // sent, so it reaches them through the bug_report tool, marked as data.
 
@@ -368,6 +373,23 @@ export function reportShot(id: unknown, name: unknown): Buffer | undefined {
   if (typeof id !== "string" || !ID_RE.test(id) || typeof name !== "string" || !SHOT_RE.test(name)) return undefined;
   const path = join(dirOf(id), "shots", name);
   try { if (!statSync(path).isFile()) return undefined; const data = readFileSync(path); noteOpened(id); sawNow([id]); return data; } catch { return undefined; }
+}
+
+// The cut kept with a report, as it was written (reportcut.service.ts checks it against the
+// report before it's used), or nothing if none is kept. "unread": there's one and it can't be read,
+// which is never taken as "nothing left out".
+const CUTS = "cuts.json";
+export function keptCut(id: string): unknown {
+  if (!ID_RE.test(id)) return undefined;
+  let text: string;
+  try { text = readFileSync(join(dirOf(id), CUTS), "utf8"); } catch (e) { return (e as NodeJS.ErrnoException)?.code === "ENOENT" ? undefined : "unread"; }
+  try { return JSON.parse(text); } catch { return "unread"; }
+}
+// Keep a cut with a report, or with nothing, drop the one kept.
+export function keepCut(id: string, cut: object | null): void {
+  if (!ID_RE.test(id) || !existsSync(join(dirOf(id), "report.json"))) throw refuse(404, "That report isn't there any more.");
+  if (cut) writeJsonAtomic(join(dirOf(id), CUTS), cut);
+  else rmSync(join(dirOf(id), CUTS), { force: true });
 }
 
 export function removeReport(id: unknown): boolean {
