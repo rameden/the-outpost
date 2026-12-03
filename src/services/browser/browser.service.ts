@@ -52,6 +52,9 @@ export type { BrowserFailedRequest } from "./devtools.service.js";
 
 const CONSOLE_KEEP = 200;
 let IDLE_MS = 10 * 60_000;
+let DRIVE_MS = 30_000; // how long after a crew member's last call the state still names them as the driver
+// A run that never said it ended (crewDone) is taken to have, this long after its last call here.
+let WORK_MS = 2 * 60 * 60_000;
 const DIALOG_MAX = 500;
 const DIALOGS_KEEP = 5;
 const PING_MS = 20_000;
@@ -179,7 +182,12 @@ export function tapBrowser(t: BrowserTap): () => void { taps.add(t); return () =
 function tapped<K extends keyof BrowserTap>(what: K, ...args: Parameters<NonNullable<BrowserTap[K]>>) {
   for (const t of taps) { try { (t[what] as ((...a: unknown[]) => void) | undefined)?.(...args); } catch (e) { console.error(`browser: a tap on ${what} failed:`, e); } }
 }
-export function setRecording(r: BrowserRecording | undefined): void { recording = r ? { ...r } : undefined; stateChanged(); }
+export function setRecording(r: BrowserRecording | undefined): void {
+  const was = recording;
+  recording = r ? { ...r } : undefined;
+  if (was && !r) idleCheck(); // (it held the browser open: the wait before an idle stop starts now)
+  stateChanged();
+}
 export function setLookback(l: BrowserLookback | undefined): void {
   if (JSON.stringify(l) === JSON.stringify(lookback)) return;
   lookback = l ? { ...l } : undefined;
@@ -349,6 +357,7 @@ function gone() {
   holds.clear();
   gated.clear();
   shut.clear();
+  working.clear(); // (whoever was at work in it comes back to another Chrome, and holds that)
   letIn?.(); letIn = null;
   if (c) stopChrome(c);
   for (const id of tabs.keys()) tapped("closed", id);
@@ -368,9 +377,12 @@ export function stopBrowser(): void {
   if (chrome) gone();
 }
 
-// Ten minutes with nobody using it and Chrome is stopped: no stream open (the panel), and no crew
-// member at work in it. A stream opening puts that off, and so does every call a crew member makes
-// (drive), so one working with the panel closed, as a scheduled job always is, keeps its browser.
+// Ten minutes with nobody using it and Chrome is stopped: no stream open (the panel), no crew
+// member's run that has used it still going, and nothing being recorded. A run holds it from its
+// first call here (drive) until it ends (crewDone), however long it goes without another: its tab
+// and what it's signed in to are in this Chrome's memory only. A replay is a crew member's calls
+// like any other, so its run holds it. A recording holds it until it's stopped or saved, since
+// what's been recorded is lost with the tab. The ten minutes run from when the last of them ended.
 function idleCheck() {
   pollInfo();
   if (idle) { clearTimeout(idle); idle = null; }
@@ -378,13 +390,17 @@ function idleCheck() {
   idle = setTimeout(() => {
     idle = null;
     if (watchers.size) return;
-    if (driver.kind === "crew") idleCheck(); // (still theirs: look again later)
+    if (atWork() || recording) idleCheck(); // (still in use: look again later)
     else stopBrowser();
   }, IDLE_MS);
   idle.unref();
 }
-// For tests: how long that is.
-export function idleAfter(ms: number): void { IDLE_MS = ms; idleCheck(); }
+// For tests: how long that is, how long a crew member stays the driver after a call, and how long
+// a run that never said it ended is waited for.
+export function idleAfter(ms: number, o: { drive?: number; work?: number } = {}): void {
+  IDLE_MS = ms; DRIVE_MS = o.drive ?? 30_000; WORK_MS = o.work ?? 2 * 60 * 60_000;
+  idleCheck();
+}
 
 // ---- tabs ----
 
@@ -1342,8 +1358,13 @@ export const failedOf = (id: string): BrowserFailedRequest[] => tabs.get(id)?.ne
 // own clicks and keys on their tab meanwhile are turned down until you take over. Taking over
 // (takeOver) makes their next browser call fail with BrowserHeld, until you give it back.
 
-const DRIVE_MS = 30_000;
 let driving: NodeJS.Timeout | null = null;
+// The crew members whose run has used the browser and hasn't ended: when each last did.
+const working = new Map<string, number>();
+function atWork(): boolean {
+  for (const [id, at] of working) if (Date.now() - at > WORK_MS) working.delete(id);
+  return working.size > 0;
+}
 
 // Thrown to a crew member's browser tool while you have their page.
 export class BrowserHeld extends Error {
@@ -1362,6 +1383,7 @@ function drive(who: BrowserCrew, tab: string) {
   if (driving) clearTimeout(driving);
   driving = setTimeout(() => { driving = null; if (driver.kind === "crew" && driver.id === who.id) { const was = driver.tab; driver = { kind: "you" }; released(was); stateChanged(); } }, DRIVE_MS);
   driving.unref();
+  working.set(who.id, Date.now());
   idleCheck(); // (they're using it: it isn't idle)
   if (was.kind !== "crew" || was.id !== who.id || was.tab !== tab) stateChanged();
 }
@@ -1393,6 +1415,7 @@ export function giveBack(): BrowserState {
 
 // A crew member's run has ended: they're not driving, and there's nothing to give back to them.
 export function crewDone(id: string): void {
+  if (working.delete(id)) idleCheck(); // (the wait before an idle stop starts now)
   let changed = false;
   if (driver.kind === "crew" && driver.id === id) { const was = driver.tab; driver = { kind: "you" }; released(was); changed = true; }
   if (held?.id === id) { held = undefined; changed = true; }

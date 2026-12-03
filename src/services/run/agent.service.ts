@@ -982,6 +982,7 @@ export async function runAgent(
     return r;
   } catch (err: any) {
     if (signal?.aborted) { const r = finish("stopped", stoppedWithHandoff()); close(r); settle(r); return r; }
+    crewDone(spec.id); // (a run that failed is over too: it isn't left driving the browser, or holding it open)
     journal?.abandon();
     saveRun();
     store?.abandon();

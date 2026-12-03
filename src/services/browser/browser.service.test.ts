@@ -507,18 +507,47 @@ const alive = (pid: number) => { try { process.kill(pid, 0); return true; } catc
 
 test("a real Chrome: a crew member at work keeps the browser from being stopped as idle, with no panel open", { skip: NO_CHROME, timeout: 90_000 }, async () => {
   const pilot = { id: "wizard", name: "Test Pilot" };
-  b.idleAfter(1200); // (ten minutes, in a test's time)
+  // (Ten minutes, in a test's time; and they're named as the driver for a third of a second after a call.)
+  b.idleAfter(1200, { drive: 300 });
   try {
     await b.crewOpen(pilot, `${at}/`);
     assert.equal(b.browserWatchers(), 0, "nobody is watching");
     for (let i = 0; i < 6; i++) { await sleep(500); assert.match((await b.crewText(pilot)).text, /Go/, `still there after ${(i + 1) / 2} s`); }
     assert.equal(b.browserState().running, true, "three seconds on: each call put the stop off");
-    // And while they're still the driver, a quiet spell doesn't stop it either.
-    await sleep(2000);
-    assert.equal(b.browserState().running, true);
+    // Their run goes on without another call for far longer than that: they're no longer named as
+    // the driver, and the browser, with their tab and what it's signed in to, is still theirs.
+    await sleep(4000);
+    assert.equal(b.browserState().driver.kind, "you");
+    assert.equal(b.browserState().running, true, "a run in progress holds it, however long since its last call");
+    assert.match((await b.crewText(pilot)).text, /Go/, "the same tab");
     b.crewDone("wizard"); // their run ends: now it's nobody's, and it stops
+    await sleep(600);
+    assert.equal(b.browserState().running, true, "the wait starts when the run ends");
     await until("the idle stop", () => !b.browserState().running, 6000);
-  } finally { b.idleAfter(10 * 60_000); b.stopBrowser(); }
+
+    // A run that never says it ended lets go by itself, in the end.
+    b.idleAfter(600, { drive: 300, work: 2000 });
+    await b.crewOpen(pilot, `${at}/`);
+    await sleep(1500);
+    assert.equal(b.browserState().running, true);
+    await until("the stop, with nobody having said the run ended", () => !b.browserState().running, 6000);
+  } finally { b.idleAfter(10 * 60_000); b.crewDone("wizard"); b.stopBrowser(); }
+});
+
+test("a real Chrome: a recording keeps the browser from being stopped as idle, until it ends", { skip: NO_CHROME, timeout: 90_000 }, async () => {
+  b.idleAfter(800);
+  try {
+    const tab = await b.openTab(`${at}/`);
+    b.setRecording({ tab: tab.id, since: Date.now(), steps: 0 }); // (as the recorder says it has started)
+    assert.equal(b.browserWatchers(), 0, "the panel is closed");
+    await sleep(3000);
+    assert.equal(b.browserState().running, true, "what's been recorded is still there");
+    assert.equal(b.browserState().tabs.some((t) => t.id === tab.id), true);
+    b.setRecording(undefined);
+    await sleep(400);
+    assert.equal(b.browserState().running, true, "the wait starts when the recording ends");
+    await until("the idle stop", () => !b.browserState().running, 6000);
+  } finally { b.idleAfter(10 * 60_000); b.setRecording(undefined); b.stopBrowser(); }
 });
 
 test("a real Chrome: stopping the browser ends one that is still starting", { skip: NO_CHROME, timeout: 90_000 }, async () => {

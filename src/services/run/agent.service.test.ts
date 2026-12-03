@@ -16,6 +16,7 @@ const { withExpedition } = await import("./context.service.ts");
 const { markCampClosing, OPS_DIR } = await import("./oplog.service.ts");
 const { RUNS_DIR } = await import("../../stores/runstore.store.ts");
 const { rl } = await import("../../tools/tools.tool.ts");
+const NO_CHROME = "path" in (await import("../browser/chrome.service.ts")).findChrome() ? false : "no Chrome on this machine";
 after(async () => { markCampClosing(false); rl.close(); await api.close(); });
 beforeEach(() => { api.seen.length = 0; markCampClosing(false); });
 
@@ -73,4 +74,31 @@ test("a run you stopped yourself is over: nothing of it is kept to pick up", asy
   assert.equal(r.status, "stopped");
   assert.deepEqual(kinds("t-stop"), ["run_start", "run_end"]);
   assert.equal(existsSync(`${RUNS_DIR}/t-stop_scribe.json`), false);
+});
+
+test("a run that fails is over for the browser too: it's nobody's to drive, and nothing holds it open", { skip: NO_CHROME, timeout: 90_000 }, async () => {
+  const b = await import("../browser/browser.service.ts");
+  const http = await import("node:http");
+  const site = http.createServer((_, res) => { res.writeHead(200, { "content-type": "text/html" }); res.end("<title>Somewhere</title>"); });
+  await new Promise<void>((ok) => site.listen(0, "127.0.0.1", ok));
+  const who = { id: "scribe", name: "Scribe" };
+  const look = { def: { name: "look", description: "open a page", input_schema: { type: "object" as const, properties: {} } },
+    run: async () => (await b.crewOpen(who, `127.0.0.1:${(site.address() as { port: number }).port}/`)).tab.title };
+  const spec = { id: "scribe" as const, name: "Scribe", emoji: "📜", role: "test", persona: "test", tools: [look], skillDirs: [] };
+  // It opens a page, and then the model's answer is an error the run doesn't get past.
+  let turn = 0;
+  script = () => (turn++ === 0 ? { tools: [{ name: "look", input: {} }] } : { status: 400 });
+  b.idleAfter(700);
+  const { setRetryWaitsForTests } = await import("./retry.service.ts");
+  setRetryWaitsForTests([]); // (the failure is the run's at once)
+  try {
+    await assert.rejects(withExpedition({ id: "e9", thread: "t-fail" }, () => runAgent(spec as any, "Look, then fail", { plain: true })));
+    assert.equal(b.browserState().running, true, "it had opened its page");
+    assert.equal(b.browserState().driver.kind, "you", "the run is over: they aren't left as the one driving");
+    await new Promise<void>((ok, no) => {
+      const end = Date.now() + 6000;
+      const look = () => (!b.browserState().running ? ok() : Date.now() > end ? no(new Error("a failed run still holds the browser open")) : setTimeout(look, 50));
+      look();
+    });
+  } finally { setRetryWaitsForTests(null); b.idleAfter(10 * 60_000); b.endBrowser(); site.close(); site.closeAllConnections(); }
 });
