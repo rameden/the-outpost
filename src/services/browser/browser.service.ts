@@ -249,7 +249,12 @@ async function start(path: string): Promise<Chrome> {
   cdp.on("Fetch.requestPaused", (p, s) => void paused(c, bySession(s), p, s));
   cdp.on("Page.javascriptDialogOpening", (p, s) => { const t = bySession(s); if (t) dialogOpened(c, t, p); });
   cdp.on("Page.javascriptDialogClosed", (_p, s) => { const t = bySession(s); if (t?.dialog) { delete t.dialog; stateChanged(); } });
+  // Chrome says a page crashed in more than one way, and not the same way everywhere: to the tab's
+  // own session, to the browser's list of targets, or as the session letting go because the
+  // page's process is gone. Any of them is the crash.
   cdp.on("Inspector.targetCrashed", (_p, s) => { const t = bySession(s); if (t) pageCrashed(c, t); });
+  cdp.on("Target.targetCrashed", ({ targetId }) => { const t = tabs.get(targetId); if (t) pageCrashed(c, t); });
+  cdp.on("Inspector.detached", ({ reason }, s) => { const t = bySession(s); if (t && /render process gone/i.test(String(reason))) pageCrashed(c, t); });
   cdp.on("Page.frameNavigated", ({ frame }, s) => { const t = bySession(s); if (t?.crashed && !frame.parentId) { delete t.crashed; stateChanged(); } }); // (a new page in it: it's well again)
   // Each request the page makes, as it goes: sent (again, if redirected), answered, done or failed.
   const net = (event: string, change: (r: Requests, p: any) => BrowserRequest[] | void) =>
@@ -585,6 +590,7 @@ export function crewDialogs(id: string): BrowserDialogSaid[] {
 // A tab's page crashed: whatever was asked of it will never be answered, so it fails now, and the
 // tab says so until it's given a new page.
 function pageCrashed(c: Chrome, t: Tab) {
+  if (t.crashed) return;
   t.crashed = true;
   t.loading = false;
   delete t.dialog;

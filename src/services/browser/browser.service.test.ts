@@ -556,8 +556,14 @@ test("a real Chrome: a page that crashes is marked, a crew member's call on it f
   const d = await b.crewDriver(pilot);
   const reading = d.send("Runtime.evaluate", { expression: "new Promise(() => {})", awaitPromise: true }); // (something still waiting on the page when it goes)
   reading.catch(() => {});
-  void d.send("Page.crash").catch(() => {});
-  await until("the crash to be seen", () => b.crewPage("wizard")?.crashed);
+  let asked = "no answer";
+  void d.send("Page.crash").then(() => { asked = "answered"; }, (e) => { asked = String(e?.message ?? e); });
+  // (Where Chrome writes a report of the crash first, it's a while before it says so.)
+  await until("the crash to be seen", () => b.crewPage("wizard")?.crashed, 45_000).catch(async (e) => {
+    const there = b.crewPage("wizard");
+    const alive = there && await Promise.race([d.send("Runtime.evaluate", { expression: "1" }).then(() => "answers", (x) => `fails: ${x?.message ?? x}`), new Promise((r) => setTimeout(() => r("says nothing"), 3000))]);
+    throw new Error(`${e.message}: Page.crash: ${asked}; the tab: ${there ? JSON.stringify(there) : "gone"}; its page: ${alive}`);
+  });
   await assert.rejects(reading, /the page crashed/, "what was waiting on it fails rather than waiting for ever");
   await assert.rejects(b.crewText(pilot), /The page in your tab crashed\. Open it again/);
   const again = await b.crewOpen(pilot, `${at}/found?q=well`);
