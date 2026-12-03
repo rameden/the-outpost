@@ -23,6 +23,7 @@ const PAGE = `<!doctype html><title>Start</title>
 <button id="b" style="position:absolute;left:0;top:0;width:200px;height:100px" onclick="document.title='Clicked'; console.warn('clicked', 2)">Go</button>
 <form action="/found" style="position:absolute;top:150px"><input id="q" name="q" autofocus style="width:300px;height:40px"></form>
 <script>console.log('hello from', location.pathname)</script>`;
+let againAsked = 0; // how many times the page that opens itself again was asked for
 const site = http.createServer((req, res) => {
   if (req.url!.startsWith("/data.json")) { res.writeHead(200, { "content-type": "application/json", "set-cookie": "s=secret; Path=/" }); return res.end(JSON.stringify({ items: [1, 2, 3] })); }
   if (req.url!.startsWith("/missing")) { res.writeHead(404, { "content-type": "text/plain" }); return res.end("no"); }
@@ -33,6 +34,7 @@ const site = http.createServer((req, res) => {
   if (req.url!.startsWith("/asks")) { res.writeHead(200, { "content-type": "text/html" }); return res.end(`<!doctype html><title>Asks</title><body style="margin:0">
 <button style="position:absolute;left:0;top:0;width:200px;height:100px" onclick="document.title = confirm('Delete everything?') ? 'yes' : 'no'">Ask</button>`); }
   // /opens: a link that opens a tab, and a button that opens this page again in another.
+  if (req.url === "/opens?again") againAsked++;
   if (req.url!.startsWith("/opens")) { res.writeHead(200, { "content-type": "text/html" }); return res.end(`<!doctype html><title>Opens</title><body style="margin:0">
 <a href="/found?q=new" target="_blank" style="position:absolute;left:0;top:0;width:200px;height:100px">New</a>
 <button style="position:absolute;left:0;top:200px;width:200px;height:100px" onclick="window.open('/opens?again')">Again</button>`); }
@@ -441,14 +443,20 @@ test("a real Chrome: a tab a page opens is its opener's, a crew member's the one
   assert.equal(b.crewPage("wizard")?.id, first.id);
 
   // A page that opens a tab at every click: they keep a few, and one more is closed as it opens.
+  againAsked = 0;
   for (let i = 0; i < 6; i++) await b.crewClick(pilot, { x: 50, y: 250 });
   await new Promise((ok) => setTimeout(ok, 500));
   const theirs = b.browserState().tabs.filter((t) => t.crew?.id === "wizard");
   assert.equal(theirs.length, 4, "the one they opened and three more");
   assert.equal(b.crewPage("wizard")?.id, theirs[3].id);
+  assert.equal(againAsked, 3, "and one that's closed as it opens asks for nothing");
 
   // A tab of yours opening one: it's yours, as before.
   for (const t of theirs) await b.closeTab(t.id);
+  // (However many tabs you have: the limits are on what a crew member's pages open, and Chrome
+  // itself lets a page of yours open one for a click of yours and no more.)
+  await Promise.all(Array.from({ length: 30 }, () => b.openTab(`${at}/`)));
+  assert.ok(b.browserState().tabs.length >= 30);
   const mine = await b.openTab(`${at}/opens`);
   await until("your page", () => b.browserState().tabs.find((t) => t.id === mine.id)?.title === "Opens");
   await b.inputTab(mine.id, { kind: "mouse", type: "down", x: 50, y: 50, button: "left", modifiers: 0 });

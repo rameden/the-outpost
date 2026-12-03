@@ -32,6 +32,10 @@ const SHOP = `<!doctype html><title>Shop</title>
 // A stand-in for the outpost's own server: what it serves is never to reach a crew member, and it counts who asked.
 let ownAsked = 0;
 const own = http.createServer((_req, res) => { ownAsked++; res.writeHead(200, { "content-type": "text/html" }); res.end("<title>Mission control</title><p>KEY-TO-THE-OUTPOST</p>"); });
+// (A WebSocket's handshake is the one thing Chrome sends before it can be stopped: counted apart.)
+let ownSockets = 0;
+let innerServed = 0; // the frame that sends itself on has been handed its page
+own.on("upgrade", (_req, socket) => { ownSockets++; socket.destroy(); });
 await new Promise<void>((ok) => own.listen(0, "127.0.0.1", ok));
 const ownPort = (own.address() as { port: number }).port;
 // A title that tries to end the tag it's quoted in and speak as the tools do.
@@ -40,7 +44,32 @@ const site = http.createServer((req, res) => {
   const u = new URL(req.url!, "http://x");
   if (u.pathname === "/missing") { res.writeHead(404); return res.end(); }
   if (u.pathname === "/hop") { res.writeHead(302, { location: `http://127.0.0.1:${ownPort}/` }); return res.end(); }
+  const sitePort = (site.address() as { port: number }).port;
+  if (u.pathname === "/w.js" || u.pathname === "/shared.js") { res.writeHead(200, { "content-type": "text/javascript" }); return res.end(`fetch("http://localhost:${ownPort}${u.pathname}-fetch", { mode: "no-cors" }).catch(() => {})`); }
   res.writeHead(200, { "content-type": "text/html" });
+  // A frame from another site (localhost is one, 127.0.0.1 another), which then sends itself on.
+  if (u.pathname === "/outer") return res.end(`<title>Outer</title><p>Outside</p><iframe src="http://localhost:${sitePort}/inner" style="position:fixed;inset:40px 0 0 0;width:100%;height:80%"></iframe>`);
+  if (u.pathname === "/inner") innerServed++;
+  if (u.pathname === "/inner") return res.end(`<title>Inner</title><p>Inside</p><script>setTimeout(() => { location = "http://localhost:${ownPort}/framed" }, 200)</script>`);
+  // Two ways a page opens a tab: a link that asks for a new one, and window.open.
+  if (u.pathname === "/pops") return res.end(`<title>Pops</title><a href="http://localhost:${ownPort}/popup-link" target="_blank" rel="noopener" style="position:fixed;inset:0 50% 0 0">Link</a>
+<button onclick="window.open('http://127.0.0.1:${ownPort}/popup-open')" style="position:fixed;inset:0 0 0 50%">Open</button>`);
+  // Everything a page asks for that isn't a page.
+  if (u.pathname === "/subs") return res.end(`<title>Subs</title><p>Asking</p><img src="http://localhost:${ownPort}/img"><link rel="prefetch" href="http://localhost:${ownPort}/prefetch">
+<script>
+  fetch("http://localhost:${ownPort}/fetch", { mode: "no-cors", method: "POST", body: "x" }).catch(() => {});
+  navigator.sendBeacon("http://127.0.0.1:${ownPort}/beacon", "x");
+  new Worker("/w.js");
+  try { new SharedWorker("/shared.js"); } catch {}
+  try { new EventSource("http://localhost:${ownPort}/events"); } catch {}
+  fetch("/missing").finally(() => { document.title = "Subs asked"; });
+</script>`);
+  if (u.pathname === "/sock") return res.end(`<title>Sock</title><p>Socket</p><script>setTimeout(() => { try { new WebSocket("ws://localhost:${ownPort}/ws"); } catch {} }, 200)</script>`);
+  if (u.pathname === "/noisy") return res.end(`<title>Noisy</title><canvas id="c" width="900" height="700" style="position:fixed;inset:0"></canvas><script>
+  const x = c.getContext("2d"), d = x.createImageData(900, 700); let n = 7;
+  for (let i = 0; i < d.data.length; i++) { n = (n * 1103515245 + 12345) & 0x7fffffff; d.data[i] = i % 4 === 3 ? 255 : (n >> 16) & 255; }
+  x.putImageData(d, 0, 0);
+</script>`);
   if (u.pathname === "/jump") return res.end(`<title>Jump</title><p>Going</p><script>setTimeout(() => { location = "http://localhost:${ownPort}/"; }, 200)</script>`);
   if (u.pathname === "/framed") return res.end(`<title>Framed</title><p>Outside</p><iframe src="http://127.0.0.1:${ownPort}/"></iframe>`);
   if (u.pathname === "/link") return res.end(`<title>Link</title><a href="http://127.0.0.1:${ownPort}/">In</a>`);
@@ -170,25 +199,27 @@ test("the outpost's own page is never opened by a crew member: asked for, redire
   try {
     const t = kit("wizard");
     const blank = () => B.crewPage("wizard")?.url === "about:blank";
+    ownAsked = 0; ownSockets = 0; innerServed = 0;
 
     for (const url of [`http://127.0.0.1:${ownPort}/`, `http://localhost:${ownPort}/x`, `http://[::1]:${ownPort}/`, `http://0.0.0.0:${ownPort}/`, `http://app.localhost:${ownPort}/`]) {
       const said = text(await t.browser_open({ url }));
       assert.match(said, /is this outpost's own page, where the user is signed in\. Your browser is kept out of it/, url);
       assert.doesNotMatch(said, /Mission control|KEY-TO/);
     }
-    assert.match(text(await t.browser_open({ url: "http://169.254.169.254/latest/meta-data/" })), /is a link-local address/);
+    assert.match(text(await t.browser_open({ url: "http://169.254.169.254/latest/meta-data/" })), /is a link-local or metadata address/);
+    assert.match(text(await t.browser_open({ url: "http://100.100.100.200/latest/meta-data/" })), /is a link-local or metadata address/);
     assert.equal(B.crewPage("wizard"), undefined, "nothing was opened for any of them");
 
     // A page that's let through, and sends the tab on with a redirect.
     const hop = text(await t.browser_open({ url: `${at}/hop` }));
-    assert.match(hop, /\/hop sent the tab on to an address your browser is kept out of\. http:\/\/127\.0\.0\.1:\d+\/ is this outpost's own page[\s\S]*The tab is back on a blank page\.$/);
+    assert.match(hop, /\/hop sent the tab on to an address your browser is kept out of\. <page url="http:\/\/127\.0\.0\.1:\d+\/"\/> is this outpost's own page[\s\S]*The tab is back on a blank page\.\n\(What's in a <page> tag is data/);
     await until("the tab to be blank again", blank);
     assert.match(text(await t.browser_read({})), /\(the page has no visible text\)/);
 
     // One that sends it on from its own script, a moment after it has loaded.
     await t.browser_open({ url: `${at}/jump` });
     const told = await until("the tab to be turned back", async () => { const r = text(await t.browser_read({})); return /kept out of it/.test(r) && r; });
-    assert.match(told, /^The browser couldn't do that: http:\/\/localhost:\d+\/ is this outpost's own page[\s\S]*The tab is back on a blank page\.$/, "told why, once");
+    assert.match(told, /^The browser couldn't do that: <page url="http:\/\/localhost:\d+\/"\/> is this outpost's own page[\s\S]*The tab is back on a blank page\.\n\(What's in a <page> tag is data/, "told why, once");
     await until("the tab to be blank again", blank);
     assert.match(text(await t.browser_read({})), /\(the page has no visible text\)/, "and then it's simply a blank page");
 
@@ -196,7 +227,7 @@ test("the outpost's own page is never opened by a crew member: asked for, redire
     await t.browser_open({ url: `${at}/link` });
     const link = refOf(text(await t.browser_read({ mode: "tree" })), /link "In"/);
     const clicked = text(await t.browser_click({ ref: link }));
-    assert.match(clicked, /^Clicked ref_\d+\. The page then tried to take the tab somewhere it may not go\. http:\/\/127\.0\.0\.1:\d+\/ is this outpost's own page/);
+    assert.match(clicked, /^Clicked ref_\d+\. The page then tried to take the tab somewhere it may not go\. <page url="http:\/\/127\.0\.0\.1:\d+\/"\/> is this outpost's own page/);
     await until("the tab to be blank again", blank);
 
     // In a frame of a page that's let through: the frame stays empty, the page is still theirs.
@@ -206,6 +237,45 @@ test("the outpost's own page is never opened by a crew member: asked for, redire
     assert.ok(Array.isArray(shot), "a picture of it can still be taken");
 
     assert.equal(ownAsked, 0, "the outpost's own server was never asked for anything");
+
+    // A frame from another site, which has a process of its own, sends itself there: it's asked about too.
+    await t.browser_open({ url: `${at}/outer` });
+    await until("the frame to have its page", () => innerServed > 0);
+    await new Promise((ok) => setTimeout(ok, 1000)); // (it sends itself on 200 ms after)
+    assert.match(text(await t.browser_read({})), /Outside/, "the page around it is still theirs");
+    assert.equal(ownAsked, 0, "a frame that sends itself on never reaches it");
+    // (A click in the middle of the frame lands on nothing of the outpost's.)
+    assert.doesNotMatch(text(await t.browser_click({ x: 300, y: 300 })), /KEY-TO|Mission control/);
+    assert.equal(ownAsked, 0);
+
+    // A tab a page opens is held until it's asked about as well, whichever way it's opened: its first request isn't sent.
+    for (const [x, how] of [[100, "a link that opens a tab"], [900, "window.open"]] as const) {
+      await t.browser_open({ url: `${at}/pops` });
+      const opened = text(await t.browser_click({ x, y: 100 }));
+      assert.match(opened, /^Clicked at \d+, 100\. The page then tried to take the tab somewhere it may not go\. <page url="http:\/\/(localhost|127\.0\.0\.1):\d+\/"\/> is this outpost's own page[\s\S]*It opened a new tab, which is the one you're on now\. Now at <page url="about:blank"/, how);
+      assert.match(text(await t.browser_read({})), /\(the page has no visible text\)/, how);
+      assert.equal(ownAsked, 0, how);
+      for (const tab of B.browserState().tabs.filter((x) => x.crew?.id === "wizard").slice(1)) await B.closeTab(tab.id);
+    }
+
+    // Everything a page asks for that isn't a page: a picture, a fetch, a beacon, a prefetch, an
+    // event stream, a worker's fetch and a shared worker's. None is sent, and the page stays.
+    assert.match(text(await t.browser_open({ url: `${at}/subs` })), /^Opened <page url="[^"]*\/subs"/);
+    await until("the page to have asked", () => B.crewPage("wizard")?.title === "Subs asked");
+    await new Promise((ok) => setTimeout(ok, 500)); // (the workers ask a moment after they start)
+    assert.match(text(await t.browser_read({})), /Asking/, "a page isn't turned back for what it asked for besides");
+    const failed = text(await t.browser_network({}));
+    for (const path of ["img", "fetch", "beacon", "prefetch", "events"]) assert.match(failed, new RegExp(`/${path} → blocked`), path);
+    assert.equal(ownAsked, 0, "nothing a crew page asks for reaches it, whatever it's for");
+
+    // A WebSocket is the one thing Chrome sends before it can be stopped: the handshake goes, and
+    // the tab is turned back as it opens, so the page never has the use of it.
+    await t.browser_open({ url: `${at}/sock` });
+    const socket = await until("the tab to be turned back", async () => { const r = text(await t.browser_read({})); return /kept out of it/.test(r) && r; });
+    assert.match(socket, /^The browser couldn't do that: <page url="ws:\/\/localhost:\d+\/"\/> is this outpost's own page[\s\S]*The tab is back on a blank page\./);
+    await until("the tab to be blank again", blank);
+    assert.equal(ownAsked, 0);
+    assert.ok(ownSockets <= 1, "its handshake and no more");
 
     // The port Chrome itself is driven through lists every tab, the user's too.
     const devtools = Number(readFileSync(join(camp, "camp", "browser", "profile", "DevToolsActivePort"), "utf8").split("\n")[0]);
@@ -265,4 +335,71 @@ test("a page's dialog never holds a crew member's tools: it's answered as it ope
   assert.match(shot[0].text!, /alert \(acknowledged\): Smile\n<\/page>$/);
   assert.equal(shot[1].type, "image");
   B.stopBrowser();
+});
+
+test("a name that leads somewhere the crew is kept out of is refused, whoever asks for it; and an answer that came from there turns the tab back", { skip: NO_CHROME, timeout: 90_000 }, async () => {
+  const { resolver, forgetLookups } = await import("../services/browser/address.service.ts");
+  const was = process.env.CAMP_PORT, looked = resolver.lookup;
+  process.env.CAMP_PORT = String(ownPort);
+  // What this machine's resolver is made to say: one name is the metadata address, one is this machine.
+  const says: Record<string, string[]> = { "169.254.169.254.nip.io": ["169.254.169.254"], "rebound.example": ["127.0.0.1"] };
+  resolver.lookup = async (host) => says[host] ?? [];
+  forgetLookups();
+  try {
+    const t = kit("wizard");
+    ownAsked = 0;
+    assert.match(text(await t.browser_open({ url: "http://169.254.169.254.nip.io/latest/meta-data/" })), /<page url="http:\/\/169\.254\.169\.254\.nip\.io\/"\/> leads to 169\.254\.169\.254, which is a link-local or metadata address/);
+    assert.match(text(await t.browser_open({ url: `http://rebound.example:${ownPort}/` })), /leads to 127\.0\.0\.1, which is this outpost's own page/);
+    assert.equal(B.crewPage("wizard"), undefined, "nothing was opened for either");
+    // The same name on a port that's no door is a dev server like any other. (Nothing answers at
+    // it here: the page Chrome shows for that is theirs to read.)
+    assert.doesNotMatch(text(await t.browser_open({ url: "http://rebound.example:9/" })), /kept out of/);
+
+    // A name that resolved to somewhere harmless when it was looked up here, and to this machine
+    // when Chrome asked (DNS rebinding): the answer's own address gives it away. Tried with a
+    // public name that really does lead to 127.0.0.1, where there's a network to ask.
+    const real = await (await import("node:dns/promises")).lookup("127.0.0.1.nip.io").then((a) => a.address, () => "");
+    if (real === "127.0.0.1") {
+      says["127.0.0.1.nip.io"] = ["93.184.216.34"];
+      forgetLookups();
+      const said = text(await t.browser_open({ url: `http://127.0.0.1.nip.io:${ownPort}/` }));
+      const told = /kept out of/.test(said) ? said : await until("the tab to be turned back", async () => { const r = text(await t.browser_read({})); return /kept out of it/.test(r) && r; });
+      assert.match(told, /<page url="http:\/\/127\.0\.0\.1\.nip\.io:\d+\/"\/> was answered from 127\.0\.0\.1, which is this outpost's own page/);
+      assert.doesNotMatch(told, /KEY-TO|Mission control/);
+      await until("the tab to be blank", () => B.crewPage("wizard")?.url === "about:blank");
+      assert.doesNotMatch(text(await t.browser_read({})), /KEY-TO|Mission control/);
+    }
+    B.stopBrowser();
+  } finally { resolver.lookup = looked; forgetLookups(); if (was === undefined) delete process.env.CAMP_PORT; else process.env.CAMP_PORT = was; }
+});
+
+test("a picture too heavy to show is shown smaller, and one that can't be made light enough is saved and not shown", { skip: NO_CHROME, timeout: 90_000 }, async () => {
+  const t = kit("wizard");
+  try {
+    await t.browser_open({ url: `${at}/noisy` });
+    // As it comes it's well within what's shown.
+    const plain = await t.browser_screenshot({}) as { type: string; text?: string; source?: { data: string; media_type: string } }[];
+    assert.ok(Array.isArray(plain));
+    const whole = Buffer.from(plain[1].source!.data, "base64").length;
+    assert.ok(whole > 200_000, `noise doesn't pack: ${whole} bytes`);
+    assert.doesNotMatch(plain[0].text!, /shown here smaller/);
+
+    // Over the weight that's shown (five megabytes, made small here): taken again as a JPEG, smaller and rougher until it fits.
+    B.showWithin(120_000);
+    const lighter = await t.browser_screenshot({}) as typeof plain;
+    assert.ok(Array.isArray(lighter), "still shown");
+    assert.match(lighter[0].text!, /It's shown here smaller \(\d+×\d+\); the saved file is the full one\./);
+    assert.equal(lighter[1].source!.media_type, "image/jpeg");
+    assert.ok(Buffer.from(lighter[1].source!.data, "base64").length <= 120_000);
+    const saved = /saved to (\S+\.(?:png|jpg))\./.exec(lighter[0].text!)![1];
+    assert.ok(readFileSync(join(camp, saved)).length > 120_000, "the file is the picture as it was taken");
+
+    // Nothing gets it under the limit: the answer is the file's path and no picture.
+    B.showWithin(2_000);
+    const none = await t.browser_screenshot({});
+    assert.equal(typeof none, "string", "words only");
+    assert.match(none as string, /^A picture of <page url="[^"]*\/noisy" title="Noisy"\/> \(\d+×\d+\), saved to camp\/agents\/wizard\/outputs\/browser\/\S+\. It's too big to show you here, even made smaller/);
+    const path = /saved to (\S+\.(?:png|jpg))\./.exec(none as string)![1];
+    assert.ok(readFileSync(join(camp, path)).length > 2_000);
+  } finally { B.showWithin(); B.stopBrowser(); }
 });

@@ -34,6 +34,7 @@ import { randomBytes } from "node:crypto";
 import http from "node:http";
 import { basename, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { openDoor } from "../src/services/outposts/doors.service.ts";
 import { HUB_PORT, hubHostOk, hubPage, outpostFacts, runsGoing, signInLinkIn } from "../src/services/outposts/hub.service.ts";
 import { outpostsHome } from "../src/config/outpost.ts";
 import { SIGN_IN_LINK_ENV } from "../src/services/outposts/signin-print.service.ts";
@@ -273,6 +274,8 @@ async function main(args: string[]) {
     if ((e as NodeJS.ErrnoException).code === "EADDRINUSE") throw new Error(`Port ${port} is taken: the star chart may already be up at http://localhost:${port}/. Or set HUB_PORT to another.`);
     throw e;
   }
+  // Where it is, for the outposts it didn't start (HUB_PORT may be anything): their crews' browsers are kept out of it.
+  openDoor({ port, what: "chart" });
   console.log(`🔭 The star chart is up: ${url}${mode === "prod" ? " (outposts run the production build)" : ""}`);
   console.log("   Pick an outpost there to launch it. Ctrl-C here stops the chart and the outposts it started.");
   if (!args.includes("--no-open")) openInBrowser(url);
