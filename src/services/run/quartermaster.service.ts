@@ -16,8 +16,7 @@ import { recallTool } from "../memory/recall.service.js";
 import { listDirFor, globFor, grepFor, outlineFor } from "../../tools/codetools.tool.js";
 import { gitFor } from "../../tools/git.tool.js";
 import { pullRequestRepos, unlinkedPullRequests } from "../../tools/prtool.tool.js";
-import { jiraTool } from "../integrations/jira.service.js";
-import { linearTool } from "../integrations/linear.service.js";
+import { trackerTools } from "../integrations/trackers.service.js";
 import { calendarTool } from "../integrations/gcal.service.js";
 import { ticketsTool } from "../projects/tickets.service.js";
 import { requestDisplay, viewFileFor, type Attachment, type RequestContent } from "./attachments.service.js";
@@ -748,8 +747,7 @@ function buildQuartermaster(exp: Expedition, cost: Pick<AgentSpec, "model" | "ef
       grepFor("quartermaster"),
       outlineFor("quartermaster"),
       gitFor("quartermaster"),
-      jiraTool(),
-      linearTool(),
+      ...trackerTools(),
       calendarTool(),
       ticketsTool({ project: () => exp.project, conversation: () => (exp.thread ? { id: exp.thread, title: exp.shown ?? "" } : undefined) }),
       rememberTool("quartermaster"),

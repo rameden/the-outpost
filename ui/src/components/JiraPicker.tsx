@@ -1,13 +1,13 @@
 import { useState } from "react";
 import { Bone, Skeleton } from "./Skeleton.tsx";
-import type { JiraRef } from "../types/camp.ts";
+import type { TicketRef } from "../types/camp.ts";
 import { Icon } from "./bits.tsx";
 import { useJiraSearch } from "../hooks/useJiraSearch.ts";
 import { TRACKERS, type Tracker } from "../utils/tracker.ts";
 
 // The + menu's Jira (or Linear, by `tracker`) panel: the tickets you looked at last, or a search as you type. Picking one
 // attaches it to the message.
-export function JiraPicker({ connected, onPick, onConnect, tracker = "jira" }: { connected: boolean; onPick: (issue: JiraRef) => void; onConnect: () => void; tracker?: Tracker }) {
+export function JiraPicker({ connected, onPick, onConnect, tracker = "jira" }: { connected: boolean; onPick: (issue: TicketRef) => void; onConnect: () => void; tracker?: Tracker }) {
   const T = TRACKERS[tracker];
   const [query, setQuery] = useState("");
   const { issues, error } = useJiraSearch(query, connected, undefined, tracker);

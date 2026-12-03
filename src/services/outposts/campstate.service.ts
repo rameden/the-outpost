@@ -280,7 +280,7 @@ async function fullState(full: boolean, historySeen: string | undefined, here: b
     goals: loadGoals(),
     // next: when it next comes due, worked out here so the page needn't know cron. scriptApproved: false means its script won't run until you approve it.
     jobs: loadJobs().map((j) => ({ ...j, next: j.enabled ? nextRunOf(j)?.toISOString() ?? null : null, ...(j.script ? { scriptApproved: scriptApproved(j) } : {}) })),
-    triggers: loadTriggers().map(({ seen, ...t }) => ({ ...t, seen: seen?.length ?? 0 })),
+    triggers: loadTriggers().map(({ seen, had, tries: _tries, ...t }) => ({ ...t, seen: (seen?.length ?? 0) + Object.keys(had ?? {}).length })),
     quests: none(() => all.slice(-80).reverse().map((q) => ({ ...q, cost: questCost(q) }))),
     spend: spending(all),
     budgetUsd: budgetUsd() ?? null,

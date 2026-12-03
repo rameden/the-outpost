@@ -37,8 +37,8 @@ import { posix } from "node:path";
 import { writeJsonAtomic } from "../../utils/atomic.js";
 import { history } from "../projects/conversations.service.js";
 import { emit } from "../run/events.service.js";
-import { jiraConnected, pulledTickets, type JiraCard } from "../integrations/jira.service.js";
-import { linearConnected, pulledIssues } from "../integrations/linear.service.js";
+import type { TicketCard } from "../integrations/tracker.service.js";
+import { connectedTrackers } from "../integrations/trackers.service.js";
 import { loadJobs, type Job } from "../jobs/jobs.service.js";
 import { loadNotes, type Note } from "../../stores/notes.store.js";
 import { checkPulls, conversationOf, pullSays, pulls as knownPulls, readyToMerge, waitsOnYou, type Pulls } from "../projects/pulls.service.js";
@@ -70,7 +70,7 @@ const NEWS_SEEN_DAYS = 14; // links in this many past briefs aren't reported aga
 // A ticket to start names its tracker the way a conversation does: { jira } or { linear }.
 export type BriefAct = { do: "address"; url: string } | { do: "resume"; run: string } | { do: "start"; jira: string } | { do: "start"; linear: string };
 // A ticket the brief reads: Jira's, or (tracker: "linear") a Linear issue in the same shape.
-export type BriefTicket = JiraCard & { tracker?: "linear" };
+export type BriefTicket = TicketCard & { tracker?: "linear" };
 // changed: when a ticket last changed (Jira's updated), so how long it's been quiet can be said.
 export type BriefLine = { kind: "pull" | "run" | "ticket" | "job"; title: string; says: string; url?: string; conversation?: string; act?: BriefAct; changed?: string };
 // One of your notes, as the brief shows it: its title and how it starts.
@@ -218,11 +218,12 @@ export function briefLine(b: Brief): string {
 // What your Jira and Linear filters pull in, together; one that can't be read is said in the notes
 // and the other still comes. null when neither is linked.
 async function bothTrackers(notes: string[]): Promise<BriefTicket[] | null> {
-  const [jira, linear] = await Promise.all([
-    jiraConnected() ? pulledTickets().then((p) => p.tickets, (e: any) => { notes.push(`Jira couldn't be read: ${String(e?.message ?? e).slice(0, 200)}`); return []; }) : null,
-    linearConnected() ? pulledIssues().then((p) => p.tickets.map((t): BriefTicket => ({ ...t, tracker: "linear" })), (e: any) => { notes.push(`Linear couldn't be read: ${String(e?.message ?? e).slice(0, 200)}`); return []; }) : null,
-  ]);
-  return jira || linear ? [...(jira ?? []), ...(linear ?? [])] : null;
+  const linked = connectedTrackers();
+  // (A Jira ticket carries no tracker: a brief kept before Linear came has none on its tickets either.)
+  const read = await Promise.all(linked.map((t) => t.pulled().then(
+    (p) => p.tickets.map((x): BriefTicket => (t.id === "linear" ? { ...x, tracker: t.id } : x)),
+    (e: any) => { notes.push(`${t.name} couldn't be read: ${String(e?.message ?? e).slice(0, 200)}`); return [] as BriefTicket[]; })));
+  return linked.length ? read.flat() : null;
 }
 // Read what's outside (GitHub, Jira, Linear), put the brief together, keep it. announce: also put it in
 // the inbox and send a notification (the morning one does; one you ask for from the page doesn't).

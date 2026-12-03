@@ -7,7 +7,7 @@ import { api, errorText, newKey, statusOf, storeGet, storeRemove, storeSet } fro
 import { COMMANDS, parseCommand, say, type Sent } from "../services/bus.service.ts";
 import type { FeedStore } from "../feed/store.ts";
 import { TRACKERS, type Tracker } from "../utils/tracker.ts";
-import type { CampState, Link, PendingAttachment, SendResult, TicketAttached, JiraRef, Uploaded } from "../types/camp.ts";
+import type { CampState, Link, PendingAttachment, SendResult, TicketAttached, TicketRef, Uploaded } from "../types/camp.ts";
 import { AttachmentChip } from "./AttachmentChip.tsx";
 import { AttachMenu, type MenuView } from "./AttachMenu.tsx";
 import { WorkIn } from "./WorkIn.tsx";
@@ -36,7 +36,7 @@ export type ComposerHandle = {
   send: (text: string) => Promise<Sent>;         // a request made for you (a review's "fix these"): to the working run now, else sent as a reply. What you've typed stays put.
   attachLink: (link: Link) => void;              // "Attach" on a linked folder
   mention: (path: string) => void;               // a file or folder picked in the Files flyout
-  attachJira: (issue: Pick<JiraRef, "key" | "summary">, tracker?: Tracker) => void; // "Attach to message" on a ticket
+  attachJira: (issue: Pick<TicketRef, "key" | "summary">, tracker?: Tracker) => void; // "Attach to message" on a ticket
   setReply: (expId: string, task: string) => void; // "Reply" on a finished expedition
   insert: (text: string) => void;                // a note's text, added after what's already written
   attachFiles: (files: File[]) => void;          // a note, attached as a file
@@ -258,7 +258,7 @@ export const Composer = memo(function Composer({ S, store, refresh, ref, context
 
   // A Jira ticket (or a Linear issue, when `tracker` says so: its key looks the same): the camp reads it now and keeps it with this message's uploads, so the crew
   // gets the ticket as it stood when you attached it.
-  async function attachJira(issue: Pick<JiraRef, "key" | "summary">, tracker: Tracker = "jira") {
+  async function attachJira(issue: Pick<TicketRef, "key" | "summary">, tracker: Tracker = "jira") {
     setError("");
     const key = add({ kind: "file", name: `${issue.key} · ${issue.summary}`.slice(0, 80), status: "uploading" });
     try {

@@ -17,8 +17,8 @@ import { CREW, currentName } from "../crew/crew.service.js";
 import { emit } from "../run/events.service.js";
 import { allFeedback } from "../memory/feedback.service.js";
 import { draftSkill, passedSkills, skillCatalog, skillOwners, skillStanding } from "../skills/forge.service.js";
-import { JIRA_KEY, jiraConnected, ticketDetail } from "../integrations/jira.service.js";
-import { LINEAR_KEY, linearConnected, linearDetail } from "../integrations/linear.service.js";
+import type { TrackerId } from "../integrations/tracker.service.js";
+import { TRACKERS, trackerNamed } from "../integrations/trackers.service.js";
 import { nameOf, proposeKeeps, textOf } from "../memory/keeping.service.js";
 import { PROJECTS_DIR } from "../projects/projects.service.js";
 import { conversationOf, prStates, pulls as knownPulls, type Pull } from "../projects/pulls.service.js";
@@ -628,9 +628,9 @@ const DUE_WITHIN = 7 * 86_400_000; // a ticket done longer ago than this isn't d
 const FACTS_MAX = 24_000;    // characters of record handed over: a long ticket keeps its start and its end
 const debriefFile = (key: string, tracker?: Tracker) => posix.join(DEBRIEFS_DIR, `${tracker === "linear" ? "linear-" : ""}${key}.json`);
 // A ticket in a tracker: Jira's unless it says it's Linear's (an Outpost ticket's key says it's one).
-export type Tracker = "jira" | "linear";
+export type Tracker = TrackerId;
 type Source = "mae" | Tracker;
-const keyOk = (key: string, tracker?: Tracker) => (tracker === "linear" ? LINEAR_KEY.test(key) : MAE_KEY.test(key) || JIRA_KEY.test(key));
+const keyOk = (key: string, tracker?: Tracker) => (tracker === "linear" ? trackerNamed(tracker).key.test(key) : MAE_KEY.test(key) || trackerNamed("jira").key.test(key));
 
 export type Lesson = { where: string; name: string; text: string };
 // runs: every run in its conversations. asks: the ones you typed. quests: crew sent out. cost: what the quests used.
@@ -655,8 +655,9 @@ export const maeSubject = (t: MaeTicket): Subject => ({ key: t.key, source: "mae
 const worksOn = (t: Pick<Subject, "key" | "source">) => (c: { ticket?: string; jira?: string; linear?: string }) => c[t.source === "mae" ? "ticket" : t.source] === t.key;
 type Detail = (key: string) => Promise<{ summary: string; criteria: string[] }>;
 const fromTracker = (tracker: Tracker): Detail => async (key) => {
-  if (tracker === "linear") { if (!linearConnected()) throw new Error("Linear isn't connected."); return linearDetail(key); }
-  if (!jiraConnected()) throw new Error("Jira isn't connected."); return ticketDetail(key);
+  const t = trackerNamed(tracker);
+  if (!t.connected()) throw new Error(`${t.name} isn't connected.`);
+  return t.detail(key);
 };
 const sourceOf = (key: string, tracker?: Tracker): Source => tracker ?? (MAE_KEY.test(key) && getTicket(key) ? "mae" : "jira");
 // A tracker's ticket is read from it for its title and criteria; if it can't be asked, the
@@ -804,8 +805,9 @@ export function debriefsDue(now = new Date()): DueDebrief[] {
   const theirs = new Map<string, DueDebrief>();
   for (const c of history().conversations) {
     if (!merged.has(c.id) || !recent(c.updated)) continue;
-    const tracker: Tracker | null = c.jira && JIRA_KEY.test(c.jira) && !MAE_KEY.test(c.jira) ? "jira" : c.linear && LINEAR_KEY.test(c.linear) ? "linear" : null;
-    const key = tracker === "jira" ? c.jira! : c.linear!;
+    // (A conversation's Jira key that reads as an Outpost ticket's is left to the Outpost tickets above.)
+    const tracker: Tracker | null = TRACKERS.find((t) => !!c[t.id] && t.key.test(c[t.id]!) && !(t.id === "jira" && MAE_KEY.test(c[t.id]!)))?.id ?? null;
+    const key = tracker ? c[tracker]! : "";
     if (!tracker || theirs.has(`${tracker}:${key}`) || existsSync(debriefFile(key, tracker))) continue;
     if (ready({ key, source: tracker, title: c.title, criteria: [] })) theirs.set(`${tracker}:${key}`, { key, ...(tracker === "linear" ? { tracker } : {}) });
   }

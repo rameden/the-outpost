@@ -24,7 +24,7 @@
 import { campMode, type Tool, type ToolOutput } from "../../tools/tools.tool.js";
 import { ask } from "../run/ask.service.js";
 import { keyLink, type KeyStatus } from "./keylink.service.js";
-import { uploadSaver } from "./jira.service.js";
+import { uploadSaver } from "./tracker.service.js";
 import { nodeId, parseFigmaLink } from "../../utils/figmalinks.js";
 import { readCapped } from "../../utils/capped.js";
 import { existsSync, readFileSync } from "node:fs";
