@@ -90,6 +90,7 @@ type Tab = BrowserTab & {
   turned?: { from: string; at: number }; // that address, and when: Chrome's page saying it couldn't be reached is at it too, a moment later
   resizeHeld?: boolean; // the panel's size changed while a crew member was using it: applied when they stop
   gateOn?: boolean; // a crew tab: its own session asks before every request now (attach)
+  going?: boolean; // its own session has been sent all it's set up with, so its page may run (attach)
 };
 // What Chrome says of a tab (Target.TargetInfo), as far as it's used here.
 type TargetInfo = { targetId: string; url: string; title: string; browserContextId?: string; openerId?: string };
@@ -420,22 +421,28 @@ function adopt(info: TargetInfo, spare = false): Tab {
   return t;
 }
 
+// For tests: a while before a new tab is attached to, as a busy machine has.
+let ATTACH_MS = 0;
+export function attachAfter(ms: number): void { ATTACH_MS = ms; }
+
 async function attach(t: Tab) {
   const c = chrome;
   if (!c) return;
+  if (ATTACH_MS) await new Promise((ok) => setTimeout(ok, ATTACH_MS));
   const { sessionId } = await c.cdp.send("Target.attachToTarget", { targetId: t.id, flatten: true });
   t.session = sessionId;
   const s = (method: string, params: Record<string, unknown> = {}) => c.cdp.send(method, params, sessionId);
   // A crew tab asks before every request it makes, so nothing it's kept out of is ever asked for
   // (paused), and is told of each frame and worker that gets a process of its own inside it, held
-  // until the same is on that (held1st). This first, and only then is a tab Chrome is holding let
-  // go on: the rest is the page's own to answer, and a held page answers nothing.
+  // until the same is on that (held1st). This first: Chrome answers it for a page it is holding.
   if (ofCrew(t)) {
     await Promise.all([s("Fetch.enable", EVERY_REQUEST), s("Target.setAutoAttach", HELD_FIRST)]);
     t.gateOn = true;
   }
-  letGo(t.id);
-  await Promise.all([
+  // The rest is the page's own to answer, and a held page answers nothing: so it's all sent, the
+  // page is let go, and it answers in the order it was sent, before anything of its own runs. A
+  // dialog a new tab opens with is heard that way, however long it took to get here.
+  const set = Promise.all([
     s("Page.enable"),
     s("Inspector.enable"), // (says when the page crashes)
     s("Runtime.enable"),
@@ -446,6 +453,10 @@ async function attach(t: Tab) {
     s("Emulation.setDeviceMetricsOverride", { width: t.viewport.width, height: t.viewport.height, deviceScaleFactor: t.viewport.scale, mobile: false }),
     ...(userAgent ? [s("Emulation.setUserAgentOverride", { userAgent })] : []),
   ]);
+  set.catch(() => {}); // (heard below)
+  t.going = true;
+  letGo(t.id);
+  await set;
   if (watching(t.id)) await startCast(t);
   // (Each tap's own setup, given a while and no more: a tab that won't answer isn't kept from you.)
   // (Through tabSend, as every other caller's are: the buffer takes pictures with it, and input must wait for those.)
@@ -722,8 +733,8 @@ function landed(t: Tab, url: string) {
 }
 
 // Chrome is holding something new before its first request: a tab, or a frame or worker that has
-// a process of its own. What isn't the crew's goes on at once. A crew tab goes on when its own
-// session has the gate (attach lets it go). A frame or a worker inside a crew tab, or a worker crew
+// a process of its own. A tab, yours or the crew's, goes on when its own session has been sent
+// what it's set up with, a crew tab's gate first (attach lets it go); a worker of yours at once. A frame or a worker inside a crew tab, or a worker crew
 // pages share, gets the gate on the session Chrome held it by, and goes on then; one that can't be
 // given it stays held.
 function held1st(c: Chrome, p: { sessionId: string; targetInfo: TargetInfo & { type?: string }; waitingForDebugger?: boolean }, outer: string | undefined) {
@@ -745,10 +756,10 @@ function held1st(c: Chrome, p: { sessionId: string; targetInfo: TargetInfo & { t
     return gate(tab);
   }
   if (!p.waitingForDebugger) return; // (a session of our own asking, or something that was there already)
-  if (!crewContext || info.browserContextId !== crewContext) return go();
-  if (info.type !== "page") return gate(undefined);
-  if (shut.has(info.targetId)) return shutHeld(c, info.targetId, sessionId);
-  if (tabs.get(info.targetId)?.gateOn) return go();
+  const crews = !!crewContext && info.browserContextId === crewContext;
+  if (info.type !== "page") return crews ? gate(undefined) : go();
+  if (crews && shut.has(info.targetId)) return shutHeld(c, info.targetId, sessionId);
+  if (tabs.get(info.targetId)?.going) return go();
   holds.set(info.targetId, sessionId);
 }
 

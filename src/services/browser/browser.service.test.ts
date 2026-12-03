@@ -33,6 +33,10 @@ const site = http.createServer((req, res) => {
   // /asks: a button that asks before it does anything.
   if (req.url!.startsWith("/asks")) { res.writeHead(200, { "content-type": "text/html" }); return res.end(`<!doctype html><title>Asks</title><body style="margin:0">
 <button style="position:absolute;left:0;top:0;width:200px;height:100px" onclick="document.title = confirm('Delete everything?') ? 'yes' : 'no'">Ask</button>`); }
+  // /shouts: a page that puts up an alert as it opens; /opens-shout: a button that opens it in a tab.
+  if (req.url!.startsWith("/shouts")) { res.writeHead(200, { "content-type": "text/html" }); return res.end(`<!doctype html><title>Shouts</title><script>alert('Read me first'); document.title = 'Read'</script>`); }
+  if (req.url!.startsWith("/opens-shout")) { res.writeHead(200, { "content-type": "text/html" }); return res.end(`<!doctype html><title>Opens a shout</title><body style="margin:0">
+<button style="position:absolute;left:0;top:0;width:200px;height:100px" onclick="window.open('/shouts')">Shout</button>`); }
   // /opens: a link that opens a tab, and a button that opens this page again in another.
   if (req.url === "/opens?again") againAsked++;
   if (req.url!.startsWith("/opens")) { res.writeHead(200, { "content-type": "text/html" }); return res.end(`<!doctype html><title>Opens</title><body style="margin:0">
@@ -604,6 +608,33 @@ test("a real Chrome: a page that crashes is marked, a crew member's call on it f
   assert.notEqual(again.tab.id, tab.id);
   assert.equal(again.tab.crashed, undefined);
   assert.equal(b.browserState().tabs.some((t) => t.id === tab.id), false, "the crashed one is closed");
+  b.stopBrowser();
+});
+
+test("a real Chrome: a tab a page opens that puts up a dialog as it opens is heard, however late it's attached to", { skip: NO_CHROME, timeout: 120_000 }, async () => {
+  b.attachAfter(700);
+  try {
+    // Yours: the dialog is in the new tab's state, and yours to answer.
+    const tab = await b.openTab(`${at}/opens-shout`);
+    await until("your page", () => b.browserState().tabs.find((t) => t.id === tab.id)?.title === "Opens a shout");
+    await b.inputTab(tab.id, { kind: "mouse", type: "down", x: 50, y: 50, button: "left", modifiers: 0 });
+    await b.inputTab(tab.id, { kind: "mouse", type: "up", x: 50, y: 50, button: "left", modifiers: 0 });
+    const opened = await until("the tab it opens to say so", () => b.browserState().tabs.find((t) => t.id !== tab.id && t.dialog));
+    assert.deepEqual(opened.dialog, { type: "alert", message: "Read me first" });
+    await b.answerDialog(opened.id, true);
+    await until("its page to go on", () => b.browserState().tabs.find((t) => t.id === opened.id)?.title === "Read");
+    b.stopBrowser();
+
+    // A crew member's: answered as it opens, and theirs to be told of; their click is done in its own time.
+    const pilot = { id: "wizard", name: "Test Pilot" };
+    await b.crewOpen(pilot, `${at}/opens-shout`);
+    const began = Date.now();
+    await b.crewClick(pilot, { x: 50, y: 50 });
+    await until("the tab it opens to go on", () => b.crewPage("wizard")?.title === "Read");
+    assert.ok(Date.now() - began < 15_000, `the click and the dialog took ${Date.now() - began} ms`);
+    assert.deepEqual(b.crewDialogs("wizard").map((d) => [d.type, d.message, d.answered]), [["alert", "Read me first", "ok"]]);
+    assert.equal((await b.crewText(pilot)).tab.title, "Read", "and the tab answers");
+  } finally { b.attachAfter(0); }
   b.stopBrowser();
 });
 
