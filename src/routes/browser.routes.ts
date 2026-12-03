@@ -6,6 +6,7 @@ import { devServers } from "../services/browser/devservers.service.js";
 import { addBookmark, loadBookmarks, moveBookmark, removeBookmark, renameBookmark } from "../stores/bookmarks.store.js";
 import { bookmarksChanged, browserState, clearTab, closeTab, emulateTab, evaluateTab, frontTab, giveBack, historyTab, inputTab, navigateTab, openTab, requestDetails, resizeTab, responseBody, screenshotTab, streamBrowser, takeOver } from "../services/browser/browser.service.js";
 import { noteRecording, startRecording, stopRecording } from "../services/browser/recorder.service.js";
+import { reportLookback, setLookbackMode } from "../services/browser/lookback.service.js";
 import { ticketDraftOf } from "../services/browser/bugreport.service.js";
 import { listReports, loadReport, removeReport, reportShot } from "../stores/bugreports.store.js";
 import { importReport, MAX_REPORT_ARCHIVE } from "../services/browser/reportimport.service.js";
@@ -65,6 +66,10 @@ export const browserRoutes: Route[] = [
   post("/api/browser/record/note", { tab: sent, text: sent, wrong: sent }, ({ res, body }) => send(res, 200, { recording: noteRecording(body.tab, body.text, body.wrong) }), { localOnly: true }),
   post("/api/browser/record/stop", { tab: sent, title: sent, expected: sent, actual: sent, discard: sent }, async ({ res, body }) =>
     send(res, 200, { report: await stopRecording(body.tab, body) }), { localOnly: true }),
+  // The last five minutes (lookback.service.ts): turn it on or off, pause it, and report what just happened.
+  post("/api/browser/lookback", { on: sent, paused: sent }, async ({ res, body }) => send(res, 200, { lookback: await setLookbackMode(body) ?? null }), { localOnly: true }),
+  post("/api/browser/lookback/report", { tab: sent, title: sent, expected: sent, actual: sent, wrong: sent }, async ({ res, body }) =>
+    send(res, 200, { report: await reportLookback(body.tab, body) }), { localOnly: true }),
   get("/api/browser/reports", ({ res }) => send(res, 200, { reports: listReports() }), { localOnly: true }),
   get("/api/browser/report", ({ res, url }) => send(res, 200, { report: reportOr404(url.searchParams.get("id")) }), { localOnly: true }),
   // One of a report's pictures, for an <img> (so the key rides in the address).

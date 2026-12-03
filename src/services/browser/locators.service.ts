@@ -117,11 +117,13 @@ function visible(e) {
 // The recorder: listens for what you do and tells the server through its binding, one JSON message
 // per thing done. Only the top page records (frames inside it aren't followed yet). A click made by
 // the keyboard or by a label (detail 0) isn't one: the key or the label's own click already is.
+// (Put in by recorderScript, which says first which setting-up of the page it belongs to: a script
+// left over from an earlier one, in a world of its own, is told apart by that and not heard.)
 export const RECORDER_SCRIPT = String.raw`(() => {
   if (window !== window.top || globalThis.__outpostRecorder) return;
   globalThis.__outpostRecorder = true;
   ${PAGE_LOCATORS}
-  const tell = (o) => { try { o.url = location.href; o.t = Date.now(); globalThis.${RECORDER_BINDING}(JSON.stringify(o)); } catch (e) { /* not recording any more */ } };
+  const tell = (o) => { try { o.url = location.href; o.t = Date.now(); o.g = globalThis.__outpostEar; globalThis.${RECORDER_BINDING}(JSON.stringify(o)); } catch (e) { /* not recording any more */ } };
   const targetOf = (ev) => {
     const p = ev.composedPath ? ev.composedPath() : [];
     let e = p[0] || ev.target;
@@ -236,3 +238,6 @@ export function playwrightLocator(l: StepLocator): string {
 
 // What the page said a locator is, kept only if it has the right shape: shared with the recorder extension.
 export { tidyLocator } from "../../shared/reportbuild.js";
+
+// The recorder as it's put into a page: tagged with ear, the setting-up of the page it belongs to.
+export const recorderScript = (ear: string) => `globalThis.__outpostEar = ${JSON.stringify(ear)};\n${RECORDER_SCRIPT}`;

@@ -11,7 +11,7 @@ import { clip, flatTrim } from "../../utils/helpers.js";
 import { playwrightLocator } from "./locators.service.js";
 export { stepLine } from "../../shared/bugreport.js";
 // Building one (the steps, the masking, the report itself) is shared with the recorder extension: src/shared/reportbuild.ts.
-export { addStep, buildReport, maskBody, maskUrl, scrubber, MASKED, MAX_BODY, MAX_STEPS, MAX_TEXT, type NewStep, type Recorded, type RecordedRequest } from "../../shared/reportbuild.js";
+export { addStep, buildReport, continues, maskBody, masker, maskUrl, scrubber, MASKED, MAX_BODY, MAX_STEPS, MAX_TEXT, type NewStep, type Recorded, type RecordedRequest } from "../../shared/reportbuild.js";
 
 const hostAndPath = (url: string) => { try { const u = new URL(url); return `${u.host}${u.pathname === "/" ? "" : u.pathname}`; } catch { return url; } };
 

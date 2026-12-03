@@ -3,7 +3,7 @@
 // The stream of pictures is useBrowser's (ui/src/browser/useBrowser.ts), at browserStreamUrl.
 
 import type { BrowserBookmarks, BrowserClear, BrowserDevServer, BrowserEvaluate, BrowserInput, BrowserRequestDetails, BrowserResponseBody, BrowserScheme, BrowserScreenshot, BrowserSize, BrowserState, BrowserTab } from "../../../src/shared/browser.ts";
-import type { BrowserRecording, BugReport, BugReportSummary, BugTicketDraft, ReportLink } from "../../../src/shared/bugreport.ts";
+import type { BrowserLookback, BrowserRecording, BugReport, BugReportSummary, BugTicketDraft, ReportLink } from "../../../src/shared/bugreport.ts";
 import { api } from "./api.service.ts";
 
 export const browserState = () => api<BrowserState>("/api/browser");
@@ -47,6 +47,10 @@ export const startRecording = (tab: string) => api<{ recording: BrowserRecording
 export const noteRecording = (tab: string, text: string, wrong = false) => api<{ recording: BrowserRecording }>("/api/browser/record/note", { tab, text, wrong });
 export const stopRecording = (tab: string, form: { title?: string; expected?: string; actual?: string; discard?: boolean } = {}) =>
   api<{ report: BugReportSummary | null }>("/api/browser/record/stop", { tab, ...form });
+// The last five minutes of your tabs: on or off (kept in the settings), paused, and turned into a report.
+export const setLookback = (o: { on?: boolean; paused?: boolean }) => api<{ lookback: BrowserLookback | null }>("/api/browser/lookback", o);
+export const reportLookback = (tab: string, form: { title?: string; expected?: string; actual?: string; wrong?: string | boolean }) =>
+  api<{ report: BugReportSummary | null }>("/api/browser/lookback/report", { tab, ...form });
 export const listReports = () => api<{ reports: BugReportSummary[] }>("/api/browser/reports");
 export const loadReport = (id: string) => api<{ report: BugReport }>(`/api/browser/report?id=${encodeURIComponent(id)}`);
 export const removeReport = (id: string) => api<{ reports: BugReportSummary[] }>("/api/browser/report/remove", { id });

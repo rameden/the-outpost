@@ -274,5 +274,11 @@
 .browser-report-lines pre { margin: 0; padding: 0; border: 0; background: none; color: var(--text); font: 11px/1.45 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
 .browser-report-lines details pre { margin: 2px 0 4px; }
 .browser-report-lines details > summary { cursor: pointer; color: var(--muted); }
+/* The last five minutes (LookbackMenu.tsx): the clock is lit, with a steady dot, while it keeps them. */
+.browser-bar .browser-lookback-toggle { position: relative; }
+.browser-bar .browser-lookback-toggle.on { color: var(--accent); }
+.browser-lookback-dot { position: absolute; top: 3px; right: 3px; width: 6px; height: 6px; border-radius: 50%; background: var(--accent); }
+.popover.browser-lookback-menu { width: 260px; }
+.browser-lookback-menu .browser-look-head { white-space: normal; }
 
 .browser-ask-door code { font: 12px var(--mono); }

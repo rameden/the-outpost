@@ -21,7 +21,7 @@
 
 import { sensitiveField, type FieldInfo } from "../../shared/reportbuild.js";
 import type { ServerResponse } from "node:http";
-import type { BrowserRecording } from "../../shared/bugreport.js";
+import type { BrowserLookback, BrowserRecording } from "../../shared/bugreport.js";
 import { BROWSER_SIZES, type BrowserConsoleLine, type BrowserEvaluate, type BrowserRequest, type BrowserRequestDetails, type BrowserResponseBody, type BrowserCrew, type BrowserDriver, type BrowserEmulation, type BrowserFrame, type BrowserInput, type BrowserScreenshot, type BrowserState, type BrowserTab } from "../../shared/browser.js";
 import { refuse } from "../../utils/http.js";
 import { loadBookmarks } from "../../stores/bookmarks.store.js";
@@ -52,6 +52,8 @@ type Tab = BrowserTab & {
   spare?: boolean; // the blank tab Chrome starts with, used for the first tab you open
   refs: Map<string, number>; // the crew's element refs from its last read of the page, to backend node ids
   net: Requests; // its last requests, oldest first
+  historyAsks?: number; // how many times its history has been asked for (historyChanged)
+  shooting?: Promise<unknown>; // pictures of it being taken now (tabSend)
 };
 // A stream from a page. tab: the tab it asked for; none means it follows the front tab.
 type Watcher = { res: ServerResponse; tab?: string; follows: boolean };
@@ -68,6 +70,7 @@ let viewport: Viewport = { width: 1280, height: 800, scale: 1 }; // the last siz
 let idle: NodeJS.Timeout | null = null;
 let found: ReturnType<typeof findChrome> | null = null;
 let recording: BrowserRecording | undefined; // a bug report being recorded (recorder.service.ts keeps the rest)
+let lookback: BrowserLookback | undefined; // the last five minutes being kept (lookback.service.ts keeps them)
 
 const chromeFound = () => (found ??= findChrome());
 
@@ -87,6 +90,7 @@ export function browserState(): BrowserState {
     ...(held ? { held: { ...held } } : {}),
     bookmarks: loadBookmarks(),
     ...(recording ? { recording: { ...recording } } : {}),
+    ...(lookback ? { lookback: { ...lookback } } : {}),
   };
 }
 
@@ -95,8 +99,14 @@ export function browserState(): BrowserState {
 // What the bug-report recorder listens to (recorder.service.ts): a binding its page script called,
 // the console lines and requests of every tab as they come, where you sent a tab from the address
 // bar, and a tab closing. It says what it's recording with setRecording, which the state carries.
+// ready: a tab has just been attached and set up, before anything is done with it (the last five
+// minutes' buffer puts its page script in here, so a new tab's first page is heard too); the tab
+// waits for it, up to READY_TAP_MS. crew: it was opened as a crew member's.
 
+type Send = (method: string, params?: Record<string, unknown>) => Promise<any>;
+const READY_TAP_MS = 3000;
 export type BrowserTap = {
+  ready?: (tab: string, send: Send, crew: boolean) => Promise<void> | void;
   binding?: (tab: string, name: string, payload: string) => void;
   console?: (line: BrowserConsoleLine) => void;
   requests?: (tab: string, rows: BrowserRequest[]) => void;
@@ -109,6 +119,23 @@ function tapped<K extends keyof BrowserTap>(what: K, ...args: Parameters<NonNull
   for (const t of taps) { try { (t[what] as ((...a: unknown[]) => void) | undefined)?.(...args); } catch (e) { console.error(`browser: a tap on ${what} failed:`, e); } }
 }
 export function setRecording(r: BrowserRecording | undefined): void { recording = r ? { ...r } : undefined; stateChanged(); }
+export function setLookback(l: BrowserLookback | undefined): void {
+  if (JSON.stringify(l) === JSON.stringify(lookback)) return;
+  lookback = l ? { ...l } : undefined;
+  stateChanged();
+}
+// Every tab that's yours (Chrome's blank first tab too, which becomes your first one), set up, to
+// send CDP calls to: for the buffer, when it's turned on with tabs already open.
+export async function yourTabs(): Promise<{ id: string; send: Send }[]> {
+  const out: { id: string; send: Send }[] = [];
+  for (const t of [...tabs.values()]) {
+    if (t.crew) continue;
+    await t.ready;
+    const c = chrome, session = t.session;
+    if (c && session && tabs.get(t.id) === t && !t.crew) out.push({ id: t.id, send: (method, params = {}) => c.cdp.send(method, params, session) });
+  }
+  return out;
+}
 
 // A tab of yours to send CDP calls to, with what it's drawn at: for the recorder.
 export async function tabDriver(id: unknown): Promise<{ tab: BrowserTab; viewport: { width: number; height: number; scale: number }; userAgent: string; send: (method: string, params?: Record<string, unknown>) => Promise<any> }> {
@@ -255,6 +282,17 @@ async function attach(t: Tab) {
     ...(userAgent ? [s("Emulation.setUserAgentOverride", { userAgent })] : []),
   ]);
   if (watching(t.id)) await startCast(t);
+  // (Each tap's own setup, given a while and no more: a tab that won't answer isn't kept from you.)
+  const send: Send = (method, params = {}) => c.cdp.send(method, params, sessionId);
+  for (const tap of [...taps]) {
+    if (!tap.ready) continue;
+    let timer: NodeJS.Timeout | undefined;
+    await Promise.race([
+      Promise.resolve().then(() => tap.ready!(t.id, send, !!t.crew)).catch((e) => console.error("browser: a tap on ready failed:", e)),
+      new Promise<void>((ok) => { timer = setTimeout(ok, READY_TAP_MS); timer.unref(); }),
+    ]);
+    clearTimeout(timer);
+  }
 }
 
 function dropTab(id: string) {
@@ -284,7 +322,21 @@ async function sessionOf(id: unknown): Promise<{ t: Tab; send: (method: string, 
   await t.ready;
   const c = chrome;
   if (!c || !t.session) throw refuse(404, "That tab has closed.");
-  return { t, send: (method, params = {}) => c.cdp.send(method, params, t.session) };
+  return { t, send: (method, params = {}) => tabSend(c, t, method, params) };
+}
+
+// Chrome changes a tab's metrics while it takes a picture of it and puts them back after, and input
+// sent meanwhile lands at the wrong scale: a click goes somewhere else on the page, or nowhere. A
+// recording takes a picture after every step, so input waits while a picture is being taken.
+async function tabSend(c: Chrome, t: Tab, method: string, params: Record<string, unknown>): Promise<any> {
+  if (method === "Page.captureScreenshot") {
+    const shot = c.cdp.send(method, params, t.session);
+    const all: Promise<unknown> = Promise.allSettled([t.shooting, shot]).then(() => { if (t.shooting === all) delete t.shooting; });
+    t.shooting = all;
+    return shot;
+  }
+  if (method.startsWith("Input.")) while (t.shooting) await t.shooting;
+  return c.cdp.send(method, params, t.session);
 }
 
 export async function openTab(url?: unknown): Promise<BrowserTab> {
@@ -356,10 +408,15 @@ export async function historyTab(id: unknown, go: unknown): Promise<BrowserTab> 
 // Every tab starts blank and is then sent where it's going: that blank page isn't somewhere to go back to.
 const firstEntry = (entries: { url: string }[]) => (entries.length > 1 && entries[0].url === "about:blank" ? 1 : 0);
 
+// Asked when the page changes, and again when it has finished loading: when a page is new, Chrome
+// can say so before its history has the entry for it (more so on a busy machine), and nothing else
+// would ask again. An answer that comes back after a newer one is dropped.
 async function historyChanged(t: Tab) {
   if (!t.session || !chrome) return;
+  const ask = (t.historyAsks = (t.historyAsks ?? 0) + 1);
   try {
     const { currentIndex, entries } = await chrome.cdp.send("Page.getNavigationHistory", {}, t.session);
+    if (ask !== t.historyAsks) return;
     const back = currentIndex > firstEntry(entries), forward = currentIndex < entries.length - 1;
     const url = entries[currentIndex]?.url ?? t.url;
     if (back !== t.canGoBack || forward !== t.canGoForward || url !== t.url) {
@@ -372,7 +429,7 @@ async function historyChanged(t: Tab) {
 
 function setLoading(t: Tab, on: boolean) {
   if (t.loading !== on) { t.loading = on; stateChanged(); }
-  if (!on) void refreshInfo();
+  if (!on) { void refreshInfo(); void historyChanged(t); }
 }
 
 function infoChanged(info: { targetId: string; url: string; title: string }) {

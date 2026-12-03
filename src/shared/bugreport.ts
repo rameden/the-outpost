@@ -92,6 +92,13 @@ export type ReportLink = { id: string; name: string; made: string; expires: stri
 // While one is being made, in the browser's state.
 export type BrowserRecording = { tab: string; since: number; steps: number };
 
+// The last five minutes of your own tabs, kept in memory so a bug that already happened can still
+// be reported (services/browser/lookback.service.ts). In the browser's state while the setting is
+// on. paused: kept nothing since you paused it (and dropped what it had); held: a recording is under
+// way, which keeps everything itself, so this starts again when it ends. since: when what it holds
+// now began (a report covers no more than the last five minutes of it).
+export type BrowserLookback = { paused?: true; held?: true; since: number };
+
 // The routes (all for this machine only, like the rest of the browser's):
 //   POST /api/browser/record/start   { tab }                          → { recording }
 //   POST /api/browser/record/note    { tab, text, wrong? }            → { recording }
@@ -101,6 +108,8 @@ export type BrowserRecording = { tab: string; since: number; steps: number };
 //   GET  /api/browser/report/shot?id=&name=                           → the picture (a JPEG)
 //   POST /api/browser/report/remove  { id }                           → { reports }
 //   POST /api/browser/report/draft   { id }                           → { draft: BugTicketDraft }
+//   POST /api/browser/lookback        { on?, paused? }                 → { lookback?: BrowserLookback }
+//   POST /api/browser/lookback/report { tab, title?, expected?, actual?, wrong? } → { report: BugReportSummary }
 //   POST /api/browser/report/import  { name, data }                   → { report: BugReportSummary }   a report's archive, base64
 //   GET  /api/browser/report/links                                    → { links: ReportLink[], addresses: string[] }
 //   POST /api/browser/report/link    { name, origin }                 → { link, hours, links }         a one-time upload link
