@@ -3,7 +3,7 @@
 import { readFileSync, existsSync, readdirSync } from "node:fs";
 import { randomBytes } from "node:crypto";
 import { join } from "node:path";
-import { agentSettings, budgetUsd, campRuntime, parallelLimit, PARALLEL_MAX, shellSettings, approvalLevel, questLimit, QUESTS_MAX, selfEditAllowed, autoTitlesOn, fixAttempts, FIX_ATTEMPTS_MAX, reviewChangesOn, prWatchOn, phoneSettings, DEFAULT_TURNS, termActions, memoryCare, smallModel, autoExcluded, uploadKeepDays, learning, skillCommands } from "./settings.service.js";
+import { agentSettings, budgetUsd, campRuntime, parallelLimit, PARALLEL_MAX, shellSettings, approvalLevel, questLimit, QUESTS_MAX, selfEditAllowed, autoTitlesOn, fixAttempts, FIX_ATTEMPTS_MAX, reviewChangesOn, reviewOtherProviderOn, prWatchOn, phoneSettings, DEFAULT_TURNS, termActions, memoryCare, smallModel, autoExcluded, uploadKeepDays, learning, skillCommands } from "./settings.service.js";
 import { chartAddress } from "./hub.service.js";
 import { OUTPOST } from "../../config/outpost.js";
 import { ROSTER } from "../../config/roster.js";
@@ -241,6 +241,7 @@ async function fullState(full: boolean, historySeen: string | undefined, here: b
       fixAttempts: fixAttempts(),
       fixAttemptsMax: FIX_ATTEMPTS_MAX,
       reviewChanges: reviewChangesOn(),
+      reviewOtherProvider: reviewOtherProviderOn(),
       prWatch: prWatchOn(),
       termActions: termActions(),
       memoryCare: memoryCare(),

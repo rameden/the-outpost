@@ -2,7 +2,10 @@
 // Both the interactive camp (camp.ts) and the scheduler (watch.ts) run expeditions through here.
 
 import { crewSetup, runAgent, type AgentFailure, type AgentResult, type AgentSpec, type Carried } from "./agent.service.js";
-import { resolveModel } from "../../providers/models.provider.js";
+import { listModels, resolveModel } from "../../providers/models.provider.js";
+import { chooseReviewer } from "../routing/crossreview.service.js";
+import { isAutoChoice } from "../routing/routing.service.js";
+import { logReviewer, snapshot, tierOf } from "../routing/autoroute.service.js";
 import { ROSTER } from "../../config/roster.js";
 import { readFileFor, campMode, webSearch, webFetch, type Tool } from "../../tools/tools.tool.js";
 import { CREW, findCrew, turnedDownFor } from "../crew/crew.service.js";
@@ -20,12 +23,12 @@ import { requestDisplay, viewFileFor, type Attachment, type RequestContent } fro
 import { ask } from "./ask.service.js";
 import { emit } from "./events.service.js";
 import { randomUUID } from "node:crypto";
-import { bringIntoScope, inScope, currentDepth, currentExpeditionId, currentQuestId, currentSignal, withExpedition, withQuest, withWorkspaces, type Steering, type Workspace } from "./context.service.js";
+import { bringIntoScope, inScope, currentDepth, currentExpeditionId, currentQuestId, currentSignal, currentProjectId, currentThread, withExpedition, withQuest, withWorkspaces, type Steering, type Workspace } from "./context.service.js";
 import { noChecksNote } from "../projects/verify.service.js";
 import { foldersToLock, lockFolders } from "../projects/folderlock.service.js";
 import { setUpWorkspaces } from "../projects/setup.service.js";
 import { tryGit, workspaceStatus } from "../projects/repos.service.js";
-import { agentSettings, budgetUsd, questLimit } from "../outposts/settings.service.js";
+import { agentSettings, budgetUsd, questLimit, reviewOtherProviderOn } from "../outposts/settings.service.js";
 import { changedFiles, checkpointDiff, forgetFolder, noteLanded, sealSnapshots, snapshotBeforeShell, workingTree } from "./checkpoints.service.js";
 import { closeQuestTree, commitFolder, cutQuestTree, isGitTop, leaveMeeting, markersLeft, meetFolder, settle, wantFolders, type QuestTree, type TreeEnd } from "../projects/questtrees.service.js";
 import { findLink, linkedDisplayPath, loadLinks } from "../projects/links.service.js";
@@ -67,7 +70,7 @@ export const rosterLines = () => [
 // out: how many quests this run has out now. linked: folders this run linked itself (start_project),
 // kept with the conversation so its next turns have them too.
 type Expedition = { planApproved: boolean; job?: string; parked?: { text: string; ask: string }; thread?: string; project?: string; shown?: string;
-  board?: PlanBoard; reviewed?: boolean; full?: boolean; // full: a {quest} went out that wasn't sent as a small change
+  board?: PlanBoard; reviewed?: boolean; authors?: Set<string>; full?: boolean; // full: a {quest} went out that wasn't sent as a small change
   unchecked?: Map<string, string[]>; out?: number; linked?: string[];
   // What each plan step's {member} had in front of them when they finished it (their transcript),
   // so a fix to that step goes back to whoever did it, with it (dispatch's "follows").
@@ -401,7 +404,7 @@ function makeStartProject(exp: Expedition): Tool {
 // sender: the quest that sends this one as its helper (a leaf: see leafOf); the folders are then
 // the sender's own (its worktree, if it has one), and its helpers share them among themselves.
 // null: the run was stopped while it waited, and nobody went.
-type QuestHome = Pick<Expedition, "job" | "unchecked" | "reviewed">;
+type QuestHome = Pick<Expedition, "job" | "unchecked" | "reviewed" | "authors">;
 // carried: what this piece of work keeps between its runs (see Carried in agent.service.ts). Every run of
 // it starts from what the last one left: a send-back for a failed check or a merge, and a later
 // {quest} that follows this one (dispatch's "follows"), when the caller hands the same one in.
@@ -503,9 +506,10 @@ async function sendQuest(exp: QuestHome, asked: AgentSpec, brief: string, step?:
       }
       for (const f of here) if (ours(f.name)) { const now = await workingTree(f.root).catch(() => ""); if (now) before.set(f.key, now); }
       let extraSystem: string | undefined;
+      const runSpec = await reviewerSpec(exp, spec, { ...me, depth });
       // One run of this work and its checks, in its own folders. Each starts from what the last left (carried).
       const go = (first: string) => withQuest(questId, () => withWorkspaces(own, () => questWithChecks(spec, questId,
-        (task) => runAgent(spec, task ?? first, { depth, source: "brief", extraSystem, leaf: !!sender, carried }),
+        (task) => runAgent(runSpec, task ?? first, { depth, source: "brief", extraSystem, leaf: !!sender, carried }),
         (r, task, from) => logQuest("quest", spec.name, task ?? first, from, r, exp.job))), false, depth);
       await withQuest(questId, () => withWorkspaces(own, async () => {
         const setup = trees.length ? await setUpWorkspaces(own, me) : "";
@@ -513,6 +517,8 @@ async function sendQuest(exp: QuestHome, asked: AgentSpec, brief: string, step?:
       }), false, depth);
       const back = await go(brief);
       const status = back.result.status;
+      // Whoever could change a linked folder is on record as an author, by the models it ran on (for the review's choice of model).
+      if (spec.id !== "warden" && folders.length) for (const m of back.result.route?.use.map((u) => u.model) ?? [back.result.model]) (exp.authors ??= new Set()).add(m);
       const keep = status === "stopped" ? "it was stopped before it finished" : status === "error" ? "it ended with an error" : checksFailed(back.checks) ? "its checks failed" : undefined;
       // Its changes meet other work in the same lines: the folder as it is now is merged into its
       // worktree, and it goes back there once to make the two fit, with its own work still in mind.
@@ -576,6 +582,31 @@ function treeReport(name: string, end: TreeEnd): string {
   if (end.state === "unchanged") return `(${name} worked in its own worktree of links/${end.link} and changed nothing there.)`;
   return `(${name} worked in its own worktree of links/${end.link}, and its changes were NOT merged back into the folder: ${end.reason}. They are kept on the branch ${end.branch} of that repository` +
     `${end.left ? `, and its worktree is left at ${end.left}` : ""}. Nothing of them is in links/${end.link}. To bring them in: \`git diff ${end.base.slice(0, 12)} ${end.branch} | git apply --3way\` there, or send ${name} back to that step's work (dispatch with follows) to redo that part on top of what's there now. Tell the user about the branch if it stays.)`;
+}
+
+// The Warden, sent to review a change, on a model from another provider than the one that wrote
+// it when there is one that can take the review (crossreview.service.ts); else as it is. What was
+// chosen is in the routing log either way, and the feed says so when the model changed or when
+// another provider is there but couldn't be used.
+async function reviewerSpec(exp: QuestHome, spec: AgentSpec, me: { who: string; emoji: string; questId: string; depth: number }): Promise<AgentSpec> {
+  if (spec.id !== "warden" || !reviewOtherProviderOn()) return spec;
+  try {
+    if (!codeChanged().length) return spec;
+    const own = resolveModel(spec);
+    const authors = [...(exp.authors ?? [])];
+    const confidential = ["careful", "off"].includes(String(getProject(currentProjectId())?.settings?.web ?? ""));
+    const choice = chooseReviewer({ on: true, own: own.model, ownEffort: own.effort, ownTier: isAutoChoice(own.model) ? null : tierOf(own.model), authors,
+      snapshot: snapshot(authors.length ? (await listModels()).models : [], { confidential }) });
+    logReviewer(choice, { task: `${currentThread() ?? currentExpeditionId() ?? "solo"}:${spec.id}`, run: me.questId, agent: spec.id, authors, own: own.model });
+    if (choice.kind === "kept") {
+      if (choice.exclusions.some((x) => x.reason !== "not connected")) emit({ type: "notice", ...me, text: `🔎 ${spec.name} reviews on its own model: ${choice.reason}.` });
+      return spec;
+    }
+    emit({ type: "notice", ...me, text: `🔎 ${spec.name} reviews on ${choice.model}${choice.effort ? ` (${choice.effort} effort)` : ""}: ${choice.reason}.` });
+    return { ...spec, forRun: { ...spec.forRun, model: choice.model, effort: choice.effort } };
+  } catch {
+    return spec; // the choice is a nicety: a review on the Warden's own model is still a review
+  }
 }
 
 async function reviewBeforeReport(exp: Expedition, result: AgentResult, asked: string): Promise<string> {
