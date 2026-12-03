@@ -5,7 +5,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import type { ReportStep } from "./bugreport.ts";
-import { addStep, buildReport, forgetSecrets, heardMasked, heardStep, maskBody, maskedCss, maskedField, maskUrl, noMaskedFields, pictured, secretsOf, sensitiveField, worthBodies, type Recorded } from "./reportbuild.ts";
+import { addStep, buildReport, credentialName, fieldKey, forgetSecrets, heardMasked, heardStep, maskBody, maskedCss, maskedField, maskUrl, noMaskedFields, pictured, scrubber, secretsOf, sensitiveField, showsSecret, worthBodies, type Recorded } from "./reportbuild.ts";
 
 const at = "https://app.example.com/login";
 const T0 = 1_800_000_000_000;
@@ -42,7 +42,11 @@ test("a field flipped to type=text by \"show password\" stays masked for the rec
   // Another field is judged on its own.
   const other = hear(typed({ tag: "input", css: "#name" }, field("text"), "Ada"));
   assert.equal((other.step as any).text, "Ada");
-  assert.deepEqual(maskedCss(fields), ["#pw"]);
+  assert.deepEqual(maskedCss(fields), [fieldKey(at, pass)]);
+  assert.equal(fieldKey(`${at}?next=1#top`, pass), "https://app.example.com/login\n#pw", "by the page it's on and its css there");
+  // The same css on another page is another field: a css path says where on a page, not which page.
+  const elsewhere = heardMasked(heardStep(JSON.stringify({ kind: "type", target: pass, field: field("text"), text: "a comment", url: "https://app.example.com/feedback", t: T0 }), at, T0)!, fields, T0);
+  assert.deepEqual([(elsewhere.step as any).masked, (elsewhere.step as any).text], [undefined, "a comment"]);
 });
 
 test("a field named like a credential is masked, though the crew's own rule for a field is no wider than it was", () => {
@@ -54,6 +58,12 @@ test("a field named like a credential is masked, though the crew's own rule for 
   assert.equal(maskedField(field("text", "cardnumber ")), "a card details field");
   assert.equal(maskedField(field("text", " ", "one-time-code")), "a password field");
   for (const name of ["name ", "email user-email", "search q", " "]) assert.equal(maskedField(field("text", name)), null, name);
+  // By its words, not by letters that happen to run together: these hold "ssn", "pass" and "otp".
+  for (const name of ["businessName ", "className ", "addressNumber ", "passenger_name ", "footprint ", "compass heading", "bypassCache ", "secretary_name ", "tokenizer ", "pin-to-top spinner", "keyboard-layout "]) {
+    assert.equal(maskedField(field("text", name)), null, name);
+    assert.equal(credentialName(name), false, name);
+  }
+  for (const name of ["SSN ", "userSSN ", "otp ", "otp-code ", "pass ", "newPassword ", "password2 ", "passwordConfirm ", "clientsecret ", "accesstoken ", "X-API-KEY ", "APIKey ", "private_key ", "card-number ", "one_time_code ", "auth-token csrf"]) assert.equal(credentialName(name), true, name);
   assert.equal(maskedField(null), null);
   const got = heardStep(typed({ tag: "input", css: 'input[name="api_key"]' }, field("text", "api_key "), "sk-live-0123456789"), at, T0)!;
   assert.deepEqual([(got.step as any).masked, (got.step as any).text, got.secret?.text], [true, "", "sk-live-0123456789"]);
@@ -98,9 +108,9 @@ test("every value a masked field held is taken out of the report: the one that w
 
   // The buffer forgets a value once it's as old as its window, and keeps the field known.
   assert.deepEqual(forgetSecrets(fields, T0 + 100), { gone: true, oldest: T0 + 201 });
-  assert.deepEqual([secretsOf(fields), maskedCss(fields)], [["right-pass-2"], ["#pw"]]);
+  assert.deepEqual([secretsOf(fields), maskedCss(fields)], [["right-pass-2"], [fieldKey(at, pass)]]);
   assert.deepEqual(forgetSecrets(fields, T0 + 10_000), { gone: true });
-  assert.deepEqual([secretsOf(fields), maskedCss(fields)], [[], ["#pw"]]);
+  assert.deepEqual([secretsOf(fields), maskedCss(fields)], [[], [fieldKey(at, pass)]]);
   assert.equal((heardMasked(heardStep(typed(pass, field("text"), "typed-later"), at, T0)!, fields, T0 + 20_000).step as any).masked, true);
 });
 
@@ -112,4 +122,45 @@ test("bodies are kept for what failed first, then the newest, so a chatty page's
   assert.ok(worth.has(early) && worth.has(dropped), "what failed, however early");
   assert.deepEqual(calls.filter((c) => worth.has(c)).map((c) => c.id), Array.from({ length: 38 }, (_, i) => 62 + i), "then the newest");
   assert.equal(worthBodies(calls.slice(0, 3), 40).size, 3);
+});
+
+test("what a field held on the way to what it holds is taken out only if it's long enough not to be the start of a word", () => {
+  const fields = noMaskedFields();
+  const hear = (payload: string, now: number) => heardMasked(heardStep(payload, at, now)!, fields, now);
+  hear(typed(pass, field("password"), "pass"), T0); // as far as it was typed when something else was clicked
+  hear(clicked("#show"), T0 + 1);
+  hear(typed(pass, field("password"), "password-long-1"), T0 + 2);
+  hear(clicked("#sign-in"), T0 + 3);
+  hear(typed(pass, field("password"), "word"), T0 + 4); // cleared and begun again: what it holds now
+  assert.deepEqual(secretsOf(fields), ["password-long-1", "word"], "not the four letters it passed through; what it holds now, however short");
+  const scrub = scrubber(["password-long-1"]);
+  assert.equal(scrub('{"password":"password-long-1","passenger":"x"}'), '{"password":"[masked]","passenger":"x"}', "a body's own key is left whole");
+});
+
+test("a page's answer before a picture: a known masked field showing, or any field that says itself it's one, and no plain answer is a yes", () => {
+  const f = (type: string, name = " ", auto = "") => ({ tag: "input", type, auto, name, editable: true });
+  assert.equal(showsSecret({ held: false, fields: [] }), false);
+  assert.equal(showsSecret({ held: false, fields: [f("text", "businessName company"), f("email", "email "), f("search", "q ")] }), false);
+  assert.equal(showsSecret({ held: true }), true);
+  // Never typed into while recording (it was filled in before Record), or drawn again at another path.
+  assert.equal(showsSecret({ held: false, fields: [f("text", "name "), f("text", " ", "cc-number")] }), true);
+  assert.equal(showsSecret({ held: false, fields: [f("text", "api_key ")] }), true);
+  assert.equal(showsSecret({ held: false, fields: [f("text", "pw-shown ", "current-password")] }), true, "a password field turned to text still says what it is");
+  for (const no of [undefined, null, false, true, "no", {}, { held: false }, { held: 0, fields: [] }, { held: false, fields: [null] }, { held: false, fields: ["x"] }]) assert.equal(showsSecret(no), true, JSON.stringify(no));
+});
+
+test("past sixty masked fields the oldest that holds nothing makes way, and one that holds something keeps what it held", () => {
+  const fields = noMaskedFields();
+  const type = (i: number, text: string, now: number) => heardMasked(heardStep(typed({ tag: "input", css: `#f${i}` }, field("password"), text), at, now)!, fields, now);
+  for (let i = 0; i < 60; i++) type(i, `value-of-field-${i}`, T0 + i);
+  forgetSecrets(fields, T0 + 2); // (as the buffer forgets: fields 0 and 1 hold nothing now)
+  assert.equal(maskedCss(fields).length, 60);
+  const sixtyFirst = type(60, "value-of-field-60", T0 + 100);
+  assert.equal((sixtyFirst.step as any).masked, true);
+  assert.deepEqual([maskedCss(fields).length, maskedCss(fields).includes(fieldKey(at, { tag: "input", css: "#f60" })), maskedCss(fields).includes(fieldKey(at, { tag: "input", css: "#f0" }))], [60, true, false], "the new field is known, in place of one that held nothing");
+  type(61, "value-of-field-61", T0 + 101);
+  type(62, "value-of-field-62", T0 + 102); // nothing empty is left: field 2 makes way, and what it held is still taken out
+  assert.equal(maskedCss(fields).includes(fieldKey(at, { tag: "input", css: "#f2" })), false);
+  assert.ok(secretsOf(fields).includes("value-of-field-2") && secretsOf(fields).includes("value-of-field-62"));
+  assert.equal(secretsOf(fields).length, 61);
 });

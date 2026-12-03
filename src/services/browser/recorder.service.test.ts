@@ -281,3 +281,35 @@ test("replay: the same failure again is a reproduction; fixed, it isn't; a chang
   const refused = await replayReport(pilot, r, { gate: async () => "The user didn't allow it." });
   assert.deepEqual([refused.stopped?.kind, refused.stopped?.n, refused.steps.filter((s) => s.ok).length], ["refused", 2, 1]);
 });
+
+test("recording: a card number typed before Record was pressed was never heard, and still no picture is kept while its field shows it", { skip: NO_CHROME, timeout: 90_000 }, async (t) => {
+  const tab = await freshTab(t, "/pay");
+  await click(tab, 100, 120); // the card's field
+  await b.inputTab(tab, { kind: "text", text: "4242424242424242" });
+  await rec.startRecording(tab);
+  const did = async (n: number) => { await steps(n); await new Promise((r) => setTimeout(r, rec.SHOT_AFTER_MS + 300)); };
+  await did(1);
+  await click(tab, 370, 60); await did(2); // Show, which has nothing to do with the card
+  // The page draws the field again somewhere else (its css path is another now), still saying what it is.
+  const { send } = await b.tabDriver(tab);
+  await send("Runtime.evaluate", { expression: `(() => { const c = document.getElementById("card"); c.removeAttribute("id"); const d = document.createElement("div"); d.appendChild(c); document.body.appendChild(d); })()` });
+  await click(tab, 370, 60); await did(3);
+  await send("Runtime.evaluate", { expression: `document.querySelector("[autocomplete=cc-number]").value = ""` });
+  await click(tab, 370, 60); await did(4); // emptied: there's nothing to see
+  const made = await rec.stopRecording(tab, { title: "Card first" });
+  const r = loadReport(made!.id)!;
+  assert.deepEqual(r.steps.map((s) => [s.kind, !!s.shot]), [["navigate", false], ["click", false], ["click", false], ["click", true]]);
+  assert.equal(r.endShot, "end.jpg");
+});
+
+test("only a request with something to keep counts toward the bodies kept: one that never got an answer has nothing", () => {
+  const q = (over: object) => ({ tab: "t", id: "1", url: "http://x/api", method: "GET", type: "Fetch", at: 1, done: true, ...over }) as any;
+  assert.equal(rec.hasBody(q({ error: "net::ERR_CONNECTION_REFUSED" })), false, "a GET that failed to connect");
+  assert.equal(rec.hasBody(q({ status: 200 })), false);
+  assert.equal(rec.hasBody(q({ status: 500 })), true, "what a failed one was answered");
+  assert.equal(rec.hasBody(q({ status: 500, done: false })), false);
+  assert.equal(rec.hasBody(q({ method: "POST", status: 200 })), true, "what the page's own call sent");
+  assert.equal(rec.hasBody(q({ method: "POST", type: "Document", error: "net::ERR_FAILED" })), true, "what a failed form post sent");
+  assert.equal(rec.hasBody(q({ method: "POST", type: "Document", status: 200 })), false);
+  assert.equal(rec.hasBody(q({ status: 200, requestBody: "kept already" })), true);
+});
