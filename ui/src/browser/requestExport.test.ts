@@ -1,7 +1,10 @@
 import { execFileSync } from "node:child_process";
+import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { expect, test } from "vitest";
 import type { BrowserRequestDetails } from "../../../src/shared/browser.ts";
-import { curlOf, harName, harOf, holdsSecrets, shellQuote } from "./requestExport.ts";
+import { curlOf, harName, harOf, holdsSecrets, secretName, shellQuote } from "./requestExport.ts";
 
 const req = (o: Partial<BrowserRequestDetails> = {}): BrowserRequestDetails => ({
   tab: "T1", id: "1", url: "https://example.com/api?q=1&r=two", method: "GET", type: "Fetch", at: Date.UTC(2026, 11, 3, 9, 30), done: true,
@@ -76,7 +79,7 @@ test("a body the server cut at 64 KB is left out of the command and said to be; 
 test("nothing the page chose reaches the clipboard as a control character: a word holding one is written $'…', and a shell reads it back as it was", () => {
   const evil = "a\u0015; touch /tmp/pwned #";
   const esc = "\u001b[201~; touch /tmp/pwned";
-  const { command } = curlOf(req({ url: "https://example.com/a\u0085b", method: "P\u0007UT", postData: "x=1\ty=2\nz=3",
+  const { command } = curlOf(req({ url: "https://example.com/a\u0085b", method: "P\u0007UT", postData: "x=1\ty=2\rz=3",
     requestHeaders: { "X-A": evil, "X-B": esc, "X\u0003C": "c", "X-D": "it's \\ here\u009b" } }));
   const words = wordsOf(command);
   for (const w of words) expect(w).not.toMatch(CONTROL);
@@ -85,10 +88,65 @@ test("nothing the page chose reaches the clipboard as a control character: a wor
   expect(shellSays(words.find((w) => w.startsWith("-X "))!.slice(3))).toBe("P\u0007UT");
   // (A body with any other control character is binary, and left out: below.)
   expect(words.find((w) => w.startsWith("--data-raw "))!.startsWith("--data-raw $'")).toBe(true);
-  expect(shellSays(words.find((w) => w.startsWith("--data-raw "))!.slice("--data-raw ".length))).toBe("x=1\ty=2\nz=3");
+  expect(shellSays(words.find((w) => w.startsWith("--data-raw "))!.slice("--data-raw ".length))).toBe("x=1\ty=2\rz=3");
   expect(curlOf(req({ method: "POST", postData: "x=1\u001b[201~" })).body).toBe("binary");
   expect(shellQuote("\u0015")).toBe("$'\\x15'");
   expect(shellQuote("\u0085")).toBe("$'\\xc2\\x85'");
+  expect(shellQuote("it's\u0015")).toBe("$'it\\x27s\\x15'");
+});
+test("a body with tabs and newlines stays in plain single quotes, as it always was, and needs no particular shell", () => {
+  const c = curlOf(req({ method: "POST", postData: "a\tb\nc" }));
+  expect(c.command).toContain("--data-raw 'a\tb\nc'");
+  expect(c.bash).toBe(false);
+});
+
+// The shells there are here: dash where there is one (sh on Debian and Ubuntu, which has no $'…'),
+// and sh, and bash.
+const SHELLS = ["/bin/dash", "/usr/bin/dash", "/bin/sh", "/bin/bash"].filter((s) => existsSync(s));
+test(`a header made to break out of $'…' runs nothing, in ${SHELLS.join(", ")}`, () => {
+  const dir = mkdtempSync(join(tmpdir(), "curl-quote-"));
+  const marker = join(dir, "pwned");
+  const c = curlOf(req({ requestHeaders: { "X-A": `a\u0015'; touch ${marker} #`, "X-B": `b\u0015\\'; touch ${marker} #` } }));
+  expect(c.bash).toBe(true);
+  expect(c.command).not.toMatch(/\$'[^']*\\'/); // (no quote escaped inside $'…' at all)
+  for (const shell of SHELLS) {
+    // (curl itself swapped for printf: the words are what's tried, not the request.)
+    execFileSync(shell, ["-c", c.command.replace(/^curl /, "printf '%s\\n' ")], { cwd: dir, encoding: "utf8" });
+    expect(existsSync(marker), shell).toBe(false);
+  }
+  rmSync(dir, { recursive: true, force: true });
+});
+
+test("names are judged by their words: passengers, className and footprint aren't secrets; access_token, apiKey, X-Api-Key, sessionId, csrf-token and password are", () => {
+  for (const name of ["passengers", "className", "footprint"]) {
+    expect(secretName(name), name).toBe(false);
+    const d = req({ url: `https://example.com/?${name}=2`, method: "POST", postData: `${name}=3`, requestHeaders: { [`X-${name}`]: "4" } });
+    expect(holdsSecrets(d), name).toBe(false);
+    expect(curlOf(d, { secrets: false }).command).toBe(curlOf(d).command);
+  }
+  for (const name of ["access_token", "apiKey", "X-Api-Key", "sessionId", "csrf-token", "password"]) {
+    expect(secretName(name), name).toBe(true);
+    const without = curlOf(req({ url: `https://example.com/?${name}=Q1&page=2`, method: "POST", postData: `${name}=B1&x=1` }), { secrets: false }).command;
+    expect(without, name).toContain(`${name}=[masked]&page=2`);
+    expect(without, name).toContain(`'${name}=[masked]&x=1'`);
+  }
+  expect(secretName("Access-Control-Allow-Credentials")).toBe(false);
+});
+
+test("without secrets a JSON body is never written out again: kept byte for byte with nothing in it, left out with a key or token anywhere in it", () => {
+  const plain = '{"id": 12345678901234567890, "price": 1.0}';
+  const kept = curlOf(req({ method: "POST", postData: plain }), { secrets: false });
+  expect(kept.command).toContain(`--data-raw '${plain}'`);
+  for (const body of ['{"tokens":["t1"],"x":1}', '{"auth":{"value":"v1"}}', '[{"a":{"b":{"password":"p"}}}]']) {
+    const c = curlOf(req({ method: "POST", postData: body }), { secrets: false });
+    expect(c.body, body).toBe("secret");
+    expect(c.command, body).not.toContain("--data-raw");
+    expect(curlOf(req({ method: "POST", postData: body })).secrets, body).toBe(true);
+  }
+  const [e] = harOf([req({ method: "POST", postData: '{"auth":{"value":"v1"}}' })], { secrets: false }).log.entries;
+  expect(e.request.postData).toEqual({ mimeType: "", text: "", comment: "The body has a key or token in it, so it's left out." });
+  // A form keeps its other pairs as they were written.
+  expect(curlOf(req({ method: "POST", postData: "q=a%20b+c&password=x&n=%E2%9C%93" }), { secrets: false }).command).toContain("'q=a%20b+c&password=[masked]&n=%E2%9C%93'");
 });
 
 test("an address with [] or {} gets --globoff, which curl would otherwise read as a range or a set", () => {

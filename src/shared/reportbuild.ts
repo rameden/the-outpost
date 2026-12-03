@@ -206,8 +206,7 @@ export function scrubber(secrets: Iterable<string>): (text: string, url?: boolea
 }
 
 const decodeSafe = (s: string) => { try { return decodeURIComponent(s); } catch { return s; } };
-// Is a parameter's name (of an address or a posted form), or a header's, one a credential goes in?
-export const sensitiveParam = (k: string) => { const name = decodeSafe(k); return SENSITIVE_KEY.test(name) || SENSITIVE_PARAM.test(name); };
+const sensitiveParam = (k: string) => { const name = decodeSafe(k); return SENSITIVE_KEY.test(name) || SENSITIVE_PARAM.test(name); };
 // name=value pairs joined by &, the values of those named like credentials masked.
 const maskPairs = (pairs: string) => pairs.split("&").map((pair) => { const [k, ...v] = pair.split("="); return v.length && sensitiveParam(k) ? `${k}=${MASKED}` : pair; }).join("&");
 
@@ -225,9 +224,7 @@ export function maskUrl(url: string): string {
 }
 
 // A request's or answer's body with the values of fields named like credentials masked: JSON, or a posted form.
-export const maskBody = (body: string): string => maskedBodyOf(body) ?? body;
-// The same, or undefined for a body that is neither, whose credentials can't be looked for.
-export function maskedBodyOf(body: string): string | undefined {
+export function maskBody(body: string): string {
   const t = body.trim();
   if (/^[[{]/.test(t)) {
     try {
@@ -238,7 +235,7 @@ export function maskedBodyOf(body: string): string | undefined {
     } catch { /* not JSON after all */ }
   }
   if (/^[^=&\s]+=[^&\s]*(?:&[^=&\s]+=[^&\s]*)*$/.test(t)) return maskPairs(t);
-  return t ? undefined : body;
+  return body;
 }
 
 // Masking as a report does it, in one place: what was typed into masked fields taken out, then

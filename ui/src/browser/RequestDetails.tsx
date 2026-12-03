@@ -38,7 +38,7 @@ export function RequestDetails({ tab, request, onClose, say }: { tab: string; re
     try { await copyText(curl.command); } catch (e) { say(errorText(e), true); return; }
     const body = BODY_LEFT_OUT[curl.body] ? ` Its body ${BODY_LEFT_OUT[curl.body]}.` : "";
     say(`${!secrets ? `Copied as cURL, without ${TAKEN_OUT}.${curl.body === "sent" ? " Its body may still hold personal data." : ""}`
-      : curl.secrets ? `Copied, with ${signsIn("this request")}.` : "Copied as cURL."}${body}`);
+      : curl.secrets ? `Copied, with ${signsIn("this request")}.` : "Copied as cURL."}${body}${curl.bash ? " It needs bash or zsh to run: a part of it holds a control character, written as $'…'." : ""}`);
   };
 
   return (

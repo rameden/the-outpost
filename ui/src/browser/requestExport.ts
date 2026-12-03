@@ -16,10 +16,11 @@
 // rest, and leaves out a body that's neither JSON nor a form, since what's in it can't be looked for.
 //
 // Every part of a request is the page's to choose, so nothing in a cURL command reaches a terminal
-// as a control character: an argument holding one is written in $'…' form, its bytes as \xNN.
+// as a control character but a tab or a newline: an argument holding another is written in $'…'
+// form, its bytes as \xNN, and the command then needs bash or zsh (Curl.bash).
 
 import type { BrowserRequestDetails } from "../../../src/shared/browser.ts";
-import { MASKED, maskedBodyOf, maskUrl, sensitiveParam } from "../../../src/shared/reportbuild.ts";
+import { credentialName, MASKED } from "../../../src/shared/reportbuild.ts";
 import { isSecretHeader } from "./devtools.ts";
 
 // ---- what signs a request in ----
@@ -31,27 +32,69 @@ const header = (h: Record<string, string> | undefined, name: string) => {
   for (const [k, v] of Object.entries(h ?? {})) if (k.toLowerCase() === name) return v;
   return undefined;
 };
+
+// Is a name (of a header, a parameter or a field of a body) one a key or token goes in? As the bug
+// reports judge a field's name (credentialName: by its words, so "passengers", "className" and
+// "footprint" aren't), and the words that only a request's names hold a credential under: a
+// session's id, a signature, an auth value, tokens and secrets in the plural. A CORS header
+// (Access-Control-Allow-Credentials) only says whether credentials may be sent.
+const REQUEST_WORD = /^(session|sess|sid|sessid|auth|jwt|hmac|sig|signature|tokens|secrets|csrf|xsrf)$/;
+const wordsOf = (name: string) => name.replace(/([a-z0-9])([A-Z])/g, "$1 $2").replace(/([A-Z]+)([A-Z][a-z])/g, "$1 $2").toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
+export const secretName = (name: string): boolean => {
+  let n = name;
+  try { n = decodeURIComponent(name); } catch { /* as it is */ }
+  if (/^access-control-/i.test(n)) return false;
+  return credentialName(n) || wordsOf(n).some((w) => REQUEST_WORD.test(w)) || /^(code|key)$/i.test(n);
+};
+
 // A header that signs in by being there (taken out without secrets), and one whose value looks like a key (masked).
 const signInHeader = (name: string) => isSecretHeader(name);
-// (And a session's own name, which the reports' list has only as session_id and the like.)
-const SESSION = /^(session|sess|sid|session[-_]?token)$/i;
-const secretName = (name: string) => sensitiveParam(name) || SESSION.test(name);
 const keyHeader = (name: string) => !signInHeader(name) && secretName(name);
 // Headers that carry an address, whose parameters may hold a token.
 const ADDRESS_HEADERS = new Set(["location", "referer", "content-location"]);
-const moreMasked = (masked: string, was: string) => masked.split(MASKED).length > was.split(MASKED).length;
-// An address with its key- and token-like parameters masked: as the reports mask them, and a session's too.
-const maskAddress = (url: string) => maskUrl(url).replace(/([?&#])((?:session|sess|sid)=)[^&#]*/gi, `$1$2${MASKED}`);
+
+// name=value pairs joined by &, as written: does one have a secret's name, and the same with those
+// values masked (the rest untouched, not decoded and encoded again).
+const secretPairs = (pairs: string) => pairs.split("&").some((p) => p.includes("=") && secretName(p.slice(0, p.indexOf("="))));
+const maskPairs = (pairs: string) => pairs.split("&").map((p) => { const i = p.indexOf("="); return i > 0 && secretName(p.slice(0, i)) ? `${p.slice(0, i)}=${MASKED}` : p; }).join("&");
+// An address's parameters, in its query and in a fragment that carries them (#access_token=…, where
+// a sign-in hands a token back, or a hash router's #/callback?code=…).
+function paramsOf(url: string): { at: number; pairs: string }[] {
+  const out: { at: number; pairs: string }[] = [];
+  const hash = url.indexOf("#");
+  const before = hash < 0 ? url : url.slice(0, hash);
+  const q = before.indexOf("?");
+  if (q >= 0) out.push({ at: q + 1, pairs: before.slice(q + 1) });
+  if (hash >= 0) {
+    const fragment = url.slice(hash + 1), fq = fragment.indexOf("?");
+    if (fq >= 0) out.push({ at: hash + 1 + fq + 1, pairs: fragment.slice(fq + 1) });
+    else if (fragment.includes("=")) out.push({ at: hash + 1, pairs: fragment });
+  }
+  return out;
+}
+const secretAddress = (url: string) => paramsOf(url).some((p) => secretPairs(p.pairs));
+const maskAddress = (url: string) => paramsOf(url).reverse().reduce((u, p) => u.slice(0, p.at) + maskPairs(p.pairs) + u.slice(p.at + p.pairs.length), url);
+
+// A body's own shape: JSON, a posted form, or neither (whose keys and tokens can't be looked for).
+const FORM = /^[^=&\s]+=[^&\s]*(?:&[^=&\s]+=[^&\s]*)*$/;
+function shapeOf(body: string): { json: unknown } | "form" | "other" {
+  const t = body.trim();
+  if (/^[[{]/.test(t)) { try { return { json: JSON.parse(t) }; } catch { /* not JSON after all */ } }
+  return FORM.test(t) ? "form" : "other";
+}
+// A JSON value with a secret's name as a key anywhere in it, however deep.
+const secretJson = (v: unknown): boolean => Array.isArray(v) ? v.some(secretJson)
+  : !!v && typeof v === "object" && Object.entries(v).some(([k, x]) => secretName(k) || secretJson(x));
+const secretBody = (body: string) => { const s = shapeOf(body); return s === "form" ? secretPairs(body.trim()) : s !== "other" && secretJson(s.json); };
 
 // Does the request carry anything that signs whoever has it in: a cookie, a sign-in header, or a
 // value that looks like a key or token (in a header, the address, or a JSON or form body)?
 export function holdsSecrets(d: BrowserRequestDetails): boolean {
   const headers = [...Object.entries(d.requestHeaders), ...Object.entries(d.responseHeaders ?? {})];
   if (headers.some(([k]) => signInHeader(k) || keyHeader(k))) return true;
-  if (moreMasked(maskAddress(d.url), d.url)) return true;
-  if (headers.some(([k, v]) => ADDRESS_HEADERS.has(k.toLowerCase()) && moreMasked(maskAddress(v), v))) return true;
-  const body = d.postData ? maskedBodyOf(d.postData) : undefined;
-  return !!body && !!d.postData && moreMasked(body, d.postData);
+  if (secretAddress(d.url)) return true;
+  if (headers.some(([k, v]) => ADDRESS_HEADERS.has(k.toLowerCase()) && secretAddress(v))) return true;
+  return !!d.postData && secretBody(d.postData);
 }
 
 // The headers as they're given out: as they went, or without the sign-in ones and with key-like values masked.
@@ -66,15 +109,17 @@ function headersOut(h: Record<string, string> | undefined, keep: boolean): [stri
 
 // Text that isn't: a byte Chrome couldn't decode (U+FFFD) or a control character other than tab,
 // newline and carriage return. Such a body is left out.
-const BINARY = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F�]/;
+const BINARY = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F\uFFFD]/;
 export const looksBinary = (s: string) => BINARY.test(s);
 
-// What became of the body: sent along, left out (binary; cut when it was kept; not checkable for
-// keys and tokens without secrets), not kept by the server, or there was none.
-export type BodyFate = "sent" | "binary" | "cut" | "unchecked" | "not kept" | "none";
+// What became of the body: sent along, left out (binary; cut when it was kept; without secrets, a
+// JSON body with a key or token in it, or one that isn't JSON or a form, which can't be looked
+// through), not kept by the server, or there was none.
+export type BodyFate = "sent" | "binary" | "cut" | "secret" | "unchecked" | "not kept" | "none";
 
-// The body as it's given out, and what became of it. partial: a body that was cut may be given
-// out (marked cut), as a HAR can say so beside it; a command to run can't.
+// The body as it's given out, and what became of it: as it was sent, byte for byte, but for a
+// form's key- and token-like values masked without secrets. partial: a body that was cut may be
+// given out (marked cut), as a HAR can say so beside it; a command to run can't.
 function bodyOf(d: BrowserRequestDetails, keep: boolean, partial = false): { fate: BodyFate; text?: string; cut?: true } {
   const length = Number(header(d.requestHeaders, "content-length") ?? 0) || 0;
   const posted = d.postData;
@@ -85,8 +130,10 @@ function bodyOf(d: BrowserRequestDetails, keep: boolean, partial = false): { fat
   if (cut && !partial) return { fate: "cut" };
   const marked = cut ? { cut: true as const } : {};
   if (keep) return { fate: "sent", text: posted, ...marked };
-  const masked = maskedBodyOf(posted);
-  return masked === undefined ? { fate: "unchecked" } : { fate: "sent", text: masked, ...marked };
+  const shape = shapeOf(posted);
+  if (shape === "form") return { fate: "sent", text: maskPairs(posted), ...marked };
+  if (shape === "other") return { fate: "unchecked" };
+  return secretJson(shape.json) ? { fate: "secret" } : { fate: "sent", text: posted, ...marked };
 }
 
 // How it's said, in the confirmations and the buttons' titles.
@@ -97,27 +144,31 @@ export const TAKEN_OUT = "cookies, sign-in headers and values that look like key
 export const BODY_LEFT_OUT: Partial<Record<BodyFate, string>> = {
   binary: "is binary, so it's left out",
   cut: "was cut at 64 KB when it was kept, so it's left out",
+  secret: "has a key or token in it, so it's left out",
   unchecked: "couldn't be checked for keys and tokens, so it's left out",
   "not kept": "wasn't kept, so it's left out",
 };
 
 // ---- cURL ----
 
-// Control characters: C0, DEL and C1. Never written raw: a terminal acts on them as they're pasted
-// (Ctrl-U kills the line typed so far; ESC [201~ ends a bracketed paste).
-const CONTROL = /[\u0000-\u001F\u007F-\u009F]/;
+// Control characters but tab and newline: C0, DEL and C1. Never written raw: a terminal acts on
+// them as they're pasted (Ctrl-U kills the line typed so far; ESC [201~ ends a bracketed paste).
+const CONTROL = /[\u0000-\u0008\u000B-\u001F\u007F-\u009F]/;
 const hex = (n: number) => `\\x${n.toString(16).padStart(2, "0")}`;
 
 // A word for a shell. In single quotes, where nothing is special but the quote itself, which is
-// closed, escaped and opened again ('\''). One holding a control character is written $'…'
-// instead (bash, zsh and ksh, and POSIX since 2024), with that character as its UTF-8 bytes
-// (\x15; U+0085 is \xc2\x85), and a backslash or a quote escaped.
+// closed, escaped and opened again ('\''); tabs and newlines go as they are. One holding any other
+// control character is written $'…' instead (bash, zsh and ksh), with it as its UTF-8 bytes (\x15;
+// U+0085 is \xc2\x85), and a quote as \x27: there's no quote in it at all, so a shell without $'…'
+// (dash, which is sh on Debian and Ubuntu) can't be made to end it early, and reads only a wrong
+// word, never a command.
+export const needsBash = (s: string) => CONTROL.test(s);
 export function shellQuote(s: string): string {
-  if (!CONTROL.test(s)) return `'${s.replace(/'/g, "'\\''")}'`;
+  if (!needsBash(s)) return `'${s.replace(/'/g, "'\\''")}'`;
   let out = "";
   for (const ch of s) {
     const c = ch.codePointAt(0)!;
-    out += c < 0x20 || c === 0x7f ? hex(c) : c >= 0x80 && c <= 0x9f ? hex(0xc2) + hex(c) : ch === "\\" ? "\\\\" : ch === "'" ? "\\'" : ch;
+    out += c < 0x20 || c === 0x7f || c === 0x27 ? hex(c) : c >= 0x80 && c <= 0x9f ? hex(0xc2) + hex(c) : ch === "\\" ? "\\\\" : ch;
   }
   return `$'${out}'`;
 }
@@ -126,34 +177,36 @@ export function shellQuote(s: string): string {
 // :method…), and the ones curl works out for itself from the address and the body.
 const replayless = (low: string) => low.startsWith(":") || low === "content-length" || low === "host";
 
-// secrets: whether there was anything in it that signs whoever runs it in as the user (kept or not).
-export type Curl = { command: string; secrets: boolean; body: BodyFate };
+// secrets: whether there was anything in it that signs whoever runs it in as the user (kept or
+// not). bash: a word of it is written $'…', which sh (dash) doesn't read.
+export type Curl = { command: string; secrets: boolean; body: BodyFate; bash: boolean };
 
 // keep (secrets, by default): the command carries the request as it went, cookies and all;
 // without, it carries no cookies or sign-in headers and has key-like values masked.
 export function curlOf(d: BrowserRequestDetails, o: { secrets?: boolean } = {}): Curl {
   const keep = o.secrets !== false;
   const args: string[] = [];
-  let compressed = false;
+  let compressed = false, bash = false;
+  const q = (s: string) => { if (needsBash(s)) bash = true; return shellQuote(s); };
   for (const [name, value] of headersOut(d.requestHeaders, keep)) {
     const low = name.toLowerCase();
     if (replayless(low)) continue;
     // (Asked for compressed: curl asks the same and unpacks the answer, rather than printing it packed.)
     if (low === "accept-encoding") { if (value.trim() && !/^identity$/i.test(value.trim())) compressed = true; continue; }
     // (An empty value is written "Name;": "Name:" with nothing after it tells curl to leave the header out.)
-    args.push(`-H ${shellQuote(value === "" ? `${name};` : `${name}: ${value}`)}`);
+    args.push(`-H ${q(value === "" ? `${name};` : `${name}: ${value}`)}`);
   }
   const body = bodyOf(d, keep);
   const method = d.method.toUpperCase();
   // curl sends GET, or POST once it has data: anything else is said.
   const implied = body.fate === "sent" ? "POST" : "GET";
-  const how = method === "HEAD" ? ["--head"] : method !== implied ? [`-X ${shellQuote(method)}`] : [];
-  if (body.text !== undefined) args.push(`--data-raw ${shellQuote(body.text)}`);
+  const how = method === "HEAD" ? ["--head"] : method !== implied ? [`-X ${q(method)}`] : [];
+  if (body.text !== undefined) args.push(`--data-raw ${q(body.text)}`);
   if (compressed) args.push("--compressed");
   const url = keep ? d.url : maskAddress(d.url);
   // ([] and {} are curl's own ranges and sets in an address, unless it's told they aren't.)
   const glob = /[[\]{}]/.test(url) ? ["--globoff"] : [];
-  return { command: [`curl ${shellQuote(url)}`, ...glob, ...how, ...args].join(" \\\n  "), secrets: holdsSecrets(d), body: body.fate };
+  return { command: [`curl ${q(url)}`, ...glob, ...how, ...args].join(" \\\n  "), secrets: holdsSecrets(d), body: body.fate, bash };
 }
 
 // ---- HAR ----
