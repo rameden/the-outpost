@@ -751,3 +751,45 @@ test("a real Chrome: when its process ends, however it ends, its Chrome ends wit
     assert.equal(existsSync(join(dir, "camp", "browser", "profile.owner.json")), false, "and it left the profile nobody's");
   } finally { if (alive(owner.chrome)) process.kill(owner.chrome, "SIGKILL"); }
 });
+
+for (const sig of ["SIGTERM", "SIGINT", "SIGHUP"] as const) {
+  test(`a real Chrome: a process ended by ${sig} takes its Chrome with it, and still ends by the signal`, { skip: NO_CHROME || process.platform === "win32", timeout: 90_000 }, async () => {
+    // Another process that opens a tab and then waits, with nothing of its own listening for the
+    // signal. (For SIGINT it listens once first, as a headless run does for its first Ctrl+C: that
+    // one is its listener's, and Chrome stays.)
+    const dir = mkdtempSync(join(tmpdir(), "mae-browser-signal-"));
+    const code = `
+      import { readFileSync } from "node:fs";
+      ${sig === "SIGINT" ? `process.once("SIGINT", () => process.stdout.write("\\nheard\\n"));` : ""}
+      const b = await import(${JSON.stringify(pathToFileURL(join(REPO, "src", "services", "browser", "browser.service.ts")).href)});
+      await b.openTab("about:blank");
+      process.stdout.write(readFileSync("camp/browser/profile.owner.json", "utf8") + "\\n");
+      setInterval(() => {}, 1000);`;
+    const child = spawn(process.execPath, ["--import", pathToFileURL(join(REPO, "node_modules", "tsx", "dist", "loader.mjs")).href, "--input-type=module", "-e", code], { cwd: dir, stdio: ["ignore", "pipe", "pipe"] });
+    let out = "", err = "";
+    child.stdout.on("data", (d) => { out += d; });
+    child.stderr.on("data", (d) => { err += d; });
+    const ended = new Promise<[number | null, string | null]>((ok) => child.once("exit", (code, signal) => ok([code, signal])));
+    let chromePid = 0;
+    try {
+      await until(`its Chrome to start (${err})`, () => out.includes("}\n") || child.exitCode !== null, 40_000);
+      const owner = JSON.parse(out.split("\n")[0]) as { pid: number; chrome: number };
+      chromePid = owner.chrome;
+      assert.equal(alive(chromePid), true);
+      if (sig === "SIGINT") {
+        child.kill(sig);
+        await until("its own listener to hear the first", () => out.includes("heard"));
+        await sleep(300);
+        assert.equal(alive(chromePid), true, "the first was its listener's: Chrome stays");
+        assert.equal(child.exitCode, null);
+      }
+      child.kill(sig);
+      assert.deepEqual(await ended, [null, sig], "it ends by the signal, as it would have with nothing listening");
+      await until("its Chrome to end", () => !alive(chromePid), 8000);
+      assert.equal(existsSync(join(dir, "camp", "browser", "profile.owner.json")), false, "and it left the profile nobody's");
+    } finally {
+      child.kill("SIGKILL");
+      if (chromePid && alive(chromePid)) process.kill(chromePid, "SIGKILL");
+    }
+  });
+}

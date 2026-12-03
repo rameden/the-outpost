@@ -112,7 +112,8 @@ test("an owner's file is its writer's only while its writer is that same process
     // file, and the other finds that out before it starts a Chrome. (Here the other's file appears
     // just after ours is made, as it would if they had removed ours as the dead one.)
     rmSync(join(profile, "DevToolsActivePort"), { force: true }); // (the last Chrome's)
-    await assert.rejects(launchChrome(path, profile, 40_000, process.pid, { taken: () => writeFileSync(owner, theirs()) }),
+    // (A Chrome it did start is stopped, so this fails rather than waits on it.)
+    await assert.rejects(launchChrome(path, profile, 40_000, process.pid, { taken: () => writeFileSync(owner, theirs()) }).then((c) => { c.proc.kill("SIGKILL"); return c; }),
       (e: unknown) => e instanceof BrowserInUse && e.owner === other.pid);
     await new Promise((ok) => setTimeout(ok, 500));
     assert.equal(existsSync(join(profile, "DevToolsActivePort")), false, "no Chrome was started on their profile");

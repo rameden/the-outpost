@@ -232,11 +232,25 @@ async function ensureChrome(): Promise<Chrome> {
 
 // However this process ends (the server's shutdown, a headless run's process.exit, the terminal's),
 // its Chrome ends with it. Hooked the first time a Chrome is started, so only a process that has one.
+// A signal that ends the process runs no exit hook, so the three that do are heard here as well.
+// Where something else of the process's is listening for one (the server's shutdown, a headless
+// run's first Ctrl+C), that decides what happens and this does nothing. Where nothing is, Chrome is
+// stopped and the signal is sent again with nobody listening, so the process ends as it would have.
 let hooked = false;
 function stopOnExit() {
   if (hooked) return;
   hooked = true;
   process.on("exit", () => stopBrowser());
+  for (const sig of ["SIGTERM", "SIGINT", "SIGHUP"] as const) {
+    const ended = () => {
+      if (process.listenerCount(sig) > 1) return;
+      stopBrowser();
+      process.off(sig, ended);
+      process.kill(process.pid, sig);
+    };
+    // (First in line, so a listener that takes itself off as it's called is still counted.)
+    try { process.prependListener(sig, ended); } catch { /* a signal this system doesn't have */ }
+  }
 }
 
 async function start(path: string): Promise<Chrome> {
