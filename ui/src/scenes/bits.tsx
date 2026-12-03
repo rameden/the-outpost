@@ -17,8 +17,9 @@ export { Pixels };
 // Where to put something: x px from the window's left, y up from its bottom, as a style. It's moved
 // there from the corner (translate, which the browser does without laying the page out again), by
 // two properties of its own, --at-x and --at-y, so a class can glide it along one at a different
-// pace from the other (scenes.css registers them, so they can be eased).
-export const placed = (x: number, y: number): CSSProperties => ({ left: 0, bottom: 0, translate: "var(--at-x) var(--at-y) 0", "--at-x": `${x}px`, "--at-y": `${-y}px` } as CSSProperties);
+// pace from the other (scenes.css registers them, so they can be eased). In whole px, as left and
+// bottom were laid out: moved by a part of a pixel, pixel art goes soft.
+export const placed = (x: number, y: number): CSSProperties => ({ left: 0, bottom: 0, translate: "var(--at-x) var(--at-y) 0", "--at-x": `${Math.round(x)}px`, "--at-y": `${-Math.round(y)}px` } as CSSProperties);
 
 // Who the visitors are in the scene on the page: its pack's look (Ground.tsx says). Winter's elf
 // where there's no scene round it, as in a test of one activity.
