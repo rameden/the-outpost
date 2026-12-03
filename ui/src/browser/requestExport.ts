@@ -16,8 +16,9 @@
 // rest, and leaves out a body that's neither JSON nor a form, since what's in it can't be looked for.
 //
 // Every part of a request is the page's to choose, so nothing in a cURL command reaches a terminal
-// as a control character but a tab or a newline: an argument holding another is written in $'…'
-// form, its bytes as \xNN, and the command then needs bash or zsh (Curl.bash).
+// as a control character but a newline: an argument holding another (a tab too, which an
+// interactive bash takes for completion even inside quotes) is written in $'…' form, its bytes as
+// \xNN, and the command then needs bash or zsh (Curl.bash).
 
 import type { BrowserRequestDetails } from "../../../src/shared/browser.ts";
 import { credentialName, MASKED } from "../../../src/shared/reportbuild.ts";
@@ -36,15 +37,16 @@ const header = (h: Record<string, string> | undefined, name: string) => {
 // Is a name (of a header, a parameter or a field of a body) one a key or token goes in? As the bug
 // reports judge a field's name (credentialName: by its words, so "passengers", "className" and
 // "footprint" aren't), and the words that only a request's names hold a credential under: a
-// session's id, a signature, an auth value, tokens and secrets in the plural. A CORS header
+// session's id, a signature, an auth value, secrets in the plural, and "tokens", "code" or "key" as
+// the whole name (max_tokens and prompt_tokens are counts, as an API names them). A CORS header
 // (Access-Control-Allow-Credentials) only says whether credentials may be sent.
-const REQUEST_WORD = /^(session|sess|sid|sessid|auth|jwt|hmac|sig|signature|tokens|secrets|csrf|xsrf)$/;
+const REQUEST_WORD = /^(session|sess|sid|sessid|auth|jwt|hmac|sig|signature|secrets|csrf|xsrf)$/;
 const wordsOf = (name: string) => name.replace(/([a-z0-9])([A-Z])/g, "$1 $2").replace(/([A-Z]+)([A-Z][a-z])/g, "$1 $2").toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
 export const secretName = (name: string): boolean => {
   let n = name;
   try { n = decodeURIComponent(name); } catch { /* as it is */ }
   if (/^access-control-/i.test(n)) return false;
-  return credentialName(n) || wordsOf(n).some((w) => REQUEST_WORD.test(w)) || /^(code|key)$/i.test(n);
+  return credentialName(n) || wordsOf(n).some((w) => REQUEST_WORD.test(w)) || /^(code|key|tokens)$/i.test(n);
 };
 
 // A header that signs in by being there (taken out without secrets), and one whose value looks like a key (masked).
@@ -76,10 +78,11 @@ const secretAddress = (url: string) => paramsOf(url).some((p) => secretPairs(p.p
 const maskAddress = (url: string) => paramsOf(url).reverse().reduce((u, p) => u.slice(0, p.at) + maskPairs(p.pairs) + u.slice(p.at + p.pairs.length), url);
 
 // A body's own shape: JSON, a posted form, or neither (whose keys and tokens can't be looked for).
+// One that starts as JSON does and doesn't parse is neither, whatever else it looks like.
 const FORM = /^[^=&\s]+=[^&\s]*(?:&[^=&\s]+=[^&\s]*)*$/;
 function shapeOf(body: string): { json: unknown } | "form" | "other" {
   const t = body.trim();
-  if (/^[[{]/.test(t)) { try { return { json: JSON.parse(t) }; } catch { /* not JSON after all */ } }
+  if (/^[[{]/.test(t)) { try { return { json: JSON.parse(t) }; } catch { return "other"; } }
   return FORM.test(t) ? "form" : "other";
 }
 // A JSON value with a secret's name as a key anywhere in it, however deep.
@@ -151,14 +154,16 @@ export const BODY_LEFT_OUT: Partial<Record<BodyFate, string>> = {
 
 // ---- cURL ----
 
-// Control characters but tab and newline: C0, DEL and C1. Never written raw: a terminal acts on
-// them as they're pasted (Ctrl-U kills the line typed so far; ESC [201~ ends a bracketed paste).
-const CONTROL = /[\u0000-\u0008\u000B-\u001F\u007F-\u009F]/;
+// Control characters but newline: C0, DEL and C1. Never written raw: a terminal acts on them as
+// they're pasted (Ctrl-U kills the line typed so far; ESC [201~ ends a bracketed paste; a tab is
+// completion to an interactive bash without bracketed paste, even inside quotes, and two of them
+// ask a question that eats what's pasted next).
+const CONTROL = /[\u0000-\u0009\u000B-\u001F\u007F-\u009F]/;
 const hex = (n: number) => `\\x${n.toString(16).padStart(2, "0")}`;
 
 // A word for a shell. In single quotes, where nothing is special but the quote itself, which is
-// closed, escaped and opened again ('\''); tabs and newlines go as they are. One holding any other
-// control character is written $'…' instead (bash, zsh and ksh), with it as its UTF-8 bytes (\x15;
+// closed, escaped and opened again ('\''); newlines go as they are. One holding any other control
+// character (a tab too) is written $'…' instead (bash, zsh and ksh), with it as its UTF-8 bytes (\x15;
 // U+0085 is \xc2\x85), and a quote as \x27: there's no quote in it at all, so a shell without $'…'
 // (dash, which is sh on Debian and Ubuntu) can't be made to end it early, and reads only a wrong
 // word, never a command.

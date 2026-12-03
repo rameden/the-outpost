@@ -94,10 +94,41 @@ test("nothing the page chose reaches the clipboard as a control character: a wor
   expect(shellQuote("\u0085")).toBe("$'\\xc2\\x85'");
   expect(shellQuote("it's\u0015")).toBe("$'it\\x27s\\x15'");
 });
-test("a body with tabs and newlines stays in plain single quotes, as it always was, and needs no particular shell", () => {
+test("a tab is written $'…' too (an interactive bash takes it for completion, even inside quotes); only a newline stays raw in plain single quotes", () => {
   const c = curlOf(req({ method: "POST", postData: "a\tb\nc" }));
-  expect(c.command).toContain("--data-raw 'a\tb\nc'");
-  expect(c.bash).toBe(false);
+  expect(c.command).toContain("--data-raw $'a\\x09b\\x0ac'");
+  expect(shellSays(c.command.split("--data-raw ")[1])).toBe("a\tb\nc");
+  expect(c.bash).toBe(true);
+  const lines = curlOf(req({ method: "POST", postData: "a b\nc" }));
+  expect(lines.command).toContain("--data-raw 'a b\nc'");
+  expect(lines.bash).toBe(false);
+  // Two tabs ask bash "Display all … possibilities?", and what's pasted next is taken for the answer.
+  const pair = curlOf(req({ url: "https://example.com/\t", requestHeaders: { "X-A": "a'/usr/bin/s\t\tZ", "X-B": "; touch /tmp/pwned-tab #", "X\tC": "c" } }));
+  expect(pair.command).not.toContain("\t");
+  expect(pair.bash).toBe(true);
+  expect(wordsOf(pair.command).filter((w) => w.startsWith("-H ")).map((w) => shellSays(w.slice(3)))).toEqual(["X-A: a'/usr/bin/s\t\tZ", "X-B: ; touch /tmp/pwned-tab #", "X\tC: c"]);
+});
+
+// Any request at all, with or without its secrets: nothing in the command below a space but its own
+// newlines, and no DEL or C1. (Random, from a fixed seed, so it fails the same way every run.)
+test("whatever a request holds, the command holds no control character but a newline", () => {
+  let seed = 0x5eed;
+  const rand = (n: number) => { seed = (seed * 1103515245 + 12345) >>> 0; return seed % n; };
+  const ODD = ["'", "\\", "\"", "$", "`", "!", " ", "#", ";", "&", "=", "{", "[", "é", "🙂", " ", " "];
+  const char = () => { const k = rand(4); return k === 0 ? String.fromCharCode(rand(0x20)) : k === 1 ? String.fromCharCode(0x7f + rand(0x21)) : k === 2 ? ODD[rand(ODD.length)] : String.fromCharCode(0x21 + rand(0x5e)); };
+  const text = (max: number) => Array.from({ length: rand(max) }, char).join("");
+  const BAD = /[\u0000-\u0009\u000B-\u001F\u007F-\u009F]/;
+  for (let i = 0; i < 400; i++) {
+    const headers: Record<string, string> = {};
+    for (let h = rand(4); h > 0; h--) headers[`X-${text(6)}`] = text(20);
+    // (Bodies of tabs, newlines, CRs and text, which are sent; one with other control characters is left out as binary.)
+    const body = Array.from({ length: rand(30) }, () => (rand(3) ? char().replace(BAD, "\t") : "\r")).join("");
+    const d = req({ url: `https://example.com/${text(15)}?q=${text(8)}`, method: rand(2) ? "POST" : text(5) || "GET", postData: body || undefined, requestHeaders: headers });
+    for (const secrets of [true, false]) {
+      const { command } = curlOf(d, { secrets });
+      expect(command.replace(/\n/g, ""), JSON.stringify(d)).not.toMatch(BAD);
+    }
+  }
 });
 
 // The shells there are here: dash where there is one (sh on Debian and Ubuntu, which has no $'…'),
@@ -145,6 +176,13 @@ test("without secrets a JSON body is never written out again: kept byte for byte
   }
   const [e] = harOf([req({ method: "POST", postData: '{"auth":{"value":"v1"}}' })], { secrets: false }).log.entries;
   expect(e.request.postData).toEqual({ mimeType: "", text: "", comment: "The body has a key or token in it, so it's left out." });
+  // A body that starts as JSON does and doesn't parse is left out, not masked as if it were a form.
+  const broken = curlOf(req({ method: "POST", postData: '{"password":"x",a=b' }), { secrets: false });
+  expect(broken.body).toBe("unchecked");
+  expect(broken.command).not.toContain("--data-raw");
+  // How many tokens an API may use is a count, not a token.
+  const api = '{"model":"m","max_tokens":1024,"usage":{"total_tokens":9,"prompt_tokens":3,"token_limit":1}}';
+  expect(curlOf(req({ method: "POST", postData: api }), { secrets: false }).command).toContain(`--data-raw '${api}'`);
   // A form keeps its other pairs as they were written.
   expect(curlOf(req({ method: "POST", postData: "q=a%20b+c&password=x&n=%E2%9C%93" }), { secrets: false }).command).toContain("'q=a%20b+c&password=[masked]&n=%E2%9C%93'");
 });
