@@ -721,7 +721,7 @@ test("a real Chrome: a tab's status is that of the page in it: a 404 is said for
   b.stopBrowser();
 });
 
-test("whose dialog it is: the origin of the frame that opened it, and for a frame with none, what it is", () => {
+test("whose dialog it is: the origin of the frame that opened it, and for a frame with none, what it is", async () => {
   assert.equal(b.dialogFrom("https://example.com:8443/a/b?c#d"), "https://example.com:8443");
   assert.equal(b.dialogFrom("http://b\u00fccher.example/"), "http://xn--bcher-kva.example", "a name in another alphabet is spelled out");
   assert.equal(b.dialogFrom("about:blank"), "about:blank");
@@ -729,7 +729,21 @@ test("whose dialog it is: the origin of the frame that opened it, and for a fram
   assert.equal(b.dialogFrom("data:text/html,<p>https://your.bank says</p>"), "data:");
   assert.equal(b.dialogFrom(""), undefined);
   assert.equal(b.dialogFrom(undefined), undefined);
-  assert.ok(b.dialogFrom(`https://${["a", "b", "c", "d"].map((l) => l.repeat(60)).join(".")}.example/`)!.length <= 200);
+  // A long one is never cut from the end, which is the part that says whose it is: a name as
+  // long as a name can be comes whole, and one longer than that loses its front.
+  const host = `your.bank.example.${["a", "b", "c"].map((l) => l.repeat(63)).join(".")}.xxxxxxx.evil.example`;
+  assert.equal(host.length, 230);
+  assert.equal(b.dialogFrom(`https://${host}:8443/sign-in`), `https://${host}:8443`);
+  const longer = b.dialogFrom(`https://${host}.${"z".repeat(63)}.${"y".repeat(63)}.evil.example:8443/`)!;
+  assert.ok(longer.length <= 300, String(longer.length));
+  assert.match(longer, /^https:\/\/….*\.evil\.example:8443$/);
+  assert.equal(longer.includes("your.bank.example"), false);
+  // (The same shortening, to the length the panel shows.)
+  const { originShown } = await import("../../shared/browser.ts");
+  assert.equal(originShown("https://example.com:8443"), "https://example.com:8443");
+  assert.equal(originShown(`https://${host}`), `https://…${host.slice(-91)}`);
+  assert.equal(originShown(`https://${host}`).length, 100);
+  assert.equal(originShown("x".repeat(40), 10), `…${"x".repeat(9)}`, "with no scheme to keep, the end still");
 });
 
 test("a real Chrome: a dialog on your tab is in its state until it's answered, and leaving the page cancels it", { skip: NO_CHROME, timeout: 90_000 }, async () => {

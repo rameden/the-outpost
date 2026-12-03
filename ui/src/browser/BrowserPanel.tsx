@@ -152,6 +152,8 @@ export const BrowserPanel = memo(function BrowserPanel({ onHide, onAttach, proje
   // A picture of the front tab, attached to the message box.
   const [shooting, setShooting] = useState(false);
   const [said, setSaid] = useState("");
+  // What a page's dialog says, for a screen reader, when its bar didn't take the keyboard (PageDialog.tsx).
+  const [announced, setAnnounced] = useState("");
   const shotMenu = usePopover();
   useEffect(() => { if (!said) return; const t = setTimeout(() => setSaid(""), SAID_MS); return () => clearTimeout(t); }, [said]);
   const shoot = async (full: boolean) => {
@@ -257,6 +259,8 @@ export const BrowserPanel = memo(function BrowserPanel({ onHide, onAttach, proje
     <Drawer icon="globe" label="Browser" onHide={onHide} hideLabel="Hide the browser" hideTitle="Hide the browser. Its tabs stay open."
       tools={!off && <button type="button" className="hist-icon" aria-label="New tab" title="New tab" onClick={() => void newTab()}><Icon name="plus" /></button>}>
       <section className="browser" aria-label="Browser">
+        {/* (Always here, empty until there's something to say: a live region is read when its words change, not when it arrives with them.) */}
+        <div className="sr-only browser-announce" role="status" aria-live="polite">{announced}</div>
         {tabs.length > 0 && (
           <div className="browser-tabs" role="tablist" aria-label="Browser tabs">
             {tabs.map((t) => {
@@ -405,7 +409,7 @@ export const BrowserPanel = memo(function BrowserPanel({ onHide, onAttach, proje
               ? <ReportView key={viewing} id={viewing} onClose={() => setViewing(null)} onDeleted={() => { setViewing(null); setSaid("Deleted the bug report."); }} onError={fail} />
               : front
               ? <>
-                  {front.dialog && <PageDialog key={`${front.id} ${front.dialog.type} ${front.dialog.message}`} tab={front.id} dialog={front.dialog} onError={fail} />}
+                  {front.dialog && <PageDialog key={`${front.id} ${front.dialog.type} ${front.dialog.message}`} tab={front.id} dialog={front.dialog} onError={fail} say={setAnnounced} />}
                   {front.crashed && (
                     <div className="browser-crashed" role="alert">
                       <span>This page crashed. Reload it, or go somewhere else from the address bar.</span>

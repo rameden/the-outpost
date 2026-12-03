@@ -24,6 +24,16 @@ export type BrowserTab = {
 // A dialog a page put up. value: what a prompt's box starts with. from: whose it is, the origin of
 // the frame that opened it (https://example.com), which needn't be the page in the address bar.
 export type BrowserDialog = { type: "alert" | "confirm" | "prompt" | "beforeunload"; message: string; value?: string; from?: string };
+// An origin made short enough to show or to send. What says whose it is is the END of the host
+// (the name that was registered, and the port), and the front is whatever its owner cared to put
+// there: so the scheme and the end are kept, and what's left out of the front is marked "…".
+// Never cut from the end: https://your.bank.<two hundred letters>.evil.example would read as the bank's.
+// (At a hundred characters the end kept is longer than a registered name can be: 63, a dot, its suffix.)
+export function originShown(origin: string, max = 100): string {
+  if (origin.length <= max) return origin;
+  const scheme = /^[a-z][a-z0-9+.-]*:\/\//i.exec(origin)?.[0] ?? "";
+  return `${scheme}…${origin.slice(scheme.length).slice(-Math.max(max - scheme.length - 1, 1))}`;
+}
 
 // How a tab is drawn. size: "fit" keeps the tab the panel's size; "phone" and "tablet" give it that
 // fixed viewport (BROWSER_SIZES), drawn centred in the panel and scaled down to fit. scheme: what

@@ -44,7 +44,7 @@ import { sensitiveField, type FieldInfo } from "../../shared/reportbuild.js";
 import type { ServerResponse } from "node:http";
 import { constants as osConstants } from "node:os";
 import type { BrowserLookback, BrowserRecording } from "../../shared/bugreport.js";
-import { BROWSER_SIZES, type BrowserDialog, type BrowserConsoleLine, type BrowserEvaluate, type BrowserRequest, type BrowserRequestDetails, type BrowserResponseBody, type BrowserCrew, type BrowserDriver, type BrowserEmulation, type BrowserFrame, type BrowserInput, type BrowserScreenshot, type BrowserState, type BrowserTab } from "../../shared/browser.js";
+import { BROWSER_SIZES, originShown, type BrowserDialog, type BrowserConsoleLine, type BrowserEvaluate, type BrowserRequest, type BrowserRequestDetails, type BrowserResponseBody, type BrowserCrew, type BrowserDriver, type BrowserEmulation, type BrowserFrame, type BrowserInput, type BrowserScreenshot, type BrowserState, type BrowserTab } from "../../shared/browser.js";
 import { refuse } from "../../utils/http.js";
 import { signalTaken } from "../../utils/signals.js";
 import { loadBookmarks } from "../../stores/bookmarks.store.js";
@@ -654,11 +654,13 @@ const stillGoing = (e: unknown) => { if (!(e instanceof CdpError && e.late)) thr
 // Whose dialog it is: the origin of the frame that opened it, as Chrome gives its address (a
 // name in other alphabets comes spelled out in ASCII). A frame with no origin of its own
 // (about:blank, data:) is named by what it is.
+const DIALOG_FROM_MAX = 300;
 export function dialogFrom(url: unknown): string | undefined {
   try {
     const u = new URL(String(url ?? ""));
     const from = u.origin !== "null" ? u.origin : u.protocol === "about:" ? `about:${u.pathname}` : u.protocol;
-    return from.slice(0, 200);
+    // (Whole, as long as a name can be; one longer than any real one loses its front, never its end.)
+    return originShown(from, DIALOG_FROM_MAX);
   } catch { return undefined; }
 }
 function dialogOpened(c: Chrome, t: Tab, p: { type?: string; message?: string; defaultPrompt?: string; url?: string }) {

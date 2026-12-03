@@ -4,22 +4,24 @@
 // suggested. What the page says is the page's own words, shown as text and never as markup.
 
 import { useEffect, useRef, useState } from "react";
-import type { BrowserDialog } from "../../../src/shared/browser.ts";
+import { originShown, type BrowserDialog } from "../../../src/shared/browser.ts";
 import { answerDialog } from "../services/browser.service.ts";
 
 const SAYS: Record<BrowserDialog["type"], string> = { alert: "says", confirm: "asks", prompt: "asks", beforeunload: "asks" };
 
 // tab: the tab that asked. onError: an answer the server turned down (the dialog may have gone).
-export function PageDialog({ tab, dialog, onError }: { tab: string; dialog: BrowserDialog; onError: (e: unknown) => void }) {
+// say: words for the panel's standing live region (BrowserPanel.tsx), for a bar that doesn't take the keyboard.
+export function PageDialog({ tab, dialog, onError, say }: { tab: string; dialog: BrowserDialog; onError: (e: unknown) => void; say?: (words: string) => void }) {
   const [text, setText] = useState(dialog.value ?? "");
   const [busy, setBusy] = useState(false);
   const first = useRef<HTMLElement | null>(null);
   const bar = useRef<HTMLDivElement | null>(null);
-  // A page decides when its dialog opens, so the bar never takes the keyboard from somewhere else:
-  // typing a message, your Enter or Space would answer the page (and a prompt would take the
-  // words). It takes it only where it already was in the browser; anywhere else the bar is
-  // shown, said politely, and waits to be gone to.
-  const [took] = useState(() => !!document.activeElement?.closest?.(".browser"));
+  // A page decides when its dialog opens, so the bar never takes the keyboard from typing: in a
+  // message, in the address bar, in a find or a filter, in another dialog's prompt, your Enter or
+  // Space would answer the page (and a prompt would take the words). It takes it from one place
+  // only, the page itself (BrowserView.tsx, where keys were going to the page that asked);
+  // anywhere else the bar is shown, said politely, and waits to be gone to.
+  const [took] = useState(() => !!document.activeElement?.closest?.(".browser-view"));
   // Where the keyboard was before the bar had it, to go back to when the dialog has gone.
   const back = useRef<HTMLElement | null>(null);
   useEffect(() => {
@@ -43,11 +45,21 @@ export function PageDialog({ tab, dialog, onError }: { tab: string; dialog: Brow
   // Whose dialog it is: the address of the frame that opened it, which needn't be the page in the
   // address bar. The page's words come after it and can't stand in for it.
   const who = dialog.from || "A page";
+  // (Shown short when it's long, by its end: originShown. All of it is in the label and the tooltip.)
+  const shown = originShown(who);
+  const label = `${who} ${SAYS[dialog.type]}: ${dialog.message}`;
+  // Not taken: it's said through the panel's live region, which was there, empty, before this.
+  // (One that arrives with its words already in it often isn't read out.)
+  useEffect(() => {
+    if (took || !say) return;
+    say(label.slice(0, 500));
+    return () => say("");
+  }, [took, say, label]);
   return (
-    <div className="browser-dialog" ref={bar} role={took ? "alertdialog" : "group"} aria-live={took ? undefined : "polite"} aria-label={`${who} ${SAYS[dialog.type]}: ${dialog.message}`}
+    <div className="browser-dialog" ref={bar} role={took ? "alertdialog" : "group"} aria-label={label}
       onFocus={(e) => { const from = e.relatedTarget; if (from instanceof HTMLElement && !bar.current?.contains(from)) back.current = from; }}
       onKeyDown={(e) => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); void answer(alert); } }}>
-      <span className="browser-dialog-kind"><span className="browser-dialog-from">{who}</span> {SAYS[dialog.type]}</span>
+      <span className="browser-dialog-kind"><span className="browser-dialog-from" title={shown === who ? undefined : who}>{shown}</span> {SAYS[dialog.type]}</span>
       <p className="browser-dialog-said">{dialog.message || "(nothing)"}</p>
       {dialog.type === "prompt" && (
         <input className="browser-dialog-text" aria-label="Your answer" value={text} maxLength={100_000} ref={(el) => { first.current = el; }}
