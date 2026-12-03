@@ -8,7 +8,8 @@
 // clicks and screen readers skip it. With less motion there are no elves, and the flags hang still.
 
 import { useEffect, useRef, useState } from "react";
-import { Bubble, Visitor, Lob, Pixels } from "../bits.tsx";
+import { Bubble, Visitor, Lob, Pixels, placed } from "../bits.tsx";
+import { useSceneBeat } from "../clock.ts";
 import { ELF } from "../../visitors/elves.ts";
 import { CASTLE_COLUMNS, FLAG_COLUMN, TOWER_FLAGS, WINDOWS, roofRow, workRun } from "../../utils/snowcastle.ts";
 import type { Paint } from "../../visitors/visit.ts";
@@ -85,7 +86,7 @@ export function CastleCrew({ left, bottom, built, rows, building, side, ground, 
     return () => clearTimeout(t);
   }, [cheering]);
   const cheer = cheering && done, working = building && !done;
-  const tick = useBeat(!still && (working || cheer));
+  const tick = useSceneBeat(TICK_MS, !still && (working || cheer)); // a beat every half second while the crew are up
   const first = useRef(Math.floor(rand() * 1000)).current; // where in their lines they start
 
   const top = bottom + built * PX;
@@ -101,7 +102,7 @@ export function CastleCrew({ left, bottom, built, rows, building, side, ground, 
         </div>
       ))}
       {done && WINDOWS.map((w, i) => peeking.includes(i) && (
-        <div key={i} className="castle-head" style={{ left: left + (w.column + Math.floor((w.wide - HEAD[0].length) / 2)) * PX, bottom: bottom + w.row * PX }}>
+        <div key={i} className="castle-head" style={{ ...placed(left + (w.column + Math.floor((w.wide - HEAD[0].length) / 2)) * PX, bottom + w.row * PX) }}>
           <Pixels rows={HEAD} paint={PAINT} />
         </div>
       ))}
@@ -166,9 +167,9 @@ function Crew({ left, bottom, top, built, rows, side, ground, surface, tick, che
 
   return (
     <>
-      <div className="castle-ladder" style={{ left: x.ladder, bottom: foot, height: Math.max(27, reach + 12) }} />
+      <div className="castle-ladder" style={{ ...placed(x.ladder, foot), height: Math.max(27, reach + 12) }} />
       <Pile x={along(120)} y={snow(along(120))} />
-      <div className="castle-plan" style={{ left: along(182), bottom: snow(along(182)) + 12 }} />
+      <div className="castle-plan" style={{ ...placed(along(182), snow(along(182)) + 12) }} />
       {hands.map((h) => (
         <Visitor key={h.who} className="castle-hand" x={h.x} y={h.y} faces={h.faces} frame={h.frame} paint={LOOKS[h.who]} hop={h.hop || sends(h.who) ? tick : undefined} />
       ))}
@@ -187,20 +188,9 @@ function Pile({ x, y }: { x: number; y: number }) {
   const cubes: [number, number][] = [[-14, 0], [-4, 0], [6, 0], [-9, 6], [1, 6], [-4, 12]];
   return (
     <>
-      {cubes.map(([dx, dy], i) => <i key={i} className="castle-cube" style={{ left: x + dx, bottom: y + dy }} />)}
+      {cubes.map(([dx, dy], i) => <i key={i} className="castle-cube" style={{ ...placed(x + dx, y + dy) }} />)}
     </>
   );
-}
-
-// A beat every half second while the crew are up.
-function useBeat(on: boolean): number {
-  const [n, setN] = useState(0);
-  useEffect(() => {
-    if (!on) return;
-    const id = setInterval(() => setN((x) => x + 1), TICK_MS);
-    return () => clearInterval(id);
-  }, [on]);
-  return n;
 }
 
 // Which windows have an elf at them: one or two at a time, coming and going.

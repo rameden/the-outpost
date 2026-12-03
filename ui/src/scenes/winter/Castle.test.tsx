@@ -4,6 +4,7 @@ import { act, cleanup, render } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { CastleCrew } from "./Castle.tsx";
 import { CASTLE_ROWS, TOWER_FLAGS, WINDOWS } from "../../utils/snowcastle.ts";
+import { xOf, yOf } from "../bits.fixtures.ts";
 
 beforeEach(() => vi.useFakeTimers());
 afterEach(() => { cleanup(); vi.useRealTimers(); });
@@ -33,7 +34,7 @@ test("the foreman calls out directions, and the elves on top stand where the row
   const first = bubbles()[0];
   pass(500 * 6);
   expect(bubbles()[0]).not.toBe(first); // another voice, another line
-  const heights = [...elves()].map((e) => parseFloat((e as HTMLElement).style.bottom));
+  const heights = [...elves()].map(yOf);
   expect(Math.max(...heights)).toBe(20 + 20 * 3); // two on top of the row up to
   expect(heights.filter((h) => h === 20 + 20 * 3)).toHaveLength(2);
   expect(Math.min(...heights)).toBe(24); // the foreman, cutter and passer on the snow
@@ -41,7 +42,7 @@ test("the foreman calls out directions, and the elves on top stand where the row
 
 test("on the side away from the middle, whichever it is", () => {
   const { rerender } = render(castle({ side: -1 }));
-  const xs = () => [...elves()].map((e) => parseFloat((e as HTMLElement).style.left));
+  const xs = () => [...elves()].map(xOf);
   expect(Math.min(...xs())).toBeGreaterThanOrEqual(200 - 20); // in front of the castle's left end
   rerender(castle({ side: 1 }));
   expect(Math.max(...xs())).toBeLessThanOrEqual(200 + 71 * 3 + 20);
@@ -50,7 +51,7 @@ test("on the side away from the middle, whichever it is", () => {
 
 test("it stands on the snow where it can be told how high it is", () => {
   render(castle({ surface: () => 22, ground: 60, built: 3 }));
-  const heights = [...elves()].map((e) => parseFloat((e as HTMLElement).style.bottom));
+  const heights = [...elves()].map(yOf);
   expect(heights).toContain(22);
   expect(heights).not.toContain(60);
 });

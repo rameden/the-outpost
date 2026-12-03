@@ -25,7 +25,7 @@
 .ny-stage-life { position: fixed; inset: 0; overflow: hidden; pointer-events: none; z-index: 15; }
 .ny-stage-life .scene-visitor, .ny-stage-life .scene-say, .ny-stage-life .scene-lob { position: absolute; }
 /* They walk and climb smoothly to where they're wanted next. */
-.ny-hand { transition: left .5s linear, bottom .9s linear; }
+.ny-hand { transition: --at-x .5s linear, --at-y .9s linear; }
 .ny-hold { position: absolute; left: 7px; bottom: 14px; }
 .ny-hold svg { display: block; }
 /* A crate, a box of bulbs, as heaped and passed from hand to hand. */
@@ -64,7 +64,7 @@
 
 /* ---------- The fireworks finale (scenes/newyear/finale.tsx) ---------- */
 /* A dwarf that moves from place to place does it in steps; one that's been scared flinches. */
-.ny-guy { transition: left .5s steps(4), bottom .5s steps(4); }
+.ny-guy { transition: --at-x .5s steps(4), --at-y .5s steps(4); }
 .ny-flinch { animation: ny-flinch .3s steps(1) infinite; }
 @keyframes ny-flinch { 50% { transform: translateX(2px); } }
 .ny-torch { left: 8px; bottom: 16px; animation: ny-torch .3s steps(1) infinite; }

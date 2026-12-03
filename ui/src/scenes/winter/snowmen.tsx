@@ -9,7 +9,7 @@ import { cx } from "../../utils/format.ts";
 import { d, SPARK } from "../../visitors/moves.ts";
 import type { Drawing } from "../../visitors/visit.ts";
 import { PX, type Activity, type ViewProps } from "../scene.ts";
-import { Bubble, Visitor, Pixels } from "../bits.tsx";
+import { Bubble, Visitor, Pixels, placed } from "../bits.tsx";
 import { ELF } from "../../visitors/elves.ts";
 import { findSpot, useScript, type Wish } from "../script.ts";
 
@@ -198,7 +198,7 @@ function Snowmen({ stage, doing, rand }: ViewProps) {
     <div className={cx("sm-stage", show.leaving && "leaving")} aria-hidden="true">
       {show.men.map((m, s) => <Snowman key={s} man={m} rig={RIGS[s]} ground={y(m.x)} />)}
       {show.men.map((m, s) => m.roll && (
-        <div key={`roll${s}`} className="sm-at sm-slide sm-roll" style={{ left: m.roll.x, bottom: y(m.roll.x), "--go": `${m.roll.go}ms` } as CSSProperties}>
+        <div key={`roll${s}`} className="sm-at sm-slide sm-roll" style={{ ...placed(m.roll.x, y(m.roll.x)), "--go": `${m.roll.go}ms` } as CSSProperties}>
           <div className="sm-art" style={{ left: -Math.round((m.roll.dia * PX) / 2) }}><Pixels rows={round(m.roll.dia)} paint={SNOW} /></div>
         </div>
       ))}
@@ -215,7 +215,7 @@ function Snowmen({ stage, doing, rand }: ViewProps) {
 
 // A drawing placed with its left edge at x and its bottom at y.
 function Spot({ art, x, y, className, style }: { art: Drawing; x: number; y: number; className?: string; style?: CSSProperties }) {
-  return <div className={cx("sm-art", className)} style={{ left: x, bottom: y, ...style }}><Pixels rows={art.rows} paint={art.paint} /></div>;
+  return <div className={cx("sm-art", className)} style={{ ...placed(x, y), ...style }}><Pixels rows={art.rows} paint={art.paint} /></div>;
 }
 
 // One snowman as far as it's built: its three balls and what it's wearing, its middle at its x and
@@ -233,7 +233,7 @@ function Snowman({ man: m, rig, ground }: { man: Man; rig: Rig; ground: number }
   );
   const wears = (on: "head" | "middle") => m.kit.filter((k) => rig.kit[k].on === on && k !== "arms");
   return (
-    <div className="sm-at sm-man" style={{ left: m.x, bottom: ground, "--go": `${m.go}ms`, "--lean": `${m.heads * 7}deg` } as CSSProperties}>
+    <div className="sm-at sm-man" style={{ ...placed(m.x, ground), "--go": `${m.go}ms`, "--lean": `${m.heads * 7}deg` } as CSSProperties}>
       {/* (Two names for a bound, so the next one in a row starts again without drawing it afresh.) */}
       <div className={cx("sm-body", m.bound > 0 && (m.bound % 2 ? "bound-a" : "bound-b"))}>
         <div className={cx("sm-body", m.alive && !m.heads && "alive")}>
