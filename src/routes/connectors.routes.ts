@@ -1,10 +1,11 @@
-// Connectors: Google Calendar (with the address Google sends you back to), Jira, Linear and Slack.
+// Connectors: Google Calendar (with the address Google sends you back to), Jira, Linear, Figma and Slack.
 
 import { w as word } from "../services/crew/words.service.js";
 import { attachTicket } from "../services/run/attachments.service.js";
 import { CALLBACK_PATH as GCAL_CALLBACK, CalendarError, finishCalendarLink, pickWeekCalendars, redirectFor, startCalendarLink, unlinkCalendar, weekCalendarChoices, weekEvents } from "../services/integrations/gcal.service.js";
 import { connectJira, disconnectJira, findIssues, JIRA_NOTE, JiraError, pulledTickets, readIssue, saveJiraFilter, ticketDetail, ticketImage, saveWriteBack, uploadSaver } from "../services/integrations/jira.service.js";
 import { LINEAR_NOTE, LinearError, checkLinear, connectLinear, disconnectLinear, findLinearIssues, linearDetail, linearTeams, pulledIssues, readLinearIssue, saveLinearFilter, saveLinearWrite } from "../services/integrations/linear.service.js";
+import { FigmaError, checkFigma, connectFigma, disconnectFigma } from "../services/integrations/figma.service.js";
 import { SlackSetupError, saveSlack } from "../services/integrations/slack.service.js";
 import { refuse, send } from "../utils/http.js";
 import { sent, text, whole } from "../utils/body.js";
@@ -15,6 +16,7 @@ import { get, post, type Route } from "./router.js";
 // anything else is the other side's fault (502); Slack's set-up says its own status.
 const jiraFault = (e: unknown) => (e instanceof JiraError && e.fixable ? 400 : 502);
 const linearFault = (e: unknown) => (e instanceof LinearError && e.fixable ? 400 : 502);
+const figmaFault = (e: unknown) => (e instanceof FigmaError && e.fixable ? 400 : 502);
 const calendarFault = (e: unknown) => (e instanceof CalendarError && e.fixable ? 400 : 502);
 const slackFault = (e: unknown) => (e instanceof SlackSetupError ? e.status : 500);
 
@@ -103,4 +105,9 @@ export const connectorsRoutes: Route[] = [
   }, { fails: linearFault }),
   // What the camp may write to Linear: the same as Jira's, nothing unless on.
   post("/api/linear/write", whole, ({ res, body }) => send(res, 200, saveLinearWrite(body))),
+
+  // Figma (figma.service.ts): link a personal access token ({ token }: checked with Figma first),
+  // check it still works ({ check: true }), or unlink it ({ disconnect: true }). The crew reads
+  // designs with its own tools; nothing here reads a file.
+  post("/api/figma", whole, async ({ res, body }) => send(res, 200, body.disconnect ? disconnectFigma() : body.check ? await checkFigma() : await connectFigma(body)), { fails: figmaFault }),
 ];

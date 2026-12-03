@@ -44,6 +44,7 @@ export function CrewDialog({ member, onClose, onSaved }: {
   const [wiki, setWiki] = useState(member ? !!a.wiki : true);
   const [images, setImages] = useState(!!a.images);
   const [browser, setBrowser] = useState(!!a.browser);
+  const [design, setDesign] = useState(!!a.design);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const nameInput = useRef<HTMLInputElement>(null);
@@ -70,7 +71,7 @@ export function CrewDialog({ member, onClose, onSaved }: {
     if (!role.trim()) { setError("Say in one line what they're for."); return; }
     const details = {
       id: handle, name, emoji, color, role, personality, handles, notFor, persona,
-      abilities: { web, ...(write ? { write } : {}), shell, wiki, images, browser },
+      abilities: { web, ...(write ? { write } : {}), shell, wiki, images, browser, design },
       ...themedDetails(),
     };
     void send(member ? { action: "update", id: member.id, member: details } : { action: "add", member: details });
@@ -158,6 +159,7 @@ export function CrewDialog({ member, onClose, onSaved }: {
           <label className="dialog-check"><input type="checkbox" checked={wiki} onChange={(ev) => setWiki(ev.target.checked)} /> Save findings to the {w("camp")} wiki's notes</label>
           <label className="dialog-check"><input type="checkbox" checked={images} onChange={(ev) => setImages(ev.target.checked)} /> Draw pictures with OpenAI's image model, into their own outputs folder (uses your OpenAI key, billed per picture)</label>
           <label className="dialog-check"><input type="checkbox" checked={browser} onChange={(ev) => setBrowser(ev.target.checked)} /> Use the outpost's browser, in a tab of their own you can watch and take over (clicking and typing on sites that aren't local asks you first)</label>
+          <label className="dialog-check"><input type="checkbox" checked={design} onChange={(ev) => setDesign(ev.target.checked)} /> Open designs in Figma (once it's linked in Settings → Connectors), and post a comment on one after you approve its words</label>
           {risky && (
             <div className="dialog-warn" role="note">
               This {w("crew")} member reads the web and can also change things. A page they read could try to talk them into a change you didn't ask for.
