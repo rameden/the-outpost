@@ -66,6 +66,9 @@ export function chromeArgs(profile: string): string[] {
     "--disable-default-apps",
     "--disable-sync",
     "--disable-component-update",
+    // No crash reports: nobody reads them here, and where writing one stalls (seen on Linux), a
+    // crashed page's process never ends, so Chrome never says the page crashed.
+    "--disable-breakpad",
     "--disable-features=Translate,MediaRouter",
     // Headless Chrome paints at 1× whatever a tab is told its scale is, unless it's started at 2×;
     // then each tab's own scale (Emulation.setDeviceMetricsOverride, 1 or 2) is what its frames come at.
