@@ -6,7 +6,8 @@
 // terminal, as the camp's other housekeeping says what it did. And not one that something still
 // refers to: a ticket made from it (or that names it), or a conversation that does (your words,
 // the crew's answer, or a call of the bug_report tool with its id). If what refers to what can't
-// be worked out, nothing is deleted for its age that time round.
+// be worked out, nothing is deleted for its age that time round. Nor is one that was opened in the
+// last day (it may be on the page now), which the store keeps track of.
 import { readFileSync } from "node:fs";
 import { MAX_REPORT_DAYS, type BugReportSummary } from "../../shared/bugreport.js";
 import { date } from "../../shared/dates.js";
@@ -39,10 +40,12 @@ const SAID = 5;
 const called = (r: BugReportSummary) => `${r.from ? `one sent in (${r.id})` : JSON.stringify(flatTrim(r.title, 60) || "Untitled")}, recorded ${date(r.created)}`;
 export function sweptLine(s: Swept, days = MAX_REPORT_DAYS): string {
   const n = s.old.length;
-  if (!n && !s.unfinished) return "";
+  if (!n && !s.unfinished && !s.broken) return "";
   const parts: string[] = [];
   if (n) parts.push(`Deleted ${n} bug report${n === 1 ? "" : "s"} kept here for ${days} days, pictures and all: ${s.old.slice(0, SAID).map(called).join("; ")}${n > SAID ? `; and ${n - SAID} more` : ""}.`);
   if (n && s.held) parts.push(`${s.held} as old ${s.held === 1 ? "was" : "were"} kept, since a ticket or a conversation still refers to ${s.held === 1 ? "it" : "them"}.`);
+  if (n && s.open) parts.push(`${s.open} as old ${s.open === 1 ? "was" : "were"} kept for now, having been opened in the last day.`);
+  if (s.broken) parts.push(`Deleted ${s.broken} folder${s.broken === 1 ? "" : "s"} from the bug reports whose report.json wasn't a report: ${s.broken === 1 ? "it was" : "they were"} in no list, and took up room.`);
   if (s.unfinished) parts.push(`Cleared ${s.unfinished} half-written report folder${s.unfinished === 1 ? "" : "s"} a crash left behind.`);
   return parts.join(" ");
 }

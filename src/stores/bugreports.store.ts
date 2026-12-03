@@ -21,7 +21,7 @@
 // inside them, so a folder copied in from elsewhere starts its days when it arrives, whatever its
 // files' dates and its own summary say. Nothing here sweeps by itself: saving and listing delete
 // nothing. sweepReports is called by the clock (ticks.service.ts, through tidyReports in
-// bugreport.service.ts, which says what went and holds back a report something still refers to).
+// reportkeeping.service.ts, which says what went and holds back a report something still refers to).
 //
 // The crew's file tools can't open the folder (tools.tool.ts): a report holds what a page said and
 // sent, so it reaches them through the bug_report tool, marked as data.
@@ -31,7 +31,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, wri
 import { join } from "node:path";
 import { BUG_REPORT_VERSION, isFailed, MAX_REPORTS, MAX_REPORT_BYTES, MAX_REPORT_DAYS, type BugReport, type BugReportSummary } from "../shared/bugreport.js";
 import { SHOT_NAME } from "../shared/reportpack.js";
-import { readJsonFile, replace, writeJsonAtomic } from "../utils/atomic.js";
+import { replace, writeJsonAtomic } from "../utils/atomic.js";
 import { refuse } from "../utils/http.js";
 
 export const REPORTS_DIR = "camp/bugreports";
@@ -54,92 +54,193 @@ const isReport = (r: any): r is BugReport => !!r && typeof r === "object" && typ
 // ---- the summary kept beside each report ----
 
 // The list's line of a report, with what the limits go by: the version of the report it was made
-// from (one from a newer Outpost isn't listed) and the folder's size.
-type Kept = BugReportSummary & { version: number; bytes: number };
+// from (one from a newer Outpost isn't listed), the folder's size, and which report.json and
+// which pictures it was made from (`of`: the file's size and time, and the time of the pictures'
+// folder), so a summary is made again when the report under it has changed.
+type Kept = BugReportSummary & { version: number; bytes: number; of: { size: number; mtime: number; shots: number } };
 const SUMMARY = "summary.json";
 
 const summary = (r: BugReport): BugReportSummary => ({ id: r.id, title: r.title, created: r.created, url: r.start.url, steps: r.steps.length,
   errors: r.console.filter((l) => l.level === "error").length, failed: r.network.filter(isFailed).length, ...(r.from ? { from: r.from.via } : {}) });
+const whole = (n: unknown): n is number => typeof n === "number" && Number.isFinite(n) && n >= 0;
 const isKept = (k: any, id: string): k is Kept => !!k && typeof k === "object" && k.id === id && typeof k.version === "number" && typeof k.title === "string" && typeof k.created === "string"
-  && typeof k.url === "string" && typeof k.steps === "number" && typeof k.errors === "number" && typeof k.failed === "number" && typeof k.bytes === "number"
+  && typeof k.url === "string" && whole(k.steps) && whole(k.errors) && whole(k.failed) && whole(k.bytes)
+  && !!k.of && typeof k.of === "object" && whole(k.of.size) && whole(k.of.mtime) && whole(k.of.shots)
   && (k.from === undefined || k.from === "file" || k.from === "link");
 const shown = (k: Kept): BugReportSummary => ({ id: k.id, title: k.title, created: k.created, url: k.url, steps: k.steps, errors: k.errors, failed: k.failed, ...(k.from ? { from: k.from } : {}) });
 
+// A JSON file, or nothing: read quietly (these are looked at on every listing, and a file that
+// can't be parsed is dealt with by what calls this, not copied aside each time).
+function quiet(path: string): unknown {
+  try { return JSON.parse(readFileSync(path, "utf8")); } catch { return undefined; }
+}
+// A folder's report. "broken": the file is there and read, and isn't a report (it doesn't parse,
+// or isn't this folder's). Nothing: there's no file, or it can't be read just now, which says
+// nothing about what's in it.
+function reportIn(id: string): BugReport | "broken" | undefined {
+  let text: string;
+  try { text = readFileSync(join(dirOf(id), "report.json"), "utf8"); } catch { return undefined; }
+  try { const r = JSON.parse(text); return isReport(r) && r.id === id ? r : "broken"; } catch { return "broken"; }
+}
+
+// Everything in a report's folder, as the size limit counts it.
 function sizeOf(dir: string): number {
   let n = 0;
   const add = (path: string) => { try { n += statSync(path).size; } catch { /* gone */ } };
   add(join(dir, "report.json"));
+  add(join(dir, SUMMARY));
   try { for (const name of readdirSync(join(dir, "shots"))) add(join(dir, "shots", name)); } catch { /* no pictures */ }
   return n;
 }
+// What a summary is made from, as the files are now.
+function madeFrom(dir: string): Kept["of"] | undefined {
+  try {
+    const st = statSync(join(dir, "report.json"));
+    let shots = 0;
+    try { shots = Math.round(statSync(join(dir, "shots")).mtimeMs); } catch { /* no pictures */ }
+    return { size: st.size, mtime: Math.round(st.mtimeMs), shots };
+  } catch { return undefined; }
+}
+// A summary for a report, with the folder's size: its files, and the summary itself (as near as
+// can be said before it's written: never under).
+function summarize(r: BugReport, dir: string, of: Kept["of"]): Kept {
+  const made: Kept = { ...summary(r), version: r.version, bytes: 0, of };
+  let files = 0;
+  try { files += statSync(join(dir, "report.json")).size; } catch { /* gone */ }
+  try { for (const name of readdirSync(join(dir, "shots"))) { try { files += statSync(join(dir, "shots", name)).size; } catch { /* gone */ } } } catch { /* no pictures */ }
+  made.bytes = files + Buffer.byteLength(JSON.stringify(made, null, 2)) + 32;
+  return made;
+}
 
-// A report's summary: read, or for a report saved before these were kept, made from the report
-// and written beside it. Nothing for a folder that holds no report this Outpost can read.
-function keptOf(id: string): Kept | undefined {
+// A report's summary. The one in the folder is believed only if this outpost has had the report
+// before (known: a folder that has just turned up brings a summary somebody else wrote), it was
+// made from the report.json and the pictures that are there now, and its size is one a folder
+// holding that report.json could have. Otherwise it's made again from the report and written
+// beside it. "broken": the folder's report.json isn't a report. Nothing: no report.json.
+function keptOf(id: string, known: boolean): Kept | "broken" | undefined {
   const dir = dirOf(id);
-  if (!existsSync(join(dir, "report.json"))) return undefined;
-  const k = readJsonFile(join(dir, SUMMARY), null);
-  if (isKept(k, id)) return k;
-  const r = readJsonFile(join(dir, "report.json"), null);
-  if (!isReport(r) || r.id !== id) return undefined;
-  const made: Kept = { ...summary(r), version: r.version, bytes: sizeOf(dir) };
+  const of = madeFrom(dir);
+  if (!of) return undefined;
+  if (known) {
+    const k = quiet(join(dir, SUMMARY));
+    if (isKept(k, id) && k.of.size === of.size && k.of.mtime === of.mtime && k.of.shots === of.shots && k.bytes >= of.size) return k;
+  }
+  const r = reportIn(id);
+  if (r === undefined || r === "broken") return r;
+  const made = summarize(r, dir, of);
   try { writeJsonAtomic(join(dir, SUMMARY), made); } catch { /* next time */ }
   return made;
 }
 const ids = (): string[] => { try { return readdirSync(REPORTS_DIR).filter((n) => ID_RE.test(n)); } catch { return []; } };
-const everyKept = (): Kept[] => { const all = ids().flatMap((id) => keptOf(id) ?? []); firstHere(all.map((k) => k.id)); return all; };
 
-// ---- when each report was first here ----
-
-// id → when this outpost first had it. A report that isn't in it yet is put in as of now, and one
-// whose folder has gone is taken out. A file that can't be read starts everyone's days again:
-// that keeps reports longer, never shorter.
-const LISTED = join(REPORTS_DIR, ".listed.json");
-function firstHere(have: string[], now = Date.now()): Record<string, string> {
-  const read = readJsonFile(LISTED, null);
-  const was: Record<string, unknown> = read && typeof read === "object" && !Array.isArray(read) ? (read as Record<string, unknown>) : {};
-  const out: Record<string, string> = {};
-  let changed = Object.keys(was).length !== have.length;
-  for (const id of have) {
-    const at = was[id];
-    if (typeof at === "string" && Number.isFinite(Date.parse(at))) out[id] = at;
-    else { out[id] = new Date(now).toISOString(); changed = true; }
+// Every folder with a report.json: the reports, and the folders whose report.json isn't one
+// (which aren't listed, but take up room all the same, and are counted for the size limit).
+type Held = { kept: Kept[]; broken: { id: string; bytes: number }[]; notes: Record<string, Note>; fresh: Set<string> };
+function everyHeld(now = Date.now()): Held {
+  const was = readNotes();
+  const kept: Kept[] = [], broken: Held["broken"] = [];
+  for (const id of ids()) {
+    const k = keptOf(id, id in was);
+    if (k === "broken") broken.push({ id, bytes: sizeOf(dirOf(id)) });
+    else if (k) kept.push(k);
   }
-  if (changed) try { writeJsonAtomic(LISTED, out); } catch { /* next time */ }
+  return { kept, broken, ...firstHere(kept.map((k) => k.id), now, was) };
+}
+
+// ---- when each report was first here, and last opened ----
+
+// id → when this outpost first had it, and when it was last opened (read, or one of its pictures
+// asked for). A report that isn't in it yet is put in as of now, and one whose folder has gone is
+// taken out. A file that can't be read starts everyone's days again: that keeps reports longer,
+// never shorter.
+//
+// The clock isn't trusted further than it has to be. A first time that's in the future, or from
+// before reports were kept this way, was written while the clock was wrong, and is set again to
+// now. While the clock itself says a time from before then, nothing is set and nothing is swept.
+type Note = { first: string; read?: string };
+const LISTED = join(REPORTS_DIR, ".listed.json");
+export const FIRST_POSSIBLE = Date.parse("2026-12-01T00:00:00.000Z");
+const CLOCK_SLACK = 5 * 60_000;
+const OPEN_MS = DAY; // a report opened this recently isn't swept: it may be on the page now
+const clockOk = (now: number) => now >= FIRST_POSSIBLE;
+const timeOk = (at: unknown, now: number): at is string => { const t = typeof at === "string" ? Date.parse(at) : NaN; return Number.isFinite(t) && t >= FIRST_POSSIBLE && t <= now + CLOCK_SLACK; };
+
+function readNotes(): Record<string, Note> {
+  const read = quiet(LISTED);
+  const out: Record<string, Note> = {};
+  if (!read || typeof read !== "object" || Array.isArray(read)) return out;
+  for (const [id, v] of Object.entries(read as Record<string, unknown>)) {
+    if (!ID_RE.test(id)) continue;
+    if (typeof v === "string") out[id] = { first: v }; // (as it was first kept: the time alone)
+    else if (v && typeof v === "object" && typeof (v as Note).first === "string") out[id] = { first: (v as Note).first, ...(typeof (v as Note).read === "string" ? { read: (v as Note).read } : {}) };
+  }
   return out;
 }
+// fresh: the reports whose first time was set by this call (new here, or set again).
+function firstHere(have: string[], now = Date.now(), was = readNotes()): { notes: Record<string, Note>; fresh: Set<string> } {
+  const notes: Record<string, Note> = {}, fresh = new Set<string>();
+  let changed = Object.keys(was).length !== have.length;
+  for (const id of have) {
+    const n = was[id];
+    if (n && (timeOk(n.first, now) || (!clockOk(now) && Number.isFinite(Date.parse(n.first))))) { notes[id] = n; continue; }
+    notes[id] = { first: new Date(now).toISOString(), ...(n?.read ? { read: n.read } : {}) };
+    fresh.add(id);
+    changed = true;
+  }
+  if (changed) try { writeJsonAtomic(LISTED, notes); } catch { /* next time */ }
+  return { notes, fresh };
+}
+// A report was opened: kept here at once, and in the file no more than once an hour.
+const opened = new Map<string, number>();
+function noteOpened(id: string, now = Date.now()): void {
+  const last = opened.get(id) ?? 0;
+  opened.set(id, now);
+  if (now - last < 60 * 60_000 && now >= last) return;
+  try {
+    const notes = readNotes();
+    if (!notes[id]) return;
+    notes[id] = { ...notes[id], read: new Date(now).toISOString() };
+    writeJsonAtomic(LISTED, notes);
+  } catch { /* it's still kept here */ }
+}
+const lastOpened = (id: string, n: Note | undefined, now: number): number => Math.max(opened.get(id) ?? 0, timeOk(n?.read, now) ? Date.parse(n!.read!) : 0);
 
 // ---- sweeping ----
 
-// Take away what shouldn't be there: a folder a crash left half-written, and a report this
-// outpost has had for longer than MAX_REPORT_DAYS, unless `keep` says something still refers to
-// it. Answers what went, by its line of the list, and how many were held back, for whoever called
-// to say so: nothing is deleted without a word. A report first found by this very sweep has had no
-// days yet, so it stays. (A report.json that can't be read is left alone: that isn't something to
-// delete unasked.)
-export type Swept = { unfinished: number; old: BugReportSummary[]; held: number };
+// Take away what shouldn't be there: a folder a crash left half-written, a folder whose
+// report.json isn't a report (it's in no list, so nobody would find it to delete), and a report
+// this outpost has had for longer than MAX_REPORT_DAYS. Not a report `keep` says something still
+// refers to, nor one opened in the last day, nor one whose first time was only set by this very
+// sweep, nor any at all while the clock says a time from before reports were kept this way.
+// Answers what went and what was held back, for whoever called to say so: nothing is deleted
+// without a word. (A report.json that can't be read just now, for a reason that isn't what's in
+// it, is left alone.)
+export type Swept = { unfinished: number; broken: number; old: BugReportSummary[]; held: number; open: number };
 export function sweepReports(o: { now?: number; limits?: ReportLimits; keep?: (id: string) => boolean } = {}): Swept {
   const now = o.now ?? Date.now(), limits = o.limits ?? LIMITS;
-  const out: Swept = { unfinished: 0, old: [], held: 0 };
+  const out: Swept = { unfinished: 0, broken: 0, old: [], held: 0, open: 0 };
   let names: string[] = [];
   try { names = readdirSync(REPORTS_DIR); } catch { return out; }
+  const { kept, broken, notes, fresh } = everyHeld(now);
+  const notReports = new Set(broken.map((b) => b.id));
   for (const name of names) {
     const dir = join(REPORTS_DIR, name);
     try {
-      if (!NEW_RE.test(name) && !(ID_RE.test(name) && !existsSync(join(dir, "report.json")))) continue;
+      const half = NEW_RE.test(name) || (ID_RE.test(name) && !existsSync(join(dir, "report.json")));
+      if (!half && !notReports.has(name)) continue;
       if (now - statSync(dir).mtimeMs < UNFINISHED_MS) continue;
       rmSync(dir, { recursive: true, force: true });
-      out.unfinished++;
+      if (half) out.unfinished++; else out.broken++;
     } catch { /* another time */ }
   }
-  const all = ids().flatMap((id) => keptOf(id) ?? []);
-  const first = firstHere(all.map((k) => k.id), now);
-  for (const k of all) {
-    if (!(now - Date.parse(first[k.id]) > limits.days * DAY)) continue;
+  if (!clockOk(now)) return out;
+  for (const k of kept) {
+    if (fresh.has(k.id) || !(now - Date.parse(notes[k.id].first) > limits.days * DAY)) continue;
     if (o.keep?.(k.id)) { out.held++; continue; }
+    if (now - lastOpened(k.id, notes[k.id], now) < OPEN_MS) { out.open++; continue; }
     try { rmSync(dirOf(k.id), { recursive: true, force: true }); out.old.push(shown(k)); } catch { /* another time */ }
   }
-  if (out.old.length) { const gone = new Set(out.old.map((r) => r.id)); firstHere(all.flatMap((k) => (gone.has(k.id) ? [] : k.id)), now); }
+  if (out.old.length) { const gone = new Set(out.old.map((r) => r.id)); firstHere(kept.flatMap((k) => (gone.has(k.id) ? [] : k.id)), now); }
   return out;
 }
 
@@ -147,9 +248,10 @@ export function sweepReports(o: { now?: number; limits?: ReportLimits; keep?: (i
 
 // Is there room for one more? Says why not, as a refusal: the page shows its words.
 export function roomForReport(limits: ReportLimits = LIMITS): void {
-  const all = everyKept();
+  const { kept: all, broken } = everyHeld();
   if (all.length >= limits.count) throw refuse(409, `There are already ${limits.count} bug reports: delete some you no longer need first.`);
-  if (all.reduce((n, k) => n + k.bytes, 0) >= limits.bytes) throw refuse(409, `The bug reports already take up ${Math.round(limits.bytes / 1024 / 1024)} MB: delete some you no longer need first.`);
+  // (A folder whose report.json isn't a report is in no list, and takes up room all the same.)
+  if (all.reduce((n, k) => n + k.bytes, 0) + broken.reduce((n, b) => n + b.bytes, 0) >= limits.bytes) throw refuse(409, `The bug reports already take up ${Math.round(limits.bytes / 1024 / 1024)} MB: delete some you no longer need first.`);
 }
 
 // Save a new report with its pictures (name → JPEG): those a step names, or the report as the
@@ -166,10 +268,10 @@ export function saveReport(report: BugReport, shots: Map<string, Buffer>, limits
     const named = new Set([...report.steps.map((s) => s.shot), report.endShot]);
     for (const [name, data] of shots) if (SHOT_RE.test(name) && named.has(name)) writeFileSync(join(making, "shots", name), data);
     writeJsonAtomic(join(making, "report.json"), report);
-    const kept: Kept = { ...summary(report), version: report.version, bytes: sizeOf(making) };
+    const kept = summarize(report, making, madeFrom(making)!);
     writeJsonAtomic(join(making, SUMMARY), kept);
     replace(making, dir);
-    everyKept(); // which notes when it was first here
+    firstHere([...Object.keys(readNotes()).filter((id) => id !== report.id && existsSync(join(dirOf(id), "report.json"))), report.id]); // when it was first here
     return shown(kept);
   } catch (e) {
     rmSync(making, { recursive: true, force: true });
@@ -180,22 +282,23 @@ export function saveReport(report: BugReport, shots: Map<string, Buffer>, limits
 // One report, or nothing if it's gone. One written by a newer Outpost is refused, not half-read.
 export function loadReport(id: unknown): BugReport | undefined {
   if (typeof id !== "string" || !ID_RE.test(id)) return undefined;
-  const r = readJsonFile(join(dirOf(id), "report.json"), null);
-  if (!isReport(r) || r.id !== id) return undefined;
+  const r = reportIn(id);
+  if (!r || r === "broken") return undefined;
+  noteOpened(id);
   if (r.version > BUG_REPORT_VERSION) throw refuse(409, "That report was made by a newer Outpost than this one: update to read it.");
   return r;
 }
 
 // Every report, newest first, from their summaries. (One from a newer Outpost isn't listed.)
 export function listReports(): BugReportSummary[] {
-  return everyKept().filter((k) => k.version <= BUG_REPORT_VERSION).map(shown).sort((a, b) => b.created.localeCompare(a.created));
+  return everyHeld().kept.filter((k) => k.version <= BUG_REPORT_VERSION).map(shown).sort((a, b) => b.created.localeCompare(a.created));
 }
 
 // One of a report's pictures: its bytes, or nothing.
 export function reportShot(id: unknown, name: unknown): Buffer | undefined {
   if (typeof id !== "string" || !ID_RE.test(id) || typeof name !== "string" || !SHOT_RE.test(name)) return undefined;
   const path = join(dirOf(id), "shots", name);
-  try { return statSync(path).isFile() ? readFileSync(path) : undefined; } catch { return undefined; }
+  try { if (!statSync(path).isFile()) return undefined; const data = readFileSync(path); noteOpened(id); return data; } catch { return undefined; }
 }
 
 export function removeReport(id: unknown): boolean {
