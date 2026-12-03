@@ -167,15 +167,22 @@ function visible(e) {
 // that's showing something, as fieldOf describes it, for whoever asked to judge by (a card number
 // typed before the recording began was never heard, and a field the page drew again is at another
 // path). Too many to list is answered as held.
+//
+// A masked field of this page that isn't on it any more has been lost track of: the page may have
+// taken it away, or drawn it again as another element (a password field turned to text, under a
+// new id and a name that says nothing). Which can't be told, so from then on any field of the
+// page that's showing something counts, whatever it calls itself.
 function showing(keys) {
   const here = location.origin + location.pathname;
+  let lost = false;
   for (const key of keys) {
     const path = String(key).split("\n"), page = path.shift(), css = path.pop();
     if (page !== here || !css) continue;
     const root = rootAt(path);
-    if (!root) continue;
+    if (!root) { lost = true; continue; }
     let found = [];
     try { found = root.querySelectorAll(css); } catch (e) { continue; }
+    if (!found.length) lost = true;
     for (const e of found) {
       if (!visible(e)) continue;
       // (A frame, or an element keys were typed at with no field to be seen: what's in it can't be seen from here.)
@@ -187,6 +194,7 @@ function showing(keys) {
   const fields = [], seen = {};
   for (const root of openRoots()) for (const e of root.querySelectorAll("input,textarea")) {
     if (!e.value || (e.tagName === "INPUT" && /^(password|hidden|checkbox|radio|button|submit|reset|file|image|range|color)$/i.test(e.type)) || !visible(e)) continue;
+    if (lost) return { held: true };
     const f = fieldOf(e), k = f.type + "|" + f.auto + "|" + f.name;
     if (seen[k]) continue;
     seen[k] = true;

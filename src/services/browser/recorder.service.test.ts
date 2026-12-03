@@ -96,6 +96,17 @@ const ACTS = `<!doctype html><title>App</title><body style="margin:0;font:16px s
 <button id="under" style="position:absolute;left:0;top:100px;width:200px;height:40px" onclick="fetch('/api/light', { method: 'POST' })">Under</button>
 <div id="over" style="position:absolute;left:0;top:90px;width:400px;height:80px;background:rgba(0,0,0,.2)" onclick="window.overClicked = true"></div>
 <button id="fine" style="position:absolute;left:0;top:200px;width:200px;height:40px" onclick="fetch('/api/light', { method: 'POST' })"><span style="display:block;height:40px">Fine</span></button>`;
+// A page that shows a password by putting a text field in the password field's place, under another id and a name that says nothing.
+const REDRAW = `<!doctype html><title>App</title><body style="margin:0;font:16px sans-serif">
+<input id="pw" type="password" aria-label="Password" style="position:absolute;left:0;top:0;width:200px;height:30px">
+<button id="show" style="position:absolute;left:0;top:50px;width:100px;height:30px">Show</button>
+<script>
+document.getElementById("show").onclick = () => {
+  const was = document.getElementById("pw"), now = document.createElement("input");
+  now.id = "r7f"; now.name = "r7f"; now.value = was.value; now.style.cssText = was.style.cssText;
+  was.replaceWith(now);
+};
+</script>`;
 const page = (pw: boolean) => `<!doctype html><title>App</title><body style="margin:0;font:16px sans-serif">
 <label for="name" style="position:absolute;left:0;top:0;height:30px">Name <select hidden><option>Zed</option></select></label>
 <input id="name" style="position:absolute;left:0;top:40px;width:300px;height:40px">
@@ -140,7 +151,7 @@ const site = http.createServer((req, res) => {
   if (req.url === "/slow") { server.slow++; return; }
   if (req.url === "/acts") server.acts++;
   res.writeHead(200, { "content-type": "text/html" });
-  res.end(req.url === "/acts" ? ACTS : req.url === "/pay" ? PAY : req.url === "/start" ? START : req.url === "/parts" ? PARTS : req.url === "/framed" ? FRAMED : req.url === "/closed" ? CLOSED : req.url === "/plain" ? PLAIN : page(req.url!.includes("pw")));
+  res.end(req.url === "/acts" ? ACTS : req.url === "/redraw" ? REDRAW : req.url === "/pay" ? PAY : req.url === "/start" ? START : req.url === "/parts" ? PARTS : req.url === "/framed" ? FRAMED : req.url === "/closed" ? CLOSED : req.url === "/plain" ? PLAIN : page(req.url!.includes("pw")));
 });
 await new Promise<void>((ok) => site.listen(0, "127.0.0.1", ok));
 const origin = `http://127.0.0.1:${(site.address() as { port: number }).port}`;
@@ -575,6 +586,26 @@ test("recording: keys typed into a closed root on a plain div are one note and n
   const kept = JSON.stringify(r);
   assert.ok(!/hunter|"key":"[@hunter2k]"/.test(kept), "none of the keys typed there is anywhere in the report");
   assert.deepEqual(r.steps.filter((s) => s.shot).map((s) => s.n), [1, 2, 3, 4, 5, 6], "pictures until keys were typed into the closed root, and none after");
+  assert.equal(r.endShot, undefined);
+});
+
+test("recording: a password field the page draws again as a text field under a new id isn't pictured, and what's typed on into it is masked", { skip: NO_CHROME, timeout: 120_000 }, async (t) => {
+  const tab = await freshTab(t, "/redraw");
+  await rec.startRecording(tab);
+  const did = async (n: number) => { await steps(n); await new Promise((r) => setTimeout(r, rec.SHOT_AFTER_MS + 300)); };
+  await did(1);
+  await click(tab, 100, 15); await did(2);
+  await b.inputTab(tab, { kind: "text", text: "hunter2-first" }); await did(3);
+  await click(tab, 50, 65); await did(4); // Show: the password is on the page in a field nobody has heard of
+  await click(tab, 100, 15); await did(5);
+  await b.inputTab(tab, { kind: "text", text: "X" }); await did(6);
+  const made = await rec.stopRecording(tab, { title: "Drawn again" });
+  const r = loadReport(made!.id)!;
+  assert.deepEqual(r.steps.map((s) => [s.kind, (s as any).masked, (s as any).target?.css]), [
+    ["navigate", undefined, undefined], ["click", undefined, "#pw"], ["type", true, "#pw"], ["click", undefined, "#show"], ["click", undefined, "#r7f"], ["type", true, "#r7f"],
+  ]);
+  assert.ok(!JSON.stringify(r).includes("hunter2"), "what was typed is nowhere in the report");
+  assert.deepEqual(r.steps.filter((s) => s.shot).map((s) => s.n), [1, 2], "no picture once the masked field was lost track of with another field showing something");
   assert.equal(r.endShot, undefined);
 });
 

@@ -74,26 +74,66 @@ const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 // Is a field's name (its name and id, as the page gives them) a credential's? By its words, split
 // where the case changes and at anything that isn't a letter: "passenger_name", "businessName" and
-// "footprint" hold "pass", "ssn" and "otp" and are none of them.
-const CREDENTIAL_WORD = /^(pass(word|wd|code|phrase)?|pwd|secret|token|apikey|authorization|credentials?|cvv|cvc|ssn|otp)$/;
-const CREDENTIAL_END = /(password|passwd|passcode|secret|token|apikey)$/; // written as one word: clientsecret, accesstoken, newpassword
-const CREDENTIAL_PAIR = /^(api|access|private|secret) key$|^card (num|number)$|^one time$/;
+// "footprint" hold "pass", "ssn" and "otp" and are none of them. A name written as one lowercase
+// word (userpwd, secretkey, creditcardnumber) has no such places to split at, so the stems that
+// are nobody's ordinary word are looked for inside a word as well.
+//
+// A word that is one, whole:
+const CREDENTIAL_WORD = /^(pass|pw|pin|mfa|otp|ssn|cvv|cvc|csc|credentials?)$/;
+// A stem that is one wherever it's written in a word. (otp and ssn only at a word's start or end,
+// secret and token only at its end: "footprint", "businessname", "secretary", "tokenizer".)
+const CREDENTIAL_STEM = /password|passwd|passwort|passcode|passphrase|pwd|apikey|secretkey|authorization|totp|creditcard|cardnumber|verificationcode|securitycode|secret$|token$|^otp|otp$|^ssn|ssn$/;
+// (A PIN is one where the name ends with it or goes on to say so: not "pin-to-top", and not a
+// PIN code, which is a postcode in India and on every address form there.)
+const PIN_THEN = /^(number|num|no|input|field|entry|confirm|confirmation|again)$/;
+// Words that are one together, written apart or run together, from where a word starts:
+// api_key, accessKey, card-number, one_time_code, verificationCode, auth_code.
+const CREDENTIAL_RUN = /^((api|access|private|secret|auth)key|card(num|number|cvc|cvv)|onetime|(verification|security|auth|access|sms|mfa|login|confirmation)code)/;
+// And what a name ends in when it's about a credential and doesn't hold one: token_count,
+// secretQuestion, password_reset_email, api_key_name.
+const ABOUT_ONE = /^(count|question|hint|email|length|strength|expiry|expires|expiration|ttl|type|policy|url|link|label|name|id|description|enabled|required)$/;
 export function credentialName(name: string): boolean {
   const words = name.replace(/([a-z])([A-Z])/g, "$1 $2").replace(/([A-Z]+)([A-Z][a-z])/g, "$1 $2").toLowerCase().split(/[^a-z]+/).filter(Boolean);
-  return words.some((w, i) => CREDENTIAL_WORD.test(w) || CREDENTIAL_END.test(w) || w.startsWith("password") || (i > 0 && CREDENTIAL_PAIR.test(`${words[i - 1]} ${w}`)));
+  const is = (w: string, i: number) =>
+    (CREDENTIAL_WORD.test(w) && (w !== "pin" || i === words.length - 1 || PIN_THEN.test(words[i + 1]))) || CREDENTIAL_STEM.test(w) || CREDENTIAL_RUN.test(words.slice(i, i + 3).join(""));
+  const at = words.findIndex(is);
+  if (at < 0) return false;
+  // What it's about, unless the last word is itself one (password_reset_token).
+  const last = words.length - 1;
+  return !(at < last && ABOUT_ONE.test(words[last]) && !is(words[last], last));
 }
 
 // Whatever was typed into a masked field, taken out of a text wherever it shows up (as typed, as a
 // form posts it, as JSON writes it): a password is posted to the server in a request this report keeps.
-export function scrubber(secrets: Iterable<string>): (text: string) => string {
-  const forms = new Set<string>();
+//
+// How much of a text a value takes with it goes by its length. Eight characters or more are taken
+// out wherever they are. Four to seven only where they stand whole, with no letter or digit
+// against them: the password "admin" is in {"pw":"admin"} and isn't in "administrator". Fewer
+// than four (a card's three digits) only as the whole of a posted form's or JSON's value.
+// In an address (`url`), a short value is looked for only after the ? or #: a path isn't where a
+// field's value goes, and /admin/users with its first word masked is a page replay can't find.
+const WORDY = /[\p{L}\p{N}_]/u;
+export function scrubber(secrets: Iterable<string>): (text: string, url?: boolean) => string {
+  const anywhere = new Set<string>(), whole = new Set<string>(), value = new Set<string>();
   for (const s of secrets) {
-    if (s.length < 4) continue; // (shorter, and it would take ordinary words with it)
-    forms.add(s); forms.add(encodeURIComponent(s)); forms.add(encodeURIComponent(s).replace(/%20/g, "+")); forms.add(JSON.stringify(s).slice(1, -1));
+    if (!s) continue;
+    const to = s.length >= 8 ? anywhere : s.length >= 4 ? whole : value;
+    for (const form of [s, encodeURIComponent(s), encodeURIComponent(s).replace(/%20/g, "+"), JSON.stringify(s).slice(1, -1)]) to.add(form);
   }
-  if (!forms.size) return (t) => t;
-  const re = new RegExp([...forms].sort((a, b) => b.length - a.length).map(escapeRe).join("|"), "g");
-  return (t) => (t ? t.replace(re, MASKED) : t);
+  const longest = (forms: Set<string>) => [...forms].sort((a, b) => b.length - a.length);
+  const any = longest(anywhere).map(escapeRe);
+  const standing = longest(whole).map((f) => `${WORDY.test(f[0]) ? "(?<![\\p{L}\\p{N}_])" : ""}${escapeRe(f)}${WORDY.test(f.at(-1)!) ? "(?![\\p{L}\\p{N}_])" : ""}`);
+  const valued = longest(value).map(escapeRe).map((f) => `(?<=":\\s*")${f}(?=")|(?<=":\\s*)${f}(?=\\s*[,}\\]])|(?<==)${f}(?=[&\\s"']|$)`);
+  const long = any.length ? new RegExp(any.join("|"), "gu") : null;
+  const all = any.length + standing.length + valued.length ? new RegExp([...any, ...standing, ...valued].join("|"), "gu") : null;
+  if (!all) return (t) => t;
+  return (t, url) => {
+    if (!t) return t;
+    if (!url) return t.replace(all, MASKED);
+    const cut = t.search(/[?#]/);
+    const path = cut < 0 ? t : t.slice(0, cut);
+    return (long ? path.replace(long, MASKED) : path) + (cut < 0 ? "" : t.slice(cut).replace(all, MASKED));
+  };
 }
 
 const decodeSafe = (s: string) => { try { return decodeURIComponent(s); } catch { return s; } };
@@ -136,7 +176,7 @@ export function maskBody(body: string): string {
 export function masker(secrets: Iterable<string>) {
   const scrub = scrubber(secrets);
   const text = (s: string, max = MAX_TEXT) => redact(scrub(s)).slice(0, max);
-  const url = (u: string) => text(maskUrl(u), 2000);
+  const url = (u: string) => redact(scrub(maskUrl(u), true)).slice(0, 2000);
   const locator = (l: StepLocator): StepLocator => Object.fromEntries(Object.entries(l).map(([k, v]) => [k, Array.isArray(v) ? v.map((x) => text(String(x), 600)) : text(String(v), 600)])) as StepLocator;
   const body = (b: string | undefined) => (b ? clip(text(maskBody(b), MAX_BODY * 2), MAX_BODY) : undefined);
   function step<S extends ReportStep | NewStep>(s: S): S {
@@ -172,16 +212,25 @@ export const pageOf = (url: string): string => { try { const u = new URL(url); r
 // inside there (if any), then its css.
 export const fieldKey = (url: string, l: StepLocator): string => `${pageOf(url)}\n${placeOn(l)}`;
 const pageOfKey = (key: string) => key.slice(0, Math.max(0, key.indexOf("\n")));
-// A value held only for a while (before a click, say, with more typed after) is taken out of the
-// report only if it's long enough not to be the start of an ordinary word: "pass", typed on the
-// way to a password, would take the front off every "password" in a body.
-const MIN_PASSING_SECRET = 8;
+// Is what's typed into a field nobody knows as masked what a masked field of the same page held,
+// with more typed after it or some of its end taken off? Then it's that field drawn again as
+// another element (a page that shows a password by putting a text field in the password field's
+// place, under a new id), and it's masked as the first was.
+function holdsMasked(f: MaskedFields, url: string, text: string): boolean {
+  if (text.length < 4) return false;
+  const page = pageOf(url);
+  for (const key of Object.keys(f.held)) {
+    if (pageOfKey(key) !== page) continue;
+    for (const v of f.held[key]) if (v.text.length >= 4 && (text.includes(v.text) || v.text.startsWith(text))) return true;
+  }
+  return false;
+}
 
 // What was heard, as this recording keeps it: typing into a field already known as masked is
 // masked whatever the field says it is now, and what a masked field holds is remembered.
 export function heardMasked<H extends { step: NewStep; secret?: { css: string; text: string } }>(h: H, f: MaskedFields, now = Date.now()): H {
   let out = h;
-  if (h.step.kind === "type" && !h.step.masked && has(f, fieldKey(h.step.url, h.step.target))) out = { ...h, step: { ...h.step, text: "", masked: true as const }, secret: { css: fieldKey(h.step.url, h.step.target), text: h.step.text } };
+  if (h.step.kind === "type" && !h.step.masked && (has(f, fieldKey(h.step.url, h.step.target)) || holdsMasked(f, h.step.url, h.step.text))) out = { ...h, step: { ...h.step, text: "", masked: true as const }, secret: { css: fieldKey(h.step.url, h.step.target), text: h.step.text } };
   if (!out.secret) { delete f.open; return out; }
   const { css, text } = out.secret;
   if (!has(f, css)) {
@@ -202,12 +251,10 @@ export function heardMasked<H extends { step: NewStep; secret?: { css: string; t
   return out;
 }
 export const maskedCss = (f: MaskedFields): string[] => Object.keys(f.held);
-// What to take out of everything else: what each field holds now, and what it held on the way
-// there if that's long enough to be nobody's ordinary word.
-export const secretsOf = (f: MaskedFields): string[] => [...new Set([
-  ...Object.values(f.held).flatMap((v) => v.filter((x, i) => i === v.length - 1 || x.text.length >= MIN_PASSING_SECRET)),
-  ...(f.past ?? []).filter((x) => x.text.length >= MIN_PASSING_SECRET),
-].map((x) => x.text).filter(Boolean))];
+// What to take out of everything else: every value a field held, the one that was posted and
+// then corrected as much as the one it ended with, and what the fields that made way held. (How
+// much of a text a short one takes with it is the scrubber's to decide.)
+export const secretsOf = (f: MaskedFields): string[] => [...new Set([...Object.values(f.held).flat(), ...(f.past ?? [])].map((x) => x.text).filter(Boolean))];
 // Values last typed before `cut` are forgotten (the fields stay known), except what a field on a
 // page that `stays` holds now: typed six minutes ago, it's still in the field, and the request
 // that posts it is yet to come. Answers whether any were forgotten, and when the oldest of those

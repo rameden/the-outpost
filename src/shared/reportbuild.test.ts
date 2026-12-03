@@ -6,6 +6,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import type { ReportStep } from "./bugreport.ts";
 import { closedNote, recorderNote, typedBlind } from "./reportbuild.ts";
+import { masker } from "./reportbuild.ts";
 import { addStep, buildReport, credentialName, fieldKey, forgetSecrets, frameNote, heardMasked, heardStep, maskBody, maskedCss, maskedField, maskUrl, noMaskedFields, pictured, scrubber, secretsOf, sensitiveField, showsSecret, tidyLocator, worthBodies, type Recorded } from "./reportbuild.ts";
 import { stepLine } from "./bugreport.ts";
 
@@ -60,15 +61,44 @@ test("a field named like a credential is masked, though the crew's own rule for 
   assert.equal(maskedField(field("text", "cardnumber ")), "a card details field");
   assert.equal(maskedField(field("text", " ", "one-time-code")), "a password field");
   for (const name of ["name ", "email user-email", "search q", " "]) assert.equal(maskedField(field("text", name)), null, name);
-  // By its words, not by letters that happen to run together: these hold "ssn", "pass" and "otp".
-  for (const name of ["businessName ", "className ", "addressNumber ", "passenger_name ", "footprint ", "compass heading", "bypassCache ", "secretary_name ", "tokenizer ", "pin-to-top spinner", "keyboard-layout "]) {
-    assert.equal(maskedField(field("text", name)), null, name);
-    assert.equal(credentialName(name), false, name);
-  }
-  for (const name of ["SSN ", "userSSN ", "otp ", "otp-code ", "pass ", "newPassword ", "password2 ", "passwordConfirm ", "clientsecret ", "accesstoken ", "X-API-KEY ", "APIKey ", "private_key ", "card-number ", "one_time_code ", "auth-token csrf"]) assert.equal(credentialName(name), true, name);
   assert.equal(maskedField(null), null);
   const got = heardStep(typed({ tag: "input", css: 'input[name="api_key"]' }, field("text", "api_key "), "sk-live-0123456789"), at, T0)!;
   assert.deepEqual([(got.step as any).masked, (got.step as any).text, got.secret?.text], [true, "", "sk-live-0123456789"]);
+});
+
+test("a field's name, one by one: which hold a credential and which only look as if they might", () => {
+  const table: [string, boolean][] = [
+    // Written as words.
+    ["password", true], ["Password", true], ["pwd", true], ["pw", true], ["user_pw", true], ["passwd", true], ["passcode", true], ["passphrase", true], ["pass", true],
+    ["newPassword", true], ["password2", true], ["passwordConfirm", true], ["password_confirmation", true], ["current_password", true], ["passwordAgain", true],
+    ["api_key", true], ["apiKey", true], ["X-API-KEY", true], ["APIKey", true], ["private_key", true], ["access-token", true], ["client_secret", true], ["auth-token csrf", true], ["credentials", true],
+    ["SSN", true], ["userSSN", true], ["otp", true], ["otp-code", true], ["one_time_code", true], ["oneTimeCode", true], ["card-number", true], ["card_num", true], ["cvv", true], ["cvc", true], ["card_cvc", true],
+    // Run together in one lowercase word, with nowhere to split it.
+    ["totp", true], ["otpcode", true], ["secretkey", true], ["SECRETKEY", true], ["creditcardnumber", true], ["userpwd", true], ["ssnlast4", true], ["authorizationcode", true], ["passwort", true],
+    ["clientsecret", true], ["accesstoken", true], ["refreshtoken", true], ["newpassword", true], ["apikey", true], ["cardnumber", true],
+    // A code that's a second factor, and a PIN.
+    ["pin", true], ["user_pin", true], ["pinNumber", true], ["mfa_code", true], ["mfaCode", true], ["verificationCode", true], ["verification_code", true], ["securityCode", true], ["security_code", true],
+    ["auth_code", true], ["sms_code", true], ["login-code", true],
+    // About a credential, and not one.
+    ["token_count", false], ["secretQuestion", false], ["password_reset_email", false], ["password_hint", false], ["passwordStrength", false], ["api_key_name", false], ["tokenType", false], ["mfaEnabled", false],
+    ["password_reset_token", true],
+    // Letters that happen to run together: these hold "ssn", "pass", "otp", "pin", "secret", "token" and "key".
+    ["businessName", false], ["className", false], ["addressNumber", false], ["passenger_name", false], ["footprint", false], ["compass heading", false], ["bypassCache", false], ["secretary_name", false], ["secretary", false],
+    ["tokenizer", false], ["pin-to-top spinner", false], ["keyboard-layout", false], ["pincode", false], ["pin_code", false], ["shipping", false], ["mapping", false], ["opinion", false], ["lessons", false], ["stopping", false],
+    // And what isn't one at all.
+    ["name", false], ["email user-email", false], ["search q", false], [" ", false], ["username", false], ["postcode", false], ["promo_code", false], ["country_code", false], ["code", false], ["keyword", false],
+    ["description", false], ["author", false], ["authority", false], ["captcha", false], ["session_name", false], ["amount", false],
+  ];
+  const wrong = table.filter(([name, is]) => credentialName(name) !== is || credentialName(`${name} `) !== is || credentialName(` ${name}`) !== is).map(([name, is]) => `${name}: should be ${is}`);
+  assert.deepEqual(wrong, []);
+  // What a field says it is by autocomplete or type decides, whatever its name: these names say nothing.
+  for (const auto of ["current-password", "new-password", "one-time-code", "cc-number", "cc-csc", "cc-exp", "section-pay cc-number", "shipping one-time-code"]) assert.ok(maskedField(field("text", "f1 ", auto)), auto);
+  for (const auto of ["", "off", "name", "email", "username", "street-address", "tel"]) assert.equal(maskedField(field("text", "f1 ", auto)), null, auto);
+  assert.ok(maskedField(field("password", "token_count ")), "a password field is one whatever its name is about");
+  // (A card's security code was the crew's to keep out of already.)
+  assert.equal(sensitiveField(field("text", "securityCode ")), "a card details field");
+  for (const name of ["totp ", "userpwd ", "mfa_code ", "pin "]) assert.equal(maskedField(field("text", name)), "a field named like a credential", name);
+  for (const name of ["token_count ", "secretQuestion ", "password_reset_email "]) assert.equal(maskedField(field("text", name)), null, name);
 });
 
 test("a token in a fragment is masked as one in a query is, and the names a sign-in or a signed link uses are known", () => {
@@ -183,17 +213,62 @@ test("focus going into a frame is a note in the recorder's words, and a frame th
   assert.deepEqual(steps.map((s) => [s.n, (s as any).frame]), [[1, true], [2, true], [3, undefined], [4, undefined]]);
 });
 
-test("what a field held on the way to what it holds is taken out only if it's long enough not to be the start of a word", () => {
+test("every value a masked field held is taken out, and a short one only where it stands whole", () => {
   const fields = noMaskedFields();
   const hear = (payload: string, now: number) => heardMasked(heardStep(payload, at, now)!, fields, now);
   hear(typed(pass, field("password"), "pass"), T0); // as far as it was typed when something else was clicked
   hear(clicked("#show"), T0 + 1);
-  hear(typed(pass, field("password"), "password-long-1"), T0 + 2);
+  hear(typed(pass, field("password"), "hunter3"), T0 + 2); // posted
   hear(clicked("#sign-in"), T0 + 3);
-  hear(typed(pass, field("password"), "word"), T0 + 4); // cleared and begun again: what it holds now
-  assert.deepEqual(secretsOf(fields), ["password-long-1", "word"], "not the four letters it passed through; what it holds now, however short");
-  const scrub = scrubber(["password-long-1"]);
-  assert.equal(scrub('{"password":"password-long-1","passenger":"x"}'), '{"password":"[masked]","passenger":"x"}', "a body's own key is left whole");
+  hear(typed(pass, field("password"), "hunter2"), T0 + 4); // and corrected
+  assert.deepEqual(secretsOf(fields), ["pass", "hunter3", "hunter2"], "every one of them, however short");
+  const scrub = scrubber(secretsOf(fields));
+  assert.equal(scrub('{"pw":"hunter3"}'), '{"pw":"[masked]"}', "the one that was posted and then corrected, seven characters of it");
+  assert.equal(scrub("pw=hunter3&next=%2Fhome"), "pw=[masked]&next=%2Fhome");
+  assert.equal(scrub('{"password":"pass","passenger":"x","note":"a boarding pass, bypassed"}'), '{"password":"[masked]","passenger":"x","note":"a boarding [masked], bypassed"}', "whole, it goes; as the start of a word it isn't it");
+  assert.equal(scrubber(["password-long-1"])('{"password":"password-long-1","x":"mypassword-long-1s"}'), '{"password":"[masked]","x":"my[masked]s"}', "eight characters or more go wherever they are");
+
+  // A short password that's also an ordinary word doesn't take the page's address apart.
+  const m = masker(["admin"]);
+  assert.equal(m.url("https://app.example.com/admin/users?role=administrator"), "https://app.example.com/admin/users?role=administrator");
+  assert.equal(m.url("https://app.example.com/admin/users?role=administrator&pw=admin#admin"), "https://app.example.com/admin/users?role=administrator&pw=[masked]#[masked]", "in an address it's looked for after the ? or #");
+  assert.equal(m.body('{"user":"admin","role":"administrator"}'), '{"user":"[masked]","role":"administrator"}');
+  assert.equal(m.text("admin signed in to /admin as administrator"), "[masked] signed in to /[masked] as administrator");
+  // One whose ends aren't letters is whole wherever it is.
+  assert.equal(scrubber(["!ab$"])("x!ab$y pw=!ab$"), "x[masked]y pw=[masked]");
+  assert.equal(scrubber(["p@ss"])("pw=p%40ss&q=p%40ssword"), "pw=[masked]&q=p%40ssword");
+  // Fewer than four characters (a card's three digits) only as the whole of a value.
+  const card = scrubber(["123"]);
+  assert.equal(card('{"code":"123","n":123,"total":1234,"id":"a123"}'), '{"code":"[masked]","n":[masked],"total":1234,"id":"a123"}');
+  assert.equal(card("code=123&amount=1123&ref=123"), "code=[masked]&amount=1123&ref=[masked]");
+  assert.equal(card("Paid 123 pounds at 12:123"), "Paid 123 pounds at 12:123");
+
+  // A field that made way at the cap holding a short code still has it taken out.
+  const many = noMaskedFields();
+  const type = (i: number, text: string) => heardMasked(heardStep(typed({ tag: "input", css: `#f${i}` }, field("password"), text), at, T0 + i)!, many, T0 + i);
+  for (let i = 0; i < 61; i++) type(i, i === 0 ? "493021" : `value-of-field-${i}`);
+  assert.equal(maskedCss(many).includes(fieldKey(at, { tag: "input", css: "#f0" })), false, "the first field made way");
+  assert.ok(secretsOf(many).includes("493021"));
+  assert.equal(scrubber(secretsOf(many))('{"otp":"493021"}'), '{"otp":"[masked]"}');
+});
+
+test("a field of the page that holds what a masked field held is that field drawn again, and is masked as it was", () => {
+  const fields = noMaskedFields();
+  const hear = (payload: string, now: number) => heardMasked(heardStep(payload, at, now)!, fields, now);
+  hear(typed(pass, field("password"), "hunter2-first"), T0);
+  hear(clicked("#show"), T0 + 1);
+  // The page drew a text field in the password field's place, under another id and a name that says nothing.
+  const again = { tag: "input", css: "#r7f" };
+  const more = hear(typed(again, field("text", "r7f "), "hunter2-first-and-more"), T0 + 2);
+  assert.deepEqual([(more.step as any).masked, (more.step as any).text, more.secret?.css], [true, "", fieldKey(at, again)]);
+  assert.ok(maskedCss(fields).includes(fieldKey(at, again)), "known from here on: pictures wait while it shows");
+  const less = hear(typed({ tag: "input", css: "#r8g" }, field("text", "r8g "), "hunter2-fi"), T0 + 3);
+  assert.equal((less.step as any).masked, true, "with some of its end taken off, too");
+  // Something else typed on the page isn't it, nor is the same text on another page.
+  assert.equal((hear(typed({ tag: "input", css: "#q" }, field("search", "q "), "hunting season"), T0 + 4).step as any).text, "hunting season");
+  assert.equal((hear(typed({ tag: "input", css: "#q" }, field("search", "q "), "hun"), T0 + 5).step as any).text, "hun");
+  const elsewhere = heardMasked(heardStep(typed({ tag: "input", css: "#n" }, field("text", "n "), "hunter2-first!").replace(at, "https://app.example.com/other"), "https://app.example.com/other", T0 + 6)!, fields, T0 + 6);
+  assert.equal((elsewhere.step as any).masked, undefined);
 });
 
 test("a page's answer before a picture: a known masked field showing, or any field that says itself it's one, and no plain answer is a yes", () => {
