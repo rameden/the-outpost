@@ -12,6 +12,7 @@ import { say } from "../services/bus.service.ts";
 import { AUTO_CHOICES } from "../components/ModelPicker.tsx";
 import { forgetModelLists, useModelList } from "../hooks/useModelList.ts";
 import { ModelSelect } from "../components/ModelSelect.tsx";
+import { Runners } from "./Runners.tsx";
 import { ask } from "../components/Confirm.tsx";
 import { autoName, money } from "../utils/format.ts";
 import type { CampState, ModelList, ProviderState } from "../types/camp.ts";
@@ -199,8 +200,10 @@ export function ModelsPage({ S, refresh }: { S: CampState; refresh: () => void }
       <Provider p={{ id: "anthropic", name: "Anthropic", connected: S.anthropic?.connected ?? false, from: S.anthropic?.from ?? undefined, environment: S.anthropic?.environment, keysAt: "https://console.anthropic.com/settings/keys", privacy: "Claude API usage is billed separately from your Claude subscription and has its own limits.", models: 0, free: 0, approved: true }} refresh={refresh} away={S.here === false} />
       {providers.map((p) => <Provider key={p.id} p={p} refresh={refresh} />)}
 
+      <Runners stamp={connected} away={S.here === false} refresh={refresh} />
+
       <AutoInfo models={list?.models.length} subscription={S.runtime === "claude-code"} />
-      {list && <AutoModels models={list.models} excluded={S.settings.autoExclude ?? []} refresh={refresh} onError={setError} />}
+      {list && <AutoModels models={list.models.filter((m) => !m.runner)} excluded={S.settings.autoExclude ?? []} refresh={refresh} onError={setError} />}
 
       <h4 className="set-sub">Small jobs</h4>
       <p className="set-note">Naming a conversation, tidying a memory, and suggesting what to keep after a run are done by one small model. They're short and simple, so a free model usually does.</p>

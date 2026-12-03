@@ -18,6 +18,8 @@ import { requestText, type RequestContent } from "./attachments.service.js";
 import { agentSettings, campRuntime, compactAt, DEFAULT_TURNS, TURN_EXTENSIONS, type Effort, type Runtime } from "../outposts/settings.service.js";
 import { runClaudeCode, SIDE_BY_SIDE, type ClaudeCodeFailure } from "../../providers/claude-code.provider.js";
 import { ProviderError, maySend, otherModel, providerChat } from "../../providers/providers.provider.js";
+import { forgetRunnerProbes, runAcp, runnerModel, type AcpFailure, type RunnerId } from "../../providers/acp.provider.js";
+import { runnerUse } from "../../providers/runners.provider.js";
 import { anthropicClient } from "../../providers/anthropic.provider.js";
 import { DEFAULT_MODEL, claudeModels, knownModel, listModels, modelsBlock, resolveModel } from "../../providers/models.provider.js";
 import { currentExpeditionId, currentLedger, currentQuestId, currentReplyTo, currentRunKey, currentSignal, currentSteering, currentThread, conversationModel, isUnattended } from "./context.service.js";
@@ -183,7 +185,7 @@ export type AgentResult = {
   model: string;
   effort?: Effort;
   session?: string;    // where this run's full transcript was saved
-  runtime?: Runtime;   // what ran it: your subscription (claude-code) or the API
+  runtime?: Runtime | RunnerId;   // what ran it: your subscription (claude-code), the API, or a runner on its own sign-in (its id: no dollar cost)
   costUsd?: number;    // Claude Code's own figure at API prices (an estimate on a subscription)
   // Auto: what you picked ("auto:balanced"…), each route it ran on and why, and what each one cost.
   route?: { choice: string; steps: RouteStep[]; use: RouteUse[] };
@@ -427,6 +429,7 @@ export async function runAgent(
 
   // A failure part-way (a network error, the plan's limit) still leaves a transcript and a cost.
   let failedCost: number | undefined;
+  let onRunner: AgentResult["runtime"] | null = null; // a runner took this run: on its own sign-in (its id), or on a key ("api")
   // A model from another provider ("groq:…"): the same loop as the API's, talking to them instead.
   let other = otherModel(model);
 
@@ -646,6 +649,57 @@ export async function runAgent(
       if (!maySend(other.provider, getProject(currentProjectId())?.settings?.web)) {
         throw new Error(`${spec.name} is set to run on ${other.name} (${other.model}), but this project is marked confidential, so nothing from it is sent to another provider. ` +
           `If ${other.name} is approved for this work, say so under Settings → Models. Otherwise put ${spec.name} back on a Claude model for this project (the project's settings → Models).`);
+      }
+    }
+    // ---------- On a runner: another company's CLI, over the Agent Client Protocol ----------
+    // It takes the whole task from here, as Claude Code does below: its CLI holds the conversation,
+    // and the camp's tools (journaled, with their approvals) are the only ones it has. A task picked
+    // up again is told its transcript in words; nothing of the CLI's own session is resumed, so what
+    // decides whether a step is done again is the journal, as on every other path.
+    while (runnerModel(model)) {
+      const use = runnerUse(model);
+      if (!maySend(use.runner, getProject(currentProjectId())?.settings?.web)) {
+        throw new Error(`${spec.name} is set to run on ${use.name} (${model}), but this project is marked confidential, so nothing from it is sent to another provider. Put ${spec.name} back on a Claude model for this project (the project's settings → Models).`);
+      }
+      if (signal?.aborted) return finish("stopped", stoppedWithHandoff());
+      if (overBudget()) return finish("over_budget", budgetNote());
+      onRunner = use.metered ? "api" : use.runner;
+      let spentLive = 0;
+      const before = restored ? `[Outpost note: this task broke off part-way and was picked up again. Its transcript as it stood is below: carry on from where it stopped, and don't redo steps that already finished.]\n\n${transcriptText(restored.messages)}\n\n[End of the restored transcript. What was said on picking it up again follows.]\n\n`
+        : prior ? `[Outpost note: you finished this work and reported on it, and you're being sent back to it. Your own transcript of it is below, so you don't start over.]\n\n${transcriptText(prior)}\n\n[End of your transcript. Why you're back follows.]\n\n` : "";
+      const runnerTask: RequestContent = !before ? task : typeof task === "string" ? before + task : [{ type: "text", text: before }, ...task];
+      saveRun();
+      try {
+        const r = await runAcp({
+          runner: use.runner, connect: use.connect, key: use.key, model: use.model, pricedAs: use.pricedAs,
+          system: systemFor(model), task: runnerTask, tools, signal, messages, steering, spillAs: spec.id, onMessage: saveRun, maxTurns,
+          onSpend: (usd) => { spentLive += usd; if (ledger) ledger.spent += usd; },
+          overBudget,
+          onDelta: (delta) => emit({ type: "text_delta", ...me, delta }),
+          onText: (text) => emit({ type: "text", ...me, text }),
+          onTool: (tool, input) => { emit({ type: "tool", ...me, tool, input: preview(input, tool) }); ccSteps.push(`${tool} ${preview(input, tool)}`); },
+          onNotice: (text) => emit({ type: "notice", ...me, text }),
+        });
+        if (ledger) ledger.spent += r.costUsd - spentLive; // settle up with what its own token counts come to
+        Object.assign(usage, r.usage);
+        turn = r.turns;
+        lastText = r.text;
+        const result = finish(r.status, r.status === "out_of_turns" ? turnsNote(spec.name, maxTurns, 1) + handoff() : r.status === "stopped" ? (/\[Stopped/.test(r.text) ? "" : stoppedNote) + handoff() : "");
+        return { ...result, runtime: onRunner, costUsd: r.costUsd };
+      } catch (err: any) {
+        const partial = (err as AcpFailure).partial;
+        // Auto picked it and it couldn't even be given the task (its CLI went missing or signed out
+        // since it was last checked): that isn't the task's failure. It's set aside, and Auto chooses again.
+        if (router && !partial?.turns && !signal?.aborted) {
+          forgetRunnerProbes();
+          coolDown(`provider:${use.runner}`, 10 * 60_000, "its CLI couldn't be started");
+          const stopped = await reroute("provider_unavailable", `${use.name} couldn't be used (${String(err?.message ?? err).slice(0, 160)})`);
+          if (stopped) return stopped;
+          onRunner = null;
+          continue;
+        }
+        if (partial) { Object.assign(usage, partial.usage); turn = partial.turns; lastText = partial.text; failedCost = partial.costUsd; }
+        throw err;
       }
     }
     // ---------- On your Claude subscription, through Claude Code ----------
@@ -934,7 +988,8 @@ export async function runAgent(
     const e: AgentFailure = err instanceof Error ? err : new Error(String(err));
     logError(`run:${spec.id}`, e, { run: runId, model }); // the feed shows it once; camp/errors.jsonl keeps it
     const partial = finish("error", `\n\n[Failed: ${e.message}]`);
-    e.partial = campRuntime() === "claude-code" && !other ? { ...partial, runtime: "claude-code", costUsd: failedCost ?? 0 } : partial;
+    e.partial = onRunner ? { ...partial, runtime: onRunner, costUsd: failedCost ?? 0 }
+      : campRuntime() === "claude-code" && !other ? { ...partial, runtime: "claude-code", costUsd: failedCost ?? 0 } : partial;
     settle(e.partial);
     throw e;
   }

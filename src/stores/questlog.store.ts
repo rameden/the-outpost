@@ -2,6 +2,7 @@
 // Who went, what they were asked, how it ended, which model, how long, and what it cost in tokens.
 // Mission control reads it for run history, usage, and XP.
 
+import { subscriptionOf, type RunnerId } from "../shared/runners.js";
 import { existsSync, statSync } from "node:fs";
 import type { AgentResult, RunSkills } from "../services/run/agent.service.js";
 import { emit } from "../services/run/events.service.js";
@@ -32,7 +33,7 @@ export type QuestEntry = {
   seconds: number;
   usage: AgentResult["usage"];
   session?: string;                      // that run's full transcript (camp/agents/<id>/sessions/…)
-  runtime?: "api" | "claude-code";       // API key, or your Claude subscription through Claude Code
+  runtime?: "api" | "claude-code" | RunnerId; // API key, your Claude subscription through Claude Code, or a runner on its own sign-in (no dollar cost)
   costUsd?: number;                      // Claude Code's own figure at API prices (subscription runs)
   // Auto: what you picked, and each model it ran on with the reason (model is the last of them).
   route?: { choice: string; steps: { model: string; effort?: string; trigger: string; reason: string }[] };
@@ -125,7 +126,7 @@ export function formatQuests(entries = recentQuests()): string {
       const tokens = `${((u.input + u.cacheRead + u.cacheWrite) / 1000).toFixed(1)}k in (${cached}% cached), ${(u.output / 1000).toFixed(1)}k out`;
       const name = currentName(e.character); // the log keeps the name of the day: show who that is now
       const who = e.job ? `${name} [job: ${e.job}]` : name;
-      const cost = `${usd(questCost(e))}${e.runtime === "claude-code" ? " est. (subscription)" : ""} on ${e.model.replace(/^claude-/, "")}`;
+      const cost = `${subscriptionOf(e.runtime) ? `subscription (${subscriptionOf(e.runtime)}), no dollar cost,` : `${usd(questCost(e))}${e.runtime === "claude-code" ? " est. (subscription)" : ""}`} on ${e.model.replace(/^claude-/, "")}`;
       return `${when}  ${who.padEnd(14)} ${e.status.padEnd(12)} ${e.seconds}s, ${e.turns} turns, ${tokens}, ${cost}\n` +
         `      asked: ${e.task}\n      result: ${e.result}`;
     })

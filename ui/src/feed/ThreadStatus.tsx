@@ -50,6 +50,7 @@ export function ThreadStatus({ thread, version }: { thread: string; version: str
           <div><b>{kTok(total.usage.output)}</b><span>Out</span></div>
         </div>
         {total.estimated && <p className="meta">On your Claude subscription these are estimates at API prices, not charges.</p>}
+        {Object.entries(total.subscription ?? {}).map(([name, n]) => <p className="meta" key={name}>{n} {plural(n, "run")} here {n === 1 ? "was" : "were"} on your {name} subscription: no dollar cost, so not in the figure above.</p>)}
       </section>
 
       {context && (

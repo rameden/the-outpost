@@ -1,0 +1,164 @@
+// A runner as crew, end to end, against the stand-in CLI (tests/fixtures/fake-acp.mjs): a crew
+// member set to one of its models runs through it with the camp's own tools and boundaries, what
+// it changed is journaled, its use is recorded as subscription use (or metered on a key), its
+// models reach the pickers, and Auto only picks it when you said so and skips it with a reason
+// when its CLI is missing or signed out.
+import { test, after, beforeEach } from "node:test";
+import assert from "node:assert/strict";
+import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { enterSandbox, REPO } from "../helpers/sandbox.ts";
+
+const dir = enterSandbox("runners");
+process.env.FAKE_ACP_LOG = join(dir, "fake-acp.log");
+writeFileSync(".env", "SECRET=nope\n");
+const { useRunnerForTests, setRunnerTimingForTests, forgetRunnerProbes } = await import("../../src/providers/acp.provider.ts");
+const { runnerState, runnerUse, runnersForAuto } = await import("../../src/providers/runners.provider.ts");
+const { listModels } = await import("../../src/providers/models.provider.ts");
+const { readMemory } = await import("../../src/services/memory/memory.service.ts");
+const { setRunnerSettings, runnerSettings, setAgentSettings, setBudgetUsd } = await import("../../src/services/outposts/settings.service.ts");
+const { snapshot, routesFrom, routingLog, setRoutingForTests } = await import("../../src/services/routing/autoroute.service.ts");
+const { exclusionOf, profileTask, selectRoute } = await import("../../src/services/routing/routing.service.ts");
+const { runDirect } = await import("../../src/services/run/quartermaster.service.ts");
+const { onEvent } = await import("../../src/services/run/events.service.ts");
+const { recentQuests, formatQuests } = await import("../../src/stores/questlog.store.ts");
+const { OPS_DIR } = await import("../../src/services/run/oplog.service.ts");
+const { rl } = await import("../../src/tools/tools.tool.ts");
+
+const FAKE = join(REPO, "tests/fixtures/fake-acp.mjs");
+const there = () => useRunnerForTests(() => ({ file: process.execPath, args: [FAKE] }));
+const missing = () => useRunnerForTests(() => ({ file: join(dir, "no-such-cli"), args: [] }));
+setRunnerTimingForTests({ toolsWaitMs: 400 });
+after(() => { useRunnerForTests(null); setRunnerTimingForTests(null); setRoutingForTests(null); rl.close(); });
+const fake = (o: object) => { process.env.FAKE_ACP = JSON.stringify(o); forgetRunnerProbes(); };
+const events: any[] = [];
+onEvent((e) => events.push(e));
+beforeEach(() => {
+  events.length = 0; there(); fake({});
+  setRunnerSettings("copilot", { on: false, connect: "signin", auto: [] });
+  setAgentSettings("scout", { model: null }); setAgentSettings("artificer", { model: null });
+  setBudgetUsd(null);
+  delete process.env.OPENAI_API_KEY;
+});
+
+test("a runner is off until you switch it on: nothing is looked for, and it adds no models", async () => {
+  missing(); // (it would say so if it had looked)
+  const s = await runnerState("copilot");
+  assert.deepEqual([s.on, s.checked, s.ready, s.models, s.problem], [false, false, false, [], undefined]);
+  assert.equal((await listModels()).models.some((m) => m.runner), false);
+  assert.throws(() => runnerUse("copilot:default"), /switched off\. Switch it on under Settings → Models/);
+});
+
+test("switched on and signed in, its models are in the pickers as subscription models", async () => {
+  fake({ models: ["gpt-x", "claude-y"] });
+  setRunnerSettings("copilot", { on: true });
+  const s = await runnerState("copilot");
+  assert.deepEqual([s.ready, s.connect, s.signedIn, s.version], [true, "signin", true, "fake-cli 9.9.9"]);
+  assert.deepEqual(s.ways.map((x) => [x.id, x.available]), [["signin", true], ["openai", false], ["anthropic", true]]);
+  const mine = (await listModels()).models.filter((m) => m.runner === "copilot");
+  assert.deepEqual(mine.map((m) => [m.id, m.provider, m.price, m.subscription]), [["copilot:gpt-x", "GitHub Copilot (CLI)", "subscription", true], ["copilot:claude-y", "GitHub Copilot (CLI)", "subscription", true]]);
+});
+
+test("missing or signed out, Settings says which and what to do, and its models are left off the pickers", async () => {
+  setRunnerSettings("copilot", { on: true });
+  missing(); forgetRunnerProbes();
+  const gone = await runnerState("copilot");
+  assert.deepEqual([gone.ready, gone.installed], [false, false]);
+  assert.match(`${gone.problem} ${gone.hint}`, /isn't installed.*npm install -g @github\/copilot/);
+  assert.equal((await listModels()).models.some((m) => m.runner), false);
+  there(); fake({ auth: true });
+  const out = await runnerState("copilot");
+  assert.deepEqual([out.ready, out.installed, out.signedIn], [false, true, false]);
+  assert.match(out.hint!, /Run `copilot login` in a terminal/);
+});
+
+test("a crew member on a runner works with the camp's own tools and boundaries, and its use is recorded as subscription use", async () => {
+  setRunnerSettings("copilot", { on: true });
+  setAgentSettings("scout", { model: "copilot:default" });
+  fake({ steps: [{ tool: { name: "read_file", args: { path: ".env" } } }, { tool: { name: "remember", args: { entry: "Runs on a runner." } } }, { say: " Looked." }] });
+  const r = await runDirect("scout", "Look around.");
+  assert.deepEqual([r?.status, r?.runtime, r?.costUsd, r?.model], ["done", "copilot", 0, "copilot:default"]);
+  assert.equal(r!.text, "[remember said: Remembered.] Looked.");
+  assert.match(readFileSync(r!.session!, "utf8"), /secrets and is off limits/, ".env stays off limits through the runner too");
+  assert.match(readMemory("scout"), /Runs on a runner/, "remember wrote the Scout's own memory");
+  assert.ok(events.some((e) => e.type === "tool" && e.tool === "read_file") && events.some((e) => e.type === "text_delta"));
+  const q = recentQuests(1)[0];
+  assert.deepEqual([q.runtime, q.costUsd], ["copilot", 0]);
+  assert.match(formatQuests(recentQuests(1)), /subscription \(GitHub Copilot\), no dollar cost, on copilot:default/);
+  assert.ok(existsSync(r!.session!));
+});
+
+test("a run that broke off is picked up conservatively: its transcript goes back in as words, and a change already journaled isn't made twice", async () => {
+  setRunnerSettings("copilot", { on: true });
+  setAgentSettings("artificer", { model: "copilot:default" });
+  const write = { tool: { name: "write_file", args: { path: "scratch/from-runner.md", content: "hello" } } };
+  fake({ steps: [write, { crash: true }] });
+  await assert.rejects(runDirect("artificer", "Write a note.", "direct", undefined, undefined, "runner-1"), /GitHub Copilot CLI ended with exit code 3/);
+  assert.equal(readFileSync("scratch/from-runner.md", "utf8"), "hello", "the write landed through the camp's own tool");
+  assert.ok(readdirSync(OPS_DIR).some((f) => /"kind":"done".*"tool":"write_file"/.test(readFileSync(join(OPS_DIR, f), "utf8"))), "and was journaled");
+  writeFileSync("scratch/from-runner.md", "changed since");
+  // The reply that picks it up: the runner starts a new session (nothing of its own is resumed) and makes the same call again.
+  fake({ steps: [write, { say: " Finished." }] });
+  const r = await runDirect("artificer", "Carry on.", "direct", undefined, undefined, "runner-2", "runner-1");
+  assert.equal(r?.status, "done");
+  assert.ok(events.some((e) => e.type === "notice" && /Picked up from the saved transcript/.test(e.text)));
+  assert.equal(readFileSync("scratch/from-runner.md", "utf8"), "changed since", "the journaled write was answered from the journal, not made again");
+  const sent = readFileSync(process.env.FAKE_ACP_LOG!, "utf8").trim().split("\n").map((l) => JSON.parse(l)).filter((l) => l.got === "session/prompt").at(-1).params.prompt.join("\n");
+  assert.match(sent, /this task broke off part-way and was picked up again[\s\S]*write_file[\s\S]*Carry on\./);
+  assert.equal(sent.includes("session/load"), false);
+});
+
+test("on an attached key the run is metered at the key's prices and counted against the budget", async () => {
+  process.env.OPENAI_API_KEY = "sk-attached-openai";
+  setRunnerSettings("copilot", { on: true, connect: "openai" });
+  const use = runnerUse("copilot:openai:gpt-4o");
+  assert.deepEqual([use.connect, use.model, use.pricedAs, use.metered, use.key], ["openai", "gpt-4o", "openai:gpt-4o", true, "sk-attached-openai"]);
+  assert.throws(() => runnerUse("copilot:default"), /isn't a model of your OpenAI key/);
+  setAgentSettings("scout", { model: "copilot:openai:gpt-4o" });
+  fake({ steps: [{ say: "Hi." }], usage: { inputTokens: 2_000_000, outputTokens: 10_000 } });
+  const r = await runDirect("scout", "Say hi.");
+  assert.deepEqual([r?.status, r?.runtime], ["done", "api"]);
+  assert.ok(r!.costUsd! > 1, "priced at the key's API rate");
+  assert.doesNotMatch(formatQuests(recentQuests(1)), /subscription \(GitHub Copilot\)/);
+});
+
+test("a confidential project is never sent to a runner", async () => {
+  setRunnerSettings("copilot", { on: true });
+  const { maySend } = await import("../../src/providers/providers.provider.ts");
+  assert.equal(maySend("copilot", "careful"), false);
+  assert.equal(maySend("copilot", undefined), true);
+});
+
+test("Auto only considers a runner's models you added, at no dollar cost on its sign-in", async () => {
+  fake({ models: ["gpt-x", "claude-y"] });
+  setRunnerSettings("copilot", { on: true });
+  let { models } = await listModels();
+  assert.equal(routesFrom(models).some((r) => r.runner), false, "none until one is added");
+  setRunnerSettings("copilot", { auto: ["copilot:gpt-x"] });
+  forgetRunnerProbes();
+  ({ models } = await listModels());
+  const route = routesFrom(models).find((r) => r.runner)!;
+  assert.deepEqual([route.model, route.provider, route.subscription, route.price, route.caps.tools, route.caps.serverTools], ["copilot:gpt-x", "copilot", true, { input: 0, output: 0 }, true, false]);
+  const snap = snapshot(models, { confidential: false });
+  assert.equal(snap.credentials.copilot, true);
+  assert.equal(exclusionOf(route, profileTask({ text: "find the config", requestTokens: 4_000, tools: true }), snap), null);
+  // Not for the camp's small jobs, and not as a route to change to once a run is under way.
+  assert.equal(snapshot(models, { confidential: false, noRunners: true }).routes.some((r) => r.runner), false);
+  // A confidential project: only if you approved it (there is no way to, so never).
+  assert.match(exclusionOf(route, profileTask({ text: "x", requestTokens: 100 }), snapshot(models, { confidential: true }))!, /confidential/);
+});
+
+test("a missing or signed-out CLI never breaks an Auto run: the runner is skipped, and the decision says why", async () => {
+  fake({ models: ["gpt-x"] });
+  setRunnerSettings("copilot", { on: true, auto: ["copilot:gpt-x"] });
+  missing(); forgetRunnerProbes();
+  const { models } = await listModels();
+  assert.deepEqual(runnersForAuto().map((r) => [r.id, r.ready]), [["copilot", false]]);
+  const snap = snapshot(models, { confidential: false });
+  const d = selectRoute(profileTask({ text: "find where the config is read", requestTokens: 4_000, tools: true }), { trigger: "new_task", historyTokens: 0, repeatedFailures: 0 }, snap);
+  assert.equal(d.kind, "selected");
+  assert.ok(d.kind === "selected" && !d.primary.runner, "a Claude model took it");
+  const why = d.exclusions.find((x) => x.routeId === "copilot:gpt-x@default")!;
+  assert.match(why.reason, /GitHub Copilot CLI isn't installed.*npm install -g @github\/copilot/);
+  assert.equal(runnerSettings("copilot").on, true);
+});

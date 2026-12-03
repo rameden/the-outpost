@@ -18,12 +18,9 @@ import { promisify } from "node:util";
 import { AsyncLocalStorage } from "node:async_hooks";
 import type Anthropic from "@anthropic-ai/sdk";
 import type { Options, SDKMessage, SDKUserMessage, McpSdkServerConfigWithInstance } from "@anthropic-ai/claude-agent-sdk";
-import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
-import { CallToolRequestSchema, ListToolsRequestSchema } from "@modelcontextprotocol/sdk/types.js";
-import { spillOutput } from "../stores/spill.store.js";
-import type { Tool, ToolOutput } from "../tools/tools.tool.js";
+import type { Tool } from "../tools/tools.tool.js";
+import { campMcp, SIDE_BY_SIDE } from "./camptools.provider.js";
 import { steerNote, wrapUpNote } from "../utils/run-notes.js";
-import { clipOutput } from "../utils/tool-output.js";
 import type { Steering } from "../services/run/context.service.js";
 import { w } from "../services/crew/words.service.js";
 import type { RequestContent } from "../services/run/attachments.service.js";
@@ -95,49 +92,11 @@ export async function claudeLogin(force = false): Promise<LoginStatus> {
 }
 
 // ---------- The camp's tools, served to Claude Code ----------
-function toMcpContent(out: ToolOutput) {
-  if (typeof out === "string") return [{ type: "text" as const, text: out }];
-  return out.map((b: any) => {
-    if (b.type === "text") return { type: "text" as const, text: b.text };
-    if (b.type === "image" && b.source?.type === "base64") return { type: "image" as const, data: b.source.data, mimeType: b.source.media_type };
-    if (b.type === "document") return { type: "text" as const, text: "[A PDF was attached. PDFs can't be shown on the Claude Code runtime; read its text another way or ask the user.]" };
-    return { type: "text" as const, text: JSON.stringify(b).slice(0, 2000) };
-  });
-}
-
-// Tools Claude Code may run at the same time when the model calls several in one turn. It runs
-// tools one after another unless they're marked read-only, so without this two quests sent
-// together set out in a queue, and five file reads are five round trips. dispatch is on the list
-// because quests are built to run side by side (the camp's own limit on quests at once still
-// holds); the rest only read. Anything that writes, runs a command, or asks you stays one at a time.
-export const SIDE_BY_SIDE = new Set(["dispatch", "dispatch_helper", "read_file", "view_file", "list_dir", "glob", "grep", "outline", "git", "pull_request", "recall", "jira"]);
-
-// An MCP server (inside this process) exposing the agent's camp tools. Handlers run in the
-// run's own context, so budgets, quests, and Stop work across tool calls.
+// An MCP server (inside this process) exposing the agent's camp tools (camptools.provider.ts).
 function campServer(tools: Tool[], inContext: <R>(fn: () => R) => R, note: () => string | null = () => null, spillAs?: string): McpSdkServerConfigWithInstance {
-  const server = new McpServer({ name: "camp", version: "1.0.0" }, { capabilities: { tools: {} } });
-  const handlers = new Map<string, NonNullable<Tool["run"]>>();
-  const listed: { name: string; description?: string; inputSchema: Record<string, unknown>; annotations?: { readOnlyHint: true } }[] = [];
-  for (const t of tools) {
-    if (!t.run || !("name" in t.def) || !("input_schema" in t.def)) continue;
-    handlers.set(t.def.name, t.run);
-    listed.push({ name: t.def.name, description: t.def.description, inputSchema: t.def.input_schema as Record<string, unknown>,
-      ...(SIDE_BY_SIDE.has(t.def.name) ? { annotations: { readOnlyHint: true as const } } : {}) });
-  }
-  server.server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools: listed as any }));
-  server.server.setRequestHandler(CallToolRequestSchema, async (req) => {
-    const handler = handlers.get(req.params.name);
-    if (!handler) return { content: [{ type: "text", text: `Unknown tool: ${req.params.name}` }], isError: true };
-    try {
-      const out = await inContext(() => handler(req.params.arguments ?? {}));
-      const extra = note(); // a heads-up near the turn limit rides along with the result
-      return { content: [...toMcpContent(spillAs ? spillOutput(out, spillAs) : clipOutput(out)), ...(extra ? [{ type: "text" as const, text: extra }] : [])] };
-    } catch (err: any) {
-      return { content: [{ type: "text", text: `Error: ${err?.stderr || err?.message || err}` }], isError: true };
-    }
-  });
-  return { type: "sdk", name: "camp", instance: server };
+  return { type: "sdk", name: "camp", instance: campMcp(tools, { inContext, note, spillAs }) };
 }
+export { SIDE_BY_SIDE };
 
 // ---------- One run ----------
 export type ClaudeCodeRun = {
