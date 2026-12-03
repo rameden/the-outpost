@@ -4,7 +4,7 @@
 
 /* ---------- Both ---------- */
 /* An elf that moves from place to place does it in steps; one that's cross shakes. */
-.siege-guy { transition: left .5s steps(4), bottom .5s steps(4); }
+.siege-guy { transition: --at-x .5s steps(4), --at-y .5s steps(4); }
 .siege-rant { animation: siege-shake .3s steps(1) infinite; }
 @keyframes siege-shake { 50% { transform: translateX(2px); } }
 .siege-in { animation: siege-in .4s steps(4) both; }
@@ -28,7 +28,7 @@
 @keyframes siege-spin { to { transform: rotate(-360deg); } }
 
 /* The ram: a point at its head's middle; mirrored when the castle's on its left. It pulls back and strikes. */
-.siege-ram { width: 0; height: 0; transition: left .5s steps(4), bottom .5s steps(2); }
+.siege-ram { width: 0; height: 0; transition: --at-x .5s steps(4), --at-y .5s steps(2); }
 .siege-ram-in { position: absolute; left: -60px; bottom: 0; }
 .siege-ram-in svg, .siege-cata-in svg { display: block; }
 
@@ -55,7 +55,7 @@
 @keyframes siege-puff { from { opacity: 1; transform: scale(.5); } to { opacity: 0; transform: scale(1.7); } }
 
 /* Their banner, planted where the castle's flag flew; a heap of snowballs where it stood. */
-.siege-pennant { width: 0; height: 0; transition: bottom .5s steps(4); animation: siege-in .4s steps(4) both; }
+.siege-pennant { width: 0; height: 0; transition: --at-y .5s steps(4); animation: siege-in .4s steps(4) both; }
 .siege-pennant svg { position: absolute; left: -1px; bottom: 0; }
 .siege-pile { width: 0; height: 0; animation: siege-in .6s steps(4) both; }
 .siege-pile svg { position: absolute; left: -36px; bottom: -3px; }

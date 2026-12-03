@@ -10,7 +10,8 @@
 // motion there are no dwarves, and the bulbs just shine.
 
 import { useEffect, useRef, useState } from "react";
-import { Bubble, Visitor, Lob, Pixels } from "../bits.tsx";
+import { Bubble, Visitor, Lob, Pixels, placed } from "../bits.tsx";
+import { useSceneBeat } from "../clock.ts";
 import { MIDNIGHT } from "../../visitors/midnight.ts";
 import { DWARF, year } from "../../visitors/dwarves.ts";
 import { d } from "../../visitors/moves.ts";
@@ -86,7 +87,7 @@ export function StageCrew({ left, bottom, built, rows, building, side, ground, s
     return () => clearTimeout(t);
   }, [phase]);
   const cheer = phase === "cheer" && done, working = building && !done;
-  const tick = useBeat(!still && (working || cheer));
+  const tick = useSceneBeat(TICK_MS, !still && (working || cheer)); // a beat every half second while the crew are up
   const first = useRef(Math.floor(rand() * 1000)).current; // where in their lines they start
   useMidnight(done, peek);
 
@@ -101,11 +102,11 @@ export function StageCrew({ left, bottom, built, rows, building, side, ground, s
         <i
           key={`${b.column},${b.row}`}
           className={`ny-lit c${(Math.floor(b.column / 3) + b.row) % 6}${b.year ? " year" : ""}${phase === "chase" ? " chasing" : ""}${!still && !b.year ? ` blink-${(b.column + b.row) % 2 ? "a" : "b"}` : ""}`}
-          style={{ left: left + b.column * PX, bottom: bottom + b.row * PX, width: b.size * PX, height: b.size * PX, ["--at" as string]: `${Math.round((i / bulbs.length) * CHASE_MS)}ms` }}
+          style={{ ...placed(left + b.column * PX, bottom + b.row * PX), width: b.size * PX, height: b.size * PX, ["--at" as string]: `${Math.round((i / bulbs.length) * CHASE_MS)}ms` }}
         />
       ))}
       {done && WINDOWS.map((w, i) => peeking.includes(i) && (
-        <div key={i} className="ny-head" style={{ left: left + (w.column + Math.floor((w.wide - HEAD[0].length) / 2)) * PX, bottom: bottom + w.row * PX }}>
+        <div key={i} className="ny-head" style={{ ...placed(left + (w.column + Math.floor((w.wide - HEAD[0].length) / 2)) * PX, bottom + w.row * PX) }}>
           <Pixels rows={HEAD} paint={DWARF.paint} />
         </div>
       ))}
@@ -173,9 +174,9 @@ function Crew({ left, bottom, top, built, rows, side, ground, surface, tick, che
 
   return (
     <>
-      <div className="ny-ladder" style={{ left: x.ladder, bottom: foot, height: Math.max(27, reach + 12) }} />
+      <div className="ny-ladder" style={{ ...placed(x.ladder, foot), height: Math.max(27, reach + 12) }} />
       <Heap x={heap} y={snow(heap)} />
-      <div className={`ny-boombox${cheer ? " loud" : ""}`} style={{ left: along(176), bottom: snow(along(176)) }}><Pixels rows={BOOMBOX.rows} paint={BOOMBOX.paint} /><i className="ny-note" /></div>
+      <div className={`ny-boombox${cheer ? " loud" : ""}`} style={{ ...placed(along(176), snow(along(176))) }}><Pixels rows={BOOMBOX.rows} paint={BOOMBOX.paint} /><i className="ny-note" /></div>
       {hands.map((h) => (
         <Visitor key={h.who} className="ny-hand" look={DWARF} paint={LOOKS[h.who]} x={h.x} y={h.y} faces={h.faces} frame={h.frame} hop={h.hop || sends(h.who) ? tick : undefined}>
           {h.who === "foreman" && <span className="ny-hold"><Pixels rows={MEGAPHONE.rows} paint={MEGAPHONE.paint} /></span>}
@@ -196,20 +197,9 @@ function Heap({ x, y }: { x: number; y: number }) {
   const cubes: [number, number, string][] = [[-14, 0, "crate"], [-4, 0, "box"], [6, 0, "crate"], [-9, 6, "crate"], [1, 6, "box"], [-4, 12, "crate"]];
   return (
     <>
-      {cubes.map(([dx, dy, k], i) => <i key={i} className={`ny-cube ny-${k}-cube`} style={{ left: x + dx, bottom: y + dy }} />)}
+      {cubes.map(([dx, dy, k], i) => <i key={i} className={`ny-cube ny-${k}-cube`} style={{ ...placed(x + dx, y + dy) }} />)}
     </>
   );
-}
-
-// A beat every half second while the crew are up.
-function useBeat(on: boolean): number {
-  const [n, setN] = useState(0);
-  useEffect(() => {
-    if (!on) return;
-    const id = setInterval(() => setN((x) => x + 1), TICK_MS);
-    return () => clearInterval(id);
-  }, [on]);
-  return n;
 }
 
 // Which windows have a dwarf at them: one or two at a time, coming and going.

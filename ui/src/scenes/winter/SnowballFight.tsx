@@ -9,6 +9,7 @@
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { ELF } from "../../visitors/elves.ts";
 import { Pixels } from "../../visitors/Visitors.tsx";
+import { pick } from "./mounds.tsx";
 
 // One side of the fight: where its elf stands (its middle, and its feet, in page px from the
 // window's left and bottom), which way it faces, and the top of its fort (where balls aimed at it land).
@@ -30,11 +31,7 @@ const HAND = { ahead: 10, up: 20 };     // where a ball leaves the thrower, from
 const PAST = [25, 80] as const;         // how far past the other fort's middle a long one lands
 const OFF = 40;                         // how far off the screen's edge one that goes away is aimed
 
-export function pick(roll: number): Outcome {
-  let sum = 0;
-  for (const [o, p] of OUTCOMES) if (roll < (sum += p)) return o;
-  return "hit";
-}
+export const outcome = (rand: () => number): Outcome => pick(rand, OUTCOMES.map(([o]) => o), OUTCOMES.map(([, p]) => p));
 
 // Where a ball from `from` at `to` lands, how high it goes above the higher end, and how long it flies.
 export function aim(o: Outcome, from: Side, to: Side, field: Field, rand: () => number): Omit<Ball, "id" | "from"> {
@@ -68,7 +65,7 @@ export function SnowballFight({ sides, field, rand = Math.random }: { sides: rea
     const one = () => {
       turn = rand() < 0.75 ? (turn === 0 ? 1 : 0) : turn; // mostly turn about; now and then twice running
       const { sides, field } = where.current;
-      const ball: Ball = { id: ++n, from: turn, ...aim(pick(rand()), sides[turn], sides[turn === 0 ? 1 : 0], field, rand) };
+      const ball: Ball = { id: ++n, from: turn, ...aim(outcome(rand), sides[turn], sides[turn === 0 ? 1 : 0], field, rand) };
       setBalls((was) => [...was.slice(-1), ball]); // the one before has landed by now; it's kept so its thrower's hop isn't cut
       timer = setTimeout(one, ball.ms + lerp(PAUSE_MS));
     };

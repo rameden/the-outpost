@@ -11,7 +11,7 @@
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { d } from "../../visitors/moves.ts";
 import { cx } from "../../utils/format.ts";
-import { Bubble, Visitor, Lob, Pixels } from "../bits.tsx";
+import { Bubble, Visitor, Lob, Pixels, placed } from "../bits.tsx";
 import type { Activity, Doing, Stage, ViewProps } from "../scene.ts";
 
 const BEAT_MS = 500;
@@ -326,14 +326,14 @@ function Play({ plan, stage, doing }: { plan: Plan; stage: Stage; doing: Doing }
   L.falls.forEach((id) => { if (!says.some((s) => s.who === id)) says.push({ key: `f${id}${t}`, who: id, text: FALLS[Math.floor(t / 8) % FALLS.length] }); });
   return (
     <>
-      {L.ladders.map((l, i) => <div key={i} className="siege-ladder" style={{ left: l.x, bottom: l.y, height: l.len, "--lean": `${l.lean}deg` } as CSSProperties} />)}
-      <div className="siege-ram" style={{ left: L.ram.x, bottom: L.ram.y + 8, transform: `scaleX(${-L.ram.faces})` }}><div className="siege-ram-in"><Pixels {...RAM} /></div></div>
-      <div className="siege-cata" style={{ left: L.cata.x, bottom: L.cata.y, transform: `scaleX(${-L.cata.faces})` }}>
+      {L.ladders.map((l, i) => <div key={i} className="siege-ladder" style={{ ...placed(l.x, l.y), height: l.len, "--lean": `${l.lean}deg` } as CSSProperties} />)}
+      <div className="siege-ram" style={{ ...placed(L.ram.x, L.ram.y + 8), transform: `scaleX(${-L.ram.faces})` }}><div className="siege-ram-in"><Pixels {...RAM} /></div></div>
+      <div className="siege-cata" style={{ ...placed(L.cata.x, L.cata.y), transform: `scaleX(${-L.cata.faces})` }}>
         <div className="siege-cata-in"><Pixels {...CATAPULT} /></div>
         <div className={cx("siege-arm", L.cata.fired && "fired")}><Pixels {...ARM} /><i className="siege-boulder" /></div>
       </div>
-      {t >= MARCH && L.pile && <div className="siege-pile" style={{ left: L.pile.x, bottom: L.pile.y }}><Pixels {...PILE} /></div>}
-      {L.pennant && <div className="siege-pennant" style={{ left: L.pennant.x, bottom: L.pennant.y }}><Pixels {...PENNANT} /></div>}
+      {t >= MARCH && L.pile && <div className="siege-pile" style={{ ...placed(L.pile.x, L.pile.y) }}><Pixels {...PILE} /></div>}
+      {L.pennant && <div className="siege-pennant" style={{ ...placed(L.pennant.x, L.pennant.y) }}><Pixels {...PENNANT} /></div>}
       {guys.map((g) => (
         <Visitor key={g.id} x={g.x} y={g.y} faces={g.faces} frame={g.frame} hop={g.hop} className={cx("siege-guy", g.cls)}>
           {g.hold === "fist" && <span className="siege-hold siege-fist"><Pixels {...FIST} /></span>}
@@ -341,7 +341,7 @@ function Play({ plan, stage, doing }: { plan: Plan; stage: Stage; doing: Doing }
         </Visitor>
       ))}
       {fx.map((f) => f.kind === "puff"
-        ? <b key={f.id} className="siege-puff" style={{ left: f.from[0], bottom: f.from[1] }} />
+        ? <b key={f.id} className="siege-puff" style={{ ...placed(f.from[0], f.from[1]) }} />
         : (
           <Lob key={f.id} from={f.from} to={f.to} ms={f.ms} peak={f.peak} splat={f.kind !== "chunk"}>
             {f.kind === "boulder" ? <i className="siege-boulder" /> : f.kind === "chunk" ? <i className="siege-chunk" /> : undefined}

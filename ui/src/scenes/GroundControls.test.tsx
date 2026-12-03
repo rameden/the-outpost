@@ -25,14 +25,40 @@ test("Clear and Melt ask the drift for what they say", () => {
   expect(asked).toEqual(["clear", "melt"]);
 });
 
-test("not while it's empty, or already being cleared", () => {
+test("not while it's empty, or already being cleared: they say so, and a press does nothing", () => {
   act(() => ground.set({ words: WINTER.words, any: false }));
   render(<GroundControls />);
-  expect(screen.getByRole("button", { name: "Clear" })).toHaveProperty("disabled", true);
-  expect(screen.getByRole("button", { name: "Clear" }).title).toBe("No snow to clear");
+  const asked: string[] = [];
+  const heard = (ev: Event) => asked.push((ev as CustomEvent<string>).detail);
+  window.addEventListener(GROUND_ASKED, heard);
+  const clear = screen.getByRole("button", { name: "Clear" });
+  expect(clear.getAttribute("aria-disabled")).toBe("true");
+  expect(clear.dataset.state).toBe("idle");
+  expect(clear.title).toBe("No snow to clear");
+  fireEvent.click(clear);
   act(() => ground.set({ any: true, doing: "clear" }));
-  expect(screen.getByRole("button", { name: "Clearing…" })).toHaveProperty("disabled", true);
-  expect(screen.getByRole("button", { name: "Melt" })).toHaveProperty("disabled", true);
+  const clearing = screen.getByRole("button", { name: "Clearing…" }), melt = screen.getByRole("button", { name: "Melt" });
+  expect([clearing.getAttribute("aria-disabled"), clearing.dataset.state]).toEqual(["true", "running"]);
+  expect([melt.getAttribute("aria-disabled"), melt.dataset.state]).toEqual(["true", "idle"]);
+  fireEvent.click(clearing);
+  fireEvent.click(melt);
+  window.removeEventListener(GROUND_ASKED, heard);
+  expect(asked).toEqual([]);
+});
+
+test("the one pressed keeps the keyboard's focus, and what's being done is said aloud", () => {
+  act(() => ground.set({ words: WINTER.words, any: true }));
+  render(<GroundControls />);
+  const clear = screen.getByRole("button", { name: "Clear" });
+  expect([clear.dataset.state, clear.hasAttribute("aria-disabled"), clear.hasAttribute("aria-pressed")]).toEqual(["ready", false, false]);
+  expect(screen.getByRole("status").textContent).toBe("");
+  clear.focus();
+  fireEvent.click(clear);
+  act(() => ground.set({ doing: "clear" }));
+  expect(document.activeElement).toBe(clear);
+  expect(screen.getByRole("status").textContent).toBe(WINTER.words.clearingTitle);
+  act(() => ground.set({ any: false, doing: null }));
+  expect(screen.getByRole("status").textContent).toBe("");
 });
 
 test("another pack's drift has its own words", () => {

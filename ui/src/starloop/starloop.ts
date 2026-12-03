@@ -45,11 +45,16 @@ const REACH = 660;
 // it winds in to, the same way round as every other. rx, ax: where in the mark it is thrown back
 // out from, which is some other star's place, the one facing its own part of the sky: the stars are
 // lost in the solid mark by then, so the swap is never seen, and each can fly straight out.
+// The sky is made the first time it's drawn (or asked about), not when this is loaded: most pages
+// that load it never show it.
 interface Star { x: number; y: number; s: number; ph: number; r0: number; a0: number; delay: number; r1: number; a1: number; fly: number; rx: number; ax: number }
-const STARS: Star[] = (() => {
+// 640 you can see, and 900 that are next to nothing out in the sky: they show as they come in, so the mark is thick with stars before it is solid
+export const STAR_COUNT = 1540;
+let made: Star[] | null = null;
+const sky = (): Star[] => (made ??= makeSky());
+function makeSky(): Star[] {
   const R = rng(20261120);
-  // 640 you can see, and 900 that are next to nothing out in the sky: they show as they come in, so the mark is thick with stars before it is solid
-  const sky = Array.from({ length: 1540 }, (_, i) => { const a = R() * TAU, r = Math.sqrt(R()) * 860; return { x: r * Math.cos(a), y: r * Math.sin(a), s: i < 640 ? .5 + R() * R() * 1.3 : .12 + R() * .2, ph: R() * TAU }; });
+  const sky = Array.from({ length: STAR_COUNT }, (_, i) => { const a = R() * TAU, r = Math.sqrt(R()) * 860; return { x: r * Math.cos(a), y: r * Math.sin(a), s: i < 640 ? .5 + R() * R() * 1.3 : .12 + R() * .2, ph: R() * TAU }; });
   const area = BANDS.map((b) => b[1] * b[1] - b[0] * b[0]), sum = area[0] + area[1] + area[2];
   const stars: Star[] = sky.map((p) => {
     const r0 = Math.hypot(p.x, p.y), a0 = Math.atan2(p.y, p.x), left = R() < .68;
@@ -66,12 +71,11 @@ const STARS: Star[] = (() => {
   const from = stars.slice().sort((a, b) => turn(a.a1) - turn(b.a1));
   stars.slice().sort((a, b) => a.a0 - b.a0).forEach((h, i) => { h.rx = from[i].r1; h.ax = h.a0 + turn(from[i].a1 - h.a0); });
   return stars;
-})();
-export const STAR_COUNT = STARS.length;
+}
 
 /** Where star `i` is at `t`, from the dot, and how far it has settled into the mark (0 out in the sky, 1 part of the mark). */
 export function starAt(i: number, t: number): [number, number, number] {
-  const p = STARS[i];
+  const p = sky()[i];
   if (t <= K.fall || t >= K.rest) return [p.x, p.y, 0];
   if (t < MID) { // falling in, the near stars go first
     const e = smoother(clamp((prog(t, K.fall, K.fall + FALL) - p.delay) / .7)), r = lerp(p.r0, p.r1, e), a = lerp(p.a0, p.a1, e);
@@ -114,11 +118,12 @@ export function drawStarLoop(ctx: CanvasRenderingContext2D, w: number, h: number
   const sa = starsA(t);
   if (sa > 0) {
     const swell = t < MID ? 1 + 1.5 * markA(t) : 1.6;
+    const stars = sky();
     ctx.fillStyle = rgba(pal.ink, (dark ? .8 : .5) * sa); ctx.beginPath();
-    for (let i = 0; i < STARS.length; i++) {
+    for (let i = 0; i < stars.length; i++) {
       const p = starAt(i, t);
       if (p[0] < -hw || p[0] > hw || p[1] < -hh || p[1] > hh) continue;
-      const s = lerp(STARS[i].s * (1 + .28 * Math.sin(TAU * t / 2.2 + STARS[i].ph)), 1.15, p[2]) * lerp(1, swell, p[2]);
+      const s = lerp(stars[i].s * (1 + .28 * Math.sin(TAU * t / 2.2 + stars[i].ph)), 1.15, p[2]) * lerp(1, swell, p[2]);
       ctx.moveTo(p[0] + s, p[1]); ctx.arc(p[0], p[1], s, 0, TAU);
     }
     ctx.fill();

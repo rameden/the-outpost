@@ -1,6 +1,6 @@
 import { act, render } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { aim, pick, SnowballFight, type Field, type Side } from "./SnowballFight.tsx";
+import { aim, outcome, SnowballFight, type Field, type Side } from "./SnowballFight.tsx";
 
 const LEFT: Side = { x: 100, y: 20, faces: 1, fortX: 125, fortTop: 40 };
 const RIGHT: Side = { x: 500, y: 20, faces: -1, fortX: 475, fortTop: 40 };
@@ -11,11 +11,11 @@ beforeEach(() => { vi.useFakeTimers(); });
 afterEach(() => { vi.useRealTimers(); });
 
 test("throws mostly hit, but some fall short, some go long and a few go off the screen", () => {
-  expect(pick(0.1)).toBe("hit");
-  expect(pick(0.5)).toBe("short");
-  expect(pick(0.65)).toBe("dribble");
-  expect(pick(0.8)).toBe("long");
-  expect(pick(0.95)).toBe("away");
+  expect(outcome(() => 0.1)).toBe("hit");
+  expect(outcome(() => 0.5)).toBe("short");
+  expect(outcome(() => 0.65)).toBe("dribble");
+  expect(outcome(() => 0.8)).toBe("long");
+  expect(outcome(() => 0.95)).toBe("away");
 });
 
 test("where each kind of throw lands, from the left fort at the right one", () => {

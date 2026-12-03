@@ -41,7 +41,7 @@ import { MIDNIGHT } from "../visitors/midnight.ts";
 import { Midnight } from "../visitors/Midnight.tsx";
 import { Visitors } from "../visitors/Visitors.tsx";
 import { Ground } from "../scenes/Ground.tsx";
-import { packFor } from "../scenes/packs.ts";
+import { usePack } from "../scenes/packs.ts";
 import { Pumpkins } from "../visitors/Pumpkins.tsx";
 
 export const MAX_PARTICLES = 60;
@@ -71,15 +71,15 @@ export function Decor({ season, working = [], finished }: { season: string | nul
   const less = useLessMotion();
   const pace = visitorPace.use(), many = visitorsAtOnce.use(); // (Settings → Appearance)
   const ambient = decorAmbient.use(); // only the falling and the lights (Settings → Appearance)
+  const scene = usePack(s && !ambient ? s.id : null); // a scene along the bottom (scenes/packs.ts), once it's loaded
   if (!s) return null;
-  const scene = ambient ? null : packFor(s.id); // a scene along the bottom (scenes/packs.ts)
   const visitors = ambient ? undefined : s.visitors;
   return (
     <>
       {s.effect && !less && <Fall effect={s.effect} busy={working.length} />}
       {s.effect && !less && !ambient && <Finds season={s.id} effect={s.effect} />}{/* (the one piece of the falling that takes a click) */}
       {s.lights && <Lights working={working} />}
-      {scene && <Ground key={scene.id} pack={scene} busy={working.length} visitors={!!visitors && !less && pace > 0} still={less} />}
+      {scene && <Ground pack={scene} busy={working.length} visitors={!!visitors && !less && pace > 0} still={less} />}
       {s.id === "halloween" && !ambient && <Pumpkins finished={finished} />}
       {visitors && !less && pace > 0 && <Visitors cast={CASTS[visitors]} pace={pace} many={many} />}
       {visitors === "dwarves" && pace > 0 && <Midnight still={less} />}

@@ -5,6 +5,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { Stage } from "../scene.ts";
 import { findSpot } from "../script.ts";
 import { SNOWMEN } from "./snowmen.tsx";
+import { xOf } from "../bits.fixtures.ts";
 
 const COLUMNS = 400;
 function fakeStage(over: Partial<Stage> = {}): Stage {
@@ -53,7 +54,7 @@ test("builds two snowmen, and the one in a top hat comes alive and runs off", ()
   expect(men().length).toBe(2);
   expect(container.textContent).toContain("One last thing...");
   expect(container.querySelector(".sm-held")).not.toBeNull();
-  const from = parseFloat(men()[0].style.left);
+  const from = xOf(men()[0]);
   act(() => { vi.advanceTimersByTime(2000); }); // 15.5s: it's on, and the snowman's sparkling and wiggling
   expect(container.querySelector(".sm-held")).toBeNull();
   expect(container.querySelectorAll(".sm-sparkle").length).toBeGreaterThan(0);
@@ -63,10 +64,10 @@ test("builds two snowmen, and the one in a top hat comes alive and runs off", ()
   act(() => { vi.advanceTimersByTime(3000); }); // 20.5s: off it goes, its builder after it
   expect(container.textContent).toContain("Wait! My hat!");
   expect(container.querySelector(".sm-body.bound-a, .sm-body.bound-b")).not.toBeNull();
-  expect(parseFloat(men()[0].style.left)).not.toBe(from);
-  expect(parseFloat(men()[1].style.left)).toBeGreaterThan(0);
+  expect(xOf(men()[0])).not.toBe(from);
+  expect(xOf(men()[1])).toBeGreaterThan(0);
   act(() => { vi.advanceTimersByTime(9000); });
-  const gone = parseFloat(men()[0].style.left);
+  const gone = xOf(men()[0]);
   expect(gone < 0 || gone > stage.width).toBe(true);
   expect(d.done).toHaveBeenCalledTimes(1);
   unmount();
