@@ -6,6 +6,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { Doing, Stage } from "../scene.ts";
 import { castleAt, stageWith } from "../winter/snow.fixtures.ts";
 import { FINALE, SAYS } from "./finale.tsx";
+import { xOf } from "../bits.fixtures.ts";
 
 beforeEach(() => { vi.useFakeTimers(); vi.stubGlobal("innerWidth", 1280); });
 afterEach(() => { cleanup(); vi.useRealTimers(); vi.unstubAllGlobals(); });
@@ -42,7 +43,7 @@ test("they come on from the window's middle, or round the back if the Composer's
     const { doing } = doings(stage);
     const { container, unmount } = render(<div className="scene-play"><FINALE.View stage={stage} doing={doing} rand={() => 0.3} /></div>);
     beats(9);
-    const xs = [...container.querySelectorAll<HTMLElement>(".ny-guy")].map((g) => parseFloat(g.style.left));
+    const xs = [...container.querySelectorAll<HTMLElement>(".ny-guy")].map(xOf);
     unmount();
     return Math.min(...xs);
   };

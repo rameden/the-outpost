@@ -5,6 +5,7 @@ import { act, cleanup, render } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { Stage } from "../scene.ts";
 import { CONGA, places } from "./conga.tsx";
+import { xOf, yOf } from "../bits.fixtures.ts";
 
 const COLUMNS = 400;
 function fakeStage(over: Partial<Stage> = {}): Stage {
@@ -15,7 +16,7 @@ function fakeStage(over: Partial<Stage> = {}): Stage {
   };
 }
 const doing = () => ({ dig: vi.fn(), pile: vi.fn(), build: vi.fn(), done: vi.fn() });
-const lefts = (c: HTMLElement) => [...c.querySelectorAll<HTMLElement>(".scene-visitor")].map((e) => parseFloat(e.style.left));
+const lefts = (c: HTMLElement) => [...c.querySelectorAll<HTMLElement>(".scene-visitor")].map(xOf);
 
 beforeEach(() => vi.useFakeTimers());
 afterEach(() => { cleanup(); vi.useRealTimers(); });
@@ -55,7 +56,7 @@ test("comes in, picks stragglers up, rises and falls with the drift, crosses and
   expect(container.querySelectorAll(".cg-off")).toHaveLength(1);
   // The line goes over the mounds: not all at one height.
   act(() => { vi.advanceTimersByTime(4000); });
-  const heights = new Set([...container.querySelectorAll<HTMLElement>(".scene-visitor")].map((e) => e.style.bottom));
+  const heights = new Set([...container.querySelectorAll<HTMLElement>(".scene-visitor")].map(yOf));
   expect(heights.size).toBeGreaterThan(1);
   // It never stops: the head's somewhere new every time we look.
   const was = lefts(container);

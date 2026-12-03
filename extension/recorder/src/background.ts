@@ -12,11 +12,18 @@
 // never written to disk: what a password field held is in it until the report is built) and the
 // pictures in IndexedDB until the report is saved, sent or thrown away.
 //
+// Sending is the worker's too, and not the popup's: the browser may close the popup to ask you
+// whether the extension may reach the address, and what was in the popup is gone with it. So the
+// popup says first what is to be sent (kept with the recording), and the worker sends it when
+// leave is given, popup or no popup. That leave is for the one upload: it's handed back after,
+// whether the upload went through or not.
+//
 // What the recording becomes is capture.ts's business, which is the outpost's own code.
 
 import type { BugReport } from "../../../src/shared/bugreport.ts";
+import { maskedCss, pictured, showsSecret, SHOWING_GLOBAL } from "../../../src/shared/reportbuild.ts";
 import { archiveName, packReport, REPORT_ARCHIVE_TYPE } from "../../../src/shared/reportpack.ts";
-import { finish, hear, navigated, newCapture, newId, note, readLink, Refused, refused, seen, type Capture } from "./capture.ts";
+import { finish, hear, navigated, newCapture, newId, note, readLink, Refused, refused, seen, waitingSend, type Capture, type PendingSend } from "./capture.ts";
 
 const SHOT_AFTER_MS = 400;
 const SHOT_GAP_MS = 550; // the browser allows two pictures of a tab a second
@@ -32,8 +39,10 @@ type State = {
   end?: End;
   shotBytes: number;
   sent?: string; // where the report was sent, once it has been
+  pending?: PendingSend; // what to send once you've let the extension reach the address
+  failed?: { said: string; door?: string }; // why the last send didn't go through
 };
-export type Summary = { phase: State["phase"]; tabId?: number; host: string; steps: number; since: number; paused: boolean; cut: boolean; pictures: boolean; sent: string };
+export type Summary = { phase: State["phase"]; tabId?: number; host: string; steps: number; since: number; paused: boolean; cut: boolean; pictures: boolean; sent: string; failed: string; door: string };
 export type Form = { title?: string; expected?: string; actual?: string };
 
 let state: State = { phase: "idle", shotBytes: 0 };
@@ -47,6 +56,7 @@ const hostOf = (url: string | undefined) => { try { return new URL(url ?? "").ho
 const summary = (): Summary => ({
   phase: state.phase, tabId: state.tabId, host: hostOf(state.here), steps: state.capture?.steps.length ?? 0, since: state.capture?.started ?? 0,
   paused: !!state.paused, cut: !!state.capture?.cut, pictures: state.shotBytes <= MAX_SHOT_BYTES, sent: state.sent ?? "",
+  failed: state.failed?.said ?? "", door: state.failed?.door ?? "",
 });
 const badge = (text: string) => { void chrome.action.setBadgeBackgroundColor({ color: "#c0392b" }).catch(() => {}); void chrome.action.setBadgeText({ text }).catch(() => {}); };
 
@@ -61,6 +71,7 @@ const db = () => new Promise<IDBDatabase>((ok, no) => {
 const done = <T>(r: IDBRequest<T>) => new Promise<T>((ok, no) => { r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); });
 const shots = {
   put: async (name: string, data: Uint8Array) => { await done((await db()).transaction("shots", "readwrite").objectStore("shots").put(data, name)); },
+  drop: async (name: string) => { await done((await db()).transaction("shots", "readwrite").objectStore("shots").delete(name)); },
   clear: async () => { await done((await db()).transaction("shots", "readwrite").objectStore("shots").clear()); },
   all: async (): Promise<[string, Uint8Array][]> => {
     const store = (await db()).transaction("shots").objectStore("shots");
@@ -69,8 +80,18 @@ const shots = {
   },
 };
 
+// Is one of the recording's masked fields showing what it holds (a card number, a password with
+// "show password" on)? Asked of the recorder in the page, in its own world. If it can't say, yes.
+async function secretShowing(tabId: number, csses: string[]): Promise<boolean> {
+  try {
+    const [got] = await chrome.scripting.executeScript({ target: { tabId }, args: [SHOWING_GLOBAL, csses],
+      func: (name: string, c: string[]) => { const ask = (globalThis as Record<string, unknown>)[name]; return typeof ask === "function" ? ask(c) : null; } });
+    return showsSecret(got?.result);
+  } catch { return true; }
+}
+
 // A picture of the tab as it shows, made the size of the page's own pixels (a dense screen gives
-// one several times that) and kept as a JPEG.
+// one several times that) and kept as a JPEG. None while a masked field is showing what it holds.
 async function picture(): Promise<Uint8Array | null> {
   const c = state.capture;
   if (!c || state.tabId === undefined || state.shotBytes > MAX_SHOT_BYTES) return null;
@@ -79,6 +100,7 @@ async function picture(): Promise<Uint8Array | null> {
   const wait = SHOT_GAP_MS - (Date.now() - lastShot);
   if (wait > 0) await new Promise((r) => setTimeout(r, wait));
   lastShot = Date.now();
+  if (await secretShowing(state.tabId, maskedCss(c.fields))) return null;
   try {
     const url: string = await chrome.tabs.captureVisibleTab(state.windowId, { format: "jpeg", quality: 70 });
     const bitmap = await createImageBitmap(await (await fetch(url)).blob());
@@ -104,13 +126,22 @@ function shoot(name: string): Promise<boolean> {
   line = next;
   return next;
 }
-// A picture a moment after a step, once what it did has shown. A step that changes again meanwhile (more typing) waits again.
+// A step's picture, kept with it. (A step that became a masked one meanwhile doesn't get it.)
+async function shootStep(n: number): Promise<void> {
+  const name = `${n}.jpg`;
+  if (!(await shoot(name))) return;
+  const st = state.capture?.steps[n - 1];
+  if (st && pictured(st)) { st.shot = name; save(); }
+  else await shots.drop(name).catch(() => {});
+}
+// A picture a moment after a step, once what it did has shown. A step that changes again
+// meanwhile (more typing) waits again. A masked step gets none, and none taken of it is kept.
 function shootLater(n: number): void {
   clearTimeout(pending.get(n));
-  pending.set(n, setTimeout(() => {
-    pending.delete(n);
-    void shoot(`${n}.jpg`).then((ok) => { const st = state.capture?.steps[n - 1]; if (ok && st) { st.shot = `${n}.jpg`; save(); } });
-  }, SHOT_AFTER_MS));
+  pending.delete(n);
+  const st = state.capture?.steps[n - 1];
+  if (st && !pictured(st)) { delete st.shot; void shots.drop(`${n}.jpg`).catch(() => {}); return; }
+  pending.set(n, setTimeout(() => { pending.delete(n); void shootStep(n); }, SHOT_AFTER_MS));
 }
 
 // ---- the page ----
@@ -172,7 +203,7 @@ async function stop(closed = false): Promise<void> {
   state.phase = "stopped";
   let end: End = { url: state.here ?? c.start.url, title: "", at: Date.now() };
   if (!closed && state.tabId !== undefined) {
-    for (const n of waiting) if (await shoot(`${n}.jpg`) && c.steps[n - 1]) c.steps[n - 1].shot = `${n}.jpg`;
+    for (const n of waiting) await shootStep(n);
     try { const at = (await chrome.scripting.executeScript({ target: { tabId: state.tabId }, func: probe }))[0].result; end = { ...end, url: at.url, title: at.title }; } catch { /* as last known */ }
     if (await shoot("end.jpg")) end.shot = true;
   }
@@ -203,26 +234,49 @@ const base64 = (bytes: Uint8Array) => { let s = ""; for (let i = 0; i < bytes.le
 
 async function sendTo(form: Form, link: unknown): Promise<string> {
   const to = readLink(link);
-  const { bytes } = await archive(form);
-  let res: Response;
+  delete state.pending; delete state.failed;
   try {
-    // (With whatever sign-in this browser has for that address: an outpost's relay may ask for one at its door.)
-    res = await fetch(to.url, { method: "POST", headers: { authorization: `Bearer ${to.token}`, "content-type": REPORT_ARCHIVE_TYPE }, body: bytes as BodyInit, credentials: "include", redirect: "error" });
-  } catch { throw new Error(`${hostOf(to.url)} couldn't be reached. Save the report as a file and send that instead.`); }
-  if (!res.ok) {
-    const said = await res.json().then((j: { error?: unknown }) => (typeof j?.error === "string" ? j.error : ""), () => "");
-    throw refused(to.origin, res.status, (n) => res.headers.get(n), said);
+    const { bytes } = await archive(form);
+    let res: Response;
+    try {
+      // (With whatever sign-in this browser has for that address: an outpost's relay may ask for one at its door.)
+      res = await fetch(to.url, { method: "POST", headers: { authorization: `Bearer ${to.token}`, "content-type": REPORT_ARCHIVE_TYPE }, body: bytes as BodyInit, credentials: "include", redirect: "error" });
+    } catch { throw new Error(`${hostOf(to.url)} couldn't be reached. Save the report as a file and send that instead.`); }
+    if (!res.ok) {
+      const said = await res.json().then((j: { error?: unknown }) => (typeof j?.error === "string" ? j.error : ""), () => "");
+      throw refused(to.origin, res.status, (n) => res.headers.get(n), said);
+    }
+    state.sent = hostOf(to.url);
+    return state.sent;
+  } catch (e) {
+    // (Kept, so a popup opened after the browser closed the last one can say what happened.)
+    state.failed = { said: e instanceof Error ? e.message : String(e), ...(e instanceof Refused && e.door ? { door: e.door } : {}) };
+    throw e;
+  } finally {
+    await saveNow();
+    // The leave to reach that address was for this one upload, however it went.
+    void chrome.permissions.remove({ origins: [`${to.origin}/*`] }).catch(() => {});
   }
-  state.sent = hostOf(to.url);
-  await saveNow();
-  // The leave to reach that address was for this one upload.
-  void chrome.permissions.remove({ origins: [`${to.origin}/*`] }).catch(() => {});
-  return state.sent;
+}
+// One upload at a time: the popup and the browser's word that leave was given may both ask for the same one.
+let sending: Promise<string> | null = null;
+const sendOnce = (form: Form, link: unknown): Promise<string> => (sending ??= sendTo(form, link).finally(() => { sending = null; }));
+
+// What the popup asked to have sent once leave is given: sent now, if it hasn't been already.
+// Answers where it went, or throws why it didn't.
+async function sendAllowed(): Promise<string> {
+  if (sending) return sending;
+  const w = state.pending;
+  if (w) return sendOnce(w.form, w.link);
+  if (state.failed) throw new Refused(state.failed.said, state.failed.door);
+  if (state.sent) return state.sent;
+  throw new Error("There's nothing waiting to be sent: press Send again.");
 }
 
 // ---- what's said to the worker ----
 
 type Message = { t?: string; cmd?: string; payload?: unknown; tabId?: number; windowId?: number; text?: unknown; wrong?: unknown; form?: Form; link?: unknown };
+const formOf = (f: Form | undefined): Form => ({ title: String(f?.title ?? ""), actual: String(f?.actual ?? ""), expected: String(f?.expected ?? "") });
 
 async function handle(m: Message, sender: { tab?: { id?: number; url?: string }; frameId?: number; id?: string; url?: string }): Promise<unknown> {
   await ready;
@@ -241,7 +295,8 @@ async function handle(m: Message, sender: { tab?: { id?: number; url?: string };
   }
   // From the popup.
   switch (m.cmd) {
-    case "state": break;
+    // (Asked each time the popup opens: whatever a send without the popup left on the button has been seen.)
+    case "state": if (state.phase !== "recording") badge(""); break;
     case "start": await start(Number(m.tabId), Number(m.windowId)); break;
     // Opened on the recorded tab after it went somewhere new: that press covers the page it's on now.
     case "resume": if (state.phase === "recording" && m.tabId === state.tabId) await moved(state.tabId!); break;
@@ -257,7 +312,18 @@ async function handle(m: Message, sender: { tab?: { id?: number; url?: string };
     case "stop": await stop(); break;
     case "discard": await discard(); break;
     case "archive": { const { report, bytes } = await archive(m.form ?? {}); return { name: archiveName(report), data: base64(bytes), state: summary() }; }
-    case "send": return { sent: await sendTo(m.form ?? {}, m.link), state: summary() };
+    case "send": return { sent: await sendOnce(m.form ?? {}, m.link), state: summary() };
+    // Before the browser is asked for leave to reach the link's address: what to send when it's given.
+    case "sendWhenAllowed": {
+      if (state.phase !== "stopped") throw new Error("There's no finished recording.");
+      const to = readLink(m.link);
+      delete state.failed;
+      state.pending = { form: formOf(m.form), link: String(m.link), origin: to.origin, at: Date.now() };
+      await saveNow();
+      break;
+    }
+    case "sendAllowed": return { sent: await sendAllowed(), state: summary() };
+    case "sendCancelled": delete state.pending; await saveNow(); break;
     default: return undefined;
   }
   return { state: summary() };
@@ -266,6 +332,15 @@ async function handle(m: Message, sender: { tab?: { id?: number; url?: string };
 chrome.runtime.onMessage.addListener((m: Message, sender: Parameters<typeof handle>[1], respond: (v: unknown) => void) => {
   handle(m, sender).then(respond, (e) => respond({ error: e instanceof Error ? e.message : String(e), door: e instanceof Refused ? e.door : undefined }));
   return true;
+});
+// Leave to reach an address was given. If that's the one a send is waiting on, it goes now: the
+// popup that asked may have been closed by the browser's own question.
+chrome.permissions.onAdded.addListener((p: { origins?: string[] }) => {
+  void ready.then(() => {
+    const w = waitingSend(state.pending, p.origins, Date.now());
+    if (!w || state.phase !== "stopped") return;
+    return sendOnce(w.form, w.link).then(() => badge("sent"), () => badge("!"));
+  });
 });
 chrome.tabs.onUpdated.addListener((tabId: number, info: { status?: string }) => { if (info.status) void ready.then(() => moved(tabId)); });
 chrome.tabs.onRemoved.addListener((tabId: number) => { void ready.then(() => { if (state.phase === "recording" && tabId === state.tabId) return stop(true); }); });

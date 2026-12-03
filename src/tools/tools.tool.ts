@@ -77,6 +77,7 @@ const PRIVATE_CAMP_FILES = new Set([
   "job-scripts.json", // which job scripts you approved (jobs.service.ts): only your say-so writes it, so nothing else can make a script run
   "PAUSE", // the switch that stops new work (pause.store.ts): yours to lift, not a running agent's
   "errors.jsonl", "signals.jsonl", // what went wrong and what you corrected, across every project (errlog.store.ts, signals.store.ts)
+  "pr-study.json", // reviewers' words on each project's merged pull requests, kept between studies (prstudy.service.ts)
 ]);
 // And whole folders: checkpoints/ keeps copies of files as they were before each change, from every
 // conversation and project, whatever this one may see.

@@ -1,10 +1,10 @@
 // The whole page given over to the star loop while something is starting, with a line saying
 // what: the star chart while an outpost launches or the app starts again, an outpost's page while
-// it has no server to talk to. It wears the page's own theme, read from its tokens.
+// it has no server to talk to (ConnectionLoop.tsx, which fetches this apart from the page's main script). It
+// wears the page's own theme, read from its tokens.
 
-import { useEffect, useRef, useState } from "react";
-import type { Connection } from "../services/camp.service.ts";
-import { CAMP_DARK, CAMP_LIGHT, playStarLoop, type Rgb, type StarPalette } from "./starloop.ts";
+import { useEffect, useRef } from "react";
+import { CAMP_DARK, playStarLoop, type Rgb, type StarPalette } from "./starloop.ts";
 
 // Any colour CSS can write, as the three numbers the drawing wants: painted on a dot and read back.
 function rgbOf(css: string, probe: CanvasRenderingContext2D | null): Rgb | null {
@@ -21,13 +21,14 @@ const mix = (a: Rgb, b: Rgb, u: number): Rgb => [Math.round(a[0] + (b[0] - a[0])
 export function paletteOf(el: Element, probe: CanvasRenderingContext2D | null): StarPalette {
   const cs = getComputedStyle(el), read = (name: string) => rgbOf(cs.getPropertyValue(name).trim(), probe);
   const bg = read("--bg"), ink = read("--text"), accent = read("--accent");
-  if (!bg || !ink || !accent) return typeof matchMedia === "function" && matchMedia("(prefers-color-scheme: dark)").matches ? CAMP_DARK : CAMP_LIGHT;
+  if (!bg || !ink || !accent) return CAMP_DARK; // no theme to read: dark, the loop's default
   const dark = bg[0] * .299 + bg[1] * .587 + bg[2] * .114 < 128;
   // the sky round the dot: night blue over a dark page, a warmer shade of the ground on a light one
   return { bg, ink, accent, dot: accent, sky: dark ? mix(bg, CAMP_DARK.sky, .85) : mix(bg, accent, .14), dark };
 }
 
-export function StarLoop({ says }: { says: string }) {
+/** small: a little mark of it, off to one side, that covers nothing and takes no clicks (ConnectionLoop.tsx's, once the page has been up). */
+export function StarLoop({ says, small = false }: { says: string; small?: boolean }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
     const cv = canvas.current;
@@ -39,26 +40,9 @@ export function StarLoop({ says }: { says: string }) {
     return playStarLoop(cv, () => { if (++read % 60 === 0) pal = paletteOf(cv, probe); return pal; });
   }, []);
   return (
-    <div className="starloop" role="status">
+    <div className={small ? "starloop small" : "starloop"} role="status">
       <canvas ref={canvas} aria-hidden="true" />
       <p>{says}</p>
     </div>
   );
-}
-
-// How long an outpost's page may be without its server before the loop covers it: a blink of the
-// connection, or a page that connects at once, never shows it.
-const PATIENCE_MS = 3000;
-
-/** The loop over an outpost's page while it connects or reconnects, once that has gone on a while. When it gives up ("offline") the header says so instead. */
-export function ConnectionLoop({ conn }: { conn: Connection }) {
-  const waiting = conn === "connecting" || conn === "reconnecting";
-  const [shown, setShown] = useState(false);
-  useEffect(() => {
-    if (!waiting) { setShown(false); return; }
-    const timer = setTimeout(() => setShown(true), PATIENCE_MS);
-    return () => clearTimeout(timer);
-  }, [waiting]);
-  if (!shown || !waiting) return null;
-  return <StarLoop says={conn === "reconnecting" ? "Reconnecting…" : "Connecting…"} />;
 }

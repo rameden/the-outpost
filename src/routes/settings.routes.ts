@@ -3,7 +3,7 @@
 import { emit } from "../services/run/events.service.js";
 import { sandboxAvailable, SANDBOX_NEEDS } from "../services/run/sandbox.service.js";
 import { listModels } from "../providers/models.provider.js";
-import { budgetUsd, setBudgetUsd, setRuntime, parallelLimit, setParallelLimit, PARALLEL_MAX, shellSettings, approvalLevel, setApprovalLevel, setShellLists, loosensApproval, loosensShell, setShellReviewer, setPlainApprovals, questLimit, setQuestLimit, QUESTS_MAX, selfEditAllowed, setSelfEdit, autoTitlesOn, setAutoTitles, fixAttempts, setFixAttempts, FIX_ATTEMPTS_MAX, reviewChangesOn, setReviewChanges, reviewOtherProviderOn, setReviewOtherProvider, setPhoneSettings, smallModel, setSmallModel, autoExcluded, setAutoExcluded } from "../services/outposts/settings.service.js";
+import { budgetUsd, setBudgetUsd, setRuntime, parallelLimit, setParallelLimit, PARALLEL_MAX, shellSettings, approvalLevel, setApprovalLevel, setShellLists, loosensApproval, loosensShell, setShellReviewer, setPlainApprovals, questLimit, setQuestLimit, QUESTS_MAX, selfEditAllowed, setSelfEdit, autoTitlesOn, setAutoTitles, fixAttempts, setFixAttempts, FIX_ATTEMPTS_MAX, reviewChangesOn, setReviewChanges, reviewOtherProviderOn, setReviewOtherProvider, reviewProviders, setReviewProvider, setPhoneSettings, smallModel, setSmallModel, autoExcluded, setAutoExcluded } from "../services/outposts/settings.service.js";
 import { claudeLogin } from "../providers/claude-code.provider.js";
 import { forgetRunnerProbes, runnerConfig, runnerModel, type RunnerId } from "../providers/acp.provider.js";
 import { runnerState, runnersState } from "../providers/runners.provider.js";
@@ -11,7 +11,8 @@ import { runnerSettings, setRunnerSettings } from "../services/outposts/settings
 import { w as word } from "../services/crew/words.service.js";
 import { drive, setDrive } from "../services/outposts/settings.service.js";
 import { phoneConfig } from "../services/integrations/phone.service.js";
-import { setAnthropicKey, approveProvider, connectProvider, disconnectProvider } from "../providers/providers.provider.js";
+import { setAnthropicKey, approveProvider, connectProvider, disconnectProvider, providersState } from "../providers/providers.provider.js";
+import { RUNNER_NAMES } from "../shared/runners.js";
 import { connectVoice, disconnectVoice, listVoices, setVoice, speak } from "../services/integrations/voice.service.js";
 import { writeModelGuide } from "../services/routing/modelguide.service.js";
 import { isAutoChoice, POLICY } from "../services/routing/routing.service.js";
@@ -114,17 +115,33 @@ export const settingsRoutes: Route[] = [
 
   // Name new conversations with the smallest model ({ on }).
   // After a quest: how many times it's sent back to fix failing checks ({ fixAttempts }), and
-  // whether changes are reviewed before the report ({ review }), and whether that review goes to a
-  // model from a different provider than the author's ({ otherProvider }).
-  post("/api/quest-checks", { fixAttempts: sent, review: sent, otherProvider: sent }, ({ res, body }) => {
+  // whether changes are reviewed before the report ({ review }), whether that review goes to a
+  // model from a different maker than the author's ({ otherProvider }), and which providers you've
+  // approved to take it ({ reviewer: { id, on } }: that provider is sent the diff and bills you).
+  // Turning the review by another provider on, or approving a provider for it, sends the crew's
+  // changes to another company and bills you there: that's done on the camp's own machine. Turning
+  // it off, or taking an approval back, works from anywhere.
+  post("/api/quest-checks", { fixAttempts: sent, review: sent, otherProvider: sent, reviewer: sent }, ({ req, res, body }) => {
+    const r = body.reviewer as { id?: unknown; on?: unknown } | null | undefined;
+    // Only a real true or false: the check below and the write after it read the same value, so
+    // nothing else (1, "true", {}) can slip past the one and be taken as on by the other.
+    if (body.otherProvider !== undefined && typeof body.otherProvider !== "boolean") throw refuse(400, "otherProvider is true or false.");
+    if (body.reviewer !== undefined && typeof r?.on !== "boolean") throw refuse(400, "A reviewer's on is true or false.");
+    if (body.otherProvider === true && !reviewOtherProviderOn() && !fromHere(req)) throw refuse(403, onlyHere("The review by another provider is turned on", "From here you can turn it off."));
+    if (r?.on === true && typeof r.id === "string" && !reviewProviders().includes(r.id) && !fromHere(req)) throw refuse(403, onlyHere(`A provider is approved to review the ${word("crew")}'s changes`, "From here you can take an approval back."));
     if (body.fixAttempts !== undefined) {
       const n = Number(body.fixAttempts);
       if (!Number.isFinite(n) || n < 0 || n > FIX_ATTEMPTS_MAX) throw refuse(400, `Fix attempts go from 0 to ${FIX_ATTEMPTS_MAX}.`);
       setFixAttempts(n);
     }
     if (body.review !== undefined) setReviewChanges(!!body.review);
-    if (body.otherProvider !== undefined) setReviewOtherProvider(!!body.otherProvider);
-    return send(res, 200, { ok: true, fixAttempts: fixAttempts(), reviewChanges: reviewChangesOn(), reviewOtherProvider: reviewOtherProviderOn() });
+    if (body.otherProvider !== undefined) setReviewOtherProvider(body.otherProvider === true);
+    if (body.reviewer !== undefined) {
+      const known = [...providersState().map((p) => p.id as string), ...Object.keys(RUNNER_NAMES)];
+      if (!r || typeof r.id !== "string" || !known.includes(r.id)) throw refuse(400, `A reviewer is one of: ${known.join(", ")}.`);
+      setReviewProvider(r.id, r.on === true);
+    }
+    return send(res, 200, { ok: true, fixAttempts: fixAttempts(), reviewChanges: reviewChangesOn(), reviewOtherProvider: reviewOtherProviderOn(), reviewProviders: reviewProviders() });
   }),
 
   // Rename this outpost ({ name }): the header, the page's title, notifications and the packs'
@@ -190,6 +207,7 @@ export const settingsRoutes: Route[] = [
   post("/api/providers/disconnect", { id: text }, ({ res, body }) => {
     const gone = disconnectProvider(body.id);
     if (gone && smallModel()?.startsWith(`${body.id}:`)) setSmallModel(null); // its small-jobs model went with it
+    if (gone) setReviewProvider(body.id, false); // and its approval to review: a key added later is asked about afresh
     if (gone) void writeModelGuide().catch(() => {});
     return send(res, 200, { ok: gone });
   }, { fails: fixableOr(500) }),

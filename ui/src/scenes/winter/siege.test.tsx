@@ -5,6 +5,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { Doing, Stage } from "../scene.ts";
 import { castleAt, stageWith } from "./snow.fixtures.ts";
 import { SIEGE } from "./siege.tsx";
+import { xOf } from "../bits.fixtures.ts";
 
 beforeEach(() => { vi.useFakeTimers(); vi.stubGlobal("innerWidth", 1280); });
 afterEach(() => { cleanup(); vi.useRealTimers(); vi.unstubAllGlobals(); });
@@ -35,7 +36,7 @@ test("they attack from the window's middle, or round the back if the Composer's 
     const { doing } = doings(stage);
     const { container, unmount } = render(<div className="scene-play"><SIEGE.View stage={stage} doing={doing} rand={() => 0.3} /></div>);
     beats(16);
-    const x = parseFloat((container.querySelector(".siege-ram") as HTMLElement).style.left);
+    const x = xOf(container.querySelector(".siege-ram")!);
     unmount();
     return x;
   };

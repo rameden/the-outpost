@@ -1,12 +1,13 @@
 # Evals
 
-Evidence that the crew does what it should: single answers, the orchestration loop, and Auto's choice of model.
+Evidence that the crew does what it should: single answers, the orchestration loop, Auto's choice of model, and memory recall.
 
 | What | Command | Calls a paid model? |
 | --- | --- | --- |
 | Check the cases and rehearse the loop rules | `npm run eval -- --dry` | No (part of `npm test`) |
 | Score Auto routing against labelled tasks | `npm run eval:routing` | No (part of `npm test`) |
 | Summarise the routing log | `npm run routing:report` | No |
+| Score memory recall, by words alone and by words and meaning | `npm run eval:recall` | No (the local model; `-- --cached` is part of `npm test`) |
 | Run the cases | `npm run eval` | **Yes** |
 | Compare a saved run with the baseline | `npm run eval -- --compare-only evals/results/<time>.json` | No |
 | List the cases made from real runs | `npm run eval:replay` | No |
@@ -61,6 +62,14 @@ The `size-*` cases (`evals/size.ts`) are five jobs from smallest to largest, eac
 What decides a case is the work, tried by a script the crew never sees (it is passed to `node` on the command line, never written into the folder). How many crew members were sent, whether a plan was drawn up and whether there was a review are **recorded, not required**: they show in the result and never fail a case. Read them down the ladder with the cost: a plan or a review on `size-1` is a finding, and so is `size-5` with neither.
 
 They are in the baseline since 2026-11-29 (five trials each, all passing). What was recorded down the ladder: the Quartermaster drew a plan for every job, `size-1` included, in all five trials; the Artificer did every job, sending a second Artificer (a helper) only on `size-3` in two of five and never anyone else, so `size-4` and `size-5` never had three crew members and `size-5`'s README was the Artificer's too. None was reviewed, because review is off in these cases (none sets `review`), so "the Warden reviewed it" reads as the setting, not the crew.
+
+## Memory recall
+
+`evals/recall.ts` asks 50 questions of one crew member's memory (32 lines, `evals/recall-cases.ts`) two ways: by words alone, as recall was before meaning, and by words and meaning (`recallHybrid`, what the recall tool uses). 18 are asked another way, so the right line shares few or none of their words; 20 have some of the right line's words and some of other lines', so more than one line is plausible by words (a few are made so that meaning could pull a wrong line up); 12 use the line's own words. It scores recall@1, @3 and @5 and MRR for each.
+
+The model is the real one, run on this machine (fetched once, 23 MB, if it isn't here yet). Its vectors for every text the eval needs are kept in `evals/recall-vectors.json`, so `npm test` scores from those without the model and holds the result to `evals/recall-floor.json` and to never doing worse than words alone. After changing the cases or the model, run `npm run eval:recall -- --save --set-floor` to keep the new vectors and set the floor from that run; the floor isn't set where words and meaning do worse than words alone.
+
+When the floor was set (12/03/2026), recall@3: asked another way, words alone 0% and words and meaning 50% (MRR 0.47); with some of the line's words, 55% and 100% (MRR 0.53 and 0.98); in its own words, both 100%. No question came out lower with meaning than with words alone. Words alone rarely puts the right line anywhere but first: a line has to hold most of the question's words to count at all, so it either comes first or isn't found. Of the nine paraphrases not found, three have the right line closest of all but under the bar a line must clear (`RECALL_AT`, 0.35: they were at 0.30, 0.24 and 0.19), and six the model itself puts below a wrong line.
 
 ## Playing a real run again
 

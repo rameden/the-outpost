@@ -9,6 +9,7 @@ import { dueJobs, runJob, claimScheduler, returnSlot, toInbox } from "./schedule
 import { IDLE_FOR, lastAsked, nightDue, runNight } from "./nightshift.service.js";
 import { prWatchOn, uploadKeepDays } from "../outposts/settings.service.js";
 import { pruneUploads } from "../outposts/uploads.service.js";
+import { tidyReports } from "../browser/reportkeeping.service.js";
 import { freshPulls } from "../projects/pulls.service.js";
 import { freshTeamPulls } from "../projects/teampulls.service.js";
 import { briefDue, writeBrief } from "../reports/brief.service.js";
@@ -70,6 +71,19 @@ function tidyUploads() {
 export function startUploadTidy() {
   setTimeout(tidyUploads, 60_000).unref();
   setInterval(tidyUploads, 24 * 3_600_000).unref();
+}
+
+// Bug reports this outpost has had for 90 days are deleted, unless a ticket or a conversation still
+// refers to one (reportkeeping.service.ts, which says what went in the feed): a little after
+// start-up and then once a day, and never from inside a save or a listing.
+function tidyOldReports() {
+  try {
+    if (tidyReports().unsure) console.log("🧹 Couldn't work out which bug reports are still referred to, so none was deleted for its age this time.");
+  } catch (e: any) { failed("clearing old bug reports", e); }
+}
+export function startReportTidy() {
+  setTimeout(tidyOldReports, 90_000).unref();
+  setInterval(tidyOldReports, 24 * 3_600_000).unref();
 }
 
 // The feed file is trimmed at start-up; a camp that stays up for weeks checks now and then too.

@@ -5,17 +5,52 @@
 // own (the page's scripts can't see it or call its binding), the finder in the page itself. Both
 // share one description of an element (PAGE_LOCATORS), so what recording calls a button's name is
 // what replay looks for.
+//
+// A page built of web components keeps its elements in shadow roots, where a css path is only one
+// thing's within its own root and document.querySelectorAll doesn't look. So a locator carries the
+// chain of hosts it's inside (hosts), and finding it walks their (open) shadow roots. A closed
+// root can't be seen into by anyone: what's done in one is recorded as done to its host.
+//
+// A frame is another page, and its own page isn't followed: what's done in one isn't recorded. The
+// recorder says when focus goes into one, so the report has a note where steps may be missing.
 
 import type { StepLocator } from "../../shared/bugreport.js";
+import { SHOWING_GLOBAL } from "../../shared/reportbuild.js";
 export { sayLocator } from "../../shared/bugreport.js";
 
 export const RECORDER_WORLD = "outpost_recorder";
 export const RECORDER_BINDING = "__outpostRecord";
 
-// roleOf, labelOf, nameOf, cssOf, describe, fieldOf, visible: plain ES2019, no page globals trusted
-// beyond the DOM's own.
+// roleOf, labelOf, nameOf, cssOf, hostsOf, rootAt, describe, fieldOf, visible, focused: plain ES2019,
+// no page globals trusted beyond the DOM's own.
 export const PAGE_LOCATORS = String.raw`
 const clean = (s) => String(s == null ? "" : s).replace(/\s+/g, " ").trim().slice(0, 80);
+// The root an element is in: the document, or the shadow root of the element that hosts it.
+const rootOf = (e) => { const r = e.getRootNode ? e.getRootNode() : null; return r && r.querySelectorAll ? r : document; };
+// The root a chain of hosts leads to (the document, for none), or nothing when one of them isn't
+// there or has no open shadow root.
+function rootAt(hosts) {
+  let root = document;
+  for (const h of hosts || []) {
+    let host = null;
+    try { host = root.querySelector(h); } catch (e) { return null; }
+    if (!host || !host.shadowRoot) return null;
+    root = host.shadowRoot;
+  }
+  return root;
+}
+// The page and every open shadow root on it (up to a good many).
+function openRoots() {
+  const roots = [document];
+  for (let i = 0; i < roots.length && roots.length < 500; i++) for (const e of roots[i].querySelectorAll("*")) if (e.shadowRoot && roots.length < 500) roots.push(e.shadowRoot);
+  return roots;
+}
+// The element with focus, through shadow roots.
+function focused() {
+  let a = document.activeElement;
+  while (a && a.shadowRoot && a.shadowRoot.activeElement) a = a.shadowRoot.activeElement;
+  return a;
+}
 const INPUT_ROLES = { checkbox: "checkbox", radio: "radio", button: "button", submit: "button", reset: "button", image: "button", range: "slider", number: "spinbutton", search: "searchbox" };
 const TAG_ROLES = { BUTTON: "button", SELECT: "combobox", TEXTAREA: "textbox", SUMMARY: "button", IMG: "img", OPTION: "option" };
 function roleOf(e) {
@@ -35,7 +70,8 @@ function labelOf(e) {
   if (clean(al)) return clean(al);
   const lb = e.getAttribute("aria-labelledby");
   if (lb) {
-    const s = clean(lb.split(/\s+/).map((id) => { const n = document.getElementById(id); return n ? n.textContent : ""; }).join(" "));
+    const root = rootOf(e), ids = root.getElementById ? root : document;
+    const s = clean(lb.split(/\s+/).map((id) => { const n = ids.getElementById(id); return n ? n.textContent : ""; }).join(" "));
     if (s) return s;
   }
   // (A label's words, without those of a field it wraps: a select's options aren't its name.)
@@ -61,10 +97,10 @@ function nameOf(e, role) {
 }
 function cssOf(e) {
   const esc = (s) => (window.CSS && CSS.escape ? CSS.escape(s) : String(s).replace(/[^\w-]/g, "\\$&"));
-  const parts = [];
+  const parts = [], root = rootOf(e);
   let n = e;
   while (n && n.nodeType === 1 && parts.length < 6) {
-    if (n.id && document.querySelectorAll("#" + esc(n.id)).length === 1) { parts.unshift("#" + esc(n.id)); break; }
+    if (n.id && root.querySelectorAll("#" + esc(n.id)).length === 1) { parts.unshift("#" + esc(n.id)); break; }
     const tag = n.tagName.toLowerCase();
     if (tag === "html" || tag === "body") { parts.unshift(tag); break; }
     const p = n.parentElement;
@@ -81,9 +117,18 @@ function cssOf(e) {
   }
   return parts.join(" > ");
 }
+// The elements whose shadow roots it's inside, outermost first, each by its css in its own root.
+function hostsOf(e) {
+  const hosts = [];
+  let r = rootOf(e);
+  while (r && r.host && hosts.length < 8) { hosts.unshift(cssOf(r.host)); r = rootOf(r.host); }
+  return r && r.host ? null : hosts; // (deeper than a locator goes: it's described without them)
+}
 function describe(e) {
   const role = roleOf(e);
   const d = { tag: e.tagName.toLowerCase(), css: cssOf(e) };
+  const hosts = hostsOf(e);
+  if (hosts && hosts.length) d.hosts = hosts;
   const id = e.getAttribute("data-testid");
   if (id) d.testId = String(id).slice(0, 120);
   if (role) d.role = role;
@@ -112,10 +157,49 @@ function visible(e) {
   const s = getComputedStyle(e);
   return s.visibility !== "hidden" && s.display !== "none";
 }
+// Asked before a picture of the page is kept: is something showing that isn't kept? Answers
+// { held: true } if one of these fields is showing what it holds: each is named by its key
+// (fieldKey in reportbuild.ts), a line each: the page it's on, the shadow hosts it's inside there,
+// then its css. A password field shows dots; one turned to text by "show password", a card number
+// or a one-time code can be read. A frame kept among them (one that takes a payment or a sign-in)
+// shows whatever was typed in it, which nobody here can see: it counts whenever it's on the page.
+// Otherwise { held: false, fields }: every other field on the page (in its open shadow roots too)
+// that's showing something, as fieldOf describes it, for whoever asked to judge by (a card number
+// typed before the recording began was never heard, and a field the page drew again is at another
+// path). Too many to list is answered as held.
+function showing(keys) {
+  const here = location.origin + location.pathname;
+  for (const key of keys) {
+    const path = String(key).split("\n"), page = path.shift(), css = path.pop();
+    if (page !== here || !css) continue;
+    const root = rootAt(path);
+    if (!root) continue;
+    let found = [];
+    try { found = root.querySelectorAll(css); } catch (e) { continue; }
+    for (const e of found) {
+      if (!visible(e)) continue;
+      // (A frame, or a web component keys were typed at: what's in it can't be seen from here.)
+      if (e.tagName === "IFRAME" || e.tagName === "FRAME" || e.tagName.indexOf("-") > 0) return { held: true };
+      const held = e.isContentEditable ? e.innerText : e.value;
+      if (held && !(e.tagName === "INPUT" && String(e.type).toLowerCase() === "password")) return { held: true };
+    }
+  }
+  const fields = [], seen = {};
+  for (const root of openRoots()) for (const e of root.querySelectorAll("input,textarea")) {
+    if (!e.value || (e.tagName === "INPUT" && /^(password|hidden|checkbox|radio|button|submit|reset|file|image|range|color)$/i.test(e.type)) || !visible(e)) continue;
+    const f = fieldOf(e), k = f.type + "|" + f.auto + "|" + f.name;
+    if (seen[k]) continue;
+    seen[k] = true;
+    if (fields.length >= 200) return { held: true };
+    fields.push(f);
+  }
+  return { held: false, fields };
+}
 `;
 
 // The recorder: listens for what you do and tells the server through its binding, one JSON message
-// per thing done. Only the top page records (frames inside it aren't followed yet). A click made by
+// per thing done. Only the top page records: a frame inside it isn't followed, and focus going into
+// one is told as that ("frame"), so the report can say steps may be missing there. A click made by
 // the keyboard or by a label (detail 0) isn't one: the key or the label's own click already is.
 // (Put in by recorderScript, which says first which setting-up of the page it belongs to: a script
 // left over from an earlier one, in a world of its own, is told apart by that and not heard.)
@@ -123,6 +207,7 @@ export const RECORDER_SCRIPT = String.raw`(() => {
   if (window !== window.top || globalThis.__outpostRecorder) return;
   globalThis.__outpostRecorder = true;
   ${PAGE_LOCATORS}
+  globalThis.${SHOWING_GLOBAL} = showing;
   const tell = (o) => { try { o.url = location.href; o.t = Date.now(); o.g = globalThis.__outpostEar; globalThis.${RECORDER_BINDING}(JSON.stringify(o)); } catch (e) { /* not recording any more */ } };
   const targetOf = (ev) => {
     const p = ev.composedPath ? ev.composedPath() : [];
@@ -138,17 +223,36 @@ export const RECORDER_SCRIPT = String.raw`(() => {
     if (!e) return;
     tell({ kind: "click", target: describe(e.closest(ACTIONABLE) || e), x: Math.round(ev.clientX), y: Math.round(ev.clientY) });
   }, true);
+  const chose = (e) => {
+    const o = e.selectedOptions && e.selectedOptions[0];
+    tell({ kind: "select", target: describe(e), value: String(e.value).slice(0, 500), option: o ? clean(o.textContent) : "" });
+  };
+  // (A select tells of a choice twice, by input and by change, and they're kept as one step. Only
+  // input comes out of a shadow root, so it's the one a web component's select is heard by.)
   document.addEventListener("input", (ev) => {
     const e = targetOf(ev);
-    if (!e || e.tagName === "SELECT" || !textField(e)) return;
+    if (!e) return;
+    if (e.tagName === "SELECT") return chose(e);
+    if (!textField(e)) return;
     tell({ kind: "type", target: describe(e), field: fieldOf(e), text: String(e.isContentEditable ? e.innerText : e.value).slice(0, 5000) });
   }, true);
   document.addEventListener("change", (ev) => {
     const e = targetOf(ev);
-    if (!e || e.tagName !== "SELECT") return;
-    const o = e.selectedOptions && e.selectedOptions[0];
-    tell({ kind: "select", target: describe(e), value: String(e.value).slice(0, 500), option: o ? clean(o.textContent) : "" });
+    if (e && e.tagName === "SELECT") chose(e);
   }, true);
+  // Focus gone into a frame: the page loses it (blur) or the element that had it does (focusout),
+  // and the frame is then the page's active element. Told once each time focus goes in.
+  let inFrame = null;
+  const frameCheck = () => setTimeout(() => {
+    const a = focused();
+    if (!a || (a.tagName !== "IFRAME" && a.tagName !== "FRAME")) { inFrame = null; return; }
+    if (a === inFrame) return;
+    inFrame = a;
+    tell({ kind: "frame", target: describe(a), title: clean(a.getAttribute("title")), name: clean(a.getAttribute("name")), src: String(a.src || "").slice(0, 2000) });
+  }, 0);
+  window.addEventListener("blur", frameCheck);
+  document.addEventListener("focusout", frameCheck, true);
+  document.addEventListener("focusin", () => { inFrame = null; }, true);
   document.addEventListener("keydown", (ev) => {
     if (!ev.isTrusted || ev.repeat) return;
     const k = ev.key;
@@ -179,32 +283,46 @@ export const RECORDER_SCRIPT = String.raw`(() => {
 
 // Find the element a locator names and do one thing with it, in the page. Answers
 // { found, by, many, x, y, field } (the middle of it, once scrolled into view), or { found: false }.
+// It's looked for in the root the recording had it in (the page, or the shadow root its hosts lead
+// to). Not there, it's looked for in every other open shadow root and the page, by what it is
+// (test id, role and name, label, placeholder, text) and never by its css path, which outside its
+// own root is some other element's: found that way, the answer says so (moved).
 // what: "point" just finds it; "focus" focuses it and selects what it holds; "select" chooses an
 // option by value; "scroll" scrolls it to value's x, y.
 export function actExpression(loc: StepLocator, what: "point" | "focus" | "select" | "scroll", value?: unknown): string {
   return String.raw`(() => {
   ${PAGE_LOCATORS}
   const loc = ${JSON.stringify(loc)}, what = ${JSON.stringify(what)}, value = ${JSON.stringify(value ?? null)};
-  const all = (sel) => { try { return Array.from(document.querySelectorAll(sel)); } catch (e) { return []; } };
   const quote = (s) => String(s).replace(/["\\]/g, "\\$&");
   const ROLE_TAGS = "[role],a,button,input,select,textarea,summary,h1,h2,h3,h4,h5,h6,img,option";
-  const tries = [];
-  if (loc.testId) tries.push(["test id", () => all('[data-testid="' + quote(loc.testId) + '"]')]);
-  if (loc.role && loc.name) tries.push(["role and name", () => all(ROLE_TAGS).filter((e) => roleOf(e) === loc.role && nameOf(e, loc.role) === loc.name)]);
-  if (loc.label) tries.push(["label", () => all("input,textarea,select,[contenteditable]").filter((e) => labelOf(e) === loc.label)]);
-  if (loc.placeholder) tries.push(["placeholder", () => all("input,textarea").filter((e) => clean(e.getAttribute("placeholder")) === loc.placeholder)]);
-  if (loc.text) tries.push(["text", () => all(loc.tag || "*").filter((e) => clean(e.innerText || e.textContent) === loc.text)]);
-  if (loc.css) tries.push(["css", () => all(loc.css)]);
-  const byCss = loc.css ? all(loc.css)[0] : null;
-  let el = null, by = "", many = 0;
-  for (const [name, find] of tries) {
-    const got = find();
-    const shown = got.filter(visible);
-    const pool = shown.length ? shown : got;
-    if (!pool.length) continue;
-    el = pool.length > 1 && byCss && pool.includes(byCss) ? byCss : pool[0];
-    by = name; many = pool.length;
-    break;
+  let el = null, by = "", many = 0, moved = false;
+  // Look in these roots: css says whether its css path means anything there.
+  const look = (roots, css) => {
+    const all = (sel) => { const out = []; for (const r of roots) { try { out.push.apply(out, Array.from(r.querySelectorAll(sel))); } catch (e) { /* not a selector */ } } return out; };
+    const tries = [];
+    if (loc.testId) tries.push(["test id", () => all('[data-testid="' + quote(loc.testId) + '"]')]);
+    if (loc.role && loc.name) tries.push(["role and name", () => all(ROLE_TAGS).filter((e) => roleOf(e) === loc.role && nameOf(e, loc.role) === loc.name)]);
+    if (loc.label) tries.push(["label", () => all("input,textarea,select,[contenteditable]").filter((e) => labelOf(e) === loc.label)]);
+    if (loc.placeholder) tries.push(["placeholder", () => all("input,textarea").filter((e) => clean(e.getAttribute("placeholder")) === loc.placeholder)]);
+    if (loc.text) tries.push(["text", () => all(loc.tag || "*").filter((e) => clean(e.innerText || e.textContent) === loc.text)]);
+    if (css && loc.css) tries.push(["css", () => all(loc.css)]);
+    const byCss = css && loc.css ? all(loc.css)[0] : null;
+    for (const [name, find] of tries) {
+      const got = find();
+      const shown = got.filter(visible);
+      const pool = shown.length ? shown : got;
+      if (!pool.length) continue;
+      el = pool.length > 1 && byCss && pool.includes(byCss) ? byCss : pool[0];
+      by = name; many = pool.length;
+      return true;
+    }
+    return false;
+  };
+  const home = rootAt(loc.hosts);
+  if (!(home && look([home], true))) {
+    // Every open shadow root on the page, and the page (but not where it's been looked for).
+    const others = openRoots().filter((r) => r !== home);
+    moved = others.length > 0 && look(others, false);
   }
   if (!el) return { found: false };
   if (el.scrollIntoView) el.scrollIntoView({ block: "center", inline: "center" });
@@ -221,9 +339,29 @@ export function actExpression(loc: StepLocator, what: "point" | "focus" | "selec
   }
   if (what === "scroll" && value) el.scrollTo(value.x || 0, value.y || 0);
   const r = el.getBoundingClientRect();
-  return { found: true, by, many, x: r.left + r.width / 2, y: r.top + r.height / 2, shown: visible(el), field: fieldOf(el), value: "value" in el ? String(el.value).slice(0, 5000) : "" };
+  return { found: true, by, many, moved, x: r.left + r.width / 2, y: r.top + r.height / 2, shown: visible(el), field: fieldOf(el), value: "value" in el ? String(el.value).slice(0, 5000) : "" };
 })()`;
 }
+
+// Asked of a page before a picture of it is kept: is one of the recording's masked fields (by
+// key) showing what it holds, and what other fields are showing something? The answer is judged
+// by showsSecret (reportbuild.ts).
+export const showingExpression = (keys: string[]): string => `(() => {
+${PAGE_LOCATORS}
+return showing(${JSON.stringify(keys)});
+})()`;
+
+// Set what the element with focus holds, where typing into it didn't (a date, a range): in the
+// page, through shadow roots.
+export const setFocusedExpression = (text: string): string => `(() => {
+${PAGE_LOCATORS}
+const e = focused();
+if (!e || !("value" in e)) return;
+const set = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(e), "value");
+if (set && set.set) set.set.call(e, ${JSON.stringify(text)}); else e.value = ${JSON.stringify(text)};
+e.dispatchEvent(new Event("input", { bubbles: true, composed: true }));
+e.dispatchEvent(new Event("change", { bubbles: true }));
+})()`;
 
 // The same locator as Playwright writes it, in the order replay tries them.
 export function playwrightLocator(l: StepLocator): string {
@@ -233,7 +371,8 @@ export function playwrightLocator(l: StepLocator): string {
   if (l.label) return `page.getByLabel(${q(l.label)}, { exact: true })`;
   if (l.placeholder) return `page.getByPlaceholder(${q(l.placeholder)}, { exact: true })`;
   if (l.text) return `page.getByText(${q(l.text)}, { exact: true })`;
-  return `page.locator(${q(l.css)})`;
+  // (Playwright looks into open shadow roots by itself, but a css path is one root's: each host is named in turn.)
+  return `page${[...(l.hosts ?? []), l.css].map((css) => `.locator(${q(css)})`).join("")}`;
 }
 
 // What the page said a locator is, kept only if it has the right shape: shared with the recorder extension.

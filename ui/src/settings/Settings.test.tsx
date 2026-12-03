@@ -105,6 +105,10 @@ test("General keeps to the camp's basics: looks, notifications and other devices
   show("devices");
   expect(screen.getByText("Other devices")).toBeTruthy();
   expect(screen.getByText("Uploads")).toBeTruthy();
+  // How long bug reports are kept, and how many, is said where the other kept files are.
+  expect(screen.getByText("Bug reports")).toBeTruthy();
+  expect(screen.getByText(/Kept 90 days, with room for 200 reports or 1 GB\./)).toBeTruthy();
+  expect(screen.getByText(/kept for 90 days from when this outpost first had it, then deleted.*what went is said in the feed.*a ticket or a conversation still refers to is kept on/)).toBeTruthy();
   cleanup();
   show("notifications");
   expect(screen.getByText("Browser notifications")).toBeTruthy();

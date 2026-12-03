@@ -51,7 +51,8 @@ type Settings = {
   fixAttempts?: number;   // how many times a quest is sent back to fix its own failing checks (0 = never)
   reviewChanges?: boolean; // have the Warden review what changed before the Quartermaster reports
   browserLookback?: boolean; // the built-in browser keeps the last five minutes of your tabs, for a bug report after the fact (lookback.service.ts); off unless true
-  reviewOtherProvider?: boolean; // have that review done by a model from a different provider than the author's, when one can take it (crossreview.service.ts); on unless false
+  reviewOtherProvider?: boolean; // have that review done by a model from a different maker than the author's, when an approved provider can take it (crossreview.service.ts); off unless true
+  reviewProviders?: string[];    // the providers you've approved to review changes: each is sent the diff and the files its reviewer reads, and bills you for it
   runFoundChecks?: boolean; // in a folder with no checks of its own, run the ones the camp finds there (verify.service.ts); off unless true
   prWatch?: boolean;       // look at the pull requests of recent worktrees now and then (pulls.service.ts); on unless false
   githubLogin?: string;    // the GitHub account this outpost works as: its gh calls, pushes and pull requests (github.service.ts); gh's active account unless set
@@ -247,12 +248,25 @@ export function setReviewChanges(on: boolean) {
   if (on) s.reviewChanges = true; else delete s.reviewChanges;
   save(s);
 }
-// That review, by a model from a different provider than the one that wrote the change, when
-// another provider is connected and can take it. On unless you turn it off: it costs no more runs.
-export const reviewOtherProviderOn = () => read().reviewOtherProvider !== false;
+// That review, by a model from a different maker than the one that wrote the change, on a provider
+// you've approved for it. Off unless you turn it on: the review then goes to another company, which
+// is sent the diff and the files the reviewer reads, and bills you for it. (It was on unless turned
+// off once; a camp that never touched it reads as off now, since nothing ever stored `true`.)
+export const reviewOtherProviderOn = () => read().reviewOtherProvider === true;
 export function setReviewOtherProvider(on: boolean) {
   const s = load();
-  if (on) delete s.reviewOtherProvider; else s.reviewOtherProvider = false;
+  if (on) s.reviewOtherProvider = true; else delete s.reviewOtherProvider;
+  save(s);
+}
+// The providers you've approved to review changes, one by one. Apart from the approval for
+// confidential projects (providersApproved): that one says a provider may see a project's work at
+// all, this one that it may be sent changes to review, and charge for it, without asking each time.
+export const reviewProviders = (): string[] => own(read().reviewProviders ?? []);
+export function setReviewProvider(id: string, on: boolean) {
+  const s = load();
+  const next = new Set(s.reviewProviders ?? []);
+  if (on) next.add(id); else next.delete(id);
+  if (next.size) s.reviewProviders = [...next].sort(); else delete s.reviewProviders;
   save(s);
 }
 // The built-in browser keeps the last five minutes of what you do on your own tabs, in memory, so

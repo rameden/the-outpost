@@ -24,7 +24,7 @@
 // The thresholds were set against a real camp's memory (66 lines in 11 places, 29 wiki stretches,
 // 200 runs, 348 sessions: 970 pieces), and each says beside it what was seen there.
 
-import { cosine, embedTexts, embedderState, modelFetched, modelsDir, MODEL, MODEL_BYTES, MODEL_KEY } from "./embedder.service.js";
+import { cosine, embedTexts, embedderResting, embedderState, modelFetched, modelsDir, MODEL, MODEL_BYTES, MODEL_KEY } from "./embedder.service.js";
 import { parseEntry, type Meaning } from "./memfit.service.js";
 import { indexAvailable, indexStamp, meantDocs, turnParts, type Doc, type Scope } from "./searchindex.service.js";
 import { semanticRecall } from "../outposts/settings.service.js";
@@ -34,9 +34,12 @@ const PIECE = 1200;       // characters of a piece that are embedded: about what
 const CHUNK = 900, CHUNKS = 4; // a long request is read in up to this many stretches, and a line is as close as its closest
 const FIT_WAIT = 250;     // how long a prompt waits for its request to be embedded (it's a few milliseconds once the model is loaded)
 
-// On: switched on in Settings (it is unless turned off), a search index to list the pieces, and an embedder that isn't barred.
+// On: switched on in Settings (it is unless turned off), a search index to list the pieces, and an
+// embedder that isn't barred. Not while the model is resting after a failure (offline, not
+// installed): there'd be nothing to put texts through, so listing and hashing every piece of the
+// camp on each prompt would be for nothing. It's tried again once the pause is over (embedder.service.ts).
 export const semanticOn = (): boolean => {
-  try { return semanticRecall() && embedderState().state !== "off" && indexAvailable(); } catch { return false; }
+  try { return semanticRecall() && embedderState().state !== "off" && !embedderResting() && indexAvailable(); } catch { return false; }
 };
 
 // What of a piece is embedded. A memory line without its date and pin (so pinning a line, or the
@@ -89,6 +92,8 @@ export function catchUp(): Promise<number> {
   catching = (async () => {
     const stamp = indexStamp();
     const texts = [...new Set(meantDocs().map(meantText).filter((t) => t.trim()))];
+    // What was forgotten or changed since leaves a vector no piece has: dropped now, while the list is at hand.
+    keepOnly(MODEL_KEY, MODEL.dims, texts);
     const have = store();
     // (Shortest first: texts of a length go through the model together, with less padding between them.)
     const missing = texts.filter((t) => !have.has(t)).sort((a, b) => a.length - b.length);
@@ -100,7 +105,6 @@ export function catchUp(): Promise<number> {
       putVectors(MODEL_KEY, MODEL.dims, part.map((text, n) => ({ text, vector: got[n] })));
       done += part.length;
     }
-    if (store().count > texts.length * 2) keepOnly(MODEL_KEY, MODEL.dims, texts); // most of what's kept is of texts that have gone
     caught.set(camp, `${stamp}\n${store().count}`);
     return done;
   })().catch(() => 0).finally(() => { catching = undefined; });

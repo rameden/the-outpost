@@ -10,6 +10,7 @@ import { DWARF } from "../../visitors/dwarves.ts";
 import type { Paint } from "../../visitors/visit.ts";
 import { PX, type Activity, type Stage, type ViewProps } from "../scene.ts";
 import { Bubble, Visitor } from "../bits.tsx";
+import { useSceneClock } from "../clock.ts";
 
 const SP = 24;          // from each dwarf to the next in line (px; a dwarf's 27 across)
 const START = 2;        // the line as it comes in
@@ -46,16 +47,6 @@ export function places(stage: Stage, rand: () => number, dir: 1 | -1 = 1): numbe
   return chosen.sort((a, b) => (a - b) * dir);
 }
 
-// How long since it was first drawn, in ms, brought up to date every 60 ms (so it moves in steps).
-function useClock(every = 60): number {
-  const [t, setT] = useState(0);
-  useEffect(() => {
-    const t0 = Date.now();
-    const id = setInterval(() => setT(Date.now() - t0), every);
-    return () => clearInterval(id);
-  }, [every]);
-  return t;
-}
 
 // Which way, how fast, who's waiting where, and when each one's joined: all set when it starts.
 function plan(stage: Stage, rand: () => number) {
@@ -71,7 +62,7 @@ function plan(stage: Stage, rand: () => number) {
 }
 
 function Conga({ stage, doing, rand }: ViewProps) {
-  const t = useClock();
+  const t = useSceneClock(60); // in steps of 60 ms
   const [run] = useState(() => plan(stage, rand));
   const { dir, spots, v, from, joins, end, total } = run;
   const over = useRef(false);

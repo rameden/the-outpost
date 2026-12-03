@@ -32,8 +32,10 @@ the page's console messages, the requests the page made, and a picture of the ta
 
 What you type into a password or card field is never kept: the report only says that you typed
 there. Passwords and keys it can recognise elsewhere (in an address, in what a form sent) are
-masked before the report is made. The pictures show the page as you saw it, so don't record with
-something on screen you wouldn't send.
+masked before the report is made. No picture is taken after you type in such a field, nor while
+one of them is showing what you typed (a card number, or a password with "show password" on).
+Otherwise the pictures show the page as you saw it, so don't record with something on screen you
+wouldn't send.
 
 Nothing leaves your computer until you save the file or press Send. The recorder has no access to
 any page until you press its button on that page, and it asks for nothing else.

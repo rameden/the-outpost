@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import type http from "node:http";
-import { claimReportLink, forgetReportLinksForTests, LINK_HOURS, makeReportLink, REPORT_INBOX, reportLinks, revokeReportLink } from "./reportlinks.service.ts";
+import { claimReportLink, forgetReportLinksForTests, LINK_HOURS, makeReportLink, MAX_TRIES, REPORT_INBOX, reportLinks, revokeReportLink, settleReportLink } from "./reportlinks.service.ts";
 import { MAX_REPORT_ARCHIVE } from "./reportimport.service.ts";
 
 const req = (token?: string, length = 1000) => ({ headers: { ...(token ? { authorization: `Bearer ${token}` } : {}), "content-length": String(length) } }) as unknown as http.IncomingMessage;
@@ -28,11 +28,43 @@ test("with no link waiting the route answers as the key's gate does; with one, o
   assert.throws(() => claimReportLink(req(), T0), (e: any) => e.status === 401 && /isn't waiting for a report/.test(e.message), "no token");
   assert.equal(status(() => claimReportLink(req("a".repeat(32)), T0)), 401, "a wrong one");
   assert.equal(status(() => claimReportLink(req(`${a}x`), T0)), 401);
-  assert.equal(claimReportLink(req(a), T0)?.name, "first");
+  const first = claimReportLink(req(a), T0)!;
+  assert.equal(first.name, "first");
+  assert.equal(status(() => claimReportLink(req(a), T0)), 409, "while its upload is under way it lets no other in");
+  settleReportLink(first.id, true, first.claim);
   assert.equal(status(() => claimReportLink(req(a), T0)), 401, "used");
   assert.deepEqual(reportLinks(T0).map((l) => l.name), ["second"]);
-  assert.equal(claimReportLink(req(b), T0)?.name, "second");
+  const second = claimReportLink(req(b), T0)!;
+  assert.equal(second.name, "second");
+  settleReportLink(second.id, true, second.claim);
   assert.equal(claimReportLink(req(b), T0), null, "and with none left it's shut again");
+});
+
+test("an upload that comes to nothing leaves its link good for another try, a few times over", () => {
+  forgetReportLinksForTests();
+  const t = tokenOf(makeReportLink("flaky", "https://mae.example.com", T0).link);
+  // The connection dropped, the report couldn't be read, the store was full: the link waits on.
+  for (let i = 1; i < MAX_TRIES; i++) {
+    const held = claimReportLink(req(t), T0 + i)!;
+    assert.equal(held.name, "flaky", `try ${i}`);
+    settleReportLink(held.id, false, held.claim);
+    assert.deepEqual(reportLinks(T0).map((l) => l.name), ["flaky"]);
+  }
+  const last = claimReportLink(req(t), T0 + 100)!;
+  settleReportLink(last.id, false, last.claim);
+  assert.equal(claimReportLink(req(t), T0 + 200), null, `after ${MAX_TRIES} it's taken back`);
+
+  // An upload that never ends doesn't hold its link for ever.
+  const stuck = tokenOf(makeReportLink("stuck", "https://mae.example.com", T0).link);
+  const slow = claimReportLink(req(stuck), T0)!;
+  assert.equal(status(() => claimReportLink(req(stuck), T0 + 60_000)), 409);
+  const next = claimReportLink(req(stuck), T0 + 11 * 60_000)!;
+  assert.equal(next.name, "stuck");
+  // The one that never ended fails at last, with the next one under way: it lets go of nothing but its own hold, which is long gone.
+  settleReportLink(slow.id, false, slow.claim);
+  assert.equal(status(() => claimReportLink(req(stuck), T0 + 11 * 60_000 + 1)), 409, "the upload under way still holds the link");
+  settleReportLink(next.id, false, next.claim);
+  assert.equal(claimReportLink(req(stuck), T0 + 11 * 60_000 + 2)?.name, "stuck", "and its own failing lets it go");
 });
 
 test("a link runs out after a day, can be taken back, and there are only so many at once", () => {
@@ -53,9 +85,9 @@ test("an upload that says it's too big is turned away with its link still good, 
   const t = tokenOf(makeReportLink("big", "https://mae.example.com", T0).link);
   assert.equal(status(() => claimReportLink(req(t, MAX_REPORT_ARCHIVE + 1), T0)), 413);
   assert.equal(reportLinks(T0).length, 1);
-  for (let i = 0; i < 8; i++) assert.equal(status(() => claimReportLink(req("b".repeat(32)), T0 + i)), 401);
-  assert.equal(status(() => claimReportLink(req("b".repeat(32)), T0 + 10)), 401, "the tenth knock in a minute");
-  assert.equal(status(() => claimReportLink(req(t), T0 + 20)), 429, "the eleventh is refused, right token or not");
-  assert.equal(reportLinks(T0).length, 1, "and the link isn't used up by it");
-  assert.equal(claimReportLink(req(t), T0 + 61_000)?.name, "big", "a minute on, it gets through");
+  for (let i = 0; i < 10; i++) assert.equal(status(() => claimReportLink(req(i % 2 ? "b".repeat(32) : undefined), T0 + i)), 401);
+  assert.equal(status(() => claimReportLink(req("b".repeat(32)), T0 + 20)), 429, "the eleventh knock in a minute with no link's token is refused");
+  assert.equal(status(() => claimReportLink(req(), T0 + 21)), 429);
+  assert.equal(claimReportLink(req(t), T0 + 30)?.name, "big", "junk knocks don't shut the real upload out: its token gets through all the same");
+  assert.equal(status(() => claimReportLink(req("b".repeat(32)), T0 + 61_000)), 401, "and a minute on, a wrong one is just wrong again");
 });

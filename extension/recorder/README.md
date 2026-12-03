@@ -32,7 +32,7 @@ Either way the outpost trusts none of it: the archive is unpacked in memory, the
 
 ## What it asks of the browser
 
-`activeTab`, `scripting` and `storage`, and nothing standing: pressing its button on a page is what lets it into that page, until the tab goes to another site. Sending through a link asks, at that moment, for leave to reach that one address, and gives it back after the upload.
+`activeTab`, `scripting` and `storage`, and nothing standing: pressing its button on a page is what lets it into that page, until the tab goes to another site. Sending through a link asks, at that moment, for leave to reach that one address, and gives it back after the upload, whether it went through or not. The browser may close the popup to ask; the service worker does the sending, so the report still goes once leave is given, and the popup says how it went the next time it's opened.
 
 What follows from that: a recording that crosses to another site waits until the button is pressed there; requests the page made before the recorder was in the page are listed without their bodies; and a request's body is read only for `fetch` and `XMLHttpRequest` (the extension has no debugger access, by choice), for the same requests the in-app recorder keeps bodies of.
 

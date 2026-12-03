@@ -9,9 +9,10 @@
 //
 // One file, camp/vectors.bin: a first line of JSON that names the model and how long its vectors
 // are, then one fixed-size record per text (the 20 bytes of its SHA-1, then the vector as 32-bit
-// floats). Records are only ever added at the end; a file made by another model, or one that
-// doesn't read right, is started again. What's no longer in the camp is dropped by keepOnly once
-// it's more than half the file.
+// floats). Records are added at the end; a file made by another model, or one that doesn't read
+// right, is started again. What's no longer in the camp (a line forgotten, or changed, so its text
+// is another) is dropped by keepOnly, which meaning.service.ts calls whenever the camp's files have
+// changed: the file is written again only when something has gone.
 //
 // All of it is held in memory once read: at a camp's size (hundreds of texts, some thousands at
 // most) that's a megabyte or a few, and looking through every vector is quicker than any index.
@@ -138,15 +139,18 @@ export function putVectors(model: string, dims: number, list: { text: string; ve
   } catch { /* kept in memory only this time */ }
 }
 
-// Drop what isn't one of these texts any more, once that's most of the file. How many went.
-export function keepOnly(model: string, dims: number, texts: Iterable<string>, least = 200): number {
+// Drop what isn't one of these texts any more, and write the file again without it. How many went.
+// An empty list drops nothing (that's dropVectors): a camp with no pieces at all is more likely a
+// list that couldn't be read than one where everything was forgotten at once.
+export function keepOnly(model: string, dims: number, texts: Iterable<string>): number {
   const h = open(model, dims);
   const wanted = new Set<string>();
   for (const t of texts) wanted.add(vectorKey(t));
+  if (!wanted.size) return 0;
   const gone = [...h.map.keys()].filter((k) => !wanted.has(k));
-  if (gone.length < least || gone.length * 2 < h.map.size) return 0;
+  if (!gone.length) return 0;
   for (const k of gone) h.map.delete(k);
-  try { rewrite(h); } catch { /* the next write does it */ }
+  try { rewrite(h); } catch { /* the next keepOnly does it */ }
   return gone.length;
 }
 

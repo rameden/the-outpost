@@ -5,7 +5,7 @@
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
 import type { ChildProcess } from "node:child_process";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -196,4 +196,35 @@ test("the key: wrong ones are refused whatever their length, and in the address 
   assert.equal((await ask("here", `/api/approvals?${t}`, { level: "god" }, null)).status, 401);
   assert.equal((await ask("here", `/api/upload?${t}`, { name: "a.txt", data: "aGk=" }, null)).status, 401, "a POST to a path that takes it on GET");
   assert.equal((await settings()).approval, "safe");
+});
+
+test("review by another provider: turned on, or a provider approved for it, only on the camp's machine; off and taken back from anywhere", async () => {
+  const review = async () => { const s = await settings(); return { on: s.reviewOtherProvider, approved: (s.reviewers ?? []).filter((r: any) => r.approved).map((r: any) => r.id) }; };
+  await refused("/api/quest-checks", { otherProvider: true });
+  await refused("/api/quest-checks", { reviewer: { id: "openai", on: true } });
+  // Anything but a real true or false is turned down, from away and here alike: nothing reads it as on.
+  for (const value of [1, "true", {}, null]) {
+    for (const from of ["away", "here"] as const) {
+      for (const body of [{ otherProvider: value }, { reviewer: { id: "openai", on: value } }]) {
+        const r = await ask(from, "/api/quest-checks", body);
+        assert.equal(r.status, 400, `${JSON.stringify(body)} from ${from}: ${JSON.stringify(r.json)}`);
+      }
+    }
+  }
+  assert.deepEqual(await review(), { on: false, approved: [] }, "nothing changed by trying");
+  await allowed("here", "/api/quest-checks", { otherProvider: true, reviewer: { id: "openai", on: true } });
+  assert.deepEqual(await review(), { on: true, approved: ["openai"] });
+  await allowed("away", "/api/quest-checks", { otherProvider: true, reviewer: { id: "openai", on: true } }); // as it is: nothing raised
+  await allowed("away", "/api/quest-checks", { reviewer: { id: "openai", on: false } });
+  await allowed("away", "/api/quest-checks", { otherProvider: false });
+  assert.deepEqual(await review(), { on: false, approved: [] });
+});
+
+test("forgetting a provider's key takes its approval to review with it", async () => {
+  // A key the camp keeps for Groq (written as connecting one leaves it: nothing here can reach Groq).
+  writeFileSync(join(camp, "camp", "providers.json"), JSON.stringify({ groq: { key: "gsk_not_a_real_key_0000", connected: new Date().toISOString() } }), { mode: 0o600 });
+  await allowed("here", "/api/quest-checks", { reviewer: { id: "groq", on: true } });
+  assert.deepEqual((await settings()).reviewers.filter((r: any) => r.approved).map((r: any) => r.id), ["groq"]);
+  await allowed("away", "/api/providers/disconnect", { id: "groq" });
+  assert.deepEqual((await settings()).reviewers.filter((r: any) => r.approved).map((r: any) => r.id), []);
 });

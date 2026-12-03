@@ -27,6 +27,7 @@ const upload = async (token: string | null, body: Buffer | string = archive, ini
 };
 const link = async (name: string) => { const r = await s.post("/api/browser/report/link", { name, origin: "https://mae.example.com" }); assert.equal(r.status, 200, r.text); return String(r.json.link).split("#")[1]; };
 const reports = async () => (await s.get("/api/browser/reports")).json.reports as { title: string; from?: string }[];
+const notices = async () => ((await s.get("/api/feed/day")).json.events as any[]).filter((e) => e.type === "notice" && e.who === "Browser");
 
 test("until a link is made the inbox is shut: it answers as any address does without the key", async () => {
   for (const token of [null, "a".repeat(32)]) assert.deepEqual(await upload(token), { status: 401, json: GATE });
@@ -47,8 +48,13 @@ test("a link lets one report in, once: no token, a wrong one, another method and
   assert.equal((await s.send("GET", `${INBOX}?t=${first}`, { key: null })).status, 401);
   assert.deepEqual(await reports(), [], "and none of that kept anything");
 
+  assert.deepEqual(await notices(), []);
   const got = await upload(first);
   assert.deepEqual(got, { status: 200, json: { ok: true } }, "it says it arrived, and nothing else");
+  // The page is told: the feed says one came in, by the link's own name.
+  const [told] = await notices();
+  assert.match(told.text, /^A bug report came in through the upload link "the save bug"\./);
+  assert.ok(!told.text.includes("Save does nothing"), "nothing the sender wrote is put in the feed");
   const kept = await reports();
   assert.deepEqual(kept.map((r) => [r.title, r.from]), [["Save does nothing", "link"]]);
   const full = (await s.get(`/api/browser/report?id=${(kept[0] as any).id}`)).json.report as BugReport;
@@ -70,7 +76,7 @@ test("a link lets one report in, once: no token, a wrong one, another method and
   assert.deepEqual(await upload(spare), { status: 401, json: GATE });
 });
 
-test("an upload that's too big is refused, and one that isn't a report uses the link up and keeps nothing", async () => {
+test("an upload that's too big is refused, and one that isn't a report keeps nothing and leaves the link good for the real one", async () => {
   const big = await link("big");
   // (Said with node's own http, which sends the header as given: the answer comes before any body is sent.)
   const said = await new Promise<number>((ok, no) => {
@@ -85,13 +91,24 @@ test("an upload that's too big is refused, and one that isn't a report uses the 
   const pieces = new ReadableStream({ start(c) { for (let i = 0; i < 34; i++) c.enqueue(new Uint8Array(1024 * 1024)); c.close(); } });
   const r = await fetch(`${s.at}${INBOX}`, { method: "POST", headers: { authorization: `Bearer ${big}`, "content-type": "application/zip" }, body: pieces, duplex: "half" } as RequestInit).then((x) => x.status, () => 413);
   assert.equal(r, 413);
-  assert.equal((await upload(big)).status, 401, "that upload was the link's one");
+  assert.deepEqual((await s.get("/api/browser/report/links")).json.links.map((l: any) => l.name), ["big"], "nor did that one use it up");
 
-  const junk = await link("junk");
-  const bad = await upload(junk, "this is not a zip");
+  const bad = await upload(big, "this is not a zip");
   assert.equal(bad.status, 400);
   assert.match(bad.json.error, /isn't a bug report's file/);
   assert.equal((await reports()).length, 1, "nothing new was kept");
+  // A report from a recorder newer than this outpost: refused, and the link waits for one it can read.
+  const newer = await upload(big, Buffer.from(packReport({ ...report, version: 99 }, [["1.jpg", fakeJpeg()]])));
+  assert.equal(newer.status, 400);
+  assert.match(newer.json.error, /newer recorder/);
+  assert.deepEqual((await s.get("/api/browser/report/links")).json.links.map((l: any) => l.name), ["big"], "a failed import leaves the link usable");
+
+  // Junk knocks, from anyone, don't lock the real upload out.
+  for (let i = 0; i < 12; i++) await upload(i % 2 ? "c".repeat(32) : null);
+  assert.equal((await upload("c".repeat(32))).status, 429, "(those are being turned away by number now)");
+  assert.deepEqual(await upload(big), { status: 200, json: { ok: true } }, "the link's own token still gets its report in");
+  assert.equal((await reports()).length, 2);
+  assert.deepEqual(await upload(big), { status: 401, json: GATE }, "and that used it up");
 });
 
 test("making, listing and taking back links needs the key", async () => {

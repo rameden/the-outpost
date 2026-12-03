@@ -49,10 +49,17 @@ test("what another process added is seen, and a record cut short is left out and
   assert.deepEqual([...have.of("after the tear")!], [0, 1, 0, 0]);
 });
 
-test("texts that have gone are dropped once they're most of the file", () => {
-  assert.equal(v.keepOnly("m1", DIMS, ["sign every commit", "never push to main", "a third line"], 1), 0, "two of five gone: not worth a rewrite");
-  assert.equal(v.vectors("m1", DIMS).count, 5);
-  assert.equal(v.keepOnly("m1", DIMS, ["sign every commit"], 1), 4);
+test("texts that have gone are dropped as soon as one has, and the file is written again without them", () => {
+  const before = statSync(v.VECTORS_PATH).size;
+  assert.equal(v.keepOnly("m1", DIMS, ["sign every commit", "never push to main", "a third line", "added elsewhere", "after the tear"]), 0, "nothing gone: nothing written");
+  assert.equal(statSync(v.VECTORS_PATH).size, before);
+  assert.equal(v.keepOnly("m1", DIMS, ["sign every commit", "never push to main", "added elsewhere", "after the tear"]), 1, "one line forgotten: its vector goes");
+  assert.ok(statSync(v.VECTORS_PATH).size < before, "and the file is smaller for it");
+  v.closeVectors();
+  assert.equal(v.vectors("m1", DIMS).count, 4, "read back from the file");
+  assert.equal(v.vectors("m1", DIMS).has("a third line"), false);
+  assert.equal(v.keepOnly("m1", DIMS, []), 0, "an empty list drops nothing: that's dropVectors' job");
+  assert.equal(v.keepOnly("m1", DIMS, ["sign every commit"]), 3);
   v.closeVectors();
   assert.equal(v.vectors("m1", DIMS).count, 1);
   assert.ok(v.vectors("m1", DIMS).has("sign every commit"));

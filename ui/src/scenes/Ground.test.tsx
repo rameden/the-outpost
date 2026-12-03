@@ -319,7 +319,7 @@ test("a pack with no build, no forts and no cap: just the drift, its own visitor
   const heard = (ev: Event) => asked.push((ev as CustomEvent).detail);
   window.addEventListener("camp:bare", heard);
   render(<Ground pack={bare} visitors />);
-  expect(drift().dataset.pack).toBe("bare");
+  expect(drift().dataset.scene).toBe("bare");
   expect(document.querySelector(".scene-cap")).toBeNull();
   expect(document.querySelector(".snow-castle, .scene-fort")).toBeNull();
   expect(ground.get().words?.clear).toBe("Sweep");
@@ -363,3 +363,65 @@ test("after the siege they play in the open snow a while before they build the c
   expect(rebuilt).toBe(true);
   expect(played).toBeGreaterThanOrEqual(REBUILD_AFTER);
 }, 30_000); // (a long stretch of fake time: it takes a while under load)
+
+test("a drift kept more than a few days ago is gone when the page comes back; one kept with no day is read as it was", () => {
+  ticking(2026, 12, 10);
+  localStorage.setItem("camp-snowpack", JSON.stringify({ h: Array(400).fill(30), build: CASTLE_ROWS, day: "2026-12-06" }));
+  render(<Ground pack={WINTER} />);
+  expect(pixels()).toBeLessThan(400 * 5);
+  expect(castle()).toBeNull();
+  cleanup();
+  localStorage.setItem("camp-snowpack", JSON.stringify({ h: Array(400).fill(30), day: "2026-12-07" }));
+  render(<Ground pack={WINTER} />);
+  const kept = pixels();
+  expect(kept).toBeGreaterThan(400 * 5);
+  cleanup();
+  deep();
+  render(<Ground pack={WINTER} />);
+  expect(pixels()).toBe(kept);
+  cleanup();
+  // What's kept now says which day it is.
+  localStorage.clear();
+  render(<Ground pack={WINTER} busy={3} />);
+  pass(6_000);
+  expect(JSON.parse(localStorage.getItem("camp-snowpack")!)).toMatchObject({ day: "2026-12-10" });
+});
+
+test("in a hidden tab nothing lands and nothing's drawn; what fell meanwhile lands when it's looked at again", () => {
+  ticking(2026, 12, 10);
+  render(<Ground pack={WINTER} busy={3} />);
+  const before = pixels(), redraws = vi.spyOn(Math, "random");
+  const hidden = vi.spyOn(document, "hidden", "get").mockReturnValue(true);
+  pass(120_000);
+  expect(pixels()).toBe(before);
+  expect(redraws).not.toHaveBeenCalled(); // (no snow was rolled for, so none was drawn)
+  hidden.mockRestore();
+  pass(400);
+  expect(pixels()).toBeGreaterThan(before);
+});
+
+test("an activity ends when the window changes size, as it was laid out for the old one", () => {
+  ticking(2027, 1, 6);
+  localStorage.setItem("camp-snowpack", JSON.stringify({ h: Array(400).fill(30), castle: CASTLE_ROWS }));
+  render(<Ground pack={WINTER} visitors />);
+  act(() => { window.dispatchEvent(new CustomEvent(PLAY_NOW, { detail: "fight" })); });
+  expect(document.querySelector(".scene-play")?.getAttribute("data-activity")).toBe("fight");
+  const width = window.innerWidth;
+  try {
+    Object.defineProperty(window, "innerWidth", { value: width - 120, configurable: true });
+    act(() => { window.dispatchEvent(new Event("resize")); });
+    pass(50);
+    expect(document.querySelector(".scene-play")).toBeNull();
+  } finally { Object.defineProperty(window, "innerWidth", { value: width, configurable: true }); }
+});
+
+test("another pack is another scene, drawn afresh", () => {
+  ticking(2026, 12, 10);
+  deep();
+  const { rerender } = render(<Ground pack={WINTER} />);
+  expect(pixels()).toBeGreaterThan(400 * 5);
+  const bare: Pack = { ...WINTER, id: "bare", kept: "camp-bare", cap: false, build: undefined, forts: undefined, activities: [] };
+  rerender(<Ground pack={bare} />);
+  expect(drift().dataset.scene).toBe("bare");
+  expect(pixels()).toBeLessThan(400 * 5);
+});

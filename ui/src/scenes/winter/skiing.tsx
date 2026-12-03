@@ -7,7 +7,8 @@ import { d } from "../../visitors/moves.ts";
 import { ELF } from "../../visitors/elves.ts";
 import { PX, type Activity, type Stage, type ViewProps } from "../scene.ts";
 import { Bubble, Visitor, Pixels } from "../bits.tsx";
-import { lerp, pick, useClock, useCues } from "./mounds.tsx";
+import { useSceneClock } from "../clock.ts";
+import { lerp, pick, useCues } from "./mounds.tsx";
 
 const GAP = 46;            // from the leader to the one behind (px)
 const OFF = 34;            // how far past each edge they start and finish
@@ -75,7 +76,7 @@ function Skier({ stage, x, faces, t, who }: { stage: Stage; x: number; faces: 1 
 }
 
 function Skiing({ stage, doing, rand }: ViewProps) {
-  const t = useClock();
+  const t = useSceneClock();
   const [run] = useState(() => ({ ...course(stage.width, rand), chat: pick(rand, CHATS) }));
   const { way, from, to, ms, chat } = run;
   useCues(t, [[ms, () => doing.done()]]);

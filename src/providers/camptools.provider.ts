@@ -11,6 +11,7 @@ import { CallToolRequestSchema, ListToolsRequestSchema } from "@modelcontextprot
 import { spillOutput } from "../stores/spill.store.js";
 import type { Tool, ToolOutput } from "../tools/tools.tool.js";
 import { clipOutput } from "../utils/tool-output.js";
+import { canonical } from "../services/run/oplog.service.js";
 
 export function toMcpContent(out: ToolOutput) {
   if (typeof out === "string") return [{ type: "text" as const, text: out }];
@@ -29,17 +30,43 @@ export function toMcpContent(out: ToolOutput) {
 // holds); the rest only read. Anything that writes, runs a command, or asks you stays one at a time.
 export const SIDE_BY_SIDE = new Set(["dispatch", "dispatch_helper", "read_file", "view_file", "list_dir", "glob", "grep", "outline", "git", "pull_request", "recall", "jira", "linear"]);
 
+// One call, as whoever is serving the tools knows it: id is the name `before` gave it.
+export type CampCall = { id: string; name: string; input: unknown };
 export type CampMcpOptions = {
   name?: string;                                // the server's name, as the CLI sees it
   inContext: <R>(fn: () => R) => R;             // handlers run in the run's own context, so budgets, quests, and Stop work across tool calls
   note?: () => string | null;                   // a heads-up that rides along with a result (near the turn limit, something you said)
   spillAs?: string;                             // whose long output this is (spill.store.ts)
-  // Called as each call arrives; a string refuses it with that message (the tool doesn't run).
-  before?: (name: string, input: unknown) => string | null;
-  after?: (name: string, input: unknown, output: ToolOutput | null, error?: string) => void;
+  // Called as a call is about to run (after its wait in line, when it had one). refuse: it isn't
+  // run, and that is its answer. id: a name for this call, handed back to `after` with its result,
+  // so two calls under way at once are never mixed up.
+  before?: (name: string, input: unknown) => { refuse: string } | { id: string } | void;
+  after?: (call: CampCall, output: ToolOutput | null, error?: string) => void;
+  // A call the same as one still running (below): told as it arrives, and what it returns is
+  // called with how the first one came out.
+  repeat?: (name: string, input: unknown) => ((failed: boolean) => void) | void;
 };
 
-export function campMcp(tools: Tool[], o: CampMcpOptions): McpServer {
+// What the calls of one run share, however many servers answer them (over HTTP each request gets
+// a server of its own):
+//   - a line. A CLI may send several calls at once. The ones in SIDE_BY_SIDE run together; any
+//     other waits for the one ahead of it, as in the camp's own loop (agent.service.ts), so two
+//     commands never trip over each other and two approvals never ask at once.
+//   - the calls under way, for a CLI in another process (join). A call can outlast that CLI's
+//     patience (a quest, an approval waiting on you): it gives up and the model asks again, while
+//     the first is still running. The second isn't run: it waits for the first and gets its
+//     answer, so nothing is done twice. (The same goes for two calls the same sent at once.)
+type Answer = { content: ReturnType<typeof toMcpContent>; isError?: true };
+export type CampLine = { tail: Promise<void>; running: Map<string, Promise<Answer>>; join: boolean };
+export const campLine = (join = false): CampLine => ({ tail: Promise.resolve(), running: new Map(), join });
+
+// While a call runs, a CLI that asked to hear of progress (a progressToken on the call) is told
+// every so often that it's still going. A client may count that against its own time limit, or
+// not: that is the client's to decide.
+let progressEvery = 15_000;
+export function setCampProgressForTests(ms: number | null) { progressEvery = ms ?? 15_000; }
+
+export function campMcp(tools: Tool[], o: CampMcpOptions, line: CampLine = campLine()): McpServer {
   const server = new McpServer({ name: o.name ?? "camp", version: "1.0.0" }, { capabilities: { tools: {} } });
   const handlers = new Map<string, NonNullable<Tool["run"]>>();
   const listed: { name: string; description?: string; inputSchema: Record<string, unknown>; annotations?: { readOnlyHint: true } }[] = [];
@@ -49,23 +76,52 @@ export function campMcp(tools: Tool[], o: CampMcpOptions): McpServer {
     listed.push({ name: t.def.name, description: t.def.description, inputSchema: t.def.input_schema as Record<string, unknown>,
       ...(SIDE_BY_SIDE.has(t.def.name) ? { annotations: { readOnlyHint: true as const } } : {}) });
   }
-  server.server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools: listed as any }));
-  server.server.setRequestHandler(CallToolRequestSchema, async (req) => {
-    const name = req.params.name, input = req.params.arguments ?? {};
+  const failed = (text: string): Answer => ({ content: [{ type: "text", text }], isError: true });
+  const runOne = async (name: string, input: unknown): Promise<Answer> => {
     const handler = handlers.get(name);
-    if (!handler) return { content: [{ type: "text", text: `Unknown tool: ${name}` }], isError: true };
-    const refused = o.before?.(name, input);
-    if (refused) return { content: [{ type: "text", text: refused }], isError: true };
+    const went = o.before?.(name, input);
+    if (went && "refuse" in went) return failed(went.refuse);
+    const call: CampCall = { id: went?.id ?? "", name, input };
+    const broke = (text: string) => { o.after?.(call, null, text); return failed(text); };
+    if (!handler) return broke(`Unknown tool: ${name}`);
+    let out: ToolOutput;
+    try { out = await o.inContext(() => handler(input)); }
+    catch (err: any) { return broke(`Error: ${err?.stderr || err?.message || err}`); }
+    o.after?.(call, out);
+    const extra = o.note?.() ?? null;
+    return { content: [...toMcpContent(o.spillAs ? spillOutput(out, o.spillAs) : clipOutput(out)), ...(extra ? [{ type: "text" as const, text: extra }] : [])] };
+  };
+  const inLine = async (name: string, input: unknown): Promise<Answer> => {
+    if (SIDE_BY_SIDE.has(name)) return runOne(name, input);
+    const ahead = line.tail;
+    let done!: () => void;
+    line.tail = new Promise<void>((ok) => { done = ok; });
+    await ahead;
+    try { return await runOne(name, input); } finally { done(); }
+  };
+  server.server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools: listed as any }));
+  server.server.setRequestHandler(CallToolRequestSchema, async (req, extra) => {
+    const name = req.params.name, input = req.params.arguments ?? {};
+    const token = req.params._meta?.progressToken;
+    let beats = 0;
+    const beat = token === undefined ? null : setInterval(() => {
+      void extra.sendNotification({ method: "notifications/progress", params: { progressToken: token, progress: ++beats, message: `${name} is still running.` } }).catch(() => { /* it stopped listening */ });
+    }, progressEvery);
+    beat?.unref();
     try {
-      const out = await o.inContext(() => handler(input));
-      o.after?.(name, input, out);
-      const extra = o.note?.() ?? null;
-      return { content: [...toMcpContent(o.spillAs ? spillOutput(out, o.spillAs) : clipOutput(out)), ...(extra ? [{ type: "text" as const, text: extra }] : [])] };
-    } catch (err: any) {
-      const text = `Error: ${err?.stderr || err?.message || err}`;
-      o.after?.(name, input, null, text);
-      return { content: [{ type: "text", text }], isError: true };
-    }
+      if (!line.join) return await inLine(name, input);
+      const key = `${name}\n${canonical(input)}`;
+      const first = line.running.get(key);
+      if (first) {
+        const told = o.repeat?.(name, input);
+        const answer = await first;
+        told?.(!!answer.isError);
+        return answer;
+      }
+      const answer = inLine(name, input);
+      line.running.set(key, answer);
+      try { return await answer; } finally { line.running.delete(key); }
+    } finally { if (beat) clearInterval(beat); }
   });
   return server;
 }
@@ -73,10 +129,12 @@ export function campMcp(tools: Tool[], o: CampMcpOptions): McpServer {
 // The same tools on a port of this machine's own, for a CLI in another process. Only 127.0.0.1,
 // and only a caller that knows the address's secret part (made here, new for every run) is
 // answered. Each request gets a server of its own, which is what the transport asks of a server
-// that keeps no session; the tools and their handlers are the run's, shared by all of them.
+// that keeps no session; the tools, their handlers and the line they wait in are the run's,
+// shared by all of them.
 export type CampMcpHttp = { url: string; token: string; close: () => Promise<void>; listed: () => number };
 export async function serveCampMcp(tools: Tool[], o: CampMcpOptions): Promise<CampMcpHttp> {
   const token = randomBytes(24).toString("hex");
+  const line = campLine(true);
   let listed = 0;
   const http: Server = createServer(async (req, res) => {
     try {
@@ -85,9 +143,12 @@ export async function serveCampMcp(tools: Tool[], o: CampMcpOptions): Promise<Ca
       const chunks: Buffer[] = [];
       for await (const c of req) chunks.push(c as Buffer);
       const body = JSON.parse(Buffer.concat(chunks).toString("utf8") || "null");
-      if ([body].flat().some((m: any) => m?.method === "tools/list")) listed++;
-      const server = campMcp(tools, o);
-      const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
+      const all: any[] = [body].flat();
+      if (all.some((m) => m?.method === "tools/list")) listed++;
+      // Answered in one piece, unless the call asked to hear of progress: that needs a stream.
+      const stream = all.some((m) => m?.method === "tools/call" && m?.params?._meta?.progressToken !== undefined);
+      const server = campMcp(tools, o, line);
+      const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: !stream });
       res.on("close", () => { void transport.close(); void server.close(); });
       await server.connect(transport);
       await transport.handleRequest(req, res, body);
@@ -104,14 +165,20 @@ export async function serveCampMcp(tools: Tool[], o: CampMcpOptions): Promise<Ca
 }
 
 // For a CLI that only starts MCP servers as commands: a few lines of Node that pass each line it
-// is given to the port above and print what comes back. The address and its secret reach it in
-// its environment, never on its command line.
+// is given to the port above and print what comes back (a stream's messages one by one, as they
+// come). The address and its secret reach it in its environment, never on its command line.
+// Nothing waits here for the line before it: which calls run together and which take turns is
+// decided by the server (campMcp, above), and a call asked again while the first is still running
+// has to reach the server to be given the first one's answer.
 export const STDIO_BRIDGE = [
   "const rl=require('node:readline').createInterface({input:process.stdin});",
-  "const u=process.env.OUTPOST_MCP_URL,t=process.env.OUTPOST_MCP_TOKEN;let q=Promise.resolve();",
-  "rl.on('line',(l)=>{if(!l.trim())return;q=q.then(async()=>{try{",
+  "const u=process.env.OUTPOST_MCP_URL,t=process.env.OUTPOST_MCP_TOKEN,open=new Set();",
+  "const out=(s)=>{s=s.trim();if(s)process.stdout.write(s.replace(/\\n/g,' ')+'\\n');};",
+  "const pass=async(l)=>{try{",
   "const r=await fetch(u,{method:'POST',headers:{'content-type':'application/json',accept:'application/json, text/event-stream',authorization:'Bearer '+t},body:l});",
-  "const b=(await r.text()).trim();if(b)process.stdout.write(b.replace(/\\n/g,' ')+'\\n');",
-  "}catch(e){try{const m=JSON.parse(l);if(m&&m.id!==undefined)process.stdout.write(JSON.stringify({jsonrpc:'2.0',id:m.id,error:{code:-32000,message:String(e&&e.message||e)}})+'\\n');}catch{}}});});",
-  "rl.on('close',()=>q.then(()=>process.exit(0)));",
+  "if(!(r.headers.get('content-type')||'').includes('text/event-stream')){out(await r.text());return;}",
+  "let b='';const d=new TextDecoder();for await(const c of r.body){b+=d.decode(c,{stream:true});for(let i;(i=b.indexOf('\\n'))>=0;b=b.slice(i+1)){const e=b.slice(0,i);if(e.startsWith('data:'))out(e.slice(5));}}",
+  "}catch(e){try{const m=JSON.parse(l);if(m&&m.id!==undefined)out(JSON.stringify({jsonrpc:'2.0',id:m.id,error:{code:-32000,message:String(e&&e.message||e)}}));}catch{}}};",
+  "rl.on('line',(l)=>{if(!l.trim())return;const p=pass(l);open.add(p);p.finally(()=>open.delete(p));});",
+  "rl.on('close',()=>Promise.allSettled([...open]).then(()=>process.exit(0)));",
 ].join("");

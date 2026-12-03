@@ -9,6 +9,7 @@
 // stack trace names real functions; dist/server.js.map is there for `node --enable-source-maps`
 // when you want src/ line numbers too.
 
+import { copyFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
@@ -27,3 +28,6 @@ await build({
   sourcemap: true,
   logLevel: "warning",
 });
+// The embedding model's thread runs from a file of its own, found beside the code that starts it
+// (src/services/memory/embedder.service.ts): beside the bundle, a copy from the same checkout.
+copyFileSync(join(ROOT, "src", "services", "memory", "embedder.worker.mjs"), join(ROOT, "dist", "embedder.worker.mjs"));

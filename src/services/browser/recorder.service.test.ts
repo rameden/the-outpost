@@ -5,7 +5,7 @@
 import { after, test, type TestContext } from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { enterSandbox } from "../../../tests/helpers/sandbox.ts";
 
@@ -19,7 +19,63 @@ const { loadReport, REPORTS_DIR } = await import("../../stores/bugreports.store.
 
 // The app: a name, (with ?pw) a passcode, and Save, which posts them. The server answers 500
 // until it's "fixed", and the page can lose its Save button ("renamed").
-const server = { fixed: false, renamed: false, removed: false, posted: [] as string[] };
+const server = { fixed: false, renamed: false, removed: false, posted: [] as string[], paid: [] as string[], added: [] as string[], light: 0 };
+// Another page: a phrase with a "Show" button that turns its field from a password one to a text
+// one and back, a card number, and Pay, which posts both under names that say nothing.
+const PAY = `<!doctype html><title>App</title><body style="margin:0;font:16px sans-serif">
+<input id="pw" type="password" aria-label="Phrase" style="position:absolute;left:0;top:40px;width:300px;height:40px">
+<button id="show" style="position:absolute;left:320px;top:40px;width:100px;height:40px">Show</button>
+<input id="card" autocomplete="cc-number" aria-label="Card" style="position:absolute;left:0;top:100px;width:300px;height:40px">
+<button id="pay" style="position:absolute;left:0;top:200px;width:200px;height:60px">Pay</button>
+<script>
+const pw = document.getElementById("pw"), card = document.getElementById("card");
+document.getElementById("show").onclick = () => { pw.type = pw.type === "password" ? "text" : "password"; };
+document.getElementById("pay").onclick = () => fetch("/api/pay", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ p: pw.value, c: card.value }) });
+</script>`;
+// A page whose button goes to another page, but only a while after it's clicked (as one that
+// saves first does), and the page it goes to: built of web components, one inside another, which
+// draw themselves a while after it loads. A field, a select and Add, which posts what they hold
+// with the window's width then and when the page loaded. Outside them, in the page itself, another
+// button called Add at the same css path, which is the wrong one.
+const START = `<!doctype html><title>App</title><body style="margin:0;font:16px sans-serif">
+<button id="go" style="position:absolute;left:0;top:40px;width:200px;height:60px">Go</button>
+<script>document.getElementById("go").onclick = () => setTimeout(() => { location.href = "/parts"; }, 1200);</script>`;
+const PARTS = `<!doctype html><title>App</title><body style="margin:0;font:16px sans-serif">
+<button style="position:absolute;left:0;top:300px;width:200px;height:60px" onclick="fetch('/api/light', { method: 'POST' })">Add</button>
+<x-panel id="one"></x-panel>
+<script>
+const wide = innerWidth;
+setTimeout(() => {
+  customElements.define("x-inner", class extends HTMLElement {
+    connectedCallback() {
+      const r = this.attachShadow({ mode: "open" });
+      r.innerHTML = '<input aria-label="Item" style="position:absolute;left:0;top:40px;width:300px;height:40px">' +
+        '<select aria-label="Kind" style="position:absolute;left:0;top:100px;width:300px;height:40px"><option value="hot">Hot</option><option value="cold">Cold</option></select>' +
+        '<button style="position:absolute;left:0;top:200px;width:200px;height:60px">Add</button>';
+      r.querySelector("button").onclick = () => fetch("/api/add", { method: "POST", body: JSON.stringify({ item: r.querySelector("input").value, kind: r.querySelector("select").value, wide: innerWidth, loadedAt: wide }) });
+    }
+  });
+  customElements.define("x-panel", class extends HTMLElement {
+    connectedCallback() { this.attachShadow({ mode: "open" }).innerHTML = "<x-inner></x-inner>"; }
+  });
+  document.title = "Parts";
+}, 700);
+</script>`;
+// A page with two frames: a preview of the app, and one that says it takes a card.
+const FRAMED = `<!doctype html><title>App</title><body style="margin:0;font:16px sans-serif">
+<button id="before" style="position:absolute;left:0;top:0;width:200px;height:40px">Before</button>
+<iframe src="/app" title="Preview" style="position:absolute;left:0;top:60px;width:400px;height:150px;border:0"></iframe>
+<iframe src="/pay" title="Secure card payment" style="position:absolute;left:0;top:230px;width:400px;height:150px;border:0"></iframe>`;
+// A web component that keeps its field in a closed shadow root, and a button that shows a moment after the page is there.
+const CLOSED = `<!doctype html><title>App</title><body style="margin:0;font:16px sans-serif">
+<x-vault id="vault" style="position:absolute;left:0;top:40px;width:300px;height:40px;display:block"></x-vault>
+<button id="late" style="position:absolute;left:0;top:200px;width:200px;height:60px;visibility:hidden" onclick="fetch('/api/light', { method: 'POST' })">Unlock</button>
+<script>
+customElements.define("x-vault", class extends HTMLElement {
+  connectedCallback() { this.attachShadow({ mode: "closed" }).innerHTML = '<input type="text" aria-label="Passcode" style="width:290px;height:34px">'; }
+});
+setTimeout(() => { document.getElementById("late").style.visibility = "visible"; }, 1200);
+</script>`;
 const page = (pw: boolean) => `<!doctype html><title>App</title><body style="margin:0;font:16px sans-serif">
 <label for="name" style="position:absolute;left:0;top:0;height:30px">Name <select hidden><option>Zed</option></select></label>
 <input id="name" style="position:absolute;left:0;top:40px;width:300px;height:40px">
@@ -45,9 +101,23 @@ const site = http.createServer((req, res) => {
     });
     return;
   }
+  if (req.url === "/api/pay") {
+    let body = "";
+    req.on("data", (c) => { body += c; });
+    req.on("end", () => { server.paid.push(body); res.writeHead(200, { "content-type": "application/json" }); res.end('{"ok":true}'); });
+    return;
+  }
+  if (req.url === "/api/add" || req.url === "/api/light") {
+    let body = "";
+    req.on("data", (c) => { body += c; });
+    req.on("end", () => { if (req.url === "/api/add") server.added.push(body); else server.light++; res.writeHead(200, { "content-type": "application/json" }); res.end('{"ok":true}'); });
+    return;
+  }
   if (req.url === "/favicon.ico") { res.writeHead(204); return res.end(); }
+  // A page that sends whoever opens it on to the app at another host (the same machine, by its other name).
+  if (req.url === "/hop") { res.writeHead(302, { location: `http://localhost:${(site.address() as { port: number }).port}/app` }); return res.end(); }
   res.writeHead(200, { "content-type": "text/html" });
-  res.end(page(req.url!.includes("pw")));
+  res.end(req.url === "/pay" ? PAY : req.url === "/start" ? START : req.url === "/parts" ? PARTS : req.url === "/framed" ? FRAMED : req.url === "/closed" ? CLOSED : page(req.url!.includes("pw")));
 });
 await new Promise<void>((ok) => site.listen(0, "127.0.0.1", ok));
 const origin = `http://127.0.0.1:${(site.address() as { port: number }).port}`;
@@ -80,6 +150,14 @@ async function freshTab(t: TestContext, path: string): Promise<string> {
   t.after(async () => { rec.dropRecording(); await b.closeTab(tab).catch(() => {}); });
   await loaded(tab);
   return tab;
+}
+
+// A file put where the reports' folder should be: nothing can be saved until it's taken away again.
+function blockSaving(): () => void {
+  const aside = `${REPORTS_DIR}.aside`;
+  if (existsSync(REPORTS_DIR)) renameSync(REPORTS_DIR, aside);
+  writeFileSync(REPORTS_DIR, "in the way");
+  return () => { rmSync(REPORTS_DIR); if (existsSync(aside)) renameSync(aside, REPORTS_DIR); };
 }
 
 // The report the replay test plays back: on the plain page, type a name and Save, which fails.
@@ -139,7 +217,11 @@ test("recording: clicks and typing become steps with locators and pictures, and 
   assert.match(post.responseBody!, /"error":"no table"/);
   assert.ok(r.console.some((l) => l.level === "error" && /Save failed with 500/.test(l.text)));
   assert.deepEqual([r.actual, r.expected, r.title, r.viewport.width > 0], ["Save says Not saved", "It says Saved", "Save says Not saved", true]);
-  for (const s of r.steps) assert.ok(s.shot && existsSync(join(REPORTS_DIR, r.id, "shots", s.shot)), `step ${s.n} has its picture`);
+  // Every step has its picture but the masked one. (The passcode shows as dots, so the steps after it keep theirs.)
+  for (const s of r.steps) {
+    if (s.n === 5) assert.ok(!s.shot && !existsSync(join(REPORTS_DIR, r.id, "shots", "5.jpg")), "the masked step has no picture");
+    else assert.ok(s.shot && existsSync(join(REPORTS_DIR, r.id, "shots", s.shot)), `step ${s.n} has its picture`);
+  }
   assert.ok(existsSync(join(REPORTS_DIR, r.id, "shots", "end.jpg")));
 
   // Replayed, it stops at the password: the report doesn't have it to type.
@@ -147,6 +229,43 @@ test("recording: clicks and typing become steps with locators and pictures, and 
   assert.deepEqual([replay.stopped?.kind, replay.stopped?.n], ["masked", 5]);
   assert.match(replay.stopped!.why, /Ask the user to type it in your tab, then replay from step 6/);
   await b.closeTab(tab);
+});
+
+test("recording: a masked step has no picture, nor any step while a masked field shows what it holds, and a field turned to text stays masked", { skip: NO_CHROME, timeout: 90_000 }, async (t) => {
+  const tab = await freshTab(t, "/pay");
+  await rec.startRecording(tab);
+  // (Each step's picture is taken a moment after it: wait for that before the next, so which steps have one is certain.)
+  const did = async (n: number) => { await steps(n); await new Promise((r) => setTimeout(r, rec.SHOT_AFTER_MS + 300)); };
+  const paid = (n: number) => until(`payment ${n}`, () => server.paid.length >= n);
+  await did(1);
+  await click(tab, 100, 60); await did(2); // the phrase's field
+  await b.inputTab(tab, { kind: "text", text: "first-phrase-1" }); await did(3);
+  await click(tab, 100, 230); await did(4); await paid(1); // Pay, with the phrase as dots
+  await click(tab, 370, 60); await did(5); // Show: it can be read now
+  await click(tab, 290, 60); await did(6);
+  await b.inputTab(tab, { kind: "text", text: "-and-more" }); await did(7); // typed into what now says it's a text field
+  await click(tab, 370, 60); await did(8); // hidden again
+  await click(tab, 100, 230); await did(9); await paid(2);
+  await click(tab, 100, 120); await did(10); // the card's field, still empty
+  await b.inputTab(tab, { kind: "text", text: "4242424242424242" }); await did(11);
+  await click(tab, 100, 230); await did(12); await paid(3); // Pay, with the card number showing
+  const made = await rec.stopRecording(tab, { title: "Pay" });
+  const r = loadReport(made!.id)!;
+
+  assert.deepEqual(r.steps.map((s) => s.kind), ["navigate", "click", "type", "click", "click", "click", "type", "click", "click", "click", "type", "click"]);
+  assert.deepEqual([3, 7, 11].map((n) => [(r.steps[n - 1] as any).masked, (r.steps[n - 1] as any).text]), [[true, ""], [true, ""], [true, ""]], "the phrase stays masked once its field says it's a text one");
+  const sent = server.paid.map((p) => JSON.parse(p) as { p: string; c: string });
+  assert.equal(sent[0].p, "first-phrase-1");
+  assert.ok(sent[1].p !== sent[0].p && sent[1].p.includes("-and-more"), sent[1].p);
+  assert.equal(sent[2].c, "4242424242424242");
+  const raw = readFileSync(join(REPORTS_DIR, r.id, "report.json"), "utf8");
+  for (const secret of [sent[0].p, sent[1].p, "4242424242424242"]) assert.ok(!raw.includes(secret), `${secret} isn't in the report, though the page posted it`);
+  assert.deepEqual(r.network.filter((q) => q.method === "POST").map((q) => q.requestBody), ['{"p":"[masked]","c":""}', '{"p":"[masked]","c":""}', '{"p":"[masked]","c":"[masked]"}'], "each value the phrase held is taken out, not only the last");
+
+  const shots = r.steps.filter((s) => s.shot).map((s) => s.n);
+  assert.deepEqual(shots, [1, 2, 4, 8, 9, 10], "no picture of a masked step (3, 7, 11), nor while the phrase could be read (5, 6) or the card number (12)");
+  for (const s of r.steps) assert.equal(existsSync(join(REPORTS_DIR, r.id, "shots", `${s.n}.jpg`)), shots.includes(s.n), `step ${s.n}'s picture`);
+  assert.deepEqual([r.endShot, existsSync(join(REPORTS_DIR, r.id, "shots", "end.jpg"))], [undefined, false], "nor of the page as it was left, the card number still showing");
 });
 
 test("recording: nothing is heard once it's stopped, a discarded one saves nothing, and closing the tab ends it", { skip: NO_CHROME, timeout: 90_000 }, async (t) => {
@@ -157,6 +276,24 @@ test("recording: nothing is heard once it's stopped, a discarded one saves nothi
   assert.equal(await rec.stopRecording(tab, { discard: true }), null);
   await assert.rejects(rec.stopRecording(tab), (e: any) => e.status === 409);
 
+  // A recording that couldn't be saved isn't lost with the error: it's still there, still
+  // recording, and Save works once whatever stopped it is put right.
+  await rec.startRecording(tab);
+  await click(tab, 100, 60);
+  await steps(2);
+  const unblock = blockSaving();
+  try {
+    await assert.rejects(rec.stopRecording(tab, { title: "Kept though it couldn't be saved" }));
+    assert.deepEqual([rec.recordingNow()?.tab, rec.recordingNow()?.steps, b.browserState().recording?.steps], [tab, 2, 2], "what was recorded is still held");
+    assert.deepEqual(rec.listening(tab), ["record"]);
+    await click(tab, 100, 150);
+    await steps(3);
+  } finally { unblock(); }
+  const retried = await rec.stopRecording(tab, { title: "Kept though it couldn't be saved" });
+  assert.deepEqual(loadReport(retried!.id)!.steps.map((s) => s.kind), ["navigate", "click", "click"]);
+  assert.ok(loadReport(retried!.id)!.steps.some((s) => s.shot && existsSync(join(REPORTS_DIR, retried!.id, "shots", s.shot))), "its pictures too");
+  assert.equal(rec.recordingNow(), undefined);
+
   // A second recording on the same page hears each thing once (the page's recorder isn't doubled).
   await recordSaveFails(tab);
   assert.deepEqual(loadReport(plain)!.steps.map((s) => s.kind), ["navigate", "click", "type", "click"]);
@@ -165,6 +302,28 @@ test("recording: nothing is heard once it's stopped, a discarded one saves nothi
   await b.closeTab(tab);
   assert.equal(rec.recordingNow(), undefined);
   assert.equal(b.browserState().recording, undefined);
+});
+
+test("replay: a report from outside does nothing until it's allowed, on a local page as much as any; allowed, it's told the sites once and goes on", { skip: NO_CHROME, timeout: 120_000 }, async (t) => {
+  if (!plain) await recordSaveFails(await freshTab(t, "/app"));
+  const theirs = { ...loadReport(plain)!, from: { via: "file" as const, at: "2026-12-03T09:00:00.000Z", name: "from-a-stranger.zip" } };
+  const scout = { id: "scout", name: "Scout" };
+  const posted = server.posted.length, acted: string[] = [];
+  // (The page is on 127.0.0.1, where acting is otherwise free at every approval level.)
+  const unasked = await replayReport(scout, theirs, { gate: async (what) => { acted.push(what); return undefined; } });
+  assert.deepEqual([unasked.stopped?.kind, unasked.stopped?.n, unasked.steps.filter((s) => s.ok).length], ["refused", 1, 0]);
+  assert.match(unasked.stopped!.why, /came from outside this outpost, and nobody was asked/);
+  const refused = await replayReport(scout, theirs, { outside: async () => "The user didn't allow it." });
+  assert.deepEqual([refused.stopped?.kind, refused.stopped?.why], ["refused", "The user didn't allow it."]);
+  assert.match(replayText(theirs, refused), /Replayed 0 of 4 steps[\s\S]*Stopped at step 1: The user didn't allow it\./);
+  assert.deepEqual([acted, server.posted.length, b.browserState().tabs.some((x) => x.crew?.id === "scout")], [[], posted, false], "nothing was opened, clicked or posted");
+
+  const told: string[][] = [];
+  const allowed = await replayReport(scout, theirs, { outside: async (hosts) => { told.push(hosts); return undefined; } });
+  assert.deepEqual(told, [[new URL(origin).host]], "asked once, with the sites its steps open and act on");
+  assert.deepEqual([allowed.stopped, allowed.steps.map((s) => s.ok)], [undefined, [true, true, true, true]]);
+  assert.equal(server.posted.length, posted + 1);
+  for (const x of b.browserState().tabs.filter((x) => x.crew?.id === "scout")) await b.closeTab(x.id).catch(() => {});
 });
 
 test("replay: the same failure again is a reproduction; fixed, it isn't; a changed page diverges at the step it changed", { skip: NO_CHROME, timeout: 120_000 }, async (t) => {
@@ -199,4 +358,204 @@ test("replay: the same failure again is a reproduction; fixed, it isn't; a chang
 
   const refused = await replayReport(pilot, r, { gate: async () => "The user didn't allow it." });
   assert.deepEqual([refused.stopped?.kind, refused.stopped?.n, refused.steps.filter((s) => s.ok).length], ["refused", 2, 1]);
+});
+
+test("replay: a click that goes to its page late isn't a divergence, things inside web components are found where they were recorded, and the tab is the recording's size meanwhile", { skip: NO_CHROME, timeout: 120_000 }, async (t) => {
+  const tab = await freshTab(t, "/start");
+  const { send, viewport } = await b.tabDriver(tab);
+  await rec.startRecording(tab);
+  // (Clicked at once: the start's picture and this click's are due together, and are taken one
+  // after the other. Taken at once they left Chrome's scale wrong, and after the next page every
+  // click landed at twice its coordinates: the click on the field below would miss it.)
+  await click(tab, 100, 70); // Go: the page changes 1.2 seconds on
+  await steps(2);
+  // (The components are there once the page calls itself Parts.)
+  for (let i = 0; ; i++) {
+    const at = (await send("Runtime.evaluate", { expression: "location.pathname + ' ' + document.title", returnByValue: true }).catch(() => null))?.result?.value;
+    if (at === "/parts Parts") break;
+    assert.ok(i < 200, `waited for the components: ${at}`);
+    await new Promise((r) => setTimeout(r, 50));
+  }
+  await click(tab, 100, 60); // the field, two shadow roots down
+  await steps(3);
+  await b.inputTab(tab, { kind: "text", text: "Tea" });
+  await steps(4);
+  // (A select's own menu isn't a thing a click at a point chooses from: it's set as a page's own menu would set it.)
+  await send("Runtime.evaluate", { expression: `(() => { const s = document.querySelector("#one").shadowRoot.querySelector("x-inner").shadowRoot.querySelector("select"); s.value = "cold"; s.dispatchEvent(new Event("input", { bubbles: true, composed: true })); s.dispatchEvent(new Event("change", { bubbles: true })); })()` });
+  await steps(5);
+  await click(tab, 100, 230); // Add, in the component (the page's own Add is lower down)
+  await steps(6);
+  await until("the item added", () => server.added.length === 1);
+  const made = await rec.stopRecording(tab, { title: "Adding in a component" });
+  const r = loadReport(made!.id)!;
+
+  assert.deepEqual(r.steps.map((s) => s.kind), ["navigate", "click", "click", "type", "select", "click"], "a choice in a component's select is heard, once");
+  const inside = r.steps.slice(2).map((s) => (s as any).target as { css: string; hosts?: string[]; role?: string; name?: string });
+  assert.deepEqual(inside.map((l) => [l.hosts, l.css]), [[["#one", "x-inner"], "input"], [["#one", "x-inner"], "input"], [["#one", "x-inner"], "select"], [["#one", "x-inner"], "button"]], "each with the hosts it's inside, and its path within the last of them");
+  assert.deepEqual([inside[3].role, inside[3].name, (r.steps[1] as any).target.hosts], ["button", "Add", undefined]);
+  assert.equal(JSON.parse(server.added[0]).wide, viewport.width);
+
+  // Replayed at another size than the tab's, by a crew member with no tab yet.
+  for (const x of b.browserState().tabs) if (x.crew?.id === pilot.id) await b.closeTab(x.id);
+  const small = { ...r, viewport: { width: 640, height: 500, scale: 1 } };
+  const again = await replayReport(pilot, small);
+  assert.equal(again.stopped, undefined, JSON.stringify(again.stopped));
+  assert.deepEqual(again.steps.map((s) => [s.ok, s.said]), [[true, undefined], ...Array(5).fill([true, "found by role and name"])]);
+  assert.deepEqual([server.added.length, server.light], [2, 0], "the component's Add was clicked, not the page's own");
+  assert.deepEqual(JSON.parse(server.added[1]), { item: "Tea", kind: "cold", wide: 640, loadedAt: 640 }, "typed and chosen in the component, on a page that loaded at the recording's size");
+  const width = async () => (await (await b.crewDriver(pilot)).send("Runtime.evaluate", { expression: "innerWidth", returnByValue: true })).result.value;
+  assert.equal(await width(), viewport.width, "and the tab has its own size back");
+
+  // A report from before hosts were kept, or a component that's somewhere else now: found by what
+  // it is and said to be a guess, and never by a css path that's another thing's out of its root.
+  const bare = { ...r, steps: r.steps.map((s) => ("target" in s && s.target ? { ...s, target: { ...s.target, hosts: undefined } } : s)) } as typeof r;
+  const guessed = await replayReport(pilot, bare, { until: 4 });
+  assert.equal(guessed.stopped, undefined, JSON.stringify(guessed.stopped));
+  assert.match(guessed.steps[3].said!, /^found by role and name, but not in the part of the page the recording had it in \(it's inside a component now, or the recording didn't say which\): this may not be the same thing$/);
+  const pathOnly = { ...r, steps: r.steps.map((s) => (s.n === 6 ? { ...s, target: { tag: "button", css: "button", hosts: ["#gone"] } } : s)) } as typeof r;
+  const lost = await replayReport(pilot, pathOnly);
+  assert.deepEqual([lost.stopped?.kind, lost.stopped?.n, server.light], ["diverged", 6, 0], "the page's own button, at that css path, isn't clicked in its place");
+
+  // Somewhere else for good is still a divergence, said once it's been waited for.
+  const elsewhere = { ...r, steps: r.steps.map((s) => (s.n >= 3 ? { ...s, url: `${origin}/other` } : s)) } as typeof r;
+  const diverged = await replayReport(pilot, elsewhere, { until: 2 });
+  assert.deepEqual([diverged.stopped?.kind, diverged.stopped?.n], ["diverged", 2]);
+  assert.match(diverged.stopped!.why, /After it the page is at \S+\/parts; in the recording it was at \S+\/other\./);
+});
+
+test("recording: focus going into a frame leaves a note, since what's done in one isn't recorded, and one that takes a card keeps pictures back while it shows", { skip: NO_CHROME, timeout: 90_000 }, async (t) => {
+  const tab = await freshTab(t, "/framed");
+  await rec.startRecording(tab);
+  const did = async (n: number) => { await steps(n); await new Promise((r) => setTimeout(r, rec.SHOT_AFTER_MS + 300)); };
+  await did(1);
+  await click(tab, 100, 20); await did(2); // Before
+  await click(tab, 100, 120); await did(3); // the preview's name field: in a frame
+  await b.inputTab(tab, { kind: "text", text: "typed in the preview" });
+  await click(tab, 100, 20); await did(4);
+  await click(tab, 100, 350); await did(5); // the card frame's card field
+  await b.inputTab(tab, { kind: "text", text: "4242424242424242" });
+  await click(tab, 100, 20); await did(6);
+  const made = await rec.stopRecording(tab, { title: "Frames" });
+  const r = loadReport(made!.id)!;
+  const host = new URL(origin).host;
+
+  assert.deepEqual(r.steps.map((s) => [s.kind, (s as any).frame]), [["navigate", undefined], ["click", undefined], ["note", true], ["click", undefined], ["note", true], ["click", undefined]], "nothing typed in a frame is a step");
+  assert.equal((r.steps[2] as any).text, `Focus went into a frame here (${host}): what's done inside a frame isn't recorded, so there may be steps missing.`);
+  assert.equal((r.steps[4] as any).text, `Focus went into a frame here (${host}): what's done inside a frame isn't recorded, so there may be steps missing. It looks like one that takes a payment or a sign-in, so no picture is kept while it's showing.`);
+  assert.ok(!JSON.stringify(r).includes("4242424242424242") && !JSON.stringify(r).includes("typed in the preview"));
+  assert.deepEqual(r.steps.filter((s) => s.shot).map((s) => s.n), [1, 2, 3, 4], "pictures until something was done in the card's frame, and none after, with it still on the page");
+  assert.equal(r.endShot, undefined);
+
+  // Replayed, the note says what it can't do.
+  const again = await replayReport(pilot, r);
+  assert.deepEqual(again.steps.map((s) => s.said), [undefined, "found by role and name", "not replayed: what was done in the frame isn't in the report", "found by role and name", "not replayed: what was done in the frame isn't in the report", "found by role and name"]);
+});
+
+test("recording: a card number typed before Record was pressed was never heard, and still no picture is kept while its field shows it", { skip: NO_CHROME, timeout: 90_000 }, async (t) => {
+  const tab = await freshTab(t, "/pay");
+  await click(tab, 100, 120); // the card's field
+  await b.inputTab(tab, { kind: "text", text: "4242424242424242" });
+  await rec.startRecording(tab);
+  const did = async (n: number) => { await steps(n); await new Promise((r) => setTimeout(r, rec.SHOT_AFTER_MS + 300)); };
+  await did(1);
+  await click(tab, 370, 60); await did(2); // Show, which has nothing to do with the card
+  // The page draws the field again somewhere else (its css path is another now), still saying what it is.
+  const { send } = await b.tabDriver(tab);
+  await send("Runtime.evaluate", { expression: `(() => { const c = document.getElementById("card"); c.removeAttribute("id"); const d = document.createElement("div"); d.appendChild(c); document.body.appendChild(d); })()` });
+  await click(tab, 370, 60); await did(3);
+  await send("Runtime.evaluate", { expression: `document.querySelector("[autocomplete=cc-number]").value = ""` });
+  await click(tab, 370, 60); await did(4); // emptied: there's nothing to see
+  const made = await rec.stopRecording(tab, { title: "Card first" });
+  const r = loadReport(made!.id)!;
+  assert.deepEqual(r.steps.map((s) => [s.kind, !!s.shot]), [["navigate", false], ["click", false], ["click", false], ["click", true]]);
+  assert.equal(r.endShot, "end.jpg");
+});
+
+test("only a request with something to keep counts toward the bodies kept: one that never got an answer has nothing", () => {
+  const q = (over: object) => ({ tab: "t", id: "1", url: "http://x/api", method: "GET", type: "Fetch", at: 1, done: true, ...over }) as any;
+  assert.equal(rec.hasBody(q({ error: "net::ERR_CONNECTION_REFUSED" })), false, "a GET that failed to connect");
+  assert.equal(rec.hasBody(q({ status: 200 })), false);
+  assert.equal(rec.hasBody(q({ status: 500 })), true, "what a failed one was answered");
+  assert.equal(rec.hasBody(q({ status: 500, done: false })), false);
+  assert.equal(rec.hasBody(q({ method: "POST", status: 200 })), true, "what the page's own call sent");
+  assert.equal(rec.hasBody(q({ method: "POST", type: "Document", error: "net::ERR_FAILED" })), true, "what a failed form post sent");
+  assert.equal(rec.hasBody(q({ method: "POST", type: "Document", status: 200 })), false);
+  assert.equal(rec.hasBody(q({ status: 200, requestBody: "kept already" })), true);
+});
+
+test("replay: a report from outside acts only on the sites that were named: not on a step that names none, not on what the tab was showing, not where a page sent it on to", { skip: NO_CHROME, timeout: 120_000 }, async (t) => {
+  if (!plain) await recordSaveFails(await freshTab(t, "/app"));
+  const from = { via: "link" as const, at: "2026-12-03T09:00:00.000Z" };
+  Object.assign(server, { renamed: false, removed: false }); // (the app as it was recorded, whatever an earlier test left)
+  const r = loadReport(plain)!;
+  const host = new URL(origin).host;
+  const save = r.steps[3] as Extract<typeof r.steps[number], { kind: "click" }>;
+  const posted = () => server.posted.length;
+  const before = posted();
+  for (const x of b.browserState().tabs) if (x.crew?.id === pilot.id) await b.closeTab(x.id);
+
+  // The crew member's tab is showing the app, as it might be anyone's local app.
+  await b.crewOpen(pilot, `${origin}/app`);
+  // A click that says no page: it would be done wherever the tab is, and the asking would name nowhere.
+  const asked: string[][] = [];
+  const blind = { ...r, from, steps: [{ ...save, n: 1, url: "" }] };
+  const no = await replayReport(pilot, blind, { outside: async (hosts) => { asked.push(hosts); return undefined; } });
+  assert.deepEqual([no.stopped?.kind, no.stopped?.n, asked, posted()], ["refused", 1, [], before], "refused before anyone is asked, and nothing clicked");
+  assert.match(no.stopped!.why, /Step 1 of this report, which came from outside this outpost, doesn't say which page it's done on/);
+
+  // A click that names a page is done on that page, opened first: not on the one the tab was showing.
+  await b.crewOpen(pilot, `${origin}/pay`);
+  const first = { ...r, from, steps: [{ ...save, n: 1 }], end: { url: save.url, title: "" } };
+  const done = await replayReport(pilot, first, { outside: async (hosts) => { asked.push(hosts); return undefined; } });
+  assert.deepEqual([done.stopped, asked, posted()], [undefined, [[host]], before + 1], JSON.stringify(done.stopped));
+  assert.equal(new URL((await b.crewLogs(pilot)).tab.url).pathname, "/app");
+
+  // A page that sends the tab on to a site nobody was asked about: the next step isn't done there.
+  const hop = { ...r, from, steps: [{ ...r.steps[0], to: `${origin}/hop`, url: `${origin}/hop` }, { ...save, n: 2, url: `${origin}/hop` }] };
+  const sent = await replayReport(pilot, hop, { outside: async (hosts) => { asked.push(hosts); return undefined; } });
+  assert.deepEqual([sent.stopped?.kind, sent.stopped?.n, asked.at(-1), posted()], ["refused", 2, [host], before + 1], JSON.stringify(sent.stopped));
+  assert.match(sent.stopped!.why, new RegExp(`^The tab is at localhost:\\d+, which isn't one of the sites the user was told this report acts on \\(${host.replace(/\./g, "\\.")}\\)\\. The step wasn't done\\.$`));
+  // (The same steps in a report recorded here go by the old rule: the step is tried, and where the page then is tells.)
+  const here = await replayReport(pilot, { ...hop, from: undefined });
+  assert.notEqual(here.stopped?.kind, "refused");
+});
+
+test("recording: keys typed at a web component that keeps its fields closed are one note and never key steps; replay waits for a button to show before it's clicked", { skip: NO_CHROME, timeout: 120_000 }, async (t) => {
+  const tab = await freshTab(t, "/closed");
+  const { send } = await b.tabDriver(tab);
+  await rec.startRecording(tab);
+  const did = async (n: number) => { await steps(n); await new Promise((r) => setTimeout(r, rec.SHOT_AFTER_MS + 300)); };
+  const press = async (key: string, code: string) => {
+    await b.inputTab(tab, { kind: "key", type: "down", key, code, modifiers: 0 });
+    await b.inputTab(tab, { kind: "key", type: "up", key, code, modifiers: 0 });
+  };
+  await did(1);
+  await click(tab, 100, 60); await did(2); // the passcode field: the page's recorder is told of the component, not of the field in it
+  for (const ch of "hunter2") await press(ch, /\d/.test(ch) ? `Digit${ch}` : `Key${ch.toUpperCase()}`);
+  await did(3);
+  await press("Enter", "Enter"); await did(4);
+  await until("the button to show", async () => (await send("Runtime.evaluate", { expression: "getComputedStyle(document.getElementById('late')).visibility", returnByValue: true })).result.value === "visible" || undefined).catch(() => {});
+  await new Promise((r) => setTimeout(r, 1300));
+  const light = server.light;
+  await click(tab, 100, 230); await did(5);
+  await until("the click to reach the page", () => server.light === light + 1);
+  const made = await rec.stopRecording(tab, { title: "A closed component" });
+  const r = loadReport(made!.id)!;
+
+  assert.deepEqual(r.steps.map((s) => [s.kind, (s as any).key, (s as any).closed]), [["navigate", undefined, undefined], ["click", undefined, undefined], ["note", undefined, true], ["key", "Enter", undefined], ["click", undefined, undefined]],
+    "seven keys typed there are one note; a key that types nothing is still a step");
+  assert.equal((r.steps[2] as any).text, "Keys were typed at <x-vault> here. A component like that can keep its fields where the recorder can't tell what they are, so the keys aren't recorded, and no picture is kept while it's showing.");
+  assert.equal((r.steps[1] as any).target.css, "#vault");
+  assert.deepEqual(r.steps.filter((s) => s.shot).map((s) => s.n), [1, 2], "pictures until keys were typed there, and none after, with what was typed still showing");
+  assert.equal(r.endShot, undefined);
+
+  // Replayed from the last click on a page just opened: the button is there at once and shows 1.2 seconds on.
+  for (const x of b.browserState().tabs) if (x.crew?.id === pilot.id) await b.closeTab(x.id);
+  const again = await replayReport(pilot, r, { from: 5 });
+  assert.equal(again.stopped, undefined, JSON.stringify(again.stopped));
+  assert.equal(server.light, light + 2, "clicked once it was showing");
+  // The whole of it: the note says what it can't do.
+  const whole = await replayReport(pilot, r);
+  assert.equal(whole.stopped, undefined, JSON.stringify(whole.stopped));
+  assert.equal(whole.steps[2].said, "not replayed: what was typed there isn't in the report");
 });

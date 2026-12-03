@@ -5,6 +5,12 @@
 .scene-play { position: fixed; inset: 0; overflow: hidden; pointer-events: none; z-index: 15; }
 .scene-play > *, .scene-play .scene-visitor, .scene-play .scene-say, .scene-play .scene-lob { position: absolute; }
 
+/* Where a piece is (bits.tsx's placed): moved there from the window's bottom-left corner by these
+   two, which are registered so a piece can glide along one at a different pace from the other (a
+   transition on --at-x, another on --at-y). */
+@property --at-x { syntax: "<length>"; inherits: false; initial-value: 0px; }
+@property --at-y { syntax: "<length>"; inherits: false; initial-value: 0px; }
+
 /* A visitor: a point at its feet' middle; its body drawn up from there. */
 .scene-visitor { width: 0; height: 0; }
 .scene-visitor-turn { position: absolute; left: 0; bottom: 0; width: 0; height: 0; }
