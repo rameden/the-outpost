@@ -1,5 +1,5 @@
 // Put the films into the tour: the motion graphics in docs/films/ → the Films section of
-// docs/index.html (five films, a tab each) and two films shown on their own beside what they show
+// docs/index.html (six films, a tab each) and two films shown on their own beside what they show
 // (the trail map in Orbit, the constellation in the kit's memory tab), all drawn live in the page.
 //   npm run tour:films            write them into docs/index.html
 //   tsx scripts/tour-films.ts --check   say whether docs/index.html is in step, and change nothing
@@ -45,6 +45,10 @@ const FILMS: { key: string; file: string; note: string; tab?: string; length?: s
     note: "The night shift: off until you switch it on, then it drafts and reports while the outpost is idle. Nothing is applied, deleted or changed until you approve it.",
   },
   {
+    key: "mark", section: "films", file: "stars-to-mark.html", tab: "Stars to mark", length: "0:11",
+    note: "The end of the first film as a loop with no seam: the stars run together into the mark, and the mark bursts back into stars. It is what the desktop app shows while it starts.",
+  },
+  {
     key: "trail", into: "orbit-trail", file: "trail-map.html",
     note: "One plan as waypoints, lit as the <span data-word='crew'>crew</span> reaches each one, then every plan of the day on one map, as rings or as a tree.",
   },
@@ -57,7 +61,7 @@ const FILMS: { key: string; file: string; note: string; tab?: string; length?: s
 const SECTIONS = [
   {
     id: "films", name: "Films", label: "Films", title: "Watch the work go round the crew.",
-    lede: "Five short films, drawn live in this page. The first shows all of Outpost in a single shot, from the ground to the sky, and the second all of it in one loop, from the star chart to the night shift. In the next two the <span data-crew='0'>Quartermaster</span> is the sun, the <span data-word='crew'>crew</span> are its planets, and the view goes close on each one as the work reaches it. The last is the night shift, at work while you sleep.",
+    lede: "Six short films, drawn live in this page. The first shows all of Outpost in a single shot, from the ground to the sky, and the second all of it in one loop, from the star chart to the night shift. In the next two the <span data-crew='0'>Quartermaster</span> is the sun, the <span data-word='crew'>crew</span> are its planets, and the view goes close on each one as the work reaches it. Then the night shift, at work while you sleep, and last the stars that settle into the mark.",
     before: '<section id="faq">', linkBefore: '        <a href="#faq">FAQ</a>', // last before the questions
   },
 ];

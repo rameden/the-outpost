@@ -1255,7 +1255,7 @@ footer .outpost-sub { font-size: 10px; }
     <div class="sec-head">
       <div class="eyebrow">Films</div>
       <h2>Watch the work go round the crew.</h2>
-      <p class="lede">Five short films, drawn live in this page. The first shows all of Outpost in a single shot, from the ground to the sky, and the second all of it in one loop, from the star chart to the night shift. In the next two the <span data-crew='0'>Quartermaster</span> is the sun, the <span data-word='crew'>crew</span> are its planets, and the view goes close on each one as the work reaches it. The last is the night shift, at work while you sleep.</p>
+      <p class="lede">Six short films, drawn live in this page. The first shows all of Outpost in a single shot, from the ground to the sky, and the second all of it in one loop, from the star chart to the night shift. In the next two the <span data-crew='0'>Quartermaster</span> is the sun, the <span data-word='crew'>crew</span> are its planets, and the view goes close on each one as the work reaches it. Then the night shift, at work while you sleep, and last the stars that settle into the mark.</p>
     </div>
     <div class="film-tabs" role="tablist" aria-label="Films">
       <button type="button" role="tab" id="film-tab-sky" aria-controls="film-sky" aria-selected="true" data-film="sky">Ground to sky <span>1:16</span></button>
@@ -1263,6 +1263,7 @@ footer .outpost-sub { font-size: 10px; }
       <button type="button" role="tab" id="film-tab-ticket" aria-controls="film-ticket" aria-selected="false" data-film="ticket">One ticket <span>0:54</span></button>
       <button type="button" role="tab" id="film-tab-audit" aria-controls="film-audit" aria-selected="false" data-film="audit">Three audit findings <span>1:03</span></button>
       <button type="button" role="tab" id="film-tab-night" aria-controls="film-night" aria-selected="false" data-film="night">Night shift <span>0:35</span></button>
+      <button type="button" role="tab" id="film-tab-mark" aria-controls="film-mark" aria-selected="false" data-film="mark">Stars to mark <span>0:11</span></button>
     </div>
     <div class="film" id="film-sky" role="tabpanel" aria-labelledby="film-tab-sky">
       <div class="film-stage">This film is drawn by the page itself, and needs a newer browser than this one.</div>
@@ -1283,6 +1284,10 @@ footer .outpost-sub { font-size: 10px; }
     <div class="film" id="film-night" role="tabpanel" aria-labelledby="film-tab-night" hidden>
       <div class="film-stage">This film is drawn by the page itself, and needs a newer browser than this one.</div>
       <p class="film-note">The night shift: off until you switch it on, then it drafts and reports while the outpost is idle. Nothing is applied, deleted or changed until you approve it. It loops. Click the stage to pause.</p>
+    </div>
+    <div class="film" id="film-mark" role="tabpanel" aria-labelledby="film-tab-mark" hidden>
+      <div class="film-stage">This film is drawn by the page itself, and needs a newer browser than this one.</div>
+      <p class="film-note">The end of the first film as a loop with no seam: the stars run together into the mark, and the mark bursts back into stars. It is what the desktop app shows while it starts. It loops. Click the stage to pause.</p>
     </div>
   </div>
 </section>
@@ -2003,6 +2008,19 @@ h1 { margin: 0; font: 400 clamp(28px, 4vw, 40px)/1.1 var(--display); }
     <button type="button" id="play">Pause</button>
     <input type="range" id="scrub" min="0" max="35.4" step="0.01" value="0" aria-label="Scrub through the animation">
     <output id="clock" for="scrub">0:00 / 0:35</output>
+  </div>
+</template>
+<template id="film-mark-css"><style>
+.stage canvas { display: block; width: 100%; height: 100%; }
+</style></template>
+<template id="film-mark-stage">
+  <div class="stage" id="frame">
+    <canvas id="stage" width="1280" height="720" role="img" aria-label="A looping animation. A sky of stars twinkles round a gold dot. The stars wind inwards, all turning the same way like a galaxy, and settle into the Outpost mark: three thick bands on the left, three thin arcs on the right, the gold dot in the middle and a small gold outpost on the outer ring. The mark holds, then bursts, and the stars are thrown back out to where they began."></canvas>
+  </div>
+  <div class="controls">
+    <button type="button" id="play">Pause</button>
+    <input type="range" id="scrub" min="0" max="11" step="0.01" value="0" aria-label="Scrub through the animation">
+    <output id="clock" for="scrub">0:00 / 0:11</output>
   </div>
 </template>
 <template id="film-trail-css"><style>
@@ -5924,6 +5942,217 @@ if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => { la
 // the page says when this film can be seen: it only runs then; stop() ends it for good
 return { show: v => { shown = !!v; }, stop: () => { dead = true; cancelAnimationFrame(raf); cleanups.forEach(c => c()); } };
 },
+mark: function (root) {
+'use strict';
+let dead = false, raf = 0; const cleanups = [];
+const cv = root.getElementById('stage'), ctx = cv.getContext('2d');
+const W = 1280, H = 720, PI = Math.PI, TAU = PI * 2, FX = 640, FY = 360;
+// With ?embed in its address the loop fills its window and has no controls or note: for a frame on another page.
+const EMBED = /[?&]embed(?:[&=]|$)/.test(location.search);
+// With ?clear as well, it draws only the stars and the mark, on nothing: whatever is behind the frame shows through.
+const CLEAR = /[?&]clear(?:[&=]|$)/.test(location.search);
+// ?theme=light or ?theme=dark holds it to one, whatever the system says.
+{ const th = /[?&]theme=(light|dark)(?:&|$)/.exec(location.search); if (th) document.documentElement.dataset.theme = th[1]; }
+
+// ---- the loop's clock ----
+// LOOP is a whole number of twinkles (2.2s) and of the dot's breaths (2.75s), so both are where they started when it comes round.
+const LOOP = 11;
+const K = { fall: 1, hold: 6.6, out: 8.4, rest: 10.8 };   // the mark bursts at K.out; the sky rests from K.rest, through the seam, to K.fall
+const FALL = 4.4;   // how long the sky takes to wind in
+const MID = (K.hold + K.out) / 2;
+
+// ---- small maths ----
+const clamp = (x, a = 0, b = 1) => x < a ? a : x > b ? b : x;
+const lerp = (a, b, u) => a + (b - a) * u;
+const prog = (t, a, b) => clamp((t - a) / (b - a));
+const smooth = u => u * u * (3 - 2 * u);
+const smoother = u => u * u * u * (u * (u * 6 - 15) + 10);
+const outCubic = u => 1 - Math.pow(1 - u, 3);
+const outBack = u => 1 + 2.4 * Math.pow(u - 1, 3) + 1.4 * Math.pow(u - 1, 2);
+const flare = (t, t0) => t < t0 ? 0 : Math.exp(-(t - t0) * 2.6);
+function rng(seed) { let a = seed >>> 0; return () => { a = a + 0x6D2B79F5 | 0; let x = Math.imul(a ^ a >>> 15, 1 | a); x = x + Math.imul(x ^ x >>> 7, 61 | x) ^ x; return ((x ^ x >>> 14) >>> 0) / 4294967296; }; }
+
+// ---- the page's colours, read into the drawing ----
+const NAMES = {
+  bg: '--bg', deep: '--deep', sky: '--zenith', ink: '--logo-ink', accent: '--accent', dot: '--logo-dot'
+};
+const C = {}; let DARK = false;
+for (const n in NAMES) C[n] = [128, 128, 128];
+function readTheme() {
+  const cs = getComputedStyle(document.documentElement);
+  for (const n in NAMES) { const m = /^#([0-9a-f]{6})$/i.exec(cs.getPropertyValue(NAMES[n]).trim()); if (m) { const x = parseInt(m[1], 16); C[n] = [x >> 16, x >> 8 & 255, x & 255]; } }
+  DARK = cs.getPropertyValue('--on-dark').trim() === '1';
+}
+const al = a => Math.round(clamp(a) * 1000) / 1000;
+const col = (n, a = 1) => { const c = C[n]; return 'rgba(' + c[0] + ',' + c[1] + ',' + c[2] + ',' + al(a) + ')'; };
+function disc(x, y, r) { ctx.beginPath(); ctx.arc(x, y, Math.max(0, r), 0, TAU); ctx.fill(); }
+// A soft light. On the dark stage it glows; on the light one it is a wash of the same colour.
+function glow(x, y, r, n, a) {
+  if (a <= .004 || r <= .5) return;
+  const g = ctx.createRadialGradient(x, y, 0, x, y, r);
+  g.addColorStop(0, col(n, a * (DARK ? 1 : .62))); g.addColorStop(.4, col(n, a * (DARK ? .34 : .2))); g.addColorStop(1, col(n, 0));
+  ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, r, 0, TAU); ctx.fill();
+}
+
+// ---- the sky: the film's far stars ----
+const R = rng(20261120);
+const DUST = Array.from({ length: 640 }, () => { const a = R() * TAU, r = Math.sqrt(R()) * 860; return { x: r * Math.cos(a), y: r * Math.sin(a), s: .5 + R() * R() * 1.3, ph: R() * TAU }; });
+
+// and more that are next to nothing out in the sky: they show as they come in, so the mark is thick with stars before it is solid
+for (let i = 0; i < 900; i++) { const a = R() * TAU, r = Math.sqrt(R()) * 860; DUST.push({ x: r * Math.cos(a), y: r * Math.sin(a), s: .12 + R() * .2, ph: R() * TAU }); }
+
+// ---- the mark, from the logo kit: thick bands on the left, thin arcs on the right, the dot ----
+const MS = 2;               // the mark's size, in stage pixels per logo unit
+const BANDS = [[66.5, 90], [42.5, 61.5], [20.5, 37.5]], ARCS = [88.25, 64, 40], MARK_DOT = 15.5 * MS, STAR_DOT = 4.6;
+const BAND_AREA = BANDS.map(b => b[1] * b[1] - b[0] * b[0]), BAND_SUM = BAND_AREA.reduce((a, b) => a + b, 0);
+// Where a star ends up in the mark (r1, a1), and how long it takes to get home when the mark bursts (fly).
+// Each one turns the same way round the dot as it falls in, so the sky winds up like a galaxy.
+for (const p of DUST) {
+  p.r0 = Math.hypot(p.x, p.y); p.a0 = Math.atan2(p.y, p.x); p.delay = .3 * clamp(p.r0 / 860);
+  const left = R() < .68;
+  let a1 = (left ? PI / 2 : -PI / 2) + R() * PI;
+  while (a1 - p.a0 < .5) a1 += TAU;
+  while (a1 - p.a0 >= .5 + TAU) a1 -= TAU;
+  p.a1 = a1; p.fly = 1.7 + R() * .7;
+  if (left) { let u = R() * BAND_SUM, b = 0; while (b < 2 && u > BAND_AREA[b]) u -= BAND_AREA[b++]; p.r1 = Math.sqrt(lerp(BANDS[b][0] * BANDS[b][0], BANDS[b][1] * BANDS[b][1], R())) * MS; }
+  else { const u = R() * (ARCS[0] + ARCS[1] + ARCS[2]); p.r1 = (ARCS[u < ARCS[0] ? 0 : u < ARCS[0] + ARCS[1] ? 1 : 2] + (R() - .5) * 2.6) * MS; }
+}
+// When the mark bursts, a star is thrown straight out to a place in the sky from the part of the mark that faces it (rx, ax).
+// That is some other star's place in the mark, not the one it fell into: the stars are lost in the solid mark by then, so the swap is never seen,
+// and each can fly outwards instead of going round again.
+{
+  const turn = a => a - TAU * Math.round(a / TAU);
+  const home = DUST.slice().sort((a, b) => a.a0 - b.a0), from = DUST.slice().sort((a, b) => turn(a.a1) - turn(b.a1));
+  home.forEach((h, i) => { h.rx = from[i].r1; h.ax = h.a0 + turn(from[i].a1 - h.a0); });
+}
+// Where a star is, and how far it has settled into the mark (0 out in the sky, 1 part of the mark).
+// Falling in, the near stars go first. Thrown out, they all leave at once, fast, and slow as they reach home.
+function starAt(p, t) {
+  if (t <= K.fall || t >= K.rest) return [FX + p.x, FY + p.y, 0];
+  if (t < MID) {
+    const e = smoother(clamp((prog(t, K.fall, K.fall + FALL) - p.delay) / .7));
+    const r = lerp(p.r0, p.r1, e), a = lerp(p.a0, p.a1, e);
+    return [FX + r * Math.cos(a), FY + r * Math.sin(a), e];
+  }
+  const e = outCubic(prog(t, K.out, K.out + p.fly));
+  const r = lerp(p.rx, p.r0, e), a = lerp(p.ax, p.a0, e);
+  return [FX + r * Math.cos(a), FY + r * Math.sin(a), 1 - e];
+}
+// How solid the mark is. It is never drawn: the stars lying in its shape swell and run together, and it comes up through them. It goes in one burst.
+const markA = t => t < MID ? smooth(prog(t, K.fall + 3.7, K.fall + 5.5)) : 1 - smooth(prog(t, K.out, K.out + .4));
+// how much of the sky is showing: the stars are still there, lost in the mark, until it is nearly solid
+const starsA = t => t < MID ? 1 - smooth(prog(t, K.fall + 4.9, K.fall + 5.6)) : smooth(prog(t, K.out, K.out + .2));
+// the mark holds still until it bursts, and swells a little as it goes
+const squeeze = t => t < K.out ? 1 : lerp(1, 1.08, outCubic(prog(t, K.out, K.out + .4)));
+const skyA = t => t < MID ? 1 - smooth(prog(t, K.fall + 3.6, K.fall + 5.4)) : smooth(prog(t, K.out, K.out + 1.1));
+
+// ---- scenes, back to front ----
+function backdrop(t) {
+  if (CLEAR) { ctx.clearRect(0, 0, W, H); return; }
+  ctx.fillStyle = col('bg'); ctx.fillRect(0, 0, W, H);
+  const amt = skyA(t);
+  if (amt > 0) {
+    const g = ctx.createRadialGradient(FX, FY, 0, FX, FY, 780);
+    g.addColorStop(0, col('sky', (DARK ? .95 : .8) * amt)); g.addColorStop(.55, col('sky', (DARK ? .42 : .4) * amt)); g.addColorStop(1, col('sky', 0));
+    ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+  }
+}
+function sky(t) {
+  const A = starsA(t);
+  if (A <= 0) return;
+  const swell = t < MID ? 1 + 1.5 * markA(t) : 1.6;
+  ctx.fillStyle = col('ink', (DARK ? .8 : .5) * A); ctx.beginPath();
+  for (const d of DUST) {
+    const p = starAt(d, t);
+    if (p[0] < -4 || p[0] > W + 4 || p[1] < -4 || p[1] > H + 4) continue;
+    const s = lerp(d.s * (1 + .28 * Math.sin(TAU * t / 2.2 + d.ph)), 1.15, p[2]) * lerp(1, swell, p[2]);
+    ctx.moveTo(p[0] + s, p[1]); ctx.arc(p[0], p[1], s, 0, TAU);
+  }
+  ctx.fill();
+  ctx.globalAlpha = 1;
+}
+// The gold dot: a star in the middle of the sky, then the dot of the mark, then a star again.
+function dot(t) {
+  const r = t < MID ? lerp(STAR_DOT, MARK_DOT, outBack(prog(t, K.fall + 3.8, K.fall + 5.2))) : t < K.out ? MARK_DOT : lerp(MARK_DOT, STAR_DOT, outCubic(prog(t, K.out, K.out + .45)));
+  const lit = t < MID ? 1 - smooth(prog(t, K.fall + 3, K.fall + 4.8)) : smooth(prog(t, K.out + .2, K.out + 1.6));
+  const fl = flare(t, K.fall + 4.9);   // it flares as the mark closes round it
+  const gi = .62 * lit * (1 + .1 * Math.sin(TAU * t / 2.75)) + .14 * fl;
+  // the burst: one soft breath of light from the dot, and nothing else
+  const b = (t - K.out) / .8;
+  if (b >= 0 && b < 1) glow(FX, FY, 120 + 200 * outCubic(b), 'accent', .3 * (1 - b) * (1 - b));
+  glow(FX, FY, Math.max(r * 4.3, 26) * (1 + .5 * fl), 'accent', .62 * gi);
+  ctx.fillStyle = col('dot'); disc(FX, FY, r);
+}
+// The mark, whole, at whatever strength the stars have run together to.
+function mark(t) {
+  const A = markA(t);
+  if (A <= 0) return;
+  const z = MS * (t < MID ? 1 : squeeze(t));
+  ctx.save(); ctx.translate(FX, FY); ctx.scale(z, z);
+  ctx.globalAlpha = A; ctx.fillStyle = col('ink');
+  for (const [ri, ro] of BANDS) { ctx.beginPath(); ctx.arc(0, 0, ro, -PI / 2, PI / 2, true); ctx.arc(0, 0, ri, PI / 2, -PI / 2, false); ctx.closePath(); ctx.fill(); }
+  ctx.strokeStyle = col('ink'); ctx.lineWidth = DARK ? 3 : 4;
+  ARCS.forEach((rad, n) => {
+    ctx.beginPath();
+    if (n) ctx.arc(0, 0, rad, -PI / 2, PI / 2);
+    else { ctx.arc(0, 0, rad, -PI / 2, -PI * .3); ctx.moveTo(rad * Math.cos(-PI * .2), rad * Math.sin(-PI * .2)); ctx.arc(0, 0, rad, -PI * .2, PI / 2); }   // the outer ring leaves a gap, and an outpost sits in it
+    ctx.stroke();
+  });
+  const op = t < MID ? outBack(prog(t, K.fall + 4.6, K.fall + 5.6)) : A;
+  if (op > 0) { ctx.globalAlpha = Math.min(1, A * 2); ctx.fillStyle = col('dot'); disc(ARCS[0] * Math.SQRT1_2, -ARCS[0] * Math.SQRT1_2, 9 * op); }
+  ctx.restore(); ctx.globalAlpha = 1;
+}
+function vignette() {
+  if (EMBED || CLEAR) return;   // embedded, the page that frames it has its own edges
+  const g = ctx.createRadialGradient(640, 360, 400, 640, 360, 860);
+  g.addColorStop(0, col('deep', 0)); g.addColorStop(1, col('deep', DARK ? .72 : .5));
+  ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+}
+function render(t) {
+  ctx.setTransform(cv.width / W, 0, 0, cv.height / H, 0, 0);
+  backdrop(t); sky(t); mark(t); dot(t);
+}
+
+// ---- transport ----
+const playB = root.getElementById('play'), scrub = root.getElementById('scrub'), clock = root.getElementById('clock');
+let t = 0, last = null, tick = 0, playing = !matchMedia('(prefers-reduced-motion: reduce)').matches, shown = false;
+if (!playing) t = MID;   // with motion reduced it waits on the mark
+const two = n => String(n).padStart(2, '0'), mmss = s => Math.floor(s / 60) + ':' + two(Math.floor(s % 60));
+function sync() { scrub.value = t.toFixed(2); clock.textContent = mmss(t) + ' / ' + mmss(LOOP); }
+function setPlaying(p) { playing = p; playB.textContent = p ? 'Pause' : 'Play'; }
+function fit() {
+  const r = cv.getBoundingClientRect(), dpr = Math.min(window.devicePixelRatio || 1, 2), cw = EMBED ? Math.min(r.width, r.height * W / H) : r.width, w = Math.max(320, Math.round(cw * dpr)), h = Math.round(w * H / W);
+  if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; }
+}
+function redraw() { readTheme(); fit(); render(t); }
+playB.addEventListener('click', () => setPlaying(!playing));
+root.getElementById('frame').addEventListener('click', () => setPlaying(!playing));
+scrub.addEventListener('input', () => { t = clamp(parseFloat(scrub.value), 0, LOOP - .001); render(t); sync(); });
+function frame(now) {
+  if (++tick % 45 === 0) readTheme();
+  if (playing && shown && last != null) { t = (t + Math.min(.1, (now - last) / 1000)) % LOOP; render(t); sync(); }
+  last = now;
+  (dead || (raf = requestAnimationFrame(frame)));
+}
+if (window.ResizeObserver) { const ro = new ResizeObserver(redraw); ro.observe(cv); cleanups.push(() => ro.disconnect()); } else { addEventListener('resize', redraw); cleanups.push(() => removeEventListener('resize', redraw)); }
+{ const mq = matchMedia('(prefers-color-scheme: dark)'), onScheme = redraw; mq.addEventListener('change', onScheme); cleanups.push(() => mq.removeEventListener('change', onScheme)); }
+new MutationObserver(redraw).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme', 'data-palette'] });
+if (EMBED) {
+  const st = document.createElement('style');
+  st.textContent = 'html, body { margin: 0; height: 100%; overflow: hidden; background: ' + (CLEAR ? 'transparent' : 'var(--bg)') + '; } .wrap { max-width: none; height: 100%; padding: 0; display: block; } .stage { aspect-ratio: auto; height: 100%; ' + (CLEAR ? 'background: transparent; ' : '') + 'border: 0; border-radius: 0; box-shadow: none; } .stage canvas { object-fit: contain; } .controls, .note { display: none; }';
+  document.head.appendChild(st);
+  // The page that frames it sends { film: 'theme', theme } so it follows that page's light or dark mode (as Ground to Sky does).
+  addEventListener('message', e => {
+    const m = e.data;
+    if (e.source !== parent || !m || typeof m !== 'object' || m.film !== 'theme') return;
+    if (m.theme === 'light' || m.theme === 'dark') document.documentElement.dataset.theme = m.theme; else delete document.documentElement.dataset.theme;
+  });
+}
+setPlaying(playing); redraw(); sync();
+(dead || (raf = requestAnimationFrame(frame)));
+// the page says when this film can be seen: it only runs then; stop() ends it for good
+return { show: v => { shown = !!v; }, stop: () => { dead = true; cancelAnimationFrame(raf); cleanups.forEach(c => c()); } };
+},
 trail: function (root) {
 let dead = false, raf = 0; const cleanups = [];
 const NS = 'http://www.w3.org/2000/svg';
@@ -6782,7 +7011,7 @@ return { show: v => { shown = !!v; }, stop: () => { dead = true; cancelAnimation
   }
   // The films section has tabs, and its films move only while it is on screen. A film shown on its
   // own is a group of one, with no tab, that moves only while it is itself on screen (not while its tab is hidden).
-  [{ id: 'films', keys: ['sky', 'whole', 'ticket', 'audit', 'night'] }, { id: 'film-trail', keys: ['trail'] }, { id: 'film-stars', keys: ['stars'] }].forEach(function (sec) {
+  [{ id: 'films', keys: ['sky', 'whole', 'ticket', 'audit', 'night', 'mark'] }, { id: 'film-trail', keys: ['trail'] }, { id: 'film-stars', keys: ['stars'] }].forEach(function (sec) {
     var keys = sec.keys, active = keys[0], inView = false;
     function update() {
       keys.forEach(function (key) {

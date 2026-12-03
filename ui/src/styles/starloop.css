@@ -1,0 +1,6 @@
+/* The star loop, over the whole page while something is starting (starloop/StarLoop.tsx). It sits above everything, dialogs included: there is nothing to do until it goes. */
+.starloop { position: fixed; inset: 0; z-index: 200; background: var(--bg); animation: starloop-in .35s ease-out both; }
+.starloop canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.starloop p { position: absolute; left: 0; right: 0; bottom: max(26px, 9vh); margin: 0; text-align: center; font-size: 14px; font-weight: 500; letter-spacing: .02em; color: var(--muted); }
+@keyframes starloop-in { from { opacity: 0; } to { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .starloop { animation: none; } }
