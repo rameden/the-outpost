@@ -50,6 +50,7 @@ type Settings = {
   jiraFilter?: string;    // which Jira tickets are pulled in (JQL); see jira.service.ts
   fixAttempts?: number;   // how many times a quest is sent back to fix its own failing checks (0 = never)
   reviewChanges?: boolean; // have the Warden review what changed before the Quartermaster reports
+  reviewOtherProvider?: boolean; // have that review done by a model from a different provider than the author's, when one can take it (crossreview.service.ts); on unless false
   runFoundChecks?: boolean; // in a folder with no checks of its own, run the ones the camp finds there (verify.service.ts); off unless true
   prWatch?: boolean;       // look at the pull requests of recent worktrees now and then (pulls.service.ts); on unless false
   githubLogin?: string;    // the GitHub account this outpost works as: its gh calls, pushes and pull requests (github.service.ts); gh's active account unless set
@@ -239,6 +240,14 @@ export const reviewChangesOn = () => read().reviewChanges === true;
 export function setReviewChanges(on: boolean) {
   const s = load();
   if (on) s.reviewChanges = true; else delete s.reviewChanges;
+  save(s);
+}
+// That review, by a model from a different provider than the one that wrote the change, when
+// another provider is connected and can take it. On unless you turn it off: it costs no more runs.
+export const reviewOtherProviderOn = () => read().reviewOtherProvider !== false;
+export function setReviewOtherProvider(on: boolean) {
+  const s = load();
+  if (on) delete s.reviewOtherProvider; else s.reviewOtherProvider = false;
   save(s);
 }
 // A linked folder with no checks set up: the camp looks for likely ones there (its package.json

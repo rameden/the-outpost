@@ -43,6 +43,10 @@ export function Limits({ S, refresh }: { S: CampState; refresh: () => void }) {
         <label className="switch"><input type="checkbox" checked={S.settings.reviewChanges}
           onChange={(ev) => tryIt(() => api("/api/quest-checks", { review: ev.target.checked }), refresh)} /> {S.settings.reviewChanges ? "On" : "Off"}</label>
       </Row>
+      <Row label="Review with a different provider" help={`When a change is reviewed, the ${nameNow("Warden")} runs on a model from a different provider than the one that wrote it, if you have another connected (Settings → Models) and it can take the review: a second model from the same family tends to miss what the first one missed. With only one provider set up, or when the other is cooling down or rate-limited, the ${nameNow("Warden")} reviews on its own model as before, and the feed says which it was.`}>
+        <label className="switch"><input type="checkbox" checked={S.settings.reviewOtherProvider !== false}
+          onChange={(ev) => tryIt(() => api("/api/quest-checks", { otherProvider: ev.target.checked }), refresh)} /> {S.settings.reviewOtherProvider !== false ? "On" : "Off"}</label>
+      </Row>
       <Row label="Watch open pull requests" help={`Every few minutes while ${w("hq")} is open, the ${w("camp")} looks (with the GitHub CLI, as you) at the pull requests of worktrees the ${w("crew")} worked in lately: failing checks, review comments, conflicts with the base. A conversation whose pull request needs you says so at its top, where one click sends the feedback to the ${w("crew")} in that conversation. Nothing is answered, pushed or merged until you click.`}>
         <label className="switch"><input type="checkbox" checked={S.settings.prWatch}
           onChange={(ev) => tryIt(() => api("/api/pr-watch", { on: ev.target.checked }), refresh)} /> {S.settings.prWatch ? "On" : "Off"}</label>
