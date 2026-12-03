@@ -113,18 +113,36 @@ function visible(e) {
   const s = getComputedStyle(e);
   return s.visibility !== "hidden" && s.display !== "none";
 }
-// Is any of these fields (by css) showing what it holds? A password field shows dots; one turned
-// to text by "show password", a card number or a one-time code can be read.
-function showing(csses) {
-  for (const css of csses) {
+// Asked before a picture of the page is kept: is something showing that isn't kept? Answers
+// { held: true } if one of these fields is showing what it holds: each is named by its key
+// (fieldKey in reportbuild.ts), the page it's on and then its css, a line each. A password field
+// shows dots; one turned to text by "show password", a card number or a one-time code can be read.
+// Otherwise { held: false, fields }: every other field on the page that's showing something, as
+// fieldOf describes it, for whoever asked to judge by (a card number typed before the recording
+// began was never heard, and a field the page drew again is at another path). Too many to list is
+// answered as held.
+function showing(keys) {
+  const here = location.origin + location.pathname;
+  for (const key of keys) {
+    const at = String(key).indexOf("\n");
+    if (at < 0 || key.slice(0, at) !== here) continue;
     let found = [];
-    try { found = document.querySelectorAll(css); } catch (e) { continue; }
+    try { found = document.querySelectorAll(key.slice(at + 1)); } catch (e) { continue; }
     for (const e of found) {
       const held = e.isContentEditable ? e.innerText : e.value;
-      if (held && !(e.tagName === "INPUT" && String(e.type).toLowerCase() === "password") && visible(e)) return true;
+      if (held && !(e.tagName === "INPUT" && String(e.type).toLowerCase() === "password") && visible(e)) return { held: true };
     }
   }
-  return false;
+  const fields = [], seen = {};
+  for (const e of document.querySelectorAll("input,textarea")) {
+    if (!e.value || (e.tagName === "INPUT" && /^(password|hidden|checkbox|radio|button|submit|reset|file|image|range|color)$/i.test(e.type)) || !visible(e)) continue;
+    const f = fieldOf(e), k = f.type + "|" + f.auto + "|" + f.name;
+    if (seen[k]) continue;
+    seen[k] = true;
+    if (fields.length >= 200) return { held: true };
+    fields.push(f);
+  }
+  return { held: false, fields };
 }
 `;
 
@@ -241,10 +259,11 @@ export function actExpression(loc: StepLocator, what: "point" | "focus" | "selec
 }
 
 // Asked of a page before a picture of it is kept: is one of the recording's masked fields (by
-// css) showing what it holds? Answers true or false.
-export const showingExpression = (csses: string[]): string => `(() => {
+// key) showing what it holds, and what other fields are showing something? The answer is judged
+// by showsSecret (reportbuild.ts).
+export const showingExpression = (keys: string[]): string => `(() => {
 ${PAGE_LOCATORS}
-return showing(${JSON.stringify(csses)});
+return showing(${JSON.stringify(keys)});
 })()`;
 
 // The same locator as Playwright writes it, in the order replay tries them.
