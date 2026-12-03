@@ -18,6 +18,7 @@ import { gitFor } from "../tools/git.tool.js";
 import { jiraTool } from "../services/integrations/jira.service.js";
 import { calendarTool } from "../services/integrations/gcal.service.js";
 import { pullRequestFor, postReviewFor, describePrFor } from "../tools/prtool.tool.js";
+import { studyPullRequestsTool } from "../services/projects/prstudy.service.js";
 import { FINDINGS_FORMAT } from "./review.js";
 
 // Search tools for everyone, read-only git included (what changed, not just what's there now);
@@ -138,7 +139,7 @@ export const ROSTER: Record<string, AgentSpec> = {
     "Range ahead to gather intelligence: search, read, cross-check, and bring back findings with " +
       "sources. Prefer primary sources. Separate what you confirmed from what you suspect." + NOTES_RULE,
     {
-      tools: [webSearch, webFetch, readFileFor("scout"), viewFileFor("scout"), ...search("scout"), writeFileFor("scout", { outputsOnly: true }), wikiWrite(["notes"]), rememberTool("scout"), recallTool("scout")],
+      tools: [webSearch, webFetch, readFileFor("scout"), viewFileFor("scout"), ...search("scout"), writeFileFor("scout", { outputsOnly: true }), wikiWrite(["notes"]), rememberTool("scout"), recallTool("scout"), studyPullRequestsTool],
       skillDirs: ["skills/shared", "skills/scout"],
       effort: "medium",
     }
