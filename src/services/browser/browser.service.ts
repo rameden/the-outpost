@@ -8,8 +8,14 @@
 // each frame once it has gone out so a slow page is sent fewer frames rather than a backlog.
 //
 // Chrome is started when a tab is first opened (never just by looking), started again if it has
-// crashed, and stopped when no stream has watched for ten minutes, or when the server stops
-// (chrome.service.ts). It's for this machine only: every route to it is localOnly.
+// crashed, and stopped when nobody has used it for ten minutes (no stream watching, no crew member
+// at work in it), or when this process ends, however it ends (chrome.service.ts). It's for this
+// machine only: every route to it is localOnly.
+//
+// A page can't hold the browser up. A dialog it puts up (alert, confirm, prompt) stops everything
+// on its tab until it's answered: a crew member's is answered as it opens and they're told what it
+// said; yours is in the state (tab.dialog) for the panel to show, answered with answerDialog. A
+// page that crashes is marked (tab.crashed). And no call to Chrome waits for ever (cdp.service.ts).
 //
 // Who is driving is kept in the state too: you, or a crew member on their own tab (the crew's
 // browser tools, src/tools/browser.tool.ts, use the functions under "the crew" below). While one
@@ -32,16 +38,19 @@
 import { sensitiveField, type FieldInfo } from "../../shared/reportbuild.js";
 import type { ServerResponse } from "node:http";
 import type { BrowserLookback, BrowserRecording } from "../../shared/bugreport.js";
-import { BROWSER_SIZES, type BrowserConsoleLine, type BrowserEvaluate, type BrowserRequest, type BrowserRequestDetails, type BrowserResponseBody, type BrowserCrew, type BrowserDriver, type BrowserEmulation, type BrowserFrame, type BrowserInput, type BrowserScreenshot, type BrowserState, type BrowserTab } from "../../shared/browser.js";
+import { BROWSER_SIZES, type BrowserDialog, type BrowserConsoleLine, type BrowserEvaluate, type BrowserRequest, type BrowserRequestDetails, type BrowserResponseBody, type BrowserCrew, type BrowserDriver, type BrowserEmulation, type BrowserFrame, type BrowserInput, type BrowserScreenshot, type BrowserState, type BrowserTab } from "../../shared/browser.js";
 import { refuse } from "../../utils/http.js";
 import { loadBookmarks } from "../../stores/bookmarks.store.js";
-import { findChrome, launchChrome, stopChrome, type Chrome } from "./chrome.service.js";
+import { endLaunches, findChrome, launchChrome, stopChrome, type Chrome } from "./chrome.service.js";
+import { CdpError, type Cdp } from "./cdp.service.js";
 import { crewRefusal, keepOut, toAddress } from "./address.service.js";
 import { apiLine, bodyOf, describe, exceptionLine, keptLine, logLine, Requests, type BrowserFailedRequest } from "./devtools.service.js";
 export type { BrowserFailedRequest } from "./devtools.service.js";
 
 const CONSOLE_KEEP = 200;
-const IDLE_MS = 10 * 60_000;
+let IDLE_MS = 10 * 60_000;
+const DIALOG_MAX = 500;
+const DIALOGS_KEEP = 5;
 const PING_MS = 20_000;
 const QUALITY = 70;
 const CAST_RETRY_MS = 250;
@@ -69,7 +78,9 @@ type Tab = BrowserTab & {
   refs: Map<string, number>; // the crew's element refs from its last read of the page, to backend node ids
   net: Requests; // its last requests, oldest first
   historyAsks?: number; // how many times its history has been asked for (historyChanged)
-  shooting?: Promise<unknown>; // pictures of it being taken now (tabSend)
+  line?: Promise<unknown>; // its pictures and input, waiting their turn (sendInTurn)
+  said?: BrowserDialogSaid[]; // a crew tab: the dialogs its page put up since its crew member was last told
+  asked?: Set<() => void>; // input of yours waiting for Chrome's answer, to be told if a dialog opens instead (inputTab)
   context?: string; // Chrome's browser context it's in: the crew's (crewContext), or the default one, yours
   refused?: string; // it was turned back from an address the crew is kept out of (why), and its crew member hasn't been told yet
   turned?: { from: string; at: number }; // that address, and when: Chrome's page saying it couldn't be reached is at it too, a moment later
@@ -77,8 +88,12 @@ type Tab = BrowserTab & {
 };
 // What Chrome says of a tab (Target.TargetInfo), as far as it's used here.
 type TargetInfo = { targetId: string; url: string; title: string; browserContextId?: string; openerId?: string };
-// A stream from a page. tab: the tab it asked for; none means it follows the front tab.
-type Watcher = { res: ServerResponse; tab?: string; follows: boolean };
+// A dialog a crew member's page put up, and how it was answered for them.
+export type BrowserDialogSaid = BrowserDialog & { answered: "ok" | "cancel" };
+// A stream from a page. tab: the tab it asked for; none means it follows the front tab. full: it
+// isn't taking what it's sent fast enough, so the console lines and requests it would get are held
+// back (missed) until it has caught up.
+type Watcher = { res: ServerResponse; tab?: string; follows: boolean; full?: boolean; missed?: Set<"console" | "network"> };
 
 let chrome: Chrome | null = null;
 let starting: Promise<Chrome> | null = null;
@@ -102,7 +117,8 @@ const chromeFound = () => (found ??= findChrome());
 
 // ---- state ----
 
-const publicTab = (t: Tab): BrowserTab => ({ id: t.id, url: t.url, title: t.title, loading: t.loading, canGoBack: t.canGoBack, canGoForward: t.canGoForward, ...(t.crew ? { crew: { ...t.crew } } : {}), emulation: { ...t.emulation } });
+const publicTab = (t: Tab): BrowserTab => ({ id: t.id, url: t.url, title: t.title, loading: t.loading, canGoBack: t.canGoBack, canGoForward: t.canGoForward, ...(t.crew ? { crew: { ...t.crew } } : {}), emulation: { ...t.emulation },
+  ...(t.dialog ? { dialog: { ...t.dialog } } : {}), ...(t.crashed ? { crashed: true } : {}) });
 
 export function browserState(): BrowserState {
   const f = chromeFound();
@@ -195,8 +211,18 @@ async function ensureChrome(): Promise<Chrome> {
   return (starting ??= start(f.path).finally(() => { starting = null; }));
 }
 
+// However this process ends (the server's shutdown, a headless run's process.exit, the terminal's),
+// its Chrome ends with it. Hooked the first time a Chrome is started, so only a process that has one.
+let hooked = false;
+function stopOnExit() {
+  if (hooked) return;
+  hooked = true;
+  process.on("exit", () => stopBrowser());
+}
+
 async function start(path: string): Promise<Chrome> {
   let c: Chrome;
+  stopOnExit();
   try { c = await launchChrome(path); }
   catch (e) { throw refuse(503, e instanceof Error ? e.message : String(e)); }
   const { cdp } = c;
@@ -221,6 +247,10 @@ async function start(path: string): Promise<Chrome> {
   cdp.on("Page.frameNavigated", ({ frame }, s) => { const t = bySession(s); if (t && !frame.parentId) pageCommitted(t); });
   cdp.on("Page.frameNavigated", ({ frame }, s) => { const t = bySession(s); if (t && !frame.parentId && typeof frame.url === "string") landed(t, frame.url); });
   cdp.on("Fetch.requestPaused", (p, s) => void paused(c, bySession(s), p, s));
+  cdp.on("Page.javascriptDialogOpening", (p, s) => { const t = bySession(s); if (t) dialogOpened(c, t, p); });
+  cdp.on("Page.javascriptDialogClosed", (_p, s) => { const t = bySession(s); if (t?.dialog) { delete t.dialog; stateChanged(); } });
+  cdp.on("Inspector.targetCrashed", (_p, s) => { const t = bySession(s); if (t) pageCrashed(c, t); });
+  cdp.on("Page.frameNavigated", ({ frame }, s) => { const t = bySession(s); if (t?.crashed && !frame.parentId) { delete t.crashed; stateChanged(); } }); // (a new page in it: it's well again)
   // Each request the page makes, as it goes: sent (again, if redirected), answered, done or failed.
   const net = (event: string, change: (r: Requests, p: any) => BrowserRequest[] | void) =>
     cdp.on(event, (p, s) => { const t = bySession(s); if (t) requestsChanged(t, change(t.net, p) ?? []); });
@@ -269,19 +299,30 @@ function gone() {
   stateChanged();
 }
 
-// Stop Chrome: when the server stops, or when nothing has watched it for a while.
+// Stop Chrome: when this process ends, or when nobody has used it for a while. One that is still
+// starting is ended too (whoever was waiting for it is told the browser was stopped).
 export function stopBrowser(): void {
+  endLaunches();
   if (chrome) gone();
 }
 
-// Ten minutes with no stream open and Chrome is stopped. A stream opening puts that off.
+// Ten minutes with nobody using it and Chrome is stopped: no stream open (the panel), and no crew
+// member at work in it. A stream opening puts that off, and so does every call a crew member makes
+// (drive), so one working with the panel closed, as a scheduled job always is, keeps its browser.
 function idleCheck() {
   pollInfo();
   if (idle) { clearTimeout(idle); idle = null; }
   if (!chrome || watchers.size) return;
-  idle = setTimeout(() => { idle = null; if (!watchers.size) stopBrowser(); }, IDLE_MS);
+  idle = setTimeout(() => {
+    idle = null;
+    if (watchers.size) return;
+    if (driver.kind === "crew") idleCheck(); // (still theirs: look again later)
+    else stopBrowser();
+  }, IDLE_MS);
   idle.unref();
 }
+// For tests: how long that is.
+export function idleAfter(ms: number): void { IDLE_MS = ms; idleCheck(); }
 
 // ---- tabs ----
 
@@ -335,6 +376,7 @@ async function attach(t: Tab) {
   const s = (method: string, params: Record<string, unknown> = {}) => c.cdp.send(method, params, sessionId);
   await Promise.all([
     s("Page.enable"),
+    s("Inspector.enable"), // (says when the page crashes)
     s("Runtime.enable"),
     s("Log.enable"),
     s("Network.enable"),
@@ -397,17 +439,22 @@ async function sessionOf(id: unknown): Promise<{ t: Tab; send: (method: string, 
 // first's changed metrics, and the tab is left with them, every click after landing at the wrong
 // scale until its size is set again. (A recording's first two pictures, of the page it starts on
 // and of the first thing done, are that close together.)
-async function tabSend(c: Chrome, t: Tab, method: string, params: Record<string, unknown>): Promise<any> {
-  if (method === "Page.captureScreenshot") {
-    const before = t.shooting;
-    const shot = (async () => { await before; return c.cdp.send(method, params, t.session); })();
-    const all: Promise<unknown> = Promise.allSettled([t.shooting, shot]).then(() => { if (t.shooting === all) delete t.shooting; });
-    t.shooting = all;
-    return shot;
-  }
-  if (method.startsWith("Input.")) while (t.shooting) await t.shooting;
-  return c.cdp.send(method, params, t.session);
+//
+// So a tab's pictures and input go one line, in the order they were asked for: a picture holds the
+// line until Chrome has answered it, input only until it has been sent. Input is therefore sent in
+// the order it arrived, whatever pictures came between (a press is never sent after its release).
+// Everything else goes straight to Chrome.
+export function sendInTurn(t: { session?: string; line?: Promise<unknown> }, cdp: Pick<Cdp, "send">, method: string, params: Record<string, unknown>): Promise<any> {
+  const picture = method === "Page.captureScreenshot";
+  if (!picture && !method.startsWith("Input.")) return cdp.send(method, params, t.session);
+  if (!picture && !t.line) return cdp.send(method, params, t.session); // (nothing ahead of it)
+  let answer: Promise<any> | undefined;
+  const sent = (t.line ?? Promise.resolve()).then(() => { answer = cdp.send(method, params, t.session); });
+  const turn: Promise<unknown> = (picture ? sent.then(() => answer) : sent).then(() => {}, () => {}).then(() => { if (t.line === turn) delete t.line; });
+  t.line = turn;
+  return sent.then(() => answer);
 }
+const tabSend = (c: Chrome, t: Tab, method: string, params: Record<string, unknown>): Promise<any> => sendInTurn(t, c.cdp, method, params);
 
 export async function openTab(url?: unknown): Promise<BrowserTab> {
   const address = url === undefined || url === null || url === "" ? "about:blank" : toAddress(String(url));
@@ -454,7 +501,8 @@ export async function navigateTab(id: unknown, typed: unknown): Promise<BrowserT
   // (A crew member's tab you've taken over is still theirs: it goes nowhere they're kept from.)
   if (ofCrew(t) && crewRefusal(address)) throw refuse(403, `This is ${t.crew?.name ?? "someone else"}'s tab, and their tabs are kept out of that address. Open it in a tab of your own.`);
   tapped("navigated", t.id, "address", address);
-  await send("Page.navigate", { url: address });
+  await leaveDialog(t, send);
+  await send("Page.navigate", { url: address }).catch(stillGoing);
   // (A page that can't be reached still opens: Chrome shows its own error page, as it would for you.)
   t.url = address;
   stateChanged();
@@ -465,6 +513,7 @@ export async function historyTab(id: unknown, go: unknown): Promise<BrowserTab> 
   if (go !== "back" && go !== "forward" && go !== "reload") throw refuse(400, 'go is "back", "forward" or "reload".');
   const { t, send } = await sessionOf(id);
   notWhileDriven(t);
+  await leaveDialog(t, send);
   if (go === "reload") { tapped("navigated", t.id, "reload", t.url); await send("Page.reload"); }
   else {
     const { currentIndex, entries } = await send("Page.getNavigationHistory");
@@ -475,6 +524,72 @@ export async function historyTab(id: unknown, go: unknown): Promise<BrowserTab> 
     }
   }
   return publicTab(t);
+}
+
+// A server that is slow to answer keeps Page.navigate waiting; past the time a call is given
+// (cdp.service.ts) the tab is simply still loading, which its state already says.
+const stillGoing = (e: unknown) => { if (!(e instanceof CdpError && e.late)) throw e; };
+
+// ---- dialogs and crashes ----
+
+// A page put up a dialog. On a crew member's tab it's answered at once, so their tools never wait
+// on it: an alert is acknowledged, a confirm or a prompt is answered Cancel (the answer that
+// changes least), and leaving a page that asks "are you sure?" is allowed. What it said is kept for
+// their tool's answer (crewDialogs). On a tab of yours it's left open and put in the state, except
+// the one asking whether to leave: you're the one who sent the tab on.
+function dialogOpened(c: Chrome, t: Tab, p: { type?: string; message?: string; defaultPrompt?: string }) {
+  const type = (["alert", "confirm", "prompt", "beforeunload"] as const).find((k) => k === p.type) ?? "alert";
+  const d: BrowserDialog = { type, message: String(p.message ?? "").slice(0, DIALOG_MAX), ...(type === "prompt" && p.defaultPrompt ? { value: String(p.defaultPrompt).slice(0, DIALOG_MAX) } : {}) };
+  const answer = (accept: boolean) => void c.cdp.send("Page.handleJavaScriptDialog", { accept }, t.session).catch(() => {});
+  if (t.crew || ofCrew(t)) {
+    const accept = type === "alert" || type === "beforeunload";
+    if (type !== "beforeunload") { (t.said ??= []).push({ ...d, answered: accept ? "ok" : "cancel" }); t.said.splice(0, t.said.length - DIALOGS_KEEP); }
+    return answer(accept);
+  }
+  if (type === "beforeunload") return answer(true);
+  t.dialog = d;
+  for (const told of t.asked ?? []) told();
+  delete t.asked;
+  stateChanged();
+}
+
+// Answer the dialog on a tab of yours: OK (accept; text: what to put in a prompt's box) or Cancel.
+export async function answerDialog(id: unknown, accept: unknown, text?: unknown): Promise<BrowserTab> {
+  const t = tabOf(id);
+  if (!t.dialog || !chrome || !t.session) throw refuse(409, "That page isn't showing a dialog.");
+  await chrome.cdp.send("Page.handleJavaScriptDialog", { accept: accept === true, ...(typeof text === "string" ? { promptText: text.slice(0, 100_000) } : {}) }, t.session);
+  delete t.dialog;
+  stateChanged();
+  return publicTab(t);
+}
+
+// You're sending the tab somewhere else: a dialog its page left open would hold that up for ever, so it's cancelled.
+async function leaveDialog(t: Tab, send: Send) {
+  if (!t.dialog) return;
+  delete t.dialog;
+  await send("Page.handleJavaScriptDialog", { accept: false }).catch(() => {});
+  stateChanged();
+}
+// Nothing reaches a page while its dialog is open: said at once, rather than left to wait.
+function notWhileDialog(t: Tab) {
+  if (t.dialog) throw refuse(409, "The page is showing a dialog and waits for its answer. Answer it, or send the tab somewhere else.");
+}
+
+// The dialogs a crew member's pages put up since they were last told, oldest first; asking takes them.
+export function crewDialogs(id: string): BrowserDialogSaid[] {
+  const out: BrowserDialogSaid[] = [];
+  for (const t of tabs.values()) if (t.crew?.id === id && t.said) { out.push(...t.said); delete t.said; }
+  return out;
+}
+
+// A tab's page crashed: whatever was asked of it will never be answered, so it fails now, and the
+// tab says so until it's given a new page.
+function pageCrashed(c: Chrome, t: Tab) {
+  t.crashed = true;
+  t.loading = false;
+  delete t.dialog;
+  if (t.session) c.cdp.failSession(t.session, "the page crashed");
+  stateChanged();
 }
 
 // Every tab starts blank and is then sent where it's going: that blank page isn't somewhere to go back to.
@@ -593,7 +708,14 @@ export async function inputTab(id: unknown, input: unknown): Promise<void> {
   } else throw bad();
   const { t, send } = await sessionOf(id);
   notWhileDriven(t);
-  await send(...call);
+  notWhileDialog(t);
+  // A click that brings up a dialog isn't answered by Chrome until the dialog has gone. The click
+  // was made, though, and that's all this says: it's done when Chrome answers, or when the dialog opens.
+  const sent = send(...call);
+  let told = () => {};
+  const asked = new Promise<void>((ok) => { told = ok; (t.asked ??= new Set()).add(ok); });
+  try { await Promise.race([sent, asked]); }
+  finally { t.asked?.delete(told); sent.catch(() => {}); }
 }
 
 // A key as Chrome wants it: with Windows' key code, which is what makes Enter submit a form and
@@ -789,7 +911,7 @@ function consoleLine(t: Tab, l: Parameters<typeof keptLine>[1]): BrowserConsoleL
   const line = keptLine(t.id, l);
   t.console.push(line);
   if (t.console.length > CONSOLE_KEEP) t.console.splice(0, t.console.length - CONSOLE_KEEP);
-  for (const w of watchers) if (w.tab === t.id) sse(w.res, "console", line);
+  for (const w of watchers) if (w.tab === t.id) feed(w, "console", line);
   tapped("console", line);
   return line;
 }
@@ -806,11 +928,14 @@ export async function evaluateTab(id: unknown, expression: unknown): Promise<Bro
   if (expression.length > 100_000) throw refuse(400, "That's too long to run.");
   const { t, send } = await sessionOf(id);
   notWhileDriven(t);
+  notWhileDialog(t);
   const lines = [consoleLine(t, { level: "log", text: expression, kind: "input" })];
   let late: NodeJS.Timeout | undefined;
   try {
+    const ran = send("Runtime.evaluate", { expression, replMode: true, includeCommandLineAPI: true, awaitPromise: true, generatePreview: true, userGesture: true });
+    ran.catch(() => {}); // (if it's given up on below, its failing later is nobody's to hear)
     const r = await Promise.race([
-      send("Runtime.evaluate", { expression, replMode: true, includeCommandLineAPI: true, awaitPromise: true, generatePreview: true, userGesture: true }),
+      ran,
       new Promise<null>((ok) => { late = setTimeout(() => ok(null), EVAL_MS); }),
     ]);
     if (!r) lines.push(consoleLine(t, { level: "warn", text: `Still running after ${EVAL_MS / 1000} seconds: its answer won't be shown.`, kind: "result" }));
@@ -832,11 +957,33 @@ export function clearTab(id: unknown, what: unknown): { ok: true } {
   return { ok: true };
 }
 
+// A console line or a request, to a stream. A page can log faster than a stream takes it (a loop
+// that logs, a slow connection), and what's written to a stream that isn't taking it is kept in
+// memory without end. So once a write says the stream is full, its lines and requests aren't
+// written at all until it has drained; then it's sent what the tab keeps of whichever it missed
+// (its last 200 lines, its last 300 requests), from the top, which is all the panel would show.
+function feed(w: Watcher, event: "console" | "network", data: unknown) {
+  if (w.full) { (w.missed ??= new Set()).add(event); return; }
+  if (sse(w.res, event, data)) return;
+  w.full = true;
+  w.res.once("drain", () => {
+    w.full = false;
+    const missed = w.missed;
+    delete w.missed;
+    const t = w.tab ? tabs.get(w.tab) : undefined;
+    if (!missed || !t || !watchers.has(w)) return;
+    for (const what of missed) {
+      sse(w.res, "clear", { tab: t.id, what });
+      for (const item of what === "console" ? t.console : t.net.list()) feed(w, what, item);
+    }
+  });
+}
+
 // ---- requests ----
 
 function requestsChanged(t: Tab, rows: BrowserRequest[]) {
   if (!rows.length) return;
-  for (const w of watchers) if (w.tab === t.id) for (const r of rows) sse(w.res, "network", r);
+  for (const w of watchers) if (w.tab === t.id) for (const r of rows) feed(w, "network", r);
   tapped("requests", t.id, rows);
 }
 
@@ -919,7 +1066,14 @@ async function frameArrived(t: Tab, p: { data: string; sessionId: number; metada
   const slow: Promise<void>[] = [];
   for (const w of watchers) {
     if (w.tab !== t.id) continue;
-    if (!sse(w.res, "frame", t.frame)) slow.push(new Promise((ok) => { w.res.once("drain", ok); w.res.once("close", ok); setTimeout(ok, 2000).unref(); }));
+    if (sse(w.res, "frame", t.frame)) continue;
+    // (Whichever comes first, and then nothing is left listening: a stream that is slow for an hour is slow for many thousand frames.)
+    slow.push(new Promise((ok) => {
+      const done = () => { w.res.off("drain", done); w.res.off("close", done); clearTimeout(late); ok(); };
+      const late = setTimeout(done, 2000);
+      late.unref();
+      w.res.once("drain", done); w.res.once("close", done);
+    }));
   }
   await Promise.all(slow);
   if (t.casting && t.session) await chrome?.cdp.send("Page.screencastFrameAck", { sessionId: p.sessionId }, t.session).catch(() => {});
@@ -1005,6 +1159,7 @@ function drive(who: BrowserCrew, tab: string) {
   if (driving) clearTimeout(driving);
   driving = setTimeout(() => { driving = null; if (driver.kind === "crew" && driver.id === who.id) { const was = driver.tab; driver = { kind: "you" }; released(was); stateChanged(); } }, DRIVE_MS);
   driving.unref();
+  idleCheck(); // (they're using it: it isn't idle)
   if (was.kind !== "crew" || was.id !== who.id || was.tab !== tab) stateChanged();
 }
 
@@ -1054,6 +1209,7 @@ async function crewSession(who: BrowserCrew) {
   if (held?.id === who.id) throw new BrowserHeld(who.name);
   const t = crewTabOf(who.id);
   if (!t) throw refuse(404, "You have no page open: open one with browser_open first.");
+  if (t.crashed) throw refuse(409, "The page in your tab crashed. Open it again, or another, with browser_open.");
   const s = await sessionOf(t.id);
   drive(who, t.id);
   // Turned back since their last call (a page sent the tab on by itself), or somewhere it shouldn't be now.
@@ -1084,6 +1240,8 @@ export async function crewOpen(who: BrowserCrew, typed: unknown, wait = 10_000):
   const no = crewRefusal(address);
   if (no) throw refuse(403, no);
   let t = crewTabOf(who.id);
+  // (A tab whose page crashed is closed, and they get a new one: Chrome doesn't always take a crashed one somewhere new.)
+  if (t?.crashed) { await chrome?.cdp.send("Target.closeTarget", { targetId: t.id }).catch(() => {}); dropTab(t.id); t = crewTabOf(who.id); }
   if (!t) {
     const c = await ensureChrome();
     crewMaking++;
@@ -1108,7 +1266,7 @@ export async function crewOpen(who: BrowserCrew, typed: unknown, wait = 10_000):
   const { send } = await sessionOf(t.id);
   drive(who, t.id);
   delete t.refused; // (of wherever it was before: they're going somewhere new)
-  const nav = await send("Page.navigate", { url: address });
+  const nav = await send("Page.navigate", { url: address }).catch((e) => { stillGoing(e); return undefined; });
   t.url = address;
   stateChanged();
   // (The address was let through, but it sent the tab on, by a redirect or by its own script, to one that isn't.)
