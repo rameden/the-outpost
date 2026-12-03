@@ -6,7 +6,7 @@ import { after, test } from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
 import { EventEmitter } from "node:events";
-import { spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -550,19 +550,41 @@ test("a real Chrome: a dialog on your tab is in its state until it's answered, a
   b.stopBrowser();
 });
 
+// The processes this Chrome's pages run in: by the profile on their command line, or as
+// descendants of the Chrome the profile's owner file names. None where there's no ps.
+function pageProcesses(): number[] {
+  const profile = join(camp, "camp", "browser", "profile");
+  let chromePid = 0;
+  try { chromePid = Number(JSON.parse(readFileSync(join(camp, "camp", "browser", "profile.owner.json"), "utf8")).chrome) || 0; } catch { /* not there */ }
+  let rows: { pid: number; ppid: number; command: string }[];
+  try {
+    rows = execFileSync("ps", ["-Ao", "pid=,ppid=,command="], { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 }).split("\n")
+      .map((l) => /^\s*(\d+)\s+(\d+)\s+(.*)$/.exec(l)).filter((m): m is RegExpExecArray => !!m).map((m) => ({ pid: Number(m[1]), ppid: Number(m[2]), command: m[3] }));
+  } catch { return []; }
+  const parent = new Map(rows.map((r) => [r.pid, r.ppid]));
+  const under = (pid: number) => { for (let p = pid, i = 0; p > 1 && i < 20; p = parent.get(p) ?? 0, i++) if (p === chromePid) return true; return false; };
+  return rows.filter((r) => /--type=renderer/.test(r.command) && (r.command.includes(profile) || (chromePid > 0 && under(r.pid)))).map((r) => r.pid);
+}
+
 test("a real Chrome: a page that crashes is marked, a crew member's call on it fails saying so, and opening a page gives them a new tab", { skip: NO_CHROME, timeout: 90_000 }, async () => {
   const pilot = { id: "wizard", name: "Test Pilot" };
   const { tab } = await b.crewOpen(pilot, `${at}/`);
   const d = await b.crewDriver(pilot);
   const reading = d.send("Runtime.evaluate", { expression: "new Promise(() => {})", awaitPromise: true }); // (something still waiting on the page when it goes)
   reading.catch(() => {});
-  let asked = "no answer";
-  void d.send("Page.crash").then(() => { asked = "answered"; }, (e) => { asked = String(e?.message ?? e); });
-  // (Where Chrome writes a report of the crash first, it's a while before it says so.)
-  await until("the crash to be seen", () => b.crewPage("wizard")?.crashed, 45_000).catch(async (e) => {
+  // The page's process is ended outright, as the system ends one that has used too much memory.
+  // (Page.crash, where there's no ps to find it with, is a crash from inside: but where the system
+  // writes a core of every process that crashes, as Ubuntu does, that process isn't gone, and
+  // Chrome says nothing of it, for as long as the writing takes.)
+  const ended = pageProcesses();
+  if (process.platform !== "win32") assert.ok(ended.length > 0, "this Chrome's page processes are found");
+  let asked = ended.length ? `ended ${ended.length} page processes` : "no answer";
+  for (const pid of ended) try { process.kill(pid, "SIGKILL"); } catch { /* gone already */ }
+  if (!ended.length) void d.send("Page.crash").then(() => { asked = "answered"; }, (e) => { asked = String(e?.message ?? e); });
+  await until("the crash to be seen", () => b.crewPage("wizard")?.crashed, 20_000).catch(async (e) => {
     const there = b.crewPage("wizard");
     const alive = there && await Promise.race([d.send("Runtime.evaluate", { expression: "1" }).then(() => "answers", (x) => `fails: ${x?.message ?? x}`), new Promise((r) => setTimeout(() => r("says nothing"), 3000))]);
-    throw new Error(`${e.message}: Page.crash: ${asked}; the tab: ${there ? JSON.stringify(there) : "gone"}; its page: ${alive}`);
+    throw new Error(`${e.message}: ${asked}; the tab: ${there ? JSON.stringify(there) : "gone"}; its page: ${alive}`);
   });
   await assert.rejects(reading, /the page crashed/, "what was waiting on it fails rather than waiting for ever");
   await assert.rejects(b.crewText(pilot), /The page in your tab crashed\. Open it again/);
