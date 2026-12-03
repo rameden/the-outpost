@@ -12,6 +12,13 @@
 //
 // A masked step (a password) can't be replayed: the report doesn't hold it. Replay stops there
 // and says so; it can be picked up from the next step once the user has typed it.
+//
+// A report that came from outside (report.from: a file someone handed over, or an upload link) is
+// someone else's list of things to do in this outpost's browser, and where it came from is how far
+// it's trusted, not a label: none of it is done until whoever is asked says so, once, told which
+// sites it opens and acts on (`outside`). That holds on local pages too, where the crew otherwise
+// acts freely: a stranger's steps against the app running on this machine are the case that
+// matters. With nobody to ask it isn't replayed at all.
 
 import type { BrowserCrew } from "../../shared/browser.js";
 import type { BugReport, StepLocator } from "../../shared/bugreport.js";
@@ -33,12 +40,26 @@ export type ReplayResult = {
 // Before a step that acts on the page: nothing to go ahead, or the words that say why not
 // (the user didn't approve acting on this site). The crew's tool passes its own gate.
 export type ReplayGate = (what: string) => Promise<string | undefined>;
+// Before any step of a report that came from outside: nothing to go ahead, or the words that say
+// why not. hosts: the sites its steps open and act on.
+export type OutsideGate = (hosts: string[]) => Promise<string | undefined>;
+
+// The sites a report's steps (from..until) open and act on, as it tells it.
+export function replayHosts(report: BugReport, from = 1, until = report.steps.length): string[] {
+  const hosts = new Set<string>();
+  for (const s of report.steps) {
+    if (s.n < from || s.n > until || s.kind === "note") continue;
+    try { hosts.add(new URL(s.kind === "navigate" ? s.to : s.url).host); } catch { /* not an address */ }
+  }
+  hosts.delete("");
+  return [...hosts];
+}
 
 const MODS: Record<string, number> = { alt: 1, ctrl: 2, meta: 4, shift: 8 };
 const samePage = (a: string, b: string) => { try { const x = new URL(a), y = new URL(b); return x.origin === y.origin && x.pathname.replace(/\/$/, "") === y.pathname.replace(/\/$/, ""); } catch { return a === b; } };
 const pathOf = (url: string) => { try { const u = new URL(url); return u.pathname + u.search; } catch { return url; } };
 
-export async function replayReport(who: BrowserCrew, report: BugReport, o: { from?: number; until?: number; gate?: ReplayGate } = {}): Promise<ReplayResult> {
+export async function replayReport(who: BrowserCrew, report: BugReport, o: { from?: number; until?: number; gate?: ReplayGate; outside?: OutsideGate } = {}): Promise<ReplayResult> {
   const from = Math.max(1, Math.round(o.from ?? 1)), until = Math.min(report.steps.length, Math.round(o.until ?? report.steps.length));
   const out: ReplayResult = { steps: [], reproduced: [], missing: [], extra: [], url: "" };
   const began = Date.now();
@@ -46,7 +67,13 @@ export async function replayReport(who: BrowserCrew, report: BugReport, o: { fro
   // Picked up partway, with no page open yet: start from the page that step was on.
   let opened = false;
 
-  for (const s of steps) {
+  if (report.from && steps.length) {
+    const no = o.outside ? await o.outside(replayHosts(report, from, until))
+      : "This report came from outside this outpost, and nobody was asked whether its steps may be done here.";
+    if (no) out.stopped = { n: steps[0].n, kind: "refused", why: no };
+  }
+
+  for (const s of out.stopped ? [] : steps) {
     const did = stepLine(s);
     if (s.kind === "note") { out.steps.push({ n: s.n, did, ok: true }); continue; }
     try {

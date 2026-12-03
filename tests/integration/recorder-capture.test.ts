@@ -7,7 +7,7 @@ import type { ReportStep } from "../../src/shared/bugreport.ts";
 import { addStep, buildReport, heardStep } from "../../src/shared/reportbuild.ts";
 import { RECORDER_BINDING, RECORDER_SCRIPT } from "../../src/services/browser/locators.service.ts";
 import { recorderSource } from "../../scripts/recorder-build.ts";
-import { finish, hear, navigated, newCapture, newId, note, readLink, refused, seen } from "../../extension/recorder/src/capture.ts";
+import { finish, hear, navigated, newCapture, newId, note, PENDING_SEND_MS, readLink, refused, seen, waitingSend } from "../../extension/recorder/src/capture.ts";
 
 const at = "https://app.example.com/orders";
 const T0 = Date.parse("2026-12-02T12:00:00.000Z");
@@ -126,6 +126,15 @@ test("an upload link is the inbox's address with a token after the #, and nothin
   for (const bad of ["", "not a link", "https://mae.example.com/", `https://mae.example.com/api/state#${token}`, "https://mae.example.com/api/report-inbox#short", `ftp://mae.example.com/api/report-inbox#${token}`, `https://mae.example.com/api/report-inbox?t=${token}`]) {
     assert.throws(() => readLink(bad), /isn't an upload link/, bad);
   }
+});
+
+test("a send waits for leave to reach its own address, for a couple of minutes, and for nothing else", () => {
+  const pending = { form: { title: "Save fails" }, link: "https://mae.example.com/api/report-inbox#tok", origin: "https://mae.example.com", at: T0 };
+  assert.equal(waitingSend(pending, ["https://mae.example.com/*"], T0 + 5000), pending, "leave for that address lets it go");
+  assert.equal(waitingSend(pending, ["https://other.example.com/*"], T0 + 5000), null, "leave for another doesn't");
+  assert.equal(waitingSend(pending, ["https://mae.example.com/*"], T0 + PENDING_SEND_MS + 1), null, "nor leave given long after");
+  assert.equal(waitingSend(undefined, ["https://mae.example.com/*"], T0), null);
+  assert.equal(waitingSend(pending, undefined, T0), null);
 });
 
 test("a refused upload says who refused it: the relay's door leaves the link good and names where to sign in", () => {

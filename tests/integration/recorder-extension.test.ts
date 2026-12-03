@@ -218,13 +218,25 @@ test("the extension records the same steps as the in-app recorder, and its repor
   assert.match(shut.error, /asks for a sign-in at its door.*link is still good.*press Send again/s);
   assert.deepEqual([shut.door, shut.sent], [origin, undefined]);
   assert.equal((await inPopup("chrome.storage.session.get('form')")).form.title, "Save fails", "the popup's form outlives the popup");
+  // The same when the worker sends without the popup (the browser closed it to ask for leave): what
+  // to send is told first, and how it went is kept for the popup that opens next.
+  const door = `${origin}/api/report-inbox#tok-en_0123456789abcdefghijklmnop`;
+  assert.equal((await say({ cmd: "sendWhenAllowed", form, link: door })).error, undefined);
+  const turned = await say({ cmd: "sendAllowed" });
+  assert.match(turned.error, /asks for a sign-in at its door/);
+  const after = (await say({ cmd: "state" })).state;
+  assert.match(after.failed, /asks for a sign-in at its door/);
+  assert.equal(after.door, origin);
+  assert.match((await say({ cmd: "sendAllowed" })).error, /asks for a sign-in at its door/, "asked again with nothing waiting, it says how the last one went and sends nothing");
 
   // ---- sent through a link ----
   const s = await startRouteServer(camp);
   const asked = await s.post("/api/browser/report/link", { name: "the save bug", origin: s.at });
   assert.equal(asked.status, 200, asked.text);
-  const sent = await say({ cmd: "send", form, link: asked.json.link });
-  assert.deepEqual([sent.error, sent.sent], [undefined, new URL(s.at).host]);
+  assert.equal((await say({ cmd: "sendWhenAllowed", form, link: asked.json.link })).error, undefined);
+  const [sent, twice] = await Promise.all([say({ cmd: "sendAllowed" }), say({ cmd: "sendAllowed" })]);
+  assert.deepEqual([sent.error, sent.sent, twice.sent], [undefined, new URL(s.at).host, new URL(s.at).host], "asked twice at once (the popup, and the browser's word that leave was given), it's sent once");
+  assert.equal((await say({ cmd: "state" })).state.failed, "");
   const listed = (await s.get("/api/browser/reports")).json.reports;
   assert.deepEqual(listed.filter((r: any) => r.from === "link").map((r: any) => [r.title, r.steps]), [["Save fails", 7]]);
   const again = await say({ cmd: "send", form, link: asked.json.link });

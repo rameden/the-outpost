@@ -17,6 +17,7 @@ let busy = false;
 const form: Required<Form> & { link: string; note: string } = { title: "", actual: "", expected: "", link: "", note: "" };
 
 type Answer = { state?: Summary; error?: string; door?: string; name?: string; data?: string; sent?: string };
+const sentTo = (a: Answer) => { said = `Sent to ${a.sent}.`; };
 const ask = (m: Record<string, unknown>): Promise<Answer> => chrome.runtime.sendMessage(m).then((a: Answer | undefined) => a ?? {}, (e: unknown) => ({ error: String(e) }));
 
 const el = <K extends keyof HTMLElementTagNameMap>(tag: K, props: Partial<HTMLElementTagNameMap[K]> & { class?: string } = {}, ...kids: (Node | string)[]): HTMLElementTagNameMap[K] => {
@@ -64,9 +65,18 @@ async function send(): Promise<void> {
   try { to = readLink(form.link); } catch (e) { said = e instanceof Error ? e.message : String(e); return show((await ask({ cmd: "state" })).state); }
   // Leave to reach that one address, for this upload (the browser asks you; the worker gives it back after).
   const origins = [`${to.origin}/*`];
-  const may = await chrome.permissions.contains({ origins }) || await chrome.permissions.request({ origins }).catch(() => false);
-  if (!may) { said = `Without leave to reach ${new URL(to.origin).host} the report can't be sent there. Save it as a file instead.`; return show((await ask({ cmd: "state" })).state); }
-  await run({ cmd: "send", form, link: form.link }, (a) => { said = `Sent to ${a.sent}.`; });
+  if (await chrome.permissions.contains({ origins }).catch(() => false)) return run({ cmd: "send", form, link: form.link }, sentTo);
+  // The browser's question can close this popup, and whatever it was about to do with it. So the
+  // worker is told first what to send, and sends it when leave is given whether or not this popup
+  // is still here to ask (it says how that went the next time the popup opens).
+  const told = await ask({ cmd: "sendWhenAllowed", form, link: form.link });
+  if (told.error) { said = told.error; return show(told.state ?? (await ask({ cmd: "state" })).state); }
+  const may = await chrome.permissions.request({ origins }).catch(() => false);
+  if (!may) {
+    said = `Without leave to reach ${new URL(to.origin).host} the report can't be sent there. Save it as a file instead.`;
+    return show((await ask({ cmd: "sendCancelled" })).state);
+  }
+  await run({ cmd: "sendAllowed" }, sentTo);
 }
 
 function show(s: Summary | undefined): void {
@@ -112,5 +122,8 @@ void (async () => {
   [tab = {}] = await chrome.tabs.query({ active: true, currentWindow: true });
   const kept = (await chrome.storage.session.get(FORM_KEY).catch(() => ({})))[FORM_KEY];
   if (kept && typeof kept === "object") for (const k of Object.keys(form) as (keyof typeof form)[]) if (typeof kept[k] === "string") form[k] = kept[k];
-  show((await ask({ cmd: "state" })).state);
+  const now = (await ask({ cmd: "state" })).state;
+  // A send that went on after the browser closed the popup: how it ended.
+  if (now?.failed) { said = now.failed; door = now.door; }
+  show(now);
 })();

@@ -33,7 +33,7 @@ const LIMITS: ArchiveLimits = {
   archive: MAX_REPORT_ARCHIVE, entries: MAX_STEPS + 2, file: 4 * MB, total: 48 * MB,
   what: "a bug report", notOne: "That isn't a bug report's file: it should be the .zip the recorder saved.",
 };
-const MAX_LINES = 400, MAX_REQUESTS = 600, MAX_SIDE = 8192;
+const MAX_LINES = 400, MAX_REQUESTS = 600, MAX_SIDE = 4096;
 const DAY = 24 * 60 * 60 * 1000;
 
 const no = (what: string) => fixable(`That report can't be read: ${what}.`);
@@ -49,7 +49,19 @@ const num = (v: unknown, lo: number, hi: number, what: string) => {
   if (typeof v !== "number" || !Number.isFinite(v) || v < lo || v > hi) throw no(`${what} isn't a number it could be`);
   return v;
 };
-const web = (v: unknown) => (typeof v === "string" && /^(https?|file):/i.test(v) ? v.slice(0, 2000) : "");
+// An address from the file, as an address: read as one and written out again, so that's all it
+// is (no line of prose that happens to start with https:, nothing after a line break), http or
+// https only (never file:, which a replay or a written test would open on this machine), with no
+// sign-in in it. Every address a report from outside holds goes through here. Nothing if it isn't one.
+export function address(v: unknown): string {
+  if (typeof v !== "string" || v.length > 2000) return "";
+  try {
+    const u = new URL(v);
+    if (!/^https?:$/.test(u.protocol)) return "";
+    u.username = ""; u.password = "";
+    return u.href.length <= 2000 ? u.href : "";
+  } catch { return ""; }
+}
 
 // One step as the file has it, as a step: only the fields a step of its kind has, each checked.
 function stepFrom(raw: unknown, n: number): ReportStep {
@@ -57,13 +69,13 @@ function stepFrom(raw: unknown, n: number): ReportStep {
   if (!raw || typeof raw !== "object") throw bad();
   const s = raw as Obj;
   if (typeof s.at !== "number" || !Number.isFinite(s.at) || s.at < 0 || s.at > DAY) throw bad();
-  const base = { n, at: Math.round(s.at), url: web(s.url) };
+  const base = { n, at: Math.round(s.at), url: address(s.url) };
   const int = (v: unknown) => { if (typeof v !== "number" || !Number.isFinite(v) || Math.abs(v) > 1e7) throw bad(); return Math.round(v); };
   const must = (): StepLocator => { const l = tidyLocator(s.target); if (!l) throw bad(); return l; };
   const may = () => { if (s.target === undefined) return {}; return { target: must() }; };
   switch (s.kind) {
     case "navigate": {
-      const to = web(s.to);
+      const to = address(s.to);
       if (!to || !["address", "back", "forward", "reload", "start"].includes(s.how as string)) throw bad();
       return { ...base, kind: "navigate", to, how: s.how as "address" };
     }
@@ -112,7 +124,7 @@ export function readReportArchive(archive: Buffer, origin: Pick<ReportOrigin, "v
   const made = typeof r.created === "string" ? Date.parse(r.created) : NaN;
   const started = Number.isFinite(made) && made > 0 && made <= now + DAY ? made : now;
   const duration = Math.round(num(r.duration, 0, DAY, "how long it ran"));
-  const where = (v: unknown, what: string) => { const o = obj(v, what); return { url: web(o.url), title: text(o.title, 200) }; };
+  const where = (v: unknown, what: string) => { const o = obj(v, what); return { url: address(o.url), title: text(o.title, 200) }; };
   const start = where(r.start, "where it started"), end = where(r.end, "where it ended");
   const v = obj(r.viewport, "its viewport");
   const viewport = { width: Math.round(num(v.width, 1, 20_000, "the viewport's width")), height: Math.round(num(v.height, 1, 20_000, "the viewport's height")), scale: num(v.scale, 0.1, 10, "the viewport's scale") };
@@ -137,19 +149,23 @@ export function readReportArchive(archive: Buffer, origin: Pick<ReportOrigin, "v
   const console: BrowserConsoleLine[] = list(r.console, MAX_LINES, "console lines").map((raw, i) => {
     const l = obj(raw, `console line ${i + 1}`);
     if (!LEVELS.includes(l.level as string) || typeof l.text !== "string") throw no(`console line ${i + 1} isn't one`);
+    const source = address(l.source);
     return { tab: "", at: started + Math.round(num(l.at, 0, DAY, `console line ${i + 1}'s time`)), level: l.level as "log", text: l.text.slice(0, 5000),
-      ...(typeof l.source === "string" && l.source ? { source: l.source.slice(0, 2000) } : {}), ...(typeof l.stack === "string" && l.stack ? { stack: l.stack.slice(0, 4000) } : {}),
+      ...(source ? { source } : {}), ...(typeof l.stack === "string" && l.stack ? { stack: l.stack.slice(0, 4000) } : {}),
       ...(l.exception === true ? { kind: "exception" as const } : {}) };
   });
-  const requests: RecordedRequest[] = list(r.network, MAX_REQUESTS, "requests").map((raw, i) => {
+  const requests: RecordedRequest[] = list(r.network, MAX_REQUESTS, "requests").flatMap((raw, i) => {
     const q = obj(raw, `request ${i + 1}`);
     const bad = () => no(`request ${i + 1} isn't one`);
     if (typeof q.method !== "string" || !/^[A-Za-z]{1,16}$/.test(q.method) || typeof q.url !== "string" || typeof q.type !== "string") throw bad();
     const opt = (k: string, lo: number, hi: number) => (q[k] === undefined ? {} : { [k]: Math.round(num(q[k], lo, hi, `request ${i + 1}'s ${k}`)) });
     const str = (k: string, max: number) => (typeof q[k] === "string" && q[k] ? { [k]: (q[k] as string).slice(0, max) } : {});
-    return { tab: "", id: String(i), done: true, at: started + Math.round(num(q.at, 0, DAY, `request ${i + 1}'s time`)), method: q.method.toUpperCase(), url: q.url.slice(0, 2000), type: q.type.slice(0, 40),
+    // (One to something that isn't a web address, a data: or blob: one say, is left out.)
+    const url = address(q.url);
+    if (!url) return [];
+    return [{ tab: "", id: String(i), done: true, at: started + Math.round(num(q.at, 0, DAY, `request ${i + 1}'s time`)), method: q.method.toUpperCase(), url, type: q.type.slice(0, 40),
       ...opt("status", 0, 999), ...str("statusText", 100), ...str("error", 300), ...opt("ms", 0, DAY), ...opt("size", 0, 1e12), ...str("mimeType", 100),
-      ...str("requestBody", 64_000), ...str("responseBody", 64_000) } as RecordedRequest;
+      ...str("requestBody", 64_000), ...str("responseBody", 64_000) } as RecordedRequest];
   });
 
   const report = buildReport({
