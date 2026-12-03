@@ -42,9 +42,11 @@
 
 import { sensitiveField, type FieldInfo } from "../../shared/reportbuild.js";
 import type { ServerResponse } from "node:http";
+import { constants as osConstants } from "node:os";
 import type { BrowserLookback, BrowserRecording } from "../../shared/bugreport.js";
 import { BROWSER_SIZES, type BrowserDialog, type BrowserConsoleLine, type BrowserEvaluate, type BrowserRequest, type BrowserRequestDetails, type BrowserResponseBody, type BrowserCrew, type BrowserDriver, type BrowserEmulation, type BrowserFrame, type BrowserInput, type BrowserScreenshot, type BrowserState, type BrowserTab } from "../../shared/browser.js";
 import { refuse } from "../../utils/http.js";
+import { signalTaken } from "../../utils/signals.js";
 import { loadBookmarks } from "../../stores/bookmarks.store.js";
 import { endLaunches, findChrome, launchChrome, stopChrome, type Chrome } from "./chrome.service.js";
 import { CdpError, type Cdp } from "./cdp.service.js";
@@ -91,8 +93,9 @@ type Tab = BrowserTab & {
   line?: Promise<unknown>; // its pictures and input, waiting their turn (sendInTurn)
   said?: BrowserDialogSaid[]; // a crew tab: the dialogs its page put up since its crew member was last told
   saidMore?: number; // and how many before those weren't kept
-  answered?: number; // the status its page's own request was answered with (requestsChanged)
-  navAt?: number; // when that request was made: an older one's late news doesn't change it
+  answered?: number; // the status the page in it was answered with, if it was asked for at all (pageCommitted, requestsChanged)
+  loader?: string; // the page in it now, as Chrome names the load that brought it: its own request has the same id
+  navs?: Map<string, number>; // what each of its pages' own requests was answered with, by that id (the last few: a page come back to is still known)
   asked?: Set<() => void>; // input of yours waiting for Chrome's answer, to be told if a dialog opens instead (inputTab)
   context?: string; // Chrome's browser context it's in: the crew's (crewContext), or the default one, yours
   refused?: string; // it was turned back from an address the crew is kept out of (why), and its crew member hasn't been told yet
@@ -107,11 +110,12 @@ type TargetInfo = { targetId: string; url: string; title: string; browserContext
 // A dialog a crew member's page put up and how it was answered for them; url, title: the tab that asked, as it was then.
 export type BrowserDialogSaid = BrowserDialog & { answered: "ok" | "cancel"; url: string; title: string };
 // A stream from a page. tab: the tab it asked for; none means it follows the front tab. full: it
-// isn't taking what it's sent fast enough, so the console lines and requests it would get aren't
-// written until it has drained. sent: how far it has been sent of each (a line's or a request's
-// stamp), which is where it goes on from; behind: which of the two it has more to be sent of.
+// isn't taking what it's sent fast enough, so nothing is written to it until it has drained.
+// sent: how far it has been sent of the console and the requests (a line's or a request's stamp),
+// which is where it goes on from; behind: which of the two it has more to be sent of. owed: what
+// else it wasn't sent meanwhile, each of which is sent once, as it is by then, when it has drained.
 type Fed = "console" | "network";
-type Watcher = { res: ServerResponse; tab?: string; follows: boolean; full?: boolean; sent: Record<Fed, number>; behind: Set<Fed> };
+type Watcher = { res: ServerResponse; tab?: string; follows: boolean; full?: boolean; sent: Record<Fed, number>; behind: Set<Fed>; owed: { state?: boolean; frame?: boolean; clear: Set<Fed> } };
 
 let chrome: Chrome | null = null;
 let starting: Promise<Chrome> | null = null;
@@ -231,7 +235,11 @@ function stateChanged() {
   queueMicrotask(() => {
     stateQueued = false;
     const s = browserState();
-    for (const w of watchers) sse(w.res, "state", s);
+    for (const w of watchers) {
+      // (To a stream that isn't taking it, the state is owed: one, the newest, when it has drained.)
+      if (stalled(w)) { w.owed.state = true; drained(w); }
+      else if (!sse(w.res, "state", s)) drained(w);
+    }
   });
 }
 
@@ -247,23 +255,22 @@ async function ensureChrome(): Promise<Chrome> {
 
 // However this process ends (the server's shutdown, a headless run's process.exit, the terminal's),
 // its Chrome ends with it. Hooked the first time a Chrome is started, so only a process that has one.
-// A signal that ends the process runs no exit hook, so the three that do are heard here as well.
-// Where something else of the process's is listening for one (the server's shutdown, a headless
-// run's first Ctrl+C), that decides what happens and this does nothing. Where nothing is, Chrome is
-// stopped and the signal is sent again with nobody listening, so the process ends as it would have.
+// A signal that ends the process runs no exit hook, so the three that do are heard here as well,
+// and answered by ending the process the way that does run them: this one, which stops Chrome, and
+// everybody else's (the scheduler's claim, the terminals, the error log). Where something of the
+// process's has said the signal is its own to see to (takesSignal: the server's shut-down, a
+// headless run's first Ctrl+C), that decides what happens and this does nothing.
 let hooked = false;
 function stopOnExit() {
   if (hooked) return;
   hooked = true;
   process.on("exit", () => stopBrowser());
   for (const sig of ["SIGTERM", "SIGINT", "SIGHUP"] as const) {
-    const ended = () => {
-      if (process.listenerCount(sig) > 1) return;
-      stopBrowser();
-      process.off(sig, ended);
-      process.kill(process.pid, sig);
-    };
-    // (First in line, so a listener that takes itself off as it's called is still counted.)
+    // First in line, so whose signal it is is read before a listener that hears one and lets go.
+    // The ending waits a turn: a runner's own listener (tsx tells its parent the signal arrived,
+    // and the parent kills a child that doesn't say so) is heard first. And this listener is never
+    // taken off: tsx keeps its own out of the count, so Node would stop watching the signal.
+    const ended = () => { if (!signalTaken(sig)) setImmediate(() => process.exit(128 + (osConstants.signals[sig] ?? 0))); };
     try { process.prependListener(sig, ended); } catch { /* a signal this system doesn't have */ }
   }
 }
@@ -300,6 +307,7 @@ async function start(path: string): Promise<Chrome> {
   cdp.on("Log.entryAdded", ({ entry }, s) => { const t = bySession(s); if (t) consoleLine(t, logLine(entry)); });
   cdp.on("Page.frameNavigated", ({ frame }, s) => { const t = bySession(s); if (t && !frame.parentId) t.refs.clear(); }); // (a new page: the old refs point at nothing)
   cdp.on("Page.frameNavigated", ({ frame }, s) => { const t = bySession(s); if (t && !frame.parentId) pageCommitted(t); });
+  cdp.on("Page.frameNavigated", ({ frame }, s) => { const t = bySession(s); if (t && !frame.parentId) pageAnswered(t, frame.loaderId); });
   cdp.on("Page.frameNavigated", ({ frame }, s) => { const t = bySession(s); if (t && !frame.parentId && typeof frame.url === "string") landed(t, frame.url); });
   cdp.on("Fetch.requestPaused", (p, s) => void paused(c, bySession(s), p, s));
   cdp.on("Fetch.authRequired", (p, s) => authAsked(c, p, s));
@@ -639,9 +647,20 @@ const stillGoing = (e: unknown) => { if (!(e instanceof CdpError && e.late)) thr
 // their tool's answer (crewDialogs). On a tab of yours it's left open and put in the state, except
 // the one asking whether to leave: you're the one who sent the tab on. A tab of a crew member you
 // have taken the page from is yours while you have it: what you click there asks you.
-function dialogOpened(c: Chrome, t: Tab, p: { type?: string; message?: string; defaultPrompt?: string }) {
+// Whose dialog it is: the origin of the frame that opened it, as Chrome gives its address (a
+// name in other alphabets comes spelled out in ASCII). A frame with no origin of its own
+// (about:blank, data:) is named by what it is.
+export function dialogFrom(url: unknown): string | undefined {
+  try {
+    const u = new URL(String(url ?? ""));
+    const from = u.origin !== "null" ? u.origin : u.protocol === "about:" ? `about:${u.pathname}` : u.protocol;
+    return from.slice(0, 200);
+  } catch { return undefined; }
+}
+function dialogOpened(c: Chrome, t: Tab, p: { type?: string; message?: string; defaultPrompt?: string; url?: string }) {
   const type = (["alert", "confirm", "prompt", "beforeunload"] as const).find((k) => k === p.type) ?? "alert";
-  const d: BrowserDialog = { type, message: String(p.message ?? "").slice(0, DIALOG_MAX), ...(type === "prompt" && p.defaultPrompt ? { value: String(p.defaultPrompt).slice(0, DIALOG_MAX) } : {}) };
+  const from = dialogFrom(p.url);
+  const d: BrowserDialog = { type, message: String(p.message ?? "").slice(0, DIALOG_MAX), ...(type === "prompt" && p.defaultPrompt ? { value: String(p.defaultPrompt).slice(0, DIALOG_MAX) } : {}), ...(from ? { from } : {}) };
   const answer = (accept: boolean) => void c.cdp.send("Page.handleJavaScriptDialog", { accept }, t.session).catch(() => {});
   if ((t.crew || ofCrew(t)) && !(held && t.crew?.id === held.id)) return answer(answeredFor(t, d));
   if (type === "beforeunload") return answer(true);
@@ -1142,29 +1161,44 @@ export function clearTab(id: unknown, what: unknown): { ok: true } {
   const t = tabOf(id);
   if (what === "console") t.console = [];
   else { t.net.clear(); t.netAt.clear(); }
-  for (const w of watchers) if (w.tab === t.id) sse(w.res, "clear", { tab: t.id, what });
+  for (const w of watchers) {
+    if (w.tab !== t.id) continue;
+    if (stalled(w)) { w.owed.clear.add(what); drained(w); }
+    else if (!sse(w.res, "clear", { tab: t.id, what })) drained(w);
+  }
   return { ok: true };
 }
 
-// A console line or a request, to a stream. A page can log faster than a stream takes it (a loop
-// that logs, a slow connection), and what's written to a stream that isn't taking it is kept in
-// memory without end. So once a write says the stream is full, its lines and requests aren't
-// written at all until it has drained. Each line and each change to a request has a stamp, in the
-// order they happened, and a stream keeps the stamp of the last it was sent of each: when it has
-// drained it goes on from there with what the tab still keeps (its last 200 lines, its last 300
-// requests), stops again at the first write that says full, and goes on from where that left it
-// at the next drain. So nothing is sent twice, and a catch-up is never more than the stream takes.
+// What goes to a stream. A page can log faster than a stream takes it (a loop that logs, a slow
+// connection, a window that stopped reading), and what's written to a stream that isn't taking it
+// is kept in memory without end. So once a write says the stream is full, nothing more is written
+// to it until it has drained: not a line, not a request, not a picture, not the state.
+//
+// The console and the requests go on from where they were. Each line and each change to a request
+// has a stamp, in the order they happened, and a stream keeps the stamp of the last it was sent of
+// each: when it has drained it goes on from there with what the tab still keeps (its last 200
+// lines, its last 300 requests), stops again at the first write that says full, and goes on from
+// where that left it at the next drain. So nothing is sent twice, and a catch-up is never more
+// than the stream takes. The rest is owed, and only the newest of each is worth sending: the
+// state as it is by then, the tab's last picture, a console or a request list that was cleared.
+//
+// That is one connection's. A stream opened again (the page's EventSource does so by itself after
+// a blip) starts from the beginning: the state, the picture, and the lines and requests the tab
+// keeps. The page counts on that: the first lines after an open take the place of the ones it
+// held, and a request it already has is replaced by its id (useBrowser.ts). No event has an id
+// and Last-Event-ID isn't read: a stamp means nothing to a server that has started again.
 let stamps = 0;
 const lineAt = new WeakMap<BrowserConsoleLine, number>();
+const stalled = (w: Watcher) => !!w.full || !!w.res.writableNeedDrain;
 function feed(w: Watcher, event: Fed, data: unknown, at: number) {
-  if (!w.full && !w.behind.size && !w.res.writableNeedDrain) {
+  if (!stalled(w) && !w.behind.size) {
     w.sent[event] = at;
     if (!sse(w.res, event, data)) drained(w); // (taken, and the last until it has drained)
     return;
   }
   w.behind.add(event);
   if (w.full) return;
-  if (w.res.writableNeedDrain) drained(w); // (filled by something else it was sent: a frame, the state)
+  if (w.res.writableNeedDrain) drained(w); // (filled by something else it was sent)
   else catchUp(w);
 }
 // Go on once the stream has drained (one listener, however many writes it turned away).
@@ -1174,8 +1208,13 @@ function drained(w: Watcher) {
   w.res.once("drain", () => { w.full = false; catchUp(w); });
 }
 function catchUp(w: Watcher) {
+  if (!watchers.has(w)) { w.behind.clear(); w.owed = { clear: new Set() }; return; }
+  if (w.res.writableNeedDrain) return drained(w);
+  if (w.owed.state) { w.owed.state = false; if (!sse(w.res, "state", browserState())) return drained(w); }
   const t = w.tab ? tabs.get(w.tab) : undefined;
-  if (!t || !watchers.has(w)) { w.behind.clear(); return; }
+  if (!t) { w.behind.clear(); w.owed.clear.clear(); w.owed.frame = false; return; }
+  for (const what of [...w.owed.clear]) { w.owed.clear.delete(what); if (!sse(w.res, "clear", { tab: t.id, what })) return drained(w); }
+  if (w.owed.frame) { w.owed.frame = false; if (t.frame && !sse(w.res, "frame", t.frame)) return drained(w); }
   for (const what of ["console", "network"] as const) {
     if (!w.behind.has(what)) continue;
     const kept: [number, unknown][] = what === "console" ? t.console.map((l) => [lineAt.get(l) ?? 0, l])
@@ -1192,13 +1231,29 @@ function catchUp(w: Watcher) {
 
 // ---- requests ----
 
+// A page is in the tab (a new one, or one gone back or forward to): the tab's status is that
+// page's own. Chrome names the load that brought a page, and the page's request carries the same
+// id, so the status is the one that request was answered with; a page nothing was asked for
+// (about:blank, one brought back whole from Chrome's memory after its request is forgotten) has
+// none. Before, the last answer stayed whatever the tab went on to show.
+const NAVS_KEEP = 50;
+function pageAnswered(t: Tab, loaderId: unknown) {
+  t.loader = typeof loaderId === "string" ? loaderId : undefined;
+  const status = t.loader ? t.navs?.get(t.loader) ?? t.net.get(t.loader)?.status : undefined;
+  if (t.answered !== status) { t.answered = status; stateChanged(); }
+}
+
 function requestsChanged(t: Tab, rows: BrowserRequest[]) {
   if (!rows.length) return;
   for (const r of rows) {
-    // (The page's own request, the newest of them: what it was answered with is the tab's to say, a 401 or a 500 above all.)
-    if (r.nav && r.at >= (t.navAt ?? 0)) {
-      t.navAt = r.at;
-      if (t.answered !== r.status) { t.answered = r.status; stateChanged(); }
+    // (A page's own request: what it was answered with is kept by its id, for the tab to say once
+    // that page is the one in it, a 401 or a 500 above all. See pageAnswered.)
+    if (r.nav && r.status) {
+      const navs = (t.navs ??= new Map());
+      navs.delete(r.id);
+      navs.set(r.id, r.status);
+      if (navs.size > NAVS_KEEP) navs.delete(navs.keys().next().value!);
+      if (r.id === t.loader && t.answered !== r.status) { t.answered = r.status; stateChanged(); }
     }
     const at = ++stamps;
     t.netAt.set(r.id, at);
@@ -1296,7 +1351,11 @@ async function frameArrived(t: Tab, p: { data: string; sessionId: number; metada
   const slow: Promise<void>[] = [];
   for (const w of watchers) {
     if (w.tab !== t.id) continue;
-    if (sse(w.res, "frame", t.frame)) continue;
+    // (A stream that isn't taking what it's sent gets no picture on top: it's owed one, the tab's
+    // newest when it has drained, which is the only one worth having by then.)
+    if (stalled(w)) { w.owed.frame = true; drained(w); }
+    else if (sse(w.res, "frame", t.frame)) continue;
+    else drained(w);
     // (Whichever comes first, and then nothing is left listening: a stream that is slow for an hour is slow for many thousand frames.)
     slow.push(new Promise((ok) => {
       const done = () => { w.res.off("drain", done); w.res.off("close", done); clearTimeout(late); ok(); };
@@ -1330,16 +1389,14 @@ export function jpegSize(base64: string): { width: number; height: number } | nu
 export function streamBrowser(res: ServerResponse, tab: string | null, onClose: (fn: () => void) => void): void {
   if (tab) tabOf(tab); // 404 for a tab that has gone
   res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-store", connection: "keep-alive", "x-content-type-options": "nosniff" });
-  const w: Watcher = { res, tab: tab ?? front, follows: !tab, sent: { console: -1, network: -1 }, behind: new Set<Fed>(["console", "network"]) };
+  // Everything is owed to begin with, and goes the way a catch-up does: the state, the tab's
+  // picture, then its lines and requests so far, as much as the stream takes, then on.
+  const w: Watcher = { res, tab: tab ?? front, follows: !tab, sent: { console: -1, network: -1 }, behind: new Set<Fed>(["console", "network"]), owed: { state: true, frame: true, clear: new Set() } };
   watchers.add(w);
-  sse(res, "state", browserState());
-  const t = w.tab ? tabs.get(w.tab) : undefined;
-  if (t?.frame) sse(res, "frame", t.frame);
-  // What the tab keeps so far goes the way a catch-up does: as much as the stream takes, then on.
   catchUp(w);
   idleCheck();
   void castWhatIsWatched();
-  const ping = setInterval(() => res.write(": ping\n\n"), PING_MS);
+  const ping = setInterval(() => { if (!stalled(w)) res.write(": ping\n\n"); }, PING_MS);
   ping.unref();
   onClose(() => {
     clearInterval(ping);
@@ -1424,8 +1481,18 @@ export function giveBack(): BrowserState {
   return browserState();
 }
 
-// A crew member's run has ended: they're not driving, and there's nothing to give back to them.
+// How many runs each crew member has going. One member can have two at once (two threads, a job
+// and a reply), and what a run's end lets go of is the member's, not the run's: the hold on the
+// browser, who's driving, what's been taken over. So it's let go when their last run ends.
+const runs = new Map<string, number>();
+// A crew member's run begins. (Said by the agent for every run, whether or not it comes to use the browser.)
+export function crewBegan(id: string): void { runs.set(id, (runs.get(id) ?? 0) + 1); }
+
+// A crew member's run has ended: if it was their only one, they're not driving, and there's nothing to give back to them.
 export function crewDone(id: string): void {
+  const left = (runs.get(id) ?? 1) - 1;
+  if (left > 0) return void runs.set(id, left); // (another of theirs is still going, and may be the one in the browser)
+  runs.delete(id);
   if (working.delete(id)) idleCheck(); // (the wait before an idle stop starts now)
   let changed = false;
   if (driver.kind === "crew" && driver.id === id) { const was = driver.tab; driver = { kind: "you" }; released(was); changed = true; }

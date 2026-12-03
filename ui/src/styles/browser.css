@@ -92,7 +92,8 @@
 .browser-crashed { border-color: transparent; background: var(--bad-soft); }
 .browser-crashed > span { flex: 1; min-width: 0; }
 .browser-dialog { align-items: baseline; }
-.browser-dialog-kind { flex: none; font-weight: 600; }
+/* (Whose dialog it is wraps and is never cut short: the end of an address is the part that says whose.) */
+.browser-dialog-kind { flex: 0 1 auto; min-width: 0; font-weight: 600; overflow-wrap: anywhere; }
 .browser-dialog-said { flex: 1 1 200px; min-width: 0; max-height: 7.5em; margin: 0; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
 .browser-dialog-text { flex: 1 1 160px; min-width: 120px; padding: 4px 8px; border: 1px solid var(--border); border-radius: 6px; background: var(--bg); color: var(--text); font: 12px var(--sans); }
 .browser-dialog-buttons { display: inline-flex; gap: 6px; margin-left: auto; }

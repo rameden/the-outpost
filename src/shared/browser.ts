@@ -21,8 +21,9 @@ export type BrowserTab = {
   status?: number; // its page's own request was answered with an error (401, 404, 500…), whatever the page then shows
 };
 
-// A dialog a page put up. value: what a prompt's box starts with.
-export type BrowserDialog = { type: "alert" | "confirm" | "prompt" | "beforeunload"; message: string; value?: string };
+// A dialog a page put up. value: what a prompt's box starts with. from: whose it is, the origin of
+// the frame that opened it (https://example.com), which needn't be the page in the address bar.
+export type BrowserDialog = { type: "alert" | "confirm" | "prompt" | "beforeunload"; message: string; value?: string; from?: string };
 
 // How a tab is drawn. size: "fit" keeps the tab the panel's size; "phone" and "tablet" give it that
 // fixed viewport (BROWSER_SIZES), drawn centred in the panel and scaled down to fit. scheme: what

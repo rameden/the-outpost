@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import http from "node:http";
 import { EventEmitter } from "node:events";
 import { execFileSync, spawn } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -78,6 +78,7 @@ class Stream extends EventEmitter {
     if (--this.room <= 0) this.full = true;
     return !this.full;
   }
+  get writableNeedDrain() { return this.full; }
   drain(room = Infinity) { this.full = false; this.room = room; this.emit("drain"); }
   end() { this.emit("close"); }
   of(event: string) { return this.events.filter((e) => e.event === event).map((e) => e.data); }
@@ -623,6 +624,29 @@ test("a real Chrome: a crew member at work keeps the browser from being stopped 
   } finally { b.idleAfter(10 * 60_000); b.crewDone("wizard"); b.stopBrowser(); }
 });
 
+test("a real Chrome: with two runs of one crew member going, the first to end lets go of nothing: the browser stays up and theirs until the last has", { skip: NO_CHROME, timeout: 90_000 }, async () => {
+  const pilot = { id: "wizard", name: "Test Pilot" };
+  try {
+    b.idleAfter(600, { drive: 60_000 });
+    b.crewBegan("wizard");
+    b.crewBegan("wizard");
+    await b.crewOpen(pilot, `${at}/`); // (one of the two is in the browser)
+    assert.equal(b.browserState().driver.kind, "crew");
+    b.crewDone("wizard"); // the other ends
+    assert.deepEqual([b.browserState().driver.kind, (b.browserState().driver as { id?: string }).id], ["crew", "wizard"], "the one in the browser is still driving");
+    await sleep(2000);
+    assert.equal(b.browserState().running, true, "and the browser isn't stopped under it as idle");
+    b.crewDone("wizard"); // the last
+    assert.equal(b.browserState().driver.kind, "you");
+    await until("the idle stop, now nobody's run is going", () => !b.browserState().running, 6000);
+    // Counted from nothing again: one run that begins and ends lets go as it always did.
+    b.crewBegan("wizard");
+    await b.crewOpen(pilot, `${at}/`);
+    b.crewDone("wizard");
+    await until("the idle stop", () => !b.browserState().running, 6000);
+  } finally { b.idleAfter(10 * 60_000); b.crewDone("wizard"); b.crewDone("wizard"); b.stopBrowser(); }
+});
+
 test("a real Chrome: a recording keeps the browser from being stopped as idle, until it ends", { skip: NO_CHROME, timeout: 90_000 }, async () => {
   b.idleAfter(800);
   try {
@@ -654,6 +678,41 @@ test("a real Chrome: stopping the browser ends one that is still starting", { sk
   b.stopBrowser();
 });
 
+test("a real Chrome: a tab's status is that of the page in it: a 404 is said for the page that got one, and not for the one gone to next, back to or forward from", { skip: NO_CHROME, timeout: 90_000 }, async () => {
+  const tab = await b.openTab(`${at}/found?q=one`);
+  const now = () => b.browserState().tabs.find((t) => t.id === tab.id)!;
+  const { send } = await b.tabDriver(tab.id);
+  const shows = async (what: RegExp) => what.test(String((await send("Runtime.evaluate", { expression: "location.href + ' ' + document.title + ' ' + document.readyState", returnByValue: true }).catch(() => ({ result: {} }))).result.value));
+  await until("the first page", () => shows(/q=one Found one complete$/));
+  assert.equal(now().status, undefined);
+  await b.navigateTab(tab.id, `${at}/missing`);
+  await until("the page that isn't there", () => now().status === 404);
+  // Back, to a page that loaded: Chrome may bring it back whole, asking for nothing.
+  await b.historyTab(tab.id, "back");
+  await until("the first page again", () => shows(/q=one Found one complete$/));
+  await until("its status", () => now().status === undefined, 3000);
+  // Forward, to the one that didn't: it's that page's again.
+  await b.historyTab(tab.id, "forward");
+  await until("the missing page again", () => shows(/\/missing  complete$/));
+  await until("its status", () => now().status === 404, 3000);
+  // And on to a page nothing is asked for.
+  await b.navigateTab(tab.id, "about:blank");
+  await until("a blank page", () => shows(/^about:blank /));
+  await until("its status", () => now().status === undefined, 3000);
+  b.stopBrowser();
+});
+
+test("whose dialog it is: the origin of the frame that opened it, and for a frame with none, what it is", () => {
+  assert.equal(b.dialogFrom("https://example.com:8443/a/b?c#d"), "https://example.com:8443");
+  assert.equal(b.dialogFrom("http://b\u00fccher.example/"), "http://xn--bcher-kva.example", "a name in another alphabet is spelled out");
+  assert.equal(b.dialogFrom("about:blank"), "about:blank");
+  assert.equal(b.dialogFrom("about:srcdoc"), "about:srcdoc");
+  assert.equal(b.dialogFrom("data:text/html,<p>https://your.bank says</p>"), "data:");
+  assert.equal(b.dialogFrom(""), undefined);
+  assert.equal(b.dialogFrom(undefined), undefined);
+  assert.ok(b.dialogFrom(`https://${["a", "b", "c", "d"].map((l) => l.repeat(60)).join(".")}.example/`)!.length <= 200);
+});
+
 test("a real Chrome: a dialog on your tab is in its state until it's answered, and leaving the page cancels it", { skip: NO_CHROME, timeout: 90_000 }, async () => {
   const tab = await b.openTab(`${at}/asks`);
   const now = () => b.browserState().tabs.find((t) => t.id === tab.id)!;
@@ -665,7 +724,7 @@ test("a real Chrome: a dialog on your tab is in its state until it's answered, a
   await until("the page", () => now().title === "Asks");
   await click();
   await until("the dialog", () => now().dialog);
-  assert.deepEqual(now().dialog, { type: "confirm", message: "Delete everything?" });
+  assert.deepEqual(now().dialog, { type: "confirm", message: "Delete everything?", from: `http://${at}` });
   await assert.rejects(b.inputTab(tab.id, { kind: "text", text: "x" }), /showing a dialog and waits for its answer/, "said at once, not left to wait");
   await assert.rejects(b.evaluateTab(tab.id, "1 + 1"), /showing a dialog/);
   assert.equal((await b.answerDialog(tab.id, true)).dialog, undefined);
@@ -738,7 +797,7 @@ test("a real Chrome: a tab a page opens that puts up a dialog as it opens is hea
     await b.inputTab(tab.id, { kind: "mouse", type: "down", x: 50, y: 50, button: "left", modifiers: 0 });
     await b.inputTab(tab.id, { kind: "mouse", type: "up", x: 50, y: 50, button: "left", modifiers: 0 });
     const opened = await until("the tab it opens to say so", () => b.browserState().tabs.find((t) => t.id !== tab.id && t.dialog));
-    assert.deepEqual(opened.dialog, { type: "alert", message: "Read me first" });
+    assert.deepEqual(opened.dialog, { type: "alert", message: "Read me first", from: `http://${at}` });
     await b.answerDialog(opened.id, true);
     await until("its page to go on", () => b.browserState().tabs.find((t) => t.id === opened.id)?.title === "Read");
     b.stopBrowser();
@@ -767,7 +826,7 @@ test("a real Chrome: a dialog on a crew member's tab you have taken over is your
   b.takeOver(tab.id);
   await click();
   await until("the dialog, left for you", () => now().dialog);
-  assert.deepEqual(now().dialog, { type: "confirm", message: "Delete everything?" });
+  assert.deepEqual(now().dialog, { type: "confirm", message: "Delete everything?", from: `http://${at}` });
   await b.answerDialog(tab.id, true);
   const { send } = await b.tabDriver(tab.id);
   const title = async () => String((await send("Runtime.evaluate", { expression: "document.title", returnByValue: true })).result.value);
@@ -831,6 +890,37 @@ test("a real Chrome: a stream that isn't keeping up is sent no console lines unt
   assert.equal(s.listenerCount("close"), 0, "a slow frame leaves nothing listening for the stream to close");
   stop();
   b.stopBrowser();
+});
+
+test("a real Chrome: a stream that isn't taking what it's sent is sent nothing on top, not a picture, the state or a clear; drained, it gets the newest of each, once", { skip: NO_CHROME, timeout: 90_000 }, async () => {
+  const tab = await b.openTab(`${at}/`);
+  const { s, stop } = watch(tab.id);
+  try {
+    await until("a frame", () => s.of("frame").length);
+    await sleep(300);
+    const { send } = await b.tabDriver(tab.id);
+    // It stops taking anything, and the page goes on changing: its title (the state, five times),
+    // what it looks like (pictures), and its console is cleared.
+    s.full = true;
+    const mark = s.events.length;
+    for (let i = 0; i < 5; i++) {
+      await send("Runtime.evaluate", { expression: `document.title = "Title ${i}"; document.body.style.background = "rgb(${i * 50}, 100, 100)"` });
+      await sleep(200);
+    }
+    await until("the tab to have its last title", () => b.browserState().tabs.find((t) => t.id === tab.id)?.title === "Title 4");
+    b.clearTab(tab.id, "console");
+    await sleep(2500); // (longer than a picture waits for a slow stream before the next is asked for)
+    assert.deepEqual(s.events.slice(mark).map((e) => e.event), [], "nothing is written to a stream that said it was full");
+    // It drains: what it's owed, as it is now, each once.
+    s.drain();
+    const after = s.events.slice(mark);
+    assert.deepEqual(after.map((e) => e.event).sort(), ["clear", "frame", "state"]);
+    assert.equal(after.find((e) => e.event === "state")!.data.tabs.find((t: { id: string }) => t.id === tab.id).title, "Title 4", "the state as it is now");
+    assert.deepEqual(after.find((e) => e.event === "clear")!.data, { tab: tab.id, what: "console" });
+    // And it's a stream like any other again.
+    await send("Runtime.evaluate", { expression: `document.title = "Title 5"` });
+    await until("the next state", () => s.of("state").at(-1)?.tabs.find((t: { id: string }) => t.id === tab.id)?.title === "Title 5");
+  } finally { stop(); b.stopBrowser(); }
 });
 
 test("a real Chrome: a page that reads its stream late over a real connection is sent what was kept once, and then the stream is quiet", { skip: NO_CHROME, timeout: 90_000 }, async () => {
@@ -903,29 +993,41 @@ test("a real Chrome: when its process ends, however it ends, its Chrome ends wit
   } finally { if (alive(owner.chrome)) process.kill(owner.chrome, "SIGKILL"); }
 });
 
-for (const sig of ["SIGTERM", "SIGINT", "SIGHUP"] as const) {
-  test(`a real Chrome: a process ended by ${sig} takes its Chrome with it, and still ends by the signal`, { skip: NO_CHROME || process.platform === "win32", timeout: 90_000 }, async () => {
-    // Another process that opens a tab and then waits, with nothing of its own listening for the
-    // signal. (For SIGINT it listens once first, as a headless run does for its first Ctrl+C: that
-    // one is its listener's, and Chrome stays.)
+// However the process was started: by node with tsx's loader, and by the tsx command, which is how
+// `npm run cli`, `headless` and `watch` start. (tsx's own listener for a signal isn't in the count
+// of them, and it kills a child that doesn't tell it the signal arrived.) It passes on SIGTERM and
+// SIGINT only.
+const signalNumber = { SIGHUP: 1, SIGINT: 2, SIGTERM: 15 } as const;
+for (const [by, sigs] of [["node", ["SIGTERM", "SIGINT", "SIGHUP"]], ["tsx", ["SIGTERM", "SIGINT"]]] as const) for (const sig of sigs) {
+  test(`a real Chrome: a process started by ${by} and sent ${sig} takes its Chrome with it, and its other exit hooks are run`, { skip: NO_CHROME || process.platform === "win32", timeout: 90_000 }, async () => {
+    // Another process that opens a tab and then waits, with an exit hook of its own (as the
+    // scheduler, the terminals and the error log have) and nothing that sees to the signal. (For
+    // SIGINT it sees to the first, as a headless run does for its first Ctrl+C: that one is its
+    // own, and Chrome stays.)
     const dir = mkdtempSync(join(tmpdir(), "mae-browser-signal-"));
-    const code = `
-      import { readFileSync } from "node:fs";
-      ${sig === "SIGINT" ? `process.once("SIGINT", () => process.stdout.write("\\nheard\\n"));` : ""}
-      const b = await import(${JSON.stringify(pathToFileURL(join(REPO, "src", "services", "browser", "browser.service.ts")).href)});
+    const from = (...path: string[]) => JSON.stringify(pathToFileURL(join(REPO, "src", ...path)).href);
+    writeFileSync(join(dir, "run.mts"), `
+      import { readFileSync, writeFileSync } from "node:fs";
+      process.once("exit", (code) => writeFileSync("exit-hook-ran", String(code)));
+      ${sig === "SIGINT" ? `const { takesSignal } = await import(${from("utils", "signals.ts")});
+      const first = takesSignal("SIGINT");
+      process.once("SIGINT", () => { first(); process.stdout.write("\\nheard\\n"); });` : ""}
+      const b = await import(${from("services", "browser", "browser.service.ts")});
       await b.openTab("about:blank");
       process.stdout.write(readFileSync("camp/browser/profile.owner.json", "utf8") + "\\n");
-      setInterval(() => {}, 1000);`;
-    const child = spawn(process.execPath, ["--import", pathToFileURL(join(REPO, "node_modules", "tsx", "dist", "loader.mjs")).href, "--input-type=module", "-e", code], { cwd: dir, stdio: ["ignore", "pipe", "pipe"] });
+      setInterval(() => {}, 1000);`);
+    const tsx = join(REPO, "node_modules", "tsx", "dist");
+    const child = spawn(process.execPath, by === "tsx" ? [join(tsx, "cli.mjs"), "run.mts"] : ["--import", pathToFileURL(join(tsx, "loader.mjs")).href, "run.mts"], { cwd: dir, stdio: ["ignore", "pipe", "pipe"] });
     let out = "", err = "";
     child.stdout.on("data", (d) => { out += d; });
     child.stderr.on("data", (d) => { err += d; });
     const ended = new Promise<[number | null, string | null]>((ok) => child.once("exit", (code, signal) => ok([code, signal])));
-    let chromePid = 0;
+    let chromePid = 0, itsPid = 0;
     try {
       await until(`its Chrome to start (${err})`, () => out.includes("}\n") || child.exitCode !== null, 40_000);
       const owner = JSON.parse(out.split("\n")[0]) as { pid: number; chrome: number };
       chromePid = owner.chrome;
+      itsPid = owner.pid; // (under tsx, the process tsx started: not the one that's sent the signal here)
       assert.equal(alive(chromePid), true);
       if (sig === "SIGINT") {
         child.kill(sig);
@@ -933,13 +1035,17 @@ for (const sig of ["SIGTERM", "SIGINT", "SIGHUP"] as const) {
         await sleep(300);
         assert.equal(alive(chromePid), true, "the first was its listener's: Chrome stays");
         assert.equal(child.exitCode, null);
+        assert.equal(existsSync(join(dir, "exit-hook-ran")), false);
       }
       child.kill(sig);
-      assert.deepEqual(await ended, [null, sig], "it ends by the signal, as it would have with nothing listening");
+      const code = 128 + signalNumber[sig];
+      assert.deepEqual(await ended, [code, null], "it ends as a process does that exits on the signal");
       await until("its Chrome to end", () => !alive(chromePid), 8000);
+      assert.equal(existsSync(join(dir, "exit-hook-ran")) && readFileSync(join(dir, "exit-hook-ran"), "utf8"), String(code), "and its other exit hooks were run");
       assert.equal(existsSync(join(dir, "camp", "browser", "profile.owner.json")), false, "and it left the profile nobody's");
     } finally {
       child.kill("SIGKILL");
+      if (itsPid && alive(itsPid)) process.kill(itsPid, "SIGKILL");
       if (chromePid && alive(chromePid)) process.kill(chromePid, "SIGKILL");
     }
   });

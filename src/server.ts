@@ -42,6 +42,7 @@ import { startTriggerPolls } from "./services/jobs/trigger-work.service.js";
 import { learnYourName } from "./services/reports/home.service.js";
 import { ROUTES } from "./routes/table.js";
 import { endBrowser, stopBrowser } from "./services/browser/browser.service.js";
+import { takesSignal } from "./utils/signals.js";
 import { listener } from "./routes/router.js";
 import { ACCESS, HERE, PORT, fromElsewhere, linkAt } from "./services/outposts/here.service.js";
 import { TOKEN } from "./services/outposts/key.service.js";
@@ -132,7 +133,8 @@ function shutDown(signal: string) {
   void closeConnectors().catch(() => {}).finally(() => setTimeout(() => process.exit(0), 300));
   setTimeout(() => process.exit(0), 3000).unref();
 }
-for (const sig of ["SIGINT", "SIGTERM", "SIGHUP"] as const) process.on(sig, () => shutDown(sig));
+// (Said out loud, so nothing else that ends the process on a signal does so ahead of this.)
+for (const sig of ["SIGINT", "SIGTERM", "SIGHUP"] as const) { takesSignal(sig); process.on(sig, () => shutDown(sig)); }
 
 server.on("error", (err: NodeJS.ErrnoException) => {
   console.error(err.code === "EADDRINUSE"

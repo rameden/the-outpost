@@ -37,6 +37,7 @@ import { questsCostOf } from "./stores/questlog.store.js";
 import { randomUUID } from "node:crypto";
 import type { AgentResult } from "./services/run/agent.service.js";
 import { isPaused, pausedNote } from "./stores/pause.store.js";
+import { takesSignal } from "./utils/signals.js";
 
 export type HeadlessArgs = { task: string; json: boolean; approvePlan: boolean; project?: string; worktrees: string[]; agent?: string; quiet: boolean };
 
@@ -126,7 +127,9 @@ async function main() {
   console.log = (...args: unknown[]) => console.error(...args);
   if (!a.quiet) attachConsole(() => ({ lead: CREW.quartermaster.name, back: w("back"), say }));
   const controller = new AbortController();
-  process.once("SIGINT", () => controller.abort());
+  // The first Ctrl+C is this run's, to stop by; one after that ends the process.
+  const first = takesSignal("SIGINT");
+  process.once("SIGINT", () => { first(); controller.abort(); });
   const r = await runHeadless(a, controller.signal);
   if (a.json) process.stdout.write(JSON.stringify(r, null, 2) + "\n");
   else {

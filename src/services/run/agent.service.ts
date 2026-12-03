@@ -47,7 +47,7 @@ import { isPassingFailure, pause, retryWaits } from "./retry.service.js";
 import { afterFallback, FALLBACK_BETA, fallsBack } from "./fallback.service.js";
 import { allSkillDirs, alwaysBlock, alwaysOn, fitsBlock, skillIndex, skillNames } from "./skillindex.service.js";
 import { announcingFiles, resultText } from "./filecards.service.js";
-import { crewDone } from "../browser/browser.service.js";
+import { crewBegan, crewDone } from "../browser/browser.service.js";
 export type { Effort } from "../outposts/settings.service.js";
 
 const MAX_TOKENS = 32_000; // replies stream, so long ones can't time out; thinking counts against this too
@@ -975,6 +975,7 @@ export async function runAgent(
   };
   journal?.begin();
   saveRun();
+  crewBegan(spec.id); // (one more run of theirs: what the browser keeps for them is kept until their last has ended)
   try {
     const r = await work();
     close(r);

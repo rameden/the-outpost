@@ -7,15 +7,31 @@ import { useEffect, useRef, useState } from "react";
 import type { BrowserDialog } from "../../../src/shared/browser.ts";
 import { answerDialog } from "../services/browser.service.ts";
 
-const KIND: Record<BrowserDialog["type"], string> = { alert: "The page says", confirm: "The page asks", prompt: "The page asks", beforeunload: "The page asks" };
+const SAYS: Record<BrowserDialog["type"], string> = { alert: "says", confirm: "asks", prompt: "asks", beforeunload: "asks" };
 
 // tab: the tab that asked. onError: an answer the server turned down (the dialog may have gone).
 export function PageDialog({ tab, dialog, onError }: { tab: string; dialog: BrowserDialog; onError: (e: unknown) => void }) {
   const [text, setText] = useState(dialog.value ?? "");
   const [busy, setBusy] = useState(false);
   const first = useRef<HTMLElement | null>(null);
-  // (The answer is what's wanted next: the keyboard goes to it.)
-  useEffect(() => { first.current?.focus({ preventScroll: true }); }, []);
+  const bar = useRef<HTMLDivElement | null>(null);
+  // A page decides when its dialog opens, so the bar never takes the keyboard from somewhere else:
+  // typing a message, your Enter or Space would answer the page (and a prompt would take the
+  // words). It takes it only where it already was in the browser; anywhere else the bar is
+  // shown, said politely, and waits to be gone to.
+  const [took] = useState(() => !!document.activeElement?.closest?.(".browser"));
+  // Where the keyboard was before the bar had it, to go back to when the dialog has gone.
+  const back = useRef<HTMLElement | null>(null);
+  useEffect(() => {
+    const was = document.activeElement;
+    if (was instanceof HTMLElement && was !== document.body) back.current = was;
+    if (took) first.current?.focus({ preventScroll: true });
+    return () => {
+      // (Gone with the keyboard on it, which leaves it nowhere. If you've gone elsewhere since, it stays there.)
+      const now = document.activeElement;
+      if ((!now || now === document.body) && back.current?.isConnected) back.current.focus({ preventScroll: true });
+    };
+  }, [took]);
   const alert = dialog.type === "alert";
   const answer = async (accept: boolean) => {
     if (busy) return;
@@ -24,10 +40,14 @@ export function PageDialog({ tab, dialog, onError }: { tab: string; dialog: Brow
     try { await answerDialog(tab, accept, accept && dialog.type === "prompt" ? text : undefined); } catch (e) { onError(e); }
     finally { setBusy(false); }
   };
+  // Whose dialog it is: the address of the frame that opened it, which needn't be the page in the
+  // address bar. The page's words come after it and can't stand in for it.
+  const who = dialog.from || "A page";
   return (
-    <div className="browser-dialog" role="alertdialog" aria-label={`${KIND[dialog.type]}: ${dialog.message}`}
+    <div className="browser-dialog" ref={bar} role={took ? "alertdialog" : "group"} aria-live={took ? undefined : "polite"} aria-label={`${who} ${SAYS[dialog.type]}: ${dialog.message}`}
+      onFocus={(e) => { const from = e.relatedTarget; if (from instanceof HTMLElement && !bar.current?.contains(from)) back.current = from; }}
       onKeyDown={(e) => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); void answer(alert); } }}>
-      <span className="browser-dialog-kind">{KIND[dialog.type]}</span>
+      <span className="browser-dialog-kind"><span className="browser-dialog-from">{who}</span> {SAYS[dialog.type]}</span>
       <p className="browser-dialog-said">{dialog.message || "(nothing)"}</p>
       {dialog.type === "prompt" && (
         <input className="browser-dialog-text" aria-label="Your answer" value={text} maxLength={100_000} ref={(el) => { first.current = el; }}
