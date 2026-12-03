@@ -80,3 +80,12 @@ test("a merge asked for on the map waits in the Inbox: both lines, the one draft
   render(<MemoryLines S={state([merge])} refresh={() => {}} />);
   expect((within(screen.getByRole("region", { name: "Scribe's memory" })).getByRole("button", { name: "Tidy…" }) as HTMLButtonElement).disabled).toBe(false);
 });
+
+test("a rule from a PR study says whose review comments it came from, with each pull request a link", () => {
+  const rule: Proposal = { ...keep, where: "project:abc", name: "Widgets's notes", text: "Put tests beside the module as <module>.test.ts", run: undefined, thread: undefined, title: undefined,
+    source: { kind: "pr-review", repo: "acme/widgets", reviewers: ["ines", "omar"], prs: [12, 15] }, why: "From review comments by @ines, @omar on acme/widgets #12, #15" } as Proposal;
+  cards([rule]);
+  const card = within(screen.getByRole("listitem", { name: "Suggested for Widgets's notes" }));
+  expect(card.getByText(/^From a PR study:/).textContent).toBe("From a PR study: review comments by @ines, @omar on #12, #15.");
+  expect(card.getAllByRole("link").map((a) => a.getAttribute("href"))).toEqual(["https://github.com/acme/widgets/pull/12", "https://github.com/acme/widgets/pull/15"]);
+});

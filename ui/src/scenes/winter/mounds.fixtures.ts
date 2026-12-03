@@ -1,4 +1,4 @@
-// A small drift to try the snow activities on (sledding.test.tsx, angels.test.tsx, sculpture.test.tsx).
+// A small drift to try the snow activities on (sledding.test.tsx, skiing.test.tsx, sculpture.test.tsx).
 import { vi } from "vitest";
 import { PX, type Doing, type Stage } from "../scene.ts";
 

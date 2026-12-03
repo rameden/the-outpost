@@ -12,6 +12,7 @@ import { api, errorText } from "../services/api.service.ts";
 import { say } from "../services/bus.service.ts";
 import { cClass, cx, dayOrText } from "../utils/format.ts";
 import type { CampState, MemoryLine, MemoryPlace } from "../types/camp.ts";
+import { PrSource } from "../components/PrSource.tsx";
 
 import { w } from "../utils/words.ts";
 const HOW: Record<string, string> = { get remember() { return `the ${w("crew")} noted it`; }, feedback: "your feedback", suggestion: "a suggestion you approved", you: "you", tidy: "a shorter version you approved" };
@@ -23,6 +24,7 @@ function Origin({ line }: { line: MemoryLine }) {
   return (
     <span className="mem-origin">
       {HOW[o.how] ?? o.how}
+      {o.source && <>, from <PrSource source={o.source} /></>}
       {o.thread && <>, in <button type="button" className="linkish" title="Open that conversation" onClick={() => say({ do: "open-conversation", id: o.thread! })}>{o.title || "a conversation"}</button></>}
     </span>
   );

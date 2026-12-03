@@ -18,9 +18,9 @@ test("the crew's limits: budget, how many at once, the checks on a quest", async
     ["POST", "/api/parallel", { parallel: 0 }, 400, ["error"]],
     ["POST", "/api/quests-at-once", { n: 2 }, 200, ["ok", "questsAtOnce"]],
     ["POST", "/api/quests-at-once", { n: 0 }, 400, ["error"]],
-    ["POST", "/api/quest-checks", { fixAttempts: 1, review: true }, 200, ["fixAttempts", "ok", "reviewChanges"]],
+    ["POST", "/api/quest-checks", { fixAttempts: 1, review: true }, 200, ["fixAttempts", "ok", "reviewChanges", "reviewOtherProvider"]],
     ["POST", "/api/quest-checks", { fixAttempts: -1 }, 400, ["error"]],
-    ["POST", "/api/quest-checks", {}, 200, ["fixAttempts", "ok", "reviewChanges"]],
+    ["POST", "/api/quest-checks", {}, 200, ["fixAttempts", "ok", "reviewChanges", "reviewOtherProvider"]],
   ]);
 });
 
