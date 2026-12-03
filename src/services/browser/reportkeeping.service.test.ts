@@ -1,7 +1,7 @@
 // The sweep of old bug reports as the clock runs it: what's held back, and what's said of what went.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { appendFileSync, existsSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { enterSandbox } from "../../../tests/helpers/sandbox.ts";
 import type { BugReport } from "../../shared/bugreport.ts";
@@ -25,8 +25,10 @@ const ids = () => listReports().map((r) => r.id).sort();
 const allOld = () => writeFileSync(join(REPORTS_DIR, ".listed.json"), JSON.stringify(Object.fromEntries(ids().map((id) => [id, { first: new Date(FIRST_POSSIBLE + 1000).toISOString() }]))));
 // (The date having really got there: the sweep before was the day before, and the server has been up since before these were last listed.)
 const later = () => {
-  const now = Date.now() + 89 * DAY;
-  writeFileSync(join(REPORTS_DIR, ".swept.json"), JSON.stringify({ at: new Date(now - DAY).toISOString() }));
+  const now = Date.now() + 89 * DAY, before = new Date(now - DAY).toISOString(), listed = join(REPORTS_DIR, ".listed.json");
+  writeFileSync(join(REPORTS_DIR, ".swept.json"), JSON.stringify({ at: before }));
+  // (…and found past its days then whatever is past them now: a report is deleted by the second sweep to find it so.)
+  writeFileSync(listed, JSON.stringify(Object.fromEntries(Object.entries(JSON.parse(readFileSync(listed, "utf8")) as Record<string, object>).map(([id, n]) => [id, { ...n, due: before }]))));
   return { now, up: performance.now() + 2 * DAY };
 };
 

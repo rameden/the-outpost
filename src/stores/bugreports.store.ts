@@ -164,7 +164,8 @@ function everyHeld(now = Date.now()): Held {
 // The clock isn't trusted further than it has to be. A first time that's in the future, or from
 // before reports were kept this way, was written while the clock was wrong, and is set again to
 // now. While the clock itself says a time from before then, nothing is set and nothing is swept.
-type Note = { first: string; read?: string };
+// due: when a sweep first found it past its days (it's deleted by a later one: sweepReports).
+type Note = { first: string; read?: string; due?: string };
 const LISTED = join(REPORTS_DIR, ".listed.json");
 export const FIRST_POSSIBLE = Date.parse("2026-12-01T00:00:00.000Z");
 const CLOCK_SLACK = 5 * 60_000;
@@ -179,7 +180,7 @@ function readNotes(): Record<string, Note> {
   for (const [id, v] of Object.entries(read as Record<string, unknown>)) {
     if (!ID_RE.test(id)) continue;
     if (typeof v === "string") out[id] = { first: v }; // (as it was first kept: the time alone)
-    else if (v && typeof v === "object" && typeof (v as Note).first === "string") out[id] = { first: (v as Note).first, ...(typeof (v as Note).read === "string" ? { read: (v as Note).read } : {}) };
+    else if (v && typeof v === "object" && typeof (v as Note).first === "string") out[id] = { first: (v as Note).first, ...(typeof (v as Note).read === "string" ? { read: (v as Note).read } : {}), ...(typeof (v as Note).due === "string" ? { due: (v as Note).due } : {}) };
   }
   return out;
 }
@@ -223,11 +224,18 @@ const seenLately = (id: string, up: number): boolean => { const at = seen.get(id
 // When the sweep last ran, by the date then, kept beside the folders. The date having moved on
 // from it by more than JUMP_MS isn't taken as that much time gone by: the clock was set forward,
 // or the outpost was off, and which can't be told. A week of it is counted, the first times are
-// moved on by the rest, and that sweep deletes nothing for age. A sweep with no such note to go
-// by (the first one), or with one from a time ahead of the date, leaves age alone too and writes
-// the note.
+// moved on by the rest, and that sweep deletes nothing for age. A sweep with no such note (the
+// first one) measures the date against the newest time the store has written instead, a
+// report's first-listed or last-opened time, and deletes nothing for age whatever that says; one
+// whose note is from a time ahead of the date leaves age alone too. Each writes the note.
+//
+// And no report is deleted by the first sweep to find it past its days. That sweep only notes
+// when (due), and a later one, most of a day on by the notes' own times and with the date not
+// having jumped between, deletes it if it's still past them. So one sweep under a wrong date
+// deletes nothing, whatever notes it had to go by, and nor do two with a restart between: the
+// date has to stay wrong for most of a day with the server running through two sweeps.
 const SWEPT = join(REPORTS_DIR, ".swept.json");
-export const JUMP_MS = 7 * DAY;
+export const JUMP_MS = 7 * DAY, DUE_MS = 20 * 60 * 60_000;
 const lastSwept = (): number => { const at = (quiet(SWEPT) as { at?: unknown } | undefined)?.at; return typeof at === "string" ? Date.parse(at) : NaN; };
 
 // ---- sweeping ----
@@ -263,19 +271,29 @@ export function sweepReports(o: { now?: number; up?: number; limits?: ReportLimi
   }
   if (!clockOk(now)) return out;
   // How far the date has moved on since the sweep before, and whether that's to be believed.
-  const before = lastSwept(), since = now - before;
+  // (With no note of a sweep before: since the newest time written here that this sweep didn't write.)
+  const noted = lastSwept();
+  const written = Object.entries(notes).flatMap(([id, n]) => (fresh.has(id) ? [] : [Date.parse(n.first), timeOk(n.read, now) ? Date.parse(n.read!) : NaN])).filter(Number.isFinite);
+  const before = Number.isFinite(noted) ? noted : written.length ? Math.max(...written) : NaN, since = now - before;
   try { writeJsonAtomic(SWEPT, { at: new Date(now).toISOString() }); } catch { /* next time */ }
-  if (!(since >= 0)) return out; // (no sweep before this one to go by, or one from ahead of the date)
+  if (!(since >= 0)) return out; // (nothing to go by, or a time from ahead of the date)
   if (since > JUMP_MS) {
     const moved: Record<string, Note> = {};
-    for (const [id, n] of Object.entries(notes)) moved[id] = { ...n, first: new Date(Math.min(now, Date.parse(n.first) + since - JUMP_MS)).toISOString() };
+    for (const [id, n] of Object.entries(notes)) { const { due: _, ...rest } = n; moved[id] = { ...rest, first: new Date(Math.min(now, Date.parse(n.first) + since - JUMP_MS)).toISOString() }; }
     try { writeJsonAtomic(LISTED, moved); } catch { /* next time */ }
     return out;
   }
+  if (!Number.isFinite(noted)) return out;
   const gone = new Set<string>();
   const lines = new Map(kept.map((k) => [k.id, k]));
+  let marked = false;
   for (const k of [...kept, ...unread]) {
-    if (fresh.has(k.id) || !(now - Date.parse(notes[k.id].first) > limits.days * DAY)) continue;
+    const note = notes[k.id];
+    if (fresh.has(k.id) || !(now - Date.parse(note.first) > limits.days * DAY)) { if (note.due) { delete note.due; marked = true; } continue; }
+    // Past its days: noted by the first sweep to find it so, and deleted by one most of a day after.
+    const due = Date.parse(note.due ?? "");
+    if (!(due >= FIRST_POSSIBLE && due <= now)) { note.due = new Date(now).toISOString(); marked = true; continue; }
+    if (now - due < DUE_MS) continue;
     if (o.keep?.(k.id)) { out.held++; continue; }
     if (seenLately(k.id, up) || now - lastOpened(k.id, notes[k.id], now) < OPEN_MS) { out.open++; continue; }
     try {
@@ -285,7 +303,10 @@ export function sweepReports(o: { now?: number; up?: number; limits?: ReportLimi
       if (line) out.old.push(shown(line)); else out.broken++;
     } catch { /* another time */ }
   }
-  if (gone.size) firstHere([...kept, ...unread].flatMap((k) => (gone.has(k.id) ? [] : k.id)), now);
+  if (gone.size || marked) {
+    for (const id of gone) delete notes[id];
+    try { writeJsonAtomic(LISTED, notes); } catch { /* next time */ }
+  }
   return out;
 }
 

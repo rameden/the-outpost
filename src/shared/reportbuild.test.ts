@@ -333,7 +333,7 @@ test("a short value is taken out of everything it was taken out of before, howev
   }
   // Percent-encoded over and over, as a redirect through several services leaves it: at any depth.
   for (const [plain, secret] of [['{"pw":"hunter2"}', "hunter2"], ["note=my hunter2", "hunter2"], ["pw=p@ss w", "p@ss w"], ['{"role":"admin"}', "admin"]] as const) {
-    let text = plain;
+    let text: string = plain;
     for (let depth = 1; depth <= 12; depth++) {
       text = encodeURIComponent(text);
       const left = now(`data=${text}&x=1`);

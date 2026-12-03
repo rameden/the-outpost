@@ -61,11 +61,16 @@ const DAY = 24 * 60 * 60 * 1000;
 const aged = (path: string, ms: number) => { const t = new Date(Date.now() - ms); utimesSync(path, t, t); };
 const folders = () => readdirSync(REPORTS_DIR).filter((n) => n !== ".listed.json" && n !== ".swept.json").sort(); // .listed.json: when each report was first here; .swept.json: when the sweep last ran
 // A sweep so many days on, the date having really got there: the sweep before it was the day
-// before, and the server has been up since two days before anything here was last listed.
-const swept = join(REPORTS_DIR, ".swept.json");
+// before, and found past its days whatever is past them now (due; on one that isn't, it's taken
+// off again); and the server has been up since two days before anything here was last listed.
+const swept = join(REPORTS_DIR, ".swept.json"), listedAt = join(REPORTS_DIR, ".listed.json");
 const on = (days = 0) => {
-  const now = Date.now() + days * DAY;
-  writeFileSync(swept, JSON.stringify({ at: new Date(now - DAY).toISOString() }));
+  const now = Date.now() + days * DAY, before = new Date(now - DAY).toISOString();
+  writeFileSync(swept, JSON.stringify({ at: before }));
+  try {
+    const notes = JSON.parse(readFileSync(listedAt, "utf8"));
+    if (notes && typeof notes === "object" && !Array.isArray(notes)) writeFileSync(listedAt, JSON.stringify(Object.fromEntries(Object.entries(notes).map(([id, n]) => [id, typeof n === "string" ? { first: n, due: before } : { ...(n as object), due: before }]))));
+  } catch { /* none yet */ }
   return { now, up: performance.now() + 2 * DAY };
 };
 
@@ -275,40 +280,67 @@ test("the clock isn't trusted further than it has to be: a first time from a wro
   assert.deepEqual(sweepReports({ ...on(), limits: day }).old.map((r) => r.id).sort(), ["br-ggggggg1", "br-ggggggg2", "br-ggggggg3"]);
 });
 
-test("the date set a year ahead deletes nothing: what this run of the server has listed or opened stays, and a date far past the last sweep's is counted as a week", () => {
+test("the date set a year ahead deletes nothing: not what this run has listed or opened, not on a date far past the last sweep's, not on a first sweep, and never by the first sweep to find a report old", () => {
   const listed = join(REPORTS_DIR, ".listed.json");
-  const first = (id: string): number => Date.parse(JSON.parse(readFileSync(listed, "utf8"))[id].first);
+  const note = (id: string): { first: string; due?: string } => JSON.parse(readFileSync(listed, "utf8"))[id];
   const day = { count: 200, bytes: 1e12, days: 1 };
   const none = { unfinished: 0, broken: 0, old: [], held: 0, open: 0 };
   const all = [1, 2, 3, 4, 5].map((n) => `br-hhhhhhh${n}`);
   const real = FIRST_POSSIBLE + 1000;
   const old = () => writeFileSync(listed, JSON.stringify(Object.fromEntries(all.map((id) => [id, { first: new Date(real).toISOString() }]))));
+  const restarted = () => performance.now() + 2 * DAY; // (nothing listed or opened in the server's last day up)
   for (const id of all) saveReport(report(id, "2026-12-01T10:00:00.000Z"), new Map());
   old();
-  // Listed and opened a moment ago, in this run of the server: by the date they're a day old and more, and they stay, whatever the date is.
+  // Listed and opened a moment ago, in this run of the server: by the date they're a day old and more and were found so yesterday, and they stay.
   assert.equal(listReports().length, 5);
   assert.equal(loadReport(all[0])?.id, all[0]);
-  const now = Date.now();
-  writeFileSync(swept, JSON.stringify({ at: new Date(now - 60_000).toISOString() }));
+  const now = on().now;
   assert.deepEqual(sweepReports({ limits: day, now }), { ...none, open: 5 });
   // The date jumps a year. Before, this deleted all five, the one opened seconds earlier included.
   const year = now + 365 * DAY;
   assert.deepEqual(sweepReports({ now: year }), none);
   assert.deepEqual(folders(), all);
-  // The year isn't taken as a year gone by: a week of it is, and every first time is moved on by the rest.
-  for (const id of all) assert.ok(Math.abs(first(id) - (real + 365 * DAY - JUMP_MS)) < 5000, `${id}: ${new Date(first(id)).toISOString()} and not ${new Date(real + 365 * DAY - JUMP_MS).toISOString()}`);
+  // The year isn't taken as a year gone by: a week of it is, every first time is moved on by the rest, and what was found old before isn't held to be.
+  for (const id of all) assert.ok(Math.abs(Date.parse(note(id).first) - (real + 365 * DAY - JUMP_MS)) < 5000 && note(id).due === undefined, `${id}: ${JSON.stringify(note(id))}`);
   // A day on by that date, they're nine days old by the count, and kept; and so they'd be were the server only just started.
-  assert.deepEqual(sweepReports({ now: year + DAY, up: performance.now() + 2 * DAY }), none);
-  // With no note of a sweep before it, a sweep has nothing to measure the date against: it deletes nothing for age, and leaves the note.
+  assert.deepEqual(sweepReports({ now: year + DAY, up: restarted() }), none);
+
+  // No note of any sweep, the date a year ahead, and the server restarted between two sweeps. Before, the first sweep wrote its note by the wrong
+  // date and the second believed it: all five went. The first has the reports' own first times to measure the date against, and counts a week.
   old();
   rmSync(swept);
-  assert.deepEqual(sweepReports({ limits: day, up: performance.now() + 2 * DAY }), none);
-  assert.ok(Math.abs(Date.parse(JSON.parse(readFileSync(swept, "utf8")).at) - Date.now()) < 5000);
-  // So does one whose note is from ahead of the date (the clock was put back).
+  const wrong = Date.now() + 365 * DAY;
+  assert.deepEqual(sweepReports({ now: wrong, up: restarted() }), none);
+  assert.deepEqual(sweepReports({ now: wrong + 120_000, up: restarted() }), none);
+  assert.deepEqual(sweepReports({ now: wrong + DAY, up: restarted() }), none);
+  assert.deepEqual(folders(), all);
+  for (const id of all) assert.ok(Math.abs(Date.parse(note(id).first) - (wrong - JUMP_MS)) < 5000, id);
+
+  // With nothing to measure the date against at all (no note, and no time written but by this sweep), or a note from ahead of the date
+  // (the clock was put back), a sweep deletes nothing for age and leaves its note.
+  writeFileSync(listed, "{}");
+  rmSync(swept);
+  assert.deepEqual(sweepReports({ limits: day, now: wrong, up: restarted() }), none);
+  assert.ok(Math.abs(Date.parse(JSON.parse(readFileSync(swept, "utf8")).at) - wrong) < 5000);
+  old();
   writeFileSync(swept, JSON.stringify({ at: new Date(Date.now() + 30 * DAY).toISOString() }));
-  assert.deepEqual(sweepReports({ limits: day, up: performance.now() + 2 * DAY }), none);
-  // Two days on, the sweep before it a day before, and the server up as long since they were listed and opened: they're as old as they are.
-  assert.deepEqual(sweepReports({ ...on(2), limits: day }).old.map((r) => r.id).sort(), all);
+  assert.deepEqual(sweepReports({ limits: day, up: restarted() }), none);
+
+  // And with every note in order, a report isn't deleted by the first sweep to find it past its days: that one notes when, and one most of a
+  // day after deletes it. So a single sweep under a wrong date deletes nothing, whatever it had to go by.
+  old();
+  const t = Date.now();
+  writeFileSync(swept, JSON.stringify({ at: new Date(t - 60 * 60_000).toISOString() }));
+  assert.deepEqual(sweepReports({ limits: day, now: t, up: restarted() }), none);
+  for (const id of all) assert.ok(Math.abs(Date.parse(note(id).due!) - t) < 5000, `${id} is noted as past its days`);
+  assert.deepEqual(sweepReports({ limits: day, now: t + 19 * 60 * 60_000, up: restarted() }), none, "not yet");
+  // A report that isn't past its days any more has the note taken off it.
+  const longer = { ...day, days: 30 };
+  assert.deepEqual(sweepReports({ limits: longer, now: t + 20 * 60 * 60_000, up: restarted() }), none);
+  assert.equal(note(all[0]).due, undefined);
+  assert.deepEqual(sweepReports({ limits: day, now: t + 21 * 60 * 60_000, up: restarted() }), none, "found past its days again: noted again");
+  assert.deepEqual(sweepReports({ limits: day, now: t + 46 * 60 * 60_000, up: restarted() }).old.map((r) => r.id).sort(), all);
+  assert.deepEqual(folders(), []);
 });
 
 test("a report.json that can't be read is counted for the size limit, kept its days and then swept, though it's in no list", { skip: process.platform === "win32" || process.getuid?.() === 0 ? "permissions don't keep this user out" : false }, () => {
