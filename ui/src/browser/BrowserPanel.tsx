@@ -26,7 +26,8 @@
 // the page is kept as steps, with a picture after each and the console and requests alongside,
 // until you stop it from the bar above the page (RecordBar.tsx). The list button beside it holds
 // the reports made so far; one opens in place of the page (ReportView.tsx), where a ticket can be
-// drafted from it.
+// drafted from it. The clock beside them (LookbackMenu.tsx) keeps the last five minutes of your
+// tabs, when you turn it on, so "Report what just happened" can make a report after the fact.
 //
 // The </> button opens the developer tools under the page (DevTools.tsx): the front tab's Console
 // and Network, for debugging what you're previewing. Closed, it shows how many errors the page
@@ -37,7 +38,7 @@ import type { BrowserBookmark, BrowserDevServer, BrowserEmulation, BrowserScreen
 import type { BugReportSummary } from "../../../src/shared/bugreport.ts";
 import { Drawer, Icon } from "../components/bits.tsx";
 import { errorText, statusOf, storeGet, storeSet } from "../services/api.service.ts";
-import { addBookmark, closeTab, devServers, emulate, frontTab, goHistory, listReports, moveBookmark, navigate, openTab, removeBookmark, renameBookmark, screenshot, startRecording } from "../services/browser.service.ts";
+import { addBookmark, closeTab, devServers, emulate, frontTab, goHistory, listReports, moveBookmark, navigate, openTab, removeBookmark, renameBookmark, reportLookback, screenshot, startRecording } from "../services/browser.service.ts";
 import { usePopover } from "../hooks/usePopover.ts";
 import { cx } from "../utils/format.ts";
 import { BookmarksBar } from "./BookmarksBar.tsx";
@@ -45,7 +46,9 @@ import { DevTools } from "./DevTools.tsx";
 import { DEVTOOLS_KEYS, errorCount } from "./devtools.ts";
 import { BrowserView } from "./BrowserView.tsx";
 import { DriverBar } from "./DriverBar.tsx";
+import { LookbackMenu } from "./LookbackMenu.tsx";
 import { RecordBar } from "./RecordBar.tsx";
+import { ReportForm, type ReportFields } from "./ReportForm.tsx";
 import { ReportView } from "./ReportView.tsx";
 import { when } from "../utils/format.ts";
 import { lastAddress, recentAddresses, rememberAddress, suggestionsFor } from "./suggestions.ts";
@@ -197,6 +200,19 @@ export const BrowserPanel = memo(function BrowserPanel({ onHide, onAttach, proje
     setProblem(""); setViewing(null);
     try { await startRecording(front.id); } catch (e) { fail(e); }
   };
+  // The last five minutes, made a report from the front tab.
+  const lookback = state?.lookback;
+  const [looking, setLooking] = useState(false);
+  const [lookBusy, setLookBusy] = useState(false);
+  const reportBack = async (form: ReportFields) => {
+    if (!front || lookBusy) return;
+    setLookBusy(true); setProblem("");
+    try {
+      const { report } = await reportLookback(front.id, { title: form.title, actual: form.actual, expected: form.expected, ...(form.wrong !== undefined ? { wrong: form.wrong.trim() || true } : {}) });
+      setLooking(false);
+      if (report) { setSaid(`Saved the bug report “${report.title}”.`); setViewing(report.id); }
+    } catch (e) { fail(e); } finally { setLookBusy(false); }
+  };
   const reportsOpen = reportsMenu.open;
   useEffect(() => {
     if (!reportsOpen) return;
@@ -285,6 +301,7 @@ export const BrowserPanel = memo(function BrowserPanel({ onHide, onAttach, proje
                 aria-label={recording ? "Recording a bug report" : "Record a bug report"}
                 title={recording ? "Recording: stop it from the bar above the page" : front?.crew ? `This is ${front.crew.name}'s tab: record on one of your own` : "Record what you do on this page as a bug report"}
                 onClick={() => void record()}><Icon name="record" /></button>
+              <LookbackMenu lookback={lookback} canReport={!!front && !front.crew} onReport={() => { setViewing(null); setLooking(true); }} onError={fail} />
               <span className="browser-shot" ref={reportsMenu.box}>
                 <button type="button" className="hist-icon" aria-label="Bug reports" aria-haspopup="menu" aria-expanded={reportsMenu.open} title="The bug reports you've recorded"
                   onClick={() => reportsMenu.setOpen((o) => !o)}><Icon name="list" /></button>
@@ -338,6 +355,9 @@ export const BrowserPanel = memo(function BrowserPanel({ onHide, onAttach, proje
             {state && <DriverBar state={state} front={front?.id} onState={setState} onShow={(id) => void choose(id)} onError={fail} />}
             {recording && <RecordBar recording={recording} front={front?.id} onShow={(id) => void choose(id)} onError={fail}
               onSaved={(r) => { setSaid(`Saved the bug report “${r.title}”.`); setViewing(r.id); }} />}
+            {looking && lookback && !recording && (
+              <ReportForm label="Report what just happened" busy={lookBusy} wrong back="Cancel" onBack={() => setLooking(false)} onSave={(f) => void reportBack(f)} />
+            )}
             {viewing
               ? <ReportView key={viewing} id={viewing} onClose={() => setViewing(null)} onDeleted={() => { setViewing(null); setSaid("Deleted the bug report."); }} onError={fail} />
               : front

@@ -30,9 +30,11 @@ const sameTarget = (a?: StepLocator, b?: StepLocator) => a?.css === b?.css;
 // Add a step to the list. Typing in one field is one step however many keys it took (it holds what
 // the field ended with), and so is scrolling one thing, or choosing again in one select. Answers
 // the step as kept, or nothing once the list is full.
+export const continues = (last: ReportStep | NewStep | undefined, s: NewStep): boolean =>
+  !!last && last.kind === s.kind && last.url === s.url && (s.kind === "type" || s.kind === "scroll" || s.kind === "select") && sameTarget((last as { target?: StepLocator }).target, s.target);
 export function addStep(steps: ReportStep[], s: NewStep, max = MAX_STEPS): ReportStep | null {
   const last = steps.at(-1);
-  if (last && last.kind === s.kind && last.url === s.url && (s.kind === "type" || s.kind === "scroll" || s.kind === "select") && sameTarget((last as { target?: StepLocator }).target, s.target)) {
+  if (last && continues(last, s)) {
     const kept = { ...s, n: last.n, ...(last.shot ? { shot: last.shot } : {}) } as ReportStep;
     steps[steps.length - 1] = kept;
     return kept;
@@ -87,6 +89,27 @@ export function maskBody(body: string): string {
   return body;
 }
 
+// Masking as a report does it, in one place: what was typed into masked fields taken out, then
+// whatever redaction knows as a credential, then cut short. A recording does this when it saves;
+// the last five minutes' buffer (lookback.service.ts) as each thing arrives, so it never holds a
+// secret, and then again when it saves, which changes nothing that was already masked.
+export function masker(secrets: Iterable<string>) {
+  const scrub = scrubber(secrets);
+  const text = (s: string, max = MAX_TEXT) => redact(scrub(s)).slice(0, max);
+  const url = (u: string) => text(maskUrl(u), 2000);
+  const locator = (l: StepLocator): StepLocator => Object.fromEntries(Object.entries(l).map(([k, v]) => [k, text(String(v), 600)])) as StepLocator;
+  const body = (b: string | undefined) => (b ? clip(text(maskBody(b), MAX_BODY * 2), MAX_BODY) : undefined);
+  function step<S extends ReportStep | NewStep>(s: S): S {
+    const base = { ...s, url: url(s.url), ...("target" in s && s.target ? { target: locator(s.target) } : {}) } as S & ReportStep;
+    if (base.kind === "navigate") return { ...base, to: url(base.to) };
+    if (base.kind === "type") return base.masked ? { ...base, text: "" } : { ...base, text: text(base.text) };
+    if (base.kind === "select") return { ...base, value: text(base.value, 500), ...(base.option ? { option: text(base.option, 120) } : {}) };
+    if (base.kind === "note") return { ...base, text: text(base.text, 2000) };
+    return base;
+  }
+  return { text, url, locator, body, step };
+}
+
 // ---- the report ----
 
 export type RecordedRequest = BrowserRequest & { requestBody?: string; responseBody?: string };
@@ -104,22 +127,11 @@ const hostAndPath = (url: string) => { try { const u = new URL(url); return `${u
 
 // The report that's saved: everything masked and redacted, times counted from the start.
 export function buildReport(r: Recorded, form: { id: string; title?: string; expected?: string; actual?: string }): BugReport {
-  const scrub = scrubber(r.secrets);
-  const tidy = (s: string, max = MAX_TEXT) => redact(scrub(s)).slice(0, max);
-  const url = (u: string) => tidy(maskUrl(u), 2000);
-  const loc = (l: StepLocator): StepLocator => Object.fromEntries(Object.entries(l).map(([k, v]) => [k, tidy(String(v), 600)])) as StepLocator;
-  const steps = r.steps.map((s): ReportStep => {
-    const base = { ...s, url: url(s.url), ...("target" in s && s.target ? { target: loc(s.target) } : {}) } as ReportStep;
-    if (base.kind === "navigate") return { ...base, to: url(base.to) };
-    if (base.kind === "type") return base.masked ? { ...base, text: "" } : { ...base, text: tidy(base.text) };
-    if (base.kind === "select") return { ...base, value: tidy(base.value, 500), ...(base.option ? { option: tidy(base.option, 120) } : {}) };
-    if (base.kind === "note") return { ...base, text: tidy(base.text, 2000) };
-    return base;
-  });
+  const { text: tidy, url, body, step } = masker(r.secrets);
+  const steps = r.steps.map(step);
   const rel = (at: number) => Math.max(0, Math.round(at - r.started));
   const lines: ReportConsoleLine[] = r.console.filter((l) => l.kind !== "input" && l.kind !== "result" && l.at >= r.started).slice(-MAX_CONSOLE)
     .map((l) => ({ at: rel(l.at), level: l.level, text: tidy(l.text), ...(l.source ? { source: url(l.source) } : {}), ...(l.stack ? { stack: tidy(l.stack, 4000) } : {}), ...(l.kind === "exception" ? { exception: true as const } : {}) }));
-  const body = (b: string | undefined) => (b ? clip(tidy(maskBody(b), MAX_BODY * 2), MAX_BODY) : undefined);
   const network: ReportRequest[] = r.requests.filter((q) => q.at >= r.started).slice(-MAX_NETWORK).map((q) => {
     const reqBody = body(q.requestBody), resBody = body(q.responseBody);
     return { at: rel(q.at), method: q.method, url: url(q.url), type: q.type,

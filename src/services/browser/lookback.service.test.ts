@@ -1,0 +1,256 @@
+// The last five minutes: what one tab's buffer keeps, trimmed by age and by the pictures' budget,
+// masked as it arrives, and turned into a report with times counted from its start; then, live,
+// how it gives way to a recording and drops everything when paused, and (against a real headless
+// Chrome, skipped where there's none) a report made from it end to end.
+import { after, test } from "node:test";
+import assert from "node:assert/strict";
+import http from "node:http";
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { enterSandbox } from "../../../tests/helpers/sandbox.ts";
+
+enterSandbox("lookback");
+const { findChrome } = await import("./chrome.service.ts");
+const NO_CHROME = "path" in findChrome() ? false : "no Chrome on this machine";
+const b = await import("./browser.service.ts");
+const rec = await import("./recorder.service.ts");
+const lb = await import("./lookback.service.ts");
+const { buildReport } = await import("./bugreport.service.ts");
+const { BUG_REPORT_VERSION } = await import("../../shared/bugreport.ts");
+const { loadReport, REPORTS_DIR } = await import("../../stores/bugreports.store.ts");
+const { browserLookbackOn } = await import("../outposts/settings.service.ts");
+import type { Heard } from "./recorder.service.ts";
+import type { BrowserRequest } from "../../shared/browser.ts";
+
+const T0 = 1_800_000_000_000;
+const MIN = 60_000;
+const calls: string[] = [];
+const fakeSend = async (method: string) => {
+  calls.push(method);
+  if (method === "Page.addScriptToEvaluateOnNewDocument") return { identifier: "1" };
+  if (method === "Page.createIsolatedWorld") return { executionContextId: 1 };
+  if (method === "Page.captureScreenshot") return { data: Buffer.alloc(1000, 7).toString("base64") };
+  return {};
+};
+const loc = (css: string, extra: Record<string, string> = {}) => ({ tag: "input", css, ...extra });
+const click = (when: number, url = "http://localhost:5173/app"): Heard => ({ step: { kind: "click", target: loc("#save"), x: 1, y: 2, at: 0, url }, when });
+const req = (id: string, at: number, over: Partial<BrowserRequest> = {}): BrowserRequest => ({ tab: "t", id, url: "http://localhost:5173/api", method: "GET", type: "Fetch", at, done: true, status: 200, ...over });
+
+test("a tab's buffer drops what's older than five minutes, steps, console and requests alike, and says when to look again", () => {
+  const t = new lb.TabLookback("t", T0, fakeSend, { url: "http://localhost:5173/app", title: "App" });
+  t.hear(click(T0));
+  t.hear(click(T0 + 2 * MIN));
+  t.line({ tab: "t", level: "log", text: "early", at: T0 });
+  t.line({ tab: "t", level: "error", text: "later", at: T0 + 3 * MIN });
+  t.request([req("1", T0), req("2", T0 + 4 * MIN)]);
+  assert.equal(t.trim(T0 + 4 * MIN), T0 + 5 * MIN, "nothing is old yet: the oldest turns five minutes old at T0+5");
+  assert.equal(t.trim(T0 + 6 * MIN), T0 + 7 * MIN);
+  assert.deepEqual([t.steps.length, t.console.map((l) => l.text), [...t.requests.keys()]], [1, ["later"], ["2"]]);
+  assert.equal(t.trim(T0 + 20 * MIN), undefined, "all gone, nothing to look at again");
+  assert.deepEqual([t.steps.length, t.console.length, t.requests.size], [0, 0, 0]);
+});
+
+test("pictures share one budget across tabs: past it the oldest go first, and their steps stay", () => {
+  const a = new lb.TabLookback("a", T0, fakeSend, { url: "", title: "" });
+  const c = new lb.TabLookback("c", T0, fakeSend, { url: "", title: "" });
+  const k1 = a.hear(click(T0)), k2 = c.hear(click(T0 + 1000)), k3 = a.hear(click(T0 + 2000));
+  k1.shot = Buffer.alloc(400); k2.shot = Buffer.alloc(400); k3.shot = Buffer.alloc(400);
+  assert.equal(lb.trimShots([a, c], 1000), 800);
+  assert.deepEqual([!!k1.shot, !!k2.shot, !!k3.shot], [false, true, true]);
+  assert.equal(a.steps.length, 2);
+  assert.equal(lb.trimShots([a, c], 100), 0);
+  assert.ok(lb.SHOT_BUDGET <= 16 * 1024 * 1024, "the budget stays modest");
+});
+
+test("typing and scrolling in one place stay one step, and a buffer never holds more steps than a report can", () => {
+  const t = new lb.TabLookback("t", T0, fakeSend, { url: "", title: "" });
+  const type = (text: string, when: number): Heard => ({ step: { kind: "type", target: loc("#name"), text, at: 0, url: "http://x/" }, when });
+  t.hear(type("A", T0)); t.hear(type("Ada", T0 + 10));
+  assert.deepEqual(t.steps.map((k) => (k.step as { text: string }).text), ["Ada"]);
+  for (let i = 0; i < 450; i++) t.hear(click(T0 + 20 + i));
+  assert.equal(t.steps.length, 400);
+  assert.equal(t.cut, true);
+});
+
+test("masking happens as things arrive: a typed password, a token in an address, a credential in a body or a log line are never held", () => {
+  const t = new lb.TabLookback("t", T0, fakeSend, { url: "", title: "" });
+  t.hear({ step: { kind: "type", target: loc("#pass", { label: "Password" }), text: "", masked: true, at: 0, url: "http://x/login" }, when: T0, secret: { css: "#pass", text: "hunter2-very-secret" } });
+  t.hear({ step: { kind: "navigate", to: "http://x/cb?token=abc123&page=2", how: "address", at: 0, url: "http://x/cb?token=abc123&page=2" }, when: T0 + 1 });
+  t.line({ tab: "t", level: "log", text: "logging in with hunter2-very-secret", at: T0 + 2, source: "http://x/app.js?api_key=zzz" });
+  const ask = t.request([req("p", T0 + 3, { method: "POST", url: "http://x/login?password=hunter2-very-secret", status: 401 })]);
+  assert.deepEqual(ask.map((r) => r.id), ["p"], "a failed POST's body is asked for");
+  assert.deepEqual(t.request([req("p", T0 + 3, { method: "POST", url: "http://x/login", status: 401 })]), [], "once");
+  t.body("p", JSON.stringify({ user: "ada", password: "hunter2-very-secret", note: "pw is hunter2-very-secret" }));
+  const held = JSON.stringify({ steps: t.steps.map((k) => k.step), console: t.console, requests: [...t.requests.values()] });
+  assert.ok(!held.includes("hunter2-very-secret"), "the password isn't anywhere it holds");
+  assert.ok(!held.includes("abc123") && !held.includes("zzz"), "nor the token or key in an address");
+  assert.match(t.console[0].text, /logging in with \[masked\]/);
+  assert.equal(t.requests.get("p")!.requestBody, '{"user":"ada","password":"[masked]","note":"pw is [masked]"}');
+  assert.equal(t.heldSecrets(), 1, "what the field holds is kept apart, for a while");
+  t.trim(T0 + lb.SECRET_MS + 10);
+  assert.equal(t.heldSecrets(), 0, "and then forgotten");
+});
+
+test("the buffer made a report: steps numbered from 1, times counted from its start, pictures named by step, and a valid version-1 report", () => {
+  const since = T0 - 2 * MIN; // began well inside the window
+  const t = new lb.TabLookback("t", since, fakeSend, { url: "http://x/app", title: "App" });
+  const k1 = t.hear(click(T0 - MIN, "http://x/app"));
+  k1.shot = Buffer.alloc(10, 1);
+  t.hear(click(T0 - 30_000, "http://x/app"));
+  t.line({ tab: "t", level: "error", text: "boom", at: T0 - 20_000 });
+  t.request([req("r", T0 - 25_000, { status: 500 })]);
+  const g = t.gathered(T0, { text: "here" });
+  assert.equal(g.started, since);
+  assert.deepEqual(g.steps.map((s) => [s.n, s.kind, s.at, s.shot]), [[1, "click", MIN, "1.jpg"], [2, "click", 90_000, undefined], [3, "note", 2 * MIN, undefined]]);
+  assert.deepEqual([...g.shots.keys()], ["1.jpg"]);
+  const report = buildReport({ ...g, ended: T0, end: { url: "http://x/app", title: "App" }, viewport: { width: 800, height: 600, scale: 1 }, scheme: "auto", userAgent: "UA" }, { id: "br-test0001" });
+  assert.equal(report.version, BUG_REPORT_VERSION);
+  assert.equal(report.duration, 2 * MIN);
+  assert.deepEqual([report.start, report.console.map((l) => l.at), report.network.map((r) => r.at)], [{ url: "http://x/app", title: "App" }, [100_000], [95_000]]);
+  assert.equal((report.steps[2] as { wrong?: true }).wrong, true);
+
+  // An older buffer: the report covers the last five minutes, no more.
+  const old = new lb.TabLookback("t", T0 - 30 * MIN, fakeSend, { url: "http://x/first", title: "First" });
+  old.hear(click(T0 - 10 * MIN, "http://x/old"));
+  old.hear(click(T0 - MIN, "http://x/now"));
+  const g2 = old.gathered(T0);
+  assert.deepEqual([g2.started, g2.steps.map((s) => s.at), g2.start.url], [T0 - 5 * MIN, [4 * MIN], "http://x/now"]);
+
+  // Kept from a blank tab: it starts where the first step was.
+  const blank = new lb.TabLookback("t", T0 - MIN, fakeSend, { url: "", title: "about:blank" });
+  blank.hear({ step: { kind: "navigate", to: "http://x/app", how: "address", at: 0, url: "http://x/app" }, when: T0 - 50_000 });
+  assert.deepEqual(blank.gathered(T0).start, { url: "http://x/app", title: "" });
+});
+
+test("live: a recording holds the buffer off and it starts again empty; pausing or turning it off drops it at once", async () => {
+  assert.equal(browserLookbackOn(), false, "off by default");
+  assert.equal(b.browserState().lookback, undefined);
+  await lb.setLookbackMode({ on: true });
+  assert.equal(browserLookbackOn(), true, "kept in the settings");
+  assert.ok(b.browserState().lookback);
+  await lb.keepTab("t9", fakeSend);
+  assert.deepEqual(rec.listening("t9"), ["lookback"]);
+  rec.lookbackHooks.heard!("t9", click(Date.now()));
+  rec.lookbackHooks.heard!("t9", click(Date.now()));
+  assert.equal(lb.lookbackSize().steps, 2);
+
+  rec.lookbackHooks.recording!(true);
+  assert.equal(lb.lookbackSize().steps, 0, "a recording starts clean: the buffer drops what it had");
+  assert.equal(b.browserState().lookback?.held, true);
+  rec.lookbackHooks.heard!("t9", click(Date.now()));
+  assert.equal(lb.lookbackSize().steps, 0, "and keeps nothing while it runs");
+  rec.lookbackHooks.recording!(false);
+  assert.equal(b.browserState().lookback?.held, undefined);
+  rec.lookbackHooks.heard!("t9", click(Date.now()));
+  assert.equal(lb.lookbackSize().steps, 1, "after it, the buffer goes on, from empty");
+
+  calls.length = 0;
+  await lb.setLookbackMode({ paused: true });
+  assert.deepEqual([lb.lookbackSize().tabs, lb.lookbackSize().steps, b.browserState().lookback?.paused], [0, 0, true]);
+  assert.ok(calls.includes("Runtime.removeBinding"), "the page script comes out");
+  assert.deepEqual(rec.listening("t9"), []);
+  await assert.rejects(lb.reportLookback("t9"), (e: any) => e.status === 409);
+  await lb.setLookbackMode({ paused: false });
+  await lb.keepTab("t9", fakeSend);
+  rec.lookbackHooks.heard!("t9", click(Date.now()));
+  await lb.setLookbackMode({ on: false });
+  assert.deepEqual([lb.lookbackSize().tabs, browserLookbackOn(), b.browserState().lookback], [0, false, undefined]);
+  rec.lookbackHooks.heard!("t9", click(Date.now()));
+  assert.equal(lb.lookbackSize().steps, 0);
+});
+
+test("a stale page script (from an earlier setting-up) isn't heard", () => {
+  const payload = JSON.stringify({ kind: "click", target: { tag: "button", css: "#a" }, x: 1, y: 1, url: "http://x/", t: T0, g: "old" });
+  assert.equal(rec.heardFrom(payload, "new", "http://x/", T0), null);
+  assert.equal(rec.heardFrom(payload, "old", "http://x/", T0)?.step.kind, "click");
+});
+
+// ---- against a real Chrome ----
+
+const posted: string[] = [];
+const site = http.createServer((req, res) => {
+  if (req.url === "/api/save") {
+    let body = "";
+    req.on("data", (c) => { body += c; });
+    req.on("end", () => { posted.push(body); res.writeHead(500, { "content-type": "application/json" }); res.end('{"error":"no table"}'); });
+    return;
+  }
+  if (req.url === "/favicon.ico") { res.writeHead(204); return res.end(); }
+  res.writeHead(200, { "content-type": "text/html" });
+  res.end(`<!doctype html><title>App</title><body style="margin:0">
+<input id="name" aria-label="Name" style="position:absolute;left:0;top:40px;width:300px;height:40px">
+<input id="pass" type="password" aria-label="Passcode" style="position:absolute;left:0;top:130px;width:300px;height:40px">
+<button id="save" style="position:absolute;left:0;top:200px;width:200px;height:60px">Save</button>
+<script>document.getElementById("save").onclick = async () => {
+  const r = await fetch("/api/save", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name: document.getElementById("name").value, passcode: document.getElementById("pass").value }) });
+  if (!r.ok) console.error("Save failed with " + r.status);
+};</script>`);
+});
+await new Promise<void>((ok) => site.listen(0, "127.0.0.1", ok));
+const origin = `http://127.0.0.1:${(site.address() as { port: number }).port}`;
+after(() => { lb.dropLookback(); rec.dropRecording(); b.endBrowser(); site.close(); site.closeAllConnections(); });
+
+async function until<T>(what: string, check: () => T | undefined | false, ms = 30_000): Promise<T> {
+  const end = Date.now() + ms;
+  for (;;) {
+    const v = check();
+    if (v) return v;
+    if (Date.now() > end) throw new Error(`waited for ${what}`);
+    await new Promise((r) => setTimeout(r, 50));
+  }
+}
+const press = async (tab: string, x: number, y: number) => {
+  await b.inputTab(tab, { kind: "mouse", type: "down", x, y, button: "left", modifiers: 0 });
+  await b.inputTab(tab, { kind: "mouse", type: "up", x, y, button: "left", modifiers: 0 });
+};
+const loaded = (tab: string) => until("the page", () => { const t = b.browserState().tabs.find((x) => x.id === tab); return t && !t.loading && t.title === "App"; });
+const kept = (tab: string, n: number) => until(`${n} steps kept`, () => (lb.keptTab(tab)?.steps.length ?? 0) >= n);
+
+test("in Chrome: a new tab is kept from its first page, and Report what just happened saves it as a report, password left out, then starts again", { skip: NO_CHROME, timeout: 90_000 }, async () => {
+  await lb.setLookbackMode({ on: true });
+  const tab = (await b.openTab(`${origin}/app`)).id;
+  await loaded(tab);
+  assert.deepEqual(rec.listening(tab), ["lookback"], "kept from the moment it opened");
+  await press(tab, 100, 60);
+  await b.inputTab(tab, { kind: "text", text: "Ada" });
+  await press(tab, 100, 150);
+  await b.inputTab(tab, { kind: "text", text: "s3cret-pass" });
+  await press(tab, 100, 230);
+  await kept(tab, 5);
+  await until("the save to fail", () => lb.keptTab(tab)!.console.some((l) => /Save failed/.test(l.text)));
+  await until("its body", () => lb.keptTab(tab)!.requests.size && [...lb.keptTab(tab)!.requests.values()].some((r) => r.requestBody));
+  assert.ok(!JSON.stringify([...lb.keptTab(tab)!.requests.values()]).includes("s3cret-pass"), "masked as it arrived");
+
+  const made = await lb.reportLookback(tab, { actual: "Save fails", wrong: "after Save" });
+  const r = loadReport(made!.id)!;
+  assert.deepEqual(r.steps.map((s) => s.kind), ["navigate", "click", "type", "click", "type", "click", "note"]);
+  assert.ok(r.steps.every((s, i) => s.n === i + 1 && s.at >= 0 && s.at <= r.duration), "numbered from 1, timed from the start");
+  assert.ok(r.steps.slice(0, -1).some((s) => s.shot), "with pictures");
+  for (const s of r.steps) if (s.shot) assert.ok(existsSync(join(REPORTS_DIR, r.id, "shots", s.shot)));
+  assert.ok(posted.at(-1)!.includes("s3cret-pass"), "the page did post it");
+  assert.ok(!readFileSync(join(REPORTS_DIR, r.id, "report.json"), "utf8").includes("s3cret-pass"), "the report doesn't hold it");
+  const post = r.network.find((q) => q.method === "POST")!;
+  assert.deepEqual([post.status, post.requestBody], [500, '{"name":"Ada","passcode":"[masked]"}']);
+  assert.equal(lb.keptTab(tab)!.steps.length, 0, "and it starts again, empty");
+
+  // Record while it's on: the recording starts clean and hears the tab once; the buffer waits.
+  await press(tab, 100, 60);
+  await kept(tab, 1);
+  await rec.startRecording(tab);
+  assert.deepEqual([lb.lookbackSize().steps, b.browserState().lookback?.held], [0, true]);
+  assert.deepEqual(rec.listening(tab).sort(), ["lookback", "record"], "one page script, shared");
+  await press(tab, 100, 230);
+  await until("the recording's step", () => (rec.recordingNow()?.steps ?? 0) >= 2);
+  assert.equal(lb.lookbackSize().steps, 0);
+  const recorded = await rec.stopRecording(tab, { title: "Recorded" });
+  assert.deepEqual(loadReport(recorded!.id)!.steps.map((s) => s.kind), ["navigate", "click"], "each thing once");
+  assert.deepEqual(rec.listening(tab), ["lookback"]);
+  await press(tab, 100, 60);
+  await kept(tab, 1);
+
+  // Paused: dropped at once, and the page goes unheard.
+  await lb.setLookbackMode({ paused: true });
+  assert.deepEqual([lb.lookbackSize().tabs, rec.listening(tab)], [0, []]);
+  await lb.setLookbackMode({ on: false });
+  await b.closeTab(tab);
+});
