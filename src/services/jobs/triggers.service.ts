@@ -4,8 +4,9 @@
 //    GitHub CLI, as you). Only people who can triage the repository can add a label, which is
 //    what keeps a stranger's issue on a public repository from starting work on its own.
 //  - "jira": new tickets matching a JQL filter (the camp's own filter unless you give one).
-//  - "linear": new Linear issues matching a saved filter (team, state, assignee, label; the camp's
-//    own unless you give one), so a label or a state can mark an issue for the crew.
+//  - "linear": Linear issues made since the trigger was, matching a filter (team, state, assignee,
+//    label: the parts you fill in replace those of the camp's own filter), so a label or a state
+//    can mark a new issue for the crew.
 //  - "github-pr": your own open pull requests in a linked repository (pulls.service.ts). New feedback on
 //    one (a review, a comment, a check that failed) carries on the conversation that did the work,
 //    or starts one. With `describe` on, new commits pushed to one have the Scribe draft an updated
@@ -23,7 +24,8 @@
 import { emit } from "../run/events.service.js";
 import { pulledTickets, readIssue } from "../integrations/jira.service.js";
 import { pulledIssues, readLinearIssue } from "../integrations/linear.service.js";
-import { LINEAR_FILTER_DEFAULT, type LinearFilter } from "../outposts/settings.service.js";
+import { linearFilter, type LinearFilter } from "../outposts/settings.service.js";
+import { overFilter } from "../../shared/linearfilter.js";
 import { findLink } from "../projects/links.service.js";
 import { conversationOf, feedbackText, freshPulls, type Pull } from "../projects/pulls.service.js";
 import { readJsonFile, writeJsonAtomic } from "../../utils/atomic.js";
@@ -119,7 +121,7 @@ export type Sources = {
   githubPulls: (link: string, describe: boolean) => Promise<TriggerItem[]>;
   jiraTickets: (jql?: string) => Promise<TriggerItem[]>;
   jiraText: (key: string) => Promise<string>;
-  linearIssues: (filter?: LinearFilter) => Promise<TriggerItem[]>;
+  linearIssues: (filter?: LinearFilter, createdAfter?: string) => Promise<TriggerItem[]>;
   linearText: (key: string) => Promise<string>;
 };
 export const defaultSources: Sources = {
@@ -140,9 +142,11 @@ export const defaultSources: Sources = {
     return (await pulledTickets(jql)).tickets.map((t) => ({ id: t.key, title: t.summary, url: t.url, body: "", jira: t.key }));
   },
   async jiraText(key) { return (await readIssue(key)).text; },
-  // A filter that names only some of its fields leaves the rest as the defaults (mine, not done), not as the camp's own filter.
-  async linearIssues(filter) {
-    return (await pulledIssues(filter ? { ...LINEAR_FILTER_DEFAULT, ...filter } : undefined)).tickets.map((t) => ({ id: t.key, title: t.summary, url: t.url, body: "", linear: t.key }));
+  // A filter that names only some of its parts leaves the rest as the camp's own filter has them.
+  // Only issues made since the trigger was: an older one that a comment brings back to the top of
+  // the list isn't new, even if it was past the few that were noted when the trigger was made.
+  async linearIssues(filter, createdAfter) {
+    return (await pulledIssues(overFilter(linearFilter(), filter), { createdAfter })).tickets.map((t) => ({ id: t.key, title: t.summary, url: t.url, body: "", linear: t.key }));
   },
   async linearText(key) { return (await readLinearIssue(key)).text; },
 };
@@ -184,6 +188,8 @@ export async function briefFor(t: Trigger, item: TriggerItem, sources: Sources =
     `<item>\n# ${item.title}\n\n${body.trim() || "(no description)"}\n</item>`;
 }
 
+const validTime = (iso: string | undefined) => (iso && Number.isFinite(Date.parse(iso)) ? new Date(iso).toISOString() : undefined);
+
 // One poll: the items that are new since last time (at most a few), with the trigger's record
 // updated. The first poll of a trigger only notes what's there.
 export async function pollTrigger(t: Trigger, sources: Sources = defaultSources): Promise<TriggerItem[]> {
@@ -199,7 +205,7 @@ export async function pollTrigger(t: Trigger, sources: Sources = defaultSources)
     } else if (t.kind === "github-pr") {
       if (!findLink(t.link ?? "")) throw new Error(`links/${t.link} isn't linked any more.`);
       items = await sources.githubPulls(t.link ?? "", t.describe === true);
-    } else if (t.kind === "linear") items = await sources.linearIssues(t.linear);
+    } else if (t.kind === "linear") items = await sources.linearIssues(t.linear, validTime(t.created));
     else items = await sources.jiraTickets(t.jql);
   } catch (e: any) {
     const msg = String(e?.stderr || e?.message || e).trim().split("\n").slice(-2).join(" ");

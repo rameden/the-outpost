@@ -30,11 +30,24 @@ export function parseFigmaLink(raw: string): FigmaLink | null {
   return { url: u.href, fileKey, nodeId: nodeId(u.searchParams.get("node-id")) };
 }
 
+// A link as it was found in a sentence, without what follows it there: a full stop, or the ")"
+// that closes a bracket (or a Markdown link) round it. A file's name can hold brackets of its own
+// ("Kit-(Community)"), so only a ")" with no "(" to match it is left off.
+export function trimLink(raw: string): string {
+  let s = raw;
+  for (;;) {
+    const was = s;
+    s = s.replace(/[.,;:!?]+$/, "");
+    if (s.endsWith(")") && (s.match(/\(/g)?.length ?? 0) < (s.match(/\)/g)?.length ?? 0)) s = s.slice(0, -1);
+    if (s === was) return s;
+  }
+}
+
 // Every Figma link in a piece of text, once each, in order.
 export function figmaLinksIn(text: string, max = 10): FigmaLink[] {
   const out: FigmaLink[] = [], seen = new Set<string>();
-  for (const m of String(text ?? "").matchAll(/https:\/\/(?:www\.)?figma\.com\/[^\s)\]>"'`]+/gi)) {
-    const l = parseFigmaLink(m[0].replace(/[.,;:!?]+$/, ""));
+  for (const m of String(text ?? "").matchAll(/https:\/\/(?:www\.)?figma\.com\/[^\s\]>"'`]+/gi)) {
+    const l = parseFigmaLink(trimLink(m[0]));
     if (!l) continue;
     const id = `${l.fileKey}|${l.nodeId ?? ""}`;
     if (seen.has(id)) continue;

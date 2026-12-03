@@ -30,11 +30,17 @@ function note(conversation: string, event: WriteEvent) {
 type Write = (event: WriteEvent, key: string | undefined, detail?: { branch?: string; url?: string }) => Promise<string | null>;
 // The ticket a conversation is working on: a Jira key on its own, or which tracker it's in.
 const refOf = (ticket: string | TicketRef | undefined): TicketRef | undefined => (typeof ticket === "string" ? { jira: ticket } : ticket);
+// The moments being said right now. Two looks can find the same moment while the first is still
+// waiting on the tracker (two merged pull requests of one conversation, seen in one look): the
+// second finds it here and says nothing.
+const saying = new Set<string>();
 async function say(conversation: string, event: WriteEvent, ticket: TicketRef | undefined, detail: { branch?: string; url?: string }, run: string | undefined, write?: Write): Promise<string | null> {
-  const t = trackerOf(ticket);
-  if (!t || !t.writesAt(event) || said()[`${conversation}|${event}`]) return null;
-  const line = await (write ?? t.write)(event, t.key, detail);
-  if (!line) return null;
+  const t = trackerOf(ticket), id = `${conversation}|${event}`;
+  if (!t || !t.writesAt(event) || saying.has(id) || said()[id]) return null;
+  saying.add(id);
+  let line: string | null;
+  try { line = await (write ?? t.write)(event, t.key, detail); } finally { saying.delete(id); }
+  if (!line) return null; // (nothing was tried: write-back is off, or the tracker isn't linked)
   // Said, or tried and refused: either way it isn't tried again on every run that follows.
   note(conversation, event);
   emit({ type: "notice", who: t.who, emoji: "🔖", depth: 0, text: line, ...(run ? { expeditionId: run } : {}) });
