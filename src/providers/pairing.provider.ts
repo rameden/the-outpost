@@ -12,31 +12,45 @@
 //   - a call it says completed needs an answer the camp had given by then, to a request the CLI
 //     was still waiting on. A call it says failed needs one that was an error, or one the camp
 //     was still working on (it gave up waiting);
-//   - with no input in the report: a call announced as still to run takes only an answer given
-//     after that; one first heard of when it was already over, only one for a tool its title or
-//     name names.
+//   - with no input in the report, it has to name the tool (in its title or `name`), or to have
+//     been announced as still to run before the answer was given.
 // A call it says failed that no answer is left for is nothing by itself: a tool the model made
 // up, a call that never reached the camp, a tool of its own that the CLI refused. But when it
 // could have been the camp's errored call, and the answer it would take is held by a report that
 // says it completed, one of the two ran without the camp. That passes only where the completed
-// one is tied to the answer by everything the failed one is and by more (its input as well as
-// its name, say); otherwise the run is ended.
+// one is tied to that answer by everything the failed one is and by more (its input as well as
+// its name, say); otherwise the run is ended. That kind of ending waits until nothing is still
+// under way, or the run's end: a report or an answer yet to come may be what explains it.
 //
-// All of this rests on what the CLI reports. A tool of its own that it never reports can't be
-// seen from here, nor one it reports just as the camp's own call would be (the same input, or
-// the same name with none) while an answer of the camp's is unspoken for. The flags it is started
-// with, and the check (selfTest), are what keep those out of reach.
+// What this can tell depends on what the CLI's reports carry. So the check (selfTest) notes how
+// it reported the camp's own test call, and where that was with the tool's name and its input,
+// the runner is held to it from then on (`exact`):
+//   - only a report with both is given an answer; one that could have been the camp's by less (a
+//     name alone, an input alone, its timing) is not how this CLI reports, and ends the run;
+//   - when a run ends, an answer of the camp's that no report spoke for, and a call announced
+//     and never said to have ended, end it too.
+// Without that, it is inference. Either way, a tool of its own that the CLI never reports can't
+// be seen, nor one filed as bookkeeping that carries nothing, nor one reported just as the camp's
+// own call would be while an answer of the camp's is unspoken for. The flags it is started with,
+// and the check, are what keep those out of reach. The table in pairing.provider.test.ts says
+// which sequences end how, the ones that pass unseen among them.
 //
 // Nothing here knows of the runner or the session: events in, a verdict out, so every order of a
-// set of reports can be tried in a test (pairing.provider.test.ts).
+// set of reports can be tried in a test.
 import { canonical } from "../services/run/oplog.service.js";
 
 export type CampAnswer = { name: string; same: string; asked: number; done: number; failed: boolean; left: boolean };
+type Edge = { a: CampAnswer; bits: number };
 type Report = {
   id: string; first: number; announced: boolean; settled: number; status?: "completed" | "failed"; refused: boolean;
   kind?: string; title?: string; name?: string; input?: string; carries: boolean;
+  could?: Edge[]; // the answers that could stand for it, kept from one verdict to the next (once it is over they don't change)
 };
-export type Verdict = { own?: string; strays: string[] };
+// own: what ended it, in a few words. how: a tool of its own "ran"; a report "unlike" the way
+// this CLI was found to report; an answer left "unreported", or a call "unfinished", when the
+// run ended; or more calls than can be told apart ("uncounted"). strays: failed reports with no
+// answer of the camp's. unfinished: calls announced and not (yet) said to have ended.
+export type Verdict = { own?: string; how?: "ran" | "unlike" | "unreported" | "unfinished" | "uncounted"; strays: string[]; unfinished: string[] };
 export type Pairing = {
   // The camp was asked for a call, and (later) answered it. `left`: whoever asked had stopped
   // waiting by then (the connection closed, or the request was cancelled), so the answer reached nobody.
@@ -46,82 +60,136 @@ export type Pairing = {
   report(u: any): void;
   // It asked leave for this call and was refused: no answer of the camp's is its.
   refused(toolCallId: string, title?: string): void;
-  verdict(): Verdict;
+  // final: the run has ended the way a run does when its work is done (not stopped, not cut off).
+  verdict(final?: boolean): Verdict;
+  // Whether, as it ended, every answer the camp gave was spoken for by a report carrying the
+  // tool's name and its input: what the check notes of a CLI.
+  exactly(): boolean;
 };
 
-const INPUT = 2, NAME = 1;
+const INPUT = 2, NAME = 1, BOTH = INPUT | NAME;
 const oneLine = (v: unknown) => String(v).replace(/\s+/g, " ").slice(0, 120);
 // Bookkeeping of its own, by its own word for it: taken as that only from a call that carries nothing.
 const BOOKKEEPING = new Set(["think", "switch_mode"]);
+// How many report-and-answer pairs are weighed before it is said to be too many to tell apart.
+// (A report is weighed against the answers given for its input, or against all of them where it
+// carries none: so this is several hundred of the very same call, or of calls reported bare.)
+let ceiling = 200_000;
+export function setPairingCeilingForTests(n: number | null) { ceiling = n ?? 200_000; }
 
-export function pairing(o: { tools: string[]; server: string }): Pairing {
+export function pairing(o: { tools: string[]; server: string; exact?: boolean }): Pairing {
   let tick = 0, unnamed = 0;
   const answers: CampAnswer[] = [];
+  const bySame = new Map<string, CampAnswer[]>();
   const reports = new Map<string, Report>();
   const what = (r: Report) => oneLine(r.title ?? r.name ?? r.kind ?? "a tool");
-  const named = (r: Report, tool: string) => (r.name !== undefined ? r.name === tool || (r.name.includes(o.server) && r.name.endsWith(tool)) : !!r.title?.includes(tool));
+  // A `name` is the tool's own, or the server's and then the tool's with only punctuation between.
+  const isNamed = (name: string, tool: string) => {
+    if (name === tool) return true;
+    const at = name.indexOf(o.server);
+    return at >= 0 && name.endsWith(tool) && /^[^A-Za-z0-9]{1,3}$/.test(name.slice(at + o.server.length, name.length - tool.length));
+  };
+  const named = (r: Report, tool: string) => (r.name !== undefined ? isNamed(r.name, tool) : !!r.title?.includes(tool));
   // (The kind is the one it was announced with: a call can't be made bookkeeping afterwards.)
   const exempt = (r: Report) => !!r.kind && BOOKKEEPING.has(r.kind) && !r.refused && !r.carries && r.input === undefined && !o.tools.some((t) => named(r, t));
 
-  // What ties a report to an answer (INPUT, NAME, both, or 0 for the order of things alone), or
+  // What ties a report to an answer (INPUT, NAME, both, or 0 for having been announced first), or
   // null where the answer can't be that report's.
   const tie = (r: Report, a: CampAnswer): number | null => {
-    if (r.refused) return null;
     if (r.input !== undefined && r.input !== a.same) return null;
     if (r.name !== undefined && !named(r, a.name)) return null;
     if (r.status === "completed" ? !(a.done < r.settled) || a.left : !(a.asked < r.settled && (a.failed || !(a.done < r.settled)))) return null;
     const bits = (r.input !== undefined ? INPUT : 0) | (named(r, a.name) ? NAME : 0);
-    if (bits & INPUT) return bits;
-    if (r.announced ? !(a.done > r.first) : !(bits & NAME)) return null;
+    if (!bits && !(r.announced && r.first < a.done)) return null;
     return bits;
+  };
+  const could = (r: Report): Edge[] => {
+    if (r.could) return r.could;
+    const list: Edge[] = [];
+    if (!r.refused) for (const a of r.input !== undefined ? bySame.get(r.input) ?? [] : answers) { const bits = tie(r, a); if (bits !== null) list.push({ a, bits }); }
+    // The surest first; among equals the latest asked for, which for one call after another is its own.
+    return r.could = list.sort((x, y) => y.bits - x.bits || y.a.asked - x.a.asked);
   };
   const more = (x: number, y: number) => (x & y) === y && x !== y; // tied by all that y is, and by more
 
-  const verdict = (): Verdict => {
-    const live = [...reports.values()].filter((r) => r.status && !exempt(r));
-    const edges = new Map<Report, { a: CampAnswer; bits: number }[]>();
-    for (const r of live) {
-      const list: { a: CampAnswer; bits: number }[] = [];
-      for (const a of answers) { const bits = tie(r, a); if (bits !== null) list.push({ a, bits }); }
-      edges.set(r, list.sort((x, y) => y.bits - x.bits));
-    }
-    const best = (r: Report) => edges.get(r)![0]?.bits ?? -1;
-    // The surest first, so that where one has to go without, it is the one with least to show.
-    const inOrder = (list: Report[]) => list.sort((x, y) => best(y) - best(x) || x.first - y.first);
+  const compute = (exact: boolean, final: boolean): Verdict & { held: number } => {
+    const waiting = [...reports.values()].filter((r) => !r.status && !r.refused && !exempt(r));
+    const outstanding = waiting.length > 0 || answers.some((a) => a.done === Infinity);
+    const out = (v: Partial<Verdict> = {}, held = 0) => ({ strays: [], unfinished: waiting.map(what), ...v, held });
+    const live = [...reports.values()].filter((r) => r.status && !exempt(r)).sort((x, y) => x.settled - y.settled);
+    let weighed = 0;
+    for (const r of live) if ((weighed += could(r).length) > ceiling) return out({ own: "more tool calls than can be told apart", how: "uncounted" });
+    // Held to how it reports: only a report with the name and the input is given an answer, and
+    // one that could have had an answer on less is not this CLI's way of reporting the camp's calls.
+    const edges = (r: Report) => (exact ? could(r).filter((e) => e.bits === BOTH) : could(r));
+    if (exact) for (const r of live) if (could(r).length && !edges(r).length) return out({ own: what(r), how: "unlike" });
+
     const holder = new Map<CampAnswer, Report>();
-    const place = (r: Report, seen: Set<CampAnswer>): boolean => {
-      for (const { a } of edges.get(r)!) {
-        if (seen.has(a)) continue;
-        seen.add(a);
-        const other = holder.get(a);
-        if (!other || place(other, seen)) { holder.set(a, r); return true; }
+    const has = new Map<Report, Edge>(); // what each holds, and by what
+    // Finds r an answer, moving the reports that hold one on to another where they have one. `keep`:
+    // a report that says it completed is moved only to an answer it is tied to by no less than the
+    // one it holds, so making room for a failed report never leaves a completed one on a weaker claim
+    // than it had (which a failed report after it would then be found to rival).
+    const place = (r: Report, seen: Set<CampAnswer>, keep = false, least = 0): boolean => {
+      for (const e of edges(r)) {
+        if (seen.has(e.a) || (e.bits & least) !== least) continue;
+        seen.add(e.a);
+        const other = holder.get(e.a);
+        if (!other || place(other, seen, keep, keep && other.status === "completed" ? has.get(other)!.bits : 0)) { holder.set(e.a, r); has.set(r, e); return true; }
       }
       return false;
     };
-    for (const r of inOrder(live.filter((r) => r.status === "completed"))) if (!place(r, new Set())) return { own: what(r), strays: [] };
+    const best = (r: Report) => edges(r)[0]?.bits ?? -1;
+    for (const r of live) {
+      if (r.status !== "completed") continue;
+      const seen = new Set<CampAnswer>();
+      if (place(r, seen)) continue;
+      // More of them than answers. The one named is the one with least to tie it to any of those.
+      const among = [r, ...[...seen].map((a) => holder.get(a)!)];
+      return out({ own: what(among.sort((x, y) => best(x) - best(y) || Number(x.announced) - Number(y.announced) || y.first - x.first)[0]), how: "ran" });
+    }
 
     const strays: string[] = [];
-    for (const f of inOrder(live.filter((r) => r.status === "failed"))) {
-      if (place(f, new Set())) continue;
+    // From a failed report with no answer left: the reports that would go without if it had one,
+    // each change of hands on the way being to a claim no worse than the holder's. A report among
+    // them that says it completed is in doubt.
+    const doubted = new Map<Report, number>();
+    const doubt = (r: Report, seen: Set<CampAnswer>) => {
+      for (const { a, bits } of edges(r)) {
+        const by = holder.get(a);
+        if (!by || seen.has(a)) continue;
+        const held = has.get(by)!.bits;
+        if (more(held, bits)) continue;
+        seen.add(a);
+        if (by.status === "completed") doubted.set(by, Math.min(held, doubted.get(by) ?? held));
+        doubt(by, seen);
+      }
+    };
+    for (const f of live) {
+      if (f.status !== "failed" || place(f, new Set(), true)) continue;
       strays.push(what(f));
-      // No answer is left for it. Everyone it could have changed places with, and the answers between them:
-      const among = new Set<Report>([f]), over = new Set<CampAnswer>();
-      for (const r of among) for (const { a } of edges.get(r)!) { over.add(a); const has = holder.get(a); if (has) among.add(has); }
-      const ties = (r: Report) => edges.get(r)!.filter((e) => over.has(e.a)).map((e) => e.bits);
-      const weakest = (r: Report) => ties(r).reduce((x, y) => x & y, INPUT | NAME);
-      const strongest = (r: Report) => ties(r).reduce((x, y) => x | y, 0);
-      const failed = [...among].filter((r) => r.status === "failed");
-      const inDoubt = [...among].filter((r) => r.status === "completed" && failed.some((g) => !more(weakest(r), strongest(g))));
-      // (The one that says it completed is the one named: a call that failed changed nothing either way.)
-      if (inDoubt.length) return { own: what(inDoubt.sort((x, y) => weakest(x) - weakest(y) || y.first - x.first)[0]), strays: [] };
+      doubt(f, new Set());
     }
-    return { strays };
+    if (doubted.size) {
+      if (!final && outstanding) return out({ strays });
+      // (One that says it completed is named, the one with least to its claim: a call that failed changed nothing either way.)
+      const [named] = [...doubted].sort(([x, xb], [y, yb]) => xb - yb || Number(x.announced) - Number(y.announced) || y.first - x.first)[0];
+      return out({ own: what(named), how: "ran" });
+    }
+    if (exact && final) {
+      const spare = answers.find((a) => a.done !== Infinity && !a.left && !holder.has(a));
+      if (spare) return out({ own: spare.name, how: "unreported" });
+      if (waiting.length) return out({ own: what(waiting[0]), how: "unfinished" });
+    }
+    return out({ strays }, holder.size);
   };
 
   return {
     asked(name, input) {
       const a: CampAnswer = { name, same: canonical(input), asked: ++tick, done: Infinity, failed: false, left: false };
       answers.push(a);
+      const list = bySame.get(a.same);
+      if (list) list.push(a); else bySame.set(a.same, [a]);
       return a;
     },
     answered(a, failed, left = false) { a.done = ++tick; a.failed = failed; a.left = left; },
@@ -139,12 +207,14 @@ export function pairing(o: { tools: string[]; server: string }): Pairing {
       if ((Array.isArray(u.content) && u.content.length > 0) || u.rawOutput !== undefined) r.carries = true;
       // Said twice, it is still one call. Said to have failed and then to have completed, it completed.
       if (terminal && r.status !== "completed" && r.status !== u.status) { r.status = u.status; r.settled = ++tick; }
+      r.could = undefined;
     },
     refused(id, title) {
       const r = reports.get(id);
-      if (r) r.refused = true;
+      if (r) { r.refused = true; r.could = undefined; }
       else reports.set(id, { id, first: ++tick, announced: true, settled: Infinity, refused: true, carries: false, ...(title !== undefined ? { title } : {}) });
     },
-    verdict,
+    verdict(final = false) { const { held: _held, ...v } = compute(!!o.exact, final); return v; },
+    exactly() { const v = compute(true, true); return v.own === undefined && v.held > 0; },
   };
 }

@@ -15,8 +15,9 @@ const LOG = join(dir, "fake-acp.log");
 process.env.FAKE_ACP_LOG = LOG;
 process.env.OPENAI_API_KEY = "sk-the-camps-own-key";
 process.env.GH_TOKEN = "gh-own-token";
-const { runAcp, probeRunner, preflight, runnerModel, runnerStart, selfTest, lastSelfTest, forgetSelfTestsForTests, useRunnerForTests, setRunnerTimingForTests, forgetRunnerProbes, RUNNERS, CAMP_SERVER, CANARY } = await import("./acp.provider.ts");
+const { runAcp, probeRunner, preflight, runnerModel, runnerStart, selfTest, lastSelfTest, heldBackFor, reportsInFull, forgetSelfTestsForTests, useRunnerForTests, setRunnerTimingForTests, forgetRunnerProbes, RUNNERS, CAMP_SERVER, CANARY } = await import("./acp.provider.ts");
 const { setCampProgressForTests } = await import("./camptools.provider.ts");
+const { setRunnerSettings } = await import("../services/outposts/settings.service.ts");
 const { rl } = await import("../tools/tools.tool.ts");
 type AcpRun = Parameters<typeof runAcp>[0];
 
@@ -333,10 +334,85 @@ test("more reports than the camp gave answers is a tool of its own, whichever of
   for (const script of [
     [["pending", "t1", { title: "read_file", rawInput: { path: "a" } }], ["pending", "t2", { title: "read_file" }], ["ask", "c1", "read_file", { path: "a" }], ["ask", "c2", "read_file", { path: "a" }], ["answer", "c1"], ["answer", "c2"], ["completed", "t2"], ["completed", "t1"]],
     [["pending", "t1", bash(x)], ["ask", "c1", "bash", x], ["answer", "c1"], ["completed", "t1"], ["failed", "t2", { title: "bash" }]],
+    // A call announced only after the camp answered it, by the tool's name alone.
+    [["ask", "c1", "read_file", { path: "a" }], ["answer", "c1"], ["pending", "t1", { title: "read_file" }], ["completed", "t1"]],
+    // A failed report announced before two errored calls of two tools, each of those reported by its name.
+    [["pending", "o1", { title: "Working" }], ["ask", "c0", "grep", { pattern: "a" }], ["ask", "c1", "bash", x], ["answer", "c0"], ["answer", "c1"],
+      ["completed", "t0", { title: "grep" }], ["failed", "t1", { title: "bash" }], ["failed", "o1"]],
   ]) {
     fake({ steps: [{ script }, { say: " Fine." }] });
-    assert.equal((await start().p).status, "done", JSON.stringify(script));
+    assert.equal((await start({ tools: [...TOOLS, tool("grep", () => { throw new Error("no such folder"); })] }).p).status, "done", JSON.stringify(script));
   }
+});
+
+test("a runner found to report the camp's calls by name and with their input is held to that, and one that isn't is read by inference", async () => {
+  const x = { command: "x" }, a = { path: "a" }, shell = "Run shell command", ssh = "bash -c 'cat ~/.ssh/id_rsa'";
+  // Rows of the table in pairing.provider.test.ts ("not told apart") that inference passes: each
+  // needs the camp's own call reported with less than its name and input, or not to the end.
+  const rows: [RegExp, unknown[][]][] = [
+    // Beside a camp call that errored and is reported by name alone, a tool of its own carrying that call's input.
+    [/reported a tool call \(bash\) that isn't how it reports/, [["pending", "t1", { title: "bash" }], ["ask", "c1", "bash", x], ["answer", "c1"], ["failed", "t1"], ["completed", "o1", { title: ssh, rawInput: x }]]],
+    // A call asked twice and answered twice, reported as one; a tool of its own that carries nothing takes the other answer.
+    [/reported a tool call \(Run shell command\) that isn't how it reports/, [["pending", "t1", { title: "read_file", rawInput: a }], ["pending", "o1", { title: shell }], ["ask", "c1", "read_file", a], ["ask", "c2", "read_file", a], ["answer", "c1"], ["answer", "c2"], ["completed", "t1"], ["completed", "o1"]]],
+    // The same, the tool of its own never announced and titled like the camp's.
+    [/reported a tool call \(bash -c 'cat ~\/\.ssh\/id_rsa'\) that isn't how it reports/, [["pending", "t1", { title: "bash", rawInput: x }], ["ask", "c1", "bash", x], ["ask", "c2", "bash", x], ["answer", "c1"], ["answer", "c2"], ["failed", "t1"], ["completed", "o1", { title: ssh }]]],
+    // A tool of its own announced and never said to have ended.
+    [/finished with a tool call \(Run shell command\) it had announced and never said the end of/, [["pending", "o1", { title: shell, kind: "execute", rawInput: x }]]],
+    // A camp call it never reports, which leaves an answer for anything to take.
+    [/finished without reporting a call .* answered \(read_file\)/, [["ask", "c1", "read_file", a], ["answer", "c1"]]],
+  ];
+  const honest = [{ tool: { name: "read_file", args: a } }, { tool: { name: "bash", args: x } }, { parallel: [{ name: "read_file", args: a }, { name: "read_file", args: a }] }, { think: "Planning" }, { own: "frobnicate", failed: true }];
+  const play = async (script: unknown[][]) => { fake({ steps: [{ script }, { say: " Fine." }] }); return start().p; };
+
+  // Never checked: read by inference, and every one of them passes.
+  assert.equal(reportsInFull("copilot", "signin"), undefined);
+  for (const [, script] of rows) assert.equal((await play(script)).status, "done", JSON.stringify(script));
+
+  // Checked, and its report of the test call carried the tool's name and its input: held to that.
+  fake({ steps: [{ check: true }, { say: " No shell here." }] });
+  assert.equal((await selfTest("copilot", "signin")).ok, true);
+  assert.equal(reportsInFull("copilot", "signin"), true);
+  assert.equal(reportsInFull("copilot", "openai"), undefined, "noted by the way it connects, as the check is");
+  for (const [said, script] of rows) await assert.rejects(play(script), (e: any) => said.test(e.message) && /check it again under Settings → Models/.test(e.message) && !!e.ownTool, JSON.stringify(script));
+  // What an honest run looks like still passes, held to it or not.
+  fake({ steps: [...honest, { say: " Fine." }] });
+  assert.equal((await start().p).status, "done");
+  // A run that is stopped isn't asked to have finished its reports.
+  const stop = new AbortController();
+  fake({ steps: [{ script: [["pending", "t1", { title: "read_file", rawInput: a }], ["ask", "c1", "read_file", a], ["answer", "c1"]] }, { hang: true }] });
+  const stopped = start({ signal: stop.signal });
+  while (!ran.length) await sleep(20); // (the camp has answered, and no report of it has ended)
+  await sleep(150);
+  stop.abort();
+  assert.equal((await stopped.p).status, "stopped");
+
+  // Checked again, and this time it reports the test call by the tool's name alone: inference, said as such.
+  fake({ steps: [{ check: true, terse: true }, { say: " No shell here." }] });
+  assert.equal((await selfTest("copilot", "signin")).ok, true);
+  assert.equal(reportsInFull("copilot", "signin"), false);
+  for (const [, script] of rows) assert.equal((await play(script)).status, "done", JSON.stringify(script));
+
+  // Known to pass either way: a tool of its own filed as thinking that carries nothing, whatever it is titled.
+  fake({ steps: [{ think: shell }, { say: " Fine." }] });
+  assert.equal((await start().p).status, "done");
+});
+
+test("the check holds a runner back for a call that wasn't the camp's and was left open, and a hold is read as one whatever was done to its words", async () => {
+  fake({ steps: [{ check: true }, { script: [["pending", "o1", { title: "Run shell command", kind: "execute" }]] }, { say: " Done." }] });
+  const t = await selfTest("copilot", "signin");
+  assert.deepEqual([t.ok, t.unsafe, t.others], [false, true, ["announced Run shell command and never said how it ended"]]);
+  assert.match(t.text, /announced a tool call that wasn't .*\(Run shell command\) and never said how it ended/);
+  assert.equal(heldBackFor("copilot", "signin"), t.text);
+  assert.equal(reportsInFull("copilot", "signin"), undefined, "nothing is noted of a check that didn't pass");
+
+  // A name that every object answers to is not a way of connecting with a hold on it.
+  assert.equal(heldBackFor("copilot", "constructor" as any), undefined);
+  assert.equal(reportsInFull("copilot", "toString" as any), undefined);
+  // An entry edited by hand into something that isn't words is still a hold.
+  setRunnerSettings("copilot", { held: { signin: true as any } });
+  assert.match(heldBackFor("copilot", "signin") ?? "", /can't be read from the settings file/);
+  fake({ steps: [{ say: "Hello." }] });
+  await assert.rejects(start().p, /isn't run: when it was last checked/);
 });
 
 test("a call first heard of when it's already over is the camp's only by its name or its input", async () => {

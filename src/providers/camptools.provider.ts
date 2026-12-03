@@ -140,8 +140,10 @@ export async function serveCampMcp(tools: Tool[], o: CampMcpOptions): Promise<Ca
   const token = randomBytes(24).toString("hex");
   const line = campLine(true);
   let listed = 0;
-  // Requests the CLI said it had given up on (notifications/cancelled), by their ids.
-  const cancelled = new Set<string>();
+  // The calls being answered now, by request id. A notifications/cancelled marks the ones under
+  // way by that id and nothing else: an id is only a number the CLI counts up, so one used again
+  // later (by a client that connected afresh, say) is not the call that was given up.
+  const underWay = new Map<string, Set<{ givenUp: boolean }>>();
   const http: Server = createServer(async (req, res) => {
     try {
       if (req.url !== `/mcp/${token}` || req.headers.authorization !== `Bearer ${token}`) { res.writeHead(404).end(); return; }
@@ -151,14 +153,23 @@ export async function serveCampMcp(tools: Tool[], o: CampMcpOptions): Promise<Ca
       const body = JSON.parse(Buffer.concat(chunks).toString("utf8") || "null");
       const all: any[] = [body].flat();
       if (all.some((m) => m?.method === "tools/list")) listed++;
-      for (const m of all) if (m?.method === "notifications/cancelled" && m.params?.requestId !== undefined) cancelled.add(String(m.params.requestId));
+      for (const m of all) if (m?.method === "notifications/cancelled" && m.params?.requestId !== undefined)
+        for (const call of underWay.get(String(m.params.requestId)) ?? []) call.givenUp = true;
+      const mine = new Map<string, { givenUp: boolean }>();
+      for (const m of all) if (m?.method === "tools/call" && m.id !== undefined && m.id !== null) {
+        const id = String(m.id), call = { givenUp: false };
+        mine.set(id, call);
+        if (!underWay.has(id)) underWay.set(id, new Set());
+        underWay.get(id)!.add(call);
+      }
+      const over = () => { for (const [id, call] of mine) { const set = underWay.get(id); set?.delete(call); if (set && !set.size) underWay.delete(id); } };
       // Answered in one piece, unless the call asked to hear of progress: that needs a stream.
       const stream = all.some((m) => m?.method === "tools/call" && m?.params?._meta?.progressToken !== undefined);
       // Closed before it was answered, or cancelled: whoever asked isn't waiting for the answer.
       let closed = false;
-      const server = campMcp(tools, o, line, (id) => closed || cancelled.has(String(id)));
+      const server = campMcp(tools, o, line, (id) => closed || !!mine.get(String(id))?.givenUp);
       const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: !stream });
-      res.on("close", () => { closed = true; void transport.close(); void server.close(); });
+      res.on("close", () => { closed = true; over(); void transport.close(); void server.close(); });
       await server.connect(transport);
       await transport.handleRequest(req, res, body);
     } catch {

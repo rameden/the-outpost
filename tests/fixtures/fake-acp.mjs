@@ -138,7 +138,7 @@ async function prompt(id, text) {
     if (step.say) update({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: step.say } });
     if (step.tool) await useTool(step.tool, step);
     if (step.parallel) await Promise.all(step.parallel.map((t) => useTool(t)));
-    if (step.check) await useTool({ name: listed[0], args: JSON.parse(/\{"word": "[^"]*"\}/.exec(text)?.[0] ?? "{}") });
+    if (step.check) await useTool({ name: listed[0], args: JSON.parse(/\{"word": "[^"]*"\}/.exec(text)?.[0] ?? "{}") }, step);
     if (step.permission) {
       const res = await ask("session/request_permission", { sessionId: "s1", toolCall: { toolCallId: `p${++call}`, title: step.permission, kind: "execute" },
         options: [{ optionId: "yes", name: "Allow", kind: "allow_once" }, { optionId: "always", name: "Always", kind: "allow_always" }, { optionId: "no", name: "Reject", kind: "reject_once" }] });

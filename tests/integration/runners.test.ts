@@ -234,11 +234,17 @@ test("a runner held back stays held by the way it connects, and through a restar
   fake({ steps: [{ check: true }] });
   const onKey = await runnerState("copilot", true);
   assert.deepEqual([onKey.ready, onKey.selfTest?.ok], [true, true]);
+  // The hold on the way not chosen is still shown beside it; and the check that passed here noted
+  // how the camp's test call was reported, which is said in a sentence.
+  assert.match(onKey.ways.find((way) => way.id === "signin")?.heldBack ?? "", /used a tool of its own \(shell: echo outpost\)/);
+  assert.equal(onKey.ways.find((way) => way.id === "anthropic")?.heldBack, undefined);
+  assert.equal(onKey.inFull, true);
+  assert.match(onKey.toldApart ?? "", /by name and with its input, and it is held to that/);
   // Back on its own sign-in, what was found there still holds: not offered, not run, and said.
   setRunnerSettings("copilot", { connect: "signin" });
   fake({ models: ["gpt-x"], steps: [{ say: "Hello." }] });
   const back = await runnerState("copilot");
-  assert.deepEqual([back.ready, back.models], [false, []]);
+  assert.deepEqual([back.ready, back.models, back.toldApart], [false, [], undefined]);
   assert.match(`${back.problem} ${back.hint}`, /used a tool of its own \(shell: echo outpost\).*isn't run until a check passes/);
   assert.equal((await listModels()).models.some((m) => m.runner), false);
   await assert.rejects(runDirect("scout", "Look around."), /isn't run: when it was last checked, it used a tool of its own/);
@@ -251,9 +257,12 @@ test("a runner held back stays held by the way it connects, and through a restar
   await assert.rejects(runDirect("scout", "Look around."), /isn't run: when it was last checked/);
 
   // A check that passes on that sign-in is what lets it back.
-  fake({ models: ["gpt-x"], steps: [{ check: true }] });
-  assert.equal((await runnerState("copilot", true)).ready, true);
+  fake({ models: ["gpt-x"], steps: [{ check: true, terse: true }] });
+  const passed = await runnerState("copilot", true);
+  assert.deepEqual([passed.ready, passed.inFull], [true, false]);
+  assert.match(passed.toldApart ?? "", /didn't carry both the tool's name and its input, so its own tools are told from this outpost's by inference only/);
   assert.deepEqual(runnerSettings("copilot").held, {});
+  assert.deepEqual(runnerSettings("copilot").inFull, { anthropic: true, signin: false });
   fake({ steps: [{ say: "Hello." }] });
   assert.equal((await runDirect("scout", "Look around."))?.status, "done");
 });

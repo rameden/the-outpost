@@ -4,7 +4,7 @@
 // know whether a runner can be picked right now, and says why when it can't.
 import { priceLabel, rateOf } from "../services/run/costs.service.js";
 import { runnerSettings } from "../services/outposts/settings.service.js";
-import { DEFAULT_RUNNER_MODEL, RUNNERS, heldBackFor, lastSelfTest, probeRunner, runnerModel, selfTest, type RunnerConnect, type RunnerId, type RunnerProbe } from "./acp.provider.js";
+import { DEFAULT_RUNNER_MODEL, RUNNERS, heldBackFor, reportsInFull, lastSelfTest, probeRunner, runnerModel, selfTest, type RunnerConnect, type RunnerId, type RunnerProbe } from "./acp.provider.js";
 import { anthropicKey, providerKey, providerModels } from "./providers.provider.js";
 import { logQuest } from "../stores/questlog.store.js";
 import type { ModelInfo } from "./models.provider.js";
@@ -17,7 +17,9 @@ export function runnerConnect(id: RunnerId): RunnerConnect {
 }
 
 // ---------- For Settings → Models ----------
-export type RunnerWay = { id: RunnerConnect; label: string; available: boolean; note: string };
+// heldBack: what a check found on this way of connecting that keeps the runner from being run on
+// it (heldBackFor), whichever way is chosen now: a hold on the other way is still there.
+export type RunnerWay = { id: RunnerConnect; label: string; available: boolean; note: string; heldBack?: string };
 export type RunnerState = {
   id: RunnerId; name: string; on: boolean; connect: RunnerConnect; ways: RunnerWay[];
   checked: boolean;                   // false: switched off, so its CLI hasn't been looked for
@@ -30,6 +32,9 @@ export type RunnerState = {
   // or run until a check passes. Not ok and not unsafe: it wasn't confirmed (the model skipped the
   // test tool, it ran out of time, it couldn't be tried), which changes nothing about what runs.
   selfTest?: { ran: boolean; ok: boolean; unsafe: boolean; text: string };
+  // How its own tools are told from the camp's on the way it connects now, in a sentence, and
+  // whether that is by what the last passing check found its reports to carry (reportsInFull).
+  inFull?: boolean; toldApart?: string;
 };
 const HELD = "Its own shell and file tools are switched off when it starts, and it works with this outpost's tools instead, so approvals, the sandbox and undo apply as they do for Claude. If it ever uses a tool of its own, the run is ended. “Check again” tries this with one harmless tool.";
 export async function runnerState(id: RunnerId, force = false): Promise<RunnerState> {
@@ -39,6 +44,7 @@ export async function runnerState(id: RunnerId, force = false): Promise<RunnerSt
     ...(cfg.key?.kinds ?? []).map((kind): RunnerWay => ({ id: kind, label: `Your ${KEY_NAMES[kind]} key`, available: !!keyFor(kind),
       note: keyFor(kind) ? `Runs ${cfg.name}'s agent on the ${KEY_NAMES[kind]} key connected above, handed to that one process and nowhere else. Metered at the key's API prices, and counted against budgets.` : `Connect an ${KEY_NAMES[kind]} key above to use this.` })),
   ];
+  for (const way of ways) { const found = heldBackFor(id, way.id); if (found !== undefined) way.heldBack = found; }
   const base = { id, name: cfg.name, on: set.on, connect, ways, held: HELD };
   if (!set.on && !force) return { ...base, checked: false, ready: false, models: [] };
   if (connect !== "signin" && !keyFor(connect)) return { ...base, checked: true, ready: false, problem: `No ${KEY_NAMES[connect]} key is connected.`, hint: `Connect one above, or switch to your ${cfg.name} sign-in.`, models: [] };
@@ -61,8 +67,12 @@ export async function runnerState(id: RunnerId, force = false): Promise<RunnerSt
   return { ...base, checked: true, installed: p.installed, version: p.version, ready: p.ok && !held, signedIn: p.signedIn,
     problem: held ? found : p.problem, hint: held ? "It isn't run until a check passes: update the CLI, then check again." : p.hint,
     models: held ? [] : models.map((m) => ({ id: m.id, name: m.name, auto: set.auto.includes(m.id) })),
-    ...(test ? { selfTest: { ran: test.ran, ok: test.ok, unsafe: test.unsafe, text: test.text } } : {}) };
+    ...(test ? { selfTest: { ran: test.ran, ok: test.ok, unsafe: test.unsafe, text: test.text } } : {}),
+    ...(p.ok && !held ? toldApart(reportsInFull(id, connect)) : {}) };
 }
+const toldApart = (inFull: boolean | undefined): Pick<RunnerState, "inFull" | "toldApart"> => inFull
+  ? { inFull, toldApart: "When it was last checked, it reported each of this outpost's tools by name and with its input, and it is held to that: a run is ended on a tool call reported any other way, on a call this outpost answered that it never reports, and on one it leaves unfinished." }
+  : { ...(inFull === false ? { inFull } : {}), toldApart: `${inFull === false ? "When it was last checked, its reports of this outpost's tools didn't carry both the tool's name and its input" : "It hasn't passed a check on this way of connecting"}, so its own tools are told from this outpost's by inference only: one reported the way this outpost's tools are can pass unseen.` };
 // What the check is tried on. On a key it costs a request or two, so: the cheapest model with a listed price.
 function trialOn(connect: RunnerConnect, models: ModelInfo[]): { key?: string; model?: string; pricedAs?: string } | { skip: string } {
   if (connect === "signin") return {};

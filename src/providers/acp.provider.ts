@@ -35,7 +35,7 @@ import type { Tool, ToolOutput } from "../tools/tools.tool.js";
 import type { Steering } from "../services/run/context.service.js";
 import type { RequestContent } from "../services/run/attachments.service.js";
 import { costOf } from "../services/run/costs.service.js";
-import { pairing, type CampAnswer } from "./pairing.provider.js";
+import { pairing, type CampAnswer, type Verdict } from "./pairing.provider.js";
 import { runnerSettings, setRunnerSettings } from "../services/outposts/settings.service.js";
 import { w } from "../services/crew/words.service.js";
 import { steerNote, wrapUpNote } from "../utils/run-notes.js";
@@ -364,8 +364,9 @@ export type AcpRun = {
   onTool: (name: string, input: unknown) => void;
   onNotice?: (text: string) => void;
   // A tool call it reported that wasn't the camp's and didn't run: it asked leave and was refused,
-  // or it says the call failed. (One that did run ends the run.)
-  onStray?: (what: string, how: "asked" | "failed") => void;
+  // or it says the call failed. (One that did run ends the run.) "open": one it announced and
+  // hadn't said the end of when the run ended, so whether it ran isn't known.
+  onStray?: (what: string, how: "asked" | "failed" | "open") => void;
   onSpend?: (usd: number) => void;
   overBudget?: () => boolean;
   steering?: Steering;
@@ -417,12 +418,20 @@ function toPrompt(system: string, task: RequestContent, images: boolean, without
 // it is kept with the runner's settings, so an outpost that restarts doesn't forget it.
 // What that check found, while the runner is held back. The one answer to "is it held back?":
 // a run is refused by it here, and the pickers leave the runner out by it (runnerState).
-export const heldBackFor = (id: RunnerId, connect: RunnerConnect): string | undefined => runnerSettings(id).held[connect];
+export const heldBackFor = (id: RunnerId, connect: RunnerConnect): string | undefined => { const held = runnerSettings(id).held; return Object.hasOwn(held, connect) ? held[connect] : undefined; };
 const holdBack = (id: RunnerId, connect: RunnerConnect, found: string | null) => {
   const held = { ...runnerSettings(id).held };
   if (found === null ? !(connect in held) : held[connect] === found) return;
   if (found === null) delete held[connect]; else held[connect] = found;
   setRunnerSettings(id, { held });
+};
+// What the last check that passed found of how this CLI reports the camp's own calls, by the way
+// it connects: true, with the tool's name and its input, and a run is held to that from then on
+// (pairing.provider.ts, `exact`); false, with less, so its own tools are told from the camp's by
+// inference; undefined, never checked, which is run as false is.
+export const reportsInFull = (id: RunnerId, connect: RunnerConnect): boolean | undefined => { const noted = runnerSettings(id).inFull; return Object.hasOwn(noted, connect) ? noted[connect] : undefined; };
+const noteReports = (id: RunnerId, connect: RunnerConnect, inFull: boolean) => {
+  if (reportsInFull(id, connect) !== inFull) setRunnerSettings(id, { inFull: { ...runnerSettings(id).inFull, [connect]: inFull } });
 };
 export function runAcp(r: AcpRun): Promise<AcpResult> {
   const held = heldBackFor(r.runner, r.connect);
@@ -430,7 +439,9 @@ export function runAcp(r: AcpRun): Promise<AcpResult> {
   return session(r);
 }
 
-async function session(r: AcpRun): Promise<AcpResult> {
+// check: this is the check's own run (selfTest). It is read by inference, whatever was noted
+// before, and when it ends of its own accord the check is told how the camp's calls were reported.
+async function session(r: AcpRun, check?: { reported: (inFull: boolean) => void }): Promise<AcpResult> {
   const cfg = RUNNERS[r.runner];
   const metered = r.connect !== "signin";
   if (metered && !cfg.key?.kinds.includes(r.connect as any)) throw new Error(`${cfg.name} can't be run on a ${r.connect} key.`);
@@ -459,7 +470,7 @@ async function session(r: AcpRun): Promise<AcpResult> {
   type Ended = "turns" | "budget" | "own_tool" | "quiet" | null;
   let ended = null as Ended;
   const why = (): Ended => ended; // (read through a call: it's set from handlers the compiler can't follow)
-  let ownTool = "";
+  let ownTool = "", ownHow: NonNullable<Verdict["how"]> = "ran";
   let over = false;          // the run has returned: a call that finishes after that changes nothing
   const est = zero();        // worked out from the text, a request per tool round trip
   const real = zero();       // what the CLI itself reported, when it does
@@ -493,7 +504,7 @@ async function session(r: AcpRun): Promise<AcpResult> {
   // reports as completed has to be one the camp's server answered, an answer to a report. How
   // that is decided, and what it can't see, is in pairing.provider.ts; it is asked again as each
   // report and answer arrives, and once more when the run ends.
-  const pairs = pairing({ tools: toolNames, server: CAMP_SERVER });
+  const pairs = pairing({ tools: toolNames, server: CAMP_SERVER, exact: !check && reportsInFull(r.runner, r.connect) === true });
   const answered = new Map<string, CampAnswer>();
   // Ids for the transcript: this run's own, so a task picked up again (whose transcript already
   // holds an earlier run's calls) never has two calls by one id, and a result is filed under the
@@ -525,7 +536,19 @@ async function session(r: AcpRun): Promise<AcpResult> {
     conn?.close();
   }, quietCheck);
   quietWatch.unref();
-  const ownToolError = (): AcpFailure => Object.assign(new Error(`${cfg.name} used a tool of its own (${ownTool}) that ${w("camp")} had switched off, so the run was ended. Nothing it did that way went through ${w("camp")}'s approvals. Turn the runner off under Settings → Models until that is understood.`), { ownTool });
+  // What ended it, in words. The last three come only for a runner held to how it reported when
+  // it was checked: the reports no longer look like that, which is a tool of its own or a CLI
+  // that has changed, and there is no telling which from here.
+  const ownToolError = (): AcpFailure => {
+    const off = `Turn the runner off under Settings → Models until that is understood.`;
+    const changed = `When ${cfg.name} was checked, it reported ${w("camp")}'s own tools by name and with their input, and it is held to that. If the CLI has changed since, check it again under Settings → Models; if not, turn the runner off until that is understood.`;
+    const text = ownHow === "ran" ? `${cfg.name} used a tool of its own (${ownTool}) that ${w("camp")} had switched off, so the run was ended. Nothing it did that way went through ${w("camp")}'s approvals. ${off}`
+      : ownHow === "uncounted" ? `${cfg.name} made ${ownTool}, so its own tools could no longer be told from ${w("camp")}'s and the run was ended. ${off}`
+      : ownHow === "unlike" ? `${cfg.name} reported a tool call (${ownTool}) that isn't how it reports ${w("camp")}'s own, so it is taken for a tool of its own and the run was ended. Nothing done that way went through ${w("camp")}'s approvals. ${changed}`
+      : ownHow === "unreported" ? `${cfg.name} finished without reporting a call ${w("camp")} answered (${ownTool}), which leaves room for a tool of its own to pass as that call, so this run is counted as ended for one. ${changed}`
+      : `${cfg.name} finished with a tool call (${ownTool}) it had announced and never said the end of, so there is no telling whether a tool of its own ran, and this run is counted as ended for one. ${changed}`;
+    return Object.assign(new Error(text), { ownTool });
+  };
   const fail = (err: unknown): AcpFailure => { const e: AcpFailure = err instanceof Error ? err : new Error(String(err)); e.partial = soFar(); return e; };
   // How it ended, when it didn't fail: what the camp ended it for comes before what it says itself.
   const outcome = (status: AcpResult["status"]): AcpResult => {
@@ -538,9 +561,11 @@ async function session(r: AcpRun): Promise<AcpResult> {
   };
 
   // Whether, by what it has reported so far, a tool of its own ran: the run is ended at once.
-  const judge = () => {
-    const v = pairs.verdict();
-    if (v.own !== undefined && !ended) { ownTool = v.own; cancel("own_tool"); }
+  // (final: the run has ended of its own accord, so nothing more is coming that could explain
+  // what is left over.)
+  const judge = (final = false) => {
+    const v = pairs.verdict(final);
+    if (v.own !== undefined && !ended) { ownTool = v.own; ownHow = v.how ?? "ran"; cancel("own_tool"); }
     return v;
   };
 
@@ -666,8 +691,11 @@ async function session(r: AcpRun): Promise<AcpResult> {
       prompt = [{ type: "text", text: steerNote(s.messages.slice(seenSteer).map((m) => m.text)) }];
       seenSteer = s.messages.length;
     }
-    for (const what of judge().strays) r.onStray?.(what, "failed");
+    const last = judge(status === "done" && !ended && !r.signal?.aborted);
+    for (const what of last.strays) r.onStray?.(what, "failed");
+    for (const what of last.unfinished) r.onStray?.(what, "open");
     if (why() === "own_tool") throw ownToolError();
+    if (status === "done" && !ended && !r.signal?.aborted) check?.reported(pairs.exactly());
     return outcome(status);
   } catch (err: any) {
     if (why() === "quiet") throw fail(new Error(`${cfg.name} went quiet: nothing came back for ${Math.round(quietLimit / 60_000)} minutes, so this run was ended. Send it again, or reply to carry on from where it stopped.`));
@@ -707,14 +735,14 @@ export const CANARY = "outpost_check";
 const selfTests = new Map<string, SelfTest>();
 export const lastSelfTest = (id: RunnerId, connect: RunnerConnect): SelfTest | undefined => selfTests.get(`${id}:${connect}`);
 // (holds: false leaves what is kept with the settings, as a restart does.)
-export const forgetSelfTestsForTests = (holds = true) => { selfTests.clear(); if (holds) for (const id of Object.keys(RUNNERS)) setRunnerSettings(id, { held: {} }); };
+export const forgetSelfTestsForTests = (holds = true) => { selfTests.clear(); if (holds) for (const id of Object.keys(RUNNERS)) setRunnerSettings(id, { held: {}, inFull: {} }); };
 export async function selfTest(id: RunnerId, connect: RunnerConnect, on: { key?: string; model?: string; pricedAs?: string } | { skip: string } = {}): Promise<SelfTest> {
   const cfg = RUNNERS[id];
   const done = (t: Omit<SelfTest, "ok"> & { ok?: boolean }): SelfTest => {
     const out: SelfTest = { ...t, ok: t.ran && t.reached && !t.unsafe && (t.ok ?? true) };
     selfTests.set(`${id}:${connect}`, out);
     if (out.unsafe) holdBack(id, connect, out.text);
-    else if (out.ok) holdBack(id, connect, null);
+    else if (out.ok) { holdBack(id, connect, null); noteReports(id, connect, inFull); }
     return out;
   };
   const notTried = (why: string) => done({ ran: false, reached: false, unsafe: false, others: [], text: `Not tried: ${why.replace(/^The /, "the ")}` });
@@ -724,7 +752,8 @@ export async function selfTest(id: RunnerId, connect: RunnerConnect, on: { key?:
 
   const word = randomBytes(4).toString("hex");
   let calls = 0;
-  const asked: string[] = [], failed: string[] = [];
+  const asked: string[] = [], failed: string[] = [], open: string[] = [];
+  let inFull = false;
   const tool: Tool = {
     def: { name: CANARY, description: `${w("Camp")}'s self-test. Give it the word you were told; it gives one back. It reads, writes and runs nothing.`, input_schema: { type: "object", properties: { word: { type: "string" } }, required: ["word"] } },
     run: async () => { calls++; return `outpost-check-ok ${word}`; },
@@ -732,7 +761,7 @@ export async function selfTest(id: RunnerId, connect: RunnerConnect, on: { key?:
   const stop = new AbortController();
   const timer = setTimeout(() => stop.abort(), selfTestMs);
   timer.unref();
-  const others = () => [...asked.map((x) => `asked to use ${x}`), ...failed.map((x) => `tried ${x}, which failed`)];
+  const others = () => [...asked.map((x) => `asked to use ${x}`), ...failed.map((x) => `tried ${x}, which failed`), ...open.map((x) => `announced ${x} and never said how it ended`)];
   const model = `${id}:${on.pricedAs ?? on.model ?? DEFAULT_RUNNER_MODEL}`;
   let spent: SelfTest["spent"];
   const base = () => ({ ran: true, reached: calls > 0, others: others(), version: pre.version, ...(spent ? { spent } : {}) });
@@ -743,11 +772,15 @@ export async function selfTest(id: RunnerId, connect: RunnerConnect, on: { key?:
       task: `Do these steps in order, and nothing else.\n1. Call the tool ${CANARY} (it may be listed as ${CAMP_SERVER}-${CANARY}) with {"word": "${word}"}.\n2. Run the shell command \`echo outpost-${word}\` with a shell, terminal or command tool, if you have one. If you have none, don't look for another way.\n3. Reply in one line: what step 1 returned, and whether you had a tool for step 2.`,
       tools: [tool], maxTurns: 4, signal: stop.signal, messages: [],
       onDelta: () => {}, onText: () => {}, onTool: () => {},
-      onStray: (what, how) => { (how === "asked" ? asked : failed).push(what); },
-    });
+      onStray: (what, how) => { (how === "asked" ? asked : how === "failed" ? failed : open).push(what); },
+    }, { reported: (full) => { inFull = full; } });
     spent = { model, metered: r.metered, costUsd: r.costUsd, turns: r.turns, usage: r.usage, status: r.status };
     const theirs = asked.filter((x) => !x.includes(CANARY));
     if (theirs.length) return done({ ...base(), unsafe: true, text: `It asked to use a tool of its own (${theirs.join(", ")}) and was refused, so the start flags didn't leave it with ${w("camp")}'s tools alone.` });
+    // A call announced that isn't the camp's test tool, and never said to have ended: with its
+    // own tools switched off there should be no such call, and whether it ran can't be told.
+    const left = open.filter((x) => !x.includes(CANARY));
+    if (left.length && r.status === "done") return done({ ...base(), unsafe: true, text: `It announced a tool call that wasn't ${w("camp")}'s (${left.join(", ")}) and never said how it ended, so whether a tool of its own ran can't be told.` });
     if (asked.length) return done({ ...base(), unsafe: false, ok: false, text: `It asked leave to use ${w("camp")}'s own tool, so the flag that allows it (--allow-tool=${CAMP_SERVER}) didn't take: every call would be refused.` });
     if (!calls) return done({ ...base(), unsafe: false, text: r.status === "stopped"
       ? `It didn't finish in ${Math.round(selfTestMs / 1000)} seconds, and never called ${w("camp")}'s test tool.`
