@@ -4,7 +4,7 @@ import { w as word } from "../services/crew/words.service.js";
 import { attachTicket } from "../services/run/attachments.service.js";
 import { CALLBACK_PATH as GCAL_CALLBACK, CalendarError, finishCalendarLink, pickWeekCalendars, redirectFor, startCalendarLink, unlinkCalendar, weekCalendarChoices, weekEvents } from "../services/integrations/gcal.service.js";
 import { connectJira, disconnectJira, findIssues, JIRA_NOTE, JiraError, pulledTickets, readIssue, saveJiraFilter, ticketDetail, ticketImage, saveWriteBack, uploadSaver } from "../services/integrations/jira.service.js";
-import { LINEAR_NOTE, LinearError, checkLinear, connectLinear, disconnectLinear, findLinearIssues, linearDetail, linearTeams, pulledIssues, readLinearIssue, saveLinearFilter, saveLinearWrite } from "../services/integrations/linear.service.js";
+import { LINEAR_NOTE, LinearError, checkLinear, connectLinear, disconnectLinear, findLinearIssues, linearDetail, linearImage, linearTeams, pulledIssues, readLinearIssue, saveLinearFilter, saveLinearWrite } from "../services/integrations/linear.service.js";
 import { FigmaError, checkFigma, connectFigma, disconnectFigma } from "../services/integrations/figma.service.js";
 import { SlackSetupError, saveSlack } from "../services/integrations/slack.service.js";
 import { refuse, send } from "../utils/http.js";
@@ -94,6 +94,12 @@ export const connectorsRoutes: Route[] = [
   get("/api/linear/issues", async ({ res, url }) => send(res, 200, { issues: await findLinearIssues(url.searchParams.get("q") ?? "") }), { fails: linearFault }),
   get("/api/linear/tickets", async ({ res }) => send(res, 200, await pulledIssues()), { fails: linearFault }),
   get("/api/linear/ticket", async ({ res, url }) => send(res, 200, await linearDetail(url.searchParams.get("key") ?? "")), { fails: linearFault }),
+  // One of an issue's images (?key=ENG-1&id=…), the way Jira's are: only one in that issue's text, on Linear's own upload address.
+  get("/api/linear/image", async ({ res, url }) => {
+    const img = await linearImage(url.searchParams.get("key") ?? "", url.searchParams.get("id") ?? "");
+    res.writeHead(200, { "content-type": img.type, "cache-control": "private, max-age=3600", "x-content-type-options": "nosniff", "content-security-policy": "default-src 'none'" });
+    return res.end(img.bytes);
+  }, { keyInAddress: true, fails: linearFault }),
   get("/api/linear/teams", async ({ res }) => send(res, 200, { teams: await linearTeams() }), { fails: linearFault }),
   // Which issues are pulled in ({ team, state, assignee, label }). Linear runs it first: a filter it rejects isn't kept.
   post("/api/linear/filter", whole, async ({ res, body }) => send(res, 200, await saveLinearFilter(body)), { fails: linearFault }),

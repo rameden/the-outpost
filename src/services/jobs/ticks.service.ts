@@ -101,15 +101,16 @@ function unaskedTick() {
       }
     }
     if (!debriefing && !pausedUntil() && !isPaused()) {
-      const due = debriefsDue().filter((key) => Date.now() - (debriefFailed.get(key) ?? 0) > 3_600_000);
+      const id = (d: { key: string; tracker?: string }) => `${d.tracker ?? ""}:${d.key}`;
+      const due = debriefsDue().filter((d) => Date.now() - (debriefFailed.get(id(d)) ?? 0) > 3_600_000);
       if (due.length) {
         debriefing = true;
         void (async () => {
-          for (const key of due) {
+          for (const one of due) {
             try {
-              const d = await runDebrief(key);
-              emit({ type: "notice", who: "Tickets", emoji: "🎫", depth: 0, text: `${key} is debriefed: how the ${word("crew")} did on it is on the ticket.${lessonsLine(d.proposed.length)}` });
-            } catch (e: any) { debriefFailed.set(key, Date.now()); failed(`debrief ${key}`, e); }
+              const d = await runDebrief(one.key, undefined, undefined, one.tracker);
+              emit({ type: "notice", who: "Tickets", emoji: "🎫", depth: 0, text: `${one.key} is debriefed: how the ${word("crew")} did on it is on the ticket.${lessonsLine(d.proposed.length)}` });
+            } catch (e: any) { debriefFailed.set(id(one), Date.now()); failed(`debrief ${one.key}`, e); }
           }
         })().finally(() => { debriefing = false; });
       }

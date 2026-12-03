@@ -12,7 +12,8 @@ import { api, errorText } from "../services/api.service.ts";
 import type { PrDraft } from "../types/camp.ts";
 import { Dialog } from "../components/Dialog.tsx";
 
-export type PrDone = { url: string; updated?: boolean; jira?: string };
+// jira / linear: what its ticket's tracker was told, when write-back is on.
+export type PrDone = { url: string; updated?: boolean; jira?: string; linear?: string };
 
 export function PrDialog({ w, expId, onClose, onDone }: {
   w: { link: string; path: string; base?: string }; expId?: string; onClose: () => void; onDone: (r: PrDone) => void;

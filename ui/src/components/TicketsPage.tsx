@@ -1,6 +1,6 @@
-// The Tickets page: Mae's own tickets, for work that isn't tracked in Jira, and (when Jira is
-// connected) the tickets the camp's Jira filter pulls in, as one set of cards. An Outpost ticket
-// carries Mae's mark; the Mae / Jira chips narrow the page to one or the other.
+// The Tickets page: Mae's own tickets, for work that isn't tracked in Jira or Linear, and (when either
+// is connected) the tickets each one's filter pulls in, as one set of cards. An Outpost ticket
+// carries Mae's mark; the Outpost / Jira / Linear chips narrow the page to one of them.
 //
 // Outpost tickets: starting work on one moves it to In progress, and its pull request merging moves
 // it to Done; you can move it either way yourself, and delete one from its card (the bin, or the
@@ -9,25 +9,30 @@
 // tickets through DraftTicketsDialog.tsx: the small model splits the text into pieces of work, and
 // you choose which to file.
 //
-// Jira tickets: which ones is one setting for the whole camp, kept with the Jira account under
-// Settings → Connectors; the page says which filter is in use and links there. Narrowing what's
-// on the page never asks Jira again. A Jira card opens the whole ticket (JiraTicket.tsx), and
-// the cards can be grouped under their epics. Nothing here writes to Jira.
+// Jira tickets and Linear issues: which ones is one setting per tracker for the whole camp, kept
+// with its account under Settings → Connectors; the page says which filter is in use and can change
+// it. Both trackers' issues come back in the same shapes, so a card is drawn, narrowed and opened the
+// same way whichever it's from, and opens the whole ticket from its own tracker (TrackerTicket in
+// JiraPage.tsx); the cards can be grouped under their epics (a Linear issue's parent). A card carries
+// its tracker, since Linear's ENG-12 looks just like a Jira key. Narrowing what's on the page never
+// asks either again. Nothing here writes to them.
 
 import { KeptNote } from "./KeptNote.tsx";
 import { useEffect, useMemo, useState } from "react";
 import { errorText, storeGet, storeSet } from "../services/api.service.ts";
 import { cx, leadName, when } from "../utils/format.ts";
 import { Presence } from "./Presence.tsx";
-import type { CampState, JiraCard, JiraPull, JiraRef, MaeTicket, TicketStatus } from "../types/camp.ts";
+import type { CampState, JiraCard, JiraPull, JiraRef, LinearPull, MaeTicket, TicketStatus } from "../types/camp.ts";
 import { STATUS_NAMES, STATUS_ORDER, loadTickets, newTicket, removeTicket, showTicket, updateTicket, useTickets } from "../stores/tickets.store.ts";
 import { ask } from "./Confirm.tsx";
 import { Icon } from "./bits.tsx";
 import { useCached } from "../services/cache.service.ts";
 import { Bone, Lines, Skeleton } from "./Skeleton.tsx";
 import { JiraFilter, filterName } from "./JiraFilter.tsx";
-import { JiraTicket, pillOf, type TicketStart } from "./JiraPage.tsx";
+import { LinearFilter } from "./LinearConnection.tsx";
+import { TrackerTicket, pillOf, type TicketStart } from "./JiraPage.tsx";
 import { MaeMark } from "./MaeLogo.tsx";
+import { TRACKERS, type TicketAt, type Tracker } from "../utils/tracker.ts";
 
 import { w } from "../utils/words.ts";
 import { quietFor } from "../../../src/shared/ticketstate.ts";
@@ -36,78 +41,101 @@ const SOURCE_KEY = "camp-tickets-source";
 const EPIC_KEY = "camp-jira-by-epic";
 // What's being worked on first, then what's waiting, then what's done; each kind keeps its own order within.
 const RANK: Record<TicketStatus, number> = { doing: 0, todo: 1, done: 2 };
+const TRACKER_LIST = Object.keys(TRACKERS) as Tracker[];
 
-// One card on the page, whichever kind of ticket it is.
+// One card on the page, whichever kind of ticket it is. id: unique on the page (a tracker's key can
+// be the same as another tracker's), and what the board's keys find a card by.
 type Card =
-  | { source: "mae"; key: string; title: string; group: TicketStatus; labels: string[]; text: string; mae: MaeTicket }
-  | { source: "jira"; key: string; title: string; group: TicketStatus; labels: string[]; text: string; jira: JiraCard };
-type Source = "" | "mae" | "jira";
+  | { source: "mae"; id: string; key: string; title: string; group: TicketStatus; labels: string[]; text: string; mae: MaeTicket }
+  | { source: Tracker; id: string; key: string; title: string; group: TicketStatus; labels: string[]; text: string; t: JiraCard };
+type Source = "" | "mae" | Tracker;
+type Epic = { tracker: Tracker; key: string; summary: string; type: string | null; n: number };
+const epicId = (e: { tracker: Tracker; key: string }) => `${e.tracker}:${e.key}`;
 
-// onAttach: put a ticket on the message being written. refresh: re-read the camp's state after the
-// Jira filter is kept (the filter is set here; the connection itself is Settings → Connectors). onStart: pick a ticket up (the kickoff stepper, on that
+// onAttach: put a ticket on the message being written. refresh: re-read the camp's state after a
+// tracker's filter is kept (the filter is set here; the connection itself is Settings → Connectors). onStart: pick a ticket up (the kickoff stepper, on that
 // ticket). onKickoff: the stepper from its first step.
 type PageProps = {
   S: CampState;
-  onAttach: (issue: Pick<JiraRef, "key" | "summary">) => void;
+  onAttach: (issue: Pick<JiraRef, "key" | "summary">, tracker?: Tracker) => void;
   refresh: () => void;
-  openKey?: string | null; // a Jira ticket to open on arriving (picked in the command palette)
+  openTicket?: TicketAt | null; // a Jira or Linear ticket to open on arriving (picked in the command palette)
   onOpened?: () => void;
   onStart: (start: TicketStart) => void;
   onKickoff?: () => void;
 };
 
-export function TicketsPage({ S, onAttach, refresh, openKey, onOpened, onStart, onKickoff }: PageProps) {
-  const jiraOn = !!S.jira?.connected;
+// What one tracker's filter pulls in: asked for on arriving, when the filter is changed in Settings,
+// and on Refresh. What it matched last is kept (under the filter it was for), shown at once and asked
+// for again behind it.
+function usePull(tracker: Tracker, on: boolean, filter: string) {
+  const api = TRACKERS[tracker].api;
+  const { data, at, error, refreshing, refetch } = useCached<JiraPull | LinearPull>(on ? `${api}/tickets` : null, { key: `${api}/tickets#${filter}` });
+  return { pull: on ? data ?? null : null, at, error: on ? error : "", busy: refreshing, load: refetch };
+}
+
+export function TicketsPage({ S, onAttach, refresh, openTicket, onOpened, onStart, onKickoff }: PageProps) {
+  const on: Record<Tracker, boolean> = { jira: !!S.jira?.connected, linear: !!S.linear?.connected };
+  const anyOn = on.jira || on.linear;
   const { tickets: mae, loaded, error: maeError } = useTickets();
   useEffect(() => { if (!loaded) void loadTickets(); }, [loaded]);
 
-  // Ask Jira for what the filter matches: on arriving, when the filter is changed in Settings, and on Refresh.
-  // What it matched last is kept (under the filter it was for), shown at once and asked for again behind it.
-  const filter = S.jira?.filter ?? "";
-  const { data, at, error: jiraError, refreshing: busy, refetch: load } = useCached<JiraPull>(jiraOn ? "/api/jira/tickets" : null, { key: `/api/jira/tickets#${filter}` });
-  const pull = data ?? null;
+  const jqlFilter = S.jira?.filter ?? "";
+  const pulls: Record<Tracker, ReturnType<typeof usePull>> = {
+    jira: usePull("jira", on.jira, jqlFilter),
+    linear: usePull("linear", on.linear, JSON.stringify(S.linear?.filter ?? {})),
+  };
+  const busy = TRACKER_LIST.some((t) => pulls[t].busy);
 
   const [words, setWords] = useState("");       // narrowing what's on the page
-  const [source, setSourceNow] = useState<Source>(() => { const s = storeGet(SOURCE_KEY); return s === "mae" || s === "jira" ? s : ""; });
+  const [source, setSourceNow] = useState<Source>(() => { const s = storeGet(SOURCE_KEY); return s === "mae" || s === "jira" || s === "linear" ? s : ""; });
   const setSource = (s: Source) => { setSourceNow(s); storeSet(SOURCE_KEY, s); };
   const [group, setGroup] = useState<TicketStatus | "">("");
-  const [type, setType] = useState("");         // Jira's issue types: Outpost tickets have none
-  const [epic, setEpic] = useState("");          // an epic's key, or "none" for tickets in no epic
-  const [project, setProject] = useState("");    // the camp's projects: Jira tickets are in none
+  const [type, setType] = useState("");         // a tracker's issue types: Outpost tickets have none
+  const [epic, setEpic] = useState("");          // an epic's id (tracker:key), or "none" for tickets in no epic
+  const [project, setProject] = useState("");    // the camp's projects: a tracker's tickets are in none
   const [byEpic, setByEpic] = useState(() => storeGet(EPIC_KEY) === "1");
   const [allDone, setAllDone] = useState(false);
-  const [editFilter, setEditFilter] = useState(false);
+  const [editFilter, setEditFilter] = useState<Tracker | null>(null);
   const [moved, setMoved] = useState(""); // said aloud to a screen reader after a card is moved or deleted
-  const [open, setOpen] = useState<string | null>(null); // the Jira ticket open over the page
-  useEffect(() => { if (openKey) { setOpen(openKey); onOpened?.(); } }, [openKey, onOpened]);
+  const [open, setOpen] = useState<TicketAt | null>(null); // the tracker's ticket open over the page
+  useEffect(() => { if (openTicket) { setOpen(openTicket); onOpened?.(); } }, [openTicket, onOpened]);
   const projects = S.history.projects.filter((p) => p.id !== "general");
   const nameOf = (id?: string) => (id ? projects.find((p) => p.id === id)?.name ?? id : undefined);
 
-  const jira = useMemo(() => (jiraOn ? pull?.tickets ?? [] : []), [jiraOn, pull]);
+  // A source a tracker that's been unlinked since can't be narrowed to.
+  const src: Source = source && source !== "mae" && !on[source] ? "" : source;
+  const jiraPull = pulls.jira.pull, linearPull = pulls.linear.pull;
+  const theirs = useMemo(() => [
+    ...(jiraPull?.tickets ?? []).map((t) => ({ tracker: "jira" as const, t })),
+    ...(linearPull?.tickets ?? []).map((t) => ({ tracker: "linear" as const, t })),
+  ], [jiraPull, linearPull]);
   const all = useMemo<Card[]>(() => {
-    const ours: Card[] = mae.map((t) => ({ source: "mae", key: t.key, title: t.title, group: t.status, labels: t.labels, mae: t,
+    const ours: Card[] = mae.map((t) => ({ source: "mae", id: t.key, key: t.key, title: t.title, group: t.status, labels: t.labels, mae: t,
       text: `${t.key} ${t.title} ${t.labels.join(" ")} ${t.priority ?? ""} ${t.description} mae` }));
-    const theirs: Card[] = jira.map((t) => ({ source: "jira", key: t.key, title: t.summary, group: t.group, labels: t.labels, jira: t,
-      text: `${t.key} ${t.summary} ${t.assignee ?? ""} ${t.labels.join(" ")} ${t.status ?? ""} ${t.epic?.key ?? ""} ${t.epic?.summary ?? ""} jira` }));
-    return [...ours, ...theirs].sort((a, b) => RANK[a.group] - RANK[b.group]);
-  }, [mae, jira]);
-  const types = useMemo(() => [...new Set(jira.map((t) => t.type).filter((t): t is string => !!t))].sort(), [jira]);
-  // The epics the Jira tickets on the page are in, the busiest first.
+    const cards: Card[] = theirs.map(({ tracker, t }) => ({ source: tracker, id: `${tracker}:${t.key}`, key: t.key, title: t.summary, group: t.group, labels: t.labels, t,
+      text: `${t.key} ${t.summary} ${t.assignee ?? ""} ${t.labels.join(" ")} ${t.status ?? ""} ${t.epic?.key ?? ""} ${t.epic?.summary ?? ""} ${tracker}` }));
+    return [...ours, ...cards].sort((a, b) => RANK[a.group] - RANK[b.group]);
+  }, [mae, theirs]);
+  const shownTheirs = theirs.filter((x) => !src || x.tracker === src);
+  const types = useMemo(() => [...new Set(shownTheirs.map((x) => x.t.type).filter((t): t is string => !!t))].sort(), [shownTheirs]);
+  // The epics the trackers' tickets on the page are in, the busiest first.
   const epics = useMemo(() => {
-    const by = new Map<string, { key: string; summary: string; type: string | null; n: number }>();
-    for (const t of jira) if (t.epic) by.set(t.epic.key, { ...t.epic, n: (by.get(t.epic.key)?.n ?? 0) + 1 });
+    const by = new Map<string, Epic>();
+    for (const { tracker, t } of shownTheirs) if (t.epic) { const id = epicId({ tracker, key: t.epic.key }); by.set(id, { ...t.epic, tracker, n: (by.get(id)?.n ?? 0) + 1 }); }
     return [...by.values()].sort((a, b) => b.n - a.n || a.key.localeCompare(b.key));
-  }, [jira]);
+  }, [shownTheirs]);
+  const epicOf = (c: Card) => (c.source !== "mae" && c.t.epic ? epicId({ tracker: c.source, key: c.t.epic.key }) : null);
 
-  // A filter a ticket has nothing for leaves it out: a type or an epic means Jira's, a project means Mae's.
+  // A filter a ticket has nothing for leaves it out: a type or an epic means a tracker's, a project means Mae's.
   const fits = (c: Card) => {
-    if (type && (c.source !== "jira" || c.jira.type !== type)) return false;
-    if (epic && (c.source !== "jira" || (epic === "none" ? !!c.jira.epic : c.jira.epic?.key !== epic))) return false;
+    if (type && (c.source === "mae" || c.t.type !== type)) return false;
+    if (epic && (c.source === "mae" || (epic === "none" ? !!c.t.epic : epicOf(c) !== epic))) return false;
     if (project && (c.source !== "mae" || (project === "none" ? !!c.mae.project : c.mae.project !== project))) return false;
     const w = words.toLowerCase().split(/\s+/).filter(Boolean);
     return w.every((x) => c.text.toLowerCase().includes(x));
   };
-  const whose = all.filter((c) => !source || c.source === source);
+  const whose = all.filter((c) => !src || c.source === src);
   const counts = { todo: 0, doing: 0, done: 0 }; // what the status chips count: whose they are, and nothing narrower
   for (const c of whose) counts[c.group]++;
   const shown = whose.filter((c) => fits(c) && (!group || c.group === group));
@@ -119,12 +147,12 @@ export function TicketsPage({ S, onAttach, refresh, openKey, onOpened, onStart, 
   const drawn = kept ? shown.filter((c) => c.source !== "mae" || c.group !== "done" || kept.has(c.key)) : shown;
 
   // Grouped: one section per epic, then the tickets that are in none (Mae's among them).
-  const grouped = byEpic && epics.length > 0 && source !== "mae";
-  type Section = { epic: (typeof epics)[number] | null; list: Card[]; titled: boolean };
+  const grouped = byEpic && epics.length > 0 && src !== "mae";
+  type Section = { epic: Epic | null; list: Card[]; titled: boolean };
   let sections: Section[] = [{ epic: null, list: drawn, titled: false }];
   if (grouped) {
-    const loose = drawn.filter((c) => c.source === "mae" || !c.jira.epic);
-    sections = epics.map((e) => ({ epic: e, list: drawn.filter((c) => c.source === "jira" && c.jira.epic?.key === e.key), titled: true })).filter((x) => x.list.length);
+    const loose = drawn.filter((c) => !epicOf(c));
+    sections = epics.map((e) => ({ epic: e, list: drawn.filter((c) => epicOf(c) === epicId(e)), titled: true })).filter((x) => x.list.length);
     if (loose.length) sections.push({ epic: null, list: loose, titled: true });
   }
   // Deleting an Outpost ticket from its card, once you've said yes. Focus goes on to the card that
@@ -132,12 +160,12 @@ export function TicketsPage({ S, onAttach, refresh, openKey, onOpened, onStart, 
   const remove = async (card: Extract<Card, { source: "mae" }>) => {
     if (!await ask({ title: `Delete ${card.key}?`, body: `“${card.title}” is deleted for good, and its key isn't used again.`, action: "Delete ticket", danger: true })) return;
     const list = [...document.querySelectorAll<HTMLElement>(".tickets-page .jira-card")];
-    const at = list.findIndex((c) => c.dataset.key === card.key);
+    const at = list.findIndex((c) => c.dataset.key === card.id);
     const after = list[at + 1]?.dataset.key ?? list[at - 1]?.dataset.key;
     try {
       await removeTicket(card.key);
       setMoved(`${card.key} deleted`);
-      if (after) document.querySelector<HTMLElement>(`.tickets-page .jira-card[data-key="${after}"]`)?.focus();
+      if (after) document.querySelector<HTMLElement>(`.tickets-page .jira-card[data-key="${CSS.escape(after)}"]`)?.focus();
     } catch (e) { setMoved(errorText(e)); }
   };
   // Keyboard on the board: the arrows walk the cards (up and down to the nearest card in the next row),
@@ -149,7 +177,7 @@ export function TicketsPage({ S, onAttach, refresh, openKey, onOpened, onStart, 
     const el = (ev.target as HTMLElement).closest<HTMLElement>(".jira-card");
     if (!el) return;
     if ((k === "Delete" || k === "Backspace") && !ev.shiftKey && !ev.altKey && !ev.metaKey && !ev.ctrlKey) {
-      const card = drawn.find((c) => c.key === el.dataset.key);
+      const card = drawn.find((c) => c.id === el.dataset.key);
       if (card?.source !== "mae") return;
       ev.preventDefault();
       void remove(card);
@@ -157,7 +185,7 @@ export function TicketsPage({ S, onAttach, refresh, openKey, onOpened, onStart, 
     }
     if (!["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(k)) return;
     if (ev.shiftKey && (k === "ArrowLeft" || k === "ArrowRight")) {
-      const card = drawn.find((c) => c.key === el.dataset.key);
+      const card = drawn.find((c) => c.id === el.dataset.key);
       if (card?.source !== "mae") return;
       ev.preventDefault();
       const to = WORKFLOW[WORKFLOW.indexOf(card.group) + (k === "ArrowRight" ? 1 : -1)];
@@ -181,68 +209,91 @@ export function TicketsPage({ S, onAttach, refresh, openKey, onOpened, onStart, 
   };
   const clear = () => { setWords(""); setGroup(""); setType(""); setEpic(""); setProject(""); setSource(""); };
 
-  const maeCount = all.filter((c) => c.source === "mae").length;
-  const jiraCount = all.length - maeCount;
-  const jiraShown = jiraOn && source !== "mae";
-  const nothing = loaded && !maeCount && (!jiraOn || (pull && !jiraCount));
+  const countOf = (s: Source) => all.filter((c) => c.source === s).length;
+  const maeCount = countOf("mae");
+  // The trackers whose cards are on the page: linked, and not narrowed away.
+  const shownTrackers = TRACKER_LIST.filter((t) => on[t] && (!src || src === t));
+  const both = on.jira && on.linear;
+  const nothing = loaded && !maeCount && (!anyOn || TRACKER_LIST.every((t) => !on[t] || (pulls[t].pull && !countOf(t))));
+  const waiting = shownTrackers.filter((t) => !pulls[t].pull && !pulls[t].error);
+  const writes = (t: Tracker) => {
+    const jw = S.settings?.[TRACKERS[t].write];
+    const at = ([["start", "started"], ["review", "ready to look over"], ["pr", "pull request opened"], ["merged", "merged"]] as const).filter(([m]) => jw?.moments?.[m] !== false).map(([, said]) => said);
+    return jw?.on && at.length ? `the ${w("camp")} comments on ${t === "linear" ? "an issue" : "a ticket"} as its work moves along (${at.join(", ")}).` : `read-only: nothing here changes ${t === "linear" ? "an issue" : "a ticket"}.`;
+  };
+  const whoIn: Record<Tracker, string> = {
+    jira: [S.jira?.siteUrl?.replace(/^https?:\/\//, ""), S.jira?.displayName].filter(Boolean).join(" · "),
+    linear: [S.linear?.who?.organization, S.linear?.who?.name].filter(Boolean).join(" · "),
+  };
+  const filterShown: Record<Tracker, React.ReactNode> = {
+    jira: filterName(jqlFilter) ?? <code>{jqlFilter}</code>,
+    linear: linearPull && "words" in linearPull ? linearPull.words : "",
+  };
+  const openSummary = (at: TicketAt) => theirs.find((x) => x.tracker === at.tracker && x.t.key === at.key)?.t.summary ?? epics.find((e) => e.tracker === at.tracker && e.key === at.key)?.summary ?? "";
   return (
     <div className="feed proj-page jira-page tickets-page">
       <header className="proj-head">
         <div>
           <h2>Tickets</h2>
-          <div className="meta">The Outpost's own tickets, for work that isn't in Jira: starting work on one moves it to In progress, and its pull request merging moves it to Done.</div>
-          {jiraOn && <div className="meta">Jira: {S.jira?.siteUrl?.replace(/^https?:\/\//, "")}{S.jira?.displayName ? ` · ${S.jira.displayName}` : ""} · {(() => {
-            const jw = S.settings?.jiraWrite;
-            const at = ([["start", "started"], ["review", "ready to look over"], ["pr", "pull request opened"], ["merged", "merged"]] as const).filter(([m]) => jw?.moments?.[m] !== false).map(([, said]) => said);
-            return jw?.on && at.length ? `the ${w("camp")} comments on a ticket as its work moves along (${at.join(", ")}).` : "read-only: nothing here changes a ticket.";
-          })()}</div>}
+          <div className="meta">The Outpost's own tickets, for work that isn't in {both ? "Jira or Linear" : on.linear ? "Linear" : "Jira"}: starting work on one moves it to In progress, and its pull request merging moves it to Done.</div>
+          {TRACKER_LIST.filter((t) => on[t]).map((t) => <div key={t} className="meta">{TRACKERS[t].name}: {whoIn[t] ? `${whoIn[t]} · ` : ""}{writes(t)}</div>)}
         </div>
         <div className="proj-actions">
           {onKickoff && <button type="button" className="btn small" title="Pick up a ticket: choose it, check its details, say where and who, and start" onClick={onKickoff}>Start a ticket…</button>}
-          {jiraOn && <button type="button" className="btn small" disabled={busy} title="Ask Jira again" onClick={() => load()}>{busy ? "Asking Jira…" : "Refresh"}</button>}
+          {anyOn && <button type="button" className="btn small" disabled={busy} title={`Ask ${TRACKER_LIST.filter((t) => on[t]).map((t) => TRACKERS[t].name).join(" and ")} again`}
+            onClick={() => { for (const t of TRACKER_LIST) if (on[t]) void pulls[t].load(); }}>{busy ? "Asking…" : "Refresh"}</button>}
           <button type="button" className="btn small primary" onClick={() => newTicket(project && project !== "none" ? { project } : {})}><Icon name="plus" /> New ticket</button>
         </div>
       </header>
 
-      {jiraShown && (
-        <div className="proj-about jira-using">
-          <span><span className="section-label">Jira shows</span> {filterName(filter) ?? <code>{filter}</code>}</span>
-          <button type="button" className="linkish" aria-expanded={editFilter} aria-controls="jira-filter-box" title={`Which tickets are pulled in is a setting for the whole ${w("camp")}, kept with the Jira account`} onClick={() => setEditFilter((on) => !on)}>{editFilter ? "Hide the filter" : "Change the filter"}</button>
+      {shownTrackers.map((t) => (
+        <div key={t} className="proj-about jira-using">
+          <span><span className="section-label">{TRACKERS[t].name} shows</span> {filterShown[t]}</span>
+          <button type="button" className="linkish" aria-expanded={editFilter === t} aria-controls={`${t}-filter-box`} title={`Which ${TRACKERS[t].noun}s are pulled in is a setting for the whole ${w("camp")}, kept with the ${TRACKERS[t].name} account`}
+            onClick={() => setEditFilter((x) => (x === t ? null : t))}>{editFilter === t ? "Hide the filter" : "Change the filter"}</button>
+        </div>
+      ))}
+      {editFilter && shownTrackers.includes(editFilter) && (
+        <div id={`${editFilter}-filter-box`} className="proj-about">
+          {editFilter === "jira" ? <JiraFilter kept={jqlFilter} refresh={refresh} /> : S.linear?.filter && <LinearFilter kept={S.linear.filter} refresh={refresh} />}
         </div>
       )}
-      {jiraShown && editFilter && <div id="jira-filter-box" className="proj-about"><JiraFilter kept={filter} refresh={refresh} /></div>}
       {maeError && <div className="form-error" role="alert">{maeError}</div>}
-      {jiraShown && jiraError && (pull ? <KeptNote at={at} error={jiraError} /> : <div className="form-error" role="alert">{jiraError}</div>)}
+      {shownTrackers.map((t) => pulls[t].error && (pulls[t].pull
+        ? <KeptNote key={t} at={pulls[t].at} error={`${TRACKERS[t].name}: ${pulls[t].error}`} />
+        : <div key={t} className="form-error" role="alert">{TRACKERS[t].name}: {pulls[t].error}</div>))}
 
       {all.length > 0 && (
         <div className="jira-narrow" role="group" aria-label="Narrow what's shown">
-          <input aria-label="Narrow by words" className="hist-search" placeholder={jiraOn ? "Narrow by key, words, person or label…" : "Narrow by key, words or label…"} value={words} onChange={(ev) => setWords(ev.target.value)} />
-          {jiraOn && (
+          <input aria-label="Narrow by words" className="hist-search" placeholder={anyOn ? "Narrow by key, words, person or label…" : "Narrow by key, words or label…"} value={words} onChange={(ev) => setWords(ev.target.value)} />
+          {anyOn && (
             <span className="ticket-sources" role="group" aria-label="Whose tickets">
-              <button type="button" className={cx("jira-chip", source === "mae" && "on")} aria-pressed={source === "mae"} title="Only the Outpost's own tickets" onClick={() => setSource(source === "mae" ? "" : "mae")}><MaeMark />Outpost <small>{maeCount}</small></button>
-              <button type="button" className={cx("jira-chip", source === "jira" && "on")} aria-pressed={source === "jira"} title="Only the tickets from Jira" onClick={() => setSource(source === "jira" ? "" : "jira")}>Jira <small>{jiraCount}</small></button>
+              <button type="button" className={cx("jira-chip", src === "mae" && "on")} aria-pressed={src === "mae"} title="Only the Outpost's own tickets" onClick={() => setSource(src === "mae" ? "" : "mae")}><MaeMark />Outpost <small>{maeCount}</small></button>
+              {TRACKER_LIST.filter((t) => on[t]).map((t) => (
+                <button key={t} type="button" className={cx("jira-chip", src === t && "on")} aria-pressed={src === t} title={`Only the ${TRACKERS[t].noun}s from ${TRACKERS[t].name}`} onClick={() => { setSource(src === t ? "" : t); setEpic(""); setType(""); }}>{TRACKERS[t].name} <small>{countOf(t)}</small></button>
+              ))}
             </span>
           )}
           {STATUS_ORDER.filter((g) => counts[g] > 0 || group === g).map((g) => (
             <button key={g} type="button" className={cx("jira-chip", group === g && "on")} aria-pressed={group === g} onClick={() => setGroup(group === g ? "" : g)}>{STATUS_NAMES[g]} <small>{counts[g]}</small></button>
           ))}
           {/* The selects sit together and stay on one line: an epic's name can be long, and would otherwise push its dropdown down a row. */}
-          {((jiraShown && (types.length > 1 || epics.length > 0)) || (source !== "jira" && maeCount > 0 && projects.length > 0)) && (
+          {((shownTrackers.length > 0 && (types.length > 1 || epics.length > 0)) || ((!src || src === "mae") && maeCount > 0 && projects.length > 0)) && (
             <span className="jira-selects">
-              {jiraShown && types.length > 1 && (
+              {shownTrackers.length > 0 && types.length > 1 && (
                 <select aria-label="Type" value={type} onChange={(ev) => setType(ev.target.value)}>
                   <option value="">Every type</option>
                   {types.map((t) => <option key={t}>{t}</option>)}
                 </select>
               )}
-              {jiraShown && epics.length > 0 && (
-                <select aria-label="Epic" value={epic} title={epics.find((e) => e.key === epic)?.summary} onChange={(ev) => setEpic(ev.target.value)}>
+              {shownTrackers.length > 0 && epics.length > 0 && (
+                <select aria-label="Epic" value={epic} title={epics.find((e) => epicId(e) === epic)?.summary} onChange={(ev) => setEpic(ev.target.value)}>
                   <option value="">Every epic</option>
-                  {epics.map((e) => <option key={e.key} value={e.key}>{e.key} · {e.summary} ({e.n})</option>)}
+                  {epics.map((e) => <option key={epicId(e)} value={epicId(e)}>{e.key} · {e.summary} ({e.n}){both ? ` · ${TRACKERS[e.tracker].name}` : ""}</option>)}
                   <option value="none">In no epic</option>
                 </select>
               )}
-              {source !== "jira" && maeCount > 0 && projects.length > 0 && (
+              {(!src || src === "mae") && maeCount > 0 && projects.length > 0 && (
                 <select aria-label="Project" title={`The ${w("camp")} project an Outpost ticket is filed under`} value={project} onChange={(ev) => setProject(ev.target.value)}>
                   <option value="">Every project</option>
                   {projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
@@ -251,16 +302,17 @@ export function TicketsPage({ S, onAttach, refresh, openKey, onOpened, onStart, 
               )}
             </span>
           )}
-          {jiraShown && epics.length > 0 && (
-            <button type="button" className={cx("jira-chip", byEpic && "on")} aria-pressed={byEpic} title="Put the Jira cards under the epic each is in"
+          {shownTrackers.length > 0 && epics.length > 0 && (
+            <button type="button" className={cx("jira-chip", byEpic && "on")} aria-pressed={byEpic} title="Put the cards from Jira or Linear under the epic (or parent issue) each is in"
               onClick={() => setByEpic((on) => { storeSet(EPIC_KEY, on ? "0" : "1"); return !on; })}>Group by epic</button>
           )}
-          <span className="meta jira-count">{narrowed || source ? `${shown.length} of ${all.length}` : `${all.length} ${all.length === 1 ? "ticket" : "tickets"}`}{jiraShown && pull?.more ? " (Jira's first 60: narrow the filter for the rest)" : ""}</span>
+          <span className="meta jira-count">{narrowed || src ? `${shown.length} of ${all.length}` : `${all.length} ${all.length === 1 ? "ticket" : "tickets"}`}
+            {shownTrackers.filter((t) => pulls[t].pull?.more).map((t) => ` (${TRACKERS[t].name}'s first 60: narrow the filter for the rest)`).join("")}</span>
         </div>
       )}
 
-      {(!loaded || (jiraShown && !pull && !jiraError)) && (
-        <Skeleton label={!loaded ? "Loading the tickets…" : "Asking Jira…"} className="proj-grid jira-grid">
+      {(!loaded || waiting.length > 0) && (
+        <Skeleton label={!loaded ? "Loading the tickets…" : `Asking ${waiting.map((t) => TRACKERS[t].name).join(" and ")}…`} className="proj-grid jira-grid">
           {Array.from({ length: 6 }, (_, i) => (
             <div key={i} className="proj-card jira-card skeleton-card"><Bone w="40%" /><Lines n={2} /><Bone w="30%" /></div>
           ))}
@@ -269,22 +321,22 @@ export function TicketsPage({ S, onAttach, refresh, openKey, onOpened, onStart, 
       {nothing && (
         <div className="hist-empty tickets-empty">
           <b>No tickets yet.</b>
-          <span>Write one with New ticket, turn a note or a plan into tickets (Turn into tickets, on the note or the plan), or ask the {leadName()} to file them.{jiraOn ? " Jira's filter matches nothing right now." : ""}</span>
+          <span>Write one with New ticket, turn a note or a plan into tickets (Turn into tickets, on the note or the plan), or ask the {leadName()} to file them.{TRACKER_LIST.filter((t) => on[t]).map((t) => ` ${TRACKERS[t].name}'s filter matches nothing right now.`).join("")}</span>
         </div>
       )}
       {all.length > 0 && !shown.length && <div className="hist-empty">Nothing on the page matches. <button type="button" className="linkish" onClick={clear}>Show them all</button></div>}
       {sections.map((sec) => (
-        <section key={sec.epic?.key ?? "none"} className="jira-section" aria-label={sec.titled ? (sec.epic ? `${sec.epic.key}: ${sec.epic.summary}` : "In no epic") : undefined}>
+        <section key={sec.epic ? epicId(sec.epic) : "none"} className="jira-section" aria-label={sec.titled ? (sec.epic ? `${sec.epic.key}: ${sec.epic.summary}` : "In no epic") : undefined}>
           {sec.titled && (sec.epic ? (
-            <button type="button" className="jira-epic-head" title="Open this epic" onClick={() => setOpen(sec.epic!.key)}>
+            <button type="button" className="jira-epic-head" title="Open this epic" onClick={() => setOpen({ key: sec.epic!.key, tracker: sec.epic!.tracker })}>
               <span className="jira-key">{sec.epic.key}</span><b>{sec.epic.summary || sec.epic.type || "Epic"}</b><span className="meta">{sec.list.length} {sec.list.length === 1 ? "ticket" : "tickets"} here</span>
             </button>
           ) : <div className="jira-epic-head loose"><b>In no epic</b><span className="meta">{sec.list.length} {sec.list.length === 1 ? "ticket" : "tickets"}</span></div>)}
           <div className="proj-grid jira-grid" onKeyDown={onBoardKey}>
             {sec.list.map((c) => c.source === "mae" ? (
               // The bin sits beside the card's button, not in it (a button can't hold another), over its bottom corner.
-              <div key={c.key} className="ticket-card-wrap">
-              <button type="button" className="proj-card jira-card ticket-card" data-key={c.key} aria-keyshortcuts="Shift+ArrowLeft Shift+ArrowRight Delete" aria-label={`${c.key}: ${c.title}`} title="Enter opens it. Shift and the left or right arrow move it back or on a state. Delete deletes it" onClick={() => showTicket(c.key)}>
+              <div key={c.id} className="ticket-card-wrap">
+              <button type="button" className="proj-card jira-card ticket-card" data-key={c.id} aria-keyshortcuts="Shift+ArrowLeft Shift+ArrowRight Delete" aria-label={`${c.key}: ${c.title}`} title="Enter opens it. Shift and the left or right arrow move it back or on a state. Delete deletes it" onClick={() => showTicket(c.key)}>
                 <span className="jira-card-top"><MaeMark title="Outpost ticket" /><span className="jira-key">{c.key}</span>{c.mae.priority && <span className={cx("ticket-priority", c.mae.priority)}>{c.mae.priority}</span>}<span className={pillOf(c.group)}>{STATUS_NAMES[c.group]}</span></span>
                 <b>{c.title}</b>
                 <Labels list={c.labels} />
@@ -293,12 +345,12 @@ export function TicketsPage({ S, onAttach, refresh, openKey, onOpened, onStart, 
               <button type="button" className="hist-icon ticket-card-del" aria-label={`Delete ${c.key}`} title="Delete this ticket" onClick={() => void remove(c)}><Icon name="trash" /></button>
               </div>
             ) : (
-              <button key={c.key} type="button" className="proj-card jira-card" data-key={c.key} aria-label={`${c.key}: ${c.title}`} onClick={() => setOpen(c.key)}>
-                <span className="jira-card-top"><span className="jira-key">{c.key}</span>{c.jira.type && <span className="meta">{c.jira.type}</span>}<span className={pillOf(c.group)}>{c.jira.status ?? STATUS_NAMES[c.group]}</span></span>
+              <button key={c.id} type="button" className={cx("proj-card jira-card", `from-${c.source}`)} data-key={c.id} aria-label={`${c.key}: ${c.title}${both ? `, in ${TRACKERS[c.source].name}` : ""}`} onClick={() => setOpen({ key: c.key, tracker: c.source })}>
+                <span className="jira-card-top"><span className="jira-key">{c.key}</span>{both && <span className="meta">{TRACKERS[c.source].name}</span>}{c.t.type && <span className="meta">{c.t.type}</span>}<span className={pillOf(c.group)}>{c.t.status ?? STATUS_NAMES[c.group]}</span></span>
                 <b>{c.title}</b>
-                {c.jira.epic && !sec.titled && <span className="jira-epic" title={`In ${c.jira.epic.type ?? "its parent"} ${c.jira.epic.key}`}><Icon name="bookmark" />{c.jira.epic.key}{c.jira.epic.summary ? ` · ${c.jira.epic.summary}` : ""}</span>}
+                {c.t.epic && !sec.titled && <span className="jira-epic" title={`In ${c.t.epic.type ?? "its parent"} ${c.t.epic.key}`}><Icon name="bookmark" />{c.t.epic.key}{c.t.epic.summary ? ` · ${c.t.epic.summary}` : ""}</span>}
                 <Labels list={c.labels} />
-                <span className="meta">{[c.jira.priority, c.jira.assignee ?? "Unassigned", c.jira.updated ? changed(c.jira.updated, c.group === "done") : ""].filter(Boolean).join(" · ")}</span>
+                <span className="meta">{[c.t.priority, c.t.assignee ?? "Unassigned", c.t.updated ? changed(c.t.updated, c.group === "done") : ""].filter(Boolean).join(" · ")}</span>
               </button>
             ))}
           </div>
@@ -306,8 +358,8 @@ export function TicketsPage({ S, onAttach, refresh, openKey, onOpened, onStart, 
       ))}
       <div className="sr-only" role="status" aria-live="polite">{moved}</div>
       {cut && <button type="button" className="linkish tickets-more" onClick={() => setAllDone(true)}>Show all {doneMae.length} done Outpost tickets</button>}
-      <Presence>{open && <JiraTicket key={open} id={open} summary={jira.find((t) => t.key === open)?.summary ?? epics.find((e) => e.key === open)?.summary ?? ""}
-        onClose={() => setOpen(null)} onOpen={setOpen} onAttach={(i) => { onAttach(i); setOpen(null); }} onStart={(st) => { setOpen(null); onStart(st); }} />}</Presence>
+      <Presence>{open && <TrackerTicket key={`${open.tracker}:${open.key}`} id={open.key} tracker={open.tracker} summary={openSummary(open)}
+        onClose={() => setOpen(null)} onOpen={(key) => setOpen({ key, tracker: open.tracker })} onAttach={(i, tracker) => { onAttach(i, tracker); setOpen(null); }} onStart={(st) => { setOpen(null); onStart(st); }} />}</Presence>
     </div>
   );
 }

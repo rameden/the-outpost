@@ -97,6 +97,7 @@
   {"method":"POST","path":"/api/linear","match":"exact","public":false,"keyInAddress":false,"thisMachineOnly":false},
   {"method":"POST","path":"/api/linear/attach","match":"exact","public":false,"keyInAddress":false,"thisMachineOnly":false},
   {"method":"POST","path":"/api/linear/filter","match":"exact","public":false,"keyInAddress":false,"thisMachineOnly":false},
+  {"method":"GET","path":"/api/linear/image","match":"exact","public":false,"keyInAddress":true,"thisMachineOnly":false},
   {"method":"GET","path":"/api/linear/issues","match":"exact","public":false,"keyInAddress":false,"thisMachineOnly":false},
   {"method":"GET","path":"/api/linear/teams","match":"exact","public":false,"keyInAddress":false,"thisMachineOnly":false},
   {"method":"GET","path":"/api/linear/ticket","match":"exact","public":false,"keyInAddress":false,"thisMachineOnly":false},

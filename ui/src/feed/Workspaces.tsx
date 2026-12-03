@@ -84,7 +84,7 @@ function WorkspaceRow({ w, task, expId }: { w: Workspace; task: string; expId?: 
       {committing && <CommitDialog w={w} branch={st.branch} changed={st.changed} start={titleFrom(task)} onClose={() => setCommitting(false)}
         onDone={(commit) => { setCommitting(false); void again(`Committed: ${commit}`); }} />}
       {pr && <PrDialog w={w} expId={expId} onClose={() => setPr(false)}
-        onDone={(r) => { setPr(false); void again(`${r.updated ? "Pull request updated" : "Pull request"}: ${r.url}${r.jira ? ` · ${r.jira}` : ""}`); }} />}
+        onDone={(r) => { setPr(false); void again(`${r.updated ? "Pull request updated" : "Pull request"}: ${r.url}${r.jira || r.linear ? ` · ${r.jira ?? r.linear}` : ""}`); }} />}
     </div>
   );
 }

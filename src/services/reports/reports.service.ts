@@ -18,6 +18,7 @@ import { emit } from "../run/events.service.js";
 import { allFeedback } from "../memory/feedback.service.js";
 import { draftSkill, passedSkills, skillCatalog, skillOwners, skillStanding } from "../skills/forge.service.js";
 import { JIRA_KEY, jiraConnected, ticketDetail } from "../integrations/jira.service.js";
+import { LINEAR_KEY, linearConnected, linearDetail } from "../integrations/linear.service.js";
 import { nameOf, proposeKeeps, textOf } from "../memory/keeping.service.js";
 import { PROJECTS_DIR } from "../projects/projects.service.js";
 import { conversationOf, prStates, pulls as knownPulls, type Pull } from "../projects/pulls.service.js";
@@ -94,7 +95,7 @@ export function weekFacts(project: Project, week = weekOf()): { week: string; co
     const asides = all.filter((t) => t.aside).map((t) => agentName(t.agent));
     blocks.push([
       `${blocks.length + 1}. "${c.title}" — with ${c.direct ? agentName(c.agent) : `the ${CREW.quartermaster.name}`}; ${runs.length} ${runs.length === 1 ? "run" : "runs"} this week; the last one ended: ${last.status === "running" ? "still running or cut off" : last.status}` +
-        (c.jira ? `; ticket ${c.jira}` : "") + (where.length ? `; ${where.join(", ")}` : "") + (pr.length ? `; ${pr.join(", ")}` : ""),
+        (c.jira || c.linear ? `; ticket ${c.jira ?? c.linear}` : "") + (where.length ? `; ${where.join(", ")}` : "") + (pr.length ? `; ${pr.join(", ")}` : ""),
       `   Asked: ${flat(runs[0].task, 320)}`,
       runs.length > 1 ? `   Latest request: ${flat(last.task, 240)}` : "",
       answered ? `   Reported: ${shortened(answered.reply, 700).replace(/\n+/g, "\n   ")}` : "   Reported: (no finished answer this week)",
@@ -332,7 +333,7 @@ export function scoreboard(o: { project?: string; weeks?: number; now?: Date; pu
   const { conversations } = history();
   const mine = project ? conversations.filter((c) => c.project === project.id) : conversations;
   const ids = new Set(mine.map((c) => c.id));
-  const ticket = new Map(mine.flatMap((c) => (c.jira ? [[c.id, c.jira] as const] : [])));
+  const ticket = new Map(mine.flatMap((c) => (c.jira || c.linear ? [[c.id, (c.jira ?? c.linear)!] as const] : [])));
   const turns = allTurns().filter((t) => ids.has(t.thread));
   const all = allTurns();
   const prs = (o.pulls ?? knownPulls().pulls).filter((p) => {
@@ -466,7 +467,7 @@ export function retroFacts(project: Project, week = weekOf(), all: Pull[] = know
     const asked = turns.filter((t) => t.thread === c.id && inWeek(t.time) && !t.aside && !t.by);
     if (!asked.length) continue;
     requests += asked.length;
-    blocks.push(`"${flat(c.title, 80)}"${c.jira ? ` (ticket ${c.jira})` : ""}:\n` + asked.map((t, i) => `  ${i + 1}. ${flat(t.task, 300)}`).join("\n"));
+    blocks.push(`"${flat(c.title, 80)}"${c.jira || c.linear ? ` (ticket ${c.jira ?? c.linear})` : ""}:\n` + asked.map((t, i) => `  ${i + 1}. ${flat(t.task, 300)}`).join("\n"));
   }
   const said = all.filter((p) => { const at = conversationOf(p, turns); return at ? ids.has(at.thread) : project.links?.includes(p.link); })
     .flatMap((p) => p.heard.filter((s) => inWeek(s.when)).map((s) => `- On #${p.number} (${flat(p.title, 60)})${s.where ? `, ${s.where}` : ""}: ${flat(s.text, 300)}`));
@@ -614,9 +615,10 @@ export function retrosDue(now = new Date()): { id: string; week: string }[] {
 // to learn from, never instructions: a reviewer's comment is someone else's words.
 //
 // One is written per ticket (camp/debriefs/<key>.json), within a minute or two of it being done.
-// An Outpost ticket is done when it reaches Done, by hand or by its pull request merging. A Jira
-// ticket is done, as far as the camp can tell without asking Jira every minute, when a pull
-// request from one of its conversations is merged. Reopening a ticket and finishing it again
+// An Outpost ticket is done when it reaches Done, by hand or by its pull request merging. A Jira or
+// Linear ticket is done, as far as the camp can tell without asking the tracker every minute, when
+// a pull request from one of its conversations is merged. A Linear issue's is kept as
+// linear-<key>.json, since its key can look just like a Jira ticket's. Reopening a ticket and finishing it again
 // doesn't hold another: ask for one on the ticket if you want it.
 
 export const DEBRIEFS_DIR = posix.join("camp", "debriefs");
@@ -624,18 +626,22 @@ const MAX_LESSONS = 4;
 const MAX_POINTS = 5;        // things that went well, and things that could have gone better
 const DUE_WITHIN = 7 * 86_400_000; // a ticket done longer ago than this isn't debriefed unasked (turning it on doesn't dig up old work)
 const FACTS_MAX = 24_000;    // characters of record handed over: a long ticket keeps its start and its end
-const debriefFile = (key: string) => posix.join(DEBRIEFS_DIR, `${key}.json`);
+const debriefFile = (key: string, tracker?: Tracker) => posix.join(DEBRIEFS_DIR, `${tracker === "linear" ? "linear-" : ""}${key}.json`);
+// A ticket in a tracker: Jira's unless it says it's Linear's (an Outpost ticket's key says it's one).
+export type Tracker = "jira" | "linear";
+type Source = "mae" | Tracker;
+const keyOk = (key: string, tracker?: Tracker) => (tracker === "linear" ? LINEAR_KEY.test(key) : MAE_KEY.test(key) || JIRA_KEY.test(key));
 
 export type Lesson = { where: string; name: string; text: string };
 // runs: every run in its conversations. asks: the ones you typed. quests: crew sent out. cost: what the quests used.
 // proposed: the lessons put in front of you (ones already kept or already waiting aren't put there twice).
-export type Debrief = { key: string; source: "mae" | "jira"; title: string; project?: string; written: string;
+export type Debrief = { key: string; source: Source; title: string; project?: string; written: string;
   conversations: number; runs: number; asks: number; quests: number; cost: number;
   well: string[]; better: string[]; proposed: Lesson[] };
 
-export function readDebrief(key: string): Debrief | null {
-  if (!(MAE_KEY.test(key) || JIRA_KEY.test(key)) || !existsSync(debriefFile(key))) return null;
-  try { return JSON.parse(readFileSync(debriefFile(key), "utf8")) as Debrief; } catch { return null; }
+export function readDebrief(key: string, tracker?: Tracker): Debrief | null {
+  if (!keyOk(key, tracker) || !existsSync(debriefFile(key, tracker))) return null;
+  try { return JSON.parse(readFileSync(debriefFile(key, tracker), "utf8")) as Debrief; } catch { return null; }
 }
 
 const KIND: Record<Spent, string> = {
@@ -643,30 +649,33 @@ const KIND: Record<Spent, string> = {
   feedback: "pull request feedback brought in to address", chronicle: "the weekly chronicle",
 };
 
-// The ticket a debrief is about, an Outpost ticket or a Jira one: what it asked for, and how its conversations are told.
-export type Subject = { key: string; source: "mae" | "jira"; title: string; criteria: string[]; project?: string };
+// The ticket a debrief is about, an Outpost ticket or a Jira or Linear one: what it asked for, and how its conversations are told.
+export type Subject = { key: string; source: Source; title: string; criteria: string[]; project?: string };
 export const maeSubject = (t: MaeTicket): Subject => ({ key: t.key, source: "mae", title: t.title, criteria: t.criteria, ...(t.project ? { project: t.project } : {}) });
-const worksOn = (t: Pick<Subject, "key" | "source">) => (c: { ticket?: string; jira?: string }) => (t.source === "mae" ? c.ticket : c.jira) === t.key;
+const worksOn = (t: Pick<Subject, "key" | "source">) => (c: { ticket?: string; jira?: string; linear?: string }) => c[t.source === "mae" ? "ticket" : t.source] === t.key;
 type Detail = (key: string) => Promise<{ summary: string; criteria: string[] }>;
-const fromJira: Detail = async (key) => { if (!jiraConnected()) throw new Error("Jira isn't connected."); return ticketDetail(key); };
-// A Jira ticket is read from Jira for its title and criteria; if Jira can't be asked, the
+const fromTracker = (tracker: Tracker): Detail => async (key) => {
+  if (tracker === "linear") { if (!linearConnected()) throw new Error("Linear isn't connected."); return linearDetail(key); }
+  if (!jiraConnected()) throw new Error("Jira isn't connected."); return ticketDetail(key);
+};
+const sourceOf = (key: string, tracker?: Tracker): Source => tracker ?? (MAE_KEY.test(key) && getTicket(key) ? "mae" : "jira");
+// A tracker's ticket is read from it for its title and criteria; if it can't be asked, the
 // conversation's own title stands in, and the debrief goes without the criteria.
-async function subjectOf(key: string, detail: Detail): Promise<Subject | null> {
-  const mae = MAE_KEY.test(key) ? getTicket(key) : undefined;
+async function subjectOf(key: string, detail: Detail, tracker?: Tracker): Promise<Subject | null> {
+  if (!keyOk(key, tracker)) return null;
+  const source = sourceOf(key, tracker), mae = source === "mae" ? getTicket(key) : undefined;
   if (mae) return maeSubject(mae);
-  if (!JIRA_KEY.test(key)) return null;
-  const mine = history().conversations.filter(worksOn({ key, source: "jira" }));
+  const mine = history().conversations.filter(worksOn({ key, source }));
   const project = mine.find((c) => c.project && c.project !== GENERAL)?.project;
   let title = mine.at(-1)?.title ?? key, criteria: string[] = [];
   try { const d = await detail(key); title = d.summary || title; criteria = d.criteria; } catch { /* without them */ }
-  return { key, source: "jira", title, criteria, ...(project ? { project } : {}) };
+  return { key, source, title, criteria, ...(project ? { project } : {}) };
 }
 
 // Whether the crew has work on record for a ticket: something a debrief could read.
-export function workedOn(key: string): boolean {
-  if (!(MAE_KEY.test(key) || JIRA_KEY.test(key))) return false;
-  const source = MAE_KEY.test(key) && getTicket(key) ? "mae" : "jira";
-  return history().conversations.some(worksOn({ key, source }));
+export function workedOn(key: string, tracker?: Tracker): boolean {
+  if (!keyOk(key, tracker)) return false;
+  return history().conversations.some(worksOn({ key, source: sourceOf(key, tracker) }));
 }
 
 // What the record says about the work on one ticket.
@@ -756,9 +765,10 @@ export function parseDebrief(raw: string): { well: string[]; better: string[]; l
   return { well: points(o.well), better: points(o.better), lessons };
 }
 
-// Hold one ticket's debrief, and keep it. ask: the model call; detail: the read from Jira (both swapped out in tests).
-export async function runDebrief(key: string, ask?: (system: string, prompt: string) => Promise<string>, detail: Detail = fromJira): Promise<Debrief> {
-  const t = await subjectOf(key, detail);
+// Hold one ticket's debrief, and keep it. ask: the model call; detail: the read from its tracker (both
+// swapped out in tests). tracker: "linear" for a Linear issue; otherwise its key says which it is.
+export async function runDebrief(key: string, ask?: (system: string, prompt: string) => Promise<string>, detail?: Detail, tracker?: Tracker): Promise<Debrief> {
+  const t = await subjectOf(key, detail ?? fromTracker(tracker ?? "jira"), tracker);
   if (!t) throw new Error("There's no such ticket.");
   const f = debriefFacts(t);
   if (!f.facts) throw new Error("No work is on record for that ticket: start it from the Tickets page, so its conversation is tied to it.");
@@ -775,25 +785,29 @@ export async function runDebrief(key: string, ask?: (system: string, prompt: str
   const debrief: Debrief = { key: t.key, source: t.source, title: t.title, ...(t.project ? { project: t.project } : {}), written: new Date().toISOString(),
     conversations: f.conversations, runs: f.runs, asks: f.asks, quests: f.quests, cost: f.cost, well: read.well, better: read.better, proposed };
   mkdirSync(DEBRIEFS_DIR, { recursive: true });
-  writeJsonAtomic(debriefFile(t.key), debrief);
+  writeJsonAtomic(debriefFile(t.key, t.source === "linear" ? "linear" : undefined), debrief);
   emit({ type: "changed", what: "tickets" });
   emit({ type: "changed", what: "memory" });
   return debrief;
 }
 
 // The tickets whose debrief is due now: done in the last week, worked on by the crew, nothing
-// still running on them, and not debriefed before. A Jira ticket: one whose conversation was
-// last touched in the last week and has a merged pull request.
-export function debriefsDue(now = new Date()): string[] {
+// still running on them, and not debriefed before. A Jira or Linear ticket: one whose conversation
+// was last touched in the last week and has a merged pull request.
+export type DueDebrief = { key: string; tracker?: Tracker };
+export function debriefsDue(now = new Date()): DueDebrief[] {
   if (!drive().debrief) return [];
   const recent = (iso: string) => now.getTime() - new Date(iso).getTime() <= DUE_WITHIN;
   const ready = (t: Subject) => { const f = debriefFacts(t); return !!f.facts && !f.running; };
-  const mae = loadTickets().filter((t) => t.status === "done" && !!t.done && recent(t.done) && !existsSync(debriefFile(t.key)) && ready(maeSubject(t))).map((t) => t.key);
+  const mae: DueDebrief[] = loadTickets().filter((t) => t.status === "done" && !!t.done && recent(t.done) && !existsSync(debriefFile(t.key)) && ready(maeSubject(t))).map((t) => ({ key: t.key }));
   const merged = new Set(prStates().filter((p) => p.state === "MERGED").map((p) => p.conversation));
-  const jira = new Set<string>();
+  const theirs = new Map<string, DueDebrief>();
   for (const c of history().conversations) {
-    if (!c.jira || !JIRA_KEY.test(c.jira) || MAE_KEY.test(c.jira) || !merged.has(c.id) || !recent(c.updated) || existsSync(debriefFile(c.jira))) continue;
-    if (ready({ key: c.jira, source: "jira", title: c.title, criteria: [] })) jira.add(c.jira);
+    if (!merged.has(c.id) || !recent(c.updated)) continue;
+    const tracker: Tracker | null = c.jira && JIRA_KEY.test(c.jira) && !MAE_KEY.test(c.jira) ? "jira" : c.linear && LINEAR_KEY.test(c.linear) ? "linear" : null;
+    const key = tracker === "jira" ? c.jira! : c.linear!;
+    if (!tracker || theirs.has(`${tracker}:${key}`) || existsSync(debriefFile(key, tracker))) continue;
+    if (ready({ key, source: tracker, title: c.title, criteria: [] })) theirs.set(`${tracker}:${key}`, { key, ...(tracker === "linear" ? { tracker } : {}) });
   }
-  return [...mae, ...jira];
+  return [...mae, ...theirs.values()];
 }

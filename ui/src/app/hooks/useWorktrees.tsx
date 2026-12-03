@@ -17,7 +17,7 @@ export function useWorktrees(S: CampState | null, conversation: Conversation | u
     return (root: FileRoot) => {
       const w = worktrees.find((x) => x.link === root.link && x.path === root.path);
       return w ? <NextStep key={w.path} compact ws={w} pr={(S?.prs ?? []).find((p) => p.path === w.path)} running={convRunning} status={conversation.status}
-        title={conversation.title} ticket={conversation.jira} lastRun={conversation.expeditions.at(-1)} refresh={stepLooks} onChanged={stepChanged} /> : null;
+        title={conversation.title} ticket={conversation.jira ?? conversation.linear} lastRun={conversation.expeditions.at(-1)} refresh={stepLooks} onChanged={stepChanged} /> : null;
     };
   }, [conversation, worktrees, S?.prs, convRunning, stepLooks, stepChanged]);
   return { worktrees, mergedPaths, stepLooks, stepChanged, worktreeStep };

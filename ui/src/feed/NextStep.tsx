@@ -63,7 +63,7 @@ type Action = "commit" | "push" | "pr" | "feedback" | "resume" | "remove";
 const LABEL: Record<Action, string> = { commit: "Commit…", push: "Push", pr: "Pull request…", feedback: "Bring in feedback", resume: "Resume", remove: "Remove the worktree" };
 
 // ws: the worktree the conversation works in (none: it works in your own checkout, where only a failed run has a next step).
-// title: the conversation's (the start of a commit message). ticket: its Jira key. lastRun: its latest run.
+// title: the conversation's (the start of a commit message). ticket: its Jira or Linear key. lastRun: its latest run.
 // With work in several repositories: repo names the one this strip is about, others says how many
 // more there are (and opens the Files panel, where each has its own). compact: one of those, on its
 // row in Files: no stages, no branch (the row has it), and nothing while the crew is working.
@@ -190,7 +190,7 @@ export function NextStep({ ws, pr, running, status, title, ticket, lastRun, repo
       )}
       {open === "pr" && ws && (
         <PrDialog w={ws} expId={lastRun} onClose={close}
-          onDone={(r) => { setOpen(null); setNote(`${r.updated ? "Pull request updated" : "Pull request opened"}: ${r.url}${r.jira ? ` · ${r.jira}` : ""}`); changed(); }} />
+          onDone={(r) => { setOpen(null); setNote(`${r.updated ? "Pull request updated" : "Pull request opened"}: ${r.url}${r.jira || r.linear ? ` · ${r.jira ?? r.linear}` : ""}`); changed(); }} />
       )}
       <Presence>{open === "remove" && ws && (
         <Confirm title="Remove this worktree?" action="Remove the worktree" danger busy={busy} onConfirm={remove} onCancel={close}>

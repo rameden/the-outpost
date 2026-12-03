@@ -74,7 +74,7 @@ test("with no folder attached, files aren't looked for; opened with words, it st
 
 // Settings, Activity, Tickets, Notes and Memory are found by typing; the box opens short.
 function showMore(extra: Partial<Parameters<typeof Palette>[0]> = {}) {
-  const ran: string[] = [], onOpenJira = vi.fn();
+  const ran: string[] = [], onOpenTicket = vi.fn();
   const item = (id: string, group: PaletteItem["group"], label: string, hint?: string): PaletteItem => ({ id, group, label, hint, icon: "file", run: () => ran.push(id) });
   const items = [item("do:new", "Do", "Start a new conversation", "/new"),
     item("s:limits", "Settings", "Settings: Limits & budget", "Safety"), item("s:memory", "Settings", "Settings: Memory", "Knowledge"),
@@ -82,10 +82,10 @@ function showMore(extra: Partial<Parameters<typeof Palette>[0]> = {}) {
     item("t:MAE-1", "Tickets", "MAE-1: Write the tour", "Mae"), item("n:1", "Notes", "Release checklist", "Note"),
     item("m:1", "Memory", "Prefers short answers", "You"),
     ...Array.from({ length: 9 }, (_, i) => item(`t:MAE-${i + 10}`, "Tickets", `MAE-${i + 10}: Chore ${i}`, "Mae"))];
-  render(<Palette items={items} roots={[]} jira onOpenJira={onOpenJira} onOpenFile={() => {}} onClose={() => {}} {...extra} />);
+  render(<Palette items={items} roots={[]} trackers={{ jira: true, linear: true }} onOpenTicket={onOpenTicket} onOpenFile={() => {}} onClose={() => {}} {...extra} />);
   const box = screen.getByRole("combobox") as HTMLInputElement;
   const options = () => screen.queryAllByRole("option").map((o) => o.querySelector(".palette-label")!.textContent);
-  return { ran, onOpenJira, box, options };
+  return { ran, onOpenTicket, box, options };
 }
 
 test("the quiet groups wait for a word, then each is capped; Enter jumps straight to a Settings section", () => {
@@ -105,18 +105,22 @@ test("the quiet groups wait for a word, then each is capped; Enter jumps straigh
   expect(options().length).toBe(5);
 });
 
-test("Jira tickets are found by key or title once two letters are typed, and open on the Tickets page", async () => {
+test("Jira tickets and Linear issues are found by key or title once two letters are typed, and open on the Tickets page", async () => {
   vi.stubGlobal("fetch", vi.fn(async (url: string) => {
     gets.push(url);
-    return new Response(JSON.stringify({ issues: url.includes("q=nav") ? [{ key: "MP-601", summary: "Fix the nav" }] : [] }));
+    const found = !url.includes("q=nav") ? [] : url.startsWith("/api/linear") ? [{ key: "ENG-7", summary: "Nav in Linear" }] : [{ key: "MP-601", summary: "Fix the nav" }];
+    return new Response(JSON.stringify({ issues: found }));
   }));
-  const { box, options, onOpenJira } = showMore();
+  const { box, options, onOpenTicket } = showMore();
   fireEvent.change(box, { target: { value: "nav" } });
   await act(async () => { await vi.advanceTimersByTimeAsync(300); });
-  expect(gets).toEqual(["/api/jira/issues?q=nav"]);
-  expect(options()).toEqual(["MP-601: Fix the nav"]);
+  expect(gets).toEqual(["/api/jira/issues?q=nav", "/api/linear/issues?q=nav"]);
+  expect(options()).toEqual(["MP-601: Fix the nav", "ENG-7: Nav in Linear"]);
   fireEvent.keyDown(box, { key: "Enter" });
-  expect(onOpenJira).toHaveBeenCalledWith("MP-601");
+  expect(onOpenTicket).toHaveBeenCalledWith({ key: "MP-601", tracker: "jira" });
+  fireEvent.keyDown(box, { key: "ArrowDown" });
+  fireEvent.keyDown(box, { key: "Enter" });
+  expect(onOpenTicket).toHaveBeenLastCalledWith({ key: "ENG-7", tracker: "linear" });
 });
 
 // Loose matching, best first; / for the commands only; the pages and the crew to go to.

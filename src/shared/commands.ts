@@ -56,7 +56,7 @@ export const COMMAND_REGISTRY = [
   { name: "orbit", args: "[demo]", description: "Watch the {crew} at work as a solar system, full screen (/orbit demo plays a pretend {camp})", category: "Getting about", surfaces: ["ui"], busy: "dispatch" },
   { name: "trail", description: "See the plan as a trail: each step, who's on it, and what it waits for, full screen", category: "Getting about", surfaces: ["ui"], busy: "dispatch" },
   { name: "constellation", description: "See everything the {crew} remembers as a map of stars, full screen", category: "Getting about", surfaces: ["ui"], busy: "dispatch" },
-  { name: "tickets", description: "Open Tickets: the Outpost's own and Jira's, and which Jira ones show", category: "Getting about", surfaces: ["ui"], busy: "dispatch" },
+  { name: "tickets", description: "Open Tickets: the Outpost's own, Jira's and Linear's, and which of theirs show", category: "Getting about", surfaces: ["ui"], busy: "dispatch" },
   { name: "ticket", description: "Start a ticket: pick it, check it, say where and who", category: "Getting about", surfaces: ["ui"], busy: "dispatch" },
   { name: "settings", args: "[section]", description: "Open Settings (on a section, if you name one: /settings models)", category: "Getting about", surfaces: ["ui"], busy: "dispatch" },
   { name: "connectors", description: "Open Settings → Connectors", category: "Getting about", surfaces: ["ui"], busy: "dispatch", hidden: true },
