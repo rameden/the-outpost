@@ -1,0 +1,8 @@
+// The two ticket trackers the page can read from. Their issues come back in the same shapes
+// (JiraRef, JiraCard, JiraDetail), so what differs is only the name, where the camp is asked, and
+// which setting holds its write-back; a ticket carries its tracker rather than guessing from its key.
+export type Tracker = "jira" | "linear";
+export const TRACKERS = {
+  jira: { name: "Jira", api: "/api/jira", write: "jiraWrite", noun: "ticket" },
+  linear: { name: "Linear", api: "/api/linear", write: "linearWrite", noun: "issue" },
+} as const;

@@ -23,16 +23,16 @@ async function startFromTrigger(t: Trigger, item: TriggerItem) {
   if (t.worktree) {
     const repos = new Set((await linkedRepos()).filter((r) => r.access === "write").map((r) => r.link));
     const wanted = t.link ? [t.link] : project.links ?? [];
-    const chosen = Object.fromEntries(wanted.filter((l) => repos.has(l)).map((l) => [l, { mode: "new" as const, branch: `camp/${t.kind === "jira" ? item.id.toLowerCase() : `issue-${item.id.slice(1)}`}` }]));
+    const chosen = Object.fromEntries(wanted.filter((l) => repos.has(l)).map((l) => [l, { mode: "new" as const, branch: `camp/${t.kind === "jira" || t.kind === "linear" ? item.id.toLowerCase() : `issue-${item.id.slice(1)}`}` }]));
     try { if (Object.keys(chosen).length) workspaces = await prepareWorkspaces(chosen, item.title, randomUUID()); }
     catch (e: any) { failed(`trigger ${t.name}`, e); }
   }
   const links = [...new Set([...(t.link ? [t.link] : []), ...Object.keys(workspaces ?? {})])];
-  const shown = `${t.kind === "jira" ? item.id : `Issue ${item.id}`}: ${item.title}`;
+  const shown = `${t.kind === "jira" || t.kind === "linear" ? item.id : `Issue ${item.id}`}: ${item.title}`;
   const stillRunning = (id: string) => runningWork().has(id) || queuedWork().some((q) => q.id === id);
   const w = enqueue({ label: `trigger:${t.name}`, task: shown.slice(0, 90), run: async (signal, id, steering) => {
     const r = await runExpedition(brief, { signal, id, steering, stillRunning, displayTask: shown, workspaces, project: project.id, links, by: `trigger:${t.name}`,
-      ...(item.jira ? { jira: item.jira } : {}) });
+      ...(item.jira ? { jira: item.jira } : {}), ...(item.linear ? { linear: item.linear } : {}) });
     void titleConversation(id, shown, r.text);
     return r;
   } });

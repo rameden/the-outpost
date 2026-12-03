@@ -15,6 +15,7 @@ import { handEdits, handEditsSection, notesAfterEdits } from "./handedits.servic
 import { writeUp } from "./prvoice.service.js";
 import { jiraConnected, ticketDetail } from "../integrations/jira.service.js";
 import { pullMerged } from "../integrations/jiramoments.service.js";
+import type { TicketRef } from "../integrations/writeback.service.js";
 import { loadLinks } from "./links.service.js";
 import { OUTPOST } from "../../config/outpost.js";
 import { checked, fail, tryGit } from "./repos.service.js";
@@ -150,6 +151,15 @@ export function ticketOf(w: Where, expedition?: string): string | undefined {
   const hit = (expedition ? turns.find((t) => t.expedition === expedition) : undefined) ?? [...turns].reverse().find((t) => t.workspaces?.[w.link]?.path === w.path);
   return hit ? turns.find((t) => t.thread === hit.thread && t.jira)?.jira : undefined;
 }
+// The same, for a ticket in either tracker: { jira } or { linear }.
+export function ticketRefOf(w: Where, expedition?: string): TicketRef | undefined {
+  const turns = allTurns();
+  const hit = (expedition ? turns.find((t) => t.expedition === expedition) : undefined) ?? [...turns].reverse().find((t) => t.workspaces?.[w.link]?.path === w.path);
+  if (!hit) return undefined;
+  const mine = turns.filter((t) => t.thread === hit.thread);
+  const jira = mine.find((t) => t.jira)?.jira, linear = mine.find((t) => t.linear)?.linear;
+  return jira ? { jira } : linear ? { linear } : undefined;
+}
 
 // ---------- The watch ----------
 export const PRWATCH_PATH = "camp/prwatch.json";
@@ -217,7 +227,7 @@ export async function checkPullRequests(now = Date.now()): Promise<PrState[]> {
         if (found) next[ws.path] = found;
         // Merged since the last look: say so on its ticket, if you've turned write-back on (jiramoments.service.ts).
         if (was?.state === "OPEN" && found?.state === "MERGED") {
-          void pullMerged(c.id, ticketOf({ link, path: ws.path }), found.url).catch(() => { /* the ticket goes without */ });
+          void pullMerged(c.id, ticketRefOf({ link, path: ws.path }), found.url).catch(() => { /* the ticket goes without */ });
           // An Outpost ticket's work merged: it's done.
           if (c.ticket && advanceTicket(c.ticket, "done")) emit({ type: "notice", who: "Tickets", emoji: "🎫", depth: 0, text: `${c.ticket} is done: its pull request was merged.` });
         }

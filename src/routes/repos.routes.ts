@@ -5,7 +5,7 @@ import { checked, linkedRepos, workspaceStatus, commitWorkspace, openPullRequest
 import { prWatchOn, setPrWatch } from "../services/outposts/settings.service.js";
 import { w as word } from "../services/crew/words.service.js";
 import { briefFor, loadTriggers, pullItems, saveTriggers, PR_TASK, type Trigger } from "../services/jobs/triggers.service.js";
-import { draftPullRequest, updatePullRequest, ticketOf, checkPullRequests, markSeen, checkPulls, conversationOf, freshPulls, pulls, pullSays, readyToMerge, waitsOnYou, type Pulls } from "../services/projects/pulls.service.js";
+import { draftPullRequest, updatePullRequest, ticketRefOf, checkPullRequests, markSeen, checkPulls, conversationOf, freshPulls, pulls, pullSays, readyToMerge, waitsOnYou, type Pulls } from "../services/projects/pulls.service.js";
 import { checkTeamPulls, freshTeamPulls, teamPulls, teamPullSays, type TeamPulls } from "../services/projects/teampulls.service.js";
 import { noteAsked } from "../services/jobs/nightshift.service.js";
 import { checkpointDiff, undoCheckpoint } from "../services/run/checkpoints.service.js";
@@ -13,7 +13,7 @@ import { allTurns } from "../stores/threads.store.js";
 import { githubStatus, switchGithub } from "../services/integrations/github.service.js";
 import { projectOf } from "../services/projects/conversations.service.js";
 import { recordSignal } from "../stores/signals.store.js";
-import { writeBack } from "../services/integrations/jira.service.js";
+import { writeBackTo } from "../services/integrations/writeback.service.js";
 import { runningWork } from "../services/run/queue.service.js";
 import { startFromPull } from "../services/jobs/trigger-work.service.js";
 import { refuse, send } from "../utils/http.js";
@@ -87,9 +87,10 @@ export const reposRoutes: Route[] = [
       return send(res, 200, { ok: true, url, updated: true });
     }
     const url = await openPullRequest(at(body), body.title, body.body);
-    const jira = await writeBack("pr", ticketOf(at(body), body.expedition), { url });
+    // The ticket's tracker hears of it, if you've turned that on: what was done comes back as jira (or linear), a line to show.
+    const wrote = await writeBackTo("pr", ticketRefOf(at(body), body.expedition), { url });
     after();
-    return send(res, 200, { ok: true, url, ...(jira ? { jira } : {}) });
+    return send(res, 200, { ok: true, url, ...(wrote ? { [wrote.who === "Jira" ? "jira" : "linear"]: wrote.text } : {}) });
   }, { fails: 400 }),
   // A title and description drafted from the record, for you to edit ({ expedition, base }).
   post("/api/repo/pr/draft", { ...AT, expedition: optionalText, base: optionalText }, async ({ res, body }) => send(res, 200, await draftPullRequest(at(body), { expedition: body.expedition, base: body.base })), { fails: 400 }),

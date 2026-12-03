@@ -462,6 +462,22 @@ export function searchDocs(terms: string[], scope: Scope, limit = 300): Hit[] {
   });
 }
 
+// What the index was built from, as one string: it's the same exactly while no source file has
+// changed, so whoever derives something from the index (the vectors) can tell there's nothing to do.
+export function indexStamp(): string {
+  return withIndex((db) => (db.prepare("SELECT path, stamp FROM sources ORDER BY path").all() as { path: string; stamp: string }[]).map((s) => `${s.path}=${s.stamp}`).join("\n"));
+}
+
+// The pieces whose meaning is kept as well as their words (meaning.service.ts): memory lines, wiki
+// stretches, answered runs, and what each session was asked and what it answered. A transcript's
+// messages in between aren't among them: there are twenty times as many, mostly tool results.
+// Within a scope, or (none given) all of them.
+export function meantDocs(scope?: Scope): Doc[] {
+  const where = scope ? scopeSql(scope) : { sql: "1", args: [] };
+  if (!where) return [];
+  return withIndex((db) => db.prepare(`SELECT ${COLS} FROM docs d WHERE (d.kind IN ('memory', 'wiki') OR (d.kind = 'turn' AND d.role = 'turn') OR (d.kind = 'session' AND d.role IN ('asked', 'answered'))) AND ${where.sql} ORDER BY d.id`).all(...where.args) as unknown as Doc[]);
+}
+
 // Every piece of one thing, in order: a session's messages, a conversation's runs, a page's stretches.
 export function docsOf(kind: DocKind, key: string): Doc[] {
   return withIndex((db) => db.prepare(`SELECT ${COLS} FROM docs d WHERE d.kind = ? AND d.key = ? ORDER BY d.seq, d.id`).all(kind, key) as unknown as Doc[]);
