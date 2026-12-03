@@ -177,7 +177,7 @@ test("typed text, a note, what was said and a console line's stack can be left o
   refused({ stacks: [0] }, /console line 0 has no stack/);
 });
 
-test("everything the ticket and the crew's reading would carry is in the preview: every string of the report found in either, and every picture", () => {
+test("everything the ticket and the crew's reading (the report's text and its Playwright test) would carry is in the preview: every string of the report found in either, and every picture", () => {
   const r: BugReport = { ...report, title: "Saving the guest list fails",
     start: { url: `${at}?invite=start-tok-111`, title: "App" }, end: { url: `${at}/done?k=end-tok-222`, title: "Done" },
     from: { via: "link", at: "2026-12-03T09:00:00.000Z", name: "the save bug link" },
@@ -186,7 +186,9 @@ test("everything the ticket and the crew's reading would carry is in the preview
       { n: 5, at: 1100, url: at, kind: "note", text: "went wrong here, phone 0777", wrong: true },
       { n: 6, at: 1200, url: at, kind: "note", text: "an aside about seat 12A" },
       { n: 7, at: 1300, url: at, kind: "navigate", to: `${at}/next?x=nav-tok-444`, how: "address" },
-      { n: 8, at: 1400, url: at, kind: "select", target: { tag: "select", label: "Meal plan", css: "#meal" }, value: "veg-555", option: "Vegetarian dinner" }],
+      { n: 8, at: 1400, url: at, kind: "select", target: { tag: "select", label: "Meal plan", css: "#meal" }, value: "veg-555", option: "Vegetarian dinner" },
+      { n: 9, at: 1450, url: at, kind: "click", target: { tag: "button", role: "button", name: "Pay now", testId: "pay-btn-666", css: "#pay" }, x: 1, y: 1 },
+      { n: 10, at: 1460, url: at, kind: "click", target: { tag: "span", css: "div.seat:nth-of-type(3)", hosts: ["seat-picker-777", "seat-row.first"] }, x: 1, y: 1 }],
     console: [...report.console, { at: 1300, level: "error", text: "boom at checkout", source: "https://cdn.example/app.js:10", stack: "at payWith (app.js:10)\nat onClick (app.js:2)" }, { at: 5, level: "log", text: "never-leaves-log" }],
     network: [...report.network, { at: 1500, method: "GET", url: "http://localhost:5173/fine-ok", type: "Document", status: 200, responseBody: "never-leaves-body" }] };
   const skip = new Set(["kind", "how", "level", "tag", "role", "scheme", "version", "via", "css", "userAgent", "mimeType"]);
@@ -194,7 +196,8 @@ test("everything the ticket and the crew's reading would carry is in the preview
   const flat = (t: string) => t.replace(/\s+/g, " ");
   for (const [raw, keep] of [[{}, true], [{ requests: [1], console: [0], typed: [3], notes: [5], said: ["expected"], shots: ["3.jpg"] }, true], [{ bodies: [0], stacks: [2], notes: [4], said: ["actual"] }, false]] as const) {
     const cut = checkCut(r, raw, size);
-    const ticket = draftWithCut(r, cut, keep), reading = reportText(keep ? applyCut(r, cut) : r);
+    // (The crew's reading is bug_report's text and bug_report_test's: both are made from the same copy.)
+    const ticket = draftWithCut(r, cut, keep), read = keep ? applyCut(r, cut) : r, reading = `${reportText(read)}\n${playwrightOf(read)}`;
     const out = flat(`${ticket.title}\n${ticket.criteria.join("\n")}\n${ticket.description}\n${reading}`);
     const shown = leavingText(leavingOf(r, cut, keep)).map(flat);
     for (const leaf of leaves(r)) {

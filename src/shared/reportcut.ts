@@ -3,10 +3,10 @@
 // Nothing leaves when a ticket is drafted from a report: the draft is written here from the report
 // alone and kept as an Outpost ticket. What's made from it leaves later, when a crew member's model
 // reads it: the ticket's text (when one works on it, or it's attached to a message), and the report
-// itself through the crew's bug_report tool (its text, and a picture when one is asked for), which
-// the ticket points them to. A cut is chosen before a ticket is drafted (the Browser panel's
-// ReportLeaving) and kept with the report by default (its cuts.json), so the crew's reading leaves
-// out the same; not kept, it's only the ticket's.
+// itself through the crew's bug_report tools (its text, a picture when one is asked for, and a
+// Playwright test written from it), which the ticket points them to. A cut is chosen before a
+// ticket is drafted (the Browser panel's ReportLeaving) and kept with the report by default (its
+// cuts.json), so the crew's reading leaves out the same; not kept, it's only the ticket's.
 //
 // A cut only takes away: requests by their place in the report's list, or only what they sent and
 // were answered (bodies); console lines, or only their stacks; what was typed in a step (typed, by
@@ -17,7 +17,7 @@
 // (services/browser/reportcut.service.ts); applying it, and saying what would leave, are here, so
 // the page shows exactly what the server builds.
 
-import { errorLine, failedRequest, IN_READING, IN_TICKET, shotsOf, stepLine, type BugReport, type ReportOrigin } from "./bugreport.js";
+import { errorLine, failedRequest, IN_READING, IN_TICKET, sayLocator, shotsOf, stepLine, type BugReport, type ReportOrigin, type ReportStep } from "./bugreport.js";
 
 export type CutBox = { x: number; y: number; w: number; h: number };
 export type Said = "expected" | "actual";
@@ -98,7 +98,7 @@ export function allOut(report: BugReport): ReportCut {
 
 // Where one thing goes: into the ticket's text, and into the crew's reading of the report.
 export type Goes = { ticket: boolean; crew: boolean };
-export type LeavingStep = { i: number; n: number; kind: string; line: string; page?: string; typed?: { text: string; out: boolean; goes: Goes }; note?: { out: boolean }; goes: Goes };
+export type LeavingStep = { i: number; n: number; kind: string; line: string; page?: string; finds?: string[]; typed?: { text: string; out: boolean; goes: Goes }; note?: { out: boolean }; goes: Goes };
 export type LeavingRequest = { i: number; method: string; url: string; status: string; type: string; out: boolean; body?: { sent?: string; answered?: string; out: boolean; goes: Goes }; goes: Goes };
 export type LeavingLine = { i: number; text: string; source?: string; stack?: { text: string; out: boolean; goes: Goes }; out: boolean; goes: Goes };
 export type LeavingSaid = { which: Said; text: string; out: boolean; goes: Goes };
@@ -108,6 +108,20 @@ export type Leaving = {
   said: LeavingSaid[]; steps: LeavingStep[]; requests: LeavingRequest[]; console: LeavingLine[]; pictures: LeavingPicture[];
   others: { requests: number; console: number }; // that nothing made from the report carries
 };
+
+// What the crew's Playwright test (bug_report_test) finds a step's element or choice by that the
+// step's line doesn't say: an element by its data-testid whenever it has one, and by the path of
+// each shadow host it's inside when it's found by its own path; a choice by its value where the
+// line shows the option's words. (It goes with the rest of the crew's reading: nothing here is
+// something a cut leaves out.)
+function findsOf(s: ReportStep): string[] {
+  const out: string[] = [];
+  const l = "target" in s ? s.target : undefined;
+  if (l?.testId && !sayLocator(l).includes(JSON.stringify(l.testId))) out.push(`data-testid ${JSON.stringify(l.testId)}`);
+  if (l && !l.testId && !(l.role && l.name) && !l.label && !l.placeholder && !l.text && l.hosts?.length) out.push(`inside ${l.hosts.join(" › ")}`);
+  if (s.kind === "select" && s.option && s.option !== s.value) out.push(`value ${JSON.stringify(s.value)}`);
+  return out;
+}
 
 const answerOf = (r: BugReport["network"][number]) => (r.status ? `${r.status}${r.statusText ? ` ${r.statusText}` : ""}` : r.error || "no answer");
 
@@ -131,10 +145,10 @@ export function leavingOf(report: BugReport, cut: ReportCut, keep: boolean): Lea
       const note = s.kind === "note";
       const out = note && noteOut.has(i);
       const typed = s.kind === "type" && !s.masked && s.text ? { text: s.text, out: typedOut.has(i), goes: goes(true, typedOut.has(i)) } : undefined;
-      const sent = ticketCopy.steps.find((x) => x.n === s.n);
+      const sent = ticketCopy.steps.find((x) => x.n === s.n), finds = findsOf(s);
       return {
         i, n: s.n, kind: s.kind, line: stepLine(sent ?? s),
-        ...(s.kind !== "navigate" && !note ? { page: s.url } : {}),
+        ...(s.kind !== "navigate" && !note ? { page: s.url } : {}), ...(finds.length ? { finds } : {}),
         ...(typed ? { typed } : {}), ...(note ? { note: { out } } : {}),
         goes: goes(s.kind !== "scroll", out),
       };
@@ -169,7 +183,7 @@ export function leavingText(l: Leaving): string[] {
   return [
     l.head.id, l.head.title, l.head.created, l.head.start, l.head.end, ...(l.head.from?.name ? [l.head.from.name] : []),
     ...l.said.map((s) => s.text),
-    ...l.steps.flatMap((s) => [s.line, ...(s.page ? [s.page] : []), ...(s.typed ? [s.typed.text] : [])]),
+    ...l.steps.flatMap((s) => [s.line, ...(s.page ? [s.page] : []), ...(s.finds ?? []), ...(s.typed ? [s.typed.text] : [])]),
     ...l.requests.flatMap((r) => [`${r.method} ${r.url} → ${r.status}`, r.type, ...(r.body?.sent ? [r.body.sent] : []), ...(r.body?.answered ? [r.body.answered] : [])]),
     ...l.console.flatMap((c) => [c.text, ...(c.source ? [c.source] : []), ...(c.stack ? [c.stack.text] : [])]),
     ...l.pictures.map((p) => p.label),

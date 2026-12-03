@@ -164,3 +164,28 @@ test("a picture too big to show isn't decoded to block parts out of it: it's sai
   assert.match(String(await run("bug_report", { action: "shot", id: "br-b1gcut00", step: 1 })), /^The picture for step 1 of br-b1gcut00 is too big to show you here \(8100×4000\)/);
   assert.ok(performance.now() - t < 200);
 });
+
+test("a picture with a box on it bigger than a screen is withheld, as one that can't be read is: a few hundred bytes that say 4096×4096 aren't decoded", async () => {
+  const { paddedJpeg } = await import("../../tests/helpers/jpeg.ts");
+  const { keepCut } = await import("../stores/bugreports.store.ts");
+  saveReport({ ...report, id: "br-t4llcut0" }, new Map([["1.jpg", paddedJpeg(4096, 4096)]]));
+  keepCut("br-t4llcut0", { boxes: { "1.jpg": [{ x: 0, y: 0, w: 100, h: 100 }] } });
+  const t = performance.now();
+  assert.equal(await run("bug_report", { action: "shot", id: "br-t4llcut0", step: 1 }), "The picture for step 1 of br-t4llcut0 has parts the user blocked out, and it can't be shown here with them blocked out.");
+  assert.ok(performance.now() - t < 200);
+});
+
+test("a picture that comes out of blocking bigger than can be shown isn't handed on, and isn't kept", async () => {
+  const { paddedJpeg } = await import("../../tests/helpers/jpeg.ts");
+  const { keepCut } = await import("../stores/bugreports.store.ts");
+  const stored = paddedJpeg(2048, 1024, 0x0a); // a few hundred bytes, written again as about 10 MB
+  assert.ok(stored.length < 1024);
+  saveReport({ ...report, id: "br-gr0wcut0" }, new Map([["1.jpg", stored]]));
+  keepCut("br-gr0wcut0", { boxes: { "1.jpg": [{ x: 0, y: 0, w: 8, h: 8 }] } });
+  const said = await run("bug_report", { action: "shot", id: "br-gr0wcut0", step: 1 });
+  assert.match(String(said), /^The picture for step 1 of br-gr0wcut0, with the parts the user blocked out, is too big to show you here \(9\.8 MB\)\. The user can see it in the Browser panel\.$/);
+  // Asked again, it's the same answer, without writing the picture again.
+  const t = performance.now();
+  assert.equal(await run("bug_report", { action: "shot", id: "br-gr0wcut0", step: 1 }), said);
+  assert.ok(performance.now() - t < 20);
+});

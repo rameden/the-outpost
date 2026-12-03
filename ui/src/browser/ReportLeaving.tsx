@@ -186,6 +186,7 @@ export function ReportLeaving({ report, kept, broken, onBack, onDrafted, onError
                 <div className="browser-leave-check"><span className="browser-report-n">{s.n}</span><span className="browser-report-line">{s.line}</span><Where goes={s.goes} /></div>
               )}
               {s.page && <small className="browser-leave-url sub">on {s.page}</small>}
+              {s.finds && <small className="browser-leave-url sub">the {w("crew")}'s test finds it by {s.finds.join(", ")}</small>}
               {s.typed && (
                 <Check sub on={!s.typed.out} label={`Send what was typed at step ${s.n}`} onChange={(on) => flip("typed", s.i, !on)}>
                   <span className={cx("browser-report-line", s.typed.out && "struck")}>With what was typed: <code>{s.typed.text}</code></span><Where goes={s.typed.goes} />
@@ -195,7 +196,7 @@ export function ReportLeaving({ report, kept, broken, onBack, onDrafted, onError
             </li>
           ))}
         </ol>
-        <small className="browser-leave-hint">A step's page goes only in the {w("crew")}'s reading. What was typed into a password or card field was never kept: those steps say masked.</small>
+        <small className="browser-leave-hint">A step's page, and what the {w("crew")}'s test finds an element by, go only in the {w("crew")}'s reading. What was typed into a password or card field was never kept: those steps say masked.</small>
       </section>
 
       <section className="browser-leave-part" aria-label="Requests">
