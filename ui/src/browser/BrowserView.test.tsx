@@ -54,6 +54,32 @@ test("a press the pointer is taken from lets go on the page; a release with no p
   expect(mouse().map((i) => i.kind === "mouse" && [i.type, i.x, i.y, i.button])).toEqual([["down", 10, 20, "right"], ["up", 375, 812, "right"]]);
 });
 
+test("a second button pressed and let go while one is held is sent as its own press and release", async () => {
+  const el = view();
+  fireEvent.pointerDown(el, { clientX: LEFT + 10, clientY: TOP + 10, button: 0, buttons: 1, pointerId: 1 });
+  fireEvent.pointerMove(el, { clientX: LEFT + 10, clientY: TOP + 10, button: 2, buttons: 3, pointerId: 1 });
+  fireEvent.pointerMove(el, { clientX: LEFT + 10, clientY: TOP + 10, button: 2, buttons: 1, pointerId: 1 });
+  fireEvent.pointerUp(el, { clientX: LEFT + 10, clientY: TOP + 10, button: 0, buttons: 0, pointerId: 1 });
+  await settle();
+  expect(mouse().map((i) => i.kind === "mouse" && `${i.type} ${i.button}`)).toEqual(["down left", "down right", "up right", "up left"]);
+});
+
+test("a picture still held from the tab shown before isn't drawn, and a click isn't mapped against it", async () => {
+  const frames = frameStore();
+  frames.set({ ...PHONE, tab: "b" });
+  render(<BrowserView tab="a" frames={frames} fixed />);
+  const el = screen.getByRole("application");
+  el.getBoundingClientRect = () => ({ left: 0, top: 0, width: 1000, height: 1000, right: 1000, bottom: 1000, x: 0, y: 0, toJSON() {} });
+  expect(el.querySelector("img")).toBeNull();
+  expect(screen.getByText("Waiting for the page…")).toBeTruthy();
+  fireEvent.pointerDown(el, { clientX: LEFT + 10, clientY: TOP + 10, button: 0, buttons: 1, pointerId: 1 });
+  await settle();
+  expect(mouse()).toEqual([]);
+  // This tab's own picture, once it comes, is.
+  act(() => frames.set(PHONE));
+  expect(el.querySelector("img")).toBeTruthy();
+});
+
 test("a composing keyboard's text is sent once, and its keys aren't sent at all", async () => {
   const el = view();
   fireEvent.pointerDown(el, { clientX: LEFT + 10, clientY: TOP + 10, button: 0, buttons: 1, pointerId: 1 });

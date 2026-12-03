@@ -665,6 +665,17 @@ const openOn = async (t = "a") => {
   await vi.waitFor(() => expect(streams.at(-1)?.url).toContain(`tab=${t}`));
 };
 
+test("where the bar is narrow, the … menu closes once something in it is chosen, and the keyboard goes back to its button", async () => {
+  await openOn();
+  const more = screen.getByRole("button", { name: "Bug reports and developer tools" });
+  fireEvent.click(more);
+  expect(more.getAttribute("aria-expanded")).toBe("true");
+  fireEvent.click(screen.getByRole("button", { name: "Developer tools" }));
+  expect(more.getAttribute("aria-expanded")).toBe("false");
+  expect(document.activeElement).toBe(more);
+  expect(screen.getByRole("region", { name: "Developer tools" })).toBeTruthy();
+});
+
 test("the </> button shows the page's errors while closed, opens the drawer under the page, and is remembered", async () => {
   await openOn();
   expect(screen.queryByRole("region", { name: "Developer tools" })).toBeNull();

@@ -36,6 +36,7 @@ const DOUBLE_CLICK_MS = 500;
 
 type Point = { x: number; y: number };
 type Button = ReturnType<typeof buttonOf>;
+const BIT: Record<Button, number> = { left: 1, right: 2, middle: 4, none: 0 }; // each button in a pointer event's `buttons`
 
 // tab: the tab shown. frames: where its pictures come. onError: an input or resize the server turned
 // down (the tab may have closed). locked: a crew member is using it, so your input isn't sent.
@@ -43,7 +44,10 @@ type Button = ReturnType<typeof buttonOf>;
 export function BrowserView({ tab, frames, dropped = false, onError, onEscape, locked = false, fixed = false }: {
   tab: string; frames: FrameStore; dropped?: boolean; onError?: (e: unknown) => void; onEscape?: () => void; locked?: boolean; fixed?: boolean;
 }) {
-  const frame = useFrame(frames);
+  // (Right after the front tab changes the store may still hold the last tab's picture, for a
+  // moment: it isn't this tab's, so it isn't drawn or clicked on.)
+  const stored = useFrame(frames);
+  const frame = stored?.tab === tab ? stored : null;
   const area = useRef<HTMLDivElement>(null);
   const keys = useRef<HTMLTextAreaElement>(null);
   const latest = useRef({ onError, onEscape, locked, fixed });
@@ -80,15 +84,18 @@ export function BrowserView({ tab, frames, dropped = false, onError, onEscape, l
   // clamp: a held press, which goes to the nearest point on the picture's edge instead.
   const at = (ev: { clientX: number; clientY: number }, clamp = false): Point | null => {
     const f = frames.get(), el = area.current;
-    if (!f || !el) return null;
+    if (!f || f.tab !== tab || !el) return null;
     const r = el.getBoundingClientRect();
     return toViewport(r, f, ev.clientX - r.left, ev.clientY - r.top, latest.current.fixed, clamp);
   };
 
   // A second press close by, soon after the first, is a double click (and a third a triple).
   const presses = useRef({ at: 0, x: 0, y: 0, count: 0 });
-  // The press that's been sent and not yet let go of: its button, and where the pointer last was.
-  const held = useRef<{ button: Button; last: Point } | null>(null);
+  // The buttons pressed (sent down and not yet let go of), and where the pointer last was. A second
+  // button pressed or let go while one is held comes as a move, not a press (pointer events chord them).
+  const held = useRef<{ buttons: Set<Button>; last: Point } | null>(null);
+  const press = (type: "down" | "up", button: Button, p: Point, ev: PointerEvent<HTMLDivElement>) =>
+    queue.push({ kind: "mouse", type, ...p, button, clicks: presses.current.count || 1, modifiers: modifiersOf(ev) });
   const down = (ev: PointerEvent<HTMLDivElement>) => {
     keys.current?.focus({ preventScroll: true });
     if (latest.current.locked) return;
@@ -99,16 +106,27 @@ export function BrowserView({ tab, frames, dropped = false, onError, onEscape, l
     const now = Date.now(), last = presses.current;
     const again = now - last.at < DOUBLE_CLICK_MS && Math.abs(p.x - last.x) < 5 && Math.abs(p.y - last.y) < 5;
     presses.current = { at: now, x: p.x, y: p.y, count: again ? last.count + 1 : 1 };
-    held.current = { button: buttonOf(ev.button), last: p };
-    queue.push({ kind: "mouse", type: "down", ...p, button: held.current.button, clicks: presses.current.count, modifiers: modifiersOf(ev) });
+    const button = buttonOf(ev.button);
+    held.current = { buttons: new Set([button]), last: p };
+    press("down", button, p, ev);
   };
-  // Let go (or the pointer was taken away): on the picture's edge if it's off it.
+  // Let go (on the picture's edge if it's off it): of the button the event is for, or of them all
+  // when the pointer was taken away (a cancel, a lost capture).
   const up = (ev: PointerEvent<HTMLDivElement>) => {
     const h = held.current;
     if (!h) return;
-    held.current = null;
     const p = at(ev, true) ?? h.last;
-    queue.push({ kind: "mouse", type: "up", ...p, button: h.button, clicks: presses.current.count || 1, modifiers: modifiersOf(ev) });
+    const one = ev.type === "pointerup" ? buttonOf(ev.button) : null;
+    for (const b of [...h.buttons]) if (!one || b === one || ev.buttons === 0) { h.buttons.delete(b); press("up", b, p, ev); }
+    if (!h.buttons.size || ev.type !== "pointerup") held.current = null;
+  };
+  // A button pressed or let go while another is held: ev.button says which, ev.buttons whether it's down now.
+  const chord = (ev: PointerEvent<HTMLDivElement>, p: Point) => {
+    const h = held.current, b = buttonOf(ev.button);
+    if (!h || ev.button < 0 || b === "none") return;
+    const isDown = (ev.buttons & BIT[b]) !== 0;
+    if (isDown && !h.buttons.has(b)) { h.buttons.add(b); press("down", b, p, ev); }
+    else if (!isDown && h.buttons.has(b)) { h.buttons.delete(b); press("up", b, p, ev); }
   };
   // Moves go one per animation frame: the newest one.
   const move = useRef<{ x: number; y: number; buttons: number; modifiers: number } | null>(null);
@@ -118,7 +136,7 @@ export function BrowserView({ tab, frames, dropped = false, onError, onEscape, l
     if (latest.current.locked) return;
     const p = at(ev, !!held.current);
     if (!p) return;
-    if (held.current) held.current.last = p;
+    if (held.current) { held.current.last = p; chord(ev, p); }
     move.current = { ...p, buttons: ev.buttons, modifiers: modifiersOf(ev) };
     if (frameAsked.current) return;
     frameAsked.current = requestAnimationFrame(() => {

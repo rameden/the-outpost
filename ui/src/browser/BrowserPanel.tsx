@@ -201,6 +201,9 @@ export const BrowserPanel = memo(function BrowserPanel({ onHide, onAttach, proje
   const recording = state?.recording;
   const reportsMenu = usePopover();
   const moreMenu = usePopover(); // the … menu, where the panel is narrow
+  // Something in the … menu was chosen: it closes, and the keyboard goes back to its button.
+  const moreToggle = useRef<HTMLButtonElement>(null);
+  const chosen = () => { if (!moreMenu.open) return; moreMenu.setOpen(false); moreToggle.current?.focus(); };
   const [reports, setReports] = useState<BugReportSummary[] | null>(null);
   const [viewing, setViewing] = useState<string | null>(null);
   const record = async () => {
@@ -319,7 +322,7 @@ export const BrowserPanel = memo(function BrowserPanel({ onHide, onAttach, proje
               )}
               <ViewportMenu emulation={front?.emulation} disabled={!front || locked} onChange={(c) => void look(c)} />
               <span className="browser-more" ref={moreMenu.box}>
-                <button type="button" className={cx("hist-icon browser-more-toggle", moreMenu.open && "on")} aria-expanded={moreMenu.open} aria-controls="browser-more-items"
+                <button ref={moreToggle} type="button" className={cx("hist-icon browser-more-toggle", moreMenu.open && "on")} aria-expanded={moreMenu.open} aria-controls="browser-more-items"
                   aria-label={`Bug reports and developer tools${!devtools && errors ? `, ${errors} ${errors === 1 ? "error" : "errors"}` : ""}`} title="Bug reports and developer tools"
                   onClick={() => moreMenu.setOpen((o) => !o)}>
                   <Icon name="more" />
@@ -329,9 +332,9 @@ export const BrowserPanel = memo(function BrowserPanel({ onHide, onAttach, proje
                   <button type="button" className={cx("hist-icon browser-record-toggle", recording && "on")} aria-pressed={!!recording} disabled={!front || !!front.crew || !!recording}
                     aria-label={recording ? "Recording a bug report" : "Record a bug report"}
                     title={recording ? "Recording: stop it from the bar above the page" : front?.crew ? `This is ${front.crew.name}'s tab: record on one of your own` : "Record what you do on this page as a bug report"}
-                    onClick={() => void record()}><Icon name="record" /></button>
+                    onClick={() => { chosen(); void record(); }}><Icon name="record" /></button>
                   <input ref={importFile} type="file" accept=".zip,application/zip" hidden aria-label="A bug report's file" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; void importFrom(f); }} />
-                  <LookbackMenu lookback={lookback} canReport={!!front && !front.crew} onReport={() => { setViewing(null); setLooking(true); }} onError={fail} />
+                  <LookbackMenu lookback={lookback} canReport={!!front && !front.crew} onReport={() => { setViewing(null); setLooking(true); }} onError={fail} onChosen={chosen} />
                   <span className="browser-shot" ref={reportsMenu.box}>
                     <button type="button" className="hist-icon" aria-label="Bug reports" aria-haspopup="menu" aria-expanded={reportsMenu.open} title="Bug reports: the ones you've recorded, and the ones sent to you"
                       onClick={() => reportsMenu.setOpen((o) => !o)}><Icon name="list" /></button>
@@ -340,14 +343,14 @@ export const BrowserPanel = memo(function BrowserPanel({ onHide, onAttach, proje
                         {reports === null ? <div className="browser-look-head">Looking…</div>
                           : reports.length === 0 ? <div className="browser-look-head">No bug reports yet. Record one with the button beside this.</div>
                           : reports.map((r) => (
-                            <button key={r.id} type="button" role="menuitem" className="mention-item" onClick={() => { reportsMenu.setOpen(false); setViewing(r.id); }}>
+                            <button key={r.id} type="button" role="menuitem" className="mention-item" onClick={() => { reportsMenu.setOpen(false); chosen(); setViewing(r.id); }}>
                               <span>{r.title}</span>
                               <small>{when(r.created)} · {r.steps} {r.steps === 1 ? "step" : "steps"}{r.failed ? ` · ${r.failed} failed` : ""}{r.errors ? ` · ${r.errors} ${r.errors === 1 ? "error" : "errors"}` : ""}{r.from ? ` · ${r.from === "link" ? "sent in" : "imported"}` : ""}</small>
                             </button>
                           ))}
                         <div className="browser-reports-from" role="group" aria-label="From someone else">
-                          <button type="button" role="menuitem" className="mention-item" title="A report someone recorded with the Outpost Recorder extension and sent you as a file" onClick={() => { reportsMenu.setOpen(false); importFile.current?.click(); }}><span>Import a report…</span></button>
-                          <button type="button" role="menuitem" className="mention-item" title="Make a one-time link someone without a key can send a report through" onClick={() => { reportsMenu.setOpen(false); setAsking(true); }}><span>Ask for a bug report…</span></button>
+                          <button type="button" role="menuitem" className="mention-item" title="A report someone recorded with the Outpost Recorder extension and sent you as a file" onClick={() => { reportsMenu.setOpen(false); chosen(); importFile.current?.click(); }}><span>Import a report…</span></button>
+                          <button type="button" role="menuitem" className="mention-item" title="Make a one-time link someone without a key can send a report through" onClick={() => { reportsMenu.setOpen(false); chosen(); setAsking(true); }}><span>Ask for a bug report…</span></button>
                         </div>
                       </div>
                     )}
@@ -355,7 +358,7 @@ export const BrowserPanel = memo(function BrowserPanel({ onHide, onAttach, proje
                   <button type="button" className={cx("hist-icon browser-devtools-toggle", devtools && "on")} aria-pressed={devtools} disabled={!front}
                     aria-label={`Developer tools${!devtools && errors ? `, ${errors} ${errors === 1 ? "error" : "errors"}` : ""}`}
                     title={devtools ? "Close the developer tools" : `The page's console and network${errors ? ` (${errors} ${errors === 1 ? "error" : "errors"})` : ""}`}
-                    onClick={() => showDevtools(!devtools)}>
+                    onClick={() => { chosen(); showDevtools(!devtools); }}>
                     <Icon name="code" />
                     {!devtools && errors > 0 && <span className="browser-badge" aria-hidden="true">{errors > 99 ? "99+" : errors}</span>}
                   </button>
