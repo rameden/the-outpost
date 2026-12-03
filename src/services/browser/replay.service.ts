@@ -38,9 +38,20 @@
 // which page it's done on refuses the replay (there'd be no site to name); the first step's page
 // is always opened, so it never starts on whatever the tab happened to be showing; and before each
 // step the tab's own address is looked at, and a site that wasn't named stops it there. A frame
-// on a named page is another page, of whatever site: such a report's click isn't done where it
-// would land in a frame, nor its keys pressed while the keyboard is in one. (A recording never has
-// a step done inside a frame, so nothing recorded is lost by it.)
+// on a named page is another page, of whatever site, and the page isn't asked about it: before a
+// step, before the click or the keys of it and after it, every frame the tab holds is read from
+// Chrome (framesOf), and one at a site that wasn't named stops the replay, saying which. Nor is
+// such a report's step done to a frame itself, its click done where it would land in one, or its
+// keys pressed while the keyboard is in one. (A recording never has a step done inside a frame,
+// so nothing recorded is lost by it.)
+//
+// What's asked of the page (where a thing is, whether it's showing, what has the keyboard) is
+// asked in a world of the replay's own (Page.createIsolatedWorld): the same document, and none of
+// what the page's script has put in place of document.elementFromPoint or activeElement.
+//
+// A step that's stopped part-way says whether it was done. Once a click or a key has been sent it
+// is let land (a few seconds) before the replay answers, so "stopped" never comes back with the
+// click still on its way: picking up from that step would click twice.
 
 import type { BrowserCrew } from "../../shared/browser.js";
 import type { BugReport, StepLocator } from "../../shared/bugreport.js";
@@ -52,7 +63,8 @@ export type ReplayStep = { n: number; did: string; ok: boolean; said?: string };
 export type ReplayResult = {
   steps: ReplayStep[];
   // Why it stopped before the end: behaviour diverged, a step it won't do (masked, or not allowed), or one that failed.
-  stopped?: { n: number; kind: "diverged" | "masked" | "refused" | "failed"; why: string };
+  // ran (when it was cut short): whether that step had been done by then, if that can be told.
+  stopped?: { n: number; kind: "diverged" | "masked" | "refused" | "failed"; why: string; ran?: "yes" | "no" | "unknown" };
   reproduced: string[]; // what the recording caught going wrong that happened again
   missing: string[]; // …and what didn't
   extra: string[]; // what went wrong in the replay that the recording didn't have
@@ -86,6 +98,8 @@ const pause = (ms: number) => new Promise<void>((ok) => setTimeout(ok, ms));
 // How long a replay's steps may take in all, and one step of it. Time spent waiting for someone
 // to say a step may be done isn't counted.
 export const REPLAY_MS = 15 * 60_000, STEP_MS = 30_000;
+// How long a click or a key already sent is given to land when the replay is stopped under it.
+export const LAND_MS = 5000;
 // Why a replay was cut short: said as the step's failure.
 class Cut extends Error {}
 const within = <T>(ms: number, p: Promise<T>): Promise<T | undefined> => new Promise((ok, no) => {
@@ -94,6 +108,49 @@ const within = <T>(ms: number, p: Promise<T>): Promise<T | undefined> => new Pro
 });
 
 type Driver = Awaited<ReturnType<typeof crewDriver>>;
+type Send = Driver["send"];
+
+// Every frame a tab's page holds, as Chrome has them and not as the page says: the ones drawn in
+// the page's own process (Page.getFrameTree, which lists no others), and the ones Chrome runs
+// apart (a frame of another site is a target of its own, as is one inside it that's back on the
+// first site: Target.getTargets, each saying which frame it's in by parentFrameId, and being that
+// frame's id itself). far: run apart, so the frames inside it in its own process can't be read
+// through the tab's session.
+export type FrameSeen = { url: string; far?: true };
+const WORKER = /worker|worklet/;
+export async function framesOf(send: Send): Promise<{ top: string; frames: FrameSeen[] }> {
+  type Tree = { frame: { id: string; url: string; unreachableUrl?: string }; childFrames?: Tree[] };
+  const { frameTree } = (await send("Page.getFrameTree")) as { frameTree: Tree };
+  const ids = new Set<string>(), frames: FrameSeen[] = [];
+  const walk = (t: Tree, top: boolean) => {
+    ids.add(t.frame.id);
+    if (!top) frames.push({ url: t.frame.unreachableUrl || t.frame.url });
+    for (const c of t.childFrames ?? []) walk(c, false);
+  };
+  walk(frameTree, true);
+  type Target = { targetId: string; type: string; url: string; parentFrameId?: string };
+  const { targetInfos } = (await send("Target.getTargets")) as { targetInfos: Target[] };
+  const apart = targetInfos.filter((t) => !WORKER.test(t.type) && t.type !== "page" && t.type !== "tab" && t.type !== "browser" && t.type !== "browser_ui" && !ids.has(t.targetId));
+  for (let grew = true; grew;) {
+    grew = false;
+    for (const t of apart) {
+      // (One that doesn't say where it is could be here: an older Chrome says nothing, and it counts.)
+      if (ids.has(t.targetId) || (t.parentFrameId !== undefined && !ids.has(t.parentFrameId)) || (t.parentFrameId === undefined && t.type !== "iframe")) continue;
+      ids.add(t.targetId);
+      frames.push({ url: t.url, far: true });
+      grew = true;
+    }
+  }
+  return { top: frameTree.frame.id, frames };
+}
+// The site a frame is at, if it's at one: a frame the page wrote itself (about:blank, srcdoc,
+// data:) is at none, and a blob is at the site that made it.
+const frameHost = (url: string): string => {
+  try {
+    const u = new URL(url.startsWith("blob:") ? url.slice(5) : url);
+    return /^(https?|wss?|ftp|file):$/.test(u.protocol) ? u.host || u.protocol : "";
+  } catch { return ""; }
+};
 // The size a replay gives its tab: the recording's, kept within what a window can be (a report
 // from outside says what it likes).
 export const REPLAY_SIDE = { min: 200, max: 4096 };
@@ -107,7 +164,7 @@ const pathOf = (url: string) => { try { const u = new URL(url); return u.pathnam
 export type ReplayOptions = {
   from?: number; until?: number; gate?: ReplayGate; outside?: OutsideGate;
   signal?: AbortSignal; // the crew member's run was stopped: so is the replay
-  limits?: { whole?: number; step?: number }; // (REPLAY_MS and STEP_MS, unless a test says)
+  limits?: { whole?: number; step?: number; land?: number }; // (REPLAY_MS, STEP_MS and LAND_MS, unless a test says)
 };
 export async function replayReport(who: BrowserCrew, report: BugReport, o: ReplayOptions = {}): Promise<ReplayResult> {
   const from = Math.max(1, Math.round(o.from ?? 1)), until = Math.min(report.steps.length, Math.round(o.until ?? report.steps.length));
@@ -118,25 +175,38 @@ export async function replayReport(who: BrowserCrew, report: BugReport, o: Repla
   let opened = false;
   // What cuts it short, asked before every call to the tab and five times a second while one is
   // waited for: a page that never answers can't hold the replay.
-  const limits = { whole: o.limits?.whole ?? REPLAY_MS, step: o.limits?.step ?? STEP_MS };
+  const limits = { whole: o.limits?.whole ?? REPLAY_MS, step: o.limits?.step ?? STEP_MS, land: o.limits?.land ?? LAND_MS };
   let asking = 0, stepBegan = began, hadTab = !!crewPage(who.id);
   const cutWhy = (): string | undefined =>
     o.signal?.aborted ? "The replay was stopped."
     : hadTab && !crewPage(who.id) ? "The tab was closed, so the replay stopped."
     : Date.now() - stepBegan > limits.step ? `This step hadn't finished after ${Math.round(limits.step / 1000)} seconds, so the replay stopped: the page may be stuck (in a dialog of its own, for one).`
-    : Date.now() - began - asking > limits.whole ? `The replay's steps had taken ${Math.round(limits.whole / 60_000)} minutes, which is as long as a replay may run, so it stopped. It can be picked up from this step.`
+    : Date.now() - began - asking > limits.whole ? `The replay's steps had taken ${Math.round(limits.whole / 60_000)} minutes, which is as long as a replay may run, so it stopped.`
     : undefined;
-  const guard = <T>(op: () => Promise<T>): Promise<T> => {
+  // land: the call does the step (a click, keys), so once it's begun a cut waits for it to land,
+  // and if it does in time the call answers as it would have: the next call is the one refused.
+  const guard = <T>(op: () => Promise<T>, land = false): Promise<T> => {
     const no = cutWhy();
     if (no) return Promise.reject(new Cut(no));
     return new Promise<T>((ok, fail) => {
-      const check = () => { const no = cutWhy(); if (no) { done(); fail(new Cut(no)); } };
+      let cut: Cut | undefined, timer: NodeJS.Timeout | undefined;
+      const check = () => {
+        const no = cutWhy();
+        if (!no || cut) return;
+        cut = new Cut(no);
+        clearInterval(watch); o.signal?.removeEventListener("abort", check);
+        if (land) timer = setTimeout(() => fail(cut), limits.land);
+        else fail(cut);
+      };
       const watch = setInterval(check, 200);
-      const done = () => { clearInterval(watch); o.signal?.removeEventListener("abort", check); };
+      const done = () => { clearInterval(watch); clearTimeout(timer); o.signal?.removeEventListener("abort", check); };
       o.signal?.addEventListener("abort", check);
-      op().then((v) => { done(); ok(v); }, (e) => { done(); fail(e); });
+      op().then((v) => { done(); ok(v); }, (e) => { done(); fail(cut ?? e); });
     });
   };
+  // Whether the step in hand has been done: not yet, sent and not known to have landed, or done.
+  let ran: "no" | "unknown" | "yes" = "no";
+  const acts = async <T>(op: () => Promise<T>): Promise<T> => { ran = "unknown"; const v = await guard(op, true); ran = "yes"; return v; };
   // (Someone being asked whether a step may be done takes as long as they take.)
   const asked = async <T>(p: Promise<T>): Promise<T> => {
     const t = Date.now();
@@ -147,7 +217,24 @@ export async function replayReport(who: BrowserCrew, report: BugReport, o: Repla
   const driver = async (): Promise<Driver> => {
     const d = await guard(() => crewDriver(who));
     hadTab = true;
-    return { send: (method, params) => guard(() => d.send(method, params)), tab: d.tab, clickAt: (x, y) => guard(() => d.clickAt(x, y)), press: (key, mods, code) => guard(() => d.press(key, mods, code)), settle: (ms, gap) => guard(() => d.settle(ms, gap)) };
+    // (A click and a key are the step itself: let land.)
+    return { send: (method, params) => guard(() => d.send(method, params)), tab: d.tab, clickAt: (x, y) => acts(() => d.clickAt(x, y)), press: (key, mods, code) => acts(() => d.press(key, mods, code)), settle: (ms, gap) => guard(() => d.settle(ms, gap)) };
+  };
+  // Asked of the page in a world of the replay's own, made again when the page is another document.
+  let world: number | undefined;
+  const inPage = async (d: Driver, expression: string): Promise<any> => {
+    for (let again = false; ; again = true) {
+      try {
+        if (world === undefined) {
+          const { frameTree } = await d.send("Page.getFrameTree");
+          world = (await d.send("Page.createIsolatedWorld", { frameId: frameTree.frame.id, worldName: "outpost replay" })).executionContextId as number;
+        }
+        return await d.send("Runtime.evaluate", { expression, contextId: world, returnByValue: true, awaitPromise: true });
+      } catch (e) {
+        world = undefined;
+        if (again || e instanceof Cut) throw e;
+      }
+    }
   };
 
   // The tab at the recording's size, from before the first step that's done. The size it's given
@@ -200,6 +287,7 @@ export async function replayReport(who: BrowserCrew, report: BugReport, o: Repla
   for (const s of out.stopped ? [] : steps) {
     const did = stepLine(s);
     stepBegan = Date.now();
+    ran = "no";
     if (s.kind === "note") {
       // (What was done in a frame isn't among the steps, so from here the page may not be where the recording's was.)
       out.steps.push({ n: s.n, did, ok: true, ...(s.frame ? { said: "not replayed: what was done in the frame isn't in the report" } : s.closed ? { said: "not replayed: what was typed there isn't in the report" } : {}) });
@@ -228,10 +316,46 @@ export async function replayReport(who: BrowserCrew, report: BugReport, o: Repla
           break;
         }
       }
-      type Acted = { found: boolean; by?: string; many?: number; moved?: boolean; x?: number; y?: number; shown?: boolean; covered?: string; out?: boolean; frame?: boolean; has?: boolean; field?: FieldInfo; value?: string; wrong?: string };
+      // A frame on the page at a site that wasn't named, as Chrome has the tab's frames (not as
+      // the page says): the words that say which, or nothing. A frame Chrome runs apart from the
+      // page holds frames of its own that can't be read from here, so it stops the replay too,
+      // named or not. Frames that can't be read at all (the page between two documents) are
+      // looked for again, and then it's a stop: no answer isn't a no.
+      const stranger = async (): Promise<string | undefined> => {
+        if (!named) return undefined;
+        const allowed = `the sites the user was told this report acts on (${[...named].join(", ")})`;
+        for (const until = Date.now() + FIND_MS; ;) {
+          const seen = await framesOf(d.send).catch((e) => { if (e instanceof Cut) throw e; return null; });
+          if (seen) {
+            const hosts = [...new Set(seen.frames.map((f) => frameHost(f.url)).filter((h) => h && !named!.has(h)))];
+            if (hosts.length) return `The page holds a frame at ${hosts.join(", ")}, which isn't one of ${allowed}. A frame is another page inside this one, and what's done on the page can be done to it.`;
+            const far = seen.frames.find((f) => f.far && frameHost(f.url));
+            if (far) return `The page holds a frame (at ${frameHost(far.url)}) that Chrome runs apart from the page, and the frames inside that one can't be read from here, so there's no telling they're all at ${allowed}.`;
+            return undefined;
+          }
+          if (Date.now() >= until) return `The frames on the page couldn't be read, so there's no telling they're all at ${allowed}.`;
+          await wait(100);
+        }
+      };
+      // The keyboard in a frame (asked in the replay's own world): what's typed goes to the page inside it.
+      const inFrame = async (what: string): Promise<boolean> => {
+        if (!named) return false;
+        // (No plain no, the page being between two documents included, is a yes.)
+        const is = (await inPage(d, focusInFrameExpression).catch((e) => { if (e instanceof Cut) throw e; return null; }))?.result?.value;
+        if (is !== false) out.stopped = { n: s.n, kind: "refused", why: `The keyboard is in a frame on the page, which is another page inside this one, and this report, which came from outside, isn't let act in one. ${what}` };
+        return is !== false;
+      };
+      const strange = async (after = false): Promise<boolean> => {
+        const no = await stranger();
+        if (no && after && out.steps.at(-1)?.n === s.n) out.steps.pop(); // (said once, as the step it stopped at)
+        if (no) out.stopped = { n: s.n, kind: "refused", why: after ? `${no} It wasn't there before this step, which was done; the replay stops here.` : `${no} The step wasn't done.`, ...(after ? { ran: "yes" as const } : {}) };
+        return !!no;
+      };
+      if (await strange()) break;
+      type Acted = { found: boolean; by?: string; many?: number; moved?: boolean; x?: number; y?: number; shown?: boolean; covered?: string; out?: boolean; frame?: boolean; self?: boolean; has?: boolean; field?: FieldInfo; value?: string; wrong?: string };
       const once = async (what: Parameters<typeof actExpression>[1], value?: unknown) => {
         const target = (s as { target?: StepLocator }).target;
-        const r = await d.send("Runtime.evaluate", { expression: actExpression(target!, what, value), returnByValue: true, awaitPromise: true });
+        const r = await inPage(d, actExpression(target!, what, value));
         return (r?.result?.value ?? { found: false }) as Acted;
       };
       // The thing is waited for until it's found and ready for what's done to it: showing, for a
@@ -250,6 +374,12 @@ export async function replayReport(who: BrowserCrew, report: BugReport, o: Repla
       const where = () => sayLocator((s as { target?: StepLocator }).target);
       const lost = () => { out.stopped = { n: s.n, kind: "diverged", why: `${where()} isn't on the page (${pathOf(d.tab().url)}), so the step couldn't be done.` }; };
       const hidden = (so: string) => { out.stopped = { n: s.n, kind: "diverged", why: `${where()} is on the page but isn't showing, so ${so}.` }; };
+      // (A frame is another page: a report from outside has no step done to one, whatever the step.)
+      const aFrame = (r: Acted): boolean => {
+        if (!named || !r.self) return false;
+        out.stopped = { n: s.n, kind: "refused", why: `${where()} is a frame, which is another page inside this one, and this report, which came from outside, isn't let act on one. The step wasn't done.` };
+        return true;
+      };
       let said = "";
       const found = (r: { by?: string; many?: number; moved?: boolean }) => {
         const t = (s as { target?: StepLocator }).target;
@@ -259,6 +389,11 @@ export async function replayReport(who: BrowserCrew, report: BugReport, o: Repla
             (r.moved ? `, but not in the part of the page the recording had it in (${t?.hosts?.length ? "its component isn't where it was" : "it's inside a component now, or the recording didn't say which"}): this may not be the same thing` : "");
       };
 
+      if (named && (s as { target?: StepLocator }).target) {
+        // (Looked at before anything is done to it: nothing is asked of a frame but where it is.)
+        const r = await act("point", undefined, () => true);
+        if (r.found && aFrame(r)) break;
+      }
       if (s.kind === "click") {
         const r = await act("point", undefined, (r) => !!r.shown && !r.covered && !r.out);
         if (!r.found) { lost(); break; }
@@ -268,6 +403,7 @@ export async function replayReport(who: BrowserCrew, report: BugReport, o: Repla
         if (named && r.frame) { out.stopped = { n: s.n, kind: "refused", why: `${where()} is a frame, or has one in front of it there: what's in a frame is another page, and this report, which came from outside, isn't let act in one. The click wasn't done.` }; break; }
         if (r.field?.tag === "input" && r.field.type === "file") { out.stopped = { n: s.n, kind: "refused", why: "It's a file input: choosing a file for a page is left to the user." }; break; }
         found(r);
+        if (await strange()) break;
         await d.clickAt(r.x!, r.y!);
         await d.settle();
       } else if (s.kind === "type") {
@@ -283,42 +419,56 @@ export async function replayReport(who: BrowserCrew, report: BugReport, o: Repla
         const sensitive = sensitiveField(r.field ?? null);
         if (sensitive) { out.stopped = { n: s.n, kind: "refused", why: `${sayLocator(s.target)} is ${sensitive}: that's left to the user to type.` }; break; }
         found(r);
+        if (await strange() || await inFrame("Nothing was typed.")) break;
         // What it held is selected, so this replaces it; a field that takes no typed text (a date, a range) is set outright.
-        if (s.text) await d.send("Input.insertText", { text: s.text });
+        if (s.text) await acts(() => d.send("Input.insertText", { text: s.text }));
         else await d.press("Backspace", 0);
         const now = await act("point", undefined, () => true);
         if (now.found && now.has && now.field?.tag !== "div" && now.value !== undefined && now.value !== s.text && /^(input|textarea)$/.test(now.field?.tag ?? "")) {
-          await d.send("Runtime.evaluate", { expression: setFocusedExpression(s.text) });
+          await inPage(d, setFocusedExpression(s.text));
         }
       } else if (s.kind === "select") {
+        ran = "unknown"; // (chosen by the asking itself, once it's showing)
         const r = await act("select", s.value, showing);
+        if (!r.found || r.wrong || !r.shown) ran = "no";
         if (!r.found) { lost(); break; }
         if (!r.wrong && !r.shown) { hidden("nothing was chosen in it"); break; }
         if (r.wrong || r.value !== s.value) { out.stopped = { n: s.n, kind: "diverged", why: `${sayLocator(s.target)} has no option ${JSON.stringify(s.option || s.value)} to choose.` }; break; }
+        ran = "yes";
         found(r);
       } else if (s.kind === "key") {
-        // (Pressed where it was: at a thing that's showing, or one that has the keyboard whatever its size.)
+        // Pressed where it was: at the thing that had the keyboard then, which is given it again
+        // if it hasn't got it (with what it holds left alone). A key goes to whatever has the
+        // keyboard, so one whose thing doesn't take it isn't pressed: it would be typed into
+        // something else. (A thing with no size of its own can have the keyboard: a terminal's
+        // helper field does.)
         if (s.target) {
-          const r = await act("point", undefined, (r) => !!r.shown || !!r.has);
+          const r = await act("keys", undefined, (r) => !!r.has);
           if (!r.found) { lost(); break; }
-          if (!r.shown && !r.has) { hidden("the key wasn't pressed"); break; }
+          if (!r.has) {
+            if (r.shown) out.stopped = { n: s.n, kind: "diverged", why: `${where()} is on the page but doesn't have the keyboard and didn't take it, so the key wasn't pressed: it would have gone to something else.` };
+            else hidden("the key wasn't pressed");
+            break;
+          }
         }
-        if (named) {
-          // (No plain no, the page being between two documents included, is a yes.)
-          const inFrame = (await d.send("Runtime.evaluate", { expression: focusInFrameExpression, returnByValue: true }).catch((e) => { if (e instanceof Cut) throw e; return null; }))?.result?.value;
-          if (inFrame !== false) { out.stopped = { n: s.n, kind: "refused", why: "The keyboard is in a frame on the page, which is another page inside this one, and this report, which came from outside, isn't let act in one. The key wasn't pressed." }; break; }
-        }
+        if (await strange()) break;
+        if (await inFrame("The key wasn't pressed.")) break;
         const mods = s.modifiers.reduce((m, name) => m | (MODS[name] ?? 0), 0);
         await d.press(s.key, mods, s.code || undefined);
         if (s.key === "Enter") await d.settle();
       } else if (s.kind === "scroll") {
         if (s.target) {
+          ran = "unknown";
           const r = await act("scroll", { x: s.x, y: s.y }, showing);
+          if (!r.found || !r.shown) ran = "no";
           if (!r.found) { lost(); break; }
           if (!r.shown) { hidden("it couldn't be scrolled"); break; }
-        } else await d.send("Runtime.evaluate", { expression: `window.scrollTo(${Number(s.x) || 0}, ${Number(s.y) || 0})` });
+        } else await acts(() => inPage(d, `window.scrollTo(${Number(s.x) || 0}, ${Number(s.y) || 0})`));
       }
+      ran = "yes";
       out.steps.push({ n: s.n, did, ok: true, ...(said ? { said } : {}) });
+      // (A frame the step brought onto the page: nothing more is done with it there.)
+      if (await strange(true)) break;
 
       // Where the recording was once this step had been done: where its next step happened.
       const next = report.steps.slice(s.n).find((x) => x.kind !== "note");
@@ -337,8 +487,15 @@ export async function replayReport(who: BrowserCrew, report: BugReport, o: Repla
     } catch (e) {
       // (BrowserHeld, the user having taken the tab, is for the tool to say in its own words.)
       if (e instanceof BrowserHeld) throw e;
-      if (e instanceof Cut) out.cut = true;
-      out.stopped = { n: s.n, kind: "failed", why: e instanceof Error ? e.message : String(e) };
+      const why = e instanceof Error ? e.message : String(e);
+      if (!(e instanceof Cut)) { out.stopped = { n: s.n, kind: "failed", why }; break; }
+      out.cut = true;
+      // (Said of this step, done or not: where to pick up from depends on it.)
+      const done = ran === "yes" ? ` This step had been done by then: to go on, replay from step ${s.n + 1}.`
+        : ran === "no" ? " This step hadn't been done: to go on, replay from this step."
+        : " Whether this step was done can't be told: it had been sent to the page, which hadn't answered. Look at the page before going on from this step or the next.";
+      if (ran === "yes" && out.steps.at(-1)?.n === s.n) out.steps.pop(); // (it's said once, as the step it stopped at)
+      out.stopped = { n: s.n, kind: "failed", why: why + done, ran };
       break;
     }
   }

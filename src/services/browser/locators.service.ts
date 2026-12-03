@@ -381,7 +381,7 @@ export const RECORDER_SCRIPT = String.raw`(() => {
 // own root is some other element's: found that way, the answer says so (moved).
 // what: "point" just finds it; "focus" focuses it and selects what it holds; "select" chooses an
 // option by value; "scroll" scrolls it to value's x, y.
-export function actExpression(loc: StepLocator, what: "point" | "focus" | "select" | "scroll", value?: unknown): string {
+export function actExpression(loc: StepLocator, what: "point" | "focus" | "keys" | "select" | "scroll", value?: unknown): string {
   return String.raw`(() => {
   ${PAGE_LOCATORS}
   const loc = ${JSON.stringify(loc)}, what = ${JSON.stringify(what)}, value = ${JSON.stringify(value ?? null)};
@@ -422,8 +422,11 @@ export function actExpression(loc: StepLocator, what: "point" | "focus" | "selec
   // (Focus is asked for all the same. A thing that's hidden doesn't take it, and one that takes
   // the keyboard with no size of its own, as a terminal's or an editor's does, is typed into.)
   const shown = visible(el);
+  const FRAME = /^(IFRAME|FRAME|OBJECT|EMBED)$/;
+  // (A frame is never given the keyboard: what's typed then goes to the page inside it. keys: the
+  // keyboard for a key that was pressed at it, with what it holds left as it is.)
+  if ((what === "focus" || what === "keys") && !FRAME.test(el.tagName) && focused() !== el) el.focus();
   if (what === "focus") {
-    el.focus();
     if (focused() === el) {
       if (el.select) { try { el.select(); } catch (e) { /* not a field with a selection */ } }
       else if (el.isContentEditable) { const r = document.createRange(); r.selectNodeContents(el); const s = getSelection(); s.removeAllRanges(); s.addRange(r); }
@@ -444,8 +447,9 @@ export function actExpression(loc: StepLocator, what: "point" | "focus" | "selec
   // of it, or what it's a part of (a click goes on up to it). Anything else is in front of it.
   // out: its centre isn't in what the tab shows, even after scrolling to it.
   // frame: what's there is a frame, so a click goes to the page inside it, which is another page.
-  const FRAME = /^(IFRAME|FRAME|OBJECT|EMBED)$/;
-  let covered = "", out = false, frame = FRAME.test(el.tagName);
+  // self: it's a frame itself.
+  const self = FRAME.test(el.tagName);
+  let covered = "", out = false, frame = self;
   if (shown) {
     let hit = document.elementFromPoint(x, y);
     for (let i = 0; hit && hit.shadowRoot && i < 20; i++) { const inner = hit.shadowRoot.elementFromPoint(x, y); if (!inner || inner === hit) break; hit = inner; }
@@ -454,7 +458,7 @@ export function actExpression(loc: StepLocator, what: "point" | "focus" | "selec
     else if (FRAME.test(hit.tagName)) frame = true;
     if (hit && !within(hit, el) && !within(el, hit)) { const tag = hit.tagName.toLowerCase(); covered = /^[a-z][a-z0-9-]{0,30}$/.test(tag) ? "<" + tag + ">" : "something"; }
   }
-  return { found: true, by, many, moved, x, y, shown, covered, out, frame, has: focused() === el, field: fieldOf(el), value: "value" in el ? String(el.value).slice(0, 5000) : "" };
+  return { found: true, by, many, moved, x, y, shown, covered, out, frame, self, has: focused() === el, field: fieldOf(el), value: "value" in el ? String(el.value).slice(0, 5000) : "" };
 })()`;
 }
 
