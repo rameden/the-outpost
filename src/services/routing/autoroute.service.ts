@@ -17,6 +17,7 @@ import { verifies } from "../run/oplog.service.js";
 import { AttemptTracker, carried, failureLines, materialChange, priorSuccess, profileTask, repeatedFailureEvidence, selectRoute, showsRisk, type AutoPreference, type ProfileInput } from "./routing.service.js";
 import { POLICY, routeId, type CandidateSnapshot, type Decision, type Estimate, type EstimateOverride, type Evidence, type Health, type Policy, type Route, type TaskFamily, type TaskProfile, type Tier, type Trigger } from "./routing.service.js";
 import type { ModelInfo } from "../../providers/models.provider.js";
+import type { ReviewerChoice } from "./crossreview.service.js";
 
 export const ROUTING_LOG = "camp/routing.jsonl";
 export const EVIDENCE_PATH = "camp/routing-evidence.json";
@@ -184,6 +185,16 @@ export function logDecision(d: Decision, ctx: { task: string; run: string; agent
   };
   record(rec);
 }
+// Who reviewed a change, and why: a model from another provider than the author's, or the
+// reviewer's own (crossreview.service.ts). Kept with Auto's decisions, since it is one.
+export type ReviewRecord = {
+  kind: "review"; at: string; task: string; run: string; agent: string; policyVersion: string;
+  authors: string[]; own: string; selected?: string; kept?: string; reason: string; exclusions: { routeId: string; reason: string }[];
+};
+export function logReviewer(c: ReviewerChoice, ctx: { task: string; run: string; agent: string; authors: string[]; own: string }) {
+  record({ kind: "review", at: new Date(clock()).toISOString(), ...ctx, policyVersion: routingPolicy().version, reason: c.reason, exclusions: c.exclusions,
+    ...(c.kind === "other" ? { selected: c.route } : { kept: c.reason }) });
+}
 export function logOutcome(rec: Omit<OutcomeRecord, "kind" | "at">) {
   record({ kind: "outcome", at: new Date(clock()).toISOString(), ...rec });
 }
@@ -196,7 +207,7 @@ const ROUTING_SLACK = 500;        // how far past that the file may grow before 
 
 // Parsed once and kept until the file changes: it's read as every Auto-routed run begins, and it
 // only changes when a run is written down. (The folder is in the stamp: each test file has its own camp.)
-type Logged = DecisionRecord | OutcomeRecord;
+type Logged = DecisionRecord | OutcomeRecord | ReviewRecord;
 let logCache: { stamp: string; size: number; list: Logged[] } | null = null;
 function loadLog(): NonNullable<typeof logCache> {
   const st = statSync(ROUTING_LOG, { throwIfNoEntry: false });
@@ -225,9 +236,13 @@ function record(rec: Logged) {
     logCache = { stamp: `${process.cwd()}|${st.mtimeMs}:${st.size}`, size: st.size, list: have.list };
   } catch { logCache = null; /* the log is a record, never a reason to fail a run */ }
 }
-// Every record kept, oldest first (the caller's own list). Empty if there's no log, or it can't be read.
-export function routingLog(): Logged[] {
-  try { return [...loadLog().list]; } catch { return []; }
+// Every decision and outcome kept, oldest first (the caller's own list). Empty if there's no log, or it can't be read.
+export function routingLog(): (DecisionRecord | OutcomeRecord)[] {
+  try { return loadLog().list.filter((r): r is DecisionRecord | OutcomeRecord => r.kind !== "review"); } catch { return []; }
+}
+// The reviewer choices kept in the same log, oldest first.
+export function reviewerLog(): ReviewRecord[] {
+  try { return loadLog().list.filter((r): r is ReviewRecord => r.kind === "review"); } catch { return []; }
 }
 // The route a task was last on (so a resumed task carries on where it was, unless there's reason to change).
 export function lastRouteOf(task: string, agent: string): string | undefined {

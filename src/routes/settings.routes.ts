@@ -3,7 +3,7 @@
 import { emit } from "../services/run/events.service.js";
 import { sandboxAvailable, SANDBOX_NEEDS } from "../services/run/sandbox.service.js";
 import { listModels } from "../providers/models.provider.js";
-import { budgetUsd, setBudgetUsd, setRuntime, parallelLimit, setParallelLimit, PARALLEL_MAX, shellSettings, approvalLevel, setApprovalLevel, setShellLists, loosensApproval, loosensShell, setShellReviewer, setPlainApprovals, questLimit, setQuestLimit, QUESTS_MAX, selfEditAllowed, setSelfEdit, autoTitlesOn, setAutoTitles, fixAttempts, setFixAttempts, FIX_ATTEMPTS_MAX, reviewChangesOn, setReviewChanges, setPhoneSettings, smallModel, setSmallModel, autoExcluded, setAutoExcluded } from "../services/outposts/settings.service.js";
+import { budgetUsd, setBudgetUsd, setRuntime, parallelLimit, setParallelLimit, PARALLEL_MAX, shellSettings, approvalLevel, setApprovalLevel, setShellLists, loosensApproval, loosensShell, setShellReviewer, setPlainApprovals, questLimit, setQuestLimit, QUESTS_MAX, selfEditAllowed, setSelfEdit, autoTitlesOn, setAutoTitles, fixAttempts, setFixAttempts, FIX_ATTEMPTS_MAX, reviewChangesOn, setReviewChanges, reviewOtherProviderOn, setReviewOtherProvider, setPhoneSettings, smallModel, setSmallModel, autoExcluded, setAutoExcluded } from "../services/outposts/settings.service.js";
 import { claudeLogin } from "../providers/claude-code.provider.js";
 import { w as word } from "../services/crew/words.service.js";
 import { drive, setDrive } from "../services/outposts/settings.service.js";
@@ -111,15 +111,17 @@ export const settingsRoutes: Route[] = [
 
   // Name new conversations with the smallest model ({ on }).
   // After a quest: how many times it's sent back to fix failing checks ({ fixAttempts }), and
-  // whether changes are reviewed before the report ({ review }).
-  post("/api/quest-checks", { fixAttempts: sent, review: sent }, ({ res, body }) => {
+  // whether changes are reviewed before the report ({ review }), and whether that review goes to a
+  // model from a different provider than the author's ({ otherProvider }).
+  post("/api/quest-checks", { fixAttempts: sent, review: sent, otherProvider: sent }, ({ res, body }) => {
     if (body.fixAttempts !== undefined) {
       const n = Number(body.fixAttempts);
       if (!Number.isFinite(n) || n < 0 || n > FIX_ATTEMPTS_MAX) throw refuse(400, `Fix attempts go from 0 to ${FIX_ATTEMPTS_MAX}.`);
       setFixAttempts(n);
     }
     if (body.review !== undefined) setReviewChanges(!!body.review);
-    return send(res, 200, { ok: true, fixAttempts: fixAttempts(), reviewChanges: reviewChangesOn() });
+    if (body.otherProvider !== undefined) setReviewOtherProvider(!!body.otherProvider);
+    return send(res, 200, { ok: true, fixAttempts: fixAttempts(), reviewChanges: reviewChangesOn(), reviewOtherProvider: reviewOtherProviderOn() });
   }),
 
   // Rename this outpost ({ name }): the header, the page's title, notifications and the packs'
