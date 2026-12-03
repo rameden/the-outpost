@@ -3,6 +3,7 @@ import { errorText } from "../services/api.service.ts";
 import { when } from "../utils/format.ts";
 import { holdDebrief, loadDebrief, type Debrief } from "../stores/tickets.store.ts";
 import { ReadAloud } from "./ReadAloud.tsx";
+import type { Tracker } from "../utils/tracker.ts";
 
 import { w, many } from "../utils/words.ts";
 const n = (count: number, word: string) => `${count} ${count === 1 ? word : many(word)}`;
@@ -21,29 +22,30 @@ export function debriefSpeech(d: Debrief): string {
 
 // How the crew did on a ticket that's done: what the camp's debrief found, and the lessons it
 // put in front of you. stamp: changes when the tickets are read again (a debrief just written says so).
-// jira: a Jira ticket, which the camp only knows is done when its pull request merges, and which
-// may never have been worked on here: nothing is shown for one with no debrief and no work on record.
-export function TicketDebrief({ ticketKey, stamp, jira }: { ticketKey: string; stamp?: unknown; jira?: boolean }) {
+// tracker: a Jira ticket or a Linear issue, which the camp only knows is done when its pull request merges,
+// and which may never have been worked on here: nothing is shown for one with no debrief and no work on record.
+export function TicketDebrief({ ticketKey, stamp, tracker }: { ticketKey: string; stamp?: unknown; tracker?: Tracker }) {
+  const tracked = !!tracker;
   const [d, setD] = useState<Debrief | null>(null);
   const [worked, setWorked] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   useEffect(() => {
     let on = true;
-    loadDebrief(ticketKey).then((r) => { if (on) { setD(r.debrief); setWorked(!!r.worked); } }).catch(() => { /* shown as not written yet */ });
+    loadDebrief(ticketKey, tracker).then((r) => { if (on) { setD(r.debrief); setWorked(!!r.worked); } }).catch(() => { /* shown as not written yet */ });
     return () => { on = false; };
-  }, [ticketKey, stamp]);
+  }, [ticketKey, tracker, stamp]);
   async function hold() {
     setBusy(true); setError("");
-    try { setD(await holdDebrief(ticketKey)); } catch (e) { setError(errorText(e)); }
+    try { setD(await holdDebrief(ticketKey, tracker)); } catch (e) { setError(errorText(e)); }
     setBusy(false);
   }
-  if (jira && !d && !worked) return null;
+  if (tracked && !d && !worked) return null;
   return (
     <section className="ticket-debrief" aria-label={`How the ${w("crew")} did`}>
       <h3>How the {w("crew")} did</h3>
       {error && <div className="form-error" role="alert">{error}</div>}
-      {!d ? <div className="meta">Not debriefed yet. The {w("camp")} does it within a couple of minutes of {jira ? "the ticket's pull request merging" : "a ticket being done"}, if debriefs are on (Settings).</div> : (
+      {!d ? <div className="meta">Not debriefed yet. The {w("camp")} does it within a couple of minutes of {tracked ? "the ticket's pull request merging" : "a ticket being done"}, if debriefs are on (Settings).</div> : (
         <>
           <div className="meta">{n(d.runs, w("expedition"))} ({d.asks} typed by you) and {n(d.quests, w("quest"))}, costing ${d.cost.toFixed(2)}. Read {when(d.written)}.</div>
           {d.well.length > 0 && <><h4>Went well</h4><ul className="jira-criteria">{d.well.map((x, i) => <li key={i}>{x}</li>)}</ul></>}

@@ -195,7 +195,7 @@ test("the brief sorts what's waiting on you from what's moving, your tickets und
   const inReview = P.readPull(node({ number: 9, url: "https://github.com/acme/web/pull/9", title: "MP-700: In review", headRefName: "mp-700" }), "ryley", link.name);
   const merged = P.readPull(node({ number: 6, url: "https://github.com/acme/web/pull/6", title: "Merged one", state: "MERGED", mergedAt: at(12, 15) }), "ryley", link.name);
   const b = B.gatherBrief({ now: new Date(2026, 10, 13, 8), pulls: { fetched: at(13, 8), login: "ryley", pulls: [waiting, ready, inReview, merged] },
-    tickets: [ticket("MP-1", "Next up"), ticket("MP-544", "Being worked on"), ticket("MP-700", "Has a pull request"), ticket("MP-2", "Finished", "done"), ticket("MP-9", "Marked in progress", "doing")], waiting: { memory: 2, skills: 0 },
+    tickets: [ticket("MP-1", "Next up"), { ...ticket("ENG-3", "From Linear"), tracker: "linear" }, ticket("MP-544", "Being worked on"), ticket("MP-700", "Has a pull request"), ticket("MP-2", "Finished", "done"), ticket("MP-9", "Marked in progress", "doing")], waiting: { memory: 2, skills: 0 },
     jobs: [{ name: "wiki-digest", schedule: "weekdays 08:00", task: "x", created: at(9), enabled: true }, { name: "off-job", schedule: "every 2h", task: "x", created: at(9), enabled: false }],
     yours: [{ id: "note01", title: "", text: "Ask Ana about the\nshare password rules. " + "x".repeat(300), created: at(12), updated: at(12) }, { id: "note02", title: "Retro ideas", text: "", created: at(11), updated: at(11) }] });
   assert.equal(b.day, "2026-11-13");
@@ -214,6 +214,7 @@ test("the brief sorts what's waiting on you from what's moving, your tickets und
   ], "the ones you're in the middle of, each with where it stands here; never a finished one");
   assert.deepEqual(b.next.map((l) => [l.kind, l.title, l.says, l.act]), [
     ["ticket", "MP-1 Next up", "To Do · High", { do: "start", jira: "MP-1" }],
+    ["ticket", "ENG-3 From Linear", "To Do · High", { do: "start", linear: "ENG-3" }],
     ["job", "wiki-digest", "Runs by itself, weekdays 08:00", undefined],
   ], "what nothing has picked up yet, and the jobs that are switched on");
   assert.deepEqual(b.yourNotes.map((n) => [n.id, n.title, n.text.length]), [["note01", "Ask Ana about the share password rules. xxxxxxxxxxxxxxxxxxxx", 200], ["note02", "Retro ideas", 0]]);
@@ -231,10 +232,10 @@ test("the brief sorts what's waiting on you from what's moving, your tickets und
   const text = B.briefText(b);
   assert.match(text, /\*\*Waiting on you \(3\)\*\*\n- \[#7 MP-544: Open button\]\(https:\/\/github\.com\/acme\/web\/pull\/7\): changes requested/);
   assert.match(text, /\*\*Your tickets \(3\)\*\*\n- \[MP-9 Marked in progress\]/);
-  assert.match(text, /\*\*Upcoming \(2\)\*\*/);
+  assert.match(text, /\*\*Upcoming \(3\)\*\*/);
   assert.ok(!text.includes("Ask Ana") && !text.includes("Retro ideas"), "your notes stay on the page: this text goes to the inbox and your phone");
   assert.match(text, /2 suggestions are waiting for your say\./);
-  assert.equal(B.briefLine(b), "3 things waiting on you, 1 in motion, 3 tickets under way, 2 upcoming.");
+  assert.equal(B.briefLine(b), "3 things waiting on you, 1 in motion, 3 tickets under way, 3 upcoming.");
   const running = B.gatherBrief({ now: new Date(2026, 10, 13, 8), pulls: { fetched: "", login: "", pulls: [] }, tickets: null, running: (id) => id === stopped });
   assert.deepEqual(running.needs, [], "a run that's going right now isn't unfinished");
   assert.equal(B.briefText(running).includes("Waiting on you"), false);
@@ -249,7 +250,7 @@ test("the brief is due on a weekday once its time has come, and only until it's 
   assert.equal(B.briefDue(new Date(2026, 10, 13, 9, 0), { ...on, brief: false }), false);
   const written = await B.writeBrief({ now: new Date(2026, 10, 13, 8, 0), read: { pulls: async () => P.pulls(), tickets: async () => { throw new Error("401 from Jira"); } } });
   assert.deepEqual([written.tickets, written.next, written.yourNotes], [[], [], []], "with no jobs and no notes there are none to list");
-  assert.deepEqual(written.notes, ["Jira couldn't be read: 401 from Jira"], "what couldn't be read is said, and the rest is still written");
+  assert.deepEqual(written.notes, ["Your tickets couldn't be read: 401 from Jira"], "what couldn't be read is said, and the rest is still written");
   assert.equal(B.briefDue(new Date(2026, 10, 13, 9, 0), on), false);
   assert.deepEqual(B.briefDays(), ["2026-11-13"]);
   assert.equal(B.readBrief("2026-11-13")?.needs[0].title, "#7 MP-544: Open button");

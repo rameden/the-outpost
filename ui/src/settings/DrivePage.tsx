@@ -51,7 +51,7 @@ export function AutomaticPage({ S, refresh, onOpenSection }: { S: CampState; ref
       <div className="set-row">
         <div className="set-label"><b>Morning brief</b>
           <p>Each weekday, where your work stands: what's waiting on you, your tickets and your latest notes.</p>
-          <More>Written from the {w("camp")}'s record and one look at GitHub and Jira; no model is called. It lists what's waiting on you, your tickets, what's upcoming and your latest notes. It opens on Today, and goes to the inbox and your phone (without your notes).</More></div>
+          <More>Written from the {w("camp")}'s record and one look at GitHub, Jira and Linear; no model is called. It lists what's waiting on you, your tickets, what's upcoming and your latest notes. It opens on Today, and goes to the inbox and your phone (without your notes).</More></div>
         <div className="set-control unasked-control">
           <label className="switch"><input type="checkbox" checked={d.brief} disabled={busy === "drive"} onChange={(ev) => doing("drive", () => api("/api/drive", { brief: ev.target.checked }))} /> {d.brief ? "On, at" : "Off"}</label>
           {d.brief && <input type="time" aria-label="When the morning brief is written" value={d.briefAt} disabled={busy === "drive"} onChange={(ev) => ev.target.value && doing("drive", () => api("/api/drive", { briefAt: ev.target.value }))} />}
@@ -91,7 +91,7 @@ export function AutomaticPage({ S, refresh, onOpenSection }: { S: CampState; ref
       <div className="set-row">
         <div className="set-label"><b>Ticket debrief</b>
           <p>When a ticket is done, what went well and what could have gone better, written on the ticket.</p>
-          <More>When a ticket is done (an Outpost ticket reaching Done, or a Jira ticket's pull request merging), the smallest model reads how the {w("crew")} did on it (the plan, each {w("quest")} and how it ended, what reviews and checks caught, what you had to ask for twice) and writes what went well and what could have gone better on the ticket. It proposes up to four lessons for the {leadName()}, the {w("crew")} or the project. One small call per ticket; nothing is kept until you approve it in the Inbox.</More>
+          <More>When a ticket is done (an Outpost ticket reaching Done, or a Jira ticket's or Linear issue's pull request merging), the smallest model reads how the {w("crew")} did on it (the plan, each {w("quest")} and how it ended, what reviews and checks caught, what you had to ask for twice) and writes what went well and what could have gone better on the ticket. It proposes up to four lessons for the {leadName()}, the {w("crew")} or the project. One small call per ticket; nothing is kept until you approve it in the Inbox.</More>
         </div>
         <div className="set-control unasked-control">
           <label className="switch"><input type="checkbox" checked={d.debrief} disabled={busy === "drive"} onChange={(ev) => doing("drive", () => api("/api/drive", { debrief: ev.target.checked }))} /> {d.debrief ? "On" : "Off"}</label>
@@ -144,7 +144,7 @@ export function AutomaticPage({ S, refresh, onOpenSection }: { S: CampState; ref
           )}
           {home.offers.map((o) => <OfferCard key={o.key} offer={o} onDone={() => { void load(); refresh(); }} />)}
           {!watching.length && !home.offers.length && <div className="meta">No repository has one yet. The {w("camp")} offers it here once it sees you bringing review comments in by hand.</div>}
-          <div className="meta">Change what a trigger says, or add one for issues or Jira tickets, under <button type="button" className="linkish" onClick={() => onOpenSection("jobs")}>Scheduled jobs</button>.</div>
+          <div className="meta">Change what a trigger says, or add one for issues, Jira tickets or Linear issues, under <button type="button" className="linkish" onClick={() => onOpenSection("jobs")}>Scheduled jobs</button>.</div>
         </div>
       </div>
     </div>

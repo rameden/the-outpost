@@ -87,7 +87,7 @@ export type CapturedCase = {
   // The conversation before this run, when it was a reply: a replay is given it to read, as the run was.
   earlier?: { time: string; agent: string; direct: boolean; task: string; reply: string; status: string; aside?: boolean }[];
   // What else the run had to hand that a case can't hold: folders, tickets, attachments. By name only.
-  context?: { links?: string[]; workspaces?: { link: string; branch: string; base?: string }[]; jira?: string; ticket?: string; attachments?: string[] };
+  context?: { links?: string[]; workspaces?: { link: string; branch: string; base?: string }[]; jira?: string; linear?: string; ticket?: string; attachments?: string[] };
   expect?: string;            // what should have happened: the judge marks a replay against it
   expectFrom?: "you" | "rating"; // you wrote it for the case, or it's the note on your thumbs-down
   rating?: { rating: "up" | "down"; note?: string; time: string };
@@ -378,7 +378,7 @@ export async function promoteRun(expedition: string, opts: { expect?: string } =
   const workspaces = Object.values(turn?.workspaces ?? {}).map((w) => ({ link: w.link, branch: w.branch, ...(w.base ? { base: w.base } : {}) }));
   const context: NonNullable<CapturedCase["context"]> = {
     ...(turn?.links?.length ? { links: turn.links } : {}), ...(workspaces.length ? { workspaces } : {}),
-    ...(turn?.jira ? { jira: turn.jira } : {}), ...(turn?.ticket ? { ticket: turn.ticket } : {}), ...(attachments.length ? { attachments } : {}),
+    ...(turn?.jira ? { jira: turn.jira } : {}), ...(turn?.linear ? { linear: turn.linear } : {}), ...(turn?.ticket ? { ticket: turn.ticket } : {}), ...(attachments.length ? { attachments } : {}),
   };
 
   // What it asked you along the way, each with your answer.

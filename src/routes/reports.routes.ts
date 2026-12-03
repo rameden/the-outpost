@@ -14,6 +14,9 @@ import { refuse, send } from "../utils/http.js";
 import { optionalText, sent, text } from "../utils/body.js";
 import { get, post, type Route } from "./router.js";
 
+// A ticket's tracker, said by the page: "linear" for a Linear issue; anything else is decided by the key.
+const trackerIn = (v: unknown) => (v === "linear" ? "linear" as const : undefined);
+
 export const reportsRoutes: Route[] = [
   // What a project's reviews, second opinions, fix-ups and pull requests came to lately, and what they used.
   // The entry page (?project= for one project's numbers), and one day's brief (?day=).
@@ -25,10 +28,10 @@ export const reportsRoutes: Route[] = [
     return send(res, 200, b);
   }),
 
-  // How the crew did on a ticket that's done (?key=): nothing until it's been debriefed (debrief.ts).
+  // How the crew did on a ticket that's done (?key=, and &tracker=linear for a Linear issue): nothing until it's been debriefed (debrief.ts).
   get("/api/debrief", ({ res, url }) => {
-    const key = String(url.searchParams.get("key") ?? "").trim().toUpperCase();
-    return send(res, 200, { debrief: readDebrief(key), worked: workedOn(key) });
+    const key = String(url.searchParams.get("key") ?? "").trim().toUpperCase(), tracker = trackerIn(url.searchParams.get("tracker"));
+    return send(res, 200, { debrief: readDebrief(key, tracker), worked: workedOn(key, tracker) });
   }),
 
   // Make an eval case out of a real run ({ expedition, expect? }): what it was asked, the files
@@ -55,7 +58,7 @@ export const reportsRoutes: Route[] = [
   post("/api/retro", { id: text, week: optionalText }, async ({ res, body }) => send(res, 200, await runRetro(body.id, body.week)), { fails: 400 }),
 
   // Debrief a ticket now ({ key }): again, if it has been already.
-  post("/api/debrief", { key: text }, async ({ res, body }) => send(res, 200, { debrief: await runDebrief(body.key.trim().toUpperCase()) }), { fails: 400 }),
+  post("/api/debrief", { key: text, tracker: sent }, async ({ res, body }) => send(res, 200, { debrief: await runDebrief(body.key.trim().toUpperCase(), undefined, undefined, trackerIn(body.tracker)) }), { fails: 400 }),
 
   // The night shift, now (nightshift.service.ts): it drafts and reports, and changes nothing itself.
   post("/api/night", async ({ res }) => send(res, 200, { ok: true, night: await runNight(), ...nightPage() }), { fails: 400 }),

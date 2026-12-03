@@ -1,5 +1,7 @@
-// A Jira ticket in full (JiraTicket), and what starting work on any ticket drafts: the brief and the branch.
-// The cards themselves are on the Tickets page (TicketsPage.tsx), beside Mae's. Nothing here writes to Jira.
+// A Jira ticket or a Linear issue in full (TrackerTicket), and what starting work on any ticket drafts: the
+// brief and the branch. Both trackers' issues come back in the same shapes, so one view reads either,
+// asking the tracker the ticket belongs to. The cards themselves are on the Tickets page (TicketsPage.tsx),
+// beside Mae's. Nothing here writes to either tracker.
 //
 // Epics: an epic opens like any ticket, listing the tickets in it.
 
@@ -8,7 +10,8 @@ import { useCached } from "../services/cache.service.ts";
 import { Bone, Lines, Skeleton } from "./Skeleton.tsx";
 import { when } from "../utils/format.ts";
 import { Markdown } from "./Markdown.tsx";
-import { jiraImageUrl } from "../services/api.service.ts";
+import { ticketImageUrl } from "../services/api.service.ts";
+import { TRACKERS, type Tracker } from "../utils/tracker.ts";
 import type { CampState, JiraCard, JiraDetail, JiraRef } from "../types/camp.ts";
 import { Icon } from "./bits.tsx";
 import { TicketDebrief } from "./TicketDebrief.tsx";
@@ -37,15 +40,16 @@ export function imageTaker(images: { id: string; name: string }[]) {
   const take = (name: string) => { const i = left.findIndex((x) => x.name.toLowerCase() === name.toLowerCase()); return i < 0 ? undefined : left.splice(i, 1)[0]; };
   return { take, left };
 }
-function TicketText({ parts, ticket }: { parts: TextPart[]; ticket: string }) {
-  return <>{parts.map((p, i) => ("text" in p ? <Markdown key={i} text={p.text} /> : <TicketImage key={i} ticket={ticket} image={p.image} />))}</>;
+function TicketText({ parts, ticket, tracker }: { parts: TextPart[]; ticket: string; tracker: Tracker }) {
+  return <>{parts.map((p, i) => ("text" in p ? <Markdown key={i} text={p.text} /> : <TicketImage key={i} ticket={ticket} tracker={tracker} image={p.image} />))}</>;
 }
-function TicketImage({ ticket, image }: { ticket: string; image: { id: string; name: string } }) {
-  return <figure className="jira-image"><img src={jiraImageUrl(ticket, image.id)} alt={image.name} title={image.name} loading="lazy" /></figure>;
+function TicketImage({ ticket, tracker, image }: { ticket: string; tracker: Tracker; image: { id: string; name: string } }) {
+  return <figure className="jira-image"><img src={ticketImageUrl(TRACKERS[tracker].api, ticket, image.id)} alt={image.name} title={image.name} loading="lazy" /></figure>;
 }
 
 // The ticket to start work on: "Start work…" hands it to the kickoff stepper (TicketWizard.tsx).
-export type TicketStart = { key: string; summary: string };
+// tracker: "linear" for a Linear issue (its key looks like Jira's); none for Jira's or the Outpost's own.
+export type TicketStart = { key: string; summary: string; tracker?: Tracker };
 
 // The brief for work on a ticket, drafted for you to read and change before it's sent. The
 // ticket itself rides along as an attachment. notes: anything you added for the crew.
@@ -62,15 +66,16 @@ export function startBrief(t: { key: string; summary: string; criteria: string[]
 export const ticketBranch = (key: string, summary: string) =>
   `${key}-${summary.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40).replace(/-+$/, "")}`.replace(/-$/, "");
 
-// One ticket in full, over the page.
-// onOpen: go to another ticket from this one (its epic, or one of the tickets in it).
+// One ticket in full, over the page. tracker: which tracker it's in (Jira when not said).
+// onOpen: go to another ticket from this one (its epic, or one of the tickets in it), in the same tracker.
 // onAttach / onStart: left out where there's no message being written to attach it to (a
 // ticket opened from its conversation, which is already about it).
-export function JiraTicket({ id, summary, onClose, onAttach, onOpen, onStart }: {
-  id: string; summary: string; S?: CampState; onClose: () => void; onAttach?: (issue: JiraRef) => void; onOpen: (key: string) => void; onStart?: (start: TicketStart) => void;
+export function TrackerTicket({ id, summary, tracker = "jira", onClose, onAttach, onOpen, onStart }: {
+  id: string; summary: string; tracker?: Tracker; S?: CampState; onClose: () => void; onAttach?: (issue: JiraRef, tracker: Tracker) => void; onOpen: (key: string) => void; onStart?: (start: TicketStart) => void;
 }) {
-  // A ticket opened before shows as it was at once, and Jira is asked again behind it.
-  const { data, at, error: readError } = useCached<JiraDetail>(`/api/jira/ticket?key=${encodeURIComponent(id)}`);
+  const T = TRACKERS[tracker];
+  // A ticket opened before shows as it was at once, and its tracker is asked again behind it.
+  const { data, at, error: readError } = useCached<JiraDetail>(`${T.api}/ticket?key=${encodeURIComponent(id)}`);
   const t = data ?? null;
   const error = t ? "" : readError;
   const facts: [string, string | null | undefined][] = t ? [["Status", t.status], ["Type", t.type], ["Priority", t.priority], ["Assignee", t.assignee ?? "Unassigned"], ["Reporter", t.reporter],
@@ -89,7 +94,7 @@ export function JiraTicket({ id, summary, onClose, onAttach, onOpen, onStart }: 
         <div className="file-body jira-body">
           {t && <KeptNote at={at} error={readError} />}
           {error ? <div className="form-error" role="alert">{error}</div> : !t ? (
-            <Skeleton label="Asking Jira…"><Bone className="bone-facts" /><Bone w="25%" h="1.1em" /><Lines n={4} /><Bone w="30%" h="1.1em" /><Lines n={2} /></Skeleton>
+            <Skeleton label={`Asking ${T.name}…`}><Bone className="bone-facts" /><Bone w="25%" h="1.1em" /><Lines n={4} /><Bone w="30%" h="1.1em" /><Lines n={2} /></Skeleton>
           ) : (
             <>
               <dl className="jira-facts">{facts.filter(([, v]) => v).map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>
@@ -100,11 +105,11 @@ export function JiraTicket({ id, summary, onClose, onAttach, onOpen, onStart }: 
                 </button>
               )}
               <h3>Description</h3>
-              {t.description ? <TicketText ticket={t.key} parts={text.description} /> : <div className="meta">No description.</div>}
+              {t.description ? <TicketText ticket={t.key} tracker={tracker} parts={text.description} /> : <div className="meta">No description.</div>}
               {text.left.length > 0 && (
                 <>
                   <h3>Attachments ({text.left.length})</h3>
-                  <div className="jira-images">{text.left.map((im) => <TicketImage key={im.id} ticket={t.key} image={im} />)}</div>
+                  <div className="jira-images">{text.left.map((im) => <TicketImage key={im.id} ticket={t.key} tracker={tracker} image={im} />)}</div>
                 </>
               )}
               {t.criteria.length > 0 && (
@@ -115,7 +120,7 @@ export function JiraTicket({ id, summary, onClose, onAttach, onOpen, onStart }: 
               )}
               {t.children.length > 0 && (
                 <>
-                  <h3>{t.type === "Epic" ? "In this epic" : "Under this ticket"} ({t.children.length}{t.moreChildren ? "+" : ""})</h3>
+                  <h3>{t.type === "Epic" ? "In this epic" : tracker === "linear" ? "Sub-issues" : "Under this ticket"} ({t.children.length}{t.moreChildren ? "+" : ""})</h3>
                   <ul className="jira-children">
                     {t.children.map((c) => (
                       <li key={c.key}>
@@ -125,26 +130,26 @@ export function JiraTicket({ id, summary, onClose, onAttach, onOpen, onStart }: 
                       </li>
                     ))}
                   </ul>
-                  {t.moreChildren && <div className="meta">The first {t.children.length}; the rest are in Jira.</div>}
+                  {t.moreChildren && <div className="meta">The first {t.children.length}; the rest are in {T.name}.</div>}
                 </>
               )}
-              <TicketDebrief ticketKey={id} jira />
+              <TicketDebrief ticketKey={id} tracker={tracker} />
               <h3>Comments{t.comments.length ? ` (${t.comments.length + t.earlierComments})` : ""}</h3>
-              {t.earlierComments > 0 && <div className="meta">The latest {t.comments.length}; {t.earlierComments} earlier ones are in Jira.</div>}
+              {t.earlierComments > 0 && <div className="meta">The latest {t.comments.length}; {t.earlierComments} earlier ones are in {T.name}.</div>}
               {!t.comments.length && <div className="meta">None yet.</div>}
               {t.comments.map((c, i) => (
                 <div key={i} className="jira-comment">
                   <div className="meta"><b>{c.author}</b>{c.created ? ` · ${when(c.created)}` : ""}</div>
-                  <TicketText ticket={t.key} parts={text.comments[i]} />
+                  <TicketText ticket={t.key} tracker={tracker} parts={text.comments[i]} />
                 </div>
               ))}
             </>
           )}
         </div>
           <div className="dialog-actions">
-            {t && <a className="btn" href={t.url} target="_blank" rel="noopener noreferrer">Open in Jira <Icon name="link" /></a>}
-            {onAttach && <button type="button" className="btn" disabled={!t} title="Attach this ticket to the message you're writing" onClick={() => t && onAttach(t)}>Attach to message</button>}
-            {onStart && <button type="button" className="btn primary" disabled={!t} title="Pick this ticket up: check what done means, say where and who, and start" onClick={() => t && onStart({ key: t.key, summary: t.summary })}>Start work…</button>}
+            {t && <a className="btn" href={t.url} target="_blank" rel="noopener noreferrer">Open in {T.name} <Icon name="link" /></a>}
+            {onAttach && <button type="button" className="btn" disabled={!t} title="Attach this ticket to the message you're writing" onClick={() => t && onAttach(t, tracker)}>Attach to message</button>}
+            {onStart && <button type="button" className="btn primary" disabled={!t} title="Pick this ticket up: check what done means, say where and who, and start" onClick={() => t && onStart({ key: t.key, summary: t.summary, ...(tracker === "linear" ? { tracker } : {}) })}>Start work…</button>}
           </div>
     </Dialog>
   );

@@ -5,6 +5,7 @@
 import { useSyncExternalStore } from "react";
 import { api, errorText } from "../services/api.service.ts";
 import type { MaeTicket, TicketDraft, TicketFrom, TicketStatus } from "../types/camp.ts";
+import type { Tracker } from "../utils/tracker.ts";
 
 // showing: the ticket open over the page (or a new one being written, with what it starts with).
 // drafting: a note or plan being turned into tickets (the Turn into tickets dialog).
@@ -60,8 +61,9 @@ export const removeTicket = async (key: string) => { await act({ action: "remove
 export type Debrief = { key: string; written: string; conversations: number; runs: number; asks: number; quests: number; cost: number;
   well: string[]; better: string[]; proposed: { where: string; name: string; text: string }[] };
 // worked: the crew has work on record for it, so there's something to debrief.
-export const loadDebrief = (key: string) => api<{ debrief: Debrief | null; worked?: boolean }>(`/api/debrief?key=${encodeURIComponent(key)}`);
-export const holdDebrief = (key: string) => api<{ debrief: Debrief }>("/api/debrief", { key }).then((r) => r.debrief);
+// tracker: "linear" for a Linear issue, whose key looks like a Jira ticket's.
+export const loadDebrief = (key: string, tracker?: Tracker) => api<{ debrief: Debrief | null; worked?: boolean }>(`/api/debrief?key=${encodeURIComponent(key)}${tracker === "linear" ? "&tracker=linear" : ""}`);
+export const holdDebrief = (key: string, tracker?: Tracker) => api<{ debrief: Debrief }>("/api/debrief", { key, ...(tracker === "linear" ? { tracker } : {}) }).then((r) => r.debrief);
 
 export const draftTickets = (text: string, kind: "note" | "plan", title?: string, project?: string) =>
   api<{ ok: true; drafts: TicketDraft[] }>("/api/tickets/draft", { text, kind, title, project }).then((r) => r.drafts);

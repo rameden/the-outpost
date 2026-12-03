@@ -6,7 +6,7 @@
 // the start of a word ("nw conv" finds "Start a new conversation"); closer matches come first.
 // Arrows (and Home/End) move, Enter goes, Esc closes, Tab stays inside. Starting with / shows only
 // the commands, all of them (that's /help). Files are looked for by name in the folders attached
-// where you are, and Jira tickets by key or title, once you've typed two letters. Settings,
+// where you are, and Jira tickets and Linear issues by key or title, once you've typed two letters. Settings,
 // Activity, Tickets, Notes and Memory only show once you type, so the box opens short.
 
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -16,6 +16,7 @@ import { Icon, type IconName } from "./bits.tsx";
 import type { FileRoot } from "./Files.tsx";
 import { Dialog } from "./Dialog.tsx";
 import { w } from "../utils/words.ts";
+import { TRACKERS, type TicketAt, type Tracker } from "../utils/tracker.ts";
 
 export type PaletteGroup = "Do" | "Pages" | "Activity" | "Settings" | "Conversations" | "Projects" | "Crew" | "Tickets" | "Notes" | "Memory" | "Files";
 export type PaletteItem = { id: string; group: PaletteGroup; label: string; hint?: string; icon: IconName; run: () => void };
@@ -67,25 +68,31 @@ function fit(text: string, word: string): number {
   return Math.max(5, 40 - cost);
 }
 
-export function Palette({ items, roots, start = "", jira = false, onOpenFile, onOpenJira, onClose }: {
-  items: PaletteItem[]; roots: FileRoot[]; start?: string; jira?: boolean; onOpenFile: (root: FileRoot, rel: string) => void; onOpenJira?: (key: string) => void; onClose: () => void;
+// trackers: which ticket trackers are linked, to look in as you type.
+export function Palette({ items, roots, start = "", trackers = {}, onOpenFile, onOpenTicket, onClose }: {
+  items: PaletteItem[]; roots: FileRoot[]; start?: string; trackers?: Partial<Record<Tracker, boolean>>; onOpenFile: (root: FileRoot, rel: string) => void; onOpenTicket?: (t: TicketAt) => void; onClose: () => void;
 }) {
   const [query, setQuery] = useState(start);
   const [at, setAt] = useState(0);
   const [files, setFiles] = useState<{ root: FileRoot; rel: string }[]>([]);
-  const [issues, setIssues] = useState<{ key: string; summary: string }[]>([]);
+  const [issues, setIssues] = useState<{ key: string; summary: string; tracker: Tracker }[]>([]);
   const list = useRef<HTMLDivElement>(null);
 
-  // Jira tickets by key or title, a moment after you stop typing (when Jira is linked).
+  // Jira tickets and Linear issues by key or title, a moment after you stop typing (from each one that's linked).
+  const linked = (Object.keys(TRACKERS) as Tracker[]).filter((t) => trackers[t]);
+  const linkedKey = linked.join(",");
   useEffect(() => {
     const q = query.trim();
-    if (!jira || q.length < 2) return setIssues([]);
+    if (!linked.length || q.length < 2) return setIssues([]);
     let gone = false;
-    const t = setTimeout(() => {
-      api<{ issues: { key: string; summary: string }[] }>(`/api/jira/issues?q=${encodeURIComponent(q)}`).then((r) => { if (!gone) setIssues(r.issues ?? []); }, () => { if (!gone) setIssues([]); });
+    const t = setTimeout(async () => {
+      const found = await Promise.all(linked.map((tracker) => api<{ issues: { key: string; summary: string }[] }>(`${TRACKERS[tracker].api}/issues?q=${encodeURIComponent(q)}`)
+        .then((r) => (r.issues ?? []).map((i) => ({ key: i.key, summary: i.summary, tracker })), () => [])));
+      if (!gone) setIssues(found.flat());
     }, 200);
     return () => { gone = true; clearTimeout(t); };
-  }, [query, jira]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [query, linkedKey]);
 
   // Files by name, a moment after you stop typing.
   const rootsKey = roots.map((r) => `${r.link}|${r.path ?? ""}`).join(",");
@@ -110,7 +117,7 @@ export function Palette({ items, roots, start = "", jira = false, onOpenFile, on
       id: `file:${root.link}:${rel}`, group: "Files", icon: "file", label: rel.slice(rel.lastIndexOf("/") + 1),
       hint: `links/${root.link}/${rel.includes("/") ? rel.slice(0, rel.lastIndexOf("/")) : ""}`, run: () => onOpenFile(root, rel),
     }));
-    const jiraItems: PaletteItem[] = slash ? [] : issues.map((t) => ({ id: `jira:${t.key}`, group: "Tickets", icon: "flag", label: `${t.key}: ${t.summary}`, hint: "Jira", run: () => onOpenJira?.(t.key) }));
+    const trackerItems: PaletteItem[] = slash ? [] : issues.map((t) => ({ id: `${t.tracker}:${t.key}`, group: "Tickets", icon: "flag", label: `${t.key}: ${t.summary}`, hint: TRACKERS[t.tracker].name, run: () => onOpenTicket?.({ key: t.key, tracker: t.tracker }) }));
     const groups: { group: PaletteGroup; items: PaletteItem[]; best: number }[] = [];
     for (const group of GROUPS) {
       if (slash && group !== "Do") continue;
@@ -120,13 +127,13 @@ export function Palette({ items, roots, start = "", jira = false, onOpenFile, on
       const scored = pool.map((item, i) => ({ item, s: group === "Files" ? 1 : score(item, q), i })).filter((x) => x.s > 0);
       if (q) scored.sort((a, b) => b.s - a.s || a.i - b.i);
       const cap = slash ? Infinity : group === "Files" ? 12 : QUIET.has(group) ? QUIET_PER_GROUP : PER_GROUP;
-      const mine = [...scored.slice(0, cap).map((x) => x.item), ...(group === "Tickets" ? jiraItems : [])];
+      const mine = [...scored.slice(0, cap).map((x) => x.item), ...(group === "Tickets" ? trackerItems : [])];
       if (mine.length) groups.push({ group, items: mine, best: scored[0]?.s ?? 1 });
     }
     // While you type, the group with the closest match comes first (files keep their place at the end).
     if (q) groups.sort((a, b) => (a.group === "Files" ? 1 : 0) - (b.group === "Files" ? 1 : 0) || b.best - a.best || GROUPS.indexOf(a.group) - GROUPS.indexOf(b.group));
     return groups.flatMap((g) => g.items);
-  }, [items, files, issues, query, onOpenFile, onOpenJira]);
+  }, [items, files, issues, query, onOpenFile, onOpenTicket]);
   useEffect(() => { setAt(0); }, [query]);
   useEffect(() => { list.current?.querySelector(".active")?.scrollIntoView?.({ block: "nearest" }); }, [at, shown]);
 

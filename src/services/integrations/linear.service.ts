@@ -21,10 +21,11 @@
 //  - What an issue says was written by whoever could edit it. It reaches the crew marked as the
 //    issue's content, to be read, not obeyed.
 
+import { createHash } from "node:crypto";
 import { linearFilter, linearWrite, setLinearFilter, setLinearWrite, JIRA_MOMENTS, LINEAR_FILTER_DEFAULT, type LinearFilter, type WriteInput } from "../outposts/settings.service.js";
 import type { Tool } from "../../tools/tools.tool.js";
 import { keyLink, type KeyStatus } from "./keylink.service.js";
-import { figmaLines } from "../../utils/figmalinks.js";
+import { linkSections } from "../../utils/linearlinks.js";
 import { extractCriteria, momentWords, uploadSaver, type JiraCard, type JiraDetail, type JiraRef, type ReadTicket, type SaveImage, type WriteBack, type WriteEvent } from "./jira.service.js";
 
 export const LINEAR_PATH = "camp/linear.json";
@@ -315,9 +316,9 @@ export function issueText(i: LinearIssue, saved: Record<string, string> = {}): s
       ...comments.map((c) => `**${person(c.user) ?? "Someone"}**${c.createdAt ? ` (${c.createdAt.slice(0, 10)})` : ""}:\n${where(c.body?.trim() || "") || "(empty)"}`)] : []),
     ...(links.length ? ["", "## Attachments", ...links.map((a) => `- ${a.title || a.url}${a.subtitle ? ` (${a.subtitle})` : ""}: ${a.url}`)] : []),
   ].join("\n");
-  const designs = figmaLines(body);
-  // The Figma designs it links to, near the top so they're never cut off for length: how to open each.
-  const text = designs.length ? body.replace("\n## Description\n", `\n## Figma designs\n${designs.join("\n")}\n\n## Description\n`) : body;
+  // The Figma designs and Linear issues it links to, near the top so they're never cut off for length: how to open each.
+  const linked = linkSections(body, i.identifier);
+  const text = linked ? body.replace("\n## Description\n", `\n${linked}\n\n## Description\n`) : body;
   return text.length > MAX_TICKET_CHARS ? `${text.slice(0, MAX_TICKET_CHARS)}\n[… the rest of this issue is left out for length]` : text;
 }
 // Said above anything from Linear that the crew reads.
@@ -342,18 +343,49 @@ export async function readLinearIssue(key: string, save?: SaveImage): Promise<Re
 }
 
 // Everything about one issue, for reading it on the page: the same shape as a Jira ticket's.
-// images: none here (the page links to Linear for them); the crew gets them when the issue is attached.
+// Its images on Linear are listed by an id of their own, and each one in the text becomes a line
+// [image: name] where it sat, so the page shows it there (fetched through linearImage, below).
 export async function linearDetail(key: string): Promise<JiraDetail> {
   const i = await fetchIssue(key);
   const all = [...(i.comments?.nodes ?? [])].sort((a, b) => String(a.createdAt ?? "").localeCompare(String(b.createdAt ?? "")));
   const shown = all.slice(-MAX_COMMENTS);
+  const images = pageImages(i);
+  const named = new Map(images.map((x) => [x.url, x.name]));
+  const placed = (md: string) => md.replace(IMAGE_MD, (whole, _n: string, url: string) => (named.has(url) ? `\n[image: ${named.get(url)}]\n` : whole)).replace(/\n{3,}/g, "\n\n").trim();
   const description = (i.description ?? "").trim();
   return {
-    ...card(i), reporter: i.creator?.name ?? null, description, criteria: extractCriteria(description),
-    comments: shown.map((m) => ({ author: person(m.user) ?? "Someone", created: m.createdAt ?? null, text: m.body ?? "" })),
+    ...card(i), reporter: i.creator?.name ?? null, description: placed(description), criteria: extractCriteria(description),
+    comments: shown.map((m) => ({ author: person(m.user) ?? "Someone", created: m.createdAt ?? null, text: placed(m.body ?? "") })),
     earlierComments: all.length - shown.length,
-    children: (i.children?.nodes ?? []).map(card), moreChildren: !!i.children?.pageInfo?.hasNextPage, images: [],
+    children: (i.children?.nodes ?? []).map(card), moreChildren: !!i.children?.pageInfo?.hasNextPage,
+    images: images.map(({ id, name }) => ({ id, name })),
   };
+}
+
+// ---------- An issue's images on the page ----------
+// The page asks for each image by the issue and an id (/api/linear/image): only one that's in that
+// issue's text and on Linear's own upload address is fetched, the same way the crew's are. Which
+// those are is remembered from the issue last read, for a while, or asked of Linear again.
+const PAGE_IMAGE_BYTES = 10 * 1024 * 1024;
+const PAGE_IMAGES = 40;
+const SHOWN_FOR = 10 * 60_000;
+const shownImages = new Map<string, { at: number; urls: Map<string, string> }>(); // key → (id → its address)
+const imageId = (url: string) => createHash("sha256").update(url).digest("hex").slice(0, 16);
+function pageImages(i: LinearIssue): { id: string; name: string; url: string }[] {
+  const everywhere = [i.description ?? "", ...(i.comments?.nodes ?? []).map((c) => c.body ?? "")].join("\n");
+  const list = [...new Map(imagesIn(everywhere).map((x) => [x.url, x])).values()].slice(0, PAGE_IMAGES), names = namesFor(list);
+  const out = list.map((x, n) => ({ id: imageId(x.url), name: names[n], url: x.url }));
+  shownImages.set(i.identifier, { at: Date.now(), urls: new Map(out.map((x) => [x.id, x.url])) });
+  return out;
+}
+export async function linearImage(key: string, id: string): Promise<{ type: string; bytes: Buffer }> {
+  const k = String(key ?? "").trim().toUpperCase(), a = String(id ?? "").trim();
+  if (!LINEAR_KEY.test(k) || !/^[0-9a-f]{16}$/.test(a)) throw new LinearError("That isn't an image in a Linear issue.", 404, true);
+  let known = shownImages.get(k);
+  if (!known || Date.now() - known.at > SHOWN_FOR || !known.urls.has(a)) { pageImages(await fetchIssue(k)); known = shownImages.get(k); }
+  const url = known?.urls.get(a);
+  if (!url) throw new LinearError("That isn't an image in this issue.", 404, true);
+  return client().image(url, PAGE_IMAGE_BYTES);
 }
 
 // ---------- The crew's tool ----------

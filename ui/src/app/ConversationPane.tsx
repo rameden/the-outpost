@@ -14,6 +14,7 @@ import { api, errorText } from "../services/api.service.ts";
 import { showTicket } from "../stores/tickets.store.ts";
 import type { CampState, Conversation, History as HistoryData, Project } from "../types/camp.ts";
 import { handleOf, leadName } from "../utils/format.ts";
+import { TRACKERS, type TicketAt } from "../utils/tracker.ts";
 import { w, a as an } from "../utils/words.ts";
 
 export type ConversationPaneProps = {
@@ -38,10 +39,12 @@ export type ConversationPaneProps = {
   onShowRepos: () => void;
   onReply: (expId: string, task: string) => void;
   onExample: (text: string) => void;
-  onOpenJira: (key: string) => void;
+  onOpenTicket: (t: TicketAt) => void;
 };
 
-export function ConversationPane({ S, store, view, setView, patch, project, conversation, past, liveRun, detail, setDetail, showStatus, onStatus, worktrees, mergedPaths, running, stepLooks, stepChanged, onShowRepos, onReply, onExample, onOpenJira }: ConversationPaneProps) {
+export function ConversationPane({ S, store, view, setView, patch, project, conversation, past, liveRun, detail, setDetail, showStatus, onStatus, worktrees, mergedPaths, running, stepLooks, stepChanged, onShowRepos, onReply, onExample, onOpenTicket }: ConversationPaneProps) {
+  // The ticket it's working on in Jira or Linear, if it was started from one.
+  const theirs: TicketAt | null = conversation?.jira ? { key: conversation.jira, tracker: "jira" } : conversation?.linear ? { key: conversation.linear, tracker: "linear" } : null;
   const heading = view.kind === "all" ? "All runs" : view.kind === "new" ? "New conversation" : conversation?.title ?? "Conversation";
   const waiting = view.kind === "conversation" && S && !conversation ? "This one is waiting its turn. It shows up here when it starts."
     : view.kind === "new" && project && view.project && project.id !== "general" ? `It will be filed under ${project.name}. Ask the ${leadName()} for something, or @ ${an("crew")} member directly.`
@@ -65,9 +68,9 @@ export function ConversationPane({ S, store, view, setView, patch, project, conv
         {project && project.id !== "general" && (
           <button type="button" className="pill pill-link" title={`Open the project ${project.name}`} onClick={() => setView({ kind: "project", id: project.id })}>{project.name}</button>
         )}
-        {conversation?.jira && (S?.jira?.connected
-          ? <button type="button" className="pill pill-link jira-key" title={`This conversation is working on ${conversation.jira}. Open the ticket.`} onClick={() => onOpenJira(conversation.jira!)}>{conversation.jira}</button>
-          : <span className="pill jira-key" title={`This conversation is working on ${conversation.jira}`}>{conversation.jira}</span>)}
+        {theirs && (S?.[theirs.tracker]?.connected
+          ? <button type="button" className="pill pill-link jira-key" title={`This conversation is working on ${theirs.key}, in ${TRACKERS[theirs.tracker].name}. Open it.`} onClick={() => onOpenTicket(theirs)}>{theirs.key}</button>
+          : <span className="pill jira-key" title={`This conversation is working on ${theirs.key}, in ${TRACKERS[theirs.tracker].name}`}>{theirs.key}</span>)}
         {conversation?.ticket && (
           <button type="button" className="pill pill-link jira-key" title={`This conversation is working on ${conversation.ticket}. Open the ticket.`} onClick={() => showTicket(conversation.ticket!)}>{conversation.ticket}</button>
         )}
@@ -88,7 +91,7 @@ export function ConversationPane({ S, store, view, setView, patch, project, conv
           (each repository's own is on its row in Files); none while it has nothing to step through. */}
       {conversation && (
         <WorkStrip worktrees={worktrees} prs={S?.prs ?? []} running={running} status={conversation.status}
-          title={conversation.title} ticket={conversation.jira} lastRun={conversation.expeditions.at(-1)}
+          title={conversation.title} ticket={theirs?.key} lastRun={conversation.expeditions.at(-1)}
           refresh={stepLooks} onChanged={stepChanged} onShowRepos={onShowRepos} />
       )}
       {showStatus && conversation ? <ThreadStatus thread={conversation.id} version={`${conversation.expeditions.length}:${conversation.status}`} /> :

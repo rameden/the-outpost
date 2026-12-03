@@ -6,3 +6,5 @@ export const TRACKERS = {
   jira: { name: "Jira", api: "/api/jira", write: "jiraWrite", noun: "ticket" },
   linear: { name: "Linear", api: "/api/linear", write: "linearWrite", noun: "issue" },
 } as const;
+// A ticket in one of them: what opening one, from the palette or a conversation, names.
+export type TicketAt = { key: string; tracker: Tracker };
