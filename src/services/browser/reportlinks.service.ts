@@ -34,7 +34,7 @@ const KNOCKS = 10, PER_MS = 60_000; // from everyone together: through the relay
 export const MAX_TRIES = 5; // uploads on one link that came to nothing, before it's taken back
 const BUSY_MS = 10 * 60_000; // an upload that never ended stops holding its link after this
 
-type Waiting = ReportLink & { until: number; busy?: number; tries: number };
+type Waiting = ReportLink & { until: number; busy?: number; claim?: number; tries: number };
 const waiting = new Map<string, Waiting>(); // the token's hash → the link
 let knocks: number[] = [];
 
@@ -71,7 +71,8 @@ export function revokeReportLink(id: unknown, now = Date.now()): ReportLink[] {
 // upload, or refuses. Whoever is let in says how it ended (settleReportLink): the link is used up
 // only by a report that was taken in. Null with no link waiting: the route is shut, and the router
 // answers as it does for no key.
-export function claimReportLink(req: http.IncomingMessage, now = Date.now()): ReportLink | null {
+export type ClaimedLink = ReportLink & { claim: number };
+export function claimReportLink(req: http.IncomingMessage, now = Date.now()): ClaimedLink | null {
   tidy(now);
   if (!waiting.size) return null;
   const m = /^Bearer ([A-Za-z0-9_-]{20,64})$/.exec(String(req.headers.authorization ?? ""));
@@ -86,16 +87,22 @@ export function claimReportLink(req: http.IncomingMessage, now = Date.now()): Re
   if (Number(req.headers["content-length"] ?? 0) > MAX_REPORT_ARCHIVE) throw refuse(413, `That report is over ${MAX_REPORT_ARCHIVE / 1024 / 1024} MB, which is more than one may be.`);
   if (link.busy !== undefined && now - link.busy < BUSY_MS) throw refuse(409, "A report is already being sent in through that link: wait for it to finish.");
   link.busy = now;
-  return shown(link);
+  link.claim = ++claims;
+  return { ...shown(link), claim: link.claim };
 }
+let claims = 0;
 
 // How an upload a link let in ended. Taken in: the link is used up. Anything else (the connection
 // dropped, the report couldn't be read, there was no room): it waits for another try, a few times.
-export function settleReportLink(id: string, takenIn: boolean): void {
+// claim: which hold of the link this upload had (what claimReportLink answered). One that fails
+// long after its hold ran out, with another upload by then under way, doesn't let go of that one's.
+export function settleReportLink(id: string, takenIn: boolean, claim: number): void {
   for (const [h, l] of waiting) {
     if (l.id !== id) continue;
-    if (takenIn || ++l.tries >= MAX_TRIES) waiting.delete(h);
-    else delete l.busy;
+    if (takenIn) waiting.delete(h);
+    else if (l.claim !== claim) continue;
+    else if (++l.tries >= MAX_TRIES) waiting.delete(h);
+    else { delete l.busy; delete l.claim; }
   }
 }
 
