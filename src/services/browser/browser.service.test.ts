@@ -67,11 +67,14 @@ class Stream extends EventEmitter {
   head = 0;
   writeHead(status: number) { this.head = status; return this; }
   full = false; // a stream that isn't taking what it's sent: a write says so, as a socket's does
+  room = Infinity; // how many more writes it takes before it says so
   write(chunk: string) {
     const m = chunk.match(/^event: (\w+)\ndata: (.*)\n\n$/s);
     if (m) this.events.push({ event: m[1], data: JSON.parse(m[2]) });
+    if (--this.room <= 0) this.full = true;
     return !this.full;
   }
+  drain(room = Infinity) { this.full = false; this.room = room; this.emit("drain"); }
   end() { this.emit("close"); }
   of(event: string) { return this.events.filter((e) => e.event === event).map((e) => e.data); }
 }
@@ -604,7 +607,7 @@ test("a real Chrome: a page that crashes is marked, a crew member's call on it f
   b.stopBrowser();
 });
 
-test("a real Chrome: a stream that isn't keeping up is sent no console lines until it has, then the ones kept; and nothing is left listening on it", { skip: NO_CHROME, timeout: 90_000 }, async () => {
+test("a real Chrome: a stream that isn't keeping up is sent no console lines until it has, then the ones kept, each once and no more at a time than it takes; and nothing is left listening on it", { skip: NO_CHROME, timeout: 90_000 }, async () => {
   const tab = await b.openTab(`${at}/`);
   const { s, stop } = watch(tab.id);
   await until("a frame", () => s.of("frame").length);
@@ -618,16 +621,80 @@ test("a real Chrome: a stream that isn't keeping up is sent no console lines unt
   await b.inputTab(tab.id, { kind: "mouse", type: "down", x: 50, y: 50, button: "left", modifiers: 0 });
   await b.inputTab(tab.id, { kind: "mouse", type: "up", x: 50, y: 50, button: "left", modifiers: 0 });
   await sleep(500);
-  s.full = false;
-  s.emit("drain");
-  await until("the console again", () => s.of("clear").some((c) => c.what === "console" && c.tab === tab.id));
-  const since = s.events.slice(s.events.findIndex((e) => e.event === "clear")).filter((e) => e.event === "console").map((e) => e.data.text);
-  assert.equal(since.length, 200, "what the tab keeps, from the top");
-  assert.ok(since.includes("line 999") && !since.includes("line 0"), "its newest lines");
+  // It drains, and takes 60 writes before it's full again: so the 200 lines kept take four goes,
+  // each going on from where the last stopped.
+  const mark = s.events.length;
+  const kept = b.consoleOf(tab.id).map((l) => l.text);
+  assert.equal(kept.length, 200);
+  assert.ok(kept.includes("line 999") && !kept.includes("line 0"), "its newest lines");
+  const lines = () => s.events.slice(mark).filter((e) => e.event === "console").map((e) => e.data.text);
+  const goes: number[] = [];
+  for (let go = 0; go < 6; go++) {
+    const had = s.events.length;
+    s.drain(60);
+    await sleep(50);
+    goes.push(s.events.length - had);
+    if (go === 0) assert.equal(s.full, true, "the kept lines are more than it takes in one go");
+  }
+  assert.ok(Math.max(...goes) <= 60, `no go writes more than the stream took: ${goes}`);
+  assert.deepEqual(lines(), kept, "what the tab keeps, in order, each line once");
+  assert.equal(s.events.slice(mark).filter((e) => e.event === "clear").length, 0, "and it isn't told to start again");
+  assert.deepEqual(goes.slice(-2), [0, 0], "caught up: a drain after that writes nothing");
+  // What the page says from here goes straight to it again.
+  s.drain();
+  await send("Runtime.evaluate", { expression: "console.log('and on')" });
+  await until("the next line", () => lines().at(-1) === "and on");
+  assert.equal(lines().length, 201);
   await sleep(100);
   assert.equal(s.listenerCount("drain"), 0);
   assert.equal(s.listenerCount("close"), 0, "a slow frame leaves nothing listening for the stream to close");
   stop();
+  b.stopBrowser();
+});
+
+test("a real Chrome: a page that reads its stream late over a real connection is sent what was kept once, and then the stream is quiet", { skip: NO_CHROME, timeout: 90_000 }, async () => {
+  const tab = await b.openTab(`${at}/`);
+  // The server's own way of serving a stream, on a connection of its own.
+  const served = http.createServer((req, res) => b.streamBrowser(res, tab.id, (fn) => { res.on("close", fn); }));
+  await new Promise<void>((ok) => served.listen(0, "127.0.0.1", ok));
+  const got: { event: string; data: any }[] = [];
+  let bytes = 0, rest = "";
+  const reading = await new Promise<import("node:http").IncomingMessage>((ok) => http.get(`http://127.0.0.1:${(served.address() as { port: number }).port}/`, ok));
+  reading.setEncoding("utf8");
+  reading.on("data", (chunk: string) => {
+    bytes += chunk.length;
+    rest += chunk;
+    for (let i; (i = rest.indexOf("\n\n")) >= 0; rest = rest.slice(i + 2)) {
+      const m = rest.slice(0, i).match(/^event: (\w+)\ndata: (.*)$/s);
+      if (m && m[1] !== "frame") got.push({ event: m[1], data: JSON.parse(m[2]) });
+    }
+  });
+  try {
+    await until("the stream to begin", () => got.some((e) => e.event === "state"));
+    // It stops reading, and the page says far more than a connection holds: 4,000 lines of 2,000
+    // letters. The 200 the tab keeps are 400 KB, several times what the stream takes in one go.
+    reading.pause();
+    const { send } = await b.tabDriver(tab.id);
+    await send("Runtime.evaluate", { expression: "for (let i = 0; i < 4000; i++) console.log('line ' + i + ' ' + 'x'.repeat(2000))" });
+    await until("the tab to have them all", () => b.consoleOf(tab.id).at(-1)?.text.startsWith("line 3999 "));
+    await sleep(300);
+    reading.resume();
+    const texts = () => got.filter((e) => e.event === "console").map((e) => Number(e.data.text.split(" ")[1]));
+    await until("the last line to arrive", () => texts().includes(3999), 20_000);
+    // Then nothing: the page is quiet, so the stream is (a frame or a ping at most).
+    const then = bytes;
+    await sleep(1500);
+    assert.ok(bytes - then < 300_000, `${bytes - then} bytes were sent in the second and a half after it had caught up`);
+    const lines = texts();
+    assert.deepEqual(lines, [...new Set(lines)], "no line is sent twice");
+    assert.deepEqual(lines, [...lines].sort((a, z) => a - z), "and they come in order");
+    assert.deepEqual(lines.slice(-200), Array.from({ length: 200 }, (_, i) => 3800 + i), "the 200 the tab keeps, all of them");
+    assert.equal(got.filter((e) => e.event === "clear").length, 0);
+  } finally {
+    reading.destroy();
+    served.close(); served.closeAllConnections();
+  }
+  await until("the stream to be let go", () => b.browserWatchers() === 0);
   b.stopBrowser();
 });
 

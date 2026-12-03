@@ -70,6 +70,7 @@ type Tab = BrowserTab & {
   session?: string; // its flat CDP session, once attached
   ready: Promise<void>; // attached and set up
   console: BrowserConsoleLine[];
+  netAt: Map<string, number>; // each request it keeps: the stamp of its last change (feed)
   frame?: BrowserFrame; // the newest one
   casting: boolean;
   castRetry?: NodeJS.Timeout; // a refused screencast start, tried again (castAgain)
@@ -95,9 +96,11 @@ type TargetInfo = { targetId: string; url: string; title: string; browserContext
 // A dialog a crew member's page put up, and how it was answered for them.
 export type BrowserDialogSaid = BrowserDialog & { answered: "ok" | "cancel" };
 // A stream from a page. tab: the tab it asked for; none means it follows the front tab. full: it
-// isn't taking what it's sent fast enough, so the console lines and requests it would get are held
-// back (missed) until it has caught up.
-type Watcher = { res: ServerResponse; tab?: string; follows: boolean; full?: boolean; missed?: Set<"console" | "network"> };
+// isn't taking what it's sent fast enough, so the console lines and requests it would get aren't
+// written until it has drained. sent: how far it has been sent of each (a line's or a request's
+// stamp), which is where it goes on from; behind: which of the two it has more to be sent of.
+type Fed = "console" | "network";
+type Watcher = { res: ServerResponse; tab?: string; follows: boolean; full?: boolean; sent: Record<Fed, number>; behind: Set<Fed> };
 
 let chrome: Chrome | null = null;
 let starting: Promise<Chrome> | null = null;
@@ -405,7 +408,7 @@ function adopt(info: TargetInfo, spare = false): Tab {
   const existing = tabs.get(info.targetId);
   if (existing) return existing;
   const t: Tab = { id: info.targetId, url: info.url, title: titleKept(info.title), loading: false, ...(info.browserContextId ? { context: info.browserContextId } : {}), canGoBack: false, canGoForward: false, console: [], casting: false, castTries: 0, viewport: { ...viewport }, panel: { ...viewport }, emulation: { size: "fit", scheme: "auto" }, ready: Promise.resolve(),
-    refs: new Map(), net: new Requests(info.targetId), ...(spare ? { spare } : {}) };
+    refs: new Map(), net: new Requests(info.targetId), netAt: new Map(), ...(spare ? { spare } : {}) };
   tabs.set(t.id, t);
   t.ready = attach(t).catch((e) => {
     console.error(`browser: couldn't attach to a tab: ${e instanceof Error ? e.message : e}`);
@@ -1054,9 +1057,11 @@ export function pngSize(base64: string): { width: number; height: number } | nul
 
 function consoleLine(t: Tab, l: Parameters<typeof keptLine>[1]): BrowserConsoleLine {
   const line = keptLine(t.id, l);
+  const at = ++stamps;
+  lineAt.set(line, at);
   t.console.push(line);
   if (t.console.length > CONSOLE_KEEP) t.console.splice(0, t.console.length - CONSOLE_KEEP);
-  for (const w of watchers) if (w.tab === t.id) feed(w, "console", line);
+  for (const w of watchers) if (w.tab === t.id) feed(w, "console", line, at);
   tapped("console", line);
   return line;
 }
@@ -1097,7 +1102,7 @@ export function clearTab(id: unknown, what: unknown): { ok: true } {
   if (what !== "console" && what !== "network") throw refuse(400, 'what is "console" or "network".');
   const t = tabOf(id);
   if (what === "console") t.console = [];
-  else t.net.clear();
+  else { t.net.clear(); t.netAt.clear(); }
   for (const w of watchers) if (w.tab === t.id) sse(w.res, "clear", { tab: t.id, what });
   return { ok: true };
 }
@@ -1105,30 +1110,58 @@ export function clearTab(id: unknown, what: unknown): { ok: true } {
 // A console line or a request, to a stream. A page can log faster than a stream takes it (a loop
 // that logs, a slow connection), and what's written to a stream that isn't taking it is kept in
 // memory without end. So once a write says the stream is full, its lines and requests aren't
-// written at all until it has drained; then it's sent what the tab keeps of whichever it missed
-// (its last 200 lines, its last 300 requests), from the top, which is all the panel would show.
-function feed(w: Watcher, event: "console" | "network", data: unknown) {
-  if (w.full) { (w.missed ??= new Set()).add(event); return; }
-  if (sse(w.res, event, data)) return;
+// written at all until it has drained. Each line and each change to a request has a stamp, in the
+// order they happened, and a stream keeps the stamp of the last it was sent of each: when it has
+// drained it goes on from there with what the tab still keeps (its last 200 lines, its last 300
+// requests), stops again at the first write that says full, and goes on from where that left it
+// at the next drain. So nothing is sent twice, and a catch-up is never more than the stream takes.
+let stamps = 0;
+const lineAt = new WeakMap<BrowserConsoleLine, number>();
+function feed(w: Watcher, event: Fed, data: unknown, at: number) {
+  if (!w.full && !w.behind.size && !w.res.writableNeedDrain) {
+    w.sent[event] = at;
+    if (!sse(w.res, event, data)) drained(w); // (taken, and the last until it has drained)
+    return;
+  }
+  w.behind.add(event);
+  if (w.full) return;
+  if (w.res.writableNeedDrain) drained(w); // (filled by something else it was sent: a frame, the state)
+  else catchUp(w);
+}
+// Go on once the stream has drained (one listener, however many writes it turned away).
+function drained(w: Watcher) {
+  if (w.full) return;
   w.full = true;
-  w.res.once("drain", () => {
-    w.full = false;
-    const missed = w.missed;
-    delete w.missed;
-    const t = w.tab ? tabs.get(w.tab) : undefined;
-    if (!missed || !t || !watchers.has(w)) return;
-    for (const what of missed) {
-      sse(w.res, "clear", { tab: t.id, what });
-      for (const item of what === "console" ? t.console : t.net.list()) feed(w, what, item);
+  w.res.once("drain", () => { w.full = false; catchUp(w); });
+}
+function catchUp(w: Watcher) {
+  const t = w.tab ? tabs.get(w.tab) : undefined;
+  if (!t || !watchers.has(w)) { w.behind.clear(); return; }
+  for (const what of ["console", "network"] as const) {
+    if (!w.behind.has(what)) continue;
+    const kept: [number, unknown][] = what === "console" ? t.console.map((l) => [lineAt.get(l) ?? 0, l])
+      : t.net.list().map((r): [number, unknown] => [t.netAt.get(r.id) ?? 0, r]).sort((a, b) => a[0] - b[0]);
+    for (const [at, item] of kept) {
+      if (at <= w.sent[what]) continue;
+      if (w.res.writableNeedDrain) return drained(w);
+      w.sent[what] = at;
+      if (!sse(w.res, what, item)) return drained(w);
     }
-  });
+    w.behind.delete(what);
+  }
 }
 
 // ---- requests ----
 
 function requestsChanged(t: Tab, rows: BrowserRequest[]) {
   if (!rows.length) return;
-  for (const w of watchers) if (w.tab === t.id) for (const r of rows) feed(w, "network", r);
+  for (const r of rows) {
+    const at = ++stamps;
+    t.netAt.set(r.id, at);
+    for (const w of watchers) if (w.tab === t.id) feed(w, "network", r, at);
+  }
+  // (The stamps of requests the tab no longer keeps go with them, now and then.)
+  if (t.netAt.size > t.net.size + 200) { const kept = new Set(t.net.list().map((r) => r.id)); for (const id of t.netAt.keys()) if (!kept.has(id)) t.netAt.delete(id); }
   tapped("requests", t.id, rows);
 }
 
@@ -1245,13 +1278,13 @@ export function jpegSize(base64: string): { width: number; height: number } | nu
 export function streamBrowser(res: ServerResponse, tab: string | null, onClose: (fn: () => void) => void): void {
   if (tab) tabOf(tab); // 404 for a tab that has gone
   res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-store", connection: "keep-alive", "x-content-type-options": "nosniff" });
-  const w: Watcher = { res, tab: tab ?? front, follows: !tab };
+  const w: Watcher = { res, tab: tab ?? front, follows: !tab, sent: { console: -1, network: -1 }, behind: new Set<Fed>(["console", "network"]) };
   watchers.add(w);
   sse(res, "state", browserState());
   const t = w.tab ? tabs.get(w.tab) : undefined;
   if (t?.frame) sse(res, "frame", t.frame);
-  for (const line of t?.console ?? []) sse(res, "console", line);
-  for (const r of t?.net.list() ?? []) sse(res, "network", r);
+  // What the tab keeps so far goes the way a catch-up does: as much as the stream takes, then on.
+  catchUp(w);
   idleCheck();
   void castWhatIsWatched();
   const ping = setInterval(() => res.write(": ping\n\n"), PING_MS);
