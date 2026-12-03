@@ -228,18 +228,44 @@ test("everything merged since the last study is read, a page at a time, and the 
   assert.equal(later.left, undefined);
 });
 
-test("past the most pages one study reads, what's left is counted and said, not passed over in silence", async () => {
+// GitHub's search as far as a study uses it: merged:>since or merged:from..to, newest-updated
+// first (here, the newest merge), 30 at a time after a cursor, or just how many there are.
+function fakeGitHub(prs: any[], searches: string[] = []) {
+  return async (query: string, search: string) => {
+    searches.push(search);
+    const m = /merged:(?:>(\S+)|(\S+)\.\.(\S+))/.exec(search);
+    const hits = prs.filter((p) => !m || (m[1] ? p.mergedAt > m[1] : p.mergedAt >= m[2] && p.mergedAt <= m[3]))
+      .sort((a, b) => b.mergedAt.localeCompare(a.mergedAt));
+    if (!/nodes/.test(query)) return { data: { search: { issueCount: hits.length } } };
+    const at = Number(/after: "(\d+)"/.exec(query)?.[1] ?? 0);
+    return page(hits.slice(at, at + 30), at + 30 < hits.length ? String(at + 30) : undefined, hits.length);
+  };
+}
+
+test("more merged since the last study than one study reads: the oldest are read first, and the rest really are read next time", async () => {
   const project = c.addProject({ name: "Huge", links: [addLink(repoDir).name] });
   await s.studyPullRequests(project.id, { fetch: async () => answer([pr(1, "2026-10-01T10:00:00Z")]), ask: async () => "[]" });
-  let calls = 0;
-  const r = await s.studyPullRequests(project.id, {
-    fetch: async () => { calls++; return page(many(1000 + calls * 100, 30, (i) => `2026-11-${String(1 + (i % 28)).padStart(2, "0")}T0${calls % 10}:00:00Z`), `CUR${calls + 1}`, 340); },
-    ask: async () => "[]",
-  });
-  assert.equal(calls, s.PAGES_MAX);
-  assert.equal(r.read, 300);
-  assert.equal(r.left, 40);
-  assert.match(r.says, /GitHub has 40 more merged pull requests since the last study than one study reads \(300\)/);
+  // 340 merged since, a few minutes apart through November, each with one short comment.
+  const merged = (i: number) => new Date(Date.parse("2026-11-01T00:00:00Z") + i * 7 * 60_000).toISOString().replace(".000Z", "Z");
+  const prs = many(1000, 340, merged, (i) => ({ comments: [say(user("ines"), `Change ${1000 + i} needs a look at the error path.`)] }));
+  const shownAt: number[][] = [];
+  const ask = async (_sys: string, prompt: string) => { shownAt.push([...prompt.split("# Comments from earlier studies")[0].matchAll(/## PR #(\d+):/g)].map((x) => Number(x[1]))); return "[]"; };
+  const searches: string[] = [];
+  const now = () => new Date("2026-12-01T00:00:00Z");
+  const one = await s.studyPullRequests(project.id, { fetch: fakeGitHub(prs, searches), ask, now });
+  assert.ok(searches.some((q) => /merged:2026-10-01T10:00:00Z\.\.2026-1\d-\d\dT/.test(q)), "the window was narrowed by merge date");
+  assert.ok(one.read > 0 && one.read <= s.READ_MAX, `read ${one.read}`);
+  assert.equal(one.left, 340 - one.read);
+  assert.match(one.says, new RegExp(`${340 - one.read} more merged pull requests didn't fit in one study and are left for the next\\.`));
+  assert.deepEqual(shownAt[0], shownAt[0].slice().sort((a, b) => a - b), "oldest merge first");
+  assert.equal(shownAt[0][0], 1000, "starting from the oldest since the mark");
+  const mark1 = s.studyMark(project.id)!.since!;
+  assert.ok(prs.filter((p) => p.mergedAt <= mark1).every((p) => shownAt[0].includes(p.number)), "nothing before the mark went unread");
+  // Study again until nothing is left: every one of them is shown once, and only once.
+  for (let i = 0; i < 5 && (s.studyMark(project.id)!.since! < merged(339)); i++) await s.studyPullRequests(project.id, { fetch: fakeGitHub(prs), ask, now });
+  const all = shownAt.flat();
+  assert.equal(all.length, 340);
+  assert.deepEqual([...new Set(all)].sort((a, b) => a - b), prs.map((p) => p.number));
 });
 
 test("what didn't fit in the digest isn't counted as read, and the mark stops before it", async () => {
@@ -282,6 +308,8 @@ test("comments kept from the last study back a rule with a new one, so feedback 
     },
   });
   assert.match(shown, /# Comments from earlier studies[\s\S]*PR #50:[\s\S]*\[e1\] ines: Migration files should start with the date/);
+  // What's kept for that is no more than the next study needs: the number, who said it and their standing, and what they said.
+  assert.deepEqual(s.studyMark(project.id)?.backing?.[0], { number: 50, comments: [{ author: "ines", association: "MEMBER", body: "Migration files should start with the date they were written." }] });
   assert.equal(two.read, 1, "what was kept isn't counted as read again");
   assert.deepEqual(two.proposed.map((p) => p.kind === "keep" && p.text), [rule]);
   assert.deepEqual(two.proposed[0].kind === "keep" && two.proposed[0].source, { kind: "pr-review", repo: "acme/widgets", reviewers: ["ines", "omar"], prs: [50, 51] });

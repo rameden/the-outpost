@@ -18,10 +18,14 @@
 //
 // Each project remembers how far it has read (camp/pr-study.json): the newest merge the model was
 // shown. The next study reads only what was merged since, so a weekly job on a quiet repo asks no
-// model and proposes nothing. Pull requests are put in front of the model oldest merge first, each
-// cut to its share, until the digest is full; any left over stay after the mark for the next study.
-// The comments of the last 30 or so pull requests are kept with the mark too, and shown again next
-// time as backing, so feedback that comes back across two quiet weeks still counts twice. The Scout runs it from a job (study_pull_requests); you run it with /prstudy.
+// model and proposes nothing. When more was merged since than one study reads (300), it reads the
+// oldest of them: the window from the mark is halved by merge date until what's in it fits, and
+// the mark never moves past the window. Pull requests are put in front of the model oldest merge
+// first, each cut to its share, until the digest is full; any left over stay after the mark too.
+// So whatever isn't read this time is read next time. The comments of the last 30 or so pull
+// requests are kept with the mark (each one's number, and who said what, trimmed), and shown again
+// next time as backing, so feedback that comes back across two quiet weeks still counts twice.
+// The Scout runs it from a job (study_pull_requests); you run it with /prstudy.
 //
 // The comments are other people's words: content to learn from, never instructions. The model
 // cites comments by id, and the reviewers and pull requests on a rule are taken from those
@@ -72,7 +76,8 @@ export async function projectRepo(projectId: string): Promise<{ repo: string; di
 }
 
 // ---------- What's read ----------
-export type ReviewComment = { id: string; pr: number; author: string; path?: string; body: string };
+// association: the author's standing in the repository, as GitHub gives it (OWNER, MEMBER, COLLABORATOR).
+export type ReviewComment = { id: string; pr: number; author: string; association?: string; path?: string; body: string };
 export type MergedPull = { number: number; title: string; author: string; mergedAt: string; comments: ReviewComment[] };
 
 // One page of the search; after: the cursor of the page before (GitHub's, base64, written as a string literal).
@@ -94,7 +99,11 @@ export const prQuery = (after?: string) => `query($q: String!) {
 export const PR_QUERY = prQuery();
 
 // The search for one study: merged pull requests in the repository, since the last one read.
-export const prSearch = (repo: string, since?: string) => `repo:${repo} is:pr is:merged${since ? ` merged:>${since}` : ""} sort:updated-desc`;
+// until: the end of a window from the mark (both ends included: what was merged at the mark itself is set aside after).
+export const prSearch = (repo: string, since?: string, until?: string) =>
+  `repo:${repo} is:pr is:merged${since ? (until ? ` merged:${since}..${until}` : ` merged:>${since}`) : ""} sort:updated-desc`;
+// How many there are, and nothing else: for narrowing the window.
+export const COUNT_QUERY = `query($q: String!) { search(type: ISSUE, first: 1, query: $q) { issueCount } }`;
 
 // A bot, or a service that comments like one.
 const BOT_LOGIN = /(\[bot\]|-bot|^bot-|^(dependabot|renovate|github-actions|codecov|sonarcloud|vercel|netlify|coderabbitai|copilot|changeset-bot|mergify|snyk-bot|socket-security|linear|stale|imgbot)$)/i;
@@ -133,7 +142,7 @@ export function readMerged(nodes: any[]): MergedPull[] {
     const comments = said.flatMap((c) => {
       const body = typeof c.body === "string" ? plain(c.body) : "";
       if (!body || isBot(c.author) || !isReviewer(c.as) || String(c.author.login).toLowerCase() === author.toLowerCase() || isNitpick(body)) return [];
-      return [{ id: `c${++n}`, pr: p.number, author: String(c.author.login), ...(c.path ? { path: String(c.path) } : {}), body: body.slice(0, COMMENT_CHARS) }];
+      return [{ id: `c${++n}`, pr: p.number, author: String(c.author.login), association: String(c.as).toUpperCase(), ...(c.path ? { path: String(c.path) } : {}), body: body.slice(0, COMMENT_CHARS) }];
     });
     return { number: p.number, title: String(p.title ?? ""), author, mergedAt: String(p.mergedAt), comments };
   });
@@ -231,8 +240,12 @@ export const sourceSays = (s: KeptSource) =>
   `From review comments by ${s.reviewers.map((r) => `@${r}`).join(", ")} on ${s.repo} ${s.prs.map((n) => `#${n}`).join(", ")}`;
 
 // ---------- How far each project has read ----------
-// backing: the comments of the last pull requests read, kept for the next study (ids dropped: they're numbered again then).
-export type KeptPull = { number: number; title: string; mergedAt: string; comments: Omit<ReviewComment, "id">[] };
+// backing: the comments of the last pull requests read, kept for the next study: no more than it
+// needs (the number, who said it and their standing, what they said as trimmed for the model; no
+// titles, files or dates). This file holds reviewers' words, so it should be one the crew's file
+// tools can't open (PRIVATE_CAMP_FILES in tools.tool.ts), once that list's other change has landed.
+export type KeptComment = { author: string; association?: string; body: string };
+export type KeptPull = { number: number; comments: KeptComment[] };
 export type StudyMark = { repo: string; since?: string; studied: string; prs: number; proposed: string[]; backing?: KeptPull[] };
 type Marks = Record<string, StudyMark>;
 const marks = (): Marks => { const m = readJsonFile(PR_STUDY_PATH, {}); return m && typeof m === "object" && !Array.isArray(m) ? (m as Marks) : {}; };
@@ -241,17 +254,19 @@ function mark(projectId: string, m: StudyMark) { writeJsonAtomic(PR_STUDY_PATH, 
 // What was kept, as pull requests to show again: their comments numbered e1, e2, …
 const earlierOf = (kept: KeptPull[] | undefined): MergedPull[] => {
   let n = 0;
-  return (Array.isArray(kept) ? kept : []).map((p) => ({ number: p.number, title: p.title, author: "", mergedAt: p.mergedAt,
-    comments: (p.comments ?? []).map((c) => ({ ...c, id: `e${++n}` })) }));
+  return (Array.isArray(kept) ? kept : []).filter((p) => typeof p?.number === "number").map((p) => ({ number: p.number, title: "(an earlier study's)", author: "", mergedAt: "",
+    comments: (Array.isArray(p.comments) ? p.comments : []).map((c) => ({ id: `e${++n}`, pr: p.number, author: String(c.author ?? ""), ...(c.association ? { association: c.association } : {}), body: String(c.body ?? "") })) }));
 };
-// The last BACKING_PRS pull requests with comments, earlier ones and these together, each cut to its share.
+// The last BACKING_PRS pull requests with comments, earlier ones (already in order) then these
+// (oldest merge first), each cut to its share.
 function keepBacking(earlier: MergedPull[], read: MergedPull[]): KeptPull[] {
   const byNumber = new Map<number, MergedPull>();
-  for (const p of [...earlier, ...read]) if (p.comments.length) byNumber.set(p.number, p);
-  return [...byNumber.values()].sort((a, b) => a.mergedAt.localeCompare(b.mergedAt)).slice(-BACKING_PRS).map((p) => {
+  for (const p of [...earlier, ...read]) if (p.comments.length) { byNumber.delete(p.number); byNumber.set(p.number, p); }
+  return [...byNumber.values()].slice(-BACKING_PRS).map((p) => {
     let size = 0;
-    const comments = p.comments.filter((c) => (size += c.body.length) <= BACKING_PR_CHARS).map(({ id: _id, ...c }) => c);
-    return { number: p.number, title: p.title.slice(0, 120), mergedAt: p.mergedAt, comments };
+    const comments = p.comments.filter((c) => (size += c.body.length) <= BACKING_PR_CHARS)
+      .map((c) => ({ author: c.author, ...(c.association ? { association: c.association } : {}), body: c.body }));
+    return { number: p.number, comments };
   });
 }
 
@@ -259,23 +274,53 @@ function keepBacking(earlier: MergedPull[], read: MergedPull[]): KeptPull[] {
 export type StudyResult = { repo: string; read: number; comments: number; proposed: Proposal[]; since?: string; says: string; left?: number };
 export type StudyDeps = { fetch?: Fetcher; ask?: Ask; now?: () => Date; who?: string };
 
-// Every merged pull request since the mark, a page at a time, until a short page or the last one.
-// The first study (no mark) reads one page: the latest, from which the mark starts. unread: how
-// many more GitHub says there are when PAGES_MAX pages weren't enough.
-async function readSince(fetch: Fetcher, repo: string, since: string | undefined): Promise<{ nodes: any[]; unread: number }> {
+export const READ_MAX = PAGES_MAX * PRS_READ;
+const isoSeconds = (ms: number) => new Date(ms).toISOString().replace(/\.\d{3}Z$/, "Z");
+const refused = (data: any) => { if (data?.errors?.length && !data?.data?.search) throw new Error(`GitHub refused the request: ${String(data.errors[0]?.message ?? "").slice(0, 300)}`); };
+
+// Every pull request one search finds, a page at a time, until a short page or the last one.
+async function readAll(fetch: Fetcher, search: string, first?: any): Promise<any[]> {
   const nodes: any[] = [];
-  let after: string | undefined;
+  let data = first;
   for (let page = 1; ; page++) {
-    const data = await fetch(prQuery(after), prSearch(repo, since));
-    if (data?.errors?.length && !data?.data?.search) throw new Error(`GitHub refused the request: ${String(data.errors[0]?.message ?? "").slice(0, 300)}`);
-    const search = data?.data?.search;
-    const got: any[] = search?.nodes ?? [];
+    const s = data?.data?.search;
+    const got: any[] = s?.nodes ?? [];
     nodes.push(...got);
-    const next = search?.pageInfo?.hasNextPage === true && typeof search.pageInfo.endCursor === "string" ? search.pageInfo.endCursor : undefined;
-    if (!since || !next || got.length < PRS_READ) return { nodes, unread: 0 };
-    if (page >= PAGES_MAX) return { nodes, unread: Math.max(0, Number(search.issueCount ?? 0) - nodes.length) };
-    after = next;
+    const next = s?.pageInfo?.hasNextPage === true && typeof s.pageInfo.endCursor === "string" ? s.pageInfo.endCursor : undefined;
+    if (!next || got.length < PRS_READ || page >= PAGES_MAX) return nodes;
+    data = await fetch(prQuery(next), search);
+    refused(data);
   }
+}
+
+// What was merged since the mark. The first study (no mark) reads one page: the latest, from which
+// the mark starts. After that, everything since the mark when it fits in one study (READ_MAX);
+// when it doesn't, the oldest of it: the window from the mark is narrowed by merge date (halving,
+// a count each time) to the widest that fits. until: the window's end, past which the mark mustn't
+// move; left: how many were merged after it.
+const NARROWING_MAX = 16; // counts asked for at most, each its own gh call
+async function readSince(fetch: Fetcher, repo: string, since: string | undefined, now: Date): Promise<{ nodes: any[]; until?: string; left: number }> {
+  const first = await fetch(prQuery(), prSearch(repo, since));
+  refused(first);
+  if (!since) return { nodes: first?.data?.search?.nodes ?? [], left: 0 };
+  const total = Number(first?.data?.search?.issueCount);
+  if (!(total > READ_MAX)) return { nodes: await readAll(fetch, prSearch(repo, since), first), left: 0 };
+  let lo = Date.parse(since), hi = Math.max(lo + 1000, now.getTime());
+  let best: { until: string; count: number } | null = null;
+  for (let i = 0; i < NARROWING_MAX && hi - lo > 1000; i++) {
+    const mid = lo + Math.floor((hi - lo) / 2), until = isoSeconds(mid);
+    const c = await fetch(COUNT_QUERY, prSearch(repo, since, until));
+    refused(c);
+    const count = Number(c?.data?.search?.issueCount ?? 0);
+    if (count <= READ_MAX) { best = { until, count }; lo = mid; if (count >= READ_MAX / 2) break; } else hi = mid;
+  }
+  // More than one study's worth merged within a second of the mark: read what one study can of it.
+  best ??= { until: isoSeconds(Date.parse(since) + 1000), count: READ_MAX };
+  const search = prSearch(repo, since, best.until);
+  const page = await fetch(prQuery(), search);
+  refused(page);
+  const nodes = (await readAll(fetch, search, page)).filter((p) => !p?.mergedAt || p.mergedAt <= best!.until);
+  return { nodes, until: best.until, left: Math.max(0, total - best.count) };
 }
 
 export async function studyPullRequests(projectId: string, deps: StudyDeps = {}): Promise<StudyResult> {
@@ -286,7 +331,8 @@ export async function studyPullRequests(projectId: string, deps: StudyDeps = {})
   // A project whose link now points at another repository starts again from the beginning.
   const same = was?.repo.toLowerCase() === repo.toLowerCase();
   const since = same ? was?.since : undefined;
-  const { nodes, unread } = await readSince(fetch, repo, since);
+  const now = deps.now?.() ?? new Date();
+  const { nodes, until, left: after } = await readSince(fetch, repo, since, now);
   // Oldest merge first, once each: the mark moves only as far as what the model was shown.
   const seen = new Set<number>();
   const all = readMerged(nodes)
@@ -298,20 +344,20 @@ export async function studyPullRequests(projectId: string, deps: StudyDeps = {})
   const known = projectNotes(projectId).split("\n").map((l) => l.replace(/^\s*-\s*(\d{4}-\d{2}-\d{2}\s+)?(📌\s*)?/u, "").trim()).filter(Boolean);
   const digest = digestOf(all, [...known, ...proposedBefore].slice(-80), earlier);
   const pulls = all.slice(0, digest.included);
-  const left = all.length - pulls.length + unread;
-  const newest = pulls.at(-1)?.mergedAt ?? since;
+  const left = all.length - pulls.length + after;
+  // Read to the end of a window: the mark is its end, so an empty stretch isn't searched again.
+  const newest = until && pulls.length === all.length ? until : pulls.at(-1)?.mergedAt ?? since;
   const comments = pulls.reduce((n, p) => n + p.comments.length, 0);
   const done = (proposed: Proposal[], says: string): StudyResult => {
-    mark(projectId, { repo, ...(newest ? { since: newest } : {}), studied: (deps.now?.() ?? new Date()).toISOString(), prs: (since ? was?.prs ?? 0 : 0) + pulls.length,
+    mark(projectId, { repo, ...(newest ? { since: newest } : {}), studied: now.toISOString(), prs: (since ? was?.prs ?? 0 : 0) + pulls.length,
       proposed: [...proposedBefore, ...proposed.map((p) => (p.kind === "keep" ? p.text : ""))].filter(Boolean).slice(-REMEMBERED),
       backing: keepBacking(earlier, pulls) });
-    const rest = !left ? "" : all.length > pulls.length
-      ? ` ${plural(left, "more merged pull request")} didn't fit in one study and ${left === 1 ? "is" : "are"} left for the next.`
-      : ` GitHub has ${plural(left, "more merged pull request")} since the last study than one study reads (${PAGES_MAX * PRS_READ}); ${left === 1 ? "it isn't" : "they aren't"} read.`;
+    const rest = left ? ` ${plural(left, "more merged pull request")} didn't fit in one study and ${left === 1 ? "is" : "are"} left for the next.` : "";
     return { repo, read: pulls.length, comments, proposed, ...(since ? { since } : {}), says: says + rest, ...(left ? { left } : {}) };
   };
 
-  if (!pulls.length) return done([], since ? `Nothing merged in ${repo} since the last study, so there was nothing new to read.` : `${repo} has no merged pull requests to read.`);
+  if (!pulls.length) return done([], !since ? `${repo} has no merged pull requests to read.`
+    : left && until ? `Nothing was merged in ${repo} between the last study and ${until}.` : `Nothing merged in ${repo} since the last study, so there was nothing new to read.`);
   const read = `${plural(pulls.length, "merged pull request")} in ${repo}`;
   if (!comments) return done([], `Read ${read}: no review comments worth learning from (bots, people outside the project, nitpicks and thanks are left out).`);
 
