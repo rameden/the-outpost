@@ -20,8 +20,9 @@
 // The model runs on a thread of its own (embedder.worker.mjs): the runtime's run() holds the thread
 // it's called on until it's done, so on the server's own it would stall every request for 20 to
 // 50 ms a pair of texts, all through a camp's first catch-up. The thread is started when the model
-// is first wanted and ended once it's gone unused a while (IDLE_MS), which gives back the 100 MB or
-// more it holds; the next text that wants it starts it again, which takes a few tenths of a second.
+// is first wanted and ended once it's gone unused a while (IDLE_MS). Loaded, it adds about 120 MB to
+// the process (its footprint on macOS); ended, some 60 MB of that comes back (the runtime's library
+// stays mapped once loaded). The next text that wants it starts it again, in about a tenth of a second.
 //
 // The model's three files are fetched once from Hugging Face, at one pinned revision, checked
 // against the SHA-256 each is known to have, and kept in ~/Outposts/.models (OUTPOST_MODELS_DIR to
