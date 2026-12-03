@@ -14,6 +14,7 @@
 //   npm run eval:recall -- --save     the same, and keep the vectors in evals/recall-vectors.json
 //   npm run eval:recall -- --cached   from the kept vectors, without the model
 //   npm run eval:recall -- --check    exit 1 if below evals/recall-floor.json, or if meaning made it worse
+//   npm run eval:recall -- --set-floor   write evals/recall-floor.json from this run (refused where meaning made it worse)
 //   npm run eval:recall -- --json     the scores as JSON
 
 import { readFileSync, writeFileSync } from "node:fs";
@@ -21,7 +22,10 @@ import { fileURLToPath } from "node:url";
 import { RECALL_CASES, RECALL_LINES, type RecallCase } from "./recall-cases.ts";
 
 export type Metrics = { cases: number; at1: number; at3: number; at5: number; mrr: number };
-export type Way = { all: Metrics; paraphrase: Metrics; words: Metrics };
+const PARTS = ["all", "paraphrase", "partial", "words"] as const;
+type Part = (typeof PARTS)[number];
+const PART_NAME: Record<Part, string> = { all: "All", paraphrase: "Asked another way", partial: "Some of its words", words: "In its own words" };
+export type Way = Record<Part, Metrics>;
 export type RecallRow = { id: string; kind: RecallCase["kind"]; words: number | null; hybrid: number | null }; // the right line's place, from 1; null: not in the first ten
 export type RecallScore = { model: string; words: Way; hybrid: Way; rows: RecallRow[] };
 type Vectors = Map<string, Float32Array>;
@@ -59,6 +63,7 @@ function metrics(places: (number | null)[]): Metrics {
 const way = (rows: RecallRow[], key: "words" | "hybrid"): Way => ({
   all: metrics(rows.map((r) => r[key])),
   paraphrase: metrics(rows.filter((r) => r.kind === "paraphrase").map((r) => r[key])),
+  partial: metrics(rows.filter((r) => r.kind === "partial").map((r) => r[key])),
   words: metrics(rows.filter((r) => r.kind === "words").map((r) => r[key])),
 });
 
@@ -108,25 +113,37 @@ export async function realVectors(): Promise<{ model: string; vectors: Vectors }
 // ---------- The committed floor ----------
 // evals/recall-floor.json: the least words and meaning together may score, from the kept vectors.
 // `npm test` fails below it, and wherever it does worse than words alone.
-export type RecallFloor = { all: Pick<Metrics, "at3" | "mrr">; paraphrase: Pick<Metrics, "at3" | "mrr">; words: Pick<Metrics, "at3" | "mrr"> };
-export const readFloor = (): RecallFloor => JSON.parse(readFileSync(new URL("./recall-floor.json", import.meta.url), "utf8"));
-export function belowFloor(s: RecallScore, f: RecallFloor): string[] {
+export type RecallFloor = Record<Part, Pick<Metrics, "at3" | "mrr">>;
+export const FLOOR_PATH = fileURLToPath(new URL("./recall-floor.json", import.meta.url));
+export const readFloor = (): RecallFloor => JSON.parse(readFileSync(FLOOR_PATH, "utf8"));
+// The floor as this run scored, by words and meaning. Not where it did worse than words alone: a floor
+// shouldn't make that the standard, so it's refused, and said where.
+export function floorOf(s: RecallScore): RecallFloor {
+  const worse = belowWords(s);
+  if (worse.length) throw new Error(`not setting a floor where words and meaning do worse than words alone:\n${worse.map((w) => `  ✗ ${w}`).join("\n")}`);
+  return Object.fromEntries(PARTS.map((part) => [part, { at3: s.hybrid[part].at3, mrr: s.hybrid[part].mrr }])) as RecallFloor;
+}
+function belowWords(s: RecallScore): string[] {
   const out: string[] = [];
-  for (const part of ["all", "paraphrase", "words"] as const) for (const k of ["at3", "mrr"] as const) {
-    if (s.hybrid[part][k] < f[part][k]) out.push(`${part} ${k} ${s.hybrid[part][k]} is below the floor of ${f[part][k]}`);
-  }
-  for (const part of ["all", "paraphrase", "words"] as const) for (const k of ["at1", "at3", "at5", "mrr"] as const) {
+  for (const part of PARTS) for (const k of ["at1", "at3", "at5", "mrr"] as const) {
     if (s.hybrid[part][k] < s.words[part][k]) out.push(`${part} ${k}: words and meaning ${s.hybrid[part][k]} is below words alone ${s.words[part][k]}`);
   }
   return out;
+}
+export function belowFloor(s: RecallScore, f: RecallFloor): string[] {
+  const out: string[] = [];
+  for (const part of PARTS) for (const k of ["at3", "mrr"] as const) {
+    if (s.hybrid[part][k] < f[part][k]) out.push(`${part} ${k} ${s.hybrid[part][k]} is below the floor of ${f[part][k]}`);
+  }
+  return [...out, ...belowWords(s)];
 }
 
 export function formatScore(s: RecallScore): string {
   const pct = (n: number) => `${Math.round(n * 100)}%`.padStart(5);
   const line = (name: string, m: Metrics) => `  ${name.padEnd(18)}${pct(m.at1)}${pct(m.at3)}${pct(m.at5)}   ${m.mrr.toFixed(2)}`;
-  const out = [`Memory recall over ${s.rows.length} questions (${s.hybrid.paraphrase.cases} asked another way, ${s.hybrid.words.cases} in the line's own words), ${s.model}`, "", `  ${"".padEnd(18)}   @1   @3   @5    MRR`];
-  for (const part of ["all", "paraphrase", "words"] as const) {
-    out.push(`${part === "all" ? "All" : part === "paraphrase" ? "Asked another way" : "In its own words"}`);
+  const out = [`Memory recall over ${s.rows.length} questions (${s.hybrid.paraphrase.cases} asked another way, ${s.hybrid.partial.cases} with some of the line's words, ${s.hybrid.words.cases} in its own words), ${s.model}`, "", `  ${"".padEnd(18)}   @1   @3   @5    MRR`];
+  for (const part of PARTS) {
+    out.push(PART_NAME[part]);
     out.push(line("words alone", s.words[part]), line("words and meaning", s.hybrid[part]));
   }
   const off = s.rows.filter((r) => r.hybrid === null || (r.hybrid > 3) || (r.words !== null && r.hybrid > r.words));
@@ -147,6 +164,10 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   const score = await scoreRecall(vectors, model);
   if (args.includes("--json")) console.log(JSON.stringify(score, null, 2));
   else console.log(formatScore(score));
+  if (args.includes("--set-floor")) {
+    writeFileSync(FLOOR_PATH, JSON.stringify(floorOf(score), null, 2) + "\n");
+    console.log(`\nThe floor is now this run's score (evals/recall-floor.json).`);
+  }
   if (args.includes("--check")) {
     const problems = belowFloor(score, readFloor());
     if (problems.length) { console.error(`\nBelow the committed floor (evals/recall-floor.json), or worse than words alone:\n${problems.map((p) => `  ✗ ${p}`).join("\n")}`); process.exit(1); }

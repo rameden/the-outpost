@@ -32,16 +32,16 @@
 // where the host allows (a Range request), so a slow link gets there in steps instead of starting
 // over. Offline, or a file that doesn't check out: null again, and it's tried again later.
 //
-// No imports from the rest of the camp but where outposts live and where its code is.
+// No imports from the rest of the camp but where outposts live.
 
 import { createHash } from "node:crypto";
-import { createReadStream, existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { createReadStream, existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { open as openFile } from "node:fs/promises";
 import { cpus } from "node:os";
 import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { Worker } from "node:worker_threads";
 import { outpostsHome } from "../../config/outpost.js";
-import { CODE_ROOT } from "../../config/paths.js";
 
 // What's pinned: one model at one revision, each file with its size and SHA-256.
 export type Pinned = { id: string; revision: string; files: readonly { path: string; bytes: number; sha256: string }[] };
@@ -66,7 +66,9 @@ const RETRY_MS = 10 * 60_000; // after a failure (offline, most likely): not tri
 const RETRY_SOON_MS = 60_000; // after a fetch that stopped partway (what came is kept), or one another outpost is making
 const IDLE_MS = 10 * 60_000;  // the model's thread is ended once it has gone this long unused
 const STALL_MS = 30_000;      // a fetch that sends nothing for this long is stopped (what came is kept)
-const WORKER = join(CODE_ROOT, "src", "services", "memory", "embedder.worker.mjs");
+const ANSWER_MS = 60_000;     // a request the model's thread hasn't answered in this long is given up on, and the thread with it (32 texts take well under a second)
+// Beside this file: src/services/memory/ from source, dist/ in the built server (scripts/server-build.ts copies it there with the bundle, so the two always match).
+const WORKER = fileURLToPath(new URL("./embedder.worker.mjs", import.meta.url));
 
 // Texts in, one unit-length vector each out (so a dot product is the cosine).
 export type Embedder = (texts: string[]) => Promise<Float32Array[]>;
@@ -80,7 +82,7 @@ export function setEmbedder(e: Embedder | null | undefined) { stand = e; }
 // a stand-in fetch, the two packages by other names (a module of the test's own, or one that isn't
 // there), another pinned model, shorter waits. Setting any of them lets the real path run inside a
 // test run; undefined puts everything back. Either way the embedder starts again from nothing.
-export type Seams = { fetch?: typeof fetch; packages?: { ort: string; tok: string }; model?: Pinned; idleMs?: number; stallMs?: number };
+export type Seams = { fetch?: typeof fetch; packages?: { ort: string; tok: string }; model?: Pinned; idleMs?: number; stallMs?: number; answerMs?: number };
 let seams: Seams | undefined;
 export async function setEmbedderSeams(s: Seams | undefined): Promise<void> {
   seams = s;
@@ -138,18 +140,27 @@ const soon = (message: string) => Object.assign(new Error(message), { retryMs: R
 export async function download(url: string, dest: string, want: { bytes: number; sha256: string }, opts: { fetch?: typeof fetch; stallMs?: number } = {}): Promise<void> {
   const part = `${dest}.part`, lock = `${dest}.lock`;
   mkdirSync(dirname(dest), { recursive: true });
-  // One outpost at a time fetches a file: two writing one .part would spoil it for both.
-  try { writeFileSync(lock, String(process.pid), { flag: "wx" }); } catch {
-    let pid = 0, alive = false;
-    try { pid = Number(readFileSync(lock, "utf8")); } catch { /* just let go of */ }
+  const stallMs = opts.stallMs ?? STALL_MS;
+  // One outpost at a time fetches a file: two writing one .part would spoil it for both. The lock is
+  // made with wx, so only one maker wins, and it's touched as bytes come in. One whose process is
+  // gone, or that nothing has touched for three stall periods (a fetch that died, whose number has
+  // since gone to some other process), is stale: it's removed and made again with wx, and whoever
+  // doesn't win that leaves the fetch to whoever did.
+  const take = () => { try { writeFileSync(lock, String(process.pid), { flag: "wx" }); return true; } catch { return false; } };
+  if (!take()) {
+    let pid = 0, age = Infinity, alive = false;
+    try { age = Date.now() - statSync(lock).mtimeMs; pid = Number(readFileSync(lock, "utf8")); } catch { /* just let go of */ }
     try { if (pid && pid !== process.pid) { process.kill(pid, 0); alive = true; } } catch { /* gone */ }
-    if (alive) throw soon("another outpost is fetching the model");
-    writeFileSync(lock, String(process.pid));
+    if (alive && age < 3 * stallMs) throw soon("another outpost is fetching the model");
+    rmSync(lock, { force: true });
+    if (!take()) throw soon("another outpost is fetching the model");
   }
+  let touched = Date.now();
+  const touch = () => { const now = Date.now(); if (now - touched > stallMs / 3) { touched = now; try { utimesSync(lock, now / 1000, now / 1000); } catch { /* the next one */ } } };
   try {
     let have = sizeOf(part);
     if (have > want.bytes) { rmSync(part, { force: true }); have = -1; }
-    if (have < want.bytes) await fetchInto(url, part, Math.max(0, have), want.bytes, opts.fetch ?? fetch, opts.stallMs ?? STALL_MS);
+    if (have < want.bytes) await fetchInto(url, part, Math.max(0, have), want.bytes, opts.fetch ?? fetch, stallMs, touch);
     if (await sha256Of(part) !== want.sha256) {
       rmSync(part, { force: true });
       throw new Error(`${dest.split(/[\\/]/).pop()} isn't the file that was expected, so it wasn't kept`);
@@ -158,7 +169,7 @@ export async function download(url: string, dest: string, want: { bytes: number;
   } finally { rmSync(lock, { force: true }); }
 }
 
-async function fetchInto(url: string, part: string, from: number, bytes: number, fetcher: typeof fetch, stallMs: number) {
+async function fetchInto(url: string, part: string, from: number, bytes: number, fetcher: typeof fetch, stallMs: number, onChunk: () => void) {
   const name = url.split("/").pop();
   const mb = (n: number) => `${Math.round(n / 1e5) / 10} MB`;
   const stop = new AbortController();
@@ -180,6 +191,7 @@ async function fetchInto(url: string, part: string, from: number, bytes: number,
     try {
       for await (const chunk of res.body as unknown as AsyncIterable<Uint8Array>) {
         poke();
+        onChunk();
         got += chunk.length;
         if (got > bytes) break;
         await out.write(chunk);
@@ -259,7 +271,8 @@ async function load(): Promise<Running> {
     const a = asked.get(m?.id);
     if (!a) return;
     asked.delete(m.id);
-    if (m.error) a.wrong(new Error(m.error)); else a.done(m.vectors);
+    // (An error in one request is that request's: the thread is fine, and goes on serving the others.)
+    if (m.error) a.wrong(Object.assign(new Error(m.error), { oneRequest: true })); else a.done(m.vectors);
   });
   worker.on("error", (err) => end(err instanceof Error ? err : new Error(String(err))));
   worker.on("exit", () => {
@@ -276,18 +289,24 @@ async function load(): Promise<Running> {
     const ended = new Promise<void>((done) => { worker.once("exit", () => done()); });
     worker.ref();
     worker.postMessage({ close: true });
-    await Promise.race([ended, new Promise<void>((done) => setTimeout(done, 5000).unref())]);
-    ending();
-    await worker.terminate().catch(() => undefined);
+    await Promise.race([ended, new Promise<void>((done) => setTimeout(done, Math.min(5000, seams?.answerMs ?? 5000)).unref())]);
+    // Never ended while it's in the runtime (that aborts the process): a thread stuck there is let
+    // be, and goes with the process. (Stop is set before busy is read, as in ending(), without the wait.)
+    Atomics.store(flags, 1, 1);
+    if (Atomics.load(flags, 0)) worker.unref();
+    else await worker.terminate().catch(() => undefined);
   };
   const embed: Embedder = (texts) => {
     if (gone) return Promise.reject(gone);
     const id = next++;
+    let timer: ReturnType<typeof setTimeout> | undefined;
     return new Promise<Float32Array[]>((done, wrong) => {
       asked.set(id, { done, wrong });
+      const ms = seams?.answerMs ?? ANSWER_MS;
+      timer = setTimeout(() => { asked.delete(id); wrong(new Error(`the model gave no answer in ${Math.round(ms / 1000)} s`)); }, ms);
       worker.ref(); // (held while it has work out, so a process waiting on it doesn't end under it)
       worker.postMessage({ id, texts });
-    }).finally(() => { if (!asked.size) worker.unref(); });
+    }).finally(() => { clearTimeout(timer); if (!asked.size) worker.unref(); });
   };
   return { embed, close, busy: () => asked.size > 0 };
 }
@@ -330,7 +349,12 @@ export async function embedTexts(texts: string[]): Promise<Float32Array[] | null
     if (stand === undefined) rest();
     return out;
   } catch (err: any) {
-    if (stand === undefined) { fail(err); void unload(); }
+    // One request that went wrong: just that one goes by words. The thread gone, or not answering:
+    // it's put away, and the model rests before it's tried again.
+    if (stand === undefined) {
+      if (err?.oneRequest) rest();
+      else { fail(err); void unload(); }
+    }
     return null;
   }
 }

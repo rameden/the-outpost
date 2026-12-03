@@ -5,7 +5,7 @@
 import { test, after, beforeEach, mock } from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { existsSync, mkdtempSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -156,6 +156,14 @@ test("another outpost fetching the same file: this one leaves it be, and tries a
   writeFileSync(`${dest}.lock`, "999999"); // (one that's gone: its lock is taken over)
   await e.download(urlOf(f.path), dest, f, { fetch: host().fetch });
   assert.equal(existsSync(`${dest}.lock`), false);
+  // A live process's number in a lock nothing has touched for three stall periods: a fetch that
+  // died and whose number has gone to another process since. Taken over too.
+  const other = join(dir, "other.onnx");
+  writeFileSync(`${other}.lock`, String(process.ppid));
+  const old = (Date.now() - 4 * 80) / 1000;
+  utimesSync(`${other}.lock`, old, old);
+  await e.download(urlOf(f.path), other, f, { fetch: host().fetch, stallMs: 80 });
+  assert.deepEqual(readFileSync(other), bodies[f.path]);
 });
 
 test("the model runs on a thread of its own, and is put away once unused a while", async () => {
@@ -182,4 +190,36 @@ test("a model file changed on disk isn't run: it's removed, to be fetched again"
   assert.equal(await e.embedTexts(["x"]), null);
   assert.match(e.embedderState().reason!, /the model on disk had changed/);
   assert.equal(e.modelFetched(), false);
+});
+
+test("one request that goes wrong is that request's: the model goes on serving, and meaning stays on", async () => {
+  await e.setEmbedderSeams({ fetch: host().fetch, packages: STAND_IN, model: PIN });
+  assert.ok(await e.embedTexts(["warm"]));
+  assert.equal(await e.embedTexts(["this one goes boom"]), null, "that request goes by words");
+  assert.equal(e.embedderState().state, "ready");
+  assert.equal(e.embedderResting(), false);
+  assert.equal(m.semanticOn(), true);
+  assert.equal((await e.embedTexts(["the next one"]))?.length, 1);
+});
+
+test("a thread that ends mid-request: the request goes by words, the model rests, and a fresh thread is started after", async () => {
+  await e.setEmbedderSeams({ fetch: host().fetch, packages: STAND_IN, model: PIN });
+  assert.ok(await e.embedTexts(["warm"]));
+  assert.equal(await e.embedTexts(["now crash"]), null);
+  assert.equal(e.embedderState().state, "failed");
+  assert.match(e.embedderState().reason!, /thread ended/);
+  assert.equal(e.embedderResting(), true);
+  mock.timers.enable({ apis: ["Date"], now: Date.now() + 11 * 60_000 });
+  assert.equal((await e.embedTexts(["again"]))?.length, 1);
+  assert.equal(e.embedderState().state, "ready");
+});
+
+test("a thread that doesn't answer is given up on, and doesn't hold the request", async () => {
+  await e.setEmbedderSeams({ fetch: host().fetch, packages: STAND_IN, model: PIN, answerMs: 200 });
+  assert.ok(await e.embedTexts(["warm"]));
+  const t = Date.now();
+  assert.equal(await e.embedTexts(["please hang"]), null);
+  assert.ok(Date.now() - t < 2000);
+  assert.match(e.embedderState().reason!, /no answer in 0 s/);
+  assert.equal(e.embedderResting(), true);
 });

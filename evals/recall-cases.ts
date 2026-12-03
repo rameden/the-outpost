@@ -2,13 +2,15 @@
 // questions about it, each with the line (or lines) a careful person would point to. evals/recall.ts
 // asks each question of recall by words alone and of recall by words and meaning, and scores both.
 //
-// Two kinds of question. "paraphrase": asked the way someone would ask who doesn't remember how the
-// line was put, so the right line shares few or none of its words (this is what finding by meaning
-// is for). "words": asked with the line's own words, where words alone already work (meaning
-// mustn't make these worse). The labels come from the question, not from what either way returns.
+// Three kinds of question. "paraphrase": asked the way someone would ask who doesn't remember how
+// the line was put, so the right line shares few or none of its words (this is what finding by
+// meaning is for). "words": asked with the line's own words, where words alone already work.
+// "partial": a word or two of the right line, and words that other lines have too, so several lines
+// are plausible by words and the right one may not come first: here meaning can move it either way.
+// The labels come from the question, not from what either way returns.
 
 export type RecallLine = { id: string; text: string };
-export type RecallCase = { id: string; kind: "paraphrase" | "words"; query: string; expect: string[] };
+export type RecallCase = { id: string; kind: "paraphrase" | "words" | "partial"; query: string; expect: string[] };
 
 export const RECALL_LINES: RecallLine[] = [
   { id: "staging-vault", text: "Credentials for staging live in the vault under team/staging" },
@@ -37,6 +39,13 @@ export const RECALL_LINES: RecallLine[] = [
   { id: "flaky", text: "When a test is flaky, quarantine it with a ticket rather than deleting it" },
   { id: "on-call", text: "Pager duty rotates weekly; the handover is Monday at ten" },
   { id: "staging-reset", text: "Staging's data is wiped every Sunday night" },
+  // (Lines that share words with the ones above, so that words alone have more than one to choose from.)
+  { id: "release-notes", text: "Release notes are drafted by the Scribe from the merged PRs" },
+  { id: "staging-deploy", text: "Every merge to main deploys to staging on its own" },
+  { id: "review-comments", text: "Review comments on a PR are answered before it's merged" },
+  { id: "test-db", text: "The test database is reset before each CI run" },
+  { id: "api-keys", text: "Keys for the public API are issued from the admin page" },
+  { id: "consent-cookie", text: "The cookie consent banner's text is owned by legal" },
 ];
 
 export const RECALL_CASES: RecallCase[] = [
@@ -72,4 +81,27 @@ export const RECALL_CASES: RecallCase[] = [
   { id: "w-fts", kind: "words", query: "FTS5 search index", expect: ["fts"] },
   { id: "w-cron", kind: "words", query: "analytics cron job", expect: ["analytics-cron"] },
   { id: "w-screenshots", kind: "words", query: "bug report screenshots", expect: ["screenshots"] },
+  // Some of the right line's words, and some of other lines'.
+  { id: "p-release-day", kind: "partial", query: "when does a release go out", expect: ["ship-day"] },
+  { id: "p-staging-data", kind: "partial", query: "what happens to the data on staging", expect: ["staging-reset"] },
+  { id: "p-api-key", kind: "partial", query: "how do I get a key for the API", expect: ["api-keys"] },
+  { id: "p-after-merge", kind: "partial", query: "what happens after I merge to main", expect: ["staging-deploy"] },
+  { id: "p-ci-database", kind: "partial", query: "is the database cleaned between CI runs", expect: ["test-db"] },
+  { id: "p-review", kind: "partial", query: "do I have to reply to every review comment", expect: ["review-comments"] },
+  { id: "p-session-cookie", kind: "partial", query: "which cookie keeps someone logged in", expect: ["login-cookie"] },
+  { id: "p-signing-key", kind: "partial", query: "which key signs a commit", expect: ["gpg"] },
+  { id: "p-backup-time", kind: "partial", query: "when is the backup taken", expect: ["backup"] },
+  { id: "p-before-pr", kind: "partial", query: "what should I run before a PR", expect: ["test-first"] },
+  { id: "p-login-length", kind: "partial", query: "how long does a login last", expect: ["token-expiry"] },
+  { id: "p-server-errors", kind: "partial", query: "where are the server's errors reported", expect: ["sentry"] },
+  { id: "p-merged-notes", kind: "partial", query: "who writes up what was merged", expect: ["release-notes"] },
+  // Short, with a word three or four lines have: words alone rank those by how new they are.
+  { id: "p-staging-password", kind: "partial", query: "staging password", expect: ["staging-vault"] },
+  { id: "p-reset-staging", kind: "partial", query: "reset staging", expect: ["staging-reset"] },
+  { id: "p-staging-deployed", kind: "partial", query: "when is staging deployed", expect: ["staging-deploy"] },
+  { id: "p-cookie-owner", kind: "partial", query: "who owns the cookie wording", expect: ["consent-cookie"] },
+  // Words point at one line; another means much the same: meaning could pull the wrong one up.
+  { id: "p-merged-prs", kind: "partial", query: "merged PRs", expect: ["release-notes"] },
+  { id: "p-nightly-job", kind: "partial", query: "nightly job", expect: ["backup"] },
+  { id: "p-ci-flaky", kind: "partial", query: "CI flaky", expect: ["test-first", "flaky"] },
 ];

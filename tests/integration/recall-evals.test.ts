@@ -18,7 +18,7 @@ test("the labelled questions are well formed, and the kept vectors are this mode
   assert.equal(new Set(ids).size, ids.length, "question ids are unique");
   assert.equal(new Set(lines).size, lines.length, "line ids are unique");
   for (const c of RECALL_CASES) for (const id of c.expect) assert.ok(lines.includes(id), `${c.id} expects ${id}, a line in the set`);
-  assert.ok(RECALL_CASES.filter((c) => c.kind === "paraphrase").length >= 10 && RECALL_CASES.filter((c) => c.kind === "words").length >= 8, "enough of each kind");
+  for (const kind of ["paraphrase", "partial", "words"] as const) assert.ok(RECALL_CASES.filter((c) => c.kind === kind).length >= 8, `enough questions of the kind ${kind}`);
   const kept = readKept();
   assert.equal(kept.model, MODEL_KEY, "kept from the model in use: after a change of model, run npm run eval:recall -- --save");
   for (const t of textsNeeded()) assert.ok(kept.vectors.has(t), `a vector for "${t}": after a change of cases, run npm run eval:recall -- --save`);
