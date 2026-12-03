@@ -6,7 +6,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { DWARVES } from "./dwarves.ts";
 import { ELVES } from "./elves.ts";
 import { SPOOKS } from "./spooks.ts";
-import { EVERY_MS, FIRST_MS, RETRY_MS, Visitors } from "./Visitors.tsx";
+import { DIG, EVERY_MS, FIRST_MS, RETRY_MS, Visitors, type Ask, type Dig } from "./Visitors.tsx";
 import { STAGES, VISIT_PACES, lasts, planVisit, type Cast } from "./visit.ts";
 
 const seeded = (seed: number) => { let n = (seed * 2654435761) % 2147483647 || 1; return () => (n = (n * 48271) % 2147483647) / 2147483647; };
@@ -201,4 +201,31 @@ test("with room for two, asking brings the second while the first is still about
   expect([...document.querySelectorAll<HTMLElement>(".visitors")].map((el) => el.dataset.job)).toEqual(["rocket", "toast"]);
   ask(DWARVES, "sweep");
   expect(document.querySelectorAll(".visitors")).toHaveLength(2);
+});
+
+test("asked to shovel a stretch, an elf works it from there back to its edge, and says where it's digging", () => {
+  render(<Visitors cast={ELVES} rand={seeded(3)} pace={0} called />);
+  const digs: Dig[] = [];
+  const heard = (ev: Event) => digs.push((ev as CustomEvent<Dig>).detail);
+  window.addEventListener(DIG, heard);
+  act(() => { window.dispatchEvent(new CustomEvent<Ask>(ELVES.event, { detail: { job: "shovel", x: 640, to: 10 } })); });
+  expect(scene()!.dataset.job).toBe("shovel");
+  expect(scene()!.dataset.side).toBe("left"); // in from the edge it works back towards
+  expect(digs).toEqual([]);
+  pass(30_000); // in, and hello: now at work
+  window.removeEventListener(DIG, heard);
+  expect(digs).toHaveLength(1);
+  expect(digs[0]).toMatchObject({ job: "shovel", x: 640, to: 10 });
+  expect(digs[0].ms).toBeGreaterThan(0);
+});
+
+test("a job up the window says nothing about digging", () => {
+  render(<Visitors cast={ELVES} rand={seeded(3)} pace={0} called />);
+  const digs: unknown[] = [];
+  const heard = (ev: Event) => digs.push(ev);
+  window.addEventListener(DIG, heard);
+  ask(ELVES, "tree");
+  pass(30_000);
+  window.removeEventListener(DIG, heard);
+  expect(digs).toEqual([]);
 });

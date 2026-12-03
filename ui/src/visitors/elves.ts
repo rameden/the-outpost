@@ -374,7 +374,8 @@ const JOBS: Job[] = [
 // A puff of smoke that keeps coming while the train runs.
 function drift2(): string { return "v-drift .5s linear calc(var(--work) * 0.26) infinite both"; }
 
-const ELF: Look = { name: "elf", frames: [[...BODY, "..LL.LL..", ".FF...FF."], [...BODY, "...L.L...", "..FF.FF.."]], paint: ELF_PAINT };
+// (The snowball fight in Winter's drift has two of them: components/SnowballFight.tsx.)
+export const ELF: Look = { name: "elf", frames: [[...BODY, "..LL.LL..", ".FF...FF."], [...BODY, "...L.L...", "..FF.FF.."]], paint: ELF_PAINT };
 // When something happens in the camp.
 const ON: Cast["on"] = {
   start: { jobs: ["sled", "sack", "letter"], hello: ["Off you go! I'll mind the workshop.", "Sleigh's loaded. Go, go, go!", "Got the list? Good luck out there!"] },

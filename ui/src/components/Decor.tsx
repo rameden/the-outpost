@@ -70,7 +70,7 @@ export function Decor({ season, working = [], finished }: { season: string | nul
       {s.effect && !less && <Fall effect={s.effect} busy={working.length} />}
       {s.effect && !less && <Finds season={s.id} effect={s.effect} />}{/* (the one piece of the falling that takes a click) */}
       {s.lights && <Lights working={working} />}
-      {s.id === "winter" && <Snowdrift />}
+      {s.id === "winter" && <Snowdrift busy={working.length} elves={!!s.visitors && !less && pace > 0} still={less} />}
       {s.id === "halloween" && <Pumpkins finished={finished} />}
       {s.visitors && !less && pace > 0 && <Visitors cast={CASTS[s.visitors]} pace={pace} many={many} />}
       {s.visitors === "dwarves" && pace > 0 && <Midnight still={less} />}

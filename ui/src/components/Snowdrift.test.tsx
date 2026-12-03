@@ -1,25 +1,29 @@
-// Winter's settled snow on the page: deeper later in the season, kept below the Composer's box,
-// and only for looks.
-import { cleanup, render } from "@testing-library/react";
+// Winter's settled snow on the page: it builds up, faster with the crew at work; only the elves
+// clear it, and Clear and Melt in the top bar ask for that; it's kept below the Composer's box and
+// on top of a rail along the bottom, kept between reloads, and only for looks.
+import { act, cleanup, render } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
-import { Snowdrift } from "./Snowdrift.tsx";
+import { PLAY_NOW, Snowdrift } from "./Snowdrift.tsx";
+import { BUILD, CASTLE_ROWS } from "../utils/snowcastle.ts";
+import { askSnow, snow } from "../stores/snow.store.ts";
+import { DIG, type Ask, type Dig } from "../visitors/Visitors.tsx";
 import { ELVES } from "../visitors/elves.ts";
 import { planVisit } from "../visitors/visit.ts";
 
-afterEach(() => { cleanup(); vi.useRealTimers(); vi.restoreAllMocks(); document.body.innerHTML = ""; });
+afterEach(() => { cleanup(); vi.useRealTimers(); vi.restoreAllMocks(); document.body.innerHTML = ""; localStorage.clear(); });
 
 const on = (y: number, m: number, d: number) => { vi.useFakeTimers({ toFake: ["Date"] }); vi.setSystemTime(new Date(y, m - 1, d, 12)); };
 const drift = () => document.querySelector<SVGSVGElement>(".snow-drift")!;
 
-test("a dusting on the first of December, deeper by Twelfth Night", () => {
+test("it may get deeper as the season goes on", () => {
   on(2026, 12, 1);
   render(<Snowdrift />);
-  expect(drift().dataset.rows).toBe("1");
+  expect(drift().dataset.rows).toBe("10");
   cleanup();
   on(2027, 1, 6);
   render(<Snowdrift />);
-  expect(drift().dataset.rows).toBe("8");
-  expect(drift().getAttribute("height")).toBe("24");
+  expect(drift().dataset.rows).toBe("20");
+  expect(drift().getAttribute("height")).toBe("60");
 });
 
 test("it takes no clicks and screen readers skip it, and the top bar gets a cap", () => {
@@ -54,11 +58,245 @@ test("over a rail along the bottom it settles on the rail, never over it", () =>
   vi.spyOn(rail, "getBoundingClientRect").mockReturnValue({ left: 0, right: 600, top: h - 29, bottom: h, width: 600, height: 29 } as DOMRect);
   render(<Snowdrift />);
   const tall = +drift().getAttribute("height")!;
-  expect(tall).toBe(24 + 29);
+  expect(tall).toBe(60 + 29);
   // Each column is "M{x} {y}h3v{tall}h-3z": over the rail, none reaches lower than its top.
   const columns = [...drift().querySelector(".snow-body")!.getAttribute("d")!.matchAll(/M(\d+) (\d+)h3v(\d+)/g)].map(([, x, y, t]) => ({ x: +x, foot: +y + +t }));
   expect(columns.filter((c) => c.x < 600).every((c) => c.foot === tall - 29)).toBe(true);
   expect(columns.filter((c) => c.x >= 600).every((c) => c.foot === tall)).toBe(true);
+});
+
+// The whole of it, and a while passing with the page's timers.
+const columns = () => [...drift().querySelector(".snow-body")!.getAttribute("d")!.matchAll(/M(\d+) (\d+)h3v(\d+)/g)].map(([, x, , t]) => ({ x: +x, rows: +t / 3 }));
+const pixels = () => columns().reduce((sum, c) => sum + c.rows, 0);
+const pass = (ms: number) => act(() => { vi.advanceTimersByTime(ms); });
+const ticking = (y: number, m: number, d: number) => { vi.useFakeTimers(); vi.setSystemTime(new Date(y, m - 1, d, 12)); };
+// A drift kept from before, as deep as it goes everywhere.
+const deep = () => localStorage.setItem("camp-snowpack", JSON.stringify({ h: Array(400).fill(30) }));
+
+test("it builds up while the camp's idle, and faster with the crew at work", () => {
+  ticking(2026, 12, 2);
+  const { unmount } = render(<Snowdrift />);
+  const idle0 = pixels();
+  pass(20_000);
+  const idle = pixels() - idle0;
+  unmount();
+  localStorage.clear();
+  render(<Snowdrift busy={2} />);
+  const busy0 = pixels();
+  pass(20_000);
+  const busy = pixels() - busy0;
+  expect(idle).toBeGreaterThan(0);
+  expect(busy).toBeGreaterThan(idle * 3);
+});
+
+test("it's kept between reloads", () => {
+  ticking(2026, 12, 10);
+  const { unmount } = render(<Snowdrift busy={3} />);
+  pass(60_000);
+  const was = pixels();
+  unmount();
+  render(<Snowdrift />);
+  expect(pixels()).toBe(was);
+});
+
+test("Melt melts it all away, and the top bar sees it go", () => {
+  ticking(2027, 1, 6);
+  render(<Snowdrift />);
+  expect(snow.get()).toMatchObject({ on: true, any: true, doing: null });
+  act(() => askSnow("melt"));
+  expect(snow.get().doing).toBe("melt");
+  pass(1_000);
+  expect(pixels()).toBeGreaterThan(0); // a little at a time
+  for (let i = 0; i < 40 && snow.get().doing; i++) pass(250);
+  expect(pixels()).toBe(0);
+  expect(snow.get()).toMatchObject({ any: false, doing: null });
+  pass(20_000); // and then it starts to build up again
+  expect(pixels()).toBeGreaterThan(0);
+});
+
+test("Clear calls the elves out, one for each half, and it's gone where they shovel", () => {
+  ticking(2027, 1, 6);
+  const asked: Ask[] = [];
+  const heard = (ev: Event) => asked.push((ev as CustomEvent<Ask>).detail);
+  window.addEventListener("camp:elf", heard);
+  render(<Snowdrift elves />);
+  const mid = Math.round(window.innerWidth / 2);
+  act(() => askSnow("clear"));
+  expect(snow.get().doing).toBe("clear");
+  expect(asked).toEqual([{ job: "shovel", x: mid, to: 10 }]);
+  pass(5_000); // nobody came yet: asked again
+  expect(asked).toHaveLength(2);
+  act(() => { window.dispatchEvent(new CustomEvent<Dig>(DIG, { detail: { job: "shovel", x: mid, to: 10, ms: 2_000 } })); });
+  pass(2_200);
+  expect(columns().filter((c) => c.x < mid - 15).every((c) => c.rows === 0)).toBe(true);
+  expect(columns().some((c) => c.x > mid + 15 && c.rows > 0)).toBe(true);
+  pass(4_500); // the first went to work: the next is asked for the other half
+  expect(asked.at(-1)).toEqual({ job: "shovel", x: mid, to: window.innerWidth - 10 });
+  act(() => { window.dispatchEvent(new CustomEvent<Dig>(DIG, { detail: { job: "shovel", x: mid, to: window.innerWidth - 10, ms: 2_000 } })); });
+  pass(2_200);
+  window.removeEventListener("camp:elf", heard);
+  expect(pixels()).toBe(0);
+  expect(snow.get().doing).toBeNull();
+});
+
+test("without the elves (visitors off, or less motion), Clear clears it at once", () => {
+  ticking(2027, 1, 6);
+  render(<Snowdrift />);
+  act(() => askSnow("clear"));
+  expect(pixels()).toBe(0);
+  expect(snow.get().doing).toBeNull();
+});
+
+test("an idle camp calls an elf out to shovel once the drift's deep, and a busy one doesn't", () => {
+  ticking(2027, 1, 6);
+  const asked: unknown[] = [];
+  const heard = (ev: Event) => asked.push((ev as CustomEvent).detail);
+  window.addEventListener("camp:elf", heard);
+  const { unmount } = render(<Snowdrift elves busy={1} />);
+  pass(300_000);
+  expect(asked).toEqual([]);
+  unmount();
+  localStorage.clear();
+  deep();
+  render(<Snowdrift elves />);
+  pass(300_000);
+  window.removeEventListener("camp:elf", heard);
+  expect(asked).toContain("shovel");
+});
+
+test("on a deep drift two snow forts stand, facing each other", () => {
+  on(2027, 1, 6);
+  render(<Snowdrift />);
+  expect(document.querySelectorAll(".snow-fort-at")).toHaveLength(0); // a fresh drift's too thin
+  cleanup();
+  deep();
+  render(<Snowdrift />);
+  const faces = [...document.querySelectorAll<SVGGElement>(".snow-fort-at")].map((g) => g.dataset.faces);
+  expect(faces).toEqual(["1", "-1"]);
+});
+
+test("an idle camp's elves get up to something only after a while, and a snowball fight is one", () => {
+  ticking(2027, 1, 6);
+  localStorage.setItem("camp-snowpack", JSON.stringify({ h: Array(400).fill(30), castle: CASTLE_ROWS })); // (the castle's built: they'd build it first)
+  const { rerender } = render(<Snowdrift elves />);
+  pass(10_000);
+  expect(document.querySelector(".snow-play")).toBeNull(); // not straight away
+  pass(12_000);
+  expect(document.querySelector(".snow-play")).not.toBeNull(); // something (which, by chance)
+  rerender(<Snowdrift elves busy={1} />);
+  pass(1_000);
+  expect(document.querySelector(".snow-play")).toBeNull();
+  rerender(<Snowdrift elves />);
+  act(() => { window.dispatchEvent(new CustomEvent(PLAY_NOW, { detail: "fight" })); });
+  expect(document.querySelectorAll(".snow-fight .fight-elf")).toHaveLength(2);
+  pass(3_000);
+  expect(document.querySelectorAll(".snow-fight .fight-ball").length).toBeGreaterThan(0);
+  rerender(<Snowdrift elves busy={1} />);
+  pass(1_000);
+  expect(document.querySelector(".snow-fight")).toBeNull();
+});
+
+const castle = () => document.querySelector<SVGGElement>(".snow-castle");
+const builders = () => document.querySelectorAll(".snow-castle-life .snow-elf, .snow-castle-life .fight-elf").length;
+
+test("an idle camp's elves build a snow castle a row at a time, put a flag on it, and look out of its windows", () => {
+  ticking(2027, 1, 6);
+  deep();
+  render(<Snowdrift elves />);
+  pass(21_000);
+  expect(builders()).toBeGreaterThanOrEqual(2); // a crew at work
+  pass(5_000);
+  const some = +castle()!.dataset.built!;
+  expect(some).toBeGreaterThan(2);
+  expect(some).toBeLessThan(CASTLE_ROWS);
+  expect(document.querySelector(".castle-flag")).toBeNull();
+  pass(CASTLE_ROWS * BUILD.rowMs);
+  expect(castle()!.dataset.built).toBe(String(CASTLE_ROWS));
+  expect(document.querySelector(".castle-flag")).not.toBeNull();
+  pass(10_000);
+  expect(builders()).toBe(0); // done (and cheered): they've gone
+  expect(document.querySelectorAll(".castle-head").length).toBeGreaterThan(0);
+});
+
+test("the castle's kept between reloads, the crew at work stop the building, and it melts from the top", () => {
+  ticking(2027, 1, 6);
+  deep();
+  const { unmount, rerender } = render(<Snowdrift elves />);
+  pass(26_000);
+  rerender(<Snowdrift elves busy={1} />);
+  pass(1_000);
+  const was = +castle()!.dataset.built!;
+  pass(5_000);
+  expect(+castle()!.dataset.built!).toBe(was); // paused
+  expect(builders()).toBe(0);
+  pass(6_000); // (saved)
+  unmount();
+  render(<Snowdrift />);
+  expect(+castle()!.dataset.built!).toBe(was);
+  act(() => askSnow("melt"));
+  pass(400);
+  expect(+castle()!.dataset.built!).toBeLessThan(was);
+  for (let i = 0; i < 40 && snow.get().doing; i++) pass(250);
+  expect(castle()).toBeNull();
+});
+
+test("an elf out shovelling on its own goes round the castle; Clear takes it all", () => {
+  ticking(2027, 1, 6);
+  localStorage.setItem("camp-snowpack", JSON.stringify({ h: Array(400).fill(30), castle: CASTLE_ROWS }));
+  render(<Snowdrift elves />);
+  const g = castle()!;
+  const left = Math.min(...[...g.querySelector(".snow-fort")!.getAttribute("d")!.matchAll(/M(\d+) /g)].map(([, x]) => +x));
+  act(() => { window.dispatchEvent(new CustomEvent<Dig>(DIG, { detail: { job: "shovel", x: left + 100, to: left - 60, ms: 1_000 } })); });
+  pass(1_200);
+  expect(castle()!.dataset.built).toBe(String(CASTLE_ROWS));
+  act(() => askSnow("clear"));
+  const mid = Math.round(window.innerWidth / 2);
+  act(() => { window.dispatchEvent(new CustomEvent<Dig>(DIG, { detail: { job: "shovel", x: mid, to: 10, ms: 1_000 } })); });
+  act(() => { window.dispatchEvent(new CustomEvent<Dig>(DIG, { detail: { job: "shovel", x: mid, to: window.innerWidth - 10, ms: 1_000 } })); });
+  pass(1_500);
+  expect(snow.get().doing).toBeNull();
+  expect(castle()).toBeNull();
+  expect(pixels()).toBeLessThan(5); // (a flake or two since)
+});
+
+test("an activity asked for by name starts now, and stops when the crew get to work", () => {
+  ticking(2027, 1, 6);
+  localStorage.setItem("camp-snowpack", JSON.stringify({ h: Array(400).fill(30), castle: CASTLE_ROWS }));
+  const { rerender } = render(<Snowdrift elves />);
+  act(() => { window.dispatchEvent(new CustomEvent(PLAY_NOW, { detail: "fight" })); });
+  expect(document.querySelector(".snow-play")?.getAttribute("data-activity")).toBe("fight");
+  rerender(<Snowdrift elves busy={1} />);
+  pass(1_000);
+  expect(document.querySelector(".snow-play")).toBeNull();
+});
+
+test("an idle camp's elves get up to one thing after another, with a rest between", () => {
+  ticking(2027, 1, 6);
+  localStorage.setItem("camp-snowpack", JSON.stringify({ h: Array(400).fill(30), castle: CASTLE_ROWS }));
+  render(<Snowdrift elves />);
+  const seen = new Set<string>();
+  let gaps = 0, was = false;
+  for (let i = 0; i < 600; i++) {
+    pass(1_000);
+    const now = document.querySelector(".snow-play")?.getAttribute("data-activity");
+    if (now) seen.add(now);
+    if (was && !now) gaps++;
+    was = !!now;
+  }
+  expect(seen.size).toBeGreaterThan(0);
+  expect(gaps).toBeGreaterThan(1);
+});
+
+test("the elves get up to nothing while the crew work, without the elves, or with less motion", () => {
+  for (const props of [{ elves: true, busy: 1 }, { elves: false }, { elves: true, still: true }]) {
+    ticking(2027, 1, 6);
+    deep();
+    render(<Snowdrift {...props} />);
+    pass(120_000);
+    expect(document.querySelector(".snow-play")).toBeNull();
+    cleanup();
+    localStorage.clear();
+  }
 });
 
 test("the elves shovel it and build with it along the bottom of the window", () => {

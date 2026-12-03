@@ -1,0 +1,67 @@
+/* Sledding down a mound, snow angels, and a sculpture carved into a mound (snow/sledding.tsx, angels.tsx,
+   sculpture.tsx), inside the elves' layer (snow.css). Each scene is a box over the whole window that
+   things are placed in from the left and bottom; the motion is in steps, as the drift is drawn in pixels.
+   Nothing here takes a click. */
+.sled-scene, .angel-scene, .sculpt-scene { inset: 0; }
+.sled-scene > *, .angel-scene > *, .sculpt-scene > * { position: absolute; }
+.sled-scene svg, .angel-scene svg, .sculpt-scene svg { display: block; }
+
+/* What's put in the snow is hidden below its top (snow/mounds.tsx). */
+.mound-buried { position: absolute; height: 90px; overflow: hidden; }
+.mound-buried-in { position: absolute; left: 0; bottom: 0; width: 0; height: 0; }
+.mound-poof { width: 4px; height: 4px; }
+
+/* ---------- Sledding ---------- */
+.sled-rig, .sled-flip { width: 0; height: 0; }
+.sled-flip { position: absolute; left: 0; bottom: 0; }
+.sled-sled { position: absolute; left: -16px; bottom: 0; }
+.sled-sitter { position: absolute; left: -19px; bottom: 9px; }
+.sled-spin { margin-left: -16px; }
+/* Head first in the drift, the legs kicking. */
+.sled-kick .snow-elf-body { animation: sled-kick .32s steps(2) infinite alternate; }
+@keyframes sled-kick { from { transform: rotate(-9deg); } to { transform: rotate(9deg); } }
+/* Stars round a dizzy head. */
+.sled-dizzy { width: 0; height: 0; }
+.sled-dizzy svg { position: absolute; left: -4px; bottom: 0; animation: sled-orbit .8s steps(4) infinite; }
+.sled-dizzy .b { animation-delay: -.4s; }
+@keyframes sled-orbit { 0% { transform: translate(-15px, 0); } 25% { transform: translate(0, -4px); } 50% { transform: translate(15px, 0); } 75% { transform: translate(0, 4px); } 100% { transform: translate(-15px, 0); } }
+
+/* ---------- Snow angels ---------- */
+/* An elf's arms and legs, drawn apart from it, hung from the shoulders and hips; they swing as it flaps. */
+.angel-arm, .angel-leg { position: absolute; width: 0; height: 0; transform-origin: 0 0; }
+.angel-arm svg, .angel-leg svg { position: absolute; left: -1.5px; top: 0; }
+.angel-arm.flap { animation: angel-arm .8s steps(6) infinite alternate; }
+.angel-leg.flap { animation: angel-leg .8s steps(3) infinite alternate; }
+@keyframes angel-arm { from { transform: rotate(0); } to { transform: rotate(calc(var(--s) * -150deg)); } }
+@keyframes angel-leg { from { transform: rotate(0); } to { transform: rotate(calc(var(--s) * -32deg)); } }
+/* The angel left behind, pressed into the dent. */
+.angel-print { margin-left: -16.5px; animation: angel-print .4s steps(3) both; }
+@keyframes angel-print { from { opacity: 0; } to { opacity: .85; } }
+
+/* ---------- The sculpture ---------- */
+.sculpt-art { transform-origin: 50% 100%; }
+.sculpt-art svg { position: relative; }
+.sculpt-art .sculpt-perch { position: absolute; left: 50%; margin-left: -10px; }
+.sculpt-pop { transform-origin: 50% 100%; animation: sculpt-pop .3s steps(3) both; }
+@keyframes sculpt-pop { from { transform: scale(.8, .6); } to { transform: none; } }
+.sculpt-shake { animation: sculpt-shake .14s steps(1) infinite; }
+@keyframes sculpt-shake { 0% { transform: translateX(-3px); } 50% { transform: translateX(3px); } }
+.sculpt-wobble { transform-origin: 50% 100%; animation: sculpt-wobble .36s steps(1) infinite; }
+@keyframes sculpt-wobble { 0% { transform: rotate(-4deg); } 50% { transform: rotate(4deg); } }
+.sculpt-spin { animation: sculpt-spin .7s steps(7) both; }
+@keyframes sculpt-spin { to { transform: rotate(360deg); } }
+.sculpt-lying { transform: rotate(80deg); }
+.sculpt-spark { animation: sculpt-spark .5s steps(1) 3 both; }
+@keyframes sculpt-spark { 0% { opacity: 1; } 50% { opacity: 0; } }
+/* The chisel in the elf's hand, tapping; and the chips that fly off. */
+.sculpt-chisel { position: absolute; left: 12px; bottom: 15px; transform-origin: 50% 100%; transform: rotate(70deg); animation: sculpt-tap .25s steps(1) infinite alternate; }
+@keyframes sculpt-tap { 0% { transform: rotate(70deg); } 50% { transform: rotate(95deg); } }
+.sculpt-chip { position: absolute; width: 4px; height: 4px; background: var(--snow-body); box-shadow: inset -1px -1px 0 var(--snow-rim); animation: sculpt-chip .6s steps(6) both; }
+@keyframes sculpt-chip {
+  0% { transform: translate(0, 0); opacity: 1; }
+  50% { transform: translate(calc(var(--dx) * .7), calc(var(--dy) * -1)); }
+  100% { transform: translate(var(--dx), 18px); opacity: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .sled-kick .snow-elf-body, .sled-dizzy svg, .angel-arm.flap, .angel-leg.flap, .sculpt-shake, .sculpt-wobble, .sculpt-chisel { animation: none; }
+}

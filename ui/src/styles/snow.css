@@ -1,0 +1,24 @@
+/* The elves' idle activities in Winter's drift (snow/activity.ts): the layer each one is drawn in, and
+   the pieces they share (snow/bits.tsx): an elf, what it says, something lobbed. Each activity's own
+   looks are in snow-mounds.css, snow-contest.css and snow-siege.css; the castle's in snow-castle.css.
+   Nothing here takes a click. */
+.snow-play { position: fixed; inset: 0; overflow: hidden; pointer-events: none; z-index: 15; }
+.snow-play > *, .snow-play .snow-elf, .snow-play .snow-say, .snow-play .snow-lob { position: absolute; }
+
+/* An elf: a point at its feet' middle; its body drawn up from there. */
+.snow-elf { width: 0; height: 0; }
+.snow-elf-turn { position: absolute; left: 0; bottom: 0; width: 0; height: 0; }
+.snow-elf-body { position: absolute; left: -14px; bottom: 0; }
+.snow-elf-body svg { display: block; }
+.snow-elf-body.hop { animation: snow-hop .36s steps(3) both; }
+@keyframes snow-hop { 50% { transform: translateY(-6px); } }
+
+/* What's said: the visitors' bubble (visitors.css), held still. */
+.snow-say { width: 0; height: 0; }
+.snow-bubble { bottom: 0; animation: snow-say-in .2s steps(2) both; }
+@keyframes snow-say-in { from { opacity: 0; } to { opacity: 1; } }
+
+/* Something lobbed: along steady, and up then down, at once (as the snowball fight's). */
+.snow-lob { width: 0; height: 0; animation: fight-x var(--t) linear both; }
+.snow-lob-y { position: absolute; left: 0; bottom: 0; animation: fight-y var(--t) both; }
+.snow-lob-ball { position: absolute; left: -3px; bottom: -3px; width: 6px; height: 6px; background: var(--snow-body); box-shadow: inset -2px -2px 0 var(--snow-rim); }

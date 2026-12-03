@@ -20,7 +20,7 @@ import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { MOMENT } from "../services/bus.service.ts";
 import { cx } from "../utils/format.ts";
 import { PX } from "./moves.ts";
-import { PACE, STAGES, VISIT_PACES, lasts, pick, planVisit, type Answer, type Cast, type Job, type Moment, type Paint, type Part, type Stage, type Visit } from "./visit.ts";
+import { PACE, STAGES, VISIT_PACES, lasts, pick, placeVisit, planVisit, type Answer, type Cast, type Job, type Moment, type Paint, type Part, type Stage, type Visit } from "./visit.ts";
 
 // (How often they come is in visit.ts, as VISIT_PACES. These are the usual pace's.)
 export const FIRST_MS = VISIT_PACES[PACE]!.first;
@@ -39,6 +39,18 @@ export const POKES_TO_GO = 3;
 
 interface Here { slot: number; visit: Visit; stage: Stage; pokes: number; said?: string }
 
+// A job on the window's bottom edge (in Winter's drift) has started on the snow: where, and for how
+// long, so the drift can clear under it (components/Snowdrift.tsx). From x to to, over ms: a job done
+// on the move works its way along, one done in place stays put (x is to).
+export const DIG = "camp:dig";
+// What a cast's window event may ask for: a job by name, or a job and the stretch of floor to work
+// it on (from x back to to, page px), as the drift asks the elves to shovel it clear.
+export interface Ask { job?: string; x?: number; to?: number }
+export interface Dig { job: string; x: number; to: number; ms: number }
+function dug(v: Visit) {
+  window.dispatchEvent(new CustomEvent<Dig>(DIG, { detail: { job: v.job.name, x: v.x, to: v.to, ms: lasts(v, "work") } }));
+}
+
 // called: it never drops by on its own, only when its cast's event asks (a rare visitor: finds/Finds.tsx).
 export function Visitors({ cast, rand = Math.random, pace = PACE, many = 1, called = false }: { cast: Cast; rand?: () => number; pace?: number; many?: number; called?: boolean }) {
   const [now, setNow] = useState<readonly Here[]>([]);
@@ -56,6 +68,7 @@ export function Visitors({ cast, rand = Math.random, pace = PACE, many = 1, call
       const was = here[slot]?.visit === visit ? here[slot] : null;
       here[slot] = { slot, visit, stage: STAGES[i], pokes: was?.pokes ?? 0, said: STAGES[i] === "out" && (was?.pokes ?? 0) >= POKES_TO_GO ? was?.said : undefined };
       show();
+      if (STAGES[i] === "work" && visit.job.ground) dug(visit);
       timers[slot] = setTimeout(() => {
         if (i + 1 < STAGES.length) return play(slot, visit, i + 1);
         here[slot] = null; show(); if (when && !called) wait(slot, when.every);
@@ -64,7 +77,7 @@ export function Visitors({ cast, rand = Math.random, pace = PACE, many = 1, call
     // Where it walks: up the window, and along it.
     const floor = (v: Visit) => v.rise * Math.max(0, window.innerHeight - 270);
     const clear = (v: Visit) => here.every((h) => !h || Math.abs(floor(h.visit) - floor(v)) > APART.up || Math.abs(h.visit.to - v.to) > APART.across);
-    const arrive = (slot: number, asked = false, only?: Job, answer?: Answer) => {
+    const arrive = (slot: number, asked = false, only?: Job, answer?: Answer, stretch?: readonly [number, number]) => {
       if (here[slot]) return;
       clearTimeout(timers[slot]);
       // Not to an empty room, and not into the middle of a dogfight (unless it was asked for).
@@ -72,14 +85,18 @@ export function Visitors({ cast, rand = Math.random, pace = PACE, many = 1, call
       const lately = new Set([...jobs, ...lines]);
       let visit = planVisit(cast, window.innerWidth, rand, lately, only, answer);
       for (let t = 1; t < TRIES && !clear(visit); t++) visit = planVisit(cast, window.innerWidth, rand, lately, only, answer);
+      if (stretch) visit = placeVisit(visit, ...stretch);
       jobs.push(visit.job.name); lines.push(visit.hello, visit.done);
       jobs.splice(0, jobs.length - Math.ceil(cast.jobs.length / 3)); lines.splice(0, lines.length - LINES_KEPT);
       play(slot, visit, 0);
     };
-    // Asked for (the cast's window event): one comes now, if there's room for one more, to do the job named, or whichever is next.
+    // Asked for (the cast's window event): one comes now, if there's room for one more, to do the job
+    // named, or whichever is next; sent to a stretch of floor, when it's asked to work one.
     const asked = (ev: Event) => {
       const slot = here.findIndex((h) => !h);
-      if (slot >= 0) arrive(slot, true, cast.jobs.find((job) => job.name === (ev as CustomEvent).detail));
+      const want = (ev as CustomEvent<string | Ask | undefined>).detail;
+      const ask: Ask = typeof want === "object" && want ? want : { job: want };
+      if (slot >= 0) arrive(slot, true, cast.jobs.find((job) => job.name === ask.job), undefined, ask.x != null && ask.to != null ? [ask.x, ask.to] : undefined);
     };
     // Something happened in the camp: one drops by about it, if the cast has an answer, there's
     // room, someone's looking, and none came about something else a moment ago.
