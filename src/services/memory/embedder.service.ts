@@ -34,7 +34,7 @@
 //
 // No imports from the rest of the camp but where outposts live.
 
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { createReadStream, existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { open as openFile } from "node:fs/promises";
 import { cpus } from "node:os";
@@ -66,7 +66,8 @@ const RETRY_MS = 10 * 60_000; // after a failure (offline, most likely): not tri
 const RETRY_SOON_MS = 60_000; // after a fetch that stopped partway (what came is kept), or one another outpost is making
 const IDLE_MS = 10 * 60_000;  // the model's thread is ended once it has gone this long unused
 const STALL_MS = 30_000;      // a fetch that sends nothing for this long is stopped (what came is kept)
-const ANSWER_MS = 60_000;     // a request the model's thread hasn't answered in this long is given up on, and the thread with it (32 texts take well under a second)
+const ANSWER_MS = 60_000;     // a request the model's thread hasn't answered in this long is given up on, and the thread with it
+const REQUEST_MOST = 32;      // texts in one request: however many are asked for at once, they go in requests of this many, each well under a second, so none comes near ANSWER_MS
 // Beside this file: src/services/memory/ from source, dist/ in the built server (scripts/server-build.ts copies it there with the bundle, so the two always match).
 const WORKER = fileURLToPath(new URL("./embedder.worker.mjs", import.meta.url));
 
@@ -141,34 +142,46 @@ export async function download(url: string, dest: string, want: { bytes: number;
   const part = `${dest}.part`, lock = `${dest}.lock`;
   mkdirSync(dirname(dest), { recursive: true });
   const stallMs = opts.stallMs ?? STALL_MS;
-  // One outpost at a time fetches a file: two writing one .part would spoil it for both. The lock is
-  // made with wx, so only one maker wins, and it's touched as bytes come in. One whose process is
-  // gone, or that nothing has touched for three stall periods (a fetch that died, whose number has
-  // since gone to some other process), is stale: it's removed and made again with wx, and whoever
-  // doesn't win that leaves the fetch to whoever did.
-  const take = () => { try { writeFileSync(lock, String(process.pid), { flag: "wx" }); return true; } catch { return false; } };
+  // One fetch at a time writes a file: two writing one .part would spoil it for both. The lock holds
+  // who made it (this process's number and a token of this fetch's own), is made with wx, so only one
+  // maker wins, and is touched as bytes come in. One whose process is gone, or that nothing has
+  // touched for three stall periods (a fetch that died, whose number has since gone to some other
+  // process), is stale: it's removed and made again with wx. Two that find it stale at the same
+  // moment can both get through that (one removes the lock the other has just made), so a lock is
+  // read back once made, before each piece is written and before the file is kept: whoever finds
+  // another's there lets go, and leaves the file to the other. And before each piece, the .part must
+  // be the length this fetch has made it: if another wrote to it (or cut it) in between, neither
+  // copy is to be trusted, so it's thrown away and fetched again soon.
+  const mine = `${process.pid}:${randomUUID()}`;
+  const holder = (): string => { try { return readFileSync(lock, "utf8"); } catch { return ""; } };
+  const take = () => { try { writeFileSync(lock, mine, { flag: "wx" }); } catch { return false; } return holder() === mine; };
+  const busy = () => soon("another outpost is fetching the model");
   if (!take()) {
-    let pid = 0, age = Infinity, alive = false;
-    try { age = Date.now() - statSync(lock).mtimeMs; pid = Number(readFileSync(lock, "utf8")); } catch { /* just let go of */ }
-    try { if (pid && pid !== process.pid) { process.kill(pid, 0); alive = true; } } catch { /* gone */ }
-    if (alive && age < 3 * stallMs) throw soon("another outpost is fetching the model");
+    const was = holder(), pid = Number(was.split(":")[0]);
+    let age = Infinity, alive = false;
+    try { age = Date.now() - statSync(lock).mtimeMs; } catch { /* just let go of */ }
+    try { if (pid === process.pid) alive = !!was; else if (pid) { process.kill(pid, 0); alive = true; } } catch { /* gone */ }
+    if (alive && age < 3 * stallMs) throw busy();
     rmSync(lock, { force: true });
-    if (!take()) throw soon("another outpost is fetching the model");
+    if (!take()) throw busy();
   }
   let touched = Date.now();
   const touch = () => { const now = Date.now(); if (now - touched > stallMs / 3) { touched = now; try { utimesSync(lock, now / 1000, now / 1000); } catch { /* the next one */ } } };
   try {
     let have = sizeOf(part);
     if (have > want.bytes) { rmSync(part, { force: true }); have = -1; }
-    if (have < want.bytes) await fetchInto(url, part, Math.max(0, have), want.bytes, opts.fetch ?? fetch, stallMs, touch);
+    const ours = () => { if (holder() !== mine) throw busy(); touch(); };
+    if (have < want.bytes) await fetchInto(url, part, Math.max(0, have), want.bytes, opts.fetch ?? fetch, stallMs, ours);
+    if (holder() !== mine) throw busy(); // (taken over while this one fetched: the file is the other's now)
     if (await sha256Of(part) !== want.sha256) {
       rmSync(part, { force: true });
       throw new Error(`${dest.split(/[\\/]/).pop()} isn't the file that was expected, so it wasn't kept`);
     }
     renameSync(part, dest);
-  } finally { rmSync(lock, { force: true }); }
+  } finally { if (holder() === mine) rmSync(lock, { force: true }); }
 }
 
+// onChunk: before each piece is written (it throws to stop the fetch, keeping what's there for whoever holds the file now).
 async function fetchInto(url: string, part: string, from: number, bytes: number, fetcher: typeof fetch, stallMs: number, onChunk: () => void) {
   const name = url.split("/").pop();
   const mb = (n: number) => `${Math.round(n / 1e5) / 10} MB`;
@@ -192,14 +205,19 @@ async function fetchInto(url: string, part: string, from: number, bytes: number,
       for await (const chunk of res.body as unknown as AsyncIterable<Uint8Array>) {
         poke();
         onChunk();
+        if ((await out.stat()).size !== got) throw Object.assign(new Error("written by another"), { shared: true });
         got += chunk.length;
         if (got > bytes) break;
         await out.write(chunk);
       }
-    } catch (err) {
+    } catch (err: any) {
+      if (err?.retryMs) throw err; // (the lock is another's: let go)
+      if (err?.shared) { await out.close().catch(() => undefined); rmSync(part, { force: true }); throw soon(`${name} was written by another fetch at the same time, so it starts again`); }
       // Stopped partway: what came is kept, and carried on from there soon.
       throw (got > start ? soon : (m: string) => new Error(m))(`${name} stopped at ${mb(got)} of ${mb(bytes)} (${why(err)}): what came is kept, and it's carried on from there`);
     } finally { await out.close().catch(() => undefined); }
+    // Not the length this fetch wrote: another wrote to it too (see download). Neither's to be trusted: again, soon.
+    if (got <= bytes && sizeOf(part) !== got) { rmSync(part, { force: true }); throw soon(`${name} was written by another fetch at the same time, so it starts again`); }
     if (got > bytes) { rmSync(part, { force: true }); throw new Error(`${name} is longer than the file that was expected, so it wasn't kept`); }
     if (got < bytes) throw soon(`${name} was cut off at ${mb(got)} of ${mb(bytes)}: what came is kept, and it's carried on from there`);
   } finally { clearTimeout(timer); }
@@ -246,7 +264,7 @@ async function load(): Promise<Running> {
   // tens of milliseconds), since a thread ended under it takes the process down with it.
   const ending = () => {
     Atomics.store(flags, 1, 1);
-    for (let n = 0; n < 50 && Atomics.load(flags, 0); n++) Atomics.wait(flags, 0, 1, 100);
+    for (let n = 0; n < 20 && Atomics.load(flags, 0); n++) Atomics.wait(flags, 0, 1, 100);
   };
   process.once("exit", ending);
   const asked = new Map<number, { done: (v: Float32Array[]) => void; wrong: (e: Error) => void }>();
@@ -284,7 +302,8 @@ async function load(): Promise<Running> {
   worker.unref();
   const close = async () => {
     if (gone) return;
-    gone = new Error("the model was put away");
+    // What's still out goes by words at once, whatever becomes of the thread (one stuck in the runtime is never answering).
+    end(Object.assign(new Error("the model was put away"), { putAway: true }));
     // Released on its own thread before the thread ends (left to the runtime's teardown it can abort the process).
     const ended = new Promise<void>((done) => { worker.once("exit", () => done()); });
     worker.ref();
@@ -345,15 +364,17 @@ export async function embedTexts(texts: string[]): Promise<Float32Array[] | null
     const embed = await model();
     if (!embed) return null;
     if (!texts.length) return [];
-    const out = await embed(texts);
+    const out: Float32Array[] = [];
+    for (let i = 0; i < texts.length; i += REQUEST_MOST) out.push(...await embed(texts.slice(i, i + REQUEST_MOST)));
     if (stand === undefined) rest();
     return out;
   } catch (err: any) {
-    // One request that went wrong: just that one goes by words. The thread gone, or not answering:
-    // it's put away, and the model rests before it's tried again.
+    // One request that went wrong: just that one goes by words. Put away while it was out (whatever
+    // put it away has said why): by words too. The thread gone, or not answering: it's put away, and
+    // the model rests before it's tried again.
     if (stand === undefined) {
       if (err?.oneRequest) rest();
-      else { fail(err); void unload(); }
+      else if (!err?.putAway) { fail(err); void unload(); }
     }
     return null;
   }
