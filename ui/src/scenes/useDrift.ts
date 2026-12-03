@@ -1,0 +1,312 @@
+// A scene's drift as it changes (Ground.tsx draws it; drift.ts is how it changes, the pack what it's
+// made of): its depth a column at a time, the tick that lands what fell (and, the camp quiet, has the
+// visitors build, play and clear), what's kept between reloads with the day it was kept, and the top
+// bar's two jobs (Clear: the visitors clear it; and the second, which makes it go of itself: Winter's
+// melts, New Year's blows away). The tick reads what changes from render to render through refs
+// (`live`, `heights`, `quiet`...), so it's set up once and never sees a stale value.
+
+import { useEffect, useReducer, useRef, useState } from "react";
+import { storeGet, storeSet } from "../services/api.service.ts";
+import { GROUND_ASKED, type GroundJob } from "../stores/ground.store.ts";
+import { DRIFT_PX } from "../utils/snowdrift.ts";
+import { DIG, type Ask, type Dig } from "../visitors/Visitors.tsx";
+import { nextActivity } from "./activities.ts";
+import { dig, fall, fallPerSecond, fresh, fullness, resample, settle, wantsClearing } from "./drift.ts";
+import type { Activity, Doing, Pack, Stage } from "./scene.ts";
+
+const TICK_MS = 400, STILL_TICK_MS = 30_000; // how often what falls lands (less motion: in a lump, now and then)
+const SAVE_MS = 5_000;
+const DIG_MS = 100;                  // how often a clearing visitor's path is cleared as it works along it
+const CLEAR_REACH = 15;              // px either side of a visitor clearing it that it clears
+const SCOOP_REACH = 21;              // ...and of one building with the drift where it stands
+const FADE_MS = 90, FADE_ODDS = 0.35; // going of itself where it lies (Winter melts): each column loses a pixel this often, at these odds
+const BLOW_ODDS = 0.6, BLOW_KEEP = 0.3; // blown: a column's top pixel goes at these odds, and lands on the next at these
+const ASK_AGAIN_MS = 4_000;          // the visitors are all out: ask again after this long
+const GIVE_UP_MS = 90_000;           // none came to clear it (or none finished): it's cleared anyway
+const MOST_AWAY_MS = 600_000;        // what fell while the page was hidden or asleep, counted up to this long
+const KEEP_DAYS = 3;                 // a drift kept longer ago than this is gone when the page comes back (last season's, say)
+
+// The visitors' idle activities (the pack's): one starts once the camp's been quiet this long,
+// and not until this long after the last ended (or the build was finished).
+export const PLAY = { quietMs: 20_000, restMs: 20_000 } as const;
+// Once the build's finished it stands a while (this long, at random between the two), with the crew
+// cheering it for the first part and perhaps one thing on it (an activity marked onBuild) after
+// that; then its ending (marked ending) takes it down. The other activities happen in the open
+// drift after that, this many of them, before the visitors build it again.
+export const STAND = { cheerMs: 6_000, minMs: 20_000, maxMs: 30_000 } as const;
+export const REBUILD_AFTER = 2;
+// Ask for one by name now, whatever the time (for trying them out): the window event, its detail the name.
+export const PLAY_NOW = "camp:scene-play";
+
+// The day it is, as kept with the drift: its date where you are (2026-12-03).
+export const dayOf = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+// How many days ago a kept day was (0: today). Not a day at all: as if today.
+function daysSince(day: unknown, now: Date): number {
+  const m = typeof day === "string" ? /^(\d{4})-(\d{2})-(\d{2})$/.exec(day) : null;
+  if (!m) return 0;
+  const then = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3])), today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  return Math.round((today.getTime() - then.getTime()) / 86_400_000);
+}
+
+// What was kept under `key`, for a window this many columns wide (the drift, and how far the build had
+// got, up to `most` rows); or a fresh drift, and nothing built, the first time, and when what was kept
+// is more than KEEP_DAYS old. (It was kept with no day once: that counts as today's.)
+function kept(key: string, columns: number, ceiling: number, most: number, now = new Date()): { h: number[]; built: number } {
+  try {
+    const was = JSON.parse(storeGet(key) ?? "null") as { h?: unknown; build?: unknown; castle?: unknown; day?: unknown } | null;
+    const h = was?.h, built = was?.build ?? was?.castle; // (Winter's kept it as `castle` once)
+    if (daysSince(was?.day, now) <= KEEP_DAYS && Array.isArray(h) && h.length && h.every((n) => Number.isInteger(n) && n >= 0 && n < 100)) {
+      return { h: resample(h, columns), built: Number.isInteger(built) ? Math.min(most, Math.max(0, built as number)) : 0 };
+    }
+  } catch { /* not kept, or not readable: start afresh */ }
+  return { h: fresh(columns, ceiling), built: 0 };
+}
+
+// The drift's depth, a column at a time, as it builds up, is dug, and goes; how far the build's got;
+// and whether the visitors are building it or up to something. pack: what it all is. busy: the crew
+// at work now. visitors: the pack's visitors can come (the decoration's are on). still: less motion.
+// spot: where the build goes (null: nowhere, in a window this narrow, or the pack has none). spared:
+// the columns under what the visitors have built, which they go round when they clear on their own.
+export function useDrift({ pack: of, columns, ceiling, caps, busy, visitors, still, spot, spared, staged }: {
+  pack: Pack; columns: number; ceiling: number; caps: readonly number[]; busy: number; visitors: boolean; still: boolean; spot: number | null; spared: (column: number) => boolean;
+  staged: { current: Stage | null }; // the drift as the activities see it, as last drawn
+}) {
+  const B = of.build, ROWS = B?.shape.length ?? 0;
+  const heights = useRef<number[] | null>(null), built = useRef(0);
+  if (!heights.current) { const was = kept(of.kept, columns, ceiling, ROWS); heights.current = was.h; built.current = was.built; }
+  if (heights.current.length !== columns) heights.current = resample(heights.current, columns);
+  const [, redraw] = useReducer((n: number) => n + 1, 0);
+  const [doing, setDoing] = useState<GroundJob | null>(null);
+  const [playing, setPlaying] = useState<{ a: Activity; started: number } | null>(null);
+  const [building, setBuilding] = useState(false);
+  const live = useRef({ caps, busy, visitors, still, doing, playing, building, spot, spared });
+  live.current = { caps, busy, visitors, still, doing, playing, building, spot, spared };
+  const dirty = useRef(false);
+  const changed = () => { dirty.current = true; redraw(); };
+  // When the camp last went quiet (null while the crew are at work), and the idle visitors last came to clear.
+  const quiet = useRef<number | null>(busy > 0 ? null : Date.now());
+  const calledOut = useRef(0), laid = useRef(0);
+  // When the last activity ended (or the build was finished), which it was, and how many there have
+  // been since the build was finished (its age: an ending waits a while).
+  const ended = useRef(-Infinity), lastPlayed = useRef<string | null>(null), age = useRef(0);
+  // When the build was finished (null while it isn't), how long it's to stand, and whether something's
+  // happened on it yet; and how many activities there have been since its ending took it down.
+  const finished = useRef<number | null>(built.current >= ROWS && ROWS > 0 ? Date.now() : null);
+  const standFor = useRef<number>((STAND.minMs + STAND.maxMs) / 2), onIt = useRef(false), since = useRef(REBUILD_AFTER);
+  const stood = (t: number) => { finished.current = t; standFor.current = STAND.minMs + Math.random() * (STAND.maxMs - STAND.minMs); onIt.current = false; };
+  const fell = () => { finished.current = null; age.current = 0; since.current = REBUILD_AFTER; }; // (down by itself: built again as soon as it can be)
+  const stopPlaying = () => {
+    const was = live.current.playing;
+    if (!was) return;
+    live.current.playing = null;
+    setPlaying(null);
+    ended.current = Date.now();
+    lastPlayed.current = was.a.name;
+    if (B && built.current >= ROWS) age.current += 1;
+    else if (was.a.ending) since.current = 0;
+    else since.current += 1;
+  };
+  const play = (a: Activity) => { const now = { a, started: Date.now() }; live.current.playing = now; setPlaying(now); };
+  // What an activity may do to the drift (scene.ts).
+  const act = useRef<Doing>({
+    dig: (x, reach, keep = 0) => { if (dig(heights.current!, DRIFT_PX, x, reach, keep)) changed(); },
+    pile: (x, reach, rows) => {
+      const h = heights.current!, caps = live.current.caps;
+      const from = Math.max(0, Math.floor((x - reach) / DRIFT_PX)), to = Math.min(h.length - 1, Math.floor((x + reach) / DRIFT_PX));
+      let any = false;
+      for (let c = from; c <= to; c++) for (let r = 0; r < rows; r++) any = settle(h, c, caps) || any;
+      if (any) changed();
+    },
+    build: (rows) => {
+      const n = Math.min(ROWS, Math.max(0, Math.round(rows)));
+      if (n === built.current) return;
+      built.current = n;
+      if (n < ROWS) finished.current = null;
+      if (n === 0) age.current = 0;
+      changed();
+    },
+    done: () => stopPlaying(),
+  }).current;
+  useEffect(() => { if (busy > 0) quiet.current = null; else quiet.current ??= Date.now(); }, [busy]);
+  // The room's changed (useRoom.ts: the window's columns), or the build's moved: what's going on was
+  // laid out for the old one (it could be off the edge, or under the Composer), so it ends, and
+  // another starts in a while.
+  const laidOut = useRef({ columns, spot });
+  useEffect(() => {
+    if (laidOut.current.columns === columns && laidOut.current.spot === spot) return;
+    laidOut.current = { columns, spot };
+    stopPlaying();
+  }, [columns, spot]);
+
+  // It lands; and, the camp quiet, the visitors put up their build, get up to something (an activity),
+  // or (the drift nearly full) come to clear some of it.
+  useEffect(() => {
+    let last = Date.now(), owed = 0;
+    const tick = () => {
+      const L = live.current, h = heights.current!;
+      const stop = () => {
+        stopPlaying();
+        if (L.building) { live.current.building = false; setBuilding(false); }
+      };
+      // Hidden, nothing's drawn: the visitors stop what they're at, and what falls meanwhile
+      // waits (the time since `last`), to land at once, up to MOST_AWAY_MS of it, when the page is seen.
+      if (document.hidden) return stop();
+      const t = Date.now(), dt = Math.min(MOST_AWAY_MS, t - last);
+      last = t;
+      if (L.doing) return stop();
+      owed += (fallPerSecond(h.length, L.busy) * dt) / 1000;
+      const n = Math.floor(owed);
+      owed -= n;
+      if (n && fall(h, n, L.caps)) changed();
+      const q = quiet.current;
+      const drift = h.map((n, i) => Math.min(n, L.caps[i] ?? 0));
+      // The build falls if the drift under it's been dug or gone away.
+      const base = !B || L.spot == null ? 0 : B.base(drift, L.spot);
+      if (B && L.spot != null && built.current > 0 && base < B.holds) { built.current = 0; fell(); changed(); }
+      const out = L.visitors && !L.still && !document.hidden && q != null;
+      if (L.building) {
+        if (!B || L.busy > 0 || !out || L.spot == null || base < B.holds) return stop();
+        if (t - laid.current >= B.rowMs) {
+          laid.current += B.rowMs; // (not t: the ticks don't fall on the rows, and the rows keep time)
+          built.current += 1;
+          changed();
+          // Done: it stands a while (STAND).
+          if (built.current >= ROWS) { ended.current = t; age.current = 0; stood(t); stop(); }
+        }
+        return;
+      }
+      if (L.playing) {
+        if (L.busy > 0 || !out || t - L.playing.started >= L.playing.a.ms) stopPlaying();
+        return;
+      }
+      // The finished build stands a while, perhaps with something on it, then its ending comes.
+      if (B && built.current >= ROWS && finished.current != null && out && staged.current) {
+        const S = staged.current, up = t - finished.current;
+        if (up >= standFor.current) {
+          const end = of.activities.find((a) => a.ending && a.can(S));
+          if (end) return play(end);
+        } else {
+          if (!onIt.current && up >= STAND.cheerMs) {
+            onIt.current = true;
+            const on = of.activities.find((a) => a.onBuild && a.can(S));
+            if (on) return play(on);
+          }
+          return;
+        }
+      }
+      if (B && out && L.spot != null && since.current >= REBUILD_AFTER && B.wants(built.current, base, L.busy, t - q)) {
+        laid.current = t;
+        live.current.building = true;
+        setBuilding(true);
+        return;
+      }
+      if (out && t - q >= PLAY.quietMs && t - ended.current >= PLAY.restMs && staged.current) {
+        const next = nextActivity(staged.current, lastPlayed.current, Math.random, of.activities.filter((a) => !a.ending));
+        if (next) return play(next);
+      }
+      if (L.visitors && !document.hidden && q != null && wantsClearing(fullness(h, L.caps), L.busy, t - q, t - calledOut.current)) {
+        calledOut.current = t;
+        window.dispatchEvent(new CustomEvent(of.cast.event, { detail: of.clearJob }));
+      }
+    };
+    const every = setInterval(tick, still ? STILL_TICK_MS : TICK_MS);
+    return () => clearInterval(every);
+  }, [still]);
+
+  // Kept now and then, and as the page goes.
+  useEffect(() => {
+    const save = () => { if (dirty.current) { dirty.current = false; storeSet(of.kept, JSON.stringify({ h: heights.current, build: built.current, day: dayOf(new Date()) })); } };
+    const every = setInterval(save, SAVE_MS);
+    window.addEventListener("pagehide", save);
+    return () => { clearInterval(every); window.removeEventListener("pagehide", save); save(); };
+  }, []);
+
+  // The visitors at work in it, and the top bar's two buttons.
+  useEffect(() => {
+    const timers = new Set<ReturnType<typeof setTimeout>>();
+    const later = (fn: () => void, ms: number) => { const t = setTimeout(() => { timers.delete(t); fn(); }, ms); timers.add(t); };
+    const every = (fn: () => boolean, ms: number) => { const t = setInterval(() => { if (fn()) { clearInterval(t); timers.delete(t); } }, ms); timers.add(t); };
+    const finish = () => { setDoing(null); live.current.doing = null; };
+    const any = () => built.current > 0 || heights.current!.some((h) => h > 0);
+    const empty = () => { if (any()) { heights.current!.fill(0); built.current = 0; fell(); changed(); } };
+
+    // Clearing: two stretches, each half the window from the middle out to its edge, one visitor each.
+    let stretches: { x: number; to: number }[] = [], out = 0, asked = 0, began = 0;
+    const done = () => { stretches = []; out = 0; finish(); };
+    const call = () => {
+      if (live.current.doing !== "clear") return true;
+      if (Date.now() - began > GIVE_UP_MS) { empty(); done(); return true; }
+      if (stretches.length && Date.now() - asked > ASK_AGAIN_MS) {
+        asked = Date.now();
+        window.dispatchEvent(new CustomEvent<Ask>(of.cast.event, { detail: { job: of.clearJob, ...stretches[0] } }));
+      }
+      return false;
+    };
+
+    const dug = (ev: Event) => {
+      const d = (ev as CustomEvent<Dig>).detail;
+      const clearing = live.current.doing === "clear";
+      const mine = clearing && stretches.length > 0 && Math.abs(stretches[0].x - d.x) < 1 && Math.abs(stretches[0].to - d.to) < 1;
+      // Out on their own, the visitors clear round what they've built; asked to clear it all, they don't.
+      const spare = (c: number) => !clearing && live.current.spared(c);
+      if (mine) { stretches.shift(); out++; asked = 0; }
+      const over = () => { if (mine && --out === 0 && !stretches.length) { empty(); done(); } };
+      // One building with the drift takes a scoop where it stands, halfway through.
+      if (d.x === d.to) return later(() => { if (dig(heights.current!, DRIFT_PX, d.x, SCOOP_REACH, 0, spare)) changed(); over(); }, d.ms / 2);
+      // One clearing it clears its path as it goes.
+      const t0 = Date.now();
+      every(() => {
+        const f = Math.min(1, (Date.now() - t0) / Math.max(1, d.ms));
+        if (dig(heights.current!, DRIFT_PX, d.x + (d.to - d.x) * f, CLEAR_REACH, 0, spare)) changed();
+        if (f >= 1) over();
+        return f >= 1;
+      }, DIG_MS);
+    };
+
+    const asks = (ev: Event) => {
+      const job = (ev as CustomEvent<GroundJob>).detail;
+      if (live.current.doing || !any()) return;
+      if (job === "away" ? live.current.still : !live.current.visitors) return empty();
+      setDoing(job);
+      live.current.doing = job;
+      if (job === "away") {
+        every(() => {
+          const h = heights.current!;
+          if (of.goes === "blow") {
+            // Blown along from the left: the top of each column onto the next, off the right edge.
+            const caps = live.current.caps;
+            for (let i = h.length - 1; i >= 0; i--) if (h[i] > 0 && Math.random() < BLOW_ODDS) { h[i] -= 1; if (i + 1 < h.length && h[i + 1] < (caps[i + 1] ?? 0) && Math.random() < BLOW_KEEP) h[i + 1] += 1; }
+          } else h.forEach((n, i) => { if (n > 0 && Math.random() < FADE_ODDS) h[i] = n - 1; });
+          if (built.current > 0 && --built.current === 0) fell(); // from the top down
+          changed();
+          const gone = !any();
+          if (gone) finish();
+          return gone;
+        }, FADE_MS);
+        return;
+      }
+      const w = window.innerWidth, mid = Math.round(w / 2);
+      stretches = [{ x: mid, to: 10 }, { x: mid, to: w - 10 }];
+      out = 0; asked = 0; began = Date.now();
+      call();
+      every(call, 1_000);
+    };
+
+    window.addEventListener(DIG, dug);
+    window.addEventListener(GROUND_ASKED, asks);
+    return () => { timers.forEach((t) => { clearTimeout(t); clearInterval(t); }); window.removeEventListener(DIG, dug); window.removeEventListener(GROUND_ASKED, asks); };
+  }, []);
+
+  // Asked for one by name: it starts now, if it can.
+  useEffect(() => {
+    const now = (ev: Event) => {
+      const a = of.activities.find((one) => one.name === (ev as CustomEvent<string>).detail);
+      if (!a || live.current.playing || live.current.doing || live.current.building || !staged.current || !a.can(staged.current)) return;
+      play(a);
+    };
+    window.addEventListener(PLAY_NOW, now);
+    return () => window.removeEventListener(PLAY_NOW, now);
+  }, []);
+
+  return { heights: heights.current, built: built.current, doing, building, playing, age: age.current, act };
+}

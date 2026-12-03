@@ -16,8 +16,8 @@
 .scene-visitor-turn { position: absolute; left: 0; bottom: 0; width: 0; height: 0; }
 .scene-visitor-body { position: absolute; left: -14px; bottom: 0; }
 .scene-visitor-body svg { display: block; }
-.scene-visitor-body.hop { animation: snow-hop .36s steps(3) both; }
-@keyframes snow-hop { 50% { transform: translateY(-6px); } }
+.scene-visitor-body.hop { animation: scene-hop .36s steps(3) both; }
+@keyframes scene-hop { 50% { transform: translateY(-6px); } }
 
 /* What's said: the visitors' bubble (visitors.css), held still. */
 .scene-say { width: 0; height: 0; }

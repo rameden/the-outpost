@@ -5,7 +5,7 @@ import { act, cleanup, render } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { MIDNIGHT } from "../../visitors/midnight.ts";
 import { STAGE_ROWS, THE_STAGE } from "../../utils/newyearstage.ts";
-import { PLAY_NOW } from "../Ground.tsx";
+import { PLAY_NOW } from "../useDrift.ts";
 import { CHEERS, SAYS, StageCrew } from "./Stage.tsx";
 import { STAGE } from "./build.ts";
 

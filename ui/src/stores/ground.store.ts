@@ -6,11 +6,13 @@
 import { useSyncExternalStore } from "react";
 import type { Pack } from "../scenes/scene.ts";
 
-export type GroundJob = "clear" | "melt";
+// The top bar's two jobs: the visitors clear it ("clear"), or it goes of itself ("away": Winter's
+// melts, New Year's blows away). Never kept: the drift hears them as they're asked.
+export type GroundJob = "clear" | "away";
 export interface GroundState {
   words: Pack["words"] | null; // a drift is showing: its pack's words for the buttons
   any: boolean;                // there's something in it
-  doing: GroundJob | null;     // being cleared by the visitors, or melting
+  doing: GroundJob | null;     // being cleared by the visitors, or going of itself
 }
 
 const OFF: GroundState = { words: null, any: false, doing: null };

@@ -10,7 +10,7 @@
 // up from its bottom, unless it says otherwise.
 
 import type { ComponentType } from "react";
-import type { Fort } from "../utils/snowpack.ts";
+import type { Fort } from "./drift.ts";
 import type { Cast, Look } from "../visitors/visit.ts";
 
 export const PX = 3; // page px to one of the drift's pixels (and a visitor's)
@@ -109,15 +109,15 @@ export interface Pack {
   kept: string;                  // where the drift is kept between reloads
   cast: Cast;                    // who comes out to work in it (visitors/): its event asks them to
   look: Look;                    // how the activities draw them (one of the cast's looks)
-  clearJob: string;              // the cast's job that clears the drift (a shovel)
+  clearJob: string;              // the cast's job that clears the drift (Winter's elves': a shovel)
   depth(date: Date): number | null; // how far into the season it is, 0 to 1 (how deep the drift may get): null out of it
   cap: boolean;                  // a little of it on the top bar too
   flecks?: readonly string[];    // colours scattered through it (confetti), over its own
-  goes?: "melt" | "blow";        // how the top bar's second button takes it away: melting where it lies (as unless said), or blown off the window's right edge
+  goes?: "fade" | "blow";        // how the top bar's second button takes it away: fading where it lies (as unless said: Winter's melts), or blown off the window's right edge
   words: {                       // the top bar's buttons: their names, and what they say while at it and when there's nothing to do
     what: string;                // what's in the drift ("snow")
-    clear: string; clearing: string; clearTitle: string; clearingTitle: string;
-    melt: string; melting: string; meltTitle: string; meltingTitle: string;
+    clear: string; clearing: string; clearTitle: string; clearingTitle: string;           // the first: the visitors clear it ("Clear")
+    away: string; goingAway: string; awayTitle: string; goingAwayTitle: string;           // the second: it goes of itself ("Melt")
   };
   build?: Build;
   forts?: Forts;
