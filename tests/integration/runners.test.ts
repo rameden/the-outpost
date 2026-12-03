@@ -223,6 +223,41 @@ test("Check again tries it with one harmless tool; a runner found with a tool of
   assert.equal((await runDirect("scout", "Look around."))?.status, "done", "a check that passes lets it run again");
 });
 
+test("a runner held back stays held by the way it connects, and through a restart", async () => {
+  setRunnerSettings("copilot", { on: true });
+  setAgentSettings("scout", { model: "copilot:default" });
+  fake({ models: ["gpt-x"], steps: [{ check: true }, { own: "shell: echo outpost" }, { wait: 300 }] });
+  assert.equal((await runnerState("copilot", true)).ready, false);
+
+  // On a key it is another arrangement, checked by itself: a pass there is a pass there.
+  setRunnerSettings("copilot", { connect: "anthropic" });
+  fake({ steps: [{ check: true }] });
+  const onKey = await runnerState("copilot", true);
+  assert.deepEqual([onKey.ready, onKey.selfTest?.ok], [true, true]);
+  // Back on its own sign-in, what was found there still holds: not offered, not run, and said.
+  setRunnerSettings("copilot", { connect: "signin" });
+  fake({ models: ["gpt-x"], steps: [{ say: "Hello." }] });
+  const back = await runnerState("copilot");
+  assert.deepEqual([back.ready, back.models], [false, []]);
+  assert.match(`${back.problem} ${back.hint}`, /used a tool of its own \(shell: echo outpost\).*isn't run until a check passes/);
+  assert.equal((await listModels()).models.some((m) => m.runner), false);
+  await assert.rejects(runDirect("scout", "Look around."), /isn't run: when it was last checked, it used a tool of its own/);
+
+  // The outpost starts again: nothing of the last checks is in memory, and it is held all the same.
+  forgetSelfTestsForTests(false); forgetRunnerProbes();
+  const later = await runnerState("copilot");
+  assert.deepEqual([later.ready, later.models, later.selfTest], [false, [], undefined]);
+  assert.match(`${later.problem}`, /used a tool of its own \(shell: echo outpost\)/);
+  await assert.rejects(runDirect("scout", "Look around."), /isn't run: when it was last checked/);
+
+  // A check that passes on that sign-in is what lets it back.
+  fake({ models: ["gpt-x"], steps: [{ check: true }] });
+  assert.equal((await runnerState("copilot", true)).ready, true);
+  assert.deepEqual(runnerSettings("copilot").held, {});
+  fake({ steps: [{ say: "Hello." }] });
+  assert.equal((await runDirect("scout", "Look around."))?.status, "done");
+});
+
 test("on a key, the check is tried on the cheapest model with a listed price, and what it spent is recorded", async () => {
   setRunnerSettings("copilot", { on: true, connect: "anthropic" }); // (the sandbox's own stand-in key)
   fake({ steps: [{ check: true }] });

@@ -56,7 +56,7 @@ export async function runnerState(id: RunnerId, force = false): Promise<RunnerSt
   // One rule, and one place it is kept (heldBackFor), for the pickers here and for a run (runAcp):
   // it is held back once a check has found a tool of its own within reach, until a check passes.
   // A check that didn't confirm anything is said, hides nothing, and lets nothing back either.
-  const found = heldBackFor(id);
+  const found = heldBackFor(id, connect);
   const held = p.ok && found !== undefined;
   return { ...base, checked: true, installed: p.installed, version: p.version, ready: p.ok && !held, signedIn: p.signedIn,
     problem: held ? found : p.problem, hint: held ? "It isn't run until a check passes: update the CLI, then check again." : p.hint,

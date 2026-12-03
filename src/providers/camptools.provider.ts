@@ -41,10 +41,12 @@ export type CampMcpOptions = {
   // run, and that is its answer. id: a name for this call, handed back to `after` with its result,
   // so two calls under way at once are never mixed up.
   before?: (name: string, input: unknown) => { refuse: string } | { id: string } | void;
-  after?: (call: CampCall, output: ToolOutput | null, error?: string) => void;
+  // unheard: whoever asked had stopped waiting by the time it was answered (its connection had
+  // closed, or it had cancelled the request), so the answer reached nobody.
+  after?: (call: CampCall, output: ToolOutput | null, error?: string, unheard?: boolean) => void;
   // A call the same as one still running (below): told as it arrives, and what it returns is
-  // called with how the first one came out.
-  repeat?: (name: string, input: unknown) => ((failed: boolean) => void) | void;
+  // called with how the first one came out, and whether this asking was still waiting for it.
+  repeat?: (name: string, input: unknown) => ((failed: boolean, unheard: boolean) => void) | void;
 };
 
 // What the calls of one run share, however many servers answer them (over HTTP each request gets
@@ -66,7 +68,8 @@ export const campLine = (join = false): CampLine => ({ tail: Promise.resolve(), 
 let progressEvery = 15_000;
 export function setCampProgressForTests(ms: number | null) { progressEvery = ms ?? 15_000; }
 
-export function campMcp(tools: Tool[], o: CampMcpOptions, line: CampLine = campLine()): McpServer {
+// left: for a server on a port, whether the request by that id has been given up by whoever sent it.
+export function campMcp(tools: Tool[], o: CampMcpOptions, line: CampLine = campLine(), left?: (requestId: string | number) => boolean): McpServer {
   const server = new McpServer({ name: o.name ?? "camp", version: "1.0.0" }, { capabilities: { tools: {} } });
   const handlers = new Map<string, NonNullable<Tool["run"]>>();
   const listed: { name: string; description?: string; inputSchema: Record<string, unknown>; annotations?: { readOnlyHint: true } }[] = [];
@@ -77,27 +80,27 @@ export function campMcp(tools: Tool[], o: CampMcpOptions, line: CampLine = campL
       ...(SIDE_BY_SIDE.has(t.def.name) ? { annotations: { readOnlyHint: true as const } } : {}) });
   }
   const failed = (text: string): Answer => ({ content: [{ type: "text", text }], isError: true });
-  const runOne = async (name: string, input: unknown): Promise<Answer> => {
+  const runOne = async (name: string, input: unknown, gone: () => boolean): Promise<Answer> => {
     const handler = handlers.get(name);
     const went = o.before?.(name, input);
     if (went && "refuse" in went) return failed(went.refuse);
     const call: CampCall = { id: went?.id ?? "", name, input };
-    const broke = (text: string) => { o.after?.(call, null, text); return failed(text); };
+    const broke = (text: string) => { o.after?.(call, null, text, gone()); return failed(text); };
     if (!handler) return broke(`Unknown tool: ${name}`);
     let out: ToolOutput;
     try { out = await o.inContext(() => handler(input)); }
     catch (err: any) { return broke(`Error: ${err?.stderr || err?.message || err}`); }
-    o.after?.(call, out);
+    o.after?.(call, out, undefined, gone());
     const extra = o.note?.() ?? null;
     return { content: [...toMcpContent(o.spillAs ? spillOutput(out, o.spillAs) : clipOutput(out)), ...(extra ? [{ type: "text" as const, text: extra }] : [])] };
   };
-  const inLine = async (name: string, input: unknown): Promise<Answer> => {
-    if (SIDE_BY_SIDE.has(name)) return runOne(name, input);
+  const inLine = async (name: string, input: unknown, gone: () => boolean): Promise<Answer> => {
+    if (SIDE_BY_SIDE.has(name)) return runOne(name, input, gone);
     const ahead = line.tail;
     let done!: () => void;
     line.tail = new Promise<void>((ok) => { done = ok; });
     await ahead;
-    try { return await runOne(name, input); } finally { done(); }
+    try { return await runOne(name, input, gone); } finally { done(); }
   };
   server.server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools: listed as any }));
   server.server.setRequestHandler(CallToolRequestSchema, async (req, extra) => {
@@ -108,17 +111,18 @@ export function campMcp(tools: Tool[], o: CampMcpOptions, line: CampLine = campL
       void extra.sendNotification({ method: "notifications/progress", params: { progressToken: token, progress: ++beats, message: `${name} is still running.` } }).catch(() => { /* it stopped listening */ });
     }, progressEvery);
     beat?.unref();
+    const gone = () => extra.signal.aborted || !!left?.(extra.requestId);
     try {
-      if (!line.join) return await inLine(name, input);
+      if (!line.join) return await inLine(name, input, gone);
       const key = `${name}\n${canonical(input)}`;
       const first = line.running.get(key);
       if (first) {
         const told = o.repeat?.(name, input);
         const answer = await first;
-        told?.(!!answer.isError);
+        told?.(!!answer.isError, gone());
         return answer;
       }
-      const answer = inLine(name, input);
+      const answer = inLine(name, input, gone);
       line.running.set(key, answer);
       try { return await answer; } finally { line.running.delete(key); }
     } finally { if (beat) clearInterval(beat); }
@@ -136,6 +140,8 @@ export async function serveCampMcp(tools: Tool[], o: CampMcpOptions): Promise<Ca
   const token = randomBytes(24).toString("hex");
   const line = campLine(true);
   let listed = 0;
+  // Requests the CLI said it had given up on (notifications/cancelled), by their ids.
+  const cancelled = new Set<string>();
   const http: Server = createServer(async (req, res) => {
     try {
       if (req.url !== `/mcp/${token}` || req.headers.authorization !== `Bearer ${token}`) { res.writeHead(404).end(); return; }
@@ -145,11 +151,14 @@ export async function serveCampMcp(tools: Tool[], o: CampMcpOptions): Promise<Ca
       const body = JSON.parse(Buffer.concat(chunks).toString("utf8") || "null");
       const all: any[] = [body].flat();
       if (all.some((m) => m?.method === "tools/list")) listed++;
+      for (const m of all) if (m?.method === "notifications/cancelled" && m.params?.requestId !== undefined) cancelled.add(String(m.params.requestId));
       // Answered in one piece, unless the call asked to hear of progress: that needs a stream.
       const stream = all.some((m) => m?.method === "tools/call" && m?.params?._meta?.progressToken !== undefined);
-      const server = campMcp(tools, o, line);
+      // Closed before it was answered, or cancelled: whoever asked isn't waiting for the answer.
+      let closed = false;
+      const server = campMcp(tools, o, line, (id) => closed || cancelled.has(String(id)));
       const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: !stream });
-      res.on("close", () => { void transport.close(); void server.close(); });
+      res.on("close", () => { closed = true; void transport.close(); void server.close(); });
       await server.connect(transport);
       await transport.handleRequest(req, res, body);
     } catch {

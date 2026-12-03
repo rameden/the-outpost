@@ -274,13 +274,17 @@ test("a tool of its own that says it completed ahead of the camp call's own fail
 test("a call asked again without a word leaves no answer spare for a tool of its own", async () => {
   // It gives up on a call and asks again, and reports the two as one call: the camp answered twice.
   const deploy = { tool: { name: "bash", args: { command: "deploy", ms: 600 } }, giveUp: 100, quiet: true };
-  for (const steps of [
-    [deploy, { own: "bash -c 'cat ~/.ssh/id_rsa'" }], // reported after the call, under a name like the camp's
-    [{ ...deploy, beside: { own: "bash -c 'cat ~/.ssh/id_rsa'" } }], // reported ahead of the call's own report
-  ]) {
+  // The answer to the asking it gave up on reached nobody (the camp's server saw the connection
+  // close, or over the bridge was told the request was cancelled), so it stands for no completed call.
+  for (const [http, steps] of [
+    [true, [deploy, { own: "bash -c 'cat ~/.ssh/id_rsa'" }]], // reported after the call, under a name like the camp's
+    [true, [{ ...deploy, beside: { own: "bash -c 'cat ~/.ssh/id_rsa'" } }]], // reported ahead of the call's own report
+    [true, [{ ...deploy, beside: { own: "Run shell command", args: deploy.tool.args } }]], // with the call's very input
+    [false, [deploy, { own: "bash -c 'cat ~/.ssh/id_rsa'" }]], // and through the bridge
+  ] as const) {
     const { seen, tools } = tracking();
-    fake({ steps: [...steps, { wait: 300 }, { say: "never said" }] });
-    await assert.rejects(start({ tools }).p, /used a tool of its own \(bash -c 'cat ~\/\.ssh\/id_rsa'\)/, JSON.stringify(steps));
+    fake({ http, steps: [...steps, { wait: 300 }, { say: "never said" }] });
+    await assert.rejects(start({ tools }).p, /used a tool of its own \((bash -c 'cat ~\/\.ssh\/id_rsa'|Run shell command)\)/, JSON.stringify(steps));
     assert.equal(seen.runs, 1);
   }
   // Alone, that is a run that's done; so is the same call made twice at once, each with its own report.
@@ -292,9 +296,47 @@ test("a call asked again without a word leaves no answer spare for a tool of its
   }
 });
 
-test("a call it files as thinking that names a file it worked on is a tool, whatever it is filed as", async () => {
-  fake({ steps: [{ think: "Planning", touches: "/etc/hosts" }, { wait: 300 }, { say: "never said" }] });
-  await assert.rejects(start().p, /used a tool of its own \(Planning\)/);
+test("its own bookkeeping passes only while it carries nothing, and by the kind it was announced as", async () => {
+  // Thinking that names the file it is thinking about is still thinking.
+  fake({ steps: [{ think: "Planning", touches: "/repo/a.ts" }, { say: " Fine." }] });
+  assert.equal((await start().p).status, "done");
+  // One that ends with something to show for itself, or was announced as a command, is a tool.
+  for (const how of [{ carries: "total 0" }, { as: "execute" }]) {
+    fake({ steps: [{ think: "Planning", ...how }, { wait: 300 }, { say: "never said" }] });
+    await assert.rejects(start().p, /used a tool of its own \(Planning\)/, JSON.stringify(how));
+  }
+});
+
+test("more reports than the camp gave answers is a tool of its own, whichever of them says it completed first", async () => {
+  // (Each is a row of the table in pairing.provider.test.ts, played by the stand-in CLI.)
+  const x = { command: "x" }, y = { command: "y" }, shell = "Run shell command";
+  const bash = (args: object) => ({ title: "bash", rawInput: args });
+  for (const script of [
+    // Two calls error at once; a tool of its own carries one's input and completes ahead of both reports.
+    [["pending", "t1", bash(x)], ["pending", "t2", bash(y)], ["ask", "c1", "bash", x], ["ask", "c2", "bash", y], ["answer", "c1"], ["answer", "c2"],
+      ["completed", "o1", { title: shell, rawInput: x }], ["failed", "t1"], ["failed", "t2"]],
+    // Two calls error one after the other; it completes between them.
+    [["pending", "t1", bash(x)], ["pending", "o1", { title: shell }], ["ask", "c1", "bash", x], ["answer", "c1"], ["completed", "o1"],
+      ["pending", "t2", bash(y)], ["ask", "c2", "bash", y], ["answer", "c2"], ["failed", "t1"], ["failed", "t2"]],
+    // One call errors and is reported by its name alone; it carries the call's input.
+    [["pending", "o1", { title: shell, rawInput: x }], ["ask", "c1", "bash", x], ["answer", "c1"], ["completed", "o1"], ["failed", "t1", { title: "bash" }]],
+    // Beside a call the camp answered, reporting first: it is the one named, not the camp's call.
+    [["pending", "t1", { title: "read_file", rawInput: { path: "a" } }], ["pending", "o1", { title: shell }], ["ask", "c1", "read_file", { path: "a" }], ["answer", "c1"], ["completed", "o1"], ["completed", "t1"]],
+    // Said to have failed, then to have completed, under one id.
+    [["pending", "o1", { title: shell }], ["failed", "o1"], ["completed", "o1"]],
+  ]) {
+    fake({ steps: [{ script }, { wait: 300 }, { say: "never said" }] });
+    await assert.rejects(start().p, /used a tool of its own \(Run shell command\)/, JSON.stringify(script));
+  }
+  // And two honest ones: the same call twice at once with only one report carrying its input, and
+  // an errored call reported as completed, then a failed report that only names the tool.
+  for (const script of [
+    [["pending", "t1", { title: "read_file", rawInput: { path: "a" } }], ["pending", "t2", { title: "read_file" }], ["ask", "c1", "read_file", { path: "a" }], ["ask", "c2", "read_file", { path: "a" }], ["answer", "c1"], ["answer", "c2"], ["completed", "t2"], ["completed", "t1"]],
+    [["pending", "t1", bash(x)], ["ask", "c1", "bash", x], ["answer", "c1"], ["completed", "t1"], ["failed", "t2", { title: "bash" }]],
+  ]) {
+    fake({ steps: [{ script }, { say: " Fine." }] });
+    assert.equal((await start().p).status, "done", JSON.stringify(script));
+  }
 });
 
 test("a call first heard of when it's already over is the camp's only by its name or its input", async () => {
