@@ -303,12 +303,12 @@ function watchBlank(win: BrowserWindow, openerPort: number) {
 // together into the mark, over and over (starting.ts), and a line saying which start this is.
 function startingWindow(): BrowserWindow {
   const says = AGAIN ? "Restarting Outpost…" : "Starting the star chart…";
-  const win = new BrowserWindow({ ...STARTING_SIZE, resizable: false, title: "Outpost", backgroundColor: startingBackground(nativeTheme.shouldUseDarkColors), icon: ICON, webPreferences: SAFE });
+  const win = new BrowserWindow({ ...STARTING_SIZE, resizable: false, title: "Outpost", backgroundColor: startingBackground(nativeTheme.themeSource === "light"), icon: ICON, webPreferences: SAFE });
   win.webContents.on("will-navigate", (e) => e.preventDefault());
   win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
   let script = "";
   try { script = readFileSync(join(__dirname, "starting.js"), "utf8"); } catch { /* not built: the words alone */ }
-  void win.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(startingPage(says, script))}`);
+  void win.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(startingPage(says, script, nativeTheme.themeSource === "light"))}`);
   return win;
 }
 

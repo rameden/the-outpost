@@ -123,6 +123,10 @@ export const settingsRoutes: Route[] = [
   // it off, or taking an approval back, works from anywhere.
   post("/api/quest-checks", { fixAttempts: sent, review: sent, otherProvider: sent, reviewer: sent }, ({ req, res, body }) => {
     const r = body.reviewer as { id?: unknown; on?: unknown } | null | undefined;
+    // Only a real true or false: the check below and the write after it read the same value, so
+    // nothing else (1, "true", {}) can slip past the one and be taken as on by the other.
+    if (body.otherProvider !== undefined && typeof body.otherProvider !== "boolean") throw refuse(400, "otherProvider is true or false.");
+    if (body.reviewer !== undefined && typeof r?.on !== "boolean") throw refuse(400, "A reviewer's on is true or false.");
     if (body.otherProvider === true && !reviewOtherProviderOn() && !fromHere(req)) throw refuse(403, onlyHere("The review by another provider is turned on", "From here you can turn it off."));
     if (r?.on === true && typeof r.id === "string" && !reviewProviders().includes(r.id) && !fromHere(req)) throw refuse(403, onlyHere(`A provider is approved to review the ${word("crew")}'s changes`, "From here you can take an approval back."));
     if (body.fixAttempts !== undefined) {
@@ -131,7 +135,7 @@ export const settingsRoutes: Route[] = [
       setFixAttempts(n);
     }
     if (body.review !== undefined) setReviewChanges(!!body.review);
-    if (body.otherProvider !== undefined) setReviewOtherProvider(!!body.otherProvider);
+    if (body.otherProvider !== undefined) setReviewOtherProvider(body.otherProvider === true);
     if (body.reviewer !== undefined) {
       const known = [...providersState().map((p) => p.id as string), ...Object.keys(RUNNER_NAMES)];
       if (!r || typeof r.id !== "string" || !known.includes(r.id)) throw refuse(400, `A reviewer is one of: ${known.join(", ")}.`);

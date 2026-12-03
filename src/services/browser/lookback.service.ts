@@ -27,7 +27,7 @@
 import type { BrowserConsoleLine, BrowserRequest } from "../../shared/browser.js";
 import type { BrowserLookback, BugReportSummary, ReportStep } from "../../shared/bugreport.js";
 import { refuse } from "../../utils/http.js";
-import { listReports, MAX_REPORTS } from "../../stores/bugreports.store.js";
+import { roomForReport } from "../../stores/bugreports.store.js";
 import { browserLookbackOn, setBrowserLookback } from "../outposts/settings.service.js";
 import { setLookback, tabDriver, tabNowOf, tapBrowser, yourTabs } from "./browser.service.js";
 import { continues, masker, MAX_STEPS, type NewStep, type RecordedRequest } from "./bugreport.service.js";
@@ -323,13 +323,13 @@ export async function setLookbackMode(o: { on?: unknown; paused?: unknown }): Pr
 }
 
 // "Report what just happened": the tab's last five minutes saved as a report, as stopping a
-// recording saves one, and then everything starts again, empty.
+// recording saves one, and then (once it's saved) everything starts again, empty.
 export async function reportLookback(tabId: unknown, form: ReportForm & { wrong?: unknown } = {}): Promise<BugReportSummary | null> {
   if (!on || paused) throw refuse(409, "The last five minutes aren't being kept: turn that on first.");
   if (held) throw refuse(409, "A recording is under way: stop it to save what it has.");
   const b = typeof tabId === "string" ? kept.get(tabId) : undefined;
   if (!b) throw refuse(409, "That tab isn't being kept: only your own tabs are, and it may have closed.");
-  if (listReports().length >= MAX_REPORTS) throw refuse(409, `There are already ${MAX_REPORTS} bug reports: delete some you no longer need first.`);
+  roomForReport();
   const { tab, viewport, userAgent } = await tabDriver(b.tab);
   // A picture still waiting is taken now.
   if (b.pending) {
@@ -342,13 +342,17 @@ export async function reportLookback(tabId: unknown, form: ReportForm & { wrong?
   const wrong = form.wrong === true || typeof form.wrong === "string" ? { text: noteText(form.wrong === true ? "" : form.wrong) } : undefined;
   const g = b.gathered(Date.now(), wrong);
   if (!g.steps.length && !g.console.length && !g.requests.length) throw refuse(409, "Nothing has happened on this tab in the last five minutes.");
+  // Saved, everything starts again, empty. Not saved (the disk is full, say), the buffer is kept as
+  // it was, so the same five minutes can be tried again.
+  let saved: BugReportSummary | null;
   try {
-    return await saveGathered({ ...g, send: b.send, viewport, scheme: tab.emulation?.scheme ?? "auto", userAgent }, form);
+    saved = await saveGathered({ ...g, send: b.send, viewport, scheme: tab.emulation?.scheme ?? "auto", userAgent }, form);
   } finally {
     g.secrets.length = 0;
-    emptyAll();
-    publish();
   }
+  emptyAll();
+  publish();
+  return saved;
 }
 
 // Memory held now, for the panel's measure and the tests.

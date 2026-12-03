@@ -16,7 +16,8 @@ import { homedir, hostname } from "node:os";
 import { join } from "node:path";
 import { Cdp } from "./cdp.service.js";
 
-export type Chrome = { proc: ChildProcess; cdp: Cdp; profile: string };
+// port: the one Chrome listens for the DevTools Protocol on (anything that reaches it can drive every tab).
+export type Chrome = { proc: ChildProcess; cdp: Cdp; profile: string; port: number };
 
 // The usual places for Chrome (or a Chrome-based browser that speaks the same protocol), by system.
 export function chromeCandidates(platform: NodeJS.Platform = process.platform, env: NodeJS.ProcessEnv = process.env): string[] {
@@ -76,7 +77,7 @@ export async function launchChrome(path: string, profile = profileDir(), timeout
   let said = "";
   proc.stderr?.on("data", (d) => { said = (said + d).slice(-2000); });
   try {
-    const ws = await new Promise<string>((resolve, reject) => {
+    const { ws, port } = await new Promise<{ ws: string; port: number }>((resolve, reject) => {
       const giveUp = setTimeout(() => reject(new Error("Chrome didn't start in time.")), timeoutMs);
       const failed = (why: string) => { clearTimeout(giveUp); clearInterval(look); reject(new Error(why)); };
       proc.once("error", (e) => failed(`Chrome couldn't be started: ${e.message}`));
@@ -87,13 +88,13 @@ export async function launchChrome(path: string, profile = profileDir(), timeout
         const [port, path] = text.split("\n").map((l) => l.trim());
         if (!port || !path) return; // half-written
         clearTimeout(giveUp); clearInterval(look);
-        resolve(`ws://127.0.0.1:${port}${path}`);
+        resolve({ ws: `ws://127.0.0.1:${port}${path}`, port: Number(port) });
       }, 50);
     });
     proc.removeAllListeners("exit");
     proc.removeAllListeners("error");
     const cdp = await Cdp.connect(ws);
-    return { proc, cdp, profile };
+    return { proc, cdp, profile, port };
   } catch (e) {
     try { proc.kill("SIGKILL"); } catch { /* already gone */ }
     throw e;

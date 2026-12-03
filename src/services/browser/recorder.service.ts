@@ -27,7 +27,7 @@ import { randomBytes } from "node:crypto";
 import type { BrowserConsoleLine, BrowserRequest } from "../../shared/browser.js";
 import type { BrowserRecording, BugReport, BugReportSummary, ReportStep } from "../../shared/bugreport.js";
 import { refuse } from "../../utils/http.js";
-import { listReports, MAX_REPORTS, newReportId, saveReport } from "../../stores/bugreports.store.js";
+import { newReportId, roomForReport, saveReport } from "../../stores/bugreports.store.js";
 import { requestDetails, responseBody, setRecording, tabDriver, tabNowOf, tapBrowser } from "./browser.service.js";
 import { addStep, buildReport, type NewStep, type RecordedRequest } from "./bugreport.service.js";
 import { heardMasked, heardStep, maskedCss, noMaskedFields, pictured, secretsOf, showsSecret, worthBodies, type MaskedFields } from "../../shared/reportbuild.js";
@@ -48,6 +48,7 @@ type Session = {
   fields: MaskedFields; // the fields whose contents aren't kept, and what they held
   console: BrowserConsoleLine[]; requests: Map<string, BrowserRequest>;
   send: Send; untap: () => void;
+  saving?: true; // while Stop is saving it
 };
 let session: Session | null = null;
 
@@ -125,7 +126,7 @@ export function heardFrom(payload: string, ear: string, here: string, now = Date
 
 export async function startRecording(tabId: unknown): Promise<BrowserRecording> {
   if (session) throw refuse(409, "A recording is already under way: stop it first.");
-  if (listReports().length >= MAX_REPORTS) throw refuse(409, `There are already ${MAX_REPORTS} bug reports: delete some you no longer need first.`);
+  roomForReport();
   const { tab, viewport, userAgent, send } = await tabDriver(tabId);
   if (tab.crew) throw refuse(409, `That's ${tab.crew.name}'s tab: record on one of your own.`);
   if (session) throw refuse(409, "A recording is already under way: stop it first.");
@@ -208,12 +209,22 @@ async function shoot(s: Session, name: string): Promise<boolean> {
 // showing what it holds (a card number, a password with "show password" on), or any field on the
 // page that says itself it's such a one is (typed into before the recording, or drawn again
 // somewhere else since), or the page can't say, there's no picture.
-export async function picture(send: Send, masked: string[] = []): Promise<Buffer | null> {
-  try {
-    if (showsSecret((await send("Runtime.evaluate", { expression: showingExpression(masked), returnByValue: true }))?.result?.value)) return null;
-    return Buffer.from((await send("Page.captureScreenshot", { format: "jpeg", quality: SHOT_QUALITY })).data as string, "base64");
-  } catch { return null; }
+export function picture(send: Send, masked: string[] = []): Promise<Buffer | null> {
+  const before = shooting.get(send);
+  const mine = (async () => {
+    await before;
+    try {
+      if (showsSecret((await send("Runtime.evaluate", { expression: showingExpression(masked), returnByValue: true }))?.result?.value)) return null;
+      return Buffer.from((await send("Page.captureScreenshot", { format: "jpeg", quality: SHOT_QUALITY })).data as string, "base64");
+    } catch { return null; }
+  })();
+  shooting.set(send, mine);
+  return mine;
 }
+// One picture of a tab at a time. Chrome changes a tab's metrics while it takes a picture and puts
+// them back after; two taken at once (two steps a moment apart) put back the wrong ones, and from
+// the next page on every click lands at twice its coordinates.
+const shooting = new WeakMap<Send, Promise<unknown>>();
 
 // Your own words, put into the recording where you are now. wrong: "this is where it went wrong".
 export function noteRecording(tabId: unknown, text: unknown, wrong: unknown): BrowserRecording {
@@ -236,28 +247,40 @@ async function teardown(s: Session) {
   await unlisten(s.tab, "record");
 }
 
-// Stop, and save what was recorded as a report (or with discard, throw it away).
+// Stop, and save what was recorded as a report (or with discard, throw it away). A recording that
+// couldn't be saved (the disk is full, there are too many reports) isn't thrown away with the
+// error: it's still there, still recording, so Save can be tried again or it can be discarded.
 export async function stopRecording(tabId: unknown, form: ReportForm & { discard?: unknown } = {}): Promise<BugReportSummary | null> {
   const s = session;
   if (!s || s.tab !== tabId) throw refuse(409, "That tab isn't being recorded.");
-  session = null;
+  if (s.saving) throw refuse(409, "That recording is being saved.");
+  const over = async () => {
+    const mine = session === s;
+    if (mine) session = null;
+    s.fields = noMaskedFields();
+    await teardown(s);
+    if (mine) { setRecording(undefined); lookbackHooks.recording?.(false); }
+  };
+  if (form.discard === true) { await over(); return null; }
+  s.saving = true;
+  let saved: BugReportSummary | null;
   try {
     // Pictures still waiting are taken now.
     const waiting = [...s.pending.keys()];
     for (const t of s.pending.values()) clearTimeout(t);
     s.pending.clear();
-    if (form.discard === true) return null;
     for (const n of waiting) await shootStep(s, n);
-    return await saveGathered({
+    saved = await saveGathered({
       tab: s.tab, send: s.send, started: s.started, start: s.start, viewport: s.viewport, scheme: s.scheme, userAgent: s.userAgent,
       steps: s.steps, cut: s.cut, shots: s.shots, console: s.console, requests: [...s.requests.values()], secrets: secretsOf(s.fields), masked: maskedCss(s.fields),
     }, form);
-  } finally {
-    s.fields = noMaskedFields();
-    await teardown(s);
-    setRecording(undefined);
-    lookbackHooks.recording?.(false);
+  } catch (e) {
+    delete s.saving;
+    if (session !== s) await over(); // its tab closed meanwhile: there's nothing left to save again
+    throw e;
   }
+  await over();
+  return saved;
 }
 
 // ---- saving ----
@@ -303,8 +326,7 @@ export async function saveGathered(g: Gathered, form: ReportForm): Promise<BugRe
     viewport: g.viewport, scheme: g.scheme, userAgent: g.userAgent, steps: g.steps, cut: g.cut, ...(end ? { endShot: "end.jpg" } : {}),
     console: g.console, requests, secrets: g.secrets,
   }, { id: newReportId(), title: text(form.title), expected: text(form.expected), actual: text(form.actual) });
-  saveReport(report, g.shots);
-  return listReports().find((r) => r.id === report.id) ?? null;
+  return saveReport(report, g.shots);
 }
 
 // What a request sent, if Chrome still has it. (Chrome leaves a body out of the request's own

@@ -43,6 +43,8 @@ test("a step reads as what was done, and a locator as the most telling thing kno
   assert.equal(playwrightLocator({ tag: "a", testId: "nav-home", role: "link", name: "Home", css: "a" }), 'page.getByTestId("nav-home")');
   assert.equal(playwrightLocator(save), 'page.getByRole("button", { name: "Save", exact: true })');
   assert.equal(playwrightLocator({ tag: "input", placeholder: "Search", css: "input" }), 'page.getByPlaceholder("Search", { exact: true })');
+  assert.equal(playwrightLocator({ tag: "span", css: "div > span", hosts: ["#one", "x-inner"] }), 'page.locator("#one").locator("x-inner").locator("div > span")', "a css path is named root by root");
+  assert.equal(playwrightLocator({ ...save, hosts: ["#one"] }), 'page.getByRole("button", { name: "Save", exact: true })', "what it is, Playwright finds through shadow roots itself");
   assert.equal(playwrightLocator({ tag: "span", css: "main > span:nth-of-type(2)" }), 'page.locator("main > span:nth-of-type(2)")');
 });
 

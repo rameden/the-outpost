@@ -155,7 +155,7 @@ test("on a disk that ignores case, CAMP/Providers.json is still camp/providers.j
 
 // ---------- 2. The camp's own records ----------
 test("the access token, the feed, the conversations and the checkpoints are private; the crew list isn't", () => {
-  const files = [".token", "feed.jsonl", "threads.jsonl", "quest-log.jsonl", "conversations.json", "memory-log.jsonl", "feedback.jsonl", "limits.json", "providers.json", "settings.json"];
+  const files = [".token", "feed.jsonl", "threads.jsonl", "quest-log.jsonl", "conversations.json", "memory-log.jsonl", "feedback.jsonl", "limits.json", "providers.json", "settings.json", "pr-study.json"];
   for (const name of files) assert.match(why(`camp/${name}`, "read"), /off limits/, name);
   assert.match(why("camp/checkpoints/exp-1/files/a.txt", "read"), /off limits/);
   assert.match(why("camp/checkpoints", "read"), /off limits/);

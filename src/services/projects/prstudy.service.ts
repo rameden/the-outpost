@@ -246,7 +246,8 @@ export const sourceSays = (s: KeptSource) =>
 // tools can't open (PRIVATE_CAMP_FILES in tools.tool.ts), once that list's other change has landed.
 export type KeptComment = { author: string; association?: string; body: string };
 export type KeptPull = { number: number; comments: KeptComment[] };
-export type StudyMark = { repo: string; since?: string; studied: string; prs: number; proposed: string[]; backing?: KeptPull[] };
+// shownAtMark: pull requests merged in the second just after the mark that were already shown (see the study).
+export type StudyMark = { repo: string; since?: string; shownAtMark?: number[]; studied: string; prs: number; proposed: string[]; backing?: KeptPull[] };
 type Marks = Record<string, StudyMark>;
 const marks = (): Marks => { const m = readJsonFile(PR_STUDY_PATH, {}); return m && typeof m === "object" && !Array.isArray(m) ? (m as Marks) : {}; };
 export const studyMark = (projectId: string): StudyMark | undefined => marks()[projectId];
@@ -298,29 +299,41 @@ async function readAll(fetch: Fetcher, search: string, first?: any): Promise<any
 // when it doesn't, the oldest of it: the window from the mark is narrowed by merge date (halving,
 // a count each time) to the widest that fits. until: the window's end, past which the mark mustn't
 // move; left: how many were merged after it.
-const NARROWING_MAX = 16; // counts asked for at most, each its own gh call
-async function readSince(fetch: Fetcher, repo: string, since: string | undefined, now: Date): Promise<{ nodes: any[]; until?: string; left: number }> {
+// crowded: more than one study's worth was merged within one second of the mark (GitHub keeps
+// merge times to the second, so no window narrows that): how many of that second this study can't read.
+const NARROWING_MAX = 32; // counts asked for at most, each its own gh call: enough to narrow a century to a second
+async function readSince(fetch: Fetcher, repo: string, since: string | undefined, now: Date): Promise<{ nodes: any[]; until?: string; left: number; crowded?: number }> {
   const first = await fetch(prQuery(), prSearch(repo, since));
   refused(first);
   if (!since) return { nodes: first?.data?.search?.nodes ?? [], left: 0 };
   const total = Number(first?.data?.search?.issueCount);
   if (!(total > READ_MAX)) return { nodes: await readAll(fetch, prSearch(repo, since), first), left: 0 };
-  let lo = Date.parse(since), hi = Math.max(lo + 1000, now.getTime());
+  // In whole seconds, as GitHub keeps merge times: a window always ends at least a second after the mark.
+  let lo = Math.floor(Date.parse(since) / 1000), hi = Math.max(lo + 1, Math.floor(now.getTime() / 1000));
   let best: { until: string; count: number } | null = null;
-  for (let i = 0; i < NARROWING_MAX && hi - lo > 1000; i++) {
-    const mid = lo + Math.floor((hi - lo) / 2), until = isoSeconds(mid);
+  for (let i = 0; i < NARROWING_MAX && hi - lo > 1; i++) {
+    const mid = lo + Math.floor((hi - lo) / 2), until = isoSeconds(mid * 1000);
     const c = await fetch(COUNT_QUERY, prSearch(repo, since, until));
     refused(c);
     const count = Number(c?.data?.search?.issueCount ?? 0);
     if (count <= READ_MAX) { best = { until, count }; lo = mid; if (count >= READ_MAX / 2) break; } else hi = mid;
   }
-  // More than one study's worth merged within a second of the mark: read what one study can of it.
-  best ??= { until: isoSeconds(Date.parse(since) + 1000), count: READ_MAX };
+  // More than one study's worth merged within a second of the mark: read what one study can of it,
+  // and say plainly that the rest of that second is passed over.
+  let crowded: number | undefined;
+  if (!best) {
+    const until = isoSeconds(Date.parse(since) + 1000);
+    const c = await fetch(COUNT_QUERY, prSearch(repo, since, until));
+    refused(c);
+    const count = Math.max(READ_MAX, Number(c?.data?.search?.issueCount ?? 0));
+    best = { until, count };
+    crowded = count - READ_MAX;
+  }
   const search = prSearch(repo, since, best.until);
   const page = await fetch(prQuery(), search);
   refused(page);
   const nodes = (await readAll(fetch, search, page)).filter((p) => !p?.mergedAt || p.mergedAt <= best!.until);
-  return { nodes, until: best.until, left: Math.max(0, total - best.count) };
+  return { nodes, until: best.until, left: Math.max(0, total - best.count), ...(crowded ? { crowded } : {}) };
 }
 
 export async function studyPullRequests(projectId: string, deps: StudyDeps = {}): Promise<StudyResult> {
@@ -332,11 +345,13 @@ export async function studyPullRequests(projectId: string, deps: StudyDeps = {})
   const same = was?.repo.toLowerCase() === repo.toLowerCase();
   const since = same ? was?.since : undefined;
   const now = deps.now?.() ?? new Date();
-  const { nodes, until, left: after } = await readSince(fetch, repo, since, now);
-  // Oldest merge first, once each: the mark moves only as far as what the model was shown.
+  const { nodes, until, left: after, crowded } = await readSince(fetch, repo, since, now);
+  // Oldest merge first, once each: the mark moves only as far as what the model was shown. Those
+  // shown last time in the second the mark was backed off from (below) aren't shown again.
   const seen = new Set<number>();
+  const shownBefore = new Set(since && Array.isArray(was?.shownAtMark) ? was!.shownAtMark : []);
   const all = readMerged(nodes)
-    .filter((p) => (!since || p.mergedAt > since) && !seen.has(p.number) && seen.add(p.number))
+    .filter((p) => (!since || p.mergedAt > since) && !shownBefore.has(p.number) && !seen.has(p.number) && seen.add(p.number))
     .sort((a, b) => a.mergedAt.localeCompare(b.mergedAt) || a.number - b.number);
   const earlier = same ? earlierOf(was?.backing).filter((p) => !seen.has(p.number)) : [];
   const proposedBefore = since ? was?.proposed ?? [] : [];
@@ -344,15 +359,27 @@ export async function studyPullRequests(projectId: string, deps: StudyDeps = {})
   const known = projectNotes(projectId).split("\n").map((l) => l.replace(/^\s*-\s*(\d{4}-\d{2}-\d{2}\s+)?(📌\s*)?/u, "").trim()).filter(Boolean);
   const digest = digestOf(all, [...known, ...proposedBefore].slice(-80), earlier);
   const pulls = all.slice(0, digest.included);
-  const left = all.length - pulls.length + after;
+  // In a crowded second (see readSince) what isn't shown is passed over, and said so; otherwise
+  // it's left for the next study.
+  const unshown = all.length - pulls.length;
+  const left = (crowded ? 0 : unshown) + after;
+  const passedOver = crowded ? crowded + unshown : 0;
   // Read to the end of a window: the mark is its end, so an empty stretch isn't searched again.
-  const newest = until && pulls.length === all.length ? until : pulls.at(-1)?.mergedAt ?? since;
+  // Cut between two merged in the same second: the mark goes back to just before that second (the
+  // next study searches after the mark), and the ones of it already shown are kept so they're skipped.
+  const last = pulls.at(-1), cutInSecond = !crowded && !!last && all[pulls.length]?.mergedAt === last.mergedAt;
+  const newest = cutInSecond ? isoSeconds(Date.parse(last!.mergedAt) - 1000)
+    : until && (crowded || !unshown) ? until : last?.mergedAt ?? since;
+  const shownAtMark = cutInSecond
+    ? [...pulls.filter((p) => p.mergedAt === last!.mergedAt).map((p) => p.number), ...(newest === since ? shownBefore : [])]
+    : [];
   const comments = pulls.reduce((n, p) => n + p.comments.length, 0);
   const done = (proposed: Proposal[], says: string): StudyResult => {
-    mark(projectId, { repo, ...(newest ? { since: newest } : {}), studied: now.toISOString(), prs: (since ? was?.prs ?? 0 : 0) + pulls.length,
+    mark(projectId, { repo, ...(newest ? { since: newest } : {}), ...(shownAtMark.length ? { shownAtMark: [...new Set(shownAtMark)] } : {}), studied: now.toISOString(), prs: (since ? was?.prs ?? 0 : 0) + pulls.length,
       proposed: [...proposedBefore, ...proposed.map((p) => (p.kind === "keep" ? p.text : ""))].filter(Boolean).slice(-REMEMBERED),
       backing: keepBacking(earlier, pulls) });
-    const rest = left ? ` ${plural(left, "more merged pull request")} didn't fit in one study and ${left === 1 ? "is" : "are"} left for the next.` : "";
+    const rest = (crowded ? ` ${plural(crowded + READ_MAX, "pull request")} were merged within one second of ${since}, more than one study reads (${READ_MAX}): ${plural(passedOver, "of them is", "of them are")} passed over.` : "")
+      + (left ? ` ${plural(left, "more merged pull request")} didn't fit in one study and ${left === 1 ? "is" : "are"} left for the next.` : "");
     return { repo, read: pulls.length, comments, proposed, ...(since ? { since } : {}), says: says + rest, ...(left ? { left } : {}) };
   };
 

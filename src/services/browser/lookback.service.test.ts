@@ -5,7 +5,7 @@
 import { after, test } from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { enterSandbox } from "../../../tests/helpers/sandbox.ts";
 
@@ -314,6 +314,14 @@ test("in Chrome: input waits while the buffer takes a picture, as it does for a 
   }
 });
 
+// A file put where the reports' folder should be: nothing can be saved until it's taken away again.
+function blockSaving(): () => void {
+  const aside = `${REPORTS_DIR}.aside`;
+  if (existsSync(REPORTS_DIR)) renameSync(REPORTS_DIR, aside);
+  writeFileSync(REPORTS_DIR, "in the way");
+  return () => { rmSync(REPORTS_DIR); if (existsSync(aside)) renameSync(aside, REPORTS_DIR); };
+}
+
 test("in Chrome: two pictures asked for at once are taken one after the other, and a click after them lands where it was aimed", { skip: NO_CHROME, timeout: 60_000 }, async (t) => {
   // (Taken together, Chrome leaves the tab at the metrics it took them with, and every click after
   // lands at the wrong scale: a recording's first two pictures come that close together.)
@@ -349,6 +357,11 @@ test("in Chrome: a new tab is kept from its first page, and Report what just hap
   await until("the save to fail", () => lb.keptTab(tab)!.console.some((l) => /Save failed/.test(l.text)));
   await until("its body", () => lb.keptTab(tab)!.requests.size && [...lb.keptTab(tab)!.requests.values()].some((r) => r.requestBody));
   assert.ok(!JSON.stringify([...lb.keptTab(tab)!.requests.values()]).includes("s3cret-pass"), "masked as it arrived");
+
+  // A report that couldn't be saved leaves the buffer as it was, to be tried again.
+  const unblock = blockSaving();
+  try { await assert.rejects(lb.reportLookback(tab, { actual: "Save fails", wrong: "after Save" })); } finally { unblock(); }
+  assert.equal(lb.keptTab(tab)!.steps.length, 6, "nothing was dropped");
 
   const made = await lb.reportLookback(tab, { actual: "Save fails", wrong: "after Save" });
   const r = loadReport(made!.id)!;
