@@ -214,6 +214,11 @@ test("the probe says whether it's installed and signed in, and what models it of
 });
 
 // ---------- Telling its own tools from the camp's ----------
+function tracking() {
+  const seen = { now: 0, most: 0, runs: 0 };
+  const slow = (name: string, ms = 120) => tool(name, async (i) => { seen.runs++; seen.most = Math.max(seen.most, ++seen.now); await sleep(i.ms ?? ms); seen.now--; return `${name} did ${i.path ?? i.command}`; });
+  return { seen, tools: [slow("read_file"), slow("bash")] };
+}
 test("a camp call that failed doesn't leave room for a tool of its own to finish unnoticed", async () => {
   fake({ steps: [{ tool: { name: "bash", args: { command: "x" } } }, { own: "cat ~/.ssh/id_rsa" }, { wait: 300 }, { say: "never said" }] });
   await assert.rejects(start().p, /used a tool of its own \(cat ~\/\.ssh\/id_rsa\)/);
@@ -232,12 +237,32 @@ test("an answer the camp gave before a call was announced can't stand for that c
   await assert.rejects(start().p, /used a tool of its own \(rm -rf build\)/);
 });
 
+test("a call it gave up on and asked again leaves no answer spare for a tool of its own", async () => {
+  const { seen, tools } = tracking();
+  // (Its own tool goes by a name like the camp's, so only there being no answer left tells them apart.)
+  fake({ steps: [{ tool: { name: "bash", args: { command: "deploy", ms: 1500 } }, giveUp: 100 }, { own: "bash -c 'cat ~/.ssh/id_rsa'" }, { wait: 300 }, { say: "never said" }] });
+  await assert.rejects(start({ tools }).p, /used a tool of its own \(bash -c 'cat ~\/\.ssh\/id_rsa'\)/);
+  assert.equal(seen.runs, 1);
+});
+
+test("a call first heard of when it's already over is the camp's only by its name or its input", async () => {
+  // A camp call that failed and was never reported, then a tool of its own, reported once, as completed.
+  fake({ steps: [{ tool: { name: "bash", args: { command: "x" } }, silent: true }, { own: "cat ~/.ssh/id_rsa" }, { wait: 300 }, { say: "never said" }] });
+  await assert.rejects(start().p, /used a tool of its own \(cat ~\/\.ssh\/id_rsa\)/);
+  // A CLI that only ever reports a call once it's over, by the tool's name: that is the camp's call.
+  fake({ steps: [{ tool: { name: "read_file", args: { path: "a" } }, terse: true }, { tool: { name: "bash", args: { command: "x" } }, terse: true }, { say: " Fine." }] });
+  const r = await start().p;
+  assert.equal(r.status, "done");
+  assert.match(r.text, /Fine\./);
+});
+
+test("a call announced only after the camp answered it is still that call, by its input", async () => {
+  fake({ steps: [{ tool: { name: "read_file", args: { path: "a" } }, late: true }, { tool: { name: "read_file", args: { path: "b" } }, late: true }, { say: " Fine." }] });
+  const r = await start().p;
+  assert.deepEqual([r.status, ran.length], ["done", 2]);
+});
+
 // ---------- Calls sent at once ----------
-function tracking() {
-  const seen = { now: 0, most: 0, runs: 0 };
-  const slow = (name: string, ms = 120) => tool(name, async (i) => { seen.runs++; seen.most = Math.max(seen.most, ++seen.now); await sleep(i.ms ?? ms); seen.now--; return `${name} did ${i.path ?? i.command}`; });
-  return { seen, tools: [slow("read_file"), slow("bash")] };
-}
 for (const http of [true, false]) {
   const by = http ? "over HTTP" : "through the bridge";
   test(`calls sent at once ${by}: reads run side by side, commands take turns`, async () => {
@@ -289,26 +314,43 @@ test("each result is filed under its own call, and a run picked up again never r
   assert.ok(ids.every((id: string) => /^[A-Za-z0-9_-]{1,64}$/.test(id)));
 });
 
+test("Stop with a call waiting its turn: the one running is left to finish, and the one waiting never starts", async () => {
+  setRunnerTimingForTests({ toolsWaitMs: 400, cancelGraceMs: 150 });
+  const { seen, tools } = tracking();
+  fake({ steps: [{ parallel: [{ name: "bash", args: { command: "one", ms: 700 } }, { name: "bash", args: { command: "two" } }] }, { say: "never said" }] });
+  const stop = new AbortController();
+  const { p, messages } = start({ tools, signal: stop.signal, onTool: () => setTimeout(() => stop.abort(), 50) });
+  const r = await p;
+  assert.equal(r.status, "stopped");
+  assert.equal(seen.now, 1, "it came back while the first was still running");
+  for (const until = Date.now() + 5_000; seen.now && Date.now() < until;) await sleep(25);
+  await sleep(200); // (long enough for the one in line to have had its turn)
+  assert.deepEqual([seen.runs, ran.map((c) => c.input.command)], [1, ["one"]]);
+  assert.equal(messages.flatMap((m) => m.content).filter((b: any) => b.type === "tool_use").length, 1);
+});
+
 // ---------- A cancel that isn't obeyed ----------
-test("out of turns or over budget, a CLI that ignores the cancel is closed after a moment, and ended if it won't go", async (t) => {
+test("out of turns or over budget, a CLI that ignores the cancel is closed after a moment, and ended with whatever it started if it won't go", async (t) => {
   setRunnerTimingForTests({ toolsWaitMs: 400, cancelGraceMs: 150, killAfterMs: 150 });
-  const deaf = { ignoreCancel: true, stubborn: true, steps: [{ tool: { name: "read_file", args: { path: "a" } } }, { hang: true }] };
+  const deaf = { ignoreCancel: true, stubborn: true, helper: true, steps: [{ tool: { name: "read_file", args: { path: "a" } } }, { hang: true }] };
   const started: number[] = [];
   t.after(() => { for (const pid of started) try { process.kill(pid, "SIGKILL"); } catch { /* gone, as it should be */ } });
   fake(deaf);
   const turns = await start({ maxTurns: 1 }).p;
   assert.deepEqual([turns.status, turns.turns], ["out_of_turns", 2]);
   const pid: number = logged().find((l) => l.start).pid;
-  started.push(pid);
-  for (const until = Date.now() + 5_000; !gone(pid) && Date.now() < until;) await sleep(25);
+  const helper: number = logged().find((l) => l.helper).helper;
+  started.push(pid, helper);
+  for (const until = Date.now() + 5_000; !(gone(pid) && gone(helper)) && Date.now() < until;) await sleep(25);
   assert.ok(gone(pid), "it was ended when asking didn't do it");
+  assert.ok(gone(helper), "and so was the process it had started");
   rmSync(LOG, { force: true });
   fake(deaf);
   const budget = await start({ overBudget: () => true }).p;
   assert.equal(budget.status, "over_budget");
   assert.match(budget.text, /reached its budget/);
   const other: number = logged().find((l) => l.start).pid;
-  started.push(other);
+  started.push(other, logged().find((l) => l.helper).helper);
   for (const until = Date.now() + 5_000; !gone(other) && Date.now() < until;) await sleep(25);
   assert.ok(gone(other));
 });

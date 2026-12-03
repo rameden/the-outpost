@@ -6,6 +6,7 @@ import { priceLabel, rateOf } from "../services/run/costs.service.js";
 import { runnerSettings } from "../services/outposts/settings.service.js";
 import { DEFAULT_RUNNER_MODEL, RUNNERS, lastSelfTest, probeRunner, runnerModel, selfTest, type RunnerConnect, type RunnerId, type RunnerProbe } from "./acp.provider.js";
 import { anthropicKey, providerKey, providerModels } from "./providers.provider.js";
+import { logQuest } from "../stores/questlog.store.js";
 import type { ModelInfo } from "./models.provider.js";
 
 const KEY_NAMES: Record<Exclude<RunnerConnect, "signin">, string> = { openai: "OpenAI", anthropic: "Anthropic" };
@@ -25,10 +26,12 @@ export type RunnerState = {
   models: { id: string; name: string; auto: boolean }[];
   held: string;                       // how it's kept to the camp's approvals, in a sentence
   // What the last "Check again" found when it tried the arrangement with one harmless tool
-  // (selfTest in acp.provider.ts). ok false with the runner otherwise ready: it isn't offered.
-  selfTest?: { ok: boolean; text: string };
+  // (selfTest in acp.provider.ts). unsafe: a tool of its own was within reach, so it isn't offered
+  // or run until a check passes. Not ok and not unsafe: it wasn't confirmed (the model skipped the
+  // test tool, it ran out of time, it couldn't be tried), which changes nothing about what runs.
+  selfTest?: { ran: boolean; ok: boolean; unsafe: boolean; text: string };
 };
-const HELD = "Its own shell and file tools are switched off when it starts, and it works with this outpost's tools instead, so approvals, the sandbox and undo apply as they do for Claude. If it ever uses a tool of its own, the run is ended. “Check again” tries this with one harmless tool (a model request or two, on whichever way it's connected).";
+const HELD = "Its own shell and file tools are switched off when it starts, and it works with this outpost's tools instead, so approvals, the sandbox and undo apply as they do for Claude. If it ever uses a tool of its own, the run is ended. “Check again” tries this with one harmless tool.";
 export async function runnerState(id: RunnerId, force = false): Promise<RunnerState> {
   const cfg = RUNNERS[id], set = runnerSettings(id), connect = runnerConnect(id);
   const ways: RunnerWay[] = [
@@ -41,13 +44,22 @@ export async function runnerState(id: RunnerId, force = false): Promise<RunnerSt
   if (connect !== "signin" && !keyFor(connect)) return { ...base, checked: true, ready: false, problem: `No ${KEY_NAMES[connect]} key is connected.`, hint: `Connect one above, or switch to your ${cfg.name} sign-in.`, models: [] };
   const p = await probeRunner(id, connect, force);
   const models = p.ok ? await modelsOf(id, connect, p) : [];
-  // Asked to check: the arrangement is tried, not only looked at. Otherwise, what the last try found.
-  const test = force ? await selfTest(id, connect, !p.ok ? { skip: p.problem ?? `the ${cfg.name} CLI isn't ready.` } : trialOn(connect, models)) : lastSelfTest(id, connect);
-  const failed = !!test?.ran && !test.ok;
-  return { ...base, checked: true, installed: p.installed, version: p.version, ready: p.ok && !failed, signedIn: p.signedIn,
-    problem: p.ok && failed ? test.text : p.problem, hint: p.ok && failed ? "It isn't run until a check passes: update the CLI, then check again." : p.hint,
-    models: p.ok && failed ? [] : models.map((m) => ({ id: m.id, name: m.name, auto: set.auto.includes(m.id) })),
-    ...(test ? { selfTest: { ok: test.ok, text: test.text } } : {}) };
+  // Asked to check a runner that's on: the arrangement is tried, not only looked at (a model
+  // request or two, so never for one that's switched off). Otherwise, what the last try found.
+  const started = new Date();
+  const test = force && set.on ? await selfTest(id, connect, !p.ok ? { skip: p.problem ?? `the ${cfg.name} CLI isn't ready.` } : trialOn(connect, models)) : lastSelfTest(id, connect);
+  // What trying it used goes in the log as a run's use does: on a key it is money spent.
+  if (force && set.on && test?.spent) {
+    logQuest("job", cfg.name, `Check of ${cfg.name}'s tools (Settings → Models → Check again)`, started,
+      { text: test.text, status: test.spent.status, turns: test.spent.turns, usage: test.spent.usage, model: test.spent.model, runtime: test.spent.metered ? "api" : id, costUsd: test.spent.costUsd }, "runner check");
+  }
+  // One rule, the same one a run goes by (runAcp): it is held back only when the check found a
+  // tool of its own within reach. A check that didn't confirm anything is said, and hides nothing.
+  const held = p.ok && !!test?.unsafe;
+  return { ...base, checked: true, installed: p.installed, version: p.version, ready: p.ok && !held, signedIn: p.signedIn,
+    problem: held ? test!.text : p.problem, hint: held ? "It isn't run until a check passes: update the CLI, then check again." : p.hint,
+    models: held ? [] : models.map((m) => ({ id: m.id, name: m.name, auto: set.auto.includes(m.id) })),
+    ...(test ? { selfTest: { ran: test.ran, ok: test.ok, unsafe: test.unsafe, text: test.text } } : {}) };
 }
 // What the check is tried on. On a key it costs a request or two, so: the cheapest model with a listed price.
 function trialOn(connect: RunnerConnect, models: ModelInfo[]): { key?: string; model?: string; pricedAs?: string } | { skip: string } {

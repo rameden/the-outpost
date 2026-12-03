@@ -10,8 +10,9 @@
 //     { say }                a piece of the reply
 //     { tool: { name, args } }  calls that tool on the MCP server it was given, and reports it. With
 //                            twice: true it reports it completed two times over; silent: true, not at
-//                            all; giveUp: ms, it stops waiting after that long, reports the call
-//                            failed, and makes the same call again
+//                            all; late: true, only once the call has been answered; terse: true, in
+//                            one report when it's over, with no input; giveUp: ms, it stops waiting
+//                            after that long, reports the call failed, and makes the same call again
 //     { parallel: [{ name, args }, …] }  calls those tools all at once
 //     { check: true }        calls the first tool it was given with the {"word": …} its prompt names
 //     { permission: title }  asks leave to use a tool of its own, and says what it was told
@@ -24,6 +25,7 @@
 //   newError: { code, message }  what session/new fails with      slowNew: ms  how long it takes to answer
 //   ignoreCancel: true       session/cancel changes nothing
 //   stubborn: true           it doesn't end when asked to (its stdin closing, SIGTERM)
+//   helper: true             it starts a process of its own that outlives it, and logs that one's pid
 //   progress: true           its tool calls ask to hear of progress, and what it hears is logged
 // FAKE_ACP_LOG: a file it appends what it was started with and sent (argument list, its pid, the
 // names of a few environment variables, requests), a JSON line each.
@@ -91,7 +93,8 @@ let cancelled = false, promptId = null, call = 0;
 // One call to the MCP server, reported as a real CLI would: about to run, then how it came out.
 async function useTool(tool, how = {}) {
   const toolCallId = `t${++call}`;
-  update({ sessionUpdate: "tool_call", toolCallId, title: tool.name, kind: "other", status: "pending", rawInput: tool.args });
+  const announce = () => update({ sessionUpdate: "tool_call", toolCallId, title: tool.name, kind: "other", status: "pending", rawInput: tool.args });
+  if (!how.late && !how.terse) announce();
   const params = { name: tool.name, arguments: tool.args ?? {}, ...(cfg.progress ? { _meta: { progressToken: `p-${toolCallId}` } } : {}) };
   if (how.giveUp) {
     const stop = new AbortController();
@@ -102,7 +105,9 @@ async function useTool(tool, how = {}) {
     return useTool(tool);
   }
   const out = await mcpCall("tools/call", params);
-  if (!how.silent) for (let i = 0; i < (how.twice ? 2 : 1); i++) update({ sessionUpdate: "tool_call_update", toolCallId, status: out?.isError ? "failed" : "completed" });
+  if (how.late) announce();
+  if (how.terse) update({ sessionUpdate: "tool_call", toolCallId, title: tool.name, kind: "other", status: out?.isError ? "failed" : "completed" });
+  else if (!how.silent) for (let i = 0; i < (how.twice ? 2 : 1); i++) update({ sessionUpdate: "tool_call_update", toolCallId, status: out?.isError ? "failed" : "completed" });
   said(tool.name, out);
 }
 async function prompt(id, text) {
@@ -133,8 +138,10 @@ async function prompt(id, text) {
     if (step.wait) await wait(step.wait);
     if (step.answerThenExit) {
       // Its answer is still on its way out when it goes: something it started, which holds the
-      // same output, writes it a moment after this process has exited.
+      // same output, writes it a moment after this process has exited. (Windows closes that output
+      // with the process that owned it, so there the answer is written first and it exits behind it.)
       const answer = JSON.stringify({ jsonrpc: "2.0", id, result: { stopReason: "end_turn" } });
+      if (process.platform === "win32") return void process.stdout.write(answer + "\n", () => process.exit(step.answerThenExit));
       spawn(process.execPath, ["-e", "setTimeout(()=>process.stdout.write(process.env.FAKE_ANSWER+'\\n'),50)"], { env: { ...process.env, FAKE_ANSWER: answer }, stdio: ["ignore", "inherit", "ignore"] });
       process.exit(step.answerThenExit);
     }
@@ -144,6 +151,7 @@ async function prompt(id, text) {
 }
 
 if (cfg.stubborn) process.on("SIGTERM", () => {});
+if (cfg.helper) log({ helper: spawn(process.execPath, ["-e", "setInterval(()=>{},1000)"], { stdio: "ignore" }).pid });
 createInterface({ input: process.stdin }).on("line", async (line) => {
   const m = JSON.parse(line);
   if (m.id !== undefined && !m.method) { waiting.get(m.id)?.(m.result); waiting.delete(m.id); return; }

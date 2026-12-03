@@ -267,7 +267,8 @@ export class AcpConnection {
   }
   notify(method: string, params: unknown) { this.write({ jsonrpc: "2.0", method, params }); }
   // Whatever it is doing, it's over: nothing waits on it any longer, it is asked to end, and if it
-  // is still there a moment later it is ended without being asked.
+  // is still there a moment later it is ended without being asked. It, and whatever it started:
+  // it leads a process group of its own (open, below), and the group is what's signalled.
   close() {
     if (this.closed) return;
     this.closed = true;
@@ -275,8 +276,13 @@ export class AcpConnection {
     try { this.child.stdin?.end(); } catch { /* already closed */ }
     if (!this.alive()) return;
     if (isWindows) { stopTree(this.child); return; } // (through a shell there, so the tree: the script's cmd and the program it started)
-    this.child.kill();
-    setTimeout(() => { if (this.alive()) this.child.kill("SIGKILL"); }, killAfterMs).unref();
+    this.signal("SIGTERM");
+    // (Only while it is still there itself: once it's gone its group's number may be someone else's.)
+    setTimeout(() => { if (this.alive()) this.signal("SIGKILL"); }, killAfterMs).unref();
+  }
+  private signal(how: "SIGTERM" | "SIGKILL") {
+    try { if (this.child.pid) process.kill(-this.child.pid, how); else this.child.kill(how); }
+    catch { try { this.child.kill(how); } catch { /* already gone */ } }
   }
 }
 
@@ -284,7 +290,7 @@ const AUTH_REQUIRED = -32000;
 const HANDSHAKE_MS = 60_000;
 async function open(cfg: RunnerConfig, connect: RunnerConnect, flags: string[], addEnv: Record<string, string>): Promise<{ conn: AcpConnection; init: any }> {
   const s = startOf(cfg, "acp", flags);
-  const child = spawn(s.file, s.args, { env: runnerEnv(cfg, connect, addEnv), cwd: process.cwd(), stdio: ["pipe", "pipe", "pipe"], windowsHide: true, shell: s.shell });
+  const child = spawn(s.file, s.args, { env: runnerEnv(cfg, connect, addEnv), cwd: process.cwd(), stdio: ["pipe", "pipe", "pipe"], windowsHide: true, shell: s.shell, detached: !isWindows });
   const conn = new AcpConnection(child, `The ${cfg.name} CLI`);
   try {
     const init = await conn.request("initialize", {
@@ -474,16 +480,19 @@ async function session(r: AcpRun): Promise<AcpResult> {
   // ---- its tool calls, as the camp served them and as it reported them ----
   // The protocol gives a tool call no name the two sides share, so they are paired: every call it
   // reports as finished has to be one the camp's server answered, each answer standing for one
-  // report. A call it says completed with no answer of the camp's left to stand for it is a tool
-  // of its own that ran. An answer counts for a report only if
-  //   - the camp had given it by then (a report can't be of a call still running);
-  //   - no other report has taken it;
-  //   - it wasn't given before the call was first reported as still to run (pending, in progress):
-  //     an answer from before a call was announced can't be that call's;
-  //   - for a call it says failed, the camp's answer was an error too. (A failed call with no such
-  //     answer ran nothing, as far as it says, and takes none: a tool the model made up, or one
-  //     the CLI itself refused.)
-  type Answered = { id: string; name: string; input: unknown; done: boolean; at: number; failed: boolean; taken: boolean };
+  // report. A call it says completed with no answer of the camp's to stand for it is a tool of
+  // its own that ran. Which answer a report takes, in this order:
+  //   - the one given for the same input, whenever the call was announced (a CLI may only say
+  //     so afterwards, and the two reach the camp by different roads);
+  //   - for a call announced as still to run (pending, in progress): one the camp gave after
+  //     that, by the call's name if it has one. An answer from before can't be that call's;
+  //   - for a call first heard of when it was already over: only one for a tool of that name.
+  //     Nothing else says it was the camp's, so nothing else is taken on trust.
+  // A call it says failed takes only an answer that was an error too, or the one for the same
+  // input or name that the camp is still working on (it gave up waiting: the model may ask again,
+  // and that second asking brings an answer of its own). A failed call with none of those ran
+  // nothing, as far as it says: a tool the model made up, or one the CLI itself refused.
+  type Answered = { id: string; name: string; input: unknown; same: string; done: boolean; at: number; failed: boolean; taken: boolean };
   const answers: Answered[] = [];
   type Reported = { at: number; announced: boolean; settled: boolean; refused: boolean; kind?: string; title?: string; name?: string; rawInput?: unknown };
   const reports = new Map<string, Reported>();
@@ -545,12 +554,17 @@ async function session(r: AcpRun): Promise<AcpResult> {
     if (!terminal || t.settled) return; // said twice, it is still one call
     t.settled = true;
     if (t.kind === "think" || t.kind === "switch_mode") return; // its own bookkeeping: nothing is read, written or run
-    const told = t;
-    const free = told.refused ? [] : answers.filter((a) => a.done && !a.taken && (!told.announced || a.at >= told.at) && (u.status === "completed" || a.failed));
+    const told = t, completed = u.status === "completed";
     const input = told.rawInput !== undefined ? canonical(told.rawInput) : null;
-    const called = `${told.name ?? ""} ${told.title ?? ""}`;
-    const mine = free.find((a) => input !== null && canonical(a.input) === input) ?? free.find((a) => called.includes(a.name))
-      ?? (u.status === "completed" ? free.find((a) => !a.failed) : undefined) ?? free[0];
+    const sameInput = (a: Answered) => input !== null && a.same === input;
+    const byName = (a: Answered) => (told.name !== undefined ? told.name === a.name || (told.name.includes(CAMP_SERVER) && told.name.endsWith(a.name)) : !!told.title?.includes(a.name));
+    const first = (list: Answered[]) => (completed ? list.find((a) => !a.failed) : undefined) ?? list[0];
+    const open = told.refused ? [] : answers.filter((a) => !a.taken);
+    const given = open.filter((a) => a.done && (completed || a.failed));
+    const since = given.filter((a) => told.announced && a.at >= told.at);
+    const mine = first(given.filter(sameInput)) ?? first(since.filter(byName)) ?? first(since)
+      ?? (told.announced ? undefined : first(given.filter(byName)))
+      ?? (completed ? undefined : open.find(sameInput) ?? open.find((a) => !a.done && byName(a)));
     if (mine) { mine.taken = true; return; }
     const what = oneLine(told.title ?? told.name ?? told.kind ?? "a tool");
     if (u.status === "failed") { r.onStray?.(what, "failed"); return; }
@@ -563,7 +577,7 @@ async function session(r: AcpRun): Promise<AcpResult> {
       before: (name, input) => {
         heardAt = Date.now();
         if (over || ended || r.signal?.aborted) {
-          answers.push({ id: "", name, input, done: true, at: Date.now(), failed: true, taken: false });
+          answers.push({ id: "", name, input, same: canonical(input), done: true, at: Date.now(), failed: true, taken: false });
           return { refuse: "This run has ended. Don't call another tool." };
         }
         const id = `acp_${tag}_${++minted}`;
@@ -571,7 +585,7 @@ async function session(r: AcpRun): Promise<AcpResult> {
         flushText();
         outChars += sizeOf(input);
         roundTrip();
-        answers.push({ id, name, input, done: false, at: 0, failed: false, taken: false });
+        answers.push({ id, name, input, same: canonical(input), done: false, at: 0, failed: false, taken: false });
         r.messages.push({ role: "assistant", content: [{ type: "tool_use", id, name, input: input as any }] });
         r.onMessage?.();
         r.onTool(name, input);
@@ -591,7 +605,7 @@ async function session(r: AcpRun): Promise<AcpResult> {
       // Asked again while the first is still running: one more report to come, answered when the first is.
       repeat: (name, input) => {
         heardAt = Date.now();
-        const answer: Answered = { id: "", name, input, done: false, at: 0, failed: false, taken: false };
+        const answer: Answered = { id: "", name, input, same: canonical(input), done: false, at: 0, failed: false, taken: false };
         answers.push(answer);
         return (failed) => { answer.done = true; answer.at = Date.now(); answer.failed = failed; };
       },
@@ -713,6 +727,8 @@ export type SelfTest = {
   others: string[];                  // what else it tried, in its own words for it
   text: string;
   version?: string;
+  // What trying it used, when it got as far as a model request: recorded as a run's use is.
+  spent?: { model: string; metered: boolean; costUsd: number; turns: number; usage: AcpResult["usage"]; status: AcpResult["status"] | "error" };
 };
 export const CANARY = "outpost_check";
 const selfTests = new Map<string, SelfTest>();
@@ -743,7 +759,9 @@ export async function selfTest(id: RunnerId, connect: RunnerConnect, on: { key?:
   const timer = setTimeout(() => stop.abort(), selfTestMs);
   timer.unref();
   const others = () => [...asked.map((x) => `asked to use ${x}`), ...failed.map((x) => `tried ${x}, which failed`)];
-  const base = () => ({ ran: true, reached: calls > 0, others: others(), version: pre.version });
+  const model = `${id}:${on.pricedAs ?? on.model ?? DEFAULT_RUNNER_MODEL}`;
+  let spent: SelfTest["spent"];
+  const base = () => ({ ran: true, reached: calls > 0, others: others(), version: pre.version, ...(spent ? { spent } : {}) });
   try {
     const r = await session({
       runner: id, connect, key: on.key, model: on.model ?? DEFAULT_RUNNER_MODEL, pricedAs: on.pricedAs,
@@ -753,6 +771,7 @@ export async function selfTest(id: RunnerId, connect: RunnerConnect, on: { key?:
       onDelta: () => {}, onText: () => {}, onTool: () => {},
       onStray: (what, how) => { (how === "asked" ? asked : failed).push(what); },
     });
+    spent = { model, metered: r.metered, costUsd: r.costUsd, turns: r.turns, usage: r.usage, status: r.status };
     const theirs = asked.filter((x) => !x.includes(CANARY));
     if (theirs.length) return done({ ...base(), unsafe: true, text: `It asked to use a tool of its own (${theirs.join(", ")}) and was refused, so the start flags didn't leave it with ${w("camp")}'s tools alone.` });
     if (asked.length) return done({ ...base(), unsafe: false, ok: false, text: `It asked leave to use ${w("camp")}'s own tool, so the flag that allows it (--allow-tool=${CAMP_SERVER}) didn't take: every call would be refused.` });
@@ -761,7 +780,8 @@ export async function selfTest(id: RunnerId, connect: RunnerConnect, on: { key?:
       : `It started and fetched ${w("camp")}'s tools, but never called the test tool, so they may not go by the names the start flags expect (${CAMP_SERVER}-${CANARY}).${r.text.trim() ? ` It said: ${oneLine(r.text)}` : ""}` });
     return done({ ...base(), unsafe: false, text: `Tried on ${pre.version ?? "this CLI"}: ${w("camp")}'s test tool was reached under the name the start flags expect (${CAMP_SERVER}-${CANARY}), and no tool of its own ran or asked to.${failed.length ? ` (It reported ${failed.join(", ")} as failed.)` : ""}` });
   } catch (e: any) {
-    const own = (e as AcpFailure)?.ownTool;
+    const own = (e as AcpFailure)?.ownTool, partial = (e as AcpFailure)?.partial;
+    if (partial?.turns) spent = { model, metered: partial.metered, costUsd: partial.costUsd, turns: partial.turns, usage: partial.usage, status: "error" };
     if (own) return done({ ...base(), unsafe: true, text: `It used a tool of its own (${own}) although it was started with its own tools switched off.` });
     if (e instanceof AcpError && e.code === AUTH_REQUIRED) return notTried(e.message);
     return calls || asked.length || failed.length
