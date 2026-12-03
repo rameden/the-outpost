@@ -136,8 +136,11 @@ let crewProxy: CrewProxy | undefined; // what that context's requests go out thr
 // A new crew tab Chrome is holding before its first request, by target: the session to let it go
 // on with once the tab's own session has the gate on.
 const holds = new Map<string, string>();
-// The sessions Chrome holds such a tab by while it's closed as it opens (shutHeld): everything asked on one is failed.
-const shutting = new Set<string>();
+// The sessions Chrome holds such a tab by while it's closed as it opens (shutHeld): everything
+// asked on one is failed, and each has the closing of its tab still to do (what's kept here).
+const shutting = new Map<string, () => void>();
+// Such tabs that Chrome hasn't said it's holding yet, and the wait for it to (closeUnopened).
+const unheld = new Map<string, NodeJS.Timeout>();
 // New tabs that are being closed as they open (one past a limit, or nobody's): nothing they ask for is sent.
 const shut = new Set<string>();
 // Every request, whatever it's for, before it's sent; and each time a name and password are asked
@@ -285,7 +288,7 @@ async function start(path: string): Promise<Chrome> {
   c.proc.once("exit", () => { if (chrome === c) gone(); });
   cdp.on("Target.targetCreated", ({ targetInfo }) => { if (targetInfo.type === "page") created(c, targetInfo); });
   cdp.on("Target.targetInfoChanged", ({ targetInfo }) => infoChanged(targetInfo));
-  cdp.on("Target.targetDestroyed", ({ targetId }) => { shut.delete(targetId); holds.delete(targetId); dropTab(targetId); });
+  cdp.on("Target.targetDestroyed", ({ targetId }) => { shut.delete(targetId); holds.delete(targetId); notHeld(targetId); dropTab(targetId); });
   // Each tab's own events come on its session: find the tab it belongs to.
   const bySession = (sessionId: string | undefined) => [...tabs.values()].find((t) => t.session === sessionId);
   // (A tab has other sessions than its own now, the ones Chrome holds things by: only its own going is the tab going.)
@@ -365,6 +368,7 @@ function gone() {
   holds.clear();
   shutting.clear();
   shut.clear();
+  for (const id of [...unheld.keys()]) notHeld(id);
   working.clear(); // (whoever was at work in it comes back to another Chrome, and holds that)
   crewProxy?.stop(); crewProxy = undefined; // (the next Chrome's crew gets one of its own, with a new password)
   letIn?.(); letIn = null;
@@ -785,7 +789,7 @@ function infoChanged(info: TargetInfo) {
 // the tab goes back to a blank one and they're told why.
 async function paused(c: Chrome, t: Tab | undefined, p: { requestId: string; frameId?: string; resourceType?: string; request?: { url?: string } }, session: string | undefined) {
   // (A tab that's being closed as it opens asks for nothing.)
-  const closing = !!session && shutting.has(session);
+  const closing = session ? shutting.get(session) : undefined;
   const url = String(p.request?.url ?? "");
   const page = p.resourceType === "Document";
   // (Only a page's own address has to be a web address: what Chrome's own pages and extensions ask
@@ -796,6 +800,8 @@ async function paused(c: Chrome, t: Tab | undefined, p: { requestId: string; fra
     if (!why) return void await c.cdp.send("Fetch.continueRequest", { requestId: p.requestId }, session);
     await c.cdp.send("Fetch.failRequest", { requestId: p.requestId, errorReason: "BlockedByClient" }, session);
   } catch { /* the tab closed, or went elsewhere, meanwhile */ }
+  // (A tab being closed as it opens has asked for its page and been told no: now it can go. See shutHeld.)
+  if (closing) { shutSeen?.("refused", p.frameId ?? ""); if (page) closing(); }
   // (The tab's own page was going there: it goes back to a blank one. Anything else it asked for is simply not got.)
   if (why && t && page && p.frameId === t.id) turnBack(t, why, url);
 }
@@ -827,26 +833,48 @@ function held1st(c: Chrome, p: { sessionId: string; targetInfo: TargetInfo & { t
   const go = () => void c.cdp.send("Runtime.runIfWaitingForDebugger", {}, sessionId).catch(() => {});
   if (info.type !== "page") return go();
   const crews = !!crewContext && info.browserContextId === crewContext;
-  if (crews && shut.has(info.targetId)) return shutHeld(c, info.targetId, sessionId);
+  if (crews && shut.has(info.targetId)) { notHeld(info.targetId); return shutHeld(c, info.targetId, sessionId); }
   if (tabs.get(info.targetId)?.going) return go();
   holds.set(info.targetId, sessionId);
 }
 
 // Close a tab that has only just opened, without anything it was opened for being asked of the
-// network. One Chrome is holding can't simply be closed (the page that opened it waits on it): it's
-// let go with every request of its own failed, and closed then.
+// network. One Chrome is holding can't simply be closed (the page that opened it waits on it), and
+// one that's let go can't simply be closed either: what it asks for is held by its session, and
+// Chrome sends a request that's waiting like that the moment the session goes, which closing the
+// tab makes it do. So it's let go with its gate on, its page is asked for and told no, and only
+// then, with nothing of it waiting on Chrome, is it closed.
 function closeUnopened(c: Chrome, targetId: string) {
   shut.add(targetId);
   const session = holds.get(targetId);
   holds.delete(targetId);
-  if (session) shutHeld(c, targetId, session);
-  else void c.cdp.send("Target.closeTarget", { targetId }).catch(() => {});
+  if (session) return shutHeld(c, targetId, session);
+  // Not held, as far as has been heard: Chrome says a tab is there and that it's holding it one
+  // after the other. The second is waited for (held1st closes it then); closed as it stands only
+  // if it doesn't come.
+  const late = setTimeout(() => { unheld.delete(targetId); void c.cdp.send("Target.closeTarget", { targetId }).catch(() => {}); }, UNHELD_MS);
+  late.unref();
+  unheld.set(targetId, late);
 }
+const notHeld = (targetId: string) => { clearTimeout(unheld.get(targetId)); unheld.delete(targetId); };
+// How long Chrome is given to say it's holding a new tab, and how long a tab being closed is given
+// to ask for its page: one opened with no address asks for nothing, and is closed when that's up.
+const UNHELD_MS = 1000, SHUT_MS = 3000;
 function shutHeld(c: Chrome, targetId: string, session: string) {
-  shutting.add(session);
-  void c.cdp.send("Fetch.enable", EVERY_REQUEST, session).catch(() => {})
-    .then(() => c.cdp.send("Runtime.runIfWaitingForDebugger", {}, session).catch(() => {}))
-    .then(() => c.cdp.send("Target.closeTarget", { targetId }).catch(() => {}));
+  let done = false;
+  const close = () => {
+    if (done) return;
+    done = true;
+    clearTimeout(late);
+    shutSeen?.("closed", targetId);
+    void c.cdp.send("Target.closeTarget", { targetId }).catch(() => {});
+  };
+  const late = setTimeout(close, SHUT_MS);
+  late.unref();
+  shutting.set(session, close);
+  void c.cdp.send("Fetch.enable", EVERY_REQUEST, session)
+    .then(() => { shutSeen?.("let go", targetId); return c.cdp.send("Runtime.runIfWaitingForDebugger", {}, session); })
+    .catch(() => close()); // (no gate, or it couldn't be let go: it isn't let go without one)
 }
 
 function letGo(id: string) {
@@ -1529,7 +1557,10 @@ let contextWait = 0;
 // (For tests: fewer tabs for the crew to be full at, a moment between starting to make their context and having it.
 // And a proxy that won't start.)
 let proxyStarts: typeof startCrewProxy = startCrewProxy;
-export const crewWithin = (o: { tabs?: number; contextAfter?: number; proxy?: typeof startCrewProxy } = {}) => { MAX_TABS = o.tabs ?? 30; contextWait = o.contextAfter ?? 0; proxyStarts = o.proxy ?? startCrewProxy; };
+// (And what's done with a tab that's closed as it opens, in the order it's done: "let go" with its
+// gate on, "refused" its page, "closed". The tab is named by its id, which is its page's frame's too.)
+let shutSeen: ((step: "let go" | "refused" | "closed", tab: string) => void) | undefined;
+export const crewWithin = (o: { tabs?: number; contextAfter?: number; proxy?: typeof startCrewProxy; shut?: typeof shutSeen } = {}) => { MAX_TABS = o.tabs ?? 30; contextWait = o.contextAfter ?? 0; proxyStarts = o.proxy ?? startCrewProxy; shutSeen = o.shut; };
 async function crewContextOf(c: Chrome): Promise<string> {
   if (crewContext && chrome === c) return crewContext;
   // (One being made is this Chrome's only: an earlier Chrome's went with it.)

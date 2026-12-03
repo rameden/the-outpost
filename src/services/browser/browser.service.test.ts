@@ -41,7 +41,8 @@ const site = http.createServer((req, res) => {
   if (req.url === "/opens?again") againAsked++;
   if (req.url!.startsWith("/opens")) { res.writeHead(200, { "content-type": "text/html" }); return res.end(`<!doctype html><title>Opens</title><body style="margin:0">
 <a href="/found?q=new" target="_blank" style="position:absolute;left:0;top:0;width:200px;height:100px">New</a>
-<button style="position:absolute;left:0;top:200px;width:200px;height:100px" onclick="window.open('/opens?again')">Again</button>`); }
+<button style="position:absolute;left:0;top:200px;width:200px;height:100px" onclick="window.open('/opens?again')">Again</button>
+<button style="position:absolute;left:200px;top:200px;width:150px;height:100px" onclick="window.open()">Blank</button>`); }
   res.writeHead(200, { "content-type": "text/html" });
   // A page /tall?h= that many CSS pixels long, red at the top.
   // A page /look whose title says its width and its colour scheme, as they change.
@@ -434,44 +435,62 @@ test("a real Chrome: what you're signed in to in your tab isn't signed in in a c
 
 test("a real Chrome: a tab a page opens is its opener's, a crew member's the one they're on from then, and a page can't open them without end", { skip: NO_CHROME, timeout: 90_000 }, async () => {
   const pilot = { id: "wizard", name: "Test Pilot" };
-  const first = (await b.crewOpen(pilot, `${at}/opens`)).tab;
-  const r = await b.crewClick(pilot, { x: 50, y: 50 });
-  assert.equal(r.opened, true);
-  assert.equal(r.moved, true);
-  assert.notEqual(r.tab.id, first.id);
-  assert.deepEqual(r.tab.crew, pilot, "the new tab is theirs");
-  assert.match(r.tab.url, /\/found\?q=new$/);
-  assert.equal(b.crewPage("wizard")?.id, r.tab.id, "and the one they're on now");
-  assert.equal(b.browserState().front, r.tab.id, "the panel follows them to it");
-  assert.equal((await b.crewText(pilot)).tab.title, "Found new", "they can read it");
-  assert.equal(b.browserState().driver.kind === "crew" && (b.browserState().driver as { tab: string }).tab, r.tab.id);
+  // (Whatever happens here, its Chrome is stopped: the next test starts with no tabs of the crew's.)
+  try {
+    const first = (await b.crewOpen(pilot, `${at}/opens`)).tab;
+    const r = await b.crewClick(pilot, { x: 50, y: 50 });
+    assert.equal(r.opened, true);
+    assert.equal(r.moved, true);
+    assert.notEqual(r.tab.id, first.id);
+    assert.deepEqual(r.tab.crew, pilot, "the new tab is theirs");
+    assert.match(r.tab.url, /\/found\?q=new$/);
+    assert.equal(b.crewPage("wizard")?.id, r.tab.id, "and the one they're on now");
+    assert.equal(b.browserState().front, r.tab.id, "the panel follows them to it");
+    assert.equal((await b.crewText(pilot)).tab.title, "Found new", "they can read it");
+    assert.equal(b.browserState().driver.kind === "crew" && (b.browserState().driver as { tab: string }).tab, r.tab.id);
 
-  // Closing it puts them back on the one before.
-  await b.closeTab(r.tab.id);
-  assert.equal(b.crewPage("wizard")?.id, first.id);
+    // Closing it puts them back on the one before.
+    await b.closeTab(r.tab.id);
+    assert.equal(b.crewPage("wizard")?.id, first.id);
 
-  // A page that opens a tab at every click: they keep a few, and one more is closed as it opens.
-  againAsked = 0;
-  for (let i = 0; i < 6; i++) await b.crewClick(pilot, { x: 50, y: 250 });
-  await new Promise((ok) => setTimeout(ok, 500));
-  const theirs = b.browserState().tabs.filter((t) => t.crew?.id === "wizard");
-  assert.equal(theirs.length, 4, "the one they opened and three more");
-  assert.equal(b.crewPage("wizard")?.id, theirs[3].id);
-  assert.equal(againAsked, 3, "and one that's closed as it opens asks for nothing");
+    // A page that opens a tab at every click: they keep a few, and one more is closed as it opens.
+    // Fifteen clicks: three tabs are kept, and twelve are closed without asking the site for anything.
+    const steps = new Map<string, string[]>();
+    b.crewWithin({ shut: (step, id) => { steps.set(id, [...(steps.get(id) ?? []), step]); } });
+    againAsked = 0;
+    for (let i = 0; i < 15; i++) await b.crewClick(pilot, { x: 50, y: 250 });
+    await until("the last of them to be closed", () => [...steps.values()].filter((did) => did.includes("closed")).length === 12);
+    await new Promise((ok) => setTimeout(ok, 500));
+    const theirs = b.browserState().tabs.filter((t) => t.crew?.id === "wizard");
+    assert.equal(theirs.length, 4, "the one they opened and three more");
+    assert.equal(b.crewPage("wizard")?.id, theirs[3].id);
+    assert.equal(againAsked, 3, "and one that's closed as it opens asks for nothing");
+    // How each was closed: let go with its gate on, its page asked for and told no, and closed only
+    // then. (Closed while its request still waits on Chrome, Chrome sends the request as the tab
+    // goes; whether it gets out before the tab is gone is a race, lost on some machines and not others.)
+    assert.deepEqual([...steps.values()], Array.from({ length: 12 }, () => ["let go", "refused", "closed"]));
+    // One opened with no address asks for nothing, so there's nothing to tell it no about: it's
+    // closed all the same, after a while, and the page that opened it isn't left waiting on it.
+    steps.clear();
+    await b.crewClick(pilot, { x: 275, y: 250 }); // (beside the other, so it's in view at whatever size an earlier test left the tabs)
+    await until("the blank one to be closed", () => [...steps.values()].some((did) => did.includes("closed")), 8000);
+    assert.deepEqual([...steps.values()], [["let go", "closed"]]);
+    assert.equal(b.browserState().tabs.filter((t) => t.crew?.id === "wizard").length, 4);
+    assert.equal((await b.crewText(pilot)).tab.title, "Opens", "and their own page still answers");
 
-  // A tab of yours opening one: it's yours, as before.
-  for (const t of theirs) await b.closeTab(t.id);
-  // (However many tabs you have: the limits are on what a crew member's pages open, and Chrome
-  // itself lets a page of yours open one for a click of yours and no more.)
-  await Promise.all(Array.from({ length: 30 }, () => b.openTab(`${at}/`)));
-  assert.ok(b.browserState().tabs.length >= 30);
-  const mine = await b.openTab(`${at}/opens`);
-  await until("your page", () => b.browserState().tabs.find((t) => t.id === mine.id)?.title === "Opens");
-  await b.inputTab(mine.id, { kind: "mouse", type: "down", x: 50, y: 50, button: "left", modifiers: 0 });
-  await b.inputTab(mine.id, { kind: "mouse", type: "up", x: 50, y: 50, button: "left", modifiers: 0 });
-  const opened = await until("the tab your click opened", () => b.browserState().tabs.find((t) => t.id !== mine.id && /q=new$/.test(t.url)));
-  assert.equal(opened.crew, undefined);
-  b.stopBrowser();
+    // A tab of yours opening one: it's yours, as before.
+    for (const t of theirs) await b.closeTab(t.id);
+    // (However many tabs you have: the limits are on what a crew member's pages open, and Chrome
+    // itself lets a page of yours open one for a click of yours and no more.)
+    await Promise.all(Array.from({ length: 30 }, () => b.openTab(`${at}/`)));
+    assert.ok(b.browserState().tabs.length >= 30);
+    const mine = await b.openTab(`${at}/opens`);
+    await until("your page", () => b.browserState().tabs.find((t) => t.id === mine.id)?.title === "Opens");
+    await b.inputTab(mine.id, { kind: "mouse", type: "down", x: 50, y: 50, button: "left", modifiers: 0 });
+    await b.inputTab(mine.id, { kind: "mouse", type: "up", x: 50, y: 50, button: "left", modifiers: 0 });
+    const opened = await until("the tab your click opened", () => b.browserState().tabs.find((t) => t.id !== mine.id && /q=new$/.test(t.url)));
+    assert.equal(opened.crew, undefined);
+  } finally { b.crewWithin(); b.stopBrowser(); }
 });
 
 test("a real Chrome: the crew's tabs together have a limit of their own, which your tabs don't count towards", { skip: NO_CHROME, timeout: 90_000 }, async () => {
