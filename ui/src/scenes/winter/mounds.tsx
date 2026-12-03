@@ -1,4 +1,4 @@
-// What sledding, snow angels and the sculpture (sledding.tsx, angels.tsx, sculpture.tsx) share: a
+// What sledding, skiing and the sculpture (sledding.tsx, skiing.tsx, sculpture.tsx) share: a
 // clock to run a scene by, things to do at set times, finding clear snow, the paint snow is drawn
 // in, a clip that buries what's in it, and a puff of snow. Page px as in scene.ts.
 

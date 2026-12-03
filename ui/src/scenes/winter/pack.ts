@@ -7,13 +7,13 @@ import { snowDepth } from "../../utils/snowdrift.ts";
 import { FORT_COLUMNS, fortSpots, forts } from "../../utils/snowpack.ts";
 import { ELF, ELVES } from "../../visitors/elves.ts";
 import type { Pack } from "../scene.ts";
-import { ANGELS } from "./angels.tsx";
 import { CastleCrew } from "./Castle.tsx";
 import { COCOA } from "./cocoa.tsx";
 import { FIGHT } from "./fight.tsx";
 import { SCULPTURE } from "./sculpture.tsx";
 import { SIEGE } from "./siege.tsx";
 import { SKATING } from "./skating.tsx";
+import { SKIING } from "./skiing.tsx";
 import { SLEDDING } from "./sledding.tsx";
 import { SNOWMEN } from "./snowmen.tsx";
 
@@ -58,5 +58,5 @@ export const WINTER: Pack = {
     standing: forts,
   },
   // The castle's building isn't one of these: it comes first, whenever there's none; the siege is how it comes down again.
-  activities: [FIGHT, SLEDDING, ANGELS, SNOWMEN, SKATING, COCOA, SCULPTURE, SIEGE],
+  activities: [FIGHT, SLEDDING, SKIING, SNOWMEN, SKATING, COCOA, SCULPTURE, SIEGE],
 };

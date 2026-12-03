@@ -19,6 +19,7 @@ export type { TerminalInfo } from "../../../src/services/outposts/term.service.t
 export type { TermAction } from "../../../src/services/outposts/settings.service.ts";
 export type { MemoryPlace, MemoryLine, Proposal } from "../../../src/services/memory/keeping.service.ts";
 export type { MemoryGraph, GraphNode, GraphEdge, GraphRun, Why } from "../../../src/services/memory/memgraph.service.ts";
+export type { KeptSource } from "../../../src/stores/memlog.store.ts";
 export type { ProviderState } from "../../../src/providers/providers.provider.ts";
 export type { JiraCard, JiraDetail, JiraPull, JiraRef, JiraStatus } from "../../../src/services/integrations/jira.service.ts";
 export type { LinearStatus, LinearPull } from "../../../src/services/integrations/linear.service.ts";

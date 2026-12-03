@@ -20,7 +20,8 @@ import { recordSignal } from "../stores/signals.store.js";
 import { pickFolder } from "../services/projects/picker.service.js";
 import { forgetRuns } from "../services/run/livefeed.service.js";
 import { busyToMove, enqueue, queuedWork, runningWork } from "../services/run/queue.service.js";
-import { refuse, send } from "../utils/http.js";
+import { fixableOr, refuse, send } from "../utils/http.js";
+import { studyPullRequests, weeklyStudy } from "../services/projects/prstudy.service.js";
 import { flag, optionalText, sent, text, whole } from "../utils/body.js";
 import { fromHere, onlyHere } from "../services/outposts/here.service.js";
 import { get, post, type Route } from "./router.js";
@@ -147,6 +148,14 @@ export const projectsRoutes: Route[] = [
     renameConversation(w.id, `Survey of ${p.name}`);
     return send(res, 200, { ok: true, id: w.id, thread: w.id, position: queuedWork().indexOf(w) + 1 });
   }),
+
+  // PR study (prstudy.service.ts): read the review comments on the project's merged pull requests and
+  // propose what keeps coming back as notes ({ id }), or study them every Monday ({ id, weekly: "on" | "off" }).
+  post("/api/project/pr-study", { id: text, weekly: optionalText }, async ({ res, body }) => {
+    if (body.weekly === "on" || body.weekly === "off") return send(res, 200, { ok: true, says: await weeklyStudy(body.id, body.weekly === "on") });
+    const r = await studyPullRequests(body.id);
+    return send(res, 200, { ok: true, says: r.says, read: r.read, proposed: r.proposed.length });
+  }, { fails: fixableOr(500) }),
 
   // Write a week's chronicle for a project ({ id, week? }): the camp gathers the week's record,
   // the Scribe writes it up from that alone, and the result is kept with the project.
