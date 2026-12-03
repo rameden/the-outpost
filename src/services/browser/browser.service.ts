@@ -329,9 +329,14 @@ async function sessionOf(id: unknown): Promise<{ t: Tab; send: (method: string, 
 // Chrome changes a tab's metrics while it takes a picture of it and puts them back after, and input
 // sent meanwhile lands at the wrong scale: a click goes somewhere else on the page, or nowhere. A
 // recording takes a picture after every step, so input waits while a picture is being taken.
+// Pictures are taken one at a time: two at once each put back what they found, the second finds the
+// first's changed metrics, and the tab is left with them, every click after landing at the wrong
+// scale until its size is set again. (A recording's first two pictures, of the page it starts on
+// and of the first thing done, are that close together.)
 async function tabSend(c: Chrome, t: Tab, method: string, params: Record<string, unknown>): Promise<any> {
   if (method === "Page.captureScreenshot") {
-    const shot = c.cdp.send(method, params, t.session);
+    const before = t.shooting;
+    const shot = (async () => { await before; return c.cdp.send(method, params, t.session); })();
     const all: Promise<unknown> = Promise.allSettled([t.shooting, shot]).then(() => { if (t.shooting === all) delete t.shooting; });
     t.shooting = all;
     return shot;
