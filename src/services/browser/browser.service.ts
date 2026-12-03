@@ -51,6 +51,8 @@ type Tab = BrowserTab & {
   spare?: boolean; // the blank tab Chrome starts with, used for the first tab you open
   refs: Map<string, number>; // the crew's element refs from its last read of the page, to backend node ids
   net: Requests; // its last requests, oldest first
+  historyAsks?: number; // how many times its history has been asked for (historyChanged)
+  shooting?: Promise<unknown>; // pictures of it being taken now (tabSend)
 };
 // A stream from a page. tab: the tab it asked for; none means it follows the front tab.
 type Watcher = { res: ServerResponse; tab?: string; follows: boolean };
@@ -319,7 +321,21 @@ async function sessionOf(id: unknown): Promise<{ t: Tab; send: (method: string, 
   await t.ready;
   const c = chrome;
   if (!c || !t.session) throw refuse(404, "That tab has closed.");
-  return { t, send: (method, params = {}) => c.cdp.send(method, params, t.session) };
+  return { t, send: (method, params = {}) => tabSend(c, t, method, params) };
+}
+
+// Chrome changes a tab's metrics while it takes a picture of it and puts them back after, and input
+// sent meanwhile lands at the wrong scale: a click goes somewhere else on the page, or nowhere. A
+// recording takes a picture after every step, so input waits while a picture is being taken.
+async function tabSend(c: Chrome, t: Tab, method: string, params: Record<string, unknown>): Promise<any> {
+  if (method === "Page.captureScreenshot") {
+    const shot = c.cdp.send(method, params, t.session);
+    const all: Promise<unknown> = Promise.allSettled([t.shooting, shot]).then(() => { if (t.shooting === all) delete t.shooting; });
+    t.shooting = all;
+    return shot;
+  }
+  if (method.startsWith("Input.")) while (t.shooting) await t.shooting;
+  return c.cdp.send(method, params, t.session);
 }
 
 export async function openTab(url?: unknown): Promise<BrowserTab> {
@@ -391,10 +407,15 @@ export async function historyTab(id: unknown, go: unknown): Promise<BrowserTab> 
 // Every tab starts blank and is then sent where it's going: that blank page isn't somewhere to go back to.
 const firstEntry = (entries: { url: string }[]) => (entries.length > 1 && entries[0].url === "about:blank" ? 1 : 0);
 
+// Asked when the page changes, and again when it has finished loading: when a page is new, Chrome
+// can say so before its history has the entry for it (more so on a busy machine), and nothing else
+// would ask again. An answer that comes back after a newer one is dropped.
 async function historyChanged(t: Tab) {
   if (!t.session || !chrome) return;
+  const ask = (t.historyAsks = (t.historyAsks ?? 0) + 1);
   try {
     const { currentIndex, entries } = await chrome.cdp.send("Page.getNavigationHistory", {}, t.session);
+    if (ask !== t.historyAsks) return;
     const back = currentIndex > firstEntry(entries), forward = currentIndex < entries.length - 1;
     const url = entries[currentIndex]?.url ?? t.url;
     if (back !== t.canGoBack || forward !== t.canGoForward || url !== t.url) {
@@ -407,7 +428,7 @@ async function historyChanged(t: Tab) {
 
 function setLoading(t: Tab, on: boolean) {
   if (t.loading !== on) { t.loading = on; stateChanged(); }
-  if (!on) void refreshInfo();
+  if (!on) { void refreshInfo(); void historyChanged(t); }
 }
 
 function infoChanged(info: { targetId: string; url: string; title: string }) {
