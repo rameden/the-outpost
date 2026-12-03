@@ -22,6 +22,7 @@
   {"method":"POST","path":"/api/browser/bookmarks/rename","match":"exact","public":false,"keyInAddress":false,"thisMachineOnly":true},
   {"method":"POST","path":"/api/browser/clear","match":"exact","public":false,"keyInAddress":false,"thisMachineOnly":true},
   {"method":"POST","path":"/api/browser/close","match":"exact","public":false,"keyInAddress":false,"thisMachineOnly":true},
+  {"method":"POST","path":"/api/browser/dialog","match":"exact","public":false,"keyInAddress":false,"thisMachineOnly":true},
   {"method":"POST","path":"/api/browser/driver","match":"exact","public":false,"keyInAddress":false,"thisMachineOnly":true},
   {"method":"POST","path":"/api/browser/emulate","match":"exact","public":false,"keyInAddress":false,"thisMachineOnly":true},
   {"method":"POST","path":"/api/browser/evaluate","match":"exact","public":false,"keyInAddress":false,"thisMachineOnly":true},

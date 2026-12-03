@@ -21,6 +21,8 @@ export const resizeTab = (tab: string, width: number, height: number, scale: num
 // A picture of the tab (the visible area, or with full the whole page), saved with the uploads.
 export const screenshot = (tab: string, full = false) => api<BrowserScreenshot>("/api/browser/screenshot", { tab, full });
 // Take the page from the crew member using it (or from the one whose tab `tab` is), or give it back.
+// Answer the dialog a tab's page is showing: OK (with what was typed, for a prompt) or Cancel.
+export const answerDialog = (tab: string, accept: boolean, text?: string) => api<{ tab: BrowserTab }>("/api/browser/dialog", { tab, accept, ...(text !== undefined ? { text } : {}) });
 export const takeOver = (tab?: string) => api<BrowserState>("/api/browser/driver", tab ? { take: true, tab } : { take: true });
 export const giveBack = () => api<BrowserState>("/api/browser/driver", { take: false });
 // Draw a tab at a fixed size or fitted to the panel, and light or dark (either or both).

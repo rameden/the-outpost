@@ -14,10 +14,11 @@ export type BrowserTab = {
   crew?: BrowserCrew; // the crew member whose tab this is: each one that browses gets one of its own
   emulation?: BrowserEmulation; // the size it's drawn at and its colour scheme (absent: fit to the panel, as the system)
   // The page has put up a dialog (alert, confirm, prompt) and waits for its answer: nothing else
-  // on the page moves until it has one. Only ever on a tab of yours: a crew member's are answered
-  // as they open.
+  // on the page moves until it has one. Only ever on a tab of yours, or a crew member's while you
+  // have taken the page from them: a crew member's own are answered as they open.
   dialog?: BrowserDialog;
   crashed?: boolean; // its page crashed: there until the tab is sent somewhere, or reloaded
+  status?: number; // its page's own request was answered with an error (401, 404, 500…), whatever the page then shows
 };
 
 // A dialog a page put up. value: what a prompt's box starts with.

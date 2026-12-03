@@ -87,6 +87,8 @@ type Tab = BrowserTab & {
   historyAsks?: number; // how many times its history has been asked for (historyChanged)
   line?: Promise<unknown>; // its pictures and input, waiting their turn (sendInTurn)
   said?: BrowserDialogSaid[]; // a crew tab: the dialogs its page put up since its crew member was last told
+  saidMore?: number; // and how many before those weren't kept
+  answered?: number; // the status its page's own request was answered with (requestsChanged)
   asked?: Set<() => void>; // input of yours waiting for Chrome's answer, to be told if a dialog opens instead (inputTab)
   context?: string; // Chrome's browser context it's in: the crew's (crewContext), or the default one, yours
   refused?: string; // it was turned back from an address the crew is kept out of (why), and its crew member hasn't been told yet
@@ -98,7 +100,8 @@ type Tab = BrowserTab & {
 // What Chrome says of a tab (Target.TargetInfo), as far as it's used here.
 type TargetInfo = { targetId: string; url: string; title: string; browserContextId?: string; openerId?: string };
 // A dialog a crew member's page put up, and how it was answered for them.
-export type BrowserDialogSaid = BrowserDialog & { answered: "ok" | "cancel" };
+// A dialog a crew member's page put up and how it was answered for them; url, title: the tab that asked, as it was then.
+export type BrowserDialogSaid = BrowserDialog & { answered: "ok" | "cancel"; url: string; title: string };
 // A stream from a page. tab: the tab it asked for; none means it follows the front tab. full: it
 // isn't taking what it's sent fast enough, so the console lines and requests it would get aren't
 // written until it has drained. sent: how far it has been sent of each (a line's or a request's
@@ -140,7 +143,7 @@ const chromeFound = () => (found ??= findChrome());
 // ---- state ----
 
 const publicTab = (t: Tab): BrowserTab => ({ id: t.id, url: t.url, title: t.title, loading: t.loading, canGoBack: t.canGoBack, canGoForward: t.canGoForward, ...(t.crew ? { crew: { ...t.crew } } : {}), emulation: { ...t.emulation },
-  ...(t.dialog ? { dialog: { ...t.dialog } } : {}), ...(t.crashed ? { crashed: true } : {}) });
+  ...(t.dialog ? { dialog: { ...t.dialog } } : {}), ...(t.crashed ? { crashed: true } : {}), ...(t.answered && t.answered >= 400 ? { status: t.answered } : {}) });
 
 export function browserState(): BrowserState {
   const f = chromeFound();
@@ -636,25 +639,42 @@ const stillGoing = (e: unknown) => { if (!(e instanceof CdpError && e.late)) thr
 // on it: an alert is acknowledged, a confirm or a prompt is answered Cancel (the answer that
 // changes least), and leaving a page that asks "are you sure?" is allowed. What it said is kept for
 // their tool's answer (crewDialogs). On a tab of yours it's left open and put in the state, except
-// the one asking whether to leave: you're the one who sent the tab on.
+// the one asking whether to leave: you're the one who sent the tab on. A tab of a crew member you
+// have taken the page from is yours while you have it: what you click there asks you.
 function dialogOpened(c: Chrome, t: Tab, p: { type?: string; message?: string; defaultPrompt?: string }) {
   const type = (["alert", "confirm", "prompt", "beforeunload"] as const).find((k) => k === p.type) ?? "alert";
   const d: BrowserDialog = { type, message: String(p.message ?? "").slice(0, DIALOG_MAX), ...(type === "prompt" && p.defaultPrompt ? { value: String(p.defaultPrompt).slice(0, DIALOG_MAX) } : {}) };
   const answer = (accept: boolean) => void c.cdp.send("Page.handleJavaScriptDialog", { accept }, t.session).catch(() => {});
-  if (t.crew || ofCrew(t)) {
-    const accept = type === "alert" || type === "beforeunload";
-    if (type !== "beforeunload") { (t.said ??= []).push({ ...d, answered: accept ? "ok" : "cancel" }); t.said.splice(0, t.said.length - DIALOGS_KEEP); }
-    return answer(accept);
-  }
+  if ((t.crew || ofCrew(t)) && !(held && t.crew?.id === held.id)) return answer(answeredFor(t, d));
   if (type === "beforeunload") return answer(true);
   t.dialog = d;
   for (const told of t.asked ?? []) told();
   delete t.asked;
   stateChanged();
 }
+// The answer a crew member's dialog gets, kept for them to be told of (the last few, and a count of the rest).
+function answeredFor(t: Tab, d: BrowserDialog): boolean {
+  const accept = d.type === "alert" || d.type === "beforeunload";
+  if (d.type === "beforeunload") return accept;
+  (t.said ??= []).push({ ...d, answered: accept ? "ok" : "cancel", url: t.url, title: t.title });
+  const over = t.said.length - DIALOGS_KEEP;
+  if (over > 0) { t.said.splice(0, over); t.saidMore = (t.saidMore ?? 0) + over; }
+  return accept;
+}
+// The page goes back to a crew member (giveBack, or their run ended): a dialog left open on a tab
+// of theirs while you had it is answered as theirs are, so nothing of theirs waits on it.
+function dialogsBack(id: string) {
+  for (const t of tabs.values()) {
+    if (t.crew?.id !== id || !t.dialog) continue;
+    const accept = answeredFor(t, t.dialog);
+    delete t.dialog;
+    if (chrome && t.session) void chrome.cdp.send("Page.handleJavaScriptDialog", { accept }, t.session).catch(() => {});
+  }
+}
 
 // Answer the dialog on a tab of yours: OK (accept; text: what to put in a prompt's box) or Cancel.
 export async function answerDialog(id: unknown, accept: unknown, text?: unknown): Promise<BrowserTab> {
+  if (typeof accept !== "boolean") throw refuse(400, "accept is true (OK) or false (Cancel).");
   const t = tabOf(id);
   if (!t.dialog || !chrome || !t.session) throw refuse(409, "That page isn't showing a dialog.");
   await chrome.cdp.send("Page.handleJavaScriptDialog", { accept: accept === true, ...(typeof text === "string" ? { promptText: text.slice(0, 100_000) } : {}) }, t.session);
@@ -675,11 +695,18 @@ function notWhileDialog(t: Tab) {
   if (t.dialog) throw refuse(409, "The page is showing a dialog and waits for its answer. Answer it, or send the tab somewhere else.");
 }
 
-// The dialogs a crew member's pages put up since they were last told, oldest first; asking takes them.
-export function crewDialogs(id: string): BrowserDialogSaid[] {
-  const out: BrowserDialogSaid[] = [];
-  for (const t of tabs.values()) if (t.crew?.id === id && t.said) { out.push(...t.said); delete t.said; }
-  return out;
+// The dialogs a crew member's pages put up since they were last told, oldest first, and how many
+// more there were before those (a page can put up any number: the last few of each tab are kept).
+// Asking takes them.
+export function crewDialogs(id: string): { said: BrowserDialogSaid[]; more: number } {
+  const said: BrowserDialogSaid[] = [];
+  let more = 0;
+  for (const t of tabs.values()) {
+    if (t.crew?.id !== id) continue;
+    if (t.said) { said.push(...t.said); delete t.said; }
+    if (t.saidMore) { more += t.saidMore; delete t.saidMore; }
+  }
+  return { said, more };
 }
 
 // A tab's page crashed: whatever was asked of it will never be answered, so it fails now, and the
@@ -1197,6 +1224,8 @@ function catchUp(w: Watcher) {
 function requestsChanged(t: Tab, rows: BrowserRequest[]) {
   if (!rows.length) return;
   for (const r of rows) {
+    // (The page's own request: what it was answered with is the tab's to say, a 401 or a 500 above all.)
+    if (r.nav && t.answered !== r.status) { t.answered = r.status; stateChanged(); }
     const at = ++stamps;
     t.netAt.set(r.id, at);
     for (const w of watchers) if (w.tab === t.id) feed(w, "network", r, at);
@@ -1409,7 +1438,7 @@ export function takeOver(tab?: unknown): BrowserState {
 
 // And give it back: their browser tools work again.
 export function giveBack(): BrowserState {
-  if (held) { held = undefined; stateChanged(); }
+  if (held) { const { id } = held; held = undefined; dialogsBack(id); stateChanged(); }
   return browserState();
 }
 
@@ -1418,7 +1447,7 @@ export function crewDone(id: string): void {
   if (working.delete(id)) idleCheck(); // (the wait before an idle stop starts now)
   let changed = false;
   if (driver.kind === "crew" && driver.id === id) { const was = driver.tab; driver = { kind: "you" }; released(was); changed = true; }
-  if (held?.id === id) { held = undefined; changed = true; }
+  if (held?.id === id) { held = undefined; dialogsBack(id); changed = true; }
   if (changed) stateChanged();
 }
 
@@ -1464,7 +1493,7 @@ async function crewContextOf(c: Chrome): Promise<string> {
 
 // Open a page in a crew member's tab (made the first time, and brought to the front then), and
 // wait for it to load, up to `wait` ms. An address it can't go to is refused as the panel's is.
-export async function crewOpen(who: BrowserCrew, typed: unknown, wait = 10_000): Promise<{ tab: BrowserTab; loaded: boolean }> {
+export async function crewOpen(who: BrowserCrew, typed: unknown, wait = 10_000): Promise<{ tab: BrowserTab; loaded: boolean; failed?: string }> {
   if (held?.id === who.id) throw new BrowserHeld(who.name);
   const address = toAddress(String(typed ?? ""));
   if (!address) throw refuse(400, "Not an address: give a web address such as http://localhost:5173 or https://example.com.");
@@ -1502,7 +1531,8 @@ export async function crewOpen(who: BrowserCrew, typed: unknown, wait = 10_000):
   stateChanged();
   // (The address was let through, but it sent the tab on, by a redirect or by its own script, to one that isn't.)
   if (t.refused) throw refuse(403, `${address} sent the tab on to an address your browser is kept out of. ${turnedBack(t)}`);
-  if (nav?.errorText) return { tab: publicTab(t), loaded: false };
+  // (It didn't load: Chrome puts its own page there, and says why. A moment for that page, so the tab's title is its own.)
+  if (nav?.errorText) { await settled(send, 2000); return { tab: publicTab(t), loaded: false, failed: String(nav.errorText) }; }
   const loaded = await settled(send, wait);
   if (t.refused) throw refuse(403, `${address} sent the tab on to an address your browser is kept out of. ${turnedBack(t)}`);
   return { tab: publicTab(t), loaded };

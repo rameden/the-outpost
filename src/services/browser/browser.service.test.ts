@@ -661,9 +661,38 @@ test("a real Chrome: a tab a page opens that puts up a dialog as it opens is hea
     await b.crewClick(pilot, { x: 50, y: 50 });
     await until("the tab it opens to go on", () => b.crewPage("wizard")?.title === "Read");
     assert.ok(Date.now() - began < 15_000, `the click and the dialog took ${Date.now() - began} ms`);
-    assert.deepEqual(b.crewDialogs("wizard").map((d) => [d.type, d.message, d.answered]), [["alert", "Read me first", "ok"]]);
+    assert.deepEqual(b.crewDialogs("wizard").said.map((d) => [d.type, d.message, d.answered]), [["alert", "Read me first", "ok"]]);
     assert.equal((await b.crewText(pilot)).tab.title, "Read", "and the tab answers");
   } finally { b.attachAfter(0); }
+  b.stopBrowser();
+});
+
+test("a real Chrome: a dialog on a crew member's tab you have taken over is yours to answer, and theirs again when you give it back", { skip: NO_CHROME, timeout: 90_000 }, async () => {
+  const pilot = { id: "wizard", name: "Test Pilot" };
+  const tab = (await b.crewOpen(pilot, `${at}/asks`)).tab;
+  const now = () => b.browserState().tabs.find((t) => t.id === tab.id)!;
+  const click = async () => {
+    await b.inputTab(tab.id, { kind: "mouse", type: "down", x: 50, y: 50, button: "left", modifiers: 0 });
+    await b.inputTab(tab.id, { kind: "mouse", type: "up", x: 50, y: 50, button: "left", modifiers: 0 });
+  };
+  b.takeOver(tab.id);
+  await click();
+  await until("the dialog, left for you", () => now().dialog);
+  assert.deepEqual(now().dialog, { type: "confirm", message: "Delete everything?" });
+  await b.answerDialog(tab.id, true);
+  const { send } = await b.tabDriver(tab.id);
+  const title = async () => String((await send("Runtime.evaluate", { expression: "document.title", returnByValue: true })).result.value);
+  await until("your answer to reach the page", async () => (await title()) === "yes");
+  assert.deepEqual(b.crewDialogs("wizard"), { said: [], more: 0 }, "it wasn't answered for them");
+  // One you leave open when you give the page back is answered as theirs are, and they're told.
+  await click();
+  await until("the dialog again", () => now().dialog);
+  b.giveBack();
+  assert.equal(now().dialog, undefined);
+  await until("Cancel to reach the page", async () => (await title()) === "no");
+  assert.deepEqual(b.crewDialogs("wizard").said.map((d) => [d.type, d.message, d.answered, /\/asks$/.test(d.url)]), [["confirm", "Delete everything?", "cancel", true]]);
+  assert.match((await b.crewText(pilot)).text, /Ask/, "and their tools work");
+  b.crewDone("wizard");
   b.stopBrowser();
 });
 

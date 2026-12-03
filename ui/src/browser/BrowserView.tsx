@@ -40,10 +40,13 @@ const BIT: Record<Button, number> = { left: 1, right: 2, middle: 4, none: 0 }; /
 
 // tab: the tab shown. frames: where its pictures come. onError: an input or resize the server turned
 // down (the tab may have closed). locked: a crew member is using it, so your input isn't sent.
-// fixed: it's at a fixed size, drawn centred. onEscape: Escape, giving the keyboard back.
-export function BrowserView({ tab, frames, dropped = false, onError, onEscape, locked = false, fixed = false }: {
-  tab: string; frames: FrameStore; dropped?: boolean; onError?: (e: unknown) => void; onEscape?: () => void; locked?: boolean; fixed?: boolean;
+// stopped: the page takes nothing just now (it's showing a dialog, or it crashed), said in words:
+// your input isn't sent then either. fixed: it's at a fixed size, drawn centred. onEscape: Escape,
+// giving the keyboard back.
+export function BrowserView({ tab, frames, dropped = false, onError, onEscape, locked: driven = false, stopped, fixed = false }: {
+  tab: string; frames: FrameStore; dropped?: boolean; onError?: (e: unknown) => void; onEscape?: () => void; locked?: boolean; stopped?: string; fixed?: boolean;
 }) {
+  const locked = driven || !!stopped;
   // (Right after the front tab changes the store may still hold the last tab's picture, for a
   // moment: it isn't this tab's, so it isn't drawn or clicked on.)
   const stored = useFrame(frames);
@@ -204,8 +207,8 @@ export function BrowserView({ tab, frames, dropped = false, onError, onEscape, l
   };
 
   return (
-    <div className={cx("browser-view", locked && "locked", fixed && "fixed")} ref={area} role="application" aria-roledescription="browser page"
-      aria-label={locked ? "The page, in use by someone else. Take over to use it yourself." : "The page. Click to use it; Escape gives the keyboard back."}
+    <div className={cx("browser-view", locked && "locked", stopped && "stopped", fixed && "fixed")} ref={area} role="application" aria-roledescription="browser page"
+      aria-label={stopped ? `The page. ${stopped}` : locked ? "The page, in use by someone else. Take over to use it yourself." : "The page. Click to use it; Escape gives the keyboard back."}
       aria-disabled={locked || undefined}
       onPointerDown={down} onPointerUp={up} onPointerCancel={up} onLostPointerCapture={up} onPointerMove={moved}
       onMouseDown={(e) => e.preventDefault()} onContextMenu={(e) => e.preventDefault()}

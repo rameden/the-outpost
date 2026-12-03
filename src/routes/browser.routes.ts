@@ -4,7 +4,7 @@
 
 import { devServers } from "../services/browser/devservers.service.js";
 import { addBookmark, loadBookmarks, moveBookmark, removeBookmark, renameBookmark } from "../stores/bookmarks.store.js";
-import { bookmarksChanged, browserState, clearTab, closeTab, emulateTab, evaluateTab, frontTab, giveBack, historyTab, inputTab, navigateTab, openTab, requestDetails, resizeTab, responseBody, screenshotTab, streamBrowser, takeOver } from "../services/browser/browser.service.js";
+import { answerDialog, bookmarksChanged, browserState, clearTab, closeTab, emulateTab, evaluateTab, frontTab, giveBack, historyTab, inputTab, navigateTab, openTab, requestDetails, resizeTab, responseBody, screenshotTab, streamBrowser, takeOver } from "../services/browser/browser.service.js";
 import { noteRecording, startRecording, stopRecording } from "../services/browser/recorder.service.js";
 import { reportLookback, setLookbackMode } from "../services/browser/lookback.service.js";
 import { ticketDraftOf } from "../services/browser/bugreport.service.js";
@@ -44,6 +44,8 @@ export const browserRoutes: Route[] = [
   post("/api/browser/emulate", { tab: sent, size: sent, scheme: sent }, async ({ res, body }) => send(res, 200, { tab: await emulateTab(body.tab, { size: body.size, scheme: body.scheme }) }), { localOnly: true }),
   // The dev servers this outpost's terminals and the crew's commands have up (BrowserDevServer), for the address bar.
   get("/api/browser/servers", async ({ res }) => send(res, 200, { servers: await devServers() }), { localOnly: true }),
+  // { tab, accept, text? }: answer the dialog the tab's page is showing (BrowserDialog): OK, with what was typed if it's a prompt, or Cancel.
+  post("/api/browser/dialog", { tab: sent, accept: sent, text: sent }, async ({ res, body }) => send(res, 200, { tab: await answerDialog(body.tab, body.accept, body.text) }), { localOnly: true }),
   // { tab, full? }: a picture of the tab, saved with the uploads, for the message box (BrowserScreenshot).
   post("/api/browser/screenshot", { tab: sent, full: sent }, async ({ res, body }) => send(res, 200, await screenshotTab(body.tab, { full: body.full === true })), { localOnly: true }),
   // The devtools under the page: a request's details (BrowserRequestDetails) and its answer's body
