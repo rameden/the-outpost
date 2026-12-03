@@ -13,7 +13,8 @@
    two of them can be at work on one thing at once. */
 .visitors { position: fixed; inset: 0; overflow: hidden; pointer-events: none; z-index: 15; }
 .visitors svg { display: block; }
-.visitors { --floor: calc(var(--rise, 0) * max(0px, 100% - 270px)); }
+/* --snow-floor: the top of a rail along the bottom, where Winter's drift lies (components/Snowdrift.tsx). */
+.visitors { --floor: calc(var(--snow-floor, 0px) + var(--rise, 0) * max(0px, 100% - 270px - var(--snow-floor, 0px))); }
 .visitor { position: absolute; left: 0; bottom: var(--floor); width: 0; height: 0; transform: translateX(var(--to)); }
 .visitor.walking { animation: v-go var(--lasts) linear both; }
 .visitor-body { position: absolute; left: -14px; bottom: 0; width: 27px; height: 33px; }

@@ -97,3 +97,16 @@ export function columnsPath(heights: readonly number[], px: number, floor: numbe
   });
   return out;
 }
+
+// A little picture in the snow's pixels (a snow fort), as SVG path data: the cells of `rows` (the
+// top row first) that are `ch`, standing on a floor `bottom` px down with its left edge at `left`
+// px. flip: turned to face the other way.
+export function cellsPath(rows: readonly string[], ch: string, left: number, bottom: number, px: number, flip = false): string {
+  let out = "";
+  const wide = Math.max(0, ...rows.map((r) => r.length));
+  rows.forEach((row, r) => {
+    const y = bottom - (rows.length - r) * px;
+    for (let c = 0; c < row.length; c++) if (row[c] === ch) out += `M${left + (flip ? wide - 1 - c : c) * px} ${y}h${px}v${px}h-${px}z`;
+  });
+  return out;
+}

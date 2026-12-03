@@ -1,0 +1,82 @@
+/* A cocoa break on the castle, and the siege that brings it down (snow/cocoa.tsx, siege.tsx).
+   Pixel-feel motion: steps() timing. Nothing here takes a click (the layer they're in, .snow-play,
+   doesn't). */
+
+/* ---------- Both ---------- */
+/* An elf that moves from place to place does it in steps; one that's cross shakes. */
+.siege-guy { transition: left .5s steps(4), bottom .5s steps(4); }
+.siege-rant { animation: siege-shake .3s steps(1) infinite; }
+@keyframes siege-shake { 50% { transform: translateX(2px); } }
+.siege-in { animation: siege-in .4s steps(4) both; }
+@keyframes siege-in { from { opacity: 0; } to { opacity: 1; } }
+
+/* ---------- The siege ---------- */
+/* What an elf holds, from the feet's middle: a raised fist, or a white flag waving. */
+.siege-hold { position: absolute; }
+.siege-fist { left: 8px; bottom: 30px; animation: siege-pump .4s steps(1) infinite; }
+@keyframes siege-pump { 50% { transform: translateY(-4px); } }
+.siege-white { left: 7px; bottom: 14px; }
+.siege-white svg { position: absolute; left: 0; bottom: 0; }
+.siege-wave-b { opacity: 0; }
+.siege-white .siege-wave-a { animation: siege-wave-a .5s steps(1) infinite; }
+.siege-white .siege-wave-b { animation: siege-wave-b .5s steps(1) infinite; }
+@keyframes siege-wave-a { 50% { opacity: 0; } }
+@keyframes siege-wave-b { 0% { opacity: 0; } 50% { opacity: 1; } }
+
+/* Knocked off a ladder: head over heels, a quarter turn a step. */
+.siege-tumble .snow-elf-body { animation: siege-spin .5s steps(4) both; }
+@keyframes siege-spin { to { transform: rotate(-360deg); } }
+
+/* The ram: a point at its head's middle; mirrored when the castle's on its left. It pulls back and strikes. */
+.siege-ram { width: 0; height: 0; transition: left .5s steps(4), bottom .5s steps(2); }
+.siege-ram-in { position: absolute; left: -60px; bottom: 0; }
+.siege-ram-in svg, .siege-cata-in svg { display: block; }
+
+/* The catapult: its arm swings from its top; loaded it's back, fired it's up and the boulder's gone. */
+.siege-cata { width: 0; height: 0; }
+.siege-cata-in { position: absolute; left: -24px; bottom: 0; }
+.siege-arm { position: absolute; left: -2px; bottom: 27px; width: 0; height: 0; transform-origin: 0 0; transform: rotate(158deg); transition: transform .25s steps(3); }
+.siege-arm.fired { transform: rotate(-62deg); }
+.siege-arm svg { position: absolute; left: 0; top: -3px; }
+.siege-arm .siege-boulder { left: 36px; bottom: auto; top: -22px; }
+.siege-arm.fired .siege-boulder { opacity: 0; }
+
+/* A ladder leaning on the castle: two rails and rungs. */
+.siege-ladder { width: 15px; margin-left: -8px; transform-origin: 50% 100%; transform: rotate(var(--lean));
+  background: linear-gradient(90deg, #8a5a2b 3px, transparent 3px, transparent 12px, #8a5a2b 12px), repeating-linear-gradient(0deg, #8a5a2b 0 3px, transparent 3px 12px);
+  animation: siege-in .4s steps(4) both; }
+
+/* What's thrown: a huge snowball, a block of snow dropped from the battlements. */
+.siege-boulder { position: absolute; left: -9px; bottom: -9px; width: 18px; height: 18px; background: var(--snow-body); box-shadow: inset -4px -4px 0 var(--snow-rim), 0 0 0 2px var(--snow-rim); }
+.siege-chunk { position: absolute; left: -5px; bottom: -5px; width: 10px; height: 10px; background: var(--snow-body); box-shadow: inset -3px -3px 0 var(--snow-rim); }
+
+/* A hit: a burst of snow where it lands. */
+.siege-puff { position: absolute; width: 6px; height: 6px; margin: -3px 0 0 -3px; color: var(--snow-body); background: currentColor; box-shadow: 12px 0, -12px 0, 0 12px, 0 -12px, 9px -9px, -9px -9px, 9px 9px, -9px 9px; animation: siege-puff .6s steps(4) both; }
+@keyframes siege-puff { from { opacity: 1; transform: scale(.5); } to { opacity: 0; transform: scale(1.7); } }
+
+/* Their banner, planted where the castle's flag flew; a heap of snowballs where it stood. */
+.siege-pennant { width: 0; height: 0; transition: bottom .5s steps(4); animation: siege-in .4s steps(4) both; }
+.siege-pennant svg { position: absolute; left: -1px; bottom: 0; }
+.siege-pile { width: 0; height: 0; animation: siege-in .6s steps(4) both; }
+.siege-pile svg { position: absolute; left: -36px; bottom: -3px; }
+
+/* ---------- The cocoa break ---------- */
+/* A mug in an elf's hand (from its feet' middle); it comes up to clink, tips to sip. */
+.cocoa-mug { position: absolute; left: 8px; bottom: 9px; transform-origin: 50% 100%; transition: transform .25s steps(2); }
+.cocoa-mug svg { display: block; }
+.cocoa-mug.up { transform: translate(4px, -7px); }
+.cocoa-mug.sip { transform: translate(2px, -10px) rotate(-28deg); }
+.cocoa-mallow { position: absolute; left: 2px; top: -6px; width: 6px; height: 6px; background: #f3f5f8; box-shadow: inset -2px -2px 0 #b7d5ea; }
+/* Steam: three wisps curling up, a little after each other. */
+.cocoa-steam { position: absolute; left: 6px; bottom: 21px; width: 0; height: 0; }
+.cocoa-steam i { position: absolute; left: 0; bottom: 0; width: 3px; height: 3px; background: var(--snow-rim); opacity: 0; animation: cocoa-steam 1.2s steps(6) infinite; }
+.cocoa-steam i:nth-child(2) { left: 3px; animation-delay: .4s; }
+.cocoa-steam i:nth-child(3) { left: -3px; animation-delay: .8s; }
+@keyframes cocoa-steam { 0% { opacity: 1; transform: translate(0, 0); } 50% { transform: translate(3px, -9px); } 100% { opacity: 0; transform: translate(-3px, -18px); } }
+/* A burnt tongue: the whole elf jitters, a few times. */
+.cocoa-hot { animation: siege-shake .2s steps(1) 6; }
+/* Clinking mugs: a four-point spark. */
+.cocoa-clink { position: absolute; width: 3px; height: 3px; margin: -1px 0 0 -1px; background: #ffd84a; box-shadow: 6px 0 #ffd84a, -6px 0 #ffd84a, 0 6px #ffd84a, 0 -6px #ffd84a; animation: siege-puff .6s steps(3) both; }
+/* A drop of cocoa down the wall. */
+.cocoa-drop { position: absolute; left: -2px; bottom: -2px; width: 4px; height: 6px; background: #7a4a22; }
+.cocoa-mallow-flying { position: absolute; left: -3px; bottom: -3px; width: 6px; height: 6px; background: #f3f5f8; box-shadow: inset -2px -2px 0 #b7d5ea; }
