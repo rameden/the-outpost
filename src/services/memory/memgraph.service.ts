@@ -23,14 +23,14 @@ import { memoryOverview, nameOf } from "./keeping.service.js";
 import { alikeWords, wordsOf } from "./memfit.service.js";
 import { cosine } from "./embedder.service.js";
 import { AKIN_AT, vectorOf } from "./meaning.service.js";
-import { norm, type KeptHow, type Where } from "../../stores/memlog.store.js";
+import { norm, type KeptHow, type KeptSource, type Where } from "../../stores/memlog.store.js";
 import { readRecalls, type Recall, type RecallHow } from "../../stores/recalllog.store.js";
 import { allTurns } from "../../stores/threads.store.js";
 
 type Kind = "agent" | "project" | "about";
 // What the builder needs of a place (keeping.service.ts's MemoryPlace has all of it).
 export type GraphPlace = { where: Where; name: string; kind: Kind; emoji?: string;
-  lines: { text: string; date?: string; pinned?: boolean; origin?: { how: KeptHow; run?: string; thread?: string; title?: string } }[] };
+  lines: { text: string; date?: string; pinned?: boolean; origin?: { how: KeptHow; run?: string; thread?: string; title?: string; source?: KeptSource } }[] };
 
 export type GraphNode = {
   id: string; where: Where; place: string; kind: Kind; emoji?: string;

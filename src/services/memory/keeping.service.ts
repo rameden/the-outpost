@@ -25,7 +25,7 @@ import { CREW, CREW_IDS, type CrewId } from "../crew/crew.service.js";
 import { GENERAL, getProject, history } from "../projects/conversations.service.js";
 import { emit } from "../run/events.service.js";
 import { MEMORY_MAX_CHARS, appendMemory, fullMemory, sessionText, writeMemory } from "./memory.service.js";
-import { ABOUT_MAX, addAbout, logKept, norm, originsOf, readAbout, writeAbout, type KeptHow, type Where } from "../../stores/memlog.store.js";
+import { ABOUT_MAX, addAbout, logKept, norm, originsOf, readAbout, writeAbout, type KeptHow, type KeptSource, type Where } from "../../stores/memlog.store.js";
 import { questsOf } from "../../stores/questlog.store.js";
 import { NOTES_MAX, addProjectNote, projectNotes, setProjectNotes } from "../projects/projects.service.js";
 import { memoryCare } from "../outposts/settings.service.js";
@@ -78,7 +78,8 @@ export function nameOf(where: Where): string {
 // ---------- What's there ----------
 // loaded: a prompt always starts with it (it's pinned, or among the newest). A line that isn't is
 // loaded only when the request is about it, or there's room. pinned: you or the crew marked it to always load.
-export type MemoryLine = { text: string; date?: string; loaded: boolean; pinned?: boolean; origin?: { how: KeptHow; run?: string; thread?: string; title?: string } };
+// origin.source: what it was distilled from, when that wasn't a run (a PR study's reviewers and pull requests).
+export type MemoryLine = { text: string; date?: string; loaded: boolean; pinned?: boolean; origin?: { how: KeptHow; run?: string; thread?: string; title?: string; source?: KeptSource } };
 export type MemoryPlace = { where: Where; name: string; emoji?: string; kind: "agent" | "project" | "about"; size: number; limit: number; unloaded: number; lines: MemoryLine[]; other: number;
   raw?: string }; // the note about you, as written (you edit it whole)
 
@@ -105,7 +106,7 @@ export function describe(where: Where): MemoryPlace {
     const o = origins.get(norm(raw));
     const thread = o?.run ? threadOf.get(o.run) : undefined;
     lines.push({ text: m.text, ...(m.date ? { date: m.date } : {}), loaded: always ? always.has(n) : start >= cut, ...(m.pinned && always ? { pinned: true } : {}),
-      ...(o ? { origin: { how: o.how, ...(o.run ? { run: o.run } : {}), ...(thread ? { thread, title: titles.get(thread) } : {}) } } : {}) });
+      ...(o ? { origin: { how: o.how, ...(o.run ? { run: o.run } : {}), ...(thread ? { thread, title: titles.get(thread) } : {}), ...(o.source ? { source: o.source } : {}) } } : {}) });
   }
   return { where, name: nameOf(where), ...(p.kind === "agent" ? { emoji: CREW[p.id].emoji } : {}), kind: p.kind, size: text.length, limit, unloaded: lines.filter((l) => !l.loaded).length, lines, other, ...(p.kind === "about" ? { raw: text } : {}) };
 }
@@ -143,7 +144,8 @@ export function pinLine(where: Where, line: string, on: boolean): boolean {
 export type Proposal =
   // limit: what a prompt loads of that place. leftOut: notes the draft had to leave out whole to fit (see fitByLeavingOut).
   | { id: string; kind: "tidy"; where: Where; name: string; created: string; before: string; after: string; limit?: number; leftOut?: string[] }
-  | { id: string; kind: "keep"; where: Where; name: string; created: string; text: string; run?: string; thread?: string; title?: string }
+  // source: what it was distilled from when that wasn't a run (a PR study: the reviewers and pull requests). why: one line on why it's offered.
+  | { id: string; kind: "keep"; where: Where; name: string; created: string; text: string; run?: string; thread?: string; title?: string; source?: KeptSource; why?: string }
   // lines: the two lines (their words, no date or pin) that text would take the place of.
   | { id: string; kind: "merge"; where: Where; name: string; created: string; lines: [string, string]; text: string };
 
@@ -357,7 +359,8 @@ export async function suggestCrewKeeps(o: { run: string; project?: string }, ask
 
 // Put suggestions in front of you, leaving out any that's already kept or already waiting.
 // run: the run they came from, when there's one (the retro's come from a whole week).
-export function proposeKeeps(list: { where: Where; text: string }[], run?: string): Proposal[] {
+// A suggestion may carry its source and a why (a PR study's do), which are shown with it and kept with the line.
+export function proposeKeeps(list: { where: Where; text: string; source?: KeptSource; why?: string }[], run?: string): Proposal[] {
   const waiting = load();
   const thread = run ? allTurns().find((t) => t.expedition === run)?.thread : undefined;
   const title = thread ? history().conversations.find((c) => c.id === thread)?.title : undefined;
@@ -370,7 +373,8 @@ export function proposeKeeps(list: { where: Where; text: string }[], run?: strin
     // Near-duplicates (alike ≥ 0.5), not only exact substring — stops re-proposing the same lesson.
     if (existing.split("\n").some((row) => { const e = parseEntry(row); return e && alike(e.text, k.text) >= 0.5; })) continue;
     if ([...waiting, ...added].some((p) => p.kind === "keep" && p.where === k.where && (norm(p.text) === have || alike(p.text, k.text) >= 0.5))) continue;
-    added.push({ id: newId(), kind: "keep", where: k.where, name: nameOf(k.where), created: new Date().toISOString(), text: k.text, ...(run ? { run } : {}), ...(thread ? { thread } : {}), ...(title ? { title } : {}) });
+    added.push({ id: newId(), kind: "keep", where: k.where, name: nameOf(k.where), created: new Date().toISOString(), text: k.text, ...(run ? { run } : {}), ...(thread ? { thread } : {}), ...(title ? { title } : {}),
+      ...(k.source ? { source: k.source } : {}), ...(k.why ? { why: k.why } : {}) });
   }
   if (added.length) {
     const keeps = [...waiting.filter((p) => p.kind === "keep"), ...added].slice(-KEEPS_MAX);
@@ -390,6 +394,8 @@ export function settleProposal(id: string, action: "approve" | "dismiss", text?:
       const line = (text ?? p.text).replace(/\s+/g, " ").trim();
       if (!line) throw Object.assign(new Error("There's nothing to keep."), { fixable: true });
       addLine(p.where, line, "suggestion", p.run);
+      // Its origin gets where it was distilled from too (the newest record of a line is the one read).
+      if (p.source) logKept(p.where, line, "suggestion", p.run, p.source);
     } else if (p.kind === "merge") {
       // The one line goes where the later of the two was; it's dated as the newer, and pinned if either was.
       const rows = textOf(p.where).split("\n");

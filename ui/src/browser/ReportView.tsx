@@ -1,0 +1,147 @@
+// One bug report, in the Browser panel in place of the page: its steps as a timeline, each with
+// the picture taken after it, and the console and the requests the recording kept, with what
+// failed marked and placed after the step it followed.
+//
+// "Draft a ticket" asks the server for a ticket written from the report (its steps, what you said
+// happened and expected, the failing request or console error called out) and opens the ticket's
+// own form with it: nothing is filed until you save it there. A ticket filed from the report is
+// named here afterwards.
+
+import { useEffect, useState } from "react";
+import { isFailed, stepLine, type BugReport, type ReportStep } from "../../../src/shared/bugreport.ts";
+import { Icon } from "../components/bits.tsx";
+import { ask } from "../components/Confirm.tsx";
+import { reportShotUrl } from "../services/api.service.ts";
+import { draftReportTicket, loadReport, removeReport } from "../services/browser.service.ts";
+import { filedFrom, newTicket, showTicket, useTickets } from "../stores/tickets.store.ts";
+import { cx, when } from "../utils/format.ts";
+
+type Pane = "steps" | "console" | "network";
+const seconds = (ms: number) => `${(ms / 1000).toFixed(1)}s`;
+const pathOf = (url: string) => { try { const u = new URL(url); return u.pathname + u.search; } catch { return url; } };
+// The step that had just been done when something happened `at` ms in.
+const stepBefore = (steps: ReportStep[], at: number) => steps.filter((s) => s.at <= at && s.kind !== "note").at(-1)?.n ?? 0;
+
+export function ReportView({ id, onClose, onDeleted, onError }: { id: string; onClose: () => void; onDeleted: () => void; onError: (e: unknown) => void }) {
+  const [report, setReport] = useState<BugReport | null>(null);
+  const [gone, setGone] = useState("");
+  const [pane, setPane] = useState<Pane>("steps");
+  const [picked, setPicked] = useState<string>(""); // the picture showing: a step's, or the end's
+  const [busy, setBusy] = useState(false);
+  const { tickets } = useTickets();
+  useEffect(() => {
+    let alive = true;
+    setReport(null); setGone("");
+    loadReport(id).then((r) => {
+      if (!alive) return;
+      setReport(r.report);
+      // It opens on where it went wrong, if you marked that; else on how the page was left.
+      const wrong = r.report.steps.find((s) => s.kind === "note" && s.wrong);
+      setPicked(wrong?.shot ?? r.report.endShot ?? r.report.steps.findLast((s) => s.shot)?.shot ?? "");
+    }).catch((e) => { if (alive) setGone(e instanceof Error ? e.message : String(e)); });
+    return () => { alive = false; };
+  }, [id]);
+
+  const head = (
+    <div className="browser-report-head">
+      <button type="button" className="hist-icon" aria-label="Back to the page" title="Back to the page" onClick={onClose}><Icon name="chevronLeft" /></button>
+      <b>{report?.title ?? "Bug report"}</b>
+    </div>
+  );
+  if (gone) return <section className="browser-report" aria-label="Bug report">{head}<div className="form-error browser-error" role="alert">{gone}</div></section>;
+  if (!report) return <section className="browser-report" aria-label="Bug report">{head}<p className="browser-wait">Opening the report…</p></section>;
+
+  const filed = filedFrom(tickets, report.id);
+  const failed = report.network.filter(isFailed);
+  const errors = report.console.filter((l) => l.level === "error");
+  const draft = async () => {
+    if (busy) return;
+    setBusy(true);
+    try { newTicket((await draftReportTicket(report.id)).draft); } catch (e) { onError(e); }
+    finally { setBusy(false); }
+  };
+  const remove = async () => {
+    if (!(await ask({ title: "Delete this bug report?", body: "Its steps, pictures, console and requests are deleted. A ticket filed from it stays.", action: "Delete", danger: true }))) return;
+    try { await removeReport(report.id); onDeleted(); } catch (e) { onError(e); }
+  };
+
+  return (
+    <section className="browser-report" aria-label={`Bug report: ${report.title}`}>
+      {head}
+      <div className="browser-report-meta">
+        <span>{when(report.created)} · {report.steps.length} {report.steps.length === 1 ? "step" : "steps"} over {seconds(report.duration)} · {report.viewport.width}×{report.viewport.height} · <code>{report.id}</code></span>
+        <span className="browser-report-url" title={report.start.url}>{report.start.url}</span>
+      </div>
+      {(report.actual || report.expected) && (
+        <dl className="browser-report-said">
+          {report.actual && <><dt>What happened</dt><dd>{report.actual}</dd></>}
+          {report.expected && <><dt>Expected</dt><dd>{report.expected}</dd></>}
+        </dl>
+      )}
+      <div className="browser-report-actions">
+        {filed.map((t) => <button key={t.key} type="button" className="btn small quiet" title={t.title} onClick={() => showTicket(t.key)}>{t.key}</button>)}
+        <button type="button" className="btn small primary" disabled={busy} title="Write a ticket from this report. Nothing is filed until you save it." onClick={() => void draft()}>{filed.length ? "Draft another ticket" : "Draft a ticket"}</button>
+        <button type="button" className="btn small quiet danger" onClick={() => void remove()}>Delete</button>
+      </div>
+      {picked && <img className="browser-report-shot" src={reportShotUrl(report.id, picked)} alt={picked === "end.jpg" ? "The page as you left it" : `The page after step ${parseInt(picked, 10)}`} />}
+      <div role="tablist" aria-label="Bug report" className="browser-devtools-tabs browser-report-tabs">
+        {([["steps", "Steps", report.steps.length, false], ["console", "Console", errors.length, true], ["network", "Network", failed.length, true]] as const).map(([p, label, n, bad]) => (
+          <button key={p} type="button" role="tab" aria-selected={pane === p} className={cx("browser-devtools-tab", pane === p && "selected")} onClick={() => setPane(p)}>
+            {label}{n > 0 && <span className={cx("browser-devtools-count", bad && "bad")} aria-label={bad ? `${n} ${p === "console" ? (n === 1 ? "error" : "errors") : "failed"}` : undefined}>{n}</span>}
+          </button>
+        ))}
+      </div>
+      <div className="browser-report-body" role="tabpanel">
+        {pane === "steps" && (
+          <ol className="browser-report-steps">
+            {report.steps.map((s) => (
+              <li key={s.n} className={cx(s.kind === "note" && "note", s.kind === "note" && s.wrong && "wrong", s.shot && s.shot === picked && "picked")}>
+                <button type="button" disabled={!s.shot} aria-pressed={!!s.shot && s.shot === picked} title={s.shot ? "Show the page after this step" : undefined} onClick={() => s.shot && setPicked(s.shot)}>
+                  <span className="browser-report-n">{s.n}</span>
+                  <span className="browser-report-line">{stepLine(s)}</span>
+                  <small>{seconds(s.at)}</small>
+                </button>
+              </li>
+            ))}
+            {report.endShot && (
+              <li className={cx("end", picked === report.endShot && "picked")}>
+                <button type="button" aria-pressed={picked === report.endShot} onClick={() => setPicked(report.endShot!)}>
+                  <span className="browser-report-n">■</span><span className="browser-report-line">Stopped on {pathOf(report.end.url)}</span><small>{seconds(report.duration)}</small>
+                </button>
+              </li>
+            )}
+            {report.cut && <li className="note"><span className="browser-report-line">It ran past the most steps a report holds: what came after isn't here.</span></li>}
+          </ol>
+        )}
+        {pane === "console" && (report.console.length ? (
+          <ul className="browser-report-lines">
+            {report.console.map((l, i) => (
+              <li key={i} className={l.level}>
+                <small>{seconds(l.at)} · after step {stepBefore(report.steps, l.at)}</small>
+                <pre>{l.text}{l.stack ? `\n${l.stack}` : ""}</pre>
+                {l.source && <small>{l.source}</small>}
+              </li>
+            ))}
+          </ul>
+        ) : <p className="browser-wait">The page logged nothing while you recorded.</p>)}
+        {pane === "network" && (report.network.length ? (
+          <ul className="browser-report-lines">
+            {report.network.map((r, i) => (
+              <li key={i} className={isFailed(r) ? "error" : undefined}>
+                <small>{seconds(r.at)} · after step {stepBefore(report.steps, r.at)} · {r.type}{r.ms !== undefined ? ` · ${r.ms} ms` : ""}</small>
+                <pre>{r.method} {pathOf(r.url)} → {r.status ? `${r.status}${r.statusText ? ` ${r.statusText}` : ""}` : r.error ?? "no answer"}</pre>
+                {(r.requestBody || r.responseBody) && (
+                  <details>
+                    <summary>What was sent and answered</summary>
+                    {r.requestBody && <><small>Sent</small><pre>{r.requestBody}</pre></>}
+                    {r.responseBody && <><small>Answered</small><pre>{r.responseBody}</pre></>}
+                  </details>
+                )}
+              </li>
+            ))}
+          </ul>
+        ) : <p className="browser-wait">The page made no requests while you recorded.</p>)}
+      </div>
+    </section>
+  );
+}

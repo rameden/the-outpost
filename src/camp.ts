@@ -21,6 +21,7 @@ import { pendingSkills, reviewPending } from "./services/skills/forge.service.js
 import { formatQuests } from "./stores/questlog.store.js";
 import { describeJobs } from "./services/jobs/jobs.service.js";
 import { weekReport } from "./services/reports/weekly.service.js";
+import { studyPullRequests, weeklyStudy } from "./services/projects/prstudy.service.js";
 import { isPaused, pause, pausedNote, resume } from "./stores/pause.store.js";
 import { continuationPrompt, decide, judgeGoal, roundsFrom, runEndsGoal, type Goal } from "./services/run/goals.service.js";
 import { wikiIndex } from "./services/memory/wiki.service.js";
@@ -137,6 +138,17 @@ const CLI: Handlers<"cli"> = {
   jobs: () => console.log(`\n⏰ ${describeJobs()}`),
   // /week [last]: the weekly review, counted afresh from the camp's records (no model) and shown.
   week: (arg) => { const { path, text } = weekReport(arg); console.log(`\n${text}\nKept at ${path}`); },
+  // /prstudy [weekly | off]: study the project's merged pull requests' review comments now, or every week.
+  prstudy: async (arg) => {
+    if (!inProject) return console.log("PR study works on a project: /project <name> first.");
+    try {
+      const a = arg.trim().toLowerCase();
+      if (a === "weekly" || a === "off") return console.log(`🏹 ${await weeklyStudy(inProject, a === "weekly")}`);
+      if (a) return console.log("Usage: /prstudy [weekly | off]");
+      console.log("🏹 Reading the review comments on the merged pull requests…");
+      console.log(`🏹 ${(await studyPullRequests(inProject)).says}\nApprove or dismiss them under Memory on the page.`);
+    } catch (e: any) { console.log(`Couldn't study the pull requests: ${e.message}`); }
+  },
   // /pause [why]: nothing new starts anywhere in this outpost (here, the page, the watcher) until /resume.
   pause: (arg) => console.log(`⏸  ${pausedNote(pause(arg || undefined))} Type /resume to carry on.`),
   resume: () => console.log(resume() ? "▶️  Resumed: jobs, triggers and queued work start again." : "Outpost wasn't paused."),

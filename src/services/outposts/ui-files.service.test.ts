@@ -133,16 +133,16 @@ test("the tour is the repo's docs page, under a policy that reaches nothing of t
 
 test("the tour's films are drawn by the page itself, so its policy needs nothing new", () => {
   const page = splashPage()!;
-  // One films section, with a tab each for five films, and its own link in the top bar.
+  // One films section, with a tab each for six films, and its own link in the top bar.
   assert.match(page, /<section id="films">/);
   assert.match(page, /<a href="#films">/, "the top bar links to it");
   for (const key of ["sky", "ticket", "night"]) {
     assert.match(page, new RegExp(`<template id="film-${key}-stage">`), `the ${key} film's stage is in the page`);
     assert.match(page, new RegExp(`id="film-tab-${key}" aria-controls="film-${key}"`), `the ${key} film has its tab`);
   }
-  assert.match(page, /\{ id: 'films', keys: \['sky', 'whole', 'ticket', 'audit', 'night'\] \}/, "the Films section plays the five films it shows");
-  assert.equal(page.slice(page.indexOf("<!-- films:start -->"), page.indexOf("<!-- films:end -->")).match(/role="tab"/g)?.length, 5, "Films has five tabs");
-  assert.match(page, /<p class="lede">Five short films, drawn live in this page\./, "and its lede counts five");
+  assert.match(page, /\{ id: 'films', keys: \['sky', 'whole', 'ticket', 'audit', 'night', 'mark'\] \}/, "the Films section plays the six films it shows");
+  assert.equal(page.slice(page.indexOf("<!-- films:start -->"), page.indexOf("<!-- films:end -->")).match(/role="tab"/g)?.length, 6, "Films has six tabs");
+  assert.match(page, /<p class="lede">Six short films, drawn live in this page\./, "and its lede counts six");
   // The trail map and the constellation are shown on their own, beside what they show, with no tab.
   for (const [key, where] of [["trail", "orbit-trail"], ["stars", "kit-memory"]]) {
     assert.match(page, new RegExp(`<template id="film-${key}-stage">`));

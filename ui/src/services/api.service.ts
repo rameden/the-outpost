@@ -109,6 +109,8 @@ export async function api<T = unknown>(path: string, body?: unknown, opts: { tim
 // Links the browser fetches by itself (images, the event stream) carry the token in the address.
 const withToken = (url: string) => `${url}${url.includes("?") ? "&" : "?"}t=${encodeURIComponent(TOKEN)}`;
 export const eventsUrl = () => withToken("/events");
+// One of a bug report's pictures (bugreports.store.ts): a step's, or "end.jpg".
+export const reportShotUrl = (id: string, name: string) => withToken(`/api/browser/report/shot?id=${encodeURIComponent(id)}&name=${encodeURIComponent(name)}`);
 export const termStreamUrl = (id: string) => withToken(`/api/term/stream?id=${encodeURIComponent(id)}`);
 // The in-app browser's stream of one tab: its pictures, the tabs, and its console (browser.service.ts).
 // No tab: the stream follows whichever tab is in front, so a panel with none hears of the first.

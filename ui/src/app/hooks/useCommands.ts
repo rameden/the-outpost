@@ -61,6 +61,19 @@ export function useCommands({ store, composer, refresh, nav, panels, conversatio
       await openPath(path);
     } catch (e) { tell(store, `Couldn't write the weekly review: ${(e as Error).message}`, true); }
   };
+  // /prstudy [weekly | off]: the project's merged pull requests' review comments, read for rules (prstudy.service.ts).
+  // What it puts forward waits on the Memory page, which opens when there's something there.
+  const prStudy = async (arg: string) => {
+    if (!project || project.id === "general") return tell(store, "PR study works on a project: open one whose folder is a GitHub repository.");
+    const a = arg.trim().toLowerCase();
+    if (a && a !== "weekly" && a !== "off") return tell(store, "Usage: /prstudy [weekly | off]");
+    if (!a) tell(store, `Reading the review comments on ${project.name}'s merged pull requests…`);
+    try {
+      const r = await api<{ says: string; proposed?: number }>("/api/project/pr-study", { id: project.id, ...(a ? { weekly: a === "weekly" ? "on" : "off" } : {}) });
+      tell(store, r.says.split("\n")[0]);
+      if (r.proposed) { setSettings(null); setView({ kind: "memory" }); }
+    } catch (e) { tell(store, errorText(e), true); }
+  };
   const pauseAll = (on: boolean, reason?: string) => api("/api/pause", { on, ...(reason ? { reason } : {}) }).then(
     () => { tell(store, on ? "Paused: nothing new starts until you resume. What's running finishes." : "Resumed: jobs, triggers and queued work start again."); refresh(); },
     (e) => tell(store, errorText(e), true));
@@ -106,6 +119,7 @@ export function useCommands({ store, composer, refresh, nav, panels, conversatio
     pause: (arg) => void pauseAll(true, arg.trim()),
     resume: () => void pauseAll(false),
     week: (arg) => void weekReview(arg),
+    prstudy: (arg) => void prStudy(arg),
   };
   const command = (name: string, arg?: string) => {
     const c = pageCommand(name);

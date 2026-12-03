@@ -31,6 +31,7 @@
     "extension:build": "tsx scripts/extension-build.ts",
     "extension:pack": "tsx scripts/extension-build.ts --zip",
     "tour:films": "tsx scripts/tour-films.ts",
+    "film:gif": "electron scripts/film-gif.cjs",
     "site": "bash scripts/site.sh"
   },
   "keywords": [],

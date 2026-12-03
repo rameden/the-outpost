@@ -11,6 +11,13 @@ It runs on your Claude subscription (through Claude Code) or an Anthropic API ke
 
 *A demo outpost with made-up content: the plan waits for your OK before anything starts.*
 
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/films/stars-to-mark-dark.gif">
+    <img src="docs/films/stars-to-mark-light.gif" alt="A looping animation: a sky of stars winds in round a gold dot and gathers into the Outpost mark, then the mark bursts and the stars scatter back to where they began." width="560">
+  </picture>
+</p>
+
 **For the full tour**, see [outpostmae.app/about](https://outpostmae.app/about), or choose **About** from the ··· (More) menu in the page's header. It's [`docs/index.html`](docs/index.html). The landing page at [outpostmae.app](https://outpostmae.app) is [`docs/landing.html`](docs/landing.html), **Promo** in the same menu.
 
 ## Words you'll meet

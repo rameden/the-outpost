@@ -20,15 +20,18 @@ import { noteWritten } from "../services/memory/searchindex.service.js";
 // A place things are kept: "agent:<id>", "project:<id>", or "about".
 export type Where = string;
 export type KeptHow = "remember" | "feedback" | "suggestion" | "you" | "tidy";
-export type KeptLine = { time: string; where: Where; text: string; how: KeptHow; run?: string };
+// What a line was distilled from, when it wasn't a run: review comments on merged pull requests
+// (prstudy.service.ts), by these reviewers, on these pull requests of that repository.
+export type KeptSource = { kind: "pr-review"; repo: string; reviewers: string[]; prs: number[] };
+export type KeptLine = { time: string; where: Where; text: string; how: KeptHow; run?: string; source?: KeptSource };
 
 const LOG = join("camp", "memory-log.jsonl");
 // A line by its words alone: no dash, date or pin, so it's the same line whether or not it's pinned.
 export const norm = (text: string) => text.replace(/^-\s*(\d{4}-\d{2}-\d{2}\s+)?(📌\s*)?/u, "").replace(/\s+/g, " ").trim().toLowerCase();
 
-export function logKept(where: Where, text: string, how: KeptHow, run?: string) {
+export function logKept(where: Where, text: string, how: KeptHow, run?: string, source?: KeptSource) {
   try {
-    const line: KeptLine = { time: new Date().toISOString(), where, text: text.replace(/\s+/g, " ").trim().slice(0, 600), how, ...(run ? { run } : {}) };
+    const line: KeptLine = { time: new Date().toISOString(), where, text: text.replace(/\s+/g, " ").trim().slice(0, 600), how, ...(run ? { run } : {}), ...(source ? { source } : {}) };
     appendLine(LOG, JSON.stringify(line));
   } catch { /* a missing origin is no loss */ }
 }
