@@ -57,6 +57,7 @@ type Settings = {
   providersApproved?: string[];             // other providers you've said may be sent confidential projects' work (approved where you work, say)
   smallModel?: string;                      // what does the camp's own small jobs (titles, tidying a memory, suggestions): a Claude model, or "<provider>:<model>", or "auto"
   memoryCare?: { tidy?: boolean; suggest?: boolean }; // looking after what the crew remembers (see keeping.service.ts)
+  semanticRecall?: boolean;                 // false: memory is found by words alone (see meaning.service.ts). On unless turned off.
   // The learning loop: the review that proposes memory and skills while a run goes (review.ts), and the curator that shelves skills nobody uses (curator.service.ts).
   learning?: { review?: boolean; every?: number; curator?: boolean; staleDays?: number; archiveDays?: number; everyDays?: number };
   termActions?: TermAction[];               // the terminal's quick actions: your own commands, a click away (at most five)
@@ -343,6 +344,15 @@ export const smallModel = (): string | null => read().smallModel ?? null;
 export function setSmallModel(model: string | null) {
   const s = load();
   if (model) s.smallModel = model; else delete s.smallModel;
+  save(s);
+}
+
+// Finding memory by meaning as well as by words (meaning.service.ts): a small model on this
+// machine. On unless you turn it off.
+export const semanticRecall = (): boolean => read().semanticRecall !== false;
+export function setSemanticRecall(on: boolean) {
+  const s = load();
+  if (on) delete s.semanticRecall; else s.semanticRecall = false;
   save(s);
 }
 

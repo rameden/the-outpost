@@ -12,7 +12,7 @@
 import { existsSync, mkdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { appendLine, readJsonl, writeAtomic } from "../utils/atomic.js";
-import { clipEntry, fitMemory } from "../services/memory/memfit.service.js";
+import { clipEntry, fitMemory, type Meaning } from "../services/memory/memfit.service.js";
 import { today } from "../utils/helpers.js";
 import { w } from "../services/crew/words.service.js";
 import { noteWritten } from "../services/memory/searchindex.service.js";
@@ -72,9 +72,10 @@ export function addAbout(text: string, how: KeptHow = "remember", run?: string) 
 }
 // For every crew member's prompt. Empty until something's been noted.
 // task: the request this run is for, so older lines that bear on it are kept when the note is long.
-export function aboutBlock(task = ""): string {
+// meaning: how close a line is to the request by meaning, when that's known (meaning.service.ts).
+export function aboutBlock(task = "", meaning?: Meaning): string {
   const text = readAbout();
   if (!text) return "";
-  const body = fitMemory(text, ABOUT_MAX, task).text;
+  const body = fitMemory(text, ABOUT_MAX, task, meaning).text;
   return `## About the user (camp/about-you.md: shared by the whole ${w("crew")}; add to it with remember, about "user")\n` + body;
 }

@@ -70,6 +70,11 @@
   "allowScripts": {
     "esbuild": false,
     "fsevents": false,
-    "node-pty": false
+    "node-pty": false,
+    "onnxruntime-node": false
+  },
+  "optionalDependencies": {
+    "@huggingface/tokenizers": "^0.2.0",
+    "onnxruntime-node": "^1.30.0"
   }
 }

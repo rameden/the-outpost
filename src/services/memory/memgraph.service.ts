@@ -5,8 +5,10 @@
 // memlog.store.ts), its origin comes from memory-log.jsonl, how often it was used from recall-log.jsonl
 // (recalllog.store.ts), and the joins are worked out when asked:
 //
-//   alike      two lines share enough of their words (alike, in memfit.service.ts: no model is asked).
-//              Each line keeps its three strongest, so one common subject doesn't tie the map in a knot.
+//   alike      two lines share enough of their words (alike, in memfit.service.ts), or mean much
+//              the same in different words (meaning.service.ts: the small model on this machine,
+//              where it's on and the lines have been through it). Each line keeps its three
+//              strongest, so one common subject doesn't tie the map in a knot.
 //   together   two lines were used in the same run, at least twice.
 //
 // It also lists the runs that used a line that's still on the map, newest first, each with the
@@ -19,6 +21,8 @@ import { createHash } from "node:crypto";
 import { history } from "../projects/conversations.service.js";
 import { memoryOverview, nameOf } from "./keeping.service.js";
 import { alikeWords, wordsOf } from "./memfit.service.js";
+import { cosine } from "./embedder.service.js";
+import { AKIN_AT, vectorOf } from "./meaning.service.js";
 import { norm, type KeptHow, type Where } from "../../stores/memlog.store.js";
 import { readRecalls, type Recall, type RecallHow } from "../../stores/recalllog.store.js";
 import { allTurns } from "../../stores/threads.store.js";
@@ -71,7 +75,8 @@ function strongest(found: GraphEdge[], each: number): GraphEdge[] {
   return kept;
 }
 
-export function buildGraph(places: GraphPlace[], recalls: readonly Recall[], threadOf: ThreadOf = () => undefined): MemoryGraph {
+// meant: a line's vector, where meaning is known (two lines that close by it are joined too).
+export function buildGraph(places: GraphPlace[], recalls: readonly Recall[], threadOf: ThreadOf = () => undefined, meant?: (text: string) => Float32Array | undefined): MemoryGraph {
   // How often each line was used, when last, and in which conversation (the log is oldest first).
   const used = new Map<string, { n: number; last: string; thread?: { id: string; title?: string } }>();
   const runs = new Map<string, Set<string>>();
@@ -104,10 +109,14 @@ export function buildGraph(places: GraphPlace[], recalls: readonly Recall[], thr
   }
 
   const words = nodes.map((n) => wordsOf(n.text));
+  const means = meant ? nodes.map((n) => meant(n.text)) : [];
   const alike: GraphEdge[] = [];
   for (let i = 0; i < nodes.length; i++) for (let j = i + 1; j < nodes.length; j++) {
-    const weight = alikeWords(words[i], words[j]);
-    if (weight >= ALIKE_AT) alike.push({ a: nodes[i].id, b: nodes[j].id, kind: "alike", weight: Math.round(weight * 100) / 100 });
+    const shared = alikeWords(words[i], words[j]);
+    const near = means[i] && means[j] ? cosine(means[i]!, means[j]!) : 0;
+    // Alike by either: the stronger of the two is the join's weight.
+    const weight = Math.max(shared >= ALIKE_AT ? shared : 0, near >= AKIN_AT ? near : 0);
+    if (weight > 0) alike.push({ a: nodes[i].id, b: nodes[j].id, kind: "alike", weight: Math.round(weight * 100) / 100 });
   }
 
   const shared = new Map<string, number>();
@@ -147,7 +156,7 @@ function threads(): ThreadOf {
   const of = new Map(allTurns().map((t) => [t.expedition, t.thread]));
   return (run) => { const id = of.get(run); return id ? { id, ...(titles.get(id) ? { title: titles.get(id) } : {}) } : undefined; };
 }
-export const memoryGraph = (): MemoryGraph => buildGraph(memoryOverview(), readRecalls(), threads());
+export const memoryGraph = (): MemoryGraph => buildGraph(memoryOverview(), readRecalls(), threads(), vectorOf());
 // Throws ("There's no such memory.") for a place that isn't one.
 export function memoryWhy(where: Where, line: string): Why[] {
   nameOf(where);

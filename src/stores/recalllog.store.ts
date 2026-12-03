@@ -19,7 +19,7 @@ import { existsSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { appendLine, readJsonl, writeAtomic } from "../utils/atomic.js";
 import { archiveText } from "./archive.store.js";
-import { fitMemory, parseEntry } from "../services/memory/memfit.service.js";
+import { fitMemory, parseEntry, type Meaning } from "../services/memory/memfit.service.js";
 import { norm, readAbout, type Where } from "./memlog.store.js";
 
 export type RecallHow = "relevant" | "recall";
@@ -90,9 +90,9 @@ export function logRelevant(where: Where, text: string, fit: { relevant: Map<num
   } catch { /* never in a prompt's way */ }
 }
 // The note about you is loaded whole, whatever the request: the lines of it that bear on this one.
-export function logAboutRelevant(task: string, run?: string): void {
+export function logAboutRelevant(task: string, run?: string, meaning?: Meaning): void {
   try {
     const text = readAbout();
-    if (text && task) logRelevant("about", text, fitMemory(text, Infinity, task), run);
+    if (text && task) logRelevant("about", text, fitMemory(text, Infinity, task, meaning), run);
   } catch { /* never in a prompt's way */ }
 }

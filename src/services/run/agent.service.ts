@@ -10,6 +10,7 @@ import { emit } from "./events.service.js";
 import { identityBlock, type CrewId } from "../crew/crew.service.js";
 import { w } from "../crew/words.service.js";
 import { continuityBlock, ensureWorkspace, recordSession, type SessionSource } from "../memory/memory.service.js";
+import { meaningFor, prepareMeaning } from "../memory/meaning.service.js";
 import { aboutBlock } from "../../stores/memlog.store.js";
 import { outpostBlock } from "../../config/outpost.js";
 import { logAboutRelevant } from "../../stores/recalllog.store.js";
@@ -287,17 +288,20 @@ export async function runAgent(
     : fitsBlock(spec.skillDirs, taskText, always.map((s) => s.dir)));
   noteSkillsInlined(fits.inlined);
   const skillsRead = new Set<string>();
-  logAboutRelevant(taskText, currentExpeditionId()); // which lines of the note about you bore on this request
+  // What the request means, for choosing memory lines by more than their words (meaning.service.ts): used if it's ready in a moment.
+  if (!opts.plain) await prepareMeaning(taskText);
+  const meaning = meaningFor(taskText);
+  logAboutRelevant(taskText, currentExpeditionId(), meaning); // which lines of the note about you bore on this request
   // Models block last: an Auto route switch only invalidates that trailing piece, not the whole moving block.
   const movingRest = parts([
     fits.text,
-    !opts.plain && continuityBlock(spec.id, taskText),
+    !opts.plain && continuityBlock(spec.id, taskText, meaning),
     outpostBlock(),
-    aboutBlock(taskText),
+    aboutBlock(taskText, meaning),
     !opts.plain && wikiIndex(),
     linksBlock(),
     projectInstructions(),
-    !opts.plain && projectBlock(spec.id, undefined, taskText),
+    !opts.plain && projectBlock(spec.id, undefined, taskText, meaning),
     leftOutBlock(),
     !opts.plain && feedbackBlock(spec.id, currentProjectId()),
     opts.extraSystem,
