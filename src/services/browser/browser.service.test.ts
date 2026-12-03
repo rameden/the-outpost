@@ -523,6 +523,18 @@ test("a real Chrome: stopped while the crew's first tab is being opened, the nex
   } finally { b.crewWithin(); letIn(); b.stopBrowser(); door.close(); door.closeAllConnections(); }
 });
 
+test("a real Chrome: when the crew's proxy won't start, no crew tab is opened at all, and one is when it does", { skip: NO_CHROME, timeout: 90_000 }, async () => {
+  const pilot = { id: "wizard", name: "Test Pilot" };
+  b.crewWithin({ proxy: async () => { throw new Error("listen EADDRNOTAVAIL 127.0.0.1"); } });
+  try {
+    await assert.rejects(b.crewOpen(pilot, `${at}/`), /Your browser couldn't be opened: the proxy its pages go out through didn't start \(listen EADDRNOTAVAIL/);
+    assert.equal(b.crewPage("wizard"), undefined);
+    assert.deepEqual(b.browserState().tabs.filter((t) => t.crew), [], "nothing of the crew's is open, with the network straight ahead of it or otherwise");
+    b.crewWithin();
+    assert.equal((await b.crewOpen(pilot, `${at}/found?q=now`)).tab.title, "Found now");
+  } finally { b.crewWithin(); b.stopBrowser(); }
+});
+
 test("a real Chrome: a crew tab's requests leave by the crew's proxy, and neither its address nor its password is in what's kept of them", { skip: NO_CHROME, timeout: 90_000 }, async () => {
   const pilot = { id: "wizard", name: "Test Pilot" };
   const theirs = (await b.crewOpen(pilot, `${at}/dev`)).tab;

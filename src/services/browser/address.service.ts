@@ -16,7 +16,7 @@ import { join } from "node:path";
 import { DEFAULT_PORT, OUTPOST, OUTPOST_FILE, outpostsHome, readOutpost } from "../../config/outpost.js";
 import { CODE_ROOT } from "../../config/paths.js";
 import { accessFrom } from "../outposts/access.service.js";
-import { openDoors } from "../outposts/doors.service.js";
+import { doorsStamp, openDoors } from "../outposts/doors.service.js";
 import { HUB_PORT, chartAddress } from "../outposts/hub.service.js";
 
 const NOT = null;
@@ -98,7 +98,7 @@ export function keepOut(port: number, what: string): () => void {
   return () => { if (more.get(port) === what) { more.delete(port); moreChanged++; } };
 }
 
-let scanned: { at: number; home: string; ports: [number, string][]; here: string[] } | null = null;
+let scanned: { at: number; home: string; doors: string; ports: [number, string][]; here: string[] } | null = null;
 let answered: { key: string; scan: object | null; off: OffLimits } | null = null;
 const SCAN_MS = 5000;
 const ENV = ["CAMP_PORT", "HUB_PORT", "CAMP_CHART", "CAMP_LAN", "CAMP_HOST", "CAMP_NAMES", "CAMP_PROXY_NAMES"] as const;
@@ -111,12 +111,15 @@ function drivenAt(dir: string): number | null {
   } catch { return null; }
 }
 
-// What's off limits now. The outposts' folder, the doors open on this machine and the network
-// interfaces are looked at again every few seconds (an outpost made meanwhile is kept out too);
-// between two looks the answer is the same one, since every request a crew tab makes asks for it.
+// What's off limits now. The outposts' folder and the network interfaces are looked at again every
+// few seconds (an outpost made meanwhile is kept out too), and at once when a door is noted or
+// taken away (doorsStamp); between two looks the answer is the same one, since every request a
+// crew tab makes asks for it.
 export function offLimits(env: NodeJS.ProcessEnv = process.env): OffLimits {
   const home = outpostsHome();
-  if (!scanned || scanned.home !== home || Date.now() - scanned.at > SCAN_MS) {
+  // (A door noted or shut since the last look is looked at now: a door is shut to the crew from the moment it's noted.)
+  const noted = doorsStamp(home);
+  if (!scanned || scanned.home !== home || scanned.doors !== noted || Date.now() - scanned.at > SCAN_MS) {
     const ports: [number, string][] = [];
     const driven = (dir: string, name: string) => { const port = drivenAt(dir); if (port) ports.push([port, `the port Outpost ${name}'s browser is driven through`]); };
     try {
@@ -135,7 +138,7 @@ export function offLimits(env: NodeJS.ProcessEnv = process.env): OffLimits {
     const name = hostname().toLowerCase().replace(/\.local$/, "");
     const here = name ? [name, `${name}.local`] : [];
     for (const list of Object.values(networkInterfaces())) for (const a of list ?? []) { const ip = ipOf(a.address); if (ip) here.push(ip); }
-    scanned = { at: Date.now(), home, ports, here };
+    scanned = { at: Date.now(), home, doors: noted, ports, here };
   }
   const key = `${moreChanged}|${ENV.map((k) => env[k] ?? "").join("|")}|${OUTPOST.port}`;
   if (answered && answered.scan === scanned && answered.key === key) return answered.off;

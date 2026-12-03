@@ -18,7 +18,7 @@
 // through a proxy of its own, crew tabs reach what is local and nothing else.
 
 import { randomBytes, timingSafeEqual } from "node:crypto";
-import { createServer, request, type IncomingMessage, type ServerResponse } from "node:http";
+import { STATUS_CODES, createServer, request, type ClientRequest, type IncomingMessage, type ServerResponse } from "node:http";
 import { connect, type Socket } from "node:net";
 import type { Duplex } from "node:stream";
 import { crewRoute, keepOut, type CrewRoute } from "./address.service.js";
@@ -39,7 +39,9 @@ const DIAL_MS = 10_000;
 const HEADERS_MAX = 256 * 1024; // (what Chrome itself will send)
 // What's said to this proxy, or about this connection, and isn't passed on.
 const NOT_PASSED = new Set(["proxy-authorization", "proxy-connection", "connection", "keep-alive", "te", "trailer", "upgrade"]);
-const NOT_PASSED_BACK = new Set(["connection", "keep-alive", "transfer-encoding", "proxy-connection"]);
+// (Nor what only a proxy may say: a server that asks for a proxy's password isn't the proxy, and
+// Chrome would take its asking for this one's.)
+const NOT_PASSED_BACK = new Set(["connection", "keep-alive", "transfer-encoding", "proxy-connection", "proxy-authenticate", "proxy-authentication-info"]);
 
 // A message's headers as they came, less the ones that aren't passed on (and any its Connection header names).
 function passed(raw: string[], not: Set<string>): string[] {
@@ -55,6 +57,7 @@ function passed(raw: string[], not: Set<string>): string[] {
 
 const why = (e: unknown) => {
   const code = (e as NodeJS.ErrnoException)?.code;
+  if (code === "ERR_INVALID_CHAR" || code === "ERR_INVALID_HTTP_TOKEN" || code === "ERR_HTTP_INVALID_STATUS_CODE") return "its answer isn't one that can be passed on";
   return code === "ECONNREFUSED" ? "the connection was refused" : code === "ETIMEDOUT" || /timed out/.test(String((e as Error)?.message)) ? "it didn't answer in time" : code ?? (e instanceof Error ? e.message : String(e));
 };
 
@@ -69,6 +72,7 @@ export async function startCrewProxy(seams: CrewProxySeams = {}): Promise<CrewPr
   const dialOne = seams.dial ?? ((address: string, port: number) => connect({ host: address, port }));
   const within = seams.within ?? DIAL_MS;
   const open = new Set<Duplex>();
+  const timers = new Set<NodeJS.Timeout>(); // the waits on connections being made: none outlives a stop
   let stopped = false;
   const kept = <S extends Duplex>(s: S): S => {
     open.add(s);
@@ -84,10 +88,15 @@ export async function startCrewProxy(seams: CrewProxySeams = {}): Promise<CrewPr
     const next = () => {
       if (stopped || i >= to.length) return no(last);
       const s = kept(dialOne(to[i++], port));
+      let settled = false;
       const timer = setTimeout(() => s.destroy(Object.assign(new Error("timed out"), { code: "ETIMEDOUT" })), within);
-      const failed = (e: unknown) => { clearTimeout(timer); s.destroy(); last = e; next(); };
+      timer.unref();
+      timers.add(timer);
+      const settle = () => { settled = true; clearTimeout(timer); timers.delete(timer); };
+      const failed = (e: unknown) => { if (settled) return; settle(); s.destroy(); last = e; try { next(); } catch (e2) { no(e2); } };
       s.once("error", failed);
-      s.once("connect", () => { clearTimeout(timer); s.removeListener("error", failed); ok(s); });
+      s.once("close", () => failed(new Error("the connection closed"))); // (stopped, or closed, before it was made)
+      s.once("connect", () => { if (settled) return; settle(); s.removeListener("error", failed); ok(s); });
     };
     next();
   });
@@ -102,9 +111,18 @@ export async function startCrewProxy(seams: CrewProxySeams = {}): Promise<CrewPr
 
   // A page asked for (http only: anything else comes as a tunnel, below).
   const plain = async (req: IncomingMessage, res: ServerResponse) => {
+    // (Whatever goes wrong with this request ends here, as an answer of the proxy's own or a closed
+    // connection: a page chooses what its server says, and none of it may reach past the proxy.)
+    req.on("error", () => {});
+    res.on("error", () => {});
+    let answered = false; // the proxy has said its own piece: what happens to the connections after that is nothing more to say
     const answer = (status: number, text: string, more: Record<string, string> = {}) => {
+      if (answered) return;
       if (res.headersSent || res.destroyed) return void res.destroy();
-      res.writeHead(status, { "Content-Type": "text/plain; charset=utf-8", "Content-Length": Buffer.byteLength(text), Connection: "close", ...more }).end(text);
+      answered = true;
+      // (The status text is said outright: a writeHead that threw leaves the text it was given behind.)
+      try { res.writeHead(status, STATUS_CODES[status] ?? "", { "Content-Type": "text/plain; charset=utf-8", "Content-Length": Buffer.byteLength(text), Connection: "close", ...more }).end(text); }
+      catch { res.destroy(); }
     };
     if (!knows(req)) return answer(407, "", AUTH);
     let u: URL | null = null;
@@ -123,20 +141,37 @@ export async function startCrewProxy(seams: CrewProxySeams = {}): Promise<CrewPr
     } catch (e) { return answer(502, `The outpost couldn't reach ${at}: ${why(e)}.`); }
     if (res.destroyed) return void up.destroy();
     const rest = req.url!.replace(/^http:\/\/[^/?#]*/i, "");
-    const out = request({
-      createConnection: () => up, setHost: false, method: req.method, // (no agent: the connection is the one made above, and it's this request's alone)
-      path: rest.startsWith("/") ? rest : `/${rest}`, headers: passed(req.rawHeaders, NOT_PASSED),
-      maxHeaderSize: HEADERS_MAX, insecureHTTPParser: true, // (as forgiving of a dev server's answer as Chrome is)
-    });
+    let out: ClientRequest;
+    try {
+      out = request({
+        createConnection: () => up, setHost: false, method: req.method, // (no agent: the connection is the one made above, and it's this request's alone)
+        path: rest.startsWith("/") ? rest : `/${rest}`, headers: passed(req.rawHeaders, NOT_PASSED),
+        maxHeaderSize: HEADERS_MAX, insecureHTTPParser: true, // (as forgiving of a dev server's answer as Chrome is)
+      });
+    } catch (e) { up.destroy(); return answer(502, `The outpost couldn't ask ${at}: ${why(e)}.`); }
     out.on("error", (e) => answer(502, `The outpost couldn't reach ${at}: ${why(e)}.`));
+    // (Gone with nothing said: a server that hung up, or one that changed protocol unasked.)
+    out.on("close", () => { if (!res.headersSent && !res.destroyed) answer(502, `The outpost couldn't reach ${at}: it closed the connection without an answer.`); });
     out.on("response", (got) => {
-      got.on("error", () => res.destroy());
-      got.on("aborted", () => res.destroy());
-      res.writeHead(got.statusCode ?? 502, got.statusMessage, passed(got.rawHeaders, NOT_PASSED_BACK));
-      res.flushHeaders(); // (an event stream's headers go before its first event)
-      got.pipe(res);
+      got.on("error", () => { if (!answered) res.destroy(); });
+      got.on("aborted", () => { if (!answered) res.destroy(); });
+      // The server's answer is forgiven a lot on the way in, and what's handed on has to be an
+      // answer all the same: one that can't be written (a header or a status with a character
+      // no header may have) is a 502 here. So is a 407, which is a proxy's to give and would be
+      // taken for this one's.
+      try {
+        if (got.statusCode === 407) throw new Error("it asked for a proxy's password, which isn't its to ask for");
+        res.writeHead(got.statusCode ?? 502, got.statusMessage, passed(got.rawHeaders, NOT_PASSED_BACK));
+        res.flushHeaders(); // (an event stream's headers go before its first event)
+        got.pipe(res);
+      } catch (e) {
+        // The proxy's own answer first: letting go of theirs is heard above as an answer cut short.
+        answer(502, `The outpost couldn't pass on what ${at} answered: ${why(e)}.`);
+        got.destroy();
+        out.destroy();
+      }
     });
-    res.once("close", () => { out.destroy(); up.destroy(); });
+    res.once("close", () => { answered = true; out.destroy(); up.destroy(); });
     req.pipe(out);
   };
   server.on("request", (req, res) => void plain(req, res).catch(() => res.destroy()));
@@ -144,6 +179,7 @@ export async function startCrewProxy(seams: CrewProxySeams = {}): Promise<CrewPr
   // A tunnel asked for (https, and every WebSocket): to host:port, and only to an address that was checked.
   const tunnel = async (req: IncomingMessage, client: Duplex, head: Buffer) => {
     kept(client);
+    req.on("error", () => {});
     const say = (line: string, more = "") => void client.end(`HTTP/1.1 ${line}\r\n${more}Content-Length: 0\r\nConnection: close\r\n\r\n`);
     if (!knows(req)) return say("407 Proxy Authentication Required", `Proxy-Authenticate: ${AUTH["Proxy-Authenticate"]}\r\n`);
     const m = /^(.+):(\d{1,5})$/.exec(req.url ?? "");
@@ -179,6 +215,8 @@ export async function startCrewProxy(seams: CrewProxySeams = {}): Promise<CrewPr
     stop() {
       if (stopped) return;
       stopped = true;
+      for (const t of timers) clearTimeout(t);
+      timers.clear();
       letIn();
       server.close();
       server.closeAllConnections();

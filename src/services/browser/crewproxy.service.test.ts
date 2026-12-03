@@ -2,7 +2,9 @@
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
 import { createServer, request, type IncomingHttpHeaders, type Server } from "node:http";
-import { connect, type Socket } from "node:net";
+import { spawn } from "node:child_process";
+import { connect, createServer as createTcpServer, Socket } from "node:net";
+import { networkInterfaces } from "node:os";
 import { forgetLookups, keepOut, resolver } from "./address.service.ts";
 import { startCrewProxy, type CrewProxy } from "./crewproxy.service.ts";
 
@@ -11,7 +13,7 @@ const closers: (() => void)[] = [];
 after(() => { for (const c of closers) c(); });
 
 // A server on a loopback port that says what it was asked.
-async function serve(): Promise<{ port: number; asked: { method: string; url: string; headers: IncomingHttpHeaders; body: string }[]; server: Server }> {
+async function serve(host = "127.0.0.1"): Promise<{ port: number; asked: { method: string; url: string; headers: IncomingHttpHeaders; body: string }[]; server: Server }> {
   const asked: { method: string; url: string; headers: IncomingHttpHeaders; body: string }[] = [];
   const server = createServer((req, res) => {
     let body = "";
@@ -24,11 +26,14 @@ async function serve(): Promise<{ port: number; asked: { method: string; url: st
         setTimeout(() => res.write("data: one\n\n"), 30);
         return; // (left open, as an event stream is)
       }
+      // (An origin that asks for a proxy's password, as if it were one.)
+      if (req.url === "/as-a-proxy") { res.writeHead(407, { "Proxy-Authenticate": 'Basic realm="not the proxy"', "Proxy-Authentication-Info": "x" }); return res.end("give me the proxy's password"); }
+      if (req.url === "/authenticate-later") { res.writeHead(200, { "Proxy-Authenticate": 'Basic realm="not the proxy"' }); return res.end("ok"); }
       res.writeHead(req.url === "/missing" ? 404 : 200, [["Set-Cookie", "a=1"], ["Set-Cookie", "b=2"], ["Content-Type", "text/plain"], ["X-Was", req.method ?? ""]] as never);
       res.end(`${req.method} ${req.url} ${body}`);
     });
   });
-  await new Promise<void>((ok) => server.listen(0, "127.0.0.1", ok));
+  await new Promise<void>((ok, no) => { server.once("error", no); server.listen(0, host, ok); });
   closers.push(() => { server.closeAllConnections(); server.close(); });
   return { port: (server.address() as { port: number }).port, asked, server };
 }
@@ -150,6 +155,19 @@ test("nothing is connected to where the crew is kept out: a door by its address,
       assert.equal(t.status, 403, `a tunnel to ${host}`);
       t.socket.destroy();
     }
+    // A door that listens on this machine's other addresses is the same door: its IPv6 one, and the one it has on the network.
+    const lan = Object.values(networkInterfaces()).flat().find((a) => a && !a.internal && a.family === "IPv4")?.address;
+    const six = await serve("::1").catch(() => null);
+    const letIn6 = six ? keepOut(six.port, "a door of the outpost's") : () => {};
+    try {
+      for (const to of [...(six ? [`[::1]:${six.port}`, `localhost:${six.port}`, `[0:0:0:0:0:0:0:1]:${six.port}`] : []), ...(lan ? [`${lan}:${door.port}`] : [])]) {
+        assert.deepEqual(await through(p, `http://${to}/secret`), { closed: true }, to);
+        const t = await tunnel(p, to);
+        assert.equal(t.status, 403, to);
+        t.socket.destroy();
+      }
+      assert.equal(six?.asked.length ?? 0, 0);
+    } finally { letIn6(); }
     for (const to of [`127.0.0.1:${p.port}`, `localhost:${p.port}`, "169.254.169.254:80", "metadata.google.internal:80", "[fe80::1]:80"]) {
       assert.deepEqual(await through(p, `http://${to}/`), { closed: true }, to);
       const t = await tunnel(p, to);
@@ -212,7 +230,7 @@ test("what can't be reached says so: a port nothing listens on, a name there isn
   const site = await serve();
   // (The first address of a name never answers; the second is the server.)
   let dials = 0;
-  const p = await started({ within: 60, dial: (address, port) => (dials++ === 0 && port === site.port ? connect({ host: "10.255.255.1", port: 9 }) : connect({ host: address, port })) });
+  const p = await started({ within: 60, dial: (address, port) => (dials++ === 0 && port === site.port ? new Socket() : connect({ host: address, port })) });
   try {
     const refused = await through(p, `http://127.0.0.1:${closed}/`);
     assert.ok("status" in refused && refused.status === 502);
@@ -229,6 +247,114 @@ test("what can't be reached says so: a port nothing listens on, a name there isn
     const second = await through(p, `http://localhost:${site.port}/second`);
     assert.ok("status" in second && second.status === 200, JSON.stringify(second));
   } finally { resolver.lookup = was; forgetLookups(); }
+});
+
+test("an answer that can't be passed on is a 502 from the proxy, and nothing of it gets past the proxy into the process", async () => {
+  // A server that says exactly these bytes, whatever it's asked.
+  const answers: Record<string, string> = {
+    "a header value with a control character": "HTTP/1.1 200 OK\r\nX-Bad: a\x01b\r\nContent-Length: 2\r\n\r\nhi",
+    "a header name with a space": "HTTP/1.1 200 OK\r\nX Bad: 1\r\nContent-Length: 2\r\n\r\nhi",
+    "a status text with a control character": "HTTP/1.1 200 O\x01K\r\nContent-Length: 2\r\n\r\nhi",
+    "a status below 100": "HTTP/1.1 99 Odd\r\nContent-Length: 2\r\n\r\nhi",
+    "a status of 999": "HTTP/1.1 999 Odd\r\nContent-Length: 2\r\n\r\nhi",
+    "a change of protocol nobody asked for": "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n\r\n",
+    "a length and chunks at once": "HTTP/1.1 200 OK\r\nContent-Length: 2\r\nTransfer-Encoding: chunked\r\n\r\n2\r\nhi\r\n0\r\n\r\n",
+    "not HTTP at all": "\x16\x03\x01\x00\x05hello",
+    "nothing": "",
+    "a status text and a header in Latin-1": "HTTP/1.1 200 \xd6sterreich\r\nX-Name: caf\xe9\r\nContent-Length: 2\r\n\r\nhi",
+    "an ordinary answer": "HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nhi",
+  };
+  let which = "";
+  const up = createTcpServer((c) => { c.on("error", () => {}); c.once("data", () => { if (answers[which]) c.write(Buffer.from(answers[which], "latin1")); setTimeout(() => c.destroy(), 100); }); });
+  await new Promise<void>((ok) => up.listen(0, "127.0.0.1", ok));
+  closers.push(() => up.close());
+  const port = (up.address() as { port: number }).port;
+  const p = await started();
+  const escaped: unknown[] = [];
+  const caught = (e: unknown) => { escaped.push(e); };
+  process.on("uncaughtException", caught);
+  try {
+    const got: Record<string, number | "closed"> = {};
+    for (which of Object.keys(answers)) {
+      const r = await through(p, `http://127.0.0.1:${port}/x`);
+      got[which] = "status" in r ? r.status : "closed";
+      if ("status" in r && r.status === 502) assert.match(r.body, new RegExp(`^The outpost couldn't (reach|pass on what) 127\\.0\\.0\\.1:${port}`), which);
+      await new Promise((ok) => setImmediate(ok)); // (what would escape does so a turn later)
+    }
+    assert.deepEqual(escaped.map((e) => (e as NodeJS.ErrnoException).code ?? String(e)), [], "nothing was thrown past the proxy");
+    for (const one of ["a header value with a control character", "a header name with a space", "a status text with a control character", "a status below 100", "a change of protocol nobody asked for", "not HTTP at all", "nothing"]) assert.equal(got[one], 502, one);
+    assert.equal(got["an ordinary answer"], 200);
+    assert.equal(got["a status text and a header in Latin-1"], 200, "what Chrome would take is still passed on");
+    // (The rest are answered one way or the other; what matters is that they were.)
+    // A tunnel carries bytes and reads none of them; what can go wrong with one is a connection
+    // broken off at either end, and that ends the tunnel and nothing else.
+    which = "";
+    const far = new Promise<Socket>((ok) => up.once("connection", ok));
+    const t = await tunnel(p, `127.0.0.1:${port}`);
+    assert.equal(t.status, 200);
+    t.socket.on("error", () => {});
+    const shut = new Promise((ok) => t.socket.once("close", ok));
+    (await far).resetAndDestroy();
+    await shut;
+    const far2 = new Promise<Socket>((ok) => up.once("connection", ok));
+    const t2 = await tunnel(p, `127.0.0.1:${port}`);
+    const farShut = new Promise((ok) => far2.then((c) => c.once("close", ok)));
+    t2.socket.on("error", () => {});
+    t2.socket.write("\x16\x03\x01 not a hello");
+    t2.socket.resetAndDestroy();
+    await farShut;
+    await new Promise((ok) => setImmediate(ok));
+    assert.deepEqual(escaped.map((e) => (e as NodeJS.ErrnoException).code ?? String(e)), [], "nor by a tunnel broken off at either end");
+    // And it still serves.
+    which = "an ordinary answer";
+    const after = await through(p, `http://127.0.0.1:${port}/again`);
+    assert.ok("status" in after && after.status === 200 && after.body === "hi");
+  } finally { process.removeListener("uncaughtException", caught); }
+});
+
+test("a server that asks for a proxy's password isn't taken for the proxy: its 407 isn't passed on, nor its Proxy-Authenticate", async () => {
+  const site = await serve();
+  const p = await started();
+  const got = await through(p, `http://127.0.0.1:${site.port}/as-a-proxy`);
+  assert.ok("status" in got);
+  assert.equal(got.status, 502);
+  assert.match(got.body, /asked for a proxy's password/);
+  assert.equal(got.headers["proxy-authenticate"], undefined);
+  assert.equal(site.asked.length, 1);
+  // Nor is the header passed on with any other answer.
+  const later = await through(p, `http://127.0.0.1:${site.port}/authenticate-later`);
+  assert.ok("status" in later && later.status === 200 && later.body === "ok");
+  assert.equal(later.headers["proxy-authenticate"], undefined);
+});
+
+test("stopped while a connection is still being made, it keeps nothing waiting: the request ends and the process is free to go", { timeout: 60_000 }, async () => {
+  // Here: the request it was making for ends as it stops, not when the wait for the connection would have.
+  const p = await started({ dial: () => new Socket() }); // (a connection that's never made)
+  const site = await serve();
+  const asked = through(p, `http://127.0.0.1:${site.port}/never`);
+  await new Promise((ok) => setTimeout(ok, 100));
+  const at = Date.now();
+  p.stop();
+  await asked;
+  assert.ok(Date.now() - at < 2000, `the request ended ${Date.now() - at} ms after the stop`);
+
+  // And in a process of its own, which ends by itself once it has stopped the proxy (the wait is ten seconds).
+  const script = `
+    import { Socket, connect } from "node:net";
+    const { startCrewProxy } = await import(${JSON.stringify(new URL("./crewproxy.service.ts", import.meta.url).href)});
+    const p = await startCrewProxy({ dial: () => new Socket() });
+    const c = connect(p.port, "127.0.0.1", () => c.write("GET http://127.0.0.1:9/ HTTP/1.1\\r\\nHost: 127.0.0.1:9\\r\\nProxy-Authorization: Basic " + Buffer.from(p.username + ":" + p.password).toString("base64") + "\\r\\n\\r\\n"));
+    c.on("error", () => {});
+    setTimeout(() => { p.stop(); c.destroy(); console.log("stopped " + Date.now()); }, 300);
+    process.on("exit", () => console.log("ended " + Date.now()));`;
+  const child = spawn(process.execPath, ["--import", "tsx", "--input-type=module", "-e", script], { stdio: ["ignore", "pipe", "pipe"] });
+  let said = "";
+  child.stdout.on("data", (d) => { said += d; });
+  child.stderr.on("data", (d) => { said += d; });
+  const code = await new Promise((ok) => { const kill = setTimeout(() => { child.kill("SIGKILL"); ok("killed"); }, 30_000); child.on("exit", (c) => { clearTimeout(kill); ok(c); }); });
+  assert.equal(code, 0, said);
+  const stopped = Number(/stopped (\d+)/.exec(said)?.[1]), ended = Number(/ended (\d+)/.exec(said)?.[1]);
+  assert.ok(ended - stopped < 3000, `the process ended ${ended - stopped} ms after the stop`);
 });
 
 test("stopped, it's gone: nothing listens, what was open through it is closed, and its port is no longer a door", async () => {
