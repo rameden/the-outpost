@@ -85,3 +85,37 @@ test("connect waits for the socket to open, and fails if it closes first", async
   s.emit("close", {});
   await assert.rejects(failing, /closed/);
 });
+
+test("a call Chrome doesn't answer in time fails saying so, and its answer, if it comes, is dropped", async () => {
+  const s = new FakeSocket();
+  const cdp = new Cdp(s, 30);
+  const slow = cdp.send("Runtime.evaluate", { expression: "confirm('?')" }, "S1");
+  const patient = cdp.send("Page.navigate", { url: "https://slow.example" }, "S1", 0); // (0: for as long as it takes)
+  const quick = cdp.send("Page.captureScreenshot", {}, "S1", 5_000);
+  await assert.rejects(slow, (e: unknown) => e instanceof CdpError && e.late && /^Runtime\.evaluate: Chrome didn't answer in 0 seconds$/.test(e.message));
+  s.reply({ id: 1, result: { late: true } }); // nobody is waiting for it now
+  s.reply({ id: 3, result: { data: "x" } });
+  assert.deepEqual(await quick, { data: "x" });
+  s.reply({ id: 2, result: { frameId: "F" } });
+  assert.deepEqual(await patient, { frameId: "F" });
+  const usual = new Cdp(new FakeSocket()).send("Page.enable");
+  usual.catch(() => {});
+  await assert.rejects(Promise.race([usual, new Promise((_ok, no) => setTimeout(() => no(new Error("still waiting")), 60))]), /still waiting/, "half a minute by default");
+});
+
+test("when a tab's session ends, the calls waiting on that tab fail, and no others", async () => {
+  const s = new FakeSocket();
+  const cdp = new Cdp(s);
+  const seen: string[] = [];
+  cdp.on("Target.detachedFromTarget", (p) => seen.push(p.sessionId));
+  const one = cdp.send("Runtime.evaluate", {}, "S1"), two = cdp.send("Page.captureScreenshot", {}, "S1");
+  const other = cdp.send("Runtime.evaluate", {}, "S2"), browser = cdp.send("Target.getTargets");
+  s.reply({ method: "Target.detachedFromTarget", params: { sessionId: "S1", targetId: "T1" } });
+  await assert.rejects(one, /Runtime\.evaluate: the tab closed/);
+  await assert.rejects(two, /Page\.captureScreenshot: the tab closed/);
+  assert.deepEqual(seen, ["S1"], "and whoever listens for it still hears");
+  cdp.failSession("S2", "the page crashed");
+  await assert.rejects(other, /the page crashed/);
+  s.reply({ id: 4, result: { targetInfos: [] } });
+  assert.deepEqual(await browser, { targetInfos: [] });
+});

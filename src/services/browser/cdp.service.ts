@@ -4,8 +4,11 @@
 // One WebSocket to Chrome's browser endpoint carries everything: calls to the browser itself, and
 // calls to each tab over a "flat" session (Target.attachToTarget with flatten: true), told apart
 // by the sessionId on each message. A call is a promise for Chrome's answer; events are handed to
-// whoever listens for their method. When the socket closes, every call still waiting fails at once
-// rather than hanging.
+// whoever listens for their method. No call waits for ever: when the socket closes, every call
+// still waiting fails at once; when a tab's session ends (the tab closed, or its page crashed), the
+// calls to that tab do; and a call Chrome hasn't answered in half a minute fails saying so. A page
+// can hold its tab still for as long as it likes (a dialog left open, a script that never ends),
+// and whatever asked would otherwise wait with it.
 //
 // It uses Node's own WebSocket, so there's no package for it. The socket can be handed in, which
 // is how its test drives it with a fake.
@@ -20,14 +23,18 @@ export interface CdpSocket {
 
 export type CdpListener = (params: any, sessionId: string | undefined) => void;
 
-// What Chrome answered with an error: its message, and the method it was for.
+// What Chrome answered with an error: its message, and the method it was for. late: it didn't
+// answer in time (the call may still be done, later).
 export class CdpError extends Error {
-  constructor(readonly method: string, message: string, readonly code?: number) {
+  constructor(readonly method: string, message: string, readonly code?: number, readonly late = false) {
     super(`${method}: ${message}`);
   }
 }
 
-type Waiting = { method: string; resolve: (v: any) => void; reject: (e: Error) => void };
+// How long a call waits for its answer, unless it says otherwise.
+export const CDP_TIMEOUT_MS = 30_000;
+
+type Waiting = { method: string; sessionId?: string; timer?: NodeJS.Timeout; resolve: (v: any) => void; reject: (e: Error) => void };
 
 export class Cdp {
   private next = 1;
@@ -36,7 +43,7 @@ export class Cdp {
   private closers = new Set<(why: string) => void>();
   private gone: string | null = null;
 
-  constructor(private socket: CdpSocket) {
+  constructor(private socket: CdpSocket, private timeoutMs = CDP_TIMEOUT_MS) {
     socket.addEventListener("message", (ev) => this.receive(ev.data));
     socket.addEventListener("close", () => this.ended("Chrome's connection closed"));
     socket.addEventListener("error", () => this.ended("Chrome's connection failed"));
@@ -55,15 +62,38 @@ export class Cdp {
 
   get closed() { return this.gone !== null; }
 
-  // Call a method, on the browser or (with a sessionId) on one tab, and wait for its answer.
-  send<T = any>(method: string, params: Record<string, unknown> = {}, sessionId?: string): Promise<T> {
+  // Call a method, on the browser or (with a sessionId) on one tab, and wait for its answer, for
+  // timeoutMs at most (0: for as long as it takes).
+  send<T = any>(method: string, params: Record<string, unknown> = {}, sessionId?: string, timeoutMs = this.timeoutMs): Promise<T> {
     if (this.gone) return Promise.reject(new CdpError(method, this.gone));
     const id = this.next++;
     return new Promise<T>((resolve, reject) => {
-      this.waiting.set(id, { method, resolve, reject });
+      const w: Waiting = { method, ...(sessionId ? { sessionId } : {}), resolve, reject };
+      this.waiting.set(id, w);
+      if (timeoutMs > 0) {
+        w.timer = setTimeout(() => {
+          if (this.waiting.delete(id)) reject(new CdpError(method, `Chrome didn't answer in ${Math.round(timeoutMs / 1000)} seconds`, undefined, true));
+        }, timeoutMs);
+        w.timer.unref?.();
+      }
       try { this.socket.send(JSON.stringify(sessionId ? { id, method, params, sessionId } : { id, method, params })); }
-      catch (e) { this.waiting.delete(id); reject(new CdpError(method, e instanceof Error ? e.message : String(e))); }
+      catch (e) { this.settle(id); reject(new CdpError(method, e instanceof Error ? e.message : String(e))); }
     });
+  }
+
+  // A tab's session has ended, or its page can't answer any more: the calls waiting on it fail now.
+  failSession(sessionId: string, why: string): void {
+    for (const [id, w] of [...this.waiting]) {
+      if (w.sessionId !== sessionId) continue;
+      this.settle(id);
+      w.reject(new CdpError(w.method, why));
+    }
+  }
+
+  private settle(id: number): Waiting | undefined {
+    const w = this.waiting.get(id);
+    if (w) { this.waiting.delete(id); clearTimeout(w.timer); }
+    return w;
   }
 
   // Listen for an event ("Page.screencastFrame"…). Gives back what stops listening.
@@ -90,14 +120,16 @@ export class Cdp {
     try { msg = JSON.parse(typeof data === "string" ? data : Buffer.from(data as ArrayBuffer).toString("utf8")); }
     catch { return; } // not something Chrome would send
     if (typeof msg.id === "number") {
-      const w = this.waiting.get(msg.id);
-      if (!w) return;
-      this.waiting.delete(msg.id);
+      const w = this.settle(msg.id);
+      if (!w) return; // (answered too late, or not ours)
       if (msg.error) w.reject(new CdpError(w.method, msg.error.message ?? "failed", msg.error.code));
       else w.resolve(msg.result ?? {});
       return;
     }
     if (typeof msg.method !== "string") return;
+    // (Chrome answers nothing more on a session it has detached: what was asked of it would wait for ever.)
+    const ended = msg.method === "Target.detachedFromTarget" ? (msg.params as { sessionId?: unknown } | undefined)?.sessionId : undefined;
+    if (typeof ended === "string") this.failSession(ended, "the tab closed");
     for (const fn of this.listeners.get(msg.method) ?? []) {
       try { fn(msg.params ?? {}, msg.sessionId); }
       catch (e) { console.error(`browser: a listener for ${msg.method} failed:`, e); }
@@ -107,7 +139,7 @@ export class Cdp {
   private ended(why: string) {
     if (this.gone) return;
     this.gone = why;
-    for (const w of this.waiting.values()) w.reject(new CdpError(w.method, why));
+    for (const w of this.waiting.values()) { clearTimeout(w.timer); w.reject(new CdpError(w.method, why)); }
     this.waiting.clear();
     for (const fn of this.closers) fn(why);
     this.closers.clear();
