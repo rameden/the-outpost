@@ -43,7 +43,6 @@ let session: Session | null = null;
 
 const info = (s: Session): BrowserRecording => ({ tab: s.tab, since: s.started, steps: s.steps.length });
 export const recordingNow = (): BrowserRecording | undefined => (session ? info(session) : undefined);
-export const __debug = () => session?.steps.map((s: any) => [s.kind, s.target?.css, s.text, s.to, s.how]);
 const web = (url: unknown) => typeof url === "string" && /^(https?|file):/i.test(url);
 
 export async function startRecording(tabId: unknown): Promise<BrowserRecording> {

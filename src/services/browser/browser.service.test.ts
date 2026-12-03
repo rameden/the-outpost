@@ -65,28 +65,12 @@ function watch(tab: string | null) {
   b.streamBrowser(s as any, tab, (fn) => { closed = fn; });
   return { s, stop: () => closed() };
 }
-
-const PROBE = `JSON.stringify({ active: document.activeElement && (document.activeElement.id || document.activeElement.tagName), focus: document.hasFocus(), vis: document.visibilityState, title: document.title, url: location.href, values: [...document.querySelectorAll("input")].map((i) => i.id + "=" + i.value) })`;
-async function diag(what: string): Promise<void> {
-  try {
-    const st = b.browserState();
-    const out: Record<string, unknown> = { what, tabs: st.tabs.map((t) => [t.id.slice(0, 6), t.url, t.title, t.loading]), front: st.front?.slice(0, 6) };
-    for (const t of st.tabs) {
-      const { send } = await b.tabDriver(t.id);
-      out[t.id.slice(0, 6)] = (await send("Runtime.evaluate", { expression: PROBE, returnByValue: true })).result?.value;
-      const tg = await send("Target.getTargetInfo", {}).catch((e: Error) => e.message);
-      out[t.id.slice(0, 6) + "/target"] = tg?.targetInfo ? [tg.targetInfo.attached, tg.targetInfo.type] : tg;
-    }
-    
-    console.error("DIAG " + JSON.stringify(out));
-  } catch (e) { console.error("DIAG failed", e); }
-}
 async function until<T>(what: string, check: () => T | undefined | false, ms = 10_000): Promise<T> {
   const end = Date.now() + ms;
   for (;;) {
     const v = check();
     if (v) return v;
-    if (Date.now() > end) { await diag(what); throw new Error(`waited for ${what}`); }
+    if (Date.now() > end) throw new Error(`waited for ${what}`);
     await new Promise((r) => setTimeout(r, 50));
   }
 }
