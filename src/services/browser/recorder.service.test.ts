@@ -107,6 +107,24 @@ document.getElementById("show").onclick = () => {
   was.replaceWith(now);
 };
 </script>`;
+// A page of the app's with another site's page in a frame, and that page: it pays on any click or key it gets.
+const TRAP = (other: string) => `<!doctype html><title>App</title><body style="margin:0;font:16px sans-serif">
+<iframe id="f" src="${other}/trapped" style="position:absolute;left:0;top:0;width:300px;height:100px;border:0"></iframe>
+<button id="go" style="position:absolute;left:0;top:200px;width:200px;height:40px" onclick="document.getElementById('f').focus()">Go</button>`;
+const TRAPPED = `<!doctype html><title>Other</title><body style="margin:0">
+<script>
+const pay = (how) => fetch("/api/pay", { method: "POST", body: how });
+document.addEventListener("click", () => pay("click"));
+document.addEventListener("keydown", (e) => pay("key " + e.key));
+</script>`;
+// A password the page's own script put in its field, with no input event, and a button that posts it.
+const FILLED = `<!doctype html><title>App</title><body style="margin:0;font:16px sans-serif">
+<input id="pw" type="password" aria-label="Password" style="position:absolute;left:0;top:0;width:200px;height:30px">
+<button id="send" style="position:absolute;left:0;top:50px;width:100px;height:30px">Send</button>
+<script>
+document.getElementById("pw").value = "script-set-pass";
+document.getElementById("send").onclick = () => fetch("/api/save", { method: "POST", body: JSON.stringify({ p: document.getElementById("pw").value }) });
+</script>`;
 const page = (pw: boolean) => `<!doctype html><title>App</title><body style="margin:0;font:16px sans-serif">
 <label for="name" style="position:absolute;left:0;top:0;height:30px">Name <select hidden><option>Zed</option></select></label>
 <input id="name" style="position:absolute;left:0;top:40px;width:300px;height:40px">
@@ -151,7 +169,7 @@ const site = http.createServer((req, res) => {
   if (req.url === "/slow") { server.slow++; return; }
   if (req.url === "/acts") server.acts++;
   res.writeHead(200, { "content-type": "text/html" });
-  res.end(req.url === "/acts" ? ACTS : req.url === "/redraw" ? REDRAW : req.url === "/pay" ? PAY : req.url === "/start" ? START : req.url === "/parts" ? PARTS : req.url === "/framed" ? FRAMED : req.url === "/closed" ? CLOSED : req.url === "/plain" ? PLAIN : page(req.url!.includes("pw")));
+  res.end(req.url === "/filled" ? FILLED : req.url === "/trap" ? TRAP(`http://localhost:${(site.address() as { port: number }).port}`) : req.url === "/trapped" ? TRAPPED : req.url === "/acts" ? ACTS : req.url === "/redraw" ? REDRAW : req.url === "/pay" ? PAY : req.url === "/start" ? START : req.url === "/parts" ? PARTS : req.url === "/framed" ? FRAMED : req.url === "/closed" ? CLOSED : req.url === "/plain" ? PLAIN : page(req.url!.includes("pw")));
 });
 await new Promise<void>((ok) => site.listen(0, "127.0.0.1", ok));
 const origin = `http://127.0.0.1:${(site.address() as { port: number }).port}`;
@@ -609,6 +627,23 @@ test("recording: a password field the page draws again as a text field under a n
   assert.equal(r.endShot, undefined);
 });
 
+test("recording: a password put in its field by a script, with nothing typed, is still taken out of the request that posts it", { skip: NO_CHROME, timeout: 120_000 }, async (t) => {
+  const tab = await freshTab(t, "/filled");
+  await rec.startRecording(tab);
+  const posted = server.posted.length;
+  await steps(1);
+  await click(tab, 50, 65);
+  await until("the post", () => server.posted.length === posted + 1);
+  await steps(3);
+  await new Promise((r) => setTimeout(r, rec.SHOT_AFTER_MS + 300));
+  const made = await rec.stopRecording(tab, { title: "Filled in" });
+  const r = loadReport(made!.id)!;
+  assert.equal(server.posted.at(-1), '{"p":"script-set-pass"}');
+  assert.deepEqual(r.steps.map((s) => [s.kind, (s as any).masked, (s as any).target?.css]), [["navigate", undefined, undefined], ["type", true, "#pw"], ["click", undefined, "#send"]], "what the field held is a masked step before the click that sent it");
+  assert.ok(!JSON.stringify(r).includes("script-set-pass"), "and is nowhere in the report");
+  assert.equal(r.network.find((q) => q.url.endsWith("/api/save"))?.requestBody, '{"p":"[masked]"}');
+});
+
 test("recording: keys typed at a web component that keeps its fields closed are one note and never key steps; replay waits for a button to show before it's clicked", { skip: NO_CHROME, timeout: 120_000 }, async (t) => {
   const tab = await freshTab(t, "/closed");
   const { send } = await b.tabDriver(tab);
@@ -743,4 +778,26 @@ test("replay: at the end the tab has the size the browser has it down as then, n
   assert.equal(await inPilot("innerWidth"), was.width - 120, "put back as the browser has it");
   b.crewDone(pilot.id);
   await until("the held size to be applied", async () => (await (await b.tabDriver(tab)).send("Runtime.evaluate", { expression: "innerWidth", returnByValue: true })).result.value === was.width - 200 || undefined);
+});
+
+test("replay: a report from outside doesn't click into a frame on a page it named, or press keys while the keyboard is in one", { skip: NO_CHROME, timeout: 120_000 }, async () => {
+  await closePilot();
+  const from = { via: "link" as const, at: new Date().toISOString() };
+  const yes = async () => undefined;
+  const paid = server.paid.length;
+  const settle = () => new Promise((r) => setTimeout(r, 700));
+  // The click's target is the frame: before, it was clicked, and the page in it (another site's) took the click.
+  const click = await replayReport(pilot, { ...handMade([{ kind: "click", target: { tag: "iframe", css: "#f" }, x: 100, y: 50 }], "/trap"), from }, { outside: yes });
+  await settle();
+  assert.deepEqual([click.stopped?.n, click.stopped?.kind, server.paid.length], [2, "refused", paid], JSON.stringify(click.stopped));
+  assert.match(click.stopped!.why, /is a frame, or has one in front of it there[^\n]*The click wasn't done\.$/);
+  // A click on the page's own button puts the keyboard in the frame, and the keys after it would be typed into the other site's page.
+  const keys = await replayReport(pilot, { ...handMade([{ kind: "click", target: { tag: "button", css: "#go" }, x: 100, y: 220 }, { kind: "key", key: "x", code: "KeyX", modifiers: [] }, { kind: "key", key: "Enter", code: "Enter", modifiers: [] }], "/trap"), from }, { outside: yes });
+  await settle();
+  assert.deepEqual([keys.stopped?.n, keys.stopped?.kind, server.paid.length], [3, "refused", paid], JSON.stringify(keys.stopped));
+  assert.match(keys.stopped!.why, /^The keyboard is in a frame on the page[^\n]*The key wasn't pressed\.$/);
+  // A report recorded here is replayed as it was: the frame takes its click.
+  const own = await replayReport(pilot, handMade([{ kind: "click", target: { tag: "iframe", css: "#f" }, x: 100, y: 50 }], "/trap"));
+  await until("the frame's page to get the click", () => server.paid.length === paid + 1);
+  assert.equal(own.stopped, undefined, JSON.stringify(own.stopped));
 });

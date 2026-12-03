@@ -37,13 +37,16 @@
 // What was named in the asking is then all it may act on. A step of such a report that doesn't say
 // which page it's done on refuses the replay (there'd be no site to name); the first step's page
 // is always opened, so it never starts on whatever the tab happened to be showing; and before each
-// step the tab's own address is looked at, and a site that wasn't named stops it there.
+// step the tab's own address is looked at, and a site that wasn't named stops it there. A frame
+// on a named page is another page, of whatever site: such a report's click isn't done where it
+// would land in a frame, nor its keys pressed while the keyboard is in one. (A recording never has
+// a step done inside a frame, so nothing recorded is lost by it.)
 
 import type { BrowserCrew } from "../../shared/browser.js";
 import type { BugReport, StepLocator } from "../../shared/bugreport.js";
 import { BrowserHeld, crewDriver, crewLogs, crewOpen, crewPage, sensitiveField, tabDriver, type FieldInfo } from "./browser.service.js";
 import { failuresOf, requestLine, stepLine } from "./bugreport.service.js";
-import { actExpression, sayLocator, setFocusedExpression } from "./locators.service.js";
+import { actExpression, focusInFrameExpression, sayLocator, setFocusedExpression } from "./locators.service.js";
 
 export type ReplayStep = { n: number; did: string; ok: boolean; said?: string };
 export type ReplayResult = {
@@ -225,7 +228,7 @@ export async function replayReport(who: BrowserCrew, report: BugReport, o: Repla
           break;
         }
       }
-      type Acted = { found: boolean; by?: string; many?: number; moved?: boolean; x?: number; y?: number; shown?: boolean; covered?: string; out?: boolean; has?: boolean; field?: FieldInfo; value?: string; wrong?: string };
+      type Acted = { found: boolean; by?: string; many?: number; moved?: boolean; x?: number; y?: number; shown?: boolean; covered?: string; out?: boolean; frame?: boolean; has?: boolean; field?: FieldInfo; value?: string; wrong?: string };
       const once = async (what: Parameters<typeof actExpression>[1], value?: unknown) => {
         const target = (s as { target?: StepLocator }).target;
         const r = await d.send("Runtime.evaluate", { expression: actExpression(target!, what, value), returnByValue: true, awaitPromise: true });
@@ -262,6 +265,7 @@ export async function replayReport(who: BrowserCrew, report: BugReport, o: Repla
         if (!r.shown) { hidden("it couldn't be clicked"); break; }
         if (r.out) { out.stopped = { n: s.n, kind: "diverged", why: `${where()} is outside what the tab shows and couldn't be scrolled to, so it couldn't be clicked.` }; break; }
         if (r.covered) { out.stopped = { n: s.n, kind: "diverged", why: `${where()} is showing, but something else on the page (${r.covered}) is in front of it, so a click wouldn't reach it.` }; break; }
+        if (named && r.frame) { out.stopped = { n: s.n, kind: "refused", why: `${where()} is a frame, or has one in front of it there: what's in a frame is another page, and this report, which came from outside, isn't let act in one. The click wasn't done.` }; break; }
         if (r.field?.tag === "input" && r.field.type === "file") { out.stopped = { n: s.n, kind: "refused", why: "It's a file input: choosing a file for a page is left to the user." }; break; }
         found(r);
         await d.clickAt(r.x!, r.y!);
@@ -298,6 +302,11 @@ export async function replayReport(who: BrowserCrew, report: BugReport, o: Repla
           const r = await act("point", undefined, (r) => !!r.shown || !!r.has);
           if (!r.found) { lost(); break; }
           if (!r.shown && !r.has) { hidden("the key wasn't pressed"); break; }
+        }
+        if (named) {
+          // (No plain no, the page being between two documents included, is a yes.)
+          const inFrame = (await d.send("Runtime.evaluate", { expression: focusInFrameExpression, returnByValue: true }).catch((e) => { if (e instanceof Cut) throw e; return null; }))?.result?.value;
+          if (inFrame !== false) { out.stopped = { n: s.n, kind: "refused", why: "The keyboard is in a frame on the page, which is another page inside this one, and this report, which came from outside, isn't let act in one. The key wasn't pressed." }; break; }
         }
         const mods = s.modifiers.reduce((m, name) => m | (MODS[name] ?? 0), 0);
         await d.press(s.key, mods, s.code || undefined);

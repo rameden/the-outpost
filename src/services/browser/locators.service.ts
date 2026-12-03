@@ -252,10 +252,28 @@ export const RECORDER_SCRIPT = String.raw`(() => {
     return { sure: false };
   };
   const textField = (e) => e.isContentEditable || e.tagName === "TEXTAREA" || (e.tagName === "INPUT" && !/^(checkbox|radio|button|submit|reset|file|image|range|color)$/i.test(e.type));
+  // What a field holds that nobody typed: filled in by the browser, a password manager or the
+  // page's own script, with no input event to hear it by. It's told as typing is, before a click
+  // or an Enter that may send it, so it's known as something to take out of what's sent. Only a
+  // field that says by its type or its autocomplete that its contents aren't kept: what every
+  // other field holds isn't the recorder's to be told.
+  const told = new WeakMap();
+  const SAYS = /(^|\s)(current-password|new-password|one-time-code|cc-[a-z-]+)(\s|$)/;
+  const unheard = () => {
+    let n = 0;
+    for (const root of openRoots()) for (const e of root.querySelectorAll("input")) {
+      if (n >= 20) return;
+      if (!e.value || told.get(e) === e.value) continue;
+      if (String(e.type).toLowerCase() !== "password" && !SAYS.test(String(e.getAttribute("autocomplete") || "").toLowerCase())) continue;
+      told.set(e, e.value); n++;
+      tell({ kind: "type", target: describe(e), field: fieldOf(e), text: String(e.value).slice(0, 5000) });
+    }
+  };
   document.addEventListener("click", (ev) => {
     if (!ev.isTrusted || ev.detail === 0) return;
     const e = targetOf(ev);
     if (!e) return;
+    unheard();
     tell({ kind: "click", target: describe(e.closest(ACTIONABLE) || e), x: Math.round(ev.clientX), y: Math.round(ev.clientY) });
   }, true);
   const chose = (e) => {
@@ -269,6 +287,7 @@ export const RECORDER_SCRIPT = String.raw`(() => {
     if (!e) return;
     if (e.tagName === "SELECT") return chose(e);
     if (!textField(e)) return;
+    if (!e.isContentEditable) told.set(e, e.value);
     tell({ kind: "type", target: describe(e), field: fieldOf(e), text: String(e.isContentEditable ? e.innerText : e.value).slice(0, 5000) });
   }, true);
   document.addEventListener("change", (ev) => {
@@ -303,6 +322,7 @@ export const RECORDER_SCRIPT = String.raw`(() => {
     const multiline = !!e && (e.tagName === "TEXTAREA" || e.isContentEditable);
     const worth = held ? true : k === "Enter" ? !multiline : k === "Tab" || k === "Escape" ? true : !typing;
     if (!worth) return;
+    if (k === "Enter") unheard();
     const mods = [];
     if (ev.altKey) mods.push("alt"); if (ev.ctrlKey) mods.push("ctrl"); if (ev.metaKey) mods.push("meta"); if (ev.shiftKey) mods.push("shift");
     // Typed where there may be a field that can't be seen: which key isn't told, only that one was.
@@ -394,15 +414,18 @@ export function actExpression(loc: StepLocator, what: "point" | "focus" | "selec
   // What a click at its centre would land on, through open shadow roots: the thing itself, a part
   // of it, or what it's a part of (a click goes on up to it). Anything else is in front of it.
   // out: its centre isn't in what the tab shows, even after scrolling to it.
-  let covered = "", out = false;
+  // frame: what's there is a frame, so a click goes to the page inside it, which is another page.
+  const FRAME = /^(IFRAME|FRAME|OBJECT|EMBED)$/;
+  let covered = "", out = false, frame = FRAME.test(el.tagName);
   if (shown) {
     let hit = document.elementFromPoint(x, y);
     for (let i = 0; hit && hit.shadowRoot && i < 20; i++) { const inner = hit.shadowRoot.elementFromPoint(x, y); if (!inner || inner === hit) break; hit = inner; }
     const within = (a, b) => { for (let n = a; n; n = n.assignedSlot || n.parentNode || n.host) if (n === b) return true; return false; };
     if (!hit) out = true;
-    else if (!within(hit, el) && !within(el, hit)) { const tag = hit.tagName.toLowerCase(); covered = /^[a-z][a-z0-9-]{0,30}$/.test(tag) ? "<" + tag + ">" : "something"; }
+    else if (FRAME.test(hit.tagName)) frame = true;
+    if (hit && !within(hit, el) && !within(el, hit)) { const tag = hit.tagName.toLowerCase(); covered = /^[a-z][a-z0-9-]{0,30}$/.test(tag) ? "<" + tag + ">" : "something"; }
   }
-  return { found: true, by, many, moved, x, y, shown, covered, out, has: focused() === el, field: fieldOf(el), value: "value" in el ? String(el.value).slice(0, 5000) : "" };
+  return { found: true, by, many, moved, x, y, shown, covered, out, frame, has: focused() === el, field: fieldOf(el), value: "value" in el ? String(el.value).slice(0, 5000) : "" };
 })()`;
 }
 
@@ -412,6 +435,13 @@ export function actExpression(loc: StepLocator, what: "point" | "focus" | "selec
 export const showingExpression = (keys: string[]): string => `(() => {
 ${PAGE_LOCATORS}
 return showing(${JSON.stringify(keys)});
+})()`;
+
+// Is the keyboard in a frame? A key pressed then goes to the page inside it, which is another page.
+export const focusInFrameExpression = `(() => {
+${PAGE_LOCATORS}
+const a = focused();
+return !!a && /^(IFRAME|FRAME|OBJECT|EMBED)$/.test(a.tagName);
 })()`;
 
 // Set what the element with focus holds, where typing into it didn't (a date, a range): in the
