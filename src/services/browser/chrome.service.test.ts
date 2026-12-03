@@ -1,0 +1,83 @@
+// Finding Chrome, and whose the profile is: one Chrome on a profile, and a second process that
+// wants it leaves the first's alone. The second half runs a real Chrome, skipped where there's none.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { BrowserInUse, chromeArgs, chromeCandidates, findChrome, launchChrome, profileOwner, stopChrome } from "./chrome.service.ts";
+
+const found = findChrome();
+const NO_CHROME = "path" in found ? false : "no Chrome on this machine";
+
+test("on Linux Chrome is looked for in the usual places, then wherever PATH has one", () => {
+  const at = (dir: string, name: string) => join(dir, name);
+  const c = chromeCandidates("linux", { PATH: "/home/me/.nix-profile/bin:/usr/bin:relative/bin::/opt/tools" });
+  assert.ok(c.includes(at("/home/me/.nix-profile/bin", "chromium")));
+  assert.ok(c.includes(at("/opt/tools", "google-chrome-stable")));
+  assert.equal(c.some((p) => p.includes("relative")), false, "only whole paths");
+  assert.ok(c.indexOf(at("/usr/bin", "google-chrome")) < c.indexOf(at("/home/me/.nix-profile/bin", "google-chrome")), "the usual places first");
+  assert.equal(new Set(c).size, c.length, "each place once");
+  assert.deepEqual(findChrome({ PATH: "/opt/tools" }, (p) => p === at("/opt/tools", "chromium-browser"), "linux"), { path: at("/opt/tools", "chromium-browser") });
+  assert.ok("reason" in findChrome({ PATH: "/opt/tools" }, () => false, "linux"));
+  assert.deepEqual(chromeCandidates("linux", {}), chromeCandidates("linux", { PATH: "" }));
+  assert.equal(chromeCandidates("darwin", { PATH: "/opt/tools" }).some((p) => p.includes("tools")), false, "an app isn't on PATH");
+  assert.equal(chromeArgs("/p").some((a) => a.includes("no-sandbox")), false, "and it's never started without its sandbox");
+});
+
+test("a real Chrome: a second process that wants the profile leaves the first's Chrome alone and says the browser is in use", { skip: NO_CHROME, timeout: 120_000 }, async () => {
+  const path = (found as { path: string }).path;
+  const dir = mkdtempSync(join(tmpdir(), "mae-chrome-owner-"));
+  const profile = join(dir, "profile"), owner = join(dir, "profile.owner.json");
+  // Another process on this machine, standing in for a terminal session started in the same folder.
+  const other = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], { stdio: "ignore" });
+  const first = await launchChrome(path, profile);
+  const started = [first];
+  try {
+    const kept = JSON.parse(readFileSync(owner, "utf8"));
+    assert.deepEqual({ pid: kept.pid, chrome: kept.chrome }, { pid: process.pid, chrome: first.proc.pid });
+    assert.equal(profileOwner(profile), null, "ours: nobody else's");
+    assert.equal(profileOwner(profile, other.pid!)?.pid, process.pid, "and to the other process, ours");
+
+    await assert.rejects(launchChrome(path, profile, 40_000, other.pid!), (e: unknown) => e instanceof BrowserInUse && e.owner === process.pid && /in use by another Outpost process started in this folder/.test(e.message));
+    assert.equal(first.proc.exitCode, null);
+    assert.equal(first.proc.signalCode, null, "the first's Chrome wasn't ended");
+    assert.match(String((await first.cdp.send("Browser.getVersion")).product), /Chrome|Chromium|Edg/, "and still answers");
+    assert.ok(existsSync(join(profile, "DevToolsActivePort")), "with its port file where it was");
+    assert.equal(JSON.parse(readFileSync(owner, "utf8")).pid, process.pid);
+
+    // A file from before this machine last started, or one naming a pid that is something else now, holds nothing.
+    writeFileSync(owner, JSON.stringify({ ...kept, boot: kept.boot - 3_600_000 }));
+    assert.equal(profileOwner(profile, other.pid!), null, "another boot's");
+    writeFileSync(owner, JSON.stringify({ ...kept, chrome: other.pid }));
+    assert.equal(profileOwner(profile, 1)?.pid ?? null, process.platform === "win32" ? kept.pid : null, "a pid that isn't a Chrome on this profile (where that can be asked)");
+    writeFileSync(owner, JSON.stringify(kept));
+
+    // Stopped: the profile is nobody's, and the other process can have it.
+    stopChrome(first);
+    assert.equal(existsSync(owner), false);
+    await new Promise((ok) => first.proc.once("exit", ok));
+    const theirs = await launchChrome(path, profile, 40_000, other.pid!);
+    started.push(theirs);
+    assert.equal(profileOwner(profile)?.pid, other.pid);
+    await assert.rejects(launchChrome(path, profile), BrowserInUse, "now it's us who wait");
+    // That process dies without stopping its Chrome: its Chrome is a leftover, and the profile can be taken.
+    other.kill("SIGKILL");
+    await new Promise((ok) => other.once("exit", ok));
+    assert.equal(profileOwner(profile), null);
+    if (process.platform === "win32") { stopChrome(theirs); await new Promise((ok) => theirs.proc.once("exit", ok)); } // (Windows keeps no link to find a leftover by: it's left be)
+    const ours = await launchChrome(path, profile);
+    started.push(ours);
+    assert.ok(theirs.proc.exitCode !== null || theirs.proc.signalCode !== null || theirs.proc.killed, "the leftover was ended first");
+    assert.equal(JSON.parse(readFileSync(owner, "utf8")).pid, process.pid);
+    stopChrome(ours);
+    await new Promise((ok) => ours.proc.once("exit", ok));
+  } finally {
+    stopChrome(first);
+    // (What this test still holds of each Chrome it started: a helper of a Chrome that was ended outright can keep its end of the pipe a while.)
+    for (const c of started) { c.cdp.close(); c.proc.stderr?.destroy(); c.proc.unref(); }
+    other.kill("SIGKILL");
+    rmSync(dir, { recursive: true, force: true, maxRetries: 5 });
+  }
+});

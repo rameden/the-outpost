@@ -13,7 +13,15 @@ export type BrowserTab = {
   canGoForward: boolean;
   crew?: BrowserCrew; // the crew member whose tab this is: each one that browses gets one of its own
   emulation?: BrowserEmulation; // the size it's drawn at and its colour scheme (absent: fit to the panel, as the system)
+  // The page has put up a dialog (alert, confirm, prompt) and waits for its answer: nothing else
+  // on the page moves until it has one. Only ever on a tab of yours: a crew member's are answered
+  // as they open.
+  dialog?: BrowserDialog;
+  crashed?: boolean; // its page crashed: there until the tab is sent somewhere, or reloaded
 };
+
+// A dialog a page put up. value: what a prompt's box starts with.
+export type BrowserDialog = { type: "alert" | "confirm" | "prompt" | "beforeunload"; message: string; value?: string };
 
 // How a tab is drawn. size: "fit" keeps the tab the panel's size; "phone" and "tablet" give it that
 // fixed viewport (BROWSER_SIZES), drawn centred in the panel and scaled down to fit. scheme: what
