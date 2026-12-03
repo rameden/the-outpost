@@ -42,7 +42,8 @@ export type ReportStep = StepBase & (
   // What the field held once you'd finished typing in it. masked: a password or card field, so text is empty.
   | { kind: "type"; target: StepLocator; text: string; masked?: true }
   | { kind: "select"; target: StepLocator; value: string; option?: string }
-  | { kind: "key"; key: string; code: string; modifiers: string[]; target?: StepLocator }
+  // seen: the recorder could tell what the key went to (nothing hidden there), so it's kept as a key wherever it was pressed.
+  | { kind: "key"; key: string; code: string; modifiers: string[]; target?: StepLocator; seen?: true }
   | { kind: "scroll"; x: number; y: number; target?: StepLocator }
   // Your own words, put in while recording. wrong: "this is where it went wrong".
   // frame: not your words but the recorder's, saying focus went into a frame (whose own page a

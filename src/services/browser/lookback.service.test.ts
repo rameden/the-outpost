@@ -397,7 +397,7 @@ test("in Chrome: a new tab is kept from its first page, and Report what just hap
   await b.closeTab(tab);
 });
 
-test("what a masked field holds now is remembered while the tab is on its page, however long ago it was typed: the request that posts it comes later", () => {
+test("what a masked field holds now is remembered for as long as the tab is on its page, and for up to an hour on another page of its site: the request that posts it comes later", () => {
   const t = new lb.TabLookback("t", T0, fakeSend, { url: "http://x/login", title: "" });
   const pass = loc("#pass", { label: "Password" });
   let at = "http://x/login";
@@ -408,19 +408,42 @@ test("what a masked field holds now is remembered while the tab is on its page, 
   typed("slow-typed-pass", T0 + 20);
   // Six minutes on, still on the page: everything else from then is gone, and so is what the field
   // held before, but not what it holds now.
-  assert.equal(t.trim(T0 + 6 * MIN), undefined, "nothing left that will be too old: what's kept is kept for the page, not for a time");
+  assert.equal(t.trim(T0 + 6 * MIN), undefined, "nothing left to grow old: what the field holds is kept while the page is");
   assert.deepEqual([t.steps.length, t.heldSecrets()], [0, 1]);
+  // Hours on, the tab left open on the sign-in page with the password still in its field: it's kept, and the post is scrubbed.
+  assert.equal(t.trim(T0 + 6 * 60 * MIN), undefined);
+  assert.equal(t.heldSecrets(), 1, "a secret is kept for as long as its field still holds it");
+  t.request([req("hours", T0 + 6 * 60 * MIN, { method: "POST", status: 401, url: "http://x/api/login" })]);
+  t.body("hours", '{"p":"slow-typed-pass"}');
+  assert.equal(t.requests.get("hours")!.requestBody, '{"p":"[masked]"}');
+  t.requests.delete("hours");
   t.request([req("late", T0 + 6 * MIN, { method: "POST", status: 401, url: "http://x/api/login?p=slow-typed-pass" })]);
   t.body("late", '{"user":"ada","p":"slow-typed-pass","was":"first-try-pass"}');
   const late = t.requests.get("late")!;
   assert.deepEqual([late.url, late.requestBody], ["http://x/api/login?p=[masked]", '{"user":"ada","p":"[masked]","was":"first-try-pass"}'], "the one in the field is taken out; the one from before the window is no longer known");
-  // The tab has gone somewhere else, and nothing from that page is left in the buffer: forgotten.
-  at = "http://x/home";
-  t.trim(T0 + 12 * MIN);
+  // A form in several pages: the tab has gone on to the next page of the site, and the last one posts what the first asked for.
+  at = "http://x/signup/3";
+  assert.equal(t.trim(T0 + 12 * MIN), T0 + 20 + lb.HOLD_MS, "on another page of the site it's kept on a guess, and not for ever");
+  assert.equal(t.heldSecrets(), 1, "still the site it was typed on");
+  t.request([req("wizard", T0 + 12 * MIN, { method: "POST", url: "http://x/api/signup" })]);
+  t.body("wizard", '{"p":"slow-typed-pass"}');
+  assert.equal(t.requests.get("wizard")!.requestBody, '{"p":"[masked]"}');
+  // An hour after it was typed it's forgotten, the tab being on another page than its field's.
+  t.trim(T0 + 20 + lb.HOLD_MS - 1);
+  assert.equal(t.heldSecrets(), 1);
+  t.trim(T0 + 20 + lb.HOLD_MS + 1);
   assert.equal(t.heldSecrets(), 0);
+  // The tab has gone to another site, and nothing from that one is left in the buffer: forgotten.
+  at = "http://x/login";
+  typed("third-pass", T0 + 70 * MIN);
+  at = "http://elsewhere.example/home";
+  t.trim(T0 + 76 * MIN);
+  assert.equal(t.heldSecrets(), 0);
+  at = "http://x/login";
   // …but not while a step from that page is still in the buffer.
-  typed("another-pass", T0 + 13 * MIN);
-  t.hear(click(T0 + 17 * MIN, "http://x/login"));
-  t.trim(T0 + 19 * MIN);
+  typed("another-pass", T0 + 80 * MIN);
+  at = "http://elsewhere.example/home";
+  t.hear(click(T0 + 84 * MIN, "http://x/login"));
+  t.trim(T0 + 86 * MIN);
   assert.equal(t.heldSecrets(), 1, "its own step is too old, but the page's later one isn't");
 });
