@@ -133,7 +133,7 @@ export async function replayReport(who: BrowserCrew, report: BugReport, o: { fro
     const did = stepLine(s);
     if (s.kind === "note") {
       // (What was done in a frame isn't among the steps, so from here the page may not be where the recording's was.)
-      out.steps.push({ n: s.n, did, ok: true, ...(s.frame ? { said: "not replayed: what was done in the frame isn't in the report" } : {}) });
+      out.steps.push({ n: s.n, did, ok: true, ...(s.frame ? { said: "not replayed: what was done in the frame isn't in the report" } : s.closed ? { said: "not replayed: what was typed there isn't in the report" } : {}) });
       continue;
     }
     try {
@@ -166,11 +166,13 @@ export async function replayReport(who: BrowserCrew, report: BugReport, o: { fro
         return (r?.result?.value ?? { found: false }) as Acted;
       };
       // (Nothing is done to a thing that isn't found, so looking again does it once at most.)
-      const act = async (what: Parameters<typeof actExpression>[1], value?: unknown) => {
+      // showing: wait for it to be showing too, as a click needs (a button that fades in, or is
+      // shown once the page has its data, is there before it can be clicked).
+      const act = async (what: Parameters<typeof actExpression>[1], value?: unknown, showing = false) => {
         const until = Date.now() + FIND_MS;
         for (;;) {
           const r = await once(what, value).catch((e) => { if (Date.now() >= until) throw e; return { found: false } as Acted; }); // (a page between two documents can't answer)
-          if (r.found || Date.now() >= until) return r;
+          if ((r.found && (r.shown || !showing)) || Date.now() >= until) return r;
           await pause(100);
         }
       };
@@ -185,7 +187,7 @@ export async function replayReport(who: BrowserCrew, report: BugReport, o: { fro
       };
 
       if (s.kind === "click") {
-        const r = await act("point");
+        const r = await act("point", undefined, true);
         if (!r.found) { lost(); break; }
         if (!r.shown) { out.stopped = { n: s.n, kind: "diverged", why: `${sayLocator(s.target)} is on the page but isn't showing, so it couldn't be clicked.` }; break; }
         if (r.field?.tag === "input" && r.field.type === "file") { out.stopped = { n: s.n, kind: "refused", why: "It's a file input: choosing a file for a page is left to the user." }; break; }

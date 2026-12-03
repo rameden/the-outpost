@@ -36,7 +36,7 @@ import { startReleaseNotes } from "./services/outposts/releases.service.js";
 import { newSignInCode } from "./services/outposts/signin.service.js";
 import { endStreams, startLiveFeed } from "./services/run/livefeed.service.js";
 import { closeQueue, restoreQueue, runningWork, threadBusy } from "./services/run/queue.service.js";
-import { startFeedTrim, startJobTick, startPullRefresh, startUnasked, startUploadTidy } from "./services/jobs/ticks.service.js";
+import { startFeedTrim, startJobTick, startPullRefresh, startReportTidy, startUnasked, startUploadTidy } from "./services/jobs/ticks.service.js";
 import { startTriggerPolls } from "./services/jobs/trigger-work.service.js";
 import { learnYourName } from "./services/reports/home.service.js";
 import { ROUTES } from "./routes/table.js";
@@ -75,6 +75,7 @@ function startCamp() {
   // feed kept tidy, and (after the hand-overs) the brief, retros, debriefs, curator and night shift.
   startJobTick();
   startUploadTidy();
+  startReportTidy();
   startFeedTrim();
 
   // Conversations moved here from another outpost on this machine are taken in now and on a slow poll (handover.service.ts).

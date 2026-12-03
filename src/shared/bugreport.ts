@@ -47,7 +47,9 @@ export type ReportStep = StepBase & (
   // Your own words, put in while recording. wrong: "this is where it went wrong".
   // frame: not your words but the recorder's, saying focus went into a frame (whose own page a
   // recording doesn't follow), so something may have been done there that isn't among the steps.
-  | { kind: "note"; text: string; wrong?: true; frame?: true }
+  // closed: the recorder's too, saying keys were typed at a web component, which can keep its
+  // fields where the recorder can't see what they are: the keys themselves aren't kept.
+  | { kind: "note"; text: string; wrong?: true; frame?: true; closed?: true }
 );
 export type ReportStepKind = ReportStep["kind"];
 
@@ -125,6 +127,14 @@ export type BrowserLookback = { paused?: true; held?: true; since: number };
 // A ticket drafted from a report: nothing is filed until you save it in the ticket's own form.
 export type BugTicketDraft = { title: string; criteria: string[]; description: string; labels: string[]; priority: "low" | "medium" | "high"; from: { kind: "report"; id: string; title: string } };
 
+// How many reports an outpost keeps, how much room they may take together, and for how long
+// (stores/bugreports.store.ts). Here so the page can say them.
+export const MAX_REPORTS = 200;
+export const MAX_REPORT_BYTES = 1024 * 1024 * 1024;
+export const MAX_REPORT_DAYS = 90;
+// The rule in a sentence, wherever the page says it (Settings, Devices).
+export const REPORT_KEEPING = `A bug report is kept for ${MAX_REPORT_DAYS} days from when this outpost first had it, then deleted, pictures and all: what went is said in the feed. One that a ticket or a conversation still refers to is kept on. There's room for ${MAX_REPORTS} reports or ${MAX_REPORT_BYTES / 1024 / 1024 / 1024} GB together; past either, a new one is refused until you delete some, and none is deleted to make room.`;
+
 export const isFailed = (r: Pick<ReportRequest, "status" | "error">) => !!r.error || (r.status ?? 0) >= 400;
 
 // A locator in words, for a step's line: button "Save", the field labelled "Email", <div> "Total".
@@ -149,7 +159,7 @@ export function stepLine(s: ReportStep): string {
     case "select": return `Choose ${JSON.stringify(s.option || s.value)} in ${sayLocator(s.target)}`;
     case "key": return `Press ${[...s.modifiers, s.key === " " ? "Space" : s.key].join("+")}${s.target ? ` in ${sayLocator(s.target)}` : ""}`;
     case "scroll": return `Scroll ${s.target ? sayLocator(s.target) : "the page"} to ${s.x}, ${s.y}`;
-    case "note": return s.wrong ? `This is where it went wrong${s.text ? `: ${s.text}` : ""}` : s.frame ? s.text : `Note: ${s.text}`;
+    case "note": return s.wrong ? `This is where it went wrong${s.text ? `: ${s.text}` : ""}` : s.frame || s.closed ? s.text : `Note: ${s.text}`;
   }
 }
 

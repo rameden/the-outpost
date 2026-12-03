@@ -18,7 +18,7 @@
 
 import { BUG_REPORT_VERSION, type BugReport, type BugReportSummary, type ReportOrigin, type ReportStep, type StepLocator } from "../../shared/bugreport.js";
 import type { BrowserConsoleLine } from "../../shared/browser.js";
-import { buildReport, MAX_STEPS, tidyLocator, type RecordedRequest } from "../../shared/reportbuild.js";
+import { buildReport, closedNote, MAX_STEPS, recorderNote, tidyLocator, typedBlind, type RecordedRequest } from "../../shared/reportbuild.js";
 import { REPORT_FILE, SHOTS_DIR, SHOT_NAME } from "../../shared/reportpack.js";
 import { newReportId, saveReport } from "../../stores/bugreports.store.js";
 import { fixable } from "../../utils/errors.js";
@@ -90,12 +90,18 @@ function stepFrom(raw: unknown, n: number): ReportStep {
     }
     case "key": {
       if (typeof s.key !== "string" || !s.key || s.key.length > 20 || !Array.isArray(s.modifiers)) throw bad();
-      return { ...base, kind: "key", key: s.key, code: text(s.code, 20), modifiers: s.modifiers.filter((m): m is string => ["alt", "ctrl", "meta", "shift"].includes(m as string)), ...may() };
+      const key = { key: s.key, code: text(s.code, 20), modifiers: s.modifiers.filter((m): m is string => ["alt", "ctrl", "meta", "shift"].includes(m as string)), ...may() };
+      // (From a build that still kept keys typed at a web component: here they're the note they'd be now.)
+      if (typedBlind(key)) return { ...base, kind: "note", text: closedNote(key.target!.tag), closed: true };
+      return { ...base, kind: "key", ...key };
     }
     case "scroll": return { ...base, kind: "scroll", x: int(s.x), y: int(s.y), ...may() };
     case "note": {
       if (typeof s.text !== "string") throw bad();
-      return { ...base, kind: "note", text: s.text.slice(0, 2000), ...(s.wrong === true ? { wrong: true as const } : {}), ...(s.frame === true ? { frame: true as const } : {}) };
+      // The recorder's own notes are in the recorder's words, whatever the file has for them.
+      if (s.frame === true) return { ...base, kind: "note", text: recorderNote("frame", s.text), frame: true };
+      if (s.closed === true) return { ...base, kind: "note", text: recorderNote("closed", s.text), closed: true };
+      return { ...base, kind: "note", text: s.text.slice(0, 2000), ...(s.wrong === true ? { wrong: true as const } : {}) };
     }
     default: throw bad();
   }
@@ -143,7 +149,7 @@ export function readReportArchive(archive: Buffer, origin: Pick<ReportOrigin, "v
     const step = stepFrom(raw, i + 1);
     // (A masked step has no picture, here as when recording: one shows what was typed, and a
     // recorder from before that rule may have sent it. It's left behind unread.)
-    if (step.kind === "type" && step.masked) return step;
+    if ((step.kind === "type" && step.masked) || (step.kind === "note" && step.closed)) return step;
     const shot = picture((raw as Obj).shot, `${i + 1}.jpg`);
     return shot ? { ...step, shot } : step;
   });

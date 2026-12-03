@@ -178,7 +178,8 @@ function showing(keys) {
     try { found = root.querySelectorAll(css); } catch (e) { continue; }
     for (const e of found) {
       if (!visible(e)) continue;
-      if (e.tagName === "IFRAME" || e.tagName === "FRAME") return { held: true };
+      // (A frame, or a web component keys were typed at: what's in it can't be seen from here.)
+      if (e.tagName === "IFRAME" || e.tagName === "FRAME" || e.tagName.indexOf("-") > 0) return { held: true };
       const held = e.isContentEditable ? e.innerText : e.value;
       if (held && !(e.tagName === "INPUT" && String(e.type).toLowerCase() === "password")) return { held: true };
     }

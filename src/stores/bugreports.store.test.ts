@@ -59,7 +59,7 @@ test("removing a report removes its folder", () => {
 
 const DAY = 24 * 60 * 60 * 1000;
 const aged = (path: string, ms: number) => { const t = new Date(Date.now() - ms); utimesSync(path, t, t); };
-const folders = () => readdirSync(REPORTS_DIR).sort();
+const folders = () => readdirSync(REPORTS_DIR).filter((n) => n !== ".listed.json").sort(); // .listed.json: when each report was first here
 
 test("a report that couldn't be written leaves nothing behind: no folder with pictures and no report", () => {
   rmSync(REPORTS_DIR, { recursive: true, force: true });
@@ -90,9 +90,9 @@ test("what a crash left half-written is swept, once it's old enough not to be a 
   writeFileSync(join(REPORTS_DIR, "notes.txt"), "not the store's");
 
   assert.deepEqual(listReports().map((r) => r.id), ["br-bbbbbbb1"], "none of them is listed");
-  assert.deepEqual(sweepReports(), { unfinished: 2, old: 0 });
+  assert.deepEqual(sweepReports(), { unfinished: 2, old: [], held: 0 });
   assert.deepEqual(folders(), [".new-br-ccccccc4", "br-bbbbbbb1", "br-ccccccc2", "br-ccccccc5", "notes.txt"], "the old ones went; the ones that may be being written now, and everything else, stayed");
-  assert.deepEqual(sweepReports(Date.now() + 60 * 60_000), { unfinished: 2, old: 0 });
+  assert.deepEqual(sweepReports({ now: Date.now() + 60 * 60_000 }), { unfinished: 2, old: [], held: 0 });
   assert.deepEqual(folders(), ["br-bbbbbbb1", "br-ccccccc5", "notes.txt"]);
   rmSync(join(REPORTS_DIR, "br-ccccccc5"), { recursive: true });
   rmSync(join(REPORTS_DIR, "notes.txt"));
@@ -103,8 +103,8 @@ test("the list is read from each report's summary, not its report.json, and a re
   saveReport(big, new Map());
   const path = (id: string, name: string) => join(REPORTS_DIR, id, name);
   const summary = JSON.parse(readFileSync(path("br-ddddddd1", "summary.json"), "utf8"));
-  assert.deepEqual({ ...summary, kept: "", bytes: 0 }, { id: "br-ddddddd1", title: "Report br-ddddddd1", created: "2026-12-02T10:00:00.000Z", url: "http://localhost:5173/", steps: 1, errors: 1, failed: 1, from: "link", version: 1, kept: "", bytes: 0 });
-  assert.ok(summary.bytes > 0 && Date.now() - Date.parse(summary.kept) < 60_000);
+  assert.deepEqual({ ...summary, bytes: 0 }, { id: "br-ddddddd1", title: "Report br-ddddddd1", created: "2026-12-02T10:00:00.000Z", url: "http://localhost:5173/", steps: 1, errors: 1, failed: 1, from: "link", version: 1, bytes: 0 });
+  assert.ok(summary.bytes > 0);
   assert.deepEqual(listReports()[0], { id: "br-ddddddd1", title: "Report br-ddddddd1", created: "2026-12-02T10:00:00.000Z", url: "http://localhost:5173/", steps: 1, errors: 1, failed: 1, from: "link" }, "what the list gives is the summary's own fields and no more");
   // Listing doesn't open report.json: one too broken to parse is still listed from its summary (and opening it says it's gone).
   writeFileSync(path("br-ddddddd1", "report.json"), "{ not json");
@@ -125,11 +125,11 @@ test("the list is read from each report's summary, not its report.json, and a re
   rmSync(join(REPORTS_DIR, "br-ddddddd1"), { recursive: true });
 });
 
-test("reports are kept for a time and up to a size: an old one is swept, and past the size a new one waits for room", () => {
+test("reports are kept for a time and up to a size: an old one is swept and said, and past the size a new one waits for room", () => {
   assert.deepEqual([MAX_REPORTS, MAX_REPORT_BYTES, MAX_REPORT_DAYS], [200, 1024 * 1024 * 1024, 90]);
   saveReport(report("br-eeeeeee1", "2020-01-01T10:00:00.000Z"), new Map([["1.jpg", Buffer.alloc(5000)]]));
-  // Age is counted from when it was saved here, not from the date the report gives itself (an imported one says what it likes).
-  assert.deepEqual(sweepReports(Date.now() + 89 * DAY), { unfinished: 0, old: 0 });
+  // Age is counted from when it was first here, not from the date the report gives itself (an imported one says what it likes).
+  assert.deepEqual(sweepReports({ now: Date.now() + 89 * DAY }), { unfinished: 0, old: [], held: 0 });
   assert.deepEqual(listReports().map((r) => r.id), ["br-bbbbbbb1", "br-eeeeeee1"]);
 
   // Size: everything kept, pictures and all.
@@ -144,6 +144,52 @@ test("reports are kept for a time and up to a size: an old one is swept, and pas
   removeReport("br-eeeeeee1");
   saveReport(report("br-eeeeeee2", "2026-12-03T10:00:00.000Z"), new Map(), limits);
 
-  assert.deepEqual(sweepReports(Date.now() + 91 * DAY), { unfinished: 0, old: 2 });
+  // What a sweep deletes it answers, by each one's line of the list, for whoever called to say.
+  const went = sweepReports({ now: Date.now() + 91 * DAY });
+  assert.deepEqual([went.unfinished, went.held, went.old.map((r) => [r.id, r.title]).sort()], [0, 0, [["br-bbbbbbb1", "Report br-bbbbbbb1"], ["br-eeeeeee2", "Report br-eeeeeee2"]]]);
   assert.deepEqual(folders(), []);
+});
+
+test("nothing is deleted from inside a save or a listing, a report something refers to is held back, and a folder copied in starts its days when it arrives", () => {
+  const listed = join(REPORTS_DIR, ".listed.json");
+  const firstHere = (): Record<string, string> => JSON.parse(readFileSync(listed, "utf8"));
+  const longAgo = new Date(Date.now() - 400 * DAY).toISOString();
+  saveReport(report("br-fffffff1", "2026-12-01T10:00:00.000Z"), new Map());
+  saveReport(report("br-fffffff2", "2026-12-01T11:00:00.000Z"), new Map());
+  assert.deepEqual(Object.keys(firstHere()).sort(), ["br-fffffff1", "br-fffffff2"], "when each was first here is the outpost's own note, beside the folders");
+  assert.ok(Date.now() - Date.parse(firstHere()["br-fffffff1"]) < 60_000);
+
+  // Both have been here a year and more. Listing them, checking for room and saving another delete nothing.
+  writeFileSync(listed, JSON.stringify({ "br-fffffff1": longAgo, "br-fffffff2": longAgo }));
+  assert.deepEqual(listReports().map((r) => r.id), ["br-fffffff2", "br-fffffff1"]);
+  roomForReport();
+  saveReport(report("br-fffffff3", "2026-12-01T12:00:00.000Z"), new Map());
+  assert.deepEqual(listReports().map((r) => r.id), ["br-fffffff3", "br-fffffff2", "br-fffffff1"], "only the sweep deletes, and only when it's called");
+  assert.equal(firstHere()["br-fffffff1"], longAgo);
+
+  // A folder copied in from another outpost, or out of a backup: its files are old, and so is whatever its own summary says.
+  const copied = join(REPORTS_DIR, "br-fffffff4");
+  mkdirSync(join(copied, "shots"), { recursive: true });
+  writeFileSync(join(copied, "report.json"), JSON.stringify(report("br-fffffff4", "2024-01-01T10:00:00.000Z")));
+  writeFileSync(join(copied, "summary.json"), JSON.stringify({ id: "br-fffffff4", title: "Report br-fffffff4", created: "2024-01-01T10:00:00.000Z", url: "http://localhost:5173/", steps: 1, errors: 1, failed: 1, version: 1, kept: "2024-01-01T10:00:00.000Z", bytes: 400 }));
+  for (const path of [join(copied, "report.json"), join(copied, "summary.json"), copied]) aged(path, 400 * DAY);
+
+  // The sweep that first finds it leaves it; of the two old ones, the one a ticket or a conversation refers to is held back.
+  const went = sweepReports({ keep: (id) => id === "br-fffffff2" });
+  assert.deepEqual([went.old.map((r) => r.id), went.held], [["br-fffffff1"], 1]);
+  assert.deepEqual(folders(), ["br-fffffff2", "br-fffffff3", "br-fffffff4"]);
+  assert.ok(Date.now() - Date.parse(firstHere()["br-fffffff4"]) < 60_000, "its days start now");
+  assert.equal(firstHere()["br-fffffff1"], undefined, "and one that's gone isn't remembered");
+  assert.equal("kept" in listReports().find((r) => r.id === "br-fffffff4")!, false, "what its summary said of when it was kept isn't passed on");
+  assert.deepEqual(sweepReports({ now: Date.now() + 89 * DAY, keep: (id) => id === "br-fffffff2" }).old, []);
+  assert.deepEqual(sweepReports({ now: Date.now() + 91 * DAY, keep: (id) => id === "br-fffffff2" }).old.map((r) => r.id).sort(), ["br-fffffff3", "br-fffffff4"]);
+  // Once nothing refers to it any more, it goes like the rest.
+  assert.deepEqual(sweepReports().old.map((r) => r.id), ["br-fffffff2"]);
+
+  // A note of first times that can't be read starts everyone's days again: longer, never shorter.
+  saveReport(report("br-fffffff5", "2026-12-01T10:00:00.000Z"), new Map());
+  writeFileSync(listed, JSON.stringify(["not", "a", "map"]));
+  assert.deepEqual(sweepReports().old, []);
+  assert.ok(Date.now() - Date.parse(firstHere()["br-fffffff5"]) < 60_000);
+  removeReport("br-fffffff5");
 });

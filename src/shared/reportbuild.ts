@@ -39,7 +39,8 @@ const sameTarget = (a?: StepLocator, b?: StepLocator) => (a && b ? placeOn(a) ==
 export const continues = (last: ReportStep | NewStep | undefined, s: NewStep): boolean =>
   !!last && last.kind === s.kind && last.url === s.url && (s.kind === "note"
     // (Focus going into the same frame again, with nothing done in the page between, is said once.)
-    ? !!s.frame && !!(last as { frame?: true }).frame && (last as { text: string }).text === s.text
+    // (And keys typed at one web component are one note, however many keys.)
+    ? ((!!s.frame && !!(last as { frame?: true }).frame) || (!!s.closed && !!(last as { closed?: true }).closed)) && (last as { text: string }).text === s.text
     : (s.kind === "type" || s.kind === "scroll" || s.kind === "select") && sameTarget((last as { target?: StepLocator }).target, s.target));
 export function addStep(steps: ReportStep[], s: NewStep, max = MAX_STEPS): ReportStep | null {
   const last = steps.at(-1);
@@ -337,9 +338,31 @@ export function frameNote(m: { title?: unknown; name?: unknown; src?: unknown })
   let host = "", path = "";
   try { const u = new URL(s(m.src)); if (/^https?:$/.test(u.protocol)) { host = u.host; path = u.pathname; } } catch { /* about:blank, srcdoc, or nothing */ }
   const guarded = GUARDED_FRAME.test(`${s(m.title)} ${s(m.name)} ${host}${path}`);
-  // (Only the frame's site is named: its title is the page's to write, and a note reads as yours.)
-  return { guarded, text: `Focus went into a frame here${host ? ` (${host})` : ""}: what's done inside a frame isn't recorded, so there may be steps missing.` +
-    (guarded ? " It looks like one that takes a payment or a sign-in, so no picture is kept while it's showing." : "") };
+  return { guarded, text: frameText(host, guarded) };
+}
+// (Only the frame's site is named: its title is the page's to write, and a note reads as yours.)
+const FRAME_GUARDED = " It looks like one that takes a payment or a sign-in, so no picture is kept while it's showing.";
+const frameText = (host: string, guarded: boolean) => `Focus went into a frame here${host ? ` (${host})` : ""}: what's done inside a frame isn't recorded, so there may be steps missing.${guarded ? FRAME_GUARDED : ""}`;
+
+// A key that puts a character in, pressed at a custom element (a tag with a hyphen in it). A web
+// component can keep its fields in a closed shadow root, and then the page's recorder is told of
+// the component and never of the field: it can't know a password field from a search box, so
+// every key would be kept as a plain key step, a password's included. So none is: the keys become
+// one note, and the component is held with the masked fields (holding nothing) so pictures wait
+// while it shows. A key that types nothing (Enter, Tab, an arrow) and a shortcut are still steps.
+export const typedBlind = (s: { key: string; modifiers: string[]; target?: StepLocator }): boolean =>
+  !!s.target && s.target.tag.includes("-") && [...s.key].length === 1 && !s.modifiers.includes("ctrl") && !s.modifiers.includes("meta");
+const COMPONENT = /^[a-z][a-z0-9._-]{0,60}$/;
+export const closedNote = (tag: string) =>
+  `Keys were typed at ${COMPONENT.test(tag) ? `<${tag}>` : "a web component"} here. A component like that can keep its fields where the recorder can't tell what they are, so the keys aren't recorded, and no picture is kept while it's showing.`;
+
+// The recorder's own notes as a report from a file has them, in the recorder's words again: such
+// a note is shown as the recorder's and not as "Note: …", so its words aren't the file's to choose.
+// Only which site a frame was on, whether it looked guarded, and which component, are taken from it.
+export function recorderNote(kind: "frame" | "closed", text: string): string {
+  if (kind === "closed") return closedNote(/^Keys were typed at <([^<>\s]{1,61})> here\./.exec(text)?.[1] ?? "");
+  const host = /^Focus went into a frame here \(([a-z0-9.-]{1,253}(?::\d{1,5})?)\): /i.exec(text)?.[1] ?? "";
+  return frameText(host.toLowerCase(), text.endsWith(FRAME_GUARDED));
 }
 
 export const MAX_MESSAGE = 30_000;
@@ -369,6 +392,7 @@ export function heardStep(payload: string, here: string, now = Date.now(), ear?:
   if (m.kind === "select" && target && typeof m.value === "string") return { when, step: { kind: "select", target, value: m.value.slice(0, 500), ...(typeof m.option === "string" && m.option ? { option: m.option.slice(0, 120) } : {}), at: 0, url } };
   if (m.kind === "key" && typeof m.key === "string" && m.key.length <= 20) {
     const modifiers = (Array.isArray(m.modifiers) ? m.modifiers : []).filter((x): x is string => ["alt", "ctrl", "meta", "shift"].includes(x as string));
+    if (target && typedBlind({ key: m.key, modifiers, target })) return { when, step: { kind: "note", text: closedNote(target.tag), closed: true, at: 0, url }, secret: { css: fieldKey(url, target), text: "" } };
     return { when, step: { kind: "key", key: m.key, code: typeof m.code === "string" ? m.code.slice(0, 20) : "", modifiers, ...(target ? { target } : {}), at: 0, url } };
   }
   if (m.kind === "scroll") return { when, step: { kind: "scroll", x: num(m.x), y: num(m.y), ...(target ? { target } : {}), at: 0, url } };

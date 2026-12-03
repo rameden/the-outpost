@@ -66,6 +66,16 @@ const FRAMED = `<!doctype html><title>App</title><body style="margin:0;font:16px
 <button id="before" style="position:absolute;left:0;top:0;width:200px;height:40px">Before</button>
 <iframe src="/app" title="Preview" style="position:absolute;left:0;top:60px;width:400px;height:150px;border:0"></iframe>
 <iframe src="/pay" title="Secure card payment" style="position:absolute;left:0;top:230px;width:400px;height:150px;border:0"></iframe>`;
+// A web component that keeps its field in a closed shadow root, and a button that shows a moment after the page is there.
+const CLOSED = `<!doctype html><title>App</title><body style="margin:0;font:16px sans-serif">
+<x-vault id="vault" style="position:absolute;left:0;top:40px;width:300px;height:40px;display:block"></x-vault>
+<button id="late" style="position:absolute;left:0;top:200px;width:200px;height:60px;visibility:hidden" onclick="fetch('/api/light', { method: 'POST' })">Unlock</button>
+<script>
+customElements.define("x-vault", class extends HTMLElement {
+  connectedCallback() { this.attachShadow({ mode: "closed" }).innerHTML = '<input type="text" aria-label="Passcode" style="width:290px;height:34px">'; }
+});
+setTimeout(() => { document.getElementById("late").style.visibility = "visible"; }, 1200);
+</script>`;
 const page = (pw: boolean) => `<!doctype html><title>App</title><body style="margin:0;font:16px sans-serif">
 <label for="name" style="position:absolute;left:0;top:0;height:30px">Name <select hidden><option>Zed</option></select></label>
 <input id="name" style="position:absolute;left:0;top:40px;width:300px;height:40px">
@@ -107,7 +117,7 @@ const site = http.createServer((req, res) => {
   // A page that sends whoever opens it on to the app at another host (the same machine, by its other name).
   if (req.url === "/hop") { res.writeHead(302, { location: `http://localhost:${(site.address() as { port: number }).port}/app` }); return res.end(); }
   res.writeHead(200, { "content-type": "text/html" });
-  res.end(req.url === "/pay" ? PAY : req.url === "/start" ? START : req.url === "/parts" ? PARTS : req.url === "/framed" ? FRAMED : page(req.url!.includes("pw")));
+  res.end(req.url === "/pay" ? PAY : req.url === "/start" ? START : req.url === "/parts" ? PARTS : req.url === "/framed" ? FRAMED : req.url === "/closed" ? CLOSED : page(req.url!.includes("pw")));
 });
 await new Promise<void>((ok) => site.listen(0, "127.0.0.1", ok));
 const origin = `http://127.0.0.1:${(site.address() as { port: number }).port}`;
@@ -508,4 +518,44 @@ test("replay: a report from outside acts only on the sites that were named: not 
   // (The same steps in a report recorded here go by the old rule: the step is tried, and where the page then is tells.)
   const here = await replayReport(pilot, { ...hop, from: undefined });
   assert.notEqual(here.stopped?.kind, "refused");
+});
+
+test("recording: keys typed at a web component that keeps its fields closed are one note and never key steps; replay waits for a button to show before it's clicked", { skip: NO_CHROME, timeout: 120_000 }, async (t) => {
+  const tab = await freshTab(t, "/closed");
+  const { send } = await b.tabDriver(tab);
+  await rec.startRecording(tab);
+  const did = async (n: number) => { await steps(n); await new Promise((r) => setTimeout(r, rec.SHOT_AFTER_MS + 300)); };
+  const press = async (key: string, code: string) => {
+    await b.inputTab(tab, { kind: "key", type: "down", key, code, modifiers: 0 });
+    await b.inputTab(tab, { kind: "key", type: "up", key, code, modifiers: 0 });
+  };
+  await did(1);
+  await click(tab, 100, 60); await did(2); // the passcode field: the page's recorder is told of the component, not of the field in it
+  for (const ch of "hunter2") await press(ch, /\d/.test(ch) ? `Digit${ch}` : `Key${ch.toUpperCase()}`);
+  await did(3);
+  await press("Enter", "Enter"); await did(4);
+  await until("the button to show", async () => (await send("Runtime.evaluate", { expression: "getComputedStyle(document.getElementById('late')).visibility", returnByValue: true })).result.value === "visible" || undefined).catch(() => {});
+  await new Promise((r) => setTimeout(r, 1300));
+  const light = server.light;
+  await click(tab, 100, 230); await did(5);
+  await until("the click to reach the page", () => server.light === light + 1);
+  const made = await rec.stopRecording(tab, { title: "A closed component" });
+  const r = loadReport(made!.id)!;
+
+  assert.deepEqual(r.steps.map((s) => [s.kind, (s as any).key, (s as any).closed]), [["navigate", undefined, undefined], ["click", undefined, undefined], ["note", undefined, true], ["key", "Enter", undefined], ["click", undefined, undefined]],
+    "seven keys typed there are one note; a key that types nothing is still a step");
+  assert.equal((r.steps[2] as any).text, "Keys were typed at <x-vault> here. A component like that can keep its fields where the recorder can't tell what they are, so the keys aren't recorded, and no picture is kept while it's showing.");
+  assert.equal((r.steps[1] as any).target.css, "#vault");
+  assert.deepEqual(r.steps.filter((s) => s.shot).map((s) => s.n), [1, 2], "pictures until keys were typed there, and none after, with what was typed still showing");
+  assert.equal(r.endShot, undefined);
+
+  // Replayed from the last click on a page just opened: the button is there at once and shows 1.2 seconds on.
+  for (const x of b.browserState().tabs) if (x.crew?.id === pilot.id) await b.closeTab(x.id);
+  const again = await replayReport(pilot, r, { from: 5 });
+  assert.equal(again.stopped, undefined, JSON.stringify(again.stopped));
+  assert.equal(server.light, light + 2, "clicked once it was showing");
+  // The whole of it: the note says what it can't do.
+  const whole = await replayReport(pilot, r);
+  assert.equal(whole.stopped, undefined, JSON.stringify(whole.stopped));
+  assert.equal(whole.steps[2].said, "not replayed: what was typed there isn't in the report");
 });
