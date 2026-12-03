@@ -180,7 +180,7 @@ const askUser: Tool = {
 // anything, write to memory or the wiki, propose a skill, or touch scheduled jobs; it does the
 // piece it was given and reports back to whoever sent it.
 export const MAX_DEPTH = 2;
-export const LEAF_BLOCKED = new Set(["dispatch", "dispatch_helper", "ask_user", "remember", "project_remember", "wiki_write", "propose_skill", "schedule_job", "list_jobs", "cancel_job", "housekeeping"]);
+export const LEAF_BLOCKED = new Set(["dispatch", "dispatch_helper", "ask_user", "remember", "project_remember", "wiki_write", "propose_skill", "schedule_job", "list_jobs", "cancel_job", "housekeeping", "study_pull_requests"]);
 const toolName = (t: Tool) => ("name" in t.def ? t.def.name : "");
 export const sendsHelpers = (spec: Pick<AgentSpec, "id">) => spec.id !== "quartermaster" && agentSettings(spec.id).helpers === true;
 export const leafOf = (spec: AgentSpec): AgentSpec => ({ ...spec, tools: spec.tools.filter((t) => !LEAF_BLOCKED.has(toolName(t))) });
