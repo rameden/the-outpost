@@ -25,13 +25,15 @@ const isReport = (r: any): r is BugReport => !!r && typeof r === "object" && typ
   && typeof r.title === "string" && typeof r.created === "string" && Array.isArray(r.steps) && Array.isArray(r.console) && Array.isArray(r.network)
   && !!r.start && typeof r.start.url === "string" && !!r.viewport;
 
-// Save a new report with its pictures (name → JPEG). Refused once there are too many: delete some first.
+// Save a new report with its pictures (name → JPEG): those a step names, or the report as the
+// page was left, and no others. Refused once there are too many: delete some first.
 export function saveReport(report: BugReport, shots: Map<string, Buffer>): void {
   if (!ID_RE.test(report.id)) throw refuse(400, "That isn't a report's id.");
   if (listReports().length >= MAX_REPORTS) throw refuse(409, `There are already ${MAX_REPORTS} bug reports: delete some you no longer need first.`);
   const dir = dirOf(report.id);
   mkdirSync(join(dir, "shots"), { recursive: true });
-  for (const [name, data] of shots) if (SHOT_RE.test(name)) writeFileSync(join(dir, "shots", name), data);
+  const named = new Set([...report.steps.map((s) => s.shot), report.endShot]);
+  for (const [name, data] of shots) if (SHOT_RE.test(name) && named.has(name)) writeFileSync(join(dir, "shots", name), data);
   writeJsonAtomic(join(dir, "report.json"), report);
 }
 

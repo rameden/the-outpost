@@ -15,6 +15,7 @@
 // What the recording becomes is capture.ts's business, which is the outpost's own code.
 
 import type { BugReport } from "../../../src/shared/bugreport.ts";
+import { maskedCss, pictured, SHOWING_GLOBAL } from "../../../src/shared/reportbuild.ts";
 import { archiveName, packReport, REPORT_ARCHIVE_TYPE } from "../../../src/shared/reportpack.ts";
 import { finish, hear, navigated, newCapture, newId, note, readLink, Refused, refused, seen, type Capture } from "./capture.ts";
 
@@ -61,6 +62,7 @@ const db = () => new Promise<IDBDatabase>((ok, no) => {
 const done = <T>(r: IDBRequest<T>) => new Promise<T>((ok, no) => { r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); });
 const shots = {
   put: async (name: string, data: Uint8Array) => { await done((await db()).transaction("shots", "readwrite").objectStore("shots").put(data, name)); },
+  drop: async (name: string) => { await done((await db()).transaction("shots", "readwrite").objectStore("shots").delete(name)); },
   clear: async () => { await done((await db()).transaction("shots", "readwrite").objectStore("shots").clear()); },
   all: async (): Promise<[string, Uint8Array][]> => {
     const store = (await db()).transaction("shots").objectStore("shots");
@@ -69,8 +71,19 @@ const shots = {
   },
 };
 
+// Is one of the recording's masked fields showing what it holds (a card number, a password with
+// "show password" on)? Asked of the recorder in the page, in its own world. If it can't say, yes.
+async function secretShowing(tabId: number, csses: string[]): Promise<boolean> {
+  if (!csses.length) return false;
+  try {
+    const [got] = await chrome.scripting.executeScript({ target: { tabId }, args: [SHOWING_GLOBAL, csses],
+      func: (name: string, c: string[]) => { const ask = (globalThis as Record<string, unknown>)[name]; return typeof ask === "function" ? ask(c) : null; } });
+    return got?.result !== false;
+  } catch { return true; }
+}
+
 // A picture of the tab as it shows, made the size of the page's own pixels (a dense screen gives
-// one several times that) and kept as a JPEG.
+// one several times that) and kept as a JPEG. None while a masked field is showing what it holds.
 async function picture(): Promise<Uint8Array | null> {
   const c = state.capture;
   if (!c || state.tabId === undefined || state.shotBytes > MAX_SHOT_BYTES) return null;
@@ -79,6 +92,7 @@ async function picture(): Promise<Uint8Array | null> {
   const wait = SHOT_GAP_MS - (Date.now() - lastShot);
   if (wait > 0) await new Promise((r) => setTimeout(r, wait));
   lastShot = Date.now();
+  if (await secretShowing(state.tabId, maskedCss(c.fields))) return null;
   try {
     const url: string = await chrome.tabs.captureVisibleTab(state.windowId, { format: "jpeg", quality: 70 });
     const bitmap = await createImageBitmap(await (await fetch(url)).blob());
@@ -104,13 +118,22 @@ function shoot(name: string): Promise<boolean> {
   line = next;
   return next;
 }
-// A picture a moment after a step, once what it did has shown. A step that changes again meanwhile (more typing) waits again.
+// A step's picture, kept with it. (A step that became a masked one meanwhile doesn't get it.)
+async function shootStep(n: number): Promise<void> {
+  const name = `${n}.jpg`;
+  if (!(await shoot(name))) return;
+  const st = state.capture?.steps[n - 1];
+  if (st && pictured(st)) { st.shot = name; save(); }
+  else await shots.drop(name).catch(() => {});
+}
+// A picture a moment after a step, once what it did has shown. A step that changes again
+// meanwhile (more typing) waits again. A masked step gets none, and none taken of it is kept.
 function shootLater(n: number): void {
   clearTimeout(pending.get(n));
-  pending.set(n, setTimeout(() => {
-    pending.delete(n);
-    void shoot(`${n}.jpg`).then((ok) => { const st = state.capture?.steps[n - 1]; if (ok && st) { st.shot = `${n}.jpg`; save(); } });
-  }, SHOT_AFTER_MS));
+  pending.delete(n);
+  const st = state.capture?.steps[n - 1];
+  if (st && !pictured(st)) { delete st.shot; void shots.drop(`${n}.jpg`).catch(() => {}); return; }
+  pending.set(n, setTimeout(() => { pending.delete(n); void shootStep(n); }, SHOT_AFTER_MS));
 }
 
 // ---- the page ----
@@ -172,7 +195,7 @@ async function stop(closed = false): Promise<void> {
   state.phase = "stopped";
   let end: End = { url: state.here ?? c.start.url, title: "", at: Date.now() };
   if (!closed && state.tabId !== undefined) {
-    for (const n of waiting) if (await shoot(`${n}.jpg`) && c.steps[n - 1]) c.steps[n - 1].shot = `${n}.jpg`;
+    for (const n of waiting) await shootStep(n);
     try { const at = (await chrome.scripting.executeScript({ target: { tabId: state.tabId }, func: probe }))[0].result; end = { ...end, url: at.url, title: at.title }; } catch { /* as last known */ }
     if (await shoot("end.jpg")) end.shot = true;
   }

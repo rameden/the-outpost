@@ -87,8 +87,47 @@ test("masking happens as things arrive: a typed password, a token in an address,
   assert.match(t.console[0].text, /logging in with \[masked\]/);
   assert.equal(t.requests.get("p")!.requestBody, '{"user":"ada","password":"[masked]","note":"pw is [masked]"}');
   assert.equal(t.heldSecrets(), 1, "what the field holds is kept apart, for a while");
-  t.trim(T0 + lb.SECRET_MS + 10);
-  assert.equal(t.heldSecrets(), 0, "and then forgotten");
+  // A minute on it's still known: the request that posts it may come that late.
+  t.trim(T0 + 2 * MIN);
+  assert.equal(t.heldSecrets(), 1);
+  t.request([req("late", T0 + 2 * MIN, { method: "POST", status: 200 })]);
+  t.body("late", "p=hunter2-very-secret&remember=1");
+  assert.equal(t.requests.get("late")!.requestBody, "p=[masked]&remember=1");
+  t.trim(T0 + lb.WINDOW_MS + 10);
+  assert.equal(t.heldSecrets(), 0, "and forgotten once it's as old as anything here gets");
+  assert.deepEqual(t.masked(), ["#pass"], "the field is still known as one that's masked");
+});
+
+test("a field judged masked stays so though it later says it's a text one, and every value it held is taken out of what arrives", () => {
+  const t = new lb.TabLookback("t", T0, fakeSend, { url: "", title: "" });
+  const pass = loc("#pass", { label: "Password" });
+  t.hear({ step: { kind: "type", target: pass, text: "", masked: true, at: 0, url: "http://x/login" }, when: T0, secret: { css: "#pass", text: "wrong-pass-1" } });
+  t.hear(click(T0 + 10, "http://x/login"));
+  // "Show password" was pressed: the page's script now calls it a text field, and says what it holds.
+  const k = t.hear({ step: { kind: "type", target: pass, text: "right-pass-2", at: 0, url: "http://x/login" }, when: T0 + 20 });
+  assert.deepEqual([(k.step as any).masked, (k.step as any).text], [true, ""]);
+  t.request([req("a", T0 + 30, { method: "POST", status: 401 })]);
+  t.body("a", '{"p":"wrong-pass-1"}');
+  t.line({ tab: "t", level: "log", text: "trying right-pass-2 after wrong-pass-1", at: T0 + 40 });
+  const held = JSON.stringify({ steps: t.steps.map((s) => s.step), console: t.console, requests: [...t.requests.values()] });
+  assert.ok(!/wrong-pass|right-pass/.test(held), held);
+  assert.equal(t.heldSecrets(), 2);
+});
+
+test("bodies are kept for what failed and then the newest: a chatty page's early calls don't use them all up", () => {
+  const t = new lb.TabLookback("t", T0, fakeSend, { url: "", title: "" });
+  for (let i = 0; i < 60; i++) {
+    assert.equal(t.request([req(`ok${i}`, T0 + i, { method: "POST" })]).length, 1, "each is asked for");
+    t.body(`ok${i}`, `{"n":${i}}`);
+  }
+  assert.equal(t.request([req("bad", T0 + 100, { method: "POST", status: 500 })]).length, 1, "the late one that failed is asked for too");
+  t.body("bad", '{"n":"the one that matters"}');
+  const holding = [...t.requests.values()].filter((r) => r.requestBody).map((r) => r.id);
+  assert.equal(holding.length, 40);
+  assert.ok(holding.includes("bad"));
+  assert.deepEqual(holding.slice(0, 2), ["ok21", "ok22"], "the oldest gave theirs up");
+  for (let i = 0; i < 60; i++) { t.request([req(`more${i}`, T0 + 200 + i, { method: "POST" })]); t.body(`more${i}`, "x=1"); }
+  assert.ok(t.requests.get("bad")!.requestBody, "and what failed keeps its body past newer calls that didn't");
 });
 
 test("the buffer made a report: steps numbered from 1, times counted from its start, pictures named by step, and a valid version-1 report", () => {
@@ -157,6 +196,46 @@ test("live: a recording holds the buffer off and it starts again empty; pausing 
   assert.deepEqual([lb.lookbackSize().tabs, browserLookbackOn(), b.browserState().lookback], [0, false, undefined]);
   rec.lookbackHooks.heard!("t9", click(Date.now()));
   assert.equal(lb.lookbackSize().steps, 0);
+});
+
+test("live: a masked step gets no picture, the one waiting is dropped, and none is taken while a masked field shows what it holds", async () => {
+  // The page's answer to "is a masked field showing what it holds?", and how many pictures were taken.
+  let showing: boolean | undefined = false, pictures = 0;
+  const send = async (method: string, params?: Record<string, unknown>) => {
+    if (method === "Runtime.evaluate" && String(params?.expression).includes("return showing(")) return { result: { value: showing } };
+    if (method === "Page.captureScreenshot") pictures++;
+    return fakeSend(method);
+  };
+  await lb.setLookbackMode({ on: true });
+  await lb.keepTab("t7", send);
+  const wait = () => new Promise((r) => setTimeout(r, rec.SHOT_AFTER_MS + 150));
+  const now = () => Date.now();
+  const card = { tag: "input", css: "#card", label: "Card number" };
+
+  rec.lookbackHooks.heard!("t7", click(now()));
+  await wait();
+  assert.deepEqual([pictures, lb.keptTab("t7")!.steps.map((k) => !!k.shot)], [1, [true]], "an ordinary step has its picture");
+
+  rec.lookbackHooks.heard!("t7", { step: { kind: "click", target: card, x: 1, y: 1, at: 0, url: "http://x/pay" }, when: now() });
+  rec.lookbackHooks.heard!("t7", { step: { kind: "type", target: card, text: "", masked: true, at: 0, url: "http://x/pay" }, when: now(), secret: { css: "#card", text: "4242424242424242" } });
+  showing = true;
+  await new Promise((r) => setTimeout(r, lb.SHOT_GAP_MS + rec.SHOT_AFTER_MS + 150));
+  assert.deepEqual([pictures, lb.keptTab("t7")!.steps.map((k) => !!k.shot)], [1, [true, false, false]], "none of the masked step, nor of the click whose picture was still waiting");
+
+  rec.lookbackHooks.heard!("t7", click(now()));
+  await new Promise((r) => setTimeout(r, lb.SHOT_GAP_MS + rec.SHOT_AFTER_MS + 150));
+  assert.deepEqual([pictures, lb.keptTab("t7")!.steps.at(-1)!.shot], [1, undefined], "the card number is still showing: the next step has none either");
+
+  showing = undefined; // (the page can't say: between pages, say)
+  rec.lookbackHooks.heard!("t7", { step: { kind: "click", target: loc("#other"), x: 1, y: 1, at: 0, url: "http://x/pay" }, when: now() });
+  await new Promise((r) => setTimeout(r, lb.SHOT_GAP_MS + rec.SHOT_AFTER_MS + 150));
+  assert.equal(pictures, 1, "without an answer there's no picture");
+
+  showing = false; // (the field was emptied, or the page moved on)
+  rec.lookbackHooks.heard!("t7", { step: { kind: "click", target: loc("#done"), x: 1, y: 1, at: 0, url: "http://x/done" }, when: now() });
+  await new Promise((r) => setTimeout(r, lb.SHOT_GAP_MS + rec.SHOT_AFTER_MS + 150));
+  assert.deepEqual([pictures, !!lb.keptTab("t7")!.steps.at(-1)!.shot], [2, true], "and pictures go on once it isn't");
+  await lb.setLookbackMode({ on: false });
 });
 
 test("a stale page script (from an earlier setting-up) isn't heard", () => {

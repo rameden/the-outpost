@@ -24,11 +24,11 @@ test("ids are br- and eight letters or digits", () => {
 
 test("a report is saved as a folder of its own, read back as saved, and listed newest first with what went wrong counted", () => {
   assert.deepEqual(listReports(), []);
-  saveReport(report("br-aaaaaaa1", "2026-12-01T10:00:00.000Z"), new Map([["1.jpg", Buffer.from("one")], ["end.jpg", Buffer.from("end")], ["../evil.jpg", Buffer.from("no")]]));
+  saveReport(report("br-aaaaaaa1", "2026-12-01T10:00:00.000Z", { endShot: "end.jpg" }), new Map([["1.jpg", Buffer.from("one")], ["end.jpg", Buffer.from("end")], ["../evil.jpg", Buffer.from("no")], ["2.jpg", Buffer.from("of a step that names no picture")]]));
   saveReport(report("br-aaaaaaa2", "2026-12-02T10:00:00.000Z"), new Map());
   assert.deepEqual(readdirSync(join(REPORTS_DIR, "br-aaaaaaa1")).sort(), ["report.json", "shots"]);
-  assert.deepEqual(readdirSync(join(REPORTS_DIR, "br-aaaaaaa1", "shots")).sort(), ["1.jpg", "end.jpg"], "only a report's own pictures are written");
-  assert.deepEqual(loadReport("br-aaaaaaa1"), report("br-aaaaaaa1", "2026-12-01T10:00:00.000Z"));
+  assert.deepEqual(readdirSync(join(REPORTS_DIR, "br-aaaaaaa1", "shots")).sort(), ["1.jpg", "end.jpg"], "only the pictures the report names are written");
+  assert.deepEqual(loadReport("br-aaaaaaa1"), report("br-aaaaaaa1", "2026-12-01T10:00:00.000Z", { endShot: "end.jpg" }));
   assert.deepEqual(listReports().map((r) => [r.id, r.steps, r.errors, r.failed]), [["br-aaaaaaa2", 1, 1, 1], ["br-aaaaaaa1", 1, 1, 1]]);
   assert.ok(!readFileSync(join(REPORTS_DIR, "br-aaaaaaa1", "report.json"), "utf8").includes(process.cwd()), "nothing in it names this machine's folders");
 });

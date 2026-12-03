@@ -83,6 +83,27 @@ test("what the page's own script says is kept only in a line's or a request's sh
   assert.deepEqual([c.requests.length, c.console.length, c.console.at(-1)!.text, c.requests.filter((r) => r.requestBody).length <= 30], [600, 400, "line 499", true]);
 });
 
+test("a masked field stays masked when it turns to a text one, every value it held is taken out, and the bodies kept are what failed and then the newest", () => {
+  const c = fresh();
+  hear(c, msg({ kind: "type", target: pass, field: field("password"), text: "wrong-pass-1" }, T0 + 100), at, T0 + 100);
+  hear(c, msg({ kind: "click", target: save, x: 1, y: 1 }, T0 + 200), at, T0 + 200);
+  seen(c, JSON.stringify({ k: "request", at: T0 + 210, method: "POST", url: `${at}#access_token=tok123`, type: "Fetch", status: 401, requestBody: '{"p":"wrong-pass-1"}', responseBody: "no: wrong-pass-1" }), T0 + 250);
+  // "Show password": the field now says it's a text one.
+  const shown = hear(c, msg({ kind: "type", target: pass, field: field("text"), text: "right-pass-2" }, T0 + 300), at, T0 + 300)!;
+  assert.deepEqual([(shown as any).masked, (shown as any).text], [true, ""]);
+  const key = hear(c, msg({ kind: "type", target: { tag: "input", css: 'input[name="api_key"]' }, field: { ...field("text"), name: "api_key " }, text: "sk-live-0123456789" }, T0 + 400), at, T0 + 400)!;
+  assert.equal((key as any).masked, true, "a field named like a credential");
+  for (let i = 0; i < 80; i++) seen(c, JSON.stringify({ k: "request", at: T0 + 500 + i, method: "POST", url: at, type: "Fetch", status: 200, requestBody: `{"n":${i},"k":"sk-live-0123456789"}` }), T0 + 600 + i);
+  seen(c, JSON.stringify({ k: "request", at: T0 + 700, method: "POST", url: at, type: "Fetch", status: 500, requestBody: '{"p":"right-pass-2"}', responseBody: "boom" }), T0 + 800);
+  const kept = c.requests.filter((r) => r.requestBody);
+  assert.equal(kept.length, 30);
+  assert.deepEqual(kept.filter((r) => r.status !== 200).map((r) => r.status), [401, 500], "the early failure and the late one both keep theirs");
+  // (It all lives in the extension's session storage between the worker's wakings.)
+  const report = finish(JSON.parse(JSON.stringify(c)), { url: at, title: "", at: T0 + 2000 }, { id: "br-00000000" });
+  assert.ok(!/wrong-pass|right-pass|sk-live|tok123/.test(JSON.stringify(report)), "neither value the password field held, nor the key, nor the token in the address");
+  assert.deepEqual(report.network.filter((r) => r.status !== 200).map((r) => [r.url, r.requestBody, r.responseBody]), [[`${at}#access_token=[masked]`, '{"p":"[masked]"}', "no: [masked]"], [at, '{"p":"[masked]"}', "boom"]]);
+});
+
 test("where you send the tab is a step; where a click takes it isn't; a full recording says it was cut", () => {
   const c = fresh();
   assert.equal(navigated(c, "https://app.example.com/other", T0 + 5000)?.kind, "navigate");
