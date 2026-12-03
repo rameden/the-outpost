@@ -217,9 +217,13 @@ test("an idle camp's elves build a snow castle a row at a time, put a flag on it
   pass(CASTLE_ROWS * BUILD.rowMs);
   expect(castle()!.dataset.built).toBe(String(CASTLE_ROWS));
   expect(document.querySelector(".castle-flag")).not.toBeNull();
-  pass(10_000);
+  // The first elf comes to a window at once. (Looked for here, not later: which window each next
+  // one comes to is chance, and when it's the one that's taken, that elf leaves and for a moment
+  // there's nobody at any of them.)
+  pass(1_000);
+  expect(document.querySelectorAll(".castle-head")).toHaveLength(1);
+  pass(9_000);
   expect(builders()).toBe(0); // done (and cheered): they've gone
-  expect(document.querySelectorAll(".castle-head").length).toBeGreaterThan(0);
 });
 
 test("the castle's kept between reloads, the crew at work stop the building, and it melts from the top", () => {
