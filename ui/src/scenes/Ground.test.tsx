@@ -76,6 +76,11 @@ const pass = (ms: number) => act(() => { vi.advanceTimersByTime(ms); });
 const ticking = (y: number, m: number, d: number) => { vi.useFakeTimers(); vi.setSystemTime(new Date(y, m - 1, d, 12)); };
 // A drift kept from before, as deep as it goes everywhere.
 const deep = () => localStorage.setItem("camp-snowpack", JSON.stringify({ h: Array(400).fill(30) }));
+// The same rolls every run, for a test that looks at the scene at one moment: what the elves get up to
+// (which window a head's at, when a snowball's thrown) is left to chance, and at any one moment it may
+// be nothing (the one head at a window has just gone in).
+const seeded = (seed: number) => { let n = (seed * 2654435761) % 2147483647 || 1; return () => (n = (n * 48271) % 2147483647) / 2147483647; };
+const rolls = (seed: number) => vi.spyOn(Math, "random").mockImplementation(seeded(seed));
 
 test("it builds up while the camp's idle, and faster with the crew at work", () => {
   ticking(2026, 12, 2);
@@ -181,6 +186,7 @@ test("on a deep drift two snow forts stand, facing each other", () => {
 
 test("an idle camp's elves get up to something only after a while, and a snowball fight is one", () => {
   ticking(2027, 1, 6);
+  rolls(1);
   localStorage.setItem("camp-snowpack", JSON.stringify({ h: Array(400).fill(30), castle: CASTLE_ROWS })); // (the castle's built: they'd build it first)
   const { rerender } = render(<Ground pack={WINTER} visitors />);
   pass(STAND.cheerMs - 1_000);
@@ -205,6 +211,7 @@ const builders = () => document.querySelectorAll(".snow-castle-life .scene-visit
 
 test("an idle camp's elves build a snow castle a row at a time, put a flag on it, and look out of its windows", () => {
   ticking(2027, 1, 6);
+  rolls(1);
   deep();
   render(<Ground pack={WINTER} visitors />);
   pass(21_000);
