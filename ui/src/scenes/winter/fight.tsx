@@ -1,5 +1,5 @@
 // A snowball fight between the two snow forts: an elf behind each, lobbing snowballs at the other's
-// wall (scenes/winter/SnowballFight.tsx draws it).
+// wall, one in the air at a time and not all of them hitting (scenes/winter/SnowballFight.tsx draws it).
 import { SnowballFight, type Side } from "./SnowballFight.tsx";
 import type { Activity, FortAt, Stage } from "../scene.ts";
 
@@ -15,6 +15,6 @@ export const FIGHT: Activity = {
   ms: 25_000,
   can: (stage) => stage.forts.length === 2,
   View: ({ stage, rand }) => stage.forts.length === 2
-    ? <SnowballFight sides={[sideOf(stage.forts[0], stage), sideOf(stage.forts[1], stage)]} rand={rand} />
+    ? <SnowballFight sides={[sideOf(stage.forts[0], stage), sideOf(stage.forts[1], stage)]} field={{ ground: (x) => stage.surface(x), width: stage.width }} rand={rand} />
     : null,
 };

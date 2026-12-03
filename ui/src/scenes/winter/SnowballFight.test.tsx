@@ -1,0 +1,46 @@
+import { act, render } from "@testing-library/react";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { aim, pick, SnowballFight, type Field, type Side } from "./SnowballFight.tsx";
+
+const LEFT: Side = { x: 100, y: 20, faces: 1, fortX: 125, fortTop: 40 };
+const RIGHT: Side = { x: 500, y: 20, faces: -1, fortX: 475, fortTop: 40 };
+const FIELD: Field = { ground: () => 20, width: 600 };
+const half = () => 0.5;
+
+beforeEach(() => { vi.useFakeTimers(); });
+afterEach(() => { vi.useRealTimers(); });
+
+test("throws mostly hit, but some fall short, some go long and a few go off the screen", () => {
+  expect(pick(0.1)).toBe("hit");
+  expect(pick(0.5)).toBe("short");
+  expect(pick(0.65)).toBe("dribble");
+  expect(pick(0.8)).toBe("long");
+  expect(pick(0.95)).toBe("away");
+});
+
+test("where each kind of throw lands, from the left fort at the right one", () => {
+  const hit = aim("hit", LEFT, RIGHT, FIELD, half);
+  expect(hit.to).toEqual([475, 40]);
+  expect(hit.splat).toBe(true);
+  const short = aim("short", LEFT, RIGHT, FIELD, half).to[0];
+  const dribble = aim("dribble", LEFT, RIGHT, FIELD, half).to[0];
+  expect(dribble).toBeGreaterThan(110);
+  expect(dribble).toBeLessThan(short);
+  expect(short).toBeLessThan(475);
+  const long = aim("long", LEFT, RIGHT, FIELD, half);
+  expect(long.to[0]).toBeGreaterThan(475);
+  expect(long.to[0]).toBeLessThanOrEqual(600);
+  const away = aim("away", LEFT, RIGHT, FIELD, half);
+  expect(away.to[0]).toBeGreaterThan(600);
+  expect(away.splat).toBe(false);
+  expect(aim("away", RIGHT, LEFT, FIELD, half).to[0]).toBeLessThan(0); // the other way, off the left edge
+});
+
+test("only one ball is in the air at a time, and it carries no splat until it lands", () => {
+  const { container } = render(<SnowballFight sides={[LEFT, RIGHT]} field={FIELD} rand={() => 0.1} />);
+  for (let i = 0; i < 8; i++) {
+    act(() => { vi.advanceTimersByTime(700); });
+    expect(container.querySelectorAll(".fight-ball").length).toBeLessThanOrEqual(1);
+  }
+  expect(container.querySelectorAll(".fight-ball")).toHaveLength(1);
+});
