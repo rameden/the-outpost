@@ -91,9 +91,11 @@ function stepFrom(raw: unknown, n: number): ReportStep {
     case "key": {
       if (typeof s.key !== "string" || !s.key || s.key.length > 20 || !Array.isArray(s.modifiers)) throw bad();
       const key = { key: s.key, code: text(s.code, 20), modifiers: s.modifiers.filter((m): m is string => ["alt", "ctrl", "meta", "shift"].includes(m as string)), ...may() };
-      // (From a build that still kept keys typed at a web component: here they're the note they'd be now.)
-      if (typedBlind(key)) return { ...base, kind: "note", text: closedNote(key.target!.tag), closed: true };
-      return { ...base, kind: "key", ...key };
+      // From a build that still kept keys typed where a field could be hidden: here they're the
+      // note they'd be now. A recorder that could tell says so (seen), and its key is kept.
+      const seen = s.seen === true && typedBlind(key);
+      if (typedBlind(key) && !seen) return { ...base, kind: "note", text: closedNote(key.target!.tag), closed: true };
+      return { ...base, kind: "key", ...key, ...(seen ? { seen: true as const } : {}) };
     }
     case "scroll": return { ...base, kind: "scroll", x: int(s.x), y: int(s.y), ...may() };
     case "note": {

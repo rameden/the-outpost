@@ -2,6 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import type http from "node:http";
+import { holdsReportLink } from "./reportlinks.service.ts";
 import { claimReportLink, forgetReportLinksForTests, LINK_HOURS, makeReportLink, MAX_TRIES, REPORT_INBOX, reportLinks, revokeReportLink, settleReportLink } from "./reportlinks.service.ts";
 import { MAX_REPORT_ARCHIVE } from "./reportimport.service.ts";
 
@@ -60,6 +61,11 @@ test("an upload that comes to nothing leaves its link good for another try, a fe
   assert.equal(status(() => claimReportLink(req(stuck), T0 + 60_000)), 409);
   const next = claimReportLink(req(stuck), T0 + 11 * 60_000)!;
   assert.equal(next.name, "stuck");
+  assert.deepEqual([holdsReportLink(slow.id, slow.claim), holdsReportLink(next.id, next.claim)], [false, true], "the link is the second upload's now: the first one's report, arriving at last, isn't taken in");
+  // …and if it said it was taken in all the same, that wouldn't use the link up under the upload that has it.
+  settleReportLink(slow.id, true, slow.claim);
+  assert.deepEqual(reportLinks(T0).map((l) => l.name), ["stuck"]);
+  assert.equal(holdsReportLink(next.id, next.claim), true);
   // The one that never ended fails at last, with the next one under way: it lets go of nothing but its own hold, which is long gone.
   settleReportLink(slow.id, false, slow.claim);
   assert.equal(status(() => claimReportLink(req(stuck), T0 + 11 * 60_000 + 1)), 409, "the upload under way still holds the link");
@@ -90,4 +96,15 @@ test("an upload that says it's too big is turned away with its link still good, 
   assert.equal(status(() => claimReportLink(req(), T0 + 21)), 429);
   assert.equal(claimReportLink(req(t), T0 + 30)?.name, "big", "junk knocks don't shut the real upload out: its token gets through all the same");
   assert.equal(status(() => claimReportLink(req("b".repeat(32)), T0 + 61_000)), 401, "and a minute on, a wrong one is just wrong again");
+});
+
+test("one link takes in one report: an upload that has lost the link, or whose link was used meanwhile, doesn't hold it", () => {
+  forgetReportLinksForTests();
+  const t = tokenOf(makeReportLink("once", "https://mae.example.com", T0).link);
+  const first = claimReportLink(req(t), T0)!;
+  const second = claimReportLink(req(t), T0 + 11 * 60_000)!; // (the first has been sending for eleven minutes)
+  assert.deepEqual([holdsReportLink(first.id, first.claim), holdsReportLink(second.id, second.claim)], [false, true]);
+  settleReportLink(second.id, true, second.claim);
+  assert.deepEqual([holdsReportLink(first.id, first.claim), holdsReportLink(second.id, second.claim), reportLinks(T0).length], [false, false, 0], "used: neither has it");
+  assert.equal(holdsReportLink("no-such-link", 1), false);
 });

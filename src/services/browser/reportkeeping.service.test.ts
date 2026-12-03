@@ -1,13 +1,13 @@
 // The sweep of old bug reports as the clock runs it: what's held back, and what's said of what went.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { appendFileSync, existsSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { enterSandbox } from "../../../tests/helpers/sandbox.ts";
 import type { BugReport } from "../../shared/bugreport.ts";
 
 enterSandbox("reportkeeping");
-const { listReports, saveReport, REPORTS_DIR } = await import("../../stores/bugreports.store.ts");
+const { listReports, saveReport, FIRST_POSSIBLE, REPORTS_DIR } = await import("../../stores/bugreports.store.ts");
 const { FEED_PATH } = await import("../../stores/feed.store.ts");
 const { recordTurn } = await import("../../stores/threads.store.ts");
 const { createTicket } = await import("../projects/tickets.service.ts");
@@ -20,8 +20,17 @@ const report = (id: string, over: Partial<BugReport> = {}): BugReport => ({
   viewport: { width: 1280, height: 800, scale: 1 }, scheme: "auto", userAgent: "Chrome", steps: [], console: [], network: [], ...over,
 });
 const ids = () => listReports().map((r) => r.id).sort();
-// Every report has been here for a hundred days.
-const allOld = () => writeFileSync(join(REPORTS_DIR, ".listed.json"), JSON.stringify(Object.fromEntries(ids().map((id) => [id, new Date(Date.now() - 100 * DAY).toISOString()]))));
+// Every report has been here since reports were first kept this way: two days and more. 89 days on
+// from now that's longer than the 90 allowed, and one saved today has a day left.
+const allOld = () => writeFileSync(join(REPORTS_DIR, ".listed.json"), JSON.stringify(Object.fromEntries(ids().map((id) => [id, { first: new Date(FIRST_POSSIBLE + 1000).toISOString() }]))));
+// (The date having really got there: the sweep before was the day before, and the server has been up since before these were last listed.)
+const later = () => {
+  const now = Date.now() + 89 * DAY, before = new Date(now - DAY).toISOString(), listed = join(REPORTS_DIR, ".listed.json");
+  writeFileSync(join(REPORTS_DIR, ".swept.json"), JSON.stringify({ at: before }));
+  // (…and found past its days then whatever is past them now: a report is deleted by the second sweep to find it so.)
+  writeFileSync(listed, JSON.stringify(Object.fromEntries(Object.entries(JSON.parse(readFileSync(listed, "utf8")) as Record<string, object>).map(([id, n]) => [id, { ...n, due: before }]))));
+  return { now, up: performance.now() + 2 * DAY };
+};
 
 test("an old report goes with a line in the feed that names it; one a ticket or a conversation refers to stays", () => {
   for (const n of [1, 2, 3, 4, 5]) saveReport(report(`br-aaaaaaa${n}`), new Map());
@@ -38,7 +47,7 @@ test("an old report goes with a line in the feed that names it; one a ticket or 
 
   const said: any[] = [];
   const off = onEvent((e) => said.push(e));
-  const went = tidyReports();
+  const went = tidyReports(later());
   off();
   assert.deepEqual([went.old.map((r) => r.id).sort(), went.held], [["br-aaaaaaa5", "br-aaaaaaa6"], 4]);
   assert.deepEqual(ids(), ["br-aaaaaaa1", "br-aaaaaaa2", "br-aaaaaaa3", "br-aaaaaaa4", "br-aaaaaaa7"]);
@@ -54,7 +63,7 @@ test("an old report goes with a line in the feed that names it; one a ticket or 
   // A day on with nothing new to delete: nothing is said.
   said.length = 0;
   const off2 = onEvent((e) => said.push(e));
-  assert.deepEqual(tidyReports().old, []);
+  assert.deepEqual(tidyReports(later()).old, []);
   off2();
   assert.deepEqual(said, []);
 });
@@ -62,7 +71,7 @@ test("an old report goes with a line in the feed that names it; one a ticket or 
 test("when what refers to what can't be worked out, nothing is deleted for its age", () => {
   allOld();
   const before = ids();
-  const went = tidyReports({ referenced: () => { throw new Error("the feed can't be read"); } });
+  const went = tidyReports({ ...later(), referenced: () => { throw new Error("the feed can't be read"); } });
   assert.deepEqual([went.old, went.unsure], [[], true]);
   assert.deepEqual(ids(), before);
   assert.ok(existsSync(join(REPORTS_DIR, "br-aaaaaaa7")));
@@ -70,8 +79,11 @@ test("when what refers to what can't be worked out, nothing is deleted for its a
 
 test("the line says how many went and names the first few", () => {
   const line = { id: "br-bbbbbbb1", title: "A   long\ntitle", created: "2026-09-01T10:00:00.000Z", url: "", steps: 0, errors: 0, failed: 0 };
-  assert.equal(sweptLine({ unfinished: 0, old: [], held: 3 }), "", "nothing deleted, nothing said");
-  assert.equal(sweptLine({ unfinished: 1, old: [], held: 0 }), "Cleared 1 half-written report folder a crash left behind.");
-  assert.equal(sweptLine({ unfinished: 0, old: [line], held: 1 }), 'Deleted 1 bug report kept here for 90 days, pictures and all: "A long title", recorded 09/01/2026. 1 as old was kept, since a ticket or a conversation still refers to it.');
-  assert.match(sweptLine({ unfinished: 0, old: Array.from({ length: 8 }, () => line), held: 0 }), /; and 3 more\.$/);
+  const none = { unfinished: 0, broken: 0, old: [], held: 0, open: 0 };
+  assert.equal(sweptLine({ ...none, held: 3, open: 2 }), "", "nothing deleted, nothing said");
+  assert.equal(sweptLine({ ...none, unfinished: 1 }), "Cleared 1 half-written report folder a crash left behind.");
+  assert.equal(sweptLine({ ...none, broken: 2 }), "Deleted 2 folders from the bug reports whose report.json wasn't a report: they were in no list, and took up room.");
+  assert.match(sweptLine({ ...none, old: [line], open: 1 }), / 1 as old was kept for now, having been opened in the last day\.$/);
+  assert.equal(sweptLine({ ...none, old: [line], held: 1 }), 'Deleted 1 bug report kept here for 90 days, pictures and all: "A long title", recorded 09/01/2026. 1 as old was kept, since a ticket or a conversation still refers to it.');
+  assert.match(sweptLine({ ...none, old: Array.from({ length: 8 }, () => line) }), /; and 3 more\.$/);
 });

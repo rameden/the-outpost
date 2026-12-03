@@ -96,11 +96,19 @@ let claims = 0;
 // dropped, the report couldn't be read, there was no room): it waits for another try, a few times.
 // claim: which hold of the link this upload had (what claimReportLink answered). One that fails
 // long after its hold ran out, with another upload by then under way, doesn't let go of that one's.
+// Does this upload still have the link? Asked once its report has arrived whole and before it's
+// taken in: an upload that outlasted its hold has lost the link to the next one, or the link has
+// been used, and its report isn't taken in as well (a link is good for one).
+export function holdsReportLink(id: string, claim: number): boolean {
+  for (const l of waiting.values()) if (l.id === id) return l.claim === claim;
+  return false;
+}
+
 export function settleReportLink(id: string, takenIn: boolean, claim: number): void {
   for (const [h, l] of waiting) {
     if (l.id !== id) continue;
+    if (l.claim !== claim) continue;
     if (takenIn) waiting.delete(h);
-    else if (l.claim !== claim) continue;
     else if (++l.tries >= MAX_TRIES) waiting.delete(h);
     else { delete l.busy; delete l.claim; }
   }
