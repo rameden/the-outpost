@@ -1,33 +1,76 @@
 // The elves' snowball fight in Winter's drift (scenes/Ground.tsx starts and stops it): one
-// elf behind each snow fort, lobbing snowballs at the other fort, turn and turn about more often than
-// not, each hopping as it throws; a ball bursts where it lands. Only for looks, like the drift: it
-// takes no clicks and screen readers skip it. It's never started for anyone who's asked for less motion.
+// elf behind each snow fort, lobbing a snowball at the other fort, turn and turn about more often than
+// not, each hopping as it throws. One ball is in the air at a time, and the next isn't thrown till it's
+// down. Not every throw hits: some fall short (now and then barely out of the thrower's hands), some
+// sail over the other fort, and once in a while one goes clean off the screen. A ball bursts where it
+// lands, unless that's off the screen. Only for looks, like the drift: it takes no clicks and screen
+// readers skip it. It's never started for anyone who's asked for less motion.
 
-import { useEffect, useState, type CSSProperties } from "react";
+import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { ELF } from "../../visitors/elves.ts";
 import { Pixels } from "../../visitors/Visitors.tsx";
 
 // One side of the fight: where its elf stands (its middle, and its feet, in page px from the
 // window's left and bottom), which way it faces, and the top of its fort (where balls aimed at it land).
 export interface Side { x: number; y: number; faces: -1 | 1; fortX: number; fortTop: number }
-interface Ball { id: number; from: 0 | 1; off: number; ms: number }
+
+// Where the fight is: how high the drift's top is at x (where a ball that misses lands), and the window's width.
+export interface Field { ground(x: number): number; width: number }
+
+// How a throw turns out, and how often (out of 1).
+export type Outcome = "hit" | "short" | "dribble" | "long" | "away";
+const OUTCOMES: readonly (readonly [Outcome, number])[] = [["hit", 0.4], ["short", 0.2], ["dribble", 0.1], ["long", 0.2], ["away", 0.1]];
+
+interface Ball { id: number; from: 0 | 1; to: readonly [number, number]; peak: number; ms: number; splat: boolean }
 
 const FIRST_MS = 500;
-const BETWEEN_MS = [600, 1300] as const; // from one throw to the next
-const FLIGHT_MS = [750, 950] as const;
-const HAND = { ahead: 10, up: 20 };       // where a ball leaves the thrower, from its middle and feet
-const KEPT = 6;                           // balls kept on the page (the older have landed by then)
+const PAUSE_MS = [700, 1500] as const;  // from one ball landing to the next throw
+const FLIGHT_MS = [750, 950] as const;  // a throw at the other fort; shorter and longer ones take less and more
+const HAND = { ahead: 10, up: 20 };     // where a ball leaves the thrower, from its middle and feet
+const PAST = [25, 80] as const;         // how far past the other fort's middle a long one lands
+const OFF = 40;                         // how far off the screen's edge one that goes away is aimed
 
-export function SnowballFight({ sides, rand = Math.random }: { sides: readonly [Side, Side]; rand?: () => number }) {
+export function pick(roll: number): Outcome {
+  let sum = 0;
+  for (const [o, p] of OUTCOMES) if (roll < (sum += p)) return o;
+  return "hit";
+}
+
+// Where a ball from `from` at `to` lands, how high it goes above the higher end, and how long it flies.
+export function aim(o: Outcome, from: Side, to: Side, field: Field, rand: () => number): Omit<Ball, "id" | "from"> {
+  const lerp = ([a, b]: readonly [number, number]) => a + (b - a) * rand();
+  const x0 = from.x + from.faces * HAND.ahead, way = Math.sign(to.fortX - x0) || 1;
+  const reach = Math.abs(to.fortX - x0), flight = lerp(FLIGHT_MS);
+  const lands = (x: number, splat = true) => ({ x, y: Math.max(0, field.ground(x)), splat });
+  let at: { x: number; y: number; splat: boolean }, peak = 40 + reach * 0.12, ms = flight;
+  switch (o) {
+    case "hit": at = { x: to.fortX + Math.round((rand() - 0.5) * 26), y: to.fortTop, splat: true }; break;
+    case "short": at = lands(x0 + way * reach * lerp([0.45, 0.8])); ms = flight * 0.85; break;
+    case "dribble": at = lands(x0 + way * reach * lerp([0.08, 0.25])); peak = 14 + rand() * 12; ms = flight * 0.5; break;
+    case "long": {
+      const x = to.fortX + way * lerp(PAST);
+      at = x < 0 || x > field.width ? { x, y: field.ground(to.fortX) + 10, splat: false } : lands(x);
+      peak += 15; ms = flight * 1.15;
+      break;
+    }
+    case "away": at = { x: way > 0 ? field.width + OFF : -OFF, y: from.y + 30 + rand() * 40, splat: false }; peak += 40; ms = flight * 1.3; break;
+  }
+  return { to: [Math.round(at.x), Math.round(at.y)], peak: Math.round(peak), ms: Math.round(ms), splat: at.splat };
+}
+
+export function SnowballFight({ sides, field, rand = Math.random }: { sides: readonly [Side, Side]; field: Field; rand?: () => number }) {
   const [balls, setBalls] = useState<readonly Ball[]>([]);
+  const where = useRef({ sides, field });
+  where.current = { sides, field }; // read at each throw, so a redrawn drift doesn't start the fight over
   useEffect(() => {
     let n = 0, turn: 0 | 1 = rand() < 0.5 ? 0 : 1, timer: ReturnType<typeof setTimeout>;
     const lerp = ([a, b]: readonly [number, number]) => a + (b - a) * rand();
     const one = () => {
       turn = rand() < 0.75 ? (turn === 0 ? 1 : 0) : turn; // mostly turn about; now and then twice running
-      const ball: Ball = { id: ++n, from: turn, off: Math.round((rand() - 0.5) * 26), ms: Math.round(lerp(FLIGHT_MS)) };
-      setBalls((was) => [...was.slice(-(KEPT - 1)), ball]);
-      timer = setTimeout(one, lerp(BETWEEN_MS));
+      const { sides, field } = where.current;
+      const ball: Ball = { id: ++n, from: turn, ...aim(pick(rand()), sides[turn], sides[turn === 0 ? 1 : 0], field, rand) };
+      setBalls((was) => [...was.slice(-1), ball]); // the one before has landed by now; it's kept so its thrower's hop isn't cut
+      timer = setTimeout(one, ball.ms + lerp(PAUSE_MS));
     };
     timer = setTimeout(one, FIRST_MS);
     return () => clearTimeout(timer);
@@ -35,6 +78,7 @@ export function SnowballFight({ sides, rand = Math.random }: { sides: readonly [
 
   // The last ball each side threw: its elf hops for it (a new key starts the hop again).
   const last = [0, 1].map((s) => balls.filter((b) => b.from === s).at(-1)?.id ?? 0);
+  const flying = balls.at(-1);
   return (
     <div className="snow-fight" aria-hidden="true">
       {sides.map((side, s) => (
@@ -44,19 +88,19 @@ export function SnowballFight({ sides, rand = Math.random }: { sides: readonly [
           </div>
         </div>
       ))}
-      {balls.map((b) => {
-        const from = sides[b.from], to = sides[b.from === 0 ? 1 : 0];
+      {flying && (() => {
+        const from = sides[flying.from];
         const x0 = from.x + from.faces * HAND.ahead, y0 = from.y + HAND.up;
-        const x1 = to.fortX + b.off, y1 = to.fortTop;
-        const peak = y0 - Math.max(y0, y1) - 40 - Math.abs(x1 - x0) * 0.12; // above the higher end (up is negative)
-        const vars = { left: x0, bottom: y0, "--dx": `${x1 - x0}px`, "--peak": `${peak}px`, "--land": `${y0 - y1}px`, "--t": `${b.ms}ms` } as CSSProperties;
+        const [x1, y1] = flying.to;
+        const peak = y0 - Math.max(y0, y1) - flying.peak; // above the higher end (up is negative)
+        const vars = { left: x0, bottom: y0, "--dx": `${x1 - x0}px`, "--peak": `${peak}px`, "--land": `${y0 - y1}px`, "--t": `${flying.ms}ms` } as CSSProperties;
         return (
-          <div key={b.id} className="fight-ball" style={vars}>
+          <div key={flying.id} className="fight-ball" style={vars}>
             <i />
-            <b className="fight-splat" />
+            {flying.splat && <b className="fight-splat" />}
           </div>
         );
-      })}
+      })()}
     </div>
   );
 }

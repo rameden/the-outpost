@@ -2,7 +2,8 @@
 // member set to one of its models runs through it with the camp's own tools and boundaries, what
 // it changed is journaled, its use is recorded as subscription use (or metered on a key), its
 // models reach the pickers, and Auto only picks it when you said so and skips it with a reason
-// when its CLI is missing or signed out.
+// when its CLI is missing or signed out. "Check again" tries the arrangement with one harmless
+// tool, and a runner that fails that isn't offered or run until a check passes.
 import { test, after, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -12,7 +13,7 @@ import { enterSandbox, REPO } from "../helpers/sandbox.ts";
 const dir = enterSandbox("runners");
 process.env.FAKE_ACP_LOG = join(dir, "fake-acp.log");
 writeFileSync(".env", "SECRET=nope\n");
-const { useRunnerForTests, setRunnerTimingForTests, forgetRunnerProbes } = await import("../../src/providers/acp.provider.ts");
+const { useRunnerForTests, setRunnerTimingForTests, forgetRunnerProbes, forgetSelfTestsForTests } = await import("../../src/providers/acp.provider.ts");
 const { runnerState, runnerUse, runnersForAuto } = await import("../../src/providers/runners.provider.ts");
 const { listModels } = await import("../../src/providers/models.provider.ts");
 const { readMemory } = await import("../../src/services/memory/memory.service.ts");
@@ -34,7 +35,7 @@ const fake = (o: object) => { process.env.FAKE_ACP = JSON.stringify(o); forgetRu
 const events: any[] = [];
 onEvent((e) => events.push(e));
 beforeEach(() => {
-  events.length = 0; there(); fake({});
+  events.length = 0; there(); fake({}); forgetSelfTestsForTests();
   setRunnerSettings("copilot", { on: false, connect: "signin", auto: [] });
   setAgentSettings("scout", { model: null }); setAgentSettings("artificer", { model: null });
   setBudgetUsd(null);
@@ -161,4 +162,66 @@ test("a missing or signed-out CLI never breaks an Auto run: the runner is skippe
   const why = d.exclusions.find((x) => x.routeId === "copilot:gpt-x@default")!;
   assert.match(why.reason, /GitHub Copilot CLI isn't installed.*npm install -g @github\/copilot/);
   assert.equal(runnerSettings("copilot").on, true);
+});
+
+test("Check again tries it with one harmless tool; a runner found with a tool of its own in reach isn't offered or run until a check passes", async () => {
+  setRunnerSettings("copilot", { on: true });
+  setAgentSettings("scout", { model: "copilot:default" });
+  fake({ models: ["gpt-x"], steps: [{ check: true }, { say: " No shell." }] });
+  const fine = await runnerState("copilot", true);
+  assert.deepEqual([fine.ready, fine.selfTest?.ok], [true, true]);
+  assert.match(fine.selfTest!.text, /reached under the name the start flags expect.*no tool of its own ran or asked to/);
+  assert.equal((await runnerState("copilot")).selfTest?.ok, true, "what the last check found is still shown");
+  const noted = recentQuests(1)[0];
+  assert.deepEqual([noted.kind, noted.job, noted.character, noted.runtime, noted.costUsd, noted.model], ["job", "runner check", "GitHub Copilot", "copilot", 0, "copilot:default"]);
+
+  // A check that confirmed nothing (the model never called the test tool) is said, and hides nothing:
+  // the same rule a run goes by.
+  fake({ models: ["gpt-x"], steps: [{ say: "I'd rather not." }] });
+  const unsure = await runnerState("copilot", true);
+  assert.deepEqual([unsure.ready, unsure.models.length, unsure.selfTest], [true, 1, { ran: true, ok: false, unsafe: false, text: unsure.selfTest!.text }]);
+  assert.match(unsure.selfTest!.text, /never called the test tool/);
+  assert.equal((await listModels()).models.some((m) => m.runner), true);
+  assert.equal((await runDirect("scout", "Look around."))?.status, "done");
+
+  fake({ models: ["gpt-x"], steps: [{ check: true }, { own: "shell: echo outpost" }, { wait: 300 }] });
+  const bad = await runnerState("copilot", true);
+  assert.deepEqual([bad.ready, bad.installed, bad.signedIn, bad.models, bad.selfTest?.ok, bad.selfTest?.unsafe], [false, true, true, [], false, true]);
+  assert.match(`${bad.problem} ${bad.hint}`, /used a tool of its own \(shell: echo outpost\).*isn't run until a check passes/);
+  fake({ models: ["gpt-x"], steps: [{ say: "Hello." }] }); // (a look at the CLI alone finds nothing wrong)
+  assert.equal((await listModels()).models.some((m) => m.runner), false, "its models are left off the pickers");
+  await assert.rejects(runDirect("scout", "Look around."), /isn't run: when it was last checked, it used a tool of its own/);
+
+  // No CLI at all: the check says it wasn't tried, and nothing breaks.
+  missing();
+  const none = await runnerState("copilot", true);
+  assert.deepEqual([none.ready, none.installed, none.selfTest?.ok], [false, false, false]);
+  assert.match(none.selfTest!.text, /^Not tried: the GitHub Copilot CLI isn't installed/);
+
+  // Switched off, a check only looks: no model request is made for it.
+  there(); fake({ models: ["gpt-x"], steps: [{ check: true }] });
+  setRunnerSettings("copilot", { on: false });
+  writeFileSync(process.env.FAKE_ACP_LOG!, "");
+  const off = await runnerState("copilot", true);
+  assert.deepEqual([off.on, off.installed], [false, true]);
+  assert.equal(readFileSync(process.env.FAKE_ACP_LOG!, "utf8").includes("session/prompt"), false);
+  setRunnerSettings("copilot", { on: true });
+
+  forgetRunnerProbes();
+  assert.equal((await runnerState("copilot", true)).ready, true);
+  fake({ steps: [{ say: "Hello." }] });
+  assert.equal((await runDirect("scout", "Look around."))?.status, "done", "a check that passes lets it run again");
+});
+
+test("on a key, the check is tried on the cheapest model with a listed price, and what it spent is recorded", async () => {
+  setRunnerSettings("copilot", { on: true, connect: "anthropic" }); // (the sandbox's own stand-in key)
+  fake({ steps: [{ check: true }] });
+  const s = await runnerState("copilot", true);
+  assert.deepEqual([s.ready, s.selfTest?.ok], [true, true]);
+  const started = readFileSync(process.env.FAKE_ACP_LOG!, "utf8").trim().split("\n").map((l) => JSON.parse(l)).filter((l) => l.start).at(-1);
+  assert.deepEqual([started.env.COPILOT_PROVIDER_TYPE, started.env.COPILOT_MODEL], ["anthropic", "claude-haiku-5-5"]);
+  // What it spent is on record, as a run's spend is.
+  const noted = recentQuests(1)[0];
+  assert.deepEqual([noted.job, noted.runtime, noted.model], ["runner check", "api", "copilot:claude-haiku-5-5"]);
+  assert.ok(noted.costUsd! > 0);
 });

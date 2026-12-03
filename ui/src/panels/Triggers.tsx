@@ -9,11 +9,13 @@ import { ask } from "../components/Confirm.tsx";
 import { complain } from "../components/StatusLine.tsx";
 
 import { w, cap } from "../utils/words.ts";
+import { filterWords, overFilter } from "../../../src/shared/linearfilter.ts";
 import type { Panel } from "./types.ts";
 
-// A Linear trigger's own filter in a few words ("" when it uses the camp's own): the parts it sets.
-const linearWords = (f?: { team?: string; state?: string; assignee?: string; label?: string }) =>
-  [f?.team && `team ${f.team}`, f?.state && `state ${f.state}`, f?.assignee && `assigned to ${f.assignee}`, f?.label && `label ${f.label}`].filter(Boolean).join(", ");
+// What a Linear trigger watches, in words: its own parts over the camp's filter, as the server reads it.
+const LINEAR_DEFAULT = { team: "", state: "", assignee: "me", label: "" };
+const linearWords = (saved: typeof LINEAR_DEFAULT | undefined, own?: { team?: string; state?: string; assignee?: string; label?: string }) =>
+  `${filterWords(overFilter(saved ?? LINEAR_DEFAULT, own))}${Object.values(own ?? {}).some((v) => v?.trim()) ? "" : " (your filter)"}`;
 
 export function Triggers({ S, refresh }: Panel) {
   const act = (name: string, action: string) => api("/api/triggers", { name, action }).then(refresh, (e) => complain(errorText(e)));
@@ -28,8 +30,9 @@ export function Triggers({ S, refresh }: Panel) {
           {list.map((t) => (
             <li className="card" key={t.name}>
               <div className="card-top"><span className="who"><Icon name="flag" /> {t.name}</span>
-                <span className="pill">{t.kind === "jira" ? `Jira${t.jql ? `: ${t.jql}` : ": your filter"}` : t.kind === "linear" ? `Linear${linearWords(t.linear) ? `: ${linearWords(t.linear)}` : ": your filter"}` : t.kind === "github-pr" ? `links/${t.link} · your pull requests${t.describe ? " · descriptions kept current" : ""}` : `links/${t.link} · label “${t.label}”`}</span></div>
+                <span className="pill">{t.kind === "jira" ? `Jira${t.jql ? `: ${t.jql}` : ": your filter"}` : t.kind === "linear" ? `Linear: ${linearWords(S.linear?.filter, t.linear)}` : t.kind === "github-pr" ? `links/${t.link} · your pull requests${t.describe ? " · descriptions kept current" : ""}` : `links/${t.link} · label “${t.label}”`}</span></div>
               <div className="meta">{t.lastPoll ? `Checked ${when(t.lastPoll)}` : "Not checked yet"} · {t.seen} seen{t.worktree ? " · new worktree each time" : ""}{t.project ? ` · project ${t.project}` : ""}</div>
+              {t.kind === "linear" && <div className="meta">Only issues made after this trigger was added ({when(t.created)}) start work: an older one that gets the label or state later doesn't.</div>}
               {t.lastError && <div className="meta bad">Last check failed: {t.lastError}</div>}
               <div className="clamp open">{t.task}</div>
               <div className="card-actions">
@@ -99,7 +102,7 @@ function TriggerForm({ S, done }: { S: CampState; done: () => void }) {
           ? <label>Label <input id="trigger-label" value={label} onChange={(ev) => setLabel(ev.target.value)} /></label>
           : <label className="switch"><input id="trigger-describe" type="checkbox" checked={describe} onChange={(ev) => setDescribe(ev.target.checked)} /> After new commits are pushed, have the {nameNow("Scribe")} draft an updated description for you to approve</label>}
       </> : kind === "linear" ? <>
-        <div className="meta">Leave all four empty to use the {w("camp")}'s own filter (set under Connectors). Any you fill in replace its part.</div>
+        <div className="meta">Leave all four empty to use the {w("camp")}'s own filter (set under Connectors). Any you fill in replace its part; the rest stay as it has them. Only issues made after the trigger start work.</div>
         <label>Team <input id="trigger-linear-team" value={lin.team} placeholder="A team key like ENG" onChange={(ev) => setLin({ ...lin, team: ev.target.value })} /></label>
         <label>State <input id="trigger-linear-state" value={lin.state} placeholder="Not done" onChange={(ev) => setLin({ ...lin, state: ev.target.value })} /></label>
         <label>Assigned to <input id="trigger-linear-assignee" value={lin.assignee} placeholder="me, anyone, none, or a name or email" onChange={(ev) => setLin({ ...lin, assignee: ev.target.value })} /></label>

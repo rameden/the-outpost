@@ -198,7 +198,7 @@ a.icon-btn { text-decoration: none; } /* the Outposts link, beside Views: an ico
 @keyframes fight-hop { 50% { transform: translateY(-6px); } }
 .fight-ball { position: absolute; width: 0; height: 0; animation: fight-x var(--t) linear both; }
 .fight-ball > i { position: absolute; left: -3px; bottom: -3px; width: 6px; height: 6px; background: var(--snow-body); box-shadow: inset -2px -2px 0 var(--snow-rim); animation: fight-y var(--t) both; }
-.fight-splat { position: absolute; left: -2px; bottom: -2px; width: 4px; height: 4px; color: var(--snow-body); background: currentColor; box-shadow: 5px 0, -5px 0, 0 5px, 0 -5px, 4px -4px, -4px -4px; opacity: 0; transform: translateY(var(--land)); animation: fight-splat .5s ease-out var(--t) both; }
+.fight-splat { position: absolute; left: -2px; bottom: -2px; width: 4px; height: 4px; color: var(--snow-body); background: currentColor; box-shadow: 5px 0, -5px 0, 0 5px, 0 -5px, 4px -4px, -4px -4px; opacity: 0; transform: translateY(var(--land)); animation: fight-splat .5s ease-out var(--t) forwards; } /* not `both`: that would show it all through the flight */
 @keyframes fight-x { to { transform: translateX(var(--dx)); } }
 @keyframes fight-y {
   0% { transform: translateY(0); animation-timing-function: cubic-bezier(.25, .6, .5, 1); }
@@ -208,12 +208,23 @@ a.icon-btn { text-decoration: none; } /* the Outposts link, beside Views: an ico
 }
 @keyframes fight-splat { 0% { opacity: 1; transform: translateY(var(--land)) scale(.5); } 100% { opacity: 0; transform: translateY(var(--land)) scale(1.5); } }
 
-/* The top bar's Clear and Melt for the drift (scenes/GroundControls.tsx): two plain text buttons. */
-.snow-controls { display: inline-flex; align-items: center; gap: 4px; margin-right: 6px; }
-.snow-btn { height: 26px; padding: 0 10px; border: 1px solid var(--border-strong); border-radius: 7px; background: var(--surface); color: var(--text); font-size: 12px; font-weight: 600; cursor: pointer; transition: background .12s, border-color .12s; }
-.snow-btn:hover:not(:disabled) { background: var(--surface-2); border-color: var(--accent); }
-.snow-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-.snow-btn:disabled { color: var(--muted); cursor: default; opacity: .7; }
+/* The top bar's Clear and Melt for the drift (scenes/GroundControls.tsx): chunky panel keys, raised on a
+   darker lip and pushed in while their job runs, each with an indicator lamp: red while it's ready,
+   green while its job runs, dark while there's nothing to do. */
+.snow-controls { display: inline-flex; align-items: center; gap: 6px; margin-right: 6px;
+  --lamp-red: #e5402f; --lamp-green: #3fd25a; --lamp-off: #4a2f2a; }
+.snow-btn { display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 9px 0 7px; border: 1px solid var(--border-strong); border-radius: 4px;
+  background: linear-gradient(var(--surface), var(--surface-2)); color: var(--text); font: 600 10.5px/1 var(--mono); letter-spacing: .08em; text-transform: uppercase;
+  box-shadow: 0 2px 0 var(--border-strong), inset 0 1px 0 rgb(255 255 255 / .35); cursor: pointer; transform: translateY(-1px);
+  transition: transform .06s, box-shadow .06s, background .12s; }
+.snow-btn:hover:not(:disabled) { background: linear-gradient(var(--surface), var(--accent-soft)); }
+.snow-btn:active:not(:disabled), .snow-btn[aria-pressed="true"] { transform: translateY(1px); box-shadow: 0 0 0 var(--border-strong), inset 0 1px 3px rgb(0 0 0 / .25); background: var(--surface-2); }
+.snow-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.snow-btn:disabled { cursor: default; }
+.snow-btn:disabled:not([aria-pressed="true"]) { color: var(--muted); box-shadow: 0 2px 0 var(--border-strong); }
+.snow-lamp { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--lamp-red); box-shadow: 0 0 0 1px rgb(0 0 0 / .35), 0 0 5px var(--lamp-red), inset 0 1px 1px rgb(255 255 255 / .5); transition: background .15s, box-shadow .15s; }
+.snow-btn[aria-pressed="true"] .snow-lamp { background: var(--lamp-green); box-shadow: 0 0 0 1px rgb(0 0 0 / .35), 0 0 6px var(--lamp-green), inset 0 1px 1px rgb(255 255 255 / .5); }
+.snow-btn:disabled:not([aria-pressed="true"]) .snow-lamp { background: var(--lamp-off); box-shadow: 0 0 0 1px rgb(0 0 0 / .35), inset 0 1px 1px rgb(0 0 0 / .4); }
 
 /* Halloween's pumpkins (visitors/Pumpkins.tsx): a row low in the bottom-right corner, carved one by one
    as expeditions finish. Clicks go through them, and they sit under the visitors. A carved one's

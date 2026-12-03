@@ -4,8 +4,9 @@
 //    GitHub CLI, as you). Only people who can triage the repository can add a label, which is
 //    what keeps a stranger's issue on a public repository from starting work on its own.
 //  - "jira": new tickets matching a JQL filter (the camp's own filter unless you give one).
-//  - "linear": new Linear issues matching a saved filter (team, state, assignee, label; the camp's
-//    own unless you give one), so a label or a state can mark an issue for the crew.
+//  - "linear": Linear issues made since the trigger was, matching a filter (team, state, assignee,
+//    label: the parts you fill in replace those of the camp's own filter), so a label or a state
+//    can mark a new issue for the crew.
 //  - "github-pr": your own open pull requests in a linked repository (pulls.service.ts). New feedback on
 //    one (a review, a comment, a check that failed) carries on the conversation that did the work,
 //    or starts one. With `describe` on, new commits pushed to one have the Scribe draft an updated
@@ -23,13 +24,15 @@
 import { emit } from "../run/events.service.js";
 import { pulledTickets, readIssue } from "../integrations/jira.service.js";
 import { pulledIssues, readLinearIssue } from "../integrations/linear.service.js";
-import { LINEAR_FILTER_DEFAULT, type LinearFilter } from "../outposts/settings.service.js";
+import { linearFilter, type LinearFilter } from "../outposts/settings.service.js";
+import { overFilter } from "../../shared/linearfilter.js";
 import { findLink } from "../projects/links.service.js";
 import { conversationOf, feedbackText, freshPulls, type Pull } from "../projects/pulls.service.js";
 import { readJsonFile, writeJsonAtomic } from "../../utils/atomic.js";
 import { gh } from "../integrations/github.service.js";
 import { w } from "../crew/words.service.js";
 import { isPaused } from "../../stores/pause.store.js";
+import { sha256 } from "../../utils/hash.js";
 
 export const TRIGGERS_PATH = "camp/triggers.json";
 export const POLL_MS = 5 * 60_000;
@@ -52,6 +55,7 @@ export type Trigger = {
   worktree?: boolean;    // start each in a new worktree of `link` (or the project's repositories)
   seen?: string[];       // items already handled (or there when the trigger was made)
   primed?: boolean;      // the first poll has noted what was already there
+  watching?: string;     // linear: a fingerprint of the filter it ran with when it was primed (see watching below)
   lastPoll?: string;
   lastError?: string;
 };
@@ -119,7 +123,7 @@ export type Sources = {
   githubPulls: (link: string, describe: boolean) => Promise<TriggerItem[]>;
   jiraTickets: (jql?: string) => Promise<TriggerItem[]>;
   jiraText: (key: string) => Promise<string>;
-  linearIssues: (filter?: LinearFilter) => Promise<TriggerItem[]>;
+  linearIssues: (filter?: LinearFilter, createdAfter?: string) => Promise<TriggerItem[]>;
   linearText: (key: string) => Promise<string>;
 };
 export const defaultSources: Sources = {
@@ -140,9 +144,11 @@ export const defaultSources: Sources = {
     return (await pulledTickets(jql)).tickets.map((t) => ({ id: t.key, title: t.summary, url: t.url, body: "", jira: t.key }));
   },
   async jiraText(key) { return (await readIssue(key)).text; },
-  // A filter that names only some of its fields leaves the rest as the defaults (mine, not done), not as the camp's own filter.
-  async linearIssues(filter) {
-    return (await pulledIssues(filter ? { ...LINEAR_FILTER_DEFAULT, ...filter } : undefined)).tickets.map((t) => ({ id: t.key, title: t.summary, url: t.url, body: "", linear: t.key }));
+  // A filter that names only some of its parts leaves the rest as the camp's own filter has them.
+  // Only issues made since the trigger was: an older one that a comment brings back to the top of
+  // the list isn't new, even if it was past the few that were noted when the trigger was made.
+  async linearIssues(filter, createdAfter) {
+    return (await pulledIssues(overFilter(linearFilter(), filter), { createdAfter })).tickets.map((t) => ({ id: t.key, title: t.summary, url: t.url, body: "", linear: t.key }));
   },
   async linearText(key) { return (await readLinearIssue(key)).text; },
 };
@@ -184,6 +190,18 @@ export async function briefFor(t: Trigger, item: TriggerItem, sources: Sources =
     `<item>\n# ${item.title}\n\n${body.trim() || "(no description)"}\n</item>`;
 }
 
+// A fingerprint of what a trigger watches, where that can change under it: a Linear trigger's
+// filter is its own parts over the camp's, so editing the camp's filter changes what it sees. When
+// the fingerprint differs from the one it was primed with (or it has none: a trigger made before
+// this was kept), it's primed again, so issues it can only now see are noted, not started.
+export function watching(t: Trigger): string | undefined {
+  if (t.kind !== "linear") return undefined;
+  const f = overFilter(linearFilter(), t.linear);
+  return sha256(JSON.stringify([f.team, f.state, f.assignee, f.label].map((v) => v.trim().toLowerCase())), 16);
+}
+
+const validTime = (iso: string | undefined) => (iso && Number.isFinite(Date.parse(iso)) ? new Date(iso).toISOString() : undefined);
+
 // One poll: the items that are new since last time (at most a few), with the trigger's record
 // updated. The first poll of a trigger only notes what's there.
 export async function pollTrigger(t: Trigger, sources: Sources = defaultSources): Promise<TriggerItem[]> {
@@ -199,21 +217,23 @@ export async function pollTrigger(t: Trigger, sources: Sources = defaultSources)
     } else if (t.kind === "github-pr") {
       if (!findLink(t.link ?? "")) throw new Error(`links/${t.link} isn't linked any more.`);
       items = await sources.githubPulls(t.link ?? "", t.describe === true);
-    } else if (t.kind === "linear") items = await sources.linearIssues(t.linear);
+    } else if (t.kind === "linear") items = await sources.linearIssues(t.linear, validTime(t.created));
     else items = await sources.jiraTickets(t.jql);
   } catch (e: any) {
     const msg = String(e?.stderr || e?.message || e).trim().split("\n").slice(-2).join(" ");
     update(t.name, { lastPoll: new Date().toISOString(), lastError: msg.slice(0, 300) });
     return [];
   }
+  const watch = watching(t), primed = !!t.primed && watch === t.watching;
   const seen = new Set(t.seen ?? []);
-  const unseen = t.primed ? items.filter((i) => !seen.has(i.id)) : [];
+  const unseen = primed ? items.filter((i) => !seen.has(i.id)) : [];
   // A pull request's description is redrafted when its head moves, not when the pull request is
   // first seen: one opened since the last look is noted, and its next push is what starts the Scribe.
   const known = (i: TriggerItem) => !i.pr?.describe || (t.seen ?? []).some((s) => s.startsWith(`#${i.pr!.number}^`));
   const fresh = unseen.filter(known).slice(0, MAX_STARTS_PER_POLL);
-  const nowSeen = t.primed ? [...(t.seen ?? []), ...unseen.filter((i) => !known(i)).map((i) => i.id), ...fresh.map((i) => i.id)] : items.map((i) => i.id);
-  update(t.name, { seen: nowSeen.slice(-MAX_SEEN), primed: true, lastPoll: new Date().toISOString(), lastError: undefined });
+  const nowSeen = primed ? [...(t.seen ?? []), ...unseen.filter((i) => !known(i)).map((i) => i.id), ...fresh.map((i) => i.id)]
+    : [...new Set([...(t.seen ?? []), ...items.map((i) => i.id)])];
+  update(t.name, { seen: nowSeen.slice(-MAX_SEEN), primed: true, watching: watch, lastPoll: new Date().toISOString(), lastError: undefined });
   return fresh;
 }
 

@@ -7,10 +7,12 @@ on:
   push:
     branches: [main]
 
-# A newer push to the same branch replaces the run that was going.
+# On a pull request, a newer push replaces the run that was going. On main each merge gets a
+# group of its own (the commit is part of it), so no run there is cancelled or replaced while
+# it waits: GitHub keeps only one waiting run per group, and a shared group would drop some.
 concurrency:
-  group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  group: ci-${{ github.ref }}${{ github.event_name == 'push' && format('-{0}', github.sha) || '' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read

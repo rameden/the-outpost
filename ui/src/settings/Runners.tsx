@@ -52,6 +52,9 @@ function Runner({ r, away, changed }: { r: RunnerState; away: boolean; changed: 
             {r.ways.length === 1 && <span className="field-hint">{r.name} can only use its own account.</span>}
           </fieldset>
           {!r.ready && (r.problem || r.hint) && <p className="set-note" role="status"><b>{r.problem}</b> {r.hint}</p>}
+          {r.selfTest && !r.selfTest.unsafe && (r.selfTest.ran || r.ready) && (
+            <p className="set-note" role="status">{r.selfTest.ran && !r.selfTest.ok ? "Not confirmed by the last check: " : "Last check: "}{r.selfTest.text}</p>
+          )}
           {r.ready && (
             <div className="field">Its models
               <span className="field-hint">They're in every model picker under “{r.name} (CLI)”. Auto only picks the ones you tick{r.connect === "signin" ? ", and counts them as costing nothing" : ""}.</span>
@@ -67,6 +70,7 @@ function Runner({ r, away, changed }: { r: RunnerState; away: boolean; changed: 
           )}
           <div className="set-actions">
             <button type="button" className="btn small" disabled={busy || away} onClick={() => void send("/api/runners/check", { id: r.id })}>{busy ? "Checking…" : "Check again"}</button>
+            <span className="field-hint">Checking starts the CLI and makes a real model request or two, {r.connect === "signin" ? `on your ${r.name} account` : "billed to that key"}.</span>
           </div>
         </>
       )}

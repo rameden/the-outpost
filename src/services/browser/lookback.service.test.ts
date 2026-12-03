@@ -322,6 +322,19 @@ function blockSaving(): () => void {
   return () => { rmSync(REPORTS_DIR); if (existsSync(aside)) renameSync(aside, REPORTS_DIR); };
 }
 
+test("in Chrome: two pictures asked for at once are taken one after the other, and a click after them lands where it was aimed", { skip: NO_CHROME, timeout: 60_000 }, async (t) => {
+  // (Taken together, Chrome leaves the tab at the metrics it took them with, and every click after
+  // lands at the wrong scale: a recording's first two pictures come that close together.)
+  const tab = (await b.openTab(`${origin}/app`)).id;
+  t.after(() => b.closeTab(tab).catch(() => {}));
+  await loaded(tab);
+  const { send } = (await b.yourTabs()).find((x) => x.id === tab)!;
+  const before = posted.length;
+  await Promise.all([1, 2, 3].map(() => send("Page.captureScreenshot", { format: "jpeg", quality: 55 })));
+  await press(tab, 100, 230);
+  await until("Save to be pressed", () => posted.length > before, 10_000);
+});
+
 test("in Chrome: a new tab is kept from its first page, and Report what just happened saves it as a report, password left out, then starts again", { skip: NO_CHROME, timeout: 90_000 }, async (t) => {
   await lb.setLookbackMode({ on: true });
   const tab = (await b.openTab(`${origin}/app`)).id;

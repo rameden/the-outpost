@@ -4,13 +4,14 @@
 // the file's comments. Posting a comment asks you first, every time, with its exact words.
 //
 // You make a token in Figma (Settings → Security → Personal access tokens), with at least
-// "File content" read; "Comments" read lets the crew list comments, and "Comments" write lets it
-// post one. The camp checks the token with Figma before keeping it. FIGMA_TOKEN in the
+// "Current user" read (current_user:read: linking asks Figma whose token it is) and "File content"
+// read; "Comments" read lets the crew list comments, and "Comments" write lets it post one. The camp checks the token with Figma before keeping it. FIGMA_TOKEN in the
 // environment is used instead when it's set.
 //
 // Large files: nothing ever asks for a whole file. The structure comes two levels deep (pages and
 // their top frames); anything further is asked for by node id, a few levels at a time. Answers are
-// held for a couple of minutes, and a slow-down from Figma is waited out as it asks.
+// held for a couple of minutes, a render is kept for as long as the file is the same version, and
+// a short slow-down from Figma is waited out (a long one is said at once, with how long).
 //
 // Safety:
 //  - The token is kept in your system's credential store (keylink.service.ts); camp/figma.json holds
@@ -25,6 +26,8 @@ import { ask } from "../run/ask.service.js";
 import { keyLink, type KeyStatus } from "./keylink.service.js";
 import { uploadSaver } from "./jira.service.js";
 import { nodeId, parseFigmaLink } from "../../utils/figmalinks.js";
+import { readCapped } from "../../utils/capped.js";
+import { existsSync, readFileSync } from "node:fs";
 
 export const FIGMA_PATH = "camp/figma.json";
 const API = "https://api.figma.com";
@@ -37,7 +40,7 @@ export class FigmaError extends Error {
 // ---------- The link ----------
 type Who = { id: string; handle: string; email?: string; connected: string };
 const link = keyLink<Who>({ label: "Figma", path: FIGMA_PATH, secret: "figma-token", env: "FIGMA_TOKEN", keyName: "access token" });
-export const forgetFigmaTriesForTests = () => { link.forgetTriesForTests(); held.clear(); };
+export const forgetFigmaTriesForTests = () => { link.forgetTriesForTests(); forgetHeld(); renders.clear(); };
 export type FigmaStatus = KeyStatus<Who>;
 export const figmaStatus = (): FigmaStatus => link.status();
 export const figmaConnected = () => !!link.key().key;
@@ -49,27 +52,55 @@ let wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 export function useFigmaWait(w: ((ms: number) => Promise<unknown>) | null) { wait = w ?? ((ms) => new Promise((r) => setTimeout(r, ms))); }
 
 // ---------- The client ----------
-// What Figma's error says, in words you can act on. what: "read" or "comment", for the scope it needs.
-function describe(status: number, body: string, what: "read" | "comments" | "comment"): { message: string; fixable: boolean } {
+// What Figma's error says, in words you can act on. what: which scope the call needs.
+type Need = "me" | "read" | "comments" | "comment";
+// Each as Figma names it when you make a token, and its id in Figma's API documentation.
+const SCOPES: Record<Need, [string, string]> = { me: ["Current user: read", "current_user:read"], read: ["File content: read", "file_content:read"], comments: ["Comments: read", "file_comments:read"], comment: ["Comments: write", "file_comments:write"] };
+function describe(status: number, body: string, what: Need): { message: string; fixable: boolean } {
   let said = "";
   try { const j = JSON.parse(body) as { err?: string; message?: string }; said = String(j.err ?? j.message ?? "").slice(0, 300); } catch { /* not JSON */ }
-  const scope = what === "comment" ? "Comments: write" : what === "comments" ? "Comments: read" : "File content: read";
+  const [scope, scopeId] = SCOPES[what];
   if (status === 403 && /invalid token|expired/i.test(said)) return { message: "Figma didn't accept that access token (it may have expired). Make a new one in Figma (Settings → Security) and link it again.", fixable: true };
   if (status === 401) return { message: "Figma didn't accept that access token. Make a new one in Figma (Settings → Security) and link it again.", fixable: true };
-  if (status === 403) return { message: `Figma refused: the access token lacks the "${scope}" scope, or its account can't see this file.${said ? ` (${said})` : ""}`, fixable: true };
+  if (status === 403) return { message: `Figma refused: the access token lacks the "${scope}" scope (${scopeId})${what === "me" ? "" : ", or its account can't see this file"}.${said ? ` (${said})` : ""}`, fixable: true };
   if (status === 404) return { message: "Figma couldn't find that file or node (check the link; a node id looks like 12:345).", fixable: true };
   if (status === 400) return { message: `Figma refused the request${said ? `: ${said}` : "."}`, fixable: true };
   return { message: `Figma answered with an error (${status})${said ? `: ${said}` : "."}`, fixable: false };
 }
 
-// Answers held for a little while: a design read twice in one run isn't asked for twice.
+// Answers held for a little while: a design read twice in one run isn't asked for twice. Not who
+// the token is (a check after linking asks Figma), and not what a post changes: posting a comment
+// lets go of that file's comments. At most HOLD_BYTES in all, the oldest let go first.
 const HOLD_MS = 2 * 60_000;
-const held = new Map<string, { at: number; value: unknown }>();
+const HOLD_BYTES = 16 * 1024 * 1024;
+const held = new Map<string, { at: number; value: unknown; size: number }>();
+let heldBytes = 0;
+function letGo(id: string) { const h = held.get(id); if (h) { heldBytes -= h.size; held.delete(id); } }
+function hold(id: string, value: unknown, size: number) {
+  letGo(id);
+  if (size > HOLD_BYTES / 4) return; // (one huge answer would push out everything else)
+  held.set(id, { at: Date.now(), value, size });
+  heldBytes += size;
+  while (heldBytes > HOLD_BYTES && held.size) letGo(held.keys().next().value!);
+}
+function forgetHeld() { held.clear(); heldBytes = 0; }
+export const heldForTests = () => ({ count: held.size, bytes: heldBytes });
+const NOT_HELD = /^\/v1\/me(\?|$)/;
+
+// How long a wait is, in words.
+export function waitWords(seconds: number): string {
+  if (seconds < 90) return `${Math.ceil(seconds)} seconds`;
+  if (seconds < 90 * 60) return `about ${Math.round(seconds / 60)} minutes`;
+  if (seconds < 36 * 3600) return `about ${Math.round(seconds / 3600)} hours`;
+  return `about ${Math.round(seconds / 86_400)} days`;
+}
+const LONGEST_WAIT_S = 60;
 
 export function figmaClient(token: string) {
-  async function call<T>(method: "GET" | "POST", path: string, what: "read" | "comments" | "comment", body?: unknown): Promise<T> {
-    const id = `${token.slice(-6)} ${path}`;
-    const kept = method === "GET" ? held.get(id) : undefined;
+  async function call<T>(method: "GET" | "POST", path: string, what: Need, body?: unknown): Promise<T> {
+    const who = token.slice(-6), id = `${who} ${path}`;
+    const keep = method === "GET" && !NOT_HELD.test(path);
+    const kept = keep ? held.get(id) : undefined;
     if (kept && Date.now() - kept.at < HOLD_MS) return kept.value as T;
     for (let attempt = 0; ; attempt++) {
       let res: Response;
@@ -82,23 +113,34 @@ export function figmaClient(token: string) {
       } catch (e: any) {
         throw new FigmaError(`Couldn't reach Figma (${e?.cause?.code ?? e?.name ?? "network error"}).`, 0);
       }
-      // Figma asks callers to slow down now and then: wait as long as it says (at most a minute), twice at most.
-      if (res.status === 429 && attempt < 2) {
+      // Figma asks callers to slow down now and then: a short wait (a minute at most) is waited
+      // out, twice at most. A longer one (a plan's monthly allowance can mean hours or days) is
+      // said at once, with how long, rather than holding the crew up for nothing.
+      if (res.status === 429) {
         const after = Number(res.headers.get("retry-after"));
-        await wait(Number.isFinite(after) && after > 0 ? Math.min(after, 60) * 1000 : 2000 * 2 ** attempt);
-        continue;
+        if (Number.isFinite(after) && after > LONGEST_WAIT_S) {
+          await res.body?.cancel().catch(() => {});
+          throw new FigmaError(`Figma has had too many requests from this token, and asks to wait ${waitWords(after)} before the next one.`, 429);
+        }
+        if (attempt < 2) {
+          await res.body?.cancel().catch(() => {});
+          await wait(Number.isFinite(after) && after > 0 ? after * 1000 : 2000 * 2 ** attempt);
+          continue;
+        }
       }
       const text = await res.text();
       if (res.status === 429) throw new FigmaError("Figma asked for fewer requests, and is still asking. Try again in a few minutes.", 429);
       if (!res.ok) { const d = describe(res.status, text, what); throw new FigmaError(d.message, res.status, d.fixable); }
       const value = (text ? JSON.parse(text) : undefined) as T;
-      if (method === "GET") { held.set(id, { at: Date.now(), value }); if (held.size > 100) held.delete(held.keys().next().value!); }
+      if (keep) hold(id, value, text.length);
+      // What a post changes isn't read from before it: the file's comments are asked for again.
+      if (method === "POST") { const under = `${who} ${path.split("?")[0]}`; for (const k of [...held.keys()]) if (k === under || k.startsWith(`${under}?`)) letGo(k); }
       return value;
     }
   }
   const ids = (list: string[]) => list.map(encodeURIComponent).join(",");
   return {
-    me: () => call<{ id: string; handle: string; email?: string }>("GET", "/v1/me", "read"),
+    me: () => call<{ id: string; handle: string; email?: string }>("GET", "/v1/me", "me"),
     // A file two levels deep: its pages and their top frames, and what components it has.
     file: (key: string) => call<FigmaFile>("GET", `/v1/files/${encodeURIComponent(key)}?depth=2`, "read"),
     nodes: (key: string, list: string[], depth: number) => call<FigmaNodes>("GET", `/v1/files/${encodeURIComponent(key)}/nodes?ids=${ids(list)}&depth=${depth}`, "read"),
@@ -115,9 +157,9 @@ export function figmaClient(token: string) {
       try { res = await fetcher(u.href, { redirect: "error", signal: AbortSignal.timeout(60_000) }); }
       catch (e: any) { throw new FigmaError(`Couldn't download the render (${e?.cause?.code ?? e?.name ?? "network error"}).`, 0); }
       if (!res.ok) throw new FigmaError(`Figma's image store answered ${res.status}.`, 502);
-      if (Number(res.headers.get("content-length")) > max) throw new FigmaError("too large", 413);
-      const bytes = Buffer.from(await res.arrayBuffer());
-      if (bytes.length > max) throw new FigmaError("too large", 413);
+      if (Number(res.headers.get("content-length")) > max) { await res.body?.cancel().catch(() => {}); throw new FigmaError("too large", 413); }
+      const bytes = await readCapped(res, max);
+      if (!bytes) throw new FigmaError("too large", 413);
       return bytes;
     },
   };
@@ -143,7 +185,7 @@ export async function checkFigma(): Promise<FigmaStatus & { checked: string }> {
   const me = await client().me();
   return { ...figmaStatus(), checked: `Figma knows this token as ${me.handle}${me.email ? ` (${me.email})` : ""}.` };
 }
-export function disconnectFigma(): FigmaStatus { link.forget(); held.clear(); return figmaStatus(); }
+export function disconnectFigma(): FigmaStatus { link.forget(); forgetHeld(); renders.clear(); return figmaStatus(); }
 
 // ---------- What Figma sends ----------
 type Color = { r: number; g: number; b: number; a?: number };
@@ -160,7 +202,7 @@ export type FigmaNode = {
 };
 type Component = { name?: string; description?: string; componentSetId?: string };
 export type FigmaFile = { name?: string; lastModified?: string; version?: string; document?: FigmaNode; components?: Record<string, Component>; componentSets?: Record<string, Component> };
-export type FigmaNodes = { name?: string; lastModified?: string; nodes?: Record<string, { document?: FigmaNode; components?: Record<string, Component>; componentSets?: Record<string, Component> } | null> };
+export type FigmaNodes = { name?: string; lastModified?: string; version?: string; nodes?: Record<string, { document?: FigmaNode; components?: Record<string, Component>; componentSets?: Record<string, Component> } | null> };
 export type FigmaComment = { id: string; message?: string; created_at?: string; resolved_at?: string | null; parent_id?: string; user?: { handle?: string }; client_meta?: { node_id?: string } | null };
 
 // ---------- Nodes as text ----------
@@ -259,31 +301,102 @@ export async function readNodes(fileKey: string, ids: string[], depth = 3): Prom
 }
 const clip = (t: string) => (t.length > MAX_TEXT_CHARS ? `${t.slice(0, MAX_TEXT_CHARS)}\n[… left out for length: ask for a smaller node, or less depth]` : t);
 
-// Nodes rendered to PNG, saved in the camp's uploads, and shown to the crew. A render too large
-// to show is asked for again at half the scale, once.
+// Nodes rendered to PNG, saved in the camp's uploads, and shown to the crew.
+//
+// The scale is 2x (or as asked, up to 3x), brought down from that only as far as it takes to keep
+// the long edge within MAX_EDGE: an image longer than that can't be shown to the crew at all. The
+// nodes that share a scale (most often all of them, at 2x) are one call to Figma (its render
+// endpoint is the one it limits most). A render is kept for as long as the file is the same
+// version: asking again for the same node at the same scale reads the saved one. A render too
+// large to show (in bytes, or past MAX_EDGE after all: a shadow reaches past the node's box) is
+// asked for once more, smaller. One that fails is said, beside the ones that didn't.
 const MAX_RENDER_BYTES = 5 * 1024 * 1024;
-export async function renderNodes(fileKey: string, ids: string[], scale = 2): Promise<{ text: string; images: { name: string; path: string; bytes: Buffer }[] }> {
+const DEFAULT_SCALE = 2;
+export const MAX_EDGE = 8000;
+const step = (s: number) => Math.max(0.01, Math.floor(s * 100) / 100); // (Figma takes 0.01 to 4)
+type Box = { width: number; height: number } | null | undefined;
+export function renderScale(box: Box, asked?: number): number {
+  const want = asked != null && Number.isFinite(asked) && asked > 0 ? Math.min(3, asked) : undefined;
+  const long = box ? Math.max(box.width, box.height) : 0;
+  if (!(long > 0)) return step(want ?? 1); // (no size to go by: the render's own is checked once it's here)
+  return step(Math.min(want ?? DEFAULT_SCALE, MAX_EDGE / long));
+}
+// A PNG's width and height, from its header; null for anything else.
+export function pngSize(b: Buffer): { width: number; height: number } | null {
+  if (b.length < 24 || b.readUInt32BE(0) !== 0x89504e47 || b.toString("latin1", 12, 16) !== "IHDR") return null;
+  return { width: b.readUInt32BE(16), height: b.readUInt32BE(20) };
+}
+const renders = new Map<string, string>(); // file@version#node@scale → the saved render's path
+const MAX_RENDERS_KEPT = 200;
+
+export async function renderNodes(fileKey: string, ids: string[], scale?: number): Promise<{ text: string; images: { name: string; path: string; bytes: Buffer }[] }> {
   if (!ids.length) throw new FigmaError("Say which node or frame to render: a link with ?node-id=, or node_ids.", 400, true);
-  const c = client(), list = ids.slice(0, 4), save = await uploadSaver(`figma-${fileKey}`);
-  const images: { name: string; path: string; bytes: Buffer }[] = [], lines: string[] = [];
+  const c = client(), list = ids.slice(0, 4);
+  // Each node's size, and the file's version (one call for all of them).
+  const info = await c.nodes(fileKey, list, 1);
+  const version = info.version ?? info.lastModified;
+  const lines = new Map<string, string>(), got = new Map<string, { name: string; path: string; bytes: Buffer }>();
+  const keyOf = (id: string, s: number) => (version ? `${fileKey}@${version}#${id}@${s}` : "");
+  const want = new Map<string, number>();
   for (const id of list) {
-    const first = Math.max(0.5, Math.min(3, Number(scale) || 2));
-    let bytes: Buffer | null = null, why = "", s = first;
-    for (const tryAt of [first, Math.max(0.5, first / 2)]) {
-      s = tryAt;
-      const r = await c.images(fileKey, [id], s);
-      const url = r.images?.[id];
-      if (!url) { why = r.err || "Figma had nothing to render for it (an empty or hidden node)"; break; }
-      try { bytes = await c.download(url, MAX_RENDER_BYTES); break; }
-      catch (e) { if (e instanceof FigmaError && e.status === 413) { why = "too large to show, even at a smaller scale"; continue; } throw e; }
+    const node = info.nodes?.[id]?.document;
+    if (!node) { lines.set(id, `- [${id}]: not rendered (not in this file, or hidden from this token).`); continue; }
+    const s = renderScale(node.absoluteBoundingBox, scale);
+    const path = renders.get(keyOf(id, s));
+    if (path && existsSync(path)) {
+      try { got.set(id, { name: path.split("/").pop()!, path, bytes: readFileSync(path) }); lines.set(id, `- [${id}]: rendered at ${path} (the file hasn't changed since; shown here; open it again with view_file)`); continue; }
+      catch { /* rendered again below */ }
     }
-    if (!bytes) { lines.push(`- [${id}]: not rendered (${why}).`); continue; }
+    want.set(id, s);
+  }
+  let save: Awaited<ReturnType<typeof uploadSaver>> | undefined;
+  // One call per scale, for every node that needs it.
+  const byScale = new Map<number, string[]>();
+  for (const [id, s] of want) byScale.set(s, [...(byScale.get(s) ?? []), id]);
+  const urls = new Map<string, string | null>(), errs = new Map<number, string>();
+  const failed = (id: string, e: unknown) => {
+    if (!(e instanceof FigmaError)) throw e;
+    lines.set(id, `- [${id}]: not rendered (${e.message})`);
+    want.delete(id);
+  };
+  for (const [s, group] of byScale) {
+    try {
+      const r = await c.images(fileKey, group, s);
+      for (const id of group) urls.set(id, r.images?.[id] ?? null);
+      if (r.err) errs.set(s, r.err);
+    } catch (e) { for (const id of group) failed(id, e); }
+  }
+  for (const [id, first] of [...want]) {
+    let s = first, url = urls.get(id) ?? null, bytes: Buffer | null = null, why = "";
+    try {
+      for (let tries = 0; tries < 2; tries++) {
+        if (!url) { why = (tries ? null : errs.get(s)) || "Figma had nothing to render for it (an empty or hidden node)"; break; }
+        let smaller: number | null = null;
+        try {
+          const b = await c.download(url, MAX_RENDER_BYTES), size = pngSize(b), long = size ? Math.max(size.width, size.height) : 0;
+          if (long <= MAX_EDGE) { bytes = b; break; }
+          smaller = step(s * (MAX_EDGE / long) * 0.95);
+          why = `too large to show (${size!.width}×${size!.height}), even at a smaller scale`;
+        } catch (e) {
+          if (!(e instanceof FigmaError && e.status === 413)) throw e;
+          smaller = step(Math.max(0.01, s / 2));
+          why = "too large to show, even at a smaller scale";
+        }
+        if (tries || smaller >= s) break;
+        s = smaller;
+        url = (await c.images(fileKey, [id], s)).images?.[id] ?? null;
+      }
+    } catch (e) { failed(id, e); continue; }
+    if (!bytes) { lines.set(id, `- [${id}]: not rendered (${why}).`); continue; }
+    save ??= await uploadSaver(`figma-${fileKey}`);
     const name = `${id.replace(/[:;]/g, "-")}-${s}x.png`;
     const path = save(name, bytes);
-    images.push({ name, path, bytes });
-    lines.push(`- [${id}]: rendered at ${path} (shown here; open it again with view_file)`);
+    got.set(id, { name, path, bytes });
+    lines.set(id, `- [${id}]: rendered at ${path} (shown here; open it again with view_file)`);
+    const k = keyOf(id, first);
+    if (k) { renders.set(k, path); if (renders.size > MAX_RENDERS_KEPT) renders.delete(renders.keys().next().value!); }
   }
-  return { text: lines.join("\n"), images };
+  return { text: list.map((id) => lines.get(id)).filter(Boolean).join("\n"), images: list.map((id) => got.get(id)).filter((x): x is NonNullable<typeof x> => !!x) };
 }
 
 export async function listComments(fileKey: string, node?: string): Promise<string> {
@@ -319,7 +432,7 @@ export function figmaTool(): Tool {
           ...TARGET,
           node_ids: { type: "array", items: { type: "string" }, description: "Node ids like 12:345." },
           depth: { type: "number", description: "For nodes: levels under each node, 1–6." },
-          scale: { type: "number", description: "For render: 0.5–3, default 2." },
+          scale: { type: "number", description: "For render: up to 3, default 2. A node too long for that is rendered smaller, so no render is longer than 8,000 pixels." },
         },
         required: ["action"],
       },
@@ -332,7 +445,7 @@ export function figmaTool(): Tool {
         if (action === "nodes") return t.nodes.length ? `${FIGMA_NOTE}\n\n${await readNodes(t.fileKey, t.nodes, Number(input.depth ?? 3))}` : `${FIGMA_NOTE}\n\n${await fileOutline(t.fileKey)}`;
         if (action === "comments") return `${FIGMA_NOTE}\n\n${await listComments(t.fileKey, t.nodes[0])}`;
         if (action === "render") {
-          const r = await renderNodes(t.fileKey, t.nodes, Number(input.scale ?? 2));
+          const r = await renderNodes(t.fileKey, t.nodes, input.scale != null ? Number(input.scale) : undefined);
           return [
             ...r.images.map((i) => ({ type: "image" as const, source: { type: "base64" as const, media_type: "image/png" as const, data: i.bytes.toString("base64") } })),
             { type: "text" as const, text: r.text || "Nothing was rendered." },

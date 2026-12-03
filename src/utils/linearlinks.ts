@@ -21,12 +21,18 @@ export function parseLinearLink(raw: string): LinearLink | null {
   return { url: u.href, workspace, key: key.toUpperCase() };
 }
 
-// Every Linear issue link in a piece of text, once each, in order.
+// The workspace that's linked (its key in a link's path), when one is known. Set by whoever knows
+// the link (linear.service.ts), so this file stays free of the camp.
+let ownWorkspace: () => string | undefined = () => undefined;
+export function useLinearWorkspace(f: (() => string | undefined) | null) { ownWorkspace = f ?? (() => undefined); }
+
+// Every Linear issue link in a piece of text, once each, in order. A link into another workspace
+// than the linked one is left out: its ENG-12 isn't yours.
 export function linearLinksIn(text: string, max = 10): LinearLink[] {
-  const out: LinearLink[] = [], seen = new Set<string>();
+  const out: LinearLink[] = [], seen = new Set<string>(), mine = ownWorkspace()?.toLowerCase();
   for (const m of String(text ?? "").matchAll(/https:\/\/(?:www\.)?linear\.app\/[^\s)\]>"'`]+/gi)) {
     const l = parseLinearLink(m[0].replace(/[.,;:!?]+$/, ""));
-    if (!l || seen.has(l.key)) continue;
+    if (!l || seen.has(l.key) || (mine && l.workspace.toLowerCase() !== mine)) continue;
     seen.add(l.key); out.push(l);
     if (out.length >= max) break;
   }

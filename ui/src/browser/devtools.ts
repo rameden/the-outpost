@@ -11,25 +11,28 @@ export const LEVELS: { level: Level; label: string }[] = [
   { level: "error", label: "Errors" }, { level: "warn", label: "Warnings" }, { level: "info", label: "Info" }, { level: "log", label: "Logs" }, { level: "debug", label: "Debug" },
 ];
 
-// A line shown once with how many times in a row it came.
-export type Folded = { line: BrowserConsoleLine; count: number; key: string };
+// A console line as the panel holds it: numbered as it came (useBrowser.ts), so a row keeps its
+// key while older lines are trimmed off the front.
+export type ConsoleLine = BrowserConsoleLine & { seq: number };
+// A line shown once with how many times in a row it came. key: the first of them's number.
+export type Folded = { line: ConsoleLine; count: number; key: string };
 const same = (a: BrowserConsoleLine, b: BrowserConsoleLine) =>
   a.level === b.level && a.text === b.text && a.source === b.source && a.kind === b.kind && a.stack === b.stack && a.kind !== "input" && a.kind !== "result";
 
 // Lines one after another that say the same, from the same place, as one line with a count.
-export function foldRepeats(lines: BrowserConsoleLine[]): Folded[] {
+export function foldRepeats(lines: ConsoleLine[]): Folded[] {
   const out: Folded[] = [];
   for (const line of lines) {
     const last = out.at(-1);
     if (last && same(last.line, line)) { last.count++; last.line = line; }
-    else out.push({ line, count: 1, key: `${line.at}:${out.length}` });
+    else out.push({ line, count: 1, key: String(line.seq) });
   }
   return out;
 }
 
 // The lines that pass: their level is shown, and the text (or where they came from) has what's typed in it.
 // What you ran and what it gave are shown whatever the levels.
-export function filterLines(lines: BrowserConsoleLine[], levels: ReadonlySet<Level>, text: string): BrowserConsoleLine[] {
+export function filterLines<L extends BrowserConsoleLine>(lines: L[], levels: ReadonlySet<Level>, text: string): L[] {
   const q = text.trim().toLowerCase();
   return lines.filter((l) => (l.kind === "input" || l.kind === "result" || levels.has(l.level))
     && (!q || l.text.toLowerCase().includes(q) || (l.source ?? "").toLowerCase().includes(q)));

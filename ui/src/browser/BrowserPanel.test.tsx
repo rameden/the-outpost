@@ -210,13 +210,14 @@ test("a click on the page is sent as a press and a release at that spot in the t
     { tab: "a", input: { kind: "mouse", type: "down", x: 200, y: 100, button: "left", clicks: 1, modifiers: 8 } },
     { tab: "a", input: { kind: "mouse", type: "up", x: 200, y: 100, button: "left", clicks: 1, modifiers: 0 } },
   ]));
-  expect(document.activeElement).toBe(view);
+  expect(view.contains(document.activeElement)).toBe(true);
 
-  // Keys go to the page while it has focus; Escape gives the keyboard back.
+  // Keys go to the page while it has focus; Escape gives the keyboard back, to the address bar.
   fireEvent.keyDown(view, { key: "a", code: "KeyA" });
   await vi.waitFor(() => expect(posts.at(-1)?.body).toEqual({ tab: "a", input: { kind: "key", type: "down", key: "a", code: "KeyA", text: "a", modifiers: 0 } }));
   fireEvent.keyDown(view, { key: "Escape", code: "Escape" });
-  expect(document.activeElement).not.toBe(view);
+  expect(document.activeElement).toBe(address());
+  expect(screen.queryByRole("listbox", { name: "Suggestions" })).toBeNull();
 });
 
 test("a picture of another tab, still on its way, isn't shown", async () => {
@@ -663,6 +664,17 @@ const openOn = async (t = "a") => {
   render(<BrowserPanel onHide={() => {}} />);
   await vi.waitFor(() => expect(streams.at(-1)?.url).toContain(`tab=${t}`));
 };
+
+test("where the bar is narrow, the … menu closes once something in it is chosen, and the keyboard goes back to its button", async () => {
+  await openOn();
+  const more = screen.getByRole("button", { name: "Bug reports and developer tools" });
+  fireEvent.click(more);
+  expect(more.getAttribute("aria-expanded")).toBe("true");
+  fireEvent.click(screen.getByRole("button", { name: "Developer tools" }));
+  expect(more.getAttribute("aria-expanded")).toBe("false");
+  expect(document.activeElement).toBe(more);
+  expect(screen.getByRole("region", { name: "Developer tools" })).toBeTruthy();
+});
 
 test("the </> button shows the page's errors while closed, opens the drawer under the page, and is remembered", async () => {
   await openOn();

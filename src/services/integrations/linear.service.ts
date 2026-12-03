@@ -25,7 +25,10 @@ import { createHash } from "node:crypto";
 import { linearFilter, linearWrite, setLinearFilter, setLinearWrite, JIRA_MOMENTS, LINEAR_FILTER_DEFAULT, type LinearFilter, type WriteInput } from "../outposts/settings.service.js";
 import type { Tool } from "../../tools/tools.tool.js";
 import { keyLink, type KeyStatus } from "./keylink.service.js";
-import { linkSections } from "../../utils/linearlinks.js";
+import { linkSections, useLinearWorkspace } from "../../utils/linearlinks.js";
+import { filterWords } from "../../shared/linearfilter.js";
+import { readCapped } from "../../utils/capped.js";
+import { writeJsonAtomic } from "../../utils/atomic.js";
 import { extractCriteria, momentWords, uploadSaver, type JiraCard, type JiraDetail, type JiraRef, type ReadTicket, type SaveImage, type WriteBack, type WriteEvent } from "./jira.service.js";
 
 export const LINEAR_PATH = "camp/linear.json";
@@ -40,6 +43,9 @@ export class LinearError extends Error {
 type Who = { id: string; name: string; email?: string; organization?: string; urlKey?: string; connected: string };
 const link = keyLink<Who>({ label: "Linear", path: LINEAR_PATH, secret: "linear-key", env: "LINEAR_API_KEY", keyName: "API key" });
 export const forgetLinearTriesForTests = () => link.forgetTriesForTests();
+// A link to an issue in another workspace isn't one of yours, whatever its key (linearlinks.ts).
+// A key from the environment has no record of its workspace, so then every link is read.
+useLinearWorkspace(() => (process.env.LINEAR_API_KEY?.trim() ? undefined : link.record()?.urlKey));
 
 // What the page is told: who's linked (never the key), and the filter.
 export type LinearStatus = KeyStatus<Who> & { filter: Required<LinearFilter> };
@@ -144,8 +150,8 @@ export function linearClient(apiKey: string) {
       const type = String(res.headers.get("content-type") ?? "").split(";")[0].trim().toLowerCase();
       if (!IMAGE_MIME.has(type)) throw new LinearError("That isn't an image that can be shown.", 415);
       if (Number(res.headers.get("content-length")) > max) throw new LinearError("That image is too large to bring in.", 413);
-      const bytes = Buffer.from(await res.arrayBuffer());
-      if (bytes.length > max) throw new LinearError("That image is too large to bring in.", 413);
+      const bytes = await readCapped(res, max);
+      if (!bytes) throw new LinearError("That image is too large to bring in.", 413);
       return { type, bytes };
     },
   };
@@ -171,9 +177,16 @@ export async function connectLinear(input: { apiKey?: unknown }): Promise<Linear
   } catch (e: any) { throw new LinearError(e?.message ?? String(e), 400, true); }
   return linearStatus();
 }
-// Ask Linear again whether the key still works (Settings' Check button), without changing anything.
+// Ask Linear again whether the key still works (Settings' Check button). What it says of the
+// workspace is kept: a workspace whose address was renamed would otherwise have every link to it
+// read as another workspace's (linearlinks.ts) until Linear was linked again.
 export async function checkLinear(): Promise<LinearStatus & { checked: string }> {
   const me = await client().viewer();
+  const was = link.record(), org = me.organization;
+  if (was && !process.env.LINEAR_API_KEY?.trim() && org && (org.urlKey !== was.urlKey || (org.name && org.name !== was.organization))) {
+    const { urlKey: _u, organization: _o, ...rest } = was;
+    writeJsonAtomic(LINEAR_PATH, { ...rest, ...(org.name ? { organization: org.name } : {}), ...(org.urlKey ? { urlKey: org.urlKey } : {}) }, { mode: 0o600 });
+  }
   return { ...linearStatus(), checked: `Linear knows this key as ${me.name}${me.organization?.name ? ` in ${me.organization.name}` : ""}.` };
 }
 export function disconnectLinear(): LinearStatus { link.forget(); return linearStatus(); }
@@ -223,23 +236,15 @@ export function issueFilter(f: Required<LinearFilter>): Record<string, unknown> 
   if (f.label.trim()) out.labels = { some: { name: { eqIgnoreCase: f.label.trim() } } };
   return out;
 }
-// A filter as words, for the page and for a trigger's brief.
-export function filterWords(f: Required<LinearFilter>): string {
-  const a = f.assignee.trim().toLowerCase();
-  return [
-    a === "me" || !a ? "assigned to me" : a === "none" ? "unassigned" : a === "anyone" ? "anyone's" : `assigned to ${f.assignee.trim()}`,
-    f.team.trim() ? `in ${f.team.trim().toUpperCase()}` : "in every team",
-    f.state.trim() ? `in “${f.state.trim()}”` : "not done",
-    f.label.trim() ? `labelled “${f.label.trim()}”` : "",
-  ].filter(Boolean).join(", ");
-}
+export { filterWords };
 const fill = (f?: LinearFilter | null): Required<LinearFilter> => ({ ...LINEAR_FILTER_DEFAULT, ...(f ?? {}) });
 
 // What a filter matches now: the camp's own, or (given) another, to try it before it's saved or for a trigger.
 export type LinearPull = { filter: Required<LinearFilter>; words: string; saved: Required<LinearFilter>; tickets: JiraCard[]; more: boolean };
-export async function pulledIssues(f?: LinearFilter | null): Promise<LinearPull> {
+// createdAfter: only issues made after then (an ISO time), for a trigger.
+export async function pulledIssues(f?: LinearFilter | null, o: { createdAfter?: string } = {}): Promise<LinearPull> {
   const use = f ? fill(f) : linearFilter();
-  const { issues, more } = await client().issues(issueFilter(use), MAX_PULLED);
+  const { issues, more } = await client().issues({ ...issueFilter(use), ...(o.createdAfter ? { createdAt: { gt: o.createdAfter } } : {}) }, MAX_PULLED);
   return { filter: use, words: filterWords(use), saved: linearFilter(), tickets: issues.map(card), more };
 }
 // Keep a filter, once Linear has run it without complaint.

@@ -13,7 +13,7 @@
 @keyframes browser-spin { to { transform: rotate(360deg); } }
 .browser-bar .hist-icon > .icon { width: 15px; height: 15px; }
 
-.browser-bar { position: relative; display: flex; align-items: center; gap: 2px; padding: 5px 8px; border-bottom: 1px solid var(--border); background: var(--surface); }
+.browser-bar { container: browser-bar / inline-size; position: relative; display: flex; align-items: center; gap: 2px; padding: 5px 8px; border-bottom: 1px solid var(--border); background: var(--surface); }
 .browser-bar .hist-icon:hover:not(:disabled) { background: var(--surface-2); color: var(--text); }
 .browser-bar .hist-icon:disabled { opacity: .4; cursor: default; }
 .browser-bar .hist-icon:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
@@ -27,6 +27,17 @@
 @media (prefers-reduced-motion: reduce) {
   .browser-loading::after { animation: none; left: 0; width: 100%; opacity: .6; }
   .browser-tab-busy { animation: none; }
+}
+/* Where the bar is narrow, the bug report buttons and the devtools' fold into a … menu: a row of
+   the same buttons, under it. Wide, the menu's box isn't there and they sit in the bar. */
+.browser-more, .browser-more-items { display: contents; }
+.browser-bar .browser-more-toggle { display: none; position: relative; }
+.browser-bar .browser-more-toggle.on { color: var(--accent); }
+@container browser-bar (max-width: 500px) {
+  .browser-more { position: relative; display: inline-flex; align-items: center; }
+  .browser-bar .browser-more-toggle { display: grid; }
+  .browser-more-items { display: none; }
+  .browser-more-items.open { position: absolute; top: calc(100% + 4px); right: 0; z-index: 30; display: flex; align-items: center; gap: 2px; padding: 4px; border: 1px solid var(--border-strong); border-radius: 8px; background: var(--surface); box-shadow: var(--shadow-menu); }
 }
 /* The camera, and beside it a narrow arrow for its menu (visible area or whole page). */
 .browser-shot { position: relative; display: inline-flex; align-items: center; }
@@ -80,8 +91,13 @@
 
 /* The page. Its picture is drawn from the top left corner, fitted (input.ts maps a point the same way). */
 .browser-view { position: relative; flex: 1; min-height: 0; overflow: hidden; background: var(--surface-2); touch-action: none; user-select: none; -webkit-user-select: none; cursor: default; }
-.browser-view:focus { outline: none; }
-.browser-view:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+/* The page holds the keyboard (in a text box out of sight, there for keyboards that compose):
+   marked by a solid line all round. */
+.browser-view:focus-within { outline: 2px solid var(--accent); outline-offset: -2px; }
+.browser-keys { position: absolute; top: 0; left: 0; width: 1px; height: 1px; padding: 0; border: 0; margin: 0; opacity: 0; resize: none; overflow: hidden; pointer-events: none; }
+/* The stream is down: the picture is the last one, not live. */
+.browser-dropped { position: absolute; top: 10px; left: 50%; transform: translateX(-50%); padding: 4px 12px; border: 1px solid var(--border-strong); border-radius: 6px; background: var(--surface); color: var(--text); font-size: 12px; box-shadow: var(--shadow-menu); pointer-events: none; }
+.browser-view:has(.browser-dropped) .browser-frame { opacity: .6; }
 .browser-frame { display: block; width: 100%; height: 100%; object-fit: contain; object-position: left top; pointer-events: none; }
 /* A tab at a phone's or a tablet's size: in the middle, at its own size or scaled down to fit (input.ts). */
 .browser-view.fixed { display: flex; align-items: center; justify-content: center; }

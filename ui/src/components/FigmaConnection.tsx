@@ -66,7 +66,7 @@ export function FigmaConnection({ S, refresh }: { S: CampState; refresh: () => v
           {f?.problem && <div className="form-error" role="status">{f.problem}</div>}
           <label className="field">Personal access token
             <input aria-label="Figma access token" type="password" value={token} autoComplete="off" spellCheck={false} onChange={(ev) => setToken(ev.target.value)} />
-            <span className="field-hint">Make one in Figma under Settings → Security → Personal access tokens. Give it “File content: read”; add “Comments: read” for listing comments and “Comments: write” for posting one.
+            <span className="field-hint">Make one in Figma under Settings → Security → Personal access tokens. Give it “Current user: read” (current_user:read, which linking checks) and “File content: read” (file_content:read); add “Comments: read” for listing comments and “Comments: write” for posting one.
               It's checked with Figma, then kept in {tokenHome(f)}. It's never sent back to this page or handed to the {word("crew")}.</span>
           </label>
           {error && <div className="form-error" role="alert">{error}</div>}
