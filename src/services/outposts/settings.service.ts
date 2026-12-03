@@ -50,6 +50,7 @@ type Settings = {
   jiraFilter?: string;    // which Jira tickets are pulled in (JQL); see jira.service.ts
   fixAttempts?: number;   // how many times a quest is sent back to fix its own failing checks (0 = never)
   reviewChanges?: boolean; // have the Warden review what changed before the Quartermaster reports
+  browserLookback?: boolean; // the built-in browser keeps the last five minutes of your tabs, for a bug report after the fact (lookback.service.ts); off unless true
   reviewOtherProvider?: boolean; // have that review done by a model from a different provider than the author's, when one can take it (crossreview.service.ts); on unless false
   runFoundChecks?: boolean; // in a folder with no checks of its own, run the ones the camp finds there (verify.service.ts); off unless true
   prWatch?: boolean;       // look at the pull requests of recent worktrees now and then (pulls.service.ts); on unless false
@@ -242,6 +243,14 @@ export const reviewOtherProviderOn = () => read().reviewOtherProvider !== false;
 export function setReviewOtherProvider(on: boolean) {
   const s = load();
   if (on) delete s.reviewOtherProvider; else s.reviewOtherProvider = false;
+  save(s);
+}
+// The built-in browser keeps the last five minutes of what you do on your own tabs, in memory, so
+// a bug that already happened can still be reported. Off unless you turn it on.
+export const browserLookbackOn = () => read().browserLookback === true;
+export function setBrowserLookback(on: boolean) {
+  const s = load();
+  if (on) s.browserLookback = true; else delete s.browserLookback;
   save(s);
 }
 // A linked folder with no checks set up: the camp looks for likely ones there (its package.json

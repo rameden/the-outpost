@@ -20,7 +20,7 @@
 // screenshotTab saves one with the uploads, for the camera button to attach to a message.
 
 import type { ServerResponse } from "node:http";
-import type { BrowserRecording } from "../../shared/bugreport.js";
+import type { BrowserLookback, BrowserRecording } from "../../shared/bugreport.js";
 import { BROWSER_SIZES, type BrowserConsoleLine, type BrowserEvaluate, type BrowserRequest, type BrowserRequestDetails, type BrowserResponseBody, type BrowserCrew, type BrowserDriver, type BrowserEmulation, type BrowserFrame, type BrowserInput, type BrowserScreenshot, type BrowserState, type BrowserTab } from "../../shared/browser.js";
 import { refuse } from "../../utils/http.js";
 import { loadBookmarks } from "../../stores/bookmarks.store.js";
@@ -67,6 +67,7 @@ let viewport: Viewport = { width: 1280, height: 800, scale: 1 }; // the last siz
 let idle: NodeJS.Timeout | null = null;
 let found: ReturnType<typeof findChrome> | null = null;
 let recording: BrowserRecording | undefined; // a bug report being recorded (recorder.service.ts keeps the rest)
+let lookback: BrowserLookback | undefined; // the last five minutes being kept (lookback.service.ts keeps them)
 
 const chromeFound = () => (found ??= findChrome());
 
@@ -86,6 +87,7 @@ export function browserState(): BrowserState {
     ...(held ? { held: { ...held } } : {}),
     bookmarks: loadBookmarks(),
     ...(recording ? { recording: { ...recording } } : {}),
+    ...(lookback ? { lookback: { ...lookback } } : {}),
   };
 }
 
@@ -94,8 +96,14 @@ export function browserState(): BrowserState {
 // What the bug-report recorder listens to (recorder.service.ts): a binding its page script called,
 // the console lines and requests of every tab as they come, where you sent a tab from the address
 // bar, and a tab closing. It says what it's recording with setRecording, which the state carries.
+// ready: a tab has just been attached and set up, before anything is done with it (the last five
+// minutes' buffer puts its page script in here, so a new tab's first page is heard too); the tab
+// waits for it, up to READY_TAP_MS. crew: it was opened as a crew member's.
 
+type Send = (method: string, params?: Record<string, unknown>) => Promise<any>;
+const READY_TAP_MS = 3000;
 export type BrowserTap = {
+  ready?: (tab: string, send: Send, crew: boolean) => Promise<void> | void;
   binding?: (tab: string, name: string, payload: string) => void;
   console?: (line: BrowserConsoleLine) => void;
   requests?: (tab: string, rows: BrowserRequest[]) => void;
@@ -108,6 +116,23 @@ function tapped<K extends keyof BrowserTap>(what: K, ...args: Parameters<NonNull
   for (const t of taps) { try { (t[what] as ((...a: unknown[]) => void) | undefined)?.(...args); } catch (e) { console.error(`browser: a tap on ${what} failed:`, e); } }
 }
 export function setRecording(r: BrowserRecording | undefined): void { recording = r ? { ...r } : undefined; stateChanged(); }
+export function setLookback(l: BrowserLookback | undefined): void {
+  if (JSON.stringify(l) === JSON.stringify(lookback)) return;
+  lookback = l ? { ...l } : undefined;
+  stateChanged();
+}
+// Every tab that's yours (Chrome's blank first tab too, which becomes your first one), set up, to
+// send CDP calls to: for the buffer, when it's turned on with tabs already open.
+export async function yourTabs(): Promise<{ id: string; send: Send }[]> {
+  const out: { id: string; send: Send }[] = [];
+  for (const t of [...tabs.values()]) {
+    if (t.crew) continue;
+    await t.ready;
+    const c = chrome, session = t.session;
+    if (c && session && tabs.get(t.id) === t && !t.crew) out.push({ id: t.id, send: (method, params = {}) => c.cdp.send(method, params, session) });
+  }
+  return out;
+}
 
 // A tab of yours to send CDP calls to, with what it's drawn at: for the recorder.
 export async function tabDriver(id: unknown): Promise<{ tab: BrowserTab; viewport: { width: number; height: number; scale: number }; userAgent: string; send: (method: string, params?: Record<string, unknown>) => Promise<any> }> {
@@ -254,6 +279,17 @@ async function attach(t: Tab) {
     ...(userAgent ? [s("Emulation.setUserAgentOverride", { userAgent })] : []),
   ]);
   if (watching(t.id)) await startCast(t);
+  // (Each tap's own setup, given a while and no more: a tab that won't answer isn't kept from you.)
+  const send: Send = (method, params = {}) => c.cdp.send(method, params, sessionId);
+  for (const tap of [...taps]) {
+    if (!tap.ready) continue;
+    let timer: NodeJS.Timeout | undefined;
+    await Promise.race([
+      Promise.resolve().then(() => tap.ready!(t.id, send, !!t.crew)).catch((e) => console.error("browser: a tap on ready failed:", e)),
+      new Promise<void>((ok) => { timer = setTimeout(ok, READY_TAP_MS); timer.unref(); }),
+    ]);
+    clearTimeout(timer);
+  }
 }
 
 function dropTab(id: string) {

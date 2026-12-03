@@ -5,7 +5,9 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { BugReport } from "../../../src/shared/bugreport.ts";
 import { ticketsNow, closeTicket } from "../stores/tickets.store.ts";
+import { LookbackMenu } from "./LookbackMenu.tsx";
 import { RecordBar } from "./RecordBar.tsx";
+import { ReportForm } from "./ReportForm.tsx";
 import { ReportView } from "./ReportView.tsx";
 
 const at = "http://localhost:5173/app";
@@ -138,4 +140,36 @@ test("a report that has gone says so", async () => {
   answers["/api/browser/report?id=br-abcd1234"] = { status: 404, body: { error: "That report isn't there any more." } };
   render(<ReportView id="br-abcd1234" onClose={() => {}} onDeleted={() => {}} onError={() => {}} />);
   expect((await screen.findByRole("alert")).textContent).toContain("isn't there any more");
+});
+
+test("the last five minutes: off, the clock's menu turns it on; on, it's lit and offers Report, Pause and Turn off", async () => {
+  const onReport = vi.fn();
+  const { rerender } = render(<LookbackMenu canReport onReport={onReport} onError={() => {}} />);
+  fireEvent.click(screen.getByRole("button", { name: "The last five minutes: off" }));
+  fireEvent.click(screen.getByRole("menuitem", { name: "Keep the last five minutes" }));
+  await waitFor(() => expect(posts).toEqual([{ path: "/api/browser/lookback", body: { on: true } }]));
+
+  rerender(<LookbackMenu lookback={{ since: 1 }} canReport onReport={onReport} onError={() => {}} />);
+  const clock = screen.getByRole("button", { name: "The last five minutes: keeping the last five minutes" });
+  expect(clock.className).toContain("on");
+  fireEvent.click(clock);
+  fireEvent.click(screen.getByRole("menuitem", { name: "Report what just happened…" }));
+  expect(onReport).toHaveBeenCalled();
+  fireEvent.click(clock);
+  fireEvent.click(screen.getByRole("menuitem", { name: /Pause/ }));
+  await waitFor(() => expect(posts[1]).toEqual({ path: "/api/browser/lookback", body: { paused: true } }));
+
+  rerender(<LookbackMenu lookback={{ since: 1, held: true }} canReport onReport={onReport} onError={() => {}} />);
+  fireEvent.click(screen.getByRole("button", { name: "The last five minutes: held while recording" }));
+  expect((screen.getByRole("menuitem", { name: "Report what just happened…" }) as HTMLButtonElement).disabled).toBe(true);
+});
+
+test("Report what just happened asks where it went wrong too", () => {
+  const onSave = vi.fn();
+  render(<ReportForm label="Report what just happened" busy={false} wrong back="Cancel" onBack={() => {}} onSave={onSave} />);
+  fireEvent.change(screen.getByLabelText("What happened"), { target: { value: "Save did nothing" } });
+  fireEvent.change(screen.getByLabelText("Where it went wrong"), { target: { value: "after Save" } });
+  fireEvent.click(screen.getByRole("button", { name: "Save report" }));
+  expect(onSave).toHaveBeenCalledWith({ title: "", actual: "Save did nothing", expected: "", wrong: "after Save" });
+  expect(screen.queryByRole("button", { name: "Discard" })).toBeNull();
 });
