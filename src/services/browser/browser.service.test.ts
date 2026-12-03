@@ -717,14 +717,17 @@ test("a real Chrome: a stream that isn't keeping up is sent no console lines unt
   assert.equal(kept.length, 200);
   assert.ok(kept.includes("line 999") && !kept.includes("line 0"), "its newest lines");
   const lines = () => s.events.slice(mark).filter((e) => e.event === "console").map((e) => e.data.text);
+  // (Lines are what's counted: a frame or the state may be written in a go as well, and takes its room.)
   const goes: number[] = [];
-  for (let go = 0; go < 6; go++) {
-    const had = s.events.length;
-    s.drain(60);
-    await sleep(50);
-    goes.push(s.events.length - had);
-    if (go === 0) assert.equal(s.full, true, "the kept lines are more than it takes in one go");
-  }
+  try {
+    for (let go = 0; go < 6; go++) {
+      const had = lines().length;
+      s.drain(60);
+      await sleep(50);
+      goes.push(lines().length - had);
+      if (go === 0) assert.equal(s.full, true, "the kept lines are more than it takes in one go");
+    }
+  } catch (e) { stop(); throw e; }
   assert.ok(Math.max(...goes) <= 60, `no go writes more than the stream took: ${goes}`);
   assert.deepEqual(lines(), kept, "what the tab keeps, in order, each line once");
   assert.equal(s.events.slice(mark).filter((e) => e.event === "clear").length, 0, "and it isn't told to start again");
@@ -743,6 +746,7 @@ test("a real Chrome: a stream that isn't keeping up is sent no console lines unt
 
 test("a real Chrome: a page that reads its stream late over a real connection is sent what was kept once, and then the stream is quiet", { skip: NO_CHROME, timeout: 90_000 }, async () => {
   const tab = await b.openTab(`${at}/`);
+  const others = b.browserWatchers();
   // The server's own way of serving a stream, on a connection of its own.
   const served = http.createServer((req, res) => b.streamBrowser(res, tab.id, (fn) => { res.on("close", fn); }));
   await new Promise<void>((ok) => served.listen(0, "127.0.0.1", ok));
@@ -783,7 +787,7 @@ test("a real Chrome: a page that reads its stream late over a real connection is
     reading.destroy();
     served.close(); served.closeAllConnections();
   }
-  await until("the stream to be let go", () => b.browserWatchers() === 0);
+  await until("the stream to be let go", () => b.browserWatchers() === others);
   b.stopBrowser();
 });
 
