@@ -1,7 +1,8 @@
 // One request's details, beside the Network list: its headers both ways (cookie, set-cookie and
 // authorization hidden until you show each), what it was answered with (asked of Chrome when you
 // open Response; JSON pretty-printed, a picture shown), and how long each part of it took.
-// Asked for again once the request has finished, so a slow one fills in.
+// Asked for again once the request has finished, so a slow one fills in. Copy as cURL makes it a
+// command to run in a terminal (requestExport.ts): with its cookies and sign-in headers, or without.
 
 import { useEffect, useState } from "react";
 import type { BrowserRequest, BrowserRequestDetails, BrowserResponseBody } from "../../../src/shared/browser.ts";
@@ -9,6 +10,8 @@ import { Icon } from "../components/bits.tsx";
 import { errorText } from "../services/api.service.ts";
 import { requestDetails, responseBody } from "../services/browser.service.ts";
 import { cx } from "../utils/format.ts";
+import { copyText } from "./copying.ts";
+import { curlOf } from "./requestExport.ts";
 import { bytes, headerList, isSecretHeader, millis, readableBody, statusText, typeLabel } from "./devtools.ts";
 
 type Part = "headers" | "response" | "timing";
@@ -18,7 +21,8 @@ const PHASES: { key: keyof NonNullable<BrowserRequestDetails["timing"]>; label: 
   { key: "send", label: "Sending" }, { key: "wait", label: "Waiting (first byte)" }, { key: "download", label: "Downloading" },
 ];
 
-export function RequestDetails({ tab, request, onClose }: { tab: string; request: BrowserRequest; onClose: () => void }) {
+// say: what was copied, or why it couldn't be (bad), said under the Network bar.
+export function RequestDetails({ tab, request, onClose, say }: { tab: string; request: BrowserRequest; onClose: () => void; say: (text: string, bad?: boolean) => void }) {
   const [part, setPart] = useState<Part>("headers");
   const [details, setDetails] = useState<BrowserRequestDetails | null>(null);
   const [problem, setProblem] = useState("");
@@ -27,6 +31,14 @@ export function RequestDetails({ tab, request, onClose }: { tab: string; request
     requestDetails(tab, request.id).then((d) => { if (live) { setDetails(d); setProblem(""); } }).catch((e) => { if (live) setProblem(errorText(e)); });
     return () => { live = false; };
   }, [tab, request.id, request.done, request.status]);
+
+  const copyCurl = async (secrets: boolean) => {
+    if (!details) return;
+    const curl = curlOf(details, { secrets });
+    try { await copyText(curl.command); } catch (e) { say(errorText(e), true); return; }
+    const body = curl.body === "binary" ? " Its body is binary, so it's left out." : curl.body === "not kept" ? " Its body wasn't kept, so it's left out." : "";
+    say(`${curl.secrets ? "Copied, with this request's cookies and sign-in headers." : secrets ? "Copied as cURL." : "Copied as cURL, without cookies or sign-in headers."}${body}`);
+  };
 
   return (
     <section className="devtools-details" aria-label={`Request ${request.url}`}>
@@ -37,6 +49,12 @@ export function RequestDetails({ tab, request, onClose }: { tab: string; request
             <button key={p.part} type="button" role="tab" aria-selected={part === p.part} className={cx("devtools-part", part === p.part && "selected")} onClick={() => setPart(p.part)}>{p.label}</button>
           ))}
         </div>
+      </div>
+      <div className="devtools-copy">
+        <button type="button" className="btn small" disabled={!details} title="Copy this request as a cURL command, with its cookies and sign-in headers: whoever runs it is signed in as you"
+          onClick={() => void copyCurl(true)}>Copy as cURL</button>
+        <button type="button" className="btn small" disabled={!details} title="Copy this request as a cURL command, leaving out Cookie, Authorization and Proxy-Authorization"
+          onClick={() => void copyCurl(false)}>Copy as cURL (without cookies)</button>
       </div>
       <div className="devtools-details-body" role="tabpanel" aria-label={PARTS.find((p) => p.part === part)!.label}>
         {problem && <div className="devtools-empty" role="status">{problem}</div>}

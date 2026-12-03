@@ -33,19 +33,25 @@
 // and Network, for debugging what you're previewing. Closed, it shows how many errors the page
 // has logged.
 //
-// Where the panel is narrow, the bug report buttons and the devtools' fold into a … menu in the
-// bar (styles/browser.css), so the address keeps its room.
+// The page is a picture, so its text can't be selected and copied by hand: the copy button
+// (useCopyText.ts) copies the page's text or what's selected in it, also ⇧⌘C and ⌘C in the page.
+// The devtools' Network copies a request as cURL and saves the listed ones as a HAR file.
+//
+// Where the panel is narrow, the bug report buttons, the copy button and the devtools' fold into a
+// … menu in the bar (styles/browser.css), so the address keeps its room.
 //
 // The pieces are in files of their own: the address bar and bookmarks' star (useAddressBar.ts),
-// the camera (useScreenshot.ts), the bug reports (useBugReports.ts) and the row of buttons that
+// the camera (useScreenshot.ts), the bug reports (useBugReports.ts), copying the page's text
+// (useCopyText.ts) and the row of buttons that
 // holds them (Toolbar.tsx). This file is the layout, and what's left over: the tabs, history, the
 // size, the developer tools, and the line that says what went wrong.
 
-import { memo, useState } from "react";
+import { memo, useState, type KeyboardEvent } from "react";
 import type { BrowserEmulation, BrowserScreenshot } from "../../../src/shared/browser.ts";
 import { Drawer, Icon } from "../components/bits.tsx";
 import { errorText, statusOf, storeGet, storeSet } from "../services/api.service.ts";
 import { closeTab, emulate, frontTab, goHistory, moveBookmark, openTab, removeBookmark, renameBookmark } from "../services/browser.service.ts";
+import { modKey, onMac, typingIn } from "../config/shortcuts.ts";
 import { cx } from "../utils/format.ts";
 import { BookmarksBar } from "./BookmarksBar.tsx";
 import { DevTools } from "./DevTools.tsx";
@@ -61,6 +67,7 @@ import { Toolbar } from "./Toolbar.tsx";
 import { shownUrl, tabLabel, useAddressBar } from "./useAddressBar.ts";
 import { useBrowser } from "./useBrowser.ts";
 import { useBugReports } from "./useBugReports.ts";
+import { useCopyText } from "./useCopyText.ts";
 import { useScreenshot } from "./useScreenshot.ts";
 
 export { shownUrl, tabLabel };
@@ -120,6 +127,15 @@ export const BrowserPanel = memo(function BrowserPanel({ onHide, onAttach, proje
   const reports = useBugReports({ state, front, setProblem, fail, say: setSaid });
   const { recording, lookback, looking, viewing, setViewing } = reports;
 
+  // Copying the page's text: said where you can see it and, for a screen reader, in the panel's live region.
+  const copy = useCopyText({ front, setProblem, fail, say: (s) => { setSaid(s); setAnnounced(s); } });
+  // ⇧⌘C (Ctrl+Shift+C) anywhere in the panel but a field copies the page's text. (In the page
+  // itself, BrowserView.tsx hears it, and ⌘C for the selection.)
+  const keyed = (e: KeyboardEvent<HTMLElement>) => {
+    if (e.defaultPrevented || typingIn(e.target) || !front) return;
+    if (modKey(e, onMac()) && e.shiftKey && !e.altKey && e.key.toLowerCase() === "c") { e.preventDefault(); void copy.copy("page"); }
+  };
+
   const off = state && !state.available;
   // A crew member is using the tab that's showing: you watch until you take over.
   const locked = !!front && state?.driver.kind === "crew" && state.driver.tab === front.id;
@@ -129,7 +145,7 @@ export const BrowserPanel = memo(function BrowserPanel({ onHide, onAttach, proje
     // the tabs have their own strip above the address.
     <Drawer icon="globe" label="Browser" onHide={onHide} hideLabel="Hide the browser" hideTitle="Hide the browser. Its tabs stay open."
       tools={!off && <button type="button" className="hist-icon" aria-label="New tab" title="New tab" onClick={() => void newTab()}><Icon name="plus" /></button>}>
-      <section className="browser" aria-label="Browser">
+      <section className="browser" aria-label="Browser" onKeyDown={keyed}>
         {/* (Always here, empty until there's something to say: a live region is read when its words change, not when it arrives with them.) */}
         <div className="sr-only browser-announce" role="status" aria-live="polite">{announced}</div>
         {tabs.length > 0 && (
@@ -158,7 +174,7 @@ export const BrowserPanel = memo(function BrowserPanel({ onHide, onAttach, proje
           </div>
         ) : (
           <>
-            <Toolbar front={front} locked={locked} problem={problem} addr={addr} reports={reports} shot={onAttach ? shot : undefined}
+            <Toolbar front={front} locked={locked} problem={problem} addr={addr} reports={reports} copy={copy} shot={onAttach ? shot : undefined}
               devtools={devtools} errors={errors} onDevtools={showDevtools} onHistory={(how) => void history(how)} onLook={(c) => void look(c)} onError={fail} />
             <BookmarksBar bookmarks={bookmarks} onOpen={(url, newTab) => void addr.openMark(url, newTab)}
               onRename={(id, title) => void addr.changeMarks(renameBookmark(id, title))}
@@ -185,7 +201,7 @@ export const BrowserPanel = memo(function BrowserPanel({ onHide, onAttach, proje
                       {!locked && <button type="button" className="btn small primary" onClick={() => void history("reload")}>Reload</button>}
                     </div>
                   )}
-                  <BrowserView key={front.id} tab={front.id} frames={frames} dropped={dropped} onError={fail} onEscape={addr.toAddress} locked={locked}
+                  <BrowserView key={front.id} tab={front.id} frames={frames} dropped={dropped} onError={fail} onEscape={addr.toAddress} onCopy={(what) => void copy.copy(what)} locked={locked}
                     stopped={front.crashed ? "It crashed: reload it to use it." : front.dialog ? "It's showing a dialog: answer that to use the page." : undefined}
                     fixed={!!front.emulation && front.emulation.size !== "fit"} />
                   {devtools && <DevTools tab={front.id} lines={lines} requests={network} locked={locked} onClose={() => showDevtools(false)} onError={fail} />}

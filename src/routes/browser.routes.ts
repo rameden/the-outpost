@@ -4,7 +4,7 @@
 
 import { devServers } from "../services/browser/devservers.service.js";
 import { addBookmark, loadBookmarks, moveBookmark, removeBookmark, renameBookmark } from "../stores/bookmarks.store.js";
-import { answerDialog, bookmarksChanged, browserState, clearTab, closeTab, emulateTab, evaluateTab, frontTab, giveBack, historyTab, inputTab, navigateTab, openTab, requestDetails, resizeTab, responseBody, screenshotTab, streamBrowser, takeOver } from "../services/browser/browser.service.js";
+import { answerDialog, bookmarksChanged, browserState, clearTab, closeTab, emulateTab, evaluateTab, frontTab, giveBack, historyTab, inputTab, navigateTab, openTab, requestDetails, requestsDetails, resizeTab, responseBody, screenshotTab, streamBrowser, takeOver, textTab } from "../services/browser/browser.service.js";
 import { noteRecording, startRecording, stopRecording } from "../services/browser/recorder.service.js";
 import { reportLookback, setLookbackMode } from "../services/browser/lookback.service.js";
 import { ticketDraftOf } from "../services/browser/bugreport.service.js";
@@ -52,9 +52,13 @@ export const browserRoutes: Route[] = [
   // (BrowserResponseBody), clearing the console or the requests, and running JS in the page from
   // the Console (BrowserEvaluate). Yours only: the crew's tools never reach these.
   post("/api/browser/request", { tab: sent, id: sent }, ({ res, body }) => send(res, 200, requestDetails(body.tab, body.id)), { localOnly: true }),
+  // { tab, ids }: several requests' details at once, for Save HAR (BrowserRequestsDetails).
+  post("/api/browser/requests", { tab: sent, ids: sent }, ({ res, body }) => send(res, 200, { requests: requestsDetails(body.tab, body.ids) }), { localOnly: true }),
   post("/api/browser/request/body", { tab: sent, id: sent }, async ({ res, body }) => send(res, 200, await responseBody(body.tab, body.id)), { localOnly: true }),
   post("/api/browser/clear", { tab: sent, what: sent }, ({ res, body }) => send(res, 200, clearTab(body.tab, body.what)), { localOnly: true }),
   post("/api/browser/evaluate", { tab: sent, expression: sent }, async ({ res, body }) => send(res, 200, await evaluateTab(body.tab, body.expression)), { localOnly: true }),
+  // { tab, what }: the front tab's visible text, or what's selected in it, to copy (BrowserText).
+  post("/api/browser/text", { tab: sent, what: sent }, async ({ res, body }) => send(res, 200, await textTab(body.tab, body.what)), { localOnly: true }),
   // The bookmarks (BrowserBookmark): the outpost's, in their order, for the panel's bar and star.
   get("/api/browser/bookmarks", ({ res }) => send(res, 200, { bookmarks: loadBookmarks() }), { localOnly: true }),
   post("/api/browser/bookmarks/add", { url: sent, title: sent }, ({ res, body }) => send(res, 200, changed(addBookmark(body))), { localOnly: true }),
