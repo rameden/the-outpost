@@ -2,6 +2,7 @@ import { useState } from "react";
 import { api, errorText } from "../services/api.service.ts";
 import { say } from "../services/bus.service.ts";
 import type { Proposal } from "../types/camp.ts";
+import { PrSource } from "../components/PrSource.tsx";
 
 const linesOf = (text: string) => text.split("\n").map((l) => l.trim()).filter((l) => l.startsWith("-")).map((l) => l.replace(/^-\s*/, ""));
 
@@ -22,6 +23,7 @@ export function ProposalCard({ p, refresh }: { p: Proposal; refresh: () => void 
     return (
       <li className="mem-wait" aria-label={`Suggested for ${p.name}`}>
         <div className="mem-wait-head"><b>Worth keeping?</b><span>for {p.name}{p.thread && <> · from <button type="button" className="linkish" onClick={() => say({ do: "open-conversation", id: p.thread! })}>{p.title || "a conversation"}</button></>}</span></div>
+        {p.source && <p className="mem-wait-note">From a PR study: <PrSource source={p.source} />.</p>}
         <textarea rows={2} value={text} aria-label="What to keep" onChange={(ev) => setText(ev.target.value)} />
         <div className="mem-wait-actions">
           <button type="button" className="btn small primary" disabled={busy || !text.trim()} onClick={() => settle("approve")}>Keep it</button>

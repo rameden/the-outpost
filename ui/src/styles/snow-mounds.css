@@ -1,10 +1,10 @@
-/* Sledding down a mound, snow angels, and a sculpture carved into a mound (scenes/winter/sledding.tsx, angels.tsx,
+/* Sledding down a mound, cross-country skiing, and a sculpture carved into a mound (scenes/winter/sledding.tsx, skiing.tsx,
    sculpture.tsx), inside the elves' layer (scenes.css). Each scene is a box over the whole window that
    things are placed in from the left and bottom; the motion is in steps, as the drift is drawn in pixels.
    Nothing here takes a click. */
-.sled-scene, .angel-scene, .sculpt-scene { inset: 0; }
-.sled-scene > *, .angel-scene > *, .sculpt-scene > * { position: absolute; }
-.sled-scene svg, .angel-scene svg, .sculpt-scene svg { display: block; }
+.sled-scene, .ski-scene, .sculpt-scene { inset: 0; }
+.sled-scene > *, .ski-scene > *, .sculpt-scene > * { position: absolute; }
+.sled-scene svg, .ski-scene svg, .sculpt-scene svg { display: block; }
 
 /* What's put in the snow is hidden below its top (scenes/winter/mounds.tsx). */
 .mound-buried { position: absolute; height: 90px; overflow: hidden; }
@@ -26,17 +26,15 @@
 .sled-dizzy .b { animation-delay: -.4s; }
 @keyframes sled-orbit { 0% { transform: translate(-15px, 0); } 25% { transform: translate(0, -4px); } 50% { transform: translate(15px, 0); } 75% { transform: translate(0, 4px); } 100% { transform: translate(-15px, 0); } }
 
-/* ---------- Snow angels ---------- */
-/* An elf's arms and legs, drawn apart from it, hung from the shoulders and hips; they swing as it flaps. */
-.angel-arm, .angel-leg { position: absolute; width: 0; height: 0; transform-origin: 0 0; }
-.angel-arm svg, .angel-leg svg { position: absolute; left: -1.5px; top: 0; }
-.angel-arm.flap { animation: angel-arm .8s steps(6) infinite alternate; }
-.angel-leg.flap { animation: angel-leg .8s steps(3) infinite alternate; }
-@keyframes angel-arm { from { transform: rotate(0); } to { transform: rotate(calc(var(--s) * -150deg)); } }
-@keyframes angel-leg { from { transform: rotate(0); } to { transform: rotate(calc(var(--s) * -32deg)); } }
-/* The angel left behind, pressed into the dent. */
-.angel-print { margin-left: -16.5px; animation: angel-print .4s steps(3) both; }
-@keyframes angel-print { from { opacity: 0; } to { opacity: .85; } }
+/* ---------- Cross-country skiing ---------- */
+/* Skis under its feet, the tip in front, and a pole from each hand that swings back to push and forward to reach
+   (the one in its far hand behind it). */
+.ski-elf { transition: transform .24s steps(2); }
+.ski-elf .scene-visitor-turn { isolation: isolate; }
+.ski-pole.far { z-index: -1; }
+.ski-skis { position: absolute; left: -24px; bottom: -3px; }
+.ski-pole { position: absolute; bottom: 14px; width: 0; height: 0; transform-origin: 0 0; transform: rotate(var(--pole)); transition: transform .3s steps(2); }
+.ski-pole svg { position: absolute; left: -1.5px; top: 0; }
 
 /* ---------- The sculpture ---------- */
 .sculpt-art { transform-origin: 50% 100%; }
@@ -63,5 +61,5 @@
   100% { transform: translate(var(--dx), 18px); opacity: 0; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .sled-kick .scene-visitor-body, .sled-dizzy svg, .angel-arm.flap, .angel-leg.flap, .sculpt-shake, .sculpt-wobble, .sculpt-chisel { animation: none; }
+  .sled-kick .scene-visitor-body, .sled-dizzy svg, .sculpt-shake, .sculpt-wobble, .sculpt-chisel { animation: none; }
 }

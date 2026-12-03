@@ -6,6 +6,7 @@ import { ask } from "../components/Confirm.tsx";
 import { Icon } from "../components/bits.tsx";
 import { cx, date, dayOrText, plural, when } from "../utils/format.ts";
 import type { GraphEdge, GraphNode, Why } from "../types/camp.ts";
+import { PrSource } from "../components/PrSource.tsx";
 
 import { w } from "../utils/words.ts";
 const HOW: Record<string, string> = { get remember() { return `the ${w("crew")} noted it`; }, feedback: "your feedback", suggestion: "a suggestion you approved", you: "you", tidy: "a shorter version you approved" };
@@ -68,7 +69,7 @@ export function LinePanel({ node, cls, edges, nodes, merge, onClose, onSelect, o
         <dl className="con-facts">
           {node.date && <><dt>Kept</dt><dd>{dayOrText(node.date)}</dd></>}
           <dt>From</dt>
-          <dd>{o ? <>{HOW[o.how] ?? o.how}{o.thread && <>, in <button type="button" className="linkish" title="Open that conversation" onClick={() => onOpenConversation(o.thread!)}>{o.title || "a conversation"}</button></>}</> : "not on record (written before origins were kept, or by hand)"}</dd>
+          <dd>{o ? <>{HOW[o.how] ?? o.how}{o.source && <>, from <PrSource source={o.source} /></>}{o.thread && <>, in <button type="button" className="linkish" title="Open that conversation" onClick={() => onOpenConversation(o.thread!)}>{o.title || "a conversation"}</button></>}</> : "not on record (written before origins were kept, or by hand)"}</dd>
           <dt>Used</dt>
           <dd>{node.recalls
             ? <>Recalled {node.recalls} {plural(node.recalls, "time")}, last on {day(node.lastRecalled!)}{node.lastThread && <>, in <button type="button" className="linkish" title="Open that conversation" onClick={() => onOpenConversation(node.lastThread!.id)}>{node.lastThread.title || "a conversation"}</button></>}</>

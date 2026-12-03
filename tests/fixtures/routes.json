@@ -124,6 +124,7 @@
   {"method":"GET","path":"/api/project/chronicle","match":"exact","public":false,"keyInAddress":false,"thisMachineOnly":false},
   {"method":"POST","path":"/api/project/chronicle","match":"exact","public":false,"keyInAddress":false,"thisMachineOnly":false},
   {"method":"GET","path":"/api/project/payoff","match":"exact","public":false,"keyInAddress":false,"thisMachineOnly":false},
+  {"method":"POST","path":"/api/project/pr-study","match":"exact","public":false,"keyInAddress":false,"thisMachineOnly":false},
   {"method":"POST","path":"/api/project/survey","match":"exact","public":false,"keyInAddress":false,"thisMachineOnly":false},
   {"method":"POST","path":"/api/providers/","match":"prefix","public":false,"keyInAddress":false,"thisMachineOnly":false},
   {"method":"POST","path":"/api/providers/approve","match":"exact","public":false,"keyInAddress":false,"thisMachineOnly":false},
