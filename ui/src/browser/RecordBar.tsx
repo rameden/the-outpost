@@ -9,6 +9,7 @@ import { useState } from "react";
 import type { BrowserRecording, BugReportSummary } from "../../../src/shared/bugreport.ts";
 import { Icon } from "../components/bits.tsx";
 import { noteRecording, stopRecording } from "../services/browser.service.ts";
+import { ReportForm, type ReportFields } from "./ReportForm.tsx";
 
 // front: the tab showing. onShow: bring a tab to the front. onSaved: the report it became.
 export function RecordBar({ recording, front, onShow, onSaved, onError }: {
@@ -17,7 +18,6 @@ export function RecordBar({ recording, front, onShow, onSaved, onError }: {
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
   const [stopping, setStopping] = useState(false);
-  const [form, setForm] = useState({ title: "", actual: "", expected: "" });
   const run = async (fn: () => Promise<void>) => {
     if (busy) return;
     setBusy(true);
@@ -25,8 +25,8 @@ export function RecordBar({ recording, front, onShow, onSaved, onError }: {
     finally { setBusy(false); }
   };
   const add = (wrong: boolean) => run(async () => { await noteRecording(recording.tab, note, wrong); setNote(""); });
-  const stop = (discard: boolean) => run(async () => {
-    const r = await stopRecording(recording.tab, discard ? { discard: true } : form);
+  const stop = (form: ReportFields | null) => run(async () => {
+    const r = await stopRecording(recording.tab, form ?? { discard: true });
     setStopping(false);
     if (r.report) onSaved(r.report);
   });
@@ -42,18 +42,8 @@ export function RecordBar({ recording, front, onShow, onSaved, onError }: {
     );
   }
   if (stopping) {
-    return (
-      <form className="browser-record stopping" aria-label="Save the bug report" onSubmit={(e) => { e.preventDefault(); void stop(false); }}>
-        <label>Title<input value={form.title} maxLength={120} placeholder="Named by what happened, if left empty" onChange={(e) => setForm({ ...form, title: e.target.value })} /></label>
-        <label>What happened<textarea rows={2} value={form.actual} maxLength={2000} autoFocus onChange={(e) => setForm({ ...form, actual: e.target.value })} /></label>
-        <label>What you expected<textarea rows={2} value={form.expected} maxLength={2000} onChange={(e) => setForm({ ...form, expected: e.target.value })} /></label>
-        <div className="browser-record-actions">
-          <button type="button" className="btn small quiet" disabled={busy} onClick={() => setStopping(false)}>Keep recording</button>
-          <button type="button" className="btn small danger" disabled={busy} onClick={() => void stop(true)}>Discard</button>
-          <button type="submit" className="btn small primary" disabled={busy}>Save report</button>
-        </div>
-      </form>
-    );
+    return <ReportForm label="Save the bug report" busy={busy} back="Keep recording" onBack={() => setStopping(false)}
+      onDiscard={() => void stop(null)} onSave={(form) => void stop(form)} />;
   }
   return (
     <div className="browser-record" role="status" aria-label={`Recording a bug report, ${steps}`}>

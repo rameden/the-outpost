@@ -28,6 +28,8 @@
   {"method":"POST","path":"/api/browser/front","match":"exact","public":false,"keyInAddress":false,"thisMachineOnly":true},
   {"method":"POST","path":"/api/browser/history","match":"exact","public":false,"keyInAddress":false,"thisMachineOnly":true},
   {"method":"POST","path":"/api/browser/input","match":"exact","public":false,"keyInAddress":false,"thisMachineOnly":true},
+  {"method":"POST","path":"/api/browser/lookback","match":"exact","public":false,"keyInAddress":false,"thisMachineOnly":true},
+  {"method":"POST","path":"/api/browser/lookback/report","match":"exact","public":false,"keyInAddress":false,"thisMachineOnly":true},
   {"method":"POST","path":"/api/browser/navigate","match":"exact","public":false,"keyInAddress":false,"thisMachineOnly":true},
   {"method":"POST","path":"/api/browser/open","match":"exact","public":false,"keyInAddress":false,"thisMachineOnly":true},
   {"method":"POST","path":"/api/browser/record/note","match":"exact","public":false,"keyInAddress":false,"thisMachineOnly":true},

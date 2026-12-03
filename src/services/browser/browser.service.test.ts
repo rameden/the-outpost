@@ -90,9 +90,9 @@ test("a real Chrome: open a tab, watch it, click, type, go back, close", { skip:
   assert.equal(state.front, tab.id);
 
   await b.resizeTab(tab.id, 800, 600, 2);
-  const frame = await until("a frame at the new size", () => s.of("frame").find((f) => f.width === 1600));
+  // (Chrome can send a frame or two mid-resize, the new width with the old height: wait for the size.)
+  const frame = await until("a frame at the new size", () => s.of("frame").find((f) => f.width === 1600 && f.height === 1200));
   assert.equal(frame.tab, tab.id);
-  assert.equal(frame.height, 1200);
   assert.equal(frame.scale, 2);
   assert.ok(Buffer.from(frame.data, "base64").subarray(0, 2).equals(Buffer.from([0xff, 0xd8])), "a JPEG");
   assert.equal(b.casting(tab.id), true);
@@ -201,7 +201,9 @@ test("the crew: a tab of their own, the driver while they act, taking over and g
   await assert.rejects(b.navigateTab(tab.id, `${at}/x`), /Take over/);
   await b.inputTab(mine.id, press);
 
-  // Take over: their tools wait; the page is yours.
+  // Take over: their tools wait; the page is yours. (They drive until 30 seconds after their last
+  // call, and on a busy machine the lines above can take that long: they act again first.)
+  await b.crewText(pilot);
   state = b.takeOver();
   assert.deepEqual(state.held, { ...pilot, tab: tab.id });
   assert.deepEqual(state.driver, { kind: "you" });
