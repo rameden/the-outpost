@@ -20,7 +20,7 @@ import { BUG_REPORT_VERSION, type BugReport, type BugReportSummary, type ReportO
 import type { BrowserConsoleLine } from "../../shared/browser.js";
 import { buildReport, MAX_STEPS, tidyLocator, type RecordedRequest } from "../../shared/reportbuild.js";
 import { REPORT_FILE, SHOTS_DIR, SHOT_NAME } from "../../shared/reportpack.js";
-import { listReports, newReportId, saveReport } from "../../stores/bugreports.store.js";
+import { newReportId, saveReport } from "../../stores/bugreports.store.js";
 import { fixable } from "../../utils/errors.js";
 import { cleanJpeg } from "../../utils/jpeg.js";
 import { redact } from "../../utils/redact.js";
@@ -180,8 +180,5 @@ export function readReportArchive(archive: Buffer, origin: Pick<ReportOrigin, "v
 // Take a report in: checked, rebuilt, saved under an id of its own, and marked with where it came from.
 export function importReport(archive: Buffer, origin: Pick<ReportOrigin, "via" | "name">): BugReportSummary {
   const { report, shots } = readReportArchive(archive, origin);
-  saveReport(report, shots);
-  const kept = listReports().find((x) => x.id === report.id);
-  if (!kept) throw new Error("the report was saved but couldn't be read back");
-  return kept;
+  return saveReport(report, shots);
 }

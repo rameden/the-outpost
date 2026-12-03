@@ -5,7 +5,7 @@
 import { after, test, type TestContext } from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { enterSandbox } from "../../../tests/helpers/sandbox.ts";
 
@@ -98,6 +98,14 @@ async function freshTab(t: TestContext, path: string): Promise<string> {
   t.after(async () => { rec.dropRecording(); await b.closeTab(tab).catch(() => {}); });
   await loaded(tab);
   return tab;
+}
+
+// A file put where the reports' folder should be: nothing can be saved until it's taken away again.
+function blockSaving(): () => void {
+  const aside = `${REPORTS_DIR}.aside`;
+  if (existsSync(REPORTS_DIR)) renameSync(REPORTS_DIR, aside);
+  writeFileSync(REPORTS_DIR, "in the way");
+  return () => { rmSync(REPORTS_DIR); if (existsSync(aside)) renameSync(aside, REPORTS_DIR); };
 }
 
 // The report the replay test plays back: on the plain page, type a name and Save, which fails.
@@ -215,6 +223,24 @@ test("recording: nothing is heard once it's stopped, a discarded one saves nothi
   await steps(2);
   assert.equal(await rec.stopRecording(tab, { discard: true }), null);
   await assert.rejects(rec.stopRecording(tab), (e: any) => e.status === 409);
+
+  // A recording that couldn't be saved isn't lost with the error: it's still there, still
+  // recording, and Save works once whatever stopped it is put right.
+  await rec.startRecording(tab);
+  await click(tab, 100, 60);
+  await steps(2);
+  const unblock = blockSaving();
+  try {
+    await assert.rejects(rec.stopRecording(tab, { title: "Kept though it couldn't be saved" }));
+    assert.deepEqual([rec.recordingNow()?.tab, rec.recordingNow()?.steps, b.browserState().recording?.steps], [tab, 2, 2], "what was recorded is still held");
+    assert.deepEqual(rec.listening(tab), ["record"]);
+    await click(tab, 100, 150);
+    await steps(3);
+  } finally { unblock(); }
+  const retried = await rec.stopRecording(tab, { title: "Kept though it couldn't be saved" });
+  assert.deepEqual(loadReport(retried!.id)!.steps.map((s) => s.kind), ["navigate", "click", "click"]);
+  assert.ok(loadReport(retried!.id)!.steps.some((s) => s.shot && existsSync(join(REPORTS_DIR, retried!.id, "shots", s.shot))), "its pictures too");
+  assert.equal(rec.recordingNow(), undefined);
 
   // A second recording on the same page hears each thing once (the page's recorder isn't doubled).
   await recordSaveFails(tab);
