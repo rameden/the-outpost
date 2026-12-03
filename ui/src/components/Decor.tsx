@@ -18,12 +18,15 @@
 // edge; their slow twinkle is CSS (styles/decorations.css), and stands down the same way. They're
 // also a quiet status bar: while a crew member works, every third bulb takes that member's colour
 // and blinks (steady, for less motion), and when everyone is idle they're the season's again.
+//
+// In ambient (Settings → Appearance) a decoration is only its falling and its lights: no scene, no
+// visitors, no hidden find, no pumpkins and no midnight show.
 
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Finds } from "../finds/Finds.tsx";
 import { MOMENT, RUN_DONE } from "../services/bus.service.ts";
-import { visitorPace, visitorsAtOnce } from "../stores/prefs.store.ts";
+import { decorAmbient, visitorPace, visitorsAtOnce } from "../stores/prefs.store.ts";
 import { motionOK } from "../utils/motion.ts";
 import { cClass, cx } from "../utils/format.ts";
 import { seasonById, type Effect } from "../utils/seasons.ts";
@@ -67,17 +70,19 @@ export function Decor({ season, working = [], finished }: { season: string | nul
   const s = seasonById(season);
   const less = useLessMotion();
   const pace = visitorPace.use(), many = visitorsAtOnce.use(); // (Settings → Appearance)
+  const ambient = decorAmbient.use(); // only the falling and the lights (Settings → Appearance)
   if (!s) return null;
-  const scene = packFor(s.id); // a scene along the bottom (scenes/packs.ts)
+  const scene = ambient ? null : packFor(s.id); // a scene along the bottom (scenes/packs.ts)
+  const visitors = ambient ? undefined : s.visitors;
   return (
     <>
       {s.effect && !less && <Fall effect={s.effect} busy={working.length} />}
-      {s.effect && !less && <Finds season={s.id} effect={s.effect} />}{/* (the one piece of the falling that takes a click) */}
+      {s.effect && !less && !ambient && <Finds season={s.id} effect={s.effect} />}{/* (the one piece of the falling that takes a click) */}
       {s.lights && <Lights working={working} />}
-      {scene && <Ground key={scene.id} pack={scene} busy={working.length} visitors={!!s.visitors && !less && pace > 0} still={less} />}
-      {s.id === "halloween" && <Pumpkins finished={finished} />}
-      {s.visitors && !less && pace > 0 && <Visitors cast={CASTS[s.visitors]} pace={pace} many={many} />}
-      {s.visitors === "dwarves" && pace > 0 && <Midnight still={less} />}
+      {scene && <Ground key={scene.id} pack={scene} busy={working.length} visitors={!!visitors && !less && pace > 0} still={less} />}
+      {s.id === "halloween" && !ambient && <Pumpkins finished={finished} />}
+      {visitors && !less && pace > 0 && <Visitors cast={CASTS[visitors]} pace={pace} many={many} />}
+      {visitors === "dwarves" && pace > 0 && <Midnight still={less} />}
     </>
   );
 }

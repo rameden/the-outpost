@@ -1,0 +1,52 @@
+// New Year's scene (../scene.ts says what a pack is): confetti that piles up along the bottom of the
+// window, two crate barricades in it once it's deep, and the dwarves (visitors/dwarves.ts) who sweep
+// it up, build a party stage in it with the year in lights, and get up to one thing after another
+// until a fireworks finale brings the stage down (at midnight, if it's standing then) and they build
+// it again. The top bar's Sweep calls them out with brooms; Blow blows the lot off the window's edge.
+import { FORT_COLUMNS, fortSpots, forts } from "../../utils/snowpack.ts";
+import { DWARF, DWARVES } from "../../visitors/dwarves.ts";
+import type { Pack } from "../scene.ts";
+import { CONFETTI_ANGELS } from "./angels.tsx";
+import { STAGE } from "./build.ts";
+import { FINALE } from "./finale.tsx";
+import { BALLOONS } from "./balloons.tsx";
+import { CONGA } from "./conga.tsx";
+import { DANCE_OFF } from "./danceoff.tsx";
+import { POPPERS } from "./poppers.tsx";
+import { SPARKLERS } from "./sparklers.tsx";
+import { TOAST } from "./toast.tsx";
+
+// A barricade of party crates, facing right (turned round for the one on the right): two crates on
+// two, slats and a ribbon. Its bottom row sits a pixel down in the confetti.
+const CRATES = ["..XXXX....", "..XllX....", "XXXXXXXXX.", "XlXXlXXlX.", "XXXXXXXXXX", "XlXXlXXXlX"];
+
+// How deep it may get: it's a two-day party, so plenty from the start (and out of season, by hand, the same).
+const DEPTH = 0.7;
+
+export const NEW_YEAR: Pack = {
+  id: "newyear",
+  kept: "camp-confetti",
+  cast: DWARVES,
+  look: DWARF,
+  clearJob: "sweep-up",
+  depth: () => DEPTH,
+  cap: false,
+  flecks: ["#e0409a", "#35c4c9", "#ffd84a", "#7d48c4", "#5cc96b", "#ff8a3d"],
+  goes: "blow",
+  words: {
+    what: "confetti",
+    clear: "Sweep", clearing: "Sweeping…", clearTitle: "Sweep: call the dwarves out to sweep the confetti up", clearingTitle: "The dwarves are out sweeping up",
+    melt: "Blow", melting: "Blowing…", meltTitle: "Blow: blow the confetti away", meltingTitle: "The confetti's blowing away",
+  },
+  forts: {
+    shape: CRATES,
+    cells: { X: "ny-crate", l: "ny-crate-line" },
+    columns: FORT_COLUMNS,
+    spots: fortSpots,
+    standing: forts,
+  },
+  // The stage's building isn't one of these: it comes first, whenever there's none; the toast is on it
+  // while it stands, and the finale is how it comes down again.
+  build: STAGE,
+  activities: [POPPERS, CONFETTI_ANGELS, BALLOONS, DANCE_OFF, CONGA, SPARKLERS, TOAST, FINALE],
+};

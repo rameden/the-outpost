@@ -1,0 +1,97 @@
+/* The party stage the dwarves build in New Year's confetti (scenes/newyear/build.ts and
+   utils/newyearstage.ts; scenes/Ground.tsx draws it, scenes/newyear/Stage.tsx what moves at it, and
+   scenes/newyear/finale.tsx brings it down): boards, scaffold, a sign with light bulbs, a big rocket on
+   top. The bulbs are dark glass in the drawing and lit by the crew's layer once it's done. Nothing
+   here takes a click. The finale's own pieces are at the end. */
+:root {
+  --ny-board: #b9824a; --ny-board-lit: #d9a469; --ny-board-dark: #8a5a2b; --ny-scaffold: #8a8f99; --ny-shade: #2b2342; --ny-frame: #4a3a78;
+  --ny-bulb: #c9bfdc; --ny-hole: #1a1530; --ny-rocket: #d8382e; --ny-rocket-w: #f3f5f8; --ny-glass: #8fd3ea;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --ny-board: #a06d3b; --ny-board-lit: #c08a52; --ny-board-dark: #6e4521; --ny-scaffold: #6f7480; --ny-shade: #17122b; --ny-frame: #38295f; --ny-bulb: #6d6486; --ny-hole: #0b0818; --ny-rocket: #c0302a; --ny-rocket-w: #dfe3ea; --ny-glass: #6fb2c8; } }
+:root[data-theme="dark"] { --ny-board: #a06d3b; --ny-board-lit: #c08a52; --ny-board-dark: #6e4521; --ny-scaffold: #6f7480; --ny-shade: #17122b; --ny-frame: #38295f; --ny-bulb: #6d6486; --ny-hole: #0b0818; --ny-rocket: #c0302a; --ny-rocket-w: #dfe3ea; --ny-glass: #6fb2c8; }
+.ny-board { fill: var(--ny-board); }
+.ny-board-lit { fill: var(--ny-board-lit); }
+.ny-board-dark { fill: var(--ny-board-dark); }
+.ny-scaffold { fill: var(--ny-scaffold); }
+.ny-shade { fill: var(--ny-shade); }
+.ny-frame { fill: var(--ny-frame); }
+.ny-bulb { fill: var(--ny-bulb); }
+.ny-hole { fill: var(--ny-hole); }
+.ny-rocket { fill: var(--ny-rocket); }
+.ny-rocket-w { fill: var(--ny-rocket-w); }
+.ny-glass { fill: var(--ny-glass); }
+
+/* ---------- The crew's layer ---------- */
+.ny-stage-life { position: fixed; inset: 0; overflow: hidden; pointer-events: none; z-index: 15; }
+.ny-stage-life .scene-visitor, .ny-stage-life .scene-say, .ny-stage-life .scene-lob { position: absolute; }
+/* They walk and climb smoothly to where they're wanted next. */
+.ny-hand { transition: left .5s linear, bottom .9s linear; }
+.ny-hold { position: absolute; left: 7px; bottom: 14px; }
+.ny-hold svg { display: block; }
+/* A crate, a box of bulbs, as heaped and passed from hand to hand. */
+.ny-cube { position: absolute; width: 9px; height: 6px; margin-left: 0; }
+.ny-crate-cube, .ny-crate-lob { background: var(--crate, #c98a4b); box-shadow: inset -2px -2px 0 var(--crate-line, #8a5a2b); }
+.ny-box-cube, .ny-box-lob { background: #f6d44c; box-shadow: inset -2px -2px 0 #c9a233, 0 0 4px #ffe58a; }
+.scene-lob-ball.ny-crate-lob, .scene-lob-ball.ny-box-lob { left: -4px; bottom: -3px; width: 9px; height: 6px; }
+/* The ladder against the stage's end: two rails, and rungs every three pixels' height. */
+.ny-ladder { position: absolute; width: 21px; margin-left: -10px; box-sizing: border-box; border: solid #6b4a2a; border-width: 0 3px; transition: height .9s linear;
+  background: repeating-linear-gradient(to top, transparent 0 6px, #6b4a2a 6px 9px); }
+/* The boombox, and a note going up from it, over and over. */
+.ny-boombox { position: absolute; margin-left: -10px; }
+.ny-boombox svg { display: block; }
+.ny-note { position: absolute; left: 4px; bottom: 9px; width: 3px; height: 6px; background: #e0409a; box-shadow: 3px -3px 0 #e0409a; animation: ny-note 1.4s steps(5) infinite; }
+.ny-boombox.loud .ny-note { animation-duration: .6s; }
+@keyframes ny-note { from { transform: translate(0, 0); opacity: 1; } to { transform: translate(6px, -24px); opacity: 0; } }
+
+/* ---------- The sign's bulbs, lit ---------- */
+.ny-lit { position: absolute; box-sizing: border-box; background: var(--bulb, #ffd84a); box-shadow: 0 0 6px 1px var(--bulb, #ffd84a), inset -1px -1px 0 rgba(0, 0, 0, .18); }
+.ny-lit.c0 { --bulb: #ffd84a; } .ny-lit.c1 { --bulb: #ff5fb0; } .ny-lit.c2 { --bulb: #45e0e6; }
+.ny-lit.c3 { --bulb: #b78cff; } .ny-lit.c4 { --bulb: #6fe27f; } .ny-lit.c5 { --bulb: #ff9a4d; }
+/* The year's are gold, and bright. */
+.ny-lit.year { --bulb: #ffe27a; box-shadow: 0 0 8px 2px #ffd84a, inset -1px -1px 0 rgba(0, 0, 0, .15); }
+/* The ring round the sign blinks, one half and then the other. */
+.ny-lit.blink-a { animation: ny-blink-a 1.2s steps(1) infinite; }
+.ny-lit.blink-b { animation: ny-blink-b 1.2s steps(1) infinite; }
+@keyframes ny-blink-a { 50% { opacity: .35; } }
+@keyframes ny-blink-b { 0% { opacity: .35; } 50% { opacity: 1; } }
+/* The chase: dark until its turn, then on. */
+.ny-lit.chasing { animation: ny-on .1s steps(1) var(--at) both; }
+@keyframes ny-on { from { opacity: 0; } to { opacity: 1; } }
+/* A dwarf at a window: his head comes up. */
+.ny-head { position: absolute; width: 0; height: 0; }
+.ny-head svg { position: absolute; left: 0; bottom: 0; animation: ny-peek .3s steps(3) both; }
+@keyframes ny-peek { from { clip-path: inset(100% 0 0 0); } to { clip-path: inset(0 0 0 0); } }
+
+/* ---------- The fireworks finale (scenes/newyear/finale.tsx) ---------- */
+/* A dwarf that moves from place to place does it in steps; one that's been scared flinches. */
+.ny-guy { transition: left .5s steps(4), bottom .5s steps(4); }
+.ny-flinch { animation: ny-flinch .3s steps(1) infinite; }
+@keyframes ny-flinch { 50% { transform: translateX(2px); } }
+.ny-torch { left: 8px; bottom: 16px; animation: ny-torch .3s steps(1) infinite; }
+@keyframes ny-torch { 50% { transform: translateY(-2px); } }
+/* The fuse, whole and (as far as the spark's got) burnt, and the spark going along it. */
+.scene-play > .ny-fuse { left: 0; bottom: 0; }
+.ny-fuse-line, .ny-fuse-burnt { fill: none; stroke-width: 3; stroke-linejoin: round; }
+.ny-fuse-line { stroke: #c9a26b; stroke-dasharray: 3 3; }
+.ny-fuse-burnt { stroke: #3a2110; }
+.ny-spark { position: absolute; width: 9px; height: 9px; margin: -4px 0 0 -4px; background: #fff6b0; box-shadow: 0 0 6px 3px #ffb02e; animation: ny-spark .2s steps(1) infinite; }
+@keyframes ny-spark { 50% { transform: scale(.55); background: #ff8a3d; } }
+/* A puff of smoke where the fuse gave out. */
+.ny-smoke { position: absolute; width: 12px; height: 12px; margin: -6px 0 0 -6px; background: #9aa0ad; box-shadow: 9px -6px 0 -1px #b4bac6, -8px -12px 0 -2px #9aa0ad; animation: ny-smoke 2.5s steps(6) both; }
+@keyframes ny-smoke { from { transform: translateY(0); opacity: 1; } to { transform: translateY(-30px); opacity: 0; } }
+/* A shell opened out: it grows in steps, hangs, and fades. */
+.ny-burst, .ny-boom { width: 0; height: 0; }
+.ny-burst svg { position: absolute; left: -19px; bottom: -19px; animation: ny-burst var(--ms) steps(7) both; }
+@keyframes ny-burst { 0% { transform: scale(calc(var(--s) * .15)); opacity: 1; } 45% { transform: scale(var(--s)); opacity: 1; } 100% { transform: scale(calc(var(--s) * 1.2)); opacity: 0; } }
+.ny-boom svg { position: absolute; left: -10px; bottom: -9px; animation: ny-boom .7s steps(5) both; }
+@keyframes ny-boom { 0% { transform: scale(.3); opacity: 1; } 60% { transform: scale(var(--s)); opacity: 1; } 100% { transform: scale(calc(var(--s) * 1.3)); opacity: 0; } }
+/* The big rocket, leaving: up, quicker and quicker, its flame under it. */
+.ny-flier { width: 0; height: 0; animation: ny-rise var(--ms) steps(12) both; }
+@keyframes ny-rise { from { transform: translateY(0); } to { transform: translateY(calc(var(--rise) * -1)); } }
+.ny-flier-body { position: absolute; left: -13px; bottom: 0; }
+.ny-flier-flame { position: absolute; left: -4px; bottom: -12px; animation: ny-flame .15s steps(1) infinite; }
+@keyframes ny-flame { 50% { transform: scaleY(.6); transform-origin: top; } }
+/* What falls: a piece of board, and flecks of confetti. */
+.ny-plank { position: absolute; left: -6px; bottom: -3px; width: 12px; height: 6px; background: var(--ny-board); box-shadow: inset 0 -2px 0 var(--ny-board-dark); }
+.ny-fleck { position: absolute; left: -2px; bottom: -2px; width: 5px; height: 5px; background: #ffd84a; }
+.ny-fleck.t1 { background: #ff5fb0; } .ny-fleck.t2 { background: #45e0e6; } .ny-fleck.t3 { background: #b78cff; } .ny-fleck.t4 { background: #6fe27f; } .ny-fleck.t5 { background: #ff9a4d; }

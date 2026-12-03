@@ -9,7 +9,7 @@ import { MIDNIGHT } from "../visitors/midnight.ts";
 import { DWARVES } from "../visitors/dwarves.ts";
 import { ELVES } from "../visitors/elves.ts";
 import { SPOOKS } from "../visitors/spooks.ts";
-import { visitorPace, visitorsAtOnce } from "../stores/prefs.store.ts";
+import { decorAmbient, visitorPace, visitorsAtOnce } from "../stores/prefs.store.ts";
 
 // A canvas that counts what's drawn on it (jsdom has none of its own).
 const drawn = { arc: 0, fill: 0, fillRect: 0 };
@@ -235,6 +235,29 @@ test("visitors set to never (Settings → Appearance) don't come, and the snow s
   expect(document.querySelectorAll(".visitors")).toHaveLength(2);
   unmount();
   localStorage.removeItem("camp-visitor-pace"); localStorage.removeItem("camp-visitors-at-once");
+});
+
+test("ambient (Settings → Appearance) keeps the falling and the lights, and takes away the scene, the visitors, the pumpkins and the midnight show", () => {
+  motion(false);
+  const call = () => act(() => { for (const cast of [ELVES, SPOOKS, DWARVES]) window.dispatchEvent(new CustomEvent(cast.event, { detail: "present" })); });
+  const shown = () => ({
+    fall: !!document.querySelector("canvas.decor-fall"), lights: !!document.querySelector(".decor-lights"),
+    ground: !!document.querySelector(".scene-ground"), visitors: !!document.querySelector(".visitors"), pumpkins: !!document.querySelector(".decor-pumpkins"),
+  });
+  decorAmbient.set(true);
+  for (const season of ["winter", "halloween", "newyear"]) {
+    const { unmount } = render(<Decor season={season} finished={["x"]} />);
+    call();
+    expect(shown()).toEqual({ fall: true, lights: true, ground: false, visitors: false, pumpkins: false });
+    unmount();
+  }
+  // Back to everything: the scene and the visitors come again.
+  const { unmount } = render(<Decor season="winter" />);
+  act(() => { decorAmbient.set(false); });
+  call();
+  expect(shown()).toMatchObject({ fall: true, ground: true, visitors: true });
+  unmount();
+  localStorage.removeItem("camp-decor-ambient");
 });
 
 test("the lights show who's working: every third bulb in their colours, with a title, and the season's again when all are idle", () => {

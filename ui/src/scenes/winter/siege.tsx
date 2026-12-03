@@ -1,7 +1,9 @@
-// The siege: how the castle comes down so the elves can build it again. A band of attackers marches
-// in from the side facing the window's middle (or the other, if the Composer's in the way) with a
-// battering ram, a catapult that flings huge snowballs, and a ladder; defenders in the windows and on the battlements throw snowballs back,
-// drop snow on the ladder and shake their fists. Every hit that lands takes a chunk off the castle
+// The siege: how the castle comes down so the elves can build it again, once it's stood a while: a
+// great snowball fight. A band of attackers marches in from the side facing the window's middle (or
+// the other, if the Composer's in the way) with a line of snowball throwers who pelt the walls in
+// volleys, a battering ram, a catapult that flings huge snowballs, and a ladder; defenders in the
+// windows and on the battlements throw snowballs back as fast as they can, drop snow on the ladder
+// and shake their fists. Every hit that lands takes a chunk off the castle
 // (doing.build). Near the end the defenders surrender, nobody listens, the last boulder brings
 // the castle down, and everyone ends up cheering round one big pile of snowballs. About fifty
 // seconds, run by a clock of half-second beats (layout() says where everyone is on a beat, and
@@ -20,6 +22,8 @@ const END = LAST + 15;              // the beat it's done on, after the cheering
 const SURRENDER = 18;               // the hit after which the defenders give up
 const SURRENDER_BEAT = FIRST + GAP * (SURRENDER - 1); // the beat of the hit that makes them give up
 const DEFENDERS = 5;
+const THROWERS = 4;                 // the attackers' line of snowball throwers
+const OUT = [80, 115, 155, 195];    // how far out from the wall each of them stands (px)
 const LEAN = 11;                    // how far a ladder leans on the wall (degrees)
 const RAM_ROOM = 90;                // clear snow the ram's crew need beside the castle's wall (px)
 const PULL = [0, 14, 14, 10, 6, 3];  // how far the ram's drawn back, by beats since a strike (px)
@@ -48,18 +52,23 @@ const SAYS: readonly { t: number; who: string; text: string; len?: number }[] = 
   { t: 2, who: "d0", text: "Hold the line!" },
   { t: 4, who: "d1", text: "Is that a LADDER?" },
   { t: 6, who: "cap", text: "Charge!", len: 2 },
+  { t: 12, who: "t0", text: "Snowballs, ready!" },
   { t: 8, who: "cap", text: "...after lunch." },
   { t: 10, who: "d2", text: "We have cocoa!" },
   { t: 14, who: "ramF", text: "Heave!" },
   { t: 19, who: "d3", text: "That was the east wall!" },
+  { t: 17, who: "t2", text: "Fire at will!" },
   { t: 21, who: "sling", text: "Eat snow!" },
+  { t: 23, who: "t1", text: "Who's Will?" },
   { t: 25, who: "d4", text: "Is that a BOULDER?!" },
   { t: 29, who: "ramB", text: "My back!" },
   { t: 32, who: "d0", text: "Not the ceiling!" },
   { t: 37, who: "ladder", text: "Going up!" },
   { t: 38, who: "d1", text: "NOT THE FLAG!" },
   { t: 41, who: "ladder", text: "Got the flag!" },
+  { t: 44, who: "t3", text: "I'm out of snow!" },
   { t: 47, who: "op", text: "Fire the big one!" },
+  { t: 49, who: "t0", text: "You're STANDING in it." },
   { t: 52, who: "d2", text: "Structural damage!" },
   { t: 56, who: "cap", text: "It's wobbling!" },
   { t: 60, who: "d3", text: "Cocoa's going cold..." },
@@ -84,7 +93,7 @@ interface Plan {
   width: number; left: number; right: number; foot: number; face: number; farFace: number;
   rows: number; flagX: number;
   start: number; farStart: number;  // where they march in from, off the window
-  stand: { cap: number; op: number; sling: number; cata: number };
+  stand: { cap: number; op: number; sling: number; cata: number; throwers: number[] };
   ladderX: number; farX: number | null;
   jit: number[];                    // luck, fixed for the siege
   aim: Record<number, { x: number; y: number }>; // where each boulder was thrown
@@ -125,7 +134,7 @@ function planOf(stage: Stage, rand: () => number): Plan | null {
   return {
     dir, width: stage.width, left: c.left, right: c.right, foot: c.foot, face, farFace, rows: c.built, flagX: c.flag?.x ?? (c.left + c.right) / 2,
     start: dir > 0 ? stage.width + 40 : -40, farStart: dir > 0 ? -40 : stage.width + 40,
-    stand: { cap: nudge(face + dir * 135), op: keep(cata + dir * 32), sling: nudge(face + dir * 100), cata },
+    stand: { cap: nudge(face + dir * 135), op: keep(cata + dir * 32), sling: nudge(face + dir * 100), cata, throwers: OUT.map((o) => nudge(face + dir * o)) },
     ladderX: face + dir * 20, farX: room >= 70 ? farFace - dir * 20 : null,
     jit: Array.from({ length: 64 }, () => rand()), aim: {},
   };
@@ -190,6 +199,8 @@ function layout(t: number, p: Plan, stage: Stage): Layout {
     put("ramF", head + p.dir * 26, 3, { x: head + p.dir * 26, frame: pushing, hop: ramHop }),
     put("ramB", head + p.dir * 52, 3, { x: head + p.dir * 52, frame: pushing, hop: ramHop }),
     put("sling", p.stand.sling, 5, { hop: cheer ?? lastOf(tb, 17, 3, LAST) }),
+    // The throwers: each throws every fourth beat, one after the other, so a snowball's always in the air.
+    ...p.stand.throwers.map((x, i) => put(`t${i}`, x, 4 + i * 0.5, { hop: cheer ?? lastOf(tb, 16 + i, THROWERS, LAST) })),
   ];
   for (const a of atts) a.y = a.id === "ladder" ? a.y : ground(a.x);
   if (p.farX != null && hits < HITS) {
@@ -248,10 +259,16 @@ function events(t: number, L: Layout, p: Plan, stage: Stage): Fx[] {
   const find = (list: Guy[], id: string) => list.find((g) => g.id === id);
   const throws = (id: string, kind: Fx["kind"], from: Guy, to: { x: number; y: number }, ms: number, peak: number, up = 20, life = 3) =>
     out.push({ id: `${id}${t}`, until: t + life, kind, from: [from.x + from.faces * 10, from.y + up], to: [to.x, to.y], ms, peak });
-  // The defenders, turn about, throw at whoever's below, until they surrender.
-  if (t >= 15 && t < SURRENDER_BEAT && (t - 15) % 2 === 0) {
-    const j = (t - 15) / 2, from = L.defs[j % DEFENDERS], at = L.atts[(j * 5) % L.atts.length];
+  // The defenders, turn about, throw at whoever's below, a snowball a beat, until they surrender.
+  if (t >= 15 && t < SURRENDER_BEAT) {
+    const j = t - 15, from = L.defs[j % DEFENDERS], at = L.atts[(j * 5) % L.atts.length];
     throws("dball", "ball", from, { x: at.x, y: at.y + 14 }, 900, 30);
+  }
+  // The throwers' volleys at the walls, one of them each beat.
+  if (t >= 16 && t <= LAST) {
+    const i = (t - 16) % THROWERS, from = find(L.atts, `t${i}`);
+    const w = p.right - p.left, top = Math.max(p.foot + 30, geoOf(p, stage).top);
+    if (from) throws("vball", "ball", from, { x: p.left + w * (0.1 + 0.8 * p.jit[(t * 3) % p.jit.length]), y: p.foot + (top - p.foot) * (0.2 + 0.7 * p.jit[(t * 7) % p.jit.length]) }, 850, 34);
   }
   // The slinger throws back at the defenders.
   if (t >= 17 && t <= LAST && (t - 17) % 3 === 0) {
@@ -350,6 +367,7 @@ export const SIEGE: Activity = {
   name: "siege",
   ms: 60_000,
   share: 3,
-  can: (stage) => !!stage.build?.done && stage.build.age >= 3,
+  ending: true, // (it comes once the castle's stood a while: scenes/Ground.tsx)
+  can: (stage) => !!stage.build?.done,
   View: Siege,
 };

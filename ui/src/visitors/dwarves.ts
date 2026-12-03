@@ -119,6 +119,15 @@ const JOBS: Job[] = [
     hello: ["Confetti. Already.", "Who threw all this? Besides me.", "Party's barely started. Look at it.", "Broom's the only one not dancing."],
     done: ["Swept. Throw some more.", "Ready for the next round.", "That's last year, in a pile.", "Somebody will only do it again. Me.", "Floor's fit for dancing."],
   }, PILE),
+  {
+    // The confetti that's piled up along the bottom of the window (scenes/Ground.tsx): swept back
+    // towards the edge, a stretch at a time (as the pile asks, when it's nearly full, and now and then).
+    ...sweep({
+      hello: ["That pile's up to my beard.", "Somebody's been very festive.", "Can't dance in this.", "Broom's out. Mind your toes.", "I've lost a shoe in here."],
+      done: ["Clear floor. For now.", "That's a dance floor, that is.", "Found my shoe.", "Back in the bin till midnight."],
+    }, PILE),
+    name: "sweep-up", ground: true, share: 1,
+  },
   throws("streamer", {
     hello: ["Psst. Catch!", "Streamer coming over!", "Mind your head!", "This one's got some reach."],
     done: ["Decorating. Technically.", "It'll come down by March.", "Got some height on that.", "That's staying there, isn't it.", "Festive!"],
