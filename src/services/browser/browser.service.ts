@@ -8,8 +8,9 @@
 // each frame once it has gone out so a slow page is sent fewer frames rather than a backlog.
 //
 // Chrome is started when a tab is first opened (never just by looking), started again if it has
-// crashed, and stopped when nobody has used it for ten minutes (no stream watching, no crew member
-// at work in it), or when this process ends, however it ends (chrome.service.ts). It's for this
+// crashed, and stopped when nobody has used it for ten minutes (no stream watching, no crew
+// member's run that has used it still going, nothing being recorded), or when this process ends,
+// however it ends, a signal included (chrome.service.ts). It's for this
 // machine only: every route to it is localOnly.
 //
 // A page can't hold the browser up. A dialog it puts up (alert, confirm, prompt) stops everything
