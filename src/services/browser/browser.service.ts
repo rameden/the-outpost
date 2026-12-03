@@ -1459,8 +1459,10 @@ async function crewSession(who: BrowserCrew) {
 // this connection to Chrome does (disposeOnDetach), and Chrome turns its downloads down as it does
 // the default context's.
 let contextWait = 0;
-// (For tests: fewer tabs for the crew to be full at, and a moment between starting to make their context and having it.)
-export const crewWithin = (o: { tabs?: number; contextAfter?: number } = {}) => { MAX_TABS = o.tabs ?? 30; contextWait = o.contextAfter ?? 0; };
+// (For tests: fewer tabs for the crew to be full at, a moment between starting to make their context and having it.
+// And a proxy that won't start.)
+let proxyStarts: typeof startCrewProxy = startCrewProxy;
+export const crewWithin = (o: { tabs?: number; contextAfter?: number; proxy?: typeof startCrewProxy } = {}) => { MAX_TABS = o.tabs ?? 30; contextWait = o.contextAfter ?? 0; proxyStarts = o.proxy ?? startCrewProxy; };
 async function crewContextOf(c: Chrome): Promise<string> {
   if (crewContext && chrome === c) return crewContext;
   // (One being made is this Chrome's only: an earlier Chrome's went with it.)
@@ -1468,7 +1470,8 @@ async function crewContextOf(c: Chrome): Promise<string> {
   const making = { c, id: (async () => {
     // (Everything it asks for goes through the crew's proxy, this machine's own addresses too:
     // Chrome leaves those out of a proxy unless told otherwise, which is what <-loopback> says.)
-    const proxy = await startCrewProxy();
+    // (No proxy, no context: a crew tab is never opened with the network straight ahead of it.)
+    const proxy = await proxyStarts().catch((e) => { throw refuse(503, `Your browser couldn't be opened: the proxy its pages go out through didn't start (${e instanceof Error ? e.message : String(e)}).`); });
     if (contextWait) await new Promise((ok) => setTimeout(ok, contextWait));
     if (chrome !== c) { proxy.stop(); throw refuse(503, "Chrome stopped as the tab was being opened."); }
     crewProxy?.stop();

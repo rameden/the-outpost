@@ -1,7 +1,7 @@
 // The address bar's rules: what typed text becomes, and what is turned away.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { hostname, tmpdir } from "node:os";
 import { join } from "node:path";
 import { browserGate, crewRefusal, crewRefusalAt, crewRoute, forgetLookups, lookupWithin, ipOf, isLocalPage, keepOut, offLimits, resolver, toAddress } from "./address.service.ts";
@@ -263,6 +263,36 @@ test("the doors the port list didn't know: a star chart wherever it is, a dev se
     for (const s of shut) s();
     if (was === undefined) delete process.env.OUTPOSTS_DIR; else process.env.OUTPOSTS_DIR = was;
   }
+});
+
+test("a door is shut to the crew from the moment it's noted, by this process or another, and open again when its note goes", async () => {
+  const home = mkdtempSync(join(tmpdir(), "outposts-"));
+  const was = process.env.OUTPOSTS_DIR;
+  process.env.OUTPOSTS_DIR = home;
+  const no = (port: number) => crewRefusal(`http://localhost:${port}/`, offLimits({ CAMP_PORT: "4790" }));
+  // (The folder's time is what says another process left a note, and it's kept to a few milliseconds: a moment between each.)
+  const moment = () => new Promise((ok) => setTimeout(ok, 30));
+  try {
+    assert.equal(no(5301), null, "looked at, and kept for the next few seconds");
+    const shut = openDoor({ port: 5301, what: "outpost", name: "Other" }, home);
+    assert.match(no(5301) ?? "", /is Outpost Other\./, "noted by this process: shut at once");
+    shut();
+    assert.equal(no(5301), null, "and open again as its note goes");
+    // Another process's note: put in the folder with nothing said to this one.
+    await moment();
+    writeFileSync(join(home, ".doors", "5302.json"), JSON.stringify({ pid: process.ppid, what: "chart", at: Date.now() }));
+    assert.match(no(5302) ?? "", /the star chart/, "noted by another process: shut at once");
+    await moment();
+    rmSync(join(home, ".doors", "5302.json"));
+    assert.equal(no(5302), null);
+    // A note a process left behind, written over by the one that has the port now.
+    writeFileSync(join(home, ".doors", "5303.json"), JSON.stringify({ pid: 2 ** 22 + 12345, what: "chart", at: Date.now() }));
+    assert.equal(no(5303), null);
+    await moment();
+    const again = openDoor({ port: 5303, what: "chart" }, home, process.ppid);
+    assert.match(no(5303) ?? "", /the star chart/);
+    again();
+  } finally { if (was === undefined) delete process.env.OUTPOSTS_DIR; else process.env.OUTPOSTS_DIR = was; }
 });
 
 test("what's off limits: this outpost's port, the star chart's, every outpost's, and Chrome's own while it runs", () => {

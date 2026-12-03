@@ -9,7 +9,7 @@
 // with a note whose process is still running (address.service.ts). A note is all this is: nothing
 // is refused or let in because of it but the crew's own tabs.
 
-import { mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { outpostsHome } from "../../config/outpost.js";
 
@@ -21,6 +21,16 @@ const alive = (pid: number) => {
   catch (e) { return (e as NodeJS.ErrnoException).code === "EPERM"; } // (there, and someone else's)
 };
 
+// Something that's different whenever a door has been noted or taken away since it was last asked
+// for: by this process (counted), or by another (the folder's own time, which changes as a note is
+// made or removed). Whoever keeps the list of doors asks this before trusting what it kept.
+let changes = 0;
+export function doorsStamp(home = outpostsHome()): string {
+  let at = 0;
+  try { at = statSync(folder(home)).mtimeMs; } catch { /* no folder: no doors */ }
+  return `${changes}:${at}`;
+}
+
 // Say a door is open, for as long as this process runs. Answers with the way to say it has shut.
 // It never throws: a note that can't be written leaves the door as it was before there were notes.
 export function openDoor(door: Door, home = outpostsHome(), pid = process.pid): () => void {
@@ -28,12 +38,17 @@ export function openDoor(door: Door, home = outpostsHome(), pid = process.pid): 
   const file = join(folder(home), `${door.port}.json`);
   try {
     mkdirSync(folder(home), { recursive: true });
+    // (Removed first if one is there, a note some process left behind: a file written over leaves
+    // the folder's time as it was, and nobody would know to look again.)
+    rmSync(file, { force: true });
     writeFileSync(file, JSON.stringify({ pid, what: door.what, ...(door.name ? { name: door.name.slice(0, 80) } : {}), at: Date.now() }));
   } catch { return () => {}; }
+  changes++;
   let shut = false;
   const close = () => {
     if (shut) return;
     shut = true;
+    changes++;
     try { if (JSON.parse(readFileSync(file, "utf8")).pid === pid) rmSync(file, { force: true }); } catch { /* gone already, or someone else's now */ }
   };
   process.once("exit", close);
