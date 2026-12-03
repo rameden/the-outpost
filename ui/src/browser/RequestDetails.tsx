@@ -11,7 +11,7 @@ import { errorText } from "../services/api.service.ts";
 import { requestDetails, responseBody } from "../services/browser.service.ts";
 import { cx } from "../utils/format.ts";
 import { copyText } from "./copying.ts";
-import { curlOf } from "./requestExport.ts";
+import { BODY_LEFT_OUT, curlOf, signsIn, TAKEN_OUT } from "./requestExport.ts";
 import { bytes, headerList, isSecretHeader, millis, readableBody, statusText, typeLabel } from "./devtools.ts";
 
 type Part = "headers" | "response" | "timing";
@@ -36,8 +36,9 @@ export function RequestDetails({ tab, request, onClose, say }: { tab: string; re
     if (!details) return;
     const curl = curlOf(details, { secrets });
     try { await copyText(curl.command); } catch (e) { say(errorText(e), true); return; }
-    const body = curl.body === "binary" ? " Its body is binary, so it's left out." : curl.body === "not kept" ? " Its body wasn't kept, so it's left out." : "";
-    say(`${curl.secrets ? "Copied, with this request's cookies and sign-in headers." : secrets ? "Copied as cURL." : "Copied as cURL, without cookies or sign-in headers."}${body}`);
+    const body = BODY_LEFT_OUT[curl.body] ? ` Its body ${BODY_LEFT_OUT[curl.body]}.` : "";
+    say(`${!secrets ? `Copied as cURL, without ${TAKEN_OUT}.${curl.body === "sent" ? " Its body may still hold personal data." : ""}`
+      : curl.secrets ? `Copied, with ${signsIn("this request")}.` : "Copied as cURL."}${body}`);
   };
 
   return (
@@ -51,9 +52,9 @@ export function RequestDetails({ tab, request, onClose, say }: { tab: string; re
         </div>
       </div>
       <div className="devtools-copy">
-        <button type="button" className="btn small" disabled={!details} title="Copy this request as a cURL command, with its cookies and sign-in headers: whoever runs it is signed in as you"
+        <button type="button" className="btn small" disabled={!details} title={`Copy this request as a cURL command, with ${signsIn("you")}: whoever runs it is signed in as you`}
           onClick={() => void copyCurl(true)}>Copy as cURL</button>
-        <button type="button" className="btn small" disabled={!details} title="Copy this request as a cURL command, leaving out Cookie, Authorization and Proxy-Authorization"
+        <button type="button" className="btn small" disabled={!details} title={`Copy this request as a cURL command, without ${TAKEN_OUT}. Its body may still hold personal data.`}
           onClick={() => void copyCurl(false)}>Copy as cURL (without cookies)</button>
       </div>
       <div className="devtools-details-body" role="tabpanel" aria-label={PARTS.find((p) => p.part === part)!.label}>

@@ -28,9 +28,10 @@ export function useCopyText({ front, setProblem, fail, say }: Options) {
       if (!got.text) { say(what === "page" ? "The page has no text to copy." : "Nothing is selected on the page: drag across some text in it first."); return; }
       await copyText(got.text);
       const of = what === "page" ? "the page's text" : "the selection";
-      say(got.cut
+      const frames = got.framesLeftOut ? ` Text inside ${got.framesLeftOut === 1 ? "a frame" : `${got.framesLeftOut} frames`} on the page is left out: select it and copy the selection.` : "";
+      say(`${got.cut
         ? `Copied the first ${count(BROWSER_TEXT_MAX)} of ${count(got.length)} characters of ${of}: the rest was cut.`
-        : `Copied ${of} (${count(got.length)} ${got.length === 1 ? "character" : "characters"}).`);
+        : `Copied ${of} (${count(got.length)} ${got.length === 1 ? "character" : "characters"}).`}${frames}`);
     } catch (e) { fail(e); }
     finally { setCopying(false); }
   };

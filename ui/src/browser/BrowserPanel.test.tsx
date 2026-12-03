@@ -1122,12 +1122,12 @@ test("Copy as cURL on a request: with its cookies and sign-in headers, said so; 
     "curl 'http://localhost:5173/api/me'", "-H 'accept: application/json'", "-H 'Cookie: session=s3cret'", "-H 'Authorization: Bearer t0ken'",
     `--data-raw '{"name":"O'\\''Brien"}'`,
   ].join(" \\\n  "));
-  expect(within(drawer()).getByRole("status").textContent).toBe("Copied, with this request's cookies and sign-in headers.");
+  expect(within(drawer()).getByRole("status").textContent).toBe("Copied, with what signs this request in (cookies, sign-in headers, keys or tokens).");
 
   fireEvent.click(within(details).getByRole("button", { name: "Copy as cURL (without cookies)" }));
   await vi.waitFor(() => expect(wrote.length).toBe(2));
   expect(wrote[1]).not.toMatch(/s3cret|t0ken|cookie|authorization/i);
-  expect(within(drawer()).getByRole("status").textContent).toBe("Copied as cURL, without cookies or sign-in headers.");
+  expect(within(drawer()).getByRole("status").textContent).toBe("Copied as cURL, without cookies, sign-in headers and values that look like keys or tokens. Its body may still hold personal data.");
 
   // A clipboard that says no, said there.
   clipboard(async () => { throw new Error("no"); });
@@ -1164,14 +1164,38 @@ test("Save HAR: the requests listed (the filter applies), as a HAR file named fo
   expect(har.log.version).toBe("1.2");
   expect(har.log.entries.map((e: { request: { url: string } }) => e.request.url)).toEqual(["http://localhost:5173/", "http://localhost:5173/api/items"]);
   expect(JSON.stringify(har)).toContain("s3cret");
-  expect(within(drawer()).getByRole("status").textContent).toMatch(/^Saved 2 requests as localhost-5173-.*\.har, with their cookies and sign-in headers\. \(1 no longer kept\.\)$/);
+  expect(within(drawer()).getByRole("status").textContent).toMatch(/^Saved 2 requests as localhost-5173-.*\.har, with what signs them in \(cookies, sign-in headers, keys or tokens\)\. \(1 no longer kept\.\)$/);
 
   // The filter narrows what's saved; without cookies and sign-in headers leaves them out.
   fireEvent.change(within(drawer()).getByRole("searchbox", { name: "Filter the requests" }), { target: { value: "api/" } });
   answers["/api/browser/requests"] = { status: 200, body: { requests: [detailsOf(api)] } };
-  fireEvent.click(within(drawer()).getByRole("button", { name: "Save HAR without cookies and sign-in headers" }));
+  fireEvent.click(within(drawer()).getByRole("button", { name: "Save HAR without cookies, sign-in headers, keys or tokens" }));
   await vi.waitFor(() => expect(saved.length).toBe(2));
   expect(posts.filter((p) => p.path === "/api/browser/requests").at(-1)?.body).toEqual({ tab: "a", ids: ["2"] });
   expect(await saved[1].blob.text()).not.toMatch(/s3cret|t0ken|n3w/);
   click.mockRestore();
+});
+
+test("what wasn't copied is said: text inside frames; and a request with only an API key is still said to carry what signs it in", async () => {
+  const wrote = clipboard();
+  localStorage.setItem("camp-browser-devtools", "1");
+  localStorage.setItem("camp-browser-devtools-tab", "network");
+  await openOn();
+  answers["/api/browser/text"] = { status: 200, body: { tab: "a", what: "page", text: "Outer", length: 5, cut: false, framesLeftOut: 2 } };
+  fireEvent.click(screen.getByRole("button", { name: "Copy text from the page" }));
+  fireEvent.click(screen.getByRole("menuitem", { name: /Copy page text/ }));
+  await screen.findByText("Copied the page's text (5 characters). Text inside 2 frames on the page is left out: select it and copy the selection.", { selector: ".browser-said" });
+
+  const r = req("8", { url: "http://localhost:5173/api/keyed" });
+  answers["/api/browser/request"] = { status: 200, body: { ...r, requestHeaders: { "X-Api-Key": "K1" } } satisfies BrowserRequestDetails };
+  send("network", r);
+  fireEvent.click(await within(drawer()).findByText("keyed"));
+  const details = await screen.findByRole("region", { name: "Request http://localhost:5173/api/keyed" });
+  const copyWith = within(details).getByRole("button", { name: "Copy as cURL" }) as HTMLButtonElement;
+  await vi.waitFor(() => expect(copyWith.disabled).toBe(false));
+  fireEvent.click(copyWith);
+  await vi.waitFor(() => expect(wrote.at(-1)).toContain("X-Api-Key: K1"));
+  expect(within(drawer()).getByRole("status").textContent).toBe("Copied, with what signs this request in (cookies, sign-in headers, keys or tokens).");
+  fireEvent.click(within(details).getByRole("button", { name: "Copy as cURL (without cookies)" }));
+  await vi.waitFor(() => expect(wrote.at(-1)).toContain("X-Api-Key: [masked]"));
 });

@@ -7,69 +7,153 @@
 // server keeps no answers' bodies (Chrome has them, for a while, when you open Response), so a HAR
 // says so on each answer rather than leaving them out silently.
 //
-// Cookies and sign-in headers are the user's secrets. They're in by default, since replaying a
-// request as it went is the point; `secrets: false` leaves out Cookie, Set-Cookie, Authorization and
-// Proxy-Authorization.
+// What a request carries that signs whoever has it in as the user: cookies, sign-in headers
+// (Authorization, Proxy-Authorization), and values that look like keys or tokens, named so in a
+// header (X-Api-Key, X-CSRF-Token), a parameter of the address (?access_token=, in Location and
+// Referer too) or a field of a JSON or form body: the names the bug reports mask
+// (src/shared/reportbuild.ts). They're in by default, since replaying a request as it went is the
+// point, and said to be; `secrets: false` takes the cookies and sign-in headers out, masks the
+// rest, and leaves out a body that's neither JSON nor a form, since what's in it can't be looked for.
+//
+// Every part of a request is the page's to choose, so nothing in a cURL command reaches a terminal
+// as a control character: an argument holding one is written in $'…' form, its bytes as \xNN.
 
 import type { BrowserRequestDetails } from "../../../src/shared/browser.ts";
+import { MASKED, maskedBodyOf, maskUrl, sensitiveParam } from "../../../src/shared/reportbuild.ts";
 import { isSecretHeader } from "./devtools.ts";
+
+// ---- what signs a request in ----
+
+// What the server keeps of a body it was sent (POST_MAX in devtools.service.ts): one this long was likely cut.
+const POST_KEPT = 64 * 1024;
+
+const header = (h: Record<string, string> | undefined, name: string) => {
+  for (const [k, v] of Object.entries(h ?? {})) if (k.toLowerCase() === name) return v;
+  return undefined;
+};
+// A header that signs in by being there (taken out without secrets), and one whose value looks like a key (masked).
+const signInHeader = (name: string) => isSecretHeader(name);
+// (And a session's own name, which the reports' list has only as session_id and the like.)
+const SESSION = /^(session|sess|sid|session[-_]?token)$/i;
+const secretName = (name: string) => sensitiveParam(name) || SESSION.test(name);
+const keyHeader = (name: string) => !signInHeader(name) && secretName(name);
+// Headers that carry an address, whose parameters may hold a token.
+const ADDRESS_HEADERS = new Set(["location", "referer", "content-location"]);
+const moreMasked = (masked: string, was: string) => masked.split(MASKED).length > was.split(MASKED).length;
+// An address with its key- and token-like parameters masked: as the reports mask them, and a session's too.
+const maskAddress = (url: string) => maskUrl(url).replace(/([?&#])((?:session|sess|sid)=)[^&#]*/gi, `$1$2${MASKED}`);
+
+// Does the request carry anything that signs whoever has it in: a cookie, a sign-in header, or a
+// value that looks like a key or token (in a header, the address, or a JSON or form body)?
+export function holdsSecrets(d: BrowserRequestDetails): boolean {
+  const headers = [...Object.entries(d.requestHeaders), ...Object.entries(d.responseHeaders ?? {})];
+  if (headers.some(([k]) => signInHeader(k) || keyHeader(k))) return true;
+  if (moreMasked(maskAddress(d.url), d.url)) return true;
+  if (headers.some(([k, v]) => ADDRESS_HEADERS.has(k.toLowerCase()) && moreMasked(maskAddress(v), v))) return true;
+  const body = d.postData ? maskedBodyOf(d.postData) : undefined;
+  return !!body && !!d.postData && moreMasked(body, d.postData);
+}
+
+// The headers as they're given out: as they went, or without the sign-in ones and with key-like values masked.
+function headersOut(h: Record<string, string> | undefined, keep: boolean): [string, string][] {
+  return Object.entries(h ?? {}).flatMap(([k, v]): [string, string][] => {
+    if (keep) return [[k, v]];
+    if (signInHeader(k)) return [];
+    if (keyHeader(k)) return [[k, MASKED]];
+    return [[k, ADDRESS_HEADERS.has(k.toLowerCase()) ? maskAddress(v) : v]];
+  });
+}
+
+// Text that isn't: a byte Chrome couldn't decode (U+FFFD) or a control character other than tab,
+// newline and carriage return. Such a body is left out.
+const BINARY = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F�]/;
+export const looksBinary = (s: string) => BINARY.test(s);
+
+// What became of the body: sent along, left out (binary; cut when it was kept; not checkable for
+// keys and tokens without secrets), not kept by the server, or there was none.
+export type BodyFate = "sent" | "binary" | "cut" | "unchecked" | "not kept" | "none";
+
+// The body as it's given out, and what became of it. partial: a body that was cut may be given
+// out (marked cut), as a HAR can say so beside it; a command to run can't.
+function bodyOf(d: BrowserRequestDetails, keep: boolean, partial = false): { fate: BodyFate; text?: string; cut?: true } {
+  const length = Number(header(d.requestHeaders, "content-length") ?? 0) || 0;
+  const posted = d.postData;
+  if (posted === undefined || posted === "") return { fate: length > 0 ? "not kept" : "none" }; // (Chrome gives no text for a body it holds as a file or as bytes)
+  if (looksBinary(posted)) return { fate: "binary" };
+  // (At the length the server cuts at, and not said by Content-Length to be whole: what's kept is only the start.)
+  const cut = posted.length >= POST_KEPT && length !== new TextEncoder().encode(posted).length;
+  if (cut && !partial) return { fate: "cut" };
+  const marked = cut ? { cut: true as const } : {};
+  if (keep) return { fate: "sent", text: posted, ...marked };
+  const masked = maskedBodyOf(posted);
+  return masked === undefined ? { fate: "unchecked" } : { fate: "sent", text: masked, ...marked };
+}
+
+// How it's said, in the confirmations and the buttons' titles.
+export const signsIn = (who: string) => `what signs ${who} in (cookies, sign-in headers, keys or tokens)`;
+export const TAKEN_OUT = "cookies, sign-in headers and values that look like keys or tokens";
+
+// What to say of a body that wasn't given out, after "Its body …" / "The body …".
+export const BODY_LEFT_OUT: Partial<Record<BodyFate, string>> = {
+  binary: "is binary, so it's left out",
+  cut: "was cut at 64 KB when it was kept, so it's left out",
+  unchecked: "couldn't be checked for keys and tokens, so it's left out",
+  "not kept": "wasn't kept, so it's left out",
+};
 
 // ---- cURL ----
 
-// A word for a POSIX shell: in single quotes, where nothing is special but the quote itself, which
-// is closed, escaped and opened again ('\''). Newlines and any other characters go as they are.
-export const shellQuote = (s: string) => `'${s.replace(/'/g, "'\\''")}'`;
+// Control characters: C0, DEL and C1. Never written raw: a terminal acts on them as they're pasted
+// (Ctrl-U kills the line typed so far; ESC [201~ ends a bracketed paste).
+const CONTROL = /[\u0000-\u001F\u007F-\u009F]/;
+const hex = (n: number) => `\\x${n.toString(16).padStart(2, "0")}`;
 
-// Text that isn't: a byte Chrome couldn't decode (U+FFFD) or a control character other than tab,
-// newline and carriage return. Such a body can't be pasted into a shell, so it's left out.
-const BINARY = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F�]/;
-export const looksBinary = (s: string) => BINARY.test(s);
+// A word for a shell. In single quotes, where nothing is special but the quote itself, which is
+// closed, escaped and opened again ('\''). One holding a control character is written $'…'
+// instead (bash, zsh and ksh, and POSIX since 2024), with that character as its UTF-8 bytes
+// (\x15; U+0085 is \xc2\x85), and a backslash or a quote escaped.
+export function shellQuote(s: string): string {
+  if (!CONTROL.test(s)) return `'${s.replace(/'/g, "'\\''")}'`;
+  let out = "";
+  for (const ch of s) {
+    const c = ch.codePointAt(0)!;
+    out += c < 0x20 || c === 0x7f ? hex(c) : c >= 0x80 && c <= 0x9f ? hex(0xc2) + hex(c) : ch === "\\" ? "\\\\" : ch === "'" ? "\\'" : ch;
+  }
+  return `$'${out}'`;
+}
 
 // Headers a browser adds that make no sense in a replay: HTTP/2's pseudo-headers (:authority,
 // :method…), and the ones curl works out for itself from the address and the body.
 const replayless = (low: string) => low.startsWith(":") || low === "content-length" || low === "host";
 
-// What became of the body: sent along, left out (binary), not kept by the server, or there was none.
-export type BodyFate = "sent" | "binary" | "not kept" | "none";
+// secrets: whether there was anything in it that signs whoever runs it in as the user (kept or not).
 export type Curl = { command: string; secrets: boolean; body: BodyFate };
 
-const header = (h: Record<string, string>, name: string) => {
-  for (const [k, v] of Object.entries(h)) if (k.toLowerCase() === name) return v;
-  return undefined;
-};
-
-// The body: what was sent, if the server kept it and it's text.
-function bodyOf(d: BrowserRequestDetails): { fate: BodyFate; text?: string } {
-  if (d.postData !== undefined && d.postData !== "") return looksBinary(d.postData) ? { fate: "binary" } : { fate: "sent", text: d.postData };
-  // (Chrome gives no text for a body it holds as a file or as bytes: the length says there was one.)
-  const length = Number(header(d.requestHeaders, "content-length") ?? 0);
-  return { fate: length > 0 ? "not kept" : "none" };
-}
-
-// secrets: whether the command carries cookies and sign-in headers (it does unless told not to);
-// the answer says whether there were any.
+// keep (secrets, by default): the command carries the request as it went, cookies and all;
+// without, it carries no cookies or sign-in headers and has key-like values masked.
 export function curlOf(d: BrowserRequestDetails, o: { secrets?: boolean } = {}): Curl {
   const keep = o.secrets !== false;
   const args: string[] = [];
-  let secrets = false, compressed = false;
-  for (const [name, value] of Object.entries(d.requestHeaders)) {
+  let compressed = false;
+  for (const [name, value] of headersOut(d.requestHeaders, keep)) {
     const low = name.toLowerCase();
     if (replayless(low)) continue;
     // (Asked for compressed: curl asks the same and unpacks the answer, rather than printing it packed.)
     if (low === "accept-encoding") { if (value.trim() && !/^identity$/i.test(value.trim())) compressed = true; continue; }
-    if (isSecretHeader(low)) { if (!keep) continue; secrets = true; }
-    args.push(`-H ${shellQuote(`${name}: ${value}`)}`);
+    // (An empty value is written "Name;": "Name:" with nothing after it tells curl to leave the header out.)
+    args.push(`-H ${shellQuote(value === "" ? `${name};` : `${name}: ${value}`)}`);
   }
-  const body = bodyOf(d);
+  const body = bodyOf(d, keep);
   const method = d.method.toUpperCase();
   // curl sends GET, or POST once it has data: anything else is said.
   const implied = body.fate === "sent" ? "POST" : "GET";
   const how = method === "HEAD" ? ["--head"] : method !== implied ? [`-X ${shellQuote(method)}`] : [];
   if (body.text !== undefined) args.push(`--data-raw ${shellQuote(body.text)}`);
   if (compressed) args.push("--compressed");
-  const note = body.fate === "binary" ? "# The request's body is binary, so it's left out.\n"
-    : body.fate === "not kept" ? "# The request had a body the outpost didn't keep, so it's left out.\n" : "";
-  return { command: `${note}${[`curl ${shellQuote(d.url)}`, ...how, ...args].join(" \\\n  ")}`, secrets, body: body.fate };
+  const url = keep ? d.url : maskAddress(d.url);
+  // ([] and {} are curl's own ranges and sets in an address, unless it's told they aren't.)
+  const glob = /[[\]{}]/.test(url) ? ["--globoff"] : [];
+  return { command: [`curl ${shellQuote(url)}`, ...glob, ...how, ...args].join(" \\\n  "), secrets: holdsSecrets(d), body: body.fate };
 }
 
 // ---- HAR ----
@@ -88,20 +172,15 @@ export type HarEntry = {
 };
 export type Har = { log: { version: "1.2"; creator: { name: string; version: string }; entries: HarEntry[] } };
 
-// What the server keeps of a body it was sent (POST_MAX in devtools.service.ts): one this long was likely cut.
-const POST_KEPT = 64 * 1024;
-
 const httpVersion = (protocol: string | undefined) =>
   !protocol ? "" : /^h2$/i.test(protocol) ? "HTTP/2.0" : /^h3/i.test(protocol) ? "HTTP/3" : protocol.toUpperCase();
 
-const pairs = (h: Record<string, string> | undefined, keep: boolean): HarPair[] =>
-  Object.entries(h ?? {}).filter(([k]) => keep || !isSecretHeader(k)).map(([name, value]) => ({ name, value }));
+const pairs = (h: [string, string][]): HarPair[] => h.map(([name, value]) => ({ name, value }));
 
 // "a=1; b=2" → a, b. (A Set-Cookie header Chrome joined with newlines → one cookie a line: its name and value.)
-const requestCookies = (v: string | undefined): HarPair[] =>
-  (v ?? "").split(";").map((c) => c.trim()).filter(Boolean).map((c) => { const i = c.indexOf("="); return i < 0 ? { name: "", value: c } : { name: c.slice(0, i), value: c.slice(i + 1) }; });
-const responseCookies = (v: string | undefined): HarPair[] =>
-  (v ?? "").split("\n").map((c) => c.split(";")[0].trim()).filter(Boolean).map((c) => { const i = c.indexOf("="); return i < 0 ? { name: "", value: c } : { name: c.slice(0, i), value: c.slice(i + 1) }; });
+const cookie = (c: string): HarPair => { const i = c.indexOf("="); return i < 0 ? { name: "", value: c } : { name: c.slice(0, i), value: c.slice(i + 1) }; };
+const requestCookies = (v: string | undefined): HarPair[] => (v ?? "").split(";").map((c) => c.trim()).filter(Boolean).map(cookie);
+const responseCookies = (v: string | undefined): HarPair[] => (v ?? "").split("\n").map((c) => c.split(";")[0].trim()).filter(Boolean).map(cookie);
 
 const queryOf = (url: string): HarPair[] => {
   try { return [...new URL(url).searchParams].map(([name, value]) => ({ name, value })); } catch { return []; }
@@ -110,12 +189,11 @@ const queryOf = (url: string): HarPair[] => {
 const NOT_KEPT = "The outpost doesn't keep answers' bodies: open the request in the browser panel to see this one, while Chrome still has it.";
 
 function entryOf(d: BrowserRequestDetails, keep: boolean): HarEntry {
-  const reqHeaders = d.requestHeaders, resHeaders = d.responseHeaders;
-  const body = bodyOf(d);
-  const contentType = header(reqHeaders, "content-type") ?? "";
-  const postData = body.fate === "sent" ? { mimeType: contentType, text: body.text!, ...(body.text!.length >= POST_KEPT ? { comment: "Cut at 64 KB: the outpost keeps no more of a body than that." } : {}) }
-    : body.fate === "binary" ? { mimeType: contentType, text: "", comment: "The body is binary, so it's left out." }
-    : body.fate === "not kept" ? { mimeType: contentType, text: "", comment: "The outpost didn't keep this body." }
+  const body = bodyOf(d, keep, true);
+  const contentType = header(d.requestHeaders, "content-type") ?? "";
+  const left = BODY_LEFT_OUT[body.fate];
+  const postData = body.text !== undefined ? { mimeType: contentType, text: body.text, ...(body.cut ? { comment: "Cut at 64 KB: the outpost keeps no more of a body than that." } : {}) }
+    : left ? { mimeType: contentType, text: "", comment: `The body ${left}.` }
     : undefined;
   const t = d.timing ?? {};
   const timings = {
@@ -126,26 +204,28 @@ function entryOf(d: BrowserRequestDetails, keep: boolean): HarEntry {
   if (timings.connect >= 0 && timings.ssl >= 0) timings.connect = Math.round((timings.connect + timings.ssl) * 10) / 10;
   const summed = Object.entries(timings).filter(([k, v]) => k !== "ssl" && v > 0).reduce((n, [, v]) => n + v, 0);
   const answered = d.status !== undefined && !d.error;
-  const location = header(resHeaders ?? {}, "location");
+  const url = keep ? d.url : maskAddress(d.url);
+  const location = header(d.responseHeaders, "location");
   let redirectURL = "";
   if (location && answered && d.status! >= 300 && d.status! < 400) { try { redirectURL = new URL(location, d.url).href; } catch { redirectURL = location; } }
+  if (!keep) redirectURL = maskAddress(redirectURL);
   const version = httpVersion(d.protocol);
   const comment = d.error ? `No answer: ${d.error}${d.canceled ? " (canceled)" : ""}.` : !d.done ? "Not finished when this was saved." : undefined;
-  const reqBytes = body.fate === "sent" ? new TextEncoder().encode(body.text!).length : Number(header(reqHeaders, "content-length") ?? 0) || 0;
+  const reqBytes = body.fate === "sent" ? new TextEncoder().encode(d.postData!).length : Number(header(d.requestHeaders, "content-length") ?? 0) || 0;
   return {
     startedDateTime: new Date(d.at).toISOString(),
     time: Math.round((d.ms ?? summed) * 10) / 10,
     request: {
-      method: d.method, url: d.url, httpVersion: version,
-      cookies: keep ? requestCookies(header(reqHeaders, "cookie")) : [],
-      headers: pairs(reqHeaders, keep), queryString: queryOf(d.url),
+      method: d.method, url, httpVersion: version,
+      cookies: keep ? requestCookies(header(d.requestHeaders, "cookie")) : [],
+      headers: pairs(headersOut(d.requestHeaders, keep)), queryString: queryOf(url),
       ...(postData ? { postData } : {}),
       headersSize: -1, bodySize: reqBytes,
     },
     response: {
       status: answered ? d.status! : 0, statusText: answered ? d.statusText ?? "" : "", httpVersion: answered ? version : "",
-      cookies: keep && answered ? responseCookies(header(resHeaders ?? {}, "set-cookie")) : [],
-      headers: answered ? pairs(resHeaders, keep) : [],
+      cookies: keep && answered ? responseCookies(header(d.responseHeaders, "set-cookie")) : [],
+      headers: answered ? pairs(headersOut(d.responseHeaders, keep)) : [],
       content: { size: answered ? d.size ?? 0 : 0, mimeType: d.mimeType ?? "x-unknown", ...(answered && d.done ? { comment: NOT_KEPT } : {}) },
       redirectURL, headersSize: -1, bodySize: answered && d.done ? d.size ?? -1 : -1,
       ...(d.error ? { _error: d.error } : {}),
@@ -164,11 +244,12 @@ export function harOf(list: BrowserRequestDetails[], o: { secrets?: boolean; ver
   return { log: { version: "1.2", creator: { name: "Outpost", version: o.version ?? "1.0" }, entries } };
 }
 
+const HOST_MAX = 80;
 // What the file is called: the front page's host and the day, month first (<host>-<month>-<day>-<year>.har).
 export function harName(url: string | undefined, at: Date): string {
   let host = "";
   try { host = new URL(url ?? "").host; } catch { /* not an address */ }
-  host = host.replace(/[^\w.-]+/g, "-").replace(/^-+|-+$/g, "") || "requests";
+  host = host.replace(/[^\w.-]+/g, "-").replace(/^[-.]+/, "").slice(0, HOST_MAX).replace(/[-.]+$/, "") || "requests";
   const two = (n: number) => String(n).padStart(2, "0");
   return `${host}-${two(at.getMonth() + 1)}-${two(at.getDate())}-${at.getFullYear()}.har`;
 }
