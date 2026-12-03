@@ -1,0 +1,34 @@
+// A decoration's drift as the top bar's two buttons see it (scenes/GroundControls.tsx): whether
+// there's a drift on the page at all (and so what the buttons are called), whether there's anything in
+// it, and what's being done about it. The drift (scenes/Ground.tsx) keeps it up to date and does
+// what's asked; nothing is kept on disk.
+
+import { useSyncExternalStore } from "react";
+import type { Pack } from "../scenes/scene.ts";
+
+export type GroundJob = "clear" | "melt";
+export interface GroundState {
+  words: Pack["words"] | null; // a drift is showing: its pack's words for the buttons
+  any: boolean;                // there's something in it
+  doing: GroundJob | null;     // being cleared by the visitors, or melting
+}
+
+const OFF: GroundState = { words: null, any: false, doing: null };
+let now: GroundState = OFF;
+const seen = new Set<() => void>();
+
+export const ground = {
+  get: () => now,
+  set(next: Partial<GroundState>) {
+    const was = now;
+    now = { ...now, ...next };
+    if (now.words !== was.words || now.any !== was.any || now.doing !== was.doing) seen.forEach((fn) => fn());
+  },
+  reset() { ground.set(OFF); },
+  use: () => useSyncExternalStore(subscribe, ground.get),
+};
+function subscribe(fn: () => void) { seen.add(fn); return () => { seen.delete(fn); }; }
+
+// Asked for from the top bar: the drift hears it (GROUND_ASKED, its detail the job).
+export const GROUND_ASKED = "camp:ground";
+export const askGround = (job: GroundJob) => window.dispatchEvent(new CustomEvent<GroundJob>(GROUND_ASKED, { detail: job }));

@@ -63,7 +63,51 @@ export type BrowserState = {
 // width/scale × height/scale CSS pixels.
 export type BrowserFrame = { tab: string; data: string; width: number; height: number; scale: number };
 
-export type BrowserConsoleLine = { tab: string; level: "log" | "info" | "warn" | "error" | "debug"; text: string; at: number };
+// One line of a tab's console. source: where it came from, "url:line" (or just the url). kind:
+// "exception" an uncaught error (stack: its call frames, one per line); "input" and "result" what
+// you ran in the Console and what it gave (never shown to the crew).
+export type BrowserConsoleLine = {
+  tab: string; level: "log" | "info" | "warn" | "error" | "debug"; text: string; at: number;
+  source?: string; stack?: string; kind?: "exception" | "input" | "result";
+};
+
+// One request a tab's page made, as the Network list shows it. id: Chrome's request id (a request
+// that was redirected keeps it, and the answer that redirected it is kept as its own row, id
+// "<id>:<n>"). type: Chrome's resource type ("Document", "XHR", "Fetch", "Script", "Stylesheet",
+// "Image", "Font", …). nav: a page loaded in the tab itself, where the list starts again unless
+// you keep it. size: bytes over the wire, once done. ms: from start to done.
+export type BrowserRequest = {
+  tab: string; id: string; url: string; method: string; type: string; at: number;
+  status?: number; statusText?: string; mimeType?: string;
+  error?: string; // no answer at all (Chrome's reason)
+  canceled?: boolean;
+  done: boolean;
+  size?: number; ms?: number;
+  cached?: boolean;
+  nav?: boolean;
+};
+// What a request said and was told, for its details (POST /api/browser/request { tab, id }).
+// Headers are as sent: the page hides cookie, set-cookie and authorization until you show them,
+// and none of this ever reaches the crew. timing: how long each phase that took place took, in
+// milliseconds (queued before it went, dns, connect, ssl, send, wait for the first byte, download).
+export type BrowserRequestDetails = BrowserRequest & {
+  requestHeaders: Record<string, string>;
+  responseHeaders?: Record<string, string>;
+  postData?: string; // cut at 64 KB
+  remote?: string; // the address it went to
+  protocol?: string;
+  timing?: { blocked?: number; dns?: number; connect?: number; ssl?: number; send?: number; wait?: number; download?: number };
+};
+// An answer's body (POST /api/browser/request/body { tab, id }), as long as Chrome still has it.
+// base64: binary (an image, say); text otherwise. cut: longer than 1 MB, so it stops there.
+export type BrowserResponseBody = { body: string; base64: boolean; cut: boolean; size: number; mimeType?: string };
+// POST /api/browser/clear { tab, what }: forget the tab's console or its requests. Every stream on
+// that tab is told (a "clear" event).
+export type BrowserClear = { tab: string; what: "console" | "network" };
+// POST /api/browser/evaluate { tab, expression }: run it in the tab's page as the Console would.
+// What you ran and what it gave come back as console lines ("input", then "result", or an
+// "exception"), on the stream and in the answer. Yours only: the crew have no way to it.
+export type BrowserEvaluate = { lines: BrowserConsoleLine[] };
 
 // Input is in CSS pixels of the tab's viewport. modifiers is CDP's bit set (BROWSER_MODIFIERS).
 export type BrowserInput =
@@ -79,8 +123,11 @@ export type BrowserDriverRequest = { take: boolean; tab?: string };
 // Named events on GET /api/browser/stream, each with JSON data:
 //   state    BrowserState         first on connect, then whenever tabs, the front tab, the driver or the bookmarks change
 //   frame    BrowserFrame         the newest picture of the watched tab (the latest one is sent on connect)
-//   console  BrowserConsoleLine
-export type BrowserStreamEvent = "state" | "frame" | "console";
+//   console  BrowserConsoleLine   (the watched tab's lines so far are sent on connect)
+//   network  BrowserRequest       a request started, was answered or ended: the same id again replaces the row
+//                                 (the watched tab's requests so far are sent on connect)
+//   clear    BrowserClear         the watched tab's console or requests were cleared
+export type BrowserStreamEvent = "state" | "frame" | "console" | "network" | "clear";
 
 // POST /api/browser/screenshot: a picture of a tab, the visible area or (full) the whole page.
 export type BrowserScreenshotRequest = { tab: string; full?: boolean };

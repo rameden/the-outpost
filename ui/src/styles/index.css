@@ -8,6 +8,11 @@
 @import "./layout.css";
 @import "./decorations.css";
 @import "./visitors.css";
+@import "./scenes.css";
+@import "./snow-castle.css";
+@import "./snow-mounds.css";
+@import "./snow-contest.css";
+@import "./snow-siege.css";
 @import "./finds.css";
 @import "./midnight.css";
 @import "./trickortreat.css";

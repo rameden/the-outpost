@@ -1,5 +1,5 @@
 // Winter's snow that settles: a drift along the bottom of the window and a thin cap along the top
-// bar, deeper each day of the season (components/Snowdrift.tsx draws them). This file is the
+// bar, deeper each day of the season (scenes/Ground.tsx draws them). This file is the
 // sums, and knows nothing of the page: how deep on a date, and the shape of the top of the snow,
 // a column at a time.
 //
@@ -94,6 +94,19 @@ export function columnsPath(heights: readonly number[], px: number, floor: numbe
     const tall = (rim ? 1 : h) * px;
     const y = hanging ? (rim ? (h - 1) * px : 0) : floor - (under[i] ?? 0) - h * px;
     out += `M${i * px} ${y}h${px}v${tall}h-${px}z`;
+  });
+  return out;
+}
+
+// A little picture in the snow's pixels (a snow fort), as SVG path data: the cells of `rows` (the
+// top row first) that are `ch`, standing on a floor `bottom` px down with its left edge at `left`
+// px. flip: turned to face the other way.
+export function cellsPath(rows: readonly string[], ch: string, left: number, bottom: number, px: number, flip = false): string {
+  let out = "";
+  const wide = Math.max(0, ...rows.map((r) => r.length));
+  rows.forEach((row, r) => {
+    const y = bottom - (rows.length - r) * px;
+    for (let c = 0; c < row.length; c++) if (row[c] === ch) out += `M${left + (flip ? wide - 1 - c : c) * px} ${y}h${px}v${px}h-${px}z`;
   });
   return out;
 }

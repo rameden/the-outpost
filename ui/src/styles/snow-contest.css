@@ -1,0 +1,73 @@
+/* The snowman contest and skating on a frozen pond (scenes/winter/snowmen.tsx, skating.tsx). Drawn inside the
+   activity's .scene-play layer (scenes.css); nothing here takes a click. */
+
+/* Both: everything of a scene is in one box, which fades out when it ends. */
+.sm-stage, .sk-stage { position: absolute; inset: 0; }
+.sm-stage.leaving, .sk-stage.leaving { animation: sm-away .8s steps(4) forwards; }
+@keyframes sm-away { to { opacity: 0; } }
+/* A point things are placed from, and a drawing placed up from it. */
+.sm-at { position: absolute; width: 0; height: 0; }
+.sm-art { position: absolute; }
+.sm-art svg, .sm-clip svg, .sm-hit svg, .sk-art svg { display: block; }
+/* Something that moves along: its left changes over --go (an elf walking, a ball rolling). */
+.sm-slide { transition: left var(--go, 0ms) linear; }
+.sm-pop { transform-origin: 50% 100%; animation: sm-pop .3s steps(3) both; }
+@keyframes sm-pop { from { transform: scale(0); } to { transform: scale(1); } }
+
+/* The judge's clipboard in front, and the snow on its face once it's hit. */
+.sm-clip { position: absolute; left: 7px; bottom: 7px; }
+.sm-hit { position: absolute; left: -8px; bottom: 12px; animation: sm-pop .2s steps(2) both; }
+.sm-ribbon { animation: sm-pop .3s steps(3) both, sm-bob 1s steps(2) .3s infinite; }
+@keyframes sm-bob { 50% { transform: translateY(-3px); } }
+
+/* A snowman's head, once it falls: tips off, drops to the ground and rolls away. */
+.sm-head { position: absolute; width: 0; height: 0; }
+.sm-head.fell { animation: sm-fall 1.2s steps(8) forwards; }
+@keyframes sm-fall {
+  0% { transform: none; }
+  25% { transform: translate(4px, -6px) rotate(14deg); }
+  60% { transform: translate(calc(var(--away) * .6), var(--drop)) rotate(120deg); }
+  100% { transform: translate(var(--away), var(--drop)) rotate(300deg); }
+}
+
+/* ---------- Skating ---------- */
+
+.sk-art { position: absolute; }
+/* The ice forms from its middle out, and what it's laid on stays put. */
+.sk-ice { animation: sk-freeze 1s steps(10) both; }
+@keyframes sk-freeze { from { clip-path: inset(0 50%); } to { clip-path: inset(0); } }
+.sk-glint { animation: sk-twinkle 1.4s steps(1) infinite; }
+.sk-glint.late { animation-delay: .7s; }
+@keyframes sk-twinkle { 0%, 70% { opacity: 0; } 71%, 100% { opacity: 1; } }
+
+/* An elf on the ice: it slides along (as .sm-slide), and up and down more quickly. */
+.sk-elf { transition: left var(--go, 0ms) linear, bottom .3s steps(3); }
+/* Gliding, it leans into each stroke. (Two names so a second glide in a row starts again.) */
+.sk-elf.glide-a { animation: sk-glide-a var(--go) steps(8) both; }
+.sk-elf.glide-b { animation: sk-glide-b var(--go) steps(8) both; }
+@keyframes sk-glide-a { 0%, 100% { transform: none; } 50% { transform: translateY(-4px) rotate(var(--lean)); } }
+@keyframes sk-glide-b { 0%, 100% { transform: none; } 50% { transform: translateY(-4px) rotate(var(--lean)); } }
+/* Stepping on to the ice, with arms going. */
+.sk-elf.wobble { animation: sk-wobble .5s steps(2) infinite; }
+@keyframes sk-wobble { 0%, 100% { transform: rotate(-9deg); } 50% { transform: rotate(9deg); } }
+/* A fall: over on its back at once, then sliding on along the ice. */
+.sk-elf.fall { animation: sk-fall var(--go) both; }
+@keyframes sk-fall {
+  0% { transform: none; animation-timing-function: steps(3); }
+  15% { transform: translate(0, -14px) rotate(var(--tip)); animation-timing-function: cubic-bezier(.2, .6, .4, 1); }
+  100% { transform: translate(var(--slide), -14px) rotate(var(--tip)); }
+}
+.sk-mug { position: absolute; left: 8px; bottom: 9px; }
+.sk-steam { position: absolute; left: 11px; bottom: 18px; animation: sk-steam 1.2s steps(4) infinite; }
+@keyframes sk-steam { 0% { transform: translateY(0); opacity: 1; } 100% { transform: translateY(-9px); opacity: 0; } }
+
+/* Cracks, then the ice goes: it breaks into floes on the water, in a splash. */
+.sk-floe { animation: sk-bob 1.2s steps(2) infinite; }
+@keyframes sk-bob { 50% { transform: translateY(2px) rotate(3deg); } }
+.sk-water { animation: sk-ripple 1s steps(2) infinite; }
+@keyframes sk-ripple { 50% { opacity: .85; } }
+.sk-splash { position: absolute; width: 6px; height: 6px; color: #8fd3ea; background: currentColor;
+  box-shadow: -36px -6px, -24px -18px, -12px -27px, 0 -33px, 12px -27px, 24px -18px, 36px -6px, -18px -9px, 18px -9px, 0 -15px;
+  animation: sk-splash .9s steps(6) both; }
+@keyframes sk-splash { 0% { transform: translateY(6px) scale(.3); opacity: 1; } 60% { transform: translateY(-12px) scale(1); opacity: 1; } 100% { transform: translateY(0) scale(1.1); opacity: 0; } }
+.sk-front { position: absolute; background: #5aaee0; box-shadow: inset 0 3px #8fd3ea; opacity: .92; }

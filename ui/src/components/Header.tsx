@@ -14,6 +14,7 @@ import { cash, cx, money, resetIn } from "../utils/format.ts";
 import { w } from "../utils/words.ts";
 import { Icon, type IconName } from "./bits.tsx";
 import { ReadingPlayer } from "./ReadAloud.tsx";
+import { GroundControls } from "../scenes/GroundControls.tsx";
 import { MaeLogo } from "./MaeLogo.tsx";
 import { outpostName, setOutpostName } from "../config/outpost.ts";
 import { inboxLabel, NO_INBOX, type InboxCount } from "../utils/inbox.ts";
@@ -277,6 +278,8 @@ export const Header = memo(function Header({ S, store, conn, stale, refresh, onO
         )}
         </div>
         <div className="top-tools">
+        {/* Winter's drift along the bottom: Clear and Melt, only while there is one. */}
+        <GroundControls />
         {/* Whatever is being read aloud, wherever it was started: its controls sit here while it reads. */}
         <ReadingPlayer />
         {/* With the icons, so it sits as close to them as they do to each other. */}

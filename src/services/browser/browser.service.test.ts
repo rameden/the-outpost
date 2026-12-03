@@ -21,8 +21,8 @@ const PAGE = `<!doctype html><title>Start</title>
 <form action="/found" style="position:absolute;top:150px"><input id="q" name="q" autofocus style="width:300px;height:40px"></form>
 <script>console.log('hello from', location.pathname)</script>`;
 const site = http.createServer((req, res) => {
-  // A page /data that is JSON, which Chrome draws itself.
-  if (req.url!.startsWith("/data")) { res.writeHead(200, { "content-type": "application/json" }); return res.end('{"ok":true}'); }
+  if (req.url!.startsWith("/data.json")) { res.writeHead(200, { "content-type": "application/json", "set-cookie": "s=secret; Path=/" }); return res.end(JSON.stringify({ items: [1, 2, 3] })); }
+  if (req.url!.startsWith("/missing")) { res.writeHead(404, { "content-type": "text/plain" }); return res.end("no"); }
   res.writeHead(200, { "content-type": "text/html" });
   // A page /tall?h= that many CSS pixels long, red at the top.
   // A page /look whose title says its width and its colour scheme, as they change.
@@ -30,6 +30,12 @@ const site = http.createServer((req, res) => {
 const dark = matchMedia("(prefers-color-scheme: dark)");
 const say = () => { document.title = innerWidth + "x" + innerHeight + " " + (dark.matches ? "dark" : "light"); };
 say(); addEventListener("resize", say); dark.addEventListener("change", say);</script>`);
+  // A page /dev that logs, throws, and fetches: some JSON (with a cookie set), and something missing.
+  if (req.url!.startsWith("/dev")) return res.end(`<!doctype html><title>Dev</title><script>
+console.log("ready %s", "now", { n: 1 });
+fetch("/data.json", { headers: { authorization: "Bearer hidden" } }).then((r) => r.json()).then((d) => console.info("got", d.items.length));
+fetch("/missing");
+setTimeout(() => { throw new Error("boom"); }, 0);</script>`);
   if (req.url!.startsWith("/tall")) return res.end(`<!doctype html><title>Tall</title><body style="margin:0"><div style="height:${new URL(req.url!, "http://x").searchParams.get("h")}px;background:linear-gradient(red,blue)"></div>`);
   res.end(req.url!.startsWith("/found") ? `<title>Found ${new URL(req.url!, "http://x").searchParams.get("q")}</title>` : PAGE);
 });
@@ -279,11 +285,82 @@ test("a real Chrome: a tab drawn at a phone's or a tablet's size, and dark, kept
   stop();
 });
 
+test("a real Chrome: the devtools' console and network, details, bodies, clearing and running JS", { skip: NO_CHROME, timeout: 60_000 }, async () => {
+  const { s, stop } = watch(null);
+  const tab = await b.openTab(`${at}/dev`);
+  // The console: a log with its format filled in and where it came from, an uncaught error with its stack.
+  const lines = () => s.of("console").filter((l) => l.tab === tab.id);
+  await until("the error", () => lines().find((l) => l.kind === "exception"));
+  const ready = lines().find((l) => l.text.startsWith("ready"))!;
+  assert.equal(ready.text, "ready now {n: 1}");
+  assert.match(ready.source, /\/dev:2$/);
+  const boom = lines().find((l) => l.kind === "exception")!;
+  assert.equal(boom.level, "error");
+  assert.equal(boom.text, "Uncaught Error: boom");
+  assert.match(boom.stack, /at .*\/dev:5/);
+  await until("the JSON's line", () => lines().find((l) => l.text === "got 3"));
+
+  // The network: each request streamed as it goes, the page's own marked as a new page.
+  const rows = () => {
+    const by = new Map<string, any>();
+    for (const r of s.of("network").filter((r) => r.tab === tab.id)) by.set(r.id, r);
+    return [...by.values()];
+  };
+  await until("both fetches done", () => rows().filter((r) => r.done && /data\.json|missing/.test(r.url)).length === 2);
+  const doc = rows().find((r) => r.url.endsWith("/dev"))!;
+  assert.equal(doc.nav, true);
+  assert.equal(doc.type, "Document");
+  const data = rows().find((r) => r.url.endsWith("/data.json"))!;
+  assert.deepEqual([data.method, data.status, data.type, data.mimeType], ["GET", 200, "Fetch", "application/json"]);
+  assert.ok(data.size > 0 && data.ms >= 0);
+  const missing = rows().find((r) => r.url.endsWith("/missing"))!;
+  assert.equal(missing.status, 404);
+
+  // Details: headers both ways, as they went (the authorization the page sent, the cookie it was set).
+  const d = b.requestDetails(tab.id, data.id);
+  const lower = (h: Record<string, string> = {}) => Object.fromEntries(Object.entries(h).map(([k, v]) => [k.toLowerCase(), v]));
+  assert.equal(lower(d.requestHeaders).authorization, "Bearer hidden");
+  assert.match(lower(d.responseHeaders)["set-cookie"], /s=secret/);
+  assert.ok(d.timing && typeof d.timing.wait === "number");
+  assert.throws(() => b.requestDetails(tab.id, "nope"), /isn't kept/);
+  // The body, asked for when you look.
+  const body = await b.responseBody(tab.id, data.id);
+  assert.deepEqual([JSON.parse(body.body), body.base64, body.cut], [{ items: [1, 2, 3] }, false, false]);
+
+  // What the crew see: the failed one, without a header; never what you run.
+  assert.deepEqual(b.failedOf(tab.id).map((f) => [f.url.replace(/^.*\//, ""), f.status]), [["missing", 404]]);
+
+  // Running JS in the page: what you ran and what it gave, on the stream and in the answer.
+  const ran = await b.evaluateTab(tab.id, "await Promise.resolve(document.title + '!')");
+  assert.deepEqual(ran.lines.map((l) => [l.kind, l.text]), [["input", "await Promise.resolve(document.title + '!')"], ["result", '"Dev!"']]);
+  const threw = await b.evaluateTab(tab.id, "nope.nope");
+  assert.equal(threw.lines[1].level, "error");
+  assert.match(threw.lines[1].text, /ReferenceError: nope is not defined/);
+  await assert.rejects(b.evaluateTab(tab.id, "  "), /Nothing to run/);
+
+  // Clearing: the tab forgets, and the stream is told.
+  b.clearTab(tab.id, "network");
+  b.clearTab(tab.id, "console");
+  assert.deepEqual(s.of("clear").filter((c) => c.tab === tab.id).map((c) => c.what), ["network", "console"]);
+  assert.deepEqual(b.failedOf(tab.id), []);
+  assert.deepEqual(b.consoleOf(tab.id), []);
+  assert.throws(() => b.clearTab(tab.id, "everything"), /what is/);
+
+  // A new stream is sent the tab's requests so far.
+  await b.historyTab(tab.id, "reload");
+  await until("the reload's fetches", () => b.consoleOf(tab.id).find((l) => l.text === "got 3"));
+  const again = watch(tab.id);
+  assert.ok(again.s.of("network").some((r) => r.nav && r.url.endsWith("/dev")));
+  again.stop();
+  await b.closeTab(tab.id);
+  stop();
+});
+
 // A stream opened on a tab just after it was opened at an address (the panel does this) starts the
 // screencast while the page is between its answer and its commit, when Chrome refuses one; it is
 // tried again, so the frames still come, quiet page or not.
 test("a real Chrome: a tab watched while its page is still arriving gets frames", { skip: NO_CHROME, timeout: 60_000 }, async () => {
-  for (const path of ["/data", "/tall?h=100"]) {
+  for (const path of ["/data.json", "/tall?h=100"]) {
     const tab = await b.openTab(`${at}${path}`);
     const { s, stop } = watch(tab.id);
     await b.resizeTab(tab.id, 700, 400, 2);

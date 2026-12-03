@@ -173,17 +173,47 @@ a.icon-btn { text-decoration: none; } /* the Outposts link, beside Views: an ico
 .icon-btn.on { color: var(--accent); background: var(--accent-soft); }
 .icon-btn.egg-paused { color: var(--accent); } /* Barnstorm paused: there's a game to come back to */
 
-/* Winter's snow that settles (components/Snowdrift.tsx): a drift along the bottom of the window and
-   a cap along the top of the top bar, deeper each day of the season. Flat, square pixels, its top
-   edge a colour of its own; it takes no clicks, and sits under every menu and dialog and under
-   the visitors, who stand in it. */
-.snow-drift { position: fixed; left: 0; bottom: 0; display: block; pointer-events: none; z-index: 14; shape-rendering: crispEdges; }
-.snow-cap { position: absolute; left: 0; top: 0; display: block; pointer-events: none; z-index: 2; shape-rendering: crispEdges; }
+/* A decoration's drift (scenes/Ground.tsx): along the bottom of the window, and for some (Winter's
+   snow) a cap along the top of the top bar, deeper each day of the season. Flat, square pixels, its
+   top edge a colour of its own, which its pack sets (data-pack); it takes no clicks, and sits under
+   every menu and dialog and under the visitors, who stand in it. */
+.scene-ground { position: fixed; left: 0; bottom: 0; display: block; pointer-events: none; z-index: 14; shape-rendering: crispEdges; }
+.scene-cap { position: absolute; left: 0; top: 0; display: block; pointer-events: none; z-index: 2; shape-rendering: crispEdges; }
 :root { --snow-body: #fbfdff; --snow-rim: #c3d9ea; }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --snow-body: #d4e2ee; --snow-rim: #f6fbff; } }
 :root[data-theme="dark"] { --snow-body: #d4e2ee; --snow-rim: #f6fbff; }
-.snow-body { fill: var(--snow-body); }
-.snow-rim { fill: var(--snow-rim); }
+[data-pack="winter"] { --ground-body: var(--snow-body); --ground-rim: var(--snow-rim); }
+.scene-body { fill: var(--ground-body); }
+.scene-rim { fill: var(--ground-rim); }
+.scene-ground { overflow: visible; } /* a fort on the top of a mound stands above the drift's box */
+.snow-fort { fill: var(--snow-body); }
+.snow-fort-line { fill: var(--snow-rim); }
+
+/* The elves' snowball fight between the forts (scenes/winter/SnowballFight.tsx): it takes no clicks and
+   sits with the visitors. A ball flies on two moves at once, along (steady) and up then down. */
+.snow-fight { position: fixed; inset: 0; overflow: hidden; pointer-events: none; z-index: 15; }
+.fight-elf { position: absolute; width: 0; height: 0; }
+.fight-body { position: absolute; left: -14px; bottom: 0; }
+.fight-body.hop { animation: fight-hop .36s steps(3) both; }
+@keyframes fight-hop { 50% { transform: translateY(-6px); } }
+.fight-ball { position: absolute; width: 0; height: 0; animation: fight-x var(--t) linear both; }
+.fight-ball > i { position: absolute; left: -3px; bottom: -3px; width: 6px; height: 6px; background: var(--snow-body); box-shadow: inset -2px -2px 0 var(--snow-rim); animation: fight-y var(--t) both; }
+.fight-splat { position: absolute; left: -2px; bottom: -2px; width: 4px; height: 4px; color: var(--snow-body); background: currentColor; box-shadow: 5px 0, -5px 0, 0 5px, 0 -5px, 4px -4px, -4px -4px; opacity: 0; transform: translateY(var(--land)); animation: fight-splat .5s ease-out var(--t) both; }
+@keyframes fight-x { to { transform: translateX(var(--dx)); } }
+@keyframes fight-y {
+  0% { transform: translateY(0); animation-timing-function: cubic-bezier(.25, .6, .5, 1); }
+  50% { transform: translateY(var(--peak)); animation-timing-function: cubic-bezier(.5, 0, .75, .4); }
+  99% { opacity: 1; }
+  100% { transform: translateY(var(--land)); opacity: 0; }
+}
+@keyframes fight-splat { 0% { opacity: 1; transform: translateY(var(--land)) scale(.5); } 100% { opacity: 0; transform: translateY(var(--land)) scale(1.5); } }
+
+/* The top bar's Clear and Melt for the drift (scenes/GroundControls.tsx): two plain text buttons. */
+.snow-controls { display: inline-flex; align-items: center; gap: 4px; margin-right: 6px; }
+.snow-btn { height: 26px; padding: 0 10px; border: 1px solid var(--border-strong); border-radius: 7px; background: var(--surface); color: var(--text); font-size: 12px; font-weight: 600; cursor: pointer; transition: background .12s, border-color .12s; }
+.snow-btn:hover:not(:disabled) { background: var(--surface-2); border-color: var(--accent); }
+.snow-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.snow-btn:disabled { color: var(--muted); cursor: default; opacity: .7; }
 
 /* Halloween's pumpkins (visitors/Pumpkins.tsx): a row low in the bottom-right corner, carved one by one
    as expeditions finish. Clicks go through them, and they sit under the visitors. A carved one's

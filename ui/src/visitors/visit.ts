@@ -156,6 +156,13 @@ export function planVisit(cast: Cast, width: number, rand: () => number = Math.r
   };
 }
 
+// The same visit, sent to work a stretch it was asked to: from x (where it stops and starts) back
+// to to, coming in from the edge nearer to (so it works back towards that edge, as travel does).
+export function placeVisit(v: Visit, x: number, to: number): Visit {
+  const side = to < x ? -1 : 1;
+  return { ...v, side, x: Math.round(x), to: Math.round(to), start: side < 0 ? -OFF : v.width + OFF };
+}
+
 // How long a stage of a visit lasts, in ms.
 export function lasts(v: Visit, stage: Stage): number {
   const walk = (a: number, b: number, speed = WALK) => Math.round((Math.abs(a - b) / speed) * 1000);

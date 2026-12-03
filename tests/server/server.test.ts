@@ -338,6 +338,12 @@ test("LAN mode: other machines reach it by this machine's names; the terminal an
     assert.match(r.json.error, /only opens in a browser on that machine/);
   }
   assert.equal((await ask({ ...local, host: `127.0.0.1:${c.port}`, path: "/api/term" })).json.terminals.length, 0, "and nothing was opened by trying");
+  // The browser's devtools too: running JS in the page, a request's headers and body, clearing.
+  for (const [path, body] of [["/api/browser/evaluate", { tab: "x", expression: "document.cookie" }], ["/api/browser/request", { tab: "x", id: "1" }],
+    ["/api/browser/request/body", { tab: "x", id: "1" }], ["/api/browser/clear", { tab: "x", what: "console" }]] as const) {
+    const r = await ask({ ...away, path, body });
+    assert.equal(r.status, 403, path);
+  }
   const pick = await ask({ ...away, path: "/api/links/pick", body: {} });
   assert.match(pick.json.unsupported, /opens on the camp's own machine/);
   assert.equal(await stop(c), 0);

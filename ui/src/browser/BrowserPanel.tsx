@@ -21,15 +21,21 @@
 // the address bar adds or removes the page you're on, and the bar under the toolbar
 // (BookmarksBar.tsx) opens, renames, moves and removes them. Typing in the address bar suggests
 // the ones that match.
+//
+// The </> button opens the developer tools under the page (DevTools.tsx): the front tab's Console
+// and Network, for debugging what you're previewing. Closed, it shows how many errors the page
+// has logged.
 
 import { memo, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import type { BrowserBookmark, BrowserDevServer, BrowserEmulation, BrowserScreenshot, BrowserTab } from "../../../src/shared/browser.ts";
 import { Drawer, Icon } from "../components/bits.tsx";
-import { errorText, statusOf } from "../services/api.service.ts";
+import { errorText, statusOf, storeGet, storeSet } from "../services/api.service.ts";
 import { addBookmark, closeTab, devServers, emulate, frontTab, goHistory, moveBookmark, navigate, openTab, removeBookmark, renameBookmark, screenshot } from "../services/browser.service.ts";
 import { usePopover } from "../hooks/usePopover.ts";
 import { cx } from "../utils/format.ts";
 import { BookmarksBar } from "./BookmarksBar.tsx";
+import { DevTools } from "./DevTools.tsx";
+import { DEVTOOLS_KEYS, errorCount } from "./devtools.ts";
 import { BrowserView } from "./BrowserView.tsx";
 import { DriverBar } from "./DriverBar.tsx";
 import { lastAddress, recentAddresses, rememberAddress, suggestionsFor } from "./suggestions.ts";
@@ -52,7 +58,7 @@ const SAID_MS = 4000; // how long "Attached …" stays
 // onAttach: hands a saved picture to the message box. Without it (a page with no message box) there's no camera.
 // project: the id of the project you're in, whose last page the address bar suggests.
 export const BrowserPanel = memo(function BrowserPanel({ onHide, onAttach, project }: { onHide: () => void; onAttach?: (shot: BrowserScreenshot) => void; project?: string }) {
-  const { state, frame, error: unreachable, refresh, setState, setBookmarks } = useBrowser(true);
+  const { state, frame, console: lines, network, error: unreachable, refresh, setState, setBookmarks } = useBrowser(true);
   const tabs = state?.tabs ?? [];
   const front = tabs.find((t) => t.id === state?.front) ?? null;
 
@@ -166,6 +172,11 @@ export const BrowserPanel = memo(function BrowserPanel({ onHide, onAttach, proje
     try { await emulate(front.id, change); } catch (e) { fail(e); }
   };
 
+  // The developer tools under the page, open or not as you left them.
+  const [devtools, setDevtools] = useState(() => storeGet(DEVTOOLS_KEYS.open) === "1");
+  const showDevtools = (open: boolean) => { setDevtools(open); storeSet(DEVTOOLS_KEYS.open, open ? "1" : "0"); };
+  const errors = errorCount(lines);
+
   const off = state && !state.available;
   // A crew member is using the tab that's showing: you watch until you take over.
   const locked = !!front && state?.driver.kind === "crew" && state.driver.tab === front.id;
@@ -241,6 +252,13 @@ export const BrowserPanel = memo(function BrowserPanel({ onHide, onAttach, proje
                 </ul>
               )}
               <ViewportMenu emulation={front?.emulation} disabled={!front || locked} onChange={(c) => void look(c)} />
+              <button type="button" className={cx("hist-icon browser-devtools-toggle", devtools && "on")} aria-pressed={devtools} disabled={!front}
+                aria-label={`Developer tools${!devtools && errors ? `, ${errors} ${errors === 1 ? "error" : "errors"}` : ""}`}
+                title={devtools ? "Close the developer tools" : `The page's console and network${errors ? ` (${errors} ${errors === 1 ? "error" : "errors"})` : ""}`}
+                onClick={() => showDevtools(!devtools)}>
+                <Icon name="code" />
+                {!devtools && errors > 0 && <span className="browser-badge" aria-hidden="true">{errors > 99 ? "99+" : errors}</span>}
+              </button>
               {onAttach && (
                 <span className="browser-shot" ref={shotMenu.box}>
                   <button type="button" className="hist-icon" aria-label="Screenshot" disabled={!front || shooting} aria-busy={shooting || undefined}
@@ -270,7 +288,10 @@ export const BrowserPanel = memo(function BrowserPanel({ onHide, onAttach, proje
             {unreachable && !state && <div className="form-error browser-error" role="alert">{unreachable}</div>}
             {state && <DriverBar state={state} front={front?.id} onState={setState} onShow={(id) => void choose(id)} onError={fail} />}
             {front
-              ? <BrowserView key={front.id} tab={front.id} frame={frame} onError={fail} locked={locked} fixed={!!front.emulation && front.emulation.size !== "fit"} />
+              ? <>
+                  <BrowserView key={front.id} tab={front.id} frame={frame} onError={fail} locked={locked} fixed={!!front.emulation && front.emulation.size !== "fit"} />
+                  {devtools && <DevTools tab={front.id} lines={lines} requests={network} locked={locked} onClose={() => showDevtools(false)} onError={fail} />}
+                </>
               : state && (
                 <div className="browser-empty">
                   <b>No page open</b>
