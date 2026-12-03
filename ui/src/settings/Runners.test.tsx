@@ -62,3 +62,15 @@ test("away from the outpost's own machine nothing can be switched", async () => 
   expect(await screen.findByText(/switched on only from/)).toBeTruthy();
   expect((screen.getByLabelText(/Run GitHub Copilot as/) as HTMLInputElement).disabled).toBe(true);
 });
+
+test("what the last check found is shown: that it passed, or why the runner isn't offered", async () => {
+  now = runner({ on: true, checked: true, installed: true, signedIn: true, ready: true, selfTest: { ok: true, text: "Tried on 1.2.3: the test tool was reached, and no tool of its own ran or asked to." } });
+  const first = render(<Runners stamp="" away={false} refresh={() => {}} />);
+  expect(await screen.findByText(/Last check: Tried on 1\.2\.3/)).toBeTruthy();
+  first.unmount();
+  const why = "It used a tool of its own (shell) although it was started with its own tools switched off.";
+  now = runner({ on: true, checked: true, installed: true, signedIn: true, ready: false, problem: why, hint: "It isn't run until a check passes.", selfTest: { ok: false, text: why } });
+  render(<Runners stamp="a" away={false} refresh={() => {}} />);
+  expect(await screen.findByText(why)).toBeTruthy();
+  expect(screen.queryByText(/Last check:/)).toBeNull();
+});

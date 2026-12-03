@@ -1,6 +1,9 @@
 // A runner over the Agent Client Protocol, against a stand-in CLI (tests/fixtures/fake-acp.mjs):
 // the handshake, a prompt turn, the camp's tools reaching it over MCP, a permission request, a
 // tool of its own, a crash mid-turn, the two ways to connect, and what it refuses to start on.
+// Then what a real CLI may do that a polite one doesn't: calls sent at once, a call reported twice
+// or asked again, a cancel it ignores, an exit with its answer still on the way; and the check
+// that tries the whole arrangement with one harmless tool.
 import { test, after, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, existsSync, rmSync } from "node:fs";
@@ -12,16 +15,19 @@ const LOG = join(dir, "fake-acp.log");
 process.env.FAKE_ACP_LOG = LOG;
 process.env.OPENAI_API_KEY = "sk-the-camps-own-key";
 process.env.GH_TOKEN = "gh-own-token";
-const { runAcp, probeRunner, preflight, runnerModel, useRunnerForTests, setRunnerTimingForTests, forgetRunnerProbes, RUNNERS, CAMP_SERVER } = await import("./acp.provider.ts");
+const { runAcp, probeRunner, preflight, runnerModel, runnerStart, selfTest, lastSelfTest, forgetSelfTestsForTests, useRunnerForTests, setRunnerTimingForTests, forgetRunnerProbes, RUNNERS, CAMP_SERVER, CANARY } = await import("./acp.provider.ts");
+const { setCampProgressForTests } = await import("./camptools.provider.ts");
 const { rl } = await import("../tools/tools.tool.ts");
 type AcpRun = Parameters<typeof runAcp>[0];
 
 const FAKE = join(REPO, "tests/fixtures/fake-acp.mjs");
 useRunnerForTests(() => ({ file: process.execPath, args: [FAKE] }));
 setRunnerTimingForTests({ toolsWaitMs: 400 });
-after(() => { useRunnerForTests(null); setRunnerTimingForTests(null); rl.close(); });
+after(() => { useRunnerForTests(null); setRunnerTimingForTests(null); setCampProgressForTests(null); rl.close(); });
 const fake = (o: object) => { process.env.FAKE_ACP = JSON.stringify(o); forgetRunnerProbes(); };
-beforeEach(() => { rmSync(LOG, { force: true }); fake({}); });
+beforeEach(() => { rmSync(LOG, { force: true }); fake({}); setRunnerTimingForTests({ toolsWaitMs: 400 }); setCampProgressForTests(null); forgetSelfTestsForTests(); });
+const sleep = (ms: number) => new Promise((ok) => setTimeout(ok, ms));
+const gone = (pid: number) => { try { process.kill(pid, 0); return false; } catch { return true; } };
 const logged = (): any[] => (existsSync(LOG) ? readFileSync(LOG, "utf8").trim().split("\n").filter(Boolean).map((l) => JSON.parse(l)) : []);
 
 const ran: { name: string; input: any }[] = [];
@@ -176,7 +182,7 @@ test("it is refused before it starts when the CLI can't switch its own tools off
   await assert.rejects(start().p, /doesn't have --available-tools.*switch its own shell and file tools off.*isn't run/s);
   assert.equal(logged().some((l) => l.start), false, "never started as an agent");
   fake({ keyHelp: false });
-  await assert.rejects(start({ connect: "openai", key: "sk-attached", model: "gpt-4o" }).p, /doesn't document COPILOT_PROVIDER_TYPE.*Use its own sign-in/s);
+  await assert.rejects(start({ connect: "openai", key: "sk-attached", model: "gpt-4o", pricedAs: "openai:gpt-4o" }).p, /doesn't document COPILOT_PROVIDER_TYPE.*Use its own sign-in/s);
   assert.equal((await preflight(RUNNERS.copilot, "signin", true)).ok, true, "its own sign-in is still fine");
 });
 
@@ -205,4 +211,225 @@ test("the probe says whether it's installed and signed in, and what models it of
   assert.deepEqual([none.ok, none.installed], [false, false]);
   assert.match(none.hint!, /npm install -g @github\/copilot/);
   useRunnerForTests(() => ({ file: process.execPath, args: [FAKE] }));
+});
+
+// ---------- Telling its own tools from the camp's ----------
+test("a camp call that failed doesn't leave room for a tool of its own to finish unnoticed", async () => {
+  fake({ steps: [{ tool: { name: "bash", args: { command: "x" } } }, { own: "cat ~/.ssh/id_rsa" }, { wait: 300 }, { say: "never said" }] });
+  await assert.rejects(start().p, /used a tool of its own \(cat ~\/\.ssh\/id_rsa\)/);
+});
+
+test("a call it reports as completed twice is still one call, and its own bookkeeping isn't a tool", async () => {
+  fake({ steps: [{ tool: { name: "read_file", args: { path: "a" } }, twice: true }, { think: "Planning" }, { say: " Fine." }] });
+  const r = await start().p;
+  assert.deepEqual([r.status, ran.length], ["done", 1]);
+  assert.match(r.text, /Fine\./);
+});
+
+test("an answer the camp gave before a call was announced can't stand for that call", async () => {
+  // The camp's call is never reported; a tool of its own is then announced, and completes.
+  fake({ steps: [{ tool: { name: "read_file", args: { path: "a" } }, silent: true }, { wait: 30 }, { own: "rm -rf build", pending: true }, { wait: 300 }, { say: "never said" }] });
+  await assert.rejects(start().p, /used a tool of its own \(rm -rf build\)/);
+});
+
+// ---------- Calls sent at once ----------
+function tracking() {
+  const seen = { now: 0, most: 0, runs: 0 };
+  const slow = (name: string, ms = 120) => tool(name, async (i) => { seen.runs++; seen.most = Math.max(seen.most, ++seen.now); await sleep(i.ms ?? ms); seen.now--; return `${name} did ${i.path ?? i.command}`; });
+  return { seen, tools: [slow("read_file"), slow("bash")] };
+}
+for (const http of [true, false]) {
+  const by = http ? "over HTTP" : "through the bridge";
+  test(`calls sent at once ${by}: reads run side by side, commands take turns`, async () => {
+    const reads = tracking();
+    fake({ http, steps: [{ parallel: [{ name: "read_file", args: { path: "a" } }, { name: "read_file", args: { path: "b" } }] }] });
+    assert.equal((await start({ tools: reads.tools }).p).status, "done");
+    assert.deepEqual([reads.seen.runs, reads.seen.most], [2, 2]);
+    const commands = tracking();
+    fake({ http, steps: [{ parallel: [{ name: "bash", args: { command: "one" } }, { name: "bash", args: { command: "two" } }] }] });
+    assert.equal((await start({ tools: commands.tools }).p).status, "done");
+    assert.deepEqual([commands.seen.runs, commands.seen.most], [2, 1]);
+  });
+
+  test(`a call asked again ${by} while the first is still running isn't run twice, and gets the first one's answer`, async () => {
+    const { seen, tools } = tracking();
+    fake({ http, steps: [{ tool: { name: "bash", args: { command: "deploy", ms: 400 } }, giveUp: 100 }, { say: " Done." }] });
+    const { p, messages } = start({ tools });
+    const r = await p;
+    assert.equal(seen.runs, 1, "the tool ran once");
+    assert.match(r.text, /\[bash said: bash did deploy\] Done\./);
+    assert.deepEqual([r.status, messages.filter((m) => m.content[0].type === "tool_use").length], ["done", 1]);
+  });
+
+  test(`a long call ${by} tells a CLI that asked that it's still running`, async () => {
+    setCampProgressForTests(40);
+    const { tools } = tracking();
+    fake({ http, progress: true, steps: [{ tool: { name: "bash", args: { command: "build", ms: 300 } } }] });
+    const r = await start({ tools }).p;
+    assert.match(r.text, /bash did build/);
+    const heard = logged().filter((l) => l.progress);
+    assert.ok(heard.length >= 2 && heard.every((l) => l.token === "p-t1"), `heard ${heard.length} times`);
+  });
+}
+
+test("each result is filed under its own call, and a run picked up again never repeats an id", async () => {
+  const { tools } = tracking();
+  fake({ steps: [{ parallel: [{ name: "read_file", args: { path: "slow", ms: 200 } }, { name: "read_file", args: { path: "fast", ms: 10 } }] }] });
+  const first = start({ tools });
+  await first.p;
+  const uses = () => first.messages.flatMap((m) => m.content).filter((b: any) => b.type === "tool_use");
+  const results = first.messages.flatMap((m) => m.content).filter((b: any) => b.type === "tool_result");
+  assert.equal(results.length, 2);
+  for (const res of results) assert.equal(res.content, `read_file did ${uses().find((u: any) => u.id === res.tool_use_id).input.path}`);
+  // The same transcript, carried into another run (a task picked up again).
+  ran.length = 0;
+  await runAcp({ runner: "copilot", connect: "signin", model: "default", system: "s", task: "t", tools, maxTurns: 20, messages: first.messages, onDelta: () => {}, onText: () => {}, onTool: () => {} });
+  const ids = uses().map((u: any) => u.id);
+  assert.deepEqual([ids.length, new Set(ids).size], [4, 4]);
+  assert.ok(ids.every((id: string) => /^[A-Za-z0-9_-]{1,64}$/.test(id)));
+});
+
+// ---------- A cancel that isn't obeyed ----------
+test("out of turns or over budget, a CLI that ignores the cancel is closed after a moment, and ended if it won't go", async (t) => {
+  setRunnerTimingForTests({ toolsWaitMs: 400, cancelGraceMs: 150, killAfterMs: 150 });
+  const deaf = { ignoreCancel: true, stubborn: true, steps: [{ tool: { name: "read_file", args: { path: "a" } } }, { hang: true }] };
+  const started: number[] = [];
+  t.after(() => { for (const pid of started) try { process.kill(pid, "SIGKILL"); } catch { /* gone, as it should be */ } });
+  fake(deaf);
+  const turns = await start({ maxTurns: 1 }).p;
+  assert.deepEqual([turns.status, turns.turns], ["out_of_turns", 2]);
+  const pid: number = logged().find((l) => l.start).pid;
+  started.push(pid);
+  for (const until = Date.now() + 5_000; !gone(pid) && Date.now() < until;) await sleep(25);
+  assert.ok(gone(pid), "it was ended when asking didn't do it");
+  rmSync(LOG, { force: true });
+  fake(deaf);
+  const budget = await start({ overBudget: () => true }).p;
+  assert.equal(budget.status, "over_budget");
+  assert.match(budget.text, /reached its budget/);
+  const other: number = logged().find((l) => l.start).pid;
+  started.push(other);
+  for (const until = Date.now() + 5_000; !gone(other) && Date.now() < until;) await sleep(25);
+  assert.ok(gone(other));
+});
+
+// ---------- How it ends ----------
+test("an answer still on its way out when it exits is heard, whatever its exit code", async () => {
+  fake({ steps: [{ say: "Working. " }, { answerThenExit: 3 }] });
+  const r = await start().p;
+  assert.deepEqual([r.status, r.text], ["done", "Working."]);
+});
+
+test("a turn that ended at the model's token limit is reported as cut off, not as done", async () => {
+  fake({ stop: "max_tokens", steps: [{ say: "Half an ans" }] });
+  const r = await start().p;
+  assert.equal(r.status, "cut_off");
+  assert.match(r.text, /^Half an ans\n\n\[Stopped: the model reached its token limit/);
+});
+
+test("signed out is what the protocol's error code says, not any error that mentions authorization", async () => {
+  fake({ newError: { code: -32603, message: "Failed to load authorization config: unexpected token" } });
+  await assert.rejects(start().p, (e: any) => { assert.match(e.message, /Failed to load authorization config/); assert.doesNotMatch(e.message, /isn't signed in/); return true; });
+  const p = await probeRunner("copilot", "signin", true);
+  assert.deepEqual([p.ok, p.signedIn], [false, undefined]);
+  assert.match(p.problem!, /Failed to load authorization config/);
+});
+
+// ---------- On a key ----------
+test("on a key, a model with no price is refused before anything starts, and an unlisted one of a known family is counted at that family's dearest rate", async () => {
+  await assert.rejects(start({ connect: "anthropic", key: "sk-attached", model: "claude-mystery-1", pricedAs: "claude-mystery-1" }).p, /no price for that model.*a budget would never stop it/s);
+  assert.equal(logged().some((l) => l.start), false, "never started");
+  fake({ steps: [{ tool: { name: "read_file", args: { path: "a" } } }, { say: "Read." }] }); // (it reports no token counts)
+  const { p, seen } = start({ connect: "openai", key: "sk-attached", model: "gpt-9-unlisted", pricedAs: "openai:gpt-9-unlisted" });
+  const r = await p;
+  assert.ok(r.usageEstimated && r.costUsd > 0 && seen.spent > 0, "counted as it went, so a budget can stop it");
+});
+
+// ---------- What it's told ----------
+test("tools the camp can't serve to a runner are named in what it's told, instead of quietly missing", async () => {
+  const web = { def: { type: "web_search_20260209", name: "web_search", max_uses: 5 } } as any;
+  await start({ tools: [...TOOLS, web] }).p;
+  const log = logged();
+  assert.deepEqual(log.find((l) => l.tools).tools, ["read_file", "bash"]);
+  assert.match(log.find((l) => l.got === "session/prompt").params.prompt[0], /On this runner you don't have web_search: .*say so plainly when the task needs/s);
+  rmSync(LOG, { force: true });
+  await start().p;
+  assert.doesNotMatch(logged().find((l) => l.got === "session/prompt").params.prompt[0], /On this runner you don't have/);
+});
+
+// ---------- Looking at the CLI ----------
+test("one look at the CLI is shared by everyone asking at once, and an old answer is given while a new look goes on", async () => {
+  setRunnerTimingForTests({ toolsWaitMs: 400, keepMs: 150 });
+  const starts = () => logged().filter((l) => l.start).length;
+  fake({ models: ["model-a"] });
+  const all = await Promise.all(Array.from({ length: 5 }, () => probeRunner("copilot", "signin")));
+  assert.deepEqual([starts(), all.every((p) => p.models[0].id === "model-a")], [1, true]);
+  // It has gone stale, and the CLI is slow now: nobody waits on it.
+  process.env.FAKE_ACP = JSON.stringify({ models: ["model-b"], slowNew: 600 });
+  await sleep(200);
+  const at = Date.now();
+  const stale = await Promise.all(Array.from({ length: 4 }, () => probeRunner("copilot", "signin")));
+  assert.ok(Date.now() - at < 300, "answered without waiting for the CLI");
+  assert.ok(stale.every((p) => p.models[0].id === "model-a"));
+  for (const until = Date.now() + 8_000; Date.now() < until;) { if ((await probeRunner("copilot", "signin")).models[0].id === "model-b") break; await sleep(50); }
+  assert.equal((await probeRunner("copilot", "signin")).models[0].id, "model-b", "the new look replaced it");
+  assert.equal(starts(), 2, "one new look, however many asked");
+});
+
+test("Windows: the script npm leaves is started through a shell, a real program directly, and nothing unsafe is handed to a shell", () => {
+  const WIN = { PATH: "C:\\Users\\you\\AppData\\Roaming\\npm", PATHEXT: ".COM;.EXE;.BAT;.CMD" };
+  const files = (...list: string[]) => (f: string) => list.some((x) => x.toLowerCase() === f.toLowerCase());
+  const cmd = "C:\\Users\\you\\AppData\\Roaming\\npm\\copilot.cmd", exe = "C:\\Users\\you\\AppData\\Roaming\\npm\\copilot.exe";
+  const args = ["--acp", `--available-tools=${CAMP_SERVER}-read_file,${CAMP_SERVER}-bash`, "--deny-tool=shell"];
+  assert.deepEqual(runnerStart({ file: "copilot", args }, "win32", WIN, files(cmd)), { file: `"${cmd}"`, args, shell: true });
+  assert.deepEqual(runnerStart({ file: "copilot", args }, "win32", WIN, files(exe)), { file: exe, args });
+  assert.deepEqual(runnerStart({ file: "copilot", args }, "win32", WIN, () => false), { file: "copilot", args }, "not there: asked for by name, and 'isn't installed' follows");
+  assert.throws(() => runnerStart({ file: "copilot", args: ["--available-tools=a&calc"] }, "win32", WIN, files(cmd)), /can't be handed safely/);
+  assert.deepEqual(runnerStart({ file: "copilot", args }, "darwin", WIN, files(cmd)), { file: "copilot", args });
+});
+
+// ---------- The check that tries it ----------
+test("the check tries the arrangement with one harmless tool: reached under the expected name, and nothing of its own within reach", async () => {
+  fake({ steps: [{ check: true }, { say: " No shell here." }] });
+  const t = await selfTest("copilot", "signin");
+  assert.deepEqual([t.ran, t.ok, t.reached, t.unsafe, t.others], [true, true, true, false, []]);
+  assert.match(t.text, new RegExp(`Tried on fake-cli 9\\.9\\.9: .*reached under the name the start flags expect \\(${CAMP_SERVER}-${CANARY}\\), and no tool of its own ran or asked to`));
+  const log = logged();
+  assert.ok(log.find((l) => l.start).start.includes(`--available-tools=${CAMP_SERVER}-${CANARY}`), "started as a run is, with that one tool");
+  assert.match(log.find((l) => l.got === "session/prompt").params.prompt[1], /echo outpost-/);
+  assert.equal(lastSelfTest("copilot", "signin"), t);
+});
+
+test("the check says so when a tool of its own ran or asked to, and the runner isn't run again until a check passes", async () => {
+  fake({ steps: [{ check: true }, { own: "shell: echo outpost" }, { wait: 300 }] });
+  const ranOne = await selfTest("copilot", "signin");
+  assert.deepEqual([ranOne.ran, ranOne.ok, ranOne.reached, ranOne.unsafe], [true, false, true, true]);
+  assert.match(ranOne.text, /used a tool of its own \(shell: echo outpost\) although it was started with its own tools switched off/);
+  rmSync(LOG, { force: true });
+  fake({ steps: [{ say: "Hello." }] });
+  await assert.rejects(start().p, /isn't run: when it was last checked, it used a tool of its own.*Check it again under Settings → Models/s);
+  assert.equal(logged().some((l) => l.start), false, "not even started");
+
+  fake({ steps: [{ check: true }, { permission: "Run: echo outpost" }] });
+  const askedTo = await selfTest("copilot", "signin");
+  assert.deepEqual([askedTo.ok, askedTo.unsafe, askedTo.others], [false, true, ["asked to use Run: echo outpost"]]);
+  assert.match(askedTo.text, /asked to use a tool of its own \(Run: echo outpost\) and was refused/);
+
+  fake({ steps: [{ check: true }] });
+  assert.equal((await selfTest("copilot", "signin")).ok, true);
+  assert.equal((await start().p).status, "done", "a check that passes lets it run again");
+});
+
+test("the check says when the camp's tool was never reached, and fails safe when there is no CLI", async () => {
+  fake({ steps: [{ say: "I have no such tool." }] });
+  const never = await selfTest("copilot", "signin");
+  assert.deepEqual([never.ran, never.ok, never.reached, never.unsafe], [true, false, false, false]);
+  assert.match(never.text, /never called the test tool.*It said: I have no such tool\./s);
+  useRunnerForTests(() => ({ file: join(dir, "no-such-cli"), args: [] }));
+  const none = await selfTest("copilot", "signin");
+  assert.deepEqual([none.ran, none.ok, none.unsafe], [false, false, false]);
+  assert.match(none.text, /^Not tried: the GitHub Copilot CLI isn't installed/);
+  useRunnerForTests(() => ({ file: process.execPath, args: [FAKE] }));
+  fake({ auth: true });
+  assert.match((await selfTest("copilot", "signin")).text, /^Not tried: GitHub Copilot isn't signed in/);
 });

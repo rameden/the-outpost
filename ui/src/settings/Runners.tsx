@@ -52,6 +52,7 @@ function Runner({ r, away, changed }: { r: RunnerState; away: boolean; changed: 
             {r.ways.length === 1 && <span className="field-hint">{r.name} can only use its own account.</span>}
           </fieldset>
           {!r.ready && (r.problem || r.hint) && <p className="set-note" role="status"><b>{r.problem}</b> {r.hint}</p>}
+          {r.selfTest && (r.ready || !r.selfTest.text.startsWith("Not tried")) && r.selfTest.text !== r.problem && <p className="set-note" role="status">Last check: {r.selfTest.text}</p>}
           {r.ready && (
             <div className="field">Its models
               <span className="field-hint">They're in every model picker under “{r.name} (CLI)”. Auto only picks the ones you tick{r.connect === "signin" ? ", and counts them as costing nothing" : ""}.</span>
