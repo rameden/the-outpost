@@ -13,8 +13,7 @@ export { stepLine } from "../../shared/bugreport.js";
 // Building one (the steps, the masking, the report itself) is shared with the recorder extension: src/shared/reportbuild.ts.
 export { addStep, buildReport, continues, maskBody, masker, maskUrl, scrubber, MASKED, MAX_BODY, MAX_STEPS, MAX_TEXT, type NewStep, type Recorded, type RecordedRequest } from "../../shared/reportbuild.js";
 
-// The site an address is at and nothing else of it, in a host's own letters: for where a sender's words may not go.
-const siteOf = (url: string) => { try { return new URL(url).host.replace(/[^a-z0-9.:[\]-]/gi, "").slice(0, 80) || "a page with no site"; } catch { return "a page with no site"; } };
+// The methods a request is named by where a sender's words may not go.
 const METHODS = new Set(["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"]);
 const hostAndPath = (url: string) => { try { const u = new URL(url); return `${u.host}${u.pathname === "/" ? "" : u.pathname}`; } catch { return url; } };
 
@@ -83,9 +82,9 @@ const fence = (s: string) => `\`\`\`\n${s.replace(/```/g, "ʼʼʼ")}\n\`\`\``;
 // its ticket says so first: its steps (which name elements as the sender's page did), its notes
 // and what it says was expected and happened are all fenced, and what it "expected" isn't made
 // something the work is checked against. Its title and criteria are what's read first and
-// outside any fence, so nothing of the sender's writing is in them: a request is its method, its
-// site and its status number (a path and a query are words anyone can write), and the title is
-// made here, never the report's own.
+// outside any fence, so nothing of the sender's writing is in them: a request is its method and
+// its status number (a site's name, a path and a query are words anyone can write), and the title
+// is made here, with the report's id to tell it by, never the report's own.
 export function ticketDraftOf(report: BugReport): BugTicketDraft {
   const f = failuresOf(report);
   const first = f.requests[0], err = f.errors[0];
@@ -93,19 +92,20 @@ export function ticketDraftOf(report: BugReport): BugTicketDraft {
   // The sender's words, in a ticket made from an outside report; yours as they are otherwise.
   const said = (s: string) => (outside ? fence(s) : s);
   const steps = report.steps.filter((s) => s.kind !== "note" && s.kind !== "scroll");
-  // A failed request in a line. From outside, only its method, its path and its status number: the
+  // A failed request in a line. From outside, only a method this knows and its status number: its
+  // address (a site's name is eighty characters of the sender's choosing, as its path is), the
   // words after the number (statusText) and an error's text are the sender's to write, and this
   // line goes where nothing is fenced (the title, the first criterion).
-  const line = (r: ReportRequest) => (outside ? `${METHODS.has(r.method.toUpperCase()) ? r.method.toUpperCase() : "A request"} to ${siteOf(r.url)} → ${Number.isInteger(r.status) && r.status! > 0 ? r.status : "no answer"}` : requestLine(r));
+  const line = (r: ReportRequest) => (outside ? `${METHODS.has(r.method.toUpperCase()) ? `a ${r.method.toUpperCase()} request` : "a request"} that got ${Number.isInteger(r.status) && r.status! >= 100 && r.status! <= 599 ? r.status : "no answer"}` : requestLine(r));
   const called = first ? `\`${line(first)}\`` : err ? `the console error “${flatTrim(err.text, 100)}”` : "";
   const title = outside
-    ? flatTrim(called ? `Fix ${first ? line(first) : "the console error"} on ${siteOf(report.end.url)}` : `Bug reported from outside on ${siteOf(report.end.url)} (${report.id})`, 120)
+    ? (called ? `Fix ${first ? line(first) : "the console error"} in a report from outside (${report.id})` : `Bug reported from outside (${report.id})`)
     : report.title.startsWith("Bug on ") && called ? flatTrim(`Fix ${first ? line(first) : flatTrim(err!.text, 80)} on ${hostAndPath(report.end.url)}`, 120)
     : report.title;
   const actual = [report.actual, f.wrong ? `Marked while recording, after step ${stepBefore(report, f.wrong.at)}: ${f.wrong.text || "this is where it went wrong."}` : ""].filter(Boolean).join("\n\n");
   const failed: string[] = [];
   for (const r of f.requests.slice(0, 5)) {
-    failed.push(`- \`${line(r)}\` after step ${stepBefore(report, r.at)}` + (outside ? `\n\n  As the report has it:\n\n${fence(flatTrim(requestLine(r), 600))}` : "") + (r.requestBody ? `\n\n  Sent:\n\n${fence(clip(r.requestBody, 800))}` : "") + (r.responseBody ? `\n\n  Answered:\n\n${fence(clip(r.responseBody, 1200))}` : ""));
+    failed.push(`- \`${line(r)}\` after step ${stepBefore(report, r.at)}` + (outside ? `\n\n  As the report has it:\n\n${fence(`${flatTrim(requestLine(r), 600)}\n${flatTrim(r.url, 600)}`)}` : "") + (r.requestBody ? `\n\n  Sent:\n\n${fence(clip(r.requestBody, 800))}` : "") + (r.responseBody ? `\n\n  Answered:\n\n${fence(clip(r.responseBody, 1200))}` : ""));
   }
   // (A console line of a report recorded here is written as it always was; a sender's is fenced.)
   for (const l of f.errors.slice(0, 5)) failed.push(outside
