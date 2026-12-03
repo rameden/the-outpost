@@ -95,7 +95,7 @@ function stepFrom(raw: unknown, n: number): ReportStep {
     case "scroll": return { ...base, kind: "scroll", x: int(s.x), y: int(s.y), ...may() };
     case "note": {
       if (typeof s.text !== "string") throw bad();
-      return { ...base, kind: "note", text: s.text.slice(0, 2000), ...(s.wrong === true ? { wrong: true as const } : {}) };
+      return { ...base, kind: "note", text: s.text.slice(0, 2000), ...(s.wrong === true ? { wrong: true as const } : {}), ...(s.frame === true ? { frame: true as const } : {}) };
     }
     default: throw bad();
   }

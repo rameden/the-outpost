@@ -77,6 +77,11 @@ test("only what a report has is copied: what else the file says is left behind",
   assert.deepEqual([report.network, report.console], [good().network, good().console]);
   assert.deepEqual(Object.keys(report).sort(), [...Object.keys(good()), "from"].sort());
   assert.deepEqual([report.from?.via, report.from?.name], ["link", undefined], "where it came from is this outpost's word, not the file's");
+  // What a step can have that this one didn't: the hosts of a thing inside web components, and a note that's the recorder's own.
+  const more: any = good();
+  more.steps[2].target.hosts = ["#one", "x-inner"]; more.steps[3] = { ...more.steps[3], wrong: undefined, frame: true }; more.steps[1].target.hosts = ["#one", 7];
+  const had = readReportArchive(pack(more), { via: "file" }).report;
+  assert.deepEqual([(had.steps[2] as any).target.hosts, (had.steps[3] as any).frame, (had.steps[1] as any).target.hosts], [["#one", "x-inner"], true, undefined]);
   // A masked step holds no text whatever the file says, and a date from the future is today's.
   r.steps[1] = { ...r.steps[1], masked: true, text: "hunter22" }; r.created = "2999-01-01T00:00:00.000Z";
   const again = readReportArchive(pack(r), { via: "file" }, Date.parse("2026-12-02T00:00:00.000Z")).report;

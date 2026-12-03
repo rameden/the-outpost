@@ -28,13 +28,19 @@ export const SHOWING_GLOBAL = "__outpostShowing";
 type Distribute<T> = T extends unknown ? Omit<T, "n" | "shot"> : never;
 export type NewStep = Distribute<ReportStep>;
 
-const sameTarget = (a?: StepLocator, b?: StepLocator) => a?.css === b?.css;
+// One element's key among those of a page: its css path, after those of the shadow hosts it's
+// inside (a css path is only one thing's within its own root).
+export const fieldKey = (l: StepLocator): string => [...(l.hosts ?? []), l.css].join("\n");
+const sameTarget = (a?: StepLocator, b?: StepLocator) => (a && b ? fieldKey(a) === fieldKey(b) : a === b);
 
 // Add a step to the list. Typing in one field is one step however many keys it took (it holds what
 // the field ended with), and so is scrolling one thing, or choosing again in one select. Answers
 // the step as kept, or nothing once the list is full.
 export const continues = (last: ReportStep | NewStep | undefined, s: NewStep): boolean =>
-  !!last && last.kind === s.kind && last.url === s.url && (s.kind === "type" || s.kind === "scroll" || s.kind === "select") && sameTarget((last as { target?: StepLocator }).target, s.target);
+  !!last && last.kind === s.kind && last.url === s.url && (s.kind === "note"
+    // (Focus going into the same frame again, with nothing done in the page between, is said once.)
+    ? !!s.frame && !!(last as { frame?: true }).frame && (last as { text: string }).text === s.text
+    : (s.kind === "type" || s.kind === "scroll" || s.kind === "select") && sameTarget((last as { target?: StepLocator }).target, s.target));
 export function addStep(steps: ReportStep[], s: NewStep, max = MAX_STEPS): ReportStep | null {
   const last = steps.at(-1);
   if (last && continues(last, s)) {
@@ -118,7 +124,7 @@ export function masker(secrets: Iterable<string>) {
   const scrub = scrubber(secrets);
   const text = (s: string, max = MAX_TEXT) => redact(scrub(s)).slice(0, max);
   const url = (u: string) => text(maskUrl(u), 2000);
-  const locator = (l: StepLocator): StepLocator => Object.fromEntries(Object.entries(l).map(([k, v]) => [k, text(String(v), 600)])) as StepLocator;
+  const locator = (l: StepLocator): StepLocator => Object.fromEntries(Object.entries(l).map(([k, v]) => [k, Array.isArray(v) ? v.map((x) => text(String(x), 600)) : text(String(v), 600)])) as StepLocator;
   const body = (b: string | undefined) => (b ? clip(text(maskBody(b), MAX_BODY * 2), MAX_BODY) : undefined);
   function step<S extends ReportStep | NewStep>(s: S): S {
     const base = { ...s, url: url(s.url), ...("target" in s && s.target ? { target: locator(s.target) } : {}) } as S & ReportStep;
@@ -133,7 +139,8 @@ export function masker(secrets: Iterable<string>) {
 
 // ---- what masked fields held ----
 
-// The fields of one recording whose contents aren't kept, by their css, each with every value it
+// The fields of one recording whose contents aren't kept, by their key (fieldKey: the css path, after
+// those of any shadow hosts), each with every value it
 // held when something else was done (a click, a key, typing somewhere else): the one that was
 // posted and then corrected as much as the one it ended with. Kept in memory only, and only to
 // take those values out of everything else (scrubber). A field stays here once it's in, however it
@@ -149,7 +156,7 @@ const has = (f: MaskedFields, css: string) => Object.prototype.hasOwnProperty.ca
 // masked whatever the field says it is now, and what a masked field holds is remembered.
 export function heardMasked<H extends { step: NewStep; secret?: { css: string; text: string } }>(h: H, f: MaskedFields, now = Date.now()): H {
   let out = h;
-  if (h.step.kind === "type" && !h.step.masked && has(f, h.step.target.css)) out = { ...h, step: { ...h.step, text: "", masked: true as const }, secret: { css: h.step.target.css, text: h.step.text } };
+  if (h.step.kind === "type" && !h.step.masked && has(f, fieldKey(h.step.target))) out = { ...h, step: { ...h.step, text: "", masked: true as const }, secret: { css: fieldKey(h.step.target), text: h.step.text } };
   if (!out.secret) { delete f.open; return out; }
   const { css, text } = out.secret;
   if (!has(f, css)) {
@@ -260,7 +267,24 @@ export function tidyLocator(v: unknown): StepLocator | undefined {
   if (!css || !tag) return undefined;
   const out: StepLocator = { tag, css };
   for (const k of ["testId", "role", "name", "label", "placeholder", "text"] as const) { const x = s(k, 120); if (x) out[k] = x; }
+  // (All of the chain or none of it: part of one leads somewhere else.)
+  const hosts = o.hosts;
+  if (Array.isArray(hosts) && hosts.length && hosts.length <= MAX_HOSTS && hosts.every((h) => typeof h === "string" && h && h.length <= 600 && !h.includes("\n"))) out.hosts = [...hosts];
   return out;
+}
+export const MAX_HOSTS = 8;
+
+// A frame that looks, by its title, name or address, like one that takes a payment or a sign-in:
+// what's typed in it isn't heard, so it can't be masked, and no picture is kept while it shows.
+const GUARDED_FRAME = /pay|card|checkout|billing|stripe|braintree|adyen|klarna|log[-_ ]?in|sign[-_ ]?in|oauth|\bauth(entication|orize|orization)?\b|\bsso\b|passw|passcode|one[-_ ]?time|\botp\b|captcha/i;
+export function frameNote(m: { title?: unknown; name?: unknown; src?: unknown }): { text: string; guarded: boolean } {
+  const s = (v: unknown) => (typeof v === "string" ? v.slice(0, 2000) : "");
+  let host = "", path = "";
+  try { const u = new URL(s(m.src)); if (/^https?:$/.test(u.protocol)) { host = u.host; path = u.pathname; } } catch { /* about:blank, srcdoc, or nothing */ }
+  const guarded = GUARDED_FRAME.test(`${s(m.title)} ${s(m.name)} ${host}${path}`);
+  // (Only the frame's site is named: its title is the page's to write, and a note reads as yours.)
+  return { guarded, text: `Focus went into a frame here${host ? ` (${host})` : ""}: what's done inside a frame isn't recorded, so there may be steps missing.` +
+    (guarded ? " It looks like one that takes a payment or a sign-in, so no picture is kept while it's showing." : "") };
 }
 
 export const MAX_MESSAGE = 30_000;
@@ -284,7 +308,7 @@ export function heardStep(payload: string, here: string, now = Date.now(), ear?:
   const when = typeof m.t === "number" && Math.abs(m.t - now) < 5000 ? m.t : now;
   if (m.kind === "click" && target) return { when, step: { kind: "click", target, x: num(m.x), y: num(m.y), at: 0, url } };
   if (m.kind === "type" && target && typeof m.text === "string") {
-    if (maskedField(m.field && typeof m.field === "object" ? (m.field as FieldInfo) : null)) return { when, step: { kind: "type", target, text: "", masked: true, at: 0, url }, secret: { css: target.css, text: m.text } };
+    if (maskedField(m.field && typeof m.field === "object" ? (m.field as FieldInfo) : null)) return { when, step: { kind: "type", target, text: "", masked: true, at: 0, url }, secret: { css: fieldKey(target), text: m.text } };
     return { when, step: { kind: "type", target, text: m.text.slice(0, MAX_TEXT), at: 0, url } };
   }
   if (m.kind === "select" && target && typeof m.value === "string") return { when, step: { kind: "select", target, value: m.value.slice(0, 500), ...(typeof m.option === "string" && m.option ? { option: m.option.slice(0, 120) } : {}), at: 0, url } };
@@ -293,5 +317,11 @@ export function heardStep(payload: string, here: string, now = Date.now(), ear?:
     return { when, step: { kind: "key", key: m.key, code: typeof m.code === "string" ? m.code.slice(0, 20) : "", modifiers, ...(target ? { target } : {}), at: 0, url } };
   }
   if (m.kind === "scroll") return { when, step: { kind: "scroll", x: num(m.x), y: num(m.y), ...(target ? { target } : {}), at: 0, url } };
+  // Focus went into a frame: a note in the recorder's words, and, for one that may be typed a
+  // card or a password, the frame kept with the masked fields (holding nothing) so pictures wait.
+  if (m.kind === "frame" && target) {
+    const { text, guarded } = frameNote(m);
+    return { when, step: { kind: "note", text, frame: true, at: 0, url }, ...(guarded ? { secret: { css: fieldKey(target), text: "" } } : {}) };
+  }
   return null;
 }

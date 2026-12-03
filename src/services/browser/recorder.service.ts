@@ -207,12 +207,22 @@ async function shoot(s: Session, name: string): Promise<boolean> {
 // A picture of the tab as it is: a JPEG, or nothing (between pages, or the tab has gone). masked:
 // the fields whose contents aren't kept, by css: while one of them is showing what it holds (a
 // card number, a password with "show password" on), or the page can't say, there's no picture.
-export async function picture(send: Send, masked: string[] = []): Promise<Buffer | null> {
-  try {
-    if (masked.length && (await send("Runtime.evaluate", { expression: showingExpression(masked), returnByValue: true }))?.result?.value !== false) return null;
-    return Buffer.from((await send("Page.captureScreenshot", { format: "jpeg", quality: SHOT_QUALITY })).data as string, "base64");
-  } catch { return null; }
+export function picture(send: Send, masked: string[] = []): Promise<Buffer | null> {
+  const before = shooting.get(send);
+  const mine = (async () => {
+    await before;
+    try {
+      if (masked.length && (await send("Runtime.evaluate", { expression: showingExpression(masked), returnByValue: true }))?.result?.value !== false) return null;
+      return Buffer.from((await send("Page.captureScreenshot", { format: "jpeg", quality: SHOT_QUALITY })).data as string, "base64");
+    } catch { return null; }
+  })();
+  shooting.set(send, mine);
+  return mine;
 }
+// One picture of a tab at a time. Chrome changes a tab's metrics while it takes a picture and puts
+// them back after; two taken at once (two steps a moment apart) put back the wrong ones, and from
+// the next page on every click lands at twice its coordinates.
+const shooting = new WeakMap<Send, Promise<unknown>>();
 
 // Your own words, put into the recording where you are now. wrong: "this is where it went wrong".
 export function noteRecording(tabId: unknown, text: unknown, wrong: unknown): BrowserRecording {

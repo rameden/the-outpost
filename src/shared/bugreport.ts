@@ -26,7 +26,10 @@ export type StepLocator = {
   label?: string;
   placeholder?: string;
   text?: string;
-  css: string;
+  css: string; // its path in the root it's in: the page, or the shadow root of the last of hosts
+  // The elements whose (open) shadow roots it's inside, outermost first, each by its css path in
+  // the root it is in turn in. None for an element of the page itself.
+  hosts?: string[];
 };
 
 // n: its place, from 1. at: milliseconds since the recording started. url: the page it happened on.
@@ -42,7 +45,9 @@ export type ReportStep = StepBase & (
   | { kind: "key"; key: string; code: string; modifiers: string[]; target?: StepLocator }
   | { kind: "scroll"; x: number; y: number; target?: StepLocator }
   // Your own words, put in while recording. wrong: "this is where it went wrong".
-  | { kind: "note"; text: string; wrong?: true }
+  // frame: not your words but the recorder's, saying focus went into a frame (whose own page a
+  // recording doesn't follow), so something may have been done there that isn't among the steps.
+  | { kind: "note"; text: string; wrong?: true; frame?: true }
 );
 export type ReportStepKind = ReportStep["kind"];
 
@@ -144,7 +149,7 @@ export function stepLine(s: ReportStep): string {
     case "select": return `Choose ${JSON.stringify(s.option || s.value)} in ${sayLocator(s.target)}`;
     case "key": return `Press ${[...s.modifiers, s.key === " " ? "Space" : s.key].join("+")}${s.target ? ` in ${sayLocator(s.target)}` : ""}`;
     case "scroll": return `Scroll ${s.target ? sayLocator(s.target) : "the page"} to ${s.x}, ${s.y}`;
-    case "note": return s.wrong ? `This is where it went wrong${s.text ? `: ${s.text}` : ""}` : `Note: ${s.text}`;
+    case "note": return s.wrong ? `This is where it went wrong${s.text ? `: ${s.text}` : ""}` : s.frame ? s.text : `Note: ${s.text}`;
   }
 }
 
