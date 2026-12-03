@@ -157,6 +157,16 @@ function visible(e) {
   const s = getComputedStyle(e);
   return s.visibility !== "hidden" && s.display !== "none";
 }
+// Could what's in its shadow root be drawn? An element's own box says nothing of that: a host with
+// no height, or with display: contents, holds a dialog fixed to the window all the same. Only
+// display: none, on it or on anything it's inside, draws nothing of it.
+function drawn(e) {
+  for (let n = e, i = 0; n && n.nodeType === 1 && i < 200; i++) {
+    if (getComputedStyle(n).display === "none") return false;
+    n = n.parentElement || (rootOf(n) && rootOf(n).host) || null;
+  }
+  return true;
+}
 // Asked before a picture of the page is kept: is something showing that isn't kept? Answers
 // { held: true } if one of these fields is showing what it holds: each is named by its key
 // (fieldKey in reportbuild.ts), a line each: the page it's on, the shadow hosts it's inside there,
@@ -184,9 +194,11 @@ function showing(keys) {
     try { found = root.querySelectorAll(css); } catch (e) { continue; }
     if (!found.length) lost = true;
     for (const e of found) {
+      // (An element keys were typed at with no field to be seen, or a frame went into unseen: what's in it can't be seen from here.)
+      const field = e.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(e.tagName), frame = e.tagName === "IFRAME" || e.tagName === "FRAME";
+      if (!field && !frame) { if (drawn(e)) return { held: true }; continue; }
       if (!visible(e)) continue;
-      // (A frame, or an element keys were typed at with no field to be seen: what's in it can't be seen from here.)
-      if (e.tagName === "IFRAME" || e.tagName === "FRAME" || !(e.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(e.tagName))) return { held: true };
+      if (frame) return { held: true };
       const held = e.isContentEditable ? e.innerText : e.value;
       if (held && !(e.tagName === "INPUT" && String(e.type).toLowerCase() === "password")) return { held: true };
     }
@@ -282,13 +294,23 @@ export const RECORDER_SCRIPT = String.raw`(() => {
   };
   // (A select tells of a choice twice, by input and by change, and they're kept as one step. Only
   // input comes out of a shadow root, so it's the one a web component's select is heard by.)
+  // What a field held before the first edit heard in it goes with that edit: a field the page drew
+  // in a masked one's place holds what that one held, and is known by it whatever is typed over
+  // it. The recorder compares it and keeps none of it.
+  const began = new WeakMap();
+  document.addEventListener("beforeinput", (ev) => {
+    const e = targetOf(ev);
+    if (e && !began.has(e) && textField(e) && !e.isContentEditable) began.set(e, String(e.value).slice(0, 5000));
+  }, true);
   document.addEventListener("input", (ev) => {
     const e = targetOf(ev);
     if (!e) return;
     if (e.tagName === "SELECT") return chose(e);
     if (!textField(e)) return;
     if (!e.isContentEditable) told.set(e, e.value);
-    tell({ kind: "type", target: describe(e), field: fieldOf(e), text: String(e.isContentEditable ? e.innerText : e.value).slice(0, 5000) });
+    const was = began.get(e);
+    began.set(e, "");
+    tell({ kind: "type", target: describe(e), field: fieldOf(e), text: String(e.isContentEditable ? e.innerText : e.value).slice(0, 5000), ...(was ? { was } : {}) });
   }, true);
   document.addEventListener("change", (ev) => {
     const e = targetOf(ev);
@@ -297,8 +319,15 @@ export const RECORDER_SCRIPT = String.raw`(() => {
   // Focus gone into a frame: the page loses it (blur) or the element that had it does (focusout),
   // and the frame is then the page's active element. Told once each time focus goes in.
   let inFrame = null;
-  const frameCheck = () => setTimeout(() => {
+  const frameCheck = (ev) => setTimeout(() => {
     const a = focused();
+    // The page lost the keyboard and the window still has it, with no frame to be seen holding it:
+    // it's in a frame inside a closed root, and the element that has the root is all there is to
+    // tell of.
+    if (a && ev && ev.type === "blur" && a !== inFrame && a.tagName !== "IFRAME" && a.tagName !== "FRAME" && document.hasFocus() && !a.shadowRoot && (a.tagName.indexOf("-") > 0 || CAN_HOST.test(a.tagName))) {
+      inFrame = a;
+      return tell({ kind: "frame", target: describe(a), hidden: true });
+    }
     if (!a || (a.tagName !== "IFRAME" && a.tagName !== "FRAME")) { inFrame = null; return; }
     if (a === inFrame) return;
     inFrame = a;

@@ -31,7 +31,7 @@ import { roomForReport } from "../../stores/bugreports.store.js";
 import { browserLookbackOn, setBrowserLookback } from "../outposts/settings.service.js";
 import { setLookback, tabDriver, tabNowOf, tapBrowser, yourTabs } from "./browser.service.js";
 import { continues, masker, MAX_STEPS, type NewStep, type RecordedRequest } from "./bugreport.service.js";
-import { forgetSecrets, heardMasked, maskedCss, noMaskedFields, pictured, secretsOf, worthBodies } from "../../shared/reportbuild.js";
+import { forgetSecrets, heardMasked, maskedCss, noMaskedFields, pageOf, pictured, secretsOf, worthBodies } from "../../shared/reportbuild.js";
 import { listen, lookbackHooks, MAX_BODIES, noteText, picture, postedBody, recordingNow, saveGathered, SHOT_AFTER_MS, unlisten, web, type Gathered, type Heard, type ReportForm, type Send } from "./recorder.service.js";
 
 export const WINDOW_MS = 5 * 60_000;
@@ -120,24 +120,31 @@ export class TabLookback {
   }
 
   // Drop what's older than the window, what masked fields held then too: but not what a field
-  // holds now on the site the tab is on, or on one the buffer still has a step from. A password
-  // typed six minutes ago is still in its field, and the request that posts it is taken out of
-  // only while it's remembered; a form in several pages posts what its first page asked for from
-  // its last, minutes on and at another address of the same site. Not for ever, though: after
-  // HOLD_MS it's forgotten wherever the tab is. Answers the time the oldest thing left will be
-  // too old, if anything's left.
+  // holds now on the page the tab is on, or on one the buffer still has a step from. A password
+  // typed six minutes ago, or six hours, is still in its field, and the request that posts it is
+  // taken out of only while it's remembered: that's kept for as long as the page is. A form in
+  // several pages posts what its first page asked for from its last, minutes on and at another
+  // address of the same site, so what a field held is kept while the tab stays on its site too,
+  // and that, being a guess at what the site will do, for HOLD_MS and no longer. Answers the time
+  // the oldest thing left will be too old, if anything's left.
   trim(now = Date.now()): number | undefined {
     const cut = now - WINDOW_MS;
     while (this.steps.length && this.steps[0].step.at < cut) this.steps.shift();
     while (this.console.length && this.console[0].at < cut) this.console.shift();
     let oldRequest = Infinity;
     for (const [id, r] of this.requests) { if (r.at < cut) this.requests.delete(id); else oldRequest = Math.min(oldRequest, r.at); }
-    const sites = new Set([siteOf(this.here()), ...this.steps.map((k) => siteOf(k.step.url))]);
-    const secrets = forgetSecrets(this.fields, cut, (page) => !!siteOf(page) && sites.has(siteOf(page)));
-    const held = forgetSecrets(this.fields, now - HOLD_MS);
-    if (secrets.gone || held.gone) this.mask = masker(secretsOf(this.fields));
+    const places = [this.here(), ...this.steps.map((k) => k.step.url)];
+    const pages = new Set(places.map(pageOf)), sites = new Set(places.map(siteOf));
+    let guessed = Infinity;
+    const secrets = forgetSecrets(this.fields, cut, (page, at) => {
+      if (page && pages.has(page)) return true;
+      if (at < now - HOLD_MS || !siteOf(page) || !sites.has(siteOf(page))) return false;
+      guessed = Math.min(guessed, at);
+      return true;
+    });
+    if (secrets.gone) this.mask = masker(secretsOf(this.fields));
     const oldest = Math.min(this.steps[0]?.step.at ?? Infinity, this.console[0]?.at ?? Infinity, oldRequest, secrets.oldest ?? Infinity);
-    const next = Math.min(oldest + WINDOW_MS, (held.oldest ?? Infinity) + HOLD_MS);
+    const next = Math.min(oldest + WINDOW_MS, guessed + HOLD_MS);
     return Number.isFinite(next) ? next : undefined;
   }
 

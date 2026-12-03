@@ -348,6 +348,16 @@ test("a field of the page that holds what a masked field held is that field draw
   assert.ok(maskedCss(fields).includes(fieldKey(at, again)), "known from here on: pictures wait while it shows");
   const less = hear(typed({ tag: "input", css: "#r8g" }, field("text", "r8g "), "hunter2-fi"), T0 + 3);
   assert.equal((less.step as any).masked, true, "with some of its end taken off, too");
+  // Corrected in the redrawn field: a character put in, its start taken off, its case changed. Each in a field of its own, so none is known already.
+  for (const [i, near] of ["hunXter2-first", "unter2-first", "HUNTER2-FIRST", "hunter2-frist", "nter2-fir", "hunter3-first"].entries()) {
+    const got = hear(typed({ tag: "input", css: `#n${i}` }, field("text", `n${i} `), near), T0 + 3);
+    assert.deepEqual([(got.step as any).masked, (got.step as any).text], [true, ""], near);
+  }
+  // Typed over with something else altogether: the page says what the field held before the first edit, and that's what it's known by.
+  const over = hear(typed({ tag: "input", css: "#o1" }, field("text", "o1 "), "correct horse").replace('"text":"correct horse"', '"text":"correct horse","was":"hunter2-first"'), T0 + 3);
+  assert.deepEqual([(over.step as any).masked, (over.step as any).text, over.secret?.text, "was" in over], [true, "", "correct horse", false]);
+  const plain = hear(typed({ tag: "input", css: "#o2" }, field("text", "o2 "), "a note").replace('"text":"a note"', '"text":"a note","was":"an older note"'), T0 + 3);
+  assert.deepEqual([(plain.step as any).text, "was" in plain, JSON.stringify(plain).includes("older")], ["a note", false, false], "what a plain field held before is compared and not kept");
   // Something else typed on the page isn't it, nor is the same text on another page.
   assert.equal((hear(typed({ tag: "input", css: "#q" }, field("search", "q "), "hunting season"), T0 + 4).step as any).text, "hunting season");
   assert.equal((hear(typed({ tag: "input", css: "#q" }, field("search", "q "), "hun"), T0 + 5).step as any).text, "hun");

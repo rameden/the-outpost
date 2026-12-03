@@ -268,25 +268,51 @@ export const pageOf = (url: string): string => { try { const u = new URL(url); r
 // inside there (if any), then its css.
 export const fieldKey = (url: string, l: StepLocator): string => `${pageOf(url)}\n${placeOn(l)}`;
 const pageOfKey = (key: string) => key.slice(0, Math.max(0, key.indexOf("\n")));
+// Are two texts within `k` changes of each other (a character put in, taken out or swapped)?
+function within(a: string, b: string, k: number): boolean {
+  if (Math.abs(a.length - b.length) > k) return false;
+  let row = Array.from({ length: b.length + 1 }, (_, j) => j);
+  for (let i = 1; i <= a.length; i++) {
+    const next = [i];
+    let least = i;
+    for (let j = 1; j <= b.length; j++) { next[j] = Math.min(row[j] + 1, next[j - 1] + 1, row[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1)); least = Math.min(least, next[j]); }
+    if (least > k) return false;
+    row = next;
+  }
+  return row[b.length] <= k;
+}
 // Is what's typed into a field nobody knows as masked what a masked field of the same page held,
-// with more typed after it or some of its end taken off? Then it's that field drawn again as
-// another element (a page that shows a password by putting a text field in the password field's
-// place, under a new id), and it's masked as the first was.
-function holdsMasked(f: MaskedFields, url: string, text: string): boolean {
-  if (text.length < 4) return false;
-  const page = pageOf(url);
+// or near it: with more typed after it, some of it gone, its case changed, or a character or two
+// put in, taken out or swapped? Then it's that field drawn again as another element (a page that
+// shows a password by putting a text field in the password field's place, under a new id), being
+// corrected, and it's masked as the first was. (Near is one change, two from eight characters:
+// "past" typed on a page whose password is "pass" is masked for nothing, which is the cheaper way
+// to be wrong.)
+const MAX_NEAR = 200;
+function holdsMasked(f: MaskedFields, url: string, typed: string): boolean {
+  if (typed.length < 4) return false;
+  const page = pageOf(url), text = typed.toLowerCase();
   for (const key of Object.keys(f.held)) {
     if (pageOfKey(key) !== page) continue;
-    for (const v of f.held[key]) if (v.text.length >= 4 && (text.includes(v.text) || v.text.startsWith(text))) return true;
+    for (const v of f.held[key]) {
+      const held = v.text.toLowerCase();
+      if (held.length < 4) continue;
+      if (text.includes(held) || held.includes(text)) return true;
+      if (text.length <= MAX_NEAR && held.length <= MAX_NEAR && within(text, held, Math.min(text.length, held.length) >= 8 ? 2 : 1)) return true;
+    }
   }
   return false;
 }
 
 // What was heard, as this recording keeps it: typing into a field already known as masked is
 // masked whatever the field says it is now, and what a masked field holds is remembered.
-export function heardMasked<H extends { step: NewStep; secret?: { css: string; text: string } }>(h: H, f: MaskedFields, now = Date.now()): H {
+// (`was` is what the field held before the first edit heard in it: a redrawn field that held the
+// secret is that field whatever is typed over it. It's looked at here and goes no further.)
+export function heardMasked<H extends { step: NewStep; secret?: { css: string; text: string }; was?: string }>(h: H, f: MaskedFields, now = Date.now()): H {
+  const was = h.was;
+  if (was !== undefined) { h = { ...h }; delete h.was; }
   let out = h;
-  if (h.step.kind === "type" && !h.step.masked && (has(f, fieldKey(h.step.url, h.step.target)) || holdsMasked(f, h.step.url, h.step.text))) out = { ...h, step: { ...h.step, text: "", masked: true as const }, secret: { css: fieldKey(h.step.url, h.step.target), text: h.step.text } };
+  if (h.step.kind === "type" && !h.step.masked && (has(f, fieldKey(h.step.url, h.step.target)) || holdsMasked(f, h.step.url, h.step.text) || (!!was && holdsMasked(f, h.step.url, was)))) out = { ...h, step: { ...h.step, text: "", masked: true as const }, secret: { css: fieldKey(h.step.url, h.step.target), text: h.step.text } };
   if (!out.secret) { delete f.open; return out; }
   const { css, text } = out.secret;
   if (!has(f, css)) {
@@ -315,11 +341,11 @@ export const secretsOf = (f: MaskedFields): string[] => [...new Set([...Object.v
 // page that `stays` holds now: typed six minutes ago, it's still in the field, and the request
 // that posts it is yet to come. Answers whether any were forgotten, and when the oldest of those
 // that will be was typed.
-export function forgetSecrets(f: MaskedFields, cut: number, stays: (page: string) => boolean = () => false): { gone: boolean; oldest?: number } {
+export function forgetSecrets(f: MaskedFields, cut: number, stays: (page: string, at: number) => boolean = () => false): { gone: boolean; oldest?: number } {
   let gone = false, oldest = Infinity;
   for (const css of Object.keys(f.held)) {
     const all = f.held[css], last = all.at(-1);
-    const keep = all.filter((v) => v.at >= cut || (v === last && stays(pageOfKey(css))));
+    const keep = all.filter((v) => v.at >= cut || (v === last && stays(pageOfKey(css), v.at)));
     if (keep.length !== all.length) { gone = true; f.held[css] = keep; if (f.open === css && !keep.length) delete f.open; }
     for (const v of keep) if (v.at >= cut) oldest = Math.min(oldest, v.at);
   }
@@ -436,7 +462,11 @@ export const MAX_HOSTS = 8;
 // A frame that looks, by its title, name or address, like one that takes a payment or a sign-in:
 // what's typed in it isn't heard, so it can't be masked, and no picture is kept while it shows.
 const GUARDED_FRAME = /pay|card|checkout|billing|stripe|braintree|adyen|klarna|log[-_ ]?in|sign[-_ ]?in|oauth|\bauth(entication|orize|orization)?\b|\bsso\b|passw|passcode|one[-_ ]?time|\botp\b|captcha/i;
-export function frameNote(m: { title?: unknown; name?: unknown; src?: unknown }): { text: string; guarded: boolean } {
+// (hidden: the frame is inside a closed shadow root, so the page's recorder is told of the element
+// holding the root and can't see the frame at all, its address included. What it takes can't be
+// guessed at, so it's kept as a guarded one is.)
+export function frameNote(m: { title?: unknown; name?: unknown; src?: unknown; hidden?: unknown }): { text: string; guarded: boolean } {
+  if (m.hidden === true) return { guarded: true, text: frameText("", "hidden") };
   const s = (v: unknown) => (typeof v === "string" ? v.slice(0, 2000) : "");
   let host = "", path = "";
   try { const u = new URL(s(m.src)); if (/^https?:$/.test(u.protocol)) { host = u.host; path = u.pathname; } } catch { /* about:blank, srcdoc, or nothing */ }
@@ -445,7 +475,8 @@ export function frameNote(m: { title?: unknown; name?: unknown; src?: unknown })
 }
 // (Only the frame's site is named: its title is the page's to write, and a note reads as yours.)
 const FRAME_GUARDED = " It looks like one that takes a payment or a sign-in, so no picture is kept while it's showing.";
-const frameText = (host: string, guarded: boolean) => `Focus went into a frame here${host ? ` (${host})` : ""}: what's done inside a frame isn't recorded, so there may be steps missing.${guarded ? FRAME_GUARDED : ""}`;
+const FRAME_HIDDEN = " It's inside a part of the page the recorder can't see into, so no picture is kept while that part is on the page.";
+const frameText = (host: string, guarded: boolean | "hidden") => `Focus went into a frame here${host ? ` (${host})` : ""}: what's done inside a frame isn't recorded, so there may be steps missing.${guarded === "hidden" ? FRAME_HIDDEN : guarded ? FRAME_GUARDED : ""}`;
 
 // A key that types a character, pressed where the recorder can't tell what's being typed into.
 // A page can keep a field in a closed shadow root, and then the page's recorder is told of the
@@ -481,7 +512,7 @@ export const closedNote = (tag: string, held = true) =>
 export function recorderNote(kind: "frame" | "closed", text: string): string {
   if (kind === "closed") return closedNote(/^Keys were typed at <([^<>\s]{1,61})> here\./.exec(text)?.[1] ?? "", !text.endsWith(`${CLOSED_SAID}.`));
   const host = /^Focus went into a frame here \(([a-z0-9.-]{1,253}(?::\d{1,5})?)\): /i.exec(text)?.[1] ?? "";
-  return frameText(host.toLowerCase(), text.endsWith(FRAME_GUARDED));
+  return frameText(host.toLowerCase(), text.endsWith(FRAME_HIDDEN) ? "hidden" : text.endsWith(FRAME_GUARDED));
 }
 
 export const MAX_MESSAGE = 30_000;
@@ -494,7 +525,7 @@ const web = (url: unknown) => typeof url === "string" && /^(https?|file):/i.test
 // field holds, with the css of the field, for the recorder to keep in memory only and take out
 // of everything else once it stops. ear: when given, only a message tagged with it is heard (the
 // in-app recorder tags its script with the setting-up of the page it belongs to).
-export function heardStep(payload: string, here: string, now = Date.now(), ear?: string): { step: NewStep; when: number; secret?: { css: string; text: string } } | null {
+export function heardStep(payload: string, here: string, now = Date.now(), ear?: string): { step: NewStep; when: number; secret?: { css: string; text: string }; was?: string } | null {
   if (typeof payload !== "string" || payload.length > MAX_MESSAGE) return null;
   let m: Record<string, unknown>;
   try { m = JSON.parse(payload); } catch { return null; }
@@ -506,7 +537,7 @@ export function heardStep(payload: string, here: string, now = Date.now(), ear?:
   if (m.kind === "click" && target) return { when, step: { kind: "click", target, x: num(m.x), y: num(m.y), at: 0, url } };
   if (m.kind === "type" && target && typeof m.text === "string") {
     if (maskedField(m.field && typeof m.field === "object" ? (m.field as FieldInfo) : null)) return { when, step: { kind: "type", target, text: "", masked: true, at: 0, url }, secret: { css: fieldKey(url, target), text: m.text } };
-    return { when, step: { kind: "type", target, text: m.text.slice(0, MAX_TEXT), at: 0, url } };
+    return { when, step: { kind: "type", target, text: m.text.slice(0, MAX_TEXT), at: 0, url }, ...(typeof m.was === "string" && m.was ? { was: m.was.slice(0, MAX_TEXT) } : {}) };
   }
   if (m.kind === "select" && target && typeof m.value === "string") return { when, step: { kind: "select", target, value: m.value.slice(0, 500), ...(typeof m.option === "string" && m.option ? { option: m.option.slice(0, 120) } : {}), at: 0, url } };
   if (m.kind === "key" && typeof m.key === "string" && m.key.length <= 20) {

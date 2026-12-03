@@ -85,6 +85,16 @@ const PLAIN = `<!doctype html><title>App</title><body style="margin:0;font:16px 
 <script>
 document.getElementById("box").attachShadow({ mode: "closed" }).innerHTML = '<input type="password" aria-label="Passcode" style="width:290px;height:34px">';
 </script>`;
+// A closed root on a host with no box of its own (display: contents; the second has no height),
+// each drawing something fixed to the window: a dialog with a field, and a frame with one.
+const MODAL = `<!doctype html><title>App</title><body style="margin:0;font:16px sans-serif">
+<button id="go" style="position:absolute;left:0;top:0;width:200px;height:40px">Go</button>
+<div id="modal-root" style="display:contents"></div>
+<div id="pay-root"></div>
+<script>
+document.getElementById("modal-root").attachShadow({ mode: "closed" }).innerHTML = '<div style="position:fixed;left:0;top:100px;width:300px;height:40px"><input aria-label="Code" style="width:290px;height:34px"></div>';
+document.getElementById("pay-root").attachShadow({ mode: "closed" }).innerHTML = '<iframe style="position:fixed;left:0;top:200px;width:300px;height:60px;border:0" srcdoc="<body style=margin:0><input aria-label=Card style=width:290px;height:34px>"></iframe>';
+</script>`;
 // Things a step can't be done to: a field that's hidden, one that's disabled, a hidden select, a
 // button with something in front of it. And one it can: a button whose middle is a part of itself.
 const ACTS = `<!doctype html><title>App</title><body style="margin:0;font:16px sans-serif">
@@ -169,7 +179,7 @@ const site = http.createServer((req, res) => {
   if (req.url === "/slow") { server.slow++; return; }
   if (req.url === "/acts") server.acts++;
   res.writeHead(200, { "content-type": "text/html" });
-  res.end(req.url === "/filled" ? FILLED : req.url === "/trap" ? TRAP(`http://localhost:${(site.address() as { port: number }).port}`) : req.url === "/trapped" ? TRAPPED : req.url === "/acts" ? ACTS : req.url === "/redraw" ? REDRAW : req.url === "/pay" ? PAY : req.url === "/start" ? START : req.url === "/parts" ? PARTS : req.url === "/framed" ? FRAMED : req.url === "/closed" ? CLOSED : req.url === "/plain" ? PLAIN : page(req.url!.includes("pw")));
+  res.end(req.url === "/filled" ? FILLED : req.url === "/trap" ? TRAP(`http://localhost:${(site.address() as { port: number }).port}`) : req.url === "/trapped" ? TRAPPED : req.url === "/acts" ? ACTS : req.url === "/modal" ? MODAL : req.url === "/redraw" ? REDRAW : req.url === "/pay" ? PAY : req.url === "/start" ? START : req.url === "/parts" ? PARTS : req.url === "/framed" ? FRAMED : req.url === "/closed" ? CLOSED : req.url === "/plain" ? PLAIN : page(req.url!.includes("pw")));
 });
 await new Promise<void>((ok) => site.listen(0, "127.0.0.1", ok));
 const origin = `http://127.0.0.1:${(site.address() as { port: number }).port}`;
@@ -608,6 +618,36 @@ test("recording: keys typed into a closed root on a plain div are one note and n
   assert.equal(r.endShot, undefined);
 });
 
+test("recording: a closed root on a host with no box of its own holds pictures back all the same, and so does a frame inside one", { skip: NO_CHROME, timeout: 120_000 }, async (t) => {
+  const did = async (n: number) => { await steps(n); await new Promise((r) => setTimeout(r, rec.SHOT_AFTER_MS + 300)); };
+  let tab = await freshTab(t, "/modal");
+  await rec.startRecording(tab);
+  await did(1);
+  await click(tab, 100, 20); await did(2);
+  await click(tab, 100, 117); await did(3); // the dialog's field: the recorder is told of #modal-root, which has no box at all
+  for (const ch of "zq7") { await b.inputTab(tab, { kind: "key", type: "down", key: ch, code: "" }); await b.inputTab(tab, { kind: "key", type: "up", key: ch, code: "" }); }
+  await did(4);
+  await click(tab, 100, 20); await did(5);
+  let r = loadReport((await rec.stopRecording(tab, { title: "A dialog in a closed root" }))!.id)!;
+  assert.deepEqual(r.steps.map((s) => [s.kind, (s as any).closed, (s as any).target?.css]), [["navigate", undefined, undefined], ["click", undefined, "#go"], ["click", undefined, "#modal-root"], ["note", true, undefined], ["click", undefined, "#go"]]);
+  assert.ok(String((r.steps[3] as any).text).endsWith("and no picture is kept while it's showing."));
+  assert.deepEqual([r.steps.filter((s) => s.shot).map((s) => s.n), r.endShot], [[1, 2, 3], undefined], "no picture once keys went into it: its own box says nothing of what its root draws");
+
+  // A frame inside a closed root: the page's recorder can't see there's a frame at all.
+  await b.closeTab(tab);
+  tab = await freshTab(t, "/modal");
+  await rec.startRecording(tab);
+  await did(1);
+  await click(tab, 100, 217); await did(2); // into the frame's field: the click is the frame's own page's, and all this page knows is that focus has gone where it can't be followed
+  await b.inputTab(tab, { kind: "text", text: "4111111111111111" });
+  await click(tab, 100, 20); await did(3);
+  r = loadReport((await rec.stopRecording(tab, { title: "A frame in a closed root" }))!.id)!;
+  assert.deepEqual(r.steps.map((s) => [s.kind, (s as any).frame, (s as any).target?.css]), [["navigate", undefined, undefined], ["note", true, undefined], ["click", undefined, "#go"]]);
+  assert.ok(String((r.steps[1] as any).text).endsWith("It's inside a part of the page the recorder can't see into, so no picture is kept while that part is on the page."));
+  assert.deepEqual([r.steps.filter((s) => s.shot).map((s) => s.n).filter((n) => n > 1), r.endShot], [[], undefined], "the card number typed in it is in no picture");
+  assert.ok(!JSON.stringify(r).includes("4111"));
+});
+
 test("recording: a password field the page draws again as a text field under a new id isn't pictured, and what's typed on into it is masked", { skip: NO_CHROME, timeout: 120_000 }, async (t) => {
   const tab = await freshTab(t, "/redraw");
   await rec.startRecording(tab);
@@ -626,6 +666,23 @@ test("recording: a password field the page draws again as a text field under a n
   assert.ok(!JSON.stringify(r).includes("hunter2"), "what was typed is nowhere in the report");
   assert.deepEqual(r.steps.filter((s) => s.shot).map((s) => s.n), [1, 2], "no picture once the masked field was lost track of with another field showing something");
   assert.equal(r.endShot, undefined);
+});
+
+test("recording: a redrawn password field typed over with something else altogether is masked all the same, by what it held before the first edit", { skip: NO_CHROME, timeout: 120_000 }, async (t) => {
+  const tab = await freshTab(t, "/redraw");
+  await rec.startRecording(tab);
+  await steps(1);
+  await click(tab, 100, 15); await steps(2);
+  await b.inputTab(tab, { kind: "text", text: "hunter2-first" }); await steps(3);
+  await click(tab, 50, 65); await steps(4);
+  await click(tab, 100, 15); await steps(5);
+  const { send } = await b.tabDriver(tab);
+  await send("Runtime.evaluate", { expression: `document.getElementById("r7f").select()` });
+  await b.inputTab(tab, { kind: "text", text: "correct horse" }); await steps(6);
+  const made = await rec.stopRecording(tab, { title: "Typed over" });
+  const r = loadReport(made!.id)!;
+  assert.deepEqual(r.steps.map((s) => [s.kind, (s as any).masked, (s as any).text]).at(-1), ["type", true, ""]);
+  assert.ok(!/hunter2|correct horse/.test(JSON.stringify(r)), "neither what it held nor what was typed over it is in the report");
 });
 
 test("recording: a password put in its field by a script, with nothing typed, is still taken out of the request that posts it", { skip: NO_CHROME, timeout: 120_000 }, async (t) => {
