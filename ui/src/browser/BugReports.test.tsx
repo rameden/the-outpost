@@ -244,15 +244,19 @@ test("a draft the server refuses says why, and the preview stays open", async ()
   expect(ticketsNow().showing).toBeNull();
 });
 
-test("everything that would leave is on the page: every piece of text of what goes, bodies and stacks included", async () => {
+test("everything that would leave is on the page: every piece of text of what goes, bodies, stacks and what the test finds an element by included", async () => {
   const { leavingOf, leavingText, noCut } = await import("../../../src/shared/reportcut.ts");
   const rich: BugReport = { ...report, from: { via: "file", at: "2026-12-03T09:00:00.000Z", name: "save-bug.zip" },
+    steps: [...report.steps,
+      { n: 90, at: 4500, url: at, kind: "click", target: { tag: "button", role: "button", name: "Pay now", testId: "pay-btn", css: "#pay" }, x: 1, y: 1 },
+      { n: 91, at: 4600, url: at, kind: "select", target: { tag: "select", label: "Meal plan", css: "#meal" }, value: "veg-555", option: "Vegetarian dinner" }],
     console: [...report.console, { at: 4400, level: "error", text: "boom at checkout", source: "https://cdn.example/app.js", stack: "at payWith (app.js:10)" }] };
   answers["/api/browser/report?id=br-abcd1234"] = { status: 200, body: { report: rich } };
   render(<ReportView id="br-abcd1234" onClose={() => {}} onDeleted={() => {}} onError={() => {}} />);
   fireEvent.click(await screen.findByRole("button", { name: "Draft a ticket" }));
   const text = screen.getByLabelText("What leaves this machine").textContent!.replace(/\s+/g, " ");
   const model = leavingOf(rich, noCut(), true);
+  expect(model.steps.flatMap((s) => s.finds ?? [])).toEqual(['data-testid "pay-btn"', 'value "veg-555"']);
   for (const s of leavingText(model)) if (s !== model.head.created) expect(text, s).toContain(s.replace(/\s+/g, " "));
 });
 

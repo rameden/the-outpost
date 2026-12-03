@@ -85,7 +85,7 @@ test("nothing inside a box survives: two pictures that differ only inside it com
 test("a picture's size is judged from what it says of itself before anything is decoded; a broken header is the same refusal as any other", async () => {
   const { fakeJpeg } = await import("../../tests/helpers/jpeg.ts");
   const huge = fakeJpeg({ width: 5000, height: 4000 }); // a few hundred bytes that say they're 20 million pixels
-  assert.match(unblockable(huge)!, /bigger than 16 million pixels/);
+  assert.match(unblockable(huge)!, /more pixels than a 3840×2160 screen/);
   const t = performance.now();
   assert.throws(() => blockOut(huge, [{ x: 0, y: 0, w: 8, h: 8 }]), JpegUnsupported);
   assert.ok(performance.now() - t < 50, "refused without decoding");
@@ -94,4 +94,19 @@ test("a picture's size is judged from what it says of itself before anything is 
   const dri = Buffer.concat([shot.subarray(0, at), Buffer.from([0xff, 0xdd, 0x00, 0x02]), shot.subarray(at)]);
   assert.throws(() => blockOut(dri, []), JpegUnsupported);
   assert.throws(() => readBlocks(dri), JpegUnsupported);
+});
+
+test("the most pixels a picture with a box may have is a screen's: a few hundred bytes that decode to 4096×4096 are refused before decoding", async () => {
+  const { paddedJpeg } = await import("../../tests/helpers/jpeg.ts");
+  const box = [{ x: 0, y: 0, w: 8, h: 8 }];
+  // (It does decode: a small one comes back with the box blocked out.)
+  assert.ok(readBlocks(blockOut(paddedJpeg(64, 64), box)).components[0].blocks.length);
+  const tall = paddedJpeg(4096, 4096);
+  assert.ok(tall.length < 200);
+  assert.match(unblockable(tall)!, /more pixels than a 3840×2160 screen/);
+  const t = performance.now();
+  assert.throws(() => blockOut(tall, box), JpegUnsupported);
+  assert.ok(performance.now() - t < 50, "refused without decoding");
+  assert.equal(unblockable(paddedJpeg(3840, 2160)), null, "a 4K screen's picture can have parts blocked out");
+  assert.equal(unblockable(paddedJpeg(2560, 1600)), null, "the recorder's default tab at twice the scale can");
 });

@@ -41,14 +41,18 @@ import { cleanJpeg } from "../utils/jpeg.js";
 const CUT = Symbol("cut"), SAID = Symbol("said");
 type Read = BugReport & { [CUT]?: ReportCut; [SAID]?: string };
 // Pictures with parts blocked out, made once each for the cut they were made for (a few at a time).
-const blocked = new Map<string, Buffer>();
-function blockedShot(id: string, name: string, cut: ReportCut, data: Buffer): Buffer | null {
+// One written again bigger than can be shown isn't kept, only its size, so asking again is quick.
+const blocked = new Map<string, Buffer | number>();
+function blockedShot(id: string, name: string, cut: ReportCut, data: Buffer): Buffer | number | null {
   const key = `${id}\n${name}\n${JSON.stringify(cut.boxes[name] ?? [])}`;
   const had = blocked.get(key);
-  if (had) return had;
+  if (had !== undefined) return had;
   const out = cutShot(cut, name, data);
-  if (out && out !== data) { if (blocked.size >= 16) blocked.delete(blocked.keys().next().value!); blocked.set(key, out); }
-  return out;
+  if (!out || out === data) return out;
+  if (blocked.size >= 16) blocked.delete(blocked.keys().next().value!);
+  const kept = out.length > SHOW_BYTES ? out.length : out;
+  blocked.set(key, kept);
+  return kept;
 }
 export const BUG_REPORT_TOOLS = ["bug_report", "bug_report_replay", "bug_report_test"];
 
@@ -160,9 +164,11 @@ export function bugReportFor(self: string): Tool[] {
           // (Judged by what it says of itself before anything is decoded, so blocking parts out never starts on one that's too big.)
           const size = cleanJpeg(kept);
           if (kept.length > SHOW_BYTES || (size && (size.width > SHOW_SIDE || size.height > SHOW_SIDE))) return `The picture for step ${String(step)} of ${r.id} is too big to show you here${size ? ` (${size.width}×${size.height})` : ""}. The user can see it in the Browser panel.`;
-          let data: Buffer | null = kept;
+          let data: Buffer | number | null = kept;
           try { data = cut ? blockedShot(r.id, name, cut, kept) : kept; } catch (e) { if (e instanceof JpegUnsupported) return `The picture for step ${String(step)} of ${r.id} has parts the user blocked out, and it can't be shown here with them blocked out.`; throw e; }
           if (!data) return `There's no picture for step ${String(step)} of ${r.id}.`;
+          // (Blocking parts out writes the picture again, and that can come out bigger than it was.)
+          if (typeof data === "number") return `The picture for step ${String(step)} of ${r.id}, with the parts the user blocked out, is too big to show you here (${(data / 1024 / 1024).toFixed(1)} MB). The user can see it in the Browser panel.`;
           // (Which step it is, in the report's own words: a page's and a sender's, so marked as the rest is, with the picture inside the same marks.)
           return reportPictureAsData(r.id, step === "end" ? `The picture is of the page as it was left (${r.end.url}).` : `The picture was taken after step ${s?.n ?? Math.round(Number(step))}: ${s ? stepLine(s) : ""}`, data, !!r.from);
         }

@@ -16,9 +16,14 @@ export type Box = { x: number; y: number; w: number; h: number };
 
 export class JpegUnsupported extends Error {}
 
-// The most pixels a picture may have for this (4096×4096): what it says of itself is checked
-// before anything is decoded, since decoding costs time and memory by its size, not its bytes.
-export const MAX_PIXELS = 4096 * 4096;
+// The most pixels a picture may have for this: what it says of itself is checked before anything
+// is decoded, since decoding costs time and memory by its size, not its bytes (a few hundred bytes
+// can say 4096×4096 and decode). A report's pictures are screenshots: the recorder's are its tab's
+// viewport at its scale (1280×800 by default, 2560×1600 at twice the scale), the extension's the
+// visible tab at its CSS size. A 4K screen's worth (3840×2160) holds those; a bigger picture with a
+// box on it is withheld, as one this can't read is.
+const SCREEN = { w: 3840, h: 2160 };
+export const MAX_PIXELS = SCREEN.w * SCREEN.h;
 
 const SOI = 0xd8, EOI = 0xd9, SOS = 0xda, DQT = 0xdb, DHT = 0xc4, DRI = 0xdd;
 const RST0 = 0xd0, RST7 = 0xd7;
@@ -93,7 +98,7 @@ export function unblockable(buf: Buffer): string | null {
     if (len < 2) return "The picture's markers don't read.";
     if (marker >= 0xc0 && marker <= 0xcf && marker !== DHT && marker !== 0xc8 && marker !== 0xcc) {
       if (!BASELINE.has(marker) || buf[p + 2] !== 8) return "Only a baseline JPEG's parts can be blocked out (this one is progressive or more than 8-bit).";
-      if (buf.readUInt16BE(p + 3) * buf.readUInt16BE(p + 5) > MAX_PIXELS) return `The picture is bigger than ${MAX_PIXELS / 1024 / 1024} million pixels.`;
+      if (buf.readUInt16BE(p + 3) * buf.readUInt16BE(p + 5) > MAX_PIXELS) return `The picture has more pixels than a ${SCREEN.w}×${SCREEN.h} screen.`;
       colours = buf[p + 7];
     } else if (marker === SOS) return colours && buf[p + 2] === colours ? null : "Only a picture with all its colours in one scan can be blocked out.";
     p += len;
