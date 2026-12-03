@@ -190,6 +190,92 @@ test("write-back writes only at the moments you've turned on, and says plainly w
   l.saveLinearWrite({ on: false });
 });
 
+test("issues come a page at a time, up to the most that are pulled, with the cursor carried on", async () => {
+  const page = (from: number, n: number) => Array.from({ length: n }, (_, i) => ({ ...ISSUE, id: `u${from + i}`, identifier: `ENG-${from + i}` }));
+  answer = (q, v) => (q.includes("issues(")
+    ? { body: { data: { issues: v.after ? { nodes: page(100, v.first), pageInfo: { hasNextPage: true, endCursor: "c2" } } : { nodes: page(1, v.first), pageInfo: { hasNextPage: true, endCursor: "c1" } } } } }
+    : defaultAnswer(q, v));
+  const pull = await l.pulledIssues();
+  const asked = seen.filter((x) => x.query?.includes("issues("));
+  assert.deepEqual(asked.map((x) => [x.variables.first, x.variables.after]), [[50, null], [10, "c1"]], "50, then the 10 that make 60");
+  assert.equal(pull.tickets.length, 60);
+  assert.equal(pull.tickets[50].key, "ENG-100");
+  assert.equal(pull.more, true, "and it says there are more");
+});
+
+test("a trigger's filter fills in only its own parts, and only issues made since the trigger can start work", async () => {
+  const t = await import("../jobs/triggers.service.ts");
+  await l.saveLinearFilter({ team: "", state: "", assignee: "anyone", label: "" });
+  // Linear, as a stand-in that keeps to the filter's createdAt: an old issue that a comment just
+  // brought to the top of the list, and one made after the trigger.
+  const made = "2026-12-01T00:00:00.000Z";
+  let issues = [{ ...ISSUE, id: "old", identifier: "ENG-2", createdAt: "2026-06-01T00:00:00.000Z", updatedAt: "2026-12-02T00:00:00.000Z" }];
+  answer = (q, v) => (q.includes("issues(")
+    ? { body: { data: { issues: { nodes: issues.filter((i) => !v.filter.createdAt || i.createdAt > v.filter.createdAt.gt), pageInfo: { hasNextPage: false, endCursor: null } } } } }
+    : defaultAnswer(q, v));
+  const trigger = { name: "agent-issues", kind: "linear" as const, task: "Fix it.", enabled: true, created: made, linear: { label: "agent" } };
+  t.saveTriggers([trigger]);
+  const poll = async () => (await t.pollTrigger(t.loadTriggers()[0])).map((i) => i.id);
+  assert.deepEqual(await poll(), [], "the first look only notes what's there");
+  const filter = seen.filter((x) => x.query?.includes("issues(")).at(-1)!.variables.filter;
+  assert.equal(filter.assignee, undefined, "the camp's own assignee (anyone) is kept, not put back to \"me\"");
+  assert.deepEqual(filter.labels, { some: { name: { eqIgnoreCase: "agent" } } });
+  assert.deepEqual(filter.createdAt, { gt: made });
+  issues = [{ ...issues[0], updatedAt: "2026-12-03T00:00:00.000Z" }, { ...ISSUE, id: "new", identifier: "ENG-9", createdAt: "2026-12-02T00:00:00.000Z" }];
+  assert.deepEqual(await poll(), ["ENG-9"], "the old issue bumped by a comment isn't new; the one made since is");
+  assert.equal(t.loadTriggers()[0].lastError, undefined);
+  const made2 = (n: number) => ({ ...ISSUE, id: `n${n}`, identifier: `ENG-${n}`, createdAt: "2026-12-02T12:00:00.000Z" });
+
+  // A trigger primed before its filter was kept (an upgrade) is primed again: what it sees now is noted, not started.
+  t.saveTriggers(t.loadTriggers().map(({ watching: _w, ...x }) => x));
+  issues = [...issues, made2(10)];
+  assert.deepEqual(await poll(), [], "primed again on the first look after the upgrade");
+  assert.ok(t.loadTriggers()[0].watching);
+  issues = [...issues, made2(11)];
+  assert.deepEqual(await poll(), ["ENG-11"], "and then starts what's new");
+
+  // So is one whose filter changes because the camp's own filter was edited.
+  issues = [...issues, made2(12)];
+  await l.saveLinearFilter({ team: "", state: "", assignee: "none", label: "" });
+  assert.deepEqual(await poll(), [], "the camp's filter changed: primed again");
+  issues = [...issues, made2(13)];
+  assert.deepEqual(await poll(), ["ENG-13"]);
+  assert.deepEqual(await poll(), [], "and never twice");
+  await l.saveLinearFilter({ team: "", state: "", assignee: "me", label: "" });
+});
+
+test("a link to another workspace's issue isn't read as one of yours", async () => {
+  const { linearLinksIn, linkSections } = await import("../../utils/linearlinks.ts");
+  const text = "Same key elsewhere: https://linear.app/other-co/issue/ENG-12/x, and ours: https://linear.app/ACME/issue/ENG-13/y.";
+  assert.deepEqual(linearLinksIn(text).map((x) => x.key), ["ENG-13"], "only the linked workspace's (acme)");
+  assert.doesNotMatch(linkSections(text), /ENG-12/);
+  // The workspace's address renamed in Linear: Settings' Check picks it up, without linking again.
+  answer = (q, v) => (q.includes("viewer") ? { body: { data: { viewer: { id: "u1", name: "Ryley A", organization: { name: "Acme Inc", urlKey: "acme-inc" } } } } } : defaultAnswer(q, v));
+  await l.checkLinear();
+  assert.equal(l.linearStatus().who?.urlKey, "acme-inc");
+  assert.equal(l.linearStatus().who?.organization, "Acme Inc");
+  assert.equal(l.linearStatus().who?.email, "me@example.com", "the rest of the record is kept");
+  assert.equal(l.linearStatus().connected, true);
+  assert.deepEqual(linearLinksIn(text.replace("ACME", "acme-inc")).map((x) => x.key), ["ENG-13"]);
+  answer = defaultAnswer;
+  await l.checkLinear();
+  assert.equal(l.linearStatus().who?.urlKey, "acme");
+});
+
+test("an image is counted as it downloads, and stops at the cap", async () => {
+  const c = l.linearClient(KEY);
+  await assert.rejects(c.image("https://uploads.linear.app/a/b/shot.png", 2), (e: any) => e.status === 413 && /too large/.test(e.message));
+  assert.equal((await c.image("https://uploads.linear.app/a/b/shot.png", 3)).bytes.toString(), "png");
+});
+
+test("who's linked to Linear, and to Figma, is out of the crew's reach", async () => {
+  const { campPath } = await import("../../tools/tools.tool.ts");
+  for (const file of ["camp/linear.json", "camp/figma.json"]) {
+    assert.throws(() => campPath(file, "read", "scout"), /off limits/, file);
+    assert.throws(() => campPath(file, "read"), /off limits/, file);
+  }
+});
+
 test("unlinking forgets who and the key", () => {
   const status = l.disconnectLinear();
   assert.equal(status.connected, false);
@@ -208,5 +294,14 @@ test("a conversation working on a Linear issue hears the moments Jira's tickets 
   assert.equal(await m.runFinished("lm-1", "done", { changed: true, write }), "Commented on ENG-4.");
   assert.equal(await m.pullMerged("lm-1", { linear: "ENG-4" }, "https://github.com/o/r/pull/2", write), "Commented on ENG-4.");
   assert.deepEqual(wrote, ["review ENG-4", "merged ENG-4"]);
+
+  // Two merged pull requests of one conversation, seen in one look: the moment is said once.
+  recordTurn({ thread: "lm-2", expedition: "lm-2", agent: "quartermaster", direct: false, task: "Work on ENG-4", reply: "Done.", status: "done", linear: "ENG-4" });
+  let calls = 0;
+  const slow = async (_event: string, key: string | undefined) => { calls++; await new Promise((r) => setTimeout(r, 10)); return `Commented on ${key}.`; };
+  const both = await Promise.all([m.pullMerged("lm-2", { linear: "ENG-4" }, "https://github.com/o/r/pull/3", slow), m.pullMerged("lm-2", { linear: "ENG-4" }, "https://github.com/o/r/pull/4", slow)]);
+  assert.equal(calls, 1, "written once");
+  assert.deepEqual(both.filter(Boolean).length, 1);
+  assert.equal(await m.pullMerged("lm-2", { linear: "ENG-4" }, "https://github.com/o/r/pull/5", slow), null, "and not again later");
   l.saveLinearWrite({ on: false });
 });
