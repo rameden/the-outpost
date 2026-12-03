@@ -1322,42 +1322,85 @@ export async function responseBody(tab: unknown, id: unknown): Promise<BrowserRe
   catch { throw refuse(404, "Chrome no longer has this answer's body."); }
 }
 
-// Several requests' details at once (the ones asked for, in that order), for Save HAR: those the
-// tab no longer keeps are left out. The same as requestDetails gives one at a time.
+// Several requests' details at once (the ones asked for, in that order, each once), for Save HAR:
+// those the tab no longer keeps are left out. The same as requestDetails gives one at a time.
 export function requestsDetails(tab: unknown, ids: unknown): BrowserRequestDetails[] {
   const t = tabOf(tab);
   if (!Array.isArray(ids) || ids.some((id) => typeof id !== "string")) throw refuse(400, "ids is a list of request ids.");
-  if (ids.length > BROWSER_REQUESTS_MAX) throw refuse(400, `At most ${BROWSER_REQUESTS_MAX} requests at once.`);
+  const asked = [...new Set(ids as string[])];
+  if (asked.length > BROWSER_REQUESTS_MAX) throw refuse(400, `At most ${BROWSER_REQUESTS_MAX} requests at once.`);
   const out: BrowserRequestDetails[] = [];
-  for (const id of ids as string[]) { try { out.push(requestDetails(t.id, id)); } catch { /* no longer kept */ } }
+  for (const id of asked) { try { out.push(requestDetails(t.id, id)); } catch { /* no longer kept */ } }
   return out;
 }
 
 // ---- copying text out ----
 
-// What the panel's Copy page text and Copy selection read, in the page: its visible text, or what's
-// selected (in a focused text field, the selected part of its value; a password field is no text
-// field here). Cut in the page, so a long page isn't sent whole only to be cut here.
+// What the panel's Copy page text and Copy selection read, in a frame: its visible text (and how
+// many frames it holds, whose text isn't in it), or what's selected (in a focused text field, the
+// selected part of its value; never a password field's, nor one drawn as dots by
+// -webkit-text-security; a focused frame's is that frame's own to say), and whether the focus is
+// in this frame itself (hasFocus is true of a frame's parents as well). Read in a world of the
+// outpost's own (Page.createIsolatedWorld): the same document, none of the page's scripts, so a
+// page that redefines innerText or getSelection doesn't decide what's copied. Cut in the page, so
+// a long page isn't sent whole only to be cut here.
+const TEXT_WORLD = "outpost copy";
+const TEXT_MS = 5000;
+const TEXT_FRAMES = 20; // the most frames asked for a selection
 const TEXT_OF = {
-  page: `(() => { const s = String((document.body || document.documentElement || {}).innerText || ""); return { length: s.length, text: s.slice(0, ${BROWSER_TEXT_MAX}) }; })()`,
+  page: `(() => { const s = String((document.body || document.documentElement || {}).innerText || "");
+    return { length: s.length, text: s.slice(0, ${BROWSER_TEXT_MAX}), frames: document.querySelectorAll("iframe, frame").length }; })()`,
   selection: `(() => { const a = document.activeElement; let s = "";
-    if (a && (a.tagName === "TEXTAREA" || (a.tagName === "INPUT" && /^(text|search|url|tel|email)$/i.test(a.type)))) { try { s = String(a.value).slice(a.selectionStart || 0, a.selectionEnd || 0); } catch { s = ""; } }
-    else if (!a || a.tagName !== "INPUT") s = String(getSelection() || "");
-    return { length: s.length, text: s.slice(0, ${BROWSER_TEXT_MAX}) }; })()`,
+    const dots = (el) => { try { const v = getComputedStyle(el).getPropertyValue("-webkit-text-security"); return !!v && v !== "none"; } catch { return true; } };
+    if (a && (a.tagName === "TEXTAREA" || (a.tagName === "INPUT" && /^(text|search|url|tel|email)$/i.test(a.type)))) {
+      if (!dots(a)) { try { s = String(a.value).slice(a.selectionStart || 0, a.selectionEnd || 0); } catch { s = ""; } }
+    } else if (!a || !["INPUT", "IFRAME", "FRAME"].includes(a.tagName)) s = String(getSelection() || "");
+    return { length: s.length, text: s.slice(0, ${BROWSER_TEXT_MAX}), focused: document.hasFocus() && !(a && ["IFRAME", "FRAME"].includes(a.tagName)) }; })()`,
 };
+type TextRead = { length?: unknown; text?: unknown; frames?: unknown; focused?: unknown };
+type FrameTree = { frame: { id: string }; childFrames?: FrameTree[] };
+
+// A promise that's given up on after `ms`, said as the page not answering. (Its failing later is nobody's to hear.)
+async function inTime<T>(p: Promise<T>, ms: number, what: string): Promise<T> {
+  p.catch(() => {});
+  let late: NodeJS.Timeout | undefined;
+  try {
+    return await Promise.race([p, new Promise<never>((_, no) => { late = setTimeout(() => no(refuse(504, `${what} didn't answer in ${ms / 1000} seconds.`)), ms); })]);
+  } finally { clearTimeout(late); }
+}
+
 // The text of the tab in front (BrowserText): only that one, the one the panel shows, whoever is
-// using it. Not while its page shows a dialog, which holds everything in the page up.
+// using it. Not while its page shows a dialog, which holds everything in the page up, nor once it
+// has crashed. The page's text is its top document's; a selection is looked for in each frame
+// drawn in the page's own process (a frame of another site isn't: Chrome runs it apart): the
+// focused frame's, or with none focused, the first frame's that has one.
 export async function textTab(id: unknown, what: unknown): Promise<BrowserText> {
   if (what !== "page" && what !== "selection") throw refuse(400, 'what is "page" or "selection".');
   if (tabOf(id).id !== front) throw refuse(409, "That tab isn't in front any more.");
   const { t, send } = await sessionOf(id);
+  if (t.crashed) throw refuse(409, "The page crashed. Reload it, then copy.");
   notWhileDialog(t);
-  const r = await send("Runtime.evaluate", { expression: TEXT_OF[what], returnByValue: true });
-  if (r?.exceptionDetails) throw refuse(502, "The page's text couldn't be read.");
-  const v = r?.result?.value as { length?: unknown; text?: unknown } | undefined;
+  const read = async (): Promise<TextRead | undefined> => {
+    const { frameTree } = (await send("Page.getFrameTree")) as { frameTree: FrameTree };
+    const ids: string[] = [];
+    const walk = (f: FrameTree) => { if (ids.length < TEXT_FRAMES) ids.push(f.frame.id); for (const c of f.childFrames ?? []) walk(c); };
+    walk(frameTree);
+    const ask = async (frameId: string): Promise<TextRead | undefined> => {
+      const { executionContextId } = await send("Page.createIsolatedWorld", { frameId, worldName: TEXT_WORLD, grantUniveralAccess: false });
+      const r = await send("Runtime.evaluate", { expression: TEXT_OF[what], contextId: executionContextId, returnByValue: true });
+      return r?.exceptionDetails ? undefined : (r?.result?.value as TextRead | undefined);
+    };
+    if (what === "page") return ask(ids[0]);
+    // (The focused frame's answer, nothing selected or not: it's where you are. With none focused, the first that has one.)
+    const found: TextRead[] = [];
+    for (const f of ids) { const v = await ask(f).catch(() => undefined); if (v) found.push(v); }
+    return found.find((v) => v.focused === true) ?? found.find((v) => typeof v.text === "string" && v.text);
+  };
+  const v = await inTime(read(), TEXT_MS, "The page");
   const text = typeof v?.text === "string" ? v.text.slice(0, BROWSER_TEXT_MAX) : "";
   const length = Math.max(text.length, typeof v?.length === "number" ? v.length : 0);
-  return { tab: t.id, what, text, length, cut: length > text.length };
+  const frames = typeof v?.frames === "number" && v.frames > 0 ? v.frames : 0;
+  return { tab: t.id, what, text, length, cut: length > text.length, ...(frames ? { framesLeftOut: frames } : {}) };
 }
 
 // ---- the screencast ----

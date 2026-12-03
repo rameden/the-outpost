@@ -82,6 +82,7 @@ test("a field's name, one by one: which hold a credential and which only look as
     // About a credential, and not one.
     ["token_count", false], ["secretQuestion", false], ["password_hint", false], ["passwordStrength", false], ["tokenType", false], ["mfaEnabled", false],
     ["token_expiry", false], ["password_length", false], ["otp_ttl", false], ["password_required", false],
+    ["token_limit", false], ["tokenBudget", false], ["token_max", false], ["tokens_total", false], ["max_tokens", false], ["max_token", true],
     // About one in a way that could be where it goes, or says nothing of what it holds: masked.
     ["password_reset_email", true], ["api_key_name", true], ["otp_email", true], ["token_link", true], ["secret_url", true], ["secret_name", true], ["otp_method", true], ["otp_status", true], ["password_mode", true], ["mfa_method", true],
     ["password_policy", true], ["token_label", true], ["secret_description", true], ["card_region", false],
@@ -115,7 +116,7 @@ test("a field's name, one by one: which hold a credential and which only look as
     return words.some((w, i) => /^(pass(word|wd|code|phrase)?|pwd|secret|token|apikey|authorization|credentials?|cvv|cvc|ssn|otp)$/.test(w) || /(password|passwd|passcode|secret|token|apikey)$/.test(w)
       || w.startsWith("password") || (i > 0 && /^(api|access|private|secret) key$|^card (num|number)$|^one time$/.test(`${words[i - 1]} ${w}`)));
   };
-  const about = ["token_count", "secretQuestion", "password_hint", "passwordStrength", "tokenType", "mfaEnabled", "token_count token_count_id", "token_count tokenCountId", "passwordless", "token_expiry", "password_length", "otp_ttl", "password_required"];
+  const about = ["token_count", "secretQuestion", "password_hint", "passwordStrength", "tokenType", "mfaEnabled", "token_count token_count_id", "token_count tokenCountId", "passwordless", "token_expiry", "password_length", "otp_ttl", "password_required", "token_limit", "tokenBudget", "token_max", "tokens_total"];
   const letters = (t: string) => t.toLowerCase().replace(/[^a-z]/g, "");
   const ids = ["", "id", "Id", "_id", "-input-id", "Input", "_field", "Field", "-box", "Value", "Text", "1", "_2"];
   const names = [...table.map(([name]) => name), ...table.flatMap(([name]) => name.includes(" ") ? [] : ids.flatMap((id) => [`${name} ${name}${id}`, `${name}${id} `, `txt${name[0].toUpperCase()}${name.slice(1)} `, ` ${name}${id}`]))];

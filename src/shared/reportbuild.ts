@@ -105,13 +105,14 @@ const CREDENTIAL_RUN = /^((api|access|private|secret|auth|encryption|signing)key
 const PIN_THEN = /^(number|num|no|confirm|confirmation|again|entry|digits?)$/, NOT_A_PIN = /^(map|drop|dropped|push|location|marker|geo|hair|safety|bowling)$/, CSC_THEN = /^(code|number|num|no)$/;
 // What a name ends in when it's about a credential and can't be holding one, as a word or run on
 // to the end of one (creditcardtype, pwdless). Only endings whose value is something else by its
-// nature: a number of them or of their characters (count, length), a measure (strength), a time
+// nature: a number of them or of their characters (count, length; and as an API names how many
+// it may use: max, total, limit, budget, as in token_limit), a measure (strength), a time
 // (expiry, expires, expiration, ttl), a yes or no (enabled, required), which kind out of a few
 // (type: bearer, visa), and words that are shown to anyone who asks and aren't the credential (a
 // hint, a security question; its answer is masked). Anything else it ends in could be where the
 // credential itself goes (secret_url, token_link, otp_email, secret_name, password_mode), and is
 // masked.
-const ABOUT = "count|question|hint|length|strength|expiry|expires|expiration|ttl|types?|enabled|required";
+const ABOUT = "count|max|total|limit|budget|question|hint|length|strength|expiry|expires|expiration|ttl|types?|enabled|required";
 const ABOUT_ONE = new RegExp(`^(${ABOUT})$`), ABOUT_RUN = new RegExp(`(password|passwd|pwd|token|secret|creditcard|card|key|otp|pin|mfa|code)(${ABOUT}|less)$`);
 // And what only says what the element is: txtPasswordId, secret-input-id, password_field.
 const ELEMENT_WORD = /^(id|input|field|box|txt|text|value|ctrl|control|el|elem|element)$/;

@@ -13,11 +13,11 @@ import { clearDevtools, requestsDetails } from "../services/browser.service.ts";
 import { cx } from "../utils/format.ts";
 import { bytes, DEVTOOLS_KEYS, isBad, KINDS, millis, requestName, statusText, typeLabel, visibleRows, type Kind } from "./devtools.ts";
 import { saveFile } from "./copying.ts";
-import { harName, harOf } from "./requestExport.ts";
+import { harName, harOf, holdsSecrets, signsIn, TAKEN_OUT } from "./requestExport.ts";
 import { RequestDetails } from "./RequestDetails.tsx";
 
 const SAID_MS = 5000; // how long "Copied …" and "Saved …" stay
-const SECRETS_NOTE = "It holds their cookies and sign-in headers, which sign whoever has the file in as you.";
+const SECRETS_NOTE = `It holds ${signsIn("them")}: whoever has the file is signed in as you.`;
 
 export function NetworkPane({ tab, requests, onError }: { tab: string; requests: BrowserRequest[]; onError: (e: unknown) => void }) {
   const [kind, setKind] = useState<Kind>("all");
@@ -47,7 +47,8 @@ export function NetworkPane({ tab, requests, onError }: { tab: string; requests:
       const name = harName(page, new Date());
       saveFile(name, `${JSON.stringify(harOf(got, { secrets }), null, 2)}\n`, "application/json");
       const gone = rows.length - got.length;
-      say(`Saved ${got.length} ${got.length === 1 ? "request" : "requests"} as ${name}, ${secrets ? "with their cookies and sign-in headers" : "without cookies or sign-in headers"}.${gone ? ` (${gone} no longer kept.)` : ""}`);
+      const held = secrets ? (got.some(holdsSecrets) ? `, with ${signsIn("them")}.` : ".") : `, without ${TAKEN_OUT}. Their bodies may still hold personal data.`;
+      say(`Saved ${got.length} ${got.length === 1 ? "request" : "requests"} as ${name}${held}${gone ? ` (${gone} no longer kept.)` : ""}`);
     } catch (e) { onError(e); }
     finally { setSaving(false); }
   };
@@ -85,8 +86,8 @@ export function NetworkPane({ tab, requests, onError }: { tab: string; requests:
         <span className="devtools-har">
           <button type="button" className="btn small" disabled={!rows.length || saving} aria-busy={saving || undefined}
             title={`Save the requests listed as a HAR file. ${SECRETS_NOTE}`} onClick={() => void saveHar(true)}>Save HAR</button>
-          <button type="button" className="btn small" disabled={!rows.length || saving} aria-label="Save HAR without cookies and sign-in headers"
-            title="Save the requests listed as a HAR file, leaving out Cookie, Set-Cookie, Authorization and Proxy-Authorization" onClick={() => void saveHar(false)}>Save HAR without cookies</button>
+          <button type="button" className="btn small" disabled={!rows.length || saving} aria-label="Save HAR without cookies, sign-in headers, keys or tokens"
+            title={`Save the requests listed as a HAR file, without ${TAKEN_OUT}. Their bodies may still hold personal data.`} onClick={() => void saveHar(false)}>Save HAR without cookies</button>
         </span>
       </div>
       {/* (Always here, empty until there's something to say: a live region is read when its words change.) */}

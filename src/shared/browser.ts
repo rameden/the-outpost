@@ -136,13 +136,14 @@ export type BrowserEvaluate = { lines: BrowserConsoleLine[] };
 // (whose page is a picture, so nothing in it can be selected and copied by hand). "page": its
 // visible text; "selection": what is selected in it (in a text field, the selected part of what's
 // typed there, never a password field's). At most BROWSER_TEXT_MAX characters: cut says there were
-// more, length how many in all.
+// more, length how many in all. framesLeftOut: how many frames the page holds, whose text isn't in
+// a page's (a selection in one is found).
 export const BROWSER_TEXT_MAX = 200_000;
-export type BrowserText = { tab: string; what: "page" | "selection"; text: string; length: number; cut: boolean };
+export type BrowserText = { tab: string; what: "page" | "selection"; text: string; length: number; cut: boolean; framesLeftOut?: number };
 // POST /api/browser/requests { tab, ids }: those requests' details (BrowserRequestDetails), in the
 // order asked, for Save HAR: the ones the tab no longer keeps are left out. At most
-// BROWSER_REQUESTS_MAX at once (a tab keeps fewer than that).
-export const BROWSER_REQUESTS_MAX = 1000;
+// BROWSER_REQUESTS_MAX at once (a tab keeps fewer than that), each once.
+export const BROWSER_REQUESTS_MAX = 500;
 export type BrowserRequestsDetails = { requests: BrowserRequestDetails[] };
 
 // Input is in CSS pixels of the tab's viewport. modifiers is CDP's bit set (BROWSER_MODIFIERS).
