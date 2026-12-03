@@ -28,10 +28,10 @@ import { existsSync, readFileSync, rmSync } from "node:fs";
 import { jiraWrite, setJiraWrite, jiraFilter, setJiraFilter, JIRA_MOMENTS } from "../outposts/settings.service.js";
 import type { Tool } from "../../tools/tools.tool.js";
 import { writeJsonAtomic } from "../../utils/atomic.js";
-import { OUTPOST } from "../../config/outpost.js";
 import { linkSections } from "../../utils/linearlinks.js";
 import { registerSecret } from "../../utils/redact.js";
 import { deleteSecret, readSecret, secretBackend, secretPlace, secretService, setSecret, type SecretStore } from "../outposts/secrets.service.js";
+import { extractCriteria, momentWords, uploadSaver, type ReadTicket, type SaveImage, type TicketCard, type TicketDetail, type TicketPull, type TicketRef, type TicketTracker, type WriteBack, type WriteDetail, type WriteEvent } from "./tracker.service.js";
 
 export const JIRA_PATH = "camp/jira.json";
 export type JiraCredentials = { siteUrl: string; email: string; apiToken: string };
@@ -326,18 +326,15 @@ const MAX_COMMENTS = 20;
 export const JIRA_KEY = /^[A-Z][A-Z0-9_]{1,19}-\d{1,7}$/;
 // A word or phrase as a JQL string: quotes and backslashes escaped.
 const literal = (s: string) => `"${s.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`;
-export type JiraRef = { key: string; summary: string; status: string | null; type: string | null; updated: string | null; url: string };
 
 // ---------- The tickets pulled in ----------
 // Which tickets the camp brings in is a filter you set, in Jira's own query language (JQL): the
 // Jira page shows what it matches, and so does the attach menu before you type anything. It
 // starts as "assigned to me and not done".
-// group: Jira's three kinds of status (to do, in progress, done), whatever a workflow calls its own.
+// A ticket comes back as a card (TicketCard, tracker.service.ts). group: Jira's three kinds of status.
 // epic: what the ticket sits under (its epic, or for a sub-task its parent ticket), if anything.
-export type JiraParent = { key: string; summary: string; type: string | null };
-export type JiraCard = JiraRef & { group: "todo" | "doing" | "done"; priority: string | null; assignee: string | null; labels: string[]; project: string | null; epic: JiraParent | null };
 const MAX_PULLED = 60;
-function card(i: JiraIssue, url: string): JiraCard {
+function card(i: JiraIssue, url: string): TicketCard {
   const f = i.fields, cat = f.status?.statusCategory?.key;
   return {
     key: i.key, summary: f.summary ?? "", status: f.status?.name ?? null, type: f.issuetype?.name ?? null, updated: f.updated ?? null, url,
@@ -346,7 +343,7 @@ function card(i: JiraIssue, url: string): JiraCard {
     epic: f.parent?.key ? { key: f.parent.key, summary: f.parent.fields?.summary ?? "", type: f.parent.fields?.issuetype?.name ?? null } : null,
   };
 }
-export type JiraPull = { jql: string; saved: string; tickets: JiraCard[]; more: boolean };
+export type JiraPull = TicketPull & { jql: string; saved: string };
 // What the filter matches now. With `jql`, what that one would match instead (to try it before saving it).
 export async function pulledTickets(jql?: string): Promise<JiraPull> {
   const c = client(), query = jql?.trim() || jiraFilter();
@@ -361,33 +358,9 @@ export async function saveJiraFilter(jql: unknown): Promise<JiraPull> {
   return { ...pull, saved: jiraFilter() };
 }
 
-// The list under an "Acceptance criteria" heading in a ticket's description (a heading, a bold
-// line, or "Acceptance criteria:"), in order: what the work is judged against. None if there's no such list.
-const CRITERIA_HEADING = /^(?:#{1,6}\s*)?(?:\*\*)?\s*acceptance\s+criteria\s*:?\s*(?:\*\*)?\s*:?\s*$/i;
-const CRITERIA_ITEM = /^\s*(?:[-*•]|\d+[.)]|\[[ xX]\])\s+(.*\S)\s*$/;
-export function extractCriteria(text: string): string[] {
-  const lines = text.split("\n");
-  const start = lines.findIndex((l) => CRITERIA_HEADING.test(l.trim()));
-  if (start < 0) return [];
-  const out: string[] = [];
-  for (const line of lines.slice(start + 1)) {
-    if (!line.trim()) continue;
-    if (/^#{1,6}\s/.test(line.trim())) break;
-    const m = CRITERIA_ITEM.exec(line);
-    if (m) { out.push(m[1].replace(/^\[[ xX]\]\s+/, "").trim()); continue; }
-    if (/^\s{2,}\S/.test(line) && out.length) { out[out.length - 1] += ` ${line.trim()}`; continue; } // an item carried onto the next line
-    break;
-  }
-  return out.filter(Boolean).slice(0, 25).map((c) => c.slice(0, 500));
-}
-
-// Everything about one ticket, for reading it on the page.
-// children: for an epic, the tickets in it (for any ticket, its sub-tasks); the first 50.
-// criteria: the ticket's acceptance criteria, when its description lists them.
-// images: the ticket's images, in its order, for the page to show (/api/jira/image): name is
-// the file's name as the text says it ([image: name]), the same name twice in the order Jira has them.
-export type JiraDetail = JiraCard & { criteria: string[]; reporter: string | null; description: string; comments: { author: string; created: string | null; text: string }[]; earlierComments: number; children: JiraCard[]; moreChildren: boolean; images: { id: string; name: string }[] };
-export async function ticketDetail(key: string): Promise<JiraDetail> {
+// Everything about one ticket, for reading it on the page (TicketDetail, tracker.service.ts).
+// images: for the page to show (/api/jira/image); the same name twice comes in the order Jira has them.
+export async function ticketDetail(key: string): Promise<TicketDetail> {
   const k = String(key ?? "").trim().toUpperCase();
   if (!JIRA_KEY.test(k)) throw new JiraError(`"${key}" isn't a Jira ticket key. A key looks like APP-123.`, 400, true);
   const c = client();
@@ -430,9 +403,9 @@ export async function ticketImage(key: string, id: string): Promise<{ type: stri
 
 // Tickets for the attach menu: with nothing typed, the ones your filter pulls in; a key, that
 // ticket first; words, a text search, newest first.
-export async function findIssues(query: string, limit = 15): Promise<JiraRef[]> {
+export async function findIssues(query: string, limit = 15): Promise<TicketRef[]> {
   const c = client();
-  const ref = (i: JiraIssue): JiraRef => ({ key: i.key, summary: i.fields.summary ?? "", status: i.fields.status?.name ?? null, type: i.fields.issuetype?.name ?? null, updated: i.fields.updated ?? null, url: c.issueUrl(i.key) });
+  const ref = (i: JiraIssue): TicketRef => ({ key: i.key, summary: i.fields.summary ?? "", status: i.fields.status?.name ?? null, type: i.fields.issuetype?.name ?? null, updated: i.fields.updated ?? null, url: c.issueUrl(i.key) });
   const q = query.trim().slice(0, 200);
   if (!q) return (await c.search(jiraFilter(), limit)).map(ref);
   const key = q.toUpperCase();
@@ -506,8 +479,6 @@ function attachmentLines(all: JiraAttachment[], saved: Record<string, string>): 
 
 // save: put one image somewhere the crew can open it, and say where (a path). Without it, no
 // image is downloaded and the text only lists what's attached.
-export type SaveImage = (name: string, bytes: Buffer) => string;
-export type ReadTicket = { key: string; summary: string; url: string; text: string; images: { name: string; path: string }[] };
 export async function readIssue(key: string, save?: SaveImage): Promise<ReadTicket> {
   const k = String(key ?? "").trim().toUpperCase();
   if (!JIRA_KEY.test(k)) throw new JiraError(`"${key}" isn't a Jira ticket key. A key looks like APP-123.`, 400, true);
@@ -525,14 +496,6 @@ export async function readIssue(key: string, save?: SaveImage): Promise<ReadTick
     }
   }
   return { key: issue.key, summary: issue.fields.summary ?? "", url: c.issueUrl(issue.key), text: issueText(issue, c.issueUrl(issue.key), saved), images };
-}
-
-// A ticket's images, saved in a message's uploads (batch: that message's; none, a new one) under
-// the ticket's key. (Imported when it's used: the uploads' module reaches much of the camp.)
-export async function uploadSaver(key: string, batch?: unknown): Promise<SaveImage & { batch: string }> {
-  const { saveUpload, newBatch } = await import("../run/attachments.service.js");
-  const into = typeof batch === "string" && /^[\w-]{6,40}$/.test(batch) ? batch : newBatch(), folder = key.trim().toUpperCase().replace(/[^\w-]/g, "_");
-  return Object.assign((name: string, bytes: Buffer) => saveUpload({ name, relPath: `${folder}/${name}`, data: bytes.toString("base64"), batch: into }).path, { batch: into });
 }
 
 // The crew's tool: read a ticket, or search. Read-only.
@@ -661,8 +624,6 @@ export function adfToText(doc: unknown): string {
 // No agent has a tool for any of this. (When each moment is noticed: server.ts for the start and
 // the pull request, jiramoments.service.ts for the other two.) Each moment can be turned off on its own:
 // then nothing at all is written at it, neither the comment nor the move.
-export type WriteEvent = "start" | "review" | "pr" | "merged";
-export type WriteBack = { on: boolean; startStatus: string; reviewStatus: string; prStatus: string; doneStatus: string; moments: Record<WriteEvent, boolean> };
 const STATUS_OF = { start: "startStatus", review: "reviewStatus", pr: "prStatus", merged: "doneStatus" } as const;
 export const writeBackSettings = (): WriteBack => {
   const w = jiraWrite();
@@ -680,14 +641,8 @@ const plain = (text: string) => ({ type: "text", text });
 const linked = (href: string) => ({ type: "text", text: href, marks: [{ type: "link", attrs: { href } }] });
 const link = (url: string | undefined) => (url && /^https:\/\//.test(url) ? linked(url) : plain(url ?? ""));
 
-// What the camp says on a ticket at each moment, in its own fixed words: the words, then the pull
-// request's address when there is one. (Linear says the same: linear.service.ts.)
-export function momentWords(event: WriteEvent, detail: { branch?: string; url?: string }): { text: string; url?: string } {
-  if (event === "start") return { text: `Work started in Outpost ${OUTPOST.name}${detail.branch ? ` on branch ${detail.branch}` : ""}.` };
-  if (event === "review") return { text: `The work in Outpost ${OUTPOST.name} has finished${detail.branch ? ` on branch ${detail.branch}` : ""} and is ready to be looked over.` };
-  return { text: event === "pr" ? "Pull request opened: " : "Pull request merged: ", url: detail.url ?? "" };
-}
-function commentFor(event: WriteEvent, detail: { branch?: string; url?: string }) {
+// What the camp says at a moment (momentWords, tracker.service.ts), as Jira's own kind of text.
+function commentFor(event: WriteEvent, detail: WriteDetail) {
   const said = momentWords(event, detail);
   return said.url === undefined ? para(plain(said.text)) : para(plain(said.text), link(said.url));
 }
@@ -695,7 +650,7 @@ function commentFor(event: WriteEvent, detail: { branch?: string; url?: string }
 // What was done, in a line for you ("Commented on MP-544 and moved it to In Review"), or null
 // when write-back (or this moment of it) is off, Jira isn't linked, or there's no ticket. It never throws: a ticket
 // that can't be written to shouldn't stop your work, so the line says what went wrong instead.
-export async function writeBack(event: WriteEvent, key: string | undefined, detail: { branch?: string; url?: string } = {}): Promise<string | null> {
+export async function writeBack(event: WriteEvent, key: string | undefined, detail: WriteDetail = {}): Promise<string | null> {
   const w = writeBackSettings();
   if (!w.on || !w.moments[event] || !key || !JIRA_KEY.test(key) || !jiraConnected()) return null;
   const done: string[] = [];
@@ -715,3 +670,27 @@ export async function writeBack(event: WriteEvent, key: string | undefined, deta
     return `${done.length ? done.join(" and ") + ", then " : ""}Jira write-back for ${key} didn't go through: ${e.message}`;
   }
 }
+
+// ---------- A link to a ticket ----------
+// Which ticket a Jira link points at: https://<site>/browse/APP-123, or a board with one open
+// (?selectedIssue=APP-123). Only on the linked site's address when one is linked (another site's
+// APP-123 isn't yours), and otherwise on any Jira Cloud address.
+export function jiraKeyIn(link: string): string | null {
+  let u: URL;
+  try { u = new URL(String(link ?? "").trim()); } catch { return null; }
+  const site = fromEnvironment()?.siteUrl ?? record()?.siteUrl;
+  let own: URL | null = null;
+  try { own = site ? new URL(site) : null; } catch { /* a saved address that isn't one: any Jira Cloud address, then */ }
+  if (own ? u.origin !== own.origin : u.protocol !== "https:" || !CLOUD_HOST.test(u.hostname)) return null;
+  const key = (/^\/browse\/([^/]+)\/?$/.exec(u.pathname)?.[1] ?? u.searchParams.get("selectedIssue") ?? "").toUpperCase();
+  return JIRA_KEY.test(key) ? key : null;
+}
+
+// ---------- Jira, as one of the camp's trackers (tracker.service.ts) ----------
+export const jiraTracker: TicketTracker = {
+  id: "jira", name: "Jira", noun: "ticket", key: JIRA_KEY, note: JIRA_NOTE,
+  connected: jiraConnected, keyOf: jiraKeyIn,
+  pulled: () => pulledTickets(), find: findIssues, detail: ticketDetail, image: ticketImage, read: readIssue, tool: jiraTool,
+  writeSettings: writeBackSettings, saveWriteSettings: saveWriteBack, writesAt, writeBack,
+  fixable: (e) => e instanceof JiraError && e.fixable,
+};

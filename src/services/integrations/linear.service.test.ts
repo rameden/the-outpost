@@ -121,7 +121,7 @@ test("a saved filter becomes Linear's own filter, and the issues come back as th
 });
 
 test("an issue comes back as text with its comments in order, its links, and its images from Linear only", async () => {
-  const { uploadSaver } = await import("./jira.service.ts");
+  const { uploadSaver } = await import("./tracker.service.ts");
   const t = await l.readLinearIssue("eng-4", await uploadSaver("ENG-4"));
   assert.equal(t.key, "ENG-4");
   assert.match(t.text, /^# ENG-4: Dark mode flickers\n/);
@@ -203,43 +203,57 @@ test("issues come a page at a time, up to the most that are pulled, with the cur
   assert.equal(pull.more, true, "and it says there are more");
 });
 
-test("a trigger's filter fills in only its own parts, and only issues made since the trigger can start work", async () => {
+test("a trigger's filter fills in only its own parts, and it asks Linear only for what changed since it last looked, every page of it", async () => {
   const t = await import("../jobs/triggers.service.ts");
   await l.saveLinearFilter({ team: "", state: "", assignee: "anyone", label: "" });
-  // Linear, as a stand-in that keeps to the filter's createdAt: an old issue that a comment just
-  // brought to the top of the list, and one made after the trigger.
-  const made = "2026-12-01T00:00:00.000Z";
-  let issues = [{ ...ISSUE, id: "old", identifier: "ENG-2", createdAt: "2026-06-01T00:00:00.000Z", updatedAt: "2026-12-02T00:00:00.000Z" }];
-  answer = (q, v) => (q.includes("issues(")
-    ? { body: { data: { issues: { nodes: issues.filter((i) => !v.filter.createdAt || i.createdAt > v.filter.createdAt.gt), pageInfo: { hasNextPage: false, endCursor: null } } } } }
-    : defaultAnswer(q, v));
-  const trigger = { name: "agent-issues", kind: "linear" as const, task: "Fix it.", enabled: true, created: made, linear: { label: "agent" } };
-  t.saveTriggers([trigger]);
+  // Linear, as a stand-in that keeps to the filter's updatedAt and hands back two issues a page,
+  // newest change first.
+  const at = (day: number, n: number, createdAt = "2026-06-01T00:00:00.000Z") => ({ ...ISSUE, id: `u${n}`, identifier: `ENG-${n}`, createdAt, updatedAt: `2026-12-${String(day).padStart(2, "0")}T00:00:00.000Z` });
+  let issues = [at(1, 2), at(2, 3)];
+  answer = (q, v) => {
+    if (!q.includes("issues(")) return defaultAnswer(q, v);
+    const hits = issues.filter((i) => !v.filter.updatedAt || i.updatedAt >= v.filter.updatedAt.gte).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+    const from = Number(v.after ?? 0);
+    return { body: { data: { issues: { nodes: hits.slice(from, from + 2), pageInfo: { hasNextPage: from + 2 < hits.length, endCursor: String(from + 2) } } } } };
+  };
+  const lastAsked = () => seen.filter((x) => x.query?.includes("issues(")).at(-1)!.variables;
+  t.saveTriggers([{ name: "agent-issues", kind: "linear" as const, task: "Fix it.", enabled: true, created: "2026-12-01T00:00:00.000Z", linear: { label: "agent" } }]);
   const poll = async () => (await t.pollTrigger(t.loadTriggers()[0])).map((i) => i.id);
   assert.deepEqual(await poll(), [], "the first look only notes what's there");
-  const filter = seen.filter((x) => x.query?.includes("issues(")).at(-1)!.variables.filter;
+  const filter = lastAsked().filter;
   assert.equal(filter.assignee, undefined, "the camp's own assignee (anyone) is kept, not put back to \"me\"");
   assert.deepEqual(filter.labels, { some: { name: { eqIgnoreCase: "agent" } } });
-  assert.deepEqual(filter.createdAt, { gt: made });
-  issues = [{ ...issues[0], updatedAt: "2026-12-03T00:00:00.000Z" }, { ...ISSUE, id: "new", identifier: "ENG-9", createdAt: "2026-12-02T00:00:00.000Z" }];
-  assert.deepEqual(await poll(), ["ENG-9"], "the old issue bumped by a comment isn't new; the one made since is");
+  assert.equal(filter.updatedAt, undefined, "the first look reads everything the filter matches");
+  assert.equal(filter.createdAt, undefined, "and when an issue was made is no part of the filter");
+  assert.equal(t.loadTriggers()[0].cursor, "2026-12-02T00:00:00.000Z", "the cursor is the newest change it saw, in Linear's own words");
+
+  // A comment on an issue that was there, and an issue made in June given the label today.
+  issues = [at(1, 2), at(3, 3), at(3, 9)];
+  assert.deepEqual(await poll(), ["ENG-9"], "the one that came to match starts work; the one bumped by a comment doesn't");
+  assert.deepEqual(lastAsked().filter.updatedAt, { gte: "2026-12-02T00:00:00.000Z" }, "asked from the cursor on");
   assert.equal(t.loadTriggers()[0].lastError, undefined);
-  const made2 = (n: number) => ({ ...ISSUE, id: `n${n}`, identifier: `ENG-${n}`, createdAt: "2026-12-02T12:00:00.000Z" });
+
+  // Five changed in the same instant, over three pages: none is lost at a page's edge, or at the few-at-a-time limit.
+  issues = [...issues, ...[10, 11, 12, 13, 14].map((n) => at(4, n))];
+  assert.deepEqual(await poll(), ["ENG-10", "ENG-11", "ENG-12"]);
+  assert.equal(lastAsked().after, "6", "every page was read");
+  assert.deepEqual(await poll(), ["ENG-13", "ENG-14"]);
+  assert.deepEqual(await poll(), [], "and never twice");
 
   // A trigger primed before its filter was kept (an upgrade) is primed again: what it sees now is noted, not started.
   t.saveTriggers(t.loadTriggers().map(({ watching: _w, ...x }) => x));
-  issues = [...issues, made2(10)];
+  issues = [...issues, at(5, 20)];
   assert.deepEqual(await poll(), [], "primed again on the first look after the upgrade");
   assert.ok(t.loadTriggers()[0].watching);
-  issues = [...issues, made2(11)];
-  assert.deepEqual(await poll(), ["ENG-11"], "and then starts what's new");
+  issues = [...issues, at(6, 21)];
+  assert.deepEqual(await poll(), ["ENG-21"], "and then starts what's new");
 
   // So is one whose filter changes because the camp's own filter was edited.
-  issues = [...issues, made2(12)];
+  issues = [...issues, at(7, 22)];
   await l.saveLinearFilter({ team: "", state: "", assignee: "none", label: "" });
   assert.deepEqual(await poll(), [], "the camp's filter changed: primed again");
-  issues = [...issues, made2(13)];
-  assert.deepEqual(await poll(), ["ENG-13"]);
+  issues = [...issues, at(8, 23)];
+  assert.deepEqual(await poll(), ["ENG-23"]);
   assert.deepEqual(await poll(), [], "and never twice");
   await l.saveLinearFilter({ team: "", state: "", assignee: "me", label: "" });
 });

@@ -13,10 +13,9 @@ import { emit } from "../run/events.service.js";
 import { checkFailed, checkPending, gh, githubIdentity, type GithubIdentity } from "../integrations/github.service.js";
 import { handEdits, handEditsSection, notesAfterEdits } from "./handedits.service.js";
 import { writeUp } from "./prvoice.service.js";
-import { jiraConnected, ticketDetail } from "../integrations/jira.service.js";
-import { linearConnected, linearDetail } from "../integrations/linear.service.js";
 import { pullMerged } from "../integrations/jiramoments.service.js";
-import type { TicketRef } from "../integrations/writeback.service.js";
+import type { TicketDetail, TicketIn } from "../integrations/tracker.service.js";
+import { trackerOf } from "../integrations/trackers.service.js";
 import { loadLinks } from "./links.service.js";
 import { OUTPOST } from "../../config/outpost.js";
 import { checked, fail, tryGit } from "./repos.service.js";
@@ -83,10 +82,10 @@ export async function draftPullRequest(w: Where, opts: { expedition?: string; ba
   const first = mine[0];
   const last = [...mine].reverse().find((t) => !t.aside && t.status === "done" && t.reply.trim());
   const jira = mine.find((t) => t.jira)?.jira, linear = jira ? undefined : mine.find((t) => t.linear)?.linear, key = jira ?? linear;
-  let ticket: Awaited<ReturnType<typeof ticketDetail>> | null = null;
+  let ticket: TicketDetail | null = null;
   // The ticket from its own tracker: its summary titles the pull request.
-  const read = jira && jiraConnected() ? () => ticketDetail(jira) : linear && linearConnected() ? () => linearDetail(linear) : null;
-  if (read) { try { ticket = await read(); } catch { /* the description does without it */ } }
+  const at = trackerOf({ jira, linear });
+  if (at?.tracker.connected()) { try { ticket = await at.tracker.detail(at.key); } catch { /* the description does without it */ } }
 
   const base = opts.base || hit?.workspaces?.[w.link]?.base || (await tryGit(dir, ["merge-base", "HEAD", "origin/HEAD"]));
   const range = base ? `${base}..HEAD` : "HEAD~1..HEAD";
@@ -149,7 +148,7 @@ export async function updatePullRequest(w: Where, title: string, body: string): 
 }
 
 // The conversation a worktree belongs to (the latest one that worked in it), and its ticket in either tracker: { jira } or { linear }.
-export function ticketRefOf(w: Where, expedition?: string): TicketRef | undefined {
+export function ticketRefOf(w: Where, expedition?: string): TicketIn | undefined {
   const turns = allTurns();
   const hit = (expedition ? turns.find((t) => t.expedition === expedition) : undefined) ?? [...turns].reverse().find((t) => t.workspaces?.[w.link]?.path === w.path);
   if (!hit) return undefined;
