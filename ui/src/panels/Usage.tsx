@@ -1,6 +1,7 @@
 // Usage: what the camp has spent and your plan's limits (the budget and how many run at once
 // are changed in Settings), then the log of every expedition and job run.
 
+import { costWords } from "../../../src/shared/runners.ts";
 import { useState } from "react";
 import { ReviewSpend } from "../components/ReviewSpend.tsx";
 import { api, errorText } from "../services/api.service.ts";
@@ -122,7 +123,7 @@ export function Usage({ S, refresh, onOpenSettings }: { S: CampState; refresh: (
                     <time>{when(q.time)}</time>
                   </div>
                   <div className="meta">
-                    <b>{money(q.cost)}{q.runtime === "claude-code" ? " est." : ""}</b> · {took(q.seconds)} · {q.turns} {plural(q.turns, "turn")} · {kTok(total)} in ({cached}% cached) · {kTok(u.output)} out · {shortModel(q.model)} · {q.effort ?? "default"}
+                    <b>{costWords(q.runtime, money(q.cost))}</b> · {took(q.seconds)} · {q.turns} {plural(q.turns, "turn")} · {kTok(total)} in ({cached}% cached) · {kTok(u.output)} out · {shortModel(q.model)} · {q.effort ?? "default"}
                   </div>
                   {q.route && <Clamp><b>{autoName(q.route.choice)}</b> {q.route.steps.map((st) => `${shortModel(st.model)}${st.effort ? ` · ${st.effort}` : ""}: ${st.reason}`).join(" → ")}</Clamp>}
                   <Clamp><b>Asked</b> <MarkdownLine text={q.task} /></Clamp>

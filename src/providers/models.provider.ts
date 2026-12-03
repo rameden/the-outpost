@@ -11,12 +11,16 @@ import { isAutoChoice } from "../services/routing/routing.service.js";
 import { agentSettings, campRuntime, EFFORTS, type Effort, type Runtime } from "../services/outposts/settings.service.js";
 import { w } from "../services/crew/words.service.js";
 import { anthropicClient } from "./anthropic.provider.js";
+import { runnerModels } from "./runners.provider.js";
+import { runnerModel } from "./acp.provider.js";
 
 export const DEFAULT_MODEL = "claude-sonnet-5-5";
 
 // ---------- Models you can pick from ----------
 // provider: a model from another company (DeepSeek, Gemini, Groq, OpenAI, OpenRouter), named "<provider>:<model>". free: it costs nothing there.
-export type ModelInfo = { id: string; name: string; efforts: Effort[]; price?: string; provider?: string; free?: boolean };
+// runner: it runs through another company's CLI (acp.provider.ts), named "<runner>:<model>". subscription: on that CLI's own sign-in, so it has
+// no dollar cost here. auto: Auto may pick it (a runner's models are left out of Auto unless you add them).
+export type ModelInfo = { id: string; name: string; efforts: Effort[]; price?: string; provider?: string; free?: boolean; runner?: string; subscription?: boolean; auto?: boolean };
 
 // Used when the Models API can't be reached.
 const FALLBACK_MODELS: ModelInfo[] = [
@@ -44,7 +48,9 @@ export async function listModels(): Promise<{ models: ModelInfo[]; live: boolean
       });
     } catch { return []; /* it can't be reached just now: its models are left off the list */ }
   }));
-  return { models: [...claude.models, ...lists.flat()], live: claude.live };
+  // Last: the models of each runner you've switched on, when its CLI is there and connected.
+  const runners = await runnerModels(claude.models).catch(() => []);
+  return { models: [...claude.models, ...lists.flat(), ...runners], live: claude.live };
 }
 export async function claudeModels(): Promise<{ models: ModelInfo[]; live: boolean }> {
   const runtime = campRuntime();
@@ -101,6 +107,7 @@ export function resolveModel(spec: Pick<AgentSpec, "id" | "model" | "effort" | "
   const model = spec.forRun?.model ?? here?.model ?? s.model ?? spec.model ?? DEFAULT_MODEL;
   let effort = spec.forRun?.effort ?? (here?.model ? (here.effort as Effort | undefined) : undefined) ?? s.effort ?? spec.effort;
   if (isAutoChoice(model)) return { model }; // Auto chooses the effort along with the model, task by task
+  if (runnerModel(model)) return { model };  // a runner's CLI has no effort level the camp can set
   const info = knownModel(model);
   if (effort && info && !info.efforts.includes(effort)) effort = undefined;
   return { model, effort };

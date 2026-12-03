@@ -39,6 +39,9 @@ export type Route = {
   caps: { images: boolean; tools: boolean; serverTools: boolean; contextTokens: number; maxOutput: number; managesContext?: boolean };
   price: Rate | null;    // per million tokens; null: not known (said so in every estimate that uses it)
   free?: boolean;
+  // runner: it runs through another company's CLI. subscription: on that CLI's own sign-in (no dollar cost: its price is zero, and known).
+  runner?: string;
+  subscription?: boolean;
 };
 export const routeId = (model: string, effort?: Effort) => `${model}@${effort ?? "default"}`;
 
@@ -314,6 +317,7 @@ export type CandidateSnapshot = {
   now: number;
   health: Record<string, Health>;             // by route id, or by provider ("provider:<id>")
   credentials: Record<string, boolean>;       // provider → usable
+  unavailable?: Record<string, string>;       // provider → why it can't be used now, in plain words (a runner whose CLI is missing or signed out)
   workspace: { confidential: boolean; approvedProviders: string[]; exclude?: string[] };
   budgetLeftUsd?: number;
   evidence?: Evidence;
@@ -367,6 +371,7 @@ export const carried = (r: Pick<Route, "caps">, needs: Pick<TaskProfile["needs"]
 export function exclusionOf(r: Route, p: TaskProfile, s: CandidateSnapshot): string | null {
   if (s.workspace.exclude?.some((x) => r.model === x || r.model.startsWith(`${x}`))) return "excluded by your model policy";
   if (r.provider !== "anthropic" && s.workspace.confidential && !s.workspace.approvedProviders.includes(r.provider)) return "this project is confidential and the provider isn't approved for it";
+  if (s.unavailable?.[r.provider]) return s.unavailable[r.provider];
   if (!s.credentials[r.provider]) return "not connected";
   if (p.needs.images && !r.caps.images) return "can't be shown images";
   if (p.needs.tools && !r.caps.tools) return "can't call tools";
