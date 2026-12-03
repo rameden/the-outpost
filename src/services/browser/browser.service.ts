@@ -52,6 +52,7 @@ type Tab = BrowserTab & {
   refs: Map<string, number>; // the crew's element refs from its last read of the page, to backend node ids
   net: Requests; // its last requests, oldest first
   historyAsks?: number; // how many times its history has been asked for (historyChanged)
+  shooting?: Promise<unknown>; // pictures of it being taken now (tabSend)
 };
 // A stream from a page. tab: the tab it asked for; none means it follows the front tab.
 type Watcher = { res: ServerResponse; tab?: string; follows: boolean };
@@ -284,7 +285,21 @@ async function sessionOf(id: unknown): Promise<{ t: Tab; send: (method: string, 
   await t.ready;
   const c = chrome;
   if (!c || !t.session) throw refuse(404, "That tab has closed.");
-  return { t, send: (method, params = {}) => c.cdp.send(method, params, t.session) };
+  return { t, send: (method, params = {}) => tabSend(c, t, method, params) };
+}
+
+// Chrome changes a tab's metrics while it takes a picture of it and puts them back after, and input
+// sent meanwhile lands at the wrong scale: a click goes somewhere else on the page, or nowhere. A
+// recording takes a picture after every step, so input waits while a picture is being taken.
+async function tabSend(c: Chrome, t: Tab, method: string, params: Record<string, unknown>): Promise<any> {
+  if (method === "Page.captureScreenshot") {
+    const shot = c.cdp.send(method, params, t.session);
+    const all: Promise<unknown> = Promise.allSettled([t.shooting, shot]).then(() => { if (t.shooting === all) delete t.shooting; });
+    t.shooting = all;
+    return shot;
+  }
+  if (method.startsWith("Input.")) while (t.shooting) await t.shooting;
+  return c.cdp.send(method, params, t.session);
 }
 
 export async function openTab(url?: unknown): Promise<BrowserTab> {

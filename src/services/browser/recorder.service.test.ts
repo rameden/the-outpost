@@ -125,7 +125,6 @@ test("recording: clicks and typing become steps with locators and pictures, and 
   await steps(3);
   await click(tab, 100, 150);
   await steps(4);
-  if (process.env.DIAG_NOW) await diag("now");
   await b.inputTab(tab, { kind: "text", text: "s3cret-pass" });
   await steps(5);
   rec.noteRecording(tab, "about to save", false);

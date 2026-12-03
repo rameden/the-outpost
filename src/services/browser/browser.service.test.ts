@@ -217,7 +217,9 @@ test("the crew: a tab of their own, the driver while they act, taking over and g
   await assert.rejects(b.navigateTab(tab.id, `${at}/x`), /Take over/);
   await b.inputTab(mine.id, press);
 
-  // Take over: their tools wait; the page is yours.
+  // Take over: their tools wait; the page is yours. (They drive until 30 seconds after their last
+  // call, and on a busy machine the lines above can take that long: they act again first.)
+  await b.crewText(pilot);
   state = b.takeOver();
   assert.deepEqual(state.held, { ...pilot, tab: tab.id });
   assert.deepEqual(state.driver, { kind: "you" });
