@@ -37,6 +37,13 @@ export interface Flags {
   // this status and the error's message, and not put on file. Without it, it's a 500 on file.
   // (Only what the handler throws: the reading of the body before it is the same on every route.)
   fails?: Fails;
+  // Let in by a one-time link someone was sent, not by the key: the one way in for a request from
+  // a person who has no key. The rule is given the request before anything of it is read, and
+  // either refuses it or answers what it let in (the link, used up), which the handler gets as
+  // its body. Null says the way in is shut for now (no link is waiting): the request is then
+  // answered exactly as one with no key is anywhere else, so there's nothing there to find. Only an exact POST that reads its own body, within a limit it names, may have one,
+  // and it can be nothing else at once: not public, not for this machine only.
+  byLink?: (req: http.IncomingMessage) => unknown;
 }
 export interface Route extends Flags {
   method: Method;
@@ -49,9 +56,12 @@ export interface Route extends Flags {
   body?: Reader<unknown>;
 }
 
+// What the key's gate answers a request that has no key, or a wrong one.
+const NO_KEY = { error: "Missing or wrong camp token" };
+
 export const get = (path: string, handler: Handler, flags: Flags = {}): Route => ({ method: "GET", path, handler, ...flags });
 // A POST that reads nothing of its body; one that names its body's fields; one given a reader for all of it.
-export function post(path: string, handler: Handler, flags?: Flags): Route;
+export function post(path: string, handler: Handler<any>, flags?: Flags): Route;
 export function post<S extends Shape>(path: string, body: S, handler: Handler<Body<S>>, flags?: Flags): Route;
 export function post<B>(path: string, body: Reader<B>, handler: Handler<B>, flags?: Flags): Route;
 export function post(path: string, a: Handler | Shape | Reader<unknown>, b?: Handler<any> | Flags, c: Flags = {}): Route {
@@ -77,6 +87,7 @@ export function router(routes: Route[]): Find {
     if (r.keyInAddress && (r.method !== "GET" || (r.match ?? "exact") !== "exact" || r.public)) throw new Error(`routes: ${r.method} ${r.path} takes the key in the address, which only an exact GET behind the key may`);
     if ((r.bodyLimit !== undefined || r.raw) && r.method !== "POST") throw new Error(`routes: ${r.method} ${r.path} says how its body is read, which only a POST may`);
     if (r.body && (r.method !== "POST" || r.raw || r.public)) throw new Error(`routes: ${r.method} ${r.path} names its body's fields, which only a POST behind the key that has its body read may`);
+    if (r.byLink && (r.method !== "POST" || !r.raw || r.bodyLimit === undefined || !r.handler || r.public || r.localOnly || r.keyInAddress || (r.match ?? "exact") !== "exact")) throw new Error(`routes: ${r.method} ${r.path} is let in by a link, which only an exact POST that reads its own body within a limit may be, and nothing else besides`);
     if (r.method === "ANY" && (r.handler || !r.localOnly)) throw new Error(`routes: ${r.path} is for any method, which only a this-machine guard may be`);
     if ((r.match ?? "exact") !== "exact") { rest.push(r); continue; }
     const key = `${r.method} ${r.path}`;
@@ -97,7 +108,7 @@ export function router(routes: Route[]): Find {
 }
 
 // The request listener. The order is the one the server has always kept: the Host header, what
-// needs no key, the key, this machine only, the GETs, then the POSTs with their body read.
+// needs no key, what a one-time link lets in, the key, this machine only, the GETs, then the POSTs with their body read.
 export function listener(routes: Route[]): http.RequestListener {
   const find = router(routes);
   return async (req, res) => {
@@ -121,7 +132,13 @@ export function listener(routes: Route[]): http.RequestListener {
       const run = async (handler: Handler<any>) => { rule = route?.fails; await handler(ctx); };
 
       if (route?.public && route.handler) return await run(route.handler);
-      if (!authed) return send(res, 401, { error: "Missing or wrong camp token" });
+      if (route?.byLink && route.handler) {
+        const letIn = route.byLink(req);
+        if (letIn === null) return send(res, 401, NO_KEY);
+        ctx.body = letIn;
+        return await run(route.handler);
+      }
+      if (!authed) return send(res, 401, NO_KEY);
       if (route?.localOnly && !fromHere(req)) return send(res, 403, { error: notFromHere() });
       if (req.method === "GET" && route?.handler) return await run(route.handler);
       if (req.method !== "POST") return send(res, 404, { error: "Not found" });

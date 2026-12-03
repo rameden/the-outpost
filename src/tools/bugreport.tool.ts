@@ -49,14 +49,14 @@ export function bugReportFor(self: string): Tool[] {
 
   return [
     tool("bug_report",
-      "Bug reports the user recorded in the Browser panel: their steps on a page with a locator for each thing clicked or typed into, the console and the requests, and their notes. " +
+      "Bug reports the user recorded in the Browser panel, or was sent by someone else (those say so): their steps on a page with a locator for each thing clicked or typed into, the console and the requests, and their notes. " +
       "{action: \"list\"} lists them; {action: \"read\", id} gives one in full (steps, what failed, what the user said happened and expected); " +
       "{action: \"shot\", id, step} shows the picture taken after a step (step \"end\" for the page as they left it). Read one before replaying it.",
       { action: { type: "string", enum: ["list", "read", "shot"] }, id: ID, step: { type: ["number", "string"], description: "For shot: the step's number, or \"end\"." } }, ["action"],
       async ({ action, id, step }) => {
         if (action === "list") {
           const all = listReports();
-          return all.length ? all.slice(0, 50).map((r) => `- ${r.id} (${dateTime(r.created)}): ${r.title} — ${r.steps} steps on ${r.url}${r.failed ? `, ${r.failed} failed request${r.failed === 1 ? "" : "s"}` : ""}${r.errors ? `, ${r.errors} console error${r.errors === 1 ? "" : "s"}` : ""}`).join("\n")
+          return all.length ? all.slice(0, 50).map((r) => `- ${r.id} (${dateTime(r.created)}): ${r.title} — ${r.steps} steps on ${r.url}${r.failed ? `, ${r.failed} failed request${r.failed === 1 ? "" : "s"}` : ""}${r.errors ? `, ${r.errors} console error${r.errors === 1 ? "" : "s"}` : ""}${r.from ? ` (not recorded here: ${r.from === "link" ? "sent in through a link" : "imported from a file"})` : ""}`).join("\n")
             : "No bug reports have been recorded yet. The user records one with the Record button in the Browser panel.";
         }
         const r = report(id);

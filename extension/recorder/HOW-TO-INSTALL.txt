@@ -1,0 +1,42 @@
+OUTPOST RECORDER
+Record a bug as you see it, and send it to whoever asked.
+
+INSTALL IT (once, about a minute)
+
+1. Unzip this file. You get a folder called "outpost-recorder". Put it somewhere it can stay.
+2. In Chrome (or Edge, Brave, Arc), open:  chrome://extensions
+3. Turn on "Developer mode" (top right).
+4. Click "Load unpacked" and choose the "outpost-recorder" folder.
+5. Click the puzzle piece in the toolbar and pin "Outpost Recorder".
+
+RECORD A BUG
+
+1. Open the page where the bug happens.
+2. Click the Outpost Recorder button, then "Record this tab".
+3. Do what shows the bug. Click the button again any time to add a note, or to press
+   "This is where it went wrong" at the moment it does.
+4. Click the button and press "Stop". Say what happened and what you expected.
+5. Then either:
+   - "Save as a file", and send that .zip to whoever asked; or
+   - paste the upload link they gave you and press "Send". Chrome asks once whether the
+     recorder may reach that address: say yes. A link takes one report.
+     If it says the address asks for a sign-in at its door: press the button it shows to
+     open that address, sign in with your Google account (the one they added for you),
+     then come back and press "Send" again. The page you land on after signing in asks
+     for a key; you don't need one. If that doesn't work, save the file and send it.
+
+WHAT IT RECORDS, AND WHAT IT DOESN'T
+
+Only the tab you pressed Record on, and only until you press Stop: what you clicked and typed,
+the page's console messages, the requests the page made, and a picture of the tab after each step.
+
+What you type into a password or card field is never kept: the report only says that you typed
+there. Passwords and keys it can recognise elsewhere (in an address, in what a form sent) are
+masked before the report is made. The pictures show the page as you saw it, so don't record with
+something on screen you wouldn't send.
+
+Nothing leaves your computer until you save the file or press Send. The recorder has no access to
+any page until you press its button on that page, and it asks for nothing else.
+
+If the tab goes to a different website while you record, recording waits: click the button on the
+new page and press "Carry on recording here".

@@ -19,6 +19,7 @@
 // A picture of a tab (captureTab) is taken by Chrome itself, at the tab's own size and scale, and
 // screenshotTab saves one with the uploads, for the camera button to attach to a message.
 
+import { sensitiveField, type FieldInfo } from "../../shared/reportbuild.js";
 import type { ServerResponse } from "node:http";
 import type { BrowserLookback, BrowserRecording } from "../../shared/bugreport.js";
 import { BROWSER_SIZES, type BrowserConsoleLine, type BrowserEvaluate, type BrowserRequest, type BrowserRequestDetails, type BrowserResponseBody, type BrowserCrew, type BrowserDriver, type BrowserEmulation, type BrowserFrame, type BrowserInput, type BrowserScreenshot, type BrowserState, type BrowserTab } from "../../shared/browser.js";
@@ -1035,14 +1036,8 @@ const FIELD_INFO = `function () {
   return { tag: e.tagName.toLowerCase(), type: (e.getAttribute("type") || "").toLowerCase(), auto: (e.getAttribute("autocomplete") || "").toLowerCase(),
     name: (e.getAttribute("name") || "") + " " + (e.id || ""), editable: !!(e.isContentEditable || (/^(input|textarea|select)$/i.test(e.tagName) && !e.disabled && !e.readOnly)) };
 }`;
-export type FieldInfo = { tag: string; type: string; auto: string; name: string; editable: boolean };
-// A field the crew doesn't type into: a password, a one-time code, or a card's details.
-export function sensitiveField(f: FieldInfo | null): string | null {
-  if (!f) return null;
-  if (f.type === "password" || /(^|\s)(current-password|new-password|one-time-code)\b/.test(f.auto)) return "a password field";
-  if (/(^|\s)cc-/.test(f.auto) || /\b(card.?num|cc.?num|cvv|cvc|card.?code|security.?code)/i.test(f.name.replace(/[-_]/g, " ").replace(/\s+/g, " "))) return "a card details field";
-  return null;
-}
+// (The rule itself is shared with the recorder extension: src/shared/reportbuild.ts.)
+export { sensitiveField, type FieldInfo };
 async function fieldOf(send: (m: string, p?: Record<string, unknown>) => Promise<any>, objectId?: string): Promise<FieldInfo | null> {
   let target = objectId;
   if (!target) target = (await send("Runtime.evaluate", { expression: "document.activeElement" }))?.result?.objectId;

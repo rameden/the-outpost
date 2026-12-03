@@ -43,3 +43,19 @@ export async function readJson(req: http.IncomingMessage, limit = MAX_BODY): Pro
   try { return JSON.parse(Buffer.concat(chunks).toString("utf8")); }
   catch { throw refuse(400, "The request wasn't valid JSON."); }
 }
+
+// A request's body as bytes, for a route that takes a file as it is. Over the limit it's refused
+// the way readJson refuses: the rest read and thrown away so the sender hears why, unless it's far over.
+export async function readBytes(req: http.IncomingMessage, limit: number): Promise<Buffer> {
+  let size = 0;
+  const chunks: Buffer[] = [];
+  const tooLarge = () => refuse(413, `Too large (${Math.round(limit / 1024 / 1024)} MB at most)`);
+  for await (const chunk of req) {
+    size += chunk.length;
+    if (size > limit * 2) throw tooLarge();
+    if (size > limit) { chunks.length = 0; continue; }
+    chunks.push(chunk);
+  }
+  if (size > limit) throw tooLarge();
+  return Buffer.concat(chunks);
+}

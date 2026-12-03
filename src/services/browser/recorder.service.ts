@@ -26,14 +26,14 @@ import type { BrowserConsoleLine, BrowserRequest } from "../../shared/browser.js
 import type { BrowserRecording, BugReport, BugReportSummary, ReportStep } from "../../shared/bugreport.js";
 import { refuse } from "../../utils/http.js";
 import { listReports, MAX_REPORTS, newReportId, saveReport } from "../../stores/bugreports.store.js";
-import { requestDetails, responseBody, sensitiveField, setRecording, tabDriver, tabNowOf, tapBrowser, type FieldInfo } from "./browser.service.js";
+import { requestDetails, responseBody, setRecording, tabDriver, tabNowOf, tapBrowser } from "./browser.service.js";
 import { addStep, buildReport, type NewStep, type RecordedRequest } from "./bugreport.service.js";
-import { RECORDER_BINDING, RECORDER_WORLD, recorderScript, tidyLocator } from "./locators.service.js";
+import { heardStep } from "../../shared/reportbuild.js";
+import { RECORDER_BINDING, RECORDER_WORLD, recorderScript } from "./locators.service.js";
 
 export const SHOT_AFTER_MS = 400;
 export const SHOT_QUALITY = 55;
 const MAX_SHOT_BYTES = 80 * 1024 * 1024; // all of one recording's pictures together
-const MAX_MESSAGE = 30_000;
 const MAX_LINES = 400, MAX_REQUESTS = 600;
 export const MAX_BODIES = 40;
 
@@ -116,29 +116,7 @@ function heardOn(tab: string, payload: string) {
 // What the page's recorder said, as a step. The page isn't trusted: only what has the right shape
 // is kept, and only from the script this setting-up put in (ear).
 export function heardFrom(payload: string, ear: string, here: string, now = Date.now()): Heard | null {
-  if (payload.length > MAX_MESSAGE) return null;
-  let m: Record<string, unknown>;
-  try { m = JSON.parse(payload); } catch { return null; }
-  if (!m || typeof m !== "object" || m.g !== ear) return null;
-  const url = web(m.url) ? String(m.url).slice(0, 2000) : here;
-  const target = tidyLocator(m.target);
-  const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? Math.round(v) : 0);
-  // When it happened in the page (the same clock as here), so a request a click set off comes after
-  // the click, not before the word of it arrived.
-  const when = typeof m.t === "number" && Math.abs(m.t - now) < 5000 ? m.t : now;
-  const step = (st: NewStep, secret?: Heard["secret"]): Heard => ({ step: st, when, ...(secret ? { secret } : {}) });
-  if (m.kind === "click" && target) return step({ kind: "click", target, x: num(m.x), y: num(m.y), at: 0, url });
-  if (m.kind === "type" && target && typeof m.text === "string") {
-    if (sensitiveField((m.field ?? null) as FieldInfo | null)) return step({ kind: "type", target, text: "", masked: true, at: 0, url }, { css: target.css, text: m.text });
-    return step({ kind: "type", target, text: m.text.slice(0, 5000), at: 0, url });
-  }
-  if (m.kind === "select" && target && typeof m.value === "string") return step({ kind: "select", target, value: m.value.slice(0, 500), ...(typeof m.option === "string" && m.option ? { option: m.option.slice(0, 120) } : {}), at: 0, url });
-  if (m.kind === "key" && typeof m.key === "string" && m.key.length <= 20) {
-    const modifiers = (Array.isArray(m.modifiers) ? m.modifiers : []).filter((x): x is string => ["alt", "ctrl", "meta", "shift"].includes(x as string));
-    return step({ kind: "key", key: m.key, code: typeof m.code === "string" ? m.code.slice(0, 20) : "", modifiers, ...(target ? { target } : {}), at: 0, url });
-  }
-  if (m.kind === "scroll") return step({ kind: "scroll", x: num(m.x), y: num(m.y), ...(target ? { target } : {}), at: 0, url });
-  return null;
+  return heardStep(payload, here, now, ear); // (the shape checks are shared with the recorder extension)
 }
 
 // ---- recording ----

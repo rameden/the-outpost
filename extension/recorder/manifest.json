@@ -1,0 +1,15 @@
+{
+  "manifest_version": 3,
+  "name": "Outpost Recorder",
+  "version": "0.1.0",
+  "description": "Record what you do on one tab as a bug report: your steps, the console, the requests and a picture after each step. Save it as a file or send it to an Outpost.",
+  "icons": { "16": "icon-16.png", "32": "icon-32.png", "48": "icon-48.png", "128": "icon-128.png" },
+  "action": {
+    "default_title": "Outpost Recorder: record this tab as a bug report",
+    "default_icon": { "16": "icon-16.png", "32": "icon-32.png", "48": "icon-48.png" },
+    "default_popup": "popup.html"
+  },
+  "background": { "service_worker": "background.js" },
+  "permissions": ["activeTab", "scripting", "storage"],
+  "optional_host_permissions": ["https://*/*", "http://*/*"]
+}

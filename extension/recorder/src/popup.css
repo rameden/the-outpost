@@ -1,0 +1,21 @@
+/* Outpost Recorder's popup. Its own few colours, light and dark by the browser's setting. */
+:root { --ground: #fbf8f1; --ink: #1d1b16; --muted: #6b665a; --line: #d9d2c1; --field: #fff; --accent: #2f5d8a; --rec: #c0392b; color-scheme: light dark; }
+@media (prefers-color-scheme: dark) { :root { --ground: #1c1b18; --ink: #ece7da; --muted: #a39d8e; --line: #3a372f; --field: #24231f; --accent: #8fb8de; --rec: #e36a5c; } }
+* { box-sizing: border-box; }
+body { margin: 0; width: 340px; background: var(--ground); color: var(--ink); font: 13px/1.45 system-ui, sans-serif; }
+main { padding: 14px; display: grid; gap: 10px; }
+h1 { margin: 0; font-size: 14px; }
+p { margin: 0; }
+.muted { color: var(--muted); font-size: 12px; }
+.row { display: flex; gap: 8px; flex-wrap: wrap; }
+label { display: grid; gap: 3px; font-size: 12px; color: var(--muted); }
+input, textarea { width: 100%; padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--field); color: var(--ink); font: inherit; }
+textarea { resize: vertical; min-height: 52px; }
+button { padding: 6px 12px; border: 1px solid var(--line); border-radius: 6px; background: var(--field); color: var(--ink); font: inherit; cursor: pointer; }
+button:disabled { opacity: 0.55; cursor: default; }
+button.main { border-color: var(--accent); background: var(--accent); color: var(--ground); }
+button.rec { border-color: var(--rec); background: var(--rec); color: #fff; }
+input:focus-visible, textarea:focus-visible, button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.dot { display: inline-block; width: 9px; height: 9px; margin-right: 6px; border-radius: 50%; background: var(--rec); }
+.error { color: var(--rec); }
+hr { width: 100%; margin: 2px 0; border: 0; border-top: 1px solid var(--line); }

@@ -222,6 +222,14 @@
 .popover.browser-reports-menu { width: 300px; max-height: 320px; overflow-y: auto; }
 .browser-reports-menu .mention-item { display: grid; gap: 1px; text-align: left; }
 .browser-reports-menu .mention-item > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.browser-reports-from { margin-top: 4px; padding-top: 4px; border-top: 1px solid var(--border); }
+.browser-ask-about { margin: 0; color: var(--muted); }
+.browser-ask-link { display: flex; gap: 6px; }
+.browser-ask-link > input { flex: 1; min-width: 0; font: 12px var(--mono); }
+.browser-ask-waiting { margin: 0; padding: 0; list-style: none; display: grid; gap: 4px; }
+.browser-ask-waiting > li { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.browser-ask-waiting small { color: var(--muted); }
+.browser-report-from { color: var(--text); }
 .browser-record { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin: 6px 12px 0; padding: 4px 4px 4px 10px; border-radius: 6px; background: var(--bad-soft); color: var(--text); font-size: 12px; }
 .browser-record-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--bad); animation: browser-record-pulse 1.4s ease-in-out infinite; }
 @keyframes browser-record-pulse { 50% { opacity: .35; } }
@@ -272,3 +280,5 @@
 .browser-lookback-dot { position: absolute; top: 3px; right: 3px; width: 6px; height: 6px; border-radius: 50%; background: var(--accent); }
 .popover.browser-lookback-menu { width: 260px; }
 .browser-lookback-menu .browser-look-head { white-space: normal; }
+
+.browser-ask-door code { font: 12px var(--mono); }

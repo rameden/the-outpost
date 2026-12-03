@@ -11,6 +11,8 @@
 // or card field is never in it (the step says masked), and whatever the outpost's redaction knows
 // as a credential is replaced before it's saved.
 
+// (A field an older Outpost can leave unread, like `from`, is added without a new version: the
+// number goes up when a report written the new way would be misread by one that only knows the old.)
 export const BUG_REPORT_VERSION = 1;
 
 // What a step was done to, most telling first: a test id, then role and accessible name, the
@@ -54,6 +56,12 @@ export type ReportRequest = {
   requestBody?: string; responseBody?: string;
 };
 
+// Where a report that wasn't recorded in this outpost's own browser came from: a file someone
+// handed over (name: the file's), or one of the upload links you made with "Ask for a bug report"
+// (name: what you called the link). Put on by the outpost as the report arrives, never taken from
+// whoever sent it. Everything in such a report is someone else's account of a page.
+export type ReportOrigin = { via: "file" | "link"; at: string; name?: string };
+
 export type BugReport = {
   version: number;
   id: string;
@@ -72,10 +80,14 @@ export type BugReport = {
   console: ReportConsoleLine[];
   network: ReportRequest[];
   endShot?: string; // the page as it was when you stopped
+  from?: ReportOrigin; // only on one that came from outside
 };
 
 // One line of the list of reports (GET /api/browser/reports).
-export type BugReportSummary = { id: string; title: string; created: string; url: string; steps: number; errors: number; failed: number };
+export type BugReportSummary = { id: string; title: string; created: string; url: string; steps: number; errors: number; failed: number; from?: ReportOrigin["via"] };
+
+// An upload link that's waiting for its report (GET /api/browser/report/links): never the link itself.
+export type ReportLink = { id: string; name: string; made: string; expires: string };
 
 // While one is being made, in the browser's state.
 export type BrowserRecording = { tab: string; since: number; steps: number };
@@ -98,6 +110,13 @@ export type BrowserLookback = { paused?: true; held?: true; since: number };
 //   POST /api/browser/report/draft   { id }                           → { draft: BugTicketDraft }
 //   POST /api/browser/lookback        { on?, paused? }                 → { lookback?: BrowserLookback }
 //   POST /api/browser/lookback/report { tab, title?, expected?, actual?, wrong? } → { report: BugReportSummary }
+//   POST /api/browser/report/import  { name, data }                   → { report: BugReportSummary }   a report's archive, base64
+//   GET  /api/browser/report/links                                    → { links: ReportLink[], addresses: string[] }
+//   POST /api/browser/report/link    { name, origin }                 → { link, hours, links }         a one-time upload link
+//   POST /api/browser/report/link/revoke { id }                       → { links }
+// And one that isn't for this machine only, nor behind the key (routes/inbox.routes.ts): it takes a
+// report from whoever holds a link made above, once.
+//   POST /api/report-inbox           the archive as the body, Authorization: Bearer <the link's token> → { ok: true }
 // A ticket drafted from a report: nothing is filed until you save it in the ticket's own form.
 export type BugTicketDraft = { title: string; criteria: string[]; description: string; labels: string[]; priority: "low" | "medium" | "high"; from: { kind: "report"; id: string; title: string } };
 

@@ -236,17 +236,8 @@ export function playwrightLocator(l: StepLocator): string {
   return `page.locator(${q(l.css)})`;
 }
 
-// What the page said a locator is, kept only if it has the right shape (the page isn't trusted).
-export function tidyLocator(v: unknown): StepLocator | undefined {
-  if (!v || typeof v !== "object") return undefined;
-  const o = v as Record<string, unknown>;
-  const s = (k: string, max: number) => (typeof o[k] === "string" && o[k] ? String(o[k]).slice(0, max) : undefined);
-  const css = s("css", 600), tag = s("tag", 40);
-  if (!css || !tag) return undefined;
-  const out: StepLocator = { tag, css };
-  for (const k of ["testId", "role", "name", "label", "placeholder", "text"] as const) { const x = s(k, 120); if (x) out[k] = x; }
-  return out;
-}
+// What the page said a locator is, kept only if it has the right shape: shared with the recorder extension.
+export { tidyLocator } from "../../shared/reportbuild.js";
 
 // The recorder as it's put into a page: tagged with ear, the setting-up of the page it belongs to.
 export const recorderScript = (ear: string) => `globalThis.__outpostEar = ${JSON.stringify(ear)};\n${RECORDER_SCRIPT}`;

@@ -9,7 +9,10 @@ import { noteRecording, startRecording, stopRecording } from "../services/browse
 import { reportLookback, setLookbackMode } from "../services/browser/lookback.service.js";
 import { ticketDraftOf } from "../services/browser/bugreport.service.js";
 import { listReports, loadReport, removeReport, reportShot } from "../stores/bugreports.store.js";
-import { refuse, send } from "../utils/http.js";
+import { importReport, MAX_REPORT_ARCHIVE } from "../services/browser/reportimport.service.js";
+import { makeReportLink, reportLinks, revokeReportLink } from "../services/browser/reportlinks.service.js";
+import { ACCESS, fromElsewhere } from "../services/outposts/here.service.js";
+import { fixableOr, refuse, send } from "../utils/http.js";
 import { sent } from "../utils/body.js";
 import { get, post, guard, type Route } from "./router.js";
 import type { BrowserBookmark } from "../shared/browser.js";
@@ -18,6 +21,8 @@ import type { BrowserBookmark } from "../shared/browser.js";
 const changed = (bookmarks: BrowserBookmark[]) => { bookmarksChanged(); return { bookmarks }; };
 
 const reportOr404 = (id: unknown) => { const r = loadReport(id); if (!r) throw refuse(404, "That report isn't there any more."); return r; };
+
+const reachedAt = () => [...ACCESS.proxied.map((n) => `https://${n}`), ...(fromElsewhere() ? [fromElsewhere()!.replace(/\/$/, "")] : [])];
 
 export const browserRoutes: Route[] = [
   // What there is: never starts Chrome.
@@ -77,6 +82,18 @@ export const browserRoutes: Route[] = [
   post("/api/browser/report/remove", { id: sent }, ({ res, body }) => { removeReport(body.id); return send(res, 200, { reports: listReports() }); }, { localOnly: true }),
   // A ticket drafted from a report (BugTicketDraft). Nothing is filed: the ticket's form opens with it.
   post("/api/browser/report/draft", { id: sent }, ({ res, body }) => send(res, 200, { draft: ticketDraftOf(reportOr404(body.id)) }), { localOnly: true }),
+  // A report made somewhere else (the recorder extension's .zip), handed over as a file: { name, data } with
+  // the archive as base64. Nothing in it is trusted (reportimport.service.ts).
+  post("/api/browser/report/import", { name: sent, data: sent }, ({ res, body }) => {
+    if (typeof body.data !== "string" || !body.data) throw refuse(400, "Choose the report's file first.");
+    return send(res, 200, { report: importReport(Buffer.from(body.data, "base64"), { via: "file", name: typeof body.name === "string" ? body.name : "" }) });
+  }, { localOnly: true, bodyLimit: Math.ceil(MAX_REPORT_ARCHIVE * 1.4) + 4096, fails: fixableOr(500) }),
+  // Upload links (reportlinks.service.ts): one lets someone with no key send a single report in,
+  // through POST /api/report-inbox. Making, listing and taking them back is yours, on this machine.
+  // addresses: the names this outpost is known to be reached by from elsewhere, to offer for a link.
+  get("/api/browser/report/links", ({ res }) => send(res, 200, { links: reportLinks(), addresses: reachedAt() }), { localOnly: true }),
+  post("/api/browser/report/link", { name: sent, origin: sent }, ({ res, body }) => send(res, 200, makeReportLink(body.name, body.origin)), { localOnly: true }),
+  post("/api/browser/report/link/revoke", { id: sent }, ({ res, body }) => send(res, 200, { links: revokeReportLink(body.id) }), { localOnly: true }),
   // Whatever else is asked of the browser, by any method, is refused from another machine before it is not found.
   guard("/api/browser"),
   guard("/api/browser/", { match: "prefix" }),
