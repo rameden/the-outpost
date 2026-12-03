@@ -18,7 +18,8 @@
 // one that finds a dead owner's Chrome still running ends it and takes the profile.
 
 import { execFileSync, spawn, type ChildProcess } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, readlinkSync, rmSync, writeFileSync } from "node:fs";
+import { randomUUID } from "node:crypto";
+import { existsSync, mkdirSync, readFileSync, readlinkSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, hostname, uptime } from "node:os";
 import { dirname, join } from "node:path";
 import { Cdp } from "./cdp.service.js";
@@ -82,10 +83,16 @@ export function chromeArgs(profile: string): string[] {
 
 // boot: when this machine started, as near as it can be told. A file left by a machine that lost
 // power names pids that mean something else after the restart, so one from another boot counts for nothing.
-type Owner = { pid: number; host: string; chrome?: number; at: number; boot: number };
+// born: when the owning process itself started, as the system tells it (bornOf). A pid is handed
+// to another process once its own has gone, and a stranger with the owner's number is no owner.
+// token: this claim's own, so a process can tell its file from one made in its place.
+type Owner = { pid: number; host: string; chrome?: number; at: number; boot: number; born?: string; token?: string };
 const BOOT_SLACK_MS = 2 * 60_000;
 const bootTime = () => Date.now() - uptime() * 1000;
-const owning = (me: number, chrome?: number): Owner => ({ pid: me, host: hostname(), ...(chrome ? { chrome } : {}), at: Date.now(), boot: Math.round(bootTime()) });
+const owning = (me: number, token: string, chrome?: number): Owner => {
+  const born = bornOf(me);
+  return { pid: me, host: hostname(), ...(chrome ? { chrome } : {}), at: Date.now(), boot: Math.round(bootTime()), ...(born ? { born } : {}), token };
+};
 const ownerFile = (profile: string) => join(dirname(profile), "profile.owner.json");
 const LAUNCHING_MS = 60_000; // an owner that hasn't said which Chrome is its own is still starting it, for this long
 
@@ -94,12 +101,30 @@ function alive(pid: number): boolean {
   catch (e) { return (e as NodeJS.ErrnoException).code === "EPERM"; } // (there, and someone else's)
 }
 
+// When a process started, in the system's own words: the same every time it's asked of the same
+// process, and not of another that has its number later. Linux counts it in ticks since the
+// machine started (/proc/<pid>/stat); macOS gives a date (ps). null: gone, or nowhere to ask (Windows).
+export function bornOf(pid: number): string | null {
+  try {
+    if (process.platform === "linux") {
+      const stat = readFileSync(`/proc/${pid}/stat`, "utf8");
+      // (The name, in brackets, can hold anything: what follows the last bracket is the numbers, the 20th of them the start.)
+      return stat.slice(stat.lastIndexOf(")") + 2).split(" ")[19] || null;
+    }
+    if (process.platform === "win32") return null;
+    return execFileSync("ps", ["-p", String(pid), "-o", "lstart="], { encoding: "utf8", env: { ...process.env, LC_ALL: "C" }, stdio: ["ignore", "pipe", "ignore"] }).trim() || null;
+  } catch { return null; }
+}
+
+const readOwner = (profile: string): Owner | null => { try { return JSON.parse(readFileSync(ownerFile(profile), "utf8")) as Owner; } catch { return null; } };
+
 // Who owns the profile now, if they're still there: another process with its Chrome up, or starting it.
 export function profileOwner(profile: string, me = process.pid): Owner | null {
-  let o: Owner;
-  try { o = JSON.parse(readFileSync(ownerFile(profile), "utf8")); } catch { return null; }
+  const o = readOwner(profile);
   if (!o || !Number.isInteger(o.pid) || o.pid === me || o.host !== hostname() || !alive(o.pid)) return null;
   if (Math.abs(Number(o.boot) - bootTime()) > BOOT_SLACK_MS) return null; // (written before this machine last started)
+  // (Something has that number, but it started at another time: not the process that wrote this.)
+  if (typeof o.born === "string") { const born = bornOf(o.pid); if (born && born !== o.born) return null; }
   if (Number.isInteger(o.chrome) ? !chromeOn(o.chrome!, profile) : Date.now() - Number(o.at) > LAUNCHING_MS) return null; // (its Chrome has gone: it holds nothing)
   return o;
 }
@@ -120,22 +145,46 @@ export class BrowserInUse extends Error {
   }
 }
 
-// Take the profile for this process, or throw BrowserInUse. (Made with "wx", so of two that try at once one finds the other's.)
-function claim(profile: string, me: number) {
+// Take the profile for this process, or throw BrowserInUse. The file is made with "wx", so of two
+// that try at once only one makes it. Two that find a dead owner's file at the same moment can
+// both get past that (one removes the file the other has just made), so the file is read back:
+// here, and again before Chrome is started and once its pid is written (stillOurs). Whoever finds
+// another's token there lets go.
+function claim(profile: string, me: number): string {
   const file = ownerFile(profile);
+  const token = randomUUID();
+  const take = () => {
+    try { writeFileSync(file, JSON.stringify(owning(me, token)), { flag: "wx" }); }
+    catch (e) { if ((e as NodeJS.ErrnoException).code !== "EEXIST") throw e; return false; }
+    return readOwner(profile)?.token === token;
+  };
   for (let tries = 0; ; tries++) {
+    if (take()) return token;
+    let was = "";
+    try { was = readFileSync(file, "utf8"); } catch { /* gone already */ }
     const other = profileOwner(profile, me);
     if (other) throw new BrowserInUse(other.pid);
-    try { writeFileSync(file, JSON.stringify(owning(me)), { flag: "wx" }); return; }
-    catch (e) {
-      if ((e as NodeJS.ErrnoException).code !== "EEXIST" || tries > 2) throw e;
-      if (!profileOwner(profile, me)) rmSync(file, { force: true }); // (a dead owner's, or our own from before)
-    }
+    if (tries > 3) throw new Error("The browser's profile couldn't be taken: its owner file keeps changing.");
+    // A dead owner's, or our own from before: taken away, if it's still the one that was looked
+    // at (another process may have made its own there since).
+    try { if (readFileSync(file, "utf8") === was) rmSync(file, { force: true }); } catch { /* gone already */ }
   }
 }
-function release(profile: string, me: number) {
-  try { if ((JSON.parse(readFileSync(ownerFile(profile), "utf8")) as Owner).pid === me) rmSync(ownerFile(profile), { force: true }); }
-  catch { /* none, or unreadable: nothing of ours to take away */ }
+// Is the profile still this claim's? If another process has it now, BrowserInUse.
+function stillOurs(profile: string, token: string) {
+  const o = readOwner(profile);
+  if (o?.token !== token) throw new BrowserInUse(o && Number.isInteger(o.pid) ? o.pid : 0);
+}
+// Written whole or not at all (a file beside it, renamed over it): nobody reads half of one.
+function writeOwner(profile: string, o: Owner) {
+  const file = ownerFile(profile), part = `${file}.${o.token}.part`;
+  writeFileSync(part, JSON.stringify(o));
+  try { renameSync(part, file); } catch (e) { rmSync(part, { force: true }); throw e; }
+}
+// (With a token: only that claim's file. Without: any file of this process's.)
+function release(profile: string, me: number, token?: string) {
+  const o = readOwner(profile);
+  if (o && o.pid === me && (!token || o.token === token)) rmSync(ownerFile(profile), { force: true });
 }
 
 // ---- starting and stopping ----
@@ -156,18 +205,24 @@ export function endLaunches(): void {
 // Start Chrome and connect to it. Fails with words the panel can show. A cold start on a busy machine
 // (a CI runner with every test file going at once) can pass 20 seconds, so it is given 40.
 // me: the process the profile is taken for (a test's stand-in for another process).
-export async function launchChrome(path: string, profile = profileDir(), timeoutMs = 40_000, me = process.pid): Promise<Chrome> {
+// seams: for tests, something to do once the profile is taken and before Chrome is started.
+export async function launchChrome(path: string, profile = profileDir(), timeoutMs = 40_000, me = process.pid, seams: { taken?: () => void } = {}): Promise<Chrome> {
   mkdirSync(profile, { recursive: true });
-  claim(profile, me);
+  const token = claim(profile, me);
   let l: Launch | undefined;
   try {
+    seams.taken?.();
+    stillOurs(profile, token); // (before anything of the last owner's is touched)
     const portFile = join(profile, "DevToolsActivePort");
     rmSync(portFile, { force: true }); // the last Chrome's, if it didn't tidy up
     endLeftover(profile);
     const proc = spawn(path, chromeArgs(profile), { stdio: ["ignore", "ignore", "pipe"] });
     const launch: Launch = (l = { proc });
     launching.add(launch);
-    if (proc.pid) writeFileSync(ownerFile(profile), JSON.stringify(owning(me, proc.pid)));
+    // Which Chrome is this owner's, written only over this claim's own file, and read back.
+    stillOurs(profile, token);
+    if (proc.pid) writeOwner(profile, owning(me, token, proc.pid));
+    stillOurs(profile, token);
     let said = "";
     proc.stderr?.on("data", (d) => { said = (said + d).slice(-2000); });
     const { ws, port } = await new Promise<{ ws: string; port: number }>((resolve, reject) => {
@@ -195,7 +250,7 @@ export async function launchChrome(path: string, profile = profileDir(), timeout
     try { l?.proc.kill("SIGKILL"); } catch { /* already gone */ }
     l?.proc.stderr?.destroy();
     l?.proc.unref();
-    release(profile, me);
+    release(profile, me, token);
     throw l?.ended ? new Error(l.ended) : e;
   } finally { if (l) launching.delete(l); }
 }
