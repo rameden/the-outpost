@@ -17,6 +17,7 @@ import { editFileFor, listDirFor, globFor, grepFor, outlineFor } from "../tools/
 import { gitFor } from "../tools/git.tool.js";
 import { jiraTool } from "../services/integrations/jira.service.js";
 import { linearTool } from "../services/integrations/linear.service.js";
+import { figmaTools } from "../services/integrations/figma.service.js";
 import { calendarTool } from "../services/integrations/gcal.service.js";
 import { pullRequestFor, postReviewFor, describePrFor } from "../tools/prtool.tool.js";
 import { studyPullRequestsTool } from "../services/projects/prstudy.service.js";
@@ -165,7 +166,7 @@ export const ROSTER: Record<string, AgentSpec> = {
       "change; make focused changes with edit_file (write_file only for new files); and prove your " +
       "work with a check that fits the size of the change." + NOTES_RULE + CHECK_TO_SIZE,
     {
-      tools: [readFileFor("artificer"), viewFileFor("artificer"), ...search("artificer"), writeFileFor("artificer"), editFileFor("artificer"), bash, ...browserFor("artificer"), wikiWrite(["notes"]), rememberTool("artificer"), recallTool("artificer")],
+      tools: [readFileFor("artificer"), viewFileFor("artificer"), ...search("artificer"), writeFileFor("artificer"), editFileFor("artificer"), bash, ...browserFor("artificer"), ...figmaTools(), wikiWrite(["notes"]), rememberTool("artificer"), recallTool("artificer")],
       skillDirs: ["skills/shared", "skills/artificer"],
       maxTurns: 60, // read, edit, test, repeat: code work takes many turns
       effort: "high",
@@ -204,6 +205,7 @@ function addedMember(m: Identity): AgentSpec {
       ...(a.wiki ? [wikiWrite(["notes"])] : []),
       ...(a.images ? [generateImageFor(m.id)] : []),
       ...(a.browser ? browserFor(m.id) : []),
+      ...(a.design ? figmaTools() : []),
       rememberTool(m.id), recallTool(m.id),
     ],
     skillDirs: ["skills/shared", `skills/${m.id}`],

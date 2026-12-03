@@ -24,6 +24,7 @@
 import { linearFilter, linearWrite, setLinearFilter, setLinearWrite, JIRA_MOMENTS, LINEAR_FILTER_DEFAULT, type LinearFilter, type WriteInput } from "../outposts/settings.service.js";
 import type { Tool } from "../../tools/tools.tool.js";
 import { keyLink, type KeyStatus } from "./keylink.service.js";
+import { figmaLines } from "../../utils/figmalinks.js";
 import { extractCriteria, momentWords, uploadSaver, type JiraCard, type JiraDetail, type JiraRef, type ReadTicket, type SaveImage, type WriteBack, type WriteEvent } from "./jira.service.js";
 
 export const LINEAR_PATH = "camp/linear.json";
@@ -307,13 +308,16 @@ export function issueText(i: LinearIssue, saved: Record<string, string> = {}): s
   const comments = all.slice(-MAX_COMMENTS), left = all.length - comments.length;
   const where = (md: string) => md.replace(IMAGE_MD, (_m, name: string, url: string) => (saved[url] ? `[image: ${name || "image"}, brought in at ${saved[url]}: open it with view_file]` : `[image: ${name || "image"}]`));
   const links = (i.attachments?.nodes ?? []).filter((a) => a.url);
-  const text = [
+  const body = [
     `# ${i.identifier}: ${i.title || "(no title)"}`, i.url, facts, "",
     "## Description", where(i.description?.trim() || "") || "(none)",
     ...(comments.length ? ["", `## Comments${left > 0 ? ` (the latest ${comments.length}; ${left} earlier ones left out)` : ""}`,
       ...comments.map((c) => `**${person(c.user) ?? "Someone"}**${c.createdAt ? ` (${c.createdAt.slice(0, 10)})` : ""}:\n${where(c.body?.trim() || "") || "(empty)"}`)] : []),
     ...(links.length ? ["", "## Attachments", ...links.map((a) => `- ${a.title || a.url}${a.subtitle ? ` (${a.subtitle})` : ""}: ${a.url}`)] : []),
   ].join("\n");
+  const designs = figmaLines(body);
+  // The Figma designs it links to, near the top so they're never cut off for length: how to open each.
+  const text = designs.length ? body.replace("\n## Description\n", `\n## Figma designs\n${designs.join("\n")}\n\n## Description\n`) : body;
   return text.length > MAX_TICKET_CHARS ? `${text.slice(0, MAX_TICKET_CHARS)}\n[… the rest of this issue is left out for length]` : text;
 }
 // Said above anything from Linear that the crew reads.

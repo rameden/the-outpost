@@ -29,6 +29,7 @@ import { jiraWrite, setJiraWrite, jiraFilter, setJiraFilter, JIRA_MOMENTS } from
 import type { Tool } from "../../tools/tools.tool.js";
 import { writeJsonAtomic } from "../../utils/atomic.js";
 import { OUTPOST } from "../../config/outpost.js";
+import { figmaLines } from "../../utils/figmalinks.js";
 import { registerSecret } from "../../utils/redact.js";
 import { deleteSecret, readSecret, secretBackend, secretPlace, secretService, setSecret, type SecretStore } from "../outposts/secrets.service.js";
 
@@ -455,13 +456,16 @@ export function issueText(i: JiraIssue, url: string, saved: Record<string, strin
   ].filter(Boolean).join(" · ");
   const comments = (f.comment?.comments ?? []).slice(-MAX_COMMENTS);
   const left = (f.comment?.total ?? comments.length) - comments.length;
-  const text = [
+  const body = [
     `# ${i.key}: ${f.summary ?? "(no summary)"}`, url, facts, "",
     "## Description", adfToText(f.description) || "(none)",
     ...(comments.length ? ["", `## Comments${left > 0 ? ` (the latest ${comments.length}; ${left} earlier ones left out)` : ""}`,
       ...comments.map((c) => `**${c.author?.displayName ?? "Someone"}**${c.created ? ` (${c.created.slice(0, 10)})` : ""}:\n${adfToText(c.body) || "(empty)"}`)] : []),
     ...attachmentLines(f.attachment ?? [], saved),
   ].join("\n");
+  const designs = figmaLines(body);
+  // The Figma designs it links to, near the top so they're never cut off for length: how to open each.
+  const text = designs.length ? body.replace("\n## Description\n", `\n## Figma designs\n${designs.join("\n")}\n\n## Description\n`) : body;
   return text.length > MAX_TICKET_CHARS ? `${text.slice(0, MAX_TICKET_CHARS)}\n[… the rest of this ticket is left out for length]` : text;
 }
 // Said above anything from Jira that the crew reads.

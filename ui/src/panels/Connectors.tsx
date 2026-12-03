@@ -6,6 +6,7 @@
 import { useEffect, useState } from "react";
 import { JiraConnection } from "../components/JiraConnection.tsx";
 import { LinearConnection } from "../components/LinearConnection.tsx";
+import { FigmaConnection } from "../components/FigmaConnection.tsx";
 import { CalendarConnection } from "../components/Calendar.tsx";
 import { SlackConnection } from "../components/Slack.tsx";
 import { api, errorText } from "../services/api.service.ts";
@@ -50,6 +51,7 @@ export function Connectors({ S, refresh }: Panel) {
     <>
       <JiraConnection S={S} refresh={refresh} />
       <LinearConnection S={S} refresh={refresh} />
+      <FigmaConnection S={S} refresh={refresh} />
       <CalendarConnection S={S} refresh={refresh} />
       <SlackConnection S={S} refresh={refresh} />
       <div className="wiki-group" style={{ marginTop: 18 }}>

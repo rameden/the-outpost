@@ -35,6 +35,7 @@ import { phoneConfig } from "../integrations/phone.service.js";
 import { voiceState } from "../integrations/voice.service.js";
 import { jiraStatus, writeBackSettings } from "../integrations/jira.service.js";
 import { linearStatus, linearWriteSettings } from "../integrations/linear.service.js";
+import { figmaStatus } from "../integrations/figma.service.js";
 import { slackStatus } from "../integrations/slack.service.js";
 import { calendarStatus } from "../integrations/gcal.service.js";
 import { DEFAULT_MODEL, resolveModel } from "../../providers/models.provider.js";
@@ -290,6 +291,7 @@ async function fullState(full: boolean, historySeen: string | undefined, here: b
     historyVersion: historyNow,
     jira: jiraStatus(),   // whether your Jira account is linked, and as whom (never the token)
     linear: linearStatus(), // the same for Linear (never the key)
+    figma: figmaStatus(),   // and for Figma (never the token)
     slack: slackStatus(), // whether Slack is on, who may use it, and whether it's connected (never a token)
     gcal: calendarStatus(), // whether your Google Calendar is linked, as whom, and whether the crew may add events (never a token)
     // The pull requests of recent worktrees, as the camp last saw them (prs.ts). attention: there's something new to look at.
