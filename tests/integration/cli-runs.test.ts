@@ -157,3 +157,70 @@ test("a runner: a run that breaks off", async () => {
     spent: 0, journal: LEFT_OPEN, ran: ONE_CALL,
   });
 });
+
+// ---------- What only one of them does ----------
+// Two things the one branch keeps apart, each of which the runs above would pass without.
+
+// A runner on a key costs money, and what it cost is only known from its own token counts when it
+// answers: the estimates the tally moved by as the run went are settled up with that.
+test("a runner on a key: the expedition's tally ends at what the run cost by its own token counts", async () => {
+  process.env.OPENAI_API_KEY = "sk-attached-openai";
+  try {
+    const left = await drive(() => {
+      onRunner("finishes");
+      setRunnerSettings("copilot", { connect: "openai" });
+      setAgentSettings("scribe", { model: "copilot:openai:gpt-4o" });
+      process.env.FAKE_ACP = JSON.stringify({ steps: [{ say: "Hi." }], usage: { inputTokens: 2_000_000, outputTokens: 10_000 } });
+      forgetRunnerProbes();
+    }, "finishes");
+    assert.deepEqual([left.failed, left.result.status, left.result.runtime, left.result.usage], [null, "done", "api", tokens(2_000_000, 10_000)]);
+    assert.ok(left.result.costUsd > 1, "priced at the key's API rate, from the tokens it reported");
+    assert.ok(Math.abs(left.spent - left.result.costUsd) < 1e-9, `the tally (${left.spent}) is what the run cost (${left.result.costUsd}), not what was estimated as it went`);
+  } finally { delete process.env.OPENAI_API_KEY; }
+});
+
+// Under Auto a runner that couldn't be given the task is set aside and another route chosen.
+// Claude Code isn't: there the failure is the run's, and nothing else is tried.
+test("Claude Code under Auto: when it can't be given the task the run fails there, and no other route is tried", async () => {
+  let started = 0;
+  const left = await drive(() => {
+    setAgentSettings("scribe", { model: "auto" });
+    // (It fails the first time it's started. Started again, it would answer, so a run sent round to another route shows as one that finished.)
+    useQueryForTests((async function* ({ prompt }: any) {
+      for await (const _first of prompt) break;
+      if (++started === 1) throw new Error("Claude Code process exited with code 1");
+      yield { type: "result", subtype: "success", result: "Opened.", num_turns: 1, total_cost_usd: 0.01, is_error: false, usage: { input_tokens: 600, output_tokens: 40 } };
+    }) as any);
+  }, "breaks off");
+  assert.deepEqual(left, {
+    feed: ["route"], failed: "Claude Code process exited with code 1",
+    result: { status: "error", runtime: "claude-code", turns: 0, usage: tokens(0, 0), costUsd: 0, text: "\n\n[Failed: Claude Code process exited with code 1]" },
+    spent: 0, journal: ["run_start"], ran: [],
+  });
+  assert.equal(started, 1, "Claude Code was started once, and not again on another route");
+  assert.deepEqual(events.filter((e) => e.type === "route").map((e) => e.trigger), ["new_task"], "the one choice Auto made was the first");
+});
+
+// What a failure is put down to. A runner's is the runner's, noted when the run went to it. Claude
+// Code's is the subscription's by the outpost's runtime as it's read when the run fails, so with
+// the runtime switched to the API while the run was going, the failure carries no runtime and no
+// cost of its own. (Kept as it has been; whether it's meant is another matter.)
+test("Claude Code: a failure is put down to the subscription by the outpost's runtime as it stands when the run fails", async () => {
+  try {
+    const left = await drive(() => {
+      setAgentSettings("scribe", { model: null });
+      useQueryForTests((async function* ({ prompt }: any) {
+        for await (const _first of prompt) break;
+        yield { type: "assistant", parent_tool_use_id: null, message: { id: "msg_1", model: "claude-test", stop_reason: "end_turn", content: [{ type: "text", text: "On it." }],
+          usage: { input_tokens: 600, output_tokens: 40, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 } } };
+        process.env.CAMP_RUNTIME = "api"; // switched in Settings while it ran
+        throw new Error("Claude Code process exited with code 1");
+      }) as any);
+    }, "breaks off");
+    assert.deepEqual(left, {
+      feed: ["text: On it."], failed: "Claude Code process exited with code 1",
+      result: { status: "error", runtime: undefined, turns: 1, usage: tokens(600, 40), costUsd: undefined, text: "On it.\n\n[Failed: Claude Code process exited with code 1]" },
+      spent: 0.0016, journal: ["run_start"], ran: [],
+    });
+  } finally { process.env.CAMP_RUNTIME = "claude-code"; }
+});

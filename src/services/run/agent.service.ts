@@ -430,8 +430,7 @@ export async function runAgent(
 
   // A failure part-way (a network error, the plan's limit) still leaves a transcript and a cost.
   let failedCost: number | undefined;
-  // A CLI took this run: Claude Code on your subscription ("claude-code"), or a runner on its own sign-in (its id) or on a key ("api").
-  let viaCli: AgentResult["runtime"] | null = null;
+  let onRunner: AgentResult["runtime"] | null = null; // a runner took this run: on its own sign-in (its id), or on a key ("api")
   // A model from another provider ("groq:…"): the same loop as the API's, talking to them instead.
   let other = otherModel(model);
 
@@ -708,7 +707,9 @@ export async function runAgent(
       if (barred) throw new Error(barred);
       if (signal?.aborted) return finish("stopped", stoppedWithHandoff());
       if (overBudget()) return finish("over_budget", budgetNote());
-      viaCli = cli.runtime;
+      // (Only a runner is noted as what took the run. A failure on Claude Code is put down to it
+      // by the outpost's runtime as it stands when the run fails: see the end of runAgent.)
+      onRunner = cli.runtime === "claude-code" ? null : cli.runtime;
       let spentLive = 0;
       const before = restored ? `[Outpost note: this task broke off part-way and was picked up again. Its transcript as it stood is below: carry on from where it stopped, and don't redo steps that already finished.]\n\n${transcriptText(restored.messages)}\n\n[End of the restored transcript. What was said on picking it up again follows.]\n\n`
         : prior ? `[Outpost note: you finished this work and reported on it, and you're being sent back to it. Your own transcript of it is below, so you don't start over.]\n\n${transcriptText(prior)}\n\n[End of your transcript. Why you're back follows.]\n\n` : "";
@@ -743,7 +744,7 @@ export async function runAgent(
         if (cli.setAside && router && !partial?.turns && !signal?.aborted) {
           const stopped = await cli.setAside(err);
           if (stopped) return stopped;
-          viaCli = null;
+          onRunner = null;
           continue;
         }
         if (partial) { Object.assign(usage, partial.usage); turn = partial.turns; lastText = partial.text; failedCost = partial.costUsd; }
@@ -1000,8 +1001,11 @@ export async function runAgent(
     const e: AgentFailure = err instanceof Error ? err : new Error(String(err));
     logError(`run:${spec.id}`, e, { run: runId, model }); // the feed shows it once; camp/errors.jsonl keeps it
     const partial = finish("error", `\n\n[Failed: ${e.message}]`);
-    // (A failure before the run reached Claude Code is still put down to the subscription, where it was headed.)
-    const cli = viaCli ?? (campRuntime() === "claude-code" && !other ? "claude-code" as const : null);
+    // What the failure is put down to: the runner that took the run, or else your subscription when
+    // that is the outpost's runtime now, as it's read here. So a failure before the run reached
+    // Claude Code counts as the subscription's, and one on Claude Code doesn't if the runtime was
+    // switched to the API while it ran.
+    const cli = onRunner ?? (campRuntime() === "claude-code" && !other ? "claude-code" as const : null);
     e.partial = cli ? { ...partial, runtime: cli, costUsd: failedCost ?? 0 } : partial;
     settle(e.partial);
     throw e;
