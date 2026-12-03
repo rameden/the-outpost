@@ -22,6 +22,8 @@ export type { MemoryGraph, GraphNode, GraphEdge, GraphRun, Why } from "../../../
 export type { KeptSource } from "../../../src/stores/memlog.store.ts";
 export type { ProviderState } from "../../../src/providers/providers.provider.ts";
 export type { JiraCard, JiraDetail, JiraPull, JiraRef, JiraStatus } from "../../../src/services/integrations/jira.service.ts";
+export type { LinearStatus, LinearPull } from "../../../src/services/integrations/linear.service.ts";
+export type { FigmaStatus } from "../../../src/services/integrations/figma.service.ts";
 import type { ReadTicket } from "../../../src/services/integrations/jira.service.ts";
 export type { TreeEntry, Listing, FilePreview } from "../../../src/services/projects/explorer.service.ts";
 

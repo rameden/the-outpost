@@ -3,6 +3,7 @@
 import { readFileSync, existsSync, readdirSync } from "node:fs";
 import { randomBytes } from "node:crypto";
 import { join } from "node:path";
+import { meaningStatus } from "../memory/meaning.service.js";
 import { agentSettings, budgetUsd, campRuntime, parallelLimit, PARALLEL_MAX, shellSettings, approvalLevel, questLimit, QUESTS_MAX, selfEditAllowed, autoTitlesOn, fixAttempts, FIX_ATTEMPTS_MAX, reviewChangesOn, reviewOtherProviderOn, prWatchOn, phoneSettings, DEFAULT_TURNS, termActions, memoryCare, smallModel, autoExcluded, uploadKeepDays, learning, skillCommands } from "./settings.service.js";
 import { chartAddress } from "./hub.service.js";
 import { OUTPOST } from "../../config/outpost.js";
@@ -34,6 +35,8 @@ import { connectorStatus, mcpToolsFor } from "../integrations/mcp.service.js";
 import { phoneConfig } from "../integrations/phone.service.js";
 import { voiceState } from "../integrations/voice.service.js";
 import { jiraStatus, writeBackSettings } from "../integrations/jira.service.js";
+import { linearStatus, linearWriteSettings } from "../integrations/linear.service.js";
+import { figmaStatus } from "../integrations/figma.service.js";
 import { slackStatus } from "../integrations/slack.service.js";
 import { calendarStatus } from "../integrations/gcal.service.js";
 import { DEFAULT_MODEL, resolveModel } from "../../providers/models.provider.js";
@@ -245,10 +248,12 @@ async function fullState(full: boolean, historySeen: string | undefined, here: b
       prWatch: prWatchOn(),
       termActions: termActions(),
       memoryCare: memoryCare(),
+      meaning: meaningStatus(), // finding memory by meaning: the switch, the model and how much is embedded (meaning.service.ts)
       learning: learning(), // the learning review and the skills curator (Settings → Skills)
       smallModel: smallModel(),
       autoExclude: autoExcluded(), // models Auto never picks
       jiraWrite: writeBackSettings(),
+      linearWrite: linearWriteSettings(),
       phone: { topic: phoneSettings().topic ?? "", server: phoneSettings().server ?? "", approve: phoneSettings().approve ?? null, on: !!phoneConfig() },
       runtimeLocked: process.env.CAMP_RUNTIME ?? null,
       outpost: OUTPOST.name, // this outpost's name ("Outpost Mae"); Settings, General renames it
@@ -287,6 +292,8 @@ async function fullState(full: boolean, historySeen: string | undefined, here: b
     history: sameHistory ? (undefined as unknown as ReturnType<typeof history>) : history(), // your conversations, filed under projects (the sidebar)
     historyVersion: historyNow,
     jira: jiraStatus(),   // whether your Jira account is linked, and as whom (never the token)
+    linear: linearStatus(), // the same for Linear (never the key)
+    figma: figmaStatus(),   // and for Figma (never the token)
     slack: slackStatus(), // whether Slack is on, who may use it, and whether it's connected (never a token)
     gcal: calendarStatus(), // whether your Google Calendar is linked, as whom, and whether the crew may add events (never a token)
     // The pull requests of recent worktrees, as the camp last saw them (prs.ts). attention: there's something new to look at.

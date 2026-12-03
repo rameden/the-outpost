@@ -72,6 +72,7 @@ export type Conversation = {
   category?: string;     // the folder it's filed in, within its project (one of the project's categories)
   suggest?: string;      // filed under General, but it used a folder that belongs to this project
   jira?: string;         // the Jira ticket it's working on (its key), if it was started from one
+  linear?: string;       // the Linear issue it's working on (its identifier), the same way
   ticket?: string;       // the Outpost ticket it's working on (tickets.service.ts), if it was started from one
   model?: string;        // the model you picked for it, as of its latest run (none: whoever it's with uses their own)
   via?: string;          // the chat app it was started from ("slack": a Slack thread, gateway.service.ts), if not the page or terminal
@@ -155,6 +156,7 @@ export function history(): History {
     // Who it's with: an aside (a second opinion, a review) doesn't take the conversation over.
     const own = [...turns].reverse().find((t) => !t.aside) ?? last;
     const jira = turns.find((t) => t.jira)?.jira;
+    const linear = turns.find((t) => t.linear)?.linear;
     const ticket = turns.find((t) => t.ticket)?.ticket;
     const project = meta.project && known.has(meta.project) ? meta.project : GENERAL;
     // A folder that's gone (or belongs to another project) leaves it loose in its project.
@@ -164,7 +166,7 @@ export function history(): History {
     const owners = project === GENERAL ? s.projects.filter((p) => p.links?.some((l) => used.has(l))) : [];
     conversations.push({
       id, title: meta.title || titleOf(first.task), project, ...(category ? { category } : {}), ...(owners.length === 1 ? { suggest: owners[0].id } : {}),
-      created: first.time, updated: last.time, agent: own.agent, direct: own.direct, ...(jira ? { jira } : {}), ...(ticket ? { ticket } : {}), ...(own.model ? { model: own.model } : {}),
+      created: first.time, updated: last.time, agent: own.agent, direct: own.direct, ...(jira ? { jira } : {}), ...(linear ? { linear } : {}), ...(ticket ? { ticket } : {}), ...(own.model ? { model: own.model } : {}),
       expeditions: turns.map((t) => t.expedition), status: last.status,
       ...folders(turns), ...(meta.via ? { via: meta.via } : {}),
     });

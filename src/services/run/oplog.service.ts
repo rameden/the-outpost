@@ -24,7 +24,7 @@ import { oncePerCamp } from "../../utils/throttle.js";
 
 export const OPS_DIR = "camp/ops";
 // The tools whose calls change something outside the conversation.
-export const JOURNALED = new Set(["bash", "write_file", "edit_file", "post_review", "describe_pull_request", "generate_image", "browser_click", "browser_type", "browser_key", "bug_report_replay"]);
+export const JOURNALED = new Set(["bash", "write_file", "edit_file", "post_review", "describe_pull_request", "generate_image", "browser_click", "browser_type", "browser_key", "figma_comment", "bug_report_replay"]);
 // A command that only reads, or checks (tests, linters, builds, type checks), is run afresh every
 // time: its answer is the point, and an old one would be stale.
 const VERIFYING = [

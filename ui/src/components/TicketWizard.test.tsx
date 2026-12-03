@@ -28,6 +28,9 @@ beforeEach(() => {
     if (u.pathname === "/api/upload") return body.name === "huge.bin" ? json({ error: "That file couldn't be saved." }, 400) : json({ name: body.name, path: `camp/uploads/b7/${body.name}`, batch: "b7" });
     if (u.pathname === "/api/tickets") return json({ tickets: MAE });
     if (u.pathname === "/api/tickets/attach") return json({ name: "MAE-3.md", path: "camp/uploads/b2/MAE-3.md", batch: "b2", key: "MAE-3", summary: MAE[0].title });
+    if (u.pathname === "/api/linear/issues") return json({ issues: [{ key: "ENG-12", summary: "Linear thing", type: null, status: "Todo" }] });
+    if (u.pathname === "/api/linear/ticket") return json({ ...DETAIL, key: u.searchParams.get("key"), summary: "Linear thing", criteria: [] });
+    if (u.pathname === "/api/linear/attach") return json({ name: "ENG-12.md", path: "camp/uploads/b3/ENG-12.md", batch: "b3" });
     if (u.pathname === "/api/jira/attach") return json({ name: "MP-544.md", path: "camp/uploads/b1/MP-544.md", batch: "b1" });
     if (u.pathname === "/api/send") return refuse ? json({ error: "links/web isn't a git repository, so it can't have a worktree." }, 400) : json({ ok: true, id: "run1", thread: "run1", position: 0, attached: 1 });
     return json({});
@@ -145,6 +148,12 @@ test("what's sent, from what was chosen", () => {
   expect(kickoff({ ...base, who: "quartermaster", review: null, project: "p1", repos: ["web", "api"] }).workspaces).toEqual({ web: { mode: "new", branch: "MP-1-x" }, api: { mode: "new", branch: "MP-1-x" } });
 });
 
+test("what's sent for a Linear issue carries `linear` in place of `jira`", () => {
+  const attachment = { name: "ENG-1.md", path: "camp/uploads/b/ENG-1.md" };
+  expect(kickoff({ key: "ENG-1", tracker: "linear", brief: "Do it.", project: "general", repos: [], branch: "x", attachment, who: "quartermaster", review: null }))
+    .toEqual({ text: "Do it.", attachments: [{ kind: "file", ...attachment }], linear: "ENG-1" });
+});
+
 test("searching narrows the tickets; a project that reviews by default says so", async () => {
   localStorage.setItem("camp-jira-project", "p2");
   render(<TicketWizard S={S} onClose={() => {}} onStarted={() => {}} />);
@@ -226,6 +235,27 @@ test("dropping files on the details step, or pasting an image there, attaches th
 });
 
 // Last, as the tickets store it loads is the page's for the rest of the file.
+test("a Linear issue: listed under Linear, read and attached there, and sent as `linear`", async () => {
+  const onStarted = vi.fn();
+  const L = { ...S, linear: { connected: true }, settings: { ...S.settings, linearWrite: { on: true, startStatus: "In Progress" } } } as unknown as CampState;
+  render(<TicketWizard S={L} onClose={() => {}} onStarted={onStarted} />);
+  const dialog = screen.getByRole("dialog", { name: "Start a ticket" });
+  expect(within(dialog).getByText("Linear", { selector: ".section-label" })).toBeTruthy();
+  fireEvent.click(await within(dialog).findByRole("option", { name: /ENG-12/ }));
+  await within(dialog).findByText("What the ticket says");
+  expect(calls.some((c) => c.url === "/api/linear/ticket?key=ENG-12")).toBe(true);
+  next("Where"); next("Who"); next("Start");
+  const summary = dialog.querySelector(".wizard-summary")!.textContent!;
+  expect(summary).toContain("Lineara comment says work has started, and the ticket moves to In Progress");
+  fireEvent.click(within(dialog).getByRole("button", { name: "Start the work" }));
+  await waitFor(() => expect(onStarted).toHaveBeenCalledWith("run1"));
+  expect(calls.find((c) => c.url === "/api/linear/attach")!.body).toEqual({ key: "ENG-12", batch: undefined });
+  expect(calls.some((c) => c.url === "/api/jira/attach")).toBe(false);
+  const sent = calls.find((c) => c.url === "/api/send")!.body;
+  expect(sent.linear).toBe("ENG-12");
+  expect("jira" in sent).toBe(false);
+});
+
 test("a Mae ticket is picked up the same way: its own details, and it moves along without Jira", async () => {
   await loadTickets();
   const onStarted = vi.fn();

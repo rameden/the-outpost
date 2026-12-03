@@ -40,7 +40,7 @@ export type SentRequest = {
   after?: string;
   inThread?: string;
   isNew: boolean;
-  where: { project: string; links: string[]; without?: string[]; jira?: string; ticket?: string; model?: string };
+  where: { project: string; links: string[]; without?: string[]; jira?: string; linear?: string; ticket?: string; model?: string };
   workspaces?: Record<string, Workspace>;
   review?: boolean;
   plan?: { text: string; ask: string };
