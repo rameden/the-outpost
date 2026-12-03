@@ -1,6 +1,6 @@
 // Confetti angels: a dwarf (or two, side by side) flops back into deep, flat confetti, waves its arms
 // and legs, gets up, says something dry about what it's left: a dent in the drift that stays after.
-// The counterpart of Winter's snow angels (scenes/Ground.tsx shows and stops it). Only for looks: it
+// (scenes/Ground.tsx shows and stops it.) Only for looks: it
 // takes no clicks (styles/newyear-party.css).
 
 import { useState, type CSSProperties } from "react";
