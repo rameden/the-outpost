@@ -381,7 +381,7 @@ test("a page's dialog is shown above it in the page's own words, as text; OK or 
   expect(screen.getByRole("application").getAttribute("aria-disabled")).toBe(null);
 });
 
-test("a page's dialog never takes the keyboard from somewhere else: it has it only where it was in the browser already, says whose it is, and gives it back", async () => {
+test("a page's dialog never takes the keyboard from typing: it has it only from the page itself, says whose it is, and gives it back", async () => {
   // Somewhere else on the page to be typing: the composer, say.
   const elsewhere = document.createElement("textarea");
   document.body.append(elsewhere);
@@ -389,15 +389,22 @@ test("a page's dialog never takes the keyboard from somewhere else: it has it on
     state = { ...state, tabs: [tab("a"), tab("b")], front: "a" };
     render(<BrowserPanel onHide={() => {}} />);
     await vi.waitFor(() => expect(streams.length).toBe(1));
+    send("frame", { tab: "a", data: "AAAA", width: 800, height: 600, scale: 1 });
     const asks = (dialog: BrowserTab["dialog"]) => send("state", { ...state, tabs: [tab("a", dialog ? { dialog } : {}), tab("b")] });
+    const answers = () => posts.filter((p) => p.path === "/api/browser/dialog");
+    // The panel's live region is there before any dialog, with nothing in it.
+    const region = document.querySelector(".browser-announce")!;
+    expect([region.getAttribute("aria-live"), region.textContent]).toEqual(["polite", ""]);
 
     // Typing elsewhere when a page asks: the bar is there, said politely, and the keyboard stays put.
     elsewhere.focus();
     asks({ type: "confirm", message: "Send it all?", from: "https://ads.example" });
     const bar = await screen.findByRole("group", { name: "https://ads.example asks: Send it all?" });
     expect(document.activeElement).toBe(elsewhere);
-    expect(bar.getAttribute("aria-live")).toBe("polite");
     expect(screen.queryByRole("alertdialog")).toBeNull();
+    // (Said by the region that was already there: the bar isn't a live region of its own, to be read twice or not at all.)
+    expect(region.textContent).toBe("https://ads.example asks: Send it all?");
+    expect(bar.getAttribute("aria-live")).toBeNull();
     // (Whose it is comes first, in its own element: the page's words can't be read as part of it.)
     expect(bar.querySelector(".browser-dialog-from")?.textContent).toBe("https://ads.example");
     expect(bar.firstElementChild?.textContent).toBe("https://ads.example asks");
@@ -405,11 +412,12 @@ test("a page's dialog never takes the keyboard from somewhere else: it has it on
     asks({ type: "prompt", message: "Your password?", from: "https://ads.example" });
     await screen.findByRole("textbox", { name: "Your answer" });
     expect(document.activeElement).toBe(elsewhere);
+    expect(region.textContent).toBe("https://ads.example asks: Your password?");
     posts.length = 0;
     fireEvent.keyDown(elsewhere, { key: "Enter" });
     fireEvent.keyDown(elsewhere, { key: " " });
     await new Promise((r) => setTimeout(r, 20));
-    expect(posts.filter((p) => p.path === "/api/browser/dialog")).toEqual([]);
+    expect(answers()).toEqual([]);
     // Gone to and answered: when the dialog has gone the keyboard is back where it was.
     asks({ type: "confirm", message: "Sure?", from: "https://ads.example" });
     const ok = within(await screen.findByRole("group", { name: /Sure\?/ })).getByRole("button", { name: "OK" });
@@ -419,15 +427,36 @@ test("a page's dialog never takes the keyboard from somewhere else: it has it on
     asks(undefined);
     expect(document.querySelector(".browser-dialog")).toBeNull();
     expect(document.activeElement).toBe(elsewhere);
+    expect(region.textContent).toBe("");
 
-    // In the browser already (the address bar): the answer is what's wanted next, and it has the keyboard.
+    // In the browser's own address bar: that is typing too, and the Enter meant for the address answers nothing.
     address().focus();
+    posts.length = 0;
+    asks({ type: "confirm", message: "Leave?", from: "http://localhost:5173" });
+    await screen.findByRole("group", { name: "http://localhost:5173 asks: Leave?" });
+    expect(document.activeElement).toBe(address());
+    fireEvent.keyDown(address(), { key: "Enter" });
+    fireEvent.keyUp(address(), { key: "Enter" });
+    await new Promise((r) => setTimeout(r, 20));
+    expect(answers()).toEqual([]);
+    // Nor from the prompt of the dialog before it: what was being typed there isn't the next one's answer.
+    asks({ type: "prompt", message: "Name?", from: "http://localhost:5173" });
+    const field = await screen.findByRole("textbox", { name: "Your answer" });
+    field.focus();
+    asks({ type: "confirm", message: "Delete it all?", from: "http://localhost:5173" });
+    const next = await screen.findByRole("group", { name: /Delete it all\?/ });
+    expect(next.contains(document.activeElement)).toBe(false);
+    asks(undefined);
+
+    // On the page itself, where the keys were going to the page that asked: the answer has the keyboard.
+    const keys = screen.getByRole("textbox", { name: "Type into the page" });
+    keys.focus();
     asks({ type: "confirm", message: "Leave?", from: "http://localhost:5173" });
     const taken = await screen.findByRole("alertdialog", { name: "http://localhost:5173 asks: Leave?" });
-    expect(taken.getAttribute("aria-live")).toBeNull();
     expect(document.activeElement).toBe(within(taken).getByRole("button", { name: "OK" }));
+    expect(region.textContent).toBe(""); // (it has the keyboard, which is what a screen reader reads)
     asks(undefined);
-    expect(document.activeElement).toBe(address());
+    expect(document.activeElement).toBe(keys);
     // And one that goes after you've gone elsewhere leaves you there.
     asks({ type: "alert", message: "Done", from: "http://localhost:5173" });
     await screen.findByRole("alertdialog");
@@ -435,6 +464,21 @@ test("a page's dialog never takes the keyboard from somewhere else: it has it on
     asks(undefined);
     expect(document.activeElement).toBe(elsewhere);
   } finally { elsewhere.remove(); }
+});
+
+test("a long address on a page's dialog is shortened from the front: the end, which says whose it is, is always shown", async () => {
+  // 230 characters of host, whose first labels read as somebody else's and whose last are the owner's.
+  const host = `your.bank.example.${["a", "b", "c"].map((l) => l.repeat(63)).join(".")}.xxxxxxx.evil.example`;
+  expect(host.length).toBe(230);
+  const from = `https://${host}:8443`;
+  state = { ...state, tabs: [tab("a", { dialog: { type: "confirm", message: "Sign in again?", from } }), tab("b")], front: "a" };
+  render(<BrowserPanel onHide={() => {}} />);
+  const bar = await screen.findByRole("group", { name: `${from} asks: Sign in again?` }); // (all of it, for a screen reader)
+  const shown = bar.querySelector(".browser-dialog-from")!;
+  expect(shown.textContent).toMatch(/^https:\/\/….*\.evil\.example:8443$/);
+  expect(shown.textContent!.length).toBeLessThanOrEqual(100);
+  expect(shown.textContent).not.toContain("your.bank.example");
+  expect(shown.getAttribute("title")).toBe(from); // (and all of it on hover)
 });
 
 test("a page that crashed says so, in the tab strip too, and Reload reloads it", async () => {
