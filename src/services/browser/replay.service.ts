@@ -13,7 +13,16 @@
 // request or error again means the bug is reproduced.
 //
 // The tab is given the size the recording was made at before the first step (a page that folds
-// its menu away below some width has other things to click), and its own size back at the end.
+// its menu away below some width has other things to click), and at the end the size the browser
+// has it down as then: the panel may have been resized meanwhile.
+//
+// A step is done only to a thing that's showing, as whoever recorded it must have had it: a click
+// also waits for nothing to be in front of it. A thing that's there and hidden stops the replay
+// with the step undone, never with the keys gone to whatever had the keyboard instead.
+//
+// A replay ends: a step that hasn't finished in half a minute stops it (a page stuck in a dialog
+// of its own answers nothing), so does a quarter of an hour of steps, the crew member's run being
+// stopped, and their tab being closed.
 //
 // A masked step (a password) can't be replayed: the report doesn't hold it. Replay stops there
 // and says so; it can be picked up from the next step once the user has typed it.
@@ -32,7 +41,7 @@
 
 import type { BrowserCrew } from "../../shared/browser.js";
 import type { BugReport, StepLocator } from "../../shared/bugreport.js";
-import { BrowserHeld, crewDriver, crewLogs, crewOpen, sensitiveField, type FieldInfo } from "./browser.service.js";
+import { BrowserHeld, crewDriver, crewLogs, crewOpen, crewPage, sensitiveField, tabDriver, type FieldInfo } from "./browser.service.js";
 import { failuresOf, requestLine, stepLine } from "./bugreport.service.js";
 import { actExpression, sayLocator, setFocusedExpression } from "./locators.service.js";
 
@@ -45,6 +54,7 @@ export type ReplayResult = {
   missing: string[]; // …and what didn't
   extra: string[]; // what went wrong in the replay that the recording didn't have
   url: string; // where the tab ended
+  cut?: true; // stopped by its own limit, by the run being stopped or by the tab closing: the page may not answer
 };
 
 // Before a step that acts on the page: nothing to go ahead, or the words that say why not
@@ -70,49 +80,104 @@ export function replayHosts(report: BugReport, from = 1, until = report.steps.le
 export const ARRIVE_MS = 4000, FIND_MS = 2000;
 const pause = (ms: number) => new Promise<void>((ok) => setTimeout(ok, ms));
 
+// How long a replay's steps may take in all, and one step of it. Time spent waiting for someone
+// to say a step may be done isn't counted.
+export const REPLAY_MS = 15 * 60_000, STEP_MS = 30_000;
+// Why a replay was cut short: said as the step's failure.
+class Cut extends Error {}
+const within = <T>(ms: number, p: Promise<T>): Promise<T | undefined> => new Promise((ok, no) => {
+  const t = setTimeout(() => ok(undefined), ms);
+  p.then((v) => { clearTimeout(t); ok(v); }, (e) => { clearTimeout(t); no(e); });
+});
+
 type Driver = Awaited<ReturnType<typeof crewDriver>>;
-// Give the tab the size the report was recorded at. Answers how to put back the size it had, or
-// nothing if it was that size already (or the page couldn't say). Kept within what a window can
-// be: a report from outside says what it likes. The tab's own scale is kept: layout goes by size.
+// The size a replay gives its tab: the recording's, kept within what a window can be (a report
+// from outside says what it likes).
 export const REPLAY_SIDE = { min: 200, max: 4096 };
-async function sizeAs(d: Driver, v: BugReport["viewport"]): Promise<(() => Promise<void>) | undefined> {
-  const side = (n: unknown) => Math.max(REPLAY_SIDE.min, Math.min(REPLAY_SIDE.max, Math.round(Number(n))));
-  const width = side(v?.width), height = side(v?.height);
-  const now = (await d.send("Runtime.evaluate", { expression: "[innerWidth, innerHeight, devicePixelRatio]", returnByValue: true }))?.result?.value as unknown;
-  if (!Number.isFinite(width + height) || !Array.isArray(now) || !now.every((n) => typeof n === "number" && n > 0)) return undefined;
-  const [w, h, scale] = now as number[];
-  if (w === width && h === height) return undefined;
-  const set = (width: number, height: number) => d.send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: scale, mobile: false });
-  await set(width, height);
-  return async () => { await set(w, h); };
-}
+const sideOf = (n: unknown) => Math.max(REPLAY_SIDE.min, Math.min(REPLAY_SIDE.max, Math.round(Number(n))));
+const metrics = (v: { width: number; height: number; scale: number }) => ({ width: v.width, height: v.height, deviceScaleFactor: v.scale, mobile: false });
 
 const MODS: Record<string, number> = { alt: 1, ctrl: 2, meta: 4, shift: 8 };
 const samePage = (a: string, b: string) => { try { const x = new URL(a), y = new URL(b); return x.origin === y.origin && x.pathname.replace(/\/$/, "") === y.pathname.replace(/\/$/, ""); } catch { return a === b; } };
 const pathOf = (url: string) => { try { const u = new URL(url); return u.pathname + u.search; } catch { return url; } };
 
-export async function replayReport(who: BrowserCrew, report: BugReport, o: { from?: number; until?: number; gate?: ReplayGate; outside?: OutsideGate } = {}): Promise<ReplayResult> {
+export type ReplayOptions = {
+  from?: number; until?: number; gate?: ReplayGate; outside?: OutsideGate;
+  signal?: AbortSignal; // the crew member's run was stopped: so is the replay
+  limits?: { whole?: number; step?: number }; // (REPLAY_MS and STEP_MS, unless a test says)
+};
+export async function replayReport(who: BrowserCrew, report: BugReport, o: ReplayOptions = {}): Promise<ReplayResult> {
   const from = Math.max(1, Math.round(o.from ?? 1)), until = Math.min(report.steps.length, Math.round(o.until ?? report.steps.length));
   const out: ReplayResult = { steps: [], reproduced: [], missing: [], extra: [], url: "" };
   const began = Date.now();
   const steps = report.steps.filter((s) => s.n >= from && s.n <= until);
   // Picked up partway, with no page open yet: start from the page that step was on.
   let opened = false;
-  // The tab at the recording's size, from before the first step that's done. (A crew member with
-  // no tab yet gets one from the first page opened: that page is opened again once it's sized.)
-  let sized = false, unsize: (() => Promise<void>) | undefined;
-  const size = async (): Promise<boolean> => {
-    if (sized) return false;
-    const d = await crewDriver(who).catch((e) => { if (e instanceof BrowserHeld) throw e; return null; });
-    if (!d) return false;
-    sized = true;
-    unsize = await sizeAs(d, report.viewport).catch(() => undefined);
-    return !!unsize;
+  // What cuts it short, asked before every call to the tab and five times a second while one is
+  // waited for: a page that never answers can't hold the replay.
+  const limits = { whole: o.limits?.whole ?? REPLAY_MS, step: o.limits?.step ?? STEP_MS };
+  let asking = 0, stepBegan = began, hadTab = !!crewPage(who.id);
+  const cutWhy = (): string | undefined =>
+    o.signal?.aborted ? "The replay was stopped."
+    : hadTab && !crewPage(who.id) ? "The tab was closed, so the replay stopped."
+    : Date.now() - stepBegan > limits.step ? `This step hadn't finished after ${Math.round(limits.step / 1000)} seconds, so the replay stopped: the page may be stuck (in a dialog of its own, for one).`
+    : Date.now() - began - asking > limits.whole ? `The replay's steps had taken ${Math.round(limits.whole / 60_000)} minutes, which is as long as a replay may run, so it stopped. It can be picked up from this step.`
+    : undefined;
+  const guard = <T>(op: () => Promise<T>): Promise<T> => {
+    const no = cutWhy();
+    if (no) return Promise.reject(new Cut(no));
+    return new Promise<T>((ok, fail) => {
+      const check = () => { const no = cutWhy(); if (no) { done(); fail(new Cut(no)); } };
+      const watch = setInterval(check, 200);
+      const done = () => { clearInterval(watch); o.signal?.removeEventListener("abort", check); };
+      o.signal?.addEventListener("abort", check);
+      op().then((v) => { done(); ok(v); }, (e) => { done(); fail(e); });
+    });
   };
+  // (Someone being asked whether a step may be done takes as long as they take.)
+  const asked = async <T>(p: Promise<T>): Promise<T> => {
+    const t = Date.now();
+    try { return await p; } finally { asking += Date.now() - t; stepBegan += Date.now() - t; }
+  };
+  const wait = (ms: number) => guard(() => pause(ms));
+  // The crew member's tab, every call to it guarded.
+  const driver = async (): Promise<Driver> => {
+    const d = await guard(() => crewDriver(who));
+    hadTab = true;
+    return { send: (method, params) => guard(() => d.send(method, params)), tab: d.tab, clickAt: (x, y) => guard(() => d.clickAt(x, y)), press: (key, mods, code) => guard(() => d.press(key, mods, code)), settle: (ms, gap) => guard(() => d.settle(ms, gap)) };
+  };
+
+  // The tab at the recording's size, from before the first step that's done. The size it's given
+  // back is the one the browser has it down as at the end (browser.service's own record of what
+  // the tab is drawn at, which the panel's resizing changes), not the one it had at the start: a
+  // size remembered from then is stale if the panel was resized meanwhile. (A resize the panel
+  // asks for while the crew member has the tab is held by the browser and applied by it when they
+  // let go, at the size wanted then.)
+  let sized = false, resized: string | undefined;
+  const size = async (): Promise<void> => {
+    if (sized) return;
+    const d = await driver().catch((e) => { if (e instanceof BrowserHeld || e instanceof Cut) throw e; return null; });
+    if (!d) return;
+    sized = true;
+    const id = d.tab().id, width = sideOf(report.viewport?.width), height = sideOf(report.viewport?.height);
+    const { viewport } = await tabDriver(id);
+    if (!Number.isFinite(width + height) || (viewport.width === width && viewport.height === height)) return;
+    resized = id;
+    // (The tab's own scale is kept: layout goes by size.)
+    await d.send("Emulation.setDeviceMetricsOverride", metrics({ width, height, scale: viewport.scale })).catch((e) => { if (e instanceof Cut) throw e; });
+  };
+  const unsize = async () => {
+    if (!resized) return;
+    const { viewport, send } = await tabDriver(resized);
+    await send("Emulation.setDeviceMetricsOverride", metrics(viewport));
+  };
+  // (A crew member with no tab gets one on an empty page first, so the first page is opened once, at the recording's size.)
   const open = async (url: string) => {
+    if (!sized && !crewPage(who.id)) { await guard(() => crewOpen(who, "about:blank")); hadTab = true; }
     await size();
-    const r = await crewOpen(who, url);
-    return (await size()) ? crewOpen(who, url) : r;
+    const r = await guard(() => crewOpen(who, url));
+    hadTab = true;
+    return r;
   };
 
   // The sites named when a report from outside was allowed: all it may act on.
@@ -122,7 +187,7 @@ export async function replayReport(who: BrowserCrew, report: BugReport, o: { fro
     const blind = steps.find((s) => s.kind !== "note" && !hostOf(placeOf(s)));
     const hosts = replayHosts(report, from, until);
     const no = blind ? `Step ${blind.n} of this report, which came from outside this outpost, doesn't say which page it's done on, so there's no saying to the user where it would act. It isn't replayed.`
-      : o.outside ? await o.outside(hosts)
+      : o.outside ? await asked(o.outside(hosts))
       : "This report came from outside this outpost, and nobody was asked whether its steps may be done here.";
     if (no) out.stopped = { n: (blind ?? steps[0]).n, kind: "refused", why: no };
     named = new Set(hosts);
@@ -131,6 +196,7 @@ export async function replayReport(who: BrowserCrew, report: BugReport, o: { fro
   try {
   for (const s of out.stopped ? [] : steps) {
     const did = stepLine(s);
+    stepBegan = Date.now();
     if (s.kind === "note") {
       // (What was done in a frame isn't among the steps, so from here the page may not be where the recording's was.)
       out.steps.push({ n: s.n, did, ok: true, ...(s.frame ? { said: "not replayed: what was done in the frame isn't in the report" } : s.closed ? { said: "not replayed: what was typed there isn't in the report" } : {}) });
@@ -145,9 +211,9 @@ export async function replayReport(who: BrowserCrew, report: BugReport, o: { fro
       }
       // (A report from outside always starts on its own first page, never on what the tab was showing.)
       if (!opened && (from > 1 || named)) { await open(s.url); opened = true; }
-      const no = await o.gate?.(did);
+      const no = o.gate ? await asked(o.gate(did)) : undefined;
       if (no) { out.stopped = { n: s.n, kind: "refused", why: no }; break; }
-      const d = await crewDriver(who);
+      const d = await driver();
       opened = true;
       await size();
       if (named) {
@@ -159,24 +225,28 @@ export async function replayReport(who: BrowserCrew, report: BugReport, o: { fro
           break;
         }
       }
-      type Acted = { found: boolean; by?: string; many?: number; moved?: boolean; x?: number; y?: number; shown?: boolean; field?: FieldInfo; value?: string; wrong?: string };
+      type Acted = { found: boolean; by?: string; many?: number; moved?: boolean; x?: number; y?: number; shown?: boolean; covered?: string; out?: boolean; has?: boolean; field?: FieldInfo; value?: string; wrong?: string };
       const once = async (what: Parameters<typeof actExpression>[1], value?: unknown) => {
         const target = (s as { target?: StepLocator }).target;
         const r = await d.send("Runtime.evaluate", { expression: actExpression(target!, what, value), returnByValue: true, awaitPromise: true });
         return (r?.result?.value ?? { found: false }) as Acted;
       };
-      // (Nothing is done to a thing that isn't found, so looking again does it once at most.)
-      // showing: wait for it to be showing too, as a click needs (a button that fades in, or is
-      // shown once the page has its data, is there before it can be clicked).
-      const act = async (what: Parameters<typeof actExpression>[1], value?: unknown, showing = false) => {
+      // The thing is waited for until it's found and ready for what's done to it: showing, for a
+      // click with nothing in front of it too (a button that fades in, or is shown once the page
+      // has its data, or is under a notice that goes away, is there before it can be clicked).
+      // (Nothing is done to a thing that isn't ready, so looking again does it once at most.)
+      const showing = (r: Acted) => !!r.shown;
+      const act = async (what: Parameters<typeof actExpression>[1], value: unknown, ready: (r: Acted) => boolean) => {
         const until = Date.now() + FIND_MS;
         for (;;) {
-          const r = await once(what, value).catch((e) => { if (Date.now() >= until) throw e; return { found: false } as Acted; }); // (a page between two documents can't answer)
-          if ((r.found && (r.shown || !showing)) || Date.now() >= until) return r;
-          await pause(100);
+          const r = await once(what, value).catch((e) => { if (e instanceof Cut || Date.now() >= until) throw e; return { found: false } as Acted; }); // (a page between two documents can't answer)
+          if ((r.found && (ready(r) || r.wrong)) || Date.now() >= until) return r;
+          await wait(100);
         }
       };
-      const lost = () => { out.stopped = { n: s.n, kind: "diverged", why: `${sayLocator((s as { target?: StepLocator }).target)} isn't on the page (${pathOf(d.tab().url)}), so the step couldn't be done.` }; };
+      const where = () => sayLocator((s as { target?: StepLocator }).target);
+      const lost = () => { out.stopped = { n: s.n, kind: "diverged", why: `${where()} isn't on the page (${pathOf(d.tab().url)}), so the step couldn't be done.` }; };
+      const hidden = (so: string) => { out.stopped = { n: s.n, kind: "diverged", why: `${where()} is on the page but isn't showing, so ${so}.` }; };
       let said = "";
       const found = (r: { by?: string; many?: number; moved?: boolean }) => {
         const t = (s as { target?: StepLocator }).target;
@@ -187,40 +257,57 @@ export async function replayReport(who: BrowserCrew, report: BugReport, o: { fro
       };
 
       if (s.kind === "click") {
-        const r = await act("point", undefined, true);
+        const r = await act("point", undefined, (r) => !!r.shown && !r.covered && !r.out);
         if (!r.found) { lost(); break; }
-        if (!r.shown) { out.stopped = { n: s.n, kind: "diverged", why: `${sayLocator(s.target)} is on the page but isn't showing, so it couldn't be clicked.` }; break; }
+        if (!r.shown) { hidden("it couldn't be clicked"); break; }
+        if (r.out) { out.stopped = { n: s.n, kind: "diverged", why: `${where()} is outside what the tab shows and couldn't be scrolled to, so it couldn't be clicked.` }; break; }
+        if (r.covered) { out.stopped = { n: s.n, kind: "diverged", why: `${where()} is showing, but something else on the page (${r.covered}) is in front of it, so a click wouldn't reach it.` }; break; }
         if (r.field?.tag === "input" && r.field.type === "file") { out.stopped = { n: s.n, kind: "refused", why: "It's a file input: choosing a file for a page is left to the user." }; break; }
         found(r);
         await d.clickAt(r.x!, r.y!);
         await d.settle();
       } else if (s.kind === "type") {
         if (s.masked) { out.stopped = { n: s.n, kind: "masked", why: `What was typed into ${sayLocator(s.target)} is masked in the report (a password or card field). Ask the user to type it in your tab, then replay from step ${s.n + 1}.` }; break; }
-        const r = await act("focus");
+        // (Typed into once it has the keyboard, which a hidden or a disabled field never takes.)
+        const r = await act("focus", undefined, (r) => !!r.has);
         if (!r.found) { lost(); break; }
+        if (!r.has) {
+          if (r.shown) out.stopped = { n: s.n, kind: "diverged", why: `${where()} is on the page but doesn't take the keyboard (it may be disabled), so nothing was typed.` };
+          else hidden("nothing was typed");
+          break;
+        }
         const sensitive = sensitiveField(r.field ?? null);
         if (sensitive) { out.stopped = { n: s.n, kind: "refused", why: `${sayLocator(s.target)} is ${sensitive}: that's left to the user to type.` }; break; }
         found(r);
         // What it held is selected, so this replaces it; a field that takes no typed text (a date, a range) is set outright.
         if (s.text) await d.send("Input.insertText", { text: s.text });
         else await d.press("Backspace", 0);
-        const now = await act("point");
-        if (now.found && now.field?.tag !== "div" && now.value !== undefined && now.value !== s.text && /^(input|textarea)$/.test(now.field?.tag ?? "")) {
+        const now = await act("point", undefined, () => true);
+        if (now.found && now.has && now.field?.tag !== "div" && now.value !== undefined && now.value !== s.text && /^(input|textarea)$/.test(now.field?.tag ?? "")) {
           await d.send("Runtime.evaluate", { expression: setFocusedExpression(s.text) });
         }
       } else if (s.kind === "select") {
-        const r = await act("select", s.value);
+        const r = await act("select", s.value, showing);
         if (!r.found) { lost(); break; }
+        if (!r.wrong && !r.shown) { hidden("nothing was chosen in it"); break; }
         if (r.wrong || r.value !== s.value) { out.stopped = { n: s.n, kind: "diverged", why: `${sayLocator(s.target)} has no option ${JSON.stringify(s.option || s.value)} to choose.` }; break; }
         found(r);
       } else if (s.kind === "key") {
-        if (s.target) { const r = await act("point"); if (!r.found) { lost(); break; } }
+        // (Pressed where it was: at a thing that's showing, or one that has the keyboard whatever its size.)
+        if (s.target) {
+          const r = await act("point", undefined, (r) => !!r.shown || !!r.has);
+          if (!r.found) { lost(); break; }
+          if (!r.shown && !r.has) { hidden("the key wasn't pressed"); break; }
+        }
         const mods = s.modifiers.reduce((m, name) => m | (MODS[name] ?? 0), 0);
         await d.press(s.key, mods, s.code || undefined);
         if (s.key === "Enter") await d.settle();
       } else if (s.kind === "scroll") {
-        if (s.target) { const r = await act("scroll", { x: s.x, y: s.y }); if (!r.found) { lost(); break; } }
-        else await d.send("Runtime.evaluate", { expression: `window.scrollTo(${Number(s.x) || 0}, ${Number(s.y) || 0})` });
+        if (s.target) {
+          const r = await act("scroll", { x: s.x, y: s.y }, showing);
+          if (!r.found) { lost(); break; }
+          if (!r.shown) { hidden("it couldn't be scrolled"); break; }
+        } else await d.send("Runtime.evaluate", { expression: `window.scrollTo(${Number(s.x) || 0}, ${Number(s.y) || 0})` });
       }
       out.steps.push({ n: s.n, did, ok: true, ...(said ? { said } : {}) });
 
@@ -230,7 +317,7 @@ export async function replayReport(who: BrowserCrew, report: BugReport, o: { fro
       if (expected && !samePage(d.tab().url, expected)) {
         // Not there yet isn't somewhere else: a click that saves and then goes on gets there a moment later.
         const until = Date.now() + ARRIVE_MS;
-        while (!samePage(d.tab().url, expected) && Date.now() < until) await pause(100);
+        while (!samePage(d.tab().url, expected) && Date.now() < until) await wait(100);
         const here = d.tab().url;
         if (!samePage(here, expected)) {
           out.stopped = { n: s.n, kind: "diverged", why: `After it the page is at ${here}; in the recording it was at ${expected}.` };
@@ -241,20 +328,23 @@ export async function replayReport(who: BrowserCrew, report: BugReport, o: { fro
     } catch (e) {
       // (BrowserHeld, the user having taken the tab, is for the tool to say in its own words.)
       if (e instanceof BrowserHeld) throw e;
+      if (e instanceof Cut) out.cut = true;
       out.stopped = { n: s.n, kind: "failed", why: e instanceof Error ? e.message : String(e) };
       break;
     }
   }
   } finally {
-    // (Whatever happened, the user having taken the tab over included.)
-    await unsize?.().catch(() => {});
+    // (Whatever happened, the user having taken the tab over included. And not waited on for
+    // ever: a page that's stuck may not take its size back until it's let go.)
+    await within(3000, unsize().catch(() => {}));
   }
   if (out.stopped) out.steps.push({ n: out.stopped.n, did: stepLine(report.steps[out.stopped.n - 1]), ok: false, said: out.stopped.why });
 
   // What went wrong this time, against what the recording caught. (A moment first, for a request the last step set off.)
-  await new Promise((ok) => setTimeout(ok, 600));
+  if (!out.cut) await pause(600);
   try {
-    const logs = await crewLogs(who);
+    const logs = await within(5000, crewLogs(who));
+    if (!logs) throw new Error("the tab didn't answer");
     out.url = logs.tab.url;
     const was = failuresOf(report);
     const bare = (method: string, url: string, status?: number, error?: string) => `${method} ${pathOf(url)} → ${status || error || "no answer"}`;

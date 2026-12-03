@@ -361,20 +361,40 @@ export function actExpression(loc: StepLocator, what: "point" | "focus" | "selec
   }
   if (!el) return { found: false };
   if (el.scrollIntoView) el.scrollIntoView({ block: "center", inline: "center" });
+  // Nothing is done to a thing that isn't showing: whoever recorded the step couldn't have.
+  // (Focus is asked for all the same. A thing that's hidden doesn't take it, and one that takes
+  // the keyboard with no size of its own, as a terminal's or an editor's does, is typed into.)
+  const shown = visible(el);
   if (what === "focus") {
     el.focus();
-    if (el.select) { try { el.select(); } catch (e) { /* not a field with a selection */ } }
-    else if (el.isContentEditable) { const r = document.createRange(); r.selectNodeContents(el); const s = getSelection(); s.removeAllRanges(); s.addRange(r); }
+    if (focused() === el) {
+      if (el.select) { try { el.select(); } catch (e) { /* not a field with a selection */ } }
+      else if (el.isContentEditable) { const r = document.createRange(); r.selectNodeContents(el); const s = getSelection(); s.removeAllRanges(); s.addRange(r); }
+    }
   }
   if (what === "select") {
     if (el.tagName !== "SELECT") return { found: true, by, many, wrong: "not a select" };
-    el.value = String(value);
-    el.dispatchEvent(new Event("input", { bubbles: true }));
-    el.dispatchEvent(new Event("change", { bubbles: true }));
+    if (shown) {
+      el.value = String(value);
+      el.dispatchEvent(new Event("input", { bubbles: true }));
+      el.dispatchEvent(new Event("change", { bubbles: true }));
+    }
   }
-  if (what === "scroll" && value) el.scrollTo(value.x || 0, value.y || 0);
+  if (what === "scroll" && value && shown) el.scrollTo(value.x || 0, value.y || 0);
   const r = el.getBoundingClientRect();
-  return { found: true, by, many, moved, x: r.left + r.width / 2, y: r.top + r.height / 2, shown: visible(el), field: fieldOf(el), value: "value" in el ? String(el.value).slice(0, 5000) : "" };
+  const x = r.left + r.width / 2, y = r.top + r.height / 2;
+  // What a click at its centre would land on, through open shadow roots: the thing itself, a part
+  // of it, or what it's a part of (a click goes on up to it). Anything else is in front of it.
+  // out: its centre isn't in what the tab shows, even after scrolling to it.
+  let covered = "", out = false;
+  if (shown) {
+    let hit = document.elementFromPoint(x, y);
+    for (let i = 0; hit && hit.shadowRoot && i < 20; i++) { const inner = hit.shadowRoot.elementFromPoint(x, y); if (!inner || inner === hit) break; hit = inner; }
+    const within = (a, b) => { for (let n = a; n; n = n.assignedSlot || n.parentNode || n.host) if (n === b) return true; return false; };
+    if (!hit) out = true;
+    else if (!within(hit, el) && !within(el, hit)) { const tag = hit.tagName.toLowerCase(); covered = /^[a-z][a-z0-9-]{0,30}$/.test(tag) ? "<" + tag + ">" : "something"; }
+  }
+  return { found: true, by, many, moved, x, y, shown, covered, out, has: focused() === el, field: fieldOf(el), value: "value" in el ? String(el.value).slice(0, 5000) : "" };
 })()`;
 }
 

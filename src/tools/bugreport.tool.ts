@@ -21,7 +21,7 @@ import { originLine, playwrightSpec, reportText, stepLine } from "../services/br
 import { replayReport, replayText } from "../services/browser/replay.service.js";
 import { BrowserHeld, crewCapture } from "../services/browser/browser.service.js";
 import { ask } from "../services/run/ask.service.js";
-import { currentRunKey, isUnattended } from "../services/run/context.service.js";
+import { currentRunKey, currentSignal, isUnattended } from "../services/run/context.service.js";
 import { HELD, mayActFor } from "./browser.tool.js";
 import type { BugReport } from "../shared/bugreport.js";
 import { date, dateTime } from "../shared/dates.js";
@@ -127,10 +127,12 @@ export function bugReportFor(self: string): Tool[] {
           ...(Number(from) > 0 ? { from: Number(from) } : {}), ...(Number(until) > 0 ? { until: Number(until) } : {}),
           gate: async (what) => { const may = await mayAct(`Replay bug report ${r.id}: ${what}`); if (may.yes) yes = may.yes; return may.no; },
           outside: outsideGateFor(self, r),
+          signal: currentSignal(),
         });
         const text = yes + reportAsData(r.id, replayText(r, result));
         // The page as the replay left it, to set beside the report's own pictures.
-        const shot = await crewCapture(me()).catch(() => null);
+        // (Not of a replay that was cut short: its page may be one that doesn't answer.)
+        const shot = result.cut ? null : await crewCapture(me()).catch(() => null);
         if (!shot) return text;
         return [{ type: "text", text }, { type: "image", source: { type: "base64", media_type: shot.type === "png" ? "image/png" : "image/jpeg", data: shot.data } }];
       }),
