@@ -4,7 +4,7 @@
 // nothing out, or the name of the panel that is.
 
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from "react";
-import type { CampState, Note, RepoInfo, JiraRef } from "../types/camp.ts";
+import type { CampState, Note, RepoInfo, TicketRef } from "../types/camp.ts";
 import { loadNotes, titleOf, useNotes } from "../stores/notes.store.ts";
 import { JiraPicker } from "./JiraPicker.tsx";
 import { WorkOptions } from "./WorkOptions.tsx";
@@ -37,8 +37,8 @@ export function AttachMenu({ S, view, setView, alone, repos, work, workLocked, w
   onWorkAll?: (value: "" | "none") => void;       // leave every folder out, or use them all again
   onWork: (link: string, value: string) => void;
   onBranch?: (link: string, name: string, create: boolean) => Promise<void>;
-  onJira?: (issue: JiraRef) => void;          // a Jira ticket picked to attach
-  onLinear?: (issue: JiraRef) => void;        // a Linear issue picked to attach
+  onJira?: (issue: TicketRef) => void;          // a Jira ticket picked to attach
+  onLinear?: (issue: TicketRef) => void;        // a Linear issue picked to attach
   onConnectJira?: () => void;                 // open Settings to link Jira (or Linear: the same page)
   onClose: () => void;
   onTalkTo: (id: string | null) => void;          // send straight to this crew member; null is the Quartermaster, as usual

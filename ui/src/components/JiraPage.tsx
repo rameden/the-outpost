@@ -12,12 +12,12 @@ import { when } from "../utils/format.ts";
 import { Markdown } from "./Markdown.tsx";
 import { ticketImageUrl } from "../services/api.service.ts";
 import { TRACKERS, type Tracker } from "../utils/tracker.ts";
-import type { CampState, JiraCard, JiraDetail, JiraRef } from "../types/camp.ts";
+import type { CampState, TicketCard, TicketDetail, TicketRef } from "../types/camp.ts";
 import { Icon } from "./bits.tsx";
 import { TicketDebrief } from "./TicketDebrief.tsx";
 import { Dialog } from "./Dialog.tsx";
 import { STATUS_NAMES } from "../stores/tickets.store.ts";
-export const pillOf = (g: JiraCard["group"]) => (g === "done" ? "pill done" : g === "doing" ? "pill live" : "pill");
+export const pillOf = (g: TicketCard["group"]) => (g === "done" ? "pill done" : g === "doing" ? "pill live" : "pill");
 
 // A ticket's text with its images where they sit: a line that's only [image: name] is that image.
 // The same name twice (image.png) is the ticket's images of that name in turn. take hands out each
@@ -71,11 +71,11 @@ export const ticketBranch = (key: string, summary: string) =>
 // onAttach / onStart: left out where there's no message being written to attach it to (a
 // ticket opened from its conversation, which is already about it).
 export function TrackerTicket({ id, summary, tracker = "jira", onClose, onAttach, onOpen, onStart }: {
-  id: string; summary: string; tracker?: Tracker; S?: CampState; onClose: () => void; onAttach?: (issue: JiraRef, tracker: Tracker) => void; onOpen: (key: string) => void; onStart?: (start: TicketStart) => void;
+  id: string; summary: string; tracker?: Tracker; S?: CampState; onClose: () => void; onAttach?: (issue: TicketRef, tracker: Tracker) => void; onOpen: (key: string) => void; onStart?: (start: TicketStart) => void;
 }) {
   const T = TRACKERS[tracker];
   // A ticket opened before shows as it was at once, and its tracker is asked again behind it.
-  const { data, at, error: readError } = useCached<JiraDetail>(`${T.api}/ticket?key=${encodeURIComponent(id)}`);
+  const { data, at, error: readError } = useCached<TicketDetail>(`${T.api}/ticket?key=${encodeURIComponent(id)}`);
   const t = data ?? null;
   const error = t ? "" : readError;
   const facts: [string, string | null | undefined][] = t ? [["Status", t.status], ["Type", t.type], ["Priority", t.priority], ["Assignee", t.assignee ?? "Unassigned"], ["Reporter", t.reporter],

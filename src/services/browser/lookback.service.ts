@@ -35,6 +35,9 @@ import { forgetSecrets, heardMasked, maskedCss, noMaskedFields, pageOf, pictured
 import { listen, lookbackHooks, MAX_BODIES, noteText, picture, postedBody, recordingNow, saveGathered, SHOT_AFTER_MS, unlisten, web, type Gathered, type Heard, type ReportForm, type Send } from "./recorder.service.js";
 
 export const WINDOW_MS = 5 * 60_000;
+// How long what a masked field holds is remembered at most, while the tab stays on its site.
+export const HOLD_MS = 60 * 60_000;
+const siteOf = (url: string): string => { try { return new URL(url).origin; } catch { return ""; } };
 // The pictures of every tab together. A picture of a 1280×800 page at the recorder's quality is
 // 30–120 KB (busier pages more); 12 MB holds a picture every 1.5 s or so across the whole five
 // minutes, which ordinary use doesn't reach (pictures come only after something you do, at most
@@ -118,20 +121,31 @@ export class TabLookback {
 
   // Drop what's older than the window, what masked fields held then too: but not what a field
   // holds now on the page the tab is on, or on one the buffer still has a step from. A password
-  // typed six minutes ago is still in its field, and the request that posts it is taken out of
-  // only while it's remembered. Answers the time the oldest thing left will be too old, if
-  // anything's left.
+  // typed six minutes ago, or six hours, is still in its field, and the request that posts it is
+  // taken out of only while it's remembered: that's kept for as long as the page is. A form in
+  // several pages posts what its first page asked for from its last, minutes on and at another
+  // address of the same site, so what a field held is kept while the tab stays on its site too,
+  // and that, being a guess at what the site will do, for HOLD_MS and no longer. Answers the time
+  // the oldest thing left will be too old, if anything's left.
   trim(now = Date.now()): number | undefined {
     const cut = now - WINDOW_MS;
     while (this.steps.length && this.steps[0].step.at < cut) this.steps.shift();
     while (this.console.length && this.console[0].at < cut) this.console.shift();
     let oldRequest = Infinity;
     for (const [id, r] of this.requests) { if (r.at < cut) this.requests.delete(id); else oldRequest = Math.min(oldRequest, r.at); }
-    const pages = new Set([pageOf(this.here()), ...this.steps.map((k) => pageOf(k.step.url))]);
-    const secrets = forgetSecrets(this.fields, cut, (page) => !!page && pages.has(page));
+    const places = [this.here(), ...this.steps.map((k) => k.step.url)];
+    const pages = new Set(places.map(pageOf)), sites = new Set(places.map(siteOf));
+    let guessed = Infinity;
+    const secrets = forgetSecrets(this.fields, cut, (page, at) => {
+      if (page && pages.has(page)) return true;
+      if (at < now - HOLD_MS || !siteOf(page) || !sites.has(siteOf(page))) return false;
+      guessed = Math.min(guessed, at);
+      return true;
+    });
     if (secrets.gone) this.mask = masker(secretsOf(this.fields));
     const oldest = Math.min(this.steps[0]?.step.at ?? Infinity, this.console[0]?.at ?? Infinity, oldRequest, secrets.oldest ?? Infinity);
-    return Number.isFinite(oldest) ? oldest + WINDOW_MS : undefined;
+    const next = Math.min(oldest + WINDOW_MS, guessed + HOLD_MS);
+    return Number.isFinite(next) ? next : undefined;
   }
 
   shotBytes(): number { return this.steps.reduce((n, k) => n + (k.shot?.length ?? 0), 0); }

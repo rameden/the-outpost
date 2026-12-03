@@ -20,8 +20,7 @@ import { loadLinks } from "../projects/links.service.js";
 import { fileConversation, projectOf, GENERAL } from "../projects/conversations.service.js";
 import { isAutoChoice } from "../routing/routing.service.js";
 import { noteFollowup, recordSignal, sendsFindingsBack } from "../../stores/signals.store.js";
-import { JIRA_KEY } from "../integrations/jira.service.js";
-import { LINEAR_KEY } from "../integrations/linear.service.js";
+import { oneTicket } from "../integrations/trackers.service.js";
 import { writeBackTo } from "../integrations/writeback.service.js";
 import { isTrue, optionalText, sent, strings, text as textOf, type Body } from "../../utils/body.js";
 import type { WorkspaceChoice } from "../projects/repos.service.js";
@@ -91,10 +90,9 @@ export async function sendMessage(body: Sent): Promise<Answer> {
   // over from there, reading what was said, rather than starting a conversation of his own.
   const takeOver = !!thread && thread.agent === CHAT && who?.id === "quartermaster";
   if (!thread || (who && who.id !== thread.agent && !aside && !takeOver)) replyTo = undefined; // addressed to someone else: a fresh start
-  // { jira: "APP-123" }: the ticket a new conversation is working on; a reply keeps its conversation's.
-  const jira = replyTo ? thread?.jira : (body.jira !== undefined && JIRA_KEY.test(body.jira.toUpperCase()) ? body.jira.toUpperCase() : undefined);
-  // { linear: "ENG-12" }: the same for a Linear issue. (A conversation works on one ticket: Jira's wins if both are sent.)
-  const linear = replyTo ? thread?.linear : (!jira && body.linear !== undefined && LINEAR_KEY.test(body.linear.toUpperCase()) ? body.linear.toUpperCase() : undefined);
+  // { jira: "APP-123" } or { linear: "ENG-12" }: the ticket a new conversation is working on, in its
+  // tracker; a reply keeps its conversation's. (A conversation works on one ticket: Jira's wins if both are sent.)
+  const { jira, linear } = replyTo ? { jira: thread?.jira, linear: thread?.linear } : oneTicket({ jira: body.jira, linear: body.linear });
   // { ticket: "OP-3" }: the same for an Outpost ticket (tickets.service.ts). It has to be one that's there.
   const maeKey = (body.ticket ?? "").trim().toUpperCase();
   if (!replyTo && maeKey && !(MAE_KEY.test(maeKey) && getTicket(maeKey))) return answer(400, { error: `There's no ticket ${maeKey} any more.` });

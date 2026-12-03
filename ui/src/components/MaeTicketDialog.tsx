@@ -3,7 +3,7 @@ import { errorText } from "../services/api.service.ts";
 import { cx, when } from "../utils/format.ts";
 import { Markdown } from "./Markdown.tsx";
 import { loadNotes, titleOf, useNotes } from "../stores/notes.store.ts";
-import type { CampState, JiraRef, MaeTicket, TicketFrom, TicketStatus } from "../types/camp.ts";
+import type { CampState, TicketRef, MaeTicket, TicketFrom, TicketStatus } from "../types/camp.ts";
 import {
   STATUS_NAMES, STATUS_ORDER, closeTicket, createTicket, draftTicket, loadPlans, removeTicket, roughTicket, showTicket, turnIntoTickets, updateTicket, useTickets,
   type PlanSource, type TicketInput,
@@ -27,7 +27,7 @@ export function ticketMarkdown(t: MaeTicket, projectName?: string): string {
 // One Outpost ticket over the page: read it, move it along, change it, or pick it up.
 // Drawn by the app for whichever ticket is showing (tickets.store.ts), new ones included.
 export function MaeTicketDialog({ S, onAttach, onStart, onOpenConversation }: {
-  S: CampState; onAttach?: (issue: Pick<JiraRef, "key" | "summary">) => void; onStart?: (start: TicketStart) => void; onOpenConversation: (id: string) => void;
+  S: CampState; onAttach?: (issue: Pick<TicketRef, "key" | "summary">) => void; onStart?: (start: TicketStart) => void; onOpenConversation: (id: string) => void;
 }) {
   const { tickets, showing } = useTickets();
   const fresh = showing && "fresh" in showing ? showing.fresh : null;

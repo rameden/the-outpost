@@ -83,6 +83,7 @@ const SITE = await listenLocally(jira);
 process.env.JIRA_ALLOW_ANY_HOST = "1";
 
 const j = await import("../../src/services/integrations/jira.service.ts");
+const { extractCriteria } = await import("../../src/services/integrations/tracker.service.ts");
 const { addLink, setLinkVerify } = await import("../../src/services/projects/links.service.ts");
 const repos = await import("../../src/services/projects/repos.service.ts");
 const prs = await import("../../src/services/projects/pulls.service.ts");
@@ -105,10 +106,10 @@ setLinkVerify(link.name, ["npm test"]);
 const project = conv.addProject({ name: "Web app", links: [link.name] });
 
 test("a ticket's acceptance criteria are picked out of its description, however the heading is written", () => {
-  assert.deepEqual(j.extractCriteria("Some context.\n\n## Acceptance criteria\n\n- An Open button\n- Closing returns to the chat\n\n## Notes\n- not this"), ["An Open button", "Closing returns to the chat"]);
-  assert.deepEqual(j.extractCriteria("**Acceptance Criteria:**\n1. First\n2) Second\n\nAnd a paragraph."), ["First", "Second"]);
-  assert.deepEqual(j.extractCriteria("Acceptance criteria\n[ ] Ticked later\n[x] Already so"), ["Ticked later", "Already so"]);
-  assert.deepEqual(j.extractCriteria("Nothing of the kind here.\n- a list that isn't criteria"), []);
+  assert.deepEqual(extractCriteria("Some context.\n\n## Acceptance criteria\n\n- An Open button\n- Closing returns to the chat\n\n## Notes\n- not this"), ["An Open button", "Closing returns to the chat"]);
+  assert.deepEqual(extractCriteria("**Acceptance Criteria:**\n1. First\n2) Second\n\nAnd a paragraph."), ["First", "Second"]);
+  assert.deepEqual(extractCriteria("Acceptance criteria\n[ ] Ticked later\n[x] Already so"), ["Ticked later", "Already so"]);
+  assert.deepEqual(extractCriteria("Nothing of the kind here.\n- a list that isn't criteria"), []);
 });
 
 test("a ticket in full carries its criteria", async () => {

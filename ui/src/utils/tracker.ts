@@ -1,5 +1,5 @@
 // The two ticket trackers the page can read from. Their issues come back in the same shapes
-// (JiraRef, JiraCard, JiraDetail), so what differs is only the name, where the camp is asked, and
+// (TicketRef, TicketCard, TicketDetail), so what differs is only the name, where the camp is asked, and
 // which setting holds its write-back; a ticket carries its tracker rather than guessing from its key.
 export type Tracker = "jira" | "linear";
 export const TRACKERS = {

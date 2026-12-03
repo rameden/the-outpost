@@ -1,7 +1,7 @@
 // Linear: your own Linear workspace, linked with a personal API key so issues can be brought into
-// a conversation as the work's ticket, and the crew can read them. It mirrors Jira's link
-// (jira.service.ts) and shares its shapes: an issue comes back as the same card and the same
-// detail a Jira ticket does, so the pages and the crew treat the two alike.
+// a conversation as the work's ticket, and the crew can read them. It's one of the camp's trackers
+// (tracker.service.ts), as Jira is: an issue comes back as the same card and the same detail a
+// Jira ticket does, so the pages and the crew treat the two alike.
 //
 // You make a key in Linear (Settings → Account → Security & access → Personal API keys). The camp
 // checks it with Linear before keeping it, and can then do in Linear only what that key can: a
@@ -29,7 +29,7 @@ import { linkSections, useLinearWorkspace } from "../../utils/linearlinks.js";
 import { filterWords } from "../../shared/linearfilter.js";
 import { readCapped } from "../../utils/capped.js";
 import { writeJsonAtomic } from "../../utils/atomic.js";
-import { extractCriteria, momentWords, uploadSaver, type JiraCard, type JiraDetail, type JiraRef, type ReadTicket, type SaveImage, type WriteBack, type WriteEvent } from "./jira.service.js";
+import { extractCriteria, momentWords, uploadSaver, type ReadTicket, type SaveImage, type TicketCard, type TicketDetail, type TicketPull, type TicketRef, type TicketTracker, type WriteBack, type WriteDetail, type WriteEvent } from "./tracker.service.js";
 
 export const LINEAR_PATH = "camp/linear.json";
 const API = "https://api.linear.app/graphql";
@@ -121,6 +121,22 @@ export function linearClient(apiKey: string) {
       }
       return { issues: out.slice(0, limit), more: more || out.length > limit };
     },
+    // Every issue a filter matches, a page at a time until there are no more (or `limit` is passed:
+    // more says so). Only what a trigger needs of each (changedIssues below).
+    async changed(filter: Record<string, unknown>, limit: number): Promise<{ issues: LinearChange[]; more: boolean }> {
+      const out: LinearChange[] = [];
+      let after: string | null = null;
+      while (out.length < limit) {
+        const r: { issues: { nodes: LinearChange[]; pageInfo: { hasNextPage: boolean; endCursor: string | null } } } = await call(
+          "query($filter: IssueFilter, $first: Int, $after: String) { issues(filter: $filter, first: $first, after: $after, orderBy: updatedAt) { nodes { id identifier title url updatedAt createdAt } pageInfo { hasNextPage endCursor } } }",
+          { filter, first: CHANGED_PAGE, after });
+        out.push(...r.issues.nodes);
+        after = r.issues.pageInfo.endCursor;
+        if (!r.issues.pageInfo.hasNextPage) return { issues: out, more: false };
+        if (!after) break; // more, and no way to ask for it: said, not passed over
+      }
+      return { issues: out, more: true };
+    },
     search: async (term: string, limit: number) => (await call<{ searchIssues: { nodes: LinearIssue[] } }>(
       `query($term: String!, $first: Int) { searchIssues(term: $term, first: $first) { nodes { ${ISSUE} } } }`, { term, first: limit })).searchIssues.nodes,
     teams: async () => (await call<{ teams: { nodes: { key: string; name: string }[] } }>("query { teams(first: 100) { nodes { key name } } }")).teams.nodes,
@@ -205,14 +221,18 @@ export type LinearIssue = {
   attachments?: { nodes?: { title?: string; subtitle?: string | null; url?: string }[] } | null;
   children?: { nodes?: LinearIssue[]; pageInfo?: { hasNextPage?: boolean } } | null;
 };
+// An issue as a trigger sees it: which one, and when it was made and last changed.
+export type LinearChange = { id: string; identifier: string; title: string; url: string; updatedAt: string; createdAt: string };
 export const LINEAR_KEY = /^[A-Z][A-Z0-9]{0,9}-\d{1,7}$/;
 const MAX_PULLED = 60;
+const CHANGED_PAGE = 100;
+export const MAX_CHANGED = 5000; // the most issues one look for changes reads
 const MAX_COMMENTS = 20;
 const person = (u?: { name?: string; displayName?: string } | null) => u?.displayName || u?.name || null;
 
 // Linear's issue as the same card a Jira ticket is. type: Linear has no issue types, so none.
 // project: the team's key. epic: the parent issue, if it has one.
-export function card(i: LinearIssue): JiraCard {
+export function card(i: LinearIssue): TicketCard {
   const t = i.state?.type;
   return {
     key: i.identifier, summary: i.title ?? "", status: i.state?.name ?? null, type: null, updated: i.updatedAt ?? null, url: i.url,
@@ -222,7 +242,7 @@ export function card(i: LinearIssue): JiraCard {
     epic: i.parent?.identifier ? { key: i.parent.identifier, summary: i.parent.title ?? "", type: null } : null,
   };
 }
-const ref = (i: LinearIssue): JiraRef => ({ key: i.identifier, summary: i.title ?? "", status: i.state?.name ?? null, type: null, updated: i.updatedAt ?? null, url: i.url });
+const ref = (i: LinearIssue): TicketRef => ({ key: i.identifier, summary: i.title ?? "", status: i.state?.name ?? null, type: null, updated: i.updatedAt ?? null, url: i.url });
 
 // A saved filter as Linear's IssueFilter.
 export function issueFilter(f: Required<LinearFilter>): Record<string, unknown> {
@@ -240,12 +260,20 @@ export { filterWords };
 const fill = (f?: LinearFilter | null): Required<LinearFilter> => ({ ...LINEAR_FILTER_DEFAULT, ...(f ?? {}) });
 
 // What a filter matches now: the camp's own, or (given) another, to try it before it's saved or for a trigger.
-export type LinearPull = { filter: Required<LinearFilter>; words: string; saved: Required<LinearFilter>; tickets: JiraCard[]; more: boolean };
-// createdAfter: only issues made after then (an ISO time), for a trigger.
-export async function pulledIssues(f?: LinearFilter | null, o: { createdAfter?: string } = {}): Promise<LinearPull> {
+export type LinearPull = TicketPull & { filter: Required<LinearFilter>; words: string; saved: Required<LinearFilter> };
+export async function pulledIssues(f?: LinearFilter | null): Promise<LinearPull> {
   const use = f ? fill(f) : linearFilter();
-  const { issues, more } = await client().issues({ ...issueFilter(use), ...(o.createdAfter ? { createdAt: { gt: o.createdAfter } } : {}) }, MAX_PULLED);
+  const { issues, more } = await client().issues(issueFilter(use), MAX_PULLED);
   return { filter: use, words: filterWords(use), saved: linearFilter(), tickets: issues.map(card), more };
+}
+// What a filter matches that has changed since a moment (Linear's own updatedAt, as it gave it),
+// for a trigger: every such issue, read a page at a time until there are no more, so none is
+// missed for being past the first few. Asked for from that moment on, not after it: two issues
+// changed in the same instant are then never split, and whoever asks knows which it has had.
+// Without `since`, everything the filter matches. more: there were over MAX_CHANGED, and the rest weren't read.
+export async function changedIssues(f?: LinearFilter | null, since?: string): Promise<{ issues: LinearChange[]; more: boolean }> {
+  const use = f ? fill(f) : linearFilter();
+  return client().changed({ ...issueFilter(use), ...(since ? { updatedAt: { gte: since } } : {}) }, MAX_CHANGED);
 }
 // Keep a filter, once Linear has run it without complaint.
 export async function saveLinearFilter(f: { team?: unknown; state?: unknown; assignee?: unknown; label?: unknown }): Promise<LinearPull> {
@@ -269,7 +297,7 @@ async function fetchIssue(key: string): Promise<LinearIssue> {
 }
 
 // Issues for a picker: with nothing typed, the ones your filter pulls in; an identifier, that issue first; words, a search.
-export async function findLinearIssues(query: string, limit = 15): Promise<JiraRef[]> {
+export async function findLinearIssues(query: string, limit = 15): Promise<TicketRef[]> {
   const c = client(), q = query.trim().slice(0, 200);
   if (!q) return (await c.issues(issueFilter(linearFilter()), limit)).issues.map(ref);
   const exact = LINEAR_KEY.test(q.toUpperCase()) ? await c.issue(q.toUpperCase()).catch(() => null) : null;
@@ -350,7 +378,7 @@ export async function readLinearIssue(key: string, save?: SaveImage): Promise<Re
 // Everything about one issue, for reading it on the page: the same shape as a Jira ticket's.
 // Its images on Linear are listed by an id of their own, and each one in the text becomes a line
 // [image: name] where it sat, so the page shows it there (fetched through linearImage, below).
-export async function linearDetail(key: string): Promise<JiraDetail> {
+export async function linearDetail(key: string): Promise<TicketDetail> {
   const i = await fetchIssue(key);
   const all = [...(i.comments?.nodes ?? [])].sort((a, b) => String(a.createdAt ?? "").localeCompare(String(b.createdAt ?? "")));
   const shown = all.slice(-MAX_COMMENTS);
@@ -431,7 +459,7 @@ export function linearTool(): Tool {
 }
 
 // ---------- Writing back ----------
-// The same moments, and the same choices, as Jira's write-back (jira.service.ts): off unless you
+// The same moments, and the same choices, as Jira's write-back (tracker.service.ts): off unless you
 // turn it on, each moment on its own, a short comment in the camp's own words and, if you named a
 // status for that moment, a move to it. It writes as you, with your key. No agent has a tool for it.
 const STATUS_OF = { start: "startStatus", review: "reviewStatus", pr: "prStatus", merged: "doneStatus" } as const;
@@ -443,7 +471,7 @@ export const linearWriteSettings = (): WriteBack => {
 export const linearWritesAt = (event: WriteEvent): boolean => { const w = linearWriteSettings(); return w.on && w.moments[event]; };
 export function saveLinearWrite(input: WriteInput): WriteBack { setLinearWrite(input); return linearWriteSettings(); }
 
-const commentFor = (event: WriteEvent, detail: { branch?: string; url?: string }) => {
+const commentFor = (event: WriteEvent, detail: WriteDetail) => {
   const said = momentWords(event, detail);
   return said.url === undefined ? said.text : `${said.text}${said.url}`;
 };
@@ -451,7 +479,7 @@ const commentFor = (event: WriteEvent, detail: { branch?: string; url?: string }
 // What was done, in a line for you ("Commented on ENG-12 and moved it to In Review"), or null when
 // write-back (or this moment of it) is off, Linear isn't linked, or there's no issue. It never
 // throws: an issue that can't be written to shouldn't stop your work, so the line says what went wrong.
-export async function linearWriteBack(event: WriteEvent, key: string | undefined, detail: { branch?: string; url?: string } = {}): Promise<string | null> {
+export async function linearWriteBack(event: WriteEvent, key: string | undefined, detail: WriteDetail = {}): Promise<string | null> {
   const w = linearWriteSettings();
   if (!w.on || !w.moments[event] || !key || !LINEAR_KEY.test(key) || !linearConnected()) return null;
   const done: string[] = [];
@@ -472,3 +500,12 @@ export async function linearWriteBack(event: WriteEvent, key: string | undefined
     return `${done.length ? done.join(" and ") + ", then " : ""}Linear write-back for ${key} didn't go through: ${e.message}`;
   }
 }
+
+// ---------- Linear, as one of the camp's trackers (tracker.service.ts) ----------
+export const linearTracker: TicketTracker = {
+  id: "linear", name: "Linear", noun: "issue", key: LINEAR_KEY, note: LINEAR_NOTE,
+  connected: linearConnected,
+  pulled: () => pulledIssues(), find: findLinearIssues, detail: linearDetail, image: linearImage, read: readLinearIssue, tool: linearTool,
+  writeSettings: linearWriteSettings, saveWriteSettings: saveLinearWrite, writesAt: linearWritesAt, writeBack: linearWriteBack,
+  fixable: (e) => e instanceof LinearError && e.fixable,
+};

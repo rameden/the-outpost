@@ -32,7 +32,9 @@ export function Triggers({ S, refresh }: Panel) {
               <div className="card-top"><span className="who"><Icon name="flag" /> {t.name}</span>
                 <span className="pill">{t.kind === "jira" ? `Jira${t.jql ? `: ${t.jql}` : ": your filter"}` : t.kind === "linear" ? `Linear: ${linearWords(S.linear?.filter, t.linear)}` : t.kind === "github-pr" ? `links/${t.link} · your pull requests${t.describe ? " · descriptions kept current" : ""}` : `links/${t.link} · label “${t.label}”`}</span></div>
               <div className="meta">{t.lastPoll ? `Checked ${when(t.lastPoll)}` : "Not checked yet"} · {t.seen} seen{t.worktree ? " · new worktree each time" : ""}{t.project ? ` · project ${t.project}` : ""}</div>
-              {t.kind === "linear" && <div className="meta">Only issues made after this trigger was added ({when(t.created)}) start work: an older one that gets the label or state later doesn't.</div>}
+              {t.kind === "linear" && <div className="meta">{t.floor
+                ? `An issue starts work once, when it comes to match. It keeps track of the latest few thousand, so one made before ${when(t.floor)} no longer starts work if it comes to match later.`
+                : "An issue starts work once, when it comes to match: a new one, or an older one that gets the label, state or assignee later. What matched when the trigger was added isn't started."}</div>}
               {t.lastError && <div className="meta bad">Last check failed: {t.lastError}</div>}
               <div className="clamp open">{t.task}</div>
               <div className="card-actions">
@@ -102,7 +104,7 @@ function TriggerForm({ S, done }: { S: CampState; done: () => void }) {
           ? <label>Label <input id="trigger-label" value={label} onChange={(ev) => setLabel(ev.target.value)} /></label>
           : <label className="switch"><input id="trigger-describe" type="checkbox" checked={describe} onChange={(ev) => setDescribe(ev.target.checked)} /> After new commits are pushed, have the {nameNow("Scribe")} draft an updated description for you to approve</label>}
       </> : kind === "linear" ? <>
-        <div className="meta">Leave all four empty to use the {w("camp")}'s own filter (set under Connectors). Any you fill in replace its part; the rest stay as it has them. Only issues made after the trigger start work.</div>
+        <div className="meta">Leave all four empty to use the {w("camp")}'s own filter (set under Connectors). Any you fill in replace its part; the rest stay as it has them. An issue starts work when it comes to match after the trigger is added, whenever it was made.</div>
         <label>Team <input id="trigger-linear-team" value={lin.team} placeholder="A team key like ENG" onChange={(ev) => setLin({ ...lin, team: ev.target.value })} /></label>
         <label>State <input id="trigger-linear-state" value={lin.state} placeholder="Not done" onChange={(ev) => setLin({ ...lin, state: ev.target.value })} /></label>
         <label>Assigned to <input id="trigger-linear-assignee" value={lin.assignee} placeholder="me, anyone, none, or a name or email" onChange={(ev) => setLin({ ...lin, assignee: ev.target.value })} /></label>

@@ -3,8 +3,10 @@
 import { w as word } from "../services/crew/words.service.js";
 import { attachTicket } from "../services/run/attachments.service.js";
 import { CALLBACK_PATH as GCAL_CALLBACK, CalendarError, finishCalendarLink, pickWeekCalendars, redirectFor, startCalendarLink, unlinkCalendar, weekCalendarChoices, weekEvents } from "../services/integrations/gcal.service.js";
-import { connectJira, disconnectJira, findIssues, JIRA_NOTE, JiraError, pulledTickets, readIssue, saveJiraFilter, ticketDetail, ticketImage, saveWriteBack, uploadSaver } from "../services/integrations/jira.service.js";
-import { LINEAR_NOTE, LinearError, checkLinear, connectLinear, disconnectLinear, findLinearIssues, linearDetail, linearImage, linearTeams, pulledIssues, readLinearIssue, saveLinearFilter, saveLinearWrite } from "../services/integrations/linear.service.js";
+import { connectJira, disconnectJira, pulledTickets, saveJiraFilter } from "../services/integrations/jira.service.js";
+import { checkLinear, connectLinear, disconnectLinear, linearTeams, pulledIssues, saveLinearFilter } from "../services/integrations/linear.service.js";
+import { uploadSaver, type TicketTracker } from "../services/integrations/tracker.service.js";
+import { TRACKERS, trackerNamed } from "../services/integrations/trackers.service.js";
 import { FigmaError, checkFigma, connectFigma, disconnectFigma } from "../services/integrations/figma.service.js";
 import { SlackSetupError, saveSlack } from "../services/integrations/slack.service.js";
 import { refuse, send } from "../utils/http.js";
@@ -14,11 +16,40 @@ import { get, post, type Route } from "./router.js";
 
 // What Jira, Google Calendar and Slack's services throw: something you can put right is a 400,
 // anything else is the other side's fault (502); Slack's set-up says its own status.
-const jiraFault = (e: unknown) => (e instanceof JiraError && e.fixable ? 400 : 502);
-const linearFault = (e: unknown) => (e instanceof LinearError && e.fixable ? 400 : 502);
+const trackerFault = (t: TicketTracker) => (e: unknown) => (t.fixable(e) ? 400 : 502);
+const jiraFault = trackerFault(trackerNamed("jira")), linearFault = trackerFault(trackerNamed("linear"));
 const figmaFault = (e: unknown) => (e instanceof FigmaError && e.fixable ? 400 : 502);
 const calendarFault = (e: unknown) => (e instanceof CalendarError && e.fixable ? 400 : 502);
 const slackFault = (e: unknown) => (e instanceof SlackSetupError ? e.status : 500);
+
+// What every tracker's page asks the same way (/api/jira/…, /api/linear/…). What differs (linking
+// it, and its filter) is in the list below, by hand.
+const ticketRoutes = (t: TicketTracker): Route[] => {
+  const at = `/api/${t.id}`, fails = trackerFault(t);
+  return [
+    // Tickets for the attach menu: the ones your filter pulls in, or a search (?q=).
+    get(`${at}/issues`, async ({ res, url }) => send(res, 200, { issues: await t.find(url.searchParams.get("q") ?? "") }), { fails }),
+    // One ticket in full (?key=).
+    get(`${at}/ticket`, async ({ res, url }) => send(res, 200, await t.detail(url.searchParams.get("key") ?? "")), { fails }),
+    // One of a ticket's images (?key=APP-1&id=…), for showing it in the ticket: only an image of that
+    // ticket's. Its type is one the tracker's service allows (png, jpg, gif, webp).
+    get(`${at}/image`, async ({ res, url }) => {
+      const img = await t.image(url.searchParams.get("key") ?? "", url.searchParams.get("id") ?? "");
+      res.writeHead(200, { "content-type": img.type, "cache-control": "private, max-age=3600", "x-content-type-options": "nosniff", "content-security-policy": "default-src 'none'" });
+      return res.end(img.bytes);
+    }, { keyInAddress: true, fails }),
+    // Attach a ticket to the message being written ({ key, batch? }): saved as a file in this
+    // message's uploads, so it's read like any other attachment and stays as it was when attached.
+    // Its screenshots come too (images: each saved beside it, for the page to attach as well).
+    post(`${at}/attach`, { key: text, batch: sent }, async ({ res, body }) => {
+      const save = await uploadSaver(body.key, body.batch);
+      const ticket = await t.read(body.key, save);
+      return send(res, 200, { ...attachTicket(ticket.key, `${t.note}\n\n${ticket.text}\n`, save.batch), summary: ticket.summary, url: ticket.url, images: ticket.images });
+    }, { fails }),
+    // What the camp may write to it ({ on, startStatus, reviewStatus, prStatus, doneStatus }): nothing unless on.
+    post(`${at}/write`, whole, ({ res, body }) => send(res, 200, t.saveWriteSettings(body))),
+  ];
+};
 
 export const connectorsRoutes: Route[] = [
   // Google sends the browser back here after you allow Google Calendar (gcal.service.ts). It can't carry
@@ -39,19 +70,8 @@ export const connectorsRoutes: Route[] = [
   // Which calendars the week shows, and the others you could tick (names only, never a token).
   get("/api/gcal/calendars", async ({ res }) => send(res, 200, await weekCalendarChoices()), { fails: calendarFault }),
 
-  // Jira tickets for the attach menu: the ones you looked at last, or a search (?q=).
-  get("/api/jira/issues", async ({ res, url }) => send(res, 200, { issues: await findIssues(url.searchParams.get("q") ?? "") }), { fails: jiraFault }),
-
-  // The Jira page: the tickets your filter pulls in (?jql= tries another filter without keeping it), and one ticket in full (?key=).
+  // The Jira page: the tickets your filter pulls in (?jql= tries another filter without keeping it).
   get("/api/jira/tickets", async ({ res, url }) => send(res, 200, await pulledTickets(url.searchParams.get("jql") ?? undefined)), { fails: jiraFault }),
-  get("/api/jira/ticket", async ({ res, url }) => send(res, 200, await ticketDetail(url.searchParams.get("key") ?? "")), { fails: jiraFault }),
-  // One of a ticket's images (?key=APP-1&id=…), for showing it in the ticket: only an image on that ticket.
-  // Its type is the one Jira listed it with (png, jpg, gif, webp), never what the download says.
-  get("/api/jira/image", async ({ res, url }) => {
-    const img = await ticketImage(url.searchParams.get("key") ?? "", url.searchParams.get("id") ?? "");
-    res.writeHead(200, { "content-type": img.type, "cache-control": "private, max-age=3600", "x-content-type-options": "nosniff", "content-security-policy": "default-src 'none'" });
-    return res.end(img.bytes);
-  }, { keyInAddress: true, fails: jiraFault }),
 
   // Your own git actions on an expedition's worktree. Nothing here is ever triggered by an agent.
   // Your Jira account: link it ({ siteUrl, email, apiToken }: checked with Jira first), or unlink it ({ disconnect: true }).
@@ -75,42 +95,16 @@ export const connectorsRoutes: Route[] = [
   // Which tickets are pulled in ({ jql }; empty goes back to "assigned to me, not done"). Jira runs it first: a filter it rejects isn't kept.
   post("/api/jira/filter", { jql: sent }, async ({ res, body }) => send(res, 200, await saveJiraFilter(body.jql)), { fails: jiraFault }),
 
-  // Attach a ticket to the message being written ({ key, batch? }): saved as a file in this
-  // message's uploads, so it's read like any other attachment and stays as it was when attached.
-  // Its screenshots come too (images: each saved beside it, for the page to attach as well).
-  post("/api/jira/attach", { key: text, batch: sent }, async ({ res, body }) => {
-    const save = await uploadSaver(body.key, body.batch);
-    const t = await readIssue(body.key, save);
-    return send(res, 200, { ...attachTicket(t.key, `${JIRA_NOTE}\n\n${t.text}\n`, save.batch), summary: t.summary, url: t.url, images: t.images });
-  }, { fails: jiraFault }),
-
-  // What the camp may write to Jira ({ on, startStatus, reviewStatus, prStatus, doneStatus }): nothing unless on.
-  post("/api/jira/write", whole, ({ res, body }) => send(res, 200, saveWriteBack(body))),
-
   // Linear (linear.service.ts), the same way as Jira. Your key: link it ({ apiKey }: checked with
   // Linear first), check it still works ({ check: true }), or unlink it ({ disconnect: true }).
   post("/api/linear", whole, async ({ res, body }) => send(res, 200, body.disconnect ? disconnectLinear() : body.check ? await checkLinear() : await connectLinear(body)), { fails: linearFault }),
-  // Issues for a picker (?q=), what the filter pulls in, one issue in full (?key=), and the teams (for the filter).
-  get("/api/linear/issues", async ({ res, url }) => send(res, 200, { issues: await findLinearIssues(url.searchParams.get("q") ?? "") }), { fails: linearFault }),
+  // What the filter pulls in, and the teams (for the filter).
   get("/api/linear/tickets", async ({ res }) => send(res, 200, await pulledIssues()), { fails: linearFault }),
-  get("/api/linear/ticket", async ({ res, url }) => send(res, 200, await linearDetail(url.searchParams.get("key") ?? "")), { fails: linearFault }),
-  // One of an issue's images (?key=ENG-1&id=…), the way Jira's are: only one in that issue's text, on Linear's own upload address.
-  get("/api/linear/image", async ({ res, url }) => {
-    const img = await linearImage(url.searchParams.get("key") ?? "", url.searchParams.get("id") ?? "");
-    res.writeHead(200, { "content-type": img.type, "cache-control": "private, max-age=3600", "x-content-type-options": "nosniff", "content-security-policy": "default-src 'none'" });
-    return res.end(img.bytes);
-  }, { keyInAddress: true, fails: linearFault }),
   get("/api/linear/teams", async ({ res }) => send(res, 200, { teams: await linearTeams() }), { fails: linearFault }),
   // Which issues are pulled in ({ team, state, assignee, label }). Linear runs it first: a filter it rejects isn't kept.
   post("/api/linear/filter", whole, async ({ res, body }) => send(res, 200, await saveLinearFilter(body)), { fails: linearFault }),
-  // Attach an issue to the message being written ({ key, batch? }), with its images, as a Jira ticket is.
-  post("/api/linear/attach", { key: text, batch: sent }, async ({ res, body }) => {
-    const save = await uploadSaver(body.key, body.batch);
-    const t = await readLinearIssue(body.key, save);
-    return send(res, 200, { ...attachTicket(t.key, `${LINEAR_NOTE}\n\n${t.text}\n`, save.batch), summary: t.summary, url: t.url, images: t.images });
-  }, { fails: linearFault }),
-  // What the camp may write to Linear: the same as Jira's, nothing unless on.
-  post("/api/linear/write", whole, ({ res, body }) => send(res, 200, saveLinearWrite(body))),
+  // The rest of what a tracker's page asks, the same for each.
+  ...TRACKERS.flatMap(ticketRoutes),
 
   // Figma (figma.service.ts): link a personal access token ({ token }: checked with Figma first),
   // check it still works ({ check: true }), or unlink it ({ disconnect: true }). The crew reads

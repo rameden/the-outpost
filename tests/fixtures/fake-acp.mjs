@@ -25,7 +25,14 @@
 //                            input; failed: true, it reports that it failed (so does a call that
 //                            never reached the camp)
 //     { think: title }       reports a "think" call of its own, whose kind only its first report says.
-//                            With touches: path, the report names a file it worked on
+//                            With touches: path, the report names a file; carries: text, it ends
+//                            with that as its content; as: kind, it is announced as that kind and
+//                            only its last report says "think"
+//     { script: [...] }      reports and calls in exactly this order, as the pairing's own table
+//                            writes them (src/providers/pairing.provider.test.ts):
+//                            ["pending" | "completed" | "failed", toolCallId, fields] is a report;
+//                            ["ask", key, tool, args] sends a call to the MCP server without
+//                            waiting; ["answer", key] waits until that call has been answered
 //     { crash: true }        exits mid-turn      { hang: true }  never answers
 //     { answerThenExit: n }  exits with code n while its answer to the prompt is still on its way out
 //   usage: {...}             token counts in the prompt's answer      stop: its stopReason
@@ -90,7 +97,8 @@ async function mcpCall(method, params, signal) {
   }
   return new Promise((ok, no) => {
     bridgeWaiting.set(body.id, ok);
-    signal?.addEventListener("abort", () => no(new Error("gave up")));
+    // (Giving up on a request, it says so, as an MCP client does; over HTTP the closed connection says it.)
+    signal?.addEventListener("abort", () => { bridge.stdin.write(JSON.stringify({ jsonrpc: "2.0", method: "notifications/cancelled", params: { requestId: body.id, reason: "gave up" } }) + "\n"); no(new Error("gave up")); });
     bridge.stdin.write(JSON.stringify(body) + "\n");
   });
 }
@@ -130,7 +138,7 @@ async function prompt(id, text) {
     if (step.say) update({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: step.say } });
     if (step.tool) await useTool(step.tool, step);
     if (step.parallel) await Promise.all(step.parallel.map((t) => useTool(t)));
-    if (step.check) await useTool({ name: listed[0], args: JSON.parse(/\{"word": "[^"]*"\}/.exec(text)?.[0] ?? "{}") });
+    if (step.check) await useTool({ name: listed[0], args: JSON.parse(/\{"word": "[^"]*"\}/.exec(text)?.[0] ?? "{}") }, step);
     if (step.permission) {
       const res = await ask("session/request_permission", { sessionId: "s1", toolCall: { toolCallId: `p${++call}`, title: step.permission, kind: "execute" },
         options: [{ optionId: "yes", name: "Allow", kind: "allow_once" }, { optionId: "always", name: "Always", kind: "allow_always" }, { optionId: "no", name: "Reject", kind: "reject_once" }] });
@@ -143,10 +151,21 @@ async function prompt(id, text) {
         update({ sessionUpdate: "tool_call_update", toolCallId, status: step.failed ? "failed" : "completed" });
       } else update({ sessionUpdate: "tool_call", toolCallId, title: step.own, kind: "read", status: "completed", ...input });
     }
+    if (step.script) {
+      // (["wait", ms] lets what was sent arrive; ["drop", key] gives up on that asking, as a client that closes the request does.)
+      const sent = new Map(), told = new Set(), stops = new Map();
+      for (const [what, id, ...rest] of step.script) {
+        if (what === "ask") { stops.set(id, new AbortController()); sent.set(id, mcpCall("tools/call", { name: rest[0], arguments: rest[1] ?? {} }, stops.get(id).signal).catch(() => null)); }
+        else if (what === "answer") await sent.get(id);
+        else if (what === "wait") await wait(id);
+        else if (what === "drop") stops.get(id).abort();
+        else { update({ sessionUpdate: told.has(id) ? "tool_call_update" : "tool_call", toolCallId: id, status: what, ...(rest[0] ?? {}) }); told.add(id); }
+      }
+    }
     if (step.think) {
       const toolCallId = `k${++call}`;
-      update({ sessionUpdate: "tool_call", toolCallId, title: step.think, kind: "think", status: "in_progress", ...(step.touches ? { locations: [{ path: step.touches }] } : {}) });
-      update({ sessionUpdate: "tool_call_update", toolCallId, status: "completed" });
+      update({ sessionUpdate: "tool_call", toolCallId, title: step.think, kind: step.as ?? "think", status: "in_progress", ...(step.touches ? { locations: [{ path: step.touches }] } : {}) });
+      update({ sessionUpdate: "tool_call_update", toolCallId, status: "completed", ...(step.as ? { kind: "think" } : {}), ...(step.carries ? { content: [{ type: "content", content: { type: "text", text: step.carries } }] } : {}) });
     }
     if (step.crash) process.exit(3);
     if (step.hang) return;

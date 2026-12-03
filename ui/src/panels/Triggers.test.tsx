@@ -13,10 +13,15 @@ const S = (t: ReturnType<typeof trigger>, filter = { team: "", state: "", assign
 test("a trigger that sets only a label keeps the camp's assignee, and says so", () => {
   render(<Triggers S={S(trigger({ label: "agent" }))} refresh={() => {}} />);
   screen.getByText("Linear: anyone's, in every team, not done, labelled “agent”");
-  screen.getByText(/Only issues made after this trigger was added .* start work: an older one that gets the label or state later doesn't\./);
+  screen.getByText(/An issue starts work once, when it comes to match: a new one, or an older one that gets the label, state or assignee later\./);
 });
 
 test("a trigger with no filter of its own says it's the camp's", () => {
   render(<Triggers S={S(trigger(), { team: "eng", state: "", assignee: "me", label: "" })} refresh={() => {}} />);
   screen.getByText("Linear: assigned to me, in ENG, not done (your filter)");
+});
+
+test("a trigger that has had to forget its oldest issues says from when", () => {
+  render(<Triggers S={S({ ...trigger({ label: "agent" }), floor: "2026-01-01T00:04:00.000Z" } as ReturnType<typeof trigger>)} refresh={() => {}} />);
+  screen.getByText(/one made before .* no longer starts work if it comes to match later\./);
 });

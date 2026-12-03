@@ -1,7 +1,7 @@
 // Work a trigger starts (triggers.service.ts says what's new; this puts it on the queue), and the poll
 // that looks for it. Mission control (server.ts) starts the poll and calls these from its routes.
 import { randomUUID } from "node:crypto";
-import { briefFor, loadTriggers, pollTrigger, POLL_MS, type Trigger, type TriggerItem } from "./triggers.service.js";
+import { briefFor, defaultSources, loadTriggers, pollTrigger, POLL_MS, type Trigger, type TriggerItem } from "./triggers.service.js";
 import { enqueue, queuedWork, runningWork } from "../run/queue.service.js";
 import { runExpedition, runDirect, CHAT } from "../run/quartermaster.service.js";
 import { titleConversation } from "../run/titles.service.js";
@@ -75,7 +75,7 @@ export async function pollTriggers() {
   polling = true;
   try {
     for (const t of loadTriggers().filter((x) => x.enabled)) {
-      for (const item of await pollTrigger(t)) await startFromTrigger(t, item).catch((e) => failed(`trigger ${t.name}`, e));
+      await pollTrigger(t, defaultSources, (item) => startFromTrigger(t, item));
     }
   } finally { polling = false; }
 }

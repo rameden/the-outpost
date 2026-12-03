@@ -157,6 +157,16 @@ function visible(e) {
   const s = getComputedStyle(e);
   return s.visibility !== "hidden" && s.display !== "none";
 }
+// Could what's in its shadow root be drawn? An element's own box says nothing of that: a host with
+// no height, or with display: contents, holds a dialog fixed to the window all the same. Only
+// display: none, on it or on anything it's inside, draws nothing of it.
+function drawn(e) {
+  for (let n = e, i = 0; n && n.nodeType === 1 && i < 200; i++) {
+    if (getComputedStyle(n).display === "none") return false;
+    n = n.parentElement || (rootOf(n) && rootOf(n).host) || null;
+  }
+  return true;
+}
 // Asked before a picture of the page is kept: is something showing that isn't kept? Answers
 // { held: true } if one of these fields is showing what it holds: each is named by its key
 // (fieldKey in reportbuild.ts), a line each: the page it's on, the shadow hosts it's inside there,
@@ -167,19 +177,28 @@ function visible(e) {
 // that's showing something, as fieldOf describes it, for whoever asked to judge by (a card number
 // typed before the recording began was never heard, and a field the page drew again is at another
 // path). Too many to list is answered as held.
+//
+// A masked field of this page that isn't on it any more has been lost track of: the page may have
+// taken it away, or drawn it again as another element (a password field turned to text, under a
+// new id and a name that says nothing). Which can't be told, so from then on any field of the
+// page that's showing something counts, whatever it calls itself.
 function showing(keys) {
   const here = location.origin + location.pathname;
+  let lost = false;
   for (const key of keys) {
     const path = String(key).split("\n"), page = path.shift(), css = path.pop();
     if (page !== here || !css) continue;
     const root = rootAt(path);
-    if (!root) continue;
+    if (!root) { lost = true; continue; }
     let found = [];
     try { found = root.querySelectorAll(css); } catch (e) { continue; }
+    if (!found.length) lost = true;
     for (const e of found) {
+      // (An element keys were typed at with no field to be seen, or a frame went into unseen: what's in it can't be seen from here.)
+      const field = e.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(e.tagName), frame = e.tagName === "IFRAME" || e.tagName === "FRAME";
+      if (!field && !frame) { if (drawn(e)) return { held: true }; continue; }
       if (!visible(e)) continue;
-      // (A frame, or a web component keys were typed at: what's in it can't be seen from here.)
-      if (e.tagName === "IFRAME" || e.tagName === "FRAME" || e.tagName.indexOf("-") > 0) return { held: true };
+      if (frame) return { held: true };
       const held = e.isContentEditable ? e.innerText : e.value;
       if (held && !(e.tagName === "INPUT" && String(e.type).toLowerCase() === "password")) return { held: true };
     }
@@ -187,6 +206,7 @@ function showing(keys) {
   const fields = [], seen = {};
   for (const root of openRoots()) for (const e of root.querySelectorAll("input,textarea")) {
     if (!e.value || (e.tagName === "INPUT" && /^(password|hidden|checkbox|radio|button|submit|reset|file|image|range|color)$/i.test(e.type)) || !visible(e)) continue;
+    if (lost) return { held: true };
     const f = fieldOf(e), k = f.type + "|" + f.auto + "|" + f.name;
     if (seen[k]) continue;
     seen[k] = true;
@@ -216,11 +236,56 @@ export const RECORDER_SCRIPT = String.raw`(() => {
     return e && e.nodeType === 1 ? e : null;
   };
   const ACTIONABLE = 'button,a[href],input,select,textarea,summary,label,[role],[data-testid],[contenteditable=""],[contenteditable="true"]';
+  // Could the key have gone to a field this can't see? A closed shadow root hides what's in it: the
+  // key is told as pressed at the element holding the root. A custom element can hold one, and so
+  // can these plain ones; anything else can't, and what it is can be seen. An extension's script
+  // can ask Chrome outright. Otherwise a closed root can't be told from none, so it goes by focus:
+  // such an element that has the focus, or holds it, may be hiding the field that's being typed in.
+  // (The page itself with nothing focused takes keys too, and doesn't match :focus.)
+  // Answers nothing, or { sure }: sure when it can't have been the element itself that took the
+  // key (it has no tabindex and doesn't scroll, so the focus is inside it), when it's a custom
+  // element, or when Chrome said there's a closed root.
+  const CAN_HOST = /^(ARTICLE|ASIDE|BLOCKQUOTE|BODY|DIV|FOOTER|H[1-6]|HEADER|MAIN|NAV|P|SECTION|SPAN)$/;
+  const unseen = (e) => {
+    if (!e) return null;
+    const custom = e.tagName.indexOf("-") > 0;
+    if (!custom && !CAN_HOST.test(e.tagName)) return null;
+    if (e.shadowRoot) return null; // (an open one: a key typed in it is told at the field)
+    try {
+      const dom = typeof chrome !== "undefined" && chrome && chrome.dom;
+      if (dom && dom.openOrClosedShadowRoot) return dom.openOrClosedShadowRoot(e) ? { sure: true } : null;
+    } catch (x) { /* not an extension's script after all */ }
+    try { if (!e.matches(":focus")) return null; } catch (x) { return { sure: true }; }
+    if (custom || !e.hasAttribute("tabindex")) {
+      const s = getComputedStyle(e);
+      const scrolls = /auto|scroll/.test(s.overflowX + " " + s.overflowY) && (e.scrollHeight > e.clientHeight || e.scrollWidth > e.clientWidth);
+      if (custom || !scrolls) return { sure: true };
+    }
+    return { sure: false };
+  };
   const textField = (e) => e.isContentEditable || e.tagName === "TEXTAREA" || (e.tagName === "INPUT" && !/^(checkbox|radio|button|submit|reset|file|image|range|color)$/i.test(e.type));
+  // What a field holds that nobody typed: filled in by the browser, a password manager or the
+  // page's own script, with no input event to hear it by. It's told as typing is, before a click
+  // or an Enter that may send it, so it's known as something to take out of what's sent. Only a
+  // field that says by its type or its autocomplete that its contents aren't kept: what every
+  // other field holds isn't the recorder's to be told.
+  const told = new WeakMap();
+  const SAYS = /(^|\s)(current-password|new-password|one-time-code|cc-[a-z-]+)(\s|$)/;
+  const unheard = () => {
+    let n = 0;
+    for (const root of openRoots()) for (const e of root.querySelectorAll("input")) {
+      if (n >= 20) return;
+      if (!e.value || told.get(e) === e.value) continue;
+      if (String(e.type).toLowerCase() !== "password" && !SAYS.test(String(e.getAttribute("autocomplete") || "").toLowerCase())) continue;
+      told.set(e, e.value); n++;
+      tell({ kind: "type", target: describe(e), field: fieldOf(e), text: String(e.value).slice(0, 5000) });
+    }
+  };
   document.addEventListener("click", (ev) => {
     if (!ev.isTrusted || ev.detail === 0) return;
     const e = targetOf(ev);
     if (!e) return;
+    unheard();
     tell({ kind: "click", target: describe(e.closest(ACTIONABLE) || e), x: Math.round(ev.clientX), y: Math.round(ev.clientY) });
   }, true);
   const chose = (e) => {
@@ -229,12 +294,23 @@ export const RECORDER_SCRIPT = String.raw`(() => {
   };
   // (A select tells of a choice twice, by input and by change, and they're kept as one step. Only
   // input comes out of a shadow root, so it's the one a web component's select is heard by.)
+  // What a field held before the first edit heard in it goes with that edit: a field the page drew
+  // in a masked one's place holds what that one held, and is known by it whatever is typed over
+  // it. The recorder compares it and keeps none of it.
+  const began = new WeakMap();
+  document.addEventListener("beforeinput", (ev) => {
+    const e = targetOf(ev);
+    if (e && !began.has(e) && textField(e) && !e.isContentEditable) began.set(e, String(e.value).slice(0, 5000));
+  }, true);
   document.addEventListener("input", (ev) => {
     const e = targetOf(ev);
     if (!e) return;
     if (e.tagName === "SELECT") return chose(e);
     if (!textField(e)) return;
-    tell({ kind: "type", target: describe(e), field: fieldOf(e), text: String(e.isContentEditable ? e.innerText : e.value).slice(0, 5000) });
+    if (!e.isContentEditable) told.set(e, e.value);
+    const was = began.get(e);
+    began.set(e, "");
+    tell({ kind: "type", target: describe(e), field: fieldOf(e), text: String(e.isContentEditable ? e.innerText : e.value).slice(0, 5000), ...(was ? { was } : {}) });
   }, true);
   document.addEventListener("change", (ev) => {
     const e = targetOf(ev);
@@ -243,8 +319,15 @@ export const RECORDER_SCRIPT = String.raw`(() => {
   // Focus gone into a frame: the page loses it (blur) or the element that had it does (focusout),
   // and the frame is then the page's active element. Told once each time focus goes in.
   let inFrame = null;
-  const frameCheck = () => setTimeout(() => {
+  const frameCheck = (ev) => setTimeout(() => {
     const a = focused();
+    // The page lost the keyboard and the window still has it, with no frame to be seen holding it:
+    // it's in a frame inside a closed root, and the element that has the root is all there is to
+    // tell of.
+    if (a && ev && ev.type === "blur" && a !== inFrame && a.tagName !== "IFRAME" && a.tagName !== "FRAME" && document.hasFocus() && !a.shadowRoot && (a.tagName.indexOf("-") > 0 || CAN_HOST.test(a.tagName))) {
+      inFrame = a;
+      return tell({ kind: "frame", target: describe(a), hidden: true });
+    }
     if (!a || (a.tagName !== "IFRAME" && a.tagName !== "FRAME")) { inFrame = null; return; }
     if (a === inFrame) return;
     inFrame = a;
@@ -259,14 +342,23 @@ export const RECORDER_SCRIPT = String.raw`(() => {
     if (k === "Shift" || k === "Control" || k === "Alt" || k === "Meta" || k === "Dead" || k === "Process") return;
     const e = targetOf(ev);
     const typing = !!e && textField(e);
+    // A key that types a character: one character, and not a shortcut. (Ctrl and Alt together are
+    // AltGr, which types; Alt alone types too, on a Mac.)
+    const types = Array.from(k).length === 1 && !ev.metaKey && (!ev.ctrlKey || ev.altKey);
+    // What a field takes is heard as its text, masked or not: never as keys.
+    if (typing && types) return;
     const held = ev.ctrlKey || ev.metaKey || ev.altKey;
     const multiline = !!e && (e.tagName === "TEXTAREA" || e.isContentEditable);
     const worth = held ? true : k === "Enter" ? !multiline : k === "Tab" || k === "Escape" ? true : !typing;
     if (!worth) return;
+    if (k === "Enter") unheard();
     const mods = [];
     if (ev.altKey) mods.push("alt"); if (ev.ctrlKey) mods.push("ctrl"); if (ev.metaKey) mods.push("meta"); if (ev.shiftKey) mods.push("shift");
-    const at = e && e !== document.body && e !== document.documentElement ? { target: describe(e) } : {};
-    tell(Object.assign({ kind: "key", key: k, code: ev.code || "", modifiers: mods }, at));
+    // Typed where there may be a field that can't be seen: which key isn't told, only that one was.
+    const blind = types ? unseen(e) : null;
+    const at = e && (blind || (e !== document.body && e !== document.documentElement)) ? { target: describe(e) } : {};
+    if (blind) return tell(Object.assign({ kind: "key", key: "", code: "", modifiers: [], blind: true, sure: blind.sure, hint: [e.id, e.getAttribute("class"), e.getAttribute("name"), e.getAttribute("aria-label")].join(" ").slice(0, 400) }, at));
+    tell(Object.assign({ kind: "key", key: k, code: ev.code || "", modifiers: mods, blind: false }, at));
   }, true);
   let scrolled = null, timer = 0;
   document.addEventListener("scroll", (ev) => {
@@ -289,7 +381,7 @@ export const RECORDER_SCRIPT = String.raw`(() => {
 // own root is some other element's: found that way, the answer says so (moved).
 // what: "point" just finds it; "focus" focuses it and selects what it holds; "select" chooses an
 // option by value; "scroll" scrolls it to value's x, y.
-export function actExpression(loc: StepLocator, what: "point" | "focus" | "select" | "scroll", value?: unknown): string {
+export function actExpression(loc: StepLocator, what: "point" | "focus" | "keys" | "select" | "scroll", value?: unknown): string {
   return String.raw`(() => {
   ${PAGE_LOCATORS}
   const loc = ${JSON.stringify(loc)}, what = ${JSON.stringify(what)}, value = ${JSON.stringify(value ?? null)};
@@ -326,20 +418,47 @@ export function actExpression(loc: StepLocator, what: "point" | "focus" | "selec
   }
   if (!el) return { found: false };
   if (el.scrollIntoView) el.scrollIntoView({ block: "center", inline: "center" });
+  // Nothing is done to a thing that isn't showing: whoever recorded the step couldn't have.
+  // (Focus is asked for all the same. A thing that's hidden doesn't take it, and one that takes
+  // the keyboard with no size of its own, as a terminal's or an editor's does, is typed into.)
+  const shown = visible(el);
+  const FRAME = /^(IFRAME|FRAME|OBJECT|EMBED)$/;
+  // (A frame is never given the keyboard: what's typed then goes to the page inside it. keys: the
+  // keyboard for a key that was pressed at it, with what it holds left as it is.)
+  if ((what === "focus" || what === "keys") && !FRAME.test(el.tagName) && focused() !== el) el.focus();
   if (what === "focus") {
-    el.focus();
-    if (el.select) { try { el.select(); } catch (e) { /* not a field with a selection */ } }
-    else if (el.isContentEditable) { const r = document.createRange(); r.selectNodeContents(el); const s = getSelection(); s.removeAllRanges(); s.addRange(r); }
+    if (focused() === el) {
+      if (el.select) { try { el.select(); } catch (e) { /* not a field with a selection */ } }
+      else if (el.isContentEditable) { const r = document.createRange(); r.selectNodeContents(el); const s = getSelection(); s.removeAllRanges(); s.addRange(r); }
+    }
   }
   if (what === "select") {
     if (el.tagName !== "SELECT") return { found: true, by, many, wrong: "not a select" };
-    el.value = String(value);
-    el.dispatchEvent(new Event("input", { bubbles: true }));
-    el.dispatchEvent(new Event("change", { bubbles: true }));
+    if (shown) {
+      el.value = String(value);
+      el.dispatchEvent(new Event("input", { bubbles: true }));
+      el.dispatchEvent(new Event("change", { bubbles: true }));
+    }
   }
-  if (what === "scroll" && value) el.scrollTo(value.x || 0, value.y || 0);
+  if (what === "scroll" && value && shown) el.scrollTo(value.x || 0, value.y || 0);
   const r = el.getBoundingClientRect();
-  return { found: true, by, many, moved, x: r.left + r.width / 2, y: r.top + r.height / 2, shown: visible(el), field: fieldOf(el), value: "value" in el ? String(el.value).slice(0, 5000) : "" };
+  const x = r.left + r.width / 2, y = r.top + r.height / 2;
+  // What a click at its centre would land on, through open shadow roots: the thing itself, a part
+  // of it, or what it's a part of (a click goes on up to it). Anything else is in front of it.
+  // out: its centre isn't in what the tab shows, even after scrolling to it.
+  // frame: what's there is a frame, so a click goes to the page inside it, which is another page.
+  // self: it's a frame itself.
+  const self = FRAME.test(el.tagName);
+  let covered = "", out = false, frame = self;
+  if (shown) {
+    let hit = document.elementFromPoint(x, y);
+    for (let i = 0; hit && hit.shadowRoot && i < 20; i++) { const inner = hit.shadowRoot.elementFromPoint(x, y); if (!inner || inner === hit) break; hit = inner; }
+    const within = (a, b) => { for (let n = a; n; n = n.assignedSlot || n.parentNode || n.host) if (n === b) return true; return false; };
+    if (!hit) out = true;
+    else if (FRAME.test(hit.tagName)) frame = true;
+    if (hit && !within(hit, el) && !within(el, hit)) { const tag = hit.tagName.toLowerCase(); covered = /^[a-z][a-z0-9-]{0,30}$/.test(tag) ? "<" + tag + ">" : "something"; }
+  }
+  return { found: true, by, many, moved, x, y, shown, covered, out, frame, self, has: focused() === el, field: fieldOf(el), value: "value" in el ? String(el.value).slice(0, 5000) : "" };
 })()`;
 }
 
@@ -349,6 +468,13 @@ export function actExpression(loc: StepLocator, what: "point" | "focus" | "selec
 export const showingExpression = (keys: string[]): string => `(() => {
 ${PAGE_LOCATORS}
 return showing(${JSON.stringify(keys)});
+})()`;
+
+// Is the keyboard in a frame? A key pressed then goes to the page inside it, which is another page.
+export const focusInFrameExpression = `(() => {
+${PAGE_LOCATORS}
+const a = focused();
+return !!a && /^(IFRAME|FRAME|OBJECT|EMBED)$/.test(a.tagName);
 })()`;
 
 // Set what the element with focus holds, where typing into it didn't (a date, a range): in the

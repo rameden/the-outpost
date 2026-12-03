@@ -22,7 +22,7 @@ import { useEffect, useMemo, useState } from "react";
 import { errorText, storeGet, storeSet } from "../services/api.service.ts";
 import { cx, leadName, when } from "../utils/format.ts";
 import { Presence } from "./Presence.tsx";
-import type { CampState, JiraCard, JiraPull, JiraRef, LinearPull, MaeTicket, TicketStatus } from "../types/camp.ts";
+import type { CampState, TicketCard, JiraPull, TicketRef, LinearPull, MaeTicket, TicketStatus } from "../types/camp.ts";
 import { STATUS_NAMES, STATUS_ORDER, loadTickets, newTicket, removeTicket, showTicket, updateTicket, useTickets } from "../stores/tickets.store.ts";
 import { ask } from "./Confirm.tsx";
 import { Icon } from "./bits.tsx";
@@ -47,7 +47,7 @@ const TRACKER_LIST = Object.keys(TRACKERS) as Tracker[];
 // be the same as another tracker's), and what the board's keys find a card by.
 type Card =
   | { source: "mae"; id: string; key: string; title: string; group: TicketStatus; labels: string[]; text: string; mae: MaeTicket }
-  | { source: Tracker; id: string; key: string; title: string; group: TicketStatus; labels: string[]; text: string; t: JiraCard };
+  | { source: Tracker; id: string; key: string; title: string; group: TicketStatus; labels: string[]; text: string; t: TicketCard };
 type Source = "" | "mae" | Tracker;
 type Epic = { tracker: Tracker; key: string; summary: string; type: string | null; n: number };
 const epicId = (e: { tracker: Tracker; key: string }) => `${e.tracker}:${e.key}`;
@@ -57,7 +57,7 @@ const epicId = (e: { tracker: Tracker; key: string }) => `${e.tracker}:${e.key}`
 // ticket). onKickoff: the stepper from its first step.
 type PageProps = {
   S: CampState;
-  onAttach: (issue: Pick<JiraRef, "key" | "summary">, tracker?: Tracker) => void;
+  onAttach: (issue: Pick<TicketRef, "key" | "summary">, tracker?: Tracker) => void;
   refresh: () => void;
   openTicket?: TicketAt | null; // a Jira or Linear ticket to open on arriving (picked in the command palette)
   onOpened?: () => void;

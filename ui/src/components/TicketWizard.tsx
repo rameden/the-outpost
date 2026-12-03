@@ -16,7 +16,7 @@ import { cached, setCached } from "../services/cache.service.ts";
 import { api, errorText, storeGet, storeSet } from "../services/api.service.ts";
 import { cx, nameNow, plural } from "../utils/format.ts";
 import { Markdown } from "./Markdown.tsx";
-import type { CampState, JiraDetail, PendingAttachment, RepoInfo, SendResult, TicketAttached } from "../types/camp.ts";
+import type { CampState, TicketDetail, PendingAttachment, RepoInfo, SendResult, TicketAttached } from "../types/camp.ts";
 import { linkAttachment, uploadFile } from "../services/upload.service.ts";
 import { AttachmentChip } from "./AttachmentChip.tsx";
 import { Icon } from "./bits.tsx";
@@ -29,7 +29,7 @@ import { TRACKERS, type Tracker } from "../utils/tracker.ts";
 export const WIZARD_STEPS = ["Ticket", "Details", "Where", "Who", "Start"] as const;
 type Criterion = { text: string; on: boolean };
 // What the details step shows: a Jira ticket's, or an Outpost ticket's made to look the same.
-type Detail = Pick<JiraDetail, "summary" | "description" | "criteria" | "type" | "status" | "priority" | "assignee" | "epic">;
+type Detail = Pick<TicketDetail, "summary" | "description" | "criteria" | "type" | "status" | "priority" | "assignee" | "epic">;
 
 // What the wizard sends: everything /api/send needs to start the work (the ticket itself is attached first).
 export function kickoff(o: { key: string; tracker?: Tracker; brief: string; who: string; project: string; repos: string[]; branch: string; review: boolean | null; attachment: { name: string; path: string; images?: { name: string; path: string }[] }; // the ticket, and its screenshots
@@ -87,11 +87,11 @@ export function TicketWizard({ S, start, onClose, onStarted }: {
     // A Jira or Linear ticket read before (opened, or picked here) is used as it was; otherwise it's read now, and kept.
     let gone = false;
     const url = `${TRACKERS[tracker].api}/ticket?key=${encodeURIComponent(ticket.key)}`;
-    const use = (d: JiraDetail) => { setDetail(d); setCriteria(d.criteria.map((text) => ({ text, on: true }))); setBrief(null); };
-    const kept = cached<JiraDetail>(url);
+    const use = (d: TicketDetail) => { setDetail(d); setCriteria(d.criteria.map((text) => ({ text, on: true }))); setBrief(null); };
+    const kept = cached<TicketDetail>(url);
     if (kept) { use(kept); return; }
     setDetail(null);
-    api<JiraDetail>(url).then((d) => { setCached(url, d); if (!gone) use(d); }, (e) => { if (!gone) setError(errorText(e)); });
+    api<TicketDetail>(url).then((d) => { setCached(url, d); if (!gone) use(d); }, (e) => { if (!gone) setError(errorText(e)); });
     return () => { gone = true; };
   }, [ticket?.key, tracker, !!mine]); // eslint-disable-line react-hooks/exhaustive-deps
 

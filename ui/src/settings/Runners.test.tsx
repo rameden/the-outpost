@@ -80,3 +80,20 @@ test("what the last check found is shown: that it passed, that it confirmed noth
   expect(await screen.findByText(why)).toBeTruthy();
   expect(screen.queryByText(/last check/i)).toBeNull();
 });
+
+test("it says how its own tools are told from the outpost's, and shows a hold that is on the way not chosen", async () => {
+  const why = "It used a tool of its own (shell) although it was started with its own tools switched off.";
+  const told = "When it was last checked, its reports of this outpost's tools didn't carry both the tool's name and its input, so its own tools are told from this outpost's by inference only: one reported the way this outpost's tools are can pass unseen.";
+  now = runner({ on: true, checked: true, installed: true, signedIn: true, ready: true, connect: "openai", toldApart: told,
+    ways: WAYS.map((way) => (way.id === "signin" ? { ...way, heldBack: why } : way)) });
+  const first = render(<Runners stamp="" away={false} refresh={() => {}} />);
+  expect(await screen.findByText(told)).toBeTruthy();
+  expect(screen.getByText(new RegExp(`Held back on this way of connecting until a check passes on it: ${why.replace(/[()]/g, "\\$&")}`))).toBeTruthy();
+  first.unmount();
+  // On the way that is chosen, the hold is the problem shown, not said a second time beside the choice.
+  now = runner({ on: true, checked: true, installed: true, signedIn: true, ready: false, problem: why, hint: "It isn't run until a check passes.",
+    ways: WAYS.map((way) => (way.id === "signin" ? { ...way, heldBack: why } : way)) });
+  render(<Runners stamp="c" away={false} refresh={() => {}} />);
+  expect(await screen.findByText(why)).toBeTruthy();
+  expect(screen.queryByText(/Held back on this way/)).toBeNull();
+});
