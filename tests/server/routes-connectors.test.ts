@@ -59,6 +59,13 @@ test("other providers: a key turned down, the local switches, the model guide", 
     ["POST", "/api/providers/auto-exclude", {}, 400, ["error"]],
     ["POST", "/api/providers/auto-exclude", { model: "claude-x", on: false }, 200, ["autoExclude", "ok"]],
     ["POST", "/api/providers/guide", {}, 200, ["ok", "path"]],
+    // Runners: listed off (nothing is looked for), and an unknown one is refused.
+    ["GET", "/api/runners", undefined, 200, ["runners"]],
+    ["POST", "/api/runners/set", { id: "nope", on: true }, 400, ["error"]],
+    ["POST", "/api/runners/set", { id: "copilot", connect: "groq" }, 400, ["error"]],
+    ["POST", "/api/runners/set", { id: "copilot", model: "openai:gpt-6", auto: true }, 400, ["error"]],
+    ["POST", "/api/runners/set", { id: "copilot", on: false }, 200, ["ok", "runner"]],
+    ["POST", "/api/runners/check", { id: "nope" }, 400, ["error"]],
     // A path under /api/providers/ it doesn't know goes on to the last 404.
     ["POST", "/api/providers/nothing", {}, 404, ["error"]],
   ]);

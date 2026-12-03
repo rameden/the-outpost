@@ -34,7 +34,7 @@ async function askOn(model: string, system: string, prompt: string, maxTokens: n
 const SMALL_TIERS = new Set<Tier>(["haiku", "open-strong", "open-fast", "open-unknown"]);
 export async function smallRoutes(system: string, prompt: string, maxTokens: number, project?: string): Promise<Route[]> {
   const web = String(getProject(project)?.settings?.web ?? "");
-  const snap = snapshot((await listModels()).models, { confidential: web === "careful" || web === "off" });
+  const snap = snapshot((await listModels()).models, { confidential: web === "careful" || web === "off", noRunners: true });
   const seen = new Set<string>();
   snap.routes = snap.routes.filter((r) => SMALL_TIERS.has(r.tier) && !seen.has(r.model) && !!seen.add(r.model)).map((r) => ({ ...r, id: routeId(r.model), effort: undefined }));
   const profile: TaskProfile = {

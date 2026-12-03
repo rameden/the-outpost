@@ -1,0 +1,64 @@
+// Settings → Models → Runners: a runner's state, switching it on, how it connects, and its models for Auto.
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import type { RunnerState } from "../../../src/providers/runners.provider.ts";
+import { Runners } from "./Runners.tsx";
+
+const WAYS: RunnerState["ways"] = [
+  { id: "signin", label: "Your GitHub Copilot sign-in", available: true, note: "Uses your GitHub Copilot subscription: no dollar cost here." },
+  { id: "openai", label: "Your OpenAI key", available: true, note: "Metered at the key's API prices, and counted against budgets." },
+  { id: "anthropic", label: "Your Anthropic key", available: false, note: "Connect an Anthropic key above to use this." },
+];
+const runner = (more: Partial<RunnerState> = {}): RunnerState => ({ id: "copilot", name: "GitHub Copilot", on: false, connect: "signin", ways: WAYS, checked: false, ready: false, models: [],
+  held: "Its own shell and file tools are switched off when it starts.", ...more });
+let now: RunnerState;
+const posts: { path: string; body: any }[] = [];
+beforeEach(() => {
+  posts.length = 0; now = runner();
+  vi.stubGlobal("fetch", vi.fn(async (path: string, init?: RequestInit) => {
+    if (path === "/api/runners") return new Response(JSON.stringify({ runners: [now] }));
+    const body = JSON.parse(String(init?.body ?? "{}"));
+    posts.push({ path, body });
+    if (body.on !== undefined) now = { ...now, on: body.on };
+    return new Response(JSON.stringify({ ok: true, runner: now }));
+  }));
+});
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
+
+test("a runner is off to begin with, says how it's held to approvals, and is switched on with one click", async () => {
+  const refresh = vi.fn();
+  render(<Runners stamp="" away={false} refresh={refresh} />);
+  expect(await screen.findByText("Off", { selector: ".pill" })).toBeTruthy();
+  expect(screen.getByText(/own shell and file tools are switched off/)).toBeTruthy();
+  expect(screen.queryByText("How it connects")).toBeNull();
+  fireEvent.click(screen.getByLabelText(/Run GitHub Copilot as/));
+  await waitFor(() => expect(posts).toEqual([{ path: "/api/runners/set", body: { id: "copilot", on: true } }]));
+  expect(await screen.findByText("How it connects")).toBeTruthy();
+  expect(refresh).toHaveBeenCalled();
+});
+
+test("signed out, it says so with what to do in the CLI itself, and can be checked again", async () => {
+  now = runner({ on: true, checked: true, installed: true, signedIn: false, version: "1.2.3", problem: "GitHub Copilot isn't signed in.", hint: "Run `copilot login` in a terminal and sign in, then check again." });
+  render(<Runners stamp="" away={false} refresh={() => {}} />);
+  expect(await screen.findByText(/Not signed in · 1\.2\.3/)).toBeTruthy();
+  expect(screen.getByText(/Run `copilot login` in a terminal/)).toBeTruthy();
+  fireEvent.click(screen.getByText("Check again"));
+  await waitFor(() => expect(posts).toEqual([{ path: "/api/runners/check", body: { id: "copilot" } }]));
+});
+
+test("ready, it shows which way it's connected, lets you choose a key that's there, and which models Auto may pick", async () => {
+  now = runner({ on: true, checked: true, installed: true, signedIn: true, ready: true, models: [{ id: "copilot:gpt-x", name: "GPT X", auto: false }] });
+  render(<Runners stamp="" away={false} refresh={() => {}} />);
+  expect(await screen.findByText(/Ready · your sign-in \(subscription\)/)).toBeTruthy();
+  expect((screen.getByLabelText(/Your Anthropic key/) as HTMLInputElement).disabled).toBe(true);
+  fireEvent.click(screen.getByLabelText(/Your OpenAI key/));
+  await waitFor(() => expect(posts[0]).toEqual({ path: "/api/runners/set", body: { id: "copilot", connect: "openai" } }));
+  fireEvent.click(screen.getByLabelText("Auto may use GPT X through GitHub Copilot"));
+  await waitFor(() => expect(posts[1]).toEqual({ path: "/api/runners/set", body: { id: "copilot", model: "copilot:gpt-x", auto: true } }));
+});
+
+test("away from the outpost's own machine nothing can be switched", async () => {
+  render(<Runners stamp="" away refresh={() => {}} />);
+  expect(await screen.findByText(/switched on only from/)).toBeTruthy();
+  expect((screen.getByLabelText(/Run GitHub Copilot as/) as HTMLInputElement).disabled).toBe(true);
+});

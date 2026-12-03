@@ -18,6 +18,7 @@ import { AttemptTracker, carried, failureLines, materialChange, priorSuccess, pr
 import { POLICY, routeId, type CandidateSnapshot, type Decision, type Estimate, type EstimateOverride, type Evidence, type Health, type Policy, type Route, type TaskFamily, type TaskProfile, type Tier, type Trigger } from "./routing.service.js";
 import type { ModelInfo } from "../../providers/models.provider.js";
 import type { ReviewerChoice } from "./crossreview.service.js";
+import { runnersForAuto } from "../../providers/runners.provider.js";
 
 export const ROUTING_LOG = "camp/routing.jsonl";
 export const EVIDENCE_PATH = "camp/routing-evidence.json";
@@ -68,6 +69,13 @@ export function routesFrom(models: ModelInfo[], policy: Policy = POLICY): Route[
       }
       continue;
     }
+    if (m.runner) {
+      // A runner's model is one of Auto's choices only when you added it. On the CLI's own sign-in
+      // it has no dollar cost; on a key, the key's price. Its tier is its model's.
+      if (!m.auto) continue;
+      out.push(runnerRoute(m.id, m.runner, !!m.subscription));
+      continue;
+    }
     const provider = m.id.slice(0, m.id.indexOf(":"));
     const caps = PROVIDER_CAPS[provider] ?? { images: () => false, context: 32_000, maxOutput: 8_192 };
     const bare = m.id.slice(provider.length + 1);
@@ -75,6 +83,14 @@ export function routesFrom(models: ModelInfo[], policy: Policy = POLICY): Route[
       caps: { images: caps.images(bare), tools: caps.tools?.(bare) ?? true, serverTools: false, contextTokens: caps.context, maxOutput: caps.maxOutput }, price: rateOf(m.id) ?? null });
   }
   return out;
+}
+
+// A runner's CLI is given the camp's tools and nothing else, so it can call tools and has no web
+// tools of the provider's; what its model can hold is taken as a mid-sized context.
+function runnerRoute(model: string, runner: string, subscription: boolean): Route {
+  const rest = model.slice(runner.length + 1);
+  return { id: routeId(model), model, provider: runner, runner, ...(subscription ? { subscription: true } : {}), tier: tierOf(rest) ?? openTier(rest),
+    caps: { images: true, tools: true, serverTools: false, contextTokens: 128_000, maxOutput: 16_384 }, price: subscription ? { input: 0, output: 0 } : rateOf(rest) ?? null };
 }
 
 // ---------- Health ----------
@@ -141,14 +157,28 @@ export const taskDeadlineMs = () => testHooks.deadlineMs ?? routingPolicy().dead
 export const resetHealthForTests = () => health.clear();
 
 // ---------- The snapshot ----------
-export function snapshot(models: ModelInfo[], o: { confidential: boolean; budgetLeftUsd?: number }): CandidateSnapshot {
+// noRunners: a runner takes a whole task from its start (its CLI holds the conversation), so it
+// isn't a route a run already under way can change to, and the camp's small jobs don't go to one.
+export function snapshot(models: ModelInfo[], o: { confidential: boolean; budgetLeftUsd?: number; noRunners?: boolean }): CandidateSnapshot {
   const credentials: Record<string, boolean> = { anthropic: campRuntime() === "claude-code" || !!anthropicKey() };
   let approved: string[] = [];
   try {
     for (const p of providersState()) { credentials[p.id] = p.connected; if (p.approved) approved.push(p.id); }
   } catch { approved = []; }
+  // A runner you put in Auto: usable when its CLI is there and connected. When it isn't, its
+  // models stay on the list as routes that can't be picked, each with the reason, so the record
+  // of the decision says why it was skipped.
+  const routes = routesFrom(models, routingPolicy()).filter((r) => !(o.noRunners && r.runner));
+  const unavailable: Record<string, string> = {};
+  if (!o.noRunners) for (const r of runnersForAuto()) {
+    credentials[r.id] = r.ready;
+    if (r.ready) continue;
+    unavailable[r.id] = r.why ?? "its CLI can't be used right now";
+    for (const model of r.auto) if (!routes.some((x) => x.model === model)) routes.push(runnerRoute(model, r.id, r.connect === "signin"));
+  }
   return {
-    routes: routesFrom(models, routingPolicy()),
+    routes,
+    ...(Object.keys(unavailable).length ? { unavailable } : {}),
     now: clock(),
     health: healthNow(),
     credentials,
@@ -364,7 +394,7 @@ export class TaskRouter {
   decide(trigger: Trigger, requestTokens: number, historyTokens: number, evidence?: string, incumbent = this.route?.id): Decision {
     this.sent = requestTokens;
     this.reprofile(requestTokens);
-    const snap = snapshot(this.o.models, { confidential: this.o.confidential, budgetLeftUsd: this.o.budgetLeft() });
+    const snap = snapshot(this.o.models, { confidential: this.o.confidential, budgetLeftUsd: this.o.budgetLeft(), noRunners: !!this.route });
     const d = selectRoute(this.profile, { trigger, incumbent, historyTokens, repeatedFailures: incumbent === this.route?.id ? this.repeated : 0, penalties: this.penalties, evidence, deadlineAt: this.deadlineAt }, snap, routingPolicy(), this.mode);
     logDecision(d, { task: this.o.task, run: this.o.run, agent: this.o.agent, mode: autoMode(this.mode), profile: this.profile, candidates: snap.routes.map((r) => r.id) });
     if (d.kind === "selected") {

@@ -1,6 +1,7 @@
 // One crew member's page, as a drawer: chat with them, their runs and each run's steps, their
 // memory (editable), the files they've made, and what they are (tools, skills, stats).
 
+import { costWords } from "../../../src/shared/runners.ts";
 import { Fragment, useCallback, useEffect, useLayoutEffect, useReducer, useRef, useState, type FormEvent } from "react";
 import { say } from "../services/bus.service.ts";
 import { api, errorText, outputUrl } from "../services/api.service.ts";
@@ -158,7 +159,7 @@ function Run({ a, q }: { a: AgentDetail; q: AgentDetail["runs"][number] }) {
         <time>{when(q.time)}</time>
       </div>
       <div className="meta">
-        <b>{money(q.cost)}{q.runtime === "claude-code" ? " est." : ""}</b> · {took(q.seconds)} · {q.turns} {plural(q.turns, "turn")} · {kTok(u.input + u.cacheRead + u.cacheWrite)} in · {kTok(u.output)} out · {shortModel(q.model)} · {q.effort ?? "default"}
+        <b>{costWords(q.runtime, money(q.cost))}</b> · {took(q.seconds)} · {q.turns} {plural(q.turns, "turn")} · {kTok(u.input + u.cacheRead + u.cacheWrite)} in · {kTok(u.output)} out · {shortModel(q.model)} · {q.effort ?? "default"}
       </div>
       <Clamp><b>Asked</b> {q.task}</Clamp>
       <Clamp><b>Result</b> {q.result}</Clamp>
