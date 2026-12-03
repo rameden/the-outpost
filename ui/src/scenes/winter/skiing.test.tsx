@@ -34,7 +34,7 @@ test("two skiers chat on the way across, and it ends itself once they're out", (
   expect(container.querySelectorAll(".ski-pole")).toHaveLength(4);
   expect(container.querySelector(".scene-bubble")).toBeNull();
   act(() => { vi.advanceTimersByTime(2000); });
-  expect(container.querySelector(".scene-bubble")?.textContent).toBe("Heard the crew shipped a fix.");
+  expect(container.querySelector(".scene-bubble")?.textContent).toBe("Heard they fixed that test.");
   act(() => { vi.advanceTimersByTime(2700); });
   expect(container.querySelector(".scene-bubble")?.textContent).toBe("The flaky test?");
   act(() => { vi.advanceTimersByTime(19_000); });

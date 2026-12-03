@@ -33,7 +33,7 @@ const LOOKS = [
 // What they talk about, the leader first, taking turns.
 const CHATS: readonly (readonly string[])[] = [
   ["Lovely day for it.", "Isn't it just.", "Finished your wrapping?", "Mostly.", "How mostly?", "Hardly."],
-  ["Heard the crew shipped a fix.", "The flaky test?", "That's the one.", "Flaked on the way out, I bet.", "Twice. Then passed.", "Classic."],
+  ["Heard they fixed that test.", "The flaky test?", "That's the one.", "Flaked on the way out, I bet.", "Twice. Then passed.", "Classic."],
   ["How's the knee?", "Better on skis than off.", "Same with most things.", "Ha. True enough.", "Race you to the castle?", "Not a chance."],
   ["You know what I love?", "Cocoa?", "Cocoa.", "Same.", "Should've brought some.", "I did. It's frozen."],
   ["Snow's good today.", "Crunchy on top.", "Soft underneath.", "Like a mince pie.", "Everything's like a mince pie to you.", "It's the season."],
