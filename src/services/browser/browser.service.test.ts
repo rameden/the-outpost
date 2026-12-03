@@ -56,6 +56,9 @@ console.log("ready %s", "now", { n: 1 });
 fetch("/data.json", { headers: { authorization: "Bearer hidden" } }).then((r) => r.json()).then((d) => console.info("got", d.items.length));
 fetch("/missing");
 setTimeout(() => { throw new Error("boom"); }, 0);</script>`);
+  // A page /copy with text to copy, a field with words typed in it and a password field.
+  if (req.url!.startsWith("/copy")) return res.end(`<!doctype html><meta charset="utf-8"><title>Copy</title><p id="p">It's here — naïve</p><p>${"long ".repeat(Number(new URL(req.url!, "http://x").searchParams.get("n") ?? 0))}</p>
+<input id="t" value="typed words"><input id="pw" type="password" value="hunter2">`);
   if (req.url!.startsWith("/tall")) return res.end(`<!doctype html><title>Tall</title><body style="margin:0"><div style="height:${new URL(req.url!, "http://x").searchParams.get("h")}px;background:linear-gradient(red,blue)"></div>`);
   res.end(req.url!.startsWith("/found") ? `<title>Found ${new URL(req.url!, "http://x").searchParams.get("q")}</title>` : PAGE);
 });
@@ -350,6 +353,9 @@ test("a real Chrome: the devtools' console and network, details, bodies, clearin
   assert.match(lower(d.responseHeaders)["set-cookie"], /s=secret/);
   assert.ok(d.timing && typeof d.timing.wait === "number");
   assert.throws(() => b.requestDetails(tab.id, "nope"), /isn't kept/);
+  // Several at once, for Save HAR: in the order asked, and the ones no longer kept left out.
+  assert.deepEqual(b.requestsDetails(tab.id, [missing.id, "nope", data.id]).map((r) => r.url.replace(/^.*\//, "")), ["missing", "data.json"]);
+  assert.throws(() => b.requestsDetails(tab.id, "all"), /a list of request ids/);
   // The body, asked for when you look.
   const body = await b.responseBody(tab.id, data.id);
   assert.deepEqual([JSON.parse(body.body), body.base64, body.cut], [{ items: [1, 2, 3] }, false, false]);
@@ -381,6 +387,37 @@ test("a real Chrome: the devtools' console and network, details, bodies, clearin
   again.stop();
   await b.closeTab(tab.id);
   stop();
+});
+
+test("a real Chrome: the front tab's text and what's selected in it, to copy; never a password field's, and only the tab in front", { skip: NO_CHROME, timeout: 60_000 }, async () => {
+  const tab = await b.openTab(`${at}/copy`);
+  await until("the page", () => b.tabNowOf(tab.id)?.title === "Copy" && !b.tabNowOf(tab.id)?.loading);
+  const page = await b.textTab(tab.id, "page");
+  assert.match(page.text, /It's here — naïve/);
+  assert.equal(page.cut, false);
+  assert.equal(page.length, page.text.length);
+  assert.deepEqual((await b.textTab(tab.id, "selection")).text, "");
+  // Selected on the page; then part of what's typed in a field; a password field's, never.
+  await b.evaluateTab(tab.id, "getSelection().selectAllChildren(document.getElementById('p'))");
+  assert.equal((await b.textTab(tab.id, "selection")).text, "It's here — naïve");
+  await b.evaluateTab(tab.id, "const t = document.getElementById('t'); t.focus(); t.setSelectionRange(0, 5)");
+  assert.equal((await b.textTab(tab.id, "selection")).text, "typed");
+  await b.evaluateTab(tab.id, "const pw = document.getElementById('pw'); pw.focus(); pw.select()");
+  assert.equal((await b.textTab(tab.id, "selection")).text, "");
+  await assert.rejects(b.textTab(tab.id, "everything"), /what is/);
+  // A page longer than is copied: cut, and how long it was said.
+  await b.navigateTab(tab.id, `${at}/copy?n=50000`);
+  await until("the long page", () => !b.tabNowOf(tab.id)?.loading && b.tabNowOf(tab.id)?.url.includes("n=50000"));
+  const long = await b.textTab(tab.id, "page");
+  assert.equal(long.text.length, 200_000);
+  assert.equal(long.cut, true);
+  assert.ok(long.length > 200_000);
+  // Only the tab in front.
+  const other = await b.openTab(`${at}/copy`);
+  await b.frontTab(other.id);
+  await assert.rejects(b.textTab(tab.id, "page"), /isn't in front/);
+  await b.closeTab(other.id);
+  await b.closeTab(tab.id);
 });
 
 // A stream opened on a tab just after it was opened at an address (the panel does this) starts the

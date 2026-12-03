@@ -1,16 +1,20 @@
 // The Browser panel's toolbar: back, forward and reload, the address bar with its star and
 // suggestions (useAddressBar.ts), the size menu (ViewportMenu.tsx), the … menu that holds the bug
-// report buttons and the developer tools' (folded into it where the panel is narrow:
-// styles/browser.css), the camera (useScreenshot.ts) and "open in your own browser".
+// report buttons, copying the page's text (useCopyText.ts) and the developer tools' (folded into it
+// where the panel is narrow: styles/browser.css), the camera (useScreenshot.ts) and "open in your
+// own browser".
 
 import { useRef } from "react";
 import type { BrowserEmulation, BrowserTab } from "../../../src/shared/browser.ts";
 import { Icon } from "../components/bits.tsx";
+import { onMac } from "../config/shortcuts.ts";
 import { usePopover } from "../hooks/usePopover.ts";
 import { cx, when } from "../utils/format.ts";
+import { keysFor } from "./copying.ts";
 import { LookbackMenu } from "./LookbackMenu.tsx";
 import { openable, type AddressBar } from "./useAddressBar.ts";
 import type { BugReports } from "./useBugReports.ts";
+import type { CopyText } from "./useCopyText.ts";
 import type { Screenshot } from "./useScreenshot.ts";
 import { ViewportMenu } from "./ViewportMenu.tsx";
 
@@ -20,6 +24,7 @@ type Props = {
   problem: string;
   addr: AddressBar;
   reports: BugReports;
+  copy: CopyText;
   shot?: Screenshot; // absent where there's no message box to attach a picture to
   devtools: boolean;
   errors: number;
@@ -29,13 +34,15 @@ type Props = {
   onError: (e: unknown) => void;
 };
 
-export function Toolbar({ front, locked, problem, addr, reports: br, shot, devtools, errors, onDevtools, onHistory, onLook, onError }: Props) {
+export function Toolbar({ front, locked, problem, addr, reports: br, copy, shot, devtools, errors, onDevtools, onHistory, onLook, onError }: Props) {
   const { suggestions, active, marked } = addr;
   const { recording, reportsMenu, reports } = br;
   const moreMenu = usePopover(); // the … menu, where the panel is narrow
   // Something in the … menu was chosen: it closes, and the keyboard goes back to its button.
   const moreToggle = useRef<HTMLButtonElement>(null);
   const chosen = () => { if (!moreMenu.open) return; moreMenu.setOpen(false); moreToggle.current?.focus(); };
+  const copyMenu = usePopover();
+  const mac = onMac();
   return (
     <form className="browser-bar" onSubmit={(e) => void addr.go(e)}>
       <button type="button" className="hist-icon" aria-label="Back" title="Back" disabled={!front?.canGoBack} onClick={() => onHistory("back")}><Icon name="chevronLeft" /></button>
@@ -92,6 +99,20 @@ export function Toolbar({ front, locked, problem, addr, reports: br, shot, devto
                   <button type="button" role="menuitem" className="mention-item" title="A report someone recorded with the Outpost Recorder extension and sent you as a file" onClick={() => { reportsMenu.setOpen(false); chosen(); br.importFile.current?.click(); }}><span>Import a report…</span></button>
                   <button type="button" role="menuitem" className="mention-item" title="Make a one-time link someone without a key can send a report through" onClick={() => { reportsMenu.setOpen(false); chosen(); br.setAsking(true); }}><span>Ask for a bug report…</span></button>
                 </div>
+              </div>
+            )}
+          </span>
+          <span className="browser-shot" ref={copyMenu.box}>
+            <button type="button" className="hist-icon browser-copy-toggle" aria-label="Copy text from the page" aria-haspopup="menu" aria-expanded={copyMenu.open}
+              disabled={!front || copy.copying} aria-busy={copy.copying || undefined}
+              title={`Copy the page's text (${keysFor(mac, "C", true)}), or what's selected in it (${keysFor(mac, "C")} in the page)`}
+              onClick={() => copyMenu.setOpen((o) => !o)}><Icon name="copy" /></button>
+            {copyMenu.open && (
+              <div className="popover browser-shot-menu" role="menu" aria-label="Copy">
+                <button type="button" role="menuitem" className="mention-item" aria-keyshortcuts={mac ? "Shift+Meta+C" : "Control+Shift+C"}
+                  onClick={() => { copyMenu.setOpen(false); chosen(); void copy.copy("page"); }}><span>Copy page text</span><small>{keysFor(mac, "C", true)}</small></button>
+                <button type="button" role="menuitem" className="mention-item" title="What's selected in the page: drag across text in it to select some"
+                  onClick={() => { copyMenu.setOpen(false); chosen(); void copy.copy("selection"); }}><span>Copy selection</span><small>{keysFor(mac, "C")} in the page</small></button>
               </div>
             )}
           </span>

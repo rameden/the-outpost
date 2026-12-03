@@ -1027,3 +1027,151 @@ test("the drawer follows the front tab: switching starts its lists afresh from t
   await vi.waitFor(() => expect(drawer().textContent).toContain("on b"));
   expect(drawer().textContent).not.toContain("late from a");
 });
+
+// ---- copying out ----
+
+const clipboard = (write: (text: string) => Promise<void> = async () => {}) => {
+  const wrote: string[] = [];
+  vi.stubGlobal("navigator", { ...navigator, clipboard: { writeText: vi.fn(async (t: string) => { await write(t); wrote.push(t); }) } });
+  return wrote;
+};
+const announced = () => document.querySelector(".browser-announce")!.textContent;
+
+test("Copy page text and Copy selection, from the copy button: the front tab's text on the clipboard, said where you see it and read out", async () => {
+  const wrote = clipboard();
+  await openOn();
+  answers["/api/browser/text"] = { status: 200, body: { tab: "a", what: "page", text: "Hello, page", length: 11, cut: false } };
+  fireEvent.click(screen.getByRole("button", { name: "Copy text from the page" }));
+  fireEvent.click(screen.getByRole("menuitem", { name: /Copy page text/ }));
+  await vi.waitFor(() => expect(wrote).toEqual(["Hello, page"]));
+  expect(posts.find((p) => p.path === "/api/browser/text")?.body).toEqual({ tab: "a", what: "page" });
+  expect((await screen.findByText("Copied the page's text (11 characters).", { selector: ".browser-said" })).getAttribute("role")).toBe("status");
+  expect(announced()).toBe("Copied the page's text (11 characters).");
+
+  // A page longer than is copied: what was, and that the rest was cut.
+  answers["/api/browser/text"] = { status: 200, body: { tab: "a", what: "page", text: "x".repeat(200_000), length: 250_000, cut: true } };
+  fireEvent.click(screen.getByRole("button", { name: "Copy text from the page" }));
+  fireEvent.click(screen.getByRole("menuitem", { name: /Copy page text/ }));
+  await screen.findByText("Copied the first 200,000 of 250,000 characters of the page's text: the rest was cut.", { selector: ".browser-said" });
+
+  // Nothing selected: nothing copied, and said why.
+  answers["/api/browser/text"] = { status: 200, body: { tab: "a", what: "selection", text: "", length: 0, cut: false } };
+  fireEvent.click(screen.getByRole("button", { name: "Copy text from the page" }));
+  fireEvent.click(screen.getByRole("menuitem", { name: /Copy selection/ }));
+  await screen.findByText(/Nothing is selected on the page/, { selector: ".browser-said" });
+  expect(posts.filter((p) => p.path === "/api/browser/text").at(-1)?.body).toEqual({ tab: "a", what: "selection" });
+  expect(wrote.length).toBe(2);
+});
+
+test("Ctrl+C in the page copies its selection and Ctrl+Shift+C its text, neither sent to the page; Ctrl+Shift+C works from the toolbar too", async () => {
+  const wrote = clipboard();
+  await openOn();
+  send("frame", { tab: "a", data: "AAAA", width: 800, height: 600, scale: 1 });
+  const keys = screen.getByRole("textbox", { name: "Type into the page" });
+  posts.length = 0;
+  answers["/api/browser/text"] = { status: 200, body: { tab: "a", what: "selection", text: "picked words", length: 12, cut: false } };
+  fireEvent.keyDown(keys, { key: "c", code: "KeyC", ctrlKey: true });
+  fireEvent.keyUp(keys, { key: "c", code: "KeyC", ctrlKey: true });
+  await vi.waitFor(() => expect(wrote).toEqual(["picked words"]));
+  expect(posts.find((p) => p.path === "/api/browser/text")?.body).toEqual({ tab: "a", what: "selection" });
+  await screen.findByText("Copied the selection (12 characters).", { selector: ".browser-said" });
+
+  answers["/api/browser/text"] = { status: 200, body: { tab: "a", what: "page", text: "all of it", length: 9, cut: false } };
+  fireEvent.keyDown(keys, { key: "C", code: "KeyC", ctrlKey: true, shiftKey: true });
+  await vi.waitFor(() => expect(wrote).toEqual(["picked words", "all of it"]));
+  expect(posts.some((p) => p.path === "/api/browser/input" && p.body.input.kind === "key" && /c/i.test(p.body.input.key))).toBe(false);
+
+  answers["/api/browser/text"] = { status: 200, body: { tab: "a", what: "page", text: "again", length: 5, cut: false } };
+  fireEvent.keyDown(screen.getByRole("button", { name: "Reload" }), { key: "C", code: "KeyC", ctrlKey: true, shiftKey: true });
+  await vi.waitFor(() => expect(wrote.at(-1)).toBe("again"));
+  // (In the address bar it's the field's own.)
+  fireEvent.keyDown(address(), { key: "C", code: "KeyC", ctrlKey: true, shiftKey: true });
+  expect(posts.filter((p) => p.path === "/api/browser/text").length).toBe(3);
+});
+
+test("a clipboard that says no: nothing is said to be copied, and why it wasn't is", async () => {
+  clipboard(async () => { throw new DOMException("Document is not focused.", "NotAllowedError"); });
+  await openOn();
+  answers["/api/browser/text"] = { status: 200, body: { tab: "a", what: "page", text: "Hello", length: 5, cut: false } };
+  fireEvent.click(screen.getByRole("button", { name: "Copy text from the page" }));
+  fireEvent.click(screen.getByRole("menuitem", { name: /Copy page text/ }));
+  expect((await screen.findByRole("alert")).textContent).toMatch(/The clipboard was refused, so nothing was copied/);
+  expect(screen.queryByText(/^Copied/)).toBeNull();
+});
+
+const detailsOf = (r: BrowserRequest, over: Partial<BrowserRequestDetails> = {}): BrowserRequestDetails => ({
+  ...r, requestHeaders: { accept: "application/json", Cookie: "session=s3cret", Authorization: "Bearer t0ken", ":authority": "localhost:5173" },
+  responseHeaders: { "content-type": "application/json", "set-cookie": "session=n3w" }, ...over,
+});
+
+test("Copy as cURL on a request: with its cookies and sign-in headers, said so; or without them", async () => {
+  const wrote = clipboard();
+  localStorage.setItem("camp-browser-devtools", "1");
+  localStorage.setItem("camp-browser-devtools-tab", "network");
+  await openOn();
+  const r = req("7", { url: "http://localhost:5173/api/me", method: "POST" });
+  answers["/api/browser/request"] = { status: 200, body: detailsOf(r, { postData: `{"name":"O'Brien"}` }) };
+  send("network", r);
+  fireEvent.click(await within(drawer()).findByText("me"));
+  const details = await screen.findByRole("region", { name: "Request http://localhost:5173/api/me" });
+  const copyWith = within(details).getByRole("button", { name: "Copy as cURL" });
+  await vi.waitFor(() => expect((copyWith as HTMLButtonElement).disabled).toBe(false));
+  fireEvent.click(copyWith);
+  await vi.waitFor(() => expect(wrote.length).toBe(1));
+  expect(wrote[0]).toBe([
+    "curl 'http://localhost:5173/api/me'", "-H 'accept: application/json'", "-H 'Cookie: session=s3cret'", "-H 'Authorization: Bearer t0ken'",
+    `--data-raw '{"name":"O'\\''Brien"}'`,
+  ].join(" \\\n  "));
+  expect(within(drawer()).getByRole("status").textContent).toBe("Copied, with this request's cookies and sign-in headers.");
+
+  fireEvent.click(within(details).getByRole("button", { name: "Copy as cURL (without cookies)" }));
+  await vi.waitFor(() => expect(wrote.length).toBe(2));
+  expect(wrote[1]).not.toMatch(/s3cret|t0ken|cookie|authorization/i);
+  expect(within(drawer()).getByRole("status").textContent).toBe("Copied as cURL, without cookies or sign-in headers.");
+
+  // A clipboard that says no, said there.
+  clipboard(async () => { throw new Error("no"); });
+  fireEvent.click(copyWith);
+  await vi.waitFor(() => expect(within(drawer()).getByRole("status").textContent).toMatch(/The clipboard was refused/));
+  expect(within(drawer()).getByRole("status").classList.contains("bad")).toBe(true);
+});
+
+test("Save HAR: the requests listed (the filter applies), as a HAR file named for the page's host and the day, month first; or without cookies and sign-in headers", async () => {
+  localStorage.setItem("camp-browser-devtools", "1");
+  localStorage.setItem("camp-browser-devtools-tab", "network");
+  const saved: { name: string; blob: Blob }[] = [];
+  let blob: Blob | undefined;
+  const createObjectURL = vi.fn((b: Blob) => { blob = b; return "blob:har"; });
+  Object.assign(URL, { createObjectURL, revokeObjectURL: () => {} });
+  const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (this: HTMLAnchorElement) { saved.push({ name: this.download, blob: blob! }); });
+  await openOn();
+  const doc = req("1", { url: "http://localhost:5173/", type: "Document", nav: true });
+  const api = req("2", { url: "http://localhost:5173/api/items" });
+  const img = req("3", { url: "http://localhost:5173/logo.png", type: "Image" });
+  for (const r of [doc, api, img]) send("network", r);
+  await within(drawer()).findByText("logo.png");
+  answers["/api/browser/requests"] = { status: 200, body: { requests: [detailsOf(doc), detailsOf(api)] } };
+  fireEvent.change(within(drawer()).getByRole("searchbox", { name: "Filter the requests" }), { target: { value: "localhost:5173/" } });
+  fireEvent.click(within(drawer()).getByRole("radio", { name: "Img" }));
+  fireEvent.click(within(drawer()).getByRole("radio", { name: "All" }));
+  fireEvent.change(within(drawer()).getByRole("searchbox", { name: "Filter the requests" }), { target: { value: "5173/" } });
+  fireEvent.click(within(drawer()).getByRole("button", { name: "Save HAR" }));
+  await vi.waitFor(() => expect(saved.length).toBe(1));
+  expect(posts.find((p) => p.path === "/api/browser/requests")?.body).toEqual({ tab: "a", ids: ["1", "2", "3"] });
+  const now = new Date(), two = (n: number) => String(n).padStart(2, "0");
+  expect(saved[0].name).toBe(`localhost-5173-${two(now.getMonth() + 1)}-${two(now.getDate())}-${now.getFullYear()}.har`);
+  const har = JSON.parse(await saved[0].blob.text());
+  expect(har.log.version).toBe("1.2");
+  expect(har.log.entries.map((e: { request: { url: string } }) => e.request.url)).toEqual(["http://localhost:5173/", "http://localhost:5173/api/items"]);
+  expect(JSON.stringify(har)).toContain("s3cret");
+  expect(within(drawer()).getByRole("status").textContent).toMatch(/^Saved 2 requests as localhost-5173-.*\.har, with their cookies and sign-in headers\. \(1 no longer kept\.\)$/);
+
+  // The filter narrows what's saved; without cookies and sign-in headers leaves them out.
+  fireEvent.change(within(drawer()).getByRole("searchbox", { name: "Filter the requests" }), { target: { value: "api/" } });
+  answers["/api/browser/requests"] = { status: 200, body: { requests: [detailsOf(api)] } };
+  fireEvent.click(within(drawer()).getByRole("button", { name: "Save HAR without cookies and sign-in headers" }));
+  await vi.waitFor(() => expect(saved.length).toBe(2));
+  expect(posts.filter((p) => p.path === "/api/browser/requests").at(-1)?.body).toEqual({ tab: "a", ids: ["2"] });
+  expect(await saved[1].blob.text()).not.toMatch(/s3cret|t0ken|n3w/);
+  click.mockRestore();
+});

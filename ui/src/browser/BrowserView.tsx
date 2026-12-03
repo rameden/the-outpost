@@ -26,6 +26,7 @@
 import { useEffect, useMemo, useRef, type FocusEvent, type FormEvent, type KeyboardEvent, type PointerEvent } from "react";
 import type { BrowserInput } from "../../../src/shared/browser.ts";
 import { resizeTab, sendInput } from "../services/browser.service.ts";
+import { modKey, onMac } from "../config/shortcuts.ts";
 import { cx } from "../utils/format.ts";
 import { buttonOf, InputQueue, keyInput, modifiersOf, toViewport } from "./input.ts";
 import { useFrame, type FrameStore } from "./useBrowser.ts";
@@ -42,9 +43,9 @@ const BIT: Record<Button, number> = { left: 1, right: 2, middle: 4, none: 0 }; /
 // down (the tab may have closed). locked: a crew member is using it, so your input isn't sent.
 // stopped: the page takes nothing just now (it's showing a dialog, or it crashed), said in words:
 // your input isn't sent then either. fixed: it's at a fixed size, drawn centred. onEscape: Escape,
-// giving the keyboard back.
-export function BrowserView({ tab, frames, dropped = false, onError, onEscape, locked: driven = false, stopped, fixed = false }: {
-  tab: string; frames: FrameStore; dropped?: boolean; onError?: (e: unknown) => void; onEscape?: () => void; locked?: boolean; stopped?: string; fixed?: boolean;
+// giving the keyboard back. onCopy: ⌘C (the selection) or ⇧⌘C (the page's text), to copy.
+export function BrowserView({ tab, frames, dropped = false, onError, onEscape, onCopy, locked: driven = false, stopped, fixed = false }: {
+  tab: string; frames: FrameStore; dropped?: boolean; onError?: (e: unknown) => void; onEscape?: () => void; onCopy?: (what: "page" | "selection") => void; locked?: boolean; stopped?: string; fixed?: boolean;
 }) {
   const locked = driven || !!stopped;
   // (Right after the front tab changes the store may still hold the last tab's picture, for a
@@ -53,8 +54,8 @@ export function BrowserView({ tab, frames, dropped = false, onError, onEscape, l
   const frame = stored?.tab === tab ? stored : null;
   const area = useRef<HTMLDivElement>(null);
   const keys = useRef<HTMLTextAreaElement>(null);
-  const latest = useRef({ onError, onEscape, locked, fixed });
-  latest.current = { onError, onEscape, locked, fixed };
+  const latest = useRef({ onError, onEscape, onCopy, locked, fixed });
+  latest.current = { onError, onEscape, onCopy, locked, fixed };
   const queue = useMemo(() => {
     const q = new InputQueue((input) => sendInput(tab, input), (e) => latest.current.onError?.(e));
     const push = q.push.bind(q);
@@ -188,12 +189,22 @@ export function BrowserView({ tab, frames, dropped = false, onError, onEscape, l
     composed(ev.currentTarget.value);
   };
 
+  // ⌘C copies what's selected in the page, and ⇧⌘C all its text (Ctrl elsewhere): it's a picture
+  // here, so the browser's own copy would find nothing. Read-only, so a page a crew member is using too.
+  const copyKey = (ev: KeyboardEvent): "page" | "selection" | undefined =>
+    modKey(ev, onMac()) && !ev.altKey && ev.key.toLowerCase() === "c" ? (ev.shiftKey ? "page" : "selection") : undefined;
   // ⌘V / Ctrl+V is left to the browser, which pastes (below); ⌘C and ⌘X too, so they don't go astray.
   const clipboardKey = (ev: KeyboardEvent) => (ev.metaKey || ev.ctrlKey) && !ev.altKey && ["c", "v", "x"].includes(ev.key.toLowerCase());
   const key = (type: "down" | "up") => (ev: KeyboardEvent<HTMLDivElement>) => {
     if (composing.current || ev.nativeEvent.isComposing || ev.key === "Process" || ev.keyCode === 229) return;
     if (ev.key === "Escape") {
       if (type === "down") { if (latest.current.onEscape) latest.current.onEscape(); else keys.current?.blur(); }
+      return;
+    }
+    const copying = latest.current.onCopy && copyKey(ev);
+    if (copying) {
+      ev.stopPropagation(); ev.preventDefault();
+      if (type === "down" && !ev.repeat) latest.current.onCopy!(copying);
       return;
     }
     if (latest.current.locked) return; // not sent, so not kept from Outpost either
