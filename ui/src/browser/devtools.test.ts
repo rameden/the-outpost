@@ -1,14 +1,22 @@
 // What the devtools make of the lines and requests: folding, filters, kinds, names, sizes, bodies.
 import { expect, test } from "vitest";
-import type { BrowserConsoleLine, BrowserRequest } from "../../../src/shared/browser.ts";
-import { bytes, errorCount, filterLines, foldRepeats, isBad, isSecretHeader, kindOf, millis, readableBody, requestName, shortSource, statusText, upsertRows, visibleRows } from "./devtools.ts";
+import type { BrowserRequest } from "../../../src/shared/browser.ts";
+import { type ConsoleLine, bytes, errorCount, filterLines, foldRepeats, isBad, isSecretHeader, kindOf, millis, readableBody, requestName, shortSource, statusText, upsertRows, visibleRows } from "./devtools.ts";
 
-const line = (text: string, over: Partial<BrowserConsoleLine> = {}): BrowserConsoleLine => ({ tab: "t", level: "log", text, at: 1, ...over });
+let seq = 0;
+const line = (text: string, over: Partial<ConsoleLine> = {}): ConsoleLine => ({ tab: "t", level: "log", text, at: 1, seq: ++seq, ...over });
 const req = (id: string, at: number, over: Partial<BrowserRequest> = {}): BrowserRequest => ({ tab: "t", id, url: `http://x/${id}`, method: "GET", type: "Fetch", at, done: true, ...over });
 
 test("repeats one after another fold into one line with a count; what you ran never does", () => {
   const folded = foldRepeats([line("a"), line("a"), line("b"), line("a"), line("a", { level: "warn" }), line("1+1", { kind: "input" }), line("1+1", { kind: "input" })]);
   expect(folded.map((f) => [f.line.text, f.line.level, f.count])).toEqual([["a", "log", 2], ["b", "log", 1], ["a", "log", 1], ["a", "warn", 1], ["1+1", "log", 1], ["1+1", "log", 1]]);
+});
+
+test("a row keeps its key when older lines are trimmed off the front, so an open stack stays open", () => {
+  const lines = [line("a"), line("b"), line("b"), line("c")];
+  const before = foldRepeats(lines).map((f) => [f.line.text, f.key]);
+  const after = foldRepeats([...lines.slice(1), line("d")]).map((f) => [f.line.text, f.key]);
+  expect(after.slice(0, 2)).toEqual(before.slice(1));
 });
 
 test("the console's filters: levels shown, text in the line or its source; what you ran shows whatever the levels", () => {

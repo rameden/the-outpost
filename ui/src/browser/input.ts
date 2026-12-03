@@ -13,13 +13,15 @@ export function modifiersOf(ev: Mods): number {
 // The frame is drawn fitted into the drawing area from its top left corner (styles/browser.css:
 // object-fit: contain; object-position: left top); or, for a tab at a fixed size (centred), in the
 // middle of it, at its own size or smaller, never larger. A point in the drawing area, as an offset
-// from its corner, → the same point in the tab's viewport, in CSS pixels. Null when it's off the picture.
-export function toViewport(area: { width: number; height: number }, frame: Pick<BrowserFrame, "width" | "height" | "scale">, offsetX: number, offsetY: number, centred = false) {
+// from its corner, → the same point in the tab's viewport, in CSS pixels. Null when it's off the
+// picture, unless `clamp` (a drag that has left it): then the nearest point on its edge.
+export function toViewport(area: { width: number; height: number }, frame: Pick<BrowserFrame, "width" | "height" | "scale">, offsetX: number, offsetY: number, centred = false, clamp = false) {
   const w = frame.width / (frame.scale || 1), h = frame.height / (frame.scale || 1);
   if (!w || !h || !area.width || !area.height) return null;
   const fit = Math.min(area.width / w, area.height / h, centred ? 1 : Infinity);
   const left = centred ? (area.width - w * fit) / 2 : 0, top = centred ? (area.height - h * fit) / 2 : 0;
-  const x = (offsetX - left) / fit, y = (offsetY - top) / fit;
+  let x = (offsetX - left) / fit, y = (offsetY - top) / fit;
+  if (clamp) { x = Math.min(w, Math.max(0, x)); y = Math.min(h, Math.max(0, y)); }
   if (x < 0 || y < 0 || x > w || y > h) return null;
   return { x: Math.round(x * 100) / 100, y: Math.round(y * 100) / 100 };
 }
