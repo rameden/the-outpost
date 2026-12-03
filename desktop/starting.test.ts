@@ -21,8 +21,11 @@ test("the starting page carries the script it's given, and nothing in it can end
   assert.match(startingPage("x"), /<script><\/script>/);
 });
 
-test("the window is the page's colour before the page has drawn", () => {
-  const page = startingPage("x");
-  assert.ok(page.includes(`background:${startingBackground(false)}`));
-  assert.ok(page.includes(`background:${startingBackground(true)}`));
+test("the window is the page's colour before the page has drawn: dark by default, light only when asked", () => {
+  const dark = startingPage("x"), light = startingPage("x", "", true);
+  assert.ok(dark.includes(`background:${startingBackground(false)}`));
+  assert.ok(light.includes(`background:${startingBackground(true)}`));
+  assert.ok(!dark.includes(`<html lang="en" class="light">`));
+  assert.ok(light.includes(`<html lang="en" class="light">`));
+  assert.ok(!dark.includes("prefers-color-scheme"));
 });

@@ -4,7 +4,7 @@
 // wears the page's own theme, read from its tokens.
 
 import { useEffect, useRef } from "react";
-import { CAMP_DARK, CAMP_LIGHT, playStarLoop, type Rgb, type StarPalette } from "./starloop.ts";
+import { CAMP_DARK, playStarLoop, type Rgb, type StarPalette } from "./starloop.ts";
 
 // Any colour CSS can write, as the three numbers the drawing wants: painted on a dot and read back.
 function rgbOf(css: string, probe: CanvasRenderingContext2D | null): Rgb | null {
@@ -21,7 +21,7 @@ const mix = (a: Rgb, b: Rgb, u: number): Rgb => [Math.round(a[0] + (b[0] - a[0])
 export function paletteOf(el: Element, probe: CanvasRenderingContext2D | null): StarPalette {
   const cs = getComputedStyle(el), read = (name: string) => rgbOf(cs.getPropertyValue(name).trim(), probe);
   const bg = read("--bg"), ink = read("--text"), accent = read("--accent");
-  if (!bg || !ink || !accent) return typeof matchMedia === "function" && matchMedia("(prefers-color-scheme: dark)").matches ? CAMP_DARK : CAMP_LIGHT;
+  if (!bg || !ink || !accent) return CAMP_DARK; // no theme to read: dark, the loop's default
   const dark = bg[0] * .299 + bg[1] * .587 + bg[2] * .114 < 128;
   // the sky round the dot: night blue over a dark page, a warmer shade of the ground on a light one
   return { bg, ink, accent, dot: accent, sky: dark ? mix(bg, CAMP_DARK.sky, .85) : mix(bg, accent, .14), dark };
