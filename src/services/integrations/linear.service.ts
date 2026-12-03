@@ -54,7 +54,7 @@ type GqlError = { message?: string; extensions?: { code?: string; type?: string;
 function describe(status: number, errors: GqlError[], writing: boolean): { message: string; fixable: boolean; limited: boolean } {
   const codes = errors.map((e) => `${e.extensions?.code ?? ""} ${e.extensions?.type ?? ""}`.toUpperCase()).join(" ");
   const said = errors.map((e) => e.extensions?.userPresentableMessage || e.message).filter(Boolean).join(" ").slice(0, 400);
-  if (/RATELIMITED/.test(codes) || status === 429) return { message: "Linear asked the camp to slow down. Try again in a minute.", fixable: false, limited: true };
+  if (/RATELIMITED/.test(codes) || status === 429) return { message: "Linear asked for fewer requests. Try again in a minute.", fixable: false, limited: true };
   if (status === 401 || /AUTHENTICATION/.test(codes)) return { message: "Linear didn't accept that API key. Make a new one in Linear (Settings → Account → Security & access) and link it again.", fixable: true, limited: false };
   if (status === 403 || /FORBIDDEN/.test(codes)) {
     return { message: writing
@@ -140,7 +140,7 @@ export function linearClient(apiKey: string) {
       }
       if (!res.ok) throw new LinearError(`Linear couldn't send that image (${res.status}).`, res.status);
       const type = String(res.headers.get("content-type") ?? "").split(";")[0].trim().toLowerCase();
-      if (!IMAGE_MIME.has(type)) throw new LinearError("That isn't an image the crew can look at.", 415);
+      if (!IMAGE_MIME.has(type)) throw new LinearError("That isn't an image that can be shown.", 415);
       if (Number(res.headers.get("content-length")) > max) throw new LinearError("That image is too large to bring in.", 413);
       const bytes = Buffer.from(await res.arrayBuffer());
       if (bytes.length > max) throw new LinearError("That image is too large to bring in.", 413);

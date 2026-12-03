@@ -32,7 +32,7 @@ test("a new crew member joins the crew and the roster, with the abilities you ti
   assert.deepEqual(crew.CREW_IDS, ["quartermaster", "scout", "scribe", "artificer", "warden", "wizard", "testrunner"]);
   assert.equal(crew.findCrew("@testrunner")?.id, "testrunner");
   assert.equal(crew.findCrew("QA")?.id, "testrunner", "aliases work");
-  assert.deepEqual(toolNames("testrunner"), ["bash", "calendar", "edit_file", "git", "glob", "grep", "jira", "list_dir", "outline", "read_file", "recall", "remember", "view_file", "write_file"]);
+  assert.deepEqual(toolNames("testrunner"), ["bash", "calendar", "edit_file", "git", "glob", "grep", "jira", "linear", "list_dir", "outline", "read_file", "recall", "remember", "view_file", "write_file"]);
   assert.match(ROSTER.testrunner.persona, /Reproduce first[\s\S]*Quest rules:/);
   assert.deepEqual(ROSTER.testrunner.skillDirs, ["skills/shared", "skills/testrunner"]);
   // The rest of the camp knows about them straight away.
@@ -46,7 +46,7 @@ test("a new crew member joins the crew and the roster, with the abilities you ti
 
 test("abilities decide the kit: a reader with the web keeps to its own outputs folder", () => {
   crew.addMember({ name: "Librarian", role: "Finds and summarizes documents.", abilities: { web: true, write: "outputs", wiki: true } });
-  assert.deepEqual(toolNames("librarian"), ["calendar", "git", "glob", "grep", "jira", "list_dir", "outline", "read_file", "recall", "remember", "view_file", "web_fetch", "web_search", "wiki_write", "write_file"]);
+  assert.deepEqual(toolNames("librarian"), ["calendar", "git", "glob", "grep", "jira", "linear", "list_dir", "outline", "read_file", "recall", "remember", "view_file", "web_fetch", "web_search", "wiki_write", "write_file"]);
   assert.match((ROSTER.librarian.tools.find((t) => "name" in t.def && t.def.name === "write_file")!.def as any).description, /You can't write anywhere else/);
   crew.addMember({ name: "Page Looker", role: "Looks at pages in the browser.", abilities: { browser: true } });
   assert.deepEqual(crew.CREW.pagelooker.abilities, { browser: true });
@@ -56,7 +56,7 @@ test("abilities decide the kit: a reader with the web keeps to its own outputs f
   for (const id of ["scout", "scribe", "warden"]) assert.ok(!toolNames(id).includes("browser_open"), `the ${id} doesn't`);
   assert.ok(crew.removeMember("pagelooker"));
   crew.addMember({ name: "Reader", role: "Reads things." });
-  assert.deepEqual(toolNames("reader"), ["calendar", "git", "glob", "grep", "jira", "list_dir", "outline", "read_file", "recall", "remember", "view_file"], "no abilities: read, search (git history, Jira tickets and the calendar too), recall, remember");
+  assert.deepEqual(toolNames("reader"), ["calendar", "git", "glob", "grep", "jira", "linear", "list_dir", "outline", "read_file", "recall", "remember", "view_file"], "no abilities: read, search (git history, Jira tickets, Linear issues and the calendar too), recall, remember");
 });
 
 test("you can message them directly and the Quartermaster can send them", async () => {

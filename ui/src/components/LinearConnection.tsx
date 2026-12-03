@@ -77,7 +77,7 @@ export function LinearFilter({ kept, refresh }: { kept: Filter; refresh: () => v
         </label>
       </div>
       <div className="jira-filter-row">
-        <button type="submit" className="btn small primary" disabled={busy || !changed} title="Linear runs it first; it's kept only if it works">{busy ? "Asking Linear…" : "Keep this filter"}</button>
+        <button type="submit" className="btn small primary" disabled={busy || !changed || (isNamed(f.assignee) && !f.assignee.trim())} title="Linear runs it first; it's kept only if it works">{busy ? "Asking Linear…" : "Keep this filter"}</button>
         {saved && !error && (
           <span className="meta" role="status">
             {saved.tickets.length ? `Kept. Matches ${saved.tickets.length}${saved.more ? "+" : ""} ${saved.tickets.length === 1 ? "issue" : "issues"}: ${saved.tickets.slice(0, 4).map((t) => t.key).join(", ")}${saved.tickets.length > 4 ? "…" : ""}` : "Kept. It matches no issues right now."}
