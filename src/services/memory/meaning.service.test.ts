@@ -129,6 +129,18 @@ test("only texts that have no vector are embedded: a changed line, not the memor
   embedded = [];
   writeMemory("scout", fullMemory("scout").replace(/(\d{4}-\d{2}-\d{2}) Ship on/, "$1 📌 Ship on"));
   assert.equal(await m.catchUp(), 0);
+  // A line changed, or forgotten, leaves a vector no line has: it's gone from the file at the next catch-up.
+  writeMemory("scout", fullMemory("scout").replace("Glaze firings go to cone 6", "Glaze firings go to cone 5"));
+  assert.equal(await m.catchUp(), 1, "the changed line is embedded");
+  closeVectors();
+  assert.equal(vectors(MODEL_KEY, MODEL.dims).has("Glaze firings go to cone 6"), false, "and the old one's vector isn't in the file");
+  assert.ok(vectors(MODEL_KEY, MODEL.dims).has("Glaze firings go to cone 5"));
+  writeMemory("scout", fullMemory("scout").split("\n").filter((l) => !l.includes("cone 5")).join("\n"));
+  assert.equal(await m.catchUp(), 0);
+  closeVectors();
+  assert.equal(vectors(MODEL_KEY, MODEL.dims).has("Glaze firings go to cone 5"), false, "a forgotten line's vector goes too");
+  appendMemory("scout", "Glaze firings go to cone 6"); // (as it was, for the tests that follow)
+  assert.equal(await m.catchUp(), 1);
   // The file is derived: thrown away, it's made again from the camp's files.
   const had = vectors(MODEL_KEY, MODEL.dims).count;
   assert.ok(had >= 5);

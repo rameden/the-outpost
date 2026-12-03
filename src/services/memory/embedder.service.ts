@@ -10,25 +10,41 @@
 // better on long documents, which a camp's memory isn't made of.
 //
 // It's run with onnxruntime-node and tokenized with @huggingface/tokenizers, directly: the usual
-// wrapper (transformers.js) also brings a browser runtime and an image library, some 170 MB this
-// never uses. Both packages are optional dependencies and loaded only when first needed. Where
-// they aren't installed or don't load (a platform without a build, an old machine), embedTexts
-// answers null and everything that asks carries on by words alone.
+// wrapper (transformers.js) brings those two and also a browser runtime and an image library, some
+// 180 MB more that this never uses. The runtime is the heavy part either way: onnxruntime-node
+// 1.30 is about 290 MB in node_modules, because it carries its native libraries for macOS, Linux
+// and Windows at once (about 85 MB of that is macOS's). Both packages are optional dependencies,
+// and loaded only when first needed. Where they aren't installed or don't load (a platform without
+// a build, an old machine), embedTexts answers null and everything that asks carries on by words alone.
+//
+// The model runs on a thread of its own (embedder.worker.mjs): the runtime's run() holds the thread
+// it's called on until it's done, so on the server's own it would stall every request for 20 to
+// 50 ms a pair of texts, all through a camp's first catch-up. The thread is started when the model
+// is first wanted and ended once it's gone unused a while (IDLE_MS). Loaded, it adds about 120 MB to
+// the process (its footprint on macOS); ended, some 60 MB of that comes back (the runtime's library
+// stays mapped once loaded). The next text that wants it starts it again, in about a tenth of a second.
 //
 // The model's three files are fetched once from Hugging Face, at one pinned revision, checked
 // against the SHA-256 each is known to have, and kept in ~/Outposts/.models (OUTPOST_MODELS_DIR to
 // put them elsewhere): one copy for every outpost on the machine. That fetch is the only time this
-// touches the network, and it carries nothing of yours. Offline, or a file that doesn't check out:
-// null again, and it's tried again later.
+// touches the network, and it carries nothing of yours. Each file is streamed to a .part beside it;
+// one that stops coming (STALL_MS) or is cut off is carried on from where it stopped the next time,
+// where the host allows (a Range request), so a slow link gets there in steps instead of starting
+// over. Offline, or a file that doesn't check out: null again, and it's tried again later.
 //
 // No imports from the rest of the camp but where outposts live.
 
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { createReadStream, existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
+import { open as openFile } from "node:fs/promises";
 import { cpus } from "node:os";
 import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { Worker } from "node:worker_threads";
 import { outpostsHome } from "../../config/outpost.js";
 
+// What's pinned: one model at one revision, each file with its size and SHA-256.
+export type Pinned = { id: string; revision: string; files: readonly { path: string; bytes: number; sha256: string }[] };
 export const MODEL = {
   id: "Xenova/all-MiniLM-L6-v2",
   revision: "751bff37182d3f1213fa05d7196b954e230abad9",
@@ -45,125 +61,281 @@ export const MODEL_KEY = `${MODEL.id}@${MODEL.revision.slice(0, 12)}`;
 
 const TOKENS_MAX = 256;   // what the model was trained to read; a longer text is cut there
 const CHARS_MAX = 4000;   // no text of 256 tokens is longer: what's past it isn't even tokenized
-const BATCH = 2;          // texts put through together. More is no quicker here, and the runtime keeps the most memory a batch ever took: at 2 a camp's first embedding adds some 35 MB to the process, at 8 over 100
+const BATCH = 2;          // texts put through together. More is no quicker here, and the runtime keeps the most memory a batch ever took: at 2 a camp's first embedding adds some 35 MB, at 8 over 100
 const RETRY_MS = 10 * 60_000; // after a failure (offline, most likely): not tried again before this
+const RETRY_SOON_MS = 60_000; // after a fetch that stopped partway (what came is kept), or one another outpost is making
+const IDLE_MS = 10 * 60_000;  // the model's thread is ended once it has gone this long unused
+const STALL_MS = 30_000;      // a fetch that sends nothing for this long is stopped (what came is kept)
+const ANSWER_MS = 60_000;     // a request the model's thread hasn't answered in this long is given up on, and the thread with it (32 texts take well under a second)
+// Beside this file: src/services/memory/ from source, dist/ in the built server (scripts/server-build.ts copies it there with the bundle, so the two always match).
+const WORKER = fileURLToPath(new URL("./embedder.worker.mjs", import.meta.url));
 
 // Texts in, one unit-length vector each out (so a dot product is the cosine).
 export type Embedder = (texts: string[]) => Promise<Float32Array[]>;
 
+// ---------- Stand-ins, for tests ----------
 let stand: Embedder | null | undefined; // set by tests; null: as good as unavailable
-let loading: Promise<Embedder | null> | undefined;
-let ready: Embedder | undefined;
-let failed: { at: number; reason: string } | undefined;
-let fetching = false;
-
 // For tests: stand a function in for the model, or null for "no model to be had". undefined: back to the real one.
 export function setEmbedder(e: Embedder | null | undefined) { stand = e; }
 
-export const modelsDir = () => process.env.OUTPOST_MODELS_DIR || join(outpostsHome(), ".models");
-const fileOf = (path: string) => join(modelsDir(), MODEL.id, MODEL.revision.slice(0, 12), path);
-export const modelFetched = () => MODEL.files.every((f) => existsSync(fileOf(f.path)));
+// For tests of the real path (the fetch, the check, the thread) without the network or the model:
+// a stand-in fetch, the two packages by other names (a module of the test's own, or one that isn't
+// there), another pinned model, shorter waits. Setting any of them lets the real path run inside a
+// test run; undefined puts everything back. Either way the embedder starts again from nothing.
+export type Seams = { fetch?: typeof fetch; packages?: { ort: string; tok: string }; model?: Pinned; idleMs?: number; stallMs?: number; answerMs?: number };
+let seams: Seams | undefined;
+export async function setEmbedderSeams(s: Seams | undefined): Promise<void> {
+  seams = s;
+  failed = undefined;
+  await unload();
+}
+const pin = (): Pinned => seams?.model ?? MODEL;
 
-// The real model is never loaded (or fetched) from inside a test run, nor where it's switched off
-// for the process: CAMP_SEMANTIC=off. (CAMP_SEMANTIC=on lets a test run use it.)
-const barred = () => process.env.CAMP_SEMANTIC === "off" || (!!process.env.NODE_TEST_CONTEXT && process.env.CAMP_SEMANTIC !== "on");
+export const modelsDir = () => process.env.OUTPOST_MODELS_DIR || join(outpostsHome(), ".models");
+const fileOf = (path: string) => join(modelsDir(), pin().id, pin().revision.slice(0, 12), path);
+export const modelFetched = () => pin().files.every((f) => existsSync(fileOf(f.path)));
+
+// The real model is never loaded (or fetched) from inside a test run unless the test stands its own
+// pieces in (setEmbedderSeams), nor where it's switched off for the process: CAMP_SEMANTIC=off.
+// (CAMP_SEMANTIC=on lets a test run use the real one.)
+const barred = () => process.env.CAMP_SEMANTIC === "off" || (!!process.env.NODE_TEST_CONTEXT && process.env.CAMP_SEMANTIC !== "on" && !seams);
+
+// ---------- Where it stands ----------
+type Running = { embed: Embedder; close: () => Promise<void>; busy: () => boolean };
+let loading: Promise<Embedder | null> | undefined;
+let running: Running | undefined;
+let failed: { until: number; reason: string } | undefined;
+let fetching = false;
+let idle: ReturnType<typeof setTimeout> | undefined;
 
 export type EmbedderState = "ready" | "loading" | "fetching" | "idle" | "missing" | "failed" | "off";
-// Where it stands, for Settings. idle: fetched, loaded when first needed. missing: not fetched yet (it is when first needed).
+// Where it stands, for Settings. idle: fetched, loaded when first needed (or again, once it's been
+// put away for want of use). missing: not fetched yet (it is when first needed).
 export function embedderState(): { state: EmbedderState; reason?: string } {
   if (stand !== undefined) return { state: stand ? "ready" : "off" };
   if (barred()) return { state: "off" };
-  if (ready) return { state: "ready" };
+  if (running) return { state: "ready" };
   if (loading) return { state: fetching ? "fetching" : "loading" };
   if (failed) return { state: "failed", reason: failed.reason };
   return { state: modelFetched() ? "idle" : "missing" };
 }
 
-const sha256 = (buf: Buffer) => createHash("sha256").update(buf).digest("hex");
+// It failed lately, and isn't tried again yet: whoever would do work only to hand it texts can skip that work.
+export const embedderResting = (): boolean => stand === undefined && !!failed && Date.now() < failed.until;
+
+const fail = (err: any) => {
+  failed = { until: Date.now() + (Number(err?.retryMs) || RETRY_MS), reason: String(err?.message ?? err).slice(0, 300) };
+};
+
+// ---------- Fetching the model ----------
+const sha256Of = (path: string) => new Promise<string>((done, wrong) => {
+  const h = createHash("sha256");
+  createReadStream(path).on("data", (b) => h.update(b)).on("end", () => done(h.digest("hex"))).on("error", wrong);
+});
+const sizeOf = (path: string) => { try { return statSync(path).size; } catch { return -1; } };
+const soon = (message: string) => Object.assign(new Error(message), { retryMs: RETRY_SOON_MS });
+
+// One file into place at `dest`, checked: streamed to dest.part, and carried on from where that
+// stopped when the host allows it. A file that doesn't check out is thrown away, never kept.
+export async function download(url: string, dest: string, want: { bytes: number; sha256: string }, opts: { fetch?: typeof fetch; stallMs?: number } = {}): Promise<void> {
+  const part = `${dest}.part`, lock = `${dest}.lock`;
+  mkdirSync(dirname(dest), { recursive: true });
+  const stallMs = opts.stallMs ?? STALL_MS;
+  // One outpost at a time fetches a file: two writing one .part would spoil it for both. The lock is
+  // made with wx, so only one maker wins, and it's touched as bytes come in. One whose process is
+  // gone, or that nothing has touched for three stall periods (a fetch that died, whose number has
+  // since gone to some other process), is stale: it's removed and made again with wx, and whoever
+  // doesn't win that leaves the fetch to whoever did.
+  const take = () => { try { writeFileSync(lock, String(process.pid), { flag: "wx" }); return true; } catch { return false; } };
+  if (!take()) {
+    let pid = 0, age = Infinity, alive = false;
+    try { age = Date.now() - statSync(lock).mtimeMs; pid = Number(readFileSync(lock, "utf8")); } catch { /* just let go of */ }
+    try { if (pid && pid !== process.pid) { process.kill(pid, 0); alive = true; } } catch { /* gone */ }
+    if (alive && age < 3 * stallMs) throw soon("another outpost is fetching the model");
+    rmSync(lock, { force: true });
+    if (!take()) throw soon("another outpost is fetching the model");
+  }
+  let touched = Date.now();
+  const touch = () => { const now = Date.now(); if (now - touched > stallMs / 3) { touched = now; try { utimesSync(lock, now / 1000, now / 1000); } catch { /* the next one */ } } };
+  try {
+    let have = sizeOf(part);
+    if (have > want.bytes) { rmSync(part, { force: true }); have = -1; }
+    if (have < want.bytes) await fetchInto(url, part, Math.max(0, have), want.bytes, opts.fetch ?? fetch, stallMs, touch);
+    if (await sha256Of(part) !== want.sha256) {
+      rmSync(part, { force: true });
+      throw new Error(`${dest.split(/[\\/]/).pop()} isn't the file that was expected, so it wasn't kept`);
+    }
+    renameSync(part, dest);
+  } finally { rmSync(lock, { force: true }); }
+}
+
+async function fetchInto(url: string, part: string, from: number, bytes: number, fetcher: typeof fetch, stallMs: number, onChunk: () => void) {
+  const name = url.split("/").pop();
+  const mb = (n: number) => `${Math.round(n / 1e5) / 10} MB`;
+  const stop = new AbortController();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const poke = () => { clearTimeout(timer); timer = setTimeout(() => stop.abort(new Error("stalled")), stallMs); };
+  const why = (err: any) => (stop.signal.aborted ? `nothing came for ${Math.round(stallMs / 1000)} s` : String(err?.message ?? err));
+  poke();
+  try {
+    let res: Response;
+    try { res = await fetcher(url, { signal: stop.signal, ...(from ? { headers: { Range: `bytes=${from}-` } } : {}) }); }
+    catch (err) { throw new Error(`the model couldn't be fetched (${why(err)})`); }
+    if (from && res.status === 416) { rmSync(part, { force: true }); throw soon(`${name} couldn't be carried on from where it stopped, so it starts again`); }
+    if (!res.ok || !res.body) throw new Error(`the model couldn't be fetched (${res.status} for ${name})`);
+    // 206 from where it stopped: carried on. Anything else (200: the host doesn't do ranges): from the start.
+    const resumed = !!from && res.status === 206 && (res.headers.get("content-range") ?? "").startsWith(`bytes ${from}-`);
+    let got = resumed ? from : 0;
+    const start = got;
+    const out = await openFile(part, resumed ? "a" : "w");
+    try {
+      for await (const chunk of res.body as unknown as AsyncIterable<Uint8Array>) {
+        poke();
+        onChunk();
+        got += chunk.length;
+        if (got > bytes) break;
+        await out.write(chunk);
+      }
+    } catch (err) {
+      // Stopped partway: what came is kept, and carried on from there soon.
+      throw (got > start ? soon : (m: string) => new Error(m))(`${name} stopped at ${mb(got)} of ${mb(bytes)} (${why(err)}): what came is kept, and it's carried on from there`);
+    } finally { await out.close().catch(() => undefined); }
+    if (got > bytes) { rmSync(part, { force: true }); throw new Error(`${name} is longer than the file that was expected, so it wasn't kept`); }
+    if (got < bytes) throw soon(`${name} was cut off at ${mb(got)} of ${mb(bytes)}: what came is kept, and it's carried on from there`);
+  } finally { clearTimeout(timer); }
+}
 
 // The model's files, on disk and as they should be. Each one that's missing is fetched, checked, and moved into place.
 async function fetched(): Promise<void> {
-  for (const f of MODEL.files) {
-    const path = fileOf(f.path);
-    if (existsSync(path)) continue;
-    fetching = true;
-    const res = await fetch(`https://huggingface.co/${MODEL.id}/resolve/${MODEL.revision}/${f.path}`, { signal: AbortSignal.timeout(120_000) });
-    if (!res.ok) throw new Error(`the model couldn't be fetched (${res.status} for ${f.path})`);
-    const buf = Buffer.from(await res.arrayBuffer());
-    if (sha256(buf) !== f.sha256) throw new Error(`${f.path} isn't the file that was expected, so it wasn't kept`);
-    mkdirSync(dirname(path), { recursive: true });
-    const tmp = `${path}.${process.pid}.part`;
-    writeFileSync(tmp, buf);
-    renameSync(tmp, path);
-  }
-  fetching = false;
+  const p = pin();
+  try {
+    for (const f of p.files) {
+      const path = fileOf(f.path);
+      if (existsSync(path)) continue;
+      fetching = true;
+      await download(`https://huggingface.co/${p.id}/resolve/${p.revision}/${f.path}`, path, f, { fetch: seams?.fetch, stallMs: seams?.stallMs });
+    }
+  } finally { fetching = false; }
 }
 
-async function load(): Promise<Embedder> {
-  // (Names the type checker doesn't follow: both packages are optional, and absent is an answer.)
-  const ortName = "onnxruntime-node", tokName = "@huggingface/tokenizers";
-  const [ort, tok] = await Promise.all([import(ortName), import(tokName)]) as [any, any];
+// ---------- The model's thread ----------
+// The two packages, where the camp's code would load them from. Absent is an answer: that's thrown.
+function packages(): { ort: string; tok: string } {
+  const names = seams?.packages ?? { ort: "onnxruntime-node", tok: "@huggingface/tokenizers" };
+  const where = (name: string) => {
+    try { return import.meta.resolve(name); } catch { throw new Error(`${name} isn't installed (it's an optional dependency: npm install brings it where there's a build for this machine)`); }
+  };
+  return { ort: where(names.ort), tok: where(names.tok) };
+}
+
+async function load(): Promise<Running> {
+  const pkgs = packages();
   await fetched();
-  const model = readFileSync(fileOf(MODEL.files[0].path));
-  // (Checked each time it's loaded: what runs is the file that was pinned, whatever happened to the folder since.)
-  if (sha256(model) !== MODEL.files[0].sha256) { rmSync(fileOf(MODEL.files[0].path), { force: true }); throw new Error("the model on disk had changed, so it was removed: it's fetched again next time"); }
-  const tokenizer = new tok.Tokenizer(JSON.parse(readFileSync(fileOf(MODEL.files[1].path), "utf8")), JSON.parse(readFileSync(fileOf(MODEL.files[2].path), "utf8")));
-  // A few threads at most: this runs beside the crew's work, never in its way. No memory pattern:
-  // the runtime would plan its memory afresh for every length of text it meets, and keep each plan.
-  const session = await ort.InferenceSession.create(model, { intraOpNumThreads: Math.max(1, Math.min(4, Math.floor(cpus().length / 2))), interOpNumThreads: 1, enableMemPattern: false });
-  const wants = new Set<string>(session.inputNames);
-  let line: Promise<unknown> = Promise.resolve();
-  // The session is released before the process ends, however it ends: left to its own teardown,
-  // the runtime can abort on the way out (seen twice in some forty exits, as a libc++ mutex error
-  // after the work was done). Not while a batch is running: that's left alone. (Releasing it
-  // sooner, when idle, was tried and gives no memory back: loaded, the model is some 125 MB.)
-  let busy = 0;
-  process.once("exit", () => { if (!busy) { try { void session.release(); } catch { /* going anyway */ } } });
-  const batch = (texts: string[]): Promise<Float32Array[]> => { busy++; return embedBatch(texts).finally(() => { busy--; }); };
-  const embedBatch = async (texts: string[]): Promise<Float32Array[]> => {
-    const rows = texts.map((t) => {
-      const ids: number[] = tokenizer.encode(t.slice(0, CHARS_MAX)).ids;
-      return ids.length > TOKENS_MAX ? [...ids.slice(0, TOKENS_MAX - 1), ids[ids.length - 1]] : ids; // cut, keeping the closing mark
-    });
-    const n = rows.length, len = Math.max(1, ...rows.map((r) => r.length));
-    const ids = new BigInt64Array(n * len), mask = new BigInt64Array(n * len);
-    rows.forEach((r, i) => r.forEach((id, j) => { ids[i * len + j] = BigInt(id); mask[i * len + j] = 1n; }));
-    const feeds: Record<string, unknown> = { input_ids: new ort.Tensor("int64", ids, [n, len]), attention_mask: new ort.Tensor("int64", mask, [n, len]) };
-    if (wants.has("token_type_ids")) feeds.token_type_ids = new ort.Tensor("int64", new BigInt64Array(n * len), [n, len]);
-    const out = (await session.run(feeds))[session.outputNames[0]];
-    const d = out.dims[2] as number, data = out.data as Float32Array;
-    // The mean of each text's own tokens (not the padding), brought to length one.
-    return rows.map((r, i) => {
-      const v = new Float32Array(d);
-      for (let j = 0; j < r.length; j++) { const o = (i * len + j) * d; for (let k = 0; k < d; k++) v[k] += data[o + k]; }
-      let norm = 0;
-      for (let k = 0; k < d; k++) norm += v[k] * v[k];
-      norm = Math.sqrt(norm) || 1;
-      for (let k = 0; k < d; k++) v[k] /= norm;
-      return v;
-    });
+  const p = pin();
+  // [0] the thread is in the runtime, [1] it's to stop (embedder.worker.mjs says why).
+  const flags = new Int32Array(new SharedArrayBuffer(8));
+  const worker = new Worker(WORKER, {
+    workerData: {
+      ...pkgs, flags: flags.buffer, model: fileOf(p.files[0].path), tokenizer: fileOf(p.files[1].path), config: fileOf(p.files[2].path), sha256: p.files[0].sha256,
+      threads: Math.max(1, Math.min(4, Math.floor(cpus().length / 2))), tokensMax: TOKENS_MAX, charsMax: CHARS_MAX, batch: BATCH,
+    },
+    // (The thread is the model's alone: it never needs the camp's loaders or flags.)
+    execArgv: [],
+  });
+  // The process is ending: no more work starts, and what's in the runtime is waited for (a batch,
+  // tens of milliseconds), since a thread ended under it takes the process down with it.
+  const ending = () => {
+    Atomics.store(flags, 1, 1);
+    for (let n = 0; n < 50 && Atomics.load(flags, 0); n++) Atomics.wait(flags, 0, 1, 100);
   };
-  // One batch at a time, in the order asked.
-  return (texts) => {
-    const run = line.then(async () => {
-      const out: Float32Array[] = [];
-      for (let i = 0; i < texts.length; i += BATCH) out.push(...await batch(texts.slice(i, i + BATCH)));
-      return out;
-    });
-    line = run.catch(() => undefined);
-    return run;
+  process.once("exit", ending);
+  const asked = new Map<number, { done: (v: Float32Array[]) => void; wrong: (e: Error) => void }>();
+  let next = 0, gone: Error | undefined;
+  const end = (why: Error) => {
+    gone ??= why;
+    for (const a of asked.values()) a.wrong(why);
+    asked.clear();
   };
+  await new Promise<void>((done, wrong) => {
+    const no = (err: Error) => { process.off("exit", ending); wrong(err); };
+    worker.once("message", (m: any) => {
+      if (m?.ready) return done();
+      if (m?.changed) rmSync(fileOf(p.files[0].path), { force: true });
+      void worker.terminate();
+      no(new Error(m?.failed ?? "the model didn't load"));
+    });
+    worker.once("error", no);
+    worker.once("exit", (code) => no(new Error(`the model's thread ended as it started (${code})`)));
+  });
+  worker.on("message", (m: any) => {
+    const a = asked.get(m?.id);
+    if (!a) return;
+    asked.delete(m.id);
+    // (An error in one request is that request's: the thread is fine, and goes on serving the others.)
+    if (m.error) a.wrong(Object.assign(new Error(m.error), { oneRequest: true })); else a.done(m.vectors);
+  });
+  worker.on("error", (err) => end(err instanceof Error ? err : new Error(String(err))));
+  worker.on("exit", () => {
+    process.off("exit", ending);
+    end(new Error("the model's thread ended"));
+    if (running?.close === close) running = undefined;
+  });
+  // Nothing waits on the thread: a process with nothing else to do ends whether or not it's running.
+  worker.unref();
+  const close = async () => {
+    if (gone) return;
+    gone = new Error("the model was put away");
+    // Released on its own thread before the thread ends (left to the runtime's teardown it can abort the process).
+    const ended = new Promise<void>((done) => { worker.once("exit", () => done()); });
+    worker.ref();
+    worker.postMessage({ close: true });
+    await Promise.race([ended, new Promise<void>((done) => setTimeout(done, Math.min(5000, seams?.answerMs ?? 5000)).unref())]);
+    // Never ended while it's in the runtime (that aborts the process): a thread stuck there is let
+    // be, and goes with the process. (Stop is set before busy is read, as in ending(), without the wait.)
+    Atomics.store(flags, 1, 1);
+    if (Atomics.load(flags, 0)) worker.unref();
+    else await worker.terminate().catch(() => undefined);
+  };
+  const embed: Embedder = (texts) => {
+    if (gone) return Promise.reject(gone);
+    const id = next++;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    return new Promise<Float32Array[]>((done, wrong) => {
+      asked.set(id, { done, wrong });
+      const ms = seams?.answerMs ?? ANSWER_MS;
+      timer = setTimeout(() => { asked.delete(id); wrong(new Error(`the model gave no answer in ${Math.round(ms / 1000)} s`)); }, ms);
+      worker.ref(); // (held while it has work out, so a process waiting on it doesn't end under it)
+      worker.postMessage({ id, texts });
+    }).finally(() => { clearTimeout(timer); if (!asked.size) worker.unref(); });
+  };
+  return { embed, close, busy: () => asked.size > 0 };
+}
+
+// Put the model away once it has gone unused IDLE_MS: its thread, and the memory that held it, go.
+function rest() {
+  clearTimeout(idle);
+  idle = setTimeout(() => {
+    if (running?.busy()) return rest();
+    void unload();
+  }, seams?.idleMs ?? IDLE_MS);
+  idle.unref?.();
+}
+async function unload() {
+  clearTimeout(idle);
+  const r = running;
+  running = undefined;
+  await r?.close();
 }
 
 async function model(): Promise<Embedder | null> {
   if (stand !== undefined) return stand;
   if (barred()) return null;
-  if (ready) return ready;
-  if (failed && Date.now() - failed.at < RETRY_MS) return null;
+  if (running) return running.embed;
+  if (embedderResting()) return null;
   loading ??= load().then(
-    (e) => { ready = e; failed = undefined; return e; },
-    (err) => { failed = { at: Date.now(), reason: String(err?.message ?? err).slice(0, 300) }; return null; },
-  ).finally(() => { loading = undefined; fetching = false; });
+    (r) => { running = r; failed = undefined; return r.embed; },
+    (err) => { fail(err); return null; },
+  ).finally(() => { loading = undefined; });
   return loading;
 }
 
@@ -172,9 +344,17 @@ export async function embedTexts(texts: string[]): Promise<Float32Array[] | null
   try {
     const embed = await model();
     if (!embed) return null;
-    return texts.length ? await embed(texts) : [];
+    if (!texts.length) return [];
+    const out = await embed(texts);
+    if (stand === undefined) rest();
+    return out;
   } catch (err: any) {
-    if (stand === undefined) failed = { at: Date.now(), reason: String(err?.message ?? err).slice(0, 300) };
+    // One request that went wrong: just that one goes by words. The thread gone, or not answering:
+    // it's put away, and the model rests before it's tried again.
+    if (stand === undefined) {
+      if (err?.oneRequest) rest();
+      else { fail(err); void unload(); }
+    }
     return null;
   }
 }
