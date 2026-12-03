@@ -7,12 +7,12 @@
 // a request's headers and body are asked for when you open its details. None of it is the crew's.
 
 import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
-import type { BrowserConsoleLine, BrowserRequest } from "../../../src/shared/browser.ts";
+import type { BrowserRequest } from "../../../src/shared/browser.ts";
 import { Icon } from "../components/bits.tsx";
 import { storeGet, storeSet } from "../services/api.service.ts";
 import { cx } from "../utils/format.ts";
 import { ConsolePane } from "./ConsolePane.tsx";
-import { DEVTOOLS_HEIGHT, DEVTOOLS_KEYS, errorCount } from "./devtools.ts";
+import { DEVTOOLS_HEIGHT, DEVTOOLS_KEYS, errorCount, type ConsoleLine } from "./devtools.ts";
 import { NetworkPane } from "./NetworkPane.tsx";
 
 export type DevToolsTab = "console" | "network";
@@ -22,36 +22,63 @@ const STEP = 24; // an arrow key on the edge
 
 // tab: the front tab's id. locked: a crew member is using it, so nothing is run in it.
 export function DevTools({ tab, lines, requests, locked, onClose, onError }: {
-  tab: string; lines: BrowserConsoleLine[]; requests: BrowserRequest[]; locked: boolean; onClose: () => void; onError: (e: unknown) => void;
+  tab: string; lines: ConsoleLine[]; requests: BrowserRequest[]; locked: boolean; onClose: () => void; onError: (e: unknown) => void;
 }) {
   const [shown, setShown] = useState<DevToolsTab>(devtoolsTabKept);
   const show = (t: DevToolsTab) => { setShown(t); storeSet(DEVTOOLS_KEYS.tab, t); };
   const errors = errorCount(lines);
 
-  // Its height: dragged by the edge above it, never so tall the page has no room.
+  // Its height: dragged by the edge above it, never so tall the page has no room. While it's
+  // dragged the height goes straight onto the box once a frame, and is kept when it's let go of.
   const [height, setHeight] = useState(heightKept);
   const box = useRef<HTMLDivElement>(null);
   // (A panel not laid out yet, or not at all, has no height to go by.)
   const most = () => { const room = box.current?.parentElement?.clientHeight ?? 0; return room > 0 ? Math.max(DEVTOOLS_HEIGHT.min, room - 140) : Infinity; };
-  const fit = (h: number) => Math.round(Math.min(most(), Math.max(DEVTOOLS_HEIGHT.min, h)));
+  const fit = (h: number, top = most()) => Math.round(Math.min(top, Math.max(DEVTOOLS_HEIGHT.min, h)));
   const keep = (h: number) => { setHeight(h); storeSet(DEVTOOLS_KEYS.height, String(h)); };
-  const drag = useRef<{ y: number; h: number } | null>(null);
+  const drag = useRef<{ y: number; h: number; top: number; now: number; asked: number } | null>(null);
   const down = (e: PointerEvent<HTMLDivElement>) => {
     if (e.button !== 0) return;
     e.preventDefault();
     e.currentTarget.setPointerCapture?.(e.pointerId);
-    drag.current = { y: e.clientY, h: height };
+    drag.current = { y: e.clientY, h: height, top: most(), now: height, asked: 0 };
   };
-  const move = (e: PointerEvent<HTMLDivElement>) => { if (drag.current) setHeight(fit(drag.current.h - (e.clientY - drag.current.y))); };
-  const up = () => { if (drag.current) { drag.current = null; keep(height); } };
+  const move = (e: PointerEvent<HTMLDivElement>) => {
+    const d = drag.current;
+    if (!d) return;
+    d.now = fit(d.h - (e.clientY - d.y), d.top);
+    d.asked ||= requestAnimationFrame(() => {
+      d.asked = 0;
+      const el = box.current;
+      if (el && drag.current === d) { el.style.height = `${d.now}px`; el.firstElementChild?.setAttribute("aria-valuenow", String(d.now)); }
+    });
+  };
+  const up = () => {
+    const d = drag.current;
+    if (!d) return;
+    drag.current = null;
+    cancelAnimationFrame(d.asked);
+    if (box.current) box.current.style.height = `${d.now}px`;
+    keep(d.now);
+  };
+  useEffect(() => () => { if (drag.current) cancelAnimationFrame(drag.current.asked); }, []);
   const key = (e: KeyboardEvent<HTMLDivElement>) => {
     const by = e.key === "ArrowUp" ? STEP : e.key === "ArrowDown" ? -STEP : 0;
     if (by) { e.preventDefault(); keep(fit(height + by)); }
     else if (e.key === "Home") { e.preventDefault(); const top = most(); if (Number.isFinite(top)) keep(top); }
     else if (e.key === "End") { e.preventDefault(); keep(DEVTOOLS_HEIGHT.min); }
   };
-  // (The panel shrinking leaves it no taller than fits.)
-  useEffect(() => { const h = fit(height); if (h !== height) setHeight(h); }); // eslint-disable-line react-hooks/exhaustive-deps
+  // The panel shrinking leaves it no taller than fits (and so does opening in a short one).
+  const fitNow = useRef(() => {});
+  fitNow.current = () => { if (!drag.current) setHeight((h) => fit(h)); };
+  useEffect(() => {
+    fitNow.current();
+    const room = box.current?.parentElement;
+    if (!room || typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(() => fitNow.current());
+    ro.observe(room);
+    return () => ro.disconnect();
+  }, []);
 
   return (
     <div className="browser-devtools" ref={box} style={{ height }} role="region" aria-label="Developer tools">

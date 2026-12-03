@@ -32,6 +32,9 @@
 // The </> button opens the developer tools under the page (DevTools.tsx): the front tab's Console
 // and Network, for debugging what you're previewing. Closed, it shows how many errors the page
 // has logged.
+//
+// Where the panel is narrow, the bug report buttons and the devtools' fold into a … menu in the
+// bar (styles/browser.css), so the address keeps its room.
 
 import { memo, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import type { BrowserBookmark, BrowserDevServer, BrowserEmulation, BrowserScreenshot, BrowserTab } from "../../../src/shared/browser.ts";
@@ -40,7 +43,7 @@ import { Drawer, Icon } from "../components/bits.tsx";
 import { errorText, statusOf, storeGet, storeSet } from "../services/api.service.ts";
 import { addBookmark, closeTab, devServers, emulate, frontTab, goHistory, importReport, listReports, moveBookmark, navigate, openTab, removeBookmark, renameBookmark, reportLookback, screenshot, startRecording } from "../services/browser.service.ts";
 import { usePopover } from "../hooks/usePopover.ts";
-import { cx } from "../utils/format.ts";
+import { cx, when } from "../utils/format.ts";
 import { BookmarksBar } from "./BookmarksBar.tsx";
 import { DevTools } from "./DevTools.tsx";
 import { DEVTOOLS_KEYS, errorCount } from "./devtools.ts";
@@ -51,7 +54,6 @@ import { LookbackMenu } from "./LookbackMenu.tsx";
 import { RecordBar } from "./RecordBar.tsx";
 import { ReportForm, type ReportFields } from "./ReportForm.tsx";
 import { ReportView } from "./ReportView.tsx";
-import { when } from "../utils/format.ts";
 import { lastAddress, recentAddresses, rememberAddress, suggestionsFor } from "./suggestions.ts";
 import { useBrowser } from "./useBrowser.ts";
 import { ViewportMenu } from "./ViewportMenu.tsx";
@@ -73,7 +75,7 @@ const MAX_REPORT_FILE = 32 * 1024 * 1024; // what the server takes for a bug rep
 // onAttach: hands a saved picture to the message box. Without it (a page with no message box) there's no camera.
 // project: the id of the project you're in, whose last page the address bar suggests.
 export const BrowserPanel = memo(function BrowserPanel({ onHide, onAttach, project }: { onHide: () => void; onAttach?: (shot: BrowserScreenshot) => void; project?: string }) {
-  const { state, frame, console: lines, network, error: unreachable, refresh, setState, setBookmarks } = useBrowser(true);
+  const { state, frames, dropped, console: lines, network, error: unreachable, refresh, setState, setBookmarks } = useBrowser(true);
   const tabs = state?.tabs ?? [];
   const front = tabs.find((t) => t.id === state?.front) ?? null;
 
@@ -83,6 +85,9 @@ export const BrowserPanel = memo(function BrowserPanel({ onHide, onAttach, proje
   const [editing, setEditing] = useState(false);
   const [problem, setProblem] = useState(""); // what the server said no to, shown by the address bar
   const address = useRef<HTMLInputElement>(null);
+  // Escape in the page gives the keyboard back to the address bar, without opening its suggestions.
+  const quietFocus = useRef(false);
+  const toAddress = () => { quietFocus.current = true; address.current?.focus(); quietFocus.current = false; };
   const typedNow = useRef(draft);
   typedNow.current = draft;
   useEffect(() => { if (!editing) setDraft(shownUrl(front?.url)); }, [front?.url, editing]);
@@ -195,6 +200,7 @@ export const BrowserPanel = memo(function BrowserPanel({ onHide, onAttach, proje
   // Bug reports: recording the front tab, the list of those made, and the one being looked at.
   const recording = state?.recording;
   const reportsMenu = usePopover();
+  const moreMenu = usePopover(); // the … menu, where the panel is narrow
   const [reports, setReports] = useState<BugReportSummary[] | null>(null);
   const [viewing, setViewing] = useState<string | null>(null);
   const record = async () => {
@@ -280,7 +286,7 @@ export const BrowserPanel = memo(function BrowserPanel({ onHide, onAttach, proje
                 role="combobox" aria-autocomplete="list" aria-controls="browser-suggestions" aria-expanded={suggestions.length > 0}
                 aria-activedescendant={active >= 0 && suggestions[active] ? `browser-suggestion-${active}` : undefined}
                 onChange={(e) => { setDraft(e.target.value); setEditing(true); setListed(true); }}
-                onFocus={(e) => { e.target.select(); focused(); }}
+                onFocus={(e) => { e.target.select(); if (!quietFocus.current) focused(); }}
                 onBlur={() => setListed(false)}
                 onKeyDown={(e) => {
                   if ((e.key === "ArrowDown" || e.key === "ArrowUp") && suggestions.length) {
@@ -312,39 +318,49 @@ export const BrowserPanel = memo(function BrowserPanel({ onHide, onAttach, proje
                 </ul>
               )}
               <ViewportMenu emulation={front?.emulation} disabled={!front || locked} onChange={(c) => void look(c)} />
-              <button type="button" className={cx("hist-icon browser-record-toggle", recording && "on")} aria-pressed={!!recording} disabled={!front || !!front.crew || !!recording}
-                aria-label={recording ? "Recording a bug report" : "Record a bug report"}
-                title={recording ? "Recording: stop it from the bar above the page" : front?.crew ? `This is ${front.crew.name}'s tab: record on one of your own` : "Record what you do on this page as a bug report"}
-                onClick={() => void record()}><Icon name="record" /></button>
-              <input ref={importFile} type="file" accept=".zip,application/zip" hidden aria-label="A bug report's file" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; void importFrom(f); }} />
-              <LookbackMenu lookback={lookback} canReport={!!front && !front.crew} onReport={() => { setViewing(null); setLooking(true); }} onError={fail} />
-              <span className="browser-shot" ref={reportsMenu.box}>
-                <button type="button" className="hist-icon" aria-label="Bug reports" aria-haspopup="menu" aria-expanded={reportsMenu.open} title="Bug reports: the ones you've recorded, and the ones sent to you"
-                  onClick={() => reportsMenu.setOpen((o) => !o)}><Icon name="list" /></button>
-                {reportsMenu.open && (
-                  <div className="popover browser-shot-menu browser-reports-menu" role="menu" aria-label="Bug reports">
-                    {reports === null ? <div className="browser-look-head">Looking…</div>
-                      : reports.length === 0 ? <div className="browser-look-head">No bug reports yet. Record one with the button beside this.</div>
-                      : reports.map((r) => (
-                        <button key={r.id} type="button" role="menuitem" className="mention-item" onClick={() => { reportsMenu.setOpen(false); setViewing(r.id); }}>
-                          <span>{r.title}</span>
-                          <small>{when(r.created)} · {r.steps} {r.steps === 1 ? "step" : "steps"}{r.failed ? ` · ${r.failed} failed` : ""}{r.errors ? ` · ${r.errors} ${r.errors === 1 ? "error" : "errors"}` : ""}{r.from ? ` · ${r.from === "link" ? "sent in" : "imported"}` : ""}</small>
-                        </button>
-                      ))}
-                    <div className="browser-reports-from" role="group" aria-label="From someone else">
-                      <button type="button" role="menuitem" className="mention-item" title="A report someone recorded with the Outpost Recorder extension and sent you as a file" onClick={() => { reportsMenu.setOpen(false); importFile.current?.click(); }}><span>Import a report…</span></button>
-                      <button type="button" role="menuitem" className="mention-item" title="Make a one-time link someone without a key can send a report through" onClick={() => { reportsMenu.setOpen(false); setAsking(true); }}><span>Ask for a bug report…</span></button>
-                    </div>
-                  </div>
-                )}
+              <span className="browser-more" ref={moreMenu.box}>
+                <button type="button" className={cx("hist-icon browser-more-toggle", moreMenu.open && "on")} aria-expanded={moreMenu.open} aria-controls="browser-more-items"
+                  aria-label={`Bug reports and developer tools${!devtools && errors ? `, ${errors} ${errors === 1 ? "error" : "errors"}` : ""}`} title="Bug reports and developer tools"
+                  onClick={() => moreMenu.setOpen((o) => !o)}>
+                  <Icon name="more" />
+                  {!devtools && errors > 0 && <span className="browser-badge" aria-hidden="true">{errors > 99 ? "99+" : errors}</span>}
+                </button>
+                <span className={cx("browser-more-items", moreMenu.open && "open")} id="browser-more-items">
+                  <button type="button" className={cx("hist-icon browser-record-toggle", recording && "on")} aria-pressed={!!recording} disabled={!front || !!front.crew || !!recording}
+                    aria-label={recording ? "Recording a bug report" : "Record a bug report"}
+                    title={recording ? "Recording: stop it from the bar above the page" : front?.crew ? `This is ${front.crew.name}'s tab: record on one of your own` : "Record what you do on this page as a bug report"}
+                    onClick={() => void record()}><Icon name="record" /></button>
+                  <input ref={importFile} type="file" accept=".zip,application/zip" hidden aria-label="A bug report's file" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; void importFrom(f); }} />
+                  <LookbackMenu lookback={lookback} canReport={!!front && !front.crew} onReport={() => { setViewing(null); setLooking(true); }} onError={fail} />
+                  <span className="browser-shot" ref={reportsMenu.box}>
+                    <button type="button" className="hist-icon" aria-label="Bug reports" aria-haspopup="menu" aria-expanded={reportsMenu.open} title="Bug reports: the ones you've recorded, and the ones sent to you"
+                      onClick={() => reportsMenu.setOpen((o) => !o)}><Icon name="list" /></button>
+                    {reportsMenu.open && (
+                      <div className="popover browser-shot-menu browser-reports-menu" role="menu" aria-label="Bug reports">
+                        {reports === null ? <div className="browser-look-head">Looking…</div>
+                          : reports.length === 0 ? <div className="browser-look-head">No bug reports yet. Record one with the button beside this.</div>
+                          : reports.map((r) => (
+                            <button key={r.id} type="button" role="menuitem" className="mention-item" onClick={() => { reportsMenu.setOpen(false); setViewing(r.id); }}>
+                              <span>{r.title}</span>
+                              <small>{when(r.created)} · {r.steps} {r.steps === 1 ? "step" : "steps"}{r.failed ? ` · ${r.failed} failed` : ""}{r.errors ? ` · ${r.errors} ${r.errors === 1 ? "error" : "errors"}` : ""}{r.from ? ` · ${r.from === "link" ? "sent in" : "imported"}` : ""}</small>
+                            </button>
+                          ))}
+                        <div className="browser-reports-from" role="group" aria-label="From someone else">
+                          <button type="button" role="menuitem" className="mention-item" title="A report someone recorded with the Outpost Recorder extension and sent you as a file" onClick={() => { reportsMenu.setOpen(false); importFile.current?.click(); }}><span>Import a report…</span></button>
+                          <button type="button" role="menuitem" className="mention-item" title="Make a one-time link someone without a key can send a report through" onClick={() => { reportsMenu.setOpen(false); setAsking(true); }}><span>Ask for a bug report…</span></button>
+                        </div>
+                      </div>
+                    )}
+                  </span>
+                  <button type="button" className={cx("hist-icon browser-devtools-toggle", devtools && "on")} aria-pressed={devtools} disabled={!front}
+                    aria-label={`Developer tools${!devtools && errors ? `, ${errors} ${errors === 1 ? "error" : "errors"}` : ""}`}
+                    title={devtools ? "Close the developer tools" : `The page's console and network${errors ? ` (${errors} ${errors === 1 ? "error" : "errors"})` : ""}`}
+                    onClick={() => showDevtools(!devtools)}>
+                    <Icon name="code" />
+                    {!devtools && errors > 0 && <span className="browser-badge" aria-hidden="true">{errors > 99 ? "99+" : errors}</span>}
+                  </button>
+                </span>
               </span>
-              <button type="button" className={cx("hist-icon browser-devtools-toggle", devtools && "on")} aria-pressed={devtools} disabled={!front}
-                aria-label={`Developer tools${!devtools && errors ? `, ${errors} ${errors === 1 ? "error" : "errors"}` : ""}`}
-                title={devtools ? "Close the developer tools" : `The page's console and network${errors ? ` (${errors} ${errors === 1 ? "error" : "errors"})` : ""}`}
-                onClick={() => showDevtools(!devtools)}>
-                <Icon name="code" />
-                {!devtools && errors > 0 && <span className="browser-badge" aria-hidden="true">{errors > 99 ? "99+" : errors}</span>}
-              </button>
               {onAttach && (
                 <span className="browser-shot" ref={shotMenu.box}>
                   <button type="button" className="hist-icon" aria-label="Screenshot" disabled={!front || shooting} aria-busy={shooting || undefined}
@@ -383,7 +399,7 @@ export const BrowserPanel = memo(function BrowserPanel({ onHide, onAttach, proje
               ? <ReportView key={viewing} id={viewing} onClose={() => setViewing(null)} onDeleted={() => { setViewing(null); setSaid("Deleted the bug report."); }} onError={fail} />
               : front
               ? <>
-                  <BrowserView key={front.id} tab={front.id} frame={frame} onError={fail} locked={locked} fixed={!!front.emulation && front.emulation.size !== "fit"} />
+                  <BrowserView key={front.id} tab={front.id} frames={frames} dropped={dropped} onError={fail} onEscape={toAddress} locked={locked} fixed={!!front.emulation && front.emulation.size !== "fit"} />
                   {devtools && <DevTools tab={front.id} lines={lines} requests={network} locked={locked} onClose={() => showDevtools(false)} onError={fail} />}
                 </>
               : state && (

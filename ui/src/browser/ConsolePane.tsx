@@ -9,12 +9,12 @@ import { Icon } from "../components/bits.tsx";
 import { clearDevtools, evaluate } from "../services/browser.service.ts";
 import { errorText } from "../services/api.service.ts";
 import { cx } from "../utils/format.ts";
-import { filterLines, foldRepeats, LEVELS, shortSource, type Level } from "./devtools.ts";
+import { filterLines, foldRepeats, LEVELS, shortSource, type ConsoleLine, type Level } from "./devtools.ts";
 
 const HISTORY_KEPT = 50;
 const time = (at: number) => new Date(at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false });
 
-export function ConsolePane({ tab, lines, locked, onError }: { tab: string; lines: BrowserConsoleLine[]; locked: boolean; onError: (e: unknown) => void }) {
+export function ConsolePane({ tab, lines, locked, onError }: { tab: string; lines: ConsoleLine[]; locked: boolean; onError: (e: unknown) => void }) {
   const [levels, setLevels] = useState<ReadonlySet<Level>>(() => new Set(LEVELS.map((l) => l.level)));
   const [text, setText] = useState("");
   const toggle = (level: Level) => setLevels((was) => { const next = new Set(was); if (next.has(level)) next.delete(level); else next.add(level); return next; });

@@ -78,7 +78,8 @@ export const SHORTCUTS: Shortcut[] = [
 
 const byId = new Map(SHORTCUTS.map((s) => [s.id, s]));
 // Keys pressed in the in-app browser's page (browser/BrowserView.tsx) are that page's: none of them is a shortcut here.
-const inBrowser = (target: EventTarget | null | undefined) => target instanceof Element && !!target.closest(".browser-view");
+// (Not while a crew member drives it: then nothing is sent, so the keys are Outpost's as usual.)
+export const inBrowser = (target: EventTarget | null | undefined) => target instanceof Element && !!target.closest(".browser-view:not(.locked)");
 // Whether this key is that shortcut.
 export function matches(id: string, ev: KeyLike, mac = onMac()): boolean {
   return !inBrowser(ev.target) && !!byId.get(id)?.match?.(ev, mac);
