@@ -20,6 +20,7 @@
 // screenshotTab saves one with the uploads, for the camera button to attach to a message.
 
 import type { ServerResponse } from "node:http";
+import type { BrowserRecording } from "../../shared/bugreport.js";
 import { BROWSER_SIZES, type BrowserConsoleLine, type BrowserEvaluate, type BrowserRequest, type BrowserRequestDetails, type BrowserResponseBody, type BrowserCrew, type BrowserDriver, type BrowserEmulation, type BrowserFrame, type BrowserInput, type BrowserScreenshot, type BrowserState, type BrowserTab } from "../../shared/browser.js";
 import { refuse } from "../../utils/http.js";
 import { loadBookmarks } from "../../stores/bookmarks.store.js";
@@ -65,6 +66,7 @@ const watchers = new Set<Watcher>();
 let viewport: Viewport = { width: 1280, height: 800, scale: 1 }; // the last size the panel asked for: new tabs open at it
 let idle: NodeJS.Timeout | null = null;
 let found: ReturnType<typeof findChrome> | null = null;
+let recording: BrowserRecording | undefined; // a bug report being recorded (recorder.service.ts keeps the rest)
 
 const chromeFound = () => (found ??= findChrome());
 
@@ -83,8 +85,36 @@ export function browserState(): BrowserState {
     driver,
     ...(held ? { held: { ...held } } : {}),
     bookmarks: loadBookmarks(),
+    ...(recording ? { recording: { ...recording } } : {}),
   };
 }
+
+// ---- taps ----
+//
+// What the bug-report recorder listens to (recorder.service.ts): a binding its page script called,
+// the console lines and requests of every tab as they come, where you sent a tab from the address
+// bar, and a tab closing. It says what it's recording with setRecording, which the state carries.
+
+export type BrowserTap = {
+  binding?: (tab: string, name: string, payload: string) => void;
+  console?: (line: BrowserConsoleLine) => void;
+  requests?: (tab: string, rows: BrowserRequest[]) => void;
+  navigated?: (tab: string, how: "address" | "back" | "forward" | "reload", to: string) => void;
+  closed?: (tab: string) => void;
+};
+const taps = new Set<BrowserTap>();
+export function tapBrowser(t: BrowserTap): () => void { taps.add(t); return () => { taps.delete(t); }; }
+function tapped<K extends keyof BrowserTap>(what: K, ...args: Parameters<NonNullable<BrowserTap[K]>>) {
+  for (const t of taps) { try { (t[what] as ((...a: unknown[]) => void) | undefined)?.(...args); } catch (e) { console.error(`browser: a tap on ${what} failed:`, e); } }
+}
+export function setRecording(r: BrowserRecording | undefined): void { recording = r ? { ...r } : undefined; stateChanged(); }
+
+// A tab of yours to send CDP calls to, with what it's drawn at: for the recorder.
+export async function tabDriver(id: unknown): Promise<{ tab: BrowserTab; viewport: { width: number; height: number; scale: number }; userAgent: string; send: (method: string, params?: Record<string, unknown>) => Promise<any> }> {
+  const { t, send } = await sessionOf(id);
+  return { tab: publicTab(t), viewport: { ...t.viewport }, userAgent, send };
+}
+export const tabNowOf = (id: string): BrowserTab | undefined => { const t = tabs.get(id); return t && !t.spare ? publicTab(t) : undefined; };
 
 const sse = (res: ServerResponse, event: string, data: unknown) => res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
 let stateQueued = false;
@@ -131,6 +161,7 @@ async function start(path: string): Promise<Chrome> {
   cdp.on("Page.navigatedWithinDocument", ({ frameId }, s) => { const t = bySession(s); if (t && frameId === t.id) void historyChanged(t); });
   cdp.on("Runtime.consoleAPICalled", (p, s) => { const t = bySession(s); if (t) consoleLine(t, apiLine(p)); });
   cdp.on("Runtime.exceptionThrown", ({ exceptionDetails }, s) => { const t = bySession(s); if (t) consoleLine(t, exceptionLine(exceptionDetails)); });
+  cdp.on("Runtime.bindingCalled", ({ name, payload }, s) => { const t = bySession(s); if (t) tapped("binding", t.id, String(name), String(payload ?? "")); });
   cdp.on("Log.entryAdded", ({ entry }, s) => { const t = bySession(s); if (t) consoleLine(t, logLine(entry)); });
   cdp.on("Page.frameNavigated", ({ frame }, s) => { const t = bySession(s); if (t && !frame.parentId) t.refs.clear(); }); // (a new page: the old refs point at nothing)
   cdp.on("Page.frameNavigated", ({ frame }, s) => { const t = bySession(s); if (t && !frame.parentId) pageCommitted(t); });
@@ -169,6 +200,7 @@ function gone() {
   const c = chrome;
   chrome = null;
   if (c) stopChrome(c);
+  for (const id of tabs.keys()) tapped("closed", id);
   tabs.clear();
   front = undefined;
   driver = { kind: "you" };
@@ -228,6 +260,7 @@ function dropTab(id: string) {
   const t = tabs.get(id);
   if (!t) return;
   tabs.delete(id);
+  tapped("closed", id);
   if (front === id) front = [...tabs.values()].filter((x) => !x.spare).at(-1)?.id;
   if (driver.kind === "crew" && driver.tab === id) driver = { kind: "you" };
   if (held?.tab === id) held = undefined;
@@ -295,6 +328,7 @@ export async function navigateTab(id: unknown, typed: unknown): Promise<BrowserT
   if (!address) throw refuse(400, "Not an address");
   const { t, send } = await sessionOf(id);
   notWhileDriven(t);
+  tapped("navigated", t.id, "address", address);
   await send("Page.navigate", { url: address });
   // (A page that can't be reached still opens: Chrome shows its own error page, as it would for you.)
   t.url = address;
@@ -306,11 +340,14 @@ export async function historyTab(id: unknown, go: unknown): Promise<BrowserTab> 
   if (go !== "back" && go !== "forward" && go !== "reload") throw refuse(400, 'go is "back", "forward" or "reload".');
   const { t, send } = await sessionOf(id);
   notWhileDriven(t);
-  if (go === "reload") await send("Page.reload");
+  if (go === "reload") { tapped("navigated", t.id, "reload", t.url); await send("Page.reload"); }
   else {
     const { currentIndex, entries } = await send("Page.getNavigationHistory");
     const to = currentIndex + (go === "back" ? -1 : 1);
-    if (to >= firstEntry(entries) && entries[to]) await send("Page.navigateToHistoryEntry", { entryId: entries[to].id });
+    if (to >= firstEntry(entries) && entries[to]) {
+      tapped("navigated", t.id, go, String(entries[to].url));
+      await send("Page.navigateToHistoryEntry", { entryId: entries[to].id });
+    }
   }
   return publicTab(t);
 }
@@ -541,6 +578,7 @@ function consoleLine(t: Tab, l: Parameters<typeof keptLine>[1]): BrowserConsoleL
   t.console.push(line);
   if (t.console.length > CONSOLE_KEEP) t.console.splice(0, t.console.length - CONSOLE_KEEP);
   for (const w of watchers) if (w.tab === t.id) sse(w.res, "console", line);
+  tapped("console", line);
   return line;
 }
 
@@ -587,6 +625,7 @@ export function clearTab(id: unknown, what: unknown): { ok: true } {
 function requestsChanged(t: Tab, rows: BrowserRequest[]) {
   if (!rows.length) return;
   for (const w of watchers) if (w.tab === t.id) for (const r of rows) sse(w.res, "network", r);
+  tapped("requests", t.id, rows);
 }
 
 // A request's headers, timing and the rest, while the tab still keeps it.
@@ -851,6 +890,20 @@ async function settled(send: (m: string, p?: Record<string, unknown>) => Promise
 }
 
 const tabNow = (id: string) => { const t = tabs.get(id); return t ? publicTab(t) : undefined; };
+
+// A crew member's own tab to act on step by step, for replaying a bug report (replay.service.ts):
+// the same clicks, keys and waiting as their browser tools use, and the same rules (it's theirs
+// to drive, not while you've taken it over).
+export async function crewDriver(who: BrowserCrew) {
+  const { t, send } = await crewSession(who);
+  return {
+    send,
+    tab: () => tabNow(t.id) ?? publicTab(t),
+    clickAt: (x: number, y: number) => clickAtPoint(send, x, y),
+    press: (key: string, modifiers: number, code?: string) => pressKey(send, key, modifiers, code),
+    settle: (ms = 5000, pause = 300) => settled(send, ms, pause),
+  };
+}
 
 // The page's visible text.
 export async function crewText(who: BrowserCrew): Promise<{ tab: BrowserTab; text: string }> {

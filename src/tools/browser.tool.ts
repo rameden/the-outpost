@@ -24,7 +24,7 @@ import * as B from "../services/browser/browser.service.js";
 
 export const BROWSER_TOOLS = ["browser_open", "browser_read", "browser_click", "browser_type", "browser_key", "browser_screenshot", "browser_console", "browser_network", "browser_tabs"];
 
-const HELD = "The user has taken over the browser from you, so it did nothing. Wait for them to give it back: carry on with other work " +
+export const HELD = "The user has taken over the browser from you, so it did nothing. Wait for them to give it back: carry on with other work " +
   "and try again later, or ask them what they'd like. Don't open another tab or use another tool to get round it.";
 
 const where = (t: BrowserTab) => `${t.url}${t.title && t.title !== t.url ? ` ("${t.title}")` : ""}`;
@@ -38,26 +38,27 @@ export function asData(t: BrowserTab, body: string): string {
 }
 const paged = (text: string, offset?: unknown) => pageOf(text, Number(offset) || undefined).replace(/of the file\b/g, "of the page").replace(/^That file has/, "The page has");
 
-export function browserFor(self: string, o: { root?: string } = {}): Tool[] {
-  const me = () => ({ id: self, name: CREW[self]?.name ?? self, ...(CREW[self]?.emoji ? { emoji: CREW[self].emoji } : {}) });
-  const root = o.root ?? CAMP_ROOT;
-  // Sites the user said yes to this task, as "<run>\n<host>".
-  const approved = new Set<string>();
+// Sites the user said yes to this task, as "<who>\n<run>\n<host>".
+const approved = new Set<string>();
 
-  // Before acting on the page they're on: { no } says why not; { yes } is the user's yes given just
-  // now, which the tool's answer passes on (from where the crew member is, it was only a slow click).
-  const mayAct = async (what: string): Promise<{ no?: string; yes?: string }> => {
+// Before a crew member acts on the page they're on: { no } says why not; { yes } is the user's yes
+// given just now, which the tool's answer passes on (from where the crew member is, it was only a
+// slow click). Shared by every tool that acts on a page (the bug report replay too), so a site is
+// asked about once per task.
+export function mayActFor(self: string): (what: string) => Promise<{ no?: string; yes?: string }> {
+  const name = () => CREW[self]?.name ?? self;
+  return async (what) => {
     const page = B.crewPage(self);
     if (!page) return {}; // (the tool itself says to open a page first)
     const gate = browserGate("act", page.url, { level: approvalNow(), unattended: isUnattended() });
     if (gate === "free") return {};
     const host = hostOf(page.url);
     if (gate === "refuse") return { no: `Not done: ${host} isn't a local page, and this is a scheduled job with nobody here to approve clicking and typing on other sites. Report what you would have done.` };
-    const key = `${currentRunKey()}\n${host}`;
+    const key = `${self}\n${currentRunKey()}\n${host}`;
     if (approved.has(key)) return {};
     const said = await ask({
       kind: "browser",
-      title: `🌐 The ${me().name} wants to click and type on ${host}:`,
+      title: `🌐 The ${name()} wants to click and type on ${host}:`,
       body: `${what}\n\nOn ${page.url}\n\nYes lets them click, type and press keys on ${host} for the rest of this task.`,
     });
     if (said.trim().toLowerCase() !== "y") return { no: `The user didn't allow clicking and typing on ${host}. Don't look for another way to do it; say what you needed to do there.` };
@@ -65,6 +66,12 @@ export function browserFor(self: string, o: { root?: string } = {}): Tool[] {
     approved.add(key);
     return { yes: `The user allowed clicking and typing on ${host} for this task. ` };
   };
+}
+
+export function browserFor(self: string, o: { root?: string } = {}): Tool[] {
+  const me = () => ({ id: self, name: CREW[self]?.name ?? self, ...(CREW[self]?.emoji ? { emoji: CREW[self].emoji } : {}) });
+  const root = o.root ?? CAMP_ROOT;
+  const mayAct = mayActFor(self);
 
   // Every tool says what went wrong in words, rather than failing the call.
   const safely = (fn: Handler): Handler => async (input, ctx) => {

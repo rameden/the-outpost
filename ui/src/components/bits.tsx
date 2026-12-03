@@ -6,6 +6,7 @@ import { useState, type ReactNode } from "react";
 // button around it carries the label.
 const ICONS = {
   plus: "M12 5v14M5 12h14",
+  record: "M12 6a6 6 0 100 12 6 6 0 000-12zM12 10.500a1.500 1.500 0 100 3 1.500 1.500 0 000-3z", // record a bug report (the browser)
   star: "M12 3.500l2.650 5.350 5.850.850-4.250 4.150 1 5.850L12 16.950 6.750 19.700l1-5.850L3.500 9.700l5.850-.850z", // a bookmark (the browser's star)
   folder: "M3 7.5h6.5l2 2H21v9.5H3z",
   search: "M11 4.5a6.500 6.500 0 100 13 6.500 6.500 0 000-13zM16 16l4.500 4.500",

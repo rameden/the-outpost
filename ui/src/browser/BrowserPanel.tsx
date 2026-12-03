@@ -22,15 +22,22 @@
 // (BookmarksBar.tsx) opens, renames, moves and removes them. Typing in the address bar suggests
 // the ones that match.
 //
+// The record button starts a bug report on the front tab (src/shared/bugreport.ts): what you do on
+// the page is kept as steps, with a picture after each and the console and requests alongside,
+// until you stop it from the bar above the page (RecordBar.tsx). The list button beside it holds
+// the reports made so far; one opens in place of the page (ReportView.tsx), where a ticket can be
+// drafted from it.
+//
 // The </> button opens the developer tools under the page (DevTools.tsx): the front tab's Console
 // and Network, for debugging what you're previewing. Closed, it shows how many errors the page
 // has logged.
 
 import { memo, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import type { BrowserBookmark, BrowserDevServer, BrowserEmulation, BrowserScreenshot, BrowserTab } from "../../../src/shared/browser.ts";
+import type { BugReportSummary } from "../../../src/shared/bugreport.ts";
 import { Drawer, Icon } from "../components/bits.tsx";
 import { errorText, statusOf, storeGet, storeSet } from "../services/api.service.ts";
-import { addBookmark, closeTab, devServers, emulate, frontTab, goHistory, moveBookmark, navigate, openTab, removeBookmark, renameBookmark, screenshot } from "../services/browser.service.ts";
+import { addBookmark, closeTab, devServers, emulate, frontTab, goHistory, listReports, moveBookmark, navigate, openTab, removeBookmark, renameBookmark, screenshot, startRecording } from "../services/browser.service.ts";
 import { usePopover } from "../hooks/usePopover.ts";
 import { cx } from "../utils/format.ts";
 import { BookmarksBar } from "./BookmarksBar.tsx";
@@ -38,6 +45,9 @@ import { DevTools } from "./DevTools.tsx";
 import { DEVTOOLS_KEYS, errorCount } from "./devtools.ts";
 import { BrowserView } from "./BrowserView.tsx";
 import { DriverBar } from "./DriverBar.tsx";
+import { RecordBar } from "./RecordBar.tsx";
+import { ReportView } from "./ReportView.tsx";
+import { when } from "../utils/format.ts";
 import { lastAddress, recentAddresses, rememberAddress, suggestionsFor } from "./suggestions.ts";
 import { useBrowser } from "./useBrowser.ts";
 import { ViewportMenu } from "./ViewportMenu.tsx";
@@ -177,6 +187,25 @@ export const BrowserPanel = memo(function BrowserPanel({ onHide, onAttach, proje
   const showDevtools = (open: boolean) => { setDevtools(open); storeSet(DEVTOOLS_KEYS.open, open ? "1" : "0"); };
   const errors = errorCount(lines);
 
+  // Bug reports: recording the front tab, the list of those made, and the one being looked at.
+  const recording = state?.recording;
+  const reportsMenu = usePopover();
+  const [reports, setReports] = useState<BugReportSummary[] | null>(null);
+  const [viewing, setViewing] = useState<string | null>(null);
+  const record = async () => {
+    if (!front || recording) return;
+    setProblem(""); setViewing(null);
+    try { await startRecording(front.id); } catch (e) { fail(e); }
+  };
+  const reportsOpen = reportsMenu.open;
+  useEffect(() => {
+    if (!reportsOpen) return;
+    let alive = true;
+    setReports(null);
+    listReports().then((r) => { if (alive) setReports(r.reports); }).catch((e) => { if (alive) { setReports([]); fail(e); } });
+    return () => { alive = false; };
+  }, [reportsOpen]); // eslint-disable-line react-hooks/exhaustive-deps
+
   const off = state && !state.available;
   // A crew member is using the tab that's showing: you watch until you take over.
   const locked = !!front && state?.driver.kind === "crew" && state.driver.tab === front.id;
@@ -252,6 +281,26 @@ export const BrowserPanel = memo(function BrowserPanel({ onHide, onAttach, proje
                 </ul>
               )}
               <ViewportMenu emulation={front?.emulation} disabled={!front || locked} onChange={(c) => void look(c)} />
+              <button type="button" className={cx("hist-icon browser-record-toggle", recording && "on")} aria-pressed={!!recording} disabled={!front || !!front.crew || !!recording}
+                aria-label={recording ? "Recording a bug report" : "Record a bug report"}
+                title={recording ? "Recording: stop it from the bar above the page" : front?.crew ? `This is ${front.crew.name}'s tab: record on one of your own` : "Record what you do on this page as a bug report"}
+                onClick={() => void record()}><Icon name="record" /></button>
+              <span className="browser-shot" ref={reportsMenu.box}>
+                <button type="button" className="hist-icon" aria-label="Bug reports" aria-haspopup="menu" aria-expanded={reportsMenu.open} title="The bug reports you've recorded"
+                  onClick={() => reportsMenu.setOpen((o) => !o)}><Icon name="list" /></button>
+                {reportsMenu.open && (
+                  <div className="popover browser-shot-menu browser-reports-menu" role="menu" aria-label="Bug reports">
+                    {reports === null ? <div className="browser-look-head">Looking…</div>
+                      : reports.length === 0 ? <div className="browser-look-head">No bug reports yet. Record one with the button beside this.</div>
+                      : reports.map((r) => (
+                        <button key={r.id} type="button" role="menuitem" className="mention-item" onClick={() => { reportsMenu.setOpen(false); setViewing(r.id); }}>
+                          <span>{r.title}</span>
+                          <small>{when(r.created)} · {r.steps} {r.steps === 1 ? "step" : "steps"}{r.failed ? ` · ${r.failed} failed` : ""}{r.errors ? ` · ${r.errors} ${r.errors === 1 ? "error" : "errors"}` : ""}</small>
+                        </button>
+                      ))}
+                  </div>
+                )}
+              </span>
               <button type="button" className={cx("hist-icon browser-devtools-toggle", devtools && "on")} aria-pressed={devtools} disabled={!front}
                 aria-label={`Developer tools${!devtools && errors ? `, ${errors} ${errors === 1 ? "error" : "errors"}` : ""}`}
                 title={devtools ? "Close the developer tools" : `The page's console and network${errors ? ` (${errors} ${errors === 1 ? "error" : "errors"})` : ""}`}
@@ -287,7 +336,11 @@ export const BrowserPanel = memo(function BrowserPanel({ onHide, onAttach, proje
             {said && !problem && <div className="browser-said" role="status">{said}</div>}
             {unreachable && !state && <div className="form-error browser-error" role="alert">{unreachable}</div>}
             {state && <DriverBar state={state} front={front?.id} onState={setState} onShow={(id) => void choose(id)} onError={fail} />}
-            {front
+            {recording && <RecordBar recording={recording} front={front?.id} onShow={(id) => void choose(id)} onError={fail}
+              onSaved={(r) => { setSaid(`Saved the bug report “${r.title}”.`); setViewing(r.id); }} />}
+            {viewing
+              ? <ReportView key={viewing} id={viewing} onClose={() => setViewing(null)} onDeleted={() => { setViewing(null); setSaid("Deleted the bug report."); }} onError={fail} />
+              : front
               ? <>
                   <BrowserView key={front.id} tab={front.id} frame={frame} onError={fail} locked={locked} fixed={!!front.emulation && front.emulation.size !== "fit"} />
                   {devtools && <DevTools tab={front.id} lines={lines} requests={network} locked={locked} onClose={() => showDevtools(false)} onError={fail} />}
