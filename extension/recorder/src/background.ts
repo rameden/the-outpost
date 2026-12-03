@@ -16,7 +16,7 @@
 
 import type { BugReport } from "../../../src/shared/bugreport.ts";
 import { archiveName, packReport, REPORT_ARCHIVE_TYPE } from "../../../src/shared/reportpack.ts";
-import { finish, hear, navigated, newCapture, newId, note, readLink, seen, type Capture } from "./capture.ts";
+import { finish, hear, navigated, newCapture, newId, note, readLink, Refused, refused, seen, type Capture } from "./capture.ts";
 
 const SHOT_AFTER_MS = 400;
 const SHOT_GAP_MS = 550; // the browser allows two pictures of a tab a second
@@ -210,9 +210,8 @@ async function sendTo(form: Form, link: unknown): Promise<string> {
     res = await fetch(to.url, { method: "POST", headers: { authorization: `Bearer ${to.token}`, "content-type": REPORT_ARCHIVE_TYPE }, body: bytes as BodyInit, credentials: "include", redirect: "error" });
   } catch { throw new Error(`${hostOf(to.url)} couldn't be reached. Save the report as a file and send that instead.`); }
   if (!res.ok) {
-    if (res.status === 401 && res.headers.get("x-outpost-relay")) throw new Error(`${hostOf(to.url)} asks for a sign-in before it passes anything on. Ask whoever sent the link, or save the report as a file and send that instead.`);
     const said = await res.json().then((j: { error?: unknown }) => (typeof j?.error === "string" ? j.error : ""), () => "");
-    throw new Error(res.status === 401 && said === "Missing or wrong camp token" ? "That link isn't waiting for a report any more. Ask for a new one." : said || `${hostOf(to.url)} answered ${res.status}.`);
+    throw refused(to.origin, res.status, (n) => res.headers.get(n), said);
   }
   state.sent = hostOf(to.url);
   await saveNow();
@@ -265,7 +264,7 @@ async function handle(m: Message, sender: { tab?: { id?: number; url?: string };
 }
 
 chrome.runtime.onMessage.addListener((m: Message, sender: Parameters<typeof handle>[1], respond: (v: unknown) => void) => {
-  handle(m, sender).then(respond, (e) => respond({ error: e instanceof Error ? e.message : String(e) }));
+  handle(m, sender).then(respond, (e) => respond({ error: e instanceof Error ? e.message : String(e), door: e instanceof Refused ? e.door : undefined }));
   return true;
 });
 chrome.tabs.onUpdated.addListener((tabId: number, info: { status?: string }) => { if (info.status) void ready.then(() => moved(tabId)); });

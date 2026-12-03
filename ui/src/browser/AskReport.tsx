@@ -5,6 +5,11 @@
 //
 // The link is for the address they reach this outpost at, which is your relay's, not localhost:
 // it's remembered once you've given it. The links still waiting are listed, to take back.
+//
+// The relay's door stays in front of the link as it is in front of everything else: a link opens
+// nothing past it. Someone outside your network has to be on the door's sign-in list before their
+// upload gets through, and the form says so; the extension tells them to sign in when the door
+// turns the upload away, and a saved file needs none of it.
 
 import { useEffect, useState } from "react";
 import type { ReportLink } from "../../../src/shared/bugreport.ts";
@@ -53,6 +58,7 @@ export function AskReport({ onClose, onError }: { onClose: () => void; onError: 
         <input value={origin} list="browser-ask-addresses" placeholder="https://mae.example.com" required onChange={(e) => setOrigin(e.target.value)} />
         <datalist id="browser-ask-addresses">{addresses.map((a) => <option key={a} value={a} />)}</datalist>
       </label>
+      <p className="browser-ask-about browser-ask-door">The link doesn't open your relay's door. Someone outside your network must be on its sign-in list first (their Google address, added with <code>scripts/relay/relay.sh google</code>) and signed in there in the browser they record with. Otherwise ask them to save the report as a file, and bring it in with Import a report.</p>
       {made && (
         <label>The link: send it to them. It isn't shown again.
           <span className="browser-ask-link">

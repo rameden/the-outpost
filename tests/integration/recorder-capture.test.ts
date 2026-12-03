@@ -7,7 +7,7 @@ import type { ReportStep } from "../../src/shared/bugreport.ts";
 import { addStep, buildReport, heardStep } from "../../src/shared/reportbuild.ts";
 import { RECORDER_BINDING, RECORDER_SCRIPT } from "../../src/services/browser/locators.service.ts";
 import { recorderSource } from "../../scripts/recorder-build.ts";
-import { finish, hear, navigated, newCapture, newId, note, readLink, seen } from "../../extension/recorder/src/capture.ts";
+import { finish, hear, navigated, newCapture, newId, note, readLink, refused, seen } from "../../extension/recorder/src/capture.ts";
 
 const at = "https://app.example.com/orders";
 const T0 = Date.parse("2026-12-02T12:00:00.000Z");
@@ -105,6 +105,25 @@ test("an upload link is the inbox's address with a token after the #, and nothin
   for (const bad of ["", "not a link", "https://mae.example.com/", `https://mae.example.com/api/state#${token}`, "https://mae.example.com/api/report-inbox#short", `ftp://mae.example.com/api/report-inbox#${token}`, `https://mae.example.com/api/report-inbox?t=${token}`]) {
     assert.throws(() => readLink(bad), /isn't an upload link/, bad);
   }
+});
+
+test("a refused upload says who refused it: the relay's door leaves the link good and names where to sign in", () => {
+  const mae = "https://mae.example.com";
+  const heads = (h: Record<string, string>) => (n: string) => h[n] ?? null;
+  const google = refused(mae, 401, heads({ "x-outpost-relay": "sign-in" }), "");
+  assert.equal(google.door, mae, "the sign-in is at the relay's own address");
+  assert.match(google.message, /mae\.example\.com asks for a sign-in at its door/);
+  assert.match(google.message, /link is still good/);
+  assert.match(google.message, /press Send again/);
+  assert.match(google.message, /save the report as a file/);
+  const password = refused(mae, 401, heads({ "www-authenticate": 'Basic realm="restricted"' }), "");
+  assert.equal(password.door, undefined, "a password door can't be signed in at for an upload");
+  assert.match(password.message, /password at its door.*Save the report as a file/);
+  const spent = refused(mae, 401, heads({}), "Missing or wrong camp token");
+  assert.equal(spent.door, undefined);
+  assert.match(spent.message, /isn't waiting for a report any more/);
+  assert.equal(refused(mae, 413, heads({}), "That report is too big").message, "That report is too big");
+  assert.equal(refused(mae, 502, heads({}), "").message, "mae.example.com answered 502.");
 });
 
 test("the page-side recorder the extension ships is the in-app browser's script, reporting through the extension", () => {

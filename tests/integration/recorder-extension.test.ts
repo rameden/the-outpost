@@ -71,6 +71,8 @@ const site = http.createServer((req, res) => {
     req.on("end", () => { posted.push(body); res.writeHead(500, { "content-type": "application/json" }); res.end(JSON.stringify({ error: "no table", got: JSON.parse(body) })); });
     return;
   }
+  // A relay's door, as scripts/relay/relay.sh's Google site answers a call from someone not signed in.
+  if (req.url === "/api/report-inbox") { req.resume(); res.writeHead(401, { "x-outpost-relay": "sign-in", "cache-control": "no-store" }); return res.end(); }
   if (req.url === "/favicon.ico") { res.writeHead(204); return res.end(); }
   res.writeHead(200, { "content-type": "text/html" });
   res.end(PAGE);
@@ -208,6 +210,12 @@ test("the extension records the same steps as the in-app recorder, and its repor
   assert.ok(shot && fromExt.endShot === "end.jpg", "pictures after steps, and of the page as it was left");
   const jpeg = cleanJpeg(reportShot(got.id, shot!.shot!)!);
   assert.deepEqual([jpeg?.width, jpeg?.height !== undefined && jpeg.height > 100], [1000, true], "a picture of the tab, at the page's own size");
+
+  // ---- turned away at a relay's door: told to sign in there, with what was written kept for the next try ----
+  const shut = await say({ cmd: "send", form, link: `${origin}/api/report-inbox#tok-en_0123456789abcdefghijklmnop` });
+  assert.match(shut.error, /asks for a sign-in at its door.*link is still good.*press Send again/s);
+  assert.deepEqual([shut.door, shut.sent], [origin, undefined]);
+  assert.equal((await inPopup("chrome.storage.session.get('form')")).form.title, "Save fails", "the popup's form outlives the popup");
 
   // ---- sent through a link ----
   const s = await startRouteServer(camp);

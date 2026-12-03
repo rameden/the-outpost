@@ -274,3 +274,5 @@
 .browser-report-lines pre { margin: 0; padding: 0; border: 0; background: none; color: var(--text); font: 11px/1.45 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
 .browser-report-lines details pre { margin: 2px 0 4px; }
 .browser-report-lines details > summary { cursor: pointer; color: var(--muted); }
+
+.browser-ask-door code { font: 12px var(--mono); }

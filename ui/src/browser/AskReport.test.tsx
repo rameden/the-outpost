@@ -38,6 +38,7 @@ test("asking for a report makes a link for the address they reach the outpost at
   render(<AskReport onClose={() => {}} onError={(e) => errors.push(e)} />);
   const address = screen.getByLabelText(/The address they reach this outpost at/) as HTMLInputElement;
   await waitFor(() => expect(address.value).toBe("https://mae.example.com"), { timeout: 2000 });
+  expect(screen.getByText(/The link doesn't open your relay's door/).textContent).toMatch(/on its sign-in list first.*scripts\/relay\/relay\.sh google.*save the report as a file/);
   fireEvent.change(screen.getByLabelText("What it's about"), { target: { value: "the save bug" } });
   fireEvent.click(screen.getByRole("button", { name: "Make the link" }));
   const link = await screen.findByLabelText("The upload link") as HTMLInputElement;

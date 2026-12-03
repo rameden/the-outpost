@@ -20,6 +20,10 @@ RECORD A BUG
    - "Save as a file", and send that .zip to whoever asked; or
    - paste the upload link they gave you and press "Send". Chrome asks once whether the
      recorder may reach that address: say yes. A link takes one report.
+     If it says the address asks for a sign-in at its door: press the button it shows to
+     open that address, sign in with your Google account (the one they added for you),
+     then come back and press "Send" again. The page you land on after signing in asks
+     for a key; you don't need one. If that doesn't work, save the file and send it.
 
 WHAT IT RECORDS, AND WHAT IT DOESN'T
 
