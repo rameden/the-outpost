@@ -47,6 +47,7 @@ function Runner({ r, away, changed }: { r: RunnerState; away: boolean; changed: 
                 <input type="radio" name={`runner-${r.id}`} checked={r.connect === way.id} disabled={!way.available} onChange={() => void send("/api/runners/set", { id: r.id, connect: way.id })} />
                 {way.label}
                 <span className="field-hint">{way.note}</span>
+                {way.heldBack && way.id !== r.connect && <span className="field-hint" role="status">Held back on this way of connecting until a check passes on it: {way.heldBack}</span>}
               </label>
             ))}
             {r.ways.length === 1 && <span className="field-hint">{r.name} can only use its own account.</span>}
@@ -55,6 +56,7 @@ function Runner({ r, away, changed }: { r: RunnerState; away: boolean; changed: 
           {r.selfTest && !r.selfTest.unsafe && (r.selfTest.ran || r.ready) && (
             <p className="set-note" role="status">{r.selfTest.ran && !r.selfTest.ok ? "Not confirmed by the last check: " : "Last check: "}{r.selfTest.text}</p>
           )}
+          {r.toldApart && <p className="set-note">{r.toldApart}</p>}
           {r.ready && (
             <div className="field">Its models
               <span className="field-hint">They're in every model picker under “{r.name} (CLI)”. Auto only picks the ones you tick{r.connect === "signin" ? ", and counts them as costing nothing" : ""}.</span>

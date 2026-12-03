@@ -1,0 +1,50 @@
+// The camp's tools served on a port: which answers it says nobody was waiting for. (The rest of
+// what it does is tried through the runner, in acp.provider.test.ts.)
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { serveCampMcp } from "./camptools.provider.ts";
+import type { Tool } from "../tools/tools.tool.ts";
+
+const tool = (name: string, run: (input: any) => Promise<string> | string): Tool =>
+  ({ def: { name, description: name, input_schema: { type: "object", properties: {} } }, run: async (input: any) => run(input) }) as Tool;
+
+async function served(tools: Tool[]) {
+  const heard: { name: string; unheard: boolean }[] = [];
+  const mcp = await serveCampMcp(tools, { inContext: (fn) => fn(), after: (call, _out, _error, unheard) => { heard.push({ name: call.name, unheard: !!unheard }); } });
+  const post = (body: object) => fetch(mcp.url, {
+    method: "POST", body: JSON.stringify({ jsonrpc: "2.0", ...body }),
+    headers: { "content-type": "application/json", accept: "application/json, text/event-stream", authorization: `Bearer ${mcp.token}` },
+  });
+  const call = (id: number, name: string) => post({ id, method: "tools/call", params: { name, arguments: {} } });
+  const giveUp = (requestId: number) => post({ method: "notifications/cancelled", params: { requestId, reason: "gave up" } });
+  return { mcp, heard, call, giveUp };
+}
+
+test("a request given up marks the call under way by that id, and not a later call that uses the id again", async () => {
+  let letGo!: () => void;
+  const held = new Promise<void>((ok) => { letGo = ok; });
+  let started!: () => void;
+  const under = new Promise<void>((ok) => { started = ok; });
+  const { mcp, heard, call, giveUp } = await served([tool("slow", async () => { started(); await held; return "done"; }), tool("quick", () => "done")]);
+  try {
+    // Given up while it runs: its answer reaches nobody who wanted it.
+    const first = call(7, "slow");
+    await under;
+    await giveUp(7);
+    letGo();
+    await (await first).text();
+    assert.deepEqual(heard, [{ name: "slow", unheard: true }]);
+
+    // The same id, used again once that call is over (a client that connected afresh counts
+    // from where it likes): this one was never given up.
+    const again = await call(7, "quick");
+    assert.equal(again.status, 200);
+    await again.text();
+    assert.deepEqual(heard[1], { name: "quick", unheard: false });
+
+    // And a giving up that names no call under way marks nothing that comes after it.
+    await giveUp(9);
+    await (await call(9, "quick")).text();
+    assert.deepEqual(heard[2], { name: "quick", unheard: false });
+  } finally { await mcp.close(); }
+});

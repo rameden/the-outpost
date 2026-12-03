@@ -71,7 +71,9 @@ type Settings = {
   drive?: { brief?: boolean; briefAt?: string; briefNews?: boolean; retro?: boolean; debrief?: boolean; night?: boolean; nightFrom?: string; nightTo?: string }; // what the camp does unasked: a brief each weekday morning (brief.service.ts), a retro each week (reports.service.ts), a debrief when a ticket is done (reports.service.ts)
   // Runners: other companies' coding CLIs run over the Agent Client Protocol (acp.provider.ts). on: off unless true. connect: its own
   // sign-in ("signin", the default) or a provider's key the camp holds. auto: its models Auto may pick (none unless listed).
-  runners?: Record<string, { on?: boolean; connect?: string; auto?: string[] }>;
+  // held: by way of connecting, what a check found that keeps it from being run until a check passes (acp.provider.ts: heldBackFor).
+  // inFull: by way of connecting, whether the last check that passed found its reports of the camp's tools carrying the tool's name and input (reportsInFull).
+  runners?: Record<string, { on?: boolean; connect?: string; auto?: string[]; held?: Record<string, string>; inFull?: Record<string, boolean> }>;
   autoExclude?: string[];  // models (or id prefixes, like "openrouter:") Auto never picks (routing.service.ts); set in Settings → Models, or by hand
 };
 // Writing to Jira is off unless you turn it on. With it on, the camp comments on a ticket when
@@ -384,15 +386,18 @@ export function setLinearFilter(f: { team?: unknown; state?: unknown; assignee?:
 
 // A runner's settings (acp.provider.ts): off until you switch it on, on its own sign-in unless
 // you chose a key, and in Auto's choices only for the models you added.
-export type RunnerSettings = { on: boolean; connect: string; auto: string[] };
+export type RunnerSettings = { on: boolean; connect: string; auto: string[]; held: Record<string, string>; inFull: Record<string, boolean> };
 export function runnerSettings(id: string): RunnerSettings {
   const r = read().runners?.[id];
-  return { on: r?.on === true, connect: typeof r?.connect === "string" && r.connect ? r.connect : "signin", auto: Array.isArray(r?.auto) ? r!.auto!.filter((x) => typeof x === "string" && x) : [] };
+  // (A hold whose words can't be read is still a hold: an entry edited by hand doesn't lift it.)
+  const held = r?.held && typeof r.held === "object" ? Object.fromEntries(Object.entries(r.held).filter(([, v]) => v).map(([k, v]) => [k, typeof v === "string" ? v : "A check found something, but what it found can't be read from the settings file."])) : {};
+  const inFull = r?.inFull && typeof r.inFull === "object" ? Object.fromEntries(Object.entries(r.inFull).filter(([, v]) => typeof v === "boolean")) : {};
+  return { on: r?.on === true, connect: typeof r?.connect === "string" && r.connect ? r.connect : "signin", auto: Array.isArray(r?.auto) ? r!.auto!.filter((x) => typeof x === "string" && x) : [], held, inFull };
 }
 export function setRunnerSettings(id: string, patch: Partial<RunnerSettings>) {
   const s = load();
   const next = { ...runnerSettings(id), ...patch };
-  const kept = { ...(next.on ? { on: true } : {}), ...(next.connect !== "signin" ? { connect: next.connect } : {}), ...(next.auto.length ? { auto: [...new Set(next.auto)].sort() } : {}) };
+  const kept = { ...(next.on ? { on: true } : {}), ...(next.connect !== "signin" ? { connect: next.connect } : {}), ...(next.auto.length ? { auto: [...new Set(next.auto)].sort() } : {}), ...(Object.keys(next.held).length ? { held: next.held } : {}), ...(Object.keys(next.inFull).length ? { inFull: next.inFull } : {}) };
   const all = { ...(s.runners ?? {}) };
   if (Object.keys(kept).length) all[id] = kept; else delete all[id];
   if (Object.keys(all).length) s.runners = all; else delete s.runners;
