@@ -138,7 +138,7 @@ test("a Linear trigger watches the issues a saved filter matches, and hands each
   t.saveTriggers([made]);
   assert.deepEqual(await t.pollTrigger(t.loadTriggers()[0], sources), [], "the first look only notes what's there");
   assert.deepEqual(sources.linearFilters.at(-1), { label: "agent", team: "ENG" });
-  assert.deepEqual(t.loadTriggers()[0].seen, ["ENG-4"]);
+  assert.deepEqual(Object.keys(t.loadTriggers()[0].had ?? {}), ["ENG-4"]);
   const [issue] = (await sources.linearIssues()).items;
   const brief = await t.briefFor(made, issue, sources);
   assert.match(brief, /^Plan this issue\./);

@@ -39,7 +39,8 @@ import { sha256 } from "../../utils/hash.js";
 export const TRIGGERS_PATH = "camp/triggers.json";
 export const POLL_MS = 5 * 60_000;
 const MAX_SEEN = 500;
-const MAX_NOTED = 2000; // linear: the issues one trigger remembers having started or passed over
+const MAX_HAD = 2000;   // linear: the issues one trigger remembers having started or passed over
+const MAX_TRIES = 3;    // linear: how often an issue that can't be started is tried before it's given up on
 const MAX_STARTS_PER_POLL = 3; // a burst of new items starts a few, and the rest wait for the next poll
 
 export type TriggerKind = "github-issue" | "jira" | "github-pr" | "linear";
@@ -60,14 +61,17 @@ export type Trigger = {
   primed?: boolean;      // the first poll has noted what was already there
   watching?: string;     // linear: a fingerprint of the filter it ran with when it was primed (see watching below)
   cursor?: string;       // linear: the newest change (Linear's updatedAt) it has dealt with; the next look asks from there
-  since?: string;        // linear: only issues made after this can start work (set when more was there than it could note)
+  had?: Record<string, string>;   // linear: the issues it has started or passed over, by Linear's own id, each with when it was made
+  floor?: string;        // linear: an issue made at or before this never starts work (it can no longer say whether it had it)
+  tries?: Record<string, number>; // linear: the issues waiting that couldn't be started, and how often that was tried
   lastPoll?: string;
   lastError?: string;
 };
 // pr: the pull request an item is about (github-pr). continues: the run to reply to, when a
 // conversation already worked on it. describe: it's new commits, for the Scribe to describe.
-// updated, created: when the item last changed and was made, as its source says (linear).
-export type TriggerItem = { id: string; title: string; url: string; body: string; jira?: string; linear?: string; updated?: string; created?: string;
+// uid: the source's own id for it, which stays when what it's called changes (linear: an issue
+// moved to another team gets a new identifier). updated, created: when it last changed and was made (linear).
+export type TriggerItem = { id: string; title: string; url: string; body: string; jira?: string; linear?: string; uid?: string; updated?: string; created?: string;
   pr?: { number: number; branch: string; continues?: string; describe?: boolean } };
 
 export function loadTriggers(): Trigger[] {
@@ -155,7 +159,7 @@ export const defaultSources: Sources = {
   // Every issue it matches that changed since then, however many pages that is (linear.service.ts).
   async linearIssues(filter, since) {
     const read = await changedIssues(overFilter(linearFilter(), filter), since);
-    return { more: read.more, items: read.issues.map((i) => ({ id: i.identifier, title: i.title, url: i.url, body: "", linear: i.identifier, updated: i.updatedAt, created: i.createdAt })) };
+    return { more: read.more, items: read.issues.map((i) => ({ id: i.identifier, uid: i.id, title: i.title, url: i.url, body: "", linear: i.identifier, updated: i.updatedAt, created: i.createdAt })) };
   },
   async linearText(key) { return (await trackerNamed("linear").read(key)).text; },
 };
@@ -222,68 +226,109 @@ const pollFailed = (t: Trigger, e: any) => {
 // what the filter matches that changed from there on, reads all of it, and starts the issues it
 // hasn't had before, oldest change first. So an issue that comes to match after the trigger was
 // made (assigned to you, moved to the watched state, given the label) starts work once, whenever
-// it was made; and one that already has doesn't again because someone commented on it, since the
-// trigger remembers which it has started or passed over (seen, the latest MAX_NOTED of them).
+// it was made; and one that already has doesn't again because someone commented on it.
+//
+// had is what it has had: each issue it started or passed over, by Linear's own id (an identifier
+// changes when an issue moves to another team), with when the issue was made. It holds the
+// MAX_HAD made latest. When it's over that, the ones made earliest are dropped and the floor
+// rises to when the last of those was made: an issue made at or before the floor never starts
+// work, so one that was dropped can't start a second time. Late entry is then lost only for
+// issues older than everything the trigger still remembers. Nothing but dropping (and a read cut
+// short, below) moves the floor, and nothing lowers it: turning the trigger off and on doesn't.
+// Nothing is dropped while an issue waits to start, so the floor can't rise over one of those.
 //
 // Priming (the first look, and again when the filter changes or the trigger is turned back on)
-// notes everything the filter matches now and puts the cursor at the newest change among it:
-// nothing starts for what was already there. A look that finds more than can be read at once
-// (after a long time away, say) is treated the same way: noted, not started.
+// puts everything the filter matches now in had, and the cursor at the newest change among it:
+// nothing starts for what was already there. A look that can't read everything (more than
+// linear.service.ts's MAX_CHANGED) is treated the same way, and since the rest was never seen,
+// the floor goes to that moment.
 //
-// The cursor moves only past what has been dealt with. An issue held back (more than a few at
+// The cursor moves only past what has been dealt with. An issue that waits (more than a few at
 // once, or one that couldn't be started) keeps the cursor at its own change, and the look asks from
-// that instant, not after it: two issues changed in the same instant are never split, and the
-// ones already started are known by seen.
+// that instant, not after it: two issues changed in the same instant are never split.
 //
-// since: when the trigger can't remember everything it should (more was there than a look reads,
-// or seen is full), it can't tell an old issue it has forgotten from one that has just come to
-// match. From then on only issues made after that moment start work, as before it kept a cursor.
+// An issue that can't be started is tried again on later looks, MAX_TRIES times in all; then it's
+// logged once and put in had, so it stops being tried. Ones that failed before are tried after the
+// ones that haven't been tried, so they never take a place from those.
 const when = (iso: string | undefined) => { const n = Date.parse(iso ?? ""); return Number.isFinite(n) ? n : 0; };
-function noted(ids: string[]): { seen: string[]; full: boolean } {
-  const all = [...new Set(ids)];
-  return { seen: all.slice(-MAX_NOTED), full: all.length > MAX_NOTED };
+const later = (a: string | undefined, b: string | undefined) => (when(a) >= when(b) ? a : b) || undefined;
+const uidOf = (i: TriggerItem) => i.uid ?? i.id;
+const newestOf = (items: TriggerItem[]) => items.reduce<string | undefined>((top, i) => later(i.updated, top), undefined);
+// had, kept to its size: the ones made earliest go, and the floor rises to the last of them.
+function kept(had: Record<string, string>, floor: string | undefined): { had: Record<string, string>; floor: string | undefined } {
+  const all = Object.entries(had);
+  if (all.length <= MAX_HAD) return { had, floor };
+  all.sort((a, b) => when(a[1]) - when(b[1]) || a[0].localeCompare(b[0]));
+  const gone = all.length - MAX_HAD;
+  return { had: Object.fromEntries(all.slice(gone)), floor: later(all[gone - 1][1], floor) };
 }
 async function pollLinear(t: Trigger, sources: Sources, hand?: Hand): Promise<TriggerItem[]> {
   const watch = watching(t), primed = !!t.primed && watch === t.watching;
-  let read: Awaited<ReturnType<Sources["linearIssues"]>>;
-  try { read = await sources.linearIssues(t.linear, primed ? t.cursor : undefined); }
-  catch (e) { pollFailed(t, e); return []; }
-  // Each issue once, oldest change first.
-  const items = [...new Map(read.items.map((i) => [i.id, i])).values()].sort((a, b) => when(a.updated) - when(b.updated) || a.id.localeCompare(b.id));
-  const newest = items.at(-1)?.updated, now = new Date().toISOString();
+  const now = new Date().toISOString();
   const record = { primed: true, watching: watch, lastPoll: now, lastError: undefined };
-  if (!primed || read.more) {
-    const all = noted([...(t.seen ?? []), ...items.map((i) => i.id)]);
-    const cursor = newest ?? (primed ? t.cursor : undefined);
-    update(t.name, { ...record, seen: all.seen, cursor, since: read.more || all.full ? cursor ?? now : primed ? t.since : undefined });
-    return [];
-  }
-  const seen = new Set(t.seen ?? []);
-  const unseen = items.filter((i) => !seen.has(i.id));
-  // (With since set: one made before it can't be told from one that was there all along. Noted, not started.)
-  const startable = unseen.filter((i) => !t.since || when(i.created) > when(t.since));
-  const ids = [...(t.seen ?? []), ...unseen.filter((i) => !startable.includes(i)).map((i) => i.id)];
-  const started: TriggerItem[] = [];
-  let lastError: string | undefined;
-  for (const item of startable.slice(0, MAX_STARTS_PER_POLL)) {
+  const had = { ...(t.had ?? {}) };
+  let read: Awaited<ReturnType<Sources["linearIssues"]>>;
+  try {
+    read = await sources.linearIssues(t.linear, primed ? t.cursor : undefined);
+    if (!primed || read.more) {
+      const note = (list: TriggerItem[]) => { for (const i of list) had[uidOf(i)] = i.created ?? ""; };
+      note(read.items);
+      let cursor = newestOf(read.items) ?? (primed ? t.cursor : undefined), floor = t.floor, cut = read.more;
+      // Reading several pages takes a moment, and an issue edited meanwhile can slip between two
+      // of them. Whatever changed since the newest change read is there now too: looked for again,
+      // until a look finds nothing it hasn't noted.
+      for (let n = 0; n < 3 && cursor && !cut; n++) {
+        const again = await sources.linearIssues(t.linear, cursor);
+        const missed = again.items.some((i) => !(uidOf(i) in had));
+        note(again.items);
+        cursor = later(newestOf(again.items), cursor);
+        cut = again.more;
+        if (!missed) break;
+      }
+      // Cut short: what wasn't read can't be told from what comes to match later, so nothing made before now starts.
+      if (cut) floor = later(later(now, cursor), floor);
+      // What the last version kept (identifiers) is kept only for issues that aren't there now.
+      const here = new Set(read.items.map((i) => i.id)), before = (t.seen ?? []).filter((id) => !here.has(id));
+      update(t.name, { ...record, ...kept(had, floor), cursor, tries: undefined, seen: before.length ? before : undefined });
+      return [];
+    }
+  } catch (e) { pollFailed(t, e); return []; }
+  // Each issue once, oldest change first.
+  const items = [...new Map(read.items.map((i) => [uidOf(i), i])).values()].sort((a, b) => when(a.updated) - when(b.updated) || a.id.localeCompare(b.id));
+  const before = new Set(t.seen ?? []);
+  const startable = items.filter((i) => !(uidOf(i) in had) && !before.has(i.id) && !(t.floor && when(i.created) <= when(t.floor)));
+  const tried = (i: TriggerItem) => t.tries?.[uidOf(i)] ?? 0;
+  const started: TriggerItem[] = [], tries: Record<string, number> = {};
+  let waiting = startable, lastError: string | undefined, attempts = 0;
+  for (const item of [...startable.filter((i) => !tried(i)), ...startable.filter(tried)]) {
+    if (started.length >= MAX_STARTS_PER_POLL || attempts >= 2 * MAX_STARTS_PER_POLL) { if (tried(item)) tries[uidOf(item)] = tried(item); continue; }
+    attempts++;
+    let gaveUp = false;
     if (hand) {
       try { await hand(item); }
-      catch (e: any) { failed(`trigger ${t.name}`, e); lastError = `Couldn't start ${item.id}: ${String(e?.message ?? e).slice(0, 200)}`; continue; }
+      catch (e: any) {
+        const n = tried(item) + 1, why = String(e?.message ?? e).slice(0, 200);
+        if (n < MAX_TRIES) { tries[uidOf(item)] = n; lastError = `Couldn't start ${item.id} (try ${n} of ${MAX_TRIES}): ${why}`; continue; }
+        failed(`trigger ${t.name}`, new Error(`gave up on ${item.id} after ${MAX_TRIES} tries: ${why}`));
+        lastError = `Gave up on ${item.id} after ${MAX_TRIES} tries: ${why}`;
+        gaveUp = true;
+      }
     }
-    started.push(item); ids.push(item.id);
+    if (!gaveUp) started.push(item);
+    had[uidOf(item)] = item.created ?? "";
+    waiting = waiting.filter((i) => i !== item);
     // Kept as each is handed on, so a stop between two of them doesn't start the first again.
-    if (hand) update(t.name, { seen: noted(ids).seen });
+    if (hand) update(t.name, { had });
   }
-  const waiting = startable.filter((i) => !started.includes(i));
-  const all = noted(ids), cursor = (waiting.length ? waiting[0].updated : newest) ?? t.cursor;
-  update(t.name, { ...record, lastError, seen: all.seen, cursor, since: all.full ? cursor ?? now : t.since });
+  const cursor = (waiting.length ? waiting.reduce((a, b) => (when(a.updated) <= when(b.updated) ? a : b)).updated : newestOf(items)) ?? t.cursor;
+  update(t.name, { ...record, lastError, ...(waiting.length ? { had, floor: t.floor } : kept(had, t.floor)), cursor, tries: Object.keys(tries).length ? tries : undefined });
   return started;
 }
 
 // One poll: the items that are new since last time (at most a few), with the trigger's record
 // updated. The first poll of a trigger only notes what's there. With `hand`, each new item is
-// handed to it here (one that can't be started is logged; a Linear issue is then tried again on
-// the next look, the others are not).
+// handed to it here (one that can't be started is logged; a Linear issue is tried again on later
+// looks, a few times, the others are not).
 export async function pollTrigger(t: Trigger, sources: Sources = defaultSources, hand?: Hand): Promise<TriggerItem[]> {
   // Everything is paused (pause.store.ts): nothing is looked for, so nothing is marked as seen, and
   // whatever arrives meanwhile starts its conversation on the first poll after you resume.

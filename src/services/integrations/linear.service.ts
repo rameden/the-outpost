@@ -25,7 +25,7 @@ import { createHash } from "node:crypto";
 import { linearFilter, linearWrite, setLinearFilter, setLinearWrite, JIRA_MOMENTS, LINEAR_FILTER_DEFAULT, type LinearFilter, type WriteInput } from "../outposts/settings.service.js";
 import type { Tool } from "../../tools/tools.tool.js";
 import { keyLink, type KeyStatus } from "./keylink.service.js";
-import { linearLinksIn, linkSections, parseLinearLink, useLinearWorkspace } from "../../utils/linearlinks.js";
+import { linkSections, useLinearWorkspace } from "../../utils/linearlinks.js";
 import { filterWords } from "../../shared/linearfilter.js";
 import { readCapped } from "../../utils/capped.js";
 import { writeJsonAtomic } from "../../utils/atomic.js";
@@ -132,7 +132,8 @@ export function linearClient(apiKey: string) {
           { filter, first: CHANGED_PAGE, after });
         out.push(...r.issues.nodes);
         after = r.issues.pageInfo.endCursor;
-        if (!r.issues.pageInfo.hasNextPage || !after) return { issues: out, more: false };
+        if (!r.issues.pageInfo.hasNextPage) return { issues: out, more: false };
+        if (!after) break; // more, and no way to ask for it: said, not passed over
       }
       return { issues: out, more: true };
     },
@@ -225,7 +226,7 @@ export type LinearChange = { id: string; identifier: string; title: string; url:
 export const LINEAR_KEY = /^[A-Z][A-Z0-9]{0,9}-\d{1,7}$/;
 const MAX_PULLED = 60;
 const CHANGED_PAGE = 100;
-export const MAX_CHANGED = 1000; // the most issues one look for changes reads
+export const MAX_CHANGED = 5000; // the most issues one look for changes reads
 const MAX_COMMENTS = 20;
 const person = (u?: { name?: string; displayName?: string } | null) => u?.displayName || u?.name || null;
 
@@ -501,11 +502,9 @@ export async function linearWriteBack(event: WriteEvent, key: string | undefined
 }
 
 // ---------- Linear, as one of the camp's trackers (tracker.service.ts) ----------
-// A link to an issue is one of its own only in the linked workspace, when that's known (linearlinks.ts).
-const linearKeyIn = (link: string): string | null => { const l = parseLinearLink(link); return l && linearLinksIn(l.url, 1).length ? l.key : null; };
 export const linearTracker: TicketTracker = {
   id: "linear", name: "Linear", noun: "issue", key: LINEAR_KEY, note: LINEAR_NOTE,
-  connected: linearConnected, keyOf: linearKeyIn,
+  connected: linearConnected,
   pulled: () => pulledIssues(), find: findLinearIssues, detail: linearDetail, image: linearImage, read: readLinearIssue, tool: linearTool,
   writeSettings: linearWriteSettings, saveWriteSettings: saveLinearWrite, writesAt: linearWritesAt, writeBack: linearWriteBack,
   fixable: (e) => e instanceof LinearError && e.fixable,

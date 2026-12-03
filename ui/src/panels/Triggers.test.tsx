@@ -20,3 +20,8 @@ test("a trigger with no filter of its own says it's the camp's", () => {
   render(<Triggers S={S(trigger(), { team: "eng", state: "", assignee: "me", label: "" })} refresh={() => {}} />);
   screen.getByText("Linear: assigned to me, in ENG, not done (your filter)");
 });
+
+test("a trigger that has had to forget its oldest issues says from when", () => {
+  render(<Triggers S={S({ ...trigger({ label: "agent" }), floor: "2026-01-01T00:04:00.000Z" } as ReturnType<typeof trigger>)} refresh={() => {}} />);
+  screen.getByText(/one made before .* no longer starts work if it comes to match later\./);
+});

@@ -3,8 +3,8 @@
 // back when nothing was written. The same for a Jira ticket and a Linear issue.
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
-import { enterSandbox } from "../../../tests/helpers/sandbox.ts";
+import { chmodSync, readFileSync, writeFileSync } from "node:fs";
+import { NEEDS_POSIX, enterSandbox } from "../../../tests/helpers/sandbox.ts";
 
 enterSandbox("moments");
 const m = await import("./jiramoments.service.ts");
@@ -53,3 +53,27 @@ for (const [n, ticket] of [{ jira: "APP-7" }, { linear: "ENG-7" }].entries()) {
     assert.equal(calls, 0);
   });
 }
+
+test("a run of moments that weren't written pushes no kept note out", async () => {
+  // As many notes as are kept, from conversations long finished.
+  const full = Object.fromEntries(Array.from({ length: 400 }, (_, n) => [`old-${n}|merged`, "2026-11-01T00:00:00.000Z"]));
+  writeFileSync(m.MOMENTS_PATH, JSON.stringify(full));
+  for (let n = 0; n < 5; n++) {
+    assert.equal(await m.pullMerged(`quiet-${n}`, { jira: "APP-7" }, PR, async () => null), null);
+    await assert.rejects(m.pullMerged(`loud-${n}`, { linear: "ENG-7" }, PR, async () => { throw new Error("down"); }), /down/);
+  }
+  assert.deepEqual(noted(), Object.keys(full), "every one of them is still there, and nothing else");
+  // One really said makes room for itself, and only then.
+  assert.equal(await m.pullMerged("said-1", { jira: "APP-7" }, PR, async (_e, k) => `Commented on ${k}.`), "Commented on APP-7.");
+  assert.deepEqual(noted(), [...Object.keys(full).slice(1), "said-1|merged"]);
+});
+
+test("a note that can't be taken back doesn't hide what went wrong, and the moment is still said later", { skip: NEEDS_POSIX }, async () => {
+  // The tracker fails, and by then the camp's folder can't be written to.
+  const broken = async () => { chmodSync("camp", 0o555); throw new Error("the tracker fell over"); };
+  try { await assert.rejects(m.pullMerged("stuck-1", { jira: "APP-7" }, PR, broken), /the tracker fell over/, "the first error, not the file's"); }
+  finally { chmodSync("camp", 0o755); }
+  assert.ok(noted().includes("stuck-1|merged"), "the note couldn't be taken back");
+  assert.equal(await m.pullMerged("stuck-1", { jira: "APP-7" }, PR, async (_e, k) => `Commented on ${k}.`), "Commented on APP-7.", "and it's said all the same");
+  assert.equal(await m.pullMerged("stuck-1", { jira: "APP-7" }, PR, async () => "again"), null, "once");
+});

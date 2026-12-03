@@ -10,11 +10,14 @@
 // Both write only when write-back and that moment of it are on, in the camp's own fixed words. What has been said is
 // kept in camp/jira-moments.json, so a restart (or the same merge seen twice) doesn't say it again.
 // It's noted there before the tracker is written to, and taken back if nothing was written: a stop
-// between the two then leaves a moment unsaid, never said twice.
+// between the two then leaves a moment unsaid, never said twice. The file is kept to its size only
+// once a moment has really been said, so a note that's about to be taken back never pushes an
+// older one out.
 
 import { readJsonFile, writeJsonAtomic } from "../../utils/atomic.js";
 import { changedFiles } from "../run/checkpoints.service.js";
 import { emit } from "../run/events.service.js";
+import { failed } from "../../stores/errlog.store.js";
 import type { TicketIn, WriteDetail, WriteEvent } from "./tracker.service.js";
 import { trackerOf } from "./trackers.service.js";
 import { allTurns } from "../../stores/threads.store.js";
@@ -24,14 +27,15 @@ const KEEP = 400;
 type Said = Record<string, string>; // "<conversation>|<moment>" → when it was said
 
 const said = (): Said => { const kept = readJsonFile(MOMENTS_PATH, {}); return kept && typeof kept === "object" && !Array.isArray(kept) ? kept as Said : {}; };
-function note(conversation: string, event: WriteEvent) {
-  const all = Object.entries({ ...said(), [`${conversation}|${event}`]: new Date().toISOString() });
-  writeJsonAtomic(MOMENTS_PATH, Object.fromEntries(all.slice(-KEEP)));
+const note = (id: string) => writeJsonAtomic(MOMENTS_PATH, { ...said(), [id]: new Date().toISOString() });
+const forget = (id: string) => { const { [id]: _gone, ...rest } = said(); writeJsonAtomic(MOMENTS_PATH, rest); };
+function trim() {
+  const all = Object.entries(said());
+  if (all.length > KEEP) writeJsonAtomic(MOMENTS_PATH, Object.fromEntries(all.slice(-KEEP)));
 }
-function forget(conversation: string, event: WriteEvent) {
-  const { [`${conversation}|${event}`]: _gone, ...rest } = said();
-  writeJsonAtomic(MOMENTS_PATH, rest);
-}
+// Notes that should have been taken back and couldn't be (the file wouldn't be written): not said,
+// whatever the file has, for as long as this process runs.
+const stale = new Set<string>();
 // write: in place of the tracker's own writing (a test's).
 type Write = (event: WriteEvent, key: string | undefined, detail?: WriteDetail) => Promise<string | null>;
 // The ticket a conversation is working on: a Jira key on its own, or which tracker it's in.
@@ -42,19 +46,23 @@ const refOf = (ticket: string | TicketIn | undefined): TicketIn | undefined => (
 const saying = new Set<string>();
 async function say(conversation: string, event: WriteEvent, ticket: TicketIn | undefined, detail: WriteDetail, run: string | undefined, write?: Write): Promise<string | null> {
   const t = trackerOf(ticket), id = `${conversation}|${event}`;
-  if (!t || !t.tracker.writesAt(event) || saying.has(id) || said()[id]) return null;
+  if (!t || !t.tracker.writesAt(event) || saying.has(id) || (said()[id] && !stale.has(id))) return null;
   saying.add(id);
   let line: string | null = null;
   try {
     // Noted first: once the tracker has the comment, nothing that happens here can make it say it again.
-    note(conversation, event);
+    note(id);
     line = await (write ?? t.tracker.writeBack)(event, t.key, detail);
   } finally {
-    // Nothing was tried (write-back is off, or the tracker isn't linked), or the writing threw: not said, so the note goes.
     // Said, or tried and refused (a line says so): either way it isn't tried again on every run that follows.
-    try { if (!line) forget(conversation, event); } finally { saying.delete(id); }
+    // Nothing was tried (write-back is off, or the tracker isn't linked), or the writing threw: not said, so the note goes.
+    // (If it can't be taken back, that's logged and remembered here; what the writing threw still goes on up.)
+    if (line) stale.delete(id);
+    else try { forget(id); stale.delete(id); } catch (e) { stale.add(id); failed("a ticket's moment couldn't be taken back", e); }
+    saying.delete(id);
   }
   if (!line) return null;
+  try { trim(); } catch (e) { failed("ticket moments couldn't be trimmed", e); }
   emit({ type: "notice", who: t.tracker.name, emoji: "🔖", depth: 0, text: line, ...(run ? { expeditionId: run } : {}) });
   return line;
 }

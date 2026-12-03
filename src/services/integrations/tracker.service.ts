@@ -65,7 +65,6 @@ export interface TicketTracker {
   key: RegExp;                         // what one of its keys looks like (in capitals)
   note: string;                        // said above anything of its that the crew reads
   connected(): boolean;                // linked, with something to call it with
-  keyOf(link: string): string | null;  // the ticket a link of its own points at (null: not one of its links)
   pulled(): Promise<TicketPull>;       // what the camp's saved filter matches now
   find(query: string, limit?: number): Promise<TicketRef[]>; // for a picker: the filter's with nothing typed, a key, or words
   detail(key: string): Promise<TicketDetail>;                // one ticket in full, for the page

@@ -1,5 +1,6 @@
-// The registry of ticket trackers: which tracker a key or a link belongs to, which are linked, and
-// that Jira and Linear both stand behind the one interface. Nothing here calls either service's API.
+// The registry of ticket trackers: which are linked, the tracker a conversation's ticket is in, the
+// one ticket a message names, and that Jira and Linear both stand behind the one interface.
+// Nothing here calls either service's API.
 import { test, after, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import { enterSandbox } from "../../../tests/helpers/sandbox.ts";
@@ -9,56 +10,31 @@ const LINKS = ["JIRA_BASE_URL", "JIRA_EMAIL", "JIRA_API_TOKEN", "LINEAR_API_KEY"
 const unlink = () => { for (const k of LINKS) delete process.env[k]; };
 unlink();
 // Linked from the environment, as a camp without a keychain is: nothing is asked of either tracker.
-const linkJira = (site = "https://mine.atlassian.net") => Object.assign(process.env, { JIRA_BASE_URL: site, JIRA_EMAIL: "me@example.com", JIRA_API_TOKEN: "not-a-real-token" });
+const linkJira = () => Object.assign(process.env, { JIRA_BASE_URL: "https://mine.atlassian.net", JIRA_EMAIL: "me@example.com", JIRA_API_TOKEN: "not-a-real-token" });
 const linkLinear = () => { process.env.LINEAR_API_KEY = "lin_api_not_a_real_key"; };
 
-const { TRACKERS, connectedTrackers, oneTicket, trackerNamed, trackerOf, trackerOfKey, trackerOfLink, trackerTools } = await import("./trackers.service.ts");
+const { TRACKERS, connectedTrackers, oneTicket, trackerNamed, trackerOf, trackerTools } = await import("./trackers.service.ts");
 const { rl } = await import("../../tools/tools.tool.ts");
 after(() => { unlink(); rl.close(); });
 beforeEach(unlink);
 
-const found = (link: string) => { const t = trackerOfLink(link); return t ? `${t.tracker.id} ${t.key}` : null; };
-
-test("a key only one tracker could own is that tracker's", () => {
-  assert.equal(trackerOfKey("MY_APP-12")?.id, "jira", "an underscore is only ever Jira's");
-  assert.equal(trackerOfKey("PLATFORMTEAMS-7")?.id, "jira", "so is a project key longer than a Linear team's");
-  assert.equal(trackerOfKey("E-12")?.id, "linear", "a one-letter team is only ever Linear's");
-  assert.equal(trackerOfKey(" e-12 ")?.id, "linear", "however it was typed");
-  for (const not of ["", "ENG", "ENG-", "12-ENG", "eng 12", "https://linear.app/acme/issue/ENG-1"]) assert.equal(trackerOfKey(not), null, not);
-});
-
-test("a key either could own is the linked tracker's, and Jira's when both or neither are linked", () => {
+test("the linked trackers are the ones with something to call them with, Jira first", () => {
   assert.deepEqual(connectedTrackers(), []);
-  assert.equal(trackerOfKey("ENG-12")?.id, "jira", "neither linked");
   linkLinear();
   assert.deepEqual(connectedTrackers().map((t) => t.id), ["linear"]);
-  assert.equal(trackerOfKey("ENG-12")?.id, "linear", "only Linear is linked");
-  assert.equal(trackerOfKey("MY_APP-12")?.id, "jira", "a key that says so stays Jira's, linked or not");
   linkJira();
   assert.deepEqual(connectedTrackers().map((t) => t.id), ["jira", "linear"]);
-  assert.equal(trackerOfKey("ENG-12")?.id, "jira", "both linked");
   delete process.env.LINEAR_API_KEY;
-  assert.equal(trackerOfKey("ENG-12")?.id, "jira", "only Jira is linked");
+  assert.deepEqual(connectedTrackers().map((t) => t.id), ["jira"]);
 });
 
-test("a link says which tracker it points into, and at which ticket", () => {
-  assert.equal(found("https://acme.atlassian.net/browse/APP-123"), "jira APP-123");
-  assert.equal(found("https://acme.jira.com/browse/app-7/"), "jira APP-7");
-  assert.equal(found("https://acme.atlassian.net/jira/software/projects/APP/boards/3?selectedIssue=APP-9"), "jira APP-9", "a board with a ticket open");
-  assert.equal(found("https://linear.app/acme/issue/ENG-12/dark-mode-flickers"), "linear ENG-12");
-  assert.equal(found(" https://linear.app/acme/issue/eng-12 "), "linear ENG-12");
-  for (const not of [
-    "https://acme.atlassian.net/wiki/spaces/APP", "https://acme.atlassian.net/jira/software/projects/APP/boards/3", "https://acme.atlassian.net/browse/not-a-key",
-    "http://acme.atlassian.net/browse/APP-1", "https://example.com/browse/APP-1", "https://atlassian.net.example.com/browse/APP-1",
-    "https://linear.app/acme/project/themes", "https://linear.app/acme/team/ENG/active", "https://example.com/acme/issue/ENG-12", "ENG-12", "",
-  ]) assert.equal(found(not), null, not);
-});
-
-test("with Jira linked, only its own site's links are its tickets", () => {
-  linkJira("https://mine.atlassian.net/");
-  assert.equal(found("https://mine.atlassian.net/browse/APP-1"), "jira APP-1");
-  assert.equal(found("https://other.atlassian.net/browse/APP-1"), null, "another site's APP-1 isn't yours");
-  assert.equal(found("https://linear.app/acme/issue/ENG-12"), "linear ENG-12", "and Linear's links are still Linear's");
+test("each tracker's keys are its own shape", () => {
+  const takes = (key: string) => TRACKERS.filter((t) => t.key.test(key)).map((t) => t.id);
+  assert.deepEqual(takes("MY_APP-12"), ["jira"], "an underscore is only ever Jira's");
+  assert.deepEqual(takes("PLATFORMTEAMS-7"), ["jira"], "so is a project key longer than a Linear team's");
+  assert.deepEqual(takes("E-12"), ["linear"], "a one-letter team is only ever Linear's");
+  assert.deepEqual(takes("ENG-12"), ["jira", "linear"], "and some could be either's, which is why a ticket carries its tracker");
+  for (const not of ["", "ENG", "ENG-", "12-ENG", "eng-12", "https://linear.app/acme/issue/ENG-1"]) assert.deepEqual(takes(not), [], not);
 });
 
 test("a conversation's ticket names its tracker, and a message names one ticket", () => {

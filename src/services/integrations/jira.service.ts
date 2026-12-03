@@ -671,25 +671,10 @@ export async function writeBack(event: WriteEvent, key: string | undefined, deta
   }
 }
 
-// ---------- A link to a ticket ----------
-// Which ticket a Jira link points at: https://<site>/browse/APP-123, or a board with one open
-// (?selectedIssue=APP-123). Only on the linked site's address when one is linked (another site's
-// APP-123 isn't yours), and otherwise on any Jira Cloud address.
-export function jiraKeyIn(link: string): string | null {
-  let u: URL;
-  try { u = new URL(String(link ?? "").trim()); } catch { return null; }
-  const site = fromEnvironment()?.siteUrl ?? record()?.siteUrl;
-  let own: URL | null = null;
-  try { own = site ? new URL(site) : null; } catch { /* a saved address that isn't one: any Jira Cloud address, then */ }
-  if (own ? u.origin !== own.origin : u.protocol !== "https:" || !CLOUD_HOST.test(u.hostname)) return null;
-  const key = (/^\/browse\/([^/]+)\/?$/.exec(u.pathname)?.[1] ?? u.searchParams.get("selectedIssue") ?? "").toUpperCase();
-  return JIRA_KEY.test(key) ? key : null;
-}
-
 // ---------- Jira, as one of the camp's trackers (tracker.service.ts) ----------
 export const jiraTracker: TicketTracker = {
   id: "jira", name: "Jira", noun: "ticket", key: JIRA_KEY, note: JIRA_NOTE,
-  connected: jiraConnected, keyOf: jiraKeyIn,
+  connected: jiraConnected,
   pulled: () => pulledTickets(), find: findIssues, detail: ticketDetail, image: ticketImage, read: readIssue, tool: jiraTool,
   writeSettings: writeBackSettings, saveWriteSettings: saveWriteBack, writesAt, writeBack,
   fixable: (e) => e instanceof JiraError && e.fixable,

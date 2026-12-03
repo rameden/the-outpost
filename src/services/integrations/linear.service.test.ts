@@ -216,16 +216,19 @@ test("a trigger's filter fills in only its own parts, and it asks Linear only fo
     const from = Number(v.after ?? 0);
     return { body: { data: { issues: { nodes: hits.slice(from, from + 2), pageInfo: { hasNextPage: from + 2 < hits.length, endCursor: String(from + 2) } } } } };
   };
-  const lastAsked = () => seen.filter((x) => x.query?.includes("issues(")).at(-1)!.variables;
+  const allAsked = () => seen.filter((x) => x.query?.includes("issues(")).map((x) => x.variables);
+  const lastAsked = () => allAsked().at(-1)!;
   t.saveTriggers([{ name: "agent-issues", kind: "linear" as const, task: "Fix it.", enabled: true, created: "2026-12-01T00:00:00.000Z", linear: { label: "agent" } }]);
   const poll = async () => (await t.pollTrigger(t.loadTriggers()[0])).map((i) => i.id);
   assert.deepEqual(await poll(), [], "the first look only notes what's there");
-  const filter = lastAsked().filter;
+  const filter = allAsked().at(-2)!.filter; // (the look itself; the last one asked is its second look, below)
   assert.equal(filter.assignee, undefined, "the camp's own assignee (anyone) is kept, not put back to \"me\"");
   assert.deepEqual(filter.labels, { some: { name: { eqIgnoreCase: "agent" } } });
   assert.equal(filter.updatedAt, undefined, "the first look reads everything the filter matches");
   assert.equal(filter.createdAt, undefined, "and when an issue was made is no part of the filter");
   assert.equal(t.loadTriggers()[0].cursor, "2026-12-02T00:00:00.000Z", "the cursor is the newest change it saw, in Linear's own words");
+  assert.deepEqual(Object.keys(t.loadTriggers()[0].had ?? {}).sort(), ["u2", "u3"], "what was there is remembered by Linear's own id");
+  assert.deepEqual(lastAsked().filter.updatedAt, { gte: "2026-12-02T00:00:00.000Z" }, "and it looked once more from there, for anything edited while it read");
 
   // A comment on an issue that was there, and an issue made in June given the label today.
   issues = [at(1, 2), at(3, 3), at(3, 9)];
@@ -256,6 +259,13 @@ test("a trigger's filter fills in only its own parts, and it asks Linear only fo
   assert.deepEqual(await poll(), ["ENG-23"]);
   assert.deepEqual(await poll(), [], "and never twice");
   await l.saveLinearFilter({ team: "", state: "", assignee: "me", label: "" });
+});
+
+test("a page that says there's more but gives no way to ask for it is said to be cut short", async () => {
+  answer = (q, v) => (q.includes("issues(") ? { body: { data: { issues: { nodes: [{ ...ISSUE, createdAt: "2026-06-01T00:00:00.000Z" }], pageInfo: { hasNextPage: true, endCursor: null } } } } } : defaultAnswer(q, v));
+  const read = await l.changedIssues();
+  assert.equal(read.issues.length, 1);
+  assert.equal(read.more, true, "not passed over as if that were all");
 });
 
 test("a link to another workspace's issue isn't read as one of yours", async () => {

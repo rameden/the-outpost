@@ -2,8 +2,9 @@
 // (tracker.service.ts). Whoever needs "the tracker this ticket is in" asks here, and so doesn't
 // have to know there are two.
 //
-// Jira comes first, and the order matters in one place: a key such as ENG-12 could be either's,
-// and a conversation that somehow names a ticket in both works on Jira's.
+// Jira comes first, and the order matters in one place: a conversation works on one ticket, so
+// one that somehow names a ticket in both trackers works on Jira's. Nothing here guesses a tracker
+// from a key (ENG-12 could be either's): a ticket carries its tracker.
 
 import type { Tool } from "../../tools/tools.tool.js";
 import { jiraTracker } from "./jira.service.js";
@@ -19,22 +20,6 @@ export const trackerTools = (): Tool[] => TRACKERS.map((t) => t.tool());
 
 // A ticket, with the tracker it's in.
 export type Tracked = { tracker: TicketTracker; key: string };
-
-// Which tracker a link points into, and at which ticket: a Jira ticket's address, a Linear issue's.
-// null for anything else (another site's or workspace's, a board, a project).
-export function trackerOfLink(link: string): Tracked | null {
-  for (const tracker of TRACKERS) { const key = tracker.keyOf(link); if (key) return { tracker, key }; }
-  return null;
-}
-
-// Which tracker a key belongs to, as far as a key can say. Some say outright (MY_APP-12 is only
-// ever Jira's, E-12 only ever Linear's); one that could be either's is the linked tracker's when
-// only one of them is linked, and otherwise Jira's. null: no tracker's key looks like that.
-export function trackerOfKey(key: string): TicketTracker | null {
-  const k = String(key ?? "").trim().toUpperCase();
-  const could = TRACKERS.filter((t) => t.key.test(k));
-  return could.find((t) => t.connected()) ?? could[0] ?? null;
-}
 
 // The ticket a conversation works on ({ jira } or { linear }), with its tracker.
 export function trackerOf(ticket: TicketIn | undefined): Tracked | null {
