@@ -320,6 +320,8 @@ test("a short value is taken out of everything it was taken out of before, howev
     // Other signs around it.
     ["user:hunter2@host", "user:[masked]@host"], ["(hunter2)", "([masked])"], ["hunter2", "[masked]"], ["see admin.", "see [masked]."], ["code 493021 sent", "code [masked] sent"],
     ["pw=p%40ss+w&x=1", "pw=[masked]&x=1"], ["pw=p%40ss%20w", "pw=[masked]"],
+    // Other escapes a string is written with: a vertical tab, a null, a character by its number.
+    ['{"note":"user\\vhunter2"}', '{"note":"user\\v[masked]"}'], ["a\\0hunter2", "a\\0[masked]"], ["x\\x41hunter2", "x\\x41[masked]"], ["x\\u{41}hunter2", "x\\u{41}[masked]"],
     // Part of a longer word or number: this is what a short value is no longer taken out of.
     ["role=administrator", "role=administrator", "word"], ["ahunter2b", "ahunter2b", "word"], ["id=14930217", "id=14930217", "word"], ["admins", "admins", "word"],
   ];
@@ -329,8 +331,21 @@ test("a short value is taken out of everything it was taken out of before, howev
     if (word) assert.notEqual(was, text, `${text}: it was taken out before, and leaving it is on purpose`);
     else assert.ok(was === text || !secrets.some((x) => now(text).includes(x)), `${text}: taken out before (${was}), so it must be now`);
   }
-  // Encoded twice, a value isn't where it can be cut out of: the whole stretch it's in goes. (Before, the one with a sign in it was missed.)
-  assert.equal(now("data=%257B%2522pw%2522%253A%2522hunter2%2522%257D&x=1"), "data=[masked]&x=1");
+  // Percent-encoded over and over, as a redirect through several services leaves it: at any depth.
+  for (const [plain, secret] of [['{"pw":"hunter2"}', "hunter2"], ["note=my hunter2", "hunter2"], ["pw=p@ss w", "p@ss w"], ['{"role":"admin"}', "admin"]] as const) {
+    let text = plain;
+    for (let depth = 1; depth <= 12; depth++) {
+      text = encodeURIComponent(text);
+      const left = now(`data=${text}&x=1`);
+      assert.ok(left.includes("[masked]") && left.endsWith("&x=1") && !left.includes(secret), `${plain} encoded ${depth} times: ${left}`);
+      if (/^[a-z0-9]+$/.test(secret)) assert.ok(!before(`data=${text}&x=1`).includes(secret), "(and it was taken out before)");
+    }
+  }
+  // A value written with its own characters escaped shows once the stretch is decoded, and the stretch goes.
+  assert.equal(now('{"pw":"\\x68unter2"} ok'), '{"pw":"[masked]"} ok');
+  // Encoded twice, a value of letters and digits is still written as itself, between quotes that aren't: it's cut out where it is. One with
+  // a sign in it isn't where it can be cut out of, and the whole stretch it's in goes. (Before, that one was missed.)
+  assert.equal(now("data=%257B%2522pw%2522%253A%2522hunter2%2522%257D&x=1"), "data=%257B%2522pw%2522%253A%2522[masked]%2522%257D&x=1");
   assert.equal(now("pw=p%2540ss%2520w&x=1"), "pw=[masked]&x=1");
   assert.equal(before("pw=p%2540ss%2520w&x=1"), "pw=p%2540ss%2520w&x=1");
   assert.equal(now("next=%252Fhome%253Fa%253D1&x=100%25"), "next=%252Fhome%253Fa%253D1&x=100%25", "a stretch with none in it is left as it is");

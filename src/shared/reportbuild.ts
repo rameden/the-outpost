@@ -154,9 +154,13 @@ export const credentialName = (name: string): boolean => name.split(/\s+/).some(
 // a path isn't where a field's value goes, and /admin/users with its first word masked is a page
 // replay can't find. (One with a digit or a sign in it, a code in /verify/493021, still goes.)
 const WORDY = /[\p{L}\p{N}]/u;
-const BEFORE = String.raw`(?:(?<![\p{L}\p{N}])|(?<=%[0-9A-Fa-f]{2})|(?<=\\[bfnrt])|(?<=\\u[0-9A-Fa-f]{4}))`;
+// (What's before it may be an escape, whose last characters are letters or digits and no part of
+// a word: %22, the same encoded again however many times (%2522, %252522), \n, \v, \0, \x41,
+// \u000a, \u{a}.)
+const BEFORE = String.raw`(?:(?<![\p{L}\p{N}])|(?<=%(?:25)*[0-9A-Fa-f]{2})|(?<=\\[bfnrtv0])|(?<=\\x[0-9A-Fa-f]{2})|(?<=\\u[0-9A-Fa-f]{4})|(?<=\\u\{[0-9A-Fa-f]{1,6}\}))`;
 const AFTER = String.raw`(?![\p{L}\p{N}])`;
-const unJson = (s: string) => s.replace(/\\u([0-9a-fA-F]{4})/g, (_, h) => String.fromCharCode(parseInt(h, 16))).replace(/\\([bfnrt"\\/])/g, (_, c: string) => ({ b: "\b", f: "\f", n: "\n", r: "\r", t: "\t" } as Record<string, string>)[c] ?? c);
+const unJson = (s: string) => s.replace(/\\u([0-9a-fA-F]{4})|\\x([0-9a-fA-F]{2})|\\u\{([0-9a-fA-F]{1,6})\}/g, (m, a, b, c) => { try { return String.fromCodePoint(parseInt(a ?? b ?? c, 16)); } catch { return m; } })
+  .replace(/\\([bfnrtv0"'\\/])/g, (_, c: string) => ({ b: "\b", f: "\f", n: "\n", r: "\r", t: "\t", v: "\v", 0: "\0" } as Record<string, string>)[c] ?? c);
 const unUrl = (s: string) => s.replace(/\+/g, " ").replace(/(?:%[0-9A-Fa-f]{2})+/g, (m) => { try { return decodeURIComponent(m); } catch { return m; } });
 export function scrubber(secrets: Iterable<string>): (text: string, url?: boolean) => string {
   const anywhere = new Set<string>(), whole = new Set<string>(), wordless = new Set<string>(), value = new Set<string>();
@@ -180,8 +184,10 @@ export function scrubber(secrets: Iterable<string>): (text: string, url?: boolea
     if (!/[%\\+]/.test(plain)) return plain;
     return plain.split(/([\s"'&=?#<>,;]+)/).map((piece, i) => {
       if (i % 2 || !/[%\\+]/.test(piece)) return piece;
+      // (Decoded until there's nothing left to decode, however many times it was encoded: each
+      // round that changes it shortens it, so it ends.)
       let was = piece;
-      for (let round = 0; round < 4; round++) {
+      for (let round = 0; round < 64; round++) {
         const now = unJson(unUrl(was));
         if (now === was) break;
         was = now;
