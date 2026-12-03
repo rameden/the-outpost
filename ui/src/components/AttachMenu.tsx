@@ -1,4 +1,4 @@
-// The + menu in the composer: attach files, a folder, images, a link, a Jira ticket or one of
+// The + menu in the composer: attach files, a folder, images, a link, a Jira ticket, a Linear issue or one of
 // your notes; then, below them, pick who to talk to and where to work. A row with a chevron opens a panel that flies
 // out beside the menu (the crew, where to work, a link, a ticket, notes): `view` is "main" with
 // nothing out, or the name of the panel that is.
@@ -13,7 +13,7 @@ import { Icon as LineIcon } from "./bits.tsx";
 
 import { w, a as an } from "../utils/words.ts";
 import { handleOf } from "../utils/format.ts";
-export type MenuView = "main" | "crew" | "work" | "url" | "jira" | "notes";
+export type MenuView = "main" | "crew" | "work" | "url" | "jira" | "linear" | "notes";
 type Fly = Exclude<MenuView, "main">;
 
 const Icon = ({ d, children }: { d?: string; children?: ReactNode }) => (
@@ -21,7 +21,7 @@ const Icon = ({ d, children }: { d?: string; children?: ReactNode }) => (
 );
 const FOLDER = "M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z";
 
-export function AttachMenu({ S, view, setView, alone, repos, work, workLocked, workOptional, workWithout, workPlain = [], workOptIn, workWorking, onWorkAll, onWork, onBranch, onJira, onConnectJira, onClose, onTalkTo, onPick, onPaste, onUrl, onNote }: {
+export function AttachMenu({ S, view, setView, alone, repos, work, workLocked, workOptional, workWithout, workPlain = [], workOptIn, workWorking, onWorkAll, onWork, onBranch, onJira, onLinear, onConnectJira, onClose, onTalkTo, onPick, onPaste, onUrl, onNote }: {
   S: CampState | null;
   view: MenuView;
   setView: (v: MenuView) => void;
@@ -38,7 +38,8 @@ export function AttachMenu({ S, view, setView, alone, repos, work, workLocked, w
   onWork: (link: string, value: string) => void;
   onBranch?: (link: string, name: string, create: boolean) => Promise<void>;
   onJira?: (issue: JiraRef) => void;          // a Jira ticket picked to attach
-  onConnectJira?: () => void;                 // open Settings to link Jira
+  onLinear?: (issue: JiraRef) => void;        // a Linear issue picked to attach
+  onConnectJira?: () => void;                 // open Settings to link Jira (or Linear: the same page)
   onClose: () => void;
   onTalkTo: (id: string | null) => void;          // send straight to this crew member; null is the Quartermaster, as usual
   onPick: (what: "files" | "folder" | "zip" | "images") => void;
@@ -132,6 +133,7 @@ export function AttachMenu({ S, view, setView, alone, repos, work, workLocked, w
         <button type="button" className="menu-item" role="menuitem" onClick={onPaste}><Icon><rect x="6" y="4" width="12" height="17" rx="2" /><path d="M9 4h6v3H9z" /></Icon>Paste image</button>
         <button type="button" {...flyRow("url")}><Icon d="M10 14a4 4 0 0 0 5.66 0l3-3a4 4 0 0 0-5.66-5.66l-1 1"><path d="M14 10a4 4 0 0 0-5.66 0l-3 3a4 4 0 0 0 5.66 5.66l1-1" /></Icon>URL<LineIcon name="chevronRight" /></button>
         {onJira && <button type="button" {...flyRow("jira")}><LineIcon name="check" />Jira ticket<LineIcon name="chevronRight" /></button>}
+        {onLinear && <button type="button" {...flyRow("linear")}><LineIcon name="check" />Linear issue<LineIcon name="chevronRight" /></button>}
         {onNote && <button type="button" {...flyRow("notes")}><LineIcon name="note" />Note<LineIcon name="chevronRight" /></button>}
         {/* Who answers and where they work: one group, below what's attached. */}
         {(crew.length > 1 || showWork) && <div className="menu-sep" />}
@@ -195,6 +197,13 @@ export function AttachMenu({ S, view, setView, alone, repos, work, workLocked, w
         <div className="fly fly-wide" role="dialog" aria-label="Attach a Jira ticket" onKeyDown={onFlyKeys}>
           <div className="fly-head">Attach a Jira ticket <small>read when attached</small></div>
           <JiraPicker connected={!!S?.jira?.connected} onPick={(i) => { onJira(i); onClose(); }} onConnect={() => { onConnectJira?.(); onClose(); }} />
+        </div>
+      )}
+
+      {view === "linear" && onLinear && (
+        <div className="fly fly-wide" role="dialog" aria-label="Attach a Linear issue" onKeyDown={onFlyKeys}>
+          <div className="fly-head">Attach a Linear issue <small>read when attached</small></div>
+          <JiraPicker tracker="linear" connected={!!S?.linear?.connected} onPick={(i) => { onLinear(i); onClose(); }} onConnect={() => { onConnectJira?.(); onClose(); }} />
         </div>
       )}
 

@@ -11,6 +11,10 @@ import { complain } from "../components/StatusLine.tsx";
 import { w, cap } from "../utils/words.ts";
 import type { Panel } from "./types.ts";
 
+// A Linear trigger's own filter in a few words ("" when it uses the camp's own): the parts it sets.
+const linearWords = (f?: { team?: string; state?: string; assignee?: string; label?: string }) =>
+  [f?.team && `team ${f.team}`, f?.state && `state ${f.state}`, f?.assignee && `assigned to ${f.assignee}`, f?.label && `label ${f.label}`].filter(Boolean).join(", ");
+
 export function Triggers({ S, refresh }: Panel) {
   const act = (name: string, action: string) => api("/api/triggers", { name, action }).then(refresh, (e) => complain(errorText(e)));
   const [adding, setAdding] = useState(false);
@@ -18,13 +22,13 @@ export function Triggers({ S, refresh }: Panel) {
   return (
     <div className="wiki-group">
       <h4>Triggers</h4>
-      <p className="panel-note">Start a conversation when a GitHub issue gets a label, a Jira ticket matches a filter, or one of your own pull requests gets new feedback. Each one is ordinary work: its plan waits for your OK. {cap(w("hq"))} checks every five minutes while it's open; what's already there when you add a trigger isn't started.</p>
+      <p className="panel-note">Start a conversation when a GitHub issue gets a label, a Jira ticket or a Linear issue matches a filter, or one of your own pull requests gets new feedback. Each one is ordinary work: its plan waits for your OK. {cap(w("hq"))} checks every five minutes while it's open; what's already there when you add a trigger isn't started.</p>
       {list.length > 0 && (
         <ul className="list">
           {list.map((t) => (
             <li className="card" key={t.name}>
               <div className="card-top"><span className="who"><Icon name="flag" /> {t.name}</span>
-                <span className="pill">{t.kind === "jira" ? `Jira${t.jql ? `: ${t.jql}` : ": your filter"}` : t.kind === "github-pr" ? `links/${t.link} · your pull requests${t.describe ? " · descriptions kept current" : ""}` : `links/${t.link} · label “${t.label}”`}</span></div>
+                <span className="pill">{t.kind === "jira" ? `Jira${t.jql ? `: ${t.jql}` : ": your filter"}` : t.kind === "linear" ? `Linear${linearWords(t.linear) ? `: ${linearWords(t.linear)}` : ": your filter"}` : t.kind === "github-pr" ? `links/${t.link} · your pull requests${t.describe ? " · descriptions kept current" : ""}` : `links/${t.link} · label “${t.label}”`}</span></div>
               <div className="meta">{t.lastPoll ? `Checked ${when(t.lastPoll)}` : "Not checked yet"} · {t.seen} seen{t.worktree ? " · new worktree each time" : ""}{t.project ? ` · project ${t.project}` : ""}</div>
               {t.lastError && <div className="meta bad">Last check failed: {t.lastError}</div>}
               <div className="clamp open">{t.task}</div>
@@ -44,12 +48,13 @@ export function Triggers({ S, refresh }: Panel) {
 
 function TriggerForm({ S, done }: { S: CampState; done: () => void }) {
   const repos = S.links;
-  const [kind, setKind] = useState<"github-issue" | "github-pr" | "jira">(repos.length ? "github-issue" : "jira");
+  const [kind, setKind] = useState<"github-issue" | "github-pr" | "jira" | "linear">(repos.length ? "github-issue" : S.jira?.connected || !S.linear?.connected ? "jira" : "linear");
   const [describe, setDescribe] = useState(true);
   const [name, setName] = useState("");
   const [link, setLink] = useState(repos[0]?.name ?? "");
   const [label, setLabel] = useState("mae");
   const [jql, setJql] = useState("");
+  const [lin, setLin] = useState({ team: "", state: "", assignee: "", label: "" });
   const ISSUE_TASK = "Fix what this describes. Plan first; keep the change small and add a test.";
   const PR_TASK = "Address this feedback on my pull request. Plan first: say what you'd change for each comment, and which comments you'd answer without changing anything. Run the project's checks after the changes. Don't commit, push, or reply on GitHub unless the plan says so and I approve it.";
   const [task, setTask] = useState(ISSUE_TASK);
@@ -58,10 +63,10 @@ function TriggerForm({ S, done }: { S: CampState; done: () => void }) {
   const [project, setProject] = useState("");
   const [worktree, setWorktree] = useState(false);
   const [busy, setBusy] = useState(false);
-  if (!repos.length && !S.jira?.connected) {
+  if (!repos.length && !S.jira?.connected && !S.linear?.connected) {
     return (
       <div className="card trigger-form">
-        <div className="meta">A trigger needs something to watch: link a GitHub repository (add its folder to a project) or your Jira account (Connectors) first.</div>
+        <div className="meta">A trigger needs something to watch: link a GitHub repository (add its folder to a project) your Jira account or your Linear account (Connectors) first.</div>
         <div className="card-actions"><button type="button" className="btn small" onClick={done}>Close</button></div>
       </div>
     );
@@ -71,7 +76,7 @@ function TriggerForm({ S, done }: { S: CampState; done: () => void }) {
     ev.preventDefault();
     setBusy(true);
     try {
-      await api("/api/triggers", { action: "add", trigger: { name, kind, link, label, jql, task, project, worktree: worktree && writable, describe: kind === "github-pr" && describe } });
+      await api("/api/triggers", { action: "add", trigger: { name, kind, link, label, jql, linear: lin, task, project, worktree: worktree && writable, describe: kind === "github-pr" && describe } });
       done();
     } catch (e) { complain(errorText(e)); }
     setBusy(false);
@@ -84,14 +89,21 @@ function TriggerForm({ S, done }: { S: CampState; done: () => void }) {
         <option value="github-issue" disabled={!repos.length}>GitHub issues with a label</option>
         <option value="github-pr" disabled={!repos.length}>Your pull requests: new review comments and failing checks</option>
         <option value="jira" disabled={!S.jira?.connected}>Jira tickets matching a filter{S.jira?.connected ? "" : " (link Jira first)"}</option>
+        <option value="linear" disabled={!S.linear?.connected}>Linear issues matching a filter{S.linear?.connected ? "" : " (link Linear first)"}</option>
       </select></label>
-      {kind !== "jira" ? <>
+      {kind !== "jira" && kind !== "linear" ? <>
         <label>Repository <select id="trigger-link" value={link} onChange={(ev) => setLink(ev.target.value)}>
           {repos.map((l) => <option key={l.name} value={l.name}>links/{l.name}</option>)}
         </select></label>
         {kind === "github-issue"
           ? <label>Label <input id="trigger-label" value={label} onChange={(ev) => setLabel(ev.target.value)} /></label>
           : <label className="switch"><input id="trigger-describe" type="checkbox" checked={describe} onChange={(ev) => setDescribe(ev.target.checked)} /> After new commits are pushed, have the {nameNow("Scribe")} draft an updated description for you to approve</label>}
+      </> : kind === "linear" ? <>
+        <div className="meta">Leave all four empty to use the {w("camp")}'s own filter (set under Connectors). Any you fill in replace its part.</div>
+        <label>Team <input id="trigger-linear-team" value={lin.team} placeholder="A team key like ENG" onChange={(ev) => setLin({ ...lin, team: ev.target.value })} /></label>
+        <label>State <input id="trigger-linear-state" value={lin.state} placeholder="Not done" onChange={(ev) => setLin({ ...lin, state: ev.target.value })} /></label>
+        <label>Assigned to <input id="trigger-linear-assignee" value={lin.assignee} placeholder="me, anyone, none, or a name or email" onChange={(ev) => setLin({ ...lin, assignee: ev.target.value })} /></label>
+        <label>Label <input id="trigger-linear-label" value={lin.label} placeholder="Any" onChange={(ev) => setLin({ ...lin, label: ev.target.value })} /></label>
       </> : <label>JQL filter <input id="trigger-jql" value={jql} placeholder={`Empty: the ${w("camp")}'s own filter`} onChange={(ev) => setJql(ev.target.value)} /></label>}
       <label>{kind === "github-pr" ? "What to do with new feedback" : "What to do with each one"} <textarea id="trigger-task" value={task} onChange={(ev) => setTask(ev.target.value)} /></label>
       <label>Project <select id="trigger-project" value={project} onChange={(ev) => setProject(ev.target.value)}>
