@@ -6,7 +6,8 @@
 // most of the time it's Next, Next, Next, Start. Anything can be changed on the way, and the
 // brief on the last step is yours to edit: nothing is sent until you press Start there.
 //
-// The ticket is an Outpost ticket (OP-3, tickets.store.ts) or, with Jira connected, a Jira one. A Mae
+// The ticket is an Outpost ticket (OP-3, tickets.store.ts) or, with Jira or Linear connected, one of theirs (a picked ticket carries its
+// tracker: Linear's keys look like Jira's). A Mae
 // ticket's details are its own; starting work on it moves it to In progress.
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -24,18 +25,19 @@ import { STATUS_NAMES, isMaeKey, useTickets } from "../stores/tickets.store.ts";
 import { Dialog } from "./Dialog.tsx";
 import { useJiraSearch } from "../hooks/useJiraSearch.ts";
 import { w } from "../utils/words.ts";
+import { TRACKERS, type Tracker } from "../utils/tracker.ts";
 export const WIZARD_STEPS = ["Ticket", "Details", "Where", "Who", "Start"] as const;
 type Criterion = { text: string; on: boolean };
 // What the details step shows: a Jira ticket's, or an Outpost ticket's made to look the same.
 type Detail = Pick<JiraDetail, "summary" | "description" | "criteria" | "type" | "status" | "priority" | "assignee" | "epic">;
 
 // What the wizard sends: everything /api/send needs to start the work (the ticket itself is attached first).
-export function kickoff(o: { key: string; brief: string; who: string; project: string; repos: string[]; branch: string; review: boolean | null; attachment: { name: string; path: string; images?: { name: string; path: string }[] }; // the ticket, and its screenshots
+export function kickoff(o: { key: string; tracker?: Tracker; brief: string; who: string; project: string; repos: string[]; branch: string; review: boolean | null; attachment: { name: string; path: string; images?: { name: string; path: string }[] }; // the ticket, and its screenshots
   extras?: { kind: string; name: string; path?: string; url?: string }[] }) { // what you added for context: designs, files, links
   return {
     text: (o.who === "quartermaster" ? "" : `@${o.who} `) + o.brief.trim(),
     attachments: [{ kind: "file", name: o.attachment.name, path: o.attachment.path }, ...(o.attachment.images ?? []).map((i) => ({ kind: "file", name: i.name, path: i.path })), ...(o.extras ?? [])],
-    ...(isMaeKey(o.key) ? { ticket: o.key } : { jira: o.key }),
+    ...(o.tracker === "linear" ? { linear: o.key } : isMaeKey(o.key) ? { ticket: o.key } : { jira: o.key }),
     ...(o.project === "general" ? {} : { project: o.project }),
     ...(o.repos.length ? { workspaces: Object.fromEntries(o.repos.map((l) => [l, { mode: "new", branch: o.branch }])) } : {}),
     ...(o.who === "quartermaster" && o.review !== null ? { review: o.review } : {}),
@@ -44,7 +46,7 @@ export function kickoff(o: { key: string; brief: string; who: string; project: s
 
 // start: a ticket already chosen (from its page): the wizard opens on its details.
 export function TicketWizard({ S, start, onClose, onStarted }: {
-  S: CampState; start?: { key: string; summary: string }; onClose: () => void; onStarted: (thread: string) => void;
+  S: CampState; start?: { key: string; summary: string; tracker?: Tracker }; onClose: () => void; onStarted: (thread: string) => void;
 }) {
   const [step, setStep] = useState(start ? 1 : 0);
   const [reached, setReached] = useState(start ? 1 : 0);
@@ -53,10 +55,13 @@ export function TicketWizard({ S, start, onClose, onStarted }: {
 
   // ---------- 1: the ticket ----------
   const [query, setQuery] = useState("");
-  const [ticket, setTicket] = useState<{ key: string; summary: string } | null>(start ?? null);
+  const [ticket, setTicket] = useState<{ key: string; summary: string; tracker?: Tracker } | null>(start ?? null);
   const jiraOn = !!S.jira?.connected;
+  const linearOn = !!S.linear?.connected;
+  const tracker: Tracker = ticket?.tracker ?? "jira";
+  const isMae = !!ticket && !ticket.tracker && isMaeKey(ticket.key);
   const { tickets: mae } = useTickets();
-  const mine = ticket && isMaeKey(ticket.key) ? mae.find((t) => t.key === ticket.key) : undefined;
+  const mine = isMae && ticket ? mae.find((t) => t.key === ticket.key) : undefined;
   // Mae's tickets that aren't done, narrowed by what's typed: To do first, then In progress.
   const maeShown = useMemo(() => {
     const w = query.toLowerCase().split(/\s+/).filter(Boolean);
@@ -64,6 +69,7 @@ export function TicketWizard({ S, start, onClose, onStarted }: {
       .sort((a, b) => (a.status === b.status ? 0 : a.status === "todo" ? -1 : 1)).slice(0, 30);
   }, [mae, query]);
   const { issues } = useJiraSearch(query, step === 0 && jiraOn, setError);
+  const { issues: linearIssues } = useJiraSearch(query, step === 0 && linearOn, setError, "linear");
 
   // ---------- 2: its details ----------
   const [detail, setDetail] = useState<Detail | null>(null);
@@ -71,23 +77,23 @@ export function TicketWizard({ S, start, onClose, onStarted }: {
   const [notes, setNotes] = useState("");
   useEffect(() => {
     if (!ticket) return;
-    if (isMaeKey(ticket.key)) {
+    if (isMae) {
       if (!mine) { setDetail(null); return; } // not read yet (or deleted since)
       setDetail({ summary: mine.title, description: mine.description, criteria: mine.criteria, type: "Your ticket", status: STATUS_NAMES[mine.status], priority: mine.priority ?? null, assignee: null, epic: null });
       setCriteria(mine.criteria.map((text) => ({ text, on: true })));
       setBrief(null);
       return;
     }
-    // A Jira ticket read before (opened, or picked here) is used as it was; otherwise it's read now, and kept.
+    // A Jira or Linear ticket read before (opened, or picked here) is used as it was; otherwise it's read now, and kept.
     let gone = false;
-    const url = `/api/jira/ticket?key=${encodeURIComponent(ticket.key)}`;
+    const url = `${TRACKERS[tracker].api}/ticket?key=${encodeURIComponent(ticket.key)}`;
     const use = (d: JiraDetail) => { setDetail(d); setCriteria(d.criteria.map((text) => ({ text, on: true }))); setBrief(null); };
     const kept = cached<JiraDetail>(url);
     if (kept) { use(kept); return; }
     setDetail(null);
     api<JiraDetail>(url).then((d) => { setCached(url, d); if (!gone) use(d); }, (e) => { if (!gone) setError(errorText(e)); });
     return () => { gone = true; };
-  }, [ticket?.key, !!mine]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [ticket?.key, tracker, !!mine]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Extra context: files, images (a design, a screenshot) and links (a Figma page) to go with the
   // ticket. They're uploaded as you add them, into one batch the ticket itself joins at the end.
@@ -154,9 +160,9 @@ export function TicketWizard({ S, start, onClose, onStarted }: {
     if (uploading) return setError("Still uploading. It'll be ready in a moment.");
     setBusy(true); setError("");
     try {
-      const attachment = await api<TicketAttached>(isMaeKey(ticket.key) ? "/api/tickets/attach" : "/api/jira/attach", { key: ticket.key, batch: batch.current });
+      const attachment = await api<TicketAttached>(isMae ? "/api/tickets/attach" : `${TRACKERS[tracker].api}/attach`, { key: ticket.key, batch: batch.current });
       storeSet("camp-jira-project", project);
-      const r = await api<SendResult>("/api/send", kickoff({ key: ticket.key, brief: brief ?? drafted, who, project, repos: inWorktree ? editable : [], branch, review: reviewPick, attachment,
+      const r = await api<SendResult>("/api/send", kickoff({ key: ticket.key, tracker: ticket.tracker, brief: brief ?? drafted, who, project, repos: inWorktree ? editable : [], branch, review: reviewPick, attachment,
         extras: ready.map(({ kind, name, path, url }) => ({ kind, name, path, url })) }));
       onStarted(r.thread);
     } catch (e) { setError(errorText(e)); setBusy(false); }
@@ -193,10 +199,10 @@ export function TicketWizard({ S, start, onClose, onStarted }: {
             <section aria-label="Choose a ticket">
               <label className="fly-search wizard-search">
                 <Icon name="search" />
-                <input autoFocus aria-label="Find a ticket" placeholder={jiraOn ? "A key like OP-3 or APP-123, or words…" : "A key like OP-3, or words…"} value={query} autoComplete="off" spellCheck={false} onChange={(ev) => setQuery(ev.target.value)} />
+                <input autoFocus aria-label="Find a ticket" placeholder={jiraOn || linearOn ? "A key like OP-3 or APP-123, or words…" : "A key like OP-3, or words…"} value={query} autoComplete="off" spellCheck={false} onChange={(ev) => setQuery(ev.target.value)} />
               </label>
               <div className="wizard-list" role="listbox" aria-label="Tickets">
-                {jiraOn && <div className="section-label wizard-whose">Yours</div>}
+                {(jiraOn || linearOn) && <div className="section-label wizard-whose">Yours</div>}
                 {!maeShown.length && <div className="meta">{query.trim() ? "None of your tickets match." : "None of your tickets waiting. Make one on the Tickets page, or turn a note or a plan into some."}</div>}
                 {maeShown.map((t) => (
                   <button key={t.key} type="button" role="option" aria-selected={ticket?.key === t.key} className={cx("jira-item", ticket?.key === t.key && "on")}
@@ -208,8 +214,17 @@ export function TicketWizard({ S, start, onClose, onStarted }: {
                 {jiraOn && issues === null && !error && <Skeleton label="Asking Jira…"><Bone w="85%" /><Bone w="70%" /><Bone w="78%" /></Skeleton>}
                 {jiraOn && issues?.length === 0 && !error && <div className="meta">{query.trim() ? "No Jira tickets match." : "Your filter matches nothing right now. Type a key or some words."}</div>}
                 {issues?.map((i) => (
-                  <button key={i.key} type="button" role="option" aria-selected={ticket?.key === i.key} className={cx("jira-item", ticket?.key === i.key && "on")}
+                  <button key={i.key} type="button" role="option" aria-selected={ticket?.key === i.key && !ticket.tracker} className={cx("jira-item", ticket?.key === i.key && !ticket.tracker && "on")}
                     onClick={() => { setTicket({ key: i.key, summary: i.summary }); go(1); }}>
+                    <span className="jira-key">{i.key}</span><span className="jira-summary">{i.summary}</span><small>{[i.type, i.status].filter(Boolean).join(" · ")}</small>
+                  </button>
+                ))}
+                {linearOn && <div className="section-label wizard-whose">Linear</div>}
+                {linearOn && linearIssues === null && !error && <Skeleton label="Asking Linear…"><Bone w="85%" /><Bone w="70%" /><Bone w="78%" /></Skeleton>}
+                {linearOn && linearIssues?.length === 0 && !error && <div className="meta">{query.trim() ? "No Linear issues match." : "Your filter matches nothing right now. Type a key or some words."}</div>}
+                {linearIssues?.map((i) => (
+                  <button key={`linear-${i.key}`} type="button" role="option" aria-selected={ticket?.key === i.key && ticket.tracker === "linear"} className={cx("jira-item", ticket?.key === i.key && ticket.tracker === "linear" && "on")}
+                    onClick={() => { setTicket({ key: i.key, summary: i.summary, tracker: "linear" }); go(1); }}>
                     <span className="jira-key">{i.key}</span><span className="jira-summary">{i.summary}</span><small>{[i.type, i.status].filter(Boolean).join(" · ")}</small>
                   </button>
                 ))}
@@ -302,7 +317,7 @@ export function TicketWizard({ S, start, onClose, onStarted }: {
                 <div><dt>Where</dt><dd>{chosen?.name ?? "General"}{inWorktree ? <> · a new worktree on <code>{branch}</code></> : editable.length ? " · your own checkout" : ""}</dd></div>
                 <div><dt>Who</dt><dd>{member ? `${member.emoji} ${member.name}` : who}{who === "quartermaster" ? (review ? ` · the ${nameNow("Warden")} reviews the changes before it reports` : " · no review before it reports") : ""}</dd></div>
                 {mine && <div><dt>Ticket</dt><dd>moves to In progress as the work starts, and to Done when its pull request merges</dd></div>}
-                {!mine && S.settings?.jiraWrite?.on && S.settings.jiraWrite.moments?.start !== false && <div><dt>Jira</dt><dd>a comment says work has started{S.settings.jiraWrite.startStatus ? `, and the ticket moves to ${S.settings.jiraWrite.startStatus}` : ""}</dd></div>}
+                {!mine && (write => write?.on && write.moments?.start !== false && <div><dt>{TRACKERS[tracker].name}</dt><dd>a comment says work has started{write.startStatus ? `, and the ticket moves to ${write.startStatus}` : ""}</dd></div>)(S.settings?.[TRACKERS[tracker].write])}
               </dl>
               <label className="field">The brief
                 <textarea className="wizard-brief" aria-label="The brief" rows={11} value={brief ?? drafted} spellCheck={false} onChange={(ev) => setBrief(ev.target.value)} />
