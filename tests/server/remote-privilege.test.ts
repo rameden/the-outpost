@@ -202,6 +202,15 @@ test("review by another provider: turned on, or a provider approved for it, only
   const review = async () => { const s = await settings(); return { on: s.reviewOtherProvider, approved: (s.reviewers ?? []).filter((r: any) => r.approved).map((r: any) => r.id) }; };
   await refused("/api/quest-checks", { otherProvider: true });
   await refused("/api/quest-checks", { reviewer: { id: "openai", on: true } });
+  // Anything but a real true or false is turned down, from away and here alike: nothing reads it as on.
+  for (const value of [1, "true", {}, null]) {
+    for (const from of ["away", "here"] as const) {
+      for (const body of [{ otherProvider: value }, { reviewer: { id: "openai", on: value } }]) {
+        const r = await ask(from, "/api/quest-checks", body);
+        assert.equal(r.status, 400, `${JSON.stringify(body)} from ${from}: ${JSON.stringify(r.json)}`);
+      }
+    }
+  }
   assert.deepEqual(await review(), { on: false, approved: [] }, "nothing changed by trying");
   await allowed("here", "/api/quest-checks", { otherProvider: true, reviewer: { id: "openai", on: true } });
   assert.deepEqual(await review(), { on: true, approved: ["openai"] });

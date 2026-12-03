@@ -319,3 +319,49 @@ test("comments kept from the last study back a rule with a new one, so feedback 
     { number: 49, title: "", author: "", mergedAt: day(1), comments: [{ id: "e2", pr: 49, author: "omar", body: "Date the migrations." }] }];
   assert.deepEqual(s.parseRules(JSON.stringify([{ rule, comments: ["e1", "e2"] }]), s.readMerged([]), earlier), []);
 });
+
+test("an old mark with a burst of merges just after it: the window narrows far enough to read the oldest, and nothing is passed over", async () => {
+  const project = c.addProject({ name: "Burst", links: [addLink(repoDir).name] });
+  await s.studyPullRequests(project.id, { fetch: async () => answer([pr(1, "2000-01-01T00:00:00Z")]), ask: async () => "[]" });
+  // 340 merged a second apart, right after a mark 26 years old: sixteen halvings stop hours wide.
+  const at = (i: number) => new Date(Date.parse("2000-01-01T00:00:01Z") + i * 1000).toISOString().replace(".000Z", "Z");
+  const prs = many(2000, 340, at);
+  const now = () => new Date("2026-12-01T00:00:00Z");
+  const one = await s.studyPullRequests(project.id, { fetch: fakeGitHub(prs), ask: async () => "[]", now });
+  assert.ok(one.read >= s.READ_MAX / 2 && one.read <= s.READ_MAX, `read ${one.read}`);
+  assert.doesNotMatch(one.says, /passed over/);
+  assert.equal(one.left, 340 - one.read);
+  const two = await s.studyPullRequests(project.id, { fetch: fakeGitHub(prs), ask: async () => "[]", now });
+  assert.equal(one.read + two.read, 340);
+  assert.equal(s.studyMark(project.id)?.since, at(339));
+});
+
+test("more than one study's worth merged in a single second: one study's worth is read, and the rest is said to be passed over", async () => {
+  const project = c.addProject({ name: "Crowded", links: [addLink(repoDir).name] });
+  await s.studyPullRequests(project.id, { fetch: async () => answer([pr(1, "2026-11-01T00:00:00Z")]), ask: async () => "[]" });
+  const prs = many(3000, 340, () => "2026-11-01T00:00:01Z");
+  const r = await s.studyPullRequests(project.id, { fetch: fakeGitHub(prs), ask: async () => "[]", now: () => new Date("2026-12-01T00:00:00Z") });
+  assert.equal(r.read, s.READ_MAX);
+  assert.equal(r.left, undefined, "nothing is said to be left for the next study");
+  assert.match(r.says, /340 pull requests were merged within one second of 2026-11-01T00:00:00Z, more than one study reads \(300\): 40 of them are passed over\./);
+  assert.doesNotMatch(r.says, /left for the next/);
+  assert.equal(s.studyMark(project.id)?.since, "2026-11-01T00:00:01Z", "and the next study goes on from after that second");
+});
+
+test("a digest cut between two merged in the same second: the one not shown is read next time, and the one shown isn't shown again", async () => {
+  const project = c.addProject({ name: "Same second", links: [addLink(repoDir).name] });
+  await s.studyPullRequests(project.id, { fetch: async () => answer([pr(1, "2026-10-01T10:00:00Z")]), ask: async () => "[]" });
+  const long = (i: number) => ({ threads: [{ path: `src/m${i}.ts`, comments: Array.from({ length: 12 }, (_, j) => say(user("ines"), `Point ${j} on change ${i}: ${"this needs another look before it ships. ".repeat(14)}`)) }] });
+  const T = "2026-11-05T12:00:00Z";
+  const prs = many(400, 14, () => T, long);
+  const shown: number[] = [];
+  const ask = async (_sys: string, prompt: string) => { shown.push(...[...prompt.split("# Comments from earlier studies")[0].matchAll(/## PR #(\d+):/g)].map((x) => Number(x[1]))); return "[]"; };
+  const first = await s.studyPullRequests(project.id, { fetch: fakeGitHub(prs), ask });
+  assert.ok(first.read > 0 && first.read < 14, `read ${first.read}`);
+  assert.equal(s.studyMark(project.id)?.since, "2026-11-05T11:59:59Z", "the mark backs off to just before that second");
+  assert.deepEqual(s.studyMark(project.id)?.shownAtMark, shown);
+  for (let i = 0; i < 5 && shown.length < 14; i++) await s.studyPullRequests(project.id, { fetch: fakeGitHub(prs), ask });
+  assert.deepEqual(shown.slice().sort((a, b) => a - b), prs.map((p) => p.number), "each shown once, none skipped");
+  assert.equal(s.studyMark(project.id)?.since, T);
+  assert.equal(s.studyMark(project.id)?.shownAtMark, undefined);
+});
