@@ -1,5 +1,5 @@
-// The snowman contest: it needs a flat, clear stretch with snow on it, and when it runs two snowmen
-// get built, judged, and one loses its head, all on timers that stop when it's taken away.
+// Building snowmen: it needs a flat, clear stretch with snow on it, and when it runs two snowmen get
+// built and one, given a top hat, comes alive and runs off, all on timers that stop when it's taken away.
 import { act, cleanup, render } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { Stage } from "../scene.ts";
@@ -39,24 +39,35 @@ test("the lowest stretch is picked when a dip is wanted", () => {
   expect(Math.abs((x as number) - 205 * 3)).toBeLessThan(60);
 });
 
-test("builds two snowmen, judges them, drops a head and ends", () => {
+test("builds two snowmen, and the one in a top hat comes alive and runs off", () => {
   const d = doing();
-  const { container, unmount } = render(<SNOWMEN.View stage={fakeStage()} doing={d} rand={() => 0.5} />);
+  const stage = fakeStage();
+  const { container, unmount } = render(<SNOWMEN.View stage={stage} doing={d} rand={() => 0.5} />);
+  const men = () => [...container.querySelectorAll<HTMLElement>(".sm-man")];
   act(() => { vi.advanceTimersByTime(1000); });
-  expect(container.textContent).toContain("Ready, steady, snow!");
+  expect(container.textContent).toContain("Roll, roll, roll!");
   act(() => { vi.advanceTimersByTime(1500); });
   expect(container.querySelectorAll(".sm-roll").length).toBe(2);
-  act(() => { vi.advanceTimersByTime(10_000); }); // 12.5s: both dressed
-  expect(container.querySelectorAll(".sm-head").length).toBe(2);
   expect(d.dig).toHaveBeenCalled();
-  act(() => { vi.advanceTimersByTime(8000); }); // 20.5s: score cards
-  expect(container.textContent).toContain("Nine! And a three.");
-  act(() => { vi.advanceTimersByTime(3000); }); // 23.5s: a ribbon, a head off
-  expect(container.querySelector(".sm-ribbon")).not.toBeNull();
-  expect(container.querySelector(".sm-head.fell")).not.toBeNull();
-  act(() => { vi.advanceTimersByTime(2000); }); // 25.5s: the judge is hit
-  expect(container.querySelector(".sm-hit")).not.toBeNull();
-  act(() => { vi.advanceTimersByTime(3000); });
+  act(() => { vi.advanceTimersByTime(11_000); }); // 13.5s: both built, and the top hat held up
+  expect(men().length).toBe(2);
+  expect(container.textContent).toContain("One last thing...");
+  expect(container.querySelector(".sm-held")).not.toBeNull();
+  const from = parseFloat(men()[0].style.left);
+  act(() => { vi.advanceTimersByTime(2000); }); // 15.5s: it's on, and the snowman's sparkling and wiggling
+  expect(container.querySelector(".sm-held")).toBeNull();
+  expect(container.querySelectorAll(".sm-sparkle").length).toBeGreaterThan(0);
+  expect(container.querySelector(".sm-body.alive")).not.toBeNull();
+  act(() => { vi.advanceTimersByTime(2000); }); // 17.5s
+  expect(container.textContent).toContain("Hello!");
+  act(() => { vi.advanceTimersByTime(3000); }); // 20.5s: off it goes, its builder after it
+  expect(container.textContent).toContain("Wait! My hat!");
+  expect(container.querySelector(".sm-body.bound-a, .sm-body.bound-b")).not.toBeNull();
+  expect(parseFloat(men()[0].style.left)).not.toBe(from);
+  expect(parseFloat(men()[1].style.left)).toBeGreaterThan(0);
+  act(() => { vi.advanceTimersByTime(9000); });
+  const gone = parseFloat(men()[0].style.left);
+  expect(gone < 0 || gone > stage.width).toBe(true);
   expect(d.done).toHaveBeenCalledTimes(1);
   unmount();
   expect(vi.getTimerCount()).toBe(0);
@@ -79,5 +90,6 @@ test("goes on if the drift changes under it", () => {
   const deeper = fakeStage({ drift: Array<number>(COLUMNS).fill(6) });
   rerender(<SNOWMEN.View stage={deeper} doing={d} rand={() => 0.5} />);
   act(() => { vi.advanceTimersByTime(25_000); });
-  expect(container.querySelector(".sm-ribbon")).not.toBeNull();
+  expect(container.querySelectorAll(".sm-man").length).toBe(2);
+  expect(d.done).toHaveBeenCalledTimes(1);
 });
