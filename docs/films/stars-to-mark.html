@@ -7,15 +7,13 @@
 <title>Outpost Stars to Mark</title>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Young+Serif&family=Figtree:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap">
 <style>
-/* Layout: the last shot of Ground to Sky (ground-to-sky.html) on its own, as a seamless loop. The sky of what the crew
-   remembers spirals in and settles into the mark and the name, holds, then winds back out the same way round to the
-   sky it started from. The stars are the film's own: same seed, same places. A plain transport bar sits under the stage.
-   ?mark leaves the name off and centres the mark alone. */
+/* Layout: the last shot of Ground to Sky (ground-to-sky.html) on its own, as a seamless loop, and nothing else: stars
+   spiral in and settle into the mark, it holds, then they wind back out the same way round to the sky they started
+   from. A plain transport bar sits under the stage. */
 :root {
   --page: #f0e8da; --bg: #f5efe4; --deep: #e0d2ba; --zenith: #eadcc4; --surface: #fffcf6; --border: #e2d7c5; --border-strong: #cdbfa8; --line: #c2b196;
   --logo-ink: #14233f; --text: #2a231c; --muted: #5d5247; --faint: #72675b;
   --accent: #9e5c0c; --logo-dot: #b97a12;
-  --c-qm: #9e5c0c; --c-scout: #3f7d3a; --c-scribe: #6a55c9; --c-art: #b4572a; --c-warden: #3d5f9e; --c-pilot: #9b4ea3;
   --shade: rgba(60, 40, 20, .16); --on-dark: 0;
   --body: "Figtree", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
   --mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace;
@@ -25,8 +23,7 @@
     --page: #0d0b0a; --bg: #13110f; --deep: #070605; --zenith: #14233f; --surface: #1b1815; --border: #312b25; --border-strong: #453d34; --line: #574c40;
     --logo-ink: #f3ede0; --text: #efe7da; --muted: #ab9f93; --faint: #90867b;
     --accent: #f0a640; --logo-dot: #d9982b;
-    --c-qm: #f0a640; --c-scout: #93c47d; --c-scribe: #ada2f2; --c-art: #e8935f; --c-warden: #8fb0ea; --c-pilot: #d79be0;
-    --shade: rgba(0, 0, 0, .5); --on-dark: 1;
+      --shade: rgba(0, 0, 0, .5); --on-dark: 1;
     color-scheme: dark;
   }
 }
@@ -34,7 +31,6 @@
   --page: #0d0b0a; --bg: #13110f; --deep: #070605; --zenith: #14233f; --surface: #1b1815; --border: #312b25; --border-strong: #453d34; --line: #574c40;
   --logo-ink: #f3ede0; --text: #efe7da; --muted: #ab9f93; --faint: #90867b;
   --accent: #f0a640; --logo-dot: #d9982b;
-  --c-qm: #f0a640; --c-scout: #93c47d; --c-scribe: #ada2f2; --c-art: #e8935f; --c-warden: #8fb0ea; --c-pilot: #d79be0;
   --shade: rgba(0, 0, 0, .5); --on-dark: 1;
   color-scheme: dark;
 }
@@ -64,7 +60,7 @@ body { background: var(--page); color: var(--text); font-family: var(--body); fo
 <body>
 <main class="wrap">
   <div class="stage" id="frame">
-    <canvas id="stage" width="1280" height="720" role="img" aria-label="A looping animation. A sky of stars, grouped by crew member, spirals in round a gold dot and settles into the Outpost mark: thick bands of ground on the left, thin orbits of sky on the right, and the gold dot. The name Outpost slides in beside it. After a pause the mark unwinds and the stars spiral back out to the sky they started from, and it begins again."></canvas>
+    <canvas id="stage" width="1280" height="720" role="img" aria-label="A looping animation. A sky of stars spirals in round a gold dot and settles into the Outpost mark: thick bands of ground on the left, thin orbits of sky on the right, and the gold dot. After a pause the mark unwinds and the stars spiral back out to the sky they started from, and it begins again."></canvas>
   </div>
   <div class="controls">
     <button type="button" id="play">Pause</button>
@@ -73,7 +69,7 @@ body { background: var(--page); color: var(--text); font-family: var(--body); fo
     <button type="button" id="theme" title="Follow the system, or force light or dark">Theme: auto</button>
     <button type="button" id="save" title="Records one full loop at 1920 × 1080 and downloads it">Save one loop</button>
   </div>
-  <p class="note">The end of <a href="ground-to-sky.html">Ground to Sky</a>, on its own and looping: the stars spiral into the mark, hold, and wind back out to the sky. Add <code>?mark</code> to the address for the mark without the name, or <code>?bare</code> for the stage alone. Save one loop records a single pass that joins end to start. Click the stage to pause.</p>
+  <p class="note">The end of <a href="ground-to-sky.html">Ground to Sky</a>, on its own and looping: the stars spiral into the mark, hold, and wind back out to the sky. Add <code>?bare</code> to the address for the stage alone. Save one loop records a single pass that joins end to start. Click the stage to pause.</p>
 </main>
 
 <script>
@@ -81,7 +77,7 @@ body { background: var(--page); color: var(--text); font-family: var(--body); fo
 'use strict';
 const cv = document.getElementById('stage'), ctx = cv.getContext('2d');
 const W = 1280, H = 720, PI = Math.PI, TAU = PI * 2, LOOP = 16;
-const Q = new URLSearchParams(location.search), MARK_ONLY = Q.has('mark'), BARE = Q.has('bare');
+const BARE = new URLSearchParams(location.search).has('bare');
 if (BARE) document.documentElement.classList.add('bare');
 
 // ---- small maths (the film's) ----
@@ -98,7 +94,6 @@ function rng(seed) { let a = seed >>> 0; return () => { a = a + 0x6D2B79F5 | 0; 
 // ---- the page's colours, read into the drawing ----
 const NAMES = {
   bg: '--bg', deep: '--deep', sky: '--zenith', line: '--line', ink: '--logo-ink', accent: '--accent', dot: '--logo-dot',
-  qm: '--c-qm', scout: '--c-scout', scribe: '--c-scribe', art: '--c-art', warden: '--c-warden', pilot: '--c-pilot',
 };
 const C = {}; let DARK = false;
 for (const n in NAMES) C[n] = [128, 128, 128];
@@ -109,7 +104,6 @@ function readTheme() {
 }
 const al = a => Math.round(clamp(a) * 1000) / 1000;
 const col = (n, a = 1) => { const c = C[n]; return 'rgba(' + c[0] + ',' + c[1] + ',' + c[2] + ',' + al(a) + ')'; };
-const mix = (n1, n2, u, a = 1) => { const p = C[n1], q = C[n2]; return 'rgba(' + Math.round(lerp(p[0], q[0], u)) + ',' + Math.round(lerp(p[1], q[1], u)) + ',' + Math.round(lerp(p[2], q[2], u)) + ',' + al(a) + ')'; };
 function disc(x, y, r) { ctx.beginPath(); ctx.arc(x, y, Math.max(0, r), 0, TAU); ctx.fill(); }
 function glow(x, y, r, n, a) {
   if (a <= .004 || r <= .5) return;
@@ -120,47 +114,18 @@ function glow(x, y, r, n, a) {
 
 // ---- the loop's clock: sky, in, the mark, out, sky ----
 // Every value that moves is the same at 0 and at LOOP, and anything that pulses does so a whole number of times per loop.
-const IN = { swirl: 1.4, land: 5.8, bands: 4.5, arcs: 4.8, dot: 5.2, name: 6.3 };
-const OUT = { name: 10.6, rise: 10.9, bands: 11.1, swirl: 11.3, home: 15.3, lines: 14.8 };
+const IN = { swirl: 1.4, land: 5.8, bands: 4.5, arcs: 4.8, dot: 5.2 };
+const OUT = { turn: 10.6, rise: 10.9, bands: 11.1, swirl: 11.3, home: 15.3 };   // turn: from here on the mark is going
 const TWINKLE = LOOP / 7, BREATHE = LOOP / 5;
 
-// ---- contour lines round each group of stars, as in the film ----
-const NP = 200;
-const NK = [[1, .085, 1.3, .22], [2, .11, 4.1, -.17], [3, .075, .6, .31], [5, .034, 2.2, -.4], [8, .017, 5, .52], [13, .008, 3.3, .6]];
-const noiseAt = (i, th) => { let n = 0; for (const q of NK) n += q[1] * Math.sin(q[0] * th + q[2] + i * q[3]); return n; };
-const noiseRow = i => Float32Array.from({ length: NP }, (_, j) => noiseAt(i, j / NP * TAU));
-function loop(row, cx, cy, r, amp) {
-  ctx.beginPath();
-  for (let j = 0; j <= NP; j++) { const jj = j % NP, th = jj / NP * TAU, q = r * (1 + amp * row[jj]); j ? ctx.lineTo(cx + q * Math.cos(th), cy + q * Math.sin(th)) : ctx.moveTo(cx + q * Math.cos(th), cy + q * Math.sin(th)); }
-  ctx.closePath();
-}
-
-// ---- the sky: the film's stars, made from the same seed in the same order so they land in the same places ----
+// ---- the sky: plain stars scattered over the whole stage, a few of them bright, and fainter dust behind ----
 const R = rng(20261120);
-const gauss = () => Math.sqrt(-2 * Math.log(1 - R() * .999)) * Math.cos(TAU * R());
-const CL = [
-  { key: 'qm', x: 0, y: 0, n: 13, sp: 62 },
-  { key: 'scout', x: -424, y: -92, n: 24, sp: 80 },
-  { key: 'scribe', x: -74, y: -190, n: 19, sp: 66 },
-  { key: 'art', x: 250, y: -150, n: 25, sp: 80 },
-  { key: 'warden', x: 300, y: 172, n: 16, sp: 62 },
-  { key: 'pilot', x: -300, y: 96, n: 14, sp: 44 },
-];
-const STARS = [];
-CL.forEach((c, ci) => {
-  c.rows = [0, 1, 2].map(q => noiseRow(31 + ci * 5 + q * 1.7));
-  c.big = [];
-  const turn = R() * TAU;
-  for (let i = 0; i < c.n; i++) {
-    const big = i < 6, ang = big ? turn + i / 6 * TAU * .86 + (R() - .5) * .5 : R() * TAU;
-    const rad = big ? c.sp * (.34 + .5 * R()) : Math.max(c.key === 'qm' ? 20 : 4, Math.min(Math.abs(gauss()) * c.sp * .55, c.sp * 1.12));
-    const s = { x: c.x + rad * Math.cos(ang), y: c.y + rad * Math.sin(ang) * .9, s: big ? 2.7 + R() * 1.7 : 1 + R() * 1.2, tone: c.key, ph: R() * TAU };
-    STARS.push(s); if (big) c.big.push(s);
-  }
+const STARS = Array.from({ length: 130 }, () => {
+  let x, y;
+  do { x = (R() * 2 - 1) * 660; y = (R() * 2 - 1) * 380; } while (Math.hypot(x, y) < 48);   // clear of the gold dot
+  const big = R() < .16;
+  return { x, y, s: big ? 2.6 + R() * 1.6 : 1 + R() * 1.1, ph: R() * TAU };
 });
-const addStar = (ci, dx, dy, s, more) => { const st = Object.assign({ x: CL[ci].x + dx, y: CL[ci].y + dy, s, tone: CL[ci].key, ph: R() * TAU }, more); STARS.push(st); return st; };
-addStar(3, 50, 46, 4.2);
-addStar(1, 38, 30, 2.1); addStar(1, 53, 40, 1.8); addStar(4, -36, -24, 1.2, { dim: .6 });
 const DUST = Array.from({ length: 640 }, () => { const a = R() * TAU, r = Math.sqrt(R()) * 860; return { x: r * Math.cos(a), y: r * Math.sin(a), s: .5 + R() * R() * 1.3, ph: R() * TAU }; });
 
 // ---- the mark, from the logo kit ----
@@ -180,7 +145,7 @@ for (const p of STARS.concat(DUST)) {
   p.a2 = p.a0; while (p.a2 < p.a1 + 1.2) p.a2 += TAU;     // the same place as a0, further round
   p.dOut = .3 * (1 - clamp(p.r0 / 860));                   // the far ones leave first, having furthest to go
 }
-const V = { fx: 640, fy: 360 };
+const V = { fx: 640, fy: 360 };   // the gold dot, in the middle of the stage throughout
 // a star's place at time t, and how settled into the mark it is (0 in the sky, 1 in the mark)
 function starAt(p, t) {
   if (t < OUT.rise) {
@@ -193,20 +158,11 @@ function starAt(p, t) {
 // how much of the star field shows: all of it in the sky, none while the solid mark stands in for it
 const field = t => t < OUT.rise ? 1 - smooth(prog(t, IN.land - .2, IN.land + .8)) : smooth(prog(t, OUT.rise, OUT.rise + .8));
 
-// ---- the name, and where the mark sits so mark and name together are centred ----
-function setName() { ctx.font = '700 120px Figtree, ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif'; ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic'; }
-function markHome() {
-  if (MARK_ONLY) return [640, 360];
-  setName(); const ww = ctx.measureText('Outpost').width;   // in logo units: the mark runs from -90 to 90, the name from 147 to 147 + ww
-  return [640 - (57 + ww) / 2 * MS, 360];
-}
-const nameIn = t => t < OUT.name ? smoother(prog(t, IN.name, IN.name + 1.6)) : 1 - smoother(prog(t, OUT.name, OUT.name + 1));
-
 // ---- drawing ----
 function backdrop(t) {
   const { fx, fy } = V;
   ctx.fillStyle = col('bg'); ctx.fillRect(0, 0, W, H);
-  const skyAmt = t < OUT.name ? 1 - smooth(prog(t, 5, 6.8)) : smooth(prog(t, 11.6, 13.6));
+  const skyAmt = t < OUT.turn ? 1 - smooth(prog(t, 5, 6.8)) : smooth(prog(t, 11.6, 13.6));
   if (skyAmt > 0) {
     const g = ctx.createRadialGradient(fx, fy, 0, fx, fy, 780);
     g.addColorStop(0, col('sky', (DARK ? .95 : .8) * skyAmt)); g.addColorStop(.55, col('sky', (DARK ? .42 : .4) * skyAmt)); g.addColorStop(1, col('sky', 0));
@@ -225,27 +181,15 @@ function backdrop(t) {
 }
 
 function sky(t) {
-  const { fx, fy } = V;
-  // the groups' contour lines and their brightest stars joined up, while the sky is at rest
-  const lineA = Math.max(1 - smooth(prog(t, IN.swirl - .2, IN.swirl + .8)), smooth(prog(t, OUT.lines, LOOP)));
-  if (lineA > 0) {
-    CL.forEach(c => {
-      ctx.strokeStyle = col('line'); ctx.lineWidth = 1;
-      [.5, .88, 1.27].forEach((q, n) => { loop(c.rows[n], fx + c.x, fy + c.y, c.sp * q, .6); ctx.globalAlpha = lineA * [.95, .75, .5][n]; ctx.stroke(); });
-      ctx.beginPath(); c.big.forEach((s, i) => i ? ctx.lineTo(fx + s.x, fy + s.y) : ctx.moveTo(fx + s.x, fy + s.y));
-      ctx.globalAlpha = lineA * .6; ctx.strokeStyle = col(c.key); ctx.lineWidth = 1.1; ctx.stroke();
-    });
-  }
   const a0 = field(t);
   if (a0 <= 0) { ctx.globalAlpha = 1; return; }
   for (const s of STARS) {
     const p = starAt(s, t);
     if (p[0] < -8 || p[0] > W + 8 || p[1] < -8 || p[1] > H + 8) continue;
     const size = lerp(s.s * (1 + .16 * Math.sin(TAU * t / TWINKLE + s.ph)), 1.25, p[2]);
-    const a = a0 * lerp(s.dim || 1, 1, p[2]);
-    ctx.fillStyle = mix(s.tone, 'ink', p[2]);
-    if (size > 2.4) { ctx.globalAlpha = a * .17; disc(p[0], p[1], size * 2.7); }
-    ctx.globalAlpha = a; disc(p[0], p[1], size);
+    ctx.fillStyle = col('ink');
+    if (size > 2.4) { ctx.globalAlpha = a0 * .17; disc(p[0], p[1], size * 2.7); }
+    ctx.globalAlpha = a0; disc(p[0], p[1], size);
   }
   ctx.globalAlpha = 1;
 }
@@ -253,8 +197,8 @@ function sky(t) {
 // The gold dot: a star among the others in the sky, the dot of the mark in the middle.
 function dot(t) {
   const { fx, fy } = V;
-  const r = t < OUT.name ? lerp(4.6, MARK_DOT, outBack(prog(t, IN.dot, IN.dot + 1.4))) : lerp(MARK_DOT, 4.6, smoother(prog(t, 11.2, 12.6)));
-  const gi = (t < OUT.name ? .62 * (1 - smooth(prog(t, 4.4, 6.2))) : .62 * smooth(prog(t, 11.4, 13))) * (1 + .1 * Math.sin(TAU * t / BREATHE));
+  const r = t < OUT.turn ? lerp(4.6, MARK_DOT, outBack(prog(t, IN.dot, IN.dot + 1.4))) : lerp(MARK_DOT, 4.6, smoother(prog(t, 11.2, 12.6)));
+  const gi = (t < OUT.turn ? .62 * (1 - smooth(prog(t, 4.4, 6.2))) : .62 * smooth(prog(t, 11.4, 13))) * (1 + .1 * Math.sin(TAU * t / BREATHE));
   glow(fx, fy, Math.max(r * 4.3, 26), 'accent', .62 * gi);
   ctx.globalAlpha = 1; ctx.fillStyle = col('dot'); disc(fx, fy, r);
 }
@@ -262,8 +206,8 @@ function dot(t) {
 function mark(t) {
   const { fx, fy } = V;
   // in: each band and arc sweeps round from the top; out: they sweep back the way they came, outer ones last
-  const bandP = b => t < OUT.name ? outCubic(prog(t, IN.bands + b * .22, IN.bands + 1.5 + b * .22)) : 1 - inCubic(prog(t, OUT.bands + (2 - b) * .18, OUT.bands + 1.2 + (2 - b) * .18));
-  const arcP = n => t < OUT.name ? outCubic(prog(t, IN.arcs + n * .22, IN.arcs + 1.5 + n * .22)) : 1 - inCubic(prog(t, OUT.bands + .1 + (2 - n) * .18, OUT.bands + 1.3 + (2 - n) * .18));
+  const bandP = b => t < OUT.turn ? outCubic(prog(t, IN.bands + b * .22, IN.bands + 1.5 + b * .22)) : 1 - inCubic(prog(t, OUT.bands + (2 - b) * .18, OUT.bands + 1.2 + (2 - b) * .18));
+  const arcP = n => t < OUT.turn ? outCubic(prog(t, IN.arcs + n * .22, IN.arcs + 1.5 + n * .22)) : 1 - inCubic(prog(t, OUT.bands + .1 + (2 - n) * .18, OUT.bands + 1.3 + (2 - n) * .18));
   ctx.save(); ctx.translate(fx, fy); ctx.scale(MS, MS);
   ctx.fillStyle = col('ink');
   BANDS.forEach(([ri, ro], b) => {
@@ -286,13 +230,6 @@ function mark(t) {
     if (op > 0) { ctx.fillStyle = col('dot'); disc(q * Math.SQRT1_2, -q * Math.SQRT1_2, 9 * op); }
   });
   ctx.restore();
-  // the name, wiped in from the left and back out to it
-  const wp = MARK_ONLY ? 0 : nameIn(t);
-  if (wp > 0) {
-    ctx.save(); ctx.translate(fx - 100 * MS, fy - 100 * MS); ctx.scale(MS, MS);
-    ctx.beginPath(); ctx.rect(236, 20, 460 * wp, 170); ctx.clip();
-    ctx.globalAlpha = smooth(prog(wp, 0, .3)); ctx.fillStyle = col('ink'); ctx.translate(-16 * (1 - wp), 0); setName(); ctx.fillText('Outpost', 247, 142); ctx.restore();
-  }
   ctx.globalAlpha = 1;
 }
 
@@ -305,9 +242,6 @@ function vignette() {
 function render(t) {
   const px = cv.width / W;
   ctx.setTransform(px, 0, 0, px, 0, 0); ctx.globalAlpha = 1;
-  // the sky is centred on the gold dot; as the mark forms it moves over to make room for the name, and back as it goes
-  const [mx, my] = markHome(), u = t < OUT.name ? smoother(prog(t, IN.swirl, IN.swirl + 5)) : 1 - smoother(prog(t, 11, 14.4));
-  V.fx = lerp(640, mx, u); V.fy = lerp(360, my, u);
   backdrop(t); sky(t); dot(t); mark(t); vignette();
 }
 
@@ -346,7 +280,7 @@ saveB.addEventListener('click', () => {
   rec.ondataavailable = e => { if (e.data.size) chunks.push(e.data); };
   rec.onstop = () => {
     const blob = new Blob(chunks, { type: recType.split(';')[0] }), a = document.createElement('a');
-    a.href = URL.createObjectURL(blob); a.download = 'outpost-stars-to-mark' + (MARK_ONLY ? '-mark' : '') + '-' + (DARK ? 'dark' : 'light') + (recType.startsWith('video/mp4') ? '.mp4' : '.webm');
+    a.href = URL.createObjectURL(blob); a.download = 'outpost-stars-to-mark-' + (DARK ? 'dark' : 'light') + (recType.startsWith('video/mp4') ? '.mp4' : '.webm');
     document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
     rec = null; saveB.textContent = 'Save one loop'; saveB.disabled = false; redraw();
   };
@@ -368,7 +302,6 @@ function frame(now) {
 if (window.ResizeObserver) new ResizeObserver(redraw).observe(cv); else addEventListener('resize', redraw);
 matchMedia('(prefers-color-scheme: dark)').addEventListener('change', redraw);
 setPlaying(playing); redraw(); sync();
-if (document.fonts && document.fonts.load) document.fonts.load('700 120px Figtree').then(() => render(t), () => {});
 requestAnimationFrame(frame);
 })();
 </script>
