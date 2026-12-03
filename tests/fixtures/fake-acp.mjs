@@ -135,7 +135,7 @@ async function prompt(id, text) {
       // Its answer is still on its way out when it goes: something it started, which holds the
       // same output, writes it a moment after this process has exited.
       const answer = JSON.stringify({ jsonrpc: "2.0", id, result: { stopReason: "end_turn" } });
-      spawn(process.execPath, ["-e", "setTimeout(()=>process.stdout.write(process.env.FAKE_ANSWER+'\\n'),200)"], { env: { ...process.env, FAKE_ANSWER: answer }, stdio: ["ignore", "inherit", "ignore"] });
+      spawn(process.execPath, ["-e", "setTimeout(()=>process.stdout.write(process.env.FAKE_ANSWER+'\\n'),50)"], { env: { ...process.env, FAKE_ANSWER: answer }, stdio: ["ignore", "inherit", "ignore"] });
       process.exit(step.answerThenExit);
     }
   }

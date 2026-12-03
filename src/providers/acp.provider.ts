@@ -203,7 +203,7 @@ type Pending = { ok: (v: any) => void; no: (e: Error) => void };
 export class AcpError extends Error {
   constructor(message: string, readonly code?: number, readonly data?: unknown) { super(message); }
 }
-let killAfterMs = 2_000;
+let killAfterMs = 2_000, exitWaitMs = 1_000;
 export class AcpConnection {
   private next = 1;
   private pending = new Map<number, Pending>();
@@ -224,7 +224,7 @@ export class AcpConnection {
     // What it wrote before it ended is read to the end first ("close" comes after its output is
     // all in; "exit" can come before), so an answer it had already given isn't lost to an exit
     // code. A second is as long as that's waited for: something it started may hold the pipe open.
-    child.once("exit", (code, signal) => { setTimeout(() => this.end(ended(code, signal)), 1_000).unref(); });
+    child.once("exit", (code, signal) => { setTimeout(() => this.end(ended(code, signal)), exitWaitMs).unref(); });
     child.once("close", (code, signal) => this.end(ended(code, signal)));
   }
   // It's over, for this reason: whatever was still waiting for an answer hears so now.
@@ -382,9 +382,9 @@ export const QUIET_LIMIT_MS = 10 * 60_000;
 // camp's own cancel (out of turns, over budget).
 const STOP_GRACE_MS = 2_000, CANCEL_GRACE_MS = 5_000, SELF_TEST_MS = 90_000;
 let quietLimit = QUIET_LIMIT_MS, quietCheck = 15_000, toolsWaitMs = 10_000, cancelGraceMs = CANCEL_GRACE_MS, selfTestMs = SELF_TEST_MS;
-export function setRunnerTimingForTests(o: { quietMs?: number; every?: number; toolsWaitMs?: number; cancelGraceMs?: number; killAfterMs?: number; keepMs?: number; selfTestMs?: number } | null) {
+export function setRunnerTimingForTests(o: { quietMs?: number; every?: number; toolsWaitMs?: number; cancelGraceMs?: number; killAfterMs?: number; exitWaitMs?: number; keepMs?: number; selfTestMs?: number } | null) {
   quietLimit = o?.quietMs ?? QUIET_LIMIT_MS; quietCheck = o ? o.every ?? 10 : 15_000; toolsWaitMs = o?.toolsWaitMs ?? 10_000;
-  cancelGraceMs = o?.cancelGraceMs ?? CANCEL_GRACE_MS; killAfterMs = o?.killAfterMs ?? 2_000; keepMs = o?.keepMs ?? 5 * 60_000; selfTestMs = o?.selfTestMs ?? SELF_TEST_MS;
+  cancelGraceMs = o?.cancelGraceMs ?? CANCEL_GRACE_MS; killAfterMs = o?.killAfterMs ?? 2_000; exitWaitMs = o?.exitWaitMs ?? 1_000; keepMs = o?.keepMs ?? 5 * 60_000; selfTestMs = o?.selfTestMs ?? SELF_TEST_MS;
 }
 const tokens = (chars: number) => Math.ceil(chars / 4);
 const sizeOf = (v: unknown): number => { try { return typeof v === "string" ? v.length : JSON.stringify(v)?.length ?? 0; } catch { return 0; } };

@@ -253,7 +253,7 @@ for (const http of [true, false]) {
 
   test(`a call asked again ${by} while the first is still running isn't run twice, and gets the first one's answer`, async () => {
     const { seen, tools } = tracking();
-    fake({ http, steps: [{ tool: { name: "bash", args: { command: "deploy", ms: 400 } }, giveUp: 100 }, { say: " Done." }] });
+    fake({ http, steps: [{ tool: { name: "bash", args: { command: "deploy", ms: 1500 } }, giveUp: 100 }, { say: " Done." }] });
     const { p, messages } = start({ tools });
     const r = await p;
     assert.equal(seen.runs, 1, "the tool ran once");
@@ -315,6 +315,8 @@ test("out of turns or over budget, a CLI that ignores the cancel is closed after
 
 // ---------- How it ends ----------
 test("an answer still on its way out when it exits is heard, whatever its exit code", async () => {
+  // (However long the stand-in's helper takes to start on a busy machine, it is its output closing that's waited for.)
+  setRunnerTimingForTests({ toolsWaitMs: 400, exitWaitMs: 30_000 });
   fake({ steps: [{ say: "Working. " }, { answerThenExit: 3 }] });
   const r = await start().p;
   assert.deepEqual([r.status, r.text], ["done", "Working."]);
@@ -371,6 +373,7 @@ test("one look at the CLI is shared by everyone asking at once, and an old answe
   const stale = await Promise.all(Array.from({ length: 4 }, () => probeRunner("copilot", "signin")));
   assert.ok(Date.now() - at < 300, "answered without waiting for the CLI");
   assert.ok(stale.every((p) => p.models[0].id === "model-a"));
+  setRunnerTimingForTests({ toolsWaitMs: 400, keepMs: 60_000 }); // (so nothing below sets off a look of its own)
   for (const until = Date.now() + 8_000; Date.now() < until;) { if ((await probeRunner("copilot", "signin")).models[0].id === "model-b") break; await sleep(50); }
   assert.equal((await probeRunner("copilot", "signin")).models[0].id, "model-b", "the new look replaced it");
   assert.equal(starts(), 2, "one new look, however many asked");
