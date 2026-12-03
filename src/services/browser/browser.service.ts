@@ -90,6 +90,7 @@ type Tab = BrowserTab & {
   said?: BrowserDialogSaid[]; // a crew tab: the dialogs its page put up since its crew member was last told
   saidMore?: number; // and how many before those weren't kept
   answered?: number; // the status its page's own request was answered with (requestsChanged)
+  navAt?: number; // when that request was made: an older one's late news doesn't change it
   asked?: Set<() => void>; // input of yours waiting for Chrome's answer, to be told if a dialog opens instead (inputTab)
   context?: string; // Chrome's browser context it's in: the crew's (crewContext), or the default one, yours
   refused?: string; // it was turned back from an address the crew is kept out of (why), and its crew member hasn't been told yet
@@ -792,9 +793,9 @@ function landed(t: Tab, url: string) {
 
 // Chrome is holding something new before its first request: a tab, or a frame or worker that has
 // a process of its own. A tab, yours or the crew's, goes on when its own session has been sent
-// what it's set up with, a crew tab's gate first (attach lets it go); a worker of yours at once. A frame or a worker inside a crew tab, or a worker crew
-// pages share, gets the gate on the session Chrome held it by, and goes on then; one that can't be
-// given it stays held.
+// what it's set up with, a crew tab's gate first (attach lets it go); a worker of yours at once. A
+// frame or a worker inside a crew tab, or a worker crew pages share, gets the gate on the session
+// Chrome held it by, and goes on then; one that can't be given it stays held.
 function held1st(c: Chrome, p: { sessionId: string; targetInfo: TargetInfo & { type?: string }; waitingForDebugger?: boolean }, outer: string | undefined) {
   const { sessionId, targetInfo: info } = p;
   const go = () => void c.cdp.send("Runtime.runIfWaitingForDebugger", {}, sessionId).catch(() => {});
@@ -1225,8 +1226,11 @@ function catchUp(w: Watcher) {
 function requestsChanged(t: Tab, rows: BrowserRequest[]) {
   if (!rows.length) return;
   for (const r of rows) {
-    // (The page's own request: what it was answered with is the tab's to say, a 401 or a 500 above all.)
-    if (r.nav && t.answered !== r.status) { t.answered = r.status; stateChanged(); }
+    // (The page's own request, the newest of them: what it was answered with is the tab's to say, a 401 or a 500 above all.)
+    if (r.nav && r.at >= (t.navAt ?? 0)) {
+      t.navAt = r.at;
+      if (t.answered !== r.status) { t.answered = r.status; stateChanged(); }
+    }
     const at = ++stamps;
     t.netAt.set(r.id, at);
     for (const w of watchers) if (w.tab === t.id) feed(w, "network", r, at);

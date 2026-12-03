@@ -760,16 +760,16 @@ test("a real Chrome: a page that reads its stream late over a real connection is
   });
   try {
     await until("the stream to begin", () => got.some((e) => e.event === "state"));
-    // It stops reading, and the page says far more than a connection holds: 4,000 lines of 2,000
+    // It stops reading, and the page says far more than a connection holds: 8,000 lines of 2,000
     // letters. The 200 the tab keeps are 400 KB, several times what the stream takes in one go.
     reading.pause();
     const { send } = await b.tabDriver(tab.id);
-    await send("Runtime.evaluate", { expression: "for (let i = 0; i < 4000; i++) console.log('line ' + i + ' ' + 'x'.repeat(2000))" });
-    await until("the tab to have them all", () => b.consoleOf(tab.id).at(-1)?.text.startsWith("line 3999 "));
+    await send("Runtime.evaluate", { expression: "for (let i = 0; i < 8000; i++) console.log('line ' + i + ' ' + 'x'.repeat(2000))" });
+    await until("the tab to have them all", () => b.consoleOf(tab.id).at(-1)?.text.startsWith("line 7999 "), 30_000);
     await sleep(300);
     reading.resume();
     const texts = () => got.filter((e) => e.event === "console").map((e) => Number(e.data.text.split(" ")[1]));
-    await until("the last line to arrive", () => texts().includes(3999), 20_000);
+    await until("the last line to arrive", () => texts().includes(7999), 20_000);
     // Then nothing: the page is quiet, so the stream is (a frame or a ping at most).
     const then = bytes;
     await sleep(1500);
@@ -777,7 +777,7 @@ test("a real Chrome: a page that reads its stream late over a real connection is
     const lines = texts();
     assert.deepEqual(lines, [...new Set(lines)], "no line is sent twice");
     assert.deepEqual(lines, [...lines].sort((a, z) => a - z), "and they come in order");
-    assert.deepEqual(lines.slice(-200), Array.from({ length: 200 }, (_, i) => 3800 + i), "the 200 the tab keeps, all of them");
+    assert.deepEqual(lines.slice(-200), Array.from({ length: 200 }, (_, i) => 7800 + i), "the 200 the tab keeps, all of them");
     assert.equal(got.filter((e) => e.event === "clear").length, 0);
   } finally {
     reading.destroy();
