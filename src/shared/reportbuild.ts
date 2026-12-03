@@ -84,27 +84,34 @@ const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 // that could be either is masked, and what's let off is only what says plainly it's something else.
 //
 // A word that is one, whole:
-const CREDENTIAL_WORD = /^(pass|pw|mfa|otp|totp|tan|ssn|cvv|cvc|credentials?|senha|sifre|parola|heslo|haslo|salasana)$/;
+const CREDENTIAL_WORD = /^(pass|pw|mfa|otp|totp|ssn|cvv|cvc|credentials?|mnemonic|senha|sifre|parola|heslo|haslo|salasana)$/;
 // A stem that is one wherever it's written in a word. (secret and token only at a word's end, otp
-// and ssn at its start or end and pin after a word that says whose: "secretary", "tokenizer",
-// "otpimize", "footprint", "businessname", "assn", "spinner".)
+// at its start or end, and ssn, pass and pin at its start or after a word that says whose:
+// "secretary", "tokenizer", "otpimize", "footprint", "businessname", "assn", "lessn", "compass",
+// "spinner".)
+const WHOSE = "new|old|user|current|confirm|my|your|login|account|admin|member|employee|customer|full|tax";
 const CREDENTIAL_STEM = new RegExp([
-  "password|passwd|passwort|kennwort|wachtwoord|losenord|contrasen|motdepasse|passcode|passphrase|pwd|apikey|secretkey|authorization|creditcard|cardnumber|verificationcode|securitycode",
-  "secret$|token$|^ssn|(?<!a)ssn$|otp$|^otp(code|token|value|auth|secret|key|pass|pin|sms)$",
-  "^(new|old|user|card|current|confirm|atm|my|your|verify|security|login|account|debit|credit|sim|enter)pin$|pin(number|num|no)$",
+  "password|passwd|passwort|kennwort|wachtwoord|losenord|contrasen|motdepasse|passcode|passphrase|pwd|apikey|secretkey|authorization|creditcard|cardnumber|verificationcode|securitycode|socialsecurity",
+  `secret$|token$|^ssn|^(${WHOSE})ssn$|^(${WHOSE}|root|db)pass$|otp$|^otp(code|token|value|auth|secret|key|pass|pin|sms)$`,
+  `^(${WHOSE}|card|atm|verify|security|debit|credit|sim|enter)pin$|pin(number|num|no)$`,
 ].join("|"));
 // Words that are one together, written apart or run together, from where a word starts:
 // api_key, accessKey, card-number, credit_card, one_time_code, twoFactorCode, verifyCode, mot_de_passe.
-const CREDENTIAL_RUN = /^((api|access|private|secret|auth|encryption|signing)key|card(num|number|cvc|cvv|csc|code|pin)|cc(num|number|cvc|cvv|csc|code)|creditcard|debitcard|onetime|twofactor|motdepasse|(verify|verification|security|auth|access|sms|mfa|login|confirmation|recovery|backup)code)/;
+const CREDENTIAL_RUN = /^((api|access|private|secret|auth|encryption|signing)key|card(num|number|cvc|cvv|csc|code|pin)|cc(num|number|cvc|cvv|csc|code)|creditcard|debitcard|onetime|twofactor|motdepasse|socialsecurity|(seed|recovery|backup|mnemonic)phrase|(verify|verification|security|auth|access|sms|mfa|login|confirmation|recovery|backup)code)/;
 // A PIN is one where the name ends with it or goes on to say so, and not where it's a pin on a
 // map ("map_pin", "drop-pin", "pin-to-top"), nor a PIN code, which is a postcode in India and on
 // every address form there. CSC is a card's code alone or as a code, and otherwise most often
-// country, state and city.
-const PIN_THEN = /^(number|num|no|confirm|confirmation|again|entry)$/, NOT_A_PIN = /^(map|drop|dropped|push|location|marker|geo|hair|safety|bowling)$/, CSC_THEN = /^(code|number|num|no)$/;
-// What a name ends in when it's about a credential and doesn't hold one (token_count,
-// secretQuestion, password_reset_email, mfa_method), as a word or run on to the end of one
-// (creditcardtype, pwdless).
-const ABOUT = "count|question|hint|email|length|strength|expiry|expires|expiration|ttl|types?|policy|url|link|label|name|description|enabled|required|methods?|region|status|mode";
+// country, state and city; TAN is a bank's code the same way, and otherwise a colour.
+const PIN_THEN = /^(number|num|no|confirm|confirmation|again|entry|digits?)$/, NOT_A_PIN = /^(map|drop|dropped|push|location|marker|geo|hair|safety|bowling)$/, CSC_THEN = /^(code|number|num|no)$/;
+// What a name ends in when it's about a credential and can't be holding one, as a word or run on
+// to the end of one (creditcardtype, pwdless). Only endings whose value is something else by its
+// nature: a number of them or of their characters (count, length), a measure (strength), a time
+// (expiry, expires, expiration, ttl), a yes or no (enabled, required), which kind out of a few
+// (type: bearer, visa), and words that are shown to anyone who asks and aren't the credential (a
+// hint, a security question; its answer is masked). Anything else it ends in could be where the
+// credential itself goes (secret_url, token_link, otp_email, secret_name, password_mode), and is
+// masked.
+const ABOUT = "count|question|hint|length|strength|expiry|expires|expiration|ttl|types?|enabled|required";
 const ABOUT_ONE = new RegExp(`^(${ABOUT})$`), ABOUT_RUN = new RegExp(`(password|passwd|pwd|token|secret|creditcard|card|key|otp|pin|mfa|code)(${ABOUT}|less)$`);
 // And what only says what the element is: txtPasswordId, secret-input-id, password_field.
 const ELEMENT_WORD = /^(id|input|field|box|txt|text|value|ctrl|control|el|elem|element)$/;
@@ -112,7 +119,7 @@ const ELEMENT_WORD = /^(id|input|field|box|txt|text|value|ctrl|control|el|elem|e
 const CREDENTIAL_ELSEWHERE = /пароль|密码|密碼|パスワード|비밀번호|كلمة|סיסמ/;
 function credentialToken(token: string): boolean {
   if (CREDENTIAL_ELSEWHERE.test(token.toLowerCase())) return true;
-  const latin = token.normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/2fa/gi, " twofactor ");
+  const latin = token.replace(/ł/g, "l").replace(/Ł/g, "L").replace(/ß/g, "ss").normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/2fa/gi, " twofactor ");
   const words = latin.replace(/([a-z])([A-Z])/g, "$1 $2").replace(/([A-Z]+)([A-Z][a-z])/g, "$1 $2").toLowerCase().split(/[^a-z]+/).filter(Boolean);
   while (words.length > 1 && ELEMENT_WORD.test(words.at(-1)!)) words.pop();
   while (words.length > 1 && ELEMENT_WORD.test(words[0])) words.shift();
@@ -120,7 +127,7 @@ function credentialToken(token: string): boolean {
   const is = (w: string, i: number) =>
     CREDENTIAL_WORD.test(w) || CREDENTIAL_STEM.test(w) || CREDENTIAL_RUN.test(words.slice(i, i + 4).join(""))
     || (w === "pin" && (i === last || PIN_THEN.test(words[i + 1])) && !(i > 0 && NOT_A_PIN.test(words[i - 1])))
-    || (w === "csc" && (i === last || CSC_THEN.test(words[i + 1])));
+    || ((w === "csc" || w === "tan") && (i === last || CSC_THEN.test(words[i + 1])));
   const at = words.findIndex(is);
   if (at < 0) return false;
   // What it's about, unless the last word is itself one (password_reset_token).

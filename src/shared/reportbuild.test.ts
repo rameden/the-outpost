@@ -80,7 +80,11 @@ test("a field's name, one by one: which hold a credential and which only look as
     ["pin", true], ["user_pin", true], ["pinNumber", true], ["mfa_code", true], ["mfaCode", true], ["verificationCode", true], ["verification_code", true], ["securityCode", true], ["security_code", true],
     ["auth_code", true], ["sms_code", true], ["login-code", true],
     // About a credential, and not one.
-    ["token_count", false], ["secretQuestion", false], ["password_reset_email", false], ["password_hint", false], ["passwordStrength", false], ["api_key_name", false], ["tokenType", false], ["mfaEnabled", false],
+    ["token_count", false], ["secretQuestion", false], ["password_hint", false], ["passwordStrength", false], ["tokenType", false], ["mfaEnabled", false],
+    ["token_expiry", false], ["password_length", false], ["otp_ttl", false], ["password_required", false],
+    // About one in a way that could be where it goes, or says nothing of what it holds: masked.
+    ["password_reset_email", true], ["api_key_name", true], ["otp_email", true], ["token_link", true], ["secret_url", true], ["secret_name", true], ["otp_method", true], ["otp_status", true], ["password_mode", true], ["mfa_method", true],
+    ["password_policy", true], ["token_label", true], ["secret_description", true], ["card_region", false],
     ["password_reset_token", true],
     // Letters that happen to run together: these hold "ssn", "pass", "otp", "pin", "secret", "token" and "key".
     ["businessName", false], ["className", false], ["addressNumber", false], ["passenger_name", false], ["footprint", false], ["compass heading", false], ["bypassCache", false], ["secretary_name", false], ["secretary", false],
@@ -98,7 +102,8 @@ test("a field's name, one by one: which hold a credential and which only look as
     ["credit_card", true], ["creditCard", true], ["cc_number", true], ["ccnum", true], ["csc", true], ["card_csc", true], ["csc_code", true],
     ["twoFactorCode", true], ["2fa_code", true], ["verifyCode", true], ["recovery_code", true], ["backup_code", true], ["newpin", true], ["tan", true],
     // And what only reads like those.
-    ["otpimize", false], ["map_pin", false], ["drop-pin", false], ["mfa_method", false], ["csc_region", false], ["creditcardtype", false], ["pwdless", false], ["passwordless", false], ["assn", false],
+    ["otpimize", false], ["map_pin", false], ["drop-pin", false], ["csc_region", false], ["tan_color", false], ["lessn", false],
+    ["hasło", true], ["userpass", true], ["social_security_number", true], ["socialSecurityNumber", true], ["seed_phrase", true], ["pin_digit_1", true], ["tan_code", true], ["creditcardtype", false], ["pwdless", false], ["passwordless", false], ["assn", false],
     ["titan", false], ["hotpink", false], ["desktop", false], ["id", false], ["input", false], ["value", false],
   ];
   const wrong = table.filter(([name, is]) => credentialName(name) !== is || credentialName(`${name} `) !== is || credentialName(` ${name}`) !== is).map(([name, is]) => `${name}: should be ${is}`);
@@ -110,7 +115,7 @@ test("a field's name, one by one: which hold a credential and which only look as
     return words.some((w, i) => /^(pass(word|wd|code|phrase)?|pwd|secret|token|apikey|authorization|credentials?|cvv|cvc|ssn|otp)$/.test(w) || /(password|passwd|passcode|secret|token|apikey)$/.test(w)
       || w.startsWith("password") || (i > 0 && /^(api|access|private|secret) key$|^card (num|number)$|^one time$/.test(`${words[i - 1]} ${w}`)));
   };
-  const about = ["token_count", "secretQuestion", "password_reset_email", "password_hint", "passwordStrength", "api_key_name", "tokenType", "mfaEnabled", "token_count token_count_id", "token_count tokenCountId", "passwordless"];
+  const about = ["token_count", "secretQuestion", "password_hint", "passwordStrength", "tokenType", "mfaEnabled", "token_count token_count_id", "token_count tokenCountId", "passwordless", "token_expiry", "password_length", "otp_ttl", "password_required"];
   const letters = (t: string) => t.toLowerCase().replace(/[^a-z]/g, "");
   const ids = ["", "id", "Id", "_id", "-input-id", "Input", "_field", "Field", "-box", "Value", "Text", "1", "_2"];
   const names = [...table.map(([name]) => name), ...table.flatMap(([name]) => name.includes(" ") ? [] : ids.flatMap((id) => [`${name} ${name}${id}`, `${name}${id} `, `txt${name[0].toUpperCase()}${name.slice(1)} `, ` ${name}${id}`]))];
@@ -127,7 +132,7 @@ test("a field's name, one by one: which hold a credential and which only look as
   // (A card's security code was the crew's to keep out of already.)
   assert.equal(sensitiveField(field("text", "securityCode ")), "a card details field");
   for (const name of ["totp ", "userpwd ", "mfa_code ", "pin "]) assert.equal(maskedField(field("text", name)), "a field named like a credential", name);
-  for (const name of ["token_count ", "secretQuestion ", "password_reset_email "]) assert.equal(maskedField(field("text", name)), null, name);
+  for (const name of ["token_count ", "secretQuestion ", "password_hint "]) assert.equal(maskedField(field("text", name)), null, name);
 });
 
 test("a token in a fragment is masked as one in a query is, and the names a sign-in or a signed link uses are known", () => {
