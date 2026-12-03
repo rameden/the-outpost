@@ -7,8 +7,9 @@ import type { ChildProcess } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { join } from "node:path";
-import { enterSandbox } from "../helpers/sandbox.ts";
+import { WINDOWS, enterSandbox } from "../helpers/sandbox.ts";
 import { startServer } from "../helpers/server.ts";
+import { openDoors } from "../../src/services/outposts/doors.service.ts";
 
 const camp = enterSandbox("door-note");
 const home = join(camp, "the-outposts");
@@ -30,6 +31,7 @@ test("a running server's port is a door the other outposts' crews are kept out o
     child!.on("exit", () => { clearTimeout(giveUp); no(new Error(`the camp exited before it was up:\n${printed}`)); });
   });
   assert.equal(JSON.parse(readFileSync(note, "utf8")).what, "outpost");
+  assert.deepEqual(openDoors(home).map((d) => [d.port, d.what]), [[port, "outpost"]]);
 
   // Another outpost on this machine (this process, with a port of its own): its crew is kept out of that one.
   const was = process.env.OUTPOSTS_DIR;
@@ -44,5 +46,8 @@ test("a running server's port is a door the other outposts' crews are kept out o
   const exited = new Promise((ok) => child!.once("exit", ok));
   child.kill("SIGTERM");
   await exited;
-  assert.equal(existsSync(note), false, "the note goes with the server");
+  // The door is shut. Where the server gets to end by itself it takes its note with it; on Windows
+  // kill() ends it on the spot, and the note it left counts for nothing now its process is gone.
+  assert.deepEqual(openDoors(home), [], "the door shuts with the server");
+  if (!WINDOWS) assert.equal(existsSync(note), false, "and the note goes with it");
 });
