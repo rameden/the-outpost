@@ -51,7 +51,7 @@ export function sweptLine(s: Swept, days = MAX_REPORT_DAYS): string {
 }
 
 // The sweep, with what it's told to hold back, said afterwards. Answers what went.
-export function tidyReports(o: { now?: number; limits?: ReportLimits; referenced?: () => Set<string> } = {}): Swept & { unsure?: true } {
+export function tidyReports(o: { now?: number; up?: number; limits?: ReportLimits; referenced?: () => Set<string> } = {}): Swept & { unsure?: true } {
   let keep: (id: string) => boolean;
   let unsure = false;
   try {
@@ -61,7 +61,7 @@ export function tidyReports(o: { now?: number; limits?: ReportLimits; referenced
     unsure = true;
     keep = () => true;
   }
-  const swept = sweepReports({ now: o.now, limits: o.limits, keep });
+  const swept = sweepReports({ now: o.now, up: o.up, limits: o.limits, keep });
   const line = sweptLine(swept, o.limits?.days);
   if (line) emit({ type: "notice", who: "Housekeeping", emoji: "🧹", depth: 0, text: `🧹 ${line}` });
   if (swept.old.length) emit({ type: "changed", what: "reports" });

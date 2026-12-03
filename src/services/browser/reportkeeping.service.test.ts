@@ -23,7 +23,12 @@ const ids = () => listReports().map((r) => r.id).sort();
 // Every report has been here since reports were first kept this way: two days and more. 89 days on
 // from now that's longer than the 90 allowed, and one saved today has a day left.
 const allOld = () => writeFileSync(join(REPORTS_DIR, ".listed.json"), JSON.stringify(Object.fromEntries(ids().map((id) => [id, { first: new Date(FIRST_POSSIBLE + 1000).toISOString() }]))));
-const later = () => Date.now() + 89 * DAY;
+// (The date having really got there: the sweep before was the day before, and the server has been up since before these were last listed.)
+const later = () => {
+  const now = Date.now() + 89 * DAY;
+  writeFileSync(join(REPORTS_DIR, ".swept.json"), JSON.stringify({ at: new Date(now - DAY).toISOString() }));
+  return { now, up: performance.now() + 2 * DAY };
+};
 
 test("an old report goes with a line in the feed that names it; one a ticket or a conversation refers to stays", () => {
   for (const n of [1, 2, 3, 4, 5]) saveReport(report(`br-aaaaaaa${n}`), new Map());
@@ -40,7 +45,7 @@ test("an old report goes with a line in the feed that names it; one a ticket or 
 
   const said: any[] = [];
   const off = onEvent((e) => said.push(e));
-  const went = tidyReports({ now: later() });
+  const went = tidyReports(later());
   off();
   assert.deepEqual([went.old.map((r) => r.id).sort(), went.held], [["br-aaaaaaa5", "br-aaaaaaa6"], 4]);
   assert.deepEqual(ids(), ["br-aaaaaaa1", "br-aaaaaaa2", "br-aaaaaaa3", "br-aaaaaaa4", "br-aaaaaaa7"]);
@@ -56,7 +61,7 @@ test("an old report goes with a line in the feed that names it; one a ticket or 
   // A day on with nothing new to delete: nothing is said.
   said.length = 0;
   const off2 = onEvent((e) => said.push(e));
-  assert.deepEqual(tidyReports({ now: later() }).old, []);
+  assert.deepEqual(tidyReports(later()).old, []);
   off2();
   assert.deepEqual(said, []);
 });
@@ -64,7 +69,7 @@ test("an old report goes with a line in the feed that names it; one a ticket or 
 test("when what refers to what can't be worked out, nothing is deleted for its age", () => {
   allOld();
   const before = ids();
-  const went = tidyReports({ now: later(), referenced: () => { throw new Error("the feed can't be read"); } });
+  const went = tidyReports({ ...later(), referenced: () => { throw new Error("the feed can't be read"); } });
   assert.deepEqual([went.old, went.unsure], [[], true]);
   assert.deepEqual(ids(), before);
   assert.ok(existsSync(join(REPORTS_DIR, "br-aaaaaaa7")));
