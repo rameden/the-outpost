@@ -62,3 +62,21 @@ test("away from the outpost's own machine nothing can be switched", async () => 
   expect(await screen.findByText(/switched on only from/)).toBeTruthy();
   expect((screen.getByLabelText(/Run GitHub Copilot as/) as HTMLInputElement).disabled).toBe(true);
 });
+
+test("what the last check found is shown: that it passed, that it confirmed nothing, or why the runner isn't offered", async () => {
+  now = runner({ on: true, checked: true, installed: true, signedIn: true, ready: true, selfTest: { ran: true, ok: true, unsafe: false, text: "Tried on 1.2.3: the test tool was reached, and no tool of its own ran or asked to." } });
+  const first = render(<Runners stamp="" away={false} refresh={() => {}} />);
+  expect(await screen.findByText(/Last check: Tried on 1\.2\.3/)).toBeTruthy();
+  expect(screen.getByText(/makes a real model request or two, on your GitHub Copilot account/)).toBeTruthy();
+  first.unmount();
+  now = runner({ on: true, checked: true, installed: true, signedIn: true, ready: true, connect: "openai", selfTest: { ran: true, ok: false, unsafe: false, text: "It didn't finish in 90 seconds." } });
+  const second = render(<Runners stamp="a" away={false} refresh={() => {}} />);
+  expect(await screen.findByText(/Not confirmed by the last check: It didn't finish in 90 seconds\./)).toBeTruthy();
+  expect(screen.getByText(/makes a real model request or two, billed to that key/)).toBeTruthy();
+  second.unmount();
+  const why = "It used a tool of its own (shell) although it was started with its own tools switched off.";
+  now = runner({ on: true, checked: true, installed: true, signedIn: true, ready: false, problem: why, hint: "It isn't run until a check passes.", selfTest: { ran: true, ok: false, unsafe: true, text: why } });
+  render(<Runners stamp="b" away={false} refresh={() => {}} />);
+  expect(await screen.findByText(why)).toBeTruthy();
+  expect(screen.queryByText(/last check/i)).toBeNull();
+});

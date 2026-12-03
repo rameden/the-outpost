@@ -110,20 +110,29 @@ export function stopTree(child: ChildProcess, platform: NodeJS.Platform = proces
   } catch { try { child.kill("SIGTERM"); } catch { /* already gone */ } }
 }
 
-// ---------- Claude Code on Windows ----------
-// "claude" on the PATH can be a real program (claude.exe, from the installer) or a small script
-// npm leaves (claude.cmd), which Windows only runs through a shell. This says which, and for the
-// script, where the program it starts really is, when that can be told.
+// ---------- A CLI on Windows ----------
+// A CLI's name on the PATH can be a real program (claude.exe, from an installer) or a small script
+// npm leaves (claude.cmd, copilot.cmd), which Windows only runs through a shell: started as a
+// program, it fails as if it weren't there. This says which. file is what to start (quoted, for
+// the shell, when it's a script), found where it is, or null when it isn't on the PATH (it is then
+// asked for by name, and the usual "not installed" follows).
+export function cliOnWindows(name: string, env: Env = process.env, exists: Exists = existsSync): { file: string; shell: boolean; found: string | null } {
+  const w = path.win32;
+  const found = w.isAbsolute(name) ? (exists(name) ? name : null) : onPath(name, "win32", env, exists);
+  if (!found) return { file: name, shell: false, found: null };
+  return /\.(cmd|bat)$/i.test(found) ? { file: `"${found}"`, shell: true, found } : { file: found, shell: false, found };
+}
+
+// Claude Code: the same, and for the script, where the program it starts really is, when that can be told.
 //   run:  how to start it for a one-line question (its version, its sign-in). shell: through cmd.
 //   path: what to hand the Agent SDK (a program or a .js file it can start), or undefined to let
 //         the SDK use the copy it ships with (same sign-in, same account).
 export function claudeOnWindows(name: string, env: Env = process.env, exists: Exists = existsSync): { run: { file: string; shell: boolean }; path: string | undefined } {
-  const w = path.win32;
-  const found = w.isAbsolute(name) ? (exists(name) ? name : null) : onPath(name, "win32", env, exists);
-  if (!found) return { run: { file: name, shell: false }, path: name };
-  if (!/\.(cmd|bat)$/i.test(found)) return { run: { file: found, shell: false }, path: found };
-  const cli = w.join(w.dirname(found), "node_modules", "@anthropic-ai", "claude-code", "cli.js");
-  return { run: { file: `"${found}"`, shell: true }, path: exists(cli) ? cli : undefined };
+  const w = path.win32, c = cliOnWindows(name, env, exists);
+  if (!c.found) return { run: { file: name, shell: false }, path: name };
+  if (!c.shell) return { run: { file: c.found, shell: false }, path: c.found };
+  const cli = w.join(w.dirname(c.found), "node_modules", "@anthropic-ai", "claude-code", "cli.js");
+  return { run: { file: c.file, shell: true }, path: exists(cli) ? cli : undefined };
 }
 
 // ---------- Folders that can't be linked ----------

@@ -3,7 +3,7 @@
 // a file something else has open.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { agentShell, claudeOnWindows, onPath, shellNote, terminalShell, unlinkable } from "./platform.ts";
+import { agentShell, claudeOnWindows, cliOnWindows, onPath, shellNote, terminalShell, unlinkable } from "./platform.ts";
 import { replace } from "./atomic.ts";
 
 const files = (...list: string[]) => { const set = new Set(list.map((f) => f.toLowerCase())); return (f: string) => set.has(f.toLowerCase()); };
@@ -64,6 +64,13 @@ test("Windows: Claude Code as a program is started directly; as npm's script, th
   assert.deepEqual(claudeOnWindows("claude", WIN, files(cmd)), { run: { file: `"${cmd}"`, shell: true }, path: undefined }, "can't tell where it leads: the SDK uses its own copy");
   assert.deepEqual(claudeOnWindows("claude", WIN, () => false), { run: { file: "claude", shell: false }, path: "claude" }, "not found: asked for by name, and the usual 'not installed' follows");
   assert.equal(claudeOnWindows("D:\\tools\\claude.exe", WIN, files("D:\\tools\\claude.exe")).path, "D:\\tools\\claude.exe");
+});
+
+test("Windows: any CLI that npm leaves as a script is started through a shell, quoted; a program or a missing one, by itself", () => {
+  const cmd = "C:\\Users\\you\\AppData\\Roaming\\npm\\copilot.cmd";
+  assert.deepEqual(cliOnWindows("copilot", WIN, files(cmd)), { file: `"${cmd}"`, shell: true, found: cmd });
+  assert.deepEqual(cliOnWindows("D:\\tools\\copilot.exe", WIN, files("D:\\tools\\copilot.exe")), { file: "D:\\tools\\copilot.exe", shell: false, found: "D:\\tools\\copilot.exe" });
+  assert.deepEqual(cliOnWindows("copilot", WIN, () => false), { file: "copilot", shell: false, found: null });
 });
 
 test("what can't be linked, on each system: a whole disk, home, system folders, credentials", () => {
