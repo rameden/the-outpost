@@ -23,6 +23,13 @@ const PAGE = `<!doctype html><title>Start</title>
 const site = http.createServer((req, res) => {
   if (req.url!.startsWith("/data.json")) { res.writeHead(200, { "content-type": "application/json", "set-cookie": "s=secret; Path=/" }); return res.end(JSON.stringify({ items: [1, 2, 3] })); }
   if (req.url!.startsWith("/missing")) { res.writeHead(404, { "content-type": "text/plain" }); return res.end("no"); }
+  // /sign-in gives a cookie, as a site you sign in to does; /who says which cookies came with the request.
+  if (req.url!.startsWith("/sign-in")) { res.writeHead(200, { "content-type": "text/html", "set-cookie": "sid=the-users-own; Path=/" }); return res.end("<title>Signed in</title>"); }
+  if (req.url!.startsWith("/who")) { res.writeHead(200, { "content-type": "text/html" }); return res.end(`<title>Who</title><p>cookies: ${req.headers.cookie ?? "none"}</p>`); }
+  // /opens: a link that opens a tab, and a button that opens this page again in another.
+  if (req.url!.startsWith("/opens")) { res.writeHead(200, { "content-type": "text/html" }); return res.end(`<!doctype html><title>Opens</title><body style="margin:0">
+<a href="/found?q=new" target="_blank" style="position:absolute;left:0;top:0;width:200px;height:100px">New</a>
+<button style="position:absolute;left:0;top:200px;width:200px;height:100px" onclick="window.open('/opens?again')">Again</button>`); }
   res.writeHead(200, { "content-type": "text/html" });
   // A page /tall?h= that many CSS pixels long, red at the top.
   // A page /look whose title says its width and its colour scheme, as they change.
@@ -65,10 +72,10 @@ function watch(tab: string | null) {
   b.streamBrowser(s as any, tab, (fn) => { closed = fn; });
   return { s, stop: () => closed() };
 }
-async function until<T>(what: string, check: () => T | undefined | false, ms = 10_000): Promise<T> {
+async function until<T>(what: string, check: () => T | undefined | false | Promise<T | undefined | false>, ms = 10_000): Promise<T> {
   const end = Date.now() + ms;
   for (;;) {
-    const v = check();
+    const v = await check();
     if (v) return v;
     if (Date.now() > end) throw new Error(`waited for ${what}`);
     await new Promise((r) => setTimeout(r, 50));
@@ -372,5 +379,103 @@ test("a real Chrome: a tab watched while its page is still arriving gets frames"
     stop();
     await b.closeTab(tab.id);
   }
+  b.stopBrowser();
+});
+
+test("a real Chrome: what you're signed in to in your tab isn't signed in in a crew member's", { skip: NO_CHROME, timeout: 90_000 }, async () => {
+  const pilot = { id: "wizard", name: "Test Pilot" };
+  const mine = await b.openTab(`${at}/sign-in`);
+  await until("your page", () => b.browserState().tabs.find((t) => t.id === mine.id)?.title === "Signed in");
+  const yours = await b.openTab(`${at}/who`);
+  const { send } = await b.tabDriver(yours.id);
+  const said = async () => String((await send("Runtime.evaluate", { expression: "document.body.innerText", returnByValue: true })).result.value);
+  assert.match(await until("your second tab", async () => { const t = await said(); return t.includes("cookies:") && t; }), /cookies: sid=the-users-own/, "your tabs share what you're signed in to");
+
+  await b.crewOpen(pilot, `${at}/who`);
+  assert.equal((await b.crewText(pilot)).text.trim(), "cookies: none", "the crew's tab was sent none of it");
+  const theirs = await b.crewDriver(pilot);
+  assert.equal((await theirs.send("Runtime.evaluate", { expression: "document.cookie", returnByValue: true })).result.value, "", "and its page can read none");
+
+  // What a crew member's tab is given, another crew member's has too (they share a side), and yours doesn't.
+  await b.crewOpen(pilot, `${at}/sign-in`);
+  await b.crewOpen({ id: "artificer", name: "Artificer" }, `${at}/who`);
+  assert.equal((await b.crewText({ id: "artificer", name: "Artificer" })).text.trim(), "cookies: sid=the-users-own");
+  await theirs.send("Runtime.evaluate", { expression: "document.cookie = 'sid=the-crews; path=/'" });
+  await b.navigateTab(yours.id, `${at}/who?again`);
+  assert.match(await until("your tab again", async () => { const t = await said().catch(() => ""); return t.includes("cookies:") && t; }), /cookies: sid=the-users-own$/);
+
+  // Taking their tab over doesn't move it to your side: it's their tab you're using.
+  b.takeOver(b.crewPage("wizard")!.id);
+  await b.navigateTab(b.crewPage("wizard")!.id, `${at}/who?held`);
+  const held = await b.tabDriver(b.crewPage("wizard")!.id);
+  await until("their tab, in your hands", async () => String((await held.send("Runtime.evaluate", { expression: "document.body.innerText", returnByValue: true }).catch(() => ({ result: {} }))).result.value).includes("cookies: sid=the-crews"));
+  // And while you have it, it still goes nowhere they're kept out of.
+  await assert.rejects(b.navigateTab(b.crewPage("wizard")!.id, "http://localhost:4700/"), /Test Pilot's tab, and their tabs are kept out of that address/);
+  b.giveBack();
+  b.stopBrowser();
+});
+
+test("a real Chrome: a tab a page opens is its opener's, a crew member's the one they're on from then, and a page can't open them without end", { skip: NO_CHROME, timeout: 90_000 }, async () => {
+  const pilot = { id: "wizard", name: "Test Pilot" };
+  const first = (await b.crewOpen(pilot, `${at}/opens`)).tab;
+  const r = await b.crewClick(pilot, { x: 50, y: 50 });
+  assert.equal(r.opened, true);
+  assert.equal(r.moved, true);
+  assert.notEqual(r.tab.id, first.id);
+  assert.deepEqual(r.tab.crew, pilot, "the new tab is theirs");
+  assert.match(r.tab.url, /\/found\?q=new$/);
+  assert.equal(b.crewPage("wizard")?.id, r.tab.id, "and the one they're on now");
+  assert.equal(b.browserState().front, r.tab.id, "the panel follows them to it");
+  assert.equal((await b.crewText(pilot)).tab.title, "Found new", "they can read it");
+  assert.equal(b.browserState().driver.kind === "crew" && (b.browserState().driver as { tab: string }).tab, r.tab.id);
+
+  // Closing it puts them back on the one before.
+  await b.closeTab(r.tab.id);
+  assert.equal(b.crewPage("wizard")?.id, first.id);
+
+  // A page that opens a tab at every click: they keep a few, and one more is closed as it opens.
+  for (let i = 0; i < 6; i++) await b.crewClick(pilot, { x: 50, y: 250 });
+  await new Promise((ok) => setTimeout(ok, 500));
+  const theirs = b.browserState().tabs.filter((t) => t.crew?.id === "wizard");
+  assert.equal(theirs.length, 4, "the one they opened and three more");
+  assert.equal(b.crewPage("wizard")?.id, theirs[3].id);
+
+  // A tab of yours opening one: it's yours, as before.
+  for (const t of theirs) await b.closeTab(t.id);
+  const mine = await b.openTab(`${at}/opens`);
+  await until("your page", () => b.browserState().tabs.find((t) => t.id === mine.id)?.title === "Opens");
+  await b.inputTab(mine.id, { kind: "mouse", type: "down", x: 50, y: 50, button: "left", modifiers: 0 });
+  await b.inputTab(mine.id, { kind: "mouse", type: "up", x: 50, y: 50, button: "left", modifiers: 0 });
+  const opened = await until("the tab your click opened", () => b.browserState().tabs.find((t) => t.id !== mine.id && /q=new$/.test(t.url)));
+  assert.equal(opened.crew, undefined);
+  b.stopBrowser();
+});
+
+test("a real Chrome: the panel's size waits while a crew member uses the tab, and a picture too big to show is shown smaller", { skip: NO_CHROME, timeout: 90_000 }, async () => {
+  const pilot = { id: "wizard", name: "Test Pilot" };
+  const { tab } = await b.crewOpen(pilot, `${at}/look`);
+  const page = await b.tabDriver(tab.id);
+  const size = async () => String((await page.send("Runtime.evaluate", { expression: "innerWidth + 'x' + innerHeight", returnByValue: true })).result.value);
+  const was = await size();
+  assert.notEqual(was, "700x500");
+  await b.resizeTab(tab.id, 700, 500, 1); // (the panel, showing their tab: not an error, and not a change under their clicks)
+  await new Promise((ok) => setTimeout(ok, 300));
+  await b.crewText(pilot);
+  assert.equal(await size(), was, "the layout they're clicking on hasn't moved");
+  b.crewDone("wizard"); // (their run ends: the tab takes the size the panel asked for)
+  await until("the held size", async () => (await size()) === "700x500");
+  await b.resizeTab(tab.id, 1280, 800, 1);
+
+  // A whole page 12,000 pixels long: saved whole, shown within 8,000 a side.
+  await b.crewOpen(pilot, `${at}/tall?h=12000`);
+  const shot = await b.crewCapture(pilot, true);
+  assert.equal(shot.height, 12_000);
+  assert.ok(shot.shown, "there's one to show");
+  assert.ok(shot.shown.height <= 8000 && shot.shown.width <= 8000 && shot.shown.height > 7000, `${shot.shown.width}×${shot.shown.height}`);
+  assert.ok((shot.shown.data.length * 3) / 4 <= 5 * 1024 * 1024);
+  assert.notEqual(shot.shown.data, shot.data);
+  // The visible area is shown as it is.
+  const seen = await b.crewCapture(pilot);
+  assert.equal(seen.shown?.data, seen.data);
   b.stopBrowser();
 });
