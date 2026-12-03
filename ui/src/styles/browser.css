@@ -87,6 +87,18 @@
 .browser-driver > span { flex: 1; min-width: 0; }
 .browser-driver.held, .browser-driver.idle { background: var(--surface-2); }
 .browser-view.locked { cursor: not-allowed; }
+/* The page's own dialog (alert, confirm, prompt), to answer here; and a page that crashed. What the page says is its own words, as text. */
+.browser-dialog, .browser-crashed { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin: 6px 12px 0; padding: 6px 6px 6px 10px; border: 1px solid var(--border-strong); border-radius: 6px; background: var(--surface-2); color: var(--text); font-size: 12px; }
+.browser-crashed { border-color: transparent; background: var(--bad-soft); }
+.browser-crashed > span { flex: 1; min-width: 0; }
+.browser-dialog { align-items: baseline; }
+/* (Whose dialog it is wraps and is never cut short: the end of an address is the part that says whose.) */
+.browser-dialog-kind { flex: 0 1 auto; min-width: 0; font-weight: 600; overflow-wrap: anywhere; }
+.browser-dialog-said { flex: 1 1 200px; min-width: 0; max-height: 7.5em; margin: 0; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
+.browser-dialog-text { flex: 1 1 160px; min-width: 120px; padding: 4px 8px; border: 1px solid var(--border); border-radius: 6px; background: var(--bg); color: var(--text); font: 12px var(--sans); }
+.browser-dialog-buttons { display: inline-flex; gap: 6px; margin-left: auto; }
+.browser-view.stopped .browser-frame { opacity: .6; }
+.browser-tab-flag { margin-right: 4px; font-weight: 700; color: var(--bad); }
 .browser-tab-crew { margin-right: 4px; }
 
 /* The page. Its picture is drawn from the top left corner, fitted (input.ts maps a point the same way). */

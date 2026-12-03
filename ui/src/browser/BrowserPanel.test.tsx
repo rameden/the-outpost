@@ -337,6 +337,119 @@ test("a crew member's tab wears their emoji; while they use it you watch, and Ta
   expect(posts.at(-1)).toEqual({ path: "/api/browser/driver", body: { take: false } });
 });
 
+test("a page's dialog is shown above it in the page's own words, as text; OK or Cancel answers it, and a prompt takes what you type", async () => {
+  state = { ...state, tabs: [tab("a", { dialog: { type: "confirm", message: "<b>Delete</b> everything?" } }), tab("b")], front: "a" };
+  render(<BrowserPanel onHide={() => {}} />);
+  const bar = await screen.findByRole("group", { name: "A page asks: <b>Delete</b> everything?" });
+  expect(within(bar).getByText("<b>Delete</b> everything?")).toBeTruthy();
+  expect(bar.querySelector("b")).toBeNull();
+  expect(tabs()).toEqual(["?Page a *", "Page b"]);
+  // Nothing you click on the page is sent while it waits: the server would only turn it down.
+  await vi.waitFor(() => expect(streams.length).toBe(1));
+  send("frame", { tab: "a", data: "AAAA", width: 800, height: 600, scale: 1 });
+  const view = screen.getByRole("application");
+  expect(view.getAttribute("aria-disabled")).toBe("true");
+  expect(view.getAttribute("aria-label")).toMatch(/showing a dialog/);
+  view.getBoundingClientRect = () => ({ left: 0, top: 0, width: 800, height: 600, right: 800, bottom: 600, x: 0, y: 0, toJSON() {} });
+  view.setPointerCapture = () => {};
+  posts.length = 0;
+  fireEvent.pointerDown(view, { clientX: 10, clientY: 10, button: 0, buttons: 1, pointerId: 1 });
+  await new Promise((r) => setTimeout(r, 20));
+  expect(posts.filter((p) => p.path === "/api/browser/input")).toEqual([]);
+
+  fireEvent.click(within(bar).getByRole("button", { name: "Cancel" }));
+  await vi.waitFor(() => expect(posts.at(-1)).toEqual({ path: "/api/browser/dialog", body: { tab: "a", accept: false } }));
+
+  // A prompt: the field starts with what the page suggested, and Enter is OK with what's in it.
+  send("state", { ...state, tabs: [tab("a", { dialog: { type: "prompt", message: "Your name?", value: "Ann" } }), tab("b")] });
+  const field = await screen.findByRole("textbox", { name: "Your answer" }) as HTMLInputElement;
+  expect(field.value).toBe("Ann");
+  fireEvent.change(field, { target: { value: "Bo" } });
+  fireEvent.keyDown(field, { key: "Enter" });
+  await vi.waitFor(() => expect(posts.at(-1)).toEqual({ path: "/api/browser/dialog", body: { tab: "a", accept: true, text: "Bo" } }));
+
+  // An alert has only OK.
+  send("state", { ...state, tabs: [tab("a", { dialog: { type: "alert", message: "Saved" } }), tab("b")] });
+  await screen.findByText("Saved");
+  expect(screen.queryByRole("button", { name: "Cancel" })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "OK" }));
+  await vi.waitFor(() => expect(posts.at(-1)).toEqual({ path: "/api/browser/dialog", body: { tab: "a", accept: true } }));
+
+  // Answered: the state says so, and the bar goes; the page is yours again.
+  send("state", { ...state, tabs: [tab("a"), tab("b")] });
+  expect(document.querySelector(".browser-dialog")).toBeNull();
+  expect(screen.getByRole("application").getAttribute("aria-disabled")).toBe(null);
+});
+
+test("a page's dialog never takes the keyboard from somewhere else: it has it only where it was in the browser already, says whose it is, and gives it back", async () => {
+  // Somewhere else on the page to be typing: the composer, say.
+  const elsewhere = document.createElement("textarea");
+  document.body.append(elsewhere);
+  try {
+    state = { ...state, tabs: [tab("a"), tab("b")], front: "a" };
+    render(<BrowserPanel onHide={() => {}} />);
+    await vi.waitFor(() => expect(streams.length).toBe(1));
+    const asks = (dialog: BrowserTab["dialog"]) => send("state", { ...state, tabs: [tab("a", dialog ? { dialog } : {}), tab("b")] });
+
+    // Typing elsewhere when a page asks: the bar is there, said politely, and the keyboard stays put.
+    elsewhere.focus();
+    asks({ type: "confirm", message: "Send it all?", from: "https://ads.example" });
+    const bar = await screen.findByRole("group", { name: "https://ads.example asks: Send it all?" });
+    expect(document.activeElement).toBe(elsewhere);
+    expect(bar.getAttribute("aria-live")).toBe("polite");
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    // (Whose it is comes first, in its own element: the page's words can't be read as part of it.)
+    expect(bar.querySelector(".browser-dialog-from")?.textContent).toBe("https://ads.example");
+    expect(bar.firstElementChild?.textContent).toBe("https://ads.example asks");
+    // A prompt doesn't pull the typing into its field either.
+    asks({ type: "prompt", message: "Your password?", from: "https://ads.example" });
+    await screen.findByRole("textbox", { name: "Your answer" });
+    expect(document.activeElement).toBe(elsewhere);
+    posts.length = 0;
+    fireEvent.keyDown(elsewhere, { key: "Enter" });
+    fireEvent.keyDown(elsewhere, { key: " " });
+    await new Promise((r) => setTimeout(r, 20));
+    expect(posts.filter((p) => p.path === "/api/browser/dialog")).toEqual([]);
+    // Gone to and answered: when the dialog has gone the keyboard is back where it was.
+    asks({ type: "confirm", message: "Sure?", from: "https://ads.example" });
+    const ok = within(await screen.findByRole("group", { name: /Sure\?/ })).getByRole("button", { name: "OK" });
+    ok.focus();
+    fireEvent.click(ok);
+    await vi.waitFor(() => expect(posts.at(-1)).toEqual({ path: "/api/browser/dialog", body: { tab: "a", accept: true } }));
+    asks(undefined);
+    expect(document.querySelector(".browser-dialog")).toBeNull();
+    expect(document.activeElement).toBe(elsewhere);
+
+    // In the browser already (the address bar): the answer is what's wanted next, and it has the keyboard.
+    address().focus();
+    asks({ type: "confirm", message: "Leave?", from: "http://localhost:5173" });
+    const taken = await screen.findByRole("alertdialog", { name: "http://localhost:5173 asks: Leave?" });
+    expect(taken.getAttribute("aria-live")).toBeNull();
+    expect(document.activeElement).toBe(within(taken).getByRole("button", { name: "OK" }));
+    asks(undefined);
+    expect(document.activeElement).toBe(address());
+    // And one that goes after you've gone elsewhere leaves you there.
+    asks({ type: "alert", message: "Done", from: "http://localhost:5173" });
+    await screen.findByRole("alertdialog");
+    elsewhere.focus();
+    asks(undefined);
+    expect(document.activeElement).toBe(elsewhere);
+  } finally { elsewhere.remove(); }
+});
+
+test("a page that crashed says so, in the tab strip too, and Reload reloads it", async () => {
+  state = { ...state, tabs: [tab("a", { crashed: true }), tab("b")], front: "a" };
+  render(<BrowserPanel onHide={() => {}} />);
+  const said = await screen.findByText(/This page crashed/);
+  expect(tabs()).toEqual(["!Page a *", "Page b"]);
+  expect(screen.getByRole("application").getAttribute("aria-disabled")).toBe("true");
+  fireEvent.click(within(said.parentElement!).getByRole("button", { name: "Reload" }));
+  await vi.waitFor(() => expect(posts.at(-1)).toEqual({ path: "/api/browser/history", body: { tab: "a", go: "reload" } }));
+  send("state", { ...state, tabs: [tab("a"), tab("b")] });
+  expect(screen.queryByText(/This page crashed/)).toBeNull();
+  expect(tabs()).toEqual(["Page a *", "Page b"]);
+});
+
 test("a crew member busy in a tab that isn't showing can be shown, and nothing is said when you're the only one driving", async () => {
   state = { ...state, tabs: [tab("mine"), tab("tp", { crew: pilot })], front: "mine", driver: { kind: "crew", tab: "tp", ...pilot } };
   render(<BrowserPanel onHide={() => {}} />);

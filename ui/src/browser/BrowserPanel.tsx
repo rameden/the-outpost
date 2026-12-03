@@ -49,6 +49,7 @@ import { DevTools } from "./DevTools.tsx";
 import { DEVTOOLS_KEYS, errorCount } from "./devtools.ts";
 import { BrowserView } from "./BrowserView.tsx";
 import { DriverBar } from "./DriverBar.tsx";
+import { PageDialog } from "./PageDialog.tsx";
 import { AskReport } from "./AskReport.tsx";
 import { LookbackMenu } from "./LookbackMenu.tsx";
 import { RecordBar } from "./RecordBar.tsx";
@@ -264,7 +265,9 @@ export const BrowserPanel = memo(function BrowserPanel({ onHide, onAttach, proje
                 <span key={t.id} className={cx("browser-tab", t.id === front?.id && "selected")}>
                   <button type="button" role="tab" aria-selected={t.id === front?.id} title={t.crew ? `${t.crew.name}'s tab: ${shownUrl(t.url) || label}` : shownUrl(t.url) || label} onClick={() => void choose(t.id)}>
                     {t.loading && <span className="browser-tab-busy" aria-hidden="true" />}
-                    {t.crew && <span className="browser-tab-crew" aria-label={`${t.crew.name}'s tab:`}>{t.crew.emoji ?? "✦"}</span>}{label}
+                    {t.crew && <span className="browser-tab-crew" aria-label={`${t.crew.name}'s tab:`}>{t.crew.emoji ?? "✦"}</span>}
+                    {t.crashed ? <span className="browser-tab-flag" aria-label="Crashed:" title="This page crashed">!</span>
+                      : t.dialog && <span className="browser-tab-flag" aria-label="Waiting for your answer:" title="This page is showing a dialog">?</span>}{label}
                   </button>
                   <button type="button" className="att-x" aria-label={`Close ${label}`} title="Close this tab" onClick={() => void close(t.id)}>×</button>
                 </span>
@@ -402,7 +405,16 @@ export const BrowserPanel = memo(function BrowserPanel({ onHide, onAttach, proje
               ? <ReportView key={viewing} id={viewing} onClose={() => setViewing(null)} onDeleted={() => { setViewing(null); setSaid("Deleted the bug report."); }} onError={fail} />
               : front
               ? <>
-                  <BrowserView key={front.id} tab={front.id} frames={frames} dropped={dropped} onError={fail} onEscape={toAddress} locked={locked} fixed={!!front.emulation && front.emulation.size !== "fit"} />
+                  {front.dialog && <PageDialog key={`${front.id} ${front.dialog.type} ${front.dialog.message}`} tab={front.id} dialog={front.dialog} onError={fail} />}
+                  {front.crashed && (
+                    <div className="browser-crashed" role="alert">
+                      <span>This page crashed. Reload it, or go somewhere else from the address bar.</span>
+                      {!locked && <button type="button" className="btn small primary" onClick={() => void history("reload")}>Reload</button>}
+                    </div>
+                  )}
+                  <BrowserView key={front.id} tab={front.id} frames={frames} dropped={dropped} onError={fail} onEscape={toAddress} locked={locked}
+                    stopped={front.crashed ? "It crashed: reload it to use it." : front.dialog ? "It's showing a dialog: answer that to use the page." : undefined}
+                    fixed={!!front.emulation && front.emulation.size !== "fit"} />
                   {devtools && <DevTools tab={front.id} lines={lines} requests={network} locked={locked} onClose={() => showDevtools(false)} onError={fail} />}
                 </>
               : state && (

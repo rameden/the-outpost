@@ -4,9 +4,9 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { hostname, tmpdir, uptime } from "node:os";
 import { join } from "node:path";
-import { BrowserInUse, chromeArgs, chromeCandidates, findChrome, launchChrome, profileOwner, stopChrome } from "./chrome.service.ts";
+import { BrowserInUse, bornOf, chromeArgs, chromeCandidates, findChrome, launchChrome, profileOwner, stopChrome } from "./chrome.service.ts";
 
 const found = findChrome();
 const NO_CHROME = "path" in found ? false : "no Chrome on this machine";
@@ -77,6 +77,48 @@ test("a real Chrome: a second process that wants the profile leaves the first's 
     stopChrome(first);
     // (What this test still holds of each Chrome it started: a helper of a Chrome that was ended outright can keep its end of the pipe a while.)
     for (const c of started) { c.cdp.close(); c.proc.stderr?.destroy(); c.proc.unref(); }
+    other.kill("SIGKILL");
+    rmSync(dir, { recursive: true, force: true, maxRetries: 5 });
+  }
+});
+
+test("an owner's file is its writer's only while its writer is that same process; and a profile taken from under a start is let go, with no Chrome started", { skip: NO_CHROME, timeout: 120_000 }, async () => {
+  const path = (found as { path: string }).path;
+  const dir = mkdtempSync(join(tmpdir(), "mae-chrome-claim-"));
+  const profile = join(dir, "profile"), owner = join(dir, "profile.owner.json");
+  const other = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], { stdio: "ignore" });
+  await new Promise((ok) => other.once("spawn", ok));
+  const theirs = (more: object = {}) => JSON.stringify({ pid: other.pid, host: hostname(), at: Date.now(), boot: Math.round(Date.now() - uptime() * 1000), ...(bornOf(other.pid!) ? { born: bornOf(other.pid!) } : {}), token: "theirs", ...more });
+  try {
+    // When a process started is the same however often it's asked, and its own.
+    if (process.platform !== "win32") {
+      assert.ok(bornOf(process.pid));
+      assert.equal(bornOf(process.pid), bornOf(process.pid));
+      assert.notEqual(bornOf(other.pid!), null);
+      assert.equal(bornOf(2 ** 22 + 4321), null, "nothing has that number");
+    }
+    // A process that's starting its Chrome owns the profile...
+    writeFileSync(owner, theirs());
+    assert.equal(profileOwner(profile)?.pid, other.pid);
+    // ...but something else that has been handed a dead owner's number does not: it started at another time.
+    if (process.platform !== "win32") {
+      writeFileSync(owner, theirs({ born: "Thu Jan  1 00:00:00 1970" }));
+      assert.equal(profileOwner(profile), null, "the same number, another process");
+      await launchChrome(path, profile).then((c) => { stopChrome(c); return new Promise((ok) => c.proc.once("exit", ok)); });
+      assert.equal(existsSync(owner), false, "so the profile could be taken, used and given back");
+    }
+
+    // Two start at the same moment and both find a dead owner's file: one of them ends up with the
+    // file, and the other finds that out before it starts a Chrome. (Here the other's file appears
+    // just after ours is made, as it would if they had removed ours as the dead one.)
+    rmSync(join(profile, "DevToolsActivePort"), { force: true }); // (the last Chrome's)
+    // (A Chrome it did start is stopped, so this fails rather than waits on it.)
+    await assert.rejects(launchChrome(path, profile, 40_000, process.pid, { taken: () => writeFileSync(owner, theirs()) }).then((c) => { c.proc.kill("SIGKILL"); return c; }),
+      (e: unknown) => e instanceof BrowserInUse && e.owner === other.pid);
+    await new Promise((ok) => setTimeout(ok, 500));
+    assert.equal(existsSync(join(profile, "DevToolsActivePort")), false, "no Chrome was started on their profile");
+    assert.equal(JSON.parse(readFileSync(owner, "utf8")).token, "theirs", "and their file is left as it is");
+  } finally {
     other.kill("SIGKILL");
     rmSync(dir, { recursive: true, force: true, maxRetries: 5 });
   }
