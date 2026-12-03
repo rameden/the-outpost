@@ -40,7 +40,8 @@ export interface Flags {
   // Let in by a one-time link someone was sent, not by the key: the one way in for a request from
   // a person who has no key. The rule is given the request before anything of it is read, and
   // either refuses it or answers what it let in (the link, used up), which the handler gets as
-  // its body. Only an exact POST that reads its own body, within a limit it names, may have one,
+  // its body. Null says the way in is shut for now (no link is waiting): the request is then
+  // answered exactly as one with no key is anywhere else, so there's nothing there to find. Only an exact POST that reads its own body, within a limit it names, may have one,
   // and it can be nothing else at once: not public, not for this machine only.
   byLink?: (req: http.IncomingMessage) => unknown;
 }
@@ -54,6 +55,9 @@ export interface Route extends Flags {
   // first, and so is a field no text can be made of.
   body?: Reader<unknown>;
 }
+
+// What the key's gate answers a request that has no key, or a wrong one.
+const NO_KEY = { error: "Missing or wrong camp token" };
 
 export const get = (path: string, handler: Handler, flags: Flags = {}): Route => ({ method: "GET", path, handler, ...flags });
 // A POST that reads nothing of its body; one that names its body's fields; one given a reader for all of it.
@@ -128,8 +132,13 @@ export function listener(routes: Route[]): http.RequestListener {
       const run = async (handler: Handler<any>) => { rule = route?.fails; await handler(ctx); };
 
       if (route?.public && route.handler) return await run(route.handler);
-      if (route?.byLink && route.handler) { ctx.body = route.byLink(req); return await run(route.handler); }
-      if (!authed) return send(res, 401, { error: "Missing or wrong camp token" });
+      if (route?.byLink && route.handler) {
+        const letIn = route.byLink(req);
+        if (letIn === null) return send(res, 401, NO_KEY);
+        ctx.body = letIn;
+        return await run(route.handler);
+      }
+      if (!authed) return send(res, 401, NO_KEY);
       if (route?.localOnly && !fromHere(req)) return send(res, 403, { error: notFromHere() });
       if (req.method === "GET" && route?.handler) return await run(route.handler);
       if (req.method !== "POST") return send(res, 404, { error: "Not found" });

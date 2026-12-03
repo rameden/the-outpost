@@ -26,8 +26,6 @@ export const REPORT_INBOX = "/api/report-inbox";
 export const LINK_HOURS = 24;
 const MAX_WAITING = 10;
 const KNOCKS = 10, PER_MS = 60_000; // from everyone together: through the relay every sender looks the same
-// What the gate answers a request with no key (routes/router.ts), word for word.
-const GATE = "Missing or wrong camp token";
 
 type Waiting = ReportLink & { until: number };
 const waiting = new Map<string, Waiting>(); // the token's hash → the link
@@ -63,9 +61,10 @@ export function revokeReportLink(id: unknown, now = Date.now()): ReportLink[] {
 }
 
 // The rule of the one route a link opens: answers the link the request holds, used up, or refuses.
-export function claimReportLink(req: http.IncomingMessage, now = Date.now()): ReportLink {
+// Null with no link waiting: the route is shut, and the router answers as it does for no key.
+export function claimReportLink(req: http.IncomingMessage, now = Date.now()): ReportLink | null {
   tidy(now);
-  if (!waiting.size) throw refuse(401, GATE);
+  if (!waiting.size) return null;
   knocks = knocks.filter((t) => now - t < PER_MS);
   if (knocks.length >= KNOCKS) throw refuse(429, "Too many uploads at once: try again in a minute.");
   knocks.push(now);

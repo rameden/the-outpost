@@ -22,7 +22,7 @@ const report: BugReport = {
 };
 const archive = Buffer.from(packReport(report, [["1.jpg", fakeJpeg()]]));
 const upload = async (token: string | null, body: Buffer | string = archive, init: { method?: string; headers?: Record<string, string> } = {}) => {
-  const r = await fetch(`${s.at}${INBOX}`, { method: init.method ?? "POST", headers: { ...(token ? { authorization: `Bearer ${token}` } : {}), "content-type": "application/zip", ...init.headers }, ...((init.method ?? "POST") === "POST" ? { body } : {}) });
+  const r = await fetch(`${s.at}${INBOX}`, { method: init.method ?? "POST", headers: { ...(token ? { authorization: `Bearer ${token}` } : {}), "content-type": "application/zip", ...init.headers }, ...((init.method ?? "POST") === "POST" ? { body: body as BodyInit } : {}) });
   return { status: r.status, json: await r.json().catch(() => null) as any };
 };
 const link = async (name: string) => { const r = await s.post("/api/browser/report/link", { name, origin: "https://mae.example.com" }); assert.equal(r.status, 200, r.text); return String(r.json.link).split("#")[1]; };

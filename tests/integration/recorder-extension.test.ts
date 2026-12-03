@@ -175,11 +175,22 @@ test("the extension records the same steps as the in-app recorder, and its repor
   const stopped = await say({ cmd: "stop" });
   assert.deepEqual([stopped.error, stopped.state.phase, stopped.state.steps], [undefined, "stopped", 7]);
 
+  // The popup itself, as it opens once recording has stopped: the form filled in, and Save as a file pressed.
   const form = { title: "Save fails", actual: "Not saved", expected: "Saved" };
-  const packed = await say({ cmd: "archive", form });
-  assert.equal(packed.error, undefined);
-  assert.equal(packed.name, "bug-report-save-fails.zip");
-  const archive = Buffer.from(packed.data, "base64");
+  const downloads = mkdtempSync(join(tmpdir(), "outpost-recorder-downloads-"));
+  await cdp.send("Browser.setDownloadBehavior", { behavior: "allow", downloadPath: downloads });
+  await cdp.send("Page.reload", {}, popup);
+  await until("the popup's form", () => inPopup("document.querySelector('h1')?.textContent === 'The report' && document.querySelectorAll('label').length === 4").catch(() => false));
+  await inPopup(`(() => {
+    const fields = [...document.querySelectorAll("label")].map((l) => l.querySelector("input, textarea"));
+    ${JSON.stringify([form.title, form.actual, form.expected])}.forEach((v, i) => { fields[i].value = v; fields[i].dispatchEvent(new Event("input", { bubbles: true })); });
+    [...document.querySelectorAll("button")].find((b) => b.textContent === "Save as a file").click();
+  })()`);
+  const file = await until("the saved file", () => { const f = readdirSync(downloads).find((n) => n.endsWith(".zip")); return f ? join(downloads, f) : false; });
+  assert.match(file, /bug-report-save-fails\.zip$/);
+  assert.match(await until("the popup to say so", () => inPopup("document.querySelector('[role=status]')?.textContent")), /^Saved bug-report-save-fails\.zip to your downloads/);
+  const archive = readFileSync(file);
+  const packed = { name: "bug-report-save-fails.zip" };
   assert.ok(!archive.includes("s3cret-pass"), "the passcode never leaves the browser, though the page did post it");
   assert.equal(posted.filter((p) => p.includes("s3cret-pass")).length, 2, "(once for each recorder)");
 
