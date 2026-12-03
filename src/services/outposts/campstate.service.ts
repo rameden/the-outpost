@@ -3,6 +3,7 @@
 import { readFileSync, existsSync, readdirSync } from "node:fs";
 import { randomBytes } from "node:crypto";
 import { join } from "node:path";
+import { meaningStatus } from "../memory/meaning.service.js";
 import { agentSettings, budgetUsd, campRuntime, parallelLimit, PARALLEL_MAX, shellSettings, approvalLevel, questLimit, QUESTS_MAX, selfEditAllowed, autoTitlesOn, fixAttempts, FIX_ATTEMPTS_MAX, reviewChangesOn, reviewOtherProviderOn, prWatchOn, phoneSettings, DEFAULT_TURNS, termActions, memoryCare, smallModel, autoExcluded, uploadKeepDays, learning, skillCommands } from "./settings.service.js";
 import { chartAddress } from "./hub.service.js";
 import { OUTPOST } from "../../config/outpost.js";
@@ -245,6 +246,7 @@ async function fullState(full: boolean, historySeen: string | undefined, here: b
       prWatch: prWatchOn(),
       termActions: termActions(),
       memoryCare: memoryCare(),
+      meaning: meaningStatus(), // finding memory by meaning: the switch, the model and how much is embedded (meaning.service.ts)
       learning: learning(), // the learning review and the skills curator (Settings → Skills)
       smallModel: smallModel(),
       autoExclude: autoExcluded(), // models Auto never picks

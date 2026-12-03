@@ -33,6 +33,7 @@ import { askSmall } from "../../providers/small.provider.js";
 import { allTurns } from "../../stores/threads.store.js";
 import { readJsonFile, writeJsonAtomic } from "../../utils/atomic.js";
 import { PIN, alike, fitMemory, parseEntry, withPin } from "./memfit.service.js";
+import { pairsByMeaning } from "./meaning.service.js";
 import { jsonIn } from "../../utils/helpers.js";
 
 const PROPOSALS = join("camp", "memory-proposals.json");
@@ -168,6 +169,16 @@ const TIDY_RULES =
   "Never add anything that isn't in the notes, and never soften a rule. Each note stays one line that starts with '- ' and a date (YYYY-MM-DD; for merged notes, the newest of their dates). " +
   `Some notes have ${PIN} straight after the date: the user pinned those. Keep the mark exactly there, and give it to a merged note if any note merged into it had it. Never add the mark to a note that didn't have it. `;
 const TIDY_REPLY = "Reply with the tidied notes and nothing else.";
+// Notes that say nearly the same in different words, pointed out to the model (meaning.service.ts
+// found them; whether they're one note is still its call). The closest few, and none when meaning is off.
+const SAME_MOST = 8;
+async function sameNotes(text: string): Promise<string> {
+  const lines = text.split("\n").flatMap((l) => { const e = parseEntry(l); return e?.text ? [e.text] : []; });
+  const pairs = (await pairsByMeaning(lines)).filter((p) => norm(lines[p.a]) !== norm(lines[p.b])).slice(0, SAME_MOST);
+  if (!pairs.length) return "";
+  return "\n\nThese pairs read as saying much the same thing in different words. Merge a pair into one note where it does; leave it as two where each says something the other doesn't.\n" +
+    pairs.map((p, n) => `${n + 1}. "${lines[p.a]}"\n   "${lines[p.b]}"`).join("\n");
+}
 // For a place that has outgrown its room: merging what repeats won't bring it back, so the model is
 // given the size to reach and told what goes first. Models count characters loosely, which is why
 // it's asked for less than the room (TIDY_AIM) and asked again if it comes back over (TIDY_PASSES).
@@ -250,8 +261,9 @@ export async function proposeTidy(where: Where, ask: Ask = (s, p, max = 1500) =>
   if (before.split("\n").filter((l) => l.trim().startsWith("-")).length < 4) throw Object.assign(new Error("There's too little there to tidy."), { fixable: true });
   const limit = limitOf(where), aim = Math.floor(limit * TIDY_AIM);
   let from = before.slice(-24_000), draft: string | null = null;
+  const same = await sameNotes(from); // for the first pass: after it, the pairs are merged or were left apart
   for (let pass = 0; pass < TIDY_PASSES; pass++) {
-    const next = cleanTidy(from, await ask(TIDY_RULES + (from.length > limit ? tidyToFit(from.length, aim) : "") + TIDY_REPLY, `The notes (${nameOf(where)}):\n\n${from}`, tidyTokens(from)));
+    const next = cleanTidy(from, await ask(TIDY_RULES + (from.length > limit ? tidyToFit(from.length, aim) : "") + TIDY_REPLY, `The notes (${nameOf(where)}):\n\n${from}${pass === 0 ? same : ""}`, tidyTokens(from)));
     if (!next) break; // no shorter this time: the last draft is as far as the model takes it
     draft = from = next;
     if (next.length <= limit) break;

@@ -4,7 +4,8 @@ import { readFileSync } from "node:fs";
 import { normalize, resolve } from "node:path";
 import { realUnder } from "../utils/paths.js";
 import { emit } from "../services/run/events.service.js";
-import { memoryCare, setMemoryCare } from "../services/outposts/settings.service.js";
+import { memoryCare, setMemoryCare, setSemanticRecall } from "../services/outposts/settings.service.js";
+import { catchUp, meaningStatus } from "../services/memory/meaning.service.js";
 import { CAMP_ROOT } from "../tools/tools.tool.js";
 import { CREW, type CrewId } from "../services/crew/crew.service.js";
 import { noSuch } from "../services/crew/words.service.js";
@@ -50,6 +51,7 @@ export const memoryRoutes: Route[] = [
   // Looking after memory (keeping.service.ts). about: your own edit of the note the whole crew shares.
   // forget: take one line out. tidy: draft a merged version, to approve. proposal: your answer to
   // one that's waiting ({ id, action: "approve" | "dismiss", text? }). care: the two switches.
+  // meaning: { on }, finding memory by meaning as well as by words (meaning.service.ts).
   post("/api/memory/", notFound, { match: "prefix" }),
   post("/api/memory/about", { text: sent }, ({ res, body }) => {
     if (typeof body.text !== "string" || body.text.length > 20_000) throw refuse(400, "That's too long for a note about you.");
@@ -66,6 +68,13 @@ export const memoryRoutes: Route[] = [
   post("/api/memory/merge", { where: text, a: text, b: text }, async ({ res, body }) => send(res, 200, { ok: true, proposal: await proposeMerge(body.where, body.a, body.b) }), { fails: memoryFault }),
   post("/api/memory/proposal", { id: text, action: sent, text: optionalText }, ({ res, body }) => send(res, 200, settleProposal(body.id, body.action === "approve" ? "approve" : "dismiss", body.text)), { fails: memoryFault }),
   post("/api/memory/care", { tidy: sent, suggest: sent }, ({ res, body }) => { setMemoryCare({ tidy: body.tidy, suggest: body.suggest }); return send(res, 200, { ok: true, memoryCare: memoryCare() }); }, { fails: memoryFault }),
+
+  post("/api/memory/meaning", { on: sent }, ({ res, body }) => {
+    setSemanticRecall(body.on !== false);
+    if (body.on !== false) void catchUp(); // embeds what has no vector, in its own time (fetching the model first if there's something to embed and it isn't here yet)
+    emit({ type: "changed", what: "memory" });
+    return send(res, 200, { ok: true, meaning: meaningStatus() });
+  }, { fails: memoryFault }),
 
   // Edit a crew member's memory by hand ({ id, text }).
   post("/api/agent/memory", { id: sent, text: sent }, ({ res, body }) => {
