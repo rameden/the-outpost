@@ -28,3 +28,15 @@ test("a blink of the connection never shows it", async () => {
   act(() => { vi.advanceTimersByTime(PATIENCE_MS); });
   expect(loop()).toBeNull();
 });
+
+test("once the page has been up, reconnecting shows a little mark that covers nothing, not the whole loop", async () => {
+  const { rerender } = render(<ConnectionLoop conn="connecting" />);
+  await act(() => loadLoop());
+  act(() => { vi.advanceTimersByTime(PATIENCE_MS); });
+  expect(loop()?.classList.contains("small")).toBe(false); // the first time: the whole loop
+  rerender(<ConnectionLoop conn="live" />);
+  rerender(<ConnectionLoop conn="reconnecting" />);
+  act(() => { vi.advanceTimersByTime(PATIENCE_MS); });
+  expect(loop()?.textContent).toBe("Reconnecting…");
+  expect(loop()?.classList.contains("small")).toBe(true);
+});

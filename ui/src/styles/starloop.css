@@ -3,4 +3,10 @@
 .starloop canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
 .starloop p { position: absolute; left: 0; right: 0; bottom: max(26px, 9vh); margin: 0; text-align: center; font-size: 14px; font-weight: 500; letter-spacing: .02em; color: var(--muted); }
 @keyframes starloop-in { from { opacity: 0; } to { opacity: 1; } }
+/* Its little mark, while an outpost's page that has been up reconnects: a pill under the top bar that
+   covers nothing else, and lets every click through. */
+.starloop.small { inset: auto; top: 58px; left: 50%; translate: -50% 0; display: flex; align-items: center; gap: 8px; height: 36px; padding: 0 14px 0 4px;
+  border: 1px solid var(--border); border-radius: 18px; background: var(--surface); box-shadow: var(--shadow); pointer-events: none; }
+.starloop.small canvas { position: static; flex: none; width: 28px; height: 28px; border-radius: 50%; }
+.starloop.small p { position: static; font-size: 12.5px; }
 @media (prefers-reduced-motion: reduce) { .starloop { animation: none; } }

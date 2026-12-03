@@ -27,7 +27,8 @@ export function paletteOf(el: Element, probe: CanvasRenderingContext2D | null): 
   return { bg, ink, accent, dot: accent, sky: dark ? mix(bg, CAMP_DARK.sky, .85) : mix(bg, accent, .14), dark };
 }
 
-export function StarLoop({ says }: { says: string }) {
+/** small: a little mark of it, off to one side, that covers nothing and takes no clicks (ConnectionLoop.tsx's, once the page has been up). */
+export function StarLoop({ says, small = false }: { says: string; small?: boolean }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
     const cv = canvas.current;
@@ -39,7 +40,7 @@ export function StarLoop({ says }: { says: string }) {
     return playStarLoop(cv, () => { if (++read % 60 === 0) pal = paletteOf(cv, probe); return pal; });
   }, []);
   return (
-    <div className="starloop" role="status">
+    <div className={small ? "starloop small" : "starloop"} role="status">
       <canvas ref={canvas} aria-hidden="true" />
       <p>{says}</p>
     </div>
