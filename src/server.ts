@@ -30,6 +30,7 @@ import { logError } from "./stores/errlog.store.js";
 import { startSlackGateway, stopSlackGateway } from "./services/integrations/slack.service.js";
 import { gatewayHost } from "./services/integrations/gateway-host.service.js";
 import { OUTPOST } from "./config/outpost.js";
+import { openDoor } from "./services/outposts/doors.service.js";
 import { SIGN_IN_LINK_ENV, printsSignInLink } from "./services/outposts/signin-print.service.js";
 import { isMae, sh } from "./services/jobs/watcher.service.js";
 import { startReleaseNotes } from "./services/outposts/releases.service.js";
@@ -140,6 +141,9 @@ server.on("error", (err: NodeJS.ErrnoException) => {
   process.exit(1);
 });
 server.listen(PORT, ACCESS.listen, () => {
+  // This port is this outpost's own page from now until the process ends: other outposts' crews
+  // are told so, wherever it is (a port given by CAMP_PORT isn't one its folder says).
+  openDoor({ port: PORT, what: "outpost", name: OUTPOST.name });
   startCamp();
   freshenUsage();
   // What was waiting before a restart (queuefile.store.ts): only once this is the camp that's up, so a

@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { hostname, tmpdir } from "node:os";
 import { join } from "node:path";
-import { arrivedRefusal, browserGate, crewRefusal, crewRefusalAt, forgetLookups, ipOf, isLocalPage, keepOut, offLimits, resolver, toAddress } from "./address.service.ts";
+import { browserGate, crewRefusal, crewRefusalAt, crewRoute, forgetLookups, lookupWithin, ipOf, isLocalPage, keepOut, offLimits, resolver, toAddress } from "./address.service.ts";
 import { openDoor } from "../outposts/doors.service.ts";
 
 test("text with a scheme is taken as it is", () => {
@@ -134,7 +134,9 @@ test("a name is judged by where it leads as well: one that resolves to an addres
     assert.match(await crewRefusalAt("http://six.example:4747/", off) ?? "", /which is this outpost's own page/);
     assert.match(await crewRefusalAt("http://lan.example:4747/", off) ?? "", /leads to 192\.168\.1\.20, which is this outpost's own page/);
     // The same names on a port that isn't one, and names that lead elsewhere, are as they were.
-    for (const url of ["http://rebound.example:5173/", "http://rebound.example/", "https://fine.example/", "http://private.example:4747/", "http://unknown.example/", "http://broken.example/"]) assert.equal(await crewRefusalAt(url, off), null, url);
+    for (const url of ["http://rebound.example:5173/", "http://rebound.example/", "https://fine.example/", "http://private.example:4747/", "http://unknown.example/"]) assert.equal(await crewRefusalAt(url, off), null, url);
+    // A name that couldn't be looked up wasn't checked: it's refused, and says that's why.
+    assert.match(await crewRefusalAt("http://broken.example/", off) ?? "", /^<page url="http:\/\/broken\.example\/"\/> couldn't be looked up just now/);
     // What's refused as written is refused without asking; an address, and this machine's own names, aren't looked up.
     asked.length = 0;
     assert.match(await crewRefusalAt("http://localhost:4747/", off) ?? "", /this outpost's own page/);
@@ -150,14 +152,79 @@ test("a name is judged by where it leads as well: one that resolves to an addres
   } finally { resolver.lookup = was; forgetLookups(); }
 });
 
-test("where an answer really came from is judged too: this machine on a door's port, or a machine's own address", () => {
+test("where a request of the crew's is sent: to the addresses its name has, every one of them checked, or nowhere", async () => {
   const off = { ports: new Map([[4747, "this outpost's own page"]]), here: new Set(["192.168.1.20"]) };
-  assert.match(arrivedRefusal("http://rebound.example:4747/x", "127.0.0.1", 4747, off) ?? "", /^<page url="http:\/\/rebound\.example:4747\/"\/> was answered from 127\.0\.0\.1, which is this outpost's own page/);
-  assert.match(arrivedRefusal("http://rebound.example:4747/", "[::1]", 4747, off) ?? "", /this outpost's own page/);
-  assert.match(arrivedRefusal("http://rebound.example:4747/", "192.168.1.20", 4747, off) ?? "", /this outpost's own page/);
-  assert.match(arrivedRefusal("https://rebound.example/", "169.254.169.254", 443, off) ?? "", /was answered from 169\.254\.169\.254, which is a link-local or metadata address/);
-  assert.match(arrivedRefusal("https://rebound.example/", "100.100.100.200", 80, off) ?? "", /metadata address/);
-  for (const [ip, port] of [["127.0.0.1", 5173], ["93.184.216.34", 4747], ["10.0.0.5", 4747], ["", 4747], ["not an address", 4747]] as const) assert.equal(arrivedRefusal("http://dev.example/", ip, port, off), null, `${ip}:${port}`);
+  const names: Record<string, string[]> = { "rebound.example": ["93.184.216.34", "127.0.0.1"], "mapped.example": ["::ffff:169.254.169.254"], "fine.example": ["93.184.216.34", "2606:2800:220:1::1"] };
+  const was = resolver.lookup;
+  resolver.lookup = async (host) => { if (host === "broken.example") throw new Error("the resolver didn't answer"); return names[host] ?? []; };
+  forgetLookups();
+  try {
+    assert.deepEqual(await crewRoute("fine.example", 443, off), { to: ["93.184.216.34", "2606:2800:220:1:0:0:0:1"] });
+    assert.deepEqual(await crewRoute("rebound.example", 5173, off), { to: ["93.184.216.34", "127.0.0.1"] });
+    // An address is where it says; this machine's own names are this machine without asking anyone.
+    assert.deepEqual(await crewRoute("127.0.0.1", 5173, off), { to: ["127.0.0.1"] });
+    assert.deepEqual(await crewRoute("[::1]", 5173, off), { to: ["0:0:0:0:0:0:0:1"] });
+    for (const host of ["localhost", "LOCALHOST", "app.localhost"]) assert.deepEqual(await crewRoute(host, 5173, off), { to: ["0:0:0:0:0:0:0:1", "127.0.0.1"] }, host);
+    // No such name: nowhere to send it, which isn't a refusal.
+    assert.deepEqual(await crewRoute("unknown.example", 80, off), { to: [] });
+    // Refused as written, by one address of several, by an address written another way, and for not having been checked.
+    for (const [host, port, why] of [
+      ["localhost", 4747, /this outpost's own page/], ["127.0.0.1", 4747, /this outpost's own page/], ["192.168.1.20", 4747, /this outpost's own page/],
+      ["rebound.example", 4747, /leads to 127\.0\.0\.1, which is this outpost's own page/], ["169.254.169.254", 80, /link-local or metadata/],
+      ["mapped.example", 80, /leads to 169\.254\.169\.254/], ["broken.example", 443, /couldn't be looked up just now/],
+    ] as const) {
+      const r = await crewRoute(host, port, off);
+      assert.ok("no" in r, `${host}:${port} was let through`);
+      assert.match(r.no, why);
+    }
+  } finally { resolver.lookup = was; forgetLookups(); }
+});
+
+test("a name that isn't looked up in time is refused rather than let through, and its answer is kept when it comes", async () => {
+  const off = { ports: new Map([[4747, "this outpost's own page"]]), here: new Set<string>() };
+  const was = resolver.system;
+  resolver.system = (host) => new Promise((ok, no) => {
+    if (host === "nowhere.example") return no(Object.assign(new Error("not found"), { code: "ENOTFOUND" }));
+    if (host === "again.example") return no(Object.assign(new Error("try again"), { code: "EAI_AGAIN" }));
+    setTimeout(() => ok(["127.0.0.1"]), 150);
+  });
+  lookupWithin(40);
+  forgetLookups();
+  try {
+    // (Its answer would have been refused: an empty one in its place let it through.)
+    assert.match(await crewRefusalAt("http://slow.example:4747/", off) ?? "", /couldn't be looked up just now/);
+    assert.ok("no" in await crewRoute("slow.example", 4747, off));
+    await new Promise((ok) => setTimeout(ok, 200));
+    assert.match(await crewRefusalAt("http://slow.example:4747/", off) ?? "", /leads to 127\.0\.0\.1, which is this outpost's own page/);
+    // A resolver that says there's no such name has answered; one that fails hasn't.
+    assert.equal(await crewRefusalAt("http://nowhere.example/", off), null);
+    assert.deepEqual(await crewRoute("nowhere.example", 80, off), { to: [] });
+    assert.match(await crewRefusalAt("http://again.example/", off) ?? "", /couldn't be looked up just now/);
+  } finally { resolver.system = was; lookupWithin(); forgetLookups(); }
+});
+
+test("two names are asked of the system at a time and each only once, however many wait and however long it takes", async () => {
+  const off = { ports: new Map<number, string>(), here: new Set<string>() };
+  const was = resolver.system;
+  const calls: string[] = [], hung: ((ips: string[]) => void)[] = [];
+  resolver.system = (host) => { calls.push(host); return new Promise((ok) => hung.push(ok)); };
+  lookupWithin(30);
+  forgetLookups();
+  try {
+    const urls = ["a", "b", "c", "d", "e"].map((n) => `http://${n}.example/`);
+    for (const said of await Promise.all(urls.map((u) => crewRefusalAt(u, off)))) assert.match(said ?? "", /couldn't be looked up just now/);
+    assert.deepEqual(calls, ["a.example", "b.example"]);
+    // Asked again while the first question is still out: it isn't put a second time.
+    forgetLookups();
+    assert.match(await crewRefusalAt(urls[0], off) ?? "", /couldn't be looked up just now/);
+    assert.deepEqual(calls, ["a.example", "b.example"]);
+    // As each is answered at last, the next in line is asked.
+    resolver.system = async (host) => { calls.push(host); return ["93.184.216.34"]; };
+    for (const answer of hung) answer(["93.184.216.34"]);
+    await new Promise((ok) => setTimeout(ok, 20));
+    assert.deepEqual(calls.slice(2).sort(), ["c.example", "d.example", "e.example"]);
+    for (const u of urls) assert.equal(await crewRefusalAt(u, off), null, u);
+  } finally { resolver.system = was; lookupWithin(); forgetLookups(); }
 });
 
 test("the doors the port list didn't know: a star chart wherever it is, a dev server's page, another outpost's browser, and the names a proxy serves this outpost under", () => {
@@ -165,7 +232,7 @@ test("the doors the port list didn't know: a star chart wherever it is, a dev se
   mkdirSync(join(home, "work", "camp", "browser", "profile"), { recursive: true });
   writeFileSync(join(home, "work", "camp", "outpost.json"), JSON.stringify({ name: "Work", port: 4791 }));
   writeFileSync(join(home, "work", "camp", "browser", "profile", "DevToolsActivePort"), "49333\n/devtools/browser/abc\n");
-  const shut = [openDoor({ port: 4801, what: "chart" }, home), openDoor({ port: 5217, what: "page", name: "Work" }, home)];
+  const shut = [openDoor({ port: 4801, what: "chart" }, home), openDoor({ port: 5217, what: "page", name: "Work" }, home), openDoor({ port: 5999, what: "outpost", name: "Mae" }, home)];
   // (A note left by a process that's gone counts for nothing.)
   writeFileSync(join(home, ".doors", "4802.json"), JSON.stringify({ pid: 2 ** 22 + 12345, what: "chart", at: Date.now() }));
   writeFileSync(join(home, ".doors", "4803.json"), "not a note");
@@ -176,6 +243,7 @@ test("the doors the port list didn't know: a star chart wherever it is, a dev se
     const no = (url: string) => crewRefusal(url, off);
     assert.match(no("http://localhost:4801/") ?? "", /the star chart, which starts outposts/, "a chart on a port of its own, that this outpost was never told of");
     assert.match(no("http://127.0.0.1:5217/") ?? "", /Outpost Work's page, as its dev server serves it/);
+    assert.match(no("http://localhost:5999/") ?? "", /is Outpost Mae\. Your browser is kept out of it/, "an outpost's server on a port its folder doesn't say");
     assert.match(no("http://127.0.0.1:49333/json/list") ?? "", /the port Outpost Work's browser is driven through/);
     assert.equal(no("http://localhost:4802/"), null);
     assert.equal(no("http://localhost:4803/"), null);

@@ -130,7 +130,7 @@ export function offLimits(env: NodeJS.ProcessEnv = process.env): OffLimits {
     const first = readOutpost(CODE_ROOT);
     driven(CODE_ROOT, first.name);
     // (Doors after the browsers' ports, outposts after both: what's surest is what a port is called.)
-    for (const d of openDoors(home)) ports.push([d.port, d.what === "chart" ? CHART : `Outpost ${d.name ?? "another"}'s page, as its dev server serves it`]);
+    for (const d of openDoors(home)) ports.push([d.port, d.what === "chart" ? CHART : d.what === "outpost" ? `Outpost ${d.name ?? "another"}` : `Outpost ${d.name ?? "another"}'s page, as its dev server serves it`]);
     ports.push([DEFAULT_PORT, "an outpost's own page"], [first.port, `Outpost ${first.name}`]);
     const name = hostname().toLowerCase().replace(/\.local$/, "");
     const here = name ? [name, `${name}.local`] : [];
@@ -263,61 +263,98 @@ export function crewRefusal(url: string, off: OffLimits = offLimits()): string |
   return k ? said(a.shown, k) : null;
 }
 
-// The addresses a name has, asked of this machine's resolver as Chrome asks it, and kept a short
-// while (every request a crew tab makes asks). A name that can't be looked up, or takes too long,
-// has none: Chrome won't reach it either, and where a page really came from is checked when it
-// answers.
+// The addresses a name has, asked of this machine's resolver and kept a short while (every request
+// a crew tab makes asks). A name the resolver says doesn't exist has none. One that can't be
+// answered (the resolver failed, or took too long) is an error, and whoever asked refuses the
+// address: what couldn't be checked isn't let through.
+//
+// Node asks the system's resolver on one of four threads it shares with reading files, and a
+// question that hangs keeps its thread until the system gives up. So only two are ever out at
+// once, one per name: the rest wait their turn, and give up waiting after the same two seconds.
 export type Lookup = (host: string) => Promise<string[]>;
-const LOOKUP_MS = 2000, LOOKED_MS = 30_000, LOOKED_MAX = 500;
-const looked = new Map<string, { at: number; ips: Promise<string[]> }>();
-const system: Lookup = async (host) => {
-  let timer: NodeJS.Timeout | undefined;
-  try {
-    return await Promise.race([
-      lookup(host, { all: true }).then((all) => all.map((a) => a.address)),
-      new Promise<string[]>((ok) => { timer = setTimeout(() => ok([]), LOOKUP_MS); timer.unref(); }),
-    ]);
-  } catch { return []; }
-  finally { clearTimeout(timer); }
-};
-// (For tests: a resolver that answers what they say.)
-export const resolver: { lookup: Lookup } = { lookup: system };
+const LOOKUP_MS = 2000, LOOKED_MS = 30_000, FAILED_MS = 5000, LOOKED_MAX = 500, AT_ONCE = 2, WAITING_MAX = 200;
+let lookupWait = LOOKUP_MS;
+const looked = new Map<string, { at: number; failed?: boolean; ips: Promise<string[]> }>();
+const asking = new Map<string, Promise<string[]>>(); // the questions that are out, or waiting to go, by name
+const waiting: (() => void)[] = [];
+let out = 0;
+function asked(host: string): Promise<string[]> {
+  const had = asking.get(host);
+  if (had) return had;
+  if (out >= AT_ONCE && waiting.length >= WAITING_MAX) return Promise.reject(new Error("too many names are waiting to be looked up"));
+  const turn = new Promise<void>((go) => { if (out < AT_ONCE) { out++; go(); } else waiting.push(go); });
+  const answer = turn
+    .then(() => resolver.system(host))
+    .then((all) => all, (e) => { if ((e as NodeJS.ErrnoException)?.code === "ENOTFOUND") return []; throw e; })
+    .finally(() => {
+      asking.delete(host);
+      const next = waiting.shift();
+      if (next) next(); else out--; // (its turn goes to the next in line)
+    });
+  asking.set(host, answer);
+  // (An answer that comes after its askers stopped waiting is still the answer: it's kept for the next.)
+  answer.then((ips) => { if (looked.get(host)?.failed) looked.set(host, { at: Date.now(), ips: Promise.resolve(ips) }); }, () => {});
+  return answer;
+}
+const system: Lookup = (host) => new Promise<string[]>((ok, no) => {
+  const timer = setTimeout(() => no(new Error(`${host} wasn't looked up in time`)), lookupWait);
+  timer.unref();
+  asked(host).then(ok, no).finally(() => clearTimeout(timer));
+});
+// (For tests: a resolver that answers what they say, or the system's own question replaced.)
+export const resolver: { lookup: Lookup; system: Lookup } = { lookup: system, system: async (host) => (await lookup(host, { all: true })).map((a) => a.address) };
+export const lookupWithin = (ms = LOOKUP_MS) => { lookupWait = ms; };
 function addressesOf(host: string): Promise<string[]> {
   const had = looked.get(host);
-  if (had && Date.now() - had.at < LOOKED_MS) return had.ips;
+  if (had && Date.now() - had.at < (had.failed ? FAILED_MS : LOOKED_MS)) return had.ips;
   if (looked.size >= LOOKED_MAX) looked.clear();
-  const ips = resolver.lookup(host).catch(() => []);
-  looked.set(host, { at: Date.now(), ips });
-  return ips;
+  const kept: { at: number; failed?: boolean; ips: Promise<string[]> } = { at: Date.now(), ips: resolver.lookup(host) };
+  kept.ips.catch(() => { kept.failed = true; kept.at = Date.now(); });
+  looked.set(host, kept);
+  return kept.ips;
 }
 export const forgetLookups = () => looked.clear();
 
+const UNCHECKED = "couldn't be looked up just now, so where it leads couldn't be checked and it wasn't asked for. Try again in a moment.";
+
 // The same, and going by where the name leads as well: a name that isn't refused as written is
 // looked up, and refused if any address it has is. (169.254.169.254.nip.io is the metadata
-// address under another name, and any name can be pointed at 127.0.0.1.)
+// address under another name, and any name can be pointed at 127.0.0.1.) This is what a crew
+// member is told; what keeps a request from being sent is crewRoute, below.
 export async function crewRefusalAt(url: string, off: OffLimits = offLimits()): Promise<string | null> {
   const a = parted(url);
   if ("no" in a) return a.no;
-  const k = kept(a.host, a.port, off);
-  if (k) return said(a.shown, k);
-  if (ipOf(a.host) || isHere(a.host, off.here)) return null; // (an address is what it is; this machine's own names were judged by the port)
-  for (const address of await addressesOf(a.host)) {
-    const ip = ipOf(address);
-    const at = ip && kept(ip, a.port, off);
-    if (at) return said(`${a.shown} leads to ${ip}, which`, at);
-  }
-  return null;
+  const r = await routed(a.host, a.port, a.shown, off);
+  return "no" in r ? r.no : null;
 }
 
-// And going by where an answer really came from (the address and port Chrome was connected to):
-// what a name led to when it was looked up here and what it led to when Chrome asked can differ.
-export function arrivedRefusal(url: string, remoteAddress: string, remotePort: number, off: OffLimits = offLimits()): string | null {
-  const ip = ipOf(remoteAddress);
-  if (!ip) return null;
-  const k = kept(ip, remotePort, off);
-  if (!k) return null;
-  const a = parted(url);
-  return said(`${"no" in a ? shownAs(url) : a.shown} was answered from ${ip}, which`, k);
+// Where a request of the crew's to this host and port is to be sent: the addresses it has, every
+// one of them checked, or why it isn't sent at all. The crew's proxy (crewproxy.service.ts)
+// connects to these and to nothing else, so what was checked is what is reached: the name isn't
+// asked about a second time. No addresses: there's no such name.
+export type CrewRoute = { to: string[] } | { no: string };
+export function crewRoute(hostname: string, port: number, off: OffLimits = offLimits()): Promise<CrewRoute> {
+  const host = bare(hostname);
+  return routed(host, port, shownAs(`${host.includes(":") ? `[${host}]` : host}:${port}`), off);
+}
+async function routed(host: string, port: number, shown: string, off: OffLimits): Promise<CrewRoute> {
+  const k = kept(host, port, off);
+  if (k) return { no: said(shown, k) };
+  const ip = ipOf(host);
+  if (ip) return { to: [ip] }; // (an address is what it is)
+  // (As Chrome has it: these names are this machine whatever a resolver says.)
+  if (host === "localhost" || host.endsWith(".localhost")) return { to: ["0:0:0:0:0:0:0:1", "127.0.0.1"] };
+  let found: string[];
+  try { found = await addressesOf(host); } catch { return { no: `${shown} ${UNCHECKED}` }; }
+  const to: string[] = [];
+  for (const address of found) {
+    const at = ipOf(address);
+    if (!at) continue;
+    const led = kept(at, port, off);
+    if (led) return { no: said(`${shown} leads to ${at}, which`, led) };
+    to.push(at);
+  }
+  return { to };
 }
 
 // Whether a crew member may do something in the browser, on the page it's on now. Nothing at all
