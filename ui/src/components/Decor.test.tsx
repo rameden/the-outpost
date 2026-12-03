@@ -10,6 +10,7 @@ import { DWARVES } from "../visitors/dwarves.ts";
 import { ELVES } from "../visitors/elves.ts";
 import { SPOOKS } from "../visitors/spooks.ts";
 import { decorAmbient, visitorPace, visitorsAtOnce } from "../stores/prefs.store.ts";
+import { loadPack } from "../scenes/packs.ts";
 
 // A canvas that counts what's drawn on it (jsdom has none of its own).
 const drawn = { arc: 0, fill: 0, fillRect: 0 };
@@ -237,7 +238,7 @@ test("visitors set to never (Settings → Appearance) don't come, and the snow s
   localStorage.removeItem("camp-visitor-pace"); localStorage.removeItem("camp-visitors-at-once");
 });
 
-test("ambient (Settings → Appearance) keeps the falling and the lights, and takes away the scene, the visitors, the pumpkins and the midnight show", () => {
+test("ambient (Settings → Appearance) keeps the falling and the lights, and takes away the scene, the visitors, the pumpkins and the midnight show", async () => {
   motion(false);
   const call = () => act(() => { for (const cast of [ELVES, SPOOKS, DWARVES]) window.dispatchEvent(new CustomEvent(cast.event, { detail: "present" })); });
   const shown = () => ({
@@ -254,6 +255,7 @@ test("ambient (Settings → Appearance) keeps the falling and the lights, and ta
   // Back to everything: the scene and the visitors come again.
   const { unmount } = render(<Decor season="winter" />);
   act(() => { decorAmbient.set(false); });
+  await act(() => loadPack("winter")); // (the scene's pack is loaded the first time it's wanted)
   call();
   expect(shown()).toMatchObject({ fall: true, ground: true, visitors: true });
   unmount();

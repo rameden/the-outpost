@@ -31,6 +31,8 @@ import { nextActivity } from "./activities.ts";
 import { SceneLook } from "./bits.tsx";
 import { PX, type Activity, type BuildAt, type Doing, type FortAt, type Pack, type Stage } from "./scene.ts";
 import { DIG, type Ask, type Dig } from "../visitors/Visitors.tsx";
+// What every scene's activities are drawn with (bits.tsx), loaded with the scene; each pack brings its own.
+import "../styles/scenes.css";
 
 // What the snow must stay out from under: the Composer's box (and the wizard's, which is one too).
 const KEEP_CLEAR = ".composer-box";

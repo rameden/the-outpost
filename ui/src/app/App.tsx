@@ -5,7 +5,7 @@
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { storeGet, storeSet } from "../services/api.service.ts";
 import { useCampEvents } from "../hooks/useCampEvents.ts";
-import { ConnectionLoop } from "../starloop/StarLoop.tsx";
+import { ConnectionLoop } from "../starloop/ConnectionLoop.tsx";
 import { useCampState } from "../hooks/useCampState.ts";
 import { AgentDrawer, type AgentTab } from "../components/AgentDrawer.tsx";
 import { Composer, type ComposerHandle } from "../components/Composer.tsx";

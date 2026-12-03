@@ -7,6 +7,11 @@ import { snowDepth } from "../../utils/snowdrift.ts";
 import { FORT_COLUMNS, fortSpots, forts } from "../../utils/snowpack.ts";
 import { ELF, ELVES } from "../../visitors/elves.ts";
 import type { Pack } from "../scene.ts";
+// Its looks, loaded with it (scenes/packs.ts): the castle, then what the elves get up to.
+import "../../styles/snow-castle.css";
+import "../../styles/snow-mounds.css";
+import "../../styles/snow-contest.css";
+import "../../styles/snow-siege.css";
 import { CastleCrew } from "./Castle.tsx";
 import { COCOA } from "./cocoa.tsx";
 import { FIGHT } from "./fight.tsx";

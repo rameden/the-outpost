@@ -1,9 +1,9 @@
 // The whole page given over to the star loop while something is starting, with a line saying
 // what: the star chart while an outpost launches or the app starts again, an outpost's page while
-// it has no server to talk to. It wears the page's own theme, read from its tokens.
+// it has no server to talk to (ConnectionLoop.tsx, which fetches this apart from the page's main script). It
+// wears the page's own theme, read from its tokens.
 
-import { useEffect, useRef, useState } from "react";
-import type { Connection } from "../services/camp.service.ts";
+import { useEffect, useRef } from "react";
 import { CAMP_DARK, CAMP_LIGHT, playStarLoop, type Rgb, type StarPalette } from "./starloop.ts";
 
 // Any colour CSS can write, as the three numbers the drawing wants: painted on a dot and read back.
@@ -44,21 +44,4 @@ export function StarLoop({ says }: { says: string }) {
       <p>{says}</p>
     </div>
   );
-}
-
-// How long an outpost's page may be without its server before the loop covers it: a blink of the
-// connection, or a page that connects at once, never shows it.
-const PATIENCE_MS = 3000;
-
-/** The loop over an outpost's page while it connects or reconnects, once that has gone on a while. When it gives up ("offline") the header says so instead. */
-export function ConnectionLoop({ conn }: { conn: Connection }) {
-  const waiting = conn === "connecting" || conn === "reconnecting";
-  const [shown, setShown] = useState(false);
-  useEffect(() => {
-    if (!waiting) { setShown(false); return; }
-    const timer = setTimeout(() => setShown(true), PATIENCE_MS);
-    return () => clearTimeout(timer);
-  }, [waiting]);
-  if (!shown || !waiting) return null;
-  return <StarLoop says={conn === "reconnecting" ? "Reconnecting…" : "Connecting…"} />;
 }
