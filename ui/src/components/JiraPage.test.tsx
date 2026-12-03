@@ -1,10 +1,11 @@
-// The Tickets page's Jira side: the tickets the filter pulls in as cards, following the camp's
-// filter, narrowing what's on the page, and one ticket opened in full. (Mae's own: TicketsPage.test.tsx.)
+// The Tickets page's tracker side: the tickets Jira's (and Linear's) filter pulls in as cards, following the
+// camp's filter, narrowing what's on the page, and one ticket opened in full from the tracker it's in.
+// (Mae's own: TicketsPage.test.tsx.)
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { CampState } from "../types/camp.ts";
 import { JIRA_PRESETS } from "./JiraFilter.tsx";
-import { imageTaker, JiraTicket, startBrief, ticketBranch, withImages } from "./JiraPage.tsx";
+import { imageTaker, TrackerTicket, startBrief, ticketBranch, withImages } from "./JiraPage.tsx";
 import { TicketsPage as JiraPage } from "./TicketsPage.tsx";
 
 const MINE = JIRA_PRESETS[0].jql;
@@ -120,7 +121,7 @@ test("a card opens the whole ticket: its facts, description and comments, to att
   expect(dialog.textContent).toContain("Looks good <script>alert(1)</script>");
   expect((within(dialog).getByRole("link", { name: /Open in Jira/ }) as HTMLAnchorElement).href).toBe("https://team.atlassian.net/browse/MP-544");
   fireEvent.click(within(dialog).getByRole("button", { name: "Attach to message" }));
-  expect(onAttach).toHaveBeenCalledWith(expect.objectContaining({ key: "MP-544", summary: "Open button on file citations" }));
+  expect(onAttach).toHaveBeenCalledWith(expect.objectContaining({ key: "MP-544", summary: "Open button on file citations" }), "jira");
   expect(screen.queryByRole("dialog")).toBeNull();
 });
 
@@ -131,7 +132,7 @@ test("epics: a card says which epic it's in, and the cards can be grouped under 
   expect(screen.getByRole("button", { name: /^MP-601/ }).querySelector(".jira-epic")).toBeNull();
 
   expect(screen.getByLabelText("Epic").previousElementSibling).toBe(screen.getByLabelText("Type")); // side by side, in one group
-  fireEvent.change(screen.getByLabelText("Epic"), { target: { value: "MP-500" } });
+  fireEvent.change(screen.getByLabelText("Epic"), { target: { value: "jira:MP-500" } });
   expect(cards()).toEqual(["MP-544", "MP-590"]);
   fireEvent.change(screen.getByLabelText("Epic"), { target: { value: "none" } });
   expect(cards()).toEqual(["MP-601"]);
@@ -188,7 +189,7 @@ test("the brief lists the ticket's acceptance criteria as a checklist, or asks w
 });
 
 test("an open ticket asks Jira once, however often the page behind it is redrawn (a new onClose each time)", async () => {
-  const ticket = (onClose = () => {}) => <JiraTicket id="MP-544" summary="Open button on file citations" onClose={onClose} onOpen={() => {}} />;
+  const ticket = (onClose = () => {}) => <TrackerTicket id="MP-544" summary="Open button on file citations" onClose={onClose} onOpen={() => {}} />;
   const { rerender } = render(ticket());
   const dialog = await screen.findByRole("dialog", { name: "MP-544: Open button on file citations" });
   await waitFor(() => expect(within(dialog).getByText("Reporter")).toBeTruthy());
@@ -208,7 +209,7 @@ test("a Jira ticket the crew worked on shows how they did; one they never touche
   const base = fetch;
   let answer: object = { debrief: null, worked: false };
   vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => (url.startsWith("/api/debrief") ? new Response(JSON.stringify(answer)) : base(url, init))));
-  const ticket = <JiraTicket id="MP-544" summary="Open button on file citations" onClose={() => {}} onOpen={() => {}} />;
+  const ticket = <TrackerTicket id="MP-544" summary="Open button on file citations" onClose={() => {}} onOpen={() => {}} />;
   const first = render(ticket);
   await screen.findByText("Reporter");
   await waitFor(() => expect(calls.length).toBeGreaterThan(0));
@@ -229,7 +230,7 @@ test("a ticket's images sit where its text names them, each once, and the rest c
   expect(withImages("Before\n[image: A.PNG]\nmiddle\n1. [image: a.png]\n[image: a.png]\n[file: spec.pdf]", take)).toEqual([
     { text: "Before" }, { image: { id: "1", name: "a.png" } }, { text: "middle" }, { image: { id: "2", name: "a.png" } }, { text: "[image: a.png]\n[file: spec.pdf]" }]);
   expect(left).toEqual([]);
-  render(<JiraTicket id="MP-700" summary="The broken header" onClose={() => {}} onOpen={() => {}} />);
+  render(<TrackerTicket id="MP-700" summary="The broken header" onClose={() => {}} onOpen={() => {}} />);
   const dialog = await screen.findByRole("dialog", { name: "MP-700: The broken header" });
   await waitFor(() => expect(dialog.querySelectorAll("img").length).toBe(3));
   const ids = [...dialog.querySelectorAll("img")].map((i) => new URL(i.getAttribute("src")!, "http://camp").searchParams.get("id"));
@@ -238,4 +239,73 @@ test("a ticket's images sit where its text names them, each once, and the rest c
   expect(ids).toEqual(["11", "13", "12"]);
   expect(within(dialog).getByText("Attachments (1)")).toBeTruthy();
   expect(within(dialog).queryByText(/\[image:/)).toBeNull();
+});
+
+// ---------- Linear beside Jira ----------
+const LINEAR_WORDS = "assigned to me, in every team, not done";
+const lcard = (key: string, summary: string, group: string, status: string, more: object = {}) =>
+  card(key, summary, group, status, { type: null, project: "ENG", url: `https://linear.app/acme/issue/${key}`, ...more });
+// MP-601 is in Linear too: a Linear key can be just like a Jira one, and the two are different tickets.
+const ISSUES = [lcard("ENG-4", "Dark mode flickers", "doing", "In Progress", { epic: { key: "ENG-1", summary: "Theme work", type: null } }), lcard("MP-601", "A Linear twin of a Jira key", "todo", "Todo")];
+const LDETAIL = { ...ISSUES[0], reporter: "Sam", description: "It flickers on load.\n\n[image: shot.png]\n\n## Acceptance criteria\n- No flicker", criteria: ["No flicker"],
+  comments: [{ author: "Sam", created: "2026-11-08T09:00:00.000Z", text: "Seen on Safari." }], earlierComments: 0, children: [], moreChildren: false, images: [{ id: "0123456789abcdef", name: "shot.png" }] };
+const both = { ...state(), linear: { connected: true, source: "saved", who: { id: "u1", name: "Ryley A", organization: "Acme", connected: "" }, filter: { team: "", state: "", assignee: "me", label: "" } } } as unknown as CampState;
+function linearToo() {
+  const base = fetch;
+  vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
+    const u = new URL(url, "http://camp");
+    if (!u.pathname.startsWith("/api/linear/")) return base(url, init);
+    calls.push({ url });
+    if (u.pathname === "/api/linear/ticket") return new Response(JSON.stringify(LDETAIL));
+    return new Response(JSON.stringify({ filter: both.linear!.filter, saved: both.linear!.filter, words: LINEAR_WORDS, tickets: ISSUES, more: false }));
+  }));
+}
+
+test("Linear's issues are cards beside Jira's, each saying which tracker it's from, and narrow to either", async () => {
+  linearToo();
+  render(<JiraPage S={both} onAttach={() => {}} refresh={() => {}} onStart={() => {}} />);
+  await waitFor(() => expect(cards()).toEqual(["MP-544", "ENG-4", "MP-601", "MP-601", "MP-590"]));
+  expect(calls.map((c) => c.url).filter((u) => u.endsWith("/tickets"))).toEqual(["/api/jira/tickets", "/api/linear/tickets"]);
+  expect(screen.getByRole("button", { name: "MP-601: A Linear twin of a Jira key, in Linear" })).toBeTruthy();
+  expect(screen.getByRole("button", { name: "MP-601: Fix the nav on small screens, in Jira" })).toBeTruthy();
+  expect([...document.querySelectorAll(".jira-using")].map((x) => x.textContent?.replace(/Change the filter$/, ""))).toEqual(["Jira shows Assigned to me, not done", `Linear shows ${LINEAR_WORDS}`]);
+  expect(document.querySelector(".proj-head")!.textContent).toContain("Linear: Acme · Ryley A · read-only");
+  fireEvent.click(screen.getByRole("button", { name: /^Linear 2/ }));
+  expect(cards()).toEqual(["ENG-4", "MP-601"]);
+  expect(document.querySelectorAll(".jira-using").length).toBe(1);
+  fireEvent.click(screen.getByRole("button", { name: "Change the filter" }));
+  expect(screen.getByRole("form", { name: "Which Linear issues are pulled in" })).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: /^Linear 2/ }));
+  // A Linear issue's parent is its epic, kept apart from Jira's.
+  expect([...(screen.getByLabelText("Epic") as HTMLSelectElement).options].map((o) => o.value)).toEqual(["", "jira:MP-500", "linear:ENG-1", "none"]);
+  fireEvent.change(screen.getByLabelText("Epic"), { target: { value: "linear:ENG-1" } });
+  expect(cards()).toEqual(["ENG-4"]);
+});
+
+test("a Linear card opens the whole issue from Linear, its images in place, to attach or start as a Linear issue", async () => {
+  linearToo();
+  const onAttach = vi.fn(), onStart = vi.fn();
+  render(<JiraPage S={both} onAttach={onAttach} refresh={() => {}} onStart={onStart} />);
+  fireEvent.click(await screen.findByRole("button", { name: "ENG-4: Dark mode flickers, in Linear" }));
+  const dialog = await screen.findByRole("dialog", { name: "ENG-4: Dark mode flickers" });
+  await waitFor(() => expect(within(dialog).getByText("Reporter")).toBeTruthy());
+  expect(calls.filter((c) => c.url.includes("/ticket?")).map((c) => c.url)).toEqual(["/api/linear/ticket?key=ENG-4"]);
+  const img = dialog.querySelector("img")!;
+  expect(img.closest(".jira-comment")).toBeNull();
+  expect(new URL(img.getAttribute("src")!, "http://camp").pathname).toBe("/api/linear/image");
+  expect((within(dialog).getByRole("link", { name: /Open in Linear/ }) as HTMLAnchorElement).href).toBe("https://linear.app/acme/issue/ENG-4");
+  fireEvent.click(within(dialog).getByRole("button", { name: "Start work…" }));
+  expect(onStart).toHaveBeenCalledWith({ key: "ENG-4", summary: "Dark mode flickers", tracker: "linear" });
+  fireEvent.click(await screen.findByRole("button", { name: "ENG-4: Dark mode flickers, in Linear" }));
+  fireEvent.click(await within(await screen.findByRole("dialog")).findByRole("button", { name: "Attach to message" }));
+  expect(onAttach).toHaveBeenCalledWith(expect.objectContaining({ key: "ENG-4" }), "linear");
+});
+
+test("a Linear issue picked in the palette opens from Linear on arriving", async () => {
+  linearToo();
+  const onOpened = vi.fn();
+  render(<JiraPage S={both} onAttach={() => {}} refresh={() => {}} onStart={() => {}} openTicket={{ key: "ENG-4", tracker: "linear" }} onOpened={onOpened} />);
+  expect(await screen.findByRole("dialog", { name: /^ENG-4/ })).toBeTruthy();
+  expect(onOpened).toHaveBeenCalled();
+  await waitFor(() => expect(calls.some((c) => c.url === "/api/linear/ticket?key=ENG-4")).toBe(true));
 });

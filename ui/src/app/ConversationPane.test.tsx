@@ -26,7 +26,7 @@ afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 
 function show(o: Partial<ConversationPaneProps> = {}) {
   const store = createFeedStore();
-  const fns = { setView: vi.fn(), patch: vi.fn(), setDetail: vi.fn(), onStatus: vi.fn(), onOpenJira: vi.fn() };
+  const fns = { setView: vi.fn(), patch: vi.fn(), setDetail: vi.fn(), onStatus: vi.fn(), onOpenTicket: vi.fn() };
   const props: ConversationPaneProps = {
     S: camp(), store, view: { kind: "conversation", id: "c1" }, project: undefined, conversation: conv(), past: [], liveRun: undefined, detail: "condensed",
     showStatus: false, worktrees: [], mergedPaths: new Set(), running: false, stepLooks: 0, stepChanged: vi.fn(), onShowRepos: vi.fn(),
@@ -57,13 +57,22 @@ test("a project's name is a pill that goes to the project; General has none", ()
 });
 
 test("a Jira key is a button to open the ticket only when Jira is connected", () => {
-  const { onOpenJira } = show({ conversation: conv({ jira: "KEY-1" }), S: camp({ jira: { connected: true } }) });
+  const { onOpenTicket } = show({ conversation: conv({ jira: "KEY-1" }), S: camp({ jira: { connected: true } }) });
   fireEvent.click(screen.getByRole("button", { name: "KEY-1" }));
-  expect(onOpenJira).toHaveBeenCalledWith("KEY-1");
+  expect(onOpenTicket).toHaveBeenCalledWith({ key: "KEY-1", tracker: "jira" });
   cleanup();
   show({ conversation: conv({ jira: "KEY-1" }), S: camp({ jira: { connected: false } }) });
   expect(screen.queryByRole("button", { name: "KEY-1" })).toBeNull();
   expect(screen.getByText("KEY-1")).toBeTruthy();
+});
+
+test("a Linear issue opens from Linear, when Linear is connected", () => {
+  const { onOpenTicket } = show({ conversation: conv({ linear: "ENG-12" }), S: camp({ jira: { connected: true }, linear: { connected: true } }) });
+  fireEvent.click(screen.getByRole("button", { name: "ENG-12" }));
+  expect(onOpenTicket).toHaveBeenCalledWith({ key: "ENG-12", tracker: "linear" });
+  cleanup();
+  show({ conversation: conv({ linear: "ENG-12" }), S: camp({ jira: { connected: true } }) });
+  expect(screen.queryByRole("button", { name: "ENG-12" })).toBeNull();
 });
 
 test("the switch shows which of Condensed, Detailed and Status is on, and changes it", () => {

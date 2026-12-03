@@ -63,7 +63,7 @@ test("a debrief is due once the ticket is done, and what it proposes waits for y
   assert.deepEqual(D.debriefsDue(), [], "not while the ticket is still open (and never for one nobody worked on)");
   await assert.rejects(() => D.runDebrief(idle.key, async () => answer), /No work is on record/);
   updateTicket(ticket.key, { status: "done" });
-  assert.deepEqual(D.debriefsDue(), [ticket.key]);
+  assert.deepEqual(D.debriefsDue(), [{ key: ticket.key }]);
   assert.deepEqual(D.debriefsDue(new Date(Date.now() + 8 * 86_400_000)), [], "old work isn't dug up");
   setDrive({ debrief: false });
   assert.deepEqual(D.debriefsDue(), []);
@@ -105,7 +105,7 @@ test("a Jira ticket is debriefed once its pull request merges, read from Jira fo
   pr("OPEN");
   assert.deepEqual(D.debriefsDue(), [], "not while its pull request is open");
   pr("MERGED");
-  assert.deepEqual(D.debriefsDue(), ["MP-544"]);
+  assert.deepEqual(D.debriefsDue(), [{ key: "MP-544" }]);
 
   let asked = "";
   const d = await D.runDebrief("MP-544", async (_s, p) => { asked = p; return answer; }, async () => ({ summary: "Open button on file citations", criteria: ["It opens the cited file"] }));
@@ -117,4 +117,20 @@ test("a Jira ticket is debriefed once its pull request merges, read from Jira fo
   const blind = await D.runDebrief("MP-544", async () => answer, async () => { throw new Error("Jira is down"); });
   assert.match(blind.title, /MP-544/);
   await assert.rejects(() => D.runDebrief("MP-999", async () => answer, async () => ({ summary: "x", criteria: [] })), /No work is on record/);
+});
+
+test("a Linear issue is debriefed the same way, kept apart from a Jira ticket with the same key", async () => {
+  const run = turn("eng-12", ago(20), "Work on ENG-12: Dark mode flickers", { linear: "ENG-12" });
+  quest(run, "Artificer");
+  fileConversation("eng-12", project.id);
+  writeFileSync("camp/prwatch.json", JSON.stringify({ prs: { "eng-12": { conversation: "eng-12", link: "web", path: ".", branch: "ENG-12-flicker", number: 13, url: "https://github.com/acme/web/pull/13",
+    title: "No flicker", state: "MERGED", failing: 0, pending: 0, comments: 0, review: null, conflicts: false, checked: ago(1) } } }));
+  assert.equal(D.workedOn("ENG-12", "linear"), true);
+  assert.equal(D.workedOn("ENG-12"), false, "no Jira ticket ENG-12 was worked on");
+  assert.deepEqual(D.debriefsDue(), [{ key: "ENG-12", tracker: "linear" }]);
+  const d = await D.runDebrief("ENG-12", async () => answer, async () => ({ summary: "Dark mode flickers", criteria: ["No flicker"] }), "linear");
+  assert.deepEqual([d.source, d.title, d.runs], ["linear", "Dark mode flickers", 1]);
+  assert.equal(D.readDebrief("ENG-12", "linear")?.source, "linear");
+  assert.equal(D.readDebrief("ENG-12"), null, "a Jira ticket ENG-12 has no debrief");
+  assert.deepEqual(D.debriefsDue(), [], "one per issue");
 });

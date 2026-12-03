@@ -1,14 +1,14 @@
 // The morning brief: where your work stands, written down each weekday before you ask.
 //
 // It's put together from what the camp already has and one look outside: your pull requests in
-// linked repositories (pulls.service.ts), the tickets your Jira filter pulls in, and the camp's own
+// linked repositories (pulls.service.ts), the tickets your Jira and Linear filters pull in, and the camp's own
 // record of conversations and runs. No model is called (unless you turn on AI news), so nothing in it is a guess: every line
 // is something that's there to open. It says:
 //
 //   - Waiting on you: pull requests with open comments, failing checks or a conflict; ones
 //     approved and ready to merge; runs that stopped or failed.
 //   - In motion: pull requests waiting on someone else.
-//   - Your tickets: the Jira tickets you're in the middle of, each with where it stands here (the
+//   - Your tickets: the Jira and Linear tickets you're in the middle of, each with where it stands here (the
 //     conversation working on it, its pull request), and how long it's been quiet if it has.
 //   - Waiting on others: tickets of yours that someone else has now (in review, in QA, ready to
 //     deploy: ticketstate.ts has the list), so they aren't counted as ones you're in the middle of.
@@ -38,6 +38,7 @@ import { writeJsonAtomic } from "../../utils/atomic.js";
 import { history } from "../projects/conversations.service.js";
 import { emit } from "../run/events.service.js";
 import { jiraConnected, pulledTickets, type JiraCard } from "../integrations/jira.service.js";
+import { linearConnected, pulledIssues } from "../integrations/linear.service.js";
 import { loadJobs, type Job } from "../jobs/jobs.service.js";
 import { loadNotes, type Note } from "../../stores/notes.store.js";
 import { checkPulls, conversationOf, pullSays, pulls as knownPulls, readyToMerge, waitsOnYou, type Pulls } from "../projects/pulls.service.js";
@@ -66,7 +67,10 @@ const NEWS_SEEN_DAYS = 14; // links in this many past briefs aren't reported aga
 
 // What one click on a line does. address: bring a pull request's feedback to the crew. resume:
 // pick a stopped run back up. start: begin work on a ticket.
-export type BriefAct = { do: "address"; url: string } | { do: "resume"; run: string } | { do: "start"; jira: string };
+// A ticket to start names its tracker the way a conversation does: { jira } or { linear }.
+export type BriefAct = { do: "address"; url: string } | { do: "resume"; run: string } | { do: "start"; jira: string } | { do: "start"; linear: string };
+// A ticket the brief reads: Jira's, or (tracker: "linear") a Linear issue in the same shape.
+export type BriefTicket = JiraCard & { tracker?: "linear" };
 // changed: when a ticket last changed (Jira's updated), so how long it's been quiet can be said.
 export type BriefLine = { kind: "pull" | "run" | "ticket" | "job"; title: string; says: string; url?: string; conversation?: string; act?: BriefAct; changed?: string };
 // One of your notes, as the brief shows it: its title and how it starts.
@@ -101,9 +105,9 @@ export function briefDays(limit = 14): string[] {
 }
 
 // ---------- Putting one together ----------
-// tickets: what your Jira filter pulls in (null: Jira isn't linked). running: is that run going right now?
+// tickets: what your Jira and Linear filters pull in (null: neither is linked). running: is that run going right now?
 // jobs: the camp's scheduled jobs. yours: your own notes. notes: what couldn't be read.
-export function gatherBrief(o: { now?: Date; pulls: Pulls; tickets: JiraCard[] | null; running?: (expedition: string) => boolean; waiting?: { memory: number; skills: number };
+export function gatherBrief(o: { now?: Date; pulls: Pulls; tickets: BriefTicket[] | null; running?: (expedition: string) => boolean; waiting?: { memory: number; skills: number };
   jobs?: Job[]; yours?: Note[]; notes?: string[]; news?: NewsItem[] | null; calendar?: Brief["calendar"] | null }): Brief {
   const now = o.now ?? new Date();
   const day = dayOf(now);
@@ -140,12 +144,13 @@ export function gatherBrief(o: { now?: Date; pulls: Pulls; tickets: JiraCard[] |
   // names its key (the latest of each: they're newest first).
   const firstAsk = new Map<string, string>();
   for (const t of turns) if (!firstAsk.has(t.thread)) firstAsk.set(t.thread, t.task);
-  const talkFor = (key: string) => conversations.find((c) => c.jira === key)
-    ?? conversations.find((c) => !c.jira && (namesKey(c.title, key) || namesKey(firstAsk.get(c.id), key)));
+  const talkFor = (t: BriefTicket) => conversations.find((c) => (t.tracker === "linear" ? c.linear : c.jira) === t.key)
+    ?? conversations.find((c) => !c.jira && !c.linear && (namesKey(c.title, t.key) || namesKey(firstAsk.get(c.id), t.key)));
+  const startOf = (t: BriefTicket): BriefAct => (t.tracker === "linear" ? { do: "start", linear: t.key } : { do: "start", jira: t.key });
   const tickets: BriefLine[] = [], others: BriefLine[] = [], next: BriefLine[] = [];
   for (const t of [...(o.tickets ?? [])].sort((a, b) => Number(b.group === "doing") - Number(a.group === "doing"))) {
     if (t.group === "done") continue;
-    const pr = pullFor(t.key), talk = talkFor(t.key);
+    const pr = pullFor(t.key), talk = talkFor(t);
     const line = { kind: "ticket" as const, title: `${t.key} ${t.summary}`, url: t.url, ...(t.updated ? { changed: t.updated } : {}) };
     const status = [t.status, t.priority].filter(Boolean).join(" · ");
     if (waitsOnOthers(t.status)) {
@@ -153,8 +158,8 @@ export function gatherBrief(o: { now?: Date; pulls: Pulls; tickets: JiraCard[] |
       others.push({ ...line, says: [status, here].filter(Boolean).join(" · "), ...(talk ? { conversation: talk.id } : {}) });
     } else if (pr || talk || t.group === "doing") {
       const here = pr ? `pull request #${pr.number} ${pullSays(pr)}` : talk ? "a conversation here is working on it" : "nothing here has picked it up";
-      tickets.push({ ...line, says: [status, here].filter(Boolean).join(" · "), ...(talk ? { conversation: talk.id } : {}), ...(!pr && !talk ? { act: { do: "start" as const, jira: t.key } } : {}) });
-    } else next.push({ ...line, says: status || "Not started", act: { do: "start", jira: t.key } });
+      tickets.push({ ...line, says: [status, here].filter(Boolean).join(" · "), ...(talk ? { conversation: talk.id } : {}), ...(!pr && !talk ? { act: startOf(t) } : {}) });
+    } else next.push({ ...line, says: status || "Not started", act: startOf(t) });
   }
   tickets.splice(MAX_TICKETS); others.splice(MAX_TICKETS); next.splice(MAX_NEXT);
   for (const j of o.jobs ?? []) if (j.enabled) next.push({ kind: "job", title: j.name, says: `Runs by itself, ${j.schedule}` });
@@ -210,17 +215,26 @@ export function briefLine(b: Brief): string {
 }
 
 // ---------- Writing today's ----------
-// Read what's outside (GitHub, Jira), put the brief together, keep it. announce: also put it in
+// What your Jira and Linear filters pull in, together; one that can't be read is said in the notes
+// and the other still comes. null when neither is linked.
+async function bothTrackers(notes: string[]): Promise<BriefTicket[] | null> {
+  const [jira, linear] = await Promise.all([
+    jiraConnected() ? pulledTickets().then((p) => p.tickets, (e: any) => { notes.push(`Jira couldn't be read: ${String(e?.message ?? e).slice(0, 200)}`); return []; }) : null,
+    linearConnected() ? pulledIssues().then((p) => p.tickets.map((t): BriefTicket => ({ ...t, tracker: "linear" })), (e: any) => { notes.push(`Linear couldn't be read: ${String(e?.message ?? e).slice(0, 200)}`); return []; }) : null,
+  ]);
+  return jira || linear ? [...(jira ?? []), ...(linear ?? [])] : null;
+}
+// Read what's outside (GitHub, Jira, Linear), put the brief together, keep it. announce: also put it in
 // the inbox and send a notification (the morning one does; one you ask for from the page doesn't).
 let writing: Promise<Brief> | null = null;
 export function writeBrief(o: { now?: Date; running?: (expedition: string) => boolean; waiting?: { memory: number; skills: number }; announce?: boolean;
-  read?: { pulls?: () => Promise<Pulls>; tickets?: () => Promise<JiraCard[] | null>; jobs?: () => Job[]; notes?: () => Note[]; news?: (since: string, seen: string[]) => Promise<NewsItem[]>; calendar?: (from: Date) => Promise<Brief["calendar"] | null> };
+  read?: { pulls?: () => Promise<Pulls>; tickets?: () => Promise<BriefTicket[] | null>; jobs?: () => Job[]; notes?: () => Note[]; news?: (since: string, seen: string[]) => Promise<NewsItem[]>; calendar?: (from: Date) => Promise<Brief["calendar"] | null> };
   d?: Drive } = {}): Promise<Brief> {
   return (writing ??= (async () => {
     const notes: string[] = [];
     const pulls = await (o.read?.pulls ?? (() => checkPulls()))().catch(() => knownPulls());
-    const tickets = await (o.read?.tickets ?? (async () => (jiraConnected() ? (await pulledTickets()).tickets : null)))()
-      .catch((e: any) => { notes.push(`Jira couldn't be read: ${String(e?.message ?? e).slice(0, 200)}`); return null; });
+    const tickets = await (o.read?.tickets ?? (() => bothTrackers(notes)))()
+      .catch((e: any) => { notes.push(`Your tickets couldn't be read: ${String(e?.message ?? e).slice(0, 200)}`); return null; });
     const news = await briefNews(o.now ?? new Date(), o.d ?? drive(), o.read?.news, notes);
     const calendar = await (o.read?.calendar ?? todaysEvents)(new Date(new Date(o.now ?? Date.now()).setHours(0, 0, 0, 0)))
       .catch((e: any) => { notes.push(`Your calendar couldn't be read: ${String(e?.message ?? e).slice(0, 200)}`); return null; });

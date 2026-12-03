@@ -145,6 +145,13 @@ test("an issue comes back as text with its comments in order, its links, and its
   assert.deepEqual(d.criteria, ["No flicker", "Works in Safari"]);
   assert.equal(d.reporter, "Sam");
   assert.deepEqual(d.comments.map((c) => c.author), ["sam", "Ryley"]);
+  // The page gets the image on Linear by an id, sitting where it was; one elsewhere stays as written.
+  assert.deepEqual(d.images.map((x) => x.name), ["shot.png"]);
+  assert.match(d.description, /It flickers on load\.\n\n\[image: shot\.png\]\n\n!\[\]\(https:\/\/example\.com\/elsewhere\.png\)/);
+  const shown = await l.linearImage("eng-4", d.images[0].id);
+  assert.equal(shown.type, "image/png");
+  await assert.rejects(l.linearImage("ENG-4", "0123456789abcdef"), /isn't an image in this issue/);
+  await assert.rejects(l.linearImage("ENG-4", "../../x"), /isn't an image in a Linear issue/);
 });
 
 test("finding issues: your filter's, one by its identifier, or words", async () => {

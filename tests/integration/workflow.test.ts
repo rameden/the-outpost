@@ -179,7 +179,7 @@ test("a pull request's description is drafted from the record: the ticket, its c
   assert.match(d.body, /## Notes from the run\nAdded the Open button and wired it to the viewer\./);
   assert.doesNotMatch(d.body, /Automatic checks in links/, "the checks are their own section, not repeated in the notes");
   assert.doesNotMatch(d.body, /closing doesn't return/, "a second opinion isn't the run's report");
-  assert.equal(prs.ticketOf(w), "MP-544");
+  assert.deepEqual(prs.ticketRefOf(w), { jira: "MP-544" });
 
   // With a model, the crew's reply is rewritten as the top of a pull request, under the ticket's link, and isn't repeated below.
   const asked: string[] = [];

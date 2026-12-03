@@ -25,7 +25,8 @@ import { GoalBar } from "../components/GoalBar.tsx";
 import { Palette } from "../components/Palette.tsx";
 import { VoiceOn } from "../context/VoiceOn.tsx";
 import { FileViewer } from "../components/FileViewer.tsx";
-import { JiraTicket, type TicketStart } from "../components/JiraPage.tsx";
+import { TrackerTicket, type TicketStart } from "../components/JiraPage.tsx";
+import type { TicketAt, Tracker } from "../utils/tracker.ts";
 import { TicketsPage } from "../components/TicketsPage.tsx";
 import { MaeTicketDialog } from "../components/MaeTicketDialog.tsx";
 import { DraftTicketsDialog } from "../components/DraftTicketsDialog.tsx";
@@ -101,7 +102,7 @@ export function App({ store }: { store: FeedStore }) {
   // The camp's records (memories, the wiki, the quest log…) come along while something that shows them is open.
   const [palette, setPalette] = useState<{ start: string } | null>(null); // the command palette (below)
   const [keysOpen, setKeysOpen] = useState(false); // the shortcut sheet (?)
-  const [jiraKey, setJiraKey] = useState<string | null>(null); // a Jira ticket picked in the palette, for the Tickets page to open
+  const [paletteTicket, setPaletteTicket] = useState<TicketAt | null>(null); // a Jira or Linear ticket picked in the palette, for the Tickets page to open
   const { S, refresh, patch, stale } = useCampState(!!settings || !!palette || view.kind === "memory" || view.kind === "activity");
   const conn = useCampEvents(store, refresh);
 
@@ -143,7 +144,7 @@ export function App({ store }: { store: FeedStore }) {
   // The ticket kickoff stepper: open, and on which ticket if one was already picked.
   const [wizard, setWizard] = useState<{ ticket?: TicketStart } | null>(null);
   const closeWizard = useCallback(() => setWizard(null), []);
-  const [ticketOpen, setTicketOpen] = useState<string | null>(null); // a conversation's ticket, opened over it
+  const [ticketOpen, setTicketOpen] = useState<TicketAt | null>(null); // a conversation's ticket, opened over it
   const closeTicket = useCallback(() => setTicketOpen(null), []);
   // The Outpost's own tickets (tickets.store.ts): read on arriving and on coming back to the window; the camp's change events keep them current between.
   const tickets = useTickets();
@@ -286,8 +287,8 @@ export function App({ store }: { store: FeedStore }) {
   // Where you were last talking (a conversation, or a new one): where "Attach to message" on a page takes you back to.
   const talking = useRef<View>({ kind: "new" });
   if (view.kind === "conversation" || view.kind === "new" || view.kind === "all") talking.current = view;
-  const attachTicket = (issue: { key: string; summary: string }) => {
-    composer.current?.attachJira(issue);
+  const attachTicket = (issue: { key: string; summary: string }, tracker?: Tracker) => {
+    composer.current?.attachJira(issue, tracker);
     setView(talking.current.kind === "all" ? { kind: "new" } : talking.current);
   };
 
@@ -358,7 +359,7 @@ export function App({ store }: { store: FeedStore }) {
                   {page === "project" && S && project ? (
                     <ProjectPage key={project.id} S={S} store={store} project={project} setView={setView} refresh={refresh} patch={patch} onEdit={(p) => setDialog({ project: p })} onDelete={deleteProject} />
                   ) : page === "tickets" && S ? (
-                    <TicketsPage S={S} onAttach={attachTicket} refresh={refresh} openKey={jiraKey} onOpened={() => setJiraKey(null)} onStart={(t) => setWizard({ ticket: t })} onKickoff={() => setWizard({})} />
+                    <TicketsPage S={S} onAttach={attachTicket} refresh={refresh} openTicket={paletteTicket} onOpened={() => setPaletteTicket(null)} onStart={(t) => setWizard({ ticket: t })} onKickoff={() => setWizard({})} />
                   ) : page === "rate" && S ? (
                     <RatePage S={S} onOpenConversation={openConversation} />
                   ) : page === "memory" && S && view.kind === "memory" ? (
@@ -381,7 +382,7 @@ export function App({ store }: { store: FeedStore }) {
                   ) : (
                     <ConversationPane S={S} store={store} view={view} setView={setView} patch={patch} project={project} conversation={conversation} past={past} liveRun={liveRun}
                       detail={detail} setDetail={setDetail} showStatus={showStatus} onStatus={setStatusFor} worktrees={worktrees} mergedPaths={mergedPaths} running={convRunning}
-                      stepLooks={stepLooks} stepChanged={stepChanged} onShowRepos={showFiles} onReply={onReply} onExample={onExample} onOpenJira={setTicketOpen} />
+                      stepLooks={stepLooks} stepChanged={stepChanged} onShowRepos={showFiles} onReply={onReply} onExample={onExample} onOpenTicket={setTicketOpen} />
                   )}
                   </ZoneBoundary>
                   {/* The foot of the pane floats over the thread, which scrolls underneath it (Dock.tsx). */}
@@ -470,8 +471,8 @@ export function App({ store }: { store: FeedStore }) {
         </OverlayBoundary>
       )}</Presence>
       <Presence>{ticketOpen && S && (
-        <OverlayBoundary key={ticketOpen} name="This ticket" onClose={closeTicket}>
-          <JiraTicket id={ticketOpen} summary="" onClose={closeTicket} onOpen={setTicketOpen} />
+        <OverlayBoundary key={`${ticketOpen.tracker}:${ticketOpen.key}`} name="This ticket" onClose={closeTicket}>
+          <TrackerTicket id={ticketOpen.key} tracker={ticketOpen.tracker} summary="" onClose={closeTicket} onOpen={(key) => setTicketOpen({ key, tracker: ticketOpen.tracker })} />
         </OverlayBoundary>
       )}</Presence>
       {/* An Outpost ticket, and turning a note or a plan into tickets: opened from the Tickets page, a note, a plan card or a conversation. */}
@@ -495,7 +496,7 @@ export function App({ store }: { store: FeedStore }) {
       )}</Presence>
       <Presence>{palette && (
         <OverlayBoundary name="The command palette" onClose={closePalette}>
-          <Palette items={paletteItems} roots={fileRoots} start={palette.start} jira={!!S?.jira?.connected} onOpenJira={(k) => { setSettings(null); setView({ kind: "tickets" }); setJiraKey(k); }} onOpenFile={openFile} onClose={closePalette} />
+          <Palette items={paletteItems} roots={fileRoots} start={palette.start} trackers={{ jira: !!S?.jira?.connected, linear: !!S?.linear?.connected }} onOpenTicket={(t) => { setSettings(null); setView({ kind: "tickets" }); setPaletteTicket(t); }} onOpenFile={openFile} onClose={closePalette} />
         </OverlayBoundary>
       )}</Presence>
       {keysOpen && <ShortcutSheet onClose={() => setKeysOpen(false)} />}

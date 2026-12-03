@@ -14,6 +14,7 @@ import { slash } from "../../utils/platform.js";
 import { readArchive, type ArchiveLimits } from "../../utils/zip.js";
 import { fixable } from "../../utils/errors.js";
 import { figmaLines } from "../../utils/figmalinks.js";
+import { linearLines } from "../../utils/linearlinks.js";
 
 export const UPLOADS_DIR = join("camp", "uploads");
 export type Attachment = { kind: "file" | "folder" | "url"; name: string; path?: string; url?: string };
@@ -213,8 +214,9 @@ export function buildRequest(text: string, attachments: Attachment[] = []): { co
   for (const a of unique) {
     if (a.kind === "url") {
       if (!a.url || !/^https?:\/\//i.test(a.url)) continue;
-      // A Figma link is a design to open with the figma tool, not a page to fetch.
-      const design = figmaLines(a.url);
+      // A Figma link is a design to open with the figma tool, and a Linear issue's link an issue to
+      // read with the linear tool: neither is a page to fetch.
+      const design = [...figmaLines(a.url), ...linearLines(a.url)];
       lines.push(...(design.length ? design : [`- Link: ${a.url} (the ${CREW.scout.name} can fetch it with web_fetch)`]));
       attached.push(a);
       continue;
@@ -243,8 +245,8 @@ export function buildRequest(text: string, attachments: Attachment[] = []): { co
     }
   }
 
-  // Figma links typed in the message itself: each said once, with how to open it.
-  for (const l of figmaLines(text)) if (!lines.includes(l)) lines.push(l);
+  // Figma and Linear links typed in the message itself: each said once, with how to open it.
+  for (const l of [...figmaLines(text), ...linearLines(text)]) if (!lines.includes(l)) lines.push(l);
   if (lines.length === 0) return { content: text, attached };
   const full =
     `${text}\n\nAttachments from the user:\n${lines.join("\n")}\n` +

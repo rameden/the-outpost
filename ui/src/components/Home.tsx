@@ -8,7 +8,7 @@
 //   - plans you approved to start later, as cards under it, each with its Start button;
 //   - what's waiting on you: the Inbox's count (inbox.ts) and its first few lines, which open the
 //     Inbox (Activity → Inbox), where each is answered and has its next step;
-//   - your Jira tickets under way, the ones waiting on others, and what's upcoming (each saying how
+//   - your Jira and Linear tickets under way, the ones waiting on others, and what's upcoming (each saying how
 //     long it's been quiet, if it has: ticketstate.ts);
 //   - your latest notes;
 //   - what happened since last time.
@@ -37,6 +37,7 @@ import type { View } from "../feed/conversation.ts";
 import { OfferCard } from "../settings/OfferCard.tsx";
 import type { Brief, BriefLine, CampState, HomePage } from "../types/camp.ts";
 import { Icon } from "./bits.tsx";
+import type { TicketStart } from "./JiraPage.tsx";
 import { Confirm } from "./Confirm.tsx";
 import { HomeSky, type HomeSkyHandle } from "./HomeSky.tsx";
 import { NightCard } from "./NightCard.tsx";
@@ -45,7 +46,7 @@ import { TrickOrTreat } from "../trickortreat/TrickOrTreat.tsx";
 import { useCached } from "../services/cache.service.ts";
 import { Bone, Skeleton } from "./Skeleton.tsx";
 
-import { ACT } from "../utils/inbox.ts";
+import { ACT, ticketToStart } from "../utils/inbox.ts";
 import { quietFor } from "../../../src/shared/ticketstate.ts";
 const said = (status: string) => { const s = status.replace(/_/g, " "); return s.charAt(0).toUpperCase() + s.slice(1); }; // "Stopped", "Over budget"
 const WORDS = ["No", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine"];
@@ -126,7 +127,7 @@ export function RunsOn({ S, refresh, onOpenSettings }: { S: CampState; refresh?:
 
 export function Home({ S, setView, onStartTicket, onOpenNote, onOpenMemory, refresh, needs = NO_NEEDS, inbox = NO_INBOX, asks = 0, onOpenInbox = onOpenMemory, onOpenSettings, onExample }: {
   S: CampState; setView: (v: View) => void;
-  onStartTicket: (t: { key: string; summary: string }) => void;
+  onStartTicket: (t: TicketStart) => void;
   onOpenNote: (id: string) => void; onOpenMemory: () => void;
   refresh?: () => void;
   // What's waiting on you is the Inbox's (inbox.ts): its count, the live list it's counted from, and the way there.
@@ -162,7 +163,7 @@ export function Home({ S, setView, onStartTicket, onOpenNote, onOpenMemory, refr
   const act = (l: BriefLine) => {
     const a = l.act;
     if (!a) return;
-    if (a.do === "start") return onStartTicket({ key: a.jira, summary: l.title.replace(`${a.jira} `, "") });
+    if (a.do === "start") return onStartTicket(ticketToStart(l));
     void doing(l.title, async () => {
       const r = a.do === "address" ? await api<{ thread: string }>("/api/pulls/address", { url: a.url }) : await api<{ thread: string }>("/api/send", { resume: a.run });
       setView({ kind: "conversation", id: r.thread });
@@ -245,7 +246,7 @@ export function Home({ S, setView, onStartTicket, onOpenNote, onOpenMemory, refr
       <ul className="proj-grid jira-grid home-cards">{items.map(card)}</ul>
     </section>
   );
-  // A ticket's line says where Jira has it ("In Progress · High") and, for one under way, where it stands here last.
+  // A ticket's line says where its tracker has it ("In Progress · High") and, for one under way, where it stands here last.
   const ticketCard = (l: BriefLine, underWay: boolean): Card => {
     const [, key = "", summary = l.title] = /^([A-Z][A-Z0-9]+-\d+)\s+(.*)$/.exec(l.title) ?? [];
     const parts = l.says.split(" · "), here = underWay ? parts.pop() : undefined, [status, ...rest] = parts;
@@ -272,7 +273,7 @@ export function Home({ S, setView, onStartTicket, onOpenNote, onOpenMemory, refr
               {home.days.filter((d) => d !== home.brief?.day).map((d) => <option key={d} value={d}>{date(d)}</option>)}
             </select>
           )}
-          <button type="button" className="btn small" disabled={busy === "brief"} title="Look at GitHub and Jira again and write today's brief now" onClick={rewrite}>{busy === "brief" ? "Writing…" : fresh ? "Write it again" : "Write today's brief"}</button>
+          <button type="button" className="btn small" disabled={busy === "brief"} title="Look at GitHub, Jira and Linear again and write today's brief now" onClick={rewrite}>{busy === "brief" ? "Writing…" : fresh ? "Write it again" : "Write today's brief"}</button>
         </div>
       </header>
       {note && <div className="meta bad" role="alert">{note}</div>}
@@ -304,7 +305,7 @@ export function Home({ S, setView, onStartTicket, onOpenNote, onOpenMemory, refr
           <div className="home-last">
             <span className="home-line-text">
               <span className="home-last-title">{last.title}</span>
-              <span className="meta">{[nameOf(last.project), last.jira, when(last.updated)].filter(Boolean).join(" · ")}</span>
+              <span className="meta">{[nameOf(last.project), last.jira ?? last.linear, when(last.updated)].filter(Boolean).join(" · ")}</span>
             </span>
             {status(last)}
             <button type="button" className="btn small primary" onClick={() => setView({ kind: "conversation", id: last.id })}>Pick it back up</button>
@@ -443,7 +444,7 @@ export function Home({ S, setView, onStartTicket, onOpenNote, onOpenMemory, refr
       )}
 
       {!day && cards("Recent work", recent.map((c) => ({
-        id: c.id, tag: c.jira, meta: nameOf(c.project), pill: status(c), title: c.title,
+        id: c.id, tag: c.jira ?? c.linear, meta: nameOf(c.project), pill: status(c), title: c.title,
         open: () => setView({ kind: "conversation", id: c.id }), foot: when(c.updated),
       })), false)}
     </div>

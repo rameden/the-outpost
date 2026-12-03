@@ -71,12 +71,19 @@ export function reportName(from: string): string {
   return words[0].toUpperCase() + words.slice(1) + tail;
 }
 
+// The ticket a brief line's Start… picks up: a Jira ticket, or a Linear issue (which says so: its key looks the same).
+export function ticketToStart(l: BriefLine): { key: string; summary: string; tracker?: "linear" } {
+  const a = l.act as Extract<NonNullable<BriefLine["act"]>, { do: "start" }>;
+  const key = "linear" in a ? a.linear : a.jira;
+  return { key, summary: l.title.replace(`${key} `, ""), ...("linear" in a ? { tracker: "linear" as const } : {}) };
+}
+
 export const ACT: Record<NonNullable<BriefLine["act"]>["do"], string> = { address: "Address it", resume: "Resume", start: "Start…" };
 // A line's one next step: bring a pull request's feedback to the crew, resume a run, or open the ticket kickoff.
-export async function briefAct(l: BriefLine, go: { open: (conversation: string) => void; startTicket: (t: { key: string; summary: string }) => void }) {
+export async function briefAct(l: BriefLine, go: { open: (conversation: string) => void; startTicket: (t: { key: string; summary: string; tracker?: "linear" }) => void }) {
   const a = l.act;
   if (!a) return;
-  if (a.do === "start") return go.startTicket({ key: a.jira, summary: l.title.replace(`${a.jira} `, "") });
+  if (a.do === "start") return go.startTicket(ticketToStart(l));
   const r = a.do === "address" ? await api<{ thread: string }>("/api/pulls/address", { url: a.url }) : await api<{ thread: string }>("/api/send", { resume: a.run });
   go.open(r.thread);
 }
