@@ -676,12 +676,16 @@ const plain = (text: string) => ({ type: "text", text });
 const linked = (href: string) => ({ type: "text", text: href, marks: [{ type: "link", attrs: { href } }] });
 const link = (url: string | undefined) => (url && /^https:\/\//.test(url) ? linked(url) : plain(url ?? ""));
 
-// What the camp says on the ticket at each moment.
+// What the camp says on a ticket at each moment, in its own fixed words: the words, then the pull
+// request's address when there is one. (Linear says the same: linear.service.ts.)
+export function momentWords(event: WriteEvent, detail: { branch?: string; url?: string }): { text: string; url?: string } {
+  if (event === "start") return { text: `Work started in Outpost ${OUTPOST.name}${detail.branch ? ` on branch ${detail.branch}` : ""}.` };
+  if (event === "review") return { text: `The work in Outpost ${OUTPOST.name} has finished${detail.branch ? ` on branch ${detail.branch}` : ""} and is ready to be looked over.` };
+  return { text: event === "pr" ? "Pull request opened: " : "Pull request merged: ", url: detail.url ?? "" };
+}
 function commentFor(event: WriteEvent, detail: { branch?: string; url?: string }) {
-  if (event === "start") return para(plain(`Work started in Outpost ${OUTPOST.name}${detail.branch ? ` on branch ${detail.branch}` : ""}.`));
-  if (event === "review") return para(plain(`The work in Outpost ${OUTPOST.name} has finished${detail.branch ? ` on branch ${detail.branch}` : ""} and is ready to be looked over.`));
-  if (event === "pr") return para(plain("Pull request opened: "), link(detail.url));
-  return para(plain("Pull request merged: "), link(detail.url));
+  const said = momentWords(event, detail);
+  return said.url === undefined ? para(plain(said.text)) : para(plain(said.text), link(said.url));
 }
 
 // What was done, in a line for you ("Commented on MP-544 and moved it to In Review"), or null

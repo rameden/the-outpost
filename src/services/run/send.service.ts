@@ -20,7 +20,9 @@ import { loadLinks } from "../projects/links.service.js";
 import { fileConversation, projectOf, GENERAL } from "../projects/conversations.service.js";
 import { isAutoChoice } from "../routing/routing.service.js";
 import { noteFollowup, recordSignal, sendsFindingsBack } from "../../stores/signals.store.js";
-import { JIRA_KEY, writeBack } from "../integrations/jira.service.js";
+import { JIRA_KEY } from "../integrations/jira.service.js";
+import { LINEAR_KEY } from "../integrations/linear.service.js";
+import { writeBackTo } from "../integrations/writeback.service.js";
 import { isTrue, optionalText, sent, strings, text as textOf, type Body } from "../../utils/body.js";
 import type { WorkspaceChoice } from "../projects/repos.service.js";
 import { endOf, enqueue, followResumed, inFlight, keepQueue, markPlanStarted, planStarted, queuedWork, runningWork, sentWork, threadBusy } from "./queue.service.js";
@@ -32,7 +34,7 @@ const answer = (status: number, body: unknown): Answer => ({ status, body });
 // page may send in more than one form (a model or null, a goal or true) come as they were sent.
 export const SENT = {
   text: textOf, attachments: sent, resume: optionalText, start: optionalText, replyTo: optionalText,
-  aside: isTrue, brief: sent, chat: sent, project: sent, jira: optionalText, ticket: optionalText,
+  aside: isTrue, brief: sent, chat: sent, project: sent, jira: optionalText, linear: optionalText, ticket: optionalText,
   after: optionalText, workspaces: sent, use: strings, without: strings, model: sent, review: sent, goal: sent,
 };
 export type Sent = Body<typeof SENT>;
@@ -91,6 +93,8 @@ export async function sendMessage(body: Sent): Promise<Answer> {
   if (!thread || (who && who.id !== thread.agent && !aside && !takeOver)) replyTo = undefined; // addressed to someone else: a fresh start
   // { jira: "APP-123" }: the ticket a new conversation is working on; a reply keeps its conversation's.
   const jira = replyTo ? thread?.jira : (body.jira !== undefined && JIRA_KEY.test(body.jira.toUpperCase()) ? body.jira.toUpperCase() : undefined);
+  // { linear: "ENG-12" }: the same for a Linear issue. (A conversation works on one ticket: Jira's wins if both are sent.)
+  const linear = replyTo ? thread?.linear : (!jira && body.linear !== undefined && LINEAR_KEY.test(body.linear.toUpperCase()) ? body.linear.toUpperCase() : undefined);
   // { ticket: "OP-3" }: the same for an Outpost ticket (tickets.service.ts). It has to be one that's there.
   const maeKey = (body.ticket ?? "").trim().toUpperCase();
   if (!replyTo && maeKey && !(MAE_KEY.test(maeKey) && getTicket(maeKey))) return answer(400, { error: `There's no ticket ${maeKey} any more.` });
@@ -149,12 +153,12 @@ export async function sendMessage(body: Sent): Promise<Answer> {
     model = choice;
   }
   if (aside || (takeOver && body.model === undefined)) model = undefined; // (the chat's model was the chat's, not his)
-  const where = { project: project.id, links, ...(without.length ? { without } : {}), ...(jira ? { jira } : {}), ...(ticket ? { ticket } : {}), ...(model ? { model } : {}) };
+  const where = { project: project.id, links, ...(without.length ? { without } : {}), ...(jira ? { jira } : {}), ...(linear ? { linear } : {}), ...(ticket ? { ticket } : {}), ...(model ? { model } : {}) };
   const isNew = !replyTo;
   // A plain chat: outside any project, a message with no @ goes to a model and nobody else (no
   // Quartermaster, no plan, no quests). A reply in one stays one. Asking for a worktree, or
   // starting from a ticket, is asking for work to be done, so that still goes to the crew.
-  const plain = !who && !aside && !jira && !ticket && !workspaces && (replyTo ? thread?.agent === CHAT : project.id === GENERAL);
+  const plain = !who && !aside && !jira && !linear && !ticket && !workspaces && (replyTo ? thread?.agent === CHAT : project.id === GENERAL);
   // What was asked, kept with the work (and on disk while it waits) so a restart can start it.
   // While it waits it can be reworded: not a plan, a resume or someone stepping in.
   const request: SentRequest = {
@@ -195,7 +199,7 @@ export async function sendMessage(body: Sent): Promise<Answer> {
   }
   keepQueue();
   // Started from a ticket, with write-back on: say so on the ticket (and move it, if you named a status).
-  if (isNew && jira) void writeBack("start", jira, { branch: Object.values(workspaces ?? {})[0]?.branch }).then((note) => { if (note) emit({ type: "notice", who: "Jira", emoji: "🔖", depth: 0, text: note, expeditionId: w.id }); });
+  if (isNew && (jira || linear)) void writeBackTo("start", { jira, linear }, { branch: Object.values(workspaces ?? {})[0]?.branch }).then((note) => { if (note) emit({ type: "notice", who: note.who, emoji: "🔖", depth: 0, text: note.text, expeditionId: w.id }); });
   // Started from an Outpost ticket: it's in progress now (unless it was already further along).
   if (isNew && ticket && advanceTicket(ticket, "doing")) emit({ type: "changed", what: "tickets" });
   return answer(200, { ok: true, id: w.id, position, attached: attached.length, thread: conversation, ...(after ? { after } : {}) });

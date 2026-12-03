@@ -16,14 +16,15 @@ import { viewFileFor } from "../services/run/attachments.service.js";
 import { editFileFor, listDirFor, globFor, grepFor, outlineFor } from "../tools/codetools.tool.js";
 import { gitFor } from "../tools/git.tool.js";
 import { jiraTool } from "../services/integrations/jira.service.js";
+import { linearTool } from "../services/integrations/linear.service.js";
 import { calendarTool } from "../services/integrations/gcal.service.js";
 import { pullRequestFor, postReviewFor, describePrFor } from "../tools/prtool.tool.js";
 import { FINDINGS_FORMAT } from "./review.js";
 
 // Search tools for everyone, read-only git included (what changed, not just what's there now);
 // edits only for the roles that change files.
-// (jira and calendar: reading the user's tickets and calendar, each saying so itself when it isn't linked.)
-const search = (id: string) => [listDirFor(id), globFor(id), grepFor(id), outlineFor(id), gitFor(id), jiraTool(), calendarTool()];
+// (jira, linear and calendar: reading the user's tickets and calendar, each saying so itself when it isn't linked.)
+const search = (id: string) => [listDirFor(id), globFor(id), grepFor(id), outlineFor(id), gitFor(id), jiraTool(), linearTool(), calendarTool()];
 
 // Adventurers can't ask follow-up questions mid-quest, so these rules keep their work useful.
 const QUEST_RULES = `

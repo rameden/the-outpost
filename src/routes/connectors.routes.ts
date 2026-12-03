@@ -1,9 +1,10 @@
-// Connectors: Google Calendar (with the address Google sends you back to), Jira and Slack.
+// Connectors: Google Calendar (with the address Google sends you back to), Jira, Linear and Slack.
 
 import { w as word } from "../services/crew/words.service.js";
 import { attachTicket } from "../services/run/attachments.service.js";
 import { CALLBACK_PATH as GCAL_CALLBACK, CalendarError, finishCalendarLink, pickWeekCalendars, redirectFor, startCalendarLink, unlinkCalendar, weekCalendarChoices, weekEvents } from "../services/integrations/gcal.service.js";
 import { connectJira, disconnectJira, findIssues, JIRA_NOTE, JiraError, pulledTickets, readIssue, saveJiraFilter, ticketDetail, ticketImage, saveWriteBack, uploadSaver } from "../services/integrations/jira.service.js";
+import { LINEAR_NOTE, LinearError, checkLinear, connectLinear, disconnectLinear, findLinearIssues, linearDetail, linearTeams, pulledIssues, readLinearIssue, saveLinearFilter, saveLinearWrite } from "../services/integrations/linear.service.js";
 import { SlackSetupError, saveSlack } from "../services/integrations/slack.service.js";
 import { refuse, send } from "../utils/http.js";
 import { sent, text, whole } from "../utils/body.js";
@@ -13,6 +14,7 @@ import { get, post, type Route } from "./router.js";
 // What Jira, Google Calendar and Slack's services throw: something you can put right is a 400,
 // anything else is the other side's fault (502); Slack's set-up says its own status.
 const jiraFault = (e: unknown) => (e instanceof JiraError && e.fixable ? 400 : 502);
+const linearFault = (e: unknown) => (e instanceof LinearError && e.fixable ? 400 : 502);
 const calendarFault = (e: unknown) => (e instanceof CalendarError && e.fixable ? 400 : 502);
 const slackFault = (e: unknown) => (e instanceof SlackSetupError ? e.status : 500);
 
@@ -82,4 +84,23 @@ export const connectorsRoutes: Route[] = [
 
   // What the camp may write to Jira ({ on, startStatus, reviewStatus, prStatus, doneStatus }): nothing unless on.
   post("/api/jira/write", whole, ({ res, body }) => send(res, 200, saveWriteBack(body))),
+
+  // Linear (linear.service.ts), the same way as Jira. Your key: link it ({ apiKey }: checked with
+  // Linear first), check it still works ({ check: true }), or unlink it ({ disconnect: true }).
+  post("/api/linear", whole, async ({ res, body }) => send(res, 200, body.disconnect ? disconnectLinear() : body.check ? await checkLinear() : await connectLinear(body)), { fails: linearFault }),
+  // Issues for a picker (?q=), what the filter pulls in, one issue in full (?key=), and the teams (for the filter).
+  get("/api/linear/issues", async ({ res, url }) => send(res, 200, { issues: await findLinearIssues(url.searchParams.get("q") ?? "") }), { fails: linearFault }),
+  get("/api/linear/tickets", async ({ res }) => send(res, 200, await pulledIssues()), { fails: linearFault }),
+  get("/api/linear/ticket", async ({ res, url }) => send(res, 200, await linearDetail(url.searchParams.get("key") ?? "")), { fails: linearFault }),
+  get("/api/linear/teams", async ({ res }) => send(res, 200, { teams: await linearTeams() }), { fails: linearFault }),
+  // Which issues are pulled in ({ team, state, assignee, label }). Linear runs it first: a filter it rejects isn't kept.
+  post("/api/linear/filter", whole, async ({ res, body }) => send(res, 200, await saveLinearFilter(body)), { fails: linearFault }),
+  // Attach an issue to the message being written ({ key, batch? }), with its images, as a Jira ticket is.
+  post("/api/linear/attach", { key: text, batch: sent }, async ({ res, body }) => {
+    const save = await uploadSaver(body.key, body.batch);
+    const t = await readLinearIssue(body.key, save);
+    return send(res, 200, { ...attachTicket(t.key, `${LINEAR_NOTE}\n\n${t.text}\n`, save.batch), summary: t.summary, url: t.url, images: t.images });
+  }, { fails: linearFault }),
+  // What the camp may write to Linear: the same as Jira's, nothing unless on.
+  post("/api/linear/write", whole, ({ res, body }) => send(res, 200, saveLinearWrite(body))),
 ];

@@ -54,6 +54,8 @@ type Settings = {
   prWatch?: boolean;       // look at the pull requests of recent worktrees now and then (pulls.service.ts); on unless false
   githubLogin?: string;    // the GitHub account this outpost works as: its gh calls, pushes and pull requests (github.service.ts); gh's active account unless set
   jiraWrite?: JiraWrite;   // what the camp may write to Jira (jira.service.ts); nothing unless "on"
+  linearFilter?: LinearFilter; // which Linear issues are pulled in (linear.service.ts); yours and not done unless set
+  linearWrite?: JiraWrite; // what the camp may write to Linear (linear.service.ts): the same moments as Jira's; nothing unless "on"
   providersApproved?: string[];             // other providers you've said may be sent confidential projects' work (approved where you work, say)
   smallModel?: string;                      // what does the camp's own small jobs (titles, tidying a memory, suggestions): a Claude model, or "<provider>:<model>", or "auto"
   memoryCare?: { tidy?: boolean; suggest?: boolean }; // looking after what the crew remembers (see keeping.service.ts)
@@ -71,6 +73,10 @@ export const JIRA_MOMENTS = ["start", "review", "pr", "merged"] as const;
 export type JiraMoment = (typeof JIRA_MOMENTS)[number];
 // skip: the moments you've turned off (every moment is on until you do).
 export type JiraWrite = { on?: boolean; startStatus?: string; reviewStatus?: string; prStatus?: string; doneStatus?: string; skip?: JiraMoment[] };
+// Which Linear issues the camp pulls in. team: a team's key (ENG), every team when empty. state: a
+// workflow state's name ("In Review"), or empty for any that isn't done or canceled. assignee: "me",
+// "anyone", "none" (unassigned), or a person's name or email. label: a label's name, any when empty.
+export type LinearFilter = { team?: string; state?: string; assignee?: string; label?: string };
 // A command an imported skill may run without asking. For one of the skill's own scripts: the
 // command as it's typed, the script it runs, and that file's fingerprint when you approved it (a
 // script that has changed since asks again). Otherwise just a command prefix, like "pnpm add".
@@ -302,15 +308,41 @@ export function setGithubLogin(login: string | null) {
 }
 
 export const jiraWrite = (): JiraWrite => own(read().jiraWrite ?? {});
-export function setJiraWrite(w: { on?: unknown; startStatus?: unknown; reviewStatus?: unknown; prStatus?: unknown; doneStatus?: unknown; moments?: unknown }) {
+export function setJiraWrite(w: WriteInput) {
   const s = load();
+  const next = cleanWrite(w);
+  if (Object.keys(next).length) s.jiraWrite = next; else delete s.jiraWrite;
+  save(s);
+}
+// What you may let the camp write to a ticket tracker (Jira's, and Linear's, are the same shape).
+export type WriteInput = { on?: unknown; startStatus?: unknown; reviewStatus?: unknown; prStatus?: unknown; doneStatus?: unknown; moments?: unknown };
+function cleanWrite(w: WriteInput): JiraWrite {
   const name = (v: unknown) => oneLine(v, 60);
   const next: JiraWrite = { ...(w.on ? { on: true } : {}) };
   for (const k of ["startStatus", "reviewStatus", "prStatus", "doneStatus"] as const) if (name(w[k])) next[k] = name(w[k]);
   const moments = w.moments && typeof w.moments === "object" ? w.moments as Record<string, unknown> : {};
   const skip = JIRA_MOMENTS.filter((m) => moments[m] === false);
   if (skip.length) next.skip = skip;
-  if (Object.keys(next).length) s.jiraWrite = next; else delete s.jiraWrite;
+  return next;
+}
+
+export const linearWrite = (): JiraWrite => own(read().linearWrite ?? {});
+export function setLinearWrite(w: WriteInput) {
+  const s = load();
+  const next = cleanWrite(w);
+  if (Object.keys(next).length) s.linearWrite = next; else delete s.linearWrite;
+  save(s);
+}
+export const LINEAR_FILTER_DEFAULT: Required<LinearFilter> = { team: "", state: "", assignee: "me", label: "" };
+export const linearFilter = (): Required<LinearFilter> => ({ ...LINEAR_FILTER_DEFAULT, ...own(read().linearFilter ?? {}) });
+export function setLinearFilter(f: { team?: unknown; state?: unknown; assignee?: unknown; label?: unknown }) {
+  const s = load();
+  const next: LinearFilter = {};
+  for (const k of ["team", "state", "assignee", "label"] as const) {
+    const v = oneLine(f[k], 80);
+    if (v && v !== LINEAR_FILTER_DEFAULT[k]) next[k] = v;
+  }
+  if (Object.keys(next).length) s.linearFilter = next; else delete s.linearFilter;
   save(s);
 }
 
