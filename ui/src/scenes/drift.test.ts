@@ -1,11 +1,11 @@
-// How Winter's drift changes: snow lands and rolls into the dips, faster with the crew at work;
-// shovels clear it; and an idle camp calls the elves out once it's deep.
+// How a scene's drift changes (Winter's snow, say): it lands and rolls into the dips, faster with the
+// crew at work; shovels clear it; and an idle camp calls the visitors out once it's deep.
 import { describe, expect, it } from "vitest";
-import { FORT_COLUMNS, FORT_NEEDS, SHOVEL_WHEN, ceilingRows, dig, flakesPerSecond, fortSpots, forts, fresh, fullness, mound, moundCaps, resample, settle, snowfall, wantsShovel } from "./snowpack.ts";
+import { CLEAR_WHEN, FORT_COLUMNS, FORT_NEEDS, ceilingRows, dig, fall, fallPerSecond, fortSpots, forts, fresh, fullness, mound, moundCaps, resample, settle, wantsClearing } from "./drift.ts";
 
 const seeded = (seed: number) => { let n = (seed * 2654435761) % 2147483647 || 1; return () => (n = (n * 48271) % 2147483647) / 2147483647; };
 
-describe("snowpack", () => {
+describe("drift", () => {
   it("may get deeper as the season goes on", () => {
     expect(ceilingRows(0)).toBe(10);
     expect(ceilingRows(1)).toBe(20);
@@ -13,10 +13,10 @@ describe("snowpack", () => {
   });
 
   it("comes down faster with the crew at work, and faster still for more of them", () => {
-    expect(flakesPerSecond(300, 0)).toBe(2);
-    expect(flakesPerSecond(300, 1)).toBeGreaterThan(flakesPerSecond(300, 0) * 3);
-    expect(flakesPerSecond(300, 3)).toBeGreaterThan(flakesPerSecond(300, 1));
-    expect(flakesPerSecond(300, 20)).toBe(flakesPerSecond(300, 1) * 3);
+    expect(fallPerSecond(300, 0)).toBe(2);
+    expect(fallPerSecond(300, 1)).toBeGreaterThan(fallPerSecond(300, 0) * 3);
+    expect(fallPerSecond(300, 3)).toBeGreaterThan(fallPerSecond(300, 1));
+    expect(fallPerSecond(300, 20)).toBe(fallPerSecond(300, 1) * 3);
   });
 
   it("rolls into a dip rather than piling up on a peak", () => {
@@ -34,13 +34,13 @@ describe("snowpack", () => {
     expect(settle(h, 1, [3, 3, 3])).toBe(false);
     expect(h).toEqual([3, 3, 3]);
     const deep = [0, 0, 0, 0, 0, 0];
-    snowfall(deep, 500, [4, 4, 0, 4, 4, 4], seeded(7));
+    fall(deep, 500, [4, 4, 0, 4, 4, 4], seeded(7));
     expect(deep).toEqual([4, 4, 0, 4, 4, 4]);
   });
 
   it("lies no steeper than a pixel a column once it has built up", () => {
     const h = Array(60).fill(0);
-    snowfall(h, 200, Array(60).fill(20), seeded(11));
+    fall(h, 200, Array(60).fill(20), seeded(11));
     for (let i = 1; i < h.length; i++) expect(Math.abs(h[i] - h[i - 1])).toBeLessThanOrEqual(1);
   });
 
@@ -62,12 +62,12 @@ describe("snowpack", () => {
   });
 
   it("calls the elves out only when the camp's been quiet, the drift's deep, and not straight after the last", () => {
-    const quiet = SHOVEL_WHEN.quietMs, again = SHOVEL_WHEN.againMs;
-    expect(wantsShovel(0.9, 0, quiet, again)).toBe(true);
-    expect(wantsShovel(0.9, 1, quiet, again)).toBe(false);
-    expect(wantsShovel(0.9, 0, quiet - 1, again)).toBe(false);
-    expect(wantsShovel(0.7, 0, quiet, again)).toBe(false); // not before it's nearly full: the fights come first
-    expect(wantsShovel(0.9, 0, quiet, again - 1)).toBe(false);
+    const quiet = CLEAR_WHEN.quietMs, again = CLEAR_WHEN.againMs;
+    expect(wantsClearing(0.9, 0, quiet, again)).toBe(true);
+    expect(wantsClearing(0.9, 1, quiet, again)).toBe(false);
+    expect(wantsClearing(0.9, 0, quiet - 1, again)).toBe(false);
+    expect(wantsClearing(0.7, 0, quiet, again)).toBe(false); // not before it's nearly full: the fights come first
+    expect(wantsClearing(0.9, 0, quiet, again - 1)).toBe(false);
   });
 
   it("builds into mounds: full depth on top of one, a third of it in the dips", () => {

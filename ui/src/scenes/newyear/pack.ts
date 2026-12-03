@@ -3,7 +3,7 @@
 // it up, build a party stage in it with the year in lights, and get up to one thing after another
 // until a fireworks finale brings the stage down (at midnight, if it's standing then) and they build
 // it again. The top bar's Sweep calls them out with brooms; Blow blows the lot off the window's edge.
-import { FORT_COLUMNS, fortSpots, forts } from "../../utils/snowpack.ts";
+import { FORT_COLUMNS, fortSpots, forts } from "../drift.ts";
 import { DWARF, DWARVES } from "../../visitors/dwarves.ts";
 import type { Pack } from "../scene.ts";
 // Its looks, loaded with it (scenes/packs.ts): the confetti, its stage, and what the dwarves get up to.
@@ -41,7 +41,7 @@ export const NEW_YEAR: Pack = {
   words: {
     what: "confetti",
     clear: "Sweep", clearing: "Sweeping…", clearTitle: "Sweep: call the dwarves out to sweep the confetti up", clearingTitle: "The dwarves are out sweeping up",
-    melt: "Blow", melting: "Blowing…", meltTitle: "Blow: blow the confetti away", meltingTitle: "The confetti's blowing away",
+    away: "Blow", goingAway: "Blowing…", awayTitle: "Blow: blow the confetti away", goingAwayTitle: "The confetti's blowing away",
   },
   forts: {
     shape: CRATES,

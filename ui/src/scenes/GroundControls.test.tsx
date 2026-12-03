@@ -22,7 +22,7 @@ test("Clear and Melt ask the drift for what they say", () => {
   fireEvent.click(screen.getByRole("button", { name: "Clear" }));
   fireEvent.click(screen.getByRole("button", { name: "Melt" }));
   window.removeEventListener(GROUND_ASKED, heard);
-  expect(asked).toEqual(["clear", "melt"]);
+  expect(asked).toEqual(["clear", "away"]);
 });
 
 test("not while it's empty, or already being cleared: they say so, and a press does nothing", () => {
@@ -62,7 +62,7 @@ test("the one pressed keeps the keyboard's focus, and what's being done is said 
 });
 
 test("another pack's drift has its own words", () => {
-  act(() => ground.set({ words: { ...WINTER.words, what: "confetti", clear: "Sweep", melt: "Blow" }, any: true }));
+  act(() => ground.set({ words: { ...WINTER.words, what: "confetti", clear: "Sweep", away: "Blow" }, any: true }));
   render(<GroundControls />);
   expect(screen.getByRole("group", { name: "The confetti" })).toBeTruthy();
   expect(screen.getByRole("button", { name: "Sweep" })).toBeTruthy();

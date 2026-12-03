@@ -17,7 +17,7 @@ import { DWARF, year } from "../../visitors/dwarves.ts";
 import { d } from "../../visitors/moves.ts";
 import { STAGE_COLUMNS, THE_STAGE, WINDOWS, chaseOrder, stageRoof, workRun } from "../../utils/newyearstage.ts";
 import type { Paint } from "../../visitors/visit.ts";
-import { PLAY_NOW } from "../Ground.tsx";
+import { PLAY_NOW } from "../useDrift.ts";
 import type { CrewProps } from "../scene.ts";
 
 const PX = 3;

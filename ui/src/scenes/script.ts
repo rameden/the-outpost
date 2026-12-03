@@ -6,7 +6,7 @@ import { PX, type Stage } from "./scene.ts";
 
 // ---------- Finding a place ----------
 
-// What a place needs: how wide (px), the least snow under it (drift pixels), how uneven the snow may
+// What a place needs: how wide (px), the least drift under it (drift pixels), how uneven the drift may
 // be there (the deepest less the shallowest), and whether the lowest stretch is wanted (a pond in a
 // dip) rather than the flattest.
 export interface Wish { span: number; minDepth: number; maxRange: number; lowest?: boolean }
