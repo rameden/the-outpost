@@ -5,6 +5,6 @@
 :root { --confetti-body: #f4ecfb; --confetti-rim: #f2c94c; --crate: #c98a4b; --crate-line: #8a5a2b; }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --confetti-body: #d8cde6; --confetti-rim: #ffe07a; --crate: #b97c40; --crate-line: #6e4521; } }
 :root[data-theme="dark"] { --confetti-body: #d8cde6; --confetti-rim: #ffe07a; --crate: #b97c40; --crate-line: #6e4521; }
-[data-pack="newyear"] { --ground-body: var(--confetti-body); --ground-rim: var(--confetti-rim); }
+[data-scene="newyear"] { --ground-body: var(--confetti-body); --ground-rim: var(--confetti-rim); }
 .ny-crate { fill: var(--crate); }
 .ny-crate-line { fill: var(--crate-line); }

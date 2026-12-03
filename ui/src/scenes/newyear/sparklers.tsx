@@ -6,10 +6,11 @@
 
 import { useState } from "react";
 import type { Activity, ViewProps } from "../scene.ts";
-import { Bubble, Lob, Visitor } from "../bits.tsx";
+import { Bubble, Lob, Visitor, placed } from "../bits.tsx";
+import { useSceneClock } from "../clock.ts";
 import { findSpot } from "../script.ts";
 import { year } from "../../visitors/dwarves.ts";
-import { pick, useClock, useCues } from "../winter/mounds.tsx";
+import { pick, useCues } from "../winter/mounds.tsx";
 
 const SPAN = 150;     // px it needs: the year (about 105 wide) and room to spare
 const CELL = 7;       // px between one spark and the next in a letter
@@ -67,7 +68,7 @@ function planFor(gag: Wrong, now = new Date()): Plan {
 
 // ---------- The scene ----------
 function Sparklers({ x, faces, ground, plan, doing, line }: { x: number; faces: 1 | -1; ground: number; plan: Plan; doing: ViewProps["doing"]; line: string }) {
-  const t = useClock(STEP);
+  const t = useSceneClock(STEP);
   useCues(t, [[plan.end, () => doing.done()]]);
   const { gag, at } = plan;
   const hand = { x: x + faces * HAND.ahead, y: ground + HAND.up };
@@ -99,22 +100,22 @@ function Sparklers({ x, faces, ground, plan, doing, line }: { x: number; faces: 
   return (
     <div className="spk-scene" aria-hidden="true">
       {plan.items.map((it, i) => it.dots.map((dot, k) => t >= it.from + k * STEP && (
-        <i key={`${i}-${k}`} className={`spk-dot s${(k + i) % 3}`} style={{ left: x + dot.x, bottom: ground + BASE + dot.y }} />
+        <i key={`${i}-${k}`} className={`spk-dot s${(k + i) % 3}`} style={{ ...placed(x + dot.x, ground + BASE + dot.y) }} />
       )))}
       <Visitor x={x} y={ground} faces={faces} hop={flame ? Math.floor(t / 300) : undefined}>
         {flame && <i className="spk-flame" />}
       </Visitor>
       {held && (
         <>
-          <i className="spk-stick" style={{ left: hand.x, bottom: hand.y, width: Math.hypot(dx, dy), transform: `rotate(${-Math.atan2(dy, dx)}rad)` }} />
-          {lit && <i className={gag === "rocket" && t >= at ? "spk-tip hot" : "spk-tip"} style={{ left: tip.x, bottom: tip.y }} />}
+          <i className="spk-stick" style={{ ...placed(hand.x, hand.y), width: Math.hypot(dx, dy), transform: `rotate(${-Math.atan2(dy, dx)}rad)` }} />
+          {lit && <i className={gag === "rocket" && t >= at ? "spk-tip hot" : "spk-tip"} style={{ ...placed(tip.x, tip.y) }} />}
         </>
       )}
-      {gag === "fizzle" && t >= plan.fizzled && t < plan.fizzled + 600 && <i className="spk-drop" style={{ left: tip.x, bottom: tip.y }} />}
+      {gag === "fizzle" && t >= plan.fizzled && t < plan.fizzled + 600 && <i className="spk-drop" style={{ ...placed(tip.x, tip.y) }} />}
       {gag === "rocket" && t >= at + 1500 && t < at + 1500 + 4000 && (
         <>
           <Lob key="rocket" from={[hand.x, hand.y + 14]} to={[x + faces * 14, ground + 190]} ms={900} peak={0}><i className="spk-rocket" /></Lob>
-          {t >= at + 2400 && t < at + 3600 && <b className="spk-boom" style={{ left: x + faces * 14, bottom: ground + 190 }} />}
+          {t >= at + 2400 && t < at + 3600 && <b className="spk-boom" style={{ ...placed(x + faces * 14, ground + 190) }} />}
         </>
       )}
       {say && <Bubble x={x} y={ground + 41} text={say} />}

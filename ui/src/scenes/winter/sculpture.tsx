@@ -5,8 +5,9 @@
 
 import { useState, type CSSProperties } from "react";
 import { PX, type Activity, type Doing, type Stage, type ViewProps } from "../scene.ts";
-import { Bubble, Visitor, Lob, Pixels } from "../bits.tsx";
-import { Poof, SNOW, depthAt, pick, roomFor, useClock, useCues } from "./mounds.tsx";
+import { Bubble, Visitor, Lob, Pixels, placed } from "../bits.tsx";
+import { useSceneClock } from "../clock.ts";
+import { Poof, SNOW, depthAt, pick, roomFor, useCues } from "./mounds.tsx";
 import { d, SPARK } from "../../visitors/moves.ts";
 
 // Where it stands: the middle of its plinth, and which side of it the elf works on (1: right).
@@ -92,7 +93,7 @@ export const SCULPTURE_MS = 18_000;
 const END = { reindeer: ["Ah... ah...", "ACHOO!", "I'll call it Rubble.", ""], snowflake: ["Tweet.", "", "Nature's critic.", ""], bust: ["", "", "He had a neck. I swear.", "Improves him, honestly."] };
 
 export function SculptureScene({ stage, doing, site: at, rand }: { stage: Stage; doing: Doing; site: Site; rand: () => number }) {
-  const t = useClock();
+  const t = useSceneClock();
   const [design] = useState(() => pick(rand, DESIGNS));
   const [opening] = useState(() => pick(rand, ["Today: art.", "Don't look yet.", "Hmm. Inspiration."]));
   const { x, side } = at;
@@ -137,15 +138,15 @@ export function SculptureScene({ stage, doing, site: at, rand }: { stage: Stage;
 
   return (
     <div className="sculpt-scene">
-      {plinth && <Pixels className="sculpt-piece" rows={PLINTH} paint={SNOW} style={{ left, bottom: base } as CSSProperties} />}
-      <div className="sculpt-art" style={{ left, bottom: art, width: WIDE * PX, transform: tiltAt ? `rotate(${-side * tiltAt}deg)` : undefined }}>
+      {plinth && <Pixels className="sculpt-piece" rows={PLINTH} paint={SNOW} style={placed(left, base)} />}
+      <div className="sculpt-art" style={{ ...placed(left, art), width: WIDE * PX, transform: tiltAt ? `rotate(${-side * tiltAt}deg)` : undefined }}>
         {rows.length > 0 && <Pixels key={revealed ? "art" : crumbled ? "ruin" : "rough"} className={shaking ? "sculpt-shake" : revealed ? "sculpt-pop" : undefined} rows={rows} paint={SNOW} />}
         {design.name === "snowflake" && f >= 1300 && f < 3300 && !crumbled && <Pixels className="sculpt-perch" rows={BIRD.rows} paint={BIRD.paint} style={{ bottom: rows.length * PX - 3 }} />}
       </div>
-      {head && !headOff && <Pixels className={f >= 900 ? "sculpt-piece sculpt-wobble" : "sculpt-piece"} rows={head} paint={SNOW} style={{ left: left + 2 * PX, bottom: art + SHOULDERS.length * PX }} />}
+      {head && !headOff && <Pixels className={f >= 900 ? "sculpt-piece sculpt-wobble" : "sculpt-piece"} rows={head} paint={SNOW} style={{ ...placed(left + 2 * PX, art + SHOULDERS.length * PX) }} />}
       {head && headOff && f < 2600 && <Lob key="head" from={[x, art + SHOULDERS.length * PX + 12]} to={[x + side * 30, stage.surface(x + side * 30) + 9]} ms={700} peak={22}><Pixels className="sculpt-spin" rows={head} paint={SNOW} /></Lob>}
-      {head && headOff && f >= 2600 && <Pixels className="sculpt-piece sculpt-lying" rows={head} paint={SNOW} style={{ left: x + side * 30 - 17, bottom: stage.surface(x + side * 30) }} />}
-      {revealed && f < 800 && [[-10, 6], [10, 10], [0, 22], [-16, 18]].map(([dx, dy], i) => <Pixels key={i} className="sculpt-spark" rows={SPARK.rows} paint={SPARK.paint} style={{ left: x + dx - 4, bottom: topY + dy, animationDelay: `${i * 90}ms` }} />)}
+      {head && headOff && f >= 2600 && <Pixels className="sculpt-piece sculpt-lying" rows={head} paint={SNOW} style={{ ...placed(x + side * 30 - 17, stage.surface(x + side * 30)) }} />}
+      {revealed && f < 800 && [[-10, 6], [10, 10], [0, 22], [-16, 18]].map(([dx, dy], i) => <Pixels key={i} className="sculpt-spark" rows={SPARK.rows} paint={SPARK.paint} style={{ ...placed(x + dx - 4, topY + dy), animationDelay: `${i * 90}ms` }} />)}
       {revealed && f < 0 && <Poof key="reveal" x={x} y={topY} />}
 
       {design.name === "snowflake" && f >= 600 && f < 1300 && <Lob key="in" from={[x - side * 90, topY + 70]} to={[x, topY]} ms={700} peak={6}><Pixels rows={BIRD.rows} paint={BIRD.paint} /></Lob>}
@@ -171,7 +172,7 @@ function Chips({ at: [x, y], n, spread, outward = 0 }: { at: [number, number]; n
     <>
       {Array.from({ length: n }, (_, i) => {
         const way = outward || (i % 2 ? 1 : -1);
-        const vars = { left: x, bottom: y, "--dx": `${way * (6 + ((i * 7) % spread))}px`, "--dy": `${10 + ((i * 11) % 22)}px` } as CSSProperties;
+        const vars = { ...placed(x, y), "--dx": `${way * (6 + ((i * 7) % spread))}px`, "--dy": `${10 + ((i * 11) % 22)}px` } as CSSProperties;
         return <i key={i} className="sculpt-chip" style={vars} />;
       })}
     </>

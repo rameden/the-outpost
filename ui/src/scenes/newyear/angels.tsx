@@ -5,10 +5,11 @@
 
 import { useState, type CSSProperties } from "react";
 import { PX, type Activity, type Doing, type Stage, type ViewProps } from "../scene.ts";
-import { Bubble, Visitor, Pixels } from "../bits.tsx";
+import { Bubble, Visitor, Pixels, placed } from "../bits.tsx";
+import { useSceneClock } from "../clock.ts";
 import { DWARF } from "../../visitors/dwarves.ts";
 import { d } from "../../visitors/moves.ts";
-import { depthAt, lerp, pick, roomFor, share, useClock, useCues } from "../winter/mounds.tsx";
+import { depthAt, lerp, pick, roomFor, share, useCues } from "../winter/mounds.tsx";
 
 // Where they lie: the middle of each one's dent, and the end it stands at (1: its right).
 export interface Spot { x: number; side: 1 | -1 }
@@ -61,7 +62,7 @@ const SAYS = {
 // A burst of paper where it landed.
 function Puff({ x, y }: { x: number; y: number }) {
   return (
-    <b className="ca-puff" style={{ left: x, bottom: y }}>
+    <b className="ca-puff" style={{ ...placed(x, y) }}>
       {PAPER.map((c, k) => <i key={k} style={{ "--dx": `${(k - 2.5) * 9}px`, "--up": `${22 + (k % 3) * 8}px`, background: c } as CSSProperties} />)}
     </b>
   );
@@ -88,7 +89,7 @@ function Angel({ stage, spot, t, lines }: { stage: Stage; spot: Spot; t: number;
   return (
     <>
       {gone && (
-        <div className="ca-print" style={{ left: x, bottom: ground - 2 - rows * PX }}>
+        <div className="ca-print" style={{ ...placed(x, ground - 2 - rows * PX) }}>
           <Pixels rows={ANGEL.rows.slice(0, rows)} paint={PRINT} />
         </div>
       )}
@@ -96,10 +97,10 @@ function Angel({ stage, spot, t, lines }: { stage: Stage; spot: Spot; t: number;
         {limbs && !gone && (
           <>
             {[-1, 1].map((s) => (
-              <span key={`a${s}`} className={flapping ? "ca-arm flap" : "ca-arm"} style={{ left: s * 13, bottom: 10, "--s": s } as CSSProperties}><Pixels rows={ARM.rows} paint={DWARF.paint} /></span>
+              <span key={`a${s}`} className={flapping ? "ca-arm flap" : "ca-arm"} style={{ ...placed(s * 13, 10), "--s": s } as CSSProperties}><Pixels rows={ARM.rows} paint={DWARF.paint} /></span>
             ))}
             {[-1, 1].map((s) => (
-              <span key={`l${s}`} className={flapping ? "ca-leg flap" : "ca-leg"} style={{ left: s * 3, bottom: 8, "--s": s } as CSSProperties}><Pixels rows={LEG.rows} paint={DWARF.paint} /></span>
+              <span key={`l${s}`} className={flapping ? "ca-leg flap" : "ca-leg"} style={{ ...placed(s * 3, 8), "--s": s } as CSSProperties}><Pixels rows={LEG.rows} paint={DWARF.paint} /></span>
             ))}
           </>
         )}
@@ -111,7 +112,7 @@ function Angel({ stage, spot, t, lines }: { stage: Stage; spot: Spot; t: number;
 }
 
 export function ConfettiAngelScene({ stage, doing, spots: found, rand }: { stage: Stage; doing: Doing; spots: readonly Spot[]; rand: () => number }) {
-  const t = useClock();
+  const t = useSceneClock();
   const [lines] = useState(() => found.map((_, i) => [pick(rand, SAYS.start[i]), pick(rand, SAYS.admire[i])] as [string, string]));
   // Each dent is dug as its dwarf lands (down to four drift pixels lower than the confetti was).
   const dent = (i: number) => () => { const s = found[i]; doing.dig(s.x, REACH, Math.max(3, depthAt(stage, s.x) - 4)); };

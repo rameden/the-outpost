@@ -17,10 +17,12 @@ export default defineConfig({
   build: {
     outDir: "dist",
     emptyOutDir: true,
-    // One stylesheet and no inline code: the page's Content-Security-Policy allows only files the
-    // camp server itself serves. The script is the page's main one plus a few loaded when first
-    // opened (the terminal, Orbit, Settings, the game: see App.tsx); those are fetched by the
-    // script itself, as built files that need no key, so the policy allows them as it is.
+    // No inline code or styles: the page's Content-Security-Policy allows only files the camp
+    // server itself serves. The script is the page's main one plus a few loaded when first opened
+    // (the terminal, Orbit, Settings, the game, a decoration: see App.tsx); those are fetched by the
+    // script itself, as built files that need no key, so the policy allows them as it is. So are
+    // the stylesheets that come with some of them (a decoration's scene, the terminal's xterm.css):
+    // the script adds each as a <link> to its file, and waits for it before drawing what it styles.
     // Module preload without its polyfill (the polyfill is an inline script, which the policy
     // refuses): the page names the files its main script needs, so the browser fetches them
     // together instead of finding each one only after reading the last.
@@ -42,7 +44,7 @@ export default defineConfig({
         },
       },
     },
-    cssCodeSplit: false,
+    cssCodeSplit: true,
     modulePreload: { polyfill: false },
     assetsInlineLimit: 0,
     // The main script is about 600 KB (the page itself: React, highlight.js and xterm are scripts

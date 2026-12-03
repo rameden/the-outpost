@@ -12,7 +12,7 @@
 @keyframes bl-away { to { opacity: 0; } }
 .bl-art { position: absolute; transform-origin: 0 100%; }
 .bl-art svg, .bl-clip svg, .dc-card svg, .dc-clip svg { display: block; }
-.bl-slide { transition: left var(--go, 0ms) linear; }
+.bl-slide { transition: --at-x var(--go, 0ms) linear; }
 /* A twist is a few quick squeaks. Each part of an animal pops into place; the dragon quivers before it goes. */
 .bl-twist { animation: bl-twist .2s steps(2) infinite; }
 @keyframes bl-twist { 0% { transform: translateX(-2px) rotate(-4deg); } 50% { transform: translateX(2px) rotate(4deg); } }
@@ -33,7 +33,7 @@
 @keyframes dc-on { from { opacity: 0; } to { opacity: 1; } }
 .dc-tile { flex: 1; background: var(--dc-tile-1); animation: dc-glow 1.6s steps(1) infinite; animation-delay: calc(var(--i) * -.4s); }
 @keyframes dc-glow { 0% { background: var(--dc-tile-1); } 25% { background: var(--dc-tile-2); } 50% { background: var(--dc-tile-3); } 75% { background: var(--dc-tile-4); } }
-.dc-slide { transition: left var(--go, 0ms) linear; }
+.dc-slide { transition: --at-x var(--go, 0ms) linear; }
 .dc-card { position: absolute; animation: bl-pop .2s steps(2) both; transform-origin: 50% 100%; }
 /* Waiting their turn they bounce on the spot; then the moves. */
 .dc-bob { animation: dc-bob .5s steps(1) infinite; }

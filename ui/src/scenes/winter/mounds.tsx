@@ -1,26 +1,15 @@
-// What sledding, skiing and the sculpture (sledding.tsx, skiing.tsx, sculpture.tsx) share: a
-// clock to run a scene by, things to do at set times, finding clear snow, the paint snow is drawn
+// What sledding, skiing and the sculpture (sledding.tsx, skiing.tsx, sculpture.tsx) share: things
+// to do at set times (by the scenes' clock, ../clock.ts), finding clear snow, the paint snow is drawn
 // in, a clip that buries what's in it, and a puff of snow. Page px as in scene.ts.
 
-import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { useEffect, useRef, type CSSProperties, type ReactNode } from "react";
 import { INK } from "../../visitors/moves.ts";
+import { placed } from "../bits.tsx";
 import { PX, type Stage } from "../scene.ts";
 
 // The paint the drawings use: the visitors' paintbox, with snow in the drift's own colours (W its
 // body, L its shade).
 export const SNOW = { ...INK, W: "var(--snow-body)", L: "var(--snow-rim)" };
-
-// How long since it was first drawn, in ms, brought up to date every `every` ms (so a scene moves
-// in steps, as the drift is drawn in pixels).
-export function useClock(every = 80): number {
-  const [t, setT] = useState(0);
-  useEffect(() => {
-    const t0 = Date.now();
-    const id = setInterval(() => setT(Date.now() - t0), every);
-    return () => clearInterval(id);
-  }, [every]);
-  return t;
-}
 
 // Does each thing once, in order, when the clock gets to its time (`cues` is sorted by time).
 export function useCues(t: number, cues: readonly (readonly [number, () => void])[]) {
@@ -44,12 +33,19 @@ export function roomFor(stage: Stage, a: number, b: number, margin = 30): boolea
 
 export const lerp = (a: number, b: number, p: number) => a + (b - a) * p;
 export const share = (t: number, from: number, len: number) => Math.min(1, Math.max(0, (t - from) / len));
-export const pick = <T,>(rand: () => number, from: readonly T[]): T => from[Math.min(from.length - 1, Math.floor(rand() * from.length))];
+// One of `from`, at random: each as likely as the next, or as likely as its weight says (`weights`,
+// one for each, adding up to anything).
+export function pick<T>(rand: () => number, from: readonly T[], weights?: readonly number[]): T {
+  if (!weights) return from[Math.min(from.length - 1, Math.floor(rand() * from.length))];
+  let roll = rand() * weights.reduce((sum, w) => sum + w, 0);
+  for (let i = 0; i < from.length; i++) if ((roll -= weights[i]) < 0) return from[i];
+  return from[from.length - 1];
+}
 
 // A box whose bottom edge is the snow's top at `y`, over x ± `reach`: what's put lower than that in
 // it is hidden, as if in the snow.
 export function Buried({ x, y, reach = 40, children }: { x: number; y: number; reach?: number; children: ReactNode }) {
-  return <div className="mound-buried" style={{ left: x - reach, bottom: y, width: reach * 2 }}><div className="mound-buried-in" style={{ left: reach }}>{children}</div></div>;
+  return <div className="mound-buried" style={{ ...placed(x - reach, y), width: reach * 2 }}><div className="mound-buried-in" style={{ left: reach }}>{children}</div></div>;
 }
 
 // A puff of snow where something landed (a new key puffs again).

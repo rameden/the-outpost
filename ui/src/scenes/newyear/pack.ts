@@ -6,6 +6,11 @@
 import { FORT_COLUMNS, fortSpots, forts } from "../../utils/snowpack.ts";
 import { DWARF, DWARVES } from "../../visitors/dwarves.ts";
 import type { Pack } from "../scene.ts";
+// Its looks, loaded with it (scenes/packs.ts): the confetti, its stage, and what the dwarves get up to.
+import "../../styles/newyear.css";
+import "../../styles/newyear-stage.css";
+import "../../styles/newyear-party.css";
+import "../../styles/newyear-contest.css";
 import { CONFETTI_ANGELS } from "./angels.tsx";
 import { STAGE } from "./build.ts";
 import { FINALE } from "./finale.tsx";

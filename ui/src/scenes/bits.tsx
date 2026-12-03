@@ -2,6 +2,9 @@
 // thrown or tossed in an arc. All placed in page px from the window's left and up from its bottom,
 // inside the activity's layer (Ground.tsx gives each one a .scene-play). styles/scenes.css has their
 // looks.
+//
+// What moves is placed with `placed`: moved there rather than laid out there, so a step of a scene
+// redraws only what moved (left and bottom would lay the whole layer out again, many times a second).
 
 import { createContext, useContext, type CSSProperties, type ReactNode } from "react";
 import { cx } from "../utils/format.ts";
@@ -10,6 +13,13 @@ import { Pixels } from "../visitors/Visitors.tsx";
 import type { Look, Paint } from "../visitors/visit.ts";
 
 export { Pixels };
+
+// Where to put something: x px from the window's left, y up from its bottom, as a style. It's moved
+// there from the corner (translate, which the browser does without laying the page out again), by
+// two properties of its own, --at-x and --at-y, so a class can glide it along one at a different
+// pace from the other (scenes.css registers them, so they can be eased). In whole px, as left and
+// bottom were laid out: moved by a part of a pixel, pixel art goes soft.
+export const placed = (x: number, y: number): CSSProperties => ({ left: 0, bottom: 0, translate: "var(--at-x) var(--at-y) 0", "--at-x": `${Math.round(x)}px`, "--at-y": `${-Math.round(y)}px` } as CSSProperties);
 
 // Who the visitors are in the scene on the page: its pack's look (Ground.tsx says). Winter's elf
 // where there's no scene round it, as in a test of one activity.
@@ -25,7 +35,7 @@ export function Visitor({ x, y, faces = 1, frame = 0, hop, className, style, pai
 }) {
   const scene = useLook(), who = look ?? scene;
   return (
-    <div className={cx("scene-visitor", className)} style={{ left: x, bottom: y, ...style }}>
+    <div className={cx("scene-visitor", className)} style={{ ...placed(x, y), ...style }}>
       <div className="scene-visitor-turn" style={faces < 0 ? { transform: "scaleX(-1)" } : undefined}>
         <div key={hop ?? "still"} className={cx("scene-visitor-body", hop != null && "hop")}>
           <Pixels rows={who.frames[frame]} paint={paint ?? who.paint} />
@@ -43,7 +53,7 @@ export function Bubble({ x, y, text, towards }: { x: number; y: number; text: st
   const middle = x < window.innerWidth / 2 ? "right" : "left";
   const way = towards ?? (covers(x, y, text, middle) && !covers(x, y, text, middle === "right" ? "left" : "right") ? (middle === "right" ? "left" : "right") : middle);
   return (
-    <div className="scene-say" style={{ left: x, bottom: y }}>
+    <div className="scene-say" style={placed(x, y)}>
       <div className={cx("visitor-bubble scene-bubble", way === "right" ? "left" : "right")}>{text}</div>
     </div>
   );
@@ -70,7 +80,7 @@ export function Lob({ from, to, ms, peak = 40, splat = false, className, childre
 }) {
   const [x0, y0] = from, [x1, y1] = to;
   const vars = {
-    left: x0, bottom: y0,
+    ...placed(x0, y0),
     "--dx": `${x1 - x0}px`, "--peak": `${y0 - Math.max(y0, y1) - peak}px`, "--land": `${y0 - y1}px`, "--t": `${ms}ms`,
   } as CSSProperties;
   return (

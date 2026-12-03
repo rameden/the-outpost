@@ -11,7 +11,7 @@
 /* The crew (scenes/winter/Castle.tsx): the pieces from scenes.css, placed in this layer. They walk and climb
    smoothly to where they're wanted next. */
 .snow-castle-life .scene-visitor, .snow-castle-life .scene-say, .snow-castle-life .scene-lob { position: absolute; }
-.castle-hand { transition: left .5s linear, bottom .9s linear; }
+.castle-hand { transition: --at-x .5s linear, --at-y .9s linear; }
 /* A block of snow, as it's cut, heaped, and passed from hand to hand. */
 .castle-cube { position: absolute; width: 9px; height: 6px; background: var(--snow-body); box-shadow: inset -2px -2px 0 var(--snow-rim); }
 .scene-lob-ball.castle-cube { left: -4px; bottom: -3px; width: 9px; height: 6px; }

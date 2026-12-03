@@ -10,13 +10,13 @@
 .sm-art { position: absolute; }
 .sm-art svg, .sk-art svg { display: block; }
 /* Something that moves along: its left changes over --go (an elf walking, a ball rolling). */
-.sm-slide { transition: left var(--go, 0ms) linear; }
+.sm-slide { transition: --at-x var(--go, 0ms) linear; }
 .sm-pop { transform-origin: 50% 100%; animation: sm-pop .3s steps(3) both; }
 @keyframes sm-pop { from { transform: scale(0); } to { transform: scale(1); } }
 
 /* A snowman: it stands where it's built, and once it's alive goes along in bounds (its left and its
    bottom over --go). The top hat held up first, the sparkles as it comes alive, and the wiggle. */
-.sm-man { transition: left var(--go, 0ms) linear, bottom var(--go, 0ms) linear; }
+.sm-man { transition: --at-x var(--go, 0ms) linear, --at-y var(--go, 0ms) linear; }
 .sm-body { position: absolute; left: 0; bottom: 0; width: 0; height: 0; transform-origin: 0 0; }
 .sm-held { position: absolute; left: -10px; bottom: 36px; }
 .sm-held svg, .sm-sparkle svg { display: block; }
@@ -40,7 +40,7 @@
 @keyframes sk-twinkle { 0%, 70% { opacity: 0; } 71%, 100% { opacity: 1; } }
 
 /* An elf on the ice: it slides along (as .sm-slide), and up and down more quickly. */
-.sk-elf { transition: left var(--go, 0ms) linear, bottom .3s steps(3); }
+.sk-elf { transition: --at-x var(--go, 0ms) linear, --at-y .3s steps(3); }
 /* Gliding, it leans into each stroke. (Two names so a second glide in a row starts again.) */
 .sk-elf.glide-a { animation: sk-glide-a var(--go) steps(8) both; }
 .sk-elf.glide-b { animation: sk-glide-b var(--go) steps(8) both; }

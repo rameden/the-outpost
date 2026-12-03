@@ -2,10 +2,11 @@
 // the bottom, tumbles, and lands face first in the drift with its legs sticking out; a second elf
 // judges. Twice. Only for looks: it takes no clicks (scenes/Ground.tsx shows and stops it).
 
-import { Bubble, Visitor, Pixels } from "../bits.tsx";
+import { Bubble, Visitor, Pixels, placed } from "../bits.tsx";
+import { useSceneClock } from "../clock.ts";
 import { ELF } from "../../visitors/elves.ts";
 import { PX, type Activity, type Doing, type Stage, type ViewProps } from "../scene.ts";
-import { Buried, Poof, depthAt, lerp, pick, roomFor, useClock, useCues } from "./mounds.tsx";
+import { Buried, Poof, depthAt, lerp, pick, roomFor, useCues } from "./mounds.tsx";
 import { d } from "../../visitors/moves.ts";
 import { useState, type CSSProperties, type ReactNode } from "react";
 
@@ -85,7 +86,7 @@ function tilt(stage: Stage, x: number): number {
 // The sled with or without an elf on it, at x (its runners on the ground at y), going `dir`.
 function Rig({ x, y, dir, a, rider }: { x: number; y: number; dir: 1 | -1; a: number; rider: boolean }) {
   return (
-    <div className="sled-rig" style={{ left: x, bottom: y, transform: `rotate(${a}deg)` }}>
+    <div className="sled-rig" style={{ ...placed(x, y), transform: `rotate(${a}deg)` }}>
       <div className="sled-flip" style={{ transform: `scaleX(${dir})` }}>
         <Pixels className="sled-sled" rows={SLED.rows} paint={SLED.paint} />
         {rider && <Pixels className="sled-sitter" rows={SITTING} paint={ELF.paint} />}
@@ -95,7 +96,7 @@ function Rig({ x, y, dir, a, rider }: { x: number; y: number; dir: 1 | -1; a: nu
 }
 
 export function SledScene({ stage, doing, course: c, rand }: { stage: Stage; doing: Doing; course: Course; rand: () => number }) {
-  const t = useClock();
+  const t = useSceneClock();
   useCues(t, [[INTRO + RUNS * LENGTH + 400, () => doing.done()]]);
   const [says] = useState(() => ({
     up: pick(rand, SAYS.up), go: [pick(rand, SAYS.go), pick(rand, SAYS.go)], pop: [pick(rand, SAYS.pop), pick(rand, SAYS.pop)],
@@ -133,7 +134,7 @@ export function SledScene({ stage, doing, course: c, rand }: { stage: Stage; doi
     const turn = Math.round(p * 10) / 10 * 720 * dir;
     elf = <Visitor x={x} y={y} faces={dir} frame={1} style={{ transform: `translateY(16px) rotate(${turn}deg) translateY(-16px)` }} />;
     const sx = lerp(foot, land + dir * 30, p), sy = lerp(ground(foot), ground(land + dir * 30), p) + 4 * 30 * p * (1 - p);
-    sled = <div className="sled-spin" style={{ left: sx, bottom: sy, transform: `rotate(${Math.round(p * 8) / 8 * 360 * dir}deg)` }}><Pixels rows={SLED.rows} paint={SLED.paint} /></div>;
+    sled = <div className="sled-spin" style={{ ...placed(sx, sy), transform: `rotate(${Math.round(p * 8) / 8 * 360 * dir}deg)` }}><Pixels rows={SLED.rows} paint={SLED.paint} /></div>;
   } else {
     // Head first in the drift, legs in the air (kicking), then up out of it, dizzy.
     const q = phase === "pop" ? Math.floor(p * 4) / 4 : 0;
@@ -146,7 +147,7 @@ export function SledScene({ stage, doing, course: c, rand }: { stage: Stage; doi
             style={{ transform: `rotate(${180 + 180 * q}deg)` }} />
         </Buried>
         {phase === "stuck" && p < 0.5 && <Poof key={run} x={land} y={ground(land)} />}
-        {phase === "pop" && <div className="sled-dizzy" style={{ left: land, bottom: ground(land) + 36 }}><Pixels className="a" rows={STAR.rows} paint={STAR.paint} /><Pixels className="b" rows={STAR.rows} paint={STAR.paint} /></div>}
+        {phase === "pop" && <div className="sled-dizzy" style={{ ...placed(land, ground(land) + 36) }}><Pixels className="a" rows={STAR.rows} paint={STAR.paint} /><Pixels className="b" rows={STAR.rows} paint={STAR.paint} /></div>}
       </>
     );
     sled = <Rig x={sx} y={ground(sx)} dir={dir} a={tilt(stage, sx)} rider={false} />;
