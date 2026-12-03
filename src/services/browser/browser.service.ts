@@ -695,13 +695,17 @@ function infoChanged(info: TargetInfo) {
 async function paused(c: Chrome, t: Tab | undefined, p: { requestId: string; frameId?: string; resourceType?: string; request?: { url?: string } }, session: string | undefined) {
   const g = !t && session ? gated.get(session) : undefined;
   // (A tab that's being closed as it opens asks for nothing. An address that can't be judged isn't asked for.)
-  const why = g?.shut ? "closed" : (t ? ofCrew(t) : !!g) ? await crewRefusalAt(String(p.request?.url ?? "")).catch(() => "That address couldn't be checked, so it wasn't asked for.") : null;
+  const url = String(p.request?.url ?? "");
+  // (Only a page's own address has to be a web address: what Chrome's own pages and extensions ask
+  // of Chrome, on chrome: addresses and the like, goes nowhere on the network and is left alone.)
+  const judged = p.resourceType === "Document" || /^(https?|wss?):/i.test(url);
+  const why = g?.shut ? "closed" : judged && (t ? ofCrew(t) : !!g) ? await crewRefusalAt(url).catch(() => "That address couldn't be checked, so it wasn't asked for.") : null;
   try {
     if (!why) return void await c.cdp.send("Fetch.continueRequest", { requestId: p.requestId }, session);
     await c.cdp.send("Fetch.failRequest", { requestId: p.requestId, errorReason: "BlockedByClient" }, session);
   } catch { /* the tab closed, or went elsewhere, meanwhile */ }
   // (The tab's own page was going there: it goes back to a blank one. Anything else it asked for is simply not got.)
-  if (why && t && p.resourceType === "Document" && p.frameId === t.id) turnBack(t, why, String(p.request?.url ?? ""));
+  if (why && t && p.resourceType === "Document" && p.frameId === t.id) turnBack(t, why, url);
 }
 
 // A crew tab's page is at this address now, however it got there (a page that never asked the
@@ -731,7 +735,7 @@ function held1st(c: Chrome, p: { sessionId: string; targetInfo: TargetInfo & { t
       info.type === "worker" ? asking.catch(() => {}) : asking,
       s("Network.enable").catch(() => {}), // (says when it opens a WebSocket, and where an answer came from)
       s("Target.setAutoAttach", HELD_FIRST).catch(() => {}),
-    ]).then(go, (e) => console.error(`browser: a ${info.type} in a crew tab couldn't be given its gate, and is held: ${e instanceof Error ? e.message : e}`));
+    ]).then(go, (e) => console.error(`browser: a ${info.type} couldn't be given its gate, and is held: ${e instanceof Error ? e.message : e}`));
   };
   if (outer) { // (inside a crew tab: only those ask to be told of what's inside them)
     const tab = [...tabs.values()].find((t) => t.session === outer)?.id ?? gated.get(outer)?.tab;

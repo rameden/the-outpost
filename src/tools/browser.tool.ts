@@ -14,7 +14,8 @@
 //
 // Their tabs keep cookies of their own, apart from the user's, and are kept out of the outpost's
 // own pages and a few other addresses altogether (crewRefusal, address.service.ts): opening one is
-// refused, and a page that sends their tab to one finds it back on a blank page.
+// refused, nothing a page of theirs asks for there is sent, and a page that sends their tab to one
+// finds it back on a blank page.
 
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
