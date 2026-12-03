@@ -198,7 +198,7 @@ a.icon-btn { text-decoration: none; } /* the Outposts link, beside Views: an ico
 @keyframes fight-hop { 50% { transform: translateY(-6px); } }
 .fight-ball { position: absolute; width: 0; height: 0; animation: fight-x var(--t) linear both; }
 .fight-ball > i { position: absolute; left: -3px; bottom: -3px; width: 6px; height: 6px; background: var(--snow-body); box-shadow: inset -2px -2px 0 var(--snow-rim); animation: fight-y var(--t) both; }
-.fight-splat { position: absolute; left: -2px; bottom: -2px; width: 4px; height: 4px; color: var(--snow-body); background: currentColor; box-shadow: 5px 0, -5px 0, 0 5px, 0 -5px, 4px -4px, -4px -4px; opacity: 0; transform: translateY(var(--land)); animation: fight-splat .5s ease-out var(--t) both; }
+.fight-splat { position: absolute; left: -2px; bottom: -2px; width: 4px; height: 4px; color: var(--snow-body); background: currentColor; box-shadow: 5px 0, -5px 0, 0 5px, 0 -5px, 4px -4px, -4px -4px; opacity: 0; transform: translateY(var(--land)); animation: fight-splat .5s ease-out var(--t) forwards; } /* not `both`: that would show it all through the flight */
 @keyframes fight-x { to { transform: translateX(var(--dx)); } }
 @keyframes fight-y {
   0% { transform: translateY(0); animation-timing-function: cubic-bezier(.25, .6, .5, 1); }
