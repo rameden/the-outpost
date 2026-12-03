@@ -1,0 +1,88 @@
+// Bug reports through the server's own routes, with a real Chrome and a little page served by this
+// test: record, stop into a report, list it, read it and its pictures, draft a ticket from it,
+// file that ticket, and delete the report. (Skipped where no Chrome is installed; the refusals
+// that need none are pinned either way.)
+import { after, test } from "node:test";
+import assert from "node:assert/strict";
+import http from "node:http";
+import { enterSandbox } from "../helpers/sandbox.ts";
+import { pins, startRouteServer } from "../helpers/route-server.ts";
+
+const camp = enterSandbox("routes-bugreports");
+const s = await startRouteServer(camp);
+const { findChrome } = await import("../../src/services/browser/chrome.service.ts");
+const NO_CHROME = "path" in findChrome() ? false : "no Chrome on this machine";
+
+const site = http.createServer((req, res) => {
+  if (req.url === "/api/add") { res.writeHead(500, { "content-type": "application/json" }); return res.end('{"error":"no seats"}'); }
+  res.writeHead(200, { "content-type": "text/html" });
+  res.end(`<!doctype html><title>Guests</title><body style="margin:0">
+<button data-testid="add" style="position:absolute;left:0;top:0;width:200px;height:80px" onclick="fetch('/api/add',{method:'POST',body:'{}'}).then(r=>r.ok||console.error('Add failed with '+r.status))">Add guest</button>`);
+});
+await new Promise<void>((ok) => site.listen(0, "127.0.0.1", ok));
+const origin = `http://127.0.0.1:${(site.address() as { port: number }).port}`;
+after(() => { site.close(); site.closeAllConnections(); });
+
+async function until<T>(what: string, check: () => Promise<T | undefined | false>, ms = 30_000): Promise<T> {
+  const end = Date.now() + ms;
+  for (;;) {
+    const v = await check();
+    if (v) return v;
+    if (Date.now() > end) throw new Error(`waited for ${what}`);
+    await new Promise((r) => setTimeout(r, 100));
+  }
+}
+
+test("bug reports: what's turned down before anything is recorded", async () => {
+  await pins(s, [
+    ["GET", "/api/browser/reports", null, 200, ["reports"]],
+    ["GET", "/api/browser/report?id=br-nope0000", null, 404, ["error"]],
+    ["GET", "/api/browser/report/shot?id=br-nope0000&name=1.jpg", null, 404, ["error"]],
+    ["POST", "/api/browser/report/draft", { id: "../../etc" }, 404, ["error"]],
+    ["POST", "/api/browser/report/remove", { id: "br-nope0000" }, 200, ["reports"]],
+    ["POST", "/api/browser/record/start", { tab: "nope" }, 404, ["error"]],
+    ["POST", "/api/browser/record/note", { tab: "nope", text: "x" }, 409, ["error"]],
+    ["POST", "/api/browser/record/stop", { tab: "nope" }, 409, ["error"]],
+  ]);
+});
+
+test("bug reports: record on a page, stop into a report, read it, draft and file a ticket from it, delete it", { skip: NO_CHROME, timeout: 120_000 }, async () => {
+  const tab = (await s.post("/api/browser/open", { url: `${origin}/` })).json.tab.id as string;
+  await until("the page", async () => (await s.get("/api/browser")).json.tabs.find((t: any) => t.id === tab && !t.loading && t.title === "Guests"));
+  const started = await s.post("/api/browser/record/start", { tab });
+  assert.deepEqual([started.status, started.json.recording.tab, started.json.recording.steps], [200, tab, 1]);
+  assert.equal((await s.get("/api/browser")).json.recording.tab, tab, "the browser's state says it's recording");
+
+  for (const type of ["down", "up"]) await s.post("/api/browser/input", { tab, input: { kind: "mouse", type, x: 50, y: 40, button: "left", modifiers: 0 } });
+  await until("the click", async () => (await s.get("/api/browser")).json.recording?.steps >= 2);
+  assert.equal((await s.post("/api/browser/record/note", { tab, text: "", wrong: true })).json.recording.steps, 3);
+  await new Promise((r) => setTimeout(r, 800)); // (the request the click made, and its answer)
+  const stopped = await s.post("/api/browser/record/stop", { tab, actual: "Adding a guest does nothing", expected: "The guest is on the list" });
+  assert.equal(stopped.status, 200);
+  const id = stopped.json.report.id as string;
+  assert.match(id, /^br-[a-z0-9]{8}$/);
+  assert.equal((await s.get("/api/browser")).json.recording, undefined);
+
+  const listed = (await s.get("/api/browser/reports")).json.reports;
+  assert.deepEqual(listed.map((r: any) => [r.id, r.title, r.steps, r.failed]), [[id, "Adding a guest does nothing", 3, 1]]);
+  const report = (await s.get(`/api/browser/report?id=${id}`)).json.report;
+  assert.deepEqual(report.steps.map((x: any) => x.kind), ["navigate", "click", "note"]);
+  assert.deepEqual([report.steps[1].target.testId, report.steps[1].target.role, report.steps[1].target.name], ["add", "button", "Add guest"]);
+  assert.ok(!JSON.stringify(report).includes(camp), "nothing in it names the outpost's folder");
+
+  const shot = await fetch(`${s.at}/api/browser/report/shot?id=${id}&name=2.jpg&t=${s.token}`);
+  assert.deepEqual([shot.status, shot.headers.get("content-type")], [200, "image/jpeg"]);
+  assert.deepEqual([...new Uint8Array(await shot.arrayBuffer()).slice(0, 2)], [0xff, 0xd8], "a JPEG");
+
+  const draft = (await s.post("/api/browser/report/draft", { id })).json.draft;
+  assert.deepEqual(draft.from, { kind: "report", id, title: "Adding a guest does nothing" });
+  assert.match(draft.description, /## Steps to reproduce\n1\. Open [^\n]+\n2\. Click button "Add guest"\n\n## Expected\nThe guest is on the list\n\n## Actual\nAdding a guest does nothing/);
+  assert.match(draft.description, /## What failed\n- `POST \/api\/add → 500 Internal Server Error` after step 2/);
+  assert.equal((await s.get("/api/tickets")).json.tickets.length, 0, "drafting files nothing");
+  const filed = (await s.post("/api/tickets", { action: "create", ...draft })).json.ticket;
+  assert.deepEqual([filed.from, filed.labels], [{ kind: "report", id, title: "Adding a guest does nothing" }, ["bug"]]);
+
+  assert.deepEqual((await s.post("/api/browser/report/remove", { id })).json.reports, []);
+  assert.equal((await s.get(`/api/browser/report?id=${id}`)).status, 404);
+  await s.post("/api/browser/close", { tab });
+});

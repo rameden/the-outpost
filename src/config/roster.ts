@@ -12,6 +12,7 @@ import { rememberTool } from "../services/memory/memory.service.js";
 import { recallTool } from "../services/memory/recall.service.js";
 import { generateImageFor } from "../tools/imagegen.tool.js";
 import { browserFor } from "../tools/browser.tool.js";
+import { bugReportFor } from "../tools/bugreport.tool.js";
 import { viewFileFor } from "../services/run/attachments.service.js";
 import { editFileFor, listDirFor, globFor, grepFor, outlineFor } from "../tools/codetools.tool.js";
 import { gitFor } from "../tools/git.tool.js";
@@ -178,7 +179,7 @@ export const ROSTER: Record<string, AgentSpec> = {
     effort: "high",
   }),
   wizard: adventurer("wizard", PILOT_PERSONA, {
-    tools: [webSearch, webFetch, readFileFor("wizard"), viewFileFor("wizard"), ...search("wizard"), writeFileFor("wizard"), editFileFor("wizard"), bashFor("wizard", "Test Pilot"), ...browserFor("wizard"), wikiWrite(["notes"]), rememberTool("wizard"), recallTool("wizard")],
+    tools: [webSearch, webFetch, readFileFor("wizard"), viewFileFor("wizard"), ...search("wizard"), writeFileFor("wizard"), editFileFor("wizard"), bashFor("wizard", "Test Pilot"), ...browserFor("wizard"), ...bugReportFor("wizard"), wikiWrite(["notes"]), rememberTool("wizard"), recallTool("wizard")],
     skillDirs: ["skills/shared", "skills/wizard"],
     model: "claude-opus-5-5", // the hardest work: the strongest model by default (Auto, or the card, can change it)
     maxTurns: 80,

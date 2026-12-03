@@ -34,7 +34,8 @@ export const PRIORITIES = ["low", "medium", "high"] as const;
 export type TicketPriority = (typeof PRIORITIES)[number];
 // from: what it was made from. note: one of your notes (its id); plan: a plan in a conversation
 // (the conversation's id); conversation: asked for in one (by the crew's tool).
-export type TicketFrom = { kind: "note" | "plan" | "conversation"; id: string; title: string };
+// report: a bug report recorded in the Browser panel (its id, br-…: bugreports.store.ts).
+export type TicketFrom = { kind: "note" | "plan" | "conversation" | "report"; id: string; title: string };
 export type MaeTicket = {
   key: string; title: string; criteria: string[]; description: string; status: TicketStatus; labels: string[];
   priority?: TicketPriority; project?: string; from?: TicketFrom;
@@ -85,7 +86,7 @@ function fields(input: Input, was?: MaeTicket): Omit<MaeTicket, "key" | "created
   if (p !== undefined && !PRIORITIES.includes(p as TicketPriority)) throw fixable(`A ticket's priority is one of ${PRIORITIES.join(", ")}.`);
   const proj = input.project === undefined ? was?.project : flat(input.project, 80) || undefined;
   const f = input.from as Partial<TicketFrom> | undefined;
-  const from = was?.from ?? (f && ["note", "plan", "conversation"].includes(String(f.kind)) && typeof f.id === "string" && f.id
+  const from = was?.from ?? (f && ["note", "plan", "conversation", "report"].includes(String(f.kind)) && typeof f.id === "string" && f.id
     ? { kind: f.kind as TicketFrom["kind"], id: f.id.slice(0, 80), title: flat(f.title, 120) } : undefined);
   return { title, criteria, description, status: status as TicketStatus, labels, ...(p ? { priority: p as TicketPriority } : {}), ...(proj && proj !== "general" ? { project: proj } : {}), ...(from ? { from } : {}) };
 }

@@ -3,6 +3,7 @@
 // The stream of pictures is useBrowser's (ui/src/browser/useBrowser.ts), at browserStreamUrl.
 
 import type { BrowserBookmarks, BrowserClear, BrowserDevServer, BrowserEvaluate, BrowserInput, BrowserRequestDetails, BrowserResponseBody, BrowserScheme, BrowserScreenshot, BrowserSize, BrowserState, BrowserTab } from "../../../src/shared/browser.ts";
+import type { BrowserRecording, BugReport, BugReportSummary, BugTicketDraft } from "../../../src/shared/bugreport.ts";
 import { api } from "./api.service.ts";
 
 export const browserState = () => api<BrowserState>("/api/browser");
@@ -39,3 +40,14 @@ export const requestDetails = (tab: string, id: string) => api<BrowserRequestDet
 export const responseBody = (tab: string, id: string) => api<BrowserResponseBody>("/api/browser/request/body", { tab, id });
 export const clearDevtools = (tab: string, what: BrowserClear["what"]) => api<{ ok: true }>("/api/browser/clear", { tab, what });
 export const evaluate = (tab: string, expression: string) => api<BrowserEvaluate>("/api/browser/evaluate", { tab, expression });
+
+// Bug reports (src/shared/bugreport.ts): record what you do on a tab, keep it as a report, and
+// draft a ticket from one. Nothing is filed by the draft: the ticket's own form opens with it.
+export const startRecording = (tab: string) => api<{ recording: BrowserRecording }>("/api/browser/record/start", { tab });
+export const noteRecording = (tab: string, text: string, wrong = false) => api<{ recording: BrowserRecording }>("/api/browser/record/note", { tab, text, wrong });
+export const stopRecording = (tab: string, form: { title?: string; expected?: string; actual?: string; discard?: boolean } = {}) =>
+  api<{ report: BugReportSummary | null }>("/api/browser/record/stop", { tab, ...form });
+export const listReports = () => api<{ reports: BugReportSummary[] }>("/api/browser/reports");
+export const loadReport = (id: string) => api<{ report: BugReport }>(`/api/browser/report?id=${encodeURIComponent(id)}`);
+export const removeReport = (id: string) => api<{ reports: BugReportSummary[] }>("/api/browser/report/remove", { id });
+export const draftReportTicket = (id: string) => api<{ draft: BugTicketDraft }>("/api/browser/report/draft", { id });
