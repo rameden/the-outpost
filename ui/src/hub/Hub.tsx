@@ -25,6 +25,7 @@ import { ReleaseDrawer, keepNotesOpen, notesOpenAtFirst } from "./ReleaseNotes.t
 import { ago } from "./ago.ts";
 import { UpdatesButton, UpdatesPanel } from "./Updates.tsx";
 import { useUpdates } from "./hooks/useUpdates.ts";
+import { StarLoop } from "../starloop/StarLoop.tsx";
 
 export type HubOutpost = {
   id: string; name: string; port: number; dir: string;
@@ -92,6 +93,7 @@ export function Hub({ go = (url: string) => location.assign(url) }: { go?: (url:
   const [outposts, setOutposts] = useState<HubOutpost[] | null>(null);
   const [picked, setPicked] = useState<string | null>(null);
   const [busy, setBusy] = useState<"launch" | "stop" | "new" | null>(null);
+  const [launching, setLaunching] = useState<string | null>(null); // the outpost being started, by name: the star loop covers the wait
   const [error, setError] = useState("");
   const [lost, setLost] = useState(false); // the chart's server isn't answering
   const [naming, setNaming] = useState(false);
@@ -181,7 +183,7 @@ export function Hub({ go = (url: string) => location.assign(url) }: { go?: (url:
   const mid = { x: left + room.w / 2, y: 64 + room.h / 2 };
 
   async function launch(o: HubOutpost) {
-    setBusy("launch"); setError("");
+    setBusy("launch"); setError(""); setLaunching(o.running ? null : o.name);
     try { go((await ask<{ url: string }>("/api/launch", { id: o.id })).url); }
     catch (e) { setError(e instanceof Error ? e.message : String(e)); setBusy(null); void load(); }
   }
@@ -204,6 +206,7 @@ export function Hub({ go = (url: string) => location.assign(url) }: { go?: (url:
 
   return (
     <main className={cx("constellation", "hub", open && "has-panel", notes && "notes-open")} aria-label="Star chart of your outposts" onClickCapture={onAnyClick}>
+      {updates.busy === "restarting" ? <StarLoop says="Restarting Outpost…" /> : busy === "launch" && launching ? <StarLoop says={`Launching ${launching}…`} /> : null}
       {STARS.map((_, j) => <div key={j} className={`orb-stars s${j + 1}`} aria-hidden="true" />)}
       <svg className="hub-sky">
         <g transform={`translate(${mid.x.toFixed(1)} ${mid.y.toFixed(1)}) scale(${k.toFixed(4)})`} style={{ "--k": k.toFixed(4) } as CSSProperties}>

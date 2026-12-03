@@ -2,6 +2,8 @@
 // The server runs one headless Chrome per outpost (src/services/browser/); the page's Browser
 // panel (ui/src/browser/) shows its tabs as a stream of frames and sends your input back.
 
+import type { BrowserRecording } from "./bugreport.js";
+
 export type BrowserTab = {
   id: string; // Chrome's target id
   url: string;
@@ -57,6 +59,7 @@ export type BrowserState = {
   // until you give it back, or their run ends.
   held?: BrowserCrew & { tab: string };
   bookmarks: BrowserBookmark[]; // sent with every state, so a change in one window shows in the others
+  recording?: BrowserRecording; // a bug report is being recorded on this tab (bugreport.ts)
 };
 
 // One picture of a tab: a base64 JPEG, width×height device pixels, for a viewport of

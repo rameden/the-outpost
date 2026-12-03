@@ -1,0 +1,122 @@
+// A bug report: what you did on a page in the in-app browser while Record was on, kept so it can
+// be read back, turned into a ticket and replayed.
+//
+// The Browser panel's Record button starts one on the front tab (services/browser/recorder.service.ts):
+// each thing you do becomes a step with a locator for what it was done to, a picture is taken after
+// each, and the tab's console and requests are kept alongside. Stopping saves it with the outpost's
+// data (stores/bugreports.store.ts: camp/bugreports/<id>/, a report.json and its pictures).
+//
+// The format is versioned and holds nothing about this machine: addresses of pages, times counted
+// from the start of the recording, and pictures named by their step. What you typed into a password
+// or card field is never in it (the step says masked), and whatever the outpost's redaction knows
+// as a credential is replaced before it's saved.
+
+export const BUG_REPORT_VERSION = 1;
+
+// What a step was done to, most telling first: a test id, then role and accessible name, the
+// field's label or placeholder, its own text, and a CSS path as the last resort. Replay
+// (replay.service.ts) and the Playwright test (bugreport.service.ts) try them in that order.
+export type StepLocator = {
+  tag: string;
+  testId?: string; // data-testid
+  role?: string;
+  name?: string;
+  label?: string;
+  placeholder?: string;
+  text?: string;
+  css: string;
+};
+
+// n: its place, from 1. at: milliseconds since the recording started. url: the page it happened on.
+// shot: the picture taken just after it, a file beside report.json (shots/<n>.jpg).
+type StepBase = { n: number; at: number; url: string; shot?: string };
+export type ReportStep = StepBase & (
+  // how: typed in the address bar (or the page the recording started on), or Back, Forward, Reload.
+  | { kind: "navigate"; to: string; how: "address" | "back" | "forward" | "reload" | "start" }
+  | { kind: "click"; target: StepLocator; x: number; y: number }
+  // What the field held once you'd finished typing in it. masked: a password or card field, so text is empty.
+  | { kind: "type"; target: StepLocator; text: string; masked?: true }
+  | { kind: "select"; target: StepLocator; value: string; option?: string }
+  | { kind: "key"; key: string; code: string; modifiers: string[]; target?: StepLocator }
+  | { kind: "scroll"; x: number; y: number; target?: StepLocator }
+  // Your own words, put in while recording. wrong: "this is where it went wrong".
+  | { kind: "note"; text: string; wrong?: true }
+);
+export type ReportStepKind = ReportStep["kind"];
+
+export type ReportConsoleLine = { at: number; level: "log" | "info" | "warn" | "error" | "debug"; text: string; source?: string; stack?: string; exception?: true };
+
+// A request the page made while recording. requestBody and responseBody are kept for requests that
+// failed (and requestBody for the page's own API calls), as text, cut short; headers never are.
+export type ReportRequest = {
+  at: number; method: string; url: string; type: string;
+  status?: number; statusText?: string; error?: string; ms?: number; size?: number; mimeType?: string;
+  requestBody?: string; responseBody?: string;
+};
+
+export type BugReport = {
+  version: number;
+  id: string;
+  title: string;
+  created: string; // ISO
+  duration: number; // ms
+  start: { url: string; title: string };
+  end: { url: string; title: string };
+  viewport: { width: number; height: number; scale: number };
+  scheme: "auto" | "light" | "dark";
+  userAgent: string;
+  expected?: string; // what should have happened, in your words
+  actual?: string; // what happened instead
+  steps: ReportStep[];
+  cut?: true; // it ran past the most steps one holds
+  console: ReportConsoleLine[];
+  network: ReportRequest[];
+  endShot?: string; // the page as it was when you stopped
+};
+
+// One line of the list of reports (GET /api/browser/reports).
+export type BugReportSummary = { id: string; title: string; created: string; url: string; steps: number; errors: number; failed: number };
+
+// While one is being made, in the browser's state.
+export type BrowserRecording = { tab: string; since: number; steps: number };
+
+// The routes (all for this machine only, like the rest of the browser's):
+//   POST /api/browser/record/start   { tab }                          → { recording }
+//   POST /api/browser/record/note    { tab, text, wrong? }            → { recording }
+//   POST /api/browser/record/stop    { tab, title?, expected?, actual?, discard? } → { report?: BugReportSummary }
+//   GET  /api/browser/reports                                         → { reports: BugReportSummary[] }
+//   GET  /api/browser/report?id=                                      → { report: BugReport }
+//   GET  /api/browser/report/shot?id=&name=                           → the picture (a JPEG)
+//   POST /api/browser/report/remove  { id }                           → { reports }
+//   POST /api/browser/report/draft   { id }                           → { draft: BugTicketDraft }
+// A ticket drafted from a report: nothing is filed until you save it in the ticket's own form.
+export type BugTicketDraft = { title: string; criteria: string[]; description: string; labels: string[]; priority: "low" | "medium" | "high"; from: { kind: "report"; id: string; title: string } };
+
+export const isFailed = (r: Pick<ReportRequest, "status" | "error">) => !!r.error || (r.status ?? 0) >= 400;
+
+// A locator in words, for a step's line: button "Save", the field labelled "Email", <div> "Total".
+export function sayLocator(l: StepLocator | undefined): string {
+  if (!l) return "the page";
+  const q = (s: string) => JSON.stringify(s);
+  if (l.role && l.name) return `${l.role} ${q(l.name)}`;
+  if (l.label) return `the field labelled ${q(l.label)}`;
+  if (l.placeholder) return `the field with placeholder ${q(l.placeholder)}`;
+  if (l.testId) return `${l.role || `<${l.tag}>`} [data-testid=${q(l.testId)}]`;
+  if (l.text) return `<${l.tag}> ${q(l.text)}`;
+  return `${l.role ? `${l.role} ` : ""}${l.css}`;
+}
+
+
+// A step in words: what the list in the page, the crew's reading of it and a ticket's steps all show.
+export function stepLine(s: ReportStep): string {
+  switch (s.kind) {
+    case "navigate": return s.how === "back" ? `Go back to ${s.to}` : s.how === "forward" ? `Go forward to ${s.to}` : s.how === "reload" ? `Reload ${s.to}` : `Open ${s.to}`;
+    case "click": return `Click ${sayLocator(s.target)}`;
+    case "type": return s.masked ? `Type into ${sayLocator(s.target)} (masked: a password or card field)` : `Type ${JSON.stringify(s.text)} into ${sayLocator(s.target)}`;
+    case "select": return `Choose ${JSON.stringify(s.option || s.value)} in ${sayLocator(s.target)}`;
+    case "key": return `Press ${[...s.modifiers, s.key === " " ? "Space" : s.key].join("+")}${s.target ? ` in ${sayLocator(s.target)}` : ""}`;
+    case "scroll": return `Scroll ${s.target ? sayLocator(s.target) : "the page"} to ${s.x}, ${s.y}`;
+    case "note": return s.wrong ? `This is where it went wrong${s.text ? `: ${s.text}` : ""}` : `Note: ${s.text}`;
+  }
+}
+

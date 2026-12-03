@@ -240,10 +240,8 @@ h2 { font-size: clamp(34px, 5vw, 64px); line-height: 1.04; }
 #start { background: radial-gradient(ellipse 60% 50% at 50% 0%, color-mix(in srgb, var(--accent) 14%, transparent), transparent 70%), var(--bg); text-align: center; overflow: hidden; }
 #start .sec-head { margin-left: auto; margin-right: auto; max-width: 820px; }
 #start .lede { margin-left: auto; margin-right: auto; }
-.ember { width: 22px; height: 22px; margin: 0 auto 34px; border-radius: 50%; background: var(--logo-dot); position: relative; box-shadow: 0 0 40px 12px color-mix(in srgb, var(--accent) 40%, transparent); }
-.ember::before, .ember::after { content: ""; position: absolute; inset: -8px; border-radius: 50%; border: 1.5px solid var(--accent); animation: ring 3s ease-out infinite; }
-.ember::after { animation-delay: 1.5s; }
-@keyframes ring { from { transform: scale(.6); opacity: .9; } to { transform: scale(3.4); opacity: 0; } }
+/* The stars running together into the mark (films/stars-to-mark.html, framed with ?embed&clear so only the stars and the mark are drawn), fading out before the frame's edges. */
+.markloop { display: block; width: min(560px, 100%); aspect-ratio: 16 / 9; margin: -40px auto 6px; border: 0; pointer-events: none; -webkit-mask-image: radial-gradient(closest-side, #000 55%, transparent 100%); mask-image: radial-gradient(closest-side, #000 55%, transparent 100%); }
 .dl { display: flex; gap: 12px; justify-content: center; flex-wrap: wrap; margin-bottom: 44px; }
 .dl .btn { font-size: 17px; padding: 18px 28px; }
 .term { max-width: 760px; margin: 0 auto; text-align: left; border-radius: 16px; overflow: hidden; background: #0f0d0b; border: 1px solid #2a2520; box-shadow: 0 40px 90px -40px rgba(0, 0, 0, .6); color: #efe7da; }
@@ -420,7 +418,7 @@ footer nav a:hover { color: var(--text); border-bottom-color: var(--accent); }
 <section class="sec" id="start">
   <div class="wrap">
     <div class="sec-head reveal">
-      <div class="ember" aria-hidden="true"></div>
+      <iframe class="markloop" id="markloop" src="films/stars-to-mark.html?embed&amp;clear" title="The stars run together into the Outpost mark" tabindex="-1" aria-hidden="true" loading="lazy"></iframe>
       <div class="eyebrow">Get Outpost</div>
       <h2>Claim your ground. It takes five commands.</h2>
       <p class="lede">Outpost is free and open source. It runs on your Claude Pro or Max plan through Claude Code, or on an Anthropic API key, and you pay only for the model calls, the same as using Claude yourself.</p>
@@ -486,7 +484,7 @@ if (picked === 'light' || picked === 'dark') root.dataset.theme = picked;
 const isDark = () => root.dataset.theme ? root.dataset.theme === 'dark' : darkMq.matches;
 function applyTheme() {
   root.dataset.dark = isDark() ? '1' : '0';
-  film.contentWindow && film.contentWindow.postMessage({ film: 'theme', theme: root.dataset.theme || null }, '*');
+  for (const f of [film, document.getElementById('markloop')]) f && f.contentWindow && f.contentWindow.postMessage({ film: 'theme', theme: root.dataset.theme || null }, '*');
   $$('img[data-shot]').forEach(img => { const k = img.dataset.shot, src = 'shots/' + k + (isDark() ? '-dark' : '-light') + '.webp'; if (img.getAttribute('src') !== src) img.src = src; });
 }
 $('#theme').addEventListener('click', () => { root.dataset.theme = isDark() ? 'light' : 'dark'; store.set('outpost-landing-theme', root.dataset.theme); applyTheme(); });
@@ -519,6 +517,7 @@ addEventListener('message', e => {
   build(); applyTheme(); layout();
 });
 film.addEventListener('load', () => film.contentWindow.postMessage({ film: 'hello' }, '*'));
+document.getElementById('markloop').addEventListener('load', applyTheme);   // it loads late (lazily), after the theme was first sent
 
 function build() {
   const names = [];

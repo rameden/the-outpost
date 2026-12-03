@@ -5,13 +5,18 @@
 import { devServers } from "../services/browser/devservers.service.js";
 import { addBookmark, loadBookmarks, moveBookmark, removeBookmark, renameBookmark } from "../stores/bookmarks.store.js";
 import { bookmarksChanged, browserState, clearTab, closeTab, emulateTab, evaluateTab, frontTab, giveBack, historyTab, inputTab, navigateTab, openTab, requestDetails, resizeTab, responseBody, screenshotTab, streamBrowser, takeOver } from "../services/browser/browser.service.js";
-import { send } from "../utils/http.js";
+import { noteRecording, startRecording, stopRecording } from "../services/browser/recorder.service.js";
+import { ticketDraftOf } from "../services/browser/bugreport.service.js";
+import { listReports, loadReport, removeReport, reportShot } from "../stores/bugreports.store.js";
+import { refuse, send } from "../utils/http.js";
 import { sent } from "../utils/body.js";
 import { get, post, guard, type Route } from "./router.js";
 import type { BrowserBookmark } from "../shared/browser.js";
 
 // A change to the bookmarks: the list as it now is, and every open panel told (BrowserBookmarks).
 const changed = (bookmarks: BrowserBookmark[]) => { bookmarksChanged(); return { bookmarks }; };
+
+const reportOr404 = (id: unknown) => { const r = loadReport(id); if (!r) throw refuse(404, "That report isn't there any more."); return r; };
 
 export const browserRoutes: Route[] = [
   // What there is: never starts Chrome.
@@ -50,6 +55,23 @@ export const browserRoutes: Route[] = [
   post("/api/browser/bookmarks/move", { id: sent, to: sent }, ({ res, body }) => send(res, 200, changed(moveBookmark(body.id, body.to))), { localOnly: true }),
   // { take: true, tab? }: take the page from the crew member using it; { take: false }: give it back (BrowserDriverRequest).
   post("/api/browser/driver", { take: sent, tab: sent }, ({ res, body }) => send(res, 200, body.take === true ? takeOver(body.tab) : giveBack()), { localOnly: true }),
+  // Bug reports (src/shared/bugreport.ts): record what you do on a tab, then keep it as a report.
+  post("/api/browser/record/start", { tab: sent }, async ({ res, body }) => send(res, 200, { recording: await startRecording(body.tab) }), { localOnly: true }),
+  post("/api/browser/record/note", { tab: sent, text: sent, wrong: sent }, ({ res, body }) => send(res, 200, { recording: noteRecording(body.tab, body.text, body.wrong) }), { localOnly: true }),
+  post("/api/browser/record/stop", { tab: sent, title: sent, expected: sent, actual: sent, discard: sent }, async ({ res, body }) =>
+    send(res, 200, { report: await stopRecording(body.tab, body) }), { localOnly: true }),
+  get("/api/browser/reports", ({ res }) => send(res, 200, { reports: listReports() }), { localOnly: true }),
+  get("/api/browser/report", ({ res, url }) => send(res, 200, { report: reportOr404(url.searchParams.get("id")) }), { localOnly: true }),
+  // One of a report's pictures, for an <img> (so the key rides in the address).
+  get("/api/browser/report/shot", ({ res, url }) => {
+    const data = reportShot(url.searchParams.get("id"), url.searchParams.get("name"));
+    if (!data) throw refuse(404, "That picture isn't there.");
+    res.writeHead(200, { "content-type": "image/jpeg", "content-length": data.length, "cache-control": "private, max-age=3600", "x-content-type-options": "nosniff" });
+    res.end(data);
+  }, { keyInAddress: true, localOnly: true }),
+  post("/api/browser/report/remove", { id: sent }, ({ res, body }) => { removeReport(body.id); return send(res, 200, { reports: listReports() }); }, { localOnly: true }),
+  // A ticket drafted from a report (BugTicketDraft). Nothing is filed: the ticket's form opens with it.
+  post("/api/browser/report/draft", { id: sent }, ({ res, body }) => send(res, 200, { draft: ticketDraftOf(reportOr404(body.id)) }), { localOnly: true }),
   // Whatever else is asked of the browser, by any method, is refused from another machine before it is not found.
   guard("/api/browser"),
   guard("/api/browser/", { match: "prefix" }),
