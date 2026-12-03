@@ -38,12 +38,55 @@ test("bug reports: what's turned down before anything is recorded", async () => 
     ["GET", "/api/browser/reports", null, 200, ["reports"]],
     ["GET", "/api/browser/report?id=br-nope0000", null, 404, ["error"]],
     ["GET", "/api/browser/report/shot?id=br-nope0000&name=1.jpg", null, 404, ["error"]],
-    ["POST", "/api/browser/report/draft", { id: "../../etc" }, 404, ["error"]],
+    ["POST", "/api/browser/report/draft", { id: "../../etc", cut: {}, keep: false }, 404, ["error"]],
     ["POST", "/api/browser/report/remove", { id: "br-nope0000" }, 200, ["reports"]],
     ["POST", "/api/browser/record/start", { tab: "nope" }, 404, ["error"]],
     ["POST", "/api/browser/record/note", { tab: "nope", text: "x" }, 409, ["error"]],
     ["POST", "/api/browser/record/stop", { tab: "nope" }, 409, ["error"]],
   ]);
+});
+
+test("bug reports: a ticket is drafted only with what to leave out, checked against the report, and that can be kept with it", async () => {
+  const { readFileSync, existsSync } = await import("node:fs");
+  const { join } = await import("node:path");
+  const { REPO } = await import("../helpers/sandbox.ts");
+  const { saveReport } = await import("../../src/stores/bugreports.store.ts");
+  const at = "http://localhost:5173/app";
+  const picture = readFileSync(join(REPO, "tests", "fixtures", "jpeg", "shot-420.jpg"));
+  const id = "br-r0utecut";
+  saveReport({
+    version: 1, id, title: "Save does nothing", created: "2026-12-02T15:04:00.000Z", duration: 5000, start: { url: at, title: "App" }, end: { url: at, title: "App" },
+    viewport: { width: 100, height: 70, scale: 1 }, scheme: "auto", userAgent: "Chrome",
+    steps: [{ n: 1, at: 0, url: at, kind: "navigate", to: at, how: "start", shot: "1.jpg" }],
+    console: [{ at: 10, level: "error", text: "token-AAA is undefined" }],
+    network: [{ at: 20, method: "POST", url: `${at}/save`, type: "Fetch", status: 500, responseBody: "answer-DDD" }],
+  }, new Map([["1.jpg", picture]]));
+  const draft = (body: object) => s.post("/api/browser/report/draft", { id, ...body });
+  await pins(s, [
+    ["POST", "/api/browser/report/draft", { id }, 400, ["error"]],
+    ["POST", "/api/browser/report/draft", { id, cut: {} }, 400, ["error"]],
+    ["POST", "/api/browser/report/draft", { id, cut: { console: [1] }, keep: false }, 400, ["error"]],
+    ["POST", "/api/browser/report/draft", { id, cut: { boxes: { "1.jpg": [{ x: 0, y: 0, w: 101, h: 1 }] } }, keep: false }, 400, ["error"]],
+    ["POST", "/api/browser/report/draft", { id, cut: { shots: ["2.jpg"] }, keep: false }, 400, ["error"]],
+  ]);
+  assert.match((await draft({ cut: { console: [1] }, keep: false })).json.error, /console names a place it doesn't have \(1\)/);
+
+  const all = await draft({ cut: {}, keep: false });
+  assert.ok(all.json.draft.description.includes("token-AAA") && all.json.draft.description.includes("answer-DDD"));
+  const cut = { console: [0], bodies: [0], boxes: { "1.jpg": [{ x: 0, y: 0, w: 20, h: 20 }] } };
+  const made = await draft({ cut, keep: true });
+  assert.deepEqual([made.status, made.json.kept], [200, true]);
+  for (const gone of ["token-AAA", "answer-DDD"]) assert.ok(!made.json.draft.description.includes(gone), gone);
+  assert.match(made.json.draft.description, /Reading the report with `bug_report` leaves out the same\._$/);
+  const opened = (await s.get(`/api/browser/report?id=${id}`)).json;
+  assert.deepEqual(opened.cut, { shots: [], requests: [], bodies: [0], console: [0], boxes: cut.boxes }, "kept with the report, for the next draft to start from");
+  assert.equal(opened.report.console.length, 1, "the report itself isn't changed");
+  assert.deepEqual(readFileSync(join("camp", "bugreports", id, "shots", "1.jpg")), picture, "nor its picture");
+
+  assert.equal((await draft({ cut: {}, keep: false })).json.kept, false);
+  assert.equal((await s.get(`/api/browser/report?id=${id}`)).json.cut, undefined, "drafting without keeping drops the one kept");
+  assert.equal(existsSync(join("camp", "bugreports", id, "cuts.json")), false);
+  await s.post("/api/browser/report/remove", { id });
 });
 
 test("bug reports: record on a page, stop into a report, read it, draft and file a ticket from it, delete it", { skip: NO_CHROME, timeout: 120_000 }, async () => {
@@ -74,7 +117,7 @@ test("bug reports: record on a page, stop into a report, read it, draft and file
   assert.deepEqual([shot.status, shot.headers.get("content-type")], [200, "image/jpeg"]);
   assert.deepEqual([...new Uint8Array(await shot.arrayBuffer()).slice(0, 2)], [0xff, 0xd8], "a JPEG");
 
-  const draft = (await s.post("/api/browser/report/draft", { id })).json.draft;
+  const draft = (await s.post("/api/browser/report/draft", { id, cut: {}, keep: false })).json.draft;
   assert.deepEqual(draft.from, { kind: "report", id, title: "Adding a guest does nothing" });
   assert.match(draft.description, /## Steps to reproduce\n1\. Open [^\n]+\n2\. Click button "Add guest"\n\n## Expected\nThe guest is on the list\n\n## Actual\nAdding a guest does nothing/);
   assert.match(draft.description, /## What failed\n- `POST \/api\/add → 500 Internal Server Error` after step 2/);

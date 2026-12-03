@@ -129,11 +129,106 @@ test("a report's console and network say what failed and after which step, with 
   expect(post.textContent).toContain('{"error":"no table"}');
 });
 
-test("Draft a ticket opens the ticket's own form with the draft, and files nothing itself", async () => {
+const NOTHING_OUT = { shots: [], requests: [], bodies: [], console: [], boxes: {} };
+
+test("Draft a ticket shows what would leave this machine first and sends nothing; its own button drafts, and the ticket's form opens with the draft", async () => {
   render(<ReportView id="br-abcd1234" onClose={() => {}} onDeleted={() => {}} onError={() => {}} />);
   fireEvent.click(await screen.findByRole("button", { name: "Draft a ticket" }));
+  const leaving = screen.getByLabelText("What leaves this machine");
+  expect(posts).toEqual([]);
+  expect(ticketsNow().showing).toBeNull();
+  // Each part, with where it goes: the failed request and the console error (the rest stays here), every picture.
+  expect(within(leaving).getByText(/POST http:\/\/localhost:5173\/api\/save → 500 Internal Server Error/).closest("li")!.textContent).toContain("Ticket · Crew's reading");
+  expect(within(leaving).getByText("Save failed with 500")).toBeTruthy();
+  expect(within(leaving).queryByText("ready")).toBeNull();
+  expect(within(leaving).getByText(/1 other request and 1 other console line stay here/)).toBeTruthy();
+  expect(within(leaving).getAllByRole("img").map((i) => i.getAttribute("alt"))).toEqual([
+    "After step 1: Open http://localhost:5173/app", 'After step 2: Type "Ada" into textbox "Name"', 'After step 4: Click button "Save"', "After step 5: This is where it went wrong: Right here", "The page as it was left",
+  ]);
+  fireEvent.click(within(leaving).getByRole("button", { name: "Draft the ticket" }));
   await waitFor(() => expect(ticketsNow().showing).toEqual({ fresh: expect.objectContaining({ title: "Fix save", labels: ["bug"], from: { kind: "report", id: "br-abcd1234", title: "Save does nothing" } }) }));
-  expect(posts.map((p) => p.path)).toEqual(["/api/browser/report/draft"]);
+  expect(posts).toEqual([{ path: "/api/browser/report/draft", body: { id: "br-abcd1234", cut: NOTHING_OUT, keep: false } }]);
+  expect(screen.queryByLabelText("What leaves this machine")).toBeNull();
+});
+
+test("what's unticked, and the boxes drawn on a picture (in its own pixels), are exactly what's sent; Back sends nothing", async () => {
+  const natural = (w: number, h: number) => [vi.spyOn(HTMLImageElement.prototype, "naturalWidth", "get").mockReturnValue(w), vi.spyOn(HTMLImageElement.prototype, "naturalHeight", "get").mockReturnValue(h)];
+  const spies = [...natural(2560, 1600), vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue({ left: 100, top: 50, width: 640, height: 400, right: 740, bottom: 450, x: 100, y: 50, toJSON: () => ({}) } as DOMRect)];
+  try {
+    render(<ReportView id="br-abcd1234" onClose={() => {}} onDeleted={() => {}} onError={() => {}} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Draft a ticket" }));
+    fireEvent.click(screen.getByRole("button", { name: "Back" }));
+    expect(screen.queryByLabelText("What leaves this machine")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Draft a ticket" }));
+    const leaving = screen.getByLabelText("What leaves this machine");
+    fireEvent.click(within(leaving).getByRole("checkbox", { name: /^Send what POST .*\/api\/save sent and was answered$/ }));
+    fireEvent.click(within(leaving).getByRole("checkbox", { name: "Send the console line Save failed with 500" }));
+    fireEvent.click(within(leaving).getByRole("checkbox", { name: 'Send the picture: After step 2: Type "Ada" into textbox "Name"' }));
+    expect(within(leaving).getByText(/Save failed with 500/).closest("li")!.className).toBe("out");
+    // Two boxes on step 1's picture, the first taken away again.
+    const canvas = within(leaving).getByAltText("After step 1: Open http://localhost:5173/app").parentElement!;
+    const drag = (x0: number, y0: number, x1: number, y1: number) => {
+      fireEvent.pointerDown(canvas, { button: 0, pointerId: 1, clientX: x0, clientY: y0 });
+      fireEvent.pointerMove(canvas, { pointerId: 1, clientX: x1, clientY: y1 });
+      fireEvent.pointerUp(canvas, { pointerId: 1, clientX: x1, clientY: y1 });
+    };
+    drag(110, 60, 120, 70);
+    drag(260, 150, 164, 90); // (dragged up and to the left: the box is the same)
+    fireEvent.click(within(leaving).getByRole("button", { name: /^Remove box 1 on After step 1/ }));
+    expect(within(leaving).getAllByRole("button", { name: /^Remove box/ })).toHaveLength(1);
+    fireEvent.click(within(leaving).getByRole("checkbox", { name: /^Keep with the report/ }));
+    fireEvent.click(within(leaving).getByRole("button", { name: "Draft the ticket" }));
+    await waitFor(() => expect(posts).toHaveLength(1));
+    expect(posts[0]).toEqual({ path: "/api/browser/report/draft", body: { id: "br-abcd1234", keep: true, cut: {
+      shots: ["2.jpg"], requests: [], bodies: [0], console: [0], boxes: { "1.jpg": [{ x: 256, y: 160, w: 384, h: 240 }] },
+    } } });
+  } finally { for (const s of spies) s.mockRestore(); }
+});
+
+test("a request left out goes whole, body and all; a box on a picture left out isn't sent", async () => {
+  const spies = [vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue({ left: 0, top: 0, width: 1280, height: 800, right: 1280, bottom: 800, x: 0, y: 0, toJSON: () => ({}) } as DOMRect)];
+  try {
+    render(<ReportView id="br-abcd1234" onClose={() => {}} onDeleted={() => {}} onError={() => {}} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Draft a ticket" }));
+    const leaving = screen.getByLabelText("What leaves this machine");
+    fireEvent.click(within(leaving).getByRole("checkbox", { name: /^Send what POST .* sent and was answered$/ }));
+    fireEvent.click(within(leaving).getByRole("checkbox", { name: /^Send POST / }));
+    expect(within(leaving).queryByRole("checkbox", { name: /sent and was answered$/ })).toBeNull();
+    expect(within(leaving).getByText(/still in the crew's reading unless you keep this/)).toBeTruthy();
+    const canvas = within(leaving).getByAltText("The page as it was left").parentElement!;
+    fireEvent.pointerDown(canvas, { button: 0, pointerId: 1, clientX: 0, clientY: 0 });
+    fireEvent.pointerMove(canvas, { pointerId: 1, clientX: 100, clientY: 100 });
+    fireEvent.pointerUp(canvas, { pointerId: 1, clientX: 100, clientY: 100 });
+    fireEvent.click(within(leaving).getByRole("checkbox", { name: "Send the picture: The page as it was left" }));
+    fireEvent.click(within(leaving).getByRole("button", { name: "Draft the ticket" }));
+    await waitFor(() => expect(posts).toHaveLength(1));
+    expect(posts[0].body.cut).toEqual({ shots: ["end.jpg"], requests: [0], bodies: [], console: [], boxes: {} });
+  } finally { for (const s of spies) s.mockRestore(); }
+});
+
+test("what was kept with the report is where the next draft starts, Keep ticked; a report from outside says where it came from first", async () => {
+  answers["/api/browser/report?id=br-abcd1234"] = { status: 200, body: { report: { ...report, from: { via: "link", at: "2026-12-03T09:00:00.000Z", name: "the save bug" } }, cut: { ...NOTHING_OUT, console: [0], shots: ["4.jpg"] } } };
+  render(<ReportView id="br-abcd1234" onClose={() => {}} onDeleted={() => {}} onError={() => {}} />);
+  fireEvent.click(await screen.findByRole("button", { name: "Draft a ticket" }));
+  const leaving = screen.getByLabelText("What leaves this machine");
+  expect(leaving.querySelector(".browser-leave-intro")!.textContent).toMatch(/Not recorded here: sent in through an upload link \(the save bug\) on 12\/03\/2026/);
+  expect((within(leaving).getByRole("checkbox", { name: "Send the console line Save failed with 500" }) as HTMLInputElement).checked).toBe(false);
+  expect((within(leaving).getByRole("checkbox", { name: 'Send the picture: After step 4: Click button "Save"' }) as HTMLInputElement).checked).toBe(false);
+  expect((within(leaving).getByRole("checkbox", { name: /^Keep with the report/ }) as HTMLInputElement).checked).toBe(true);
+  fireEvent.click(within(leaving).getByRole("button", { name: "Draft the ticket" }));
+  await waitFor(() => expect(posts[0]?.body).toEqual({ id: "br-abcd1234", keep: true, cut: { ...NOTHING_OUT, console: [0], shots: ["4.jpg"] } }));
+});
+
+test("a draft the server refuses says why, and the preview stays open", async () => {
+  const onError = vi.fn();
+  answers["/api/browser/report/draft"] = { status: 400, body: { error: "Step 1's picture can't have parts blocked out here: leave it out instead." } };
+  render(<ReportView id="br-abcd1234" onClose={() => {}} onDeleted={() => {}} onError={onError} />);
+  fireEvent.click(await screen.findByRole("button", { name: "Draft a ticket" }));
+  fireEvent.click(screen.getByRole("button", { name: "Draft the ticket" }));
+  await waitFor(() => expect(onError).toHaveBeenCalled());
+  expect(String(onError.mock.calls[0][0]?.message ?? onError.mock.calls[0][0])).toContain("leave it out instead");
+  expect(screen.getByLabelText("What leaves this machine")).toBeTruthy();
+  expect(ticketsNow().showing).toBeNull();
 });
 
 test("a report that has gone says so", async () => {

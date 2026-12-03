@@ -116,3 +116,39 @@ test("the Playwright test is handed over as text, named for the report", async (
   assert.match(spec, /\/\/ Suggested file name: bug-br-abcd1234\.spec\.ts\nimport \{ test, expect \} from "@playwright\/test";/);
   assert.match(spec, /not\.toContain\("POST \/api\/save → 500"\)/);
 });
+
+test("a report with a cut kept with it is read without what was left out, and its pictures as cut: blocked out in the picture handed on, the stored one unchanged", async () => {
+  const { readFileSync, writeFileSync } = await import("node:fs");
+  const { join } = await import("node:path");
+  const { REPO } = await import("../../tests/helpers/sandbox.ts");
+  const { keepCut } = await import("../stores/bugreports.store.ts");
+  const picture = readFileSync(join(REPO, "tests", "fixtures", "jpeg", "shot-420.jpg")); // 100×70
+  saveReport({ ...report, id: "br-cutt00l0", actual: "Nothing happens",
+    steps: [...report.steps.slice(0, 1), { ...report.steps[1], shot: "2.jpg" }],
+    console: [{ at: 950, level: "error", text: "TypeError: token-AAA is undefined" }],
+    network: [{ ...report.network[0], requestBody: '{"card":"body-CCC"}' }, { at: 1100, method: "GET", url: "http://localhost:5173/api/path-EEE", type: "Fetch", status: 404 }],
+    endShot: "end.jpg" }, new Map([["1.jpg", picture], ["2.jpg", picture], ["end.jpg", picture]]));
+  const whole = String(await run("bug_report", { action: "read", id: "br-cutt00l0" }));
+  for (const s of ["token-AAA", "body-CCC", "path-EEE"]) assert.ok(whole.includes(s), `with no cut kept, ${s} is read`);
+
+  keepCut("br-cutt00l0", { shots: ["2.jpg"], requests: [1], bodies: [0], console: [0], boxes: { "1.jpg": [{ x: 0, y: 0, w: 50, h: 30 }] } });
+  const read = String(await run("bug_report", { action: "read", id: "br-cutt00l0" }));
+  for (const s of ["token-AAA", "body-CCC", "path-EEE"]) assert.ok(!read.includes(s), `${s} is left out`);
+  assert.match(read, /POST \/api\/save → 500/);
+  assert.ok(!String(await run("bug_report_test", { id: "br-cutt00l0" })).includes("path-EEE"), "nor in the test written from it");
+
+  assert.equal(await run("bug_report", { action: "shot", id: "br-cutt00l0", step: 2 }), "The user left the picture for step 2 of br-cutt00l0 out of what you're shown.");
+  const shown = await run("bug_report", { action: "shot", id: "br-cutt00l0", step: 1 }) as any[];
+  const sent = Buffer.from(shown[1].source.data, "base64");
+  assert.notDeepEqual(sent, picture, "the picture handed on has its box blocked out");
+  assert.deepEqual(readFileSync(join("camp", "bugreports", "br-cutt00l0", "shots", "1.jpg")), picture, "the stored one is as it was");
+  const end = await run("bug_report", { action: "shot", id: "br-cutt00l0", step: "end" }) as any[];
+  assert.deepEqual(Buffer.from(end[1].source.data, "base64"), picture, "a picture with no box goes as it is");
+
+  // A kept cut that can't be read, or doesn't fit, refuses the report rather than handing it all on.
+  writeFileSync(join("camp", "bugreports", "br-cutt00l0", "cuts.json"), "{not json");
+  assert.match(String(await run("bug_report", { action: "read", id: "br-cutt00l0" })), /^That couldn't be done: What was kept to leave out of br-cutt00l0 can't be read\./);
+  keepCut("br-cutt00l0", { console: [5] });
+  assert.match(String(await run("bug_report", { action: "shot", id: "br-cutt00l0", step: 1 })), /doesn't fit it/);
+  keepCut("br-cutt00l0", null);
+});

@@ -112,10 +112,10 @@ export type BrowserLookback = { paused?: true; held?: true; since: number };
 //   POST /api/browser/record/note    { tab, text, wrong? }            → { recording }
 //   POST /api/browser/record/stop    { tab, title?, expected?, actual?, discard? } → { report?: BugReportSummary }
 //   GET  /api/browser/reports                                         → { reports: BugReportSummary[] }
-//   GET  /api/browser/report?id=                                      → { report: BugReport }
+//   GET  /api/browser/report?id=                                      → { report: BugReport, cut?: ReportCut }   cut: the one kept with it
 //   GET  /api/browser/report/shot?id=&name=                           → the picture (a JPEG)
 //   POST /api/browser/report/remove  { id }                           → { reports }
-//   POST /api/browser/report/draft   { id }                           → { draft: BugTicketDraft }
+//   POST /api/browser/report/draft   { id, cut: ReportCut, keep }     → { draft: BugTicketDraft, kept }   keep: store the cut with the report (false: drop one stored)
 //   POST /api/browser/lookback        { on?, paused? }                 → { lookback?: BrowserLookback }
 //   POST /api/browser/lookback/report { tab, title?, expected?, actual?, wrong? } → { report: BugReportSummary }
 //   POST /api/browser/report/import  { name, data }                   → { report: BugReportSummary }   a report's archive, base64
@@ -137,6 +137,32 @@ export const MAX_REPORT_DAYS = 90;
 export const REPORT_KEEPING = `A bug report is kept for ${MAX_REPORT_DAYS} days from when this outpost first had it, then deleted, pictures and all: what went is said in the feed. One that a ticket or a conversation still refers to is kept on. There's room for ${MAX_REPORTS} reports or ${MAX_REPORT_BYTES / 1024 / 1024 / 1024} GB together; past either, a new one is refused until you delete some, and none is deleted to make room.`;
 
 export const isFailed = (r: Pick<ReportRequest, "status" | "error">) => !!r.error || (r.status ?? 0) >= 400;
+
+// ---- what leaves this machine, and what you leave out of it ----
+// What's made from a report and read by a model: a ticket's draft (its text, kept here as an
+// Outpost ticket and read by whichever crew member works on it), and the crew's own reading of
+// the report (the bug_report tool: its text, and a picture when one is asked for). Of the
+// requests and console lines, both carry only what went wrong: these two say which.
+export const failedRequest = (r: ReportRequest) => isFailed(r) && !/\/favicon\.ico(\?|$)/.test(r.url); // (a favicon nobody has isn't the bug)
+export const errorLine = (l: ReportConsoleLine) => l.level === "error" && !/^Failed to load resource:/.test(l.text); // (Chrome's line for a failed request: the request says more)
+// How many of each a ticket names, and the crew's reading.
+export const IN_TICKET = 5;
+export const IN_READING = 20;
+
+// What you leave out of what's made from a report, chosen before a ticket is drafted from it
+// (POST /api/browser/report/draft). Requests and console lines by their place in the report's
+// lists; bodies: requests kept but without what was sent and answered; shots: pictures by name
+// (shots/<n>.jpg, end.jpg); boxes: parts of a picture blocked out, in the picture's own pixels.
+// It only ever takes away: nothing in it can put back what the report itself left out or masked.
+// Kept with the report (its cuts.json) when you say so, and then the crew's reading of it is cut the same way.
+export type CutBox = { x: number; y: number; w: number; h: number };
+export type ReportCut = { shots: string[]; requests: number[]; bodies: number[]; console: number[]; boxes: Record<string, CutBox[]> };
+export const MAX_BOXES = 20; // on one picture
+export const MAX_ALL_BOXES = 200; // on all of a report's
+export const noCut = (): ReportCut => ({ shots: [], requests: [], bodies: [], console: [], boxes: {} });
+export const isNoCut = (c: ReportCut) => !c.shots.length && !c.requests.length && !c.bodies.length && !c.console.length && !Object.values(c.boxes).some((b) => b.length);
+// Every picture a report has, in its order: the steps', then the page as it was left.
+export const shotsOf = (r: Pick<BugReport, "steps" | "endShot">): string[] => [...r.steps.flatMap((s) => (s.shot ? [s.shot] : [])), ...(r.endShot ? [r.endShot] : [])];
 
 // A locator in words, for a step's line: button "Save", the field labelled "Email", <div> "Total".
 export function sayLocator(l: StepLocator | undefined): string {

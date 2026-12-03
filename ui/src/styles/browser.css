@@ -312,6 +312,34 @@
 .browser-report-lines pre { margin: 0; padding: 0; border: 0; background: none; color: var(--text); font: 11px/1.45 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
 .browser-report-lines details pre { margin: 2px 0 4px; }
 .browser-report-lines details > summary { cursor: pointer; color: var(--muted); }
+/* What leaves this machine (ReportLeaving.tsx): each part of the report with where it goes, and a box drawn on a picture shown as the solid grey the server paints. */
+.browser-leave { display: grid; gap: 10px; padding: 10px 12px 14px; }
+.browser-leave-intro { display: grid; gap: 4px; }
+.browser-leave-intro p { margin: 0; color: var(--muted); line-height: 1.45; }
+.browser-leave-intro code, .browser-leave-list code { font: 11px var(--mono); }
+.browser-leave-part { display: grid; gap: 4px; padding-top: 8px; border-top: 1px solid var(--border); }
+.browser-leave-part h4 { display: flex; align-items: baseline; gap: 8px; margin: 0; font-size: 12px; }
+.browser-leave-part .browser-report-said { margin: 0; }
+.browser-leave-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+.browser-leave-list > li { display: grid; gap: 2px; padding: 3px 0; }
+.browser-leave-list > li.out .browser-report-line { color: var(--faint); text-decoration: line-through; }
+.browser-leave-check { display: flex; align-items: baseline; gap: 8px; min-width: 0; cursor: pointer; }
+.browser-leave-check.sub { padding-left: 22px; color: var(--muted); }
+.browser-leave-check input { flex: none; }
+.browser-leave-check input:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.browser-leave-where { flex: none; margin-left: auto; color: var(--muted); font-size: 10px; white-space: nowrap; }
+.browser-leave-where.none { color: var(--faint); }
+.browser-leave-hint { color: var(--muted); font-size: 11px; line-height: 1.4; }
+.browser-leave-canvas { position: relative; justify-self: start; max-width: 100%; margin-left: 22px; border: 1px solid var(--border); background: var(--surface-2); cursor: crosshair; touch-action: none; user-select: none; }
+.browser-leave-canvas img { display: block; max-width: 100%; max-height: 36vh; }
+.browser-leave-box { position: absolute; background: #808080; border: 1px solid #5c5c5c; }
+.browser-leave-box.drawing { background: rgba(128, 128, 128, 0.7); border: 1px dashed var(--text); }
+.browser-leave-box .hist-icon { position: absolute; top: 0; right: 0; width: 18px; height: 18px; padding: 2px; background: var(--surface); border-radius: 0; color: var(--text); cursor: pointer; }
+.browser-leave-picture.out .browser-leave-canvas { display: none; }
+.browser-leave-foot { display: grid; gap: 6px; padding-top: 8px; border-top: 1px solid var(--border); }
+.browser-leave-foot .browser-report-actions { padding: 0; }
+.browser-leave-keep { display: flex; align-items: baseline; gap: 8px; cursor: pointer; }
+.browser-leave-keep input:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 /* The last five minutes (LookbackMenu.tsx): the clock is lit, with a steady dot, while it keeps them. */
 .browser-bar .browser-lookback-toggle { position: relative; }
 .browser-bar .browser-lookback-toggle.on { color: var(--accent); }

@@ -11,6 +11,11 @@
 // user has said so, told which sites it opens, local pages included; a scheduled job, with nobody
 // to ask, doesn't replay one at all.
 //
+// A report with a cut kept with it (what the user chose to leave out when drafting a ticket from it,
+// reportcut.service.ts) is read with the cut applied, here and in replay and the test: requests,
+// bodies, console lines and pictures left out aren't there, and a picture's blocked-out parts are
+// blocked out in the picture handed on. A kept cut that can't be read refuses the report.
+//
 // bug_report_test only writes the test's text: putting it in the project is the crew member's own
 // write_file, with the checks that has.
 
@@ -20,15 +25,19 @@ import { CREW } from "../services/crew/crew.service.js";
 import { listReports, loadReport, reportShot } from "../stores/bugreports.store.js";
 import { originLine, playwrightSpec, reportText, stepLine } from "../services/browser/bugreport.service.js";
 import { replayReport, replayText } from "../services/browser/replay.service.js";
+import { applyCut, cutShot, keptCutOf } from "../services/browser/reportcut.service.js";
+import { JpegUnsupported } from "../utils/jpegblock.js";
 import { BrowserHeld, crewCapture } from "../services/browser/browser.service.js";
 import { ask } from "../services/run/ask.service.js";
 import { currentRunKey, currentSignal, isUnattended } from "../services/run/context.service.js";
 import { HELD, mayActFor } from "./browser.tool.js";
-import type { BugReport } from "../shared/bugreport.js";
+import type { BugReport, ReportCut } from "../shared/bugreport.js";
 import { date, dateTime } from "../shared/dates.js";
 import { flatTrim } from "../utils/text.js";
 import { cleanJpeg } from "../utils/jpeg.js";
 
+// The cut a report was read with, carried on the copy it was applied to.
+const CUT = Symbol("cut");
 export const BUG_REPORT_TOOLS = ["bug_report", "bug_report_replay", "bug_report_test"];
 
 // What's inside can't close the tags it's between: the tag's name ends in letters made up for
@@ -110,7 +119,8 @@ export function bugReportFor(self: string): Tool[] {
   const report = (id: unknown) => {
     const r = loadReport(String(id ?? "").trim().toLowerCase());
     if (!r) throw new Error(`there's no bug report ${String(id ?? "")}. List them with bug_report {action: "list"}.`);
-    return r;
+    const cut = keptCutOf(r);
+    return cut ? Object.assign(applyCut(r, cut), { [CUT]: cut }) : r;
   };
   const ID = { type: "string", description: "The report's id, like br-4f9k2m1x (a ticket filed from one names it)." };
 
@@ -129,7 +139,11 @@ export function bugReportFor(self: string): Tool[] {
         const r = report(id);
         if (action === "shot") {
           const name = step === "end" ? "end.jpg" : `${Math.round(Number(step))}.jpg`;
-          const data = reportShot(r.id, name);
+          const kept = reportShot(r.id, name);
+          const cut = (r as { [CUT]?: ReportCut })[CUT];
+          if (kept && cut?.shots.includes(name)) return `The user left the picture for step ${String(step)} of ${r.id} out of what you're shown.`;
+          let data: Buffer | null | undefined = kept;
+          try { data = kept && cut ? cutShot(cut, name, kept) : kept; } catch (e) { if (e instanceof JpegUnsupported) return `The picture for step ${String(step)} of ${r.id} has parts the user blocked out, and it can't be shown here with them blocked out.`; throw e; }
           if (!data) return `There's no picture for step ${String(step)} of ${r.id}.`;
           const s = r.steps[Math.round(Number(step)) - 1];
           // Shown only within what a model takes: a picture bigger than that (one that came in a file can be) is said to be there, not shown.

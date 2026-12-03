@@ -7,8 +7,8 @@ import { addBookmark, loadBookmarks, moveBookmark, removeBookmark, renameBookmar
 import { answerDialog, bookmarksChanged, browserState, clearTab, closeTab, emulateTab, evaluateTab, frontTab, giveBack, historyTab, inputTab, navigateTab, openTab, requestDetails, requestsDetails, resizeTab, responseBody, screenshotTab, streamBrowser, takeOver, textTab } from "../services/browser/browser.service.js";
 import { noteRecording, startRecording, stopRecording } from "../services/browser/recorder.service.js";
 import { reportLookback, setLookbackMode } from "../services/browser/lookback.service.js";
-import { ticketDraftOf } from "../services/browser/bugreport.service.js";
-import { listReports, loadReport, removeReport, reportShot } from "../stores/bugreports.store.js";
+import { cutFor, draftWithCut, isNoCut, keptCutOf } from "../services/browser/reportcut.service.js";
+import { keepCut, listReports, loadReport, removeReport, reportShot } from "../stores/bugreports.store.js";
 import { importReport, MAX_REPORT_ARCHIVE } from "../services/browser/reportimport.service.js";
 import { makeReportLink, reportLinks, revokeReportLink } from "../services/browser/reportlinks.service.js";
 import { ACCESS, fromElsewhere } from "../services/outposts/here.service.js";
@@ -16,6 +16,7 @@ import { fixableOr, refuse, send } from "../utils/http.js";
 import { sent } from "../utils/body.js";
 import { get, post, guard, type Route } from "./router.js";
 import type { BrowserBookmark } from "../shared/browser.js";
+import type { ReportCut } from "../shared/bugreport.js";
 
 // A change to the bookmarks: the list as it now is, and every open panel told (BrowserBookmarks).
 const changed = (bookmarks: BrowserBookmark[]) => { bookmarksChanged(); return { bookmarks }; };
@@ -77,7 +78,12 @@ export const browserRoutes: Route[] = [
   post("/api/browser/lookback/report", { tab: sent, title: sent, expected: sent, actual: sent, wrong: sent }, async ({ res, body }) =>
     send(res, 200, { report: await reportLookback(body.tab, body) }), { localOnly: true }),
   get("/api/browser/reports", ({ res }) => send(res, 200, { reports: listReports() }), { localOnly: true }),
-  get("/api/browser/report", ({ res, url }) => send(res, 200, { report: reportOr404(url.searchParams.get("id")) }), { localOnly: true }),
+  // With the cut kept with it, if one is and it fits (one that doesn't isn't offered: the crew's reading refuses it).
+  get("/api/browser/report", ({ res, url }) => {
+    const report = reportOr404(url.searchParams.get("id"));
+    let cut: ReportCut | undefined; try { cut = keptCutOf(report); } catch { cut = undefined; }
+    return send(res, 200, { report, ...(cut ? { cut } : {}) });
+  }, { localOnly: true }),
   // One of a report's pictures, for an <img> (so the key rides in the address).
   get("/api/browser/report/shot", ({ res, url }) => {
     const data = reportShot(url.searchParams.get("id"), url.searchParams.get("name"));
@@ -86,8 +92,19 @@ export const browserRoutes: Route[] = [
     res.end(data);
   }, { keyInAddress: true, localOnly: true }),
   post("/api/browser/report/remove", { id: sent }, ({ res, body }) => { removeReport(body.id); return send(res, 200, { reports: listReports() }); }, { localOnly: true }),
-  // A ticket drafted from a report (BugTicketDraft). Nothing is filed: the ticket's form opens with it.
-  post("/api/browser/report/draft", { id: sent }, ({ res, body }) => send(res, 200, { draft: ticketDraftOf(reportOr404(body.id)) }), { localOnly: true }),
+  // A ticket drafted from a report (BugTicketDraft), with what you chose to leave out of it (ReportCut,
+  // checked against the report: one that doesn't fit is refused). keep: the cut is kept with the
+  // report, so the crew's reading of it leaves out the same; false drops one kept. Nothing is
+  // filed: the ticket's form opens with the draft.
+  post("/api/browser/report/draft", { id: sent, cut: sent, keep: sent }, ({ res, body }) => {
+    const report = reportOr404(body.id);
+    if (body.cut === undefined) throw refuse(400, "Say what to leave out of the ticket (nothing is fine).");
+    if (typeof body.keep !== "boolean") throw refuse(400, "Say whether to keep what's left out with the report.");
+    const cut = cutFor(report, body.cut);
+    const kept = body.keep && !isNoCut(cut);
+    keepCut(report.id, kept ? cut : null);
+    return send(res, 200, { draft: draftWithCut(report, cut, kept), kept });
+  }, { localOnly: true }),
   // A report made somewhere else (the recorder extension's .zip), handed over as a file: { name, data } with
   // the archive as base64. Nothing in it is trusted (reportimport.service.ts).
   post("/api/browser/report/import", { name: sent, data: sent }, ({ res, body }) => {
