@@ -503,23 +503,24 @@ test("recording: focus going into a frame leaves a note, since what's done in on
   assert.deepEqual(again.steps.map((s) => s.said), [undefined, "found by role and name", "not replayed: what was done in the frame isn't in the report", "found by role and name", "not replayed: what was done in the frame isn't in the report", "found by role and name"]);
 });
 
-test("recording: a card number typed before Record was pressed was never heard, and still no picture is kept while its field shows it", { skip: NO_CHROME, timeout: 90_000 }, async (t) => {
+test("recording: a card number typed before Record was pressed is told at the first click, masked, and no picture is kept while its field shows it", { skip: NO_CHROME, timeout: 90_000 }, async (t) => {
   const tab = await freshTab(t, "/pay");
   await click(tab, 100, 120); // the card's field
   await b.inputTab(tab, { kind: "text", text: "4242424242424242" });
   await rec.startRecording(tab);
   const did = async (n: number) => { await steps(n); await new Promise((r) => setTimeout(r, rec.SHOT_AFTER_MS + 300)); };
   await did(1);
-  await click(tab, 370, 60); await did(2); // Show, which has nothing to do with the card
+  await click(tab, 370, 60); await did(3); // Show, which has nothing to do with the card: what the card's field holds is told before it
   // The page draws the field again somewhere else (its css path is another now), still saying what it is.
   const { send } = await b.tabDriver(tab);
   await send("Runtime.evaluate", { expression: `(() => { const c = document.getElementById("card"); c.removeAttribute("id"); const d = document.createElement("div"); d.appendChild(c); document.body.appendChild(d); })()` });
-  await click(tab, 370, 60); await did(3);
+  await click(tab, 370, 60); await did(4);
   await send("Runtime.evaluate", { expression: `document.querySelector("[autocomplete=cc-number]").value = ""` });
-  await click(tab, 370, 60); await did(4); // emptied: there's nothing to see
+  await click(tab, 370, 60); await did(5); // emptied: there's nothing to see
   const made = await rec.stopRecording(tab, { title: "Card first" });
   const r = loadReport(made!.id)!;
-  assert.deepEqual(r.steps.map((s) => [s.kind, !!s.shot]), [["navigate", false], ["click", false], ["click", false], ["click", true]]);
+  assert.deepEqual(r.steps.map((s) => [s.kind, (s as any).masked, !!s.shot]), [["navigate", undefined, false], ["type", true, false], ["click", undefined, false], ["click", undefined, false], ["click", undefined, true]]);
+  assert.ok(!JSON.stringify(r).includes("4242"));
   assert.equal(r.endShot, "end.jpg");
 });
 
