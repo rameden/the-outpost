@@ -192,6 +192,16 @@ test("Check again tries it with one harmless tool; a runner found with a tool of
   assert.equal((await listModels()).models.some((m) => m.runner), false, "its models are left off the pickers");
   await assert.rejects(runDirect("scout", "Look around."), /isn't run: when it was last checked, it used a tool of its own/);
 
+  // A check after that which confirms nothing doesn't let it back: what the pickers show and
+  // what a run does still go by the one answer.
+  fake({ models: ["gpt-x"], steps: [{ say: "I'd rather not." }] });
+  const still = await runnerState("copilot", true);
+  assert.deepEqual([still.ready, still.models, still.selfTest?.unsafe, still.selfTest?.ok], [false, [], false, false]);
+  assert.match(`${still.problem} ${still.hint}`, /used a tool of its own \(shell: echo outpost\).*isn't run until a check passes/);
+  assert.equal((await runnerState("copilot")).ready, false);
+  assert.equal((await listModels()).models.some((m) => m.runner), false);
+  await assert.rejects(runDirect("scout", "Look around."), /isn't run: when it was last checked, it used a tool of its own/);
+
   // No CLI at all: the check says it wasn't tried, and nothing breaks.
   missing();
   const none = await runnerState("copilot", true);

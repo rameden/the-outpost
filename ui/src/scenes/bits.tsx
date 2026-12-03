@@ -71,9 +71,9 @@ function covers(x: number, y: number, text: string, way: "left" | "right"): bool
   });
 }
 
-// Something thrown from one place to another in an arc over `ms` (a snowball, a block of snow, a
+// Something thrown from one place to another in an arc over `ms` (Winter's snowballs and blocks, a
 // mug), landing at `to`; it starts when it's first drawn (give it a new key to throw again). peak:
-// how far above the higher end it goes (px). children: what's thrown (a small square of snow unless
+// how far above the higher end it goes (px). children: what's thrown (a small square of the drift unless
 // said); splat: a burst where it lands.
 export function Lob({ from, to, ms, peak = 40, splat = false, className, children }: {
   from: readonly [number, number]; to: readonly [number, number]; ms: number; peak?: number; splat?: boolean; className?: string; children?: ReactNode;

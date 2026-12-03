@@ -4,7 +4,7 @@
 // know whether a runner can be picked right now, and says why when it can't.
 import { priceLabel, rateOf } from "../services/run/costs.service.js";
 import { runnerSettings } from "../services/outposts/settings.service.js";
-import { DEFAULT_RUNNER_MODEL, RUNNERS, lastSelfTest, probeRunner, runnerModel, selfTest, type RunnerConnect, type RunnerId, type RunnerProbe } from "./acp.provider.js";
+import { DEFAULT_RUNNER_MODEL, RUNNERS, heldBackFor, lastSelfTest, probeRunner, runnerModel, selfTest, type RunnerConnect, type RunnerId, type RunnerProbe } from "./acp.provider.js";
 import { anthropicKey, providerKey, providerModels } from "./providers.provider.js";
 import { logQuest } from "../stores/questlog.store.js";
 import type { ModelInfo } from "./models.provider.js";
@@ -53,11 +53,13 @@ export async function runnerState(id: RunnerId, force = false): Promise<RunnerSt
     logQuest("job", cfg.name, `Check of ${cfg.name}'s tools (Settings → Models → Check again)`, started,
       { text: test.text, status: test.spent.status, turns: test.spent.turns, usage: test.spent.usage, model: test.spent.model, runtime: test.spent.metered ? "api" : id, costUsd: test.spent.costUsd }, "runner check");
   }
-  // One rule, the same one a run goes by (runAcp): it is held back only when the check found a
-  // tool of its own within reach. A check that didn't confirm anything is said, and hides nothing.
-  const held = p.ok && !!test?.unsafe;
+  // One rule, and one place it is kept (heldBackFor), for the pickers here and for a run (runAcp):
+  // it is held back once a check has found a tool of its own within reach, until a check passes.
+  // A check that didn't confirm anything is said, hides nothing, and lets nothing back either.
+  const found = heldBackFor(id);
+  const held = p.ok && found !== undefined;
   return { ...base, checked: true, installed: p.installed, version: p.version, ready: p.ok && !held, signedIn: p.signedIn,
-    problem: held ? test!.text : p.problem, hint: held ? "It isn't run until a check passes: update the CLI, then check again." : p.hint,
+    problem: held ? found : p.problem, hint: held ? "It isn't run until a check passes: update the CLI, then check again." : p.hint,
     models: held ? [] : models.map((m) => ({ id: m.id, name: m.name, auto: set.auto.includes(m.id) })),
     ...(test ? { selfTest: { ran: test.ran, ok: test.ok, unsafe: test.unsafe, text: test.text } } : {}) };
 }
