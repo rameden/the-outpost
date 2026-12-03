@@ -28,6 +28,7 @@ import { keyLink, type KeyStatus } from "./keylink.service.js";
 import { linkSections, useLinearWorkspace } from "../../utils/linearlinks.js";
 import { filterWords } from "../../shared/linearfilter.js";
 import { readCapped } from "../../utils/capped.js";
+import { writeJsonAtomic } from "../../utils/atomic.js";
 import { extractCriteria, momentWords, uploadSaver, type JiraCard, type JiraDetail, type JiraRef, type ReadTicket, type SaveImage, type WriteBack, type WriteEvent } from "./jira.service.js";
 
 export const LINEAR_PATH = "camp/linear.json";
@@ -176,9 +177,16 @@ export async function connectLinear(input: { apiKey?: unknown }): Promise<Linear
   } catch (e: any) { throw new LinearError(e?.message ?? String(e), 400, true); }
   return linearStatus();
 }
-// Ask Linear again whether the key still works (Settings' Check button), without changing anything.
+// Ask Linear again whether the key still works (Settings' Check button). What it says of the
+// workspace is kept: a workspace whose address was renamed would otherwise have every link to it
+// read as another workspace's (linearlinks.ts) until Linear was linked again.
 export async function checkLinear(): Promise<LinearStatus & { checked: string }> {
   const me = await client().viewer();
+  const was = link.record(), org = me.organization;
+  if (was && !process.env.LINEAR_API_KEY?.trim() && org && (org.urlKey !== was.urlKey || (org.name && org.name !== was.organization))) {
+    const { urlKey: _u, organization: _o, ...rest } = was;
+    writeJsonAtomic(LINEAR_PATH, { ...rest, ...(org.name ? { organization: org.name } : {}), ...(org.urlKey ? { urlKey: org.urlKey } : {}) }, { mode: 0o600 });
+  }
   return { ...linearStatus(), checked: `Linear knows this key as ${me.name}${me.organization?.name ? ` in ${me.organization.name}` : ""}.` };
 }
 export function disconnectLinear(): LinearStatus { link.forget(); return linearStatus(); }

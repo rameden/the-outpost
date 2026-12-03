@@ -224,6 +224,23 @@ test("a trigger's filter fills in only its own parts, and only issues made since
   issues = [{ ...issues[0], updatedAt: "2026-12-03T00:00:00.000Z" }, { ...ISSUE, id: "new", identifier: "ENG-9", createdAt: "2026-12-02T00:00:00.000Z" }];
   assert.deepEqual(await poll(), ["ENG-9"], "the old issue bumped by a comment isn't new; the one made since is");
   assert.equal(t.loadTriggers()[0].lastError, undefined);
+  const made2 = (n: number) => ({ ...ISSUE, id: `n${n}`, identifier: `ENG-${n}`, createdAt: "2026-12-02T12:00:00.000Z" });
+
+  // A trigger primed before its filter was kept (an upgrade) is primed again: what it sees now is noted, not started.
+  t.saveTriggers(t.loadTriggers().map(({ watching: _w, ...x }) => x));
+  issues = [...issues, made2(10)];
+  assert.deepEqual(await poll(), [], "primed again on the first look after the upgrade");
+  assert.ok(t.loadTriggers()[0].watching);
+  issues = [...issues, made2(11)];
+  assert.deepEqual(await poll(), ["ENG-11"], "and then starts what's new");
+
+  // So is one whose filter changes because the camp's own filter was edited.
+  issues = [...issues, made2(12)];
+  await l.saveLinearFilter({ team: "", state: "", assignee: "none", label: "" });
+  assert.deepEqual(await poll(), [], "the camp's filter changed: primed again");
+  issues = [...issues, made2(13)];
+  assert.deepEqual(await poll(), ["ENG-13"]);
+  assert.deepEqual(await poll(), [], "and never twice");
   await l.saveLinearFilter({ team: "", state: "", assignee: "me", label: "" });
 });
 
@@ -232,6 +249,17 @@ test("a link to another workspace's issue isn't read as one of yours", async () 
   const text = "Same key elsewhere: https://linear.app/other-co/issue/ENG-12/x, and ours: https://linear.app/ACME/issue/ENG-13/y.";
   assert.deepEqual(linearLinksIn(text).map((x) => x.key), ["ENG-13"], "only the linked workspace's (acme)");
   assert.doesNotMatch(linkSections(text), /ENG-12/);
+  // The workspace's address renamed in Linear: Settings' Check picks it up, without linking again.
+  answer = (q, v) => (q.includes("viewer") ? { body: { data: { viewer: { id: "u1", name: "Ryley A", organization: { name: "Acme Inc", urlKey: "acme-inc" } } } } } : defaultAnswer(q, v));
+  await l.checkLinear();
+  assert.equal(l.linearStatus().who?.urlKey, "acme-inc");
+  assert.equal(l.linearStatus().who?.organization, "Acme Inc");
+  assert.equal(l.linearStatus().who?.email, "me@example.com", "the rest of the record is kept");
+  assert.equal(l.linearStatus().connected, true);
+  assert.deepEqual(linearLinksIn(text.replace("ACME", "acme-inc")).map((x) => x.key), ["ENG-13"]);
+  answer = defaultAnswer;
+  await l.checkLinear();
+  assert.equal(l.linearStatus().who?.urlKey, "acme");
 });
 
 test("an image is counted as it downloads, and stops at the cap", async () => {

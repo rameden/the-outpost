@@ -32,6 +32,7 @@ export function Triggers({ S, refresh }: Panel) {
               <div className="card-top"><span className="who"><Icon name="flag" /> {t.name}</span>
                 <span className="pill">{t.kind === "jira" ? `Jira${t.jql ? `: ${t.jql}` : ": your filter"}` : t.kind === "linear" ? `Linear: ${linearWords(S.linear?.filter, t.linear)}` : t.kind === "github-pr" ? `links/${t.link} · your pull requests${t.describe ? " · descriptions kept current" : ""}` : `links/${t.link} · label “${t.label}”`}</span></div>
               <div className="meta">{t.lastPoll ? `Checked ${when(t.lastPoll)}` : "Not checked yet"} · {t.seen} seen{t.worktree ? " · new worktree each time" : ""}{t.project ? ` · project ${t.project}` : ""}</div>
+              {t.kind === "linear" && <div className="meta">Only issues made after this trigger was added ({when(t.created)}) start work: an older one that gets the label or state later doesn't.</div>}
               {t.lastError && <div className="meta bad">Last check failed: {t.lastError}</div>}
               <div className="clamp open">{t.task}</div>
               <div className="card-actions">

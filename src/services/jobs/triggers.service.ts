@@ -32,6 +32,7 @@ import { readJsonFile, writeJsonAtomic } from "../../utils/atomic.js";
 import { gh } from "../integrations/github.service.js";
 import { w } from "../crew/words.service.js";
 import { isPaused } from "../../stores/pause.store.js";
+import { sha256 } from "../../utils/hash.js";
 
 export const TRIGGERS_PATH = "camp/triggers.json";
 export const POLL_MS = 5 * 60_000;
@@ -54,6 +55,7 @@ export type Trigger = {
   worktree?: boolean;    // start each in a new worktree of `link` (or the project's repositories)
   seen?: string[];       // items already handled (or there when the trigger was made)
   primed?: boolean;      // the first poll has noted what was already there
+  watching?: string;     // linear: a fingerprint of the filter it ran with when it was primed (see watching below)
   lastPoll?: string;
   lastError?: string;
 };
@@ -188,6 +190,16 @@ export async function briefFor(t: Trigger, item: TriggerItem, sources: Sources =
     `<item>\n# ${item.title}\n\n${body.trim() || "(no description)"}\n</item>`;
 }
 
+// A fingerprint of what a trigger watches, where that can change under it: a Linear trigger's
+// filter is its own parts over the camp's, so editing the camp's filter changes what it sees. When
+// the fingerprint differs from the one it was primed with (or it has none: a trigger made before
+// this was kept), it's primed again, so issues it can only now see are noted, not started.
+export function watching(t: Trigger): string | undefined {
+  if (t.kind !== "linear") return undefined;
+  const f = overFilter(linearFilter(), t.linear);
+  return sha256(JSON.stringify([f.team, f.state, f.assignee, f.label].map((v) => v.trim().toLowerCase())), 16);
+}
+
 const validTime = (iso: string | undefined) => (iso && Number.isFinite(Date.parse(iso)) ? new Date(iso).toISOString() : undefined);
 
 // One poll: the items that are new since last time (at most a few), with the trigger's record
@@ -212,14 +224,16 @@ export async function pollTrigger(t: Trigger, sources: Sources = defaultSources)
     update(t.name, { lastPoll: new Date().toISOString(), lastError: msg.slice(0, 300) });
     return [];
   }
+  const watch = watching(t), primed = !!t.primed && watch === t.watching;
   const seen = new Set(t.seen ?? []);
-  const unseen = t.primed ? items.filter((i) => !seen.has(i.id)) : [];
+  const unseen = primed ? items.filter((i) => !seen.has(i.id)) : [];
   // A pull request's description is redrafted when its head moves, not when the pull request is
   // first seen: one opened since the last look is noted, and its next push is what starts the Scribe.
   const known = (i: TriggerItem) => !i.pr?.describe || (t.seen ?? []).some((s) => s.startsWith(`#${i.pr!.number}^`));
   const fresh = unseen.filter(known).slice(0, MAX_STARTS_PER_POLL);
-  const nowSeen = t.primed ? [...(t.seen ?? []), ...unseen.filter((i) => !known(i)).map((i) => i.id), ...fresh.map((i) => i.id)] : items.map((i) => i.id);
-  update(t.name, { seen: nowSeen.slice(-MAX_SEEN), primed: true, lastPoll: new Date().toISOString(), lastError: undefined });
+  const nowSeen = primed ? [...(t.seen ?? []), ...unseen.filter((i) => !known(i)).map((i) => i.id), ...fresh.map((i) => i.id)]
+    : [...new Set([...(t.seen ?? []), ...items.map((i) => i.id)])];
+  update(t.name, { seen: nowSeen.slice(-MAX_SEEN), primed: true, watching: watch, lastPoll: new Date().toISOString(), lastError: undefined });
   return fresh;
 }
 

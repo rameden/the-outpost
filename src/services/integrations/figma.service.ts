@@ -303,23 +303,23 @@ const clip = (t: string) => (t.length > MAX_TEXT_CHARS ? `${t.slice(0, MAX_TEXT_
 
 // Nodes rendered to PNG, saved in the camp's uploads, and shown to the crew.
 //
-// The scale is chosen from each node's size, so its long edge comes to about RENDER_EDGE pixels
-// (or as asked), and never past MAX_EDGE: an image longer than that can't be shown to the crew at
-// all. Scales come from a short ladder, so nodes of like sizes share one call to Figma (its
-// render endpoint is the one it limits most). A render is kept for as long as the file is the same
+// The scale is 2x (or as asked, up to 3x), brought down from that only as far as it takes to keep
+// the long edge within MAX_EDGE: an image longer than that can't be shown to the crew at all. The
+// nodes that share a scale (most often all of them, at 2x) are one call to Figma (its render
+// endpoint is the one it limits most). A render is kept for as long as the file is the same
 // version: asking again for the same node at the same scale reads the saved one. A render too
-// large to show (in bytes, or past MAX_EDGE after all) is asked for once more, smaller.
+// large to show (in bytes, or past MAX_EDGE after all: a shadow reaches past the node's box) is
+// asked for once more, smaller. One that fails is said, beside the ones that didn't.
 const MAX_RENDER_BYTES = 5 * 1024 * 1024;
-const RENDER_EDGE = 2000;
+const DEFAULT_SCALE = 2;
 export const MAX_EDGE = 8000;
-const LADDER = [3, 2, 1.5, 1, 0.75, 0.5, 0.375, 0.25, 0.125, 0.0625, 0.03125];
-const step = (s: number) => LADDER.find((l) => l <= s) ?? Math.max(0.01, Math.floor(s * 100) / 100);
+const step = (s: number) => Math.max(0.01, Math.floor(s * 100) / 100); // (Figma takes 0.01 to 4)
 type Box = { width: number; height: number } | null | undefined;
 export function renderScale(box: Box, asked?: number): number {
   const want = asked != null && Number.isFinite(asked) && asked > 0 ? Math.min(3, asked) : undefined;
   const long = box ? Math.max(box.width, box.height) : 0;
   if (!(long > 0)) return step(want ?? 1); // (no size to go by: the render's own is checked once it's here)
-  return step(Math.min(want ?? RENDER_EDGE / long, MAX_EDGE / long));
+  return step(Math.min(want ?? DEFAULT_SCALE, MAX_EDGE / long));
 }
 // A PNG's width and height, from its header; null for anything else.
 export function pngSize(b: Buffer): { width: number; height: number } | null {
@@ -354,30 +354,39 @@ export async function renderNodes(fileKey: string, ids: string[], scale?: number
   const byScale = new Map<number, string[]>();
   for (const [id, s] of want) byScale.set(s, [...(byScale.get(s) ?? []), id]);
   const urls = new Map<string, string | null>(), errs = new Map<number, string>();
+  const failed = (id: string, e: unknown) => {
+    if (!(e instanceof FigmaError)) throw e;
+    lines.set(id, `- [${id}]: not rendered (${e.message})`);
+    want.delete(id);
+  };
   for (const [s, group] of byScale) {
-    const r = await c.images(fileKey, group, s);
-    for (const id of group) urls.set(id, r.images?.[id] ?? null);
-    if (r.err) errs.set(s, r.err);
+    try {
+      const r = await c.images(fileKey, group, s);
+      for (const id of group) urls.set(id, r.images?.[id] ?? null);
+      if (r.err) errs.set(s, r.err);
+    } catch (e) { for (const id of group) failed(id, e); }
   }
-  for (const [id, first] of want) {
+  for (const [id, first] of [...want]) {
     let s = first, url = urls.get(id) ?? null, bytes: Buffer | null = null, why = "";
-    for (let tries = 0; tries < 2; tries++) {
-      if (!url) { why = (tries ? null : errs.get(s)) || "Figma had nothing to render for it (an empty or hidden node)"; break; }
-      let smaller: number | null = null;
-      try {
-        const b = await c.download(url, MAX_RENDER_BYTES), size = pngSize(b), long = size ? Math.max(size.width, size.height) : 0;
-        if (long <= MAX_EDGE) { bytes = b; break; }
-        smaller = step(s * (MAX_EDGE / long) * 0.95);
-        why = `too large to show (${size!.width}×${size!.height}), even at a smaller scale`;
-      } catch (e) {
-        if (!(e instanceof FigmaError && e.status === 413)) throw e;
-        smaller = step(Math.max(0.01, s / 2));
-        why = "too large to show, even at a smaller scale";
+    try {
+      for (let tries = 0; tries < 2; tries++) {
+        if (!url) { why = (tries ? null : errs.get(s)) || "Figma had nothing to render for it (an empty or hidden node)"; break; }
+        let smaller: number | null = null;
+        try {
+          const b = await c.download(url, MAX_RENDER_BYTES), size = pngSize(b), long = size ? Math.max(size.width, size.height) : 0;
+          if (long <= MAX_EDGE) { bytes = b; break; }
+          smaller = step(s * (MAX_EDGE / long) * 0.95);
+          why = `too large to show (${size!.width}×${size!.height}), even at a smaller scale`;
+        } catch (e) {
+          if (!(e instanceof FigmaError && e.status === 413)) throw e;
+          smaller = step(Math.max(0.01, s / 2));
+          why = "too large to show, even at a smaller scale";
+        }
+        if (tries || smaller >= s) break;
+        s = smaller;
+        url = (await c.images(fileKey, [id], s)).images?.[id] ?? null;
       }
-      if (tries || smaller >= s) break;
-      s = smaller;
-      url = (await c.images(fileKey, [id], s)).images?.[id] ?? null;
-    }
+    } catch (e) { failed(id, e); continue; }
     if (!bytes) { lines.set(id, `- [${id}]: not rendered (${why}).`); continue; }
     save ??= await uploadSaver(`figma-${fileKey}`);
     const name = `${id.replace(/[:;]/g, "-")}-${s}x.png`;
@@ -423,7 +432,7 @@ export function figmaTool(): Tool {
           ...TARGET,
           node_ids: { type: "array", items: { type: "string" }, description: "Node ids like 12:345." },
           depth: { type: "number", description: "For nodes: levels under each node, 1–6." },
-          scale: { type: "number", description: "For render: up to 3. Leave it out to have each node's long edge come to about 2,000 pixels; a render is never made longer than 8,000." },
+          scale: { type: "number", description: "For render: up to 3, default 2. A node too long for that is rendered smaller, so no render is longer than 8,000 pixels." },
         },
         required: ["action"],
       },
