@@ -109,7 +109,8 @@ test("the extension records the same steps as the in-app recorder, and its repor
   await click(100, 150); await steps(4);
   await b.inputTab(tab, { kind: "text", text: "s3cret-pass" }); await steps(5);
   await click(100, 230); await steps(6);
-  await until("the save to fail", () => b.consoleOf(tab).some((l) => /Save failed/.test(l.text)));
+  await until("the save to fail", () => b.consoleOf(tab).some((l) => /Save failed/.test(l.text)))
+    .catch((e) => { throw new Error(`${e.message} (the page posted ${posted.length} times, the recording has ${rec.recordingNow()?.steps} steps)`); });
   rec.noteRecording(tab, "it says Not saved", true);
   const made = await rec.stopRecording(tab, { title: "Save fails", actual: "Not saved", expected: "Saved" });
   const inApp = loadReport(made!.id)!;
