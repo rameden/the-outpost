@@ -226,6 +226,28 @@ test("recording: nothing is heard once it's stopped, a discarded one saves nothi
   assert.equal(b.browserState().recording, undefined);
 });
 
+test("replay: a report from outside does nothing until it's allowed, on a local page as much as any; allowed, it's told the sites once and goes on", { skip: NO_CHROME, timeout: 120_000 }, async (t) => {
+  if (!plain) await recordSaveFails(await freshTab(t, "/app"));
+  const theirs = { ...loadReport(plain)!, from: { via: "file" as const, at: "2026-12-03T09:00:00.000Z", name: "from-a-stranger.zip" } };
+  const scout = { id: "scout", name: "Scout" };
+  const posted = server.posted.length, acted: string[] = [];
+  // (The page is on 127.0.0.1, where acting is otherwise free at every approval level.)
+  const unasked = await replayReport(scout, theirs, { gate: async (what) => { acted.push(what); return undefined; } });
+  assert.deepEqual([unasked.stopped?.kind, unasked.stopped?.n, unasked.steps.filter((s) => s.ok).length], ["refused", 1, 0]);
+  assert.match(unasked.stopped!.why, /came from outside this outpost, and nobody was asked/);
+  const refused = await replayReport(scout, theirs, { outside: async () => "The user didn't allow it." });
+  assert.deepEqual([refused.stopped?.kind, refused.stopped?.why], ["refused", "The user didn't allow it."]);
+  assert.match(replayText(theirs, refused), /Replayed 0 of 4 steps[\s\S]*Stopped at step 1: The user didn't allow it\./);
+  assert.deepEqual([acted, server.posted.length, b.browserState().tabs.some((x) => x.crew?.id === "scout")], [[], posted, false], "nothing was opened, clicked or posted");
+
+  const told: string[][] = [];
+  const allowed = await replayReport(scout, theirs, { outside: async (hosts) => { told.push(hosts); return undefined; } });
+  assert.deepEqual(told, [[new URL(origin).host]], "asked once, with the sites its steps open and act on");
+  assert.deepEqual([allowed.stopped, allowed.steps.map((s) => s.ok)], [undefined, [true, true, true, true]]);
+  assert.equal(server.posted.length, posted + 1);
+  for (const x of b.browserState().tabs.filter((x) => x.crew?.id === "scout")) await b.closeTab(x.id).catch(() => {});
+});
+
 test("replay: the same failure again is a reproduction; fixed, it isn't; a changed page diverges at the step it changed", { skip: NO_CHROME, timeout: 120_000 }, async (t) => {
   if (!plain) await recordSaveFails(await freshTab(t, "/app"));
   const r = loadReport(plain)!;

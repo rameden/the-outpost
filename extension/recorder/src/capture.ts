@@ -133,6 +133,17 @@ export function readLink(link: unknown): { url: string; origin: string; token: s
   return { url: u.origin + INBOX, origin: u.origin, token };
 }
 
+// A send that waits for your leave to reach the link's address (the browser asks, and may close
+// the popup to do it). It waits a couple of minutes, no longer: leave given later, for something
+// else, sends nothing.
+export type PendingSend = { form: { title?: string; expected?: string; actual?: string }; link: string; origin: string; at: number };
+export const PENDING_SEND_MS = 2 * 60_000;
+// The send that leave for these origins ("https://mae.example.com/*") lets go, if one is waiting on it.
+export function waitingSend(pending: PendingSend | undefined, origins: unknown, now: number): PendingSend | null {
+  if (!pending || now - pending.at > PENDING_SEND_MS || !Array.isArray(origins)) return null;
+  return origins.includes(`${pending.origin}/*`) ? pending : null;
+}
+
 // What to tell the person when the upload was refused. An outpost reached from outside sits behind
 // its relay, and the relay has a door of its own in front of every path, this one included: a
 // Google sign-in (it answers 401 marked X-Outpost-Relay) or a password (401 with WWW-Authenticate).

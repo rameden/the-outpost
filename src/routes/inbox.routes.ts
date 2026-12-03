@@ -2,21 +2,29 @@
 // you made for them in the Browser panel (services/browser/reportlinks.service.ts).
 //
 // It is let in by the link alone (byLink: the route's rule, which runs before anything of the
-// request is read, refuses it or uses the link up). It takes an upload and answers that it
-// arrived: it reads nothing back, of the report or of anything else. With no link waiting it
-// answers as an address that doesn't exist does. What arrives is trusted no further than a file
-// from a stranger (services/browser/reportimport.service.ts).
+// request is read, and refuses it or holds the link for this upload). The link is used up once
+// the report has been taken in; an upload that comes to nothing leaves it good for another try.
+// It takes an upload and answers that it arrived: it reads nothing back, of the report or of
+// anything else. With no link waiting it answers as an address that doesn't exist does. What
+// arrives is trusted no further than a file from a stranger
+// (services/browser/reportimport.service.ts). The page is told a report came in (the feed says
+// so, by the name you gave the link: nothing the sender wrote is put there).
 
 import type { ReportLink } from "../shared/bugreport.js";
 import { importReport, MAX_REPORT_ARCHIVE } from "../services/browser/reportimport.service.js";
-import { claimReportLink, REPORT_INBOX } from "../services/browser/reportlinks.service.js";
+import { claimReportLink, REPORT_INBOX, settleReportLink } from "../services/browser/reportlinks.service.js";
+import { emit } from "../services/run/events.service.js";
 import { fixableOr, readBytes, send } from "../utils/http.js";
 import { post, type Ctx, type Route } from "./router.js";
 
 export const inboxRoutes: Route[] = [
   // The report's archive as the body, Authorization: Bearer <the link's token> → { ok: true }.
   post(REPORT_INBOX, async ({ req, res, body: link }: Ctx<ReportLink>) => {
-    importReport(await readBytes(req, MAX_REPORT_ARCHIVE), { via: "link", name: link.name });
+    try { importReport(await readBytes(req, MAX_REPORT_ARCHIVE), { via: "link", name: link.name }); }
+    catch (e) { settleReportLink(link.id, false); throw e; }
+    settleReportLink(link.id, true);
+    emit({ type: "changed", what: "reports" });
+    emit({ type: "notice", who: "Browser", emoji: "🐞", depth: 0, text: `A bug report came in through the upload link${link.name ? ` ${JSON.stringify(link.name)}` : ""}. It's with the bug reports in the Browser panel, marked as sent in.` });
     return send(res, 200, { ok: true });
   }, { byLink: claimReportLink, raw: true, bodyLimit: MAX_REPORT_ARCHIVE, fails: fixableOr(500) }),
 ];
