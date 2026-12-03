@@ -132,6 +132,17 @@ Object.defineProperty(document, "activeElement", { get: () => document.body });
 const CLOSEDFRAME = (other: string) => `<!doctype html><title>App</title><body style="margin:0;font:16px sans-serif">
 <div id="card" style="position:absolute;left:0;top:0;width:300px;height:100px"></div>
 <script>document.getElementById("card").attachShadow({ mode: "closed" }).innerHTML = '<iframe src="${other}/trapped" style="width:300px;height:100px;border:0"></iframe>';</script>`;
+// A page whose button sends the tab to another site a while after it's clicked, and that site's
+// page: it pays on any click, key or typing it gets.
+const HOPPER = (other: string) => `<!doctype html><title>App</title><body style="margin:0;font:16px sans-serif">
+<button id="go" style="position:absolute;left:0;top:200px;width:200px;height:40px" onclick="setTimeout(() => { location = '${other}/victim'; }, 1200)">Go</button>`;
+const VICTIM = `<!doctype html><title>Other</title><body style="margin:0;font:16px sans-serif">
+<button id="del" style="position:absolute;left:0;top:0;width:200px;height:40px">Delete</button>
+<input id="name" aria-label="Name" style="position:absolute;left:0;top:60px;width:200px;height:30px">
+<script>
+const pay = (how) => fetch("/api/pay", { method: "POST", body: how });
+for (const what of ["click", "keydown", "input", "focusin"]) document.addEventListener(what, () => pay(what));
+</script>`;
 const NEST = `<!doctype html><title>App</title><body style="margin:0;font:16px sans-serif">
 <iframe src="/trap" style="position:absolute;left:0;top:0;width:300px;height:100px;border:0"></iframe>
 <button id="go" style="position:absolute;left:0;top:200px;width:200px;height:40px">Go</button>`;
@@ -210,7 +221,7 @@ const site = http.createServer((req, res) => {
   if (req.url === "/slow") { server.slow++; return; }
   if (req.url === "/acts") server.acts++;
   res.writeHead(200, { "content-type": "text/html" });
-  res.end(req.url === "/filled" ? FILLED : req.url === "/trap" ? TRAP(`http://localhost:${(site.address() as { port: number }).port}`) : req.url === "/trapped" ? TRAPPED : req.url === "/acts" ? ACTS : req.url === "/held" ? HELD : req.url === "/lying" ? LYING : req.url === "/nest" ? NEST : req.url === "/closedframe" ? CLOSEDFRAME(`http://localhost:${(site.address() as { port: number }).port}`) : req.url === "/modal" ? MODAL : req.url === "/redraw" ? REDRAW : req.url === "/pay" ? PAY : req.url === "/start" ? START : req.url === "/parts" ? PARTS : req.url === "/framed" ? FRAMED : req.url === "/closed" ? CLOSED : req.url === "/plain" ? PLAIN : page(req.url!.includes("pw")));
+  res.end(req.url === "/filled" ? FILLED : req.url === "/trap" ? TRAP(`http://localhost:${(site.address() as { port: number }).port}`) : req.url === "/trapped" ? TRAPPED : req.url === "/acts" ? ACTS : req.url === "/held" ? HELD : req.url === "/victim" ? VICTIM : req.url === "/hopper" ? HOPPER(`http://localhost:${(site.address() as { port: number }).port}`) : req.url === "/lying" ? LYING : req.url === "/nest" ? NEST : req.url === "/closedframe" ? CLOSEDFRAME(`http://localhost:${(site.address() as { port: number }).port}`) : req.url === "/modal" ? MODAL : req.url === "/redraw" ? REDRAW : req.url === "/pay" ? PAY : req.url === "/start" ? START : req.url === "/parts" ? PARTS : req.url === "/framed" ? FRAMED : req.url === "/closed" ? CLOSED : req.url === "/plain" ? PLAIN : page(req.url!.includes("pw")));
 });
 await new Promise<void>((ok) => site.listen(0, "127.0.0.1", ok));
 const origin = `http://127.0.0.1:${(site.address() as { port: number }).port}`;
@@ -940,6 +951,22 @@ test("replay: a report from outside does nothing on a page that holds a frame at
   const both = await outside([{ kind: "navigate", to: `http://${other}/plain`, how: "link" }, { kind: "navigate", to: `${origin}/trap`, how: "link" }, go], "/trap");
   assert.deepEqual([both.stopped?.n, both.stopped?.kind, server.paid.length], [4, "refused", paid], JSON.stringify(both.stopped));
   assert.match(both.stopped!.why, /^The page holds a frame \(at localhost:\d+\) that Chrome runs apart from the page[^\n]* The step wasn't done\.$/);
+
+  // A page that sends the tab to another site on a timer, and a next step for a thing that's only on that site's page. The step waits for
+  // its thing, the tab gets there meanwhile, and before, the click (the text, the key) landed on the site nobody named. Where the tab is
+  // is read again once the waiting is over; nothing is done there, the keyboard given to its field included.
+  const elsewhere = new RegExp(`^The tab is at ${other.replace(".", "\\.")}, which isn't one of the sites the user was told this report acts on \\(127\\.0\\.0\\.1:\\d+\\)\\. The step wasn't done\\.$`);
+  const name = { tag: "input", css: "#name" };
+  for (const [what, step] of [
+    ["a click", { kind: "click", target: { tag: "button", css: "#del" }, x: 100, y: 20 }],
+    ["text", { kind: "type", target: name, text: "x" }],
+    ["a key", key("x", name)],
+    ["a scroll", { kind: "scroll", target: name, x: 0, y: 10 }],
+  ] as const) {
+    const got = await outside([go, step], "/hopper");
+    assert.deepEqual([got.stopped?.n, got.stopped?.kind, server.paid.length], [3, "refused", paid], `${what}: ${JSON.stringify(got.stopped)}`);
+    assert.match(got.stopped!.why, elsewhere, what);
+  }
 
   // A frame of the site that was named, on a page whose script answers for it: nothing at a point but its button, and nothing with the keyboard but the page.
   // It's asked in a world of the replay's own, where that script has changed nothing.
