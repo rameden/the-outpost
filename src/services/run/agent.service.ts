@@ -16,9 +16,10 @@ import { outpostBlock } from "../../config/outpost.js";
 import { logAboutRelevant } from "../../stores/recalllog.store.js";
 import { requestText, type RequestContent } from "./attachments.service.js";
 import { agentSettings, campRuntime, compactAt, DEFAULT_TURNS, TURN_EXTENSIONS, type Effort, type Runtime } from "../outposts/settings.service.js";
-import { runClaudeCode, SIDE_BY_SIDE, type ClaudeCodeFailure } from "../../providers/claude-code.provider.js";
+import { runClaudeCode, SIDE_BY_SIDE } from "../../providers/claude-code.provider.js";
+import type { CliFailure, CliResult, CliRun } from "../../providers/clirun.provider.js";
 import { ProviderError, maySend, otherModel, providerChat } from "../../providers/providers.provider.js";
-import { forgetRunnerProbes, runAcp, runnerModel, type AcpFailure, type RunnerId } from "../../providers/acp.provider.js";
+import { forgetRunnerProbes, runAcp, runnerModel, type RunnerId } from "../../providers/acp.provider.js";
 import { runnerUse } from "../../providers/runners.provider.js";
 import { anthropicClient } from "../../providers/anthropic.provider.js";
 import { DEFAULT_MODEL, claudeModels, knownModel, listModels, modelsBlock, resolveModel } from "../../providers/models.provider.js";
@@ -406,15 +407,15 @@ export async function runAgent(
   };
 
   // When a run uses every turn or is stopped, the report says what it got done, so the next run
-  // (or you) can pick up without redoing it. (On Claude Code the steps are kept as they're reported.)
-  const ccSteps: string[] = [];
+  // (or you) can pick up without redoing it. (Through a CLI the steps are kept as they're reported.)
+  const cliSteps: string[] = [];
   const handoff = (): string => {
     const calls: string[] = [];
     for (const m of messages) {
       if (m.role !== "assistant" || !Array.isArray(m.content)) continue;
       for (const b of m.content as any[]) if (b.type === "tool_use") calls.push(`${String(b.name).replace(/^mcp__camp__/, "")} ${preview(b.input)}`);
     }
-    if (!calls.length) calls.push(...ccSteps);
+    if (!calls.length) calls.push(...cliSteps);
     const files = filesWrittenBy(currentRunKey()).map(displayPath);
     if (!calls.length && !files.length) return "";
     return `\n\n[Handoff for whoever continues. Files this run changed: ${files.join(", ") || "none"}. ` +
@@ -429,7 +430,8 @@ export async function runAgent(
 
   // A failure part-way (a network error, the plan's limit) still leaves a transcript and a cost.
   let failedCost: number | undefined;
-  let onRunner: AgentResult["runtime"] | null = null; // a runner took this run: on its own sign-in (its id), or on a key ("api")
+  // A CLI took this run: Claude Code on your subscription ("claude-code"), or a runner on its own sign-in (its id) or on a key ("api").
+  let viaCli: AgentResult["runtime"] | null = null;
   // A model from another provider ("groq:…"): the same loop as the API's, talking to them instead.
   let other = otherModel(model);
 
@@ -621,7 +623,7 @@ export async function runAgent(
       mayUse: (name) => (name.startsWith("mcp__camp__") ? null : `Refused: ${name} isn't available in a learning review. Do not retry.`),
       onSpend: spend, overBudget,
       onDelta: () => {}, onText: () => {}, onTool: () => {},
-    }).catch((err: ClaudeCodeFailure) => { error = String(err?.message ?? err).slice(0, 200); return err.partial ?? null; });
+    }).catch((err: CliFailure) => { error = String(err?.message ?? err).slice(0, 200); return err.partial ?? null; });
     if (!r) return null;
     spend(r.costUsd - r.spentLive); // settle up with Claude Code's own total
     await proposeFromText(r.text, sc, out); // a skill written out in the reply, for crew without propose_skill
@@ -634,6 +636,50 @@ export async function runAgent(
   reviewAtEnd = () => {
     reviewer?.finish(() => structuredClone(router ? forRoute(messages, model) : messages));
     codeReviewer?.finish(() => structuredClone(messages));
+  };
+
+  // ---------- The two CLIs a run can go through ----------
+  // Which one the model of the moment runs on, if either, as the one branch in work() needs it:
+  // what the result is recorded as, how the run is started, and what only that CLI has.
+  type Cli = {
+    runtime: NonNullable<AgentResult["runtime"]>;
+    run: (run: CliRun) => Promise<CliResult>;
+    barred?: () => string | null;                           // why this run may not go to it at all, if it may not
+    onTool?: () => void;                                    // after each tool call it reports
+    setAside?: (err: any) => Promise<AgentResult | null>;   // under Auto, when it couldn't be given the task: it is set aside and Auto chooses again (a result: the run ended there)
+  };
+  const cliFor = (m: string): Cli | null => {
+    // A runner: another company's CLI, over the Agent Client Protocol. It has no session of its
+    // own to carry on in, no reply-by-reply token counts, and nothing the learning review can run on.
+    if (runnerModel(m)) {
+      const use = runnerUse(m);
+      return {
+        runtime: use.metered ? "api" : use.runner,
+        barred: () => (maySend(use.runner, getProject(currentProjectId())?.settings?.web) ? null
+          : `${spec.name} is set to run on ${use.name} (${m}), but this project is marked confidential, so nothing from it is sent to another provider. Put ${spec.name} back on a Claude model for this project (the project's settings → Models).`),
+        run: (run) => runAcp({ ...run, runner: use.runner, connect: use.connect, key: use.key, model: use.model, pricedAs: use.pricedAs }),
+        setAside: (err) => {
+          forgetRunnerProbes();
+          coolDown(`provider:${use.runner}`, 10 * 60_000, "its CLI couldn't be started");
+          return reroute("provider_unavailable", `${use.name} couldn't be used (${String(err?.message ?? err).slice(0, 160)})`);
+        },
+      };
+    }
+    // Your Claude subscription, through Claude Code.
+    if (campRuntime() === "claude-code" && !other) {
+      return {
+        runtime: "claude-code",
+        run: (run) => runClaudeCode({
+          ...run, effort,
+          onReply: (reply) => ccReplies.set(reply.id, reply),
+          // Out of turns, it carries on in the same session, so what it has read is still in context.
+          ...(extensions ? { carryOn: { times: extensions, next: carryOn } } : {}),
+          budgetLeftUsd: ledger?.budget != null ? ledger.budget - ledger.spent : undefined,
+        }),
+        onTool: () => codeReviewer?.note(1),
+      };
+    }
+    return null;
   };
 
   const work = async (): Promise<AgentResult> => {
@@ -651,94 +697,58 @@ export async function runAgent(
           `If ${other.name} is approved for this work, say so under Settings → Models. Otherwise put ${spec.name} back on a Claude model for this project (the project's settings → Models).`);
       }
     }
-    // ---------- On a runner: another company's CLI, over the Agent Client Protocol ----------
-    // It takes the whole task from here, as Claude Code does below: its CLI holds the conversation,
-    // and the camp's tools (journaled, with their approvals) are the only ones it has. A task picked
-    // up again is told its transcript in words; nothing of the CLI's own session is resumed, so what
+    // ---------- Through a CLI: Claude Code on your subscription, or a runner ----------
+    // Either takes the whole task from here: its CLI holds the conversation (and Claude Code
+    // compacts its own), and it works with the camp's tools, journaled and with their approvals
+    // (the only ones a runner has). A task picked up again is told its transcript in words, ahead
+    // of the message that picked it up; nothing of the CLI's own session is resumed, so what
     // decides whether a step is done again is the journal, as on every other path.
-    while (runnerModel(model)) {
-      const use = runnerUse(model);
-      if (!maySend(use.runner, getProject(currentProjectId())?.settings?.web)) {
-        throw new Error(`${spec.name} is set to run on ${use.name} (${model}), but this project is marked confidential, so nothing from it is sent to another provider. Put ${spec.name} back on a Claude model for this project (the project's settings → Models).`);
-      }
+    for (let cli = cliFor(model); cli; cli = cliFor(model)) {
+      const barred = cli.barred?.();
+      if (barred) throw new Error(barred);
       if (signal?.aborted) return finish("stopped", stoppedWithHandoff());
       if (overBudget()) return finish("over_budget", budgetNote());
-      onRunner = use.metered ? "api" : use.runner;
+      viaCli = cli.runtime;
       let spentLive = 0;
       const before = restored ? `[Outpost note: this task broke off part-way and was picked up again. Its transcript as it stood is below: carry on from where it stopped, and don't redo steps that already finished.]\n\n${transcriptText(restored.messages)}\n\n[End of the restored transcript. What was said on picking it up again follows.]\n\n`
         : prior ? `[Outpost note: you finished this work and reported on it, and you're being sent back to it. Your own transcript of it is below, so you don't start over.]\n\n${transcriptText(prior)}\n\n[End of your transcript. Why you're back follows.]\n\n` : "";
-      const runnerTask: RequestContent = !before ? task : typeof task === "string" ? before + task : [{ type: "text", text: before }, ...task];
+      const cliTask: RequestContent = !before ? task : typeof task === "string" ? before + task : [{ type: "text", text: before }, ...task];
       saveRun();
       try {
-        const r = await runAcp({
-          runner: use.runner, connect: use.connect, key: use.key, model: use.model, pricedAs: use.pricedAs,
-          system: systemFor(model), task: runnerTask, tools, signal, messages, steering, spillAs: spec.id, onMessage: saveRun, maxTurns,
+        const r = await cli.run({
+          model, system: systemFor(model), task: cliTask, tools, signal, messages, steering, spillAs: spec.id, onMessage: saveRun,
+          // Each tool round trip counts as a turn, like the API loop's.
+          maxTurns,
+          // The shared tally moves with every reply, so parallel quests and the Quartermaster see
+          // each other's spending while they run, and the run ends itself once the budget is gone.
           onSpend: (usd) => { spentLive += usd; if (ledger) ledger.spent += usd; },
           overBudget,
           onDelta: (delta) => emit({ type: "text_delta", ...me, delta }),
           onText: (text) => emit({ type: "text", ...me, text }),
-          onTool: (tool, input) => { emit({ type: "tool", ...me, tool, input: preview(input, tool) }); ccSteps.push(`${tool} ${preview(input, tool)}`); },
+          onTool: (tool, input) => { emit({ type: "tool", ...me, tool, input: preview(input, tool) }); cliSteps.push(`${tool} ${preview(input, tool)}`); cli.onTool?.(); },
           onNotice: (text) => emit({ type: "notice", ...me, text }),
         });
-        if (ledger) ledger.spent += r.costUsd - spentLive; // settle up with what its own token counts come to
+        if (ledger) ledger.spent += r.costUsd - spentLive; // settle up with the CLI's own total (a runner's: what its token counts come to)
         Object.assign(usage, r.usage);
         turn = r.turns;
         lastText = r.text;
-        const result = finish(r.status, r.status === "out_of_turns" ? turnsNote(spec.name, maxTurns, 1) + handoff() : r.status === "stopped" ? (/\[Stopped/.test(r.text) ? "" : stoppedNote) + handoff() : "");
-        return { ...result, runtime: onRunner, costUsd: r.costUsd };
+        // (carried: the allowances a Claude Code session carried on through. A runner is never given one.)
+        const result = finish(r.status, r.status === "out_of_turns" ? turnsNote(spec.name, maxTurns, 1 + carried) + handoff() : r.status === "stopped" ? (/\[Stopped/.test(r.text) ? "" : stoppedNote) + handoff() : "");
+        return { ...result, runtime: cli.runtime, costUsd: r.costUsd };
       } catch (err: any) {
-        const partial = (err as AcpFailure).partial;
-        // Auto picked it and it couldn't even be given the task (its CLI went missing or signed out
-        // since it was last checked): that isn't the task's failure. It's set aside, and Auto chooses again.
-        if (router && !partial?.turns && !signal?.aborted) {
-          forgetRunnerProbes();
-          coolDown(`provider:${use.runner}`, 10 * 60_000, "its CLI couldn't be started");
-          const stopped = await reroute("provider_unavailable", `${use.name} couldn't be used (${String(err?.message ?? err).slice(0, 160)})`);
+        const partial = (err as CliFailure).partial;
+        // Auto picked a runner and it couldn't even be given the task (its CLI went missing or
+        // signed out since it was last checked): that isn't the task's failure. It's set aside, and
+        // Auto chooses again, which may be the other CLI, another runner, or the API below.
+        if (cli.setAside && router && !partial?.turns && !signal?.aborted) {
+          const stopped = await cli.setAside(err);
           if (stopped) return stopped;
-          onRunner = null;
+          viaCli = null;
           continue;
         }
         if (partial) { Object.assign(usage, partial.usage); turn = partial.turns; lastText = partial.text; failedCost = partial.costUsd; }
         throw err;
       }
-    }
-    // ---------- On your Claude subscription, through Claude Code ----------
-    if (campRuntime() === "claude-code" && !other) {
-      if (signal?.aborted) return finish("stopped", stoppedWithHandoff());
-      if (overBudget()) return finish("over_budget", budgetNote());
-      let spentLive = 0;
-      // Claude Code keeps its own conversation (and compacts it itself), so a restored transcript
-      // goes in as words, ahead of the message that picked the task up again.
-      const before = restored ? `[Outpost note: this task broke off part-way and was picked up again. Its transcript as it stood is below: carry on from where it stopped, and don't redo steps that already finished.]\n\n${transcriptText(restored.messages)}\n\n[End of the restored transcript. What was said on picking it up again follows.]\n\n`
-        : prior ? `[Outpost note: you finished this work and reported on it, and you're being sent back to it. Your own transcript of it is below, so you don't start over.]\n\n${transcriptText(prior)}\n\n[End of your transcript. Why you're back follows.]\n\n` : "";
-      const ccTask: RequestContent = !before ? task : typeof task === "string" ? before + task : [{ type: "text", text: before }, ...task];
-      saveRun();
-      const r = await runClaudeCode({
-        model, effort, system: systemFor(model), task: ccTask, tools, signal, messages, steering, spillAs: spec.id, onMessage: saveRun,
-        onReply: (reply) => ccReplies.set(reply.id, reply),
-        // The shared tally moves with every reply, so parallel quests and the Quartermaster see
-        // each other's spending while they run, and the run ends itself once the budget is gone.
-        onSpend: (usd) => { spentLive += usd; if (ledger) ledger.spent += usd; },
-        overBudget,
-        // Claude Code counts each tool round trip as a turn, like the API loop does.
-        maxTurns,
-        // Out of turns, it carries on in the same session, so what it has read is still in context.
-        ...(extensions ? { carryOn: { times: extensions, next: carryOn } } : {}),
-        budgetLeftUsd: ledger?.budget != null ? ledger.budget - ledger.spent : undefined,
-        onDelta: (delta) => emit({ type: "text_delta", ...me, delta }),
-        onText: (text) => emit({ type: "text", ...me, text }),
-        onTool: (tool, input) => { emit({ type: "tool", ...me, tool, input: preview(input, tool) }); ccSteps.push(`${tool} ${preview(input, tool)}`); codeReviewer?.note(1); },
-        onNotice: (text) => emit({ type: "notice", ...me, text }),
-      }).catch((err: ClaudeCodeFailure) => {
-        if (err.partial) { Object.assign(usage, err.partial.usage); turn = err.partial.turns; lastText = err.partial.text; failedCost = err.partial.costUsd; }
-        throw err;
-      });
-      if (ledger) ledger.spent += r.costUsd - spentLive; // settle up with Claude Code's own total
-      Object.assign(usage, r.usage);
-      turn = r.turns;
-      lastText = r.text;
-      const result = finish(r.status, r.status === "out_of_turns" ? turnsNote(spec.name, maxTurns, 1 + carried) + handoff() : r.status === "stopped" ? (/\[Stopped/.test(r.text) ? "" : stoppedNote) + handoff() : "");
-      return { ...result, runtime: "claude-code", costUsd: r.costUsd };
     }
 
     // ---------- On the API, with an API key ----------
@@ -990,8 +1000,9 @@ export async function runAgent(
     const e: AgentFailure = err instanceof Error ? err : new Error(String(err));
     logError(`run:${spec.id}`, e, { run: runId, model }); // the feed shows it once; camp/errors.jsonl keeps it
     const partial = finish("error", `\n\n[Failed: ${e.message}]`);
-    e.partial = onRunner ? { ...partial, runtime: onRunner, costUsd: failedCost ?? 0 }
-      : campRuntime() === "claude-code" && !other ? { ...partial, runtime: "claude-code", costUsd: failedCost ?? 0 } : partial;
+    // (A failure before the run reached Claude Code is still put down to the subscription, where it was headed.)
+    const cli = viaCli ?? (campRuntime() === "claude-code" && !other ? "claude-code" as const : null);
+    e.partial = cli ? { ...partial, runtime: cli, costUsd: failedCost ?? 0 } : partial;
     settle(e.partial);
     throw e;
   }

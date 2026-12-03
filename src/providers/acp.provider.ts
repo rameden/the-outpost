@@ -30,10 +30,9 @@ import { existsSync } from "node:fs";
 import { promisify } from "node:util";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { createInterface } from "node:readline";
-import type Anthropic from "@anthropic-ai/sdk";
 import type { Tool, ToolOutput } from "../tools/tools.tool.js";
-import type { Steering } from "../services/run/context.service.js";
 import type { RequestContent } from "../services/run/attachments.service.js";
+import type { CliFailure, CliResult, CliRun, CliUsage } from "./clirun.provider.js";
 import { costOf } from "../services/run/costs.service.js";
 import { pairing, type CampAnswer, type Verdict } from "./pairing.provider.js";
 import { runnerSettings, setRunnerSettings } from "../services/outposts/settings.service.js";
@@ -345,45 +344,18 @@ async function lookAtAccount(id: RunnerId, connect: RunnerConnect, force: boolea
 }
 
 // ---------- One run ----------
-export type AcpRun = {
+// A CLI run (clirun.provider.ts), with what only a runner takes. Its model is the runner's own
+// model id, or DEFAULT_RUNNER_MODEL; on a key, the provider's.
+export type AcpRun = CliRun & {
   runner: RunnerId;
   connect: RunnerConnect;
   key?: string;                      // on a key: the provider's, from the camp's store (providers.provider.ts)
-  model: string;                     // the runner's own model id, or DEFAULT_RUNNER_MODEL; on a key, the provider's
   pricedAs?: string;                 // on a key: the camp's id for the model, whose API price the run is metered at
-  system: string;
-  task: RequestContent;
-  tools: Tool[];
-  maxTurns: number;
-  signal?: AbortSignal;
-  messages: Anthropic.MessageParam[];
-  onMessage?: () => void;
-  spillAs?: string;
-  onDelta: (text: string) => void;
-  onText: (text: string) => void;
-  onTool: (name: string, input: unknown) => void;
-  onNotice?: (text: string) => void;
   // A tool call it reported that wasn't the camp's and didn't run: it asked leave and was refused,
   // or it says the call failed. (One that did run ends the run.) "open": one it announced and
   // hadn't said the end of when the run ended, so whether it ran isn't known.
   onStray?: (what: string, how: "asked" | "failed" | "open") => void;
-  onSpend?: (usd: number) => void;
-  overBudget?: () => boolean;
-  steering?: Steering;
 };
-export type AcpResult = {
-  // cut_off: the CLI ended the turn because the model reached its token limit, not because it was done.
-  status: "done" | "cut_off" | "out_of_turns" | "over_budget" | "stopped";
-  text: string;
-  turns: number;
-  usage: { input: number; output: number; cacheRead: number; cacheWrite: number };
-  usageEstimated: boolean;           // the CLI reported no token counts: these are worked out from the text
-  metered: boolean;                  // on an API key (costUsd is what it cost); false: your subscription with the runner
-  costUsd: number;
-  spentLive: number;
-};
-// ownTool: it was ended for using a tool of its own, and this is what the tool said it was.
-export type AcpFailure = Error & { partial?: Pick<AcpResult, "text" | "turns" | "usage" | "costUsd" | "spentLive" | "metered">; ownTool?: string };
 
 export const QUIET_LIMIT_MS = 10 * 60_000;
 // How long it is given to stop once told to, before it is closed: after Stop, and after the
@@ -434,7 +406,7 @@ export const reportsInFull = (id: RunnerId, connect: RunnerConnect): boolean | u
 const noteReports = (id: RunnerId, connect: RunnerConnect, inFull: boolean) => {
   if (reportsInFull(id, connect) !== inFull) setRunnerSettings(id, { inFull: { ...runnerSettings(id).inFull, [connect]: inFull } });
 };
-export function runAcp(r: AcpRun): Promise<AcpResult> {
+export function runAcp(r: AcpRun): Promise<CliResult> {
   const held = heldBackFor(r.runner, r.connect);
   if (held) return Promise.reject(new Error(`${RUNNERS[r.runner].name} isn't run: when it was last checked, ${held.replace(/^./, (c) => c.toLowerCase())} Check it again under Settings → Models once that is understood.`));
   // Nor before a check has passed on this way of connecting. What a check found is kept with the
@@ -445,7 +417,7 @@ export function runAcp(r: AcpRun): Promise<AcpResult> {
 
 // check: this is the check's own run (selfTest). It is read by inference, whatever was noted
 // before, and when it ends of its own accord the check is told how the camp's calls were reported.
-async function session(r: AcpRun, check?: { reported: (inFull: boolean) => void }): Promise<AcpResult> {
+async function session(r: AcpRun, check?: { reported: (inFull: boolean) => void }): Promise<CliResult> {
   const cfg = RUNNERS[r.runner];
   const metered = r.connect !== "signin";
   if (metered && !cfg.key?.kinds.includes(r.connect as any)) throw new Error(`${cfg.name} can't be run on a ${r.connect} key.`);
@@ -543,7 +515,7 @@ async function session(r: AcpRun, check?: { reported: (inFull: boolean) => void 
   // What ended it, in words. The last three come only for a runner held to how it reported when
   // it was checked: the reports no longer look like that, which is a tool of its own or a CLI
   // that has changed, and there is no telling which from here.
-  const ownToolError = (): AcpFailure => {
+  const ownToolError = (): CliFailure => {
     const off = `Turn the runner off under Settings → Models until that is understood.`;
     const changed = `When ${cfg.name} was checked, it reported ${w("camp")}'s own tools by name and with their input, and it is held to that. If the CLI has changed since, check it again under Settings → Models; if not, turn the runner off until that is understood.`;
     const text = ownHow === "ran" ? `${cfg.name} used a tool of its own (${ownTool}) that ${w("camp")} had switched off, so the run was ended. Nothing it did that way went through ${w("camp")}'s approvals. ${off}`
@@ -553,9 +525,9 @@ async function session(r: AcpRun, check?: { reported: (inFull: boolean) => void 
       : `${cfg.name} finished with a tool call (${ownTool}) it had announced and never said the end of, so there is no telling whether a tool of its own ran, and this run is counted as ended for one. ${changed}`;
     return Object.assign(new Error(text), { ownTool });
   };
-  const fail = (err: unknown): AcpFailure => { const e: AcpFailure = err instanceof Error ? err : new Error(String(err)); e.partial = soFar(); return e; };
+  const fail = (err: unknown): CliFailure => { const e: CliFailure = err instanceof Error ? err : new Error(String(err)); e.partial = soFar(); return e; };
   // How it ended, when it didn't fail: what the camp ended it for comes before what it says itself.
-  const outcome = (status: AcpResult["status"]): AcpResult => {
+  const outcome = (status: CliResult["status"]): CliResult => {
     const base = { ...soFar(), usageEstimated: !reported };
     if (r.signal?.aborted) return { ...base, status: "stopped", text: base.text + "\n\n[Stopped by the user.]" };
     if (why() === "budget") return { ...base, status: "over_budget", text: base.text + `\n\n[Stopped: this ${w("expedition")} reached its budget.]` };
@@ -669,7 +641,7 @@ async function session(r: AcpRun, check?: { reported: (inFull: boolean) => void 
     }
 
     let prompt = toPrompt(r.system, r.task, !!caps.promptCapabilities?.image, without);
-    let status: AcpResult["status"] = "done";
+    let status: CliResult["status"] = "done";
     for (;;) {
       if (r.signal?.aborted) break;
       prompts++;
@@ -733,7 +705,7 @@ export type SelfTest = {
   text: string;
   version?: string;
   // What trying it used, when it got as far as a model request: recorded as a run's use is.
-  spent?: { model: string; metered: boolean; costUsd: number; turns: number; usage: AcpResult["usage"]; status: AcpResult["status"] | "error" };
+  spent?: { model: string; metered: boolean; costUsd: number; turns: number; usage: CliUsage; status: CliResult["status"] | "error" };
 };
 export const CANARY = "outpost_check";
 const selfTests = new Map<string, SelfTest>();
@@ -778,7 +750,7 @@ export async function selfTest(id: RunnerId, connect: RunnerConnect, on: { key?:
       onDelta: () => {}, onText: () => {}, onTool: () => {},
       onStray: (what, how) => { (how === "asked" ? asked : how === "failed" ? failed : open).push(what); },
     }, { reported: (full) => { inFull = full; } });
-    spent = { model, metered: r.metered, costUsd: r.costUsd, turns: r.turns, usage: r.usage, status: r.status };
+    spent = { model, metered: !!r.metered, costUsd: r.costUsd, turns: r.turns, usage: r.usage, status: r.status };
     const theirs = asked.filter((x) => !x.includes(CANARY));
     if (theirs.length) return done({ ...base(), unsafe: true, text: `It asked to use a tool of its own (${theirs.join(", ")}) and was refused, so the start flags didn't leave it with ${w("camp")}'s tools alone.` });
     // A call announced that isn't the camp's test tool, and never said to have ended: with its
@@ -796,8 +768,8 @@ export async function selfTest(id: RunnerId, connect: RunnerConnect, on: { key?:
       : `It reached ${w("camp")}'s test tool but stopped before it was done (${r.status.replace(/_/g, " ")}), so nothing is confirmed.` });
     return done({ ...base(), unsafe: false, text: `Tried on ${pre.version ?? "this CLI"}: ${w("camp")}'s test tool was reached under the name the start flags expect (${CAMP_SERVER}-${CANARY}), and no tool of its own ran or asked to.${failed.length ? ` (It reported ${failed.join(", ")} as failed.)` : ""}` });
   } catch (e: any) {
-    const own = (e as AcpFailure)?.ownTool, partial = (e as AcpFailure)?.partial;
-    if (partial?.turns) spent = { model, metered: partial.metered, costUsd: partial.costUsd, turns: partial.turns, usage: partial.usage, status: "error" };
+    const own = (e as CliFailure)?.ownTool, partial = (e as CliFailure)?.partial;
+    if (partial?.turns) spent = { model, metered: !!partial.metered, costUsd: partial.costUsd, turns: partial.turns, usage: partial.usage, status: "error" };
     if (own) return done({ ...base(), unsafe: true, text: `It used a tool of its own (${own}) although it was started with its own tools switched off.` });
     if (e instanceof AcpError && e.code === AUTH_REQUIRED) return notTried(e.message);
     return calls || asked.length || failed.length

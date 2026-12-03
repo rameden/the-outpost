@@ -16,14 +16,12 @@
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { AsyncLocalStorage } from "node:async_hooks";
-import type Anthropic from "@anthropic-ai/sdk";
 import type { Options, SDKMessage, SDKUserMessage, McpSdkServerConfigWithInstance } from "@anthropic-ai/claude-agent-sdk";
 import type { Tool } from "../tools/tools.tool.js";
+import type { CliFailure, CliResult, CliRun, CliUsage } from "./clirun.provider.js";
 import { campMcp, SIDE_BY_SIDE } from "./camptools.provider.js";
 import { steerNote, wrapUpNote } from "../utils/run-notes.js";
-import type { Steering } from "../services/run/context.service.js";
 import { w } from "../services/crew/words.service.js";
-import type { RequestContent } from "../services/run/attachments.service.js";
 import { costOf } from "../services/run/costs.service.js";
 import { noteCredit, noteRateLimit, noteUsage, pausedUntil, pauseMessage, type UsageWindow } from "../stores/limits.store.js";
 import { claudeOnWindows, isWindows } from "../utils/platform.js";
@@ -99,29 +97,12 @@ function campServer(tools: Tool[], inContext: <R>(fn: () => R) => R, note: () =>
 export { SIDE_BY_SIDE };
 
 // ---------- One run ----------
-export type ClaudeCodeRun = {
-  model: string;
+// A CLI run (clirun.provider.ts), with what only Claude Code takes.
+export type ClaudeCodeRun = CliRun & {
   effort?: string;
-  system: string;
-  task: RequestContent;
-  tools: Tool[];
-  maxTurns: number;
   budgetLeftUsd?: number;          // remaining expedition budget, if any
-  signal?: AbortSignal;
-  messages: Anthropic.MessageParam[]; // the transcript, filled in as the run goes
-  onMessage?: () => void;          // called after each message is added to it (the run is saved as it goes: runstore.store.ts)
-  spillAs?: string;                // whose long tool output this is: it goes to camp/spill/ for them (spill.store.ts) instead of being cut
-  onDelta: (text: string) => void;
-  onText: (text: string) => void;
-  onTool: (name: string, input: unknown) => void;
-  onNotice?: (text: string) => void; // something worth a line in the feed (a model declined, another carried on)
-  // Called after each model reply with what it cost (an estimate at API prices), so the
-  // expedition's shared budget is current while the run is still going.
-  onSpend?: (usd: number) => void;
   // Called with each model reply's tokens as they're known (more than once for a reply that arrives in pieces: the last word on an id stands). For the run's trace.
-  onReply?: (reply: { id: string; model?: string; stop?: string | null; usage: { input: number; output: number; cacheRead: number; cacheWrite: number } }) => void;
-  overBudget?: () => boolean;      // checked after each reply; true ends the run
-  steering?: Steering;             // what the user says to the expedition while it runs
+  onReply?: (reply: { id: string; model?: string; stop?: string | null; usage: CliUsage }) => void;
   // A narrower door: called with each tool's full name before it runs; a string refuses it with that message.
   // (A learning review keeps the run's whole tool list, so the prompt matches, and answers only its own few.)
   mayUse?: (name: string) => string | null;
@@ -131,18 +112,6 @@ export type ClaudeCodeRun = {
   // in the feed there too. Left out, running out of turns ends the run, as it always did.
   carryOn?: { times: number; next: (n: number) => string };
 };
-
-export type ClaudeCodeResult = {
-  status: "done" | "out_of_turns" | "over_budget" | "stopped";
-  text: string;
-  turns: number;
-  usage: { input: number; output: number; cacheRead: number; cacheWrite: number };
-  costUsd: number;
-  spentLive: number;               // how much of costUsd was already reported through onSpend
-};
-
-// A run that failed part-way still used tokens: the error carries what it had spent.
-export type ClaudeCodeFailure = Error & { partial?: Pick<ClaudeCodeResult, "text" | "turns" | "usage" | "costUsd" | "spentLive"> };
 
 // Tests swap in a fake `query` (Claude Code itself can't run in the test suite).
 type QueryFn = (p: { prompt: AsyncIterable<SDKUserMessage>; options: Options }) => AsyncIterable<SDKMessage>;
@@ -163,7 +132,7 @@ export function setQuietLimitForTests(ms: number | null, every = 10) {
   quietCheck = ms === null ? 15_000 : every;
 }
 
-export async function runClaudeCode(r: ClaudeCodeRun): Promise<ClaudeCodeResult> {
+export async function runClaudeCode(r: ClaudeCodeRun): Promise<CliResult> {
   const login = await claudeLogin();
   if (!login.ok) throw new Error(login.problem);
   const query: QueryFn = queryOverride ?? ((await import("@anthropic-ai/claude-agent-sdk")).query as unknown as QueryFn);
@@ -273,7 +242,7 @@ export async function runClaudeCode(r: ClaudeCodeRun): Promise<ClaudeCodeResult>
     if (delta > 0) { spentLive += delta; r.onSpend?.(delta); }
     if (r.overBudget?.() && !abort.signal.aborted) { budgetStop = true; abort.abort(); }
   };
-  const stopped = (): ClaudeCodeResult => budgetStop
+  const stopped = (): CliResult => budgetStop
     ? { ...soFar(), status: "over_budget", text: text + `\n\n[Stopped: this ${w("expedition")} reached its budget.]` }
     : { ...soFar(), status: "stopped", text: text + "\n\n[Stopped by the user.]" };
   // The watch for a session gone quiet (QUIET_LIMIT_MS). calls: the tool calls asked for and not
@@ -381,9 +350,9 @@ export async function runClaudeCode(r: ClaudeCodeRun): Promise<ClaudeCodeResult>
 }
 
 // If the plan's usage limit is why it failed, say that (and when it resets) instead of a raw error.
-function failure(err: any, partial: ClaudeCodeFailure["partial"]): ClaudeCodeFailure {
+function failure(err: any, partial: CliFailure["partial"]): CliFailure {
   const until = pausedUntil();
-  const e: ClaudeCodeFailure = until ? new Error(pauseMessage(until)) : err instanceof Error ? err : new Error(String(err));
+  const e: CliFailure = until ? new Error(pauseMessage(until)) : err instanceof Error ? err : new Error(String(err));
   e.partial = partial;
   return e;
 }
