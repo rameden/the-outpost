@@ -1,6 +1,8 @@
 // The doors into the outposts that are open only while something runs, at a port nobody could
 // know beforehand: the star chart (HUB_PORT may be anything, and an outpost it didn't start isn't
-// told where it is), and the page a dev server puts in front of an outpost (npm run ui).
+// told where it is), the page a dev server puts in front of an outpost (npm run ui), and an
+// outpost's own server (one started on a port of its own choosing, CAMP_PORT, is at a port its
+// folder doesn't say, and the first outpost's folder isn't in the outposts' folder at all).
 //
 // Whoever opens one leaves a note of it in the outposts' folder (.doors/<port>.json: its pid and
 // what it is) and takes the note away when it stops. The crew's browser is kept out of every door
@@ -11,7 +13,7 @@ import { mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "nod
 import { join } from "node:path";
 import { outpostsHome } from "../../config/outpost.js";
 
-export type Door = { port: number; what: "chart" | "page"; name?: string };
+export type Door = { port: number; what: "chart" | "page" | "outpost"; name?: string };
 
 const folder = (home: string) => join(home, ".doors");
 const alive = (pid: number) => {
@@ -49,7 +51,7 @@ export function openDoors(home = outpostsHome()): Door[] {
     try {
       const note = JSON.parse(readFileSync(join(folder(home), n), "utf8")) as { pid?: unknown; what?: unknown; name?: unknown };
       if (typeof note.pid !== "number" || !alive(note.pid)) continue;
-      if (note.what !== "chart" && note.what !== "page") continue;
+      if (note.what !== "chart" && note.what !== "page" && note.what !== "outpost") continue;
       out.push({ port: Number(m[1]), what: note.what, ...(typeof note.name === "string" ? { name: note.name.slice(0, 80) } : {}) });
     } catch { /* half-written, or not a note */ }
   }
