@@ -49,16 +49,36 @@ export const secretName = (name: string): boolean => {
   return credentialName(n) || wordsOf(n).some((w) => REQUEST_WORD.test(w)) || /^(code|key|tokens)$/i.test(n);
 };
 
+// A name that's a secret's but for what makes it read as a count: a plural (refresh_tokens,
+// api_keys) or an ending that's a number by nature (access_token_max, token_limit, token_count).
+// Whether it's a count is up to its value: max_tokens=1024 is, refresh_tokens=abc and
+// {"api_tokens":["sk-…"]} aren't. (Judged by the name alone, as the bug reports must, it would be
+// kept either way.)
+const COUNT_END = /(count|max|total|limit|budget|length)$/;
+const countName = (name: string): boolean => {
+  if (secretName(name)) return false;
+  let n = name;
+  try { n = decodeURIComponent(name); } catch { /* as it is */ }
+  const words = wordsOf(n), last = words.length - 1;
+  const bare = words.map((w, i) => (i === last && i > 0 ? w.replace(COUNT_END, "") : w)).filter(Boolean).map((w) => w.replace(/([^s])s$/, "$1")).join("_");
+  return bare !== words.join("_") && secretName(bare);
+};
+// A number, or a value that's only one: a few digits, as a query or a form writes it.
+const isCount = (value: unknown) => typeof value === "number" || (typeof value === "string" && /^\d{1,12}$/.test(value.trim()));
+// Does a name with this value hold a key or token?
+export const secretField = (name: string, value: unknown): boolean => secretName(name) || (countName(name) && !isCount(value));
+
 // A header that signs in by being there (taken out without secrets), and one whose value looks like a key (masked).
 const signInHeader = (name: string) => isSecretHeader(name);
-const keyHeader = (name: string) => !signInHeader(name) && secretName(name);
+const keyHeader = (name: string, value: string) => !signInHeader(name) && secretField(name, value);
 // Headers that carry an address, whose parameters may hold a token.
 const ADDRESS_HEADERS = new Set(["location", "referer", "content-location"]);
 
-// name=value pairs joined by &, as written: does one have a secret's name, and the same with those
-// values masked (the rest untouched, not decoded and encoded again).
-const secretPairs = (pairs: string) => pairs.split("&").some((p) => p.includes("=") && secretName(p.slice(0, p.indexOf("="))));
-const maskPairs = (pairs: string) => pairs.split("&").map((p) => { const i = p.indexOf("="); return i > 0 && secretName(p.slice(0, i)) ? `${p.slice(0, i)}=${MASKED}` : p; }).join("&");
+// name=value pairs joined by &, as written: does one hold a secret, and the same with those values
+// masked (the rest untouched, not decoded and encoded again).
+const secretPair = (p: string) => { const i = p.indexOf("="); return i > 0 && secretField(p.slice(0, i), p.slice(i + 1)); };
+const secretPairs = (pairs: string) => pairs.split("&").some(secretPair);
+const maskPairs = (pairs: string) => pairs.split("&").map((p) => (secretPair(p) ? `${p.slice(0, p.indexOf("="))}=${MASKED}` : p)).join("&");
 // An address's parameters, in its query and in a fragment that carries them (#access_token=…, where
 // a sign-in hands a token back, or a hash router's #/callback?code=…).
 function paramsOf(url: string): { at: number; pairs: string }[] {
@@ -85,16 +105,16 @@ function shapeOf(body: string): { json: unknown } | "form" | "other" {
   if (/^[[{]/.test(t)) { try { return { json: JSON.parse(t) }; } catch { return "other"; } }
   return FORM.test(t) ? "form" : "other";
 }
-// A JSON value with a secret's name as a key anywhere in it, however deep.
+// A JSON value with a key or token in it anywhere, however deep.
 const secretJson = (v: unknown): boolean => Array.isArray(v) ? v.some(secretJson)
-  : !!v && typeof v === "object" && Object.entries(v).some(([k, x]) => secretName(k) || secretJson(x));
+  : !!v && typeof v === "object" && Object.entries(v).some(([k, x]) => secretField(k, x) || secretJson(x));
 const secretBody = (body: string) => { const s = shapeOf(body); return s === "form" ? secretPairs(body.trim()) : s !== "other" && secretJson(s.json); };
 
 // Does the request carry anything that signs whoever has it in: a cookie, a sign-in header, or a
 // value that looks like a key or token (in a header, the address, or a JSON or form body)?
 export function holdsSecrets(d: BrowserRequestDetails): boolean {
   const headers = [...Object.entries(d.requestHeaders), ...Object.entries(d.responseHeaders ?? {})];
-  if (headers.some(([k]) => signInHeader(k) || keyHeader(k))) return true;
+  if (headers.some(([k, v]) => signInHeader(k) || keyHeader(k, v))) return true;
   if (secretAddress(d.url)) return true;
   if (headers.some(([k, v]) => ADDRESS_HEADERS.has(k.toLowerCase()) && secretAddress(v))) return true;
   return !!d.postData && secretBody(d.postData);
@@ -105,7 +125,7 @@ function headersOut(h: Record<string, string> | undefined, keep: boolean): [stri
   return Object.entries(h ?? {}).flatMap(([k, v]): [string, string][] => {
     if (keep) return [[k, v]];
     if (signInHeader(k)) return [];
-    if (keyHeader(k)) return [[k, MASKED]];
+    if (keyHeader(k, v)) return [[k, MASKED]];
     return [[k, ADDRESS_HEADERS.has(k.toLowerCase()) ? maskAddress(v) : v]];
   });
 }

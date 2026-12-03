@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test } from "vitest";
 import type { BrowserRequestDetails } from "../../../src/shared/browser.ts";
-import { curlOf, harName, harOf, holdsSecrets, secretName, shellQuote } from "./requestExport.ts";
+import { curlOf, harName, harOf, holdsSecrets, secretField, secretName, shellQuote } from "./requestExport.ts";
 
 const req = (o: Partial<BrowserRequestDetails> = {}): BrowserRequestDetails => ({
   tab: "T1", id: "1", url: "https://example.com/api?q=1&r=two", method: "GET", type: "Fetch", at: Date.UTC(2026, 11, 3, 9, 30), done: true,
@@ -162,6 +162,41 @@ test("names are judged by their words: passengers, className and footprint aren'
     expect(without, name).toContain(`'${name}=[masked]&x=1'`);
   }
   expect(secretName("Access-Control-Allow-Credentials")).toBe(false);
+});
+
+// What a name may be kept for is decided by its value when only that it reads as a count excuses
+// it: a number is a count; a string, an array or an object is a key or token.
+test("a name that's a secret's but for reading as a count is kept only with a number in it: max_tokens=1024 is, refresh_tokens=abc isn't", () => {
+  const without = (d: BrowserRequestDetails) => ({ curl: curlOf(d, { secrets: false }), har: harOf([d], { secrets: false }).log.entries[0] });
+  const COUNTS = ["refresh_tokens", "user_tokens", "api_tokens", "access_token_max", "max_tokens", "total_tokens", "prompt_tokens", "token_count", "token_limit", "tokenLength"];
+  const SECRETS = ["access_token", "refresh_token", "id_token", "tokens", "token", "max_access_token", "limit_token"];
+  for (const name of [...COUNTS, ...SECRETS]) {
+    const byName = SECRETS.includes(name);
+    expect(secretField(name, 1024), name).toBe(byName);
+    expect(secretField(name, "50"), name).toBe(byName);
+    for (const value of ["abc", "sk-live-1", ["sk-1"], { v: "x" }, "12345678901234567890"]) expect(secretField(name, value), `${name}=${JSON.stringify(value)}`).toBe(true);
+    // As a query, a form, a header and JSON, with a number and without.
+    const n = without(req({ url: `https://example.com/?${name}=50&page=2`, method: "POST", postData: `${name}=7&x=1`, requestHeaders: { [`X-${name}`]: "9" } }));
+    const s = without(req({ url: `https://example.com/?${name}=abc&page=2`, method: "POST", postData: `${name}=abc&x=1`, requestHeaders: { [`X-${name}`]: "abc" } }));
+    expect(n.curl.command, name).toContain(byName ? `${name}=[masked]&page=2` : `${name}=50&page=2`);
+    expect(n.curl.command, name).toContain(byName ? `'${name}=[masked]&x=1'` : `'${name}=7&x=1'`);
+    // ("tokens" alone is a secret's name; X-Tokens is one only with something but a number in it.)
+    expect(n.curl.command, name).toContain(byName && name !== "tokens" ? `'X-${name}: [masked]'` : `'X-${name}: 9'`);
+    expect(s.curl.command, name).toContain(`${name}=[masked]&page=2`);
+    expect(s.curl.command, name).toContain(`'${name}=[masked]&x=1'`);
+    expect(s.curl.command, name).toContain(`'X-${name}: [masked]'`);
+    expect(s.har.request.queryString.find((p) => p.name === name)?.value, name).toBe("[masked]");
+    expect(holdsSecrets(req({ url: `https://example.com/?${name}=50` })), name).toBe(byName);
+    expect(holdsSecrets(req({ url: `https://example.com/?${name}=abc` })), name).toBe(true);
+    for (const [value, secret] of [[1024, byName], ["sk-1", true], [["sk-1"], true], [{ value: "sk-1" }, true]] as const) {
+      const body = JSON.stringify({ model: "m", usage: { [name]: value } });
+      const c = curlOf(req({ method: "POST", postData: body }), { secrets: false });
+      expect(c.body, body).toBe(secret ? "secret" : "sent");
+      if (!secret) expect(c.command, body).toContain(`--data-raw '${body}'`);
+    }
+  }
+  // And names that aren't about a key or token at all are kept, whatever they hold.
+  for (const name of ["passengers", "className", "footprint", "status", "page_count"]) expect(secretField(name, "abc"), name).toBe(false);
 });
 
 test("without secrets a JSON body is never written out again: kept byte for byte with nothing in it, left out with a key or token anywhere in it", () => {
