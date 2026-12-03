@@ -71,7 +71,7 @@ export const memoryRoutes: Route[] = [
 
   post("/api/memory/meaning", { on: sent }, ({ res, body }) => {
     setSemanticRecall(body.on !== false);
-    if (body.on !== false) void catchUp(); // fetches the model if it isn't here yet, and embeds what has no vector: in its own time
+    if (body.on !== false) void catchUp(); // embeds what has no vector, in its own time (fetching the model first if there's something to embed and it isn't here yet)
     emit({ type: "changed", what: "memory" });
     return send(res, 200, { ok: true, meaning: meaningStatus() });
   }, { fails: memoryFault }),
