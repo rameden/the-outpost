@@ -1,11 +1,11 @@
-// How Winter's drift changes while you watch (scenes/Ground.tsx keeps it; utils/snowdrift.ts
-// has its shape): snow lands on it a pixel at a time, faster while the crew are at work, and only
-// the elves clear it, a shovel's path at a time (or it melts, when you ask it to). Like snowdrift.ts this
-// knows nothing of the page: the drift is a row of columns, each a whole number of pixels deep.
+// How a scene's drift changes while you watch, whatever it's made of (useDrift.ts keeps it;
+// utils/snowdrift.ts has its shape; the pack says what falls: Winter's snow, New Year's confetti):
+// it lands a pixel at a time, faster while the crew are at work, and only the visitors clear it, a
+// path at a time (or it goes of itself, when you ask it to). Like snowdrift.ts this knows nothing of
+// the page: the drift is a row of columns, each a whole number of pixels deep.
 
-
-// How deep it may get at the top of a mound, in pixels: ten on the first of December, twenty by
-// Twelfth Night (the date's depth, 0 to 1, from snowDepth).
+// How deep it may get at the top of a mound, in pixels: ten at the start of the pack's season, twenty
+// at its end (the pack's depth for the date, 0 to 1: Winter's from snowDepth).
 const CEILING_LEAST = 10, CEILING_MOST = 20;
 export const ceilingRows = (depth: number | null) => CEILING_LEAST + Math.round(Math.min(1, Math.max(0, depth ?? 0)) * (CEILING_MOST - CEILING_LEAST));
 
@@ -24,16 +24,16 @@ export function fresh(columns: number, ceiling: number): number[] {
   return moundCaps(columns, Math.max(2, Math.round(ceiling * 0.3)));
 }
 
-// How fast it comes down, as flakes a second over `columns` columns: idle, a pixel's depth all along
+// How fast it comes down, as pixels a second over `columns` columns: idle, a pixel's depth all along
 // the window every two and a half minutes; with the crew at work, every forty seconds, faster still
 // for more of them at once (up to three times as fast).
-export function flakesPerSecond(columns: number, busy: number): number {
+export function fallPerSecond(columns: number, busy: number): number {
   if (busy <= 0) return columns / 150;
   return (columns / 40) * Math.min(3, 1 + (busy - 1) * 0.5);
 }
 
-// One flake lands on column `i`: it rolls down into a lower neighbour with room under its cap (so
-// snow lies no steeper than a pixel from one column to the next), then settles, if there's room
+// One pixel of it lands on column `i`: it rolls down into a lower neighbour with room under its cap (so
+// it lies no steeper than a pixel from one column to the next), then settles, if there's room
 // under its own column's cap. It changes `heights` in place; true if it settled.
 export function settle(heights: number[], i: number, caps: readonly number[], rand: () => number = Math.random): boolean {
   const n = heights.length;
@@ -50,9 +50,9 @@ export function settle(heights: number[], i: number, caps: readonly number[], ra
   return true;
 }
 
-// `count` flakes, each on a column picked at random, more often over a mound (the wind leaves more
+// `count` pixels of it, each on a column picked at random, more often over a mound (the wind leaves more
 // there), so it builds into mounds and dips rather than a flat layer. How many settled.
-export function snowfall(heights: number[], count: number, caps: readonly number[], rand: () => number = Math.random): number {
+export function fall(heights: number[], count: number, caps: readonly number[], rand: () => number = Math.random): number {
   let settled = 0;
   for (let k = 0; k < count; k++) {
     let i = Math.floor(rand() * heights.length);
@@ -63,14 +63,14 @@ export function snowfall(heights: number[], count: number, caps: readonly number
 }
 
 // The drift for a window of another width: the columns it had, cut off or carried on with the
-// last one's depth (snow doesn't vanish when the window's made wider).
+// last one's depth (it doesn't vanish when the window's made wider).
 export function resample(heights: readonly number[], columns: number): number[] {
   const last = heights.length ? heights[heights.length - 1] : 0;
   return Array.from({ length: Math.max(0, columns) }, (_, i) => (i < heights.length ? heights[i] : last));
 }
 
-// A shovel clears the columns within `reach` px of `x` down to `keep` pixels, but for any it spares
-// (what the elves have built: their castle and forts). How many it took.
+// A visitor clearing it (Winter's elves with a shovel) clears the columns within `reach` px of `x`
+// down to `keep` pixels, but for any it spares (what the visitors have built, and the forts). How many it took.
 export function dig(heights: number[], px: number, x: number, reach = px * 4, keep = 0, spare: (column: number) => boolean = () => false): number {
   let took = 0;
   const from = Math.max(0, Math.floor((x - reach) / px)), to = Math.min(heights.length - 1, Math.floor((x + reach) / px));
@@ -86,22 +86,23 @@ export function fullness(heights: readonly number[], caps: readonly number[]): n
   return room ? have / room : 0;
 }
 
-// When an idle camp calls the elves out to shovel: not while the crew are at work, not until it's
-// been quiet a little while, only once the drift's nearly full (the elves' games come first),
+// When an idle camp calls the visitors out to clear it: not while the crew are at work, not until it's
+// been quiet a little while, only once the drift's nearly full (the visitors' games come first),
 // and not again straight after.
-export const SHOVEL_WHEN = { quietMs: 30_000, full: 0.85, againMs: 90_000 } as const;
-export function wantsShovel(full: number, busy: number, quietMs: number, sinceLastMs: number): boolean {
-  return busy <= 0 && quietMs >= SHOVEL_WHEN.quietMs && full >= SHOVEL_WHEN.full && sinceLastMs >= SHOVEL_WHEN.againMs;
+export const CLEAR_WHEN = { quietMs: 30_000, full: 0.85, againMs: 90_000 } as const;
+export function wantsClearing(full: number, busy: number, quietMs: number, sinceLastMs: number): boolean {
+  return busy <= 0 && quietMs >= CLEAR_WHEN.quietMs && full >= CLEAR_WHEN.full && sinceLastMs >= CLEAR_WHEN.againMs;
 }
 
-// ---------- Snow forts ----------
+// ---------- Forts ----------
 
 // A fort is built from the drift once it's deep enough, two of them, one in each half of the window
-// facing the other: as far from the middle as the snow is deep, and nowhere it hasn't room to
-// stand (under the Composer). Each stands on the snow under it, and falls when that's dug or melted.
+// facing the other (Winter's snow forts, New Year's crates): as far from the middle as the drift is
+// deep, and nowhere it hasn't room to stand (under the Composer). Each stands on the drift under it,
+// and falls when that's dug or goes.
 export const FORT_COLUMNS = 10;  // how wide a fort is, in drift pixels
-export const FORT_NEEDS = 6;     // how deep the snow under one must be, all along it, for it to stand
-export interface Fort { column: number; faces: -1 | 1; base: number } // its left column, which way it faces, and the snow it stands on (pixels)
+export const FORT_NEEDS = 6;     // how deep the drift under one must be, all along it, for it to stand
+export interface Fort { column: number; faces: -1 | 1; base: number } // its left column, which way it faces, and the drift it stands on (pixels)
 
 // Where the two forts go, for these caps: the column in each half, around a fifth of the way in from
 // its edge, with the most room under it. null for a half with nowhere room enough.
@@ -119,7 +120,7 @@ export function fortSpots(caps: readonly number[]): ({ column: number; faces: -1
   return [left >= 0 ? { column: left, faces: 1 } : null, right >= 0 ? { column: right, faces: -1 } : null];
 }
 
-// The forts standing now: at their spots, where the snow all along one is deep enough.
+// The forts standing now: at their spots, where the drift all along one is deep enough.
 export function forts(heights: readonly number[], spots: readonly ({ column: number; faces: -1 | 1 } | null)[]): Fort[] {
   return spots.flatMap((spot): Fort[] => {
     if (!spot) return [];

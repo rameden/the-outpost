@@ -410,12 +410,16 @@ function toPrompt(system: string, task: RequestContent, images: boolean, without
   })];
 }
 
-// A runner whose last check (selfTest, below) found a tool of its own within reach isn't run
-// again until a check passes. Kept in this process only: it is forgotten when the outpost restarts.
+// A runner that a check (selfTest, below) found with a tool of its own within reach isn't run
+// again until a check passes: one that confirmed nothing since doesn't let it back. Kept in this
+// process only: it is forgotten when the outpost restarts.
 const heldBack = new Map<RunnerId, string>();
+// What that check found, while the runner is held back. The one answer to "is it held back?":
+// a run is refused by it here, and the pickers leave the runner out by it (runnerState).
+export const heldBackFor = (id: RunnerId): string | undefined => heldBack.get(id);
 export function runAcp(r: AcpRun): Promise<AcpResult> {
-  const held = heldBack.get(r.runner);
-  if (held) return Promise.reject(new Error(`${RUNNERS[r.runner].name} isn't run: when it was last checked, ${held} Check it again under Settings → Models once that is understood.`));
+  const held = heldBackFor(r.runner);
+  if (held) return Promise.reject(new Error(`${RUNNERS[r.runner].name} isn't run: when it was last checked, ${held.replace(/^./, (c) => c.toLowerCase())} Check it again under Settings → Models once that is understood.`));
   return session(r);
 }
 
@@ -492,9 +496,21 @@ async function session(r: AcpRun): Promise<AcpResult> {
   // input or name that the camp is still working on (it gave up waiting: the model may ask again,
   // and that second asking brings an answer of its own). A failed call with none of those ran
   // nothing, as far as it says: a tool the model made up, or one the CLI itself refused.
-  type Answered = { id: string; name: string; input: unknown; same: string; done: boolean; at: number; failed: boolean; taken: boolean };
+  // Reports arrive in no sure order, so who took an answer, and on what, is kept (`by`), and a
+  // better claim that comes later is heard:
+  //   - a failed report left with no answer, when an errored answer it has as good a claim to
+  //     went to a report that says its call completed: one of the two ran without the camp;
+  //   - a report that takes an answer by its input, when another answer for that same call (the
+  //     same tool and input: asked again, say) went to a completed report on less than that.
+  //     From then on that call's other answers go by its input alone, so one the CLI never
+  //     reports (it gave up, asked again, and says it was one call) stays spare.
+  // All of this rests on what the CLI reports. A tool of its own that it never reports, or
+  // reports as the camp's own call would be, can't be seen from here: the flags it starts with
+  // and the check (selfTest) are what keep those out of reach.
+  type Answered = { id: string; name: string; input: unknown; same: string; done: boolean; at: number; failed: boolean; taken: boolean;
+    by?: { what: string; completed: boolean; claim: number } };
   const answers: Answered[] = [];
-  type Reported = { at: number; announced: boolean; settled: boolean; refused: boolean; kind?: string; title?: string; name?: string; rawInput?: unknown };
+  type Reported = { at: number; announced: boolean; settled: boolean; refused: boolean; kind?: string; title?: string; name?: string; rawInput?: unknown; acts?: boolean };
   const reports = new Map<string, Reported>();
   let unnamed = 0;
   // Ids for the transcript: this run's own, so a task picked up again (whose transcript already
@@ -551,24 +567,44 @@ async function session(r: AcpRun): Promise<AcpResult> {
     if (typeof u.title === "string") t.title = u.title;
     if (typeof u.name === "string") t.name = u.name;
     if (u.rawInput !== undefined) t.rawInput = u.rawInput;
+    if ((Array.isArray(u.locations) && u.locations.length > 0) || (Array.isArray(u.content) && u.content.some((c: any) => c?.type === "diff" || c?.type === "terminal"))) t.acts = true;
     if (!terminal || t.settled) return; // said twice, it is still one call
     t.settled = true;
-    if (t.kind === "think" || t.kind === "switch_mode") return; // its own bookkeeping: nothing is read, written or run
+    // Its own bookkeeping: nothing is read, written or run. The kind is the CLI's own word for
+    // the call, so it is taken only from a report that names no file, change or terminal.
+    if ((t.kind === "think" || t.kind === "switch_mode") && !t.acts) return;
     const told = t, completed = u.status === "completed";
+    const what = oneLine(told.title ?? told.name ?? told.kind ?? "a tool");
     const input = told.rawInput !== undefined ? canonical(told.rawInput) : null;
     const sameInput = (a: Answered) => input !== null && a.same === input;
     const byName = (a: Answered) => (told.name !== undefined ? told.name === a.name || (told.name.includes(CAMP_SERVER) && told.name.endsWith(a.name)) : !!told.title?.includes(a.name));
     const first = (list: Answered[]) => (completed ? list.find((a) => !a.failed) : undefined) ?? list[0];
+    const after = (a: Answered) => told.announced && a.at >= told.at;
+    // How good a claim it has on an answer: its input (3), its name (2), or only that it was
+    // announced before the answer was given (1).
+    const claim = (a: Answered) => (sameInput(a) ? 3 : byName(a) && (after(a) || !told.announced) ? 2 : after(a) ? 1 : 0);
+    const sameCall = (a: Answered, b: Answered) => a !== b && a.name === b.name && a.same === b.same;
     const open = told.refused ? [] : answers.filter((a) => !a.taken);
     const given = open.filter((a) => a.done && (completed || a.failed));
-    const since = given.filter((a) => told.announced && a.at >= told.at);
+    // What may be taken on less than its input: not an answer for a call whose input this CLI has shown it reports.
+    const loose = (list: Answered[]) => list.filter((a) => !answers.some((b) => sameCall(a, b) && b.by?.claim === 3));
+    const since = loose(given).filter(after);
     const mine = first(given.filter(sameInput)) ?? first(since.filter(byName)) ?? first(since)
-      ?? (told.announced ? undefined : first(given.filter(byName)))
-      ?? (completed ? undefined : open.find(sameInput) ?? open.find((a) => !a.done && byName(a)));
-    if (mine) { mine.taken = true; return; }
-    const what = oneLine(told.title ?? told.name ?? told.kind ?? "a tool");
-    if (u.status === "failed") { r.onStray?.(what, "failed"); return; }
-    if (!ended) { ownTool = what; cancel("own_tool"); }
+      ?? (told.announced ? undefined : first(loose(given).filter(byName)))
+      ?? (completed ? undefined : open.find(sameInput) ?? loose(open).find((a) => !a.done && byName(a)));
+    const ownTools = (which: string) => { if (!ended) { ownTool = which; cancel("own_tool"); } };
+    if (mine) {
+      mine.taken = true;
+      mine.by = { what, completed, claim: sameInput(mine) ? 3 : byName(mine) ? 2 : 1 };
+      const ahead = mine.by.claim === 3 ? answers.find((a) => sameCall(a, mine) && a.by?.completed && a.by.claim < 3) : undefined;
+      if (ahead) ownTools(ahead.by!.what);
+      return;
+    }
+    if (completed) return ownTools(what);
+    // (The one that says it completed is the one named: a call that failed changed nothing either way.)
+    const robbed = told.refused ? undefined : answers.find((a) => a.failed && a.by?.completed && claim(a) >= a.by.claim);
+    if (robbed) ownTools(robbed.by!.what);
+    else r.onStray?.(what, "failed");
   };
 
   try {
@@ -739,7 +775,7 @@ export async function selfTest(id: RunnerId, connect: RunnerConnect, on: { key?:
   const done = (t: Omit<SelfTest, "ok"> & { ok?: boolean }): SelfTest => {
     const out: SelfTest = { ...t, ok: t.ran && t.reached && !t.unsafe && (t.ok ?? true) };
     selfTests.set(`${id}:${connect}`, out);
-    if (out.unsafe) heldBack.set(id, out.text.replace(/^./, (c) => c.toLowerCase()));
+    if (out.unsafe) heldBack.set(id, out.text);
     else if (out.ok) heldBack.delete(id);
     return out;
   };

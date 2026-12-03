@@ -4,7 +4,7 @@
 // siege brings the castle down and they build it again.
 import { BUILD, CASTLE, CASTLE_COLUMNS, CASTLE_HOLDS, FLAG_COLUMN, WINDOWS, WINDOW_TALL, castleBase, castleSpot, roofRow, wantsBuild } from "../../utils/snowcastle.ts";
 import { snowDepth } from "../../utils/snowdrift.ts";
-import { FORT_COLUMNS, fortSpots, forts } from "../../utils/snowpack.ts";
+import { FORT_COLUMNS, fortSpots, forts } from "../drift.ts";
 import { ELF, ELVES } from "../../visitors/elves.ts";
 import type { Pack } from "../scene.ts";
 // Its looks, loaded with it (scenes/packs.ts): the castle, then what the elves get up to.
@@ -37,7 +37,7 @@ export const WINTER: Pack = {
   words: {
     what: "snow",
     clear: "Clear", clearing: "Clearing…", clearTitle: "Clear: call the elves out to shovel the snow away", clearingTitle: "The elves are out clearing the snow",
-    melt: "Melt", melting: "Melting…", meltTitle: "Melt: melt the snow away", meltingTitle: "The snow is melting",
+    away: "Melt", goingAway: "Melting…", awayTitle: "Melt: melt the snow away", goingAwayTitle: "The snow is melting",
   },
   build: {
     shape: CASTLE,

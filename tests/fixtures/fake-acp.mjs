@@ -13,23 +13,31 @@
 //                            all; late: true, only once the call has been answered; terse: true, in
 //                            one report when it's over, with no input; giveUp: ms, it stops waiting
 //                            after that long, reports the call failed, and makes the same call again
+//                            (quiet: true, it says nothing of giving up: the one report stands for
+//                            both); beside: { own: title, args }, a tool of its own is announced
+//                            with the call and reported as completed once the camp has answered,
+//                            ahead of the call's own report
 //     { parallel: [{ name, args }, …] }  calls those tools all at once
 //     { check: true }        calls the first tool it was given with the {"word": …} its prompt names
 //     { permission: title }  asks leave to use a tool of its own, and says what it was told
 //     { own: title }         reports a tool of its own as finished, without asking. With pending: true
-//                            it reports it as about to run first, as a real one would
-//     { think: title }       reports a "think" call of its own, whose kind only its first report says
+//                            it reports it as about to run first, as a real one would; args: its
+//                            input; failed: true, it reports that it failed (so does a call that
+//                            never reached the camp)
+//     { think: title }       reports a "think" call of its own, whose kind only its first report says.
+//                            With touches: path, the report names a file it worked on
 //     { crash: true }        exits mid-turn      { hang: true }  never answers
 //     { answerThenExit: n }  exits with code n while its answer to the prompt is still on its way out
 //   usage: {...}             token counts in the prompt's answer      stop: its stopReason
-//   newError: { code, message }  what session/new fails with      slowNew: ms  how long it takes to answer
+//   newError: { code, message }  what session/new fails with
+//   newWhen: path            session/new isn't answered until that file is there
 //   ignoreCancel: true       session/cancel changes nothing
 //   stubborn: true           it doesn't end when asked to (its stdin closing, SIGTERM)
 //   helper: true             it starts a process of its own that outlives it, and logs that one's pid
 //   progress: true           its tool calls ask to hear of progress, and what it hears is logged
 // FAKE_ACP_LOG: a file it appends what it was started with and sent (argument list, its pid, the
 // names of a few environment variables, requests), a JSON line each.
-import { appendFileSync } from "node:fs";
+import { appendFileSync, existsSync } from "node:fs";
 import { spawn } from "node:child_process";
 import { createInterface } from "node:readline";
 
@@ -95,16 +103,21 @@ async function useTool(tool, how = {}) {
   const toolCallId = `t${++call}`;
   const announce = () => update({ sessionUpdate: "tool_call", toolCallId, title: tool.name, kind: "other", status: "pending", rawInput: tool.args });
   if (!how.late && !how.terse) announce();
+  const beside = how.beside ? `o${++call}` : null;
+  if (beside) update({ sessionUpdate: "tool_call", toolCallId: beside, title: how.beside.own, kind: "execute", status: "pending", ...(how.beside.args ? { rawInput: how.beside.args } : {}) });
   const params = { name: tool.name, arguments: tool.args ?? {}, ...(cfg.progress ? { _meta: { progressToken: `p-${toolCallId}` } } : {}) };
   if (how.giveUp) {
     const stop = new AbortController();
     mcpCall("tools/call", params, stop.signal).catch(() => {});
     await wait(how.giveUp);
     stop.abort();
-    update({ sessionUpdate: "tool_call_update", toolCallId, status: "failed" });
-    return useTool(tool);
+    if (!how.quiet) {
+      update({ sessionUpdate: "tool_call_update", toolCallId, status: "failed" });
+      return useTool(tool);
+    }
   }
   const out = await mcpCall("tools/call", params);
+  if (beside) update({ sessionUpdate: "tool_call_update", toolCallId: beside, status: "completed" });
   if (how.late) announce();
   if (how.terse) update({ sessionUpdate: "tool_call", toolCallId, title: tool.name, kind: "other", status: out?.isError ? "failed" : "completed" });
   else if (!how.silent) for (let i = 0; i < (how.twice ? 2 : 1); i++) update({ sessionUpdate: "tool_call_update", toolCallId, status: out?.isError ? "failed" : "completed" });
@@ -123,14 +136,16 @@ async function prompt(id, text) {
         options: [{ optionId: "yes", name: "Allow", kind: "allow_once" }, { optionId: "always", name: "Always", kind: "allow_always" }, { optionId: "no", name: "Reject", kind: "reject_once" }] });
       update({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: `[permission: ${res?.outcome?.optionId ?? res?.outcome?.outcome}]` } });
     }
-    if (step.own && step.pending) {
-      const toolCallId = `o${++call}`;
-      update({ sessionUpdate: "tool_call", toolCallId, title: step.own, kind: "read", status: "pending" });
-      update({ sessionUpdate: "tool_call_update", toolCallId, status: "completed" });
-    } else if (step.own) update({ sessionUpdate: "tool_call", toolCallId: `o${++call}`, title: step.own, kind: "read", status: "completed" });
+    if (step.own) {
+      const toolCallId = `o${++call}`, input = step.args ? { rawInput: step.args } : {};
+      if (step.pending || step.failed) {
+        update({ sessionUpdate: "tool_call", toolCallId, title: step.own, kind: "read", status: "pending", ...input });
+        update({ sessionUpdate: "tool_call_update", toolCallId, status: step.failed ? "failed" : "completed" });
+      } else update({ sessionUpdate: "tool_call", toolCallId, title: step.own, kind: "read", status: "completed", ...input });
+    }
     if (step.think) {
       const toolCallId = `k${++call}`;
-      update({ sessionUpdate: "tool_call", toolCallId, title: step.think, kind: "think", status: "in_progress" });
+      update({ sessionUpdate: "tool_call", toolCallId, title: step.think, kind: "think", status: "in_progress", ...(step.touches ? { locations: [{ path: step.touches }] } : {}) });
       update({ sessionUpdate: "tool_call_update", toolCallId, status: "completed" });
     }
     if (step.crash) process.exit(3);
@@ -158,7 +173,7 @@ createInterface({ input: process.stdin }).on("line", async (line) => {
   log({ got: m.method, params: m.method === "session/prompt" ? { prompt: m.params.prompt.map((b) => b.type === "text" ? b.text.slice(0, 4000) : `[${b.type}]`) } : m.params });
   if (m.method === "initialize") return send({ id: m.id, result: { protocolVersion: cfg.version ?? 1, agentCapabilities: { loadSession: false, promptCapabilities: { image: true }, mcpCapabilities: { http: cfg.http !== false, sse: false } }, authMethods: [] } });
   if (m.method === "session/new") {
-    if (cfg.slowNew) await wait(cfg.slowNew);
+    while (cfg.newWhen && !existsSync(cfg.newWhen)) await wait(20);
     if (cfg.auth) return send({ id: m.id, error: { code: -32000, message: "Authentication required" } });
     if (cfg.newError) return send({ id: m.id, error: cfg.newError });
     mcp = m.params.mcpServers?.[0] ?? null;

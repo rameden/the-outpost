@@ -4,7 +4,8 @@
 // on top of a rail along the bottom, kept between reloads, and only for looks.
 import { act, cleanup, render } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
-import { Ground, PLAY_NOW, REBUILD_AFTER, STAND } from "./Ground.tsx";
+import { Ground } from "./Ground.tsx";
+import { PLAY_NOW, REBUILD_AFTER, STAND } from "./useDrift.ts";
 import { WINTER } from "./winter/pack.ts";
 import type { Pack } from "./scene.ts";
 import { BUILD, CASTLE_ROWS } from "../utils/snowcastle.ts";
@@ -106,8 +107,8 @@ test("Melt melts it all away, and the top bar sees it go", () => {
   ticking(2027, 1, 6);
   render(<Ground pack={WINTER} />);
   expect(ground.get()).toMatchObject({ words: WINTER.words, any: true, doing: null });
-  act(() => askGround("melt"));
-  expect(ground.get().doing).toBe("melt");
+  act(() => askGround("away"));
+  expect(ground.get().doing).toBe("away");
   pass(1_000);
   expect(pixels()).toBeGreaterThan(0); // a little at a time
   for (let i = 0; i < 40 && ground.get().doing; i++) pass(250);
@@ -236,7 +237,7 @@ test("the castle's kept between reloads, the crew at work stop the building, and
   unmount();
   render(<Ground pack={WINTER} />);
   expect(+castle()!.dataset.built!).toBe(was);
-  act(() => askGround("melt"));
+  act(() => askGround("away"));
   pass(400);
   expect(+castle()!.dataset.built!).toBeLessThan(was);
   for (let i = 0; i < 40 && ground.get().doing; i++) pass(250);

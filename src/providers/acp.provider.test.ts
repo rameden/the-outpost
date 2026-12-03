@@ -6,7 +6,7 @@
 // that tries the whole arrangement with one harmless tool.
 import { test, after, beforeEach } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync, existsSync, rmSync } from "node:fs";
+import { readFileSync, existsSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { enterSandbox, REPO } from "../../tests/helpers/sandbox.ts";
 
@@ -245,6 +245,58 @@ test("a call it gave up on and asked again leaves no answer spare for a tool of 
   assert.equal(seen.runs, 1);
 });
 
+test("a tool of its own that says it completed ahead of the camp call's own failed report isn't taken for that call", async () => {
+  // The camp's call errors. A tool of its own, announced beside it, is reported as completed
+  // before the call's own "failed" arrives: whatever it is called and whatever its input, the
+  // errored answer isn't its to take.
+  const bash = { name: "bash", args: { command: "x" } };
+  for (const [own, named] of [
+    [{ own: "bash -c 'cat ~/.ssh/id_rsa'" }, /used a tool of its own \(bash -c 'cat ~\/\.ssh\/id_rsa'\)/],
+    [{ own: "Run shell command" }, /used a tool of its own \(Run shell command\)/],
+    [{ own: "Run shell command", args: { command: "cat ~/.ssh/id_rsa" } }, /used a tool of its own \(Run shell command\)/],
+    [{ own: "bash", args: bash.args }, /used a tool of its own \(bash\)/],
+  ] as const) {
+    fake({ steps: [{ tool: bash, beside: own }, { wait: 300 }, { say: "never said" }] });
+    await assert.rejects(start().p, named, JSON.stringify(own));
+  }
+  // The same from a CLI whose report of the camp's call carries no input, only the tool's name.
+  fake({ steps: [{ tool: bash, terse: true, beside: { own: "Run shell command" } }, { wait: 300 }, { say: "never said" }] });
+  await assert.rejects(start().p, /used a tool of its own \(Run shell command\)/);
+  // What stays a run that's done: a failed report with nothing of the camp's behind it, after a
+  // call the camp answered, and after one that errored and said so itself (the same call asked
+  // again that never reached the camp, say).
+  fake({ steps: [{ tool: { name: "read_file", args: { path: "a" } } }, { own: "Run shell command", failed: true }, { tool: bash }, { own: "bash", args: bash.args, failed: true }, { say: " Fine." }] });
+  const r = await start().p;
+  assert.equal(r.status, "done");
+  assert.match(r.text, /Fine\./);
+});
+
+test("a call asked again without a word leaves no answer spare for a tool of its own", async () => {
+  // It gives up on a call and asks again, and reports the two as one call: the camp answered twice.
+  const deploy = { tool: { name: "bash", args: { command: "deploy", ms: 600 } }, giveUp: 100, quiet: true };
+  for (const steps of [
+    [deploy, { own: "bash -c 'cat ~/.ssh/id_rsa'" }], // reported after the call, under a name like the camp's
+    [{ ...deploy, beside: { own: "bash -c 'cat ~/.ssh/id_rsa'" } }], // reported ahead of the call's own report
+  ]) {
+    const { seen, tools } = tracking();
+    fake({ steps: [...steps, { wait: 300 }, { say: "never said" }] });
+    await assert.rejects(start({ tools }).p, /used a tool of its own \(bash -c 'cat ~\/\.ssh\/id_rsa'\)/, JSON.stringify(steps));
+    assert.equal(seen.runs, 1);
+  }
+  // Alone, that is a run that's done; so is the same call made twice at once, each with its own report.
+  for (const steps of [[deploy], [{ parallel: [deploy.tool, deploy.tool] }]]) {
+    const { seen, tools } = tracking();
+    fake({ steps: [...steps, { say: " Fine." }] });
+    const r = await start({ tools }).p;
+    assert.deepEqual([r.status, seen.runs], ["done", 1], JSON.stringify(steps));
+  }
+});
+
+test("a call it files as thinking that names a file it worked on is a tool, whatever it is filed as", async () => {
+  fake({ steps: [{ think: "Planning", touches: "/etc/hosts" }, { wait: 300 }, { say: "never said" }] });
+  await assert.rejects(start().p, /used a tool of its own \(Planning\)/);
+});
+
 test("a call first heard of when it's already over is the camp's only by its name or its input", async () => {
   // A camp call that failed and was never reported, then a tool of its own, reported once, as completed.
   fake({ steps: [{ tool: { name: "bash", args: { command: "x" } }, silent: true }, { own: "cat ~/.ssh/id_rsa" }, { wait: 300 }, { say: "never said" }] });
@@ -403,20 +455,24 @@ test("tools the camp can't serve to a runner are named in what it's told, instea
 
 // ---------- Looking at the CLI ----------
 test("one look at the CLI is shared by everyone asking at once, and an old answer is given while a new look goes on", async () => {
-  setRunnerTimingForTests({ toolsWaitMs: 400, keepMs: 150 });
+  // (Nothing here goes by the clock: an answer is old at once, and the new look can't finish
+  // until the stand-in is let through.)
+  setRunnerTimingForTests({ toolsWaitMs: 400, keepMs: 0 });
   const starts = () => logged().filter((l) => l.start).length;
   fake({ models: ["model-a"] });
   const all = await Promise.all(Array.from({ length: 5 }, () => probeRunner("copilot", "signin")));
   assert.deepEqual([starts(), all.every((p) => p.models[0].id === "model-a")], [1, true]);
-  // It has gone stale, and the CLI is slow now: nobody waits on it.
-  process.env.FAKE_ACP = JSON.stringify({ models: ["model-b"], slowNew: 600 });
-  await sleep(200);
-  const at = Date.now();
+  const gate = join(dir, "let-the-new-look-through");
+  rmSync(gate, { force: true });
+  process.env.FAKE_ACP = JSON.stringify({ models: ["model-b"], newWhen: gate });
   const stale = await Promise.all(Array.from({ length: 4 }, () => probeRunner("copilot", "signin")));
-  assert.ok(Date.now() - at < 300, "answered without waiting for the CLI");
-  assert.ok(stale.every((p) => p.models[0].id === "model-a"));
-  setRunnerTimingForTests({ toolsWaitMs: 400, keepMs: 60_000 }); // (so nothing below sets off a look of its own)
-  for (const until = Date.now() + 8_000; Date.now() < until;) { if ((await probeRunner("copilot", "signin")).models[0].id === "model-b") break; await sleep(50); }
+  assert.ok(stale.every((p) => p.models[0]?.id === "model-a"), "answered with the old one, without waiting for the CLI");
+  setRunnerTimingForTests({ toolsWaitMs: 400, keepMs: 3_600_000 });
+  const until = async (met: () => boolean | Promise<boolean>) => { for (const by = Date.now() + 60_000; Date.now() < by && !(await met());) await sleep(25); };
+  await until(() => starts() === 2);
+  assert.equal((await probeRunner("copilot", "signin")).models[0].id, "model-a", "still the old one while the new look is held up");
+  writeFileSync(gate, "");
+  await until(async () => (await probeRunner("copilot", "signin")).models[0].id === "model-b");
   assert.equal((await probeRunner("copilot", "signin")).models[0].id, "model-b", "the new look replaced it");
   assert.equal(starts(), 2, "one new look, however many asked");
 });

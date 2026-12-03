@@ -211,20 +211,20 @@ a.icon-btn { text-decoration: none; } /* the Outposts link, beside Views: an ico
 /* The top bar's Clear and Melt for the drift (scenes/GroundControls.tsx): chunky panel keys, raised on a
    darker lip and pushed in while their job runs, each with an indicator lamp: red while it's ready,
    green while its job runs, dark while there's nothing to do (data-state: ready, running, idle). */
-.snow-controls { display: inline-flex; align-items: center; gap: 6px; margin-right: 6px;
+.ground-controls { display: inline-flex; align-items: center; gap: 6px; margin-right: 6px;
   --lamp-red: #e5402f; --lamp-green: #3fd25a; --lamp-off: #4a2f2a; }
-.snow-btn { display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 9px 0 7px; border: 1px solid var(--border-strong); border-radius: 4px;
+.ground-btn { display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 9px 0 7px; border: 1px solid var(--border-strong); border-radius: 4px;
   background: linear-gradient(var(--surface), var(--surface-2)); color: var(--text); font: 600 10.5px/1 var(--mono); letter-spacing: .08em; text-transform: uppercase;
   box-shadow: 0 2px 0 var(--border-strong), inset 0 1px 0 rgb(255 255 255 / .35); cursor: pointer; transform: translateY(-1px);
   transition: transform .06s, box-shadow .06s, background .12s; }
-.snow-btn[data-state="ready"]:hover { background: linear-gradient(var(--surface), var(--accent-soft)); }
-.snow-btn[data-state="ready"]:active, .snow-btn[data-state="running"] { transform: translateY(1px); box-shadow: 0 0 0 var(--border-strong), inset 0 1px 3px rgb(0 0 0 / .25); background: var(--surface-2); }
-.snow-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.snow-btn:not([data-state="ready"]) { cursor: default; }
-.snow-btn[data-state="idle"] { color: var(--muted); box-shadow: 0 2px 0 var(--border-strong); }
-.snow-lamp { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--lamp-red); box-shadow: 0 0 0 1px rgb(0 0 0 / .35), 0 0 5px var(--lamp-red), inset 0 1px 1px rgb(255 255 255 / .5); transition: background .15s, box-shadow .15s; }
-.snow-btn[data-state="running"] .snow-lamp { background: var(--lamp-green); box-shadow: 0 0 0 1px rgb(0 0 0 / .35), 0 0 6px var(--lamp-green), inset 0 1px 1px rgb(255 255 255 / .5); }
-.snow-btn[data-state="idle"] .snow-lamp { background: var(--lamp-off); box-shadow: 0 0 0 1px rgb(0 0 0 / .35), inset 0 1px 1px rgb(0 0 0 / .4); }
+.ground-btn[data-state="ready"]:hover { background: linear-gradient(var(--surface), var(--accent-soft)); }
+.ground-btn[data-state="ready"]:active, .ground-btn[data-state="running"] { transform: translateY(1px); box-shadow: 0 0 0 var(--border-strong), inset 0 1px 3px rgb(0 0 0 / .25); background: var(--surface-2); }
+.ground-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.ground-btn:not([data-state="ready"]) { cursor: default; }
+.ground-btn[data-state="idle"] { color: var(--muted); box-shadow: 0 2px 0 var(--border-strong); }
+.ground-lamp { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--lamp-red); box-shadow: 0 0 0 1px rgb(0 0 0 / .35), 0 0 5px var(--lamp-red), inset 0 1px 1px rgb(255 255 255 / .5); transition: background .15s, box-shadow .15s; }
+.ground-btn[data-state="running"] .ground-lamp { background: var(--lamp-green); box-shadow: 0 0 0 1px rgb(0 0 0 / .35), 0 0 6px var(--lamp-green), inset 0 1px 1px rgb(255 255 255 / .5); }
+.ground-btn[data-state="idle"] .ground-lamp { background: var(--lamp-off); box-shadow: 0 0 0 1px rgb(0 0 0 / .35), inset 0 1px 1px rgb(0 0 0 / .4); }
 
 /* Halloween's pumpkins (visitors/Pumpkins.tsx): a row low in the bottom-right corner, carved one by one
    as expeditions finish. Clicks go through them, and they sit under the visitors. A carved one's
