@@ -5,7 +5,7 @@
 import { test, after, beforeEach, mock } from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { existsSync, mkdtempSync, readdirSync, readFileSync, statSync, utimesSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdtempSync, readdirSync, readFileSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -32,7 +32,7 @@ const urlOf = (path: string) => `https://huggingface.co/${PIN.id}/resolve/${PIN.
 
 // The stand-in host. It honours Range unless told not to, and can be told to stop partway (cut
 // the connection, or go quiet) or to answer with other bytes or an error.
-type Host = { asked: { url: string; range?: string }[]; status?: number; down?: boolean; ranges?: boolean; cutAt?: number; quietAt?: number; wrong?: boolean };
+type Host = { asked: { url: string; range?: string }[]; status?: number; down?: boolean; ranges?: boolean; cutAt?: number; quietAt?: number; wrong?: boolean; during?: () => void };
 function host(h: Partial<Host> = {}): Host & { fetch: typeof fetch } {
   const me: Host = { asked: [], ranges: true, ...h };
   const fake = async (input: string | URL | Request, init?: RequestInit) => {
@@ -53,7 +53,12 @@ function host(h: Partial<Host> = {}): Host & { fetch: typeof fetch } {
     let at = 0;
     const stream = new ReadableStream<Uint8Array>({
       async pull(c) {
-        if (at < stopAt) { c.enqueue(new Uint8Array(rest.subarray(at, Math.min(at + 4096, stopAt)))); at += 4096; return; }
+        if (at < stopAt) {
+          c.enqueue(new Uint8Array(rest.subarray(at, Math.min(at + 4096, stopAt))));
+          at += 4096;
+          if (at >= 20_000 && me.during) { const d = me.during; me.during = undefined; await new Promise((done) => setTimeout(done, 10)); d(); } // (something else happens partway through)
+          return;
+        }
         if (cutAt !== undefined) return c.error(new TypeError("terminated"));
         if (quietAt !== undefined) { await new Promise<void>((done) => signal?.addEventListener("abort", () => done())); return c.error(signal?.reason ?? new Error("aborted")); }
         c.close();
@@ -214,12 +219,61 @@ test("a thread that ends mid-request: the request goes by words, the model rests
   assert.equal(e.embedderState().state, "ready");
 });
 
-test("a thread that doesn't answer is given up on, and doesn't hold the request", async () => {
-  await e.setEmbedderSeams({ fetch: host().fetch, packages: STAND_IN, model: PIN, answerMs: 200 });
+// What's left pending when a request goes unanswered: every request settles, and none waits on the thread.
+async function hangWith(word: string) {
+  await e.setEmbedderSeams({ fetch: host().fetch, packages: STAND_IN, model: PIN, answerMs: 300 });
   assert.ok(await e.embedTexts(["warm"]));
   const t = Date.now();
-  assert.equal(await e.embedTexts(["please hang"]), null);
+  // (Three at once: the one that never comes back, and two behind it on the same thread.)
+  const asked = [e.embedTexts([`please ${word}`]), e.embedTexts(["a sibling"]), e.embedTexts(["another sibling"])];
+  const settled = await Promise.race([Promise.all(asked), new Promise((done) => setTimeout(() => done("still pending"), 3000))]);
+  assert.deepEqual(settled, [null, null, null], "all three go by words, none left waiting");
   assert.ok(Date.now() - t < 2000);
-  assert.match(e.embedderState().reason!, /no answer in 0 s/);
+  assert.match(e.embedderState().reason!, /no answer in 0 s/, "and the reason is the one that hung, not the ones behind it");
   assert.equal(e.embedderResting(), true);
+}
+
+test("a thread stuck in its own code is given up on, with what's behind it", () => hangWith("hang"));
+
+// (Stuck in the runtime: the thread is let be rather than ended, since ending it there would take the process down.)
+test("a thread stuck in the runtime is given up on, with what's behind it, and left to go with the process", () => hangWith("freeze"));
+
+test("however many texts are asked for at once, they go to the thread in requests it answers in time", async () => {
+  // (Each text takes the stand-in a millisecond: 3000 at once would be three seconds, past the 1.5 s allowed; 32 at a time is never near it.)
+  await e.setEmbedderSeams({ fetch: host().fetch, packages: STAND_IN, model: PIN, answerMs: 1500 });
+  const texts = Array.from({ length: 3000 }, (_, n) => `slow text ${n}`);
+  const got = await e.embedTexts(texts);
+  assert.equal(got?.length, 3000);
+  assert.equal(e.embedderState().state, "ready");
+});
+
+test("two that find the lock stale at once: one fetches, the other leaves it to it", async () => {
+  const f = PIN.files[0], dest = join(dir, "m.onnx");
+  writeFileSync(`${dest}.lock`, "999999:gone");
+  const h = host();
+  const [a, b] = await Promise.allSettled([e.download(urlOf(f.path), dest, f, { fetch: h.fetch }), e.download(urlOf(f.path), dest, f, { fetch: h.fetch })]);
+  assert.deepEqual([a.status, b.status].sort(), ["fulfilled", "rejected"]);
+  const no = (a.status === "rejected" ? a : b) as PromiseRejectedResult;
+  assert.match(no.reason.message, /another outpost/);
+  assert.equal(no.reason.retryMs, 60_000, "tried again soon, not in ten minutes");
+  assert.equal(h.asked.length, 1, "one fetch");
+  assert.deepEqual(readFileSync(dest), bodies[f.path]);
+  assert.equal(existsSync(`${dest}.lock`), false);
+});
+
+test("a lock taken over while fetching: this one lets go, keeps nothing, and leaves the other's lock alone", async () => {
+  const f = PIN.files[0], dest = join(dir, "m.onnx");
+  const h = host({ during: () => writeFileSync(`${dest}.lock`, `${process.pid}:the-other`) });
+  await assert.rejects(e.download(urlOf(f.path), dest, f, { fetch: h.fetch }), (err: any) => /another outpost/.test(err.message) && err.retryMs === 60_000);
+  assert.equal(existsSync(dest), false);
+  assert.equal(readFileSync(`${dest}.lock`, "utf8"), `${process.pid}:the-other`);
+});
+
+test("a .part another fetch wrote to at the same time is fetched again soon, not kept or rested on", async () => {
+  const f = PIN.files[0], dest = join(dir, "m.onnx");
+  const h = host({ during: () => appendFileSync(`${dest}.part`, Buffer.alloc(4096, 9)) });
+  await assert.rejects(e.download(urlOf(f.path), dest, f, { fetch: h.fetch }), (err: any) => /written by another fetch/.test(err.message) && err.retryMs === 60_000);
+  assert.equal(existsSync(`${dest}.part`), false);
+  await e.download(urlOf(f.path), dest, f, { fetch: h.fetch });
+  assert.deepEqual(readFileSync(dest), bodies[f.path]);
 });
