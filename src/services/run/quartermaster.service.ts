@@ -5,7 +5,7 @@ import { crewSetup, runAgent, type AgentFailure, type AgentResult, type AgentSpe
 import { listModels, resolveModel } from "../../providers/models.provider.js";
 import { chooseReviewer } from "../routing/crossreview.service.js";
 import { isAutoChoice } from "../routing/routing.service.js";
-import { logReviewer, snapshot, tierOf } from "../routing/autoroute.service.js";
+import { coolDown, logReviewer, snapshot, tierOf } from "../routing/autoroute.service.js";
 import { ROSTER } from "../../config/roster.js";
 import { readFileFor, campMode, webSearch, webFetch, type Tool } from "../../tools/tools.tool.js";
 import { CREW, findCrew, turnedDownFor } from "../crew/crew.service.js";
@@ -24,12 +24,12 @@ import { requestDisplay, viewFileFor, type Attachment, type RequestContent } fro
 import { ask } from "./ask.service.js";
 import { emit } from "./events.service.js";
 import { randomUUID } from "node:crypto";
-import { bringIntoScope, inScope, currentDepth, currentExpeditionId, currentQuestId, currentSignal, currentProjectId, currentThread, withExpedition, withQuest, withWorkspaces, type Steering, type Workspace } from "./context.service.js";
+import { bringIntoScope, inScope, currentDepth, currentExpeditionId, currentLedger, currentQuestId, currentSignal, currentProjectId, currentThread, withExpedition, withQuest, withWorkspaces, type Steering, type Workspace } from "./context.service.js";
 import { noChecksNote } from "../projects/verify.service.js";
 import { foldersToLock, lockFolders } from "../projects/folderlock.service.js";
 import { setUpWorkspaces } from "../projects/setup.service.js";
 import { tryGit, workspaceStatus } from "../projects/repos.service.js";
-import { agentSettings, budgetUsd, questLimit, reviewOtherProviderOn } from "../outposts/settings.service.js";
+import { agentSettings, budgetUsd, questLimit, reviewOtherProviderOn, reviewProviders } from "../outposts/settings.service.js";
 import { changedFiles, checkpointDiff, forgetFolder, noteLanded, sealSnapshots, snapshotBeforeShell, workingTree } from "./checkpoints.service.js";
 import { closeQuestTree, commitFolder, cutQuestTree, isGitTop, leaveMeeting, markersLeft, meetFolder, settle, wantFolders, type QuestTree, type TreeEnd } from "../projects/questtrees.service.js";
 import { findLink, linkedDisplayPath, loadLinks } from "../projects/links.service.js";
@@ -507,7 +507,8 @@ async function sendQuest(exp: QuestHome, asked: AgentSpec, brief: string, step?:
       }
       for (const f of here) if (ours(f.name)) { const now = await workingTree(f.root).catch(() => ""); if (now) before.set(f.key, now); }
       let extraSystem: string | undefined;
-      const runSpec = await reviewerSpec(exp, spec, { ...me, depth });
+      const review = await reviewerSpec(exp, spec, { ...me, depth });
+      let runSpec = review.spec;
       // One run of this work and its checks, in its own folders. Each starts from what the last left (carried).
       const go = (first: string) => withQuest(questId, () => withWorkspaces(own, () => questWithChecks(spec, questId,
         (task) => runAgent(runSpec, task ?? first, { depth, source: "brief", extraSystem, leaf: !!sender, carried }),
@@ -516,7 +517,21 @@ async function sendQuest(exp: QuestHome, asked: AgentSpec, brief: string, step?:
         const setup = trees.length ? await setUpWorkspaces(own, me) : "";
         extraSystem = [trees.length ? treeBrief(trees) : "", setup].filter(Boolean).join("\n\n") || undefined;
       }), false, depth);
-      const back = await go(brief);
+      let back: Awaited<ReturnType<typeof go>>;
+      try {
+        back = await go(brief);
+      } catch (err: any) {
+        // A stand-in reviewer from another provider that failed (its provider erred, its CLI
+        // wouldn't start): it's set aside for a while, and the Warden reviews on its own model
+        // instead, from the start, rather than the review reading "didn't finish".
+        if (!review.standIn || signal?.aborted) throw err;
+        logFailure("quest", spec.name, brief, started, err, exp.job);
+        coolDown(review.standIn.route, STAND_IN_COOLDOWN_MS, "failed a review");
+        emit({ type: "notice", ...me, depth, text: `🔎 ${review.standIn.model} couldn't finish the review (${String(err?.message ?? err).slice(0, 160)}), so ${spec.name} reviews on its own model instead.` });
+        runSpec = spec;
+        carried.messages = undefined;
+        back = await go(brief);
+      }
       const status = back.result.status;
       // Whoever could change a linked folder is on record as an author, by the models it ran on (for the review's choice of model).
       if (spec.id !== "warden" && folders.length) for (const m of back.result.route?.use.map((u) => u.model) ?? [back.result.model]) (exp.authors ??= new Set()).add(m);
@@ -585,28 +600,32 @@ function treeReport(name: string, end: TreeEnd): string {
     `${end.left ? `, and its worktree is left at ${end.left}` : ""}. Nothing of them is in links/${end.link}. To bring them in: \`git diff ${end.base.slice(0, 12)} ${end.branch} | git apply --3way\` there, or send ${name} back to that step's work (dispatch with follows) to redo that part on top of what's there now. Tell the user about the branch if it stays.)`;
 }
 
-// The Warden, sent to review a change, on a model from another provider than the one that wrote
-// it when there is one that can take the review (crossreview.service.ts); else as it is. What was
-// chosen is in the routing log either way, and the feed says so when the model changed or when
-// another provider is there but couldn't be used.
-async function reviewerSpec(exp: QuestHome, spec: AgentSpec, me: { who: string; emoji: string; questId: string; depth: number }): Promise<AgentSpec> {
-  if (spec.id !== "warden" || !reviewOtherProviderOn()) return spec;
+// The Warden, sent to review a change, on a model from another maker than the one that wrote it
+// when a provider you've approved for that can take the review (crossreview.service.ts); else as
+// it is. What was chosen is in the routing log either way, and the feed says so when the model
+// changed or when another provider is there but couldn't be used. standIn: the route it was moved
+// to, so a failure there can fall back to the Warden's own model.
+export const STAND_IN_COOLDOWN_MS = 10 * 60_000;
+export async function reviewerSpec(exp: Pick<QuestHome, "authors">, spec: AgentSpec, me: { who: string; emoji: string; questId: string; depth: number }): Promise<{ spec: AgentSpec; standIn?: { route: string; model: string } }> {
+  if (spec.id !== "warden" || !reviewOtherProviderOn()) return { spec };
   try {
-    if (!codeChanged().length) return spec;
+    if (!codeChanged().length) return { spec };
     const own = resolveModel(spec);
     const authors = [...(exp.authors ?? [])];
     const confidential = ["careful", "off"].includes(String(getProject(currentProjectId())?.settings?.web ?? ""));
-    const choice = chooseReviewer({ on: true, own: own.model, ownEffort: own.effort, ownTier: isAutoChoice(own.model) ? null : tierOf(own.model), authors,
-      snapshot: snapshot(authors.length ? (await listModels()).models : [], { confidential }) });
+    const ledger = currentLedger();
+    const budgetLeftUsd = ledger?.budget != null ? ledger.budget - ledger.spent : undefined;
+    const choice = chooseReviewer({ on: true, approved: reviewProviders(), own: own.model, ownEffort: own.effort, ownTier: isAutoChoice(own.model) ? null : tierOf(own.model), authors,
+      snapshot: snapshot(authors.length ? (await listModels()).models : [], { confidential, budgetLeftUsd }) });
     logReviewer(choice, { task: `${currentThread() ?? currentExpeditionId() ?? "solo"}:${spec.id}`, run: me.questId, agent: spec.id, authors, own: own.model });
     if (choice.kind === "kept") {
       if (choice.exclusions.some((x) => x.reason !== "not connected")) emit({ type: "notice", ...me, text: `🔎 ${spec.name} reviews on its own model: ${choice.reason}.` });
-      return spec;
+      return { spec };
     }
     emit({ type: "notice", ...me, text: `🔎 ${spec.name} reviews on ${choice.model}${choice.effort ? ` (${choice.effort} effort)` : ""}: ${choice.reason}.` });
-    return { ...spec, forRun: { ...spec.forRun, model: choice.model, effort: choice.effort } };
+    return { spec: { ...spec, forRun: { ...spec.forRun, model: choice.model, effort: choice.effort } }, standIn: { route: choice.route, model: choice.model } };
   } catch {
-    return spec; // the choice is a nicety: a review on the Warden's own model is still a review
+    return { spec }; // the choice is a nicety: a review on the Warden's own model is still a review
   }
 }
 

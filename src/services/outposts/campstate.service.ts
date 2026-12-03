@@ -4,11 +4,12 @@ import { readFileSync, existsSync, readdirSync } from "node:fs";
 import { randomBytes } from "node:crypto";
 import { join } from "node:path";
 import { meaningStatus } from "../memory/meaning.service.js";
-import { agentSettings, budgetUsd, campRuntime, parallelLimit, PARALLEL_MAX, shellSettings, approvalLevel, questLimit, QUESTS_MAX, selfEditAllowed, autoTitlesOn, fixAttempts, FIX_ATTEMPTS_MAX, reviewChangesOn, reviewOtherProviderOn, prWatchOn, phoneSettings, DEFAULT_TURNS, termActions, memoryCare, smallModel, autoExcluded, uploadKeepDays, learning, skillCommands } from "./settings.service.js";
+import { agentSettings, budgetUsd, campRuntime, parallelLimit, PARALLEL_MAX, shellSettings, approvalLevel, questLimit, QUESTS_MAX, selfEditAllowed, autoTitlesOn, fixAttempts, FIX_ATTEMPTS_MAX, reviewChangesOn, reviewOtherProviderOn, reviewProviders, runnerSettings, prWatchOn, phoneSettings, DEFAULT_TURNS, termActions, memoryCare, smallModel, autoExcluded, uploadKeepDays, learning, skillCommands } from "./settings.service.js";
 import { chartAddress } from "./hub.service.js";
 import { OUTPOST } from "../../config/outpost.js";
 import { ROSTER } from "../../config/roster.js";
 import { PACKS, RETIRED } from "../../shared/packs.js";
+import { RUNNER_NAMES } from "../../shared/runners.js";
 import { openAsks } from "../run/ask.service.js";
 import { queuedWork, runningWork } from "../run/queue.service.js";
 import { QM_DEFAULTS, quartermasterSpec } from "../run/quartermaster.service.js";
@@ -245,6 +246,7 @@ async function fullState(full: boolean, historySeen: string | undefined, here: b
       fixAttemptsMax: FIX_ATTEMPTS_MAX,
       reviewChanges: reviewChangesOn(),
       reviewOtherProvider: reviewOtherProviderOn(),
+      reviewers: none(() => reviewersNow()), // the providers that may be approved to review changes, and whether each is
       prWatch: prWatchOn(),
       termActions: termActions(),
       memoryCare: memoryCare(),
@@ -301,4 +303,19 @@ async function fullState(full: boolean, historySeen: string | undefined, here: b
     runtime: campRuntime(),
     login: campRuntime() === "claude-code" ? await claudeLogin() : null,
   };
+}
+
+// Who could be approved to review the crew's changes (Settings → Limits & budget): each other
+// provider that's connected, each runner that's switched on, and any you approved that's neither
+// now (so the approval can still be taken back). Claude is the camp's own and needs no approval.
+export type ReviewerOption = { id: string; name: string; approved: boolean; usable: boolean };
+function reviewersNow(): ReviewerOption[] {
+  const approved = new Set(reviewProviders());
+  const out: ReviewerOption[] = [];
+  for (const p of providersState()) if (p.connected || approved.has(p.id)) out.push({ id: p.id, name: p.name, approved: approved.has(p.id), usable: p.connected });
+  for (const [id, name] of Object.entries(RUNNER_NAMES)) {
+    const on = runnerSettings(id).on;
+    if (on || approved.has(id)) out.push({ id, name, approved: approved.has(id), usable: on });
+  }
+  return out;
 }
