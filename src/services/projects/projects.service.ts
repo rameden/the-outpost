@@ -23,7 +23,7 @@ import { questCost, recentQuests } from "../../stores/questlog.store.js";
 import { allTurns } from "../../stores/threads.store.js";
 import { campPath, type Tool } from "../../tools/tools.tool.js";
 import { writeAtomic } from "../../utils/atomic.js";
-import { clipEntry, fitMemory, tooLong } from "../memory/memfit.service.js";
+import { clipEntry, fitMemory, tooLong, type Meaning } from "../memory/memfit.service.js";
 import { logRelevant } from "../../stores/recalllog.store.js";
 import { SAFE_ID, today } from "../../utils/helpers.js";
 import { w } from "../crew/words.service.js";
@@ -132,15 +132,15 @@ function pinsBlock(project: Project, self: string): string {
 }
 
 // A project's notes as a prompt gets them, writing down which lines bore on the request (recalllog.store.ts).
-function fitNotes(id: string, notes: string, task: string): string {
-  const fit = fitMemory(notes, NOTES_MAX, task);
+function fitNotes(id: string, notes: string, task: string, meaning?: Meaning): string {
+  const fit = fitMemory(notes, NOTES_MAX, task, meaning);
   logRelevant(`project:${id}`, notes, fit, currentExpeditionId());
   return fit.text;
 }
 
 // Everything about the project the current run belongs to. Empty when there's none.
 // task: the request this run is for, so an older note that bears on it is loaded when the notes have outgrown their room.
-export function projectBlock(self: string, id = currentProjectId(), task = ""): string {
+export function projectBlock(self: string, id = currentProjectId(), task = "", meaning?: Meaning): string {
   const p = getProject(id);
   if (!p) return "";
   const general = p.id === GENERAL;
@@ -160,7 +160,7 @@ export function projectBlock(self: string, id = currentProjectId(), task = ""): 
     (p.settings?.web === "off" ? "\nWeb search and fetch are turned off for this project. Work from the files, and say so if something needs looking up." : "") +
     (p.description ? `\n\n### What the user wrote about this project (their own words; keep it in mind for everything here)\n${p.description}` : "") +
     (brief ? `\n\n### Survey of the project (from the ${w("crew")}'s own look through its folders; check the files if it matters)\n${capBrief(brief, BRIEF_MAX)}` : "") +
-    (notes ? `\n\n### What the ${w("crew")} has learned about this project (add to it with project_remember)\n${fitNotes(p.id, notes, task)}` : general ? "" : "\n\n(No project notes yet. When you learn something that's true of this project, save it with project_remember.)") +
+    (notes ? `\n\n### What the ${w("crew")} has learned about this project (add to it with project_remember)\n${fitNotes(p.id, notes, task, meaning)}` : general ? "" : "\n\n(No project notes yet. When you learn something that's true of this project, save it with project_remember.)") +
     pinsBlock(p, self);
 }
 

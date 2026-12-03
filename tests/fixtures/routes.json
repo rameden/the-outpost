@@ -106,6 +106,7 @@
   {"method":"POST","path":"/api/memory/care","match":"exact","public":false,"keyInAddress":false,"thisMachineOnly":false},
   {"method":"POST","path":"/api/memory/forget","match":"exact","public":false,"keyInAddress":false,"thisMachineOnly":false},
   {"method":"GET","path":"/api/memory/graph","match":"exact","public":false,"keyInAddress":false,"thisMachineOnly":false},
+  {"method":"POST","path":"/api/memory/meaning","match":"exact","public":false,"keyInAddress":false,"thisMachineOnly":false},
   {"method":"POST","path":"/api/memory/merge","match":"exact","public":false,"keyInAddress":false,"thisMachineOnly":false},
   {"method":"POST","path":"/api/memory/pin","match":"exact","public":false,"keyInAddress":false,"thisMachineOnly":false},
   {"method":"POST","path":"/api/memory/proposal","match":"exact","public":false,"keyInAddress":false,"thisMachineOnly":false},

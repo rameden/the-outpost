@@ -11,14 +11,17 @@
 //     follow-up ("make it shorter") says too little to judge relevance by;
 //   - it bears on this task: it shares words with the request, rare words counting for more than
 //     common ones, and more of them than the lines around it do (a long brief shares some with
-//     every line). Older lines compete for the room that's left on that score alone.
+//     every line), or it means much the same as the request though the words differ. Older lines
+//     compete for the room that's left on that alone.
 //
 // Any room still left goes to the next-newest lines. Lines keep the order they have in the file,
 // and a note at the top says how many were left out (recall still finds those). A memory that
 // fits whole is loaded whole, exactly as before: none of this applies until it outgrows the room.
 //
-// No model is asked and nothing is indexed: it's word matching, cheap enough to run for every
-// prompt. It will miss a paraphrase that shares no words; that's what pinning and recall are for.
+// On its own this is word matching: no model is asked and nothing is indexed, cheap enough to run
+// for every prompt. Words alone miss a paraphrase that shares none, so a caller that has the
+// lines' meaning to hand (meaning.service.ts: a small model on this machine) passes it in, and
+// the two orders are blended (fuseRanks). Without it, everything here is as it was.
 //
 // No imports from the rest of the camp, so anything can use it without import cycles.
 
@@ -129,7 +132,46 @@ export function tooLong(entry: string): string | null {
   return n > ENTRY_MAX ? `Nothing was saved: that's ${n} characters, and one note holds ${ENTRY_MAX}. Say it in fewer words, or save it as two or three separate notes.` : null;
 }
 
-export function bearing(rows: string[], lines: number[], task: string): Map<number, number> {
+// How close a line is to the request by meaning, 0 to 1 (a cosine), when that's known for it.
+export type Meaning = (line: string) => number | undefined;
+
+// Two or more orders of the same things, blended into one (reciprocal rank fusion): each thing
+// scores 1 / (RRF_K + its place) in every order it's in, and the scores add. Only places count,
+// never the orders' own scores, which is the point: a word score and a cosine aren't on one scale.
+// What both orders hold comes first; after that, what either puts near its top. Best first.
+export const RRF_K = 60;
+export function fuseRanks<T>(orders: T[][], k = RRF_K): Map<T, number> {
+  const score = new Map<T, number>();
+  for (const order of orders) order.forEach((x, place) => score.set(x, (score.get(x) ?? 0) + 1 / (k + place + 1)));
+  const first = new Map<T, number>(); // of two that score the same, the one met first stays ahead
+  for (const order of orders) for (const x of order) if (!first.has(x)) first.set(x, first.size);
+  return new Map([...score].sort((a, b) => b[1] - a[1] || first.get(a[0])! - first.get(b[0])!));
+}
+
+// A line bears on the request by meaning when it's this close to it, and stands this clear of what
+// half the lines are anyway (the floor again: a memory about one project is all a little like any
+// request about that project). On a real camp's memory, the line that answered a paraphrase sharing
+// none of its words came in at 0.34 to 0.45, with half the lines under 0.1; a follow-up like "make
+// it shorter" reached 0.22 at most, so it brings nothing in.
+export const MEANS_AT = 0.3, MEANS_CLEAR = 0.1;
+
+// The lines that bear on a task, the best first, each with how strongly: by the words they share
+// with it (as described above) and, when the lines' meaning is given, by that too. A line's number
+// is its word score where it has one, and its closeness in meaning where that alone brought it in.
+export function bearing(rows: string[], lines: number[], task: string, meaning?: Meaning): Map<number, number> {
+  const words = bearingByWords(rows, lines, task);
+  const byWords = [...words].sort((a, b) => b[1] - a[1] || b[0] - a[0]);
+  if (!meaning || !lines.length || !task.trim()) return new Map(byWords);
+  const near: [number, number][] = [];
+  for (const i of lines) { const sim = meaning(parseEntry(rows[i])?.text ?? rows[i]); if (typeof sim === "number" && isFinite(sim)) near.push([i, sim]); }
+  const floor = near.length >= FLOOR_FROM ? near.map(([, s]) => s).sort((x, y) => x - y)[Math.floor((near.length - 1) / 2)] : -1;
+  const byMeaning = near.filter(([, s]) => s >= MEANS_AT && s - floor >= MEANS_CLEAR).sort((a, b) => b[1] - a[1] || b[0] - a[0]);
+  if (!byMeaning.length) return new Map(byWords);
+  const sims = new Map(byMeaning);
+  return new Map([...fuseRanks([byWords.map(([i]) => i), byMeaning.map(([i]) => i)]).keys()].map((i) => [i, words.get(i) ?? sims.get(i)!]));
+}
+
+function bearingByWords(rows: string[], lines: number[], task: string): Map<number, number> {
   const out = new Map<number, number>();
   const want = wordsOf(task.slice(0, 6000));
   if (!want.size || !lines.length) return out;
@@ -150,11 +192,11 @@ export function bearing(rows: string[], lines: number[], task: string): Map<numb
   return out;
 }
 
-export function fitMemory(text: string, room: number, task = ""): Fit {
+export function fitMemory(text: string, room: number, task = "", meaning?: Meaning): Fit {
   const rows = text.split("\n");
   const real = rows.map((r, i) => (r.trim() ? i : -1)).filter((i) => i >= 0);
   const isHead = (i: number) => /^#{1,6}\s/.test(rows[i].trim());
-  if (text.length <= room) return { text, whole: true, shown: new Set(real), always: new Set(real), left: 0, relevant: bearing(rows, real.filter((i) => !isHead(i)), task) };
+  if (text.length <= room) return { text, whole: true, shown: new Set(real), always: new Set(real), left: 0, relevant: bearing(rows, real.filter((i) => !isHead(i)), task, meaning) };
 
   // A heading comes along with the first line kept from under it (and costs its length then).
   const headOf = new Map<number, number>();
@@ -197,9 +239,8 @@ export function fitMemory(text: string, room: number, task = ""): Fit {
     always.add(i);
   }
   // 3. Older lines that bear on the task, best first.
-  const bears = bearing(rows, lines, task);
-  const scored = [...bears].filter(([i]) => !shown.has(i)).map(([i, score]) => ({ i, score })).sort((a, b) => b.score - a.score || b.i - a.i);
-  for (const { i } of scored) take(i, budget);
+  const bears = bearing(rows, lines, task, meaning);
+  for (const i of bears.keys()) if (!shown.has(i)) take(i, budget);
   // 4. Whatever room is left: the next-newest. Skip a line that's bigger than the leftover room
   // at the start of this pass; otherwise stop when the remainder is too small.
   const fillRoom = budget - used;
