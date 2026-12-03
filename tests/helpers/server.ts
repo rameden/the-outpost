@@ -14,6 +14,9 @@ import { REPO } from "./sandbox.ts";
 
 const GOES_WITH_THE_TEST = pathToFileURL(join(import.meta.dirname, "goes-with-the-test.ts")).href;
 
-export function startServer(cwd: string, env: NodeJS.ProcessEnv): ChildProcess {
+export function startServer(cwd: string, given: NodeJS.ProcessEnv): ChildProcess {
+  // (The outposts' folder is the test's own unless it says otherwise: a server leaves a note of its
+  // port there as it starts, and reads what the others left, and neither is this machine's real one.)
+  const env = { ...given, OUTPOSTS_DIR: given.OUTPOSTS_DIR || join(cwd, "elsewhere", "outposts") };
   return spawn(process.execPath, ["--import", "tsx", "--import", GOES_WITH_THE_TEST, join(REPO, "src", "server.ts")], { cwd, env, stdio: ["pipe", "pipe", "pipe"] });
 }

@@ -20,6 +20,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createServer, type ViteDevServer } from "vite";
 import { OUTPOST, readOutpost, withOutpost } from "../src/config/outpost.ts";
+import { openDoor } from "../src/services/outposts/doors.service.ts";
 import { SIGN_IN_LINK_ENV, printsSignInLink } from "../src/services/outposts/signin-print.service.ts";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -77,6 +78,8 @@ async function startVite(code: string | null, sign: string) {
       plugins: [{ name: "outpost-name", transformIndexHtml: (html) => withOutpost(html, readOutpost().name) }],
     });
     await vite.listen();
+    // This page is the outpost's own, on a port of its own: the crews' browsers are kept out of it too.
+    if (vite.config.server.port) openDoor({ port: vite.config.server.port, what: "page", name: OUTPOST.name });
     console.log(`${sign}  Outpost ${OUTPOST.name} is up: http://localhost:${vite.config.server.port}/${code ? `#k=${code}` : ""}`);
     console.log("   The page reloads as you edit ui/src.");
     for (const line of held ?? []) console.log(ours(line));

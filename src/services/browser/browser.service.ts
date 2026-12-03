@@ -28,9 +28,13 @@
 // doesn't move it to yours: you're using their tab, with their cookies, and what you sign in to
 // there is theirs to use when you give it back (which is how you sign them in to something). A tab
 // of yours is never handed to them. Their side is kept in memory only, and goes when Chrome stops.
-// It's also kept out of some addresses altogether (crewRefusal, address.service.ts): a request for
-// a page or a frame there is failed before it's sent, and a tab that still ends up at one is sent
-// back to a blank page.
+// It's also kept out of some addresses altogether (crewRefusal, address.service.ts). What keeps
+// it out is the way its requests leave: Chrome sends everything their context asks for through a
+// proxy of the outpost's own (crewproxy.service.ts), which connects only to addresses it has
+// checked, whatever asked (a page, a frame, a worker, a beacon sent as its page closes, a
+// WebSocket). On top of that a crew tab's own session is asked before each request it makes
+// (paused), so that a page they're sent to a refused address by is turned back to a blank one and
+// they're told why in plain words; Chrome holds each new tab of theirs until that is on (holds).
 //
 // A picture of a tab (captureTab) is taken by Chrome itself, at the tab's own size and scale, and
 // screenshotTab saves one with the uploads, for the camera button to attach to a message.
@@ -43,7 +47,8 @@ import { refuse } from "../../utils/http.js";
 import { loadBookmarks } from "../../stores/bookmarks.store.js";
 import { endLaunches, findChrome, launchChrome, stopChrome, type Chrome } from "./chrome.service.js";
 import { CdpError, type Cdp } from "./cdp.service.js";
-import { crewRefusal, keepOut, toAddress } from "./address.service.js";
+import { crewRefusal, crewRefusalAt, keepOut, toAddress } from "./address.service.js";
+import { startCrewProxy, type CrewProxy } from "./crewproxy.service.js";
 import { apiLine, bodyOf, describe, exceptionLine, keptLine, logLine, Requests, type BrowserFailedRequest } from "./devtools.service.js";
 export type { BrowserFailedRequest } from "./devtools.service.js";
 
@@ -59,7 +64,7 @@ const TITLE_MAX = 200;
 // A page can open tabs of its own (a link with a target, window.open): a crew member's stay
 // theirs, up to this many, and there are never more than this many tabs in all. One over is closed.
 const CREW_TABS = 4;
-const MAX_TABS = 30;
+let MAX_TABS = 30;
 const TURNED_MS = 5000;
 
 type Viewport = { width: number; height: number; scale: number };
@@ -85,6 +90,7 @@ type Tab = BrowserTab & {
   refused?: string; // it was turned back from an address the crew is kept out of (why), and its crew member hasn't been told yet
   turned?: { from: string; at: number }; // that address, and when: Chrome's page saying it couldn't be reached is at it too, a moment later
   resizeHeld?: boolean; // the panel's size changed while a crew member was using it: applied when they stop
+  gateOn?: boolean; // a crew tab: its own session asks before every request now (attach)
 };
 // What Chrome says of a tab (Target.TargetInfo), as far as it's used here.
 type TargetInfo = { targetId: string; url: string; title: string; browserContextId?: string; openerId?: string };
@@ -109,7 +115,18 @@ let found: ReturnType<typeof findChrome> | null = null;
 let recording: BrowserRecording | undefined; // a bug report being recorded (recorder.service.ts keeps the rest)
 let lookback: BrowserLookback | undefined; // the last five minutes being kept (lookback.service.ts keeps them)
 let crewContext: string | undefined; // the browser context every crew tab is in, once one has been opened
-let crewContextMaking: Promise<string> | null = null;
+let crewContextMaking: { c: Chrome; id: Promise<string> } | null = null;
+let crewProxy: CrewProxy | undefined; // what that context's requests go out through, for as long as this Chrome runs
+// A new crew tab Chrome is holding before its first request, by target: the session to let it go
+// on with once the tab's own session has the gate on.
+const holds = new Map<string, string>();
+// The sessions Chrome holds such a tab by while it's closed as it opens (shutHeld): everything asked on one is failed.
+const shutting = new Set<string>();
+// New tabs that are being closed as they open (one past a limit, or nobody's): nothing they ask for is sent.
+const shut = new Set<string>();
+// Every request, whatever it's for, before it's sent; and each time a name and password are asked
+// for, which is how the crew's proxy is given its own (authAsked).
+const EVERY_REQUEST = { patterns: [{ urlPattern: "*", requestStage: "Request" }], handleAuthRequests: true };
 let crewMaking = 0; // crew tabs being made just now (crewOpen): Chrome says they're there before it says whose
 let letIn: (() => void) | null = null; // lets the crew back onto this Chrome's own port (keepOut)
 
@@ -230,10 +247,17 @@ async function start(path: string): Promise<Chrome> {
   c.proc.once("exit", () => { if (chrome === c) gone(); });
   cdp.on("Target.targetCreated", ({ targetInfo }) => { if (targetInfo.type === "page") created(c, targetInfo); });
   cdp.on("Target.targetInfoChanged", ({ targetInfo }) => infoChanged(targetInfo));
-  cdp.on("Target.targetDestroyed", ({ targetId }) => dropTab(targetId));
-  cdp.on("Target.detachedFromTarget", ({ targetId }) => { if (targetId) dropTab(targetId); });
+  cdp.on("Target.targetDestroyed", ({ targetId }) => { shut.delete(targetId); holds.delete(targetId); dropTab(targetId); });
   // Each tab's own events come on its session: find the tab it belongs to.
   const bySession = (sessionId: string | undefined) => [...tabs.values()].find((t) => t.session === sessionId);
+  // (A tab has other sessions than its own now, the ones Chrome holds things by: only its own going is the tab going.)
+  cdp.on("Target.detachedFromTarget", ({ sessionId }) => {
+    shutting.delete(sessionId);
+    for (const [target, held] of holds) if (held === sessionId) holds.delete(target);
+    const t = bySession(sessionId);
+    if (t) dropTab(t.id);
+  });
+  cdp.on("Target.attachedToTarget", (p) => held1st(c, p));
   cdp.on("Page.screencastFrame", (p, s) => { const t = bySession(s); if (t) void frameArrived(t, p); });
   cdp.on("Page.frameStartedLoading", ({ frameId }, s) => { const t = bySession(s); if (t && frameId === t.id) setLoading(t, true); });
   cdp.on("Page.frameStoppedLoading", ({ frameId }, s) => { const t = bySession(s); if (t && frameId === t.id) setLoading(t, false); });
@@ -247,6 +271,7 @@ async function start(path: string): Promise<Chrome> {
   cdp.on("Page.frameNavigated", ({ frame }, s) => { const t = bySession(s); if (t && !frame.parentId) pageCommitted(t); });
   cdp.on("Page.frameNavigated", ({ frame }, s) => { const t = bySession(s); if (t && !frame.parentId && typeof frame.url === "string") landed(t, frame.url); });
   cdp.on("Fetch.requestPaused", (p, s) => void paused(c, bySession(s), p, s));
+  cdp.on("Fetch.authRequired", (p, s) => authAsked(c, p, s));
   cdp.on("Page.javascriptDialogOpening", (p, s) => { const t = bySession(s); if (t) dialogOpened(c, t, p); });
   cdp.on("Page.javascriptDialogClosed", (_p, s) => { const t = bySession(s); if (t?.dialog) { delete t.dialog; stateChanged(); } });
   // Chrome says a page crashed in more than one way, and not the same way everywhere: to the tab's
@@ -272,6 +297,11 @@ async function start(path: string): Promise<Chrome> {
   try {
     userAgent = String((await cdp.send("Browser.getVersion")).userAgent ?? "").replace("HeadlessChrome/", "Chrome/");
     await cdp.send("Browser.setDownloadBehavior", { behavior: "deny" });
+    // Every new tab is held by Chrome before its first request (held1st lets yours go at once,
+    // and a crew member's when its own session is asked before each request). Tabs only: a
+    // worker that's held never starts, and what a worker asks for goes through the crew's proxy
+    // like the rest.
+    await cdp.send("Target.setAutoAttach", { autoAttach: true, waitForDebuggerOnStart: true, flatten: true, filter: [{ type: "page" }] });
     // The tabs Chrome started with first, so they're known as such before discovery reports them again.
     const { targetInfos } = await cdp.send("Target.getTargets");
     for (const info of targetInfos) if (info.type === "page") adopt(info, info.url === "about:blank");
@@ -292,6 +322,11 @@ function gone() {
   const c = chrome;
   chrome = null;
   crewContext = undefined; // (it went with Chrome: it's kept in memory only)
+  crewContextMaking = null;
+  holds.clear();
+  shutting.clear();
+  shut.clear();
+  crewProxy?.stop(); crewProxy = undefined; // (the next Chrome's crew gets one of its own, with a new password)
   letIn?.(); letIn = null;
   if (c) stopChrome(c);
   for (const id of tabs.keys()) tapped("closed", id);
@@ -343,14 +378,14 @@ const ofCrew = (t: Tab) => !!crewContext && t.context === crewContext;
 // fill the browser with them: past the limits a new one is closed at once.
 function created(c: Chrome, info: TargetInfo) {
   if (tabs.has(info.targetId)) return;
-  const close = () => void c.cdp.send("Target.closeTarget", { targetId: info.targetId }).catch(() => {});
+  const close = () => closeUnopened(c, info.targetId);
   const opener = info.openerId ? tabs.get(info.openerId) : undefined;
   const count = (mine: (t: Tab) => boolean) => [...tabs.values()].filter((t) => !t.spare && mine(t)).length;
   if (crewContext && info.browserContextId === crewContext) {
     const whose = opener?.crew;
     // (Nobody's: opened from a crew tab that has closed since. Nobody could use it.)
     if (!whose) { if (!crewMaking) close(); else adopt(info); return; }
-    if (count((t) => t.crew?.id === whose.id) >= CREW_TABS || count(() => true) >= MAX_TABS) return close();
+    if (count((t) => t.crew?.id === whose.id) >= CREW_TABS || count(ofCrew) >= MAX_TABS) return close();
     const t = adopt(info);
     t.crew = { ...whose };
     if (driver.kind === "crew" && driver.id === whose.id) { const was = driver.tab; driver = { ...driver, tab: t.id }; released(was); }
@@ -358,7 +393,7 @@ function created(c: Chrome, info: TargetInfo) {
     stateChanged();
     return;
   }
-  if (info.openerId && count(() => true) >= MAX_TABS) return close();
+  // (A tab a page of yours opens is yours, however many you have: Chrome lets a page open one for a click of yours and no more.)
   adopt(info);
 }
 
@@ -368,7 +403,12 @@ function adopt(info: TargetInfo, spare = false): Tab {
   const t: Tab = { id: info.targetId, url: info.url, title: titleKept(info.title), loading: false, ...(info.browserContextId ? { context: info.browserContextId } : {}), canGoBack: false, canGoForward: false, console: [], casting: false, castTries: 0, viewport: { ...viewport }, panel: { ...viewport }, emulation: { size: "fit", scheme: "auto" }, ready: Promise.resolve(),
     refs: new Map(), net: new Requests(info.targetId), ...(spare ? { spare } : {}) };
   tabs.set(t.id, t);
-  t.ready = attach(t).catch((e) => { console.error(`browser: couldn't attach to a tab: ${e instanceof Error ? e.message : e}`); });
+  t.ready = attach(t).catch((e) => {
+    console.error(`browser: couldn't attach to a tab: ${e instanceof Error ? e.message : e}`);
+    // (A crew tab that couldn't be given its gate isn't let go without one: it's closed.)
+    if (ofCrew(t) && !t.gateOn) void chrome?.cdp.send("Target.closeTarget", { targetId: t.id }).catch(() => {});
+    else letGo(t.id);
+  });
   stateChanged();
   return t;
 }
@@ -379,6 +419,15 @@ async function attach(t: Tab) {
   const { sessionId } = await c.cdp.send("Target.attachToTarget", { targetId: t.id, flatten: true });
   t.session = sessionId;
   const s = (method: string, params: Record<string, unknown> = {}) => c.cdp.send(method, params, sessionId);
+  // A crew tab asks before every request it makes (paused), and it's this session that gives the
+  // crew's proxy its name and password the first time they're asked for (authAsked). This first,
+  // and only then is a tab Chrome is holding let go on: the rest is the page's own to answer, and
+  // a held page answers nothing.
+  if (ofCrew(t)) {
+    await s("Fetch.enable", EVERY_REQUEST);
+    t.gateOn = true;
+  }
+  letGo(t.id);
   await Promise.all([
     s("Page.enable"),
     s("Inspector.enable"), // (says when the page crashes)
@@ -387,8 +436,6 @@ async function attach(t: Tab) {
     s("Network.enable"),
     // No file is ever chosen for a page: a file input's chooser is caught here and goes nowhere.
     s("Page.setInterceptFileChooserDialog", { enabled: true }),
-    // A crew tab asks before it requests a page or a frame, so one it's kept out of is never asked for (paused).
-    ...(ofCrew(t) ? [s("Fetch.enable", { patterns: [{ urlPattern: "*", resourceType: "Document", requestStage: "Request" }] })] : []),
     s("Emulation.setDeviceMetricsOverride", { width: t.viewport.width, height: t.viewport.height, deviceScaleFactor: t.viewport.scale, mobile: false }),
     ...(userAgent ? [s("Emulation.setUserAgentOverride", { userAgent })] : []),
   ]);
@@ -504,7 +551,7 @@ export async function navigateTab(id: unknown, typed: unknown): Promise<BrowserT
   const { t, send } = await sessionOf(id);
   notWhileDriven(t);
   // (A crew member's tab you've taken over is still theirs: it goes nowhere they're kept from.)
-  if (ofCrew(t) && crewRefusal(address)) throw refuse(403, `This is ${t.crew?.name ?? "someone else"}'s tab, and their tabs are kept out of that address. Open it in a tab of your own.`);
+  if (ofCrew(t) && await crewRefusalAt(address)) throw refuse(403, `This is ${t.crew?.name ?? "someone else"}'s tab, and their tabs are kept out of that address. Open it in a tab of your own.`);
   tapped("navigated", t.id, "address", address);
   await leaveDialog(t, send);
   await send("Page.navigate", { url: address }).catch(stillGoing);
@@ -638,24 +685,81 @@ function infoChanged(info: TargetInfo) {
 
 // ---- where a crew tab may not be ----
 
-// A crew tab is about to ask for a page or a frame (Fetch.requestPaused: the address it asked for,
-// and each one a redirect sends it on to). One the crew is kept out of is never requested; if it
-// was the tab's own page, the tab goes back to a blank one.
-async function paused(c: Chrome, t: Tab | undefined, p: { requestId: string; frameId?: string; request?: { url?: string } }, session: string | undefined) {
-  const why = t && ofCrew(t) ? crewRefusal(String(p.request?.url ?? "")) : null;
+// A crew tab is about to ask for something (Fetch.requestPaused: the address it asked for, and
+// each one a redirect sends it on to). This is the part that's said in words; what makes sure of
+// it is the proxy the request then leaves through. An address the crew is kept out of as it's
+// written is failed here, whatever it's for. A page or a frame is judged by where its name leads
+// too (the proxy's own lookup, kept a while, so it's asked once): if it was the tab's own page,
+// the tab goes back to a blank one and they're told why.
+async function paused(c: Chrome, t: Tab | undefined, p: { requestId: string; frameId?: string; resourceType?: string; request?: { url?: string } }, session: string | undefined) {
+  // (A tab that's being closed as it opens asks for nothing.)
+  const closing = !!session && shutting.has(session);
+  const url = String(p.request?.url ?? "");
+  const page = p.resourceType === "Document";
+  // (Only a page's own address has to be a web address: what Chrome's own pages and extensions ask
+  // of Chrome, on chrome: addresses and the like, goes nowhere on the network and is left alone.)
+  const judged = !!t && ofCrew(t) && (page || /^(https?|wss?):/i.test(url));
+  const why = closing ? "closed" : !judged ? null : page ? await crewRefusalAt(url).catch(() => "That address couldn't be checked, so it wasn't asked for.") : crewRefusal(url);
   try {
     if (!why) return void await c.cdp.send("Fetch.continueRequest", { requestId: p.requestId }, session);
     await c.cdp.send("Fetch.failRequest", { requestId: p.requestId, errorReason: "BlockedByClient" }, session);
   } catch { /* the tab closed, or went elsewhere, meanwhile */ }
-  if (why && t && p.frameId === t.id) turnBack(t, why, String(p.request?.url ?? ""));
+  // (The tab's own page was going there: it goes back to a blank one. Anything else it asked for is simply not got.)
+  if (why && t && page && p.frameId === t.id) turnBack(t, why, url);
+}
+
+// A name and password are asked for on a crew tab. By the crew's own proxy: it's given the ones
+// made for it, once, and Chrome sends them with everything that context asks from then on. By
+// anything else (a page behind a sign-in, another proxy): Chrome does as it would have unasked.
+function authAsked(c: Chrome, p: { requestId: string; authChallenge?: { source?: string; origin?: string } }, session: string | undefined) {
+  const ours = !!crewProxy && p.authChallenge?.source === "Proxy" && p.authChallenge.origin === crewProxy.origin;
+  const authChallengeResponse = ours ? { response: "ProvideCredentials", username: crewProxy!.username, password: crewProxy!.password } : { response: "Default" };
+  void c.cdp.send("Fetch.continueWithAuth", { requestId: p.requestId, authChallengeResponse }, session).catch(() => {});
 }
 
 // A crew tab's page is at this address now, however it got there (a page that never asked the
-// network: one from the back-forward cache, say, or a tab that began loading before it was watched).
+// network: one from the back-forward cache, say). Judged as it's written: whatever is on the page
+// came by the proxy, which doesn't connect to an address the crew is kept out of.
 function landed(t: Tab, url: string) {
   if (!ofCrew(t)) return;
   const why = crewRefusal(url);
   if (why) turnBack(t, why, url);
+}
+
+// Chrome is holding a new tab before its first request. One that isn't the crew's goes on at
+// once. A crew tab goes on when its own session is asked before each request (attach lets it go).
+function held1st(c: Chrome, p: { sessionId: string; targetInfo: TargetInfo & { type?: string }; waitingForDebugger?: boolean }) {
+  const { sessionId, targetInfo: info } = p;
+  if (!p.waitingForDebugger) return; // (a session of our own asking, or something that was there already)
+  const go = () => void c.cdp.send("Runtime.runIfWaitingForDebugger", {}, sessionId).catch(() => {});
+  if (!crewContext || info.browserContextId !== crewContext || info.type !== "page") return go();
+  if (shut.has(info.targetId)) return shutHeld(c, info.targetId, sessionId);
+  if (tabs.get(info.targetId)?.gateOn) return go();
+  holds.set(info.targetId, sessionId);
+}
+
+// Close a tab that has only just opened, without anything it was opened for being asked of the
+// network. One Chrome is holding can't simply be closed (the page that opened it waits on it): it's
+// let go with every request of its own failed, and closed then.
+function closeUnopened(c: Chrome, targetId: string) {
+  shut.add(targetId);
+  const session = holds.get(targetId);
+  holds.delete(targetId);
+  if (session) shutHeld(c, targetId, session);
+  else void c.cdp.send("Target.closeTarget", { targetId }).catch(() => {});
+}
+function shutHeld(c: Chrome, targetId: string, session: string) {
+  shutting.add(session);
+  void c.cdp.send("Fetch.enable", EVERY_REQUEST, session).catch(() => {})
+    .then(() => c.cdp.send("Runtime.runIfWaitingForDebugger", {}, session).catch(() => {}))
+    .then(() => c.cdp.send("Target.closeTarget", { targetId }).catch(() => {}));
+}
+
+function letGo(id: string) {
+  const session = holds.get(id);
+  if (!session) return;
+  holds.delete(id);
+  void chrome?.cdp.send("Runtime.runIfWaitingForDebugger", {}, session).catch(() => {});
 }
 
 function turnBack(t: Tab, why: string, from: string) {
@@ -831,8 +935,10 @@ export async function emulateTab(id: unknown, o: { size?: unknown; scheme?: unkn
 // about 32 million pixels (some 128 MB once Chrome has drawn it), whichever comes first.
 const MAX_SIDE = 16_384;
 const MAX_PIXELS = 32_000_000;
-const INLINE_BYTES = 5 * 1024 * 1024; // the largest image the crew is shown inline (MAX_IMAGE_BYTES in attachments.service.ts)
-const SHOW_SIDE = 8000; // and its longest side: the Messages API refuses an image longer, and the refused one stays in the conversation
+let INLINE_BYTES = 5 * 1024 * 1024; // the largest image the crew is shown inline (MAX_IMAGE_BYTES in attachments.service.ts)
+let SHOW_SIDE = 8000; // and its longest side: the Messages API refuses an image longer, and the refused one stays in the conversation
+// For tests: what those two are (a picture of five megabytes isn't one a test page makes).
+export function showWithin(bytes = 5 * 1024 * 1024, side = 8000): void { INLINE_BYTES = bytes; SHOW_SIDE = side; }
 
 // shown: the picture as a crew member is shown it, when asked for (show): the same one where it's
 // within those limits, else taken again smaller. None: it couldn't be got under them.
@@ -995,8 +1101,16 @@ function requestsChanged(t: Tab, rows: BrowserRequest[]) {
 
 // A request's headers, timing and the rest, while the tab still keeps it.
 export function requestDetails(tab: unknown, id: unknown): BrowserRequestDetails {
-  const d = typeof id === "string" ? tabOf(tab).net.details(id) : undefined;
+  const t = tabOf(tab);
+  const d = typeof id === "string" ? t.net.details(id) : undefined;
   if (!d) throw refuse(404, "That request isn't kept any more.");
+  // (A crew tab's requests leave by the crew's proxy: the address Chrome was connected to is the
+  // proxy's, which says nothing of where the answer came from, and what it sent the proxy to be
+  // let through is nobody's to read.)
+  if (ofCrew(t)) {
+    delete d.remote;
+    for (const name of Object.keys(d.requestHeaders)) if (name.toLowerCase() === "proxy-authorization") delete d.requestHeaders[name];
+  }
   return d;
 }
 
@@ -1227,14 +1341,37 @@ async function crewSession(who: BrowserCrew) {
 // The browser context the crew's tabs are in, made when the first of them is opened. It goes when
 // this connection to Chrome does (disposeOnDetach), and Chrome turns its downloads down as it does
 // the default context's.
+let contextWait = 0;
+// (For tests: fewer tabs for the crew to be full at, a moment between starting to make their context and having it.
+// And a proxy that won't start.)
+let proxyStarts: typeof startCrewProxy = startCrewProxy;
+export const crewWithin = (o: { tabs?: number; contextAfter?: number; proxy?: typeof startCrewProxy } = {}) => { MAX_TABS = o.tabs ?? 30; contextWait = o.contextAfter ?? 0; proxyStarts = o.proxy ?? startCrewProxy; };
 async function crewContextOf(c: Chrome): Promise<string> {
   if (crewContext && chrome === c) return crewContext;
-  return (crewContextMaking ??= (async () => {
-    const { browserContextId } = await c.cdp.send("Target.createBrowserContext", { disposeOnDetach: true });
-    await c.cdp.send("Browser.setDownloadBehavior", { behavior: "deny", browserContextId });
-    if (chrome === c) crewContext = browserContextId;
-    return browserContextId as string;
-  })().finally(() => { crewContextMaking = null; }));
+  // (One being made is this Chrome's only: an earlier Chrome's went with it.)
+  if (crewContextMaking?.c === c) return crewContextMaking.id;
+  const making = { c, id: (async () => {
+    // (Everything it asks for goes through the crew's proxy, this machine's own addresses too:
+    // Chrome leaves those out of a proxy unless told otherwise, which is what <-loopback> says.)
+    // (No proxy, no context: a crew tab is never opened with the network straight ahead of it.)
+    const proxy = await proxyStarts().catch((e) => { throw refuse(503, `Your browser couldn't be opened: the proxy its pages go out through didn't start (${e instanceof Error ? e.message : String(e)}).`); });
+    if (contextWait) await new Promise((ok) => setTimeout(ok, contextWait));
+    if (chrome !== c) { proxy.stop(); throw refuse(503, "Chrome stopped as the tab was being opened."); }
+    crewProxy?.stop();
+    crewProxy = proxy;
+    try {
+      const { browserContextId } = await c.cdp.send("Target.createBrowserContext", { disposeOnDetach: true, proxyServer: proxy.server, proxyBypassList: "<-loopback>" });
+      await c.cdp.send("Browser.setDownloadBehavior", { behavior: "deny", browserContextId });
+      if (chrome === c) crewContext = browserContextId;
+      return browserContextId as string;
+    } catch (e) {
+      if (crewProxy === proxy) { proxy.stop(); crewProxy = undefined; }
+      throw e;
+    }
+  })() };
+  crewContextMaking = making;
+  void making.id.then(() => {}, () => {}).then(() => { if (crewContextMaking === making) crewContextMaking = null; });
+  return making.id;
 }
 
 // Open a page in a crew member's tab (made the first time, and brought to the front then), and
@@ -1243,7 +1380,7 @@ export async function crewOpen(who: BrowserCrew, typed: unknown, wait = 10_000):
   if (held?.id === who.id) throw new BrowserHeld(who.name);
   const address = toAddress(String(typed ?? ""));
   if (!address) throw refuse(400, "Not an address: give a web address such as http://localhost:5173 or https://example.com.");
-  const no = crewRefusal(address);
+  const no = await crewRefusalAt(address);
   if (no) throw refuse(403, no);
   let t = crewTabOf(who.id);
   // (A tab whose page crashed is closed, and they get a new one: Chrome doesn't always take a crashed one somewhere new.)

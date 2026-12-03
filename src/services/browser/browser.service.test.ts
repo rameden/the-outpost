@@ -23,6 +23,7 @@ const PAGE = `<!doctype html><title>Start</title>
 <button id="b" style="position:absolute;left:0;top:0;width:200px;height:100px" onclick="document.title='Clicked'; console.warn('clicked', 2)">Go</button>
 <form action="/found" style="position:absolute;top:150px"><input id="q" name="q" autofocus style="width:300px;height:40px"></form>
 <script>console.log('hello from', location.pathname)</script>`;
+let againAsked = 0; // how many times the page that opens itself again was asked for
 const site = http.createServer((req, res) => {
   if (req.url!.startsWith("/data.json")) { res.writeHead(200, { "content-type": "application/json", "set-cookie": "s=secret; Path=/" }); return res.end(JSON.stringify({ items: [1, 2, 3] })); }
   if (req.url!.startsWith("/missing")) { res.writeHead(404, { "content-type": "text/plain" }); return res.end("no"); }
@@ -33,6 +34,7 @@ const site = http.createServer((req, res) => {
   if (req.url!.startsWith("/asks")) { res.writeHead(200, { "content-type": "text/html" }); return res.end(`<!doctype html><title>Asks</title><body style="margin:0">
 <button style="position:absolute;left:0;top:0;width:200px;height:100px" onclick="document.title = confirm('Delete everything?') ? 'yes' : 'no'">Ask</button>`); }
   // /opens: a link that opens a tab, and a button that opens this page again in another.
+  if (req.url === "/opens?again") againAsked++;
   if (req.url!.startsWith("/opens")) { res.writeHead(200, { "content-type": "text/html" }); return res.end(`<!doctype html><title>Opens</title><body style="margin:0">
 <a href="/found?q=new" target="_blank" style="position:absolute;left:0;top:0;width:200px;height:100px">New</a>
 <button style="position:absolute;left:0;top:200px;width:200px;height:100px" onclick="window.open('/opens?again')">Again</button>`); }
@@ -441,20 +443,115 @@ test("a real Chrome: a tab a page opens is its opener's, a crew member's the one
   assert.equal(b.crewPage("wizard")?.id, first.id);
 
   // A page that opens a tab at every click: they keep a few, and one more is closed as it opens.
+  againAsked = 0;
   for (let i = 0; i < 6; i++) await b.crewClick(pilot, { x: 50, y: 250 });
   await new Promise((ok) => setTimeout(ok, 500));
   const theirs = b.browserState().tabs.filter((t) => t.crew?.id === "wizard");
   assert.equal(theirs.length, 4, "the one they opened and three more");
   assert.equal(b.crewPage("wizard")?.id, theirs[3].id);
+  assert.equal(againAsked, 3, "and one that's closed as it opens asks for nothing");
 
   // A tab of yours opening one: it's yours, as before.
   for (const t of theirs) await b.closeTab(t.id);
+  // (However many tabs you have: the limits are on what a crew member's pages open, and Chrome
+  // itself lets a page of yours open one for a click of yours and no more.)
+  await Promise.all(Array.from({ length: 30 }, () => b.openTab(`${at}/`)));
+  assert.ok(b.browserState().tabs.length >= 30);
   const mine = await b.openTab(`${at}/opens`);
   await until("your page", () => b.browserState().tabs.find((t) => t.id === mine.id)?.title === "Opens");
   await b.inputTab(mine.id, { kind: "mouse", type: "down", x: 50, y: 50, button: "left", modifiers: 0 });
   await b.inputTab(mine.id, { kind: "mouse", type: "up", x: 50, y: 50, button: "left", modifiers: 0 });
   const opened = await until("the tab your click opened", () => b.browserState().tabs.find((t) => t.id !== mine.id && /q=new$/.test(t.url)));
   assert.equal(opened.crew, undefined);
+  b.stopBrowser();
+});
+
+test("a real Chrome: the crew's tabs together have a limit of their own, which your tabs don't count towards", { skip: NO_CHROME, timeout: 90_000 }, async () => {
+  const pilot = { id: "wizard", name: "Test Pilot" }, scout = { id: "scout", name: "Scout" };
+  b.crewWithin({ tabs: 3 });
+  try {
+    // (Three tabs of yours first: they're not the crew's.)
+    await Promise.all([1, 2, 3].map(() => b.openTab(`${at}/`)));
+    await b.crewOpen(pilot, `${at}/opens`);
+    await b.crewClick(pilot, { x: 50, y: 250 });
+    await until("the pilot's second tab", () => b.browserState().tabs.filter((t) => t.crew?.id === "wizard").length === 2);
+    await b.crewOpen(scout, `${at}/opens`);
+    const crews = () => b.browserState().tabs.filter((t) => t.crew).length;
+    assert.equal(crews(), 3);
+    // The scout has one tab of the four a crew member may have, but the crew is at its limit: the tab is closed as it opens.
+    againAsked = 0;
+    await b.crewClick(scout, { x: 50, y: 250 });
+    await new Promise((ok) => setTimeout(ok, 500));
+    assert.equal(crews(), 3);
+    assert.equal(againAsked, 0, "and asked for nothing");
+    assert.equal(b.crewPage("scout")?.title, "Opens", "they're still on their own");
+    // With one of the pilot's closed there's room again.
+    await b.closeTab(b.crewPage("wizard")!.id);
+    const r = await b.crewClick(scout, { x: 50, y: 250 });
+    assert.equal(r.opened, true);
+    assert.equal(crews(), 3);
+  } finally { b.crewWithin(); b.stopBrowser(); }
+});
+
+test("a real Chrome: stopped while the crew's first tab is being opened, the next Chrome's crew gets a context and a proxy of its own", { skip: NO_CHROME, timeout: 90_000 }, async () => {
+  const pilot = { id: "wizard", name: "Test Pilot" };
+  const door = http.createServer((_req, res) => { doorAsked++; res.end("door"); });
+  let doorAsked = 0;
+  await new Promise<void>((ok) => door.listen(0, "127.0.0.1", ok));
+  const doorPort = (door.address() as { port: number }).port;
+  const letIn = (await import("./address.service.ts")).keepOut(doorPort, "a door of the outpost's");
+  try {
+    // The first open gets as far as making the crew's context, and Chrome is stopped under it.
+    b.crewWithin({ contextAfter: 4000 });
+    const first = b.crewOpen(pilot, `${at}/`);
+    first.catch(() => {});
+    await until("Chrome to be up", () => b.browserState().running);
+    await new Promise((ok) => setTimeout(ok, 300));
+    b.stopBrowser();
+    b.crewWithin();
+    // The next one, on a new Chrome, while the first is still on its way to failing: it isn't handed the first's.
+    const again = await b.crewOpen(pilot, `${at}/found?q=again`);
+    assert.equal(again.loaded, true);
+    assert.equal(again.tab.title, "Found again");
+    await assert.rejects(first, /Chrome stopped as the tab was being opened/);
+    assert.equal((await b.crewText(pilot)).tab.title, "Found again", "and the first's failing took nothing of the second's with it");
+    // It's the crew's in every way: a page that sends the tab to a door is turned back, and the door isn't asked.
+    await (await b.crewDriver(pilot)).send("Runtime.evaluate", { expression: `location = "http://127.0.0.1:${doorPort}/"` });
+    const told = await until("the tab to be turned back", () => b.crewText(pilot).then((): string | false => false, (e): string | false => /kept out of it/.test(String(e.message)) && String(e.message)));
+    assert.match(told, /a door of the outpost's/);
+    assert.equal(doorAsked, 0);
+  } finally { b.crewWithin(); letIn(); b.stopBrowser(); door.close(); door.closeAllConnections(); }
+});
+
+test("a real Chrome: when the crew's proxy won't start, no crew tab is opened at all, and one is when it does", { skip: NO_CHROME, timeout: 90_000 }, async () => {
+  const pilot = { id: "wizard", name: "Test Pilot" };
+  b.crewWithin({ proxy: async () => { throw new Error("listen EADDRNOTAVAIL 127.0.0.1"); } });
+  try {
+    await assert.rejects(b.crewOpen(pilot, `${at}/`), /Your browser couldn't be opened: the proxy its pages go out through didn't start \(listen EADDRNOTAVAIL/);
+    assert.equal(b.crewPage("wizard"), undefined);
+    assert.deepEqual(b.browserState().tabs.filter((t) => t.crew), [], "nothing of the crew's is open, with the network straight ahead of it or otherwise");
+    b.crewWithin();
+    assert.equal((await b.crewOpen(pilot, `${at}/found?q=now`)).tab.title, "Found now");
+  } finally { b.crewWithin(); b.stopBrowser(); }
+});
+
+test("a real Chrome: a crew tab's requests leave by the crew's proxy, and neither its address nor its password is in what's kept of them", { skip: NO_CHROME, timeout: 90_000 }, async () => {
+  const pilot = { id: "wizard", name: "Test Pilot" };
+  const theirs = (await b.crewOpen(pilot, `${at}/dev`)).tab;
+  const mine = await b.openTab(`${at}/dev`);
+  const rows = async (tab: string) => {
+    const w = watch(tab);
+    try { return await until("the page's requests", () => { const all = w.s.of("network"); return all.some((r) => /data\.json/.test(r.url) && r.done) && all; }); }
+    finally { w.stop(); }
+  };
+  for (const r of await rows(theirs.id)) {
+    const d = b.requestDetails(theirs.id, r.id);
+    assert.equal(d.remote, undefined, r.url);
+    assert.doesNotMatch(JSON.stringify(d), /proxy-authorization|Basic /i, r.url);
+  }
+  // (Yours go straight out, and say where they went.)
+  const data = (await rows(mine.id)).find((r) => /data\.json/.test(r.url))!;
+  assert.equal(b.requestDetails(mine.id, data.id).remote, at);
   b.stopBrowser();
 });
 

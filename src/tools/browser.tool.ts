@@ -14,7 +14,8 @@
 //
 // Their tabs keep cookies of their own, apart from the user's, and are kept out of the outpost's
 // own pages and a few other addresses altogether (crewRefusal, address.service.ts): opening one is
-// refused, and a page that sends their tab to one finds it back on a blank page.
+// refused, nothing a page of theirs asks for there is sent, and a page that sends their tab to one
+// finds it back on a blank page.
 
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
@@ -76,7 +77,7 @@ export function mayActFor(self: string): (what: string) => Promise<{ no?: string
     const page = B.crewPage(self);
     if (!page) return {}; // (the tool itself says to open a page first)
     const kept = crewRefusal(page.url);
-    if (kept) return { no: `Not done. ${kept}` };
+    if (kept) return { no: `Not done. ${kept}${DATA}` };
     const gate = browserGate("act", page.url, { level: approvalNow(), unattended: isUnattended() });
     if (gate === "free") return {};
     const host = hostOf(page.url);
@@ -108,6 +109,7 @@ export function browserFor(self: string, o: { root?: string } = {}): Tool[] {
     catch (e) {
       if (e instanceof B.BrowserHeld) return HELD;
       out = `The browser couldn't do that: ${e instanceof Error ? e.message : String(e)}`;
+      if (out.includes("<page ")) out += DATA; // (an address it was kept out of is named as the page's own text)
     }
     const said = B.crewDialogs(self);
     if (!said.length) return out;
