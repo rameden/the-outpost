@@ -22,11 +22,11 @@ function doings(stage: Stage) {
 const beats = (n: number) => { for (let i = 0; i < n; i++) act(() => { vi.advanceTimersByTime(500); }); };
 const text = () => document.body.textContent ?? "";
 
-test("a siege needs a finished castle that's stood a while", () => {
+test("a siege needs a finished castle, and it's how the castle ends", () => {
   expect(SIEGE.can(stageWith(null))).toBe(false);
   expect(SIEGE.can(stageWith(castleAt({ done: false })))).toBe(false);
-  expect(SIEGE.can(stageWith(castleAt({ age: 2 })))).toBe(false);
   expect(SIEGE.can(stageWith(castleAt()))).toBe(true);
+  expect(SIEGE.ending).toBe(true);
   expect(SIEGE.share).toBeGreaterThan(1);
 });
 

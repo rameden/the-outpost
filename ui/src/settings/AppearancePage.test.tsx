@@ -174,6 +174,21 @@ test("Appearance has sliders for how often visitors come and how many at once, o
   localStorage.clear();
 });
 
+test("Appearance can make a decoration ambient, only while one is on: kept in this browser, and the visitors' sliders go while it's ambient", () => {
+  localStorage.clear();
+  show("appearance");
+  expect(screen.queryByRole("button", { name: "Ambient" })).toBeNull();
+  fireEvent.click(within(open("decorations")).getByRole("button", { name: /Winter/ })); done();
+  const all = screen.getByRole("button", { name: "Everything" }), ambient = screen.getByRole("button", { name: "Ambient" });
+  expect([all.getAttribute("aria-pressed"), ambient.getAttribute("aria-pressed"), screen.getAllByRole("slider").length]).toEqual(["true", "false", 2]);
+  act(() => { fireEvent.click(ambient); });
+  expect([all.getAttribute("aria-pressed"), ambient.getAttribute("aria-pressed"), screen.queryByRole("slider"), localStorage.getItem("camp-decor-ambient")]).toEqual(["false", "true", null, "1"]);
+  act(() => { fireEvent.click(all); });
+  expect([screen.getAllByRole("slider").length, localStorage.getItem("camp-decor-ambient")]).toEqual([2, "0"]);
+  expect(posts).toEqual([]);
+  localStorage.clear();
+});
+
 test("clicking anywhere on a look's card opens its sheet, not just Change", () => {
   localStorage.clear();
   show("appearance");

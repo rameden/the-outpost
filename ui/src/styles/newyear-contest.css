@@ -1,0 +1,57 @@
+/* What the dwarves get up to in the confetti when the camp's quiet, a contest each: balloon animals
+   (scenes/newyear/balloons.tsx, bl-), a dance-off (danceoff.tsx, dc-) and a conga line (conga.tsx,
+   cg-). They're drawn in a layer over the whole window (scenes/Ground.tsx's .scene-play); nothing
+   here takes a click. The colours that change with the theme are the floor's. */
+:root { --dc-tile-1: #e0409a; --dc-tile-2: #35c4c9; --dc-tile-3: #ffd84a; --dc-tile-4: #7d48c4; --dc-rim: #3a2c5a; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --dc-tile-1: #f05aae; --dc-tile-2: #4fdde2; --dc-tile-3: #ffe266; --dc-tile-4: #9462dc; --dc-rim: #120d22; } }
+:root[data-theme="dark"] { --dc-tile-1: #f05aae; --dc-tile-2: #4fdde2; --dc-tile-3: #ffe266; --dc-tile-4: #9462dc; --dc-rim: #120d22; }
+
+/* ---------- Balloon animals ---------- */
+.bl-stage, .dc-stage, .cg-stage { position: absolute; inset: 0; }
+.bl-stage.leaving, .dc-stage.leaving { animation: bl-away .8s steps(4) forwards; }
+@keyframes bl-away { to { opacity: 0; } }
+.bl-art { position: absolute; transform-origin: 0 100%; }
+.bl-art svg, .bl-clip svg, .dc-card svg, .dc-clip svg { display: block; }
+.bl-slide { transition: left var(--go, 0ms) linear; }
+/* A twist is a few quick squeaks. Each part of an animal pops into place; the dragon quivers before it goes. */
+.bl-twist { animation: bl-twist .2s steps(2) infinite; }
+@keyframes bl-twist { 0% { transform: translateX(-2px) rotate(-4deg); } 50% { transform: translateX(2px) rotate(4deg); } }
+.bl-made { transform-origin: 0 100%; animation: bl-pop .3s steps(3) both; }
+@keyframes bl-pop { from { transform: scale(.5); } to { transform: scale(1); } }
+.bl-made.bl-shake { animation: bl-shake .12s steps(2) infinite; }
+@keyframes bl-shake { 0% { transform: translateX(-1px) scale(1.02); } 50% { transform: translateX(1px) scale(1.06); } }
+.bl-clip, .dc-clip { position: absolute; left: 7px; bottom: 7px; }
+/* The bang. */
+.bl-burst { position: absolute; width: 6px; height: 6px; color: #ffd84a; background: currentColor;
+  box-shadow: -30px 0 #e0409a, 30px 0 #35c4c9, 0 -24px #7d48c4, -21px -18px #5cc96b, 21px -18px #ff8a3d, -12px -30px, 12px -30px;
+  animation: bl-burst .7s steps(6) both; }
+@keyframes bl-burst { 0% { transform: scale(.2); opacity: 1; } 70% { transform: scale(1); opacity: 1; } 100% { transform: scale(1.3); opacity: 0; } }
+
+/* ---------- The dance-off ---------- */
+/* The floor: tiles that run through the party's colours, each a step behind the one beside it. */
+.dc-floor { position: absolute; height: 6px; display: flex; box-shadow: 0 3px var(--dc-rim); animation: dc-on .4s steps(4) both; }
+@keyframes dc-on { from { opacity: 0; } to { opacity: 1; } }
+.dc-tile { flex: 1; background: var(--dc-tile-1); animation: dc-glow 1.6s steps(1) infinite; animation-delay: calc(var(--i) * -.4s); }
+@keyframes dc-glow { 0% { background: var(--dc-tile-1); } 25% { background: var(--dc-tile-2); } 50% { background: var(--dc-tile-3); } 75% { background: var(--dc-tile-4); } }
+.dc-slide { transition: left var(--go, 0ms) linear; }
+.dc-card { position: absolute; animation: bl-pop .2s steps(2) both; transform-origin: 50% 100%; }
+/* Waiting their turn they bounce on the spot; then the moves. */
+.dc-bob { animation: dc-bob .5s steps(1) infinite; }
+@keyframes dc-bob { 50% { transform: translateY(-2px); } }
+.dc-shimmy { animation: dc-shimmy .2s steps(1) infinite; }
+@keyframes dc-shimmy { 0% { transform: translateX(-3px); } 50% { transform: translateX(3px); } }
+.dc-disco { animation: dc-disco .6s steps(1) infinite; }
+@keyframes dc-disco { 0% { transform: rotate(-10deg); } 50% { transform: translateY(-4px) rotate(10deg); } }
+/* The worm: over on its back, humping along. */
+.dc-worm { animation: dc-worm .4s steps(1) infinite; }
+@keyframes dc-worm { 0% { transform: translate(0, -12px) rotate(-90deg); } 50% { transform: translate(0, -17px) rotate(-90deg); } }
+.dc-robot { animation: dc-robot .6s steps(1) infinite; }
+@keyframes dc-robot { 0% { transform: translateX(-2px) rotate(-6deg); } 25% { transform: none; } 50% { transform: translateX(2px) rotate(6deg); } 75% { transform: none; } }
+
+/* ---------- The conga ---------- */
+/* Each dwarf kicks up a little, a beat behind the one in front (the delay is theirs, inline); the one
+   at the back is on the other foot, and leaning. */
+.cg-kick { animation: cg-kick .48s steps(1) infinite; }
+@keyframes cg-kick { 50% { transform: translateY(-3px); } }
+.cg-off { animation-name: cg-off; animation-duration: .6s; }
+@keyframes cg-off { 0% { transform: rotate(-7deg); } 50% { transform: translateY(-4px) rotate(5deg); } }

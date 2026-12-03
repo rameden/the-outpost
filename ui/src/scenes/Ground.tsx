@@ -88,6 +88,7 @@ const DIG_MS = 100;                  // how often a shovel's path is cleared as 
 const SHOVEL_REACH = 15;             // px either side of a visitor clearing it that it clears
 const SCOOP_REACH = 21;              // ...and of one building with the drift where it stands
 const MELT_MS = 90, MELT_ODDS = 0.35; // each column loses a pixel this often, at these odds
+const BLOW_ODDS = 0.6, BLOW_KEEP = 0.3; // blown: a column's top pixel goes at these odds, and lands on the next at these
 const ASK_AGAIN_MS = 4_000;          // the visitors are all out: ask again after this long
 const GIVE_UP_MS = 90_000;           // none came to clear it (or none finished): it's cleared anyway
 const MOST_AWAY_MS = 600_000;        // snow that fell while the page slept, counted up to this long
@@ -95,6 +96,12 @@ const MOST_AWAY_MS = 600_000;        // snow that fell while the page slept, cou
 // The visitors' idle activities (the pack's): one starts once the camp's been quiet this long,
 // and not until this long after the last ended (or the build was finished).
 export const PLAY = { quietMs: 20_000, restMs: 20_000 } as const;
+// Once the build's finished it stands a while (this long, at random between the two), with the crew
+// cheering it for the first part and perhaps one thing on it (an activity marked onBuild) after
+// that; then its ending (marked ending) takes it down. The other activities happen in the open
+// drift after that, this many of them, before the visitors build it again.
+export const STAND = { cheerMs: 6_000, minMs: 20_000, maxMs: 30_000 } as const;
+export const REBUILD_AFTER = 2;
 // Ask for one by name now, whatever the time (for trying them out): the window event, its detail the name.
 export const PLAY_NOW = "camp:scene-play";
 
@@ -138,6 +145,12 @@ function useDrift({ pack: of, columns, ceiling, caps, busy, visitors, still, spo
   // When the last activity ended (or the build was finished), which it was, and how many there have
   // been since the build was finished (its age: an ending waits a while).
   const ended = useRef(-Infinity), lastPlayed = useRef<string | null>(null), age = useRef(0);
+  // When the build was finished (null while it isn't), how long it's to stand, and whether something's
+  // happened on it yet; and how many activities there have been since its ending took it down.
+  const finished = useRef<number | null>(castle.current >= ROWS && ROWS > 0 ? Date.now() : null);
+  const standFor = useRef<number>((STAND.minMs + STAND.maxMs) / 2), onIt = useRef(false), since = useRef(REBUILD_AFTER);
+  const stood = (t: number) => { finished.current = t; standFor.current = STAND.minMs + Math.random() * (STAND.maxMs - STAND.minMs); onIt.current = false; };
+  const fell = () => { finished.current = null; age.current = 0; since.current = REBUILD_AFTER; }; // (down by itself: built again as soon as it can be)
   const stopPlaying = () => {
     const was = live.current.playing;
     if (!was) return;
@@ -146,6 +159,8 @@ function useDrift({ pack: of, columns, ceiling, caps, busy, visitors, still, spo
     ended.current = Date.now();
     lastPlayed.current = was.a.name;
     if (B && castle.current >= ROWS) age.current += 1;
+    else if (was.a.ending) since.current = 0;
+    else since.current += 1;
   };
   const play = (a: Activity) => { const now = { a, started: Date.now() }; live.current.playing = now; setPlaying(now); };
   // What an activity may do to the drift (scene.ts).
@@ -162,6 +177,7 @@ function useDrift({ pack: of, columns, ceiling, caps, busy, visitors, still, spo
       const n = Math.min(ROWS, Math.max(0, Math.round(rows)));
       if (n === castle.current) return;
       castle.current = n;
+      if (n < ROWS) finished.current = null;
       if (n === 0) age.current = 0;
       changed();
     },
@@ -190,7 +206,7 @@ function useDrift({ pack: of, columns, ceiling, caps, busy, visitors, still, spo
       const drift = h.map((n, i) => Math.min(n, L.caps[i] ?? 0));
       // The build falls if the drift under it's been dug or melted away.
       const base = !B || L.spot == null ? 0 : B.base(drift, L.spot);
-      if (B && L.spot != null && castle.current > 0 && base < B.holds) { castle.current = 0; age.current = 0; changed(); }
+      if (B && L.spot != null && castle.current > 0 && base < B.holds) { castle.current = 0; fell(); changed(); }
       const out = L.visitors && !L.still && !document.hidden && q != null;
       if (L.building) {
         if (!B || L.busy > 0 || !out || L.spot == null || base < B.holds) return stop();
@@ -198,8 +214,8 @@ function useDrift({ pack: of, columns, ceiling, caps, busy, visitors, still, spo
           laid.current += B.rowMs; // (not t: the ticks don't fall on the rows, and the rows keep time)
           castle.current += 1;
           changed();
-          // Done: a rest before the next thing.
-          if (castle.current >= ROWS) { ended.current = t; age.current = 0; stop(); }
+          // Done: it stands a while (STAND).
+          if (castle.current >= ROWS) { ended.current = t; age.current = 0; stood(t); stop(); }
         }
         return;
       }
@@ -207,14 +223,29 @@ function useDrift({ pack: of, columns, ceiling, caps, busy, visitors, still, spo
         if (L.busy > 0 || !out || t - L.playing.started >= L.playing.a.ms) stopPlaying();
         return;
       }
-      if (B && out && L.spot != null && B.wants(castle.current, base, L.busy, t - q)) {
+      // The finished build stands a while, perhaps with something on it, then its ending comes.
+      if (B && castle.current >= ROWS && finished.current != null && out && staged.current) {
+        const S = staged.current, up = t - finished.current;
+        if (up >= standFor.current) {
+          const end = of.activities.find((a) => a.ending && a.can(S));
+          if (end) return play(end);
+        } else {
+          if (!onIt.current && up >= STAND.cheerMs) {
+            onIt.current = true;
+            const on = of.activities.find((a) => a.onBuild && a.can(S));
+            if (on) return play(on);
+          }
+          return;
+        }
+      }
+      if (B && out && L.spot != null && since.current >= REBUILD_AFTER && B.wants(castle.current, base, L.busy, t - q)) {
         laid.current = t;
         live.current.building = true;
         setBuilding(true);
         return;
       }
       if (out && t - q >= PLAY.quietMs && t - ended.current >= PLAY.restMs && staged.current) {
-        const next = nextActivity(staged.current, lastPlayed.current, Math.random, of.activities);
+        const next = nextActivity(staged.current, lastPlayed.current, Math.random, of.activities.filter((a) => !a.ending));
         if (next) return play(next);
       }
       if (L.visitors && !document.hidden && q != null && wantsShovel(fullness(h, L.caps), L.busy, t - q, t - shovelled.current)) {
@@ -241,7 +272,7 @@ function useDrift({ pack: of, columns, ceiling, caps, busy, visitors, still, spo
     const every = (fn: () => boolean, ms: number) => { const t = setInterval(() => { if (fn()) { clearInterval(t); timers.delete(t); } }, ms); timers.add(t); };
     const finish = () => { setDoing(null); live.current.doing = null; };
     const any = () => castle.current > 0 || pack.current!.some((h) => h > 0);
-    const empty = () => { if (any()) { pack.current!.fill(0); castle.current = 0; changed(); } };
+    const empty = () => { if (any()) { pack.current!.fill(0); castle.current = 0; fell(); changed(); } };
 
     // Clearing: two stretches, each half the window from the middle out to its edge, one visitor each.
     let stretches: { x: number; to: number }[] = [], out = 0, asked = 0, began = 0;
@@ -285,8 +316,12 @@ function useDrift({ pack: of, columns, ceiling, caps, busy, visitors, still, spo
       if (job === "melt") {
         every(() => {
           const h = pack.current!;
-          h.forEach((n, i) => { if (n > 0 && Math.random() < MELT_ODDS) h[i] = n - 1; });
-          if (castle.current > 0) castle.current -= 1; // from the top down
+          if (of.goes === "blow") {
+            // Blown along from the left: the top of each column onto the next, off the right edge.
+            const caps = live.current.caps;
+            for (let i = h.length - 1; i >= 0; i--) if (h[i] > 0 && Math.random() < BLOW_ODDS) { h[i] -= 1; if (i + 1 < h.length && h[i + 1] < (caps[i + 1] ?? 0) && Math.random() < BLOW_KEEP) h[i + 1] += 1; }
+          } else h.forEach((n, i) => { if (n > 0 && Math.random() < MELT_ODDS) h[i] = n - 1; });
+          if (castle.current > 0 && --castle.current === 0) fell(); // from the top down
           changed();
           const gone = !any();
           if (gone) finish();
@@ -318,6 +353,20 @@ function useDrift({ pack: of, columns, ceiling, caps, busy, visitors, still, spo
   }, []);
 
   return { heights: pack.current, castle: castle.current, doing, building, playing, age: age.current, act };
+}
+
+// Colours scattered through the drift (a pack's flecks: confetti), a pixel each, the same pattern over
+// and over: a tile FLECK_TILE drift pixels square with FLECKS in it, where a seeded roll puts them.
+const FLECK_TILE = 12, FLECKS = 16;
+function Flecks({ id, colours }: { id: string; colours: readonly string[] }) {
+  let seed = 7;
+  const roll = (n: number) => { seed = (seed * 9301 + 49297) % 233280; return Math.floor((seed / 233280) * n); };
+  const size = FLECK_TILE * DRIFT_PX;
+  return (
+    <pattern id={id} patternUnits="userSpaceOnUse" width={size} height={size}>
+      {Array.from({ length: FLECKS }, (_, i) => <rect key={i} x={roll(FLECK_TILE) * DRIFT_PX} y={roll(FLECK_TILE) * DRIFT_PX} width={DRIFT_PX} height={DRIFT_PX} fill={colours[i % colours.length]} />)}
+    </pattern>
+  );
 }
 
 // pack: what the drift is and who works in it. busy: the crew at work now. visitors: the
@@ -384,6 +433,12 @@ export function Ground({ pack, busy = 0, visitors = false, still = false }: { pa
     <SceneLook.Provider value={pack.look}>
       <svg className="scene-ground" aria-hidden="true" focusable="false" width={w} height={tall} viewBox={`0 0 ${w} ${tall}`} data-pack={pack.id} data-rows={rows} data-doing={doing ?? undefined}>
         <path className="scene-body" d={columnsPath(drift, DRIFT_PX, tall, false, false, under)} />
+        {pack.flecks && (
+          <>
+            <defs><Flecks id={`flecks-${pack.id}`} colours={pack.flecks} /></defs>
+            <path className="scene-flecks" fill={`url(#flecks-${pack.id})`} d={columnsPath(drift, DRIFT_PX, tall, false, false, under)} />
+          </>
+        )}
         <path className="scene-rim" d={columnsPath(drift, DRIFT_PX, tall, true, false, under)} />
         {B && at && up > 0 && (
           <g className={B.className} data-built={up}>

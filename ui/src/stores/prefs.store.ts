@@ -14,9 +14,9 @@ function subscribe(fn: () => void) {
   return () => { window.removeEventListener(CHANGED, fn); window.removeEventListener("storage", fn); };
 }
 
-// A yes/no choice, `on` until you turn it off.
-function flag(key: string) {
-  const get = () => storeGet(key) !== "0";
+// A yes/no choice, `fallback` (on, unless said) until you choose.
+function flag(key: string, fallback = true) {
+  const get = () => { const kept = storeGet(key); return kept === null ? fallback : kept !== "0"; };
   return {
     get,
     set(on: boolean) { storeSet(key, on ? "1" : "0"); window.dispatchEvent(new Event(CHANGED)); },
@@ -41,3 +41,7 @@ function level(key: string, min: number, max: number, fallback: number) {
 // time (VISIT_PACES in visit.ts has what each step means), and how many can be about at once.
 export const visitorPace = level("camp-visitor-pace", 0, VISIT_PACES.length - 1, PACE);
 export const visitorsAtOnce = level("camp-visitors-at-once", 1, 4, 1);
+
+// A decoration in ambient: only what falls (and the lights), with no scene along the bottom, no
+// visitors, no hidden finds and no midnight show. Off until you choose it.
+export const decorAmbient = flag("camp-decor-ambient", false);

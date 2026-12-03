@@ -110,6 +110,7 @@ export function Cocoa({ stage, doing }: ViewProps) {
 export const COCOA: Activity = {
   name: "cocoa",
   ms: 15_000,
+  onBuild: true, // (in the while the castle stands before the siege)
   can: (stage: Stage) => !!stage.build?.done,
   View: Cocoa,
 };

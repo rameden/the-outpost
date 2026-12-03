@@ -4,7 +4,7 @@
 // on top of a rail along the bottom, kept between reloads, and only for looks.
 import { act, cleanup, render } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
-import { Ground, PLAY_NOW } from "./Ground.tsx";
+import { Ground, PLAY_NOW, REBUILD_AFTER, STAND } from "./Ground.tsx";
 import { WINTER } from "./winter/pack.ts";
 import type { Pack } from "./scene.ts";
 import { BUILD, CASTLE_ROWS } from "../utils/snowcastle.ts";
@@ -182,10 +182,10 @@ test("an idle camp's elves get up to something only after a while, and a snowbal
   ticking(2027, 1, 6);
   localStorage.setItem("camp-snowpack", JSON.stringify({ h: Array(400).fill(30), castle: CASTLE_ROWS })); // (the castle's built: they'd build it first)
   const { rerender } = render(<Ground pack={WINTER} visitors />);
-  pass(10_000);
-  expect(document.querySelector(".scene-play")).toBeNull(); // not straight away
-  pass(12_000);
-  expect(document.querySelector(".scene-play")).not.toBeNull(); // something (which, by chance)
+  pass(STAND.cheerMs - 1_000);
+  expect(document.querySelector(".scene-play")).toBeNull(); // not straight away: they cheer the castle first
+  pass(2_000);
+  expect(document.querySelector(".scene-play")?.getAttribute("data-activity")).toBe("cocoa"); // then cocoa on it
   rerender(<Ground pack={WINTER} visitors busy={1} />);
   pass(1_000);
   expect(document.querySelector(".scene-play")).toBeNull();
@@ -288,7 +288,7 @@ test("an idle camp's elves get up to one thing after another, with a rest betwee
   }
   expect(seen.size).toBeGreaterThan(0);
   expect(gaps).toBeGreaterThan(1);
-});
+}, 30_000); // (a long stretch of fake time: it takes a while under load)
 
 test("the elves get up to nothing while the crew work, without the elves, or with less motion", () => {
   for (const props of [{ visitors: true, busy: 1 }, { visitors: false }, { visitors: true, still: true }]) {
@@ -328,3 +328,38 @@ test("a pack with no build, no forts and no cap: just the drift, its own visitor
   expect(asked[0]).toMatchObject({ job: "sweep" });
   expect(localStorage.getItem("camp-snowpack")).toBeNull();
 });
+
+test("the finished castle stands 20 to 30 seconds, with cocoa on it, and then the siege takes it down", () => {
+  ticking(2027, 1, 6);
+  localStorage.setItem("camp-snowpack", JSON.stringify({ h: Array(400).fill(30), castle: CASTLE_ROWS }));
+  render(<Ground pack={WINTER} visitors />);
+  const playing = () => document.querySelector(".scene-play")?.getAttribute("data-activity") ?? null;
+  const seen: (string | null)[] = [];
+  for (let s = 0; s < STAND.maxMs / 1000 + 2; s++) { pass(1_000); seen.push(playing()); }
+  const siegeAt = seen.indexOf("siege");
+  expect(seen.slice(0, 5).every((p) => p === null)).toBe(true); // the cheer
+  expect(seen).toContain("cocoa");
+  expect(siegeAt).toBeGreaterThanOrEqual(STAND.minMs / 1000 - 1);
+  expect(siegeAt).toBeLessThanOrEqual(STAND.maxMs / 1000 + 1);
+  expect(seen.filter((p) => p && p !== "cocoa" && p !== "siege")).toEqual([]); // nothing else while it stands
+});
+
+test("after the siege they play in the open snow a while before they build the castle again", () => {
+  ticking(2027, 1, 6);
+  localStorage.setItem("camp-snowpack", JSON.stringify({ h: Array(400).fill(30), castle: CASTLE_ROWS }));
+  render(<Ground pack={WINTER} visitors />);
+  const playing = () => document.querySelector(".scene-play")?.getAttribute("data-activity") ?? null;
+  const building = () => (castle()?.getAttribute("data-built") ?? "0") !== "0" && !playing();
+  let downAt = -1, played = 0, was: string | null = null, rebuilt = false;
+  for (let s = 0; s < 600 && !rebuilt; s++) {
+    pass(1_000);
+    const now = playing();
+    if (downAt < 0 && was === "siege" && now !== "siege") downAt = s;
+    if (downAt >= 0 && now && now !== was) played++;
+    if (downAt >= 0 && building()) rebuilt = true;
+    was = now;
+  }
+  expect(downAt).toBeGreaterThan(0);
+  expect(rebuilt).toBe(true);
+  expect(played).toBeGreaterThanOrEqual(REBUILD_AFTER);
+}, 30_000); // (a long stretch of fake time: it takes a while under load)

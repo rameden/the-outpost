@@ -59,6 +59,8 @@ export interface Activity {
   ms: number;                    // the longest it runs
   share?: number;                // how often it's picked, against the others' (1 unless said)
   can(stage: Stage): boolean;    // whether it can happen now (a mound to sled down, the castle standing...)
+  ending?: boolean;              // it takes the build down: it comes once the build's stood a while, before anything else
+  onBuild?: boolean;             // it happens on the finished build, in the while it stands before its ending (one, at most)
   View: ComponentType<ViewProps>;
 }
 
@@ -110,6 +112,8 @@ export interface Pack {
   clearJob: string;              // the cast's job that clears the drift (a shovel)
   depth(date: Date): number | null; // how far into the season it is, 0 to 1 (how deep the drift may get): null out of it
   cap: boolean;                  // a little of it on the top bar too
+  flecks?: readonly string[];    // colours scattered through it (confetti), over its own
+  goes?: "melt" | "blow";        // how the top bar's second button takes it away: melting where it lies (as unless said), or blown off the window's right edge
   words: {                       // the top bar's buttons: their names, and what they say while at it and when there's nothing to do
     what: string;                // what's in the drift ("snow")
     clear: string; clearing: string; clearTitle: string; clearingTitle: string;
