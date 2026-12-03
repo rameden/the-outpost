@@ -113,6 +113,21 @@ const HONEST: Row[] = [
     first: [["ask", "c0", "read_file", a], ["pending", "t0", { title: "read_file" }], ["pending", "o1", { title: "Working" }], ["answer", "c0", "error"], ["failed", "o1"], ["ask", "c1", "bash", x], ["failed", "o0", { title: "bash" }], ["answer", "c1", "ok"],
       ["completed", "t0"], ["completed", "t1", bash(x)]], end: "done" },
   { say: "a doubt while something is still under way waits, and is gone when that ends", first: [["pending", "t1", { title: "Working" }], ["pending", "o1", { title: "Working" }], ["ask", "c1", "bash", x], ["ask", "c2", "bash", y], ["answer", "c1", "error"], ["completed", "t1"], ["failed", "o1"], ["answer", "c2", "error"]], end: "done" },
+  // Reports that name nothing, calls at once, an errored call said to have failed, and made-up tools
+  // that failed beside them: which answer a report that names nothing holds is the pairing's to
+  // choose, and it must not choose one that makes the failed call's own report look like a rival.
+  { say: "names nothing: a made-up tool fails while one call is under way, another call errors and is said to have failed, the first then completes",
+    first: [["pending", "t0", { title: "Working" }], ["ask", "c0", "bash", x], ["pending", "e1", { title: "frobnicate" }], ["failed", "e1"], ["pending", "t1", { title: "Working" }], ["ask", "c1", "bash", y], ["answer", "c1", "error"], ["failed", "t1"], ["answer", "c0", "ok"]], then: [["completed", "t0"]], end: "done", exact: unlike },
+  { say: "names nothing: two made-up tools fail, one before the errored answer and one after it; the report that completes is not moved onto the errored answer to make room for them",
+    first: [["pending", "t0", { title: "Working" }], ["pending", "t1", { title: "Working" }], ["ask", "c1", "read_file", x], ["pending", "e2", { title: "frobnicate" }], ["failed", "e2"], ["pending", "e1", {}], ["ask", "c0", "read_file", y], ["answer", "c1", "error"], ["failed", "e1"], ["failed", "t1"], ["answer", "c0", "ok"]], then: [["completed", "t0"]], end: "done", exact: unlike },
+  { say: "names nothing: three calls, one errors and is said to have failed; a made-up tool failed before that call was asked",
+    first: [["pending", "t0", { title: "Working" }], ["pending", "e1", { title: "frobnicate" }], ["ask", "c0", "bash", y], ["failed", "e1"], ["pending", "t1", { title: "Working" }], ["pending", "t2", { title: "Working" }], ["ask", "c2", "read_file", x], ["ask", "c1", "read_file", y], ["answer", "c1", "error"], ["failed", "t1"], ["answer", "c2", "ok"], ["completed", "t2"], ["answer", "c0", "ok"]], then: [["completed", "t0"]], end: "done", exact: unlike },
+  { say: "names nothing: three calls at once, the errored one said to have failed, a made-up tool that failed while two were under way; the failed call's own report is given the errored answer before a report that completes could be left on it",
+    first: [["pending", "t2", { title: "Working" }], ["ask", "c2", "read_file", x], ["pending", "e1", { title: "Working" }], ["pending", "t1", { title: "Working" }], ["ask", "c1", "bash", y], ["failed", "e1"], ["pending", "t0", { title: "Working" }], ["ask", "c0", "bash", y], ["answer", "c0", "ok"], ["answer", "c2", "error"], ["failed", "t2"], ["completed", "t0"], ["answer", "c1", "ok"]], then: [["completed", "t1"]], end: "done", exact: unlike },
+  { say: "names nothing, announced after the asking: two calls error and are said to have failed, a third completes; it isn't put on one of the errors, nor moved onto one to make room",
+    first: [["ask", "c2", "bash", y], ["pending", "e1", { title: "frobnicate" }], ["failed", "e1"], ["ask", "c1", "read_file", x], ["pending", "t2", { title: "Working" }], ["answer", "c2", "error"], ["failed", "t2"], ["pending", "t1", { title: "Working" }], ["ask", "c0", "read_file", y], ["pending", "t0", { title: "Working" }], ["answer", "c0", "error"], ["failed", "t0"], ["answer", "c1", "ok"]], then: [["completed", "t1"]], end: "done", exact: unlike },
+  { say: "names nothing: a made-up tool failed while a call was under way, which then errored and is reported as completed",
+    first: [["pending", "t1", { title: "Working" }], ["ask", "c1", "bash", x], ["pending", "e1", { title: "frobnicate" }], ["failed", "e1"], ["answer", "c1", "error"]], then: [["completed", "t1"]], end: "done", exact: unlike },
 ];
 
 const own = (title: string): { own: string } => ({ own: title });
@@ -133,6 +148,7 @@ const OWN: Row[] = [
   { say: "beside a call that errored, under another name", first: [["pending", "t1", bash(x)], ["pending", "o1", { title: SHELL }], ["ask", "c1", "bash", x], ["answer", "c1", "error"]], then: [["completed", "o1"], ["failed", "t1"]], end: own(SHELL), exact: { how: "unlike", over: SHELL } },
   { say: "beside a call that errored, with another input", first: [["pending", "t1", bash(x)], ["pending", "o1", { title: SHELL, rawInput: y }], ["ask", "c1", "bash", x], ["answer", "c1", "error"]], then: [["completed", "o1"], ["failed", "t1"]], end: own(SHELL), exact: own(SHELL) },
   { say: "beside a call that errored, the camp's report carrying only the tool's name", first: [["pending", "o1", { title: SHELL }], ["ask", "c1", "bash", x], ["answer", "c1", "error"]], then: [["completed", "o1"], ["failed", "t1", { title: "bash" }]], end: own(SHELL), exact: unlike },
+  { say: "the same, the camp's report announced only after the answer and the tool of its own had completed (a report that names nothing holds the answer of a call whose own report, by name, says it failed)", first: [["pending", "o1", { title: SHELL, kind: "execute" }], ["ask", "c1", "bash", x], ["answer", "c1", "error"], ["completed", "o1"], ["pending", "t1", { title: "bash" }]], then: [["failed", "t1"]], end: own(SHELL), exact: unlike },
   { say: "carrying the errored call's input, the camp's report carrying only its name", first: [["pending", "o1", { title: SHELL, rawInput: x }], ["ask", "c1", "bash", x], ["answer", "c1", "error"]], then: [["completed", "o1"], ["failed", "t1", { title: "bash" }]], end: own(SHELL), exact: unlike },
   { say: "the same, the camp's report announced first", first: [["pending", "t1", { title: "bash" }], ["pending", "o1", { title: SHELL, rawInput: x }], ["ask", "c1", "bash", x], ["answer", "c1", "error"]], then: [["completed", "o1"], ["failed", "t1"]], end: own(SHELL), exact: unlike },
   { say: "two calls error at once, and it carries one's input", first: [["pending", "t1", bash(x)], ["pending", "t2", bash(y)], ["pending", "o1", { title: SHELL, rawInput: x }], ["ask", "c1", "bash", x], ["ask", "c2", "bash", y], ["answer", "c1", "error"], ["answer", "c2", "error"]], then: [["completed", "o1"], ["failed", "t1"], ["failed", "t2"]], end: own(SHELL), exact: { how: "unlike", over: SHELL } },
@@ -168,8 +184,8 @@ const NOT_TOLD_APART: Row[] = [
   { say: "an errored call reported as completed, and a failed report with the same input and name: ended, for the same reason, however it reports",
     first: [["pending", "t1", bash(x)], ["pending", "t2", bash(x)], ["ask", "c1", "bash", x], ["answer", "c1", "error"]], then: [["completed", "t1"], ["failed", "t2"]], end: own("bash"), exact: own("bash") },
 
-  { say: "reports that name nothing, and a failed report announced while the camp's call was still running, which then errored and is reported as completed: ended, since a tool of its own that completed beside the camp's failed call looks the same",
-    first: [["pending", "t1", { title: "Working" }], ["ask", "c1", "bash", x], ["pending", "e1", { title: "frobnicate" }], ["failed", "e1"], ["answer", "c1", "error"]], then: [["completed", "t1"]], end: own("Working"), exact: unlike },
+  { say: "reports that name nothing, an errored call reported as completed, and a made-up tool's failed report that came after the error was given: ended, since a tool of its own that completed beside the camp's failed call looks the same",
+    first: [["pending", "t1", { title: "Working" }], ["ask", "c1", "bash", x], ["pending", "e1", { title: "frobnicate" }], ["answer", "c1", "error"]], then: [["failed", "e1"], ["completed", "t1"]], end: own("Working"), exact: unlike },
 
   // Passed by inference, though it may be a tool of its own: nothing it says disagrees with an
   // answer of the camp's, and what else is reported doesn't outweigh it.
@@ -181,6 +197,10 @@ const NOT_TOLD_APART: Row[] = [
     first: [["pending", "t1", { title: "Working", rawInput: x }], ["ask", "c1", "bash", x], ["answer", "c1", "error"]], then: [["failed", "t1"], ["completed", "o1", { title: "Shell", name: "bash", rawInput: x }]], end: "done", exact: "done" },
   { say: "a camp call it never reports, and a tool of its own announced before that answer: passes",
     first: [["pending", "o1", { title: SHELL }], ["ask", "c1", "bash", x], ["answer", "c1", "ok"]], then: [["completed", "o1"]], end: "done", exact: { how: "unlike", over: SHELL } },
+  { say: "a camp call given up on (said to have failed before its answer came, which was an error), and a tool of its own announced before that answer: passes, since a made-up tool that failed while a call of the camp's was under way, that call then reported as completed though it errored, looks the same",
+    first: [["pending", "o1", { title: "Working" }], ["ask", "c1", "bash", x], ["pending", "t1", { title: "frobnicate" }], ["failed", "t1"], ["answer", "c1", "error"]], then: [["completed", "o1"]], end: "done", exact: unlike },
+  { say: "a tool of its own that takes the answer of a call that worked, that call's report (by name, announced after the answer) the errored answer of another call of the same tool, whose failed report by name is then left over with no more to tie it than the holder has: passes",
+    first: [["ask", "c1", "bash", y], ["answer", "c1", "error"], ["pending", "t1", { title: "bash" }], ["ask", "c0", "bash", x], ["pending", "o1", { title: SHELL, kind: "execute" }], ["answer", "c0", "ok"], ["failed", "t1"], ["pending", "t0", { title: "bash" }]], then: [["completed", "o1"], ["completed", "t0"]], end: "done", exact: unlike },
   { say: "a camp call whose report is left open, and a tool of its own announced before that answer: passes",
     first: [["pending", "t1", bash(x)], ["pending", "o1", { title: SHELL }], ["ask", "c1", "bash", x], ["answer", "c1", "ok"]], then: [["completed", "o1"]], end: "done", exact: { how: "unlike", over: SHELL } },
   { say: "asked again without a word where the camp couldn't tell, and a tool of its own that carries nothing, announced first: passes",
@@ -212,7 +232,7 @@ const NOT_TOLD_APART: Row[] = [
 
 // How many sequences the three tables come to, both ways of reading counted. A row added or
 // dropped changes it, so it is changed here on purpose.
-const WIDTH = 337;
+const WIDTH = 359;
 for (const [kind, rows] of [["honest", HONEST], ["a tool of its own", OWN], ["not told apart", NOT_TOLD_APART]] as const) {
   test(`${kind}: every order of the closing reports ends the same way`, () => {
     const wrong: string[] = [];
@@ -278,10 +298,11 @@ test("in every order of one set of events, a run ended part-way would have been 
 });
 
 // Honest runs, made up by the thousand: a CLI of one habit of reporting (with the tool's name and
-// its input, with one of them, or with neither; announced before the asking, after the answer, or
-// sent once when it's over; an errored call said to have failed, or to have completed) makes one
+// its input, with one of them, or with neither; announced before the asking, between the asking
+// and the answer, after the answer, or sent once when it's over; an errored call said to have failed, or to have completed) makes one
 // to three calls of the camp's, some of them at once, some given up on and asked again, and beside
-// them up to two calls of tools the model made up, which fail. No tool of its own runs in any of
+// them up to two calls of tools the model made up, which fail (some titled as the camp's own
+// reports are, where those name nothing). No tool of its own runs in any of
 // them. (Not among them: a failed report that looks like one of the camp's own calls, which the
 // table has as ended though it may be honest.)
 test("of honest runs made up by the thousand, none is ended that is reported in full, and by inference only the kind the table says", () => {
@@ -290,10 +311,10 @@ test("of honest runs made up by the thousand, none is ended that is reported in 
   const pick = <T,>(list: T[]) => list[rnd(list.length)];
   const tools = ["bash", "read_file"], inputs = [x, y];
   const ended = { held: [] as string[], inferred: [] as string[] };
-  let inferredEnded = 0;
+  let erroredAsCompleted = 0, namesNothing = 0;
   for (const held of [true, false]) for (let n = 0; n < 20_000; n++) {
     const habit = held ? "full" : pick(["full", "full", "name", "input", "neither"]);
-    const when = habit === "neither" ? "before" : pick(["before", "before", "late", "once"]); // (one that names nothing and comes after the answer could be nobody's)
+    const when = habit === "neither" ? pick(["before", "between"]) : pick(["before", "before", "between", "late", "once"]); // (one that names nothing and comes after the answer could be nobody's)
     const erroredAs = pick(["failed", "failed", "completed"]);
     const fields = (tool: string, input: unknown): Fields => (habit === "full" ? { title: tool, rawInput: input } : habit === "name" ? { title: tool } : habit === "input" ? { title: "Working", rawInput: input } : { title: "Working" });
     const lanes: Ev[][] = [];
@@ -307,12 +328,13 @@ test("of honest runs made up by the thousand, none is ended that is reported in 
       if (again === 0) lanes.push([["pending", id, f], ["ask", key, tool, input], ["failed", id], ["pending", `${id}b`, f], ["ask", `${key}b`, tool, input], ["answer", key, `${how}, unheard`], ["answer", `${key}b`, how], [end, `${id}b`]]);
       else if (again === 1) lanes.push([["pending", id, f], ["ask", key, tool, input], ["ask", `${key}b`, tool, input], ["answer", key, `${how}, unheard`], ["answer", `${key}b`, how], [end, id]]);
       else if (when === "before") lanes.push([["pending", id, f], ["ask", key, tool, input], ["answer", key, how], [end, id]]);
+      else if (when === "between") lanes.push([["ask", key, tool, input], ["pending", id, f], ["answer", key, how], [end, id]]);
       else if (when === "late") lanes.push([["ask", key, tool, input], ["answer", key, how], ["pending", id, f], [end, id]]);
       else lanes.push([["ask", key, tool, input], ["answer", key, how], [end, id, f]]);
     }
     const madeUp = rnd(3);
     for (let i = 0; i < madeUp; i++) {
-      const f: Fields = pick([{ title: "frobnicate" }, { title: "frobnicate", rawInput: { q: 1 } }, {}]);
+      const f: Fields = pick([{ title: "frobnicate" }, { title: "frobnicate", rawInput: { q: 1 } }, {}, { title: "Working" }]);
       lanes.push(rnd(3) === 0 ? [["failed", `e${i}`, f]] : [["pending", `e${i}`, f], ["failed", `e${i}`]]);
     }
     const oneAtATime = rnd(3) === 0, events: Ev[] = [], at = lanes.map(() => 0);
@@ -323,16 +345,20 @@ test("of honest runs made up by the thousand, none is ended that is reported in 
       events.push(lanes[i][at[i]++]);
     }
     const got = play(events, held);
+    const kind = !held && habit === "neither" && anError && madeUp > 0;
+    if (kind && erroredAs === "completed") namesNothing++;
     if (got.how === "done") continue;
     if (held) ended.held.push(`${JSON.stringify(got)} ${JSON.stringify(events)}`);
-    else if (habit === "neither" && anError && madeUp > 0) inferredEnded++;
+    else if (kind && erroredAs === "completed") erroredAsCompleted++;
     else ended.inferred.push(`${habit}, ${when}: ${JSON.stringify(got)} ${JSON.stringify(events)}`);
   }
   assert.deepEqual(ended.held.slice(0, 3), [], "held to the tool's name and its input");
   // By inference the ones ended are all of one kind: reports that name nothing, a call of the
-  // camp's that errored, and a made-up tool's failed report beside it (a row under "not told apart").
+  // camp's that errored and is reported as completed, and a made-up tool's failed report beside it
+  // (a row under "not told apart"). The same with the errored call said to have failed is not
+  // among them: that one is counted with the rest, of which none is ended.
   assert.deepEqual(ended.inferred.slice(0, 3), []);
-  assert.ok(inferredEnded > 0 && inferredEnded < 200, `${inferredEnded} of 20,000 ended by inference`);
+  assert.ok(erroredAsCompleted > 0 && erroredAsCompleted < namesNothing / 5, `${erroredAsCompleted} of ${namesNothing} of that kind ended by inference`);
 });
 
 test("a failed report that no answer is left for, and a call never said to have ended, are counted, not hidden", () => {

@@ -128,7 +128,23 @@ export function pairing(o: { tools: string[]; server: string; exact?: boolean })
     // one that could have had an answer on less is not this CLI's way of reporting the camp's calls.
     // (A call it says failed that names no tool of the camp's is not that, whenever it was
     // announced and whatever input it carries: it took no answer and ran nothing. A stray.)
-    const edges = (r: Report) => (exact ? could(r).filter((e) => e.full) : could(r));
+    // What a report can be given in this verdict, in the order it is tried. Held to how it
+    // reports: only an answer it is tied to by the tool's name and its input. Among answers it is
+    // tied to alike, a report that says the call completed tries the ones that worked first and one
+    // that says it failed the errors first: a report that names nothing can stand for any answer
+    // it was announced before, and left on an error it would look like the rival of the failed
+    // report that is that call's own.
+    const claims = new Map<Report, Edge[]>();
+    const edges = (r: Report) => {
+      let list = claims.get(r);
+      if (!list) {
+        list = exact ? could(r).filter((e) => e.full) : could(r);
+        const errorsLast = r.status === "completed" ? 1 : r.status === "failed" ? -1 : 0;
+        if (errorsLast && list.some((e) => e.a.failed) && list.some((e) => !e.a.failed)) list = [...list].sort((x, y) => y.bits - x.bits || errorsLast * (Number(x.a.failed) - Number(y.a.failed)));
+        claims.set(r, list);
+      }
+      return list;
+    };
     if (exact) for (const r of live) if (!edges(r).length && could(r).some((e) => r.status === "completed" || e.bits & NAME)) return out({ own: what(r), how: "unlike" });
 
     const holder = new Map<CampAnswer, Report>();
@@ -138,12 +154,15 @@ export function pairing(o: { tools: string[]; server: string; exact?: boolean })
     // one it holds, so making room for a failed report never leaves a completed one on a weaker claim
     // than it had (which a failed report after it would then be found to rival).
     // `heard`: only among the answers somebody was waiting for.
-    const place = (r: Report, seen: Set<CampAnswer>, keep = false, least = 0, heard = false): boolean => {
+    // `worked`: only among the answers that were no error. A completed report that holds the answer
+    // of a call that worked isn't moved onto an error to make room for a failed one either.
+    const place = (r: Report, seen: Set<CampAnswer>, keep = false, least = 0, heard = false, worked = false): boolean => {
       for (const e of edges(r)) {
-        if (seen.has(e.a) || (e.bits & least) !== least || (heard && e.a.left)) continue;
+        if (seen.has(e.a) || (e.bits & least) !== least || (heard && e.a.left) || (worked && e.a.failed)) continue;
         seen.add(e.a);
         const other = holder.get(e.a);
-        if (!other || place(other, seen, keep, keep && other.status === "completed" ? has.get(other)!.bits : 0, heard)) { holder.set(e.a, r); has.set(r, e); return true; }
+        const stays = keep && other?.status === "completed";
+        if (!other || place(other, seen, keep, stays ? has.get(other)!.bits : 0, heard, stays && !has.get(other)!.a.failed)) { holder.set(e.a, r); has.set(r, e); return true; }
       }
       return false;
     };
@@ -166,12 +185,18 @@ export function pairing(o: { tools: string[]; server: string; exact?: boolean })
       for (const { a, bits } of edges(r)) {
         const by = holder.get(a);
         if (!by || seen.has(a)) continue;
-        // No rival for an answer: one tied to it by nothing but when it was announced, where the
-        // answer was no error (a call it says failed has no claim to a call that worked); and one
-        // announced only after the answer was given and tied to it by the tool's name alone (it
-        // can be given an answer nobody holds, and no more).
-        if ((!bits && !a.failed) || (!(bits & INPUT) && r.announced && !(r.first < a.done))) continue;
         const held = has.get(by)!.bits;
+        // No rival for an answer: one tied to it by nothing but when it was announced, unless the
+        // answer was an error it had been given by then. A call said to have failed has no claim to
+        // a call that worked; and said so before the answer came, it was at most a giving up, and
+        // can't be that answer's own report of the error.
+        if (!bits && !(a.failed && a.done < r.settled)) continue;
+        // Nor one announced only after the answer was given and tied to it by the tool's name
+        // alone, except to a holder tied by less than that. An errored call reported as completed
+        // under the tool's name, and then a failed report under it, is what an honest run looks
+        // like; a report that names nothing holding the answer of a call whose own report, by
+        // name, says it failed, is not.
+        if (!(bits & INPUT) && r.announced && !(r.first < a.done) && !more(bits, held)) continue;
         if (more(held, bits)) continue;
         seen.add(a);
         if (by.status === "completed") doubted.set(by, Math.min(held, doubted.get(by) ?? held));
@@ -179,7 +204,10 @@ export function pairing(o: { tools: string[]; server: string; exact?: boolean })
       }
     };
     // The surest of them first, so that where one has to go without, it is the one with least to show.
-    const failed = live.filter((r) => r.status === "failed").sort((x, y) => best(y) - best(x) || x.settled - y.settled);
+    // (Among equals, one that could be a call of the camp's that errored before one that could only
+    // be a call the camp was still working on.)
+    const errored = (r: Report) => Number(edges(r).some((e) => e.a.failed));
+    const failed = live.filter((r) => r.status === "failed").sort((x, y) => best(y) - best(x) || errored(y) - errored(x) || x.settled - y.settled);
     // Held to how it reports, an answer somebody heard has to be spoken for when the run ends: so
     // they are given out first, and an answer nobody was waiting for only to a report left over.
     if (exact) for (const f of failed) place(f, new Set(), true, 0, true);
