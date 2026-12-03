@@ -164,6 +164,13 @@
 .devtools-chip.error .devtools-chip-n { color: var(--bad); }
 .devtools-chip.warn .devtools-chip-n { color: var(--dt-warn); }
 .devtools-check { display: inline-flex; align-items: center; gap: 4px; flex: none; color: var(--muted); font-size: 11px; white-space: nowrap; cursor: pointer; }
+/* Save HAR, at the bar's far end. */
+.devtools-har { display: inline-flex; gap: 4px; flex: none; margin-left: auto; }
+.devtools-bar .btn.small { padding: 2px 8px; font-size: 11px; white-space: nowrap; }
+/* What was just copied or saved, under the bar: nothing to see until there's something to say. */
+.devtools-said { flex: none; padding: 3px 8px; color: var(--muted); font-size: 11px; border-bottom: 1px solid var(--border); }
+.devtools-said:empty { padding: 0; border-bottom: 0; }
+.devtools-said.bad { color: var(--bad); }
 .devtools-empty { padding: 10px 12px; color: var(--muted); }
 .devtools-hidden { padding: 4px 12px; color: var(--faint); font-size: 11px; }
 
@@ -219,6 +226,9 @@
 .devtools-details-head { flex: none; display: flex; align-items: center; gap: 4px; padding: 0 6px 0 2px; border-bottom: 1px solid var(--border); }
 .devtools-details-head .hist-icon { width: 22px; height: 22px; }
 .devtools-details-head .hist-icon > .icon { width: 12px; height: 12px; }
+/* Copy as cURL, under a request's tabs. */
+.devtools-copy { flex: none; display: flex; flex-wrap: wrap; gap: 4px; padding: 4px 6px; border-bottom: 1px solid var(--border); }
+.devtools-copy .btn.small { padding: 2px 8px; font-size: 11px; }
 .devtools-parts { display: flex; gap: 2px; }
 .devtools-part { border: 0; border-bottom: 2px solid transparent; background: none; padding: 5px 7px 3px; color: var(--muted); font: 12px var(--sans); cursor: pointer; }
 .devtools-part.selected { color: var(--text); border-bottom-color: var(--accent); }

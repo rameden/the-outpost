@@ -2,7 +2,7 @@
 // its state, opening, closing and switching tabs, going places, and your input on the page.
 // The stream of pictures is useBrowser's (ui/src/browser/useBrowser.ts), at browserStreamUrl.
 
-import type { BrowserBookmarks, BrowserClear, BrowserDevServer, BrowserEvaluate, BrowserInput, BrowserRequestDetails, BrowserResponseBody, BrowserScheme, BrowserScreenshot, BrowserSize, BrowserState, BrowserTab } from "../../../src/shared/browser.ts";
+import type { BrowserBookmarks, BrowserClear, BrowserDevServer, BrowserEvaluate, BrowserInput, BrowserRequestDetails, BrowserRequestsDetails, BrowserResponseBody, BrowserScheme, BrowserScreenshot, BrowserSize, BrowserState, BrowserTab, BrowserText } from "../../../src/shared/browser.ts";
 import type { BrowserLookback, BrowserRecording, BugReport, BugReportSummary, BugTicketDraft, ReportLink } from "../../../src/shared/bugreport.ts";
 import { api } from "./api.service.ts";
 
@@ -39,9 +39,12 @@ export const moveBookmark = (id: string, to: number) => api<BrowserBookmarks>("/
 // when you look), clearing the console or the requests (every window watching is told), and
 // running what you typed in the Console in the page.
 export const requestDetails = (tab: string, id: string) => api<BrowserRequestDetails>("/api/browser/request", { tab, id });
+export const requestsDetails = (tab: string, ids: string[]) => api<BrowserRequestsDetails>("/api/browser/requests", { tab, ids });
 export const responseBody = (tab: string, id: string) => api<BrowserResponseBody>("/api/browser/request/body", { tab, id });
 export const clearDevtools = (tab: string, what: BrowserClear["what"]) => api<{ ok: true }>("/api/browser/clear", { tab, what });
 export const evaluate = (tab: string, expression: string) => api<BrowserEvaluate>("/api/browser/evaluate", { tab, expression });
+// The front tab's visible text, or what's selected in it (BrowserText), to copy.
+export const pageText = (tab: string, what: "page" | "selection") => api<BrowserText>("/api/browser/text", { tab, what });
 
 // Bug reports (src/shared/bugreport.ts): record what you do on a tab, keep it as a report, and
 // draft a ticket from one. Nothing is filed by the draft: the ticket's own form opens with it.

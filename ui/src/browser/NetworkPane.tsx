@@ -1,16 +1,23 @@
 // The devtools' Network: each request the front tab's page made, live, in the order they started:
 // method, name, status, type, size and time. Failures and answers of 400 and up stand out. Filter
 // by kind and text, clear, or keep the log across new pages (otherwise the list starts again with
-// each one). Click a row (or Enter on it) for its details beside the list (RequestDetails.tsx).
+// each one). Click a row (or Enter on it) for its details beside the list (RequestDetails.tsx),
+// where it can be copied as a cURL command. Save HAR saves the requests listed (the filter
+// applies) as a HAR file (requestExport.ts), with their cookies and sign-in headers or without.
 
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import type { BrowserRequest } from "../../../src/shared/browser.ts";
 import { Icon } from "../components/bits.tsx";
 import { storeGet, storeSet } from "../services/api.service.ts";
-import { clearDevtools } from "../services/browser.service.ts";
+import { clearDevtools, requestsDetails } from "../services/browser.service.ts";
 import { cx } from "../utils/format.ts";
 import { bytes, DEVTOOLS_KEYS, isBad, KINDS, millis, requestName, statusText, typeLabel, visibleRows, type Kind } from "./devtools.ts";
+import { saveFile } from "./copying.ts";
+import { harName, harOf } from "./requestExport.ts";
 import { RequestDetails } from "./RequestDetails.tsx";
+
+const SAID_MS = 5000; // how long "Copied …" and "Saved …" stay
+const SECRETS_NOTE = "It holds their cookies and sign-in headers, which sign whoever has the file in as you.";
 
 export function NetworkPane({ tab, requests, onError }: { tab: string; requests: BrowserRequest[]; onError: (e: unknown) => void }) {
   const [kind, setKind] = useState<Kind>("all");
@@ -23,6 +30,27 @@ export function NetworkPane({ tab, requests, onError }: { tab: string; requests:
 
   const clear = async () => { setPicked(null); try { await clearDevtools(tab, "network"); } catch (e) { onError(e); } };
   const total = rows.reduce((n, r) => n + (r.size ?? 0), 0);
+
+  // What was just copied or saved, or why it couldn't be: under the bar, and read out.
+  const [said, setSaid] = useState<{ text: string; bad?: boolean } | null>(null);
+  const say = (text: string, bad = false) => setSaid({ text, bad });
+  useEffect(() => { if (!said) return; const t = setTimeout(() => setSaid(null), SAID_MS); return () => clearTimeout(t); }, [said]);
+
+  // The listed requests as a HAR file, named for the page they came from.
+  const [saving, setSaving] = useState(false);
+  const saveHar = async (secrets: boolean) => {
+    if (!rows.length || saving) return;
+    setSaving(true); setSaid(null);
+    try {
+      const { requests: got } = await requestsDetails(tab, rows.map((r) => r.id));
+      const page = [...requests].reverse().find((r) => r.nav)?.url ?? rows[0].url;
+      const name = harName(page, new Date());
+      saveFile(name, `${JSON.stringify(harOf(got, { secrets }), null, 2)}\n`, "application/json");
+      const gone = rows.length - got.length;
+      say(`Saved ${got.length} ${got.length === 1 ? "request" : "requests"} as ${name}, ${secrets ? "with their cookies and sign-in headers" : "without cookies or sign-in headers"}.${gone ? ` (${gone} no longer kept.)` : ""}`);
+    } catch (e) { onError(e); }
+    finally { setSaving(false); }
+  };
 
   // The list stays at its foot as requests come, unless you've scrolled up (or picked one).
   const list = useRef<HTMLDivElement>(null);
@@ -54,7 +82,15 @@ export function NetworkPane({ tab, requests, onError }: { tab: string; requests:
         <label className="devtools-check" title="Keep the requests when the page loads another">
           <input type="checkbox" checked={preserve} onChange={(e) => { setPreserve(e.target.checked); storeSet(DEVTOOLS_KEYS.preserve, e.target.checked ? "1" : "0"); }} /> Preserve log
         </label>
+        <span className="devtools-har">
+          <button type="button" className="btn small" disabled={!rows.length || saving} aria-busy={saving || undefined}
+            title={`Save the requests listed as a HAR file. ${SECRETS_NOTE}`} onClick={() => void saveHar(true)}>Save HAR</button>
+          <button type="button" className="btn small" disabled={!rows.length || saving} aria-label="Save HAR without cookies and sign-in headers"
+            title="Save the requests listed as a HAR file, leaving out Cookie, Set-Cookie, Authorization and Proxy-Authorization" onClick={() => void saveHar(false)}>Save HAR without cookies</button>
+        </span>
       </div>
+      {/* (Always here, empty until there's something to say: a live region is read when its words change.) */}
+      <div className={cx("devtools-said", said?.bad && "bad")} role="status">{said?.text}</div>
       <div className="devtools-split">
         <div className="devtools-requests" ref={list}
           onScroll={(e) => { const el = e.currentTarget; stuck.current = el.scrollHeight - el.scrollTop - el.clientHeight < 8; }}>
@@ -78,7 +114,7 @@ export function NetworkPane({ tab, requests, onError }: { tab: string; requests:
           </table>
           {!rows.length && <div className="devtools-empty">{requests.length ? "No requests match the filter." : "No requests yet. They show here as the page makes them."}</div>}
         </div>
-        {chosen && <RequestDetails key={chosen.id} tab={tab} request={chosen} onClose={() => setPicked(null)} />}
+        {chosen && <RequestDetails key={chosen.id} tab={tab} request={chosen} onClose={() => setPicked(null)} say={say} />}
       </div>
       <div className="devtools-foot" aria-live="off">{rows.length} {rows.length === 1 ? "request" : "requests"}{total ? ` · ${bytes(total)}` : ""}{rows.length !== requests.length ? ` (of ${requests.length})` : ""}</div>
     </div>

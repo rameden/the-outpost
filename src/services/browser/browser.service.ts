@@ -44,7 +44,7 @@ import { sensitiveField, type FieldInfo } from "../../shared/reportbuild.js";
 import type { ServerResponse } from "node:http";
 import { constants as osConstants } from "node:os";
 import type { BrowserLookback, BrowserRecording } from "../../shared/bugreport.js";
-import { BROWSER_SIZES, originShown, type BrowserDialog, type BrowserConsoleLine, type BrowserEvaluate, type BrowserRequest, type BrowserRequestDetails, type BrowserResponseBody, type BrowserCrew, type BrowserDriver, type BrowserEmulation, type BrowserFrame, type BrowserInput, type BrowserScreenshot, type BrowserState, type BrowserTab } from "../../shared/browser.js";
+import { BROWSER_REQUESTS_MAX, BROWSER_SIZES, BROWSER_TEXT_MAX, originShown, type BrowserDialog, type BrowserConsoleLine, type BrowserEvaluate, type BrowserRequest, type BrowserRequestDetails, type BrowserResponseBody, type BrowserCrew, type BrowserDriver, type BrowserEmulation, type BrowserFrame, type BrowserInput, type BrowserScreenshot, type BrowserState, type BrowserTab, type BrowserText } from "../../shared/browser.js";
 import { refuse } from "../../utils/http.js";
 import { signalTaken } from "../../utils/signals.js";
 import { loadBookmarks } from "../../stores/bookmarks.store.js";
@@ -1320,6 +1320,44 @@ export async function responseBody(tab: unknown, id: unknown): Promise<BrowserRe
   if (/:\d+$/.test(row.id)) throw refuse(404, "A redirect has no body.");
   try { return bodyOf(await send("Network.getResponseBody", { requestId: row.id }), row.mimeType); }
   catch { throw refuse(404, "Chrome no longer has this answer's body."); }
+}
+
+// Several requests' details at once (the ones asked for, in that order), for Save HAR: those the
+// tab no longer keeps are left out. The same as requestDetails gives one at a time.
+export function requestsDetails(tab: unknown, ids: unknown): BrowserRequestDetails[] {
+  const t = tabOf(tab);
+  if (!Array.isArray(ids) || ids.some((id) => typeof id !== "string")) throw refuse(400, "ids is a list of request ids.");
+  if (ids.length > BROWSER_REQUESTS_MAX) throw refuse(400, `At most ${BROWSER_REQUESTS_MAX} requests at once.`);
+  const out: BrowserRequestDetails[] = [];
+  for (const id of ids as string[]) { try { out.push(requestDetails(t.id, id)); } catch { /* no longer kept */ } }
+  return out;
+}
+
+// ---- copying text out ----
+
+// What the panel's Copy page text and Copy selection read, in the page: its visible text, or what's
+// selected (in a focused text field, the selected part of its value; a password field is no text
+// field here). Cut in the page, so a long page isn't sent whole only to be cut here.
+const TEXT_OF = {
+  page: `(() => { const s = String((document.body || document.documentElement || {}).innerText || ""); return { length: s.length, text: s.slice(0, ${BROWSER_TEXT_MAX}) }; })()`,
+  selection: `(() => { const a = document.activeElement; let s = "";
+    if (a && (a.tagName === "TEXTAREA" || (a.tagName === "INPUT" && /^(text|search|url|tel|email)$/i.test(a.type)))) { try { s = String(a.value).slice(a.selectionStart || 0, a.selectionEnd || 0); } catch { s = ""; } }
+    else if (!a || a.tagName !== "INPUT") s = String(getSelection() || "");
+    return { length: s.length, text: s.slice(0, ${BROWSER_TEXT_MAX}) }; })()`,
+};
+// The text of the tab in front (BrowserText): only that one, the one the panel shows, whoever is
+// using it. Not while its page shows a dialog, which holds everything in the page up.
+export async function textTab(id: unknown, what: unknown): Promise<BrowserText> {
+  if (what !== "page" && what !== "selection") throw refuse(400, 'what is "page" or "selection".');
+  if (tabOf(id).id !== front) throw refuse(409, "That tab isn't in front any more.");
+  const { t, send } = await sessionOf(id);
+  notWhileDialog(t);
+  const r = await send("Runtime.evaluate", { expression: TEXT_OF[what], returnByValue: true });
+  if (r?.exceptionDetails) throw refuse(502, "The page's text couldn't be read.");
+  const v = r?.result?.value as { length?: unknown; text?: unknown } | undefined;
+  const text = typeof v?.text === "string" ? v.text.slice(0, BROWSER_TEXT_MAX) : "";
+  const length = Math.max(text.length, typeof v?.length === "number" ? v.length : 0);
+  return { tab: t.id, what, text, length, cut: length > text.length };
 }
 
 // ---- the screencast ----
