@@ -83,9 +83,12 @@ test("only what a report has is copied: what else the file says is left behind",
   const had = readReportArchive(pack(more), { via: "file" }).report;
   assert.deepEqual([(had.steps[2] as any).target.hosts, (had.steps[3] as any).frame, (had.steps[1] as any).target.hosts], [["#one", "x-inner"], true, undefined]);
   // A masked step holds no text whatever the file says, and a date from the future is today's.
-  r.steps[1] = { ...r.steps[1], masked: true, text: "hunter22" }; r.created = "2999-01-01T00:00:00.000Z";
-  const again = readReportArchive(pack(r), { via: "file" }, Date.parse("2026-12-02T00:00:00.000Z")).report;
+  // (Nor a picture: an older recorder took one of a masked step, with what was typed showing.)
+  r.steps[1] = { ...r.steps[1], masked: true, text: "hunter22", shot: "2.jpg" }; r.created = "2999-01-01T00:00:00.000Z";
+  const got = readReportArchive(pack(r, [...shots(), ["2.jpg", fakeJpeg()]]), { via: "file" }, Date.parse("2026-12-02T00:00:00.000Z"));
+  const again = got.report;
   assert.deepEqual([(again.steps[1] as any).text, (again.steps[1] as any).masked, again.created], ["", true, "2026-12-02T00:00:00.000Z"]);
+  assert.deepEqual([again.steps[1].shot, [...got.shots.keys()].sort()], [undefined, ["1.jpg", "end.jpg"]], "the masked step's picture is left behind");
 });
 
 test("every address in it is an address and nothing more: http or https, read and written out again", () => {

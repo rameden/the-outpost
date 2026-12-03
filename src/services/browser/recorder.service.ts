@@ -30,7 +30,7 @@ import { refuse } from "../../utils/http.js";
 import { newReportId, roomForReport, saveReport } from "../../stores/bugreports.store.js";
 import { requestDetails, responseBody, setRecording, tabDriver, tabNowOf, tapBrowser } from "./browser.service.js";
 import { addStep, buildReport, type NewStep, type RecordedRequest } from "./bugreport.service.js";
-import { heardMasked, heardStep, maskedCss, noMaskedFields, pictured, secretsOf, worthBodies, type MaskedFields } from "../../shared/reportbuild.js";
+import { heardMasked, heardStep, maskedCss, noMaskedFields, pictured, secretsOf, showsSecret, worthBodies, type MaskedFields } from "../../shared/reportbuild.js";
 import { RECORDER_BINDING, RECORDER_WORLD, recorderScript, showingExpression } from "./locators.service.js";
 
 export const SHOT_AFTER_MS = 400;
@@ -205,14 +205,16 @@ async function shoot(s: Session, name: string): Promise<boolean> {
   return true;
 }
 // A picture of the tab as it is: a JPEG, or nothing (between pages, or the tab has gone). masked:
-// the fields whose contents aren't kept, by css: while one of them is showing what it holds (a
-// card number, a password with "show password" on), or the page can't say, there's no picture.
+// the fields whose contents aren't kept, by key. The page is asked first: while one of them is
+// showing what it holds (a card number, a password with "show password" on), or any field on the
+// page that says itself it's such a one is (typed into before the recording, or drawn again
+// somewhere else since), or the page can't say, there's no picture.
 export function picture(send: Send, masked: string[] = []): Promise<Buffer | null> {
   const before = shooting.get(send);
   const mine = (async () => {
     await before;
     try {
-      if (masked.length && (await send("Runtime.evaluate", { expression: showingExpression(masked), returnByValue: true }))?.result?.value !== false) return null;
+      if (showsSecret((await send("Runtime.evaluate", { expression: showingExpression(masked), returnByValue: true }))?.result?.value)) return null;
       return Buffer.from((await send("Page.captureScreenshot", { format: "jpeg", quality: SHOT_QUALITY })).data as string, "base64");
     } catch { return null; }
   })();
@@ -295,6 +297,11 @@ export type Gathered = {
 };
 const failed = (r: BrowserRequest) => !!r.error || (r.status ?? 0) >= 400;
 const api = (r: BrowserRequest) => (r.type === "XHR" || r.type === "Fetch") && r.method !== "GET";
+// Is there anything of it to keep: what it sent (a failed request's, or one of the page's own API
+// calls'), or what a failed one was answered? A GET that never got an answer has neither, and
+// doesn't take the place of one that has.
+export const hasBody = (r: RecordedRequest) => !!r.requestBody || !!r.responseBody
+  || (r.method !== "GET" && r.method !== "HEAD" && (failed(r) || api(r))) || (failed(r) && !r.error && !!r.done);
 
 // Save it as a report: a picture of the page as you left it (unless a masked field is showing
 // what it holds), what failed requests sent and were answered and what the page's own API calls
@@ -304,7 +311,7 @@ export async function saveGathered(g: Gathered, form: ReportForm): Promise<BugRe
   const end = await picture(g.send, g.masked);
   if (end) g.shots.set("end.jpg", end);
   const requests = g.requests;
-  const worth = worthBodies(requests.filter((r) => failed(r) || api(r)), MAX_BODIES);
+  const worth = worthBodies(requests.filter(hasBody), MAX_BODIES);
   for (const r of requests) {
     if (!worth.has(r)) { delete r.requestBody; delete r.responseBody; continue; }
     if (!r.requestBody) r.requestBody = await postedBody(g.tab, g.send, r.id);

@@ -39,6 +39,12 @@ function rootAt(hosts) {
   }
   return root;
 }
+// The page and every open shadow root on it (up to a good many).
+function openRoots() {
+  const roots = [document];
+  for (let i = 0; i < roots.length && roots.length < 500; i++) for (const e of roots[i].querySelectorAll("*")) if (e.shadowRoot && roots.length < 500) roots.push(e.shadowRoot);
+  return roots;
+}
 // The element with focus, through shadow roots.
 function focused() {
   let a = document.activeElement;
@@ -151,26 +157,42 @@ function visible(e) {
   const s = getComputedStyle(e);
   return s.visibility !== "hidden" && s.display !== "none";
 }
-// Is any of these fields showing what it holds? Each is named by its key (fieldKey in
-// reportbuild.ts): its css, after those of the shadow hosts it's inside, a line each. A password
-// field shows dots; one turned to text by "show password", a card number or a one-time code can
-// be read. A frame kept among them (one that takes a payment or a sign-in) shows whatever was
-// typed in it, which nobody here can see: it counts whenever it's on the page.
+// Asked before a picture of the page is kept: is something showing that isn't kept? Answers
+// { held: true } if one of these fields is showing what it holds: each is named by its key
+// (fieldKey in reportbuild.ts), a line each: the page it's on, the shadow hosts it's inside there,
+// then its css. A password field shows dots; one turned to text by "show password", a card number
+// or a one-time code can be read. A frame kept among them (one that takes a payment or a sign-in)
+// shows whatever was typed in it, which nobody here can see: it counts whenever it's on the page.
+// Otherwise { held: false, fields }: every other field on the page (in its open shadow roots too)
+// that's showing something, as fieldOf describes it, for whoever asked to judge by (a card number
+// typed before the recording began was never heard, and a field the page drew again is at another
+// path). Too many to list is answered as held.
 function showing(keys) {
+  const here = location.origin + location.pathname;
   for (const key of keys) {
-    const path = String(key).split("\n"), css = path.pop();
+    const path = String(key).split("\n"), page = path.shift(), css = path.pop();
+    if (page !== here || !css) continue;
     const root = rootAt(path);
     if (!root) continue;
     let found = [];
     try { found = root.querySelectorAll(css); } catch (e) { continue; }
     for (const e of found) {
       if (!visible(e)) continue;
-      if (e.tagName === "IFRAME" || e.tagName === "FRAME") return true;
+      if (e.tagName === "IFRAME" || e.tagName === "FRAME") return { held: true };
       const held = e.isContentEditable ? e.innerText : e.value;
-      if (held && !(e.tagName === "INPUT" && String(e.type).toLowerCase() === "password")) return true;
+      if (held && !(e.tagName === "INPUT" && String(e.type).toLowerCase() === "password")) return { held: true };
     }
   }
-  return false;
+  const fields = [], seen = {};
+  for (const root of openRoots()) for (const e of root.querySelectorAll("input,textarea")) {
+    if (!e.value || (e.tagName === "INPUT" && /^(password|hidden|checkbox|radio|button|submit|reset|file|image|range|color)$/i.test(e.type)) || !visible(e)) continue;
+    const f = fieldOf(e), k = f.type + "|" + f.auto + "|" + f.name;
+    if (seen[k]) continue;
+    seen[k] = true;
+    if (fields.length >= 200) return { held: true };
+    fields.push(f);
+  }
+  return { held: false, fields };
 }
 `;
 
@@ -298,9 +320,7 @@ export function actExpression(loc: StepLocator, what: "point" | "focus" | "selec
   const home = rootAt(loc.hosts);
   if (!(home && look([home], true))) {
     // Every open shadow root on the page, and the page (but not where it's been looked for).
-    const roots = [document];
-    for (let i = 0; i < roots.length && roots.length < 500; i++) for (const e of roots[i].querySelectorAll("*")) if (e.shadowRoot && roots.length < 500) roots.push(e.shadowRoot);
-    const others = roots.filter((r) => r !== home);
+    const others = openRoots().filter((r) => r !== home);
     moved = others.length > 0 && look(others, false);
   }
   if (!el) return { found: false };
@@ -323,7 +343,8 @@ export function actExpression(loc: StepLocator, what: "point" | "focus" | "selec
 }
 
 // Asked of a page before a picture of it is kept: is one of the recording's masked fields (by
-// key) showing what it holds? Answers true or false.
+// key) showing what it holds, and what other fields are showing something? The answer is judged
+// by showsSecret (reportbuild.ts).
 export const showingExpression = (keys: string[]): string => `(() => {
 ${PAGE_LOCATORS}
 return showing(${JSON.stringify(keys)});

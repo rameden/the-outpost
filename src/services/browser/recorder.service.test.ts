@@ -104,6 +104,8 @@ const site = http.createServer((req, res) => {
     return;
   }
   if (req.url === "/favicon.ico") { res.writeHead(204); return res.end(); }
+  // A page that sends whoever opens it on to the app at another host (the same machine, by its other name).
+  if (req.url === "/hop") { res.writeHead(302, { location: `http://localhost:${(site.address() as { port: number }).port}/app` }); return res.end(); }
   res.writeHead(200, { "content-type": "text/html" });
   res.end(req.url === "/pay" ? PAY : req.url === "/start" ? START : req.url === "/parts" ? PARTS : req.url === "/framed" ? FRAMED : page(req.url!.includes("pw")));
 });
@@ -437,4 +439,73 @@ test("recording: focus going into a frame leaves a note, since what's done in on
   // Replayed, the note says what it can't do.
   const again = await replayReport(pilot, r);
   assert.deepEqual(again.steps.map((s) => s.said), [undefined, "found by role and name", "not replayed: what was done in the frame isn't in the report", "found by role and name", "not replayed: what was done in the frame isn't in the report", "found by role and name"]);
+});
+
+test("recording: a card number typed before Record was pressed was never heard, and still no picture is kept while its field shows it", { skip: NO_CHROME, timeout: 90_000 }, async (t) => {
+  const tab = await freshTab(t, "/pay");
+  await click(tab, 100, 120); // the card's field
+  await b.inputTab(tab, { kind: "text", text: "4242424242424242" });
+  await rec.startRecording(tab);
+  const did = async (n: number) => { await steps(n); await new Promise((r) => setTimeout(r, rec.SHOT_AFTER_MS + 300)); };
+  await did(1);
+  await click(tab, 370, 60); await did(2); // Show, which has nothing to do with the card
+  // The page draws the field again somewhere else (its css path is another now), still saying what it is.
+  const { send } = await b.tabDriver(tab);
+  await send("Runtime.evaluate", { expression: `(() => { const c = document.getElementById("card"); c.removeAttribute("id"); const d = document.createElement("div"); d.appendChild(c); document.body.appendChild(d); })()` });
+  await click(tab, 370, 60); await did(3);
+  await send("Runtime.evaluate", { expression: `document.querySelector("[autocomplete=cc-number]").value = ""` });
+  await click(tab, 370, 60); await did(4); // emptied: there's nothing to see
+  const made = await rec.stopRecording(tab, { title: "Card first" });
+  const r = loadReport(made!.id)!;
+  assert.deepEqual(r.steps.map((s) => [s.kind, !!s.shot]), [["navigate", false], ["click", false], ["click", false], ["click", true]]);
+  assert.equal(r.endShot, "end.jpg");
+});
+
+test("only a request with something to keep counts toward the bodies kept: one that never got an answer has nothing", () => {
+  const q = (over: object) => ({ tab: "t", id: "1", url: "http://x/api", method: "GET", type: "Fetch", at: 1, done: true, ...over }) as any;
+  assert.equal(rec.hasBody(q({ error: "net::ERR_CONNECTION_REFUSED" })), false, "a GET that failed to connect");
+  assert.equal(rec.hasBody(q({ status: 200 })), false);
+  assert.equal(rec.hasBody(q({ status: 500 })), true, "what a failed one was answered");
+  assert.equal(rec.hasBody(q({ status: 500, done: false })), false);
+  assert.equal(rec.hasBody(q({ method: "POST", status: 200 })), true, "what the page's own call sent");
+  assert.equal(rec.hasBody(q({ method: "POST", type: "Document", error: "net::ERR_FAILED" })), true, "what a failed form post sent");
+  assert.equal(rec.hasBody(q({ method: "POST", type: "Document", status: 200 })), false);
+  assert.equal(rec.hasBody(q({ status: 200, requestBody: "kept already" })), true);
+});
+
+test("replay: a report from outside acts only on the sites that were named: not on a step that names none, not on what the tab was showing, not where a page sent it on to", { skip: NO_CHROME, timeout: 120_000 }, async (t) => {
+  if (!plain) await recordSaveFails(await freshTab(t, "/app"));
+  const from = { via: "link" as const, at: "2026-12-03T09:00:00.000Z" };
+  Object.assign(server, { renamed: false, removed: false }); // (the app as it was recorded, whatever an earlier test left)
+  const r = loadReport(plain)!;
+  const host = new URL(origin).host;
+  const save = r.steps[3] as Extract<typeof r.steps[number], { kind: "click" }>;
+  const posted = () => server.posted.length;
+  const before = posted();
+  for (const x of b.browserState().tabs) if (x.crew?.id === pilot.id) await b.closeTab(x.id);
+
+  // The crew member's tab is showing the app, as it might be anyone's local app.
+  await b.crewOpen(pilot, `${origin}/app`);
+  // A click that says no page: it would be done wherever the tab is, and the asking would name nowhere.
+  const asked: string[][] = [];
+  const blind = { ...r, from, steps: [{ ...save, n: 1, url: "" }] };
+  const no = await replayReport(pilot, blind, { outside: async (hosts) => { asked.push(hosts); return undefined; } });
+  assert.deepEqual([no.stopped?.kind, no.stopped?.n, asked, posted()], ["refused", 1, [], before], "refused before anyone is asked, and nothing clicked");
+  assert.match(no.stopped!.why, /Step 1 of this report, which came from outside this outpost, doesn't say which page it's done on/);
+
+  // A click that names a page is done on that page, opened first: not on the one the tab was showing.
+  await b.crewOpen(pilot, `${origin}/pay`);
+  const first = { ...r, from, steps: [{ ...save, n: 1 }], end: { url: save.url, title: "" } };
+  const done = await replayReport(pilot, first, { outside: async (hosts) => { asked.push(hosts); return undefined; } });
+  assert.deepEqual([done.stopped, asked, posted()], [undefined, [[host]], before + 1], JSON.stringify(done.stopped));
+  assert.equal(new URL((await b.crewLogs(pilot)).tab.url).pathname, "/app");
+
+  // A page that sends the tab on to a site nobody was asked about: the next step isn't done there.
+  const hop = { ...r, from, steps: [{ ...r.steps[0], to: `${origin}/hop`, url: `${origin}/hop` }, { ...save, n: 2, url: `${origin}/hop` }] };
+  const sent = await replayReport(pilot, hop, { outside: async (hosts) => { asked.push(hosts); return undefined; } });
+  assert.deepEqual([sent.stopped?.kind, sent.stopped?.n, asked.at(-1), posted()], ["refused", 2, [host], before + 1], JSON.stringify(sent.stopped));
+  assert.match(sent.stopped!.why, new RegExp(`^The tab is at localhost:\\d+, which isn't one of the sites the user was told this report acts on \\(${host.replace(/\./g, "\\.")}\\)\\. The step wasn't done\\.$`));
+  // (The same steps in a report recorded here go by the old rule: the step is tried, and where the page then is tells.)
+  const here = await replayReport(pilot, { ...hop, from: undefined });
+  assert.notEqual(here.stopped?.kind, "refused");
 });

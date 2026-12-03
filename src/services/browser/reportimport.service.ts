@@ -141,6 +141,9 @@ export function readReportArchive(archive: Buffer, origin: Pick<ReportOrigin, "v
   };
   const steps = list(r.steps, MAX_STEPS, "steps").map((raw, i) => {
     const step = stepFrom(raw, i + 1);
+    // (A masked step has no picture, here as when recording: one shows what was typed, and a
+    // recorder from before that rule may have sent it. It's left behind unread.)
+    if (step.kind === "type" && step.masked) return step;
     const shot = picture((raw as Obj).shot, `${i + 1}.jpg`);
     return shot ? { ...step, shot } : step;
   });
