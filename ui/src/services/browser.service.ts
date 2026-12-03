@@ -3,7 +3,7 @@
 // The stream of pictures is useBrowser's (ui/src/browser/useBrowser.ts), at browserStreamUrl.
 
 import type { BrowserBookmarks, BrowserClear, BrowserDevServer, BrowserEvaluate, BrowserInput, BrowserRequestDetails, BrowserResponseBody, BrowserScheme, BrowserScreenshot, BrowserSize, BrowserState, BrowserTab } from "../../../src/shared/browser.ts";
-import type { BrowserRecording, BugReport, BugReportSummary, BugTicketDraft } from "../../../src/shared/bugreport.ts";
+import type { BrowserRecording, BugReport, BugReportSummary, BugTicketDraft, ReportLink } from "../../../src/shared/bugreport.ts";
 import { api } from "./api.service.ts";
 
 export const browserState = () => api<BrowserState>("/api/browser");
@@ -51,3 +51,9 @@ export const listReports = () => api<{ reports: BugReportSummary[] }>("/api/brow
 export const loadReport = (id: string) => api<{ report: BugReport }>(`/api/browser/report?id=${encodeURIComponent(id)}`);
 export const removeReport = (id: string) => api<{ reports: BugReportSummary[] }>("/api/browser/report/remove", { id });
 export const draftReportTicket = (id: string) => api<{ draft: BugTicketDraft }>("/api/browser/report/draft", { id });
+// A report made somewhere else (the recorder extension's .zip), as base64: checked and kept by the server.
+export const importReport = (name: string, data: string) => api<{ report: BugReportSummary }>("/api/browser/report/import", { name, data });
+// Upload links ("Ask for a bug report"): one lets someone with no key send a single report in.
+export const reportLinks = () => api<{ links: ReportLink[]; addresses: string[] }>("/api/browser/report/links");
+export const makeReportLink = (name: string, origin: string) => api<{ link: string; hours: number; links: ReportLink[] }>("/api/browser/report/link", { name, origin });
+export const revokeReportLink = (id: string) => api<{ links: ReportLink[] }>("/api/browser/report/link/revoke", { id });

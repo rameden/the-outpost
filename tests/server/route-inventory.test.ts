@@ -37,6 +37,10 @@ test("what the list says about the key and this machine holds together", () => {
     if (r.path.startsWith("/api/term")) assert.ok(r.thisMachineOnly, `${r.path}: the terminal is for this machine only`);
     if (r.path.startsWith("/api/browser")) assert.ok(r.thisMachineOnly, `${r.path}: the in-app browser is for this machine only`);
   }
+  // One route is let in by a one-time link in place of the key: the inbox a bug report is sent to
+  // (src/routes/inbox.routes.ts). It's nothing else at once, and nothing under the browser's own routes.
+  assert.deepEqual(fixture.filter((r) => r.byLink).map((r) => `${r.method} ${r.path} ${r.match}`), ["POST /api/report-inbox exact"]);
+  for (const r of fixture.filter((x) => x.byLink)) assert.ok(!r.public && !r.keyInAddress && !r.thisMachineOnly, `${r.path}: let in by a link and by nothing else`);
   // Only these answer without the key: the page and its files, the sign-in, Google's way back, the tour.
   assert.deepEqual(fixture.filter((r) => r.public && r.match !== "segment").map((r) => `${r.method} ${r.path}`),
     ["GET /", "POST /api/login", "GET /assets/", "GET /oauth/google", "GET /splash"]);

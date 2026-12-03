@@ -71,6 +71,11 @@ export function ReportView({ id, onClose, onDeleted, onError }: { id: string; on
       <div className="browser-report-meta">
         <span>{when(report.created)} · {report.steps.length} {report.steps.length === 1 ? "step" : "steps"} over {seconds(report.duration)} · {report.viewport.width}×{report.viewport.height} · <code>{report.id}</code></span>
         <span className="browser-report-url" title={report.start.url}>{report.start.url}</span>
+        {report.from && (
+          <span className="browser-report-from">
+            Not recorded here: {report.from.via === "link" ? "sent in through an upload link" : "imported from a file"}{report.from.name ? ` (${report.from.name})` : ""} on {when(report.from.at)}. It's someone else's account of a page, checked for its shape, not for its truth.
+          </span>
+        )}
       </div>
       {(report.actual || report.expected) && (
         <dl className="browser-report-said">

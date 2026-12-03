@@ -19,14 +19,14 @@ import type { BrowserConsoleLine, BrowserRequest } from "../../shared/browser.js
 import type { BrowserRecording, BugReport, BugReportSummary, ReportStep } from "../../shared/bugreport.js";
 import { refuse } from "../../utils/http.js";
 import { listReports, MAX_REPORTS, newReportId, saveReport } from "../../stores/bugreports.store.js";
-import { requestDetails, responseBody, sensitiveField, setRecording, tabDriver, tabNowOf, tapBrowser, type FieldInfo } from "./browser.service.js";
+import { requestDetails, responseBody, setRecording, tabDriver, tabNowOf, tapBrowser } from "./browser.service.js";
 import { addStep, buildReport, type NewStep, type RecordedRequest } from "./bugreport.service.js";
-import { RECORDER_BINDING, RECORDER_SCRIPT, RECORDER_WORLD, tidyLocator } from "./locators.service.js";
+import { heardStep } from "../../shared/reportbuild.js";
+import { RECORDER_BINDING, RECORDER_SCRIPT, RECORDER_WORLD } from "./locators.service.js";
 
 const SHOT_AFTER_MS = 400;
 const SHOT_QUALITY = 55;
 const MAX_SHOT_BYTES = 80 * 1024 * 1024; // all of one recording's pictures together
-const MAX_MESSAGE = 30_000;
 const MAX_LINES = 400, MAX_REQUESTS = 600, MAX_BODIES = 40;
 
 type Send = (method: string, params?: Record<string, unknown>) => Promise<any>;
@@ -92,30 +92,13 @@ function keep(s: Session, st: NewStep, when = Date.now()): void {
   if (session === s) setRecording(info(s));
 }
 
-// What the page's recorder said. The page isn't trusted: only what has the right shape is kept.
+// What the page's recorder said. The page isn't trusted: only what has the right shape is kept
+// (heardStep, shared with the recorder extension). What a masked field holds stays here, in memory.
 function heard(s: Session, payload: string): void {
-  if (payload.length > MAX_MESSAGE) return;
-  let m: Record<string, unknown>;
-  try { m = JSON.parse(payload); } catch { return; }
-  if (!m || typeof m !== "object") return;
-  const url = web(m.url) ? String(m.url).slice(0, 2000) : tabNowOf(s.tab)?.url ?? "";
-  const target = tidyLocator(m.target);
-  const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? Math.round(v) : 0);
-  // When it happened in the page (the same clock as here), so a request a click set off comes after
-  // the click, not before the word of it arrived.
-  const when = typeof m.t === "number" && Math.abs(m.t - Date.now()) < 5000 ? m.t : Date.now();
-  const step = (st: NewStep) => keep(s, st, when);
-  if (m.kind === "click" && target) step({ kind: "click", target, x: num(m.x), y: num(m.y), at: 0, url });
-  else if (m.kind === "type" && target && typeof m.text === "string") {
-    if (sensitiveField((m.field ?? null) as FieldInfo | null)) {
-      s.secrets.set(target.css, m.text);
-      step({ kind: "type", target, text: "", masked: true, at: 0, url });
-    } else step({ kind: "type", target, text: m.text.slice(0, 5000), at: 0, url });
-  } else if (m.kind === "select" && target && typeof m.value === "string") step({ kind: "select", target, value: m.value.slice(0, 500), ...(typeof m.option === "string" && m.option ? { option: m.option.slice(0, 120) } : {}), at: 0, url });
-  else if (m.kind === "key" && typeof m.key === "string" && m.key.length <= 20) {
-    const modifiers = (Array.isArray(m.modifiers) ? m.modifiers : []).filter((x): x is string => ["alt", "ctrl", "meta", "shift"].includes(x as string));
-    step({ kind: "key", key: m.key, code: typeof m.code === "string" ? m.code.slice(0, 20) : "", modifiers, ...(target ? { target } : {}), at: 0, url });
-  } else if (m.kind === "scroll") step({ kind: "scroll", x: num(m.x), y: num(m.y), ...(target ? { target } : {}), at: 0, url });
+  const got = heardStep(payload, tabNowOf(s.tab)?.url ?? "");
+  if (!got) return;
+  if (got.secret) s.secrets.set(got.secret.css, got.secret.text);
+  keep(s, got.step, got.when);
 }
 
 // A picture of the tab a moment after a step, once what it did has shown. A step that's changed

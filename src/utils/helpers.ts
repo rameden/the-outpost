@@ -7,12 +7,8 @@ import { existsSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 
 // ---------- Text ----------
-// On one line (runs of whitespace closed up), cut to n characters with an ellipsis.
-export const flat = (s: unknown, n: number) => { const t = String(s ?? "").replace(/\s+/g, " ").trim(); return t.length > n ? `${t.slice(0, n - 1)}…` : t; };
-// The same, with no space left before the ellipsis.
-export const flatTrim = (s: unknown, n: number) => { const t = String(s ?? "").replace(/\s+/g, " ").trim(); return t.length > n ? `${t.slice(0, n - 1).trimEnd()}…` : t; };
-// Cut to n characters with its lines kept (what someone wrote, shown as they wrote it).
-export const clip = (s: unknown, n: number) => { const t = String(s ?? "").replace(/\r\n/g, "\n").trim(); return t.length > n ? `${t.slice(0, n).trimEnd()}…` : t; };
+// (In ./text.ts, which a browser can run too.)
+export { clip, flat, flatTrim } from "./text.js";
 
 // The JSON list ("[") or object ("{") in a model's reply, whatever prose or code fence is around
 // it. undefined if there's none, or it can't be parsed.

@@ -1,0 +1,128 @@
+// What the recorder extension gathers while it records, and the report made of it: the half of
+// the extension that needs no browser, so node's tests run it (capture.test.ts).
+//
+// It is the in-app browser's recorder (src/services/browser/recorder.service.ts) with the Chrome
+// taken out: the same messages from the same page script (RECORDER_SCRIPT) go through the same
+// shape checks (heardStep), become steps the same way (addStep), and the report is built by the
+// same code (buildReport), all of it imported from src/shared. What a password or card field
+// holds is kept apart, never in a step, and is taken out of everything else when the report is built.
+
+import type { BrowserConsoleLine } from "../../../src/shared/browser.ts";
+import type { BugReport, ReportStep } from "../../../src/shared/bugreport.ts";
+import { addStep, buildReport, heardStep, type NewStep, type RecordedRequest } from "../../../src/shared/reportbuild.ts";
+
+const MAX_LINES = 400, MAX_REQUESTS = 600, MAX_BODIES = 30, MAX_RAW_BODY = 64_000;
+// A page that moves just after a click or Enter moved because of it: that isn't a step of its own.
+const PAGE_MOVED_MS = 2500;
+
+export type Capture = {
+  started: number;
+  start: { url: string; title: string };
+  viewport: { width: number; height: number; scale: number };
+  userAgent: string;
+  steps: ReportStep[];
+  cut: boolean;
+  secrets: Record<string, string>; // a masked field's css → what it holds now
+  console: BrowserConsoleLine[];
+  requests: RecordedRequest[];
+  bodies: number;
+  acted: number; // when the last click or key was
+};
+
+const web = (url: unknown): url is string => typeof url === "string" && /^https?:/i.test(url);
+
+export function newCapture(at: { url: string; title: string; viewport: Capture["viewport"]; userAgent: string }, now: number): Capture {
+  const c: Capture = { started: now, start: { url: at.url, title: at.title }, viewport: at.viewport, userAgent: at.userAgent, steps: [], cut: false, secrets: {}, console: [], requests: [], bodies: 0, acted: 0 };
+  if (web(at.url)) keep(c, { kind: "navigate", to: at.url, how: "start", at: 0, url: at.url }, now);
+  return c;
+}
+
+function keep(c: Capture, st: NewStep, when: number): ReportStep | null {
+  const kept = addStep(c.steps, { ...st, at: Math.max(0, when - c.started) });
+  if (!kept) c.cut = true;
+  return kept;
+}
+
+// One message from the page's recorder. Answers the step it became (for its picture), or nothing.
+export function hear(c: Capture, payload: unknown, here: string, now: number): ReportStep | null {
+  const got = typeof payload === "string" ? heardStep(payload, here, now) : null;
+  if (!got) return null;
+  if (got.secret) c.secrets[got.secret.css] = got.secret.text;
+  if (got.step.kind === "click" || got.step.kind === "key") c.acted = now;
+  return keep(c, got.step, got.when);
+}
+
+// Your own words, put in where you are now. wrong: "this is where it went wrong".
+export function note(c: Capture, text: unknown, wrong: unknown, here: string, now: number): ReportStep | null {
+  const said = String(text ?? "").replace(/\r\n/g, "\n").trim().slice(0, 2000);
+  if (!said && wrong !== true) return null;
+  return keep(c, { kind: "note", text: said, ...(wrong === true ? { wrong: true as const } : {}), at: 0, url: here }, now);
+}
+
+// The tab went to another page. One you sent it to is a step; one a click or a key took it to isn't.
+export function navigated(c: Capture, to: string, now: number): ReportStep | null {
+  if (!web(to) || now - c.acted < PAGE_MOVED_MS) return null;
+  const last = c.steps.at(-1);
+  if (last?.kind === "navigate" && last.to === to) return null;
+  return keep(c, { kind: "navigate", to, how: "address", at: 0, url: to }, now);
+}
+
+const LEVELS = ["log", "info", "warn", "error", "debug"];
+const failed = (r: { status?: number; error?: string }) => !!r.error || (r.status ?? 0) >= 400;
+
+// What the page's own script saw (inpage.js): a console line or a request that finished. The page
+// can say anything here, so only what has the right shape is kept, cut to length, and no more of
+// either than a recording holds.
+export function seen(c: Capture, payload: unknown, now: number): void {
+  if (typeof payload !== "string" || payload.length > 200_000) return;
+  let m: Record<string, unknown>;
+  try { m = JSON.parse(payload); } catch { return; }
+  if (!m || typeof m !== "object") return;
+  const str = (k: string, max: number) => (typeof m[k] === "string" && m[k] ? (m[k] as string).slice(0, max) : undefined);
+  const int = (k: string, hi: number) => (typeof m[k] === "number" && Number.isFinite(m[k]) && (m[k] as number) >= 0 && (m[k] as number) <= hi ? Math.round(m[k] as number) : undefined);
+  if (m.k === "console" && LEVELS.includes(m.level as string) && typeof m.text === "string") {
+    const source = str("source", 2000), stack = str("stack", 4000);
+    c.console.push({ tab: "", at: now, level: m.level as "log", text: m.text.slice(0, 5000), ...(source ? { source } : {}), ...(stack ? { stack } : {}), ...(m.exception === true ? { kind: "exception" as const } : {}) });
+    if (c.console.length > MAX_LINES) c.console.shift();
+  } else if (m.k === "request" && typeof m.method === "string" && /^[A-Za-z]{1,16}$/.test(m.method) && web(m.url) && typeof m.type === "string") {
+    // When it was sent, by the page's clock (the same one), if that's believable.
+    const at = typeof m.at === "number" && m.at >= c.started - 60_000 && m.at <= now + 1000 ? m.at : now;
+    const status = int("status", 999), ms = int("ms", 86_400_000), size = int("size", 1e12);
+    const statusText = str("statusText", 100), error = str("error", 300), mimeType = str("mimeType", 100);
+    const r: RecordedRequest = { tab: "", id: String(c.requests.length + 1), done: true, at, method: m.method.toUpperCase(), url: m.url.slice(0, 2000), type: m.type.slice(0, 40),
+      ...(status ? { status } : {}), ...(statusText ? { statusText } : {}), ...(error ? { error } : {}), ...(ms !== undefined ? { ms } : {}), ...(size !== undefined ? { size } : {}), ...(mimeType ? { mimeType } : {}) };
+    // Bodies as the in-app recorder keeps them: what a failed request sent and was answered, and what the page's own API calls sent.
+    const api = (r.type === "XHR" || r.type === "Fetch") && r.method !== "GET";
+    if ((failed(r) || api) && c.bodies < MAX_BODIES) {
+      const sent = str("requestBody", MAX_RAW_BODY), answered = failed(r) ? str("responseBody", MAX_RAW_BODY) : undefined;
+      if (sent) r.requestBody = sent;
+      if (answered) r.responseBody = answered;
+      if (sent || answered) c.bodies++;
+    }
+    c.requests.push(r);
+    if (c.requests.length > MAX_REQUESTS) c.requests.shift();
+  }
+}
+
+// The report: everything masked and redacted, by the code the outpost's own recorder uses.
+export function finish(c: Capture, end: { url: string; title: string; at: number; shot?: boolean }, form: { id: string; title?: string; expected?: string; actual?: string }): BugReport {
+  return buildReport({
+    started: c.started, ended: end.at, start: c.start, end: { url: end.url || c.start.url, title: end.title },
+    viewport: c.viewport, scheme: "auto", userAgent: c.userAgent, steps: c.steps, cut: c.cut, ...(end.shot ? { endShot: "end.jpg" } : {}),
+    console: c.console, requests: c.requests, secrets: Object.values(c.secrets),
+  }, form);
+}
+
+// An id in the shape a report's has. The outpost that takes the report in gives it one of its own.
+export const newId = (random: (n: number) => Uint8Array) => `br-${[...random(8)].map((b) => "abcdefghijklmnopqrstuvwxyz0123456789"[b % 36]).join("")}`;
+
+const INBOX = "/api/report-inbox";
+// An upload link, as the outpost's owner made it: the address of the outpost's inbox, with the
+// link's token after the #. Answers where to post and the token, or says what's wrong with it.
+export function readLink(link: unknown): { url: string; origin: string; token: string } {
+  let u: URL;
+  try { u = new URL(String(link ?? "").trim()); } catch { throw new Error("That isn't an upload link: paste the whole link you were sent."); }
+  const token = u.hash.slice(1);
+  if (!/^https?:$/.test(u.protocol) || u.pathname !== INBOX || !/^[A-Za-z0-9_-]{20,64}$/.test(token)) throw new Error("That isn't an upload link: paste the whole link you were sent.");
+  return { url: u.origin + INBOX, origin: u.origin, token };
+}

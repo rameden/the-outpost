@@ -37,7 +37,7 @@ import type { BrowserBookmark, BrowserDevServer, BrowserEmulation, BrowserScreen
 import type { BugReportSummary } from "../../../src/shared/bugreport.ts";
 import { Drawer, Icon } from "../components/bits.tsx";
 import { errorText, statusOf, storeGet, storeSet } from "../services/api.service.ts";
-import { addBookmark, closeTab, devServers, emulate, frontTab, goHistory, listReports, moveBookmark, navigate, openTab, removeBookmark, renameBookmark, screenshot, startRecording } from "../services/browser.service.ts";
+import { addBookmark, closeTab, devServers, emulate, frontTab, goHistory, importReport, listReports, moveBookmark, navigate, openTab, removeBookmark, renameBookmark, screenshot, startRecording } from "../services/browser.service.ts";
 import { usePopover } from "../hooks/usePopover.ts";
 import { cx } from "../utils/format.ts";
 import { BookmarksBar } from "./BookmarksBar.tsx";
@@ -45,6 +45,7 @@ import { DevTools } from "./DevTools.tsx";
 import { DEVTOOLS_KEYS, errorCount } from "./devtools.ts";
 import { BrowserView } from "./BrowserView.tsx";
 import { DriverBar } from "./DriverBar.tsx";
+import { AskReport } from "./AskReport.tsx";
 import { RecordBar } from "./RecordBar.tsx";
 import { ReportView } from "./ReportView.tsx";
 import { when } from "../utils/format.ts";
@@ -64,6 +65,7 @@ export function tabLabel(t: Pick<BrowserTab, "title" | "url">): string {
 const openable = (url: string) => /^https?:\/\//i.test(url);
 
 const SAID_MS = 4000; // how long "Attached …" stays
+const MAX_REPORT_FILE = 32 * 1024 * 1024; // what the server takes for a bug report (reportimport.service.ts)
 
 // onAttach: hands a saved picture to the message box. Without it (a page with no message box) there's no camera.
 // project: the id of the project you're in, whose last page the address bar suggests.
@@ -197,6 +199,19 @@ export const BrowserPanel = memo(function BrowserPanel({ onHide, onAttach, proje
     setProblem(""); setViewing(null);
     try { await startRecording(front.id); } catch (e) { fail(e); }
   };
+  // A report from someone else: a file they sent (the recorder extension's .zip), or a link to send one through.
+  const [asking, setAsking] = useState(false);
+  const importFile = useRef<HTMLInputElement>(null);
+  const importFrom = async (file: File | undefined) => {
+    if (!file) return;
+    setProblem("");
+    try {
+      if (file.size > MAX_REPORT_FILE) throw new Error("That file is over 32 MB, which is more than a bug report may be.");
+      const data = await new Promise<string>((ok, no) => { const r = new FileReader(); r.onload = () => ok(String(r.result).replace(/^[^,]*,/, "")); r.onerror = () => no(r.error ?? new Error("The file couldn't be read.")); r.readAsDataURL(file); });
+      const { report } = await importReport(file.name, data);
+      setSaid(`Imported the bug report “${report.title}”.`); setViewing(report.id);
+    } catch (e) { fail(e); }
+  };
   const reportsOpen = reportsMenu.open;
   useEffect(() => {
     if (!reportsOpen) return;
@@ -285,8 +300,9 @@ export const BrowserPanel = memo(function BrowserPanel({ onHide, onAttach, proje
                 aria-label={recording ? "Recording a bug report" : "Record a bug report"}
                 title={recording ? "Recording: stop it from the bar above the page" : front?.crew ? `This is ${front.crew.name}'s tab: record on one of your own` : "Record what you do on this page as a bug report"}
                 onClick={() => void record()}><Icon name="record" /></button>
+              <input ref={importFile} type="file" accept=".zip,application/zip" hidden aria-label="A bug report's file" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; void importFrom(f); }} />
               <span className="browser-shot" ref={reportsMenu.box}>
-                <button type="button" className="hist-icon" aria-label="Bug reports" aria-haspopup="menu" aria-expanded={reportsMenu.open} title="The bug reports you've recorded"
+                <button type="button" className="hist-icon" aria-label="Bug reports" aria-haspopup="menu" aria-expanded={reportsMenu.open} title="Bug reports: the ones you've recorded, and the ones sent to you"
                   onClick={() => reportsMenu.setOpen((o) => !o)}><Icon name="list" /></button>
                 {reportsMenu.open && (
                   <div className="popover browser-shot-menu browser-reports-menu" role="menu" aria-label="Bug reports">
@@ -295,9 +311,13 @@ export const BrowserPanel = memo(function BrowserPanel({ onHide, onAttach, proje
                       : reports.map((r) => (
                         <button key={r.id} type="button" role="menuitem" className="mention-item" onClick={() => { reportsMenu.setOpen(false); setViewing(r.id); }}>
                           <span>{r.title}</span>
-                          <small>{when(r.created)} · {r.steps} {r.steps === 1 ? "step" : "steps"}{r.failed ? ` · ${r.failed} failed` : ""}{r.errors ? ` · ${r.errors} ${r.errors === 1 ? "error" : "errors"}` : ""}</small>
+                          <small>{when(r.created)} · {r.steps} {r.steps === 1 ? "step" : "steps"}{r.failed ? ` · ${r.failed} failed` : ""}{r.errors ? ` · ${r.errors} ${r.errors === 1 ? "error" : "errors"}` : ""}{r.from ? ` · ${r.from === "link" ? "sent in" : "imported"}` : ""}</small>
                         </button>
                       ))}
+                    <div className="browser-reports-from" role="group" aria-label="From someone else">
+                      <button type="button" role="menuitem" className="mention-item" title="A report someone recorded with the Outpost Recorder extension and sent you as a file" onClick={() => { reportsMenu.setOpen(false); importFile.current?.click(); }}><span>Import a report…</span></button>
+                      <button type="button" role="menuitem" className="mention-item" title="Make a one-time link someone without a key can send a report through" onClick={() => { reportsMenu.setOpen(false); setAsking(true); }}><span>Ask for a bug report…</span></button>
+                    </div>
                   </div>
                 )}
               </span>
@@ -338,6 +358,7 @@ export const BrowserPanel = memo(function BrowserPanel({ onHide, onAttach, proje
             {state && <DriverBar state={state} front={front?.id} onState={setState} onShow={(id) => void choose(id)} onError={fail} />}
             {recording && <RecordBar recording={recording} front={front?.id} onShow={(id) => void choose(id)} onError={fail}
               onSaved={(r) => { setSaid(`Saved the bug report “${r.title}”.`); setViewing(r.id); }} />}
+            {asking && <AskReport onClose={() => setAsking(false)} onError={fail} />}
             {viewing
               ? <ReportView key={viewing} id={viewing} onClose={() => setViewing(null)} onDeleted={() => { setViewing(null); setSaid("Deleted the bug report."); }} onError={fail} />
               : front

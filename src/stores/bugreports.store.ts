@@ -9,13 +9,14 @@ import { randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { BUG_REPORT_VERSION, isFailed, type BugReport, type BugReportSummary } from "../shared/bugreport.js";
+import { SHOT_NAME } from "../shared/reportpack.js";
 import { readJsonFile, writeJsonAtomic } from "../utils/atomic.js";
 import { refuse } from "../utils/http.js";
 
 export const REPORTS_DIR = "camp/bugreports";
 export const MAX_REPORTS = 200;
 const ID_RE = /^br-[a-z0-9]{8}$/;
-const SHOT_RE = /^(?:\d{1,4}|end)\.jpg$/;
+const SHOT_RE = SHOT_NAME;
 
 export const newReportId = () => `br-${randomBytes(6).toString("base64url").toLowerCase().replace(/[^a-z0-9]/g, "0").slice(0, 8)}`;
 const dirOf = (id: string) => join(REPORTS_DIR, id);
@@ -44,7 +45,7 @@ export function loadReport(id: unknown): BugReport | undefined {
 }
 
 const summary = (r: BugReport): BugReportSummary => ({ id: r.id, title: r.title, created: r.created, url: r.start.url, steps: r.steps.length,
-  errors: r.console.filter((l) => l.level === "error").length, failed: r.network.filter(isFailed).length });
+  errors: r.console.filter((l) => l.level === "error").length, failed: r.network.filter(isFailed).length, ...(r.from ? { from: r.from.via } : {}) });
 
 // Every report, newest first.
 export function listReports(): BugReportSummary[] {
