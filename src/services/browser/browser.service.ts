@@ -132,7 +132,7 @@ export async function yourTabs(): Promise<{ id: string; send: Send }[]> {
     if (t.crew) continue;
     await t.ready;
     const c = chrome, session = t.session;
-    if (c && session && tabs.get(t.id) === t && !t.crew) out.push({ id: t.id, send: (method, params = {}) => c.cdp.send(method, params, session) });
+    if (c && session && tabs.get(t.id) === t && !t.crew) out.push({ id: t.id, send: (method, params = {}) => tabSend(c, t, method, params) });
   }
   return out;
 }
@@ -283,7 +283,8 @@ async function attach(t: Tab) {
   ]);
   if (watching(t.id)) await startCast(t);
   // (Each tap's own setup, given a while and no more: a tab that won't answer isn't kept from you.)
-  const send: Send = (method, params = {}) => c.cdp.send(method, params, sessionId);
+  // (Through tabSend, as every other caller's are: the buffer takes pictures with it, and input must wait for those.)
+  const send: Send = (method, params = {}) => tabSend(c, t, method, params);
   for (const tap of [...taps]) {
     if (!tap.ready) continue;
     let timer: NodeJS.Timeout | undefined;
