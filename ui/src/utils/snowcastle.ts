@@ -1,5 +1,5 @@
-// The snow castle the elves build in Winter's drift when the camp's idle (components/Snowdrift.tsx
-// keeps how far it's got; SnowCastle.tsx draws the elves at it, its flag and who's at its windows).
+// The snow castle the elves build in Winter's drift when the camp's idle (scenes/Ground.tsx
+// keeps how far it's got; scenes/winter/Castle.tsx draws the elves at it, its flag and who's at its windows).
 // This is the castle itself and where it goes, and knows nothing of the page.
 //
 // A wall and battlements between two corner towers, a tall keep with a gate and a tower on it, a dozen

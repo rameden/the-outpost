@@ -1,0 +1,68 @@
+// The pieces a scene's activities are drawn with (scene.ts): a visitor, what it says, and something
+// thrown or tossed in an arc. All placed in page px from the window's left and up from its bottom,
+// inside the activity's layer (Ground.tsx gives each one a .scene-play). styles/scenes.css has their
+// looks.
+
+import { createContext, useContext, type CSSProperties, type ReactNode } from "react";
+import { cx } from "../utils/format.ts";
+import { ELF } from "../visitors/elves.ts";
+import { Pixels } from "../visitors/Visitors.tsx";
+import type { Look, Paint } from "../visitors/visit.ts";
+
+export { Pixels };
+
+// Who the visitors are in the scene on the page: its pack's look (Ground.tsx says). Winter's elf
+// where there's no scene round it, as in a test of one activity.
+export const SceneLook = createContext<Look>(ELF);
+export const useLook = () => useContext(SceneLook);
+
+// A visitor standing with its feet at y and its middle at x (an elf's 27 px wide and 33 tall), facing
+// right (faces -1: left). frame: its legs one way (0) or the other (1). hop: change it to hop once
+// more. className: one of the moves in scenes.css (walk, wobble, lie, sit...) or the activity's own.
+// paint: its colours, if not its look's (a team's tunic); look: another look than the scene's.
+export function Visitor({ x, y, faces = 1, frame = 0, hop, className, style, paint, look, children }: {
+  x: number; y: number; faces?: -1 | 1; frame?: 0 | 1; hop?: number | string; className?: string; style?: CSSProperties; paint?: Paint; look?: Look; children?: ReactNode;
+}) {
+  const scene = useLook(), who = look ?? scene;
+  return (
+    <div className={cx("scene-visitor", className)} style={{ left: x, bottom: y, ...style }}>
+      <div className="scene-visitor-turn" style={faces < 0 ? { transform: "scaleX(-1)" } : undefined}>
+        <div key={hop ?? "still"} className={cx("scene-visitor-body", hop != null && "hop")}>
+          <Pixels rows={who.frames[frame]} paint={paint ?? who.paint} />
+        </div>
+        {children}
+      </div>
+    </div>
+  );
+}
+
+// What's said, in a bubble whose tail points down at x, its bottom at y (over a visitor's head:
+// y = its feet + 41). It opens towards the middle of the window unless `towards` says.
+export function Bubble({ x, y, text, towards }: { x: number; y: number; text: string; towards?: "left" | "right" }) {
+  const way = towards ?? (x < window.innerWidth / 2 ? "right" : "left");
+  return (
+    <div className="scene-say" style={{ left: x, bottom: y }}>
+      <div className={cx("visitor-bubble scene-bubble", way === "right" ? "left" : "right")}>{text}</div>
+    </div>
+  );
+}
+
+// Something thrown from one place to another in an arc over `ms` (a snowball, a block of snow, a
+// mug), landing at `to`; it starts when it's first drawn (give it a new key to throw again). peak:
+// how far above the higher end it goes (px). children: what's thrown (a small square of snow unless
+// said); splat: a burst where it lands.
+export function Lob({ from, to, ms, peak = 40, splat = false, className, children }: {
+  from: readonly [number, number]; to: readonly [number, number]; ms: number; peak?: number; splat?: boolean; className?: string; children?: ReactNode;
+}) {
+  const [x0, y0] = from, [x1, y1] = to;
+  const vars = {
+    left: x0, bottom: y0,
+    "--dx": `${x1 - x0}px`, "--peak": `${y0 - Math.max(y0, y1) - peak}px`, "--land": `${y0 - y1}px`, "--t": `${ms}ms`,
+  } as CSSProperties;
+  return (
+    <div className={cx("scene-lob", className)} style={vars}>
+      <span className="scene-lob-y">{children ?? <i className="scene-lob-ball" />}</span>
+      {splat && <b className="fight-splat" />}
+    </div>
+  );
+}

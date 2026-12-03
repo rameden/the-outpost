@@ -173,22 +173,23 @@ a.icon-btn { text-decoration: none; } /* the Outposts link, beside Views: an ico
 .icon-btn.on { color: var(--accent); background: var(--accent-soft); }
 .icon-btn.egg-paused { color: var(--accent); } /* Barnstorm paused: there's a game to come back to */
 
-/* Winter's snow that settles (components/Snowdrift.tsx): a drift along the bottom of the window and
-   a cap along the top of the top bar, deeper each day of the season. Flat, square pixels, its top
-   edge a colour of its own; it takes no clicks, and sits under every menu and dialog and under
-   the visitors, who stand in it. */
-.snow-drift { position: fixed; left: 0; bottom: 0; display: block; pointer-events: none; z-index: 14; shape-rendering: crispEdges; }
-.snow-cap { position: absolute; left: 0; top: 0; display: block; pointer-events: none; z-index: 2; shape-rendering: crispEdges; }
+/* A decoration's drift (scenes/Ground.tsx): along the bottom of the window, and for some (Winter's
+   snow) a cap along the top of the top bar, deeper each day of the season. Flat, square pixels, its
+   top edge a colour of its own, which its pack sets (data-pack); it takes no clicks, and sits under
+   every menu and dialog and under the visitors, who stand in it. */
+.scene-ground { position: fixed; left: 0; bottom: 0; display: block; pointer-events: none; z-index: 14; shape-rendering: crispEdges; }
+.scene-cap { position: absolute; left: 0; top: 0; display: block; pointer-events: none; z-index: 2; shape-rendering: crispEdges; }
 :root { --snow-body: #fbfdff; --snow-rim: #c3d9ea; }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --snow-body: #d4e2ee; --snow-rim: #f6fbff; } }
 :root[data-theme="dark"] { --snow-body: #d4e2ee; --snow-rim: #f6fbff; }
-.snow-body { fill: var(--snow-body); }
-.snow-rim { fill: var(--snow-rim); }
-.snow-drift { overflow: visible; } /* a fort on the top of a mound stands above the drift's box */
+[data-pack="winter"] { --ground-body: var(--snow-body); --ground-rim: var(--snow-rim); }
+.scene-body { fill: var(--ground-body); }
+.scene-rim { fill: var(--ground-rim); }
+.scene-ground { overflow: visible; } /* a fort on the top of a mound stands above the drift's box */
 .snow-fort { fill: var(--snow-body); }
 .snow-fort-line { fill: var(--snow-rim); }
 
-/* The elves' snowball fight between the forts (components/SnowballFight.tsx): it takes no clicks and
+/* The elves' snowball fight between the forts (scenes/winter/SnowballFight.tsx): it takes no clicks and
    sits with the visitors. A ball flies on two moves at once, along (steady) and up then down. */
 .snow-fight { position: fixed; inset: 0; overflow: hidden; pointer-events: none; z-index: 15; }
 .fight-elf { position: absolute; width: 0; height: 0; }
@@ -207,7 +208,7 @@ a.icon-btn { text-decoration: none; } /* the Outposts link, beside Views: an ico
 }
 @keyframes fight-splat { 0% { opacity: 1; transform: translateY(var(--land)) scale(.5); } 100% { opacity: 0; transform: translateY(var(--land)) scale(1.5); } }
 
-/* The top bar's Clear and Melt for the drift (components/SnowControls.tsx): two plain text buttons. */
+/* The top bar's Clear and Melt for the drift (scenes/GroundControls.tsx): two plain text buttons. */
 .snow-controls { display: inline-flex; align-items: center; gap: 4px; margin-right: 6px; }
 .snow-btn { height: 26px; padding: 0 10px; border: 1px solid var(--border-strong); border-radius: 7px; background: var(--surface); color: var(--text); font-size: 12px; font-weight: 600; cursor: pointer; transition: background .12s, border-color .12s; }
 .snow-btn:hover:not(:disabled) { background: var(--surface-2); border-color: var(--accent); }

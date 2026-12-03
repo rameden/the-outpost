@@ -1,4 +1,4 @@
-// How Winter's drift changes while you watch (components/Snowdrift.tsx keeps it; utils/snowdrift.ts
+// How Winter's drift changes while you watch (scenes/Ground.tsx keeps it; utils/snowdrift.ts
 // has its shape): snow lands on it a pixel at a time, faster while the crew are at work, and only
 // the elves clear it, a shovel's path at a time (or it melts, when you ask it to). Like snowdrift.ts this
 // knows nothing of the page: the drift is a row of columns, each a whole number of pixels deep.

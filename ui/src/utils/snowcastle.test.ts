@@ -14,7 +14,7 @@ describe("snowcastle", () => {
     expect(width(51)).toBe(15); // the keep's cone, at its eaves
     // The same both sides, in every row.
     for (const row of CASTLE) expect(row).toBe([...row].reverse().join(""));
-    // Only the five kinds of pixel Snowdrift draws.
+    // Only the five kinds of pixel the castle is drawn in.
     expect(CASTLE.join("")).toMatch(/^[.Xlodi]+$/);
     // The gate at the foot with its portcullis, and every window open.
     expect(CASTLE[CASTLE_ROWS - 1].slice(31, 40)).toBe("ooooooooo");

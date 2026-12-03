@@ -1,5 +1,5 @@
 // Winter's snow that settles: a drift along the bottom of the window and a thin cap along the top
-// bar, deeper each day of the season (components/Snowdrift.tsx draws them). This file is the
+// bar, deeper each day of the season (scenes/Ground.tsx draws them). This file is the
 // sums, and knows nothing of the page: how deep on a date, and the shape of the top of the snow,
 // a column at a time.
 //

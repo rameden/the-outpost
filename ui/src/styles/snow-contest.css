@@ -1,5 +1,5 @@
-/* The snowman contest and skating on a frozen pond (snow/snowmen.tsx, skating.tsx). Drawn inside the
-   activity's .snow-play layer (snow.css); nothing here takes a click. */
+/* The snowman contest and skating on a frozen pond (scenes/winter/snowmen.tsx, skating.tsx). Drawn inside the
+   activity's .scene-play layer (scenes.css); nothing here takes a click. */
 
 /* Both: everything of a scene is in one box, which fades out when it ends. */
 .sm-stage, .sk-stage { position: absolute; inset: 0; }

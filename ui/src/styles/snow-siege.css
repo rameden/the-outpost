@@ -1,5 +1,5 @@
-/* A cocoa break on the castle, and the siege that brings it down (snow/cocoa.tsx, siege.tsx).
-   Pixel-feel motion: steps() timing. Nothing here takes a click (the layer they're in, .snow-play,
+/* A cocoa break on the castle, and the siege that brings it down (scenes/winter/cocoa.tsx, siege.tsx).
+   Pixel-feel motion: steps() timing. Nothing here takes a click (the layer they're in, .scene-play,
    doesn't). */
 
 /* ---------- Both ---------- */
@@ -24,7 +24,7 @@
 @keyframes siege-wave-b { 0% { opacity: 0; } 50% { opacity: 1; } }
 
 /* Knocked off a ladder: head over heels, a quarter turn a step. */
-.siege-tumble .snow-elf-body { animation: siege-spin .5s steps(4) both; }
+.siege-tumble .scene-visitor-body { animation: siege-spin .5s steps(4) both; }
 @keyframes siege-spin { to { transform: rotate(-360deg); } }
 
 /* The ram: a point at its head's middle; mirrored when the castle's on its left. It pulls back and strikes. */
