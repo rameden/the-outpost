@@ -78,9 +78,12 @@ test("only what a report has is copied: what else the file says is left behind",
   assert.deepEqual(Object.keys(report).sort(), [...Object.keys(good()), "from"].sort());
   assert.deepEqual([report.from?.via, report.from?.name], ["link", undefined], "where it came from is this outpost's word, not the file's");
   // A masked step holds no text whatever the file says, and a date from the future is today's.
-  r.steps[1] = { ...r.steps[1], masked: true, text: "hunter22" }; r.created = "2999-01-01T00:00:00.000Z";
-  const again = readReportArchive(pack(r), { via: "file" }, Date.parse("2026-12-02T00:00:00.000Z")).report;
+  // (Nor a picture: an older recorder took one of a masked step, with what was typed showing.)
+  r.steps[1] = { ...r.steps[1], masked: true, text: "hunter22", shot: "2.jpg" }; r.created = "2999-01-01T00:00:00.000Z";
+  const got = readReportArchive(pack(r, [...shots(), ["2.jpg", fakeJpeg()]]), { via: "file" }, Date.parse("2026-12-02T00:00:00.000Z"));
+  const again = got.report;
   assert.deepEqual([(again.steps[1] as any).text, (again.steps[1] as any).masked, again.created], ["", true, "2026-12-02T00:00:00.000Z"]);
+  assert.deepEqual([again.steps[1].shot, [...got.shots.keys()].sort()], [undefined, ["1.jpg", "end.jpg"]], "the masked step's picture is left behind");
 });
 
 test("a version this Outpost doesn't know, or none, is refused", () => {

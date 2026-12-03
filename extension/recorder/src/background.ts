@@ -15,7 +15,7 @@
 // What the recording becomes is capture.ts's business, which is the outpost's own code.
 
 import type { BugReport } from "../../../src/shared/bugreport.ts";
-import { maskedCss, pictured, SHOWING_GLOBAL } from "../../../src/shared/reportbuild.ts";
+import { maskedCss, pictured, showsSecret, SHOWING_GLOBAL } from "../../../src/shared/reportbuild.ts";
 import { archiveName, packReport, REPORT_ARCHIVE_TYPE } from "../../../src/shared/reportpack.ts";
 import { finish, hear, navigated, newCapture, newId, note, readLink, Refused, refused, seen, type Capture } from "./capture.ts";
 
@@ -74,11 +74,10 @@ const shots = {
 // Is one of the recording's masked fields showing what it holds (a card number, a password with
 // "show password" on)? Asked of the recorder in the page, in its own world. If it can't say, yes.
 async function secretShowing(tabId: number, csses: string[]): Promise<boolean> {
-  if (!csses.length) return false;
   try {
     const [got] = await chrome.scripting.executeScript({ target: { tabId }, args: [SHOWING_GLOBAL, csses],
       func: (name: string, c: string[]) => { const ask = (globalThis as Record<string, unknown>)[name]; return typeof ask === "function" ? ask(c) : null; } });
-    return got?.result !== false;
+    return showsSecret(got?.result);
   } catch { return true; }
 }
 
