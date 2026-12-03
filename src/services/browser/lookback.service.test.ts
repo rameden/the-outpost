@@ -206,17 +206,41 @@ const press = async (tab: string, x: number, y: number) => {
 const loaded = (tab: string) => until("the page", () => { const t = b.browserState().tabs.find((x) => x.id === tab); return t && !t.loading && t.title === "App"; });
 const kept = (tab: string, n: number) => until(`${n} steps kept`, () => (lb.keptTab(tab)?.steps.length ?? 0) >= n);
 
-test("in Chrome: a new tab is kept from its first page, and Report what just happened saves it as a report, password left out, then starts again", { skip: NO_CHROME, timeout: 90_000 }, async () => {
+test("in Chrome: input waits while the buffer takes a picture, as it does for a recording's", { skip: NO_CHROME, timeout: 60_000 }, async (t) => {
+  // (Chrome changes a tab's metrics while it takes a picture, and a click sent meanwhile lands
+  // wrong: the buffer's pictures go through the same send as everyone's, which holds input back.)
+  const tab = (await b.openTab(`${origin}/app`)).id;
+  t.after(() => b.closeTab(tab).catch(() => {}));
+  await loaded(tab);
+  const { send } = (await b.yourTabs()).find((x) => x.id === tab)!;
+  for (let i = 0; i < 5; i++) {
+    const order: string[] = [];
+    const shot = send("Page.captureScreenshot", { format: "jpeg", quality: 55 }).then(() => order.push("picture"));
+    const click = press(tab, 5, 5).then(() => order.push("click"));
+    await Promise.all([shot, click]);
+    assert.deepEqual(order, ["picture", "click"], `try ${i + 1}: the click waited for the picture`);
+  }
+});
+
+test("in Chrome: a new tab is kept from its first page, and Report what just happened saves it as a report, password left out, then starts again", { skip: NO_CHROME, timeout: 90_000 }, async (t) => {
   await lb.setLookbackMode({ on: true });
   const tab = (await b.openTab(`${origin}/app`)).id;
+  // (Gone after it, passed or failed, so a failure part-way doesn't leave a tab or the buffer going.)
+  t.after(async () => { rec.dropRecording(); await lb.setLookbackMode({ on: false }); await b.closeTab(tab).catch(() => {}); });
   await loaded(tab);
   assert.deepEqual(rec.listening(tab), ["lookback"], "kept from the moment it opened");
+  await kept(tab, 1);
+  // Each thing done is heard before the next: typing goes to the field the last click focused.
   await press(tab, 100, 60);
+  await kept(tab, 2);
   await b.inputTab(tab, { kind: "text", text: "Ada" });
+  await until("the name typed", () => lb.keptTab(tab)!.steps.some((k) => k.step.kind === "type" && k.step.text === "Ada"));
   await press(tab, 100, 150);
+  await kept(tab, 4);
   await b.inputTab(tab, { kind: "text", text: "s3cret-pass" });
-  await press(tab, 100, 230);
   await kept(tab, 5);
+  await press(tab, 100, 230);
+  await kept(tab, 6);
   await until("the save to fail", () => lb.keptTab(tab)!.console.some((l) => /Save failed/.test(l.text)));
   await until("its body", () => lb.keptTab(tab)!.requests.size && [...lb.keptTab(tab)!.requests.values()].some((r) => r.requestBody));
   assert.ok(!JSON.stringify([...lb.keptTab(tab)!.requests.values()]).includes("s3cret-pass"), "masked as it arrived");
