@@ -152,10 +152,13 @@ async function prompt(id, text) {
       } else update({ sessionUpdate: "tool_call", toolCallId, title: step.own, kind: "read", status: "completed", ...input });
     }
     if (step.script) {
-      const sent = new Map(), told = new Set();
+      // (["wait", ms] lets what was sent arrive; ["drop", key] gives up on that asking, as a client that closes the request does.)
+      const sent = new Map(), told = new Set(), stops = new Map();
       for (const [what, id, ...rest] of step.script) {
-        if (what === "ask") sent.set(id, mcpCall("tools/call", { name: rest[0], arguments: rest[1] ?? {} }).catch(() => null));
+        if (what === "ask") { stops.set(id, new AbortController()); sent.set(id, mcpCall("tools/call", { name: rest[0], arguments: rest[1] ?? {} }, stops.get(id).signal).catch(() => null)); }
         else if (what === "answer") await sent.get(id);
+        else if (what === "wait") await wait(id);
+        else if (what === "drop") stops.get(id).abort();
         else { update({ sessionUpdate: told.has(id) ? "tool_call_update" : "tool_call", toolCallId: id, status: what, ...(rest[0] ?? {}) }); told.add(id); }
       }
     }

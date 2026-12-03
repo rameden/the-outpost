@@ -40,7 +40,9 @@
 import { canonical } from "../services/run/oplog.service.js";
 
 export type CampAnswer = { name: string; same: string; asked: number; done: number; failed: boolean; left: boolean };
-type Edge = { a: CampAnswer; bits: number };
+// full: the report has the answer's input, and its `name` (or, with none, its title) is the tool's
+// name and nothing more. What a runner held to how it reports is held to.
+type Edge = { a: CampAnswer; bits: number; full: boolean };
 type Report = {
   id: string; first: number; announced: boolean; settled: number; status?: "completed" | "failed"; refused: boolean;
   kind?: string; title?: string; name?: string; input?: string; carries: boolean;
@@ -90,8 +92,11 @@ export function pairing(o: { tools: string[]; server: string; exact?: boolean })
     return at >= 0 && name.endsWith(tool) && /^[^A-Za-z0-9]{1,3}$/.test(name.slice(at + o.server.length, name.length - tool.length));
   };
   const named = (r: Report, tool: string) => (r.name !== undefined ? isNamed(r.name, tool) : !!r.title?.includes(tool));
-  // (The kind is the one it was announced with: a call can't be made bookkeeping afterwards.)
-  const exempt = (r: Report) => !!r.kind && BOOKKEEPING.has(r.kind) && !r.refused && !r.carries && r.input === undefined && !o.tools.some((t) => named(r, t));
+  const namedExactly = (r: Report, tool: string) => (r.name !== undefined ? isNamed(r.name, tool) : r.title !== undefined && isNamed(r.title, tool));
+  // (The kind is the one it was announced with: a call can't be made bookkeeping afterwards. And
+  // neither its title nor its `name` may have a tool of the camp's in it, whichever it carries.)
+  const exempt = (r: Report) => !!r.kind && BOOKKEEPING.has(r.kind) && !r.refused && !r.carries && r.input === undefined
+    && !o.tools.some((t) => r.title?.includes(t) || (r.name !== undefined && isNamed(r.name, t)));
 
   // What ties a report to an answer (INPUT, NAME, both, or 0 for having been announced first), or
   // null where the answer can't be that report's.
@@ -106,7 +111,7 @@ export function pairing(o: { tools: string[]; server: string; exact?: boolean })
   const could = (r: Report): Edge[] => {
     if (r.could) return r.could;
     const list: Edge[] = [];
-    if (!r.refused) for (const a of r.input !== undefined ? bySame.get(r.input) ?? [] : answers) { const bits = tie(r, a); if (bits !== null) list.push({ a, bits }); }
+    if (!r.refused) for (const a of r.input !== undefined ? bySame.get(r.input) ?? [] : answers) { const bits = tie(r, a); if (bits !== null) list.push({ a, bits, full: bits === BOTH && namedExactly(r, a.name) }); }
     // The surest first; among equals the latest asked for, which for one call after another is its own.
     return r.could = list.sort((x, y) => y.bits - x.bits || y.a.asked - x.a.asked);
   };
@@ -121,8 +126,10 @@ export function pairing(o: { tools: string[]; server: string; exact?: boolean })
     for (const r of live) if ((weighed += could(r).length) > ceiling) return out({ own: "more tool calls than can be told apart", how: "uncounted" });
     // Held to how it reports: only a report with the name and the input is given an answer, and
     // one that could have had an answer on less is not this CLI's way of reporting the camp's calls.
-    const edges = (r: Report) => (exact ? could(r).filter((e) => e.bits === BOTH) : could(r));
-    if (exact) for (const r of live) if (could(r).length && !edges(r).length) return out({ own: what(r), how: "unlike" });
+    // (A call it says failed that names no tool of the camp's is not that, whenever it was
+    // announced and whatever input it carries: it took no answer and ran nothing. A stray.)
+    const edges = (r: Report) => (exact ? could(r).filter((e) => e.full) : could(r));
+    if (exact) for (const r of live) if (!edges(r).length && could(r).some((e) => r.status === "completed" || e.bits & NAME)) return out({ own: what(r), how: "unlike" });
 
     const holder = new Map<CampAnswer, Report>();
     const has = new Map<Report, Edge>(); // what each holds, and by what
@@ -130,12 +137,13 @@ export function pairing(o: { tools: string[]; server: string; exact?: boolean })
     // a report that says it completed is moved only to an answer it is tied to by no less than the
     // one it holds, so making room for a failed report never leaves a completed one on a weaker claim
     // than it had (which a failed report after it would then be found to rival).
-    const place = (r: Report, seen: Set<CampAnswer>, keep = false, least = 0): boolean => {
+    // `heard`: only among the answers somebody was waiting for.
+    const place = (r: Report, seen: Set<CampAnswer>, keep = false, least = 0, heard = false): boolean => {
       for (const e of edges(r)) {
-        if (seen.has(e.a) || (e.bits & least) !== least) continue;
+        if (seen.has(e.a) || (e.bits & least) !== least || (heard && e.a.left)) continue;
         seen.add(e.a);
         const other = holder.get(e.a);
-        if (!other || place(other, seen, keep, keep && other.status === "completed" ? has.get(other)!.bits : 0)) { holder.set(e.a, r); has.set(r, e); return true; }
+        if (!other || place(other, seen, keep, keep && other.status === "completed" ? has.get(other)!.bits : 0, heard)) { holder.set(e.a, r); has.set(r, e); return true; }
       }
       return false;
     };
@@ -158,6 +166,11 @@ export function pairing(o: { tools: string[]; server: string; exact?: boolean })
       for (const { a, bits } of edges(r)) {
         const by = holder.get(a);
         if (!by || seen.has(a)) continue;
+        // No rival for an answer: one tied to it by nothing but when it was announced, where the
+        // answer was no error (a call it says failed has no claim to a call that worked); and one
+        // announced only after the answer was given and tied to it by the tool's name alone (it
+        // can be given an answer nobody holds, and no more).
+        if ((!bits && !a.failed) || (!(bits & INPUT) && r.announced && !(r.first < a.done))) continue;
         const held = has.get(by)!.bits;
         if (more(held, bits)) continue;
         seen.add(a);
@@ -165,8 +178,13 @@ export function pairing(o: { tools: string[]; server: string; exact?: boolean })
         doubt(by, seen);
       }
     };
-    for (const f of live) {
-      if (f.status !== "failed" || place(f, new Set(), true)) continue;
+    // The surest of them first, so that where one has to go without, it is the one with least to show.
+    const failed = live.filter((r) => r.status === "failed").sort((x, y) => best(y) - best(x) || x.settled - y.settled);
+    // Held to how it reports, an answer somebody heard has to be spoken for when the run ends: so
+    // they are given out first, and an answer nobody was waiting for only to a report left over.
+    if (exact) for (const f of failed) place(f, new Set(), true, 0, true);
+    for (const f of failed) {
+      if (has.has(f) || place(f, new Set(), true)) continue;
       strays.push(what(f));
       doubt(f, new Set());
     }

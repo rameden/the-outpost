@@ -36,7 +36,8 @@ const events: any[] = [];
 onEvent((e) => events.push(e));
 beforeEach(() => {
   events.length = 0; there(); fake({}); forgetSelfTestsForTests();
-  setRunnerSettings("copilot", { on: false, connect: "signin", auto: [] });
+  // (A check has passed on each way of connecting, and found reports with less than a name and an input, unless a test says otherwise.)
+  setRunnerSettings("copilot", { on: false, connect: "signin", auto: [], inFull: { signin: false, openai: false, anthropic: false } });
   setAgentSettings("scout", { model: null }); setAgentSettings("artificer", { model: null });
   setBudgetUsd(null);
   delete process.env.OPENAI_API_KEY;
@@ -223,6 +224,30 @@ test("Check again tries it with one harmless tool; a runner found with a tool of
   assert.equal((await runDirect("scout", "Look around."))?.status, "done", "a check that passes lets it run again");
 });
 
+test("a runner isn't offered or run on a way of connecting until a check has passed on it", async () => {
+  // Switched on for the first time, or with what its checks found gone (the settings file was lost).
+  setRunnerSettings("copilot", { on: true, inFull: {} });
+  setAgentSettings("scout", { model: "copilot:default" });
+  fake({ models: ["gpt-x"], steps: [{ say: "Hello." }] });
+  const fresh = await runnerState("copilot");
+  assert.deepEqual([fresh.ready, fresh.models, fresh.toldApart], [false, [], undefined]);
+  assert.match(`${fresh.problem} ${fresh.hint}`, /hasn't passed a check on this way of connecting yet\. It isn't run until one does/);
+  assert.equal((await listModels()).models.some((m) => m.runner), false);
+  await assert.rejects(runDirect("scout", "Look around."), /isn't run yet: it hasn't passed a check on this way of connecting/);
+  // A check that confirms nothing lets nothing in.
+  fake({ models: ["gpt-x"], steps: [{ say: "I'd rather not." }] });
+  assert.deepEqual([(await runnerState("copilot", true)).ready, runnerSettings("copilot").inFull], [false, {}]);
+  await assert.rejects(runDirect("scout", "Look around."), /isn't run yet/);
+  // One that passes does, for that way of connecting and no other.
+  fake({ models: ["gpt-x"], steps: [{ check: true }] });
+  assert.equal((await runnerState("copilot", true)).ready, true);
+  fake({ steps: [{ say: "Hello." }] });
+  assert.equal((await runDirect("scout", "Look around."))?.status, "done");
+  setRunnerSettings("copilot", { connect: "anthropic" });
+  fake({ models: ["gpt-x"], steps: [{ say: "Hello." }] });
+  assert.equal((await runnerState("copilot")).ready, false);
+});
+
 test("a runner held back stays held by the way it connects, and through a restart", async () => {
   setRunnerSettings("copilot", { on: true });
   setAgentSettings("scout", { model: "copilot:default" });
@@ -262,7 +287,7 @@ test("a runner held back stays held by the way it connects, and through a restar
   assert.deepEqual([passed.ready, passed.inFull], [true, false]);
   assert.match(passed.toldApart ?? "", /didn't carry both the tool's name and its input, so its own tools are told from this outpost's by inference only/);
   assert.deepEqual(runnerSettings("copilot").held, {});
-  assert.deepEqual(runnerSettings("copilot").inFull, { anthropic: true, signin: false });
+  assert.deepEqual(runnerSettings("copilot").inFull, { anthropic: true, openai: false, signin: false });
   fake({ steps: [{ say: "Hello." }] });
   assert.equal((await runDirect("scout", "Look around."))?.status, "done");
 });

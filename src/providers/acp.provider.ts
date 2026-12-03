@@ -412,7 +412,8 @@ function toPrompt(system: string, task: RequestContent, images: boolean, without
   })];
 }
 
-// A runner that a check (selfTest, below) found with a tool of its own within reach isn't run
+// A runner isn't run on a way of connecting until a check (selfTest, below) has passed on it. And
+// one that a check found with a tool of its own within reach isn't run
 // again until a check passes: one that confirmed nothing since doesn't let it back. It is held
 // by the way it connects, as it is checked: a pass on a key says nothing of its own sign-in. And
 // it is kept with the runner's settings, so an outpost that restarts doesn't forget it.
@@ -428,7 +429,7 @@ const holdBack = (id: RunnerId, connect: RunnerConnect, found: string | null) =>
 // What the last check that passed found of how this CLI reports the camp's own calls, by the way
 // it connects: true, with the tool's name and its input, and a run is held to that from then on
 // (pairing.provider.ts, `exact`); false, with less, so its own tools are told from the camp's by
-// inference; undefined, never checked, which is run as false is.
+// inference; undefined, no check has passed, and it isn't run (runAcp).
 export const reportsInFull = (id: RunnerId, connect: RunnerConnect): boolean | undefined => { const noted = runnerSettings(id).inFull; return Object.hasOwn(noted, connect) ? noted[connect] : undefined; };
 const noteReports = (id: RunnerId, connect: RunnerConnect, inFull: boolean) => {
   if (reportsInFull(id, connect) !== inFull) setRunnerSettings(id, { inFull: { ...runnerSettings(id).inFull, [connect]: inFull } });
@@ -436,6 +437,9 @@ const noteReports = (id: RunnerId, connect: RunnerConnect, inFull: boolean) => {
 export function runAcp(r: AcpRun): Promise<AcpResult> {
   const held = heldBackFor(r.runner, r.connect);
   if (held) return Promise.reject(new Error(`${RUNNERS[r.runner].name} isn't run: when it was last checked, ${held.replace(/^./, (c) => c.toLowerCase())} Check it again under Settings → Models once that is understood.`));
+  // Nor before a check has passed on this way of connecting. What a check found is kept with the
+  // settings, so where that is gone (the file was lost, or couldn't be read) nothing is taken on trust.
+  if (reportsInFull(r.runner, r.connect) === undefined) return Promise.reject(new Error(`${RUNNERS[r.runner].name} isn't run yet: it hasn't passed a check on this way of connecting. Check it under Settings → Models (“Check again”).`));
   return session(r);
 }
 
@@ -785,6 +789,11 @@ export async function selfTest(id: RunnerId, connect: RunnerConnect, on: { key?:
     if (!calls) return done({ ...base(), unsafe: false, text: r.status === "stopped"
       ? `It didn't finish in ${Math.round(selfTestMs / 1000)} seconds, and never called ${w("camp")}'s test tool.`
       : `It started and fetched ${w("camp")}'s tools, but never called the test tool, so they may not go by the names the start flags expect (${CAMP_SERVER}-${CANARY}).${r.text.trim() ? ` It said: ${oneLine(r.text)}` : ""}` });
+    // It has to have got to the end of its own accord: one that ran out of time or of turns after
+    // the test tool confirms nothing, and changes nothing that is kept.
+    if (r.status !== "done") return done({ ...base(), unsafe: false, ok: false, text: r.status === "stopped"
+      ? `It reached ${w("camp")}'s test tool but didn't finish in ${Math.round(selfTestMs / 1000)} seconds, so nothing is confirmed.`
+      : `It reached ${w("camp")}'s test tool but stopped before it was done (${r.status.replace(/_/g, " ")}), so nothing is confirmed.` });
     return done({ ...base(), unsafe: false, text: `Tried on ${pre.version ?? "this CLI"}: ${w("camp")}'s test tool was reached under the name the start flags expect (${CAMP_SERVER}-${CANARY}), and no tool of its own ran or asked to.${failed.length ? ` (It reported ${failed.join(", ")} as failed.)` : ""}` });
   } catch (e: any) {
     const own = (e as AcpFailure)?.ownTool, partial = (e as AcpFailure)?.partial;

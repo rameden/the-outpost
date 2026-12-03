@@ -59,20 +59,21 @@ export async function runnerState(id: RunnerId, force = false): Promise<RunnerSt
     logQuest("job", cfg.name, `Check of ${cfg.name}'s tools (Settings → Models → Check again)`, started,
       { text: test.text, status: test.spent.status, turns: test.spent.turns, usage: test.spent.usage, model: test.spent.model, runtime: test.spent.metered ? "api" : id, costUsd: test.spent.costUsd }, "runner check");
   }
-  // One rule, and one place it is kept (heldBackFor), for the pickers here and for a run (runAcp):
+  // One rule, and one place it is kept (heldBackFor, reportsInFull), for the pickers here and for a
+  // run (runAcp): it isn't offered or run until a check has passed on this way of connecting, and
   // it is held back once a check has found a tool of its own within reach, until a check passes.
-  // A check that didn't confirm anything is said, hides nothing, and lets nothing back either.
-  const found = heldBackFor(id, connect);
-  const held = p.ok && found !== undefined;
-  return { ...base, checked: true, installed: p.installed, version: p.version, ready: p.ok && !held, signedIn: p.signedIn,
-    problem: held ? found : p.problem, hint: held ? "It isn't run until a check passes: update the CLI, then check again." : p.hint,
-    models: held ? [] : models.map((m) => ({ id: m.id, name: m.name, auto: set.auto.includes(m.id) })),
+  // A check that didn't confirm anything is said, and lets nothing in or back.
+  const found = heldBackFor(id, connect), inFull = reportsInFull(id, connect);
+  const held = p.ok && found !== undefined, untried = p.ok && !held && inFull === undefined;
+  return { ...base, checked: true, installed: p.installed, version: p.version, ready: p.ok && !held && !untried, signedIn: p.signedIn,
+    problem: held ? found : untried ? "It hasn't passed a check on this way of connecting yet." : p.problem,
+    hint: held ? "It isn't run until a check passes: update the CLI, then check again." : untried ? "It isn't run until one does: “Check again” tries it with one harmless tool." : p.hint,
+    models: held || untried ? [] : models.map((m) => ({ id: m.id, name: m.name, auto: set.auto.includes(m.id) })),
     ...(test ? { selfTest: { ran: test.ran, ok: test.ok, unsafe: test.unsafe, text: test.text } } : {}),
-    ...(p.ok && !held ? toldApart(reportsInFull(id, connect)) : {}) };
+    ...(inFull !== undefined && p.ok && !held ? { inFull, toldApart: inFull
+      ? "When it was last checked, it reported each of this outpost's tools by name and with its input, and it is held to that: a run is ended on a tool call reported any other way, on a call this outpost answered that it never reports, and on one it leaves unfinished."
+      : "When it was last checked, its reports of this outpost's tools didn't carry both the tool's name and its input, so its own tools are told from this outpost's by inference only: one reported the way this outpost's tools are can pass unseen." } : {}) };
 }
-const toldApart = (inFull: boolean | undefined): Pick<RunnerState, "inFull" | "toldApart"> => inFull
-  ? { inFull, toldApart: "When it was last checked, it reported each of this outpost's tools by name and with its input, and it is held to that: a run is ended on a tool call reported any other way, on a call this outpost answered that it never reports, and on one it leaves unfinished." }
-  : { ...(inFull === false ? { inFull } : {}), toldApart: `${inFull === false ? "When it was last checked, its reports of this outpost's tools didn't carry both the tool's name and its input" : "It hasn't passed a check on this way of connecting"}, so its own tools are told from this outpost's by inference only: one reported the way this outpost's tools are can pass unseen.` };
 // What the check is tried on. On a key it costs a request or two, so: the cheapest model with a listed price.
 function trialOn(connect: RunnerConnect, models: ModelInfo[]): { key?: string; model?: string; pricedAs?: string } | { skip: string } {
   if (connect === "signin") return {};
