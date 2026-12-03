@@ -23,7 +23,7 @@
 // does what they say: windows.ts (which window a link opens in, or whether it goes to the
 // system's browser), places.ts (where a window was left), menu.ts (the menus), quitting.ts
 // (what to say before a quit that would cut a run off), theme.ts (the title bar's light or dark),
-// shellpath.ts and log.ts.
+// starting.ts (the page to look at while the chart starts), shellpath.ts and log.ts.
 
 import { spawn, type ChildProcess } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
@@ -33,6 +33,7 @@ import { BrowserWindow, Menu, app, dialog, ipcMain, nativeTheme, screen, session
 import { STARTED_BY } from "./checkout.ts";
 import { openLog, type Log } from "./log.ts";
 import { dockTemplate, menuTemplate, PAGE_CHANNEL } from "./menu.ts";
+import { startingBackground, startingPage, STARTING_SIZE } from "./starting.ts";
 import { appearanceFor, THEME_CHANNEL, type Appearance } from "./theme.ts";
 import { placeFor, readPlaces, type Place, type Places, type Size } from "./places.ts";
 import { hubTokenIn, quitWarning, stopsIn, type Stop } from "./quitting.ts";
@@ -57,6 +58,9 @@ const HUB = Number(process.env.HUB_PORT ?? DEFAULT_HUB_PORT);
 const BLANK_WAIT = 60_000;   // how long a hidden empty window may wait to be sent somewhere
 // The chart's exit that asks the app to start again, after an update (scripts/launch.ts's RESTART_EXIT).
 const RESTART_EXIT = 75;
+// What the app adds to its own command line when it starts itself again, so the window you wait at says so.
+const AGAIN_FLAG = "--restarted";
+const AGAIN = process.argv.includes(AGAIN_FLAG);
 const STOP_WAIT = 20_000;    // how long the chart gets to stop its outposts before it's killed
 const ASK_WAIT = 1_500;      // how long the chart gets to say what a quit would stop
 const PLACE_WAIT = 400;      // how long a window has to sit still before its place is written down
@@ -295,15 +299,16 @@ function watchBlank(win: BrowserWindow, openerPort: number) {
   win.on("closed", () => clearTimeout(timer));
 }
 
-// A small window to look at while the chart starts (it may build the page first).
+// A window to look at while the chart starts (it may build the page first): the stars running
+// together into the mark, over and over (starting.ts), and a line saying which start this is.
 function startingWindow(): BrowserWindow {
-  const html = `<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">
-<title>Outpost</title><style>body{margin:0;height:100vh;display:grid;place-items:center;font:15px -apple-system,system-ui,sans-serif;background:#14161a;color:#d8dbe0}</style>
-<p>Starting the star chart…</p>`;
-  const win = new BrowserWindow({ width: 360, height: 160, resizable: false, title: "Outpost", backgroundColor: "#14161a", icon: ICON, webPreferences: SAFE });
+  const says = AGAIN ? "Restarting Outpost…" : "Starting the star chart…";
+  const win = new BrowserWindow({ ...STARTING_SIZE, resizable: false, title: "Outpost", backgroundColor: startingBackground(nativeTheme.shouldUseDarkColors), icon: ICON, webPreferences: SAFE });
   win.webContents.on("will-navigate", (e) => e.preventDefault());
   win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
-  void win.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(html)}`);
+  let script = "";
+  try { script = readFileSync(join(__dirname, "starting.js"), "utf8"); } catch { /* not built: the words alone */ }
+  void win.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(startingPage(says, script))}`);
   return win;
 }
 
@@ -363,7 +368,7 @@ async function startChart(): Promise<string> {
       // from the loader (or npm run app's Electron), so the new main.cjs and chart are what run.
       if (said && code === RESTART_EXIT) {
         log?.say("Starting again after an update.");
-        app.relaunch();
+        app.relaunch({ args: [...process.argv.slice(1).filter((a) => a !== AGAIN_FLAG), AGAIN_FLAG] });
         app.exit(0);
         return;
       }

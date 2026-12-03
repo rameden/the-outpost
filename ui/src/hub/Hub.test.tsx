@@ -263,6 +263,7 @@ describe("the star chart's Updates", () => {
     fireEvent.click(within(panel).getByRole("button", { name: "Restart anyway" }));
     await waitFor(() => expect(calls.some((c) => c.path === "/api/restart")).toBe(true));
     expect(within(panel).getByRole("button", { name: "Restarting…" })).toBeTruthy();
+    expect(within(document.body).getByText("Restarting Outpost…").closest(".starloop")).toBeTruthy(); // the star loop covers the wait
   });
 
   it("explains why a checkout on another branch can't be updated, and offers no Update", async () => {

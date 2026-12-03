@@ -5,6 +5,7 @@
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { storeGet, storeSet } from "../services/api.service.ts";
 import { useCampEvents } from "../hooks/useCampEvents.ts";
+import { ConnectionLoop } from "../starloop/StarLoop.tsx";
 import { useCampState } from "../hooks/useCampState.ts";
 import { AgentDrawer, type AgentTab } from "../components/AgentDrawer.tsx";
 import { Composer, type ComposerHandle } from "../components/Composer.tsx";
@@ -328,6 +329,7 @@ export function App({ store }: { store: FeedStore }) {
   return (
     <VoiceOn.Provider value={!!S?.voice?.connected}>
       <div className="app">
+        <ConnectionLoop conn={conn} />
         <ZoneBoundary name="The top bar">
           <Header S={S} store={store} conn={conn} stale={stale} refresh={refresh} onOpenSettings={openSettings} onOpenActivity={openActivity} onRate={openRate} focused={focused} onToggleFocus={onToggleFocus}
             onOpenLayout={openLayout} inbox={inbox} barnstorm={barnstorm} onBarnstorm={toggleBarnstorm} onHome={goHome} orbit={!!orbit} onOrbit={toggleOrbit} trail={trail} onTrail={toggleTrail} constellation={mapOpen} onConstellation={toggleMap} />
