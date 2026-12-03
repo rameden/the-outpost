@@ -2,7 +2,7 @@
 // replaying it: what you do becomes steps with locators and pictures, a password never reaches
 // the report, and a replay says whether the bug happened again or where behaviour diverged.
 // Skipped where no Chrome is installed.
-import { after, test } from "node:test";
+import { after, test, type TestContext } from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
 import { existsSync, readFileSync } from "node:fs";
@@ -88,9 +88,32 @@ const pilot = { id: "wizard", name: "Test Pilot" };
 
 let plain = "";
 
-test("recording: clicks and typing become steps with locators and pictures, and a password is never kept", { skip: NO_CHROME, timeout: 90_000 }, async () => {
-  const tab = (await b.openTab(`${origin}/app?pw`)).id;
+// A test's tab and any recording it left going are gone after it, passed or failed, so one test
+// failing part-way doesn't fail the next ones too.
+async function freshTab(t: TestContext, path: string): Promise<string> {
+  rec.dropRecording();
+  const tab = (await b.openTab(`${origin}${path}`)).id;
+  t.after(async () => { rec.dropRecording(); await b.closeTab(tab).catch(() => {}); });
   await loaded(tab);
+  return tab;
+}
+
+// The report the replay test plays back: on the plain page, type a name and Save, which fails.
+// Made by the second recording test, or by the replay test itself when that one didn't get there.
+async function recordSaveFails(tab: string): Promise<string> {
+  await rec.startRecording(tab);
+  await click(tab, 100, 60);
+  await b.inputTab(tab, { kind: "text", text: "Grace" });
+  await steps(3);
+  await click(tab, 100, 230);
+  await steps(4);
+  await until("the save to fail", () => b.consoleOf(tab).some((l) => /Save failed/.test(l.text)));
+  const made = await rec.stopRecording(tab, { title: "Save fails" });
+  return (plain = made!.id);
+}
+
+test("recording: clicks and typing become steps with locators and pictures, and a password is never kept", { skip: NO_CHROME, timeout: 90_000 }, async (t) => {
+  const tab = await freshTab(t, "/app?pw");
   assert.deepEqual(await rec.startRecording(tab).then((r) => [r.tab, r.steps]), [tab, 1], "it starts with the page it's on");
   assert.equal(b.browserState().recording?.tab, tab, "and the browser's state says so");
   await assert.rejects(rec.startRecording(tab), (e: any) => e.status === 409);
@@ -143,9 +166,8 @@ test("recording: clicks and typing become steps with locators and pictures, and 
   await b.closeTab(tab);
 });
 
-test("recording: nothing is heard once it's stopped, a discarded one saves nothing, and closing the tab ends it", { skip: NO_CHROME, timeout: 90_000 }, async () => {
-  const tab = (await b.openTab(`${origin}/app`)).id;
-  await loaded(tab);
+test("recording: nothing is heard once it's stopped, a discarded one saves nothing, and closing the tab ends it", { skip: NO_CHROME, timeout: 90_000 }, async (t) => {
+  const tab = await freshTab(t, "/app");
   await rec.startRecording(tab);
   await click(tab, 100, 60);
   await steps(2);
@@ -153,15 +175,7 @@ test("recording: nothing is heard once it's stopped, a discarded one saves nothi
   await assert.rejects(rec.stopRecording(tab), (e: any) => e.status === 409);
 
   // A second recording on the same page hears each thing once (the page's recorder isn't doubled).
-  await rec.startRecording(tab);
-  await click(tab, 100, 60);
-  await b.inputTab(tab, { kind: "text", text: "Grace" });
-  await steps(3);
-  await click(tab, 100, 230);
-  await steps(4);
-  await until("the save to fail", () => b.consoleOf(tab).some((l) => /Save failed/.test(l.text)));
-  const made = await rec.stopRecording(tab, { title: "Save fails" });
-  plain = made!.id;
+  await recordSaveFails(tab);
   assert.deepEqual(loadReport(plain)!.steps.map((s) => s.kind), ["navigate", "click", "type", "click"]);
 
   await rec.startRecording(tab);
@@ -170,7 +184,8 @@ test("recording: nothing is heard once it's stopped, a discarded one saves nothi
   assert.equal(b.browserState().recording, undefined);
 });
 
-test("replay: the same failure again is a reproduction; fixed, it isn't; a changed page diverges at the step it changed", { skip: NO_CHROME, timeout: 120_000 }, async () => {
+test("replay: the same failure again is a reproduction; fixed, it isn't; a changed page diverges at the step it changed", { skip: NO_CHROME, timeout: 120_000 }, async (t) => {
+  if (!plain) await recordSaveFails(await freshTab(t, "/app"));
   const r = loadReport(plain)!;
   const asked: string[] = [];
   const again = await replayReport(pilot, r, { gate: async (what) => { asked.push(what); return undefined; } });

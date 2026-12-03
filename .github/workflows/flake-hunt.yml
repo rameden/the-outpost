@@ -4,7 +4,7 @@ on: pull_request
 jobs:
   hunt:
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 50
     strategy:
       fail-fast: false
       matrix:
@@ -21,12 +21,12 @@ jobs:
         run: |
           fail=0
           if [[ "${{ matrix.how }}" == suite-* ]]; then
-            for r in 1 2 3 4; do
+            for r in 1 2 3 4 5 6; do
               npx tsx --test --test-reporter=spec "src/**/*.test.ts" "tests/**/*.test.ts" > out.$r.log 2>&1 || { fail=$((fail+1)); echo "== run $r failed"; grep -E "DIAG|^✖|waited for|Error" out.$r.log | head -30; }
             done
           else
-            for i in $(seq 8); do (while :; do :; done) & done
-            for r in $(seq 20); do
+            for i in $(seq 12); do (while :; do :; done) & done
+            for r in $(seq 30); do
               npx tsx --test --test-reporter=spec src/services/browser/recorder.service.test.ts src/services/browser/browser.service.test.ts > out.$r.log 2>&1 || { fail=$((fail+1)); echo "== run $r failed"; grep -E "DIAG|^✖|waited for|Error|!==" out.$r.log | head -30; }
             done
           fi

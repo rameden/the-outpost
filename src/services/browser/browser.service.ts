@@ -51,6 +51,7 @@ type Tab = BrowserTab & {
   spare?: boolean; // the blank tab Chrome starts with, used for the first tab you open
   refs: Map<string, number>; // the crew's element refs from its last read of the page, to backend node ids
   net: Requests; // its last requests, oldest first
+  historyAsks?: number; // how many times its history has been asked for (historyChanged)
 };
 // A stream from a page. tab: the tab it asked for; none means it follows the front tab.
 type Watcher = { res: ServerResponse; tab?: string; follows: boolean };
@@ -355,10 +356,15 @@ export async function historyTab(id: unknown, go: unknown): Promise<BrowserTab> 
 // Every tab starts blank and is then sent where it's going: that blank page isn't somewhere to go back to.
 const firstEntry = (entries: { url: string }[]) => (entries.length > 1 && entries[0].url === "about:blank" ? 1 : 0);
 
+// Asked when the page changes, and again when it has finished loading: when a page is new, Chrome
+// can say so before its history has the entry for it (more so on a busy machine), and nothing else
+// would ask again. An answer that comes back after a newer one is dropped.
 async function historyChanged(t: Tab) {
   if (!t.session || !chrome) return;
+  const ask = (t.historyAsks = (t.historyAsks ?? 0) + 1);
   try {
     const { currentIndex, entries } = await chrome.cdp.send("Page.getNavigationHistory", {}, t.session);
+    if (ask !== t.historyAsks) return;
     const back = currentIndex > firstEntry(entries), forward = currentIndex < entries.length - 1;
     const url = entries[currentIndex]?.url ?? t.url;
     if (back !== t.canGoBack || forward !== t.canGoForward || url !== t.url) {
@@ -371,7 +377,7 @@ async function historyChanged(t: Tab) {
 
 function setLoading(t: Tab, on: boolean) {
   if (t.loading !== on) { t.loading = on; stateChanged(); }
-  if (!on) void refreshInfo();
+  if (!on) { void refreshInfo(); void historyChanged(t); }
 }
 
 function infoChanged(info: { targetId: string; url: string; title: string }) {
