@@ -48,3 +48,18 @@ test("what Jira says when a search fails is shown; not linked, the picker points
   fireEvent.click(screen.getByRole("button", { name: "Link Jira in Settings" }));
   expect(onConnect).toHaveBeenCalled();
 });
+
+test("a Linear issue is searched for at Linear's endpoint, in its own words", async () => {
+  vi.useFakeTimers();
+  answer = () => ({ json: { issues: [{ ...ISSUES[0], key: "ENG-12", summary: "Linear one" }] } });
+  const onPick = vi.fn();
+  const { unmount } = render(<JiraPicker tracker="linear" connected onPick={onPick} onConnect={() => {}} />);
+  await act(async () => { await vi.advanceTimersByTimeAsync(10); });
+  expect(calls[0].url).toBe("/api/linear/issues?q=");
+  expect(screen.getByLabelText("Find a Linear issue")).toBeTruthy();
+  fireEvent.click(screen.getByRole("option"));
+  expect(onPick).toHaveBeenCalledWith(expect.objectContaining({ key: "ENG-12" }));
+  unmount();
+  render(<JiraPicker tracker="linear" connected={false} onPick={() => {}} onConnect={() => {}} />);
+  expect(screen.getByRole("button", { name: "Link Linear in Settings" })).toBeTruthy();
+});

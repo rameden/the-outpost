@@ -17,6 +17,7 @@ import { listDirFor, globFor, grepFor, outlineFor } from "../../tools/codetools.
 import { gitFor } from "../../tools/git.tool.js";
 import { pullRequestRepos, unlinkedPullRequests } from "../../tools/prtool.tool.js";
 import { jiraTool } from "../integrations/jira.service.js";
+import { linearTool } from "../integrations/linear.service.js";
 import { calendarTool } from "../integrations/gcal.service.js";
 import { ticketsTool } from "../projects/tickets.service.js";
 import { requestDisplay, viewFileFor, type Attachment, type RequestContent } from "./attachments.service.js";
@@ -715,6 +716,7 @@ function buildQuartermaster(exp: Expedition, cost: Pick<AgentSpec, "model" | "ef
       outlineFor("quartermaster"),
       gitFor("quartermaster"),
       jiraTool(),
+      linearTool(),
       calendarTool(),
       ticketsTool({ project: () => exp.project, conversation: () => (exp.thread ? { id: exp.thread, title: exp.shown ?? "" } : undefined) }),
       rememberTool("quartermaster"),
@@ -743,6 +745,7 @@ export async function runExpedition(
     project?: string; links?: string[];
     without?: string[];  // folders of the project this conversation leaves out
     jira?: string;       // the Jira ticket a new conversation is working on (its key)
+    linear?: string;     // the Linear issue it's working on (its identifier)
     ticket?: string;     // the Outpost ticket a new conversation is working on (its key)
     model?: string;      // the model picked for this conversation: the Quartermaster answers on it (quests keep their own)
     effort?: AgentSpec["effort"]; // scheduled job override (with jobDefaults)
@@ -767,7 +770,7 @@ export async function runExpedition(
   // A follow-up keeps working where the conversation was working (the same worktree), unless told otherwise.
   const where = placeOf(opts);
   const workspaces = stillHere(opts.workspaces ?? thread?.workspaces, where.scope);
-  const turn = { thread: thread?.thread ?? id, expedition: id, agent: "quartermaster", direct: false, task: shown, ...(workspaces && Object.keys(workspaces).length ? { workspaces } : {}), ...(opts.links?.length ? { links: opts.links } : {}), ...(opts.without?.length ? { without: opts.without } : {}), ...(opts.jira ? { jira: opts.jira } : {}), ...(opts.ticket ? { ticket: opts.ticket } : {}), ...(opts.model ? { model: opts.model } : {}), ...(opts.by ? { by: opts.by } : {}), ...(opts.approvedPlan ? { started: opts.approvedPlan.ask } : {}) };
+  const turn = { thread: thread?.thread ?? id, expedition: id, agent: "quartermaster", direct: false, task: shown, ...(workspaces && Object.keys(workspaces).length ? { workspaces } : {}), ...(opts.links?.length ? { links: opts.links } : {}), ...(opts.without?.length ? { without: opts.without } : {}), ...(opts.jira ? { jira: opts.jira } : {}), ...(opts.linear ? { linear: opts.linear } : {}), ...(opts.ticket ? { ticket: opts.ticket } : {}), ...(opts.model ? { model: opts.model } : {}), ...(opts.by ? { by: opts.by } : {}), ...(opts.approvedPlan ? { started: opts.approvedPlan.ask } : {}) };
   exp.thread = turn.thread;
   exp.project = opts.project;
   exp.shown = shown;
@@ -915,7 +918,7 @@ export async function runDirect(
   id: string = randomUUID(),
   replyTo?: string,
   more: { workspaces?: Record<string, Workspace>; steering?: Steering; extraSystem?: string; stillRunning?: (expedition: string) => boolean;
-    project?: string; links?: string[]; without?: string[]; jira?: string; ticket?: string; model?: string; by?: string;
+    project?: string; links?: string[]; without?: string[]; jira?: string; linear?: string; ticket?: string; model?: string; by?: string;
     aside?: boolean } = {} // aside: stepping into someone else's conversation for one turn
 ): Promise<AgentResult | null> {
   const who = findCrew(adventurer);
@@ -928,7 +931,7 @@ export async function runDirect(
   const thread = threadFor(replyTo, more.stillRunning, more.aside ? spec.id : undefined);
   const where = placeOf(more);
   const workspaces = stillHere(more.workspaces ?? thread?.workspaces, where.scope);
-  const turn = { thread: thread?.thread ?? id, expedition: id, agent: spec.id, direct: true, task: shown, ...(workspaces && Object.keys(workspaces).length ? { workspaces } : {}), ...(more.links?.length ? { links: more.links } : {}), ...(more.without?.length ? { without: more.without } : {}), ...(more.jira ? { jira: more.jira } : {}), ...(more.ticket ? { ticket: more.ticket } : {}), ...(more.model ? { model: more.model } : {}), ...(more.aside ? { aside: true } : {}), ...(more.by ? { by: more.by } : {}) };
+  const turn = { thread: thread?.thread ?? id, expedition: id, agent: spec.id, direct: true, task: shown, ...(workspaces && Object.keys(workspaces).length ? { workspaces } : {}), ...(more.links?.length ? { links: more.links } : {}), ...(more.without?.length ? { without: more.without } : {}), ...(more.jira ? { jira: more.jira } : {}), ...(more.linear ? { linear: more.linear } : {}), ...(more.ticket ? { ticket: more.ticket } : {}), ...(more.model ? { model: more.model } : {}), ...(more.aside ? { aside: true } : {}), ...(more.by ? { by: more.by } : {}) };
   emit({ type: "expedition_start", id, task: `@${spec.id} ${shown}`, source: "direct", attachments: attached, ...(thread ? { replyTo } : {}), thread: turn.thread });
   recordTurn({ ...turn, reply: "", status: "running" });
   const questId = randomUUID();
