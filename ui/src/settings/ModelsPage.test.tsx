@@ -19,6 +19,7 @@ beforeEach(() => {
   vi.stubGlobal("fetch", vi.fn(async (path: string, init?: RequestInit) => {
     if (path === "/api/models") return new Response(JSON.stringify(MODELS));
     if (path === "/api/routing") return new Response(JSON.stringify(routing));
+    if (path === "/api/runners") return new Response(JSON.stringify({ runners: [] }));
     posts.push({ path, body: JSON.parse(String(init?.body ?? "{}")) });
     return answer(path);
   }));

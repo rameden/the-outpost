@@ -5,6 +5,9 @@ import { sandboxAvailable, SANDBOX_NEEDS } from "../services/run/sandbox.service
 import { listModels } from "../providers/models.provider.js";
 import { budgetUsd, setBudgetUsd, setRuntime, parallelLimit, setParallelLimit, PARALLEL_MAX, shellSettings, approvalLevel, setApprovalLevel, setShellLists, loosensApproval, loosensShell, setShellReviewer, setPlainApprovals, questLimit, setQuestLimit, QUESTS_MAX, selfEditAllowed, setSelfEdit, autoTitlesOn, setAutoTitles, fixAttempts, setFixAttempts, FIX_ATTEMPTS_MAX, reviewChangesOn, setReviewChanges, reviewOtherProviderOn, setReviewOtherProvider, setPhoneSettings, smallModel, setSmallModel, autoExcluded, setAutoExcluded } from "../services/outposts/settings.service.js";
 import { claudeLogin } from "../providers/claude-code.provider.js";
+import { forgetRunnerProbes, runnerConfig, runnerModel, type RunnerId } from "../providers/acp.provider.js";
+import { runnerState, runnersState } from "../providers/runners.provider.js";
+import { runnerSettings, setRunnerSettings } from "../services/outposts/settings.service.js";
 import { w as word } from "../services/crew/words.service.js";
 import { drive, setDrive } from "../services/outposts/settings.service.js";
 import { phoneConfig } from "../services/integrations/phone.service.js";
@@ -211,6 +214,41 @@ export const settingsRoutes: Route[] = [
     emit({ type: "changed", what: "settings" });
     return send(res, 200, { ok: true, autoExclude: autoExcluded() });
   }, { fails: fixableOr(500) }),
+
+  // Runners: other companies' coding CLIs (acp.provider.ts). The list says, for each, whether it's
+  // on, how it's connected, and whether its CLI is there and signed in (looked for only once it's on).
+  get("/api/runners", async ({ res }) => send(res, 200, { runners: await runnersState() })),
+  // check: look for a runner's CLI again now ({ id }), whether or not it's on.
+  post("/api/runners/check", { id: text }, async ({ res, body }) => {
+    if (!runnerConfig(body.id)) throw refuse(400, `Unknown runner "${body.id}"`);
+    forgetRunnerProbes();
+    return send(res, 200, { ok: true, runner: await runnerState(body.id as RunnerId, true) });
+  }, { fails: fixableOr(500), localOnly: true }),
+  // set: switch one on or off ({ id, on }), choose how it connects ({ connect: "signin" or a provider
+  // whose key the camp holds }), or put one of its models in or out of Auto's choices ({ model, auto }).
+  // Only from this machine: it decides what gets started here, and on whose key.
+  post("/api/runners/set", { id: text, on: sent, connect: sent, model: sent, auto: sent }, async ({ res, body }) => {
+    const cfg = runnerConfig(body.id);
+    if (!cfg) throw refuse(400, `Unknown runner "${body.id}"`);
+    const now = runnerSettings(cfg.id);
+    if (body.on !== undefined) setRunnerSettings(cfg.id, { on: !!body.on });
+    if (body.connect !== undefined) {
+      const connect = String(body.connect);
+      if (connect !== "signin" && !cfg.key?.kinds.includes(connect as any)) throw refuse(400, `${cfg.name} can't be connected with "${connect}".`);
+      // Its models are named differently on a key, so the ones picked for Auto don't carry over.
+      if (connect !== now.connect) setRunnerSettings(cfg.id, { connect, auto: [] });
+    }
+    if (body.model !== undefined) {
+      const model = String(body.model);
+      if (runnerModel(model)?.runner !== cfg.id) throw refuse(400, `"${model}" isn't one of ${cfg.name}'s models.`);
+      const auto = new Set(runnerSettings(cfg.id).auto);
+      if (body.auto) auto.add(model); else auto.delete(model);
+      setRunnerSettings(cfg.id, { auto: [...auto] });
+    }
+    forgetRunnerProbes();
+    emit({ type: "changed", what: "settings" });
+    return send(res, 200, { ok: true, runner: await runnerState(cfg.id) });
+  }, { fails: fixableOr(500), localOnly: true }),
 
   // How many expeditions run at once ({ parallel: 1–8 }).
   post("/api/parallel", { parallel: sent }, ({ res, body }) => {

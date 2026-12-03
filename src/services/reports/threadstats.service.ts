@@ -2,6 +2,7 @@
 // context of its latest run. Everything comes from records the camp already keeps: the quest log
 // (every model run, with its tokens and cost), the conversation's turns, and the saved transcripts.
 
+import { subscriptionOf } from "../../shared/runners.js";
 import { existsSync, readFileSync } from "node:fs";
 import { allQuests, questCost, type QuestEntry } from "../../stores/questlog.store.js";
 import { allTurns, type Turn } from "../../stores/threads.store.js";
@@ -19,7 +20,7 @@ export type StatsShare = { name: string; cost: number; tokens: number; runs: num
 export type ContextPart = { key: "setup" | "request" | "you" | "replies" | "calls" | "results"; tokens: number };
 export type ThreadStats = {
   runs: StatsRun[];
-  total: { cost: number; seconds: number; turns: number; usage: Usage; runs: number; quests: number; estimated: boolean };
+  total: { cost: number; seconds: number; turns: number; usage: Usage; runs: number; quests: number; estimated: boolean; subscription: Record<string, number> }; // subscription: runs on a runner's own sign-in, by its name (no dollar cost, so not in cost)
   crew: StatsShare[];   // by crew member, most expensive first
   models: StatsShare[]; // by model, the same
   tools: { name: string; calls: number }[]; // every tool call in the conversation's transcripts, most used first
@@ -88,7 +89,7 @@ export function threadStats(thread: string): ThreadStats {
   const turns = allTurns().filter((t) => t.thread === thread);
   const quests = allQuests();
   const runs: StatsRun[] = [];
-  const total = { cost: 0, seconds: 0, turns: 0, usage: zero(), runs: turns.length, quests: 0, estimated: false };
+  const total = { cost: 0, seconds: 0, turns: 0, usage: zero(), runs: turns.length, quests: 0, estimated: false, subscription: {} as Record<string, number> };
   const crew = new Map<string, StatsShare>(), models = new Map<string, StatsShare>(), tools = new Map<string, number>();
   const share = (m: Map<string, StatsShare>, name: string, q: QuestEntry) => {
     const s = m.get(name) ?? { name, cost: 0, tokens: 0, runs: 0 };
@@ -103,6 +104,8 @@ export function threadStats(thread: string): ThreadStats {
     for (const q of lines) {
       run.cost += questCost(q); run.turns += q.turns; add(run.usage, q.usage);
       if (q.runtime === "claude-code") total.estimated = true;
+      const sub = subscriptionOf(q.runtime);
+      if (sub) total.subscription[sub] = (total.subscription[sub] ?? 0) + 1;
       share(crew, currentName(q.character), q); share(models, q.model, q);
       toolCalls(readSession(q.session) ?? [], tools);
     }
