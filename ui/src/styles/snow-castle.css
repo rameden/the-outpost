@@ -1,4 +1,4 @@
-/* The elves' snow castle (Snowdrift.tsx draws it, SnowCastle.tsx what moves at it): its openings are
+/* The elves' snow castle (scenes/Ground.tsx draws it, scenes/winter/Castle.tsx what moves at it): its openings are
    in shadow; the crew build it, passing blocks up a ladder; the flags fly one way and the other; now
    and then an elf is at a window. It takes no clicks and sits with the visitors. */
 .snow-hole { fill: var(--snow-hole); }
@@ -8,13 +8,13 @@
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --snow-hole: #0f1722; } }
 :root[data-theme="dark"] { --snow-hole: #0f1722; }
 .snow-castle-life { position: fixed; inset: 0; overflow: hidden; pointer-events: none; z-index: 15; }
-/* The crew (SnowCastle.tsx): the pieces from snow.css, placed in this layer. They walk and climb
+/* The crew (scenes/winter/Castle.tsx): the pieces from scenes.css, placed in this layer. They walk and climb
    smoothly to where they're wanted next. */
-.snow-castle-life .snow-elf, .snow-castle-life .snow-say, .snow-castle-life .snow-lob { position: absolute; }
+.snow-castle-life .scene-visitor, .snow-castle-life .scene-say, .snow-castle-life .scene-lob { position: absolute; }
 .castle-hand { transition: left .5s linear, bottom .9s linear; }
 /* A block of snow, as it's cut, heaped, and passed from hand to hand. */
 .castle-cube { position: absolute; width: 9px; height: 6px; background: var(--snow-body); box-shadow: inset -2px -2px 0 var(--snow-rim); }
-.snow-lob-ball.castle-cube { left: -4px; bottom: -3px; width: 9px; height: 6px; }
+.scene-lob-ball.castle-cube { left: -4px; bottom: -3px; width: 9px; height: 6px; }
 /* The ladder against the castle's end: two rails, and rungs every three pixels' height. */
 .castle-ladder { position: absolute; width: 21px; margin-left: -10px; box-sizing: border-box; border: solid #7a4a22; border-width: 0 3px; transition: height .9s linear;
   background: repeating-linear-gradient(to top, transparent 0 6px, #7a4a22 6px 9px); }

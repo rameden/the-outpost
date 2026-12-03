@@ -1,12 +1,12 @@
-/* Sledding down a mound, snow angels, and a sculpture carved into a mound (snow/sledding.tsx, angels.tsx,
-   sculpture.tsx), inside the elves' layer (snow.css). Each scene is a box over the whole window that
+/* Sledding down a mound, snow angels, and a sculpture carved into a mound (scenes/winter/sledding.tsx, angels.tsx,
+   sculpture.tsx), inside the elves' layer (scenes.css). Each scene is a box over the whole window that
    things are placed in from the left and bottom; the motion is in steps, as the drift is drawn in pixels.
    Nothing here takes a click. */
 .sled-scene, .angel-scene, .sculpt-scene { inset: 0; }
 .sled-scene > *, .angel-scene > *, .sculpt-scene > * { position: absolute; }
 .sled-scene svg, .angel-scene svg, .sculpt-scene svg { display: block; }
 
-/* What's put in the snow is hidden below its top (snow/mounds.tsx). */
+/* What's put in the snow is hidden below its top (scenes/winter/mounds.tsx). */
 .mound-buried { position: absolute; height: 90px; overflow: hidden; }
 .mound-buried-in { position: absolute; left: 0; bottom: 0; width: 0; height: 0; }
 .mound-poof { width: 4px; height: 4px; }
@@ -18,7 +18,7 @@
 .sled-sitter { position: absolute; left: -19px; bottom: 9px; }
 .sled-spin { margin-left: -16px; }
 /* Head first in the drift, the legs kicking. */
-.sled-kick .snow-elf-body { animation: sled-kick .32s steps(2) infinite alternate; }
+.sled-kick .scene-visitor-body { animation: sled-kick .32s steps(2) infinite alternate; }
 @keyframes sled-kick { from { transform: rotate(-9deg); } to { transform: rotate(9deg); } }
 /* Stars round a dizzy head. */
 .sled-dizzy { width: 0; height: 0; }
@@ -63,5 +63,5 @@
   100% { transform: translate(var(--dx), 18px); opacity: 0; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .sled-kick .snow-elf-body, .sled-dizzy svg, .angel-arm.flap, .angel-leg.flap, .sculpt-shake, .sculpt-wobble, .sculpt-chisel { animation: none; }
+  .sled-kick .scene-visitor-body, .sled-dizzy svg, .angel-arm.flap, .angel-leg.flap, .sculpt-shake, .sculpt-wobble, .sculpt-chisel { animation: none; }
 }

@@ -40,7 +40,7 @@ export const POKES_TO_GO = 3;
 interface Here { slot: number; visit: Visit; stage: Stage; pokes: number; said?: string }
 
 // A job on the window's bottom edge (in Winter's drift) has started on the snow: where, and for how
-// long, so the drift can clear under it (components/Snowdrift.tsx). From x to to, over ms: a job done
+// long, so the drift can clear under it (scenes/Ground.tsx). From x to to, over ms: a job done
 // on the move works its way along, one done in place stays put (x is to).
 export const DIG = "camp:dig";
 // What a cast's window event may ask for: a job by name, or a job and the stretch of floor to work

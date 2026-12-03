@@ -1,8 +1,10 @@
 // What a decoration draws (seasons.ts has the list; themes.store.ts says which is on): something falling
 // across the window, a string of lights under the top bar, and for some a visitor who drops by
 // now and then (visitors/Visitors.tsx): an elf in Winter, a pumpkin-head, a ghost or one of their
-// friends at Halloween, a dwarf dressed for the party at New Year. Only for looks: it takes no clicks (but for the odd hidden find, finds/Finds.tsx), screen readers skip it, and it's loaded only while a
-// decoration is on (see App.tsx).
+// friends at Halloween, a dwarf dressed for the party at New Year; and for some a scene along the
+// bottom of the window that the visitors work and play in (scenes/packs.ts says which: Winter's
+// snowdrift and castle). Only for looks: it takes no clicks (but for the odd hidden find,
+// finds/Finds.tsx), screen readers skip it, and it's loaded only while a decoration is on (see App.tsx).
 //
 // The falling is one canvas over the whole window, drawn in flat shapes: circles for snow, a
 // handful of bat silhouettes, paper rectangles and ribbons of confetti, which come down a few at
@@ -35,7 +37,8 @@ import { SPRITES } from "../visitors/sprites.ts";
 import { MIDNIGHT } from "../visitors/midnight.ts";
 import { Midnight } from "../visitors/Midnight.tsx";
 import { Visitors } from "../visitors/Visitors.tsx";
-import { Snowdrift } from "./Snowdrift.tsx";
+import { Ground } from "../scenes/Ground.tsx";
+import { packFor } from "../scenes/packs.ts";
 import { Pumpkins } from "../visitors/Pumpkins.tsx";
 
 export const MAX_PARTICLES = 60;
@@ -65,12 +68,13 @@ export function Decor({ season, working = [], finished }: { season: string | nul
   const less = useLessMotion();
   const pace = visitorPace.use(), many = visitorsAtOnce.use(); // (Settings → Appearance)
   if (!s) return null;
+  const scene = packFor(s.id); // a scene along the bottom (scenes/packs.ts)
   return (
     <>
       {s.effect && !less && <Fall effect={s.effect} busy={working.length} />}
       {s.effect && !less && <Finds season={s.id} effect={s.effect} />}{/* (the one piece of the falling that takes a click) */}
       {s.lights && <Lights working={working} />}
-      {s.id === "winter" && <Snowdrift busy={working.length} elves={!!s.visitors && !less && pace > 0} still={less} />}
+      {scene && <Ground key={scene.id} pack={scene} busy={working.length} visitors={!!s.visitors && !less && pace > 0} still={less} />}
       {s.id === "halloween" && <Pumpkins finished={finished} />}
       {s.visitors && !less && pace > 0 && <Visitors cast={CASTS[s.visitors]} pace={pace} many={many} />}
       {s.visitors === "dwarves" && pace > 0 && <Midnight still={less} />}

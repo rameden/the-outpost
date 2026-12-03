@@ -1,0 +1,24 @@
+/* What a scene's visitors get up to in its drift (scenes/scene.ts): the layer each activity is drawn
+   in, and the pieces they share (scenes/bits.tsx): a visitor, what it says, something lobbed. Winter's
+   activities' own looks are in snow-mounds.css, snow-contest.css and snow-siege.css; its castle's in
+   snow-castle.css. Nothing here takes a click. */
+.scene-play { position: fixed; inset: 0; overflow: hidden; pointer-events: none; z-index: 15; }
+.scene-play > *, .scene-play .scene-visitor, .scene-play .scene-say, .scene-play .scene-lob { position: absolute; }
+
+/* A visitor: a point at its feet' middle; its body drawn up from there. */
+.scene-visitor { width: 0; height: 0; }
+.scene-visitor-turn { position: absolute; left: 0; bottom: 0; width: 0; height: 0; }
+.scene-visitor-body { position: absolute; left: -14px; bottom: 0; }
+.scene-visitor-body svg { display: block; }
+.scene-visitor-body.hop { animation: snow-hop .36s steps(3) both; }
+@keyframes snow-hop { 50% { transform: translateY(-6px); } }
+
+/* What's said: the visitors' bubble (visitors.css), held still. */
+.scene-say { width: 0; height: 0; }
+.scene-bubble { bottom: 0; animation: scene-say-in .2s steps(2) both; }
+@keyframes scene-say-in { from { opacity: 0; } to { opacity: 1; } }
+
+/* Something lobbed: along steady, and up then down, at once (as the snowball fight's). */
+.scene-lob { width: 0; height: 0; animation: fight-x var(--t) linear both; }
+.scene-lob-y { position: absolute; left: 0; bottom: 0; animation: fight-y var(--t) both; }
+.scene-lob-ball { position: absolute; left: -3px; bottom: -3px; width: 6px; height: 6px; background: var(--ground-body); box-shadow: inset -2px -2px 0 var(--ground-rim); }
