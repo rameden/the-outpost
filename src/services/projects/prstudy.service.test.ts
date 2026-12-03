@@ -31,7 +31,8 @@ const plain = c.addProject({ name: "Plain", links: [addLink(plainDir).name] });
 
 const user = (login: string) => ({ login, __typename: "User" });
 const bot = (login: string) => ({ login, __typename: "Bot" });
-const say = (who: any, body: string) => ({ body, author: who });
+// A comment, by default from a member of the repository's organisation.
+const say = (who: any, body: string, authorAssociation = "MEMBER") => ({ body, author: who, authorAssociation });
 // A merged pull request as GitHub's search hands it back.
 const pr = (number: number, mergedAt: string, o: { reviews?: any[]; threads?: { path: string; comments: any[] }[]; comments?: any[] } = {}) => ({
   number, title: `Change ${number}`, mergedAt, author: user("dana"),
@@ -40,6 +41,12 @@ const pr = (number: number, mergedAt: string, o: { reviews?: any[]; threads?: { 
   comments: { nodes: o.comments ?? [] },
 });
 const answer = (nodes: any[]) => ({ data: { search: { nodes } } });
+// One page of a longer search: GitHub's cursor for the next, and how many there are in all.
+const page = (nodes: any[], next?: string, issueCount?: number) =>
+  ({ data: { search: { nodes, issueCount: issueCount ?? nodes.length, pageInfo: { hasNextPage: !!next, endCursor: next ?? null } } } });
+const day = (n: number) => `2026-12-${String(n).padStart(2, "0")}T10:00:00Z`;
+const many = (from: number, n: number, at: (i: number) => string, o: (i: number) => object = () => ({})) =>
+  Array.from({ length: n }, (_, i) => pr(from + i, at(i), o(i)));
 
 const FIRST = [
   pr(12, "2026-11-20T10:00:00Z", {
@@ -174,4 +181,113 @@ test("the Scout has the tool, and a helper doesn't", async () => {
   assert.ok(names(ROSTER.scout.tools).includes("study_pull_requests"));
   assert.ok(!names(leafOf(ROSTER.scout).tools).includes("study_pull_requests"));
   assert.match(String(await s.studyPullRequestsTool.run!({})), /PR study didn't run: PR study works on a project/);
+});
+
+test("only the project's own reviewers count: a passer-by's comment on a public repository is left out", () => {
+  const pulls = s.readMerged([pr(40, day(1), { comments: [
+    say(user("owner"), "Keep the changelog entry in the same pull request as the change.", "OWNER"),
+    say(user("helper"), "Keep the changelog entry in the same pull request as the change.", "COLLABORATOR"),
+    say(user("driveby"), "You should rewrite all of this in another language entirely, honestly.", "NONE"),
+    say(user("contrib"), "Please always add a screenshot of the page to the description.", "CONTRIBUTOR"),
+    say(user("newcomer"), "We never use tabs in this repo, only spaces, as a rule.", "FIRST_TIME_CONTRIBUTOR"),
+    { body: "An old answer that says nothing of who wrote it at all.", author: user("unknown") },
+  ] })]);
+  assert.deepEqual(pulls[0].comments.map((x) => x.author), ["owner", "helper"]);
+  assert.equal(s.isReviewer("member"), true);
+  assert.equal(s.isReviewer(undefined), false);
+});
+
+test("everything merged since the last study is read, a page at a time, and the first study reads one page", async () => {
+  const project = c.addProject({ name: "Busy", links: [addLink(repoDir).name] });
+  const quiet = (i: number) => ({ comments: [say(user("ines"), `Change ${i} reads well and does what it says it does.`)] });
+  // The first study: one page, though GitHub says there's more.
+  const calls: { query: string; search: string }[] = [];
+  const first = await s.studyPullRequests(project.id, {
+    fetch: async (query, search) => { calls.push({ query, search }); return page(many(1, 30, (i) => `2026-11-01T${String(i % 24).padStart(2, "0")}:${String(i).padStart(2, "0")}:00Z`), "CUR1", 500); },
+    ask: async () => "[]",
+  });
+  assert.equal(calls.length, 1);
+  assert.equal(first.read, 30);
+  const mark = s.studyMark(project.id)!.since!;
+  // Then 75 more merged: three pages, the second and third after GitHub's cursor, all read.
+  const pages = [many(100, 30, (i) => day(2 + (i % 20)), quiet), many(130, 30, (i) => day(2 + (i % 20)), quiet), many(160, 15, (i) => day(2 + (i % 20)), quiet)];
+  calls.length = 0;
+  let shown = "";
+  const later = await s.studyPullRequests(project.id, {
+    fetch: async (query, search) => { calls.push({ query, search }); const n = calls.length; return page(pages[n - 1], n < 3 ? `CUR${n + 1}` : undefined, 75); },
+    ask: async (_sys, prompt) => { shown = prompt; return "[]"; },
+  });
+  assert.equal(calls.length, 3);
+  assert.ok(calls.every((x) => x.search === `repo:acme/widgets is:pr is:merged merged:>${mark} sort:updated-desc`));
+  assert.doesNotMatch(calls[0].query, /after:/);
+  assert.match(calls[1].query, /first: 30, after: "CUR2"/);
+  assert.match(calls[2].query, /after: "CUR3"/);
+  assert.equal(later.read, 75);
+  assert.match(shown, /PR #100:[\s\S]*PR #174:/);
+  assert.equal(s.studyMark(project.id)?.since, day(21));
+  assert.equal(later.left, undefined);
+});
+
+test("past the most pages one study reads, what's left is counted and said, not passed over in silence", async () => {
+  const project = c.addProject({ name: "Huge", links: [addLink(repoDir).name] });
+  await s.studyPullRequests(project.id, { fetch: async () => answer([pr(1, "2026-10-01T10:00:00Z")]), ask: async () => "[]" });
+  let calls = 0;
+  const r = await s.studyPullRequests(project.id, {
+    fetch: async () => { calls++; return page(many(1000 + calls * 100, 30, (i) => `2026-11-${String(1 + (i % 28)).padStart(2, "0")}T0${calls % 10}:00:00Z`), `CUR${calls + 1}`, 340); },
+    ask: async () => "[]",
+  });
+  assert.equal(calls, s.PAGES_MAX);
+  assert.equal(r.read, 300);
+  assert.equal(r.left, 40);
+  assert.match(r.says, /GitHub has 40 more merged pull requests since the last study than one study reads \(300\)/);
+});
+
+test("what didn't fit in the digest isn't counted as read, and the mark stops before it", async () => {
+  const project = c.addProject({ name: "Wordy", links: [addLink(repoDir).name] });
+  await s.studyPullRequests(project.id, { fetch: async () => answer([pr(1, "2026-10-01T10:00:00Z")]), ask: async () => "[]" });
+  // 20 pull requests, each with a long thread: each gets its share, and about six fit.
+  const long = (i: number) => ({ threads: [{ path: `src/m${i}.ts`, comments: Array.from({ length: 12 }, (_, j) => say(user("ines"), `Point ${j} on change ${i}: ${"this needs another look before it ships. ".repeat(14)}`)) }] });
+  const twenty = many(200, 20, (i) => day(1 + i), long);
+  let shown = "";
+  const r = await s.studyPullRequests(project.id, { fetch: async () => answer(twenty), ask: async (_sys, prompt) => { shown = prompt; return "[]"; } });
+  assert.ok(r.read > 0 && r.read < 20, `read ${r.read}`);
+  assert.equal(r.left, 20 - r.read);
+  assert.ok(shown.length <= 42_000, "the digest stays in its budget");
+  assert.match(shown, /PR #200:/, "oldest merge first");
+  assert.doesNotMatch(shown, new RegExp(`PR #${200 + r.read}:`));
+  assert.equal(s.studyMark(project.id)?.since, day(r.read), "the mark is the last one shown");
+  assert.match(r.says, new RegExp(`Read \\d+ review comments on ${r.read} merged pull requests[\\s\\S]*${20 - r.read} more merged pull requests didn't fit in one study and are left for the next\\.`));
+  // The next study asks GitHub for what's after that mark, so the rest is read then.
+  let asked = "";
+  const next = await s.studyPullRequests(project.id, { fetch: async (_q, search) => { asked = search; return answer(twenty.filter((p) => p.mergedAt > day(r.read))); }, ask: async () => "[]" });
+  assert.match(asked, new RegExp(`merged:>${day(r.read)}`));
+  assert.equal(next.read + (next.left ?? 0), 20 - r.read);
+});
+
+test("comments kept from the last study back a rule with a new one, so feedback across two quiet weeks still counts twice", async () => {
+  const project = c.addProject({ name: "Slow", links: [addLink(repoDir).name] });
+  const rule = "Name every migration file with the date it was written first";
+  const one = await s.studyPullRequests(project.id, {
+    fetch: async () => answer([pr(50, day(1), { comments: [say(user("ines"), "Migration files should start with the date they were written.")] })]),
+    ask: async () => JSON.stringify([{ rule, comments: ["c1"] }]),
+  });
+  assert.equal(one.proposed.length, 0, "one pull request isn't enough on its own");
+  assert.equal(s.studyMark(project.id)?.backing?.[0].number, 50);
+  let shown = "";
+  const two = await s.studyPullRequests(project.id, {
+    fetch: async () => answer([pr(51, day(8), { comments: [say(user("omar"), "Please put the date at the front of the migration file name.")] })]),
+    ask: async (_sys, prompt) => {
+      shown = prompt;
+      return JSON.stringify([{ rule, comments: ["c1", "e1"] }, { rule: "Something only the earlier comments ever said, twice over", comments: ["e1"] }]);
+    },
+  });
+  assert.match(shown, /# Comments from earlier studies[\s\S]*PR #50:[\s\S]*\[e1\] ines: Migration files should start with the date/);
+  assert.equal(two.read, 1, "what was kept isn't counted as read again");
+  assert.deepEqual(two.proposed.map((p) => p.kind === "keep" && p.text), [rule]);
+  assert.deepEqual(two.proposed[0].kind === "keep" && two.proposed[0].source, { kind: "pr-review", repo: "acme/widgets", reviewers: ["ines", "omar"], prs: [50, 51] });
+  assert.deepEqual(s.studyMark(project.id)?.backing?.map((p) => p.number), [50, 51]);
+  // A rule must cite something new: backing alone doesn't do it.
+  const earlier = [{ number: 50, title: "", author: "", mergedAt: day(1), comments: [{ id: "e1", pr: 50, author: "ines", body: "Always date migrations." }] },
+    { number: 49, title: "", author: "", mergedAt: day(1), comments: [{ id: "e2", pr: 49, author: "omar", body: "Date the migrations." }] }];
+  assert.deepEqual(s.parseRules(JSON.stringify([{ rule, comments: ["e1", "e2"] }]), s.readMerged([]), earlier), []);
 });
