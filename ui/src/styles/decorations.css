@@ -175,14 +175,14 @@ a.icon-btn { text-decoration: none; } /* the Outposts link, beside Views: an ico
 
 /* A decoration's drift (scenes/Ground.tsx): along the bottom of the window, and for some (Winter's
    snow) a cap along the top of the top bar, deeper each day of the season. Flat, square pixels, its
-   top edge a colour of its own, which its pack sets (data-pack); it takes no clicks, and sits under
+   top edge a colour of its own, which its pack sets (data-scene); it takes no clicks, and sits under
    every menu and dialog and under the visitors, who stand in it. */
 .scene-ground { position: fixed; left: 0; bottom: 0; display: block; pointer-events: none; z-index: 14; shape-rendering: crispEdges; }
 .scene-cap { position: absolute; left: 0; top: 0; display: block; pointer-events: none; z-index: 2; shape-rendering: crispEdges; }
 :root { --snow-body: #fbfdff; --snow-rim: #c3d9ea; }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --snow-body: #d4e2ee; --snow-rim: #f6fbff; } }
 :root[data-theme="dark"] { --snow-body: #d4e2ee; --snow-rim: #f6fbff; }
-[data-pack="winter"] { --ground-body: var(--snow-body); --ground-rim: var(--snow-rim); }
+[data-scene="winter"] { --ground-body: var(--snow-body); --ground-rim: var(--snow-rim); }
 .scene-body { fill: var(--ground-body); }
 .scene-rim { fill: var(--ground-rim); }
 .scene-ground { overflow: visible; } /* a fort on the top of a mound stands above the drift's box */

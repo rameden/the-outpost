@@ -49,16 +49,23 @@ function useDepth(of: Pack["depth"]): number | null {
   return depth;
 }
 
-// The window's width, where the boxes to keep clear of are, and the rails to settle on.
+// Whether two lists of places are the same, place by place.
+const samePlaces = <T extends object>(a: readonly T[], b: readonly T[]) =>
+  a.length === b.length && a.every((x, i) => (Object.keys(x) as (keyof T)[]).every((k) => x[k] === b[i][k]));
+
+// The window's width, where the boxes to keep clear of are, and the rails to settle on. They're
+// measured again when the window changes size and when one of them does: the Composer grows and
+// moves as panels open (its box changes size as it does), a rail comes when a zone folds away (and
+// the zone beside it changes size). Only what's measured is watched, and what's gone is let go.
 function useRoom(): { width: number; boxes: Clear[]; ledges: Ledge[] } {
   const [room, setRoom] = useState(() => ({ width: window.innerWidth, boxes: [] as Clear[], ledges: [] as Ledge[] }));
   useEffect(() => {
     let frame = 0;
-    const seen = new Set<Element>();
+    const watched = new Set<Element>();
     const measure = () => {
       frame = 0;
-      const h = window.innerHeight;
-      const watch = (el: Element) => { if (!seen.has(el)) { seen.add(el); sizes?.observe(el); } return el.getBoundingClientRect(); };
+      const h = window.innerHeight, found = new Set<Element>();
+      const watch = (el: Element) => { found.add(el); return el.getBoundingClientRect(); };
       const boxes = [...document.querySelectorAll(KEEP_CLEAR)].flatMap((el): Clear[] => {
         const r = watch(el);
         return r.width && r.height ? [{ left: r.left, right: r.right, above: h - r.bottom }] : [];
@@ -69,12 +76,12 @@ function useRoom(): { width: number; boxes: Clear[]; ledges: Ledge[] } {
         const r = watch(el);
         return r.width > r.height && r.height && r.bottom >= h - 1 ? [{ left: r.left, right: r.right, top: Math.ceil(h - r.top) }] : [];
       });
-      setRoom((was) => (was.width === window.innerWidth && JSON.stringify([was.boxes, was.ledges]) === JSON.stringify([boxes, ledges]) ? was : { width: window.innerWidth, boxes, ledges }));
+      for (const el of found) if (!watched.has(el)) { watched.add(el); sizes?.observe(el); }
+      for (const el of watched) if (!found.has(el)) { watched.delete(el); sizes?.unobserve(el); }
+      setRoom((was) => (was.width === window.innerWidth && samePlaces(was.boxes, boxes) && samePlaces(was.ledges, ledges) ? was : { width: window.innerWidth, boxes, ledges }));
     };
     const soon = () => { if (!frame) frame = requestAnimationFrame(measure); };
-    // The Composer comes and goes, grows and moves as panels open: watch the page as well as the box.
     const sizes = typeof ResizeObserver === "function" ? new ResizeObserver(soon) : null;
-    sizes?.observe(document.body);
     window.addEventListener("resize", soon);
     measure();
     return () => { sizes?.disconnect(); window.removeEventListener("resize", soon); if (frame) cancelAnimationFrame(frame); };
@@ -91,7 +98,8 @@ const MELT_MS = 90, MELT_ODDS = 0.35; // each column loses a pixel this often, a
 const BLOW_ODDS = 0.6, BLOW_KEEP = 0.3; // blown: a column's top pixel goes at these odds, and lands on the next at these
 const ASK_AGAIN_MS = 4_000;          // the visitors are all out: ask again after this long
 const GIVE_UP_MS = 90_000;           // none came to clear it (or none finished): it's cleared anyway
-const MOST_AWAY_MS = 600_000;        // snow that fell while the page slept, counted up to this long
+const MOST_AWAY_MS = 600_000;        // snow that fell while the page was hidden or asleep, counted up to this long
+const KEEP_DAYS = 3;                 // a drift kept longer ago than this is gone when the page comes back (last season's, say)
 
 // The visitors' idle activities (the pack's): one starts once the camp's been quiet this long,
 // and not until this long after the last ended (or the build was finished).
@@ -105,13 +113,24 @@ export const REBUILD_AFTER = 2;
 // Ask for one by name now, whatever the time (for trying them out): the window event, its detail the name.
 export const PLAY_NOW = "camp:scene-play";
 
+// The day it is, as kept with the drift: its date where you are (2026-12-03).
+export const dayOf = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+// How many days ago a kept day was (0: today). Not a day at all: as if today.
+function daysSince(day: unknown, now: Date): number {
+  const m = typeof day === "string" ? /^(\d{4})-(\d{2})-(\d{2})$/.exec(day) : null;
+  if (!m) return 0;
+  const then = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3])), today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  return Math.round((today.getTime() - then.getTime()) / 86_400_000);
+}
+
 // What was kept under `key`, for a window this many columns wide (the drift, and how far the build had
-// got, up to `most` rows); or a fresh drift, and nothing built, the first time.
-function kept(key: string, columns: number, ceiling: number, most: number): { h: number[]; built: number } {
+// got, up to `most` rows); or a fresh drift, and nothing built, the first time, and when what was kept
+// is more than KEEP_DAYS old. (It was kept with no day once: that counts as today's.)
+function kept(key: string, columns: number, ceiling: number, most: number, now = new Date()): { h: number[]; built: number } {
   try {
-    const was = JSON.parse(storeGet(key) ?? "null") as { h?: unknown; build?: unknown; castle?: unknown } | null;
+    const was = JSON.parse(storeGet(key) ?? "null") as { h?: unknown; build?: unknown; castle?: unknown; day?: unknown } | null;
     const h = was?.h, built = was?.build ?? was?.castle; // (Winter's kept it as `castle` once)
-    if (Array.isArray(h) && h.length && h.every((n) => Number.isInteger(n) && n >= 0 && n < 100)) {
+    if (daysSince(was?.day, now) <= KEEP_DAYS && Array.isArray(h) && h.length && h.every((n) => Number.isInteger(n) && n >= 0 && n < 100)) {
       return { h: resample(h, columns), built: Number.isInteger(built) ? Math.min(most, Math.max(0, built as number)) : 0 };
     }
   } catch { /* not kept, or not readable: start afresh */ }
@@ -184,19 +203,30 @@ function useDrift({ pack: of, columns, ceiling, caps, busy, visitors, still, spo
     done: () => stopPlaying(),
   }).current;
   useEffect(() => { if (busy > 0) quiet.current = null; else quiet.current ??= Date.now(); }, [busy]);
+  // The window's changed size, or the build's moved: what's going on was laid out for the old one (it
+  // could be off the edge, or under the Composer), so it ends, and another starts in a while.
+  const room = useRef({ columns, spot });
+  useEffect(() => {
+    if (room.current.columns === columns && room.current.spot === spot) return;
+    room.current = { columns, spot };
+    stopPlaying();
+  }, [columns, spot]);
 
   // It lands; and, the camp quiet, the visitors put up their build, get up to something (an activity),
   // or (the drift nearly full) come to clear some of it.
   useEffect(() => {
     let last = Date.now(), owed = 0;
     const tick = () => {
-      const t = Date.now(), dt = Math.min(MOST_AWAY_MS, t - last);
-      last = t;
       const L = live.current, h = pack.current!;
       const stop = () => {
         stopPlaying();
         if (L.building) { live.current.building = false; setBuilding(false); }
       };
+      // Hidden, nothing's drawn: the visitors stop what they're at, and the snow that falls meanwhile
+      // waits (the time since `last`), to land at once, up to MOST_AWAY_MS of it, when the page is seen.
+      if (document.hidden) return stop();
+      const t = Date.now(), dt = Math.min(MOST_AWAY_MS, t - last);
+      last = t;
       if (L.doing) return stop();
       owed += (flakesPerSecond(h.length, L.busy) * dt) / 1000;
       const n = Math.floor(owed);
@@ -259,7 +289,7 @@ function useDrift({ pack: of, columns, ceiling, caps, busy, visitors, still, spo
 
   // Kept now and then, and as the page goes.
   useEffect(() => {
-    const save = () => { if (dirty.current) { dirty.current = false; storeSet(of.kept, JSON.stringify({ h: pack.current, build: castle.current })); } };
+    const save = () => { if (dirty.current) { dirty.current = false; storeSet(of.kept, JSON.stringify({ h: pack.current, build: castle.current, day: dayOf(new Date()) })); } };
     const every = setInterval(save, SAVE_MS);
     window.addEventListener("pagehide", save);
     return () => { clearInterval(every); window.removeEventListener("pagehide", save); save(); };
@@ -372,7 +402,11 @@ function Flecks({ id, colours }: { id: string; colours: readonly string[] }) {
 // pack: what the drift is and who works in it. busy: the crew at work now. visitors: the
 // decoration's visitors are on, so they can come to clear it and play in it. still: the page has
 // been asked for less motion.
-export function Ground({ pack, busy = 0, visitors = false, still = false }: { pack: Pack; busy?: number; visitors?: boolean; still?: boolean }) {
+type GroundProps = { pack: Pack; busy?: number; visitors?: boolean; still?: boolean };
+// A scene for one pack: another pack is another scene, drawn afresh (useDrift reads its pack once,
+// when it's first drawn: what's kept, its build, its activities).
+export const Ground = (props: GroundProps) => <PackGround key={props.pack.id} {...props} />;
+function PackGround({ pack, busy = 0, visitors = false, still = false }: GroundProps) {
   const depth = useDepth(pack.depth);
   const { width, boxes, ledges } = useRoom();
   const [bar, setBar] = useState<Element | null>(null);
@@ -431,7 +465,7 @@ export function Ground({ pack, busy = 0, visitors = false, still = false }: { pa
   const Crew = B?.Crew;
   return (
     <SceneLook.Provider value={pack.look}>
-      <svg className="scene-ground" aria-hidden="true" focusable="false" width={w} height={tall} viewBox={`0 0 ${w} ${tall}`} data-pack={pack.id} data-rows={rows} data-doing={doing ?? undefined}>
+      <svg className="scene-ground" aria-hidden="true" focusable="false" width={w} height={tall} viewBox={`0 0 ${w} ${tall}`} data-scene={pack.id} data-rows={rows} data-doing={doing ?? undefined}>
         <path className="scene-body" d={columnsPath(drift, DRIFT_PX, tall, false, false, under)} />
         {pack.flecks && (
           <>
@@ -455,7 +489,7 @@ export function Ground({ pack, busy = 0, visitors = false, still = false }: { pa
         })}
       </svg>
       {playing && (
-        <div key={playing.started} className="scene-play" aria-hidden="true" data-pack={pack.id} data-activity={playing.a.name}>
+        <div key={playing.started} className="scene-play" aria-hidden="true" data-scene={pack.id} data-activity={playing.a.name}>
           <playing.a.View stage={stage} doing={act} rand={Math.random} />
         </div>
       )}
@@ -464,7 +498,7 @@ export function Ground({ pack, busy = 0, visitors = false, still = false }: { pa
           side={outward} ground={(under[stand] ?? 0) + (drift[stand] ?? 0) * DRIFT_PX} surface={surface} />
       )}
       {bar && pack.cap && createPortal(
-        <svg className="scene-cap" aria-hidden="true" focusable="false" width={cw} height={capTall} viewBox={`0 0 ${cw} ${capTall}`} data-pack={pack.id}>
+        <svg className="scene-cap" aria-hidden="true" focusable="false" width={cw} height={capTall} viewBox={`0 0 ${cw} ${capTall}`} data-scene={pack.id}>
           <path className="scene-body" d={columnsPath(cap, CAP_PX, 0, false, true)} />
           <path className="scene-rim" d={columnsPath(cap, CAP_PX, 0, true, true)} />
         </svg>,

@@ -105,7 +105,7 @@ export interface Forts {
 }
 
 export interface Pack {
-  id: string;                    // the decoration's (utils/seasons.ts); on what's drawn as data-pack, for its colours
+  id: string;                    // the decoration's (utils/seasons.ts); on what's drawn as data-scene, for its colours
   kept: string;                  // where the drift is kept between reloads
   cast: Cast;                    // who comes out to work in it (visitors/): its event asks them to
   look: Look;                    // how the activities draw them (one of the cast's looks)
