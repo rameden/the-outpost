@@ -62,7 +62,7 @@ test("what was typed into a masked field is taken out wherever it turns up, howe
 });
 
 test("fields named like credentials are masked in an address and in a posted body", () => {
-  assert.equal(maskUrl("http://x.test/cb?code=1&access_token=abc123&next=/#frag"), "http://x.test/cb?code=1&access_token=[masked]&next=/#frag");
+  assert.equal(maskUrl("http://x.test/cb?code=1&access_token=abc123&next=/#frag"), "http://x.test/cb?code=[masked]&access_token=[masked]&next=/#frag"); // (a sign-in's code is a credential while it lasts)
   assert.equal(maskUrl("http://x.test/plain"), "http://x.test/plain");
   assert.equal(maskBody('{"user":"ada","password":"pw1","nested":{"apiKey":"k","n":2},"list":[{"token":"t"}]}'), '{"user":"ada","password":"[masked]","nested":{"apiKey":"[masked]","n":2},"list":[{"token":"[masked]"}]}');
   assert.equal(maskBody("user=ada&password=pw1"), "user=ada&password=[masked]");

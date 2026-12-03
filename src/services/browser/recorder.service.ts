@@ -7,10 +7,12 @@
 // moment after. Where you send the tab from the address bar is a step too. Meanwhile the tab's
 // console lines and requests are kept as they come.
 //
-// What's typed into a password or card field never becomes part of a step: the field is judged
-// here by the same rule that keeps the crew out of it (sensitiveField), the step says masked, and
-// the text is held only in memory, only so that stopping can take it out of everything else
-// (the request that posted it, say).
+// What's typed into a password or card field, or one named like a credential, never becomes part
+// of a step: the field is judged here (maskedField, which starts from the rule that keeps the
+// crew out of one), the step says masked, and the text is held only in memory, only so that
+// stopping can take it out of everything else (the request that posted it, say). A field judged so
+// once stays masked for the recording, whatever it says it is later ("show password"). No picture
+// is kept of a masked step, nor of any step while a masked field is showing what it holds.
 //
 // Stopping saves the report (bugreports.store.ts), or throws it away. One recording at a time.
 // Closing the tab, or Chrome stopping, ends it with nothing saved.
@@ -28,8 +30,8 @@ import { refuse } from "../../utils/http.js";
 import { listReports, MAX_REPORTS, newReportId, saveReport } from "../../stores/bugreports.store.js";
 import { requestDetails, responseBody, setRecording, tabDriver, tabNowOf, tapBrowser } from "./browser.service.js";
 import { addStep, buildReport, type NewStep, type RecordedRequest } from "./bugreport.service.js";
-import { heardStep } from "../../shared/reportbuild.js";
-import { RECORDER_BINDING, RECORDER_WORLD, recorderScript } from "./locators.service.js";
+import { heardMasked, heardStep, maskedCss, noMaskedFields, pictured, secretsOf, worthBodies, type MaskedFields } from "../../shared/reportbuild.js";
+import { RECORDER_BINDING, RECORDER_WORLD, recorderScript, showingExpression } from "./locators.service.js";
 
 export const SHOT_AFTER_MS = 400;
 export const SHOT_QUALITY = 55;
@@ -43,7 +45,7 @@ type Session = {
   viewport: { width: number; height: number; scale: number }; scheme: BugReport["scheme"]; userAgent: string;
   steps: ReportStep[]; cut: boolean;
   shots: Map<string, Buffer>; shotBytes: number; pending: Map<number, NodeJS.Timeout>;
-  secrets: Map<string, string>; // a masked field's css → what it holds now
+  fields: MaskedFields; // the fields whose contents aren't kept, and what they held
   console: BrowserConsoleLine[]; requests: Map<string, BrowserRequest>;
   send: Send; untap: () => void;
 };
@@ -129,7 +131,7 @@ export async function startRecording(tabId: unknown): Promise<BrowserRecording> 
   if (session) throw refuse(409, "A recording is already under way: stop it first.");
   const s: Session = {
     tab: tab.id, started: Date.now(), start: { url: tab.url, title: tab.title }, viewport, scheme: tab.emulation?.scheme ?? "auto", userAgent,
-    steps: [], cut: false, shots: new Map(), shotBytes: 0, pending: new Map(), secrets: new Map(), console: [], requests: new Map(), send, untap: () => {},
+    steps: [], cut: false, shots: new Map(), shotBytes: 0, pending: new Map(), fields: noMaskedFields(), console: [], requests: new Map(), send, untap: () => {},
   };
   session = s;
   lookbackHooks.recording?.(true);
@@ -156,38 +158,59 @@ export async function startRecording(tabId: unknown): Promise<BrowserRecording> 
 }
 
 function took(s: Session, h: Heard) {
-  if (h.secret) s.secrets.set(h.secret.css, h.secret.text);
-  keep(s, h.step, h.when);
+  const heard = heardMasked(h, s.fields);
+  keep(s, heard.step, heard.when);
 }
 
-// A step, timed and kept, with a picture to follow.
+// A step, timed and kept, with a picture to follow (never of a masked step).
 function keep(s: Session, st: NewStep, when = Date.now()): void {
   const kept = addStep(s.steps, { ...st, at: Math.max(0, when - s.started) });
   if (!kept) { s.cut = true; return; }
-  shootLater(s, kept.n);
+  if (pictured(kept)) shootLater(s, kept.n);
+  else unshoot(s, kept.n);
   if (session === s) setRecording(info(s));
+}
+// A step that turned out to be masked: no picture is waiting for it, and none taken of it is kept.
+function unshoot(s: Session, n: number): void {
+  clearTimeout(s.pending.get(n));
+  s.pending.delete(n);
+  const name = `${n}.jpg`;
+  s.shotBytes -= s.shots.get(name)?.length ?? 0;
+  s.shots.delete(name);
 }
 
 // A picture of the tab a moment after a step, once what it did has shown. A step that's changed
 // again meanwhile (more typing) waits again.
 function shootLater(s: Session, n: number): void {
   clearTimeout(s.pending.get(n));
-  const t = setTimeout(() => { s.pending.delete(n); void shoot(s, `${n}.jpg`).then((ok) => { const st = s.steps[n - 1]; if (ok && st) st.shot = `${n}.jpg`; }); }, SHOT_AFTER_MS);
+  const t = setTimeout(() => { s.pending.delete(n); void shootStep(s, n); }, SHOT_AFTER_MS);
   t.unref();
   s.pending.set(n, t);
 }
+// (A step that became a masked one while its picture was being taken doesn't get it.)
+async function shootStep(s: Session, n: number): Promise<void> {
+  const name = `${n}.jpg`;
+  const ok = await shoot(s, name);
+  const st = s.steps[n - 1];
+  if (ok && st && pictured(st)) st.shot = name;
+  else if (ok) unshoot(s, n);
+}
 async function shoot(s: Session, name: string): Promise<boolean> {
   if (s.shotBytes > MAX_SHOT_BYTES) return false;
-  const data = await picture(s.send);
+  const data = await picture(s.send, maskedCss(s.fields));
   if (!data) return false;
   s.shotBytes += data.length - (s.shots.get(name)?.length ?? 0);
   s.shots.set(name, data);
   return true;
 }
-// A picture of the tab as it is: a JPEG, or nothing (between pages, or the tab has gone).
-export async function picture(send: Send): Promise<Buffer | null> {
-  try { return Buffer.from((await send("Page.captureScreenshot", { format: "jpeg", quality: SHOT_QUALITY })).data as string, "base64"); }
-  catch { return null; }
+// A picture of the tab as it is: a JPEG, or nothing (between pages, or the tab has gone). masked:
+// the fields whose contents aren't kept, by css: while one of them is showing what it holds (a
+// card number, a password with "show password" on), or the page can't say, there's no picture.
+export async function picture(send: Send, masked: string[] = []): Promise<Buffer | null> {
+  try {
+    if (masked.length && (await send("Runtime.evaluate", { expression: showingExpression(masked), returnByValue: true }))?.result?.value !== false) return null;
+    return Buffer.from((await send("Page.captureScreenshot", { format: "jpeg", quality: SHOT_QUALITY })).data as string, "base64");
+  } catch { return null; }
 }
 
 // Your own words, put into the recording where you are now. wrong: "this is where it went wrong".
@@ -222,13 +245,13 @@ export async function stopRecording(tabId: unknown, form: ReportForm & { discard
     for (const t of s.pending.values()) clearTimeout(t);
     s.pending.clear();
     if (form.discard === true) return null;
-    for (const n of waiting) if (await shoot(s, `${n}.jpg`) && s.steps[n - 1]) s.steps[n - 1].shot = `${n}.jpg`;
+    for (const n of waiting) await shootStep(s, n);
     return await saveGathered({
       tab: s.tab, send: s.send, started: s.started, start: s.start, viewport: s.viewport, scheme: s.scheme, userAgent: s.userAgent,
-      steps: s.steps, cut: s.cut, shots: s.shots, console: s.console, requests: [...s.requests.values()], secrets: [...s.secrets.values()],
+      steps: s.steps, cut: s.cut, shots: s.shots, console: s.console, requests: [...s.requests.values()], secrets: secretsOf(s.fields), masked: maskedCss(s.fields),
     }, form);
   } finally {
-    s.secrets.clear();
+    s.fields = noMaskedFields();
     await teardown(s);
     setRecording(undefined);
     lookbackHooks.recording?.(false);
@@ -245,21 +268,22 @@ export type Gathered = {
   viewport: { width: number; height: number; scale: number }; scheme: BugReport["scheme"]; userAgent: string;
   steps: ReportStep[]; cut: boolean; shots: Map<string, Buffer>;
   console: BrowserConsoleLine[]; requests: RecordedRequest[]; secrets: string[];
+  masked: string[]; // the fields whose contents aren't kept, by css (for the last picture)
 };
 const failed = (r: BrowserRequest) => !!r.error || (r.status ?? 0) >= 400;
+const api = (r: BrowserRequest) => (r.type === "XHR" || r.type === "Fetch") && r.method !== "GET";
 
-// Save it as a report: a picture of the page as you left it, what failed requests sent and were
-// answered and what the page's own API calls sent (while Chrome still has them), all masked and
-// redacted (buildReport).
+// Save it as a report: a picture of the page as you left it (unless a masked field is showing
+// what it holds), what failed requests sent and were answered and what the page's own API calls
+// sent (while Chrome still has them: MAX_BODIES of them, what failed first, then the newest), all
+// masked and redacted (buildReport).
 export async function saveGathered(g: Gathered, form: ReportForm): Promise<BugReportSummary | null> {
-  const end = await picture(g.send);
+  const end = await picture(g.send, g.masked);
   if (end) g.shots.set("end.jpg", end);
   const requests = g.requests;
-  let asked = 0;
+  const worth = worthBodies(requests.filter((r) => failed(r) || api(r)), MAX_BODIES);
   for (const r of requests) {
-    const api = (r.type === "XHR" || r.type === "Fetch") && r.method !== "GET";
-    if (!(failed(r) || api) || asked >= MAX_BODIES) continue;
-    asked++;
+    if (!worth.has(r)) { delete r.requestBody; delete r.responseBody; continue; }
     if (!r.requestBody) r.requestBody = await postedBody(g.tab, g.send, r.id);
     if (failed(r) && !r.error && r.done && !r.responseBody) {
       try { const b = await responseBody(g.tab, r.id); if (!b.base64 && b.body) r.responseBody = b.body; } catch { /* Chrome no longer has it */ }
@@ -289,5 +313,5 @@ export async function postedBody(tab: string, send: Send, id: string): Promise<s
 export function dropRecording(): void {
   const s = session;
   session = null;
-  if (s) { quiet(s); s.secrets.clear(); setRecording(undefined); void unlisten(s.tab, "record"); lookbackHooks.recording?.(false); }
+  if (s) { quiet(s); s.fields = noMaskedFields(); setRecording(undefined); void unlisten(s.tab, "record"); lookbackHooks.recording?.(false); }
 }

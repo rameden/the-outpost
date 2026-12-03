@@ -5,11 +5,12 @@
 // taken out: the same messages from the same page script (RECORDER_SCRIPT) go through the same
 // shape checks (heardStep), become steps the same way (addStep), and the report is built by the
 // same code (buildReport), all of it imported from src/shared. What a password or card field
-// holds is kept apart, never in a step, and is taken out of everything else when the report is built.
+// holds is kept apart, never in a step, and is taken out of everything else when the report is
+// built; which fields those are, and that they stay so, is the shared code's too (heardMasked).
 
 import type { BrowserConsoleLine } from "../../../src/shared/browser.ts";
 import type { BugReport, ReportStep } from "../../../src/shared/bugreport.ts";
-import { addStep, buildReport, heardStep, type NewStep, type RecordedRequest } from "../../../src/shared/reportbuild.ts";
+import { addStep, buildReport, heardMasked, heardStep, noMaskedFields, secretsOf, worthBodies, type MaskedFields, type NewStep, type RecordedRequest } from "../../../src/shared/reportbuild.ts";
 
 const MAX_LINES = 400, MAX_REQUESTS = 600, MAX_BODIES = 30, MAX_RAW_BODY = 64_000;
 // A page that moves just after a click or Enter moved because of it: that isn't a step of its own.
@@ -22,17 +23,16 @@ export type Capture = {
   userAgent: string;
   steps: ReportStep[];
   cut: boolean;
-  secrets: Record<string, string>; // a masked field's css → what it holds now
+  fields: MaskedFields; // the fields whose contents aren't kept, and what they held
   console: BrowserConsoleLine[];
   requests: RecordedRequest[];
-  bodies: number;
   acted: number; // when the last click or key was
 };
 
 const web = (url: unknown): url is string => typeof url === "string" && /^https?:/i.test(url);
 
 export function newCapture(at: { url: string; title: string; viewport: Capture["viewport"]; userAgent: string }, now: number): Capture {
-  const c: Capture = { started: now, start: { url: at.url, title: at.title }, viewport: at.viewport, userAgent: at.userAgent, steps: [], cut: false, secrets: {}, console: [], requests: [], bodies: 0, acted: 0 };
+  const c: Capture = { started: now, start: { url: at.url, title: at.title }, viewport: at.viewport, userAgent: at.userAgent, steps: [], cut: false, fields: noMaskedFields(), console: [], requests: [], acted: 0 };
   if (web(at.url)) keep(c, { kind: "navigate", to: at.url, how: "start", at: 0, url: at.url }, now);
   return c;
 }
@@ -45,9 +45,9 @@ function keep(c: Capture, st: NewStep, when: number): ReportStep | null {
 
 // One message from the page's recorder. Answers the step it became (for its picture), or nothing.
 export function hear(c: Capture, payload: unknown, here: string, now: number): ReportStep | null {
-  const got = typeof payload === "string" ? heardStep(payload, here, now) : null;
-  if (!got) return null;
-  if (got.secret) c.secrets[got.secret.css] = got.secret.text;
+  const heard = typeof payload === "string" ? heardStep(payload, here, now) : null;
+  if (!heard) return null;
+  const got = heardMasked(heard, c.fields, now);
   if (got.step.kind === "click" || got.step.kind === "key") c.acted = now;
   return keep(c, got.step, got.when);
 }
@@ -91,16 +91,22 @@ export function seen(c: Capture, payload: unknown, now: number): void {
     const statusText = str("statusText", 100), error = str("error", 300), mimeType = str("mimeType", 100);
     const r: RecordedRequest = { tab: "", id: String(c.requests.length + 1), done: true, at, method: m.method.toUpperCase(), url: m.url.slice(0, 2000), type: m.type.slice(0, 40),
       ...(status ? { status } : {}), ...(statusText ? { statusText } : {}), ...(error ? { error } : {}), ...(ms !== undefined ? { ms } : {}), ...(size !== undefined ? { size } : {}), ...(mimeType ? { mimeType } : {}) };
-    // Bodies as the in-app recorder keeps them: what a failed request sent and was answered, and what the page's own API calls sent.
+    // Bodies as the in-app recorder keeps them: what a failed request sent and was answered, and
+    // what the page's own API calls sent. No more than MAX_BODIES requests keep theirs: what failed
+    // first, then the newest.
     const api = (r.type === "XHR" || r.type === "Fetch") && r.method !== "GET";
-    if ((failed(r) || api) && c.bodies < MAX_BODIES) {
+    if (failed(r) || api) {
       const sent = str("requestBody", MAX_RAW_BODY), answered = failed(r) ? str("responseBody", MAX_RAW_BODY) : undefined;
       if (sent) r.requestBody = sent;
       if (answered) r.responseBody = answered;
-      if (sent || answered) c.bodies++;
     }
     c.requests.push(r);
     if (c.requests.length > MAX_REQUESTS) c.requests.shift();
+    const holding = c.requests.filter((q) => q.requestBody || q.responseBody);
+    if (holding.length > MAX_BODIES) {
+      const worth = worthBodies(holding, MAX_BODIES);
+      for (const q of holding) if (!worth.has(q)) { delete q.requestBody; delete q.responseBody; }
+    }
   }
 }
 
@@ -109,7 +115,7 @@ export function finish(c: Capture, end: { url: string; title: string; at: number
   return buildReport({
     started: c.started, ended: end.at, start: c.start, end: { url: end.url || c.start.url, title: end.title },
     viewport: c.viewport, scheme: "auto", userAgent: c.userAgent, steps: c.steps, cut: c.cut, ...(end.shot ? { endShot: "end.jpg" } : {}),
-    console: c.console, requests: c.requests, secrets: Object.values(c.secrets),
+    console: c.console, requests: c.requests, secrets: secretsOf(c.fields),
   }, form);
 }
 

@@ -19,7 +19,19 @@ const { loadReport, REPORTS_DIR } = await import("../../stores/bugreports.store.
 
 // The app: a name, (with ?pw) a passcode, and Save, which posts them. The server answers 500
 // until it's "fixed", and the page can lose its Save button ("renamed").
-const server = { fixed: false, renamed: false, removed: false, posted: [] as string[] };
+const server = { fixed: false, renamed: false, removed: false, posted: [] as string[], paid: [] as string[] };
+// Another page: a phrase with a "Show" button that turns its field from a password one to a text
+// one and back, a card number, and Pay, which posts both under names that say nothing.
+const PAY = `<!doctype html><title>App</title><body style="margin:0;font:16px sans-serif">
+<input id="pw" type="password" aria-label="Phrase" style="position:absolute;left:0;top:40px;width:300px;height:40px">
+<button id="show" style="position:absolute;left:320px;top:40px;width:100px;height:40px">Show</button>
+<input id="card" autocomplete="cc-number" aria-label="Card" style="position:absolute;left:0;top:100px;width:300px;height:40px">
+<button id="pay" style="position:absolute;left:0;top:200px;width:200px;height:60px">Pay</button>
+<script>
+const pw = document.getElementById("pw"), card = document.getElementById("card");
+document.getElementById("show").onclick = () => { pw.type = pw.type === "password" ? "text" : "password"; };
+document.getElementById("pay").onclick = () => fetch("/api/pay", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ p: pw.value, c: card.value }) });
+</script>`;
 const page = (pw: boolean) => `<!doctype html><title>App</title><body style="margin:0;font:16px sans-serif">
 <label for="name" style="position:absolute;left:0;top:0;height:30px">Name <select hidden><option>Zed</option></select></label>
 <input id="name" style="position:absolute;left:0;top:40px;width:300px;height:40px">
@@ -45,9 +57,15 @@ const site = http.createServer((req, res) => {
     });
     return;
   }
+  if (req.url === "/api/pay") {
+    let body = "";
+    req.on("data", (c) => { body += c; });
+    req.on("end", () => { server.paid.push(body); res.writeHead(200, { "content-type": "application/json" }); res.end('{"ok":true}'); });
+    return;
+  }
   if (req.url === "/favicon.ico") { res.writeHead(204); return res.end(); }
   res.writeHead(200, { "content-type": "text/html" });
-  res.end(page(req.url!.includes("pw")));
+  res.end(req.url === "/pay" ? PAY : page(req.url!.includes("pw")));
 });
 await new Promise<void>((ok) => site.listen(0, "127.0.0.1", ok));
 const origin = `http://127.0.0.1:${(site.address() as { port: number }).port}`;
@@ -139,7 +157,11 @@ test("recording: clicks and typing become steps with locators and pictures, and 
   assert.match(post.responseBody!, /"error":"no table"/);
   assert.ok(r.console.some((l) => l.level === "error" && /Save failed with 500/.test(l.text)));
   assert.deepEqual([r.actual, r.expected, r.title, r.viewport.width > 0], ["Save says Not saved", "It says Saved", "Save says Not saved", true]);
-  for (const s of r.steps) assert.ok(s.shot && existsSync(join(REPORTS_DIR, r.id, "shots", s.shot)), `step ${s.n} has its picture`);
+  // Every step has its picture but the masked one. (The passcode shows as dots, so the steps after it keep theirs.)
+  for (const s of r.steps) {
+    if (s.n === 5) assert.ok(!s.shot && !existsSync(join(REPORTS_DIR, r.id, "shots", "5.jpg")), "the masked step has no picture");
+    else assert.ok(s.shot && existsSync(join(REPORTS_DIR, r.id, "shots", s.shot)), `step ${s.n} has its picture`);
+  }
   assert.ok(existsSync(join(REPORTS_DIR, r.id, "shots", "end.jpg")));
 
   // Replayed, it stops at the password: the report doesn't have it to type.
@@ -147,6 +169,43 @@ test("recording: clicks and typing become steps with locators and pictures, and 
   assert.deepEqual([replay.stopped?.kind, replay.stopped?.n], ["masked", 5]);
   assert.match(replay.stopped!.why, /Ask the user to type it in your tab, then replay from step 6/);
   await b.closeTab(tab);
+});
+
+test("recording: a masked step has no picture, nor any step while a masked field shows what it holds, and a field turned to text stays masked", { skip: NO_CHROME, timeout: 90_000 }, async (t) => {
+  const tab = await freshTab(t, "/pay");
+  await rec.startRecording(tab);
+  // (Each step's picture is taken a moment after it: wait for that before the next, so which steps have one is certain.)
+  const did = async (n: number) => { await steps(n); await new Promise((r) => setTimeout(r, rec.SHOT_AFTER_MS + 300)); };
+  const paid = (n: number) => until(`payment ${n}`, () => server.paid.length >= n);
+  await did(1);
+  await click(tab, 100, 60); await did(2); // the phrase's field
+  await b.inputTab(tab, { kind: "text", text: "first-phrase-1" }); await did(3);
+  await click(tab, 100, 230); await did(4); await paid(1); // Pay, with the phrase as dots
+  await click(tab, 370, 60); await did(5); // Show: it can be read now
+  await click(tab, 290, 60); await did(6);
+  await b.inputTab(tab, { kind: "text", text: "-and-more" }); await did(7); // typed into what now says it's a text field
+  await click(tab, 370, 60); await did(8); // hidden again
+  await click(tab, 100, 230); await did(9); await paid(2);
+  await click(tab, 100, 120); await did(10); // the card's field, still empty
+  await b.inputTab(tab, { kind: "text", text: "4242424242424242" }); await did(11);
+  await click(tab, 100, 230); await did(12); await paid(3); // Pay, with the card number showing
+  const made = await rec.stopRecording(tab, { title: "Pay" });
+  const r = loadReport(made!.id)!;
+
+  assert.deepEqual(r.steps.map((s) => s.kind), ["navigate", "click", "type", "click", "click", "click", "type", "click", "click", "click", "type", "click"]);
+  assert.deepEqual([3, 7, 11].map((n) => [(r.steps[n - 1] as any).masked, (r.steps[n - 1] as any).text]), [[true, ""], [true, ""], [true, ""]], "the phrase stays masked once its field says it's a text one");
+  const sent = server.paid.map((p) => JSON.parse(p) as { p: string; c: string });
+  assert.equal(sent[0].p, "first-phrase-1");
+  assert.ok(sent[1].p !== sent[0].p && sent[1].p.includes("-and-more"), sent[1].p);
+  assert.equal(sent[2].c, "4242424242424242");
+  const raw = readFileSync(join(REPORTS_DIR, r.id, "report.json"), "utf8");
+  for (const secret of [sent[0].p, sent[1].p, "4242424242424242"]) assert.ok(!raw.includes(secret), `${secret} isn't in the report, though the page posted it`);
+  assert.deepEqual(r.network.filter((q) => q.method === "POST").map((q) => q.requestBody), ['{"p":"[masked]","c":""}', '{"p":"[masked]","c":""}', '{"p":"[masked]","c":"[masked]"}'], "each value the phrase held is taken out, not only the last");
+
+  const shots = r.steps.filter((s) => s.shot).map((s) => s.n);
+  assert.deepEqual(shots, [1, 2, 4, 8, 9, 10], "no picture of a masked step (3, 7, 11), nor while the phrase could be read (5, 6) or the card number (12)");
+  for (const s of r.steps) assert.equal(existsSync(join(REPORTS_DIR, r.id, "shots", `${s.n}.jpg`)), shots.includes(s.n), `step ${s.n}'s picture`);
+  assert.deepEqual([r.endShot, existsSync(join(REPORTS_DIR, r.id, "shots", "end.jpg"))], [undefined, false], "nor of the page as it was left, the card number still showing");
 });
 
 test("recording: nothing is heard once it's stopped, a discarded one saves nothing, and closing the tab ends it", { skip: NO_CHROME, timeout: 90_000 }, async (t) => {

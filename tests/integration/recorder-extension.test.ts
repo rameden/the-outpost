@@ -209,6 +209,7 @@ test("the extension records the same steps as the in-app recorder, and its repor
   assert.ok(fromExt.console.some((l) => l.level === "error" && /Save failed with 500/.test(l.text)));
   const shot = fromExt.steps.find((s) => s.kind === "click" && s.shot);
   assert.ok(shot && fromExt.endShot === "end.jpg", "pictures after steps, and of the page as it was left");
+  for (const r of [fromExt, inApp]) assert.deepEqual([(r.steps[4] as any).masked, r.steps[4].shot, !!r.steps[5].shot], [true, undefined, true], "but none of the masked step, from either recorder (the click after it has one: the passcode shows as dots)");
   const jpeg = cleanJpeg(reportShot(got.id, shot!.shot!)!);
   assert.deepEqual([jpeg?.width, jpeg?.height !== undefined && jpeg.height > 100], [1000, true], "a picture of the tab, at the page's own size");
 

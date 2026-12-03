@@ -7,6 +7,7 @@
 // what replay looks for.
 
 import type { StepLocator } from "../../shared/bugreport.js";
+import { SHOWING_GLOBAL } from "../../shared/reportbuild.js";
 export { sayLocator } from "../../shared/bugreport.js";
 
 export const RECORDER_WORLD = "outpost_recorder";
@@ -112,6 +113,19 @@ function visible(e) {
   const s = getComputedStyle(e);
   return s.visibility !== "hidden" && s.display !== "none";
 }
+// Is any of these fields (by css) showing what it holds? A password field shows dots; one turned
+// to text by "show password", a card number or a one-time code can be read.
+function showing(csses) {
+  for (const css of csses) {
+    let found = [];
+    try { found = document.querySelectorAll(css); } catch (e) { continue; }
+    for (const e of found) {
+      const held = e.isContentEditable ? e.innerText : e.value;
+      if (held && !(e.tagName === "INPUT" && String(e.type).toLowerCase() === "password") && visible(e)) return true;
+    }
+  }
+  return false;
+}
 `;
 
 // The recorder: listens for what you do and tells the server through its binding, one JSON message
@@ -123,6 +137,7 @@ export const RECORDER_SCRIPT = String.raw`(() => {
   if (window !== window.top || globalThis.__outpostRecorder) return;
   globalThis.__outpostRecorder = true;
   ${PAGE_LOCATORS}
+  globalThis.${SHOWING_GLOBAL} = showing;
   const tell = (o) => { try { o.url = location.href; o.t = Date.now(); o.g = globalThis.__outpostEar; globalThis.${RECORDER_BINDING}(JSON.stringify(o)); } catch (e) { /* not recording any more */ } };
   const targetOf = (ev) => {
     const p = ev.composedPath ? ev.composedPath() : [];
@@ -224,6 +239,13 @@ export function actExpression(loc: StepLocator, what: "point" | "focus" | "selec
   return { found: true, by, many, x: r.left + r.width / 2, y: r.top + r.height / 2, shown: visible(el), field: fieldOf(el), value: "value" in el ? String(el.value).slice(0, 5000) : "" };
 })()`;
 }
+
+// Asked of a page before a picture of it is kept: is one of the recording's masked fields (by
+// css) showing what it holds? Answers true or false.
+export const showingExpression = (csses: string[]): string => `(() => {
+${PAGE_LOCATORS}
+return showing(${JSON.stringify(csses)});
+})()`;
 
 // The same locator as Playwright writes it, in the order replay tries them.
 export function playwrightLocator(l: StepLocator): string {

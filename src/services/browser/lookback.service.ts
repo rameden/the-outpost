@@ -6,9 +6,11 @@
 // you do becomes steps, with a picture a moment after, and the tab's console lines and requests
 // are kept alongside. All of it is masked as it arrives, by the same rules a report is saved with
 // (bugreport.service.ts: masker), so the buffer never holds a password you typed, a token in an
-// address or a credential in a request's body. What a masked field holds is kept apart, in memory
-// only, for SECRET_MS after you last typed in it: long enough to take it out of the request that
-// posts it, no longer.
+// address or a credential in a request's body. What a masked field held is kept apart, in memory
+// only, until it's as old as everything else here may get: every value it held, so the one that
+// was posted and then corrected is taken out of the request that posted it too. A field judged
+// masked stays so while its tab's buffer lasts, and no picture is kept of a masked step, nor of
+// any step while a masked field is showing what it holds.
 //
 // It's kept in memory and nowhere else: nothing is written to disk until you ask for a report,
 // which goes through the same saving as stopping a recording (saveGathered), and then it starts
@@ -29,6 +31,7 @@ import { listReports, MAX_REPORTS } from "../../stores/bugreports.store.js";
 import { browserLookbackOn, setBrowserLookback } from "../outposts/settings.service.js";
 import { setLookback, tabDriver, tabNowOf, tapBrowser, yourTabs } from "./browser.service.js";
 import { continues, masker, MAX_STEPS, type NewStep, type RecordedRequest } from "./bugreport.service.js";
+import { forgetSecrets, heardMasked, maskedCss, noMaskedFields, pictured, secretsOf, worthBodies } from "../../shared/reportbuild.js";
 import { listen, lookbackHooks, MAX_BODIES, noteText, picture, postedBody, recordingNow, saveGathered, SHOT_AFTER_MS, unlisten, web, type Gathered, type Heard, type ReportForm, type Send } from "./recorder.service.js";
 
 export const WINDOW_MS = 5 * 60_000;
@@ -38,7 +41,6 @@ export const WINDOW_MS = 5 * 60_000;
 // one a second per tab). Past it the oldest pictures are dropped and their steps kept.
 export const SHOT_BUDGET = 12 * 1024 * 1024;
 export const SHOT_GAP_MS = 1000;
-export const SECRET_MS = 60_000;
 const MAX_LINES = 400, MAX_REQUESTS = 600;
 
 // A step as the buffer keeps it: at is the time it happened (not yet counted from a start), n is
@@ -52,25 +54,23 @@ export class TabLookback {
   console: BrowserConsoleLine[] = [];
   requests = new Map<string, RecordedRequest>();
   cut = false; // steps were dropped for number, not age
-  private secrets = new Map<string, { text: string; at: number }>();
+  private fields = noMaskedFields();
   private mask = masker([]);
   private seq = 0;
-  private bodies = 0;
   lastShot = 0;
   pending?: { kept: Kept; timer: NodeJS.Timeout };
 
   constructor(readonly tab: string, readonly since: number, readonly send: Send, readonly start: { url: string; title: string }) {}
 
   // Something you did. Masked now, by what's been typed into masked fields so far.
-  hear(h: Heard, now = Date.now()): Kept {
-    if (h.secret) {
-      this.secrets.set(h.secret.css, { text: h.secret.text, at: now });
-      this.mask = masker([...this.secrets.values()].map((s) => s.text));
-    }
+  hear(heard: Heard): Kept {
+    const h = heardMasked(heard, this.fields, heard.when);
+    if (h.secret) this.mask = masker(secretsOf(this.fields));
     const step = this.mask.step({ ...h.step, at: h.when }) as NewStep;
     const last = this.steps.at(-1);
     if (last && continues(last.step, step)) {
       last.step = { ...step, n: last.step.n } as ReportStep;
+      if (!pictured(step)) delete last.shot;
       return last;
     }
     const kept: Kept = { step: { ...step, n: ++this.seq } as ReportStep };
@@ -87,7 +87,7 @@ export class TabLookback {
   }
 
   // Requests as they change. Answers those whose body is worth keeping and hasn't been asked for:
-  // the page's own API calls, and what failed (asked for once each, up to MAX_BODIES a buffer).
+  // the page's own API calls, and what failed (asked for once each).
   request(rows: BrowserRequest[]): RecordedRequest[] {
     const m = this.mask, ask: RecordedRequest[] = [];
     for (const r of rows) {
@@ -97,36 +97,42 @@ export class TabLookback {
         ...(had?.requestBody ? { requestBody: had.requestBody } : {}), ...((had as { asked?: true })?.asked ? { asked: true as const } : {}) };
       this.requests.set(r.id, kept);
       const worth = ((r.type === "XHR" || r.type === "Fetch") && r.method !== "GET") || !!r.error || (r.status ?? 0) >= 400;
-      if (worth && !kept.asked && this.bodies < MAX_BODIES) { kept.asked = true; this.bodies++; ask.push(kept); }
+      if (worth && !kept.asked) { kept.asked = true; ask.push(kept); }
     }
     while (this.requests.size > MAX_REQUESTS) this.requests.delete(this.requests.keys().next().value!);
     return ask;
   }
-  // A request's body, once it's been fetched: masked before it's kept.
+  // A request's body, once it's been fetched: masked before it's kept. No more than MAX_BODIES are
+  // held: past that, what failed keeps its body first, then the newest.
   body(id: string, raw: string | undefined): void {
     const r = this.requests.get(id);
     const b = this.mask.body(raw);
-    if (r && b) r.requestBody = b;
+    if (!r || !b) return;
+    r.requestBody = b;
+    const holding = [...this.requests.values()].filter((q) => q.requestBody);
+    if (holding.length <= MAX_BODIES) return;
+    const worth = worthBodies(holding, MAX_BODIES);
+    for (const q of holding) if (!worth.has(q)) delete q.requestBody;
   }
 
-  // Drop what's older than the window, and secrets no longer needed. Answers the time the oldest
-  // thing left will be too old, if anything's left.
+  // Drop what's older than the window, what masked fields held then too. Answers the time the
+  // oldest thing left will be too old, if anything's left.
   trim(now = Date.now()): number | undefined {
     const cut = now - WINDOW_MS;
     while (this.steps.length && this.steps[0].step.at < cut) this.steps.shift();
     while (this.console.length && this.console[0].at < cut) this.console.shift();
     let oldRequest = Infinity;
     for (const [id, r] of this.requests) { if (r.at < cut) this.requests.delete(id); else oldRequest = Math.min(oldRequest, r.at); }
-    let gone = false;
-    for (const [k, s] of this.secrets) if (s.at < now - SECRET_MS) { this.secrets.delete(k); gone = true; }
-    if (gone) this.mask = masker([...this.secrets.values()].map((s) => s.text));
-    const oldest = Math.min(this.steps[0]?.step.at ?? Infinity, this.console[0]?.at ?? Infinity, oldRequest,
-      ...[...this.secrets.values()].map((s) => s.at + SECRET_MS - WINDOW_MS));
+    const secrets = forgetSecrets(this.fields, cut);
+    if (secrets.gone) this.mask = masker(secretsOf(this.fields));
+    const oldest = Math.min(this.steps[0]?.step.at ?? Infinity, this.console[0]?.at ?? Infinity, oldRequest, secrets.oldest ?? Infinity);
     return Number.isFinite(oldest) ? oldest + WINDOW_MS : undefined;
   }
 
   shotBytes(): number { return this.steps.reduce((n, k) => n + (k.shot?.length ?? 0), 0); }
-  heldSecrets(): number { return this.secrets.size; }
+  heldSecrets(): number { return secretsOf(this.fields).length; }
+  // The fields whose contents aren't kept, by css: no picture while one shows what it holds.
+  masked(): string[] { return maskedCss(this.fields); }
 
   // What it holds as a report would have it: from `started` (the start of the window, or of the
   // buffer if that's later) to now, steps numbered from 1 with times counted from the start and
@@ -152,14 +158,14 @@ export class TabLookback {
     return {
       tab: this.tab, started, start, steps, cut: this.cut, shots,
       console: this.console.filter((l) => l.at >= started), requests: [...this.requests.values()].filter((r) => r.at >= started).map((r) => ({ ...r })),
-      secrets: [...this.secrets.values()].map((s) => s.text),
+      secrets: secretsOf(this.fields), masked: this.masked(),
     };
   }
 
   drop(): void {
     if (this.pending) clearTimeout(this.pending.timer);
     this.pending = undefined;
-    this.steps = []; this.console = []; this.requests.clear(); this.secrets.clear(); this.mask = masker([]);
+    this.steps = []; this.console = []; this.requests.clear(); this.fields = noMaskedFields(); this.mask = masker([]);
   }
 }
 
@@ -241,15 +247,17 @@ function trimLater(): void {
 }
 
 // A picture a moment after a step, at most one a second per tab: a newer step takes the place of
-// one still waiting for its picture.
+// one still waiting for its picture. A masked step gets none, and nor does the one that was waiting.
 function shootLater(b: TabLookback, k: Kept): void {
   if (b.pending) clearTimeout(b.pending.timer);
+  b.pending = undefined;
+  if (!pictured(k.step)) return;
   const wait = Math.max(SHOT_AFTER_MS, b.lastShot + SHOT_GAP_MS - Date.now());
   const timer = setTimeout(() => {
     b.pending = undefined;
     b.lastShot = Date.now();
-    void picture(b.send).then((data) => {
-      if (!data || kept.get(b.tab) !== b || !b.steps.includes(k)) return;
+    void picture(b.send, b.masked()).then((data) => {
+      if (!data || kept.get(b.tab) !== b || !b.steps.includes(k) || !pictured(k.step)) return;
       k.shot = data;
       trimShots(kept.values());
     });
@@ -323,8 +331,8 @@ export async function reportLookback(tabId: unknown, form: ReportForm & { wrong?
     const { kept: k, timer } = b.pending;
     clearTimeout(timer);
     b.pending = undefined;
-    const data = await picture(b.send);
-    if (data && b.steps.includes(k)) k.shot = data;
+    const data = await picture(b.send, b.masked());
+    if (data && b.steps.includes(k) && pictured(k.step)) k.shot = data;
   }
   const wrong = form.wrong === true || typeof form.wrong === "string" ? { text: noteText(form.wrong === true ? "" : form.wrong) } : undefined;
   const g = b.gathered(Date.now(), wrong);

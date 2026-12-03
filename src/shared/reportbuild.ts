@@ -17,6 +17,10 @@ export const MAX_TEXT = 5000;
 export const MAX_BODY = 16_000;
 const MAX_CONSOLE = 200, MAX_NETWORK = 300;
 export const MASKED = "[masked]";
+// The page-side recorder's own answer to "is a masked field showing what it holds?"
+// (locators.service.ts puts it there), for whoever shares its world of the page: the recorder
+// extension asks it before a picture.
+export const SHOWING_GLOBAL = "__outpostShowing";
 
 // ---- steps ----
 
@@ -34,7 +38,8 @@ export const continues = (last: ReportStep | NewStep | undefined, s: NewStep): b
 export function addStep(steps: ReportStep[], s: NewStep, max = MAX_STEPS): ReportStep | null {
   const last = steps.at(-1);
   if (last && continues(last, s)) {
-    const kept = { ...s, n: last.n, ...(last.shot ? { shot: last.shot } : {}) } as ReportStep;
+    // (A picture taken before the field was known to be one that's masked doesn't stay with it.)
+    const kept = { ...s, n: last.n, ...(last.shot && pictured(s) ? { shot: last.shot } : {}) } as ReportStep;
     steps[steps.length - 1] = kept;
     return kept;
   }
@@ -44,9 +49,19 @@ export function addStep(steps: ReportStep[], s: NewStep, max = MAX_STEPS): Repor
   return kept;
 }
 
+// Is a step one whose picture may be kept? Never a masked one: a card number or a one-time code
+// shows in the field as it was typed.
+export const pictured = (s: { kind: string; masked?: true }) => !(s.kind === "type" && s.masked);
+
 // ---- masking ----
 
-const SENSITIVE_KEY = /pass(word|wd)?|secret|token|api[-_]?key|authorization|credential|card[-_ ]?(num|number)|cvv|cvc|ssn|otp/i;
+// Names that say a credential is held: of a request's parameter, of a field in a body, and of a
+// field in the page (maskedField).
+const SENSITIVE_KEY = /pass(word|wd)?|pwd|secret|token|api[-_ ]?key|authorization|credential|card[-_ ]?(num|number)|cvv|cvc|ssn|otp/i;
+// And what only a parameter of an address or of a posted form is tested against: a signed link's
+// signature (X-Amz-Signature) and a session's id, and whole, the names too short to look for
+// inside longer ones (postcode, keyword, design): an OAuth code, a key, a sig.
+const SENSITIVE_PARAM = /^(code|key|sig|auth|jwt|hmac)$|signature|sess(ion)?[-_ ]?id/i;
 const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 // Whatever was typed into a masked field, taken out of a text wherever it shows up (as typed, as a
@@ -62,16 +77,23 @@ export function scrubber(secrets: Iterable<string>): (text: string) => string {
   return (t) => (t ? t.replace(re, MASKED) : t);
 }
 
-// An address with the values of parameters named like credentials masked.
-export function maskUrl(url: string): string {
-  const q = url.indexOf("?");
-  if (q < 0) return url;
-  const hash = url.indexOf("#", q);
-  const query = url.slice(q + 1, hash < 0 ? undefined : hash);
-  const masked = query.split("&").map((pair) => { const [k, ...v] = pair.split("="); return v.length && SENSITIVE_KEY.test(decodeSafe(k)) ? `${k}=${MASKED}` : pair; }).join("&");
-  return url.slice(0, q + 1) + masked + (hash < 0 ? "" : url.slice(hash));
-}
 const decodeSafe = (s: string) => { try { return decodeURIComponent(s); } catch { return s; } };
+const sensitiveParam = (k: string) => { const name = decodeSafe(k); return SENSITIVE_KEY.test(name) || SENSITIVE_PARAM.test(name); };
+// name=value pairs joined by &, the values of those named like credentials masked.
+const maskPairs = (pairs: string) => pairs.split("&").map((pair) => { const [k, ...v] = pair.split("="); return v.length && sensitiveParam(k) ? `${k}=${MASKED}` : pair; }).join("&");
+
+// An address with the values of parameters named like credentials masked: in its query, and in
+// its fragment when that carries parameters (#access_token=…, which is where a sign-in hands a
+// token back, or a hash router's #/callback?code=…).
+export function maskUrl(url: string): string {
+  const hash = url.indexOf("#");
+  const before = hash < 0 ? url : url.slice(0, hash);
+  const q = before.indexOf("?");
+  const head = q < 0 ? before : before.slice(0, q + 1) + maskPairs(before.slice(q + 1));
+  if (hash < 0) return head;
+  const fragment = url.slice(hash + 1), fq = fragment.indexOf("?");
+  return `${head}#${fq >= 0 ? fragment.slice(0, fq + 1) + maskPairs(fragment.slice(fq + 1)) : fragment.includes("=") ? maskPairs(fragment) : fragment}`;
+}
 
 // A request's or answer's body with the values of fields named like credentials masked: JSON, or a posted form.
 export function maskBody(body: string): string {
@@ -84,7 +106,7 @@ export function maskBody(body: string): string {
       return JSON.stringify(walk(JSON.parse(t)));
     } catch { /* not JSON after all */ }
   }
-  if (/^[^=&\s]+=[^&\s]*(?:&[^=&\s]+=[^&\s]*)*$/.test(t)) return maskUrl(`?${t}`).slice(1);
+  if (/^[^=&\s]+=[^&\s]*(?:&[^=&\s]+=[^&\s]*)*$/.test(t)) return maskPairs(t);
   return body;
 }
 
@@ -107,6 +129,61 @@ export function masker(secrets: Iterable<string>) {
     return base;
   }
   return { text, url, locator, body, step };
+}
+
+// ---- what masked fields held ----
+
+// The fields of one recording whose contents aren't kept, by their css, each with every value it
+// held when something else was done (a click, a key, typing somewhere else): the one that was
+// posted and then corrected as much as the one it ended with. Kept in memory only, and only to
+// take those values out of everything else (scrubber). A field stays here once it's in, however it
+// describes itself later: "show password" makes a password field a text one. open: the field being
+// typed in now, whose last value the next keystroke replaces. Plain data, so the extension can
+// keep it in its session's storage.
+export type MaskedFields = { held: Record<string, { text: string; at: number }[]>; open?: string };
+export const noMaskedFields = (): MaskedFields => ({ held: {} });
+const MAX_MASKED_FIELDS = 60, MAX_FIELD_VALUES = 10;
+const has = (f: MaskedFields, css: string) => Object.prototype.hasOwnProperty.call(f.held, css);
+
+// What was heard, as this recording keeps it: typing into a field already known as masked is
+// masked whatever the field says it is now, and what a masked field holds is remembered.
+export function heardMasked<H extends { step: NewStep; secret?: { css: string; text: string } }>(h: H, f: MaskedFields, now = Date.now()): H {
+  let out = h;
+  if (h.step.kind === "type" && !h.step.masked && has(f, h.step.target.css)) out = { ...h, step: { ...h.step, text: "", masked: true as const }, secret: { css: h.step.target.css, text: h.step.text } };
+  if (!out.secret) { delete f.open; return out; }
+  const { css, text } = out.secret;
+  if (!has(f, css)) {
+    if (Object.keys(f.held).length >= MAX_MASKED_FIELDS) return out; // (the step is masked all the same)
+    f.held[css] = [];
+  }
+  const values = f.held[css], value = { text: text.slice(0, MAX_TEXT), at: now };
+  if (f.open === css && values.length) values[values.length - 1] = value;
+  else { values.push(value); if (values.length > MAX_FIELD_VALUES) values.shift(); }
+  f.open = css;
+  return out;
+}
+export const maskedCss = (f: MaskedFields): string[] => Object.keys(f.held);
+export const secretsOf = (f: MaskedFields): string[] => [...new Set(Object.values(f.held).flatMap((v) => v.map((x) => x.text)).filter(Boolean))];
+// Values last typed before `cut` are forgotten (the fields stay known). Answers whether any were,
+// and when the oldest left was typed.
+export function forgetSecrets(f: MaskedFields, cut: number): { gone: boolean; oldest?: number } {
+  let gone = false, oldest = Infinity;
+  for (const css of Object.keys(f.held)) {
+    const keep = f.held[css].filter((v) => v.at >= cut);
+    if (keep.length !== f.held[css].length) { gone = true; f.held[css] = keep; if (f.open === css && !keep.length) delete f.open; }
+    for (const v of keep) oldest = Math.min(oldest, v.at);
+  }
+  return { gone, ...(Number.isFinite(oldest) ? { oldest } : {}) };
+}
+
+// ---- which bodies are kept ----
+
+// A report keeps what only so many requests sent and were answered. Which ones: those that failed
+// first (they're what the report is about), then the newest, so a chatty page's early calls don't
+// use it all up before the one that went wrong.
+export function worthBodies<R extends { at: number; status?: number; error?: string }>(requests: R[], max: number): Set<R> {
+  const failed = (r: R) => !!r.error || (r.status ?? 0) >= 400;
+  return new Set([...requests].sort((a, b) => Number(failed(b)) - Number(failed(a)) || b.at - a.at).slice(0, max));
 }
 
 // ---- the report ----
@@ -165,6 +242,15 @@ export function sensitiveField(f: FieldInfo | null): string | null {
   return null;
 }
 
+// Is it a field whose contents a recording doesn't keep? Those above, and one named like a
+// credential (an API key pasted into <input name="api_key">): wider than what the crew is kept
+// out of, since leaving out too much of a report costs little.
+export function maskedField(f: FieldInfo | null): string | null {
+  const known = sensitiveField(f);
+  if (known || !f) return known;
+  return typeof f.name === "string" && SENSITIVE_KEY.test(f.name) ? "a field named like a credential" : null;
+}
+
 // What a page said a locator is, kept only if it has the right shape (the page isn't trusted).
 export function tidyLocator(v: unknown): StepLocator | undefined {
   if (!v || typeof v !== "object") return undefined;
@@ -198,7 +284,7 @@ export function heardStep(payload: string, here: string, now = Date.now(), ear?:
   const when = typeof m.t === "number" && Math.abs(m.t - now) < 5000 ? m.t : now;
   if (m.kind === "click" && target) return { when, step: { kind: "click", target, x: num(m.x), y: num(m.y), at: 0, url } };
   if (m.kind === "type" && target && typeof m.text === "string") {
-    if (sensitiveField(m.field && typeof m.field === "object" ? (m.field as FieldInfo) : null)) return { when, step: { kind: "type", target, text: "", masked: true, at: 0, url }, secret: { css: target.css, text: m.text } };
+    if (maskedField(m.field && typeof m.field === "object" ? (m.field as FieldInfo) : null)) return { when, step: { kind: "type", target, text: "", masked: true, at: 0, url }, secret: { css: target.css, text: m.text } };
     return { when, step: { kind: "type", target, text: m.text.slice(0, MAX_TEXT), at: 0, url } };
   }
   if (m.kind === "select" && target && typeof m.value === "string") return { when, step: { kind: "select", target, value: m.value.slice(0, 500), ...(typeof m.option === "string" && m.option ? { option: m.option.slice(0, 120) } : {}), at: 0, url } };
