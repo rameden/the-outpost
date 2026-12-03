@@ -19,6 +19,11 @@
 // sites it opens and acts on (`outside`). That holds on local pages too, where the crew otherwise
 // acts freely: a stranger's steps against the app running on this machine are the case that
 // matters. With nobody to ask it isn't replayed at all.
+//
+// What was named in the asking is then all it may act on. A step of such a report that doesn't say
+// which page it's done on refuses the replay (there'd be no site to name); the first step's page
+// is always opened, so it never starts on whatever the tab happened to be showing; and before each
+// step the tab's own address is looked at, and a site that wasn't named stops it there.
 
 import type { BrowserCrew } from "../../shared/browser.js";
 import type { BugReport, StepLocator } from "../../shared/bugreport.js";
@@ -44,13 +49,14 @@ export type ReplayGate = (what: string) => Promise<string | undefined>;
 // why not. hosts: the sites its steps open and act on.
 export type OutsideGate = (hosts: string[]) => Promise<string | undefined>;
 
+const hostOf = (url: string): string => { try { return new URL(url).host; } catch { return ""; } };
+// Where a step is done: the page it opens, or the page it happened on.
+const placeOf = (s: BugReport["steps"][number]): string => (s.kind === "navigate" ? s.to : s.url);
+
 // The sites a report's steps (from..until) open and act on, as it tells it.
 export function replayHosts(report: BugReport, from = 1, until = report.steps.length): string[] {
   const hosts = new Set<string>();
-  for (const s of report.steps) {
-    if (s.n < from || s.n > until || s.kind === "note") continue;
-    try { hosts.add(new URL(s.kind === "navigate" ? s.to : s.url).host); } catch { /* not an address */ }
-  }
+  for (const s of report.steps) if (s.n >= from && s.n <= until && s.kind !== "note") hosts.add(hostOf(placeOf(s)));
   hosts.delete("");
   return [...hosts];
 }
@@ -67,10 +73,17 @@ export async function replayReport(who: BrowserCrew, report: BugReport, o: { fro
   // Picked up partway, with no page open yet: start from the page that step was on.
   let opened = false;
 
+  // The sites named when a report from outside was allowed: all it may act on.
+  let named: Set<string> | undefined;
   if (report.from && steps.length) {
-    const no = o.outside ? await o.outside(replayHosts(report, from, until))
+    // (A step that doesn't say where it's done would be done wherever the tab is, which nobody was asked about.)
+    const blind = steps.find((s) => s.kind !== "note" && !hostOf(placeOf(s)));
+    const hosts = replayHosts(report, from, until);
+    const no = blind ? `Step ${blind.n} of this report, which came from outside this outpost, doesn't say which page it's done on, so there's no saying to the user where it would act. It isn't replayed.`
+      : o.outside ? await o.outside(hosts)
       : "This report came from outside this outpost, and nobody was asked whether its steps may be done here.";
-    if (no) out.stopped = { n: steps[0].n, kind: "refused", why: no };
+    if (no) out.stopped = { n: (blind ?? steps[0]).n, kind: "refused", why: no };
+    named = new Set(hosts);
   }
 
   for (const s of out.stopped ? [] : steps) {
@@ -83,11 +96,21 @@ export async function replayReport(who: BrowserCrew, report: BugReport, o: { fro
         out.steps.push({ n: s.n, did, ok: true, ...(r.loaded ? {} : { said: "still loading after 10 seconds" }) });
         continue;
       }
-      if (!opened && from > 1) { await crewOpen(who, s.url); opened = true; }
+      // (A report from outside always starts on its own first page, never on what the tab was showing.)
+      if (!opened && (from > 1 || named)) { await crewOpen(who, s.url); opened = true; }
       const no = await o.gate?.(did);
       if (no) { out.stopped = { n: s.n, kind: "refused", why: no }; break; }
       const d = await crewDriver(who);
       opened = true;
+      if (named) {
+        // Where the tab is, as Chrome has it (a page sent on somewhere else is there by now).
+        const history = await d.send("Page.getNavigationHistory").catch(() => null);
+        const at = hostOf(String(history?.entries?.[history.currentIndex]?.url ?? d.tab().url));
+        if (!named.has(at)) {
+          out.stopped = { n: s.n, kind: "refused", why: `The tab is at ${at || "a page that has no site"}, which isn't one of the sites the user was told this report acts on (${[...named].join(", ")}). The step wasn't done.` };
+          break;
+        }
+      }
       const act = async (what: Parameters<typeof actExpression>[1], value?: unknown) => {
         const target = (s as { target?: StepLocator }).target;
         const r = await d.send("Runtime.evaluate", { expression: actExpression(target!, what, value), returnByValue: true, awaitPromise: true });

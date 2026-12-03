@@ -10,19 +10,18 @@
 // (services/browser/reportimport.service.ts). The page is told a report came in (the feed says
 // so, by the name you gave the link: nothing the sender wrote is put there).
 
-import type { ReportLink } from "../shared/bugreport.js";
 import { importReport, MAX_REPORT_ARCHIVE } from "../services/browser/reportimport.service.js";
-import { claimReportLink, REPORT_INBOX, settleReportLink } from "../services/browser/reportlinks.service.js";
+import { claimReportLink, REPORT_INBOX, settleReportLink, type ClaimedLink } from "../services/browser/reportlinks.service.js";
 import { emit } from "../services/run/events.service.js";
 import { fixableOr, readBytes, send } from "../utils/http.js";
 import { post, type Ctx, type Route } from "./router.js";
 
 export const inboxRoutes: Route[] = [
   // The report's archive as the body, Authorization: Bearer <the link's token> → { ok: true }.
-  post(REPORT_INBOX, async ({ req, res, body: link }: Ctx<ReportLink>) => {
+  post(REPORT_INBOX, async ({ req, res, body: link }: Ctx<ClaimedLink>) => {
     try { importReport(await readBytes(req, MAX_REPORT_ARCHIVE), { via: "link", name: link.name }); }
-    catch (e) { settleReportLink(link.id, false); throw e; }
-    settleReportLink(link.id, true);
+    catch (e) { settleReportLink(link.id, false, link.claim); throw e; }
+    settleReportLink(link.id, true, link.claim);
     emit({ type: "changed", what: "reports" });
     emit({ type: "notice", who: "Browser", emoji: "🐞", depth: 0, text: `A bug report came in through the upload link${link.name ? ` ${JSON.stringify(link.name)}` : ""}. It's with the bug reports in the Browser panel, marked as sent in.` });
     return send(res, 200, { ok: true });

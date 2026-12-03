@@ -31,12 +31,12 @@ test("with no link waiting the route answers as the key's gate does; with one, o
   const first = claimReportLink(req(a), T0)!;
   assert.equal(first.name, "first");
   assert.equal(status(() => claimReportLink(req(a), T0)), 409, "while its upload is under way it lets no other in");
-  settleReportLink(first.id, true);
+  settleReportLink(first.id, true, first.claim);
   assert.equal(status(() => claimReportLink(req(a), T0)), 401, "used");
   assert.deepEqual(reportLinks(T0).map((l) => l.name), ["second"]);
   const second = claimReportLink(req(b), T0)!;
   assert.equal(second.name, "second");
-  settleReportLink(second.id, true);
+  settleReportLink(second.id, true, second.claim);
   assert.equal(claimReportLink(req(b), T0), null, "and with none left it's shut again");
 });
 
@@ -47,18 +47,24 @@ test("an upload that comes to nothing leaves its link good for another try, a fe
   for (let i = 1; i < MAX_TRIES; i++) {
     const held = claimReportLink(req(t), T0 + i)!;
     assert.equal(held.name, "flaky", `try ${i}`);
-    settleReportLink(held.id, false);
+    settleReportLink(held.id, false, held.claim);
     assert.deepEqual(reportLinks(T0).map((l) => l.name), ["flaky"]);
   }
   const last = claimReportLink(req(t), T0 + 100)!;
-  settleReportLink(last.id, false);
+  settleReportLink(last.id, false, last.claim);
   assert.equal(claimReportLink(req(t), T0 + 200), null, `after ${MAX_TRIES} it's taken back`);
 
   // An upload that never ends doesn't hold its link for ever.
   const stuck = tokenOf(makeReportLink("stuck", "https://mae.example.com", T0).link);
-  claimReportLink(req(stuck), T0);
+  const slow = claimReportLink(req(stuck), T0)!;
   assert.equal(status(() => claimReportLink(req(stuck), T0 + 60_000)), 409);
-  assert.equal(claimReportLink(req(stuck), T0 + 11 * 60_000)?.name, "stuck");
+  const next = claimReportLink(req(stuck), T0 + 11 * 60_000)!;
+  assert.equal(next.name, "stuck");
+  // The one that never ended fails at last, with the next one under way: it lets go of nothing but its own hold, which is long gone.
+  settleReportLink(slow.id, false, slow.claim);
+  assert.equal(status(() => claimReportLink(req(stuck), T0 + 11 * 60_000 + 1)), 409, "the upload under way still holds the link");
+  settleReportLink(next.id, false, next.claim);
+  assert.equal(claimReportLink(req(stuck), T0 + 11 * 60_000 + 2)?.name, "stuck", "and its own failing lets it go");
 });
 
 test("a link runs out after a day, can be taken back, and there are only so many at once", () => {
