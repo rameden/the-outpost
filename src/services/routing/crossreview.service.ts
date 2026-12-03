@@ -6,8 +6,10 @@
 // asks as it sends the Warden to review (quartermaster.service.ts), and what was chosen, or why
 // nothing was, goes in the routing log beside Auto's picks (autoroute.service.ts).
 //
-// The review goes elsewhere only to a provider you've approved for it (Settings → Limits &
+// A stand-in reviewer comes only from a provider you've approved for that (Settings → Limits &
 // budget): that provider is sent the diff and the files the reviewer reads, and bills you for it.
+// The approval covers being picked here, as the stand-in, and nothing else: a Warden you've put on
+// Auto, or on another provider's model, runs where that choice sends it, as any crew member does.
 // The reviewer stays as it is (today's behaviour) when the setting is off, when nobody's model is
 // on record as having written the change, when the reviewer is already from another maker, and
 // when no approved provider can take the review right now: not connected, cooling down or
@@ -61,10 +63,19 @@ export const REVIEW_PROFILE: TaskProfile = {
 };
 // The least a stand-in reviewer may be: about as strong as the reviewer it stands in for, less a
 // margin of about one tier (on the review's priors: a Sonnet's review, the Warden's default, may go
-// to a strong open model; an Opus's may not). For a reviewer on Auto, whose model isn't known yet,
-// one of a provider's larger models.
+// to a strong open model; an Opus's may not). Never lower than one of a provider's larger models,
+// or the reviewer's own strength when that's lower still: a strong open model's review doesn't go
+// to a small fast one for being cheaper. For a reviewer on Auto, whose model isn't known yet, one
+// of a provider's larger models.
 export const REVIEW_MARGIN = 0.15;
 const FLOOR_TIER: Tier = "open-strong";
+export function reviewFloor(own: Pick<Route, "tier" | "effort"> | null, policy: Policy = POLICY): number {
+  const strength = (r: Pick<Route, "tier" | "effort">) => priorSuccess(r, REVIEW_PROFILE, policy);
+  const least = strength({ tier: FLOOR_TIER });
+  if (!own) return least;
+  const mine = strength(own);
+  return Math.max(mine - REVIEW_MARGIN, Math.min(mine, least));
+}
 
 export type ReviewerInput = {
   on: boolean;                 // the setting: review with a different provider when possible
@@ -77,7 +88,7 @@ export type ReviewerInput = {
   policy?: Policy;
 };
 
-export const NOT_APPROVED = "not approved to review changes (Settings → Limits & budget)";
+export const NOT_APPROVED = "not approved to stand in as the reviewer (Settings → Limits & budget)";
 
 export function chooseReviewer(i: ReviewerInput): ReviewerChoice {
   const policy = i.policy ?? POLICY;
@@ -90,7 +101,7 @@ export function chooseReviewer(i: ReviewerInput): ReviewerChoice {
   const others = i.snapshot.routes.filter((r) => !wrote.includes(makerOfModel(r.model)));
   if (!others.length) return { kind: "kept", reason: `only ${wrote.join(" and ")} models are set up here`, exclusions: [] };
   const strength = (r: Pick<Route, "tier" | "effort">) => priorSuccess(r, REVIEW_PROFILE, policy);
-  const floor = !auto && i.ownTier ? strength({ tier: i.ownTier, effort: i.ownEffort }) - REVIEW_MARGIN : strength({ tier: FLOOR_TIER });
+  const floor = reviewFloor(!auto && i.ownTier ? { tier: i.ownTier, effort: i.ownEffort } : null, policy);
   const exclusions: Exclusion[] = [];
   let able: Route[] = [];
   for (const r of others) {

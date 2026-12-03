@@ -118,7 +118,13 @@ export const settingsRoutes: Route[] = [
   // whether changes are reviewed before the report ({ review }), whether that review goes to a
   // model from a different maker than the author's ({ otherProvider }), and which providers you've
   // approved to take it ({ reviewer: { id, on } }: that provider is sent the diff and bills you).
-  post("/api/quest-checks", { fixAttempts: sent, review: sent, otherProvider: sent, reviewer: sent }, ({ res, body }) => {
+  // Turning the review by another provider on, or approving a provider for it, sends the crew's
+  // changes to another company and bills you there: that's done on the camp's own machine. Turning
+  // it off, or taking an approval back, works from anywhere.
+  post("/api/quest-checks", { fixAttempts: sent, review: sent, otherProvider: sent, reviewer: sent }, ({ req, res, body }) => {
+    const r = body.reviewer as { id?: unknown; on?: unknown } | null | undefined;
+    if (body.otherProvider === true && !reviewOtherProviderOn() && !fromHere(req)) throw refuse(403, onlyHere("The review by another provider is turned on", "From here you can turn it off."));
+    if (r?.on === true && typeof r.id === "string" && !reviewProviders().includes(r.id) && !fromHere(req)) throw refuse(403, onlyHere(`A provider is approved to review the ${word("crew")}'s changes`, "From here you can take an approval back."));
     if (body.fixAttempts !== undefined) {
       const n = Number(body.fixAttempts);
       if (!Number.isFinite(n) || n < 0 || n > FIX_ATTEMPTS_MAX) throw refuse(400, `Fix attempts go from 0 to ${FIX_ATTEMPTS_MAX}.`);
@@ -127,7 +133,6 @@ export const settingsRoutes: Route[] = [
     if (body.review !== undefined) setReviewChanges(!!body.review);
     if (body.otherProvider !== undefined) setReviewOtherProvider(!!body.otherProvider);
     if (body.reviewer !== undefined) {
-      const r = body.reviewer as { id?: unknown; on?: unknown } | null;
       const known = [...providersState().map((p) => p.id as string), ...Object.keys(RUNNER_NAMES)];
       if (!r || typeof r.id !== "string" || !known.includes(r.id)) throw refuse(400, `A reviewer is one of: ${known.join(", ")}.`);
       setReviewProvider(r.id, r.on === true);
@@ -198,6 +203,7 @@ export const settingsRoutes: Route[] = [
   post("/api/providers/disconnect", { id: text }, ({ res, body }) => {
     const gone = disconnectProvider(body.id);
     if (gone && smallModel()?.startsWith(`${body.id}:`)) setSmallModel(null); // its small-jobs model went with it
+    if (gone) setReviewProvider(body.id, false); // and its approval to review: a key added later is asked about afresh
     if (gone) void writeModelGuide().catch(() => {});
     return send(res, 200, { ok: gone });
   }, { fails: fixableOr(500) }),

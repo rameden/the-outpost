@@ -32,8 +32,8 @@ test("review by another provider: off until turned on, and then only the provide
   render(<Settings S={camp({ reviewOtherProvider: true, reviewers: [{ id: "openai", name: "OpenAI", approved: false, usable: true }, { id: "copilot", name: "GitHub Copilot", approved: true, usable: false }] } as any)} section="limits" setSection={() => {}} refresh={() => {}} onAttachLink={() => {}} onClose={() => {}} />);
   const openai = screen.getByRole("checkbox", { name: /OpenAI may review changes/ }) as HTMLInputElement;
   expect(openai.checked).toBe(false);
-  expect(screen.getByText(/Until you tick this, no change is sent to OpenAI for review\. Ticked, it's sent the diff and the files the Warden reads, and bills you for it\./)).toBeTruthy();
-  expect(screen.getByText(/GitHub Copilot is sent the diff and the files the Warden reads, and bills you/)).toBeTruthy();
+  expect(screen.getByText(/Until you tick this, OpenAI is never picked to stand in as the reviewer\. Ticked, it may be, and each time it's sent the diff and the files the Warden reads, and bills you for it\. \(A Warden on Auto, or on one of its models, runs there either way\.\)/)).toBeTruthy();
+  expect(screen.getByText(/GitHub Copilot may be picked to stand in as the reviewer\. Each time it is, it's sent the diff and the files the Warden reads, and bills you/)).toBeTruthy();
   expect(screen.getByRole("checkbox", { name: /GitHub Copilot may review changes \(not connected now\)/ })).toBeTruthy();
   await act(async () => { fireEvent.click(openai); });
   expect(posts.at(-1)).toEqual({ path: "/api/quest-checks", body: { reviewer: { id: "openai", on: true } } });

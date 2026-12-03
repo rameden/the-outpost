@@ -152,7 +152,7 @@
   {"method":"GET","path":"/api/pulls","match":"exact","public":false,"keyInAddress":false,"thisMachineOnly":false},
   {"method":"POST","path":"/api/pulls/address","match":"exact","public":false,"keyInAddress":false,"thisMachineOnly":false},
   {"method":"POST","path":"/api/pulls/check","match":"exact","public":false,"keyInAddress":false,"thisMachineOnly":false},
-  {"method":"POST","path":"/api/quest-checks","match":"exact","public":false,"keyInAddress":false,"thisMachineOnly":false},
+  {"method":"POST","path":"/api/quest-checks","match":"exact","public":false,"keyInAddress":false,"thisMachineOnly":true},
   {"method":"POST","path":"/api/quests-at-once","match":"exact","public":false,"keyInAddress":false,"thisMachineOnly":false},
   {"method":"POST","path":"/api/queue/edit","match":"exact","public":false,"keyInAddress":false,"thisMachineOnly":false},
   {"method":"POST","path":"/api/queue/release","match":"exact","public":false,"keyInAddress":false,"thisMachineOnly":false},

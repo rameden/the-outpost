@@ -5,7 +5,7 @@ import { crewSetup, runAgent, type AgentFailure, type AgentResult, type AgentSpe
 import { listModels, resolveModel } from "../../providers/models.provider.js";
 import { chooseReviewer } from "../routing/crossreview.service.js";
 import { isAutoChoice } from "../routing/routing.service.js";
-import { coolDown, logReviewer, snapshot, tierOf } from "../routing/autoroute.service.js";
+import { clock, logReviewer, snapshot, tierOf } from "../routing/autoroute.service.js";
 import { ROSTER } from "../../config/roster.js";
 import { readFileFor, campMode, webSearch, webFetch, type Tool } from "../../tools/tools.tool.js";
 import { CREW, findCrew, turnedDownFor } from "../crew/crew.service.js";
@@ -526,7 +526,7 @@ async function sendQuest(exp: QuestHome, asked: AgentSpec, brief: string, step?:
         // instead, from the start, rather than the review reading "didn't finish".
         if (!review.standIn || signal?.aborted) throw err;
         logFailure("quest", spec.name, brief, started, err, exp.job);
-        coolDown(review.standIn.route, STAND_IN_COOLDOWN_MS, "failed a review");
+        coolReviewer(review.standIn.provider);
         emit({ type: "notice", ...me, depth, text: `🔎 ${review.standIn.model} couldn't finish the review (${String(err?.message ?? err).slice(0, 160)}), so ${spec.name} reviews on its own model instead.` });
         runSpec = spec;
         carried.messages = undefined;
@@ -605,8 +605,22 @@ function treeReport(name: string, end: TreeEnd): string {
 // it is. What was chosen is in the routing log either way, and the feed says so when the model
 // changed or when another provider is there but couldn't be used. standIn: the route it was moved
 // to, so a failure there can fall back to the Warden's own model.
+// A provider whose stand-in failed is set aside as a reviewer for a while: all its models, since
+// an outage or a spent balance is the provider's, not one model's. Only for this choice: Auto, and
+// anyone pinned to its models, carry on as their own health says.
 export const STAND_IN_COOLDOWN_MS = 10 * 60_000;
-export async function reviewerSpec(exp: Pick<QuestHome, "authors">, spec: AgentSpec, me: { who: string; emoji: string; questId: string; depth: number }): Promise<{ spec: AgentSpec; standIn?: { route: string; model: string } }> {
+const reviewCooling = new Map<string, number>(); // provider → until
+const coolReviewer = (provider: string) => reviewCooling.set(provider, clock() + STAND_IN_COOLDOWN_MS);
+export const forgetReviewCoolingForTests = () => reviewCooling.clear();
+function withReviewCooling(s: ReturnType<typeof snapshot>): ReturnType<typeof snapshot> {
+  const health = { ...s.health };
+  for (const [provider, until] of reviewCooling) {
+    const key = `provider:${provider}`;
+    if (until > s.now && until > (health[key]?.cooldownUntil ?? 0)) health[key] = { cooldownUntil: until, reason: "failed a review" };
+  }
+  return { ...s, health };
+}
+export async function reviewerSpec(exp: Pick<QuestHome, "authors">, spec: AgentSpec, me: { who: string; emoji: string; questId: string; depth: number }): Promise<{ spec: AgentSpec; standIn?: { route: string; model: string; provider: string } }> {
   if (spec.id !== "warden" || !reviewOtherProviderOn()) return { spec };
   try {
     if (!codeChanged().length) return { spec };
@@ -616,14 +630,14 @@ export async function reviewerSpec(exp: Pick<QuestHome, "authors">, spec: AgentS
     const ledger = currentLedger();
     const budgetLeftUsd = ledger?.budget != null ? ledger.budget - ledger.spent : undefined;
     const choice = chooseReviewer({ on: true, approved: reviewProviders(), own: own.model, ownEffort: own.effort, ownTier: isAutoChoice(own.model) ? null : tierOf(own.model), authors,
-      snapshot: snapshot(authors.length ? (await listModels()).models : [], { confidential, budgetLeftUsd }) });
+      snapshot: withReviewCooling(snapshot(authors.length ? (await listModels()).models : [], { confidential, budgetLeftUsd })) });
     logReviewer(choice, { task: `${currentThread() ?? currentExpeditionId() ?? "solo"}:${spec.id}`, run: me.questId, agent: spec.id, authors, own: own.model });
     if (choice.kind === "kept") {
       if (choice.exclusions.some((x) => x.reason !== "not connected")) emit({ type: "notice", ...me, text: `🔎 ${spec.name} reviews on its own model: ${choice.reason}.` });
       return { spec };
     }
     emit({ type: "notice", ...me, text: `🔎 ${spec.name} reviews on ${choice.model}${choice.effort ? ` (${choice.effort} effort)` : ""}: ${choice.reason}.` });
-    return { spec: { ...spec, forRun: { ...spec.forRun, model: choice.model, effort: choice.effort } }, standIn: { route: choice.route, model: choice.model } };
+    return { spec: { ...spec, forRun: { ...spec.forRun, model: choice.model, effort: choice.effort } }, standIn: { route: choice.route, model: choice.model, provider: choice.provider } };
   } catch {
     return { spec }; // the choice is a nicety: a review on the Warden's own model is still a review
   }

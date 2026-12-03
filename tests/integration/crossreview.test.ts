@@ -6,7 +6,7 @@ import { test, after, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { enterSandbox } from "../helpers/sandbox.ts";
@@ -18,14 +18,14 @@ let script: (body: any) => Reply | Promise<Reply> = () => ({ text: "ok" });
 const api = await startFakeApi((body) => script(body));
 process.env.ANTHROPIC_BASE_URL = api.url; // must be set before src/services/run/agent.service.ts loads
 
-// The other provider: lists one strong model, and answers a chat as a stream, or fails.
+// The other provider: lists two strong models, and answers a chat as a stream, or fails.
 const chats: any[] = [];
 let other: { fail?: boolean } = {};
 const provider = http.createServer((req, res) => {
   let raw = "";
   req.on("data", (c) => (raw += c));
   req.on("end", () => {
-    if (req.url === "/models") { res.writeHead(200, { "content-type": "application/json" }); return res.end(JSON.stringify({ data: [{ id: "gpt-6", name: "GPT-6" }] })); }
+    if (req.url === "/models") { res.writeHead(200, { "content-type": "application/json" }); return res.end(JSON.stringify({ data: [{ id: "gpt-6", name: "GPT-6" }, { id: "gpt-7", name: "GPT-7" }] })); }
     chats.push(JSON.parse(raw || "{}"));
     if (other.fail) { res.writeHead(400, { "content-type": "application/json" }); return res.end(JSON.stringify({ error: { message: "This key's balance is spent" } })); }
     res.writeHead(200, { "content-type": "text/event-stream" });
@@ -52,11 +52,11 @@ writeFileSync(join(repo, "app.txt"), "v1\n");
 git("add", "-A");
 git("commit", "-qm", "first");
 
-const { runExpedition } = await import("../../src/services/run/quartermaster.service.ts");
+const { runExpedition, forgetReviewCoolingForTests } = await import("../../src/services/run/quartermaster.service.ts");
 const { connectProvider } = await import("../../src/providers/providers.provider.ts");
 const { addLink } = await import("../../src/services/projects/links.service.ts");
 const settings = await import("../../src/services/outposts/settings.service.ts");
-const { reviewerLog, resetHealthForTests } = await import("../../src/services/routing/autoroute.service.ts");
+const { reviewerLog, resetHealthForTests, snapshot } = await import("../../src/services/routing/autoroute.service.ts");
 const { setAsker } = await import("../../src/services/run/ask.service.ts");
 const { onEvent } = await import("../../src/services/run/events.service.ts");
 const { rl } = await import("../../src/tools/tools.tool.ts");
@@ -69,7 +69,7 @@ await connectProvider("openai", "good-key-123456");
 setAsker(async () => "");
 const events: any[] = [];
 onEvent((e) => events.push(e));
-beforeEach(() => { events.length = 0; api.seen.length = 0; chats.length = 0; other = {}; resetHealthForTests(); });
+beforeEach(() => { events.length = 0; api.seen.length = 0; chats.length = 0; other = {}; resetHealthForTests(); forgetReviewCoolingForTests(); });
 const noticed = (re: RegExp) => events.some((e) => e.type === "notice" && re.test(e.text));
 const claudeWarden = () => api.seen.filter((s) => s.who === "Warden" && isFirstTurn(s.body)).length;
 const sentToOther = () => chats.map((c) => JSON.stringify(c.messages)).join("\n");
@@ -104,9 +104,9 @@ test("turned on, a provider nobody approved for review is still sent nothing, an
   const r = await runExpedition("Add it", { review: true });
   assert.match(r.text, /Claude Warden: read it/);
   assert.equal(chats.length, 0, "nothing went to OpenAI");
-  assert.ok(noticed(/Warden reviews on its own model: no other provider can take the review now \(openai:gpt-6: not approved to review changes/));
+  assert.ok(noticed(/Warden reviews on its own model: no other provider can take the review now \(openai:gpt-6: not approved to stand in as the reviewer/));
   const last = reviewerLog().at(-1)!;
-  assert.deepEqual([last.selected, last.exclusions], [undefined, [{ routeId: "openai:gpt-6@default", reason: "not approved to review changes (Settings → Limits & budget)" }]]);
+  assert.deepEqual([last.selected, last.exclusions], [undefined, [{ routeId: "openai:gpt-6@default", reason: "not approved to stand in as the reviewer (Settings → Limits & budget)" }, { routeId: "openai:gpt-7@default", reason: "not approved to stand in as the reviewer (Settings → Limits & budget)" }]]);
   settings.setReviewOtherProvider(false);
 });
 
@@ -126,7 +126,7 @@ test("approved, the Warden reviews on that provider's model: the diff goes there
   settings.setReviewOtherProvider(false);
 });
 
-test("when that provider fails, the review runs again on the Warden's own model, and the route is set aside", async () => {
+test("when that provider fails, the review runs again on the Warden's own model, and the provider is set aside as a reviewer", async () => {
   settings.setReviewOtherProvider(true);
   settings.setReviewProvider("openai", true);
   other = { fail: true };
@@ -137,13 +137,43 @@ test("when that provider fails, the review runs again on the Warden's own model,
   assert.match(r.text, /## Review\n[\s\S]*Claude Warden: read it/);
   assert.doesNotMatch(r.text, /didn't finish/);
   assert.ok(noticed(/openai:gpt-6 couldn't finish the review \([^)]*balance is spent[^)]*\), so Warden reviews on its own model instead/));
-  // The next review doesn't try it again while it cools down.
+  // The next review tries none of its models while it cools down: the failure was the provider's.
   other = {};
   events.length = 0; chats.length = 0;
   script = changeThenReport("after.ts");
   await runExpedition("Add more", { review: true });
   assert.equal(chats.length, 0);
-  assert.match(reviewerLog().at(-1)!.reason, /openai:gpt-6: cooling down/);
+  const last = reviewerLog().at(-1)!;
+  assert.match(last.reason, /cooling down/);
+  assert.deepEqual(last.exclusions.map((x) => x.routeId).sort(), ["openai:gpt-6@default", "openai:gpt-7@default"]);
+  assert.ok(last.exclusions.every((x) => /^cooling down for \d+s$/.test(x.reason)));
+  // Only as a reviewer: Auto's own view of the provider is untouched.
+  assert.equal(snapshot([], { confidential: false }).health["provider:openai"], undefined);
   settings.setReviewProvider("openai", false);
   settings.setReviewOtherProvider(false);
+});
+
+// What a camp from before this change has in camp/settings.json, written out as it was.
+function oldSettings(more: object) {
+  const now = JSON.parse(readFileSync("camp/settings.json", "utf8"));
+  delete now.reviewOtherProvider; delete now.reviewProviders;
+  writeFileSync("camp/settings.json", JSON.stringify({ ...now, ...more }, null, 2));
+}
+
+test("an old settings file: with the key absent (the old default, on) or set to true with no approvals, nothing is sent", async () => {
+  oldSettings({});
+  assert.equal(settings.reviewOtherProviderOn(), false);
+  script = changeThenReport("old-default.ts");
+  let r = await runExpedition("Add it", { review: true });
+  assert.match(r.text, /Claude Warden: read it/);
+  assert.equal(chats.length, 0, "nothing went to OpenAI");
+
+  oldSettings({ reviewOtherProvider: true });
+  assert.equal(settings.reviewOtherProviderOn(), true);
+  assert.deepEqual(settings.reviewProviders(), []);
+  script = changeThenReport("old-on.ts");
+  r = await runExpedition("Add it", { review: true });
+  assert.match(r.text, /Claude Warden: read it/);
+  assert.equal(chats.length, 0, "nothing went to OpenAI");
+  oldSettings({});
 });

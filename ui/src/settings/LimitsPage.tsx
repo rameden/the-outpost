@@ -43,7 +43,7 @@ export function Limits({ S, refresh }: { S: CampState; refresh: () => void }) {
         <label className="switch"><input type="checkbox" checked={S.settings.reviewChanges}
           onChange={(ev) => tryIt(() => api("/api/quest-checks", { review: ev.target.checked }), refresh)} /> {S.settings.reviewChanges ? "On" : "Off"}</label>
       </Row>
-      <Row label="Review with a different provider" help={`When a change is reviewed, the ${nameNow("Warden")} can run on a model from a different maker than the one that wrote it: a second model from the same family tends to miss what the first one missed. Only a provider you approve below is asked. It is sent the diff and the files the ${nameNow("Warden")} reads, and it bills you for the review. When none can take it (not approved, not connected, cooling down, too small a model, or over the budget) the ${nameNow("Warden")} reviews on its own model as before, and the feed says which it was.`}>
+      <Row label="Review with a different provider" help={`When a change is reviewed, the ${nameNow("Warden")} can be moved to a model from a different maker than the one that wrote it: a second model from the same family tends to miss what the first one missed. Only a provider you approve below is picked as that stand-in. It is sent the diff and the files the ${nameNow("Warden")} reads, and it bills you for the review. When none can take it (not approved, not connected, cooling down, too small a model, or over the budget) the ${nameNow("Warden")} reviews on its own model as before, and the feed says which it was. This covers only the stand-in: a ${nameNow("Warden")} you've put on Auto, or on another provider's model, runs where that sends it.`}>
         <label className="switch"><input type="checkbox" checked={S.settings.reviewOtherProvider === true}
           onChange={(ev) => tryIt(() => api("/api/quest-checks", { otherProvider: ev.target.checked }), refresh)} /> {S.settings.reviewOtherProvider === true ? "On" : "Off"}</label>
       </Row>
@@ -55,8 +55,8 @@ export function Limits({ S, refresh }: { S: CampState; refresh: () => void }) {
                 onChange={(ev) => tryIt(() => api("/api/quest-checks", { reviewer: { id: r.id, on: ev.target.checked } }), refresh)} />
               {r.name} may review changes{r.usable ? "" : " (not connected now)"}
               <span className="field-hint">{r.approved
-                ? `${r.name} is sent the diff and the files the ${nameNow("Warden")} reads, and bills you for each review it does (on your key or your plan with it).`
-                : `Until you tick this, no change is sent to ${r.name} for review. Ticked, it's sent the diff and the files the ${nameNow("Warden")} reads, and bills you for it.`}</span>
+                ? `${r.name} may be picked to stand in as the reviewer. Each time it is, it's sent the diff and the files the ${nameNow("Warden")} reads, and bills you for that review (on your key or your plan with it).`
+                : `Until you tick this, ${r.name} is never picked to stand in as the reviewer. Ticked, it may be, and each time it's sent the diff and the files the ${nameNow("Warden")} reads, and bills you for it. (A ${nameNow("Warden")} on Auto, or on one of its models, runs there either way.)`}</span>
             </label>
           )) : <p className="set-note">No other provider is connected. Connect one, or switch on a runner, under Settings → Models; then approve it here.</p>}
         </Row>

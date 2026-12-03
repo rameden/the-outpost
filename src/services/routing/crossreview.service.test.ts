@@ -2,8 +2,8 @@
 // approved for it, when one can take it; and the reviewer's own model otherwise. Nothing here calls a model.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { routeId, type CandidateSnapshot, type Route } from "./routing.service.ts";
-import { chooseReviewer, makerOfModel, NOT_APPROVED, providerOfModel, type ReviewerInput } from "./crossreview.service.ts";
+import { priorSuccess, routeId, type CandidateSnapshot, type Route } from "./routing.service.ts";
+import { chooseReviewer, makerOfModel, NOT_APPROVED, providerOfModel, REVIEW_MARGIN, REVIEW_PROFILE, reviewFloor, type ReviewerInput } from "./crossreview.service.ts";
 import { enterSandbox } from "../../../tests/helpers/sandbox.ts";
 
 enterSandbox("crossreview");
@@ -134,7 +134,7 @@ test("the choice is written to the routing log, apart from Auto's decisions and 
 test("a provider nobody approved to review changes is sent nothing, however able", () => {
   const none = ask([SONNET, GPT, DEEP], { approved: [] });
   assert.equal(none.kind, "kept");
-  assert.match(none.reason, /openai:gpt-6: not approved to review changes/);
+  assert.match(none.reason, /openai:gpt-6: not approved to stand in as the reviewer/);
   assert.deepEqual(none.exclusions.map((x) => x.reason), [NOT_APPROVED, NOT_APPROVED]);
   // Approving one is approving that one only.
   const one = ask([SONNET, GPT, DEEP], { approved: ["deepseek"] });
@@ -181,4 +181,20 @@ test("of those strong enough, the cheapest takes the review, and none over what'
   const some = ask([SONNET, DEAR, CHEAP], {}, { budgetLeftUsd: 0.25 });
   assert.equal(some.kind === "other" && some.model, "deepseek:deepseek-v4-pro");
   assert.deepEqual(some.exclusions, [{ routeId: "openai:gpt-6@default", reason: "expected to cost more than the $0.25 left in the budget" }]);
+});
+
+test("a strong open model's review isn't handed to a small fast one for being cheaper: the floor is never lower than it was", () => {
+  const FAST = priced(open("groq:llama-fast-8b", "open-fast"), 0.05, 0.1);
+  const gpt = { own: "openai:gpt-6", ownTier: "open-strong" as const, authors: ["openai:gpt-6"] };
+  const c = ask([GPT, FAST], gpt);
+  assert.equal(c.kind, "kept");
+  assert.deepEqual(c.exclusions, [{ routeId: "groq:llama-fast-8b@default", reason: "a weaker model than the reviewer it would stand in for" }]);
+  // A model as strong as the reviewer still takes it.
+  assert.equal(ask([GPT, FAST, DEEP], gpt).kind === "other" && (ask([GPT, FAST, DEEP], gpt) as any).model, "deepseek:deepseek-v4-pro");
+  // The floor: own less the margin, but never below a provider's larger models (or below the reviewer itself, when it's smaller).
+  const at = (tier: Route["tier"], effort?: Route["effort"]) => priorSuccess({ tier, effort }, REVIEW_PROFILE);
+  assert.equal(reviewFloor({ tier: "open-strong" }), at("open-strong"));
+  assert.equal(reviewFloor({ tier: "opus", effort: "high" }), at("opus", "high") - REVIEW_MARGIN);
+  assert.equal(reviewFloor({ tier: "open-fast" }), at("open-fast"));
+  assert.equal(reviewFloor(null), at("open-strong"));
 });
