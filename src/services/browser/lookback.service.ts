@@ -27,11 +27,11 @@
 import type { BrowserConsoleLine, BrowserRequest } from "../../shared/browser.js";
 import type { BrowserLookback, BugReportSummary, ReportStep } from "../../shared/bugreport.js";
 import { refuse } from "../../utils/http.js";
-import { listReports, MAX_REPORTS } from "../../stores/bugreports.store.js";
+import { roomForReport } from "../../stores/bugreports.store.js";
 import { browserLookbackOn, setBrowserLookback } from "../outposts/settings.service.js";
 import { setLookback, tabDriver, tabNowOf, tapBrowser, yourTabs } from "./browser.service.js";
 import { continues, masker, MAX_STEPS, type NewStep, type RecordedRequest } from "./bugreport.service.js";
-import { forgetSecrets, heardMasked, maskedCss, noMaskedFields, pictured, secretsOf, worthBodies } from "../../shared/reportbuild.js";
+import { forgetSecrets, heardMasked, maskedCss, noMaskedFields, pageOf, pictured, secretsOf, worthBodies } from "../../shared/reportbuild.js";
 import { listen, lookbackHooks, MAX_BODIES, noteText, picture, postedBody, recordingNow, saveGathered, SHOT_AFTER_MS, unlisten, web, type Gathered, type Heard, type ReportForm, type Send } from "./recorder.service.js";
 
 export const WINDOW_MS = 5 * 60_000;
@@ -56,6 +56,7 @@ export class TabLookback {
   cut = false; // steps were dropped for number, not age
   private fields = noMaskedFields();
   private mask = masker([]);
+  here = (): string => tabNowOf(this.tab)?.url ?? ""; // the address the tab is at now
   private seq = 0;
   lastShot = 0;
   pending?: { kept: Kept; timer: NodeJS.Timeout };
@@ -115,15 +116,19 @@ export class TabLookback {
     for (const q of holding) if (!worth.has(q)) delete q.requestBody;
   }
 
-  // Drop what's older than the window, what masked fields held then too. Answers the time the
-  // oldest thing left will be too old, if anything's left.
+  // Drop what's older than the window, what masked fields held then too: but not what a field
+  // holds now on the page the tab is on, or on one the buffer still has a step from. A password
+  // typed six minutes ago is still in its field, and the request that posts it is taken out of
+  // only while it's remembered. Answers the time the oldest thing left will be too old, if
+  // anything's left.
   trim(now = Date.now()): number | undefined {
     const cut = now - WINDOW_MS;
     while (this.steps.length && this.steps[0].step.at < cut) this.steps.shift();
     while (this.console.length && this.console[0].at < cut) this.console.shift();
     let oldRequest = Infinity;
     for (const [id, r] of this.requests) { if (r.at < cut) this.requests.delete(id); else oldRequest = Math.min(oldRequest, r.at); }
-    const secrets = forgetSecrets(this.fields, cut);
+    const pages = new Set([pageOf(this.here()), ...this.steps.map((k) => pageOf(k.step.url))]);
+    const secrets = forgetSecrets(this.fields, cut, (page) => !!page && pages.has(page));
     if (secrets.gone) this.mask = masker(secretsOf(this.fields));
     const oldest = Math.min(this.steps[0]?.step.at ?? Infinity, this.console[0]?.at ?? Infinity, oldRequest, secrets.oldest ?? Infinity);
     return Number.isFinite(oldest) ? oldest + WINDOW_MS : undefined;
@@ -318,13 +323,13 @@ export async function setLookbackMode(o: { on?: unknown; paused?: unknown }): Pr
 }
 
 // "Report what just happened": the tab's last five minutes saved as a report, as stopping a
-// recording saves one, and then everything starts again, empty.
+// recording saves one, and then (once it's saved) everything starts again, empty.
 export async function reportLookback(tabId: unknown, form: ReportForm & { wrong?: unknown } = {}): Promise<BugReportSummary | null> {
   if (!on || paused) throw refuse(409, "The last five minutes aren't being kept: turn that on first.");
   if (held) throw refuse(409, "A recording is under way: stop it to save what it has.");
   const b = typeof tabId === "string" ? kept.get(tabId) : undefined;
   if (!b) throw refuse(409, "That tab isn't being kept: only your own tabs are, and it may have closed.");
-  if (listReports().length >= MAX_REPORTS) throw refuse(409, `There are already ${MAX_REPORTS} bug reports: delete some you no longer need first.`);
+  roomForReport();
   const { tab, viewport, userAgent } = await tabDriver(b.tab);
   // A picture still waiting is taken now.
   if (b.pending) {
@@ -337,13 +342,17 @@ export async function reportLookback(tabId: unknown, form: ReportForm & { wrong?
   const wrong = form.wrong === true || typeof form.wrong === "string" ? { text: noteText(form.wrong === true ? "" : form.wrong) } : undefined;
   const g = b.gathered(Date.now(), wrong);
   if (!g.steps.length && !g.console.length && !g.requests.length) throw refuse(409, "Nothing has happened on this tab in the last five minutes.");
+  // Saved, everything starts again, empty. Not saved (the disk is full, say), the buffer is kept as
+  // it was, so the same five minutes can be tried again.
+  let saved: BugReportSummary | null;
   try {
-    return await saveGathered({ ...g, send: b.send, viewport, scheme: tab.emulation?.scheme ?? "auto", userAgent }, form);
+    saved = await saveGathered({ ...g, send: b.send, viewport, scheme: tab.emulation?.scheme ?? "auto", userAgent }, form);
   } finally {
     g.secrets.length = 0;
-    emptyAll();
-    publish();
   }
+  emptyAll();
+  publish();
+  return saved;
 }
 
 // Memory held now, for the panel's measure and the tests.

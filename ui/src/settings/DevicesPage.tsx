@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState } from "react";
 import { api, errorText } from "../services/api.service.ts";
 import { w } from "../utils/words.ts";
 import type { CampState } from "../types/camp.ts";
+import { MAX_REPORTS, MAX_REPORT_BYTES, MAX_REPORT_DAYS, REPORT_KEEPING } from "../../../src/shared/bugreport.ts";
 import { Confirm } from "../components/Confirm.tsx";
 import { tryIt } from "../components/StatusLine.tsx";
 import { Row } from "./Row.tsx";
@@ -40,6 +41,9 @@ export function Uploads({ S, refresh }: { S: CampState; refresh: () => void }) {
         </select>{" "}
         <button type="button" className="btn small" disabled={!n || busy} onClick={() => { setSaid(""); setAsking(true); }}>{n ? `Delete ${n} unused now…` : "Nothing unused to delete"}</button>
         {said && <span className="meta" role="status"> {said}</span>}
+      </Row>
+      <Row label="Bug reports" wide help={<>Reports recorded in the Browser panel, or sent in to it, are kept in <code>camp/bugreports</code>. {REPORT_KEEPING}</>}>
+        <span className="meta">Kept {MAX_REPORT_DAYS} days, with room for {MAX_REPORTS} reports or {MAX_REPORT_BYTES / 1024 / 1024 / 1024} GB. Delete one sooner from the Browser panel's reports.</span>
       </Row>
       {asking && u && (
         <Confirm title="Delete unused uploads?" action={`Delete ${n} ${n === 1 ? "file" : "files"}`} danger busy={busy} onConfirm={clear} onCancel={() => setAsking(false)}>

@@ -87,16 +87,23 @@ export function ticketDraftOf(report: BugReport): BugTicketDraft {
   // The sender's words, in a ticket made from an outside report; yours as they are otherwise.
   const said = (s: string) => (outside ? fence(s) : s);
   const steps = report.steps.filter((s) => s.kind !== "note" && s.kind !== "scroll");
-  const called = first ? `\`${requestLine(first)}\`` : err ? `the console error “${flatTrim(err.text, 100)}”` : "";
+  // A failed request in a line. From outside, only its method, its path and its status number: the
+  // words after the number (statusText) and an error's text are the sender's to write, and this
+  // line goes where nothing is fenced (the title, the first criterion).
+  const line = (r: ReportRequest) => (outside ? `${r.method.replace(/[^A-Za-z]/g, "").slice(0, 12)} ${flatTrim(pathOf(r.url).replace(/`/g, "ʼ"), 120)} → ${r.status || "no answer"}` : requestLine(r));
+  const called = first ? `\`${line(first)}\`` : err ? `the console error “${flatTrim(err.text, 100)}”` : "";
   const title = report.title.startsWith("Bug on ") && called
-    ? flatTrim(`Fix ${first ? `${requestLine(first)}` : flatTrim(err!.text, 80)} on ${hostAndPath(report.end.url)}`, 120)
+    ? flatTrim(`Fix ${first ? line(first) : outside ? "the console error" : flatTrim(err!.text, 80)} on ${hostAndPath(report.end.url)}`, 120)
     : report.title;
   const actual = [report.actual, f.wrong ? `Marked while recording, after step ${stepBefore(report, f.wrong.at)}: ${f.wrong.text || "this is where it went wrong."}` : ""].filter(Boolean).join("\n\n");
   const failed: string[] = [];
   for (const r of f.requests.slice(0, 5)) {
-    failed.push(`- \`${requestLine(r)}\` after step ${stepBefore(report, r.at)}` + (r.requestBody ? `\n\n  Sent:\n\n${fence(clip(r.requestBody, 800))}` : "") + (r.responseBody ? `\n\n  Answered:\n\n${fence(clip(r.responseBody, 1200))}` : ""));
+    failed.push(`- \`${line(r)}\` after step ${stepBefore(report, r.at)}` + (r.requestBody ? `\n\n  Sent:\n\n${fence(clip(r.requestBody, 800))}` : "") + (r.responseBody ? `\n\n  Answered:\n\n${fence(clip(r.responseBody, 1200))}` : ""));
   }
-  for (const l of f.errors.slice(0, 5)) failed.push(`- Console error after step ${stepBefore(report, l.at)}${l.source ? ` (\`${l.source.replace(/`/g, "ʼ")}\`)` : ""}:\n\n${fence(flatTrim(l.text, 400))}`);
+  // (A console line of a report recorded here is written as it always was; a sender's is fenced.)
+  for (const l of f.errors.slice(0, 5)) failed.push(outside
+    ? `- Console error after step ${stepBefore(report, l.at)}${l.source ? ` (\`${l.source.replace(/`/g, "ʼ")}\`)` : ""}:\n\n${fence(flatTrim(l.text, 400))}`
+    : `- Console error after step ${stepBefore(report, l.at)}: ${flatTrim(l.text, 400)}${l.source ? ` (\`${l.source}\`)` : ""}`);
   const notes = report.steps.filter((s) => s.kind === "note" && !s.wrong).map((s) => `- After step ${stepBefore(report, s.at)}:${outside ? `\n\n${fence((s as { text: string }).text)}` : ` ${(s as { text: string }).text}`}`);
   const listed = steps.map((s, i) => `${i + 1}. ${stepLine(s)}`).join("\n");
   const description = [
@@ -113,7 +120,7 @@ export function ticketDraftOf(report: BugReport): BugTicketDraft {
     `## Where\n${report.start.url}, at ${report.viewport.width}×${report.viewport.height}${report.scheme !== "auto" ? ` (${report.scheme})` : ""}.`,
   ].filter(Boolean).join("\n\n");
   const criteria = [
-    called ? `Following the steps no longer ends in ${first ? requestLine(first) : "the console error"}` : "Following the steps to reproduce no longer shows the bug",
+    called ? `Following the steps no longer ends in ${first ? line(first) : "the console error"}` : "Following the steps to reproduce no longer shows the bug",
     // (Yours when you recorded it. A sender's isn't: it would be an outsider writing what "done" means.)
     ...(report.expected && !outside ? [flatTrim(report.expected, 280)] : []),
     "A test covers the steps, so it can't come back unnoticed",
