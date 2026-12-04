@@ -1,4 +1,4 @@
-// The To rate page: every run still to rate, one under another; a thumb records it and it drops off.
+// The To rate page: every run still to rate, one under another; a thumb records it and it drops off; Skip takes it off with no thumb.
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
 import type { CampState } from "../types/camp.ts";
@@ -20,11 +20,12 @@ test("lists them, a thumb (with its note) records the rating and takes the card 
   fireEvent.change(card.querySelector("input")!, { target: { value: "spot on" } });
   fireEvent.click(card.querySelector('[aria-label="Good answer"]')!);
   await waitFor(() => expect(screen.queryByText("Fix the login")).toBeNull());
-  const posts = fetch.mock.calls.filter(([, init]) => (init as RequestInit | undefined)?.method === "POST");
-  expect(posts.map(([u]) => String(u))).toEqual([expect.stringContaining("/api/feedback")]);
-  expect(JSON.parse(String((posts[0][1] as RequestInit).body))).toMatchObject({ id: "e2", rating: "up", note: "spot on" });
-  // Skip leaves it to rate, just out of the way.
+  const posts = () => fetch.mock.calls.filter(([, init]) => (init as RequestInit | undefined)?.method === "POST");
+  expect(posts().map(([u]) => String(u))).toEqual([expect.stringContaining("/api/feedback")]);
+  expect(JSON.parse(String((posts()[0][1] as RequestInit).body))).toMatchObject({ id: "e2", rating: "up", note: "spot on" });
+  // Skip takes it off for good, with no thumb either way.
   fireEvent.click(screen.getByRole("button", { name: "Skip" }));
-  expect(screen.queryByText("Write notes")).toBeNull();
-  expect(screen.getByText(/You skipped the rest/)).toBeTruthy();
+  await waitFor(() => expect(screen.queryByText("Write notes")).toBeNull());
+  expect(posts().map(([u]) => String(u))).toEqual([expect.stringContaining("/api/feedback"), expect.stringContaining("/api/unrated/skip")]);
+  expect(JSON.parse(String((posts()[1][1] as RequestInit).body))).toEqual({ id: "e1" });
 });
