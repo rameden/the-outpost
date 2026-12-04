@@ -95,3 +95,53 @@
 .hub-update-list li .con-quiet { font-size: 12px; }
 .hub-update-did li { font-size: 14px; }
 .hub-update-did li::before { content: "✓ "; color: var(--good); }
+
+/* The fold (Hub.tsx): a launch hands the chart over to the star loop. The panels slide shut and the words lift off;
+   the other outposts fade as their lines draw in; the one launched falls into the sun, which flares and sends out a
+   ripple as it takes it, then slides across with the closing panel (.hub-system), then on as the release notes go and shrinks (.hub-size) to where the loop's gold dot rests, so the loop comes
+   up round it ("gone", the loop over the top). "back" plays it the other way, when the launch fails or the Back
+   button brings the page back. Nothing on the page takes a click meanwhile. Timings add up to FOLD_MS and UNFOLD_MS. */
+.hub[data-fold] { pointer-events: none; }
+.hub-ripple { fill: none; stroke: var(--o-sun); stroke-width: 1.2; vector-effect: non-scaling-stroke; opacity: 0; }
+.hub:is([data-fold="going"], [data-fold="gone"]) .con-panel { transform: translateX(calc(100% + 32px)); opacity: 0; }
+.hub:is([data-fold="going"], [data-fold="gone"]) .hub-notes { transform: translateX(-100%); opacity: 0; }
+.hub:is([data-fold="going"], [data-fold="gone"]) .con-top { transform: translateY(-14px); opacity: 0; }
+.hub:is([data-fold="going"], [data-fold="gone"]) .hub-about { transform: translateY(-10px); opacity: 0; }
+.hub:is([data-fold="going"], [data-fold="gone"]) .con-foot { transform: translateY(12px); opacity: 0; }
+.hub:is([data-fold="going"], [data-fold="gone"]) .hub-fall { transform: scale(.82); opacity: 0; }
+.hub:is([data-fold="going"], [data-fold="gone"]) .hub-lines { transform: scale(.5) rotate(18deg); }
+.hub:is([data-fold="going"], [data-fold="gone"]) .hub-fall.chosen { transform: rotate(80deg) scale(0); }
+.hub:is([data-fold="going"], [data-fold="gone"]) .hub-fall.chosen :is(.hub-name, .hub-says, .con-ring) { opacity: 0; }
+.hub:is([data-fold="going"], [data-fold="gone"]) .hub-dials { opacity: 0; }
+@media (max-width: 760px) { .hub:is([data-fold="going"], [data-fold="gone"]) .con-panel { transform: translateY(calc(100% + 24px)); } }
+@media (prefers-reduced-motion: no-preference) {
+  .hub[data-fold="going"] .con-panel { transition: transform 550ms cubic-bezier(.6, 0, .8, .2), opacity 230ms ease-in 310ms; }
+  .hub[data-fold="going"] .hub-notes { transition: transform 570ms cubic-bezier(.6, 0, .8, .2) 390ms, opacity 230ms ease-in 730ms; } /* after the panel: the second move */
+  .hub[data-fold="going"] :is(.con-top, .hub-about, .con-foot) { transition: transform 470ms cubic-bezier(.5, 0, .75, 0), opacity 390ms ease-in; }
+  .hub[data-fold="going"] .hub-fall { transition: transform 830ms cubic-bezier(.5, 0, .75, 0), opacity 570ms ease-out 80ms; }
+  .hub[data-fold="going"] .hub-lines { transition: transform 990ms cubic-bezier(.5, 0, .75, 0), opacity 730ms ease-in 160ms; }
+  /* the one launched lingers a moment, lit, then spirals in the way the chart turns, and is gone as it reaches the sun */
+  .hub[data-fold="going"] .hub-fall.chosen { transition: transform 990ms cubic-bezier(.55, 0, .9, .35) 180ms, opacity 180ms ease-in 1010ms; }
+  .hub[data-fold="going"] .hub-fall.chosen :is(.hub-name, .hub-says, .con-ring) { transition: opacity 210ms ease-in; }
+  .hub[data-fold="going"] .hub-fall.chosen .hub-halo { animation: hub-lit 1170ms ease-in both; }
+  .hub[data-fold="going"] .hub-dials { transition: opacity 420ms ease-in; }
+  .hub[data-fold="going"] .hub-core { animation: hub-take 680ms cubic-bezier(.3, 0, .3, 1) 1120ms both; }
+  .hub[data-fold="going"] .hub-corona { animation: hub-take-glow 810ms cubic-bezier(.3, 0, .3, 1) 1120ms both; }
+  .hub[data-fold="going"] .hub-ripple { animation: hub-ripple 910ms cubic-bezier(.2, .7, .3, 1) 1140ms both; }
+  /* the chart slides across into the room the panel leaves, alongside it; then, as the release notes go, on to the dot, shrinking to it */
+  .hub[data-fold="going"] .hub-system { transition: transform 680ms cubic-bezier(.62, 0, .3, 1); }
+  .hub[data-fold="going"] .hub-size { transition: transform 1070ms cubic-bezier(.6, 0, .3, 1) 570ms; }
+  /* the loop comes up slowly over a folded chart: its dot is where the sun went, so only its sky seems to arrive */
+  .hub .starloop { animation-duration: 1s; animation-timing-function: ease-in-out; }
+
+  .hub[data-fold="back"] :is(.con-panel, .hub-notes) { transition: transform 460ms cubic-bezier(.2, .8, .3, 1) 160ms, opacity 200ms ease-out 160ms; }
+  .hub[data-fold="back"] :is(.con-top, .hub-about, .con-foot) { transition: transform 420ms cubic-bezier(.2, .8, .3, 1) 220ms, opacity 360ms ease-out 220ms; }
+  .hub[data-fold="back"] .hub-size { transition: transform 520ms cubic-bezier(.2, .8, .3, 1); }
+  .hub[data-fold="back"] .hub-system { transition: transform 460ms cubic-bezier(.2, .8, .3, 1) 160ms; } /* pushed back over by the panel coming in */
+  .hub[data-fold="back"] :is(.hub-fall, .hub-lines) { transition: transform 560ms cubic-bezier(.2, .8, .3, 1) 80ms, opacity 400ms ease-out 80ms; }
+  .hub[data-fold="back"] .hub-dials { transition: opacity 400ms ease-out 300ms; }
+}
+@keyframes hub-lit { 50% { opacity: 1; transform: scale(1.4); } to { opacity: 1; transform: scale(1.6); } }
+@keyframes hub-take { 40% { transform: scale(1.32); } to { transform: scale(1); } }
+@keyframes hub-take-glow { 40% { opacity: 1; transform: scale(1.6); } to { opacity: .72; transform: scale(1); } }
+@keyframes hub-ripple { from { opacity: .85; transform: scale(1); } to { opacity: 0; transform: scale(5); } }

@@ -48,7 +48,9 @@ function rng(seed: number) { let a = seed >>> 0; return () => { a = a + 0x6D2B79
 
 // ---- the mark, from the logo kit: thick bands on the left, thin arcs on the right, the dot ----
 const MS = 2; // the mark's size, in stage units per logo unit
-const BANDS = [[66.5, 90], [42.5, 61.5], [20.5, 37.5]] as const, ARCS = [88.25, 64, 40] as const, MARK_DOT = 15.5 * MS, STAR_DOT = 4.6;
+const BANDS = [[66.5, 90], [42.5, 61.5], [20.5, 37.5]] as const, ARCS = [88.25, 64, 40] as const, MARK_DOT = 15.5 * MS;
+/** How big the gold dot is while the sky rests, as the loop starts: what the star chart's sun shrinks to as a launch folds the chart away (Hub.tsx). */
+export const STAR_DOT = 4.6;
 /** How wide the mark is, in the units the sky is drawn in: fit() sizes the drawing by it. */
 const REACH = 660;
 
