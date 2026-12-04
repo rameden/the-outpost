@@ -59,7 +59,7 @@ export default defineConfig({
     cssCodeSplit: true,
     modulePreload: { polyfill: false },
     assetsInlineLimit: 0,
-    // The main script is about 600 KB (the page itself: React, highlight.js and xterm are scripts
+    // The main script is about 630 KB (the page itself: React, highlight.js and xterm are scripts
     // of their own), 142 KB as it's sent. Vite warns when a script passes this, so the build says
     // when the page has grown by a tenth.
     chunkSizeWarningLimit: 650,
