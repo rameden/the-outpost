@@ -7,7 +7,7 @@
 // through a Ground (ground.ts's Piste, on the real page; a fake one in the tests) each moment
 // they're on the snow and not tumbling:
 //   plough   a word, an icon, a small button: flattened (the ground hides it), and its points scored.
-//   solid    a picture, a card, a boxed button: a crash, a tumble as in Descent. Each one can take
+//   solid    a picture or an avatar, a text box, a card: a crash, a tumble as in Descent. Each one can take
 //            you down once a lap.
 //   ramp     a heading: into the air, as off a Descent ramp, with the same tricks and bail. Each
 //            one can send you up once a lap.

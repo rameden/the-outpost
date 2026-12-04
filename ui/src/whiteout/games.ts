@@ -21,3 +21,11 @@ export const HAZE: Record<WhiteoutGame, number> = { descent: 0.75, avalanche: 0.
 // What a game is handed: whether it's paused, and how to ask to be paused, resumed, landed, or
 // swapped for another of Whiteout's games.
 export type GameProps = { paused: boolean; onPause: () => void; onResume: () => void; onClose: () => void; onGame: (g: WhiteoutGame) => void };
+
+// How Avalanche marks the page before the rider gets there: orange netting round anything solid
+// (a crash), a blue line under a heading (a jump), and the netting red for a moment when you hit
+// it. The same in every look: part 4 dresses everything else for each decoration, but these are
+// learned once.
+export const MARK = { solid: "#ff7a1a", ramp: "#1f8bff", hit: "#ff2a2a" } as const;
+export const MARK_FILL = 0.08; // how much of the orange is laid over a solid thing: a tint, not a cover
+export const HIT_FLASH = 0.4; // seconds a solid thing's netting stays red after a crash into it

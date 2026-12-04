@@ -6,10 +6,10 @@
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { GONE } from "../egg/targets.ts";
-import { BEST, KNOCKED_LINES, builderBox, knocks } from "./Avalanche.tsx";
+import { BEST, KICKER, KNOCKED_LINES, builderBox, knocks } from "./Avalanche.tsx";
 import { BEST as DESCENT_BEST } from "./Descent.tsx";
 import { CAUGHT_SHOW } from "./draw.ts";
-import { HAZE } from "./games.ts";
+import { HAZE, HIT_FLASH, MARK } from "./games.ts";
 import { CAMP } from "./looks.ts";
 import { newRun, type LapEvent, type Run } from "./laps.ts";
 import { Whiteout } from "./Whiteout.tsx";
@@ -260,4 +260,82 @@ test("knocks: skiing into a builder on the snow, but not over it in the air, tum
 test("a knocked builder's shout is one of theirs, and never says it missed", () => {
   expect(KNOCKED_LINES.length).toBeGreaterThan(2);
   expect(KNOCKED_LINES).not.toContain("Missed me!");
+});
+
+// ---------- The marks ----------
+// A canvas that writes down what's drawn on it: each call, and the colours it was drawn in.
+type Call = { name: string; args: unknown[]; stroke: unknown; fill: unknown };
+const drawing = () => {
+  const calls: Call[] = [];
+  const state: Record<string | symbol, unknown> = {};
+  const anything: unknown = new Proxy(function () {}, { get: (_, k) => (k === "width" || k === "height" ? 10 : anything), apply: () => anything });
+  const ctx = new Proxy(state, {
+    get: (t, k) => (k in t ? t[k] : typeof k === "string" ? (...args: unknown[]) => { calls.push({ name: k, args, stroke: t.strokeStyle, fill: t.fillStyle }); return anything; } : undefined),
+    set: (t, k, v) => { t[k] = v; return true; },
+  });
+  vi.mocked(HTMLCanvasElement.prototype.getContext).mockReturnValue(ctx as unknown as CanvasRenderingContext2D);
+  // The last frame's calls, from its clearRect on.
+  return () => calls.slice(calls.map((c) => c.name).lastIndexOf("clearRect"));
+};
+// Lay the page out: each element at the box given, and a point answered with the innermost one there.
+const layOut = (boxes: [Element, number, number, number, number][]) => {
+  const at = new Map(boxes.map(([el, left, top, w, h]) => [el, { left, top, w, h }]));
+  vi.mocked(Element.prototype.getBoundingClientRect).mockImplementation(function (this: Element) {
+    const b = at.get(this) ?? { left: 0, top: 0, w: 0, h: 0 };
+    return { left: b.left, top: b.top, right: b.left + b.w, bottom: b.top + b.h, width: b.w, height: b.h, x: b.left, y: b.top, toJSON: () => ({}) } as DOMRect;
+  });
+  const under = (x: number, y: number) => boxes.filter(([, l, t, w, h]) => x >= l && x < l + w && y >= t && y < t + h).map(([el]) => el).reverse();
+  doc.elementsFromPoint = under;
+  doc.elementFromPoint = (x: number, y: number) => under(x, y)[0] ?? null;
+};
+const page = (html: string) => {
+  const root = document.createElement("div");
+  root.id = "root";
+  root.innerHTML = html;
+  document.body.prepend(root);
+  return (id: string) => document.getElementById(id)!;
+};
+
+test("the bar says what the marks mean", () => {
+  avalanche();
+  const keys = bar().querySelector(".game-keys")!;
+  expect(keys.textContent).toContain("orange: crash");
+  expect(keys.textContent).toContain("blue: jump");
+  expect(keys.querySelector(".game-legend i.box")).not.toBeNull(); // drawn as the netting is…
+  expect(keys.querySelector(".game-legend i.line")).not.toBeNull(); // …and the heading's line
+});
+
+test("each solid thing is drawn in orange netting and each heading with a blue line and a kicker, under everything else", () => {
+  const frame = drawing();
+  const el = page(`<div id="panel"><h2 id="title">Jobs</h2><div id="card" style="border: 1px solid rgb(0, 0, 0)"></div></div>`);
+  layOut([[el("root"), 0, 0, 1024, 768], [el("panel"), 0, 0, 1024, 768], [el("title"), 100, 400, 600, 28], [el("card"), 100, 500, 200, 100]]);
+  avalanche();
+  run(1);
+  const calls = frame();
+  const at = (name: string, ...args: unknown[]) => calls.findIndex((c) => c.name === name && JSON.stringify(c.args) === JSON.stringify(args));
+  const net = at("strokeRect", 101, 501, 198, 98);
+  expect(net).toBeGreaterThan(0);
+  expect(calls[net].stroke).toBe(MARK.solid);
+  expect(calls[at("fillRect", 100, 500, 200, 100)].fill).toBe(MARK.solid); // the faint tint under it
+  const line = at("fillRect", 100, 426, 600, 2);
+  expect(calls[line].fill).toBe(MARK.ramp);
+  expect(at("lineTo", 100 + KICKER.w, 426 - KICKER.h)).toBeGreaterThan(line); // the kicker, at the left end
+  // First on the canvas, so the rider and everything else is drawn over them; square corners only.
+  expect(calls[1].name).toBe("save");
+  const done = calls.findIndex((c) => c.name === "restore");
+  expect(net).toBeLessThan(done);
+  expect(line).toBeLessThan(done);
+  expect(calls.slice(0, done).some((c) => /arc|roundRect|quadratic|bezier/i.test(c.name))).toBe(false);
+});
+
+test("a crash into something solid flashes its netting red for a moment", () => {
+  const frame = drawing();
+  const el = page(`<div id="panel"><div id="card" style="border: 1px solid rgb(0, 0, 0)"></div></div>`);
+  layOut([[el("root"), 0, 0, 1024, 768], [el("panel"), 0, 0, 1024, 768], [el("card"), 362, 0, 300, 200]]); // where the rider comes in (the middle of the top)
+  avalanche();
+  const netting = () => frame().find((c) => c.name === "strokeRect")?.stroke;
+  run(1);
+  expect(netting()).toBe(MARK.hit);
+  run(Math.ceil((HIT_FLASH * 1000) / frameMs) + 1);
+  expect(netting()).toBe(MARK.solid);
 });
