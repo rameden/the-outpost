@@ -20,6 +20,7 @@ import { CommitDialog } from "./CommitDialog.tsx";
 import { PrDialog } from "./PrDialog.tsx";
 import { WorkspaceBox } from "./Workspaces.tsx";
 import { MergedWork } from "./context/MergedWork.tsx";
+import { ConfirmHost } from "../components/Confirm.tsx";
 
 const calls: { url: string; body?: any }[] = [];
 let answer: (url: string, body?: any) => { status?: number; json: unknown } = () => ({ json: {} });
@@ -458,9 +459,31 @@ test("merged: no pull request to open, and Remove the worktree is offered once, 
 test("not merged, or away from the conversation's strip, a run's worktree box keeps its own actions", () => {
   const box = (paths: Set<string>, strip: boolean) => render(
     <MergedWork.Provider value={{ paths, strip }}><WorkspaceBox workspaces={[{ ...WS, changed: 0, commits: 3 }]} task="Open button" /></MergedWork.Provider>);
+  const names = (r: ReturnType<typeof box>) => r.getAllByRole("button").map((b) => b.getAttribute("aria-label") ?? b.textContent);
   const open = box(new Set(), true);
-  expect(open.getAllByRole("button").map((b) => b.textContent)).toEqual(["Pull request…", "Remove worktree"]);
+  expect(names(open)).toEqual(["Pull request…", "Copy the folder's path", "Remove worktree"]);
   open.unmount();
   const allRuns = box(new Set([W.path]), false); // All runs has no strip: removing stays here
-  expect(allRuns.getAllByRole("button").map((b) => b.textContent)).toEqual(["Remove worktree"]);
+  expect(names(allRuns)).toEqual(["Copy the folder's path", "Remove worktree"]);
+});
+
+test("several worktrees fold to one line: the branch once, what's left to do, and the clean ones removed at once", async () => {
+  localStorage.removeItem("camp-worktrees-open");
+  const ws = (link: string, changed: number) => ({ link, path: `/code/${link}-camp/MP-544`, branch: "MP-544-open-button", created: true, changed, commits: 0 });
+  answer = () => ({ json: {} });
+  render(<><ConfirmHost /><WorkspaceBox workspaces={[ws("web", 2), ws("bff", 0), ws("mcp", 0)]} task="Open button" /></>);
+  const fold = screen.getByRole("button", { name: /MP-544-open-button/ });
+  expect(fold.getAttribute("aria-expanded")).toBe("false");
+  expect(fold.textContent).toContain("3 worktrees · 1 with uncommitted files · 2 clean");
+  expect(screen.queryByRole("button", { name: "Commit…" })).toBeNull(); // folded: no rows
+  fireEvent.click(fold);
+  expect(fold.getAttribute("aria-expanded")).toBe("true");
+  expect(screen.getByRole("button", { name: "Commit…" })).toBeTruthy();
+  expect(screen.getAllByText("MP-544-open-button")).toHaveLength(1); // said once, in the head
+  expect(localStorage.getItem("camp-worktrees-open")).toBe("1"); // the next box opens too
+  fireEvent.click(screen.getByRole("button", { name: "Remove 2 clean" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Remove worktrees" }));
+  await waitFor(() => expect(calls.filter((c) => c.url === "/api/repo/remove").map((c) => c.body.link)).toEqual(["bff", "mcp"]));
+  await waitFor(() => expect(fold.textContent).toContain("1 worktree · 1 with uncommitted files · 2 removed"));
+  expect(screen.queryByRole("button", { name: /clean$/ })).toBeNull();
 });
