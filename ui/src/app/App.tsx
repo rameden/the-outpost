@@ -74,6 +74,7 @@ import { usePaletteItems } from "./hooks/usePaletteItems.ts";
 import { usePanels } from "./hooks/usePanels.ts";
 import { useSendContext } from "./hooks/useSendContext.ts";
 import { useWorktrees } from "./hooks/useWorktrees.tsx";
+import { useGames } from "./hooks/useGames.ts";
 import { lazyView } from "../services/build.service.ts";
 import { useKonami } from "../egg/konami.ts";
 import { ShortcutSheet } from "../components/ShortcutSheet.tsx";
@@ -91,6 +92,7 @@ const Settings = lazyView(() => import("../settings/Settings.tsx").then((m) => (
 const TicketsPage = lazyView(() => import("../components/TicketsPage.tsx").then((m) => ({ default: m.TicketsPage })));
 const TicketWizard = lazyView(() => import("../components/TicketWizard.tsx").then((m) => ({ default: m.TicketWizard })));
 const Barnstorm = lazyView(() => import("../egg/Barnstorm.tsx").then((m) => ({ default: m.Barnstorm })));
+const Whiteout = lazyView(() => import("../whiteout/Whiteout.tsx").then((m) => ({ default: m.Whiteout })));
 // What shows while one of those arrives: a quiet word, in the middle of the page (or of its panel).
 function LazyWait({ inline }: { inline?: boolean }) {
   return <div className={cx("lazy-wait", inline && "inline")} role="status">Loading…</div>;
@@ -297,15 +299,14 @@ export function App({ store }: { store: FeedStore }) {
     setView(talking.current.kind === "all" ? { kind: "new" } : talking.current);
   };
 
-  // The easter egg: a plane to fly over the page, from its button in the top bar or the Konami code.
-  // It can be paused and picked up again later: the plane in the top bar is play and pause, and a
-  // paused game keeps everything about itself until it's resumed (or landed, from its pill).
-  const [barnstorm, setBarnstorm] = useState<"off" | "on" | "paused">("off");
-  const toggleBarnstorm = useCallback(() => setBarnstorm((was) => (was === "on" ? "paused" : "on")), []);
-  const pauseBarnstorm = useCallback(() => setBarnstorm("paused"), []);
-  const resumeBarnstorm = useCallback(() => setBarnstorm("on"), []);
-  const endBarnstorm = useCallback(() => setBarnstorm("off"), []);
-  useKonami(resumeBarnstorm); // (the code starts it, and resumes it if it's paused)
+  // The games over the page: Barnstorm, a plane to fly over it (from its row in the ··· menu or the
+  // Konami code), and Whiteout, skiing down it under a haze (from its row). Either can be paused
+  // and picked up again later: its row is play and pause, and a paused game keeps everything about
+  // itself until it's resumed (or landed, from its pill). Only one is on the page at a time:
+  // starting or resuming one pauses the other (hooks/useGames.ts).
+  const { games, barnstorm: barnstormIs, whiteout: whiteoutIs } = useGames();
+  const { barnstorm, whiteout } = games;
+  useKonami(barnstormIs.resume); // (the code starts it, and resumes it if it's paused)
 
   const onReply = useCallback((expId: string, task: string) => composer.current?.setReply(expId, task), []);
   const onExample = useCallback((text: string) => composer.current?.setText(text), []);
@@ -338,7 +339,7 @@ export function App({ store }: { store: FeedStore }) {
         <ConnectionLoop conn={conn} />
         <ZoneBoundary name="The top bar">
           <Header S={S} store={store} conn={conn} stale={stale} refresh={refresh} onOpenSettings={openSettings} onOpenActivity={openActivity} onRate={openRate} focused={focused} onToggleFocus={onToggleFocus}
-            onOpenLayout={openLayout} inbox={inbox} barnstorm={barnstorm} onBarnstorm={toggleBarnstorm} onHome={goHome} orbit={!!orbit} onOrbit={toggleOrbit} trail={trail} onTrail={toggleTrail} constellation={mapOpen} onConstellation={toggleMap} />
+            onOpenLayout={openLayout} inbox={inbox} barnstorm={barnstorm} onBarnstorm={barnstormIs.toggle} whiteout={whiteout} onWhiteout={whiteoutIs.toggle} onHome={goHome} orbit={!!orbit} onOrbit={toggleOrbit} trail={trail} onTrail={toggleTrail} constellation={mapOpen} onConstellation={toggleMap} />
         </ZoneBoundary>
         <LayoutFrame layout={layout} onChange={setLayout} className="zones" stateOf={(z) => stateOf(z.part)} animate>
           {(zone, state) => {
@@ -521,8 +522,13 @@ export function App({ store }: { store: FeedStore }) {
       <ConfirmHost />
       <Decorations store={store} finished={S?.finishedLately} />
       {barnstorm !== "off" && (
-        <OverlayBoundary name="Barnstorm" onClose={endBarnstorm}>
-          <Suspense fallback={null}><Barnstorm paused={barnstorm === "paused"} onPause={pauseBarnstorm} onResume={resumeBarnstorm} onClose={endBarnstorm} /></Suspense>
+        <OverlayBoundary name="Barnstorm" onClose={barnstormIs.end}>
+          <Suspense fallback={null}><Barnstorm paused={barnstorm === "paused"} onPause={barnstormIs.pause} onResume={barnstormIs.resume} onClose={barnstormIs.end} /></Suspense>
+        </OverlayBoundary>
+      )}
+      {whiteout !== "off" && (
+        <OverlayBoundary name="Whiteout" onClose={whiteoutIs.end}>
+          <Suspense fallback={null}><Whiteout paused={whiteout === "paused"} onPause={whiteoutIs.pause} onResume={whiteoutIs.resume} onClose={whiteoutIs.end} /></Suspense>
         </OverlayBoundary>
       )}
     </VoiceOn.Provider>

@@ -60,6 +60,7 @@ const ICONS = {
   diff: "M12 4v8M8 8h8M8 18h8", // a plus over a minus: what changed
   filter: "M4 7h16M7 12h10M10 17h4",
   plane: "M12 3.500v16M3.500 14l8.500-4.500 8.500 4.500M8.500 20.500l3.500-2 3.500 2", // seen from above, nose up
+  snowflake: "M12 3v18M4.200 7.500l15.600 9M4.200 16.500l15.600-9M14.4 3.9L12 6L9.6 3.9M20.2 10L17.2 9L17.8 5.9M17.8 18.1L17.2 15L20.2 14M9.6 20.1L12 18L14.4 20.1M3.8 14L6.8 15L6.2 18.1M6.2 5.9L6.8 9L3.8 10", // six arms, each with a fork: Whiteout
   note: "M5 3.500h14v11l-5.500 6H5zM13.500 20.500v-6H19M8.500 8h7M8.500 12h4", // a sheet with its corner folded
   eye: "M2.500 12s3.500-6.500 9.500-6.500 9.500 6.500 9.500 6.500-3.500 6.500-9.500 6.500S2.500 12 2.500 12zM12 14.500a2.500 2.500 0 100-5 2.500 2.500 0 000 5z",
   copy: "M9 9h10.500v11.500H9zM5 15V4h10",
