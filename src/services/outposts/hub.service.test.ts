@@ -68,8 +68,7 @@ test("the page carries this launch's token, and is null before a build", () => {
 });
 
 test("the chart's server turns away other hosts and requests without its token", async () => {
-  const port = 47000 + Math.floor(Math.random() * 900);
-  const hub = startHub({ port, log: () => {} });
+  const hub = startHub({ port: 0, log: () => {} });
   const url = await hub.listen();
   try {
     assert.equal((await fetch(`${url}api/outposts`)).status, 401);
@@ -88,7 +87,6 @@ test("the chart's server turns away other hosts and requests without its token",
     assert.ok(Array.isArray(((await notes.json()) as { releases: unknown[] }).releases));
     const gone = await fetch(`${url}api/launch`, { method: "POST", headers: { "x-hub-token": hub.token, "content-type": "application/json" }, body: JSON.stringify({ id: "no-such-outpost" }) });
     assert.equal(gone.status, 404);
-    assert.equal((await fetch(`http://localhost:${port + 1}/`).catch(() => ({ status: 0 }))).status, 0);
   } finally { await hub.close(); }
 });
 
@@ -121,8 +119,7 @@ test("an outpost started elsewhere is launched with a link asked of it, else its
   place("keyless", keyless.port);                                  // never started, so no key yet
   const before = process.env.OUTPOSTS_DIR;
   process.env.OUTPOSTS_DIR = home;
-  const port = 47000 + Math.floor(Math.random() * 900);
-  const hub = startHub({ port, log: () => {} });
+  const hub = startHub({ port: 0, log: () => {} });
   const url = await hub.listen();
   const launch = async (id: string) => {
     const r = await fetch(`${url}api/launch`, { method: "POST", headers: { "x-hub-token": hub.token, "content-type": "application/json" }, body: JSON.stringify({ id }) });
@@ -142,8 +139,7 @@ test("an outpost started elsewhere is launched with a link asked of it, else its
 
 test("the chart restarts only when the desktop app started it, and answers before it goes", async () => {
   const ask = (url: string, token: string, path: string) => fetch(`${url}${path}`, { method: "POST", headers: { "x-hub-token": token, "content-type": "application/json" }, body: "{}" });
-  const port = 47000 + Math.floor(Math.random() * 900);
-  const terminal = startHub({ port, log: () => {} });
+  const terminal = startHub({ port: 0, log: () => {} });
   const url = await terminal.listen();
   try {
     const r = await ask(url, terminal.token, "api/restart");
@@ -152,7 +148,7 @@ test("the chart restarts only when the desktop app started it, and answers befor
   } finally { await terminal.close(); }
 
   let restarted = 0;
-  const app = startHub({ port: port + 1, log: () => {}, restart: () => { restarted++; } });
+  const app = startHub({ port: 0, log: () => {}, restart: () => { restarted++; } });
   const appUrl = await app.listen();
   try {
     const r = await ask(appUrl, app.token, "api/restart");

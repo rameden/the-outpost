@@ -246,7 +246,9 @@ export function startHub({ port = HUB_PORT, mode = "src" as RunMode, log = (s: s
   };
   const listen = () => new Promise<string>((done, fail) => {
     server.once("error", fail);
-    server.listen(port, "127.0.0.1", () => done(`http://localhost:${port}/`));
+    // Port 0 takes a free one from the system (the tests do, so two never land on the same port):
+    // what it got is the port from then on, for the host check and the outposts it starts.
+    server.listen(port, "127.0.0.1", () => { port = (server.address() as { port: number }).port; done(`http://localhost:${port}/`); });
   });
   return { listen, close, token };
 }
