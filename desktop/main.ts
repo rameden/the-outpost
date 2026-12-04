@@ -64,6 +64,7 @@ const AGAIN = process.argv.includes(AGAIN_FLAG);
 const STOP_WAIT = 20_000;    // how long the chart gets to stop its outposts before it's killed
 const ASK_WAIT = 1_500;      // how long the chart gets to say what a quit would stop
 const PLACE_WAIT = 400;      // how long a window has to sit still before its place is written down
+const DRAWN_WAIT = 10_000;   // a window whose page never draws is shown anyway after this long
 
 app.setName("Outpost");
 
@@ -145,10 +146,24 @@ function savePlaces() {
 // `fresh` the first time. `keep` is handed its place whenever it's moved or resized and has sat
 // still a moment, and once more as it closes. A window filling the screen keeps the place it had
 // before it did, and that it was filling it; one in full screen comes back as an ordinary window.
-function placedWindow(kept: Place | undefined, fresh: Size, keep: (p: Place) => void): BrowserWindow {
+// It's shown once its page has drawn its first frame, not before: an empty window is a white flash
+// (and an outpost opened by a launch from the star chart draws the chart's mark in that frame,
+// ui/src/starloop/arrive.ts). `shown` is called then.
+function placedWindow(kept: Place | undefined, fresh: Size, keep: (p: Place) => void, shown?: () => void): BrowserWindow {
   const { maximized, ...bounds } = placeFor(kept, screen.getAllDisplays().map((d) => d.workArea), fresh);
-  const win = new BrowserWindow({ ...bounds, icon: ICON, webPreferences: SAFE });
-  if (maximized) win.maximize();
+  const win = new BrowserWindow({ ...bounds, show: false, icon: ICON, webPreferences: SAFE });
+  let drawn = false;
+  const reveal = () => {
+    if (drawn || win.isDestroyed()) return;
+    drawn = true; clearTimeout(latest);
+    if (maximized) win.maximize(); // which shows it too
+    win.show();
+    shown?.();
+  };
+  const latest = setTimeout(reveal, DRAWN_WAIT);
+  win.once("ready-to-show", reveal);
+  win.webContents.once("did-fail-load", reveal);
+  win.once("closed", () => clearTimeout(latest));
   let timer: NodeJS.Timeout | null = null;
   const note = () => {
     timer = null;
@@ -176,7 +191,8 @@ function openChart() {
   void chartWin.loadURL(chartUrl);
 }
 
-function openOutpost(port: number, url: string) {
+// `shown`: called once the window is on screen (at once, for one already open).
+function openOutpost(port: number, url: string, shown?: () => void) {
   const open = outpostWins.get(port);
   if (open && !open.isDestroyed()) {
     // As it is, not loaded again. The link's sign-in code still goes to it, as what follows the #
@@ -184,9 +200,10 @@ function openOutpost(port: number, url: string) {
     const hash = signInHash(url);
     if (hash) void open.webContents.executeJavaScript(`location.hash = ${JSON.stringify(hash)}`).catch(() => { /* the page is mid-load or gone: it's shown as it is */ });
     show(open);
+    shown?.();
     return;
   }
-  const win = placedWindow(places.outposts[port], { width: 1400, height: 900 }, (p) => { places.outposts[port] = p; });
+  const win = placedWindow(places.outposts[port], { width: 1400, height: 900 }, (p) => { places.outposts[port] = p; }, shown);
   outpostWins.set(port, win);
   guard(win.webContents, port);
   win.on("closed", () => { if (outpostWins.get(port) === win) outpostWins.delete(port); relist(); });
@@ -248,7 +265,8 @@ function chartStayed() {
 function follow(port: number, to: string): boolean {
   const v = navigate(port, to, HUB);
   if (v.act === "allow") return true;
-  if (v.act === "outpost") { openOutpost(v.port, v.url); chartStayed(); }
+  // The chart holds its mark until the outpost's window is up with the same mark on it, then is put back.
+  if (v.act === "outpost") openOutpost(v.port, v.url, chartStayed);
   else if (v.act === "chart") { openChart(); }
   else if (v.act === "browser") external(v.url);
   return false;

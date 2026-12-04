@@ -3,14 +3,26 @@
 // passes /api and /events through to the camp server, token and all.
 
 import { defineConfig } from "vitest/config";
+import type { Plugin } from "vite";
 import { join } from "node:path";
 import react from "@vitejs/plugin-react";
 
 const CAMP = `http://127.0.0.1:${process.env.CAMP_PORT ?? 4747}`;
 
+// The build swaps mission control's script for its own and drops blocking="render" from it: put back,
+// so the page's first frame still waits for the script (index.html says why).
+const renderBlocking: Plugin = {
+  name: "outpost-render-blocking",
+  apply: "build",
+  transformIndexHtml: {
+    order: "post",
+    handler: (html, ctx) => (ctx.path === "/index.html" ? html.replace(/<script type="module" crossorigin src="\/assets\/index-/, '<script type="module" blocking="render" crossorigin src="/assets/index-') : html),
+  },
+};
+
 export default defineConfig({
   root: import.meta.dirname,
-  plugins: [react()],
+  plugins: [react(), renderBlocking],
   // The page's own addresses (/c/<conversation>, /activity/jobs…: src/utils/address.ts) are all this one
   // page: the dev server answers them with index.html, as the camp server does (isAppPath).
   appType: "spa",

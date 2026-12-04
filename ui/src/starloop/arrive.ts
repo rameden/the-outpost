@@ -3,7 +3,9 @@
 // and draws itself, then bursts: its stars are thrown out over the page as the ground under them
 // goes, so the burst is the way in, and then the last of it fades.
 //
-// Fetched apart from the page's main script (main.tsx), only by a page that arrives this way.
+// Part of the page's main script (main.tsx), not fetched apart, so the mark is up in the page's
+// first frame: anything drawn before it (an empty page, white in a new window) is a flash between
+// the chart's mark and this one.
 
 import { BURST, drawStarLoop } from "./starloop.ts";
 import { paletteOf } from "./StarLoop.tsx";
