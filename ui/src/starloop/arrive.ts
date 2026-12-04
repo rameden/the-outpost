@@ -1,13 +1,15 @@
 // An outpost's page opened by a launch from the star chart (arriving.ts). The chart's star loop went
 // to it held on the whole mark; this picks it up there. The mark covers the page while it signs in
 // and draws itself, then bursts: its stars are thrown out over the page as the ground under them
-// goes, so the burst is the way in, and then the last of it fades.
+// goes, so the burst is the way in, and then the last of it fades. It's held in the star chart's
+// own night (CHART_NIGHT), the colours the chart's loop was in as it left, and takes on this page's
+// as the ground goes, so nothing changes colour at the hand-over.
 //
 // Part of the page's main script (main.tsx), not fetched apart, so the mark is up in the page's
 // first frame: anything drawn before it (an empty page, white in a new window) is a flash between
 // the chart's mark and this one.
 
-import { BURST, drawStarLoop } from "./starloop.ts";
+import { BURST, CHART_NIGHT, drawStarLoop, mixPalette } from "./starloop.ts";
 import { paletteOf } from "./StarLoop.tsx";
 
 const GROUND_S = .7;          // how long the ground under the mark takes to go, from the burst
@@ -30,10 +32,10 @@ export function holdMark(): () => void {
   let ctx: CanvasRenderingContext2D | null = null, probe: CanvasRenderingContext2D | null = null;
   try { ctx = cv.getContext("2d"); probe = document.createElement("canvas").getContext("2d", { willReadFrequently: true }); } catch { /* a page with no canvas */ }
   if (!ctx) { cv.remove(); return () => {}; }
-  const c = ctx, pal = paletteOf(cv, probe);
+  const c = ctx, page = paletteOf(cv, probe);
   const still = typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
   let w = 0, h = 0, raf = 0, at = BURST, ground = 1, went = false;
-  const draw = () => drawStarLoop(c, w, h, at, pal, ground);
+  const draw = () => drawStarLoop(c, w, h, at, ground < 1 ? mixPalette(CHART_NIGHT, page, 1 - ground) : CHART_NIGHT, ground);
   const fit = () => {
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
     w = Math.max(1, innerWidth); h = Math.max(1, innerHeight);

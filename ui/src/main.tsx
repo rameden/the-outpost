@@ -1,7 +1,7 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { signIn } from "./services/api.service.ts";
-import { arriving } from "./starloop/arriving.ts";
+import { arriving, DRAWN } from "./starloop/arriving.ts";
 import { holdMark } from "./starloop/arrive.ts";
 import { startThemes } from "./stores/themes.store.ts";
 import { readyChimeOnFirstGesture } from "./services/chime.service.ts";
@@ -34,12 +34,18 @@ const store = createFeedStore();
 // was opened with, or the key this browser already keeps. Without either it says how to get in.
 // If the page throws while drawing itself, say so (with a way out) instead of going blank.
 const HIGHLIGHTER_AFTER_MS = 3000;
+const DRAWN_LATEST_MS = 2500; // an arriving page whose state is slow to come is let in anyway, and fills in as it comes
 const root = createRoot(document.getElementById("root")!);
 const show = (signedIn: boolean) => root.render(<StrictMode><PageBoundary>{signedIn ? <App store={store} /> : <SignIn />}</PageBoundary></StrictMode>);
 void signIn().then((signedIn) => {
   show(signedIn);
-  // Two frames on, the page has been drawn under the mark.
-  if (burst) requestAnimationFrame(() => requestAnimationFrame(burst));
+  // The mark bursts once the page has the camp's state and has drawn it (two frames on), so what it
+  // lets in is the page as it stays, not one still filling in. A page that can't sign in is ready now.
+  if (burst) {
+    const go = () => requestAnimationFrame(() => requestAnimationFrame(burst));
+    if (!signedIn) go();
+    else { window.addEventListener(DRAWN, go, { once: true }); setTimeout(go, DRAWN_LATEST_MS); }
+  }
   // The code highlighter isn't part of what the page opens with. Once the page has had time to
   // draw, fetch it anyway, so the first code block rarely has to wait for its colours.
   if (signedIn) setTimeout(() => { void loadHighlighter().catch(() => { /* asked for again when there's code */ }); }, HIGHLIGHTER_AFTER_MS);

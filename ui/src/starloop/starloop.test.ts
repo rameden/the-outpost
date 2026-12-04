@@ -39,3 +39,24 @@ describe("the star loop", () => {
     expect(depth).toBe(0);
   });
 });
+
+describe("the launch's colours", () => {
+  it("are the star chart's own night, so the outpost's page picks the mark up in the colours it left in", async () => {
+    const { readFileSync } = await import("node:fs");
+    const { CHART_NIGHT } = await import("./starloop.ts");
+    const { join } = await import("node:path");
+    const css = readFileSync(join(import.meta.dirname, "../styles/memory-map.css"), "utf8");
+    const night = /\.constellation \{([^}]*)\}/.exec(css)![1];
+    const hex = (name: string) => { const h = new RegExp(`${name}: #([0-9a-f]{6})`).exec(night)![1]; return [0, 2, 4].map((i) => parseInt(h.slice(i, i + 2), 16)); };
+    expect(CHART_NIGHT.bg).toEqual(hex("--bg"));
+    expect(CHART_NIGHT.ink).toEqual(hex("--text"));
+    expect(CHART_NIGHT.accent).toEqual(hex("--accent"));
+  });
+
+  it("go from one palette to another", async () => {
+    const { CAMP_LIGHT, CHART_NIGHT, mixPalette } = await import("./starloop.ts");
+    expect(mixPalette(CHART_NIGHT, CAMP_LIGHT, 0)).toEqual(CHART_NIGHT);
+    expect(mixPalette(CHART_NIGHT, CAMP_LIGHT, 1)).toEqual(CAMP_LIGHT);
+    expect(mixPalette(CHART_NIGHT, CAMP_LIGHT, .4).dark).toBe(true);
+  });
+});

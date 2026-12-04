@@ -26,6 +26,7 @@ import { ago } from "./ago.ts";
 import { UpdatesButton, UpdatesPanel } from "./Updates.tsx";
 import { useUpdates } from "./hooks/useUpdates.ts";
 import { StarLoop } from "../starloop/StarLoop.tsx";
+import { CHART_NIGHT } from "../starloop/starloop.ts";
 import { arrivingAt } from "../starloop/arriving.ts";
 
 export type HubOutpost = {
@@ -215,7 +216,7 @@ export function Hub({ go = (url: string) => location.assign(url) }: { go?: (url:
   return (
     <main className={cx("constellation", "hub", open && "has-panel", notes && "notes-open")} aria-label="Star chart of your outposts" onClickCapture={onAnyClick}>
       {updates.busy === "restarting" ? <StarLoop says="Restarting Outpost…" /> : busy === "launch" && launching
-        ? <StarLoop says={started ? `Entering ${launching}…` : `Launching ${launching}…`} ready={!!started} onBurst={() => { if (started) go(started); }} /> : null}
+        ? <StarLoop says={started ? `Entering ${launching}…` : `Launching ${launching}…`} ready={!!started} onBurst={() => { if (started) go(started); }} palette={CHART_NIGHT} /> : null}
       {STARS.map((_, j) => <div key={j} className={`orb-stars s${j + 1}`} aria-hidden="true" />)}
       <svg className="hub-sky">
         <g transform={`translate(${mid.x.toFixed(1)} ${mid.y.toFixed(1)}) scale(${k.toFixed(4)})`} style={{ "--k": k.toFixed(4) } as CSSProperties}>
