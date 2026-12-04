@@ -240,11 +240,11 @@ test("ADHD-style replies: on, every prompt carries the rules in its moving part;
     const on = api.seen.at(-1)!.body.system;
     assert.match(on[1].text, /## How to write to the person \(ADHD-style replies are on\)[\s\S]*Lead with the result or the next action/);
     assert.equal(on[0].text, before[0].text, "switching it leaves the cached part as it was");
-    assert.equal(events.findLast((e) => e.type === "expedition_start")?.adhd, true, "the run's start says so, for the page's badge");
+    assert.equal(events.filter((e) => e.type === "expedition_start").at(-1)?.adhd, true, "the run's start says so, for the page's badge");
   } finally { setAdhdReplies(false); }
   await runDirect("scribe", "Once more.");
   assert.doesNotMatch(api.seen.at(-1)!.body.system[1].text, /ADHD-style replies are on/);
-  assert.equal(events.findLast((e) => e.type === "expedition_start")?.adhd, undefined);
+  assert.equal(events.filter((e) => e.type === "expedition_start").at(-1)?.adhd, undefined);
 });
 
 // The first thing the user asked in this conversation (to tell concurrent expeditions apart).
