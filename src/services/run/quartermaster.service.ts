@@ -28,7 +28,10 @@ import { noChecksNote } from "../projects/verify.service.js";
 import { foldersToLock, lockFolders } from "../projects/folderlock.service.js";
 import { setUpWorkspaces } from "../projects/setup.service.js";
 import { tryGit, workspaceStatus } from "../projects/repos.service.js";
-import { agentSettings, budgetUsd, questLimit, reviewOtherProviderOn, reviewProviders } from "../outposts/settings.service.js";
+import { adhdRepliesOn, agentSettings, budgetUsd, questLimit, reviewOtherProviderOn, reviewProviders } from "../outposts/settings.service.js";
+
+// On a run's start, when ADHD-style replies are on: the page badges its answer ADHD'ed.
+const adhdStamp = () => (adhdRepliesOn() ? { adhd: true } : {});
 import { changedFiles, checkpointDiff, forgetFolder, noteLanded, sealSnapshots, snapshotBeforeShell, workingTree } from "./checkpoints.service.js";
 import { closeQuestTree, commitFolder, cutQuestTree, isGitTop, leaveMeeting, markersLeft, meetFolder, settle, wantFolders, type QuestTree, type TreeEnd } from "../projects/questtrees.service.js";
 import { findLink, linkedDisplayPath, loadLinks } from "../projects/links.service.js";
@@ -805,7 +808,7 @@ export async function runExpedition(
   exp.thread = turn.thread;
   exp.project = opts.project;
   exp.shown = shown;
-  emit({ type: "expedition_start", id, task: shown, source: opts.job ? "job" : "user", job: opts.job, lead: CREW.quartermaster.name, attachments: opts.attached,
+  emit({ type: "expedition_start", ...adhdStamp(), id, task: shown, source: opts.job ? "job" : "user", job: opts.job, lead: CREW.quartermaster.name, attachments: opts.attached,
     ...(thread ? { replyTo: opts.replyTo } : {}), ...(opts.job ? {} : { thread: turn.thread }) });
   if (!opts.job) recordTurn({ ...turn, reply: "", status: "running" });
   try {
@@ -922,7 +925,7 @@ export async function runChat(
   const thread = threadFor(opts.replyTo, opts.stillRunning);
   const where = placeOf({ project: GENERAL, links: opts.links, without: opts.without });
   const turn = { thread: thread?.thread ?? id, expedition: id, agent: CHAT, direct: false, task: shown, ...(opts.links?.length ? { links: opts.links } : {}), ...(opts.without?.length ? { without: opts.without } : {}), ...(opts.model ? { model: opts.model } : {}) };
-  emit({ type: "expedition_start", id, task: shown, source: "user", chat: true, attachments: opts.attached, ...(thread ? { replyTo: opts.replyTo } : {}), thread: turn.thread });
+  emit({ type: "expedition_start", ...adhdStamp(), id, task: shown, source: "user", chat: true, attachments: opts.attached, ...(thread ? { replyTo: opts.replyTo } : {}), thread: turn.thread });
   recordTurn({ ...turn, reply: "", status: "running" });
   try {
     const result = await withExpedition({ id, budget: where.budget, signal: opts.signal, steering: opts.steering, project: where.project, scope: where.scope, without: opts.without, model: opts.model, thread: turn.thread, replyTo: thread ? opts.replyTo : undefined }, () =>
@@ -963,7 +966,7 @@ export async function runDirect(
   const where = placeOf(more);
   const workspaces = stillHere(more.workspaces ?? thread?.workspaces, where.scope);
   const turn = { thread: thread?.thread ?? id, expedition: id, agent: spec.id, direct: true, task: shown, ...(workspaces && Object.keys(workspaces).length ? { workspaces } : {}), ...(more.links?.length ? { links: more.links } : {}), ...(more.without?.length ? { without: more.without } : {}), ...(more.jira ? { jira: more.jira } : {}), ...(more.linear ? { linear: more.linear } : {}), ...(more.ticket ? { ticket: more.ticket } : {}), ...(more.model ? { model: more.model } : {}), ...(more.aside ? { aside: true } : {}), ...(more.by ? { by: more.by } : {}) };
-  emit({ type: "expedition_start", id, task: `@${spec.id} ${shown}`, source: "direct", attachments: attached, ...(thread ? { replyTo } : {}), thread: turn.thread });
+  emit({ type: "expedition_start", ...adhdStamp(), id, task: `@${spec.id} ${shown}`, source: "direct", attachments: attached, ...(thread ? { replyTo } : {}), thread: turn.thread });
   recordTurn({ ...turn, reply: "", status: "running" });
   const questId = randomUUID();
   emit({ type: "dispatch", who: spec.name, emoji: spec.emoji, questId, expeditionId: id });

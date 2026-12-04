@@ -66,6 +66,7 @@ export type ExpNode = {
   attachments: Attached[]; time: string; nodes: FeedNode[];
   end: { status: string; seconds: number; changed: number; workspaces: Workspaces; repo?: boolean } | null; // null: still running. repo: it had a linked git repository with a remote to work in
   feedback?: { rating: "up" | "down"; note?: string; kept?: string }; // what you said about it once it finished
+  adhd?: boolean; // written with ADHD-style replies on: its answer is badged ADHD'ed
 };
 export type FeedNode = MsgNode | ToolNode | FileNode | PlanNode | NoticeNode | RouteNode | SysNode | SteerNode | AskNode | QuestNode | ExpNode;
 
@@ -174,7 +175,7 @@ function finishLive(s: FeedState, match: (key: string) => boolean) {
 function startExpedition(s: FeedState, e: EventOf<"expedition_start">) {
   const node: ExpNode = {
     kind: "exp", id: `x${e.seq}`, expId: e.id, task: e.task, source: e.source, job: e.job, followUp: !!e.replyTo, thread: e.thread,
-    attachments: e.attachments ?? [], time: e.time, nodes: [], end: null,
+    attachments: e.attachments ?? [], time: e.time, nodes: [], end: null, ...(e.adhd ? { adhd: true } : {}),
   };
   s.items = [...s.items, node];
   // A plain chat has nobody from the crew in it: the Quartermaster isn't planning anything.

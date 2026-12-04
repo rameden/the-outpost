@@ -13,6 +13,7 @@ export type CampEventBody =
   // chat: a plain chat with a model, outside any project: nobody from the crew is in it.
   | { type: "expedition_start"; id: string; task: string; source: "user" | "direct" | "job"; job?: string; replyTo?: string; chat?: boolean;
       commit?: string; // the build of the app it ran on (version.service.ts). Added by emit().
+      adhd?: boolean; // ADHD-style replies were on when it started (Settings → General): its answer shows an ADHD'ed badge
       lead?: string; // what whoever plans it is called (the theme pack's name for the Quartermaster)
       thread?: string; // the conversation it belongs to (its first run's id); jobs have none
       attachments?: { kind: string; name: string; path?: string; url?: string }[] }

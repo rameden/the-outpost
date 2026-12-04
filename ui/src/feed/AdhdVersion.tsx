@@ -10,6 +10,11 @@ import { cx } from "../utils/format.ts";
 
 type Reply = { id: string; text: string };
 
+// The badge beside who wrote an answer that's ADHD'ed: written that way, or shown in its ADHD version.
+export const AdhdBadge = ({ rewritten }: { rewritten: boolean }) => (
+  <span className="adhd-badge" title={rewritten ? "Shown in its ADHD version, rewritten from the answer as written" : "Written with ADHD-style replies on"}>ADHD'ed</span>
+);
+
 export function useAdhdVersion(reply: Reply | undefined) {
   const [version, setVersion] = useState<{ of: string; text: string } | null>(null); // written for this reply text
   const [on, setOn] = useState(false);

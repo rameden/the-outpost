@@ -176,7 +176,7 @@ test("ADHD version, left of Note: written once, shown in the answer's place, and
   const adhd = await within(run()).findByRole("button", { name: "ADHD version" });
   expect(adhd.nextElementSibling?.getAttribute("aria-label")).toBe("Note"); // it sits just left of Note
   fireEvent.click(adhd);
-  expect(await within(run()).findByText("ADHD version", { selector: ".msg-version" })).toBeTruthy();
+  expect(await within(run()).findByText("ADHD'ed", { selector: ".adhd-badge" })).toBeTruthy();
   expect(within(run()).getByText("Force-push.")).toBeTruthy();
   expect(within(run()).queryByText(/Sure! So you'll want/)).toBeNull();
   expect(posts).toEqual([{ path: "/api/adhd-version", body: { text: "Sure! So you'll want to run `git rebase main` and then force-push." } }]);
@@ -190,9 +190,27 @@ test("ADHD version, left of Note: written once, shown in the answer's place, and
   // Pressed again: the original, without asking the server; and back again, still without asking.
   fireEvent.click(within(run()).getByRole("button", { name: "Show the original" }));
   expect(within(run()).getByText(/Sure! So you'll want/)).toBeTruthy();
+  expect(within(run()).queryByText("ADHD'ed")).toBeNull(); // the original isn't
   fireEvent.click(within(run()).getByRole("button", { name: "ADHD version" }));
   expect(within(run()).getByText("Force-push.")).toBeTruthy();
   expect(posts).toHaveLength(1);
+});
+
+test("an answer written with ADHD-style replies on is badged ADHD'ed, and has no ADHD version to ask for", () => {
+  const store = createFeedStore();
+  render(<Feed store={store} onReply={() => {}} onExample={() => {}} />);
+  send(store,
+    { type: "expedition_start", id: "w1", task: "Ship it", source: "user", adhd: true },
+    { type: "text", ...qm, text: "1. Push the branch.", expeditionId: "w1" },
+    { type: "expedition_end", id: "w1", status: "done", text: "done" },
+    { type: "expedition_start", id: "w2", task: "Ship that", source: "user" },
+    { type: "text", ...qm, text: "Push the branch.", expeditionId: "w2" },
+    { type: "expedition_end", id: "w2", status: "done", text: "done" },
+  );
+  expect(within(card("Ship it")).getByText("ADHD'ed").getAttribute("title")).toBe("Written with ADHD-style replies on");
+  expect(within(card("Ship it")).queryByRole("button", { name: "ADHD version" })).toBeNull();
+  expect(within(card("Ship that")).queryByText("ADHD'ed")).toBeNull();
+  expect(within(card("Ship that")).getByRole("button", { name: "ADHD version" })).toBeTruthy();
 });
 
 test("Read aloud under a finished answer reads the answer, said without its Markdown", async () => {
