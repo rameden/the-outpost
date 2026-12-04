@@ -191,12 +191,16 @@ export interface Leave { ready: () => boolean; go: () => void }
 // With nothing moving (motion reduced, or no canvas), how often a Leave is asked whether it's ready.
 const ASK_MS = 100;
 
+/** How far into its rest the loop starts when it comes up over the star chart folded to its dot: the sky winds in sooner. */
+export const SOONER = .55;
+
 /**
  * Play the loop on a canvas, filling its box, until the function it returns is called. `palette`
  * is asked each frame, so the colours follow the page. With motion reduced it waits on the mark.
+ * `from`: the time in the loop it starts at (seconds); later than 0 but before the sky starts in, its rest is cut short.
  * Where there is no canvas to draw on (a test's page), it draws nothing, and a `leave` goes as soon as it's ready.
  */
-export function playStarLoop(canvas: HTMLCanvasElement, palette: () => StarPalette, leave?: Leave): () => void {
+export function playStarLoop(canvas: HTMLCanvasElement, palette: () => StarPalette, leave?: Leave, from = 0): () => void {
   let ctx: CanvasRenderingContext2D | null = null;
   try { ctx = canvas.getContext("2d"); } catch { /* a page with no canvas */ }
   const still = !ctx || (typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches);
@@ -219,7 +223,7 @@ export function playStarLoop(canvas: HTMLCanvasElement, palette: () => StarPalet
   const frame = (now: number) => {
     if (gone) return;
     if (t0 === null) t0 = now;
-    let t = ((now - t0) / 1000) % LOOP;
+    let t = ((now - t0) / 1000 + from) % LOOP;
     if (!held && leave && last < BURST && t >= BURST && leave.ready()) { held = true; leave.go(); }
     last = t;
     if (held) t = BURST;

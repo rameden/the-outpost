@@ -31,8 +31,9 @@ export function paletteOf(el: Element, probe: CanvasRenderingContext2D | null): 
  * small: a little mark of it, off to one side, that covers nothing and takes no clicks (ConnectionLoop.tsx's, once the page has been up).
  * onBurst: called the first time the mark bursts once `ready` is true, the loop held on the whole mark (starloop.ts, Leave).
  * palette: colours of its own instead of the page's tokens (a launch's, which the outpost's page goes on in: CHART_NIGHT).
+ * from: the time in the loop it starts at (starloop.ts, playStarLoop): the star chart's, folded to the dot, starts the sky winding in sooner.
  */
-export function StarLoop({ says, small = false, ready = false, onBurst, palette }: { says: string; small?: boolean; ready?: boolean; onBurst?: () => void; palette?: StarPalette }) {
+export function StarLoop({ says, small = false, ready = false, onBurst, palette, from = 0 }: { says: string; small?: boolean; ready?: boolean; onBurst?: () => void; palette?: StarPalette; from?: number }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const leave = useRef({ ready, onBurst });
   leave.current = { ready, onBurst };
@@ -45,8 +46,8 @@ export function StarLoop({ says, small = false, ready = false, onBurst, palette 
     // The tokens are read now and then, not every frame: a theme changed while it plays is picked up within the second.
     let pal = palette ?? paletteOf(cv, probe), read = 0;
     return playStarLoop(cv, () => { if (!palette && ++read % 60 === 0) pal = paletteOf(cv, probe); return pal; },
-      leaving ? { ready: () => leave.current.ready, go: () => leave.current.onBurst?.() } : undefined);
-  }, [leaving, palette]);
+      leaving ? { ready: () => leave.current.ready, go: () => leave.current.onBurst?.() } : undefined, from);
+  }, [leaving, palette, from]);
   return (
     <div className={small ? "starloop small" : "starloop"} role="status">
       <canvas ref={canvas} aria-hidden="true" />
