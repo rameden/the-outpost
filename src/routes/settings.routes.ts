@@ -3,7 +3,7 @@
 import { emit } from "../services/run/events.service.js";
 import { sandboxAvailable, SANDBOX_NEEDS } from "../services/run/sandbox.service.js";
 import { listModels } from "../providers/models.provider.js";
-import { budgetUsd, setBudgetUsd, setRuntime, parallelLimit, setParallelLimit, PARALLEL_MAX, shellSettings, approvalLevel, setApprovalLevel, setShellLists, loosensApproval, loosensShell, setShellReviewer, setPlainApprovals, questLimit, setQuestLimit, QUESTS_MAX, selfEditAllowed, setSelfEdit, autoTitlesOn, setAutoTitles, fixAttempts, setFixAttempts, FIX_ATTEMPTS_MAX, reviewChangesOn, setReviewChanges, reviewOtherProviderOn, setReviewOtherProvider, reviewProviders, setPhoneSettings, smallModel, setSmallModel, autoExcluded, setAutoExcluded } from "../services/outposts/settings.service.js";
+import { budgetUsd, setBudgetUsd, setRuntime, parallelLimit, setParallelLimit, PARALLEL_MAX, shellSettings, approvalLevel, setApprovalLevel, setShellLists, loosensApproval, loosensShell, setShellReviewer, setPlainApprovals, questLimit, setQuestLimit, QUESTS_MAX, selfEditAllowed, setSelfEdit, autoTitlesOn, setAutoTitles, adhdRepliesOn, setAdhdReplies, fixAttempts, setFixAttempts, FIX_ATTEMPTS_MAX, reviewChangesOn, setReviewChanges, reviewOtherProviderOn, setReviewOtherProvider, reviewProviders, setPhoneSettings, smallModel, setSmallModel, autoExcluded, setAutoExcluded } from "../services/outposts/settings.service.js";
 import { claudeLogin } from "../providers/claude-code.provider.js";
 import { forgetRunnerProbes, runnerConfig, runnerModel, type RunnerId } from "../providers/acp.provider.js";
 import { runnerState, runnersState } from "../providers/runners.provider.js";
@@ -153,6 +153,11 @@ export const settingsRoutes: Route[] = [
   post("/api/auto-titles", { on: flag }, ({ res, body }) => {
     setAutoTitles(body.on);
     return send(res, 200, { ok: true, autoTitles: autoTitlesOn() });
+  }),
+
+  post("/api/adhd-replies", { on: flag }, ({ res, body }) => {
+    setAdhdReplies(body.on);
+    return send(res, 200, { ok: true, adhdReplies: adhdRepliesOn() });
   }),
 
   // Let agents edit the camp's own source ({ on }).

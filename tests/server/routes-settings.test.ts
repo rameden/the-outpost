@@ -32,6 +32,7 @@ test("the switches: phone (off, or a topic it turns down), PR watch off, plain a
     ["POST", "/api/pr-watch", { on: false }, 200, ["ok", "prWatch"]],
     ["POST", "/api/plain-approvals", { on: false }, 200, ["ok", "on"]],
     ["POST", "/api/auto-titles", { on: false }, 200, ["autoTitles", "ok"]],
+    ["POST", "/api/adhd-replies", { on: false }, 200, ["adhdReplies", "ok"]],
     ["POST", "/api/learning", { review: false }, 200, ["learning", "ok"]],
     ["POST", "/api/learning", {}, 200, ["learning", "ok"]],
     ["POST", "/api/memory/care", { tidy: false, suggest: false }, 200, ["memoryCare", "ok"]],

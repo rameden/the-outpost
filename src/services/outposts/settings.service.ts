@@ -45,6 +45,7 @@ type Settings = {
   questsAtOnce?: number;  // how many dispatched quests run at once, across every expedition
   selfEdit?: boolean;     // let agents edit the camp's own source (src/, tests/, evals/, package.json)
   autoTitles?: boolean;   // name new conversations with the smallest model (titles.service.ts)
+  adhdReplies?: boolean;  // the crew writes ADHD-style replies (config/replystyle.ts, added to every prompt in agent.service.ts)
   pack?: string;          // the theme pack: what the crew are called, in the page and in their own prompts (packs.ts)
   phone?: PhoneSettings;
   jiraFilter?: string;    // which Jira tickets are pulled in (JQL); see jira.service.ts
@@ -564,6 +565,13 @@ export function setAutoTitles(on: boolean) {
   const s = load();
   if (on) s.autoTitles = true;
   else delete s.autoTitles;
+  save(s);
+}
+export const adhdRepliesOn = () => read().adhdReplies === true;
+export function setAdhdReplies(on: boolean) {
+  const s = load();
+  if (on) s.adhdReplies = true;
+  else delete s.adhdReplies;
   save(s);
 }
 export const selfEditAllowed = () => read().selfEdit === true;

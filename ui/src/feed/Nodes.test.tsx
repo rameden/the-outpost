@@ -156,6 +156,45 @@ test("Note under a finished answer asks for the answer itself to be kept in a no
   expect(heard).toEqual([{ do: "note", text: "Run `git rebase main`, then force-push." }]);
 });
 
+test("ADHD version, left of Note: written once, shown in the answer's place, and the original again on a second press", async () => {
+  vi.useRealTimers();
+  vi.stubGlobal("fetch", vi.fn(async (path: string, init?: RequestInit) => {
+    posts.push({ path, body: init?.body ? JSON.parse(String(init.body)) : undefined });
+    return new Response(JSON.stringify({ ok: true, text: "1. Run `git rebase main`.\n2. Force-push." }), { status: 200 });
+  }));
+  const store = createFeedStore();
+  render(<Feed store={store} onReply={() => {}} onExample={() => {}} />);
+  act(() => {
+    for (const b of [
+      { type: "expedition_start", id: "a1", task: "How do I rebase?", source: "user" },
+      { type: "text", ...qm, text: "Sure! So you'll want to run `git rebase main` and then force-push.", expeditionId: "a1" },
+      { type: "expedition_end", id: "a1", status: "done", text: "done" },
+    ]) store.apply({ ...b, seq: ++seq, time: new Date().toISOString() } as CampEvent);
+  });
+  await screen.findByRole("heading", { name: "How do I rebase?" }); // the store tells React on the next frame
+  const run = () => card("How do I rebase?");
+  const adhd = await within(run()).findByRole("button", { name: "ADHD version" });
+  expect(adhd.nextElementSibling?.getAttribute("aria-label")).toBe("Note"); // it sits just left of Note
+  fireEvent.click(adhd);
+  expect(await within(run()).findByText("ADHD version", { selector: ".msg-version" })).toBeTruthy();
+  expect(within(run()).getByText("Force-push.")).toBeTruthy();
+  expect(within(run()).queryByText(/Sure! So you'll want/)).toBeNull();
+  expect(posts).toEqual([{ path: "/api/adhd-version", body: { text: "Sure! So you'll want to run `git rebase main` and then force-push." } }]);
+  // Note takes the version on screen.
+  const heard: unknown[] = [];
+  const on = (ev: Event) => heard.push((ev as CustomEvent).detail);
+  window.addEventListener("camp:ask", on);
+  fireEvent.click(within(run()).getByRole("button", { name: "Note" }));
+  window.removeEventListener("camp:ask", on);
+  expect(heard).toEqual([{ do: "note", text: "1. Run `git rebase main`.\n2. Force-push." }]);
+  // Pressed again: the original, without asking the server; and back again, still without asking.
+  fireEvent.click(within(run()).getByRole("button", { name: "Show the original" }));
+  expect(within(run()).getByText(/Sure! So you'll want/)).toBeTruthy();
+  fireEvent.click(within(run()).getByRole("button", { name: "ADHD version" }));
+  expect(within(run()).getByText("Force-push.")).toBeTruthy();
+  expect(posts).toHaveLength(1);
+});
+
 test("Read aloud under a finished answer reads the answer, said without its Markdown", async () => {
   const asked: string[] = [];
   vi.stubGlobal("Audio", class { src = ""; playbackRate = 1; onended = null; onerror = null; play() { return Promise.resolve(); } pause() {} removeAttribute() {} });

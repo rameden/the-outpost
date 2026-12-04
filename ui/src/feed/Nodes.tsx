@@ -27,6 +27,8 @@ import { PlanList } from "./PlanList.tsx";
 import { Detail } from "./context/Detail.tsx";
 import { RunOf } from "./context/RunOf.tsx";
 import { StopInBox } from "./context/StopInBox.tsx";
+import { Restyled } from "./context/Restyled.tsx";
+import { useAdhdVersion } from "./AdhdVersion.tsx";
 import { useEditAsk } from "./hooks/useEditAsk.tsx";
 import { useFeedback } from "./hooks/useFeedback.tsx";
 import { useEvalForm } from "./hooks/useEvalForm.tsx";
@@ -71,23 +73,29 @@ const Steps = memo(function Steps({ steps, onReply, now }: { steps: StepsNode; o
   );
 });
 
+// A message: what a crew member said. The run's answer may be shown in its ADHD version instead (AdhdVersion.tsx).
+function MsgView({ node }: { node: Extract<FeedNode, { kind: "msg" }> }) {
+  const restyled = useContext(Restyled);
+  const other = restyled?.id === node.id && !node.streaming ? restyled.text : null;
+  return (
+    <div className={cx("msg", cClass(node.who))}>
+      <div className="avatar" aria-hidden="true">{emojiNow(node.who, node.emoji)}</div>
+      <div style={{ minWidth: 0 }}>
+        <div className="msg-who">{nameNow(node.who)}{other !== null && <span className="msg-version">ADHD version</span>}</div>
+        {/* Text arriving as it's written is shown plain, then formatted once it's whole. */}
+        {node.streaming ? <div className="md streaming">{node.text}</div> : <Markdown text={other ?? node.text} />}
+      </div>
+    </div>
+  );
+}
+
 const NodeView = memo(function NodeView({ node, onReply }: { node: FeedNode; onReply: OnReply }) {
   switch (node.kind) {
     case "exp": return <ExpeditionCard exp={node} onReply={onReply} />;
     case "quest": return <QuestCard quest={node} onReply={onReply} />;
     case "ask": return <AskCard ask={node} />;
     case "plan": return <PlanList plan={node} />;
-    case "msg":
-      return (
-        <div className={cx("msg", cClass(node.who))}>
-          <div className="avatar" aria-hidden="true">{emojiNow(node.who, node.emoji)}</div>
-          <div style={{ minWidth: 0 }}>
-            <div className="msg-who">{nameNow(node.who)}</div>
-            {/* Text arriving as it's written is shown plain, then formatted once it's whole. */}
-            {node.streaming ? <div className="md streaming">{node.text}</div> : <Markdown text={node.text} />}
-          </div>
-        </div>
-      );
+    case "msg": return <MsgView node={node} />;
     case "tool": return <div className={cx("tool", cClass(node.who))}><b>{node.tool}</b><code title={node.input}>{node.input}</code></div>;
     case "file": return <FileCard file={node} />;
     case "notice": return <div className="notice">{shown(node.kept ?? node.text)}</div>;
@@ -186,6 +194,9 @@ function ExpeditionCard({ exp, onReply }: { exp: ExpNode; onReply: OnReply }) {
   const rated = exp.source !== "job"; // a scheduled job has nobody to rate it
   const feedback = useFeedback(exp.expId, exp.feedback);
   const evalForm = useEvalForm(exp.expId, feedback.given);
+  const reply = answer?.kind === "msg" && answer.text.trim() ? { id: answer.id, text: answer.text } : undefined;
+  const adhd = useAdhdVersion(end ? reply : undefined);
+  const answerText = adhd.shown?.text ?? reply?.text ?? ""; // what Note, Copy and Read aloud take: the version on screen
 
   // Stop just this expedition (its id goes along), leaving the others running.
   async function stopIt() {
@@ -205,7 +216,7 @@ function ExpeditionCard({ exp, onReply }: { exp: ExpNode; onReply: OnReply }) {
       <div className="exp-reply">
         <div className="exp-body">
           {/* Nothing back yet: say so, so the answer's place isn't an empty box. */}
-          {!end && exp.nodes.length === 0 ? <div className="exp-wait" role="status">{exp.source === "job" ? "Starting…" : "Reading your message…"}</div> : <RunOf.Provider value={exp}><Nodes nodes={exp.nodes} onReply={onReply} live={!end} /></RunOf.Provider>}
+          {!end && exp.nodes.length === 0 ? <div className="exp-wait" role="status">{exp.source === "job" ? "Starting…" : "Reading your message…"}</div> : <RunOf.Provider value={exp}><Restyled.Provider value={adhd.shown}><Nodes nodes={exp.nodes} onReply={onReply} live={!end} /></Restyled.Provider></RunOf.Provider>}
         </div>
         {end && showChanges && <Changes expId={exp.expId} />}
         {end && end.workspaces.length > 0 && <WorkspaceBox workspaces={end.workspaces} task={exp.task} expId={exp.expId} />}
@@ -226,11 +237,12 @@ function ExpeditionCard({ exp, onReply }: { exp: ExpNode; onReply: OnReply }) {
               )}
               {ok && exp.source !== "job" && (end.changed > 0 || end.workspaces.length > 0) && <AsideButton expId={exp.expId} kind="review" answeredBy={answeredBy} />}
               {ok && exp.source !== "job" && <AsideButton expId={exp.expId} kind="opinion" answeredBy={answeredBy} />}
-              {answer?.kind === "msg" && answer.text.trim() && (
-                <button type="button" className="icon-btn" aria-label="Note" title="Keep this answer in a note: the one you have open, or a new one" onClick={() => say({ do: "note", text: answer.text })}><Icon name="note" /></button>
+              {reply && adhd.button}
+              {reply && (
+                <button type="button" className="icon-btn" aria-label="Note" title="Keep this answer in a note: the one you have open, or a new one" onClick={() => say({ do: "note", text: answerText })}><Icon name="note" /></button>
               )}
-              {answer?.kind === "msg" && answer.text.trim() && <CopyButton text={answer.text} label="Copy" title="Copy this answer, as Markdown" />}
-              {answer?.kind === "msg" && answer.text.trim() && <ReadAloud icon text={answer.text} markdown what={exp.source === "job" ? `Job report · ${exp.job}` : `${nameNow(answer.who)}'s answer`} />}
+              {reply && <CopyButton text={answerText} label="Copy" title="Copy this answer, as Markdown" />}
+              {reply && answer?.kind === "msg" && <ReadAloud icon text={answerText} markdown what={exp.source === "job" ? `Job report · ${exp.job}` : `${nameNow(answer.who)}'s answer`} />}
               {exp.source !== "job" && <ForkButton expId={exp.expId} />}
               {exp.source !== "job" && (
                 <button type="button" className="icon-btn" aria-label="Reply" title="Follow up, carrying this whole conversation over" onClick={() => onReply(exp.expId, exp.task)}><Icon name="reply" /></button>

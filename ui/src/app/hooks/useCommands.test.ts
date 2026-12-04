@@ -33,7 +33,7 @@ afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 
 const fns = <T extends string>(...names: T[]) => Object.fromEntries(names.map((n) => [n, vi.fn()])) as Record<T, Mock<(...a: any[]) => any>>;
 
-function setup(o: { project?: ReturnType<typeof project>; conversation?: ReturnType<typeof conv>; convRunning?: boolean; hasFiles?: boolean; hasNotes?: boolean; hasBrowser?: boolean; layout?: Layout; asks?: unknown[]; needs?: Need[] } = {}) {
+function setup(o: { project?: ReturnType<typeof project>; conversation?: ReturnType<typeof conv>; convRunning?: boolean; adhdOn?: boolean; hasFiles?: boolean; hasNotes?: boolean; hasBrowser?: boolean; layout?: Layout; asks?: unknown[]; needs?: Need[] } = {}) {
   const store = createFeedStore();
   const { ref, handle } = fakeComposer();
   const nav = fns("setSettings", "openSettings", "setView", "setOrbit", "setTrail", "setTrailPick", "setMapFull", "openMap");
@@ -43,7 +43,7 @@ function setup(o: { project?: ReturnType<typeof project>; conversation?: ReturnT
   const openPath = vi.fn(() => Promise.resolve());
   const command = renderHook(() => useCommands({
     store, composer: ref, nav: nav as unknown as Navigation, panels: panels as unknown as Panels, conversation: o.conversation, project: o.project,
-    convRunning: o.convRunning ?? false, hasFiles: o.hasFiles ?? true, asks: (o.asks ?? []) as never, needs: o.needs ?? [], openPath, ...h,
+    convRunning: o.convRunning ?? false, adhdOn: o.adhdOn ?? false, hasFiles: o.hasFiles ?? true, asks: (o.asks ?? []) as never, needs: o.needs ?? [], openPath, ...h,
   })).result.current;
   return { command, store, nav, panels, h, handle, openPath };
 }
@@ -212,6 +212,26 @@ test("pause and resume ask the server, say what happened and refresh", async () 
   await waitFor(() => expect(r.h.refresh).toHaveBeenCalledTimes(1));
   expect(calls[1]).toEqual({ path: "/api/pause", body: { on: false } });
   expect(said(r.store)[0]).toMatch(/^Resumed/);
+});
+
+test("adhd switches ADHD-style replies over, or sets them on or off, and says so", async () => {
+  const off = setup();
+  off.command("adhd");
+  await waitFor(() => expect(off.h.refresh).toHaveBeenCalledTimes(1));
+  expect(calls).toEqual([{ path: "/api/adhd-replies", body: { on: true } }]);
+  expect(said(off.store)[0]).toMatch(/are on/);
+  const on = setup({ adhdOn: true });
+  on.command("adhd");
+  await waitFor(() => expect(on.h.refresh).toHaveBeenCalledTimes(1));
+  expect(calls[1]).toEqual({ path: "/api/adhd-replies", body: { on: false } });
+  const told = setup({ adhdOn: true });
+  told.command("adhd", " ON ");
+  await waitFor(() => expect(told.h.refresh).toHaveBeenCalledTimes(1));
+  expect(calls[2]).toEqual({ path: "/api/adhd-replies", body: { on: true } });
+  const wrong = setup();
+  wrong.command("adhd", "maybe");
+  expect(calls).toHaveLength(3);
+  expect(said(wrong.store)[0]).toMatch(/^\/adhd on/);
 });
 
 test("week writes the review and opens the file it made", async () => {

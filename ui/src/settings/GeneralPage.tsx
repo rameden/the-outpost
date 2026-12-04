@@ -96,6 +96,10 @@ export function General({ S, refresh }: { S: CampState; refresh: () => void }) {
         <label className="switch"><input type="checkbox" checked={S.settings.autoTitles}
           onChange={(ev) => tryIt(() => api("/api/auto-titles", { on: ev.target.checked }), refresh)} /> {S.settings.autoTitles ? "On" : "Off"}</label>
       </Row>
+      <Row label="ADHD-style replies" help={`The ${w("crew")} lead with the next step, number what has steps, say where things stand, keep lists to five and leave out the filler. Applies from the next run; earlier replies stay as they were written. Also /adhd, in the / menu and ⌘K.`}>
+        <label className="switch"><input type="checkbox" checked={S.settings.adhdReplies}
+          onChange={(ev) => tryIt(() => api("/api/adhd-replies", { on: ev.target.checked }), refresh)} /> {S.settings.adhdReplies ? "On" : "Off"}</label>
+      </Row>
       <Row label="Today's cost in the status menu" help={`${S.runtime === "claude-code" ? "The estimate at API prices (your plan isn't charged per run)" : "What the API has cost today"}. It's in the menu under the top bar's status chip (Idle, or what's running); hidden, Orbit leaves it out too. Remembered in this browser. Usage & ${w("expeditions")}, in this menu, always shows it.`}>
         <label className="switch"><input type="checkbox" checked={costShown} onChange={(ev) => showCost.set(ev.target.checked)} /> {costShown ? "Shown" : "Hidden"}</label>
       </Row>

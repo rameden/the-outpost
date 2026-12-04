@@ -13,6 +13,7 @@ import { noteAsked } from "../services/jobs/nightshift.service.js";
 import { resumeNow } from "../stores/limits.store.js";
 import { allTurns, setPlanAside } from "../stores/threads.store.js";
 import { giveFeedback, unratedList } from "../services/memory/feedback.service.js";
+import { adhdVersion } from "../services/run/adhdversion.service.js";
 import { recordSignal, sendsFindingsBack, signalText } from "../stores/signals.store.js";
 import { aboutWork, afterResume, drain, keepQueue, kickGoal, planStarted, queuedWork, runningWork, stopWork } from "../services/run/queue.service.js";
 import { notePaused } from "../services/jobs/ticks.service.js";
@@ -35,6 +36,13 @@ export const runRoutes: Route[] = [
     const answer = await once.run(keyOf(req.headers["x-idempotency-key"]), "send", () => sendMessage(body), (via) => (via === "steer" ? STEERED : null));
     return send(res, answer.status, answer.body);
   }),
+
+  // The ADHD version of a reply ({ text }): kept once written, so asking again costs nothing (adhdversion.service.ts).
+  post("/api/adhd-version", { text }, async ({ res, body }) => {
+    if (!body.text.trim()) throw refuse(400, "There's no reply to rewrite.");
+    const v = await adhdVersion(body.text);
+    return send(res, 200, { ok: true, text: v.text, kept: v.kept });
+  }, { fails: 502 }),
 
   // Every run still to rate, newest first: the Rate page's waterfall (feedback.service.ts).
   get("/api/unrated", ({ res }) => send(res, 200, { runs: unratedList() })),

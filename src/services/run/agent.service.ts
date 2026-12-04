@@ -13,9 +13,10 @@ import { continuityBlock, ensureWorkspace, recordSession, type SessionSource } f
 import { meaningFor, prepareMeaning } from "../memory/meaning.service.js";
 import { aboutBlock } from "../../stores/memlog.store.js";
 import { outpostBlock } from "../../config/outpost.js";
+import { ADHD_STYLE } from "../../config/replystyle.js";
 import { logAboutRelevant } from "../../stores/recalllog.store.js";
 import { requestText, type RequestContent } from "./attachments.service.js";
-import { agentSettings, campRuntime, compactAt, DEFAULT_TURNS, TURN_EXTENSIONS, type Effort, type Runtime } from "../outposts/settings.service.js";
+import { adhdRepliesOn, agentSettings, campRuntime, compactAt, DEFAULT_TURNS, TURN_EXTENSIONS, type Effort, type Runtime } from "../outposts/settings.service.js";
 import { runClaudeCode, SIDE_BY_SIDE } from "../../providers/claude-code.provider.js";
 import type { CliFailure, CliResult, CliRun } from "../../providers/clirun.provider.js";
 import { ProviderError, maySend, otherModel, providerChat } from "../../providers/providers.provider.js";
@@ -307,6 +308,7 @@ export async function runAgent(
     !opts.plain && projectBlock(spec.id, undefined, taskText, meaning),
     leftOutBlock(),
     !opts.plain && feedbackBlock(spec.id, currentProjectId()),
+    adhdRepliesOn() && ADHD_STYLE, // Settings → General, or /adhd: here, so switching it leaves the fixed part cached
     opts.extraSystem,
   ]);
   // What's said about models names the one answering, so it's worked out for each route.
