@@ -1,6 +1,6 @@
 // The page's connection to the camp: the panels' state (/api/state) and the live event stream.
 
-import { CREW_BROWSING, RUN_DONE, sayMoment } from "./bus.service.ts";
+import { CREW_BROWSING, RUN_DONE, RUN_ENDED, sayMoment, type RunEnded } from "./bus.service.ts";
 import { ASK_NOTIFY_TITLES } from "../feed/asks.ts";
 import type { FeedStore } from "../feed/store.ts";
 import { spaced } from "../utils/format.ts";
@@ -25,6 +25,7 @@ export function handleEvent(store: FeedStore, e: CampEvent, opts: { replaying: b
     const started = before.open[e.id]?.started;
     if (started && Date.now() - started > 60_000 && !opts.replaying) notify(`${outpostName()}: ${w("expedition")} ${e.status === "done" ? "finished" : spaced(e.status)}`, e.text, e.status === "done" ? "done" : "fail");
     if (e.status === "done" && !opts.replaying) window.dispatchEvent(new Event(RUN_DONE));
+    window.dispatchEvent(new CustomEvent<RunEnded>(RUN_ENDED, { detail: { id: e.id, status: e.status, text: e.text ?? "" } }));
     if (!opts.replaying && (e.status === "done" || e.status === "error")) sayMoment(e.status === "done" ? "done" : "failed");
   }
   // (The Claude Code runtime names its tools mcp__camp__browser_open.)

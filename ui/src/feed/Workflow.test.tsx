@@ -14,7 +14,7 @@ import { Findings, fixRequest, parseFindings, postRequest } from "./Findings.tsx
 import { WorksInRepo } from "./context/WorksInRepo.tsx";
 import { AskCard } from "./AskCard.tsx";
 import { askOutcome } from "./asks.ts";
-import { NextStep, WorkStrip, commitStart, prSays, stageOf } from "./NextStep.tsx";
+import { NextStep, WorkStrip, prSays, stageOf } from "./NextStep.tsx";
 import { CommitDialog } from "./CommitDialog.tsx";
 import { PrDialog } from "./PrDialog.tsx";
 import { WorkspaceBox } from "./Workspaces.tsx";
@@ -128,13 +128,14 @@ test("a pull request: the title and description are drafted for you to change, a
   const title = await within(dialog).findByLabelText("Title") as HTMLInputElement;
   expect(title.value).toBe("MP-544: Open button");
   expect((within(dialog).getByLabelText("Description") as HTMLTextAreaElement).value).toBe(DRAFT.body);
-  expect(calls).toEqual([{ url: "/api/repo/pr/draft", body: { link: "web", path: W.path, base: "abc123", expedition: "run1" } }]);
+  expect(calls[0]).toEqual({ url: "/api/repo/pr/draft", body: { link: "web", path: W.path, base: "abc123", expedition: "run1" } });
+  await waitFor(() => expect(calls[1]).toMatchObject({ url: "/api/send", body: { replyTo: "run1", aside: true } })); // the Scribe, sent in to write it properly
   expect(within(dialog).getByText(/This pushes/).textContent).toContain("MP-544-open-button");
   fireEvent.change(title, { target: { value: "MP-544: An Open button on citations" } });
   fireEvent.change(within(dialog).getByLabelText("Description"), { target: { value: "My own words." } });
   fireEvent.click(within(dialog).getByRole("button", { name: "Push and open it" }));
   await waitFor(() => expect(onDone).toHaveBeenCalledWith({ ok: true, url: "https://github.com/o/r/pull/7", jira: "Commented on MP-544." }));
-  expect(calls[1]).toEqual({ url: "/api/repo/pr", body: { link: "web", path: W.path, title: "MP-544: An Open button on citations", body: "My own words.", expedition: "run1" } });
+  expect(calls[2]).toEqual({ url: "/api/repo/pr", body: { link: "web", path: W.path, title: "MP-544: An Open button on citations", body: "My own words.", expedition: "run1" } });
 });
 
 test("a branch that already has a pull request: the dialog updates that one; a refusal is shown and the dialog stays", async () => {
@@ -193,13 +194,6 @@ test("the stage a branch is at, from what the camp knows", () => {
   expect(stageOf({ running: false, ok: true, st: { changed: 0, commits: 3, ahead: 1 }, pr: pr({ state: "MERGED" }) })).toBe("merged");
 });
 
-test("a commit message starts from the conversation's title, led by its ticket once", () => {
-  expect(commitStart("Open button on citations", "MP-544")).toBe("MP-544: Open button on citations");
-  expect(commitStart("Work on MP-544: Open button on file citations", "MP-544")).toBe("MP-544: Open button on file citations");
-  expect(commitStart("Fix the nav")).toBe("Fix the nav");
-  expect(commitStart("A long title cut sh…")).toBe("A long title cut sh");
-});
-
 test("after answering feedback: commits the pull request doesn't have yet are one Push away", async () => {
   let ahead = 2;
   answer = (url) => (url.startsWith("/api/repo/status") ? { json: { ...standing(0, 3), ahead } } : { json: { ok: true, pushed: "c1788d3 to origin/MP-544-open-button" } });
@@ -215,7 +209,10 @@ test("after answering feedback: commits the pull request doesn't have yet are on
 
 test("uncommitted changes: the next step is Commit, in a dialog with the ticket in the message", async () => {
   let st = standing(2, 0);
-  answer = (url) => (url.startsWith("/api/repo/status") ? { json: st } : { json: { ok: true, commit: "8f3bca1 MP-544: Open button" } });
+  answer = (url) => (url.startsWith("/api/repo/status") ? { json: st }
+    : url === "/api/repo/commit/draft" ? { json: { message: "MP-544: Open button on citations" } } // the server's (draftCommit)
+    : url === "/api/send" ? { json: { ok: true, id: "scribe1", position: 0 } } // the Scribe, sent in (ScribeDraft.test.tsx)
+    : { json: { ok: true, commit: "8f3bca1 MP-544: Open button" } });
   render(<NextStep ws={WS} running={false} status="done" title="Open button on citations" ticket="MP-544" lastRun="run1" />);
   const strip = screen.getByRole("group", { name: "Where this work stands" });
   expect((await within(strip).findByRole("status")).textContent).toBe("2 uncommitted files.");
@@ -226,7 +223,8 @@ test("uncommitted changes: the next step is Commit, in a dialog with the ticket 
   expect(within(strip).getAllByRole("menuitem").map((b) => b.textContent)).toEqual(["Remove the worktree"]);
   fireEvent.click(within(strip).getByRole("button", { name: "Commit…" }));
   const dialog = await screen.findByRole("dialog", { name: "Commit to MP-544-open-button" });
-  expect((within(dialog).getByLabelText("Message") as HTMLTextAreaElement).value).toBe("MP-544: Open button on citations");
+  await waitFor(() => expect((within(dialog).getByLabelText("Message") as HTMLTextAreaElement).value).toBe("MP-544: Open button on citations"));
+  expect(calls.find((c) => c.url === "/api/repo/commit/draft")!.body).toEqual({ link: "web", path: W.path, expedition: "run1" });
   st = standing(0, 1);
   fireEvent.click(within(dialog).getByRole("button", { name: "Commit" }));
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
@@ -337,7 +335,7 @@ test("a repository's own, on its row in Files: no stages or branch, and nothing 
 test("the commit dialog: a refusal from git is shown and the dialog stays", async () => {
   answer = () => ({ status: 400, json: { error: "nothing to commit, working tree clean" } });
   const onDone = vi.fn(), onClose = vi.fn();
-  render(<CommitDialog w={W} branch="main" changed={1} start="Fix the nav" onClose={onClose} onDone={onDone} />);
+  render(<CommitDialog w={W} branch="main" changed={1} onClose={onClose} onDone={onDone} />);
   const dialog = screen.getByRole("dialog", { name: "Commit to main" });
   expect(within(dialog).getByText(/the 1 changed file/)).toBeTruthy();
   fireEvent.change(within(dialog).getByLabelText("Message"), { target: { value: "  " } });

@@ -25,6 +25,7 @@ import { allTurns, shortened, type Turn } from "../../stores/threads.store.js";
 import { advanceTicket } from "./tickets.service.js";
 import { clip } from "../../utils/helpers.js";
 import { plural } from "../../utils/text.js";
+import { commitStart } from "../../shared/drafts.js";
 
 // ---------- Shared ----------
 // GitHub's review decision on a pull request, as the camp keeps it.
@@ -73,12 +74,28 @@ export function checksIn(reply: string, link: string): string[] {
 
 // expedition: the run whose card you clicked (it says which conversation this is). base: the
 // commit the work started from; without it, everything the branch has that its upstream's default doesn't.
+// The conversation a worktree's work is in: the run named, else the latest that worked in it.
+function turnsOf(w: Where, expedition?: string): { hit?: Turn; mine: Turn[] } {
+  const turns = allTurns();
+  const hit = (expedition ? turns.find((t) => t.expedition === expedition) : undefined) ?? [...turns].reverse().find((t) => t.workspaces?.[w.link]?.path === w.path);
+  return { hit, mine: hit ? turns.filter((t) => t.thread === hit.thread) : [] };
+}
+
+// Where a commit message starts, the same from every Commit button: the conversation's title (else
+// its first request), led by its ticket. The Scribe then writes the real one (src/shared/drafts.ts).
+export async function draftCommit(w: Where, opts: { expedition?: string } = {}): Promise<{ message: string }> {
+  await checked(w);
+  const { hit, mine } = turnsOf(w, opts.expedition);
+  const key = mine.find((t) => t.jira)?.jira ?? mine.find((t) => t.linear)?.linear;
+  const titled = hit ? history().conversations.find((c) => c.id === hit.thread)?.title : undefined;
+  const subject = titled ?? (mine[0] ? titleOf(mine[0].task) : "");
+  return { message: clip(commitStart(subject, key).replace(/\s+/g, " ").trim(), 72) };
+}
+
 export async function draftPullRequest(w: Where, opts: { expedition?: string; base?: string; ask?: typeof askSmall } = {}): Promise<PrDraft> {
   const dir = await checked(w);
   const branch = await tryGit(dir, ["rev-parse", "--abbrev-ref", "HEAD"]);
-  const turns = allTurns();
-  const hit = (opts.expedition ? turns.find((t) => t.expedition === opts.expedition) : undefined) ?? [...turns].reverse().find((t) => t.workspaces?.[w.link]?.path === w.path);
-  const mine = hit ? turns.filter((t) => t.thread === hit.thread) : [];
+  const { hit, mine } = turnsOf(w, opts.expedition);
   const first = mine[0];
   const last = [...mine].reverse().find((t) => !t.aside && t.status === "done" && t.reply.trim());
   const jira = mine.find((t) => t.jira)?.jira, linear = jira ? undefined : mine.find((t) => t.linear)?.linear, key = jira ?? linear;
