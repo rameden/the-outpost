@@ -1,0 +1,33 @@
+/* ---------- A game's bar and paused pill (components/GameBar.tsx) ----------
+   Shared by the games over the page (Barnstorm is ui/src/egg).
+   The browser extension lifts these out with Barnstorm's own (scripts/extension-build.ts). */
+/* The bar: one slim strip along the bottom with the numbers, the keys, and the
+   buttons. Square and plain, like the plane. Whatever doesn't fit is let go from the right:
+   the keys first, on a window too narrow for them. */
+.game-bar { position: absolute; inset: auto 0 0 0; height: 34px; display: flex; align-items: center; gap: 14px; padding: 0 10px 0 14px; pointer-events: auto; overflow: hidden; white-space: nowrap; background: var(--surface); color: var(--text); border-top: 2px solid var(--text); font: 12px/1 var(--mono); }
+.game-bar h2 { margin: 0; flex: none; font: 700 12px/1 var(--mono); letter-spacing: .14em; text-transform: uppercase; }
+.game-bar dl { margin: 0; flex: none; display: flex; gap: 14px; }
+.game-bar dl > div { display: flex; align-items: baseline; gap: 6px; }
+.game-bar dt { color: var(--muted); text-transform: uppercase; letter-spacing: .06em; font-size: 11px; }
+.game-bar dd { margin: 0; font-weight: 700; font-variant-numeric: tabular-nums; }
+.game-status { margin: 0; flex: none; padding: 3px 6px; border: 2px solid var(--text); font-weight: 700; text-transform: uppercase; letter-spacing: .04em; font-variant-numeric: tabular-nums; }
+.game-status.loud { background: var(--text); color: var(--surface); }
+.game-keys { margin: 0 0 0 auto; flex: 0 1 auto; min-width: 0; overflow: hidden; display: flex; gap: 10px; color: var(--muted); font-size: 11px; }
+.game-keys span { flex: none; }
+.game-keys kbd { border-radius: 0; font-size: 11px; padding: 0 3px; }
+/* Which game, and Reset / Land: small square buttons. The game you're in is filled. */
+.game-modes, .game-actions { flex: none; display: flex; }
+.game-actions { gap: 6px; }
+.game-keys + .game-actions { margin-left: 0; }
+.game-bar button { padding: 3px 8px; background: var(--surface); color: var(--text); border: 2px solid var(--text); border-radius: 0; font: 700 11px/1.2 var(--mono); text-transform: uppercase; letter-spacing: .06em; }
+.game-modes button + button { margin-left: -2px; }
+.game-bar button:hover, .game-modes button.on { background: var(--text); color: var(--surface); }
+.game-bar button:focus-visible { border-radius: 0; }
+@media (max-width: 1080px) { .game-keys { display: none; } .game-actions { margin-left: auto; } }
+/* Paused: just a pill in the corner to come back by. */
+.game-paused { position: absolute; left: 12px; bottom: 12px; display: flex; align-items: center; gap: 10px; padding: 5px 6px 5px 10px; pointer-events: auto; white-space: nowrap; background: var(--surface); color: var(--text); border: 2px solid var(--text); box-shadow: 3px 3px 0 var(--text); font: 12px/1 var(--mono); }
+.game-paused h2 { margin: 0; font: 700 12px/1 var(--mono); letter-spacing: .14em; text-transform: uppercase; }
+.game-paused p { margin: 0; color: var(--muted); font-variant-numeric: tabular-nums; }
+.game-paused button { padding: 3px 8px; background: var(--surface); color: var(--text); border: 2px solid var(--text); border-radius: 0; font: 700 11px/1.2 var(--mono); text-transform: uppercase; letter-spacing: .06em; }
+.game-paused button:hover { background: var(--text); color: var(--surface); }
+.game-paused button:focus-visible { border-radius: 0; }

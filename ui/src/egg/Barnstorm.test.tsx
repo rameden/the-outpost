@@ -214,12 +214,12 @@ test("the bar along the bottom holds the numbers and the buttons, and switches t
   const onClose = vi.fn();
   render(<Barnstorm onClose={onClose} />);
   const bar = screen.getByRole("region", { name: "Barnstorm" });
-  expect(bar.className).toBe("barnstorm-bar");
+  expect(bar.className).toBe("game-bar");
   // It starts on wrecking the page.
   const wreck = screen.getByRole("button", { name: "Wreck" }), sortie = screen.getByRole("button", { name: "Sortie" });
   expect([wreck.getAttribute("aria-pressed"), sortie.getAttribute("aria-pressed")]).toEqual(["true", "false"]);
   expect([...bar.querySelectorAll("dt")].map((d) => d.textContent)).toEqual(["Score", "Best", "Wrecked", "Rebuilt"]);
-  expect(bar.querySelector(".barnstorm-keys")?.textContent).toContain("throttle");
+  expect(bar.querySelector(".game-keys")?.textContent).toContain("throttle");
 
   // The Sortie: its own numbers and keys, in the same bar, over the same page.
   fireEvent.click(sortie);
@@ -227,7 +227,7 @@ test("the bar along the bottom holds the numbers and the buttons, and switches t
   expect(screen.getByRole("button", { name: "Sortie" }).getAttribute("aria-pressed")).toBe("true");
   expect([...now.querySelectorAll("dt")].map((d) => d.textContent)).toEqual(["Score", "Best", "Stage", "Lives", "Loops", "Guns"]);
   expect([...now.querySelectorAll("dd")].slice(2).map((d) => d.textContent)).toEqual(["1", "3", "3", "1"]);
-  expect(now.querySelector(".barnstorm-keys")?.textContent).toContain("loop");
+  expect(now.querySelector(".game-keys")?.textContent).toContain("loop");
   expect(now.parentElement?.className).toBe("barnstorm sortie");
   // Its keys are the game's too (X is the loop), and Esc and Land still put it down.
   for (const key of ["ArrowLeft", " ", "x", "X"]) expect(press(key)).toBe(false);
@@ -271,12 +271,12 @@ test("a game can be paused and picked up again: it gets out of the way, and is s
   for (const start of ["Wreck", "Sortie"]) {
     fireEvent.click(screen.getByRole("button", { name: start }));
     const sky = document.querySelector("canvas")!;
-    const before = [...document.querySelectorAll(".barnstorm-bar dd")].map((d) => d.textContent);
+    const before = [...document.querySelectorAll(".game-bar dd")].map((d) => d.textContent);
     expect(press("ArrowUp")).toBe(false); // the game has the keys
 
     fireEvent.click(screen.getByRole("button", { name: "Pause" }));
     // No bar, no sky: a pill in the corner, saying what's paused.
-    expect(document.querySelector(".barnstorm-bar")).toBeNull();
+    expect(document.querySelector(".game-bar")).toBeNull();
     expect(document.querySelector(".barnstorm")?.className).toContain("paused");
     const pill = screen.getByRole("region", { name: "Barnstorm, paused" });
     expect(pill.textContent).toContain(`Paused · ${start}`);
@@ -287,7 +287,7 @@ test("a game can be paused and picked up again: it gets out of the way, and is s
 
     fireEvent.click(screen.getByRole("button", { name: "Resume" }));
     expect(document.querySelector("canvas")).toBe(sky); // the same game, not a new one
-    expect([...document.querySelectorAll(".barnstorm-bar dd")].map((d) => d.textContent)).toEqual(before);
+    expect([...document.querySelectorAll(".game-bar dd")].map((d) => d.textContent)).toEqual(before);
     expect(document.activeElement).toBe(document.body); // the keys are the game's again
     expect(press("ArrowUp")).toBe(false);
     // P pauses too.
@@ -311,7 +311,7 @@ test("whoever shows the game can keep the pause themselves, as the app does for 
   fireEvent.click(screen.getByRole("button", { name: "Resume" }));
   expect(onResume).toHaveBeenCalledTimes(1);
   rerender(<Barnstorm onClose={() => {}} paused={false} onPause={onPause} onResume={onResume} />);
-  expect(screen.getByRole("region", { name: "Barnstorm" }).className).toBe("barnstorm-bar");
+  expect(screen.getByRole("region", { name: "Barnstorm" }).className).toBe("game-bar");
 });
 
 test("a box that lets a bullet through isn't worked out again for every pixel of the bullet's flight", () => {

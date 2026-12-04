@@ -34,10 +34,11 @@ export function stylesheet(dir = join(ROOT, "ui", "src", "styles")): string {
   return [...index.matchAll(/^@import "\.\/([^"]+)";$/gm)].map(([, file]) => readFileSync(join(dir, file), "utf8")).join("");
 }
 
-// Everything from the game's heading to the end of the file is the game's. Of that, the rules on
-// the page's own elements (what's been shot) are for the page; the rest is the bar and the pill,
-// and goes inside the extension's shadow root after its own few (tokens.css). One rule is for
-// Mae's top bar, and is left out.
+// Everything from the game's heading on is the game's: barnstorm.css, then games.css (the bar and
+// the paused pill it shares with other games), which index.css pulls in right after it. Of that,
+// the rules on the page's own elements (what's been shot) are for the page; the rest is the sky,
+// the bar and the pill, and goes inside the extension's shadow root after its own few
+// (tokens.css). One rule is for Mae's top bar, and is left out.
 const MARK = "/* ---------- Barnstorm, the easter egg (ui/src/egg) ---------- */";
 export function gameStyles(sheet: string): { page: string; overlay: string } {
   const at = sheet.indexOf(MARK);
@@ -47,7 +48,7 @@ export function gameStyles(sheet: string): { page: string; overlay: string } {
   const page = lines.filter(forPage), overlay = lines.filter((l) => !forPage(l) && !l.startsWith(".icon-btn"));
   // If the stylesheet has been rearranged so these no longer hold, say so here and not in a broken extension.
   if (page.length !== 6) throw new Error(`Expected 6 rules for the page (hidden parts, four edges, hidden words) and found ${page.length}.`);
-  if (!overlay.some((l) => l.startsWith(".barnstorm-bar ")) || !overlay.some((l) => l.startsWith(".barnstorm-paused "))) throw new Error("The bar's or the paused pill's styles are missing.");
+  if (!overlay.some((l) => l.startsWith(".game-bar ")) || !overlay.some((l) => l.startsWith(".game-paused "))) throw new Error("The bar's or the paused pill's styles are missing (ui/src/styles/games.css, after barnstorm.css).");
   return { page: page.join("\n") + "\n", overlay: overlay.join("\n") };
 }
 
