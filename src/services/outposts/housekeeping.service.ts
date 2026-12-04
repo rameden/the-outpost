@@ -32,7 +32,7 @@ import { allTurns, compactThreads, threadLines } from "../../stores/threads.stor
 import { campMode, type Tool } from "../../tools/tools.tool.js";
 import { canon } from "../../utils/platform.js";
 import { pruneUploads, uploadBatches, MIN_AGE_DAYS } from "./uploads.service.js";
-import { say, w as word } from "../crew/words.service.js";
+import { a as aWord, say, w as word } from "../crew/words.service.js";
 import { DAY_MS as DAY } from "../../utils/time.js";
 
 const run = promisify(execFile);
@@ -114,7 +114,7 @@ async function unusedWorktrees(now: number): Promise<{ spare: Spare[]; held: Hel
       else {
         const upstream = await tryGit(path, ["rev-parse", "--abbrev-ref", "@{u}"]);
         if (upstream && (await tryGit(path, ["rev-list", "--count", "@{u}..HEAD"])) === "0") why = `pushed to ${upstream}`;
-        else if (onBranch && quest) why = "left by a quest that has ended";
+        else if (onBranch && quest) why = `left by ${aWord("quest")} that has ended`;
         else if (onBranch && idle) why = `unused since ${day(since)}`;
       }
       if (why) spare.push({ link: repo.link, path, branch: w.branch, why, bytes: await diskSize(path) });

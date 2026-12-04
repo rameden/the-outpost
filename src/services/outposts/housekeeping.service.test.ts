@@ -109,7 +109,7 @@ test("the report lists every step with something to clean, with what's given up,
   assert.match(said(landed), /already in main/);
   assert.match(said(squashed), /already in main/, "a squash-merged branch has landed too");
   assert.match(said(idle), /unused since \d{4}-\d{2}-\d{2}/);
-  assert.match(said(questLeft), /left by a quest that has ended/);
+  assert.match(said(questLeft), /left by an? \w+ that has ended/);
   assert.ok(!by.worktrees.items.some((i) => i.includes(working!.path)), "a quest still working keeps its worktree");
   // The quest finishes: its worktree comes down by itself and is never housekeeping's.
   assert.equal((await quests.closeQuestTree(working!, "Artificer")).state, "unchanged");
