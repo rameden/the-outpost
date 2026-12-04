@@ -34,6 +34,16 @@ test("a write-up shows front end then back end, new features marked, each linked
   await waitFor(() => expect(ask).toHaveBeenCalledWith("/api/releases/refresh", {}));
 });
 
+test("only the latest day's write-up marks its big features New", async () => {
+  const older = { ...DATA.releases[0], id: "b", from: "2026-11-21T12:00:00Z", to: "2026-11-23T10:00:00Z",
+    frontend: [{ title: "An old page", detail: "", major: true, prs: [7] }] };
+  render(<ReleaseDrawer open ask={asker({ ...DATA, releases: [DATA.releases[0], older] })} onToggle={() => {}} />);
+  const [latest, before] = await screen.findAllByRole("region", { name: /Release notes for/ });
+  expect(within(latest).getByText("New")).toBeTruthy();
+  expect(within(before).getByText("An old page")).toBeTruthy();
+  expect(within(before).queryByText("New")).toBeNull();
+});
+
 test("each side's header folds its notes away and brings them back", async () => {
   render(<ReleaseDrawer open ask={asker(DATA)} onToggle={() => {}} />);
   const front = await screen.findByRole("button", { name: /Front end/ });

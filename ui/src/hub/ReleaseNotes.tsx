@@ -51,6 +51,7 @@ function OpenDrawer({ onToggle, ask }: { onToggle: () => void; ask: Ask }) {
 
 export function ReleaseNotes({ data, error, checking, checkNow }: Notes) {
   const list = data?.releases ?? [];
+  const latest = latestDay(list);
   const next = data?.checked ? new Date(new Date(data.checked).getTime() + 2 * DAY) : null;
   return (
     <section className="hub-notes-panel" aria-label="Release notes">
@@ -62,19 +63,23 @@ export function ReleaseNotes({ data, error, checking, checkNow }: Notes) {
         {checking && <div className="hub-notes-checking" role="status"><Icon name="refresh" />Looking for pull requests merged since the last write-up, and writing them up. This can take a minute.</div>}
         {(error || data?.error) && <div className="hist-empty" role="alert">Couldn't read the merged pull requests: {error || data?.error}</div>}
         {data && !list.length && <div className="hist-empty">No release notes yet. A running outpost writes the first a minute after it starts, from the last two weeks of merged pull requests, or <button type="button" className="linkish" onClick={() => void checkNow()}>write them now</button>.</div>}
-        {list.map((r) => <ReleaseCard key={r.id} r={r} />)}
+        {list.map((r) => <ReleaseCard key={r.id} r={r} fresh={dayOf(r.to) === latest} />)}
       </div>
     </section>
   );
 }
 
-function ReleaseCard({ r }: { r: Release }) {
+// Only the latest day's write-ups call their big features New; older ones keep them first, unmarked.
+const dayOf = (iso: string) => new Date(iso).toDateString();
+const latestDay = (list: Release[]) => list.length ? new Date(Math.max(...list.map((r) => Date.parse(r.to)))).toDateString() : "";
+
+function ReleaseCard({ r, fresh }: { r: Release; fresh: boolean }) {
   const url = new Map(r.prs.map((p) => [p.number, p.url]));
   return (
     <section className="release" aria-label={`Release notes for ${day(r.to)}`}>
       <div className="section-label">{day(r.from)} – {day(r.to)} · {r.prs.length} {plural(r.prs.length, "pull request")}</div>
       {([["frontend", "Front end"], ["backend", "Back end"]] as const).map(([side, title]) => r[side].length > 0 && (
-        <ReleaseSide key={side} title={title} notes={r[side]} url={url} />
+        <ReleaseSide key={side} title={title} notes={r[side]} url={url} fresh={fresh} />
       ))}
       {!r.byModel && <div className="meta">Listed one line per pull request: the model couldn't be reached to sum them up.</div>}
     </section>
@@ -82,7 +87,7 @@ function ReleaseCard({ r }: { r: Release }) {
 }
 
 // Front end or back end: a header that folds its notes away and opens them again.
-function ReleaseSide({ title, notes, url }: { title: string; notes: Note[]; url: Map<number, string> }) {
+function ReleaseSide({ title, notes, url, fresh }: { title: string; notes: Note[]; url: Map<number, string>; fresh: boolean }) {
   const [open, setOpen] = useState(true);
   return (
     <div className={open ? "release-side" : "release-side folded"}>
@@ -93,7 +98,7 @@ function ReleaseSide({ title, notes, url }: { title: string; notes: Note[]; url:
       </h3>
       {open && (
         <ul>
-          {ordered(notes).map((n, i) => <NoteLine key={i} n={n} url={url} />)}
+          {ordered(notes).map((n, i) => <NoteLine key={i} n={n} url={url} fresh={fresh} />)}
         </ul>
       )}
     </div>
@@ -104,11 +109,11 @@ function ReleaseSide({ title, notes, url }: { title: string; notes: Note[]; url:
 const newest = (n: Note) => Math.max(0, ...n.prs);
 export const ordered = (notes: Note[]) => [...notes].sort((a, b) => Number(b.major) - Number(a.major) || newest(b) - newest(a));
 
-function NoteLine({ n, url }: { n: Note; url: Map<number, string> }) {
+function NoteLine({ n, url, fresh }: { n: Note; url: Map<number, string>; fresh: boolean }) {
   return (
     <li className={n.major ? "release-note major" : "release-note"}>
       <div>
-        {n.major && <span className="pill release-major">New</span>}
+        {n.major && fresh && <span className="pill release-major">New</span>}
         <b>{n.title}</b>
         {n.prs.map((x) => <a key={x} className="release-pr" href={url.get(x)} target="_blank" rel="noreferrer">#{x}</a>)}
       </div>
