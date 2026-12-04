@@ -1,6 +1,7 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { signIn } from "./services/api.service.ts";
+import { arriving } from "./starloop/arriving.ts";
 import { startThemes } from "./stores/themes.store.ts";
 import { readyChimeOnFirstGesture } from "./services/chime.service.ts";
 import { SignIn } from "./components/SignIn.tsx";
@@ -19,6 +20,10 @@ installErrorReporting();
 // The notification chime can only sound after a click, so it's set up on the first one.
 readyChimeOnFirstGesture();
 
+// Opened by a launch from the star chart: the chart's star loop went to it held on the mark, which
+// covers this page until it's drawn and then bursts, letting it in (starloop/arrive.ts).
+const arrival = arriving() ? import("./starloop/arrive.ts").then((m) => m.holdMark(), () => null) : null;
+
 // The feed lives outside React, so it carries on across reconnects and hot reloads.
 const store = createFeedStore();
 
@@ -30,6 +35,8 @@ const root = createRoot(document.getElementById("root")!);
 const show = (signedIn: boolean) => root.render(<StrictMode><PageBoundary>{signedIn ? <App store={store} /> : <SignIn />}</PageBoundary></StrictMode>);
 void signIn().then((signedIn) => {
   show(signedIn);
+  // Two frames on, the page has been drawn under the mark.
+  void arrival?.then((burst) => requestAnimationFrame(() => requestAnimationFrame(() => burst?.())));
   // The code highlighter isn't part of what the page opens with. Once the page has had time to
   // draw, fetch it anyway, so the first code block rarely has to wait for its colours.
   if (signedIn) setTimeout(() => { void loadHighlighter().catch(() => { /* asked for again when there's code */ }); }, HIGHLIGHTER_AFTER_MS);

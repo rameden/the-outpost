@@ -53,7 +53,7 @@ describe("the star chart page", () => {
     expect(screen.getByText("3 hours ago")).toBeTruthy();
     expect(screen.getByText("localhost:4748")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Launch" }));
-    await waitFor(() => expect(go).toHaveBeenCalledWith("http://127.0.0.1:4748/#k=abc"));
+    await waitFor(() => expect(go).toHaveBeenCalledWith("http://127.0.0.1:4748/?arrive=1#k=abc"));
     expect(calls.find((c) => c.path === "/api/launch")?.body).toEqual({ id: "work" });
   });
 
@@ -66,7 +66,7 @@ describe("the star chart page", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Outpost Work, stopped" }), { clientX: 300, clientY: 200 });
     // The panel opened and the chart moved over: the second click lands on the sky where Work was.
     fireEvent.click(screen.getByRole("main"), { clientX: 302, clientY: 201 });
-    await waitFor(() => expect(go).toHaveBeenCalledWith("http://127.0.0.1:4748/#k=abc"));
+    await waitFor(() => expect(go).toHaveBeenCalledWith("http://127.0.0.1:4748/?arrive=1#k=abc"));
     expect(calls.find((c) => c.path === "/api/launch")?.body).toEqual({ id: "work" });
   });
 
@@ -192,7 +192,7 @@ describe("the star chart's first words: what The Outpost is, and what to do next
     expect(next.getByText("Launch one to go in: it starts, and this page takes you to it, signed in. Or pick another on the chart.")).toBeTruthy();
     expect(next.queryByRole("button", { name: /^Enter/ })).toBeNull();
     fireEvent.click(next.getByRole("button", { name: "Launch Work" }));
-    await waitFor(() => expect(go).toHaveBeenCalledWith("http://127.0.0.1:4748/#k=abc"));
+    await waitFor(() => expect(go).toHaveBeenCalledWith("http://127.0.0.1:4748/?arrive=1#k=abc"));
     expect(calls.find((c) => c.path === "/api/launch")?.body).toEqual({ id: "work" });
   });
 
