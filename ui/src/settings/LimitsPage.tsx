@@ -7,7 +7,7 @@ import type { CampState } from "../types/camp.ts";
 import { tryIt } from "../components/StatusLine.tsx";
 import { Row } from "./Row.tsx";
 
-export function Limits({ S, refresh }: { S: CampState; refresh: () => void }) {
+export function Limits({ S, refresh, onOpenModels }: { S: CampState; refresh: () => void; onOpenModels?: () => void }) {
   const sub = S.runtime === "claude-code";
   const range = (n: number) => Array.from({ length: n }, (_, i) => i + 1);
   function saveBudget(ev: FormEvent<HTMLFormElement>) {
@@ -43,24 +43,26 @@ export function Limits({ S, refresh }: { S: CampState; refresh: () => void }) {
         <label className="switch"><input type="checkbox" checked={S.settings.reviewChanges}
           onChange={(ev) => tryIt(() => api("/api/quest-checks", { review: ev.target.checked }), refresh)} /> {S.settings.reviewChanges ? "On" : "Off"}</label>
       </Row>
-      <Row label="Review with a different provider" help={`When a change is reviewed, the ${nameNow("Warden")} can be moved to a model from a different maker than the one that wrote it: a second model from the same family tends to miss what the first one missed. Only a provider you approve below is picked as that stand-in. It is sent the diff and the files the ${nameNow("Warden")} reads, and it bills you for the review. When none can take it (not approved, not connected, cooling down, too small a model, or over the budget) the ${nameNow("Warden")} reviews on its own model as before, and the feed says which it was. This covers only the stand-in: a ${nameNow("Warden")} you've put on Auto, or on another provider's model, runs where that sends it.`}>
+      <Row label="Review with a different provider" help={`When a change is reviewed, the ${nameNow("Warden")} can be moved to a model from a different maker than the one that wrote it: a second model from the same family tends to miss what the first one missed. Only a provider you've approved under Settings → Models (the same tick as for confidential projects), or a runner you've switched on there, is picked as that stand-in. It is sent the diff and the files the ${nameNow("Warden")} reads, and it bills you for the review. When none can take it (not approved, not connected, cooling down, too small a model, or over the budget) the ${nameNow("Warden")} reviews on its own model as before, and the feed says which it was. This covers only the stand-in: a ${nameNow("Warden")} you've put on Auto, or on another provider's model, runs where that sends it.`}>
         <label className="switch"><input type="checkbox" checked={S.settings.reviewOtherProvider === true}
           onChange={(ev) => tryIt(() => api("/api/quest-checks", { otherProvider: ev.target.checked }), refresh)} /> {S.settings.reviewOtherProvider === true ? "On" : "Off"}</label>
       </Row>
-      {S.settings.reviewOtherProvider === true && (
-        <Row label="Providers that may review changes" wide>
-          {(S.settings.reviewers ?? []).length ? (S.settings.reviewers ?? []).map((r) => (
-            <label key={r.id} className="fb-keep prov-approve">
-              <input type="checkbox" checked={r.approved}
-                onChange={(ev) => tryIt(() => api("/api/quest-checks", { reviewer: { id: r.id, on: ev.target.checked } }), refresh)} />
-              {r.name} may review changes{r.usable ? "" : " (not connected now)"}
-              <span className="field-hint">{r.approved
-                ? `${r.name} may be picked to stand in as the reviewer. Each time it is, it's sent the diff and the files the ${nameNow("Warden")} reads, and bills you for that review (on your key or your plan with it).`
-                : `Until you tick this, ${r.name} is never picked to stand in as the reviewer. Ticked, it may be, and each time it's sent the diff and the files the ${nameNow("Warden")} reads, and bills you for it. (A ${nameNow("Warden")} on Auto, or on one of its models, runs there either way.)`}</span>
-            </label>
-          )) : <p className="set-note">No other provider is connected. Connect one, or switch on a runner, under Settings → Models; then approve it here.</p>}
-        </Row>
-      )}
+      {S.settings.reviewOtherProvider === true && (() => {
+        const all = S.settings.reviewers ?? [];
+        const can = all.filter((r) => r.approved);
+        const not = all.filter((r) => !r.approved);
+        const models = onOpenModels ? <button type="button" className="linkish" onClick={onOpenModels}>Settings → Models</button> : "Settings → Models";
+        return (
+          <Row label="Who may stand in as the reviewer" wide>
+            {!all.length ? <p className="set-note">No other provider is connected. Connect one, or switch on a runner, under {models}.</p> : <>
+              <p className="set-note">{can.length
+                ? <>{can.map((r) => r.name).join(", ")} may be picked. Each time one is, it's sent the diff and the files the {nameNow("Warden")} reads, and bills you for that review.</>
+                : <>None yet: no connected provider is approved.</>}</p>
+              {not.length > 0 && <p className="set-note">{not.map((r) => r.name).join(", ")} {not.length === 1 ? "isn't" : "aren't"} approved. Tick "approved for confidential projects" for {not.length === 1 ? "it" : "each"} under {models} to let {not.length === 1 ? "it" : "them"} review too.</p>}
+            </>}
+          </Row>
+        );
+      })()}
       <Row label="Watch open pull requests" help={`Every few minutes while ${w("hq")} is open, the ${w("camp")} looks (with the GitHub CLI, as you) at the pull requests of worktrees the ${w("crew")} worked in lately: failing checks, review comments, conflicts with the base. A conversation whose pull request needs you says so at its top, where one click sends the feedback to the ${w("crew")} in that conversation. Nothing is answered, pushed or merged until you click.`}>
         <label className="switch"><input type="checkbox" checked={S.settings.prWatch}
           onChange={(ev) => tryIt(() => api("/api/pr-watch", { on: ev.target.checked }), refresh)} /> {S.settings.prWatch ? "On" : "Off"}</label>

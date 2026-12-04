@@ -20,21 +20,20 @@ test("limits: budget, expeditions at once, and quests at once", async () => {
   ]);
 });
 
-test("review by another provider: off until turned on, and then only the providers approved here", async () => {
+test("review by another provider: off until turned on, and then names who may stand in, as approved under Models", async () => {
   const off = render(<Settings S={camp({ reviewOtherProvider: false, reviewers: [{ id: "openai", name: "OpenAI", approved: false, usable: true }] } as any)} section="limits" setSection={() => {}} refresh={() => {}} onAttachLink={() => {}} onClose={() => {}} />);
   const sw = within(screen.getByText("Review with a different provider").closest(".set-row") as HTMLElement).getByRole("checkbox") as HTMLInputElement;
   expect(sw.checked).toBe(false);
-  expect(screen.queryByText(/may review changes/)).toBeNull();
+  expect(screen.queryByText("Who may stand in as the reviewer")).toBeNull();
   await act(async () => { fireEvent.click(sw); });
   expect(posts.at(-1)).toEqual({ path: "/api/quest-checks", body: { otherProvider: true } });
   off.unmount();
 
-  render(<Settings S={camp({ reviewOtherProvider: true, reviewers: [{ id: "openai", name: "OpenAI", approved: false, usable: true }, { id: "copilot", name: "GitHub Copilot", approved: true, usable: false }] } as any)} section="limits" setSection={() => {}} refresh={() => {}} onAttachLink={() => {}} onClose={() => {}} />);
-  const openai = screen.getByRole("checkbox", { name: /OpenAI may review changes/ }) as HTMLInputElement;
-  expect(openai.checked).toBe(false);
-  expect(screen.getByText(/Until you tick this, OpenAI is never picked to stand in as the reviewer\. Ticked, it may be, and each time it's sent the diff and the files the Warden reads, and bills you for it\. \(A Warden on Auto, or on one of its models, runs there either way\.\)/)).toBeTruthy();
-  expect(screen.getByText(/GitHub Copilot may be picked to stand in as the reviewer\. Each time it is, it's sent the diff and the files the Warden reads, and bills you/)).toBeTruthy();
-  expect(screen.getByRole("checkbox", { name: /GitHub Copilot may review changes \(not connected now\)/ })).toBeTruthy();
-  await act(async () => { fireEvent.click(openai); });
-  expect(posts.at(-1)).toEqual({ path: "/api/quest-checks", body: { reviewer: { id: "openai", on: true } } });
+  const setSection = vi.fn();
+  render(<Settings S={camp({ reviewOtherProvider: true, reviewers: [{ id: "openai", name: "OpenAI", approved: true, usable: true }, { id: "groq", name: "Groq", approved: false, usable: true }] } as any)} section="limits" setSection={setSection} refresh={() => {}} onAttachLink={() => {}} onClose={() => {}} />);
+  expect(screen.getByText(/OpenAI may be picked\. Each time one is, it's sent the diff and the files the Warden reads, and bills you/)).toBeTruthy();
+  expect(screen.getByText(/Groq isn't approved\. Tick "approved for confidential projects" for it under/)).toBeTruthy();
+  expect(screen.queryAllByRole("checkbox", { name: /may review changes/ })).toHaveLength(0);
+  fireEvent.click(screen.getAllByRole("button", { name: "Settings → Models" })[0]);
+  expect(setSection).toHaveBeenCalledWith("models");
 });

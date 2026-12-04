@@ -79,7 +79,7 @@ export function reviewFloor(own: Pick<Route, "tier" | "effort"> | null, policy: 
 
 export type ReviewerInput = {
   on: boolean;                 // the setting: review with a different provider when possible
-  approved: string[];          // the providers you've approved to review changes (Claude, the camp's own, needs no approval)
+  approved: string[];          // the providers approved under Settings → Models, and runners switched on (Claude, the camp's own, needs no approval)
   own: string;                 // what the reviewer would run on: a model, or an Auto choice
   ownEffort?: Effort;
   ownTier: Tier | null;        // the tier of `own` (null: Auto, or a model Auto can't place)
@@ -88,7 +88,7 @@ export type ReviewerInput = {
   policy?: Policy;
 };
 
-export const NOT_APPROVED = "not approved to stand in as the reviewer (Settings → Limits & budget)";
+export const NOT_APPROVED = "not approved under Settings → Models";
 
 export function chooseReviewer(i: ReviewerInput): ReviewerChoice {
   const policy = i.policy ?? POLICY;

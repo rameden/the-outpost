@@ -60,8 +60,8 @@ function Provider({ p, refresh, away }: { p: ModelProvider; refresh: () => void;
             onChange={(ev) => { setError(""); api("/api/providers/approve", { id: p.id, on: ev.target.checked }).then(refresh, (e) => setError(errorText(e))); }} />
           {p.name} is approved for confidential projects
           <span className="field-hint">{p.approved
-            ? `Projects marked confidential (web: careful or off) may be sent to ${p.name}. This is your say-so: the ${w("camp")} can't check your agreement with them.`
-            : `Until you tick this, a project marked confidential is never sent to ${p.name}.`}</span>
+            ? `Projects marked confidential (web: careful or off) may be sent to ${p.name}. This is your say-so: the ${w("camp")} can't check your agreement with them. While "Review with a different provider" is on (Limits & budget), ${p.name} may also stand in as the reviewer: it's sent the diff and bills you for that review.`
+            : `Until you tick this, a project marked confidential is never sent to ${p.name}, and it never stands in as the reviewer of the ${w("crew")}'s changes.`}</span>
         </label>
       )}
       {p.connected ? (
