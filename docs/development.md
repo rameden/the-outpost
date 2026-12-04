@@ -18,6 +18,7 @@ npm run eval        # standard tasks against the real API (spends tokens; see Ev
 npm run release-notes     # write the release notes the star chart shows, from merged pull requests
 npm run tour:films  # rebuild the Tour's films after the app changes
 npm run extension:build   # Barnstorm, the plane game, as a Chrome extension (extension:pack zips it)
+npm run recorder:pack     # Outpost Recorder, the bug-report extension for a teammate's Chrome, zipped to send (recorder:build to load it unpacked)
 ```
 
 - The code is in role folders, with no index files: import a module by its own path. In `src/`, `services/<area>/<name>.service.ts` is the logic (`run/`, `crew/`, `memory/`, `skills/`, `routing/`, `jobs/`, `reports/`, `projects/`, `integrations/`, `outposts/`), `stores/` the files kept on disk, `providers/` the models, `tools/` the agent tools, `shared/` what the page may import too (`shared/commands.ts` is the one list of /commands), `utils/` helpers that know nothing of Outpost, and `config/` what's fixed. The server's routes are a table: `src/routes/<group>.routes.ts` each list method, path, who may call it and the handler, `src/routes/table.ts` gathers them and `src/routes/router.ts` runs every request through the same order. In `ui/src/`, `app/` is the shell, `components/` the pieces, `services/` what talks to the server, `stores/` what the page keeps, and a feature keeps its own folder (`feed/`, `panels/`, `settings/`, `orbit/`…). The stylesheet is one file per section in `ui/src/styles/`, pulled in by `index.css` in cascade order.
