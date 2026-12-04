@@ -196,7 +196,7 @@ test("ADHD version, left of Note: written once, shown in the answer's place, and
   expect(posts).toHaveLength(1);
 });
 
-test("an answer written with ADHD-style replies on is badged ADHD'ed, and has no ADHD version to ask for", () => {
+test("an answer written with ADHD-style replies on is badged ADHD'ed, and offers its regular version instead", () => {
   const store = createFeedStore();
   render(<Feed store={store} onReply={() => {}} onExample={() => {}} />);
   send(store,
@@ -209,8 +209,37 @@ test("an answer written with ADHD-style replies on is badged ADHD'ed, and has no
   );
   expect(within(card("Ship it")).getByText("ADHD'ed").getAttribute("title")).toBe("Written with ADHD-style replies on");
   expect(within(card("Ship it")).queryByRole("button", { name: "ADHD version" })).toBeNull();
+  expect(within(card("Ship it")).getByRole("button", { name: "Regular version" })).toBeTruthy();
   expect(within(card("Ship that")).queryByText("ADHD'ed")).toBeNull();
   expect(within(card("Ship that")).getByRole("button", { name: "ADHD version" })).toBeTruthy();
+  expect(within(card("Ship that")).queryByRole("button", { name: "Regular version" })).toBeNull();
+});
+
+test("the regular version of an ADHD-style answer: asked for once, shown without the badge, and the ADHD one again on a second press", async () => {
+  vi.useRealTimers();
+  vi.stubGlobal("fetch", vi.fn(async (path: string, init?: RequestInit) => {
+    posts.push({ path, body: init?.body ? JSON.parse(String(init.body)) : undefined });
+    return new Response(JSON.stringify({ ok: true, text: "The branch is ready, so the next thing to do is push it." }), { status: 200 });
+  }));
+  const store = createFeedStore();
+  render(<Feed store={store} onReply={() => {}} onExample={() => {}} />);
+  act(() => {
+    for (const b of [
+      { type: "expedition_start", id: "r1", task: "Ship this", source: "user", adhd: true },
+      { type: "text", ...qm, text: "1. Push the branch.", expeditionId: "r1" },
+      { type: "expedition_end", id: "r1", status: "done", text: "done" },
+    ]) store.apply({ ...b, seq: ++seq, time: new Date().toISOString() } as CampEvent);
+  });
+  await screen.findByRole("heading", { name: "Ship this" });
+  const run = () => card("Ship this");
+  fireEvent.click(await within(run()).findByRole("button", { name: "Regular version" }));
+  expect(await within(run()).findByText(/the next thing to do is push it/)).toBeTruthy();
+  expect(within(run()).queryByText("ADHD'ed")).toBeNull(); // the regular version isn't
+  expect(posts).toEqual([{ path: "/api/adhd-version", body: { text: "1. Push the branch.", regular: true } }]);
+  fireEvent.click(within(run()).getByRole("button", { name: "Show the ADHD version" }));
+  expect(within(run()).getByText("ADHD'ed").getAttribute("title")).toBe("Written with ADHD-style replies on");
+  expect(within(run()).getByText("Push the branch.")).toBeTruthy();
+  expect(posts).toHaveLength(1);
 });
 
 test("Read aloud under a finished answer reads the answer, said without its Markdown", async () => {

@@ -73,11 +73,13 @@ const Steps = memo(function Steps({ steps, onReply, now }: { steps: StepsNode; o
   );
 });
 
-// A message: what a crew member said. The run's answer may be shown in its ADHD version instead (AdhdVersion.tsx).
+// A message: what a crew member said. The run's answer may be shown in another version instead:
+// its ADHD one, or the regular one of an answer written ADHD-style (AdhdVersion.tsx).
 function MsgView({ node }: { node: Extract<FeedNode, { kind: "msg" }> }) {
   const restyled = useContext(Restyled);
-  const adhd = restyled?.id === node.id;
-  const other = adhd && !node.streaming ? restyled.text : null;
+  const mine = restyled?.id === node.id;
+  const other = mine && !node.streaming ? restyled.text : null;
+  const adhd = mine && restyled.adhd;
   return (
     <div className={cx("msg", cClass(node.who))}>
       <div className="avatar" aria-hidden="true">{emojiNow(node.who, node.emoji)}</div>
@@ -196,7 +198,8 @@ function ExpeditionCard({ exp, onReply }: { exp: ExpNode; onReply: OnReply }) {
   const feedback = useFeedback(exp.expId, exp.feedback);
   const evalForm = useEvalForm(exp.expId, feedback.given);
   const reply = answer?.kind === "msg" && answer.text.trim() ? { id: answer.id, text: answer.text } : undefined;
-  const adhd = useAdhdVersion(end && !exp.adhd ? reply : undefined); // written ADHD-style already: nothing to rewrite
+  const adhd = useAdhdVersion(end ? reply : undefined, !!exp.adhd); // written ADHD-style: the other version is the regular one
+  const restyled = adhd.shown ? { ...adhd.shown, adhd: !exp.adhd } : exp.adhd && reply ? { id: reply.id, text: null, adhd: true } : null;
   const answerText = adhd.shown?.text ?? reply?.text ?? ""; // what Note, Copy and Read aloud take: the version on screen
 
   // Stop just this expedition (its id goes along), leaving the others running.
@@ -217,7 +220,7 @@ function ExpeditionCard({ exp, onReply }: { exp: ExpNode; onReply: OnReply }) {
       <div className="exp-reply">
         <div className="exp-body">
           {/* Nothing back yet: say so, so the answer's place isn't an empty box. */}
-          {!end && exp.nodes.length === 0 ? <div className="exp-wait" role="status">{exp.source === "job" ? "Starting…" : "Reading your message…"}</div> : <RunOf.Provider value={exp}><Restyled.Provider value={adhd.shown ?? (exp.adhd && reply ? { id: reply.id, text: null } : null)}><Nodes nodes={exp.nodes} onReply={onReply} live={!end} /></Restyled.Provider></RunOf.Provider>}
+          {!end && exp.nodes.length === 0 ? <div className="exp-wait" role="status">{exp.source === "job" ? "Starting…" : "Reading your message…"}</div> : <RunOf.Provider value={exp}><Restyled.Provider value={restyled}><Nodes nodes={exp.nodes} onReply={onReply} live={!end} /></Restyled.Provider></RunOf.Provider>}
         </div>
         {end && showChanges && <Changes expId={exp.expId} />}
         {end && end.workspaces.length > 0 && <WorkspaceBox workspaces={end.workspaces} task={exp.task} expId={exp.expId} />}

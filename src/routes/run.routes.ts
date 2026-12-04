@@ -37,10 +37,11 @@ export const runRoutes: Route[] = [
     return send(res, answer.status, answer.body);
   }),
 
-  // The ADHD version of a reply ({ text }): kept once written, so asking again costs nothing (adhdversion.service.ts).
-  post("/api/adhd-version", { text }, async ({ res, body }) => {
+  // The ADHD version of a reply ({ text }), or with regular: true the regular version of one written
+  // ADHD-style: kept once written, so asking again costs nothing (adhdversion.service.ts).
+  post("/api/adhd-version", { text, regular: flag }, async ({ res, body }) => {
     if (!body.text.trim()) throw refuse(400, "There's no reply to rewrite.");
-    const v = await adhdVersion(body.text);
+    const v = await adhdVersion(body.text, { to: body.regular ? "regular" : "adhd" });
     return send(res, 200, { ok: true, text: v.text, kept: v.kept });
   }, { fails: 502 }),
 
