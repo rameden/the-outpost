@@ -66,14 +66,14 @@ export const TOP_SPEED = 380; // px/s, straight down, not tucked
 // The speed each angle settles at, as a share of TOP_SPEED: by steps from straight down (0) to sideways (3).
 export const GLIDE = [1, 0.8, 0.45, 0];
 export const TUCK = 1.3; // ↓: the top speed it lets you reach, times
-export const TUCK_STEER = 1.75; // ↓: and how much longer each steering step takes
+export const TUCK_STEER = 1.4; // ↓: and how much longer each steering step takes
 export const PLOUGH = 0.3; // ↑: the speed it holds you to, times
 // How quickly speed eases toward where the angle wants it, in seconds (a time constant: about a
 // third of the way there is left after one): picking up, slowing down, and slowing under a snowplough.
-export const EASE_UP = 0.9, EASE_DOWN = 0.35, EASE_PLOUGH = 0.22;
+export const EASE_UP = 0.6, EASE_DOWN = 0.25, EASE_PLOUGH = 0.18;
 export const STOPPED = 4; // px/s: slower than this counts as standing still (for stepping across)
-export const STEER_DELAY = 0.2; // seconds a held arrow waits before it starts repeating
-export const STEER_REPEAT = 0.11; // …and then between steps
+export const STEER_DELAY = 0.14; // seconds a held arrow waits before it starts repeating
+export const STEER_REPEAT = 0.08; // …and then between steps
 export const STEP_ACROSS = 10; // px one step across moves you, stopped and sideways
 export const HOP_LASTS = 0.45; // seconds in the air
 export const HOP_COOL = 0.9; // seconds from one hop's take-off before the next can go
