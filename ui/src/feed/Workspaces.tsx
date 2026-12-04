@@ -1,5 +1,6 @@
-// The worktrees a finished expedition worked in: its branch, what's uncommitted, and your own
-// git actions (Commit, Pull request, Remove worktree). Nothing here runs unless you click it.
+// The worktrees a finished expedition worked in, one line each: its repository, what's uncommitted,
+// and your own git actions (Commit, Pull request, Remove worktree). More than one fold to a line
+// that sums them up. Nothing here runs unless you click it.
 // (Pull request feedback is brought in from the strip at the top of the conversation: NextStep.)
 
 import { useContext, useEffect, useState } from "react";
@@ -15,6 +16,8 @@ import { CommitDialog } from "./CommitDialog.tsx";
 import { ScribeMark } from "./hooks/useScribeDraft.tsx";
 import { ask } from "../components/Confirm.tsx";
 import { complain } from "../components/StatusLine.tsx";
+import { CopyButton } from "../components/CopyButton.tsx";
+import { worktreesOpen } from "../stores/prefs.store.ts";
 
 type Workspace = Workspaces[number];
 
@@ -36,11 +39,21 @@ export async function bringFeedback(ws: { link: string; path: string }, expId: s
 }
 type Shown = { branch: string; changed: number; commits: number };
 
-function WorkspaceRow({ w, expId }: { w: Workspace; expId?: string }) {
-  const [st, setSt] = useState<Shown>(w);
+// What a worktree's line says it holds: what's uncommitted, its new commits, a merged pull request.
+function standingText(st: Shown, merged: boolean) {
+  const parts = [st.changed ? `${st.changed} uncommitted ${plural(st.changed, "file")}` : "nothing uncommitted"];
+  if (st.commits) parts.push(`${st.commits} new ${plural(st.commits, "commit")}`);
+  if (merged) parts.push("pull request merged");
+  return parts.join(" · ");
+}
+
+// One worktree, one line: its repository, what it holds and your git actions. Its folder is in the
+// tooltip and the copy button, and its branch is said here only when the box doesn't say it once for all.
+function WorkspaceRow({ w, st, setSt, gone, onRemoved, showBranch, expId }: {
+  w: Workspace; st: Shown; setSt: (st: Shown) => void; gone: boolean; onRemoved: () => void; showBranch: boolean; expId?: string;
+}) {
   const [note, setNote] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [removed, setRemoved] = useState(false);
   const mergedWork = useContext(MergedWork);
   const merged = mergedWork.paths.has(w.path);
 
@@ -67,25 +80,26 @@ function WorkspaceRow({ w, expId }: { w: Workspace; expId?: string }) {
   const remove = act(async () => {
     if (!await ask({ title: `Remove the worktree at ${w.path}?`, body: `Its branch ${st.branch} is kept.`, action: "Remove worktree", danger: true })) return;
     await api("/api/repo/remove", { link: w.link, path: w.path });
-    setRemoved(true);
+    onRemoved();
     sayRepoChanged(w.path);
   });
 
-  if (removed) return <div className="ws"><span><Icon name="branch" /> Worktree removed. The branch <code>{st.branch}</code> is still in the repository.</span></div>;
+  const repo = <span className="ws-repo" title={w.path}>{w.link}{!w.created && <span className="ws-tag"> checkout</span>}</span>;
+  const branch = showBranch && <span className="ws-branch"><Icon name="branch" /> <code>{st.branch}</code></span>;
+  if (gone) return <div className="ws gone">{repo}{branch}<span className="ws-standing">Worktree removed. The branch <code>{st.branch}</code> is still in the repository.</span></div>;
+  const tone = st.changed ? "changed" : st.commits && !merged ? "ahead" : "clean";
   return (
     <div className="ws">
-      <span><Icon name="branch" /> <code>{st.branch}</code> in links/{w.link}{w.created ? " (new worktree)" : ""}</span>
-      <span>
-        {st.changed ? `${st.changed} uncommitted ${plural(st.changed, "file")}` : "nothing uncommitted"}
-        {st.commits ? ` · ${st.commits} new ${plural(st.commits, "commit")}` : ""}
-        {merged ? " · pull request merged" : ""}
-      </span>
+      {repo}
+      {branch}
+      <span className="ws-standing"><span className={`ws-dot ${tone}`} aria-hidden="true" />{standingText(st, merged)}</span>
       <span className="ws-actions">
         {st.changed > 0 && <button type="button" className="btn small" disabled={busy} title="Commit everything in this worktree to its branch" onClick={() => setCommitting(true)}>Commit…<ScribeMark kind="commit" path={w.path} /></button>}
         {st.commits > 0 && !st.changed && !merged && <button type="button" className="btn small" disabled={busy} title="Push this branch to origin and open a pull request with the GitHub CLI" onClick={() => setPr(true)}>Pull request…<ScribeMark kind="pr" path={w.path} /></button>}
-        {w.created && !(merged && mergedWork.strip) && <button type="button" className="btn small" disabled={busy} title="Remove this worktree folder (the branch is kept). Git refuses if there are uncommitted changes." onClick={remove}>Remove worktree</button>}
+        <CopyButton text={w.path} label="Copy the folder's path" title={w.path} />
+        {w.created && !(merged && mergedWork.strip) && <button type="button" className="icon-btn" disabled={busy} aria-label="Remove worktree" title="Remove this worktree folder (the branch is kept). Git refuses if there are uncommitted changes." onClick={remove}><Icon name="trash" /></button>}
       </span>
-      <span className="ws-note meta">{note ?? w.path}</span>
+      {note && <span className="ws-note meta">{note}</span>}
       {committing && <CommitDialog w={w} expId={expId} branch={st.branch} changed={st.changed} onClose={() => setCommitting(false)}
         onDone={(commit) => { setCommitting(false); void again(`Committed: ${commit}`); }} />}
       {pr && <PrDialog w={w} expId={expId} onClose={() => setPr(false)}
@@ -94,7 +108,63 @@ function WorkspaceRow({ w, expId }: { w: Workspace; expId?: string }) {
   );
 }
 
+// The worktrees a run worked in. One is a single line. More fold to a line of their own: the branch
+// they share, how many there are and what's left to do in them, with the clean ones to remove at once.
 // expId: the run these belong to (what "PR feedback" replies to).
 export function WorkspaceBox({ workspaces, expId }: { workspaces: Workspaces; task: string; expId?: string }) {
-  return <div className="exp-work">{workspaces.map((w) => <WorkspaceRow key={w.path} w={w} expId={expId} />)}</div>;
+  const [stand, setStand] = useState<Record<string, Shown>>({});
+  const [gone, setGone] = useState<ReadonlySet<string>>(new Set());
+  const [open, setOpen] = useState(worktreesOpen.get);
+  const [busy, setBusy] = useState(false);
+  const mergedWork = useContext(MergedWork);
+  const st = (w: Workspace): Shown => stand[w.path] ?? w;
+  const drop = (path: string) => setGone((g) => new Set(g).add(path));
+
+  const many = workspaces.length > 1;
+  const branches = new Set(workspaces.map((w) => st(w).branch));
+  const shared = many && branches.size === 1 ? [...branches][0] : null;
+  const left = workspaces.filter((w) => !gone.has(w.path));
+  const merged = (w: Workspace) => mergedWork.paths.has(w.path);
+  const changed = left.filter((w) => st(w).changed > 0).length;
+  const ahead = left.filter((w) => !st(w).changed && st(w).commits > 0 && !merged(w)).length;
+  // Clean: nothing uncommitted and nothing waiting on a pull request, so nothing is lost but the folder.
+  const clean = left.filter((w) => w.created && !st(w).changed && (!st(w).commits || merged(w)));
+
+  const removeClean = async () => {
+    const what = clean.map((w) => w.link).join(", ");
+    if (!await ask({ title: `Remove ${clean.length} clean worktrees?`, body: `${what}. Their branches are kept.`, action: "Remove worktrees", danger: true })) return;
+    setBusy(true);
+    try {
+      for (const w of clean) {
+        await api("/api/repo/remove", { link: w.link, path: w.path });
+        drop(w.path);
+        sayRepoChanged(w.path);
+      }
+    } catch (e) { complain(errorText(e)); }
+    setBusy(false);
+  };
+
+  const rows = workspaces.map((w) => <WorkspaceRow key={w.path} w={w} st={st(w)} expId={expId} showBranch={!shared}
+    setSt={(s) => setStand((all) => ({ ...all, [w.path]: s }))} gone={gone.has(w.path)} onRemoved={() => drop(w.path)} />);
+  if (!many) return <div className="exp-work"><div className="ws-rows branched">{rows}</div></div>;
+
+  const sum = [`${left.length} ${plural(left.length, "worktree")}`];
+  if (changed) sum.push(`${changed} with uncommitted files`);
+  if (ahead) sum.push(`${ahead} ready for a pull request`);
+  if (clean.length && clean.length < left.length) sum.push(`${clean.length} clean`);
+  if (left.length < workspaces.length) sum.push(`${workspaces.length - left.length} removed`);
+  const fold = () => { setOpen(!open); worktreesOpen.set(!open); };
+  return (
+    <div className={`exp-work${open ? " open" : ""}`}>
+      <div className="ws-head">
+        <button type="button" className="ws-fold" aria-expanded={open} title={open ? "Fold the worktrees to one line" : "Show each worktree"} onClick={fold}>
+          <Icon name={open ? "chevron" : "chevronRight"} />
+          {shared ? <><Icon name="branch" /> <code>{shared}</code></> : "Worktrees"}
+          <span className="ws-sum">{sum.join(" · ")}</span>
+        </button>
+        {clean.length > 1 && <button type="button" className="btn small" disabled={busy} title="Remove the worktree folders with nothing uncommitted and nothing waiting on a pull request (their branches are kept)" onClick={removeClean}>Remove {clean.length} clean</button>}
+      </div>
+      {open && <div className={`ws-rows${shared ? "" : " branched"}`}>{rows}</div>}
+    </div>
+  );
 }

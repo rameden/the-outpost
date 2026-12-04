@@ -129,11 +129,42 @@ pre.diff .file { font-weight: 700; display: block; margin-top: 6px; }
 .work-btn:hover, .work-btn[aria-expanded="true"] { background: var(--surface-2); color: var(--text); }
 .steer-msg { align-self: flex-end; max-width: 80%; margin: 4px 0 4px auto; padding: 7px 12px; border-radius: 14px 14px 6px 14px; background: var(--accent-soft); font-size: 14px; white-space: pre-wrap; overflow-wrap: anywhere; width: fit-content; }
 .steer-msg small { display: block; color: var(--muted); font-size: 12px; margin-bottom: 2px; }
-.exp-work { border-top: 1px solid var(--border); padding: 9px 16px; font-size: 13px; color: var(--muted); display: grid; gap: 8px; }
-.exp-work .ws { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; }
-.exp-work .ws code { color: var(--text); }
-.exp-work .ws .ws-actions { margin-left: auto; display: flex; gap: 6px; flex-wrap: wrap; }
-.exp-work .ws-note { flex-basis: 100%; overflow-wrap: anywhere; }
+.exp-work { border-top: 1px solid var(--border); padding: 6px 16px; font-size: 13px; color: var(--muted); display: grid; gap: 4px; }
+.exp-work code { color: var(--text); font-size: 12px; }
+.exp-work .ws-head { display: flex; align-items: center; gap: 8px; min-height: 30px; }
+.exp-work .ws-fold { flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; padding: 3px 6px 3px 2px; margin-left: -4px; border: 0; border-radius: 6px; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.exp-work .ws-fold:hover { background: var(--surface-2); color: var(--text); }
+.exp-work .ws-fold > .icon { flex: none; width: 15px; height: 15px; color: var(--muted); }
+.exp-work .ws-fold code { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; flex: 0 1 auto; }
+.exp-work .ws-sum { flex: 0 1 auto; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.exp-work .ws-sum::before { content: "· "; }
+/* One line per worktree, the columns lined up across lines (subgrid). */
+.exp-work .ws-rows { display: grid; grid-template-columns: max-content minmax(0, 1fr) auto; column-gap: 14px; }
+.exp-work .ws-rows.branched { grid-template-columns: max-content minmax(0, max-content) max-content minmax(max-content, 1fr); }
+.exp-work.open .ws-rows { padding-left: 21px; }
+.exp-work .ws { grid-column: 1 / -1; display: grid; grid-template-columns: subgrid; align-items: center; min-height: 32px; }
+.exp-work .ws + .ws { border-top: 1px solid var(--border); }
+.exp-work .ws-repo { color: var(--text); white-space: nowrap; }
+.exp-work .ws-tag { color: var(--faint); }
+.exp-work .ws-branch { display: flex; align-items: center; gap: 5px; min-width: 0; }
+.exp-work .ws-branch code { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.exp-work .ws-branch > .icon { flex: none; width: 14px; height: 14px; }
+.exp-work .ws-standing { min-width: 0; }
+.exp-work .ws.gone .ws-standing { grid-column: span 2; }
+.exp-work .ws-dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; margin-right: 7px; vertical-align: 1px; background: var(--border-strong); }
+.exp-work .ws-dot.changed { background: var(--accent); }
+.exp-work .ws-dot.ahead { background: var(--good); }
+.exp-work .ws-actions { display: flex; gap: 4px; align-items: center; justify-content: flex-end; }
+.exp-work .ws-actions .icon-btn { width: 26px; height: 26px; }
+.exp-work .ws-actions .icon-btn .icon { width: 15px; height: 15px; }
+.exp-work .ws-note { grid-column: 1 / -1; padding-bottom: 6px; overflow-wrap: anywhere; }
+@media (max-width: 640px) {
+  .exp-work .ws-rows, .exp-work .ws-rows.branched { grid-template-columns: minmax(0, 1fr) auto; }
+  .exp-work .ws { grid-template-columns: minmax(0, 1fr) auto; padding: 4px 0; }
+  .exp-work .ws-repo, .exp-work .ws-branch, .exp-work .ws-standing { grid-column: 1; }
+  .exp-work .ws-actions { grid-column: 2; grid-row: 1 / span 3; }
+  .exp-work.open .ws-rows { padding-left: 0; }
+}
 .checks-edit { margin-top: 8px; display: grid; gap: 6px; }
 .checks-edit summary { cursor: pointer; font-size: 13px; color: var(--muted); }
 .checks-edit textarea { width: 100%; min-height: 54px; padding: 7px 9px; border-radius: 8px; border: 1px solid var(--field); background: var(--surface); color: var(--text); font: 13px var(--mono, ui-monospace, SFMono-Regular, Menlo, monospace); resize: vertical; }
