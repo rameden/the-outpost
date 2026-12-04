@@ -20,7 +20,8 @@
 // warning picture again, steady, at the top edge over where it is. When it gives up it says so
 // and wanders off. The bar's status says what it's up to. Caught, the look's caught scene plays
 // where you were for a moment, then a card over the slope says how the run went, with a way to go
-// again (Enter, Space or its button; Reset works too). Every picture and word is the look's.
+// again (Enter, Space or its button; Reset works too). Every picture and word is the look's, and
+// so is what falls through the haze over it all (Winter's snow), unless motion's turned down.
 //
 // The pictures are looks.ts's, for the decoration that's on, drawn by draw.ts,
 // and the keys are keys.ts's. The best score is kept in this browser under camp-whiteout-descent-best.
@@ -31,9 +32,9 @@ import { GameBar, PausedPill } from "../components/GameBar.tsx";
 import { usePause } from "../hooks/usePause.ts";
 import { seasonNow } from "../stores/themes.store.ts";
 import {
-  CAUGHT_SHOW, RAMP_RISE, SHELTER_SAYS, TRICK_NAMES, cap, caughtFrame, chaseStatus, drawBits, drawChaser, drawChaserAbove, drawRider,
-  drawTracks, drawWords, keysFor, moveBits, moveCallouts, movePopups, pulseRate, spray as throwUp, stamp,
-  type Bit, type Callout, type Footing, type Popup, type Status, type Track,
+  CAUGHT_SHOW, RAMP_RISE, SHELTER_SAYS, TRICK_NAMES, cap, caughtFrame, chaseStatus, drawBits, drawChaser, drawChaserAbove, drawFall, drawRider,
+  drawTracks, drawWords, keysFor, moveBits, moveCallouts, moveFall, movePopups, newFall, pulseRate, spray as throwUp, stamp,
+  type Bit, type Callout, type Flake, type Footing, type Popup, type Status, type Track,
 } from "./draw.ts";
 import { GAMES, TITLE, type GameProps } from "./games.ts";
 import { SkiKeys } from "./keys.ts";
@@ -78,6 +79,8 @@ export function Descent({ paused, onPause, onResume, onClose, onGame }: GameProp
     let game: Game, look: Look, hadBest = 0;
     let bits: Bit[] = [], popups: Popup[] = [], callouts: Callout[] = [];
     let tracks: Track[] = [];
+    let fall: Flake[] = []; // what falls through the haze (the look's), none with reduced motion
+    const still = typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
     let lifted = false; // off the snow since the last point of the tracks (in the air, or tumbling)
     let saved = storedBest(), savedAt = 0, clock = 0;
     let sheltered = 0; // seconds left of the bar saying you're safe in a hut
@@ -112,6 +115,7 @@ export function Descent({ paused, onPause, onResume, onClose, onGame }: GameProp
       hadBest = Math.max(saved, storedBest());
       game = newGame(newSeed(), field, hadBest);
       look = lookFor(seasonNow());
+      fall = still ? [] : newFall(look, sky.width, sky.height);
       bits = []; popups = []; callouts = []; tracks = [];
       sheltered = 0; pulse = 0; caughtAt = -1; ended = keys.ended = false;
       keys.clear();
@@ -171,6 +175,7 @@ export function Descent({ paused, onPause, onResume, onClose, onGame }: GameProp
       items.sort((a, b) => a.foot - b.foot).forEach((it) => it.paint());
       drawChaserAbove(c, look, ch, at(ch.y) + CHASER.h / 2, pulse, clock, game.over, field.width);
       drawBits(c, bits, at);
+      drawFall(c, look, fall);
       drawWords(c, look, popups, callouts, at, sky.width, field.height * 0.12);
     };
     const drawThing = (c: CanvasRenderingContext2D, o: Obstacle, foot: number) => {
@@ -205,6 +210,7 @@ export function Descent({ paused, onPause, onResume, onClose, onGame }: GameProp
       // A snowplough throws up a little snow.
       if (input.y < 0 && r.down === 0 && r.air === 0 && !game.over && r.speed > 60 && Math.random() < dt * 30) spray(r.x, r.y + 8, 1, 60);
       bits = moveBits(bits, dt);
+      moveFall(fall, dt, sky.width, sky.height);
       popups = movePopups(popups, dt);
       callouts = moveCallouts(callouts, dt);
       sheltered = Math.max(0, sheltered - dt);

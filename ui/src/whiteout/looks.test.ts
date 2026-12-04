@@ -1,8 +1,13 @@
 // Descent's pictures: every one well formed and at least as big as what it stands for, so a look
-// (the camp's own now, one per decoration later) never draws a tree smaller than the tree you hit.
+// (the camp's own, or a decoration's from looks/) never draws a tree smaller than the tree you hit.
 import { expect, test } from "vitest";
-import { CAMP, CHASER_FPS, LOOKS, PIXEL, chaserFrame, lookFor, riderFor, sizeOf, spinFrame, type Drawing, type Look } from "./looks.ts";
+import { CAMP, CHASER_FPS, DRESSED, LOOKS, PIXEL, chaserFrame, lookFor, riderFor, sizeOf, spinFrame, type Drawing, type Look } from "./looks.ts";
 import { CHASER, DOOR, KINDS, RIDER } from "./slope.ts";
+import { SEASONS } from "../utils/seasons.ts";
+
+// Every file under looks/, by its id.
+const FILES = Object.fromEntries(Object.entries(import.meta.glob("./looks/*.ts", { eager: true }))
+  .map(([path, mod]) => [path.replace(/^\.\/looks\/|\.ts$/g, ""), mod as Record<string, unknown>]));
 
 const drawingsOf = (look: Look): [string, Drawing][] => [
   ...Object.entries(look.rider).map(([angle, d]) => [`rider.${angle}`, d] as [string, Drawing]),
@@ -51,7 +56,33 @@ test("the rider is drawn by angle, mirrored for the left", () => {
 
 test("a decoration with no look of its own yet gets the camp's", () => {
   expect(lookFor(null)).toBe(CAMP);
-  expect(lookFor("winter")).toBe(LOOKS.winter ?? CAMP);
+  for (const { id } of SEASONS) expect(lookFor(id), id).toBe(DRESSED[id] ?? CAMP);
+  expect(lookFor("winter")).not.toBe(CAMP);
+});
+
+test("each decoration has a file under looks/, exporting one Look or null named for its id", () => {
+  expect(Object.keys(FILES).sort()).toEqual(SEASONS.map((s) => s.id).sort());
+  for (const { id } of SEASONS) {
+    const exported = Object.entries(FILES[id]);
+    expect(exported.map(([name]) => name), id).toEqual([id.toUpperCase()]);
+    const look = exported[0][1];
+    expect(look, id).toBe(DRESSED[id]);
+    if (look === null) { expect(LOOKS[id], id).toBeUndefined(); continue; }
+    // a Look: everything the camp's has, and nothing it hasn't
+    expect(Object.keys(look as Look).sort(), id).toEqual(Object.keys(CAMP).sort());
+    expect(LOOKS[id], id).toBe(look);
+  }
+});
+
+test("what falls through the haze, if anything, falls", () => {
+  for (const look of all()) {
+    if (!look.fall) continue;
+    expect(look.fall.count).toBeGreaterThan(0);
+    expect(look.fall.count).toBeLessThanOrEqual(200);
+    expect(look.fall.speed).toBeGreaterThan(0);
+    expect(look.fall.sway).toBeGreaterThanOrEqual(0);
+    expect(look.fall.colors.length).toBeGreaterThan(0);
+  }
 });
 
 test("the chase's pictures cover their hitboxes", () => {
@@ -76,6 +107,8 @@ test("the chase's pictures cover their hitboxes", () => {
 
 test("the hut's door is the middle DOOR px of its bottom row, a run of one letter", () => {
   for (const look of all()) {
+    // exactly the hut's width, so the walls you see are the walls you hit
+    expect(sizeOf(look.hut).w).toBe(KINDS.hut.w);
     const bottom = look.hut.rows[look.hut.rows.length - 1];
     const wide = DOOR / PIXEL;
     const from = (bottom.length - wide) / 2;

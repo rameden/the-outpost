@@ -95,6 +95,30 @@ export function drawWords(c: CanvasRenderingContext2D, look: Look, popups: Popup
   c.globalAlpha = 1;
 }
 
+// ---------- What falls through the haze ----------
+// The look's fall (snow, petals…): flecks in the window's own px, drifting down and swaying, each
+// coming back in at the top once it's gone out of the bottom. None with no fall, or reduced motion.
+export type Flake = { x: number; y: number; vy: number; phase: number; size: number; color: string };
+export function newFall(look: Look, width: number, height: number, rand = Math.random): Flake[] {
+  const f = look.fall;
+  if (!f || f.count <= 0 || f.colors.length === 0) return [];
+  return Array.from({ length: f.count }, (_, i) => ({
+    x: rand() * width, y: rand() * height, vy: f.speed * (0.6 + rand() * 0.8), phase: rand() * Math.PI * 2,
+    size: (rand() < 0.7 ? 1 : 2) * PIXEL, color: f.colors[i % f.colors.length],
+  }));
+}
+export function moveFall(flakes: Flake[], dt: number, width: number, height: number, rand = Math.random) {
+  for (const k of flakes) {
+    k.y += k.vy * dt;
+    k.phase += dt * 1.6;
+    if (k.y > height + k.size) { k.y = -k.size; k.x = rand() * width; }
+  }
+}
+export function drawFall(c: CanvasRenderingContext2D, look: Look, flakes: Flake[]) {
+  const sway = look.fall?.sway ?? 0;
+  for (const k of flakes) { c.fillStyle = k.color; c.fillRect(Math.round(k.x + Math.sin(k.phase) * sway), Math.round(k.y), k.size, k.size); }
+}
+
 // ---------- Pictures ----------
 // Each picture drawn once to a little canvas of its own, then stamped from there.
 const stamps = new Map<Drawing, HTMLCanvasElement>();
