@@ -147,14 +147,14 @@ button.jump-latest:hover { background: var(--surface-2); }
 .quest-step, .co-step { flex: none; font: 600 11px/1 var(--sans); font-variant-numeric: tabular-nums; padding: 2px 6px; border-radius: 999px; background: var(--surface-2); color: var(--muted); }
 .co-step { margin-right: 6px; }
 /* A quest's own worktree: its branch and what became of it. A plain square-cornered box, so the state colour is a straight edge. */
-.quest-tree { flex: none; max-width: 40%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 500 11px/1.2 var(--sans); padding: 2px 6px; border: 1px solid var(--border); border-radius: 0; color: var(--muted); }
+.quest-tree { flex: none; min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 500 11px/1.2 var(--sans); padding: 2px 6px; border: 1px solid var(--border); border-radius: 0; color: var(--muted); }
 .quest-tree code { font: 600 11px/1 var(--mono); color: inherit; background: none; padding: 0; }
 .quest-tree.working { border-bottom: 2px solid var(--accent); }
 .quest-tree.merged { border-bottom: 2px solid var(--good); }
 .quest-tree.kept { border-bottom: 2px solid var(--bad); color: var(--text); }
 @media (max-width: 760px) { .plan-step > * { grid-template-columns: 16px 18px minmax(0, 1fr) auto; } .plan-who { display: none; } }
 /* The brief is the one part of a quest's head that gives way: it takes what room the name, chips and pill leave, and cuts short with an ellipsis. */
-.quest-brief { flex: 1 1 0; font-weight: 400; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.quest-brief { flex: 1 1 12em; font-weight: 400; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .member-count { flex: none; font: 600 11px/1 var(--sans); font-variant-numeric: tabular-nums; padding: 2px 5px; border-radius: 999px; background: var(--c); color: var(--bg); }
 .exp-body:empty { display: none; }
 .exp-reply > :first-child { border-top: 0; }
@@ -269,11 +269,12 @@ button.jump-latest:hover { background: var(--surface-2); }
 .artifact:hover .art-open { color: var(--text); border-color: var(--border-strong); }
 
 .quest { --c: var(--c-other); border: 1px solid color-mix(in srgb, var(--c) 35%, var(--border)); border-radius: 10px; background: var(--bg); }
-.quest-head { display: flex; align-items: center; gap: 8px; padding: 8px 12px; font-size: 14px; font-weight: 600; }
+/* The head wraps: a quest working in several repositories has a worktree chip for each, and the ones that don't fit go to the next line rather than past the card's edge. */
+.quest-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; padding: 8px 12px; font-size: 14px; font-weight: 600; }
 .quest-who { flex: none; white-space: nowrap; }
 .quest-head .pill { flex: none; margin-left: auto; }
 /* On a phone the chips wrap and the brief takes a line of its own beneath them. */
-@media (max-width: 760px) { .quest-head { flex-wrap: wrap; } .quest-brief { order: 9; flex-basis: 100%; } }
+@media (max-width: 760px) { .quest-brief { order: 9; flex-basis: 100%; } }
 .quest-body { padding: 0 12px 10px; display: flex; flex-direction: column; gap: 8px; }
 .quest-body:empty { display: none; }
 
