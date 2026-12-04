@@ -455,6 +455,35 @@ test("recall miss is logged; near-duplicate suggestions are skipped; session dig
   assert.ok(added[0].kind === "keep");
   assert.equal(added[0].kind === "keep" && added[0].text, "Document every exception to the checklist");
 
+  // What the note about you already says is kept for everyone: it isn't suggested for anywhere else.
+  writeAbout("- 2026-11-30 Never push directly to main; use a PR/branch workflow and ensure the PR head matches the pushed commit.");
+  assert.deepEqual(k.proposeKeeps([
+    { where: `project:${web.id}`, text: "Never push directly to main; use a PR/branch workflow and ensure the PR head matches the pushed commit." },
+    { where: "agent:warden", text: "Never push to main; use a PR/branch workflow and push from the feature branch" },
+  ]), []);
+
+  // A suggestion you turned down isn't put to you again, for that place or any other, and the
+  // same lesson waiting for another place goes with it.
+  const [a, b] = k.proposeKeeps([
+    { where: `project:${web.id}`, text: "Squash every branch into one commit before review" },
+    { where: "agent:scribe", text: "Squash every branch into one commit before the review" },
+  ]);
+  assert.ok(a && b);
+  k.settleProposal(a.id, "dismiss");
+  assert.ok(!k.proposals().some((p) => p.id === b.id), "the copy waiting for the Scribe went too");
+  assert.deepEqual(k.proposeKeeps([{ where: "agent:artificer", text: "Squash every branch into one commit before review" }]), []);
+
+  // Kept in the note about you, the same lesson waiting for anywhere else is answered with it.
+  // (Waiting for the note about you already, it isn't offered for one crew member too.)
+  const [c2, c1] = k.proposeKeeps([
+    { where: "agent:artificer", text: "Name every branch after its ticket" },
+    { where: "about", text: "Name branches after the ticket they're for" },
+  ]);
+  assert.ok(c1 && c2);
+  assert.deepEqual(k.proposeKeeps([{ where: "agent:scout", text: "Name each branch after the ticket it's for" }]), []);
+  k.settleProposal(c1.id, "approve");
+  assert.ok(!k.proposals().some((p) => p.id === c2.id));
+
   // Continuity: last three always; older of eight only when they bear on the task.
   // Deploy is early (index 1) so it isn't in the last three unless the task pulls it in.
   for (let i = 0; i < 8; i++) {
