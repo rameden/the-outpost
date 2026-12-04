@@ -26,8 +26,8 @@ import { ago } from "./ago.ts";
 import { UpdatesButton, UpdatesPanel } from "./Updates.tsx";
 import { useUpdates } from "./hooks/useUpdates.ts";
 import { StarLoop } from "../starloop/StarLoop.tsx";
-import { CHART_NIGHT } from "../starloop/starloop.ts";
-import { arrivingAt } from "../starloop/arriving.ts";
+import { CHART_NIGHT, markPlace } from "../starloop/starloop.ts";
+import { arrivingAt, onScreen } from "../starloop/arriving.ts";
 
 export type HubOutpost = {
   id: string; name: string; port: number; dir: string;
@@ -193,7 +193,7 @@ export function Hub({ go = (url: string) => location.assign(url) }: { go?: (url:
     setBusy("launch"); setError(""); setLaunching(cold ? o.name : null); setStarted(null);
     try {
       const { url } = await ask<{ url: string }>("/api/launch", { id: o.id });
-      if (cold) setStarted(arrivingAt(url)); else go(url);
+      if (cold) setStarted(url); else go(url);
     } catch (e) { setError(e instanceof Error ? e.message : String(e)); setBusy(null); void load(); }
   }
   async function stop(o: HubOutpost) {
@@ -216,7 +216,7 @@ export function Hub({ go = (url: string) => location.assign(url) }: { go?: (url:
   return (
     <main className={cx("constellation", "hub", open && "has-panel", notes && "notes-open")} aria-label="Star chart of your outposts" onClickCapture={onAnyClick}>
       {updates.busy === "restarting" ? <StarLoop says="Restarting Outpost…" /> : busy === "launch" && launching
-        ? <StarLoop says={started ? `Entering ${launching}…` : `Launching ${launching}…`} ready={!!started} onBurst={() => { if (started) go(started); }} palette={CHART_NIGHT} /> : null}
+        ? <StarLoop says={started ? `Entering ${launching}…` : `Launching ${launching}…`} ready={!!started} onBurst={() => { if (started) go(arrivingAt(started, onScreen(markPlace(innerWidth, innerHeight)))); }} palette={CHART_NIGHT} /> : null}
       {STARS.map((_, j) => <div key={j} className={`orb-stars s${j + 1}`} aria-hidden="true" />)}
       <svg className="hub-sky">
         <g transform={`translate(${mid.x.toFixed(1)} ${mid.y.toFixed(1)}) scale(${k.toFixed(4)})`} style={{ "--k": k.toFixed(4) } as CSSProperties}>

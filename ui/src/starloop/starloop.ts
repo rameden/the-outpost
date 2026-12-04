@@ -52,6 +52,11 @@ const BANDS = [[66.5, 90], [42.5, 61.5], [20.5, 37.5]] as const, ARCS = [88.25, 
 /** How wide the mark is, in the units the sky is drawn in: fit() sizes the drawing by it. */
 const REACH = 660;
 
+/** Where the dot is drawn (x, y, in the box's units) and how big the drawing is (k: box units to one of the sky's). */
+export interface MarkPlace { x: number; y: number; k: number }
+/** Its place in a `w` by `h` box of its own: the dot a little above the middle, the mark sized to the box. */
+export const markPlace = (w: number, h: number): MarkPlace => ({ x: w / 2, y: h * .46, k: Math.min(w, h) / REACH });
+
 // ---- the sky ----
 // x, y: its place in the sky (r0, a0 the same, from the dot). r1, a1: its place in the mark, which
 // it winds in to, the same way round as every other. rx, ax: where in the mark it is thrown back
@@ -108,10 +113,13 @@ const rgba = (c: Rgb, a = 1) => `rgba(${c[0]},${c[1]},${c[2]},${Math.round(clamp
 /**
  * One frame: the loop at `t` seconds, in a `w` by `h` box of the context's own units, the dot a little above its middle.
  * `ground` is how much of the page's ground and its sky is drawn under it: less than 1 lets what is under the canvas
- * show through (an outpost's page, as the burst lets it in: arrive.ts).
+ * show through (an outpost's page, as the burst lets it in: arrive.ts). `place` puts the dot and sizes the
+ * drawing other than by the box (the mark where the star chart's was on screen, arrive.ts).
  */
-export function drawStarLoop(ctx: CanvasRenderingContext2D, w: number, h: number, t: number, pal: StarPalette, ground = 1): void {
-  const k = Math.min(w, h) / REACH, hw = w / k, hh = h / k, dark = pal.dark;
+export function drawStarLoop(ctx: CanvasRenderingContext2D, w: number, h: number, t: number, pal: StarPalette, ground = 1, place = markPlace(w, h)): void {
+  const { k } = place, dark = pal.dark;
+  // What of the sky is in the box, from the dot: to the left and right of it, above and below.
+  const left = place.x / k, right = (w - place.x) / k, above = place.y / k, below = (h - place.y) / k;
   const disc = (x: number, y: number, r: number) => { ctx.beginPath(); ctx.arc(x, y, Math.max(0, r), 0, TAU); ctx.fill(); };
   // A soft light. On a dark page it glows; on a light one it is a wash of the same colour.
   const glow = (r: number, a: number) => {
@@ -123,13 +131,13 @@ export function drawStarLoop(ctx: CanvasRenderingContext2D, w: number, h: number
   ctx.save();
   if (ground < 1) ctx.clearRect(0, 0, w, h);
   ctx.fillStyle = rgba(pal.bg, ground); ctx.fillRect(0, 0, w, h);
-  ctx.translate(w / 2, h * .46); ctx.scale(k, k);
+  ctx.translate(place.x, place.y); ctx.scale(k, k);
 
   const amt = skyA(t) * ground;
   if (amt > 0) {
     const g = ctx.createRadialGradient(0, 0, 0, 0, 0, 780);
     g.addColorStop(0, rgba(pal.sky, (dark ? .95 : .8) * amt)); g.addColorStop(.55, rgba(pal.sky, (dark ? .42 : .4) * amt)); g.addColorStop(1, rgba(pal.sky, 0));
-    ctx.fillStyle = g; ctx.fillRect(-hw, -hh, hw * 2, hh * 2);
+    ctx.fillStyle = g; ctx.fillRect(-left, -above, left + right, above + below);
   }
 
   const sa = starsA(t);
@@ -139,7 +147,7 @@ export function drawStarLoop(ctx: CanvasRenderingContext2D, w: number, h: number
     ctx.fillStyle = rgba(pal.ink, (dark ? .8 : .5) * sa); ctx.beginPath();
     for (let i = 0; i < stars.length; i++) {
       const p = starAt(i, t);
-      if (p[0] < -hw || p[0] > hw || p[1] < -hh || p[1] > hh) continue;
+      if (p[0] < -left - 4 || p[0] > right + 4 || p[1] < -above - 4 || p[1] > below + 4) continue; // a star at the edge is still partly in
       const s = lerp(stars[i].s * (1 + .28 * Math.sin(TAU * t / 2.2 + stars[i].ph)), 1.15, p[2]) * lerp(1, swell, p[2]);
       ctx.moveTo(p[0] + s, p[1]); ctx.arc(p[0], p[1], s, 0, TAU);
     }
