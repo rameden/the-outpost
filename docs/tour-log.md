@@ -4,6 +4,18 @@ When the Tour (`docs/index.html`) and the Promo page (`docs/landing.html`) were 
 
 Each entry: the date (month first), the PR that made the update, the commit on `main` it covers up to (`Covered through`), the PRs it took in, and the ones it looked at and left out.
 
+## 12/04/2026 — pending
+
+- Covered through: `f39936b6a00f403a72bbf5d99b1264c82840207e` (the merge of #355)
+- Took in:
+  - Tour, theme-pack paragraph beside Barnstorm: Whiteout, the skiing game in the More menu (the haze, steering, ramps and tricks, the snow beast, huts, being caught, best scores, dressed for whichever decoration is on, one game on the page at a time) (#342, #343, #345, #346, #347, #349, #355).
+  - Tour, mission control: ADHD-style replies, the switch, `/adhd`, the button and its badge (#335, #337, #344); Skip on the To rate page (#338).
+  - Tour, Projects card: the Scribe drafts commit messages and pull request descriptions from either Commit button (#331, #339).
+  - Tour, Memory card: suggestions already kept or turned down aren't put again (#340). Other models card: the reviewer's approval is Settings → Models (#327). Housekeeping card: every worktree the camp made that nothing uses (#341). Star chart card: a launch folds the chart into the stars running into the mark (#328, #329, #332, #333, #334, #348, #350).
+  - Promo: nothing; none of these is a headline, and nothing there was wrong.
+- Left out: internal, or fixes to what the pages already claim (#330, #336, #354); added then taken out again (#351, #352, #353).
+- Also brought up to date: `docs/how-it-works.md` (a Whiteout entry under the hood, and the games in the More menu).
+
 ## 12/03/2026 — #326
 
 - Covered through: `98d88dc0329aed15232e2b1acd531063ffd3a0bb` (the merge of #325)
