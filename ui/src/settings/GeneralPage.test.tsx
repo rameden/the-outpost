@@ -35,6 +35,14 @@ test("today's cost can be taken out of the top bar's status menu, at once, and s
   localStorage.clear();
 });
 
+test("ADHD-style replies are switched on from General, and the row says when they apply", () => {
+  show("general");
+  const row = screen.getByText("ADHD-style replies").closest(".set-row") as HTMLElement;
+  expect(within(row).getByText(/Applies from the next run/)).toBeTruthy();
+  fireEvent.click(within(row).getByRole("checkbox"));
+  expect(posts).toEqual([{ path: "/api/adhd-replies", body: { on: true } }]);
+});
+
 test("General renames the outpost: the name is first on the page, and Save sends it to the camp", async () => {
   show("general");
   const input = screen.getByRole("textbox", { name: "Outpost name" });

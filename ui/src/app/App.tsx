@@ -214,7 +214,7 @@ export function App({ store }: { store: FeedStore }) {
     if (hasNotes) showNotes(true); else { tell(store, "Notes has no zone in your layout yet: pick one for it here."); setLayoutEditor({}); }
   };
   // What each of the page's commands does (useCommands.ts).
-  const command = useCommands({ store, composer, refresh, nav, panels, conversation, project, convRunning, hasFiles, asks, needs, nextDecision, goToNeed, noteIt, openPath, goHome, setPalette, setKeysOpen, setWizard });
+  const command = useCommands({ store, composer, refresh, nav, panels, conversation, project, convRunning, adhdOn: !!S?.settings.adhdReplies, hasFiles, asks, needs, nextDecision, goToNeed, noteIt, openPath, goHome, setPalette, setKeysOpen, setWizard });
   // The newest of each, for the listeners and the handlers below that are set up once.
   const act = useRef({ command, openPath, toggleFocus, goToNeed, noteIt });
   act.current = { command, openPath, toggleFocus, goToNeed, noteIt };

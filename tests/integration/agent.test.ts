@@ -16,7 +16,7 @@ const { oneStep } = await import("../../src/services/run/plans.service.ts");
 const { preview } = await import("../../src/services/run/agent.service.ts");
 const { setAsker } = await import("../../src/services/run/ask.service.ts");
 const { onEvent } = await import("../../src/services/run/events.service.ts");
-const { setBudgetUsd, setAgentSettings } = await import("../../src/services/outposts/settings.service.ts");
+const { setBudgetUsd, setAgentSettings, setAdhdReplies } = await import("../../src/services/outposts/settings.service.ts");
 const { recentSessions } = await import("../../src/services/memory/memory.service.ts");
 const { rl, withoutLeadingSleep, CAMP_ROOT } = await import("../../src/tools/tools.tool.ts");
 after(async () => { rl.close(); await api.close(); });
@@ -227,6 +227,22 @@ test("every prompt: identity, crew, memory, recent sessions; streamed with conte
   assert.ok(!second.body.context_management.edits[0].exclude_tools?.includes("dispatch"), "old dispatch reports may be cleared");
   assert.match(String(second.headers["anthropic-beta"]), /context-management/);
   assert.ok(recentSessions("scribe").length >= 2);
+});
+
+test("ADHD-style replies: on, every prompt carries the rules in its moving part; off, none does", async () => {
+  script = () => ({ text: "Done." });
+  await runDirect("scribe", "Tidy the notes.");
+  const before = api.seen.at(-1)!.body.system;
+  assert.doesNotMatch(before.map((b: any) => b.text).join("\n\n"), /ADHD-style replies are on/);
+  setAdhdReplies(true);
+  try {
+    await runDirect("scribe", "Tidy the notes again.");
+    const on = api.seen.at(-1)!.body.system;
+    assert.match(on[1].text, /## How to write to the person \(ADHD-style replies are on\)[\s\S]*Lead with the result or the next action/);
+    assert.equal(on[0].text, before[0].text, "switching it leaves the cached part as it was");
+  } finally { setAdhdReplies(false); }
+  await runDirect("scribe", "Once more.");
+  assert.doesNotMatch(api.seen.at(-1)!.body.system[1].text, /ADHD-style replies are on/);
 });
 
 // The first thing the user asked in this conversation (to tell concurrent expeditions apart).

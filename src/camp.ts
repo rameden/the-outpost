@@ -11,7 +11,7 @@ import { addLink, loadLinks, removeLink } from "./services/projects/links.servic
 import { resolveTurns } from "./services/run/agent.service.js";
 import { listModels, resolveModel } from "./providers/models.provider.js";
 import { isAutoChoice } from "./services/routing/routing.service.js";
-import { agentSettings, setAgentSettings, budgetUsd, setBudgetUsd, campRuntime, setRuntime, TURNS_MIN, TURNS_MAX, type Effort } from "./services/outposts/settings.service.js";
+import { adhdRepliesOn, setAdhdReplies, agentSettings, setAgentSettings, budgetUsd, setBudgetUsd, campRuntime, setRuntime, TURNS_MIN, TURNS_MAX, type Effort } from "./services/outposts/settings.service.js";
 import { claudeLogin } from "./providers/claude-code.provider.js";
 import { ROSTER } from "./config/roster.js";
 import { QM_DEFAULTS } from "./services/run/quartermaster.service.js";
@@ -148,6 +148,13 @@ const CLI: Handlers<"cli"> = {
       console.log("🏹 Reading the review comments on the merged pull requests…");
       console.log(`🏹 ${(await studyPullRequests(inProject)).says}\nApprove or dismiss them under Memory on the page.`);
     } catch (e: any) { console.log(`Couldn't study the pull requests: ${e.message}`); }
+  },
+  // /adhd [on | off]: ADHD-style replies (config/replystyle.ts); on its own it switches them over.
+  adhd: (arg) => {
+    const a = arg.trim().toLowerCase();
+    if (a && a !== "on" && a !== "off") return console.log("Usage: /adhd [on | off]");
+    setAdhdReplies(a ? a === "on" : !adhdRepliesOn());
+    console.log(`ADHD-style replies are ${adhdRepliesOn() ? "on" : "off"}, from the next run.`);
   },
   // /pause [why]: nothing new starts anywhere in this outpost (here, the page, the watcher) until /resume.
   pause: (arg) => console.log(`⏸  ${pausedNote(pause(arg || undefined))} Type /resume to carry on.`),

@@ -28,6 +28,7 @@ export type CommandsFor = {
   conversation: Conversation | undefined;
   project: Project | undefined;
   convRunning: boolean; // the conversation has a run out right now
+  adhdOn: boolean; // ADHD-style replies are on (Settings → General): what /adhd on its own switches from
   hasFiles: boolean;
   asks: OpenAsk[];
   needs: Need[];
@@ -41,7 +42,7 @@ export type CommandsFor = {
   setWizard: (w: { ticket?: TicketStart } | null) => void;
 };
 
-export function useCommands({ store, composer, refresh, nav, panels, conversation, project, convRunning, hasFiles, asks, needs, nextDecision, goToNeed, noteIt, openPath, goHome, setPalette, setKeysOpen, setWizard }: CommandsFor) {
+export function useCommands({ store, composer, refresh, nav, panels, conversation, project, convRunning, adhdOn, hasFiles, asks, needs, nextDecision, goToNeed, noteIt, openPath, goHome, setPalette, setKeysOpen, setWizard }: CommandsFor) {
   const { setSettings, openSettings, setView, setOrbit, setTrail, setTrailPick, setMapFull, openMap } = nav;
   const { hasNotes, showNotes, toggleNotes, toggleFiles, toggleTerminal, toggleHistory, toggleFocus, setLayoutEditor, hasBrowser, showBrowser, toggleBrowser, layout, setLayout } = panels;
 
@@ -77,6 +78,16 @@ export function useCommands({ store, composer, refresh, nav, panels, conversatio
   const pauseAll = (on: boolean, reason?: string) => api("/api/pause", { on, ...(reason ? { reason } : {}) }).then(
     () => { tell(store, on ? "Paused: nothing new starts until you resume. What's running finishes." : "Resumed: jobs, triggers and queued work start again."); refresh(); },
     (e) => tell(store, errorText(e), true));
+
+  // /adhd [on | off]: ADHD-style replies (Settings → General); on its own it switches them over.
+  const adhd = (arg: string) => {
+    const a = arg.trim().toLowerCase();
+    if (a && a !== "on" && a !== "off") return tell(store, "/adhd on, /adhd off, or /adhd on its own to switch.");
+    const on = a ? a === "on" : !adhdOn;
+    api("/api/adhd-replies", { on }).then(
+      () => { tell(store, on ? "ADHD-style replies are on, from the next run." : "ADHD-style replies are off, from the next run."); refresh(); },
+      (e) => tell(store, errorText(e), true));
+  };
 
   // The browser has a zone like Files and Notes; taken out of the layout, it gets one back where the default has it.
   const browser = () => {
@@ -118,6 +129,7 @@ export function useCommands({ store, composer, refresh, nav, panels, conversatio
     goal: (arg) => composer.current?.setText(`/goal ${arg}`),
     pause: (arg) => void pauseAll(true, arg.trim()),
     resume: () => void pauseAll(false),
+    adhd: (arg) => adhd(arg),
     week: (arg) => void weekReview(arg),
     prstudy: (arg) => void prStudy(arg),
   };
