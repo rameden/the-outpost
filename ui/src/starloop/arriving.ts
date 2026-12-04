@@ -3,6 +3,8 @@
 // (arrive.ts). Kept apart from the drawing so the page's main script can ask without carrying it.
 
 export const ARRIVE = "arrive";
+/** What the page sends (on window) once it has the camp's state and has drawn it: the mark over an arriving page bursts then, not on a page still filling in. */
+export const DRAWN = "camp:drawn";
 
 /** The address a launch goes to, with the mark on it. */
 export function arrivingAt(url: string): string {

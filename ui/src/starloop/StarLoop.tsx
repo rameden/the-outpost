@@ -30,8 +30,9 @@ export function paletteOf(el: Element, probe: CanvasRenderingContext2D | null): 
 /**
  * small: a little mark of it, off to one side, that covers nothing and takes no clicks (ConnectionLoop.tsx's, once the page has been up).
  * onBurst: called the first time the mark bursts once `ready` is true, the loop held on the whole mark (starloop.ts, Leave).
+ * palette: colours of its own instead of the page's tokens (a launch's, which the outpost's page goes on in: CHART_NIGHT).
  */
-export function StarLoop({ says, small = false, ready = false, onBurst }: { says: string; small?: boolean; ready?: boolean; onBurst?: () => void }) {
+export function StarLoop({ says, small = false, ready = false, onBurst, palette }: { says: string; small?: boolean; ready?: boolean; onBurst?: () => void; palette?: StarPalette }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const leave = useRef({ ready, onBurst });
   leave.current = { ready, onBurst };
@@ -42,10 +43,10 @@ export function StarLoop({ says, small = false, ready = false, onBurst }: { says
     let probe: CanvasRenderingContext2D | null = null;
     try { probe = document.createElement("canvas").getContext("2d", { willReadFrequently: true }); } catch { /* a page with no canvas */ }
     // The tokens are read now and then, not every frame: a theme changed while it plays is picked up within the second.
-    let pal = paletteOf(cv, probe), read = 0;
-    return playStarLoop(cv, () => { if (++read % 60 === 0) pal = paletteOf(cv, probe); return pal; },
+    let pal = palette ?? paletteOf(cv, probe), read = 0;
+    return playStarLoop(cv, () => { if (!palette && ++read % 60 === 0) pal = paletteOf(cv, probe); return pal; },
       leaving ? { ready: () => leave.current.ready, go: () => leave.current.onBurst?.() } : undefined);
-  }, [leaving]);
+  }, [leaving, palette]);
   return (
     <div className={small ? "starloop small" : "starloop"} role="status">
       <canvas ref={canvas} aria-hidden="true" />

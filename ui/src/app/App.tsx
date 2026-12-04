@@ -6,6 +6,7 @@ import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "rea
 import { storeGet, storeSet } from "../services/api.service.ts";
 import { useCampEvents } from "../hooks/useCampEvents.ts";
 import { ConnectionLoop } from "../starloop/ConnectionLoop.tsx";
+import { DRAWN } from "../starloop/arriving.ts";
 import { useCampState } from "../hooks/useCampState.ts";
 import { AgentDrawer, type AgentTab } from "../components/AgentDrawer.tsx";
 import { Composer, type ComposerHandle } from "../components/Composer.tsx";
@@ -124,6 +125,9 @@ export function App({ store }: { store: FeedStore }) {
   const picking = picker && S?.characters.find((c) => c.id === picker.id);
 
   useEffect(() => setErrorView(() => view.kind), [view.kind]); // error reports say which view was open
+  // The first time the camp's state is drawn, say so: a page opened by a launch lets itself in then (main.tsx).
+  const loaded = !!S;
+  useEffect(() => { if (loaded) window.dispatchEvent(new Event(DRAWN)); }, [loaded]);
   const thread = view.kind === "conversation" ? view.id : null;
   const past = usePast(thread);
   const liveRun = useFeed(store, (s) => (thread ? latestLiveRun(s.items, thread) : undefined));

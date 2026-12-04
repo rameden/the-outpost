@@ -14,6 +14,16 @@ export interface StarPalette { bg: Rgb; sky: Rgb; ink: Rgb; dot: Rgb; accent: Rg
 // Outpost's own colours (the Camp palette), for a page that has no tokens to read.
 export const CAMP_LIGHT: StarPalette = { bg: [245, 239, 228], sky: [234, 220, 196], ink: [20, 35, 63], dot: [185, 122, 18], accent: [158, 92, 12], dark: false };
 export const CAMP_DARK: StarPalette = { bg: [19, 17, 15], sky: [20, 35, 63], ink: [243, 237, 224], dot: [217, 152, 43], accent: [240, 166, 64], dark: true };
+// The star chart's own night (its .constellation tokens, whatever the theme), for the loop over a launch
+// and for the mark the outpost's page picks up from it (arrive.ts): the two have to be the same colours,
+// or the screen changes colour as one page hands over to the other.
+export const CHART_NIGHT: StarPalette = { bg: [5, 7, 12], sky: [18, 31, 55], ink: [236, 230, 217], dot: [240, 166, 64], accent: [240, 166, 64], dark: true };
+
+/** The way from palette `a` (u = 0) to `b` (u = 1). It counts as dark while it's mostly the dark one's. */
+export function mixPalette(a: StarPalette, b: StarPalette, u: number): StarPalette {
+  const m = (x: Rgb, y: Rgb): Rgb => [Math.round(x[0] + (y[0] - x[0]) * u), Math.round(x[1] + (y[1] - x[1]) * u), Math.round(x[2] + (y[2] - x[2]) * u)];
+  return { bg: m(a.bg, b.bg), sky: m(a.sky, b.sky), ink: m(a.ink, b.ink), dot: m(a.dot, b.dot), accent: m(a.accent, b.accent), dark: u < .5 ? a.dark : b.dark };
+}
 
 // LOOP is a whole number of twinkles (2.2s) and of the dot's breaths (2.75s), so both are where they started when it comes round.
 export const LOOP = 11;
