@@ -25,7 +25,8 @@ readyChimeOnFirstGesture();
 // covers this page until it's drawn and then bursts, letting it in (starloop/arrive.ts). It's put up
 // here, in the script's first run, after the theme and the stylesheet: this script holds the page's
 // first frame until it has run (blocking="render", index.html), so that frame is already the mark.
-const burst = arriving() ? holdMark() : null;
+const arrival = arriving();
+const burst = arrival ? holdMark(arrival.mark) : null;
 
 // The feed lives outside React, so it carries on across reconnects and hot reloads.
 const store = createFeedStore();

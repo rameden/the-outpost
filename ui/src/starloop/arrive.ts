@@ -9,7 +9,8 @@
 // first frame: anything drawn before it (an empty page, white in a new window) is a flash between
 // the chart's mark and this one.
 
-import { BURST, CHART_NIGHT, drawStarLoop, mixPalette } from "./starloop.ts";
+import { BURST, CHART_NIGHT, drawStarLoop, markPlace, mixPalette, type MarkPlace } from "./starloop.ts";
+import { onPage, type ScreenMark } from "./arriving.ts";
 import { paletteOf } from "./StarLoop.tsx";
 
 const GROUND_S = .7;          // how long the ground under the mark takes to go, from the burst
@@ -23,8 +24,11 @@ const smooth = (u: number) => u * u * (3 - 2 * u);
 /**
  * Cover the page with the whole mark, now. Returns what bursts it, letting the page in: call it once
  * the page is drawn (calls after the first do nothing). Where there's no canvas, nothing is covered.
+ * `mark`: where the chart's mark was on the screen. This one is drawn there, the same size, and kept
+ * there as the window is sized or moved (a desktop window is maximized once it's shown); where that
+ * isn't on this page, or isn't known, it's drawn in the middle, as the chart draws it.
  */
-export function holdMark(): () => void {
+export function holdMark(mark: ScreenMark | null = null): () => void {
   const cv = document.createElement("canvas");
   cv.className = "starloop-arrive";
   cv.setAttribute("aria-hidden", "true");
@@ -34,21 +38,31 @@ export function holdMark(): () => void {
   if (!ctx) { cv.remove(); return () => {}; }
   const c = ctx, page = paletteOf(cv, probe);
   const still = typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
-  let w = 0, h = 0, raf = 0, at = BURST, ground = 1, went = false;
-  const draw = () => drawStarLoop(c, w, h, at, ground < 1 ? mixPalette(CHART_NIGHT, page, 1 - ground) : CHART_NIGHT, ground);
+  let w = 0, h = 0, raf = 0, at = BURST, ground = 1, went = false, place: MarkPlace = markPlace(1, 1);
+  const draw = () => drawStarLoop(c, w, h, at, ground < 1 ? mixPalette(CHART_NIGHT, page, 1 - ground) : CHART_NIGHT, ground, place);
   const fit = () => {
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
     w = Math.max(1, innerWidth); h = Math.max(1, innerHeight);
     cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr);
     c.setTransform(dpr, 0, 0, dpr, 0, 0);
+    place = (mark && onPage(mark, w, h)) ?? markPlace(w, h);
     draw();
   };
   addEventListener("resize", fit);
   fit();
+  // A window that's moved without being resized fires nothing: until the burst, look each frame.
+  let corner = `${screenX},${screenY}`;
+  const watch = () => {
+    if (went) return;
+    const now = `${screenX},${screenY}`;
+    if (now !== corner) { corner = now; fit(); }
+    raf = requestAnimationFrame(watch);
+  };
+  if (mark) raf = requestAnimationFrame(watch);
   const end = () => { cancelAnimationFrame(raf); removeEventListener("resize", fit); cv.remove(); };
   const go = () => {
     if (went) return;
-    went = true; clearTimeout(latest);
+    went = true; clearTimeout(latest); cancelAnimationFrame(raf);
     if (still) { cv.style.transition = `opacity ${STILL_FADE_MS}ms ease-out`; cv.style.opacity = "0"; setTimeout(end, STILL_FADE_MS + 50); return; }
     let t0: number | null = null;
     const frame = (now: number) => {
