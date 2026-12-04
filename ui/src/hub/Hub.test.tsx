@@ -57,6 +57,31 @@ describe("the star chart page", () => {
     expect(calls.find((c) => c.path === "/api/launch")?.body).toEqual({ id: "work" });
   });
 
+  it("folds the chart away before the star loop comes up, and back out when the launch fails", async () => {
+    vi.stubGlobal("matchMedia", (q: string) => ({ matches: false, media: q, addEventListener() {}, removeEventListener() {} }));
+    let fail: () => void = () => {};
+    serve([outpost({}), outpost({ id: "work", name: "Work", port: 4748, here: false })], {
+      "/api/launch": () => ({ status: 500, json: { error: "Outpost Work didn't start." } }),
+    });
+    const launched = new Promise<void>((r) => { fail = r; });
+    const answer = globalThis.fetch;
+    vi.stubGlobal("fetch", async (path: string, init?: RequestInit) => { if (path === "/api/launch") await launched; return answer(path, init); });
+    render(<Hub />);
+    fireEvent.click(await screen.findByRole("button", { name: "Outpost Work, stopped" }));
+    fireEvent.click(screen.getByRole("button", { name: "Launch" }));
+    const main = document.querySelector("main.hub")!;
+    await waitFor(() => expect(main.getAttribute("data-fold")).toBe("going"));
+    expect(document.querySelector(".hub-fall.chosen [data-outpost='work']")).toBeTruthy(); // the one launched falls into the sun
+    expect(screen.queryByText("Launching Work…")).toBeNull(); // not yet: the chart is still folding
+    expect(await screen.findByText("Launching Work…", undefined, { timeout: 2500 })).toBeTruthy();
+    expect(main.getAttribute("data-fold")).toBe("gone");
+    fail();
+    expect((await screen.findByRole("alert")).textContent).toBe("Outpost Work didn't start.");
+    expect(screen.queryByText("Launching Work…")).toBeNull();
+    await waitFor(() => expect(main.getAttribute("data-fold")).toBe("back")); // the panel slides back with what went wrong
+    await waitFor(() => expect(main.hasAttribute("data-fold")).toBe(false), { timeout: 1500 });
+  });
+
   it("launches an outpost on a double-click, though the chart moves under the second click", async () => {
     const calls = serve([outpost({}), outpost({ id: "work", name: "Work", port: 4748, here: false })], {
       "/api/launch": () => ({ json: { url: "http://127.0.0.1:4748/#k=abc" } }),

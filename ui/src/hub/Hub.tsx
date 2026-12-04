@@ -10,6 +10,12 @@
 // the Tour, and says what to do next: make an outpost when there's none, launch one when none is
 // running, or go into one that is.
 //
+// Launching an outpost that has to start folds the chart away into the star loop (`fold`, and the
+// rules in styles/hub.css): the panels slide shut, the words lift off, the other outposts fade, the
+// one launched falls into the sun, which flares as it takes it; the chart slides across into the room
+// the panel leaves, then, as the release notes slide away after it, on to where the loop's gold dot
+// rests, shrinking to it, so the loop comes up round it. Restarting Outpost folds it the same way.
+//
 // Down its left side is the Release notes drawer (ReleaseNotes.tsx): what's changed in Outpost,
 // open beside the chart or folded to a rail, like the workspace in an outpost. Updates, in the
 // header, brings this checkout up to date and restarts it (Updates.tsx).
@@ -26,7 +32,8 @@ import { ago } from "./ago.ts";
 import { UpdatesButton, UpdatesPanel } from "./Updates.tsx";
 import { useUpdates } from "./hooks/useUpdates.ts";
 import { StarLoop } from "../starloop/StarLoop.tsx";
-import { CHART_NIGHT, markPlace } from "../starloop/starloop.ts";
+import { CHART_NIGHT, STAR_DOT, markPlace } from "../starloop/starloop.ts";
+import { motionOK } from "../utils/motion.ts";
 import { arrivingAt, onScreen } from "../starloop/arriving.ts";
 
 export type HubOutpost = {
@@ -66,6 +73,10 @@ const PANEL = 400, NARROW = 760; // the panel's room beside the chart, and the w
 const RAIL = 30, NOTES = 380; // the release notes' rail, and their drawer's room beside it when open (.hub-notes; on a narrow page it lies over the chart)
 const DOUBLE_MS = 500, DOUBLE_PX = 10; // how soon and how near a second click counts as a double-click
 const windowSize = () => ({ w: window.innerWidth || 1024, h: window.innerHeight || 768 });
+// The fold, from the chart to the star loop: how long until the sun is the loop's dot and the loop comes up over it,
+// and how long the chart takes to come back out when the launch fails or the Back button returns to it (as styles/hub.css times them).
+const FOLD_MS = 1700, UNFOLD_MS = 800;
+type Fold = "going" | "gone" | "back";
 
 // Orbit's sun, with its corona and dials. It is scenery: the outposts go round it.
 function Sun() {
@@ -73,10 +84,13 @@ function Sun() {
   return (
     <g className="orb-sun" aria-hidden="true">
       <radialGradient id={id}><stop offset="0" className="orb-g0" /><stop offset=".3" className="orb-g1" /><stop offset="1" className="orb-g2" /></radialGradient>
-      <circle className="orb-corona" r={SUN_R * 4.8} fill={`url(#${id})`} opacity=".72" />
-      <g className="orb-sun-dial"><circle r={SUN_R + 9} /></g>
-      <g className="orb-sun-dial inner"><circle r={SUN_R + 4.5} /></g>
-      <circle className="orb-sun-core" r={SUN_R} />
+      <circle className="orb-corona hub-corona" r={SUN_R * 4.8} fill={`url(#${id})`} opacity=".72" />
+      <g className="hub-dials">
+        <g className="orb-sun-dial"><circle r={SUN_R + 9} /></g>
+        <g className="orb-sun-dial inner"><circle r={SUN_R + 4.5} /></g>
+      </g>
+      <circle className="orb-sun-core hub-core" r={SUN_R} />
+      <circle className="hub-ripple" r={SUN_R} />
     </g>
   );
 }
@@ -85,7 +99,7 @@ function Sun() {
 function Planet({ id, name }: { id: string; name: string }) {
   return <>
     <radialGradient id={id}><stop offset="0" className="orb-g0" /><stop offset=".45" className="orb-g1" /><stop offset="1" className="orb-g2" /></radialGradient>
-    <circle className="orb-halo" r={PLANET_R * 3.6} fill={`url(#${id})`} />
+    <circle className="orb-halo hub-halo" r={PLANET_R * 3.6} fill={`url(#${id})`} />
     <circle className="orb-disc" r={PLANET_R} />
     <text className="orb-emoji hub-initial" y="3.7" textAnchor="middle">{name.trim().slice(0, 1).toUpperCase()}</text>
   </>;
@@ -95,7 +109,7 @@ export function Hub({ go = (url: string) => location.assign(url) }: { go?: (url:
   const [outposts, setOutposts] = useState<HubOutpost[] | null>(null);
   const [picked, setPicked] = useState<string | null>(null);
   const [busy, setBusy] = useState<"launch" | "stop" | "new" | null>(null);
-  const [launching, setLaunching] = useState<string | null>(null); // the outpost being started, by name: the star loop covers the wait
+  const [launching, setLaunching] = useState<HubOutpost | null>(null); // the outpost being started: the star loop covers the wait
   const [started, setStarted] = useState<string | null>(null); // its address, once it's up: the page goes there as the loop's mark bursts
   const [error, setError] = useState("");
   const [lost, setLost] = useState(false); // the chart's server isn't answering
@@ -185,12 +199,37 @@ export function Hub({ go = (url: string) => location.assign(url) }: { go?: (url:
   const k = Math.min(2.4, Math.max(0.5, Math.min(room.w, room.h) / (2 * map.half)));
   const mid = { x: left + room.w / 2, y: 64 + room.h / 2 };
 
+  // What covers the chart while something starts, and the fold that hands it over: the chart folds away
+  // ("going"), the loop comes up over it once it's gone, and it unfolds ("back") if the loop goes without leaving the page.
+  const cover = updates.busy === "restarting" ? "Restarting Outpost…"
+    : busy === "launch" && launching ? (started ? `Entering ${launching.name}…` : `Launching ${launching.name}…`) : null;
+  const folding = cover !== null;
+  const [fold, setFold] = useState<Fold | null>(null);
+  useEffect(() => {
+    if (folding) {
+      if (!motionOK()) { setFold("gone"); return; }
+      setFold("going");
+      const t = setTimeout(() => setFold("gone"), FOLD_MS);
+      return () => clearTimeout(t);
+    }
+    setFold((f) => (f && motionOK() ? "back" : null));
+    const t = setTimeout(() => setFold(null), UNFOLD_MS);
+    return () => clearTimeout(t);
+  }, [folding]);
+  // Folding, the chart moves in two: across into the room the panel leaves as it slides shut (x), then the rest of the way
+  // to where the loop's gold dot rests, as the release notes slide away, shrinking to the dot's size as it goes (dx, y, k).
+  const dot = markPlace(size.w, size.h);
+  const freed = open && !narrow ? PANEL / 2 : 0;
+  const at = fold === "going" || fold === "gone"
+    ? { x: mid.x + freed, dx: dot.x - mid.x - freed, y: dot.y, k: (STAR_DOT * dot.k) / SUN_R }
+    : { x: mid.x, dx: 0, y: mid.y, k };
+
   // One that's running is gone into at once. One that has to start has the star loop over the wait,
   // and once it's up the page goes on to it as the mark bursts, where the burst carries on over the
   // outpost's own page (starloop/arrive.ts) and lets it in.
   async function launch(o: HubOutpost) {
     const cold = !o.running;
-    setBusy("launch"); setError(""); setLaunching(cold ? o.name : null); setStarted(null);
+    setBusy("launch"); setError(""); setLaunching(cold ? o : null); setStarted(null);
     try {
       const { url } = await ask<{ url: string }>("/api/launch", { id: o.id });
       if (cold) setStarted(url); else go(url);
@@ -214,13 +253,16 @@ export function Hub({ go = (url: string) => location.assign(url) }: { go?: (url:
   }
 
   return (
-    <main className={cx("constellation", "hub", open && "has-panel", notes && "notes-open")} aria-label="Star chart of your outposts" onClickCapture={onAnyClick}>
-      {updates.busy === "restarting" ? <StarLoop says="Restarting Outpost…" /> : busy === "launch" && launching
-        ? <StarLoop says={started ? `Entering ${launching}…` : `Launching ${launching}…`} ready={!!started} onBurst={() => { if (started) go(arrivingAt(started, onScreen(markPlace(innerWidth, innerHeight)))); }} palette={CHART_NIGHT} /> : null}
+    <main className={cx("constellation", "hub", open && "has-panel", notes && "notes-open")} data-fold={fold ?? undefined} aria-label="Star chart of your outposts" onClickCapture={onAnyClick}>
+      {cover && fold === "gone" && (updates.busy === "restarting" ? <StarLoop says={cover} />
+        : <StarLoop says={cover} ready={!!started} onBurst={() => { if (started) go(arrivingAt(started, onScreen(markPlace(innerWidth, innerHeight)))); }} palette={CHART_NIGHT} />)}
       {STARS.map((_, j) => <div key={j} className={`orb-stars s${j + 1}`} aria-hidden="true" />)}
       <svg className="hub-sky">
-        <g transform={`translate(${mid.x.toFixed(1)} ${mid.y.toFixed(1)}) scale(${k.toFixed(4)})`} style={{ "--k": k.toFixed(4) } as CSSProperties}>
-          {outposts && <g aria-hidden="true">
+        {/* CSS transforms rather than the attribute, so the fold can move them (styles/hub.css), in two: across, with the
+            panel as it slides shut (.hub-system), then on to the dot, and down to its size (.hub-size). */}
+        <g className="hub-system" style={{ transform: `translateX(${at.x.toFixed(1)}px)`, "--k": k.toFixed(4) } as CSSProperties}>
+        <g className="hub-size" style={{ transform: `translate(${at.dx.toFixed(1)}px, ${at.y.toFixed(1)}px) scale(${at.k.toFixed(4)})` }}>
+          {outposts && <g className="hub-fall hub-lines" aria-hidden="true">
             {Array.from({ length: map.lines }, (_, i) => <g key={i} className="hub-turn" style={lap(i)}><path className="con-line" transform={`rotate(${map.bodies.find((b) => b.line === i)?.deg ?? i * 97})`} d={contour(lineAt(i), i)} /></g>)}
             <path className="con-line hub-far" d={contour(lineAt(map.lines - 1) + 30, map.lines)} />
           </g>}
@@ -231,6 +273,8 @@ export function Hub({ go = (url: string) => location.assign(url) }: { go?: (url:
             const reach = PLANET_R + 6;
             return (
               <g key={o.id} className="hub-turn" style={lap(b.line)}>
+              {/* what the fold moves: toward the sun, which is where this group's origin is */}
+              <g className={cx("hub-fall", launching?.id === o.id && "chosen")}>
               <g className={cx("con-star", "hub-body", "orb-planet", o.running ? "st-active" : "off", o.starting && "starting", o.id === picked && "sel")}
                 style={tone(b.line)} transform={`translate(${b.x.toFixed(1)} ${b.y.toFixed(1)})`} role="button" tabIndex={0} aria-pressed={o.id === picked}
                 aria-label={`Outpost ${o.name}, ${o.running ? "running" : o.starting ? "starting" : "stopped"}`}
@@ -245,8 +289,10 @@ export function Hub({ go = (url: string) => location.assign(url) }: { go?: (url:
                 </g>
               </g>
               </g>
+              </g>
             );
           })}
+        </g>
         </g>
       </svg>
 
