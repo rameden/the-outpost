@@ -41,7 +41,7 @@ export const PLOUGH_MOST = 32;
 export const THIN = 4;
 // The spray's colour when what went has none of its own to see.
 export const SNOW = "rgb(226, 232, 240)";
-// The highlight Avalanche paints words out with (styles/whiteout.css).
+// The highlight Avalanche paints words out with (styles/whiteout-page.css).
 export const HIGHLIGHT = "whiteout";
 
 const HEADING = "h1, h2, h3, h4, h5, h6, [role=heading]";

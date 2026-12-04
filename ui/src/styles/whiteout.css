@@ -21,7 +21,3 @@
 .whiteout-over .whiteout-record { padding: 3px 6px; background: var(--text); color: var(--surface); font-weight: 700; text-transform: uppercase; letter-spacing: .04em; }
 .whiteout-over button { padding: 5px 14px; background: var(--text); color: var(--surface); border: 2px solid var(--text); border-radius: 0; font: 700 12px/1.2 var(--mono); text-transform: uppercase; letter-spacing: .06em; }
 .whiteout-over button:hover { background: var(--surface); color: var(--text); }
-/* Avalanche: a word the rider has ploughed through is painted out under a highlight of its own
-   (whiteout/ground.ts), as Barnstorm's are under "barnstorm"; what else it flattens is hidden by
-   barnstorm.css's [data-barnstormed]. */
-::highlight(whiteout) { color: transparent; -webkit-text-fill-color: transparent; text-shadow: none; text-decoration-color: transparent; }
