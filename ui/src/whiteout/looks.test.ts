@@ -2,7 +2,7 @@
 // (the camp's own now, one per decoration later) never draws a tree smaller than the tree you hit.
 import { expect, test } from "vitest";
 import { CAMP, CHASER_FPS, LOOKS, PIXEL, chaserFrame, lookFor, riderFor, sizeOf, spinFrame, type Drawing, type Look } from "./looks.ts";
-import { KINDS, RIDER } from "./slope.ts";
+import { CHASER, DOOR, KINDS, RIDER } from "./slope.ts";
 
 const drawingsOf = (look: Look): [string, Drawing][] => [
   ...Object.entries(look.rider).map(([angle, d]) => [`rider.${angle}`, d] as [string, Drawing]),
@@ -15,13 +15,6 @@ const drawingsOf = (look: Look): [string, Drawing][] => [
   ...look.caught.map((d, i) => [`caught.${i}`, d] as [string, Drawing]),
 ];
 
-// The chase's hitboxes, px, as the part 2 contract gives them. The rules (slope.ts) are being given
-// KINDS.ramp, KINDS.hut, DOOR and CHASER alongside this; once they merge, the canvas piece switches
-// these to those.
-const RAMP = { w: 40, h: 14 };
-const HUT = { w: 72, h: 28 };
-const DOOR = 24;
-const CHASER = { w: 28, h: 24 };
 const all = () => [CAMP, ...Object.values(LOOKS)];
 
 test("every picture is even rows of letters, each in its paint", () => {
@@ -63,7 +56,7 @@ test("a decoration with no look of its own yet gets the camp's", () => {
 
 test("the chase's pictures cover their hitboxes", () => {
   for (const look of all()) {
-    for (const [name, d, box] of [["ramp", look.ramp, RAMP], ["hut", look.hut, HUT], ["pounce", look.chaser.pounce, CHASER]] as const) {
+    for (const [name, d, box] of [["ramp", look.ramp, KINDS.ramp], ["hut", look.hut, KINDS.hut], ["pounce", look.chaser.pounce, CHASER]] as const) {
       expect(sizeOf(d).w, name).toBeGreaterThanOrEqual(box.w);
       expect(sizeOf(d).h, name).toBeGreaterThanOrEqual(box.h);
     }
