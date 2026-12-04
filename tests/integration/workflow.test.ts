@@ -199,6 +199,13 @@ test("a pull request's description is drafted from the record: the ticket, its c
   await assert.rejects(prs.draftPullRequest({ link: link.name, path: "/etc" }), /isn't a worktree/);
 });
 
+test("a commit message starts the same from every Commit button: the conversation's title, led by its ticket once", { skip: NEEDS_SH }, async () => {
+  const w = ws[link.name];
+  assert.deepEqual(await prs.draftCommit(w, { expedition: "run1" }), { message: "MP-544: Open button on file citations" });
+  assert.deepEqual(await prs.draftCommit(w), { message: "MP-544: Open button on file citations" }, "without a run named, the latest that worked in the worktree");
+  await assert.rejects(prs.draftCommit({ link: link.name, path: "/etc" }), /isn't a worktree/);
+});
+
 test("the watch keeps where each recent worktree's pull request stands, and says when there's something new", { skip: NEEDS_SH }, async () => {
   const w = ws[link.name];
   // A branch that was never pushed can't have a pull request: GitHub isn't asked.

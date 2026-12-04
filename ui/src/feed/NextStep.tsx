@@ -14,6 +14,7 @@ import { cx, plural } from "../utils/format.ts";
 import { Presence } from "../components/Presence.tsx";
 import type { CampState, WorkspaceStatus } from "../types/camp.ts";
 import { CommitDialog } from "./CommitDialog.tsx";
+import { REPO_CHANGED, sayRepoChanged } from "../services/bus.service.ts";
 import { PrDialog } from "./PrDialog.tsx";
 import { bringFeedback } from "./Workspaces.tsx";
 import { useDismiss } from "../hooks/usePopover.ts";
@@ -52,18 +53,12 @@ export function stageOf(o: { running: boolean; ok: boolean; st: { changed: numbe
   return "clean";
 }
 
-// Where a commit message starts: the conversation's title, led by its ticket (once).
-export function commitStart(title: string, ticket?: string): string {
-  const plain = title.replace(/^work on\s+/i, "").replace(/…$/, "");
-  return !ticket || plain.includes(ticket) ? plain : `${ticket}: ${plain}`;
-}
-
 export type Place = { link: string; path: string; branch: string; base?: string; created?: boolean };
 type Action = "commit" | "push" | "pr" | "feedback" | "resume" | "remove";
 const LABEL: Record<Action, string> = { commit: "Commit…", push: "Push", pr: "Pull request…", feedback: "Bring in feedback", resume: "Resume", remove: "Remove the worktree" };
 
 // ws: the worktree the conversation works in (none: it works in your own checkout, where only a failed run has a next step).
-// title: the conversation's (the start of a commit message). ticket: its Jira or Linear key. lastRun: its latest run.
+// title: the conversation's. ticket: its Jira or Linear key. lastRun: its latest run (what the commit and pull request dialogs follow).
 // With work in several repositories: repo names the one this strip is about, others says how many
 // more there are (and opens the Files panel, where each has its own). compact: one of those, on its
 // row in Files: no stages, no branch (the row has it), and nothing while the crew is working.
@@ -95,6 +90,12 @@ export function NextStep({ ws, pr, running, status, title, ticket, lastRun, repo
   // What your last click came to is said in place of the stage, until things move on by themselves.
   useEffect(() => { setNote(""); }, [pr?.checked, pr?.state, status, running]);
   useDismiss(more, () => setMore(false), menu);
+  // A click on the run's own card (Workspaces.tsx) changed this worktree: look again.
+  useEffect(() => {
+    const hear = (ev: Event) => { if (ws && (ev as CustomEvent<{ path: string }>).detail.path === ws.path) setLooks((n) => n + 1); };
+    window.addEventListener(REPO_CHANGED, hear);
+    return () => window.removeEventListener(REPO_CHANGED, hear);
+  }, [ws]);
 
   const ok = status === "done";
   if (!ws && (running || ok)) return null; // nothing to step through
@@ -133,14 +134,14 @@ export function NextStep({ ws, pr, running, status, title, ticket, lastRun, repo
     try {
       if (a === "feedback" && ws) setNote(await bringFeedback(ws, running ? undefined : lastRun, title));
       if (a === "resume") await api("/api/send", { resume: lastRun });
-      if (a === "push" && ws) { const r = await api<{ pushed: string }>("/api/repo/push", { link: ws.link, path: ws.path }); setNote(`Pushed ${r.pushed}.`); changed(); }
+      if (a === "push" && ws) { const r = await api<{ pushed: string }>("/api/repo/push", { link: ws.link, path: ws.path }); setNote(`Pushed ${r.pushed}.`); sayRepoChanged(ws.path); changed(); }
     } catch (e) { setNote(errorText(e)); }
     setBusy(false);
   }
   async function remove() {
     if (!ws) return;
     setBusy(true);
-    try { await api("/api/repo/remove", { link: ws.link, path: ws.path }); setOpen(null); changed(); }
+    try { await api("/api/repo/remove", { link: ws.link, path: ws.path }); setOpen(null); sayRepoChanged(ws.path); changed(); }
     catch (e) { setOpen(null); setNote(errorText(e)); }
     setBusy(false);
   }
@@ -185,7 +186,7 @@ export function NextStep({ ws, pr, running, status, title, ticket, lastRun, repo
         )}
       </span>
       {open === "commit" && ws && st && (
-        <CommitDialog w={ws} branch={branch} changed={st.changed} start={commitStart(title, ticket)} onClose={close}
+        <CommitDialog w={ws} expId={lastRun} branch={branch} changed={st.changed} onClose={close}
           onDone={(commit) => { setOpen(null); setNote(`Committed: ${commit}`); changed(); }} />
       )}
       {open === "pr" && ws && (

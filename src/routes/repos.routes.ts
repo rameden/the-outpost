@@ -5,7 +5,7 @@ import { checked, linkedRepos, workspaceStatus, commitWorkspace, openPullRequest
 import { prWatchOn, setPrWatch } from "../services/outposts/settings.service.js";
 import { w as word } from "../services/crew/words.service.js";
 import { briefFor, loadTriggers, pullItems, saveTriggers, PR_TASK, type Trigger } from "../services/jobs/triggers.service.js";
-import { draftPullRequest, updatePullRequest, ticketRefOf, checkPullRequests, markSeen, checkPulls, conversationOf, freshPulls, pulls, pullSays, readyToMerge, waitsOnYou, type Pulls } from "../services/projects/pulls.service.js";
+import { draftCommit, draftPullRequest, updatePullRequest, ticketRefOf, checkPullRequests, markSeen, checkPulls, conversationOf, freshPulls, pulls, pullSays, readyToMerge, waitsOnYou, type Pulls } from "../services/projects/pulls.service.js";
 import { checkTeamPulls, freshTeamPulls, teamPulls, teamPullSays, type TeamPulls } from "../services/projects/teampulls.service.js";
 import { noteAsked } from "../services/jobs/nightshift.service.js";
 import { checkpointDiff, undoCheckpoint } from "../services/run/checkpoints.service.js";
@@ -78,6 +78,8 @@ export const reposRoutes: Route[] = [
     return send(res, 200, { ok: true, prWatch: prWatchOn() });
   }),
 
+  // Where a commit message starts ({ expedition }): the conversation's title, led by its ticket.
+  post("/api/repo/commit/draft", { ...AT, expedition: optionalText }, async ({ res, body }) => send(res, 200, await draftCommit(at(body), { expedition: body.expedition })), { fails: 400 }),
   post("/api/repo/commit", { ...AT, message: text }, async ({ res, body }) => send(res, 200, { ok: true, commit: await commitWorkspace(at(body), body.message) }), { fails: 400 }),
   post("/api/repo/pr", { ...AT, expedition: optionalText, update: isTrue, title: text, body: text }, async ({ res, body }) => {
     // { update: true }: the branch has a pull request already; change its title and description.

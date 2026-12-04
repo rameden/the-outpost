@@ -11,7 +11,7 @@ beforeEach(() => {
   vi.useFakeTimers();
   vi.stubGlobal("fetch", vi.fn(async (path: string, init?: RequestInit) => {
     posts.push({ path, body: init?.body ? JSON.parse(String(init.body)) : undefined });
-    return new Response(JSON.stringify({ ok: true }), { status: 200 });
+    return new Response(JSON.stringify(path === "/api/repo/commit/draft" ? { message: "Research memory" } : { ok: true }), { status: 200 });
   }));
 });
 afterEach(() => { cleanup(); vi.useRealTimers(); vi.unstubAllGlobals(); localStorage.clear(); });
@@ -226,10 +226,14 @@ test("what you said to a run shows in it, and Resume and a worktree's Commit eac
   expect(posts).toEqual([{ path: "/api/send", body: { resume: "exp-a" } }]);
 
   posts.length = 0;
-  // Commit asks for the message in the page's own dialog, starting from the request.
-  fireEvent.click(a.getByRole("button", { name: "Commit…" }));
+  // Commit asks for the message in the page's own dialog, starting from the conversation (the server's
+  // draftCommit), with the Scribe sent in to write it (ScribeDraft.test.tsx).
+  await act(async () => { fireEvent.click(a.getByRole("button", { name: "Commit…" })); });
   const dialog = within(screen.getByRole("dialog", { name: "Commit to camp/memory" }));
   expect((dialog.getByLabelText("Message") as HTMLTextAreaElement).value).toBe("Research memory");
+  expect(posts[0]).toEqual({ path: "/api/repo/commit/draft", body: { link: "site", path: "/repos/site-wt", expedition: "exp-a" } });
+  expect(posts[1]).toMatchObject({ path: "/api/send", body: { replyTo: "exp-a", aside: true } });
+  posts.length = 0;
   fireEvent.change(dialog.getByLabelText("Message"), { target: { value: "Summarize memory papers" } });
   await act(async () => { fireEvent.click(dialog.getByRole("button", { name: "Commit" })); });
   expect(a.queryByRole("button", { name: "PR feedback…" })).toBeNull(); // feedback is brought in from the strip at the top, in one place
