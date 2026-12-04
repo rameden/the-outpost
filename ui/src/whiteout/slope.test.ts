@@ -1,10 +1,13 @@
-// Descent's rules: steering and speed, the hop, crashes, moguls and flags, the score, and the slope laid out from a seed.
+// Descent's rules: steering and speed, the hop, crashes, moguls and flags, the score, and the slope
+// laid out from a seed; ramps, air and tricks; the chaser and the huts.
 import { expect, test } from "vitest";
 import {
-  ANGLES, BEHIND, CRASH_LASTS, DENSITY, FLAG_POINTS, GATE, GLIDE, HOP_COOL, KINDS, MARK_EVERY, MOGUL_SLOW, PLOUGH, PX_PER_M, RIDER,
-  SKIER_ROAM, START_CLEAR, STEER_DELAY, STEER_REPEAT, STEP_ACROSS, STOPPED, TOP_SPEED, TUCK, TUCK_STEER,
-  boxesOf, densityAt, layOut, newGame, newObstacle, riderOnScreen, step, toScreen,
-  type Field, type Game, type Input, type Kind, type Obstacle, type SlopeEvent,
+  ANGLES, BEHIND, CHASER, CHASER_FIRST, CHASER_GAP, CHASER_WARN, COMBO, CRASH_LASTS, DENSITY, DOOR, FLAG_POINTS, GATE, GIVEUP_BEHIND,
+  GLIDE, HOP_COOL, HUT_CLEAR, HUT_EVERY, KINDS, MARK_EVERY, MOGUL_SLOW, PATCH, PLOUGH, PX_PER_M, RIDER, SKIER_ROAM, START_CLEAR,
+  STEER_DELAY, STEER_REPEAT, STEP_ACROSS, STOPPED, TOP_SPEED, TRICKS, TUCK, TUCK_STEER,
+  airFor, airHeight, airborne, boxesOf, chaserSpeed, chaserWarning, densityAt, hutWalls, inHut, layOut, newGame, newObstacle,
+  overlaps, pouncing, riderOnScreen, step, toScreen, trickNow,
+  type Field, type Game, type Input, type Kind, type Obstacle, type SlopeEvent, type Trick,
 } from "./slope.ts";
 
 const field: Field = { width: 700, height: 900 };
@@ -313,6 +316,9 @@ test("the same seed lays out the same slope, and another seed a different one", 
   expect(a.length).toBeGreaterThan(100);
   expect(lay(7)).toEqual(a);
   expect(lay(8)).not.toEqual(a);
+  // Ramps and huts included.
+  expect(a.filter(([kind]) => kind === "ramp").length).toBeGreaterThan(5);
+  expect(a.filter(([kind]) => kind === "hut")).toHaveLength(1); // at 2,000 m
   // Nothing in the first stretch, to get going on.
   expect(Math.min(...a.map(([, , y]) => y as number))).toBeGreaterThan(START_CLEAR);
 });
@@ -348,6 +354,7 @@ test("there's always a way through, wide enough to ski", () => {
     const xAt = (c: number) => RIDER.w / 2 + c * dx;
     const blocks = things.flatMap((o) =>
       o.kind === "skier" ? [{ x: o.home, y: o.y, w: 2 * SKIER_ROAM + KINDS.skier.w, h: KINDS.skier.h }]
+      : o.kind === "hut" ? hutWalls(o)
       : KINDS[o.kind].hit === "crash" ? boxesOf(o) : []);
     const rows = Math.ceil((metres * PX_PER_M) / dy), byRow = new Map<number, typeof blocks>();
     for (const b of blocks) {
@@ -374,4 +381,322 @@ test("there's always a way through, wide enough to ski", () => {
   // (And the slope is busy enough by then that it means something: things in the way across most of a row.)
   const { all } = ski(newGame(1, field), 3000);
   expect(all.filter((o) => o.y > 2500 * PX_PER_M).length).toBeGreaterThan(150);
+});
+
+// ---------- Ramps, air and tricks ----------
+
+// A run about to go over a ramp: it's under the rider, so the first frame takes off.
+const offRamp = (speed: number, input: Partial<Input> = {}) => {
+  const g = empty(speed);
+  const ramp = put(g, "ramp", g.rider.x, g.rider.y + 10);
+  return { g, ramp, events: frame(g, input) };
+};
+// Frames until the rider's back on the snow (landed, or bailed): `input` says what's held on each.
+const fly = (g: Game, input: (i: number) => Partial<Input> = () => ({})) => {
+  const events: SlopeEvent[] = [];
+  for (let i = 0; airborne(g) && i < 600; i++) events.push(...frame(g, input(i)));
+  return events;
+};
+
+test("a ramp puts you in the air, for longer the faster you hit it", () => {
+  const airs = [0.4, 1, TUCK].map((share) => {
+    const { g, ramp, events } = offRamp(TOP_SPEED * share);
+    const [up] = of(events, "launch");
+    expect(up).toMatchObject({ id: ramp.id, x: ramp.x, y: ramp.y });
+    expect(up.air).toBeCloseTo(airFor(g.rider.speed), 5);
+    expect(airborne(g)).toBe(true);
+    // Up and back down: the height rises from the snow to 1 and back.
+    let frames = 0, top = 0;
+    const landed = fly(g, () => { frames++; top = Math.max(top, airHeight(g)); return {}; });
+    expect(top).toBeGreaterThan(0.95);
+    expect(airHeight(g)).toBe(0);
+    expect(of(landed, "land")).toMatchObject([{ tricks: [], points: 0 }]);
+    expect(frames / 60).toBeCloseTo(up.air, 1);
+    return up.air;
+  });
+  expect(airs[1]).toBeGreaterThan(airs[0]);
+  expect(airs[2]).toBeGreaterThan(airs[1]);
+  // A hop goes over a ramp, rather than taking off from it.
+  const h = empty(TOP_SPEED);
+  put(h, "ramp", h.rider.x, h.rider.y + 40);
+  expect(of([...frame(h, { hop: true }), ...run(h, {}, 0.5)], "launch")).toEqual([]);
+});
+
+test("in the air off a ramp you fly over everything, holding your angle and speed", () => {
+  const { g } = offRamp(TOP_SPEED);
+  const r = g.rider, speed = r.speed;
+  const below = (["tree", "rock", "mogul", "skier", "hut"] as Kind[]).map((kind, i) => put(g, kind, r.x, r.y + 60 + i * 60));
+  below.forEach((o) => { o.dir = 0; });
+  put(g, "flags", r.x + GATE / 2, r.y + 360);
+  const events = fly(g, (i) => (i < 5 ? {} : { y: 1 })); // (↓ held from mid-air: no tuck, and no grab either: see below)
+  for (const type of ["crash", "bump", "wobble", "hut"] as const) expect(of(events, type)).toEqual([]);
+  expect(r.angle).toBe(0);
+  expect(r.speed).toBe(speed);
+  expect(r.y).toBeGreaterThan(below[4].y); // and came down past it all
+  // No steering in the air: an arrow there is a spin, and the angle stays where it was.
+  const s = offRamp(TOP_SPEED).g;
+  s.rider.angle = 1;
+  frame(s, { x: -1 });
+  expect(s.rider.angle).toBe(1);
+  expect(trickNow(s)).toMatchObject({ trick: "spin", dir: -1 });
+});
+
+test("each trick, finished in the air, scores when you land cleanly; more than one in a jump scores more", () => {
+  const press: Record<Trick, Partial<Input>> = { spin: { x: -1 }, flip: { y: -1 }, grab: { y: 1 } };
+  for (const trick of ["spin", "flip", "grab"] as Trick[]) {
+    const { g } = offRamp(TOP_SPEED * TUCK);
+    const events = fly(g, (i) => (i === 0 ? press[trick] : {}));
+    const points = TRICKS[trick].points;
+    expect(of(events, "trick")).toEqual([{ type: "trick", trick, dir: trick === "spin" ? -1 : 1, points }]);
+    expect(of(events, "land")).toMatchObject([{ tricks: [trick], points }]);
+    expect(of(events, "bail")).toEqual([]);
+    expect(g.style).toBe(points);
+    expect(g.score).toBe(g.metres + points);
+  }
+  expect(TRICKS.flip.points).toBeGreaterThan(TRICKS.spin.points);
+  expect(TRICKS.spin.points).toBeGreaterThan(TRICKS.grab.points);
+  // A spin and then a grab: the grab's worth COMBO more.
+  const { g } = offRamp(TOP_SPEED * TUCK);
+  const after = Math.ceil(TRICKS.spin.lasts * 60) + 2;
+  const events = fly(g, (i) => (i === 0 ? { x: 1 } : i === after ? { y: 1 } : {}));
+  const grab = Math.round(TRICKS.grab.points * (1 + COMBO));
+  expect(of(events, "trick").map((e) => e.points)).toEqual([TRICKS.spin.points, grab]);
+  expect(of(events, "land")).toMatchObject([{ tricks: ["spin", "grab"], points: TRICKS.spin.points + grab }]);
+  expect(g.style).toBe(TRICKS.spin.points + grab);
+});
+
+test("landing mid-trick is a bail: a tumble, and that jump's points are lost", () => {
+  const { g } = offRamp(TOP_SPEED * 0.4); // a short jump, and a flip's too long for it
+  const events = fly(g, (i) => (i === 0 ? { y: -1 } : {}));
+  expect(of(events, "bail")).toMatchObject([{ trick: "flip" }]);
+  expect(of(events, "land")).toEqual([]);
+  expect(g.rider.down).toBeGreaterThan(CRASH_LASTS - 0.05);
+  expect(g.style).toBe(0);
+  expect(trickNow(g)).toBeNull();
+  expect(of(run(g, {}, CRASH_LASTS + 0.1), "up")).toHaveLength(1);
+  // A spin finished first doesn't save it.
+  const t = offRamp(TOP_SPEED).g;
+  const flipAt = Math.ceil(TRICKS.spin.lasts * 60) + 2;
+  const both = fly(t, (i) => (i === 0 ? { x: 1 } : i === flipAt ? { y: -1 } : {}));
+  expect(of(both, "trick")).toHaveLength(1);
+  expect(of(both, "bail")).toMatchObject([{ trick: "flip" }]);
+  expect(t.style).toBe(0);
+});
+
+test("a trick starts on a press, not a hold", () => {
+  // ↓ held onto the ramp (a tuck) is no grab in the air; → pressed in the air is one spin,
+  // however long it's held.
+  const { g } = offRamp(TOP_SPEED * TUCK, { y: 1 });
+  expect(trickNow(g)).toBeNull();
+  frame(g, { x: 1, y: 1 });
+  expect(trickNow(g)).toMatchObject({ trick: "spin", dir: 1 });
+  const early = trickNow(g)!.progress;
+  run(g, { x: 1, y: 1 }, TRICKS.spin.lasts / 2);
+  expect(trickNow(g)!.progress).toBeGreaterThan(early + 0.4);
+  const events = fly(g, () => ({ x: 1, y: 1 }));
+  expect(of(events, "trick")).toHaveLength(1);
+  expect(of(events, "land")).toMatchObject([{ tricks: ["spin"] }]);
+  // Let go and press again, and that's another.
+  const h = offRamp(TOP_SPEED * TUCK).g;
+  const gap = Math.ceil(TRICKS.spin.lasts * 60) + 1;
+  const twice = fly(h, (i) => (i <= gap ? { x: 1 } : i === gap + 1 ? {} : { x: 1 }));
+  expect(of(twice, "trick")).toHaveLength(2);
+  // Back on the snow, ↓ is a tuck again.
+  run(h, { y: 1 }, 8);
+  expect(h.rider.speed).toBeCloseTo(TOP_SPEED * TUCK, 0);
+});
+
+// ---------- The chaser ----------
+
+// A run with the chaser already after the rider, `behind` px up the slope from them.
+const chased = (behind: number, speed = TOP_SPEED, visit = 1) => {
+  const g = empty(speed);
+  Object.assign(g.chaser, { mode: "chasing", x: g.rider.x, y: g.rider.y - behind, speed: chaserSpeed(visit), visits: visit });
+  return g;
+};
+const gap = (g: Game) => Math.hypot(g.rider.x - g.chaser.x, g.rider.y - g.chaser.y);
+
+test("the chaser comes after about 1,500 m: a warning at the top, then in from the top edge", () => {
+  const g = empty(TOP_SPEED);
+  g.rider.y = (CHASER_FIRST - 200) * PX_PER_M;
+  expect(of(run(g, {}, 1), "warn")).toEqual([]);
+  expect(g.chaser.mode).toBe("away");
+  g.rider.y = CHASER_FIRST * PX_PER_M - 50;
+  let warned: SlopeEvent[] = [];
+  for (let i = 0; i < 60 && !warned.length; i++) warned = of(frame(g), "warn");
+  expect(warned).toEqual([{ type: "warn", x: g.rider.x }]);
+  expect(g.metres).toBeGreaterThanOrEqual(CHASER_FIRST);
+  expect(g.chaser.mode).toBe("warning");
+  expect(chaserWarning(g)).toBeLessThan(0.05);
+  run(g, {}, CHASER_WARN / 2);
+  expect(chaserWarning(g)).toBeCloseTo(0.5, 1);
+  expect(toScreen(g, g.chaser.y, field)).toBeLessThan(0); // still out of sight
+  const came = run(g, {}, CHASER_WARN / 2 + 0.05);
+  expect(of(came, "chase")).toHaveLength(1);
+  expect(g.chaser.mode).toBe("chasing");
+  expect(chaserWarning(g)).toBe(0);
+  expect(g.chaser.speed).toBe(chaserSpeed(1));
+  expect(toScreen(g, g.chaser.y, field)).toBeLessThan(CHASER.h); // just in at the top edge
+});
+
+test("it's faster than a weaving rider, slower than a tuck straight down, and faster each visit", () => {
+  for (let visit = 1; visit <= 30; visit++) {
+    expect(chaserSpeed(visit)).toBeGreaterThan(TOP_SPEED); // faster than straight down untucked
+    expect(chaserSpeed(visit)).toBeLessThan(TOP_SPEED * TUCK);
+    expect(chaserSpeed(visit + 1)).toBeGreaterThanOrEqual(chaserSpeed(visit));
+  }
+  expect(chaserSpeed(2)).toBeGreaterThan(chaserSpeed(1));
+  // Turned across: it gains, fast.
+  const w = chased(250, TOP_SPEED * GLIDE[1]);
+  w.rider.angle = 1;
+  run(w, {}, 1);
+  expect(gap(w)).toBeLessThan(250 - 80);
+  // Straight down without a tuck: it still gains.
+  const s = chased(250);
+  run(s, {}, 1);
+  expect(gap(s)).toBeLessThan(250 - 20);
+  // Tucked straight down: it falls behind, even on a later, faster visit.
+  for (const visit of [1, 6]) {
+    const t = chased(150, TOP_SPEED * TUCK, visit);
+    run(t, { y: 1 }, 2);
+    expect(gap(t)).toBeGreaterThan(150 + 20);
+  }
+  // Close, it's pouncing (for the drawing).
+  expect(pouncing(chased(40))).toBe(true);
+  expect(pouncing(chased(200))).toBe(false);
+});
+
+test("off a ramp it loses you and slows; far enough behind, it gives up and wanders off", () => {
+  const g = chased(150, TOP_SPEED * TUCK);
+  put(g, "ramp", g.rider.x, g.rider.y + 10);
+  const off = frame(g, { y: 1 });
+  expect(of(off, "launch")).toHaveLength(1);
+  expect(of(off, "lose")).toEqual([{ type: "lose" }]);
+  run(g, {}, 0.5);
+  expect(g.chaser.lost).toBe(true);
+  expect(g.chaser.speed).toBeLessThan(chaserSpeed(1) * 0.7);
+  expect(pouncing(g)).toBe(false);
+  fly(g);
+  expect(gap(g)).toBeGreaterThan(150 + 200); // a jump buys distance
+  expect(g.chaser.lost).toBe(false);
+  // Fallen far enough behind (tucked straight down, here), it gives up.
+  const b = chased(riderOnScreen(field) + GIVEUP_BEHIND - 20, TOP_SPEED * TUCK);
+  let quit: SlopeEvent[] = [];
+  for (let i = 0; i < 300 && !quit.length; i++) quit = of(frame(b, { y: 1 }), "giveup");
+  expect(quit).toMatchObject([{ why: "lost" }]);
+  expect(b.chaser.mode).toBe("leaving");
+  frame(b, { y: 1 });
+  expect(b.chaser.mode).toBe("away"); // (already out of sight)
+  expect(b.chaser.next).toBe(b.metres + CHASER_GAP);
+});
+
+test("in at a hut's door, you're sheltered and it gives up; its walls are a crash", () => {
+  const g = chased(200);
+  const hut = put(g, "hut", g.rider.x, g.rider.y + 60);
+  let sheltered = false;
+  const events: SlopeEvent[] = [];
+  for (let i = 0; i < 30; i++) { events.push(...frame(g)); sheltered ||= inHut(g); }
+  expect(sheltered).toBe(true);
+  expect(of(events, "hut")).toEqual([{ type: "hut", id: hut.id, x: hut.x, y: hut.y }]);
+  expect(of(events, "giveup")).toMatchObject([{ why: "hut" }]);
+  expect(of(events, "crash")).toEqual([]);
+  expect(inHut(g)).toBe(false); // out the other side
+  expect(["leaving", "away"]).toContain(g.chaser.mode);
+  // It wanders off, out of the window, and is away.
+  run(g, {}, 3);
+  expect(g.chaser.mode).toBe("away");
+  expect(of(run(g, {}, 2), "caught")).toEqual([]);
+  // A wall: a crash, like a tree.
+  const w = empty(TOP_SPEED);
+  const wall = put(w, "hut", w.rider.x + DOOR / 2 + 8, w.rider.y + 60);
+  const hit = run(w, {}, 0.5);
+  expect(of(hit, "crash")).toMatchObject([{ kind: "hut", id: wall.id }]);
+  expect(of(hit, "hut")).toEqual([]);
+  // Straddling the door frame, but with your middle in the door: you're let in.
+  const d = empty(TOP_SPEED);
+  const edge = put(d, "hut", d.rider.x + DOOR / 2 - 3, d.rider.y + 60);
+  expect(overlaps({ x: d.rider.x, y: 0, ...RIDER }, { x: edge.x - DOOR / 2 - 1, y: 0, w: 2, h: 2 })).toBe(true); // (over the frame)
+  const through = run(d, {}, 0.5);
+  expect(of(through, "hut")).toHaveLength(1);
+  expect(of(through, "crash")).toEqual([]);
+  // A warning's given up on too.
+  const n = empty();
+  Object.assign(n.chaser, { mode: "warning", warn: CHASER_WARN });
+  put(n, "hut", n.rider.x, n.rider.y);
+  expect(of(frame(n), "giveup")).toMatchObject([{ why: "hut" }]);
+});
+
+test("nothing catches you in a hut", () => {
+  const g = empty();
+  put(g, "hut", g.rider.x, g.rider.y);
+  frame(g);
+  expect(inHut(g)).toBe(true);
+  Object.assign(g.chaser, { mode: "chasing", x: g.rider.x, y: g.rider.y, speed: chaserSpeed(1), visits: 1 });
+  expect(of(frame(g), "caught")).toEqual([]);
+  g.rider.y += 40; // out of it, and it's still on you
+  g.chaser.y = g.rider.y;
+  expect(of(frame(g), "caught")).toHaveLength(1);
+});
+
+test("after it gives up it comes back later, faster", () => {
+  const g = empty(TOP_SPEED);
+  g.rider.y = CHASER_FIRST * PX_PER_M;
+  run(g, {}, CHASER_WARN + 0.2);
+  expect(g.chaser.mode).toBe("chasing");
+  const first = g.chaser.speed;
+  put(g, "hut", g.rider.x, g.rider.y + 40);
+  const quit: SlopeEvent[] = [];
+  for (let i = 0; i < 300 && g.chaser.mode !== "away"; i++) quit.push(...of(frame(g), "giveup"));
+  expect(quit).toMatchObject([{ why: "hut" }]);
+  expect(g.chaser.mode).toBe("away");
+  const back = g.chaser.next;
+  expect(back).toBe(g.metres + CHASER_GAP);
+  // Not before then…
+  expect(of(run(g, {}, 1), "warn")).toEqual([]);
+  // …and then it does, faster.
+  g.rider.y = back * PX_PER_M;
+  const again = run(g, {}, CHASER_WARN + 0.2);
+  expect(of(again, "warn")).toHaveLength(1);
+  expect(of(again, "chase")).toHaveLength(1);
+  expect(g.chaser.visits).toBe(2);
+  expect(g.chaser.speed).toBe(chaserSpeed(2));
+  expect(g.chaser.speed).toBeGreaterThan(first);
+});
+
+test("caught ends the run, tumbling or not, and then step does nothing", () => {
+  const g = chased(60, 0);
+  let caught: SlopeEvent[] = [];
+  for (let i = 0; i < 60 && !caught.length; i++) caught = of(frame(g), "caught");
+  expect(caught).toEqual([{ type: "caught", x: g.rider.x, y: g.rider.y }]);
+  expect(g.over).toBe(true);
+  const { y } = g.rider, { clock, score } = g;
+  expect(step(g, { x: 1, y: 1, hop: true }, 1 / 60, field)).toEqual([]);
+  expect(run(g, {}, 1)).toEqual([]);
+  expect([g.rider.y, g.clock, g.score]).toEqual([y, clock, score]);
+  // Down in a tumble still counts.
+  const t = chased(0);
+  t.rider.down = CRASH_LASTS;
+  expect(of(frame(t), "caught")).toHaveLength(1);
+  // Not in the air, though.
+  const h = chased(0);
+  expect(of(frame(h, { hop: true }), "caught")).toEqual([]);
+});
+
+// ---------- Ramps and huts on the slope ----------
+
+test("a hut turns up every 2,000 m or so, across the lane, with clear snow round it", () => {
+  for (let seed = 1; seed <= 3; seed++) {
+    const { all } = ski(newGame(seed, field), 9000);
+    const huts = all.filter((o) => o.kind === "hut");
+    expect(huts).toHaveLength(4);
+    huts.forEach((h, i) => {
+      expect(Math.abs(h.y - (i + 1) * HUT_EVERY * PX_PER_M)).toBeLessThan(PATCH);
+      const room = { x: h.x, y: h.y, w: KINDS.hut.w, h: KINDS.hut.h + 2 * HUT_CLEAR };
+      for (const o of all) if (o !== h) expect(boxesOf(o).some((b) => overlaps(room, b))).toBe(false);
+    });
+  }
+  // (That the door's on the lane, the way through goes through it: see "there's always a way through".)
+  // And ramps turn up often.
+  const { all } = ski(newGame(2, field), 3000);
+  expect(all.filter((o) => o.kind === "ramp").length).toBeGreaterThan(10);
 });

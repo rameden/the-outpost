@@ -17,15 +17,36 @@
 //   mogul      a bump: it slows you, but you stay up.
 //   flags      a pair of slalom poles: between them is a bonus; clip a pole and you wobble.
 //   skier      someone else out on the slope, drifting slowly from side to side: crash.
+//   ramp       a snow kicker: ride onto it and you're in the air (a hop goes over it instead).
+//   hut        a shelter, laid on the lane every HUT_EVERY metres: in through its door, or crash
+//              into its walls.
 // Patches get busier the further you go, but each one keeps a lane clear down through it, so
 // there is always a way through (the lane is never drawn: it's only what the slope is laid round).
+// Ramps are often laid at the lane's edge, half in it, so there's one to take and still room by.
+// A hut sits across the lane with its door where the lane runs: the way through is in at the door.
 //
 // A crash is a tumble of about a second, sliding to a standstill; then you're back up, facing
 // straight down. What you hit is marked, so it can't take you down twice.
 //
-// The score is metres travelled plus style (the flags, for now). The best is kept in the game;
-// saving it is the page's job. Ramps, air and tricks, the chaser and the huts come in part 2:
-// each new thing on the slope is a row in KINDS and, if it does something new, a new Effect.
+// Off a ramp you're in the air for longer the faster you were going, holding the angle and speed
+// you took off with, over everything (nothing on the slope touches you until you land). In the
+// air the arrows are tricks, each started by a press (holding one on doesn't start another):
+// ← → a spin that way, ↑ a flip, ↓ a grab, one at a time, each taking its own while. A finished
+// trick is worth points, the second and later in one jump a little more; they're added to style
+// when you land. Land while one's still under way and it's a bail: a crash, and the points are lost.
+//
+// The chaser comes after CHASER_FIRST metres: a few seconds' warning, then in from the top edge
+// behind you, steering straight for you. It's faster than you are weaving (any angle off straight
+// down, or straight down without a tuck) and slower than a tuck straight down, so that's the only
+// way to pull away on the snow. It loses you while you're in the air off a ramp, and slows; if it
+// falls far enough behind (GIVEUP_BEHIND above the window) it gives up. So does it when you go in
+// at a hut's door. Either way it wanders off, and comes back CHASER_GAP metres on, faster each
+// visit (but never as fast as a straight tuck). If it touches you on the snow and out of a hut,
+// you're caught (tumbling counts): the run is over, and `step` does nothing more.
+//
+// The score is metres travelled plus style (flags and tricks). The best is kept in the game;
+// saving it is the page's job. Each thing on the slope is a row in KINDS and, if it does something
+// of its own, an Effect.
 //
 // Only arithmetic here, as in egg/sortie.ts: Descent.tsx draws it and reads the keys.
 //
@@ -63,10 +84,44 @@ export const FLAG_POINTS = 50; // style for going between a pair of flags
 export const MARK_EVERY = 100; // metres between the marks called out as you pass them
 export const MAX_DT = 0.05; // the longest moment step takes in one go (after the tab's been away), so nothing is skipped over
 
+// ---------- Air and tricks ----------
+// Seconds in the air off a ramp at TOP_SPEED (it goes with speed: a tuck flies further, a crawl
+// barely leaves the snow), and the least and most it can be.
+export const RAMP_AIR = 1.1, AIR_LEAST = 0.35, AIR_MOST = 1.6;
+export const airFor = (speed: number) => clamp((RAMP_AIR * speed) / TOP_SPEED, AIR_LEAST, AIR_MOST);
+export type Trick = "spin" | "flip" | "grab";
+// Each trick: how long it takes, in seconds, and the points it's worth.
+export const TRICKS: Record<Trick, { lasts: number; points: number }> = {
+  grab: { lasts: 0.35, points: 75 }, // ↓
+  spin: { lasts: 0.5, points: 100 }, // ← →, a full turn
+  flip: { lasts: 0.7, points: 200 }, // ↑, all the way over
+};
+export const COMBO = 0.25; // each trick after the first in one jump is worth this much more again, times (the second ×1.25, the third ×1.5…)
+
+// ---------- The chaser ----------
+export const CHASER = { w: 28, h: 24 }; // its hitbox, px
+export const CHASER_FIRST = 1500; // metres before it first comes
+export const CHASER_WARN = 3; // seconds of warning at the top edge before it comes in
+export const CHASER_GAP = 500; // metres after it's given up before it comes again
+// Its speed, as a share of TOP_SPEED: on its first visit, how much more on each one after, and the
+// most it ever gets to (always under a straight tuck's TUCK, so a tuck straight down still pulls away).
+export const CHASE_SPEED = 1.1, CHASE_FASTER = 0.05, CHASE_MOST = TUCK * 0.95;
+export const chaserSpeed = (visit: number) => TOP_SPEED * Math.min(CHASE_MOST, CHASE_SPEED + Math.max(0, visit - 1) * CHASE_FASTER);
+export const CHASER_LOST = 0.4; // the share of TOP_SPEED it slows to while you're in the air and it's lost you
+export const CHASER_EASE = 0.5; // seconds: how quickly its speed eases to where it's going (a time constant, as EASE_UP)
+export const GIVEUP_BEHIND = 300; // px above the window's top edge it can fall before it gives up
+export const CHASER_WANDER = 70; // px/s it wanders off at, toward the nearer side, once it's given up
+export const POUNCE = 70; // px from you, middle to middle, it's close enough to leap (for the drawing)
+
+// ---------- Huts ----------
+export const HUT_EVERY = 2000; // metres between huts (the first is at this many, too)
+export const DOOR = 24; // px: the door, in the middle of the hut's box, across
+export const HUT_CLEAR = 60; // px kept free of anything else above and below a hut, to line up the door
+
 // ---------- What's on the slope ----------
-export type Kind = "tree" | "rock" | "stump" | "mogul" | "flags" | "skier";
-// What touching one does. (Part 2 adds more: a ramp's air, a hut's shelter.)
-export type Effect = "crash" | "bump" | "wobble";
+export type Kind = "tree" | "rock" | "stump" | "mogul" | "flags" | "skier" | "ramp" | "hut";
+// What touching one does: a ramp's air is "launch", a hut's door "shelter" (its walls crash).
+export type Effect = "crash" | "bump" | "wobble" | "launch" | "shelter";
 // Each kind's hitbox (w, h, px: the same whatever look it's drawn in), what hitting it does, and
 // whether a hop clears it. (For flags, the box is one pole's; a pair stands GATE apart.)
 export const KINDS: Record<Kind, { w: number; h: number; hit: Effect; low: boolean }> = {
@@ -76,6 +131,8 @@ export const KINDS: Record<Kind, { w: number; h: number; hit: Effect; low: boole
   mogul: { w: 30, h: 12, hit: "bump", low: true }, // (a hop goes over it, too)
   flags: { w: 4, h: 16, hit: "wobble", low: false },
   skier: { w: 12, h: 14, hit: "crash", low: false },
+  ramp: { w: 40, h: 14, hit: "launch", low: true }, // (hop it, and you don't take off)
+  hut: { w: 72, h: 28, hit: "shelter", low: false }, // the door's DOOR wide in the middle; the rest is wall
 };
 export const GATE = 110; // px between a pair of flags' poles, middle to middle
 export const SKIER_DRIFT = 35; // px/s another skier drifts across
@@ -97,8 +154,10 @@ export const SPACING = 8; // px kept between things, so each reads as its own
 export const TRIES = 10; // places tried for each thing before it's left out
 export const GATES_ON_LANE = 0.6; // the chance a pair of flags straddles the lane (so it's there to take)
 export const SKIERS_FROM = 300; // metres before other skiers turn up
+export const RAMPS_ON_LANE = 0.6; // the chance a ramp is laid at the lane's edge, half in it (so it's there to take)
 
-// What a patch is made of: how likely each kind is (against the others), and at most how many a patch.
+// What a patch is made of: how likely each kind is (against the others), and at most how many a
+// patch. (Huts aren't rolled: they're laid every HUT_EVERY metres.)
 const MIX = (metres: number): { kind: Kind; weight: number; most: number }[] => [
   { kind: "tree", weight: 5, most: Infinity },
   { kind: "rock", weight: 2, most: Infinity },
@@ -106,6 +165,7 @@ const MIX = (metres: number): { kind: Kind; weight: number; most: number }[] => 
   { kind: "mogul", weight: 2, most: Infinity },
   { kind: "flags", weight: 1, most: 1 },
   { kind: "skier", weight: metres >= SKIERS_FROM ? 1 : 0, most: 2 },
+  { kind: "ramp", weight: 1, most: 1 },
 ];
 
 // ---------- The game ----------
@@ -124,10 +184,28 @@ export type Rider = {
   hop: number; hopCool: number; // seconds left in the air, and before the next hop
   down: number; slide: number; // seconds left of a tumble, and how fast it's slowing them (px/s²)
   wobble: number; // seconds left of a wobble
+  heldY: number; // ↑ or ↓ held last moment (-1, 0, 1): in the air, a trick starts only on a fresh press
+  air: number; airLasts: number; // seconds left in the air off a ramp, and how long that jump is in all
+  trick: Trick | null; trickDir: number; trickLeft: number; // the trick under way (its way round, -1 or 1), and seconds left of it
+  tricks: Trick[]; airPoints: number; // the tricks finished this jump, and what they're worth so far
+  inside: number; // the id of the hut you're going through, or 0
+};
+export type Chaser = {
+  // away: not about (it comes at `next` metres). warning: about to come in at the top, `warn`
+  // seconds from now. chasing: after you. leaving: it's given up, and is wandering off.
+  mode: "away" | "warning" | "chasing" | "leaving";
+  x: number; y: number; // its middle, on the slope (while warning: just above the window's top edge, where it'll come in)
+  speed: number; // px/s
+  warn: number; // seconds left of the warning
+  next: number; // metres at which it next comes, while away
+  visits: number; // how many times it's come (counting this one)
+  lost: boolean; // chasing, but you're in the air and it's lost you
 };
 export type Game = {
   seed: number; clock: number;
   rider: Rider;
+  chaser: Chaser;
+  over: boolean; // caught: the run's over, and step does nothing more
   things: Obstacle[]; // what's on the slope from just above the window to a patch or so below it
   laid: number; lane: number; nextId: number; // patches laid so far, where the clear lane ended, the next thing's id
   metres: number; style: number; score: number; // score is metres plus style
@@ -135,6 +213,8 @@ export type Game = {
   nextMark: number; // the next mark to call out, metres
 };
 // What the keys say this moment. x: ← -1, → 1. y: ↑ -1 (snowplough), ↓ 1 (tuck). hop: Space, only on the frame it goes down.
+// In the air off a ramp the same keys are tricks: x a spin, y -1 a flip, y 1 a grab (the rider
+// remembers what was held, so holding a key doesn't start another).
 export type Input = { x: number; y: number; hop: boolean };
 // What just happened, for the drawing to make something of. Positions are on the slope (px), as everywhere here.
 export type SlopeEvent =
@@ -146,7 +226,17 @@ export type SlopeEvent =
   | { type: "flags"; passed: boolean; id: number; x: number; y: number; points: number } // went by a pair: between them, or not
   | { type: "step"; dir: number } // stepped across, stopped and sideways
   | { type: "mark"; metres: number } // passed another MARK_EVERY metres
-  | { type: "best" }; // just beat the best score passed in
+  | { type: "best" } // just beat the best score passed in
+  | { type: "launch"; id: number; x: number; y: number; air: number } // off a ramp: air is the seconds it'll last
+  | { type: "trick"; trick: Trick; dir: number; points: number } // a trick finished in the air
+  | { type: "land"; x: number; y: number; tricks: Trick[]; points: number } // a clean landing: the tricks' points added to style
+  | { type: "bail"; trick: Trick; x: number; y: number } // landed mid-trick: a crash (a tumble follows, as after "crash")
+  | { type: "warn"; x: number } // the chaser's coming, in from the top at about this x
+  | { type: "chase"; x: number; y: number } // it's come in at the top
+  | { type: "lose" } // you've taken off while it's chasing: it's lost you, and slows
+  | { type: "hut"; id: number; x: number; y: number } // in through a hut's door
+  | { type: "giveup"; why: "hut" | "lost"; x: number; y: number } // it's given up, and wanders off
+  | { type: "caught"; x: number; y: number }; // the run's over
 
 // A seeded random number generator (mulberry32, as egg/sortie.ts has: a copy, so neither game
 // reaches into the other's folder). The same seed always rolls the same numbers.
@@ -170,7 +260,12 @@ export const patchTop = (i: number) => START_CLEAR + i * PATCH;
 export function newGame(seed: number, field: Field, best = 0): Game {
   const g: Game = {
     seed: seed >>> 0, clock: 0,
-    rider: { x: field.width / 2, y: 0, angle: 0, speed: 0, held: 0, steerIn: 0, hop: 0, hopCool: 0, down: 0, slide: 0, wobble: 0 },
+    rider: {
+      x: field.width / 2, y: 0, angle: 0, speed: 0, held: 0, steerIn: 0, hop: 0, hopCool: 0, down: 0, slide: 0, wobble: 0,
+      heldY: 0, air: 0, airLasts: 0, trick: null, trickDir: 1, trickLeft: 0, tricks: [], airPoints: 0, inside: 0,
+    },
+    chaser: { mode: "away", x: field.width / 2, y: 0, speed: 0, warn: 0, next: CHASER_FIRST, visits: 0, lost: false },
+    over: false,
     things: [], laid: 0, lane: field.width / 2, nextId: 1,
     metres: 0, style: 0, score: 0, best, beaten: false, nextMark: MARK_EVERY,
   };
@@ -187,10 +282,26 @@ export function newObstacle(kind: Kind, x: number, y: number, id = 0): Obstacle 
 // The rider's y on the screen (it never changes), and where a y on the slope is on the screen.
 export const riderOnScreen = (field: Field) => field.height * RIDER_AT;
 export const toScreen = (g: Game, y: number, field: Field) => y - g.rider.y + riderOnScreen(field);
-export const airborne = (g: Game) => g.rider.hop > 0;
+// In the air: a hop, or off a ramp.
+export const airborne = (g: Game) => g.rider.hop > 0 || g.rider.air > 0;
 export const tumbling = (g: Game) => g.rider.down > 0;
 // How high the hop is right now, 0 (on the snow) to 1 (the top of it): for the drawing.
 export const hopHeight = (g: Game) => (g.rider.hop > 0 ? Math.sin(Math.PI * (1 - g.rider.hop / HOP_LASTS)) : 0);
+// How high off the snow right now, hop or ramp, 0 to 1 (the top of it): for the drawing.
+export const airHeight = (g: Game) => (g.rider.air > 0 ? Math.sin(Math.PI * (1 - g.rider.air / g.rider.airLasts)) : hopHeight(g));
+// The trick under way, if there is one: its way round (-1 or 1; 1 for a flip or a grab) and how far through it, 0 to 1.
+export function trickNow(g: Game): { trick: Trick; dir: number; progress: number } | null {
+  const r = g.rider;
+  return r.trick ? { trick: r.trick, dir: r.trickDir, progress: 1 - r.trickLeft / TRICKS[r.trick].lasts } : null;
+}
+// Going through a hut's door: nothing can catch you.
+export const inHut = (g: Game) => g.rider.inside !== 0;
+// How far through the chaser's warning, 0 to 1 (0 when it isn't warning).
+export const chaserWarning = (g: Game) => (g.chaser.mode === "warning" ? 1 - g.chaser.warn / CHASER_WARN : 0);
+// Close enough to leap: for the drawing's pounce.
+export const pouncing = (g: Game) =>
+  g.chaser.mode === "chasing" && !g.chaser.lost && Math.hypot(g.rider.x - g.chaser.x, g.rider.y - g.chaser.y) < POUNCE;
+export const chaserBox = (c: Chaser): Box => ({ x: c.x, y: c.y, ...CHASER });
 // Which way the rider's facing, in radians from straight down (negative: to the left).
 export const heading = (g: Game) => g.rider.angle * ANGLE_STEP;
 export const riderBox = (r: Rider): Box => ({ x: r.x, y: r.y, ...RIDER });
@@ -201,6 +312,13 @@ export function boxesOf(o: Obstacle): Box[] {
   return [{ x: o.x, y: o.y, w, h }];
 }
 export const overlaps = (a: Box, b: Box) => Math.abs(a.x - b.x) * 2 < a.w + b.w && Math.abs(a.y - b.y) * 2 < a.h + b.h;
+// A hut's walls, as what the rider's box crashes into: either side of the door, each pulled in
+// by half the rider's width, so the rider's box touches one only once their middle is past the
+// door's edge. (A rider straddling the door frame is let in: it's their middle that counts.)
+export function hutWalls(o: Obstacle): Box[] {
+  const { w, h } = KINDS.hut, inner = DOOR / 2 + RIDER.w / 2, ww = w / 2 - inner;
+  return [-1, 1].map((side) => ({ x: o.x + side * (inner + ww / 2), y: o.y, w: ww, h }));
+}
 
 // Half the room a kind takes up at most, across and down: a pair of flags the whole gate, a skier
 // everywhere they drift. (Nothing else is put inside it.)
@@ -215,8 +333,9 @@ function roomOf(kind: Kind): { w: number; h: number } {
 // so a pair across the lane is one to go through, not round.)
 function blockersOf(kind: Kind, x: number, y: number): Box[] {
   const { w, h } = KINDS[kind];
-  if (kind === "mogul") return [];
+  if (kind === "mogul" || kind === "ramp") return []; // a ramp only puts you in the air: it can stand in the lane
   if (kind === "flags") return boxesOf(newObstacle(kind, x, y));
+  if (kind === "hut") return hutWalls(newObstacle(kind, x, y));
   if (kind === "skier") return [{ x, y, w: 2 * SKIER_ROAM + w, h }];
   return [{ x, y, w, h }];
 }
@@ -228,6 +347,12 @@ export function layOut(g: Game, field: Field) {
   while (patchTop(g.laid) < below) layPatch(g, field);
   const above = g.rider.y - riderOnScreen(field) - BEHIND;
   if (g.things.some((o) => o.y + roomOf(o.kind).h < above)) g.things = g.things.filter((o) => o.y + roomOf(o.kind).h >= above);
+}
+
+// Whether patch i has a hut: the one each HUT_EVERY metres falls in.
+export function hutIn(i: number): boolean {
+  const top = patchTop(i), every = HUT_EVERY * PX_PER_M;
+  return Math.ceil(top / every) * every < top + PATCH;
 }
 
 function pick(rand: Roll, mix: { kind: Kind; weight: number }[]): Kind {
@@ -252,6 +377,13 @@ function layPatch(g: Game, field: Field) {
   const want = Math.round((densityAt(metres) * w) / 1000);
   const mix = MIX(metres), count = new Map<Kind, number>();
   const placed: { o: Obstacle; room: Box }[] = [];
+  // A hut, if this patch has one: first, across the lane halfway down, with clear snow above and
+  // below it (everything else is laid round that).
+  if (hutIn(i)) {
+    const { w: hw, h: hh } = KINDS.hut, y = top + PATCH / 2;
+    const x = w < hw ? w / 2 : clamp(laneAt(y), hw / 2, w - hw / 2);
+    placed.push({ o: newObstacle("hut", x, y, g.nextId++), room: { x, y, w: hw, h: hh + 2 * HUT_CLEAR } });
+  }
   for (let n = 0; n < want; n++) {
     const kind = pick(rand, mix.filter((m) => m.weight > 0 && (count.get(m.kind) ?? 0) < m.most));
     const half = roomOf(kind);
@@ -259,7 +391,11 @@ function layPatch(g: Game, field: Field) {
     for (let t = 0; t < TRIES; t++) {
       // Kept inside the patch, top to bottom, so the lane it's laid round is a straight line across it.
       const y = top + half.h + rand() * (PATCH - 2 * half.h);
-      const x = kind === "flags" && rand() < GATES_ON_LANE ? laneAt(y) : half.w + rand() * (w - 2 * half.w);
+      // A pair of flags on the lane straddles it; a ramp on the lane stands at one of its edges, half in it.
+      const x =
+        kind === "flags" && rand() < GATES_ON_LANE ? laneAt(y)
+        : kind === "ramp" && rand() < RAMPS_ON_LANE ? laneAt(y) + (rand() < 0.5 ? -1 : 1) * (LANE / 2)
+        : half.w + rand() * (w - 2 * half.w);
       const room: Box = { x, y, w: 2 * half.w, h: 2 * half.h };
       if (x - half.w < 0 || x + half.w > w) continue;
       if (blockersOf(kind, x, y).some(inLane)) continue;
@@ -276,15 +412,16 @@ function layPatch(g: Game, field: Field) {
 }
 
 // ---------- One moment ----------
-// Changes `g`, and answers what happened in it.
+// Changes `g`, and answers what happened in it. Once the run's over (caught), it does nothing.
 export function step(g: Game, input: Input, dt: number, field: Field): SlopeEvent[] {
+  if (g.over) return [];
   const events: SlopeEvent[] = [];
   const r = g.rider;
   dt = Math.min(dt, MAX_DT);
   g.clock += dt;
   r.hopCool = Math.max(0, r.hopCool - dt);
   r.wobble = Math.max(0, r.wobble - dt);
-  const dir = Math.sign(input.x);
+  const dir = Math.sign(input.x), updown = Math.sign(input.y);
 
   if (r.down > 0) {
     // Tumbling: sliding on the way you were going, slowing to a stop. No steering, and nothing
@@ -294,6 +431,7 @@ export function step(g: Game, input: Input, dt: number, field: Field): SlopeEven
     move(r, dt, field);
     // (An arrow held through the tumble waits its delay once you're up, rather than turning you at once.)
     r.held = dir;
+    r.heldY = updown;
     r.steerIn = STEER_DELAY;
     if (r.down <= 0) {
       // Up facing straight down, from a standstill: pointed the way the run goes, so one tap
@@ -302,8 +440,31 @@ export function step(g: Game, input: Input, dt: number, field: Field): SlopeEven
       Object.assign(r, { down: 0, slide: 0, angle: 0, speed: 0 });
       events.push({ type: "up", x: r.x, y: r.y });
     }
+  } else if (r.air > 0) {
+    // In the air off a ramp: the angle and speed you took off with, and the arrows are tricks.
+    if (r.trick) {
+      r.trickLeft -= dt;
+      if (r.trickLeft <= 0) {
+        const points = Math.round(TRICKS[r.trick].points * (1 + COMBO * r.tricks.length));
+        r.tricks.push(r.trick);
+        r.airPoints += points;
+        events.push({ type: "trick", trick: r.trick, dir: r.trickDir, points });
+        Object.assign(r, { trick: null, trickDir: 1, trickLeft: 0 });
+      }
+    }
+    // A trick starts on a press, one at a time: ← → spin, ↑ flip, ↓ grab.
+    if (!r.trick) {
+      const t: Trick | null = dir !== 0 && dir !== r.held ? "spin" : updown !== 0 && updown !== r.heldY ? (updown < 0 ? "flip" : "grab") : null;
+      if (t) Object.assign(r, { trick: t, trickDir: t === "spin" ? dir : 1, trickLeft: TRICKS[t].lasts });
+    }
+    r.held = dir;
+    r.heldY = updown;
+    r.steerIn = STEER_DELAY; // (as after a tumble: an arrow held as you land waits its delay)
+    move(r, dt, field);
+    r.air = Math.max(0, r.air - dt);
+    if (r.air === 0) land(g, events);
   } else {
-    const tuck = input.y > 0, plough = input.y < 0;
+    const tuck = updown > 0, plough = updown < 0;
     // Steering: a press steps at once; held, it steps again after STEER_DELAY, then every STEER_REPEAT.
     // Past fully sideways there's nowhere left to turn: stopped, that steps you across instead.
     r.steerIn -= dt;
@@ -316,6 +477,7 @@ export function step(g: Game, input: Input, dt: number, field: Field): SlopeEven
       }
     }
     r.held = dir;
+    r.heldY = updown;
     // Speed eases toward what the angle (and tuck or snowplough) sets.
     const target = TOP_SPEED * GLIDE[Math.abs(r.angle)] * (tuck ? TUCK : 1) * (plough ? PLOUGH : 1);
     const ease = target > r.speed ? EASE_UP : plough ? EASE_PLOUGH : EASE_DOWN;
@@ -338,7 +500,8 @@ export function step(g: Game, input: Input, dt: number, field: Field): SlopeEven
     o.x += o.dir * SKIER_DRIFT * dt;
     if (Math.abs(o.x - o.home) >= SKIER_ROAM) { o.x = o.home + Math.sign(o.x - o.home) * SKIER_ROAM; o.dir = -o.dir; }
   }
-  if (r.down === 0) collide(g, events);
+  r.inside = 0;
+  if (r.down === 0 && r.air === 0) collide(g, events);
   // Flags: scored as you go by them, between the poles or not.
   for (const o of g.things) {
     if (o.kind !== "flags" || o.passed || r.y < o.y) continue;
@@ -354,6 +517,7 @@ export function step(g: Game, input: Input, dt: number, field: Field): SlopeEven
     events.push({ type: "mark", metres: g.nextMark });
     g.nextMark += MARK_EVERY;
   }
+  chase(g, dt, field, events);
   if (g.score > g.best) {
     if (!g.beaten && g.best > 0) events.push({ type: "best" });
     g.beaten = true;
@@ -368,20 +532,55 @@ function move(r: Rider, dt: number, field: Field) {
   r.y += Math.cos(th) * r.speed * dt;
 }
 
-// What the rider's run into this moment. The first thing that takes them down ends it.
+// Down from a ramp's air: clean, and the tricks score; mid-trick, a bail.
+function land(g: Game, events: SlopeEvent[]) {
+  const r = g.rider;
+  if (r.trick) {
+    events.push({ type: "bail", trick: r.trick, x: r.x, y: r.y });
+    fall(r);
+  } else {
+    g.style += r.airPoints;
+    events.push({ type: "land", x: r.x, y: r.y, tricks: [...r.tricks], points: r.airPoints });
+  }
+  Object.assign(r, { air: 0, trick: null, trickDir: 1, trickLeft: 0, tricks: [], airPoints: 0 });
+}
+
+// Down in a tumble, from the speed you were going.
+function fall(r: Rider) {
+  r.down = CRASH_LASTS;
+  r.slide = r.speed / CRASH_LASTS;
+  r.hop = 0;
+  r.wobble = 0;
+}
+
+// What the rider's run into this moment. The first thing that takes them down (or up, off a ramp) ends it.
 function collide(g: Game, events: SlopeEvent[]) {
   const r = g.rider, me = riderBox(r), air = r.hop > 0;
   for (const o of g.things) {
     const k = KINDS[o.kind];
     if (o.hit || (air && k.low)) continue;
     if (!boxesOf(o).some((b) => overlaps(me, b))) continue;
+    if (k.hit === "shelter" && !hutWalls(o).some((b) => overlaps(me, b))) {
+      // In at the door: sheltered while you're going through, and it gives up on you.
+      r.inside = o.id;
+      if (!o.passed) {
+        o.passed = true;
+        events.push({ type: "hut", id: o.id, x: o.x, y: o.y });
+        if (g.chaser.mode === "chasing" || g.chaser.mode === "warning") giveUp(g, "hut", events);
+      }
+      continue;
+    }
     o.hit = true;
-    if (k.hit === "crash") {
-      r.down = CRASH_LASTS;
-      r.slide = r.speed / CRASH_LASTS;
-      r.hop = 0;
-      r.wobble = 0;
+    if (k.hit === "crash" || k.hit === "shelter") {
+      fall(r);
       events.push({ type: "crash", kind: o.kind, id: o.id, x: o.x, y: o.y });
+      return;
+    }
+    if (k.hit === "launch") {
+      const air = airFor(r.speed);
+      Object.assign(r, { air, airLasts: air, hop: 0, trick: null, trickDir: 1, trickLeft: 0, tricks: [], airPoints: 0 });
+      events.push({ type: "launch", id: o.id, x: o.x, y: o.y, air });
+      if (g.chaser.mode === "chasing") events.push({ type: "lose" });
       return;
     }
     if (k.hit === "bump") {
@@ -393,4 +592,60 @@ function collide(g: Game, events: SlopeEvent[]) {
       events.push({ type: "wobble", id: o.id, x: o.x, y: o.y });
     }
   }
+}
+
+// ---------- The chaser, one moment ----------
+function chase(g: Game, dt: number, field: Field, events: SlopeEvent[]) {
+  const c = g.chaser, r = g.rider;
+  const top = r.y - riderOnScreen(field); // the window's top edge, on the slope
+  if (c.mode === "away") {
+    if (g.metres < c.next) return;
+    // Coming: a warning at the top edge, about where you are across.
+    Object.assign(c, { mode: "warning", warn: CHASER_WARN, x: r.x, y: top - CHASER.h / 2, speed: 0, lost: false });
+    c.visits++;
+    events.push({ type: "warn", x: c.x });
+    return;
+  }
+  if (c.mode === "warning") {
+    c.y = top - CHASER.h / 2; // just out of sight, keeping up with the window
+    c.warn = Math.max(0, c.warn - dt);
+    if (c.warn > 0) return;
+    Object.assign(c, { mode: "chasing", speed: chaserSpeed(c.visits) });
+    events.push({ type: "chase", x: c.x, y: c.y });
+    return;
+  }
+  if (c.mode === "leaving") {
+    // Wandering off to the nearer side, until it's out of the window (above it, or off a side).
+    c.x += (c.x < field.width / 2 ? -1 : 1) * CHASER_WANDER * dt;
+    if (c.y + CHASER.h / 2 <= top || c.x + CHASER.w / 2 <= 0 || c.x - CHASER.w / 2 >= field.width) {
+      Object.assign(c, { mode: "away", next: g.metres + CHASER_GAP, speed: 0 });
+    }
+    return;
+  }
+  // Chasing: straight for you, at its speed, or, while you're in the air off a ramp, it's lost
+  // you: it slows and carries on down the hill.
+  c.lost = r.air > 0;
+  const want = c.lost ? TOP_SPEED * CHASER_LOST : chaserSpeed(c.visits);
+  c.speed += (want - c.speed) * (1 - Math.exp(-dt / CHASER_EASE));
+  const dx = r.x - c.x, dy = r.y - c.y, d = Math.hypot(dx, dy), go = c.speed * dt;
+  if (c.lost) c.y += go;
+  else if (d > 0) {
+    const k = Math.min(go, d) / d; // (never past you)
+    c.x += dx * k;
+    c.y += dy * k;
+  }
+  if (c.y + CHASER.h / 2 < top - GIVEUP_BEHIND) {
+    giveUp(g, "lost", events);
+    return;
+  }
+  if (!airborne(g) && !inHut(g) && overlaps(chaserBox(c), riderBox(r))) {
+    g.over = true;
+    events.push({ type: "caught", x: r.x, y: r.y });
+  }
+}
+
+function giveUp(g: Game, why: "hut" | "lost", events: SlopeEvent[]) {
+  const c = g.chaser;
+  Object.assign(c, { mode: "leaving", lost: false, warn: 0 });
+  events.push({ type: "giveup", why, x: c.x, y: c.y });
 }
