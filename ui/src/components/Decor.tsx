@@ -3,7 +3,8 @@
 // now and then (visitors/Visitors.tsx): an elf in Winter, a pumpkin-head, a ghost or one of their
 // friends at Halloween, a dwarf dressed for the party at New Year; and for some a scene along the
 // bottom of the window that the visitors work and play in (scenes/packs.ts says which: Winter's
-// snowdrift and castle). Only for looks: it takes no clicks (but for the odd hidden find,
+// snowdrift and castle; the arcade's is its own, scenes/arcade/: falling blocks that stack up and
+// clear in rows). Only for looks: it takes no clicks (but for the odd hidden find,
 // finds/Finds.tsx), screen readers skip it, and it's loaded only while a decoration is on (see App.tsx).
 //
 // The falling is one canvas over the whole window, drawn in flat shapes: circles for snow, a
@@ -22,7 +23,7 @@
 // In ambient (Settings → Appearance) a decoration is only its falling and its lights: no scene, no
 // visitors, no hidden find, no pumpkins and no midnight show.
 
-import { useEffect, useRef, useState, type CSSProperties } from "react";
+import { lazy, Suspense, useEffect, useRef, useState, type CSSProperties } from "react";
 import { createPortal } from "react-dom";
 import { Finds } from "../finds/Finds.tsx";
 import { MOMENT, RUN_DONE } from "../services/bus.service.ts";
@@ -43,6 +44,8 @@ import { Visitors } from "../visitors/Visitors.tsx";
 import { Ground } from "../scenes/Ground.tsx";
 import { usePack } from "../scenes/packs.ts";
 import { Pumpkins } from "../visitors/Pumpkins.tsx";
+// The arcade's falling-block stack along the bottom (scenes/arcade/), loaded only with the arcade on.
+const Stack = lazy(() => import("../scenes/arcade/Stack.tsx"));
 
 export const MAX_PARTICLES = 60;
 export const MIDNIGHT_WAVES_MS = [0, 600, 1200, 1800, 2400]; // when each of midnight's bursts goes up
@@ -80,6 +83,7 @@ export function Decor({ season, working = [], finished }: { season: string | nul
       {s.effect && !less && !ambient && <Finds season={s.id} effect={s.effect} />}{/* (the one piece of the falling that takes a click) */}
       {s.lights && <Lights working={working} />}
       {scene && <Ground pack={scene} busy={working.length} visitors={!!visitors && !less && pace > 0} still={less} />}
+      {s.id === "arcade" && !ambient && !less && <Suspense fallback={null}><Stack busy={working.length} /></Suspense>}
       {s.id === "halloween" && !ambient && <Pumpkins finished={finished} />}
       {visitors && !less && pace > 0 && <Visitors cast={CASTS[visitors]} pace={pace} many={many} />}
       {visitors === "dwarves" && pace > 0 && <Midnight still={less} />}

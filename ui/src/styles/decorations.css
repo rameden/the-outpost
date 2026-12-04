@@ -100,6 +100,16 @@
    take no clicks and sit under every menu and dialog, with what falls. */
 :root[data-season="arcade"] body::after { content: ""; position: fixed; inset: 0; pointer-events: none; z-index: 14;
   background: repeating-linear-gradient(to bottom, transparent 0 2px, rgb(0 0 0 / .045) 2px 3px); }
+/* The arcade's falling blocks along the bottom (scenes/arcade/Stack.tsx): one canvas, its size set
+   by the script; it takes no clicks and sits with the scanlines, under every menu and dialog. Its
+   colours: one per kind of piece, a lost well's grey, and the shadow under its lettering. */
+.arcade-stack { position: fixed; left: 0; bottom: 0; display: block; pointer-events: none; z-index: 14; image-rendering: pixelated; }
+:root[data-season="arcade"] { --arcade-1: #3ff0ff; --arcade-2: #ffe23f; --arcade-3: #b36bff; --arcade-4: #a6ff3f; --arcade-5: #ff4f6d; --arcade-6: #ff3fb4; --arcade-7: #ff9a3f;
+  --arcade-dead: #8a7fa8; --arcade-shade: #140a2e; }
+/* A TETRIS! sets the lights flashing through the neon colours for a moment. */
+:root[data-arcade-flash] .decor-lights .decor-bulb ellipse { animation: arcade-flash .32s steps(4, jump-none) infinite; filter: drop-shadow(0 0 3px currentColor); }
+:root[data-arcade-flash] .decor-lights .decor-bulb:nth-child(odd) ellipse { animation-direction: reverse; }
+@keyframes arcade-flash { 0% { fill: #ff3fb4; color: #ff3fb4; } 33% { fill: #3ff0ff; color: #3ff0ff; } 66% { fill: #a6ff3f; color: #a6ff3f; } 100% { fill: #ffe23f; color: #ffe23f; } }
 /* A crew member at work: their bulbs take their colour (--c, from the c-… class) and blink, all
    together, quicker than the twinkle. :root so it outranks every season's own colours. They take a
    pointer, for their title saying who's working; the rest of the strip still takes no clicks. */
