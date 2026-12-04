@@ -28,12 +28,12 @@ export type Wreck = { kind: Kind; el: Element; side?: Side; node?: Text; range?:
 
 // Drawn by the browser itself, whatever its CSS says.
 const DRAWN = new Set(["IMG", "CANVAS", "VIDEO", "INPUT", "TEXTAREA", "SELECT", "IFRAME", "PROGRESS", "METER", "HR"]);
-const NEVER = (el: Element) => el === document.body || el === document.documentElement || el.id === "root";
+export const NEVER = (el: Element) => el === document.body || el === document.documentElement || el.id === "root";
 
 // A colour with anything to see in it: not "transparent", "rgba(…, 0)" or "color(… / 0)".
 const seen = (color: string) => !!color && color !== "transparent" && !/[,/]\s*0(\.0+)?\s*\)$/.test(color);
 const overlaps = (a: Box, b: Box) => a.width > 0 && a.height > 0 && a.left < b.left + b.width && a.left + a.width > b.left && a.top < b.top + b.height && a.top + a.height > b.top;
-const isSvg = (el: Element) => el.namespaceURI === "http://www.w3.org/2000/svg";
+export const isSvg = (el: Element) => el.namespaceURI === "http://www.w3.org/2000/svg";
 const shotSides = (el: Element) => el.getAttribute(EDGE)?.split(" ").filter(Boolean) ?? [];
 // The strip of an element's box that one side of its border covers.
 const sideBox = (r: Box, side: Side, w: number): Box =>
@@ -44,12 +44,12 @@ const sideBox = (r: Box, side: Side, w: number): Box =>
 
 type HighlightSet = { add(r: Range): unknown; delete(r: Range): unknown; clear(): void };
 // text: it has words of its own (not in an element inside it), so where on it a bullet lands matters.
-type Look = { draws: boolean; reach: boolean; text: boolean; borders: Partial<Record<Side, number>> };
+export type Look = { draws: boolean; reach: boolean; text: boolean; borders: Partial<Record<Side, number>> };
 
 export class Wreckage {
   private list: Wreck[] = [];
   private words = new WeakMap<Text, Range[]>();
-  private highlight: HighlightSet | null = null;
+  protected highlight: HighlightSet | null = null;
   private paint = new Map<Element, Look>();
   private paintAt = 0;
   private alive = new WeakMap<Element, Node>(); // the last thing found still standing inside a shell
@@ -64,11 +64,13 @@ export class Wreckage {
   private stood = new WeakMap<Element, { version: number; at: number; yes: boolean }>(); // standing(), remembered a moment
 
   // own: the game's own corner of the page (the plane's canvas, the score card), which nothing hits.
-  constructor(private own: () => Element | null) {
+  // name: the highlight words are painted out with. Each game has its own (Whiteout's Avalanche
+  // is built on this too), so one game's words never vanish or come back under the other.
+  constructor(private own: () => Element | null, private name: string = HIGHLIGHT) {
     // Words need the browser's highlight registry; without it, text goes with whatever holds it.
     const registry = (globalThis.CSS as { highlights?: Map<string, unknown> } | undefined)?.highlights;
     const Make = (globalThis as { Highlight?: new () => HighlightSet }).Highlight;
-    if (registry && Make) { this.highlight = new Make(); registry.set(HIGHLIGHT, this.highlight); }
+    if (registry && Make) { this.highlight = new Make(); registry.set(name, this.highlight); }
   }
 
   // How much is down right now.
@@ -80,7 +82,7 @@ export class Wreckage {
 
   // Something has been shot or mended: what was known about which boxes are empty no longer holds.
   private changed() { this.version++; this.passed.clear(); }
-  private rectOf(el: Element): DOMRect { let r = this.rects.get(el); if (!r) this.rects.set(el, r = el.getBoundingClientRect()); return r; }
+  protected rectOf(el: Element): DOMRect { let r = this.rects.get(el); if (!r) this.rects.set(el, r = el.getBoundingClientRect()); return r; }
 
   // The topmost thing on the page at a point, not counting the game itself. (Whatever is under
   // the game's bar can still be hit: the bullet goes beneath it.)
@@ -215,15 +217,15 @@ export class Wreckage {
   // Restore, and give the highlight back to the browser: the game is over.
   dispose() {
     this.restore();
-    (globalThis.CSS as { highlights?: Map<string, unknown> } | undefined)?.highlights?.delete(HIGHLIGHT);
+    (globalThis.CSS as { highlights?: Map<string, unknown> } | undefined)?.highlights?.delete(this.name);
     this.highlight = null;
   }
 
-  private mine(el: Element) { return !!this.own()?.contains(el); }
+  protected mine(el: Element) { return !!this.own()?.contains(el); }
 
   private down(w: Omit<Wreck, "claimed" | "mended">) { this.list.push({ ...w, claimed: false, mended: false }); this.changed(); }
 
-  private strikeWord(el: Element, x: number, y: number): Hit | null {
+  protected strikeWord(el: Element, x: number, y: number): Hit | null {
     const caret = caretAt(x, y);
     if (!caret || caret.node.nodeType !== Node.TEXT_NODE || !el.contains(caret.node)) return null;
     const node = caret.node as Text;
@@ -265,7 +267,7 @@ export class Wreckage {
     return { kind: "edge", points: POINTS.edge, box: sideBox(r, side, borders[side]!), color };
   }
 
-  private wreck(el: Element): Hit {
+  protected wreck(el: Element): Hit {
     const r = el.getBoundingClientRect();
     const cs = getComputedStyle(el);
     const color = seen(cs.backgroundColor) ? cs.backgroundColor : parseFloat(cs.borderTopWidth) > 0 && seen(cs.borderTopColor) ? cs.borderTopColor : cs.color;
@@ -276,7 +278,7 @@ export class Wreckage {
   }
 
   // What an element shows of its own (not its children), and whether a bullet can get at it.
-  private look(el: Element): Look {
+  protected look(el: Element): Look {
     const now = performance.now();
     if (now - this.paintAt > 1500) { this.paint.clear(); this.paintAt = now; } // a theme switch, a hover: don't trust it for long
     let known = this.paint.get(el);
