@@ -13,7 +13,7 @@ A multi-agent harness on Claude: a Quartermaster plans and dispatches a crew (Sc
 
 ## Commands
 
-- `npm start` — the star chart of outposts: the way into the app. `npm run ui` — one outpost's dev server (Mae, page reloading as you edit). `npm run app` — the star chart and its outposts in desktop windows (`-- --dev`/`--prod` as for `npm start`). `npm run app:build` — makes `desktop/dist/Outpost.app`, to open from Finder (macOS). `npm run app:install` — builds it and puts it in `/Applications` (`-- --to <folder>` for another place; run it in the main checkout). `npm run cli` — the camp in the terminal. `npm test` — all tests. `npm run typecheck` — all four tsconfigs.
+- `npm start` — the star chart of outposts: the way into the app. `npm run stop` — stops every Outpost running here: the desktop app, the chart and every outpost's server (`-- --dry-run` to only list them). `npm run ui` — one outpost's dev server (Mae, page reloading as you edit). `npm run app` — the star chart and its outposts in desktop windows (`-- --dev`/`--prod` as for `npm start`). `npm run app:build` — makes `desktop/dist/Outpost.app`, to open from Finder (macOS). `npm run app:install` — builds it and puts it in `/Applications` (`-- --to <folder>` for another place; run it in the main checkout). `npm run cli` — the camp in the terminal. `npm test` — all tests. `npm run typecheck` — all four tsconfigs.
 
 ## Pull request descriptions
 
