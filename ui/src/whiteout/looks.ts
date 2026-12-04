@@ -8,14 +8,25 @@
 // a pine's trunk and lowest boughs, the whole of a rock. The rider is drawn facing right (or
 // straight down) and mirrored for the left; so is the other skier, by the way they're drifting.
 //
-// For now there's one look, the camp's own. Part 4 dresses it for each decoration
-// (utils/seasons.ts): a file per decoration under looks/, each a Look, put in LOOKS by its id.
+// The camp's own look is here; each decoration (utils/seasons.ts) has a file of its own under looks/,
+// named for its id, exporting its Look, or null while it isn't drawn yet (it then gets the camp's).
+// A look's file imports only types from here, since this file imports it.
 
 import type { Drawing, Paint } from "../visitors/visit.ts";
 import type { SeasonId } from "../utils/seasons.ts";
+import { ARCADE } from "./looks/arcade.ts";
+import { AUTUMN } from "./looks/autumn.ts";
+import { HALLOWEEN } from "./looks/halloween.ts";
+import { NEWYEAR } from "./looks/newyear.ts";
+import { SPRING } from "./looks/spring.ts";
+import { WINTER } from "./looks/winter.ts";
 
-export type { Drawing };
+export type { Drawing, Paint };
 export const PIXEL = 2; // screen px to a letter
+
+// What falls through the haze: `count` flecks of PIXEL or twice that across, in turn through
+// `colors`, falling about `speed` px a second and swaying `sway` px either way as they go.
+export type Fall = { colors: readonly string[]; count: number; speed: number; sway: number };
 
 export type Look = {
   // The rider by angle, by steps off straight down: down (0), slight (1), steep (2) and across (3),
@@ -29,6 +40,7 @@ export type Look = {
   spray: readonly string[]; // the snow thrown up by a crash or a bump
   tracks: string; // the lines your skis leave
   ink: string; // the call-outs over the haze ("+50", "100 m"): dark, to read on near-white
+  fall: Fall | null; // what falls through the haze while you ski (the decoration's snow, petals…), or nothing
   // The chase (part 2).
   ramp: Drawing; // a kicker: ridden onto from above, it throws you into the air
   hut: Drawing; // somewhere to shelter, its door the middle DOOR px of its bottom rows
@@ -511,6 +523,7 @@ export const CAMP: Look = {
   spray: ["#ffffff", "#dfe8f3", "#b7c8dc"],
   tracks: "rgba(110, 132, 165, 0.35)",
   ink: "#1f2433",
+  fall: null,
   ramp, hut,
   poses: { air, back, grab },
   chaser: { run: [bound, landed, mirror(bound), landed], pounce, warn },
@@ -518,8 +531,9 @@ export const CAMP: Look = {
   words: { chaser: "the snow beast", hut: "the log cabin", caught: "The snow beast got you!" },
 };
 
-// A look for each decoration that has one (part 4 fills this in, a file each under looks/).
-export const LOOKS: Partial<Record<SeasonId, Look>> = {};
+// Each decoration's file under looks/, and the looks of those that have one drawn.
+export const DRESSED: Record<SeasonId, Look | null> = { spring: SPRING, autumn: AUTUMN, halloween: HALLOWEEN, winter: WINTER, newyear: NEWYEAR, arcade: ARCADE };
+export const LOOKS: Partial<Record<SeasonId, Look>> = Object.fromEntries(Object.entries(DRESSED).filter(([, look]) => look));
 
 // The look for the decoration that's on (utils/seasons.ts), or the camp's own when none is or it has none yet.
 export const lookFor = (season: SeasonId | null | undefined): Look => (season && LOOKS[season]) || CAMP;
