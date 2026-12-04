@@ -91,7 +91,7 @@ const site = http.createServer((req, res) => {
   if (u.pathname === "/sock-frame") return res.end(`<title>Sock frame</title><script>(${SOCK})((x) => parent.postMessage("frame:" + x, "*"))</script>`);
   if (u.pathname === "/sock") return res.end(`<title>Sock</title><p>Sockets</p><iframe src="http://localhost:${sitePort}/sock-frame"></iframe><script>
   const said = {};
-  const done = (who, what) => { said[who] = what; if (Object.keys(said).length === 3) document.title = "Socks " + ["page", "worker", "frame"].map((k) => k + "=" + said[k]).join(" "); };
+  const done = (who, what) => { said[who] = what; document.title = (Object.keys(said).length === 3 ? "Socks " : "Sock so far: ") + ["page", "worker", "frame"].filter((k) => k in said).map((k) => k + "=" + said[k]).join(" "); };
   (${SOCK})((x) => done("page", x));
   new Worker("/sock-worker.js").onmessage = (e) => done("worker", e.data);
   addEventListener("message", (e) => { if (String(e.data).startsWith("frame:")) done("frame", e.data.slice(6)); });
@@ -258,12 +258,14 @@ test("on a site that isn't local, acting is asked once per site per task, and re
   B.stopBrowser();
 });
 
-const until = async <T>(what: string, check: () => T | undefined | false | Promise<T | undefined | false>, ms = 10_000): Promise<T> => {
+// Waits up to 30 s: on CI several Chromes run at once (the long files are split), and a slow
+// runner has taken more than 10 s over one of these. A hang still fails, and says what it saw.
+const until = async <T>(what: string, check: () => T | undefined | false | Promise<T | undefined | false>, seen?: () => string, ms = 30_000): Promise<T> => {
   const end = Date.now() + ms;
   for (;;) {
     const v = await check();
     if (v) return v;
-    if (Date.now() > end) throw new Error(`waited for ${what}`);
+    if (Date.now() > end) throw new Error(`waited for ${what}${seen ? ` (${seen()})` : ""}`);
     await new Promise((r) => setTimeout(r, 50));
   }
 };
@@ -346,7 +348,7 @@ test("the outpost's own page is never opened by a crew member: asked for, redire
     // A WebSocket is never opened to it: not from the page, a worker of its, or a frame from another
     // site. Nothing is said to the outpost's page and nothing it says is heard, and the page stays.
     await t.browser_open({ url: `${at}/sock` });
-    await until("each socket to have failed", () => /^Socks /.test(B.crewPage("wizard")?.title ?? ""));
+    await until("each socket to have failed", () => /^Socks /.test(B.crewPage("wizard")?.title ?? ""), () => `the page's title was "${B.crewPage("wizard")?.title}"`);
     assert.equal(B.crewPage("wizard")?.title, "Socks page=failed worker=failed frame=failed");
     assert.match(text(await t.browser_read({})), /Sockets/, "a page isn't turned back for a socket it couldn't open");
     assert.deepEqual([ownSockets, ownSocketSaid, relayed, ownAsked], [0, 0, 0, 0], "no handshake, nothing sent, nothing passed on");
