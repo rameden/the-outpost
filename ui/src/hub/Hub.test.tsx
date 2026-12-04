@@ -21,16 +21,15 @@ function serve(outposts: HubOutpost[], more: Record<string, (body: any) => { sta
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); localStorage.clear(); });
 
 describe("the star chart page", () => {
-  it("has the release notes down its left side, open at first, and its rail folds them away", async () => {
+  it("has the release notes down its left side, closed at first, and its rail opens and folds them", async () => {
     serve([outpost({})]);
     render(<Hub />);
+    fireEvent.click(await screen.findByRole("button", { name: "Show the release notes" }));
     expect(await screen.findByText(/No release notes yet/)).toBeTruthy();
     expect(document.querySelector("main.hub")!.classList.contains("notes-open")).toBe(true);
     fireEvent.click(screen.getByRole("button", { name: "Hide the release notes" }));
     expect(screen.queryByRole("region", { name: "Release notes" })).toBeNull();
     expect(document.querySelector("main.hub")!.classList.contains("notes-open")).toBe(false);
-    fireEvent.click(screen.getByRole("button", { name: "Show the release notes" }));
-    expect(screen.getByRole("region", { name: "Release notes" })).toBeTruthy();
   });
 
   it("shows a star for each outpost, and says which are running", async () => {
