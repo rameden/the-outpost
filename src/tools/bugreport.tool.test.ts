@@ -1,5 +1,5 @@
 // The Test Pilot's bug report tools without a browser: listing and reading reports as data, a
-// step's picture, and the Playwright test's text. (Replay against a real page: recorder.service.test.ts.)
+// step's picture, and the Playwright test's text. (Replay against a real page: replay.service.test.ts.)
 import { after, test } from "node:test";
 import assert from "node:assert/strict";
 import { enterSandbox } from "../../tests/helpers/sandbox.ts";

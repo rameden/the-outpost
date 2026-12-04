@@ -34,8 +34,11 @@ export const resetNewVersion = () => { newer = false; };
 // Reload the page once because something it needed is gone, unless it already did a moment ago
 // (then the files really are missing, and reloading again would only loop). True when it reloads.
 const RELOADED = "camp-reloaded-at";
+// The page's own reload and move, through one object so a test can spy on them: jsdom's location
+// can't be replaced where the tests share one jsdom per worker (vitest's vmThreads pool).
+export const page = { reload: () => location.reload(), assign: (url: string) => location.assign(url) };
 const LOOP_MS = 60_000;
-export function reloadOnce(reload: () => void = () => location.reload(), now = Date.now()): boolean {
+export function reloadOnce(reload: () => void = () => page.reload(), now = Date.now()): boolean {
   let at = 0;
   try { at = Number(sessionStorage.getItem(RELOADED)) || 0; } catch { /* no session storage: the time check below can't hold, so go by the camp's own flag */ at = Number(storeGet(RELOADED)) || 0; }
   if (now - at < LOOP_MS) return false;
