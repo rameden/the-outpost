@@ -14,6 +14,7 @@ import { cx, plural } from "../utils/format.ts";
 import { Presence } from "../components/Presence.tsx";
 import type { CampState, WorkspaceStatus } from "../types/camp.ts";
 import { CommitDialog } from "./CommitDialog.tsx";
+import { ScribeMark } from "./hooks/useScribeDraft.tsx";
 import { REPO_CHANGED, sayRepoChanged } from "../services/bus.service.ts";
 import { PrDialog } from "./PrDialog.tsx";
 import { bringFeedback } from "./Workspaces.tsx";
@@ -173,13 +174,13 @@ export function NextStep({ ws, pr, running, status, title, ticket, lastRun, repo
         )}
       </span>
       <span className="next-actions">
-        {next && <button type="button" className="btn small primary" disabled={busy} title={hint[next]} onClick={() => act(next)}>{busy ? "Working…" : LABEL[next]}</button>}
+        {next && <button type="button" className="btn small primary" disabled={busy} title={hint[next]} onClick={() => act(next)}>{busy ? "Working…" : <>{LABEL[next]}{ws && (next === "commit" || next === "pr") && <ScribeMark kind={next} path={ws.path} />}</>}</button>}
         {others.length > 0 && (
           <span className="next-more" ref={menu}>
             <button type="button" className="btn small" aria-haspopup="menu" aria-expanded={more} onClick={() => setMore((m) => !m)}>More</button>
             {more && (
               <span className="popover next-menu" role="menu" aria-label="Other steps">
-                {others.map((a) => <button key={a} type="button" role="menuitem" className="mention-item" title={hint[a]} onClick={() => act(a)}><span>{a === "pr" && pr?.state === "OPEN" ? "Update the pull request…" : LABEL[a]}</span></button>)}
+                {others.map((a) => <button key={a} type="button" role="menuitem" className="mention-item" title={hint[a]} onClick={() => act(a)}><span>{a === "pr" && pr?.state === "OPEN" ? "Update the pull request…" : LABEL[a]}{ws && (a === "commit" || a === "pr") && <ScribeMark kind={a} path={ws.path} />}</span></button>)}
               </span>
             )}
           </span>

@@ -14,6 +14,7 @@ import type { PrDraft } from "../types/camp.ts";
 import { Dialog } from "../components/Dialog.tsx";
 import { sayRepoChanged } from "../services/bus.service.ts";
 import { ScribeNote, useScribeDraft } from "./hooks/useScribeDraft.tsx";
+import { scribeEntry } from "../stores/scribedrafts.store.ts";
 
 // jira / linear: what its ticket's tracker was told, when write-back is on.
 export type PrDone = { url: string; updated?: boolean; jira?: string; linear?: string };
@@ -33,7 +34,14 @@ export function PrDialog({ w, expId, onClose, onDone }: {
   useEffect(() => {
     let gone = false;
     api<PrDraft>("/api/repo/pr/draft", { link: w.link, path: w.path, base: w.base, expedition: expId })
-      .then((d) => { if (!gone) { setDraft(d); setTitle(d.title); setBody(d.body); setPlaced(d); setQuick({ title: d.title, body: d.body }); } }, (e) => { if (!gone) setError(errorText(e)); });
+      .then((d) => {
+        if (gone) return;
+        setDraft(d); setQuick({ title: d.title, body: d.body });
+        // The Scribe wrote this worktree's text already (the dialog was open before): that's what's shown.
+        const kept = scribeEntry("pr", w.path);
+        const shown = kept?.stage === "ready" ? kept.draft as { title: string; body: string } : d;
+        setTitle(shown.title); setBody(shown.body); setPlaced({ title: shown.title, body: shown.body });
+      }, (e) => { if (!gone) setError(errorText(e)); });
     return () => { gone = true; };
   }, [w.link, w.path, w.base, expId]);
 

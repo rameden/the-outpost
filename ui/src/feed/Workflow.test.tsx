@@ -4,6 +4,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { forgetScribeDrafts } from "../stores/scribedrafts.store.ts";
 import { hear, type Ask } from "../services/bus.service.ts";
 import { setCrewColors } from "../utils/format.ts";
 import { Markdown } from "../components/Markdown.tsx";
@@ -35,7 +36,7 @@ beforeEach(() => {
   }));
   setCrewColors([{ id: "quartermaster", name: "Quartermaster", emoji: "🎒", role: "Plans" }, { id: "scout", name: "Scout", emoji: "🔭", role: "Researches" }, { id: "artificer", name: "Artificer", emoji: "🔧", role: "Builds" }]);
 });
-afterEach(() => { cleanup(); stop(); vi.unstubAllGlobals(); });
+afterEach(() => { cleanup(); stop(); vi.unstubAllGlobals(); forgetScribeDrafts(); });
 
 const BLOCK = JSON.stringify([
   { severity: "nit", file: "src/a.ts", title: "Name could be clearer", detail: "" },
