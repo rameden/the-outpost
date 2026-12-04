@@ -1,13 +1,12 @@
 // The Scribe's turn at a commit message or a pull request's text (src/shared/drafts.ts). Once the
 // dialog has its quick draft, the Scribe is sent into the conversation as a turn of its own (you
-// see it there working), and its draft comes back here when it ends. Not without a run to follow
-// (expId): the Scribe would have no conversation, and so no worktree, to read.
+// see it there working). Its draft is kept for the worktree (scribedrafts.store.ts): close the
+// dialog and open it again and the draft is there, or still on its way, without a second turn.
+// Not without a run to follow (expId): the Scribe would have no conversation, and so no worktree, to read.
 
-import { useEffect, useRef, useState } from "react";
-import { api, errorText } from "../../services/api.service.ts";
-import { RUN_ENDED, type RunEnded } from "../../services/bus.service.ts";
-import { draftFromReply, scribeAsk, type CommitDraft, type DraftKind, type PrText } from "../../../../src/shared/drafts.ts";
-import type { SendResult } from "../../types/camp.ts";
+import { useEffect } from "react";
+import { scribeAsk, type CommitDraft, type DraftKind, type PrText } from "../../../../src/shared/drafts.ts";
+import { startScribe, useScribeEntry } from "../../stores/scribedrafts.store.ts";
 
 type DraftOf<K extends DraftKind> = K extends "commit" ? CommitDraft : PrText;
 export type ScribeState<K extends DraftKind> =
@@ -19,41 +18,25 @@ export type ScribeState<K extends DraftKind> =
 export function useScribeDraft<K extends DraftKind>(kind: K, o: {
   expId?: string; w: { link: string; path: string }; branch?: string; quick: DraftOf<K> | null; existing?: number;
 }): ScribeState<K> {
-  const [state, setState] = useState<ScribeState<K>>({ stage: "off" });
-  const started = useRef(false);
-  const id = useRef<string | null>(null);
-  const ended = useRef(new Map<string, RunEnded>()); // heard before the send's answer came back
-  const finish = useRef((e: RunEnded) => {
-    if (e.status !== "done") return setState({ stage: "failed", why: `The Scribe's turn ended (${e.status}) without a draft.` });
-    const draft = kind === "commit" ? draftFromReply("commit", e.text) : draftFromReply("pr", e.text);
-    setState(draft ? { stage: "ready", draft: draft as DraftOf<K> } : { stage: "failed", why: "The Scribe answered without a draft in the shape asked for: its reply is in the conversation." });
-  });
-  // Listening the whole time the dialog is open, so a run that ends quickly isn't missed.
-  useEffect(() => {
-    const hear = (ev: Event) => {
-      const e = (ev as CustomEvent<RunEnded>).detail;
-      if (id.current === null) ended.current.set(e.id, e);
-      else if (e.id === id.current) finish.current(e);
-    };
-    window.addEventListener(RUN_ENDED, hear);
-    return () => window.removeEventListener(RUN_ENDED, hear);
-  }, []);
-  // Sent once, when the quick draft is in: later edits to it are yours, not the Scribe's brief.
+  const entry = useScribeEntry(kind, o.w.path);
+  // Sent once the quick draft is in, unless this worktree's draft is written or being written already.
   const brief = o.expId && o.quick && o.branch ? scribeAsk(kind, { branch: o.branch, link: o.w.link, path: o.w.path, draft: o.quick, existing: o.existing }) : null;
   const ready = !!brief;
-  useEffect(() => {
-    if (!brief || started.current) return;
-    started.current = true;
-    setState({ stage: "writing", queued: false });
-    api<SendResult>("/api/send", { text: brief, replyTo: o.expId, aside: true }).then((r) => {
-      id.current = r.id;
-      const early = ended.current.get(r.id);
-      if (early) finish.current(early);
-      else setState({ stage: "writing", queued: r.position > 0 });
-    }, (e) => setState({ stage: "failed", why: `The Scribe couldn't be sent: ${errorText(e)}` }));
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [ready]);
-  return state;
+  useEffect(() => { if (brief && o.expId) startScribe(kind, o.w.path, brief, o.expId); }, [ready]); // eslint-disable-line react-hooks/exhaustive-deps
+  if (!entry) return { stage: "off" };
+  if (entry.stage === "writing") return { stage: "writing", queued: entry.queued };
+  if (entry.stage === "ready") return { stage: "ready", draft: entry.draft as DraftOf<K> };
+  return entry;
+}
+
+// Beside a Commit or Pull request button: where the Scribe's draft for that worktree stands.
+export function ScribeMark({ kind, path }: { kind: DraftKind; path: string }) {
+  const e = useScribeEntry(kind, path);
+  if (!e || e.stage === "failed") return null;
+  // The dot is drawn by the stylesheet; a screen reader hears "Commit…, the Scribe is writing".
+  return e.stage === "writing"
+    ? <span className="scribe-mark writing"><span className="sr-only">, </span>🪶 writing</span>
+    : <span className="scribe-mark ready"><span className="sr-only">, </span>🪶 draft ready</span>;
 }
 
 // The line under a dialog's fields: what the Scribe is doing, and its draft to take if you've

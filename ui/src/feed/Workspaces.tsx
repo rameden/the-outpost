@@ -12,6 +12,7 @@ import type { Workspaces, WorkspaceStatus } from "../types/camp.ts";
 import { Icon } from "../components/bits.tsx";
 import { PrDialog } from "./PrDialog.tsx";
 import { CommitDialog } from "./CommitDialog.tsx";
+import { ScribeMark } from "./hooks/useScribeDraft.tsx";
 import { ask } from "../components/Confirm.tsx";
 import { complain } from "../components/StatusLine.tsx";
 
@@ -80,8 +81,8 @@ function WorkspaceRow({ w, expId }: { w: Workspace; expId?: string }) {
         {merged ? " · pull request merged" : ""}
       </span>
       <span className="ws-actions">
-        {st.changed > 0 && <button type="button" className="btn small" disabled={busy} title="Commit everything in this worktree to its branch" onClick={() => setCommitting(true)}>Commit…</button>}
-        {st.commits > 0 && !st.changed && !merged && <button type="button" className="btn small" disabled={busy} title="Push this branch to origin and open a pull request with the GitHub CLI" onClick={() => setPr(true)}>Pull request…</button>}
+        {st.changed > 0 && <button type="button" className="btn small" disabled={busy} title="Commit everything in this worktree to its branch" onClick={() => setCommitting(true)}>Commit…<ScribeMark kind="commit" path={w.path} /></button>}
+        {st.commits > 0 && !st.changed && !merged && <button type="button" className="btn small" disabled={busy} title="Push this branch to origin and open a pull request with the GitHub CLI" onClick={() => setPr(true)}>Pull request…<ScribeMark kind="pr" path={w.path} /></button>}
         {w.created && !(merged && mergedWork.strip) && <button type="button" className="btn small" disabled={busy} title="Remove this worktree folder (the branch is kept). Git refuses if there are uncommitted changes." onClick={remove}>Remove worktree</button>}
       </span>
       <span className="ws-note meta">{note ?? w.path}</span>

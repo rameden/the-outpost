@@ -1,6 +1,7 @@
 // The feed on screen: two expeditions side by side, each with its own Stop, and an approval.
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { forgetScribeDrafts } from "../stores/scribedrafts.store.ts";
 import type { CampEvent } from "../types/camp.ts";
 import { Feed } from "./Feed.tsx";
 import { createFeedStore } from "./store.ts";
@@ -14,7 +15,7 @@ beforeEach(() => {
     return new Response(JSON.stringify(path === "/api/repo/commit/draft" ? { message: "Research memory" } : { ok: true }), { status: 200 });
   }));
 });
-afterEach(() => { cleanup(); vi.useRealTimers(); vi.unstubAllGlobals(); localStorage.clear(); });
+afterEach(() => { cleanup(); vi.useRealTimers(); vi.unstubAllGlobals(); localStorage.clear(); forgetScribeDrafts(); });
 
 let seq = 0;
 function send(store: ReturnType<typeof createFeedStore>, ...bodies: object[]) {

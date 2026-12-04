@@ -13,6 +13,12 @@
 .next-says a { display: inline-flex; align-items: center; gap: 4px; flex: none; color: var(--muted); }
 .next-says a .icon { width: 12px; height: 12px; }
 .next-actions { display: inline-flex; gap: 8px; flex: none; }
+/* Where the Scribe's draft stands, on a Commit or Pull request button (here and on the run's card). */
+.scribe-mark { font-weight: 400; opacity: .8; white-space: nowrap; }
+.scribe-mark::before { content: "·"; margin: 0 .4em; }
+.scribe-mark.writing { animation: scribe-writing 1.6s ease-in-out infinite; }
+@keyframes scribe-writing { 50% { opacity: .45; } }
+@media (prefers-reduced-motion: reduce) { .scribe-mark.writing { animation: none; } }
 .next-repo { flex: none; font-weight: 600; color: var(--text); }
 .next-says .linkish { flex: none; font-size: 12px; white-space: nowrap; }
 /* One repository's own, under its row in Files (several repositories in one conversation). */

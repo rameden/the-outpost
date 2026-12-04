@@ -4,6 +4,8 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { REPO_CHANGED, RUN_ENDED, type RunEnded } from "../services/bus.service.ts";
 import { CommitDialog } from "./CommitDialog.tsx";
 import { PrDialog } from "./PrDialog.tsx";
+import { WorkspaceBox } from "./Workspaces.tsx";
+import { forgetScribeDrafts } from "../stores/scribedrafts.store.ts";
 
 const W = { link: "web", path: "/code/web-camp/MP-544", base: "abc123" };
 const calls: { url: string; body?: any }[] = [];
@@ -21,7 +23,7 @@ beforeEach(() => {
     return new Response(JSON.stringify(a.json), { status: a.status ?? 200 });
   }));
 });
-afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); forgetScribeDrafts(); });
 const end = (e: RunEnded) => act(() => { window.dispatchEvent(new CustomEvent(RUN_ENDED, { detail: e })); });
 
 test("commit: starts from the camp's line, sends the Scribe into the conversation, and takes its message", async () => {
@@ -82,4 +84,35 @@ test("pull request: the Scribe's title and description take the draft's place", 
   end({ id: "scribe1", status: "done", text: "=== title ===\nCitations get an Open button\n=== description ===\nFile citations now open the file.\n=== end ===" });
   await within(dialog).findByDisplayValue("Citations get an Open button");
   expect((within(dialog).getByLabelText("Description") as HTMLTextAreaElement).value).toBe("File citations now open the file.");
+});
+
+test("closed and opened again: the Scribe isn't sent twice, its draft is kept, and the button says where it stands", async () => {
+  const ws = { link: "web", path: W.path, branch: "mp-544", created: true, changed: 2, commits: 0 };
+  render(<WorkspaceBox workspaces={[ws]} task="Work on MP-544" expId="run1" />);
+  fireEvent.click(screen.getByRole("button", { name: "Commit…" }));
+  await screen.findByDisplayValue("MP-544: Open button");
+  await waitFor(() => expect(calls.filter((c) => c.url === "/api/send")).toHaveLength(1));
+  fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+  expect(screen.getByRole("button", { name: /^Commit….*writing$/ })).toBeTruthy();
+  end({ id: "scribe1", status: "done", text: "=== commit message ===\nMP-544: Add an Open button to citations\n=== end ===" });
+  const again = await screen.findByRole("button", { name: /^Commit….*draft ready$/ });
+  fireEvent.click(again);
+  await screen.findByDisplayValue("MP-544: Add an Open button to citations");
+  await new Promise((r) => setTimeout(r, 20));
+  expect(calls.filter((c) => c.url === "/api/send")).toHaveLength(1);
+  // Committed: the draft goes with it, and the next open writes a fresh one.
+  fireEvent.click(screen.getByRole("button", { name: "Commit" }));
+  await waitFor(() => expect(calls.some((c) => c.url === "/api/repo/commit")).toBe(true));
+  await waitFor(() => expect(screen.queryByText(/draft ready/)).toBeNull());
+});
+
+test("pull request: opened again after the Scribe wrote it, its text is shown, not the first draft", async () => {
+  const { unmount } = render(<PrDialog w={W} expId="run1" onClose={() => {}} onDone={() => {}} />);
+  await waitFor(() => expect(calls.some((c) => c.url === "/api/send")).toBe(true));
+  unmount();
+  end({ id: "scribe1", status: "done", text: "=== title ===\nCitations get an Open button\n=== description ===\nFile citations now open the file.\n=== end ===" });
+  render(<PrDialog w={W} expId="run1" onClose={() => {}} onDone={() => {}} />);
+  await screen.findByDisplayValue("Citations get an Open button");
+  expect(calls.filter((c) => c.url === "/api/send")).toHaveLength(1);
+  expect(screen.getByRole("status").textContent).toMatch(/Written by the Scribe/);
 });
