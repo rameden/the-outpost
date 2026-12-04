@@ -22,7 +22,7 @@
 // where you were for a moment, then a card over the slope says how the run went, with a way to go
 // again (Enter, Space or its button; Reset works too). Every picture and word is the look's.
 //
-// The pictures are looks.ts's, for the decoration that's on, drawn by draw.ts (as Avalanche's are),
+// The pictures are looks.ts's, for the decoration that's on, drawn by draw.ts,
 // and the keys are keys.ts's. The best score is kept in this browser under camp-whiteout-descent-best.
 
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -44,7 +44,7 @@ import {
   type Field, type Game, type Obstacle, type SlopeEvent,
 } from "./slope.ts";
 
-// What's drawn, decided without a canvas, is draw.ts's (shared with Avalanche); the tests and the
+// What's drawn, decided without a canvas, is draw.ts's; the tests and the
 // app still find it here.
 export { CAUGHT_FPS, CAUGHT_SHOW, SHELTER_SAYS, TRICK_NAMES, airPose, caughtFrame, chaseStatus, keysFor, offTop, pulseRate, warnPulse } from "./draw.ts";
 export type { Footing, Status } from "./draw.ts";

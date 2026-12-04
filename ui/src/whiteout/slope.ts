@@ -50,13 +50,13 @@
 //
 // Only arithmetic here, as in egg/sortie.ts: Descent.tsx draws it and reads the keys.
 //
-// Avalanche (laps.ts) is played by the same rider and the same chaser, so those parts are exported
-// for it: `moveRider` (steering and speed, the hop, a tumble, the air and its tricks, landing or
+// The rider and the chaser are kept apart from Descent's slope, so another game can be played by
+// them too (Avalanche, down the page itself, was one, and is set aside for now): `moveRider` (steering and speed, the hop, a tumble, the air and its tricks, landing or
 // bailing), `fall`, `launch` (off a ramp, or a heading), `atHut` and `goInside` (a hut's door and
 // walls), and `warnChaser`, `moveChaser` and `giveUp` (the chaser, in whatever frame the caller's y
 // is in, at the caller's pace). `newRider`, `newChaser` and `rollFor` start them off. The helpers
 // that only look at the rider and the chaser (`airborne`, `airHeight`, `trickNow`, `inHut`,
-// `chaserWarning`, `pouncing`…) take anything with a `rider` (and a `chaser`), a Game or a Run.
+// `chaserWarning`, `pouncing`…) take anything with a `rider` (and a `chaser`), not only a Game.
 //
 // Coordinates are px: x across the window from its left edge, y down the slope from where the
 // run started (so the rider's y is how far they've come). PX_PER_M turns that into metres.
@@ -248,9 +248,9 @@ export type SlopeEvent =
 // The events the shared pieces give: the rider's own, and the chaser's (with a take-off, which loses it, and a hut).
 export type RiderEvent = Extract<SlopeEvent, { type: "up" | "hop" | "step" | "trick" | "land" | "bail" }>;
 export type ChaseEvent = Extract<SlopeEvent, { type: "launch" | "lose" | "warn" | "chase" | "hut" | "giveup" | "caught" }>;
-// Where the shared pieces put their events: a list of the game's own (SlopeEvent[], or Avalanche's LapEvent[]).
+// Where the shared pieces put their events: a list of the game's own (SlopeEvent[], or another game's).
 export type Out<E> = { push(...events: E[]): unknown };
-// What the helpers below need: a Game, or anything else with a rider (and a chaser), such as Avalanche's Run.
+// What the helpers below need: a Game, or anything else with a rider (and a chaser), such as another game's run.
 type Riding = { rider: Rider };
 type Chased = { rider: Rider; chaser: Chaser };
 
@@ -266,7 +266,7 @@ export function seeded(seed: number): Roll {
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   };
 }
-// Each patch (or, in Avalanche, each lap) has its own roll, from the run's seed and its number.
+// Each patch has its own roll, from the run's seed and its number.
 export const rollFor = (seed: number, n: number) => seeded((seed ^ Math.imul(n + 1, 0x9e3779b1)) >>> 0);
 
 const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
@@ -279,7 +279,7 @@ export function newRider(x: number, y: number): Rider {
     heldY: 0, air: 0, airLasts: 0, trick: null, trickDir: 1, trickLeft: 0, tricks: [], airPoints: 0, inside: 0,
   };
 }
-// A chaser that isn't about yet: it comes at `next` (Descent's metres; Avalanche's lap).
+// A chaser that isn't about yet: it comes at `next` (in Descent, metres).
 export const newChaser = (x: number, next: number): Chaser => ({ mode: "away", x, y: 0, speed: 0, warn: 0, next, visits: 0, lost: false });
 
 // A new run. `best`: the best score so far, kept by the page.
@@ -482,10 +482,10 @@ export function step(g: Game, input: Input, dt: number, field: Field): SlopeEven
   return events;
 }
 
-// ---------- The rider, one moment (Avalanche's too) ----------
+// ---------- The rider, one moment ----------
 // Moves the rider on by `dt` (already no more than MAX_DT): a tumble, the air off a ramp (tricks,
 // and landing or bailing), or on the snow (steering, speed, the hop). `pace` is a share of every
-// speed the angle sets (Descent's is always 1; Avalanche's grows a lap at a time). Answers the
+// speed the angle sets (Descent's is always 1; another game could speed it up as it goes). Answers the
 // style a clean landing has just earned, for the caller to add (0 otherwise). Nothing here hits
 // anything: that's the caller's, with `fall` and `launch`.
 export function moveRider(r: Rider, input: Input, dt: number, field: Field, out: Out<RiderEvent>, pace = 1): number {
@@ -594,7 +594,7 @@ export function fall(r: Rider) {
   r.wobble = 0;
 }
 
-// Off a ramp (or, in Avalanche, a heading: `id` and where it is are for the drawing): in the air
+// Off a ramp (`id` and where it is are for the drawing): in the air
 // for as long as the speed says, and if the chaser's after you, it's lost you.
 export function launch(r: Rider, c: Chaser, id: number, x: number, y: number, out: Out<ChaseEvent>) {
   const air = airFor(r.speed);

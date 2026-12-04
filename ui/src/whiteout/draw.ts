@@ -1,12 +1,12 @@
-// What Whiteout's two games draw alike, Descent (Descent.tsx) and Avalanche (Avalanche.tsx): the
+// What Whiteout draws, kept apart from Descent.tsx so another game could draw the same: the
 // pictures stamped from looks.ts, the rider (every angle, the tuck, a hop or a ramp's air over
 // its shadow, the tricks, the tumble) and the tracks its skis leave, the chaser and its warning
 // at the top edge, the snow thrown up, the words floating off it and the call-outs across the
 // window; and the small decisions about them that need no canvas (the bar's chase status and
 // key hints, the air pose, the warning's pulse).
 //
-// Each game says where a y is on its screen (`at`): Descent's slope scrolls past a rider who
-// stays a third of the way down, and Avalanche's is the window itself, so its `at` is y as it is.
+// A game says where a y is on its screen (`at`): Descent's slope scrolls past a rider who stays a
+// third of the way down.
 
 import type { KeyHint } from "../components/GameBar.tsx";
 import { PIXEL, chaserFrame, riderFor, sizeOf, spinFrame, type Drawing, type Look } from "./looks.ts";
