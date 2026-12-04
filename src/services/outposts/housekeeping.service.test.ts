@@ -30,6 +30,7 @@ const { setAsker } = await import("../run/ask.service.ts");
 const { onEvent } = await import("../run/events.service.ts");
 const { quartermasterSpec } = await import("../run/quartermaster.service.ts");
 const { rl } = await import("../../tools/tools.tool.ts");
+const quests = await import("../projects/questtrees.service.ts");
 after(() => rl.close());
 
 const link = addLink(repo, "write");
@@ -53,7 +54,7 @@ test("a clean camp has nothing to clean, and the Quartermaster carries the tool"
 });
 
 // Everything the camp piles up, set up once for the tests below.
-let landed: string, landedBranch: string, dirty: string, unmerged: string, inUse: string;
+let landed: string, landedBranch: string, dirty: string, unmerged: string, inUse: string, squashed: string, idle: string, questLeft: string, held: string;
 test("the report lists every step with something to clean, with what's given up, and changes nothing", async () => {
   // An unused upload from last month.
   const up = saveUpload({ name: "old-shot.png", data: Buffer.alloc(5000, 1).toString("base64"), batch: "2026-01-02-bbbbbb" });
@@ -66,6 +67,25 @@ test("the report lists every step with something to clean, with what's given up,
   writeFileSync(join(a.path, "a.txt"), "a"); git(a.path, "add", "-A"); git(a.path, "commit", "-qm", "a"); git(repo, "merge", "-q", a.branch);
   writeFileSync(join(b.path, "b.txt"), "b"); git(b.path, "add", "-A"); git(b.path, "commit", "-qm", "b");
   writeFileSync(join(c.path, "c.txt"), "not committed");
+  // One whose pull request was squash-merged and its branch deleted: neither an ancestor nor pushed.
+  const e = await made("squashed work"); squashed = e.path;
+  writeFileSync(join(e.path, "e.txt"), "e"); git(e.path, "add", "-A"); git(e.path, "commit", "-qm", "e1");
+  writeFileSync(join(e.path, "e.txt"), "e, finished"); git(e.path, "commit", "-qam", "e2");
+  git(repo, "merge", "-q", "--squash", e.branch); git(repo, "commit", "-qm", "squashed e");
+  // One with commits of its own that nobody has touched for a month: its branch keeps them.
+  const old = { ...process.env, GIT_AUTHOR_DATE: new Date(Date.now() - 30 * DAY).toISOString(), GIT_COMMITTER_DATE: new Date(Date.now() - 30 * DAY).toISOString() };
+  const f = await made("idle work"); idle = f.path;
+  writeFileSync(join(f.path, "f.txt"), "f"); git(f.path, "add", "-A"); execFileSync("git", ["commit", "-qm", "f"], { cwd: f.path, env: old });
+  // The same, but with work never committed: never offered, only mentioned.
+  const g = await made("held work"); held = g.path;
+  writeFileSync(join(g.path, "g.txt"), "g"); git(g.path, "add", "-A"); execFileSync("git", ["commit", "-qm", "g"], { cwd: g.path, env: old });
+  writeFileSync(join(g.path, "g.txt"), "g, half done");
+  // A quest's worktree left when the camp stopped mid-quest, and one a quest is working in now.
+  questLeft = join(repo + "-outpost-quests", "deadbeef");
+  git(repo, "worktree", "add", "-q", "-b", "outpost/quest-deadbeef", questLeft, "HEAD");
+  writeFileSync(join(questLeft, "q.txt"), "q"); git(questLeft, "add", "-A"); git(questLeft, "commit", "-qm", "quest work");
+  const working = await quests.cutQuestTree({ id: "cafef00d-working", link: link.name, root: repo, lockKey: repo, who: "Artificer" });
+  assert.ok(working && quests.questTreeOpen(working.path));
   recordTurn({ thread: "t-busy", expedition: "run-busy", agent: "artificer", direct: true, task: "busy", reply: "", status: "running", workspaces: { [link.name]: d } });
   // A damaged copy, a leftover from a crash (old) and one from a write that's happening now (fresh).
   writeFileSync("camp/settings.json.damaged-2026-01-05T10-00-00-000Z", '{"shell": {"deny": [');
@@ -84,8 +104,16 @@ test("the report lists every step with something to clean, with what's given up,
   assert.deepEqual(found.map((f) => f.step), ["uploads", "worktrees", "damaged", "leftovers", "threads"]);
   const by = Object.fromEntries(found.map((f) => [f.step, f]));
   assert.equal(by.uploads.count, 1); assert.equal(by.uploads.bytes, 5000);
-  assert.equal(by.worktrees.count, 1, "only the worktree whose work has landed and that's clean and idle");
-  assert.match(by.worktrees.items[0], /already in main/);
+  assert.equal(by.worktrees.count, 4, "landed, squash-merged, idle and a quest's left behind; not unmerged, uncommitted, in use or a quest still working");
+  const said = (path: string) => by.worktrees.items.find((i) => i.endsWith(` at ${realpathSync.native(path)}`)) ?? "";
+  assert.match(said(landed), /already in main/);
+  assert.match(said(squashed), /already in main/, "a squash-merged branch has landed too");
+  assert.match(said(idle), /unused since \d{4}-\d{2}-\d{2}/);
+  assert.match(said(questLeft), /left by an? \w+ that has ended/);
+  assert.ok(!by.worktrees.items.some((i) => i.includes(working!.path)), "a quest still working keeps its worktree");
+  // The quest finishes: its worktree comes down by itself and is never housekeeping's.
+  assert.equal((await quests.closeQuestTree(working!, "Artificer")).state, "unchanged");
+  assert.ok(!quests.questTreeOpen(working!.path) && !existsSync(working!.path));
   assert.equal(by.damaged.count, 1);
   assert.equal(by.leftovers.count, 1, "a temp file from a write happening now is left alone");
   assert.equal(by.threads.count, 25);
@@ -94,6 +122,8 @@ test("the report lists every step with something to clean, with what's given up,
   assert.match(report, /^5 things could be cleaned up \(nothing has been changed\)/);
   assert.match(report, /uploads: delete 1 uploaded file nothing uses any more \(frees about 5 KB\)/);
   assert.match(report, /What's given up: Deleted for good/);
+  assert.match(report, /Worth knowing[\s\S]*1 worktree the \w+ made has uncommitted work and nothing has happened there for 14\+ days/);
+  assert.ok(report.includes(realpathSync.native(held)));
   assert.match(report, /Worth knowing[\s\S]*Memory nearly full: Scribe/);
   // Looking changed nothing.
   assert.equal(asks.length, 0);
@@ -129,10 +159,15 @@ test("with your yes each step does its one thing: what's in use, unmerged, uncom
   assert.equal(await tool({ action: "clean", step: "uploads" }), "Deleted 1 uploaded file (5 KB).");
   assert.ok(!existsSync("camp/uploads/2026-01-02-bbbbbb"));
 
-  assert.equal(await tool({ action: "clean", step: "worktrees" }), `Removed 1 worktree: ${landedBranch} (links/webapp). Their branches are still there.`);
-  assert.ok(!existsSync(landed), "the finished one is gone");
-  assert.ok(existsSync(unmerged) && existsSync(dirty) && existsSync(inUse), "work that hasn't landed, isn't committed, or is still going is left alone");
+  const removed = await tool({ action: "clean", step: "worktrees" });
+  assert.match(removed, /^Removed 4 worktrees \(\d+(\.\d)? [KM]B\): .*\. Their branches are still there\.$/);
+  assert.ok(removed.includes(`${landedBranch} (links/webapp)`) && removed.includes("outpost/quest-deadbeef (links/webapp)"));
+  assert.ok(![landed, squashed, idle, questLeft].some(existsSync), "the unused ones are gone");
+  assert.ok(!existsSync(repo + "-outpost-quests"), "and the quests' folder, left empty, with them");
+  assert.ok(existsSync(unmerged) && existsSync(dirty) && existsSync(inUse) && existsSync(held), "work that hasn't landed, isn't committed, or is still going is left alone");
   assert.ok(git(repo, "branch", "--list", landedBranch).includes(landedBranch), "the branch stays");
+  assert.ok(git(repo, "branch", "--list", "outpost/quest-deadbeef").includes("quest-deadbeef"), "a quest's branch stays too");
+  assert.ok(!git(repo, "worktree", "list", "--porcelain").includes("prunable"), "git forgets the folders that went");
   assert.ok(existsSync(repo) && existsSync(join(repo, "a.txt")), "the linked folder itself is never touched");
 
   assert.equal(await tool({ action: "clean", step: "damaged" }), "Deleted 1 file (20 B).");
