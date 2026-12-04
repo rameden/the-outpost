@@ -1,6 +1,0 @@
-/* ---------- Whiteout's Avalanche, on the page itself (ui/src/whiteout/ground.ts) ----------
-   A word the rider has ploughed through is painted out under a highlight of Avalanche's own, as
-   Barnstorm's are under "barnstorm"; what else it flattens is hidden by barnstorm.css's
-   [data-barnstormed]. Kept apart from whiteout.css, and before barnstorm.css, because the Barnstorm
-   extension's build (scripts/extension-build.ts) takes everything from barnstorm.css on as its own. */
-::highlight(whiteout) { color: transparent; -webkit-text-fill-color: transparent; text-shadow: none; text-decoration-color: transparent; }

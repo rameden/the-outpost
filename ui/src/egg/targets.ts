@@ -64,8 +64,7 @@ export class Wreckage {
   private stood = new WeakMap<Element, { version: number; at: number; yes: boolean }>(); // standing(), remembered a moment
 
   // own: the game's own corner of the page (the plane's canvas, the score card), which nothing hits.
-  // name: the highlight words are painted out with. Each game has its own (Whiteout's Avalanche
-  // is built on this too), so one game's words never vanish or come back under the other.
+  // name: the highlight words are painted out with. Each game built on this has its own, so one game's words never vanish or come back under the other.
   constructor(private own: () => Element | null, private name: string = HIGHLIGHT) {
     // Words need the browser's highlight registry; without it, text goes with whatever holds it.
     const registry = (globalThis.CSS as { highlights?: Map<string, unknown> } | undefined)?.highlights;

@@ -1,6 +1,5 @@
 // The builders (gremlins.ts) on a canvas: a builder with its ladder and its tools, what's over its
-// head, and what it's shouting. Barnstorm's Wreck draws them with this, and so does Whiteout's
-// Avalanche, whose builders mend the page you ski through the same way.
+// head, and what it's shouting. Barnstorm's Wreck draws them with this.
 
 import { PAINT, PIXEL } from "./flight.ts";
 import { BANG, BUBBLE_LASTS, GREMLIN_DUCK, GREMLIN_FRAMES, HOP, NOTE, TOOL, ladderPhase, onLadder, type Gremlin } from "./gremlins.ts";
