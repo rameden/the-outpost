@@ -69,7 +69,7 @@ export function signOut() {
 // answer (a model reading, a git push, an upload) are given much longer.
 export const API_TIMEOUT_MS = 30_000;
 export const SLOW_API_TIMEOUT_MS = 300_000;
-const SLOW_API = /^\/api\/(brief|debrief|retro|project\/(survey|chronicle|payoff)|tickets\/(draft|plans|attach)|jira\/attach|memory\/(tidy|care|merge)|skills\/(curate|install|inspect)|self-edit|shell|shell-reviewer|repo\/|pulls\/address|fork|upload|evals\/promote|limits\/refresh|runtime|auto-titles|models|home)(\/|\?|$)/;
+const SLOW_API = /^\/api\/(brief|debrief|retro|project\/(survey|chronicle|payoff)|tickets\/(draft|plans|attach)|jira\/attach|memory\/(tidy|care|merge)|skills\/(curate|install|inspect)|self-edit|shell|shell-reviewer|repo\/|pulls\/address|fork|upload|evals\/promote|limits\/refresh|runtime|auto-titles|adhd-version|models|home)(\/|\?|$)/;
 export const timeoutFor = (path: string) => (SLOW_API.test(path) ? SLOW_API_TIMEOUT_MS : API_TIMEOUT_MS);
 
 // An error the camp answered with: `status` is its HTTP status, so a caller can tell a refusal

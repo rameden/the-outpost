@@ -3,6 +3,7 @@
   {"method":"GET","path":"/activity","match":"segment","public":true,"keyInAddress":false,"thisMachineOnly":false},
   {"method":"GET","path":"/all","match":"segment","public":true,"keyInAddress":false,"thisMachineOnly":false},
   {"method":"POST","path":"/api/adhd-replies","match":"exact","public":false,"keyInAddress":false,"thisMachineOnly":false},
+  {"method":"POST","path":"/api/adhd-version","match":"exact","public":false,"keyInAddress":false,"thisMachineOnly":false},
   {"method":"GET","path":"/api/agent","match":"exact","public":false,"keyInAddress":false,"thisMachineOnly":false},
   {"method":"POST","path":"/api/agent/memory","match":"exact","public":false,"keyInAddress":false,"thisMachineOnly":false},
   {"method":"GET","path":"/api/agent/output","match":"exact","public":false,"keyInAddress":true,"thisMachineOnly":false},
