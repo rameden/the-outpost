@@ -10,3 +10,5 @@
 .starloop.small canvas { position: static; flex: none; width: 28px; height: 28px; border-radius: 50%; }
 .starloop.small p { position: static; font-size: 12.5px; }
 @media (prefers-reduced-motion: reduce) { .starloop { animation: none; } }
+/* The mark over an outpost's page opened by a launch from the star chart, until it bursts and lets the page in (starloop/arrive.ts). It takes no clicks: by the time there's anything to click, it's going. */
+.starloop-arrive { position: fixed; inset: 0; z-index: 210; width: 100vw; height: 100vh; display: block; pointer-events: none; }

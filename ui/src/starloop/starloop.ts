@@ -22,6 +22,8 @@ const FALL = 4.4;                                         // how long the sky ta
 const MID = (K.hold + K.out) / 2;
 /** A time at which the mark is whole and still: what to draw when motion is reduced. */
 export const MARK_AT = MID;
+/** When the mark bursts: the last moment it is whole, and the moment a launch goes on into the outpost (Hub.tsx, arrive.ts). */
+export const BURST = K.out;
 
 const PI = Math.PI, TAU = PI * 2;
 const clamp = (x: number) => (x < 0 ? 0 : x > 1 ? 1 : x);
@@ -93,8 +95,12 @@ const skyA = (t: number) => (t < MID ? 1 - smooth(prog(t, K.fall + 3.6, K.fall +
 
 const rgba = (c: Rgb, a = 1) => `rgba(${c[0]},${c[1]},${c[2]},${Math.round(clamp(a) * 1000) / 1000})`;
 
-/** One frame: the loop at `t` seconds, in a `w` by `h` box of the context's own units, the dot a little above its middle. */
-export function drawStarLoop(ctx: CanvasRenderingContext2D, w: number, h: number, t: number, pal: StarPalette): void {
+/**
+ * One frame: the loop at `t` seconds, in a `w` by `h` box of the context's own units, the dot a little above its middle.
+ * `ground` is how much of the page's ground and its sky is drawn under it: less than 1 lets what is under the canvas
+ * show through (an outpost's page, as the burst lets it in: arrive.ts).
+ */
+export function drawStarLoop(ctx: CanvasRenderingContext2D, w: number, h: number, t: number, pal: StarPalette, ground = 1): void {
   const k = Math.min(w, h) / REACH, hw = w / k, hh = h / k, dark = pal.dark;
   const disc = (x: number, y: number, r: number) => { ctx.beginPath(); ctx.arc(x, y, Math.max(0, r), 0, TAU); ctx.fill(); };
   // A soft light. On a dark page it glows; on a light one it is a wash of the same colour.
@@ -105,10 +111,11 @@ export function drawStarLoop(ctx: CanvasRenderingContext2D, w: number, h: number
     ctx.fillStyle = g; ctx.beginPath(); ctx.arc(0, 0, r, 0, TAU); ctx.fill();
   };
   ctx.save();
-  ctx.fillStyle = rgba(pal.bg); ctx.fillRect(0, 0, w, h);
+  if (ground < 1) ctx.clearRect(0, 0, w, h);
+  ctx.fillStyle = rgba(pal.bg, ground); ctx.fillRect(0, 0, w, h);
   ctx.translate(w / 2, h * .46); ctx.scale(k, k);
 
-  const amt = skyA(t);
+  const amt = skyA(t) * ground;
   if (amt > 0) {
     const g = ctx.createRadialGradient(0, 0, 0, 0, 0, 780);
     g.addColorStop(0, rgba(pal.sky, (dark ? .95 : .8) * amt)); g.addColorStop(.55, rgba(pal.sky, (dark ? .42 : .4) * amt)); g.addColorStop(1, rgba(pal.sky, 0));
@@ -157,28 +164,47 @@ export function drawStarLoop(ctx: CanvasRenderingContext2D, w: number, h: number
 }
 
 /**
+ * Something waiting to go on through the loop's burst: once `ready` says so, the next time the mark
+ * bursts the loop stops on it, whole, and `go` is called (once). The burst itself is drawn where it goes.
+ */
+export interface Leave { ready: () => boolean; go: () => void }
+// With nothing moving (motion reduced, or no canvas), how often a Leave is asked whether it's ready.
+const ASK_MS = 100;
+
+/**
  * Play the loop on a canvas, filling its box, until the function it returns is called. `palette`
  * is asked each frame, so the colours follow the page. With motion reduced it waits on the mark.
- * Where there is no canvas to draw on (a test's page), it does nothing.
+ * Where there is no canvas to draw on (a test's page), it draws nothing, and a `leave` goes as soon as it's ready.
  */
-export function playStarLoop(canvas: HTMLCanvasElement, palette: () => StarPalette): () => void {
+export function playStarLoop(canvas: HTMLCanvasElement, palette: () => StarPalette, leave?: Leave): () => void {
   let ctx: CanvasRenderingContext2D | null = null;
   try { ctx = canvas.getContext("2d"); } catch { /* a page with no canvas */ }
-  if (!ctx) return () => {};
+  const still = !ctx || (typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches);
+  // Nothing moves, so there is no burst to wait for: it goes on the mark as soon as it can.
+  let asking: ReturnType<typeof setInterval> | undefined;
+  if (still && leave) {
+    const ask = () => { if (!leave.ready()) return; clearInterval(asking); asking = undefined; leave.go(); };
+    asking = setInterval(ask, ASK_MS);
+  }
+  if (!ctx) return () => clearInterval(asking);
   const c = ctx;
-  const still = typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
-  let w = 0, h = 0, raf = 0, t0: number | null = null, gone = false;
+  let w = 0, h = 0, raf = 0, t0: number | null = null, gone = false, last = 0, held = false;
   const fit = () => {
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
     w = Math.max(1, canvas.clientWidth); h = Math.max(1, canvas.clientHeight);
     canvas.width = Math.round(w * dpr); canvas.height = Math.round(h * dpr);
     c.setTransform(dpr, 0, 0, dpr, 0, 0);
-    if (still) drawStarLoop(c, w, h, MARK_AT, palette());
+    if (still || held) drawStarLoop(c, w, h, held ? BURST : MARK_AT, palette());
   };
   const frame = (now: number) => {
     if (gone) return;
     if (t0 === null) t0 = now;
-    drawStarLoop(c, w, h, ((now - t0) / 1000) % LOOP, palette());
+    let t = ((now - t0) / 1000) % LOOP;
+    if (!held && leave && last < BURST && t >= BURST && leave.ready()) { held = true; leave.go(); }
+    last = t;
+    if (held) t = BURST;
+    drawStarLoop(c, w, h, t, palette());
+    if (held) return; // it stays on the whole mark: the page it went to bursts it
     raf = requestAnimationFrame(frame);
   };
   const watch = typeof ResizeObserver === "function" ? new ResizeObserver(fit) : null;
@@ -186,5 +212,5 @@ export function playStarLoop(canvas: HTMLCanvasElement, palette: () => StarPalet
   if (!watch) addEventListener("resize", fit);
   fit();
   if (!still) raf = requestAnimationFrame(frame);
-  return () => { gone = true; cancelAnimationFrame(raf); watch?.disconnect(); if (!watch) removeEventListener("resize", fit); };
+  return () => { gone = true; cancelAnimationFrame(raf); clearInterval(asking); watch?.disconnect(); if (!watch) removeEventListener("resize", fit); };
 }

@@ -1,5 +1,5 @@
 // The whole page given over to the star loop while something is starting, with a line saying
-// what: the star chart while an outpost launches or the app starts again, an outpost's page while
+// what: the star chart while an outpost launches (and goes on into it as the mark bursts: `onBurst`) or the app starts again, an outpost's page while
 // it has no server to talk to (ConnectionLoop.tsx, which fetches this apart from the page's main script). It
 // wears the page's own theme, read from its tokens.
 
@@ -27,9 +27,15 @@ export function paletteOf(el: Element, probe: CanvasRenderingContext2D | null): 
   return { bg, ink, accent, dot: accent, sky: dark ? mix(bg, CAMP_DARK.sky, .85) : mix(bg, accent, .14), dark };
 }
 
-/** small: a little mark of it, off to one side, that covers nothing and takes no clicks (ConnectionLoop.tsx's, once the page has been up). */
-export function StarLoop({ says, small = false }: { says: string; small?: boolean }) {
+/**
+ * small: a little mark of it, off to one side, that covers nothing and takes no clicks (ConnectionLoop.tsx's, once the page has been up).
+ * onBurst: called the first time the mark bursts once `ready` is true, the loop held on the whole mark (starloop.ts, Leave).
+ */
+export function StarLoop({ says, small = false, ready = false, onBurst }: { says: string; small?: boolean; ready?: boolean; onBurst?: () => void }) {
   const canvas = useRef<HTMLCanvasElement>(null);
+  const leave = useRef({ ready, onBurst });
+  leave.current = { ready, onBurst };
+  const leaving = !!onBurst;
   useEffect(() => {
     const cv = canvas.current;
     if (!cv) return;
@@ -37,8 +43,9 @@ export function StarLoop({ says, small = false }: { says: string; small?: boolea
     try { probe = document.createElement("canvas").getContext("2d", { willReadFrequently: true }); } catch { /* a page with no canvas */ }
     // The tokens are read now and then, not every frame: a theme changed while it plays is picked up within the second.
     let pal = paletteOf(cv, probe), read = 0;
-    return playStarLoop(cv, () => { if (++read % 60 === 0) pal = paletteOf(cv, probe); return pal; });
-  }, []);
+    return playStarLoop(cv, () => { if (++read % 60 === 0) pal = paletteOf(cv, probe); return pal; },
+      leaving ? { ready: () => leave.current.ready, go: () => leave.current.onBurst?.() } : undefined);
+  }, [leaving]);
   return (
     <div className={small ? "starloop small" : "starloop"} role="status">
       <canvas ref={canvas} aria-hidden="true" />
