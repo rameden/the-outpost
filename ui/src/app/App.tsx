@@ -28,12 +28,10 @@ import { VoiceOn } from "../context/VoiceOn.tsx";
 import { FileViewer } from "../components/FileViewer.tsx";
 import { TrackerTicket, type TicketStart } from "../components/JiraPage.tsx";
 import type { TicketAt, Tracker } from "../utils/tracker.ts";
-import { TicketsPage } from "../components/TicketsPage.tsx";
 import { MaeTicketDialog } from "../components/MaeTicketDialog.tsx";
 import { DraftTicketsDialog } from "../components/DraftTicketsDialog.tsx";
 import { RatePage } from "../components/RatePage.tsx";
 import { closeDrafting, closeTicket as closeMaeTicket, loadTickets, useTickets } from "../stores/tickets.store.ts";
-import { TicketWizard } from "../components/TicketWizard.tsx";
 import { MemoryHome } from "../components/MemoryHome.tsx";
 import { ActivityPage } from "../components/ActivityPage.tsx";
 import { runningCount } from "../feed/reducer.ts";
@@ -82,13 +80,16 @@ import { ShortcutSheet } from "../components/ShortcutSheet.tsx";
 import { matches } from "../config/shortcuts.ts";
 
 // The big pieces that not every visit opens load when they're first opened, each its own script:
-// the terminal (xterm.js is a quarter of the page's code), the browser, Orbit, Settings, and the game. Until
+// the terminal (xterm.js is a quarter of the page's code), the browser, Orbit, Settings, the Tickets page and
+// the ticket kickoff, and the game. Until
 // one arrives (a moment, from this machine) nothing shows in its place.
 const TerminalPanel = lazyView(() => import("../components/Terminal.tsx").then((m) => ({ default: m.TerminalPanel })));
 const BrowserPanel = lazyView(() => import("../browser/BrowserPanel.tsx").then((m) => ({ default: m.BrowserPanel })));
 const Orbit = lazyView(() => import("../orbit/Orbit.tsx").then((m) => ({ default: m.Orbit })));
 const Trail = lazyView(() => import("../trail/Trail.tsx").then((m) => ({ default: m.Trail })));
 const Settings = lazyView(() => import("../settings/Settings.tsx").then((m) => ({ default: m.Settings })));
+const TicketsPage = lazyView(() => import("../components/TicketsPage.tsx").then((m) => ({ default: m.TicketsPage })));
+const TicketWizard = lazyView(() => import("../components/TicketWizard.tsx").then((m) => ({ default: m.TicketWizard })));
 const Barnstorm = lazyView(() => import("../egg/Barnstorm.tsx").then((m) => ({ default: m.Barnstorm })));
 // What shows while one of those arrives: a quiet word, in the middle of the page (or of its panel).
 function LazyWait({ inline }: { inline?: boolean }) {
@@ -363,7 +364,7 @@ export function App({ store }: { store: FeedStore }) {
                   {page === "project" && S && project ? (
                     <ProjectPage key={project.id} S={S} store={store} project={project} setView={setView} refresh={refresh} patch={patch} onEdit={(p) => setDialog({ project: p })} onDelete={deleteProject} />
                   ) : page === "tickets" && S ? (
-                    <TicketsPage S={S} onAttach={attachTicket} refresh={refresh} openTicket={paletteTicket} onOpened={() => setPaletteTicket(null)} onStart={(t) => setWizard({ ticket: t })} onKickoff={() => setWizard({})} />
+                    <Suspense fallback={<LazyWait />}><TicketsPage S={S} onAttach={attachTicket} refresh={refresh} openTicket={paletteTicket} onOpened={() => setPaletteTicket(null)} onStart={(t) => setWizard({ ticket: t })} onKickoff={() => setWizard({})} /></Suspense>
                   ) : page === "rate" && S ? (
                     <RatePage S={S} onOpenConversation={openConversation} />
                   ) : page === "memory" && S && view.kind === "memory" ? (
@@ -494,8 +495,8 @@ export function App({ store }: { store: FeedStore }) {
       )}</Presence>
       <Presence>{wizard && S && (
         <OverlayBoundary key={wizard.ticket?.key ?? "pick"} name="The ticket kickoff" onClose={closeWizard}>
-          <TicketWizard S={S} start={wizard.ticket} onClose={closeWizard}
-            onStarted={(thread) => { setWizard(null); refresh(); setView({ kind: "conversation", id: thread }); }} />
+          <Suspense fallback={<LazyWait />}><TicketWizard S={S} start={wizard.ticket} onClose={closeWizard}
+            onStarted={(thread) => { setWizard(null); refresh(); setView({ kind: "conversation", id: thread }); }} /></Suspense>
         </OverlayBoundary>
       )}</Presence>
       <Presence>{palette && (
