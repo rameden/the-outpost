@@ -10,3 +10,14 @@
 @media (prefers-reduced-motion: reduce) { .whiteout-haze { animation: none; } }
 /* Paused: no haze and no slope, so the page is all yours; just the pill in the corner. */
 .whiteout.paused .whiteout-haze, .whiteout.paused .whiteout-slope { display: none; }
+/* Caught: the run-over card, over the slope below the caught scene. Square and plain, like the bar. */
+.whiteout-over { position: absolute; left: 50%; top: 62%; transform: translate(-50%, -50%); min-width: 260px; display: grid; justify-items: center; gap: 12px; padding: 18px 24px; pointer-events: auto; background: var(--surface); color: var(--text); border: 2px solid var(--text); box-shadow: 4px 4px 0 var(--text); font: 12px/1.3 var(--mono); text-align: center; }
+.whiteout-over h2 { margin: 0; font: 700 16px/1.2 var(--mono); letter-spacing: .04em; }
+.whiteout-over dl { margin: 0; display: grid; grid-template-columns: auto auto; gap: 4px 14px; }
+.whiteout-over dl > div { display: contents; }
+.whiteout-over dt { color: var(--muted); text-transform: uppercase; letter-spacing: .06em; font-size: 11px; text-align: right; }
+.whiteout-over dd { margin: 0; font-weight: 700; font-variant-numeric: tabular-nums; text-align: left; }
+.whiteout-over p { margin: 0; color: var(--muted); font-size: 11px; }
+.whiteout-over .whiteout-record { padding: 3px 6px; background: var(--text); color: var(--surface); font-weight: 700; text-transform: uppercase; letter-spacing: .04em; }
+.whiteout-over button { padding: 5px 14px; background: var(--text); color: var(--surface); border: 2px solid var(--text); border-radius: 0; font: 700 12px/1.2 var(--mono); text-transform: uppercase; letter-spacing: .06em; }
+.whiteout-over button:hover { background: var(--surface); color: var(--text); }
