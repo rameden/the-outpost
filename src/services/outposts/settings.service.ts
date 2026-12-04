@@ -52,7 +52,6 @@ type Settings = {
   reviewChanges?: boolean; // have the Warden review what changed before the Quartermaster reports
   browserLookback?: boolean; // the built-in browser keeps the last five minutes of your tabs, for a bug report after the fact (lookback.service.ts); off unless true
   reviewOtherProvider?: boolean; // have that review done by a model from a different maker than the author's, when an approved provider can take it (crossreview.service.ts); off unless true
-  reviewProviders?: string[];    // the providers you've approved to review changes: each is sent the diff and the files its reviewer reads, and bills you for it
   runFoundChecks?: boolean; // in a folder with no checks of its own, run the ones the camp finds there (verify.service.ts); off unless true
   prWatch?: boolean;       // look at the pull requests of recent worktrees now and then (pulls.service.ts); on unless false
   githubLogin?: string;    // the GitHub account this outpost works as: its gh calls, pushes and pull requests (github.service.ts); gh's active account unless set
@@ -260,17 +259,12 @@ export function setReviewOtherProvider(on: boolean) {
   if (on) s.reviewOtherProvider = true; else delete s.reviewOtherProvider;
   save(s);
 }
-// The providers you've approved to review changes, one by one. Apart from the approval for
-// confidential projects (providersApproved): that one says a provider may see a project's work at
-// all, this one that it may be sent changes to review, and charge for it, without asking each time.
-export const reviewProviders = (): string[] => own(read().reviewProviders ?? []);
-export function setReviewProvider(id: string, on: boolean) {
-  const s = load();
-  const next = new Set(s.reviewProviders ?? []);
-  if (on) next.add(id); else next.delete(id);
-  if (next.size) s.reviewProviders = [...next].sort(); else delete s.reviewProviders;
-  save(s);
-}
+// Who may stand in as the reviewer of the crew's changes: the providers you've approved under
+// Settings → Models (the same tick that clears them for confidential projects), and the runners
+// you've switched on there. One approval, kept in one place: each is then sent the diff and the
+// files its reviewer reads, and bills you for it, while the review by another provider is on.
+export const reviewProviders = (): string[] =>
+  [...providersApproved(), ...Object.keys(read().runners ?? {}).filter((id) => runnerSettings(id).on)].sort();
 // The built-in browser keeps the last five minutes of what you do on your own tabs, in memory, so
 // a bug that already happened can still be reported. Off unless you turn it on.
 export const browserLookbackOn = () => read().browserLookback === true;

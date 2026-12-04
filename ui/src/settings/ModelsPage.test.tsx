@@ -134,7 +134,7 @@ test("a connected provider says what it offers and can be forgotten; one set whe
   // Approved for confidential projects: off until you say so, per provider, and only offered once it's connected.
   const approve = router.getByRole("checkbox", { name: /OpenRouter is approved for confidential projects/ }) as HTMLInputElement;
   expect(approve.checked).toBe(false);
-  expect(router.getByText("Until you tick this, a project marked confidential is never sent to OpenRouter.")).toBeTruthy();
+  expect(router.getByText("Until you tick this, a project marked confidential is never sent to OpenRouter, and it never stands in as the reviewer of the crew's changes.")).toBeTruthy();
   fireEvent.click(approve);
   await waitFor(() => expect(posts.at(-1)).toEqual({ path: "/api/providers/approve", body: { id: "openrouter", on: true } }));
   expect(within(screen.getByRole("region", { name: "Groq" })).queryByRole("checkbox")).toBeNull();

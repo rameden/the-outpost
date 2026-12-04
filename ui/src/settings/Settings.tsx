@@ -84,7 +84,7 @@ export function Settings({ S, section, setSection, refresh, onAttachLink, onClos
             : section === "devices" ? <><OtherDevices S={S} /><Uploads S={S} refresh={refresh} /></>
             : section === "crew" ? <Crew S={S} refresh={refresh} />
             : section === "approvals" ? <Approvals S={S} refresh={refresh} />
-            : section === "limits" ? <Limits S={S} refresh={refresh} />
+            : section === "limits" ? <Limits S={S} refresh={refresh} onOpenModels={() => setSection("models")} />
             : section === "terminal" ? <TerminalActions S={S} refresh={refresh} />
             : section === "models" ? <ModelsPage S={S} refresh={refresh} />
             : section === "voice" ? <VoicePage S={S} refresh={refresh} />

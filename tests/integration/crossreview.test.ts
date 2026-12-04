@@ -104,15 +104,15 @@ test("turned on, a provider nobody approved for review is still sent nothing, an
   const r = await runExpedition("Add it", { review: true });
   assert.match(r.text, /Claude Warden: read it/);
   assert.equal(chats.length, 0, "nothing went to OpenAI");
-  assert.ok(noticed(/Warden reviews on its own model: no other provider can take the review now \(openai:gpt-6: not approved to stand in as the reviewer/));
+  assert.ok(noticed(/Warden reviews on its own model: no other provider can take the review now \(openai:gpt-6: not approved under Settings → Models/));
   const last = reviewerLog().at(-1)!;
-  assert.deepEqual([last.selected, last.exclusions], [undefined, [{ routeId: "openai:gpt-6@default", reason: "not approved to stand in as the reviewer (Settings → Limits & budget)" }, { routeId: "openai:gpt-7@default", reason: "not approved to stand in as the reviewer (Settings → Limits & budget)" }]]);
+  assert.deepEqual([last.selected, last.exclusions], [undefined, [{ routeId: "openai:gpt-6@default", reason: "not approved under Settings → Models" }, { routeId: "openai:gpt-7@default", reason: "not approved under Settings → Models" }]]);
   settings.setReviewOtherProvider(false);
 });
 
 test("approved, the Warden reviews on that provider's model: the diff goes there, not to Claude", async () => {
   settings.setReviewOtherProvider(true);
-  settings.setReviewProvider("openai", true);
+  settings.setProviderApproved("openai", true);
   script = changeThenReport("approved.ts");
   const r = await runExpedition("Add it", { review: true });
   assert.match(r.text, /GPT Warden: read it/);
@@ -122,13 +122,13 @@ test("approved, the Warden reviews on that provider's model: the diff goes there
   assert.match(sentToOther(), /approved\.ts/, "the brief names the changed file");
   assert.ok(noticed(/Warden reviews on openai:gpt-6: anthropic wrote the change, so a model from openai reviews it/));
   assert.equal(reviewerLog().at(-1)!.selected, "openai:gpt-6@default");
-  settings.setReviewProvider("openai", false);
+  settings.setProviderApproved("openai", false);
   settings.setReviewOtherProvider(false);
 });
 
 test("when that provider fails, the review runs again on the Warden's own model, and the provider is set aside as a reviewer", async () => {
   settings.setReviewOtherProvider(true);
-  settings.setReviewProvider("openai", true);
+  settings.setProviderApproved("openai", true);
   other = { fail: true };
   script = changeThenReport("failing.ts");
   const r = await runExpedition("Add it", { review: true });
@@ -149,7 +149,7 @@ test("when that provider fails, the review runs again on the Warden's own model,
   assert.ok(last.exclusions.every((x) => /^cooling down for \d+s$/.test(x.reason)));
   // Only as a reviewer: Auto's own view of the provider is untouched.
   assert.equal(snapshot([], { confidential: false }).health["provider:openai"], undefined);
-  settings.setReviewProvider("openai", false);
+  settings.setProviderApproved("openai", false);
   settings.setReviewOtherProvider(false);
 });
 

@@ -305,17 +305,14 @@ async function fullState(full: boolean, historySeen: string | undefined, here: b
   };
 }
 
-// Who could be approved to review the crew's changes (Settings → Limits & budget): each other
-// provider that's connected, each runner that's switched on, and any you approved that's neither
-// now (so the approval can still be taken back). Claude is the camp's own and needs no approval.
+// Who could stand in as the reviewer of the crew's changes (shown under Settings → Limits & budget):
+// each other provider that's connected, with whether you've approved it under Settings → Models, and
+// each runner that's switched on there (switching it on is its approval). Claude is the camp's own.
 export type ReviewerOption = { id: string; name: string; approved: boolean; usable: boolean };
 function reviewersNow(): ReviewerOption[] {
   const approved = new Set(reviewProviders());
   const out: ReviewerOption[] = [];
-  for (const p of providersState()) if (p.connected || approved.has(p.id)) out.push({ id: p.id, name: p.name, approved: approved.has(p.id), usable: p.connected });
-  for (const [id, name] of Object.entries(RUNNER_NAMES)) {
-    const on = runnerSettings(id).on;
-    if (on || approved.has(id)) out.push({ id, name, approved: approved.has(id), usable: on });
-  }
+  for (const p of providersState()) if (p.connected) out.push({ id: p.id, name: p.name, approved: approved.has(p.id), usable: true });
+  for (const [id, name] of Object.entries(RUNNER_NAMES)) if (runnerSettings(id).on) out.push({ id, name, approved: true, usable: true });
   return out;
 }
