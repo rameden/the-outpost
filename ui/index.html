@@ -10,9 +10,12 @@
 <!-- The outpost's name: the camp server fills in its own as it serves the page (src/config/outpost.ts). -->
 <meta name="outpost" content="Mae">
 <title>Outpost: Mae</title>
+<!-- The page's first frame waits for its script: a page opened by a launch from the star chart is
+     covered by the mark from that frame on (src/starloop/arrive.ts), with no empty page before it.
+     The build keeps the attribute on the script it puts here (vite.config.ts). -->
+<script type="module" blocking="render" src="/src/main.tsx"></script>
 </head>
 <body>
 <div id="root"></div>
-<script type="module" src="/src/main.tsx"></script>
 </body>
 </html>
