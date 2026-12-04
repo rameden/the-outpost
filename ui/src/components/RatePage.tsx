@@ -1,7 +1,8 @@
 // To rate: every finished run from the last two weeks with no thumb yet, one under another, to go
 // down quickly. Each card is what was asked and what came back, with a thumb either way and an
-// optional note. Rated, it drops off. Nothing here replies to a conversation or starts anything:
-// it only records the rating (feedback.ts), the same one the thumbs under a run give.
+// optional note. Rated, it drops off. Skip is for one that was neither good nor bad: it drops off
+// too, for good, with no thumb either way. Nothing here replies to a conversation or starts
+// anything: it only records the rating (feedback.ts), the same one the thumbs under a run give.
 import { useCallback, useEffect, useState } from "react";
 import { api, errorText } from "../services/api.service.ts";
 import { crewName, cx, plural, when } from "../utils/format.ts";
@@ -15,7 +16,6 @@ export type UnratedRun = { expedition: string; thread: string; title: string; ag
 export function RatePage({ S, onOpenConversation }: { S: CampState; onOpenConversation?: (id: string) => void }) {
   const [runs, setRuns] = useState<UnratedRun[] | null>(null);
   const [error, setError] = useState("");
-  const [skipped, setSkipped] = useState<Set<string>>(() => new Set());
   const load = useCallback(async () => {
     try { setRuns((await api<{ runs: UnratedRun[] }>("/api/unrated")).runs); setError(""); } catch (e) { setError(errorText(e)); }
   }, []);
@@ -24,7 +24,6 @@ export function RatePage({ S, onOpenConversation }: { S: CampState; onOpenConver
   useEffect(() => { void load(); }, [load, count]);
 
   const done = (id: string) => setRuns((r) => r?.filter((x) => x.expedition !== id) ?? r);
-  const shown = runs?.filter((r) => !skipped.has(r.expedition)) ?? [];
   const left = runs?.length ?? 0;
 
   return (
@@ -39,18 +38,15 @@ export function RatePage({ S, onOpenConversation }: { S: CampState; onOpenConver
         </div>
       </header>
       {error && <div className="form-error" role="alert">{error}</div>}
-      {runs !== null && left > 0 && shown.length === 0 && (
-        <div className="empty-feed"><div>You skipped the rest. <button type="button" className="linkish" onClick={() => setSkipped(new Set())}>Show them again</button></div></div>
-      )}
       {runs !== null && left === 0 && !error && <div className="empty-feed"><div>All caught up.</div></div>}
-      {shown.map((r) => (
-        <RateCard key={r.expedition} run={r} onRated={() => done(r.expedition)} onSkip={() => setSkipped((s) => new Set(s).add(r.expedition))} onOpenConversation={onOpenConversation} />
+      {runs?.map((r) => (
+        <RateCard key={r.expedition} run={r} onRated={() => done(r.expedition)} onOpenConversation={onOpenConversation} />
       ))}
     </div>
   );
 }
 
-function RateCard({ run, onRated, onSkip, onOpenConversation }: { run: UnratedRun; onRated: () => void; onSkip: () => void; onOpenConversation?: (id: string) => void }) {
+function RateCard({ run, onRated, onOpenConversation }: { run: UnratedRun; onRated: () => void; onOpenConversation?: (id: string) => void }) {
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -59,6 +55,12 @@ function RateCard({ run, onRated, onSkip, onOpenConversation }: { run: UnratedRu
   const rate = async (rating: "up" | "down") => {
     setBusy(true); setError("");
     try { await api("/api/feedback", { id: run.expedition, rating, note: note.trim() || undefined }); onRated(); }
+    catch (e) { setError(errorText(e)); setBusy(false); }
+  };
+  // Neither good nor bad: off the list for good, and no thumb either way.
+  const skip = async () => {
+    setBusy(true); setError("");
+    try { await api("/api/unrated/skip", { id: run.expedition }); onRated(); }
     catch (e) { setError(errorText(e)); setBusy(false); }
   };
   return (
@@ -79,7 +81,7 @@ function RateCard({ run, onRated, onSkip, onOpenConversation }: { run: UnratedRu
           onChange={(e) => setNote(e.target.value)} />
         <button type="button" className="icon-btn" aria-label="Good answer" title="Good: more like this" disabled={busy} onClick={() => void rate("up")}><Icon name="up" /></button>
         <button type="button" className="icon-btn" aria-label="Not what I wanted" title="Not what I wanted" disabled={busy} onClick={() => void rate("down")}><Icon name="down" /></button>
-        <button type="button" className="linkish" title="Leave it for later: it stays to rate" disabled={busy} onClick={onSkip}>Skip</button>
+        <button type="button" className="linkish" title="Neither good nor bad: take it off the list without a thumb" disabled={busy} onClick={() => void skip()}>Skip</button>
       </div>
     </article>
   );

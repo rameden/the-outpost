@@ -218,6 +218,7 @@
   {"method":"GET","path":"/api/tree/raw","match":"exact","public":false,"keyInAddress":true,"thisMachineOnly":false},
   {"method":"POST","path":"/api/triggers","match":"exact","public":false,"keyInAddress":false,"thisMachineOnly":false},
   {"method":"GET","path":"/api/unrated","match":"exact","public":false,"keyInAddress":false,"thisMachineOnly":false},
+  {"method":"POST","path":"/api/unrated/skip","match":"exact","public":false,"keyInAddress":false,"thisMachineOnly":false},
   {"method":"GET","path":"/api/upload","match":"exact","public":false,"keyInAddress":true,"thisMachineOnly":false},
   {"method":"POST","path":"/api/upload","match":"exact","public":false,"keyInAddress":false,"thisMachineOnly":false},
   {"method":"POST","path":"/api/upload/zip","match":"exact","public":false,"keyInAddress":false,"thisMachineOnly":false},

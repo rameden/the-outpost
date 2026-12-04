@@ -105,18 +105,47 @@ export function feedbackBlock(agent: string, project: string | undefined): strin
 //   - it started in the last 14 days (the record keeps when a run started, not when it ended);
 //   - its conversation is still in your list (not removed);
 //   - it isn't a fork's copy of an earlier run (the run it was copied from is the one to rate);
-//   - there's no rating for it in camp/feedback.jsonl.
+//   - there's no rating for it in camp/feedback.jsonl;
+//   - it wasn't skipped on the Rate page (camp/rate-skipped.jsonl): neither good nor bad, so it
+//     is taken off the list without a thumb, and counts as neither.
 // The page asks with every refresh, so the answer is kept until a run is recorded, a
-// conversation is filed or removed, a rating is given, or a minute has passed (the 14 days move).
+// conversation is filed or removed, a rating is given, a run is skipped, or a minute has passed
+// (the 14 days move).
 const UNRATED_DAYS = 14;
+export const SKIPPED_PATH = "camp/rate-skipped.jsonl";
 const FORK_COPY = /-f[0-9a-f]{8}$/; // how forkConversation names the runs it copies (conversations.service.ts)
 export type Unrated = { count: number; latest?: { expedition: string; thread?: string } };
 // One run still to rate, as the Rate page shows it: what was asked, what came back, and where.
 export type UnratedRun = { expedition: string; thread: string; title: string; agent: string; time: string; task: string; reply: string };
+// The runs skipped on the Rate page: off the list for good, with no rating either way.
+let skippedCache: { key: string; ids: Set<string> } | null = null;
+function skippedRuns(): Set<string> {
+  if (!existsSync(SKIPPED_PATH)) return new Set();
+  const st = statSync(SKIPPED_PATH);
+  const key = `${process.cwd()}:${st.mtimeMs}:${st.size}`;
+  if (skippedCache?.key === key) return skippedCache.ids;
+  const ids = new Set<string>();
+  for (const line of readFileSync(SKIPPED_PATH, "utf8").split("\n")) {
+    if (!line) continue;
+    try { ids.add((JSON.parse(line) as { expedition: string }).expedition); } catch { /* a half-written line */ }
+  }
+  skippedCache = { key, ids };
+  return ids;
+}
+// Skip a run on the Rate page: it was neither good nor bad, so it leaves the list (and the
+// header's count) without a thumb. It can still be rated under the answer later.
+export function skipRating(expedition: string): void {
+  const turn = allTurns().find((t) => t.expedition === expedition);
+  if (!turn) throw new Error("That run isn't on record, so there's nothing to skip.");
+  if (skippedRuns().has(expedition)) return;
+  appendLine(SKIPPED_PATH, JSON.stringify({ time: new Date().toISOString(), expedition }));
+  emit({ type: "changed", what: "unrated" });
+}
 // The turns still to rate, newest first (the rules above).
 function unratedTurns(now: number) {
   const since = now - UNRATED_DAYS * 86_400_000;
   const rated = new Set(allFeedback().map((f) => f.expedition));
+  for (const id of skippedRuns()) rated.add(id);
   const titles = new Map(history().conversations.map((c) => [c.id, c.title]));
   return allTurns()
     .filter((t) => t.status !== "running" && !rated.has(t.expedition) && !FORK_COPY.test(t.expedition) && titles.has(t.thread) && Date.parse(t.time) >= since)
@@ -131,6 +160,7 @@ let unratedCache: { key: string; value: Unrated } | null = null;
 export function unratedRuns(now = Date.now()): Unrated {
   let ratings = "-";
   try { const st = statSync(FEEDBACK_PATH); ratings = `${st.mtimeMs}:${st.size}`; } catch { /* nothing rated yet */ }
+  try { const st = statSync(SKIPPED_PATH); ratings += `|${st.mtimeMs}:${st.size}`; } catch { /* nothing skipped yet */ }
   const key = `${process.cwd()}|${historyVersion()}|${ratings}|${Math.floor(now / 60_000)}`;
   if (unratedCache?.key === key) return unratedCache.value;
   const turns = unratedTurns(now);

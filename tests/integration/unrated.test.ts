@@ -101,3 +101,15 @@ test("the Rate page's list: every run still to rate, newest first, with what was
   fb.giveFeedback("list-1", { rating: "up" });
   assert.ok(!fb.unratedList().some((r) => r.expedition === "list-1"), "rated: gone from the list");
 });
+
+test("a skipped run leaves the list and the count for good, with no rating either way", () => {
+  past("skip-1", 1);
+  const before = unrated().count;
+  fb.skipRating("skip-1");
+  assert.ok(!fb.unratedList().some((r) => r.expedition === "skip-1"), "skipped: gone from the list");
+  assert.equal(unrated().count, before - 1, "and from the count");
+  assert.equal(fb.feedbackFor("skip-1"), undefined, "not a thumb either way");
+  fb.skipRating("skip-1"); // skipping again changes nothing
+  assert.equal(unrated().count, before - 1);
+  assert.throws(() => fb.skipRating("no-such-run"), /isn't on record/);
+});
