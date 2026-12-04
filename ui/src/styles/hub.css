@@ -40,6 +40,8 @@
 .hub-about :is(a, button) { pointer-events: auto; }
 .hub-about p { margin: 0; }
 .hub-about a { color: var(--text); text-decoration: underline; text-underline-offset: 3px; }
+/* In an outpost's panel: what that outpost is for, in its own words. */
+.hub-purpose { font-size: 14px; color: var(--muted); white-space: pre-line; }
 .hub-next { display: grid; gap: 4px; justify-items: start; padding: 10px 12px; border: 1px solid var(--border-strong); border-radius: 10px; background: color-mix(in srgb, var(--surface) 86%, transparent); }
 .hub-next b { color: var(--text); font-weight: 600; }
 .hub-next .btn { margin-top: 4px; }
