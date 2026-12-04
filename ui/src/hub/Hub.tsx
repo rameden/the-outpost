@@ -383,7 +383,7 @@ export function Hub({ go = (url: string) => location.assign(url) }: { go?: (url:
             <button type="button" className="con-tool" title="Close (Esc)" aria-label="Close this outpost" onClick={shut}><Icon name="x" /></button>
           </header>
           <div className="con-panel-body" aria-live="polite">
-            {sel.description && <p className="con-text hub-about">{sel.description}</p>}
+            {sel.description && <p className="con-text hub-purpose">{sel.description}</p>}
             <p className="con-text">{sel.crew === null && !sel.lastActive
               ? "A new outpost: it starts empty, with its own team, memory and settings."
               : "Its team, memory, settings and keys are its own. No other outpost can read them."}</p>
