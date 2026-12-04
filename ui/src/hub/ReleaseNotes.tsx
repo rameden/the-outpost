@@ -14,8 +14,8 @@ const day = (iso: string) => date(iso);
 const DAY = 86_400_000;
 const KEY = "hub-notes"; // "open" or "closed"
 
-// Open unless it was closed here before: the page's first look shows what's new.
-export const notesOpenAtFirst = () => { try { return localStorage.getItem(KEY) !== "closed"; } catch { return true; } };
+// Closed unless it was opened here before: the page's first look is the chart, with the rail to open them.
+export const notesOpenAtFirst = () => { try { return localStorage.getItem(KEY) === "open"; } catch { return false; } };
 export const keepNotesOpen = (open: boolean) => { try { localStorage.setItem(KEY, open ? "open" : "closed"); } catch { /* private mode */ } };
 
 // The rail while it's closed; the rail, with Check now on it, and the notes while it's open.

@@ -78,7 +78,7 @@ test("nothing written yet says so; the old workspace page lands on Today", async
 });
 
 test("the drawer folds to a rail and opens again, and the page remembers which", async () => {
-  expect(notesOpenAtFirst()).toBe(true); // open the first time
+  expect(notesOpenAtFirst()).toBe(false); // closed the first time
   const onToggle = vi.fn();
   const { rerender } = render(<ReleaseDrawer open ask={asker(DATA)} onToggle={onToggle} />);
   expect(await screen.findByRole("region", { name: "Release notes" })).toBeTruthy();
