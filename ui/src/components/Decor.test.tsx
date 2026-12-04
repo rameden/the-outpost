@@ -4,7 +4,7 @@
 import { act, cleanup, render } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { MOMENT, RUN_DONE } from "../services/bus.service.ts";
-import { Decor, MAX_PARTICLES, MIDNIGHT_WAVES_MS, startFall, workingLine } from "./Decor.tsx";
+import { Decor, MAX_PARTICLES, MIDNIGHT_WAVES_MS, startFall, twinkleTiming, workingLine } from "./Decor.tsx";
 import { MIDNIGHT } from "../visitors/midnight.ts";
 import { DWARVES } from "../visitors/dwarves.ts";
 import { ELVES } from "../visitors/elves.ts";
@@ -279,4 +279,16 @@ test("the lights show who's working: every third bulb in their colours, with a t
 test("who's working, said plainly", () => {
   expect(workingLine(["Scout"])).toBe("Scout is working");
   expect(workingLine(["Scout", "Scribe", "Warden"])).toBe("Scout, Scribe and Warden are working");
+});
+
+test("each bulb twinkles on its own clock: 2.4s to 4.2s long, started somewhere in it, and no two neighbours alike", () => {
+  const all = Array.from({ length: 60 }, (_, i) => twinkleTiming(i));
+  for (const { len, at } of all) {
+    expect(len).toBeGreaterThanOrEqual(2.4);
+    expect(len).toBeLessThanOrEqual(4.2);
+    expect(at).toBeLessThanOrEqual(0);
+    expect(-at).toBeLessThan(len);
+  }
+  for (let i = 1; i < all.length; i++) expect(all[i]).not.toEqual(all[i - 1]);
+  expect(twinkleTiming(7)).toEqual(twinkleTiming(7));
 });

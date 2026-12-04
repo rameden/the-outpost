@@ -62,6 +62,40 @@
 [data-season="arcade"] .decor-bulb:is(.b1, .b4) ellipse { fill: #3ff0ff; }
 [data-season="arcade"] .decor-bulb:is(.b2, .b5) ellipse { fill: #a6ff3f; }
 [data-season="arcade"] .decor-bulb ellipse { animation-timing-function: steps(2, jump-none); }
+/* Winter's are proper Christmas lights: red, green, gold, blue, pink and orange, each with a soft
+   glow of its own colour, and a twinkle on its own clock (--tw-len, --tw-at, set per bulb in
+   Decor.tsx): mostly lit, a dip now and then, and a quick bright sparkle with a white glint. The
+   strip is a few pixels taller so the glow isn't cut off under the bulbs. */
+.decor-glint { display: none; fill: #fff; }
+:root[data-season="winter"] { --bulb-0: #e3192b; --bulb-1: #0f9d47; --bulb-2: #f2a900; --bulb-3: #1e6be6; --bulb-4: #d61f8f; --bulb-5: #ff6200; }
+@media (prefers-color-scheme: dark) {
+  :root[data-season="winter"]:not([data-theme="light"]) { --bulb-0: #ff4a57; --bulb-1: #35e07c; --bulb-2: #ffd23a; --bulb-3: #4ea2ff; --bulb-4: #ff5ccd; --bulb-5: #ff8a33; }
+}
+:root[data-season="winter"][data-theme="dark"] { --bulb-0: #ff4a57; --bulb-1: #35e07c; --bulb-2: #ffd23a; --bulb-3: #4ea2ff; --bulb-4: #ff5ccd; --bulb-5: #ff8a33; }
+[data-season="winter"] .decor-lights { height: 17px; }
+[data-season="winter"] .decor-lights svg { overflow: visible; }
+[data-season="winter"] .decor-bulb.b0 { --bulb: var(--bulb-0); }
+[data-season="winter"] .decor-bulb.b1 { --bulb: var(--bulb-1); }
+[data-season="winter"] .decor-bulb.b2 { --bulb: var(--bulb-2); }
+[data-season="winter"] .decor-bulb.b3 { --bulb: var(--bulb-3); }
+[data-season="winter"] .decor-bulb.b4 { --bulb: var(--bulb-4); }
+[data-season="winter"] .decor-bulb.b5 { --bulb: var(--bulb-5); }
+[data-season="winter"] .decor-bulb.busy { --bulb: var(--c, var(--accent)); }
+[data-season="winter"] .decor-bulb ellipse { fill: var(--bulb); filter: drop-shadow(0 0 2.5px var(--bulb)); }
+@media (prefers-reduced-motion: no-preference) {
+  [data-season="winter"] .decor-bulb ellipse { animation: decor-sparkle var(--tw-len, 3.2s) ease-in-out var(--tw-at, 0s) infinite; }
+  [data-season="winter"] .decor-bulb:not(.busy) .decor-glint { display: block; opacity: 0;
+    animation: decor-glint var(--tw-len, 3.2s) ease-out var(--tw-at, 0s) infinite; }
+}
+@keyframes decor-sparkle {
+  0%, 100% { opacity: 1; }
+  30% { opacity: .9; }
+  44% { opacity: .3; }
+  52% { opacity: 1; filter: drop-shadow(0 0 5px var(--bulb)) brightness(1.35); }
+  62% { opacity: 1; filter: drop-shadow(0 0 2.5px var(--bulb)); }
+  80% { opacity: .75; }
+}
+@keyframes decor-glint { 0%, 46%, 66%, 100% { opacity: 0; } 52% { opacity: .95; } }
 /* The arcade's scanlines: faint dark lines across the whole window, as on an old screen. They
    take no clicks and sit under every menu and dialog, with what falls. */
 :root[data-season="arcade"] body::after { content: ""; position: fixed; inset: 0; pointer-events: none; z-index: 14;

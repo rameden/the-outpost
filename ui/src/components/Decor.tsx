@@ -22,7 +22,7 @@
 // In ambient (Settings → Appearance) a decoration is only its falling and its lights: no scene, no
 // visitors, no hidden find, no pumpkins and no midnight show.
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { createPortal } from "react-dom";
 import { Finds } from "../finds/Finds.tsx";
 import { MOMENT, RUN_DONE } from "../services/bus.service.ts";
@@ -97,6 +97,14 @@ const GAP = 34; // px from one bulb to the next
 // instead (taking turns when there are several), with a title saying who, for a pointer that
 // rests on one; the strip is still hidden from screen readers.
 const STATUS = 3;
+
+// Each bulb's own twinkle: how long its cycle runs and how far into it it starts, scattered but the
+// same on every render, so no two neighbours pulse in step. (Winter's sparkle uses them.)
+export function twinkleTiming(i: number): { len: number; at: number } {
+  const len = 2.4 + ((i * 37) % 19) / 10;   // 2.4s to 4.2s
+  const at = -(((i * 7919) % 97) / 97) * len; // anywhere in its cycle
+  return { len: Math.round(len * 100) / 100, at: Math.round(at * 100) / 100 };
+}
 export function workingLine(names: string[]): string {
   const who = names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
   return `${who} ${names.length === 1 ? "is" : "are"} working`;
@@ -116,11 +124,14 @@ function Lights({ working }: { working: string[] }) {
         {Array.from({ length: n }, (_, i) => {
           const x = i * GAP + GAP / 2;
           const who = working.length && i % STATUS === 0 ? working[(i / STATUS) % working.length] : null;
+          const tw = twinkleTiming(i);
           return (
-            <g key={i} className={cx("decor-bulb", `b${i % ROLES.length}`, who && "busy", who && cClass(who))}>
+            <g key={i} className={cx("decor-bulb", `b${i % ROLES.length}`, who && "busy", who && cClass(who))}
+              style={{ "--tw-len": `${tw.len}s`, "--tw-at": `${tw.at}s` } as CSSProperties}>
               {who && <title>{workingLine(working)}</title>}
               <rect className="decor-cap" x={x - 1.5} y="1" width="3" height="2.5" />
               <ellipse cx={x} cy="7.2" rx="2.8" ry="3.8" />
+              <circle className="decor-glint" cx={x - 0.9} cy="6" r="0.9" />
             </g>
           );
         })}
