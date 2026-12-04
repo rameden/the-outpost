@@ -37,7 +37,7 @@ import { OUTPOST } from "../../config/outpost.js";
 import { canon as real } from "../../utils/platform.js";
 import { gitRunner } from "../../utils/gitrun.js";
 
-const TREES_SUFFIX = "-outpost-quests";
+export const TREES_SUFFIX = "-outpost-quests";
 export const questBranch = (id: string) => `outpost/quest-${id.slice(0, 8)}`;
 export const questRef = (id: string) => `refs/outpost/quests/${id}`;
 
@@ -97,9 +97,10 @@ export const questTreesForTests = { wanting: () => [...wanting].map(([key, at]) 
 // lockKey: what stands for the folder in the folder lock (the folder itself, or a quest's own hold on it).
 export type QuestTree = { id: string; link: string; root: string; lockKey: string; path: string; branch: string; base: string };
 
-// Beside the repository itself (never inside it, and not in <repo>-camp/, whose clean worktrees
-// housekeeping offers to remove): <repo>-outpost-quests/<id>. A folder that is already a worktree
-// (a conversation's own, or a sender's when a helper is cut from it) is traced back to its repository.
+// Beside the repository itself (never inside it, and not in <repo>-camp/, a conversation's own):
+// <repo>-outpost-quests/<id>. One left there by a quest that never closed it, housekeeping offers to
+// remove. A folder that is already a worktree (a conversation's own, or a sender's when a helper is
+// cut from it) is traced back to its repository.
 async function treePath(root: string, id: string): Promise<string> {
   const common = await git(root, ["rev-parse", "--path-format=absolute", "--git-common-dir"]);
   const repo = common.ok && basename(common.out) === ".git" ? dirname(common.out) : root;
@@ -113,6 +114,12 @@ async function commitOfFolder(root: string, parent: string, what: string): Promi
   return must(root, ["commit-tree", tree, "-p", parent, "-m", `${OUTPOST.name}: ${what} (not a branch; safe to delete)`]);
 }
 
+// The quest worktrees a quest is working in right now, in this process: from the moment one is cut
+// until it's closed for good. One in <repo>-outpost-quests/ that isn't here was left by a quest
+// that ended without closing it (the camp stopped mid-quest), and housekeeping may offer it.
+const open = new Set<string>();
+export const questTreeOpen = (path: string) => open.has(real(path));
+
 // A worktree of `root` for one quest, cut from the folder as it is now. The folder is held while
 // it's cut, so what it starts from is never half of someone's change. null: stopped while waiting.
 export async function cutQuestTree(want: { id: string; link: string; root: string; lockKey: string; who: string }, signal?: AbortSignal): Promise<QuestTree | null> {
@@ -123,6 +130,7 @@ export async function cutQuestTree(want: { id: string; link: string; root: strin
     const base = await commitOfFolder(want.root, head, "the folder as a worktree was cut from it");
     const path = await treePath(want.root, want.id), branch = questBranch(want.id);
     await must(want.root, ["worktree", "add", "-q", "-b", branch, path, base]);
+    open.add(real(path));
     return { id: want.id, link: want.link, root: want.root, lockKey: want.lockKey, path: real(path), branch, base };
   } finally {
     free();
@@ -288,7 +296,13 @@ export async function pruneQuestBranches(root: string): Promise<string[]> {
 // folder is a project the outpost started and what lands should be committed there.
 // stay: when the merge conflicts, the worktree is left as it is (open) so the merge can be made in
 // it (meetFolder) and the tree closed again.
-export async function closeQuestTree(tree: QuestTree, who: string, opts: { keep?: string; beforeLanding?: () => Promise<void>; signal?: AbortSignal; commit?: string; stay?: boolean } = {}): Promise<TreeEnd> {
+type CloseOpts = { keep?: string; beforeLanding?: () => Promise<void>; signal?: AbortSignal; commit?: string; stay?: boolean };
+export async function closeQuestTree(tree: QuestTree, who: string, opts: CloseOpts = {}): Promise<TreeEnd> {
+  let end: TreeEnd | undefined;
+  try { return (end = await closeTree(tree, who, opts)); }
+  finally { if (!end?.open) open.delete(tree.path); } // left open (opts.stay) to make the merge fit: still in use
+}
+async function closeTree(tree: QuestTree, who: string, opts: CloseOpts): Promise<TreeEnd> {
   const end = (state: TreeEnd["state"], more: Partial<TreeEnd> = {}): TreeEnd => ({ link: tree.link, branch: tree.branch, state, files: [], base: tree.base, ...more });
   if (!existsSync(tree.path)) return end("kept", { reason: "its worktree was removed while it worked" });
   let final: string;
