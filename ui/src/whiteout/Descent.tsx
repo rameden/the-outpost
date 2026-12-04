@@ -199,6 +199,11 @@ export function Descent({ paused, onPause, onResume, onClose, onGame }: GameProp
       } else if (o.kind === "skier") {
         if (o.hit) stamp(c, look.skier, o.x, foot + 4, { turn: Math.PI / 2 * o.dir }); // knocked flat
         else stamp(c, look.skier, o.x, foot, { mirrored: o.dir < 0 });
+      } else if (o.kind === "ramp" || o.kind === "hut") {
+        // (Their pictures come with the chase's canvas: until then, their boxes, faintly.)
+        const k = KINDS[o.kind];
+        c.fillStyle = look.tracks;
+        c.fillRect(o.x - k.w / 2, foot - k.h, k.w, k.h);
       } else stamp(c, look[o.kind], o.x, foot);
     };
     const drawRider = (c: CanvasRenderingContext2D, x: number, foot: number) => {
