@@ -1,0 +1,12 @@
+/* ---------- Whiteout, the skiing game (ui/src/whiteout) ----------
+   The bar and the paused pill are games.css. */
+/* The haze over the page: white in light and dark mode alike (it's snow), with the page showing
+   faintly through (its opacity is whiteout/games.ts's HAZE). It comes down from the top, and takes
+   every click while a game is on. */
+.whiteout { position: fixed; inset: 0; z-index: 90; pointer-events: none; }
+.whiteout-haze { position: absolute; inset: 0; background: #fff; pointer-events: auto; animation: whiteout-down .45s ease-out both; }
+.whiteout-slope { position: absolute; inset: 0; width: 100%; height: 100%; }
+@keyframes whiteout-down { from { transform: translateY(-100%); } }
+@media (prefers-reduced-motion: reduce) { .whiteout-haze { animation: none; } }
+/* Paused: no haze and no slope, so the page is all yours; just the pill in the corner. */
+.whiteout.paused .whiteout-haze, .whiteout.paused .whiteout-slope { display: none; }

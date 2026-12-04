@@ -1,7 +1,7 @@
 // The top bar, kept to what you look at often: what's waiting on you (a count that opens the Inbox), how busy the camp is (a menu with
 // what runs the crew, GitHub and today's spend), the connection (only when it drops), the Views
 // menu (Orbit, the trail map and the constellation), a ··· menu for the page's occasional
-// switches and Barnstorm, and Settings. A problem shows by itself.
+// switches and the games (Barnstorm and Whiteout), and Settings. A problem shows by itself.
 
 import { memo, useEffect } from "react";
 import { api, errorText, useRelaySignIn } from "../services/api.service.ts";
@@ -125,7 +125,7 @@ function StatusMenu({ S, refresh, onOpenActivity, onRate, unrated, gh, running, 
 // them use it. ···  holds the page's occasional switches: focus, how it's laid out, light or dark,
 // and notifications. (The files and notes are /files and /notes.) Views holds the camp's
 // full-screen views: Orbit, the trail map and the constellation. (The trail map also opens from a plan card, or
-// /trail; the constellation is Memory → Map put over the page, or /constellation.) Barnstorm, the game, is the last row of ···.
+// /trail; the constellation is Memory → Map put over the page, or /constellation.) Barnstorm and Whiteout, the games, are the last rows of ···.
 // A row with an href is a link to another page (newTab: in its own tab) rather than a switch.
 type MenuItem = { label: string; icon: IconName; title: string; onClick?: () => void; href?: string; newTab?: boolean; checked?: boolean; wide?: boolean; says?: string; quiet?: boolean };
 function ToolMenu({ name, title, icon, groups, className, waiting }: {
@@ -166,7 +166,7 @@ function ToolMenu({ name, title, icon, groups, className, waiting }: {
 // inbox: how many things are waiting on you (inbox.ts). The chip says it and opens Activity → Inbox,
 // the one place they're listed and answered.
 // stale: the panels' last reload failed (useCampState.ts), so what they show may be behind.
-export const Header = memo(function Header({ S, store, conn, stale, refresh, onOpenSettings, onOpenActivity, onRate, focused, onToggleFocus, onOpenLayout, inbox = NO_INBOX, barnstorm = "off", onBarnstorm, onHome, orbit, onOrbit, trail, onTrail, constellation, onConstellation }: {
+export const Header = memo(function Header({ S, store, conn, stale, refresh, onOpenSettings, onOpenActivity, onRate, focused, onToggleFocus, onOpenLayout, inbox = NO_INBOX, barnstorm = "off", onBarnstorm, whiteout = "off", onWhiteout, onHome, orbit, onOrbit, trail, onTrail, constellation, onConstellation }: {
   onHome?: () => void; // the logo takes you to Today
   inbox?: InboxCount;
   onRate?: () => void; // the status menu's "to rate" row: the To rate page
@@ -181,6 +181,8 @@ export const Header = memo(function Header({ S, store, conn, stale, refresh, onO
   constellation?: boolean; onConstellation?: () => void; // Memory's Map, a map of stars, over the whole page (constellation/Constellation.tsx)
   // The game (egg/Barnstorm.tsx): fly a plane over the page. Its row starts it, then is play and pause.
   barnstorm?: "off" | "on" | "paused"; onBarnstorm?: () => void;
+  // The other game (whiteout/Whiteout.tsx): ski down the page under a haze. Its row works the same way.
+  whiteout?: "off" | "on" | "paused"; onWhiteout?: () => void;
 }) {
   const running = useFeed(store, runningCount);
   const questsOut = useFeed(store, (s) => s.quests.length);
@@ -303,8 +305,10 @@ export const Header = memo(function Header({ S, store, conn, stale, refresh, onO
                 title: `Constellation: every line the ${w("crew")} remembers as a star, to pin, forget or merge, full screen` },
             ],
           ]} />
-        <ToolMenu name="More" icon="more" className="top-more" waiting={barnstorm === "paused"}
-          title={barnstorm === "paused" ? "More: Barnstorm is paused, and here to come back to" : "More: focus, layout, light or dark, notifications, About, Promo and Barnstorm"} groups={[
+        <ToolMenu name="More" icon="more" className="top-more" waiting={barnstorm === "paused" || whiteout === "paused"}
+          title={barnstorm === "paused" ? "More: Barnstorm is paused, and here to come back to"
+            : whiteout === "paused" ? "More: Whiteout is paused, and here to come back to"
+            : "More: focus, layout, light or dark, notifications, About, Promo, Barnstorm and Whiteout"} groups={[
           [
             onToggleFocus && { label: "Focus mode", icon: "focus", checked: !!focused, wide: true, onClick: onToggleFocus,
               title: focused ? "Leave focus: bring back the panels it closed" : "Focus: close the workspace, files, notes and terminal, leaving the conversation" },
@@ -326,6 +330,11 @@ export const Header = memo(function Header({ S, store, conn, stale, refresh, onO
               title: barnstorm === "on" ? "Pause: stop the game where it is and get the page back, to carry on later"
                 : barnstorm === "paused" ? "Resume: carry on with the game from where you paused it"
                 : "Barnstorm: fly a plane over the page and shoot it to bits (it all comes back)" },
+            onWhiteout && { label: whiteout === "on" ? "Pause Whiteout" : whiteout === "paused" ? "Resume Whiteout" : "Whiteout", icon: "snowflake", checked: whiteout === "on", wide: true, onClick: onWhiteout,
+              says: whiteout === "on" ? "Stop where it is, to carry on later" : whiteout === "paused" ? "Carry on from where you paused" : "Ski down the page under a haze of snow",
+              title: whiteout === "on" ? "Pause: stop the run where it is and get the page back, to carry on later"
+                : whiteout === "paused" ? "Resume: carry on with the run from where you paused it"
+                : "Whiteout: a haze of snow comes down over the page, and you ski down it dodging trees and rocks" },
           ],
         ]} />
         {onOpenSettings && (
