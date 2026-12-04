@@ -32,7 +32,7 @@ import { ago } from "./ago.ts";
 import { UpdatesButton, UpdatesPanel } from "./Updates.tsx";
 import { useUpdates } from "./hooks/useUpdates.ts";
 import { StarLoop } from "../starloop/StarLoop.tsx";
-import { CHART_NIGHT, STAR_DOT, markPlace } from "../starloop/starloop.ts";
+import { CHART_NIGHT, SOONER, STAR_DOT, markPlace } from "../starloop/starloop.ts";
 import { motionOK } from "../utils/motion.ts";
 import { arrivingAt, onScreen } from "../starloop/arriving.ts";
 
@@ -254,8 +254,8 @@ export function Hub({ go = (url: string) => location.assign(url) }: { go?: (url:
 
   return (
     <main className={cx("constellation", "hub", open && "has-panel", notes && "notes-open")} data-fold={fold ?? undefined} aria-label="Star chart of your outposts" onClickCapture={onAnyClick}>
-      {cover && fold === "gone" && (updates.busy === "restarting" ? <StarLoop says={cover} />
-        : <StarLoop says={cover} ready={!!started} onBurst={() => { if (started) go(arrivingAt(started, onScreen(markPlace(innerWidth, innerHeight)))); }} palette={CHART_NIGHT} />)}
+      {cover && fold === "gone" && (updates.busy === "restarting" ? <StarLoop says={cover} from={SOONER} />
+        : <StarLoop says={cover} from={SOONER} ready={!!started} onBurst={() => { if (started) go(arrivingAt(started, onScreen(markPlace(innerWidth, innerHeight)))); }} palette={CHART_NIGHT} />)}
       {STARS.map((_, j) => <div key={j} className={`orb-stars s${j + 1}`} aria-hidden="true" />)}
       <svg className="hub-sky">
         {/* CSS transforms rather than the attribute, so the fold can move them (styles/hub.css), in two: across, with the
