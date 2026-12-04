@@ -11,7 +11,7 @@
 //
 // The page underneath is never changed for real (targets.ts): Reset puts it all back, and so
 // does leaving. The plane, its bullets, the gremlins and the debris are drawn on one canvas over
-// the page that lets every click through; only the bar along the bottom (Bar.tsx) takes the mouse.
+// the page that lets every click through; only the bar along the bottom (components/GameBar.tsx) takes the mouse.
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { storeGet, storeSet } from "../services/api.service.ts";
@@ -31,8 +31,9 @@ import {
 import { Wreckage, type Hit, type Wreck } from "./targets.ts";
 import { cx } from "../utils/format.ts";
 import { cap, w } from "../utils/words.ts";
-import { EggBar, PausedPill, type GameProps, type Mode } from "./Bar.tsx";
-import { usePause } from "./hooks/usePause.ts";
+import { GameBar, PausedPill } from "../components/GameBar.tsx";
+import { usePause } from "../hooks/usePause.ts";
+import { MODES, type GameProps, type Mode } from "./modes.ts";
 import { Sortie } from "./Sortie.tsx";
 import { lookOf, skinFor, type Look } from "./skins.ts";
 import { packNow } from "../stores/themes.store.ts";
@@ -656,7 +657,7 @@ function WreckThePage({ paused, onPause, onResume, onClose, onMode }: GameProps)
   return (
     <div className={cx("barnstorm", paused && "paused")} ref={root}>
       <canvas className="barnstorm-sky" ref={canvas} aria-hidden="true" />
-      {paused ? <PausedPill says={`Wreck · ${scoreText(score)}`} onResume={onResume} onClose={onClose} /> : <EggBar mode="wreck" onMode={onMode}
+      {paused ? <PausedPill title="Barnstorm" says={`Wreck · ${scoreText(score)}`} onResume={onResume} onClose={onClose} /> : <GameBar title="Barnstorm" games={MODES} game="wreck" onGame={onMode}
         stats={[
           { label: "Score", value: scoreText(score) },
           { label: "Best", value: scoreText(best) },

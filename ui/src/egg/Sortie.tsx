@@ -24,8 +24,9 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { storeGet, storeSet } from "../services/api.service.ts";
 import { cx, shortDate } from "../utils/format.ts";
-import { EggBar, PausedPill, type GameProps } from "./Bar.tsx";
-import { usePause } from "./hooks/usePause.ts";
+import { GameBar, PausedPill } from "../components/GameBar.tsx";
+import { usePause } from "../hooks/usePause.ts";
+import { MODES, type GameProps } from "./modes.ts";
 import { PAINT, PIXEL, SPRITE, UP, scoreText } from "./flight.ts";
 import { bareOf, quiet, skinFor } from "./skins.ts";
 import { packNow } from "../stores/themes.store.ts";
@@ -754,9 +755,9 @@ export function Sortie({ paused, onPause, onResume, onClose, onMode }: GameProps
   return (
     <div className={cx("barnstorm sortie", paused && "paused")}>
       <canvas className="barnstorm-sky" ref={canvas} aria-hidden="true" />
-      {paused ? <PausedPill says={`Sortie · stage ${shown.stage} · ${scoreText(shown.score)}`} onResume={onResume} onClose={onClose} /> : <EggBar mode="sortie" onMode={onMode}
+      {paused ? <PausedPill title="Barnstorm" says={`Sortie · stage ${shown.stage} · ${scoreText(shown.score)}`} onResume={onResume} onClose={onClose} /> : <GameBar title="Barnstorm" games={MODES} game="sortie" onGame={onMode}
         controls={
-          <div className="barnstorm-modes" role="group" aria-label="How hard">
+          <div className="game-modes" role="group" aria-label="How hard">
             {LEVEL_ORDER.map((it) => (
               <button key={it} type="button" className={cx(level === it && "on")} aria-pressed={level === it} title={LEVELS[it].says}
                 onClick={(ev) => { choose(it); ev.currentTarget.blur(); }}>{LEVELS[it].name}</button>

@@ -58,10 +58,10 @@ It doesn't run in the background on the pages you visit, read them, or send anyt
 
 ## How it's put together
 
-It isn't a copy of the game. It's built from the same files Outpost's page is (`ui/src/egg/`), so there's one game to change:
+It isn't a copy of the game. It's built from the same files Outpost's page is (`ui/src/egg/`, and the bar and pause it shares with other games: `ui/src/components/GameBar.tsx`, `ui/src/hooks/usePause.ts`), so there's one game to change:
 
 - `src/content.tsx` puts the game on the page, in a shadow root so the site's styles and the game's can't touch each other.
 - `src/store.ts` stands in for the one thing the game takes from Outpost: where it keeps best scores.
-- `src/tokens.css` is the colours and type Outpost's stylesheet would have given it. The game's own styles are lifted out of the stylesheet (`ui/src/styles/`, from `barnstorm.css` on) when it's built.
+- `src/tokens.css` is the colours and type Outpost's stylesheet would have given it. The game's own styles are lifted out of the stylesheet (`ui/src/styles/`, from `barnstorm.css` on, which takes in `games.css` right after it: the bar and the paused pill) when it's built.
 - `src/background.js` is what the button does.
 - `scripts/extension-build.ts` (at the top of the repository) builds it, and draws the icons from the plane's pixels.

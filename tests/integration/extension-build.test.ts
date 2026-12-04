@@ -15,16 +15,16 @@ test("the game's styles come out of Mae's stylesheet in two parts: the page's, a
   assert.match(page, /^\[data-barnstormed\] \{ visibility: hidden !important; \}$/m);
   for (const side of ["top", "right", "bottom", "left"]) assert.ok(page.includes(`[data-barnstorm-edge~="${side}"]`), side);
   assert.ok(page.includes("::highlight(barnstorm)"));
-  assert.ok(!page.includes(".barnstorm-bar"), "nothing of the bar's goes in the page");
+  assert.ok(!page.includes(".game-bar"), "nothing of the bar's goes in the page");
   // For the game: the bar and the paused pill, and none of the page's or of Mae's top bar.
-  assert.ok(overlay.includes(".barnstorm-bar {") && overlay.includes(".barnstorm-paused {") && overlay.includes(".barnstorm.paused .barnstorm-sky"));
+  assert.ok(overlay.includes(".game-bar {") && overlay.includes(".game-paused {") && overlay.includes(".barnstorm.paused .barnstorm-sky"));
   assert.ok(!overlay.includes("[data-barnstorm") && !overlay.includes("::highlight") && !overlay.includes(".icon-btn"));
 });
 
 test("a stylesheet that's been rearranged stops the build, and doesn't make a broken extension", () => {
   assert.throws(() => gameStyles("body { margin: 0; }"), /Couldn't find the game's styles/);
   const mark = "/* ---------- Barnstorm, the easter egg (ui/src/egg) ---------- */";
-  assert.throws(() => gameStyles(`${mark}\n[data-barnstormed] { visibility: hidden !important; }\n.barnstorm-bar { }\n.barnstorm-paused { }`), /Expected 6 rules for the page/);
+  assert.throws(() => gameStyles(`${mark}\n[data-barnstormed] { visibility: hidden !important; }\n.game-bar { }\n.game-paused { }`), /Expected 6 rules for the page/);
 });
 
 test("the icons are the plane, as real PNGs of the sizes the manifest names", () => {
