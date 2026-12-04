@@ -65,6 +65,7 @@ const STOP_WAIT = 20_000;    // how long the chart gets to stop its outposts bef
 const ASK_WAIT = 1_500;      // how long the chart gets to say what a quit would stop
 const PLACE_WAIT = 400;      // how long a window has to sit still before its place is written down
 const DRAWN_WAIT = 10_000;   // a window whose page never draws is shown anyway after this long
+const REDRAWN_WAIT = 1_000;  // a maximized window whose page doesn't say it has drawn itself again is shown anyway after this long
 
 app.setName("Outpost");
 
@@ -149,6 +150,10 @@ function savePlaces() {
 // It's shown once its page has drawn its first frame, not before: an empty window is a white flash
 // (and an outpost opened by a launch from the star chart draws the chart's mark in that frame,
 // ui/src/starloop/arrive.ts). `shown` is called then.
+// One kept maximized is maximized while it can't be seen (fully transparent: maximizing a hidden
+// window shows it), and made visible once its page has drawn itself at its new size. Shown first and
+// maximized after, macOS zooms it out with its page stretched until the page catches up, and a
+// launch's mark slides and swells before it bursts. Its ordinary size is kept for when it's restored.
 function placedWindow(kept: Place | undefined, fresh: Size, keep: (p: Place) => void, shown?: () => void): BrowserWindow {
   const { maximized, ...bounds } = placeFor(kept, screen.getAllDisplays().map((d) => d.workArea), fresh);
   const win = new BrowserWindow({ ...bounds, show: false, icon: ICON, webPreferences: SAFE });
@@ -156,9 +161,15 @@ function placedWindow(kept: Place | undefined, fresh: Size, keep: (p: Place) => 
   const reveal = () => {
     if (drawn || win.isDestroyed()) return;
     drawn = true; clearTimeout(latest);
-    if (maximized) win.maximize(); // which shows it too
-    win.show();
-    shown?.();
+    if (!maximized) { win.show(); shown?.(); return; }
+    win.setOpacity(0); win.maximize(); win.show();
+    const { width } = win.getContentBounds();
+    const redrawn = win.webContents.executeJavaScript(redrawnAt(width)).catch(() => { /* the page is gone or stuck: shown as it is */ });
+    void Promise.race([redrawn, new Promise((done) => setTimeout(done, REDRAWN_WAIT))]).then(() => {
+      if (win.isDestroyed()) return;
+      win.setOpacity(1);
+      shown?.();
+    });
   };
   const latest = setTimeout(reveal, DRAWN_WAIT);
   win.once("ready-to-show", reveal);
@@ -179,6 +190,11 @@ function placedWindow(kept: Place | undefined, fresh: Size, keep: (p: Place) => 
   win.on("close", () => { if (timer) clearTimeout(timer); note(); });
   return win;
 }
+
+// What a page runs to say when it has drawn itself at `width` (its new size, once its window is
+// maximized): a frame after it sees that width, or after half a second's frames if it never does.
+const redrawnAt = (width: number) =>
+  `new Promise((done) => { let n = 0; const look = () => (innerWidth === ${width} || ++n > 30 ? requestAnimationFrame(() => done(true)) : requestAnimationFrame(look)); requestAnimationFrame(look); })`;
 
 // ---------- The windows ----------
 
