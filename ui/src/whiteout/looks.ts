@@ -29,6 +29,22 @@ export type Look = {
   spray: readonly string[]; // the snow thrown up by a crash or a bump
   tracks: string; // the lines your skis leave
   ink: string; // the call-outs over the haze ("+50", "100 m"): dark, to read on near-white
+  // The chase (part 2).
+  ramp: Drawing; // a kicker: ridden onto from above, it throws you into the air
+  hut: Drawing; // somewhere to shelter, its door the middle DOOR px of its bottom rows
+  poses: {
+    air: Drawing; // in the air with no trick on, skis level
+    back: Drawing; // seen from behind: with down and across (and across mirrored), the frames of a spin
+    grab: Drawing; // a hand on a ski
+    // A flip is the air pose turned round (the canvas turns it), so it has no picture of its own.
+  };
+  chaser: {
+    run: readonly Drawing[]; // its running frames, coming down the slope toward you, played in turn
+    pounce: Drawing; // the leap, when it's close
+    warn: Drawing; // small, at the top edge before it comes in
+  };
+  caught: readonly Drawing[]; // the caught scene, looped where the rider was
+  words: { chaser: string; hut: string; caught: string }; // the look's own names, for the canvas to say
 };
 
 // ---------- The camp's own look ----------
@@ -200,6 +216,294 @@ const flagRight: Drawing = {
 // Someone else out on the slope: the rider's shape side-on, in a green jacket and hat.
 const skier: Drawing = { rows: across.rows, paint: { ...RIDER_PAINT, H: "#1f6f50", J: "#3aa57a", P: "#3a3f4a" } };
 
+// ---------- The chase (part 2) ----------
+
+// A kicker: a wedge of packed snow rising toward you, worn with the tracks of those who rode it before,
+// its lip dyed blue so you see where it throws you and its face shaded under the lip, so it shows on
+// white (as the mogul is) and doesn't read as a mogul.
+const ramp: Drawing = {
+  paint: { W: "#ffffff", B: "#c8d6e8", S: "#8fa6c2", D: "#4f7fc0", F: "#a9bdd6" },
+  rows: [
+    "....SSSSSSSSSSSSSS....",
+    "....SWWWWBWWBWWWWS....",
+    "...SWWWWWBWWBWWWWBS...",
+    "...SWWWWWBWWBWWWWBS...",
+    "..SWWWWWWBWWBWWWWBBS..",
+    "..SWWWWWWBWWBWWWWBBS..",
+    ".SWWWWWWWBWWBWWWWWBBS.",
+    ".SDDDDDDDDDDDDDDDDDDS.",
+    "SFFFFFFFFFFFFFFFFFFFFS",
+    "SSSSSSSSSSSSSSSSSSSSSS",
+  ],
+};
+
+// A log cabin, front on: a gable of logs with a round window under a roof heavy with snow, a stone
+// chimney with a wisp of smoke, a lit window either side and the door standing open between them,
+// dark inside, so the way in is plain. The door is the middle 12 letters (DOOR = 24 px) of its
+// bottom rows, its frame just outside them: the gap you ski into is the gap you see.
+const hut: Drawing = {
+  paint: {
+    W: "#ffffff", B: "#c8d6e8", S: "#8fa6c2", // the snow on the roof and banked at the walls
+    L: "#8a5a32", l: "#6e4526", E: "#4a2c16", R: "#c79a64", // the logs, their shadows, the ends of them
+    C: "#7d838f", c: "#5a606b", s: "#d5dbe4", // the chimney's stones and its smoke
+    Y: "#ffd27a", y: "#e8a640", F: "#3a2412", K: "#1b1410", k: "#2e2219", // lamplight, frames, the dark way in
+  },
+  rows: [
+    "...........................ss.......",
+    "..........................ss........",
+    "...........................s........",
+    ".........................ccc........",
+    ".................SS......CcC........",
+    "...............SWWWWS....cCC........",
+    ".............SWWWBBWWWS..CCc........",
+    "...........SWWWBEllEBWWWSCcC........",
+    ".........SWWWBELLFFLLEBWWWSC........",
+    ".......SWWWBElllFYYFlllEBWWWS.......",
+    ".....SWWWBELLLLLYFFYLLLLLEBWWWS.....",
+    "...SWWWBElllllllFYYFlllllllEBWWWS...",
+    "SSWWWBELLLLLLLLLLFFLLLLLLLLLLEBWWWSS",
+    "SBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBS",
+    ".EEEEEEEEEEFFFFFFFFFFFFFFEEEEEEEEEE.",
+    ".EllFFFFFFlFkkkkkkkkkkkkFlFFFFFFllE.",
+    ".RLLFYFYYFLFKKKKKKKKKKKKFLFYFYYFLLR.",
+    ".EllFyFyyFlFKKKKKKKKKKKKFlFyFyyFllE.",
+    ".RLLFFFFFFLFKKKKKKKKKKKKFLFFFFFFLLR.",
+    ".ElllllllllFKKKKKKKKKKKKFlllllllllE.",
+    ".BBLLLLLLLLFKKKKKKKKKKKKFLLLLLLLLBB.",
+    ".BBBBBBBBBlFKKKKKKKKKKKKFlBBBBBBBBB.",
+  ],
+};
+
+// The rider's poses in the air, in their paint and size, facing right as the rest do.
+// Off a ramp with no trick on: skis level, arms out for balance.
+const air: Drawing = {
+  paint: RIDER_PAINT,
+  rows: [
+    "....HHH....",
+    "...HHHHH...",
+    "....SSGG...",
+    "....SSS....",
+    "SJJJJJJJJJS",
+    "O..JJJJJ..O",
+    "O..JJJJ...O",
+    "...PPPP....",
+    "...PP.PP...",
+    "..PP...PP..",
+    "KKKKKKKKKKK",
+  ],
+};
+// From behind: the back of the hat, the goggles' strap. With down and across (mirrored) it makes a spin.
+const back: Drawing = {
+  paint: RIDER_PAINT,
+  rows: [
+    "....HHH....",
+    "...HHHHH...",
+    "...GGGGG...",
+    "....HHH....",
+    "..JJJJJJJ..",
+    ".OJJJJJJJO.",
+    ".OJJJJJJJO.",
+    ".O.JJJJJ.O.",
+    ".O.PPPPP.O.",
+    "...PP.PP...",
+    "...KK.KK...",
+    "...KK.KK...",
+    "...KK.KK...",
+  ],
+};
+// A grab: tucked up, the front hand down on the ski.
+const grab: Drawing = {
+  paint: RIDER_PAINT,
+  rows: [
+    "...........",
+    "...........",
+    "....HHH....",
+    "...HHHHH...",
+    "....SSGG...",
+    "...JJSS....",
+    "..JJJJJJ...",
+    "OOJJJJJJJ..",
+    "..PPPPPJJ..",
+    "..PP..PPJ..",
+    "..PP...PJS.",
+    "KKKKKKKKKKK",
+  ],
+};
+
+// The snow beast: a shaggy, round thing of white and pale-blue fur, outlined in slate so it shows on
+// white, with a dark face, amber eyes, a red mouth full of little teeth and two horns that curl out
+// and up. It bounds down the slope toward you, so it's drawn face on. Its letters are lower case,
+// so the caught scene can paint it and the rider together.
+const BEAST_PAINT: Paint = {
+  o: "#4f6688", w: "#f6faff", b: "#c9dbef", s: "#9db6d4", // outline, fur, its arms' fur, the shag
+  f: "#3b4a68", e: "#ffc43a", m: "#6e1f2e", t: "#ffffff", c: "#262c3a", // face, eyes, mouth, teeth, claws
+  n: "#e3d3b4", h: "#8f7a5a", // horns
+};
+// Mid-bound, one arm flung up and one foot off the snow (mirrored, the other way about).
+const bound: Drawing = {
+  paint: BEAST_PAINT,
+  rows: [
+    "hn................nh",
+    "hnn..............nnh",
+    ".hnn..o.oo.oo.o.nnh.",
+    "..hnnowwwwwwwwonnh..",
+    "...howwwwwwwwwwoh...",
+    "c.cowffffffffffwo...",
+    "obbowfeeffffeefwo...",
+    "obbowfecffffcefwo...",
+    "obowwffmmmmmmffwwo..",
+    ".owwwwfmtmmtmfwwwwo.",
+    "..owwwwffffffwwwwbo.",
+    "..owswwwwwwwwwwswbo.",
+    "..owwwswwwwwwswwwbbo",
+    "..owwwwwwwwwwwwwwobc",
+    "..owwswwwwwwwwswwocc",
+    "...owowwowwowwowo...",
+    "....owwwo..owwo.....",
+    "....occco..owwo.....",
+    "...........occco....",
+  ],
+};
+// Landed between bounds: crouched a little, both feet down, arms low.
+const landed: Drawing = {
+  paint: BEAST_PAINT,
+  rows: [
+    "....................",
+    "hn................nh",
+    "hnn..............nnh",
+    ".hnn..o.oo.oo.o.nnh.",
+    "..hnnowwwwwwwwonnh..",
+    "...howwwwwwwwwwoh...",
+    "...owffffffffffwo...",
+    "...owfeeffffeefwo...",
+    "...owfecffffcefwo...",
+    "..owwffmmmmmmffwwo..",
+    ".owwwwfmtmmtmfwwwwo.",
+    "obowwwwffffffwwwwobo",
+    "obowswwwwwwwwwwswobo",
+    "obowwwswwwwwwswwwobo",
+    "ccowwwwwwwwwwwwwwocc",
+    "c.owwswwwwwwwwswwo.c",
+    "...owowwowwowwowo...",
+    "....owwwo..owwwo....",
+    "....occco..occco....",
+  ],
+};
+// The leap, when it's close: arms flung wide, mouth wide, hind feet kicked out.
+const pounce: Drawing = {
+  paint: BEAST_PAINT,
+  rows: [
+    "..hn................nh..",
+    "..hnn..............nnh..",
+    "...hnn..o.oo.oo.o.nnh...",
+    "....hnnowwwwwwwwonnh....",
+    ".....howwwwwwwwwwoh.....",
+    ".....owffffffffffwo.....",
+    "c....owfeeffffeefwo....c",
+    "cc...owfecffffcefwo...cc",
+    ".cb.owwfmmmmmmmmfwwo.bc.",
+    ".bbbowwfmtmmmmtmfwwobbb.",
+    "..bbbwwwfmmmmmmfwwwbbb..",
+    "...obwwwwffffffwwwwbo...",
+    "....owwswwwwwwwwswwo....",
+    "....owwwwwwwwwwwwwwo....",
+    ".....owwswwwwwwswwo.....",
+    ".....owwowwowwowwwo.....",
+    "....owwo........owwo....",
+    "...occo..........occo...",
+  ],
+};
+// Before it comes: the top of its head, its horns and two eyes over a drift.
+const warn: Drawing = {
+  paint: { ...BEAST_PAINT, W: "#ffffff", d: "#c8d6e8", D: "#8fa6c2" },
+  rows: [
+    "..hn......nh..",
+    "...hn....nh...",
+    "...offffffo...",
+    "..ofeffffefo..",
+    ".DDWWWWWWWWDD.",
+    "DWWWWWWWWWWddD",
+    ".DDDDDDDDDDDD.",
+  ],
+};
+const mirror = (d: Drawing): Drawing => ({ paint: d.paint, rows: d.rows.map((r) => [...r].reverse().join("")) });
+
+// Caught: the beast holds the rider up over its head, the rider flailing, the beast roaring and then
+// grinning, turn and turn about.
+const CAUGHT_PAINT: Paint = { ...RIDER_PAINT, ...BEAST_PAINT };
+const caught: Drawing[] = [
+  {
+    paint: CAUGHT_PAINT,
+    rows: [
+      "......O...HHH...O.......",
+      ".......S.HHHHH.S........",
+      "........JSGGGSJ.........",
+      "........JJSSSJJ.........",
+      ".....ooocJJJJJ.cooo.....",
+      ".....obbcJJJJJ.cbbo.....",
+      ".....obbcJJJJJ.cbbo.....",
+      "....obbo.PPPPP..obbo....",
+      "....obboPP...PP.obbo....",
+      "....obbKPP...PPKobbo....",
+      "....obbK.......Kobbo....",
+      "...obbK.........Kobbo...",
+      "..hnbbK.........Kobbnh..",
+      "..hnnbo..........obnnh..",
+      "...hnno.o.oo.oo.oonnh...",
+      "..obhnnowwwwwwwwonnhbo..",
+      "..obbhowwwwwwwwwwohbbo..",
+      "..obbowffffffffffwobbo..",
+      ".obboowfeeffffeefwoobbo.",
+      ".obboowfecffffcefwoobbo.",
+      ".obbowwffmmmmmmffwwobbo.",
+      ".obowwwwfmtmmtmfwwwwobo.",
+      "obboowwwwffffffwwwwoobbo",
+      "obboowswwwwwwwwwwswoobbo",
+      "....owwwswwwwwwswwwo....",
+      "....owwwwwwwwwwwwwwo....",
+      "....owwswwwwwwwwswwo....",
+      ".....owowwowwowwowo.....",
+      "......owwwo..owwwo......",
+      "......occco..occco......",
+    ],
+  },
+  {
+    paint: CAUGHT_PAINT,
+    rows: [
+      "........................",
+      "..........HHH...........",
+      ".........HHHHH..........",
+      ".........SGGGS..........",
+      "......O...SSS...O.......",
+      ".....oSJcJJJJJJcSoo.....",
+      ".....obbcJJJJJ.cbbo.....",
+      ".....obbcJJJJJ.cbbo.....",
+      "....obbo.PPPPP..obbo....",
+      "....obbo.PP.PP..obbo....",
+      "....obbo.PP.PP..obbo....",
+      "....obboKK...KK.obbo....",
+      "..hnbbo.KK...KK..obbnh..",
+      "..hnnbo.KK...KK..obnnh..",
+      "...hnno.o.oo.oo.oonnh...",
+      "..obhnnowwwwwwwwonnhbo..",
+      "..obbhowwwwwwwwwwohbbo..",
+      "..obbowffffffffffwobbo..",
+      ".obboowfeeffffeefwoobbo.",
+      ".obboowfecffffcefwoobbo.",
+      ".obbowwffmmmmmmffwwobbo.",
+      ".obowwwwftttttfwwwwobbo.",
+      "obboowwwwffffffwwwwoobbo",
+      "obboowswwwwwwwwwwswoobbo",
+      "....owwwswwwwwwswwwo....",
+      "....owwwwwwwwwwwwwwo....",
+      "....owwswwwwwwwwswwo....",
+      ".....owowwowwowwowo.....",
+      "......owwwo..owwwo......",
+      "......occco..occco......",
+    ],
+  },
+];
+
 export const CAMP: Look = {
   rider: { down, slight, steep, across },
   tumble,
@@ -207,6 +511,11 @@ export const CAMP: Look = {
   spray: ["#ffffff", "#dfe8f3", "#b7c8dc"],
   tracks: "rgba(110, 132, 165, 0.35)",
   ink: "#1f2433",
+  ramp, hut,
+  poses: { air, back, grab },
+  chaser: { run: [bound, landed, mirror(bound), landed], pounce, warn },
+  caught,
+  words: { chaser: "the snow beast", hut: "the log cabin", caught: "The snow beast got you!" },
 };
 
 // A look for each decoration that has one (part 4 fills this in, a file each under looks/).
@@ -223,3 +532,22 @@ export function riderFor(look: Look, angle: number): { drawing: Drawing; mirrore
 
 // A drawing's size on screen, px.
 export const sizeOf = (d: Drawing) => ({ w: d.rows[0].length * PIXEL, h: d.rows.length * PIXEL });
+
+// The chaser's picture now: the pounce when it's leaping, else its running frames in turn.
+export const CHASER_FPS = 8; // running frames a second
+export function chaserFrame(look: Look, seconds: number, pouncing: boolean): Drawing {
+  if (pouncing) return look.chaser.pounce;
+  const { run } = look.chaser;
+  const i = Math.floor(seconds * CHASER_FPS) % run.length;
+  return run[(i + run.length) % run.length];
+}
+
+// The rider through a spin, progress 0..1 round one turn: down, across, back, across the other way,
+// to the nearest quarter. dir 1 turns to the right first (across, then across mirrored), -1 to the left.
+export function spinFrame(look: Look, progress: number, dir: number): { drawing: Drawing; mirrored: boolean } {
+  const quarter = ((Math.round(progress * 4) % 4) + 4) % 4;
+  const { down, across } = look.rider;
+  if (quarter === 0) return { drawing: down, mirrored: false };
+  if (quarter === 2) return { drawing: look.poses.back, mirrored: false };
+  return { drawing: across, mirrored: (quarter === 1) === (dir < 0) };
+}
