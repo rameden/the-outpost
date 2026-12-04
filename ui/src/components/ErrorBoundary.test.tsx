@@ -6,6 +6,7 @@ import { Feed } from "../feed/Feed.tsx";
 import { createFeedStore } from "../feed/store.ts";
 import type { CampEvent } from "../types/camp.ts";
 import { OverlayBoundary, PageBoundary, ZoneBoundary } from "./ErrorBoundary.tsx";
+import { page } from "../services/build.service.ts";
 
 // A stand-in for a card the page can't lay out: any message whose text says so throws.
 vi.mock("./Markdown.tsx", () => ({
@@ -53,8 +54,7 @@ test("something opened over the page that throws leaves a dialog you can close",
 });
 
 test("the whole page: the error, Reload, and a way out of a saved place that breaks it only when there is one", () => {
-  const reload = vi.fn(), assign = vi.fn();
-  vi.stubGlobal("location", { ...window.location, reload, assign });
+  const reload = vi.spyOn(page, "reload").mockImplementation(() => {}), assign = vi.spyOn(page, "assign").mockImplementation(() => {});
   const { unmount } = render(<PageBoundary><Bomb /></PageBoundary>);
   expect(screen.getByRole("alert").textContent).toContain("the panel blew up");
   expect(screen.getAllByRole("button").map((b) => b.textContent)).toEqual(["Reload"]); // nothing saved: nothing to clear

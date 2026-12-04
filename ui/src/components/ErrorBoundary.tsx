@@ -8,6 +8,7 @@
 import { Component, type ErrorInfo, type ReactNode } from "react";
 import { storeGet, storeRemove } from "../services/api.service.ts";
 import { reportError } from "../services/report-error.service.ts";
+import { page } from "../services/build.service.ts";
 
 import { w } from "../utils/words.ts";
 type Props = {
@@ -81,9 +82,9 @@ export function PageBoundary({ children }: { children: ReactNode }) {
         <div className="dialog-actions">
           {SAVED_PLACE.some((k) => storeGet(k) !== null) && (
             <button type="button" className="btn" title="Forget which conversation was open and how the page was arranged (in this browser), then reload. Use this if a plain reload ends up here again."
-              onClick={() => { SAVED_PLACE.forEach(storeRemove); location.assign("/"); }}>Reload on a new conversation, default layout</button>
+              onClick={() => { SAVED_PLACE.forEach(storeRemove); page.assign("/"); }}>Reload on a new conversation, default layout</button>
           )}
-          <button type="button" className="btn primary" onClick={() => location.reload()}>Reload</button>
+          <button type="button" className="btn primary" onClick={() => page.reload()}>Reload</button>
         </div>
       </div>
     )}>{children}</ErrorBoundary>

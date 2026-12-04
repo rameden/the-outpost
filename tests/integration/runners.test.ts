@@ -31,7 +31,14 @@ const there = () => useRunnerForTests(() => ({ file: process.execPath, args: [FA
 const missing = () => useRunnerForTests(() => ({ file: join(dir, "no-such-cli"), args: [] }));
 setRunnerTimingForTests({ toolsWaitMs: 400 });
 after(() => { useRunnerForTests(null); setRunnerTimingForTests(null); setRoutingForTests(null); rl.close(); });
-const fake = (o: object) => { process.env.FAKE_ACP = JSON.stringify(o); forgetRunnerProbes(); };
+// A look at the CLI is kept while what it would find stays the same (everything but the steps):
+// each look starts the stand-in twice over (tests/helpers/acp-runner.ts says the same).
+let looked = "";
+const fake = (o: object) => {
+  process.env.FAKE_ACP = JSON.stringify(o);
+  const { steps: _steps, ...look } = o as { steps?: unknown };
+  if (JSON.stringify(look) !== looked) { looked = JSON.stringify(look); forgetRunnerProbes(); }
+};
 const events: any[] = [];
 onEvent((e) => events.push(e));
 beforeEach(() => {

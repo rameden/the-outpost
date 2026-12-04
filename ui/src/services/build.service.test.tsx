@@ -1,7 +1,7 @@
 // Telling a page left open across a rebuild: the camp's build against the page's own, and one
 // reload (never a loop) when a view's file has gone.
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { noteServerBuild, pageBuild, reloadOnce, resetNewVersion, lazyView } from "./build.service.ts";
+import { noteServerBuild, page, pageBuild, reloadOnce, resetNewVersion, lazyView } from "./build.service.ts";
 
 beforeEach(() => { sessionStorage.clear(); localStorage.clear(); resetNewVersion(); });
 afterEach(() => { document.head.innerHTML = ""; });
@@ -39,8 +39,7 @@ test("a view whose file can't be fetched asks for one reload, and the failure sh
   const { render, screen } = await import("@testing-library/react");
   const { Suspense } = await import("react");
   const { ErrorBoundary } = await import("../components/ErrorBoundary.tsx");
-  const reload = vi.fn();
-  vi.stubGlobal("location", { ...window.location, reload });
+  const reload = vi.spyOn(page, "reload").mockImplementation(() => {});
   const Gone = lazyView(() => Promise.reject(new TypeError("Failed to fetch dynamically imported module")));
   render(<Suspense fallback="waiting"><Gone /></Suspense>);
   await vi.waitFor(() => expect(reload).toHaveBeenCalledTimes(1));
@@ -51,5 +50,5 @@ test("a view whose file can't be fetched asks for one reload, and the failure sh
   await screen.findByText("broken");
   expect(reload).toHaveBeenCalledTimes(1);
   spy.mockRestore();
-  vi.unstubAllGlobals();
+  reload.mockRestore();
 });

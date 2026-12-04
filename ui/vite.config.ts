@@ -78,6 +78,10 @@ export default defineConfig({
   },
   test: {
     environment: "jsdom",
+    // One jsdom per worker, each test file in a context of its own on it: building jsdom anew for
+    // every file was 40% of the run. (So jsdom's location can't be replaced in a test: spy on
+    // services/build.service.ts's page instead.)
+    pool: "vmThreads",
     include: ["src/**/*.test.{ts,tsx}"],
     setupFiles: ["src/test.setup.ts"],
   },

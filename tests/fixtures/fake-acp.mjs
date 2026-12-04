@@ -1,5 +1,6 @@
 // A stand-in for a coding CLI that speaks the Agent Client Protocol on stdio, for the runner's
-// tests (src/providers/acp.provider.test.ts). What it does is set by FAKE_ACP (JSON):
+// tests (src/providers/acp.provider.test.ts, acp-retries.test.ts and acp-reports.test.ts). What
+// it does is set by FAKE_ACP (JSON):
 //   help: false | string[]   flags its --help leaves out
 //   version: n               the protocol version it answers with
 //   http: false              it only takes MCP servers as commands (the stdio bridge is used)
