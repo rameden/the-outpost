@@ -15,7 +15,8 @@ Each entry: the date (month first), the PR that made the update, the commit on `
   - Tour and Promo: the Spring, Autumn and Retro Arcade packs in the pickers and the text (#242); the Tour's decorations paragraph covers what they now do (#244, #246, #247, #248, #249, #251, #252, #269, #271, #272, #274).
   - Promo: the built-in browser and bug reports in the kit's intro; Jira or Linear in the note-to-pull-request card.
 - Left out: already on the pages (#238, #240, #259, #260, #262, #265, #266, #268, #276, #279, #296, #302, #303); internal, or fixes to what the pages already claim (#239, #241, #243, #250, #253, #255, #258, #263, #264, #270, #285, #287, #288, #289, #290, #298, #300, #301, #306, #308, #312, #314, #315, #316, #319, #320, #322, #324, #325); added then removed (#245, #254).
-- Not done: the README and `docs/*.md` don't mention the browser, bug reports or Linear yet; no film shows the browser.
+- Also brought up to date: `docs/how-it-works.md` (the browser's devtools, copying and bug reports, Outpost Recorder, runners, memory by meaning, Linear and Figma, the six decorations and twelve packs), `docs/configuration.md` (the review on another provider, new `camp/` files and variables), `docs/safety.md`, `docs/development.md` and the README's pointer.
+- Not done: no film shows the browser.
 
 ## 12/01/2026 — #237
 

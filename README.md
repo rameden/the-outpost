@@ -87,7 +87,7 @@ npm run outpost -- new Work   # a second outpost, apart from the first
 
 | | |
 |---|---|
-| [How Outpost works](docs/how-it-works.md) | The crew and what each one does, what the page shows, and the parts underneath: runtimes, model selection, long runs, plans and worktrees, memory, projects, scheduled jobs, connectors, what it does unasked |
+| [How Outpost works](docs/how-it-works.md) | The crew and what each one does, what the page shows, the browser and its bug reports, and the parts underneath: runtimes, model selection, long runs, plans and worktrees, memory, projects, scheduled jobs, connectors, what it does unasked |
 | [Commands](docs/commands.md) | The one list of /commands for the terminal, the page and Slack, the ⌘K palette, and headless runs for scripts and CI |
 | [Safety](docs/safety.md) | What the crew can and can't touch, what asks first, and approvals from your phone |
 | [Configuration](docs/configuration.md) | Subscription or API key, other providers, Windows and Linux, the files in `camp/`, and every environment variable ([`.env.example`](.env.example)) |

@@ -10,7 +10,7 @@ On your subscription the crew runs through Claude Code: usage counts against you
 
 **On the API instead:** connect Anthropic in Settings → Models, then select the API runtime in Settings → General (or `/runtime api` in the terminal). Keys are verified before saving, kept in the owner-only `camp/providers.json`, and never returned to the page. A saved key takes precedence over `ANTHROPIC_API_KEY` in `.env`; disconnecting it falls back to the environment key. An existing environment key can be imported directly in Settings → Models without displaying it. API billing and limits are separate from your Claude subscription.
 
-**Other providers.** OpenAI, DeepSeek, Gemini, Groq and OpenRouter connect the same way in Settings → Models (or by their environment keys, below), and their models show up beside Claude's in every picker as `openai:<model>` and so on, all in one searchable list grouped by provider. OpenAI's is an API key from platform.openai.com, billed by OpenAI by the token, apart from any ChatGPT plan; its costs are counted at OpenAI's listed prices. The same OpenAI key draws pictures for crew members you give the **images** ability, billed per picture.
+**Other providers.** OpenAI, DeepSeek, Gemini, Groq and OpenRouter connect the same way in Settings → Models (or by their environment keys, below), and their models show up beside Claude's in every picker as `openai:<model>` and so on, all in one searchable list grouped by provider. OpenAI's is an API key from platform.openai.com, billed by OpenAI by the token, apart from any ChatGPT plan; its costs are counted at OpenAI's listed prices. The same OpenAI key draws pictures for crew members you give the **images** ability, billed per picture. With another provider connected, **Review with a different provider** (Settings → Limits & budget, off by default) can move the Warden's review of a change to that provider's model, which tends to catch what the author's model missed; only providers you approve there, one by one, are used, since each is sent the change and the files the Warden reads and bills for the review.
 
 ## Windows and Linux
 
@@ -43,6 +43,8 @@ Everything in `camp/` is local to you and gitignored. The main files:
 | `camp/tickets.json` · `camp/packs.json` · `camp/night/` | The outpost's own tickets; theme packs you made; what each night shift left |
 | `camp/providers.json` · `camp/.token` | Credentials and the outpost's key: readable only by you, off limits to the crew |
 | `camp/gcal.json` · `camp/slack.json` · `camp/gateway.json` | Your Google Calendar sign-in; your Slack app's tokens; which Slack thread is which conversation. All three readable only by you and off limits to the crew |
+| `camp/linear.json` · `camp/figma.json` | Whose Linear and Figma are linked; their keys are kept like Jira's token |
+| `camp/bugreports/` · `camp/vectors.bin` | Bug reports recorded in the browser or sent in; the vectors memory is found by meaning with, rebuilt from the memory files when missing |
 | `camp/jira.json` | Whose Jira is linked. The API token itself is in your system's credential store (the macOS keychain, the Linux keyring, a file encrypted for your Windows account), or in `camp/.env.secrets.json` where there is none. `OUTPOST_SECRETS=file` forces the file |
 | `camp/traces/` · `camp/blobs/` | What each run was sent and what came back, turn by turn; system prompts and tool definitions stored once by hash. `OUTPOST_TRACE=off` turns it off |
 | `camp/archive/` | What the records let go of (older feed, transcripts, long tool output, checkpoints), gzipped. It only grows: delete what you don't want by hand |
@@ -76,12 +78,15 @@ Every `CAMP_` variable also answers to an `OUTPOST_` name: `OUTPOST_PORT` is `CA
 | `ELEVENLABS_API_KEY` | A key for read-aloud voices, without saving one in Settings → Voice. |
 | `ELEVENLABS_BASE_URL` | Where the ElevenLabs API is. `https://api.elevenlabs.io` unless set; the tests point it at a stand-in. |
 | `JIRA_BASE_URL` · `JIRA_EMAIL` · `JIRA_API_TOKEN` | Jira's address and credentials from the environment. All three together are used ahead of what Settings saved. |
+| `LINEAR_API_KEY` · `FIGMA_TOKEN` | Linear's API key and Figma's personal access token from the environment, ahead of what Settings saved. |
 | `JIRA_ALLOW_ANY_HOST` | `=1` lets Jira be a stand-in on this machine. For tests only. |
 | `OUTPOST_PROJECTS_DIR` | Where projects the outpost starts for a new build go. `<outposts folder>/<outpost>-projects/` unless set (for Mae, `~/Outposts/mae-projects/`). |
 | `OUTPOST_IMAGE_MODEL` | The OpenAI image model for crew members with the images ability. `gpt-image-2.6-sunburst` unless set; `gpt-image-2.6-flare` is faster and cheaper. |
 | `OUTPOST_SECRETS` | `=file` keeps tokens such as Jira's in `camp/.env.secrets.json` (readable only by you) instead of the system's credential store. |
 | `OUTPOST_TRACE` | `=off` stops saving what each run was sent to `camp/traces/`. |
 | `OUTPOST_CHROME` | The path to Chrome, Chromium or Edge for [the in-app browser](how-it-works.md#the-browser), where the outpost can't find one by itself. |
+| `CAMP_SEMANTIC` | `=off` finds memory by its words alone, without the embedding model. |
+| `OUTPOST_MODELS_DIR` | Where the embedding model is kept. `~/Outposts/.models` unless set. |
 | `CAMP_SEARCH_INDEX` | `=off` searches the files directly, without `camp/index.db`. |
 | `CAMP_SIGN_IN_LINK` | `=1` prints the one-time sign-in link even when the output isn't a terminal. The star chart and `npm run ui` set it, since they read the line as it comes; anywhere the output goes to a file, leave it unset, so no code sits in a log. |
 | `CAMP_CHART` | Set by the star chart on each outpost it starts, so the header can link back to it. Not one to set yourself. |
