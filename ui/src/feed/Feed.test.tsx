@@ -422,3 +422,16 @@ test("on a narrow screen, where the page scrolls instead of the thread, Jump to 
   expect(moves).toEqual([{ top: 1700 - window.innerHeight, behavior: "smooth" }]);
   expect(screen.queryByRole("button", { name: "Jump to latest" })).toBeNull();
 });
+
+test("a quest's worktree chip names the branch, or the repository when it works in several", () => {
+  const store = createFeedStore();
+  render(<Feed store={store} onReply={() => {}} onExample={() => {}} />);
+  const smith = { who: "Artificer", emoji: "🔨", depth: 1 };
+  const tree = (questId: string, link: string) => ({ type: "quest_tree", ...smith, questId, expeditionId: "exp-w", link, branch: `outpost/quest-${questId}`, state: "working" });
+  send(store, { type: "expedition_start", id: "exp-w", task: "Fix the input", source: "user" },
+    { type: "dispatch", ...smith, questId: "q1", expeditionId: "exp-w", brief: "One repo" },
+    { type: "dispatch", ...smith, questId: "q2", expeditionId: "exp-w", brief: "Three repos" },
+    tree("q1", "web"), tree("q2", "web"), tree("q2", "api"), tree("q2", "docs"));
+  const chips = [...document.querySelectorAll(".quest")].map((q) => [...q.querySelectorAll(".quest-tree code")].map((c) => c.textContent));
+  expect(chips).toEqual([["outpost/quest-q1"], ["links/web", "links/api", "links/docs"]]);
+});
