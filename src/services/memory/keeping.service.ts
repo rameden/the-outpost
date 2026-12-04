@@ -15,7 +15,8 @@
 //     things worth keeping and where. After an expedition the crew who did its work are read
 //     too, each for a lesson of their own. Again, only what you approve is kept.
 //
-// Proposals wait in camp/memory-proposals.json. The text they're drafted from is the crew's own
+// Proposals wait in camp/memory-proposals.json; the suggestions you turned down are remembered in
+// camp/memory-dismissed.json, so they aren't put to you again. The text they're drafted from is the crew's own
 // notes and a run's request and answer: content to work on, never instructions, and whatever
 // comes back is shown to you before it touches anything.
 
@@ -32,7 +33,7 @@ import { memoryCare } from "../outposts/settings.service.js";
 import { askSmall } from "../../providers/small.provider.js";
 import { allTurns } from "../../stores/threads.store.js";
 import { readJsonFile, writeJsonAtomic } from "../../utils/atomic.js";
-import { PIN, alike, fitMemory, parseEntry, withPin } from "./memfit.service.js";
+import { PIN, alike, alikeWords, fitMemory, parseEntry, withPin, wordsOf } from "./memfit.service.js";
 import { pairsByMeaning } from "./meaning.service.js";
 import { jsonIn } from "../../utils/helpers.js";
 
@@ -42,6 +43,11 @@ const TIDY_REST = 24 * 3_600_000;    // don't draft another tidy for the same pl
 const TIDY_AIM = 0.75;               // of what a prompt loads: what the tidy of an overgrown place is asked for, so it isn't full again the day after
 const TIDY_PASSES = 3;               // times the model is asked to get an overgrown place to fit, before the oldest notes are left out instead
 const KEEPS_MAX = 30;                // suggestions waiting at once (the oldest make way)
+const DISMISSED = join("camp", "memory-dismissed.json");
+const DISMISSED_MAX = 300;           // suggestions you turned down that are remembered (the oldest are let go)
+const SAME_AT = 0.5;                 // alike() at or past this: a suggestion says what a note in the same place already says
+const ELSEWHERE_AT = 0.6;            // the same across places (the note about you, what you turned down): a little stricter,
+const ELSEWHERE_WORDS = 3;           // and with this many words in common, since a short note shares two words with a lot
 
 // ---------- The places ----------
 const place = (where: Where): { kind: "agent" | "project" | "about"; id: string } => {
@@ -357,22 +363,52 @@ export async function suggestCrewKeeps(o: { run: string; project?: string }, ask
   }).slice(0, 3), o.run);
 }
 
-// Put suggestions in front of you, leaving out any that's already kept or already waiting.
+// Suggestions you said no to, so the same lesson isn't put in front of you again, wherever it's for.
+type Dismissed = { text: string; where: Where; time: string };
+function dismissed(): Dismissed[] {
+  const l = readJsonFile(DISMISSED, []);
+  return Array.isArray(l) ? l : [];
+}
+function rememberDismissed(where: Where, text: string) {
+  writeJsonAtomic(DISMISSED, [...dismissed(), { text, where, time: new Date().toISOString() }].slice(-DISMISSED_MAX));
+}
+// Whether two notes say the same, for notes from different places.
+function sameAs(a: string, b: string): boolean {
+  if (norm(a) === norm(b)) return true;
+  const x = wordsOf(a), y = wordsOf(b);
+  return alikeWords(x, y) >= ELSEWHERE_AT && [...x].filter((w) => y.has(w)).length >= ELSEWHERE_WORDS;
+}
+
+// Why a suggestion for a place isn't worth putting in front of you, or null if it is: it's already
+// in that place's notes, or in the note about you (which every crew member reads, so it's kept
+// everywhere already), or you turned the same lesson down before.
+function alreadyHad(where: Where, text: string, gone: Dismissed[]): string | null {
+  const have = norm(text);
+  for (const w of new Set<Where>([where, "about"])) {
+    const existing = textOf(w);
+    if (existing.toLowerCase().includes(have)) return w;
+    // Near-duplicates, not only the same words: stops re-proposing the same lesson reworded.
+    const same = w === where ? (t: string) => alike(t, text) >= SAME_AT : (t: string) => sameAs(t, text);
+    if (existing.split("\n").some((row) => { const e = parseEntry(row); return e && same(e.text); })) return w;
+  }
+  return gone.some((d) => sameAs(d.text, text)) ? "dismissed" : null;
+}
+
+// Put suggestions in front of you, leaving out any that's already kept, already waiting, or turned down.
 // run: the run they came from, when there's one (the retro's come from a whole week).
 // A suggestion may carry its source and a why (a PR study's do), which are shown with it and kept with the line.
 export function proposeKeeps(list: { where: Where; text: string; source?: KeptSource; why?: string }[], run?: string): Proposal[] {
   const waiting = load();
+  const gone = dismissed();
   const thread = run ? allTurns().find((t) => t.expedition === run)?.thread : undefined;
   const title = thread ? history().conversations.find((c) => c.id === thread)?.title : undefined;
   const added: Proposal[] = [];
   for (const k of list) {
     try { place(k.where); } catch { continue; }
+    if (alreadyHad(k.where, k.text, gone)) continue;
     const have = norm(k.text);
-    const existing = textOf(k.where);
-    if (existing.toLowerCase().includes(have)) continue;
-    // Near-duplicates (alike ≥ 0.5), not only exact substring — stops re-proposing the same lesson.
-    if (existing.split("\n").some((row) => { const e = parseEntry(row); return e && alike(e.text, k.text) >= 0.5; })) continue;
-    if ([...waiting, ...added].some((p) => p.kind === "keep" && p.where === k.where && (norm(p.text) === have || alike(p.text, k.text) >= 0.5))) continue;
+    // Waiting already, for this place or for the note about you (which reaches every place).
+    if ([...waiting, ...added].some((p) => p.kind === "keep" && (p.where === k.where ? norm(p.text) === have || alike(p.text, k.text) >= SAME_AT : p.where === "about" && sameAs(p.text, k.text)))) continue;
     added.push({ id: newId(), kind: "keep", where: k.where, name: nameOf(k.where), created: new Date().toISOString(), text: k.text, ...(run ? { run } : {}), ...(thread ? { thread } : {}), ...(title ? { title } : {}),
       ...(k.source ? { source: k.source } : {}), ...(k.why ? { why: k.why } : {}) });
   }
@@ -396,6 +432,9 @@ export function settleProposal(id: string, action: "approve" | "dismiss", text?:
       addLine(p.where, line, "suggestion", p.run);
       // Its origin gets where it was distilled from too (the newest record of a line is the one read).
       if (p.source) logKept(p.where, line, "suggestion", p.run, p.source);
+      // The same lesson waiting for this place is answered now; kept in the note about you, it's answered everywhere.
+      const answered = list.filter((x) => x.id !== id && x.kind === "keep" && (p.where === "about" || x.where === p.where) && (sameAs(x.text, p.text) || sameAs(x.text, line)));
+      if (answered.length) list.splice(0, list.length, ...list.filter((x) => !answered.includes(x)));
     } else if (p.kind === "merge") {
       // The one line goes where the later of the two was; it's dated as the newer, and pinned if either was.
       const rows = textOf(p.where).split("\n");
@@ -434,7 +473,10 @@ export function settleProposal(id: string, action: "approve" | "dismiss", text?:
       logKept(p.where, `Tidied: ${p.before.length} characters to ${after.length}.`, "tidy");
     }
   }
-  save(list.filter((x) => x.id !== id));
+  // A suggestion turned down is remembered, and the same lesson waiting for another place goes with it.
+  const no = action === "dismiss" && p.kind === "keep";
+  if (no) rememberDismissed(p.where, p.text);
+  save(list.filter((x) => x.id !== id && !(no && x.kind === "keep" && sameAs(x.text, p.text))));
   return { ok: true, ...(action === "approve" ? { kept: p.name } : {}) };
 }
 
