@@ -28,7 +28,7 @@ import { Detail } from "./context/Detail.tsx";
 import { RunOf } from "./context/RunOf.tsx";
 import { StopInBox } from "./context/StopInBox.tsx";
 import { Restyled } from "./context/Restyled.tsx";
-import { useAdhdVersion } from "./AdhdVersion.tsx";
+import { AdhdBadge, useAdhdVersion } from "./AdhdVersion.tsx";
 import { useEditAsk } from "./hooks/useEditAsk.tsx";
 import { useFeedback } from "./hooks/useFeedback.tsx";
 import { useEvalForm } from "./hooks/useEvalForm.tsx";
@@ -76,12 +76,13 @@ const Steps = memo(function Steps({ steps, onReply, now }: { steps: StepsNode; o
 // A message: what a crew member said. The run's answer may be shown in its ADHD version instead (AdhdVersion.tsx).
 function MsgView({ node }: { node: Extract<FeedNode, { kind: "msg" }> }) {
   const restyled = useContext(Restyled);
-  const other = restyled?.id === node.id && !node.streaming ? restyled.text : null;
+  const adhd = restyled?.id === node.id;
+  const other = adhd && !node.streaming ? restyled.text : null;
   return (
     <div className={cx("msg", cClass(node.who))}>
       <div className="avatar" aria-hidden="true">{emojiNow(node.who, node.emoji)}</div>
       <div style={{ minWidth: 0 }}>
-        <div className="msg-who">{nameNow(node.who)}{other !== null && <span className="msg-version">ADHD version</span>}</div>
+        <div className="msg-who">{nameNow(node.who)}{adhd && <AdhdBadge rewritten={other !== null} />}</div>
         {/* Text arriving as it's written is shown plain, then formatted once it's whole. */}
         {node.streaming ? <div className="md streaming">{node.text}</div> : <Markdown text={other ?? node.text} />}
       </div>
@@ -195,7 +196,7 @@ function ExpeditionCard({ exp, onReply }: { exp: ExpNode; onReply: OnReply }) {
   const feedback = useFeedback(exp.expId, exp.feedback);
   const evalForm = useEvalForm(exp.expId, feedback.given);
   const reply = answer?.kind === "msg" && answer.text.trim() ? { id: answer.id, text: answer.text } : undefined;
-  const adhd = useAdhdVersion(end ? reply : undefined);
+  const adhd = useAdhdVersion(end && !exp.adhd ? reply : undefined); // written ADHD-style already: nothing to rewrite
   const answerText = adhd.shown?.text ?? reply?.text ?? ""; // what Note, Copy and Read aloud take: the version on screen
 
   // Stop just this expedition (its id goes along), leaving the others running.
@@ -216,7 +217,7 @@ function ExpeditionCard({ exp, onReply }: { exp: ExpNode; onReply: OnReply }) {
       <div className="exp-reply">
         <div className="exp-body">
           {/* Nothing back yet: say so, so the answer's place isn't an empty box. */}
-          {!end && exp.nodes.length === 0 ? <div className="exp-wait" role="status">{exp.source === "job" ? "Starting…" : "Reading your message…"}</div> : <RunOf.Provider value={exp}><Restyled.Provider value={adhd.shown}><Nodes nodes={exp.nodes} onReply={onReply} live={!end} /></Restyled.Provider></RunOf.Provider>}
+          {!end && exp.nodes.length === 0 ? <div className="exp-wait" role="status">{exp.source === "job" ? "Starting…" : "Reading your message…"}</div> : <RunOf.Provider value={exp}><Restyled.Provider value={adhd.shown ?? (exp.adhd && reply ? { id: reply.id, text: null } : null)}><Nodes nodes={exp.nodes} onReply={onReply} live={!end} /></Restyled.Provider></RunOf.Provider>}
         </div>
         {end && showChanges && <Changes expId={exp.expId} />}
         {end && end.workspaces.length > 0 && <WorkspaceBox workspaces={end.workspaces} task={exp.task} expId={exp.expId} />}

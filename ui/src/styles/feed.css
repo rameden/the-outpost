@@ -178,8 +178,9 @@ button.jump-latest:hover { background: var(--surface-2); }
 .msg { display: grid; grid-template-columns: 30px minmax(0, 1fr); gap: 10px; }
 .msg .avatar { width: 30px; height: 30px; font-size: 15px; }
 .msg-who { font-size: 13px; font-weight: 600; color: color-mix(in srgb, var(--c) 60%, var(--text)); margin-bottom: 1px; }
-/* The answer shown in its ADHD version (feed/AdhdVersion.tsx): said beside who wrote it. */
-.msg-version { margin-left: 8px; font-size: 11px; font-weight: 500; color: var(--muted); }
+/* An answer that's ADHD'ed (feed/AdhdVersion.tsx): a small badge beside who wrote it. */
+.adhd-badge { margin-left: 8px; padding: 1px 6px; border-radius: 4px; font-size: 10.5px; font-weight: 600; letter-spacing: .02em; vertical-align: 1px;
+  color: var(--accent); background: var(--accent-soft); }
 .md { overflow-wrap: anywhere; line-height: 1.6; }
 .md > :first-child { margin-top: 0; }
 .md > :last-child { margin-bottom: 0; }
