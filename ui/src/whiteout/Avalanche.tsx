@@ -11,6 +11,12 @@
 // if it has one, stands where laps.ts put it, and the chaser and its warning are drawn as in
 // Descent, from above the window too.
 //
+// Before the rider gets there, the page is marked (the Piste's marks(), taken at the start of each
+// lap, on resize and on coming back from a pause): orange netting round everything solid, a blue
+// line under every heading with a kicker at its left end (games.ts's MARK, the same in every look).
+// The netting flashes red for a moment on a crash into it, and a mark goes while what it's on is
+// ploughed away with what holds it (and comes back when that's mended).
+//
 // The builders are Barnstorm's (egg/gremlins.ts), with the Piste as the site they mend: they turn
 // out once something's down, more the more there is (crewFor, SPAWN_EVERY), and put the page back
 // as the Wreck's do, drawn by egg/builders.ts. Ski into one on the snow (not in the air) and it's
@@ -25,7 +31,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { storeGet, storeSet } from "../services/api.service.ts";
-import { GameBar, PausedPill } from "../components/GameBar.tsx";
+import { GameBar, PausedPill, type Legend } from "../components/GameBar.tsx";
 import { usePause } from "../hooks/usePause.ts";
 import { seasonNow } from "../stores/themes.store.ts";
 import { PIXEL as BUILDER_PIXEL } from "../egg/flight.ts";
@@ -42,8 +48,8 @@ import {
   drawTracks, drawWords, keysFor, moveBits, moveCallouts, movePopups, pulseRate, spray as throwUp, stamp,
   type Bit, type Callout, type Footing, type Popup, type Status, type Track,
 } from "./draw.ts";
-import { GAMES, TITLE, type GameProps } from "./games.ts";
-import { Piste } from "./ground.ts";
+import { GAMES, HIT_FLASH, MARK, MARK_FILL, TITLE, type GameProps } from "./games.ts";
+import { Piste, type Mark, type Marks } from "./ground.ts";
 import { SkiKeys } from "./keys.ts";
 import { airborne, chaserWarning, inHut, knock, newRun, pouncing, stepRun, type LapEvent, type Run } from "./laps.ts";
 import { chaserFrame, lookFor, type Look } from "./looks.ts";
@@ -60,6 +66,12 @@ const BUILDERS: Wear = { paint: GREMLIN_PAINT };
 // What one shouts when it's skied into: its lines for a near miss, less the one that says it was.
 export const KNOCKED_LINES = QUOTES.miss.filter((l) => l !== "Missed me!");
 const SPARKS = ["#ffffff", "#ffd84a"]; // off something a builder's just put back
+// What the marks mean, in the bar beside the keys.
+export const LEGEND: Legend[] = [
+  { color: MARK.solid, drawn: "box", says: "orange: crash", title: "Orange netting: something solid. Ski round it, or hop over (Space)." },
+  { color: MARK.ramp, drawn: "line", says: "blue: jump", title: "A blue line: a heading, a ramp into the air. Trick off it with the arrows." },
+];
+export const KICKER = { w: 10, h: 6 }; // the little wedge at a heading's left end, standing on its line
 const newSeed = () => Math.floor(Math.random() * 2 ** 32);
 const storedBest = () => Number(storeGet(BEST)) || 0;
 
@@ -72,6 +84,41 @@ export const builderBox = (g: Pick<Gremlin, "x" | "y">): Box => ({ x: g.x, y: g.
 // not tumbling, and the run not over.
 export const knocks = (run: Run, g: Pick<Gremlin, "x" | "y">) =>
   !run.over && run.rider.down === 0 && !airborne(run) && overlaps(riderBox(run.rider), builderBox(g));
+
+// ---------- The marks, drawn ----------
+// Under everything else on the canvas (and over the haze): each solid thing in orange netting, a
+// 2px square border over a faint orange tint, red while `hit` says so; each heading a 2px blue line
+// along its bottom with a kicker at its left end. Square corners only. shows: whether a mark's thing
+// is still there (not ploughed away with what holds it).
+export function drawMarks(c: CanvasRenderingContext2D, marks: Marks, shows: (m: Mark) => boolean, hit: (id: number) => boolean) {
+  c.save();
+  c.lineWidth = 2;
+  c.lineJoin = "miter";
+  for (const m of marks.solids) {
+    if (!shows(m)) continue;
+    const left = Math.round(m.x - m.w / 2), top = Math.round(m.y - m.h / 2), w = Math.round(m.w), h = Math.round(m.h);
+    const color = hit(m.id) ? MARK.hit : MARK.solid;
+    c.globalAlpha = MARK_FILL;
+    c.fillStyle = color;
+    c.fillRect(left, top, w, h);
+    c.globalAlpha = 1;
+    c.strokeStyle = color;
+    c.strokeRect(left + 1, top + 1, w - 2, h - 2);
+  }
+  c.fillStyle = MARK.ramp;
+  for (const m of marks.ramps) {
+    if (!shows(m)) continue;
+    const left = Math.round(m.x - m.w / 2), bottom = Math.round(m.y + m.h / 2), w = Math.round(m.w);
+    c.fillRect(left, bottom - 2, w, 2);
+    c.beginPath();
+    c.moveTo(left, bottom - 2);
+    c.lineTo(left + KICKER.w, bottom - 2);
+    c.lineTo(left + KICKER.w, bottom - 2 - KICKER.h);
+    c.closePath();
+    c.fill();
+  }
+  c.restore();
+}
 
 type Shown = {
   lap: number; flattened: number; style: number; score: number; best: number; record: boolean;
@@ -108,6 +155,10 @@ export function Avalanche({ paused, onPause, onResume, onClose, onGame }: GamePr
     let builders: Builder[] = [], since = -1, nextBuilder = 0;
     let bubbles: Bubble<Builder>[] = [], hush = 0, lastLine = "";
     let knocked = new Map<Builder, { at: number; way: number }>(); // when each was last knocked flat, and which way it fell
+    let marks: Marks = { solids: [], ramps: [] }; // what's solid and what's a heading on the page, as of the lap's start
+    let hits = new Map<number, number>(); // when (on the clock) each solid thing was last crashed into
+    // The page marked again as it is now (a fresh frame first: it may have moved since the last).
+    const mark = () => { piste.tick(); marks = piste.marks(field); };
     const leaving = new WeakSet<Builder>(); // who has already said their goodbyes
     const keys = new SkiKeys(() => again.current());
 
@@ -123,6 +174,7 @@ export function Avalanche({ paused, onPause, onResume, onClose, onGame }: GamePr
       if (ctx) ctx.imageSmoothingEnabled = false;
     };
     size();
+    const resized = () => { size(); mark(); };
     // The best, written down whenever it's gone up (at most every SAVE_EVERY seconds while it climbs).
     const save = () => { if (run.best > saved) { saved = run.best; storeSet(BEST, String(saved)); } savedAt = clock; };
     const shownNow = (): Shown => ({
@@ -141,12 +193,14 @@ export function Avalanche({ paused, onPause, onResume, onClose, onGame }: GamePr
       bits = []; popups = []; callouts = []; tracks = [];
       sheltered = 0; pulse = 0; caughtAt = -1; ended = keys.ended = false;
       builders = []; since = -1; nextBuilder = 0; bubbles = []; hush = 0; knocked = new Map();
+      hits = new Map();
       keys.clear();
+      mark();
     };
     start();
     // Reset: the page put back whole, and a new run on it.
     again.current = () => { save(); piste.restore(); start(); tell(); };
-    addEventListener("resize", size);
+    addEventListener("resize", resized);
 
     // ---------- The builders' say ----------
     // Now and then one says its piece (CHATTER, as in Barnstorm): a good pause before the next,
@@ -190,13 +244,16 @@ export function Avalanche({ paused, onPause, onResume, onClose, onGame }: GamePr
           spray(e.x, e.y, 8, 140, [e.color, e.color, e.color, look.spray[0]]);
           if (since < 0) since = 0;
           yell(nearest(e.x, e.y), "wrecked");
-        } else if (e.type === "smash" || e.type === "crash") spray((r.x + e.x) / 2, (r.y + e.y) / 2, 34, 220);
+        } else if (e.type === "smash" || e.type === "crash") {
+          spray((r.x + e.x) / 2, (r.y + e.y) / 2, 34, 220);
+          if (e.type === "smash") hits.set(e.id, clock);
+        }
         else if (e.type === "bail") { spray(e.x, e.y, 34, 220); say(e.x, e.y - 24, "Bail!"); }
         else if (e.type === "launch") spray(e.x, e.y + 6, 10, 90);
         else if (e.type === "trick") say(r.x, r.y - RAMP_RISE - 14, `${TRICK_NAMES[e.trick]} +${e.points}`);
         else if (e.type === "land" && e.points > 0) { say(e.x, e.y - 24, `Landed +${e.points}`); spray(e.x, e.y + 6, 8, 80); }
         else if (e.type === "knock") { say(e.x, e.y - 30, `+${e.points}`); spray(e.x, e.y, 12, 120); }
-        else if (e.type === "lap") { callouts.push({ text: `Lap ${e.lap}`, age: 0 }); tracks = []; }
+        else if (e.type === "lap") { callouts.push({ text: `Lap ${e.lap}`, age: 0 }); tracks = []; mark(); }
         else if (e.type === "best") callouts.push({ text: "New best", age: -0.4 });
         else if (e.type === "hut") sheltered = SHELTER_SAYS;
         else if (e.type === "giveup") callouts.push({ text: `${cap(look.words.chaser)} gives up`, age: 0 });
@@ -208,6 +265,7 @@ export function Avalanche({ paused, onPause, onResume, onClose, onGame }: GamePr
     const same = (y: number) => y; // (the window is the slope: a y is where it is)
     const draw = (c: CanvasRenderingContext2D) => {
       c.clearRect(0, 0, sky.width, sky.height);
+      drawMarks(c, marks, (m) => piste.shows(m), (id) => clock - (hits.get(id) ?? -Infinity) < HIT_FLASH);
       const r = run.rider, ch = run.chaser;
       drawTracks(c, look, tracks, same);
       // Everything on the snow, the furthest up first, so what's nearer the bottom stands in front.
@@ -317,6 +375,7 @@ export function Avalanche({ paused, onPause, onResume, onClose, onGame }: GamePr
         if (!stopped) return;
         stopped = keys.stopped = false;
         piste.resume();
+        mark(); // (the page was yours meanwhile: it may have changed)
         (document.activeElement as HTMLElement | null)?.blur?.();
         last = performance.now(); // (the time away doesn't count)
         frame = requestAnimationFrame(tick);
@@ -328,7 +387,7 @@ export function Avalanche({ paused, onPause, onResume, onClose, onGame }: GamePr
       cancelAnimationFrame(frame);
       save();
       keys.dispose();
-      removeEventListener("resize", size);
+      removeEventListener("resize", resized);
       piste.dispose();
     };
   }, []);
@@ -350,7 +409,7 @@ export function Avalanche({ paused, onPause, onResume, onClose, onGame }: GamePr
           { label: "Best", value: shown.best, title: "Your best score at Avalanche, kept in this browser" },
         ]}
         status={shown.status}
-        keys={keysFor(shown.footing)}
+        keys={keysFor(shown.footing)} legend={LEGEND}
         resetTitle="Put the page back together and start a new run" onReset={reset} onPause={onPause} onClose={onClose} />
       </>}
     </>

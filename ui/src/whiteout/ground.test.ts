@@ -4,11 +4,12 @@
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { GONE, HIGHLIGHT as BARNSTORM } from "../egg/targets.ts";
 import { stepGremlin, newGremlin, type Gremlin } from "../egg/gremlins.ts";
-import { HIGHLIGHT, Piste, SNOW, SOLID_MOST, type Under } from "./ground.ts";
+import { CARD_LEAST, HIGHLIGHT, MARK_STEP, PRESS_MOST, Piste, SNOW, SOLID_MOST, type Box, type Under } from "./ground.ts";
 
 // jsdom lays nothing out: each element is given the box the test says (a big one otherwise), and
 // the test says what's under the rider.
 const sizes = new Map<Element, { w: number; h: number }>();
+const places = new Map<Element, { left: number; top: number }>(); // where it is, if not at (100, 100)
 const rect = (left: number, top: number, w: number, h: number) =>
   ({ left, top, right: left + w, bottom: top + h, width: w, height: h, x: left, y: top, toJSON: () => ({}) }) as DOMRect;
 let under: Element[] = [];
@@ -16,8 +17,8 @@ const doc = document as unknown as Record<string, unknown>;
 const range = Range.prototype as unknown as Record<string, unknown>;
 beforeEach(() => {
   vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
-    const s = sizes.get(this) ?? { w: 1200, h: 800 };
-    return rect(100, 100, s.w, s.h);
+    const s = sizes.get(this) ?? { w: 1200, h: 800 }, at = places.get(this) ?? { left: 100, top: 100 };
+    return rect(at.left, at.top, s.w, s.h);
   });
   const real = window.getComputedStyle.bind(window);
   vi.spyOn(window, "getComputedStyle").mockImplementation((el) => real(el)); // (jsdom has no ::before to ask about)
@@ -27,6 +28,7 @@ beforeEach(() => {
 afterEach(() => {
   document.body.innerHTML = "";
   sizes.clear();
+  places.clear();
   under = [];
   for (const k of ["elementsFromPoint", "elementFromPoint", "caretPositionFromPoint"]) delete doc[k];
   for (const k of ["getClientRects", "getBoundingClientRect"]) delete range[k];
@@ -114,21 +116,72 @@ test("icons, dots and dividing lines are ploughed and hidden, each once", () => 
   expect(p.count).toBe(3);
 });
 
-test("a small bordered button and a picture are solid, with ids that stay theirs; a big panel is ground", () => {
-  const { go, pic, panel } = page();
+// A box of the size given, with what's said of it in style and attributes, in the panel (or the
+// one inside it marked data-it).
+const box = (html: string, w: number, h: number) => {
+  const { panel } = page();
+  panel.insertAdjacentHTML("beforeend", html);
+  const el = panel.querySelector("[data-it]") ?? panel.lastElementChild!;
+  sizes.set(el, { w, h });
+  return el;
+};
+const what = (el: Element) => ride(new Piste(() => null), el).map((u) => u.what);
+
+test("buttons, chips, badges, links and menu items are ploughed, whatever their border or background", () => {
+  const solidLooking = "border: 2px solid rgb(0, 0, 0); background-color: rgb(240, 240, 240); box-shadow: 0 1px 2px rgb(0, 0, 0)";
+  for (const [html, w, h] of [
+    [`<button style="${solidLooking}">Run now</button>`, 120, 36], // a button, even card-wide
+    [`<span style="${solidLooking}">deploy</span>`, 70, 22], // a chip, a tag, a badge: a small box
+    [`<div role="button" style="${solidLooking}">Open</div>`, 240, PRESS_MOST], // as tall as a button gets
+    [`<a href="#" style="${solidLooking}">Docs</a>`, 160, 40],
+    [`<summary style="${solidLooking}">More</summary>`, 200, 50],
+    [`<label style="${solidLooking}">Pick</label>`, 200, 50],
+    [`<div style="cursor: pointer; ${solidLooking}">A menu item</div>`, 300, 56], // a pointing hand: it acts as a button
+    [`<div style="${solidLooking}">A little box</div>`, CARD_LEAST.w - 1, 100], // narrower than a card
+    [`<div style="${solidLooking}">A strip</div>`, 300, CARD_LEAST.h - 1], // shorter than a card
+  ] as const) {
+    const el = box(html, w, h);
+    expect([html, what(el)]).toEqual([html, ["plough"]]);
+    expect(el.hasAttribute(GONE)).toBe(true); // a spray, and gone
+  }
+});
+
+test("cards, pictures and text boxes are solid; a clickable card taller than a button is a card", () => {
+  for (const [html, w, h] of [
+    [`<div style="border: 2px solid rgb(0, 0, 0)">A crew member</div>`, 212, 52],
+    [`<div style="background-color: rgb(250, 250, 250)">A note</div>`, CARD_LEAST.w, CARD_LEAST.h],
+    [`<div style="box-shadow: 0 2px 4px rgb(0, 0, 0)">A ticket</div>`, 300, 200],
+    [`<div style="cursor: pointer; border: 1px solid rgb(0, 0, 0)">A clickable note</div>`, 300, PRESS_MOST + 1],
+    [`<img alt="">`, 120, 80],
+    [`<div style="background-image: url(face.png)"></div>`, 40, 40], // an avatar drawn as a background
+    [`<div style="background-color: rgb(200, 200, 255); border-radius: 50%">🦊</div>`, 44, 44], // …or as a round box
+    [`<span role="button"><div data-it style="background-color: rgb(200, 200, 255); border-radius: 22px"></div></span>`, 44, 44], // even on a button
+    [`<input>`, 200, 28],
+    [`<textarea></textarea>`, 300, 90],
+    [`<select></select>`, 120, 30],
+  ] as const) {
+    const el = box(html, w, h);
+    expect([html, what(el)]).toEqual([html, ["solid"]]);
+    expect(el.hasAttribute(GONE)).toBe(false); // a crash flattens nothing
+  }
+});
+
+test("a solid thing keeps its id; small pictures are ploughed, and anything bigger than SOLID_MOST is ground", () => {
+  const { pic, panel } = page();
+  const card = box(`<div style="border: 1px solid rgb(0, 0, 0)"></div>`, 200, 100);
   const p = new Piste(() => null);
-  const [crash] = ride(p, go);
+  const [crash] = ride(p, card);
   expect(crash).toMatchObject({ what: "solid", x: rider.x - rider.w / 2 + 1, y: rider.y + rider.h / 2 - 1 });
-  expect(ride(p, go)).toEqual([crash]); // once a touch, however many points are on it, and the same id
-  expect(go.hasAttribute(GONE)).toBe(false); // a crash flattens nothing
+  expect(ride(p, card)).toEqual([crash]); // once a touch, however many points are on it, and the same id
   const [picture] = ride(p, pic);
   expect(picture).toMatchObject({ what: "solid" });
   expect(picture.what === "solid" && crash.what === "solid" && picture.id !== crash.id).toBe(true);
 
   expect(ride(p, panel)).toEqual([]);
-  sizes.set(go, { w: SOLID_MOST.w + 1, h: 32 }); // a button wider than the limit is ground too
-  expect(ride(p, go)).toEqual([]);
-  expect(p.count).toBe(0);
+  sizes.set(card, { w: SOLID_MOST.w + 1, h: 100 }); // a card wider than the limit is ground too
+  expect(ride(p, card)).toEqual([]);
+  sizes.set(pic, { w: 30, h: 30 }); // an icon-sized picture goes flying
+  expect(ride(p, pic)).toMatchObject([{ what: "plough" }]);
 });
 
 test("a heading is a ramp, with an id that stays its own", () => {
@@ -177,4 +230,85 @@ test("a builder mends what was ploughed, and restore puts everything back", () =
   expect(p.count).toBe(0);
   expect(document.querySelectorAll(`[${GONE}]`).length).toBe(0);
   expect(painted.size).toBe(0);
+});
+
+// ---------- The marks ----------
+// The page laid out for real (well, by hand): each element at its place, and the point asked about
+// answered with the last (innermost, topmost) thing whose box holds it, as a browser would.
+const laidOut = () => {
+  const all = [...document.body.querySelectorAll("*")];
+  const at = (x: number, y: number) => all.filter((el) => {
+    const r = el.getBoundingClientRect();
+    return x >= r.left && x < r.right && y >= r.top && y < r.bottom;
+  }).reverse();
+  doc.elementsFromPoint = (x: number, y: number) => at(x, y);
+  doc.elementFromPoint = (x: number, y: number) => at(x, y)[0] ?? null;
+};
+const lay = (el: Element, left: number, top: number, w: number, h: number) => { places.set(el, { left, top }); sizes.set(el, { w, h }); };
+const area = { width: 1200, height: 800 };
+
+test("marks() lists every solid thing and heading in the window, and a touch on each agrees", () => {
+  const { panel, title, go, pic, icon, dot, rule, words } = page();
+  lay(panel, 0, 0, 1200, 800);
+  for (const el of [go, icon, dot, rule, words]) lay(el, 0, 0, 0, 0); // (out of the way)
+  lay(title, 40, 20, 600, 28);
+  lay(pic, 40, 300, 120, 80);
+  panel.insertAdjacentHTML("beforeend", `<div id="card" style="border: 1px solid rgb(0, 0, 0)"></div><span id="chip" style="background-color: rgb(0, 0, 0)">tag</span><input id="search">`);
+  const card = document.getElementById("card")!, chip = document.getElementById("chip")!, search = document.getElementById("search")!;
+  lay(card, 400, 300, 260, 120);
+  lay(chip, 700, 300, 60, 22);
+  lay(search, 800, 500, 200, 28);
+  laidOut();
+
+  const p = new Piste(() => null);
+  p.tick();
+  const marks = p.marks(area);
+  const boxes = (ms: Box[]) => ms.map(({ x, y, w, h }) => ({ x, y, w, h }));
+  expect(boxes(marks.solids)).toEqual([
+    { x: 100, y: 340, w: 120, h: 80 }, // the picture
+    { x: 530, y: 360, w: 260, h: 120 }, // the card
+    { x: 900, y: 514, w: 200, h: 28 }, // the text box
+  ]);
+  expect(boxes(marks.ramps)).toEqual([{ x: 340, y: 34, w: 600, h: 28 }]); // the heading (the chip isn't marked: it's ploughed)
+
+  // A touch in the middle of each says what its mark says, with the same id.
+  for (const [what, ms] of [["solid", marks.solids], ["ramp", marks.ramps]] as const) for (const m of ms) {
+    p.tick();
+    expect(p.touch({ x: m.x, y: m.y, w: 14, h: 14 })).toEqual([{ what, id: m.id, x: expect.any(Number), y: expect.any(Number) }]);
+  }
+  // …and anything a touch anywhere crashes into or jumps off is marked.
+  const ids = new Set([...marks.solids, ...marks.ramps].map((m) => m.id));
+  for (let y = 7; y < area.height; y += 40) for (let x = 7; x < area.width; x += 40) {
+    p.tick();
+    for (const u of p.touch({ x, y, w: 14, h: 22 })) if (u.what !== "plough") expect(ids.has(u.id)).toBe(true);
+  }
+});
+
+test("a mark goes while what holds it is ploughed away, and comes back when it's mended", () => {
+  const { panel } = page();
+  lay(panel, 0, 0, 1200, 800);
+  panel.insertAdjacentHTML("beforeend", `<div id="bar" style="background-color: rgb(0, 0, 0)"><input id="find"></div>`);
+  const bar = document.getElementById("bar")!, find = document.getElementById("find")!;
+  lay(bar, 100, 100, 110, 40); // smaller than a card: it goes flying, and the text box with it
+  lay(find, 104, 104, 80, 30);
+  laidOut();
+  const p = new Piste(() => null);
+  p.tick();
+  const [mark] = p.marks(area).solids;
+  expect(mark).toMatchObject({ x: 144, y: 119 });
+  expect(p.shows(mark)).toBe(true);
+  p.tick();
+  expect(p.touch({ x: 200, y: 130, w: 10, h: 10 })).toMatchObject([{ what: "plough" }]); // the bar's own corner
+  expect(p.shows(mark)).toBe(false);
+  p.restore();
+  expect(p.shows(mark)).toBe(true);
+});
+
+test("marks() samples every MARK_STEP px", () => {
+  page();
+  const asked: number[][] = [];
+  doc.elementFromPoint = (x: number, y: number) => { asked.push([x, y]); return null; };
+  new Piste(() => null).marks({ width: MARK_STEP * 3, height: MARK_STEP * 2 });
+  const half = MARK_STEP / 2;
+  expect(asked).toEqual([[half, half], [half + MARK_STEP, half], [half + 2 * MARK_STEP, half], [half, half + MARK_STEP], [half + MARK_STEP, half + MARK_STEP], [half + 2 * MARK_STEP, half + MARK_STEP]]);
 });

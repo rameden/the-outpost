@@ -15,6 +15,10 @@
 .game-keys { margin: 0 0 0 auto; flex: 0 1 auto; min-width: 0; overflow: hidden; display: flex; gap: 10px; color: var(--muted); font-size: 11px; }
 .game-keys span { flex: none; }
 .game-keys kbd { border-radius: 0; font-size: 11px; padding: 0 3px; }
+/* A colour on the canvas and what it means: a square swatch drawn as the canvas draws it (a box's 2px border, or a 2px line under it). */
+.game-legend i { display: inline-block; width: 10px; height: 10px; margin-right: 4px; vertical-align: -1px; box-sizing: border-box; border: 0 solid; border-radius: 0; }
+.game-legend i.box { border-width: 2px; }
+.game-legend i.line { border-bottom-width: 2px; }
 /* Which game, and Reset / Land: small square buttons. The game you're in is filled. */
 .game-modes, .game-actions { flex: none; display: flex; }
 .game-actions { gap: 6px; }
