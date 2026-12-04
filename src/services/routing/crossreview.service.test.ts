@@ -134,7 +134,7 @@ test("the choice is written to the routing log, apart from Auto's decisions and 
 test("a provider nobody approved to review changes is sent nothing, however able", () => {
   const none = ask([SONNET, GPT, DEEP], { approved: [] });
   assert.equal(none.kind, "kept");
-  assert.match(none.reason, /openai:gpt-6: not approved to stand in as the reviewer/);
+  assert.match(none.reason, /openai:gpt-6: not approved under Settings → Models/);
   assert.deepEqual(none.exclusions.map((x) => x.reason), [NOT_APPROVED, NOT_APPROVED]);
   // Approving one is approving that one only.
   const one = ask([SONNET, GPT, DEEP], { approved: ["deepseek"] });
