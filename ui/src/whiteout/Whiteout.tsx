@@ -1,7 +1,9 @@
 // Whiteout: Outpost's skiing game, a game of its own beside Barnstorm (started from its row in the
 // top bar's ··· menu). A white haze comes down over the page and you ski down the window, dodging
-// what's in the way. For now it has one game, Descent (Descent.tsx; its rules are slope.ts), and
-// part 3 adds Avalanche.
+// what's in the way. It has two games, picked from its bar: Descent (Descent.tsx; its rules are
+// slope.ts), down an endless slope of its own, and Avalanche (Avalanche.tsx; its rules are laps.ts,
+// its ground ground.ts), down the page itself, lap after lap. Switching from Avalanche to Descent
+// puts the page back, as landing does.
 //
 // This is the shell round whichever game is on: the haze, the pause, and the two keys every game
 // shares (P pauses, Esc lands). The haze is white with the page showing faintly through it (as
@@ -15,6 +17,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { cx } from "../utils/format.ts";
+import { Avalanche } from "./Avalanche.tsx";
 import { Descent } from "./Descent.tsx";
 import { HAZE, type GameProps, type WhiteoutGame } from "./games.ts";
 
@@ -43,7 +46,7 @@ export function Whiteout({ onClose, paused, onPause, onResume }: { onClose: () =
   return (
     <div className={cx("whiteout", props.paused && "paused")}>
       <div className="whiteout-haze" style={{ opacity: HAZE[game] }} aria-hidden="true" />
-      {game === "descent" && <Descent {...props} />}
+      {game === "descent" ? <Descent {...props} /> : <Avalanche {...props} />}
     </div>
   );
 }

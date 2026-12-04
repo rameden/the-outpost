@@ -20,7 +20,7 @@ import {
   type Plane,
 } from "./flight.ts";
 import {
-  BANG, BUBBLES_MAX, BUBBLE_LASTS, CHATTER, GREMLIN_DUCK, GREMLIN_FRAMES, GREMLIN_PAINT, GREMLIN_RADIUS, HEAD_START, HOP, HUSH, NEAR_MISS, NOTE, SPAWN_EVERY, TOOL,
+  BUBBLES_MAX, BUBBLE_LASTS, CHATTER, GREMLIN_PAINT, GREMLIN_RADIUS, HEAD_START, HUSH, NEAR_MISS, SPAWN_EVERY, TOOL,
   crewFor, dropJob, ladderPhase, newGremlin, onLadder, pickLine, startle, stepGremlin,
   type Box, type Gremlin, type QuoteKind,
 } from "./gremlins.ts";
@@ -29,6 +29,7 @@ import {
   shotAngles, showing, tick as tickPowers, touching, type Active, type Crate,
 } from "./powerups.ts";
 import { Wreckage, type Hit, type Wreck } from "./targets.ts";
+import { SAWDUST, WET_PAINT, drawBubble, drawGlyph, drawGremlin, type Bubble as Shout } from "./builders.ts";
 import { cx } from "../utils/format.ts";
 import { cap, w } from "../utils/words.ts";
 import { GameBar, PausedPill } from "../components/GameBar.tsx";
@@ -52,12 +53,10 @@ type Bullet = { x: number; y: number; vx: number; vy: number; big: boolean; boom
 const LOOK_EVERY = 3; // px of a bullet's flight between looks at what's under it
 const CLEARED_EVERY = 0.4; // seconds between checks that there's still something left to shoot
 type Bit = { x: number; y: number; vx: number; vy: number; size: number; color: string; age: number; life: number; falls: boolean; hat?: boolean; brim?: string }; // (a hat's brim: its own colour)
-const WET_PAINT = "#e85d9a"; // what the builders repaint the letters with, whatever colour they were
-const SAWDUST = "#c9a36b";
 type Tally = { x: number; y: number; text: string; age: number };
 type Ring = { x: number; y: number; age: number; reach: number }; // a bomb (or an exploding shot) going off
 const RING_LASTS = 0.35;
-type Bubble = { who: Gremlin<Wreck>; text: string; age: number }; // a builder, shouting
+type Bubble = Shout<Gremlin<Wreck>>; // a builder, shouting
 
 // The easter egg, whichever of its two games is on: wrecking the page (below), or the Sortie
 // (Sortie.tsx). It always starts on the first; the bar along the bottom switches between them.
@@ -401,11 +400,6 @@ function WreckThePage({ paused, onPause, onResume, onClose, onMode }: GameProps)
       }
     };
 
-    // A picture from rows of letters, its middle at (0, 0): every X in `ink`.
-    const drawGlyph = (g: CanvasRenderingContext2D, rows: string[], px: number, ink: string) => {
-      g.fillStyle = ink;
-      rows.forEach((row, r) => [...row].forEach((ch, c) => { if (ch !== ".") g.fillRect((c - row.length / 2) * px, (r - rows.length / 2) * px, px, px); }));
-    };
     const drawCrate = (g: CanvasRenderingContext2D, c: Crate) => {
       if (!showing(c)) return;
       const power = POWERS[c.kind], half = (CRATE / 2) * PIXEL;
@@ -417,106 +411,6 @@ function WreckThePage({ paused, onPause, onResume, onClose, onMode }: GameProps)
       g.fillStyle = power.color; g.fillRect(-half + 2 * PIXEL, -half + 2 * PIXEL, half * 2 - 4 * PIXEL, half * 2 - 4 * PIXEL);
       drawGlyph(g, power.glyph, PIXEL, power.ink);
       g.restore();
-    };
-
-    // A builder, with whatever it's carrying or up to. Its boots stay on the ground line under
-    // (x, y) unless it's up its ladder or mid-jump.
-    const WOOD = "#a8733a", RUNG = "#c49556", STEEL = "#9aa3b2", FEET = 5; // (FEET: rows from its middle down to its soles)
-    const LADDER_ROWS = 14;
-    const drawGremlin = (g: CanvasRenderingContext2D, it: Gremlin) => {
-      const onBreak = !!active.tea;
-      const ducking = !onBreak && it.duck > 0;
-      const busy = !onBreak && !ducking;
-      const tool = it.job ? TOOL[it.job.kind] : null;
-      const atJob = it.state === "fix";
-      const walking = busy && (it.state === "walk" || it.state === "leave");
-      const ladder = onLadder(it);
-      // A job from a ladder: stand it up, climb, work at the top, climb down. (Even its tea is had up there.)
-      const up = atJob && ladder ? ladderPhase(it) : null;
-      const working = busy && atJob && (!up || up.working);
-      const { paint: wear, crew } = lookFor(it);
-      const rows = ducking ? crew?.duck ?? GREMLIN_DUCK : (crew?.frames ?? GREMLIN_FRAMES)[walking || (busy && up && !up.working && !up.lean) ? Math.floor(it.clock * 10) % 2 : 0];
-      const px = PIXEL, top = (FEET - rows.length) * px;
-      const climb = up ? up.rung * px : 0;
-      const hop = it.hop > 0 ? Math.sin(Math.PI * (1 - it.hop / HOP)) * 9 : 0; // job done: a little jump
-      const box = (c: number, r: number, w: number, h: number, color: string) => { g.fillStyle = color; g.fillRect(c * px, r * px, w * px, h * px); };
-      // A ladder, its foot at (0, 0) and the rest of it going up.
-      const drawLadder = () => {
-        for (let r = -3; r > -LADDER_ROWS; r -= 3) box(-2, r, 4, 1, RUNG);
-        box(-3, -LADDER_ROWS, 1, LADDER_ROWS, WOOD); box(2, -LADDER_ROWS, 1, LADDER_ROWS, WOOD);
-      };
-
-      g.save();
-      g.translate(Math.round(it.x), Math.round(it.y));
-      g.scale(it.facing, 1);
-      box(-3.5, FEET, 7, 1, "rgba(0, 0, 0, .2)"); // its shadow, at its feet
-      if (up) {
-        // The ladder: swung up from flat to standing, then planted behind it (and not quite steady).
-        g.save();
-        g.translate((up.lean ? 0 : Math.sin(it.clock * 11) > 0.8 ? 1 : 0), FEET * px);
-        g.rotate(up.lean * 1.2);
-        drawLadder();
-        g.restore();
-      } else if (working && tool === "brush") {
-        box(-8, FEET - 3, 3, 3, STEEL); box(-8, FEET - 3, 3, 1, WET_PAINT); // the paint pot, beside it
-      }
-      g.translate(0, -climb - hop);
-      for (let r = 0; r < rows.length; r++) for (let c = 0; c < rows[r].length; c++) {
-        const ch = rows[r][c];
-        if (ch === ".") continue;
-        g.fillStyle = wear[ch];
-        g.fillRect((c - rows[r].length / 2) * px, top + r * px, px, px);
-      }
-      if (ladder && !atJob) {
-        // Not at a job: the ladder's carried under one arm, level, sticking out in front and
-        // behind and bouncing as it goes. It's drawn across the body, and then the arm over its
-        // top rail, with a hand round it underneath: that's what tucks it in.
-        const bounce = walking && Math.floor(it.clock * 10) % 2 ? -1 / 3 : 0;
-        const at = FEET - (ducking ? 3 : 4) + bounce; // the row its top rail is at: just under the shoulder
-        for (let c = -5; c <= 7; c += 3) box(c, at, 1, 3, RUNG);
-        box(-7, at, 16, 1, WOOD); box(-7, at + 2, 16, 1, WOOD);
-        box(2, at - 1, 2, 2, wear.T); // the arm over it
-        box(2, at + 1, 2, 1, wear.S); // and the hand
-      }
-      if (working && tool === "hammer") {
-        // Its hammer: up, then down on the job.
-        if (Math.floor(it.clock * 9) % 2 === 0) { box(4, 1, 3, 1, WOOD); box(7, 0, 2, 3, STEEL); }
-        else { box(4, -3, 1, 4, WOOD); box(3, -5, 3, 2, STEEL); }
-      } else if (working && tool === "brush") {
-        // A paintbrush, dabbing up and down: the letters go back on in whatever's in the pot.
-        const dab = Math.floor(it.clock * 8) % 2 ? -2 : 0;
-        box(5, -1 + dab, 1, 3, WOOD); box(4.5, -3 + dab, 2, 2, WET_PAINT);
-      } else if (working && tool === "saw") {
-        // A saw, back and forth.
-        const slide = Math.floor(it.clock * 10) % 2;
-        box(4 + slide, 0, 2, 3, WOOD); box(6 + slide, 1, 5, 1, "#c9d0da");
-        for (let c = 0; c < 5; c += 2) box(6 + slide + c, 2, 1, 1, "#7d8796"); // its teeth
-      }
-      // Over its head: tea on its break, "!" when a shot has just missed, a tune on the way home.
-      g.scale(it.facing, 1); // (not mirrored)
-      const overhead = top - 4 * px;
-      if (onBreak) { g.translate(0, overhead); drawGlyph(g, POWERS.tea.glyph, 2, POWERS.tea.color); }
-      else if (ducking) { g.translate(0, overhead); drawGlyph(g, BANG, px, "#d8402f"); }
-      else if (it.state === "leave" && Math.floor(it.clock * 2) % 3 !== 2) {
-        g.translate(6 + Math.sin(it.clock * 5) * 3, overhead - Math.abs(Math.sin(it.clock * 4)) * 4);
-        drawGlyph(g, NOTE, 2, "#7a4bd6");
-      }
-      g.restore();
-    };
-
-    // What a builder is shouting: a square speech bubble over its head, kept inside the window.
-    const drawBubble = (g: CanvasRenderingContext2D, b: Bubble) => {
-      if (b.age > BUBBLE_LASTS - 0.3 && Math.floor(b.age * 14) % 2) return; // it flickers out
-      g.font = "bold 11px ui-monospace, Menlo, Consolas, monospace";
-      g.textAlign = "left";
-      const up = b.who.state === "fix" && onLadder(b.who) ? ladderPhase(b.who).rung * PIXEL : 0;
-      const w = Math.ceil(g.measureText(b.text).width) + 12, h = 18;
-      const tipX = Math.round(b.who.x), tipY = Math.round(b.who.y) - 8 * PIXEL - up;
-      const left = Math.max(4, Math.min(sky.width - w - 4, tipX - Math.round(w / 2))), bottom = Math.max(h + 4, tipY - 5);
-      g.fillStyle = PAINT.D; g.fillRect(left - 2, bottom - h - 2, w + 4, h + 4);
-      g.fillRect(Math.max(left + 2, Math.min(left + w - 8, tipX - 3)), bottom, 6, 5); // its tail
-      g.fillStyle = "#fffdf5"; g.fillRect(left, bottom - h, w, h);
-      g.fillStyle = PAINT.D; g.fillText(b.text, left + 6, bottom - 5);
     };
 
     const draw = (g: CanvasRenderingContext2D) => {
@@ -539,7 +433,7 @@ function WreckThePage({ paused, onPause, onResume, onClose, onMode }: GameProps)
       g.globalAlpha = 1;
 
       for (const c of crates) drawCrate(g, c);
-      for (const it of gremlins) drawGremlin(g, it);
+      for (const it of gremlins) drawGremlin(g, it, lookFor(it), !!active.tea);
 
       // A bomb's blast: a ring of squares, widening.
       for (const r of rings) {
@@ -601,7 +495,7 @@ function WreckThePage({ paused, onPause, onResume, onClose, onMode }: GameProps)
       g.save(); g.translate(plane.x + 9, plane.y + 12); g.rotate(angle); g.scale(roll * 0.9, 0.9); drawPlane(g, "rgba(0, 0, 0, .22)"); g.restore();
       g.save(); g.translate(plane.x, plane.y); g.rotate(angle); g.scale(roll, 1); drawPlane(g); g.restore();
 
-      for (const b of bubbles) drawBubble(g, b);
+      for (const b of bubbles) drawBubble(g, b, sky.width);
 
       g.font = "bold 12px ui-monospace, Menlo, Consolas, monospace";
       g.textAlign = "center";
