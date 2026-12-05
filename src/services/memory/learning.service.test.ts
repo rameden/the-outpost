@@ -15,7 +15,8 @@ process.env.ANTHROPIC_BASE_URL = api.url; // must be set before src/services/run
 
 const L = await import("./learning.service.ts");
 const { runDirect } = await import("../run/quartermaster.service.ts");
-const { proposals } = await import("./keeping.service.ts");
+const { proposals, settleProposal } = await import("./keeping.service.ts");
+const { originsOf } = await import("../../stores/memlog.store.ts");
 const { pendingSkills, approveSkill, skillOwners } = await import("../skills/forge.service.ts");
 const { readMemory } = await import("./memory.service.ts");
 const { readAbout } = await import("../../stores/memlog.store.ts");
@@ -156,6 +157,11 @@ test("project_remember needs a project, and a review puts forward three lines at
   assert.equal(fourth.refused, true);
   assert.match(fourth.text, /at most 3/);
   assert.equal(keeps().length, L.MAX_MEMORY_PER_REVIEW);
+  // Approved, the memory log names the crew member whose review put it forward.
+  const kept = proposals().find((p) => p.kind === "keep" && p.where === `project:${harbour}`)!;
+  assert.equal(kept.kind === "keep" && kept.agent, "quartermaster");
+  settleProposal(kept.id, "approve");
+  assert.equal(originsOf(`project:${harbour}`).get("deploys go out on tuesdays")?.agent, "quartermaster");
 });
 
 test("propose_skill drafts into the waiting pile, signed, one per review; an existing skill must be read first", async () => {

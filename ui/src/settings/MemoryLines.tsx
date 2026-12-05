@@ -12,7 +12,7 @@
 import { useEffect, useState } from "react";
 import { api, errorText } from "../services/api.service.ts";
 import { say } from "../services/bus.service.ts";
-import { cClass, cx, dayOrText } from "../utils/format.ts";
+import { cClass, crewName, cx, dayOrText } from "../utils/format.ts";
 import type { CampState, FindReport, MemoryLine, MemoryPlace } from "../types/camp.ts";
 import { findLine } from "./findLine.ts";
 import { PrSource } from "../components/PrSource.tsx";
@@ -26,13 +26,15 @@ const archivedCount = (m: MemoryPlace) => (m as MemoryPlace & { archived?: numbe
 import { w } from "../utils/words.ts";
 const HOW: Record<string, string> = { get remember() { return `the ${w("crew")} noted it`; }, feedback: "your feedback", suggestion: "a suggestion you approved", you: "you", tidy: "a shorter version you approved", auto: "kept on its own" };
 
-// Where a line came from: the conversation (a link to it), or how it got here.
-function Origin({ line }: { line: MemoryLine }) {
+// Where a line came from: the conversation (a link to it), or how it got here, and who wrote it
+// when that isn't plain from the place (a project's notes).
+function Origin({ line, where }: { line: MemoryLine; where: string }) {
   const o = line.origin;
   if (!o) return null;
   return (
     <span className="mem-origin">
       {HOW[o.how] ?? o.how}
+      {o.agent && !where.startsWith("agent:") && <>, by {crewName(o.agent)}</>}
       {o.source && <>, from <PrSource source={o.source} /></>}
       {o.thread && <>, in <button type="button" className="linkish" title="Open that conversation" onClick={() => say({ do: "open-conversation", id: o.thread! })}>{o.title || "a conversation"}</button></>}
     </span>
@@ -91,7 +93,7 @@ function Place({ m, S, refresh, waiting }: { m: MemoryPlace; S: CampState; refre
       <ul className="mem-lines" aria-label="Notes">
         {shown.map((l, i) => (
           <li key={`${l.date}|${l.text}|${i}`} className={cx(!l.loaded && "unloaded")}>
-            <div><span>{l.text}</span><small>{l.date && <time dateTime={l.date}>{dayOrText(l.date)}</time>}<Origin line={l} />{!l.loaded && <span className="mem-out">{lists ? "only when relevant" : "not loaded"}</span>}</small></div>
+            <div><span>{l.text}</span><small>{l.date && <time dateTime={l.date}>{dayOrText(l.date)}</time>}<Origin line={l} where={m.where} />{!l.loaded && <span className="mem-out">{lists ? "only when relevant" : "not loaded"}</span>}</small></div>
             {lists && <button type="button" className="linkish mem-make" aria-label={`Make a rule: ${l.text}`} title="Draft a rule from this note, to edit and approve. A rule is loaded in every prompt." disabled={!!busy} onClick={() => makeRule(l)}>{busy === l.text ? "Drafting…" : "Make a rule"}</button>}
             <button type="button" className="att-x" aria-label={`Forget: ${l.text}`} title="Forget this line" disabled={!!busy} onClick={() => forget(l)}>×</button>
           </li>

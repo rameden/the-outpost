@@ -38,7 +38,7 @@ import { askSmall } from "../../providers/small.provider.js";
 import { getProject } from "../projects/conversations.service.js";
 import { w } from "../crew/words.service.js";
 import { emit } from "../run/events.service.js";
-import { allEvidence, isCorrection, type EvidenceLine } from "../../stores/evidence.store.js";
+import { allEvidence, isCorrection, isProjectNote, type EvidenceLine } from "../../stores/evidence.store.js";
 import { changeAuto, type AutoChange } from "../../stores/memauto.store.js";
 import type { Where } from "../../stores/memlog.store.js";
 import { healthLines, healthOf, type HealthLine } from "../../stores/rulehealth.store.js";
@@ -269,8 +269,9 @@ export function findQuiet(rules: Rule[], ctx: Ctx, gone: (text: string) => strin
 
 // ---------- Retire: against your corrections ----------
 export type AgainstCase = { rule: Rule; corrections: EvidenceLine[] };
-const inReach = (place: RulePlace, e: Pick<EvidenceLine, "agent" | "project">) =>
-  place === "camp" || (place.startsWith("agent:") ? e.agent === place.slice(6) : e.project === place.slice(8));
+// A project's note is the project's, whoever wrote it: never a crew member's rule's (isProjectNote).
+const inReach = (place: RulePlace, e: Pick<EvidenceLine, "kind" | "agent" | "project">) =>
+  place === "camp" || (place.startsWith("agent:") ? !isProjectNote(e) && e.agent === place.slice(6) : e.project === place.slice(8));
 
 // Rules with AGAINST_AT or more of your corrections near them (on the same subject, made since the rule
 // was added, in its reach): the ones worth asking about.
