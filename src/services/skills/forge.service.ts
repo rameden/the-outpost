@@ -2,6 +2,7 @@
 // The Quartermaster proposes a skill after a good expedition; it waits in skills/_pending/
 // until you approve it with /review. Nothing in _pending is ever shown to a character.
 
+import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { skillsStamp } from "../../utils/helpers.js";
 import { posix } from "node:path";
@@ -141,30 +142,52 @@ function goLive(owner: string, name: string, text: string) {
   if (passedSkills().some((x) => x.owner === owner && x.name === name)) writeJsonAtomic(PASSED_PATH, forgetPassed(owner, name));
 }
 
+// Why a rule's steps can't go in under this name, or null when the name is free: a live skill of that
+// name (any owner's), or one waiting for review (approving it would write over the steps, or make two of
+// that name). The rule engine picks another name when it's taken (rules.service.ts).
+export function skillTaken(name: string): string | null {
+  const live = owners().find((o) => existsSync(livePath(o, name)));
+  if (live) return `There's already a skill named ${live}/${name}: the rule's steps can't go in under that name.`;
+  const waiting = pendingSkills().find((p) => p.name === name);
+  if (waiting) return `A skill named ${waiting.owner}/${name} is waiting for review: approve or turn it down first.`;
+  return null;
+}
+const hashOf = (text: string) => createHash("sha256").update(text).digest("hex").slice(0, 16);
+
 // A rule's steps, live at once: approving the rule (or the levels applying it) is the approval, so the
 // steps never wait apart from the rule that points to them. Refused, with nothing written, when the
-// name is taken: by a live skill of any owner, or by one of this owner's waiting for review (approving
-// that one would then write over these steps).
-export function installSkill(draft: SkillDraft): { ok: true } | { ok: false; error: string } {
+// name is taken (skillTaken). Already live word for word (an earlier try that stopped before the rule
+// was saved), it's the same skill, and installing it again succeeds.
+// hash: what went live, so an undo takes out only that version. undo: takes it out again, if this
+// call is the one that put it there (the rule couldn't be saved after all).
+export type Installed = { ok: true; hash: string; undo: () => void };
+export function installSkill(draft: SkillDraft): Installed | { ok: false; error: string } {
   const { owner, name } = draft;
   const problem = skillProblem(owner, name);
   if (problem) return { ok: false, error: problem };
   if (!String(draft.instructions ?? "").trim()) return { ok: false, error: `The skill ${owner}/${name} has no steps.` };
-  const live = owners().find((o) => existsSync(livePath(o, name)));
-  if (live) return { ok: false, error: `There's already a skill named ${live}/${name}: the rule's steps can't go in under that name.` };
-  if (findPending(owner, name)) return { ok: false, error: `A skill named ${owner}/${name} is waiting for review: approve or turn it down first.` };
-  goLive(owner, name, skillText(draft, false));
+  const text = skillText(draft, false), path = livePath(owner, name);
+  const fresh = !(existsSync(path) && readFileSync(path, "utf8") === text);
+  if (fresh) { const taken = skillTaken(name); if (taken) return { ok: false, error: taken }; }
+  const hash = hashOf(text);
+  try { goLive(owner, name, text); }
+  catch (e: any) {
+    if (fresh) withdrawSkill(owner, name, hash);
+    return { ok: false, error: `The skill ${owner}/${name} couldn't be written: ${String(e?.message ?? e)}` };
+  }
   emit({ type: "changed", what: "skills" });
-  emit({ type: "notice", who: "Forge", emoji: "🛠️", depth: 0, text: `🛠️ Skill added with its rule: ${owner}/${name}.` });
-  return { ok: true };
+  if (fresh) emit({ type: "notice", who: "Forge", emoji: "🛠️", depth: 0, text: `🛠️ Skill added with its rule: ${owner}/${name}.` });
+  return { ok: true, hash, undo: () => { if (fresh) withdrawSkill(owner, name, hash); } };
 }
 
-// Take out a skill a rule's change installed, when that change is undone. Nothing to do when it's gone already.
-export function withdrawSkill(owner: string, name: string): boolean {
-  if (skillProblem(owner, name) || !existsSync(livePath(owner, name))) return false;
+// Take out a skill a rule's change installed, when that change is undone. hash: the version it
+// installed; one changed since (edited, or replaced through the inbox) is left where it is.
+export function withdrawSkill(owner: string, name: string, hash?: string): "removed" | "changed" | "gone" {
+  if (skillProblem(owner, name) || !existsSync(livePath(owner, name))) return "gone";
+  if (hash && hashOf(readFileSync(livePath(owner, name), "utf8")) !== hash) return "changed";
   rmSync(join(SKILLS_DIR, owner, name), { recursive: true, force: true });
   emit({ type: "changed", what: "skills" });
-  return true;
+  return "removed";
 }
 
 // ---------- Skills you turned down ----------

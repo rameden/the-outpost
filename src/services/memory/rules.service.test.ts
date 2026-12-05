@@ -799,3 +799,35 @@ test("an engine add with steps applied on its own (level 1) installs its skill i
   assert.equal(loadAuto().changes.at(-1)!.skill, "artificer/signed-amend");
   assert.deepEqual(pendingSkills(), []);
 });
+
+test("steps whose name is taken get a free one, in the rule's words too, rather than a rule that could never go in", () => {
+  reset();
+  writeMemory("artificer", "- 2026-11-25 Re-sign a pushed commit: git commit --amend -S --no-edit, then git push --force-with-lease");
+  const outcome = (text = RULES.amend, place: import("../../stores/rules.store.ts").RulePlace = "agent:artificer"): import("./rules.service.ts").RuleOutcome => ({
+    kind: "rule", place, text, replaces: [], evidence: [{ kind: "note", text: "x", time: new Date().toISOString() }],
+    skill: { owner: "artificer", name: "signed-amend", description: "Re-sign", instructions: "1. git commit --amend -S --no-edit" },
+    strong: false, strength: { pieces: 2, days: 1, strong: false }, weight: 1,
+  });
+  // Free: as it is.
+  assert.equal(E.freeSkillName(outcome(), () => false)!.skill!.name, "signed-amend");
+  // A live skill of that name (another owner's): the next free one, named in the rule as well.
+  assert.equal(installSkill({ owner: "shared", name: "signed-amend", description: "x", instructions: "Other steps", reason: "x" }).ok, true);
+  const got = E.keepingProposer.rule(outcome()) as { id: string; level: number };
+  const p = k.proposals().find((x) => x.id === got.id)!;
+  assert.ok(p.kind === "rule");
+  assert.deepEqual([p.after, p.skill?.name], ["To sign a commit that's already pushed, follow the signed-amend-2 skill", "signed-amend-2"]);
+  // The same rule drafted again replaces its own proposal: its own skill's name isn't counted as taken.
+  assert.equal(E.freeSkillName(outcome(p.after))!.skill!.name, "signed-amend-2");
+  // Another rule's waiting proposal will install signed-amend-2: the next one after that.
+  const other = E.freeSkillName(outcome("Re-sign the signed-amend way, then push"))!;
+  assert.deepEqual([other.text, other.skill!.name], ["Re-sign the signed-amend-3 way, then push", "signed-amend-3"]);
+  // Approving installs it under its free name, and leaves the other skill alone.
+  k.settleProposal(p.id, "approve", undefined, { installSkill });
+  assert.equal(R.rulesFor("agent:artificer")[0].skill, "artificer/signed-amend-2");
+  assert.match(readFileSync("skills/shared/signed-amend/SKILL.md", "utf8"), /Other steps/);
+  // Nothing free: no proposal.
+  assert.equal(E.freeSkillName(outcome(), () => true), null);
+  // A project's rule with steps is marked to ask.
+  assert.equal(E.markOf({ ...outcome(), place: "project:p1" }).projectSteps, true);
+  assert.equal(E.markOf(outcome()).projectSteps, undefined);
+});

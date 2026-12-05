@@ -51,7 +51,7 @@ import { pausedUntil } from "../../stores/limits.store.js";
 import { decide, dismissed, gateProposal, limitOf, memoryOverview, proposals, proposeDrop, proposeMerge, proposeRule, type NoteRef, type RuleSkill } from "./keeping.service.js";
 import { lossless as losslessCheck } from "./lossless.service.js";
 import type { Level, Mark, Strength } from "./levels.service.js";
-import { installSkill, skillProblem } from "../skills/forge.service.js";
+import { installSkill, skillProblem, skillTaken } from "../skills/forge.service.js";
 
 // ---------- The bars ----------
 // Set against the outposts' memory by reading scripts/rule-groups.ts's groups by hand (12/05/2026: 259
@@ -350,16 +350,20 @@ export type Proposer = { rule(o: RuleOutcome): Promise<Proposed> | Proposed; mer
 export function markOf(x: Outcome): Mark {
   if (x.kind === "rule") {
     const under = loadRules().rules.filter((r) => r.place === x.place).length < capOf(x.place);
-    if (!under && x.strong && weakestIn(x.place)) return { kind: "rule-trade", lossless: true, evidence: x.strength, from: "engine" };
-    return { kind: "rule-add", lossless: true, evidence: x.strength, underCap: under, from: "engine" };
+    const steps = x.skill && x.place.startsWith("project:") ? { projectSteps: true } : {}; // they'd be everyone's skill: it asks
+    if (!under && x.strong && weakestIn(x.place)) return { kind: "rule-trade", lossless: true, evidence: x.strength, from: "engine", ...steps };
+    return { kind: "rule-add", lossless: true, evidence: x.strength, underCap: under, from: "engine", ...steps };
   }
   if (x.kind === "merge") return { kind: "note-merge", lossless: losslessCheck(x.lines.flatMap((l) => l.from), x.lines.map((l) => l.text).join("\n")).ok, from: "engine" };
   return { kind: "note-covered", lossless: losslessCheck(x.notes.map((n) => n.text), x.rule.text).ok, from: "engine" };
 }
 export const keepingProposer: Proposer = {
-  rule(o) {
-    // Steps under a name no skill can have are no proposal: the rule could never go in with them.
-    if (o.skill && skillProblem(o.skill.owner, o.skill.name)) return null;
+  rule(given) {
+    // Steps under a name no skill can have are no proposal: the rule could never go in with them. A name
+    // that's taken gets a free one instead, in the rule's words too.
+    if (given.skill && skillProblem(given.skill.owner, given.skill.name)) return null;
+    const o = given.skill ? freeSkillName(given) : given;
+    if (!o) return null;
     const found = markOf(o), out = found.kind === "rule-trade" ? weakestIn(o.place) : null;
     // Trading out a guardrail or a style rule asks: it may be quiet because it works.
     const mark = out && kindOfRule(out.rule) !== "contextual" ? { ...found, preventive: true } : found;
@@ -378,6 +382,20 @@ export const keepingProposer: Proposer = {
     return { id: p.id, level: gateProposal(p.id, { kind: "note-covered", lossless: p.kind === "drop" && !!p.lossless?.ok, from: "engine" }) };
   },
 };
+
+// A rule outcome whose skill's name is free: as it is, or with the first free "-2", "-3"… after it (in the
+// rule's words as well, where it names its skill). Taken: a live skill, one waiting for review, or one a
+// waiting rule proposal will install (not this same rule's, which this one replaces). null when none is free.
+export function freeSkillName(o: RuleOutcome, taken: (name: string) => boolean = (n) => !!skillTaken(n)): RuleOutcome | null {
+  const s = o.skill!;
+  const waiting = new Set(proposals().flatMap((p) => (p.kind === "rule" && p.skill && !(p.place === o.place && norm(p.after) === norm(o.text)) ? [p.skill.name] : [])));
+  const free = (n: string) => !waiting.has(n) && !taken(n);
+  if (free(s.name)) return o;
+  const name = Array.from({ length: 19 }, (_, i) => `${s.name}-${i + 2}`).find(free);
+  if (!name) return null;
+  const own = new RegExp(`(?<![\\w-])${s.name.replace(/[-]/g, "\\-")}(?![\\w-])`, "g");
+  return { ...o, text: o.text.replace(own, name), skill: { ...s, name } };
+}
 
 // ---------- Trades at the cap ----------
 // The weakest rule in a place, by its health: the one that bore on the fewest runs in the last 30 days,

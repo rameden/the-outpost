@@ -3,7 +3,7 @@
 // reason. Also: remember's propose_rule, pins becoming proposals once, and About you's floor.
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { enterSandbox } from "../../../tests/helpers/sandbox.ts";
 
 enterSandbox("keeping-rules");
@@ -139,7 +139,7 @@ test("a rule whose steps can't go in isn't applied: a name clash or no installer
   assert.throws(() => k.settleProposal(p.id, "approve"), /can't be added as a skill from here/);
   assert.equal(R.loadRules().rules.length, 0);
   // A skill of that name is live already (another owner's): refused, the reason on its card.
-  assert.deepEqual(installSkill({ owner: "shared", name: "research-citing", description: "Someone else's", instructions: "Other steps", reason: "x" }), { ok: true });
+  assert.equal(installSkill({ owner: "shared", name: "research-citing", description: "Someone else's", instructions: "Other steps", reason: "x" }).ok, true);
   assert.throws(() => k.settleProposal(p.id, "approve", undefined, { installSkill }), /couldn't be added as a skill, so the rule wasn't applied: There's already a skill named shared\/research-citing/);
   const waiting = ruleProposal(k.proposals().find((x) => x.id === p.id));
   assert.match(waiting.failed!, /already a skill named shared\/research-citing/);
@@ -156,6 +156,34 @@ test("a rule whose steps can't go in isn't applied: a name clash or no installer
   rmSync("skills/_pending", { recursive: true, force: true });
   k.settleProposal(p.id, "approve", undefined, { installSkill });
   assert.deepEqual([R.rulesFor("agent:scout")[0].skill, live("scout/research-citing"), fullMemory("scout")], ["scout/research-citing", true, ""]);
+});
+
+test("a failure after its skill went in takes the skill out again; the same skill already in (a stop before the rules were saved) installs again", () => {
+  reset(); clearSkills();
+  const ask = { change: "add" as const, place: "agent:artificer", text: "Re-sign a pushed commit the signed-amend way", skill: steps("signed-amend"), by: "engine" };
+  const p = k.proposeRule(ask);
+  // The rules can't be written once the skill is in: the rules file is a folder by then.
+  const breaking: typeof installSkill = (d) => {
+    const done = installSkill(d);
+    rmSync(R.RULES_PATH); mkdirSync(R.RULES_PATH); writeFileSync(`${R.RULES_PATH}/x`, "");
+    return done;
+  };
+  assert.throws(() => k.settleProposal(p.id, "approve", undefined, { installSkill: breaking }));
+  rmSync(R.RULES_PATH, { recursive: true }); writeFileSync(R.RULES_PATH, JSON.stringify({ version: 1, rules: [], archive: [], tombstones: [] }));
+  assert.ok(!live("artificer/signed-amend"), "the skill this try put in came out with it");
+  assert.ok(ruleProposal(k.proposals().find((x) => x.id === p.id)).failed, "it waits, with why");
+  k.settleProposal(p.id, "approve", undefined, { installSkill });
+  assert.deepEqual(R.rulesFor("agent:artificer").map((r) => r.skill), ["artificer/signed-amend"]);
+
+  // Stopped between the skill going in and the rules being saved: the same skill is there, word for word, and the next approve goes through.
+  reset(); clearSkills();
+  const q = k.proposeRule({ ...ask, text: "Re-sign pushed commits the signed-amend way" });
+  assert.equal(installSkill({ ...q.skill!, reason: "an earlier try", by: "engine" }).ok, true);
+  k.settleProposal(q.id, "approve", undefined, { installSkill });
+  assert.deepEqual(R.rulesFor("agent:artificer").map((r) => r.skill), ["artificer/signed-amend"]);
+  // Not word for word (someone else's of that name): refused, as before.
+  const other = k.proposeRule({ ...ask, place: "agent:scout", text: "Re-sign the signed-amend way" });
+  assert.throws(() => k.settleProposal(other.id, "approve", undefined, { installSkill }), /already a skill named artificer\/signed-amend/);
 });
 
 test("a trade with steps installs and links its skill; a split whose skill clashes isn't split", () => {

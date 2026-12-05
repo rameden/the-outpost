@@ -824,11 +824,14 @@ export async function proposeKeeps(list: KeepAsk[], run?: string, o: { from?: Ke
 // levels' callers: that module's imports lead back here). Without it, a rule with steps isn't applied.
 // by: who answered. "you" (the default) is a decision on your record; "auto" and "unvetoed" are the
 // levels applying it (applyAuto), which isn't.
-export type SkillInstaller = (d: SkillDraft) => { ok: true } | { ok: false; error: string };
+// What installing gives back: a hash of what went live (for an undo), and how to take it out again if the
+// rule can't be saved after all.
+export type SkillInstaller = (d: SkillDraft) => { ok: true; hash?: string; undo?: () => void } | { ok: false; error: string };
+export type Settled = { ok: true; kept?: string; skill?: { key: string; hash?: string } };
 // note: for an archive proposal, the one note (its words, or its line) this answer is for; without it, all of them.
 // bulk: answered with others at one click ("Approve all", "Keep all"): on the record, but not toward trust.
 export type Settle = { why?: string; reason?: string; installSkill?: SkillInstaller; by?: ApprovedBy; note?: string; bulk?: boolean };
-export function settleProposal(id: string, action: "approve" | "dismiss", text?: string, more: Settle = {}): { ok: true; kept?: string } {
+export function settleProposal(id: string, action: "approve" | "dismiss", text?: string, more: Settle = {}): Settled {
   const list = load();
   const p = list.find((x) => x.id === id);
   if (!p) throw Object.assign(new Error("That's no longer waiting."), { fixable: true });
@@ -1031,7 +1034,7 @@ function shown(list: Evidence[]): ShownEvidence[] {
 // rule names it), then takes out the notes it replaces. Refused (the place is full, the rule is gone,
 // the words are too long, the skill can't go in), nothing changes: the proposal stays, and its card says
 // why. A rule whose steps are in its skill is never applied without them: its lossless check counted them.
-function settleRule(list: Proposal[], p: RuleProposal, action: "approve" | "dismiss", edit: Settle & { text?: string }): { ok: true; kept?: string } {
+function settleRule(list: Proposal[], p: RuleProposal, action: "approve" | "dismiss", edit: Settle & { text?: string }): Settled {
   if (action === "dismiss") {
     rememberDismissed(p.where, p.after || p.before[0] || "", { rule: p.change, reason: edit.reason });
     save(list.filter((x) => x.id !== p.id));
@@ -1049,6 +1052,7 @@ function settleRule(list: Proposal[], p: RuleProposal, action: "approve" | "dism
   let added: string | undefined;
   const s = p.skill && (p.change === "add" || p.change === "trade" || p.change === "split") ? p.skill : undefined;
   const skill = s ? `${s.owner}/${s.name}` : undefined;
+  let installed: { hash?: string; undo?: () => void } | undefined;
   try {
     if (/[\r\n]/.test(String(edit.text ?? "").trim())) throw fixable("A rule is one line: put its steps in a skill.");
     if (s && !edit.installSkill) throw fixable("This rule's steps can't be added as a skill from here, so it wasn't applied.");
@@ -1075,17 +1079,21 @@ function settleRule(list: Proposal[], p: RuleProposal, action: "approve" | "dism
         const how = p.change === "split" ? "split out so the rule stays one line" : p.by === "engine" ? "found in the notes by the rule engine" : "kept with the rule";
         const d = edit.installSkill!({ ...s, reason: `The steps of the rule "${after}", ${how}.`, by: p.by === "engine" ? "engine" : "you" });
         if (!d.ok) throw fixable(`Its steps couldn't be added as a skill, so the rule wasn't applied: ${d.error}`);
+        installed = d;
       }
     });
   } catch (e: any) {
+    // The rules weren't saved: a skill this try put in comes out again, so the next try finds its name free.
+    if (installed) { try { installed.undo?.(); } catch { /* left: installing it again is the same skill */ } }
     if (e?.fixable) { p.failed = String(e.message); save(list); } // it stays waiting, with the reason on its card
+    else { p.failed = `It couldn't be applied: ${String(e?.message ?? e)}`; try { save(list); } catch { /* the reason is in the error */ } }
     throw e;
   }
   for (const n of p.replaces) { try { forgetLine(n.where, n.text); } catch { /* that place is gone: nothing to take out */ } }
   if (added && replaced.length) clearReplaced(added);
   save(list.filter((x) => x.id !== p.id));
   emit({ type: "changed", what: "memory" });
-  return { ok: true, kept: p.name };
+  return { ok: true, kept: p.name, ...(skill && installed ? { skill: { key: skill, ...(installed.hash ? { hash: installed.hash } : {}) } } : {}) };
 }
 
 // At start: a rule approved with notes to replace whose notes weren't all taken out (the camp went down
@@ -1195,6 +1203,8 @@ export function gateProposal(id: string, mark: Mark, more: Pick<Settle, "install
   const list = load();
   const p = list.find((x) => x.id === id);
   if (!p) return 3;
+  // A project's rule with steps always asks, whoever marked it (there are no project skills: they'd be everyone's).
+  if (p.kind === "rule" && p.skill && p.place.startsWith("project:")) mark = { ...mark, projectSteps: true };
   const { level, why } = decide(mark);
   Object.assign(p, { mark, level, levelWhy: why });
   if (level === 2) p.hold = { until: new Date(Date.now() + VETO_HOURS * 3_600_000).toISOString(), why };
@@ -1245,7 +1255,7 @@ function applyAuto(id: string, how: "auto" | "unvetoed", why: string, more: Pick
   const wheres = [...new Set<Where>([p.where, ...(p.kind === "rule" ? p.replaces.map((n) => n.where) : p.kind === "drop" ? p.notes.map((n) => n.where) : [])])];
   const before = new Map(wheres.map((w) => [w, noteRows(w)]));
   const rulesBefore = loadRules().rules;
-  settleProposal(id, "approve", undefined, { by: how, installSkill: more.installSkill });
+  const done = settleProposal(id, "approve", undefined, { by: how, installSkill: more.installSkill });
   // (A rule it retired is in before and not after; one it added, the other way round: putBack undoes both.)
   const rules = p.kind === "rule" ? diffRules(rulesBefore, loadRules().rules) : undefined;
   const kind: AutoKind = p.mark?.kind ?? (p.kind === "keep" ? "note-keep" : p.kind === "drop" ? "note-covered" : "note-merge");
@@ -1254,7 +1264,7 @@ function applyAuto(id: string, how: "auto" | "unvetoed", why: string, more: Pick
     ...(p.mark?.from ? { from: p.mark.from } : {}),
     notes: wheres.map((w) => diffRows(w, before.get(w)!, noteRows(w))).filter((d) => d.removed.length || d.added.length),
     ...(rules ? { rules } : {}),
-    ...(p.kind === "rule" && p.skill && (p.change === "add" || p.change === "trade" || p.change === "split") ? { skill: `${p.skill.owner}/${p.skill.name}` } : {}),
+    ...(done.skill ? { skill: done.skill.key, ...(done.skill.hash ? { skillHash: done.skill.hash } : {}) } : {}),
   };
   changeAuto((f) => { f.changes.push(change); });
   emit({ type: "changed", what: "memory" });
@@ -1408,8 +1418,10 @@ function trip(f: AutoFile, d: Decision) {
 // ones it put in come out, and the rules it touched are put back as they were. A suggestion it
 // dropped is kept; a note it archived goes back where it stood and out of the archive. It counts
 // against its kind and its source (two in a week trips the breaker). A skill the change installed with
-// its rule comes out with it (withdrawSkill: forge.service.ts, passed in by the route).
-export function undoChange(id: string, more: { withdrawSkill?: (owner: string, name: string) => unknown } = {}): AutoChange {
+// its rule comes out with it (withdrawSkill: forge.service.ts, passed in by the route), unless it's been
+// changed since: then it's left, and skillLeft on the change says so.
+type Withdraw = (owner: string, name: string, hash?: string) => "removed" | "changed" | "gone";
+export function undoChange(id: string, more: { withdrawSkill?: Withdraw } = {}): AutoChange {
   const c = loadAuto().changes.find((x) => x.id === id);
   if (!c) throw fixable("That change isn't in the log any more.");
   if (c.undone) throw fixable("That was undone already.");
@@ -1424,12 +1436,20 @@ export function undoChange(id: string, more: { withdrawSkill?: (owner: string, n
     } catch { /* that place is gone */ }
   }
   if (c.rules) putBack(c.rules.before, c.rules.after);
-  if (c.skill && more.withdrawSkill) { const [owner, name] = c.skill.split("/"); try { more.withdrawSkill(owner, name); } catch { /* gone already */ } }
+  let skillLeft: string | undefined;
+  if (c.skill) {
+    const [owner, name] = c.skill.split("/");
+    let out: ReturnType<Withdraw> | "failed" = "failed";
+    if (more.withdrawSkill) { try { out = more.withdrawSkill(owner, name, c.skillHash); } catch { /* left where it is */ } }
+    if (out === "changed") skillLeft = `the skill ${c.skill} was changed since it went in, so it was kept`;
+    else if (out === "failed") skillLeft = `the skill ${c.skill} couldn't be taken out from here, so it was kept`;
+  }
   if (c.archived) unburyRules(c.archived);
   let out = c;
   changeAuto((f) => {
     const x = f.changes.find((y) => y.id === id)!;
     x.undone = new Date().toISOString();
+    if (skillLeft) x.skillLeft = skillLeft;
     out = x;
     const d: Decision = { time: x.undone, kind: c.kind, ...(c.from ? { from: c.from } : {}), ok: false, by: "undo" };
     f.decisions.push(d);

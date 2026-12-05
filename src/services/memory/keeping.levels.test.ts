@@ -318,6 +318,42 @@ test("2c, level 2 with steps: the held add installs its skill as it applies, und
   assert.equal(k.proposals().find((x) => x.id === c2.id)!.level, 3);
 });
 
+test("2c, undo takes out only the skill it installed: one changed since is kept, and the undo says so", () => {
+  reset();
+  rmSync("skills", { recursive: true, force: true });
+  const evidence = [1, 2, 3, 4, 5].map((n, i) => ({ kind: i === 0 ? "correction" : "note", time: new Date(Date.now() - n * 86_400_000).toISOString() }));
+  const p = k.proposeRule({ change: "add", place: "agent:artificer", text: "Re-sign a pushed commit the signed-amend way", skill: { name: "signed-amend", instructions: "1. Amend.\n2. Push with a lease." }, evidence, by: "engine" });
+  k.gateProposal(p.id, { kind: "rule-add", lossless: true, evidence: { pieces: 5, days: 5, strong: true }, underCap: true, from: "engine" }, { installSkill: forge.installSkill });
+  assert.equal(k.applyDue(Date.now() + 25 * 3_600_000, { installSkill: forge.installSkill }), 1);
+  const applied = changes().at(-1)!;
+  assert.match(applied.skillHash ?? "", /^[0-9a-f]{16}$/);
+  // Edited since it went in.
+  writeFileSync("skills/artificer/signed-amend/SKILL.md", readFileSync("skills/artificer/signed-amend/SKILL.md", "utf8") + "3. Check the signature.\n");
+  const undone = k.undoChange(applied.id, { withdrawSkill: forge.withdrawSkill });
+  assert.equal(R.rulesFor("agent:artificer").length, 0, "the rule comes out");
+  assert.match(readFileSync("skills/artificer/signed-amend/SKILL.md", "utf8"), /Check the signature/, "your version stays");
+  assert.equal(undone.skillLeft, "the skill artificer/signed-amend was changed since it went in, so it was kept");
+  assert.equal(changes().find((c) => c.id === applied.id)!.skillLeft, undone.skillLeft);
+});
+
+test("2c, a project's rule with steps always asks: never applied on its own or after a veto window", () => {
+  reset();
+  rmSync("skills", { recursive: true, force: true });
+  writeFileSync(AUTO, JSON.stringify({ changes: [], breakers: [], raised: {}, decisions: Array.from({ length: 20 }, () => ({ time: new Date(Date.now() - 86_400_000).toISOString(), kind: "rule-add", ok: true, by: "you" })) }));
+  const evidence = [1, 2, 3, 4, 5].map((n, i) => ({ kind: i === 0 ? "correction" : "note", time: new Date(Date.now() - n * 86_400_000).toISOString() }));
+  const strong = { kind: "rule-add" as const, lossless: true, evidence: { pieces: 5, days: 5, strong: true }, underCap: true, from: "engine" };
+  const p = k.proposeRule({ change: "add", place: `project:${web.id}`, text: "Deploy the deploy-preview way", skill: { name: "deploy-preview", instructions: "1. Build.\n2. Upload." }, evidence, by: "engine" });
+  assert.equal(p.skill?.owner, "shared");
+  assert.equal(k.gateProposal(p.id, strong, { installSkill: forge.installSkill }), 3, "however strong, and however trusted the kind");
+  const waiting = k.proposals().find((x) => x.id === p.id)!;
+  assert.deepEqual([waiting.mark?.projectSteps, !!waiting.hold, waiting.levelWhy], [true, false, "its steps would go live as a skill for everyone, not just this project"]);
+  assert.equal(k.applyDue(Date.now() + 25 * 3_600_000, { installSkill: forge.installSkill }), 0);
+  assert.deepEqual([R.loadRules().rules.length, existsSync("skills/shared/deploy-preview")], [0, false]);
+  // The same rule without steps is held for its veto (level 1 here, with the trust), as any project rule is.
+  const plain = k.proposeRule({ change: "add", place: `project:${web.id}`, text: "Deploy from the release branch", evidence, by: "engine" });
+  assert.ok(k.gateProposal(plain.id, strong, { installSkill: forge.installSkill }) < 3);
+});
+
 test("2c, a split held for its veto (its kind earned trust) installs its skill as it applies", () => {
   reset();
   rmSync("skills", { recursive: true, force: true });

@@ -22,6 +22,8 @@ const auto: Auto = {
   changes: [
     { id: "c1", time: now, kind: "note-keep", level: 1, how: "auto", where: "agent:scout", name: "Scout's memory", says: 'Kept "Name the page each figure came from"', from: "review", notes: [] },
     { id: "c2", time: now, kind: "rule-add", level: 2, how: "unvetoed", where: "about", name: "Camp-wide rules", says: 'Added a rule: "Show a message before sending it"', notes: [], undone: now },
+    { id: "c3", time: now, kind: "rule-add", level: 2, how: "unvetoed", where: "agent:artificer", name: "Artificer's rules", says: 'Added a rule: "Re-sign the signed-amend way"', notes: [], undone: now,
+      skill: "artificer/signed-amend", skillHash: "0123456789abcdef", skillLeft: "the skill artificer/signed-amend was changed since it went in, so it was kept" },
   ],
   held: [{ id: "p9", where: "about", name: "Camp-wide rules", says: 'Added a rule: "Ask before posting"', until: new Date(Date.now() + 20 * 3_600_000).toISOString(), why: "strong evidence" }],
   breakers: [{ key: "from:crew", says: "Notes from lessons after delegated work", since: now }],
@@ -36,6 +38,7 @@ test("the strip: each change with its undo, the held ones with stop and apply no
   expect(changes.getAllByRole("listitem").map((li) => li.textContent)).toEqual([
     expect.stringMatching(/^Kept "Name the page each figure came from" · Scout's memory · today, .*Undo$/),
     expect.stringMatching(/^Added a rule: "Show a message before sending it" · Camp-wide rules · today, .*, after 24 hours with no veto\s*Undone$/),
+    expect.stringMatching(/Undone: the skill artificer\/signed-amend was changed since it went in, so it was kept$/),
   ]);
   fireEvent.click(changes.getByRole("button", { name: 'Undo: Kept "Name the page each figure came from"' }));
   await waitFor(() => expect(posts.at(-1)).toEqual({ path: "/api/memory/auto/undo", body: { id: "c1" } }));
