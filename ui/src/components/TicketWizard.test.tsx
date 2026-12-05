@@ -40,7 +40,7 @@ afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
 const S = {
   characters: [{ id: "quartermaster", name: "Quartermaster", emoji: "🎒", role: "Plans" }, { id: "scout", name: "Scout", emoji: "🔭", role: "Researches." }, { id: "artificer", name: "Artificer", emoji: "🔧", role: "Builds." }],
-  history: { projects: [{ id: "general", name: "General" }, { id: "p1", name: "Web app", links: ["web"] }, { id: "p2", name: "Docs", links: ["docs"], settings: { review: "on" } }], conversations: [] },
+  history: { projects: [{ id: "general", name: "General" }, { id: "p1", name: "Web app", links: ["web"] }, { id: "p2", name: "Docs", links: ["docs"], settings: { review: "on" } }, { id: "p3", name: "Both", links: ["web", "docs"] }], conversations: [] },
   settings: { reviewChanges: false, jiraWrite: { on: true, startStatus: "In Progress", prStatus: "" } },
   jira: { connected: true },
 } as unknown as CampState;
@@ -64,7 +64,8 @@ test("Next, Next, Next, Start: every step is filled in, and what's sent is what 
   expect(steps()[1].getAttribute("aria-current")).toBe("step");
   next("Where");
   // 3: the first project with a folder, in a new worktree named after the ticket.
-  expect((within(dialog).getByLabelText("Project") as HTMLSelectElement).value).toBe("p1");
+  expect(within(dialog).getByRole("button", { name: "Project: Web app" })).toBeTruthy();
+  expect(within(dialog).getByRole("radio", { name: "New worktree on" }).getAttribute("aria-checked")).toBe("true");
   await waitFor(() => expect((within(dialog).getByLabelText("Branch") as HTMLInputElement).placeholder).toBe("MP-544-open-button-on-file-citations"));
   next("Who");
   // 4: the Quartermaster, with review as the project and camp have it.
@@ -103,10 +104,13 @@ test("anything can be changed on the way: the criteria, the notes, where, who, a
   fireEvent.change(within(dialog).getByLabelText("Anything else the crew should know"), { target: { value: "Leave the old nav alone." } });
   next("Where");
   // A project whose folder is read-only has no branch to make.
-  fireEvent.change(within(dialog).getByLabelText("Project"), { target: { value: "p2" } });
+  fireEvent.click(within(dialog).getByRole("button", { name: "Project: Web app" }));
+  fireEvent.click(within(dialog).getByRole("radio", { name: "Docs" }));
   await waitFor(() => expect(within(dialog).queryByLabelText("Branch")).toBeNull());
-  expect(within(dialog).getByText(/no git repository the crew may edit/)).toBeTruthy();
-  fireEvent.change(within(dialog).getByLabelText("Project"), { target: { value: "p1" } });
+  expect(within(dialog).getByText(/git repository the crew may edit/)).toBeTruthy();
+  expect(within(dialog).getByText("read-only")).toBeTruthy();
+  fireEvent.click(within(dialog).getByRole("button", { name: "Project: Docs" }));
+  fireEvent.click(within(dialog).getByRole("radio", { name: "Web app" }));
   fireEvent.change(await within(dialog).findByLabelText("Branch"), { target: { value: "feat/open-button" } });
   next("Who");
   fireEvent.click(within(dialog).getByText(/Have the Warden review the changes before it reports/)); // ask for a review, this once
@@ -146,6 +150,40 @@ test("what's sent, from what was chosen", () => {
   expect(kickoff({ ...base, who: "scout", review: true })).toEqual({ text: "@scout Do it.", attachments: [{ kind: "file", ...attachment }], jira: "MP-1" });
   expect(kickoff({ ...base, key: "MAE-2", who: "quartermaster", review: null })).toEqual({ text: "Do it.", attachments: [{ kind: "file", ...attachment }], ticket: "MAE-2" }); // Mae's own: no Jira
   expect(kickoff({ ...base, who: "quartermaster", review: null, project: "p1", repos: ["web", "api"] }).workspaces).toEqual({ web: { mode: "new", branch: "MP-1-x" }, api: { mode: "new", branch: "MP-1-x" } });
+  expect(kickoff({ ...base, who: "quartermaster", review: null, project: "p1", without: ["docs"] }).without).toEqual(["docs"]);
+  expect("without" in kickoff({ ...base, who: "quartermaster", review: null, without: [] })).toBe(false);
+});
+
+test("where: each of the project's folders is a card that can be switched off, and your own checkout is a choice", async () => {
+  const onStarted = vi.fn();
+  render(<TicketWizard S={S} start={{ key: "MP-544", summary: "Open button on file citations" }} onClose={() => {}} onStarted={onStarted} />);
+  const dialog = screen.getByRole("dialog", { name: "Start a ticket" });
+  await within(dialog).findByLabelText("Criterion 1");
+  next("Where");
+  fireEvent.click(within(dialog).getByRole("button", { name: "Project: Web app" }));
+  fireEvent.click(within(dialog).getByRole("radio", { name: "Both" }));
+  // A card for each folder: web on the new branch, docs (read-only) on its own branch.
+  const web = await within(dialog).findByRole("group", { name: "web" });
+  await waitFor(() => expect(web.textContent).toContain("MP-544-open-button-on-file-citations"));
+  expect(within(dialog).getByRole("group", { name: "docs" }).textContent).toContain("main");
+  // Use none, then all: with every folder off there's no branch to make.
+  fireEvent.click(within(dialog).getByRole("button", { name: "Use none" }));
+  expect(within(dialog).queryByLabelText("Branch")).toBeNull();
+  expect(within(dialog).getByText(/Every folder is switched off/)).toBeTruthy();
+  fireEvent.click(within(dialog).getByRole("button", { name: "Use all" }));
+  // Leave docs out, and work in your own checkout of web.
+  fireEvent.click(within(dialog).getByRole("switch", { name: "Use docs" }));
+  expect(within(dialog).getByRole("group", { name: "docs" }).textContent).toContain("not used");
+  fireEvent.click(within(dialog).getByRole("radio", { name: "Your checkout, as it stands" }));
+  expect(within(dialog).getByRole("group", { name: "web" }).textContent).toContain("main");
+  next("Who"); next("Start");
+  expect(dialog.querySelector(".wizard-summary")!.textContent).toContain("Both · your own checkout · without docs");
+  fireEvent.click(within(dialog).getByRole("button", { name: "Start the work" }));
+  await waitFor(() => expect(onStarted).toHaveBeenCalledWith("run1"));
+  const sent = calls.find((c) => c.url === "/api/send")!.body;
+  expect(sent.project).toBe("p3");
+  expect(sent.without).toEqual(["docs"]);
+  expect(sent.workspaces).toBeUndefined();
 });
 
 test("what's sent for a Linear issue carries `linear` in place of `jira`", () => {
@@ -165,7 +203,7 @@ test("searching narrows the tickets; a project that reviews by default says so",
   fireEvent.click(within(dialog).getByRole("option", { name: /MP-601/ }));
   await within(dialog).findByLabelText("Criterion 1");
   next("Where");
-  expect((within(dialog).getByLabelText("Project") as HTMLSelectElement).value).toBe("p2"); // the one you used last
+  expect(within(dialog).getByRole("button", { name: "Project: Docs" })).toBeTruthy(); // the one you used last
   next("Who");
   expect((within(dialog).getByRole("checkbox") as HTMLInputElement).checked).toBe(true);
   expect(within(dialog).getByText(/\(on for this project\)/)).toBeTruthy();
