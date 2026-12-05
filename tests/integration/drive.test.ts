@@ -287,6 +287,23 @@ test("the retro reads what you typed and what reviewers said, and what it propos
   assert.deepEqual([quiet.requests, quiet.proposed, called], [0, [], false], "a week with nothing asked calls no model");
 });
 
+test("the retro shows the model the notes about the week's work, however old, and the rules in force, not the newest 3,000 characters", async () => {
+  const { setProjectNotes, projectNotes } = await import("../../src/services/projects/projects.service.ts");
+  const Rules = await import("../../src/stores/rules.store.ts");
+  const was = projectNotes(project.id);
+  const filler = Array.from({ length: 60 }, (_, i) => `- 2026-02-${String((i % 27) + 1).padStart(2, "0")} Calendar invites go out from the shared inbox, batch ${i + 1}`);
+  setProjectNotes(project.id, ["- 2026-01-02 Secondary buttons use the neutral color", ...filler].join("\n"));
+  const rule = Rules.addRule({ place: `project:${project.id}`, text: "Open a pull request for every change" });
+  try {
+    let asked = "";
+    await R.runRetro(project.id, "2026-11-09", async (system, prompt) => { if (!/how-to/.test(system)) asked = prompt; return "[]"; });
+    const known = asked.slice(asked.indexOf("Already in the notes:"));
+    assert.ok(filler.join("\n").length > 3000, "(the old note is past the newest 3,000 characters)");
+    assert.match(known, /Secondary buttons use the neutral color/);
+    assert.match(known, /Rules already in force \(loaded in every prompt\):\n- Open a pull request for every change/);
+  } finally { setProjectNotes(project.id, was); Rules.removeRule(rule.id); }
+});
+
 test("work asked for again and again becomes one draft how-to, and never one that's waiting or was turned down", async () => {
   const F = await import("../../src/services/skills/forge.service.ts");
   const draft = {
