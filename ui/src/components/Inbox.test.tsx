@@ -52,7 +52,8 @@ test("Keep all and Dismiss all say how many they act on; dismissing asks once; a
   // Keep all keeps the new lines as written; the tidy rewrites, so it's approved on its own card.
   answer = (_url, body) => body?.id === "k2" ? { status: 400, json: { error: "That's no longer waiting." } } : { json: { ok: true } };
   await act(async () => { fireEvent.click(memory.getByRole("button", { name: "Keep all 3" })); });
-  expect(calls.map((c) => c.body)).toEqual([{ id: "k1", action: "approve" }, { id: "k2", action: "approve" }]); // it stopped at the one that failed
+  // it stopped at the one that failed; each is sent as bulk, so its source's trust doesn't count it
+  expect(calls.map((c) => c.body)).toEqual([{ id: "k1", action: "approve", bulk: true }, { id: "k2", action: "approve", bulk: true }]);
   expect(memory.getByRole("alert").textContent).toBe("Kept 1 of 3; the rest are still here. What went wrong: That's no longer waiting.");
   expect(refresh).toHaveBeenCalledTimes(1); // fetched again, so the list shows what's still waiting
 
@@ -61,7 +62,7 @@ test("Keep all and Dismiss all say how many they act on; dismissing asks once; a
   expect(calls).toEqual([]); // nothing yet: it asks first
   const dialog = screen.getByRole("alertdialog", { name: "Dismiss all 4 suggestions?" });
   await act(async () => { fireEvent.click(within(dialog).getByRole("button", { name: "Dismiss all 4" })); });
-  expect(calls.map((c) => c.body)).toEqual(["k1", "k2", "k3", "t1"].map((id) => ({ id, action: "dismiss" })));
+  expect(calls.map((c) => c.body)).toEqual(["k1", "k2", "k3", "t1"].map((id) => ({ id, action: "dismiss" }))); // a no counts as one, bulk or not
   expect(memory.queryByRole("alert")).toBeNull();
   expect(refresh).toHaveBeenCalledTimes(2);
 });

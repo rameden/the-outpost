@@ -26,15 +26,17 @@ export type KeptHow = "remember" | "feedback" | "suggestion" | "you" | "tidy" | 
 export type KeptSource = { kind: "pr-review"; repo: string; reviewers: string[]; prs: number[] };
 // project: for a crew member's note, the project its conversation was filed under when it was kept
 // (the rule engine's placement reads it: rules.service.ts, keptIn).
-export type KeptLine = { time: string; where: Where; text: string; how: KeptHow; run?: string; source?: KeptSource; project?: string };
+// from: who suggested it, for a suggested note kept (levels.service.ts, KeepFrom): a PR study's or a
+// debrief's makes it external to the rule engine (evidence.store.ts, externalOrigin).
+export type KeptLine = { time: string; where: Where; text: string; how: KeptHow; run?: string; source?: KeptSource; project?: string; from?: string };
 
 const LOG = join("camp", "memory-log.jsonl");
 // A line by its words alone: no dash, date or pin, so it's the same line whether or not it's pinned.
 export const norm = (text: string) => text.replace(/^-\s*(\d{4}-\d{2}-\d{2}\s+)?(📌\s*)?/u, "").replace(/\s+/g, " ").trim().toLowerCase();
 
-export function logKept(where: Where, text: string, how: KeptHow, run?: string, source?: KeptSource, project?: string) {
+export function logKept(where: Where, text: string, how: KeptHow, run?: string, source?: KeptSource, project?: string, from?: string) {
   try {
-    const line: KeptLine = { time: new Date().toISOString(), where, text: text.replace(/\s+/g, " ").trim().slice(0, 600), how, ...(run ? { run } : {}), ...(source ? { source } : {}), ...(project ? { project } : {}) };
+    const line: KeptLine = { time: new Date().toISOString(), where, text: text.replace(/\s+/g, " ").trim().slice(0, 600), how, ...(run ? { run } : {}), ...(source ? { source } : {}), ...(project ? { project } : {}), ...(from ? { from } : {}) };
     appendLine(LOG, JSON.stringify(line));
     recordEvidence(fromKept(line)); // every note kept is evidence for the rules (evidence.store.ts)
   } catch { /* a missing origin is no loss */ }

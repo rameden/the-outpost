@@ -655,3 +655,44 @@ test("the night weighs the last 90 days of evidence, and notes however old", () 
   assert.ok(!texts.includes("an old correction about pushing"), "evidence older than 90 days is left out");
   assert.ok(texts.includes("A note from long ago about pushing"), "notes aren't windowed");
 });
+
+test("a strong group drawn only from PR studies and debriefs is put to you; one piece of your own work here and it waits out a veto as before", async () => {
+  reset();
+  const out = { external: true as const };
+  const external = [
+    { ...note("about", "Main is never pushed to directly", 1), ...out }, { ...note("agent:quartermaster", "Don't push to main, open a pull request", 2), ...out },
+    ev("correction", "you pushed to main again", 3, out), ev("correction", "you pushed to main without a PR", 4, out), ev("rating", "pushed straight to main", 5, out),
+  ];
+  assert.equal(E.weigh(external).external, true);
+  const r = await E.runEngine({ pieces: external, rules: [], likeness: byTopic, ask: drafter() });
+  assert.deepEqual(r.levels, { 1: 0, 2: 0, 3: 1 });
+  const asked = k.proposals().find((p) => p.kind === "rule" && p.after === RULES.push)!;
+  assert.deepEqual([asked.level, asked.mark?.evidence], [3, { pieces: 5, days: 5, strong: true, external: true }]);
+  assert.match(asked.levelWhy ?? "", /PR studies or ticket debriefs/);
+
+  // Mixed: the correction is from a run of yours, so it goes as before.
+  reset();
+  const mixed = external.map((p, i) => (i === 2 ? { ...p, external: undefined } : p));
+  assert.equal(E.weigh(mixed).external, false);
+  const m = await E.runEngine({ pieces: mixed, rules: [], likeness: byTopic, ask: drafter() });
+  assert.deepEqual(m.levels, { 1: 0, 2: 1, 3: 0 });
+  assert.deepEqual(k.proposals().find((p) => p.kind === "rule")!.mark?.evidence, { pieces: 5, days: 5, strong: true });
+});
+
+test("a note kept from a debrief or a PR study is external to the engine, in its place and in the evidence log; your own isn't", async () => {
+  reset();
+  const near = async (_t: string, others: string[]) => others.map(() => 0.1);
+  const notAsked = async () => { throw new Error("the model isn't asked here"); };
+  const [debrief] = await k.proposeKeeps([{ where: "agent:scribe", text: "Release notes list every migration" }], undefined, { from: "debrief", near, ask: notAsked });
+  const [mine] = await k.proposeKeeps([{ where: "agent:scribe", text: "Spell every word the British way" }], undefined, { from: "suggestion", near, ask: notAsked });
+  k.settleProposal(debrief.id, "approve");
+  k.settleProposal(mine.id, "approve");
+  const live = E.livePieces();
+  assert.equal(live.find((p) => p.kind === "note" && p.text === "Release notes list every migration")?.external, true);
+  assert.equal(live.find((p) => p.kind === "note" && p.text === "Spell every word the British way")?.external, undefined);
+  // Once the note is gone, its kept line in the evidence log still says where it came from.
+  writeMemory("scribe", "");
+  const evidence = E.livePieces().filter((p) => p.kind === "kept");
+  assert.equal(evidence.find((p) => p.text === "Release notes list every migration")?.external, true);
+  assert.equal(evidence.find((p) => p.text === "Spell every word the British way")?.external, undefined);
+});

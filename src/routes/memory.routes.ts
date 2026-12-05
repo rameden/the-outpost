@@ -20,7 +20,7 @@ import { logKept, writeAbout } from "../stores/memlog.store.js";
 import { placeHealth, ruleHealth } from "../stores/rulehealth.store.js";
 import { kindOf, type RulePlace } from "../stores/rules.store.js";
 import { fixableOr, refuse, send } from "../utils/http.js";
-import { optionalText, sent, strings, text, whole } from "../utils/body.js";
+import { isTrue, optionalText, sent, strings, text, whole } from "../utils/body.js";
 import { get, notFound, post, type Route } from "./router.js";
 
 // What the memory services throw: an error you can put right, or a place in memory that isn't there, is a 400.
@@ -93,8 +93,9 @@ export const memoryRoutes: Route[] = [
   post("/api/memory/auto/undo", { id: text }, ({ res, body }) => send(res, 200, { ok: true, change: undoChange(body.id) }), { fails: memoryFault }),
   post("/api/memory/auto/raise", { key: text }, ({ res, body }) => { raiseBreaker(body.key); return send(res, 200, { ok: true }); }, { fails: memoryFault }),
   // A rule change takes why (your edit of it) and reason (why you turned it down) too; an archive proposal, note (one note's words, to answer it alone).
-  post("/api/memory/proposal", { id: text, action: sent, text: optionalText, why: optionalText, reason: optionalText, note: optionalText }, ({ res, body }) =>
-    send(res, 200, settleProposal(body.id, body.action === "approve" ? "approve" : "dismiss", body.text, { why: body.why, reason: body.reason, note: body.note, draftSkill })), { fails: memoryFault }),
+  // bulk (true only): answered as one of several at one click ("Keep all"), so it doesn't count toward trust.
+  post("/api/memory/proposal", { id: text, action: sent, text: optionalText, why: optionalText, reason: optionalText, note: optionalText, bulk: isTrue }, ({ res, body }) =>
+    send(res, 200, settleProposal(body.id, body.action === "approve" ? "approve" : "dismiss", body.text, { why: body.why, reason: body.reason, note: body.note, draftSkill, bulk: body.bulk })), { fails: memoryFault }),
   post("/api/memory/care", { tidy: sent, suggest: sent, auto: sent }, ({ res, body }) => { setMemoryCare({ tidy: body.tidy, suggest: body.suggest, auto: body.auto }); return send(res, 200, { ok: true, memoryCare: memoryCare() }); }, { fails: memoryFault }),
 
   post("/api/memory/meaning", { on: sent }, ({ res, body }) => {
