@@ -51,7 +51,7 @@ import { pausedUntil } from "../../stores/limits.store.js";
 import { decide, dismissed, gateProposal, limitOf, memoryOverview, proposals, proposeDrop, proposeMerge, proposeRule, type NoteRef, type RuleSkill } from "./keeping.service.js";
 import { lossless as losslessCheck } from "./lossless.service.js";
 import type { Level, Mark, Strength } from "./levels.service.js";
-import { draftSkill } from "../skills/forge.service.js";
+import { installSkill, skillProblem } from "../skills/forge.service.js";
 
 // ---------- The bars ----------
 // Set against the outposts' memory by reading scripts/rule-groups.ts's groups by hand (12/05/2026: 259
@@ -340,7 +340,7 @@ const weightOf = (w: Weight) => (w.strong ? 1000 : 0) + (w.candidate ? 100 : 0) 
 
 // ---------- Putting it to you ----------
 // How an outcome becomes a proposal, through keeping's producers, then through the levels (gateProposal)
-// with its mark: a rule add through proposeRule (a procedure's steps as a skill waiting for review); notes
+// with its mark: a rule add through proposeRule (a procedure's steps riding on it, to go live with it); notes
 // merged through proposeMerge; notes a rule already says through proposeDrop. Each returns the proposal's
 // id and the level it got (an id alone, from a stand-in, is counted as asking). Swapped out in tests.
 export type Proposed = string | { id: string; level: Level } | null;
@@ -358,17 +358,15 @@ export function markOf(x: Outcome): Mark {
 }
 export const keepingProposer: Proposer = {
   rule(o) {
-    if (o.skill) {
-      const d = draftSkill({ ...o.skill, reason: `The steps of the rule "${o.text}", found in the notes by the rule engine.`, by: "engine" });
-      if (!d.ok) return null;
-    }
+    // Steps under a name no skill can have are no proposal: the rule could never go in with them.
+    if (o.skill && skillProblem(o.skill.owner, o.skill.name)) return null;
     const found = markOf(o), out = found.kind === "rule-trade" ? weakestIn(o.place) : null;
     // Trading out a guardrail or a style rule asks: it may be quiet because it works.
     const mark = out && kindOfRule(out.rule) !== "contextual" ? { ...found, preventive: true } : found;
     const p = out
-      ? proposeRule({ change: "trade", place: o.place, rules: [out.rule.id], text: o.text, why: o.why, reason: tradeReason(out.health), replaces: o.replaces, evidence: o.evidence, by: "engine" })
-      : proposeRule({ change: "add", place: o.place, text: o.text, why: o.why, replaces: o.replaces, evidence: o.evidence, by: "engine" });
-    return { id: p.id, level: gateProposal(p.id, mark) };
+      ? proposeRule({ change: "trade", place: o.place, rules: [out.rule.id], text: o.text, why: o.why, reason: tradeReason(out.health), ...(o.skill ? { skill: o.skill } : {}), replaces: o.replaces, evidence: o.evidence, by: "engine" })
+      : proposeRule({ change: "add", place: o.place, text: o.text, why: o.why, ...(o.skill ? { skill: o.skill } : {}), replaces: o.replaces, evidence: o.evidence, by: "engine" });
+    return { id: p.id, level: gateProposal(p.id, mark, { installSkill }) };
   },
   async merge(o) {
     const text = o.lines.map((l) => `- ${l.text}`).join("\n");

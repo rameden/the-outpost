@@ -3,7 +3,7 @@
 // reason. Also: remember's propose_rule, pins becoming proposals once, and About you's floor.
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { enterSandbox } from "../../../tests/helpers/sandbox.ts";
 
 enterSandbox("keeping-rules");
@@ -17,7 +17,7 @@ const { withExpedition } = await import("../run/context.service.ts");
 const { rl } = await import("../../tools/tools.tool.ts");
 after(() => rl.close());
 
-const { draftSkill } = await import("../skills/forge.service.ts");
+const { installSkill, approveSkill, draftSkill, pendingSkills } = await import("../skills/forge.service.ts");
 const remember = (id: string, input: object) => rememberTool(id, k.keeper).run!(input).then(String); // wired as roster.ts wires it
 const web = c.addProject({ name: "Web app" });
 const reset = () => { writeFileSync(R.RULES_PATH, JSON.stringify({ version: 1, rules: [], archive: [], tombstones: [] })); writeFileSync("camp/memory-proposals.json", "[]"); writeFileSync("camp/memory-dismissed.json", "[]"); };
@@ -56,7 +56,7 @@ test("reword, move, merge, split, retire and trade, each applied through the rul
   reset();
   const a = R.addRule({ place: "agent:scout", text: "Cite sources", why: "So answers can be checked" });
   const b = R.addRule({ place: "agent:scout", text: "Link every source you cite" });
-  const settle = (p: { id: string }, text?: string, more?: { why?: string; reason?: string }) => k.settleProposal(p.id, "approve", text, { ...more, draftSkill });
+  const settle = (p: { id: string }, text?: string, more?: { why?: string; reason?: string }) => k.settleProposal(p.id, "approve", text, { ...more, installSkill });
 
   const reword = k.proposeRule({ change: "reword", rules: [a.id], text: "Cite a source for every claim" });
   assert.deepEqual([reword.before, reword.after, reword.why], [["Cite sources"], "Cite a source for every claim", "So answers can be checked"]);
@@ -78,7 +78,8 @@ test("reword, move, merge, split, retire and trade, each applied through the rul
   assert.equal(split.skill!.owner, "shared", "a camp rule's steps go to everyone's skills");
   settle(split);
   assert.equal(R.rulesFor("camp")[0].skill, "shared/research-citing");
-  assert.match(readFileSync("skills/_pending/shared/research-citing/SKILL.md", "utf8"), /created_by: you[\s\S]*1\. Quote\./, "the steps wait for your review as a skill");
+  assert.match(readFileSync("skills/shared/research-citing/SKILL.md", "utf8"), /created_by: you[\s\S]*1\. Quote\./, "the steps go live with the rule");
+  assert.ok(!existsSync("skills/_pending/shared/research-citing"), "not left waiting apart from the rule");
   assert.deepEqual(R.rulesFor("camp")[0].history.map((h) => h.change), ["added", "reworded", "merged", "moved", "split"]);
 
   const c2 = R.addRule({ place: "camp", text: "Keep answers short" });
@@ -96,6 +97,97 @@ test("reword, move, merge, split, retire and trade, each applied through the rul
   assert.equal(k.proposals().length, 0);
   // A rule that's gone can't be changed.
   assert.throws(() => k.proposeRule({ change: "reword", rules: [a.id], text: "x y z" }), /no rule/);
+});
+
+// ---------- A rule with steps: its skill goes in with it, or neither does ----------
+const clearSkills = () => { rmSync("skills", { recursive: true, force: true }); rmSync("camp/skills-passed.json", { force: true }); };
+const steps = (name: string) => ({ name, description: "Add a signature to a pushed commit", instructions: "1. git commit --amend -S --no-edit\n2. git push --force-with-lease" });
+const live = (key: string) => existsSync(`skills/${key}/SKILL.md`);
+
+test("an engine add with steps: nothing waits in the Skills inbox; approving installs the skill and links it; dismissing leaves no skill", () => {
+  reset(); clearSkills();
+  writeMemory("artificer", "- 2026-11-25 Re-sign a pushed commit: git commit --amend -S --no-edit, then git push --force-with-lease\n- 2026-12-02 The api repo needs Docker");
+  const ask = { change: "add" as const, place: "agent:artificer", text: "To sign a pushed commit, follow the signed-amend skill", skill: steps("signed-amend"), by: "engine",
+    replaces: [{ where: "agent:artificer", text: "Re-sign a pushed commit: git commit --amend -S --no-edit, then git push --force-with-lease" }] };
+  const p = k.proposeRule(ask);
+  assert.deepEqual(p.skill, { owner: "artificer", ...steps("signed-amend") }, "the steps ride on the proposal, owned by the rule's crew member");
+  assert.deepEqual([pendingSkills(), live("artificer/signed-amend")], [[], false], "nothing written until the rule is settled");
+
+  // Dismissed: no skill anywhere.
+  k.settleProposal(p.id, "dismiss");
+  assert.deepEqual([pendingSkills(), live("artificer/signed-amend"), R.loadRules().rules.length], [[], false, 0]);
+  assert.match(fullMemory("artificer"), /--force-with-lease/, "the notes stay");
+
+  // Approved: the rule and its skill together, linked, and the note it replaces taken out.
+  writeFileSync("camp/memory-dismissed.json", "[]");
+  const q = k.proposeRule(ask);
+  k.settleProposal(q.id, "approve", undefined, { installSkill });
+  const [rule] = R.rulesFor("agent:artificer");
+  assert.equal(rule.skill, "artificer/signed-amend");
+  assert.match(readFileSync("skills/artificer/signed-amend/SKILL.md", "utf8"), /name: signed-amend[\s\S]*created_by: engine[\s\S]*git commit --amend -S --no-edit/);
+  assert.doesNotMatch(readFileSync("skills/artificer/signed-amend/SKILL.md", "utf8"), /^(proposed|reason):/m, "no review lines on a live skill");
+  assert.deepEqual(pendingSkills(), []);
+  assert.equal(fullMemory("artificer"), "- 2026-12-02 The api repo needs Docker");
+});
+
+test("a rule whose steps can't go in isn't applied: a name clash or no installer leaves it waiting with the reason, notes and rules untouched", () => {
+  reset(); clearSkills();
+  writeMemory("scout", "- 2026-11-20 Cite: quote, link, date it");
+  const p = k.proposeRule({ change: "add", place: "agent:scout", text: "Cite the research-citing way", skill: { name: "research-citing", instructions: "1. Quote.\n2. Link.\n3. Date it." }, by: "engine",
+    replaces: [{ where: "agent:scout", text: "Cite: quote, link, date it" }] });
+  // From somewhere that can't install a skill: refused, never applied alone.
+  assert.throws(() => k.settleProposal(p.id, "approve"), /can't be added as a skill from here/);
+  assert.equal(R.loadRules().rules.length, 0);
+  // A skill of that name is live already (another owner's): refused, the reason on its card.
+  assert.deepEqual(installSkill({ owner: "shared", name: "research-citing", description: "Someone else's", instructions: "Other steps", reason: "x" }), { ok: true });
+  assert.throws(() => k.settleProposal(p.id, "approve", undefined, { installSkill }), /couldn't be added as a skill, so the rule wasn't applied: There's already a skill named shared\/research-citing/);
+  const waiting = ruleProposal(k.proposals().find((x) => x.id === p.id));
+  assert.match(waiting.failed!, /already a skill named shared\/research-citing/);
+  assert.equal(R.loadRules().rules.length, 0, "no rule without its steps");
+  assert.equal(fullMemory("scout"), "- 2026-11-20 Cite: quote, link, date it", "the note it would replace is still there");
+  assert.match(readFileSync("skills/shared/research-citing/SKILL.md", "utf8"), /Other steps/, "the live skill isn't written over");
+  assert.ok(!live("scout/research-citing"));
+  // One of that owner and name waiting in the Skills inbox: refused too (approving it would write over the steps).
+  rmSync("skills/shared", { recursive: true, force: true });
+  draftSkill({ owner: "scout", name: "research-citing", description: "Waiting", instructions: "Waiting steps", reason: "x" });
+  assert.throws(() => k.settleProposal(p.id, "approve", undefined, { installSkill }), /waiting for review/);
+  assert.equal(R.loadRules().rules.length, 0);
+  // Cleared: it goes in, with its skill.
+  rmSync("skills/_pending", { recursive: true, force: true });
+  k.settleProposal(p.id, "approve", undefined, { installSkill });
+  assert.deepEqual([R.rulesFor("agent:scout")[0].skill, live("scout/research-citing"), fullMemory("scout")], ["scout/research-citing", true, ""]);
+});
+
+test("a trade with steps installs and links its skill; a split whose skill clashes isn't split", () => {
+  reset(); clearSkills();
+  const weak = R.addRule({ place: "camp", text: "Keep answers short" });
+  const t = k.proposeRule({ change: "trade", place: "camp", rules: [weak.id], text: "Deploy the deploy-preview way", skill: { name: "deploy-preview", instructions: "1. Build.\n2. Upload to staging." }, by: "engine" });
+  assert.equal(t.skill?.owner, "shared");
+  k.settleProposal(t.id, "approve", undefined, { installSkill });
+  assert.deepEqual(R.rulesFor("camp").map((r) => [r.text, r.skill]), [["Deploy the deploy-preview way", "shared/deploy-preview"]]);
+  assert.ok(live("shared/deploy-preview"));
+
+  const r = R.addRule({ place: "agent:scout", text: "Cite sources: quote, link, date" });
+  const split = k.proposeRule({ change: "split", rules: [r.id], text: "Cite sources the deploy-preview way", skill: { name: "deploy-preview", instructions: "1. Quote." } });
+  assert.throws(() => k.settleProposal(split.id, "approve", undefined, { installSkill }), /already a skill named shared\/deploy-preview/);
+  assert.deepEqual(R.rulesFor("agent:scout").map((x) => [x.text, x.skill]), [["Cite sources: quote, link, date", undefined]], "the rule keeps its steps until its skill can take them");
+  assert.ok(ruleProposal(k.proposals().find((x) => x.id === split.id)).failed);
+  k.settleProposal(split.id, "dismiss");
+  assert.ok(!live("scout/deploy-preview"));
+});
+
+test("proposals and inbox skills from before rules carried their steps still load and settle as before", () => {
+  reset(); clearSkills();
+  // An engine add from before: no skill on it, its steps drafted to the Skills inbox apart from it.
+  draftSkill({ owner: "artificer", name: "signed-amend", description: "Re-sign", instructions: "1. Amend.", reason: "The steps of the rule", by: "engine" });
+  writeFileSync("camp/memory-proposals.json", JSON.stringify([
+    { id: "old-add", kind: "rule", change: "add", where: "agent:artificer", name: "Artificer's rules", created: "2026-12-01T00:00:00.000Z", place: "agent:artificer", after: "Re-sign pushed commits the signed-amend way", by: "engine", before: [], evidence: [], replaces: [] },
+  ]));
+  k.settleProposal("old-add", "approve", undefined, { installSkill });
+  assert.deepEqual(R.rulesFor("agent:artificer").map((r) => [r.text, r.skill]), [["Re-sign pushed commits the signed-amend way", undefined]]);
+  assert.deepEqual(pendingSkills().map((x) => `${x.owner}/${x.name}`), ["artificer/signed-amend"], "the inbox skill waits as it did");
+  assert.equal(approveSkill("artificer", "signed-amend"), true);
+  assert.ok(live("artificer/signed-amend"));
 });
 
 test("each kind dismissed: nothing changes, it's remembered with your reason, and it isn't proposed again", async () => {

@@ -29,6 +29,7 @@ export type AutoChange = {
   id: string; time: string; kind: AutoKind; level: Level; how: "auto" | "unvetoed";
   where: Where; name: string; says: string; from?: string; why?: string;
   notes: NoteDiff[]; rules?: { before: Rule[]; after: Rule[] }; archived?: RetiredRule[]; shelved?: { where: Where; row: string; at: number }; dropped?: { where: Where; text: string; like: string };
+  skill?: string; // "owner/name": the skill the rule's change installed with it, taken out again on an undo
   undone?: string;
 };
 export type Breaker = { key: string; time: string };

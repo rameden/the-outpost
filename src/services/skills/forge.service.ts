@@ -101,24 +101,70 @@ export function triggersLine(triggers: SkillDraft["triggers"]): string {
   return list.length ? `triggers: ${[...new Set(list)].slice(0, 6).join(", ")}\n` : "";
 }
 
-// Put a skill in the waiting pile. The Quartermaster does it through propose_skill; the weekly
-// retro does it when the same kind of work keeps being asked for (reports.service.ts). Either way it waits
-// for you.
-export function draftSkill({ owner, name, description, triggers, instructions, reason, by }: SkillDraft): { ok: true; replaces: boolean } | { ok: false; error: string } {
-  if (!owners().includes(owner)) return { ok: false, error: `Unknown owner '${owner}'. Use one of: ${owners().join(", ")}.` };
-  if (!NAME_RE.test(name)) return { ok: false, error: `Skill names must be kebab-case (got '${name}').` };
+// Why a skill can't be drafted under this owner and name, or null when it can.
+export function skillProblem(owner: string, name: string): string | null {
+  if (!owners().includes(owner)) return `Unknown owner '${owner}'. Use one of: ${owners().join(", ")}.`;
+  if (!NAME_RE.test(name)) return `Skill names must be kebab-case (got '${name}').`;
+  return null;
+}
+// A skill's SKILL.md. review: the lines for whoever reviews it (when it was proposed, and why), which
+// come off when it goes live.
+function skillText({ name, description, triggers, instructions, reason, by }: SkillDraft, review: boolean): string {
   const desc = String(description).replace(/\s+/g, " ").trim();
   const why = String(reason).replace(/\s+/g, " ").trim();
   const author = String(by ?? "").replace(/[^\w .()-]+/g, " ").replace(/\s+/g, " ").trim().slice(0, 60) || "quartermaster";
-  const body =
-    `---\nname: ${name}\ndescription: ${desc}\n${triggersLine(triggers)}created_by: ${author}\nproposed: ${new Date().toISOString().slice(0, 10)}\n` +
-    `reason: ${why}\n---\n\n${String(instructions).trim()}\n`;
+  return `---\nname: ${name}\ndescription: ${desc}\n${triggersLine(triggers)}created_by: ${author}\n` +
+    (review ? `proposed: ${new Date().toISOString().slice(0, 10)}\nreason: ${why}\n` : "") + `---\n\n${String(instructions).trim()}\n`;
+}
+
+// Put a skill in the waiting pile. The Quartermaster does it through propose_skill; the weekly
+// retro does it when the same kind of work keeps being asked for (reports.service.ts). Either way it waits
+// for you.
+export function draftSkill(draft: SkillDraft): { ok: true; replaces: boolean } | { ok: false; error: string } {
+  const { owner, name } = draft;
+  const problem = skillProblem(owner, name);
+  if (problem) return { ok: false, error: problem };
   mkdirSync(join(PENDING_DIR, owner, name), { recursive: true });
-  writeFileSync(pendingPath(owner, name), body);
+  writeFileSync(pendingPath(owner, name), skillText(draft, true));
   const replaces = existsSync(livePath(owner, name));
   emit({ type: "notice", who: "Forge", emoji: "📥", depth: 0, text: `📥 Skill proposed: ${owner}/${name}.${replaces ? " It would replace the current version." : ""} Review it to approve.` });
   emit({ type: "changed", what: "skills" });
   return { ok: true, replaces };
+}
+
+// A skill goes live: written where the crew reads it, its unused clock started, and no longer among
+// the ones you turned down. Approving a waiting skill and installing a rule's steps both end here.
+function goLive(owner: string, name: string, text: string) {
+  mkdirSync(join(SKILLS_DIR, owner, name), { recursive: true });
+  writeFileSync(livePath(owner, name), text);
+  noteSkillCreated(`${owner}/${name}`); // its unused clock starts now, not at the curator's next look
+  if (passedSkills().some((x) => x.owner === owner && x.name === name)) writeJsonAtomic(PASSED_PATH, forgetPassed(owner, name));
+}
+
+// A rule's steps, live at once: approving the rule (or the levels applying it) is the approval, so the
+// steps never wait apart from the rule that points to them. Refused, with nothing written, when the
+// name is taken: by a live skill of any owner, or by one of this owner's waiting for review (approving
+// that one would then write over these steps).
+export function installSkill(draft: SkillDraft): { ok: true } | { ok: false; error: string } {
+  const { owner, name } = draft;
+  const problem = skillProblem(owner, name);
+  if (problem) return { ok: false, error: problem };
+  if (!String(draft.instructions ?? "").trim()) return { ok: false, error: `The skill ${owner}/${name} has no steps.` };
+  const live = owners().find((o) => existsSync(livePath(o, name)));
+  if (live) return { ok: false, error: `There's already a skill named ${live}/${name}: the rule's steps can't go in under that name.` };
+  if (findPending(owner, name)) return { ok: false, error: `A skill named ${owner}/${name} is waiting for review: approve or turn it down first.` };
+  goLive(owner, name, skillText(draft, false));
+  emit({ type: "changed", what: "skills" });
+  emit({ type: "notice", who: "Forge", emoji: "🛠️", depth: 0, text: `🛠️ Skill added with its rule: ${owner}/${name}.` });
+  return { ok: true };
+}
+
+// Take out a skill a rule's change installed, when that change is undone. Nothing to do when it's gone already.
+export function withdrawSkill(owner: string, name: string): boolean {
+  if (skillProblem(owner, name) || !existsSync(livePath(owner, name))) return false;
+  rmSync(join(SKILLS_DIR, owner, name), { recursive: true, force: true });
+  emit({ type: "changed", what: "skills" });
+  return true;
 }
 
 // ---------- Skills you turned down ----------
@@ -190,11 +236,8 @@ export function approveSkill(owner: string, name: string): boolean {
   if (!p) return false;
   // The review metadata was for you; the character only needs name, description, and body.
   const clean = readFileSync(p.path, "utf8").replace(/^proposed:.*\n/m, "").replace(/^reason:.*\n/m, "");
-  mkdirSync(join(SKILLS_DIR, p.owner, p.name), { recursive: true });
-  writeFileSync(livePath(p.owner, p.name), clean);
+  goLive(p.owner, p.name, clean);
   clearPending(p);
-  noteSkillCreated(`${p.owner}/${p.name}`); // its unused clock starts now, not at the curator's next look
-  if (passedSkills().some((x) => x.owner === p.owner && x.name === p.name)) writeJsonAtomic(PASSED_PATH, forgetPassed(p.owner, p.name));
   emit({ type: "changed", what: "skills" });
   return true;
 }
