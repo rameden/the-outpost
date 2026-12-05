@@ -150,7 +150,7 @@ test("left to itself it doesn't do a job again, or say a line again, for a good 
     expect(new Set(jobs).size).toBeGreaterThan(cast.jobs.length / 2);
     unmount();
   }
-});
+}, 20_000); // hours of visits for three casts: past vitest's five seconds on a slow runner (Windows CI)
 
 test("taken off the page mid-visit, it goes at once and nothing is left waiting", () => {
   const { unmount } = render(<Visitors cast={ELVES} rand={() => 0} />);
