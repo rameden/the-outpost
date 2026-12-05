@@ -23,7 +23,8 @@ const { rl } = await import("../../tools/tools.tool.ts");
 after(async () => { rl.close(); await api.close(); });
 beforeEach(() => { api.seen.length = 0; script = () => ({ text: "ok" }); });
 
-const remember = (id: string, input: object) => rememberTool(id).run!(input).then(String);
+// The model's word on an update (keeping.service.ts's updateVerdict) is "updates" here: nothing is asked of the fake API.
+const remember = (id: string, input: object) => rememberTool(id, undefined, { ask: async () => "updates" }).run!(input).then(String);
 // Sixty lines of filler about nothing in particular (so the memory is well past what a prompt loads).
 const filler = (n: number, day = "2026-03-01") => Array.from({ length: n }, (_, i) => `- ${day} Lesson number ${i + 1} about formatting tables and headings ${"x".repeat(60)}`);
 const HERON = "- 2026-01-05 The staging server is called heron-7; deploys to it go through `make ship-heron`.";
@@ -169,17 +170,18 @@ test("a project's notes are chosen the same way", async () => {
   });
 });
 
-test("remember: a corrected line replaces the old one, a repeat adds nothing, and similar lines are pointed out", async () => {
+test("remember: a corrected line replaces the old one, a repeat adds nothing, and a line that changes one is handed back", async () => {
   writeMemory("scribe", "");
   assert.equal(await remember("scribe", { entry: "Weekly reports go to the #eng channel" }), "Remembered.");
   assert.match(await remember("scribe", { entry: "Weekly reports go to the #eng channel" }), /already in your memory, word for word: nothing was added/);
   assert.equal(fullMemory("scribe").split("\n").filter(Boolean).length, 1);
 
-  // A new line on the same subject: saved, and the agent is shown what it may be contradicting.
+  // A new line that changes one already there: not added, and the agent is shown which line to replace.
   const said = await remember("scribe", { entry: "Weekly reports now go to the #eng-updates channel instead" });
-  assert.match(said, /^Remembered\. Already in your memory on what looks like the same subject:\n- Weekly reports go to the #eng channel\nIf the new line corrects one of these, call remember again with the same entry and replaces/);
-  // It does as it's told: the old line goes, and the new one isn't added twice.
-  assert.match(await remember("scribe", { entry: "Weekly reports now go to the #eng-updates channel instead", replaces: "Weekly reports go to the #eng channel" }), /The old line is gone; the new one was already in your memory/);
+  assert.match(said, /^Not added: it looks like it changes a line already in your memory:\n- Weekly reports go to the #eng channel\nIf it does, call remember again with the same entry and replaces set to that line's text/);
+  assert.equal(fullMemory("scribe").split("\n").filter(Boolean).length, 1);
+  // It does as it's told: the old line goes, and the new one takes its place.
+  assert.equal(await remember("scribe", { entry: "Weekly reports now go to the #eng-updates channel instead", replaces: "Weekly reports go to the #eng channel" }), "Remembered, in place of the old line.");
   assert.deepEqual(fullMemory("scribe").split("\n").filter(Boolean).map((l) => parseEntry(l)!.text), ["Weekly reports now go to the #eng-updates channel instead"]);
 
   // Replacing in one go, and a line to replace that isn't there.
@@ -223,8 +225,9 @@ test("an oversized recent line is skipped, not a hard stop: lines behind it stil
   assert.ok(fit.text.length <= 1200);
 });
 
-test("remember rewrite: refuses a drastic shrink; keeps a .bak", async () => {
-  const { writeFileSync, existsSync, readFileSync } = await import("node:fs");
+test("remember rewrite: refuses a drastic shrink; keeps a backup", async () => {
+  const { writeFileSync, readFileSync, readdirSync } = await import("node:fs");
+  const { dirname } = await import("node:path");
   const { workspace } = await import("./memory.service.ts");
   const path = workspace("scout").memory;
   writeFileSync(path, `# Scout's memory\n\n- 2026-01-01 Standing rule: always cite sources\n- 2026-01-02 Some other note about research\n- 2026-01-03 Another research lesson\n`);
@@ -232,8 +235,9 @@ test("remember rewrite: refuses a drastic shrink; keeps a .bak", async () => {
   assert.match(String(shrink), /Rewrite refused.*40%/);
   const ok = await remember("scout", { mode: "rewrite", entry: "- 2026-01-01 Standing rule: always cite sources\n- 2026-01-02 Merged research lessons into one line about citing and notes" });
   assert.match(String(ok), /Memory rewritten/);
-  assert.ok(existsSync(path + ".bak"), "prior text kept as .bak");
-  assert.ok(readFileSync(path + ".bak", "utf8").includes("Another research lesson"));
+  const bak = readdirSync(dirname(path)).filter((f) => /^memory\.md\..+\.bak$/.test(f));
+  assert.equal(bak.length, 1, "prior text kept as memory.md.<time>.bak");
+  assert.ok(readFileSync(`${dirname(path)}/${bak[0]}`, "utf8").includes("Another research lesson"));
 });
 
 test("a note too long for one line is handed back to be shortened, not cut and called remembered", async () => {

@@ -20,7 +20,8 @@ const { memoryCare, setMemoryCare } = await import("../outposts/settings.service
 const { rl } = await import("../../tools/tools.tool.ts");
 after(() => rl.close());
 
-const remember = (id: string, input: object) => rememberTool(id).run!(input).then(String);
+// No model here: a check that would ask one gets no answer (keeping.service.ts's updateVerdict).
+const remember = (id: string, input: object) => rememberTool(id, undefined, { ask: async () => { throw new Error("no model in this test"); } }).run!(input).then(String);
 const recall = (id: string, input: object) => recallTool(id).run!(input).then(String);
 const web = c.addProject({ name: "Web app" }), other = c.addProject({ name: "Other" });
 
@@ -28,8 +29,12 @@ test("a remembered line knows where it came from, and the note about you is shar
   recordTurn({ thread: "t1", expedition: "run1", agent: "scribe", direct: true, task: "Write the release notes", reply: "Done.", status: "done" });
   await withExpedition({ id: "run1", project: "general", scope: [] }, async () => {
     assert.equal(await remember("scribe", { entry: "Release notes lead with what changed for users" }), "Remembered.");
-    assert.match(await remember("scribe", { entry: "Prefers short answers,\nwith the answer first", about: "user" }), /whole crew will start with it/);
+    assert.match(await remember("scribe", { entry: "Prefers short answers,\nwith the answer first", about: "user" }), /^Put to the user: .*NOT there yet/);
   });
+  // A note about the user from remember is put to you like any other source's, and kept once you approve it.
+  const asked = k.proposals().find((p) => p.kind === "keep" && p.where === "about")!;
+  assert.deepEqual([asked.kind === "keep" && asked.text, asked.kind === "keep" && asked.from], ["Prefers short answers,", "remember"]);
+  k.settleProposal(asked.id, "approve");
   appendMemory("scribe", "Feedback from the user (do this differently): no emoji in headings", "feedback", "run1");
 
   const scribe = k.describe("agent:scribe");

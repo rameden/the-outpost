@@ -566,6 +566,33 @@ export async function updateVerdict(existing: string, incoming: string, ask: Ask
   } catch { return "updates"; }
 }
 
+// What a line a crew member is about to add to its own memory (the remember tool's append,
+// memory.service.ts) does to the lines already there, by the thresholds a suggestion to that place
+// meets (alreadyHad): by words at SAME_AT, by meaning at MEANS_FOLD (and MEANS_SAME for "same").
+// same: a line there says it already; updates: it changes what a line there says; null: it adds, so it's
+// appended. A line that says it already wins over one it changes. The model is asked only where
+// looksLikeUpdate trips (updateVerdict). Reads no files: lines are the memory's notes, as they are now.
+export async function againstOwn(lines: string[], text: string, near: Near = likenessTo, ask: Ask = (s, p, max = 400) => askSmall(s, p, max)): Promise<{ verdict: "same" | "updates"; line: string } | null> {
+  const asked = new Map<string, Promise<UpdateVerdict>>(); // each line asked about once
+  const verdict = (line: string) => { if (!asked.has(line)) asked.set(line, updateVerdict(line, text, ask)); return asked.get(line)!; };
+  let update: string | undefined;
+  const byWords = lines.map((line) => ({ line, score: alike(line, text) })).filter((l) => l.score >= SAME_AT).sort((a, b) => b.score - a.score);
+  for (const { line } of byWords) {
+    const v = await verdict(line);
+    if (v === "same") return { verdict: v, line };
+    if (v === "updates") update ??= line;
+  }
+  if (update) return { verdict: "updates", line: update };
+  if (!lines.length) return null;
+  const scores = await near(text, lines).catch(() => []);
+  let best = -1;
+  lines.forEach((_, i) => { if ((scores[i] ?? 0) > (scores[best] ?? 0)) best = i; });
+  const score = scores[best] ?? 0;
+  if (best < 0 || score < MEANS_FOLD) return null;
+  const v = await verdict(lines[best]);
+  return v === "updates" || (v === "same" && score >= MEANS_SAME) ? { verdict: v, line: lines[best] } : null;
+}
+
 // What's already there for a suggestion to a place, or null if nothing is:
 //   drop: it says what's kept already. By words: the same words in that place or the note about you
 //         (which every crew member reads, so it's kept everywhere already), a near copy of a note there
