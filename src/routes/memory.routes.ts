@@ -92,9 +92,9 @@ export const memoryRoutes: Route[] = [
   // or source the breaker took down a level ({ key }), so it acts on its own again.
   post("/api/memory/auto/undo", { id: text }, ({ res, body }) => send(res, 200, { ok: true, change: undoChange(body.id) }), { fails: memoryFault }),
   post("/api/memory/auto/raise", { key: text }, ({ res, body }) => { raiseBreaker(body.key); return send(res, 200, { ok: true }); }, { fails: memoryFault }),
-  // A rule change takes why (your edit of it) and reason (why you turned it down) too.
-  post("/api/memory/proposal", { id: text, action: sent, text: optionalText, why: optionalText, reason: optionalText }, ({ res, body }) =>
-    send(res, 200, settleProposal(body.id, body.action === "approve" ? "approve" : "dismiss", body.text, { why: body.why, reason: body.reason, draftSkill })), { fails: memoryFault }),
+  // A rule change takes why (your edit of it) and reason (why you turned it down) too; an archive proposal, note (one note's words, to answer it alone).
+  post("/api/memory/proposal", { id: text, action: sent, text: optionalText, why: optionalText, reason: optionalText, note: optionalText }, ({ res, body }) =>
+    send(res, 200, settleProposal(body.id, body.action === "approve" ? "approve" : "dismiss", body.text, { why: body.why, reason: body.reason, note: body.note, draftSkill })), { fails: memoryFault }),
   post("/api/memory/care", { tidy: sent, suggest: sent, auto: sent }, ({ res, body }) => { setMemoryCare({ tidy: body.tidy, suggest: body.suggest, auto: body.auto }); return send(res, 200, { ok: true, memoryCare: memoryCare() }); }, { fails: memoryFault }),
 
   post("/api/memory/meaning", { on: sent }, ({ res, body }) => {

@@ -88,13 +88,27 @@ export function fromKept(k: KeptRecord): EvidenceLine | null {
     { agent: where.startsWith("agent:") ? where.slice(6) : undefined, project: where.startsWith("project:") ? where.slice(8) : undefined, run: k.run });
 }
 
+// A correction that counts against a rule: what "your corrections" are when the rule engine asks
+// whether to retire one (ruleopt.service.ts), and what has a run's rules checked (rulecheck.service.ts).
+// The same thing asked again says the answer missed, not that a rule was wrong.
+export const isCorrection = (e: Pick<EvidenceLine, "kind" | "how">) => e.kind === "correction" && e.how !== "retry";
+
 // ---------- Recording ----------
+// Whoever wants to hear of each line as it's written (rulecheck.service.ts: a correction has the
+// run's rules checked). A listener that throws is ignored, like a line that can't be written.
+type Listener = (line: EvidenceLine) => void;
+const listeners: Listener[] = [];
+export function onEvidence(fn: Listener): () => void {
+  listeners.push(fn);
+  return () => { const i = listeners.indexOf(fn); if (i >= 0) listeners.splice(i, 1); };
+}
 export function recordEvidence(line: EvidenceLine | null): void {
   if (!line) return;
   try {
     appendLine(EVIDENCE_PATH, JSON.stringify(line));
     trimEvidence();
   } catch { /* never throws: a line of evidence lost is no reason to fail what made it */ }
+  for (const fn of listeners) { try { fn(line); } catch { /* nor is a listener */ } }
 }
 
 // Once the file is large, keep its newer half and put the older half in the archive.

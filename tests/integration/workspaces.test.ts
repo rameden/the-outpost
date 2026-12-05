@@ -22,7 +22,7 @@ writeFileSync(join(repo, "CLAUDE.md"), "@AGENTS.md\n");
 git(repo, "add", "-A");
 git(repo, "commit", "-qm", "first");
 
-const { addLink, linksBlock, projectInstructions, setLinkVerify, setLinkSetup, findLink } = await import("../../src/services/projects/links.service.ts");
+const { addLink, linksBlock, worktreeBlock, projectInstructions, setLinkVerify, setLinkSetup, findLink } = await import("../../src/services/projects/links.service.ts");
 const { setUpWorkspaces } = await import("../../src/services/projects/setup.service.ts");
 const { changedFiles, checkpointDiff, sealSnapshots, undoCheckpoint } = await import("../../src/services/run/checkpoints.service.ts");
 const { withExpedition, withQuest, newSteering, steer } = await import("../../src/services/run/context.service.ts");
@@ -63,7 +63,8 @@ test("an expedition can work in its own worktree and branch; file tools and the 
     await editFileFor("artificer").run!({ path: `${L}/app.txt`, old_string: "v1", new_string: "v2" });
     await writeFileFor("artificer").run!({ path: `${L}/new.txt`, content: "x\n" });
     assert.match(String(await bashFor("artificer").run!({ command: "git status --short", cwd: L })), /M app\.txt[\s\S]*\?\? new\.txt/);
-    assert.match(linksBlock(), /a new git worktree on branch camp\/fix-the-login-button-abcd/);
+    assert.match(worktreeBlock(), /a new git worktree on branch camp\/fix-the-login-button-abcd/);
+    assert.doesNotMatch(linksBlock(), /worktree|camp\/fix/, "the folder list is the same whatever branch a task is on");
   });
   assert.equal(readFileSync(join(repo, "app.txt"), "utf8"), "v1\n", "the linked checkout is untouched");
   assert.equal(readFileSync(join(w.path, "app.txt"), "utf8"), "v2\n");
@@ -181,7 +182,7 @@ test("two quests starting commands in one repo at once share one snapshot, and a
 
 function withExpeditionSync(ws: Parameters<typeof setUpWorkspaces>[0]) {
   let out = "";
-  withExpedition({ id: "exp-setup-block", workspaces: ws }, async () => { out = linksBlock(); });
+  withExpedition({ id: "exp-setup-block", workspaces: ws }, async () => { out = worktreeBlock(); });
   return out;
 }
 

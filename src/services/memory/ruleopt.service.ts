@@ -38,7 +38,7 @@ import { askSmall } from "../../providers/small.provider.js";
 import { getProject } from "../projects/conversations.service.js";
 import { w } from "../crew/words.service.js";
 import { emit } from "../run/events.service.js";
-import { allEvidence, type EvidenceLine } from "../../stores/evidence.store.js";
+import { allEvidence, isCorrection, type EvidenceLine } from "../../stores/evidence.store.js";
 import { changeAuto, type AutoChange } from "../../stores/memauto.store.js";
 import type { Where } from "../../stores/memlog.store.js";
 import { healthLines, healthOf, type HealthLine } from "../../stores/rulehealth.store.js";
@@ -270,7 +270,7 @@ const inReach = (place: RulePlace, e: Pick<EvidenceLine, "agent" | "project">) =
 // Rules with AGAINST_AT or more of your corrections near them (on the same subject, made since the rule
 // was added, in its reach): the ones worth asking about.
 export async function againstCases(rules: Rule[], evidence: EvidenceLine[], ctx: Ctx, likeness?: Likeness): Promise<AgainstCase[]> {
-  const fixes = evidence.filter((e) => e.kind === "correction" && e.how !== "retry" && says(e));
+  const fixes = evidence.filter((e) => isCorrection(e) && says(e));
   const live = rules.filter((r) => !ctx.busy.has(r.id));
   if (!fixes.length || !live.length) return [];
   const { pairs } = await pairsOf([...live.map((r) => r.text), ...fixes.map((e) => e.text)], likeness);
