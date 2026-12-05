@@ -641,7 +641,7 @@ export async function runAgent(
   const repeatsHere = () => (repeats ??= fits.inlined.length || fits.suggested.length ? [] : repeatsOf(spec.name, taskText, allQuests()));
   const scope = (): ReviewScope => ({ agent: spec.id, name: spec.name, toolNames: tools.flatMap((t) => ("name" in t.def ? [t.def.name] : [])),
     ...(repeatsHere().length ? { repeats: repeatsHere() } : {}), ...(rulesGiven.length ? { rules: rulesGiven } : {}),
-    ...(inProject && project ? { project: project.id } : {}), ...(currentExpeditionId() ? { run: currentExpeditionId()! } : {}) });
+    ...(inProject && project ? { project: project.id } : {}), ...(currentExpeditionId() ? { run: currentExpeditionId()!, id: runId } : {}) });
   const spend = (usd: number) => { if (ledger) ledger.spent += usd; };
   const reviewer = !every ? null : new Reviewer(every, async (snapshot, already) => {
     if (signal?.aborted || overBudget()) return null;
@@ -1010,13 +1010,14 @@ export async function runAgent(
     // Which of its rules bore on the run, by their words against the request and the tool calls (no model);
     // and which of its places' retired rules did, which keeps them from expiring (ruleopt.service.ts).
     const retiredHere = archivedIn(rulePlaces).map((r) => ({ id: r.id, text: r.text }));
-    const healthIds = { run: currentExpeditionId() ?? runId, agent: spec.id, ...(here !== GENERAL ? { project: here } : {}) };
+    const healthIds = { run: currentExpeditionId() ?? runId, id: runId, agent: spec.id, ...(here !== GENERAL ? { project: here } : {}) };
     noteRuleBearing([...rulesGiven, ...retiredHere], requestText(task), messages, healthIds);
     // Whether its rules held, by the small model, when it was corrected or sampled (and kept in mind
-    // for a thumbs-down; rulecheck.service.ts): not when a learning review was given them, which answers for them itself.
+    // for a thumbs-down; rulecheck.service.ts). A learning review under way is waited for: if it
+    // wrote verdicts for this run, it has answered and there's no check.
     if (r.status !== "error") try {
-      const reviewed = !!currentExpeditionId() && ((reviewer?.reviews ?? 0) + (codeReviewer?.reviews ?? 0)) > 0;
-      checkRulesAtEnd({ ...healthIds, task: requestText(task), summary: toolSummary(messages), reply: r.text, reviewed }, rulesGiven);
+      const reviewing = [reviewer?.pending, codeReviewer?.pending].filter((p): p is Promise<unknown> => !!p);
+      checkRulesAtEnd({ ...healthIds, task: requestText(task), summary: toolSummary(messages), reply: r.text, ...(reviewing.length ? { reviewing: Promise.allSettled(reviewing) } : {}) }, rulesGiven);
     } catch { /* a check is never a reason to fail a run */ }
     try {
       if (router) return router.finish(r.status, total);

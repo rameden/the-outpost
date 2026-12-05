@@ -117,7 +117,7 @@ test("a thumbs-down, or a rating with a note, is evidence for the rules; a bare 
 test("a thumbs-down has the run's rules checked by the small model, once; a thumbs-up doesn't", async () => {
   const { addRule } = await import("../../stores/rules.store.ts");
   const { HEALTH_PATH, healthLines } = await import("../../stores/rulehealth.store.ts");
-  const { checksSettled } = await import("./rulecheck.service.ts");
+  const { checksSettled, checkRulesAtEnd } = await import("./rulecheck.service.ts");
   rmSync(HEALTH_PATH, { force: true });
   const rule = addRule({ place: "agent:scribe", text: "Keep changelog entries to one line" });
   const asked: string[] = [];
@@ -130,12 +130,15 @@ test("a thumbs-down has the run's rules checked by the small model, once; a thum
   };
   try {
     turn("rc1", "Tidy the changelog", { agent: "scribe" }); turn("rc2", "Tidy the readme", { agent: "scribe" });
+    // Both runs ended in this process (not sampled), so both are in mind.
+    for (const [id, task] of [["rc1", "Tidy the changelog"], ["rc2", "Tidy the readme"]])
+      checkRulesAtEnd({ run: id, id: `${id}:-:scribe:1`, agent: "scribe", task, summary: "", reply: "Done." }, [{ id: rule.id, text: rule.text }]);
     fb.giveFeedback("rc2", { rating: "up" });
     fb.giveFeedback("rc1", { rating: "down" });
     await checksSettled();
     assert.equal(asked.length, 1, "the thumbs-down only");
     assert.match(asked[0], /Tidy the changelog/);
-    assert.deepEqual(healthLines().map((l) => [l.rule, l.run, l.agent, l.by, l.verdict]), [[rule.id, "rc1", "scribe", "review", "broke"]]);
+    assert.deepEqual(healthLines().map((l) => [l.rule, l.run, l.id, l.agent, l.by, l.verdict]), [[rule.id, "rc1", "rc1:-:scribe:1", "scribe", "review", "broke"]]);
     fb.giveFeedback("rc1", { rating: "down", note: "Still too long" }); // changed its note: already checked
     await checksSettled();
     assert.equal(asked.length, 1);

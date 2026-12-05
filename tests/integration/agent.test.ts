@@ -639,16 +639,18 @@ test("at the end of a run its rules may be checked by the small model, and the r
   const rule = addRule({ place: "agent:scout", text: "Cite a primary source for every claim" });
   let checks = 0;
   script = (b) => {
-    if (typeof b.system === "string" && b.system.includes("standing rules its user set")) { checks++; return { whole: true, text: `<rules_check>\n${rule.id}: held\n</rules_check>` }; }
+    // The check's reply is slow, so a run that waited for it would come back after its verdicts were written.
+    if (typeof b.system === "string" && b.system.includes("standing rules its user set")) { checks++; return { whole: true, delayMs: 1500, text: `<rules_check>\n${rule.id}: held\n</rules_check>` }; }
     return { text: "Found it: the 1998 paper says so." };
   };
   process.env.OUTPOST_RULE_SAMPLE = "1"; // every run is sampled
   try {
     const r = await runDirect("scout", "Look up who first measured it, and cite it");
     assert.equal(r?.status, "done");
+    assert.deepEqual(healthLines().filter((l) => l.by === "review"), [], "the run came back before the check had answered");
     await checksSettled();
     assert.equal(checks, 1);
-    assert.deepEqual(healthLines().filter((l) => l.by === "review").map((l) => [l.rule, l.agent, l.verdict]), [[rule.id, "scout", "held"]]);
+    assert.deepEqual(healthLines().filter((l) => l.by === "review").map((l) => [l.rule, l.agent, l.verdict, typeof l.id]), [[rule.id, "scout", "held", "string"]]);
   } finally {
     process.env.OUTPOST_RULE_SAMPLE = "0";
     rmSync(RULES_PATH, { force: true });
