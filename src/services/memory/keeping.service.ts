@@ -212,7 +212,8 @@ export type Gated = { mark?: Mark; level?: Level; levelWhy?: string; hold?: Hold
 //            merge; for a trade, the one retired
 //   before   those rules' words when it was drafted; after: the rule as it would read ("" for a retire)
 //   replaces the notes approving it takes out (up to REPLACES_MAX), each by its place and words
-//   reason   why a retire (or a trade's retire) is proposed: kept with the rule in the archive
+//   reason   why a retire (or a trade's retire) is proposed: kept with the rule in the archive; for a
+//            reword, why it's proposed (the runs that broke the rule), shown on its card only
 //   skill    a split's steps, to go to the skills waiting for your review
 //   absorbs  rules of other places this change says all of (a rule moved up to camp from three crew
 //            members' sets: the other two), retired with it as absorbed
@@ -1003,7 +1004,7 @@ export function proposeRule(o: RuleAsk): RuleProposal {
     place: where, ...(picked.length ? { rules: picked.map((r) => r.id) } : {}), before: picked.map((r) => r.text), after,
     ...(to ? { to, toName: rulesName(to) } : {}),
     ...(oneLine(o.why) ? { why: oneLine(o.why) } : change !== "add" && change !== "trade" && picked[0]?.why ? { why: picked[0].why } : {}),
-    ...((change === "retire" || change === "trade") && oneLine(o.reason) ? { reason: oneLine(o.reason) } : {}),
+    ...((change === "retire" || change === "trade" || change === "reword") && oneLine(o.reason) ? { reason: oneLine(o.reason) } : {}),
     ...(skill ? { skill } : {}), evidence: shown((o.evidence ?? []).filter((e) => e && typeof e.kind === "string")), replaces, ...(o.by ? { by: o.by } : {}),
     ...(absorbs.length ? { absorbs } : {}),
   };

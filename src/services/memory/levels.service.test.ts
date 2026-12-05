@@ -13,7 +13,7 @@ const record = (n: number, ok: number, d: Partial<Decision>): Decision[] =>
 test("each kind starts at its level in the table, and a lossless kind needs the check passed", () => {
   const want: Record<string, number> = {
     "note-drop": 1, "note-hygiene": 1, "note-merge": 1, "note-covered": 1, "note-archive": 1, "tombstone-clear": 1, "note-keep": 3, "note-fold": 3,
-    "rule-tighten": 1, "rule-narrow": 1, "rule-retire-quiet": 1, "rule-retire-project": 1, "rule-retire-gone": 2, "rule-retire-against": 3, "rule-add": 3, "rule-merge": 2, "rule-trade": 2,
+    "rule-tighten": 1, "rule-reword": 3, "rule-narrow": 1, "rule-retire-quiet": 1, "rule-retire-project": 1, "rule-retire-gone": 2, "rule-retire-against": 3, "rule-add": 3, "rule-merge": 2, "rule-trade": 2,
     "rule-generalize": 3, "rule-widen": 3, "rule-split": 3,
   };
   assert.deepEqual(Object.keys(want).sort(), [...AUTO_KINDS].sort());
@@ -49,6 +49,16 @@ test("earned trust: a source at 80% over its last 20 keeps its notes on its own;
   const generalize = { kind: "rule-generalize" as const };
   assert.equal(at(generalize, { decisions: record(20, 17, { kind: "rule-generalize" }) }), 2, "one level, not straight to automatic");
   assert.equal(at({ kind: "rule-merge", lossless: true }, { decisions: record(20, 20, { kind: "rule-merge" }) }), 1);
+});
+
+test("a reword for a rule that keeps breaking always asks: trust in rewords or in the engine doesn't lower it", () => {
+  const reword = { kind: "rule-reword" as const, lossless: true, broke: true, from: "engine" };
+  assert.equal(at(reword), 3);
+  assert.equal(at(reword, { decisions: record(20, 20, { kind: "rule-reword" }) }), 3, "20 of 20 approved");
+  assert.equal(at(reword, { decisions: record(20, 20, { kind: "rule-reword", from: "engine" }) }), 3);
+  assert.match(levelOf(reword, ctx()).why, /changes what a rule says/);
+  // A tighten says the same in fewer words: it isn't held to this.
+  assert.equal(at({ kind: "rule-tighten", lossless: true }), 1);
 });
 
 test("the breaker: two undos or vetoes in a week take a kind or a source down a level, until you raise it", () => {
