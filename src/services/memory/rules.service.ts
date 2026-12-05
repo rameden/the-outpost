@@ -40,7 +40,7 @@ import { GENERAL, history } from "../projects/conversations.service.js";
 import { askSmall } from "../../providers/small.provider.js";
 import { norm, type Where } from "../../stores/memlog.store.js";
 import { allEvidence, type EvidenceLine } from "../../stores/evidence.store.js";
-import { RULE_MAX, capOf, loadRules, type Evidence, type Rule, type RulePlace } from "../../stores/rules.store.js";
+import { RULE_MAX, capOf, kindOfRule, loadRules, type Evidence, type Rule, type RulePlace } from "../../stores/rules.store.js";
 import { healthLines, healthOf, type HealthLine, type RuleHealth } from "../../stores/rulehealth.store.js";
 import { readJsonFile, writeJsonAtomic } from "../../utils/atomic.js";
 import { jsonIn } from "../../utils/helpers.js";
@@ -348,7 +348,9 @@ export const keepingProposer: Proposer = {
       const d = draftSkill({ ...o.skill, reason: `The steps of the rule "${o.text}", found in the notes by the rule engine.`, by: "engine" });
       if (!d.ok) return null;
     }
-    const mark = markOf(o), out = mark.kind === "rule-trade" ? weakestIn(o.place) : null;
+    const found = markOf(o), out = found.kind === "rule-trade" ? weakestIn(o.place) : null;
+    // Trading out a guardrail or a style rule asks: it may be quiet because it works.
+    const mark = out && kindOfRule(out.rule) !== "contextual" ? { ...found, preventive: true } : found;
     const p = out
       ? proposeRule({ change: "trade", place: o.place, rules: [out.rule.id], text: o.text, why: o.why, reason: tradeReason(out.health), replaces: o.replaces, evidence: o.evidence, by: "engine" })
       : proposeRule({ change: "add", place: o.place, text: o.text, why: o.why, replaces: o.replaces, evidence: o.evidence, by: "engine" });
@@ -368,12 +370,12 @@ export const keepingProposer: Proposer = {
 // ---------- Trades at the cap ----------
 // The weakest rule in a place, by its health: the one that bore on the fewest runs in the last 30 days,
 // then the one longest since it last bore on one (never, first), then the oldest. One a waiting proposal
-// already changes isn't offered up. null when the place has none to give.
+// already changes isn't offered up, nor one you've marked never to retire on its own. null when the place has none to give.
 export function weakestIn(place: RulePlace, o: { rules?: Rule[]; lines?: HealthLine[]; now?: number; busy?: Set<string> } = {}): { rule: Rule; health: RuleHealth } | null {
   const now = o.now ?? Date.now(), lines = o.lines ?? healthLines();
   const busy = o.busy ?? new Set(proposals().flatMap((p) => (p.kind === "rule" ? [...(p.rules ?? []), ...(p.absorbs ?? [])] : [])));
   const last = (h: RuleHealth) => (h.lastRelevant ? Date.parse(h.lastRelevant) : -Infinity);
-  const all = (o.rules ?? loadRules().rules).filter((r) => r.place === place && !busy.has(r.id)).map((rule) => ({ rule, health: healthOf(rule, lines, now) }));
+  const all = (o.rules ?? loadRules().rules).filter((r) => r.place === place && !busy.has(r.id) && !r.neverAutoRetire).map((rule) => ({ rule, health: healthOf(rule, lines, now) }));
   all.sort((a, b) => a.health.boreOn - b.health.boreOn || last(a.health) - last(b.health) || a.rule.added.localeCompare(b.rule.added));
   return all[0] ?? null;
 }

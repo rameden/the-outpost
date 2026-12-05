@@ -48,6 +48,8 @@ test("rules: read, a change proposed, made from a note, and several answered at 
     ["POST", "/api/rules/find", { where: "agent:scout" }, 200, ["applied", "asking", "calls", "found", "groups", "held", "ids", "paused", "proposed", "skipped", "where"]],
     ["POST", "/api/rules/find", { where: "nope" }, 400, ["error"]],
     ["POST", "/api/rules/find", {}, 400, ["error"]],
+    // Never retire on its own: a rule that isn't there is a 400.
+    ["POST", "/api/rules/never-retire", { id: "r_nope", on: true }, 400, ["error"]],
   ]);
 });
 

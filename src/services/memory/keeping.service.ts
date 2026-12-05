@@ -53,7 +53,7 @@ import { lossless, type LosslessResult } from "./lossless.service.js";
 import { FROM_SAYS, LEVELS, UNDO_DAYS, VETO_HOURS, breakerKeys, levelOf, trips, trust, type AutoKind, type Decision, type KeepFrom, type Level, type Mark } from "./levels.service.js";
 import { changeAuto, loadAuto, type AutoChange, type AutoFile, type NoteDiff } from "../../stores/memauto.store.js";
 import { fixable } from "../../utils/errors.js";
-import { RULE_MAX, addRule, capOf, checkPlace, clearReplaced, inOneStep, loadRules, mergeRules, moveRule, putBack, removeRule, rewordRule, rulesIn, splitRule, unburyRules, type ApprovedBy, type Evidence, type Rule, type RulePlace } from "../../stores/rules.store.js";
+import { RULE_MAX, addRule, capOf, checkPlace, clearReplaced, inOneStep, loadRules, mergeRules, moveRule, putBack, removeRule, rewordRule, ruleById, rulesIn, setNeverAutoRetire, splitRule, unburyRules, type ApprovedBy, type Evidence, type Rule, type RulePlace } from "../../stores/rules.store.js";
 import type { SkillDraft } from "../skills/forge.service.js";
 import { appendArchive, markRestored, readArchive, takeFromArchive } from "../../stores/notearchive.store.js";
 
@@ -852,12 +852,15 @@ function settleRule(list: Proposal[], p: RuleProposal, action: "approve" | "dism
     if (/[\r\n]/.test(String(edit.text ?? "").trim())) throw fixable("A rule is one line: put its steps in a skill.");
     inOneStep(() => {
       const approvedBy = edit.by ?? "you";
-      if (p.change === "add") added = addRule({ place: p.place, text: after, why, evidence, approvedBy, replaced }).id;
+      // One of the rules it takes in was never to retire on its own: so is the rule that stays.
+      const kept = (p.absorbs ?? []).some((id) => ruleById(id)?.neverAutoRetire);
+      let stays: string | undefined = one;
+      if (p.change === "add") stays = added = addRule({ place: p.place, text: after, why, evidence, approvedBy, replaced }).id;
       else if (p.change === "reword") rewordRule(one, after, why);
       else if (p.change === "merge") mergeRules(p.rules ?? [], after, why);
       else if (p.change === "move") moveRule(one, p.to!);
       else if (p.change === "retire") removeRule(one, edit.reason ?? p.reason ?? "Retired by you.");
-      else if (p.change === "trade") { removeRule(one, p.reason ? `Traded for "${after}": ${p.reason}` : `Traded for "${after}".`); added = addRule({ place: p.place, text: after, why, evidence, approvedBy, replaced }).id; }
+      else if (p.change === "trade") { removeRule(one, p.reason ? `Traded for "${after}": ${p.reason}` : `Traded for "${after}".`); stays = added = addRule({ place: p.place, text: after, why, evidence, approvedBy, replaced }).id; }
       else if (p.change === "split") {
         const s = p.skill!;
         if (!edit.draftSkill) throw fixable("A split's steps can't be put to you as a skill from here.");
@@ -867,6 +870,7 @@ function settleRule(list: Proposal[], p: RuleProposal, action: "approve" | "dism
       }
       // The rules it says all of, retired as absorbed (one retired since is passed over).
       for (const id of p.absorbs ?? []) { try { removeRule(id, `Absorbed by "${after}".`); } catch { /* gone already */ } }
+      if (kept && stays && p.change !== "retire") setNeverAutoRetire(stays, true);
     });
   } catch (e: any) {
     if (e?.fixable) { p.failed = String(e.message); save(list); } // it stays waiting, with the reason on its card

@@ -37,6 +37,11 @@ export type Rule = {
   evidence: Evidence[];
   added: string;
   approvedBy: ApprovedBy;
+  // What sort of rule it is (inferred from its words when absent): a preventive one (invariant or style)
+  // is obeyed quietly, so it waits twice as long before it's retired for going quiet, and asks.
+  kind?: RuleKind;
+  // Set on the rule's card: it's never retired for going quiet.
+  neverAutoRetire?: boolean;
   history: RuleEvent[];
   // The notes its approval takes out (a rule add that replaces notes). Kept until they're gone from their
   // places, so a crash between saving the rule and editing the notes is finished at the next start
@@ -44,6 +49,17 @@ export type Rule = {
   replaced?: ReplacedNote[];
 };
 export type ReplacedNote = { where: string; text: string };
+export type RuleKind = "contextual" | "invariant" | "style";
+const RULE_KINDS: RuleKind[] = ["contextual", "invariant", "style"];
+const INVARIANT_RE = /\b(never|do not|don't|must not|forbidden|always|under no circumstances|before pushing|force[- ]push)\b/i;
+const STYLE_RE = /\b(tone|concise|brief|formatting|comments|naming convention|markdown|no emojis|prose)\b/i;
+// A rule's kind from its words: a guardrail ("never …", "always …") is invariant, one on how things read is style.
+export function inferRuleKind(text: string): RuleKind {
+  if (INVARIANT_RE.test(text)) return "invariant";
+  if (STYLE_RE.test(text)) return "style";
+  return "contextual";
+}
+export const kindOfRule = (r: Pick<Rule, "kind" | "text">): RuleKind => r.kind ?? inferRuleKind(r.text);
 // Who let it in: you, on its own (an automatic change, level 1), or nobody said no in its 24 hours (level 2).
 export type ApprovedBy = "you" | "auto" | "unvetoed";
 const APPROVERS: ApprovedBy[] = ["you", "auto", "unvetoed"];
@@ -96,9 +112,10 @@ export function loadRules(): RulesFile {
   const raw = readJsonFile(RULES_PATH, null) as any;
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return empty();
   const fix = (r: any) => {
-    const { replaced, ...rest } = r;
+    const { kind, neverAutoRetire, replaced, ...rest } = r;
     const notes = replacedOf(replaced);
     return { ...rest, evidence: Array.isArray(r.evidence) ? r.evidence : [], history: Array.isArray(r.history) ? r.history : [], approvedBy: APPROVERS.includes(r.approvedBy) ? r.approvedBy as ApprovedBy : "you",
+      ...(RULE_KINDS.includes(kind) ? { kind: kind as RuleKind } : {}), ...(neverAutoRetire === true ? { neverAutoRetire: true } : {}),
       ...(notes.length ? { replaced: notes } : {}) };
   };
   return {
@@ -126,6 +143,9 @@ export function inOneStep<T>(fn: () => T): T {
     return out;
   } finally { open = null; }
 }
+
+// One rule in force by its id, as the change under way sees it; undefined when it isn't in force.
+export const ruleById = (id: string): Rule | undefined => current().rules.find((r) => r.id === id);
 
 // The rules in force in one place, oldest first.
 export function rulesFor(place: RulePlace): Rule[] {
@@ -193,6 +213,15 @@ export function rewordRule(id: string, text: string, why?: string): Rule {
   return rule;
 }
 
+// Whether a rule may be retired for going quiet (set on its card). Its words and history stay as they are.
+export function setNeverAutoRetire(id: string, on: boolean): Rule {
+  const file = current();
+  const rule = find(file, id);
+  if (on) rule.neverAutoRetire = true; else delete rule.neverAutoRetire;
+  save(file);
+  return rule;
+}
+
 // To another place, if there's room there.
 export function moveRule(id: string, to: string): Rule {
   const place = checkPlace(to);
@@ -242,6 +271,7 @@ export function mergeRules(ids: string[], text: string, why?: string): Rule {
   into.history.push({ time, change: "merged", from: rest.map((r) => r.id), ...(next !== into.text ? { before: into.text } : {}) });
   into.text = next;
   into.evidence = [...into.evidence, ...rest.flatMap((r) => r.evidence)];
+  if (rest.some((r) => r.neverAutoRetire)) into.neverAutoRetire = true; // never to retire on its own, if any of them was
   const w = why?.replace(/\s+/g, " ").trim();
   if (w) into.why = w;
   file.rules = file.rules.filter((r) => !rest.includes(r));

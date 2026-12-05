@@ -59,6 +59,7 @@ export type ReviewScope = {
   toolNames: string[];           // the tools in the run's own list
   project?: string;              // the project the run is filed under, when it's a real one
   run?: string;                  // the expedition, so a suggestion can say where it came from
+  id?: string;                   // the agent run itself, within the expedition (its rules_check lines name it)
   repeats?: string[];            // earlier briefs much like this one, when no skill covers them (repeatsOf)
   rules?: { id: string; text: string }[]; // the user's rules that were in the run's prompt, asked which held (rulehealth.store.ts)
 };
@@ -327,7 +328,7 @@ export async function proposeFromText(text: string, scope: ReviewScope, out: Rev
   if (scope.rules?.length && scope.run) {
     const fresh = new Map([...ruleVerdicts(text, scope.rules.map((r) => r.id))].filter(([id]) => !out.rules.has(id)));
     for (const [id, v] of fresh) out.rules.set(id, v);
-    try { noteRuleVerdicts(fresh, { run: scope.run, agent: scope.agent, ...(scope.project ? { project: scope.project } : {}) }); } catch { /* the review still happened */ }
+    try { noteRuleVerdicts(fresh, { run: scope.run, ...(scope.id ? { id: scope.id } : {}), agent: scope.agent, ...(scope.project ? { project: scope.project } : {}) }); } catch { /* the review still happened */ }
   }
 }
 
@@ -371,6 +372,7 @@ const inFlight = new Set<Promise<unknown>>();
 export class Reviewer {
   private calls = 0;
   private done = false;
+  pending: Promise<unknown> | null = null; // the review under way (or done), once one has set out
   reviews = 0;
   // every: the fewest tool calls worth a review, or null when reviews are off. launch: do one review of this snapshot.
   constructor(private every: number | null, private launch: (snapshot: Message[], already: string[]) => Promise<{ proposed: string[] } | null>) {}
@@ -387,6 +389,7 @@ export class Reviewer {
       .then(() => {}, () => { /* a review never fails the run */ })
       .finally(() => { inFlight.delete(going); });
     inFlight.add(going);
+    this.pending = going;
   }
 }
 // For tests, and for anything that must not leave a review behind: wait for the ones under way.
