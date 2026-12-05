@@ -338,6 +338,17 @@ export function cleanMerged(raw: string, n: number): string[] | null {
   return lines.length && lines.length < Math.max(2, n) ? lines : null;
 }
 const noteAt = (rows: string[], line: string) => rows.findIndex((r) => !!parseEntry(r) && norm(r) === norm(line));
+// Where a line drawn from these notes of one place came from, for the rule engine: from outside (a PR
+// study, a debrief: evidence.store.ts, externalOrigin) only when every one of them did, and then it
+// carries their from and source on; otherwise null, and it's a note of your own.
+function outsideOrigin(where: Where, texts: string[]): { from?: string; source?: KeptSource } | null {
+  if (!texts.length) return null;
+  const origins = originsOf(where);
+  const of = texts.map((t) => origins.get(norm(t)));
+  if (!of.every((o) => externalOrigin(o))) return null;
+  const from = of.find((o) => o!.from)?.from, source = of.find((o) => o!.source)?.source;
+  return { ...(from ? { from } : {}), ...(source ? { source } : {}) };
+}
 
 // Draft fewer lines to take the place of a group in one place, to wait for your approval. Whether
 // every specific of the group is still in the draft (lossless.service.ts) goes on its card.
@@ -784,7 +795,7 @@ export function settleProposal(id: string, action: "approve" | "dismiss", text?:
   const by = more.by ?? "you";
   if (p.kind === "archive" && more.note !== undefined && !p.notes.some((n) => sameNote(n, more.note!))) throw fixable("That note isn't in this proposal any more.");
   // One note of an archive proposal answered alone is on the record, but isn't a veto of the rest.
-  if (by === "you") decided(p.kind === "archive" && more.note !== undefined ? { ...p, hold: undefined } : p, action === "approve", more.bulk === true);
+  if (by === "you") decided(p.kind === "archive" && more.note !== undefined ? { ...p, hold: undefined } : p, action === "approve", more.bulk === true && action === "approve");
   if (p.kind === "rule") return settleRule(list, p, action, { text, ...more });
   if (p.kind === "archive") { const { changes: _, ...done } = settleArchive(list, p, action, by, more.note); return done; }
   if (action === "approve") {
@@ -798,9 +809,12 @@ export function settleProposal(id: string, action: "approve" | "dismiss", text?:
       const at = noteAt(rows, p.updates);
       if (at < 0) { addLine(p.where, line, how, p.run); if (p.source || externalOrigin(p)) logKept(p.where, line, how, p.run, p.source, undefined, p.from); }
       else {
+        // The note keeps its own provenance: from outside only if the note it updates was (a debrief's
+        // fold over a note of yours is still yours).
+        const was = outsideOrigin(p.where, [rows[at]]);
         rows[at] = `- ${today()} ${line}`;
         putText(p.where, rows.join("\n"));
-        logKept(p.where, line, how, p.run, p.source, undefined, externalOrigin(p) ? p.from : undefined);
+        logKept(p.where, line, how, p.run, was?.source, undefined, was?.from);
       }
     } else if (p.kind === "keep") {
       const line = (text ?? p.text).replace(/\s+/g, " ").trim();
@@ -834,11 +848,12 @@ export function settleProposal(id: string, action: "approve" | "dismiss", text?:
         throw fixable(`${p.name} has changed since this was drafted (${p.lines.length === 2 ? "one of the two lines is gone" : "a line of the group is gone"}), so it wasn't applied.`);
       }
       const date = at.map((i) => parseEntry(rows[i])!.date ?? "").sort().at(-1);
+      const outside = outsideOrigin(p.where, at.map((i) => rows[i])); // from outside only if every line merged was
       const last = Math.max(...at);
       rows.splice(last, 1, ...lines.map((l) => `- ${date ? `${date} ` : ""}${l}`));
       for (const i of at.filter((i) => i !== last).sort((x, y) => y - x)) rows.splice(i, 1);
       putText(p.where, rows.join("\n"));
-      for (const l of lines) logKept(p.where, l, by === "you" ? "tidy" : "auto");
+      for (const l of lines) logKept(p.where, l, by === "you" ? "tidy" : "auto", undefined, outside?.source, undefined, outside?.from);
     } else {
       // Apply when every note line the tidy was drafted from is still present (an unrelated
       // prepended edit no longer wastes the draft). Lines added since are kept after the tidy.
@@ -859,6 +874,12 @@ export function settleProposal(id: string, action: "approve" | "dismiss", text?:
       const after = (text ?? p.after).trim();
       putText(p.where, since ? `${after}\n${since}` : after);
       logKept(p.where, `Tidied: ${p.before.length} characters to ${after.length}.`, "tidy");
+      // A line the tidy reworded was drawn from the lines it reworded or left out (which of them isn't
+      // known): from outside only if every one of those was. Lines it left as they were keep their own origin.
+      const afterNotes = after.split("\n").flatMap((l) => { const e = parseEntry(l); return e ? [e.text] : []; });
+      const kept = new Set(afterNotes.map(norm));
+      const outside = outsideOrigin(p.where, wasNotes.filter((l) => !kept.has(norm(parseEntry(l)!.text))));
+      if (outside) for (const l of afterNotes.filter((l) => !wasNorms.has(norm(l)))) logKept(p.where, l, "tidy", undefined, outside.source, undefined, outside.from);
     }
   }
   // A suggestion turned down is remembered, and the same lesson waiting for another place goes with it.

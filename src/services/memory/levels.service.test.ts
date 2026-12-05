@@ -108,7 +108,9 @@ test("bulk approvals don't earn trust, but still count for the breaker", () => {
   const kept = record(20, 20, { from: "review", bulk: true });
   assert.equal(at({ kind: "note-keep", from: "review" }, { decisions: kept }), 3);
   // Mixed in with ones you looked at, only those count.
-  assert.equal(trust([...record(20, 20, { kind: "rule-merge" }), ...record(5, 0, { kind: "rule-merge", bulk: true })], (d) => d.kind === "rule-merge").earned, true);
+  assert.equal(trust([...record(20, 20, { kind: "rule-merge" }), ...record(5, 5, { kind: "rule-merge", bulk: true })], (d) => d.kind === "rule-merge").n, 20);
+  // A "no" is never bulk (keeping.service.ts records only approvals as bulk): five at once still count against it.
+  assert.equal(trust([...record(20, 20, { kind: "rule-merge" }), ...record(5, 0, { kind: "rule-merge" })], (d) => d.kind === "rule-merge").earned, false);
   // The breaker reads undos and vetoes, bulk or not.
   const vetoes = Array.from({ length: 2 }, () => ({ time: day(1), kind: "rule-merge", ok: false, by: "veto", bulk: true } as Decision));
   assert.equal(trips(vetoes, kindKey("rule-merge")), true);

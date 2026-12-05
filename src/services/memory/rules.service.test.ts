@@ -656,43 +656,117 @@ test("the night weighs the last 90 days of evidence, and notes however old", () 
   assert.ok(texts.includes("A note from long ago about pushing"), "notes aren't windowed");
 });
 
-test("a strong group drawn only from PR studies and debriefs is put to you; one piece of your own work here and it waits out a veto as before", async () => {
-  reset();
-  const out = { external: true as const };
-  const external = [
-    { ...note("about", "Main is never pushed to directly", 1), ...out }, { ...note("agent:quartermaster", "Don't push to main, open a pull request", 2), ...out },
-    ev("correction", "you pushed to main again", 3, out), ev("correction", "you pushed to main without a PR", 4, out), ev("rating", "pushed straight to main", 5, out),
-  ];
-  assert.equal(E.weigh(external).external, true);
-  const r = await E.runEngine({ pieces: external, rules: [], likeness: byTopic, ask: drafter() });
-  assert.deepEqual(r.levels, { 1: 0, 2: 0, 3: 1 });
-  const asked = k.proposals().find((p) => p.kind === "rule" && p.after === RULES.push)!;
-  assert.deepEqual([asked.level, asked.mark?.evidence], [3, { pieces: 5, days: 5, strong: true, external: true }]);
-  assert.match(asked.levelWhy ?? "", /PR studies or ticket debriefs/);
-
-  // Mixed: the correction is from a run of yours, so it goes as before.
-  reset();
-  const mixed = external.map((p, i) => (i === 2 ? { ...p, external: undefined } : p));
-  assert.equal(E.weigh(mixed).external, false);
-  const m = await E.runEngine({ pieces: mixed, rules: [], likeness: byTopic, ask: drafter() });
-  assert.deepEqual(m.levels, { 1: 0, 2: 1, 3: 0 });
-  assert.deepEqual(k.proposals().find((p) => p.kind === "rule")!.mark?.evidence, { pieces: 5, days: 5, strong: true });
-});
+// Provenance as the camp records it: what a keep, a fold, a merge and a tidy leave in the memory log.
+const nearNone = async (_t: string, others: string[]) => others.map(() => 0.1);
+const notAsked = async () => { throw new Error("the model isn't asked here"); };
+const PR_SOURCE = { kind: "pr-review" as const, repo: "acme/web", reviewers: ["dana"], prs: [41, 42] };
+const pieceOf = (text: string, kind = "note") => E.livePieces().find((p) => p.kind === kind && p.text === text);
 
 test("a note kept from a debrief or a PR study is external to the engine, in its place and in the evidence log; your own isn't", async () => {
   reset();
-  const near = async (_t: string, others: string[]) => others.map(() => 0.1);
-  const notAsked = async () => { throw new Error("the model isn't asked here"); };
-  const [debrief] = await k.proposeKeeps([{ where: "agent:scribe", text: "Release notes list every migration" }], undefined, { from: "debrief", near, ask: notAsked });
-  const [mine] = await k.proposeKeeps([{ where: "agent:scribe", text: "Spell every word the British way" }], undefined, { from: "suggestion", near, ask: notAsked });
-  k.settleProposal(debrief.id, "approve");
-  k.settleProposal(mine.id, "approve");
-  const live = E.livePieces();
-  assert.equal(live.find((p) => p.kind === "note" && p.text === "Release notes list every migration")?.external, true);
-  assert.equal(live.find((p) => p.kind === "note" && p.text === "Spell every word the British way")?.external, undefined);
-  // Once the note is gone, its kept line in the evidence log still says where it came from.
+  const [debrief] = await k.proposeKeeps([{ where: "agent:scribe", text: "Release notes list every migration" }], undefined, { from: "debrief", near: nearNone, ask: notAsked });
+  const [study] = await k.proposeKeeps([{ where: "agent:scribe", text: "Name the feature flag in each changelog entry", source: PR_SOURCE }], undefined, { from: "pr-study", near: nearNone, ask: notAsked });
+  const [mine] = await k.proposeKeeps([{ where: "agent:scribe", text: "Spell every word the British way" }], undefined, { from: "suggestion", near: nearNone, ask: notAsked });
+  for (const p of [debrief, study, mine]) k.settleProposal(p.id, "approve");
+  assert.equal(pieceOf("Release notes list every migration")?.external, true, "a debrief's");
+  assert.equal(pieceOf("Name the feature flag in each changelog entry")?.external, true, "a PR study's");
+  assert.deepEqual(k.memoryOverview().find((p) => p.where === "agent:scribe")!.lines.find((l) => l.text === "Name the feature flag in each changelog entry")!.origin?.source, PR_SOURCE);
+  assert.equal(pieceOf("Spell every word the British way")?.external, undefined, "yours");
+  // Once the notes are gone, their kept lines in the evidence log still say where they came from.
   writeMemory("scribe", "");
-  const evidence = E.livePieces().filter((p) => p.kind === "kept");
-  assert.equal(evidence.find((p) => p.text === "Release notes list every migration")?.external, true);
-  assert.equal(evidence.find((p) => p.text === "Spell every word the British way")?.external, undefined);
+  assert.equal(pieceOf("Release notes list every migration", "kept")?.external, true);
+  assert.equal(pieceOf("Name the feature flag in each changelog entry", "kept")?.external, true);
+  assert.equal(pieceOf("Spell every word the British way", "kept")?.external, undefined);
+});
+
+test("a fold keeps the provenance of the note it updates: a PR study's over yours is yours, over its own is external; gone, it's a new external note", async () => {
+  reset();
+  const { appendMemory } = await import("./memory.service.ts");
+  const { logKept } = await import("../../stores/memlog.store.ts");
+  appendMemory("scribe", "Changelog entries go under a version heading", "remember");
+  writeMemory("scribe", fullMemory("scribe") + "\n- 2026-11-03 Link the pull request in each entry");
+  logKept("agent:scribe", "Link the pull request in each entry", "suggestion", undefined, PR_SOURCE, undefined, "pr-study");
+  const fold = async (updates: string, text: string) => {
+    const [p] = await k.proposeKeeps([{ where: "agent:scribe", text, updates, source: PR_SOURCE }], undefined, { from: "pr-study", near: nearNone, ask: async () => "adds" });
+    assert.equal(p.kind === "keep" && p.updates, updates);
+    k.settleProposal(p.id, "approve");
+  };
+  await fold("Changelog entries go under a version heading", "Changelog entries go under a version heading, newest first");
+  assert.equal(pieceOf("Changelog entries go under a version heading, newest first")?.external, undefined, "your note stays yours");
+  await fold("Link the pull request in each entry", "Link the pull request and its ticket in each entry");
+  assert.equal(pieceOf("Link the pull request and its ticket in each entry")?.external, true, "a PR study's note stays external");
+  // The note it updates is gone by the time it's approved: added as a note of its own, from the PR study.
+  const [gone] = await k.proposeKeeps([{ where: "agent:scribe", text: "Date each entry, month first", updates: "Changelog entries go under a version heading, newest first", source: PR_SOURCE }], undefined, { from: "pr-study", near: nearNone, ask: async () => "adds" });
+  writeMemory("scribe", fullMemory("scribe").split("\n").filter((l) => !l.includes("newest first")).join("\n"));
+  k.settleProposal(gone.id, "approve");
+  assert.equal(pieceOf("Date each entry, month first")?.external, true);
+});
+
+test("a merge or a tidy is external only if every line it came from was", async () => {
+  reset();
+  const { logKept } = await import("../../stores/memlog.store.ts");
+  const outside = (text: string) => logKept("agent:scribe", text, "suggestion", undefined, undefined, undefined, "debrief");
+  writeMemory("scribe", ["- 2026-11-01 Migrations are listed in the release notes", "- 2026-11-02 Each release note names its migrations",
+    "- 2026-11-03 Headings in sentence case", "- 2026-11-04 Sentence case for every heading"].join("\n"));
+  outside("Migrations are listed in the release notes"); outside("Each release note names its migrations"); outside("Headings in sentence case");
+  // Merged notes: both from a debrief, so the merged line is too; one of yours in it, and it's yours.
+  const both = await k.proposeMerge("agent:scribe", ["Migrations are listed in the release notes", "Each release note names its migrations"], async () => "- Release notes list every migration");
+  k.settleProposal(both.id, "approve");
+  assert.equal(pieceOf("Release notes list every migration")?.external, true);
+  const mixed = await k.proposeMerge("agent:scribe", ["Headings in sentence case", "Sentence case for every heading"], async () => "- Every heading in sentence case");
+  k.settleProposal(mixed.id, "approve");
+  assert.equal(pieceOf("Every heading in sentence case")?.external, undefined);
+
+  // A tidy: the lines it reworded were all a debrief's, so its new line is external; the line it left alone keeps its own origin.
+  reset();
+  const before = ["- 2026-11-01 Migrations are listed in the release notes", "- 2026-11-02 Each release note names its migrations", "- 2026-11-03 Wrap lines at 100 characters"].join("\n");
+  writeMemory("scribe", before);
+  outside("Migrations are listed in the release notes"); outside("Each release note names its migrations");
+  const after = ["- 2026-11-02 Release notes name every migration", "- 2026-11-03 Wrap lines at 100 characters"].join("\n");
+  writeFileSync("camp/memory-proposals.json", JSON.stringify([{ id: "tidy1", kind: "tidy", where: "agent:scribe", name: "Scribe's memory", created: new Date().toISOString(), before, after }]));
+  k.settleProposal("tidy1", "approve");
+  assert.equal(pieceOf("Release notes name every migration")?.external, true);
+  assert.equal(pieceOf("Wrap lines at 100 characters")?.external, undefined);
+  // One of yours among what it reworded, and the new line is yours. (The memory log outlives reset(), so these are new lines.)
+  reset();
+  const before2 = ["- 2026-11-01 Upgrade guides list the schema changes", "- 2026-11-02 Each upgrade guide names its schema changes", "- 2026-11-03 Wrap lines at 100 characters"].join("\n");
+  writeMemory("scribe", before2);
+  outside("Upgrade guides list the schema changes");
+  writeFileSync("camp/memory-proposals.json", JSON.stringify([{ id: "tidy2", kind: "tidy", where: "agent:scribe", name: "Scribe's memory", created: new Date().toISOString(), before: before2,
+    after: ["- 2026-11-02 Upgrade guides name every schema change", "- 2026-11-03 Wrap lines at 100 characters"].join("\n") }]));
+  k.settleProposal("tidy2", "approve");
+  assert.equal(pieceOf("Upgrade guides name every schema change")?.external, undefined);
+});
+
+test("kept PR-study and debrief notes alone never make a rule on their own, even where you approve most rule adds; one note of your own and trust lowers it", async () => {
+  const seedTrust = () => writeFileSync("camp/memory-auto.json", JSON.stringify({ changes: [], breakers: [], raised: {}, decisions:
+    Array.from({ length: 20 }, () => ({ time: new Date(Date.now() - 30 * 86_400_000).toISOString(), kind: "rule-add", from: "engine", ok: true, by: "you" })) }));
+  const { logKept } = await import("../../stores/memlog.store.ts");
+  const lines: [string, string, string][] = [
+    ["agent:scribe", "2026-11-02", "Sign every commit you make"], ["agent:artificer", "2026-11-04", "Commits must be signed with -S"],
+    ["agent:warden", "2026-11-06", "Unsigned commits are turned away in review"],
+  ];
+  const setUp = (yours: boolean) => {
+    reset(); seedTrust();
+    for (const [where, date, text] of lines) {
+      writeMemory(where.slice(6), `- ${date} ${text}`);
+      const id = where.slice(6);
+      if (yours && id === "warden") logKept(where, text, "remember");
+      else if (id === "scribe") logKept(where, text, "suggestion", undefined, PR_SOURCE, undefined, "pr-study");
+      else logKept(where, text, "suggestion", undefined, undefined, undefined, "debrief");
+    }
+    return E.livePieces().filter((p) => lines.some(([, , t]) => t === p.text));
+  };
+  const outside = setUp(false);
+  assert.ok(outside.every((p) => p.external), "every piece is external");
+  const r = await E.runEngine({ pieces: outside, rules: [], likeness: byTopic, ask: drafter() });
+  assert.deepEqual(r.levels, { 1: 0, 2: 0, 3: 1 });
+  const asked = k.proposals().find((p) => p.kind === "rule")!;
+  assert.deepEqual([asked.level, asked.mark?.evidence?.external], [3, true]);
+  assert.match(asked.levelWhy ?? "", /PR studies or ticket debriefs/);
+
+  const mixed = setUp(true);
+  assert.deepEqual(mixed.map((p) => !!p.external), [true, true, false]);
+  const m = await E.runEngine({ pieces: mixed, rules: [], likeness: byTopic, ask: drafter() });
+  assert.deepEqual(m.levels, { 1: 0, 2: 1, 3: 0 }, "trust lowers an add with your own evidence in it");
 });

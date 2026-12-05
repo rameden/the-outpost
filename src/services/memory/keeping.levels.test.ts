@@ -335,4 +335,9 @@ test("bulk: a keep or a rule change approved at one click is on the record as bu
   const b = k.proposeRule({ change: "add", place: "camp", text: "Never push to main", by: "engine" });
   k.settleProposals([a.id, b.id], "approve", { bulk: true });
   assert.deepEqual(loadAuto().decisions.map((d) => [d.kind, d.ok, d.bulk]), [["rule-add", true, true], ["rule-add", true, true]]);
+  // Turned down at once, each is a "no" on the record like any other: bulk never hides one from trust.
+  const c2 = k.proposeRule({ change: "add", place: "camp", text: "Tag every release", by: "engine" });
+  k.settleProposals([c2.id], "dismiss", { bulk: true });
+  assert.deepEqual(loadAuto().decisions.at(-1)!.bulk, undefined);
+  assert.equal(loadAuto().decisions.at(-1)!.ok, false);
 });
