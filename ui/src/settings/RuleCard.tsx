@@ -7,6 +7,7 @@ import { useState } from "react";
 import { api, errorText } from "../services/api.service.ts";
 import { say } from "../services/bus.service.ts";
 import type { RuleChangeKind, RuleProposal } from "../types/camp.ts";
+import { HoldNote } from "./AutoChanges.tsx";
 
 export const RULE_MAX = 200; // characters in one rule (rules.store.ts)
 
@@ -94,6 +95,7 @@ export function RuleCard({ p, refresh }: { p: RuleProposal; refresh: () => void 
           ))}</ul>
         </div>
       )}
+      <HoldNote p={p} />
       {failed && <div className="form-error" role="alert">{failed}</div>}
       {refusing ? (
         <div className="mem-wait-actions">

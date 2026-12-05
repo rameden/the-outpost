@@ -320,7 +320,7 @@ test("merging: pick a second star of the same place, and the draft waits on the 
   expect(panel().getByRole("heading", { name: "Scribe's memory" })).toBeTruthy();
   answer = (path) => (path === "/api/memory/merge" ? new Response(JSON.stringify({ ok: true, proposal: { id: "p9", kind: "merge", text: "Use British spelling, in docs too" } })) : undefined);
   fireEvent.click(await star(/^Use British spelling in docs Scribe/));
-  await waitFor(() => expect(posts().at(-1)).toEqual({ path: "/api/memory/merge", body: { where: "agent:scribe", a: "Use British spelling", b: "Use British spelling in docs" } }));
+  await waitFor(() => expect(posts().at(-1)).toEqual({ path: "/api/memory/merge", body: { where: "agent:scribe", lines: ["Use British spelling", "Use British spelling in docs"] } }));
   expect(await panel().findByText("Use British spelling, in docs too")).toBeTruthy();
   expect(panel().getByText(/Nothing has changed yet/)).toBeTruthy();
   fireEvent.click(panel().getByRole("button", { name: "Review it" }));
@@ -339,7 +339,7 @@ test("merging from the panel's list, stepping back out of it, and a draft that c
   fireEvent.click(panel().getByRole("button", { name: "Merge with…" }));
   answer = (path) => (path === "/api/memory/merge" ? new Response(JSON.stringify({ error: "The draft couldn't be written just now." }), { status: 500 }) : undefined);
   fireEvent.click(panel().getByRole("button", { name: "No emoji in headings" }));
-  await waitFor(() => expect(posts().at(-1)).toEqual({ path: "/api/memory/merge", body: { where: "agent:scribe", a: "Use British spelling", b: "No emoji in headings" } }));
+  await waitFor(() => expect(posts().at(-1)).toEqual({ path: "/api/memory/merge", body: { where: "agent:scribe", lines: ["Use British spelling", "No emoji in headings"] } }));
   expect((await panel().findByRole("alert")).textContent).toBe("The draft couldn't be written just now.");
   // A place with one line has nothing to merge it with.
   fireEvent.click(await star(/^Eastern time/));

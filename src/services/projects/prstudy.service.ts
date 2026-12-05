@@ -391,10 +391,10 @@ export async function studyPullRequests(projectId: string, deps: StudyDeps = {})
   const rules = parseRules(await ask(STUDY_SYSTEM, digest.text), pulls, earlier)
     // What an earlier study already offered (kept, dismissed or still waiting) isn't offered again.
     .filter((r) => !proposedBefore.some((p) => norm(p) === norm(r.text) || alike(p, r.text) >= 0.5));
-  const proposed = proposeKeeps(rules.map((r) => {
+  const proposed = await proposeKeeps(rules.map((r) => {
     const source = sourceOf(repo, r);
     return { where, text: r.text, source, why: sourceSays(source) };
-  }));
+  }), undefined, { from: "pr-study" });
   if (proposed.length) {
     emit({ type: "notice", who: deps.who ?? "Scout", emoji: "🏹", depth: 0,
       text: `🏹 Read the review comments on ${read} and put ${proposed.length === 1 ? "one rule" : `${proposed.length} rules`} forward for the project's notes, for you to approve.` });

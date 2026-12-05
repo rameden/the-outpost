@@ -15,9 +15,10 @@ import { cClass, cx, dayOrText } from "../utils/format.ts";
 import type { CampState, MemoryLine, MemoryPlace } from "../types/camp.ts";
 import { PrSource } from "../components/PrSource.tsx";
 import { MemoryRules } from "./MemoryRules.tsx";
+import { AutoChanges } from "./AutoChanges.tsx";
 
 import { w } from "../utils/words.ts";
-const HOW: Record<string, string> = { get remember() { return `the ${w("crew")} noted it`; }, feedback: "your feedback", suggestion: "a suggestion you approved", you: "you", tidy: "a shorter version you approved" };
+const HOW: Record<string, string> = { get remember() { return `the ${w("crew")} noted it`; }, feedback: "your feedback", suggestion: "a suggestion you approved", you: "you", tidy: "a shorter version you approved", auto: "kept on its own" };
 
 // Where a line came from: the conversation (a link to it), or how it got here.
 function Origin({ line }: { line: MemoryLine }) {
@@ -128,6 +129,7 @@ export function MemoryLines({ S, refresh, member, onOpenInbox }: { S: CampState;
   const shown = places.filter((p) => p.kind !== "about" && (!member || p.where === `agent:${member}`));
   return (
     <>
+      {!member && <AutoChanges auto={S.memoryAuto} refresh={refresh} />}
       {waiting.length > 0 && (
         <section aria-label="Waiting for you">
           <h4 className="set-sub">Waiting for you <span className="count needs">{waiting.length}</span></h4>

@@ -250,19 +250,19 @@ test("merging: one line is drafted for two, waits for you, and takes both lines'
   const asked: string[] = [];
   const ask = async (system: string, prompt: string) => { asked.push(system, prompt); return '```\n- 2026-03-01 "Sign every commit with -S, using the GPG key"\n```'; };
   // The newer line is named first here: the draft is still asked for older-then-newer.
-  const p = await k.proposeMerge("agent:warden", "- 2026-03-01 Commits must be signed with the GPG key", "Sign every commit with -S", ask);
+  const p = await k.proposeMerge("agent:warden", ["- 2026-03-01 Commits must be signed with the GPG key", "Sign every commit with -S"], ask);
   assert.ok(p.kind === "merge");
   assert.deepEqual([p.where, p.name, p.lines, p.text], ["agent:warden", "Warden's memory", ["Sign every commit with -S", "Commits must be signed with the GPG key"], "Sign every commit with -S, using the GPG key"]);
-  assert.match(asked[0], /merge two notes/);
+  assert.match(asked[0], /merge notes/);
   assert.ok(asked[1].indexOf("Sign every commit with -S") < asked[1].indexOf("Commits must be signed"));
   assert.equal(fullMemory("warden").split("\n").length, 3); // nothing's changed yet
 
   // Asked for the same two again, the newer draft takes the older one's place in the queue.
-  const again = await k.proposeMerge("agent:warden", "Sign every commit with -S", "Commits must be signed with the GPG key", async () => "Sign every commit with -S (GPG key)");
+  const again = await k.proposeMerge("agent:warden", ["Sign every commit with -S", "Commits must be signed with the GPG key"], async () => "Sign every commit with -S (GPG key)");
   assert.deepEqual(k.proposals().filter((x) => x.kind === "merge").map((x) => x.id), [again.id]);
   // A run's suggestions replace earlier suggestions, never a merge that's waiting.
-  k.proposeKeeps([{ where: "agent:warden", text: "Check the signature after committing" }], "runK");
-  k.proposeKeeps([{ where: "agent:warden", text: "Check the signature after every commit" }], "runL");
+  await k.proposeKeeps([{ where: "agent:warden", text: "Check the signature after committing" }], "runK");
+  await k.proposeKeeps([{ where: "agent:warden", text: "Check the signature after every commit" }], "runL");
   assert.ok(k.proposals().some((x) => x.id === again.id));
 
   // Approved (with your own edit of the draft): one line where the later one was, dated as the newer (an old 📌 mark isn't kept).
@@ -275,21 +275,21 @@ test("merging: one line is drafted for two, waits for you, and takes both lines'
 test("merging: what can't be merged says why, and a draft whose lines have gone isn't applied", async () => {
   writeMemory("scribe", "- 2026-01-01 Short sentences\n- 2026-01-02 Keep sentences short and plain\n- 2026-01-03 No emoji in headings");
   const say = (text: string) => async () => text;
-  await assert.rejects(k.proposeMerge("agent:scribe", "Short sentences", "short  SENTENCES", say("x")), /two different lines/);
-  await assert.rejects(k.proposeMerge("agent:scribe", "Short sentences", "A line that isn't there", say("x")), /no longer there/);
-  await assert.rejects(k.proposeMerge("agent:scribe", "Short sentences", "No emoji in headings", say("\n  \n")), /Nothing usable came back/);
-  await assert.rejects(k.proposeMerge("agent:nobody", "a", "b", say("x")), /no such memory/);
+  await assert.rejects(k.proposeMerge("agent:scribe", ["Short sentences", "short  SENTENCES"], say("x")), /at least 2 different lines/);
+  await assert.rejects(k.proposeMerge("agent:scribe", ["Short sentences", "A line that isn't there"], say("x")), /no longer there/);
+  await assert.rejects(k.proposeMerge("agent:scribe", ["Short sentences", "No emoji in headings"], say("\n  \n")), /Nothing usable came back/);
+  await assert.rejects(k.proposeMerge("agent:nobody", ["a", "b"], say("x")), /no such memory/);
   assert.equal(k.cleanMerge("- 2026-01-01 📌 “One line.”\nAnd a second the model shouldn't have sent"), "One line.");
   assert.equal(k.cleanMerge("x".repeat(601)), null);
 
-  const p = await k.proposeMerge("agent:scribe", "Short sentences", "Keep sentences short and plain", say("Keep sentences short and plain"));
+  const p = await k.proposeMerge("agent:scribe", ["Short sentences", "Keep sentences short and plain"], say("Keep sentences short and plain"));
   assert.ok(k.forgetLine("agent:scribe", "Short sentences"));
   assert.throws(() => k.settleProposal(p.id, "approve"), /has changed since this was drafted/);
   assert.ok(!k.proposals().some((x) => x.id === p.id));
   assert.equal(fullMemory("scribe").trim(), "- 2026-01-02 Keep sentences short and plain\n- 2026-01-03 No emoji in headings");
 
   // Dismissed: gone from the queue, the memory as it was.
-  const q = await k.proposeMerge("agent:scribe", "Keep sentences short and plain", "No emoji in headings", say("Short plain sentences, no emoji in headings"));
+  const q = await k.proposeMerge("agent:scribe", ["Keep sentences short and plain", "No emoji in headings"], say("Short plain sentences, no emoji in headings"));
   assert.deepEqual(k.settleProposal(q.id, "dismiss"), { ok: true });
   assert.equal(fullMemory("scribe").trim().split("\n").length, 2);
 });

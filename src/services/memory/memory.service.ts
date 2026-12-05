@@ -11,10 +11,10 @@ import { CREW, type CrewId } from "../crew/crew.service.js";
 import { say, w } from "../crew/words.service.js";
 import { currentExpeditionId, currentProjectId } from "../run/context.service.js";
 import { emit } from "../run/events.service.js";
-import { addAbout, logKept, type KeptHow } from "../../stores/memlog.store.js";
+import { addAbout, logKept, logNear, type KeptHow } from "../../stores/memlog.store.js";
 import type { Tool } from "../../tools/tools.tool.js";
 import { appendLine, readJsonl, writeAtomic } from "../../utils/atomic.js";
-import { PIN, alike, bearing, clipEntry, fitMemory, parseEntry, tooLong, type Meaning } from "./memfit.service.js";
+import { PIN, alike, bearing, cleanEntry, clipEntry, fitMemory, parseEntry, tooLong, type Meaning } from "./memfit.service.js";
 import { RULE_MAX } from "../../stores/rules.store.js";
 export { clipEntry };
 import { norm } from "../../stores/memlog.store.js";
@@ -153,7 +153,7 @@ export function rememberTool(id: CrewId, proposeRule?: RuleProposer): Tool {
         writeAtomic(ws.memory, `# ${me.name}'s memory\n\n${next}\n`); // a rewrite replaces everything: never leave it half done
         noteWritten();
       } else {
-        const line = clipEntry(String(entry).trim().replace(new RegExp(`^${PIN}\\s*`, "u"), ""));
+        const line = cleanEntry(String(entry).trim().replace(new RegExp(`^${PIN}\\s*`, "u"), ""));
         if (!line) return "Nothing to remember.";
         const rows = existsSync(ws.memory) ? readFileSync(ws.memory, "utf8").replace(/\n+$/, "").split("\n") : [`# ${me.name}'s memory`, ""];
         const isNote = (r: string, text: string) => !!parseEntry(r) && norm(r) === norm(text);
@@ -210,17 +210,36 @@ async function proposeRuleFor(id: CrewId, proposeRule: RuleProposer, o: { entry:
 }
 
 // Add one dated line to an agent's memory (what remember does; also used when you keep a feedback note).
-export function appendMemory(id: CrewId, entry: string, how: KeptHow = "feedback", run?: string) {
+// near: how close a line already there is by meaning, 0 to 1, for the near-line check (meaning.service.ts's
+// likenessTo; left out, words alone). It's logged, never refused: this is your own feedback, kept as you said it.
+export type Near = (text: string, others: string[]) => Promise<(number | undefined)[]>;
+export const NEAR_AT = 0.58, NEAR_WORDS = 0.5; // by meaning, and by shared words (alike): a line this close says much the same
+export function appendMemory(id: CrewId, entry: string, how: KeptHow = "feedback", run?: string, near?: Near) {
   ensureWorkspace(id);
   const path = workspace(id).memory;
-  const line = clipEntry(entry);
-  if (!line) return;
+  const line = cleanEntry(entry);
+  if (!line) return; // nothing but a date, or nothing at all: refused
   const rows = existsSync(path) ? readFileSync(path, "utf8").replace(/\n+$/, "").split("\n") : [`# ${CREW[id].name}'s memory`, ""];
+  const had = rows.flatMap((r) => { const e = parseEntry(r); return e?.text ? [e.text] : []; });
   rows.push(`- ${today()} ${line}`);
   writeAtomic(path, rows.join("\n") + "\n");
   noteWritten();
   logKept(`agent:${id}`, line, how, run ?? currentExpeditionId());
   emit({ type: "changed", what: "memory" });
+  void nearLine(`agent:${id}`, line, had, near).catch(() => { /* a missing note of it is no loss */ });
+}
+// The line already there that the new one comes closest to, logged when it's close enough to be the same lesson again.
+async function nearLine(where: string, line: string, had: string[], near?: Near) {
+  if (!had.length) return;
+  const words = had.map((t) => alike(t, line));
+  const meant = near ? await near(line, had).catch(() => []) : [];
+  let best = { at: -1, score: 0, by: "words" as "words" | "meaning" };
+  had.forEach((_, i) => {
+    const m = meant[i];
+    if (m !== undefined && m >= NEAR_AT && m > best.score) best = { at: i, score: m, by: "meaning" };
+    if (words[i] >= NEAR_WORDS && best.by === "words" && words[i] > best.score) best = { at: i, score: words[i], by: "words" };
+  });
+  if (best.at >= 0) logNear(where, line, { text: had[best.at], score: Math.round(best.score * 100) / 100, by: best.by });
 }
 
 // ---------- Sessions ----------

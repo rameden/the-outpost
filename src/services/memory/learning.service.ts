@@ -188,10 +188,10 @@ async function proposeMemory(where: string, text: string, scope: ReviewScope, ou
   const line = oneLine(text).slice(0, 400);
   if (!line) return "Nothing to save.";
   const { proposeKeeps } = await import("./keeping.service.js");
-  const added = proposeKeeps([{ where, text: line }], scope.run);
+  const added = await proposeKeeps([{ where, text: line }], scope.run, { from: "review" });
   if (!added.length) return "That's already kept, or already waiting for the user. Nothing was added.";
   out.memory.push(`${where}: ${line}`);
-  return "Proposed. It waits for the user to approve it; it is NOT in memory yet.";
+  return added[0].level === 1 ? "Kept: the user lets the learning review's notes be kept on their own (they can undo it)." : "Proposed. It waits for the user to approve it; it is NOT in memory yet.";
 }
 
 async function proposeSkillDraft(input: any, scope: ReviewScope, out: ReviewOutcome): Promise<string> {

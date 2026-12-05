@@ -98,7 +98,7 @@ test("reword, move, merge, split, retire and trade, each applied through the rul
   assert.throws(() => k.proposeRule({ change: "reword", rules: [a.id], text: "x y z" }), /no rule/);
 });
 
-test("each kind dismissed: nothing changes, it's remembered with your reason, and it isn't proposed again", () => {
+test("each kind dismissed: nothing changes, it's remembered with your reason, and it isn't proposed again", async () => {
   reset();
   const keep = R.addRule({ place: "camp", text: "Keep answers short" });
   const other = R.addRule({ place: "camp", text: "Lead with the answer" });
@@ -123,7 +123,7 @@ test("each kind dismissed: nothing changes, it's remembered with your reason, an
   assert.deepEqual(dismissedList().map((d: any) => [d.rule, d.where, d.reason]), asks.map((a) => [a.change, "about", `not this ${a.change}`]));
   assert.equal(k.proposals().length, 0);
   // A turned-down rule doesn't stop a note saying the same being suggested.
-  assert.equal(k.proposeKeeps([{ where: "agent:scribe", text: "Write in British English" }]).length, 1);
+  assert.equal((await k.proposeKeeps([{ where: "agent:scribe", text: "Write in British English" }])).length, 1);
 });
 
 test("a full place refuses the rule: the card says so, nothing is half done, and it can be approved once there's room", () => {

@@ -566,7 +566,7 @@ export async function runRetro(id: string, week = weekOf(), ask: (system: string
     const where = { project: `project:${id}`, user: "about" };
     const known = Object.values(where).map((w) => textOf(w).slice(-3000)).filter(Boolean).join("\n") || "(nothing yet)";
     const raw = await ask(say(SYSTEM), `${f.facts}\n\nAlready in the notes:\n${known}`);
-    proposed = proposeKeeps(parseRetro(raw).map((k) => ({ where: where[k.where], text: k.text }))).flatMap((p) => (p.kind === "keep" ? [p.text] : []));
+    proposed = (await proposeKeeps(parseRetro(raw).map((k) => ({ where: where[k.where], text: k.text })), undefined, { from: "retro" })).flatMap((p) => (p.kind === "keep" ? [p.text] : []));
     // A how-to is extra: if drafting one fails, the retro is still written.
     skill = await draftFromRepeats(project, week, ask).catch((e) => { console.error(`💥 retro, drafting a skill: ${e?.message ?? e}`); return undefined; });
   }
@@ -781,7 +781,7 @@ export async function runDebrief(key: string, ask?: (system: string, prompt: str
   const known = places.map((w) => `${nameOf(w)}:\n${textOf(w).slice(-3000) || "(nothing yet)"}`).join("\n\n");
   const call = ask ?? ((s: string, p: string) => askSmall(s, p, 2000, { project: inProject ? t.project : undefined }));
   const read = parseDebrief(await call(system(), `${f.facts}\n\nAlready in the notes:\n${known}`));
-  const proposed = proposeKeeps(read.lessons.map((l) => ({ where: whereOf(l.for), text: l.text })), f.last)
+  const proposed = (await proposeKeeps(read.lessons.map((l) => ({ where: whereOf(l.for), text: l.text })), f.last, { from: "debrief" }))
     .flatMap((p) => (p.kind === "keep" ? [{ where: p.where, name: p.name, text: p.text }] : []));
   const debrief: Debrief = { key: t.key, source: t.source, title: t.title, ...(t.project ? { project: t.project } : {}), written: new Date().toISOString(),
     conversations: f.conversations, runs: f.runs, asks: f.asks, quests: f.quests, cost: f.cost, well: read.well, better: read.better, proposed };

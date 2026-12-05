@@ -14,7 +14,7 @@ import { freshPulls } from "../projects/pulls.service.js";
 import { freshTeamPulls } from "../projects/teampulls.service.js";
 import { briefDue, writeBrief } from "../reports/brief.service.js";
 import { debriefsDue, retrosDue, runDebrief, runRetro } from "../reports/reports.service.js";
-import { proposals } from "../memory/keeping.service.js";
+import { applyDue, memoryBrief, proposals } from "../memory/keeping.service.js";
 import { pendingDetails } from "../skills/forge.service.js";
 import { curatorTick } from "../skills/curator.service.js";
 import { w as word } from "../crew/words.service.js";
@@ -94,6 +94,7 @@ export function startFeedTrim() {
 // ---------- What the camp does unasked: the morning brief and the weekly retro ----------
 // Both are worked out from the record (brief.service.ts, retro.ts). The brief calls no model; the retro
 // makes one small call per project per week, and only proposes: you approve what's kept.
+export const memoryNow = () => { try { return memoryBrief(); } catch { return undefined; } };
 export const waitingOnYou = () => { try { return { memory: proposals().length, skills: pendingDetails().length }; } catch { return { memory: 0, skills: 0 }; } };
 let retroing = false;
 // A ticket's debrief (debrief.ts): one small call when it's done, which only proposes too.
@@ -106,7 +107,9 @@ export function startUnasked() {
 }
 function unaskedTick() {
   try {
-    if (!isPaused() && briefDue()) void writeBrief({ running: isRunning, waiting: waitingOnYou(), announce: true }).catch((e) => failed("morning brief", e));
+    // Level-2 memory changes whose 24 hours are up, unless you said no (keeping.service.ts). No model, a few file reads.
+    try { applyDue(); } catch (e) { failed("memory changes due", e); }
+    if (!isPaused() && briefDue()) void writeBrief({ running: isRunning, waiting: waitingOnYou(), memory: memoryNow(), announce: true }).catch((e) => failed("morning brief", e));
     if (!retroing && !pausedUntil() && !isPaused()) {
       const due = retrosDue();
       if (due.length) {
