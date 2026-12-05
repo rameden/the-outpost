@@ -12,6 +12,7 @@ import { CREW, findCrew, turnedDownFor } from "../crew/crew.service.js";
 import { say, w } from "../crew/words.service.js";
 import { OUTPOST } from "../../config/outpost.js";
 import { rememberTool, type SessionSource } from "../memory/memory.service.js";
+import { proposeRule } from "../memory/keeping.service.js";
 import { recallTool } from "../memory/recall.service.js";
 import { listDirFor, globFor, grepFor, outlineFor } from "../../tools/codetools.tool.js";
 import { gitFor } from "../../tools/git.tool.js";
@@ -753,7 +754,7 @@ function buildQuartermaster(exp: Expedition, cost: Pick<AgentSpec, "model" | "ef
       ...trackerTools(),
       calendarTool(),
       ticketsTool({ project: () => exp.project, conversation: () => (exp.thread ? { id: exp.thread, title: exp.shown ?? "" } : undefined) }),
-      rememberTool("quartermaster"),
+      rememberTool("quartermaster", proposeRule), // able to put a rule to you, as the crew are (roster.ts)
       recallTool("quartermaster"),
       wikiWrite(["facts", "notes"]),
       proposeSkill,

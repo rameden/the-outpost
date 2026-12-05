@@ -19,7 +19,7 @@ import { allFeedback } from "../memory/feedback.service.js";
 import { draftSkill, passedSkills, skillCatalog, skillOwners, skillStanding } from "../skills/forge.service.js";
 import type { TrackerId } from "../integrations/tracker.service.js";
 import { TRACKERS, trackerNamed } from "../integrations/trackers.service.js";
-import { nameOf, proposeKeeps, textOf } from "../memory/keeping.service.js";
+import { alreadyKept, proposeKeeps, textOf } from "../memory/keeping.service.js";
 import { PROJECTS_DIR } from "../projects/projects.service.js";
 import { conversationOf, prStates, pulls as knownPulls, type Pull } from "../projects/pulls.service.js";
 import { questCost, recentQuests, type QuestEntry } from "../../stores/questlog.store.js";
@@ -778,7 +778,8 @@ export async function runDebrief(key: string, ask?: (system: string, prompt: str
   // A lesson about the project, on a ticket that has none, is the Quartermaster's to carry.
   const whereOf = (who: string) => (who === "project" ? (inProject ? `project:${t.project}` : "agent:quartermaster") : `agent:${who}`);
   const places = [...new Set([whereOf("quartermaster"), whereOf("project")])];
-  const known = places.map((w) => `${nameOf(w)}:\n${textOf(w).slice(-3000) || "(nothing yet)"}`).join("\n\n");
+  // The notes about this ticket's work (not the newest 3,000 characters), and the rules in force.
+  const known = alreadyKept(places, `${t.title}\n${f.facts}`, { agent: "quartermaster", project: inProject ? t.project : null });
   const call = ask ?? ((s: string, p: string) => askSmall(s, p, 2000, { project: inProject ? t.project : undefined }));
   const read = parseDebrief(await call(system(), `${f.facts}\n\nAlready in the notes:\n${known}`));
   const proposed = (await proposeKeeps(read.lessons.map((l) => ({ where: whereOf(l.for), text: l.text })), f.last, { from: "debrief" }))

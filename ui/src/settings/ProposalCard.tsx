@@ -24,13 +24,13 @@ export function ProposalCard({ p, refresh }: { p: Proposal; refresh: () => void 
 }
 
 function NoteCard({ p, refresh }: { p: Exclude<Proposal, { kind: "rule" }>; refresh: () => void }) {
-  const [text, setText] = useState(p.kind === "tidy" ? p.after : p.text);
+  const [text, setText] = useState(p.kind === "tidy" ? p.after : p.kind === "drop" ? "" : p.text);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [open, setOpen] = useState(false);
   const settle = async (action: "approve" | "dismiss") => {
     setBusy(true); setError("");
-    try { await api("/api/memory/proposal", { id: p.id, action, ...(action === "approve" ? { text } : {}) }); refresh(); }
+    try { await api("/api/memory/proposal", { id: p.id, action, ...(action === "approve" && p.kind !== "drop" ? { text } : {}) }); refresh(); }
     catch (e) { setError(errorText(e)); refresh(); }
     setBusy(false);
   };
@@ -69,6 +69,27 @@ function NoteCard({ p, refresh }: { p: Exclude<Proposal, { kind: "rule" }>; refr
         <div className="mem-wait-actions">
           <button type="button" className="btn small primary" disabled={busy || !text.trim()} onClick={() => settle("approve")}>Keep it</button>
           <button type="button" className="btn small" disabled={busy} onClick={() => settle("dismiss")}>Don't keep</button>
+        </div>
+        {error && <div className="form-error" role="alert">{error}</div>}
+      </li>
+    );
+  }
+  // Notes a standing rule already says (found by the rule engine): taking them out leaves the rule.
+  if (p.kind === "drop") {
+    const n = p.notes.length, places = new Set(p.notes.map((x) => x.where)).size;
+    return (
+      <li className="mem-wait" aria-label={`Notes a rule says, in ${p.name}`}>
+        <div className="mem-wait-head"><b>{n === 1 ? "Drop this note?" : `Drop these ${n} notes?`}</b><span>{places > 1 ? `in ${places} places` : `in ${p.name}`}</span></div>
+        <ul className="mem-left">{p.notes.map((x, i) => <li key={i}>{x.text}</li>)}</ul>
+        <div className="rule-side">
+          <span className="rule-tag">A rule says {n === 1 ? "it" : "them"}</span>
+          <ul className="rule-before"><li>{p.rule.text}</li></ul>
+        </div>
+        {!!p.lossless?.missing?.length && <div className="mem-warn" role="status">The rule leaves out {p.lossless.missing.length === 1 ? "something" : `${p.lossless.missing.length} things`} the notes say: {p.lossless.missing.map((m, i) => <span key={i}>{i ? ", " : ""}<code>{m}</code></span>)}. Keep the notes, or reword the rule first.</div>}
+        <HoldNote p={p} />
+        <div className="mem-wait-actions">
+          <button type="button" className="btn small primary" disabled={busy} onClick={() => settle("approve")}>{n === 1 ? "Drop it" : "Drop them"}</button>
+          <button type="button" className="btn small" disabled={busy} onClick={() => settle("dismiss")}>{n === 1 ? "Keep it" : "Keep them"}</button>
         </div>
         {error && <div className="form-error" role="alert">{error}</div>}
       </li>

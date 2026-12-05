@@ -10,7 +10,9 @@
 //     in the same queue as every other proposal: nothing in memory changes until you approve it;
 //   - the rule engine (rules.service.ts): what keeps coming up in the notes and the evidence log is
 //     drafted as a rule, merged notes, or a note a rule already says dropped, up to five proposals,
-//     the strongest first. Again only proposals;
+//     the strongest first. Each goes through the automation levels (levels.service.ts): a lossless merge
+//     or drop of notes is made on its own and can be undone for 7 days, a rule add on strong evidence
+//     waits out a 24-hour veto, and the rest ask;
 //   - old lines worth a look: lines that aren't pinned and are more than 90 days old, or that name
 //     a file path that no longer exists, are listed in the night's record (missing paths first).
 //     No model is called and nothing is touched: it's a list for you to read;
@@ -69,10 +71,11 @@ export type HouseLine = { step: Step; title: string; count: number; bytes: numbe
 // notes: what couldn't be done, in plain words. calls: model calls made. tried: each memory a tidy
 // was attempted for and its size then, so the same text isn't sent again night after night.
 // seen: when you dismissed the morning card. unchecked: the notes whose checklists were reset (their ids).
-// rules: what the rule engine put to you (proposal ids, and how many of each outcome), when it put anything.
+// rules: what the rule engine put to you (proposal ids, how many of each outcome, and how many at each
+// automation level: 1 made on its own, 2 held for your veto, 3 asking), when it put anything.
 export type NightRecord = { day: string; started: string; finished: string; tidied: string[]; stale: StaleLine[]; housekeeping: HouseLine[] | null; notes: string[];
   calls: number; tried?: Record<string, number>; seen?: string; unchecked?: string[];
-  rules?: { ids: string[]; rule: number; merge: number; drop: number } };
+  rules?: { ids: string[]; rule: number; merge: number; drop: number; levels?: Record<1 | 2 | 3, number> } };
 
 const fileOf = (day: string) => posix.join(NIGHT_DIR, `${day}.json`);
 
@@ -237,7 +240,7 @@ async function shift(o: NightOptions): Promise<NightRecord> {
     try {
       const r = await runEngine({ ...(o.engine || {}), ...(o.ask ? { ask: o.ask } : {}), calls: paused ? 0 : ENGINE_CALLS, most: NIGHT_MOST });
       calls += r.calls;
-      if (r.ids.length) rules = { ids: r.ids, ...r.proposed };
+      if (r.ids.length) rules = { ids: r.ids, ...r.proposed, levels: r.levels };
     } catch (e) { notes.push(`The rule engine couldn't look for rules: ${errorLine(e)}`); }
   }
 

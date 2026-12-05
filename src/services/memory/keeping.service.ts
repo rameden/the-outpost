@@ -21,8 +21,10 @@
 //     days; some wait out 24 hours for your veto; the rest ask. Every producer marks its change with
 //     what it is and whether it passed the lossless check (lossless.service.ts), and the level
 //     table decides;
+//   - drops: notes a standing rule already says, put to you by the rule engine (rules.service.ts) to take
+//     out, the rule left as it is; a note you keep isn't put to you again;
 //   - rules (rules.store.ts): the standing rules loaded in full ahead of the notes. The crew (remember's propose_rule), the panel (Make a rule, reword, move, retire) and
-//     later the nightly engine propose a change: add, reword, merge, move, split, retire, or trade
+//     the nightly engine propose a change: add, reword, merge, move, split, retire, or trade
 //     (add one and retire another, as one approval). Approving applies it and takes out the notes
 //     it replaces in one step; a full place refuses it, and the card says so.
 //
@@ -176,6 +178,9 @@ export type Proposal =
   // lines: the 2 to 6 lines (their words, no date or pin) that text would take the place of; text: the line
   // or lines (one a line) that take their place, fewer than went in. lossless: whether every specific in them is still there.
   | { id: string; kind: "merge"; where: Where; name: string; created: string; lines: string[]; text: string; lossless?: LosslessResult } & Gated
+  // notes: notes a standing rule already says (each by its place and words), to take out; rule: that rule as it
+  // read when this was drafted. lossless: whether every specific in the notes is in the rule.
+  | { id: string; kind: "drop"; where: Where; name: string; created: string; notes: NoteRef[]; rule: Pick<Rule, "id" | "text" | "place">; lossless?: LosslessResult } & Gated
   | RuleProposal;
 // A change the levels decided on (levels.service.ts): mark is what its producer said of it; hold, for a
 // level-2 change, when it's applied unless you say no first.
@@ -211,7 +216,8 @@ function load(): Proposal[] {
   const l = readJsonFile(PROPOSALS, []);
   if (!Array.isArray(l)) return [];
   return l.filter((p: any) => p && typeof p.id === "string" && typeof p.where === "string").map((p: any) =>
-    p.kind === "rule" ? { ...p, before: Array.isArray(p.before) ? p.before : [], after: String(p.after ?? ""), evidence: Array.isArray(p.evidence) ? p.evidence : [], replaces: Array.isArray(p.replaces) ? p.replaces : [] } : p);
+    p.kind === "rule" ? { ...p, before: Array.isArray(p.before) ? p.before : [], after: String(p.after ?? ""), evidence: Array.isArray(p.evidence) ? p.evidence : [], replaces: Array.isArray(p.replaces) ? p.replaces : [] }
+    : p.kind === "drop" ? { ...p, notes: Array.isArray(p.notes) ? p.notes : [], rule: p.rule && typeof p.rule === "object" ? p.rule : { id: "", text: "", place: "camp" } } : p);
 }
 function save(list: Proposal[]) {
   writeJsonAtomic(PROPOSALS, list);
@@ -317,6 +323,26 @@ export async function proposeMerge(where: Where, group: string[], ask: Ask = (s,
   return p;
 }
 
+// Put to you: notes a standing rule already says, to take out (the rule engine finds them, rules.service.ts).
+// No model call: whether every specific in the notes is in the rule (lossless.service.ts) goes on its card.
+// The same notes under the same rule asked for again: the newer replaces the older.
+export function proposeDrop(rule: Pick<Rule, "id" | "text">, notes: NoteRef[]): Proposal {
+  const live = loadRules().rules.find((r) => r.id === rule.id);
+  if (!live) throw fixable("That rule is no longer there.");
+  const named = [...new Map(notes.map((n) => [`${n.where}|${norm(n.text)}`, n])).values()];
+  if (!named.length) throw fixable("Pick at least one note to take out.");
+  if (named.length > REPLACES_MAX) throw fixable(`One proposal takes out at most ${REPLACES_MAX} notes.`);
+  const there = (n: NoteRef) => { try { return noteAt(textOf(n.where).split("\n"), n.text) >= 0; } catch { return false; } };
+  if (!named.every(there)) throw fixable(named.length === 1 ? "That note is no longer there." : "Some of those notes are no longer there.");
+  const key = (l: NoteRef[]) => l.map((n) => `${n.where}|${norm(n.text)}`).sort().join("\n");
+  const same = (x: Proposal) => x.kind === "drop" && x.rule.id === live.id && key(x.notes) === key(named);
+  const where = named[0].where;
+  const p: Proposal = { id: newId(), kind: "drop", where, name: nameOf(where), created: new Date().toISOString(), notes: named,
+    rule: { id: live.id, text: live.text, place: live.place }, lossless: lossless(named.map((n) => n.text), live.text) };
+  save([...load().filter((x) => !same(x)), p]);
+  return p;
+}
+
 // The model call (swapped out in tests). maxTokens: the room the reply needs.
 type Ask = (system: string, prompt: string, maxTokens?: number) => Promise<string>;
 
@@ -379,20 +405,25 @@ const rulesOver = (where: Where): Rule[] => {
   return p.kind === "about" ? rulesIn({}) : p.kind === "project" ? rulesIn({ project: p.id }) : rulesIn({ agent: p.id });
 };
 const rulesSaid = (rules: Rule[]) => (rules.length ? `\n\nRules already in force (loaded in every prompt):\n${rules.map((r) => `- ${r.text}`).join("\n")}` : "");
+// What's already kept, as a model drafting lessons is shown it: each place's notes fitted to the task (the
+// lines about it, not a blind tail slice, so older notes still stop a lesson being put twice), then the
+// rules in force for that crew member and project.
+export function alreadyKept(wheres: Where[], task: string, rules: { agent?: string | null; project?: string | null }): string {
+  const known = [...new Set(wheres)].map((w) => {
+    const raw = textOf(w);
+    const fitted = raw ? fitMemory(raw, 3000, task).text : "";
+    return `${nameOf(w)}:\n${fitted || "(nothing yet)"}`;
+  }).join("\n\n");
+  return known + rulesSaid(rulesIn(rules));
+}
 
 // After a run: what might be worth keeping, to wait for your approval. Returns what it added.
 export async function suggestKeeps(o: { run: string; who: CrewId; project?: string; task: string; reply: string; foldAsk?: Ask }, ask: (system: string, prompt: string) => Promise<string> = (s, p) => askSmall(s, p, 1500, { project: o.project })): Promise<Proposal[]> {
   if (!CREW[o.who] || o.reply.trim().length < 40) return [];
   const inProject = !!o.project && o.project !== GENERAL && !!getProject(o.project);
   const places = { me: `agent:${o.who}`, user: "about", project: inProject ? `project:${o.project}` : `agent:${o.who}` };
-  // Fitted / relevant lines for the task, not a blind tail slice — so older notes still block re-proposals.
-  const known = [...new Set(Object.values(places))].map((w) => {
-    const raw = textOf(w);
-    const fitted = raw ? fitMemory(raw, 3000, o.task).text : "";
-    return `${nameOf(w)}:\n${fitted || "(nothing yet)"}`;
-  }).join("\n\n");
-  const rules = rulesSaid(rulesIn({ agent: o.who, project: inProject ? o.project : null }));
-  const raw = await ask(KEEP_SYSTEM, `The user asked:\n${o.task.slice(0, 3000)}\n\nThe assistant (${CREW[o.who].name}) answered:\n${o.reply.slice(0, 5000)}\n\nAlready in the notes:\n${known}${rules}`);
+  const known = alreadyKept(Object.values(places), o.task, { agent: o.who, project: inProject ? o.project : null });
+  const raw = await ask(KEEP_SYSTEM, `The user asked:\n${o.task.slice(0, 3000)}\n\nThe assistant (${CREW[o.who].name}) answered:\n${o.reply.slice(0, 5000)}\n\nAlready in the notes:\n${known}`);
   return proposeKeeps(parseKeeps(raw).map((k) => ({ where: places[k.where], text: k.text, ...(k.updates ? { updates: k.updates } : {}) })), o.run, { from: "suggestion", ask: o.foldAsk });
 }
 
@@ -451,14 +482,15 @@ export async function suggestCrewKeeps(o: { run: string; project?: string; foldA
 // Suggestions and rule changes you said no to, so the same one isn't put in front of you again.
 // rule: the kind of rule change it was (a turned-down suggestion has none); reason: yours, when you gave one.
 // A turned-down rule is negative evidence for the engine: what you don't want as a rule, and why.
-export type Dismissed = { text: string; where: Where; time: string; rule?: RuleChangeKind; reason?: string };
+// drop: a note you kept when it was put to you as one a rule already says.
+export type Dismissed = { text: string; where: Where; time: string; rule?: RuleChangeKind; drop?: true; reason?: string };
 export function dismissed(): Dismissed[] {
   const l = readJsonFile(DISMISSED, []);
   return Array.isArray(l) ? l.filter((d: any) => d && typeof d.text === "string") : [];
 }
-function rememberDismissed(where: Where, text: string, more: { rule?: RuleChangeKind; reason?: string } = {}) {
+function rememberDismissed(where: Where, text: string, more: { rule?: RuleChangeKind; drop?: true; reason?: string } = {}) {
   const reason = more.reason?.replace(/\s+/g, " ").trim().slice(0, 500);
-  writeJsonAtomic(DISMISSED, [...dismissed(), { text, where, time: new Date().toISOString(), ...(more.rule ? { rule: more.rule } : {}), ...(reason ? { reason } : {}) }].slice(-DISMISSED_MAX));
+  writeJsonAtomic(DISMISSED, [...dismissed(), { text, where, time: new Date().toISOString(), ...(more.rule ? { rule: more.rule } : {}), ...(more.drop ? { drop: true as const } : {}), ...(reason ? { reason } : {}) }].slice(-DISMISSED_MAX));
 }
 // Whether two notes say the same, for notes from different places.
 function sameAs(a: string, b: string): boolean {
@@ -489,7 +521,7 @@ async function alreadyHad(where: Where, text: string, gone: Dismissed[], near: N
   }
   const rules = rulesOver(where);
   if (rules.some((r) => norm(r.text) === have || sameAs(r.text, text))) return { drop: "words" };
-  if (gone.some((d) => !d.rule && sameAs(d.text, text))) return { drop: "dismissed" };
+  if (gone.some((d) => !d.rule && !d.drop && sameAs(d.text, text))) return { drop: "dismissed" };
   // By meaning: the closest note or rule.
   const others = [...notes.map((n) => ({ ...n, rule: false })), ...rules.map((r) => ({ where: ruleWhere(r.place), text: r.text, rule: true }))];
   if (!others.length) return null;
@@ -629,6 +661,17 @@ export function settleProposal(id: string, action: "approve" | "dismiss", text?:
       // The same lesson waiting for this place is answered now; kept in the note about you, it's answered everywhere.
       const answered = list.filter((x) => x.id !== id && x.kind === "keep" && (p.where === "about" || x.where === p.where) && (sameAs(x.text, p.text) || sameAs(x.text, line)));
       if (answered.length) list.splice(0, list.length, ...list.filter((x) => !answered.includes(x)));
+    } else if (p.kind === "drop") {
+      // The notes come out while the rule that says them is still there. Any gone since are passed over.
+      if (!loadRules().rules.some((r) => r.id === p.rule.id)) {
+        save(list.filter((x) => x.id !== id));
+        throw fixable("The rule that says these notes has gone since, so they were kept.");
+      }
+      const out = p.notes.filter((n) => { try { return forgetLine(n.where, n.text); } catch { return false; } });
+      if (!out.length) {
+        save(list.filter((x) => x.id !== id));
+        throw fixable(p.notes.length === 1 ? "That note is gone already." : "Those notes are gone already.");
+      }
     } else if (p.kind === "merge") {
       // The new line or lines go where the last of the group was, dated as its newest; the rest of the group goes.
       const rows = textOf(p.where).split("\n");
@@ -671,6 +714,8 @@ export function settleProposal(id: string, action: "approve" | "dismiss", text?:
   const no = action === "dismiss" && p.kind === "keep";
   const said = p.kind === "keep" ? p.lesson ?? p.text : "";
   if (no) rememberDismissed(p.where, said);
+  // Notes you kept when a rule says them aren't put to you again.
+  if (action === "dismiss" && p.kind === "drop") for (const n of p.notes) rememberDismissed(n.where, n.text, { drop: true });
   save(list.filter((x) => x.id !== id && !(no && x.kind === "keep" && (sameAs(x.text, said) || sameAs(x.lesson ?? x.text, said)))));
   return { ok: true, ...(action === "approve" ? { kept: p.name } : {}) };
 }
@@ -927,6 +972,7 @@ const quote = (t: string, n = 90) => `"${t.length > n ? `${t.slice(0, n - 1).tri
 function saysOf(p: Proposal): string {
   if (p.kind === "keep") return p.updates ? `Updated ${quote(p.updates, 60)} to ${quote(p.text)}` : `Kept ${quote(p.text)}`;
   if (p.kind === "merge") return `Merged ${p.lines.length} notes into ${quote(p.text.replace(/\n/g, " · "))}`;
+  if (p.kind === "drop") return `Dropped ${p.notes.length === 1 ? quote(p.notes[0].text, 60) : `${p.notes.length} notes`}: a rule says ${p.notes.length === 1 ? "it" : "them"} (${quote(p.rule.text, 60)})`;
   if (p.kind === "tidy") return `Tidied ${p.name}`;
   const kind = p.mark?.kind;
   return `${kind ? LEVELS[kind].says : "Changed a rule"}: ${quote(p.after || p.before[0] || "")}`;
@@ -936,13 +982,13 @@ function saysOf(p: Proposal): string {
 function applyAuto(id: string, how: "auto" | "unvetoed", why: string): AutoChange {
   const p = load().find((x) => x.id === id);
   if (!p) throw fixable("That's no longer waiting.");
-  const wheres = [...new Set<Where>([p.where, ...(p.kind === "rule" ? p.replaces.map((n) => n.where) : [])])];
+  const wheres = [...new Set<Where>([p.where, ...(p.kind === "rule" ? p.replaces.map((n) => n.where) : p.kind === "drop" ? p.notes.map((n) => n.where) : [])])];
   const before = new Map(wheres.map((w) => [w, noteRows(w)]));
   const rulesBefore = loadRules().rules;
   settleProposal(id, "approve", undefined, { by: how });
   // (A rule it retired is in before and not after; one it added, the other way round: putBack undoes both.)
   const rules = p.kind === "rule" ? diffRules(rulesBefore, loadRules().rules) : undefined;
-  const kind: AutoKind = p.mark?.kind ?? (p.kind === "keep" ? "note-keep" : "note-merge");
+  const kind: AutoKind = p.mark?.kind ?? (p.kind === "keep" ? "note-keep" : p.kind === "drop" ? "note-covered" : "note-merge");
   const change: AutoChange = {
     id: newId(), time: new Date().toISOString(), kind, level: how === "auto" ? 1 : 2, how, where: p.where, name: p.name, says: saysOf(p), why,
     ...(p.mark?.from ? { from: p.mark.from } : {}),
@@ -985,7 +1031,7 @@ const ruleKind = (p: RuleProposal): AutoKind | null =>
 function decided(p: Proposal, ok: boolean) {
   if (p.kind === "tidy" || (p.kind === "merge" && !p.mark)) return; // a tidy, or a merge you asked for on the map: yours already
   if (p.kind === "rule" && !p.mark && (p.by === "you" || p.by === "pin")) return;
-  const kind = p.mark?.kind ?? (p.kind === "keep" ? (p.updates ? "note-fold" : "note-keep") : p.kind === "rule" ? ruleKind(p) : null);
+  const kind = p.mark?.kind ?? (p.kind === "keep" ? (p.updates ? "note-fold" : "note-keep") : p.kind === "rule" ? ruleKind(p) : p.kind === "drop" ? "note-covered" : null);
   if (!kind) return;
   const from = p.mark?.from ?? (p.kind === "keep" ? p.from : p.kind === "rule" ? p.by : undefined);
   const veto = !ok && !!p.hold;
