@@ -39,7 +39,7 @@ import { Reviewer, digest, emptyOutcome, logReview, proposeFromText, repeatsOf, 
 import { allQuests } from "../../stores/questlog.store.js";
 import { costOf, usd } from "./costs.service.js";
 import { connectorsFor, mcpToolsFor } from "../integrations/mcp.service.js";
-import { linksBlock, projectInstructions } from "../projects/links.service.js";
+import { linksBlock, projectInstructions, worktreeBlock } from "../projects/links.service.js";
 import { GENERAL, getProject } from "../projects/conversations.service.js";
 import { NOTES_MAX, leftOutBlock, projectBlock, projectRemember } from "../projects/projects.service.js";
 import { feedbackBlock } from "../memory/feedback.service.js";
@@ -240,17 +240,25 @@ const joinParts = (list: Part[]) => list.filter((p): p is string => !!p).join("\
 // The system prompt after its fixed part (identity, persona, skill index), in the order that lets
 // the most of it be read back from the cache. First what's steady: the same for this crew member
 // and project from one task to the next, until a rule, the wiki or a setting changes. Then what
-// moves with each task: the skills it looks like, memory chosen for it, the project's notes, and
-// feedback. The API caches up to a breakpoint only if everything before it is byte-for-byte what
+// moves with each task: the skills it looks like, the worktree and branch it's on, memory chosen
+// for it, the project's notes, and feedback. The API caches up to a breakpoint only if everything before it is byte-for-byte what
 // it was, so one task-matched skill ahead of the steady part would make all of it new every time.
 // (What's said about models goes after the moving part, added by the caller for each route.)
-export function systemParts(b: {
-  outpost?: Part; instructions?: Part; links?: Part; wiki?: Part; rules?: Part; style?: Part;
-  fits?: Part; continuity?: Part; about?: Part; project?: Part; leftOut?: Part; feedback?: Part; extra?: Part;
-}): { steady: string; moving: string } {
+// What only a crew member gets: a plain chat (a model, not a crew member) has no skills, wiki,
+// sessions, project notes or feedback of its own. It gets the rest, the same as before.
+export const CREW_ONLY = ["fits", "wiki", "continuity", "project", "feedback"] as const;
+type BlockKey = "outpost" | "instructions" | "links" | "wiki" | "rules" | "style"
+  | "fits" | "worktrees" | "continuity" | "about" | "project" | "leftOut" | "feedback" | "extra";
+// Each block is its text, or what makes it (only called when the run gets that block).
+export function systemParts(b: Partial<Record<BlockKey, Part | (() => Part)>>, plain = false): { steady: string; moving: string } {
+  const get = (k: BlockKey): Part => {
+    if (plain && (CREW_ONLY as readonly string[]).includes(k)) return undefined;
+    const v = b[k];
+    return typeof v === "function" ? v() : v;
+  };
   return {
-    steady: joinParts([b.outpost, b.instructions, b.links, b.wiki, b.rules, b.style]),
-    moving: joinParts([b.fits, b.continuity, b.about, b.project, b.leftOut, b.feedback, b.extra]),
+    steady: joinParts([get("outpost"), get("instructions"), get("links"), get("wiki"), get("rules"), get("style")]),
+    moving: joinParts([get("fits"), get("worktrees"), get("continuity"), get("about"), get("project"), get("leftOut"), get("feedback"), get("extra")]),
   };
 }
 
@@ -330,18 +338,19 @@ export async function runAgent(
   const { steady, moving: movingRest } = systemParts({
     outpost: outpostBlock(),
     instructions: projectInstructions(),
-    links: linksBlock(),
-    wiki: !opts.plain && wikiIndex(),
+    links: linksBlock(), // the folders only: which worktree and branch this run is on moves (worktreeBlock)
+    wiki: wikiIndex,
     rules: rules.text,
     style: adhdRepliesOn() && ADHD_STYLE, // Settings → General, or /adhd: here, so switching it leaves the fixed part cached
     fits: fits.text,
-    continuity: !opts.plain && continuityBlock(spec.id, taskText, meaning, left(MEMORY_MAX_CHARS, rules.room.agent)),
+    worktrees: worktreeBlock(),
+    continuity: () => continuityBlock(spec.id, taskText, meaning, left(MEMORY_MAX_CHARS, rules.room.agent)),
     about: aboutBlock(taskText, meaning, aboutRoom(rules.room.camp)), // never under ABOUT_FLOOR, however many camp rules
-    project: !opts.plain && projectBlock(spec.id, undefined, taskText, meaning, left(NOTES_MAX, rules.room.project)),
+    project: () => projectBlock(spec.id, undefined, taskText, meaning, left(NOTES_MAX, rules.room.project)),
     leftOut: leftOutBlock(),
-    feedback: !opts.plain && feedbackBlock(spec.id, currentProjectId()),
+    feedback: () => feedbackBlock(spec.id, currentProjectId()),
     extra: opts.extraSystem,
-  });
+  }, opts.plain);
   // What's said about models names the one answering, so it's worked out for each route. It goes
   // last: an Auto route switch only invalidates that trailing piece, not the rest of the moving part.
   const movingFor = (m: string) => parts([movingRest, modelsBlock(m)]);

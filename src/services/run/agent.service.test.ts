@@ -134,21 +134,57 @@ test("two tasks with different requests and different matched skills send a byte
   assert.doesNotMatch(a[1].text + b[1].text, /steps\./, "no task-matched skill ahead of a breakpoint it would spoil");
 });
 
-test("systemParts puts the steady blocks first and the task's after them, and a plain chat keeps every block it had", async () => {
+test("systemParts puts the steady blocks first and the task's after them", async () => {
   const { systemParts } = await import("./agent.service.ts");
-  const { RULES_PRECEDENCE } = await import("../../stores/rules.store.ts");
-  const steadyOnes = { outpost: "OUTPOST", instructions: "INSTRUCTIONS", links: "LINKS", wiki: "WIKI", rules: `## Rules\n${RULES_PRECEDENCE}\nR`, style: "STYLE" };
-  const one = systemParts({ ...steadyOnes, fits: "SKILL A", continuity: "SESSIONS A", about: "ABOUT A", project: "NOTES A", leftOut: "LEFT", feedback: "FEEDBACK", extra: "EXTRA" });
-  const two = systemParts({ ...steadyOnes, fits: "SKILL B", continuity: "SESSIONS B", about: "ABOUT B", project: "NOTES B", leftOut: "LEFT", feedback: "FEEDBACK" });
+  const steadyOnes = { outpost: "OUTPOST", instructions: "INSTRUCTIONS", links: "LINKS", wiki: "WIKI", rules: "RULES", style: "STYLE" };
+  const one = systemParts({ ...steadyOnes, fits: "SKILL A", worktrees: "BRANCH A", continuity: "SESSIONS A", about: "ABOUT A", project: "NOTES A", leftOut: "LEFT", feedback: "FEEDBACK", extra: "EXTRA" });
+  const two = systemParts({ ...steadyOnes, fits: "SKILL B", worktrees: "BRANCH B", continuity: "SESSIONS B", about: "ABOUT B", project: "NOTES B", leftOut: "LEFT", feedback: "FEEDBACK" });
   assert.equal(one.steady, two.steady);
-  assert.equal(one.steady, ["OUTPOST", "INSTRUCTIONS", "LINKS", "WIKI", `## Rules\n${RULES_PRECEDENCE}\nR`, "STYLE"].join("\n\n"));
-  assert.equal(one.moving, ["SKILL A", "SESSIONS A", "ABOUT A", "NOTES A", "LEFT", "FEEDBACK", "EXTRA"].join("\n\n"));
-  // A plain chat: no skills, wiki, sessions, project notes or feedback, as before. What it did get
-  // (camp rules, the outpost, the note about you, links, project instructions, left-out, the style,
-  // what it's told) it still gets, only in the new order.
-  const plain = systemParts({ ...steadyOnes, wiki: false, fits: "", continuity: false, about: "ABOUT", project: false, leftOut: "LEFT", feedback: false, extra: "EXTRA" });
-  const blocks = (s: { steady: string; moving: string }) => [s.steady, s.moving].join("\n\n").split("\n\n").sort();
-  assert.deepEqual(blocks(plain), ["OUTPOST", "INSTRUCTIONS", "LINKS", `## Rules\n${RULES_PRECEDENCE}\nR`, "STYLE", "ABOUT", "LEFT", "EXTRA"].sort());
+  assert.equal(one.steady, ["OUTPOST", "INSTRUCTIONS", "LINKS", "WIKI", "RULES", "STYLE"].join("\n\n"));
+  assert.equal(one.moving, ["SKILL A", "BRANCH A", "SESSIONS A", "ABOUT A", "NOTES A", "LEFT", "FEEDBACK", "EXTRA"].join("\n\n"));
+});
+
+test("a plain chat gets every block it had before, and what only a crew member gets is never even made", async () => {
+  const { systemParts, CREW_ONLY } = await import("./agent.service.ts");
+  const made: string[] = [];
+  const block = (name: string) => () => { made.push(name); return name.toUpperCase(); };
+  const all = { outpost: block("outpost"), instructions: block("instructions"), links: block("links"), wiki: block("wiki"), rules: block("rules"), style: block("style"),
+    fits: block("fits"), worktrees: block("worktrees"), continuity: block("continuity"), about: block("about"), project: block("project"), leftOut: block("leftOut"), feedback: block("feedback"), extra: block("extra") };
+  const plain = systemParts(all, true);
+  // What a plain chat got before this order: camp rules, the outpost, the note about you, links
+  // (with the worktree it's on), project instructions, left-out, the style and what it's told.
+  const blocks = [plain.steady, plain.moving].join("\n\n").split("\n\n").sort();
+  assert.deepEqual(blocks, ["OUTPOST", "INSTRUCTIONS", "LINKS", "RULES", "STYLE", "WORKTREES", "ABOUT", "LEFTOUT", "EXTRA"].sort());
+  assert.deepEqual(made.filter((m) => (CREW_ONLY as readonly string[]).includes(m)), [], "no skills, wiki, sessions, notes or feedback looked up");
+  made.length = 0;
+  const crew = systemParts(all);
+  assert.match(crew.steady, /WIKI/);
+  assert.match(crew.moving, /^FITS\n\nWORKTREES\n\nCONTINUITY\n\nABOUT\n\nPROJECT\n\nLEFTOUT\n\nFEEDBACK\n\nEXTRA$/);
+});
+
+test("two tasks in a linked repo, each on its own worktree branch, send a byte-identical fixed + steady prompt", async () => {
+  const { mkdirSync, mkdtempSync } = await import("node:fs");
+  const { join } = await import("node:path");
+  const { tmpdir } = await import("node:os");
+  const { addLink } = await import("../projects/links.service.ts");
+  const outside = mkdtempSync(join(tmpdir(), "outpost-order-"));
+  mkdirSync(join(outside, "app"));
+  const link = addLink(join(outside, "app"), "write");
+  const scribe = { id: "scribe" as const, name: "Scribe", emoji: "📜", role: "test", persona: "Writes things.", tools: [], skillDirs: [] };
+  script = () => ({ text: "done" });
+  const sent: any[] = [];
+  for (const [i, branch] of ["camp/fix-the-login-abcd", "outpost/quest-q2"].entries()) {
+    api.seen.length = 0;
+    mkdirSync(join(outside, `wt${i}`));
+    const workspaces = { [link.name]: { link: link.name, path: join(outside, `wt${i}`), branch, created: i === 0 } };
+    await withExpedition({ id: `wt${i}`, thread: `t-wt${i}`, workspaces }, () => runAgent(scribe as any, `Task ${i}`));
+    sent.push(api.seen[0].body.system);
+  }
+  const [a, b] = sent;
+  assert.match(a[1].text, new RegExp(`links/${link.name}/ \\(you may edit`), "the linked folder is in the steady part");
+  assert.equal(a[0].text + a[1].text, b[0].text + b[1].text);
+  assert.match(a[2].text, /a new git worktree on branch camp\/fix-the-login-abcd/, "the branch moves with the task");
+  assert.match(b[2].text, /an existing git worktree on branch outpost\/quest-q2/);
 });
 
 test("a plain chat sends its persona, then the camp's rules, and nothing of a crew member's", async () => {

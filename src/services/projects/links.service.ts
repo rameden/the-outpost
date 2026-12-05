@@ -211,19 +211,33 @@ export function linkedDisplayPath(abs: string): string | undefined {
   return rest ? `links/${link.name}/${rest}` : `links/${link.name}`;
 }
 
-// For prompts: what's linked, so agents know where to look.
+// For prompts: what's linked, so agents know where to look. The same from one task to the next
+// (the steady part of the prompt, which is cached across tasks): which worktree and branch this
+// expedition works on is in worktreeBlock, with what moves.
 export function linksBlock(): string {
   const links = loadLinks().filter((l) => inScope(l.name));
   if (!links.length) return "";
-  const ws = currentWorkspaces();
   return (
     "## Linked folders (on the user's disk; browse with list_dir, glob, grep, read_file; run commands there with bash's cwd)\n" +
+    links.map((l) =>
+      `- links/${l.name}/ (${l.access === "write" ? "you may edit files here" : "read-only"}${l.files != null ? `, ~${l.files} files` : ""})` +
+        (l.verify?.length ? `. After ${a("quest")} changes files here, the ${word("camp")} runs: ${l.verify.join(" ; ")}.` : "")
+    ).join("\n")
+  );
+}
+
+// For prompts: the linked folders this expedition works on in a worktree of its own, on which branch.
+// Each run or quest has its own branch, so this goes with the part of the prompt that moves.
+export function worktreeBlock(): string {
+  const ws = currentWorkspaces();
+  const links = loadLinks().filter((l) => inScope(l.name) && ws[l.name]);
+  if (!links.length) return "";
+  return (
+    `## Worktrees for this ${word("expedition")}\n` +
     links.map((l) => {
       const w = ws[l.name];
-      return `- links/${l.name}/ (${l.access === "write" ? "you may edit files here" : "read-only"}${l.files != null ? `, ~${l.files} files` : ""})` +
-        (w ? `. For this ${word("expedition")} it is ${w.created ? "a new" : "an existing"} git worktree on branch ${w.branch}: your changes stay on that branch, apart from the user's own checkout.` +
-          (w.created ? (l.setup?.length ? ` The ${word("camp")} ran this folder's setup in it before you started (${l.setup.join(" ; ")}); its result is in your prompt.` : " A new worktree has no installed dependencies yet (no node_modules), so tests may need an install first: say so rather than assume.") : "") : "") +
-        (l.verify?.length ? ` After ${a("quest")} changes files here, the ${word("camp")} runs: ${l.verify.join(" ; ")}.` : "");
+      return `- links/${l.name}/ is ${w.created ? "a new" : "an existing"} git worktree on branch ${w.branch}: your changes stay on that branch, apart from the user's own checkout.` +
+        (w.created ? (l.setup?.length ? ` The ${word("camp")} ran this folder's setup in it before you started (${l.setup.join(" ; ")}); its result is in your prompt.` : " A new worktree has no installed dependencies yet (no node_modules), so tests may need an install first: say so rather than assume.") : "");
     }).join("\n")
   );
 }
