@@ -500,7 +500,7 @@ export function recallTool(id: CrewId): Tool {
       }
       // The memory lines that were handed back, written down as recalled (recalllog.store.ts), place by place.
       for (const where of new Set(shown.flatMap((r) => (r.line ? [r.line.where] : []))))
-        logRecalls(where, shown.flatMap((r) => (r.line?.where === where ? [{ text: r.line.text, score: r.score }] : [])), "recall", currentExpeditionId());
+        logRecalls(where, shown.flatMap((r) => (r.line?.where === where ? [{ text: r.line.text, score: r.score }] : [])), "recall", currentExpeditionId(), id);
       if (shown.some((r) => r.id)) text += '\nFor more of one: recall with around set to its id in [brackets] (what was said either side), or read set to it (the whole session, conversation or page).\n';
       return text;
     },

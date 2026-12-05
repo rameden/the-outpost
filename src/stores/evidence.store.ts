@@ -51,7 +51,7 @@ const withIds = (line: EvidenceLine, ids: { agent?: unknown; project?: unknown; 
 // stores and services that write them.
 type SignalRecord = { time: string; kind: string; expedition?: string; agent?: string; project?: string; detail?: Record<string, unknown> };
 type FeedbackRecord = { time: string; expedition: string; agent: string; project?: string; rating: string; note?: string; task?: string };
-type KeptRecord = { time: string; where: string; text: string; how: string; run?: string; from?: string; source?: { kind: string } };
+type KeptRecord = { time: string; where: string; text: string; how: string; run?: string; from?: string; source?: { kind: string }; agent?: string };
 
 // A kept note from outside the camp's own work with you: suggested by a PR study (its reviewers'
 // comments) or a ticket's debrief (the ticket's content), or distilled from pull request reviews. The
@@ -89,11 +89,12 @@ export function fromFeedback(f: FeedbackRecord): EvidenceLine | null {
 }
 
 // A tidy (lines merged or reworded by the memory care) is the same notes again, not new evidence.
+// A project note's agent is whoever wrote it, from the memory log (older lines have none).
 export function fromKept(k: KeptRecord): EvidenceLine | null {
   if (!k || typeof k.time !== "string" || !str(k.text) || k.how === "tidy") return null;
   const where = String(k.where ?? "");
   return withIds({ time: k.time, kind: "kept", how: String(k.how), text: clean(k.text), ref: `memory-log.jsonl@${k.time}`, ...(externalOrigin(k) ? { external: true as const } : {}) },
-    { agent: where.startsWith("agent:") ? where.slice(6) : undefined, project: where.startsWith("project:") ? where.slice(8) : undefined, run: k.run });
+    { agent: where.startsWith("agent:") ? where.slice(6) : typeof k.agent === "string" && k.agent ? k.agent : undefined, project: where.startsWith("project:") ? where.slice(8) : undefined, run: k.run });
 }
 
 // A correction that counts against a rule: what "your corrections" are when the rule engine asks

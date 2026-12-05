@@ -143,6 +143,18 @@ test("notes and evidence become pieces: a kept line that is still a note is that
   assert.equal(pieces[0].run, "r1");
 });
 
+test("a project note's kept line names its writer but stays the project's: it is that note, and places as the project's", () => {
+  const pieces = E.piecesFrom([{ where: "project:p1", text: "Migrations run before the seed", date: "2026-11-02" }], [
+    { time: "2026-11-02T10:00:00.000Z", kind: "kept", how: "remember", text: "Migrations run before the seed", agent: "scout", project: "p1", run: "r1", ref: "memory-log.jsonl@a" },
+    { time: "2026-11-03T10:00:00.000Z", kind: "kept", how: "remember", text: "Seed with npm run seed", agent: "scout", project: "p1", run: "r2", ref: "memory-log.jsonl@b" },
+  ]);
+  assert.deepEqual(pieces.map((p) => [p.kind, p.where ?? "", p.agent ?? "", p.project ?? "", p.run ?? ""]), [
+    ["note", "project:p1", "", "p1", "r1"],
+    ["kept", "", "", "p1", "r2"],
+  ], "the kept line that is still a note is that note, not a second piece of Scout's");
+  assert.equal(E.placeFor(pieces), "project:p1", "both written by Scout, still the project's");
+});
+
 // ---------- Candidates and places ----------
 test("a candidate: three pieces over two days, or two if one is a correction or feedback; strong at five over three days with one", () => {
   const w = (ps: Piece[]) => { const x = E.weigh(ps); return [x.candidate, x.strong]; };

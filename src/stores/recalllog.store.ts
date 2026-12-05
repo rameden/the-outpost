@@ -23,7 +23,7 @@ import { fitMemory, parseEntry, type Meaning } from "../services/memory/memfit.s
 import { norm, readAbout, type Where } from "./memlog.store.js";
 
 export type RecallHow = "relevant" | "recall";
-export type Recall = { time: string; where: Where; key: string; how: RecallHow; score?: number; run?: string };
+export type Recall = { time: string; where: Where; key: string; how: RecallHow; score?: number; run?: string; agent?: string };
 
 export const RECALL_LOG = join("camp", "recall-log.jsonl");
 export const RECALL_MAX = 5000;  // entries kept: the oldest make way
@@ -54,7 +54,8 @@ export function recallsOf(where: Where, line: string): Recall[] {
 }
 
 // Write down that these lines of one place were used. Never throws.
-export function logRecalls(where: Where, lines: { text: string; score?: number }[], how: RecallHow, run?: string): void {
+// agent: the crew member whose prompt or recall it was, where that's known.
+export function logRecalls(where: Where, lines: { text: string; score?: number }[], how: RecallHow, run?: string, agent?: string): void {
   try {
     if (!lines.length) return;
     const have = load();
@@ -62,7 +63,7 @@ export function logRecalls(where: Where, lines: { text: string; score?: number }
     const fresh: Recall[] = [];
     for (const l of lines) {
       const key = norm(String(l.text ?? ""));
-      const r: Recall = { time, where, key, how, ...(typeof l.score === "number" && isFinite(l.score) ? { score: Math.round(l.score * 100) / 100 } : {}), ...(run ? { run } : {}) };
+      const r: Recall = { time, where, key, how, ...(typeof l.score === "number" && isFinite(l.score) ? { score: Math.round(l.score * 100) / 100 } : {}), ...(run ? { run } : {}), ...(agent ? { agent } : {}) };
       if (!key || have.seen.has(once(r))) continue;
       have.seen.add(once(r));
       fresh.push(r);
@@ -81,12 +82,12 @@ export function logRecalls(where: Where, lines: { text: string; score?: number }
 
 // After a memory was fitted to a prompt (fitMemory): write down the lines that bore on the request.
 // text: the memory as it was fitted. Lines there only for being pinned or new aren't in fit.relevant.
-export function logRelevant(where: Where, text: string, fit: { relevant: Map<number, number> }, run?: string): void {
+export function logRelevant(where: Where, text: string, fit: { relevant: Map<number, number> }, run?: string, agent?: string): void {
   try {
     if (!fit.relevant.size) return;
     const rows = text.split("\n");
     const lines = [...fit.relevant].flatMap(([i, score]) => (parseEntry(rows[i] ?? "") ? [{ text: rows[i], score }] : []));
-    logRecalls(where, lines, "relevant", run);
+    logRecalls(where, lines, "relevant", run, agent);
   } catch { /* never in a prompt's way */ }
 }
 // The note about you is loaded whole, whatever the request: the lines of it that bear on this one.

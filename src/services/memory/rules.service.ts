@@ -104,7 +104,10 @@ export type NoteIn = { where: Where; text: string; date?: string; how?: string; 
 const dayIn = (time?: string) => (time && /^\d{4}-\d{2}-\d{2}/.test(time) ? time.slice(0, 10) : "");
 const idsOf = (where: Where): { agent?: string; project?: string } =>
   where.startsWith("agent:") ? { agent: where.slice(6) } : where.startsWith("project:") ? { project: where.slice(8) } : {};
-const whereOf = (e: Pick<EvidenceLine, "agent" | "project">): Where => (e.agent ? `agent:${e.agent}` : e.project && e.project !== GENERAL ? `project:${e.project}` : "about");
+// A kept line with a project is that project's note: its agent, if any, is who wrote it (evidence.store.ts), not whose it is.
+const projectNote = (e: Pick<EvidenceLine, "kind" | "project">) => e.kind === "kept" && !!e.project && e.project !== GENERAL;
+const whereOf = (e: Pick<EvidenceLine, "kind" | "agent" | "project">): Where =>
+  projectNote(e) ? `project:${e.project}` : e.agent ? `agent:${e.agent}` : e.project && e.project !== GENERAL ? `project:${e.project}` : "about";
 
 // Lines of evidence that carry no lesson in their words: a stop, a thumbs-down with no note.
 export function says(e: EvidenceLine): boolean {
@@ -140,7 +143,7 @@ export function piecesFrom(notes: NoteIn[], evidence: EvidenceLine[]): Piece[] {
     if (was !== undefined) { if (e.external) out[was] = { ...out[was], external: true }; continue; }
     seen.set(key, out.length);
     out.push({ text: e.text, kind: e.kind, day: dayIn(e.time), how: e.how, ref: e.ref, time: e.time,
-      ...(e.agent ? { agent: e.agent } : {}), ...(e.project && e.project !== GENERAL ? { project: e.project } : {}), ...(e.run ? { run: e.run } : {}), ...(e.external ? { external: true as const } : {}) });
+      ...(e.agent && !projectNote(e) ? { agent: e.agent } : {}), ...(e.project && e.project !== GENERAL ? { project: e.project } : {}), ...(e.run ? { run: e.run } : {}), ...(e.external ? { external: true as const } : {}) });
   }
   return out;
 }

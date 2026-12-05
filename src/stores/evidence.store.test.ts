@@ -52,6 +52,16 @@ test("every note kept is evidence, pointing at its crew member or project; a tid
   ]);
 });
 
+test("a project note's evidence names who wrote it; an older line with no agent reads as before", () => {
+  logKept("project:app", "Migrations run before the seed script", "remember", "e4", undefined, undefined, undefined, "scout");
+  logKept("project:app", "The seed script needs DATABASE_URL", "remember", "e5");
+  assert.deepEqual(lines().map((e) => [e.agent, e.project, e.run]), [["scout", "app", "e4"], [undefined, "app", "e5"]]);
+  // A line written before agent was kept: parsed and backfilled as it always was.
+  const old = { time: "2026-10-01T10:00:00.000Z", where: "project:app", text: "Use pnpm here", how: "remember", run: "e1" };
+  assert.deepEqual(ev.fromKept(old), { time: old.time, kind: "kept", how: "remember", text: "Use pnpm here", ref: `memory-log.jsonl@${old.time}`, project: "app", run: "e1" });
+  assert.equal(ev.fromKept({ ...old, where: "agent:warden", agent: "scout" })?.agent, "warden", "a crew member's own note is theirs, whoever the log names");
+});
+
 test("a rating is evidence when it's a thumbs-down or carries a note", () => {
   const base = { time: "2026-11-04T08:00:00.000Z", expedition: "e4", agent: "scribe", task: "Draft the release notes" };
   assert.equal(ev.fromFeedback({ ...base, rating: "up" }), null);

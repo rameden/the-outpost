@@ -73,7 +73,7 @@ test("the project's page is in every agent's prompt there: description, survey, 
   c.updateProject(id, { description: "The work app. Never push.", pins: [`links/${W}/docs/arch.md`, "https://example.com/api", `links/${H}/plan.md`], settings: { web: "careful" } });
   p.setProjectBrief(id, "Stack: TypeScript. Test with `pnpm test`.");
   await withExpedition({ id: "e3", project: id, scope: [W] }, async () => {
-    assert.equal(await p.projectRemember.run!({ entry: "Tests   live next to\nthe code." }), `Noted for ${W}.`);
+    assert.equal(await p.projectRememberFor("scout").run!({ entry: "Tests   live next to\nthe code." }), `Noted for ${W}.`);
     const block = p.projectBlock("artificer");
     assert.match(block, new RegExp(`^## Project: ${W}\\n`));
     assert.match(block, /This project is confidential\. Never put its name/);
@@ -83,15 +83,27 @@ test("the project's page is in every agent's prompt there: description, survey, 
     assert.match(block, new RegExp(`### links/${W}/docs/arch\\.md\\n# Architecture\\nThree services\\.`), "a pinned file is shown in full");
     assert.match(block, /### Pinned links[^\n]*\n- https:\/\/example\.com\/api/);
     assert.match(block, new RegExp(`### links/${H}/plan\\.md\\n\\(couldn't be read:[^)]*isn't part of this conversation`), "a pin can't reach outside the project");
-    assert.match(String(await p.projectRemember.run!({ entry: "# Survey\nNew.", mode: "brief" })), /Saved the survey/);
+    assert.match(String(await p.projectRememberFor("scout").run!({ entry: "# Survey\nNew.", mode: "brief" })), /Saved the survey/);
   });
   assert.equal(p.projectBrief(id), "# Survey\nNew.");
   await withExpedition({ id: "e4", project: homeP().id, scope: [H] }, async () => {
     assert.doesNotMatch(p.projectBlock("scout"), /Tests live next to the code|Never push/, "one project's notes never show up in another");
   });
   await withExpedition({ id: "e5", scope: [] }, async () => {
-    assert.match(String(await p.projectRemember.run!({ entry: "x" })), /isn't filed under a project/);
+    assert.match(String(await p.projectRememberFor("scout").run!({ entry: "x" })), /isn't filed under a project/);
   });
+});
+
+test("a note one crew member keeps in a project is in another's next run there", async () => {
+  const id = homeP().id;
+  await withExpedition({ id: "e-note", project: id, scope: [H] }, async () => {
+    assert.match(String(await p.projectRememberFor("scout").run!({ entry: "The shed plan is the source of truth" })), /^Noted for /);
+  });
+  let seen: any = null;
+  script = (b) => { seen = b; return { text: "Read it." }; };
+  await runDirect("artificer", "What's next for the shed?", "direct", undefined, undefined, "run-note", undefined, { project: id, links: [] });
+  assert.match(seen.system.map((x: any) => x.text).join("\n\n"), /- \d{4}-\d{2}-\d{2} The shed plan is the source of truth/);
+  script = () => ({ text: "ok" });
 });
 
 test("a project's defaults: web off, its own models, budget, and approval level", async () => {

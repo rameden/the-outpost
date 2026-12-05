@@ -1,0 +1,94 @@
+// project_remember's gates, as remember's (memory.remember.test.ts): an append that says what a note
+// already says, or changes one without replaces, isn't added; a rewrite backs up the notes and archives
+// the lines whose specifics it leaves out. Each kept line names the crew member who wrote it.
+// The smallest model and meaning are stood in for by functions.
+import { test, after } from "node:test";
+import assert from "node:assert/strict";
+import { existsSync, readFileSync, readdirSync } from "node:fs";
+import { enterSandbox } from "../../../tests/helpers/sandbox.ts";
+
+enterSandbox("project-remember");
+const p = await import("./projects.service.ts");
+const c = await import("./conversations.service.ts");
+const k = await import("../memory/keeping.service.ts");
+const { withExpedition } = await import("../run/context.service.ts");
+const { originsOf } = await import("../../stores/memlog.store.ts");
+const { readArchive } = await import("../../stores/notearchive.store.ts");
+const { rl } = await import("../../tools/tools.tool.ts");
+after(() => rl.close());
+
+type Ask = (system: string, prompt: string, max?: number) => Promise<string>;
+type Near = (text: string, others: string[]) => Promise<(number | undefined)[]>;
+const project = c.addProject("Shop");
+// asked: how many times the model was asked; says: its one word.
+function rememberAs(agent: string, o: { says?: string; near?: Near } = {}) {
+  const seen = { asked: 0 };
+  const ask: Ask = async () => { seen.asked++; if (!o.says) throw new Error("no model in this test"); return o.says; };
+  const tool = p.projectRememberFor(agent, { ...k.keeper, ask, near: o.near ?? (async (_t, others) => others.map(() => undefined)) });
+  return { seen, remember: (input: object) => withExpedition({ id: `run-${agent}`, project: project.id, scope: [] }, () => tool.run!(input)).then(String) };
+}
+const notes = () => p.projectNotes(project.id).split("\n").filter(Boolean).map((l) => l.replace(/^- \d{4}-\d{2}-\d{2} /, ""));
+
+test("a new note is written, and its memory-log line names who wrote it", async () => {
+  p.setProjectNotes(project.id, "");
+  assert.equal(await rememberAs("scout").remember({ entry: "Payments live in src/billing" }), "Noted for Shop.");
+  assert.deepEqual(notes(), ["Payments live in src/billing"]);
+  const origin = originsOf(`project:${project.id}`).get("payments live in src/billing");
+  assert.equal(origin?.agent, "scout");
+  assert.equal(origin?.run, "run-scout");
+});
+
+test("a note the project's notes already say is refused with that note, and nothing is written", async () => {
+  p.setProjectNotes(project.id, "- 2026-01-01 Cite every source with a link to the page");
+  const { remember, seen } = rememberAs("scout", { says: "same" });
+  const said = await remember({ entry: "Cite every source with a link to its page" });
+  assert.match(said, /^Not added: Shop's notes already say this:\n- Cite every source with a link to the page\n/);
+  assert.equal(seen.asked, 0, "close enough by words: no model call");
+  assert.match(await remember({ entry: "Cite every source with a link to the page" }), /already in the project's notes, word for word/);
+  assert.deepEqual(notes(), ["Cite every source with a link to the page"]);
+});
+
+test("a note that updates one is refused without replaces, and written in its place with it", async () => {
+  p.setProjectNotes(project.id, "- 2026-01-01 The docs site builds with npm run docs");
+  const { remember, seen } = rememberAs("scribe", { says: "updates" });
+  const entry = "The docs site now builds with pnpm docs:build instead";
+  assert.match(await remember({ entry }), /^Not added: it looks like it changes a note already in Shop's notes:\n- The docs site builds with npm run docs\nIf it does, call project_remember again with the same entry and replaces set to that note's text/);
+  assert.equal(seen.asked, 1, "one model call, for the one closest note");
+  assert.deepEqual(notes(), ["The docs site builds with npm run docs"], "nothing was written");
+  assert.equal(await remember({ entry, replaces: "The docs site builds with npm run docs" }), "Noted for Shop, in place of the old note.");
+  assert.equal(seen.asked, 1, "with replaces, no check");
+  assert.deepEqual(notes(), [entry]);
+  assert.equal(originsOf(`project:${project.id}`).get(entry.toLowerCase())?.agent, "scribe");
+});
+
+test("another crew member's next run in the project gets the note", async () => {
+  p.setProjectNotes(project.id, "");
+  await rememberAs("scout").remember({ entry: "Staging deploys from the release branch" });
+  await withExpedition({ id: "run-artificer", project: project.id, scope: [] }, async () => {
+    assert.match(p.projectBlock("artificer"), /### What the [^\n]+ has learned about this project[^\n]*\n- \d{4}-\d{2}-\d{2} Staging deploys from the release branch/);
+  });
+});
+
+test("a rewrite backs the notes up and archives the lines whose specifics it leaves out", async () => {
+  p.setProjectNotes(project.id, "- 2026-01-01 The API listens on port 4000\n- 2026-01-02 Tests run with npm test");
+  const said = await rememberAs("warden").remember({ mode: "rewrite", entry: "- 2026-02-01 Tests run with npm test" });
+  assert.match(said, /^Rewrote the notes for Shop\. These lines had specifics the new text leaves out \([^)]*4000[^)]*\)[^\n]*\n- The API listens on port 4000$/);
+  assert.deepEqual(readArchive(`project:${project.id}`).map((n) => [n.text, n.why]), [["The API listens on port 4000", "left out of a rewrite"]]);
+  const dir = `camp/projects/${project.id}`;
+  const backups = readdirSync(dir).filter((f) => /^notes\.md\..*\.bak$/.test(f));
+  assert.equal(backups.length, 1);
+  assert.match(readFileSync(`${dir}/${backups[0]}`, "utf8"), /port 4000/);
+  // The survey is backed up too before it's replaced.
+  p.setProjectBrief(project.id, "# Old survey");
+  await rememberAs("scout").remember({ mode: "brief", entry: "# New survey" });
+  assert.ok(readdirSync(dir).some((f) => /^brief\.md\..*\.bak$/.test(f)));
+  assert.ok(existsSync(`${dir}/brief.md`));
+  assert.equal(p.projectBrief(project.id), "# New survey");
+});
+
+test("a credential in a rewrite is in neither the notes nor the backup", async () => {
+  p.setProjectNotes(project.id, "- 2026-01-01 Deploy token is ghp_abcdefghijklmnopqrstuvwxyz0123456789");
+  await rememberAs("warden").remember({ mode: "rewrite", entry: "- 2026-02-01 Deploy with the token in 1Password, not ghp_zyxwvutsrqponmlkjihgfedcba9876543210" });
+  const dir = `camp/projects/${project.id}`;
+  for (const f of readdirSync(dir).filter((f) => f.startsWith("notes.md"))) assert.doesNotMatch(readFileSync(`${dir}/${f}`, "utf8"), /ghp_[a-z0-9]{20}/, f);
+});
