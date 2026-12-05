@@ -206,8 +206,9 @@ test("every prompt: identity, crew, memory, recent sessions; streamed with conte
   await runDirect("writer", "And what did I just ask?");
   const second = api.seen.at(-1)!;
   const system = second.body.system.map((b: any) => b.text).join("\n\n") as string;
-  // Two blocks, each a cache breakpoint: what stays the same between runs, then what moves.
-  assert.equal(second.body.system.length, 2);
+  // Three blocks, each a cache breakpoint: what stays the same between runs, what's steady for
+  // this crew member and project, then what moves with the task.
+  assert.equal(second.body.system.length, 3);
   assert.match(second.body.system[0].text, /You are the Scribe[\s\S]*## Your skills/);
   assert.doesNotMatch(second.body.system[0].text, /## Your memory|Who are you\?/, "nothing that changes between runs sits in the cached part");
   assert.equal(second.body.system[0].text, api.seen.at(-2)!.body.system[0].text, "the fixed part is byte-for-byte the same as the run before, so it's read from the cache");
@@ -216,8 +217,10 @@ test("every prompt: identity, crew, memory, recent sessions; streamed with conte
   assert.match(system, /## Your crew/);
   // It's told which model it's running on and which ones the camp can run, so a model you name is never news to it.
   // Models block is last in the moving part so an Auto route switch only invalidates that trailing piece.
-  assert.match(second.body.system[1].text, new RegExp(`## The models here\\nYou are running on Claude [\\w. ]+ \\(${second.body.model}\\)\\. The Claude models this camp can run: Claude Fable 5\\.2 \\(claude-fable-5-2\\), `));
-  assert.match(second.body.system[1].text, /## The models here[\s\S]*$/, "models trail the rest of the moving block");
+  assert.equal(second.body.system[1].text, api.seen.at(-2)!.body.system[1].text, "so is the steady part");
+  assert.doesNotMatch(second.body.system[1].text, /## Your memory|## The models here/, "memory and models move");
+  assert.match(second.body.system[2].text, new RegExp(`## The models here\\nYou are running on Claude [\\w. ]+ \\(${second.body.model}\\)\\. The Claude models this camp can run: Claude Fable 5\\.2 \\(claude-fable-5-2\\), `));
+  assert.match(second.body.system[2].text, /## The models here[\s\S]*$/, "models trail the rest of the moving block");
   assert.match(system, /whether or not you've heard of them/);
   assert.match(system, /## Your memory/);
   assert.match(system, /Who are you\?/, "the previous session is in the prompt");
