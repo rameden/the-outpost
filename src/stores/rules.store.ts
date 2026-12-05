@@ -191,11 +191,7 @@ const lines = (rules: Rule[]) => rules.map((r) => `- ${r.text}\n`).join("");
 // member's own, all in full. room: how many characters each place's rules take, so that place's
 // notes can be fitted into what's left (the prompt doesn't grow by the rules' size).
 export function rulesBlock(o: { project?: string | null; agent?: string | null }): { text: string; room: { camp: number; project: number; agent: number } } {
-  const all = loadRules().rules;
-  const at = (place: string) => all.filter((r) => r.place === place);
-  const camp = at("camp");
-  const project = o.project ? at(`project:${o.project}`) : [];
-  const agent = o.agent ? at(`agent:${o.agent}`) : [];
+  const { camp, project, agent } = rulesByPlace(o);
   const room = { camp: lines(camp).length, project: lines(project).length, agent: lines(agent).length };
   if (!camp.length && !project.length && !agent.length) return { text: "", room };
   const text =
@@ -204,4 +200,16 @@ export function rulesBlock(o: { project?: string | null; agent?: string | null }
     (project.length ? `### For this project\n${lines(project)}` : "") +
     (agent.length ? `### For you\n${lines(agent)}` : "");
   return { text: text.trimEnd(), room };
+}
+
+// The rules a run with these places is given, by place (what rulesBlock puts in its prompt).
+function rulesByPlace(o: { project?: string | null; agent?: string | null }): { camp: Rule[]; project: Rule[]; agent: Rule[] } {
+  const all = loadRules().rules;
+  const at = (place: string) => all.filter((r) => r.place === place);
+  return { camp: at("camp"), project: o.project ? at(`project:${o.project}`) : [], agent: o.agent ? at(`agent:${o.agent}`) : [] };
+}
+// The same rules in one list, in the prompt's order: what a run's rule health is scored on (rulehealth.service.ts).
+export function rulesIn(o: { project?: string | null; agent?: string | null }): Rule[] {
+  const { camp, project, agent } = rulesByPlace(o);
+  return [...camp, ...project, ...agent];
 }

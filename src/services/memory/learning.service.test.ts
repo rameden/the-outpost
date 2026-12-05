@@ -408,3 +408,47 @@ test("on: a short run is never reviewed", async () => {
   await L.reviewsSettled();
   assert.equal(api.seen.some((s) => inReview(s.body)), false);
 });
+
+// ---------- The rules: which bore on the run, and whether they held ----------
+test("the review is asked about the rules in the run's prompt, and only when there are some", () => {
+  const rules = [{ id: "r_sign1", text: "Sign every commit" }, { id: "r_main1", text: "Never push to main" }];
+  const p = L.reviewPrompt({ ...SCOUT, rules });
+  assert.match(p, /## The user's rules\n/);
+  assert.match(p, /- r_sign1: Sign every commit\n- r_main1: Never push to main/);
+  assert.match(p, /<rules_check>/);
+  assert.doesNotMatch(L.reviewPrompt(SCOUT), /rules_check/);
+});
+
+test("the rules_check block is read for the rules the review was given, held or broke", () => {
+  const text = "Nothing to save.\n<rules_check>\n- r_sign1: held\nr_main1: BROKE (pushed straight to main)\nr_other: held\nr_cite1: maybe\n</rules_check>";
+  assert.deepEqual([...L.ruleVerdicts(text, ["r_sign1", "r_main1", "r_cite1"])], [["r_sign1", "held"], ["r_main1", "broke"]]);
+  assert.equal(L.ruleVerdicts("Nothing to save.", ["r_sign1"]).size, 0);
+});
+
+test("a review's answer about the rules is recorded as health, once per rule, in its own turns", async () => {
+  const { HEALTH_PATH, healthLines } = await import("../../stores/rulehealth.store.ts");
+  rmSync(HEALTH_PATH, { force: true });
+  let n = 0;
+  const done = await L.runReview({
+    ...SCOUT, model: "claude-test", run: "run-rules", project: "app", rules: [{ id: "r_sign1", text: "Sign every commit" }, { id: "r_main1", text: "Never push to main" }],
+    ask: async () => (++n, { stop_reason: "end_turn", usage: { input: 1, output: 1, cacheRead: 0, cacheWrite: 0 }, costUsd: 0,
+      content: [{ type: "text", text: "Nothing to save.\n<rules_check>\nr_sign1: held\nr_main1: broke\n</rules_check>" }] }),
+  }, [{ role: "user", content: "Commit the fix" }]);
+  assert.equal(done.turns, 1, "no turn of its own");
+  assert.deepEqual(healthLines().map((l) => [l.rule, l.by, l.verdict, l.run, l.agent, l.project]),
+    [["r_sign1", "review", "held", "run-rules", "scout", "app"], ["r_main1", "review", "broke", "run-rules", "scout", "app"]]);
+});
+
+test("after a run, the rules that bore on it are logged; a run given no rules logs nothing", async () => {
+  const { HEALTH_PATH, healthLines } = await import("../../stores/rulehealth.store.ts");
+  const { addRule, RULES_PATH } = await import("../../stores/rules.store.ts");
+  rmSync(HEALTH_PATH, { force: true }); rmSync(RULES_PATH, { force: true });
+  script = () => ({ text: "REPORT: listed it." });
+  await runDirect("artificer", "List the lumber prices in the spreadsheet");
+  assert.equal(existsSync(HEALTH_PATH), false, "no rules: nothing written");
+  const rule = addRule({ place: "camp", text: "Round lumber prices to whole dollars in the spreadsheet" });
+  addRule({ place: "camp", text: "Reply in British English" });
+  await runDirect("artificer", "List the lumber prices in the spreadsheet");
+  assert.deepEqual(healthLines().map((l) => [l.rule, l.by, l.agent]), [[rule.id, "bearing", "artificer"]]);
+  rmSync(RULES_PATH, { force: true });
+});

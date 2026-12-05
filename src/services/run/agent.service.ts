@@ -12,7 +12,8 @@ import { w } from "../crew/words.service.js";
 import { MEMORY_MAX_CHARS, continuityBlock, ensureWorkspace, recordSession, type SessionSource } from "../memory/memory.service.js";
 import { meaningFor, prepareMeaning } from "../memory/meaning.service.js";
 import { ABOUT_MAX, aboutBlock } from "../../stores/memlog.store.js";
-import { rulesBlock } from "../../stores/rules.store.js";
+import { rulesBlock, rulesIn } from "../../stores/rules.store.js";
+import { noteRuleBearing } from "../memory/rulehealth.service.js";
 import { outpostBlock } from "../../config/outpost.js";
 import { ADHD_STYLE } from "../../config/replystyle.js";
 import { logAboutRelevant } from "../../stores/recalllog.store.js";
@@ -301,7 +302,9 @@ export async function runAgent(
   // member's own. Each place's notes are fitted into what its rules leave, so the prompt doesn't grow by them.
   // A plain chat gets only the camp's, as it gets only the note about the user.
   const here = currentProjectId();
-  const rules = rulesBlock({ project: !opts.plain && here !== GENERAL ? here : null, agent: opts.plain ? null : spec.id });
+  const rulePlaces = { project: !opts.plain && here !== GENERAL ? here : null, agent: opts.plain ? null : spec.id };
+  const rules = rulesBlock(rulePlaces);
+  const rulesGiven = rulesIn(rulePlaces).map((r) => ({ id: r.id, text: r.text })); // scored after the run (rulehealth.service.ts)
   const left = (max: number, used: number) => Math.max(0, max - used);
   // Models block last: an Auto route switch only invalidates that trailing piece, not the whole moving block.
   const movingRest = parts([
@@ -604,7 +607,7 @@ export async function runAgent(
   let repeats: string[] | null = null;
   const repeatsHere = () => (repeats ??= fits.inlined.length || fits.suggested.length ? [] : repeatsOf(spec.name, taskText, allQuests()));
   const scope = (): ReviewScope => ({ agent: spec.id, name: spec.name, toolNames: tools.flatMap((t) => ("name" in t.def ? [t.def.name] : [])),
-    ...(repeatsHere().length ? { repeats: repeatsHere() } : {}),
+    ...(repeatsHere().length ? { repeats: repeatsHere() } : {}), ...(rulesGiven.length ? { rules: rulesGiven } : {}),
     ...(inProject && project ? { project: project.id } : {}), ...(currentExpeditionId() ? { run: currentExpeditionId()! } : {}) });
   const spend = (usd: number) => { if (ledger) ledger.spent += usd; };
   const reviewer = !every ? null : new Reviewer(every, async (snapshot, already) => {
@@ -971,6 +974,8 @@ export async function runAgent(
     for (const reply of ccReplies.values()) trace.turn({ turn: ++n, model: reply.model ?? r.model, stop: reply.stop ?? null, usage: reply.usage, costUsd: costOf(reply.model ?? r.model, reply.usage) });
     trace.end({ status: r.status, turns: r.turns, usage: r.usage, costUsd: total, seconds: Math.round((Date.now() - startedAt) / 1000), model: r.model,
       ...(r.session ? { session: r.session } : {}), ...(r.status === "error" ? { error: r.text.slice(-600) } : {}) });
+    // Which of its rules bore on the run, by their words against the request and the tool calls (no model).
+    noteRuleBearing(rulesGiven, requestText(task), messages, { run: currentExpeditionId() ?? runId, agent: spec.id, ...(here !== GENERAL ? { project: here } : {}) });
     try {
       if (router) return router.finish(r.status, total);
       const { family, difficulty } = profileTask({ text: requestText(task), role: spec.id, requestTokens: 0 });

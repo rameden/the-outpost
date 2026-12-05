@@ -16,6 +16,7 @@ import { clipEntry, fitMemory, type Meaning } from "../services/memory/memfit.se
 import { today } from "../utils/helpers.js";
 import { w } from "../services/crew/words.service.js";
 import { noteWritten } from "../services/memory/searchindex.service.js";
+import { fromKept, recordEvidence } from "./evidence.store.js";
 
 // A place things are kept: "agent:<id>", "project:<id>", or "about".
 export type Where = string;
@@ -33,6 +34,7 @@ export function logKept(where: Where, text: string, how: KeptHow, run?: string, 
   try {
     const line: KeptLine = { time: new Date().toISOString(), where, text: text.replace(/\s+/g, " ").trim().slice(0, 600), how, ...(run ? { run } : {}), ...(source ? { source } : {}) };
     appendLine(LOG, JSON.stringify(line));
+    recordEvidence(fromKept(line)); // every note kept is evidence for the rules (evidence.store.ts)
   } catch { /* a missing origin is no loss */ }
 }
 

@@ -19,6 +19,7 @@ import { appendMemory } from "./memory.service.js";
 import { addProjectNote } from "../projects/projects.service.js";
 import { allTurns } from "../../stores/threads.store.js";
 import { flat as clip } from "../../utils/helpers.js";
+import { fromFeedback, recordEvidence } from "../../stores/evidence.store.js";
 
 export const FEEDBACK_PATH = "camp/feedback.jsonl";
 const SHOWN = 8;        // items in a prompt
@@ -73,6 +74,7 @@ export function giveFeedback(expedition: string, o: { rating: unknown; note?: un
     else { appendMemory(who.id, entry, "feedback", expedition); f.kept = `the ${who.name}'s memory`; }
   }
   appendLine(FEEDBACK_PATH, JSON.stringify(f));
+  recordEvidence(fromFeedback(f)); // a thumbs-down, or a note, is evidence for the rules (evidence.store.ts)
   emit({ type: "feedback", id: expedition, rating: f.rating, note: f.note, kept: f.kept, expeditionId: expedition });
   return f;
 }

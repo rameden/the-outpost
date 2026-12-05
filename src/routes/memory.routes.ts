@@ -15,6 +15,8 @@ import { setLearning } from "../services/outposts/settings.service.js";
 import { forgetLine, pinLine, proposeMerge, proposeTidy, settleProposal } from "../services/memory/keeping.service.js";
 import { memoryGraph, memoryWhy } from "../services/memory/memgraph.service.js";
 import { logKept, writeAbout } from "../stores/memlog.store.js";
+import { placeHealth, ruleHealth } from "../stores/rulehealth.store.js";
+import { kindOf, type RulePlace } from "../stores/rules.store.js";
 import { fixableOr, refuse, send } from "../utils/http.js";
 import { optionalText, sent, text, whole } from "../utils/body.js";
 import { get, notFound, post, type Route } from "./router.js";
@@ -34,6 +36,18 @@ export const memoryRoutes: Route[] = [
 
   // The memory as a map (memgraph.service.ts): every line, what it's like and what it's used with. why: one line's recalls, newest first.
   get("/api/memory/graph", ({ res }) => send(res, 200, memoryGraph())),
+
+  // A rule's health (rulehealth.store.ts): ?id=<rule> for one, ?place=camp|project:<id>|agent:<id> for every rule there.
+  get("/api/memory/rule-health", ({ res, url }) => {
+    const id = url.searchParams.get("id"), place = url.searchParams.get("place");
+    if (id) {
+      const health = ruleHealth(id);
+      if (!health) throw refuse(404, "No such rule");
+      return send(res, 200, health);
+    }
+    if (place && kindOf(place)) return send(res, 200, { place, rules: placeHealth(place as RulePlace) });
+    throw refuse(400, "Ask with ?id=<rule id>, or ?place=<a place rules are kept>.");
+  }),
 
   get("/api/memory/why", ({ res, url }) => send(res, 200, { history: memoryWhy(String(url.searchParams.get("where") ?? ""), String(url.searchParams.get("line") ?? "")) }), { fails: noSuchMemory }),
 

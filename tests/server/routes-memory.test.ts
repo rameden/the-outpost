@@ -44,3 +44,13 @@ test("today a note about you that isn't text is turned down as too long", async 
   const r = await s.post("/api/memory/about", { text: 5 });
   assert.equal(r.json.error, "That's too long for a note about you.");
 });
+
+test("a rule's health, by its id or for a whole place", async () => {
+  await pins(s, [
+    ["GET", "/api/memory/rule-health?place=camp", null, 200, ["place", "rules"]],
+    ["GET", "/api/memory/rule-health?place=agent:scout", null, 200, ["place", "rules"]],
+    ["GET", "/api/memory/rule-health?id=r_nope", null, 404, ["error"]],
+    ["GET", "/api/memory/rule-health?place=nowhere", null, 400, ["error"]],
+    ["GET", "/api/memory/rule-health", null, 400, ["error"]],
+  ]);
+});
