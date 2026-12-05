@@ -22,7 +22,6 @@ import { addProjectNote } from "../projects/projects.service.js";
 import { allTurns } from "../../stores/threads.store.js";
 import { flat as clip } from "../../utils/helpers.js";
 import { fromFeedback, recordEvidence } from "../../stores/evidence.store.js";
-import { rulesIn } from "../../stores/rules.store.js";
 import { checkRulesAfter } from "./rulecheck.service.js";
 
 export const FEEDBACK_PATH = "camp/feedback.jsonl";
@@ -79,12 +78,9 @@ export function giveFeedback(expedition: string, o: { rating: unknown; note?: un
   }
   appendLine(FEEDBACK_PATH, JSON.stringify(f));
   recordEvidence(fromFeedback(f)); // a thumbs-down, or a note, is evidence for the rules (evidence.store.ts)
-  // A thumbs-down has the run's rules checked, if they haven't been (rulecheck.service.ts). After a
-  // restart the run is rebuilt from its record: what was asked and answered, and the rules in force now.
-  if (f.rating === "down") checkRulesAfter(expedition, "down", () => {
-    const rules = rulesIn({ agent: turn.agent, project: inProject ? project.id : null }).map((r) => ({ id: r.id, text: r.text }));
-    return { run: { run: expedition, agent: turn.agent, ...(inProject ? { project: project.id } : {}), task: turn.task, summary: "", reply: turn.reply }, rules };
-  });
+  // A thumbs-down has the rules of each crew member that ran checked, if they haven't been
+  // (rulecheck.service.ts; after a restart, from the records, or not at all).
+  if (f.rating === "down") checkRulesAfter(expedition, "down");
   emit({ type: "feedback", id: expedition, rating: f.rating, note: f.note, kept: f.kept, expeditionId: expedition });
   return f;
 }

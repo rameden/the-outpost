@@ -32,7 +32,7 @@ const asker = (reply = "<rules_check>\nr_sign: held\nr_main: broke\nr_other: hel
   return { calls, ask };
 };
 let n = 0;
-const aRun = (more: object = {}) => ({ run: `c${++n}`, agent: "artificer", project: "app", task: "Fix the login bug and commit it", summary: toolSummary(RUN), reply: "Fixed and committed.", ...more });
+const aRun = (more: Partial<import("./rulecheck.service.ts").CheckRun> = {}) => ({ run: `c${++n}`, agent: "artificer", project: "app", task: "Fix the login bug and commit it", summary: toolSummary(RUN), reply: "Fixed and committed.", ...more });
 const reviewLines = () => lines().filter((l) => l.by === "review");
 const always = () => 0;
 const withSample = async <T>(rate: string, fn: () => Promise<T>) => {
@@ -51,14 +51,38 @@ test("a run with no rules is never checked", async () => {
   assert.equal(existsSync(HEALTH_PATH), false);
 });
 
-test("a run a learning review answered for isn't checked again", async () => {
+test("a run a learning review answered for isn't checked again; one it didn't answer for is", async () => {
   const { calls, ask } = asker();
-  assert.equal(await s.maybeCheckRules(aRun({ reviewed: true }), RULE_SET, ask, { why: "down" }), null, "the review was given its rules");
+  // The review under way writes verdicts for this run: the check waits for it, then stands down.
+  const answered = aRun({ id: "c-ans:-:artificer:1" });
+  const reviewing = (async () => { noteRuleVerdicts(new Map([["r_sign", "held" as const]]), answered); })();
+  assert.equal(await s.maybeCheckRules({ ...answered, reviewing }, RULE_SET, ask, { why: "down" }), null);
+  // A review that failed, or wrote no rules_check, doesn't count: the run is checked.
+  const failed = aRun({ id: "c-fail:-:artificer:1", reviewing: Promise.reject(new Error("overloaded")) });
+  assert.ok(await s.maybeCheckRules(failed, RULE_SET, ask, { why: "down" }));
+  const silent = aRun({ id: "c-quiet:-:artificer:1", reviewing: Promise.resolve(null) });
+  assert.ok(await s.maybeCheckRules(silent, RULE_SET, ask, { why: "down" }));
+  assert.equal(calls.length, 2);
   // A review line already on file for the run (a review, or a check before a restart): no second.
   const run = aRun();
   noteRuleVerdicts(new Map([["r_sign", "held" as const]]), run);
   assert.equal(await s.maybeCheckRules(run, RULE_SET, ask, { why: "correction" }), null);
-  assert.equal(calls.length, 0);
+  assert.equal(calls.length, 2);
+});
+
+test("each agent run is checked on its own, even the same crew member's second run in an expedition", async () => {
+  const { calls, ask } = asker();
+  const first = aRun({ run: "e-back", id: "e-back:q1:artificer:1" });
+  const again = aRun({ run: "e-back", id: "e-back:q2:artificer:2", reply: "Fixed what the Warden found." });
+  s.checkRulesAtEnd(first, RULE_SET, ask);
+  s.checkRulesAtEnd(again, RULE_SET, ask);
+  s.checkRulesAfter("e-back", "down");
+  await s.checksSettled();
+  assert.equal(calls.length, 2, "both runs were kept in mind and both checked");
+  assert.deepEqual([...new Set(reviewLines().map((l) => l.id))].sort(), [first.id, again.id]);
+  // The first run's verdicts on file don't stand in for the second's.
+  const third = aRun({ run: "e-back", id: "e-back:q3:artificer:3" });
+  assert.ok(await s.maybeCheckRules(third, RULE_SET, ask, { why: "down" }));
 });
 
 test("the verdicts are written as health lines, by review, for the rules it was given", async () => {
@@ -134,15 +158,48 @@ test("a thumbs-down after the run has it checked; a second one doesn't", async (
   assert.equal(calls.length, 1);
 });
 
-test("a thumbs-down on a run not in mind (a restart) is checked from what the caller rebuilds", async () => {
+test("after a restart, each crew member that ran is rebuilt from the records, with only the rules it was given", async () => {
+  const { addRule, RULES_PATH } = await import("../../stores/rules.store.ts");
+  const { QUEST_LOG_PATH } = await import("../../stores/questlog.store.ts");
+  const { recordHealth } = await import("../../stores/rulehealth.store.ts");
+  const { appendLine } = await import("../../utils/atomic.ts");
+  rmSync(RULES_PATH, { force: true }); rmSync(QUEST_LOG_PATH, { force: true });
+  const camp = addRule({ place: "camp", text: "Never push to main" });
+  const cite = addRule({ place: "agent:scout", text: "Cite a primary source for every claim" });
+  const started = new Date(Date.parse(cite.added) + 1).toISOString();
+  await new Promise((ok) => setTimeout(ok, 5));
+  const later = addRule({ place: "agent:scout", text: "Say which sources you couldn't reach" }); // made after the run, from its correction, say
+  const quest = (run: string, character: string, task: string, result: string, kind = "quest", trace?: string) =>
+    appendLine(QUEST_LOG_PATH, JSON.stringify({ time: started, kind, character, expedition: "x1", run, task, result, status: "done", model: "m", turns: 1, seconds: 1, usage: {}, ...(trace ? { trace } : {}) }));
+  // The Scout's trace is still there: its tool calls come from it.
+  const { startTrace } = await import("../../stores/trace.store.ts");
+  const trace = startTrace({ run: "x1:q1:scout:1", agent: "scout", expedition: "x1", model: "m" });
+  trace.sync([{ role: "user", content: "Look up who first measured it" }, { role: "assistant", content: [call("9", "mcp__camp__web_search", { query: "first measured 1998" })] }]);
+  trace.end({ status: "done", turns: 1 });
+  quest("x1:-:quartermaster:1", "Quartermaster", "Find who measured it first", "The Scout found it.", "expedition");
+  quest("x1:q1:scout:1", "Scout", "Look up who first measured it", "It was measured in 1998 (no source).", "quest", trace.path);
+  quest("x1:q2:scribe:1", "Scribe", "Write it up", "Written."); // no rule bore on the Scribe's run: not checked
+  const bore = (id: string, agent: string, rule: string) => ({ time: started, rule, run: "x1", id, agent, by: "bearing" as const, score: 0.5 });
+  recordHealth([bore("x1:-:quartermaster:1", "quartermaster", camp.id), bore("x1:q1:scout:1", "scout", cite.id), bore("x1:q1:scout:1", "scout", later.id)]);
+
+  const rebuilt = s.runsFromRecords("x1");
+  assert.deepEqual(rebuilt.map((r) => [r.run.id, r.run.agent, r.run.task, r.run.reply, r.rules.map((x) => x.id)]), [
+    ["x1:-:quartermaster:1", "quartermaster", "Find who measured it first", "The Scout found it.", [camp.id]],
+    ["x1:q1:scout:1", "scout", "Look up who first measured it", "It was measured in 1998 (no source).", [cite.id]],
+  ], "each crew member with its own part and its own rules; never a rule added after it started");
+  assert.equal(rebuilt[1].run.summary, 'web_search {"query":"first measured 1998"}', "the Scout's tool calls, from its trace");
+  assert.equal(rebuilt[0].run.summary, "", "no trace, no tool calls");
+
   const { calls, ask } = asker();
-  const run = aRun();
-  s.checkRulesAfter(run.run, "down", () => ({ run, rules: RULE_SET }), ask);
+  s.checkRulesAfter("x1", "down", ask);
   await s.checksSettled();
-  assert.equal(calls.length, 1);
-  s.checkRulesAfter(aRun().run, "down", () => null, ask);
+  assert.equal(calls.length, 2);
+  assert.ok(calls.some((c) => c.prompt.includes(cite.id) && !c.prompt.includes(later.id) && c.prompt.includes("1998")));
+  // Nothing on record for the expedition: no call, nothing guessed.
+  s.checkRulesAfter("x-none", "down", ask);
   await s.checksSettled();
-  assert.equal(calls.length, 1, "nothing to go on, no call");
+  assert.equal(calls.length, 2);
+  rmSync(RULES_PATH, { force: true }); rmSync(QUEST_LOG_PATH, { force: true });
 });
 
 test("a correction, as the rule engine counts one, has the run checked: after it ended, or when it ends", async () => {
