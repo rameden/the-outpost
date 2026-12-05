@@ -42,12 +42,15 @@ const hasFeedback = (p: Pr) => p.conflicts || p.failing > 0 || p.comments > 0 ||
 
 // running: something is working in the conversation now. ok: its last run finished cleanly.
 // st: the worktree as it stands (null until it's been looked at). pr: its pull request, if the camp has seen one.
+// A pull request opened from another branch (pr.elsewhere) is where the work went: what's left in
+// the worktree isn't headed for it, so while it's open it's the stage, not the leftovers.
 export function stageOf(o: { running: boolean; ok: boolean; st: { changed: number; commits: number; ahead?: number } | null; pr?: Pr }): Stage {
   if (o.running) return "working";
   if (o.pr?.state === "MERGED") return "merged";
   if (!o.ok) return "failed";
-  if (o.st && o.st.changed > 0) return "changes";
-  if (o.pr?.state === "OPEN" && o.st && (o.st.ahead ?? 0) > 0) return "unpushed"; // the reviewers can't see it until it's pushed
+  const away = o.pr?.state === "OPEN" && !!o.pr.elsewhere;
+  if (o.st && o.st.changed > 0 && !away) return "changes";
+  if (o.pr?.state === "OPEN" && !away && o.st && (o.st.ahead ?? 0) > 0) return "unpushed"; // the reviewers can't see it until it's pushed
   if (o.pr?.state === "OPEN") return hasFeedback(o.pr) && o.pr.attention ? "feedback" : "open";
   if (o.pr?.state === "CLOSED") return "closed";
   if (o.st && o.st.commits > 0) return "committed";
@@ -104,6 +107,8 @@ export function NextStep({ ws, pr, running, status, title, ticket, lastRun, repo
   if (compact && running) return null;       // the strip under the title says so, once
   const stage = stageOf({ running, ok, st, pr });
   const branch = st?.branch || ws?.branch || "";
+  // Its pull request is on another branch: say which, and what's left here that isn't in it.
+  const away = pr?.elsewhere ? ` It's on ${pr.branch}${st?.changed ? `; ${st.changed} uncommitted ${plural(st.changed, "file")} here ${st.changed === 1 ? "isn't" : "aren't"} in it` : ""}.` : "";
 
   const says: Record<Stage, string> = {
     working: `The ${w("crew")} is working.`,
@@ -111,8 +116,8 @@ export function NextStep({ ws, pr, running, status, title, ticket, lastRun, repo
     changes: `${st?.changed} uncommitted ${plural(st?.changed ?? 0, "file")}.`,
     committed: `${st?.commits} ${plural(st?.commits ?? 0, "commit")}, and no pull request yet.`,
     unpushed: pr ? `${st?.ahead} ${plural(st?.ahead ?? 0, "commit")} not pushed to pull request #${pr.number} yet.` : "",
-    feedback: pr ? `Pull request #${pr.number}: ${prSays(pr)}.` : "",
-    open: pr ? `Pull request #${pr.number}: ${prSays(pr)}.` : "",
+    feedback: pr ? `Pull request #${pr.number}: ${prSays(pr)}.${away}` : "",
+    open: pr ? `Pull request #${pr.number}: ${prSays(pr)}.${away}` : "",
     merged: pr ? `Pull request #${pr.number} was merged.` : "",
     closed: pr ? `Pull request #${pr.number} was closed without merging.` : "",
     clean: "Nothing has changed here yet.",
@@ -122,8 +127,8 @@ export function NextStep({ ws, pr, running, status, title, ticket, lastRun, repo
   // Everything else that can be done from where it stands.
   const others = (ws ? [
     st && st.changed > 0 ? "commit" : null,
-    st && (st.ahead ?? 0) > 0 ? "push" : null,
-    st && st.commits > 0 && !st.changed && pr?.state !== "MERGED" ? "pr" : null,
+    st && (st.ahead ?? 0) > 0 && !pr?.elsewhere ? "push" : null,
+    st && st.commits > 0 && !st.changed && pr?.state !== "MERGED" && !pr?.elsewhere ? "pr" : null,
     pr?.state === "OPEN" && hasFeedback(pr) ? "feedback" : null,
     ws.created && !running ? "remove" : null,
   ] : []).filter((a): a is Action => !!a && a !== next);

@@ -211,6 +211,21 @@ test("the watch keeps where each recent worktree's pull request stands, and says
   // A branch that was never pushed can't have a pull request: GitHub isn't asked.
   assert.deepEqual(await prs.checkPullRequests(), []);
   assert.deepEqual(ghCalls(), []);
+  // The crew opened the pull request from a fresh branch in another checkout: the worktree follows
+  // that one, by its address, since it's the conversation's (its ticket names the branch).
+  const fresh = "https://github.com/o/r/pull/9";
+  writeFileSync(prs.PULLS_PATH, JSON.stringify({ fetched: new Date().toISOString(), login: "me", pulls: [
+    { url: "https://github.com/o/r/pull/8", number: 8, link: link.name, branch: "someone-else", title: "Not this one", state: "OPEN" },
+    { url: fresh, number: 9, link: link.name, branch: "MP-544-fresh", title: "MP-544: Open button", state: "OPEN" },
+  ] }));
+  writeFileSync(GH_PR, JSON.stringify({ number: 9, url: fresh, title: "MP-544: Open button", state: "OPEN", headRefName: "MP-544-fresh", statusCheckRollup: [{ name: "test", status: "IN_PROGRESS" }] }));
+  let [away] = await prs.checkPullRequests();
+  assert.deepEqual([away.number, away.branch, away.elsewhere, away.pending], [9, "MP-544-fresh", true, 1]);
+  assert.deepEqual(ghCalls(), [`pr view ${fresh} --json number,url,title,state,mergeable,reviewDecision,statusCheckRollup,comments,reviews,headRefName`]);
+  rmSync(prs.PULLS_PATH);
+  [away] = await prs.checkPullRequests();
+  assert.equal(away.elsewhere, true, "once adopted, it's followed by its address");
+  rmSync(prs.PRWATCH_PATH);
   git(w.path, "push", "-q", "-u", "origin", "MP-544-open-button");
   writeFileSync(GH_PR, JSON.stringify({
     number: 7, url: "https://github.com/o/r/pull/7", title: "MP-544: Open button", state: "OPEN", headRefName: "MP-544-open-button", mergeable: "MERGEABLE", reviewDecision: "CHANGES_REQUESTED",

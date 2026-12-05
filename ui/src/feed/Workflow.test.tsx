@@ -194,6 +194,23 @@ test("the stage a branch is at, from what the camp knows", () => {
   expect(stageOf({ running: false, ok: true, st: { changed: 0, commits: 3, ahead: 1 }, pr: pr({ failing: 1, attention: true }) })).toBe("unpushed");
   expect(stageOf({ running: false, ok: true, st: { changed: 0, commits: 3, ahead: 1 } })).toBe("committed"); // no pull request: opening it pushes
   expect(stageOf({ running: false, ok: true, st: { changed: 0, commits: 3, ahead: 1 }, pr: pr({ state: "MERGED" }) })).toBe("merged");
+  // A pull request opened from another branch is where the work went: what's left here doesn't hold it back.
+  const away = pr({ elsewhere: true, branch: "MP-544-fresh" });
+  expect(stageOf({ running: false, ok: true, st: dirty, pr: away })).toBe("open");
+  expect(stageOf({ running: false, ok: true, st: { changed: 0, commits: 3, ahead: 1 }, pr: away })).toBe("open");
+  expect(stageOf({ running: false, ok: true, st: dirty, pr: { ...away, state: "CLOSED" } })).toBe("changes");
+});
+
+test("a pull request opened from another branch: the strip is at Review, and says what's left behind", async () => {
+  answer = () => ({ json: standing(2, 0) });
+  render(<NextStep ws={WS} pr={pr({ elsewhere: true, branch: "MP-544-fresh", pending: 5 })} running={false} status="done" title="Open button" lastRun="run1" />);
+  const strip = screen.getByRole("group", { name: "Where this work stands" });
+  await waitFor(() => expect(within(strip).getByRole("status").textContent)
+    .toBe("Pull request #7: checks running. It's on MP-544-fresh; 2 uncommitted files here aren't in it."));
+  expect(within(strip).getByText("Review", { selector: "li" }).getAttribute("aria-current")).toBe("step");
+  expect(within(strip).queryByRole("button", { name: "Commit…" })).toBeNull();
+  fireEvent.click(within(strip).getByRole("button", { name: "More" }));
+  expect(within(strip).getAllByRole("menuitem").map((b) => b.textContent)).toEqual(["Commit…", "Remove the worktree"]);
 });
 
 test("after answering feedback: commits the pull request doesn't have yet are one Push away", async () => {

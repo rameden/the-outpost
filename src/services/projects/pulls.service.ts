@@ -186,6 +186,7 @@ export type PrState = {
   checked: string;
   firstSeen?: string;          // when the camp first saw this pull request (close to when it was opened)
   seen?: { failing: number; comments: number }; // what there was when you last brought the feedback in
+  elsewhere?: true;            // its branch isn't this worktree's: the crew opened it from another checkout (see adopted)
 };
 // Something to look at that you haven't brought in yet.
 export const needsYou = (p: PrState) => p.state === "OPEN" && (p.conflicts || p.failing > (p.seen?.failing ?? 0) || p.comments > (p.seen?.comments ?? 0) || (p.review === "changes" && !p.seen));
@@ -198,13 +199,14 @@ function saveWatch(prs: Record<string, PrState>) {
 }
 export const prStates = (): PrState[] => Object.values(loadWatch());
 
-// One worktree's pull request as it stands now, or null if its branch has none.
-async function look(w: { conversation: string; link: string; path: string }, before?: PrState): Promise<PrState | null> {
+// One worktree's pull request as it stands now, or null if its branch has none. url: ask about that
+// pull request instead of the branch's (one the conversation opened from another branch: adopted).
+async function look(w: { conversation: string; link: string; path: string }, before?: PrState, url?: string): Promise<PrState | null> {
   if (!existsSync(w.path)) return null;
   // A branch that was never pushed can't have a pull request: don't ask GitHub about it.
-  if (!(await tryGit(w.path, ["rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}"]))) return null;
+  if (!url && !(await tryGit(w.path, ["rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}"]))) return null;
   let pr: any;
-  try { pr = JSON.parse(await ghIn(w.path, ["pr", "view", "--json", "number,url,title,state,mergeable,reviewDecision,statusCheckRollup,comments,reviews,headRefName"])); }
+  try { pr = JSON.parse(await ghIn(w.path, ["pr", "view", ...(url ? [url] : []), "--json", "number,url,title,state,mergeable,reviewDecision,statusCheckRollup,comments,reviews,headRefName"])); }
   catch { return before ?? null; } // no pull request, or GitHub couldn't be reached: keep what was known
   const rollup: any[] = pr.statusCheckRollup ?? [];
   return {
@@ -218,7 +220,18 @@ async function look(w: { conversation: string; link: string; path: string }, bef
     checked: new Date().toISOString(),
     firstSeen: (before && before.number === pr.number && before.firstSeen) || new Date().toISOString(),
     ...(before?.seen && before.number === pr.number ? { seen: before.seen } : {}),
+    ...(url ? { elsewhere: true as const } : {}),
   };
+}
+
+// The pull request a conversation opened from a branch other than its worktree's (the crew cut a
+// fresh branch in a checkout of its own and pushed from there), so the worktree's strip follows it
+// rather than the edits left behind. Found among your pull requests (camp/pulls.json, below): an
+// open one in the same repository whose conversation is this one. Once adopted, it's followed by
+// its address until the worktree's own branch gets one.
+function adopted(conversation: string, link: string, was?: PrState, turns?: Turn[]): string | undefined {
+  if (was?.elsewhere) return was.url;
+  return pulls().pulls.find((p) => p.state === "OPEN" && p.link === link && conversationOf(p, turns)?.thread === conversation)?.url;
 }
 
 // Look at every recent conversation's worktrees once. A pull request that has been merged or
@@ -230,13 +243,19 @@ export async function checkPullRequests(now = Date.now()): Promise<PrState[]> {
   try {
     const before = loadWatch();
     const next: Record<string, PrState> = {};
+    let turns: Turn[] | undefined; // read once, and only if a worktree needs it
     for (const c of history().conversations) {
       const recent = now - new Date(c.updated).getTime() < RECENT_MS;
       for (const [link, ws] of Object.entries(c.workspaces ?? {})) {
         const was = before[ws.path];
         if (was && was.state !== "OPEN") { next[ws.path] = { ...was, conversation: c.id }; continue; }
         if (!recent && !was) continue;
-        const found = await look({ conversation: c.id, link, path: ws.path }, was);
+        const w = { conversation: c.id, link, path: ws.path };
+        let found = await look(w, was?.elsewhere ? undefined : was);
+        if (!found) {
+          const url = adopted(c.id, link, was, was?.elsewhere ? undefined : (turns ??= allTurns()));
+          if (url) found = await look(w, was?.elsewhere ? was : undefined, url);
+        }
         if (found) next[ws.path] = found;
         // Merged since the last look: say so on its ticket, if you've turned write-back on (jiramoments.service.ts).
         if (was?.state === "OPEN" && found?.state === "MERGED") {
