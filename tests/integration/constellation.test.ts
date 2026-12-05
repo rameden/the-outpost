@@ -48,6 +48,14 @@ test("a line is written down once per run, and once a day when there's no run to
   assert.deepEqual(rlog.recallsOf("agent:nobody", "Cite sources with links"), []);
 });
 
+test("a project note each crew member reads in one run is written down once for each of them", () => {
+  clear();
+  rlog.logRecalls("project:shop", [{ text: "- Payments live in src/billing" }], "relevant", "run1", "scout");
+  rlog.logRecalls("project:shop", [{ text: "- Payments live in src/billing" }], "relevant", "run1", "artificer");
+  rlog.logRecalls("project:shop", [{ text: "- Payments live in src/billing" }], "relevant", "run1", "scout");
+  assert.deepEqual(rlog.readRecalls().map((r) => [r.where, r.run, r.agent]), [["project:shop", "run1", "scout"], ["project:shop", "run1", "artificer"]]);
+});
+
 test("the log keeps its newest entries and lets the oldest go", () => {
   clear();
   const many = (from: number, n: number) => Array.from({ length: n }, (_, i) => ({ text: `line number ${from + i}` }));

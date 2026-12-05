@@ -4,7 +4,7 @@
 // The smallest model and meaning are stood in for by functions.
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, readFileSync, readdirSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { enterSandbox } from "../../../tests/helpers/sandbox.ts";
 
 enterSandbox("project-remember");
@@ -59,6 +59,11 @@ test("a note that updates one is refused without replaces, and written in its pl
   assert.equal(seen.asked, 1, "with replaces, no check");
   assert.deepEqual(notes(), [entry]);
   assert.equal(originsOf(`project:${project.id}`).get(entry.toLowerCase())?.agent, "scribe");
+
+  // replaces found, and the new line was there already: the old one goes, and it says so.
+  p.setProjectNotes(project.id, "- 2026-01-01 Old way\n- 2026-01-02 New way");
+  assert.equal(await remember({ entry: "New way", replaces: "Old way" }), "The old note is gone; the new one was already in the project's notes.");
+  assert.deepEqual(notes(), ["New way"]);
 });
 
 test("another crew member's next run in the project gets the note", async () => {
@@ -87,8 +92,21 @@ test("a rewrite backs the notes up and archives the lines whose specifics it lea
 });
 
 test("a credential in a rewrite is in neither the notes nor the backup", async () => {
-  p.setProjectNotes(project.id, "- 2026-01-01 Deploy token is ghp_abcdefghijklmnopqrstuvwxyz0123456789");
+  // Written straight to the file (as by hand), so it's the backup that takes the credential out.
+  writeFileSync(`camp/projects/${project.id}/notes.md`, "- 2026-01-01 Deploy token is ghp_abcdefghijklmnopqrstuvwxyz0123456789\n");
   await rememberAs("warden").remember({ mode: "rewrite", entry: "- 2026-02-01 Deploy with the token in 1Password, not ghp_zyxwvutsrqponmlkjihgfedcba9876543210" });
   const dir = `camp/projects/${project.id}`;
-  for (const f of readdirSync(dir).filter((f) => f.startsWith("notes.md"))) assert.doesNotMatch(readFileSync(`${dir}/${f}`, "utf8"), /ghp_[a-z0-9]{20}/, f);
+  const files = readdirSync(dir).filter((f) => f.startsWith("notes.md"));
+  assert.ok(files.length >= 2, "the notes and a backup");
+  for (const f of files) assert.doesNotMatch(readFileSync(`${dir}/${f}`, "utf8"), /ghp_[a-z0-9]{20}/, f);
+});
+
+test("a rewrite past what the notes keep archives the lines whose specifics were cut off", async () => {
+  p.setProjectNotes(project.id, "- 2026-01-01 The API listens on port 4000");
+  const had = readArchive(`project:${project.id}`).length;
+  const long = "x".repeat(20_000) + "\n- 2026-02-01 The API listens on port 4000";
+  const said = await rememberAs("warden").remember({ mode: "rewrite", entry: long });
+  assert.match(said, /moved to the project's archived notes/);
+  assert.doesNotMatch(p.projectNotes(project.id), /port 4000/, "cut off past 20,000 characters");
+  assert.deepEqual(readArchive(`project:${project.id}`).slice(had).map((n) => n.text), ["The API listens on port 4000"]);
 });

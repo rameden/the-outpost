@@ -48,10 +48,13 @@ const read = (file: string) => { try { return readFileSync(file, "utf8").trim();
 export const projectNotes = (id: string) => (SAFE_ID.test(id) ? read(join(dir(id), "notes.md")) : "");
 export const projectBrief = (id: string) => (SAFE_ID.test(id) ? read(join(dir(id), "brief.md")) : "");
 
+// What's kept of a text for either file: both go into prompts, so no credential is kept in them
+// (redacted before it's cut, so no half a key is left).
+const bodyOf = (text: string) => redact(text.trim()).slice(0, 20_000).trim();
 function write(id: string, file: "notes.md" | "brief.md", text: string) {
   if (!SAFE_ID.test(id)) throw new Error("No such project.");
   mkdirSync(dir(id), { recursive: true });
-  const body = redact(text.trim()).slice(0, 20_000).trim(); // both go into prompts: no credential kept in them (redacted before it's cut, so no half a key is left)
+  const body = bodyOf(text);
   writeAtomic(join(dir(id), file), body ? body + "\n" : "");
   if (file === "notes.md") noteWritten();
   emit({ type: "changed", what: "history" });
@@ -64,8 +67,9 @@ export const setProjectBrief = (id: string, text: string) => write(id, "brief.md
 // agent: the crew member who wrote it, kept in the memory log beside the line. replaces: a line already
 // there (its words) that this one takes the place of. once: a line already there word for word isn't
 // added again. Returns what happened: "added", "replaced" (added in place of replaces), "already" (with
-// once, that exact line is there), or undefined when there was nothing to add.
-export function addProjectNote(id: string, text: string, how: KeptHow = "remember", run?: string, o: { agent?: string; replaces?: string; once?: boolean } = {}): "added" | "replaced" | "already" | undefined {
+// once, that exact line is there), "replaced-already" (replaces taken out, the new line was there
+// already), or undefined when there was nothing to add.
+export function addProjectNote(id: string, text: string, how: KeptHow = "remember", run?: string, o: { agent?: string; replaces?: string; once?: boolean } = {}): "added" | "replaced" | "already" | "replaced-already" | undefined {
   const { agent, replaces } = o;
   if (!SAFE_ID.test(id)) throw new Error("No such project.");
   mkdirSync(dir(id), { recursive: true });
@@ -85,7 +89,7 @@ export function addProjectNote(id: string, text: string, how: KeptHow = "remembe
   if (!already || replaced) { writeAtomic(path, rows.join("\n") + "\n"); noteWritten(); }
   if (!already) logKept(`project:${id}`, line, how, run ?? currentExpeditionId(), undefined, undefined, undefined, agent);
   emit({ type: "changed", what: "history" });
-  return already ? "already" : replaced ? "replaced" : "added";
+  return already ? (replaced ? "replaced-already" : "already") : replaced ? "replaced" : "added";
 }
 
 // A rewrite of the notes, or a new survey, from project_remember: the old file is backed up first, and
@@ -95,7 +99,8 @@ function rewrite(id: string, file: "notes.md" | "brief.md", text: string): { los
   const path = join(dir(id), file);
   const prior = existsSync(path) ? readFileSync(path, "utf8") : "";
   if (prior.trim()) backUp(path, prior);
-  const out = file === "notes.md" && prior.trim() ? setAsideLost(`project:${id}`, prior.trim(), redact(text)) : { lost: [], missing: [] };
+  // Against what's written, so a specific past the cut is archived too.
+  const out = file === "notes.md" && prior.trim() ? setAsideLost(`project:${id}`, prior.trim(), bodyOf(text)) : { lost: [], missing: [] };
   write(id, file, text);
   return out;
 }
@@ -156,6 +161,7 @@ export function projectRememberFor(agent: string, keeper: Pick<Keeper, "againstO
       const done = addProjectNote(id, line, "remember", undefined, { agent, replaces: swap, once: true });
       const size = projectNotes(id).length;
       const said = done === "already" ? "That's already in the project's notes, word for word: nothing was added."
+        : done === "replaced-already" ? "The old note is gone; the new one was already in the project's notes."
         : done === "replaced" ? `Noted for ${project.name}, in place of the old note.`
         : `Noted for ${project.name}.` + (swap ? " (The note to replace wasn't found: copy its text exactly as it appears in the notes. Nothing was taken out.)" : "");
       return said + (size > NOTES_NUDGE ? ` The notes are getting long (${size} characters; a prompt loads about ${NOTES_MAX}: the newest lines, and older ones only when a request is about them). When you have a moment, use mode 'rewrite' to merge them into fewer, still-true lines.` : "");

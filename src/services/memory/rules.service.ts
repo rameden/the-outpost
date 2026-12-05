@@ -39,7 +39,7 @@ import { join } from "node:path";
 import { GENERAL, history } from "../projects/conversations.service.js";
 import { askSmall } from "../../providers/small.provider.js";
 import { norm, type Where } from "../../stores/memlog.store.js";
-import { allEvidence, externalOrigin, type EvidenceLine } from "../../stores/evidence.store.js";
+import { allEvidence, externalOrigin, isProjectNote, type EvidenceLine } from "../../stores/evidence.store.js";
 import { RULE_MAX, capOf, kindOfRule, loadRules, type Evidence, type Rule, type RulePlace } from "../../stores/rules.store.js";
 import { healthLines, healthOf, type HealthLine, type RuleHealth } from "../../stores/rulehealth.store.js";
 import { readJsonFile, writeJsonAtomic } from "../../utils/atomic.js";
@@ -104,10 +104,8 @@ export type NoteIn = { where: Where; text: string; date?: string; how?: string; 
 const dayIn = (time?: string) => (time && /^\d{4}-\d{2}-\d{2}/.test(time) ? time.slice(0, 10) : "");
 const idsOf = (where: Where): { agent?: string; project?: string } =>
   where.startsWith("agent:") ? { agent: where.slice(6) } : where.startsWith("project:") ? { project: where.slice(8) } : {};
-// A kept line with a project is that project's note: its agent, if any, is who wrote it (evidence.store.ts), not whose it is.
-const projectNote = (e: Pick<EvidenceLine, "kind" | "project">) => e.kind === "kept" && !!e.project && e.project !== GENERAL;
 const whereOf = (e: Pick<EvidenceLine, "kind" | "agent" | "project">): Where =>
-  projectNote(e) ? `project:${e.project}` : e.agent ? `agent:${e.agent}` : e.project && e.project !== GENERAL ? `project:${e.project}` : "about";
+  isProjectNote(e) ? `project:${e.project}` : e.agent ? `agent:${e.agent}` : e.project && e.project !== GENERAL ? `project:${e.project}` : "about";
 
 // Lines of evidence that carry no lesson in their words: a stop, a thumbs-down with no note.
 export function says(e: EvidenceLine): boolean {
@@ -143,7 +141,7 @@ export function piecesFrom(notes: NoteIn[], evidence: EvidenceLine[]): Piece[] {
     if (was !== undefined) { if (e.external) out[was] = { ...out[was], external: true }; continue; }
     seen.set(key, out.length);
     out.push({ text: e.text, kind: e.kind, day: dayIn(e.time), how: e.how, ref: e.ref, time: e.time,
-      ...(e.agent && !projectNote(e) ? { agent: e.agent } : {}), ...(e.project && e.project !== GENERAL ? { project: e.project } : {}), ...(e.run ? { run: e.run } : {}), ...(e.external ? { external: true as const } : {}) });
+      ...(e.agent && !isProjectNote(e) ? { agent: e.agent } : {}), ...(e.project && e.project !== GENERAL ? { project: e.project } : {}), ...(e.run ? { run: e.run } : {}), ...(e.external ? { external: true as const } : {}) });
   }
   return out;
 }

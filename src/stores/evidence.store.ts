@@ -89,13 +89,18 @@ export function fromFeedback(f: FeedbackRecord): EvidenceLine | null {
 }
 
 // A tidy (lines merged or reworded by the memory care) is the same notes again, not new evidence.
-// A project note's agent is whoever wrote it, from the memory log (older lines have none).
+// A project note's agent is whoever wrote it, from the memory log (older lines have none); a note
+// about you has none, whoever put it forward.
 export function fromKept(k: KeptRecord): EvidenceLine | null {
   if (!k || typeof k.time !== "string" || !str(k.text) || k.how === "tidy") return null;
   const where = String(k.where ?? "");
   return withIds({ time: k.time, kind: "kept", how: String(k.how), text: clean(k.text), ref: `memory-log.jsonl@${k.time}`, ...(externalOrigin(k) ? { external: true as const } : {}) },
-    { agent: where.startsWith("agent:") ? where.slice(6) : typeof k.agent === "string" && k.agent ? k.agent : undefined, project: where.startsWith("project:") ? where.slice(8) : undefined, run: k.run });
+    { agent: where.startsWith("agent:") ? where.slice(6) : where.startsWith("project:") && typeof k.agent === "string" && k.agent ? k.agent : undefined, project: where.startsWith("project:") ? where.slice(8) : undefined, run: k.run });
 }
+
+// A kept line with a project is that project's note: its agent, if any, is who wrote it, not whose it is.
+// What a rule reaches, and where a note is, goes by the project (rules.service.ts, ruleopt.service.ts).
+export const isProjectNote = (e: Pick<EvidenceLine, "kind" | "project">) => e.kind === "kept" && !!e.project && e.project !== "general"; // GENERAL (conversations.service.ts): not a project of its own
 
 // A correction that counts against a rule: what "your corrections" are when the rule engine asks
 // whether to retire one (ruleopt.service.ts), and what has a run's rules checked (rulecheck.service.ts).

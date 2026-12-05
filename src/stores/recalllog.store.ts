@@ -29,8 +29,8 @@ export const RECALL_LOG = join("camp", "recall-log.jsonl");
 export const RECALL_MAX = 5000;  // entries kept: the oldest make way
 const SLACK = 500;               // how far past that the file may grow before it's cut back (so it isn't rewritten on every prompt)
 
-// One (line, run) is written once. Without a run to go by (the terminal camp), once a day.
-const once = (r: Pick<Recall, "time" | "where" | "key" | "run">) => `${r.run ?? `day:${r.time.slice(0, 10)}`}\n${r.where}\n${r.key}`;
+// One (line, run, crew member) is written once. Without a run to go by (the terminal camp), once a day.
+const once = (r: Pick<Recall, "time" | "where" | "key" | "run" | "agent">) => `${r.run ?? `day:${r.time.slice(0, 10)}`}\n${r.where}\n${r.key}${r.agent ? `\n${r.agent}` : ""}`;
 
 type Loaded = { stamp: string; list: Recall[]; seen: Set<string> };
 let cache: Loaded | null = null;

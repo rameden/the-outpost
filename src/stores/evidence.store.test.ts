@@ -60,6 +60,7 @@ test("a project note's evidence names who wrote it; an older line with no agent 
   const old = { time: "2026-10-01T10:00:00.000Z", where: "project:app", text: "Use pnpm here", how: "remember", run: "e1" };
   assert.deepEqual(ev.fromKept(old), { time: old.time, kind: "kept", how: "remember", text: "Use pnpm here", ref: `memory-log.jsonl@${old.time}`, project: "app", run: "e1" });
   assert.equal(ev.fromKept({ ...old, where: "agent:warden", agent: "scout" })?.agent, "warden", "a crew member's own note is theirs, whoever the log names");
+  assert.equal(ev.fromKept({ ...old, where: "about", agent: "scout" })?.agent, undefined, "a fold into the note about you is nobody's, whoever put it forward");
 });
 
 test("a rating is evidence when it's a thumbs-down or carries a note", () => {
