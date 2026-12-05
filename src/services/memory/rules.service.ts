@@ -89,10 +89,13 @@ export type PieceKind = "note" | "correction" | "rating" | "kept";
 export type Piece = {
   text: string; kind: PieceKind; day: string; how?: string;
   where?: Where; agent?: string; project?: string; run?: string; ref?: string; time?: string;
+  // keptIn: for a crew member's note, the project it was kept in. Only placeFor reads it, and only for a
+  // group with a project's own note in it; what a rule reaches (reaches, inPlace) goes by project alone.
+  keptIn?: string;
 };
-// project: for a crew member's own note, the project of the conversation it was kept in (from the memory
-// log's origin), so a group of one project's notes and its crew's notes from that project stays the project's.
-export type NoteIn = { where: Where; text: string; date?: string; how?: string; project?: string };
+// keptIn: for a crew member's own note, the project it was kept in (from the memory log's origin), so a
+// group of one project's notes and its crew's notes from that project stays the project's.
+export type NoteIn = { where: Where; text: string; date?: string; how?: string; keptIn?: string };
 
 const dayIn = (time?: string) => (time && /^\d{4}-\d{2}-\d{2}/.test(time) ? time.slice(0, 10) : "");
 const idsOf = (where: Where): { agent?: string; project?: string } =>
@@ -112,8 +115,8 @@ export function says(e: EvidenceLine): boolean {
 export function piecesFrom(notes: NoteIn[], evidence: EvidenceLine[]): Piece[] {
   const out: Piece[] = notes.map((n) => {
     const ids = idsOf(n.where);
-    const project = ids.agent && n.project && n.project !== GENERAL ? { project: n.project } : {};
-    return { text: n.text, kind: "note", day: n.date ?? "", where: n.where, ...ids, ...project, ...(n.how ? { how: n.how } : {}) };
+    const keptIn = ids.agent && n.keptIn && n.keptIn !== GENERAL ? { keptIn: n.keptIn } : {};
+    return { text: n.text, kind: "note", day: n.date ?? "", where: n.where, ...ids, ...keptIn, ...(n.how ? { how: n.how } : {}) };
   });
   const noteAt = new Map(out.map((p, i) => [`${p.where}|${norm(p.text)}`, i]));
   const seen = new Set<string>();
@@ -137,12 +140,13 @@ export function piecesFrom(notes: NoteIn[], evidence: EvidenceLine[]): Piece[] {
 }
 
 // The camp's own: every place's notes, and the evidence log's last EVIDENCE_WINDOW_DAYS days. A crew
-// member's note kept in a conversation carries that conversation's project.
+// member's note carries the project it was kept in: as the memory log recorded it, or for an older note
+// that has none, the project its conversation is filed under now.
 export function livePieces(now = Date.now()): Piece[] {
-  const projectOf = new Map(history().conversations.map((c) => [c.id, c.project]));
+  const filedIn = new Map(history().conversations.map((c) => [c.id, c.project]));
   const notes = memoryOverview().flatMap((p) => p.lines.map((l) => {
-    const project = p.kind === "agent" && l.origin?.thread ? projectOf.get(l.origin.thread) : undefined;
-    return { where: p.where, text: l.text, date: l.date, how: l.origin?.how, ...(project ? { project } : {}) };
+    const keptIn = p.kind !== "agent" ? undefined : l.origin?.project ?? (l.origin?.thread ? filedIn.get(l.origin.thread) : undefined);
+    return { where: p.where, text: l.text, date: l.date, how: l.origin?.how, ...(keptIn ? { keptIn } : {}) };
   }));
   const since = new Date(now - EVIDENCE_WINDOW_DAYS * 86_400_000).toISOString();
   return piecesFrom(notes, allEvidence().filter((e) => e.time >= since));
@@ -218,13 +222,16 @@ export function weigh(group: Piece[]): Weight {
 }
 
 // The narrowest place that covers all of a group: a note about you reaches everyone, so it's camp; then
-// one crew member's (every piece is theirs), then one project's, else camp.
+// one crew member's (every piece is theirs), then one project's, else camp. With a project's own note in
+// the group, a crew member's note counts for the project it was kept in (keptIn); a group of crew notes
+// alone never becomes a project's.
 export function placeFor(group: Piece[]): RulePlace {
   if (group.some((p) => p.where === "about")) return "camp";
-  const one = (k: "agent" | "project") => { const s = new Set(group.map((p) => p[k])); return s.size === 1 && !s.has(undefined) ? [...s][0]! : null; };
-  const agent = one("agent");
+  const one = (values: (string | undefined)[]) => { const s = new Set(values); return s.size === 1 && !s.has(undefined) ? [...s][0]! : null; };
+  const agent = one(group.map((p) => p.agent));
   if (agent) return `agent:${agent}`;
-  const project = one("project");
+  const withNote = group.some((p) => p.kind === "note" && p.where?.startsWith("project:"));
+  const project = one(group.map((p) => p.project ?? (withNote && p.kind === "note" ? p.keptIn : undefined)));
   return project ? `project:${project}` : "camp";
 }
 // Whether a rule in `place` reaches a piece.

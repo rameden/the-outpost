@@ -112,7 +112,7 @@ export function nameOf(where: Where): string {
 // loaded only when the request is about it, or there's room.
 // origin.source: what it was distilled from, when that wasn't a run (a PR study's reviewers and pull requests).
 // (pinned: no longer set. A 📌 line reads as an ordinary note; standing rules are rules now.)
-export type MemoryLine = { text: string; date?: string; loaded: boolean; pinned?: boolean; origin?: { how: KeptHow; run?: string; thread?: string; title?: string; source?: KeptSource } };
+export type MemoryLine = { text: string; date?: string; loaded: boolean; pinned?: boolean; origin?: { how: KeptHow; run?: string; thread?: string; title?: string; source?: KeptSource; project?: string } };
 // rules: the rules in force for this place (the note about you's are the camp-wide ones), and ruleCap how many it may hold.
 // archived: how many of its notes are in its archive (notearchive.store.ts), when there are any.
 export type MemoryPlace = { where: Where; name: string; emoji?: string; kind: "agent" | "project" | "about"; size: number; limit: number; unloaded: number; lines: MemoryLine[]; other: number;
@@ -142,7 +142,7 @@ export function describe(where: Where): MemoryPlace {
     const o = origins.get(norm(raw));
     const thread = o?.run ? threadOf.get(o.run) : undefined;
     lines.push({ text: m.text, ...(m.date ? { date: m.date } : {}), loaded: always ? always.has(n) : start >= cut,
-      ...(o ? { origin: { how: o.how, ...(o.run ? { run: o.run } : {}), ...(thread ? { thread, title: titles.get(thread) } : {}), ...(o.source ? { source: o.source } : {}) } } : {}) });
+      ...(o ? { origin: { how: o.how, ...(o.run ? { run: o.run } : {}), ...(thread ? { thread, title: titles.get(thread) } : {}), ...(o.source ? { source: o.source } : {}), ...(o.project ? { project: o.project } : {}) } } : {}) });
   }
   const rp = rulePlaceOf(where);
   const rules = loadRules().rules.filter((r) => r.place === rp);
