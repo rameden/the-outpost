@@ -15,7 +15,9 @@
 //
 // The night shift (nightshift.service.ts) archives what's due after the rule engine, each note one
 // note-archive change through the levels (levels.service.ts): level 1, undoable for 7 days, counted
-// in the 20 automatic changes a day. Past those it stops, and the rest wait for another night.
+// in the 20 automatic changes a day. Past those it stops, and the rest wait for another night. When
+// the levels won't archive on their own (the setting, the breaker), the notes are put to you as one
+// proposal per place (archiveDue); one you turn down starts its clock again.
 // The files are notearchive.store.ts; recall still searches them, marked as archived.
 
 import { CREW_IDS } from "../crew/crew.service.js";
@@ -28,7 +30,7 @@ import { loadRules, type Rule } from "../../stores/rules.store.js";
 import { readArchive, restoredTimes, rowOf, type ArchivedNote } from "../../stores/notearchive.store.js";
 import { parseEntry } from "./memfit.service.js";
 import { missingPaths } from "./paths.service.js";
-import { archiveNote, nameOf, proposals, textOf, unshelve, type Proposal } from "./keeping.service.js";
+import { archiveLevel, archiveNote, nameOf, proposals, proposeArchive, textOf, unshelve, type Proposal } from "./keeping.service.js";
 
 const DAY = 86_400_000;
 // Days a note may go unused before it's archived, by the kind of place it's in (decided 12/05/2026).
@@ -66,6 +68,7 @@ export function protectedNotes(waiting: Proposal[] = proposals(), rules: Rule[] 
     else if (p.kind === "merge") p.lines.forEach((l) => add(p.where, l));
     else if (p.kind === "drop") p.notes.forEach((n) => add(n.where, n.text));
     else if (p.kind === "keep") add(p.where, p.updates);
+    else if (p.kind === "archive") p.notes.forEach((n) => add(p.where, n.row)); // already put to you: not put again
     else { p.replaces.forEach((n) => add(n.where, n.text)); p.evidence.forEach((e) => { if (e.kind === "note") add(e.ref, e.text); }); }
   }
   for (const r of rules) for (const e of r.evidence) if (e.kind === "note") add(e.ref, e.text);
@@ -108,18 +111,40 @@ export function dueNotes(now = Date.now(), o: { recalls?: readonly Recall[]; whe
   return out.sort((a, b) => (b.gone.length ? 1 : 0) - (a.gone.length ? 1 : 0) || b.idle - a.idle);
 }
 
-// The night's step: archive what's due, one note-archive change each, until the levels say to wait.
-// archived: the notes moved; waiting: how many due were left, and why (the levels' reason).
-export function archiveDue(now = Date.now(), o: { recalls?: readonly Recall[] } = {}): { archived: DueNote[]; waiting: number; why?: string } {
+// Notes one archive proposal puts to you at most; the rest of that place's are put another night.
+export const ASK_MAX = 20;
+
+// The night's step: archive what's due, one note-archive change each, while the levels let it happen on
+// its own. Past the day's automatic changes (AUTO_MAX) the rest wait for another night. When the levels
+// won't archive on their own at all (turned off in Settings, or the breaker took it down a level), the
+// notes are put to you instead: one proposal per place, up to ASK_MAX notes, held 24 hours for your
+// veto at level 2 or asking at level 3.
+// archived: the notes moved; waiting: how many due were left for another night, and why;
+// proposed: the proposals made, by place, with how many notes each and the level they got.
+export type ArchiveNight = { archived: DueNote[]; waiting: number; why?: string; proposed: { where: Where; id: string; notes: number; level: number }[] };
+export function archiveDue(now = Date.now(), o: { recalls?: readonly Recall[] } = {}): ArchiveNight {
   const due = dueNotes(now, o);
   const archived: DueNote[] = [];
+  const ask = new Map<Where, DueNote[]>();
+  let waiting = 0, why: string | undefined;
   for (const [i, n] of due.entries()) {
-    const change = archiveNote(n.where, n.row, n.why, dayOf(new Date(now)));
-    if (change) { archived.push(n); continue; }
-    // A line gone since it was read isn't a reason to stop; the levels saying to wait is.
-    if (textOf(n.where).split("\n").some((r) => r.trim() === n.row)) return { archived, waiting: due.length - i, why: "the levels held it back: automatic changes are at their limit for the day, turned off, or taken down a level after undos" };
+    const lv = archiveLevel();
+    if (lv.capped) { waiting = due.length - i; why = "automatic changes are at their limit for the day"; break; }
+    if (lv.level !== 1) {
+      const list = ask.get(n.where) ?? [];
+      if (list.length < ASK_MAX) { list.push(n); ask.set(n.where, list); } else { waiting++; why = `no more than ${ASK_MAX} notes of a place are put to you in a night`; }
+      continue;
+    }
+    if (archiveNote(n.where, n.row, n.why, dayOf(new Date(now)))) { archived.push(n); continue; }
+    // A line gone since it was read isn't a reason to stop; anything else holding it back is.
+    if (textOf(n.where).split("\n").some((r) => r.trim() === n.row)) { waiting = due.length - i; why = "the levels held it back"; break; }
   }
-  return { archived, waiting: 0 };
+  const proposed: ArchiveNight["proposed"] = [];
+  for (const [where, notes] of ask) {
+    const p = proposeArchive(where, notes.map((n) => ({ row: n.row, text: n.text, ...(n.date ? { date: n.date } : {}), idle: n.idle, why: n.why, gone: n.gone })));
+    if (p) proposed.push({ where, id: p.id, notes: p.notes.length, level: p.level ?? 3 });
+  }
+  return { archived, waiting, ...(why ? { why } : {}), proposed };
 }
 
 // ---------- For the panel ----------

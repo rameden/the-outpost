@@ -207,12 +207,16 @@ async function shift(o: NightOptions): Promise<NightRecord> {
   }
 
   // b. The note archive, after the rule engine (so a note it just made evidence of stays): what nobody
-  // used in its age limit moves to the archive, one level-1 change each, until the levels say to wait.
+  // used in its age limit moves to the archive, one level-1 change each, until the levels say to wait;
+  // when they won't archive on their own at all, it's put to you, one proposal a place.
   let stale: StaleLine[] = [];
   try {
     const r = archiveDue(now.getTime());
     stale = r.archived.map((n) => ({ where: n.where, text: n.text, date: n.date ?? "", reason: n.gone.length ? "missing-path" : "unused" }));
     if (r.waiting) notes.push(`${plural(r.waiting, "unused note")} ${r.waiting === 1 ? "waits" : "wait"} for the archive another night: ${r.why}.`);
+    // The levels wouldn't archive on their own (the setting, the breaker): put to you, one proposal a place.
+    const asked = r.proposed.reduce((n, p) => n + p.notes, 0);
+    if (asked) notes.push(`${plural(asked, "unused note")} ${r.proposed.length === 1 ? `in ${nameOf(r.proposed[0].where)}` : `in ${r.proposed.length} places`} put to you for the archive${r.proposed.every((p) => p.level === 2) ? ", archived in 24 hours unless you say no" : ""}.`);
   } catch (e) { notes.push(`The unused notes couldn't be archived: ${errorLine(e)}`); }
 
   // c. Housekeeping: what could be cleared. The report only; cleaning is yours to ask for.

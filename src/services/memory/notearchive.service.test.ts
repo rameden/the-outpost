@@ -125,9 +125,118 @@ test("a night archives at most what the day's automatic changes allow; the rest 
   assert.deepEqual([r.archived.length, r.waiting], [20, 3]);
   assert.match(r.why!, /limit/);
   assert.equal(fullMemory("scout").split("\n").length, 3);
+  assert.deepEqual(r.proposed, [], "over the day's cap they wait for another night: nothing is put to you");
+  assert.deepEqual(k.proposals(), []);
   setMemoryCare({ auto: "off" });
   rmSync("camp/memory-auto.json");
   assert.deepEqual(A.archiveDue(NOW).archived, [], "with changes on their own turned off, nothing is archived");
+});
+
+// ---------- Held back by the levels: put to you ----------
+const archiveAsks = () => k.proposals().filter((p): p is Extract<typeof p, { kind: "archive" }> => p.kind === "archive");
+const tripBreaker = () => writeFileSync("camp/memory-auto.json", JSON.stringify({ changes: [], decisions: [], breakers: [{ key: "kind:note-archive", time: at(1) }], raised: {} }));
+
+test("held back by the setting: one proposal per place, asking, with each note and how long it has gone unused", () => {
+  began(400);
+  setMemoryCare({ auto: "off" });
+  writeMemory("scout", [`- ${ago(100)} Water the tomatoes at dawn`, `- ${ago(60)} Mulch keeps the beds damp`, `- ${ago(5)} Netting keeps the birds off`].join("\n"));
+  setProjectNotes(garden.id, `- ${ago(120)} Beds rotate every spring`);
+  const r = A.archiveDue(NOW);
+  assert.deepEqual([r.archived, r.waiting], [[], 0]);
+  assert.deepEqual(r.proposed.map((p) => [p.where, p.notes, p.level]).sort(), [["agent:scout", 2, 3], [G, 1, 3]].sort());
+  const asks = archiveAsks();
+  assert.equal(asks.length, 2);
+  const scout = asks.find((p) => p.where === "agent:scout")!;
+  assert.deepEqual(scout.notes.map((n) => [n.text, n.date, n.why]), [["Water the tomatoes at dawn", ago(100), "not used in 45 days"], ["Mulch keeps the beds damp", ago(60), "not used in 45 days"]]);
+  assert.ok(scout.notes.every((n) => n.idle >= 59), "each with the days it has gone unused");
+  assert.equal(scout.level, 3);
+  assert.match(scout.levelWhy!, /off in Settings/);
+  assert.equal(scout.hold, undefined);
+  assert.equal(fullMemory("scout").split("\n").length, 3, "nothing moved until you say so");
+
+  // The next night: what's waiting isn't put to you again.
+  assert.deepEqual(A.archiveDue(NOW + DAY).proposed, []);
+  assert.equal(archiveAsks().length, 2);
+});
+
+test("approving archives: one note on its own, then the rest; restore brings one back", () => {
+  began(400);
+  setMemoryCare({ auto: "off" });
+  writeMemory("scout", [`- ${ago(100)} Water the tomatoes at dawn`, `- ${ago(90)} Mulch keeps the beds damp`, `- ${ago(80)} Compost turns weekly`, `- ${ago(5)} Netting keeps the birds off`].join("\n"));
+  A.archiveDue(NOW);
+  const [p] = archiveAsks();
+  k.settleProposal(p.id, "approve", undefined, { note: "Mulch keeps the beds damp" });
+  assert.deepEqual(S.readArchive("agent:scout").map((n) => [n.text, n.date, n.why]), [["Mulch keeps the beds damp", ago(90), "not used in 45 days"]]);
+  assert.deepEqual(archiveAsks()[0].notes.map((n) => n.text), ["Water the tomatoes at dawn", "Compost turns weekly"], "the rest still wait");
+  k.settleProposal(p.id, "approve");
+  assert.deepEqual(archiveAsks(), [], "answered whole, it's gone");
+  assert.equal(fullMemory("scout"), `- ${ago(5)} Netting keeps the birds off`);
+  assert.deepEqual(S.readArchive("agent:scout").map((n) => n.text), ["Mulch keeps the beds damp", "Water the tomatoes at dawn", "Compost turns weekly"]);
+  assert.deepEqual(loadAuto().changes, [], "yours, not the levels': not in the log of automatic changes");
+  assert.deepEqual(loadAuto().decisions.map((d) => [d.kind, d.ok, d.by]), [["note-archive", true, "you"], ["note-archive", true, "you"]]);
+  A.restoreNote("agent:scout", "Compost turns weekly");
+  assert.match(fullMemory("scout"), /Compost turns weekly/);
+  assert.throws(() => k.settleProposal(p.id, "approve"), /no longer waiting/);
+});
+
+test("turning one down is remembered: its clock starts again, so it isn't put to you until it has gone unused as long again", () => {
+  began(400);
+  setMemoryCare({ auto: "off" });
+  writeMemory("scout", [`- ${ago(100)} Water the tomatoes at dawn`, `- ${ago(100)} Mulch keeps the beds damp`].join("\n"));
+  A.archiveDue(NOW);
+  const [p] = archiveAsks();
+  k.settleProposal(p.id, "dismiss", undefined, { note: "Water the tomatoes at dawn" });
+  assert.deepEqual(archiveAsks()[0].notes.map((n) => n.text), ["Mulch keeps the beds damp"]);
+  assert.equal(S.readArchive("agent:scout").length, 0);
+  assert.ok(S.restoredTimes().has("agent:scout\nwater the tomatoes at dawn"), "kept in notes-restored.json");
+  k.settleProposal(p.id, "dismiss");
+  assert.deepEqual(archiveAsks(), []);
+  assert.equal(fullMemory("scout").split("\n").length, 2, "both kept");
+  assert.deepEqual(A.archiveDue(NOW + 10 * DAY).proposed, [], "ten days on: neither is put to you again");
+  assert.deepEqual(A.dueNotes(Date.now() + 46 * DAY).map((n) => n.text).sort(), ["Mulch keeps the beds damp", "Water the tomatoes at dawn"], "after another 45 days unused, they're due again");
+  assert.throws(() => k.settleProposal("nope", "dismiss", undefined, { note: "x" }), /no longer waiting/);
+});
+
+test("a note already in another waiting proposal isn't put to you for the archive", () => {
+  began(400);
+  setMemoryCare({ auto: "off" });
+  writeMemory("scout", [`- ${ago(100)} Water the tomatoes at dawn`, `- ${ago(100)} Mulch keeps the beds damp`, `- ${ago(100)} Compost turns weekly`].join("\n"));
+  writeFileSync("camp/memory-proposals.json", JSON.stringify([
+    { id: "m1", kind: "merge", where: "agent:scout", name: "Scout's memory", created: at(1), lines: ["Mulch keeps the beds damp", "Compost turns weekly"], text: "Mulch and compost" },
+  ]));
+  A.archiveDue(NOW);
+  assert.deepEqual(archiveAsks().map((p) => p.notes.map((n) => n.text)), [["Water the tomatoes at dawn"]]);
+  assert.throws(() => k.settleProposal(archiveAsks()[0].id, "approve", undefined, { note: "Compost turns weekly" }), /isn't in this proposal/);
+});
+
+test("held back by the breaker: level 2, archived after its 24 hours unless you say no, each note undoable", () => {
+  began(400);
+  tripBreaker();
+  writeMemory("scout", [`- ${ago(100)} Water the tomatoes at dawn`, `- ${ago(100)} Mulch keeps the beds damp`, `- ${ago(5)} Netting keeps the birds off`].join("\n"));
+  const r = A.archiveDue(NOW);
+  assert.deepEqual([r.archived, r.proposed.map((p) => p.level)], [[], [2]]);
+  const [p] = archiveAsks();
+  assert.ok(p.hold && Date.parse(p.hold.until) > Date.now() + 23 * 3_600_000);
+  assert.match(k.autoState().held[0].says, /^Archive 2 unused notes$/);
+  assert.equal(k.applyDue(Date.now()), 0, "not before its 24 hours");
+  assert.equal(k.applyDue(Date.now() + 25 * 3_600_000), 1);
+  assert.equal(fullMemory("scout"), `- ${ago(5)} Netting keeps the birds off`);
+  const changes = loadAuto().changes;
+  assert.deepEqual(changes.map((x) => [x.kind, x.level, x.how]), [["note-archive", 2, "unvetoed"], ["note-archive", 2, "unvetoed"]]);
+  k.undoChange(changes[0].id);
+  assert.equal(fullMemory("scout"), `- ${ago(100)} Water the tomatoes at dawn\n- ${ago(5)} Netting keeps the birds off`);
+  assert.deepEqual(S.readArchive("agent:scout").map((n) => n.text), ["Mulch keeps the beds damp"]);
+});
+
+test("a veto turns the whole proposal down; one note kept on its own isn't a veto", () => {
+  began(400);
+  tripBreaker();
+  writeMemory("scout", [`- ${ago(100)} Water the tomatoes at dawn`, `- ${ago(100)} Mulch keeps the beds damp`].join("\n"));
+  A.archiveDue(NOW);
+  const [p] = archiveAsks();
+  k.settleProposal(p.id, "dismiss", undefined, { note: "Water the tomatoes at dawn" });
+  k.settleProposal(p.id, "dismiss");
+  assert.deepEqual(loadAuto().decisions.map((d) => [d.ok, d.by]), [[false, "you"], [false, "veto"]]);
 });
 
 test("restore: back among the notes with its own date, in date order, and out of the archive", () => {

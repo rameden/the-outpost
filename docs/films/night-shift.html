@@ -194,7 +194,7 @@ body { background: var(--page); color: var(--text); font-family: var(--body); fo
 <body>
 <main class="wrap">
   <div class="stage" id="frame">
-    <svg id="stage" viewBox="0 0 1280 720" role="img" aria-label="An animated example of Outpost's night shift. You switch it on in Settings and choose its hours. The outpost goes quiet for the night. Once it has sat idle for half an hour, the night shift drafts shorter versions of two memories that are getting full, lists five old lines worth a look and notes what housekeeping could clear, in at most three small model calls. Nothing is changed. In the morning the results wait on your Today page.">
+    <svg id="stage" viewBox="0 0 1280 720" role="img" aria-label="An animated example of Outpost's night shift. You switch it on in Settings and choose its hours. The outpost goes quiet for the night. Once it has sat idle for half an hour, the night shift drafts shorter versions of two memories that are getting full, runs the rule engine, archives five notes nobody has used in weeks (each undoable for 7 days) and notes what housekeeping could clear, in at most eight small model calls. Notes the automation levels won't archive on their own are put to you instead. In the morning the results wait on your Today page.">
       <defs>
         <radialGradient id="glow">
           <stop offset="0" style="stop-color: var(--accent); stop-opacity: .55"></stop>
@@ -377,8 +377,8 @@ el('rect', { x: SX, y: SY, width: SW, height: SH, rx: 14, class: 'card shadow' }
 tx(gSet, IX, SY + 38, 'm lbl', 'WHAT MAE DOES UNASKED');
 tx(gSet, IX, SY + 76, 'd tk-title', 'Night shift');
 ['Off unless you turn it on. Between these hours, once the camp has sat idle for half an hour, it drafts shorter',
-  'versions of full memories, lists old lines worth a look, notes what housekeeping could clear, and unchecks the',
-  'checklists you asked it to. Besides those, it only drafts and reports: nothing changes until you approve it.',
+  'versions of full memories, runs the rule engine, archives unused notes, notes what housekeeping could clear and',
+  'unchecks the checklists you asked it to. What it archives can be undone; anything else it drafts waits for your OK.',
 ].forEach((l, i) => tx(gSet, IX, SY + 110 + i * 23, 'b t15 f-muted', l));
 el('line', { x1: IX, y1: SY + 176, x2: SX + SW - 28, y2: SY + 176, class: 'hr' }, gSet);
 const swTrack = el('rect', { x: IX, y: swY - 12, width: 44, height: 24, rx: 12 }, gSet), swKnob = el('circle', { cy: swY, r: 8 }, gSet);
@@ -494,7 +494,7 @@ const statusT = tx(gClock, WX + 40, WY + 75, 'm lbl', '');
 const RX = 630, RW = 578;
 const ROWS = [
   { at: 14.2, label: 'MEMORY DRAFTS', title: 'Drafted shorter versions of 2 memories', sub: "Navigator's and Engineer's, both more than 60% full", pill: 'DRAFT · WAITS FOR YOUR OK' },
-  { at: 16.5, label: 'OLD LINES', title: 'Listed 5 old lines worth a look', sub: 'Not pinned, and more than 90 days old', pill: 'LISTED · NOTHING TOUCHED' },
+  { at: 16.5, label: 'NOTE ARCHIVE', title: 'Archived 5 unused notes', sub: 'Nobody used them in 45 days; recall still finds them', pill: 'ARCHIVED · UNDO FOR 7 DAYS' },
   { at: 18.6, label: 'HOUSEKEEPING', title: 'Found 1 thing housekeeping could clear', sub: '2 finished worktrees, about 48 MB', pill: 'REPORTED · NOTHING CLEARED' },
 ];
 const gRows = el('g'), gSparks = el('g');
@@ -522,7 +522,7 @@ tx(gToday, TX0 + TW - 26, TY + 45, 'm lbl', 'NIGHT SHIFT, 01:04', { 'text-anchor
 el('line', { x1: JX, y1: TY + 70, x2: TX0 + TW - 26, y2: TY + 70, class: 'hr' }, gToday);
 const ITEMS = [
   ['Drafted shorter versions of 2 memories', 'Navigator and Engineer. Nothing changes until you approve them.'],
-  ['5 old lines worth a look', 'Not pinned, and more than 90 days old. Nothing was changed.'],
+  ['Archived 5 unused notes', 'Out of the prompt, still found by recall. Undo any of them in Memory.'],
   ['Housekeeping could remove 2 finished worktrees the camp made', 'About 48 MB. Nothing was cleared: ask for a camp cleanup when you want it done.'],
 ].map(([title, sub], i) => {
   const y = TY + 106 + i * 82, g = el('g', null, gToday);
