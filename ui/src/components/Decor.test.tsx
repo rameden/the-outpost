@@ -292,3 +292,26 @@ test("each bulb twinkles on its own clock: 2.4s to 4.2s long, started somewhere 
   for (let i = 1; i < all.length; i++) expect(all[i]).not.toEqual(all[i - 1]);
   expect(twinkleTiming(7)).toEqual(twinkleTiming(7));
 });
+
+test("the Retro Arcade stacks falling blocks along the bottom: one more canvas that takes no clicks; not in ambient, nor for less motion", async () => {
+  motion(false);
+  const stack = () => document.querySelector("canvas.arcade-stack");
+  const first = render(<Decor season="arcade" />);
+  await act(async () => { await import("../scenes/arcade/Stack.tsx"); }); // (it's loaded the first time it's wanted)
+  expect(stack()?.getAttribute("aria-hidden")).toBe("true");
+  first.unmount();
+  expect(stack()).toBeNull();
+  // Winter has its drift instead.
+  const winter = render(<Decor season="winter" />);
+  expect(stack()).toBeNull();
+  winter.unmount();
+  decorAmbient.set(true);
+  const ambient = render(<Decor season="arcade" />);
+  expect(stack()).toBeNull();
+  ambient.unmount();
+  decorAmbient.set(false);
+  localStorage.removeItem("camp-decor-ambient");
+  motion(true);
+  render(<Decor season="arcade" />);
+  expect(stack()).toBeNull();
+});

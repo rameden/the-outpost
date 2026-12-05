@@ -28,7 +28,7 @@ export const SEASONS = [
   { id: "halloween", name: "Halloween", about: "A few bats, lights, a pumpkin-and-plum orb, and a pumpkin-head, a ghost or one of their friends who drops by now and then to do an odd job.", from: "10-24", to: "10-31", effect: "bats", lights: true, visitors: "spooks" },
   { id: "winter", name: "Winter", about: "Snow, a string of lights, a frosty orb, and an elf who drops by now and then to do an odd job.", from: "12-01", to: "01-06", effect: "snow", lights: true, visitors: "elves" },
   { id: "newyear", name: "New Year", get about() { return `Falling confetti, with a burst of it each time ${an("expedition")} finishes, gold lights and a gold orb, and a dwarf in a sparkly jacket who drops by now and then.`; }, from: "12-31", to: "01-01", effect: "confetti", lights: true, visitors: "dwarves" },
-  { id: "arcade", name: "Retro Arcade", about: "Scanlines, drifting pixels, neon lights, a neon orb, and a little pixel sprite who drops by now and then. Not tied to a date.", effect: "pixels", lights: true, visitors: "sprites" },
+  { id: "arcade", name: "Retro Arcade", about: "Scanlines, drifting pixels, falling blocks that stack up along the bottom and clear in flashing rows, neon lights, a neon orb, and a little pixel sprite who drops by now and then. Not tied to a date.", effect: "pixels", lights: true, visitors: "sprites" },
 ] as const satisfies readonly Season[];
 export type SeasonId = (typeof SEASONS)[number]["id"];
 // The list as plain Seasons (some have no dates).

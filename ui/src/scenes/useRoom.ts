@@ -33,7 +33,8 @@ const samePlaces = <T extends object>(a: readonly T[], b: readonly T[]) =>
 // measured again when the window changes size and when one of them does: the Composer grows and
 // moves as panels open (its box changes size as it does), a rail comes when a zone folds away (and
 // the zone beside it changes size). Only what's measured is watched, and what's gone is let go.
-function useMeasured(): { width: number; boxes: Clear[]; ledges: Ledge[] } {
+// (The arcade's stack, arcade/Stack.tsx, keeps out of the same way.)
+export function useMeasured(): { width: number; boxes: Clear[]; ledges: Ledge[] } {
   const [room, setRoom] = useState(() => ({ width: window.innerWidth, boxes: [] as Clear[], ledges: [] as Ledge[] }));
   useEffect(() => {
     let frame = 0;
