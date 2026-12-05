@@ -372,7 +372,7 @@ export const Composer = memo(function Composer({ S, store, refresh, ref, context
     // A message that starts with / is a command for the page: offer the ones that fit.
     const typed = el ? el.value.slice(0, el.selectionStart) : "";
     if (el && /^\/[a-z]*$/.test(typed) && el.value === typed) {
-      const items = COMMANDS.filter((c) => c.name.startsWith(typed.slice(1))).map((c) => ({ value: `/${c.name}`, label: `/${c.name}${c.arg ? ` ${c.arg}` : ""}`, hint: c.does }));
+      const items = COMMANDS.filter((c) => c.name.startsWith(typed.slice(1))).map((c) => ({ value: `/${c.name}`, label: `/${c.name}${c.arg ? ` ${c.arg}` : ""}`, hint: c.brief }));
       closeMenu();
       return setMention(items.length ? { items, index: 0, start: 0 } : null);
     }
@@ -610,7 +610,7 @@ export const Composer = memo(function Composer({ S, store, refresh, ref, context
         </div>
       )}
       {mention && (
-        <div className="popover mention" role="listbox" aria-label={`Files and ${w("crew")}`} ref={mentionBox}>
+        <div className={mention.items[0]?.value.startsWith("/") ? "popover mention commands" : "popover mention"} role="listbox" aria-label={`Files and ${w("crew")}`} ref={mentionBox}>
           {mention.items.map((it, i) => (
             <button key={it.value + i} type="button" role="option" aria-selected={i === mention.index} className={i === mention.index ? "mention-item active" : "mention-item"}
               onMouseDown={(ev) => { ev.preventDefault(); pickMention(i); }}>

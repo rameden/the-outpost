@@ -39,6 +39,8 @@ test("each surface gets its own commands, with its own args and descriptions", (
   assert.ok(commandsOn("ui", { hidden: true }).some((c) => c.name === "connectors"));
   assert.ok(findCommand("connectors", "ui"));
   assert.equal(findCommand("link", "ui"), undefined); // not on the page
+  // The / menu shows a few words beside each, never the whole sentence.
+  for (const c of commandsOn("ui", { hidden: true })) assert.ok(c.brief && c.brief.length <= 28, `/${c.name} has a brief of a few words`);
 });
 
 test("a typed line: a command, an alias, something mistyped, or not a command at all", () => {
