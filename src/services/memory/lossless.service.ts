@@ -8,10 +8,12 @@
 // Pure: no files, no model, no camp. Automatic changes need it to pass (keeping.service.ts, the
 // levels), and the nightly engine checks each of its drafts with it before one reaches you.
 //
-//   lossless(sources, draft, skill?) → { ok, missing }
-//     sources  the lines the draft replaces, as written (a leading "- " and date are ignored)
-//     draft    the new line or lines
-//     skill    optional: the text of a skill the steps went to
+//   lossless(sources, draft, skill?, superseded?) → { ok, missing }
+//     sources     the lines the draft replaces, as written (a leading "- " and date are ignored)
+//     draft       the new line or lines
+//     skill       optional: the text of a skill the steps went to
+//     superseded  optional: specifics of the sources the draft replaces on purpose (an update: port 3000
+//                 became 8080), which it may leave out. The caller checks they're the sources' own.
 //     missing  the specifics not found, source by source (in each: spans, paths, flags, numbers); ok when there are none
 
 export type LosslessResult = { ok: boolean; missing: string[] };
@@ -57,8 +59,9 @@ function holds(text: string, s: string): boolean {
 }
 const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
-export function lossless(sources: string[], draft: string, skill?: string): LosslessResult {
+export function lossless(sources: string[], draft: string, skill?: string, superseded: string[] = []): LosslessResult {
   const into = `${draft}\n${skill ?? ""}`;
-  const missing = [...new Set(sources.flatMap(specificsOf))].filter((s) => !holds(into, s));
+  const gone = new Set(superseded.map((s) => s.replace(/^`|`$/g, "").trim()));
+  const missing = [...new Set(sources.flatMap(specificsOf))].filter((s) => !gone.has(s) && !holds(into, s));
   return { ok: missing.length === 0, missing };
 }

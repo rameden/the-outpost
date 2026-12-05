@@ -15,6 +15,9 @@ function Lost({ missing: all, draft }: { missing?: string[]; draft: string }) {
   return <div className="mem-warn" role="status">The draft leaves out {missing.length === 1 ? "something" : `${missing.length} things`} the lines say: {missing.map((m, i) => <span key={i}>{i ? ", " : ""}<code>{m}</code></span>)}. Put {missing.length === 1 ? "it" : "them"} back before you approve, or keep the lines as they are.</div>;
 }
 
+// Specifics as the card shows them: each in code, with commas.
+const Specifics = ({ list }: { list: string[] }) => <>{list.map((s, i) => <span key={i}>{i ? ", " : ""}<code>{s}</code></span>)}</>;
+
 const linesOf = (text: string) => text.split("\n").map((l) => l.trim()).filter((l) => l.startsWith("-")).map((l) => l.replace(/^-\s*/, ""));
 
 // One thing the crew proposed about memory, to approve (edited first if you like) or turn down.
@@ -45,6 +48,7 @@ function NoteCard({ p, refresh }: { p: Exclude<Proposal, { kind: "rule" | "archi
           <ul className="rule-before"><li>{p.updates}</li></ul>
         </div>
         {p.lesson && p.lesson !== p.text && <p className="mem-wait-note">What was learned: {p.lesson}</p>}
+        {!!p.replacedSpecifics?.length && <p className="mem-wait-note">Replaces: <Specifics list={p.replacedSpecifics} />{!!p.replacedBy?.length && <> → <Specifics list={p.replacedBy} /></>}</p>}
         <div className="rule-side">
           <span className="rule-tag">Becomes</span>
           <textarea rows={2} value={text} aria-label="The note, updated" onChange={(ev) => setText(ev.target.value)} />
@@ -64,7 +68,9 @@ function NoteCard({ p, refresh }: { p: Exclude<Proposal, { kind: "rule" | "archi
       <li className="mem-wait" aria-label={`Suggested for ${p.name}`}>
         <div className="mem-wait-head"><b>Worth keeping?</b><span>for {p.name}{p.thread && <> · from <button type="button" className="linkish" onClick={() => say({ do: "open-conversation", id: p.thread! })}>{p.title || "a conversation"}</button></>}</span></div>
         {p.source && <p className="mem-wait-note">From a PR study: <PrSource source={p.source} />.</p>}
-        {p.near && <p className="mem-wait-note">This reads much like what's already kept: “{p.near}”.</p>}
+        {p.near && (p.mode === "supersede"
+          ? <p className="mem-wait-note">This changes what a rule in force says: “{p.near}”.</p>
+          : <p className="mem-wait-note">This reads much like what's already kept: “{p.near}”.</p>)}
         <textarea rows={2} value={text} aria-label="What to keep" onChange={(ev) => setText(ev.target.value)} />
         <HoldNote p={p} />
         <div className="mem-wait-actions">

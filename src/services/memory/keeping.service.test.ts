@@ -522,3 +522,93 @@ test("wiki pages and index are cached until a page changes", async () => {
   assert.equal(statSync(page).mtimeMs, was.mtimeMs);
   assert.ok(wiki.wikiBodies().some((b) => b.body.includes("Body two")));
 });
+
+test("an update is told from a copy: the polarity turns, it says it's a change, or specifics went out and others came in", () => {
+  assert.deepEqual(k.looksLikeUpdate("Deploy to staging before production", "Skip staging and deploy straight to production"), { update: true, replaced: [] });
+  assert.deepEqual(k.looksLikeUpdate("Never squash commits", "Squash commits before review"), { update: true, replaced: [] });
+  assert.deepEqual(k.looksLikeUpdate("The dev server runs on port 3000", "The dev server runs on port 8080"), { update: true, replaced: ["3000"] });
+  assert.equal(k.looksLikeUpdate("Use npm for installs", "Use pnpm instead for installs").update, true);
+  assert.equal(k.looksLikeUpdate("Docs live in docs/guide", "Docs moved to the wiki").update, true);
+  assert.deepEqual(k.looksLikeUpdate("Run the linter before every commit", "Before every commit, run the linter"), { update: false, replaced: [] });
+  assert.equal(k.looksLikeUpdate("Never push to main", "Don't ever push to main").update, false, "both say no");
+  assert.equal(k.looksLikeUpdate("Sign commits with git commit -S", "Commits carry a signature, always").update, false, "a specific left out, none brought in");
+  assert.equal(k.looksLikeUpdate("Use pnpm instead of npm", "Use pnpm instead of npm for installs").update, false, "the old line said instead already");
+});
+
+test("an update to a note is a fold that replaces it, never dropped as a copy; one against a rule is put to you; a true copy is still dropped", async () => {
+  const R = await import("../../stores/rules.store.ts");
+  writeFileSync(R.RULES_PATH, JSON.stringify({ version: 1, rules: [], archive: [], tombstones: [] }));
+  const clear = () => { for (const f of ["camp/memory-proposals.json", "camp/memory-dismissed.json"]) writeFileSync(f, "[]"); };
+  clear();
+  writeAbout("");
+  const scored = (by: Record<string, number>) => async (_text: string, others: string[]) => others.map((o) => by[o] ?? 0.3);
+  const asked: string[] = [];
+  const reply = (r: object) => async (system: string) => { asked.push(system); return JSON.stringify(r); };
+
+  // Staging, then skip staging: close by meaning (0.81), but it turns the note round.
+  writeMemory("scout", "- 2026-11-01 Deploy to staging before production");
+  const [skip] = await k.proposeKeeps([{ where: "agent:scout", text: "Skip staging and deploy straight to production" }], undefined,
+    { from: "crew", near: scored({ "Deploy to staging before production": 0.81 }), ask: reply({ draft: "Skip staging and deploy straight to production", replaced: [] }) });
+  assert.ok(skip?.kind === "keep", "a fold, not a drop");
+  assert.deepEqual([skip.updates, skip.text, skip.mode, skip.lossless?.ok, skip.level, skip.levelWhy, skip.mark?.supersede],
+    ["Deploy to staging before production", "Skip staging and deploy straight to production", "supersede", true, 3, "it replaces what a note said", true]);
+  assert.match(asked[0], /Reply with JSON/);
+  assert.equal(skip.replacedSpecifics, undefined, "nothing specific replaced");
+
+  // A port that moved: the draft leaves the old one out, as the model says it replaces it.
+  writeMemory("scribe", "- 2026-11-01 The dev server runs on port 3000");
+  const [port] = await k.proposeKeeps([{ where: "agent:scribe", text: "The dev server runs on port 8080 now" }], undefined,
+    { near: scored({ "The dev server runs on port 3000": 0.66 }), ask: reply({ draft: "The dev server runs on port 8080", replaced: ["3000", "5173"] }) });
+  assert.ok(port?.kind === "keep");
+  assert.deepEqual([port.text, port.mode, port.replacedSpecifics, port.replacedBy, port.lossless], ["The dev server runs on port 8080", "supersede", ["3000"], ["8080"], { ok: true, missing: [] }],
+    "5173 isn't in the old line, so it's no part of it");
+  // Read back as written.
+  assert.deepEqual(k.proposals().find((p) => p.id === port.id), port);
+  clear();
+
+  // The model names a replaced token that isn't the old line's: ignored, so the draft that dropped 3000
+  // fails the check and the two go side by side.
+  const [bogus] = await k.proposeKeeps([{ where: "agent:scribe", text: "The dev server runs on port 8080 these days" }], undefined,
+    { near: scored({ "The dev server runs on port 3000": 0.66 }), ask: reply({ draft: "The dev server runs on port 8080", replaced: ["4000"] }) });
+  assert.ok(bogus?.kind === "keep");
+  assert.deepEqual([bogus.text, bogus.mode, bogus.replacedSpecifics, bogus.lossless?.ok],
+    ["The dev server runs on port 3000; The dev server runs on port 8080 these days", "supersede", undefined, true]);
+  clear();
+  // A reply that isn't JSON at all: the same fallback.
+  const [junk] = await k.proposeKeeps([{ where: "agent:scribe", text: "Start the dev server on port 8080 from now on" }], undefined,
+    { near: scored({ "The dev server runs on port 3000": 0.66 }), ask: async () => "The dev server runs on port 8080" });
+  assert.ok(junk?.kind === "keep");
+  assert.equal(junk.text, "The dev server runs on port 3000; Start the dev server on port 8080 from now on");
+
+  // A near copy by words that changes the note is a fold too, not a drop.
+  writeMemory("warden", "- 2026-11-01 Always run the security checklist before merging");
+  const [words] = await k.proposeKeeps([{ where: "agent:warden", text: "Never run the security checklist before merging" }], undefined,
+    { near: scored({}), ask: reply({ draft: "Never run the security checklist before merging", replaced: [] }) });
+  assert.ok(words?.kind === "keep");
+  assert.deepEqual([words.updates, words.mode], ["Always run the security checklist before merging", "supersede"]);
+
+  // A true copy (0.98) is still dropped.
+  writeMemory("artificer", "- 2026-11-01 Run the linter before every commit");
+  assert.deepEqual(await k.proposeKeeps([{ where: "agent:artificer", text: "Before each commit, run the linter" }], undefined,
+    { near: scored({ "Run the linter before every commit": 0.98 }), ask: async () => { throw new Error("not asked"); } }), []);
+
+  // Against a rule in force: put to you with the rule beside it, never dropped on its own.
+  R.addRule({ place: "camp", text: "Deploy to the staging server before every release" });
+  const [against] = await k.proposeKeeps([{ where: "agent:artificer", text: "Don't deploy to the staging server before a release any more" }], undefined,
+    { from: "crew", near: scored({ "Deploy to the staging server before every release": 0.8 }) });
+  assert.ok(against?.kind === "keep");
+  assert.deepEqual([against.where, against.text, against.near, against.mode, against.level, against.updates],
+    ["agent:artificer", "Don't deploy to the staging server before a release any more", "Deploy to the staging server before every release", "supersede", 3, undefined]);
+  // The same words as the rule are still dropped.
+  assert.deepEqual(await k.proposeKeeps([{ where: "agent:scout", text: "Deploy to the staging server before every release" }], undefined, { near: scored({}) }), []);
+});
+
+test("a keep as written is read back with only a mode and replaced specifics it knows", () => {
+  writeFileSync("camp/memory-proposals.json", JSON.stringify([
+    { id: "a1", kind: "keep", where: "about", name: "About you", created: "2026-12-01T00:00:00Z", text: "x", mode: "sideways", replacedSpecifics: "3000", replacedBy: ["8080"] },
+    { id: "a2", kind: "keep", where: "about", name: "About you", created: "2026-12-01T00:00:00Z", text: "y", mode: "supersede", replacedSpecifics: ["3000", 4, ""], replacedBy: ["8080"] },
+  ]));
+  const [a, b] = k.proposals();
+  assert.deepEqual(a, { id: "a1", kind: "keep", where: "about", name: "About you", created: "2026-12-01T00:00:00Z", text: "x" });
+  assert.deepEqual(b, { id: "a2", kind: "keep", where: "about", name: "About you", created: "2026-12-01T00:00:00Z", text: "y", mode: "supersede", replacedSpecifics: ["3000"], replacedBy: ["8080"] });
+});
