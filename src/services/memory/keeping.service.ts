@@ -46,6 +46,7 @@ import { memoryCare, memoryAuto } from "../outposts/settings.service.js";
 import { askSmall } from "../../providers/small.provider.js";
 import { allTurns } from "../../stores/threads.store.js";
 import { readJsonFile, writeJsonAtomic } from "../../utils/atomic.js";
+import { redact } from "../../utils/redact.js";
 import { PIN, alike, alikeWords, fitMemory, parseEntry, undated, withPin, wordsOf } from "./memfit.service.js";
 import { likenessTo, pairsByMeaning } from "./meaning.service.js";
 import { jsonIn, today } from "../../utils/helpers.js";
@@ -244,8 +245,19 @@ function keepRead(p: any): Proposal {
   const replaced = words(replacedSpecifics), by = words(replacedBy);
   return { ...rest, ...(mode === "additive" || mode === "supersede" ? { mode } : {}), ...(replaced.length ? { replacedSpecifics: replaced, ...(by.length ? { replacedBy: by } : {}) } : {}) };
 }
+// The words a proposal would put into a memory or a rule (and its why), with any credential redacted
+// as it's saved: a card shows them, and approving one writes them where every prompt reads them.
+// What names a note or rule already there (updates, lines, before, replaces, near) is left as
+// written, so it still finds that note.
+const SAID = ["text", "lesson", "after", "why", "reason"] as const;
+function redactProposal(p: Proposal): Proposal {
+  const out: Record<string, unknown> = { ...p };
+  for (const k of SAID) if (typeof out[k] === "string") out[k] = redact(out[k] as string);
+  if (p.kind === "rule" && p.skill) out.skill = { ...p.skill, description: redact(p.skill.description), instructions: redact(p.skill.instructions) };
+  return out as Proposal;
+}
 function save(list: Proposal[]) {
-  writeJsonAtomic(PROPOSALS, list);
+  writeJsonAtomic(PROPOSALS, list.map(redactProposal));
   emit({ type: "changed", what: "memory" });
 }
 // The ones still waiting, for places that still exist.
@@ -340,7 +352,7 @@ export async function proposeMerge(where: Where, group: string[], ask: Ask = (s,
   const merged = cleanMerged(await ask(MERGE_RULES, `The notes (${nameOf(where)}), oldest first:\n${said}`, 600), notes.length);
   if (!merged) throw fixable("Nothing usable came back, so there's nothing to propose. Try again.");
   const lines = notes.map((x) => x.e.text);
-  const text = merged.join("\n");
+  const text = redact(merged.join("\n")); // (lossless redacts both sides, so a key it left out isn't missed)
   const key = (l: string[]) => l.map(norm).sort().join("\n");
   const same = (x: Proposal) => x.kind === "merge" && x.where === where && key(x.lines) === key(lines);
   const p: Proposal = { id: newId(), kind: "merge", where, name: nameOf(where), created: new Date().toISOString(), lines, text, lossless: lossless(lines, text) };
@@ -388,7 +400,7 @@ export async function proposeTidy(where: Where, ask: Ask = (s, p, max = 1500) =>
     if (next.length <= limit) break;
   }
   if (!draft) throw Object.assign(new Error("It came back no shorter, so there's nothing to propose. It may already be tidy."), { fixable: true });
-  const { text: after, leftOut } = fitByLeavingOut(draft, limit);
+  const { text: after, leftOut } = fitByLeavingOut(redact(draft), limit);
   const p: Proposal = { id: newId(), kind: "tidy", where, name: nameOf(where), created: new Date().toISOString(), before, after, limit, ...(leftOut.length ? { leftOut } : {}) };
   save([...load().filter((x) => !(x.kind === "tidy" && x.where === where)), p]); // one tidy per place at a time: the newer replaces the older
   return p;
@@ -513,14 +525,15 @@ export function dismissed(): Dismissed[] {
   const l = readJsonFile(DISMISSED, []);
   return Array.isArray(l) ? l.filter((d: any) => d && typeof d.text === "string") : [];
 }
-function rememberDismissed(where: Where, text: string, more: { rule?: RuleChangeKind; drop?: true; reason?: string } = {}) {
-  const reason = more.reason?.replace(/\s+/g, " ").trim().slice(0, 500);
+function rememberDismissed(where: Where, raw: string, more: { rule?: RuleChangeKind; drop?: true; reason?: string } = {}) {
+  const text = redact(raw); // what you turned down, and why, stay out of the record whatever they said
+  const reason = more.reason === undefined ? undefined : redact(more.reason.replace(/\s+/g, " ").trim()).slice(0, 500);
   writeJsonAtomic(DISMISSED, [...dismissed(), { text, where, time: new Date().toISOString(), ...(more.rule ? { rule: more.rule } : {}), ...(more.drop ? { drop: true as const } : {}), ...(reason ? { reason } : {}) }].slice(-DISMISSED_MAX));
 }
 // Whether two notes say the same, for notes from different places.
 function sameAs(a: string, b: string): boolean {
   if (norm(a) === norm(b)) return true;
-  const x = wordsOf(a), y = wordsOf(b);
+  const x = wordsOf(redact(a)), y = wordsOf(redact(b)); // an older note may still hold a key that the other side has redacted
   return alikeWords(x, y) >= ELSEWHERE_AT && [...x].filter((w) => y.has(w)).length >= ELSEWHERE_WORDS;
 }
 
@@ -677,7 +690,7 @@ const SUPERSEDE_RULES =
 type Folded = { text: string; lossless: LosslessResult; replaced?: string[] };
 // What the new point brings in place of what it replaced: its specifics the old note didn't have.
 const replacedBy = (line: string, lesson: string): { replacedBy?: string[] } => {
-  const had = new Set(specificsOf(line)), by = specificsOf(lesson).filter((s) => !had.has(s));
+  const had = new Set(specificsOf(redact(line))), by = specificsOf(redact(lesson)).filter((s) => !had.has(s));
   return by.length ? { replacedBy: by } : {};
 };
 // A supersede fold the suggester wrote itself (it named the note it updates): the note's specifics it
@@ -712,6 +725,9 @@ async function foldText(line: string, lesson: string, ask: Ask, supersede = fals
 // o.from: who suggested them (each source keeps its own record); o.near, o.ask: meaning and the model (tests pass their own).
 export type KeepAsk = { where: Where; text: string; source?: KeptSource; why?: string; updates?: string };
 export async function proposeKeeps(list: KeepAsk[], run?: string, o: { from?: KeepFrom; near?: Near; ask?: Ask } = {}): Promise<Proposal[]> {
+  // Redacted before anything else, so nothing below sees a credential: a drop logged on its own
+  // (recordDrop), a match against what you turned down (kept redacted), or the proposal itself.
+  list = list.map((k) => ({ ...k, text: redact(k.text), ...(k.updates ? { updates: redact(k.updates) } : {}) }));
   const near = o.near ?? likenessTo;
   const ask: Ask = o.ask ?? ((s, p, max = 400) => askSmall(s, p, max));
   const gone = dismissed();
@@ -984,15 +1000,15 @@ function settleRule(list: Proposal[], p: RuleProposal, action: "approve" | "dism
     save(list.filter((x) => x.id !== p.id));
     return { ok: true };
   }
-  const after = oneLine(edit.text ?? p.after);
-  const why = edit.why !== undefined ? oneLine(edit.why) : p.why;
+  const after = redact(oneLine(edit.text ?? p.after));
+  const why = edit.why !== undefined ? redact(oneLine(edit.why)) : p.why;
   const time = new Date().toISOString();
-  const evidence: Evidence[] = [...p.evidence, ...p.replaces.map((n) => ({ kind: "note", ref: n.where, text: n.text, time }))]
+  const evidence: Evidence[] = [...p.evidence, ...p.replaces.map((n) => ({ kind: "note", ref: n.where, text: redact(n.text), time }))]
     .map((e) => ({ kind: e.kind, ...(e.ref ? { ref: e.ref } : {}), time: e.time, ...(e.text ? { text: e.text } : {}) })); // as the store keeps it
   const [one] = p.rules ?? [];
   // An add or a trade that replaces notes: the rule remembers them until they're out of their places,
   // so a crash before that is finished at the next start (finishReplaced).
-  const replaced = p.replaces.map((n) => ({ where: n.where, text: n.text }));
+  const replaced = p.replaces.map((n) => ({ where: n.where, text: redact(n.text) })); // found again by norm(), which redacts
   let added: string | undefined;
   try {
     if (/[\r\n]/.test(String(edit.text ?? "").trim())) throw fixable("A rule is one line: put its steps in a skill.");
@@ -1005,7 +1021,7 @@ function settleRule(list: Proposal[], p: RuleProposal, action: "approve" | "dism
       else if (p.change === "reword") rewordRule(one, after, why);
       else if (p.change === "merge") mergeRules(p.rules ?? [], after, why);
       else if (p.change === "move") moveRule(one, p.to!);
-      else if (p.change === "retire") removeRule(one, edit.reason ?? p.reason ?? "Retired by you.");
+      else if (p.change === "retire") removeRule(one, redact(edit.reason ?? p.reason ?? "Retired by you."));
       else if (p.change === "trade") { removeRule(one, p.reason ? `Traded for "${after}": ${p.reason}` : `Traded for "${after}".`); stays = added = addRule({ place: p.place, text: after, why, evidence, approvedBy, replaced }).id; }
       else if (p.change === "split") {
         const s = p.skill!;
@@ -1204,8 +1220,8 @@ function applyAuto(id: string, how: "auto" | "unvetoed", why: string): AutoChang
 function recordDrop(d: { where: Where; text: string; like: string; rule: boolean }, from?: string) {
   const change: AutoChange = {
     id: newId(), time: new Date().toISOString(), kind: "note-drop", level: 1, how: "auto", where: d.where, name: nameOf(d.where),
-    says: `Didn't keep ${quote(d.text)}: ${d.rule ? "a rule" : "a note"} already says it (${quote(d.like, 60)})`, ...(from ? { from } : {}),
-    notes: [], dropped: { where: d.where, text: d.text, like: d.like },
+    says: `Didn't keep ${quote(redact(d.text))}: ${d.rule ? "a rule" : "a note"} already says it (${quote(redact(d.like), 60)})`, ...(from ? { from } : {}),
+    notes: [], dropped: { where: d.where, text: redact(d.text), like: redact(d.like) },
   };
   changeAuto((f) => { f.changes.push(change); });
 }

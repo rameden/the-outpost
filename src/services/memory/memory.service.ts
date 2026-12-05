@@ -161,7 +161,7 @@ export function rememberTool(id: CrewId, keeper: Keeper = {}): Tool {
       }
       let said = "Memory rewritten.";
       if (mode === "rewrite") {
-        const next = String(entry).trim();
+        const next = redact(String(entry).trim()); // the whole memory, so no cleanEntry: a credential is taken out here
         const prior = existsSync(ws.memory) ? readFileSync(ws.memory, "utf8") : "";
         const priorBody = prior.replace(/^# .*\n+/, "").trim();
         if (priorBody && next.length < priorBody.length * 0.4) {
@@ -333,7 +333,7 @@ export function recordSession(
   // Written whole or not at all: a crash part-way must not leave half a transcript under a name the index points at.
   writeAtomic(file, JSON.stringify({ time, agent: id, source: s.source, status: s.status, ...(project ? { project } : {}), ...meta, task: s.task, result: s.result, messages }, redactJson));
   maybePruneTranscripts(ws.sessions, id);
-  const line: SessionLine = { time, source: s.source, task: redact(clip(s.task, 600)), result: redact(clipLines(s.result, 1500)), status: s.status, file, ...(project ? { project } : {}),
+  const line: SessionLine = { time, source: s.source, task: clip(redact(s.task), 600), result: clipLines(redact(s.result), 1500), status: s.status, file, ...(project ? { project } : {}),
     ...(meta.run ? { run: meta.run } : {}), ...(meta.expedition ? { expedition: meta.expedition } : {}), ...(meta.quest ? { quest: meta.quest } : {}), ...(meta.commit ? { commit: meta.commit } : {}) };
   appendLine(ws.index, JSON.stringify(line));
   trimSessionIndex(ws.index, id);
@@ -414,7 +414,7 @@ export function readSession(id: CrewId, file: string) {
 // You can edit an agent's memory directly (mission control's Memory tab). Agents use remember.
 export function writeMemory(id: CrewId, text: string) {
   ensureWorkspace(id);
-  writeAtomic(workspace(id).memory, `# ${CREW[id].name}'s memory\n\n${text.trim()}\n`);
+  writeAtomic(workspace(id).memory, `# ${CREW[id].name}'s memory\n\n${redact(text.trim())}\n`);
   noteWritten();
   emit({ type: "changed", what: "memory" });
 }

@@ -18,6 +18,7 @@
 
 import { randomBytes } from "node:crypto";
 import { readJsonFile, writeJsonAtomic } from "../utils/atomic.js";
+import { redact } from "../utils/redact.js";
 import { fixable } from "../utils/errors.js";
 
 export const RULES_PATH = "camp/rules.json";
@@ -92,8 +93,9 @@ export function checkPlace(place: string): RulePlace {
   return place as RulePlace;
 }
 // One line, said once: blanks run together, and what isn't one line or is too long is refused.
+// A credential in it is redacted: a rule goes into every prompt of its place.
 export function checkText(text: string): string {
-  const raw = String(text ?? "");
+  const raw = redact(String(text ?? ""));
   if (/[\r\n]/.test(raw.trim())) throw fixable("A rule is one line: put its steps in a skill, or split it into more than one rule.");
   const one = raw.replace(/\s+/g, " ").trim().replace(/^[-*]\s+/, "");
   if (!one) throw fixable("Write the rule: one short line saying what to do.");
