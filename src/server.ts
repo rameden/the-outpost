@@ -47,6 +47,7 @@ import { listener } from "./routes/router.js";
 import { ACCESS, HERE, PORT, fromElsewhere, linkAt } from "./services/outposts/here.service.js";
 import { TOKEN } from "./services/outposts/key.service.js";
 import { freshenUsage } from "./services/outposts/usage-refresh.service.js";
+import { finishReplaced } from "./services/memory/keeping.service.js";
 
 // The code goes in what this prints only for a terminal or the star chart (signin-print.service.ts): in a
 // log file it would sit in plain text. The mark is this process's alone, not its children's.
@@ -72,6 +73,9 @@ function startCamp() {
 
   // Approvals answered from the browser (ask.service.ts).
   askOnThePage();
+
+  // Notes a rule approved before the camp went down replaces, still in their places: taken out now (keeping.service.ts).
+  finishReplaced();
 
   // What the outpost does by the clock (ticks.service.ts): scheduled jobs every tick, uploads and the
   // feed kept tidy, and (after the hand-overs) the brief, retros, debriefs, curator and night shift.

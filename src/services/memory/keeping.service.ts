@@ -53,7 +53,7 @@ import { lossless, specificsOf, type LosslessResult } from "./lossless.service.j
 import { FROM_SAYS, LEVELS, UNDO_DAYS, VETO_HOURS, breakerKeys, levelOf, trips, trust, type AutoKind, type Decision, type KeepFrom, type Level, type Mark } from "./levels.service.js";
 import { changeAuto, loadAuto, type AutoChange, type AutoFile, type NoteDiff } from "../../stores/memauto.store.js";
 import { fixable } from "../../utils/errors.js";
-import { RULE_MAX, addRule, capOf, checkPlace, inOneStep, loadRules, mergeRules, moveRule, putBack, removeRule, rewordRule, ruleById, rulesIn, setNeverAutoRetire, splitRule, unburyRules, type ApprovedBy, type Evidence, type Rule, type RulePlace } from "../../stores/rules.store.js";
+import { RULE_MAX, addRule, capOf, checkPlace, clearReplaced, inOneStep, loadRules, mergeRules, moveRule, putBack, removeRule, rewordRule, ruleById, rulesIn, setNeverAutoRetire, splitRule, unburyRules, type ApprovedBy, type Evidence, type Rule, type RulePlace } from "../../stores/rules.store.js";
 import type { SkillDraft } from "../skills/forge.service.js";
 import { appendArchive, markRestored, readArchive, takeFromArchive } from "../../stores/notearchive.store.js";
 
@@ -112,7 +112,7 @@ export function nameOf(where: Where): string {
 // loaded only when the request is about it, or there's room.
 // origin.source: what it was distilled from, when that wasn't a run (a PR study's reviewers and pull requests).
 // (pinned: no longer set. A 📌 line reads as an ordinary note; standing rules are rules now.)
-export type MemoryLine = { text: string; date?: string; loaded: boolean; pinned?: boolean; origin?: { how: KeptHow; run?: string; thread?: string; title?: string; source?: KeptSource } };
+export type MemoryLine = { text: string; date?: string; loaded: boolean; pinned?: boolean; origin?: { how: KeptHow; run?: string; thread?: string; title?: string; source?: KeptSource; project?: string } };
 // rules: the rules in force for this place (the note about you's are the camp-wide ones), and ruleCap how many it may hold.
 // archived: how many of its notes are in its archive (notearchive.store.ts), when there are any.
 export type MemoryPlace = { where: Where; name: string; emoji?: string; kind: "agent" | "project" | "about"; size: number; limit: number; unloaded: number; lines: MemoryLine[]; other: number;
@@ -142,7 +142,7 @@ export function describe(where: Where): MemoryPlace {
     const o = origins.get(norm(raw));
     const thread = o?.run ? threadOf.get(o.run) : undefined;
     lines.push({ text: m.text, ...(m.date ? { date: m.date } : {}), loaded: always ? always.has(n) : start >= cut,
-      ...(o ? { origin: { how: o.how, ...(o.run ? { run: o.run } : {}), ...(thread ? { thread, title: titles.get(thread) } : {}), ...(o.source ? { source: o.source } : {}) } } : {}) });
+      ...(o ? { origin: { how: o.how, ...(o.run ? { run: o.run } : {}), ...(thread ? { thread, title: titles.get(thread) } : {}), ...(o.source ? { source: o.source } : {}), ...(o.project ? { project: o.project } : {}) } } : {}) });
   }
   const rp = rulePlaceOf(where);
   const rules = loadRules().rules.filter((r) => r.place === rp);
@@ -959,6 +959,10 @@ function settleRule(list: Proposal[], p: RuleProposal, action: "approve" | "dism
   const evidence: Evidence[] = [...p.evidence, ...p.replaces.map((n) => ({ kind: "note", ref: n.where, text: n.text, time }))]
     .map((e) => ({ kind: e.kind, ...(e.ref ? { ref: e.ref } : {}), time: e.time, ...(e.text ? { text: e.text } : {}) })); // as the store keeps it
   const [one] = p.rules ?? [];
+  // An add or a trade that replaces notes: the rule remembers them until they're out of their places,
+  // so a crash before that is finished at the next start (finishReplaced).
+  const replaced = p.replaces.map((n) => ({ where: n.where, text: n.text }));
+  let added: string | undefined;
   try {
     if (/[\r\n]/.test(String(edit.text ?? "").trim())) throw fixable("A rule is one line: put its steps in a skill.");
     inOneStep(() => {
@@ -966,12 +970,12 @@ function settleRule(list: Proposal[], p: RuleProposal, action: "approve" | "dism
       // One of the rules it takes in was never to retire on its own: so is the rule that stays.
       const kept = (p.absorbs ?? []).some((id) => ruleById(id)?.neverAutoRetire);
       let stays: string | undefined = one;
-      if (p.change === "add") stays = addRule({ place: p.place, text: after, why, evidence, approvedBy }).id;
+      if (p.change === "add") stays = added = addRule({ place: p.place, text: after, why, evidence, approvedBy, replaced }).id;
       else if (p.change === "reword") rewordRule(one, after, why);
       else if (p.change === "merge") mergeRules(p.rules ?? [], after, why);
       else if (p.change === "move") moveRule(one, p.to!);
       else if (p.change === "retire") removeRule(one, edit.reason ?? p.reason ?? "Retired by you.");
-      else if (p.change === "trade") { removeRule(one, p.reason ? `Traded for "${after}": ${p.reason}` : `Traded for "${after}".`); stays = addRule({ place: p.place, text: after, why, evidence, approvedBy }).id; }
+      else if (p.change === "trade") { removeRule(one, p.reason ? `Traded for "${after}": ${p.reason}` : `Traded for "${after}".`); stays = added = addRule({ place: p.place, text: after, why, evidence, approvedBy, replaced }).id; }
       else if (p.change === "split") {
         const s = p.skill!;
         if (!edit.draftSkill) throw fixable("A split's steps can't be put to you as a skill from here.");
@@ -988,9 +992,30 @@ function settleRule(list: Proposal[], p: RuleProposal, action: "approve" | "dism
     throw e;
   }
   for (const n of p.replaces) { try { forgetLine(n.where, n.text); } catch { /* that place is gone: nothing to take out */ } }
+  if (added && replaced.length) clearReplaced(added);
   save(list.filter((x) => x.id !== p.id));
   emit({ type: "changed", what: "memory" });
   return { ok: true, kept: p.name };
+}
+
+// At start: a rule approved with notes to replace whose notes weren't all taken out (the camp went down
+// between saving the rules and editing the notes) has them taken out now, then forgets them. Running it
+// again finds nothing to do. Never throws: a place it can't edit is left for the next start.
+export function finishReplaced(log: (line: string) => void = console.log): { removed: number; rules: number } {
+  let removed = 0, rules = 0;
+  try {
+    const file = loadRules();
+    for (const r of [...file.rules, ...file.archive]) {
+      if (!r.replaced?.length) continue;
+      let ok = true;
+      for (const n of r.replaced) {
+        try { if (forgetLine(n.where, n.text)) removed++; } catch { ok = false; }
+      }
+      if (ok) { clearReplaced(r.id); rules++; }
+    }
+    if (removed) { log(`   Rules: took out ${removed} note${removed === 1 ? "" : "s"} a rule approved earlier replaces (Outpost stopped before they were).`); emit({ type: "changed", what: "memory" }); }
+  } catch (e) { try { log(`   Rules: couldn't finish taking out replaced notes: ${String((e as any)?.message ?? e)}`); } catch { /* nothing more to do */ } }
+  return { removed, rules };
 }
 
 // Several answers at once, each on its own: one refused doesn't stop the rest. For each id, ok or why not.

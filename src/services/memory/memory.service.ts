@@ -169,7 +169,7 @@ export function rememberTool(id: CrewId, proposeRule?: RuleProposer): Tool {
           .sort((a, b) => b.score - a.score).slice(0, 2);
         if (!already) rows.push(`- ${today()} ${line}`);
         if (!already || replaced) { writeAtomic(ws.memory, rows.join("\n") + "\n"); noteWritten(); }
-        if (!already) logKept(`agent:${id}`, line, "remember", currentExpeditionId());
+        if (!already) logKept(`agent:${id}`, line, "remember", currentExpeditionId(), undefined, currentProjectId());
         said = already ? (replaced ? "The old line is gone; the new one was already in your memory." : "That's already in your memory, word for word: nothing was added.")
           : replaced ? "Remembered, in place of the old line."
           : "Remembered." + (typeof replaces === "string" && replaces.trim() ? " (The line to replace wasn't found: copy its text exactly as it appears in your memory. Nothing was taken out.)" : "");
@@ -224,7 +224,8 @@ export function appendMemory(id: CrewId, entry: string, how: KeptHow = "feedback
   rows.push(`- ${today()} ${line}`);
   writeAtomic(path, rows.join("\n") + "\n");
   noteWritten();
-  logKept(`agent:${id}`, line, how, run ?? currentExpeditionId());
+  // The project it was kept in: this run's, when it's this run's note (feedback on an earlier run looks it up later).
+  logKept(`agent:${id}`, line, how, run ?? currentExpeditionId(), undefined, !run || run === currentExpeditionId() ? currentProjectId() : undefined);
   emit({ type: "changed", what: "memory" });
   void nearLine(`agent:${id}`, line, had, near).catch(() => { /* a missing note of it is no loss */ });
 }
