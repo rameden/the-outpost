@@ -339,7 +339,7 @@ export async function proposeMerge(where: Where, group: string[], ask: Ask = (s,
   const merged = cleanMerged(await ask(MERGE_RULES, `The notes (${nameOf(where)}), oldest first:\n${said}`, 600), notes.length);
   if (!merged) throw fixable("Nothing usable came back, so there's nothing to propose. Try again.");
   const lines = notes.map((x) => x.e.text);
-  const text = merged.join("\n");
+  const text = redact(merged.join("\n")); // (lossless redacts both sides, so a key it left out isn't missed)
   const key = (l: string[]) => l.map(norm).sort().join("\n");
   const same = (x: Proposal) => x.kind === "merge" && x.where === where && key(x.lines) === key(lines);
   const p: Proposal = { id: newId(), kind: "merge", where, name: nameOf(where), created: new Date().toISOString(), lines, text, lossless: lossless(lines, text) };
@@ -387,7 +387,7 @@ export async function proposeTidy(where: Where, ask: Ask = (s, p, max = 1500) =>
     if (next.length <= limit) break;
   }
   if (!draft) throw Object.assign(new Error("It came back no shorter, so there's nothing to propose. It may already be tidy."), { fixable: true });
-  const { text: after, leftOut } = fitByLeavingOut(draft, limit);
+  const { text: after, leftOut } = fitByLeavingOut(redact(draft), limit);
   const p: Proposal = { id: newId(), kind: "tidy", where, name: nameOf(where), created: new Date().toISOString(), before, after, limit, ...(leftOut.length ? { leftOut } : {}) };
   save([...load().filter((x) => !(x.kind === "tidy" && x.where === where)), p]); // one tidy per place at a time: the newer replaces the older
   return p;
@@ -512,8 +512,9 @@ export function dismissed(): Dismissed[] {
   const l = readJsonFile(DISMISSED, []);
   return Array.isArray(l) ? l.filter((d: any) => d && typeof d.text === "string") : [];
 }
-function rememberDismissed(where: Where, text: string, more: { rule?: RuleChangeKind; drop?: true; reason?: string } = {}) {
-  const reason = more.reason?.replace(/\s+/g, " ").trim().slice(0, 500);
+function rememberDismissed(where: Where, raw: string, more: { rule?: RuleChangeKind; drop?: true; reason?: string } = {}) {
+  const text = redact(raw); // what you turned down, and why, stay out of the record whatever they said
+  const reason = more.reason === undefined ? undefined : redact(more.reason.replace(/\s+/g, " ").trim()).slice(0, 500);
   writeJsonAtomic(DISMISSED, [...dismissed(), { text, where, time: new Date().toISOString(), ...(more.rule ? { rule: more.rule } : {}), ...(more.drop ? { drop: true as const } : {}), ...(reason ? { reason } : {}) }].slice(-DISMISSED_MAX));
 }
 // Whether two notes say the same, for notes from different places.
@@ -584,6 +585,9 @@ async function foldText(line: string, lesson: string, ask: Ask): Promise<{ text:
 // o.from: who suggested them (each source keeps its own record); o.near, o.ask: meaning and the model (tests pass their own).
 export type KeepAsk = { where: Where; text: string; source?: KeptSource; why?: string; updates?: string };
 export async function proposeKeeps(list: KeepAsk[], run?: string, o: { from?: KeepFrom; near?: Near; ask?: Ask } = {}): Promise<Proposal[]> {
+  // Redacted before anything else, so nothing below sees a credential: a drop logged on its own
+  // (recordDrop), a match against what you turned down (kept redacted), or the proposal itself.
+  list = list.map((k) => ({ ...k, text: redact(k.text), ...(k.updates ? { updates: redact(k.updates) } : {}) }));
   const near = o.near ?? likenessTo;
   const ask: Ask = o.ask ?? ((s, p, max = 400) => askSmall(s, p, max));
   const gone = dismissed();
@@ -850,10 +854,10 @@ function settleRule(list: Proposal[], p: RuleProposal, action: "approve" | "dism
     save(list.filter((x) => x.id !== p.id));
     return { ok: true };
   }
-  const after = oneLine(edit.text ?? p.after);
-  const why = edit.why !== undefined ? oneLine(edit.why) : p.why;
+  const after = redact(oneLine(edit.text ?? p.after));
+  const why = edit.why !== undefined ? redact(oneLine(edit.why)) : p.why;
   const time = new Date().toISOString();
-  const evidence: Evidence[] = [...p.evidence, ...p.replaces.map((n) => ({ kind: "note", ref: n.where, text: n.text, time }))]
+  const evidence: Evidence[] = [...p.evidence, ...p.replaces.map((n) => ({ kind: "note", ref: n.where, text: redact(n.text), time }))]
     .map((e) => ({ kind: e.kind, ...(e.ref ? { ref: e.ref } : {}), time: e.time, ...(e.text ? { text: e.text } : {}) })); // as the store keeps it
   const [one] = p.rules ?? [];
   try {
@@ -867,7 +871,7 @@ function settleRule(list: Proposal[], p: RuleProposal, action: "approve" | "dism
       else if (p.change === "reword") rewordRule(one, after, why);
       else if (p.change === "merge") mergeRules(p.rules ?? [], after, why);
       else if (p.change === "move") moveRule(one, p.to!);
-      else if (p.change === "retire") removeRule(one, edit.reason ?? p.reason ?? "Retired by you.");
+      else if (p.change === "retire") removeRule(one, redact(edit.reason ?? p.reason ?? "Retired by you."));
       else if (p.change === "trade") { removeRule(one, p.reason ? `Traded for "${after}": ${p.reason}` : `Traded for "${after}".`); stays = addRule({ place: p.place, text: after, why, evidence, approvedBy }).id; }
       else if (p.change === "split") {
         const s = p.skill!;
@@ -1045,8 +1049,8 @@ function applyAuto(id: string, how: "auto" | "unvetoed", why: string): AutoChang
 function recordDrop(d: { where: Where; text: string; like: string; rule: boolean }, from?: string) {
   const change: AutoChange = {
     id: newId(), time: new Date().toISOString(), kind: "note-drop", level: 1, how: "auto", where: d.where, name: nameOf(d.where),
-    says: `Didn't keep ${quote(d.text)}: ${d.rule ? "a rule" : "a note"} already says it (${quote(d.like, 60)})`, ...(from ? { from } : {}),
-    notes: [], dropped: { where: d.where, text: d.text, like: d.like },
+    says: `Didn't keep ${quote(redact(d.text))}: ${d.rule ? "a rule" : "a note"} already says it (${quote(redact(d.like), 60)})`, ...(from ? { from } : {}),
+    notes: [], dropped: { where: d.where, text: redact(d.text), like: redact(d.like) },
   };
   changeAuto((f) => { f.changes.push(change); });
 }

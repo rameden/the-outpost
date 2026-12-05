@@ -279,7 +279,7 @@ export function recordSession(
   // Written whole or not at all: a crash part-way must not leave half a transcript under a name the index points at.
   writeAtomic(file, JSON.stringify({ time, agent: id, source: s.source, status: s.status, ...(project ? { project } : {}), ...meta, task: s.task, result: s.result, messages }, redactJson));
   maybePruneTranscripts(ws.sessions, id);
-  const line: SessionLine = { time, source: s.source, task: redact(clip(s.task, 600)), result: redact(clipLines(s.result, 1500)), status: s.status, file, ...(project ? { project } : {}),
+  const line: SessionLine = { time, source: s.source, task: clip(redact(s.task), 600), result: clipLines(redact(s.result), 1500), status: s.status, file, ...(project ? { project } : {}),
     ...(meta.run ? { run: meta.run } : {}), ...(meta.expedition ? { expedition: meta.expedition } : {}), ...(meta.quest ? { quest: meta.quest } : {}), ...(meta.commit ? { commit: meta.commit } : {}) };
   appendLine(ws.index, JSON.stringify(line));
   trimSessionIndex(ws.index, id);

@@ -29,7 +29,9 @@ export type KeptLine = { time: string; where: Where; text: string; how: KeptHow;
 
 const LOG = join("camp", "memory-log.jsonl");
 // A line by its words alone: no dash, date or pin, so it's the same line whether or not it's pinned.
-export const norm = (text: string) => text.replace(/^-\s*(\d{4}-\d{2}-\d{2}\s+)?(📌\s*)?/u, "").replace(/\s+/g, " ").trim().toLowerCase();
+// Redacted (utils/redact.ts), so a note found by its words is still found once a whole-file write
+// has redacted the credential in it, and the same note with or without one is one note.
+export const norm = (text: string) => redact(text).replace(/^-\s*(\d{4}-\d{2}-\d{2}\s+)?(📌\s*)?/u, "").replace(/\s+/g, " ").trim().toLowerCase();
 
 export function logKept(where: Where, text: string, how: KeptHow, run?: string, source?: KeptSource) {
   try {
