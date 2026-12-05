@@ -39,3 +39,11 @@ test("a specific moved to the skill the steps went to is still kept", () => {
   assert.equal(lossless(sources, "Amend signed commits with the signed-amend skill").ok, false);
   assert.deepEqual(lossless(sources, "Amend signed commits with the signed-amend skill", "1. `git commit --amend -S --no-edit`\n2. `git push --force-with-lease`"), { ok: true, missing: [] });
 });
+
+test("an update may leave out what it replaces on purpose (superseded), and only that", () => {
+  const sources = ["The dev server runs on port 3000", "The dev server runs on port 8080 now"];
+  assert.deepEqual(lossless(sources, "The dev server runs on port 8080", undefined, ["3000"]), { ok: true, missing: [] });
+  assert.deepEqual(lossless(sources, "The dev server runs on port 8080"), { ok: false, missing: ["3000"] }, "without it, the old port is missing");
+  assert.deepEqual(lossless(["Run it on port 3000 with --watch"], "Run it on port 8080", undefined, ["3000"]), { ok: false, missing: ["--watch"] }, "the rest still counts");
+  assert.ok(lossless(sources, "The dev server runs on port 8080", undefined, ["`3000`"]).ok, "backticks around one don't matter");
+});

@@ -44,7 +44,12 @@ export type Rule = {
   // Set on the rule's card: it's never retired for going quiet.
   neverAutoRetire?: boolean;
   history: RuleEvent[];
+  // The notes its approval takes out (a rule add that replaces notes). Kept until they're gone from their
+  // places, so a crash between saving the rule and editing the notes is finished at the next start
+  // (finishReplaced in keeping.service.ts); then cleared.
+  replaced?: ReplacedNote[];
 };
+export type ReplacedNote = { where: string; text: string };
 export type RuleKind = "contextual" | "invariant" | "style";
 const RULE_KINDS: RuleKind[] = ["contextual", "invariant", "style"];
 const INVARIANT_RE = /\b(never|do not|don't|must not|forbidden|always|under no circumstances|before pushing|force[- ]push)\b/i;
@@ -99,6 +104,8 @@ export function checkText(text: string): string {
 }
 const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 
+const replacedOf = (v: unknown): ReplacedNote[] => (Array.isArray(v) ? v : [])
+  .filter((n: any) => n && typeof n.where === "string" && typeof n.text === "string").map((n: any) => ({ where: n.where, text: n.text }));
 const empty = (): RulesFile => ({ version: 1, rules: [], archive: [], tombstones: [] });
 const isRule = (r: any): r is Rule => !!r && typeof r.id === "string" && typeof r.text === "string" && typeof r.place === "string" && !!kindOf(r.place);
 
@@ -107,9 +114,11 @@ export function loadRules(): RulesFile {
   const raw = readJsonFile(RULES_PATH, null) as any;
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return empty();
   const fix = (r: any) => {
-    const { kind, neverAutoRetire, ...rest } = r;
+    const { kind, neverAutoRetire, replaced, ...rest } = r;
+    const notes = replacedOf(replaced);
     return { ...rest, evidence: Array.isArray(r.evidence) ? r.evidence : [], history: Array.isArray(r.history) ? r.history : [], approvedBy: APPROVERS.includes(r.approvedBy) ? r.approvedBy as ApprovedBy : "you",
-      ...(RULE_KINDS.includes(kind) ? { kind: kind as RuleKind } : {}), ...(neverAutoRetire === true ? { neverAutoRetire: true } : {}) };
+      ...(RULE_KINDS.includes(kind) ? { kind: kind as RuleKind } : {}), ...(neverAutoRetire === true ? { neverAutoRetire: true } : {}),
+      ...(notes.length ? { replaced: notes } : {}) };
   };
   return {
     version: 1,
@@ -166,7 +175,7 @@ function find(file: RulesFile, id: string): Rule {
   return rule;
 }
 
-export function addRule(input: { place: string; text: string; why?: string; skill?: string; evidence?: Evidence[]; approvedBy?: ApprovedBy }): Rule {
+export function addRule(input: { place: string; text: string; why?: string; skill?: string; evidence?: Evidence[]; approvedBy?: ApprovedBy; replaced?: ReplacedNote[] }): Rule {
   const place = checkPlace(input.place);
   const text = checkText(input.text);
   const file = current();
@@ -181,6 +190,7 @@ export function addRule(input: { place: string; text: string; why?: string; skil
     evidence: input.evidence ?? [],
     added: time, approvedBy: input.approvedBy ?? "you",
     history: [{ time, change: "added" }],
+    ...(replacedOf(input.replaced).length ? { replaced: replacedOf(input.replaced) } : {}),
   };
   file.rules.push(rule);
   save(file);
@@ -226,6 +236,16 @@ export function moveRule(id: string, to: string): Rule {
   rule.place = place;
   save(file);
   return rule;
+}
+
+// Its replaced notes are gone from their places: it stops remembering them (in force or archived). True if it held any.
+export function clearReplaced(id: string): boolean {
+  const file = current();
+  const rule = file.rules.find((r) => r.id === id) ?? file.archive.find((r) => r.id === id);
+  if (!rule?.replaced) return false;
+  delete rule.replaced;
+  save(file);
+  return true;
 }
 
 // Out of force, into the archive with the day it was retired. It no longer loads or counts against the cap.

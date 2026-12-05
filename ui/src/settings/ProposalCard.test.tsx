@@ -105,3 +105,18 @@ test("a rule from a PR study says whose review comments it came from, with each 
   expect(card.getByText(/^From a PR study:/).textContent).toBe("From a PR study: review comments by @ines, @omar on #12, #15.");
   expect(card.getAllByRole("link").map((a) => a.getAttribute("href"))).toEqual(["https://github.com/acme/widgets/pull/12", "https://github.com/acme/widgets/pull/15"]);
 });
+
+test("an update that replaces what a note said shows what it replaces, old → new; one against a rule says so", () => {
+  const base = keep as Extract<Proposal, { kind: "keep" }>;
+  const fold: Proposal = { ...base, id: "p7", where: "agent:scribe", name: "Scribe's memory", text: "The dev server runs on port 8080", updates: "The dev server runs on port 3000",
+    lesson: "The dev server runs on port 8080 now", mode: "supersede", replacedSpecifics: ["3000"], replacedBy: ["8080"] };
+  const additive: Proposal = { ...fold, id: "p8", mode: undefined, replacedSpecifics: undefined, replacedBy: undefined };
+  const against: Proposal = { ...base, id: "p9", text: "Don't deploy to staging first any more", near: "Deploy to staging before every release", mode: "supersede" };
+  cards([fold, additive, against]);
+  const [f, a, r] = screen.getAllByRole("listitem").filter((li) => li.classList.contains("mem-wait")).map((li) => within(li));
+  expect(f.getByText(/^Replaces:/).textContent).toBe("Replaces: 3000 → 8080");
+  expect(f.getByText("3000").tagName).toBe("CODE");
+  expect(a.queryByText(/^Replaces:/)).toBeNull();
+  expect(r.getByText(/changes what a rule in force says/).textContent).toBe("This changes what a rule in force says: “Deploy to staging before every release”.");
+  expect(r.queryByText(/reads much like/)).toBeNull();
+});

@@ -565,3 +565,93 @@ test("find in one place doesn't put a group to you again: remembered as not one 
   assert.deepEqual([again.skipped.waiting, again.calls, again.ids], [1, 0, []]);
   assert.equal(k.proposals().length, 1, "nothing proposed twice");
 });
+
+// ---------- Where a crew member's note was kept, and the evidence window ----------
+test("a crew member's note kept in a project's conversation counts for that project: two of A's notes and Scout's from A make a rule for A", async () => {
+  reset();
+  const c = await import("../projects/conversations.service.ts");
+  const { setProjectNotes } = await import("../projects/projects.service.ts");
+  const { recordTurn } = await import("../../stores/threads.store.ts");
+  const { logKept } = await import("../../stores/memlog.store.ts");
+  const a = c.addProject({ name: "Alpha" });
+  recordTurn({ thread: "ta1", expedition: "ta1", agent: "scout", direct: false, task: "deploy", reply: "done", status: "done" });
+  c.fileConversation("ta1", a.id);
+  setProjectNotes(a.id, "- 2026-11-05 Deploy previews go to the staging bucket\n- 2026-11-06 Deploy previews need the staging token");
+  writeMemory("scout", "- 2026-11-07 Deploy previews: staging bucket, staging token first");
+  logKept("agent:scout", "Deploy previews: staging bucket, staging token first", "remember", "ta1", undefined, a.id);
+
+  const pieces = E.livePieces().filter((p) => /Deploy previews/.test(p.text));
+  assert.equal(pieces.length, 3);
+  const scouts = pieces.find((p) => p.where === "agent:scout")!;
+  assert.deepEqual([scouts.agent, scouts.project, scouts.keptIn], ["scout", undefined, a.id], "kept in A, but not A's: project stays unset");
+  assert.equal(E.placeFor(pieces), `project:${a.id}`);
+
+  // Notes from two projects have no one project: camp.
+  const b = c.addProject({ name: "Beta" });
+  assert.equal(E.placeFor(E.piecesFrom([
+    { where: `project:${a.id}`, text: "x", date: "2026-11-05" },
+    { where: `project:${b.id}`, text: "y", date: "2026-11-06" },
+    { where: "agent:scout", text: "z", date: "2026-11-07", keptIn: a.id },
+  ], [])), "camp");
+  // A crew member's note with no project known stays only the crew member's.
+  assert.equal(E.piecesFrom([{ where: "agent:scout", text: "z" }], [])[0].keptIn, undefined);
+  writeMemory("scout", "");
+  setProjectNotes(a.id, "");
+});
+
+test("crew notes alone are never a project's, wherever they were kept", () => {
+  const crew = E.piecesFrom([
+    { where: "agent:scout", text: "x", date: "2026-11-05", keptIn: "pa" },
+    { where: "agent:artificer", text: "y", date: "2026-11-06", keptIn: "pa" },
+  ], []);
+  assert.equal(E.placeFor(crew), "camp", "two crew members, no project note: camp as before");
+  assert.equal(E.placeFor(crew.slice(0, 1)), "agent:scout");
+});
+
+test("a project's rule doesn't reach a crew member's note kept in that project, so it isn't dropped", async () => {
+  reset();
+  writeMemory("scout", "- 2026-11-03 Sign your commits");
+  const rule = R.addRule({ place: "project:pa", text: "Sign every commit with git commit -S" });
+  const pieces = E.piecesFrom([{ where: "agent:scout", text: "Sign your commits", date: "2026-11-03", keptIn: "pa" }], []);
+  assert.equal(E.reaches(rule.place, pieces[0]), false);
+  const r = await E.runEngine({ pieces, rules: [rule], likeness: byTopic, ask: drafter(), propose: false });
+  assert.equal(r.outcomes.filter((o) => o.kind === "drop").length, 0, "Scout keeps the lesson for every other project");
+  writeMemory("scout", "");
+});
+
+test("the project a note was kept in is the one at keep time; re-filing its conversation later doesn't move it", async () => {
+  reset();
+  const c = await import("../projects/conversations.service.ts");
+  const { recordTurn } = await import("../../stores/threads.store.ts");
+  const { appendMemory } = await import("./memory.service.ts");
+  const { withExpedition } = await import("../run/context.service.ts");
+  const a = c.addProject({ name: "Gamma" }), b = c.addProject({ name: "Delta" });
+  recordTurn({ thread: "tg1", expedition: "tg1", agent: "scout", direct: false, task: "x", reply: "y", status: "done" });
+  c.fileConversation("tg1", a.id);
+  await withExpedition({ id: "tg1", project: a.id }, async () => { appendMemory("scout", "Tag releases from the release branch", "remember"); });
+  c.moveConversation("tg1", b.id);
+  const scouts = E.livePieces().find((p) => p.text === "Tag releases from the release branch")!;
+  assert.equal(scouts.keptIn, a.id);
+
+  // An older note with no project recorded falls back to its conversation's filing now.
+  const { logKept } = await import("../../stores/memlog.store.ts");
+  writeMemory("scout", "- 2026-11-08 Old lesson with no project recorded");
+  logKept("agent:scout", "Old lesson with no project recorded", "remember", "tg1");
+  assert.equal(E.livePieces().find((p) => p.text === "Old lesson with no project recorded")!.keptIn, b.id);
+  writeMemory("scout", "");
+});
+
+test("the night weighs the last 90 days of evidence, and notes however old", () => {
+  reset();
+  assert.equal(E.EVIDENCE_WINDOW_DAYS, 90);
+  const now = Date.parse("2026-12-05T12:00:00.000Z");
+  writeFileSync(EVIDENCE_PATH, [
+    { time: "2026-08-01T09:00:00.000Z", kind: "correction", how: "followup", text: "an old correction about pushing", ref: "signals.jsonl@old" },
+    { time: "2026-11-20T09:00:00.000Z", kind: "correction", how: "followup", text: "a new correction about pushing", ref: "signals.jsonl@new" },
+  ].map((l) => JSON.stringify(l)).join("\n") + "\n");
+  writeMemory("artificer", "- 2025-01-02 A note from long ago about pushing");
+  const texts = E.livePieces(now).map((p) => p.text);
+  assert.ok(texts.includes("a new correction about pushing"));
+  assert.ok(!texts.includes("an old correction about pushing"), "evidence older than 90 days is left out");
+  assert.ok(texts.includes("A note from long ago about pushing"), "notes aren't windowed");
+});
