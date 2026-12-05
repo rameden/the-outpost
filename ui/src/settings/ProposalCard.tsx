@@ -4,6 +4,15 @@ import { say } from "../services/bus.service.ts";
 import type { Proposal } from "../types/camp.ts";
 import { PrSource } from "../components/PrSource.tsx";
 import { RuleCard } from "./RuleCard.tsx";
+import { HoldNote } from "./AutoChanges.tsx";
+
+// What a draft left out of the lines it replaces (lossless.service.ts), when it left anything out; a
+// piece put back while editing the draft drops off the list.
+function Lost({ missing: all, draft }: { missing?: string[]; draft: string }) {
+  const missing = all?.filter((m) => !draft.includes(m));
+  if (!missing?.length) return null;
+  return <div className="mem-warn" role="status">The draft leaves out {missing.length === 1 ? "something" : `${missing.length} things`} the lines say: {missing.map((m, i) => <span key={i}>{i ? ", " : ""}<code>{m}</code></span>)}. Put {missing.length === 1 ? "it" : "them"} back before you approve, or keep the lines as they are.</div>;
+}
 
 const linesOf = (text: string) => text.split("\n").map((l) => l.trim()).filter((l) => l.startsWith("-")).map((l) => l.replace(/^-\s*/, ""));
 
@@ -25,12 +34,38 @@ function NoteCard({ p, refresh }: { p: Exclude<Proposal, { kind: "rule" }>; refr
     catch (e) { setError(errorText(e)); refresh(); }
     setBusy(false);
   };
+  // A fold: the suggestion comes close to a note already kept, so it's put to you as that note, updated.
+  if (p.kind === "keep" && p.updates) {
+    return (
+      <li className="mem-wait" aria-label={`An update to a note in ${p.name}`}>
+        <div className="mem-wait-head"><b>Update this note?</b><span>in {p.name}{p.thread && <> · from <button type="button" className="linkish" onClick={() => say({ do: "open-conversation", id: p.thread! })}>{p.title || "a conversation"}</button></>}</span></div>
+        <div className="rule-side">
+          <span className="rule-tag">The note now</span>
+          <ul className="rule-before"><li>{p.updates}</li></ul>
+        </div>
+        {p.lesson && p.lesson !== p.text && <p className="mem-wait-note">What was learned: {p.lesson}</p>}
+        <div className="rule-side">
+          <span className="rule-tag">Becomes</span>
+          <textarea rows={2} value={text} aria-label="The note, updated" onChange={(ev) => setText(ev.target.value)} />
+        </div>
+        <Lost missing={p.lossless?.missing} draft={text} />
+        <HoldNote p={p} />
+        <div className="mem-wait-actions">
+          <button type="button" className="btn small primary" disabled={busy || !text.trim()} onClick={() => settle("approve")}>Update it</button>
+          <button type="button" className="btn small" disabled={busy} onClick={() => settle("dismiss")}>Leave it as it is</button>
+        </div>
+        {error && <div className="form-error" role="alert">{error}</div>}
+      </li>
+    );
+  }
   if (p.kind === "keep") {
     return (
       <li className="mem-wait" aria-label={`Suggested for ${p.name}`}>
         <div className="mem-wait-head"><b>Worth keeping?</b><span>for {p.name}{p.thread && <> · from <button type="button" className="linkish" onClick={() => say({ do: "open-conversation", id: p.thread! })}>{p.title || "a conversation"}</button></>}</span></div>
         {p.source && <p className="mem-wait-note">From a PR study: <PrSource source={p.source} />.</p>}
+        {p.near && <p className="mem-wait-note">This reads much like what's already kept: “{p.near}”.</p>}
         <textarea rows={2} value={text} aria-label="What to keep" onChange={(ev) => setText(ev.target.value)} />
+        <HoldNote p={p} />
         <div className="mem-wait-actions">
           <button type="button" className="btn small primary" disabled={busy || !text.trim()} onClick={() => settle("approve")}>Keep it</button>
           <button type="button" className="btn small" disabled={busy} onClick={() => settle("dismiss")}>Don't keep</button>
@@ -39,17 +74,20 @@ function NoteCard({ p, refresh }: { p: Exclude<Proposal, { kind: "rule" }>; refr
       </li>
     );
   }
-  // Two lines you asked to merge (on the memory map): the one line drafted to take their place.
+  // Lines to merge (picked on the memory map, or found alike): the fewer lines drafted to take their place.
   if (p.kind === "merge") {
+    const n = p.lines.length, into = text.split("\n").filter((l) => l.trim()).length;
     return (
       <li className="mem-wait" aria-label={`A merge in ${p.name}`}>
-        <div className="mem-wait-head"><b>Merge these two?</b><span>in {p.name}</span></div>
+        <div className="mem-wait-head"><b>Merge these {n === 2 ? "two" : n}?</b><span>in {p.name} · {n} lines to {into}</span></div>
         <ul className="mem-left">{p.lines.map((l, i) => <li key={i}>{l}</li>)}</ul>
-        <p className="mem-wait-note">Drafted by the smallest model to say what both say. Approve it and it takes both lines' place; you can edit it here first.</p>
-        <textarea rows={2} value={text} aria-label="The merged line" onChange={(ev) => setText(ev.target.value)} />
+        <p className="mem-wait-note">Drafted by the smallest model to say what {n === 2 ? "both say" : "they all say"}, one note a line. Approve it and it takes {n === 2 ? "both lines'" : `all ${n} lines'`} place; you can edit it here first.</p>
+        <textarea rows={Math.max(2, into + 1)} value={text} aria-label="The merged line" onChange={(ev) => setText(ev.target.value)} />
+        <Lost missing={p.lossless?.missing} draft={text} />
+        <HoldNote p={p} />
         <div className="mem-wait-actions">
           <button type="button" className="btn small primary" disabled={busy || !text.trim()} onClick={() => settle("approve")}>Merge them</button>
-          <button type="button" className="btn small" disabled={busy} onClick={() => settle("dismiss")}>Keep both</button>
+          <button type="button" className="btn small" disabled={busy} onClick={() => settle("dismiss")}>{n === 2 ? "Keep both" : "Keep them all"}</button>
         </div>
         {error && <div className="form-error" role="alert">{error}</div>}
       </li>

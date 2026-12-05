@@ -9,6 +9,7 @@ import { emit } from "../run/events.service.js";
 import type { CrewId } from "../crew/crew.service.js";
 import { DEFAULT_PACK, isPack } from "../../shared/packs.js";
 import { oneLine } from "../../utils/text.js";
+import { AUTO_SETTINGS, type AutoSetting } from "../memory/levels.service.js";
 
 export const SETTINGS_PATH = "camp/settings.json";
 export type Effort = "low" | "medium" | "high" | "xhigh" | "max";
@@ -61,7 +62,7 @@ type Settings = {
   linearWrite?: JiraWrite; // what the camp may write to Linear (linear.service.ts): the same moments as Jira's; nothing unless "on"
   providersApproved?: string[];             // other providers you've said may be sent confidential projects' work (approved where you work, say)
   smallModel?: string;                      // what does the camp's own small jobs (titles, tidying a memory, suggestions): a Claude model, or "<provider>:<model>", or "auto"
-  memoryCare?: { tidy?: boolean; suggest?: boolean }; // looking after what the crew remembers (see keeping.service.ts)
+  memoryCare?: { tidy?: boolean; suggest?: boolean; auto?: AutoSetting }; // looking after what the crew remembers (see keeping.service.ts; auto: levels.service.ts)
   semanticRecall?: boolean;                 // false: memory is found by words alone (see meaning.service.ts). On unless turned off.
   // The learning loop: the review that proposes memory and skills while a run goes (review.ts), and the curator that shelves skills nobody uses (curator.service.ts).
   learning?: { review?: boolean; every?: number; curator?: boolean; staleDays?: number; archiveDays?: number; everyDays?: number };
@@ -444,12 +445,15 @@ export function setSemanticRecall(on: boolean) {
 // have the smallest model draft a merged version for you to approve (on unless you turn it off;
 // it runs rarely). suggest: after each run, have it propose up to three things worth keeping
 // (off unless you turn it on: it's a small call on every run).
-export const memoryCare = (): { tidy: boolean; suggest: boolean } => ({ tidy: read().memoryCare?.tidy !== false, suggest: read().memoryCare?.suggest === true });
-export function setMemoryCare(c: { tidy?: unknown; suggest?: unknown }) {
+export const memoryCare = (): { tidy: boolean; suggest: boolean; auto: AutoSetting } => ({ tidy: read().memoryCare?.tidy !== false, suggest: read().memoryCare?.suggest === true, auto: memoryAuto() });
+// How much of memory's upkeep happens on its own (levels.service.ts): off, notes only, or notes and rules (the default: levels 1 and 2 on).
+export const memoryAuto = (): AutoSetting => { const a = read().memoryCare?.auto; return a && AUTO_SETTINGS.includes(a) ? a : "notes+rules"; };
+export function setMemoryCare(c: { tidy?: unknown; suggest?: unknown; auto?: unknown }) {
   const s = load();
   const now = memoryCare();
+  const auto = AUTO_SETTINGS.includes(c.auto as AutoSetting) ? c.auto as AutoSetting : now.auto;
   const next = { tidy: typeof c.tidy === "boolean" ? c.tidy : now.tidy, suggest: typeof c.suggest === "boolean" ? c.suggest : now.suggest };
-  const kept = { ...(next.tidy ? {} : { tidy: false }), ...(next.suggest ? { suggest: true } : {}) };
+  const kept = { ...(next.tidy ? {} : { tidy: false }), ...(next.suggest ? { suggest: true } : {}), ...(auto !== "notes+rules" ? { auto } : {}) };
   if (Object.keys(kept).length) s.memoryCare = kept; else delete s.memoryCare;
   save(s);
 }

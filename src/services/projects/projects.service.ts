@@ -23,7 +23,7 @@ import { questCost, recentQuests } from "../../stores/questlog.store.js";
 import { allTurns } from "../../stores/threads.store.js";
 import { campPath, type Tool } from "../../tools/tools.tool.js";
 import { writeAtomic } from "../../utils/atomic.js";
-import { clipEntry, fitMemory, tooLong, type Meaning } from "../memory/memfit.service.js";
+import { cleanEntry, fitMemory, tooLong, type Meaning } from "../memory/memfit.service.js";
 import { logRelevant } from "../../stores/recalllog.store.js";
 import { SAFE_ID, today } from "../../utils/helpers.js";
 import { w } from "../crew/words.service.js";
@@ -61,8 +61,8 @@ export function addProjectNote(id: string, text: string, how: KeptHow = "remembe
   if (!SAFE_ID.test(id)) throw new Error("No such project.");
   mkdirSync(dir(id), { recursive: true });
   const path = join(dir(id), "notes.md");
-  const line = clipEntry(text);
-  if (!line) return;
+  const line = cleanEntry(text);
+  if (!line) return; // nothing but a date, or nothing at all: refused
   const prior = existsSync(path) ? readFileSync(path, "utf8").replace(/\n+$/, "") : "";
   writeAtomic(path, (prior ? prior + "\n" : "") + `- ${today()} ${line}\n`);
   noteWritten();

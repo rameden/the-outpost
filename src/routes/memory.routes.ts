@@ -12,14 +12,14 @@ import { noSuch } from "../services/crew/words.service.js";
 import { writeMemory } from "../services/memory/memory.service.js";
 import { WIKI_DIR, saveWikiPage, removeWikiPage } from "../services/memory/wiki.service.js";
 import { setLearning } from "../services/outposts/settings.service.js";
-import { forgetLine, proposeMerge, proposeTidy, settleProposal } from "../services/memory/keeping.service.js";
+import { forgetLine, proposeMerge, proposeTidy, raiseBreaker, settleProposal, undoChange } from "../services/memory/keeping.service.js";
 import { draftSkill } from "../services/skills/forge.service.js";
 import { memoryGraph, memoryWhy } from "../services/memory/memgraph.service.js";
 import { logKept, writeAbout } from "../stores/memlog.store.js";
 import { placeHealth, ruleHealth } from "../stores/rulehealth.store.js";
 import { kindOf, type RulePlace } from "../stores/rules.store.js";
 import { fixableOr, refuse, send } from "../utils/http.js";
-import { optionalText, sent, text, whole } from "../utils/body.js";
+import { optionalText, sent, strings, text, whole } from "../utils/body.js";
 import { get, notFound, post, type Route } from "./router.js";
 
 // What the memory services throw: an error you can put right, or a place in memory that isn't there, is a 400.
@@ -77,12 +77,19 @@ export const memoryRoutes: Route[] = [
   }, { fails: memoryFault }),
   post("/api/memory/forget", { where: text, line: text }, ({ res, body }) => send(res, 200, { ok: forgetLine(body.where, body.line) }), { fails: memoryFault }),
   post("/api/memory/tidy", { where: text }, async ({ res, body }) => send(res, 200, { ok: true, proposal: await proposeTidy(body.where) }), { fails: memoryFault }),
-  // { where, a, b }: draft one line in place of two of the same place, to approve.
-  post("/api/memory/merge", { where: text, a: text, b: text }, async ({ res, body }) => send(res, 200, { ok: true, proposal: await proposeMerge(body.where, body.a, body.b) }), { fails: memoryFault }),
+  // { where, lines } (2 to 6 lines of one place; or { where, a, b }, two): draft fewer lines in their place, to approve.
+  post("/api/memory/merge", { where: text, lines: strings, a: optionalText, b: optionalText }, async ({ res, body }) => {
+    const lines = body.lines ?? [body.a, body.b].filter((l): l is string => typeof l === "string");
+    return send(res, 200, { ok: true, proposal: await proposeMerge(body.where, lines) });
+  }, { fails: memoryFault }),
+  // The levels (levels.service.ts): undo an automatic change ({ id }), within its 7 days; raise a kind
+  // or source the breaker took down a level ({ key }), so it acts on its own again.
+  post("/api/memory/auto/undo", { id: text }, ({ res, body }) => send(res, 200, { ok: true, change: undoChange(body.id) }), { fails: memoryFault }),
+  post("/api/memory/auto/raise", { key: text }, ({ res, body }) => { raiseBreaker(body.key); return send(res, 200, { ok: true }); }, { fails: memoryFault }),
   // A rule change takes why (your edit of it) and reason (why you turned it down) too.
   post("/api/memory/proposal", { id: text, action: sent, text: optionalText, why: optionalText, reason: optionalText }, ({ res, body }) =>
     send(res, 200, settleProposal(body.id, body.action === "approve" ? "approve" : "dismiss", body.text, { why: body.why, reason: body.reason, draftSkill })), { fails: memoryFault }),
-  post("/api/memory/care", { tidy: sent, suggest: sent }, ({ res, body }) => { setMemoryCare({ tidy: body.tidy, suggest: body.suggest }); return send(res, 200, { ok: true, memoryCare: memoryCare() }); }, { fails: memoryFault }),
+  post("/api/memory/care", { tidy: sent, suggest: sent, auto: sent }, ({ res, body }) => { setMemoryCare({ tidy: body.tidy, suggest: body.suggest, auto: body.auto }); return send(res, 200, { ok: true, memoryCare: memoryCare() }); }, { fails: memoryFault }),
 
   post("/api/memory/meaning", { on: sent }, ({ res, body }) => {
     setSemanticRecall(body.on !== false);

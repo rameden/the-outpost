@@ -8,7 +8,7 @@ import { logError } from "../stores/errlog.store.js";
 import { promoteRun } from "../services/reports/promote.service.js";
 import { weekReport } from "../services/reports/weekly.service.js";
 import { isRunning } from "../services/run/queue.service.js";
-import { waitingOnYou } from "../services/jobs/ticks.service.js";
+import { memoryNow, waitingOnYou } from "../services/jobs/ticks.service.js";
 import { homePage } from "../services/reports/home.service.js";
 import { refuse, send } from "../utils/http.js";
 import { optionalText, sent, text } from "../utils/body.js";
@@ -52,7 +52,7 @@ export const reportsRoutes: Route[] = [
   }),
 
   // Write today's brief now (it replaces this morning's; nothing is announced).
-  post("/api/brief", async ({ res }) => send(res, 200, await writeBrief({ running: isRunning, waiting: waitingOnYou() }))),
+  post("/api/brief", async ({ res }) => send(res, 200, await writeBrief({ running: isRunning, waiting: waitingOnYou(), memory: memoryNow() }))),
 
   // Hold a project's retro for a week now ({ id, week? }).
   post("/api/retro", { id: text, week: optionalText }, async ({ res, body }) => send(res, 200, await runRetro(body.id, body.week)), { fails: 400 }),

@@ -311,7 +311,7 @@ export const keepingProposer: Proposer = {
   async merge(o) {
     if (o.lines.length !== 1 || o.lines[0].from.length !== 2) return null;
     const [a, b] = o.lines[0].from, text = o.lines[0].text;
-    return (await proposeMerge(o.where, a, b, async () => text)).id;
+    return (await proposeMerge(o.where, [a, b], async () => text)).id;
   },
   drop(o) {
     return proposeRule({ change: "reword", rules: [o.rule.id], text: o.rule.text, replaces: o.notes, evidence: o.evidence, by: "engine" }).id;

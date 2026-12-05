@@ -200,6 +200,26 @@ export async function pairsByMeaning(texts: string[], at = SAME_AT): Promise<{ a
   } catch { return []; }
 }
 
+// How close one text is to each of some others by meaning (a cosine, 0 to 1), embedding any that
+// have no vector yet. undefined for one that can't be had; all undefined when meaning is off.
+// For the keep-time checks (keeping.service.ts: is a suggestion a note already kept, or close enough to fold in?).
+// On a real camp's memory, the same lesson reworded scored 0.59 to 0.70 and unrelated lines in one file 0.52 or below.
+export async function likenessTo(text: string, others: string[]): Promise<(number | undefined)[]> {
+  try {
+    if (!semanticOn() || !text.trim() || !others.length) return others.map(() => undefined);
+    const all = [text, ...others];
+    const have = store();
+    const missing = [...new Set(all.filter((t) => t.trim() && !have.has(t)))];
+    if (missing.length) {
+      const got = await embedTexts(missing);
+      if (got) putVectors(MODEL_KEY, MODEL.dims, missing.map((t, n) => ({ text: t, vector: got[n] })));
+    }
+    const now = store();
+    const v = now.of(text);
+    return others.map((o) => { const u = now.of(o); return v && u ? cosine(v, u) : undefined; });
+  } catch { return others.map(() => undefined); }
+}
+
 // A text's vector as it's kept now, for whoever compares many at once (the map). Undefined when meaning is off.
 export function vectorOf(): ((text: string) => Float32Array | undefined) | undefined {
   try {

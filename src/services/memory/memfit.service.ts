@@ -127,6 +127,21 @@ export function clipEntry(entry: string): string {
   for (const ch of text) { if (out.length + ch.length > ENTRY_MAX - 1) break; out += ch; }
   return out.trimEnd() + "…";
 }
+// A note's own words as it's about to be kept: on one line, with any dash and date it was written
+// with taken off (the writer dates it today, so a date already there would be doubled), a date cut
+// short ("2026-11-") included, then clipped like clipEntry. "" when nothing is left: an empty entry
+// is refused, never kept as a bare date.
+export function cleanEntry(entry: string): string {
+  const text = undated(oneLine(entry).replace(/^-\s+/, ""));
+  return text ? clipEntry(text) : "";
+}
+// A note's words with any dates in front taken off (a whole one or one cut short, as many as there
+// are), or "" when there's nothing but dates and punctuation.
+export function undated(text: string): string {
+  const off = text.replace(/^(?:\d{4}-\d{2}(?:-\d{0,2})?(?!\d)\s*)+/, "");
+  const words = (off === text ? text : off.replace(/^[:\s]+/, "")).trim();
+  return /[\p{L}\p{N}]/u.test(words) ? words : "";
+}
 // What an agent is told when the note it wants kept is too long. It's asked to shorten it itself
 // and nothing is saved, so a note is never cut behind its back and reported as remembered.
 export function tooLong(entry: string): string | null {

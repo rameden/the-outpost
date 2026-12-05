@@ -310,7 +310,7 @@ test("after a run, suggestions wait for you: at most three, nothing already kept
 });
 
 test("after a run: suggestions only if you've turned them on; a tidy only when a memory is nearly full, and not twice a day", async () => {
-  assert.deepEqual(memoryCare(), { tidy: true, suggest: false });
+  assert.deepEqual(memoryCare(), { tidy: true, suggest: false, auto: "notes+rules" });
   const run = { run: "s1", who: "scout", project: "general", task: "Look something up", reply: "Here is a long enough answer about what was found in the sources." };
   let calls = 0;
   const ask = async (system: string) => { calls++; return /tidy/.test(system) ? "- 2026-04-01 Everything, merged" : '[{"where":"me","text":"Quote the source for every figure"}]'; };
@@ -333,7 +333,7 @@ test("after a run: suggestions only if you've turned them on; a tidy only when a
   await k.afterRun(run, ask);
   assert.equal(calls, 2, "and you said no: it isn't drafted again the same day");
   setMemoryCare({ tidy: false });
-  assert.deepEqual(memoryCare(), { tidy: false, suggest: false });
+  assert.deepEqual(memoryCare(), { tidy: false, suggest: false, auto: "notes+rules" });
   // A model that fails is never the run's problem.
   setMemoryCare({ suggest: true, tidy: true });
   await k.afterRun(run, async () => { throw new Error("the model is down"); });
@@ -447,7 +447,7 @@ test("recall miss is logged; near-duplicate suggestions are skipped; session dig
   assert.deepEqual(readFileSync(missPath, "utf8").trim().split("\n").map((l) => JSON.parse(l).query), ["three", "four"]);
 
   writeMemory("warden", "- 2026-01-01 Always run the security checklist before merging\n- 2026-01-02 Prefer small pull requests");
-  const added = k.proposeKeeps([
+  const added = await k.proposeKeeps([
     { where: "agent:warden", text: "Always run the security checklist before you merge" }, // alike the first
     { where: "agent:warden", text: "Document every exception to the checklist" },
   ]);
@@ -457,30 +457,30 @@ test("recall miss is logged; near-duplicate suggestions are skipped; session dig
 
   // What the note about you already says is kept for everyone: it isn't suggested for anywhere else.
   writeAbout("- 2026-11-30 Never push directly to main; use a PR/branch workflow and ensure the PR head matches the pushed commit.");
-  assert.deepEqual(k.proposeKeeps([
+  assert.deepEqual(await k.proposeKeeps([
     { where: `project:${web.id}`, text: "Never push directly to main; use a PR/branch workflow and ensure the PR head matches the pushed commit." },
     { where: "agent:warden", text: "Never push to main; use a PR/branch workflow and push from the feature branch" },
   ]), []);
 
   // A suggestion you turned down isn't put to you again, for that place or any other, and the
   // same lesson waiting for another place goes with it.
-  const [a, b] = k.proposeKeeps([
+  const [a, b] = await k.proposeKeeps([
     { where: `project:${web.id}`, text: "Squash every branch into one commit before review" },
     { where: "agent:scribe", text: "Squash every branch into one commit before the review" },
   ]);
   assert.ok(a && b);
   k.settleProposal(a.id, "dismiss");
   assert.ok(!k.proposals().some((p) => p.id === b.id), "the copy waiting for the Scribe went too");
-  assert.deepEqual(k.proposeKeeps([{ where: "agent:artificer", text: "Squash every branch into one commit before review" }]), []);
+  assert.deepEqual(await k.proposeKeeps([{ where: "agent:artificer", text: "Squash every branch into one commit before review" }]), []);
 
   // Kept in the note about you, the same lesson waiting for anywhere else is answered with it.
   // (Waiting for the note about you already, it isn't offered for one crew member too.)
-  const [c2, c1] = k.proposeKeeps([
+  const [c2, c1] = await k.proposeKeeps([
     { where: "agent:artificer", text: "Name every branch after its ticket" },
     { where: "about", text: "Name branches after the ticket they're for" },
   ]);
   assert.ok(c1 && c2);
-  assert.deepEqual(k.proposeKeeps([{ where: "agent:scout", text: "Name each branch after the ticket it's for" }]), []);
+  assert.deepEqual(await k.proposeKeeps([{ where: "agent:scout", text: "Name each branch after the ticket it's for" }]), []);
   k.settleProposal(c1.id, "approve");
   assert.ok(!k.proposals().some((p) => p.id === c2.id));
 

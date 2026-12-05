@@ -115,6 +115,8 @@
   {"method":"POST","path":"/api/login/link","match":"exact","public":false,"keyInAddress":false,"thisMachineOnly":false},
   {"method":"POST","path":"/api/memory/","match":"prefix","public":false,"keyInAddress":false,"thisMachineOnly":false},
   {"method":"POST","path":"/api/memory/about","match":"exact","public":false,"keyInAddress":false,"thisMachineOnly":false},
+  {"method":"POST","path":"/api/memory/auto/raise","match":"exact","public":false,"keyInAddress":false,"thisMachineOnly":false},
+  {"method":"POST","path":"/api/memory/auto/undo","match":"exact","public":false,"keyInAddress":false,"thisMachineOnly":false},
   {"method":"POST","path":"/api/memory/care","match":"exact","public":false,"keyInAddress":false,"thisMachineOnly":false},
   {"method":"POST","path":"/api/memory/forget","match":"exact","public":false,"keyInAddress":false,"thisMachineOnly":false},
   {"method":"GET","path":"/api/memory/graph","match":"exact","public":false,"keyInAddress":false,"thisMachineOnly":false},

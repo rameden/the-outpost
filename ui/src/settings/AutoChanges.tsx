@@ -1,0 +1,73 @@
+// What memory's upkeep did on its own (the levels: keeping.service.ts, levels.service.ts), at the top of
+// the Memory page: the last 7 days of automatic changes, each with an undo; the changes waiting out
+// their 24 hours, each with a way to stop it or apply it now; and the kinds and sources that are
+// asking again since you undid or vetoed two of theirs, each with a way to let it act again.
+// HoldNote is the line a waiting card carries when the levels decided on it.
+
+import { useState } from "react";
+import { api, errorText } from "../services/api.service.ts";
+import type { CampState, Proposal } from "../types/camp.ts";
+import { dateTime, timeOfDay } from "../utils/format.ts";
+
+type Auto = NonNullable<CampState["memoryAuto"]>;
+// "today, 3:40 PM", or the date and time (month first).
+const when = (iso: string) => (new Date(iso).toDateString() === new Date().toDateString() ? `today, ${timeOfDay(iso)}` : dateTime(iso));
+
+export function HoldNote({ p }: { p: Proposal }) {
+  if (p.hold) return <p className="mem-wait-note upkeep-hold">Applies on its own {when(p.hold.until)} unless you turn it down ({p.hold.why}).</p>;
+  if (p.mark && p.level === 3 && p.levelWhy) return <p className="mem-wait-note">Put to you because {p.levelWhy}.</p>;
+  return null;
+}
+
+export function AutoChanges({ auto, refresh }: { auto?: Auto; refresh: () => void }) {
+  const [busy, setBusy] = useState("");
+  const [error, setError] = useState("");
+  if (!auto || (!auto.changes.length && !auto.held.length && !auto.breakers.length)) return null;
+  const act = async (key: string, path: string, body: object) => {
+    setBusy(key); setError("");
+    try { await api(path, body); } catch (e) { setError(errorText(e)); }
+    setBusy(""); refresh();
+  };
+  const live = auto.changes.filter((c) => !c.undone).length;
+  return (
+    <section className="upkeep-strip" aria-label="Changed on its own">
+      <h4 className="set-sub">Changed on its own <span className="meta">last 7 days{live ? ` · ${live}` : ""}</span></h4>
+      {auto.setting === "off" && <p className="set-note">Changes on their own are off in Settings → Memory: everything asks you.</p>}
+      {auto.breakers.length > 0 && (
+        <ul className="upkeep-list" aria-label="Asking again">
+          {auto.breakers.map((b) => (
+            <li key={b.key}>
+              <span><b>{b.says}</b> <span className="meta">ask you again: you undid or turned down two of them this week.</span></span>
+              <button type="button" className="btn small" disabled={!!busy} onClick={() => void act(b.key, "/api/memory/auto/raise", { key: b.key })}>Let it act on its own again</button>
+            </li>
+          ))}
+        </ul>
+      )}
+      {auto.held.length > 0 && (
+        <ul className="upkeep-list" aria-label="Waiting out its 24 hours">
+          {auto.held.map((h) => (
+            <li key={h.id}>
+              <span>{h.says} <span className="meta">· {h.name} · applies {when(h.until)} unless you say no</span></span>
+              <span className="upkeep-acts">
+                <button type="button" className="btn small" disabled={!!busy} onClick={() => void act(h.id, "/api/memory/proposal", { id: h.id, action: "dismiss" })}>Stop it</button>
+                <button type="button" className="linkish" disabled={!!busy} onClick={() => void act(h.id, "/api/memory/proposal", { id: h.id, action: "approve" })}>Apply now</button>
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+      {auto.changes.length > 0 && (
+        <ul className="upkeep-list" aria-label="Automatic changes">
+          {auto.changes.map((c) => (
+            <li key={c.id} className={c.undone ? "undone" : undefined}>
+              <span>{c.says} <span className="meta">· {c.name} · {when(c.time)}{c.how === "unvetoed" ? ", after 24 hours with no veto" : ""}</span></span>
+              {c.undone ? <span className="meta">Undone</span>
+                : <button type="button" className="btn small" disabled={!!busy} aria-label={`Undo: ${c.says}`} onClick={() => void act(c.id, "/api/memory/auto/undo", { id: c.id })}>{busy === c.id ? "Undoing…" : "Undo"}</button>}
+            </li>
+          ))}
+        </ul>
+      )}
+      {error && <div className="form-error" role="alert">{error}</div>}
+    </section>
+  );
+}

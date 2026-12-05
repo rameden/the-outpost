@@ -19,7 +19,7 @@ import { DEFAULT_ALLOW } from "../run/shell.service.js";
 import { loadGoals } from "../run/goals.service.js";
 import { CREW, CREW_IDS, ownOf, activePack, packsLeftOut, currentName, type CrewId } from "../crew/crew.service.js";
 import { readMemory, recentSessions, listOutputs, workspace, ensureWorkspace } from "../memory/memory.service.js";
-import { memoryOverview, migratePins, proposals } from "../memory/keeping.service.js";
+import { autoState, fixDates, memoryOverview, migratePins, proposals } from "../memory/keeping.service.js";
 import { reviews as learningReviews } from "../memory/learning.service.js";
 import { unratedRuns } from "../memory/feedback.service.js";
 import { wikiPages } from "../memory/wiki.service.js";
@@ -216,8 +216,11 @@ async function fullState(full: boolean, historySeen: string | undefined, here: b
     voice: voiceState(),
     // What's remembered, line by line, and what's waiting for your say (keeping.service.ts).
     // (Pinned notes left in old files are offered as rules first, once: migratePins.)
-    memory: none(() => { migratePins(); return memoryOverview(); }),
+    // (Doubled dates and empty notes are put right once too: fixDates, an automatic change you can undo.)
+    memory: none(() => { migratePins(); fixDates(); return memoryOverview(); }),
     memoryProposals: none(() => proposals()),
+    // What memory's upkeep did on its own this week, with undo, and what's waiting out its veto window (levels.service.ts).
+    memoryAuto: none(() => autoState()),
     memories: none(() => CREW_IDS.map((id) => ({ id, name: CREW[id].name, emoji: CREW[id].emoji, memory: readMemory(id), sessions: recentSessions(id, 1000).length }))),
     xp,
     // When the expeditions of the last fortnight that went well finished (Halloween's pumpkins are carved from them).

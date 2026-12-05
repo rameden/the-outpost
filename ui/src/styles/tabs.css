@@ -54,6 +54,10 @@
 .mem-before { margin: 0; max-height: 220px; overflow: auto; padding: 8px 10px; border-radius: 8px; background: var(--surface); font: 12px/1.5 var(--mono); white-space: pre-wrap; color: var(--muted); }
 .mem-care { display: grid; gap: 4px; margin: 0 0 18px; padding: 12px 14px; border: 1px solid var(--border); border-radius: 10px; }
 .mem-care .field-hint { margin: -2px 0 8px 24px; }
+/* The setting for changes made on their own: a select, drawn as Settings draws its others. */
+.mem-care .mem-auto { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: 4px; }
+.mem-care .mem-auto select { font: 14px var(--sans); color: var(--text); padding: 6px 10px; border-radius: 8px; border: 1px solid var(--field); background: var(--surface); }
+.mem-care .mem-auto + .field-hint { margin-left: 0; }
 /* Settings → Skills → Learning: the same box, with numbers you can type inside the hints. */
 .learn-care .field-hint { margin-left: 36px; line-height: 1.9; }
 .learn-count { width: 58px; padding: 2px 6px; margin: 0 2px; font: inherit; color: var(--text); border-radius: 6px; border: 1px solid var(--field); background: var(--surface); }
@@ -163,6 +167,19 @@
 .rule-count.over { color: var(--bad); }
 .rule-why { display: grid; gap: 4px; font-size: 12px; color: var(--muted); }
 .rule-why input { width: 100%; }
+/* What memory's upkeep did on its own (AutoChanges.tsx): one row a change, its undo at the end. */
+.upkeep-strip { margin-bottom: 14px; }
+.upkeep-strip .set-sub .meta { font-weight: 400; margin-left: 4px; }
+.upkeep-list { list-style: none; margin: 6px 0 10px; padding: 0; display: grid; gap: 2px; }
+.upkeep-list li { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 6px 0; border-bottom: 1px solid var(--border); font-size: 13px; }
+.upkeep-list li:last-child { border-bottom: none; }
+.upkeep-list li.undone > span:first-child { color: var(--muted); text-decoration: line-through; text-decoration-color: color-mix(in srgb, var(--muted) 60%, transparent); }
+.upkeep-list .btn, .upkeep-acts { flex: none; }
+.upkeep-acts { display: flex; align-items: center; gap: 10px; }
+.upkeep-hold { color: var(--text); }
+.mem-upkeep { display: flex; align-items: center; gap: 8px; font-size: 14px; margin-top: 6px; }
+.mem-upkeep select { font: 13px var(--sans); color: var(--text); padding: 4px 8px; border-radius: 8px; border: 1px solid var(--field); background: var(--surface); }
+.mem-upkeep select:focus-visible { outline: none; border: 2px solid var(--accent); padding: 3px 7px; }
 .rule-reason { flex: 1; min-width: 200px; }
 .mem-origin .linkish { font-size: 12px; }
 .panel-note { font-size: 13px; color: var(--muted); margin: 0 0 12px; }

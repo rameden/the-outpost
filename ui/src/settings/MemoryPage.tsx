@@ -5,8 +5,8 @@ import { complain } from "../components/StatusLine.tsx";
 
 import { w } from "../utils/words.ts";
 
-// Settings → Memory: the two switches for how the crew looks after its memory, and the one for
-// finding it by meaning. The lines are on the Memory page.
+// Settings → Memory: the two switches for how the crew looks after its memory, how much of that upkeep
+// happens on its own, and the switch for finding it by meaning. The lines are on the Memory page.
 type Meaning = NonNullable<CampState["settings"]["meaning"]>;
 // Where finding by meaning stands, in a sentence.
 function standing(m: Meaning): string {
@@ -20,17 +20,29 @@ function standing(m: Meaning): string {
 }
 
 export function MemoryPage({ S, refresh }: { S: CampState; refresh: () => void }) {
-  const care = S.settings.memoryCare ?? { tidy: true, suggest: false };
-  const setCare = (change: { tidy?: boolean; suggest?: boolean }) => api("/api/memory/care", change).then(refresh, (e) => complain(errorText(e)));
+  const care = S.settings.memoryCare ?? { tidy: true, suggest: false, auto: "notes+rules" as const };
+  const setCare = (change: { tidy?: boolean; suggest?: boolean; auto?: string }) => api("/api/memory/care", change).then(refresh, (e) => complain(errorText(e)));
   const meaning = S.settings.meaning;
   return (
     <>
-      <p className="set-note">What the {w("crew")} remembers, and what's in it, is on the <button type="button" className="linkish" onClick={() => say({ do: "command", name: "memory" })}>Memory page</button>. These two say how it's looked after.</p>
+      <p className="set-note">What the {w("crew")} remembers, and what's in it, is on the <button type="button" className="linkish" onClick={() => say({ do: "command", name: "memory" })}>Memory page</button>. These say how it's looked after.</p>
       <div className="mem-care">
         <label className="switch"><input type="checkbox" checked={care.tidy} onChange={(ev) => setCare({ tidy: ev.target.checked })} /> Offer a shorter version when a memory is nearly full</label>
         <span className="field-hint">The smallest model drafts it, and it waits on the Memory page for you. It runs rarely: only when a memory passes four fifths of what a prompt loads.</span>
         <label className="switch"><input type="checkbox" checked={care.suggest} onChange={(ev) => setCare({ suggest: ev.target.checked })} /> After each run, suggest what's worth keeping</label>
         <span className="field-hint">Up to three suggestions a run, waiting on the Memory page for you; most runs have none. It's one small call per run, so it uses a little of your plan each time.</span>
+        <label className="mem-auto">Changes made on their own{" "}
+          <select aria-label="Changes made on their own" value={care.auto ?? "notes+rules"} onChange={(ev) => setCare({ auto: ev.target.value })}>
+            <option value="notes+rules">Notes and rules</option>
+            <option value="notes">Notes only</option>
+            <option value="off">None: everything asks</option>
+          </select>
+        </label>
+        <span className="field-hint">
+          Some upkeep is safe to do without you: dropping a note that's already kept, putting a date right, merging notes when nothing specific is lost, tightening a rule's words. Those happen on their own,
+          and each can be undone for 7 days at the top of the Memory page. A strong new rule waits 24 hours for your no, in the morning brief. Anything that widens what every prompt carries still asks.
+          Undo or turn down two of one kind in a week and that kind asks again until you say otherwise; a source whose notes you keep 4 times in 5 has its notes kept on its own. At most 20 changes in a day.
+        </span>
       </div>
       {meaning && (
         <div className="mem-care">

@@ -1,0 +1,53 @@
+// What memory's upkeep did on its own, and your record on it (the levels: services/memory/levels.service.ts).
+//
+//   camp/memory-auto.json
+//     changes    every automatic change: what it was, where, its before and after (the note lines it took
+//                out and put in, the rules as they were and became), and whether it was undone. Kept two
+//                weeks; undoable for the first one.
+//     decisions  your answers on changes that carry a kind or a source (approve, turn down), plus each
+//                undo and veto: what earned trust and the breaker are worked out from. The last 500.
+//     breakers   the kinds and sources that are down a level since you undid or vetoed two of theirs in
+//                a week, until you raise them again; raised: when you last did, per key.
+
+import { join } from "node:path";
+import { readJsonFile, writeJsonAtomic } from "../utils/atomic.js";
+import type { AutoKind, Decision, Level } from "../services/memory/levels.service.js";
+import type { Rule } from "./rules.store.js";
+import type { Where } from "./memlog.store.js";
+
+const PATH = join("camp", "memory-auto.json");
+const KEEP_DAYS = 14, DECISIONS_MAX = 500;
+
+// One place's notes before and after a change: the lines (as written, with their dates) it took out and put in.
+export type NoteDiff = { where: Where; removed: string[]; added: string[] };
+// how: "auto" for level 1; "unvetoed" for a level-2 change applied once its 24 hours were up.
+// dropped: a suggestion that was never kept because it was already there (undoing keeps it).
+export type AutoChange = {
+  id: string; time: string; kind: AutoKind; level: Level; how: "auto" | "unvetoed";
+  where: Where; name: string; says: string; from?: string; why?: string;
+  notes: NoteDiff[]; rules?: { before: Rule[]; after: Rule[] }; dropped?: { where: Where; text: string; like: string };
+  undone?: string;
+};
+export type Breaker = { key: string; time: string };
+export type AutoFile = { changes: AutoChange[]; decisions: Decision[]; breakers: Breaker[]; raised: Record<string, string> };
+
+export function loadAuto(): AutoFile {
+  const raw = readJsonFile(PATH, null) as any;
+  const list = (x: unknown) => (Array.isArray(x) ? x : []);
+  return {
+    changes: list(raw?.changes).filter((c: any) => c && typeof c.id === "string" && Array.isArray(c.notes)),
+    decisions: list(raw?.decisions).filter((d: any) => d && typeof d.kind === "string" && typeof d.time === "string"),
+    breakers: list(raw?.breakers).filter((b: any) => b && typeof b.key === "string"),
+    raised: raw?.raised && typeof raw.raised === "object" ? raw.raised : {},
+  };
+}
+export function saveAuto(f: AutoFile, now = Date.now()) {
+  const since = now - KEEP_DAYS * 86_400_000;
+  writeJsonAtomic(PATH, { ...f, changes: f.changes.filter((c) => new Date(c.time).getTime() >= since), decisions: f.decisions.slice(-DECISIONS_MAX) });
+}
+export function changeAuto(fn: (f: AutoFile) => void): AutoFile {
+  const f = loadAuto();
+  fn(f);
+  saveAuto(f);
+  return f;
+}

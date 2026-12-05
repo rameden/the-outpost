@@ -256,7 +256,7 @@ export function Constellation({ full, onFull, onOpenConversation, onOpenMemory }
     if (!node || other.id === node.id || other.where !== node.where) return;
     setMerge({ step: "drafting" });
     try {
-      const r = await api<{ proposal: { text: string } }>("/api/memory/merge", { where: node.where, a: node.text, b: other.text });
+      const r = await api<{ proposal: { text: string } }>("/api/memory/merge", { where: node.where, lines: [node.text, other.text] });
       setMerge({ step: "drafted", text: r.proposal?.text ?? "" });
     } catch (e) { setMerge({ step: "failed", error: errorText(e) }); }
   };

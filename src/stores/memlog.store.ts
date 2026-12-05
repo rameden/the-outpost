@@ -12,7 +12,7 @@
 import { existsSync, mkdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { appendLine, readJsonl, writeAtomic } from "../utils/atomic.js";
-import { clipEntry, fitMemory, type Meaning } from "../services/memory/memfit.service.js";
+import { cleanEntry, fitMemory, type Meaning } from "../services/memory/memfit.service.js";
 import { today } from "../utils/helpers.js";
 import { w } from "../services/crew/words.service.js";
 import { noteWritten } from "../services/memory/searchindex.service.js";
@@ -20,7 +20,7 @@ import { fromKept, recordEvidence } from "./evidence.store.js";
 
 // A place things are kept: "agent:<id>", "project:<id>", or "about".
 export type Where = string;
-export type KeptHow = "remember" | "feedback" | "suggestion" | "you" | "tidy";
+export type KeptHow = "remember" | "feedback" | "suggestion" | "you" | "tidy" | "auto"; // auto: kept on its own (the levels: levels.service.ts)
 // What a line was distilled from, when it wasn't a run: review comments on merged pull requests
 // (prstudy.service.ts), by these reviewers, on these pull requests of that repository.
 export type KeptSource = { kind: "pr-review"; repo: string; reviewers: string[]; prs: number[] };
@@ -37,6 +37,16 @@ export function logKept(where: Where, text: string, how: KeptHow, run?: string, 
     recordEvidence(fromKept(line)); // every note kept is evidence for the rules (evidence.store.ts)
   } catch { /* a missing origin is no loss */ }
 }
+
+// A line kept from your own feedback that comes close to one already there (memory.service.ts,
+// appendMemory). It's kept all the same, as you said it; this is so the duplicate can be seen and
+// merged later. camp/memory-near.jsonl, one line each.
+const NEAR_LOG = join("camp", "memory-near.jsonl");
+export type NearLine = { time: string; where: Where; text: string; near: { text: string; score: number; by: "words" | "meaning" } };
+export function logNear(where: Where, text: string, near: NearLine["near"]) {
+  try { appendLine(NEAR_LOG, JSON.stringify({ time: new Date().toISOString(), where, text, near } satisfies NearLine)); } catch { /* no loss */ }
+}
+export const nearLog = (): NearLine[] => (existsSync(NEAR_LOG) ? readJsonl<NearLine>(NEAR_LOG) : []);
 
 let cache: { key: string; lines: KeptLine[] } | null = null;
 function all(): KeptLine[] {
@@ -71,8 +81,8 @@ export function writeAbout(text: string) {
 }
 export function addAbout(text: string, how: KeptHow = "remember", run?: string) {
   mkdirSync("camp", { recursive: true });
-  const line = clipEntry(text);
-  if (!line) return;
+  const line = cleanEntry(text);
+  if (!line) return; // nothing but a date, or nothing at all: refused
   const prior = existsSync(ABOUT_PATH) ? readFileSync(ABOUT_PATH, "utf8").replace(/\n+$/, "") : "";
   writeAtomic(ABOUT_PATH, (prior ? prior + "\n" : "") + `- ${today()} ${line}\n`);
   noteWritten();

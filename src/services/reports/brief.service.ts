@@ -54,6 +54,7 @@ import { namesKey, quietFor, waitsOnOthers } from "../../shared/ticketstate.js";
 import { calendarConnected, weekEvents, type WeekEvent } from "../integrations/gcal.service.js";
 import { dateTime } from "../../shared/dates.js";
 import { plural } from "../../utils/text.js";
+import type { MemoryBrief } from "../memory/keeping.service.js";
 
 export const BRIEFS_DIR = posix.join("camp", "briefs");
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
@@ -86,6 +87,7 @@ export type Brief = {
   calendar?: { events: WeekEvent[]; timeZone: string | null; more: boolean }; // today on your picked calendars (page only; left out when it isn't linked)
   done: { finished: { conversation: string; title: string; runs: number }[]; merged: { title: string; url: string }[]; requests: number; byMae: number; cost: number };
   waiting: { memory: number; skills: number }; // proposals waiting for your say
+  memory?: MemoryBrief;   // memory's upkeep: what changed on its own (undo on the page), what waits out its veto window, what asks
   news?: NewsItem[];      // AI news that could help the outpost (only when you've turned it on)
   notes: string[];        // what couldn't be read, and why
 };
@@ -107,7 +109,7 @@ export function briefDays(limit = 14): string[] {
 // ---------- Putting one together ----------
 // tickets: what your Jira and Linear filters pull in (null: neither is linked). running: is that run going right now?
 // jobs: the camp's scheduled jobs. yours: your own notes. notes: what couldn't be read.
-export function gatherBrief(o: { now?: Date; pulls: Pulls; tickets: BriefTicket[] | null; running?: (expedition: string) => boolean; waiting?: { memory: number; skills: number };
+export function gatherBrief(o: { now?: Date; pulls: Pulls; tickets: BriefTicket[] | null; running?: (expedition: string) => boolean; waiting?: { memory: number; skills: number }; memory?: MemoryBrief;
   jobs?: Job[]; yours?: Note[]; notes?: string[]; news?: NewsItem[] | null; calendar?: Brief["calendar"] | null }): Brief {
   const now = o.now ?? new Date();
   const day = dayOf(now);
@@ -179,6 +181,7 @@ export function gatherBrief(o: { now?: Date; pulls: Pulls; tickets: BriefTicket[
       requests: after.length, byMae: after.filter((t) => t.by).length, cost: Math.round(cost * 100) / 100,
     },
     waiting: o.waiting ?? { memory: 0, skills: 0 },
+    ...(o.memory && (o.memory.changed.length || o.memory.held.length) ? { memory: o.memory } : {}),
     ...(o.news ? { news: o.news } : {}),
     ...(o.calendar ? { calendar: o.calendar } : {}),
     notes: [...(o.notes ?? []), ...(o.pulls.error ? [`Your pull requests couldn't be read: ${o.pulls.error}`] : [])],
@@ -205,9 +208,20 @@ export function briefText(b: Brief): string {
   if (since.length) parts.push(`**Since last time**\n${since.join(", ")}.`);
   const say = b.waiting.memory + b.waiting.skills;
   if (b.news?.length) parts.push(`**AI news for Outpost (${b.news.length})**\n${b.news.map((x) => `- [${x.title}](${x.url}): ${[x.says, x.why].filter(Boolean).join(" ")}`).join("\n")}`);
+  if (b.memory) parts.push(memoryText(b.memory));
   if (say) parts.push(`${plural(say, "suggestion")} ${say === 1 ? "is" : "are"} waiting for your say.`);
   if (b.notes.length) parts.push(b.notes.map((x) => `_${x}_`).join("\n"));
   return parts.join("\n\n") || "Nothing is waiting on you, and nothing is in motion."; // (your notes aren't in it: this text leaves the page)
+}
+// The Memory section in words: what changed on its own (undo is on the Memory page), and what applies
+// on its own once its 24 hours are up unless you say no.
+const BRIEF_MEMORY_MOST = 5;
+export function memoryText(m: MemoryBrief): string {
+  const out = ["**Memory**"];
+  if (m.changed.length) out.push(`${plural(m.changed.length, "change")} made on ${m.changed.length === 1 ? "its" : "their"} own since yesterday (undo on the Memory page, for 7 days):`, ...m.changed.slice(0, BRIEF_MEMORY_MOST).map((c) => `- ${c.name}: ${c.says}`), ...(m.changed.length > BRIEF_MEMORY_MOST ? [`- and ${m.changed.length - BRIEF_MEMORY_MOST} more`] : []));
+  if (m.held.length) out.push(`${plural(m.held.length, "change")} ${m.held.length === 1 ? "applies" : "apply"} on ${m.held.length === 1 ? "its" : "their"} own after 24 hours unless you say no:`, ...m.held.slice(0, BRIEF_MEMORY_MOST).map((h) => `- ${h.name}: ${h.says}`));
+  if (m.asks) out.push(`${plural(m.asks, "change")} to memory ${m.asks === 1 ? "waits" : "wait"} for you.`);
+  return out.join("\n");
 }
 // A brief in a line, for a notification.
 export function briefLine(b: Brief): string {
@@ -228,7 +242,7 @@ async function bothTrackers(notes: string[]): Promise<BriefTicket[] | null> {
 // Read what's outside (GitHub, Jira, Linear), put the brief together, keep it. announce: also put it in
 // the inbox and send a notification (the morning one does; one you ask for from the page doesn't).
 let writing: Promise<Brief> | null = null;
-export function writeBrief(o: { now?: Date; running?: (expedition: string) => boolean; waiting?: { memory: number; skills: number }; announce?: boolean;
+export function writeBrief(o: { now?: Date; running?: (expedition: string) => boolean; waiting?: { memory: number; skills: number }; memory?: MemoryBrief; announce?: boolean;
   read?: { pulls?: () => Promise<Pulls>; tickets?: () => Promise<BriefTicket[] | null>; jobs?: () => Job[]; notes?: () => Note[]; news?: (since: string, seen: string[]) => Promise<NewsItem[]>; calendar?: (from: Date) => Promise<Brief["calendar"] | null> };
   d?: Drive } = {}): Promise<Brief> {
   return (writing ??= (async () => {
@@ -239,7 +253,7 @@ export function writeBrief(o: { now?: Date; running?: (expedition: string) => bo
     const news = await briefNews(o.now ?? new Date(), o.d ?? drive(), o.read?.news, notes);
     const calendar = await (o.read?.calendar ?? todaysEvents)(new Date(new Date(o.now ?? Date.now()).setHours(0, 0, 0, 0)))
       .catch((e: any) => { notes.push(`Your calendar couldn't be read: ${String(e?.message ?? e).slice(0, 200)}`); return null; });
-    const b = gatherBrief({ now: o.now, pulls, tickets, running: o.running, waiting: o.waiting, notes, jobs: (o.read?.jobs ?? loadJobs)(), yours: (o.read?.notes ?? loadNotes)(), news, calendar });
+    const b = gatherBrief({ now: o.now, pulls, tickets, running: o.running, waiting: o.waiting, memory: o.memory, notes, jobs: (o.read?.jobs ?? loadJobs)(), yours: (o.read?.notes ?? loadNotes)(), news, calendar });
     mkdirSync(BRIEFS_DIR, { recursive: true });
     writeJsonAtomic(fileOf(b.day), b);
     for (const old of briefDays(1000).slice(KEEP)) rmSync(fileOf(old), { force: true });

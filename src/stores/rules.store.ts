@@ -34,9 +34,12 @@ export type Rule = {
   skill?: string;
   evidence: Evidence[];
   added: string;
-  approvedBy: "you";
+  approvedBy: ApprovedBy;
   history: RuleEvent[];
 };
+// Who let it in: you, on its own (an automatic change, level 1), or nobody said no in its 24 hours (level 2).
+export type ApprovedBy = "you" | "auto" | "unvetoed";
+const APPROVERS: ApprovedBy[] = ["you", "auto", "unvetoed"];
 export type RetiredRule = Rule & { retired: string; reason?: string };
 export type Tombstone = { id: string; place: RulePlace; added: string; retired: string; removed: string };
 export type RulesFile = { version: 1; rules: Rule[]; archive: RetiredRule[]; tombstones: Tombstone[] };
@@ -82,7 +85,7 @@ const isRule = (r: any): r is Rule => !!r && typeof r.id === "string" && typeof 
 export function loadRules(): RulesFile {
   const raw = readJsonFile(RULES_PATH, null) as any;
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return empty();
-  const fix = (r: any) => ({ ...r, evidence: Array.isArray(r.evidence) ? r.evidence : [], history: Array.isArray(r.history) ? r.history : [], approvedBy: "you" as const });
+  const fix = (r: any) => ({ ...r, evidence: Array.isArray(r.evidence) ? r.evidence : [], history: Array.isArray(r.history) ? r.history : [], approvedBy: APPROVERS.includes(r.approvedBy) ? r.approvedBy as ApprovedBy : "you" });
   return {
     version: 1,
     rules: (Array.isArray(raw.rules) ? raw.rules : []).filter(isRule).map(fix),
@@ -135,7 +138,7 @@ function find(file: RulesFile, id: string): Rule {
   return rule;
 }
 
-export function addRule(input: { place: string; text: string; why?: string; skill?: string; evidence?: Evidence[] }): Rule {
+export function addRule(input: { place: string; text: string; why?: string; skill?: string; evidence?: Evidence[]; approvedBy?: ApprovedBy }): Rule {
   const place = checkPlace(input.place);
   const text = checkText(input.text);
   const file = current();
@@ -148,7 +151,7 @@ export function addRule(input: { place: string; text: string; why?: string; skil
     ...(why ? { why } : {}),
     ...(input.skill ? { skill: input.skill } : {}),
     evidence: input.evidence ?? [],
-    added: time, approvedBy: "you",
+    added: time, approvedBy: input.approvedBy ?? "you",
     history: [{ time, change: "added" }],
   };
   file.rules.push(rule);
@@ -232,6 +235,22 @@ export function splitRule(id: string, text: string, skill: string): Rule {
   rule.skill = skill;
   save(file);
   return rule;
+}
+
+// Undo: the rules a change touched, put back as they were before it. before: those rules as they
+// were; after: as the change left them. A rule only in after (one the change added) is taken out
+// with no trace; one in before is restored with its id, in force again and out of the archive.
+// Its place's cap isn't checked: it held them all before.
+export function putBack(before: Rule[], after: Rule[]): void {
+  inOneStep(() => {
+    const file = current();
+    const was = new Set(before.map((r) => r.id));
+    const added = new Set(after.filter((r) => !was.has(r.id)).map((r) => r.id));
+    file.rules = file.rules.filter((r) => !added.has(r.id) && !was.has(r.id));
+    file.archive = file.archive.filter((r) => !was.has(r.id) && !added.has(r.id));
+    file.rules.push(...before.map((r) => structuredClone(r)));
+    save(file);
+  });
 }
 
 // ---------- In a prompt ----------

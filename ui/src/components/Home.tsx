@@ -41,6 +41,7 @@ import type { TicketStart } from "./JiraPage.tsx";
 import { Confirm } from "./Confirm.tsx";
 import { HomeSky, type HomeSkyHandle } from "./HomeSky.tsx";
 import { NightCard } from "./NightCard.tsx";
+import { BriefMemory } from "./BriefMemory.tsx";
 import { WeekCalendar } from "./WeekCalendar.tsx";
 import { TrickOrTreat } from "../trickortreat/TrickOrTreat.tsx";
 import { useCached } from "../services/cache.service.ts";
@@ -423,6 +424,7 @@ export function Home({ S, setView, onStartTicket, onOpenNote, onOpenMemory, refr
               <div className="meta">{brief.done.requests} {plural(brief.done.requests, "request")}{brief.done.byMae ? `, ${brief.done.byMae} of them started by ${outpostName()}` : ""}{brief.done.cost ? ` · ${money(brief.done.cost)} at API prices` : ""}</div>
             </section>
           )}
+          <BriefMemory memory={brief.memory} S={S} refresh={refresh} onOpenMemory={onOpenMemory} />
           {!!brief.news?.length && (
             <section>
               <div className="section-label">AI news for Outpost · {brief.news.length}</div>

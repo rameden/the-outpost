@@ -16,6 +16,7 @@ import { GENERAL, getProject, history, historyVersion, projectOf } from "../proj
 import { CREW } from "../crew/crew.service.js";
 import { emit } from "../run/events.service.js";
 import { appendMemory } from "./memory.service.js";
+import { likenessTo } from "./meaning.service.js";
 import { addProjectNote } from "../projects/projects.service.js";
 import { allTurns } from "../../stores/threads.store.js";
 import { flat as clip } from "../../utils/helpers.js";
@@ -71,7 +72,7 @@ export function giveFeedback(expedition: string, o: { rating: unknown; note?: un
     const who = CREW[turn.agent] ?? CREW.quartermaster;
     const entry = `Feedback from the user (${o.rating === "up" ? "this worked well" : "do this differently"}): ${note.replace(/\s+/g, " ")}`;
     if (inProject) { addProjectNote(project.id, entry, "feedback", expedition); f.kept = `${project.name}'s notes`; }
-    else { appendMemory(who.id, entry, "feedback", expedition); f.kept = `the ${who.name}'s memory`; }
+    else { appendMemory(who.id, entry, "feedback", expedition, likenessTo); f.kept = `the ${who.name}'s memory`; }
   }
   appendLine(FEEDBACK_PATH, JSON.stringify(f));
   recordEvidence(fromFeedback(f)); // a thumbs-down, or a note, is evidence for the rules (evidence.store.ts)
