@@ -30,9 +30,10 @@ export function hear(fn: (ask: Ask) => void): () => void {
 
 // The commands you can type at the start of a message (and find in the command palette): the
 // page's share of the one registry (src/shared/commands.ts), which the terminal's /help reads too. What
-// each does is App.tsx's command(). arg is what it takes, as the / menu shows it ("[demo]").
-export type PageCommand = { name: string; aliases: readonly string[]; arg?: string; does: string; category: Category; busy: BusyPolicy };
-const page = (c: SurfaceCommand): PageCommand => ({ name: c.name, aliases: c.aliases, arg: c.args, get does() { return fillWords(c.description); }, category: c.category, busy: c.busy });
+// each does is App.tsx's command(). arg is what it takes, as the / menu shows it ("[demo]"); brief is
+// the few words the / menu puts beside it, does the whole sentence (the palette, /help).
+export type PageCommand = { name: string; aliases: readonly string[]; arg?: string; brief: string; does: string; category: Category; busy: BusyPolicy };
+const page = (c: SurfaceCommand): PageCommand => ({ name: c.name, aliases: c.aliases, arg: c.args, get brief() { return fillWords(c.brief ?? c.description); }, get does() { return fillWords(c.description); }, category: c.category, busy: c.busy });
 export const COMMANDS: PageCommand[] = commandsOn("ui").map(page);
 // "/good nice work" → { name: "good", arg: "nice work" }; an alias gives the command's own name;
 // anything that isn't one of ours (a path, a word we don't know) → null, and goes to the crew.

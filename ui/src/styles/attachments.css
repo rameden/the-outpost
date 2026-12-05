@@ -76,6 +76,9 @@ a.att-name { color: var(--accent); }
 .mention-item span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mention-item small { font-family: var(--sans); color: var(--faint); flex: none; }
 .mention-item.active { background: var(--accent-soft); }
+/* The / menu: the command whole on the left, its few words on the right, one line each. */
+.mention.commands .mention-item > span { flex: none; }
+.mention.commands .mention-item small { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: right; }
 .exp-atts { display: flex; flex-wrap: wrap; gap: 6px; padding: 8px 16px; border-bottom: 1px solid var(--border); }
 .exp-atts .chip-att { background: var(--bg); }
 

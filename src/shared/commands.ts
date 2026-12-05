@@ -27,6 +27,7 @@ export type CommandDef = {
   name: string;                    // without the slash: "budget"
   aliases?: readonly string[];     // other names that run it: ["projects"]
   args?: string;                   // what it takes, as /help shows it: "<path> [--edit]" (<required>, [optional])
+  brief?: string;                  // a few words for the page's / menu: "Open Settings" (every page command has one)
   description: string;             // with {tokens} for the pack's words
   category: Category;
   surfaces: readonly Surface[];
@@ -38,49 +39,49 @@ export type CommandDef = {
 export const COMMAND_REGISTRY = [
   // ---- Requests: about what was asked, and what came back
   { name: "reply", args: "<message>", description: "Follow up on the last {expedition} or chat, with that whole conversation carried over", category: "Requests", surfaces: ["cli", "gateway"], busy: "reject" },
-  { name: "good", args: "[note]", description: "Rate the last answer 👍. A note is kept as a standing note, so the next runs start with it", category: "Requests", surfaces: ["cli", "ui", "gateway"], busy: "dispatch" },
-  { name: "bad", args: "[note]", description: "Rate the last answer 👎. A note is kept as a standing note, so the next runs start with it", category: "Requests", surfaces: ["cli", "ui", "gateway"], busy: "dispatch" },
+  { name: "good", args: "[note]", brief: "Rate the last answer 👍", description: "Rate the last answer 👍. A note is kept as a standing note, so the next runs start with it", category: "Requests", surfaces: ["cli", "ui", "gateway"], busy: "dispatch" },
+  { name: "bad", args: "[note]", brief: "Rate the last answer 👎", description: "Rate the last answer 👎. A note is kept as a standing note, so the next runs start with it", category: "Requests", surfaces: ["cli", "ui", "gateway"], busy: "dispatch" },
   { name: "diff", description: "What the last {expedition}'s file tools changed", category: "Requests", surfaces: ["cli", "gateway"], busy: "dispatch" },
   { name: "undo", description: "Put back the files the last {expedition}'s file tools changed", category: "Requests", surfaces: ["cli"], busy: "reject" },
-  { name: "new", description: "Start a new conversation", category: "Requests", surfaces: ["ui"], busy: "dispatch" },
-  { name: "next", description: "Go to the next decision waiting on you", category: "Requests", surfaces: ["ui"], busy: "dispatch" },
+  { name: "new", brief: "New conversation", description: "Start a new conversation", category: "Requests", surfaces: ["ui"], busy: "dispatch" },
+  { name: "next", brief: "Next decision waiting", description: "Go to the next decision waiting on you", category: "Requests", surfaces: ["ui"], busy: "dispatch" },
   { name: "review", description: "Approve or reject skills the Quartermaster proposed", category: "Requests", surfaces: ["cli"], busy: "reject" },
-  { name: "goal", args: "[rounds] <goal>", description: "Work towards a goal: after each run a small model judges whether it's met, and the {crew} carries on until it is (10 rounds unless you say)", category: "Requests", surfaces: ["cli", "ui"], busy: "dispatch",
+  { name: "goal", args: "[rounds] <goal>", brief: "Work towards a goal", description: "Work towards a goal: after each run a small model judges whether it's met, and the {crew} carries on until it is (10 rounds unless you say)", category: "Requests", surfaces: ["cli", "ui"], busy: "dispatch",
     per: { ui: { args: "[rounds] <goal> | clear | resume", description: "Set a goal for this conversation: after each run a small model checks whether it's met, and the work carries on until it is" } } },
-  { name: "adhd", args: "[on | off]", description: "Switch ADHD-style replies on or off (Settings → General): next step first, numbered steps, where things stand, no filler", category: "Requests", surfaces: ["cli", "ui"], busy: "dispatch" },
-  { name: "pause", args: "[why]", description: "Pause everything: no job, trigger, queued or new request starts (what's running finishes) until /resume", category: "Requests", surfaces: ["cli", "ui"], busy: "dispatch" },
-  { name: "resume", description: "Carry on after /pause: jobs, triggers and queued work start again", category: "Requests", surfaces: ["cli", "ui"], busy: "dispatch" },
+  { name: "adhd", args: "[on | off]", brief: "ADHD-style replies", description: "Switch ADHD-style replies on or off (Settings → General): next step first, numbered steps, where things stand, no filler", category: "Requests", surfaces: ["cli", "ui"], busy: "dispatch" },
+  { name: "pause", args: "[why]", brief: "Pause everything", description: "Pause everything: no job, trigger, queued or new request starts (what's running finishes) until /resume", category: "Requests", surfaces: ["cli", "ui"], busy: "dispatch" },
+  { name: "resume", brief: "Carry on after a pause", description: "Carry on after /pause: jobs, triggers and queued work start again", category: "Requests", surfaces: ["cli", "ui"], busy: "dispatch" },
 
   // ---- Getting about: pages and full-screen views
-  { name: "today", description: "Open Today: your brief, and where things stand (the logo goes there too)", category: "Getting about", surfaces: ["ui"], busy: "dispatch" },
-  { name: "find", args: "[name]", description: "Find a file, a conversation, a setting or a command", category: "Getting about", surfaces: ["ui"], busy: "dispatch" },
-  { name: "orbit", args: "[demo]", description: "Watch the {crew} at work as a solar system, full screen (/orbit demo plays a pretend {camp})", category: "Getting about", surfaces: ["ui"], busy: "dispatch" },
-  { name: "trail", description: "See the plan as a trail: each step, who's on it, and what it waits for, full screen", category: "Getting about", surfaces: ["ui"], busy: "dispatch" },
-  { name: "constellation", description: "See everything the {crew} remembers as a map of stars, full screen", category: "Getting about", surfaces: ["ui"], busy: "dispatch" },
-  { name: "tickets", description: "Open Tickets: the Outpost's own, Jira's and Linear's, and which of theirs show", category: "Getting about", surfaces: ["ui"], busy: "dispatch" },
-  { name: "ticket", description: "Start a ticket: pick it, check it, say where and who", category: "Getting about", surfaces: ["ui"], busy: "dispatch" },
-  { name: "settings", args: "[section]", description: "Open Settings (on a section, if you name one: /settings models)", category: "Getting about", surfaces: ["ui"], busy: "dispatch" },
-  { name: "connectors", description: "Open Settings → Connectors", category: "Getting about", surfaces: ["ui"], busy: "dispatch", hidden: true },
-  { name: "folders", description: "Open Settings → Folders", category: "Getting about", surfaces: ["ui"], busy: "dispatch", hidden: true },
+  { name: "today", brief: "Open Today", description: "Open Today: your brief, and where things stand (the logo goes there too)", category: "Getting about", surfaces: ["ui"], busy: "dispatch" },
+  { name: "find", args: "[name]", brief: "Find anything", description: "Find a file, a conversation, a setting or a command", category: "Getting about", surfaces: ["ui"], busy: "dispatch" },
+  { name: "orbit", args: "[demo]", brief: "Watch the {crew} at work", description: "Watch the {crew} at work as a solar system, full screen (/orbit demo plays a pretend {camp})", category: "Getting about", surfaces: ["ui"], busy: "dispatch" },
+  { name: "trail", brief: "The plan as a trail", description: "See the plan as a trail: each step, who's on it, and what it waits for, full screen", category: "Getting about", surfaces: ["ui"], busy: "dispatch" },
+  { name: "constellation", brief: "Memory as a star map", description: "See everything the {crew} remembers as a map of stars, full screen", category: "Getting about", surfaces: ["ui"], busy: "dispatch" },
+  { name: "tickets", brief: "Open Tickets", description: "Open Tickets: the Outpost's own, Jira's and Linear's, and which of theirs show", category: "Getting about", surfaces: ["ui"], busy: "dispatch" },
+  { name: "ticket", brief: "Start a ticket", description: "Start a ticket: pick it, check it, say where and who", category: "Getting about", surfaces: ["ui"], busy: "dispatch" },
+  { name: "settings", args: "[section]", brief: "Open Settings", description: "Open Settings (on a section, if you name one: /settings models)", category: "Getting about", surfaces: ["ui"], busy: "dispatch" },
+  { name: "connectors", brief: "Settings → Connectors", description: "Open Settings → Connectors", category: "Getting about", surfaces: ["ui"], busy: "dispatch", hidden: true },
+  { name: "folders", brief: "Settings → Folders", description: "Open Settings → Folders", category: "Getting about", surfaces: ["ui"], busy: "dispatch", hidden: true },
 
   // ---- Panes: the page's zones
-  { name: "focus", description: "Close the workspace, files, notes, terminal and browser (again brings them back)", category: "Panes", surfaces: ["ui"], busy: "dispatch" },
-  { name: "files", description: "Show or hide the files", category: "Panes", surfaces: ["ui"], busy: "dispatch" },
-  { name: "terminal", description: "Show or hide the terminal", category: "Panes", surfaces: ["ui"], busy: "dispatch" },
-  { name: "history", description: "Show or hide the workspace", category: "Panes", surfaces: ["ui"], busy: "dispatch" },
-  { name: "notes", description: "Show or hide your notes", category: "Panes", surfaces: ["ui"], busy: "dispatch" },
-  { name: "browser", description: "Show or hide the browser: a web page beside the conversation, such as a local preview", category: "Panes", surfaces: ["ui"], busy: "dispatch" },
-  { name: "note", args: "[text]", description: "Jot down a new note", category: "Panes", surfaces: ["ui"], busy: "dispatch" },
-  { name: "layout", description: "Arrange the page's zones", category: "Panes", surfaces: ["ui"], busy: "dispatch" },
+  { name: "focus", brief: "Close the side panes", description: "Close the workspace, files, notes, terminal and browser (again brings them back)", category: "Panes", surfaces: ["ui"], busy: "dispatch" },
+  { name: "files", brief: "Show or hide files", description: "Show or hide the files", category: "Panes", surfaces: ["ui"], busy: "dispatch" },
+  { name: "terminal", brief: "Show or hide the terminal", description: "Show or hide the terminal", category: "Panes", surfaces: ["ui"], busy: "dispatch" },
+  { name: "history", brief: "Show or hide the workspace", description: "Show or hide the workspace", category: "Panes", surfaces: ["ui"], busy: "dispatch" },
+  { name: "notes", brief: "Show or hide notes", description: "Show or hide your notes", category: "Panes", surfaces: ["ui"], busy: "dispatch" },
+  { name: "browser", brief: "Show or hide the browser", description: "Show or hide the browser: a web page beside the conversation, such as a local preview", category: "Panes", surfaces: ["ui"], busy: "dispatch" },
+  { name: "note", args: "[text]", brief: "Jot down a note", description: "Jot down a new note", category: "Panes", surfaces: ["ui"], busy: "dispatch" },
+  { name: "layout", brief: "Arrange the page", description: "Arrange the page's zones", category: "Panes", surfaces: ["ui"], busy: "dispatch" },
 
   // ---- Records: what the camp keeps
-  { name: "memory", args: "[name]", description: "Open Memory: what the {crew} remembers, and the wiki", category: "Records", surfaces: ["cli", "ui"], busy: "dispatch",
+  { name: "memory", args: "[name]", brief: "Open Memory", description: "Open Memory: what the {crew} remembers, and the wiki", category: "Records", surfaces: ["cli", "ui"], busy: "dispatch",
     per: { cli: { args: "<name>", description: "What that {crew} member remembers, and how many sessions they've had" } } },
-  { name: "wiki", description: "The {camp} wiki's index (pages live in camp/wiki/)", category: "Records", surfaces: ["cli", "ui"], busy: "dispatch", per: { ui: { description: "Open Memory, where the wiki is", hidden: true } } },
+  { name: "wiki", brief: "Open the wiki", description: "The {camp} wiki's index (pages live in camp/wiki/)", category: "Records", surfaces: ["cli", "ui"], busy: "dispatch", per: { ui: { description: "Open Memory, where the wiki is", hidden: true } } },
   { name: "log", description: "The {log}: recent runs ({expeditions}, {quests} and jobs), with who went, how it ended, time, tokens, and cost", category: "Records", surfaces: ["cli", "gateway"], busy: "dispatch" },
   { name: "jobs", description: "Scheduled jobs (they run while {hq} is open; npm run watch:install for always)", category: "Records", surfaces: ["cli", "gateway"], busy: "dispatch" },
-  { name: "prstudy", args: "[weekly | off]", description: "Have the Scout read the review comments on the project's merged pull requests and propose the feedback that keeps coming back as notes, for you to approve. /prstudy weekly: again every Monday (/prstudy off stops that)", category: "Records", surfaces: ["cli", "ui"], busy: "dispatch" },
-  { name: "week", args: "[last]", description: "The weekly review: the last seven days of runs counted up, with no model used (cost, ratings, what you stopped or corrected, errors, runs worth making into evals). /week last: last week, Monday to Sunday", category: "Records", surfaces: ["cli", "ui"], busy: "dispatch" },
+  { name: "prstudy", args: "[weekly | off]", brief: "Learn from PR reviews", description: "Have the Scout read the review comments on the project's merged pull requests and propose the feedback that keeps coming back as notes, for you to approve. /prstudy weekly: again every Monday (/prstudy off stops that)", category: "Records", surfaces: ["cli", "ui"], busy: "dispatch" },
+  { name: "week", args: "[last]", brief: "The weekly review", description: "The weekly review: the last seven days of runs counted up, with no model used (cost, ratings, what you stopped or corrected, errors, runs worth making into evals). /week last: last week, Monday to Sunday", category: "Records", surfaces: ["cli", "ui"], busy: "dispatch" },
 
   // ---- Folders & work: where the crew works
   { name: "link", args: "<path> [--edit]", description: "Let the {crew} read a folder on your disk as links/<name>/ (no upload)", category: "Folders & work", surfaces: ["cli"], busy: "dispatch" },
@@ -96,8 +97,8 @@ export const COMMAND_REGISTRY = [
   { name: "budget", args: "[dollars | off]", description: "Stop each {expedition} once it has spent this much (all agents together)", category: "Models & spend", surfaces: ["cli"], busy: "dispatch" },
 
   // ---- Info
-  { name: "shortcuts", description: "Keyboard shortcuts", category: "Info", surfaces: ["ui"], busy: "dispatch" },
-  { name: "help", description: "This list", category: "Info", surfaces: ["cli", "ui", "gateway"], busy: "dispatch", per: { ui: { description: "Every command, in the palette" } } },
+  { name: "shortcuts", brief: "Keyboard shortcuts", description: "Keyboard shortcuts", category: "Info", surfaces: ["ui"], busy: "dispatch" },
+  { name: "help", brief: "Every command", description: "This list", category: "Info", surfaces: ["cli", "ui", "gateway"], busy: "dispatch", per: { ui: { description: "Every command, in the palette" } } },
   { name: "exit", aliases: ["quit"], description: "{Close}", category: "Info", surfaces: ["cli"], busy: "dispatch" },
 ] as const satisfies readonly CommandDef[];
 
@@ -111,10 +112,10 @@ const ALL: readonly CommandDef[] = COMMAND_REGISTRY;
 export const CATEGORIES: readonly Category[] = ["Requests", "Getting about", "Panes", "Records", "Folders & work", "Models & spend", "Info"];
 
 // A command as one surface has it: its args, description and hiddenness there.
-export type SurfaceCommand = { name: string; aliases: readonly string[]; args?: string; description: string; category: Category; busy: BusyPolicy; hidden: boolean };
+export type SurfaceCommand = { name: string; aliases: readonly string[]; args?: string; brief?: string; description: string; category: Category; busy: BusyPolicy; hidden: boolean };
 export function onSurface(def: CommandDef, surface: Surface): SurfaceCommand {
   const v = def.per?.[surface] ?? {};
-  return { name: def.name, aliases: def.aliases ?? [], args: v.args ?? def.args, description: v.description ?? def.description, category: def.category, busy: def.busy, hidden: v.hidden ?? def.hidden ?? false };
+  return { name: def.name, aliases: def.aliases ?? [], args: v.args ?? def.args, brief: def.brief, description: v.description ?? def.description, category: def.category, busy: def.busy, hidden: v.hidden ?? def.hidden ?? false };
 }
 
 // The commands on a surface, in the registry's order. Hidden ones only when asked for.
