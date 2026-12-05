@@ -76,9 +76,10 @@ export function addAbout(text: string, how: KeptHow = "remember", run?: string) 
 // For every crew member's prompt. Empty until something's been noted.
 // task: the request this run is for, so older lines that bear on it are kept when the note is long.
 // meaning: how close a line is to the request by meaning, when that's known (meaning.service.ts).
-export function aboutBlock(task = "", meaning?: Meaning): string {
+// room: what's left of ABOUT_MAX once the camp-wide rules are in (rules.store.ts).
+export function aboutBlock(task = "", meaning?: Meaning, room = ABOUT_MAX): string {
   const text = readAbout();
   if (!text) return "";
-  const body = fitMemory(text, ABOUT_MAX, task, meaning).text;
+  const body = fitMemory(text, room, task, meaning).text;
   return `## About the user (camp/about-you.md: shared by the whole ${w("crew")}; add to it with remember, about "user")\n` + body;
 }

@@ -1,0 +1,207 @@
+// Rules: the primary tier of memory. Short, imperative, durable lines, loaded into every prompt
+// they apply to in full, held to a small cap per place, and changed only with the user's OK.
+// Notes (about-you.md, a project's notes.md, a crew member's memory.md) stay as they are, and are
+// fitted into the room the rules leave (rulesBlock below).
+//
+//   camp/rules.json   { version, rules, archive, tombstones }
+//                     rules: every rule in force, every place ("camp", "project:<id>", "agent:<id>")
+//                     archive: retired rules, each with the day it was retired (a later pass
+//                       expires them after a week and leaves a tombstone; nothing expires yet)
+//                     tombstones: what's left of an expired rule: its id, place and dates
+//
+// A rule keeps its id through a reword or a move, so what's learned about it (its evidence, its
+// history) stays with it. Its why is kept for the panel and never put in a prompt.
+//
+// Nothing here imports the rest of the camp, so any service can use it without import cycles.
+
+import { randomBytes } from "node:crypto";
+import { readJsonFile, writeJsonAtomic } from "../utils/atomic.js";
+import { fixable } from "../utils/errors.js";
+
+export const RULES_PATH = "camp/rules.json";
+
+export type RulePlace = "camp" | `project:${string}` | `agent:${string}`;
+// Where a rule came from: a run, a note, a correction, a rating… (later phases fill these in).
+export type Evidence = { kind: string; ref?: string; time: string; text?: string };
+export type RuleChange = "added" | "reworded" | "merged" | "moved" | "split";
+// before: the text before a reword, or the place before a move. from: the rules merged or split into this one.
+export type RuleEvent = { time: string; change: RuleChange; from?: string[]; before?: string };
+export type Rule = {
+  id: string;
+  place: RulePlace;
+  text: string;
+  why?: string;
+  skill?: string;
+  evidence: Evidence[];
+  added: string;
+  approvedBy: "you";
+  history: RuleEvent[];
+};
+export type RetiredRule = Rule & { retired: string; reason?: string };
+export type Tombstone = { id: string; place: RulePlace; added: string; retired: string; removed: string };
+export type RulesFile = { version: 1; rules: Rule[]; archive: RetiredRule[]; tombstones: Tombstone[] };
+
+// How many rules each kind of place may hold (decided 12/05/2026).
+export const RULE_CAPS = { camp: 15, project: 20, agent: 20 } as const;
+export const RULE_MAX = 200; // characters in one rule: it's one line
+
+const PROJECT_ID = /^[a-z0-9]{1,24}$/; // as a project's id (SAFE_ID)
+const AGENT_ID = /^[a-z0-9][a-z0-9_-]{0,39}$/i;
+
+export function kindOf(place: string): keyof typeof RULE_CAPS | null {
+  if (place === "camp") return "camp";
+  const [kind, id = ""] = [place.slice(0, place.indexOf(":")), place.slice(place.indexOf(":") + 1)];
+  if (kind === "project" && PROJECT_ID.test(id)) return "project";
+  if (kind === "agent" && AGENT_ID.test(id)) return "agent";
+  return null;
+}
+const capOf = (place: RulePlace) => RULE_CAPS[kindOf(place)!];
+const placeName = (place: RulePlace) =>
+  place === "camp" ? "camp-wide rules" : place.startsWith("project:") ? `rules for project ${place.slice(8)}` : `rules for ${place.slice(6)}`;
+
+const PLACE_FORMS = ["camp", "project:<id>", "agent:<id>"];
+function checkPlace(place: string): RulePlace {
+  if (!kindOf(place)) throw fixable(`"${place}" isn't a place for rules: use ${PLACE_FORMS.map((f) => `"${f}"`).join(", ")}.`);
+  return place as RulePlace;
+}
+// One line, said once: blanks run together, and what isn't one line or is too long is refused.
+function checkText(text: string): string {
+  const raw = String(text ?? "");
+  if (/[\r\n]/.test(raw.trim())) throw fixable("A rule is one line: put its steps in a skill, or split it into more than one rule.");
+  const one = raw.replace(/\s+/g, " ").trim().replace(/^[-*]\s+/, "");
+  if (!one) throw fixable("Write the rule: one short line saying what to do.");
+  if (one.length > RULE_MAX) throw fixable(`That's ${one.length} characters; a rule is at most ${RULE_MAX}. Keep the rule short and put the reason in its why.`);
+  return one;
+}
+const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
+
+const empty = (): RulesFile => ({ version: 1, rules: [], archive: [], tombstones: [] });
+const isRule = (r: any): r is Rule => !!r && typeof r.id === "string" && typeof r.text === "string" && typeof r.place === "string" && !!kindOf(r.place);
+
+// The whole file. Missing or broken: no rules (a broken one is kept aside by readJsonFile).
+export function loadRules(): RulesFile {
+  const raw = readJsonFile(RULES_PATH, null) as any;
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return empty();
+  const fix = (r: any) => ({ ...r, evidence: Array.isArray(r.evidence) ? r.evidence : [], history: Array.isArray(r.history) ? r.history : [], approvedBy: "you" as const });
+  return {
+    version: 1,
+    rules: (Array.isArray(raw.rules) ? raw.rules : []).filter(isRule).map(fix),
+    archive: (Array.isArray(raw.archive) ? raw.archive : []).filter((r: any) => typeof r?.retired === "string" && isRule(r)).map(fix) as RetiredRule[],
+    tombstones: Array.isArray(raw.tombstones) ? raw.tombstones.filter((t: any) => t && typeof t.id === "string") : [],
+  };
+}
+const save = (file: RulesFile) => writeJsonAtomic(RULES_PATH, file);
+
+// The rules in force in one place, oldest first.
+export function rulesFor(place: RulePlace): Rule[] {
+  return loadRules().rules.filter((r) => r.place === place);
+}
+
+function newId(file: RulesFile): string {
+  const taken = new Set([...file.rules, ...file.archive, ...file.tombstones].map((r) => r.id));
+  for (;;) {
+    const id = `r_${randomBytes(5).toString("hex")}`;
+    if (!taken.has(id)) return id;
+  }
+}
+function roomIn(file: RulesFile, place: RulePlace) {
+  const cap = capOf(place);
+  const held = file.rules.filter((r) => r.place === place).length;
+  if (held >= cap) throw fixable(`The ${placeName(place)} are full (${held} of ${cap}). Retire or merge one before adding another.`);
+}
+function noTwin(file: RulesFile, place: RulePlace, text: string, self?: string) {
+  if (file.rules.some((r) => r.place === place && r.id !== self && same(r.text, text))) throw fixable(`The ${placeName(place)} already say that.`);
+}
+function find(file: RulesFile, id: string): Rule {
+  const rule = file.rules.find((r) => r.id === id);
+  if (!rule) throw fixable(`There's no rule ${id}.`);
+  return rule;
+}
+
+export function addRule(input: { place: string; text: string; why?: string; skill?: string; evidence?: Evidence[] }): Rule {
+  const place = checkPlace(input.place);
+  const text = checkText(input.text);
+  const file = loadRules();
+  roomIn(file, place);
+  noTwin(file, place, text);
+  const time = new Date().toISOString();
+  const why = input.why?.replace(/\s+/g, " ").trim();
+  const rule: Rule = {
+    id: newId(file), place, text,
+    ...(why ? { why } : {}),
+    ...(input.skill ? { skill: input.skill } : {}),
+    evidence: input.evidence ?? [],
+    added: time, approvedBy: "you",
+    history: [{ time, change: "added" }],
+  };
+  file.rules.push(rule);
+  save(file);
+  return rule;
+}
+
+// New words for a rule; its id, evidence and history stay. why: given, it's replaced too.
+export function rewordRule(id: string, text: string, why?: string): Rule {
+  const file = loadRules();
+  const rule = find(file, id);
+  const next = checkText(text);
+  noTwin(file, rule.place, next, id);
+  if (next !== rule.text) {
+    rule.history.push({ time: new Date().toISOString(), change: "reworded", before: rule.text });
+    rule.text = next;
+  }
+  if (why !== undefined) {
+    const w = why.replace(/\s+/g, " ").trim();
+    if (w) rule.why = w; else delete rule.why;
+  }
+  save(file);
+  return rule;
+}
+
+// To another place, if there's room there.
+export function moveRule(id: string, to: string): Rule {
+  const place = checkPlace(to);
+  const file = loadRules();
+  const rule = find(file, id);
+  if (rule.place === place) return rule;
+  roomIn(file, place);
+  noTwin(file, place, rule.text, id);
+  rule.history.push({ time: new Date().toISOString(), change: "moved", before: rule.place });
+  rule.place = place;
+  save(file);
+  return rule;
+}
+
+// Out of force, into the archive with the day it was retired. It no longer loads or counts against the cap.
+export function removeRule(id: string, reason?: string): RetiredRule {
+  const file = loadRules();
+  const rule = find(file, id);
+  file.rules = file.rules.filter((r) => r.id !== id);
+  const retired: RetiredRule = { ...rule, retired: new Date().toISOString(), ...(reason?.trim() ? { reason: reason.trim() } : {}) };
+  file.archive.push(retired);
+  save(file);
+  return retired;
+}
+
+// ---------- In a prompt ----------
+
+// One place's rules as the prompt lists them: the text only, never the why.
+const lines = (rules: Rule[]) => rules.map((r) => `- ${r.text}\n`).join("");
+
+// The Rules block for a run: camp rules, then the project's (when there is one), then the crew
+// member's own, all in full. room: how many characters each place's rules take, so that place's
+// notes can be fitted into what's left (the prompt doesn't grow by the rules' size).
+export function rulesBlock(o: { project?: string | null; agent?: string | null }): { text: string; room: { camp: number; project: number; agent: number } } {
+  const all = loadRules().rules;
+  const at = (place: string) => all.filter((r) => r.place === place);
+  const camp = at("camp");
+  const project = o.project ? at(`project:${o.project}`) : [];
+  const agent = o.agent ? at(`agent:${o.agent}`) : [];
+  const room = { camp: lines(camp).length, project: lines(project).length, agent: lines(agent).length };
+  if (!camp.length && !project.length && !agent.length) return { text: "", room };
+  const text =
+    "## Rules (the user's standing rules: follow them in everything you do here)\n" +
+    (camp.length ? `### Everywhere\n${lines(camp)}` : "") +
+    (project.length ? `### For this project\n${lines(project)}` : "") +
+    (agent.length ? `### For you\n${lines(agent)}` : "");
+  return { text: text.trimEnd(), room };
+}
