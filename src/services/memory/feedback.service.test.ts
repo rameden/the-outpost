@@ -113,3 +113,31 @@ test("a thumbs-down, or a rating with a note, is evidence for the rules; a bare 
     ["rating", "up", "ev3", "scribe", "Good, but shorter names next time"],
   ]);
 });
+
+test("a thumbs-down has the run's rules checked by the small model, once; a thumbs-up doesn't", async () => {
+  const { addRule } = await import("../../stores/rules.store.ts");
+  const { HEALTH_PATH, healthLines } = await import("../../stores/rulehealth.store.ts");
+  const { checksSettled } = await import("./rulecheck.service.ts");
+  rmSync(HEALTH_PATH, { force: true });
+  const rule = addRule({ place: "agent:scribe", text: "Keep changelog entries to one line" });
+  const asked: string[] = [];
+  const was = script;
+  script = (body) => {
+    const system = JSON.stringify(body.system ?? "");
+    if (!system.includes("standing rules its user set")) return was(body);
+    asked.push(JSON.stringify(body.messages));
+    return { whole: true, text: `<rules_check>\n${rule.id}: broke\n</rules_check>` };
+  };
+  try {
+    turn("rc1", "Tidy the changelog", { agent: "scribe" }); turn("rc2", "Tidy the readme", { agent: "scribe" });
+    fb.giveFeedback("rc2", { rating: "up" });
+    fb.giveFeedback("rc1", { rating: "down" });
+    await checksSettled();
+    assert.equal(asked.length, 1, "the thumbs-down only");
+    assert.match(asked[0], /Tidy the changelog/);
+    assert.deepEqual(healthLines().map((l) => [l.rule, l.run, l.agent, l.by, l.verdict]), [[rule.id, "rc1", "scribe", "review", "broke"]]);
+    fb.giveFeedback("rc1", { rating: "down", note: "Still too long" }); // changed its note: already checked
+    await checksSettled();
+    assert.equal(asked.length, 1);
+  } finally { script = was; }
+});

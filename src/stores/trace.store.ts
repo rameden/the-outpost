@@ -2,7 +2,7 @@
 // transcript (memory.service.ts) is the conversation as it stood at the end, after compaction replaced its
 // middle with a summary, and says nothing of the system prompt or the tools. The trace keeps the
 // rest, so a run can be studied or replayed later exactly as it was:
-//   - the system prompt (its fixed and moving parts) and the tool definitions, each stored once
+//   - the system prompt (its fixed, steady and moving parts) and the tool definitions, each stored once
 //     under a hash of its text in camp/blobs/ and named by that hash in the trace;
 //   - every message as it was added, before any compaction, and the transcript as compaction left it;
 //   - each turn's model, effort, stop reason, tokens, cost and time;
@@ -112,12 +112,12 @@ export type TraceStart = {
 };
 export type TraceTurn = { turn: number; model: string; effort?: string; stop?: string | null; usage?: unknown; costUsd?: number; ms?: number; [more: string]: unknown };
 export type TraceEnd = { status: string; turns: number; usage?: unknown; costUsd?: number; seconds?: number; session?: string; model?: string; error?: string };
-export type Sent = { prompt: string; moving?: string; tools: string };
+export type Sent = { prompt: string; steady?: string; moving?: string; tools: string };
 
 export type Trace = {
   path?: string; // where the finished trace is (the .jsonl.gz); undefined when tracing is off
   // The system prompt and tools a model is sent, stored once; returns their hashes.
-  sent(model: string, parts: () => { fixed: string; moving: string; tools: unknown }): Sent;
+  sent(model: string, parts: () => { fixed: string; steady?: string; moving: string; tools: unknown }): Sent;
   // Write the messages that are new since the last call (called after every message is added).
   sync(messages: readonly unknown[]): void;
   // The transcript was made smaller: record how, and what it is now.
@@ -170,8 +170,8 @@ export function startTrace(start: TraceStart, now = Date.now()): Trace {
       if (had) return had;
       let s: Sent;
       try {
-        const { fixed, moving, tools } = parts();
-        s = { prompt: saveBlob(fixed), ...(moving ? { moving: saveBlob(moving) } : {}), tools: saveBlob(JSON.stringify(tools ?? [])) };
+        const { fixed, steady, moving, tools } = parts();
+        s = { prompt: saveBlob(fixed), ...(steady ? { steady: saveBlob(steady) } : {}), ...(moving ? { moving: saveBlob(moving) } : {}), tools: saveBlob(JSON.stringify(tools ?? [])) };
       } catch { s = { prompt: "", tools: "" }; }
       sentMemo.set(model, s);
       write({ type: "sent", model, ...s });

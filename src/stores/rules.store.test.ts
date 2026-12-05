@@ -5,7 +5,7 @@ import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import { enterSandbox } from "../../tests/helpers/sandbox.ts";
 
 enterSandbox("rules");
-const { RULES_PATH, RULE_CAPS, RULE_MAX, addRule, loadRules, moveRule, removeRule, rewordRule, rulesBlock, rulesFor } = await import("./rules.store.ts");
+const { RULES_PATH, RULE_CAPS, RULE_MAX, RULES_PRECEDENCE, addRule, loadRules, moveRule, removeRule, rewordRule, rulesBlock, rulesFor } = await import("./rules.store.ts");
 const S = await import("./rules.store.ts");
 const { rl } = await import("../tools/tools.tool.ts");
 rl.close();
@@ -112,14 +112,15 @@ test("the Rules block: camp, then project, then own; in full; without the why; e
   const { text, room } = rulesBlock({ project: "abc", agent: "scout" });
   assert.equal(text, [
     "## Rules (the user's standing rules: follow them in everything you do here)",
+    RULES_PRECEDENCE,
     "### Everywhere", "- Never push to main",
     "### For this project", "- Run npm test before a PR",
     "### For you", "- Cite a primary source",
   ].join("\n"));
   assert.doesNotMatch(text, /SECRET-WHY/);
   assert.deepEqual(room, { camp: "- Never push to main\n".length, project: "- Run npm test before a PR\n".length, agent: "- Cite a primary source\n".length });
-  assert.doesNotMatch(rulesBlock({ project: null, agent: "scout" }).text, /For this project/, "no project, no project rules");
-  assert.equal(rulesBlock({ project: "zzz", agent: "nobody" }).text, "## Rules (the user's standing rules: follow them in everything you do here)\n### Everywhere\n- Never push to main");
+  assert.doesNotMatch(rulesBlock({ project: null, agent: "scout" }).text, /### For this project/, "no project, no project rules");
+  assert.equal(rulesBlock({ project: "zzz", agent: "nobody" }).text, "## Rules (the user's standing rules: follow them in everything you do here)\n" + RULES_PRECEDENCE + "\n### Everywhere\n- Never push to main");
 });
 
 test("each place's notes fit into what its rules leave", async () => {

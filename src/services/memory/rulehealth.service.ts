@@ -3,7 +3,7 @@
 // A rule bears on a run when memfit's bearing() picks it out against the request and a short
 // summary of the run's tool calls: the same test that decides which notes are relevant, with no
 // model call. The learning review, when one runs, adds whether each was followed or broken
-// (learning.service.ts).
+// (learning.service.ts); the light check does the same for runs it doesn't see (rulecheck.service.ts).
 
 import type Anthropic from "@anthropic-ai/sdk";
 import { bearing } from "./memfit.service.js";
