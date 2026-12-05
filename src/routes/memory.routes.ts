@@ -15,6 +15,7 @@ import { setLearning } from "../services/outposts/settings.service.js";
 import { forgetLine, proposeMerge, proposeTidy, raiseBreaker, settleProposal, undoChange } from "../services/memory/keeping.service.js";
 import { draftSkill } from "../services/skills/forge.service.js";
 import { memoryGraph, memoryWhy } from "../services/memory/memgraph.service.js";
+import { archivedNotes, restoreNote } from "../services/memory/notearchive.service.js";
 import { logKept, writeAbout } from "../stores/memlog.store.js";
 import { placeHealth, ruleHealth } from "../stores/rulehealth.store.js";
 import { kindOf, type RulePlace } from "../stores/rules.store.js";
@@ -50,6 +51,9 @@ export const memoryRoutes: Route[] = [
     throw refuse(400, "Ask with ?id=<rule id>, or ?place=<a place rules are kept>.");
   }),
 
+  // The note archive (notearchive.service.ts): ?where=<place> → { where, lines: { text, date?, archived, why }[] }, the newest archived first.
+  get("/api/memory/archived", ({ res, url }) => send(res, 200, archivedNotes(String(url.searchParams.get("where") ?? ""))), { fails: memoryFault }),
+
   get("/api/memory/why", ({ res, url }) => send(res, 200, { history: memoryWhy(String(url.searchParams.get("where") ?? ""), String(url.searchParams.get("line") ?? "")) }), { fails: noSuchMemory }),
 
   // Your own wiki pages: add one ({ create: true, section, title, summary, text }), change one ({ path, summary, text }), or take one away ({ path }).
@@ -75,6 +79,8 @@ export const memoryRoutes: Route[] = [
     emit({ type: "changed", what: "memory" });
     return send(res, 200, { ok: true });
   }, { fails: memoryFault }),
+  // { where, text }: an archived note back among its place's notes, with its own date, and out of the archive → { ok, restored }.
+  post("/api/memory/restore", { where: text, text }, ({ res, body }) => send(res, 200, restoreNote(body.where, body.text)), { fails: memoryFault }),
   post("/api/memory/forget", { where: text, line: text }, ({ res, body }) => send(res, 200, { ok: forgetLine(body.where, body.line) }), { fails: memoryFault }),
   post("/api/memory/tidy", { where: text }, async ({ res, body }) => send(res, 200, { ok: true, proposal: await proposeTidy(body.where) }), { fails: memoryFault }),
   // { where, lines } (2 to 6 lines of one place; or { where, a, b }, two): draft fewer lines in their place, to approve.
