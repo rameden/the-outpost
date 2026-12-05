@@ -1,7 +1,7 @@
 // Reports: the entry page, the brief, the week, retros, debriefs, the night shift, and a run kept as an eval case.
 
 import { readBrief, writeBrief } from "../services/reports/brief.service.js";
-import { runRetro } from "../services/reports/reports.service.js";
+import { listRulesReports, readRulesReport, runRetro } from "../services/reports/reports.service.js";
 import { markNightSeen, nightPage, runNight } from "../services/jobs/nightshift.service.js";
 import { readDebrief, runDebrief, workedOn } from "../services/reports/reports.service.js";
 import { logError } from "../stores/errlog.store.js";
@@ -11,6 +11,8 @@ import { isRunning } from "../services/run/queue.service.js";
 import { memoryNow, waitingOnYou } from "../services/jobs/ticks.service.js";
 import { homePage } from "../services/reports/home.service.js";
 import { refuse, send } from "../utils/http.js";
+import { weekRange } from "../shared/dates.js";
+import { WEEK } from "../utils/helpers.js";
 import { optionalText, sent, text } from "../utils/body.js";
 import { get, post, type Route } from "./router.js";
 
@@ -26,6 +28,18 @@ export const reportsRoutes: Route[] = [
     const b = readBrief(String(url.searchParams.get("day") ?? ""));
     if (!b) throw refuse(404, "There's no brief for that day.");
     return send(res, 200, b);
+  }),
+
+  // The weekly Rules reports (camp/reports/rules/<monday>.md): the weeks there are, newest first, and
+  // one week's (?week=, its Monday). The week is only ever digits and dashes, so it can't name another file.
+  get("/api/rules-reports", ({ res }) => send(res, 200, { reports: listRulesReports() })),
+
+  get("/api/rules-report", ({ res, url }) => {
+    const week = String(url.searchParams.get("week") ?? "");
+    if (!WEEK.test(week)) throw refuse(400, "A week is named by its Monday, like 2026-11-30.");
+    const text = readRulesReport(week);
+    if (text == null) throw refuse(404, "There's no Rules report for that week.");
+    return send(res, 200, { week, label: weekRange(week), text });
   }),
 
   // How the crew did on a ticket that's done (?key=, and &tracker=linear for a Linear issue): nothing until it's been debriefed (debrief.ts).

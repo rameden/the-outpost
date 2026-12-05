@@ -3,7 +3,8 @@
 // rule: each puts a proposal in front of you (it shows right below, and in the Inbox), and only
 // approving it does. The changes already waiting for this place are listed here too. Under each
 // rule, one quiet line on how it has fared: the runs it bore on in the last 30 days, held or broke
-// when the learning review answered, when it last bore on one, and its evidence.
+// when the learning review answered, when it last bore on one, and its evidence. Above everyone's
+// rules, the weekly Rules report once there is one (RulesReport.tsx).
 
 import { useEffect, useState } from "react";
 import { api, errorText } from "../services/api.service.ts";
@@ -11,6 +12,7 @@ import type { CampState, MemoryPlace, PlaceHealth, Rule, RuleHealth, RuleProposa
 import { date } from "../utils/format.ts";
 import { w } from "../utils/words.ts";
 import { ApproveRules, RULE_MAX, RuleCard } from "./RuleCard.tsx";
+import { RulesReport } from "./RulesReport.tsx";
 
 // The rule places there are, by name: everyone's, each crew member's, each project's.
 function placesOf(S: CampState): { place: string; name: string }[] {
@@ -123,6 +125,7 @@ export function MemoryRules({ m, S, refresh }: { m: MemoryPlace; S: CampState; r
         <h5>Rules</h5>
         <span className={full ? "mem-meter over" : "mem-meter"} title={`A place holds at most ${cap} rules. Each is loaded in full ahead of the notes.`}>{rules.length} of {cap}</span>
       </div>
+      {m.kind === "about" && <RulesReport />}
       {rules.length ? (
         <ul className="mem-lines" aria-label="Rules">{rules.map((r) => <RuleRow key={r.id} r={r} S={S} health={health[r.id]} editing={editing} setEditing={setEditing} refresh={refresh} />)}</ul>
       ) : (
