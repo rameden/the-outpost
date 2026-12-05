@@ -158,6 +158,8 @@
 .mem-fold:focus-visible { outline: none; border-bottom-color: var(--accent); color: var(--text); }
 .mem-lines.archived li > div > span { color: var(--muted); }
 .mem-restore { font-size: 12px; white-space: nowrap; padding-top: 2px; }
+.mem-ask { margin-top: 2px; }
+.mem-ask-acts { display: flex; gap: 10px; font-size: 12px; white-space: nowrap; padding-top: 2px; }
 .mem-rules > .meta { margin: 4px 0 8px; font-size: 13px; }
 /* The weekly Rules report (RulesReport.tsx): the same quiet fold, the report under it in ordinary text. */
 .rules-report { margin: 2px 0 6px; }
