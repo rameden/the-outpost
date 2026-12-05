@@ -240,6 +240,9 @@ a.icon-btn { text-decoration: none; } /* the Outposts link, beside Views: an ico
   99% { opacity: 1; }
   100% { transform: translateY(var(--land)); opacity: 0; }
 }
+/* What one of them says when a ball's down (the scene's bubble, scenes.css), there for a couple of seconds. */
+.fight-say { position: absolute; inset: 0; animation: fight-say 2.2s steps(1) both; }
+@keyframes fight-say { 0% { opacity: 1; } 100% { opacity: 0; } }
 @keyframes fight-splat { 0% { opacity: 1; transform: translateY(var(--land)) scale(.5); } 100% { opacity: 0; transform: translateY(var(--land)) scale(1.5); } }
 
 /* The top bar's Clear and Melt for the drift (scenes/GroundControls.tsx): chunky panel keys, raised on a

@@ -1,6 +1,6 @@
 import { act, render } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { aim, outcome, SnowballFight, type Field, type Side } from "./SnowballFight.tsx";
+import { aim, outcome, SnowballFight, taunt, type Field, type Side } from "./SnowballFight.tsx";
 
 const LEFT: Side = { x: 100, y: 20, faces: 1, fortX: 125, fortTop: 40 };
 const RIGHT: Side = { x: 500, y: 20, faces: -1, fortX: 475, fortTop: 40 };
@@ -43,4 +43,25 @@ test("only one ball is in the air at a time, and it carries no splat until it la
     expect(container.querySelectorAll(".fight-ball").length).toBeLessThanOrEqual(1);
   }
   expect(container.querySelectorAll(".fight-ball")).toHaveLength(1);
+});
+
+test("a hit gets the thrower crowing (or the one hit sulking), a miss gets the other jeering, and some get nothing", () => {
+  const seq = (...xs: number[]) => () => xs.shift() ?? 0;
+  expect(taunt("hit", 0, seq(0.9))).toBeNull();
+  expect(taunt("hit", 0, seq(0.1, 0.1, 0))?.who).toBe(0);
+  expect(taunt("hit", 0, seq(0.1, 0.9, 0))?.who).toBe(1);
+  for (const o of ["short", "dribble", "long", "away"] as const) {
+    const t = taunt(o, 1, seq(0.1, 0.99));
+    expect(t?.who).toBe(0);
+    expect(t?.text.length).toBeGreaterThan(0);
+  }
+});
+
+test("what's said comes once the ball's down, over the elf who says it", () => {
+  const { container } = render(<SnowballFight sides={[LEFT, RIGHT]} field={FIELD} rand={() => 0.1} />);
+  const said = () => container.querySelector(".fight-say .scene-bubble")?.textContent;
+  act(() => { vi.advanceTimersByTime(510); }); // thrown
+  expect(said()).toBeUndefined();
+  act(() => { vi.advanceTimersByTime(1500); }); // landed: a hit, and its thrower crows
+  expect(said()).toBeTruthy();
 });
