@@ -135,6 +135,9 @@ export function inOneStep<T>(fn: () => T): T {
   } finally { open = null; }
 }
 
+// One rule in force by its id, as the change under way sees it; undefined when it isn't in force.
+export const ruleById = (id: string): Rule | undefined => current().rules.find((r) => r.id === id);
+
 // The rules in force in one place, oldest first.
 export function rulesFor(place: RulePlace): Rule[] {
   return current().rules.filter((r) => r.place === place);
@@ -248,6 +251,7 @@ export function mergeRules(ids: string[], text: string, why?: string): Rule {
   into.history.push({ time, change: "merged", from: rest.map((r) => r.id), ...(next !== into.text ? { before: into.text } : {}) });
   into.text = next;
   into.evidence = [...into.evidence, ...rest.flatMap((r) => r.evidence)];
+  if (rest.some((r) => r.neverAutoRetire)) into.neverAutoRetire = true; // never to retire on its own, if any of them was
   const w = why?.replace(/\s+/g, " ").trim();
   if (w) into.why = w;
   file.rules = file.rules.filter((r) => !rest.includes(r));

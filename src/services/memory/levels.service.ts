@@ -120,8 +120,9 @@ export function levelOf(mark: Mark, ctx: { setting: AutoSetting; decisions: Deci
   if (!row) return { level: 3, why: "it isn't a change the levels know" };
   if (row.lossless && mark.lossless !== true) return { level: 3, why: "the lossless check didn't pass" };
   if (mark.against) return { level: 3, why: "it goes against one of your corrections" };
-  // A guardrail or a style rule is obeyed without a trace, so going quiet says little: it always asks.
-  if (mark.kind === "rule-retire-quiet" && mark.preventive) return { level: 3, why: "it's a rule that guards against something, and those can go quiet while they work" };
+  // A guardrail or a style rule is obeyed without a trace, so going quiet says little: retiring one for it,
+  // or trading one out as the weakest at the cap, always asks.
+  if ((mark.kind === "rule-retire-quiet" || mark.kind === "rule-trade") && mark.preventive) return { level: 3, why: "it's a rule that guards against something, and those can go quiet while they work" };
   const keep = mark.kind === "note-keep" || mark.kind === "note-fold";
   let level: Level = row.level;
   let why = keep ? `notes from here ask until you've kept ${Math.round(TRUST_AT * TRUST_OVER)} of the last ${TRUST_OVER}`

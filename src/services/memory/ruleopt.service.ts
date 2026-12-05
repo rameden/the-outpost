@@ -254,7 +254,8 @@ export function findQuiet(rules: Rule[], ctx: Ctx, gone: (text: string) => strin
     // long and asks; one you've marked never to retire on its own isn't retired for going quiet at all.
     const preventive = kindOfRule(r) !== "contextual";
     const window = (preventive ? QUIET_DAYS * 2 : QUIET_DAYS) * DAY;
-    if (!r.neverAutoRetire && Number.isFinite(began) && ctx.now - Math.max(last, added, began) >= window) {
+    if (r.neverAutoRetire) continue; // nor for what it names being gone: you said it stays
+    if (Number.isFinite(began) && ctx.now - Math.max(last, added, began) >= window) {
       const weeks = Math.floor((ctx.now - Math.max(last, added, began)) / (7 * DAY));
       out.push({ ...base, kind: "rule-retire-quiet", reason: `It hasn't borne on a run in ${weeks} weeks.`, ...(preventive ? { preventive: true } : {}), weight: WEIGHT["rule-retire-quiet"] });
       continue;
