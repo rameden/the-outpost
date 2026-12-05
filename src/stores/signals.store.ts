@@ -143,6 +143,27 @@ const CORRECTIONS = [
   /\byou (?:missed|forgot|broke|ignored|misunderstood|were supposed to|should(?:n(?:'|’)?t| not)? have)\b/i,
   /\bi (?:said|asked for|asked you to|told you|meant(?! to\b))\b/i,
   /^(?:please )?(?:undo|revert|roll back) (?:that|this|it|your|the)\b/i,
+  // Saying what you see instead of what you wanted. Most corrections are put this way: not "that's
+  // wrong" but how it still looks, what isn't there, what it should have been.
+  /\bstill (?:not|isn(?:'|’)?t|doesn(?:'|’)?t|can(?:'|’)?t|won(?:'|’)?t|no)\b/i,                  // "Still not seeing it as signed"
+  /\b(?:i(?:'|’)?m|i am|we(?:'|’)?re|we are) (?:still )?not (?:seeing|getting)\b/i,           // "I'm not seeing the spinner"
+  /\b(?:i|we) (?:still )?(?:don(?:'|’)?t|do not|can(?:'|’)?t|cannot) see (?:it|that|this|them|the|any)\b/i,
+  // Something "isn't working / set / showing / restorable": a state you found, not one you asked
+  // for. "Isn't set up yet" and "isn't done yet" are left out: those are often the next request.
+  /\b(?:(?:it|that|this|they)(?:'|’)s not|isn(?:'|’)?t|is not|aren(?:'|’)?t|are not|wasn(?:'|’)?t|was not|weren(?:'|’)?t|were not) (?:still )?(?:working|showing|shown|loading|visible|there|right|correct|fixed|signed|verified|saved|set(?! up)|\w{3,}able)\b(?! yet)/i,
+  /^again\b(?!\s*[.!]*$)/i,                                                                      // "again, the header is cut off"
+  /^(?:please )?re-?(?:commit|do)\b|\bplease re-?(?:commit|do|write|word|name)\b/i,            // "Please recommit, signed this time"
+  /^how come\b/i,                                                                                // "How come it shows twice?"
+  // How the thing should have been: "The whole card should be clickable". Only about the thing
+  // itself ("the", "this", "it") — "we should add" and "can we" are the next request.
+  /^(?:the|this|that|it|its|these|those)\b[^.?!\n]{0,80}\bshould(?:n(?:'|’)?t| not)? (?:be|have|look|show|work|say|use|go|stay)\b/i,
+  /^we should (?:have )?be(?:en)? \w+ing\b/i,                                                    // "We should be answering the second one"
+  /\b(?:a (?:bit|little|lot) |much |way )?(?:too|less|more) (?:formal|casual|stiff|long|short|verbose|wordy|terse|technical|generic)\b/i,
+  /\b(?:a )?(?:deeper|closer|more thorough|more careful|proper|real) (?:pass|look|dig|review|read)\b/i,
+  /^(?:we|you) can (?:just )?leave (?:the|that|this|it|those|them)\b|\bleave (?:it|that|this|them) (?:alone|as (?:it|is|they))\b/i,
+  // Answering a line of the last answer by quoting it, then going against it: "`We can drop X.`
+  // Let's keep X" or "...as well".
+  /^\s*(?:>|`|"|“)[^\n]{8,}?(?:`|"|”|\n)\s*[^\n]*\b(?:keep|instead|rather|actually|as well|too|don(?:'|’)?t|do not|no)\b/i,
 ];
 // Does this message correct the answer before it? The one test for it: the follow-up signal and
 // the reports both ask here.
