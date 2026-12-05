@@ -102,3 +102,64 @@ test("a run that fails is over for the browser too: it's nobody's to drive, and 
     });
   } finally { setRetryWaitsForTests(null); b.idleAfter(10 * 60_000); b.endBrowser(); site.close(); site.closeAllConnections(); }
 });
+
+// The prompt's order, for caching: what's steady for a crew member and project comes before what
+// moves with each task, so two tasks share everything up to the end of the steady part.
+test("two tasks with different requests and different matched skills send a byte-identical fixed + steady prompt", async () => {
+  const { mkdirSync, writeFileSync } = await import("node:fs");
+  const { addRule } = await import("../../stores/rules.store.ts");
+  for (const [key, triggers] of [["commit-message", "commit, amend"], ["pr-description", "pull request description"]]) {
+    mkdirSync(`skills/order/${key}`, { recursive: true });
+    writeFileSync(`skills/order/${key}/SKILL.md`, `---\nname: ${key}\ndescription: Use for ${key}.\ntriggers: ${triggers}\n---\n\nThe ${key} steps.\n`);
+  }
+  addRule({ place: "camp", text: "Never push to main" });
+  addRule({ place: "agent:scribe", text: "Sign every commit" });
+  const scribe = { id: "scribe" as const, name: "Scribe", emoji: "📜", role: "test", persona: "Writes things.", tools: [], skillDirs: ["skills/order"] };
+  script = () => ({ text: "done" });
+  const sent: any[] = [];
+  for (const [i, task] of ["Commit the fix and amend the last one.", "Write the pull request description for it."].entries()) {
+    api.seen.length = 0;
+    await withExpedition({ id: `order${i}`, thread: `t-order${i}` }, () => runAgent(scribe as any, task));
+    sent.push(api.seen[0].body.system);
+  }
+  const [a, b] = sent;
+  assert.equal(a.length, 3, "fixed, steady, moving");
+  assert.equal(a[0].text + a[1].text, b[0].text + b[1].text);
+  assert.ok(a.every((block: any) => block.cache_control?.type === "ephemeral"), "a breakpoint on each, the automatic one makes four");
+  assert.match(a[1].text, /## Rules[\s\S]*Never push to main[\s\S]*Sign every commit/, "the rules are steady");
+  const { RULES_PRECEDENCE } = await import("../../stores/rules.store.ts");
+  assert.ok(a[1].text.includes(RULES_PRECEDENCE), "with which of them wins a conflict");
+  assert.match(a[2].text, /commit-message steps/, "the matched skill moves with the task");
+  assert.match(b[2].text, /pr-description steps/);
+  assert.doesNotMatch(a[1].text + b[1].text, /steps\./, "no task-matched skill ahead of a breakpoint it would spoil");
+});
+
+test("systemParts puts the steady blocks first and the task's after them, and a plain chat keeps every block it had", async () => {
+  const { systemParts } = await import("./agent.service.ts");
+  const { RULES_PRECEDENCE } = await import("../../stores/rules.store.ts");
+  const steadyOnes = { outpost: "OUTPOST", instructions: "INSTRUCTIONS", links: "LINKS", wiki: "WIKI", rules: `## Rules\n${RULES_PRECEDENCE}\nR`, style: "STYLE" };
+  const one = systemParts({ ...steadyOnes, fits: "SKILL A", continuity: "SESSIONS A", about: "ABOUT A", project: "NOTES A", leftOut: "LEFT", feedback: "FEEDBACK", extra: "EXTRA" });
+  const two = systemParts({ ...steadyOnes, fits: "SKILL B", continuity: "SESSIONS B", about: "ABOUT B", project: "NOTES B", leftOut: "LEFT", feedback: "FEEDBACK" });
+  assert.equal(one.steady, two.steady);
+  assert.equal(one.steady, ["OUTPOST", "INSTRUCTIONS", "LINKS", "WIKI", `## Rules\n${RULES_PRECEDENCE}\nR`, "STYLE"].join("\n\n"));
+  assert.equal(one.moving, ["SKILL A", "SESSIONS A", "ABOUT A", "NOTES A", "LEFT", "FEEDBACK", "EXTRA"].join("\n\n"));
+  // A plain chat: no skills, wiki, sessions, project notes or feedback, as before. What it did get
+  // (camp rules, the outpost, the note about you, links, project instructions, left-out, the style,
+  // what it's told) it still gets, only in the new order.
+  const plain = systemParts({ ...steadyOnes, wiki: false, fits: "", continuity: false, about: "ABOUT", project: false, leftOut: "LEFT", feedback: false, extra: "EXTRA" });
+  const blocks = (s: { steady: string; moving: string }) => [s.steady, s.moving].join("\n\n").split("\n\n").sort();
+  assert.deepEqual(blocks(plain), ["OUTPOST", "INSTRUCTIONS", "LINKS", `## Rules\n${RULES_PRECEDENCE}\nR`, "STYLE", "ABOUT", "LEFT", "EXTRA"].sort());
+});
+
+test("a plain chat sends its persona, then the camp's rules, and nothing of a crew member's", async () => {
+  script = () => ({ text: "hi" });
+  api.seen.length = 0;
+  const chat = { id: "scribe" as const, name: "Chat", emoji: "💬", role: "test", persona: "Just a chat.", tools: [], skillDirs: ["skills/order"] };
+  await withExpedition({ id: "plain1", thread: "t-plain" }, () => runAgent(chat as any, "Commit it, please.", { plain: true, extraSystem: "TOLD THIS" }));
+  const system = api.seen[0].body.system;
+  assert.equal(system[0].text, "Just a chat.");
+  assert.match(system[1].text, /## Rules[\s\S]*Never push to main/);
+  assert.doesNotMatch(system[1].text, /Sign every commit/, "not a crew member: no rules of its own");
+  assert.match(system.at(-1).text, /TOLD THIS/);
+  assert.doesNotMatch(system.map((b: any) => b.text).join("\n"), /commit-message steps|## Your skills/);
+});

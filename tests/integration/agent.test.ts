@@ -206,8 +206,9 @@ test("every prompt: identity, crew, memory, recent sessions; streamed with conte
   await runDirect("writer", "And what did I just ask?");
   const second = api.seen.at(-1)!;
   const system = second.body.system.map((b: any) => b.text).join("\n\n") as string;
-  // Two blocks, each a cache breakpoint: what stays the same between runs, then what moves.
-  assert.equal(second.body.system.length, 2);
+  // Three blocks, each a cache breakpoint: what stays the same between runs, what's steady for
+  // this crew member and project, then what moves with the task.
+  assert.equal(second.body.system.length, 3);
   assert.match(second.body.system[0].text, /You are the Scribe[\s\S]*## Your skills/);
   assert.doesNotMatch(second.body.system[0].text, /## Your memory|Who are you\?/, "nothing that changes between runs sits in the cached part");
   assert.equal(second.body.system[0].text, api.seen.at(-2)!.body.system[0].text, "the fixed part is byte-for-byte the same as the run before, so it's read from the cache");
@@ -216,8 +217,10 @@ test("every prompt: identity, crew, memory, recent sessions; streamed with conte
   assert.match(system, /## Your crew/);
   // It's told which model it's running on and which ones the camp can run, so a model you name is never news to it.
   // Models block is last in the moving part so an Auto route switch only invalidates that trailing piece.
-  assert.match(second.body.system[1].text, new RegExp(`## The models here\\nYou are running on Claude [\\w. ]+ \\(${second.body.model}\\)\\. The Claude models this camp can run: Claude Fable 5\\.2 \\(claude-fable-5-2\\), `));
-  assert.match(second.body.system[1].text, /## The models here[\s\S]*$/, "models trail the rest of the moving block");
+  assert.equal(second.body.system[1].text, api.seen.at(-2)!.body.system[1].text, "so is the steady part");
+  assert.doesNotMatch(second.body.system[1].text, /## Your memory|## The models here/, "memory and models move");
+  assert.match(second.body.system[2].text, new RegExp(`## The models here\\nYou are running on Claude [\\w. ]+ \\(${second.body.model}\\)\\. The Claude models this camp can run: Claude Fable 5\\.2 \\(claude-fable-5-2\\), `));
+  assert.match(second.body.system[2].text, /## The models here[\s\S]*$/, "models trail the rest of the moving block");
   assert.match(system, /whether or not you've heard of them/);
   assert.match(system, /## Your memory/);
   assert.match(system, /Who are you\?/, "the previous session is in the prompt");
@@ -625,4 +628,29 @@ test("the user's rules come ahead of memory, in full and without their why, and 
   writeFileSync(RULES_PATH, "{}");
   await runDirect("scout", "Look something up", "direct", undefined, undefined, undefined, undefined, { project: project.id });
   assert.doesNotMatch(systemOf(), /## Rules/, "an empty file is no rules");
+});
+
+test("at the end of a run its rules may be checked by the small model, and the run doesn't wait for it", async () => {
+  const { addRule, RULES_PATH } = await import("../../src/stores/rules.store.ts");
+  const { HEALTH_PATH, healthLines } = await import("../../src/stores/rulehealth.store.ts");
+  const { checksSettled } = await import("../../src/services/memory/rulecheck.service.ts");
+  const { rmSync } = await import("node:fs");
+  rmSync(RULES_PATH, { force: true }); rmSync(HEALTH_PATH, { force: true });
+  const rule = addRule({ place: "agent:scout", text: "Cite a primary source for every claim" });
+  let checks = 0;
+  script = (b) => {
+    if (typeof b.system === "string" && b.system.includes("standing rules its user set")) { checks++; return { whole: true, text: `<rules_check>\n${rule.id}: held\n</rules_check>` }; }
+    return { text: "Found it: the 1998 paper says so." };
+  };
+  process.env.OUTPOST_RULE_SAMPLE = "1"; // every run is sampled
+  try {
+    const r = await runDirect("scout", "Look up who first measured it, and cite it");
+    assert.equal(r?.status, "done");
+    await checksSettled();
+    assert.equal(checks, 1);
+    assert.deepEqual(healthLines().filter((l) => l.by === "review").map((l) => [l.rule, l.agent, l.verdict]), [[rule.id, "scout", "held"]]);
+  } finally {
+    process.env.OUTPOST_RULE_SAMPLE = "0";
+    rmSync(RULES_PATH, { force: true });
+  }
 });
