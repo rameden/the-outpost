@@ -269,3 +269,5 @@ details summary { cursor: pointer; font-size: 13px; color: var(--muted); margin-
   .mem-make { opacity: 1; }
 }
 
+.rule-never { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); cursor: pointer; }
+.rule-never input { margin: 0; accent-color: var(--accent); }

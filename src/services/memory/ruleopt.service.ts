@@ -42,7 +42,7 @@ import { allEvidence, type EvidenceLine } from "../../stores/evidence.store.js";
 import { changeAuto, type AutoChange } from "../../stores/memauto.store.js";
 import type { Where } from "../../stores/memlog.store.js";
 import { healthLines, healthOf, type HealthLine } from "../../stores/rulehealth.store.js";
-import { RULE_MAX, buryRules, capOf, inOneStep, loadRules, putBack, removeRule, type RetiredRule, type Rule, type RulePlace } from "../../stores/rules.store.js";
+import { RULE_MAX, buryRules, capOf, inOneStep, kindOfRule, loadRules, putBack, removeRule, type RetiredRule, type Rule, type RulePlace } from "../../stores/rules.store.js";
 import { jsonIn } from "../../utils/helpers.js";
 import { decide, gateProposal, proposals, proposeRule, ruleWhere, type RuleChangeKind, type RuleSkill } from "./keeping.service.js";
 import type { AutoKind, Level, Mark } from "./levels.service.js";
@@ -84,7 +84,7 @@ export type ShapeKind = Extract<AutoKind, "rule-merge" | "rule-generalize" | "ru
 export type ShapeOutcome = {
   kind: ShapeKind; change: RuleChangeKind; place: RulePlace; rules: string[]; before: string[];
   text?: string; why?: string; to?: RulePlace; reason?: string; skill?: RuleSkill; absorbs?: string[];
-  lossless?: boolean; against?: boolean; evidence?: { kind: string; ref?: string; text?: string; time: string }[]; weight: number;
+  lossless?: boolean; against?: boolean; preventive?: boolean; evidence?: { kind: string; ref?: string; text?: string; time: string }[]; weight: number;
 };
 // The night's order, the strongest first: what makes the set smaller or sends a rule where it belongs,
 // then what sharpens one, then what asks for a judgement.
@@ -92,7 +92,7 @@ const WEIGHT: Record<ShapeKind, number> = {
   "rule-merge": 60, "rule-narrow": 55, "rule-widen": 50, "rule-retire-against": 45, "rule-split": 40, "rule-tighten": 30, "rule-generalize": 20,
   "rule-retire-quiet": 10, "rule-retire-gone": 10,
 };
-export const markOfShape = (x: ShapeOutcome): Mark => ({ kind: x.kind, ...(x.lossless !== undefined ? { lossless: x.lossless } : {}), ...(x.against ? { against: true } : {}), from: "engine" });
+export const markOfShape = (x: ShapeOutcome): Mark => ({ kind: x.kind, ...(x.lossless !== undefined ? { lossless: x.lossless } : {}), ...(x.against ? { against: true } : {}), ...(x.preventive ? { preventive: true } : {}), from: "engine" });
 
 // Through keeping's gate, then the levels. Returns the proposal's id and the level it got.
 export function proposeShape(x: ShapeOutcome): { id: string; level: Level } {
@@ -250,9 +250,13 @@ export function findQuiet(rules: Rule[], ctx: Ctx, gone: (text: string) => strin
     const h = healthOf(r, ctx.lines, ctx.now);
     const last = h.lastRelevant ? Date.parse(h.lastRelevant) : -Infinity, added = Date.parse(r.added) || 0;
     const base = { place: r.place, rules: [r.id], before: [r.text], change: "retire" as const };
-    if (Number.isFinite(began) && ctx.now - Math.max(last, added, began) >= QUIET_DAYS * DAY) {
+    // A preventive rule (a guardrail, or one on style) is obeyed without a trace, so it waits twice as
+    // long and asks; one you've marked never to retire on its own isn't retired for going quiet at all.
+    const preventive = kindOfRule(r) !== "contextual";
+    const window = (preventive ? QUIET_DAYS * 2 : QUIET_DAYS) * DAY;
+    if (!r.neverAutoRetire && Number.isFinite(began) && ctx.now - Math.max(last, added, began) >= window) {
       const weeks = Math.floor((ctx.now - Math.max(last, added, began)) / (7 * DAY));
-      out.push({ ...base, kind: "rule-retire-quiet", reason: `It hasn't borne on a run in ${weeks} weeks.`, weight: WEIGHT["rule-retire-quiet"] });
+      out.push({ ...base, kind: "rule-retire-quiet", reason: `It hasn't borne on a run in ${weeks} weeks.`, ...(preventive ? { preventive: true } : {}), weight: WEIGHT["rule-retire-quiet"] });
       continue;
     }
     const missing = gone(r.text);

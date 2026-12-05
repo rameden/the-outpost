@@ -37,8 +37,24 @@ export type Rule = {
   evidence: Evidence[];
   added: string;
   approvedBy: ApprovedBy;
+  // What sort of rule it is (inferred from its words when absent): a preventive one (invariant or style)
+  // is obeyed quietly, so it waits twice as long before it's retired for going quiet, and asks.
+  kind?: RuleKind;
+  // Set on the rule's card: it's never retired for going quiet.
+  neverAutoRetire?: boolean;
   history: RuleEvent[];
 };
+export type RuleKind = "contextual" | "invariant" | "style";
+const RULE_KINDS: RuleKind[] = ["contextual", "invariant", "style"];
+const INVARIANT_RE = /\b(never|do not|don't|must not|forbidden|always|under no circumstances|before pushing|force[- ]push)\b/i;
+const STYLE_RE = /\b(tone|concise|brief|formatting|comments|naming convention|markdown|no emojis|prose)\b/i;
+// A rule's kind from its words: a guardrail ("never …", "always …") is invariant, one on how things read is style.
+export function inferRuleKind(text: string): RuleKind {
+  if (INVARIANT_RE.test(text)) return "invariant";
+  if (STYLE_RE.test(text)) return "style";
+  return "contextual";
+}
+export const kindOfRule = (r: Pick<Rule, "kind" | "text">): RuleKind => r.kind ?? inferRuleKind(r.text);
 // Who let it in: you, on its own (an automatic change, level 1), or nobody said no in its 24 hours (level 2).
 export type ApprovedBy = "you" | "auto" | "unvetoed";
 const APPROVERS: ApprovedBy[] = ["you", "auto", "unvetoed"];
@@ -88,7 +104,11 @@ const isRule = (r: any): r is Rule => !!r && typeof r.id === "string" && typeof 
 export function loadRules(): RulesFile {
   const raw = readJsonFile(RULES_PATH, null) as any;
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return empty();
-  const fix = (r: any) => ({ ...r, evidence: Array.isArray(r.evidence) ? r.evidence : [], history: Array.isArray(r.history) ? r.history : [], approvedBy: APPROVERS.includes(r.approvedBy) ? r.approvedBy as ApprovedBy : "you" });
+  const fix = (r: any) => {
+    const { kind, neverAutoRetire, ...rest } = r;
+    return { ...rest, evidence: Array.isArray(r.evidence) ? r.evidence : [], history: Array.isArray(r.history) ? r.history : [], approvedBy: APPROVERS.includes(r.approvedBy) ? r.approvedBy as ApprovedBy : "you",
+      ...(RULE_KINDS.includes(kind) ? { kind: kind as RuleKind } : {}), ...(neverAutoRetire === true ? { neverAutoRetire: true } : {}) };
+  };
   return {
     version: 1,
     rules: (Array.isArray(raw.rules) ? raw.rules : []).filter(isRule).map(fix),
@@ -176,6 +196,15 @@ export function rewordRule(id: string, text: string, why?: string): Rule {
     const w = why.replace(/\s+/g, " ").trim();
     if (w) rule.why = w; else delete rule.why;
   }
+  save(file);
+  return rule;
+}
+
+// Whether a rule may be retired for going quiet (set on its card). Its words and history stay as they are.
+export function setNeverAutoRetire(id: string, on: boolean): Rule {
+  const file = current();
+  const rule = find(file, id);
+  if (on) rule.neverAutoRetire = true; else delete rule.neverAutoRetire;
   save(file);
   return rule;
 }

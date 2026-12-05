@@ -83,6 +83,23 @@ test("a retire and a move change no words: there's nothing to edit, only to appr
   expect(m.getByText("Its why: The docs are British")).toBeTruthy();
 });
 
+test("a retire card can mark the rule never to retire on its own, which turns the retirement down", async () => {
+  const refresh = vi.fn();
+  const quiet: RuleProposal = { ...trade, id: "p5", change: "retire", after: "", why: undefined, replaces: [], evidence: [], reason: "It hasn't borne on a run in 16 weeks." };
+  const c = card(quiet, refresh);
+  const box = c.getByLabelText("Never retire on its own") as HTMLInputElement;
+  expect(box.checked).toBe(false);
+  fireEvent.click(box);
+  await waitFor(() => expect(refresh).toHaveBeenCalled());
+  expect(posts).toEqual([
+    { path: "/api/rules/never-retire", body: { id: "r_scribe1", on: true } },
+    { path: "/api/memory/proposal", body: { id: "p5", action: "dismiss", reason: "You marked it never to retire on its own." } },
+  ]);
+  // Only a retirement offers it.
+  cleanup();
+  expect(card(trade).queryByLabelText("Never retire on its own")).toBeNull();
+});
+
 test("several rule changes approved at once, each on its own; what's refused is said", async () => {
   const add: RuleProposal = { ...trade, id: "p6", change: "add", rules: undefined, before: [], reason: undefined };
   const refresh = vi.fn();

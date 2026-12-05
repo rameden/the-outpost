@@ -6,6 +6,7 @@ import { enterSandbox } from "../../tests/helpers/sandbox.ts";
 
 enterSandbox("rules");
 const { RULES_PATH, RULE_CAPS, RULE_MAX, addRule, loadRules, moveRule, removeRule, rewordRule, rulesBlock, rulesFor } = await import("./rules.store.ts");
+const S = await import("./rules.store.ts");
 const { rl } = await import("../tools/tools.tool.ts");
 rl.close();
 
@@ -138,4 +139,17 @@ test("each place's notes fit into what its rules leave", async () => {
   const whole = readMemory("scout").length;
   const shrunk = readMemory("scout", "", undefined, MEMORY_MAX_CHARS - 1500).length;
   assert.ok(whole <= MEMORY_MAX_CHARS && shrunk <= MEMORY_MAX_CHARS - 1500 + 200 && shrunk < whole - 1200, `memory: ${shrunk} vs ${whole}`);
+});
+
+test("a rule's kind is read from its words; never retiring on its own is set and cleared on the rule", () => {
+  assert.equal(S.inferRuleKind("Never force-push to main"), "invariant");
+  assert.equal(S.inferRuleKind("Keep replies concise"), "style");
+  assert.equal(S.inferRuleKind("Use --filter=web for frontend tests"), "contextual");
+  writeFileSync(RULES_PATH, JSON.stringify({ rules: [{ id: "r_k1", place: "camp", text: "Sign every commit", kind: "nonsense", added: "2026-12-01T00:00:00Z" }] }));
+  assert.equal(S.loadRules().rules[0].kind, undefined, "a kind it doesn't know is left out, and inferred");
+  assert.equal(S.setNeverAutoRetire("r_k1", true).neverAutoRetire, true);
+  assert.equal(S.loadRules().rules[0].neverAutoRetire, true);
+  S.setNeverAutoRetire("r_k1", false);
+  assert.equal("neverAutoRetire" in S.loadRules().rules[0], false);
+  assert.throws(() => S.setNeverAutoRetire("r_nope", true), /no rule/);
 });

@@ -223,6 +223,43 @@ test("retire: quiet (made on its own), its subject gone (held for a veto), and a
   assert.equal(fresh.shape.proposed["rule-retire-quiet"], undefined);
 });
 
+test("retire: a preventive rule waits twice as long and asks; one marked never to retire on its own stays; a contextual one goes at eight weeks", async () => {
+  const began = (days: number) => [bore(rule("camp", "x"), days, "log-began")];
+  // "Never force-push to main", quiet 60 days: not yet.
+  reset();
+  const guard = rule("camp", "Never force-push to main", { added: ago(60) });
+  store([guard]);
+  assert.equal(R.inferRuleKind(guard.text), "invariant");
+  const early = await night({ lines: began(60) });
+  assert.equal(early.shape.proposed["rule-retire-quiet"], undefined, "eight weeks isn't enough for a guardrail");
+
+  // Quiet 120 days: proposed, and it asks.
+  reset();
+  const old = rule("camp", "Never force-push to main", { added: ago(120) });
+  store([old]);
+  const late = await night({ lines: began(120) });
+  assert.deepEqual([late.shape.proposed, late.shape.levels], [{ "rule-retire-quiet": 1 }, { 1: 0, 2: 0, 3: 1 }]);
+  const [asks] = waiting("rule-retire-quiet");
+  assert.equal(asks.mark?.preventive, true);
+  assert.deepEqual(texts("camp"), [old.text], "it's still in force, waiting for your say");
+
+  // Marked never to retire on its own, quiet 200 days: not proposed.
+  reset();
+  store([rule("camp", "Keep the changelog in step with releases", { added: ago(200), neverAutoRetire: true })]);
+  assert.equal(R.loadRules().rules[0].neverAutoRetire, true, "the flag is read back from the file");
+  const kept = await night({ lines: began(200) });
+  assert.equal(kept.shape.proposed["rule-retire-quiet"], undefined);
+
+  // "Use --filter=web for frontend tests", quiet 60 days: a contextual rule, retired on its own.
+  reset();
+  const ctxRule = rule("camp", "Use --filter=web for frontend tests", { added: ago(60) });
+  store([ctxRule]);
+  assert.equal(R.inferRuleKind(ctxRule.text), "contextual");
+  const plain = await night({ lines: began(60) });
+  assert.deepEqual([plain.shape.proposed, plain.shape.levels], [{ "rule-retire-quiet": 1 }, { 1: 1, 2: 0, 3: 0 }]);
+  assert.deepEqual(R.loadRules().archive.map((x) => x.id), [ctxRule.id]);
+});
+
 test("against your corrections in every place but one project: narrowed there instead, and it asks", async () => {
   reset();
   const wrong = rule("camp", "Always lint the whole repo before a commit");
