@@ -105,7 +105,7 @@ function reset() {
 }
 // The engine with nothing to find in notes: only the passes over the rules in force.
 const night = (o: Partial<import("./ruleopt.service.ts").RuleEngineOptions> = {}) =>
-  O.runRuleEngine({ pieces: [], likeness: byTopic, ask: model(), lines: [], evidence: [], gone: () => [], lives: (id) => id === web.id, calls: 3, most: 10, now: NOW, ...o });
+  O.runRuleEngine({ pieces: [], likeness: byTopic, ask: model(), lines: [], evidence: [], gone: () => [], lives: (id) => id === web.id, calls: E.ENGINE_CALLS, most: 10, now: NOW, ...o });
 const waiting = (kind: string) => k.proposals().filter((p) => p.kind === "rule" && p.mark?.kind === kind);
 const texts = (place: string) => R.loadRules().rules.filter((r) => r.place === place).map((r) => r.text).sort();
 
@@ -313,7 +313,7 @@ test("a strong rule for a full place comes as a trade with its weakest rule, hel
 });
 
 // ---------- The budget ----------
-test("find and create come first; optimize and retire get what's left; quiet retirements always run", async () => {
+test("find and create go first with at most three calls; optimize and retire get the other two and what find left; quiet retirements always run", async () => {
   reset();
   const quiet = rule("camp", "Use tabs for indentation", { added: ago(120) });
   const loose = rule("camp", "Try to run `npm test` before you push, if possible");
@@ -324,14 +324,20 @@ test("find and create come first; optimize and retire get what's left; quiet ret
   const lines = [bore(loose, 70, "old")];
   const evidence = [fix("stop linting the whole repo", 10), fix("don't lint everything", 5)];
   const piece = (text: string, day: number) => ({ kind: "correction" as const, text, day: ago(day).slice(0, 10), time: ago(day), how: "followup", ref: `s@${n++}` });
-  const groups = ["deploy", "force-push", "snapshot"].map((t) => [piece(`about ${t} one`, 9), piece(`about ${t} two`, 5), piece(`about ${t} three`, 2)]);
-  const draft = async (_s: string, p: string) => JSON.stringify({ one: true, outcome: "rule", rule: `A rule ${n++} about ${/deploy|force-push|snapshot/.exec(p)![0]}`, why: "", replaces: [] });
+  const groups = ["deploy", "force-push", "snapshot", "signed commits", "npm run build"].map((t) => [piece(`about ${t} one`, 9), piece(`about ${t} two`, 5), piece(`about ${t} three`, 2)]);
+  const draft = async (_s: string, p: string) => JSON.stringify({ one: true, outcome: "rule", rule: `A rule ${n++} about ${/deploy|force-push|snapshot|signed commits|npm run build/.exec(p)![0]}`, why: "", replaces: [] });
   const both = (calls: { system: string; prompt: string }[]) => async (s: string, p: string) => (/look at a group of notes/.test(s) ? draft(s, p) : model(calls)(s, p));
 
-  // Three groups use the three calls: nothing left to optimize, but the quiet rule still goes.
+  // Five groups: three drafted, two wait; one call to optimize and one to retire; the quiet rule goes too.
+  assert.equal(E.ENGINE_CALLS, 5);
   const spent: { system: string; prompt: string }[] = [];
   const full = await night({ pieces: groups.flat(), lines, evidence, ask: both(spent), propose: false });
-  assert.deepEqual([full.find.calls, full.shape.calls, spent.length, full.shape.waiting, full.shape.proposed], [3, 0, 0, 1, { "rule-retire-quiet": 1 }]);
+  assert.deepEqual([full.find.candidates, full.find.calls, full.shape.calls, spent.length], [5, 3, 2, 2]);
+  assert.deepEqual(full.shape.proposed, { "rule-retire-against": 1, "rule-tighten": 1, "rule-retire-quiet": 1 });
+
+  // Your usage limit used up: no calls at all, but the quiet rule still goes.
+  const paused = await night({ pieces: groups.flat(), lines, evidence, ask: both([]), propose: false, calls: 0 });
+  assert.deepEqual([paused.calls, paused.shape.waiting, paused.shape.proposed], [0, 1, { "rule-retire-quiet": 1 }]);
 
   // One group: one call for it, one to optimize, one to retire.
   const calls: { system: string; prompt: string }[] = [];
@@ -342,4 +348,9 @@ test("find and create come first; optimize and retire get what's left; quiet ret
   // Proposals: find's take the first ones; with none left, only the quiet retirement is put.
   const capped = await night({ pieces: groups[0], lines, evidence, ask: both([]), propose: false, most: 1 });
   assert.deepEqual([capped.find.levels[3], capped.shape.proposed], [1, { "rule-retire-quiet": 1 }]);
+
+  // Nothing for optimize or retire to work on: find still has three, and the other two go unused.
+  store([]);
+  const alone = await night({ pieces: groups.flat(), lines: [], evidence: [], ask: both([]), propose: false });
+  assert.deepEqual([alone.find.calls, alone.shape.calls], [3, 0]);
 });

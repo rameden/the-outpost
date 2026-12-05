@@ -410,7 +410,7 @@ test("a drop of a note a rule already says: made on its own when the rule keeps 
   assert.equal((await E.runEngine({ pieces: one, rules: [bare], likeness: byTopic, ask: drafter(), lossless: () => true })).outcomes.length, 0);
 });
 
-test("the night shift: three calls for the engine after its tidies, at most five proposals, the strongest first", async () => {
+test("the night shift: the engine's calls after its tidies, at most five proposals, the strongest first", async () => {
   reset();
   // Three rules, each already saying notes in some places (three drops, no model), and three candidates to draft.
   for (const text of ["Use the deploy script, never deploy by hand", "Sign every commit", "Travel is booked through the portal"]) R.addRule({ place: "camp", text });
@@ -429,7 +429,7 @@ test("the night shift: three calls for the engine after its tidies, at most five
   const seen: string[] = [];
   const at = new Date(2026, 10, 14, 2);
   const record = await N.runNight({ now: at, ask: drafter(seen), report: async () => [], paused: null, engine: { likeness: byTopic } });
-  assert.equal(seen.length, 3, "the engine's three calls (nothing was full enough to tidy)");
+  assert.equal(seen.length, 3, "one call for each candidate, and nothing left to optimize (nothing was full enough to tidy)");
   assert.equal(record.calls, 3);
   assert.deepEqual([record.rules!.ids.length, record.rules!.rule, record.rules!.drop], [5, 3, 2], "six found, five proposed: the weakest drop waits");
   const waiting = k.proposals().filter((p) => p.kind === "rule");

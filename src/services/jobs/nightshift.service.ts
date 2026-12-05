@@ -26,7 +26,7 @@
 // That's all of it. Besides the checklists you asked it to reset, the night shift never applies,
 // deletes or changes anything: everything else it leaves behind is a proposal or a line in its own
 // record (camp/night/<day>.json). It makes at
-// most six model calls a night (three for tidies, three for the rule engine), and none while your
+// most eight model calls a night (three for tidies, five for the rule engine), and none while your
 // plan's usage limit is used up. Each chore
 // stands alone: one that fails is noted in plain words and the others still run.
 //
@@ -58,7 +58,7 @@ export const NIGHT_DIR = posix.join("camp", "night");
 const ASKED = posix.join(NIGHT_DIR, "asked.json");
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 export const IDLE_FOR = 30 * 60_000;   // this long with nothing asked, running or queued is "idle"
-export const MAX_CALLS = 6;            // model calls in one night, whatever there is to do
+export const MAX_CALLS = 8;            // model calls in one night, whatever there is to do
 const TIDY_CALLS = MAX_CALLS - ENGINE_CALLS; // of those, the tidies' (the rest are the rule engine's)
 const MAX_TIDIES = 3;                  // memories a night drafts a tidy for
 const TIDY_AT = 0.6;                   // of what a prompt loads: past this, a memory is worth a draft overnight

@@ -67,7 +67,10 @@ export const GROUP_MAX = 6;       // pieces in one group (a proposal replaces at
 export const EVIDENCE_AT = 3, SHARP_AT = 2, DAYS_AT = 2;
 // Strong: Phase 2c's level 2, where an add waits out a veto window instead of asking.
 export const STRONG_AT = 5, STRONG_DAYS = 3;
-export const ENGINE_CALLS = 3;    // model calls a night (the night shift's MAX_CALLS grew by this)
+// Model calls a night (the night shift's MAX_CALLS grew by this): find and create first, at most three,
+// and optimize and retire (ruleopt.service.ts) the other two, plus whatever find didn't use. Raised from 3 on
+// 12/05/2026, when a night with 13 candidates left the other two passes none.
+export const ENGINE_CALLS = 5;
 export const NIGHT_MOST = 5;      // proposals a night, the strongest first
 const ENGINE_FILE = join("camp", "rule-engine.json");
 const APART_MOST = 200;           // groups remembered as not one thing (the oldest are let go)

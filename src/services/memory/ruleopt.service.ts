@@ -24,8 +24,9 @@
 //                 if the project does.
 //
 // Merge, generalize, tighten and split need the model: one call over what it found, the strongest first;
-// against needs one more. They get what find and create left of the night's ENGINE_CALLS and NIGHT_MOST
-// proposals. Retirements that need no model (quiet, gone) and expiry always run. Every change is a
+// against needs one more. Find and create go first, with all but SHAPE_CALLS of the night's ENGINE_CALLS
+// (3 of 5); optimize and retire get the rest, with whatever find didn't use, and what's left of the
+// NIGHT_MOST proposals. Retirements that need no model (quiet, gone) and expiry always run. Every change is a
 // proposal through keeping.service.ts, marked for the automation levels (levels.service.ts), so its level
 // comes from the table: a tighten, a narrow or a quiet retire is made on its own (undoable for 7 days), a
 // merge waits out the veto, generalize, widen, split and anything against your corrections ask.
@@ -58,6 +59,7 @@ export const GONE_QUIET_DAYS = 14;  // a rule naming a path that's gone, quiet t
 export const LONG_AT = 140;         // characters: a rule this long is worth tightening (RULE_MAX is 200)
 export const ASK_MOST = 8;          // items in one optimize call, and rules in one retire call
 export const MERGE_MOST = 4;        // rules one merge or generalize takes
+export const SHAPE_CALLS = 2;       // of the engine's calls, kept for optimize and retire (one each)
 const AGAINST_SHOWN = 6;            // corrections shown with one rule
 const DAY = 86_400_000;
 export const PROJECT_GONE = "Its project was archived.";
@@ -410,22 +412,28 @@ export type ShapeReport = {
 };
 export type NightRules = { find: EngineReport; shape: ShapeReport; expiry: ExpiryReport; calls: number; ids: string[]; levels: Record<Level, number> };
 
-// The whole engine for a night, in order: the archive's cleanup (no model), find and create (rules.service.ts),
-// then optimize and retire with what's left of the calls and proposals. Retirements that need no model are
+// The whole engine for a night, in order: the archive's cleanup (no model), find and create (rules.service.ts,
+// with all but SHAPE_CALLS of the calls), then optimize and retire with what's left of the calls and proposals. Retirements that need no model are
 // proposed whatever is left. propose: false is a dry run (counts the level each would get, changes nothing).
 export async function runRuleEngine(o: RuleEngineOptions = {}): Promise<NightRules> {
   const dry = o.propose === false, budget = o.calls ?? ENGINE_CALLS, most = o.most ?? NIGHT_MOST, lossless = o.lossless ?? realLossless;
   const now = o.now ?? Date.now(), lines = o.lines ?? healthLines(), lives = o.lives ?? ((id: string) => !!getProject(id));
-  const expiry = await expireArchive({ now, dry, likeness: o.likeness, lines, lives, ...(o.evidence ? { evidence: o.evidence } : {}) });
-  const find = await runEngine({ ...o, calls: budget, most });
+  const evidence = o.evidence ?? allEvidence();
+  // The rules in force as they stand, and what optimize and retire may touch (not what's waiting already).
+  const view = () => {
+    const rules = loadRules().rules;
+    const busy = new Set(proposals().flatMap((p) => (p.kind === "rule" ? [...(p.rules ?? []), ...(p.absorbs ?? [])] : [])));
+    const ctx: Ctx = { now, lines, busy, lives, room: (place) => capOf(place) - rules.filter((r) => r.place === place).length };
+    return { rules, busy, ctx };
+  };
+  const expiry = await expireArchive({ now, dry, likeness: o.likeness, lines, lives, evidence });
+  // Find and create first, capped so a call each is left for optimize and retire.
+  const find = await runEngine({ ...o, calls: budget > 0 ? Math.max(1, budget - SHAPE_CALLS) : 0, most });
   let calls = find.calls;
   let left = most - (dry ? Math.min(find.outcomes.length, most) : find.ids.length);
 
   const shape: ShapeReport = { items: 0, direct: 0, asked: 0, calls: 0, failed: 0, lossy: 0, skipped: 0, waiting: 0, held: 0, outcomes: [], proposed: {}, levels: { 1: 0, 2: 0, 3: 0 }, ids: [] };
-  const rules = loadRules().rules;
-  const busy = new Set(proposals().flatMap((p) => (p.kind === "rule" ? [...(p.rules ?? []), ...(p.absorbs ?? [])] : [])));
-  const held = (place: RulePlace) => rules.filter((r) => r.place === place).length;
-  const ctx: Ctx = { now, lines, busy, lives, room: (place) => capOf(place) - held(place) };
+  const { rules, busy, ctx } = view();
   const ask = (project?: string): Ask => async (s, p, max = 1500) => { calls++; shape.calls++; return o.ask ? o.ask(s, p, max) : askSmall(s, p, max, { project }); };
 
   // Retirements with no model first, so what they retire isn't also optimized.
@@ -448,7 +456,7 @@ export async function runRuleEngine(o: RuleEngineOptions = {}): Promise<NightRul
   // Retire against your corrections: one more call, if there's one left.
   if (calls < budget) {
     const touched = new Set(chosen.flatMap((x) => x.rules));
-    const cases = await againstCases(rules.filter((r) => !touched.has(r.id)), o.evidence ?? allEvidence(), ctx, o.likeness);
+    const cases = await againstCases(rules.filter((r) => !touched.has(r.id)), evidence, ctx, o.likeness);
     if (cases.length) {
       const scope = oneScope(cases.map((c) => ({ ...c, place: c.rule.place })));
       try {

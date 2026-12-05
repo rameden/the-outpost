@@ -1,6 +1,6 @@
 // The night shift: off unless switched on, only inside its hours and only when the camp is idle,
 // once a night, never while your usage limit is used up. What it does is draft and report: at
-// most six model calls (three for tidies, three for the rule engine), each chore on its own, and nothing
+// most eight model calls (three for tidies, five for the rule engine), each chore on its own, and nothing
 // in memory changes until you approve. The tidy tests leave the rule engine out (engine: false); its own
 // part of the night is tested in rules.service.test.ts.
 // The smallest model and the housekeeping report are stood in for by functions: nothing is called.
@@ -155,7 +155,7 @@ test("tidies get at most three of the night's model calls, however much there is
   assert.equal(record.notes.length, 1);
   assert.match(record.notes[0], /^Warden's memory wasn't looked at: the night's 3 model calls for tidying were used up\./);
   assert.equal(everything(), before);
-  assert.equal(N.MAX_CALLS, 6, "three for tidies and three for the rule engine");
+  assert.equal(N.MAX_CALLS, 8, "three for tidies and five for the rule engine");
 
   // Run again the same night (Run it now, twice): it's the same night's record, and what was drafted is still on it.
   const more: string[] = [];

@@ -1,6 +1,6 @@
 // Runs the rule engine (src/services/memory/rules.service.ts, then ruleopt.service.ts) once by hand, in an
 // outpost's folder: the first run, which doubles as the migration of the rules repeated across today's
-// notes, or a look at what a night would find. The night shift runs it on its own with 3 model calls and
+// notes, or a look at what a night would find. The night shift runs it on its own with 5 model calls and
 // 5 proposals; here those are --calls and --most.
 //
 //   npx tsx scripts/rule-engine.ts [outpost folder] [--dry-run] [--calls 12] [--most 12]
