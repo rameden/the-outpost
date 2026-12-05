@@ -135,7 +135,8 @@ export function RuleCard({ p, refresh }: { p: RuleProposal; refresh: () => void 
 }
 
 // Approve several rule changes at once, each as it was written. Each is answered on its own: one a
-// full place refuses stays, and says why on its card.
+// full place refuses stays, and says why on its card. Sent as bulk: one click on many isn't a look
+// at each, so they don't count toward the trust that lets changes apply on their own.
 export function ApproveRules({ list, refresh }: { list: RuleProposal[]; refresh: () => void }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -143,7 +144,7 @@ export function ApproveRules({ list, refresh }: { list: RuleProposal[]; refresh:
   const run = async () => {
     setBusy(true); setError("");
     try {
-      const { results } = await api<{ results: { id: string; ok: boolean }[] }>("/api/rules/settle", { ids: list.map((p) => p.id), action: "approve" });
+      const { results } = await api<{ results: { id: string; ok: boolean }[] }>("/api/rules/settle", { ids: list.map((p) => p.id), action: "approve", bulk: true });
       const no = results.filter((r) => !r.ok).length;
       if (no) setError(`Approved ${results.length - no} of ${results.length}. The rest are still here, each saying why.`);
     } catch (e) { setError(errorText(e)); }

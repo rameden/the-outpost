@@ -97,3 +97,41 @@ test("a preventive rule gone quiet always asks, even where you approve most quie
   assert.equal(at({ kind: "rule-trade", lossless: true, from: "engine" }), 2);
   assert.equal(at({ kind: "rule-retire-gone", preventive: true, from: "engine" }), 2, "the gone retirement doesn't mind it");
 });
+
+test("bulk approvals don't earn trust, but still count for the breaker", () => {
+  // Twenty "Approve all" clicks on rule merges: not earned, so a merge still waits at its own level.
+  const bulk = record(20, 20, { kind: "rule-merge", bulk: true });
+  assert.equal(trust(bulk, (d) => d.kind === "rule-merge").earned, false);
+  assert.equal(trust(bulk, (d) => d.kind === "rule-merge").n, 0);
+  assert.equal(at({ kind: "rule-merge", lossless: true }, { decisions: bulk }), 2);
+  // Kept notes too: a source's "Keep all" earns it nothing.
+  const kept = record(20, 20, { from: "review", bulk: true });
+  assert.equal(at({ kind: "note-keep", from: "review" }, { decisions: kept }), 3);
+  // Mixed in with ones you looked at, only those count.
+  assert.equal(trust([...record(20, 20, { kind: "rule-merge" }), ...record(5, 5, { kind: "rule-merge", bulk: true })], (d) => d.kind === "rule-merge").n, 20);
+  // A "no" is never bulk (keeping.service.ts records only approvals as bulk): five at once still count against it.
+  assert.equal(trust([...record(20, 20, { kind: "rule-merge" }), ...record(5, 0, { kind: "rule-merge" })], (d) => d.kind === "rule-merge").earned, false);
+  // The breaker reads undos and vetoes, bulk or not.
+  const vetoes = Array.from({ length: 2 }, () => ({ time: day(1), kind: "rule-merge", ok: false, by: "veto", bulk: true } as Decision));
+  assert.equal(trips(vetoes, kindKey("rule-merge")), true);
+});
+
+test("a rule drawn only from PR studies or debriefs always asks; mixed evidence goes as before", () => {
+  const strong = { pieces: 6, days: 4, strong: true };
+  const earned = record(20, 20, { kind: "rule-add" });
+  assert.equal(at({ kind: "rule-add", lossless: true, evidence: { ...strong, external: true }, underCap: true }), 3, "external only, strong");
+  assert.equal(at({ kind: "rule-add", lossless: true, evidence: { ...strong, external: true }, underCap: true }, { decisions: earned }), 3, "trust doesn't lower it");
+  assert.match(levelOf({ kind: "rule-add", lossless: true, evidence: { ...strong, external: true }, underCap: true }, ctx()).why, /PR studies or ticket debriefs/);
+  assert.equal(at({ kind: "rule-trade", lossless: true, evidence: { ...strong, external: true } }), 3, "a trade on external evidence asks too");
+  // Mixed: some of it your own work here, so strong evidence still lets it wait out a veto.
+  assert.equal(at({ kind: "rule-add", lossless: true, evidence: strong, underCap: true }), 2, "mixed, strong");
+  assert.equal(at({ kind: "rule-trade", lossless: true, evidence: strong }), 2, "mixed trade");
+});
+
+test("the floor: widening, generalizing and retiring against your corrections never reach level 1, even with earned trust", () => {
+  for (const kind of ["rule-widen", "rule-generalize", "rule-retire-against"] as const) {
+    const earned = record(20, 20, { kind });
+    assert.equal(at({ kind, lossless: true }, { decisions: earned }), 2, `${kind}: down one step at most`);
+    assert.equal(at({ kind, lossless: true }, { decisions: [...earned, ...record(20, 20, { kind })] }), 2, `${kind}: more trust is still one step`);
+  }
+});

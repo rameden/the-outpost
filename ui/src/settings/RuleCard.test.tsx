@@ -106,7 +106,7 @@ test("several rule changes approved at once, each on its own; what's refused is 
   answer = (path) => path === "/api/rules/settle" ? new Response(JSON.stringify({ results: [{ id: "p3", ok: true }, { id: "p6", ok: false, error: "full" }] })) : new Response("{}");
   render(<AllAtOnce proposals={[trade, add, keep]} refresh={refresh} />);
   fireEvent.click(screen.getByRole("button", { name: "Approve all 2 rule changes" }));
-  await waitFor(() => expect(posts.at(-1)).toEqual({ path: "/api/rules/settle", body: { ids: ["p3", "p6"], action: "approve" } }));
+  await waitFor(() => expect(posts.at(-1)).toEqual({ path: "/api/rules/settle", body: { ids: ["p3", "p6"], action: "approve", bulk: true } })); // bulk: none of them counts toward trust
   expect((await screen.findByRole("alert")).textContent).toBe("Approved 1 of 2. The rest are still here, each saying why.");
   expect(refresh).toHaveBeenCalled();
   // A suggestion to keep a note isn't among them: "Keep all" is for those, and there's only one.

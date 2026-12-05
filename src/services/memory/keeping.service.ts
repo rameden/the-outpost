@@ -41,6 +41,7 @@ import { emit } from "../run/events.service.js";
 import { MEMORY_MAX_CHARS, appendMemory, fullMemory, sessionText, writeMemory, type Near } from "./memory.service.js";
 import { ABOUT_MAX, addAbout, logKept, norm, originsOf, readAbout, writeAbout, type KeptHow, type KeptSource, type Where } from "../../stores/memlog.store.js";
 import { questsOf } from "../../stores/questlog.store.js";
+import { externalOrigin } from "../../stores/evidence.store.js";
 import { NOTES_MAX, addProjectNote, projectNotes, setProjectNotes } from "../projects/projects.service.js";
 import { memoryCare, memoryAuto } from "../outposts/settings.service.js";
 import { askSmall } from "../../providers/small.provider.js";
@@ -111,9 +112,10 @@ export function nameOf(where: Where): string {
 // ---------- What's there ----------
 // loaded: a prompt always starts with it (it's among the newest). A line that isn't is
 // loaded only when the request is about it, or there's room.
-// origin.source: what it was distilled from, when that wasn't a run (a PR study's reviewers and pull requests).
+// origin.source: what it was distilled from, when that wasn't a run (a PR study's reviewers and pull requests);
+// origin.from: who suggested it, for a suggested note kept from a PR study or a debrief.
 // (pinned: no longer set. A 📌 line reads as an ordinary note; standing rules are rules now.)
-export type MemoryLine = { text: string; date?: string; loaded: boolean; pinned?: boolean; origin?: { how: KeptHow; run?: string; thread?: string; title?: string; source?: KeptSource; project?: string } };
+export type MemoryLine = { text: string; date?: string; loaded: boolean; pinned?: boolean; origin?: { how: KeptHow; run?: string; thread?: string; title?: string; source?: KeptSource; project?: string; from?: string } };
 // rules: the rules in force for this place (the note about you's are the camp-wide ones), and ruleCap how many it may hold.
 // archived: how many of its notes are in its archive (notearchive.store.ts), when there are any.
 export type MemoryPlace = { where: Where; name: string; emoji?: string; kind: "agent" | "project" | "about"; size: number; limit: number; unloaded: number; lines: MemoryLine[]; other: number;
@@ -143,7 +145,7 @@ export function describe(where: Where): MemoryPlace {
     const o = origins.get(norm(raw));
     const thread = o?.run ? threadOf.get(o.run) : undefined;
     lines.push({ text: m.text, ...(m.date ? { date: m.date } : {}), loaded: always ? always.has(n) : start >= cut,
-      ...(o ? { origin: { how: o.how, ...(o.run ? { run: o.run } : {}), ...(thread ? { thread, title: titles.get(thread) } : {}), ...(o.source ? { source: o.source } : {}), ...(o.project ? { project: o.project } : {}) } } : {}) });
+      ...(o ? { origin: { how: o.how, ...(o.run ? { run: o.run } : {}), ...(thread ? { thread, title: titles.get(thread) } : {}), ...(o.source ? { source: o.source } : {}), ...(o.project ? { project: o.project } : {}), ...(o.from ? { from: o.from } : {}) } } : {}) });
   }
   const rp = rulePlaceOf(where);
   const rules = loadRules().rules.filter((r) => r.place === rp);
@@ -336,6 +338,17 @@ export function cleanMerged(raw: string, n: number): string[] | null {
   return lines.length && lines.length < Math.max(2, n) ? lines : null;
 }
 const noteAt = (rows: string[], line: string) => rows.findIndex((r) => !!parseEntry(r) && norm(r) === norm(line));
+// Where a line drawn from these notes of one place came from, for the rule engine: from outside (a PR
+// study, a debrief: evidence.store.ts, externalOrigin) only when every one of them did, and then it
+// carries their from and source on; otherwise null, and it's a note of your own.
+function outsideOrigin(where: Where, texts: string[]): { from?: string; source?: KeptSource } | null {
+  if (!texts.length) return null;
+  const origins = originsOf(where);
+  const of = texts.map((t) => origins.get(norm(t)));
+  if (!of.every((o) => externalOrigin(o))) return null;
+  const from = of.find((o) => o!.from)?.from, source = of.find((o) => o!.source)?.source;
+  return { ...(from ? { from } : {}), ...(source ? { source } : {}) };
+}
 
 // Draft fewer lines to take the place of a group in one place, to wait for your approval. Whether
 // every specific of the group is still in the draft (lossless.service.ts) goes on its card.
@@ -773,7 +786,8 @@ export async function proposeKeeps(list: KeepAsk[], run?: string, o: { from?: Ke
 // levels applying it (applyAuto), which isn't.
 type SkillDrafter = (d: SkillDraft) => { ok: true } | { ok: false; error: string };
 // note: for an archive proposal, the one note (its words, or its line) this answer is for; without it, all of them.
-export type Settle = { why?: string; reason?: string; draftSkill?: SkillDrafter; by?: ApprovedBy; note?: string };
+// bulk: answered with others at one click ("Approve all", "Keep all"): on the record, but not toward trust.
+export type Settle = { why?: string; reason?: string; draftSkill?: SkillDrafter; by?: ApprovedBy; note?: string; bulk?: boolean };
 export function settleProposal(id: string, action: "approve" | "dismiss", text?: string, more: Settle = {}): { ok: true; kept?: string } {
   const list = load();
   const p = list.find((x) => x.id === id);
@@ -781,7 +795,7 @@ export function settleProposal(id: string, action: "approve" | "dismiss", text?:
   const by = more.by ?? "you";
   if (p.kind === "archive" && more.note !== undefined && !p.notes.some((n) => sameNote(n, more.note!))) throw fixable("That note isn't in this proposal any more.");
   // One note of an archive proposal answered alone is on the record, but isn't a veto of the rest.
-  if (by === "you") decided(p.kind === "archive" && more.note !== undefined ? { ...p, hold: undefined } : p, action === "approve");
+  if (by === "you") decided(p.kind === "archive" && more.note !== undefined ? { ...p, hold: undefined } : p, action === "approve", more.bulk === true && action === "approve");
   if (p.kind === "rule") return settleRule(list, p, action, { text, ...more });
   if (p.kind === "archive") { const { changes: _, ...done } = settleArchive(list, p, action, by, more.note); return done; }
   if (action === "approve") {
@@ -793,18 +807,22 @@ export function settleProposal(id: string, action: "approve" | "dismiss", text?:
       if (!line) throw fixable("There's nothing to keep.");
       const rows = textOf(p.where).split("\n");
       const at = noteAt(rows, p.updates);
-      if (at < 0) addLine(p.where, line, how, p.run);
+      if (at < 0) { addLine(p.where, line, how, p.run); if (p.source || externalOrigin(p)) logKept(p.where, line, how, p.run, p.source, undefined, p.from); }
       else {
+        // The note keeps its own provenance: from outside only if the note it updates was (a debrief's
+        // fold over a note of yours is still yours).
+        const was = outsideOrigin(p.where, [rows[at]]);
         rows[at] = `- ${today()} ${line}`;
         putText(p.where, rows.join("\n"));
-        logKept(p.where, line, how, p.run, p.source);
+        logKept(p.where, line, how, p.run, was?.source, undefined, was?.from);
       }
     } else if (p.kind === "keep") {
       const line = (text ?? p.text).replace(/\s+/g, " ").trim();
       if (!line) throw Object.assign(new Error("There's nothing to keep."), { fixable: true });
       addLine(p.where, line, how, p.run);
-      // Its origin gets where it was distilled from too (the newest record of a line is the one read).
-      if (p.source) logKept(p.where, line, how, p.run, p.source);
+      // Its origin gets where it was distilled from too, and a PR study's or a debrief's its source, so the
+      // rule engine knows it came from outside (the newest record of a line is the one read).
+      if (p.source || externalOrigin(p)) logKept(p.where, line, how, p.run, p.source, undefined, externalOrigin(p) ? p.from : undefined);
       // The same lesson waiting for this place is answered now; kept in the note about you, it's answered everywhere.
       const answered = list.filter((x) => x.id !== id && x.kind === "keep" && (p.where === "about" || x.where === p.where) && (sameAs(x.text, p.text) || sameAs(x.text, line)));
       if (answered.length) list.splice(0, list.length, ...list.filter((x) => !answered.includes(x)));
@@ -830,11 +848,12 @@ export function settleProposal(id: string, action: "approve" | "dismiss", text?:
         throw fixable(`${p.name} has changed since this was drafted (${p.lines.length === 2 ? "one of the two lines is gone" : "a line of the group is gone"}), so it wasn't applied.`);
       }
       const date = at.map((i) => parseEntry(rows[i])!.date ?? "").sort().at(-1);
+      const outside = outsideOrigin(p.where, at.map((i) => rows[i])); // from outside only if every line merged was
       const last = Math.max(...at);
       rows.splice(last, 1, ...lines.map((l) => `- ${date ? `${date} ` : ""}${l}`));
       for (const i of at.filter((i) => i !== last).sort((x, y) => y - x)) rows.splice(i, 1);
       putText(p.where, rows.join("\n"));
-      for (const l of lines) logKept(p.where, l, by === "you" ? "tidy" : "auto");
+      for (const l of lines) logKept(p.where, l, by === "you" ? "tidy" : "auto", undefined, outside?.source, undefined, outside?.from);
     } else {
       // Apply when every note line the tidy was drafted from is still present (an unrelated
       // prepended edit no longer wastes the draft). Lines added since are kept after the tidy.
@@ -855,6 +874,12 @@ export function settleProposal(id: string, action: "approve" | "dismiss", text?:
       const after = (text ?? p.after).trim();
       putText(p.where, since ? `${after}\n${since}` : after);
       logKept(p.where, `Tidied: ${p.before.length} characters to ${after.length}.`, "tidy");
+      // A line the tidy reworded was drawn from the lines it reworded or left out (which of them isn't
+      // known): from outside only if every one of those was. Lines it left as they were keep their own origin.
+      const afterNotes = after.split("\n").flatMap((l) => { const e = parseEntry(l); return e ? [e.text] : []; });
+      const kept = new Set(afterNotes.map(norm));
+      const outside = outsideOrigin(p.where, wasNotes.filter((l) => !kept.has(norm(parseEntry(l)!.text))));
+      if (outside) for (const l of afterNotes.filter((l) => !wasNorms.has(norm(l)))) logKept(p.where, l, "tidy", undefined, outside.source, undefined, outside.from);
     }
   }
   // A suggestion turned down is remembered, and the same lesson waiting for another place goes with it.
@@ -1307,15 +1332,16 @@ export function unshelve(where: Where, row: string, at?: number) {
 const ruleKind = (p: RuleProposal): AutoKind | null =>
   p.change === "add" ? "rule-add" : p.change === "merge" ? "rule-merge" : p.change === "trade" ? "rule-trade" : p.change === "split" ? "rule-split" : null;
 // Your answer to a proposal, on the record of its kind and its source, when it has them (a proposal
-// you made yourself, from the panel, isn't on it). Turning down a held change is a veto.
-function decided(p: Proposal, ok: boolean) {
+// you made yourself, from the panel, isn't on it). Turning down a held change is a veto. bulk: one of
+// several approved at one click (trust passes it over: levels.service.ts).
+function decided(p: Proposal, ok: boolean, bulk = false) {
   if (p.kind === "tidy" || (p.kind === "merge" && !p.mark)) return; // a tidy, or a merge you asked for on the map: yours already
   if (p.kind === "rule" && !p.mark && (p.by === "you" || p.by === "pin")) return;
   const kind = p.mark?.kind ?? (p.kind === "keep" ? (p.updates ? "note-fold" : "note-keep") : p.kind === "rule" ? ruleKind(p) : p.kind === "drop" ? "note-covered" : p.kind === "archive" ? "note-archive" : null);
   if (!kind) return;
   const from = p.mark?.from ?? (p.kind === "keep" ? p.from : p.kind === "rule" ? p.by : undefined);
   const veto = !ok && !!p.hold;
-  const d: Decision = { time: new Date().toISOString(), kind, ...(from ? { from } : {}), ok, by: veto ? "veto" : "you" };
+  const d: Decision = { time: new Date().toISOString(), kind, ...(from ? { from } : {}), ok, by: veto ? "veto" : "you", ...(bulk ? { bulk: true as const } : {}) };
   changeAuto((f) => { f.decisions.push(d); if (veto) trip(f, d); });
 }
 // After an undo or a veto: the kind, or the source, goes down a level once it's had two in a week.

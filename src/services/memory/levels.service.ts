@@ -84,16 +84,20 @@ export const AUTO_MAX = 20;                     // automatic changes in any 24 h
 export const STRONG_PIECES = 5, STRONG_DAYS = 3;
 
 // One decision on a change: yours (approve or turn down), or an undo or a veto of an automatic one.
-export type Decision = { time: string; kind: AutoKind; from?: string; ok: boolean; by: "you" | "undo" | "veto" };
-// What a rule's evidence comes to.
-export type Strength = { pieces: number; days: number; strong: boolean };
+// bulk: one of several approved with one click ("Approve all", "Keep all"). It isn't a look at this
+// change on its own, so it doesn't count toward trust; it still counts for the breaker.
+export type Decision = { time: string; kind: AutoKind; from?: string; ok: boolean; by: "you" | "undo" | "veto"; bulk?: true };
+// What a rule's evidence comes to. external: every piece of it came from outside the camp's own
+// work with you (a PR study's reviewers, a ticket's debrief), so it's never added without asking.
+export type Strength = { pieces: number; days: number; strong: boolean; external?: true };
 // What a producer says of its change. supersede: a fold whose new point changes what the note said
 // (port 3000 → 8080), not one that adds to it.
 export type Mark = { kind: AutoKind; lossless?: boolean; from?: string; against?: boolean; preventive?: boolean; evidence?: Strength; underCap?: boolean; supersede?: boolean };
 
 // A record's approval rate over its last TRUST_OVER decisions: earned when there are that many and the rate is TRUST_AT or more.
+// A bulk approval isn't one of them (twenty clicks of "Approve all" earn nothing).
 export function trust(decisions: Decision[], match: (d: Decision) => boolean): { rate: number; n: number; earned: boolean } {
-  const last = decisions.filter(match).slice(-TRUST_OVER);
+  const last = decisions.filter((d) => !d.bulk && match(d)).slice(-TRUST_OVER);
   const rate = last.length ? last.filter((d) => d.ok).length / last.length : 0;
   return { rate, n: last.length, earned: last.length >= TRUST_OVER && rate >= TRUST_AT };
 }
@@ -126,6 +130,9 @@ export function levelOf(mark: Mark, ctx: { setting: AutoSetting; decisions: Deci
   // A guardrail or a style rule is obeyed without a trace, so going quiet says little: retiring one for it,
   // or trading one out as the weakest at the cap, always asks.
   if ((mark.kind === "rule-retire-quiet" || mark.kind === "rule-trade") && mark.preventive) return { level: 3, why: "it's a rule that guards against something, and those can go quiet while they work" };
+  // A rule drafted only from what came from outside (PR studies, ticket debriefs) always asks: neither
+  // strong evidence nor trust in the kind lowers it.
+  if ((mark.kind === "rule-add" || mark.kind === "rule-trade") && mark.evidence?.external) return { level: 3, why: "all of its evidence came from PR studies or ticket debriefs, not from your own work here" };
   const keep = mark.kind === "note-keep" || mark.kind === "note-fold";
   let level: Level = row.level;
   let why = keep ? `notes from here ask until you've kept ${Math.round(TRUST_AT * TRUST_OVER)} of the last ${TRUST_OVER}`

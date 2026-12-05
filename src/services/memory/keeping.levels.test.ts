@@ -313,3 +313,31 @@ test("2c: the setting, and at most 20 automatic changes a day", async () => {
   assert.ok(!fullMemory("scout").includes("Round figures"));
   assert.ok(existsSync(AUTO));
 });
+
+test("bulk: a keep or a rule change approved at one click is on the record as bulk, and its source earns nothing from it", async () => {
+  reset();
+  // 19 of 20 kept from the review, looked at one by one, and one "Keep all": still short of earned.
+  seedDecisions("review", 19, 19);
+  const near = scored({});
+  const [one] = await k.proposeKeeps([{ where: "agent:scribe", text: "Number the steps of every how-to" }], undefined, { from: "review", near, ask: notAsked });
+  k.settleProposal(one.id, "approve", undefined, { bulk: true });
+  assert.deepEqual(loadAuto().decisions.at(-1), { ...loadAuto().decisions.at(-1), kind: "note-keep", from: "review", ok: true, by: "you", bulk: true });
+  const [next] = await k.proposeKeeps([{ where: "agent:scribe", text: "Put the date at the top of each report" }], undefined, { from: "review", near, ask: notAsked });
+  assert.equal(next.level, 3, "twenty on the record, but only nineteen looked at");
+  // One by one, it's earned.
+  k.settleProposal(next.id, "approve");
+  assert.equal(loadAuto().decisions.at(-1)!.bulk, undefined);
+  assert.deepEqual(await k.proposeKeeps([{ where: "agent:scribe", text: "Link the ticket in every summary" }], undefined, { from: "review", near, ask: notAsked }).then((a) => a.map((p) => p.level)), [1]);
+
+  // Several rule changes at once (settleProposals): each is bulk.
+  reset();
+  const a = k.proposeRule({ change: "add", place: "camp", text: "Sign every commit", by: "engine" });
+  const b = k.proposeRule({ change: "add", place: "camp", text: "Never push to main", by: "engine" });
+  k.settleProposals([a.id, b.id], "approve", { bulk: true });
+  assert.deepEqual(loadAuto().decisions.map((d) => [d.kind, d.ok, d.bulk]), [["rule-add", true, true], ["rule-add", true, true]]);
+  // Turned down at once, each is a "no" on the record like any other: bulk never hides one from trust.
+  const c2 = k.proposeRule({ change: "add", place: "camp", text: "Tag every release", by: "engine" });
+  k.settleProposals([c2.id], "dismiss", { bulk: true });
+  assert.deepEqual(loadAuto().decisions.at(-1)!.bulk, undefined);
+  assert.equal(loadAuto().decisions.at(-1)!.ok, false);
+});

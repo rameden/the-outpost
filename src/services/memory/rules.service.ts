@@ -39,7 +39,7 @@ import { join } from "node:path";
 import { GENERAL, history } from "../projects/conversations.service.js";
 import { askSmall } from "../../providers/small.provider.js";
 import { norm, type Where } from "../../stores/memlog.store.js";
-import { allEvidence, type EvidenceLine } from "../../stores/evidence.store.js";
+import { allEvidence, externalOrigin, type EvidenceLine } from "../../stores/evidence.store.js";
 import { RULE_MAX, capOf, kindOfRule, loadRules, type Evidence, type Rule, type RulePlace } from "../../stores/rules.store.js";
 import { healthLines, healthOf, type HealthLine, type RuleHealth } from "../../stores/rulehealth.store.js";
 import { readJsonFile, writeJsonAtomic } from "../../utils/atomic.js";
@@ -92,10 +92,14 @@ export type Piece = {
   // keptIn: for a crew member's note, the project it was kept in. Only placeFor reads it, and only for a
   // group with a project's own note in it; what a rule reaches (reaches, inPlace) goes by project alone.
   keptIn?: string;
+  // external: it came from outside the camp's own work with you (a PR study, a ticket's debrief:
+  // evidence.store.ts, externalOrigin). A rule on such pieces alone always asks (levels.service.ts).
+  external?: true;
 };
 // keptIn: for a crew member's own note, the project it was kept in (from the memory log's origin), so a
 // group of one project's notes and its crew's notes from that project stays the project's.
-export type NoteIn = { where: Where; text: string; date?: string; how?: string; keptIn?: string };
+// external: its origin is a PR study or a debrief.
+export type NoteIn = { where: Where; text: string; date?: string; how?: string; keptIn?: string; external?: boolean };
 
 const dayIn = (time?: string) => (time && /^\d{4}-\d{2}-\d{2}/.test(time) ? time.slice(0, 10) : "");
 const idsOf = (where: Where): { agent?: string; project?: string } =>
@@ -116,25 +120,27 @@ export function piecesFrom(notes: NoteIn[], evidence: EvidenceLine[]): Piece[] {
   const out: Piece[] = notes.map((n) => {
     const ids = idsOf(n.where);
     const keptIn = ids.agent && n.keptIn && n.keptIn !== GENERAL ? { keptIn: n.keptIn } : {};
-    return { text: n.text, kind: "note", day: n.date ?? "", where: n.where, ...ids, ...keptIn, ...(n.how ? { how: n.how } : {}) };
+    return { text: n.text, kind: "note", day: n.date ?? "", where: n.where, ...ids, ...keptIn, ...(n.how ? { how: n.how } : {}), ...(n.external ? { external: true as const } : {}) };
   });
   const noteAt = new Map(out.map((p, i) => [`${p.where}|${norm(p.text)}`, i]));
-  const seen = new Set<string>();
+  const seen = new Map<string, number>();
   for (const e of evidence) {
     if (!says(e)) continue;
     if (e.kind === "kept") {
       const at = noteAt.get(`${whereOf(e)}|${norm(e.text)}`);
       if (at !== undefined) {
         const n = out[at];
-        out[at] = { ...n, how: n.how ?? e.how, day: n.day || dayIn(e.time), ref: e.ref, time: e.time, ...(e.run ? { run: e.run } : {}) };
+        out[at] = { ...n, how: n.how ?? e.how, day: n.day || dayIn(e.time), ref: e.ref, time: e.time, ...(e.run ? { run: e.run } : {}), ...(e.external ? { external: true as const } : {}) };
         continue;
       }
     }
     const key = `${norm(e.text)}|${dayIn(e.time)}`;
-    if (seen.has(key)) continue;
-    seen.add(key);
+    const was = seen.get(key);
+    // The same piece again: a keep logs a note, then its origin (a PR study's, a debrief's) after it.
+    if (was !== undefined) { if (e.external) out[was] = { ...out[was], external: true }; continue; }
+    seen.set(key, out.length);
     out.push({ text: e.text, kind: e.kind, day: dayIn(e.time), how: e.how, ref: e.ref, time: e.time,
-      ...(e.agent ? { agent: e.agent } : {}), ...(e.project && e.project !== GENERAL ? { project: e.project } : {}), ...(e.run ? { run: e.run } : {}) });
+      ...(e.agent ? { agent: e.agent } : {}), ...(e.project && e.project !== GENERAL ? { project: e.project } : {}), ...(e.run ? { run: e.run } : {}), ...(e.external ? { external: true as const } : {}) });
   }
   return out;
 }
@@ -146,7 +152,7 @@ export function livePieces(now = Date.now()): Piece[] {
   const filedIn = new Map(history().conversations.map((c) => [c.id, c.project]));
   const notes = memoryOverview().flatMap((p) => p.lines.map((l) => {
     const keptIn = p.kind !== "agent" ? undefined : l.origin?.project ?? (l.origin?.thread ? filedIn.get(l.origin.thread) : undefined);
-    return { where: p.where, text: l.text, date: l.date, how: l.origin?.how, ...(keptIn ? { keptIn } : {}) };
+    return { where: p.where, text: l.text, date: l.date, how: l.origin?.how, ...(keptIn ? { keptIn } : {}), ...(externalOrigin(l.origin) ? { external: true } : {}) };
   }));
   const since = new Date(now - EVIDENCE_WINDOW_DAYS * 86_400_000).toISOString();
   return piecesFrom(notes, allEvidence().filter((e) => e.time >= since));
@@ -213,10 +219,11 @@ export function groupsOf(n: number, pairs: Pair[], most = GROUP_MAX): number[][]
 // sharp: one of them is a correction or your feedback (a rating's note, a note kept from feedback). A retry
 // isn't: its words are the request asked again, not what was wrong with the answer.
 export const sharp = (p: Piece) => (p.kind === "correction" && p.how !== "retry") || p.kind === "rating" || p.how === "feedback";
-export type Weight = { count: number; days: number; sharp: boolean; candidate: boolean; strong: boolean };
+// external: every piece came from outside (a PR study, a debrief), so a rule on them always asks.
+export type Weight = { count: number; days: number; sharp: boolean; candidate: boolean; strong: boolean; external: boolean };
 export function weigh(group: Piece[]): Weight {
   const count = group.length, days = new Set(group.map((p) => p.day).filter(Boolean)).size, keen = group.some(sharp);
-  return { count, days, sharp: keen,
+  return { count, days, sharp: keen, external: count > 0 && group.every((p) => p.external),
     candidate: days >= DAYS_AT && (count >= EVIDENCE_AT || (keen && count >= SHARP_AT)),
     strong: count >= STRONG_AT && days >= STRONG_DAYS && keen };
 }
@@ -625,7 +632,7 @@ function build(d: Extract<Draft, { outcome: "rule" | "notes" }>, item: Item): { 
     const replaced = d.replaces.map((i) => g[i]).filter((p) => p.kind === "note" && reaches(place, p)).slice(0, GROUP_MAX);
     const owner = place.startsWith("agent:") ? place.slice(6) : "shared";
     const skill = d.steps ? { owner, name: d.steps.name, description: d.steps.description || d.rule, instructions: d.steps.instructions } : undefined;
-    return { outcome: { kind: "rule", place, text: d.rule, ...(d.why ? { why: d.why } : {}), ...(skill ? { skill } : {}), replaces: replaced.map((p) => ({ where: p.where!, text: p.text })), evidence, strong: w.strong, strength: { pieces: w.count, days: w.days, strong: w.sharp }, weight },
+    return { outcome: { kind: "rule", place, text: d.rule, ...(d.why ? { why: d.why } : {}), ...(skill ? { skill } : {}), replaces: replaced.map((p) => ({ where: p.where!, text: p.text })), evidence, strong: w.strong, strength: { pieces: w.count, days: w.days, strong: w.sharp, ...(w.external ? { external: true as const } : {}) }, weight },
       sources: replaced.map((p) => p.text), draft: d.rule, ...(skill ? { skill: skill.instructions } : {}) };
   }
   if (!item.mergeable) return { wrong: '"notes" wasn\'t offered' };

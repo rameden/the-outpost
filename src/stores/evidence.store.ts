@@ -33,6 +33,7 @@ export type EvidenceLine = {
   project?: string;
   run?: string;
   ref: string;          // "signals.jsonl@<time>", "feedback.jsonl@<time>" or "memory-log.jsonl@<time>"
+  external?: true;      // a kept note that came from outside: a PR study or a ticket's debrief (externalOrigin)
 };
 
 const clean = (text: unknown) => {
@@ -50,7 +51,14 @@ const withIds = (line: EvidenceLine, ids: { agent?: unknown; project?: unknown; 
 // stores and services that write them.
 type SignalRecord = { time: string; kind: string; expedition?: string; agent?: string; project?: string; detail?: Record<string, unknown> };
 type FeedbackRecord = { time: string; expedition: string; agent: string; project?: string; rating: string; note?: string; task?: string };
-type KeptRecord = { time: string; where: string; text: string; how: string; run?: string };
+type KeptRecord = { time: string; where: string; text: string; how: string; run?: string; from?: string; source?: { kind: string } };
+
+// A kept note from outside the camp's own work with you: suggested by a PR study (its reviewers'
+// comments) or a ticket's debrief (the ticket's content), or distilled from pull request reviews. The
+// rule engine never adds a rule on these alone without asking (levels.service.ts).
+export const EXTERNAL_FROM = ["pr-study", "debrief"];
+export const externalOrigin = (k: { from?: string; source?: { kind: string } } | undefined): boolean =>
+  !!k && ((!!k.from && EXTERNAL_FROM.includes(k.from)) || k.source?.kind === "pr-review");
 
 // judge: a test to read a follow-up's words with again, in place of the mark it was given when
 // recorded (the backfill passes looksLikeCorrection, which has improved since older lines were marked).
@@ -84,7 +92,7 @@ export function fromFeedback(f: FeedbackRecord): EvidenceLine | null {
 export function fromKept(k: KeptRecord): EvidenceLine | null {
   if (!k || typeof k.time !== "string" || !str(k.text) || k.how === "tidy") return null;
   const where = String(k.where ?? "");
-  return withIds({ time: k.time, kind: "kept", how: String(k.how), text: clean(k.text), ref: `memory-log.jsonl@${k.time}` },
+  return withIds({ time: k.time, kind: "kept", how: String(k.how), text: clean(k.text), ref: `memory-log.jsonl@${k.time}`, ...(externalOrigin(k) ? { external: true as const } : {}) },
     { agent: where.startsWith("agent:") ? where.slice(6) : undefined, project: where.startsWith("project:") ? where.slice(8) : undefined, run: k.run });
 }
 
