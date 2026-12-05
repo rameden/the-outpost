@@ -19,6 +19,10 @@ export type { TerminalInfo } from "../../../src/services/outposts/term.service.t
 export type { TermAction } from "../../../src/services/outposts/settings.service.ts";
 export type { MemoryPlace, MemoryLine, Proposal, RuleProposal, RuleChangeKind } from "../../../src/services/memory/keeping.service.ts";
 export type { Rule, RulePlace } from "../../../src/stores/rules.store.ts";
+import type { RuleHealth } from "../../../src/stores/rulehealth.store.ts";
+export type { RuleHealth };
+// GET /api/memory/rule-health?place=: the health of every rule in force in one place.
+export type PlaceHealth = { place: string; rules: RuleHealth[] };
 export type { MemoryGraph, GraphNode, GraphEdge, GraphRun, Why } from "../../../src/services/memory/memgraph.service.ts";
 export type { KeptSource } from "../../../src/stores/memlog.store.ts";
 export type { ProviderState } from "../../../src/providers/providers.provider.ts";
