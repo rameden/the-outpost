@@ -507,3 +507,61 @@ test("the first run on today's shape of memory proposes the standing rules it ke
   assert.doesNotMatch(fullMemory("artificer") + fullMemory("quartermaster"), /git commit -S`?$/m);
   assert.equal(R.rulesFor("camp")[0].text, RULES.sign);
 });
+
+// ---------- Find duplicates: one place, now ----------
+test("find in one place: its duplicate pair merged on its own, notes elsewhere left alone, and nothing written as the night's run", async () => {
+  reset();
+  writeMemory("scout", "- 2026-11-05 Deploy previews go to the staging bucket\n- 2026-11-05 Deploy previews need the staging token first");
+  writeMemory("artificer", "- 2026-11-06 Deploy from the release branch only");
+  const pieces = [note("agent:scout", "Deploy previews go to the staging bucket", 5), note("agent:scout", "Deploy previews need the staging token first", 5),
+    note("agent:artificer", "Deploy from the release branch only", 6), ev("correction", "the deploy went out without the token", 6, { agent: "artificer" })];
+  const prompts: string[] = [];
+  const r = await E.findIn("agent:scout", { pieces, rules: [], likeness: byTopic, ask: drafter(prompts), paused: false });
+  assert.deepEqual([r.where, r.groups, r.calls, r.found, r.proposed, r.applied, r.asking], ["agent:scout", 1, 1, { rule: 0, merge: 1, drop: 0 }, { rule: 0, merge: 1, drop: 0 }, 1, 0]);
+  assert.doesNotMatch(prompts[0], /release branch|without the token/, "another place's note, and evidence that doesn't reach this place, aren't weighed");
+  assert.equal(fullMemory("scout").trim(), "- 2026-11-05 Merged: deploy");
+  assert.match(fullMemory("artificer"), /release branch only/);
+  assert.deepEqual(loadAuto().changes.map((c) => [c.kind, c.from]), [["note-merge", "engine"]], "made on its own, undoable, as at night");
+  assert.equal(existsSync("camp/rule-engine.json"), false, "one place's find isn't the night's run");
+
+  // A place with nothing alike: no groups, no model call.
+  const none = await E.findIn("agent:warden", { pieces, rules: [], likeness: byTopic, ask: drafter(), paused: false });
+  assert.deepEqual([none.groups, none.calls, none.found, none.ids], [0, 0, { rule: 0, merge: 0, drop: 0 }, []]);
+  // A place that isn't one; and one find at a time in a place.
+  await assert.rejects(E.findIn("agent:nobody", { pieces, likeness: byTopic, ask: drafter() }), /no such memory/);
+  const slow = E.findIn("agent:scout", { pieces, rules: [], likeness: byTopic, ask: drafter(), paused: false, propose: false });
+  await assert.rejects(E.findIn("agent:scout", { pieces, likeness: byTopic, ask: drafter() }), /Already looking/);
+  await slow;
+});
+
+test("find in one place makes at most three model calls, none while your usage limit is used up", async () => {
+  reset();
+  const pieces = [["Deploy previews go to staging", "Deploy needs the staging token"], ["Travel bags go overhead", "Travel days start early"],
+    ["Sign each commit", "Signed commits show as verified"], ["Make the smallest safe change", "Prefer the small safe fix"]]
+    .flatMap(([a, b]) => [note("agent:scribe", a, 4), note("agent:scribe", b, 4)]);
+  const prompts: string[] = [];
+  const r = await E.findIn("agent:scribe", { pieces, rules: [], likeness: byTopic, ask: drafter(prompts), propose: false, paused: false });
+  assert.equal(E.FIND_CALLS, 3);
+  assert.deepEqual([r.groups, r.calls, prompts.length, r.found.merge, r.skipped.left], [4, 3, 3, 3, 1]);
+  const paused = await E.findIn("agent:scribe", { pieces, rules: [], likeness: byTopic, ask: drafter(prompts), propose: false, paused: true });
+  assert.deepEqual([paused.paused, paused.calls, prompts.length, paused.skipped.left], [true, 0, 3, 4]);
+});
+
+test("find in one place doesn't put a group to you again: remembered as not one thing, or already waiting", async () => {
+  reset();
+  writeMemory("scout", "- 2026-11-05 Deploy with `--prod`\n- 2026-11-05 Deploy only on weekdays");
+  const pieces = [note("agent:scout", "Deploy with `--prod`", 5), note("agent:scout", "Deploy only on weekdays", 5)];
+  const prompts: string[] = [];
+  E.rememberApart(pieces.map((p) => p.text));
+  const apart = await E.findIn("agent:scout", { pieces, rules: [], likeness: byTopic, ask: drafter(prompts), paused: false });
+  assert.deepEqual([apart.groups, apart.skipped.apart, apart.calls, prompts.length], [1, 1, 0, 0]);
+
+  // A merge that loses the flag asks (keeping's own check catches it); pressed again, it's waiting already.
+  rmSync("camp/rule-engine.json", { force: true });
+  const ask = async () => JSON.stringify({ one: true, outcome: "notes", notes: [{ text: "Deploy carefully on weekdays", from: [1, 2] }] });
+  const first = await E.findIn("agent:scout", { pieces, rules: [], likeness: byTopic, ask, lossless: () => true, paused: false });
+  assert.deepEqual([first.proposed.merge, first.asking, first.applied], [1, 1, 0]);
+  const again = await E.findIn("agent:scout", { pieces, rules: [], likeness: byTopic, ask, lossless: () => true, paused: false });
+  assert.deepEqual([again.skipped.waiting, again.calls, again.ids], [1, 0, []]);
+  assert.equal(k.proposals().length, 1, "nothing proposed twice");
+});

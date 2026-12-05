@@ -6,13 +6,15 @@
 // note about you that the whole crew shares (yours to write), each crew member's own memory, and
 // each project's notes. Each place shows its rules apart from its notes (MemoryRules.tsx), then every
 // note with where it came from, how much of it a prompt still loads, a way to forget one line or
-// make it a rule, and a way to ask for a tidy.
+// make it a rule, and ways to ask for a tidy or to find duplicates now (the rule engine's finder on that
+// place, as the night shift runs it: what it finds goes to the Inbox, or is made on its own where the levels allow).
 
 import { useEffect, useState } from "react";
 import { api, errorText } from "../services/api.service.ts";
 import { say } from "../services/bus.service.ts";
 import { cClass, cx, dayOrText } from "../utils/format.ts";
-import type { CampState, MemoryLine, MemoryPlace } from "../types/camp.ts";
+import type { CampState, FindReport, MemoryLine, MemoryPlace } from "../types/camp.ts";
+import { findLine } from "./findLine.ts";
 import { PrSource } from "../components/PrSource.tsx";
 import { MemoryRules } from "./MemoryRules.tsx";
 import { AutoChanges } from "./AutoChanges.tsx";
@@ -57,6 +59,12 @@ function Place({ m, S, refresh, waiting }: { m: MemoryPlace; S: CampState; refre
     setBusy("");
   };
   const lists = m.kind !== "about";
+  const [found, setFound] = useState("");
+  const find = async () => {
+    setBusy("find"); setError(""); setFound("");
+    try { setFound(findLine(await api<FindReport>("/api/rules/find", { where: m.where }))); refresh(); } catch (e) { setError(errorText(e)); }
+    setBusy("");
+  };
   const tidy = async () => {
     setBusy("tidy"); setError("");
     try { await api("/api/memory/tidy", { where: m.where }); refresh(); } catch (e) { setError(errorText(e)); }
@@ -71,7 +79,9 @@ function Place({ m, S, refresh, waiting }: { m: MemoryPlace; S: CampState; refre
           {m.size.toLocaleString()} of {m.limit.toLocaleString()} characters
         </span>
         {m.lines.length >= 4 && <button type="button" className="btn small" disabled={!!busy || waiting} title={waiting ? "A shorter version is already waiting in the Inbox" : "Have the smallest model draft a merged version, for you to approve"} onClick={tidy}>{busy === "tidy" ? "Drafting…" : "Tidy…"}</button>}
+        {m.lines.length >= 2 && <button type="button" className="btn small" disabled={!!busy} title="Look for notes here that say the same thing, or that a rule already says, and propose a merge or a rule" onClick={find}>{busy === "find" ? "Looking…" : "Find duplicates"}</button>}
       </div>
+      {found && <div className="meta mem-found" role="status" aria-label="What Find duplicates found">{found}</div>}
       {m.unloaded > 0 && (lists
         ? <div className="mem-warn" role="status">This no longer all fits in a prompt. {m.unloaded} older {m.unloaded === 1 ? "line is" : "lines are"} loaded only when a request is about {m.unloaded === 1 ? "it" : "them"} (recall can still find {m.unloaded === 1 ? "it" : "them"}). Make a line a rule to load it every time; a shorter version makes room.</div>
         : <div className="mem-warn" role="status">The oldest {m.unloaded} {m.unloaded === 1 ? "line no longer fits" : "lines no longer fit"} in a prompt, so the {w("crew")} doesn't start with {m.unloaded === 1 ? "it" : "them"} (recall can still find {m.unloaded === 1 ? "it" : "them"}). A shorter version makes room.</div>)}

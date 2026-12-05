@@ -130,3 +130,43 @@ test("by member: only that member's memory and what's waiting for it, and none o
   render(<MemoryLines S={state()} refresh={vi.fn()} member="scout" />);
   expect(screen.getByRole("region", { name: "Scout's memory" })).toBeTruthy();
 });
+
+test("Find duplicates: looks in that place now, says so while it runs, and says in a line what it found and where it went", async () => {
+  const refresh = vi.fn();
+  const report = (more: object = {}) => ({ where: "agent:scribe", calls: 1, paused: false, groups: 0, found: { rule: 0, merge: 0, drop: 0 }, proposed: { rule: 0, merge: 0, drop: 0 },
+    applied: 0, held: 0, asking: 0, ids: [], skipped: { covered: 0, dismissed: 0, waiting: 0, apart: 0, weak: 0, retired: 0, notOne: 0, facts: 0, said: 0, failed: 0, lossy: 0, held: 0, left: 0 }, ...more });
+  let reply: (v: Response) => void = () => {};
+  answer = () => new Response(JSON.stringify(report({ groups: 2, found: { rule: 1, merge: 1, drop: 0 }, proposed: { rule: 1, merge: 1, drop: 0 }, asking: 2, ids: ["p1", "p2"] })));
+  vi.stubGlobal("fetch", vi.fn((path: string, init?: RequestInit) => { posts.push({ path, body: JSON.parse(String(init?.body ?? "{}")) }); return new Promise<Response>((r) => { reply = r; }); }));
+  render(<MemoryLines S={state()} refresh={refresh} />);
+  const place = within(screen.getByRole("region", { name: "Scribe's memory" }));
+  fireEvent.click(place.getByRole("button", { name: "Find duplicates" }));
+  const looking = place.getByRole("button", { name: "Looking…" }) as HTMLButtonElement;
+  expect(looking.disabled).toBe(true);
+  expect(posts.at(-1)).toEqual({ path: "/api/rules/find", body: { where: "agent:scribe" } });
+  reply(answer("/api/rules/find"));
+  expect((await place.findByText(/^Found 2/)).textContent).toBe("Found 2 groups: 1 merge and 1 rule waiting in the Inbox.");
+  expect((place.getByRole("button", { name: "Find duplicates" }) as HTMLButtonElement).disabled).toBe(false);
+  expect(refresh).toHaveBeenCalledTimes(1);
+
+  // Nothing alike; made on its own; already waiting and calls left over; the usage limit used up; an error.
+  vi.stubGlobal("fetch", vi.fn(async () => answer("/api/rules/find")));
+  const press = async (r: object) => {
+    answer = () => new Response(JSON.stringify(r));
+    fireEvent.click(place.getByRole("button", { name: "Find duplicates" }));
+    await waitFor(() => expect((place.getByRole("button", { name: "Find duplicates" }) as HTMLButtonElement).disabled).toBe(false));
+    return place.getByRole("status", { name: "What Find duplicates found" }).textContent;
+  };
+  expect(await press(report())).toBe("Nothing to merge.");
+  expect(await press(report({ groups: 1, found: { rule: 0, merge: 1, drop: 0 }, proposed: { rule: 0, merge: 1, drop: 0 }, applied: 1, ids: ["a1"] })))
+    .toBe("Found 1 group: 1 merge, made on its own (undo it within 7 days).");
+  expect(await press(report({ groups: 3, skipped: { ...report().skipped, waiting: 1, apart: 1, left: 1 } })))
+    .toBe("Found 3 groups, nothing new to propose: 1 already waiting in the Inbox and 1 not about one thing. 1 more group waits for another press.");
+  expect(await press(report({ groups: 2, paused: true, calls: 0, skipped: { ...report().skipped, left: 2 } }))).toMatch(/^Found 2 groups, but your usage limit is used up/);
+  answer = () => new Response(JSON.stringify({ error: "Already looking for duplicates in this place." }), { status: 400 });
+  fireEvent.click(place.getByRole("button", { name: "Find duplicates" }));
+  expect((await place.findByRole("alert")).textContent).toBe("Already looking for duplicates in this place.");
+  expect(place.queryByRole("status", { name: "What Find duplicates found" })).toBeNull();
+  // A memory with fewer than two notes has nothing to compare.
+  expect(within(screen.getByRole("region", { name: "Scout's memory" })).queryByRole("button", { name: "Find duplicates" })).toBeNull();
+});
