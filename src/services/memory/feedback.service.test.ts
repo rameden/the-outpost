@@ -2,6 +2,7 @@
 // (only where it applies), and a note you keep becomes a standing note straight away.
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
+import { rmSync } from "node:fs";
 import { enterSandbox } from "../../../tests/helpers/sandbox.ts";
 import { startFakeApi } from "../../../tests/helpers/fake-api.ts";
 
@@ -97,4 +98,18 @@ test("a rating shows up when a conversation is read back from history", () => {
   const events = c.conversationEvents("r5", fb.feedbackFor);
   assert.deepEqual(events.map((e) => e.type), ["expedition_start", "text", "expedition_end", "feedback"]);
   assert.deepEqual([(events[3] as any).rating, (events[3] as any).note], ["down", "Lead with the decision I need to make."]);
+});
+
+test("a thumbs-down, or a rating with a note, is evidence for the rules; a bare thumbs-up isn't", async () => {
+  const { EVIDENCE_PATH, allEvidence } = await import("../../stores/evidence.store.ts");
+  rmSync(EVIDENCE_PATH, { force: true });
+  const scribe = { agent: "scribe" }; // (last, and not the Quartermaster, so the counts above aren't moved)
+  turn("ev1", "Tidy the changelog", scribe); turn("ev2", "Sort the imports", scribe); turn("ev3", "Name the branch", scribe);
+  fb.giveFeedback("ev1", { rating: "up" });
+  fb.giveFeedback("ev2", { rating: "down" });
+  fb.giveFeedback("ev3", { rating: "up", note: "Good, but shorter names next time" });
+  assert.deepEqual(allEvidence().map((e) => [e.kind, e.how, e.run, e.agent, e.text]), [
+    ["rating", "down", "ev2", "scribe", 'Thumbs-down on "Sort the imports"'],
+    ["rating", "up", "ev3", "scribe", "Good, but shorter names next time"],
+  ]);
 });

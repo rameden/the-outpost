@@ -122,6 +122,7 @@
   {"method":"POST","path":"/api/memory/merge","match":"exact","public":false,"keyInAddress":false,"thisMachineOnly":false},
   {"method":"POST","path":"/api/memory/pin","match":"exact","public":false,"keyInAddress":false,"thisMachineOnly":false},
   {"method":"POST","path":"/api/memory/proposal","match":"exact","public":false,"keyInAddress":false,"thisMachineOnly":false},
+  {"method":"GET","path":"/api/memory/rule-health","match":"exact","public":false,"keyInAddress":false,"thisMachineOnly":false},
   {"method":"POST","path":"/api/memory/tidy","match":"exact","public":false,"keyInAddress":false,"thisMachineOnly":false},
   {"method":"GET","path":"/api/memory/why","match":"exact","public":false,"keyInAddress":false,"thisMachineOnly":false},
   {"method":"GET","path":"/api/models","match":"exact","public":false,"keyInAddress":false,"thisMachineOnly":false},

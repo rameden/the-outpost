@@ -28,6 +28,8 @@ import { errorLine } from "../../utils/errors.js";
 import { zeroUsage } from "../../utils/usage.js";
 import { wordsOf } from "./memfit.service.js";
 import type { QuestEntry } from "../../stores/questlog.store.js";
+import { noteRuleVerdicts } from "./rulehealth.service.js";
+import type { Verdict } from "../../stores/rulehealth.store.js";
 
 export const REVIEW_LOG = posix.join("camp", "review-log.jsonl");
 export const MAX_REVIEW_TURNS = 4;     // model replies in one review, tool round trips included
@@ -58,6 +60,7 @@ export type ReviewScope = {
   project?: string;              // the project the run is filed under, when it's a real one
   run?: string;                  // the expedition, so a suggestion can say where it came from
   repeats?: string[];            // earlier briefs much like this one, when no skill covers them (repeatsOf)
+  rules?: { id: string; text: string }[]; // the user's rules that were in the run's prompt, asked which held (rulehealth.store.ts)
 };
 
 // ---------- Work that keeps coming back ----------
@@ -135,6 +138,7 @@ export function reviewPrompt(scope: ReviewScope, already: string[] = []): string
       scope.repeats.map((r) => `- ${r}`).join("\n") +
       "\nIf this run shows how this kind of work is done here (the steps, the commands, what the user corrected), a skill for it is the most useful thing this review can put forward. " +
       "Give it triggers: short phrases briefs like these hold, so the next one is handed the skill." : "",
+    scope.rules?.length ? `## The user's rules\n${RULES_QUESTION}\n${scope.rules.map((r) => `- ${r.id}: ${r.text}`).join("\n")}` : "",
         already.length ? `## Already put forward from this run (don't repeat them)\n${already.map((a) => `- ${a}`).join("\n")}` : "",
   ].filter(Boolean).join("\n\n");
 }
@@ -152,9 +156,28 @@ export function withPrompt(snapshot: Message[], prompt: string): Message[] {
   return out;
 }
 
+// The one question a review answers about the rules: no call of its own, a block at the end of its reply.
+const RULES_QUESTION =
+  "These were in force for this run. Which of them bore on the work above, and was any broken? " +
+  "However the rest of your reply goes (\"Nothing to save.\" included), end your last reply with this block, one line for each rule that bore on the work, " +
+  "\"held\" if it was followed and \"broke\" if it wasn't; leave out the rules that didn't come up. An empty block is a fine answer.\n" +
+  "<rules_check>\nr_0123456789: held\n</rules_check>";
+
+// The rules_check block of a reply: each rule it names (only those given to the review) and whether it held.
+export function ruleVerdicts(text: string, known: readonly string[]): Map<string, Verdict> {
+  const out = new Map<string, Verdict>();
+  const ids = new Set(known);
+  for (const m of String(text ?? "").matchAll(/<rules_check>([\s\S]*?)<\/rules_check>/g))
+    for (const line of m[1].split("\n")) {
+      const v = line.match(/^\s*[-*]?\s*`?([A-Za-z0-9_-]+)`?\s*[:=—-]\s*(held|broke)\b/i);
+      if (v && ids.has(v[1])) out.set(v[1], v[2].toLowerCase() as Verdict);
+    }
+  return out;
+}
+
 // ---------- What it may do ----------
-export type ReviewOutcome = { memory: string[]; skills: string[]; refused: string[]; read: Set<string> };
-export const emptyOutcome = (): ReviewOutcome => ({ memory: [], skills: [], refused: [], read: new Set() });
+export type ReviewOutcome = { memory: string[]; skills: string[]; refused: string[]; read: Set<string>; rules: Map<string, Verdict> };
+export const emptyOutcome = (): ReviewOutcome => ({ memory: [], skills: [], refused: [], read: new Set(), rules: new Map() });
 const refusal = (name: string) =>
   `Refused: ${name} isn't available in a learning review. Only ${REVIEW_TOOLS.join(", ")} are answered here. Do not retry.`;
 
@@ -297,6 +320,12 @@ export async function runReview(r: ReviewRun, snapshot: Message[], already: stri
 export async function proposeFromText(text: string, scope: ReviewScope, out: ReviewOutcome) {
   // One that would replace a skill the review never read is dropped, like a call would be.
   for (const s of skillBlocks(text)) await proposeSkillDraft(s, scope, out);
+  // Which rules held: each recorded once, the first answer for it standing.
+  if (scope.rules?.length && scope.run) {
+    const fresh = new Map([...ruleVerdicts(text, scope.rules.map((r) => r.id))].filter(([id]) => !out.rules.has(id)));
+    for (const [id, v] of fresh) out.rules.set(id, v);
+    try { noteRuleVerdicts(fresh, { run: scope.run, agent: scope.agent, ...(scope.project ? { project: scope.project } : {}) }); } catch { /* the review still happened */ }
+  }
 }
 
 // ---------- The same, on a Claude subscription (through Claude Code) ----------

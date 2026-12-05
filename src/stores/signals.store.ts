@@ -12,6 +12,7 @@
 
 import { readFileSync, statSync } from "node:fs";
 import { archiveText } from "./archive.store.js";
+import { fromSignal, recordEvidence } from "./evidence.store.js";
 import { appendLine, readJsonl, writeAtomic } from "../utils/atomic.js";
 import { currentExpeditionId, currentProjectId, currentThread } from "../services/run/context.service.js";
 import { redact } from "../utils/redact.js";
@@ -73,6 +74,7 @@ export function recordSignal(kind: SignalKind, detail?: Record<string, unknown>,
       if (clean && Object.keys(clean).length) line.detail = JSON.stringify(clean).length <= MAX_DETAIL ? clean : { dropped: "too large to keep" };
     }
     appendLine(SIGNALS_PATH, JSON.stringify(line));
+    recordEvidence(fromSignal(line)); // a correction, a steer, a stop or a retry is evidence for the rules (evidence.store.ts)
     trimSignals();
   } catch { /* never throws */ }
 }
