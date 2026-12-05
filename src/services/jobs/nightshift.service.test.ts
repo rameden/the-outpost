@@ -1,6 +1,8 @@
 // The night shift: off unless switched on, only inside its hours and only when the camp is idle,
 // once a night, never while your usage limit is used up. What it does is draft and report: at
-// most three model calls, each chore on its own, and nothing in memory changes until you approve.
+// most six model calls (three for tidies, three for the rule engine), each chore on its own, and nothing
+// in memory changes until you approve. The tidy tests leave the rule engine out (engine: false); its own
+// part of the night is tested in rules.service.test.ts.
 // The smallest model and the housekeeping report are stood in for by functions: nothing is called.
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
@@ -96,7 +98,7 @@ test("it runs once a night, and a night that crosses midnight is one night", asy
   // Left to itself it asks the record: once tonight's is written, it isn't due again.
   const now = at(14, 2);
   assert.equal(N.nightDue(now, { ...quiet(now), drive: on, ran: undefined }), true);
-  const record = await N.runNight({ now, report: async () => [], paused: null });
+  const record = await N.runNight({ now, report: async () => [], paused: null, engine: false });
   assert.equal(record.day, "2026-11-14");
   assert.ok(existsSync("camp/night/2026-11-14.json"));
   assert.equal(N.nightDue(at(14, 3), { ...quiet(at(14, 3)), drive: on, ran: undefined }), false);
@@ -111,7 +113,7 @@ test("it drafts tidies for the fullest memories, and nothing in memory changes u
   writeMemory("warden", notes("warden", 3600));      // 72%
   const before = everything();
   const seen: string[] = [];
-  const record = await N.runNight({ now: at(14, 2), ask: tenthOff(seen, 0.5), report: async () => [], paused: null });
+  const record = await N.runNight({ now: at(14, 2), ask: tenthOff(seen, 0.5), report: async () => [], paused: null, engine: false });
 
   assert.deepEqual(record.tidied, ["agent:scribe", "agent:warden", "agent:scout"], "the fullest first");
   assert.equal(record.calls, 3);
@@ -132,11 +134,11 @@ test("it drafts tidies for the fullest memories, and nothing in memory changes u
 
   // The next night: one with a draft waiting isn't drafted again, and nothing else is full.
   const again: string[] = [];
-  const next = await N.runNight({ now: at(15, 2), ask: tenthOff(again), report: async () => [], paused: null });
+  const next = await N.runNight({ now: at(15, 2), ask: tenthOff(again), report: async () => [], paused: null, engine: false });
   assert.deepEqual([next.tidied, next.calls, again.length], [[], 0, 0]);
 });
 
-test("a night makes at most three model calls, however much there is to tidy", async () => {
+test("tidies get at most three of the night's model calls, however much there is to tidy", async () => {
   empty();
   writeMemory("scout", notes("scout", 6000));        // past what a prompt loads: it takes two passes to bring back inside
   writeMemory("scribe", notes("scribe", 5600));      // past it too: one pass isn't enough, and the night has only one call left
@@ -144,19 +146,19 @@ test("a night makes at most three model calls, however much there is to tidy", a
   writeMemory("artificer", notes("artificer", 3500));
   const before = everything();
   const seen: string[] = [];
-  const record = await N.runNight({ now: at(14, 2), ask: tenthOff(seen), report: async () => [], paused: null });
+  const record = await N.runNight({ now: at(14, 2), ask: tenthOff(seen), report: async () => [], paused: null, engine: false });
 
   assert.equal(seen.length, 3, "the model was called three times and no more");
   assert.equal(record.calls, 3);
   assert.deepEqual(record.tidied, ["agent:scout", "agent:scribe"], "the second is proposed from the draft the last call gave");
   assert.equal(record.notes.length, 1);
-  assert.match(record.notes[0], /^Warden's memory wasn't looked at: the night's 3 model calls were used up\./);
+  assert.match(record.notes[0], /^Warden's memory wasn't looked at: the night's 3 model calls for tidying were used up\./);
   assert.equal(everything(), before);
-  assert.equal(N.MAX_CALLS, 3);
+  assert.equal(N.MAX_CALLS, 6, "three for tidies and three for the rule engine");
 
   // Run again the same night (Run it now, twice): it's the same night's record, and what was drafted is still on it.
   const more: string[] = [];
-  const second = await N.runNight({ now: at(14, 3), ask: tenthOff(more), report: async () => [], paused: null });
+  const second = await N.runNight({ now: at(14, 3), ask: tenthOff(more), report: async () => [], paused: null, engine: false });
   assert.ok(more.length <= 3);
   assert.deepEqual(second.tidied, ["agent:scout", "agent:scribe", "agent:warden", "agent:artificer"]);
   assert.equal(N.nights().length, 1);
@@ -167,14 +169,14 @@ test("a memory that came back no shorter isn't sent again until it changes", asy
   empty();
   writeMemory("scout", notes("scout", 3500));
   const same = async (_s: string, prompt: string) => prompt.slice(prompt.indexOf("\n\n") + 2);
-  const first = await N.runNight({ now: at(14, 2), ask: same, report: async () => [], paused: null });
+  const first = await N.runNight({ now: at(14, 2), ask: same, report: async () => [], paused: null, engine: false });
   assert.deepEqual([first.tidied, first.calls], [[], 1]);
   assert.match(first.notes[0], /^No shorter version was drafted for Scout's memory: It came back no shorter/);
   const seen: string[] = [];
-  const second = await N.runNight({ now: at(15, 2), ask: tenthOff(seen), report: async () => [], paused: null });
+  const second = await N.runNight({ now: at(15, 2), ask: tenthOff(seen), report: async () => [], paused: null, engine: false });
   assert.deepEqual([second.tidied, second.calls, seen.length], [[], 0, 0], "the same text isn't worth another call");
   writeMemory("scout", `${notes("scout", 3500)}\n- 2026-11-15 One more thing`);
-  const third = await N.runNight({ now: at(16, 2), ask: tenthOff(seen), report: async () => [], paused: null });
+  const third = await N.runNight({ now: at(16, 2), ask: tenthOff(seen), report: async () => [], paused: null, engine: false });
   assert.deepEqual([third.tidied, third.calls], [["agent:scout"], 1]);
 });
 
@@ -201,7 +203,7 @@ test("old lines are listed, never touched, and not listed twice", async () => {
   assert.equal(N.nightPage().lastNight!.line, "Listed 2 old lines worth a look.");
 
   // The night after: the same lines aren't news, so there's nothing new to list, but the card still holds what you haven't seen.
-  const next = await N.runNight({ now: at(15, 2), report: async () => [], paused: null });
+  const next = await N.runNight({ now: at(15, 2), report: async () => [], paused: null, engine: false });
   assert.deepEqual(next.stale, []);
   assert.equal(N.nightPage().night!.stale.length, 2);
   assert.equal(N.nightPage().night!.nights, 2);
@@ -211,7 +213,7 @@ test("old lines are listed, never touched, and not listed twice", async () => {
   assert.equal(N.markNightSeen(), 2);
   assert.equal(N.nightPage().night, undefined);
   assert.ok(N.readNight("2026-11-14")!.seen);
-  await N.runNight({ now: at(16, 2), report: async () => [], paused: null });
+  await N.runNight({ now: at(16, 2), report: async () => [], paused: null, engine: false });
   assert.equal(N.nightPage().night, undefined, "a night that did nothing shows no card");
   assert.equal(N.markNightSeen(), 1);
   assert.equal(everything(), before);
@@ -279,30 +281,30 @@ test("with your usage limit used up it calls no model, and still reports", async
   empty();
   writeMemory("scout", notes("scout", 3500));
   const seen: string[] = [];
-  const record = await N.runNight({ now: at(14, 2), ask: tenthOff(seen), report: async () => [], paused: Date.now() + 3_600_000 });
+  const record = await N.runNight({ now: at(14, 2), ask: tenthOff(seen), report: async () => [], paused: Date.now() + 3_600_000, engine: false });
   assert.deepEqual([record.tidied, record.calls, seen.length], [[], 0, 0]);
   assert.deepEqual(record.notes, ["Your usage limit was used up, so no shorter version was drafted for Scout's memory."]);
   // Not marked as tried: the night after, it gets its draft.
-  const next = await N.runNight({ now: at(15, 2), ask: tenthOff(seen), report: async () => [], paused: null });
+  const next = await N.runNight({ now: at(15, 2), ask: tenthOff(seen), report: async () => [], paused: null, engine: false });
   assert.deepEqual(next.tidied, ["agent:scout"]);
 });
 
 test("housekeeping is reported and never cleaned, and the same report twice isn't news", async () => {
   empty();
   const found = [{ step: "uploads" as const, title: "delete 3 uploaded files nothing uses any more", count: 3, bytes: 4096, items: ["a.png", "b.png", "c.png"], lost: "The files themselves." }];
-  const record = await N.runNight({ now: at(14, 2), report: async () => found, paused: null });
+  const record = await N.runNight({ now: at(14, 2), report: async () => found, paused: null, engine: false });
   assert.deepEqual(record.housekeeping, [{ step: "uploads", title: "delete 3 uploaded files nothing uses any more", count: 3, bytes: 4096 }]);
   assert.deepEqual([N.nightPage().night!.housekeeping.length, N.nightPage().night!.frees], [1, "4 KB"]);
   assert.equal(N.nightPage().lastNight!.line, "Found 1 thing housekeeping could clear.");
   N.markNightSeen();
-  await N.runNight({ now: at(15, 2), report: async () => found, paused: null });
+  await N.runNight({ now: at(15, 2), report: async () => found, paused: null, engine: false });
   assert.equal(N.nightPage().night, undefined, "you've seen that report already");
   await N.runNight({ now: at(16, 2), report: async () => [{ ...found[0], count: 5, title: "delete 5 uploaded files nothing uses any more" }], paused: null });
   assert.equal(N.nightPage().night!.housekeeping[0].count, 5);
 
   // The real report, in an empty camp: it runs, finds nothing, and removes nothing.
   empty();
-  const real = await N.runNight({ now: at(17, 2), paused: null });
+  const real = await N.runNight({ now: at(17, 2), paused: null, engine: false });
   assert.deepEqual([real.housekeeping, real.notes], [[], []]);
 });
 
@@ -312,8 +314,8 @@ test("only one night shift runs at a time", async () => {
   let calls = 0, release = () => {};
   const held = new Promise<void>((r) => { release = r; });
   const slow = async (s: string, p: string) => { calls++; await held; return tenthOff()(s, p); };
-  const first = N.runNight({ now: at(14, 2), ask: slow, report: async () => [], paused: null });
-  const second = N.runNight({ now: at(14, 2), ask: slow, report: async () => [], paused: null });
+  const first = N.runNight({ now: at(14, 2), ask: slow, report: async () => [], paused: null, engine: false });
+  const second = N.runNight({ now: at(14, 2), ask: slow, report: async () => [], paused: null, engine: false });
   release();
   assert.equal(await first, await second, "asking again while one is under way gets the same night back");
   assert.equal(calls, 1);
@@ -329,6 +331,6 @@ test("checklists you've set to start the day unchecked are unticked, and the rec
   assert.equal(loadNotes().find((n) => n.id === "bbbbbb222222")!.text, "- [x] passport", "a checklist that isn't set to reset is left alone");
   assert.match(N.nightLine(record), /^Unchecked 1 checklist\./);
   assert.equal(N.nightCard([record]), null, "unticking boxes isn't news for the morning card");
-  const next = await N.runNight({ now: at(15, 2), report: async () => [], paused: null });
+  const next = await N.runNight({ now: at(15, 2), report: async () => [], paused: null, engine: false });
   assert.equal(next.unchecked, undefined, "nothing was ticked since");
 });

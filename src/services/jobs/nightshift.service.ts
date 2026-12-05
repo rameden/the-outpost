@@ -2,12 +2,15 @@
 // for the morning.
 //
 // It's off unless you turn it on (Activity → Unasked). When it's on, once a night,
-// inside the hours you set and only after the camp has sat idle for half an hour, it does four
+// inside the hours you set and only after the camp has sat idle for half an hour, it does five
 // things:
 //
 //   - memory tidies: for up to three memories that are past 60% of what a prompt loads and have no
 //     tidy already waiting, the smallest model drafts a merged version (keeping.service.ts). A draft waits
 //     in the same queue as every other proposal: nothing in memory changes until you approve it;
+//   - the rule engine (rules.service.ts): what keeps coming up in the notes and the evidence log is
+//     drafted as a rule, merged notes, or a note a rule already says dropped, up to five proposals,
+//     the strongest first. Again only proposals;
 //   - old lines worth a look: lines that aren't pinned and are more than 90 days old, or that name
 //     a file path that no longer exists, are listed in the night's record (missing paths first).
 //     No model is called and nothing is touched: it's a list for you to read;
@@ -19,7 +22,8 @@
 // That's all of it. Besides the checklists you asked it to reset, the night shift never applies,
 // deletes or changes anything: everything else it leaves behind is a proposal or a line in its own
 // record (camp/night/<day>.json). It makes at
-// most three model calls a night, and none while your plan's usage limit is used up. Each chore
+// most six model calls a night (three for tidies, three for the rule engine), and none while your
+// plan's usage limit is used up. Each chore
 // stands alone: one that fails is noted in plain words and the others still run.
 //
 // "Idle" is: nothing running or queued, and you haven't asked for anything in the last half hour.
@@ -44,12 +48,14 @@ import { norm } from "../../stores/memlog.store.js";
 import { drive, type Drive } from "../outposts/settings.service.js";
 import { askSmall } from "../../providers/small.provider.js";
 import { uncheckNightly } from "../../stores/notes.store.js";
+import { ENGINE_CALLS, NIGHT_MOST, runEngine, type EngineOptions } from "../memory/rules.service.js";
 
 export const NIGHT_DIR = posix.join("camp", "night");
 const ASKED = posix.join(NIGHT_DIR, "asked.json");
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 export const IDLE_FOR = 30 * 60_000;   // this long with nothing asked, running or queued is "idle"
-export const MAX_CALLS = 3;            // model calls in one night, whatever there is to tidy
+export const MAX_CALLS = 6;            // model calls in one night, whatever there is to do
+const TIDY_CALLS = MAX_CALLS - ENGINE_CALLS; // of those, the tidies' (the rest are the rule engine's)
 const MAX_TIDIES = 3;                  // memories a night drafts a tidy for
 const TIDY_AT = 0.6;                   // of what a prompt loads: past this, a memory is worth a draft overnight
 const OLD_AFTER = 90 * 86_400_000;     // a line this old that isn't pinned is worth a look
@@ -63,8 +69,10 @@ export type HouseLine = { step: Step; title: string; count: number; bytes: numbe
 // notes: what couldn't be done, in plain words. calls: model calls made. tried: each memory a tidy
 // was attempted for and its size then, so the same text isn't sent again night after night.
 // seen: when you dismissed the morning card. unchecked: the notes whose checklists were reset (their ids).
+// rules: what the rule engine put to you (proposal ids, and how many of each outcome), when it put anything.
 export type NightRecord = { day: string; started: string; finished: string; tidied: string[]; stale: StaleLine[]; housekeeping: HouseLine[] | null; notes: string[];
-  calls: number; tried?: Record<string, number>; seen?: string; unchecked?: string[] };
+  calls: number; tried?: Record<string, number>; seen?: string; unchecked?: string[];
+  rules?: { ids: string[]; rule: number; merge: number; drop: number } };
 
 const fileOf = (day: string) => posix.join(NIGHT_DIR, `${day}.json`);
 
@@ -179,6 +187,7 @@ export type NightOptions = {
   ask?: Ask;                              // the model call (swapped out in tests)
   report?: () => Promise<Finding[]>;      // the housekeeping report (swapped out in tests)
   paused?: number | null;                 // your usage limit, if it's used up (read from limits.store.ts otherwise)
+  engine?: Partial<EngineOptions> | false; // the rule engine's stand-ins (tests), or false to leave it out
 };
 
 // Do the night's chores and write its record. Only one runs at a time: a second ask while one is
@@ -200,10 +209,10 @@ async function shift(o: NightOptions): Promise<NightRecord> {
   // a. Drafts of memory tidies, the fullest memory first. Every model call goes through `counted`,
   // which hands back nothing once the night's calls are spent: the draft so far is what's proposed.
   let calls = 0;
-  const counted = (ask: Ask): Ask => async (system, prompt, max) => { if (calls >= MAX_CALLS) return ""; calls++; return ask(system, prompt, max); };
+  const counted = (ask: Ask, most = MAX_CALLS): Ask => async (system, prompt, max) => { if (calls >= most) return ""; calls++; return ask(system, prompt, max); };
+  const paused = o.paused === undefined ? pausedUntil() : o.paused;
   const tidied: string[] = [], tried: Record<string, number> = {};
   try {
-    const paused = o.paused === undefined ? pausedUntil() : o.paused;
     const waiting = new Set(proposals().flatMap((p) => (p.kind === "tidy" ? [p.where] : [])));
     const lastTried = (where: string) => before.find((r) => r.tried?.[where] !== undefined)?.tried?.[where];
     const full = memoryOverview()
@@ -211,15 +220,26 @@ async function shift(o: NightOptions): Promise<NightRecord> {
       .sort((a, b) => b.size / b.limit - a.size / a.limit).slice(0, MAX_TIDIES);
     if (full.length && paused) notes.push(`Your usage limit was used up, so no shorter version was drafted for ${full.map((p) => p.name).join(", ")}.`);
     else for (const p of full) {
-      if (calls >= MAX_CALLS) { notes.push(`${p.name} wasn't looked at: the night's ${MAX_CALLS} model calls were used up. It comes up again another night.`); continue; }
+      if (calls >= TIDY_CALLS) { notes.push(`${p.name} wasn't looked at: the night's ${TIDY_CALLS} model calls for tidying were used up. It comes up again another night.`); continue; }
       tried[p.where] = p.size;
       const project = p.kind === "project" ? p.where.slice("project:".length) : undefined;
       try {
-        await proposeTidy(p.where, counted(o.ask ?? ((s, q, max = 1500) => askSmall(s, q, max, { project }))));
+        await proposeTidy(p.where, counted(o.ask ?? ((s, q, max = 1500) => askSmall(s, q, max, { project })), TIDY_CALLS));
         tidied.push(p.where);
       } catch (e) { notes.push(`No shorter version was drafted for ${p.name}: ${errorLine(e)}`); }
     }
   } catch (e) { notes.push(`The memories couldn't be read for tidying: ${errorLine(e)}`); }
+
+  // a2. The rule engine, after the tidies (so it sees what they left waiting): its own share of the
+  // night's calls, none while your usage limit is used up (drops need no model, so those still come).
+  let rules: NightRecord["rules"];
+  if (o.engine !== false) {
+    try {
+      const r = await runEngine({ ...(o.engine || {}), ...(o.ask ? { ask: o.ask } : {}), calls: paused ? 0 : ENGINE_CALLS, most: NIGHT_MOST });
+      calls += r.calls;
+      if (r.ids.length) rules = { ids: r.ids, ...r.proposed };
+    } catch (e) { notes.push(`The rule engine couldn't look for rules: ${errorLine(e)}`); }
+  }
 
   // b. Stale lines worth a look: listed here and nowhere else. Missing paths first, then old by date.
   // One already listed on an earlier night isn't listed again.
@@ -249,7 +269,7 @@ async function shift(o: NightOptions): Promise<NightRecord> {
   } catch (e) { notes.push(`The checklists couldn't be unchecked: ${errorLine(e)}`); }
 
   const record: NightRecord = { day, started, finished: new Date().toISOString(), tidied: [...new Set([...(earlier?.tidied ?? []), ...tidied])], stale, housekeeping, notes, calls,
-    ...(Object.keys(tried).length ? { tried } : {}), ...(unchecked.length ? { unchecked } : {}) };
+    ...(Object.keys(tried).length ? { tried } : {}), ...(unchecked.length ? { unchecked } : {}), ...(rules ? { rules } : {}) };
   mkdirSync(NIGHT_DIR, { recursive: true });
   writeJsonAtomic(fileOf(day), record);
   emit({ type: "changed", what: "memory" });
