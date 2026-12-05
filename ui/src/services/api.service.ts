@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from "react";
+import type { ArchivedNotes, RestoredNote } from "../types/camp.ts";
 // Talking to the camp server. Every request carries the camp's key.
 //
 // The key is never in a link. The link the camp prints carries a one-time sign-in code
@@ -123,6 +124,11 @@ export const treeImageUrl = (link: string, root: string | undefined, path: strin
 export const ticketImageUrl = (api: string, key: string, id: string) => withToken(`${api}/image?key=${encodeURIComponent(key)}&id=${encodeURIComponent(id)}`);
 export const thumbUrl = (path: string) => withToken(`/api/upload?path=${encodeURIComponent(path)}`);
 export const outputUrl = (id: string, path: string) => withToken(`/api/agent/output?id=${encodeURIComponent(id)}&path=${encodeURIComponent(path)}`);
+
+// A place's archived notes (stale ones the night shift moved out; recall still searches them), and
+// putting one back among its notes.
+export const archivedNotes = (where: string) => api<ArchivedNotes>(`/api/memory/archived?where=${encodeURIComponent(where)}`);
+export const restoreNote = (where: string, text: string) => api<RestoredNote>("/api/memory/restore", { where, text });
 
 export const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 

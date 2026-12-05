@@ -148,6 +148,15 @@
 .mem-sub-head { display: flex; align-items: baseline; gap: 10px; margin: 10px 0 2px; }
 .mem-sub-head h5 { margin: 0; font: 600 12px var(--sans); letter-spacing: .04em; text-transform: uppercase; color: var(--muted); }
 .mem-rules { margin-bottom: 6px; }
+/* A place's archived notes (MemoryArchive.tsx): a quiet fold under the notes, its lines in quieter text. */
+.mem-archive { margin-top: 4px; }
+.mem-fold { border: 0; border-bottom: 2px solid transparent; background: none; padding: 4px 0 2px; font-size: 13px; color: var(--muted); cursor: pointer; }
+.mem-fold::before { content: "▸ "; }
+.mem-fold[aria-expanded="true"]::before { content: "▾ "; }
+.mem-fold:hover { color: var(--text); }
+.mem-fold:focus-visible { outline: none; border-bottom-color: var(--accent); color: var(--text); }
+.mem-lines.archived li > div > span { color: var(--muted); }
+.mem-restore { font-size: 12px; white-space: nowrap; padding-top: 2px; }
 .mem-rules > .meta { margin: 4px 0 8px; font-size: 13px; }
 .mem-rules > .mem-wait-actions { margin-top: 8px; }
 .mem-rules .mem-waiting { margin-bottom: 8px; }
