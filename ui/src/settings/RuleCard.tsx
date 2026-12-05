@@ -23,6 +23,26 @@ const BY: Record<string, string> = { you: "you", pin: "a note you had pinned", e
 const whereName = (where: string) => where === "about" ? "About you"
   : where.startsWith("agent:") ? `${where[6].toUpperCase()}${where.slice(7)}'s memory` : "the project's notes";
 
+// Never retire on its own: a rule that guards against something can go quiet while it works, so you
+// can keep it from being retired for going quiet (rules.store.ts, neverAutoRetire). Saved at once.
+// then: what happens after it's saved (a retire card turns itself down).
+export function NeverRetire({ id, on, then }: { id: string; on: boolean; then: (on: boolean) => void | Promise<void> }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const flip = async (next: boolean) => {
+    setBusy(true); setError("");
+    try { await api("/api/rules/never-retire", { id, on: next }); await then(next); }
+    catch (e) { setError(errorText(e)); }
+    setBusy(false);
+  };
+  return (
+    <>
+      <label className="rule-never"><input type="checkbox" checked={on} disabled={busy} onChange={(ev) => void flip(ev.target.checked)} /> Never retire on its own</label>
+      {error && <div className="form-error" role="alert">{error}</div>}
+    </>
+  );
+}
+
 export function RuleCard({ p, refresh }: { p: RuleProposal; refresh: () => void }) {
   const writes = p.change !== "retire" && p.change !== "move"; // a retire or a move changes no words
   const [text, setText] = useState(p.after);
@@ -31,12 +51,12 @@ export function RuleCard({ p, refresh }: { p: RuleProposal; refresh: () => void 
   const [error, setError] = useState("");
   const [refusing, setRefusing] = useState(false);
   const [reason, setReason] = useState("");
-  const settle = async (action: "approve" | "dismiss") => {
+  const settle = async (action: "approve" | "dismiss", because = reason.trim()) => {
     setBusy(true); setError("");
     try {
       await api("/api/memory/proposal", action === "approve"
         ? { id: p.id, action, ...(writes ? { text, why } : {}) }
-        : { id: p.id, action, ...(reason.trim() ? { reason: reason.trim() } : {}) });
+        : { id: p.id, action, ...(because ? { reason: because } : {}) });
       refresh();
     } catch (e) { setError(errorText(e)); refresh(); }
     setBusy(false);
@@ -70,6 +90,7 @@ export function RuleCard({ p, refresh }: { p: RuleProposal; refresh: () => void 
           <input type="text" value={why} onChange={(ev) => setWhy(ev.target.value)} placeholder="The reason for it, in a sentence" />
         </label>
       )}
+      {p.change === "retire" && p.rules?.length === 1 && <NeverRetire id={p.rules[0]} on={false} then={() => settle("dismiss", "You marked it never to retire on its own.")} />}
       {p.reason && <p className="mem-wait-note">Why {p.change === "trade" ? "retire the old one" : "retire it"}: {p.reason}</p>}
       {!writes && p.why && <p className="mem-wait-note">Its why: {p.why}</p>}
       {p.skill && (

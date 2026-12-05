@@ -223,6 +223,77 @@ test("retire: quiet (made on its own), its subject gone (held for a veto), and a
   assert.equal(fresh.shape.proposed["rule-retire-quiet"], undefined);
 });
 
+test("retire: a preventive rule waits twice as long and asks; one marked never to retire on its own stays; a contextual one goes at eight weeks", async () => {
+  const began = (days: number) => [bore(rule("camp", "x"), days, "log-began")];
+  // "Never force-push to main", quiet 60 days: not yet.
+  reset();
+  const guard = rule("camp", "Never force-push to main", { added: ago(60) });
+  store([guard]);
+  assert.equal(R.inferRuleKind(guard.text), "invariant");
+  const early = await night({ lines: began(60) });
+  assert.equal(early.shape.proposed["rule-retire-quiet"], undefined, "eight weeks isn't enough for a guardrail");
+
+  // Quiet 120 days: proposed, and it asks.
+  reset();
+  const old = rule("camp", "Never force-push to main", { added: ago(120) });
+  store([old]);
+  const late = await night({ lines: began(120) });
+  assert.deepEqual([late.shape.proposed, late.shape.levels], [{ "rule-retire-quiet": 1 }, { 1: 0, 2: 0, 3: 1 }]);
+  const [asks] = waiting("rule-retire-quiet");
+  assert.equal(asks.mark?.preventive, true);
+  assert.deepEqual(texts("camp"), [old.text], "it's still in force, waiting for your say");
+
+  // Marked never to retire on its own, quiet 200 days: not proposed.
+  reset();
+  store([rule("camp", "Keep the changelog in step with releases", { added: ago(200), neverAutoRetire: true })]);
+  assert.equal(R.loadRules().rules[0].neverAutoRetire, true, "the flag is read back from the file");
+  const kept = await night({ lines: began(200) });
+  assert.equal(kept.shape.proposed["rule-retire-quiet"], undefined);
+
+  // "Use --filter=web for frontend tests", quiet 60 days: a contextual rule, retired on its own.
+  reset();
+  const ctxRule = rule("camp", "Use --filter=web for frontend tests", { added: ago(60) });
+  store([ctxRule]);
+  assert.equal(R.inferRuleKind(ctxRule.text), "contextual");
+  const plain = await night({ lines: began(60) });
+  assert.deepEqual([plain.shape.proposed, plain.shape.levels], [{ "rule-retire-quiet": 1 }, { 1: 1, 2: 0, 3: 0 }]);
+  assert.deepEqual(R.loadRules().archive.map((x) => x.id), [ctxRule.id]);
+});
+
+test("never to retire on its own: not retired as gone either; a merge or a widen that takes one in keeps the mark", async () => {
+  // Retired as gone: what it names is gone, quiet long enough, but you said it stays.
+  reset();
+  const named = rule("camp", "Deploy scripts live in old/deploy/run.sh", { added: ago(30), neverAutoRetire: true });
+  store([named]);
+  const gone = await night({ gone: (t) => (t.includes("old/deploy") ? ["old/deploy/run.sh"] : []) });
+  assert.equal(gone.shape.proposed["rule-retire-gone"], undefined);
+
+  // A merge: the rule that stays is marked if any rule merged into it was.
+  reset();
+  const a = rule("camp", "Sign every commit"), b = rule("camp", "Commits are signed with -S", { neverAutoRetire: true });
+  store([a, b]);
+  const merged = R.mergeRules([a.id, b.id], "Sign every commit with -S");
+  assert.deepEqual([merged.id, merged.neverAutoRetire], [a.id, true]);
+  assert.equal(R.loadRules().rules[0].neverAutoRetire, true);
+
+  // A widen: one rule moves up to camp and takes in the others; one of those was marked, so it is now.
+  reset();
+  const scout = rule("agent:scout", "Never force-push a shared branch"), scribe = rule("agent:scribe", "Don't force-push shared branches", { neverAutoRetire: true });
+  store([scout, scribe]);
+  const p = k.proposeRule({ change: "move", rules: [scout.id], to: "camp", absorbs: [scribe.id], by: "engine" });
+  k.settleProposal(p.id, "approve");
+  const file = R.loadRules();
+  assert.deepEqual(file.rules.map((r) => [r.id, r.place, r.neverAutoRetire]), [[scout.id, "camp", true]]);
+  assert.deepEqual(file.archive.map((r) => r.id), [scribe.id]);
+
+  // Nothing marked: nothing gets the mark.
+  reset();
+  const c = rule("agent:scout", "Never force-push a shared branch"), d = rule("agent:scribe", "Don't force-push shared branches");
+  store([c, d]);
+  k.settleProposal(k.proposeRule({ change: "move", rules: [c.id], to: "camp", absorbs: [d.id], by: "engine" }).id, "approve");
+  assert.equal(R.loadRules().rules[0].neverAutoRetire, undefined);
+});
+
 test("against your corrections in every place but one project: narrowed there instead, and it asks", async () => {
   reset();
   const wrong = rule("camp", "Always lint the whole repo before a commit");
@@ -294,6 +365,34 @@ test("a project archived takes its rules to the archive at once; they come back 
 });
 
 // ---------- Trade at the cap ----------
+test("at the cap, a rule marked never to retire on its own isn't traded out; a guardrail traded out asks", async () => {
+  const piece = (kind: "correction" | "rating", text: string, day: number) => ({ kind, text, day: ago(day).slice(0, 10), time: ago(day), how: kind === "correction" ? "followup" : "down", ref: `s@${n++}` });
+  const pieces = () => [piece("correction", "deploy on fridays is out", 9), piece("correction", "no deploys on friday", 7), piece("rating", "you deployed on a friday again", 5), piece("correction", "deploy friday again?!", 3), piece("correction", "stop deploying on fridays", 1)];
+  const ask = async () => JSON.stringify({ one: true, outcome: "rule", rule: "Never deploy on a Friday", why: "", replaces: [] });
+
+  // The quietest is marked: the next quietest goes instead.
+  reset();
+  const full = Array.from({ length: R.RULE_CAPS.camp }, (_, i) => rule("camp", `Standing rule number ${i}`, i === 0 ? { neverAutoRetire: true } : {}));
+  store(full);
+  const lines = full.slice(2).map((r, i) => bore(r, 2, `run${i}`));
+  assert.equal(E.weakestIn("camp", { rules: full, lines, now: NOW, busy: new Set() })?.rule.id, full[1].id);
+  writeFileSync("camp/rule-health.jsonl", lines.map((l) => JSON.stringify(l)).join("\n") + "\n");
+  await E.runEngine({ pieces: pieces(), rules: full, likeness: byTopic, ask });
+  const [p] = k.proposals();
+  assert.deepEqual([p.kind === "rule" && p.change, p.kind === "rule" && p.rules], ["trade", [full[1].id]]);
+
+  // The quietest is a guardrail: the trade asks.
+  reset();
+  const guarded = Array.from({ length: R.RULE_CAPS.camp }, (_, i) => rule("camp", i === 0 ? "Always run the snapshot check" : `Standing rule number ${i}`));
+  store(guarded);
+  writeFileSync("camp/rule-health.jsonl", guarded.slice(1).map((r, i) => JSON.stringify(bore(r, 2, `run${i}`))).join("\n") + "\n");
+  const r = await E.runEngine({ pieces: pieces(), rules: guarded, likeness: byTopic, ask });
+  assert.equal(r.levels[3], 1);
+  const [q] = k.proposals();
+  assert.deepEqual([q.kind === "rule" && q.change, q.kind === "rule" && q.rules, q.mark?.kind, q.mark?.preventive, q.level], ["trade", [guarded[0].id], "rule-trade", true, 3]);
+});
+
+
 test("a strong rule for a full place comes as a trade with its weakest rule, held for the veto", async () => {
   reset();
   const full = Array.from({ length: R.RULE_CAPS.camp }, (_, i) => rule("camp", `Standing rule number ${i}`));
