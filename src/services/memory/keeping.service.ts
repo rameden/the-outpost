@@ -97,10 +97,11 @@ export function putText(where: Where, text: string) {
   else writeAbout(text);
   emit({ type: "changed", what: "memory" });
 }
-function addLine(where: Where, text: string, how: KeptHow, run?: string) {
+// agent: the crew member who put the line forward, for the memory log (a crew member's own memory knows it already).
+function addLine(where: Where, text: string, how: KeptHow, run?: string, agent?: string) {
   const p = place(where);
   if (p.kind === "agent") appendMemory(p.id, text, how, run);
-  else if (p.kind === "project") addProjectNote(p.id, text, how, run);
+  else if (p.kind === "project") addProjectNote(p.id, text, how, run, { agent });
   else addAbout(text, how, run);
   emit({ type: "changed", what: "memory" });
 }
@@ -114,8 +115,9 @@ export function nameOf(where: Where): string {
 // loaded only when the request is about it, or there's room.
 // origin.source: what it was distilled from, when that wasn't a run (a PR study's reviewers and pull requests);
 // origin.from: who suggested it, for a suggested note kept from a PR study or a debrief.
+// origin.agent: the crew member who wrote it, where the memory log knows (a project's notes; older lines have none).
 // (pinned: no longer set. A 📌 line reads as an ordinary note; standing rules are rules now.)
-export type MemoryLine = { text: string; date?: string; loaded: boolean; pinned?: boolean; origin?: { how: KeptHow; run?: string; thread?: string; title?: string; source?: KeptSource; project?: string; from?: string } };
+export type MemoryLine = { text: string; date?: string; loaded: boolean; pinned?: boolean; origin?: { how: KeptHow; run?: string; thread?: string; title?: string; source?: KeptSource; project?: string; from?: string; agent?: string } };
 // rules: the rules in force for this place (the note about you's are the camp-wide ones), and ruleCap how many it may hold.
 // archived: how many of its notes are in its archive (notearchive.store.ts), when there are any.
 export type MemoryPlace = { where: Where; name: string; emoji?: string; kind: "agent" | "project" | "about"; size: number; limit: number; unloaded: number; lines: MemoryLine[]; other: number;
@@ -145,7 +147,7 @@ export function describe(where: Where): MemoryPlace {
     const o = origins.get(norm(raw));
     const thread = o?.run ? threadOf.get(o.run) : undefined;
     lines.push({ text: m.text, ...(m.date ? { date: m.date } : {}), loaded: always ? always.has(n) : start >= cut,
-      ...(o ? { origin: { how: o.how, ...(o.run ? { run: o.run } : {}), ...(thread ? { thread, title: titles.get(thread) } : {}), ...(o.source ? { source: o.source } : {}), ...(o.project ? { project: o.project } : {}), ...(o.from ? { from: o.from } : {}) } } : {}) });
+      ...(o ? { origin: { how: o.how, ...(o.run ? { run: o.run } : {}), ...(thread ? { thread, title: titles.get(thread) } : {}), ...(o.source ? { source: o.source } : {}), ...(o.project ? { project: o.project } : {}), ...(o.from ? { from: o.from } : {}), ...(o.agent ? { agent: o.agent } : {}) } } : {}) });
   }
   const rp = rulePlaceOf(where);
   const rules = loadRules().rules.filter((r) => r.place === rp);
@@ -184,7 +186,8 @@ export type Proposal =
   // fold's specifics of the old note that the new words replace (port 3000 → 8080), its own only;
   // replacedBy: the new point's specifics the old note didn't have (8080), to show beside them.
   | { id: string; kind: "keep"; where: Where; name: string; created: string; text: string; run?: string; thread?: string; title?: string; source?: KeptSource; why?: string;
-      from?: KeepFrom; updates?: string; lesson?: string; near?: string; lossless?: LosslessResult; mode?: KeepMode; replacedSpecifics?: string[]; replacedBy?: string[] } & Gated
+      from?: KeepFrom; updates?: string; lesson?: string; near?: string; lossless?: LosslessResult; mode?: KeepMode; replacedSpecifics?: string[]; replacedBy?: string[];
+      agent?: string } & Gated
   // lines: the 2 to 6 lines (their words, no date or pin) that text would take the place of; text: the line
   // or lines (one a line) that take their place, fewer than went in. lossless: whether every specific in them is still there.
   | { id: string; kind: "merge"; where: Where; name: string; created: string; lines: string[]; text: string; lossless?: LosslessResult } & Gated
@@ -746,7 +749,8 @@ async function foldText(line: string, lesson: string, ask: Ask, supersede = fals
 // run: the run they came from, when there's one (the retro's come from a whole week).
 // A suggestion may carry its source and a why (a PR study's do), which are shown with it and kept with the line.
 // o.from: who suggested them (each source keeps its own record); o.near, o.ask: meaning and the model (tests pass their own).
-export type KeepAsk = { where: Where; text: string; source?: KeptSource; why?: string; updates?: string };
+// agent: the crew member who put it forward (a learning review), kept with the line in the memory log.
+export type KeepAsk = { where: Where; text: string; source?: KeptSource; why?: string; updates?: string; agent?: string };
 export async function proposeKeeps(list: KeepAsk[], run?: string, o: { from?: KeepFrom; near?: Near; ask?: Ask } = {}): Promise<Proposal[]> {
   // Redacted before anything else, so nothing below sees a credential: a drop logged on its own
   // (recordDrop), a match against what you turned down (kept redacted), or the proposal itself.
@@ -783,7 +787,7 @@ export async function proposeKeeps(list: KeepAsk[], run?: string, o: { from?: Ke
     // Waiting already, for this place or for the note about you (which reaches every place).
     if ([...load(), ...added].some((p) => p.kind === "keep" && (p.where === k.where ? norm(p.text) === have || alike(p.text, k.text) >= SAME_AT : p.where === "about" && sameAs(p.text, k.text)))) continue;
     const common = { id: newId(), kind: "keep" as const, created: new Date().toISOString(), ...(run ? { run } : {}), ...(thread ? { thread } : {}), ...(title ? { title } : {}),
-      ...(k.source ? { source: k.source } : {}), ...(k.why ? { why: k.why } : {}), ...(o.from ? { from: o.from } : {}) };
+      ...(k.source ? { source: k.source } : {}), ...(k.why ? { why: k.why } : {}), ...(o.from ? { from: o.from } : {}), ...(k.agent ? { agent: k.agent } : {}) };
     if (fold) {
       // Already waiting to update the same note: this newer one replaces it.
       // (Named by the model, its text is the note already rewritten: what the note said has to still be in
@@ -848,22 +852,22 @@ export function settleProposal(id: string, action: "approve" | "dismiss", text?:
       if (!line) throw fixable("There's nothing to keep.");
       const rows = textOf(p.where).split("\n");
       const at = noteAt(rows, p.updates);
-      if (at < 0) { addLine(p.where, line, how, p.run); if (p.source || externalOrigin(p)) logKept(p.where, line, how, p.run, p.source, undefined, p.from); }
+      if (at < 0) { addLine(p.where, line, how, p.run, p.agent); if (p.source || externalOrigin(p)) logKept(p.where, line, how, p.run, p.source, undefined, p.from, p.agent); }
       else {
         // The note keeps its own provenance: from outside only if the note it updates was (a debrief's
         // fold over a note of yours is still yours).
         const was = outsideOrigin(p.where, [rows[at]]);
         rows[at] = `- ${today()} ${line}`;
         putText(p.where, rows.join("\n"));
-        logKept(p.where, line, how, p.run, was?.source, undefined, was?.from);
+        logKept(p.where, line, how, p.run, was?.source, undefined, was?.from, p.agent);
       }
     } else if (p.kind === "keep") {
       const line = (text ?? p.text).replace(/\s+/g, " ").trim();
       if (!line) throw Object.assign(new Error("There's nothing to keep."), { fixable: true });
-      addLine(p.where, line, how, p.run);
+      addLine(p.where, line, how, p.run, p.agent);
       // Its origin gets where it was distilled from too, and a PR study's or a debrief's its source, so the
       // rule engine knows it came from outside (the newest record of a line is the one read).
-      if (p.source || externalOrigin(p)) logKept(p.where, line, how, p.run, p.source, undefined, externalOrigin(p) ? p.from : undefined);
+      if (p.source || externalOrigin(p)) logKept(p.where, line, how, p.run, p.source, undefined, externalOrigin(p) ? p.from : undefined, p.agent);
       // The same lesson waiting for this place is answered now; kept in the note about you, it's answered everywhere.
       const answered = list.filter((x) => x.id !== id && x.kind === "keep" && (p.where === "about" || x.where === p.where) && (sameAs(x.text, p.text) || sameAs(x.text, line)));
       if (answered.length) list.splice(0, list.length, ...list.filter((x) => !answered.includes(x)));
