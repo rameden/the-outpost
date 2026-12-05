@@ -114,6 +114,25 @@ test("a correction is told from an ordinary next request", () => {
   ]) assert.ok(!s.looksLikeCorrection(no), `not a correction: ${no}`);
 });
 
+test("a correction put as what you see, or how it should have been, is still one", () => {
+  for (const yes of [
+    "The tag has to be annotated. Please recommit with an annotated tag", "Still not seeing the badge on the card (it should use the new icon)",
+    "again needs to go through the formatter", "I'm not seeing the tooltip appear when the field is disabled",
+    "The whole `Get Started` row should be a link", "I opened the menu and picked an item. The value flashes for a moment and then it is not saved afterwards.",
+    "How come the list shows the first item twice? Here is the response: ```{}```", "The branch is not recoverable, check the reflog",
+    "Sure, but make it a little less formal and closer to how I write", "`The old config mentions retries, the spec doesn't. Let's go with the spec.` Let's keep retries",
+    "`We don't need Windows for now.` Let's add the Windows paths as well while we're here", "We should be replying to the second question, not the first",
+    "Let's do a deeper pass", "We can leave the old sidebar. Ask the @scribe to write up the PR",
+  ]) assert.ok(s.looksLikeCorrection(yes), `a correction: ${yes}`);
+  for (const no of [
+    "Can we rewrite the changelog for this release", "We should add a short list of manual checks", "Let's keep going",
+    "It isn't set up yet, can you set it up", "This isn't done yet, carry on", "Once someone dismisses the popup we should no longer show it",
+    "Lets open a follow-up PR against main", "Pick up where this left off. Check what's already done before redoing anything.",
+    "`Use the spec as written.` Sounds good, go with that", "again", "Could we move the date work into its own PR", "push the changes",
+    "I have added the folder", "1. same path 2. already done 3. ask it at the end", "Can we have the @scribe write the description",
+  ]) assert.ok(!s.looksLikeCorrection(no), `not a correction: ${no}`);
+});
+
 test("the same request again is told from a different one", () => {
   assert.ok(s.sameRequest("Summarize the wiki page about deploys", "summarize the wiki page about deploys."));
   assert.ok(s.sameRequest("@scribe Summarize the wiki page about deploys", "Summarize   the wiki page about deploys!"));
