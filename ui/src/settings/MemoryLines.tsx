@@ -16,6 +16,10 @@ import type { CampState, MemoryLine, MemoryPlace } from "../types/camp.ts";
 import { PrSource } from "../components/PrSource.tsx";
 import { MemoryRules } from "./MemoryRules.tsx";
 import { AutoChanges } from "./AutoChanges.tsx";
+import { MemoryArchive } from "./MemoryArchive.tsx";
+
+// How many notes a place has archived, when the camp's state carries it.
+const archivedCount = (m: MemoryPlace) => (m as MemoryPlace & { archived?: number }).archived;
 
 import { w } from "../utils/words.ts";
 const HOW: Record<string, string> = { get remember() { return `the ${w("crew")} noted it`; }, feedback: "your feedback", suggestion: "a suggestion you approved", you: "you", tidy: "a shorter version you approved", auto: "kept on its own" };
@@ -84,6 +88,7 @@ function Place({ m, S, refresh, waiting }: { m: MemoryPlace; S: CampState; refre
         ))}
       </ul>
       {newest.length > shown.length && <button type="button" className="hist-all" onClick={() => setAll(true)}>Show {newest.length - shown.length} older</button>}
+      <MemoryArchive where={m.where} count={archivedCount(m)} refresh={refresh} />
       {error && <div className="form-error" role="alert">{error}</div>}
     </section>
   );
@@ -113,6 +118,7 @@ function AboutYou({ m, S, refresh }: { m: MemoryPlace; S: CampState; refresh: ()
         <button type="button" className="btn small primary" disabled={text === seen} onClick={save}>Save</button>
         {saved && text === seen && <span className="work-done" role="status">Saved. The {w("crew")} starts with it from their next run.</span>}
       </div>
+      <MemoryArchive where={m.where} count={archivedCount(m)} refresh={refresh} />
       {error && <div className="form-error" role="alert">{error}</div>}
     </section>
   );
