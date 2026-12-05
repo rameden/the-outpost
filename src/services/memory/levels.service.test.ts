@@ -78,6 +78,16 @@ test("the setting turns the levels off, or leaves them on for notes only; past t
   assert.match(over.why, /20 automatic changes/);
 });
 
+test("a fold that replaces what a note said always asks: its source's trust doesn't lower it, and the breaker and the setting change nothing", () => {
+  const fold = { kind: "note-fold" as const, from: "review", lossless: true };
+  const earned = record(20, 20, { from: "review", kind: "note-fold" });
+  assert.equal(at(fold, { decisions: earned }), 1, "an additive fold from a trusted source is kept on its own");
+  assert.deepEqual(levelOf({ ...fold, supersede: true }, ctx({ decisions: earned })), { level: 3, why: "it replaces what a note said" });
+  assert.equal(at({ ...fold, supersede: true }, { tripped: new Set([fromKey("review")]) }), 3);
+  assert.equal(at({ ...fold, supersede: true }, { setting: "off" }), 3);
+  assert.deepEqual(levelOf({ ...fold, lossless: false, supersede: true }, ctx()).why, "the lossless check didn't pass", "a lossy draft still says so first");
+});
+
 test("a preventive rule gone quiet always asks, even where you approve most quiet retirements; a contextual one goes on its own", () => {
   const approving = record(20, 20, { kind: "rule-retire-quiet" });
   assert.equal(at({ kind: "rule-retire-quiet", preventive: true, from: "engine" }), 3);

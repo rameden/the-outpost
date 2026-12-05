@@ -87,8 +87,9 @@ export const STRONG_PIECES = 5, STRONG_DAYS = 3;
 export type Decision = { time: string; kind: AutoKind; from?: string; ok: boolean; by: "you" | "undo" | "veto" };
 // What a rule's evidence comes to.
 export type Strength = { pieces: number; days: number; strong: boolean };
-// What a producer says of its change.
-export type Mark = { kind: AutoKind; lossless?: boolean; from?: string; against?: boolean; preventive?: boolean; evidence?: Strength; underCap?: boolean };
+// What a producer says of its change. supersede: a fold whose new point changes what the note said
+// (port 3000 → 8080), not one that adds to it.
+export type Mark = { kind: AutoKind; lossless?: boolean; from?: string; against?: boolean; preventive?: boolean; evidence?: Strength; underCap?: boolean; supersede?: boolean };
 
 // A record's approval rate over its last TRUST_OVER decisions: earned when there are that many and the rate is TRUST_AT or more.
 export function trust(decisions: Decision[], match: (d: Decision) => boolean): { rate: number; n: number; earned: boolean } {
@@ -120,6 +121,8 @@ export function levelOf(mark: Mark, ctx: { setting: AutoSetting; decisions: Deci
   if (!row) return { level: 3, why: "it isn't a change the levels know" };
   if (row.lossless && mark.lossless !== true) return { level: 3, why: "the lossless check didn't pass" };
   if (mark.against) return { level: 3, why: "it goes against one of your corrections" };
+  // A fold that replaces what a note said always asks: no source earns that (the breaker and the setting only ever ask too).
+  if (mark.supersede && mark.kind === "note-fold") return { level: 3, why: "it replaces what a note said" };
   // A guardrail or a style rule is obeyed without a trace, so going quiet says little: retiring one for it,
   // or trading one out as the weakest at the cap, always asks.
   if ((mark.kind === "rule-retire-quiet" || mark.kind === "rule-trade") && mark.preventive) return { level: 3, why: "it's a rule that guards against something, and those can go quiet while they work" };
