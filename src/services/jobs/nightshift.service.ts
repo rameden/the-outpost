@@ -242,7 +242,7 @@ export function nightLine(r: NightRecord): string {
   const found = r.housekeeping ?? [];
   const did = [
     r.tidied.length ? `drafted ${r.tidied.length === 1 ? "a shorter version of 1 memory" : `shorter versions of ${r.tidied.length} memories`}` : "",
-    r.stale.length ? (r.stale.every((s) => s.reason === "old") ? `listed ${plural(r.stale.length, "old line")} worth a look` : `archived ${plural(r.stale.length, "unused note")}`) : "",
+    r.stale.length ? (r.stale.every((s) => !s.reason || s.reason === "old") ? `listed ${plural(r.stale.length, "old line")} worth a look` : `archived ${plural(r.stale.length, "unused note")}`) : "",
     found.length ? `found ${plural(found.length, "thing")} housekeeping could clear` : "",
     r.unchecked?.length ? `unchecked ${plural(r.unchecked.length, "checklist")}` : "",
   ].filter(Boolean);

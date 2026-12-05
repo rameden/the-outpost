@@ -100,8 +100,8 @@ export function AutomaticPage({ S, refresh, onOpenSection }: { S: CampState; ref
 
       <div className="set-row">
         <div className="set-label"><b>Night shift</b>
-          <p>While the {w("camp")} sits idle at night, it drafts memory tidy-ups for you to approve.</p>
-          <More>Off unless you turn it on. Between these hours, once the {w("camp")} has sat idle for half an hour, it drafts shorter versions of the memories that are getting full, lists old lines worth a look, notes what housekeeping could clear, and unchecks the note checklists you've set to "Uncheck every night". Besides those checklists it only drafts and reports: nothing is applied, deleted or changed until you approve it. It makes at most three small model calls a night, and waits while your usage limit is used up.</More>
+          <p>While the {w("camp")} sits idle at night, it looks after memory: tidy-ups and rules for you to approve, unused notes archived.</p>
+          <More>Off unless you turn it on. Between these hours, once the {w("camp")} has sat idle for half an hour, it drafts shorter versions of the memories that are getting full, and the rule engine looks for rules in your notes and feedback and over the rules in force. It archives notes nobody has used in 45 days (90 for a project's notes): recall still finds them, and you can undo that for 7 days or restore them from a place's Archived fold. It also notes what housekeeping could clear and unchecks the note checklists you've set to "Uncheck every night". Small changes to memory happen on their own and can be undone for 7 days; the rest wait for you to approve. It makes at most eight small model calls a night, and waits while your usage limit is used up.</More>
           {home.lastNight && <p className="night-last">Last night shift, {when(home.lastNight.finished)}: {home.lastNight.line}</p>}
         </div>
         <div className="set-control unasked-control">
