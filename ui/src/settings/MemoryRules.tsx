@@ -11,7 +11,7 @@ import { api, errorText } from "../services/api.service.ts";
 import type { CampState, MemoryPlace, PlaceHealth, Rule, RuleHealth, RuleProposal } from "../types/camp.ts";
 import { date } from "../utils/format.ts";
 import { w } from "../utils/words.ts";
-import { ApproveRules, RULE_MAX, RuleCard } from "./RuleCard.tsx";
+import { ApproveRules, NeverRetire, RULE_MAX, RuleCard } from "./RuleCard.tsx";
 import { RulesReport } from "./RulesReport.tsx";
 
 // The rule places there are, by name: everyone's, each crew member's, each project's.
@@ -90,6 +90,7 @@ function RuleRow({ r, S, health, editing, setEditing, refresh }: { r: Rule; S: C
           </div>
         )}
         {health && <HealthLine h={health} />}
+        {!open && <NeverRetire id={r.id} on={!!r.neverAutoRetire} then={refresh} />}
       </div>
       {!open && (
         <span className="rule-acts">
