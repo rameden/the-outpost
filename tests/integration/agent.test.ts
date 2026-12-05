@@ -629,3 +629,28 @@ test("the user's rules come ahead of memory, in full and without their why, and 
   await runDirect("scout", "Look something up", "direct", undefined, undefined, undefined, undefined, { project: project.id });
   assert.doesNotMatch(systemOf(), /## Rules/, "an empty file is no rules");
 });
+
+test("at the end of a run its rules may be checked by the small model, and the run doesn't wait for it", async () => {
+  const { addRule, RULES_PATH } = await import("../../src/stores/rules.store.ts");
+  const { HEALTH_PATH, healthLines } = await import("../../src/stores/rulehealth.store.ts");
+  const { checksSettled } = await import("../../src/services/memory/rulecheck.service.ts");
+  const { rmSync } = await import("node:fs");
+  rmSync(RULES_PATH, { force: true }); rmSync(HEALTH_PATH, { force: true });
+  const rule = addRule({ place: "agent:scout", text: "Cite a primary source for every claim" });
+  let checks = 0;
+  script = (b) => {
+    if (typeof b.system === "string" && b.system.includes("standing rules its user set")) { checks++; return { whole: true, text: `<rules_check>\n${rule.id}: held\n</rules_check>` }; }
+    return { text: "Found it: the 1998 paper says so." };
+  };
+  process.env.OUTPOST_RULE_SAMPLE = "1"; // every run is sampled
+  try {
+    const r = await runDirect("scout", "Look up who first measured it, and cite it");
+    assert.equal(r?.status, "done");
+    await checksSettled();
+    assert.equal(checks, 1);
+    assert.deepEqual(healthLines().filter((l) => l.by === "review").map((l) => [l.rule, l.agent, l.verdict]), [[rule.id, "scout", "held"]]);
+  } finally {
+    process.env.OUTPOST_RULE_SAMPLE = "0";
+    rmSync(RULES_PATH, { force: true });
+  }
+});

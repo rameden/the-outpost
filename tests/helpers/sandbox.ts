@@ -31,6 +31,8 @@ export function enterSandbox(name: string, opts: { keepRuntime?: boolean } = {})
   // A test's secrets go in a file in its own folder, never in your real keychain (secrets.service.ts
   // already does this under a test runner; this says so wherever a test starts from).
   process.env.OUTPOST_SECRETS ??= "file";
+  // No run is sampled for a rules check (rulecheck.service.ts): a test's model calls are the ones it makes.
+  process.env.OUTPOST_RULE_SAMPLE ??= "0";
   if (!opts.keepRuntime) {
     process.env.CAMP_RUNTIME = "api";
     process.env.ANTHROPIC_API_KEY ??= "test-key-not-real";
