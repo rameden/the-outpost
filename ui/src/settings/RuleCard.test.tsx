@@ -43,6 +43,17 @@ test("a trade shows the rule now and what it becomes, where it came from, and th
   await waitFor(() => expect(refresh).toHaveBeenCalled());
 });
 
+test("an add with steps shows them with the rule, so both are seen before approving; a skill it couldn't add shows why", async () => {
+  const add: RuleProposal = { ...trade, id: "p9", change: "add", rules: undefined, before: [], reason: undefined, after: "To sign a pushed commit, follow the signed-amend skill",
+    skill: { owner: "scribe", name: "signed-amend", description: "Add a signature to a pushed commit", instructions: "1. git commit --amend -S --no-edit\n2. git push --force-with-lease" },
+    failed: "Its steps couldn't be added as a skill, so the rule wasn't applied: There's already a skill named shared/signed-amend" };
+  const c = card(add);
+  expect(c.getByText("Approving adds its steps as a skill too: scribe/signed-amend").nextElementSibling!.textContent).toBe("1. git commit --amend -S --no-edit\n2. git push --force-with-lease");
+  expect(c.getByText(/already a skill named shared\/signed-amend/)).toBeTruthy();
+  fireEvent.click(c.getByRole("button", { name: "Make it a rule" }));
+  await waitFor(() => expect(posts.at(-1)?.body).toMatchObject({ id: "p9", action: "approve" }));
+});
+
 test("turned down with a reason; too long can't be approved; a full place's refusal shows on the card", async () => {
   const c = card(trade);
   fireEvent.click(c.getByRole("button", { name: "Turn down…" }));

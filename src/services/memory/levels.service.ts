@@ -92,7 +92,8 @@ export type Decision = { time: string; kind: AutoKind; from?: string; ok: boolea
 export type Strength = { pieces: number; days: number; strong: boolean; external?: true };
 // What a producer says of its change. supersede: a fold whose new point changes what the note said
 // (port 3000 → 8080), not one that adds to it.
-export type Mark = { kind: AutoKind; lossless?: boolean; from?: string; against?: boolean; preventive?: boolean; evidence?: Strength; underCap?: boolean; supersede?: boolean };
+// projectSteps: a project's rule that carries steps, which would go live as everyone's skill (there are no project skills).
+export type Mark = { kind: AutoKind; lossless?: boolean; from?: string; against?: boolean; preventive?: boolean; evidence?: Strength; underCap?: boolean; supersede?: boolean; projectSteps?: boolean };
 
 // A record's approval rate over its last TRUST_OVER decisions: earned when there are that many and the rate is TRUST_AT or more.
 // A bulk approval isn't one of them (twenty clicks of "Approve all" earn nothing).
@@ -127,6 +128,8 @@ export function levelOf(mark: Mark, ctx: { setting: AutoSetting; decisions: Deci
   if (mark.against) return { level: 3, why: "it goes against one of your corrections" };
   // A fold that replaces what a note said always asks: no source earns that (the breaker and the setting only ever ask too).
   if (mark.supersede && mark.kind === "note-fold") return { level: 3, why: "it replaces what a note said" };
+  // A project's rule with steps: they'd go live as everyone's skill, so it always asks.
+  if (mark.projectSteps) return { level: 3, why: "its steps would go live as a skill for everyone, not just this project" };
   // A guardrail or a style rule is obeyed without a trace, so going quiet says little: retiring one for it,
   // or trading one out as the weakest at the cap, always asks.
   if ((mark.kind === "rule-retire-quiet" || mark.kind === "rule-trade") && mark.preventive) return { level: 3, why: "it's a rule that guards against something, and those can go quiet while they work" };

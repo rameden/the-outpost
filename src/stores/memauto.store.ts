@@ -29,6 +29,9 @@ export type AutoChange = {
   id: string; time: string; kind: AutoKind; level: Level; how: "auto" | "unvetoed";
   where: Where; name: string; says: string; from?: string; why?: string;
   notes: NoteDiff[]; rules?: { before: Rule[]; after: Rule[] }; archived?: RetiredRule[]; shelved?: { where: Where; row: string; at: number }; dropped?: { where: Where; text: string; like: string };
+  // The skill the rule's change installed with it ("owner/name") and a hash of what it wrote: an undo
+  // takes it out only while it's still that version. skillLeft: why an undo left it where it was.
+  skill?: string; skillHash?: string; skillLeft?: string;
   undone?: string;
 };
 export type Breaker = { key: string; time: string };

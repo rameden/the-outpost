@@ -19,7 +19,7 @@ const N = await import("../jobs/nightshift.service.ts");
 const { writeMemory, fullMemory } = await import("./memory.service.ts");
 const { writeAbout } = await import("../../stores/memlog.store.ts");
 const { EVIDENCE_PATH } = await import("../../stores/evidence.store.ts");
-const { pendingSkills } = await import("../skills/forge.service.ts");
+const { pendingSkills, installSkill } = await import("../skills/forge.service.ts");
 const { rl } = await import("../../tools/tools.tool.ts");
 const { setMemoryCare } = await import("../outposts/settings.service.ts");
 const { loadAuto } = await import("../../stores/memauto.store.ts");
@@ -92,7 +92,7 @@ function reset() {
   rmSync("camp/rule-engine.json", { force: true });
   rmSync(EVIDENCE_PATH, { force: true });
   rmSync(N.NIGHT_DIR, { recursive: true, force: true });
-  rmSync("skills/.pending", { recursive: true, force: true });
+  rmSync("skills", { recursive: true, force: true });
   writeAbout("");
   for (const id of ["quartermaster", "artificer", "scout", "scribe", "warden"]) writeMemory(id, "");
 }
@@ -503,7 +503,7 @@ test("the first run on today's shape of memory proposes the standing rules it ke
     `rule camp: ${RULES.push}`, `rule camp: ${RULES.show}`, `rule camp: ${RULES.sign}`, `rule camp: ${RULES.small}`, `rule camp: ${RULES.unasked}`,
   ].sort());
 
-  // The real run: each a proposal, the signing rule strong, the amend steps a skill waiting for review.
+  // The real run: each a proposal, the signing rule strong, the amend steps riding on their rule.
   const r = await E.runEngine({ likeness: byTopic, ask: drafter(), calls: 10, most: 10 });
   assert.equal(r.proposed.rule, 6);
   const adds = k.proposals().flatMap((p) => (p.kind === "rule" && p.change === "add" ? [p] : []));
@@ -513,11 +513,18 @@ test("the first run on today's shape of memory proposes the standing rules it ke
   assert.deepEqual([sign.level, !!sign.hold], [2, true], "strong: held for your veto, not asked");
   const amend = adds.find((p) => p.after === RULES.amend)!;
   assert.equal(amend.place, "agent:artificer");
-  assert.ok(pendingSkills().some((s: any) => JSON.stringify(s).includes("signed-amend")), "the steps wait for review as a skill");
+  assert.deepEqual([amend.skill?.owner, amend.skill?.name], ["artificer", "signed-amend"], "the steps go with the rule's proposal");
+  assert.match(amend.skill!.instructions, /git commit --amend -S --no-edit[\s\S]*--force-with-lease/);
+  assert.deepEqual(pendingSkills(), [], "nothing waits in the Skills inbox apart from the rule");
   // Approving the signing rule takes the three notes it replaces out.
   k.settleProposal(sign.id, "approve");
   assert.doesNotMatch(fullMemory("artificer") + fullMemory("quartermaster"), /git commit -S`?$/m);
   assert.equal(R.rulesFor("camp")[0].text, RULES.sign);
+  // Approving the amend rule installs its steps with it, and the rule names them.
+  k.settleProposal(amend.id, "approve", undefined, { installSkill });
+  assert.deepEqual(R.rulesFor("agent:artificer").map((x) => [x.text, x.skill]), [[RULES.amend, "artificer/signed-amend"]]);
+  assert.match(readFileSync("skills/artificer/signed-amend/SKILL.md", "utf8"), /created_by: engine[\s\S]*--force-with-lease/);
+  assert.deepEqual(pendingSkills(), []);
 });
 
 // ---------- Find duplicates: one place, now ----------
@@ -781,4 +788,58 @@ test("kept PR-study and debrief notes alone never make a rule on their own, even
   assert.deepEqual(mixed.map((p) => !!p.external), [true, true, false]);
   const m = await E.runEngine({ pieces: mixed, rules: [], likeness: byTopic, ask: drafter() });
   assert.deepEqual(m.levels, { 1: 0, 2: 1, 3: 0 }, "trust lowers an add with your own evidence in it");
+});
+
+// ---------- Steps go in with their rule ----------
+test("an engine add with steps applied on its own (level 1) installs its skill in the same act; invalid steps make no proposal", () => {
+  reset();
+  writeFileSync("camp/memory-auto.json", JSON.stringify({ changes: [], breakers: [], raised: {}, decisions: Array.from({ length: 20 }, () => ({ time: new Date(Date.now() - 86_400_000).toISOString(), kind: "rule-add", ok: true, by: "you" })) }));
+  writeMemory("artificer", "- 2026-11-25 Re-sign a pushed commit: git commit --amend -S --no-edit, then git push --force-with-lease");
+  const outcome = (name: string): import("./rules.service.ts").RuleOutcome => ({
+    kind: "rule", place: "agent:artificer", text: RULES.amend, replaces: [{ where: "agent:artificer", text: "Re-sign a pushed commit: git commit --amend -S --no-edit, then git push --force-with-lease" }],
+    skill: { owner: "artificer", name, description: "Add a signature to a pushed commit", instructions: "1. git commit --amend -S --no-edit\n2. git push --force-with-lease" },
+    evidence: [1, 2, 3, 4, 5].map((n) => ({ kind: "correction", text: "re-sign it", time: new Date(Date.now() - n * 86_400_000).toISOString() })),
+    strong: true, strength: { pieces: 5, days: 5, strong: true }, weight: 1,
+  });
+  assert.equal(E.keepingProposer.rule(outcome("Not A Name")), null, "a name no skill can have: nothing proposed");
+  assert.deepEqual(k.proposals(), []);
+  const got = E.keepingProposer.rule(outcome("signed-amend")) as { id: string; level: number };
+  assert.equal(got.level, 1);
+  assert.deepEqual(R.rulesFor("agent:artificer").map((r) => [r.text, r.skill, r.approvedBy]), [[RULES.amend, "artificer/signed-amend", "auto"]]);
+  assert.match(readFileSync("skills/artificer/signed-amend/SKILL.md", "utf8"), /--force-with-lease/);
+  assert.equal(fullMemory("artificer"), "", "the note it replaces is out");
+  assert.equal(loadAuto().changes.at(-1)!.skill, "artificer/signed-amend");
+  assert.deepEqual(pendingSkills(), []);
+});
+
+test("steps whose name is taken get a free one, in the rule's words too, rather than a rule that could never go in", () => {
+  reset();
+  writeMemory("artificer", "- 2026-11-25 Re-sign a pushed commit: git commit --amend -S --no-edit, then git push --force-with-lease");
+  const outcome = (text = RULES.amend, place: import("../../stores/rules.store.ts").RulePlace = "agent:artificer"): import("./rules.service.ts").RuleOutcome => ({
+    kind: "rule", place, text, replaces: [], evidence: [{ kind: "note", text: "x", time: new Date().toISOString() }],
+    skill: { owner: "artificer", name: "signed-amend", description: "Re-sign", instructions: "1. git commit --amend -S --no-edit" },
+    strong: false, strength: { pieces: 2, days: 1, strong: false }, weight: 1,
+  });
+  // Free: as it is.
+  assert.equal(E.freeSkillName(outcome(), () => false)!.skill!.name, "signed-amend");
+  // A live skill of that name (another owner's): the next free one, named in the rule as well.
+  assert.equal(installSkill({ owner: "shared", name: "signed-amend", description: "x", instructions: "Other steps", reason: "x" }).ok, true);
+  const got = E.keepingProposer.rule(outcome()) as { id: string; level: number };
+  const p = k.proposals().find((x) => x.id === got.id)!;
+  assert.ok(p.kind === "rule");
+  assert.deepEqual([p.after, p.skill?.name], ["To sign a commit that's already pushed, follow the signed-amend-2 skill", "signed-amend-2"]);
+  // The same rule drafted again replaces its own proposal: its own skill's name isn't counted as taken.
+  assert.equal(E.freeSkillName(outcome(p.after))!.skill!.name, "signed-amend-2");
+  // Another rule's waiting proposal will install signed-amend-2: the next one after that.
+  const other = E.freeSkillName(outcome("Re-sign the signed-amend way, then push"))!;
+  assert.deepEqual([other.text, other.skill!.name], ["Re-sign the signed-amend-3 way, then push", "signed-amend-3"]);
+  // Approving installs it under its free name, and leaves the other skill alone.
+  k.settleProposal(p.id, "approve", undefined, { installSkill });
+  assert.equal(R.rulesFor("agent:artificer")[0].skill, "artificer/signed-amend-2");
+  assert.match(readFileSync("skills/shared/signed-amend/SKILL.md", "utf8"), /Other steps/);
+  // Nothing free: no proposal.
+  assert.equal(E.freeSkillName(outcome(), () => true), null);
+  // A project's rule with steps is marked to ask.
+  assert.equal(E.markOf({ ...outcome(), place: "project:p1" }).projectSteps, true);
+  assert.equal(E.markOf(outcome()).projectSteps, undefined);
 });

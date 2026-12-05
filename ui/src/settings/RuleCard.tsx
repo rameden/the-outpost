@@ -95,7 +95,7 @@ export function RuleCard({ p, refresh }: { p: RuleProposal; refresh: () => void 
       {!writes && p.why && <p className="mem-wait-note">Its why: {p.why}</p>}
       {p.skill && (
         <div className="rule-side">
-          <span className="rule-tag">Its steps go to a skill for your review: {p.skill.owner}/{p.skill.name}</span>
+          <span className="rule-tag">{p.change === "split" ? "Approving moves its steps into a skill" : "Approving adds its steps as a skill too"}: {p.skill.owner}/{p.skill.name}</span>
           <pre className="mem-before">{p.skill.instructions}</pre>
         </div>
       )}
