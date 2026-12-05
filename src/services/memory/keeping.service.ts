@@ -894,7 +894,7 @@ export function finishReplaced(log: (line: string) => void = console.log): { rem
       }
       if (ok) { clearReplaced(r.id); rules++; }
     }
-    if (removed) { log(`   Rules: took out ${removed} note${removed === 1 ? "" : "s"} a rule approved earlier replaces (the camp went down before they were).`); emit({ type: "changed", what: "memory" }); }
+    if (removed) { log(`   Rules: took out ${removed} note${removed === 1 ? "" : "s"} a rule approved earlier replaces (Outpost stopped before they were).`); emit({ type: "changed", what: "memory" }); }
   } catch (e) { try { log(`   Rules: couldn't finish taking out replaced notes: ${String((e as any)?.message ?? e)}`); } catch { /* nothing more to do */ } }
   return { removed, rules };
 }
