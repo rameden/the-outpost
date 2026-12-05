@@ -9,9 +9,10 @@ import { wikiIndex } from "../memory/wiki.service.js";
 import { emit } from "./events.service.js";
 import { identityBlock, type CrewId } from "../crew/crew.service.js";
 import { w } from "../crew/words.service.js";
-import { continuityBlock, ensureWorkspace, recordSession, type SessionSource } from "../memory/memory.service.js";
+import { MEMORY_MAX_CHARS, continuityBlock, ensureWorkspace, recordSession, type SessionSource } from "../memory/memory.service.js";
 import { meaningFor, prepareMeaning } from "../memory/meaning.service.js";
-import { aboutBlock } from "../../stores/memlog.store.js";
+import { ABOUT_MAX, aboutBlock } from "../../stores/memlog.store.js";
+import { rulesBlock } from "../../stores/rules.store.js";
 import { outpostBlock } from "../../config/outpost.js";
 import { ADHD_STYLE } from "../../config/replystyle.js";
 import { logAboutRelevant } from "../../stores/recalllog.store.js";
@@ -38,8 +39,8 @@ import { allQuests } from "../../stores/questlog.store.js";
 import { costOf, usd } from "./costs.service.js";
 import { connectorsFor, mcpToolsFor } from "../integrations/mcp.service.js";
 import { linksBlock, projectInstructions } from "../projects/links.service.js";
-import { getProject } from "../projects/conversations.service.js";
-import { leftOutBlock, projectBlock, projectRemember } from "../projects/projects.service.js";
+import { GENERAL, getProject } from "../projects/conversations.service.js";
+import { NOTES_MAX, leftOutBlock, projectBlock, projectRemember } from "../projects/projects.service.js";
 import { feedbackBlock } from "../memory/feedback.service.js";
 import { currentProjectId } from "./context.service.js";
 import { skillsDigest, startTrace, type RunStamp } from "../../stores/trace.store.js";
@@ -296,16 +297,23 @@ export async function runAgent(
   if (!opts.plain) await prepareMeaning(taskText);
   const meaning = meaningFor(taskText);
   logAboutRelevant(taskText, currentExpeditionId(), meaning); // which lines of the note about you bore on this request
+  // The user's rules, ahead of every note and in full (rules.store.ts): the camp's, this project's, this crew
+  // member's own. Each place's notes are fitted into what its rules leave, so the prompt doesn't grow by them.
+  // A plain chat gets only the camp's, as it gets only the note about the user.
+  const here = currentProjectId();
+  const rules = rulesBlock({ project: !opts.plain && here !== GENERAL ? here : null, agent: opts.plain ? null : spec.id });
+  const left = (max: number, used: number) => Math.max(0, max - used);
   // Models block last: an Auto route switch only invalidates that trailing piece, not the whole moving block.
   const movingRest = parts([
     fits.text,
-    !opts.plain && continuityBlock(spec.id, taskText, meaning),
+    rules.text,
+    !opts.plain && continuityBlock(spec.id, taskText, meaning, left(MEMORY_MAX_CHARS, rules.room.agent)),
     outpostBlock(),
-    aboutBlock(taskText, meaning),
+    aboutBlock(taskText, meaning, left(ABOUT_MAX, rules.room.camp)),
     !opts.plain && wikiIndex(),
     linksBlock(),
     projectInstructions(),
-    !opts.plain && projectBlock(spec.id, undefined, taskText, meaning),
+    !opts.plain && projectBlock(spec.id, undefined, taskText, meaning, left(NOTES_MAX, rules.room.project)),
     leftOutBlock(),
     !opts.plain && feedbackBlock(spec.id, currentProjectId()),
     adhdRepliesOn() && ADHD_STYLE, // Settings → General, or /adhd: here, so switching it leaves the fixed part cached

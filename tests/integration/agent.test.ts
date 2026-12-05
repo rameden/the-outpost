@@ -588,3 +588,41 @@ test("a command loses the sleep it begins with, and only that one", () => {
   assert.deepEqual(withoutLeadingSleep("sleep 0.5; ls"), { command: "sleep 0.5; ls", skipped: 0 });
   assert.deepEqual(withoutLeadingSleep("npm start & sleep 3; curl x"), { command: "npm start & sleep 3; curl x", skipped: 0 });
 });
+
+test("the user's rules come ahead of memory, in full and without their why, and the notes make room for them", async () => {
+  const { addRule, RULES_PATH } = await import("../../src/stores/rules.store.ts");
+  const { addProject } = await import("../../src/services/projects/conversations.service.ts");
+  const { writeMemory } = await import("../../src/services/memory/memory.service.ts");
+  const { writeFileSync, rmSync } = await import("node:fs");
+  const project = addProject("Rules here");
+  writeMemory("scout", Array.from({ length: 70 }, (_, i) => `- 2026-11-${String(10 + (i % 18)).padStart(2, "0")} scouting note ${i} ${"y".repeat(80)}`).join("\n"));
+  script = () => ({ text: "ok" });
+  const systemOf = () => api.seen.at(-1)!.body.system.map((b: any) => b.text).join("\n\n") as string;
+  const memoryOf = (s: string) => s.match(/## Your memory[^\n]*\n[\s\S]*?(?=\n## Your recent sessions)/)![0].length;
+
+  rmSync(RULES_PATH, { force: true });
+  await runDirect("scout", "Look something up", "direct", undefined, undefined, undefined, undefined, { project: project.id });
+  const before = systemOf();
+  assert.doesNotMatch(before, /## Rules/, "no rules, no block");
+
+  addRule({ place: "camp", text: "Never push to main", why: "WHY-CAMP: main is protected" });
+  addRule({ place: `project:${project.id}`, text: "Run the tests before opening a PR", why: "WHY-PROJECT" });
+  const own = Array.from({ length: 10 }, (_, i) => addRule({ place: "agent:scout", text: `Cite a primary source for every claim, rule ${i}`, why: `WHY-AGENT-${i}` }));
+  addRule({ place: "agent:scribe", text: "A rule for someone else" });
+  await runDirect("scout", "Look something up", "direct", undefined, undefined, undefined, undefined, { project: project.id });
+  const system = systemOf();
+  const at = (re: RegExp) => { const m = system.search(re); assert.ok(m >= 0, `${re} is in the prompt`); return m; };
+  assert.ok(at(/## Rules/) < at(/### Everywhere\n- Never push to main/));
+  assert.ok(at(/### Everywhere/) < at(/### For this project\n- Run the tests before opening a PR/));
+  assert.ok(at(/### For this project/) < at(/### For you\n- Cite a primary source for every claim, rule 0/));
+  assert.ok(at(/### For you/) < at(/## Your memory/), "the rules come ahead of memory");
+  for (const r of own) assert.ok(system.includes(`- ${r.text}\n`), `every rule, in full: ${r.text}`);
+  assert.doesNotMatch(system, /WHY-|A rule for someone else/);
+  const ownSize = own.reduce((n, r) => n + r.text.length + 3, 0);
+  assert.ok(memoryOf(system) <= memoryOf(before) - ownSize + 200, `memory shrank by the crew member's rules (${memoryOf(before)} → ${memoryOf(system)}, rules ${ownSize})`);
+
+  rmSync(RULES_PATH, { force: true });
+  writeFileSync(RULES_PATH, "{}");
+  await runDirect("scout", "Look something up", "direct", undefined, undefined, undefined, undefined, { project: project.id });
+  assert.doesNotMatch(systemOf(), /## Rules/, "an empty file is no rules");
+});
