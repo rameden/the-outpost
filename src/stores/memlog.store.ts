@@ -12,6 +12,7 @@
 import { existsSync, mkdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { appendLine, readJsonl, writeAtomic } from "../utils/atomic.js";
+import { redact } from "../utils/redact.js";
 import { cleanEntry, fitMemory, type Meaning } from "../services/memory/memfit.service.js";
 import { today } from "../utils/helpers.js";
 import { w } from "../services/crew/words.service.js";
@@ -32,11 +33,13 @@ export type KeptLine = { time: string; where: Where; text: string; how: KeptHow;
 
 const LOG = join("camp", "memory-log.jsonl");
 // A line by its words alone: no dash, date or pin, so it's the same line whether or not it's pinned.
-export const norm = (text: string) => text.replace(/^-\s*(\d{4}-\d{2}-\d{2}\s+)?(📌\s*)?/u, "").replace(/\s+/g, " ").trim().toLowerCase();
+// Redacted (utils/redact.ts), so a note found by its words is still found once a whole-file write
+// has redacted the credential in it, and the same note with or without one is one note.
+export const norm = (text: string) => redact(text).replace(/^-\s*(\d{4}-\d{2}-\d{2}\s+)?(📌\s*)?/u, "").replace(/\s+/g, " ").trim().toLowerCase();
 
 export function logKept(where: Where, text: string, how: KeptHow, run?: string, source?: KeptSource, project?: string, from?: string) {
   try {
-    const line: KeptLine = { time: new Date().toISOString(), where, text: text.replace(/\s+/g, " ").trim().slice(0, 600), how, ...(run ? { run } : {}), ...(source ? { source } : {}), ...(project ? { project } : {}), ...(from ? { from } : {}) };
+    const line: KeptLine = { time: new Date().toISOString(), where, text: redact(text.replace(/\s+/g, " ").trim()).slice(0, 600), how, ...(run ? { run } : {}), ...(source ? { source } : {}), ...(project ? { project } : {}), ...(from ? { from } : {}) };
     appendLine(LOG, JSON.stringify(line));
     recordEvidence(fromKept(line)); // every note kept is evidence for the rules (evidence.store.ts)
   } catch { /* a missing origin is no loss */ }
@@ -80,7 +83,8 @@ export function readAbout(): string {
   try { return readFileSync(ABOUT_PATH, "utf8").trim(); } catch { return ""; }
 }
 export function writeAbout(text: string) {
-  writeAtomic(ABOUT_PATH, String(text).trim().slice(0, 20_000) + (String(text).trim() ? "\n" : ""));
+  const body = redact(String(text).trim()).slice(0, 20_000);
+  writeAtomic(ABOUT_PATH, body + (body ? "\n" : ""));
   noteWritten();
 }
 export function addAbout(text: string, how: KeptHow = "remember", run?: string) {

@@ -37,7 +37,7 @@ export type EvidenceLine = {
 };
 
 const clean = (text: unknown) => {
-  const t = redact(String(text ?? "").replace(/\s+/g, " ").trim().slice(0, MAX_TEXT * 4));
+  const t = redact(String(text ?? "").replace(/\s+/g, " ").trim()); // redacted before it's cut, so no half a key is left
   return t.length > MAX_TEXT ? `${t.slice(0, MAX_TEXT - 1)}…` : t;
 };
 const str = (v: unknown) => (typeof v === "string" && v ? v : undefined);
