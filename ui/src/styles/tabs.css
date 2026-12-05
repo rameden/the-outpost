@@ -137,10 +137,33 @@
 .sign-in code { font: 12px var(--mono); overflow-wrap: anywhere; }
 .sign-in kbd { font: 600 12px var(--mono); padding: 1px 6px; border: 1px solid var(--border); border-radius: 4px; }
 .mem-out { color: var(--bad); }
-.mem-pinned { color: var(--accent); }
-/* The pin: faint until the line is pinned (or you point at it), so a list of lines isn't a column of pins. */
-.mem-pin { font-size: 12px; opacity: .3; filter: grayscale(1); }
-.mem-pin:hover, .mem-pin:focus-visible, .mem-pin.on { opacity: 1; filter: none; }
+/* Make a rule: faint until you point at the line, so a list of notes isn't a column of buttons. */
+.mem-make { font-size: 12px; white-space: nowrap; padding-top: 2px; opacity: .45; }
+.mem-lines li:hover .mem-make, .mem-make:focus-visible, .mem-make:disabled { opacity: 1; }
+/* A place's rules, apart from its notes (MemoryRules.tsx): the same rows, each with its why under it. */
+.mem-sub-head { display: flex; align-items: baseline; gap: 10px; margin: 10px 0 2px; }
+.mem-sub-head h5 { margin: 0; font: 600 12px var(--sans); letter-spacing: .04em; text-transform: uppercase; color: var(--muted); }
+.mem-rules { margin-bottom: 6px; }
+.mem-rules > .meta { margin: 4px 0 8px; font-size: 13px; }
+.mem-rules > .mem-wait-actions { margin-top: 8px; }
+.mem-rules .mem-waiting { margin-bottom: 8px; }
+.rule-why-text { color: var(--muted); }
+.rule-acts { display: flex; gap: 10px; flex: none; padding-top: 2px; font-size: 12px; }
+.rule-edit { display: grid; gap: 6px; margin-top: 6px; }
+.rule-edit textarea, .rule-edit input, .rule-edit select, .rule-why input, .rule-reason { font: 13px/1.5 var(--sans); color: var(--text); padding: 6px 9px; border-radius: 8px; border: 1px solid var(--field); background: var(--surface); }
+.rule-edit textarea { width: 100%; resize: vertical; }
+.rule-edit textarea:focus-visible, .rule-edit input:focus-visible, .rule-edit select:focus-visible, .rule-why input:focus-visible, .rule-reason:focus-visible { outline: none; border: 2px solid var(--accent); padding: 5px 8px; }
+/* A rule change waiting (RuleCard.tsx): the rule as it is, then as it would be. */
+.rule-side { display: grid; gap: 4px; }
+.rule-tag { font-size: 12px; color: var(--muted); }
+.rule-before { margin: 0; padding-left: 1.2em; display: grid; gap: 2px; color: var(--muted); text-decoration: line-through; text-decoration-color: color-mix(in srgb, var(--muted) 60%, transparent); }
+.rule-after, .rule-gone { margin: 0; font-size: 14px; }
+.rule-gone { color: var(--muted); }
+.rule-count { font-size: 12px; color: var(--faint); font-variant-numeric: tabular-nums; }
+.rule-count.over { color: var(--bad); }
+.rule-why { display: grid; gap: 4px; font-size: 12px; color: var(--muted); }
+.rule-why input { width: 100%; }
+.rule-reason { flex: 1; min-width: 200px; }
 .mem-origin .linkish { font-size: 12px; }
 .panel-note { font-size: 13px; color: var(--muted); margin: 0 0 12px; }
 .empty { color: var(--muted); font-size: 14px; text-align: center; padding: 28px 10px; }
@@ -204,6 +227,6 @@ details summary { cursor: pointer; font-size: 13px; color: var(--muted); margin-
 @media (hover: none) {
   .member-edit, .hist-nav-row .hist-icon, .hist-row .hist-menu, .hist-project-head .hist-menu, .ft-at { visibility: visible; }
   .term-lock { opacity: 1; }
-  .mem-pin { opacity: .65; }
+  .mem-make { opacity: 1; }
 }
 

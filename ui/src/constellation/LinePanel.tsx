@@ -1,5 +1,5 @@
 // The star you picked, in words: the line itself, where it lives and came from, when it was used,
-// and what you can do with it (pin it, forget it, merge it with another line of the same place).
+// and what you can do with it (make it a rule, forget it, merge it with another line of the same place).
 import { useEffect, useState } from "react";
 import { api, errorText } from "../services/api.service.ts";
 import { ask } from "../components/Confirm.tsx";
@@ -20,7 +20,7 @@ export function LinePanel({ node, cls, edges, nodes, merge, onClose, onSelect, o
   node: GraphNode; cls: string; edges: GraphEdge[]; nodes: GraphNode[]; merge: Merge;
   onClose: () => void;
   onSelect: (id: string) => void;                 // go to another star
-  onChanged: (gone?: boolean) => void;            // the line was pinned, unpinned or (gone) forgotten
+  onChanged: (gone?: boolean) => void;            // a rule was drafted from it, or (gone) it was forgotten
   onMerge: (to: Merge) => void;                   // start or stop picking
   onPick: (other: GraphNode) => void;             // the second line was chosen here, from the list
   onOpenConversation: (id: string) => void;
@@ -29,7 +29,8 @@ export function LinePanel({ node, cls, edges, nodes, merge, onClose, onSelect, o
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
   const [history, setHistory] = useState<Why[] | null>(null);
-  useEffect(() => { setError(""); setBusy(""); }, [node.id]);
+  const [drafted, setDrafted] = useState(false);
+  useEffect(() => { setError(""); setBusy(""); setDrafted(false); }, [node.id]);
   // Its history is asked for when the star is picked, and again when it's been used since.
   useEffect(() => {
     let live = true;
@@ -39,9 +40,10 @@ export function LinePanel({ node, cls, edges, nodes, merge, onClose, onSelect, o
     return () => { live = false; };
   }, [node.id, node.where, node.text, node.recalls]);
 
-  const pin = async () => {
-    setBusy("pin"); setError("");
-    try { await api("/api/memory/pin", { where: node.where, line: node.text, on: !node.pinned }); onChanged(); } catch (e) { setError(errorText(e)); }
+  // A rule drafted from this line by the smallest model, waiting with that place's rules to edit and approve.
+  const makeRule = async () => {
+    setBusy("rule"); setError("");
+    try { await api("/api/rules/from-note", { where: node.where, line: node.text }); setDrafted(true); onChanged(); } catch (e) { setError(errorText(e)); }
     setBusy("");
   };
   const forget = async () => {
@@ -112,8 +114,9 @@ export function LinePanel({ node, cls, edges, nodes, merge, onClose, onSelect, o
         </>}
       </div>
       <footer>
-        {/* The note about you is loaded as written: there's nothing to pin. */}
-        {node.kind !== "about" && <button type="button" className="btn" disabled={!!busy} onClick={pin}>{node.pinned ? "Unpin" : "Pin"}</button>}
+        {/* The note about you is edited as written: a camp-wide rule is made from another place's line. */}
+        {drafted ? <span className="con-drafted" role="status">A rule is drafted. <button type="button" className="linkish" onClick={onOpenMemory}>Approve it on the Memory page</button></span>
+          : node.kind !== "about" && <button type="button" className="btn" disabled={!!busy} title="Draft a rule from this line, to edit and approve. A rule is loaded in every prompt." onClick={makeRule}>{busy === "rule" ? "Drafting…" : "Make a rule"}</button>}
         <button type="button" className="btn" disabled={!!busy || merge?.step === "drafting"} aria-pressed={picking} onClick={() => onMerge(picking ? null : { step: "pick" })}>Merge with…</button>
         <button type="button" className="btn danger" disabled={!!busy} onClick={forget}>Forget</button>
       </footer>

@@ -17,7 +17,8 @@ export type { PrDraft, PrState } from "../../../src/services/projects/pulls.serv
 export type { OpenPulls } from "../../../src/routes/repos.routes.ts";
 export type { TerminalInfo } from "../../../src/services/outposts/term.service.ts";
 export type { TermAction } from "../../../src/services/outposts/settings.service.ts";
-export type { MemoryPlace, MemoryLine, Proposal } from "../../../src/services/memory/keeping.service.ts";
+export type { MemoryPlace, MemoryLine, Proposal, RuleProposal, RuleChangeKind } from "../../../src/services/memory/keeping.service.ts";
+export type { Rule, RulePlace } from "../../../src/stores/rules.store.ts";
 export type { MemoryGraph, GraphNode, GraphEdge, GraphRun, Why } from "../../../src/services/memory/memgraph.service.ts";
 export type { KeptSource } from "../../../src/stores/memlog.store.ts";
 export type { ProviderState } from "../../../src/providers/providers.provider.ts";

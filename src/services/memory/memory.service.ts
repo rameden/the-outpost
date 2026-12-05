@@ -15,6 +15,7 @@ import { addAbout, logKept, type KeptHow } from "../../stores/memlog.store.js";
 import type { Tool } from "../../tools/tools.tool.js";
 import { appendLine, readJsonl, writeAtomic } from "../../utils/atomic.js";
 import { PIN, alike, bearing, clipEntry, fitMemory, parseEntry, tooLong, type Meaning } from "./memfit.service.js";
+import { RULE_MAX } from "../../stores/rules.store.js";
 export { clipEntry };
 import { norm } from "../../stores/memlog.store.js";
 import { logRelevant } from "../../stores/recalllog.store.js";
@@ -78,8 +79,8 @@ export function fullMemory(id: CrewId): string {
   try { return readFileSync(workspace(id).memory, "utf8").replace(/^# .*\n+/, "").trim(); } catch { return ""; }
 }
 
-// What a prompt gets of an agent's memory. All of it while it fits; past that, the pinned lines,
-// the newest, and the older ones that bear on `task` (the request this run is for): by their
+// What a prompt gets of an agent's memory. All of it while it fits; past that, the newest lines,
+// and the older ones that bear on `task` (the request this run is for): by their
 // words, and by their meaning when that's given (meaning.service.ts).
 // room: what's left of MEMORY_MAX_CHARS once the crew member's rules are in (rules.store.ts).
 export function readMemory(id: CrewId, task = "", meaning?: Meaning, room = MEMORY_MAX_CHARS): string {
@@ -93,8 +94,12 @@ export function readMemory(id: CrewId, task = "", meaning?: Meaning, room = MEMO
   return fit.text;
 }
 
-// The memory tool, bound to one agent. It can only ever touch that agent's memory.md.
-export function rememberTool(id: CrewId): Tool {
+// The memory tool, bound to one agent. It can only ever touch that agent's memory.md. It writes
+// notes only: a standing rule is the user's to make, so 'propose_rule' puts one to them (an add
+// proposal: keeping.service.ts's proposeRule, passed in where the crew's tools are wired, since that
+// module reads this one) and never writes a rule itself.
+export type RuleProposer = (o: { change: "add"; place: string; text: string; why: string; replaces: { where: string; text: string }[]; by: string; evidence: { kind: string; ref?: string; time: string }[] }) => { replaces: unknown[] };
+export function rememberTool(id: CrewId, proposeRule?: RuleProposer): Tool {
   const me = CREW[id];
   return {
     def: {
@@ -107,23 +112,27 @@ export function rememberTool(id: CrewId): Tool {
         `Things for another role belong to that teammate; shared findings belong ` +
         `in the wiki. Your name, role, and personality are fixed: never record changes to them. ` +
         `'append' adds one dated line (default). 'rewrite' replaces the whole memory: use it to ` +
-        `tidy up, and keep everything still true (a line that starts with ${PIN} after its date is pinned: keep the line, and its mark unless you mean to unpin it). ` +
-        `When a new line corrects or updates an old one, give the old line's text in replaces, so the two don't sit side by side contradicting each other.`; },
+        `tidy up, and keep everything still true. ` +
+        `When a new line corrects or updates an old one, give the old line's text in replaces, so the two don't sit side by side contradicting each other. ` +
+        `'propose_rule' asks the user to make a standing rule: one short imperative line (at most ${RULE_MAX} characters) that should apply to all the work of its place, whatever the task, with a why, and place 'own' (yours), 'project' (this project's) or 'everyone'. ` +
+        `Rules are loaded in full ahead of every note, so they're few: propose one only for something that keeps coming up or that the user has said outright. It isn't a rule until the user approves it; with replaces, the note it would take the place of.`; },
       input_schema: {
         type: "object",
         properties: {
           entry: { type: "string", description: "One line for 'append', or the full memory for 'rewrite'." },
-          mode: { type: "string", enum: ["append", "rewrite"] },
+          mode: { type: "string", enum: ["append", "rewrite", "propose_rule"] },
           about: { type: "string", enum: ["me", "user"], description: "'me' (default): your own memory. 'user': the note about the user that everyone is given (one line; append only)." },
-          replaces: { type: "string", description: "With 'append': the text of a line already in your memory that this one corrects or updates. That line is taken out." },
-          pin: { type: "boolean", description: "With 'append': keep this line in every prompt, however long your memory gets. Only for a standing rule that applies to all your work, whatever the task; most lines aren't." },
+          replaces: { type: "string", description: "With 'append': the text of a line already in your memory that this one corrects or updates. That line is taken out. With 'propose_rule': the note the rule would take the place of, once approved." },
+          why: { type: "string", description: "With 'propose_rule': one sentence on why, shown to the user with the rule (never in a prompt)." },
+          place: { type: "string", enum: ["own", "project", "everyone"], description: "With 'propose_rule': whose rule it is. 'own' (default): yours. 'project': this project's. 'everyone': every teammate's and yours." },
         },
         required: ["entry"],
       },
     },
-    run: async ({ entry, mode = "append", about = "me", replaces, pin }) => {
+    run: async ({ entry, mode = "append", about = "me", replaces, why, place = "own" }) => {
       const ws = workspace(id);
       ensureWorkspace(id);
+      if (mode === "propose_rule") return proposeRule ? proposeRuleFor(id, proposeRule, { entry, why, place, replaces }) : "Rules can't be proposed from here.";
       // One note that's too long is handed back to be shortened, not cut and called remembered.
       const long = mode === "rewrite" ? null : tooLong(about === "user" ? String(entry).split("\n")[0] : String(entry));
       if (long) return long;
@@ -137,14 +146,6 @@ export function rememberTool(id: CrewId): Tool {
         const next = String(entry).trim();
         const prior = existsSync(ws.memory) ? readFileSync(ws.memory, "utf8") : "";
         const priorBody = prior.replace(/^# .*\n+/, "").trim();
-        // A pinned line is a standing rule: a rewrite may reword it, or unpin it by keeping the
-        // line without its mark, but it can't make the line disappear.
-        const priorPins = priorBody.split("\n").map((r) => parseEntry(r)).filter((e) => e?.pinned).map((e) => e!.text);
-        const nextLines = next.split("\n").flatMap((r) => { const e = parseEntry(r); return e ? [e.text] : []; });
-        const dropped = priorPins.filter((t) => !nextLines.some((n) => norm(n) === norm(t) || alike(n, t) >= 0.5));
-        if (dropped.length) {
-          return `Rewrite refused: it would drop ${dropped.length} pinned line${dropped.length === 1 ? "" : "s"} (${dropped.slice(0, 2).map((t) => `"${clip(t, 60)}"`).join(", ")}${dropped.length > 2 ? ", …" : ""}). Keep those lines: with the mark, or without it to unpin one.`;
-        }
         if (priorBody && next.length < priorBody.length * 0.4) {
           return `Rewrite refused: the new memory is under 40% of the old size (${next.length} vs ${priorBody.length} characters). Use a tidy proposal, or rewrite in smaller steps that keep what's still true.`;
         }
@@ -156,33 +157,56 @@ export function rememberTool(id: CrewId): Tool {
         if (!line) return "Nothing to remember.";
         const rows = existsSync(ws.memory) ? readFileSync(ws.memory, "utf8").replace(/\n+$/, "").split("\n") : [`# ${me.name}'s memory`, ""];
         const isNote = (r: string, text: string) => !!parseEntry(r) && norm(r) === norm(text);
-        // The line this one corrects, taken out first (its pin carries over: a corrected rule is still a rule).
-        let replaced = false, wasPinned = false;
+        // The line this one corrects, taken out first.
+        let replaced = false;
         if (typeof replaces === "string" && replaces.trim()) {
           const at = rows.findIndex((r) => isNote(r, replaces));
-          if (at >= 0) { wasPinned = !!parseEntry(rows[at])?.pinned; rows.splice(at, 1); replaced = true; }
+          if (at >= 0) { rows.splice(at, 1); replaced = true; }
         }
         const already = rows.some((r) => isNote(r, line));
         // Before it's added: lines already there that seem to say something on the same subject.
         const near = already ? [] : rows.flatMap((r) => { const e = parseEntry(r); const score = e ? alike(e.text, line) : 0; return e && score >= 0.5 ? [{ text: e.text, score }] : []; })
           .sort((a, b) => b.score - a.score).slice(0, 2);
-        if (!already) rows.push(`- ${today()} ${pin === true || wasPinned ? `${PIN} ` : ""}${line}`);
+        if (!already) rows.push(`- ${today()} ${line}`);
         if (!already || replaced) { writeAtomic(ws.memory, rows.join("\n") + "\n"); noteWritten(); }
         if (!already) logKept(`agent:${id}`, line, "remember", currentExpeditionId());
         said = already ? (replaced ? "The old line is gone; the new one was already in your memory." : "That's already in your memory, word for word: nothing was added.")
           : replaced ? "Remembered, in place of the old line."
           : "Remembered." + (typeof replaces === "string" && replaces.trim() ? " (The line to replace wasn't found: copy its text exactly as it appears in your memory. Nothing was taken out.)" : "");
         if (near.length && !replaced) said += ` Already in your memory on what looks like the same subject:\n${near.map((n) => `- ${n.text}`).join("\n")}\nIf the new line corrects one of these, call remember again with the same entry and replaces set to that line's text, so the old one doesn't linger.`;
-        const pinned = fullMemory(id).split("\n").filter((r) => parseEntry(r)?.pinned).join("\n").length;
-        if ((pin === true || wasPinned) && pinned > MEMORY_MAX_CHARS * 0.4) said += ` Your pinned lines now come to ${pinned} characters, more than is kept for them in a prompt: the newest pinned ones load like any other line. Unpin what isn't a standing rule (mode 'rewrite', dropping the ${PIN}).`;
       }
       emit({ type: "changed", what: "memory" });
       const size = fullMemory(id).length;
       // Past what a prompt loads, older lines only come along when the task is about them. Say so before it happens.
-      const nudge = size > MEMORY_NUDGE ? ` Your memory is getting long (${size} characters; a prompt loads about ${MEMORY_MAX_CHARS}: the pinned lines, the newest, and older ones only when a request is about them). When you have a moment, use mode 'rewrite' to merge it into fewer, still-true lines. recall can still find what isn't loaded.` : "";
+      const nudge = size > MEMORY_NUDGE ? ` Your memory is getting long (${size} characters; a prompt loads about ${MEMORY_MAX_CHARS}: the newest lines, and older ones only when a request is about them). When you have a moment, use mode 'rewrite' to merge it into fewer, still-true lines. recall can still find what isn't loaded.` : "";
       return said + nudge;
     },
   };
+}
+
+// remember's propose_rule: one line, a why, and whose it is. It's put to the user as an add proposal.
+// Nothing becomes a rule here.
+async function proposeRuleFor(id: CrewId, proposeRule: RuleProposer, o: { entry: unknown; why: unknown; place: unknown; replaces: unknown }): Promise<string> {
+  const text = String(o.entry ?? "").replace(/\s+/g, " ").trim();
+  if (!text) return "Write the rule: one short line saying what to do.";
+  if (/[\r\n]/.test(String(o.entry).trim())) return "A rule is one line. Put steps in a skill (propose_skill) and propose the one line that points to it.";
+  if (text.length > RULE_MAX) return `That's ${text.length} characters; a rule is at most ${RULE_MAX}. Say it shorter and put the reason in why.`;
+  const why = String(o.why ?? "").replace(/\s+/g, " ").trim();
+  if (!why) return "Give a why: one sentence on the reason for the rule. The user reads it before approving.";
+  const project = currentProjectId();
+  const where = o.place === "everyone" || o.place === "camp" ? "camp" : o.place === "project" ? (project && project !== GENERAL ? `project:${project}` : null) : `agent:${id}`;
+  if (!where) return "There's no project here: propose it as your own rule ('own') or as everyone's ('everyone').";
+  // The note it would replace, wherever it's kept: yours, this project's, or the note about the user (only the ones that are there are kept).
+  const note = typeof o.replaces === "string" ? o.replaces.trim() : "";
+  const notes = note ? [`agent:${id}`, ...(where.startsWith("project:") ? [where] : []), "about"].map((w) => ({ where: w, text: note })) : [];
+  const run = currentExpeditionId();
+  let found = 0;
+  try {
+    found = proposeRule({ change: "add", place: where, text, why, replaces: notes, by: id, evidence: run ? [{ kind: "run", ref: run, time: new Date().toISOString() }] : [] }).replaces.length;
+  } catch (e: any) { return `Not proposed: ${e?.message ?? e}`; }
+  emit({ type: "changed", what: "memory" });
+  return `Proposed as a rule for ${where === "camp" ? "everyone" : where.startsWith("project:") ? "this project" : "you"}. It isn't a rule until the user approves it.` +
+    (note && !found ? " (The note to replace wasn't found: copy its text exactly. It stays either way.)" : "");
 }
 
 // Add one dated line to an agent's memory (what remember does; also used when you keep a feedback note).

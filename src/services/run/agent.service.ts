@@ -11,7 +11,7 @@ import { identityBlock, type CrewId } from "../crew/crew.service.js";
 import { w } from "../crew/words.service.js";
 import { MEMORY_MAX_CHARS, continuityBlock, ensureWorkspace, recordSession, type SessionSource } from "../memory/memory.service.js";
 import { meaningFor, prepareMeaning } from "../memory/meaning.service.js";
-import { ABOUT_MAX, aboutBlock } from "../../stores/memlog.store.js";
+import { aboutBlock, aboutRoom } from "../../stores/memlog.store.js";
 import { rulesBlock, rulesIn } from "../../stores/rules.store.js";
 import { noteRuleBearing } from "../memory/rulehealth.service.js";
 import { outpostBlock } from "../../config/outpost.js";
@@ -312,7 +312,7 @@ export async function runAgent(
     rules.text,
     !opts.plain && continuityBlock(spec.id, taskText, meaning, left(MEMORY_MAX_CHARS, rules.room.agent)),
     outpostBlock(),
-    aboutBlock(taskText, meaning, left(ABOUT_MAX, rules.room.camp)),
+    aboutBlock(taskText, meaning, aboutRoom(rules.room.camp)), // never under ABOUT_FLOOR, however many camp rules
     !opts.plain && wikiIndex(),
     linksBlock(),
     projectInstructions(),

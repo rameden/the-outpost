@@ -12,7 +12,8 @@ import { noSuch } from "../services/crew/words.service.js";
 import { writeMemory } from "../services/memory/memory.service.js";
 import { WIKI_DIR, saveWikiPage, removeWikiPage } from "../services/memory/wiki.service.js";
 import { setLearning } from "../services/outposts/settings.service.js";
-import { forgetLine, pinLine, proposeMerge, proposeTidy, settleProposal } from "../services/memory/keeping.service.js";
+import { forgetLine, proposeMerge, proposeTidy, settleProposal } from "../services/memory/keeping.service.js";
+import { draftSkill } from "../services/skills/forge.service.js";
 import { memoryGraph, memoryWhy } from "../services/memory/memgraph.service.js";
 import { logKept, writeAbout } from "../stores/memlog.store.js";
 import { placeHealth, ruleHealth } from "../stores/rulehealth.store.js";
@@ -63,7 +64,7 @@ export const memoryRoutes: Route[] = [
   }),
 
   // Looking after memory (keeping.service.ts). about: your own edit of the note the whole crew shares.
-  // forget: take one line out. tidy: draft a merged version, to approve. proposal: your answer to
+  // forget: take one line out (rules have their own routes: rules.routes.ts). tidy: draft a merged version, to approve. proposal: your answer to
   // one that's waiting ({ id, action: "approve" | "dismiss", text? }). care: the two switches.
   // meaning: { on }, finding memory by meaning as well as by words (meaning.service.ts).
   post("/api/memory/", notFound, { match: "prefix" }),
@@ -75,12 +76,12 @@ export const memoryRoutes: Route[] = [
     return send(res, 200, { ok: true });
   }, { fails: memoryFault }),
   post("/api/memory/forget", { where: text, line: text }, ({ res, body }) => send(res, 200, { ok: forgetLine(body.where, body.line) }), { fails: memoryFault }),
-  // { where, line, on }: keep this line in every prompt (or stop keeping it there).
-  post("/api/memory/pin", { where: text, line: text, on: sent }, ({ res, body }) => send(res, 200, { ok: pinLine(body.where, body.line, body.on !== false) }), { fails: memoryFault }),
   post("/api/memory/tidy", { where: text }, async ({ res, body }) => send(res, 200, { ok: true, proposal: await proposeTidy(body.where) }), { fails: memoryFault }),
   // { where, a, b }: draft one line in place of two of the same place, to approve.
   post("/api/memory/merge", { where: text, a: text, b: text }, async ({ res, body }) => send(res, 200, { ok: true, proposal: await proposeMerge(body.where, body.a, body.b) }), { fails: memoryFault }),
-  post("/api/memory/proposal", { id: text, action: sent, text: optionalText }, ({ res, body }) => send(res, 200, settleProposal(body.id, body.action === "approve" ? "approve" : "dismiss", body.text)), { fails: memoryFault }),
+  // A rule change takes why (your edit of it) and reason (why you turned it down) too.
+  post("/api/memory/proposal", { id: text, action: sent, text: optionalText, why: optionalText, reason: optionalText }, ({ res, body }) =>
+    send(res, 200, settleProposal(body.id, body.action === "approve" ? "approve" : "dismiss", body.text, { why: body.why, reason: body.reason, draftSkill })), { fails: memoryFault }),
   post("/api/memory/care", { tidy: sent, suggest: sent }, ({ res, body }) => { setMemoryCare({ tidy: body.tidy, suggest: body.suggest }); return send(res, 200, { ok: true, memoryCare: memoryCare() }); }, { fails: memoryFault }),
 
   post("/api/memory/meaning", { on: sent }, ({ res, body }) => {

@@ -58,6 +58,9 @@ export function originsOf(where: Where): Map<string, KeptLine> {
 // ---------- About you ----------
 export const ABOUT_PATH = join("camp", "about-you.md");
 export const ABOUT_MAX = 2500; // characters loaded into a prompt
+export const ABOUT_FLOOR = 1000; // what's left of it however many camp-wide rules there are (15 long ones would take it all)
+// The room the note about you gets in a prompt once the camp-wide rules take theirs: never under ABOUT_FLOOR.
+export const aboutRoom = (campRules: number) => Math.max(ABOUT_FLOOR, ABOUT_MAX - campRules);
 
 export function readAbout(): string {
   try { return readFileSync(ABOUT_PATH, "utf8").trim(); } catch { return ""; }
@@ -78,7 +81,7 @@ export function addAbout(text: string, how: KeptHow = "remember", run?: string) 
 // For every crew member's prompt. Empty until something's been noted.
 // task: the request this run is for, so older lines that bear on it are kept when the note is long.
 // meaning: how close a line is to the request by meaning, when that's known (meaning.service.ts).
-// room: what's left of ABOUT_MAX once the camp-wide rules are in (rules.store.ts).
+// room: what's left of ABOUT_MAX once the camp-wide rules are in (aboutRoom; rules.store.ts).
 export function aboutBlock(task = "", meaning?: Meaning, room = ABOUT_MAX): string {
   const text = readAbout();
   if (!text) return "";

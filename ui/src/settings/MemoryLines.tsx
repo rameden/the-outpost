@@ -4,8 +4,9 @@
 // At the top, whatever is waiting for you: a tidied version of a memory that's filling up, or
 // something from a run that might be worth keeping. Nothing there has been applied. Then the
 // note about you that the whole crew shares (yours to write), each crew member's own memory, and
-// each project's notes: every line with where it came from, how much of it a prompt still loads,
-// a way to forget one line, and a way to ask for a tidy.
+// each project's notes. Each place shows its rules apart from its notes (MemoryRules.tsx), then every
+// note with where it came from, how much of it a prompt still loads, a way to forget one line or
+// make it a rule, and a way to ask for a tidy.
 
 import { useEffect, useState } from "react";
 import { api, errorText } from "../services/api.service.ts";
@@ -13,6 +14,7 @@ import { say } from "../services/bus.service.ts";
 import { cClass, cx, dayOrText } from "../utils/format.ts";
 import type { CampState, MemoryLine, MemoryPlace } from "../types/camp.ts";
 import { PrSource } from "../components/PrSource.tsx";
+import { MemoryRules } from "./MemoryRules.tsx";
 
 import { w } from "../utils/words.ts";
 const HOW: Record<string, string> = { get remember() { return `the ${w("crew")} noted it`; }, feedback: "your feedback", suggestion: "a suggestion you approved", you: "you", tidy: "a shorter version you approved" };
@@ -30,7 +32,7 @@ function Origin({ line }: { line: MemoryLine }) {
   );
 }
 
-function Place({ m, refresh, waiting }: { m: MemoryPlace; refresh: () => void; waiting: boolean }) {
+function Place({ m, S, refresh, waiting }: { m: MemoryPlace; S: CampState; refresh: () => void; waiting: boolean }) {
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
   const [all, setAll] = useState(false);
@@ -42,10 +44,11 @@ function Place({ m, refresh, waiting }: { m: MemoryPlace; refresh: () => void; w
     try { await api("/api/memory/forget", { where: m.where, line: line.text }); refresh(); } catch (e) { setError(errorText(e)); }
     setBusy("");
   };
-  // Pinned: it's in every prompt, however long this gets. (The note about you is loaded as written: nothing to pin.)
-  const pin = async (line: MemoryLine) => {
+  // Make a rule from this note: the smallest model words it generally, and the draft waits in this
+  // place's Rules, to edit and approve. Approved, it takes the note's place.
+  const makeRule = async (line: MemoryLine) => {
     setBusy(line.text); setError("");
-    try { await api("/api/memory/pin", { where: m.where, line: line.text, on: !line.pinned }); refresh(); } catch (e) { setError(errorText(e)); }
+    try { await api("/api/rules/from-note", { where: m.where, line: line.text }); refresh(); } catch (e) { setError(errorText(e)); }
     setBusy("");
   };
   const lists = m.kind !== "about";
@@ -58,21 +61,23 @@ function Place({ m, refresh, waiting }: { m: MemoryPlace; refresh: () => void; w
     <section className={cx("mem-place", m.kind === "agent" && cClass(m.name.replace(/'s memory$/, "")))} aria-label={m.name}>
       <div className="mem-place-head">
         <h4>{m.emoji ? `${m.emoji} ` : ""}{m.name}</h4>
-        <span className={cx("mem-meter", m.unloaded > 0 ? "over" : full >= 80 && "near")} title={lists ? `A prompt loads up to ${m.limit.toLocaleString()} characters: pinned lines, the newest, and older ones that bear on the request.` : `A prompt loads the newest ${m.limit.toLocaleString()} characters.`}>
+        <span className={cx("mem-meter", m.unloaded > 0 ? "over" : full >= 80 && "near")} title={lists ? `A prompt loads up to ${m.limit.toLocaleString()} characters of notes: the newest, and older ones that bear on the request.` : `A prompt loads the newest ${m.limit.toLocaleString()} characters.`}>
           <span className="mem-bar"><span style={{ width: `${full}%` }} /></span>
           {m.size.toLocaleString()} of {m.limit.toLocaleString()} characters
         </span>
         {m.lines.length >= 4 && <button type="button" className="btn small" disabled={!!busy || waiting} title={waiting ? "A shorter version is already waiting in the Inbox" : "Have the smallest model draft a merged version, for you to approve"} onClick={tidy}>{busy === "tidy" ? "Drafting…" : "Tidy…"}</button>}
       </div>
       {m.unloaded > 0 && (lists
-        ? <div className="mem-warn" role="status">This no longer all fits in a prompt. {m.unloaded} older {m.unloaded === 1 ? "line is" : "lines are"} loaded only when a request is about {m.unloaded === 1 ? "it" : "them"} (recall can still find {m.unloaded === 1 ? "it" : "them"}). Pin a line to load it every time; a shorter version makes room.</div>
+        ? <div className="mem-warn" role="status">This no longer all fits in a prompt. {m.unloaded} older {m.unloaded === 1 ? "line is" : "lines are"} loaded only when a request is about {m.unloaded === 1 ? "it" : "them"} (recall can still find {m.unloaded === 1 ? "it" : "them"}). Make a line a rule to load it every time; a shorter version makes room.</div>
         : <div className="mem-warn" role="status">The oldest {m.unloaded} {m.unloaded === 1 ? "line no longer fits" : "lines no longer fit"} in a prompt, so the {w("crew")} doesn't start with {m.unloaded === 1 ? "it" : "them"} (recall can still find {m.unloaded === 1 ? "it" : "them"}). A shorter version makes room.</div>)}
+      <MemoryRules m={m} S={S} refresh={refresh} />
+      <div className="mem-sub-head"><h5>Notes</h5></div>
       {!m.lines.length && <div className="meta">{m.kind === "about" ? `Nothing yet. Write what's true of you whoever you're working with, or let the ${w("crew")} note it as they learn.` : "Nothing remembered yet."}</div>}
-      <ul className="mem-lines">
+      <ul className="mem-lines" aria-label="Notes">
         {shown.map((l, i) => (
           <li key={`${l.date}|${l.text}|${i}`} className={cx(!l.loaded && "unloaded")}>
-            <div><span>{l.text}</span><small>{l.date && <time dateTime={l.date}>{dayOrText(l.date)}</time>}<Origin line={l} />{l.pinned && <span className="mem-pinned">pinned</span>}{!l.loaded && <span className="mem-out">{lists ? "only when relevant" : "not loaded"}</span>}</small></div>
-            {lists && <button type="button" className={cx("att-x mem-pin", l.pinned && "on")} aria-pressed={!!l.pinned} aria-label={`${l.pinned ? "Unpin" : "Pin"}: ${l.text}`} title={l.pinned ? "Pinned: in every prompt. Click to unpin." : "Pin: keep this line in every prompt"} disabled={!!busy} onClick={() => pin(l)}>📌</button>}
+            <div><span>{l.text}</span><small>{l.date && <time dateTime={l.date}>{dayOrText(l.date)}</time>}<Origin line={l} />{!l.loaded && <span className="mem-out">{lists ? "only when relevant" : "not loaded"}</span>}</small></div>
+            {lists && <button type="button" className="linkish mem-make" aria-label={`Make a rule: ${l.text}`} title="Draft a rule from this note, to edit and approve. A rule is loaded in every prompt." disabled={!!busy} onClick={() => makeRule(l)}>{busy === l.text ? "Drafting…" : "Make a rule"}</button>}
             <button type="button" className="att-x" aria-label={`Forget: ${l.text}`} title="Forget this line" disabled={!!busy} onClick={() => forget(l)}>×</button>
           </li>
         ))}
@@ -83,7 +88,7 @@ function Place({ m, refresh, waiting }: { m: MemoryPlace; refresh: () => void; w
   );
 }
 
-function AboutYou({ m, refresh }: { m: MemoryPlace; refresh: () => void }) {
+function AboutYou({ m, S, refresh }: { m: MemoryPlace; S: CampState; refresh: () => void }) {
   const current = m.raw ?? "";
   const [text, setText] = useState(current);
   const [seen, setSeen] = useState(current);
@@ -98,6 +103,8 @@ function AboutYou({ m, refresh }: { m: MemoryPlace; refresh: () => void }) {
   return (
     <section className="mem-place" aria-label="About you">
       <div className="mem-place-head"><h4>About you</h4><span className="mem-meter">{m.size.toLocaleString()} of {m.limit.toLocaleString()} characters</span></div>
+      <MemoryRules m={m} S={S} refresh={refresh} />
+      <div className="mem-sub-head"><h5>Notes</h5></div>
       <p className="set-note">One short note that every {w("crew")} member starts with: how you like answers, what you call things, what never to do. Write it here, one line each; the {w("crew")} can add to it too, and you can take any line out.</p>
       <textarea className="mem-about" rows={Math.min(10, Math.max(3, text.split("\n").length + 1))} value={text} aria-label="About you" placeholder={"- Keep answers short, and lead with the answer.\n- I work in Eastern time."}
         onChange={(ev) => { setText(ev.target.value); setSaved(false); }} />
@@ -115,7 +122,8 @@ function AboutYou({ m, refresh }: { m: MemoryPlace; refresh: () => void }) {
 // onOpenInbox: where what's waiting for you is answered (Activity → Inbox); here it's a count and the way there.
 export function MemoryLines({ S, refresh, member, onOpenInbox }: { S: CampState; refresh: () => void; member?: string; onOpenInbox?: () => void }) {
   const places = S.memory ?? [];
-  const waiting = (S.memoryProposals ?? []).filter((p) => !member || (p.where ?? "") === `agent:${member}`);
+  // (Changes to the rules are shown with the place they're for, below.)
+  const waiting = (S.memoryProposals ?? []).filter((p) => p.kind !== "rule" && (!member || (p.where ?? "") === `agent:${member}`));
   const about = member ? undefined : places.find((p) => p.kind === "about");
   const shown = places.filter((p) => p.kind !== "about" && (!member || p.where === `agent:${member}`));
   return (
@@ -129,8 +137,8 @@ export function MemoryLines({ S, refresh, member, onOpenInbox }: { S: CampState;
           </p>
         </section>
       )}
-      {about && <AboutYou m={about} refresh={refresh} />}
-      {shown.map((m) => <Place key={m.where} m={m} refresh={refresh} waiting={(S.memoryProposals ?? []).some((p) => p.kind === "tidy" && p.where === m.where)} />)}
+      {about && <AboutYou m={about} S={S} refresh={refresh} />}
+      {shown.map((m) => <Place key={m.where} m={m} S={S} refresh={refresh} waiting={(S.memoryProposals ?? []).some((p) => p.kind === "tidy" && p.where === m.where)} />)}
       {!shown.length && !about && <div className="hist-empty">Nothing is remembered here yet.</div>}
     </>
   );
