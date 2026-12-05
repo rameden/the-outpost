@@ -7,11 +7,13 @@
 
 import { closeSync, existsSync, mkdirSync, openSync, readFileSync, readSync, writeFileSync, renameSync, readdirSync, statSync, rmSync } from "node:fs";
 import { posix, resolve, sep } from "node:path";
+import { lossless, specificsOf } from "./lossless.service.js";
+import { appendArchive } from "../../stores/notearchive.store.js";
 import { CREW, type CrewId } from "../crew/crew.service.js";
 import { say, w } from "../crew/words.service.js";
 import { currentExpeditionId, currentProjectId } from "../run/context.service.js";
 import { emit } from "../run/events.service.js";
-import { addAbout, logKept, logNear, type KeptHow } from "../../stores/memlog.store.js";
+import { logKept, logNear, type KeptHow } from "../../stores/memlog.store.js";
 import type { Tool } from "../../tools/tools.tool.js";
 import { appendLine, readJsonl, writeAtomic } from "../../utils/atomic.js";
 import { PIN, alike, bearing, cleanEntry, clipEntry, fitMemory, parseEntry, tooLong, type Meaning } from "./memfit.service.js";
@@ -24,6 +26,7 @@ import { noteWritten } from "./searchindex.service.js";
 import { archiveFile, archiveText } from "../../stores/archive.store.js";
 import { redact, redactJson } from "../../utils/redact.js";
 import { realUnder } from "../../utils/paths.js";
+import type { againstOwn, proposeKeeps } from "./keeping.service.js";
 
 // Paths inside the camp are written with forward slashes on every system (Windows takes them too),
 // so what the crew and the page are shown reads the same everywhere.
@@ -96,10 +99,15 @@ export function readMemory(id: CrewId, task = "", meaning?: Meaning, room = MEMO
 
 // The memory tool, bound to one agent. It can only ever touch that agent's memory.md. It writes
 // notes only: a standing rule is the user's to make, so 'propose_rule' puts one to them (an add
-// proposal: keeping.service.ts's proposeRule, passed in where the crew's tools are wired, since that
-// module reads this one) and never writes a rule itself.
+// proposal) and never writes a rule itself; a note about the user is put to them too.
+// keeper: keeping.service.ts's keeper (proposeRule, proposeKeeps, againstOwn), passed in where the crew's
+// tools are wired, since that module reads this one. Without it, nothing is proposed and an append isn't
+// checked against what's there. ask, near: the model and meaning for those checks (tests pass their own).
 export type RuleProposer = (o: { change: "add"; place: string; text: string; why: string; replaces: { where: string; text: string }[]; by: string; evidence: { kind: string; ref?: string; time: string }[] }) => { replaces: unknown[] };
-export function rememberTool(id: CrewId, proposeRule?: RuleProposer): Tool {
+export type Ask = (system: string, prompt: string, maxTokens?: number) => Promise<string>;
+export type Keeper = { proposeRule?: RuleProposer; proposeKeeps?: typeof proposeKeeps; againstOwn?: typeof againstOwn; ask?: Ask; near?: Near };
+export function rememberTool(id: CrewId, keeper: Keeper = {}): Tool {
+  const { proposeRule } = keeper;
   const me = CREW[id];
   return {
     def: {
@@ -108,12 +116,13 @@ export function rememberTool(id: CrewId, proposeRule?: RuleProposer): Tool {
       get description() { return `Save something to YOUR memory (${me.name}) so future sessions start with it. Only keep what ` +
         `helps you in your role (${me.handles}): user preferences for your kind of work, lessons, ` +
         `recurring facts. Things that are only true of one project go in that project's notes (project_remember). ` +
-        `Something true of the user whoever they work with (how they like answers, what they call things) goes to about "user": the whole ${w("crew")} starts with it. ` +
+        `Something true of the user whoever they work with (how they like answers, what they call things) goes to about "user": it's put to the user, and once they approve it the whole ${w("crew")} starts with it. ` +
         `Things for another role belong to that teammate; shared findings belong ` +
         `in the wiki. Your name, role, and personality are fixed: never record changes to them. ` +
         `'append' adds one dated line (default). 'rewrite' replaces the whole memory: use it to ` +
         `tidy up, and keep everything still true. ` +
         `When a new line corrects or updates an old one, give the old line's text in replaces, so the two don't sit side by side contradicting each other. ` +
+        `Without replaces, a line your memory already says, or one that changes a line there, isn't added: you're shown that line. ` +
         `'propose_rule' asks the user to make a standing rule: one short imperative line (at most ${RULE_MAX} characters) that should apply to all the work of its place, whatever the task, with a why, and place 'own' (yours), 'project' (this project's) or 'everyone'. ` +
         `Rules are loaded in full ahead of every note, so they're few: propose one only for something that keeps coming up or that the user has said outright. It isn't a rule until the user approves it; with replaces, the note it would take the place of.`; },
       input_schema: {
@@ -121,7 +130,7 @@ export function rememberTool(id: CrewId, proposeRule?: RuleProposer): Tool {
         properties: {
           entry: { type: "string", description: "One line for 'append', or the full memory for 'rewrite'." },
           mode: { type: "string", enum: ["append", "rewrite", "propose_rule"] },
-          about: { type: "string", enum: ["me", "user"], description: "'me' (default): your own memory. 'user': the note about the user that everyone is given (one line; append only)." },
+          about: { type: "string", enum: ["me", "user"], description: "'me' (default): your own memory. 'user': the note about the user that everyone is given (one line; append only; put to the user before it's kept)." },
           replaces: { type: "string", description: "With 'append': the text of a line already in your memory that this one corrects or updates. That line is taken out. With 'propose_rule': the note the rule would take the place of, once approved." },
           why: { type: "string", description: "With 'propose_rule': one sentence on why, shown to the user with the rule (never in a prompt)." },
           place: { type: "string", enum: ["own", "project", "everyone"], description: "With 'propose_rule': whose rule it is. 'own' (default): yours. 'project': this project's. 'everyone': every teammate's and yours." },
@@ -136,10 +145,19 @@ export function rememberTool(id: CrewId, proposeRule?: RuleProposer): Tool {
       // One note that's too long is handed back to be shortened, not cut and called remembered.
       const long = mode === "rewrite" ? null : tooLong(about === "user" ? String(entry).split("\n")[0] : String(entry));
       if (long) return long;
+      // The note about the user reaches every prompt, so a line for it is put to the user like any
+      // other source's (keeping.service.ts): it asks until the crew's notes about the user earn trust.
       if (about === "user") {
-        addAbout(String(entry).split("\n")[0], "remember", currentExpeditionId());
+        const text = cleanEntry(String(entry).split("\n")[0]);
+        if (!text) return "Nothing to remember.";
+        if (!keeper.proposeKeeps) return "Notes about the user can't be put to the user from here. Nothing was saved.";
+        const added = await keeper.proposeKeeps([{ where: "about", text }], currentExpeditionId(), { from: "remember", ask: keeper.ask, near: keeper.near });
         emit({ type: "changed", what: "memory" });
-        return `Noted about the user: the whole ${w("crew")} will start with it.`;
+        if (!added.length) return "That's already in the note about the user, or already waiting for them. Nothing was added.";
+        const level = (added[0] as { level?: number }).level;
+        return level === 1 ? `Noted about the user: the whole ${w("crew")} will start with it. (The user lets these be kept on their own, and can undo it.)`
+          : level === 2 ? "Put to the user: it goes in the note about the user unless they say no within a day. It is NOT there yet."
+          : "Put to the user: it waits for them to approve it before it goes in the note about the user. It is NOT there yet, so don't count on it in this session.";
       }
       let said = "Memory rewritten.";
       if (mode === "rewrite") {
@@ -149,12 +167,34 @@ export function rememberTool(id: CrewId, proposeRule?: RuleProposer): Tool {
         if (priorBody && next.length < priorBody.length * 0.4) {
           return `Rewrite refused: the new memory is under 40% of the old size (${next.length} vs ${priorBody.length} characters). Use a tidy proposal, or rewrite in smaller steps that keep what's still true.`;
         }
-        if (prior) writeAtomic(ws.memory + ".bak", prior);
+        // Lines whose specifics (paths, ports, flags, numbers: lossless.service.ts) the new text leaves out
+        // go to this memory's archive, where the user can restore them and recall still finds them.
+        const before = priorBody.split("\n").flatMap((r) => {
+          if (!r.trim() || /^#/.test(r.trim())) return [];
+          const e = parseEntry(r);
+          return [{ row: redact(r), text: redact(e?.text ?? r.trim()), ...(e?.date ? { date: e.date } : {}) }]; // as lossless reads them, and never a credential copied out
+        });
+        const { missing } = lossless(before.map((b) => b.row), next);
+        const lost = missing.length ? before.filter((b) => specificsOf(b.row).some((x) => missing.includes(x))) : [];
+        if (prior) backUp(ws.memory, redact(prior));
+        for (const b of lost) appendArchive(`agent:${id}`, { text: b.text, ...(b.date ? { date: b.date } : {}), archived: today(), why: "left out of a rewrite" });
         writeAtomic(ws.memory, `# ${me.name}'s memory\n\n${next}\n`); // a rewrite replaces everything: never leave it half done
         noteWritten();
+        if (lost.length) said += ` These lines had specifics the new text leaves out (${missing.join(", ")}), so they were moved to your archived notes: the user can restore them, and recall still finds them.\n${lost.map((b) => `- ${b.text}`).join("\n")}`;
       } else {
         const line = cleanEntry(String(entry).trim().replace(new RegExp(`^${PIN}\\s*`, "u"), ""));
         if (!line) return "Nothing to remember.";
+        // Without replaces: a line that says what one already there says isn't added, and one that changes
+        // it is handed back to name that line (keeping.service.ts's againstOwn, by words and meaning).
+        if (keeper.againstOwn && !(typeof replaces === "string" && replaces.trim())) {
+          const mine = fullMemory(id).split("\n").flatMap((r) => { const e = parseEntry(r); return e?.text ? [e.text] : []; });
+          if (!mine.some((t) => norm(t) === norm(line))) {
+            const hit = await keeper.againstOwn(mine, line, keeper.near, keeper.ask);
+            if (hit?.verdict === "same") return `Not added: your memory already says this:\n- ${hit.line}\nIf the new line says something more, say only what's new.`;
+            if (hit) return `Not added: it looks like it changes a line already in your memory:\n- ${hit.line}\nIf it does, call remember again with the same entry and replaces set to that line's text, so the old one doesn't linger.`;
+          }
+        }
+        // Read again here, after the check above waited on the model: the memory may have changed meanwhile.
         const rows = existsSync(ws.memory) ? readFileSync(ws.memory, "utf8").replace(/\n+$/, "").split("\n") : [`# ${me.name}'s memory`, ""];
         const isNote = (r: string, text: string) => !!parseEntry(r) && norm(r) === norm(text);
         // The line this one corrects, taken out first.
@@ -241,6 +281,21 @@ async function nearLine(where: string, line: string, had: string[], near?: Near)
     if (words[i] >= NEAR_WORDS && best.by === "words" && words[i] > best.score) best = { at: i, score: words[i], by: "words" };
   });
   if (best.at >= 0) logNear(where, line, { text: had[best.at], score: Math.round(best.score * 100) / 100, by: best.by });
+}
+
+// A copy of a memory before a rewrite: <file>.<time>.bak, the newest BACKUPS kept.
+const BACKUPS = 5;
+function backUp(path: string, text: string) {
+  const dir = posix.dirname(path), base = posix.basename(path);
+  const named = new RegExp(`^${base.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\.(\\d{4}-\\d{2}-\\d{2})T(\\d{2})-(\\d{2})-(\\d{2})-(\\d{3})Z\\.bak$`);
+  const have = readdirSync(dir).filter((f) => named.test(f)).sort();
+  // Names sort by time. The new one is stamped after the newest there, even one stamped ahead of the
+  // clock (it was set back since), so the order holds and the oldest is the one let go.
+  const m = have.length ? named.exec(have[have.length - 1]) : null;
+  const last = m ? Date.parse(`${m[1]}T${m[2]}:${m[3]}:${m[4]}.${m[5]}Z`) : NaN;
+  const name = `${base}.${new Date(Number.isFinite(last) ? Math.max(Date.now(), last + 1) : Date.now()).toISOString().replace(/[:.]/g, "-")}.bak`;
+  writeAtomic(join(dir, name), text);
+  for (const f of [...have, name].slice(0, -BACKUPS)) rmSync(join(dir, f), { force: true });
 }
 
 // ---------- Sessions ----------

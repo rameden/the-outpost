@@ -65,10 +65,10 @@ export const AUTO_KINDS = Object.keys(LEVELS) as AutoKind[];
 export const isAutoKind = (k: unknown): k is AutoKind => typeof k === "string" && k in LEVELS;
 
 // Who suggests notes: each keeps its own record, and earns automatic keeps at TRUST_AT.
-export type KeepFrom = "suggestion" | "crew" | "review" | "retro" | "debrief" | "pr-study";
+export type KeepFrom = "suggestion" | "crew" | "review" | "retro" | "debrief" | "pr-study" | "remember";
 export const FROM_SAYS: Record<KeepFrom, string> = {
   suggestion: "suggestions after a run", crew: "lessons after delegated work", review: "the learning review",
-  retro: "the weekly retro", debrief: "ticket debriefs", "pr-study": "PR studies",
+  retro: "the weekly retro", debrief: "ticket debriefs", "pr-study": "PR studies", remember: "notes about you saved with remember",
 };
 
 // The setting (memoryCare.auto): off, notes only, or notes and rules (the default).

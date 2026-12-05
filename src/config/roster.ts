@@ -9,7 +9,7 @@ import { say } from "../services/crew/words.service.js";
 import { readFileFor, writeFileFor, bash, bashFor, webSearch, webFetch } from "../tools/tools.tool.js";
 import { wikiWrite } from "../services/memory/wiki.service.js";
 import { rememberTool as rememberFor } from "../services/memory/memory.service.js";
-import { proposeRule } from "../services/memory/keeping.service.js";
+import { keeper } from "../services/memory/keeping.service.js";
 import { recallTool } from "../services/memory/recall.service.js";
 import { generateImageFor } from "../tools/imagegen.tool.js";
 import { browserFor } from "../tools/browser.tool.js";
@@ -25,7 +25,7 @@ import { studyPullRequestsTool } from "../services/projects/prstudy.service.js";
 import { FINDINGS_FORMAT } from "./review.js";
 
 // remember, able to put a rule to the user (keeping.service.ts): wired here, since keeping reads memory.service.
-const rememberTool = (id: string) => rememberFor(id, proposeRule);
+const rememberTool = (id: string) => rememberFor(id, keeper);
 
 // Search tools for everyone, read-only git included (what changed, not just what's there now);
 // edits only for the roles that change files.
