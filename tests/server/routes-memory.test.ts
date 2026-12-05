@@ -43,6 +43,10 @@ test("rules: read, a change proposed, made from a note, and several answered at 
     ["POST", "/api/rules/from-note", { where: "agent:scout", line: "not there" }, 400, ["error"]],
     ["POST", "/api/rules/settle", { ids: [], action: "approve" }, 400, ["error"]],
     ["POST", "/api/rules/settle", { ids: ["nope"], action: "approve" }, 200, ["results"]],
+    // Find duplicates in one place: nothing there to find, so no model is asked; a place that isn't one is a 400.
+    ["POST", "/api/rules/find", { where: "agent:scout" }, 200, ["applied", "asking", "calls", "found", "groups", "held", "ids", "paused", "proposed", "skipped", "where"]],
+    ["POST", "/api/rules/find", { where: "nope" }, 400, ["error"]],
+    ["POST", "/api/rules/find", {}, 400, ["error"]],
   ]);
 });
 

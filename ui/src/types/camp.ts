@@ -25,6 +25,8 @@ export type ArchivedNotes = { where: string; lines: ArchivedNote[] };
 // POST /api/memory/restore { where, text }: the note is back in the place's notes.
 export type RestoredNote = { ok: boolean; restored: string };
 export type { Rule, RulePlace } from "../../../src/stores/rules.store.ts";
+// POST /api/rules/find { where }: what Find duplicates found in one place, and where it went.
+export type { FindReport } from "../../../src/services/memory/rules.service.ts";
 import type { RuleHealth } from "../../../src/stores/rulehealth.store.ts";
 export type { RuleHealth };
 // GET /api/memory/rule-health?place=: the health of every rule in force in one place.

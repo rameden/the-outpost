@@ -4,6 +4,7 @@
 
 import { RULE_CAPS, RULE_MAX, loadRules } from "../stores/rules.store.js";
 import { proposeRule, proposeRuleFromNote, settleProposals, type RuleChangeKind } from "../services/memory/keeping.service.js";
+import { findIn } from "../services/memory/rules.service.js";
 import { draftSkill } from "../services/skills/forge.service.js";
 import { fixableOr, refuse, send } from "../utils/http.js";
 import { optionalText, sent, strings, text } from "../utils/body.js";
@@ -31,6 +32,10 @@ export const rulesRoutes: Route[] = [
 
   // { where, line }: Make a rule from that note. The smallest model words it; it waits, to edit and approve.
   post("/api/rules/from-note", { where: text, line: text }, async ({ res, body }) => send(res, 200, { ok: true, proposal: await proposeRuleFromNote(body.where, body.line) }), { fails: ruleFault }),
+
+  // { where }: Find duplicates in that place now: the rule engine's finder on its notes and the evidence that
+  // reaches it (rules.service.ts, findIn). What it finds goes through the levels to the Inbox, as at night.
+  post("/api/rules/find", { where: text }, async ({ res, body }) => send(res, 200, await findIn(body.where)), { fails: ruleFault }),
 
   // { ids, action, reason? }: several answered at once, each on its own. For each: ok, or why not (a full place).
   post("/api/rules/settle", { ids: strings, action: sent, reason: optionalText }, ({ res, body }) => {
