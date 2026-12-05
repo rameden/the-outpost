@@ -172,11 +172,11 @@ export function rememberTool(id: CrewId, keeper: Keeper = {}): Tool {
         const before = priorBody.split("\n").flatMap((r) => {
           if (!r.trim() || /^#/.test(r.trim())) return [];
           const e = parseEntry(r);
-          return [{ row: r, text: e?.text ?? r.trim(), ...(e?.date ? { date: e.date } : {}) }];
+          return [{ row: redact(r), text: redact(e?.text ?? r.trim()), ...(e?.date ? { date: e.date } : {}) }]; // as lossless reads them, and never a credential copied out
         });
         const { missing } = lossless(before.map((b) => b.row), next);
         const lost = missing.length ? before.filter((b) => specificsOf(b.row).some((x) => missing.includes(x))) : [];
-        if (prior) backUp(ws.memory, prior);
+        if (prior) backUp(ws.memory, redact(prior));
         for (const b of lost) appendArchive(`agent:${id}`, { text: b.text, ...(b.date ? { date: b.date } : {}), archived: today(), why: "left out of a rewrite" });
         writeAtomic(ws.memory, `# ${me.name}'s memory\n\n${next}\n`); // a rewrite replaces everything: never leave it half done
         noteWritten();

@@ -67,13 +67,22 @@ test("a crew member's memory: remember (append and rewrite), a feedback note, an
 });
 
 test("the note about you: remember about the user, a kept line, and your own edit", async () => {
+  // remember puts a note about the user to the user (memory.service.ts): the one waiting is redacted, and so
+  // is the note once it's approved. One at a time, so each is a new note and not an update of the last.
+  for (const s of SECRETS) {
+    writeAbout("");
+    await rememberTool("scribe", k.keeper).run!({ entry: `The user's key is ${s.raw}`, about: "user" });
+    const waiting = k.proposals().find((p) => p.kind === "keep" && p.where === "about");
+    assert.ok(waiting, s.name);
+    noSecrets(JSON.stringify(waiting), "a note about the user waiting for you");
+    k.settleProposal(waiting.id, "approve");
+    assert.ok(readAbout().includes(`The user's key is ${s.shown}`), s.name);
+  }
   writeAbout("");
-  for (const s of SECRETS) await rememberTool("scribe").run!({ entry: `The user's key is ${s.raw}`, about: "user" });
   for (const s of SECRETS) addAbout(`Kept: ${s.raw}`, "feedback");
   addAbout(ORDINARY, "feedback");
   let about = readAbout();
   noSecrets(about, "addAbout");
-  for (const s of SECRETS) assert.ok(about.includes(`The user's key is ${s.shown}`), s.name);
   assert.ok(about.includes(ORDINARY));
 
   writeAbout(SECRETS.map((s) => `- 2026-12-01 ${s.raw}`).join("\n"));
