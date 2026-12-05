@@ -15,17 +15,20 @@
 //     waits out a 24-hour veto, and the rest ask. Then, with what's left, it looks over the rules in
 //     force (ruleopt.service.ts): merges, tightens, moves and retires, at their own levels. Before all of
 //     that, retired rules nobody used again in their week in the archive are cleared to a tombstone;
-//   - old lines worth a look: lines that aren't pinned and are more than 90 days old, or that name
-//     a file path that no longer exists, are listed in the night's record (missing paths first).
-//     No model is called and nothing is touched: it's a list for you to read;
+//   - the note archive (notearchive.service.ts): after the rule engine, notes nobody has used in their
+//     place's age limit (45 days for a crew member's note or a line about you, 90 for a project's) move
+//     to the archive beside their notes, where recall still finds them. Each is a level-1 change you
+//     can undo for 7 days, counted in the 20 automatic changes a day; one that names a path that's
+//     gone says so, and goes first. No model is called. What was archived is the night's list of
+//     old lines (stale);
 //   - housekeeping: the report only (housekeeping.service.ts), never the clean. What could be cleared, and
 //     how much room it would give back, is written down;
 //   - checklists: a note you've set to start each day unchecked has its boxes unticked
 //     (notes.store.ts). The note's words stay as they are.
 //
-// That's all of it. Besides the checklists you asked it to reset, the night shift never applies,
-// deletes or changes anything: everything else it leaves behind is a proposal or a line in its own
-// record (camp/night/<day>.json). It makes at
+// That's all of it. Besides the checklists you asked it to reset and what the levels let change on its
+// own (each undoable for 7 days), the night shift never applies, deletes or changes anything: everything
+// else it leaves behind is a proposal or a line in its own record (camp/night/<day>.json). It makes at
 // most eight model calls a night (three for tidies, five for the rule engine), and none while your
 // plan's usage limit is used up. Each chore
 // stands alone: one that fails is noted in plain words and the others still run.
@@ -38,14 +41,14 @@
 
 import { existsSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
 import { posix } from "node:path";
-import { missingPaths } from "../memory/paths.service.js";
+import { archiveDue } from "../memory/notearchive.service.js";
 import { writeJsonAtomic } from "../../utils/atomic.js";
 import { dayOf } from "../../utils/helpers.js";
 import { plural } from "../../utils/text.js";
 import { errorLine } from "../../utils/errors.js";
 import { emit } from "../run/events.service.js";
 import { findings, size, type Finding, type Step } from "../outposts/housekeeping.service.js";
-import { memoryOverview, nameOf, proposals, proposeTidy, type MemoryLine } from "../memory/keeping.service.js";
+import { memoryOverview, nameOf, proposals, proposeTidy } from "../memory/keeping.service.js";
 import { pausedUntil } from "../../stores/limits.store.js";
 import { norm } from "../../stores/memlog.store.js";
 import { drive, type Drive } from "../outposts/settings.service.js";
@@ -62,14 +65,14 @@ export const MAX_CALLS = 8;            // model calls in one night, whatever the
 const TIDY_CALLS = MAX_CALLS - ENGINE_CALLS; // of those, the tidies' (the rest are the rule engine's)
 const MAX_TIDIES = 3;                  // memories a night drafts a tidy for
 const TIDY_AT = 0.6;                   // of what a prompt loads: past this, a memory is worth a draft overnight
-const OLD_AFTER = 90 * 86_400_000;     // a line this old that isn't pinned is worth a look
-const MAX_STALE = 50;                  // old lines one night lists (the rest come up on later nights)
 const LOOK_BACK = 30;                  // nights read back for what's already been listed or tried
 
-export type StaleLine = { where: string; text: string; date: string; reason?: "old" | "missing-path" };
+// A note the night moved to the archive (reason "unused", or "missing-path" when it also names a path
+// that's gone). Records from before the archive listed old lines without moving them ("old").
+export type StaleLine = { where: string; text: string; date: string; reason?: "old" | "missing-path" | "unused" };
 export type HouseLine = { step: Step; title: string; count: number; bytes: number };
 // tidied: the memories a tidy was drafted for (their place, like "agent:scout"). stale: old lines
-// listed for the first time. housekeeping: what the report found (null if it couldn't be made).
+// archived tonight. housekeeping: what the report found (null if it couldn't be made).
 // notes: what couldn't be done, in plain words. calls: model calls made. tried: each memory a tidy
 // was attempted for and its size then, so the same text isn't sent again night after night.
 // seen: when you dismissed the morning card. unchecked: the notes whose checklists were reset (their ids).
@@ -139,16 +142,6 @@ export function nights(limit = LOOK_BACK): NightRecord[] {
   return days.flatMap((d) => readNight(d) ?? []);
 }
 
-// Which lines are worth a look: not pinned, and either old or naming a path that's gone.
-// This is the one place that decides it, so "and never recalled since" can be added here once
-// there's a record of what gets recalled.
-export function worthALook(line: Pick<MemoryLine, "date" | "pinned" | "text">, now: number): boolean {
-  if (line.pinned) return false;
-  if (line.text && missingPaths(line.text).length) return true;
-  if (!line.date) return false;
-  const written = new Date(`${line.date}T00:00:00`).getTime();
-  return Number.isFinite(written) && now - written > OLD_AFTER;
-}
 const lineKey = (s: { where: string; text: string }) => `${s.where}|${norm(s.text)}`;
 const staleRank = (s: StaleLine) => (s.reason === "missing-path" ? 0 : 1);
 
@@ -213,19 +206,14 @@ async function shift(o: NightOptions): Promise<NightRecord> {
     } catch (e) { notes.push(`The rule engine couldn't look for rules: ${errorLine(e)}`); }
   }
 
-  // b. Stale lines worth a look: listed here and nowhere else. Missing paths first, then old by date.
-  // One already listed on an earlier night isn't listed again.
+  // b. The note archive, after the rule engine (so a note it just made evidence of stays): what nobody
+  // used in its age limit moves to the archive, one level-1 change each, until the levels say to wait.
   let stale: StaleLine[] = [];
   try {
-    const listed = new Set(before.flatMap((r) => r.stale.map(lineKey)));
-    stale = memoryOverview()
-      .flatMap((p) => p.lines.filter((l) => worthALook(l, now.getTime())).map((l) => {
-        const missing = missingPaths(l.text).length > 0;
-        return { where: p.where, text: l.text, date: l.date ?? "", reason: (missing ? "missing-path" : "old") as StaleLine["reason"] };
-      }))
-      .filter((s) => !listed.has(lineKey(s)))
-      .sort((a, b) => staleRank(a) - staleRank(b) || a.date.localeCompare(b.date)).slice(0, MAX_STALE);
-  } catch (e) { notes.push(`The old lines couldn't be listed: ${errorLine(e)}`); }
+    const r = archiveDue(now.getTime());
+    stale = r.archived.map((n) => ({ where: n.where, text: n.text, date: n.date ?? "", reason: n.gone.length ? "missing-path" : "unused" }));
+    if (r.waiting) notes.push(`${plural(r.waiting, "unused note")} ${r.waiting === 1 ? "waits" : "wait"} for the archive another night: ${r.why}.`);
+  } catch (e) { notes.push(`The unused notes couldn't be archived: ${errorLine(e)}`); }
 
   // c. Housekeeping: what could be cleared. The report only; cleaning is yours to ask for.
   let housekeeping: HouseLine[] | null = null;
@@ -254,7 +242,7 @@ export function nightLine(r: NightRecord): string {
   const found = r.housekeeping ?? [];
   const did = [
     r.tidied.length ? `drafted ${r.tidied.length === 1 ? "a shorter version of 1 memory" : `shorter versions of ${r.tidied.length} memories`}` : "",
-    r.stale.length ? `listed ${plural(r.stale.length, "old line")} worth a look` : "",
+    r.stale.length ? (r.stale.every((s) => s.reason === "old") ? `listed ${plural(r.stale.length, "old line")} worth a look` : `archived ${plural(r.stale.length, "unused note")}`) : "",
     found.length ? `found ${plural(found.length, "thing")} housekeeping could clear` : "",
     r.unchecked?.length ? `unchecked ${plural(r.unchecked.length, "checklist")}` : "",
   ].filter(Boolean);

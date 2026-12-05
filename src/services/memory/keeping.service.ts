@@ -55,6 +55,7 @@ import { changeAuto, loadAuto, type AutoChange, type AutoFile, type NoteDiff } f
 import { fixable } from "../../utils/errors.js";
 import { RULE_MAX, addRule, capOf, checkPlace, inOneStep, loadRules, mergeRules, moveRule, putBack, removeRule, rewordRule, rulesIn, splitRule, unburyRules, type ApprovedBy, type Evidence, type Rule, type RulePlace } from "../../stores/rules.store.js";
 import type { SkillDraft } from "../skills/forge.service.js";
+import { appendArchive, markRestored, readArchive, takeFromArchive } from "../../stores/notearchive.store.js";
 
 const PROPOSALS = join("camp", "memory-proposals.json");
 const FULL_AT = 0.8;                 // of what a prompt loads: past this, a tidy is worth offering
@@ -87,7 +88,7 @@ export function textOf(where: Where): string {
   const p = place(where);
   return p.kind === "agent" ? fullMemory(p.id) : p.kind === "project" ? projectNotes(p.id) : readAbout();
 }
-function putText(where: Where, text: string) {
+export function putText(where: Where, text: string) {
   const p = place(where);
   if (p.kind === "agent") writeMemory(p.id, text);
   else if (p.kind === "project") setProjectNotes(p.id, text);
@@ -113,8 +114,9 @@ export function nameOf(where: Where): string {
 // (pinned: no longer set. A 📌 line reads as an ordinary note; standing rules are rules now.)
 export type MemoryLine = { text: string; date?: string; loaded: boolean; pinned?: boolean; origin?: { how: KeptHow; run?: string; thread?: string; title?: string; source?: KeptSource } };
 // rules: the rules in force for this place (the note about you's are the camp-wide ones), and ruleCap how many it may hold.
+// archived: how many of its notes are in its archive (notearchive.store.ts), when there are any.
 export type MemoryPlace = { where: Where; name: string; emoji?: string; kind: "agent" | "project" | "about"; size: number; limit: number; unloaded: number; lines: MemoryLine[]; other: number;
-  rules: Rule[]; ruleCap: number;
+  rules: Rule[]; ruleCap: number; archived?: number;
   raw?: string }; // the note about you, as written (you edit it whole)
 
 // One place, line by line: whether a prompt still loads it, and where it came from when that's known.
@@ -144,8 +146,9 @@ export function describe(where: Where): MemoryPlace {
   }
   const rp = rulePlaceOf(where);
   const rules = loadRules().rules.filter((r) => r.place === rp);
+  const archived = readArchive(where).length;
   return { where, name: nameOf(where), ...(p.kind === "agent" ? { emoji: CREW[p.id].emoji } : {}), kind: p.kind, size: text.length, limit, unloaded: lines.filter((l) => !l.loaded).length, lines, other,
-    rules, ruleCap: capOf(rp), ...(p.kind === "about" ? { raw: text } : {}) };
+    rules, ruleCap: capOf(rp), ...(archived ? { archived } : {}), ...(p.kind === "about" ? { raw: text } : {}) };
 }
 // Everything: the note about you, each crew member, and each project that has notes or rules.
 export function memoryOverview(): MemoryPlace[] {
@@ -1030,6 +1033,40 @@ function autoNotes(kind: AutoKind, where: Where, says: string, fn: () => void): 
   return change;
 }
 
+// A note moved to its place's archive on its own (the night shift: notearchive.service.ts), when the
+// levels let a note-archive change happen now. row: the line as written. why: what the archive keeps
+// with it ("not used in 45 days"); day: the day it's archived on. Null when it isn't archived now:
+// the levels said to wait (the night's 20 changes are made, the breaker, the setting), or the line is gone.
+export function archiveNote(where: Where, row: string, why: string, day: string): AutoChange | null {
+  const { level, why: levelWhy } = decide({ kind: "note-archive" });
+  if (level !== 1) return null;
+  const rows = textOf(where).split("\n");
+  const at = rows.findIndex((r) => !!parseEntry(r) && r.trim() === row.trim());
+  const e = at >= 0 ? parseEntry(rows[at]) : null;
+  if (!e) return null;
+  rows.splice(at, 1);
+  putText(where, rows.join("\n"));
+  appendArchive(where, { text: e.text, ...(e.date ? { date: e.date } : {}), archived: day, why });
+  const change: AutoChange = {
+    id: newId(), time: new Date().toISOString(), kind: "note-archive", level: 1, how: "auto", where, name: nameOf(where),
+    says: `Archived ${quote(e.text)}: ${why}`, why: levelWhy, notes: [{ where, removed: [row.trim()], added: [] }], shelved: { where, row: row.trim(), at },
+  };
+  changeAuto((f) => { f.changes.push(change); });
+  return change;
+}
+// A note back out of the archive, among its place's lines: at a given place (an undo puts it where it
+// stood), or else before the first note dated after it, so the notes stay in the order they were kept.
+export function unshelve(where: Where, row: string, at?: number) {
+  const rows = textOf(where).split("\n").filter((r, i, all) => r.trim() || i < all.length - 1);
+  const date = parseEntry(row)?.date;
+  const later = date ? rows.findIndex((r) => { const d = parseEntry(r)?.date; return !!d && d > date; }) : -1;
+  const i = at !== undefined ? Math.min(Math.max(0, at), rows.length) : later >= 0 ? later : rows.length;
+  rows.splice(i, 0, row.trim());
+  putText(where, rows.join("\n").replace(/^\n+|\n+$/g, "") + "\n");
+  takeFromArchive(where, row);
+  markRestored(where, row);
+}
+
 // What a kind of rule change is, when its producer didn't say.
 const ruleKind = (p: RuleProposal): AutoKind | null =>
   p.change === "add" ? "rule-add" : p.change === "merge" ? "rule-merge" : p.change === "trade" ? "rule-trade" : p.change === "split" ? "rule-split" : null;
@@ -1056,14 +1093,16 @@ function trip(f: AutoFile, d: Decision) {
 
 // Undo an automatic change, within its 7 days: the notes it took out go back (with their dates), the
 // ones it put in come out, and the rules it touched are put back as they were. A suggestion it
-// dropped is kept. It counts against its kind and its source (two in a week trips the breaker).
+// dropped is kept; a note it archived goes back where it stood and out of the archive. It counts
+// against its kind and its source (two in a week trips the breaker).
 export function undoChange(id: string): AutoChange {
   const c = loadAuto().changes.find((x) => x.id === id);
   if (!c) throw fixable("That change isn't in the log any more.");
   if (c.undone) throw fixable("That was undone already.");
   if (Date.now() - Date.parse(c.time) > UNDO_DAYS * DAY) throw fixable(`It's more than ${UNDO_DAYS} days old, so it can't be undone from here.`);
   if (c.dropped) { try { addLine(c.dropped.where, c.dropped.text, "suggestion"); } catch { /* that place is gone */ } }
-  for (const n of c.notes) {
+  if (c.shelved) { try { unshelve(c.shelved.where, c.shelved.row, c.shelved.at); } catch { /* that place is gone */ } }
+  for (const n of c.shelved ? [] : c.notes) {
     try {
       const rows = textOf(n.where).split("\n");
       for (const a of n.added) { const i = rows.findIndex((r) => !!parseEntry(r) && r.trim() === a); if (i >= 0) rows.splice(i, 1); }

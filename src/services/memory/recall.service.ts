@@ -23,13 +23,15 @@
 //
 // It stays inside the lines the camp already draws: an agent's own sessions and memory (never a
 // teammate's), the conversations and notes of the project the run belongs to (never another
-// project's), and the shared wiki.
+// project's), and the shared wiki. Notes moved to a place's archive (notearchive.service.ts) are still
+// searched with that place's, and come back marked as archived.
 
 import { CREW, type CrewId } from "../crew/crew.service.js";
 import { currentExpeditionId, currentProjectId } from "../run/context.service.js";
 import { GENERAL, history } from "../projects/conversations.service.js";
 import { fullMemory, sessionText, sessionsHere } from "./memory.service.js";
 import { readAbout, type Where } from "../../stores/memlog.store.js";
+import { readArchive, rowOf } from "../../stores/notearchive.store.js";
 import { logRecalls } from "../../stores/recalllog.store.js";
 import { projectNotes } from "../projects/projects.service.js";
 import { allTurns } from "../../stores/threads.store.js";
@@ -59,7 +61,8 @@ export function trimMisses(maxBytes = MISS_MAX_BYTES): boolean {
 // line: for a match that is a memory line, the place it lives in and the line as written (so its recall can be written down).
 // id: where the match is ("session:<name>#<message>", "conversation:<id>#<run>", "wiki:<path>#<stretch>"), for looking
 // around it or reading the whole thing. Only when the search went through the index (searchindex.service.ts).
-export type Recalled = { from: string; when: string; text: string; score: number; line?: { where: Where; text: string }; id?: string };
+// archived: the memory line is in its place's archive, not among its notes.
+export type Recalled = { from: string; when: string; text: string; score: number; line?: { where: Where; text: string }; id?: string; archived?: true };
 type Source = "sessions" | "conversations" | "wiki" | "memory";
 const SOURCES: Source[] = ["sessions", "conversations", "wiki", "memory"];
 const SHOWN = 6, EXCERPT = 420, MAX_OUT = 4500;
@@ -141,7 +144,8 @@ export function recallSearch(id: CrewId, query: string, where: Source[] = SOURCE
 const PARTIAL = 0.5; // what a match is worth when a term is only part of a word ("deploy" in "redeployed")
 const BM = 0.05;     // the most BM25 adds: it orders records that hold the same share of the terms
 const hitId = (d: Pick<Doc, "kind" | "key" | "seq">) => `${d.kind === "turn" ? "conversation" : d.kind}:${d.key}#${d.seq}`;
-const MEMORY_FROM = (key: string) => (key.startsWith("agent:") ? "your memory" : key === "about" ? "the note about the user" : "this project's notes");
+const MEMORY_FROM = (key: string, archived = false) => `${key.startsWith("agent:") ? "your memory" : key === "about" ? "the note about the user" : "this project's notes"}${archived ? " (archived)" : ""}`;
+const isArchived = (d: Pick<Doc, "kind" | "role">) => d.kind === "memory" && d.role === "archived";
 
 // What this agent may look through from here, as the index takes it, with the conversations' titles.
 function scopeOf(id: CrewId, where: Source[], withCurrent = false): { scope: Scope; titles: Map<string, string> } {
@@ -156,13 +160,13 @@ function scopeOf(id: CrewId, where: Source[], withCurrent = false): { scope: Sco
     scope.threads = [...titles.keys()];
   }
   if (where.includes("wiki")) scope.wiki = true;
-  if (where.includes("memory")) scope.memory = [`agent:${id}`, ...(project !== GENERAL ? [`project:${project}`] : []), "about"];
+  if (where.includes("memory")) { scope.memory = [`agent:${id}`, ...(project !== GENERAL ? [`project:${project}`] : []), "about"]; scope.archived = true; }
   return { scope, titles };
 }
 
 type Boxed = Recalled & { box: string };
 const unboxed = ({ box: _box, ...r }: Boxed): Recalled => r;
-type Unit = { box: string; id?: string; ids?: { until: number; first: string; second: string }; from: string; when: string; text: string; lower: string; bm: number; order: number; line?: Recalled["line"] };
+type Unit = { box: string; id?: string; ids?: { until: number; first: string; second: string }; from: string; when: string; text: string; lower: string; bm: number; order: number; line?: Recalled["line"]; archived?: true };
 function indexed(id: CrewId, terms: string[], where: Source[]): { found: Recalled[]; loose: number } {
   const { found, loose } = indexedBoxes(id, terms, where);
   return { found: found.map(unboxed), loose };
@@ -199,7 +203,8 @@ function indexedBoxes(id: CrewId, terms: string[], where: Source[]): { found: Bo
     } else if (h.kind === "wiki") {
       units.push({ ...base, box: `wiki:${h.key}`, id: hitId(h), from: `the wiki page ${h.key}`, text: h.text, lower: h.text.toLowerCase() });
     } else {
-      units.push({ ...base, box: `memory:${h.key}#${h.seq}`, from: MEMORY_FROM(h.key), text: h.text, lower: h.text.toLowerCase(), line: { where: h.key as Where, text: h.extra } });
+      const archived = isArchived(h);
+      units.push({ ...base, box: `memory:${h.key}#${archived ? "a" : ""}${h.seq}`, from: MEMORY_FROM(h.key, archived), text: h.text, lower: h.text.toLowerCase(), line: { where: h.key as Where, text: h.extra }, ...(archived ? { archived: true as const } : {}) });
     }
   }
 
@@ -226,7 +231,7 @@ function indexedBoxes(id: CrewId, terms: string[], where: Source[]): { found: Bo
     const was = best.get(u.box);
     if (was && (was.rank > rank || (was.rank === rank && was.order > u.order))) continue; // one match per session, conversation or page: its best
     const at = u.id ?? (u.ids ? (stretch.at < u.ids.until ? u.ids.first : u.ids.second) : undefined);
-    best.set(u.box, { box: u.box, from: u.from, when: u.when, text: excerptFrom(u.text, stretch.at, stretch.to), score, rank, order: u.order, ...(u.line ? { line: u.line } : {}), ...(at ? { id: at } : {}) });
+    best.set(u.box, { box: u.box, from: u.from, when: u.when, text: excerptFrom(u.text, stretch.at, stretch.to), score, rank, order: u.order, ...(u.line ? { line: u.line } : {}), ...(u.archived ? { archived: true as const } : {}), ...(at ? { id: at } : {}) });
   }
   // The best first; a newer record ahead of an older one that matches as well; of two written in the same moment, the later.
   return { found: [...best.values()].sort((a, b) => b.rank - a.rank || b.when.localeCompare(a.when) || b.order - a.order).map(({ rank: _rank, order: _order, ...r }) => r), loose };
@@ -258,14 +263,14 @@ export async function recallHybrid(id: CrewId, query: string, where: Source[] = 
     const near = new Map<string, Boxed>();
     let alone = 0;
     for (const { doc: d, sim } of nearestDocs(q, scope, Infinity)) {
-      const box = d.kind === "session" ? `session:${d.key}` : d.kind === "turn" ? `conversation:${d.key}` : d.kind === "wiki" ? `wiki:${d.key}` : `memory:${d.key}#${d.seq}`;
+      const box = d.kind === "session" ? `session:${d.key}` : d.kind === "turn" ? `conversation:${d.key}` : d.kind === "wiki" ? `wiki:${d.key}` : `memory:${d.key}#${isArchived(d) ? "a" : ""}${d.seq}`;
       if (near.has(box)) continue;
       if (!worded.has(box) && ((d.kind !== "memory" && sim < RECALL_ALONE) || ++alone > recallMost)) continue;
       const shown = d.kind === "turn" ? (() => { const { task, reply } = turnParts(d); return `Asked: ${task}\nAnswered: ${reply}`; })() : d.kind === "memory" ? d.text : d.kind === "session" ? d.text : meantText(d);
       near.set(box, {
         box, when: d.time, text: excerptFrom(shown, 0, 0), score: Math.round(sim * 100) / 100,
-        from: d.kind === "session" ? "one of your sessions" : d.kind === "turn" ? `the conversation "${titles.get(d.key) ?? d.key}"` : d.kind === "wiki" ? `the wiki page ${d.key}` : MEMORY_FROM(d.key),
-        ...(d.kind === "memory" ? { line: { where: d.key as Where, text: d.extra } } : { id: hitId(d) }),
+        from: d.kind === "session" ? "one of your sessions" : d.kind === "turn" ? `the conversation "${titles.get(d.key) ?? d.key}"` : d.kind === "wiki" ? `the wiki page ${d.key}` : MEMORY_FROM(d.key, isArchived(d)),
+        ...(d.kind === "memory" ? { line: { where: d.key as Where, text: d.extra } } : { id: hitId(d) }), ...(isArchived(d) ? { archived: true as const } : {}),
       });
     }
     if (!near.size) return { found: words.found.map(unboxed), loose: words.loose, meant: 0 };
@@ -281,8 +286,8 @@ export async function recallHybrid(id: CrewId, query: string, where: Source[] = 
 // ---------- Reading the records directly (no index) ----------
 function scanned(id: CrewId, terms: string[], where: Source[]): { found: Recalled[]; loose: number } {
   const project = currentProjectId() ?? GENERAL;
-  const docs: { from: string; when: string; text: string; lower: string; line?: Recalled["line"] }[] = [];
-  const add = (from: string, when: string, text: string, line?: Recalled["line"]) => { docs.push({ from, when, text, lower: text.toLowerCase(), ...(line ? { line } : {}) }); };
+  const docs: { from: string; when: string; text: string; lower: string; line?: Recalled["line"]; archived?: true }[] = [];
+  const add = (from: string, when: string, text: string, line?: Recalled["line"], archived = false) => { docs.push({ from, when, text, lower: text.toLowerCase(), ...(line ? { line } : {}), ...(archived ? { archived: true as const } : {}) }); };
 
   if (where.includes("sessions")) {
     // Your own sessions: the ones recorded in this project, and older ones recorded before sessions carried a project.
@@ -307,6 +312,9 @@ function scanned(id: CrewId, terms: string[], where: Source[]): { found: Recalle
     lines(fullMemory(id), "your memory", `agent:${id}`);
     if (project !== GENERAL) lines(projectNotes(project), "this project's notes", `project:${project}`);
     lines(readAbout(), "the note about the user", "about");
+    // Each place's archive: its notes as they read before they were archived.
+    for (const place of [`agent:${id}`, ...(project !== GENERAL ? [`project:${project}`] : []), "about"] as Where[])
+      for (const n of readArchive(place)) { const row = rowOf(n); add(MEMORY_FROM(place, true), n.date ?? "", row.slice(2), { where: place, text: row }, true); }
   }
 
   // A term found in few of the records says more than one found in most of them: a match on the
@@ -326,7 +334,7 @@ function scanned(id: CrewId, terms: string[], where: Source[]): { found: Recalle
     const best = bestStretch(d.text, terms, weight, d.lower);
     if (!enough(best.found, terms.length)) continue;
     const score = best.weight / whole;
-    out.push({ from: d.from, when: d.when, text: excerptFrom(d.text, best.at, best.to), score, rank: score + FRESH * freshness(d.when, now), at: n, ...(d.line ? { line: d.line } : {}) });
+    out.push({ from: d.from, when: d.when, text: excerptFrom(d.text, best.at, best.to), score, rank: score + FRESH * freshness(d.when, now), at: n, ...(d.line ? { line: d.line } : {}), ...(d.archived ? { archived: true as const } : {}) });
   }
   // The best matches first, a newer record ahead of an older one that matches about as well. Two
   // written in the same moment: the one gathered later, since each place is read oldest first.

@@ -1,12 +1,13 @@
 // The night shift: off unless switched on, only inside its hours and only when the camp is idle,
 // once a night, never while your usage limit is used up. What it does is draft and report: at
 // most eight model calls (three for tidies, five for the rule engine), each chore on its own, and nothing
-// in memory changes until you approve. The tidy tests leave the rule engine out (engine: false); its own
+// in memory changes until you approve, but for unused notes moved to the archive (each undoable; its own
+// rules are tested in notearchive.service.test.ts). The tidy tests leave the rule engine out (engine: false); its own
 // part of the night is tested in rules.service.test.ts.
 // The smallest model and the housekeeping report are stood in for by functions: nothing is called.
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { enterSandbox } from "../../../tests/helpers/sandbox.ts";
 
 enterSandbox("nightshift");
@@ -39,7 +40,10 @@ function empty() {
   for (const p of k.proposals()) k.settleProposal(p.id, "dismiss");
   for (const id of CREW) writeMemory(id, "");
   rmSync(N.NIGHT_DIR, { recursive: true, force: true });
+  for (const f of ["camp/recall-log.jsonl", "camp/memory-auto.json", "camp/notes-restored.json", "camp/agents/scout/memory.archive.md", "camp/agents/warden/memory.archive.md"]) rmSync(f, { force: true });
 }
+// The recall log, begun long before these nights: so a note unused since it was written can be archived.
+const logBegun = () => writeFileSync("camp/recall-log.jsonl", JSON.stringify({ time: "2025-12-01T00:00:00.000Z", where: "about", key: "starts the log", how: "relevant" }) + "\n");
 
 test("it's off until you switch it on, and its hours are kept as clock times", () => {
   assert.deepEqual([drive().night, drive().nightFrom, drive().nightTo], [false, "01:00", "05:00"]);
@@ -181,29 +185,27 @@ test("a memory that came back no shorter isn't sent again until it changes", asy
   assert.deepEqual([third.tidied, third.calls], [["agent:scout"], 1]);
 });
 
-test("old lines are listed, never touched, and not listed twice", async () => {
+test("unused notes are archived (after the rule engine), and the card lists them once", async () => {
   empty();
-  writeMemory("scout", ["- 2026-05-02 The staging host moved to eu-west", "- 2026-08-20 Just inside ninety days", "- 2026-11-01 Fresh from this month", "- An undated line"].join("\n"));
+  logBegun();
+  writeMemory("scout", ["- 2026-05-02 The staging host moved to eu-west", "- 2026-10-20 Inside forty-five days", "- 2026-11-01 Fresh from this month"].join("\n"));
   writeMemory("warden", "- 2026-01-09 Review checklist lives in the wiki");
-  const before = everything();
   const record = await N.runNight({ now: at(14, 2), ask: async () => { throw new Error("no model is needed for this"); }, report: async () => [], paused: null });
-  assert.deepEqual(record.stale, [
-    { where: "agent:warden", text: "Review checklist lives in the wiki", date: "2026-01-09", reason: "old" },
-    { where: "agent:scout", text: "The staging host moved to eu-west", date: "2026-05-02", reason: "old" },
-  ], "the oldest first; recent and undated lines aren't listed");
+  assert.deepEqual(record.stale.map((s) => [s.where, s.text, s.date, s.reason]).sort(), [
+    ["agent:scout", "The staging host moved to eu-west", "2026-05-02", "unused"],
+    ["agent:warden", "Review checklist lives in the wiki", "2026-01-09", "unused"],
+  ], "recent lines stay");
   assert.equal(record.calls, 0);
-  assert.equal(everything(), before);
+  assert.equal(fullMemory("scout"), "- 2026-10-20 Inside forty-five days\n- 2026-11-01 Fresh from this month");
+  assert.equal(fullMemory("warden"), "");
+  assert.match(readFileSync("camp/agents/warden/memory.archive.md", "utf8"), /- 2026-01-09 Review checklist lives in the wiki\n  archived 2026-11-14: not used in 45 days/);
   assert.deepEqual(k.proposals(), []);
-  assert.equal(N.worthALook({ date: "2026-08-15", text: "plain" }, at(14, 2).getTime()), true);
-  assert.equal(N.worthALook({ date: "2026-08-15", pinned: true, text: "plain" }, at(14, 2).getTime()), false);
-  assert.equal(N.worthALook({ date: "2026-08-17", text: "plain" }, at(14, 2).getTime()), false);
-  assert.equal(N.worthALook({ text: "plain" }, at(14, 2).getTime()), false);
 
   const card = N.nightPage().night!;
-  assert.deepEqual(card.stale.map((s) => [s.name, s.text]), [["Warden's memory", "Review checklist lives in the wiki"], ["Scout's memory", "The staging host moved to eu-west"]]);
-  assert.equal(N.nightPage().lastNight!.line, "Listed 2 old lines worth a look.");
+  assert.deepEqual(card.stale.map((s) => s.name).sort(), ["Scout's memory", "Warden's memory"]);
+  assert.equal(N.nightPage().lastNight!.line, "Archived 2 unused notes.");
 
-  // The night after: the same lines aren't news, so there's nothing new to list, but the card still holds what you haven't seen.
+  // The night after: nothing more is due, but the card still holds what you haven't seen.
   const next = await N.runNight({ now: at(15, 2), report: async () => [], paused: null, engine: false });
   assert.deepEqual(next.stale, []);
   assert.equal(N.nightPage().night!.stale.length, 2);
@@ -217,19 +219,20 @@ test("old lines are listed, never touched, and not listed twice", async () => {
   await N.runNight({ now: at(16, 2), report: async () => [], paused: null, engine: false });
   assert.equal(N.nightPage().night, undefined, "a night that did nothing shows no card");
   assert.equal(N.markNightSeen(), 1);
-  assert.equal(everything(), before);
+  // A night on record from before the archive (old lines only listed) still reads as it did.
+  assert.equal(N.nightLine({ ...N.readNight("2026-11-14")!, stale: [{ where: "agent:scout", text: "x", date: "2026-01-01", reason: "old" }] }), "Listed 1 old line worth a look.");
 });
 
-test("a line that names a missing path is listed before age-stale lines", async () => {
+test("an unused note that names a missing path is archived first, and says so", async () => {
   empty();
+  logBegun();
   writeMemory("scout", [
-    "- 2026-05-02 The staging host moved to eu-west",
-    `- 2026-11-01 Config lives in camp/does-not-exist-${Date.now()}/settings.json`,
+    "- 2026-01-02 The staging host moved to eu-west",
+    `- 2026-05-01 Config lives in camp/does-not-exist-${Date.now()}/settings.json`,
   ].join("\n"));
   const record = await N.runNight({ now: at(14, 2), ask: async () => { throw new Error("no model"); }, report: async () => [], paused: null });
-  assert.equal(record.stale[0]?.reason, "missing-path");
-  assert.equal(record.stale[1]?.reason, "old");
-  assert.equal(N.worthALook({ date: "2026-11-01", text: "See camp/no-such-dir/x.ts" }, at(14, 2).getTime()), true);
+  assert.deepEqual(record.stale.map((s) => s.reason), ["missing-path", "unused"]);
+  assert.match(readFileSync("camp/agents/scout/memory.archive.md", "utf8"), /archived 2026-11-14: not used in 45 days, and it names a path that is gone \(camp\/does-not-exist-/);
   assert.equal(P.missingPaths("See camp/no-such-dir/x.ts")[0], "camp/no-such-dir/x.ts");
 });
 
@@ -258,7 +261,6 @@ test("a slash doesn't make a path: only a file that's really gone from a real fo
   assert.deepEqual(P.missingPaths("In the billing repo, src/invoice.ts rounds half up"), []);
   assert.deepEqual(P.missingPaths("In the billing repo, src/refunds.ts was removed"), ["src/refunds.ts"]);
   removeLink(link.name);
-  assert.equal(N.worthALook({ date: "2026-11-01", text: "Use tabs and/or spaces; the route is /api/chat" }, at(14, 2).getTime()), false);
 });
 
 test("one chore failing doesn't stop the others, and the record says what couldn't be done", async () => {
@@ -266,16 +268,17 @@ test("one chore failing doesn't stop the others, and the record says what couldn
   writeMemory("scout", notes("scout", 3500));
   writeMemory("scribe", notes("scribe", 4000));
   writeMemory("warden", "- 2026-01-09 Review checklist lives in the wiki");
-  const before = everything();
+  logBegun();
+  const before = [fullMemory("scout"), fullMemory("scribe")];
   const ask = async (system: string, prompt: string) => { if (prompt.includes("Scribe's memory")) throw new Error("the model is unreachable"); return tenthOff()(system, prompt); };
   const record = await N.runNight({ now: at(14, 2), ask, report: async () => { throw new Error("git isn't installed"); }, paused: null });
   assert.deepEqual(record.tidied, ["agent:scout"], "the memory after the one that failed was still drafted");
-  assert.deepEqual(record.stale.map((s) => s.where), ["agent:warden"], "and the old lines were still listed");
+  assert.deepEqual(record.stale.map((s) => s.where), ["agent:warden"], "and the unused note was still archived");
   assert.equal(record.housekeeping, null);
   assert.deepEqual(record.notes, ["No shorter version was drafted for Scribe's memory: the model is unreachable", "The housekeeping report couldn't be made: git isn't installed"]);
-  assert.equal(everything(), before);
+  assert.deepEqual([fullMemory("scout"), fullMemory("scribe")], before, "the tidy only drafted");
   assert.deepEqual(N.nightPage().night!.notes, record.notes);
-  assert.match(N.nightPage().lastNight!.line, /^Drafted a shorter version of 1 memory, listed 1 old line worth a look\. 2 things couldn't be done\.$/);
+  assert.match(N.nightPage().lastNight!.line, /^Drafted a shorter version of 1 memory, archived 1 unused note\. 2 things couldn't be done\.$/);
 });
 
 test("with your usage limit used up it calls no model, and still reports", async () => {
