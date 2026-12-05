@@ -46,6 +46,7 @@ import { memoryCare, memoryAuto } from "../outposts/settings.service.js";
 import { askSmall } from "../../providers/small.provider.js";
 import { allTurns } from "../../stores/threads.store.js";
 import { readJsonFile, writeJsonAtomic } from "../../utils/atomic.js";
+import { redact } from "../../utils/redact.js";
 import { PIN, alike, alikeWords, fitMemory, parseEntry, undated, withPin, wordsOf } from "./memfit.service.js";
 import { likenessTo, pairsByMeaning } from "./meaning.service.js";
 import { jsonIn, today } from "../../utils/helpers.js";
@@ -224,8 +225,19 @@ function load(): Proposal[] {
     p.kind === "rule" ? { ...p, before: Array.isArray(p.before) ? p.before : [], after: String(p.after ?? ""), evidence: Array.isArray(p.evidence) ? p.evidence : [], replaces: Array.isArray(p.replaces) ? p.replaces : [] }
     : p.kind === "drop" ? { ...p, notes: Array.isArray(p.notes) ? p.notes : [], rule: p.rule && typeof p.rule === "object" ? p.rule : { id: "", text: "", place: "camp" } } : p);
 }
+// The words a proposal would put into a memory or a rule (and its why), with any credential redacted
+// as it's saved: a card shows them, and approving one writes them where every prompt reads them.
+// What names a note or rule already there (updates, lines, before, replaces, near) is left as
+// written, so it still finds that note.
+const SAID = ["text", "lesson", "after", "why", "reason"] as const;
+function redactProposal(p: Proposal): Proposal {
+  const out: Record<string, unknown> = { ...p };
+  for (const k of SAID) if (typeof out[k] === "string") out[k] = redact(out[k] as string);
+  if (p.kind === "rule" && p.skill) out.skill = { ...p.skill, description: redact(p.skill.description), instructions: redact(p.skill.instructions) };
+  return out as Proposal;
+}
 function save(list: Proposal[]) {
-  writeJsonAtomic(PROPOSALS, list);
+  writeJsonAtomic(PROPOSALS, list.map(redactProposal));
   emit({ type: "changed", what: "memory" });
 }
 // The ones still waiting, for places that still exist.

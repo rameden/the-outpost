@@ -143,7 +143,7 @@ export function rememberTool(id: CrewId, proposeRule?: RuleProposer): Tool {
       }
       let said = "Memory rewritten.";
       if (mode === "rewrite") {
-        const next = String(entry).trim();
+        const next = redact(String(entry).trim()); // the whole memory, so no cleanEntry: a credential is taken out here
         const prior = existsSync(ws.memory) ? readFileSync(ws.memory, "utf8") : "";
         const priorBody = prior.replace(/^# .*\n+/, "").trim();
         if (priorBody && next.length < priorBody.length * 0.4) {
@@ -360,7 +360,7 @@ export function readSession(id: CrewId, file: string) {
 // You can edit an agent's memory directly (mission control's Memory tab). Agents use remember.
 export function writeMemory(id: CrewId, text: string) {
   ensureWorkspace(id);
-  writeAtomic(workspace(id).memory, `# ${CREW[id].name}'s memory\n\n${text.trim()}\n`);
+  writeAtomic(workspace(id).memory, `# ${CREW[id].name}'s memory\n\n${redact(text.trim())}\n`);
   noteWritten();
   emit({ type: "changed", what: "memory" });
 }

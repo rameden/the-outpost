@@ -23,6 +23,7 @@ import { questCost, recentQuests } from "../../stores/questlog.store.js";
 import { allTurns } from "../../stores/threads.store.js";
 import { campPath, type Tool } from "../../tools/tools.tool.js";
 import { writeAtomic } from "../../utils/atomic.js";
+import { redact } from "../../utils/redact.js";
 import { cleanEntry, fitMemory, tooLong, type Meaning } from "../memory/memfit.service.js";
 import { logRelevant } from "../../stores/recalllog.store.js";
 import { SAFE_ID, today } from "../../utils/helpers.js";
@@ -48,7 +49,8 @@ export const projectBrief = (id: string) => (SAFE_ID.test(id) ? read(join(dir(id
 function write(id: string, file: "notes.md" | "brief.md", text: string) {
   if (!SAFE_ID.test(id)) throw new Error("No such project.");
   mkdirSync(dir(id), { recursive: true });
-  writeAtomic(join(dir(id), file), text.trim() ? text.trim() + "\n" : "");
+  const body = redact(text.trim()); // both go into prompts: no credential kept in them
+  writeAtomic(join(dir(id), file), body ? body + "\n" : "");
   if (file === "notes.md") noteWritten();
   emit({ type: "changed", what: "history" });
 }
