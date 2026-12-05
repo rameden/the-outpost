@@ -24,6 +24,7 @@ const DAY = 86_400_000;
 export type Verdict = "held" | "broke";
 export type HealthLine = {
   time: string; rule: string; run: string; agent?: string; project?: string;
+  id?: string;         // the agent run within the expedition (run), when it was known
   by: "bearing" | "review";
   score?: number;      // by bearing: how strongly it bore on the run
   verdict?: Verdict;   // by review

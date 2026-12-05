@@ -15,7 +15,10 @@
 import { healthLines, type HealthLine } from "../../stores/rulehealth.store.js";
 import { isCorrection, onEvidence } from "../../stores/evidence.store.js";
 import type { Rule } from "../../stores/rules.store.js";
-import { noteRuleVerdicts, type RunIds } from "./rulehealth.service.js";
+import { loadRules } from "../../stores/rules.store.js";
+import { allQuests } from "../../stores/questlog.store.js";
+import { readTrace } from "../../stores/trace.store.js";
+import { noteRuleVerdicts, toolSummary, type RunIds } from "./rulehealth.service.js";
 import { logReview, ruleVerdicts } from "./learning.service.js";
 import { SMALL_MODEL, askSmall } from "../../providers/small.provider.js";
 import { costOf } from "../run/costs.service.js";
@@ -29,8 +32,9 @@ const CHECKED = 1000;    // run ids kept in mind as checked
 
 export type CheckWhy = "correction" | "down" | "sample";
 export type CheckAsk = (system: string, prompt: string, maxTokens: number) => Promise<string>;
-// A run, as the check sees it. reviewed: a learning review was given its rules (it answers for them).
-export type CheckRun = RunIds & { task: string; summary: string; reply: string; reviewed?: boolean };
+// A run, as the check sees it. reviewing: a learning review of it under way; the check waits for it,
+// and there's no check if it wrote verdicts for this run (one that failed or wrote none doesn't count).
+export type CheckRun = RunIds & { task: string; summary: string; reply: string; reviewing?: Promise<unknown> };
 export type CheckOptions = { why?: Exclude<CheckWhy, "sample">; random?: () => number; now?: number };
 type CheckRule = Pick<Rule, "id" | "text">;
 
@@ -41,10 +45,14 @@ const sampleRate = () => {
   return process.env.OUTPOST_RULE_SAMPLE !== undefined && Number.isFinite(v) ? Math.min(1, Math.max(0, v)) : SAMPLE;
 };
 
-const keyOf = (r: RunIds) => `${r.run}|${r.agent ?? ""}`;
+// One check per agent run: by its own id, so a crew member sent back to the work in the same
+// expedition is checked again. (Without one, by expedition and crew member.)
+const keyOf = (r: RunIds) => r.id ?? `${r.run}|${r.agent ?? ""}`;
+// A review line on file is about this run: by its id when the line has one, else by expedition and crew member.
+const about = (l: HealthLine, r: RunIds) => l.run === r.run && (l.id && r.id ? l.id === r.id : (l.agent ?? "") === (r.agent ?? ""));
 const capped = <T>(set: Set<T> | Map<T, unknown>, most: number) => { while (set.size > most) set.delete(set.keys().next().value as T); };
-const checked = new Set<string>();                                  // run|agent: checked, or being checked
-const recent = new Map<string, { run: CheckRun; rules: CheckRule[]; ask?: CheckAsk }>(); // run|agent: what a check needs, kept after the run ends
+const checked = new Set<string>();                                  // agent runs (keyOf): checked, or being checked
+const recent = new Map<string, { run: CheckRun; rules: CheckRule[]; ask?: CheckAsk }>(); // agent runs (keyOf): what a check needs, kept after the run ends
 const corrected = new Set<string>();                                // runs corrected before they ended (a steer, a stop)
 
 const SYSTEM =
@@ -69,15 +77,17 @@ export function checkPrompt(run: Pick<CheckRun, "task" | "summary" | "reply">, r
 // wrote, or null when there was no check. Never throws: a check that fails is logged and forgotten,
 // and may be tried again on a later correction or thumbs-down.
 export async function maybeCheckRules(run: CheckRun, rules: readonly CheckRule[], ask?: CheckAsk, o: CheckOptions = {}): Promise<HealthLine[] | null> {
-  if (!rules.length || run.reviewed) return null;
+  if (!rules.length) return null;
   const key = keyOf(run);
   if (checked.has(key)) return null;
   const why: CheckWhy | null = o.why ?? ((o.random ?? Math.random)() < sampleRate() ? "sample" : null);
   if (!why) return null;
-  // A review line for this run already on file: a learning review, or a check before a restart.
-  try { if (healthLines().some((l) => l.by === "review" && l.run === run.run && (l.agent ?? "") === (run.agent ?? ""))) { checked.add(key); return null; } }
-  catch { /* no file yet */ }
   checked.add(key); capped(checked, CHECKED);
+  // A learning review under way answers first; then any review line for this run already on file
+  // (that review's verdicts, or a check before a restart) means it's been answered for.
+  if (run.reviewing) await run.reviewing.catch(() => {});
+  try { if (healthLines().some((l) => l.by === "review" && about(l, run))) return null; }
+  catch { /* no file yet */ }
   const prompt = checkPrompt(run, rules);
   let text = "", error: string | undefined;
   try {
@@ -92,7 +102,7 @@ export async function maybeCheckRules(run: CheckRun, rules: readonly CheckRule[]
 function verdictsOf(text: string, rules: readonly CheckRule[], run: RunIds, now = Date.now()): HealthLine[] {
   try {
     const said = /<rules_check>/.test(text) ? text : `<rules_check>\n${text}\n</rules_check>`; // (a bare list is read the same)
-    return noteRuleVerdicts(ruleVerdicts(said, rules.map((r) => r.id)), { run: run.run, ...(run.agent ? { agent: run.agent } : {}), ...(run.project ? { project: run.project } : {}) }, now);
+    return noteRuleVerdicts(ruleVerdicts(said, rules.map((r) => r.id)), { run: run.run, ...(run.id ? { id: run.id } : {}), ...(run.agent ? { agent: run.agent } : {}), ...(run.project ? { project: run.project } : {}) }, now);
   } catch { return []; }
 }
 
@@ -129,19 +139,42 @@ export function checkRulesAtEnd(run: CheckRun, rules: readonly CheckRule[], ask?
   launch(maybeCheckRules(run, rules, ask, corrected.has(run.run) ? { why: "correction" } : {}));
 }
 
-// A correction or a thumbs-down on a run that may have ended: its agent runs still in mind are
-// checked now. One still going is checked when it ends (a steer, a stop). After a restart nothing
-// is in mind; fallback, when given, is what the caller can rebuild of the run from its records.
-export function checkRulesAfter(run: string, why: "correction" | "down", fallback?: () => { run: CheckRun; rules: CheckRule[] } | null, ask?: CheckAsk): void {
+// A correction or a thumbs-down on an expedition (run) that may have ended: each of its agent runs
+// still in mind is checked now. One still going is checked when it ends (a steer, a stop). After a
+// restart nothing is in mind, so its agent runs are rebuilt from the records (runsFromRecords).
+export function checkRulesAfter(run: string, why: "correction" | "down", ask?: CheckAsk, rebuild: (run: string) => Rebuilt[] = runsFromRecords): void {
   if (!run) return;
   if (why === "correction") { corrected.add(run); capped(corrected, REMEMBERED); } // (for its agent runs still going)
-  const mine = [...recent.values()].filter((r) => r.run.run === run);
-  if (!mine.length) {
-    let rebuilt: { run: CheckRun; rules: CheckRule[] } | null = null;
-    try { rebuilt = fallback?.() ?? null; } catch { /* nothing to go on */ }
-    if (rebuilt) mine.push(rebuilt);
-  }
+  const mine: Rebuilt[] = [...recent.values()].filter((r) => r.run.run === run);
+  if (!mine.length) { try { mine.push(...rebuild(run)); } catch { /* nothing to go on */ } }
   for (const r of mine) launch(maybeCheckRules(r.run, r.rules, ask ?? r.ask, { why }));
+}
+
+// ---------- After a restart: an expedition's agent runs, from the records ----------
+// Each crew member that ran in it is one agent run, as the quest log has it (with its own id, its
+// start, its brief and the start of its report; its tool calls from its trace when that's still
+// there). Its rules are the ones the health log says bore on that run, still in force, and added
+// no later than the run started: never a rule from after it, which it had no chance to follow (often
+// one made from the very correction being judged). A run whose part can't be found, or with no
+// such rules, isn't checked: nothing is guessed.
+export type Rebuilt = { run: CheckRun; rules: CheckRule[]; ask?: CheckAsk };
+export function runsFromRecords(expedition: string): Rebuilt[] {
+  const quests = allQuests().filter((q) => q.expedition === expedition && q.run);
+  if (!quests.length) return [];
+  const health = healthLines().filter((l) => l.by === "bearing" && l.run === expedition);
+  const live = new Map(loadRules().rules.map((r) => [r.id, r]));
+  const out: Rebuilt[] = [];
+  for (const q of quests) {
+    const id = q.run!, agent = id.split(":").at(-2) ?? "";
+    const bore = new Set(health.filter((l) => (l.id ? l.id === id : l.agent === agent)).map((l) => l.rule));
+    const rules = [...bore].flatMap((rid) => { const r = live.get(rid); return r && r.added <= q.time ? [{ id: r.id, text: r.text }] : []; });
+    if (!rules.length || !agent) continue;
+    const messages = q.trace ? readTrace(q.trace).filter((e) => e?.type === "msg" && e.message).map((e) => e.message) : [];
+    const first = messages.find((m: any) => m.role === "user");
+    const said = typeof first?.content === "string" ? first.content : "";
+    out.push({ run: { run: expedition, id, agent, ...(q.project ? { project: q.project } : {}), task: said || q.task, summary: toolSummary(messages), reply: q.result }, rules });
+  }
+  return out;
 }
 
 // For tests: forget every run in mind.
