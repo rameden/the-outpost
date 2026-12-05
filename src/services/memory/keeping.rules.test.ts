@@ -248,3 +248,30 @@ test("About you keeps a floor of 1,000 characters however many camp rules there 
   assert.equal(aboutRoom(500), ABOUT_MAX - 500);
   assert.equal(aboutRoom(15 * 202), 1000, "fifteen long camp rules no longer take it to nothing");
 });
+
+test("an approved add remembers the notes it replaces until they're out; at start, a leftover is taken out once", () => {
+  reset();
+  writeMemory("scout", "- 2026-11-02 Cite every source\n- 2026-11-03 Keep answers short");
+  const p = k.proposeRule({ change: "add", place: "agent:scout", text: "Cite every source with its page", replaces: [{ where: "agent:scout", text: "Cite every source" }] });
+  k.settleProposal(p.id, "approve");
+  const [rule] = R.rulesFor("agent:scout");
+  assert.equal(rule.replaced, undefined, "the notes are out, so the rule forgets them");
+  assert.doesNotMatch(fullMemory("scout"), /Cite every source$/m);
+
+  // The camp went down between saving the rule and taking the note out.
+  const file = R.loadRules();
+  file.rules[0].replaced = [{ where: "agent:scout", text: "Cite every source" }];
+  writeFileSync(R.RULES_PATH, JSON.stringify(file));
+  writeMemory("scout", "- 2026-11-02 Cite every source\n- 2026-11-03 Keep answers short");
+  assert.deepEqual(R.loadRules().rules[0].replaced, [{ where: "agent:scout", text: "Cite every source" }], "the loader passes it through");
+
+  const said: string[] = [];
+  assert.deepEqual(k.finishReplaced((l) => said.push(l)), { removed: 1, rules: 1 });
+  assert.doesNotMatch(fullMemory("scout"), /Cite every source$/m);
+  assert.match(fullMemory("scout"), /Keep answers short/);
+  assert.equal(R.loadRules().rules[0].replaced, undefined);
+  assert.equal(said.length, 1);
+
+  assert.deepEqual(k.finishReplaced((l) => said.push(l)), { removed: 0, rules: 0 }, "a second run does nothing");
+  assert.equal(said.length, 1);
+});

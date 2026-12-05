@@ -565,3 +565,51 @@ test("find in one place doesn't put a group to you again: remembered as not one 
   assert.deepEqual([again.skipped.waiting, again.calls, again.ids], [1, 0, []]);
   assert.equal(k.proposals().length, 1, "nothing proposed twice");
 });
+
+// ---------- Where a crew member's note was kept, and the evidence window ----------
+test("a crew member's note kept in a project's conversation counts as that project's: two of A's notes and Scout's from A make a rule for A", async () => {
+  reset();
+  const c = await import("../projects/conversations.service.ts");
+  const { setProjectNotes } = await import("../projects/projects.service.ts");
+  const { recordTurn } = await import("../../stores/threads.store.ts");
+  const { logKept } = await import("../../stores/memlog.store.ts");
+  const a = c.addProject({ name: "Alpha" });
+  recordTurn({ thread: "ta1", expedition: "ta1", agent: "scout", direct: false, task: "deploy", reply: "done", status: "done" });
+  c.fileConversation("ta1", a.id);
+  setProjectNotes(a.id, "- 2026-11-05 Deploy previews go to the staging bucket\n- 2026-11-06 Deploy previews need the staging token");
+  writeMemory("scout", "- 2026-11-07 Deploy previews: staging bucket, staging token first");
+  logKept("agent:scout", "Deploy previews: staging bucket, staging token first", "remember", "ta1");
+
+  const pieces = E.livePieces().filter((p) => /Deploy previews/.test(p.text));
+  assert.equal(pieces.length, 3);
+  const scouts = pieces.find((p) => p.where === "agent:scout")!;
+  assert.deepEqual([scouts.agent, scouts.project], ["scout", a.id]);
+  assert.equal(E.placeFor(pieces), `project:${a.id}`);
+
+  // Notes from two projects have no one project: camp.
+  const b = c.addProject({ name: "Beta" });
+  assert.equal(E.placeFor(E.piecesFrom([
+    { where: `project:${a.id}`, text: "x", date: "2026-11-05" },
+    { where: `project:${b.id}`, text: "y", date: "2026-11-06" },
+    { where: "agent:scout", text: "z", date: "2026-11-07", project: a.id },
+  ], [])), "camp");
+  // A crew member's note with no project known stays only the crew member's.
+  assert.equal(E.piecesFrom([{ where: "agent:scout", text: "z" }], [])[0].project, undefined);
+  writeMemory("scout", "");
+  setProjectNotes(a.id, "");
+});
+
+test("the night weighs the last 90 days of evidence, and notes however old", () => {
+  reset();
+  assert.equal(E.EVIDENCE_WINDOW_DAYS, 90);
+  const now = Date.parse("2026-12-05T12:00:00.000Z");
+  writeFileSync(EVIDENCE_PATH, [
+    { time: "2026-08-01T09:00:00.000Z", kind: "correction", how: "followup", text: "an old correction about pushing", ref: "signals.jsonl@old" },
+    { time: "2026-11-20T09:00:00.000Z", kind: "correction", how: "followup", text: "a new correction about pushing", ref: "signals.jsonl@new" },
+  ].map((l) => JSON.stringify(l)).join("\n") + "\n");
+  writeMemory("artificer", "- 2025-01-02 A note from long ago about pushing");
+  const texts = E.livePieces(now).map((p) => p.text);
+  assert.ok(texts.includes("a new correction about pushing"));
+  assert.ok(!texts.includes("an old correction about pushing"), "evidence older than 90 days is left out");
+  assert.ok(texts.includes("A note from long ago about pushing"), "notes aren't windowed");
+});

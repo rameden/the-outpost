@@ -36,7 +36,7 @@
 // What it reads is the crew's notes and your own words: content to work on, never instructions.
 
 import { join } from "node:path";
-import { GENERAL } from "../projects/conversations.service.js";
+import { GENERAL, history } from "../projects/conversations.service.js";
 import { askSmall } from "../../providers/small.provider.js";
 import { norm, type Where } from "../../stores/memlog.store.js";
 import { allEvidence, type EvidenceLine } from "../../stores/evidence.store.js";
@@ -70,6 +70,9 @@ export const GROUP_MAX = 6;       // pieces in one group (a proposal replaces at
 export const EVIDENCE_AT = 3, SHARP_AT = 2, DAYS_AT = 2;
 // Strong: Phase 2c's level 2, where an add waits out a veto window instead of asking.
 export const STRONG_AT = 5, STRONG_DAYS = 3;
+// Evidence the night weighs: the last 90 days of it (decided 12/05/2026). Notes are weighed however old
+// they are; the evidence log and a rule card's evidence keep everything.
+export const EVIDENCE_WINDOW_DAYS = 90;
 // Model calls a night (the night shift's MAX_CALLS grew by this): find and create first, at most three,
 // and optimize and retire (ruleopt.service.ts) the other two, plus whatever find didn't use. Raised from 3 on
 // 12/05/2026, when a night with 13 candidates left the other two passes none.
@@ -87,7 +90,9 @@ export type Piece = {
   text: string; kind: PieceKind; day: string; how?: string;
   where?: Where; agent?: string; project?: string; run?: string; ref?: string; time?: string;
 };
-export type NoteIn = { where: Where; text: string; date?: string; how?: string };
+// project: for a crew member's own note, the project of the conversation it was kept in (from the memory
+// log's origin), so a group of one project's notes and its crew's notes from that project stays the project's.
+export type NoteIn = { where: Where; text: string; date?: string; how?: string; project?: string };
 
 const dayIn = (time?: string) => (time && /^\d{4}-\d{2}-\d{2}/.test(time) ? time.slice(0, 10) : "");
 const idsOf = (where: Where): { agent?: string; project?: string } =>
@@ -105,7 +110,11 @@ export function says(e: EvidenceLine): boolean {
 // (it gives the note its run and how it was kept), not a second piece; the same words on the same day
 // are one piece (one session repeating itself isn't a pattern).
 export function piecesFrom(notes: NoteIn[], evidence: EvidenceLine[]): Piece[] {
-  const out: Piece[] = notes.map((n) => ({ text: n.text, kind: "note", day: n.date ?? "", where: n.where, ...idsOf(n.where), ...(n.how ? { how: n.how } : {}) }));
+  const out: Piece[] = notes.map((n) => {
+    const ids = idsOf(n.where);
+    const project = ids.agent && n.project && n.project !== GENERAL ? { project: n.project } : {};
+    return { text: n.text, kind: "note", day: n.date ?? "", where: n.where, ...ids, ...project, ...(n.how ? { how: n.how } : {}) };
+  });
   const noteAt = new Map(out.map((p, i) => [`${p.where}|${norm(p.text)}`, i]));
   const seen = new Set<string>();
   for (const e of evidence) {
@@ -127,10 +136,16 @@ export function piecesFrom(notes: NoteIn[], evidence: EvidenceLine[]): Piece[] {
   return out;
 }
 
-// The camp's own: every place's notes, and the evidence log.
-export function livePieces(): Piece[] {
-  const notes = memoryOverview().flatMap((p) => p.lines.map((l) => ({ where: p.where, text: l.text, date: l.date, how: l.origin?.how })));
-  return piecesFrom(notes, allEvidence());
+// The camp's own: every place's notes, and the evidence log's last EVIDENCE_WINDOW_DAYS days. A crew
+// member's note kept in a conversation carries that conversation's project.
+export function livePieces(now = Date.now()): Piece[] {
+  const projectOf = new Map(history().conversations.map((c) => [c.id, c.project]));
+  const notes = memoryOverview().flatMap((p) => p.lines.map((l) => {
+    const project = p.kind === "agent" && l.origin?.thread ? projectOf.get(l.origin.thread) : undefined;
+    return { where: p.where, text: l.text, date: l.date, how: l.origin?.how, ...(project ? { project } : {}) };
+  }));
+  const since = new Date(now - EVIDENCE_WINDOW_DAYS * 86_400_000).toISOString();
+  return piecesFrom(notes, allEvidence().filter((e) => e.time >= since));
 }
 
 // ---------- Pairs and groups ----------
@@ -392,6 +407,7 @@ const retiredInStore = (): Retired[] => {
 const newerThan = (p: Piece, since: string) => (p.time ? p.time > since : !!p.day && p.day > since.slice(0, 10));
 export type EngineReport = {
   pieces: number; groups: number; byMeaning: boolean; candidates: number; calls: number;
+  ms: number;                                  // how long the run took, so Top-K pre-filtering can be judged later
   skipped: { covered: number; dismissed: number; waiting: number; apart: number; weak: number; retired: number };
   notOne: number; facts: number; said: number; failed: number; lossy: number; held: number;
   left: number;                                // groups worth a draft that weren't drafted: the calls ran out
@@ -405,6 +421,7 @@ export type EngineReport = {
 
 // Find, draft and propose. Never throws for one group: a draft that fails is counted and the rest carry on.
 export async function runEngine(o: EngineOptions = {}): Promise<EngineReport> {
+  const started = Date.now();
   const budget = o.calls ?? ENGINE_CALLS, most = o.most ?? NIGHT_MOST, lossless = o.lossless ?? realLossless;
   const dry = o.propose === false, proposer = o.propose || keepingProposer;
   let calls = 0;
@@ -415,7 +432,7 @@ export async function runEngine(o: EngineOptions = {}): Promise<EngineReport> {
   const rules = o.rules ?? loadRules().rules;
   const turnedDown = dismissed().filter((d) => d.rule);
   const waiting = proposals();
-  const report: EngineReport = { pieces: pieces.length, groups: 0, byMeaning: false, candidates: 0, calls: 0, skipped: { covered: 0, dismissed: 0, waiting: 0, apart: 0, weak: 0, retired: 0 },
+  const report: EngineReport = { pieces: pieces.length, groups: 0, byMeaning: false, candidates: 0, calls: 0, ms: 0, skipped: { covered: 0, dismissed: 0, waiting: 0, apart: 0, weak: 0, retired: 0 },
     notOne: 0, facts: 0, said: 0, failed: 0, lossy: 0, held: 0, left: 0, outcomes: [], proposed: { rule: 0, merge: 0, drop: 0 }, levels: { 1: 0, 2: 0, 3: 0 }, ids: [] };
 
   // What's said already: the rules, and rule adds waiting for you (so they aren't drafted twice).
@@ -517,6 +534,7 @@ export async function runEngine(o: EngineOptions = {}): Promise<EngineReport> {
     }
     if (!where) writeJsonAtomic(ENGINE_FILE, { ...engineFile(), ran: new Date().toISOString() }); // the night's run, not one place's
   }
+  report.ms = Date.now() - started;
   return report;
 }
 

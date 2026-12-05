@@ -38,7 +38,12 @@ export type Rule = {
   added: string;
   approvedBy: ApprovedBy;
   history: RuleEvent[];
+  // The notes its approval takes out (a rule add that replaces notes). Kept until they're gone from their
+  // places, so a crash between saving the rule and editing the notes is finished at the next start
+  // (finishReplaced in keeping.service.ts); then cleared.
+  replaced?: ReplacedNote[];
 };
+export type ReplacedNote = { where: string; text: string };
 // Who let it in: you, on its own (an automatic change, level 1), or nobody said no in its 24 hours (level 2).
 export type ApprovedBy = "you" | "auto" | "unvetoed";
 const APPROVERS: ApprovedBy[] = ["you", "auto", "unvetoed"];
@@ -81,6 +86,8 @@ export function checkText(text: string): string {
 }
 const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 
+const replacedOf = (v: unknown): ReplacedNote[] => (Array.isArray(v) ? v : [])
+  .filter((n: any) => n && typeof n.where === "string" && typeof n.text === "string").map((n: any) => ({ where: n.where, text: n.text }));
 const empty = (): RulesFile => ({ version: 1, rules: [], archive: [], tombstones: [] });
 const isRule = (r: any): r is Rule => !!r && typeof r.id === "string" && typeof r.text === "string" && typeof r.place === "string" && !!kindOf(r.place);
 
@@ -88,7 +95,12 @@ const isRule = (r: any): r is Rule => !!r && typeof r.id === "string" && typeof 
 export function loadRules(): RulesFile {
   const raw = readJsonFile(RULES_PATH, null) as any;
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return empty();
-  const fix = (r: any) => ({ ...r, evidence: Array.isArray(r.evidence) ? r.evidence : [], history: Array.isArray(r.history) ? r.history : [], approvedBy: APPROVERS.includes(r.approvedBy) ? r.approvedBy as ApprovedBy : "you" });
+  const fix = (r: any) => {
+    const { replaced, ...rest } = r;
+    const notes = replacedOf(replaced);
+    return { ...rest, evidence: Array.isArray(r.evidence) ? r.evidence : [], history: Array.isArray(r.history) ? r.history : [], approvedBy: APPROVERS.includes(r.approvedBy) ? r.approvedBy as ApprovedBy : "you",
+      ...(notes.length ? { replaced: notes } : {}) };
+  };
   return {
     version: 1,
     rules: (Array.isArray(raw.rules) ? raw.rules : []).filter(isRule).map(fix),
@@ -141,7 +153,7 @@ function find(file: RulesFile, id: string): Rule {
   return rule;
 }
 
-export function addRule(input: { place: string; text: string; why?: string; skill?: string; evidence?: Evidence[]; approvedBy?: ApprovedBy }): Rule {
+export function addRule(input: { place: string; text: string; why?: string; skill?: string; evidence?: Evidence[]; approvedBy?: ApprovedBy; replaced?: ReplacedNote[] }): Rule {
   const place = checkPlace(input.place);
   const text = checkText(input.text);
   const file = current();
@@ -156,6 +168,7 @@ export function addRule(input: { place: string; text: string; why?: string; skil
     evidence: input.evidence ?? [],
     added: time, approvedBy: input.approvedBy ?? "you",
     history: [{ time, change: "added" }],
+    ...(replacedOf(input.replaced).length ? { replaced: replacedOf(input.replaced) } : {}),
   };
   file.rules.push(rule);
   save(file);
@@ -192,6 +205,16 @@ export function moveRule(id: string, to: string): Rule {
   rule.place = place;
   save(file);
   return rule;
+}
+
+// Its replaced notes are gone from their places: it stops remembering them (in force or archived). True if it held any.
+export function clearReplaced(id: string): boolean {
+  const file = current();
+  const rule = file.rules.find((r) => r.id === id) ?? file.archive.find((r) => r.id === id);
+  if (!rule?.replaced) return false;
+  delete rule.replaced;
+  save(file);
+  return true;
 }
 
 // Out of force, into the archive with the day it was retired. It no longer loads or counts against the cap.
