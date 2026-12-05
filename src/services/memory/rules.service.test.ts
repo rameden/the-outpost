@@ -1,5 +1,7 @@
 // The rule engine (rules.service.ts): grouping, the candidate bar, the place a rule goes, the three
 // outcomes, the lossless retry, "not one thing" being remembered, the night shift's limits, and the
+// automation levels each outcome lands at (a strong add held for the veto, a weaker one asking, a
+// lossless merge or drop made on its own and undoable), and the
 // first run on a camp shaped like today's (the signing, no-push-to-main, smallest-change, show-the-text
 // and no-unasked-commits lessons kept several times over, and the steps for re-signing a pushed commit).
 // The fixtures paraphrase those shapes; none of it is a real camp's text. Meaning is a stand-in that
@@ -19,6 +21,8 @@ const { writeAbout } = await import("../../stores/memlog.store.ts");
 const { EVIDENCE_PATH } = await import("../../stores/evidence.store.ts");
 const { pendingSkills } = await import("../skills/forge.service.ts");
 const { rl } = await import("../../tools/tools.tool.ts");
+const { setMemoryCare } = await import("../outposts/settings.service.ts");
+const { loadAuto } = await import("../../stores/memauto.store.ts");
 after(() => rl.close());
 
 type Piece = import("./rules.service.ts").Piece;
@@ -83,6 +87,8 @@ function reset() {
   writeFileSync(R.RULES_PATH, JSON.stringify({ version: 1, rules: [], archive: [], tombstones: [] }));
   writeFileSync("camp/memory-proposals.json", "[]");
   writeFileSync("camp/memory-dismissed.json", "[]");
+  rmSync("camp/memory-auto.json", { force: true });
+  setMemoryCare({ auto: "notes+rules" });
   rmSync("camp/rule-engine.json", { force: true });
   rmSync(EVIDENCE_PATH, { force: true });
   rmSync(N.NIGHT_DIR, { recursive: true, force: true });
@@ -185,23 +191,27 @@ test("one finder, three outcomes: a rule, merged notes, and a note a rule alread
   const rule = r.outcomes.find((o) => o.kind === "rule")!;
   assert.ok(rule.kind === "rule" && rule.replaces.length === 2 && rule.evidence.length === 3 && !rule.strong);
 
-  // Proposed through keeping's own: an add, a merge of the two notes, and the rule with the note it replaces.
+  // Proposed through keeping's own, each through the levels: the add (three pieces, not strong) asks; the
+  // merge and the drop are lossless, so they're made on their own, logged, and can be undone.
   const live = await E.runEngine({ pieces, rules: [sign], likeness: byTopic, ask: drafter() });
-  assert.deepEqual(live.proposed, { rule: 1, merge: 1, drop: 1 });
+  assert.deepEqual([live.proposed, live.levels], [{ rule: 1, merge: 1, drop: 1 }, { 1: 2, 2: 0, 3: 1 }]);
   const waiting = k.proposals();
-  const add = waiting.find((p) => p.kind === "rule" && p.change === "add")!;
-  assert.ok(add.kind === "rule");
+  assert.equal(waiting.length, 1, "only the add waits");
+  const add = waiting[0];
+  assert.ok(add.kind === "rule" && add.change === "add");
   assert.deepEqual([add.place, add.after, add.by, add.replaces.length, add.evidence.map((e) => e.kind)], ["camp", RULES.push, "engine", 0, ["note", "note", "correction"]],
     "(the notes it names aren't in those files, so nothing is taken out)");
-  const merge = waiting.find((p) => p.kind === "merge")!;
-  assert.ok(merge.kind === "merge" && merge.where === "agent:scout" && merge.text === "Merged: deploy");
-  const drop = waiting.find((p) => p.kind === "rule" && p.change === "reword")!;
-  assert.ok(drop.kind === "rule");
-  assert.deepEqual([drop.rules, drop.after, drop.replaces], [[sign.id], sign.text, [{ where: "agent:artificer", text: "Sign each commit you make with git commit -S" }]]);
-  // Approving the drop keeps the rule as it is and takes the note out.
-  k.settleProposal(drop.id, "approve");
-  assert.equal(fullMemory("artificer"), "");
-  assert.equal(R.loadRules().rules[0].text, sign.text);
+  assert.deepEqual([add.level, add.mark?.kind, add.mark?.evidence, !!add.hold], [3, "rule-add", { pieces: 3, days: 3, strong: true }, false]);
+  assert.equal(fullMemory("scout").trim(), `- 2026-11-05 Merged: deploy`, "the two notes merged");
+  assert.equal(fullMemory("artificer"), "", "the note the rule says is gone");
+  assert.equal(R.loadRules().rules[0].text, sign.text, "and the rule is as it was");
+  const made = loadAuto().changes;
+  assert.deepEqual(made.map((c) => [c.kind, c.level, c.from]).sort(), [["note-covered", 1, "engine"], ["note-merge", 1, "engine"]]);
+  // Undone: the notes come back as they were.
+  for (const c of made) k.undoChange(c.id);
+  assert.match(fullMemory("scout"), /staging bucket[\s\S]*staging token|staging token[\s\S]*staging bucket/);
+  assert.match(fullMemory("artificer"), /^- 2026-11-02 Sign each commit you make with git commit -S$/m);
+  writeMemory("artificer", "");
 
   // Run again: what's waiting isn't drafted twice.
   const again = await E.runEngine({ pieces, rules: R.loadRules().rules, likeness: byTopic, ask: drafter() });
@@ -209,16 +219,32 @@ test("one finder, three outcomes: a rule, merged notes, and a note a rule alread
   assert.ok(again.skipped.waiting + again.skipped.covered >= 1);
 });
 
-test("a merge of three notes into two has no proposal of its own yet: it's held, not forced into a pair", async () => {
+test("a merge of three notes into two is one merge, made on its own when nothing is lost and asking when something is", async () => {
   reset();
+  writeMemory("scout", "- 2026-11-05 Deploy one\n- 2026-11-05 Deploy two\n- 2026-11-05 Deploy three");
   const pieces = [note("agent:scout", "Deploy one", 5), note("agent:scout", "Deploy two", 5), note("agent:scout", "Deploy three", 5)];
   const ask = async () => JSON.stringify({ one: true, outcome: "notes", notes: [{ text: "Deploy one and two", from: [1, 2] }, { text: "Deploy three", from: [3] }] });
   const r = await E.runEngine({ pieces, rules: [], likeness: byTopic, ask });
-  assert.deepEqual([found(r), r.held, r.ids.length], [["merge agent:scout"], 1, 0]);
+  assert.deepEqual([found(r), r.held, r.ids.length, r.levels[1]], [["merge agent:scout"], 0, 1, 1]);
+  assert.equal(fullMemory("scout").trim(), "- 2026-11-05 Deploy one and two\n- 2026-11-05 Deploy three");
+  k.undoChange(loadAuto().changes[0].id);
+  assert.equal(fullMemory("scout").split("\n").filter(Boolean).length, 3);
+
   // Not fewer lines than went in: not a merge at all.
   const same = await E.runEngine({ pieces, rules: [], likeness: byTopic, propose: false,
     ask: async () => JSON.stringify({ one: true, outcome: "notes", notes: [1, 2, 3].map((i) => ({ text: `Deploy ${i}`, from: [i] })) }) });
   assert.deepEqual([same.outcomes.length, same.failed], [0, 1]);
+
+  // One that drops a specific (here a flag) gets past a lenient engine check, but keeping's own check
+  // catches it: it asks, with what went missing on its card.
+  reset();
+  writeMemory("scout", "- 2026-11-05 Deploy with `--prod`\n- 2026-11-05 Deploy two");
+  const lossy = await E.runEngine({ pieces: [note("agent:scout", "Deploy with `--prod`", 5), note("agent:scout", "Deploy two", 5)], rules: [], likeness: byTopic, lossless: () => true,
+    ask: async () => JSON.stringify({ one: true, outcome: "notes", notes: [{ text: "Deploy carefully", from: [1, 2] }] }) });
+  assert.deepEqual(lossy.levels, { 1: 0, 2: 0, 3: 1 });
+  const p = k.proposals()[0];
+  assert.ok(p.kind === "merge" && p.level === 3 && p.lossless?.missing.includes("--prod"));
+  assert.equal(fullMemory("scout").split("\n").filter(Boolean).length, 2, "nothing changed");
 });
 
 // ---------- The lossless check ----------
@@ -313,6 +339,77 @@ test("a group you turned down as a rule isn't drafted again", async () => {
 });
 
 // ---------- The night shift ----------
+// ---------- The levels ----------
+test("each outcome lands at its level: a strong add waits out the veto and is then made, a weaker one asks", async () => {
+  reset();
+  const pieces = [
+    // strong: five pieces over five days, with corrections
+    note("about", "Main is never pushed to directly", 1), note("agent:quartermaster", "Don't push to main, open a pull request", 2),
+    ev("correction", "you pushed to main again", 3), ev("correction", "you pushed to main without a PR", 4), ev("rating", "pushed straight to main", 5),
+    // a candidate, but three pieces and none of them a correction
+    note("about", "Make the smallest safe change you can", 1), note("agent:quartermaster", "Aim for the smallest safe change", 2), ev("kept", "The smallest safe change wins", 3),
+  ];
+  // A dry run says the level each would get, and changes nothing.
+  const dry = await E.runEngine({ pieces, rules: [], likeness: byTopic, ask: drafter(), propose: false });
+  assert.deepEqual([found(dry).sort(), dry.levels, k.proposals().length], [[`rule camp: ${RULES.push}`, `rule camp: ${RULES.small}`].sort(), { 1: 0, 2: 1, 3: 1 }, 0]);
+
+  const r = await E.runEngine({ pieces, rules: [], likeness: byTopic, ask: drafter() });
+  assert.deepEqual(r.levels, { 1: 0, 2: 1, 3: 1 });
+  const push = k.proposals().find((p) => p.kind === "rule" && p.after === RULES.push)!;
+  const small = k.proposals().find((p) => p.kind === "rule" && p.after === RULES.small)!;
+  assert.deepEqual([push.level, push.mark?.evidence, small.level, !!small.hold], [2, { pieces: 5, days: 5, strong: true }, 3, false]);
+  const until = Date.parse(push.hold!.until);
+  assert.ok(Math.abs(until - Date.now() - 24 * 3_600_000) < 60_000, "held for 24 hours");
+  assert.equal(R.rulesFor("camp").length, 0, "nothing added yet");
+  assert.equal(k.applyDue(), 0, "not before its 24 hours are up");
+  assert.equal(k.applyDue(until + 1), 1);
+  assert.deepEqual(R.rulesFor("camp").map((x) => x.text), [RULES.push], "added once you didn't say no");
+  assert.deepEqual(loadAuto().changes.map((c) => [c.kind, c.level, c.how, c.from]), [["rule-add", 2, "unvetoed", "engine"]]);
+  assert.deepEqual(k.proposals().map((p) => p.id), [small.id], "the weaker add still asks");
+
+  // Turned off in Settings: even the strong add asks.
+  reset();
+  setMemoryCare({ auto: "notes" });
+  const off = await E.runEngine({ pieces, rules: [], likeness: byTopic, ask: drafter() });
+  assert.deepEqual(off.levels, { 1: 0, 2: 0, 3: 2 });
+});
+
+test("a drop of a note a rule already says: made on its own when the rule keeps every specific, undoable; asking when it doesn't; not put again once you keep the note", async () => {
+  reset();
+  const sign = R.addRule({ place: "camp", text: "Sign every commit with `git commit -S`" });
+  writeMemory("artificer", "- 2026-11-02 Sign each commit with `git commit -S`");
+  writeMemory("scout", "- 2026-11-03 Sign your commits");
+  const pieces = [note("agent:artificer", "Sign each commit with `git commit -S`", 2), note("agent:scout", "Sign your commits", 3)];
+  const r = await E.runEngine({ pieces, rules: [sign], likeness: byTopic, ask: drafter() });
+  assert.deepEqual([r.proposed.drop, r.levels, r.calls], [1, { 1: 1, 2: 0, 3: 0 }, 0]);
+  assert.deepEqual([fullMemory("artificer"), fullMemory("scout")], ["", ""], "both notes out, from two places at once");
+  const [c] = loadAuto().changes;
+  assert.deepEqual([c.kind, c.level, c.notes.map((n) => n.where).sort()], ["note-covered", 1, ["agent:artificer", "agent:scout"]]);
+  assert.match(c.says, /^Dropped 2 notes: a rule says them/);
+  k.undoChange(c.id);
+  assert.match(fullMemory("artificer"), /^- 2026-11-02 Sign each commit with `git commit -S`$/m);
+  assert.match(fullMemory("scout"), /^- 2026-11-03 Sign your commits$/m);
+
+  // A rule that leaves out what the note says: the engine's own check holds it back...
+  reset();
+  const bare = R.addRule({ place: "camp", text: "Sign every commit" });
+  writeMemory("artificer", "- 2026-11-02 Sign each commit with `git commit -S`");
+  const one = [note("agent:artificer", "Sign each commit with `git commit -S`", 2)];
+  const held = await E.runEngine({ pieces: one, rules: [bare], likeness: byTopic, ask: drafter() });
+  assert.deepEqual([held.lossy, held.ids.length], [1, 0]);
+  // ...and past a lenient one, keeping's check makes it ask, with what's missing on its card.
+  const asks = await E.runEngine({ pieces: one, rules: [bare], likeness: byTopic, ask: drafter(), lossless: () => true });
+  assert.deepEqual(asks.levels, { 1: 0, 2: 0, 3: 1 });
+  const p = k.proposals()[0];
+  assert.ok(p.kind === "drop" && p.level === 3 && p.rule.id === bare.id && p.lossless?.missing.includes("git commit -S"));
+  assert.match(fullMemory("artificer"), /git commit -S/, "nothing changed");
+  // Run again while it waits: not put twice. Kept: not put to you again.
+  assert.equal((await E.runEngine({ pieces: one, rules: [bare], likeness: byTopic, ask: drafter(), lossless: () => true })).outcomes.length, 0);
+  k.settleProposal(p.id, "dismiss");
+  assert.deepEqual([k.proposals().length, fullMemory("artificer").includes("git commit -S")], [0, true]);
+  assert.equal((await E.runEngine({ pieces: one, rules: [bare], likeness: byTopic, ask: drafter(), lossless: () => true })).outcomes.length, 0);
+});
+
 test("the night shift: three calls for the engine after its tidies, at most five proposals, the strongest first", async () => {
   reset();
   // Three rules, each already saying notes in some places (three drops, no model), and three candidates to draft.
@@ -338,8 +435,9 @@ test("the night shift: three calls for the engine after its tidies, at most five
   const waiting = k.proposals().filter((p) => p.kind === "rule");
   const first = waiting.find((p) => p.id === record.rules!.ids[0])!;
   assert.ok(first.kind === "rule" && first.after === RULES.push, "the strongest first: five pieces over five days with corrections");
-  const raw = JSON.parse(readFileSync("camp/memory-proposals.json", "utf8")) as any[];
-  assert.deepEqual(raw.filter((p) => p.strong).map((p) => p.after), [RULES.push], "only it meets the level-2 bar, and says so");
+  assert.deepEqual([first.level, first.mark?.evidence?.strong, !!first.hold], [2, true, true], "only it meets the level-2 bar: held for your veto");
+  assert.ok(waiting.filter((p) => p.id !== first.id).every((p) => p.level === 3), "the other adds ask");
+  assert.deepEqual(record.rules!.levels, { 1: 2, 2: 1, 3: 2 }, "the two drops made on their own");
 
   // With your usage limit used up: no model calls, but drops need none.
   reset();
@@ -400,8 +498,7 @@ test("the first run on today's shape of memory proposes the standing rules it ke
   const sign = adds.find((p) => p.after === RULES.sign)!;
   assert.deepEqual([sign.place, sign.replaces.map((n) => n.where).sort()], ["camp", ["about", "agent:artificer", "agent:quartermaster"]]);
   assert.ok(sign.evidence.some((e) => e.kind === "correction"));
-  const raw = JSON.parse(readFileSync("camp/memory-proposals.json", "utf8")) as any[];
-  assert.ok(raw.find((p) => p.after === RULES.sign).strong);
+  assert.deepEqual([sign.level, !!sign.hold], [2, true], "strong: held for your veto, not asked");
   const amend = adds.find((p) => p.after === RULES.amend)!;
   assert.equal(amend.place, "agent:artificer");
   assert.ok(pendingSkills().some((s: any) => JSON.stringify(s).includes("signed-amend")), "the steps wait for review as a skill");

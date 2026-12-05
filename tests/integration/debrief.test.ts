@@ -87,6 +87,20 @@ test("a debrief is due once the ticket is done, and what it proposes waits for y
   assert.deepEqual((await D.runDebrief(ticket.key, async () => answer)).proposed, [], "what's kept or already waiting isn't proposed again");
 });
 
+test("the model is shown the notes about the ticket's work, however old, and the rules in force, not the newest 3,000 characters", async () => {
+  const { writeMemory } = await import("../../src/services/memory/memory.service.ts");
+  const R = await import("../../src/stores/rules.store.ts");
+  const filler = Array.from({ length: 60 }, (_, i) => `- 2026-02-${String((i % 27) + 1).padStart(2, "0")} Calendar invites go out from the shared inbox, batch ${i + 1}`);
+  writeMemory("quartermaster", ["- 2026-01-02 An Open button on a report card needs a test quest of its own", ...filler].join("\n"));
+  R.addRule({ place: "camp", text: "Never push to main: open a pull request" });
+  let asked = "";
+  await D.runDebrief(ticket.key, async (_s, p) => { asked = p; return answer; });
+  const known = asked.slice(asked.indexOf("Already in the notes:"));
+  assert.ok(filler.join("\n").length > 3000, "(the old note is past the newest 3,000 characters)");
+  assert.match(known, /An Open button on a report card needs a test quest of its own/);
+  assert.match(known, /Rules already in force \(loaded in every prompt\):\n- Never push to main: open a pull request/);
+});
+
 test("work that's still running isn't debriefed", async () => {
   const busy = createTicket({ title: "Still going", status: "done" });
   turn("still-going", ago(5), `Work on ${busy.key}`, { ticket: busy.key, status: "running", reply: "" });

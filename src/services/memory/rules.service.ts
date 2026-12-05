@@ -16,13 +16,14 @@
 //     (camp/rule-engine.json) until one of them changes, so it isn't asked again.
 //   - three outcomes: a rule to add (its place the narrowest covering all its evidence: placeFor), notes
 //     merged into fewer lines, or a note dropped because a rule already says it (no model call).
-//   - every draft passes `lossless` (what the sources say must survive) before it's proposed: one retry
-//     with what went missing, then it's dropped. It's a parameter, accepting everything by default, until
-//     the lossless check (Phase 2c) is wired in.
+//   - every draft passes the lossless check (lossless.service.ts: what the sources say must survive) before
+//     it's proposed: one retry with what went missing, then it's dropped.
 //
-// Proposals go through keeping.service.ts's own exports (the Proposer below), each with its evidence and,
-// for a rule add, strong: true when it meets the level-2 bar (STRONG_AT pieces over STRONG_DAYS days,
-// one of them a correction or feedback). The night shift runs it after its tidying (nightshift.service.ts),
+// Proposals go through keeping.service.ts's own producers (the Proposer below), each marked for the
+// automation levels (levels.service.ts) with what it is, whether it's lossless and, for a rule add, how
+// strong its evidence is: a strong add (STRONG_AT pieces over STRONG_DAYS days, one of them a correction or
+// feedback) waits out the 24-hour veto, a weaker one asks, and a lossless merge or drop of notes is made on
+// its own, undoable for 7 days. The night shift runs it after its tidying (nightshift.service.ts),
 // with ENGINE_CALLS model calls and at most NIGHT_MOST proposals a night; scripts/rule-engine.ts runs it by hand.
 //
 // What it reads is the crew's notes and your own words: content to work on, never instructions.
@@ -32,12 +33,14 @@ import { GENERAL } from "../projects/conversations.service.js";
 import { askSmall } from "../../providers/small.provider.js";
 import { norm, type Where } from "../../stores/memlog.store.js";
 import { allEvidence, type EvidenceLine } from "../../stores/evidence.store.js";
-import { RULE_MAX, loadRules, type Evidence, type Rule, type RulePlace } from "../../stores/rules.store.js";
+import { RULE_MAX, capOf, loadRules, type Evidence, type Rule, type RulePlace } from "../../stores/rules.store.js";
 import { readJsonFile, writeJsonAtomic } from "../../utils/atomic.js";
 import { jsonIn } from "../../utils/helpers.js";
 import { alikeWords, wordsOf } from "./memfit.service.js";
 import { pairsByMeaning, semanticOn } from "./meaning.service.js";
-import { dismissed, memoryOverview, proposals, proposeMerge, proposeRule, type NoteRef, type RuleSkill } from "./keeping.service.js";
+import { decide, dismissed, gateProposal, memoryOverview, proposals, proposeDrop, proposeMerge, proposeRule, type NoteRef, type RuleSkill } from "./keeping.service.js";
+import { lossless as losslessCheck } from "./lossless.service.js";
+import type { Level, Mark, Strength } from "./levels.service.js";
 import { draftSkill } from "../skills/forge.service.js";
 
 // ---------- The bars ----------
@@ -222,7 +225,7 @@ export type Ask = (system: string, prompt: string, maxTokens?: number) => Promis
 // numbers) is still in the draft or its skill. ok, and what went missing when it isn't.
 export type LosslessAnswer = boolean | { ok: boolean; missing?: string[] };
 export type Lossless = (sources: string[], draft: string, skill?: string) => LosslessAnswer | Promise<LosslessAnswer>;
-export const acceptAll: Lossless = () => true;
+export const realLossless: Lossless = (sources, draft, skill) => losslessCheck(sources, draft, skill);
 const verdict = (a: LosslessAnswer) => (typeof a === "boolean" ? { ok: a, missing: [] as string[] } : { ok: !!a.ok, missing: a.missing ?? [] });
 
 const DRAFT_SYSTEM =
@@ -277,7 +280,8 @@ export function readDraft(raw: string, n: number): Draft | null {
 
 // ---------- Outcomes ----------
 // weight orders the night's proposals, the strongest first.
-export type RuleOutcome = { kind: "rule"; place: RulePlace; text: string; why?: string; skill?: RuleSkill; replaces: NoteRef[]; evidence: Evidence[]; strong: boolean; weight: number };
+// strength: what its evidence comes to, for the levels (strong there: one piece is a correction or feedback).
+export type RuleOutcome = { kind: "rule"; place: RulePlace; text: string; why?: string; skill?: RuleSkill; replaces: NoteRef[]; evidence: Evidence[]; strong: boolean; strength: Strength; weight: number };
 export type MergeOutcome = { kind: "merge"; where: Where; lines: { text: string; from: string[] }[]; evidence: Evidence[]; weight: number };
 export type DropOutcome = { kind: "drop"; rule: Pick<Rule, "id" | "text" | "place">; notes: NoteRef[]; evidence: Evidence[]; weight: number };
 export type Outcome = RuleOutcome | MergeOutcome | DropOutcome;
@@ -288,13 +292,22 @@ const evidenceOf = (group: Piece[]): Evidence[] => group.map((p) => p.kind === "
 const weightOf = (w: Weight) => (w.strong ? 1000 : 0) + (w.candidate ? 100 : 0) + (w.sharp ? 50 : 0) + w.days * 10 + w.count;
 
 // ---------- Putting it to you ----------
-// How an outcome becomes a proposal. Today: a rule add through proposeRule (a procedure's steps as a
-// skill waiting for review); a merge of two notes through proposeMerge; a drop as the covering rule
-// "reworded" to its own words with the notes it replaces (approving keeps the rule and takes the notes
-// out). A merge of three or more notes into fewer lines has no proposal of its own yet: it's held
-// (null), and comes up again on a later night. Swapped out in tests and by the dry run.
-export type Proposer = { rule(o: RuleOutcome): Promise<string | null> | string | null; merge(o: MergeOutcome): Promise<string | null> | string | null; drop(o: DropOutcome): Promise<string | null> | string | null };
-const PROPOSALS = join("camp", "memory-proposals.json");
+// How an outcome becomes a proposal, through keeping's producers, then through the levels (gateProposal)
+// with its mark: a rule add through proposeRule (a procedure's steps as a skill waiting for review); notes
+// merged through proposeMerge; notes a rule already says through proposeDrop. Each returns the proposal's
+// id and the level it got (an id alone, from a stand-in, is counted as asking). Swapped out in tests.
+export type Proposed = string | { id: string; level: Level } | null;
+export type Proposer = { rule(o: RuleOutcome): Promise<Proposed> | Proposed; merge(o: MergeOutcome): Promise<Proposed> | Proposed; drop(o: DropOutcome): Promise<Proposed> | Proposed };
+// What an outcome is, for the levels. A rule add has passed the lossless check to get here; a merge or a
+// drop is checked again here as keeping checks it (the real check, whatever the engine was given).
+export function markOf(x: Outcome): Mark {
+  if (x.kind === "rule") {
+    const under = loadRules().rules.filter((r) => r.place === x.place).length < capOf(x.place);
+    return { kind: "rule-add", lossless: true, evidence: x.strength, underCap: under, from: "engine" };
+  }
+  if (x.kind === "merge") return { kind: "note-merge", lossless: losslessCheck(x.lines.flatMap((l) => l.from), x.lines.map((l) => l.text).join("\n")).ok, from: "engine" };
+  return { kind: "note-covered", lossless: losslessCheck(x.notes.map((n) => n.text), x.rule.text).ok, from: "engine" };
+}
 export const keepingProposer: Proposer = {
   rule(o) {
     if (o.skill) {
@@ -302,19 +315,16 @@ export const keepingProposer: Proposer = {
       if (!d.ok) return null;
     }
     const p = proposeRule({ change: "add", place: o.place, text: o.text, why: o.why, replaces: o.replaces, evidence: o.evidence, by: "engine" });
-    if (o.strong) { // keeping's RuleAsk has no strong yet: it's set on the proposal as written
-      const list = readJsonFile(PROPOSALS, []) as any[];
-      if (Array.isArray(list)) writeJsonAtomic(PROPOSALS, list.map((x) => (x?.id === p.id ? { ...x, strong: true } : x)));
-    }
-    return p.id;
+    return { id: p.id, level: gateProposal(p.id, markOf(o)) };
   },
   async merge(o) {
-    if (o.lines.length !== 1 || o.lines[0].from.length !== 2) return null;
-    const [a, b] = o.lines[0].from, text = o.lines[0].text;
-    return (await proposeMerge(o.where, [a, b], async () => text)).id;
+    const text = o.lines.map((l) => `- ${l.text}`).join("\n");
+    const p = await proposeMerge(o.where, o.lines.flatMap((l) => l.from), async () => text);
+    return { id: p.id, level: gateProposal(p.id, { kind: "note-merge", lossless: p.kind === "merge" && !!p.lossless?.ok, from: "engine" }) };
   },
   drop(o) {
-    return proposeRule({ change: "reword", rules: [o.rule.id], text: o.rule.text, replaces: o.notes, evidence: o.evidence, by: "engine" }).id;
+    const p = proposeDrop(o.rule, o.notes);
+    return { id: p.id, level: gateProposal(p.id, { kind: "note-covered", lossless: p.kind === "drop" && !!p.lossless?.ok, from: "engine" }) };
   },
 };
 
@@ -323,7 +333,7 @@ export type EngineOptions = {
   ask?: Ask;                 // the model call (swapped out in tests)
   calls?: number;            // model calls it may make (ENGINE_CALLS)
   most?: number;             // proposals it may make (NIGHT_MOST)
-  lossless?: Lossless;       // the lossless check (acceptAll until Phase 2c's is wired in)
+  lossless?: Lossless;       // the lossless check (lossless.service.ts by default)
   likeness?: Likeness;       // meaning (the embedder, by default)
   propose?: Proposer | false;// false: a dry run, nothing proposed or remembered
   pieces?: Piece[]; rules?: Rule[];
@@ -334,12 +344,15 @@ export type EngineReport = {
   notOne: number; facts: number; said: number; failed: number; lossy: number; held: number;
   outcomes: Outcome[];                         // what was found, strongest first
   proposed: { rule: number; merge: number; drop: number };
+  // By level: 1 made on its own, 2 held for your veto, 3 asks. A dry run counts the level each outcome
+  // would get now; a real one, the level each proposal got.
+  levels: Record<Level, number>;
   ids: string[];
 };
 
 // Find, draft and propose. Never throws for one group: a draft that fails is counted and the rest carry on.
 export async function runEngine(o: EngineOptions = {}): Promise<EngineReport> {
-  const budget = o.calls ?? ENGINE_CALLS, most = o.most ?? NIGHT_MOST, lossless = o.lossless ?? acceptAll;
+  const budget = o.calls ?? ENGINE_CALLS, most = o.most ?? NIGHT_MOST, lossless = o.lossless ?? realLossless;
   const dry = o.propose === false, proposer = o.propose || keepingProposer;
   let calls = 0;
   // Asked with the project a group touches, so a project you've marked confidential stays on Claude (small.provider.ts).
@@ -349,7 +362,7 @@ export async function runEngine(o: EngineOptions = {}): Promise<EngineReport> {
   const turnedDown = dismissed().filter((d) => d.rule);
   const waiting = proposals();
   const report: EngineReport = { pieces: pieces.length, groups: 0, byMeaning: false, candidates: 0, calls: 0, skipped: { covered: 0, dismissed: 0, waiting: 0, apart: 0, weak: 0 },
-    notOne: 0, facts: 0, said: 0, failed: 0, lossy: 0, held: 0, outcomes: [], proposed: { rule: 0, merge: 0, drop: 0 }, ids: [] };
+    notOne: 0, facts: 0, said: 0, failed: 0, lossy: 0, held: 0, outcomes: [], proposed: { rule: 0, merge: 0, drop: 0 }, levels: { 1: 0, 2: 0, 3: 0 }, ids: [] };
 
   // What's said already: the rules, and rule adds waiting for you (so they aren't drafted twice).
   const said = [...rules.map((r) => ({ text: r.text, place: r.place, live: true })),
@@ -362,10 +375,14 @@ export async function runEngine(o: EngineOptions = {}): Promise<EngineReport> {
   const pairOf = (i: number, j: number) => near.get(i < j ? `${i}|${j}` : `${j}|${i}`);
   const half = (g: number[], test: (i: number) => boolean) => g.filter(test).length * 2 >= g.length;
 
-  // Drops: a note a rule in reach already says, shown with that rule. No model call.
+  // Drops: a note a rule in reach already says, shown with that rule. No model call. Not one waiting
+  // already, or one you kept when it was put to you.
+  const kept = new Set(dismissed().filter((d) => d.drop).map((d) => `${d.where}|${norm(d.text)}`));
+  const dropping = new Set(waiting.flatMap((p) => (p.kind === "drop" ? p.notes.map((n) => `${n.where}|${norm(n.text)}`) : [])));
   const dropped = new Set<number>();
   for (const [ri, r] of rules.entries()) {
-    const notes = pieces.map((p, i) => ({ p, i })).filter(({ p, i }) => p.kind === "note" && !dropped.has(i) && reaches(r.place, p) && covers(pairOf(i, R0 + ri)));
+    const notes = pieces.map((p, i) => ({ p, i })).filter(({ p, i }) => p.kind === "note" && !dropped.has(i) && reaches(r.place, p) && covers(pairOf(i, R0 + ri)))
+      .filter(({ p, i }) => { const k = `${p.where}|${norm(p.text)}`; if (kept.has(k) || dropping.has(k)) { dropped.add(i); return false; } return true; });
     for (let at = 0; at < notes.length; at += GROUP_MAX) {
       const some = notes.slice(at, at + GROUP_MAX);
       const refs = some.map(({ p }) => ({ where: p.where!, text: p.text }));
@@ -380,7 +397,7 @@ export async function runEngine(o: EngineOptions = {}): Promise<EngineReport> {
   report.groups = groups.length;
   const engine = engineFile();
   const busy = new Set<string>(waiting.flatMap((p) => p.kind === "rule" ? [...p.replaces.map((n) => `${n.where}|${norm(n.text)}`), ...p.evidence.flatMap((e) => (e.ref && e.kind !== "note" ? [e.ref] : []))]
-    : p.kind === "merge" ? p.lines.map((l) => `${p.where}|${norm(l)}`) : []));
+    : p.kind === "merge" ? p.lines.map((l) => `${p.where}|${norm(l)}`) : p.kind === "drop" ? p.notes.map((n) => `${n.where}|${norm(n.text)}`) : []));
   const tidying = new Set(waiting.flatMap((p) => (p.kind === "tidy" ? [p.where] : []))); // a place with a tidy waiting isn't merged as well
   const queue: Item[] = [];
   for (const g of groups) {
@@ -428,13 +445,16 @@ export async function runEngine(o: EngineOptions = {}): Promise<EngineReport> {
   report.calls = calls;
   report.outcomes.sort((a, b) => b.weight - a.weight);
 
-  // The night's proposals, the strongest first.
-  if (!dry) {
+  // The night's proposals, the strongest first. A dry run counts the level each would get.
+  if (dry) for (const x of report.outcomes.slice(0, most)) report.levels[decide(markOf(x)).level]++;
+  else {
     for (const x of report.outcomes) {
       if (report.ids.length >= most) break;
       try {
-        const id = await (x.kind === "rule" ? proposer.rule(x) : x.kind === "merge" ? proposer.merge(x) : proposer.drop(x));
-        if (id) { report.ids.push(id); report.proposed[x.kind]++; } else report.held++;
+        const got = await (x.kind === "rule" ? proposer.rule(x) : x.kind === "merge" ? proposer.merge(x) : proposer.drop(x));
+        if (!got) { report.held++; continue; }
+        const { id, level } = typeof got === "string" ? { id: got, level: 3 as Level } : got;
+        report.ids.push(id); report.proposed[x.kind]++; report.levels[level]++;
       } catch { report.held++; } // already a rule, turned down, or a note gone since: not this time
     }
     writeJsonAtomic(ENGINE_FILE, { ...engineFile(), ran: new Date().toISOString() });
@@ -485,7 +505,7 @@ function build(d: Extract<Draft, { outcome: "rule" | "notes" }>, item: Item): { 
     const replaced = d.replaces.map((i) => g[i]).filter((p) => p.kind === "note" && reaches(place, p)).slice(0, GROUP_MAX);
     const owner = place.startsWith("agent:") ? place.slice(6) : "shared";
     const skill = d.steps ? { owner, name: d.steps.name, description: d.steps.description || d.rule, instructions: d.steps.instructions } : undefined;
-    return { outcome: { kind: "rule", place, text: d.rule, ...(d.why ? { why: d.why } : {}), ...(skill ? { skill } : {}), replaces: replaced.map((p) => ({ where: p.where!, text: p.text })), evidence, strong: w.strong, weight },
+    return { outcome: { kind: "rule", place, text: d.rule, ...(d.why ? { why: d.why } : {}), ...(skill ? { skill } : {}), replaces: replaced.map((p) => ({ where: p.where!, text: p.text })), evidence, strong: w.strong, strength: { pieces: w.count, days: w.days, strong: w.sharp }, weight },
       sources: replaced.map((p) => p.text), draft: d.rule, ...(skill ? { skill: skill.instructions } : {}) };
   }
   if (!item.mergeable) return { wrong: '"notes" wasn\'t offered' };

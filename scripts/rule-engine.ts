@@ -5,9 +5,12 @@
 //
 //   npx tsx scripts/rule-engine.ts [outpost folder] [--dry-run] [--calls 12] [--most 12]
 //
-// --dry-run: drafts with the model and prints how many of each outcome it would propose, and proposes
-// and remembers nothing (the embedder may still keep vectors for lines it hadn't seen). Without it, the
-// proposals wait in the Memory panel's inbox. Prints counts only, never the memory's words.
+// --dry-run: drafts with the model and prints how many of each outcome it would propose, and at which
+// automation level, and proposes and remembers nothing (the embedder may still keep vectors for lines it
+// hadn't seen). Without it, each proposal goes through the levels: a lossless merge or drop is made on its
+// own (undoable for 7 days), a strong rule add is held 24 hours for your veto, the rest wait in the Memory
+// panel's inbox. Drafts are checked with the lossless check (lossless.service.ts). Prints counts only,
+// never the memory's words.
 
 import { resolve } from "node:path";
 
@@ -25,5 +28,6 @@ console.log([
   `Skipped: ${Object.entries(r.skipped).map(([k, v]) => `${k} ${v}`).join(", ")}. Not one thing: ${r.notOne}; facts, not a rule: ${r.facts}; a rule says it already: ${r.said}; unusable drafts: ${r.failed}; lost something: ${r.lossy}.`,
   `${dry ? "Would propose" : "Found"}: ${count("rule")} rules (${r.outcomes.filter((o) => o.kind === "rule" && o.strong).length} strong, ${r.outcomes.filter((o) => o.kind === "rule" && o.skill).length} with a skill), ${count("merge")} merges, ${count("drop")} drops.`,
   ...(dry ? [] : [`Proposed: ${r.proposed.rule} rules, ${r.proposed.merge} merges, ${r.proposed.drop} drops; held: ${r.held}.`]),
+  `By level${dry ? ", as it would be now" : ""}: ${r.levels[1]} made on their own, ${r.levels[2]} held 24 hours for a veto, ${r.levels[3]} asking.`,
 ].join("\n"));
 process.exit(0);

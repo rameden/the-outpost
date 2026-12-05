@@ -494,12 +494,15 @@ test("a real Chrome: stopped while the crew's first tab is being opened, the nex
   const doorPort = (door.address() as { port: number }).port;
   const letIn = (await import("./address.service.ts")).keepOut(doorPort, "a door of the outpost's");
   try {
-    // The first open gets as far as making the crew's context, and Chrome is stopped under it.
-    b.crewWithin({ contextAfter: 4000 });
+    // The first open gets as far as making the crew's context, and Chrome is stopped under it. (Waited
+    // for by its proxy starting, which comes after Chrome is set up: Chrome counts as running from the
+    // start of its setup, which can take longer than a moment on a slow machine.)
+    const { startCrewProxy } = await import("./crewproxy.service.ts");
+    let making = false;
+    b.crewWithin({ contextAfter: 4000, proxy: (...a) => { making = true; return startCrewProxy(...a); } });
     const first = b.crewOpen(pilot, `${at}/`);
     first.catch(() => {});
-    await until("Chrome to be up", () => b.browserState().running);
-    await new Promise((ok) => setTimeout(ok, 300));
+    await until("the crew's context to be on its way", () => making);
     b.stopBrowser();
     b.crewWithin();
     // The next one, on a new Chrome, while the first is still on its way to failing: it isn't handed the first's.

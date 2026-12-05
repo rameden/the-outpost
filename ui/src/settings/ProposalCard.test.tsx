@@ -81,6 +81,22 @@ test("a merge asked for on the map waits in the Inbox: both lines, the one draft
   expect((within(screen.getByRole("region", { name: "Scribe's memory" })).getByRole("button", { name: "Tidy…" }) as HTMLButtonElement).disabled).toBe(false);
 });
 
+test("notes a rule already says: the notes, the rule, what the rule would lose, and a way to drop or keep them", async () => {
+  const drop = { id: "d1", kind: "drop", where: "agent:artificer", name: "Artificer's memory", created: "2026-12-05T02:00:00.000Z",
+    notes: [{ where: "agent:artificer", text: "Sign each commit with `git commit -S`" }, { where: "agent:scout", text: "Sign your commits" }],
+    rule: { id: "r1", text: "Sign every commit", place: "camp" }, lossless: { ok: false, missing: ["git commit -S"] }, level: 3 } as Proposal;
+  cards([drop]);
+  const d = within(screen.getByRole("listitem", { name: "Notes a rule says, in Artificer's memory" }));
+  expect(d.getByText("Drop these 2 notes?")).toBeTruthy();
+  expect(d.getByText("in 2 places")).toBeTruthy();
+  expect(d.getByText("Sign every commit")).toBeTruthy();
+  expect(d.getByRole("status").textContent).toBe("The rule leaves out something the notes say: git commit -S. Keep the notes, or reword the rule first.");
+  fireEvent.click(d.getByRole("button", { name: "Drop them" }));
+  await waitFor(() => expect(posts.at(-1)).toEqual({ path: "/api/memory/proposal", body: { id: "d1", action: "approve" } }));
+  fireEvent.click(d.getByRole("button", { name: "Keep them" }));
+  await waitFor(() => expect(posts.at(-1)).toEqual({ path: "/api/memory/proposal", body: { id: "d1", action: "dismiss" } }));
+});
+
 test("a rule from a PR study says whose review comments it came from, with each pull request a link", () => {
   const rule: Proposal = { ...keep, where: "project:abc", name: "Widgets's notes", text: "Put tests beside the module as <module>.test.ts", run: undefined, thread: undefined, title: undefined,
     source: { kind: "pr-review", repo: "acme/widgets", reviewers: ["ines", "omar"], prs: [12, 15] }, why: "From review comments by @ines, @omar on acme/widgets #12, #15" } as Proposal;
