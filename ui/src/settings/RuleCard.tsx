@@ -46,7 +46,7 @@ export function RuleCard({ p, refresh }: { p: RuleProposal; refresh: () => void 
     <li className="mem-wait rule-wait" aria-label={`${TITLE[p.change]} ${p.name}`}>
       <div className="mem-wait-head">
         <b>{TITLE[p.change]}</b>
-        <span>{p.name}{p.to && <> to {p.toName === "everyone" ? "the camp-wide rules" : `${p.toName}'s rules`}</>}{p.by && <> · proposed by {BY[p.by] ?? p.by}</>}</span>
+        <span>{p.name}{p.to && <> to {p.toName === "everyone" ? "everyone's rules" : `${p.toName}'s rules`}</>}{p.by && <> · proposed by {BY[p.by] ?? p.by}</>}</span>
       </div>
       {p.before.length > 0 && (
         <div className="rule-side">

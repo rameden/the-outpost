@@ -96,8 +96,10 @@ export function readMemory(id: CrewId, task = "", meaning?: Meaning, room = MEMO
 
 // The memory tool, bound to one agent. It can only ever touch that agent's memory.md. It writes
 // notes only: a standing rule is the user's to make, so 'propose_rule' puts one to them (an add
-// proposal in keeping.service.ts) and never writes a rule itself.
-export function rememberTool(id: CrewId): Tool {
+// proposal: keeping.service.ts's proposeRule, passed in where the crew's tools are wired, since that
+// module reads this one) and never writes a rule itself.
+export type RuleProposer = (o: { change: "add"; place: string; text: string; why: string; replaces: { where: string; text: string }[]; by: string; evidence: { kind: string; ref?: string; time: string }[] }) => { replaces: unknown[] };
+export function rememberTool(id: CrewId, proposeRule?: RuleProposer): Tool {
   const me = CREW[id];
   return {
     def: {
@@ -112,7 +114,7 @@ export function rememberTool(id: CrewId): Tool {
         `'append' adds one dated line (default). 'rewrite' replaces the whole memory: use it to ` +
         `tidy up, and keep everything still true. ` +
         `When a new line corrects or updates an old one, give the old line's text in replaces, so the two don't sit side by side contradicting each other. ` +
-        `'propose_rule' asks the user to make a standing rule: one short imperative line (at most ${RULE_MAX} characters) that should apply to all the work of its place, whatever the task, with a why, and place 'own' (yours), 'project' (this project's) or 'camp' (everyone's). ` +
+        `'propose_rule' asks the user to make a standing rule: one short imperative line (at most ${RULE_MAX} characters) that should apply to all the work of its place, whatever the task, with a why, and place 'own' (yours), 'project' (this project's) or 'everyone'. ` +
         `Rules are loaded in full ahead of every note, so they're few: propose one only for something that keeps coming up or that the user has said outright. It isn't a rule until the user approves it; with replaces, the note it would take the place of.`; },
       input_schema: {
         type: "object",
@@ -122,7 +124,7 @@ export function rememberTool(id: CrewId): Tool {
           about: { type: "string", enum: ["me", "user"], description: "'me' (default): your own memory. 'user': the note about the user that everyone is given (one line; append only)." },
           replaces: { type: "string", description: "With 'append': the text of a line already in your memory that this one corrects or updates. That line is taken out. With 'propose_rule': the note the rule would take the place of, once approved." },
           why: { type: "string", description: "With 'propose_rule': one sentence on why, shown to the user with the rule (never in a prompt)." },
-          place: { type: "string", enum: ["own", "project", "camp"], description: "With 'propose_rule': whose rule it is. 'own' (default): yours. 'project': this project's. 'camp': everyone's." },
+          place: { type: "string", enum: ["own", "project", "everyone"], description: "With 'propose_rule': whose rule it is. 'own' (default): yours. 'project': this project's. 'everyone': every teammate's and yours." },
         },
         required: ["entry"],
       },
@@ -130,7 +132,7 @@ export function rememberTool(id: CrewId): Tool {
     run: async ({ entry, mode = "append", about = "me", replaces, why, place = "own" }) => {
       const ws = workspace(id);
       ensureWorkspace(id);
-      if (mode === "propose_rule") return proposeRuleFor(id, { entry, why, place, replaces });
+      if (mode === "propose_rule") return proposeRule ? proposeRuleFor(id, proposeRule, { entry, why, place, replaces }) : "Rules can't be proposed from here.";
       // One note that's too long is handed back to be shortened, not cut and called remembered.
       const long = mode === "rewrite" ? null : tooLong(about === "user" ? String(entry).split("\n")[0] : String(entry));
       if (long) return long;
@@ -182,9 +184,9 @@ export function rememberTool(id: CrewId): Tool {
   };
 }
 
-// remember's propose_rule: one line, a why, and whose it is. It's put to the user as an add proposal
-// (keeping.service.ts, loaded when it's asked for: it reads this file). Nothing becomes a rule here.
-async function proposeRuleFor(id: CrewId, o: { entry: unknown; why: unknown; place: unknown; replaces: unknown }): Promise<string> {
+// remember's propose_rule: one line, a why, and whose it is. It's put to the user as an add proposal.
+// Nothing becomes a rule here.
+async function proposeRuleFor(id: CrewId, proposeRule: RuleProposer, o: { entry: unknown; why: unknown; place: unknown; replaces: unknown }): Promise<string> {
   const text = String(o.entry ?? "").replace(/\s+/g, " ").trim();
   if (!text) return "Write the rule: one short line saying what to do.";
   if (/[\r\n]/.test(String(o.entry).trim())) return "A rule is one line. Put steps in a skill (propose_skill) and propose the one line that points to it.";
@@ -192,19 +194,19 @@ async function proposeRuleFor(id: CrewId, o: { entry: unknown; why: unknown; pla
   const why = String(o.why ?? "").replace(/\s+/g, " ").trim();
   if (!why) return "Give a why: one sentence on the reason for the rule. The user reads it before approving.";
   const project = currentProjectId();
-  const where = o.place === "camp" ? "camp" : o.place === "project" ? (project && project !== GENERAL ? `project:${project}` : null) : `agent:${id}`;
-  if (!where) return "There's no project here: propose it as your own rule ('own') or everyone's ('camp').";
+  const where = o.place === "everyone" || o.place === "camp" ? "camp" : o.place === "project" ? (project && project !== GENERAL ? `project:${project}` : null) : `agent:${id}`;
+  if (!where) return "There's no project here: propose it as your own rule ('own') or as everyone's ('everyone').";
+  // The note it would replace, wherever it's kept: yours, this project's, or the note about the user (only the ones that are there are kept).
   const note = typeof o.replaces === "string" ? o.replaces.trim() : "";
-  const notes = note ? [`agent:${id}`, ...(where.startsWith("project:") ? [where] : []), "about"] : [];
-  const { proposeRule, textOf } = await import("./keeping.service.js");
-  const replaces = notes.filter((w) => textOf(w).split("\n").some((r) => !!parseEntry(r) && norm(r) === norm(note))).slice(0, 1).map((w) => ({ where: w, text: note }));
+  const notes = note ? [`agent:${id}`, ...(where.startsWith("project:") ? [where] : []), "about"].map((w) => ({ where: w, text: note })) : [];
   const run = currentExpeditionId();
+  let found = 0;
   try {
-    proposeRule({ change: "add", place: where, text, why, replaces, by: id, evidence: run ? [{ kind: "run", ref: run, time: new Date().toISOString() }] : [] });
+    found = proposeRule({ change: "add", place: where, text, why, replaces: notes, by: id, evidence: run ? [{ kind: "run", ref: run, time: new Date().toISOString() }] : [] }).replaces.length;
   } catch (e: any) { return `Not proposed: ${e?.message ?? e}`; }
   emit({ type: "changed", what: "memory" });
   return `Proposed as a rule for ${where === "camp" ? "everyone" : where.startsWith("project:") ? "this project" : "you"}. It isn't a rule until the user approves it.` +
-    (note && !replaces.length ? " (The note to replace wasn't found: copy its text exactly. It stays either way.)" : "");
+    (note && !found ? " (The note to replace wasn't found: copy its text exactly. It stays either way.)" : "");
 }
 
 // Add one dated line to an agent's memory (what remember does; also used when you keep a feedback note).

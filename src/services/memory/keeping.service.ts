@@ -43,7 +43,7 @@ import { pairsByMeaning } from "./meaning.service.js";
 import { jsonIn } from "../../utils/helpers.js";
 import { fixable } from "../../utils/errors.js";
 import { RULE_MAX, addRule, capOf, checkPlace, inOneStep, loadRules, mergeRules, moveRule, removeRule, rewordRule, splitRule, type Evidence, type Rule, type RulePlace } from "../../stores/rules.store.js";
-import { draftSkill } from "../skills/forge.service.js";
+import type { SkillDraft } from "../skills/forge.service.js";
 
 const PROPOSALS = join("camp", "memory-proposals.json");
 const FULL_AT = 0.8;                 // of what a prompt loads: past this, a tidy is worth offering
@@ -446,8 +446,12 @@ export function proposeKeeps(list: { where: Where; text: string; source?: KeptSo
 }
 
 // Your answer to a proposal. text: your own wording of a suggestion, or your edit of a tidy or a rule.
-// For a rule change, why: your edit of its why; reason: why you turned it down (or retired the rule).
-export function settleProposal(id: string, action: "approve" | "dismiss", text?: string, more: { why?: string; reason?: string } = {}): { ok: true; kept?: string } {
+// For a rule change, why: your edit of its why; reason: why you turned it down (or retired the rule);
+// draftSkill: where a split's steps go (forge.service.ts, passed in by the routes: that module's
+// imports lead back here).
+type SkillDrafter = (d: SkillDraft) => { ok: true } | { ok: false; error: string };
+export type Settle = { why?: string; reason?: string; draftSkill?: SkillDrafter };
+export function settleProposal(id: string, action: "approve" | "dismiss", text?: string, more: Settle = {}): { ok: true; kept?: string } {
   const list = load();
   const p = list.find((x) => x.id === id);
   if (!p) throw Object.assign(new Error("That's no longer waiting."), { fixable: true });
@@ -563,9 +567,11 @@ export function proposeRule(o: RuleAsk): RuleProposal {
     const owner = String(s.owner ?? (where.startsWith("agent:") ? where.slice(6) : "shared"));
     skill = { owner, name, description: oneLine(s.description) || after, instructions };
   }
-  const replaces = (o.replaces ?? []).map((n) => ({ where: String(n?.where ?? ""), text: bare(String(n?.text ?? "")) })).filter((n) => n.text);
-  if (replaces.length > REPLACES_MAX) throw fixable(`A rule can take the place of at most ${REPLACES_MAX} notes.`);
-  for (const n of replaces) place(n.where);
+  const named = (o.replaces ?? []).map((n) => ({ where: String(n?.where ?? ""), text: bare(String(n?.text ?? "")) })).filter((n) => n.text);
+  if (named.length > REPLACES_MAX) throw fixable(`A rule can take the place of at most ${REPLACES_MAX} notes.`);
+  for (const n of named) place(n.where);
+  // Only the notes that are there: one named in a place that doesn't hold it is left out.
+  const replaces = named.filter((n) => textOf(n.where).split("\n").some((r) => !!parseEntry(r) && norm(r) === norm(n.text)));
   const said = after || picked[0]?.text || "";
   // Already a rule there (an add, or what a trade brings in).
   if ((change === "add" || change === "trade") && live.some((r) => r.place === where && (norm(r.text) === norm(after) || sameAs(r.text, after)))) throw fixable(`That's already a rule for ${rulesName(where)}.`);
@@ -599,7 +605,7 @@ function shown(list: Evidence[]): ShownEvidence[] {
 // rules (a trade's retire and add together), then takes out the notes it replaces. Refused (the place
 // is full, the rule is gone, the words are too long), nothing changes: the proposal stays, and its
 // card says why.
-function settleRule(list: Proposal[], p: RuleProposal, action: "approve" | "dismiss", edit: { text?: string; why?: string; reason?: string }): { ok: true; kept?: string } {
+function settleRule(list: Proposal[], p: RuleProposal, action: "approve" | "dismiss", edit: Settle & { text?: string }): { ok: true; kept?: string } {
   if (action === "dismiss") {
     rememberDismissed(p.where, p.after || p.before[0] || "", { rule: p.change, reason: edit.reason });
     save(list.filter((x) => x.id !== p.id));
@@ -622,8 +628,9 @@ function settleRule(list: Proposal[], p: RuleProposal, action: "approve" | "dism
       else if (p.change === "trade") { removeRule(one, p.reason ? `Traded for "${after}": ${p.reason}` : `Traded for "${after}".`); addRule({ place: p.place, text: after, why, evidence }); }
       else if (p.change === "split") {
         const s = p.skill!;
+        if (!edit.draftSkill) throw fixable("A split's steps can't be put to you as a skill from here.");
         splitRule(one, after, `${s.owner}/${s.name}`);
-        const d = draftSkill({ ...s, reason: `The steps of the rule "${after}", split out so the rule stays one line.`, by: "you" });
+        const d = edit.draftSkill({ ...s, reason: `The steps of the rule "${after}", split out so the rule stays one line.`, by: "you" });
         if (!d.ok) throw fixable(d.error);
       }
     });
@@ -638,9 +645,9 @@ function settleRule(list: Proposal[], p: RuleProposal, action: "approve" | "dism
 }
 
 // Several answers at once, each on its own: one refused doesn't stop the rest. For each id, ok or why not.
-export function settleProposals(ids: string[], action: "approve" | "dismiss", reason?: string): { id: string; ok: boolean; error?: string }[] {
+export function settleProposals(ids: string[], action: "approve" | "dismiss", more: Settle = {}): { id: string; ok: boolean; error?: string }[] {
   return ids.map((id) => {
-    try { settleProposal(id, action, undefined, { reason }); return { id, ok: true }; }
+    try { settleProposal(id, action, undefined, more); return { id, ok: true }; }
     catch (e: any) { return { id, ok: false, error: String(e?.message ?? e) }; }
   });
 }

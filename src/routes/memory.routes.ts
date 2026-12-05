@@ -13,6 +13,7 @@ import { writeMemory } from "../services/memory/memory.service.js";
 import { WIKI_DIR, saveWikiPage, removeWikiPage } from "../services/memory/wiki.service.js";
 import { setLearning } from "../services/outposts/settings.service.js";
 import { forgetLine, proposeMerge, proposeTidy, settleProposal } from "../services/memory/keeping.service.js";
+import { draftSkill } from "../services/skills/forge.service.js";
 import { memoryGraph, memoryWhy } from "../services/memory/memgraph.service.js";
 import { logKept, writeAbout } from "../stores/memlog.store.js";
 import { placeHealth, ruleHealth } from "../stores/rulehealth.store.js";
@@ -80,7 +81,7 @@ export const memoryRoutes: Route[] = [
   post("/api/memory/merge", { where: text, a: text, b: text }, async ({ res, body }) => send(res, 200, { ok: true, proposal: await proposeMerge(body.where, body.a, body.b) }), { fails: memoryFault }),
   // A rule change takes why (your edit of it) and reason (why you turned it down) too.
   post("/api/memory/proposal", { id: text, action: sent, text: optionalText, why: optionalText, reason: optionalText }, ({ res, body }) =>
-    send(res, 200, settleProposal(body.id, body.action === "approve" ? "approve" : "dismiss", body.text, { why: body.why, reason: body.reason })), { fails: memoryFault }),
+    send(res, 200, settleProposal(body.id, body.action === "approve" ? "approve" : "dismiss", body.text, { why: body.why, reason: body.reason, draftSkill })), { fails: memoryFault }),
   post("/api/memory/care", { tidy: sent, suggest: sent }, ({ res, body }) => { setMemoryCare({ tidy: body.tidy, suggest: body.suggest }); return send(res, 200, { ok: true, memoryCare: memoryCare() }); }, { fails: memoryFault }),
 
   post("/api/memory/meaning", { on: sent }, ({ res, body }) => {

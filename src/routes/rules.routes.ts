@@ -4,6 +4,7 @@
 
 import { RULE_CAPS, RULE_MAX, loadRules } from "../stores/rules.store.js";
 import { proposeRule, proposeRuleFromNote, settleProposals, type RuleChangeKind } from "../services/memory/keeping.service.js";
+import { draftSkill } from "../services/skills/forge.service.js";
 import { fixableOr, refuse, send } from "../utils/http.js";
 import { optionalText, sent, strings, text } from "../utils/body.js";
 import { get, post, type Route } from "./router.js";
@@ -34,6 +35,6 @@ export const rulesRoutes: Route[] = [
   // { ids, action, reason? }: several answered at once, each on its own. For each: ok, or why not (a full place).
   post("/api/rules/settle", { ids: strings, action: sent, reason: optionalText }, ({ res, body }) => {
     if (!body.ids?.length) throw refuse(400, "Name the proposals to answer.");
-    return send(res, 200, { results: settleProposals(body.ids, body.action === "approve" ? "approve" : "dismiss", body.reason) });
+    return send(res, 200, { results: settleProposals(body.ids, body.action === "approve" ? "approve" : "dismiss", { reason: body.reason, draftSkill }) });
   }, { fails: fixableOr(500) }),
 ];

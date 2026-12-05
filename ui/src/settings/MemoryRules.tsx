@@ -13,7 +13,7 @@ import { ApproveRules, RULE_MAX, RuleCard } from "./RuleCard.tsx";
 function placesOf(S: CampState): { place: string; name: string }[] {
   const crew = (S.characters ?? []).map((c) => ({ place: `agent:${c.id}`, name: c.name }));
   const projects = (S.history?.projects ?? []).filter((p) => p.id !== "general").map((p) => ({ place: `project:${p.id}`, name: p.name }));
-  return [{ place: "camp", name: "Everyone (camp-wide)" }, ...crew, ...projects];
+  return [{ place: "camp", name: "Everyone" }, ...crew, ...projects];
 }
 
 type Editing = { id: string; how: "reword" | "move" | "retire" } | null;
@@ -92,7 +92,7 @@ export function MemoryRules({ m, S, refresh }: { m: MemoryPlace; S: CampState; r
       {rules.length ? (
         <ul className="mem-lines" aria-label="Rules">{rules.map((r) => <RuleRow key={r.id} r={r} S={S} editing={editing} setEditing={setEditing} refresh={refresh} />)}</ul>
       ) : (
-        <p className="meta">No rules {m.kind === "about" ? `for the whole ${w("crew")}` : "here"} yet. A rule is loaded in full, ahead of every note. {m.kind === "about" ? "Make one from a crew member's or a project's note, or" : "Make one from a note below, or"} the {w("crew")} may propose one for you to approve.</p>
+        <p className="meta">No rules {m.kind === "about" ? `for the whole ${w("crew")}` : "here"} yet. A rule is loaded in full, ahead of every note. {m.kind === "about" ? `Make one from a ${w("crew")} member's or a project's note, or` : "Make one from a note below, or"} the {w("crew")} may propose one for you to approve.</p>
       )}
       {waiting.length > 0 && (
         <>

@@ -17,7 +17,8 @@ const { withExpedition } = await import("../run/context.service.ts");
 const { rl } = await import("../../tools/tools.tool.ts");
 after(() => rl.close());
 
-const remember = (id: string, input: object) => rememberTool(id).run!(input).then(String);
+const { draftSkill } = await import("../skills/forge.service.ts");
+const remember = (id: string, input: object) => rememberTool(id, k.proposeRule).run!(input).then(String); // wired as roster.ts wires it
 const web = c.addProject({ name: "Web app" });
 const reset = () => { writeFileSync(R.RULES_PATH, JSON.stringify({ version: 1, rules: [], archive: [], tombstones: [] })); writeFileSync("camp/memory-proposals.json", "[]"); writeFileSync("camp/memory-dismissed.json", "[]"); };
 const ruleProposal = (p: unknown) => { assert.ok(p && (p as any).kind === "rule"); return p as Extract<ReturnType<typeof k.proposals>[number], { kind: "rule" }>; };
@@ -45,7 +46,8 @@ test("add: approving writes the rule and takes out the notes it replaces, in one
   assert.deepEqual([about.rules.map((r) => r.text), about.ruleCap], [[rule.text], 15]);
   assert.equal(k.describe(`project:${web.id}`).ruleCap, 20);
 
-  // Already a rule: not proposed again. Too many notes: refused.
+  // Already a rule: not proposed again. Too many notes: refused. A note that isn't where it's said to be is left out.
+  assert.deepEqual(k.proposeRule({ change: "add", place: "agent:scout", text: "Cite sources", replaces: [{ where: "agent:scout", text: "Not a note of Scout's" }] }).replaces, []);
   assert.throws(() => k.proposeRule({ change: "add", place: "camp", text: "sign every commit with git commit -S; never --no-verify" }), /already a rule/);
   assert.throws(() => k.proposeRule({ change: "add", place: "agent:scout", text: "Cite sources", replaces: Array.from({ length: 7 }, (_, i) => ({ where: "agent:scout", text: `n${i}` })) }), /at most 6 notes/);
 });
@@ -54,7 +56,7 @@ test("reword, move, merge, split, retire and trade, each applied through the rul
   reset();
   const a = R.addRule({ place: "agent:scout", text: "Cite sources", why: "So answers can be checked" });
   const b = R.addRule({ place: "agent:scout", text: "Link every source you cite" });
-  const settle = (p: { id: string }, text?: string, more?: { why?: string; reason?: string }) => k.settleProposal(p.id, "approve", text, more);
+  const settle = (p: { id: string }, text?: string, more?: { why?: string; reason?: string }) => k.settleProposal(p.id, "approve", text, { ...more, draftSkill });
 
   const reword = k.proposeRule({ change: "reword", rules: [a.id], text: "Cite a source for every claim" });
   assert.deepEqual([reword.before, reword.after, reword.why], [["Cite sources"], "Cite a source for every claim", "So answers can be checked"]);
@@ -188,7 +190,7 @@ test("remember's propose_rule makes an add proposal and never a rule; remember i
   });
   await withExpedition({ id: "runX", project: "general", scope: [] }, async () => {
     assert.match(await remember("warden", { mode: "propose_rule", entry: "Run the e2e suite", why: "w", place: "project" }), /There's no project here/);
-    assert.match(await remember("warden", { mode: "propose_rule", entry: "Answer in British English", why: "The user is in the UK", place: "camp" }), /for everyone/);
+    assert.match(await remember("warden", { mode: "propose_rule", entry: "Answer in British English", why: "The user is in the UK", place: "everyone" }), /for everyone/);
   });
   assert.equal(R.loadRules().rules.length, 0, "nothing became a rule");
   const rules = k.proposals().map(ruleProposal).sort((x, y) => x.place.localeCompare(y.place));

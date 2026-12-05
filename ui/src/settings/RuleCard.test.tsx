@@ -78,7 +78,7 @@ test("a retire and a move change no words: there's nothing to edit, only to appr
   cleanup();
   const move: RuleProposal = { ...trade, id: "p5", change: "move", after: "Use British spelling", to: "camp", toName: "everyone", reason: undefined, replaces: [], evidence: [] };
   const m = card(move);
-  expect(m.getByText(/^Scribe's rules to the camp-wide rules · proposed by scribe$/)).toBeTruthy();
+  expect(m.getByText(/^Scribe's rules to everyone's rules · proposed by scribe$/)).toBeTruthy();
   expect(m.getByText("Use British spelling", { selector: ".rule-after" })).toBeTruthy();
   expect(m.getByText("Its why: The docs are British")).toBeTruthy();
 });
