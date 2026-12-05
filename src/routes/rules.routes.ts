@@ -1,13 +1,14 @@
 // Rules: the standing rules in each place (rules.store.ts), and the gate every change to them goes
-// through (keeping.service.ts). Nothing here changes a rule: it reads them, puts a change in front of
-// you, or applies the ones you approve.
+// through (keeping.service.ts). Nothing here changes a rule's words or place: it reads them, puts a
+// change in front of you, or applies the ones you approve. The one setting a rule carries, never to be
+// retired for going quiet, you set directly.
 
-import { RULE_CAPS, RULE_MAX, loadRules } from "../stores/rules.store.js";
+import { RULE_CAPS, RULE_MAX, loadRules, setNeverAutoRetire } from "../stores/rules.store.js";
 import { proposeRule, proposeRuleFromNote, settleProposals, type RuleChangeKind } from "../services/memory/keeping.service.js";
 import { findIn } from "../services/memory/rules.service.js";
 import { draftSkill } from "../services/skills/forge.service.js";
 import { fixableOr, refuse, send } from "../utils/http.js";
-import { optionalText, sent, strings, text } from "../utils/body.js";
+import { isTrue, optionalText, sent, strings, text } from "../utils/body.js";
 import { get, post, type Route } from "./router.js";
 
 // An error you can put right, or a place in memory that isn't there, is a 400.
@@ -29,6 +30,9 @@ export const rulesRoutes: Route[] = [
     const proposal = proposeRule({ change: body.change as RuleChangeKind, place: body.place, rules: body.rules, text: body.text, to: body.to, why: body.why, reason: body.reason, skill, replaces, by: "you" });
     return send(res, 200, { ok: true, proposal });
   }, { fails: ruleFault }),
+
+  // { id, on }: Never retire it on its own (when it goes quiet), or let it go as any other.
+  post("/api/rules/never-retire", { id: text, on: isTrue }, ({ res, body }) => send(res, 200, { ok: true, rule: setNeverAutoRetire(body.id, body.on) }), { fails: ruleFault }),
 
   // { where, line }: Make a rule from that note. The smallest model words it; it waits, to edit and approve.
   post("/api/rules/from-note", { where: text, line: text }, async ({ res, body }) => send(res, 200, { ok: true, proposal: await proposeRuleFromNote(body.where, body.line) }), { fails: ruleFault }),

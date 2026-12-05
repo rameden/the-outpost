@@ -39,8 +39,10 @@ export function rulesBearing(rules: readonly Pick<Rule, "id" | "text">[], task: 
   return [...hits].map(([i, score]) => ({ id: rules[i].id, score: Math.round(score * 100) / 100 }));
 }
 
-export type RunIds = { run: string; agent?: string; project?: string };
-const ids = (r: RunIds) => ({ run: r.run, ...(r.agent ? { agent: r.agent } : {}), ...(r.project ? { project: r.project } : {}) });
+// run: the expedition (what feedback and signals name); id: the agent run's own id within it
+// (<expedition>:<quest>:<agent>:<n>), since one crew member can run more than once in an expedition.
+export type RunIds = { run: string; id?: string; agent?: string; project?: string };
+const ids = (r: RunIds) => ({ run: r.run, ...(r.id ? { id: r.id } : {}), ...(r.agent ? { agent: r.agent } : {}), ...(r.project ? { project: r.project } : {}) });
 
 // After a run: one line for each rule in its prompt that bore on it. A run given no rules writes nothing.
 export function noteRuleBearing(rules: readonly Pick<Rule, "id" | "text">[], task: string, messages: readonly Anthropic.MessageParam[], run: RunIds, now = Date.now()): HealthLine[] {
