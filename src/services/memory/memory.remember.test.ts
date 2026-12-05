@@ -3,7 +3,7 @@
 // already says, or changes one, isn't added. The smallest model and meaning are stood in for by functions.
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
-import { readdirSync, readFileSync } from "node:fs";
+import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { enterSandbox } from "../../../tests/helpers/sandbox.ts";
 
@@ -69,6 +69,16 @@ test("six rewrites leave five backups, the newest kept", async () => {
   assert.ok(!baks.includes("memory.md.bak"), "no single .bak any more");
   assert.match(readFileSync(`${dir}/${baks[0]}`, "utf8"), /Version 1 of/, "the oldest copy (version 0) is gone");
   assert.match(readFileSync(`${dir}/${baks[4]}`, "utf8"), /Version 5 of/, "the newest copy is what the last rewrite replaced");
+
+  // A copy stamped ahead of the clock (it was set back since): the next is stamped just after it, at once.
+  writeFileSync(`${dir}/memory.md.2099-01-01T00-00-00-000Z.bak`, "from the future");
+  const started = Date.now();
+  assert.match(await remember({ mode: "rewrite", entry: "- 2026-01-01 Version 7 of the review notes, long enough to rewrite" }), /^Memory rewritten/);
+  assert.ok(Date.now() - started < 1000);
+  const after = readdirSync(dir).filter((f) => /^memory\.md\..+\.bak$/.test(f)).sort();
+  assert.equal(after.length, 5);
+  assert.equal(after.at(-1), "memory.md.2099-01-01T00-00-00-001Z.bak");
+  assert.match(readFileSync(`${dir}/${after.at(-1)}`, "utf8"), /Version 6 of/);
 });
 
 test("a near-duplicate append is skipped, with the line it matches; the model isn't asked when nothing looks changed", async () => {
@@ -87,6 +97,28 @@ test("a near-duplicate append is skipped, with the line it matches; the model is
   // Something new is added as before.
   assert.equal(await rememberWith("scout").remember({ entry: "The payments team owns the billing dashboards" }), "Remembered.");
   assert.equal(lines("scout").length, 2);
+});
+
+test("a line that says more than the one it's like is appended, not refused, without asking the model", async () => {
+  for (const [had, more] of [
+    ["Ryley prefers small PRs", "Ryley prefers dark mode in the editor"],
+    ["Run npm test before committing", "Run npm test and npm run typecheck before committing"],
+    ["Dev server runs on port 3000", "Dev server runs on port 3000, API server on port 4000"],
+  ]) {
+    writeMemory("warden", `- 2026-01-01 ${had}`);
+    const { remember, seen } = rememberWith("warden", { says: "same" });
+    assert.match(await remember({ entry: more }), /^Remembered\./, more);
+    assert.deepEqual(lines("warden").map((l) => l.replace(/^- \d{4}-\d{2}-\d{2} /, "")), [had, more]);
+    assert.equal(seen.asked, 0, more);
+  }
+});
+
+test("an append asks the model about one line at most, however many read alike", async () => {
+  writeMemory("artificer", Array.from({ length: 12 }, (_, i) => `- 2026-01-01 The dev server for app ${i + 1} runs on port 3000`).join("\n"));
+  const { remember, seen } = rememberWith("artificer", { says: "adds" });
+  assert.match(await remember({ entry: "The dev server for app 1 now runs on port 8080 too" }), /^Remembered\./);
+  assert.equal(seen.asked, 1);
+  assert.equal(lines("artificer").length, 13);
 });
 
 test("an append that updates a line returns the replaces hint; one that adds to it is appended", async () => {

@@ -584,30 +584,38 @@ export async function updateVerdict(existing: string, incoming: string, ask: Ask
 export const keeper = { proposeRule, proposeKeeps, againstOwn };
 
 // What a line a crew member is about to add to its own memory (the remember tool's append,
-// memory.service.ts) does to the lines already there, by the thresholds a suggestion to that place
-// meets (alreadyHad): by words at SAME_AT, by meaning at MEANS_FOLD (and MEANS_SAME for "same").
-// same: a line there says it already; updates: it changes what a line there says; null: it adds, so it's
-// appended. A line that says it already wins over one it changes. The model is asked only where
-// looksLikeUpdate trips (updateVerdict). Reads no files: lines are the memory's notes, as they are now.
+// memory.service.ts) does to the one line already there it comes closest to: by meaning (MEANS_FOLD and
+// up) where that's had, else by words (alike, SAME_AT and up). One line, so one model call at most, and
+// only where looksLikeUpdate trips (updateVerdict).
+//   updates: it changes what that line says (handed back to name it in replaces)
+//   same:    a true near duplicate, held back. Stricter than a suggestion's drop (alreadyHad), since a
+//            crew member's own line is refused, not put to you: it has no specific the line hasn't, and
+//            the line covers it, by its words (COVERED_AT of the new line's) or by meaning (MEANS_SAME).
+//   null:    anything else, appended ("Run npm test before committing" doesn't cover "Run npm test and
+//            npm run typecheck before committing").
+// Reads no files: lines are the memory's notes, as they are now.
+const COVERED_AT = 0.85;
 export async function againstOwn(lines: string[], text: string, near: Near = likenessTo, ask: Ask = (s, p, max = 400) => askSmall(s, p, max)): Promise<{ verdict: "same" | "updates"; line: string } | null> {
-  const asked = new Map<string, Promise<UpdateVerdict>>(); // each line asked about once
-  const verdict = (line: string) => { if (!asked.has(line)) asked.set(line, updateVerdict(line, text, ask)); return asked.get(line)!; };
-  let update: string | undefined;
-  const byWords = lines.map((line) => ({ line, score: alike(line, text) })).filter((l) => l.score >= SAME_AT).sort((a, b) => b.score - a.score);
-  for (const { line } of byWords) {
-    const v = await verdict(line);
-    if (v === "same") return { verdict: v, line };
-    if (v === "updates") update ??= line;
-  }
-  if (update) return { verdict: "updates", line: update };
   if (!lines.length) return null;
   const scores = await near(text, lines).catch(() => []);
   let best = -1;
   lines.forEach((_, i) => { if ((scores[i] ?? 0) > (scores[best] ?? 0)) best = i; });
-  const score = scores[best] ?? 0;
-  if (best < 0 || score < MEANS_FOLD) return null;
-  const v = await verdict(lines[best]);
-  return v === "updates" || (v === "same" && score >= MEANS_SAME) ? { verdict: v, line: lines[best] } : null;
+  const meant = best >= 0 ? scores[best] ?? 0 : 0;
+  let line = meant >= MEANS_FOLD ? lines[best] : undefined;
+  if (!line) {
+    const top = lines.map((l) => ({ l, score: alike(l, text) })).sort((a, b) => b.score - a.score)[0];
+    if (top.score >= SAME_AT) line = top.l;
+  }
+  if (!line) return null;
+  const v = await updateVerdict(line, text, ask);
+  if (v === "updates") return { verdict: v, line };
+  if (v === "adds") return null;
+  const plain = (t: string) => t.replace(/`/g, "");
+  const had = specificsOf(plain(line));
+  if (specificsOf(plain(text)).some((x) => !had.includes(x))) return null;
+  const mine = wordsOf(line), its = wordsOf(text);
+  const covered = its.size ? [...its].filter((w) => mine.has(w)).length / its.size : 0;
+  return covered >= COVERED_AT || (line === lines[best] && meant >= MEANS_SAME) ? { verdict: "same", line } : null;
 }
 
 // What's already there for a suggestion to a place, or null if nothing is:

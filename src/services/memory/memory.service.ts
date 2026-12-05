@@ -287,11 +287,13 @@ async function nearLine(where: string, line: string, had: string[], near?: Near)
 const BACKUPS = 5;
 function backUp(path: string, text: string) {
   const dir = posix.dirname(path), base = posix.basename(path);
-  const named = new RegExp(`^${base.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\.\\d{4}-\\d{2}-\\d{2}T[\\d-]+Z\\.bak$`);
+  const named = new RegExp(`^${base.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\.(\\d{4}-\\d{2}-\\d{2})T(\\d{2})-(\\d{2})-(\\d{2})-(\\d{3})Z\\.bak$`);
   const have = readdirSync(dir).filter((f) => named.test(f)).sort();
-  // Names sort by time; two in the same millisecond get the next one, so the order still holds.
-  let t = Date.now(), name: string;
-  do name = `${base}.${new Date(t++).toISOString().replace(/[:.]/g, "-")}.bak`; while (have.length && name <= have[have.length - 1]);
+  // Names sort by time. The new one is stamped after the newest there, even one stamped ahead of the
+  // clock (it was set back since), so the order holds and the oldest is the one let go.
+  const m = have.length ? named.exec(have[have.length - 1]) : null;
+  const last = m ? Date.parse(`${m[1]}T${m[2]}:${m[3]}:${m[4]}.${m[5]}Z`) : NaN;
+  const name = `${base}.${new Date(Number.isFinite(last) ? Math.max(Date.now(), last + 1) : Date.now()).toISOString().replace(/[:.]/g, "-")}.bak`;
   writeAtomic(join(dir, name), text);
   for (const f of [...have, name].slice(0, -BACKUPS)) rmSync(join(dir, f), { force: true });
 }
