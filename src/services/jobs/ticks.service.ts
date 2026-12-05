@@ -13,7 +13,7 @@ import { tidyReports } from "../browser/reportkeeping.service.js";
 import { freshPulls } from "../projects/pulls.service.js";
 import { freshTeamPulls } from "../projects/teampulls.service.js";
 import { briefDue, writeBrief } from "../reports/brief.service.js";
-import { debriefsDue, retrosDue, runDebrief, runRetro } from "../reports/reports.service.js";
+import { debriefsDue, retrosDue, rulesReportsDue, runDebrief, runRetro, writeRulesReport } from "../reports/reports.service.js";
 import { applyDue, memoryBrief, proposals } from "../memory/keeping.service.js";
 import { pendingDetails } from "../skills/forge.service.js";
 import { curatorTick } from "../skills/curator.service.js";
@@ -117,6 +117,8 @@ function unaskedTick() {
         void (async () => { for (const r of due) await runRetro(r.id, r.week).catch((e) => failed("retro", e)); })().finally(() => { retroing = false; });
       }
     }
+    // The weekly Rules report, with the retros (no model: a few file reads).
+    try { for (const week of rulesReportsDue()) writeRulesReport(week); } catch (e) { failed("rules report", e); }
     if (!debriefing && !pausedUntil() && !isPaused()) {
       const id = (d: { key: string; tracker?: string }) => `${d.tracker ?? ""}:${d.key}`;
       const due = debriefsDue().filter((d) => Date.now() - (debriefFailed.get(id(d)) ?? 0) > 3_600_000);

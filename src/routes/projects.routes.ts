@@ -16,6 +16,7 @@ import { footprintOf, clearFootprint } from "../services/projects/cleanup.servic
 import { projectPage, setProjectNotes, setProjectBrief, surveyRequest } from "../services/projects/projects.service.js";
 import { chroniclePage, chronicleRequest, saveChronicle, weekFacts, weekOf } from "../services/reports/reports.service.js";
 import { feedbackFor } from "../services/memory/feedback.service.js";
+import { retireProjectRules } from "../services/memory/ruleopt.service.js";
 import { recordSignal } from "../stores/signals.store.js";
 import { pickFolder } from "../services/projects/picker.service.js";
 import { forgetRuns } from "../services/run/livefeed.service.js";
@@ -26,6 +27,14 @@ import { flag, optionalText, sent, text, whole } from "../utils/body.js";
 import { fromHere, onlyHere } from "../services/outposts/here.service.js";
 import { get, post, type Route } from "./router.js";
 
+
+// A project archived: its rules go to the rule archive with it, at once (ruleopt.service.ts).
+function removeWithRules(id: string): boolean {
+  const name = getProject(id)?.name;
+  if (!removeProject(id)) return false;
+  try { retireProjectRules(id, name); } catch (e) { console.error(`💥 retiring the rules of project ${id}: ${(e as Error)?.message ?? e}`); }
+  return true;
+}
 export const projectsRoutes: Route[] = [
   // A project's page: its notes and survey, usage, worktrees, recently changed files, and jobs.
   get("/api/project", async ({ res, url }) => {
@@ -91,7 +100,7 @@ export const projectsRoutes: Route[] = [
       : body.action === "project.notes" ? (id !== GENERAL && !!getProject(id) ? (setProjectNotes(id, String(body.notes ?? "")), true) : false)
       : body.action === "project.brief" ? (id !== GENERAL && !!getProject(id) ? (setProjectBrief(id, String(body.brief ?? "")), true) : false)
       : body.action === "project.rename" ? renameProject(id, body.name)
-      : body.action === "project.remove" ? removeProject(id)
+      : body.action === "project.remove" ? removeWithRules(id)
       : body.action === "project.default" ? setDefaultProject(id || undefined)
       : body.action === "project.order" ? orderProjects(body.ids)
       : body.action === "conversation.rename" ? (renameConversation(id, body.title), true)

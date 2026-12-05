@@ -5,9 +5,11 @@
 //
 //   camp/rules.json   { version, rules, archive, tombstones }
 //                     rules: every rule in force, every place ("camp", "project:<id>", "agent:<id>")
-//                     archive: retired rules, each with the day it was retired (a later pass
-//                       expires them after a week and leaves a tombstone; nothing expires yet)
-//                     tombstones: what's left of an expired rule: its id, place and dates
+//                     archive: retired rules, each with the day it was retired. One that isn't
+//                       used again for a week is taken out by the night shift (ruleopt.service.ts),
+//                       leaving a tombstone
+//                     tombstones: what's left of an expired rule: its id, place, words and dates,
+//                       so the engine doesn't propose it again without new evidence
 //
 // A rule keeps its id through a reword or a move, so what's learned about it (its evidence, its
 // history) stays with it. Its why is kept for the panel and never put in a prompt.
@@ -41,7 +43,8 @@ export type Rule = {
 export type ApprovedBy = "you" | "auto" | "unvetoed";
 const APPROVERS: ApprovedBy[] = ["you", "auto", "unvetoed"];
 export type RetiredRule = Rule & { retired: string; reason?: string };
-export type Tombstone = { id: string; place: RulePlace; added: string; retired: string; removed: string };
+// text: its words (older tombstones may not have them); reason: why it was retired.
+export type Tombstone = { id: string; place: RulePlace; added: string; retired: string; removed: string; text?: string; reason?: string };
 export type RulesFile = { version: 1; rules: Rule[]; archive: RetiredRule[]; tombstones: Tombstone[] };
 
 // How many rules each kind of place may hold (decided 12/05/2026).
@@ -253,6 +256,28 @@ export function putBack(before: Rule[], after: Rule[]): void {
   });
 }
 
+// Out of the archive for good: each becomes a tombstone (its words and dates), and it can no longer be
+// put back from the archive. Ids not in the archive are skipped. The tombstones made.
+export function buryRules(ids: string[], now = Date.now()): Tombstone[] {
+  const file = current();
+  const gone = new Set(ids);
+  const out: Tombstone[] = file.archive.filter((r) => gone.has(r.id)).map((r) => ({
+    id: r.id, place: r.place, added: r.added, retired: r.retired, removed: new Date(now).toISOString(), text: r.text, ...(r.reason ? { reason: r.reason } : {}) }));
+  if (!out.length) return out;
+  file.archive = file.archive.filter((r) => !gone.has(r.id));
+  file.tombstones.push(...out);
+  save(file);
+  return out;
+}
+// Undo of buryRules: the rules back in the archive as they were, and their tombstones gone.
+export function unburyRules(rules: RetiredRule[]): void {
+  const file = current();
+  const ids = new Set(rules.map((r) => r.id));
+  file.tombstones = file.tombstones.filter((t) => !ids.has(t.id));
+  file.archive = [...file.archive.filter((r) => !ids.has(r.id)), ...rules.filter((r) => !file.rules.some((x) => x.id === r.id)).map((r) => structuredClone(r))];
+  save(file);
+}
+
 // ---------- In a prompt ----------
 
 // One place's rules as the prompt lists them: the text only, never the why.
@@ -278,6 +303,12 @@ function rulesByPlace(o: { project?: string | null; agent?: string | null }): { 
   const all = loadRules().rules;
   const at = (place: string) => all.filter((r) => r.place === place);
   return { camp: at("camp"), project: o.project ? at(`project:${o.project}`) : [], agent: o.agent ? at(`agent:${o.agent}`) : [] };
+}
+// The retired rules of a run's places, still in the archive: not in its prompt, but scored for bearing
+// after it all the same, since one that bears on a run is used again and is kept from expiring.
+export function archivedIn(o: { project?: string | null; agent?: string | null }): RetiredRule[] {
+  const places = new Set<string>(["camp", ...(o.project ? [`project:${o.project}`] : []), ...(o.agent ? [`agent:${o.agent}`] : [])]);
+  return loadRules().archive.filter((r) => places.has(r.place));
 }
 // The same rules in one list, in the prompt's order: what a run's rule health is scored on (rulehealth.service.ts).
 export function rulesIn(o: { project?: string | null; agent?: string | null }): Rule[] {

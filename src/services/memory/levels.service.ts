@@ -28,6 +28,8 @@ export type AutoKind =
   | "rule-narrow"      // moved to a narrower place
   | "rule-retire-quiet"   // retired after 8 weeks without bearing on a run (it still gets its 7 days in the archive)
   | "rule-retire-project" // retired with its project, when the project is archived
+  | "rule-retire-gone"    // retired because what it's about (a path it names) is gone
+  | "rule-retire-against" // retired (or narrowed) because your corrections went against it
   | "rule-add"         // a new rule (level 2 on strong evidence, else 3)
   | "rule-merge"       // two or more rules that say the same, as one
   | "rule-trade"       // a strong rule in, the place's weakest out, at the cap
@@ -50,6 +52,8 @@ export const LEVELS: Record<AutoKind, LevelRow> = {
   "rule-narrow": { level: 1, area: "rules", says: "Moved a rule to a narrower place" },
   "rule-retire-quiet": { level: 1, area: "rules", says: "Retired a rule that went quiet" },
   "rule-retire-project": { level: 1, area: "rules", says: "Retired a rule with its project" },
+  "rule-retire-gone": { level: 2, area: "rules", says: "Retired a rule whose subject is gone" },
+  "rule-retire-against": { level: 3, area: "rules", says: "Retired a rule your corrections went against" },
   "rule-add": { level: 3, area: "rules", says: "Added a rule" },
   "rule-merge": { level: 2, area: "rules", lossless: true, says: "Merged rules" },
   "rule-trade": { level: 2, area: "rules", lossless: true, says: "Traded a rule at the cap" },

@@ -53,7 +53,7 @@ import { lossless, type LosslessResult } from "./lossless.service.js";
 import { FROM_SAYS, LEVELS, UNDO_DAYS, VETO_HOURS, breakerKeys, levelOf, trips, trust, type AutoKind, type Decision, type KeepFrom, type Level, type Mark } from "./levels.service.js";
 import { changeAuto, loadAuto, type AutoChange, type AutoFile, type NoteDiff } from "../../stores/memauto.store.js";
 import { fixable } from "../../utils/errors.js";
-import { RULE_MAX, addRule, capOf, checkPlace, inOneStep, loadRules, mergeRules, moveRule, putBack, removeRule, rewordRule, rulesIn, splitRule, type ApprovedBy, type Evidence, type Rule, type RulePlace } from "../../stores/rules.store.js";
+import { RULE_MAX, addRule, capOf, checkPlace, inOneStep, loadRules, mergeRules, moveRule, putBack, removeRule, rewordRule, rulesIn, splitRule, unburyRules, type ApprovedBy, type Evidence, type Rule, type RulePlace } from "../../stores/rules.store.js";
 import type { SkillDraft } from "../skills/forge.service.js";
 
 const PROPOSALS = join("camp", "memory-proposals.json");
@@ -197,6 +197,8 @@ export type Gated = { mark?: Mark; level?: Level; levelWhy?: string; hold?: Hold
 //   replaces the notes approving it takes out (up to REPLACES_MAX), each by its place and words
 //   reason   why a retire (or a trade's retire) is proposed: kept with the rule in the archive
 //   skill    a split's steps, to go to the skills waiting for your review
+//   absorbs  rules of other places this change says all of (a rule moved up to camp from three crew
+//            members' sets: the other two), retired with it as absorbed
 //   evidence the runs and notes it came from; by: who proposed it (a crew id, "you", "pin", "engine")
 //   failed   why approving it was refused last time (a full place): shown on its card
 export type RuleChangeKind = "add" | "reword" | "merge" | "move" | "split" | "retire" | "trade";
@@ -207,7 +209,7 @@ export type ShownEvidence = Evidence & { thread?: string; title?: string };
 export type RuleProposal = {
   id: string; kind: "rule"; change: RuleChangeKind; where: Where; name: string; created: string;
   place: RulePlace; rules?: string[]; before: string[]; after: string; to?: RulePlace; toName?: string;
-  why?: string; reason?: string; skill?: RuleSkill; evidence: ShownEvidence[]; replaces: NoteRef[]; by?: string; failed?: string;
+  why?: string; reason?: string; skill?: RuleSkill; evidence: ShownEvidence[]; replaces: NoteRef[]; by?: string; failed?: string; absorbs?: string[];
 } & Gated;
 
 // What's waiting, as written. A rule proposal missing a list (written by hand, or by an older
@@ -739,7 +741,7 @@ const oneLine = (t: unknown) => String(t ?? "").replace(/\s+/g, " ").trim().repl
 
 export type RuleAsk = {
   change: RuleChangeKind; place?: string; rules?: string[]; text?: string; to?: string; why?: string; reason?: string;
-  skill?: Partial<RuleSkill>; evidence?: Evidence[]; replaces?: NoteRef[]; by?: string;
+  skill?: Partial<RuleSkill>; evidence?: Evidence[]; replaces?: NoteRef[]; by?: string; absorbs?: string[];
 };
 
 // Put a rule change in front of you. Refused (with a reason you can act on) when what it names is
@@ -775,6 +777,8 @@ export function proposeRule(o: RuleAsk): RuleProposal {
     const owner = String(s.owner ?? (where.startsWith("agent:") ? where.slice(6) : "shared"));
     skill = { owner, name, description: oneLine(s.description) || after, instructions };
   }
+  const absorbs = [...new Set((o.absorbs ?? []).map(String))].filter((id) => !ids.includes(id));
+  for (const id of absorbs) if (!live.some((r) => r.id === id)) throw fixable(`There's no rule ${id} (it may have been retired since).`);
   const named = (o.replaces ?? []).map((n) => ({ where: String(n?.where ?? ""), text: bare(String(n?.text ?? "")) })).filter((n) => n.text);
   if (named.length > REPLACES_MAX) throw fixable(`A rule can take the place of at most ${REPLACES_MAX} notes.`);
   for (const n of named) place(n.where);
@@ -792,6 +796,7 @@ export function proposeRule(o: RuleAsk): RuleProposal {
     ...(oneLine(o.why) ? { why: oneLine(o.why) } : change !== "add" && change !== "trade" && picked[0]?.why ? { why: picked[0].why } : {}),
     ...((change === "retire" || change === "trade") && oneLine(o.reason) ? { reason: oneLine(o.reason) } : {}),
     ...(skill ? { skill } : {}), evidence: shown((o.evidence ?? []).filter((e) => e && typeof e.kind === "string")), replaces, ...(o.by ? { by: o.by } : {}),
+    ...(absorbs.length ? { absorbs } : {}),
   };
   const twin = (x: Proposal) => x.kind === "rule" && x.change === change && x.place === where && (x.rules ?? []).join() === (p.rules ?? []).join() && (change === "retire" || change === "move" ? x.to === p.to : sameAs(x.after, after));
   save([...load().filter((x) => !twin(x)), p]);
@@ -842,6 +847,8 @@ function settleRule(list: Proposal[], p: RuleProposal, action: "approve" | "dism
         const d = edit.draftSkill({ ...s, reason: `The steps of the rule "${after}", split out so the rule stays one line.`, by: "you" });
         if (!d.ok) throw fixable(d.error);
       }
+      // The rules it says all of, retired as absorbed (one retired since is passed over).
+      for (const id of p.absorbs ?? []) { try { removeRule(id, `Absorbed by "${after}".`); } catch { /* gone already */ } }
     });
   } catch (e: any) {
     if (e?.fixable) { p.failed = String(e.message); save(list); } // it stays waiting, with the reason on its card
@@ -1064,6 +1071,7 @@ export function undoChange(id: string): AutoChange {
     } catch { /* that place is gone */ }
   }
   if (c.rules) putBack(c.rules.before, c.rules.after);
+  if (c.archived) unburyRules(c.archived);
   let out = c;
   changeAuto((f) => {
     const x = f.changes.find((y) => y.id === id)!;

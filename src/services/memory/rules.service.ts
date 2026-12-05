@@ -18,6 +18,12 @@
 //     merged into fewer lines, or a note dropped because a rule already says it (no model call).
 //   - every draft passes the lossless check (lossless.service.ts: what the sources say must survive) before
 //     it's proposed: one retry with what went missing, then it's dropped.
+//   - a strong rule for a place that's full comes as a trade: it in, and that place's weakest rule by its
+//     health out (weakestIn). A group a retired rule already says (in the archive, or a tombstone) is
+//     passed over unless some of it is newer than the retirement.
+//
+// The optimize and retire passes, which work on the rules in force, are in ruleopt.service.ts: it runs
+// this first and gives them what's left of the night's calls and proposals.
 //
 // Proposals go through keeping.service.ts's own producers (the Proposer below), each marked for the
 // automation levels (levels.service.ts) with what it is, whether it's lossless and, for a rule add, how
@@ -34,6 +40,7 @@ import { askSmall } from "../../providers/small.provider.js";
 import { norm, type Where } from "../../stores/memlog.store.js";
 import { allEvidence, type EvidenceLine } from "../../stores/evidence.store.js";
 import { RULE_MAX, capOf, loadRules, type Evidence, type Rule, type RulePlace } from "../../stores/rules.store.js";
+import { healthLines, healthOf, type HealthLine, type RuleHealth } from "../../stores/rulehealth.store.js";
 import { readJsonFile, writeJsonAtomic } from "../../utils/atomic.js";
 import { jsonIn } from "../../utils/helpers.js";
 import { alikeWords, wordsOf } from "./memfit.service.js";
@@ -303,6 +310,7 @@ export type Proposer = { rule(o: RuleOutcome): Promise<Proposed> | Proposed; mer
 export function markOf(x: Outcome): Mark {
   if (x.kind === "rule") {
     const under = loadRules().rules.filter((r) => r.place === x.place).length < capOf(x.place);
+    if (!under && x.strong && weakestIn(x.place)) return { kind: "rule-trade", lossless: true, evidence: x.strength, from: "engine" };
     return { kind: "rule-add", lossless: true, evidence: x.strength, underCap: under, from: "engine" };
   }
   if (x.kind === "merge") return { kind: "note-merge", lossless: losslessCheck(x.lines.flatMap((l) => l.from), x.lines.map((l) => l.text).join("\n")).ok, from: "engine" };
@@ -314,8 +322,11 @@ export const keepingProposer: Proposer = {
       const d = draftSkill({ ...o.skill, reason: `The steps of the rule "${o.text}", found in the notes by the rule engine.`, by: "engine" });
       if (!d.ok) return null;
     }
-    const p = proposeRule({ change: "add", place: o.place, text: o.text, why: o.why, replaces: o.replaces, evidence: o.evidence, by: "engine" });
-    return { id: p.id, level: gateProposal(p.id, markOf(o)) };
+    const mark = markOf(o), out = mark.kind === "rule-trade" ? weakestIn(o.place) : null;
+    const p = out
+      ? proposeRule({ change: "trade", place: o.place, rules: [out.rule.id], text: o.text, why: o.why, reason: tradeReason(out.health), replaces: o.replaces, evidence: o.evidence, by: "engine" })
+      : proposeRule({ change: "add", place: o.place, text: o.text, why: o.why, replaces: o.replaces, evidence: o.evidence, by: "engine" });
+    return { id: p.id, level: gateProposal(p.id, mark) };
   },
   async merge(o) {
     const text = o.lines.map((l) => `- ${l.text}`).join("\n");
@@ -328,6 +339,25 @@ export const keepingProposer: Proposer = {
   },
 };
 
+// ---------- Trades at the cap ----------
+// The weakest rule in a place, by its health: the one that bore on the fewest runs in the last 30 days,
+// then the one longest since it last bore on one (never, first), then the oldest. One a waiting proposal
+// already changes isn't offered up. null when the place has none to give.
+export function weakestIn(place: RulePlace, o: { rules?: Rule[]; lines?: HealthLine[]; now?: number; busy?: Set<string> } = {}): { rule: Rule; health: RuleHealth } | null {
+  const now = o.now ?? Date.now(), lines = o.lines ?? healthLines();
+  const busy = o.busy ?? new Set(proposals().flatMap((p) => (p.kind === "rule" ? [...(p.rules ?? []), ...(p.absorbs ?? [])] : [])));
+  const last = (h: RuleHealth) => (h.lastRelevant ? Date.parse(h.lastRelevant) : -Infinity);
+  const all = (o.rules ?? loadRules().rules).filter((r) => r.place === place && !busy.has(r.id)).map((rule) => ({ rule, health: healthOf(rule, lines, now) }));
+  all.sort((a, b) => a.health.boreOn - b.health.boreOn || last(a.health) - last(b.health) || a.rule.added.localeCompare(b.rule.added));
+  return all[0] ?? null;
+}
+// Why the weakest is the one to go, as a trade's card says it.
+export function tradeReason(h: RuleHealth, now = Date.now()): string {
+  if (!h.lastRelevant) return "it hasn't borne on a run since it was added";
+  const weeks = Math.floor((now - Date.parse(h.lastRelevant)) / (7 * 86_400_000));
+  return h.boreOn ? `it bore on ${h.boreOn} run${h.boreOn === 1 ? "" : "s"} in the last 30 days, the fewest here` : `it hasn't borne on a run in ${weeks >= 1 ? `${weeks} week${weeks === 1 ? "" : "s"}` : "the last 30 days"}`;
+}
+
 // ---------- The run ----------
 export type EngineOptions = {
   ask?: Ask;                 // the model call (swapped out in tests)
@@ -337,10 +367,20 @@ export type EngineOptions = {
   likeness?: Likeness;       // meaning (the embedder, by default)
   propose?: Proposer | false;// false: a dry run, nothing proposed or remembered
   pieces?: Piece[]; rules?: Rule[];
+  retired?: Retired[];       // rules retired (archived or tombstones), from the store by default
 };
+// A retired rule, as the finder weighs it: its words, its place and when it was retired.
+export type Retired = { text: string; place: RulePlace; since: string };
+const retiredInStore = (): Retired[] => {
+  const f = loadRules();
+  return [...f.archive.map((r) => ({ text: r.text, place: r.place, since: r.retired })),
+    ...f.tombstones.flatMap((t) => (t.text ? [{ text: t.text, place: t.place, since: t.retired }] : []))];
+};
+// A piece newer than a retirement: new evidence, which lets a retired rule's subject be proposed again.
+const newerThan = (p: Piece, since: string) => (p.time ? p.time > since : !!p.day && p.day > since.slice(0, 10));
 export type EngineReport = {
   pieces: number; groups: number; byMeaning: boolean; candidates: number; calls: number;
-  skipped: { covered: number; dismissed: number; waiting: number; apart: number; weak: number };
+  skipped: { covered: number; dismissed: number; waiting: number; apart: number; weak: number; retired: number };
   notOne: number; facts: number; said: number; failed: number; lossy: number; held: number;
   outcomes: Outcome[];                         // what was found, strongest first
   proposed: { rule: number; merge: number; drop: number };
@@ -361,15 +401,16 @@ export async function runEngine(o: EngineOptions = {}): Promise<EngineReport> {
   const rules = o.rules ?? loadRules().rules;
   const turnedDown = dismissed().filter((d) => d.rule);
   const waiting = proposals();
-  const report: EngineReport = { pieces: pieces.length, groups: 0, byMeaning: false, candidates: 0, calls: 0, skipped: { covered: 0, dismissed: 0, waiting: 0, apart: 0, weak: 0 },
+  const report: EngineReport = { pieces: pieces.length, groups: 0, byMeaning: false, candidates: 0, calls: 0, skipped: { covered: 0, dismissed: 0, waiting: 0, apart: 0, weak: 0, retired: 0 },
     notOne: 0, facts: 0, said: 0, failed: 0, lossy: 0, held: 0, outcomes: [], proposed: { rule: 0, merge: 0, drop: 0 }, levels: { 1: 0, 2: 0, 3: 0 }, ids: [] };
 
   // What's said already: the rules, and rule adds waiting for you (so they aren't drafted twice).
   const said = [...rules.map((r) => ({ text: r.text, place: r.place, live: true })),
     ...waiting.flatMap((p) => (p.kind === "rule" && (p.change === "add" || p.change === "trade") ? [{ text: p.after, place: p.place, live: false }] : []))];
   // Pieces, then what's said, then what you turned down: one set of pairs over all of them.
-  const R0 = pieces.length, D0 = R0 + said.length;
-  const { pairs, byMeaning } = await pairsOf([...pieces.map((p) => p.text), ...said.map((r) => r.text), ...turnedDown.map((d) => d.text)], o.likeness);
+  const retired = o.retired ?? retiredInStore();
+  const R0 = pieces.length, D0 = R0 + said.length, T0 = D0 + turnedDown.length;
+  const { pairs, byMeaning } = await pairsOf([...pieces.map((p) => p.text), ...said.map((r) => r.text), ...turnedDown.map((d) => d.text), ...retired.map((t) => t.text)], o.likeness);
   report.byMeaning = byMeaning;
   const near = new Map<string, Pair>(pairs.map((p) => [`${p.a}|${p.b}`, p]));
   const pairOf = (i: number, j: number) => near.get(i < j ? `${i}|${j}` : `${j}|${i}`);
@@ -404,6 +445,8 @@ export async function runEngine(o: EngineOptions = {}): Promise<EngineReport> {
     const gp = g.map((i) => pieces[i]);
     if (said.some((r, ri) => half(g, (i) => reaches(r.place, pieces[i]) && covers(pairOf(i, R0 + ri))))) { report.skipped.covered++; continue; }
     if (turnedDown.some((_, di) => half(g, (i) => { const p = pairOf(i, D0 + di); return !!p && joins(p); }))) { report.skipped.dismissed++; continue; }
+    // A rule retired since says it: not again on the evidence it was retired over.
+    if (retired.some((t, ti) => half(g, (i) => reaches(t.place, pieces[i]) && covers(pairOf(i, T0 + ti))) && !gp.some((p) => newerThan(p, t.since)))) { report.skipped.retired++; continue; }
     if (gp.some((p) => busy.has(p.kind === "note" ? `${p.where}|${norm(p.text)}` : p.ref ?? ""))) { report.skipped.waiting++; continue; }
     if (isApart(gp.map((p) => p.text), engine)) { report.skipped.apart++; continue; }
     const w = weigh(gp);

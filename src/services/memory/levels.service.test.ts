@@ -13,7 +13,7 @@ const record = (n: number, ok: number, d: Partial<Decision>): Decision[] =>
 test("each kind starts at its level in the table, and a lossless kind needs the check passed", () => {
   const want: Record<string, number> = {
     "note-drop": 1, "note-hygiene": 1, "note-merge": 1, "note-covered": 1, "note-archive": 1, "tombstone-clear": 1, "note-keep": 3, "note-fold": 3,
-    "rule-tighten": 1, "rule-narrow": 1, "rule-retire-quiet": 1, "rule-retire-project": 1, "rule-add": 3, "rule-merge": 2, "rule-trade": 2,
+    "rule-tighten": 1, "rule-narrow": 1, "rule-retire-quiet": 1, "rule-retire-project": 1, "rule-retire-gone": 2, "rule-retire-against": 3, "rule-add": 3, "rule-merge": 2, "rule-trade": 2,
     "rule-generalize": 3, "rule-widen": 3, "rule-split": 3,
   };
   assert.deepEqual(Object.keys(want).sort(), [...AUTO_KINDS].sort());

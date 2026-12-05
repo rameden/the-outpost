@@ -12,7 +12,7 @@ import { w } from "../crew/words.service.js";
 import { MEMORY_MAX_CHARS, continuityBlock, ensureWorkspace, recordSession, type SessionSource } from "../memory/memory.service.js";
 import { meaningFor, prepareMeaning } from "../memory/meaning.service.js";
 import { aboutBlock, aboutRoom } from "../../stores/memlog.store.js";
-import { rulesBlock, rulesIn } from "../../stores/rules.store.js";
+import { archivedIn, rulesBlock, rulesIn } from "../../stores/rules.store.js";
 import { noteRuleBearing } from "../memory/rulehealth.service.js";
 import { outpostBlock } from "../../config/outpost.js";
 import { ADHD_STYLE } from "../../config/replystyle.js";
@@ -974,8 +974,10 @@ export async function runAgent(
     for (const reply of ccReplies.values()) trace.turn({ turn: ++n, model: reply.model ?? r.model, stop: reply.stop ?? null, usage: reply.usage, costUsd: costOf(reply.model ?? r.model, reply.usage) });
     trace.end({ status: r.status, turns: r.turns, usage: r.usage, costUsd: total, seconds: Math.round((Date.now() - startedAt) / 1000), model: r.model,
       ...(r.session ? { session: r.session } : {}), ...(r.status === "error" ? { error: r.text.slice(-600) } : {}) });
-    // Which of its rules bore on the run, by their words against the request and the tool calls (no model).
-    noteRuleBearing(rulesGiven, requestText(task), messages, { run: currentExpeditionId() ?? runId, agent: spec.id, ...(here !== GENERAL ? { project: here } : {}) });
+    // Which of its rules bore on the run, by their words against the request and the tool calls (no model);
+    // and which of its places' retired rules did, which keeps them from expiring (ruleopt.service.ts).
+    const retiredHere = archivedIn(rulePlaces).map((r) => ({ id: r.id, text: r.text }));
+    noteRuleBearing([...rulesGiven, ...retiredHere], requestText(task), messages, { run: currentExpeditionId() ?? runId, agent: spec.id, ...(here !== GENERAL ? { project: here } : {}) });
     try {
       if (router) return router.finish(r.status, total);
       const { family, difficulty } = profileTask({ text: requestText(task), role: spec.id, requestTokens: 0 });

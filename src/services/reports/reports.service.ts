@@ -35,6 +35,8 @@ import { say, w } from "../crew/words.service.js";
 import { weekRange } from "../../shared/dates.js";
 import { oneLine, plural } from "../../utils/text.js";
 import { dollars as money } from "../../utils/money.js";
+import { capOf, loadRules, type RulePlace } from "../../stores/rules.store.js";
+import { healthLines, healthOf } from "../../stores/rulehealth.store.js";
 
 // ========== The weekly chronicle (was chronicle.ts) ==========
 // The weekly chronicle: what happened in a project over one week, written up from the camp's
@@ -590,6 +592,92 @@ export function retrosDue(now = new Date()): { id: string; week: string }[] {
     for (const week of weeks) if (!readRetro(p.id, week) && retroFacts(p, week).requests >= MIN_REQUESTS) out.push({ id: p.id, week });
   }
   return out;
+}
+
+// ========== The weekly Rules report ==========
+// What happened to the rules over one week, from the rules store and rule health, with no model: the
+// rules added, changed (reworded, merged, moved, split) and retired, the ones cleared from the archive,
+// the places near their cap, and the rules that keep breaking (the learning review saw them broken at
+// least BREAKS_AT times in the last 30 days, and no more often followed). Camp-wide, one a week
+// (camp/reports/rules/<monday>.md), written with the retros: on the Friday afternoon, or the next time
+// the camp is open after it. An outpost with no rules at all gets none.
+
+export const RULES_REPORTS = posix.join("camp", "reports", "rules");
+const NEAR_CAP = 0.8;   // of a place's cap: from here a place is near it
+const BREAKS_AT = 2;
+const rulesReportFile = (week: string) => posix.join(RULES_REPORTS, `${week}.md`);
+
+type RuleLine = { place: RulePlace; name: string; text: string };
+export type RulesReport = {
+  week: string; label: string;
+  added: RuleLine[];
+  changed: (RuleLine & { change: string })[];
+  retired: (RuleLine & { reason?: string })[];
+  cleared: RuleLine[];                                   // out of the archive for good this week
+  nearCap: { place: RulePlace; name: string; held: number; cap: number }[];
+  breaking: (RuleLine & { held: number; broke: number })[];
+};
+
+// Who a place's rules are for, by name; a project or crew member that's gone by its id.
+function rulePlaceName(place: RulePlace): string {
+  if (place === "camp") return "Everyone";
+  const id = place.slice(place.indexOf(":") + 1);
+  return place.startsWith("agent:") ? (CREW[id]?.name ?? id) : (getProject(id)?.name ?? id);
+}
+const CHANGES: Record<string, string> = { reworded: "reworded", merged: "merged", moved: "moved", split: "split" };
+
+export function rulesReportFacts(week = weekOf(), now = Date.now()): RulesReport {
+  const { from, to } = weekSpan(week);
+  const inWeek = (t?: string) => { const x = Date.parse(t ?? ""); return x >= from && x < to; };
+  const file = loadRules(), lines = healthLines();
+  const all = [...file.rules, ...file.archive];
+  const line = (r: { place: RulePlace; text?: string }): RuleLine => ({ place: r.place, name: rulePlaceName(r.place), text: r.text ?? "(its words weren't kept)" });
+  const held = new Map<RulePlace, number>();
+  for (const r of file.rules) held.set(r.place, (held.get(r.place) ?? 0) + 1);
+  return {
+    week, label: weekRange(week),
+    added: all.filter((r) => inWeek(r.added)).map(line),
+    changed: all.flatMap((r) => r.history.filter((h) => CHANGES[h.change] && inWeek(h.time)).map((h) => ({ ...line(r), change: CHANGES[h.change] }))),
+    retired: [...file.archive.filter((r) => inWeek(r.retired)), ...file.tombstones.filter((t) => inWeek(t.retired))].map((r) => ({ ...line(r), ...(r.reason ? { reason: r.reason } : {}) })),
+    cleared: file.tombstones.filter((t) => inWeek(t.removed)).map(line),
+    nearCap: [...held].filter(([place, n]) => n >= Math.ceil(capOf(place) * NEAR_CAP)).map(([place, n]) => ({ place, name: rulePlaceName(place), held: n, cap: capOf(place) })),
+    breaking: file.rules.map((r) => ({ r, h: healthOf(r, lines, now) })).filter(({ h }) => h.broke >= BREAKS_AT && h.broke >= h.held)
+      .sort((a, b) => b.h.broke - a.h.broke).map(({ r, h }) => ({ ...line(r), held: h.held, broke: h.broke })),
+  };
+}
+
+export function rulesReportText(r: RulesReport): string {
+  const who = (x: RuleLine) => `(${x.name}) ${x.text}`;
+  const part = (title: string, rows: string[]) => (rows.length ? [`## ${title}`, ...rows.map((x) => `- ${x}`), ""] : []);
+  const body = [
+    ...part("Added", r.added.map(who)),
+    ...part("Changed", r.changed.map((x) => `${x.change}: ${who(x)}`)),
+    ...part("Retired", r.retired.map((x) => `${who(x)}${x.reason ? ` (${x.reason.replace(/\.$/, "")})` : ""}`)),
+    ...part("Cleared from the archive", r.cleared.map(who)),
+    ...part("Near the cap", r.nearCap.map((x) => `${x.name}: ${x.held} of ${x.cap}`)),
+    ...part("Keep breaking", r.breaking.map((x) => `${who(x)}: held ${x.held}, broke ${x.broke} in the last 30 days`)),
+  ];
+  return [`# Rules, ${r.label}`, "", ...(body.length ? body : ["Nothing changed in the rules this week, and none keep breaking.", ""])].join("\n");
+}
+
+export function writeRulesReport(week = weekOf(), now = Date.now()): RulesReport {
+  const r = rulesReportFacts(week, now);
+  mkdirSync(RULES_REPORTS, { recursive: true });
+  writeFileSync(rulesReportFile(week), rulesReportText(r));
+  return r;
+}
+export function readRulesReport(week: string): string | null {
+  if (!WEEK.test(week) || !existsSync(rulesReportFile(week))) return null;
+  try { return readFileSync(rulesReportFile(week), "utf8"); } catch { return null; }
+}
+
+// The weeks a Rules report is due for: this one once Friday afternoon has come, and last week's if the
+// camp wasn't open then. None while there are no rules, retired or in force.
+export function rulesReportsDue(now = new Date()): string[] {
+  const f = loadRules();
+  if (!f.rules.length && !f.archive.length && !f.tombstones.length) return [];
+  const friday = (week: string) => weekSpan(week).from + 4 * 86_400_000 + 15 * 3_600_000;
+  return [weekOf(now), weekOf(new Date(now.getTime() - 7 * 86_400_000))].filter((w) => now.getTime() >= friday(w) && !existsSync(rulesReportFile(w)));
 }
 
 // ========== The debrief (was debrief.ts) ==========
