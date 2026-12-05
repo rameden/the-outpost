@@ -23,8 +23,9 @@ export type Seen = { at: number; who: string; body: any; headers: http.IncomingH
 
 // Helpers for reading a request.
 export const whoAsks = (body: any): string => body.system?.[0]?.text?.match(/You are the (\w+)/)?.[1] ?? "?";
-// The whole system prompt. It arrives in two blocks: the part that stays the same from run to run
-// (identity, how they work, skills), then the part that moves (memory, sessions, project, feedback).
+// The whole system prompt. It arrives in three blocks: the part that stays the same from run to run
+// (identity, how they work, skills), the part that's steady for a crew member and project (the
+// outpost, instructions, wiki, rules), then the part that moves (memory, sessions, notes, feedback).
 export const systemText = (body: any): string => (Array.isArray(body.system) ? body.system.map((b: any) => b.text).join("\n\n") : String(body.system ?? ""));
 export const lastToolResults = (body: any): string => {
   const last = body.messages.at(-1);
