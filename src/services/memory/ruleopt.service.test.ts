@@ -595,17 +595,29 @@ test("reword: it takes a call only when optimize and retire have left one, its r
     return { r, other, lines: [...lines, verdict(other, 6, "run-d", "broke"), verdict(other, 5, "run-e", "broke"), verdict(other, 4, "run-f", "broke")],
       evidence: [...evidence, fix("stop linting the whole repo", 10), fix("don't lint everything", 5)] };
   };
-  // Two calls: optimize and retire take them; no reword.
+  // One group of notes for find, which always gets a call of its own.
+  const piece = (text: string, day: number) => ({ kind: "correction" as const, text, day: ago(day).slice(0, 10), time: ago(day), how: "followup", ref: `s@${n++}` });
+  const pieces = [piece("about signed commits one", 9), piece("about signed commits two", 5), piece("about signed commits three", 2)];
+  const withFind = (calls: { system: string; prompt: string }[]) => {
+    const rest = rewordModel(calls);
+    return async (sys: string, p: string) => (/look at a group of notes/.test(sys) ? JSON.stringify({ one: true, outcome: "rule", rule: "Sign every commit with -S", why: "", replaces: [] }) : rest(sys, p));
+  };
+  // Three calls: find takes one, optimize and retire the other two; no reword.
   let s = setup();
   DRAFTS.push({ text: "Never deploy on a Friday" });
   let calls: { system: string; prompt: string }[] = [];
-  let got = await night({ lines: s.lines, evidence: s.evidence, ask: rewordModel(calls), look, calls: 2, propose: false });
-  assert.deepEqual([got.calls, rewords(calls), got.shape.proposed["rule-reword"]], [2, 0, undefined]);
+  let got = await night({ pieces, lines: s.lines, evidence: s.evidence, ask: withFind(calls), look, calls: 3, propose: false });
+  assert.deepEqual([got.find.calls, got.shape.calls, rewords(calls), got.shape.proposed["rule-reword"]], [1, 2, 0, undefined]);
 
-  // Three: one for the reword, and no retry when its draft loses something.
+  // Four: one for the reword, and no retry when its draft loses something.
   calls = [];
-  got = await night({ lines: s.lines, evidence: s.evidence, ask: rewordModel(calls), look, calls: 3, propose: false });
-  assert.deepEqual([got.calls, rewords(calls), got.shape.lossy, got.shape.proposed["rule-reword"]], [3, 1, 1, undefined]);
+  got = await night({ pieces, lines: s.lines, evidence: s.evidence, ask: withFind(calls), look, calls: 4, propose: false });
+  assert.deepEqual([got.find.calls, got.calls, rewords(calls), got.shape.lossy, got.shape.proposed["rule-reword"]], [1, 4, 1, 1, undefined]);
+
+  // No room left in the night's proposals for it: no call is spent on a draft that would be dropped.
+  calls = [];
+  got = await night({ lines: s.lines, evidence: s.evidence, ask: rewordModel(calls), look, most: 1, propose: false });
+  assert.deepEqual([rewords(calls), got.shape.proposed], [0, { "rule-retire-against": 1 }]);
 
   // The full night: the most broken rule only (three runs against two), and a call left for its retry.
   s = setup();
@@ -618,4 +630,106 @@ test("reword: it takes a call only when optimize and retire have left one, its r
   assert.deepEqual(waiting("rule-reword").map((p) => p.kind === "rule" && p.rules), [[s.other.id]]);
   assert.match(calls.find((x) => /keeps being broken/.test(x.system))!.prompt, /Never run `npm run deploy` on a Friday/);
   assert.ok(got.calls <= E.ENGINE_CALLS);
+});
+
+test("reword: one you turned down isn't put to you again until the rule breaks twice more after that", async () => {
+  const { r, lines, evidence } = brokeSetup();
+  DRAFTS.push({ text: "Run `npm test` and wait for it to pass before every push" });
+  await night({ lines, evidence, ask: rewordModel(), look });
+  const [p] = waiting("rule-reword");
+  k.settleProposal(p.id, "dismiss");
+  assert.deepEqual(k.dismissed().at(-1)?.rules, [r.id], "the rule it was about is remembered");
+  assert.equal(O.turnedDownRewords().has(r.id), true);
+
+  // The next nights, with other words: no call, no card.
+  DRAFTS.length = 0; DRAFTS.push({ text: "Wait for a green `npm test` on your machine whenever you are about to ship code to the remote" });
+  let calls: { system: string; prompt: string }[] = [];
+  await night({ lines, evidence, ask: rewordModel(calls), look });
+  assert.equal(rewords(calls), 0);
+  // Broken once since: still not enough.
+  const later = (ms: number, run: string): HealthLine => ({ ...verdict(r, 0, run, "broke"), time: new Date(Date.now() + ms).toISOString() });
+  calls = [];
+  await night({ lines: [...lines, later(1000, "run-n1")], evidence, ask: rewordModel(calls), look });
+  assert.equal(rewords(calls), 0);
+  // Twice since: put to you again, on those two runs alone.
+  calls = [];
+  await night({ lines: [...lines, later(1000, "run-n1"), later(2000, "run-n2")], evidence, ask: rewordModel(calls), look });
+  assert.equal(rewords(calls), 1);
+  const [again] = waiting("rule-reword");
+  assert.match(again.kind === "rule" ? again.reason ?? "" : "", /^Broke in 2 runs since/);
+  assert.doesNotMatch(calls[0].prompt, /you pushed without running the tests again/, "the runs from before you turned it down aren't shown");
+});
+
+test("reword: a rule keeps its kind, so a guardrail reworded without \"always\" still guards", async () => {
+  reset();
+  const guard = rule("camp", "Always run `npm test` before pushing");
+  const style = rule("camp", "Keep commit messages short", { kind: "style" });
+  store([guard, style]);
+  assert.equal(R.kindOfRule(guard), "invariant");
+  R.rewordRule(guard.id, "Run `npm test` and wait for it to pass before each push");
+  R.rewordRule(style.id, "Keep commit messages to one short line");
+  const [g, st] = R.loadRules().rules;
+  assert.equal(g.kind, "invariant", "inferred from the old words, written down");
+  assert.equal(R.kindOfRule(g), "invariant");
+  assert.equal(st.kind, "style", "one already set stays");
+
+  // Through the engine's reword, approved: the same.
+  const { r, lines, evidence } = brokeSetup();
+  const always = { ...r, text: "Always run `npm test` before pushing" };
+  store([always]);
+  DRAFTS.push({ text: "Run `npm test` and wait for it to pass before every push" });
+  await night({ lines, evidence, ask: rewordModel(), look });
+  const [p] = waiting("rule-reword");
+  k.settleProposal(p.id, "approve");
+  assert.equal(R.loadRules().rules[0].kind, "invariant");
+});
+
+test("reword: only the runs one call may carry count, for the card as for the model", async () => {
+  const { r, evidence } = brokeSetup();
+  const two = c.addProject({ name: "Docs" });
+  DRAFTS.push({ text: "Run `npm test` and wait for it to pass before every push" });
+  // One broken run in each of two projects: the call carries one project's, so there's nothing to reword.
+  let calls: { system: string; prompt: string }[] = [];
+  await night({ lines: [verdict(r, 12, "run-a", "broke", { project: web.id }), verdict(r, 4, "run-b", "broke", { project: two.id })], evidence, ask: rewordModel(calls), look });
+  assert.equal(rewords(calls), 0);
+  // A third in no project: two runs the call carries, and the card says two.
+  calls = [];
+  await night({ lines: [verdict(r, 12, "run-a", "broke", { project: web.id }), verdict(r, 4, "run-b", "broke", { project: two.id }), verdict(r, 2, "run-c", "broke")], evidence, ask: rewordModel(calls), look });
+  assert.equal(rewords(calls), 1);
+  const [p] = waiting("rule-reword");
+  assert.ok(p.kind === "rule");
+  assert.equal(p.reason, `Broke in 2 runs since ${date(ago(12))}.`);
+  assert.doesNotMatch(calls[0].prompt, /tests were red after the push/, "run-b's thumbs-down, from the other project, isn't sent");
+  assert.deepEqual(p.evidence.map((e) => e.text), ["you pushed without running the tests again", "Judged broken by the rules check"]);
+});
+
+test("reword: a retry after a lossy draft that says it's fine, or fails, is still counted as lossy; the look is redacted", async () => {
+  let { lines, evidence } = brokeSetup();
+  DRAFTS.push({ text: "Run the tests and wait for them to pass before every push" }, { fine: true });
+  let got = await night({ lines, evidence, ask: rewordModel(), look });
+  assert.deepEqual([got.shape.lossy, got.shape.skipped, got.shape.failed], [1, 0, 0]);
+
+  ({ lines, evidence } = brokeSetup());
+  let n2 = 0;
+  const throwing = async (sys: string, p: string) => {
+    if (!/keeps being broken/.test(sys)) return model()(sys, p);
+    if (n2++) throw new Error("usage limit");
+    return JSON.stringify({ text: "Run the tests and wait for them to pass before every push" });
+  };
+  got = await night({ lines, evidence, ask: throwing, look });
+  assert.deepEqual([got.shape.lossy, got.shape.failed], [1, 0]);
+
+  // A run's words, from the records, are redacted before they go in the prompt.
+  reset();
+  const key = "sk-ant-api03-" + "a".repeat(40);
+  const r = rule("camp", "Run `npm test` before you push", { added: ago(30) });
+  store([r]);
+  const { appendLine } = await import("../../utils/atomic.ts");
+  const { QUEST_LOG_PATH } = await import("../../stores/questlog.store.ts");
+  rmSync(QUEST_LOG_PATH, { force: true });
+  appendLine(QUEST_LOG_PATH, JSON.stringify({ time: ago(2), kind: "quest", character: "Scout", expedition: "x9", run: "x9:q1:scout:1", task: `Deploy with the key ${key}`, result: `Used ${key} and pushed.`, status: "done", model: "m", turns: 1, seconds: 1, usage: {} }));
+  appendLine("camp/rule-health.jsonl", JSON.stringify({ time: ago(2), rule: r.id, run: "x9", id: "x9:q1:scout:1", agent: "scout", by: "bearing", score: 0.5 }));
+  const seen = O.lookAtRun("x9", r.id);
+  assert.ok(seen && /asked: Deploy with the key/.test(seen), "the run is found");
+  assert.doesNotMatch(seen!, /a{40}/);
 });

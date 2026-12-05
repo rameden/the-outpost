@@ -533,16 +533,17 @@ export async function suggestCrewKeeps(o: { run: string; project?: string; foldA
 // Suggestions and rule changes you said no to, so the same one isn't put in front of you again.
 // rule: the kind of rule change it was (a turned-down suggestion has none); reason: yours, when you gave one.
 // A turned-down rule is negative evidence for the engine: what you don't want as a rule, and why.
-// drop: a note you kept when it was put to you as one a rule already says.
-export type Dismissed = { text: string; where: Where; time: string; rule?: RuleChangeKind; drop?: true; reason?: string };
+// drop: a note you kept when it was put to you as one a rule already says. rules: the rules a turned-down
+// rule change was about, by id (the engine leaves a rule whose reword you turned down until it breaks again).
+export type Dismissed = { text: string; where: Where; time: string; rule?: RuleChangeKind; drop?: true; reason?: string; rules?: string[] };
 export function dismissed(): Dismissed[] {
   const l = readJsonFile(DISMISSED, []);
   return Array.isArray(l) ? l.filter((d: any) => d && typeof d.text === "string") : [];
 }
-function rememberDismissed(where: Where, raw: string, more: { rule?: RuleChangeKind; drop?: true; reason?: string } = {}) {
+function rememberDismissed(where: Where, raw: string, more: { rule?: RuleChangeKind; drop?: true; reason?: string; rules?: string[] } = {}) {
   const text = redact(raw); // what you turned down, and why, stay out of the record whatever they said
   const reason = more.reason === undefined ? undefined : redact(more.reason.replace(/\s+/g, " ").trim()).slice(0, 500);
-  writeJsonAtomic(DISMISSED, [...dismissed(), { text, where, time: new Date().toISOString(), ...(more.rule ? { rule: more.rule } : {}), ...(more.drop ? { drop: true as const } : {}), ...(reason ? { reason } : {}) }].slice(-DISMISSED_MAX));
+  writeJsonAtomic(DISMISSED, [...dismissed(), { text, where, time: new Date().toISOString(), ...(more.rule ? { rule: more.rule } : {}), ...(more.drop ? { drop: true as const } : {}), ...(reason ? { reason } : {}), ...(more.rules?.length ? { rules: more.rules } : {}) }].slice(-DISMISSED_MAX));
 }
 // Whether two notes say the same, for notes from different places.
 function sameAs(a: string, b: string): boolean {
@@ -1030,7 +1031,7 @@ function shown(list: Evidence[]): ShownEvidence[] {
 // card says why.
 function settleRule(list: Proposal[], p: RuleProposal, action: "approve" | "dismiss", edit: Settle & { text?: string }): { ok: true; kept?: string } {
   if (action === "dismiss") {
-    rememberDismissed(p.where, p.after || p.before[0] || "", { rule: p.change, reason: edit.reason });
+    rememberDismissed(p.where, p.after || p.before[0] || "", { rule: p.change, reason: edit.reason, ...(p.change === "reword" && p.rules?.length ? { rules: p.rules } : {}) });
     save(list.filter((x) => x.id !== p.id));
     return { ok: true };
   }

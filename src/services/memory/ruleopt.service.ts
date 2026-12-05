@@ -49,7 +49,8 @@ import type { Where } from "../../stores/memlog.store.js";
 import { HEALTH_DAYS, healthLines, healthOf, type HealthLine } from "../../stores/rulehealth.store.js";
 import { RULE_MAX, buryRules, capOf, inOneStep, kindOfRule, loadRules, putBack, removeRule, type RetiredRule, type Rule, type RulePlace } from "../../stores/rules.store.js";
 import { jsonIn } from "../../utils/helpers.js";
-import { decide, gateProposal, proposals, proposeRule, ruleWhere, type RuleChangeKind, type RuleSkill } from "./keeping.service.js";
+import { redact } from "../../utils/redact.js";
+import { decide, dismissed, gateProposal, proposals, proposeRule, ruleWhere, type Dismissed, type RuleChangeKind, type RuleSkill } from "./keeping.service.js";
 import type { AutoKind, Level, Mark } from "./levels.service.js";
 import { missingPaths } from "./paths.service.js";
 import { runsFromRecords } from "./rulecheck.service.js";
@@ -342,8 +343,10 @@ export function readAgainst(raw: string, cases: AgainstCase[], ctx: Ctx): { outc
 // is shown it with your corrections and thumbs-downs on those runs, and a short look at each run where
 // there's room, and either rewords it to say plainly what went wrong or says it's clear already. A rule
 // waiting in any proposal, or reworded in the last REWORD_REST_DAYS, is left alone: a new wording gets
-// time to prove itself (and the broken runs before it were judged on the old words). A rule marked never
-// to retire on its own may still be reworded: a reword isn't a retirement.
+// time to prove itself (and the broken runs before it were judged on the old words). A reword you turned
+// down counts only the runs broken after you did: the rule is left alone until it breaks BROKE_AT more
+// times. Only runs one call may carry count (rewordScope), so the card never claims more than the model
+// saw. A rule marked never to retire on its own may still be reworded: a reword isn't a retirement.
 export type BrokeRun = { run: string; time: string; project?: string; said: EvidenceLine[] };
 export type BrokeCase = { rule: Rule; runs: BrokeRun[] };
 // What the rules check said of a run, for the reword: your correction or your thumbs-down on it.
@@ -351,13 +354,15 @@ const saidOn = (e: EvidenceLine) => isCorrection(e) || (e.kind === "rating" && e
 const changedWords = (r: Rule, since: number) => r.history.some((h) => Date.parse(h.time) >= since && (h.change === "reworded" || ((h.change === "merged" || h.change === "split") && h.before !== undefined)));
 
 // The rules worth a reword, the most broken first (then the most recently broken).
-export function brokeCases(rules: Rule[], evidence: EvidenceLine[], ctx: Ctx): BrokeCase[] {
-  const since = ctx.now - HEALTH_DAYS * DAY, rested = ctx.now - REWORD_REST_DAYS * DAY;
+// turnedDown: when you last turned down a reword of each rule (turnedDownRewords).
+export function brokeCases(rules: Rule[], evidence: EvidenceLine[], ctx: Ctx, turnedDown: Map<string, number> = new Map()): BrokeCase[] {
+  const window = ctx.now - HEALTH_DAYS * DAY, rested = ctx.now - REWORD_REST_DAYS * DAY;
   const out: BrokeCase[] = [];
   for (const r of rules) {
     if (ctx.busy.has(r.id) || changedWords(r, rested)) continue;
     if (healthOf(r, ctx.lines, ctx.now).broke < BROKE_AT) continue;
     // Each run's latest verdict (a later line stands, as in healthOf), then the runs it broke in.
+    const since = Math.max(window, (turnedDown.get(r.id) ?? -Infinity) + 1);
     const last = new Map<string, HealthLine>();
     for (const l of ctx.lines) {
       const t = Date.parse(l.time);
@@ -366,9 +371,20 @@ export function brokeCases(rules: Rule[], evidence: EvidenceLine[], ctx: Ctx): B
     }
     const runs = [...last.values()].filter((l) => l.verdict === "broke").sort((a, b) => a.time.localeCompare(b.time))
       .map((l) => ({ run: l.run, time: l.time, ...(l.project ? { project: l.project } : {}), said: evidence.filter((e) => e.run === l.run && saidOn(e)) }));
-    if (runs.length >= BROKE_AT) out.push({ rule: r, runs });
+    if (runs.length >= BROKE_AT && rewordScope({ rule: r, runs }).runs.length >= BROKE_AT) out.push({ rule: r, runs });
   }
   return out.sort((a, b) => b.runs.length - a.runs.length || b.runs.at(-1)!.time.localeCompare(a.runs.at(-1)!.time));
+}
+
+// When you last turned down a reword of each rule, from what you've turned down (keeping.service.ts).
+export function turnedDownRewords(list: Dismissed[] = dismissed()): Map<string, number> {
+  const out = new Map<string, number>();
+  for (const d of list) {
+    const t = Date.parse(d.time);
+    if (d.rule !== "reword" || !Number.isFinite(t)) continue;
+    for (const id of d.rules ?? []) if (t > (out.get(id) ?? -Infinity)) out.set(id, t);
+  }
+  return out;
 }
 
 // A short look at one run, from the records (the quest log and its trace): what it was asked, its
@@ -380,7 +396,7 @@ export const lookAtRun: LookAt = (run, rule) => {
   const one = all.find((x) => x.rules.some((r) => r.id === rule)) ?? all[0];
   if (!one) return null;
   const { task, summary, reply } = one.run;
-  return [task && `asked: ${cutTo(task, 240)}`, summary && `steps: ${cutTo(summary, 320)}`, reply && `reply began: ${cutTo(reply, 200)}`].filter(Boolean).join("; ") || null;
+  return redact([task && `asked: ${cutTo(task, 240)}`, summary && `steps: ${cutTo(summary, 320)}`, reply && `reply began: ${cutTo(reply, 200)}`].filter(Boolean).join("; ")) || null;
 };
 
 // The runs and words one call may carry: those of the rule's project, or of the project most of its
@@ -427,15 +443,22 @@ export function rewordPrompt(rule: Rule, runs: BrokeRun[], look: LookAt = lookAt
 export type RewordResult = { outcome: ShapeOutcome | null; failed: number; lossy: number; skipped: number };
 export async function rewordOne(c: BrokeCase, o: { ask: Ask; lossless: Lossless; canRetry: () => boolean; look?: LookAt }): Promise<RewordResult> {
   const r = c.rule, scope = rewordScope(c);
-  const prompt = rewordPrompt(r, scope.runs, o.look);
   const res: RewordResult = { outcome: null, failed: 0, lossy: 0, skipped: 0 };
+  if (scope.runs.length < BROKE_AT) return res;
+  const prompt = rewordPrompt(r, scope.runs, o.look);
   let ask = prompt, lost = false;
+  // After a lossy draft, a retry that fails in any way (it says the rule is fine, it's unusable, the call
+  // throws) is counted as the lossy draft it was meant to fix.
+  const ending = (k: "failed" | "skipped") => { res[lost ? "lossy" : k]++; return res; };
   for (let attempt = 0; attempt < 2; attempt++) {
     if (attempt && !o.canRetry()) break;
-    const j = jsonIn(String((await o.ask(REWORD_SYSTEM, ask, 500)) ?? ""), "{") as any;
-    if (j?.fine === true) { res.skipped++; return res; }
+    let raw: string;
+    try { raw = String((await o.ask(REWORD_SYSTEM, ask, 500)) ?? ""); }
+    catch (e) { if (lost) return ending("failed"); throw e; }
+    const j = jsonIn(raw, "{") as any;
+    if (j?.fine === true) return ending("skipped");
     const text = oneLine(j?.text), why = oneLine(j?.why);
-    if (text.length < 3 || text.length > RULE_MAX || text === r.text) { res.failed++; return res; }
+    if (text.length < 3 || text.length > RULE_MAX || text === r.text) return ending("failed");
     const check = await o.lossless([r.text], text);
     if (!verdictOf(check)) {
       lost = true;
@@ -443,9 +466,9 @@ export async function rewordOne(c: BrokeCase, o: { ask: Ask; lossless: Lossless;
       ask = `${prompt}\n\nYour last draft was: ${text}\nIt left out what the rule says${missing ? `: ${missing}` : " (a command, flag, path or number)"}. Write it again keeping all of it.`;
       continue;
     }
-    const evidence = c.runs.flatMap((x) => (x.said.length ? x.said.map((e) => ({ kind: e.kind, ref: e.ref, text: e.text, time: e.time }))
+    const evidence = scope.runs.flatMap((x) => (x.said.length ? x.said.map((e) => ({ kind: e.kind, ref: e.ref, text: e.text, time: e.time }))
       : [{ kind: "run", ref: x.run, text: "Judged broken by the rules check", time: x.time }]));
-    const reason = `Broke in ${c.runs.length} runs since ${date(c.runs[0].time)}${why ? `: ${why.replace(/[.\s]+$/, "")}` : ""}.`;
+    const reason = `Broke in ${scope.runs.length} runs since ${date(scope.runs[0].time)}${why ? `: ${why.replace(/[.\s]+$/, "")}` : ""}.`;
     res.outcome = { kind: "rule-reword", change: "reword", place: r.place, rules: [r.id], before: [r.text], text, reason, lossless: true, broke: true, evidence, weight: WEIGHT["rule-reword"] };
     return res;
   }
@@ -599,10 +622,11 @@ export async function runRuleEngine(o: RuleEngineOptions = {}): Promise<NightRul
       } catch { shape.failed++; }
     }
   }
-  // Reword the rule that keeps breaking most: one more call, and one retry, if there are calls left.
-  if (calls < budget) {
+  // Reword the rule that keeps breaking most: one more call, and one retry, if there are calls left and
+  // room in the night's proposals after what's found already that goes ahead of it.
+  if (calls < budget && chosen.filter((x) => x.weight > WEIGHT["rule-reword"]).length < left) {
     const touched = new Set(chosen.flatMap((x) => [...x.rules, ...(x.absorbs ?? [])]));
-    const [c] = brokeCases(rules.filter((r) => !touched.has(r.id)), evidence, ctx);
+    const [c] = brokeCases(rules.filter((r) => !touched.has(r.id)), evidence, ctx, turnedDownRewords());
     if (c) {
       try {
         const r = await rewordOne(c, { ask: ask(rewordScope(c).project), lossless, canRetry: () => calls < budget, look: o.look });
