@@ -18,7 +18,7 @@ const { rl } = await import("../../tools/tools.tool.ts");
 after(() => rl.close());
 
 const { draftSkill } = await import("../skills/forge.service.ts");
-const remember = (id: string, input: object) => rememberTool(id, k.proposeRule).run!(input).then(String); // wired as roster.ts wires it
+const remember = (id: string, input: object) => rememberTool(id, k.keeper).run!(input).then(String); // wired as roster.ts wires it
 const web = c.addProject({ name: "Web app" });
 const reset = () => { writeFileSync(R.RULES_PATH, JSON.stringify({ version: 1, rules: [], archive: [], tombstones: [] })); writeFileSync("camp/memory-proposals.json", "[]"); writeFileSync("camp/memory-dismissed.json", "[]"); };
 const ruleProposal = (p: unknown) => { assert.ok(p && (p as any).kind === "rule"); return p as Extract<ReturnType<typeof k.proposals>[number], { kind: "rule" }>; };

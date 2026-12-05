@@ -24,7 +24,7 @@ after(async () => { rl.close(); await api.close(); });
 beforeEach(() => { api.seen.length = 0; script = () => ({ text: "ok" }); });
 
 // The model's word on an update (keeping.service.ts's updateVerdict) is "updates" here: nothing is asked of the fake API.
-const remember = (id: string, input: object) => rememberTool(id, undefined, { ask: async () => "updates" }).run!(input).then(String);
+const remember = (id: string, input: object) => rememberTool(id, { ...k.keeper, ask: async () => "updates" }).run!(input).then(String);
 // Sixty lines of filler about nothing in particular (so the memory is well past what a prompt loads).
 const filler = (n: number, day = "2026-03-01") => Array.from({ length: n }, (_, i) => `- ${day} Lesson number ${i + 1} about formatting tables and headings ${"x".repeat(60)}`);
 const HERON = "- 2026-01-05 The staging server is called heron-7; deploys to it go through `make ship-heron`.";

@@ -21,7 +21,7 @@ const { rl } = await import("../../tools/tools.tool.ts");
 after(() => rl.close());
 
 // No model here: a check that would ask one gets no answer (keeping.service.ts's updateVerdict).
-const remember = (id: string, input: object) => rememberTool(id, undefined, { ask: async () => { throw new Error("no model in this test"); } }).run!(input).then(String);
+const remember = (id: string, input: object) => rememberTool(id, { ...k.keeper, ask: async () => { throw new Error("no model in this test"); } }).run!(input).then(String);
 const recall = (id: string, input: object) => recallTool(id).run!(input).then(String);
 const web = c.addProject({ name: "Web app" }), other = c.addProject({ name: "Other" });
 

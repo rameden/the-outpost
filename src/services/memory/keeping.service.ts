@@ -566,6 +566,10 @@ export async function updateVerdict(existing: string, incoming: string, ask: Ask
   } catch { return "updates"; }
 }
 
+// What the remember tool (memory.service.ts) is given of this module where the crew's tools are wired
+// (roster.ts, the Quartermaster's): this module reads that one, so it can't import these itself.
+export const keeper = { proposeRule, proposeKeeps, againstOwn };
+
 // What a line a crew member is about to add to its own memory (the remember tool's append,
 // memory.service.ts) does to the lines already there, by the thresholds a suggestion to that place
 // meets (alreadyHad): by words at SAME_AT, by meaning at MEANS_FOLD (and MEANS_SAME for "same").

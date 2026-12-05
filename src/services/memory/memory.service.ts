@@ -26,6 +26,7 @@ import { noteWritten } from "./searchindex.service.js";
 import { archiveFile, archiveText } from "../../stores/archive.store.js";
 import { redact, redactJson } from "../../utils/redact.js";
 import { realUnder } from "../../utils/paths.js";
+import type { againstOwn, proposeKeeps } from "./keeping.service.js";
 
 // Paths inside the camp are written with forward slashes on every system (Windows takes them too),
 // so what the crew and the page are shown reads the same everywhere.
@@ -98,12 +99,15 @@ export function readMemory(id: CrewId, task = "", meaning?: Meaning, room = MEMO
 
 // The memory tool, bound to one agent. It can only ever touch that agent's memory.md. It writes
 // notes only: a standing rule is the user's to make, so 'propose_rule' puts one to them (an add
-// proposal: keeping.service.ts's proposeRule, passed in where the crew's tools are wired, since that
-// module reads this one) and never writes a rule itself.
+// proposal) and never writes a rule itself; a note about the user is put to them too.
+// keeper: keeping.service.ts's keeper (proposeRule, proposeKeeps, againstOwn), passed in where the crew's
+// tools are wired, since that module reads this one. Without it, nothing is proposed and an append isn't
+// checked against what's there. ask, near: the model and meaning for those checks (tests pass their own).
 export type RuleProposer = (o: { change: "add"; place: string; text: string; why: string; replaces: { where: string; text: string }[]; by: string; evidence: { kind: string; ref?: string; time: string }[] }) => { replaces: unknown[] };
-// o.ask, o.near: the model and meaning for the checks against what's kept (keeping.service.ts; tests pass their own).
 export type Ask = (system: string, prompt: string, maxTokens?: number) => Promise<string>;
-export function rememberTool(id: CrewId, proposeRule?: RuleProposer, o: { ask?: Ask; near?: Near } = {}): Tool {
+export type Keeper = { proposeRule?: RuleProposer; proposeKeeps?: typeof proposeKeeps; againstOwn?: typeof againstOwn; ask?: Ask; near?: Near };
+export function rememberTool(id: CrewId, keeper: Keeper = {}): Tool {
+  const { proposeRule } = keeper;
   const me = CREW[id];
   return {
     def: {
@@ -146,8 +150,8 @@ export function rememberTool(id: CrewId, proposeRule?: RuleProposer, o: { ask?: 
       if (about === "user") {
         const text = cleanEntry(String(entry).split("\n")[0]);
         if (!text) return "Nothing to remember.";
-        const { proposeKeeps } = await import("./keeping.service.js"); // that module reads this one: reached as it's needed
-        const added = await proposeKeeps([{ where: "about", text }], currentExpeditionId(), { from: "remember", ...o });
+        if (!keeper.proposeKeeps) return "Notes about the user can't be put to the user from here. Nothing was saved.";
+        const added = await keeper.proposeKeeps([{ where: "about", text }], currentExpeditionId(), { from: "remember", ask: keeper.ask, near: keeper.near });
         emit({ type: "changed", what: "memory" });
         if (!added.length) return "That's already in the note about the user, or already waiting for them. Nothing was added.";
         const level = (added[0] as { level?: number }).level;
@@ -182,11 +186,10 @@ export function rememberTool(id: CrewId, proposeRule?: RuleProposer, o: { ask?: 
         if (!line) return "Nothing to remember.";
         // Without replaces: a line that says what one already there says isn't added, and one that changes
         // it is handed back to name that line (keeping.service.ts's againstOwn, by words and meaning).
-        if (!(typeof replaces === "string" && replaces.trim())) {
+        if (keeper.againstOwn && !(typeof replaces === "string" && replaces.trim())) {
           const mine = fullMemory(id).split("\n").flatMap((r) => { const e = parseEntry(r); return e?.text ? [e.text] : []; });
           if (!mine.some((t) => norm(t) === norm(line))) {
-            const { againstOwn } = await import("./keeping.service.js");
-            const hit = await againstOwn(mine, line, o.near, o.ask);
+            const hit = await keeper.againstOwn(mine, line, keeper.near, keeper.ask);
             if (hit?.verdict === "same") return `Not added: your memory already says this:\n- ${hit.line}\nIf the new line says something more, say only what's new.`;
             if (hit) return `Not added: it looks like it changes a line already in your memory:\n- ${hit.line}\nIf it does, call remember again with the same entry and replaces set to that line's text, so the old one doesn't linger.`;
           }

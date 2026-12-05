@@ -68,7 +68,7 @@ export const isAutoKind = (k: unknown): k is AutoKind => typeof k === "string" &
 export type KeepFrom = "suggestion" | "crew" | "review" | "retro" | "debrief" | "pr-study" | "remember";
 export const FROM_SAYS: Record<KeepFrom, string> = {
   suggestion: "suggestions after a run", crew: "lessons after delegated work", review: "the learning review",
-  retro: "the weekly retro", debrief: "ticket debriefs", "pr-study": "PR studies", remember: "the crew's notes about you",
+  retro: "the weekly retro", debrief: "ticket debriefs", "pr-study": "PR studies", remember: "notes about you saved with remember",
 };
 
 // The setting (memoryCare.auto): off, notes only, or notes and rules (the default).

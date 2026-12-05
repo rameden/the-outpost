@@ -21,7 +21,7 @@ type Near = (text: string, others: string[]) => Promise<(number | undefined)[]>;
 function rememberWith(id: string, o: { says?: string; near?: Near } = {}) {
   const seen = { asked: 0 };
   const ask: Ask = async () => { seen.asked++; if (!o.says) throw new Error("no model in this test"); return o.says; };
-  const tool = rememberTool(id, undefined, { ask, near: o.near ?? (async (_t, others) => others.map(() => undefined)) });
+  const tool = rememberTool(id, { ...k.keeper, ask, near: o.near ?? (async (_t, others) => others.map(() => undefined)) });
   return { seen, remember: (input: object) => tool.run!(input).then(String) };
 }
 const lines = (id: string) => fullMemory(id).split("\n").filter(Boolean);
