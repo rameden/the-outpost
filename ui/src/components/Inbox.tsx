@@ -172,7 +172,7 @@ export function Inbox({ S, store, refresh, needs, count, onSeenAll, setView, onS
       {proposals.length > 0 && (
         <section aria-label="Memory">
           <h3 className="inbox-head">Memory <span className="count needs">{proposals.length}</span></h3>
-          <p className="set-note">What the {w("crew")} suggests remembering, tidying or merging, and changes to the rules. Nothing is kept or changed until you approve it; you can edit each one first. <button type="button" className="linkish" onClick={() => setView({ kind: "memory" })}>Open Memory</button></p>
+          <p className="set-note">What the {w("crew")} suggests remembering, tidying, merging or archiving, and changes to the rules. Nothing is kept or changed until you approve it; you can edit each one first. <button type="button" className="linkish" onClick={() => setView({ kind: "memory" })}>Open Memory</button></p>
           <AllAtOnce proposals={proposals} refresh={refresh} />
           <ul className="mem-waiting">{proposals.map((p) => <ProposalCard key={p.id} p={p} refresh={refresh} />)}</ul>
         </section>

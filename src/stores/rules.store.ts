@@ -288,12 +288,16 @@ const lines = (rules: Rule[]) => rules.map((r) => `- ${r.text}\n`).join("");
 // The Rules block for a run: camp rules, then the project's (when there is one), then the crew
 // member's own, all in full. room: how many characters each place's rules take, so that place's
 // notes can be fitted into what's left (the prompt doesn't grow by the rules' size).
+// Which rule wins when two of them pull different ways: the narrower place.
+export const RULES_PRECEDENCE = "If two rules conflict, *For you* wins over *For this project*, which wins over *Everywhere*.";
+
 export function rulesBlock(o: { project?: string | null; agent?: string | null }): { text: string; room: { camp: number; project: number; agent: number } } {
   const { camp, project, agent } = rulesByPlace(o);
   const room = { camp: lines(camp).length, project: lines(project).length, agent: lines(agent).length };
   if (!camp.length && !project.length && !agent.length) return { text: "", room };
   const text =
     "## Rules (the user's standing rules: follow them in everything you do here)\n" +
+    `${RULES_PRECEDENCE}\n` +
     (camp.length ? `### Everywhere\n${lines(camp)}` : "") +
     (project.length ? `### For this project\n${lines(project)}` : "") +
     (agent.length ? `### For you\n${lines(agent)}` : "");

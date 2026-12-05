@@ -14,8 +14,9 @@
 // So the file reads like the notes it came from, and the note line parses as one (memfit.service.ts).
 //
 //   camp/notes-restored.json   when a note last came back out (restored, or its archiving undone),
-//                              by place and words: the clock on its age starts again from then, so
-//                              it isn't archived again the next night. The newest RESTORED_MAX.
+//                              or you kept it when it was put to you for the archive, by place and
+//                              words: the clock on its age starts again from then, so it isn't
+//                              archived (or asked about) again the next night. The newest RESTORED_MAX.
 //
 // Which notes go, and when, is notearchive.service.ts; this is only the files.
 

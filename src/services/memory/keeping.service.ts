@@ -185,7 +185,13 @@ export type Proposal =
   // notes: notes a standing rule already says (each by its place and words), to take out; rule: that rule as it
   // read when this was drafted. lossless: whether every specific in the notes is in the rule.
   | { id: string; kind: "drop"; where: Where; name: string; created: string; notes: NoteRef[]; rule: Pick<Rule, "id" | "text" | "place">; lossless?: LosslessResult } & Gated
+  // notes: unused notes of one place the night shift would have archived, had the levels let it
+  // (notearchive.service.ts): each answered on its own, or all at once.
+  | { id: string; kind: "archive"; where: Where; name: string; created: string; notes: ArchiveAsk[] } & Gated
   | RuleProposal;
+// A note put to you for the archive. row: its line as written; idle: days it had gone unused when it
+// was put to you; why: what the archive keeps with it ("not used in 45 days"); gone: paths it names that aren't there.
+export type ArchiveAsk = { row: string; text: string; date?: string; idle: number; why: string; gone?: string[] };
 // A change the levels decided on (levels.service.ts): mark is what its producer said of it; hold, for a
 // level-2 change, when it's applied unless you say no first.
 export type Hold = { until: string; why: string };
@@ -223,7 +229,8 @@ function load(): Proposal[] {
   if (!Array.isArray(l)) return [];
   return l.filter((p: any) => p && typeof p.id === "string" && typeof p.where === "string").map((p: any) =>
     p.kind === "rule" ? { ...p, before: Array.isArray(p.before) ? p.before : [], after: String(p.after ?? ""), evidence: Array.isArray(p.evidence) ? p.evidence : [], replaces: Array.isArray(p.replaces) ? p.replaces : [] }
-    : p.kind === "drop" ? { ...p, notes: Array.isArray(p.notes) ? p.notes : [], rule: p.rule && typeof p.rule === "object" ? p.rule : { id: "", text: "", place: "camp" } } : p);
+    : p.kind === "drop" ? { ...p, notes: Array.isArray(p.notes) ? p.notes : [], rule: p.rule && typeof p.rule === "object" ? p.rule : { id: "", text: "", place: "camp" } }
+    : p.kind === "archive" ? { ...p, notes: Array.isArray(p.notes) ? p.notes.filter((n: any) => n && typeof n.row === "string" && typeof n.text === "string") : [] } : p);
 }
 // The words a proposal would put into a memory or a rule (and its why), with any credential redacted
 // as it's saved: a card shows them, and approving one writes them where every prompt reads them.
@@ -646,14 +653,18 @@ export async function proposeKeeps(list: KeepAsk[], run?: string, o: { from?: Ke
 // by: who answered. "you" (the default) is a decision on your record; "auto" and "unvetoed" are the
 // levels applying it (applyAuto), which isn't.
 type SkillDrafter = (d: SkillDraft) => { ok: true } | { ok: false; error: string };
-export type Settle = { why?: string; reason?: string; draftSkill?: SkillDrafter; by?: ApprovedBy };
+// note: for an archive proposal, the one note (its words, or its line) this answer is for; without it, all of them.
+export type Settle = { why?: string; reason?: string; draftSkill?: SkillDrafter; by?: ApprovedBy; note?: string };
 export function settleProposal(id: string, action: "approve" | "dismiss", text?: string, more: Settle = {}): { ok: true; kept?: string } {
   const list = load();
   const p = list.find((x) => x.id === id);
   if (!p) throw Object.assign(new Error("That's no longer waiting."), { fixable: true });
   const by = more.by ?? "you";
-  if (by === "you") decided(p, action === "approve");
+  if (p.kind === "archive" && more.note !== undefined && !p.notes.some((n) => sameNote(n, more.note!))) throw fixable("That note isn't in this proposal any more.");
+  // One note of an archive proposal answered alone is on the record, but isn't a veto of the rest.
+  if (by === "you") decided(p.kind === "archive" && more.note !== undefined ? { ...p, hold: undefined } : p, action === "approve");
   if (p.kind === "rule") return settleRule(list, p, action, { text, ...more });
+  if (p.kind === "archive") { const { changes: _, ...done } = settleArchive(list, p, action, by, more.note); return done; }
   if (action === "approve") {
     place(p.where);
     const how: KeptHow = by === "you" ? "suggestion" : "auto";
@@ -996,14 +1007,18 @@ function saysOf(p: Proposal): string {
   if (p.kind === "merge") return `Merged ${p.lines.length} notes into ${quote(p.text.replace(/\n/g, " · "))}`;
   if (p.kind === "drop") return `Dropped ${p.notes.length === 1 ? quote(p.notes[0].text, 60) : `${p.notes.length} notes`}: a rule says ${p.notes.length === 1 ? "it" : "them"} (${quote(p.rule.text, 60)})`;
   if (p.kind === "tidy") return `Tidied ${p.name}`;
+  if (p.kind === "archive") return `Archived ${p.notes.length === 1 ? quote(p.notes[0].text, 60) : `${p.notes.length} unused notes`}`;
   const kind = p.mark?.kind;
   return `${kind ? LEVELS[kind].says : "Changed a rule"}: ${quote(p.after || p.before[0] || "")}`;
 }
 
 // Apply a proposal on its own (level 1 now, or level 2 once its 24 hours are up), and log what it did.
 function applyAuto(id: string, how: "auto" | "unvetoed", why: string): AutoChange {
-  const p = load().find((x) => x.id === id);
+  const list = load();
+  const p = list.find((x) => x.id === id);
   if (!p) throw fixable("That's no longer waiting.");
+  // An archive proposal logs a change for each note it moves (each undone on its own); the last is returned.
+  if (p.kind === "archive") { const { changes } = settleArchive(list, p, "approve", how, undefined, why); emit({ type: "changed", what: "memory" }); return changes[changes.length - 1]; }
   const wheres = [...new Set<Where>([p.where, ...(p.kind === "rule" ? p.replaces.map((n) => n.where) : p.kind === "drop" ? p.notes.map((n) => n.where) : [])])];
   const before = new Map(wheres.map((w) => [w, noteRows(w)]));
   const rulesBefore = loadRules().rules;
@@ -1052,6 +1067,23 @@ function autoNotes(kind: AutoKind, where: Where, says: string, fn: () => void): 
 export function archiveNote(where: Where, row: string, why: string, day: string): AutoChange | null {
   const { level, why: levelWhy } = decide({ kind: "note-archive" });
   if (level !== 1) return null;
+  const moved = shelve(where, row, why, day);
+  return moved ? logShelved(where, row, moved, why, "auto", levelWhy) : null;
+}
+
+// Where the note-archive changes stand tonight: level 1 archives now; capped, it would have been level 1
+// but the day's AUTO_MAX automatic changes are made, so it waits for another night (as it always has);
+// otherwise (2 or 3: the setting, the breaker) the night puts the notes to you (proposeArchive).
+export function archiveLevel(): { level: Level; why: string; capped: boolean } {
+  const f = loadAuto();
+  const ctx = ctxOf(f);
+  const { level, why } = levelOf({ kind: "note-archive" }, ctx);
+  return { level, why, capped: level !== 1 && levelOf({ kind: "note-archive" }, { ...ctx, recent: 0 }).level === 1 };
+}
+
+// Move one note of a place to its archive: the line as written, with why and the day kept with it.
+// Where it stood and its words, or null when the line is gone.
+function shelve(where: Where, row: string, why: string, day: string): { at: number; text: string } | null {
   const rows = textOf(where).split("\n");
   const at = rows.findIndex((r) => !!parseEntry(r) && r.trim() === row.trim());
   const e = at >= 0 ? parseEntry(rows[at]) : null;
@@ -1059,12 +1091,56 @@ export function archiveNote(where: Where, row: string, why: string, day: string)
   rows.splice(at, 1);
   putText(where, rows.join("\n"));
   appendArchive(where, { text: e.text, ...(e.date ? { date: e.date } : {}), archived: day, why });
+  return { at, text: e.text };
+}
+// A note archived on its own (level 1 now, or level 2 after its veto window), in the log so it can be undone.
+function logShelved(where: Where, row: string, moved: { at: number; text: string }, why: string, how: "auto" | "unvetoed", levelWhy: string): AutoChange {
   const change: AutoChange = {
-    id: newId(), time: new Date().toISOString(), kind: "note-archive", level: 1, how: "auto", where, name: nameOf(where),
-    says: `Archived ${quote(e.text)}: ${why}`, why: levelWhy, notes: [{ where, removed: [row.trim()], added: [] }], shelved: { where, row: row.trim(), at },
+    id: newId(), time: new Date().toISOString(), kind: "note-archive", level: how === "auto" ? 1 : 2, how, where, name: nameOf(where),
+    says: `Archived ${quote(moved.text)}: ${why}`, why: levelWhy, notes: [{ where, removed: [row.trim()], added: [] }], shelved: { where, row: row.trim(), at: moved.at },
   };
   changeAuto((f) => { f.changes.push(change); });
   return change;
+}
+
+// Unused notes of one place the levels wouldn't archive on their own, put to you as one proposal
+// (the night shift: notearchive.service.ts), and gated: held for your veto at level 2, asking at 3.
+// Notes already in a waiting proposal are left out (dueNotes does that). Null when there's nothing to put.
+export function proposeArchive(where: Where, notes: ArchiveAsk[]): (Proposal & { kind: "archive" }) | null {
+  if (!notes.length) return null;
+  const p: Proposal & { kind: "archive" } = { id: newId(), kind: "archive", where, name: nameOf(where), created: new Date().toISOString(),
+    notes: notes.map((n) => ({ row: n.row.trim(), text: n.text, ...(n.date ? { date: n.date } : {}), idle: n.idle, why: n.why, ...(n.gone?.length ? { gone: n.gone } : {}) })) };
+  save([...load(), p]);
+  gateProposal(p.id, { kind: "note-archive" });
+  return load().find((x): x is Proposal & { kind: "archive" } => x.id === p.id) ?? null;
+}
+
+// Whether a note of an archive proposal is the one you answered (by its line or its words).
+const sameNote = (n: ArchiveAsk, said: string) => n.row.trim() === said.trim() || norm(n.text) === norm(said);
+
+// Your answer to an archive proposal (or, by, the levels applying one held for its veto), for one note
+// or all of them. Approved, each note still there moves to the archive (restore brings one back; one
+// the levels moved is in the log, to undo for 7 days). Turned down, each is marked as come back from
+// the archive (notes-restored.json), so its clock starts again: it's put to you again only once it has
+// gone another full age limit (45 days, 90 for a project's) unused. Answered notes leave the proposal;
+// it goes when none are left.
+function settleArchive(list: Proposal[], p: Proposal & { kind: "archive" }, action: "approve" | "dismiss", by: ApprovedBy, note?: string, levelWhy = p.levelWhy ?? ""): { ok: true; kept?: string; changes: AutoChange[] } {
+  const answered = note === undefined ? p.notes : p.notes.filter((n) => sameNote(n, note));
+  const rest = p.notes.filter((n) => !answered.includes(n));
+  const changes: AutoChange[] = [];
+  let moved = 0;
+  if (action === "approve") {
+    place(p.where);
+    for (const n of answered) {
+      const m = shelve(p.where, n.row, n.why, today());
+      if (!m) continue;
+      moved++;
+      if (by !== "you") changes.push(logShelved(p.where, n.row, m, n.why, by, levelWhy));
+    }
+  } else for (const n of answered) markRestored(p.where, n.row);
+  save(rest.length ? list.map((x) => (x.id === p.id ? { ...p, notes: rest } : x)) : list.filter((x) => x.id !== p.id));
+  if (action === "approve" && !moved) throw fixable(answered.length === 1 ? "That note is gone already." : "Those notes are gone already.");
+  return { ok: true, ...(action === "approve" ? { kept: p.name } : {}), changes };
 }
 // A note back out of the archive, among its place's lines: at a given place (an undo puts it where it
 // stood), or else before the first note dated after it, so the notes stay in the order they were kept.
@@ -1087,7 +1163,7 @@ const ruleKind = (p: RuleProposal): AutoKind | null =>
 function decided(p: Proposal, ok: boolean) {
   if (p.kind === "tidy" || (p.kind === "merge" && !p.mark)) return; // a tidy, or a merge you asked for on the map: yours already
   if (p.kind === "rule" && !p.mark && (p.by === "you" || p.by === "pin")) return;
-  const kind = p.mark?.kind ?? (p.kind === "keep" ? (p.updates ? "note-fold" : "note-keep") : p.kind === "rule" ? ruleKind(p) : p.kind === "drop" ? "note-covered" : null);
+  const kind = p.mark?.kind ?? (p.kind === "keep" ? (p.updates ? "note-fold" : "note-keep") : p.kind === "rule" ? ruleKind(p) : p.kind === "drop" ? "note-covered" : p.kind === "archive" ? "note-archive" : null);
   if (!kind) return;
   const from = p.mark?.from ?? (p.kind === "keep" ? p.from : p.kind === "rule" ? p.by : undefined);
   const veto = !ok && !!p.hold;
@@ -1197,7 +1273,7 @@ export type AutoState = {
   breakers: { key: string; says: string; since: string }[]; // kinds and sources down a level
   trust: { from: KeepFrom; says: string; rate: number; n: number; earned: boolean }[]; // each source's record
 };
-const held = (): HeldChange[] => load().filter((p) => p.hold).map((p) => ({ id: p.id, where: p.where, name: p.name, says: saysOf(p).replace(/^(Kept|Updated|Merged)/, (m) => ({ Kept: "Keep", Updated: "Update", Merged: "Merge" }[m] ?? m)), until: p.hold!.until, why: p.hold!.why }));
+const held = (): HeldChange[] => load().filter((p) => p.hold).map((p) => ({ id: p.id, where: p.where, name: p.name, says: saysOf(p).replace(/^(Kept|Updated|Merged|Archived)/, (m) => ({ Kept: "Keep", Updated: "Update", Merged: "Merge", Archived: "Archive" }[m] ?? m)), until: p.hold!.until, why: p.hold!.why }));
 const breakerSays = (key: string) => {
   const [kind, id] = [key.slice(0, key.indexOf(":")), key.slice(key.indexOf(":") + 1)];
   return kind === "kind" ? `Changes like “${LEVELS[id as AutoKind]?.says ?? id}”` : `Notes from ${FROM_SAYS[id as KeepFrom] ?? id}`;

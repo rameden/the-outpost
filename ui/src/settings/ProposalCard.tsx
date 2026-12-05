@@ -4,6 +4,7 @@ import { say } from "../services/bus.service.ts";
 import type { Proposal } from "../types/camp.ts";
 import { PrSource } from "../components/PrSource.tsx";
 import { RuleCard } from "./RuleCard.tsx";
+import { ArchiveCard } from "./ArchiveCard.tsx";
 import { HoldNote } from "./AutoChanges.tsx";
 
 // What a draft left out of the lines it replaces (lossless.service.ts), when it left anything out; a
@@ -18,12 +19,12 @@ const linesOf = (text: string) => text.split("\n").map((l) => l.trim()).filter((
 
 // One thing the crew proposed about memory, to approve (edited first if you like) or turn down.
 // The Inbox lists them (components/Inbox.tsx).
-// A change to the rules has a card of its own (RuleCard.tsx).
+// A change to the rules has a card of its own (RuleCard.tsx), and so do unused notes to archive (ArchiveCard.tsx).
 export function ProposalCard({ p, refresh }: { p: Proposal; refresh: () => void }) {
-  return p.kind === "rule" ? <RuleCard p={p} refresh={refresh} /> : <NoteCard p={p} refresh={refresh} />;
+  return p.kind === "rule" ? <RuleCard p={p} refresh={refresh} /> : p.kind === "archive" ? <ArchiveCard p={p} refresh={refresh} /> : <NoteCard p={p} refresh={refresh} />;
 }
 
-function NoteCard({ p, refresh }: { p: Exclude<Proposal, { kind: "rule" }>; refresh: () => void }) {
+function NoteCard({ p, refresh }: { p: Exclude<Proposal, { kind: "rule" | "archive" }>; refresh: () => void }) {
   const [text, setText] = useState(p.kind === "tidy" ? p.after : p.kind === "drop" ? "" : p.text);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");

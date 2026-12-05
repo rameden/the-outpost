@@ -13,7 +13,8 @@ import { MEMORY_MAX_CHARS, continuityBlock, ensureWorkspace, recordSession, type
 import { meaningFor, prepareMeaning } from "../memory/meaning.service.js";
 import { aboutBlock, aboutRoom } from "../../stores/memlog.store.js";
 import { archivedIn, rulesBlock, rulesIn } from "../../stores/rules.store.js";
-import { noteRuleBearing } from "../memory/rulehealth.service.js";
+import { noteRuleBearing, toolSummary } from "../memory/rulehealth.service.js";
+import { checkRulesAtEnd } from "../memory/rulecheck.service.js";
 import { outpostBlock } from "../../config/outpost.js";
 import { ADHD_STYLE } from "../../config/replystyle.js";
 import { logAboutRelevant } from "../../stores/recalllog.store.js";
@@ -39,7 +40,7 @@ import { Reviewer, digest, emptyOutcome, logReview, proposeFromText, repeatsOf, 
 import { allQuests } from "../../stores/questlog.store.js";
 import { costOf, usd } from "./costs.service.js";
 import { connectorsFor, mcpToolsFor } from "../integrations/mcp.service.js";
-import { linksBlock, projectInstructions } from "../projects/links.service.js";
+import { linksBlock, projectInstructions, worktreeBlock } from "../projects/links.service.js";
 import { GENERAL, getProject } from "../projects/conversations.service.js";
 import { NOTES_MAX, leftOutBlock, projectBlock, projectRemember } from "../projects/projects.service.js";
 import { feedbackBlock } from "../memory/feedback.service.js";
@@ -235,6 +236,33 @@ export function preview(input: unknown, tool = ""): string {
   return s.length > 120 ? s.slice(0, 120) + "…" : s;
 }
 
+type Part = string | false | undefined;
+const joinParts = (list: Part[]) => list.filter((p): p is string => !!p).join("\n\n");
+// The system prompt after its fixed part (identity, persona, skill index), in the order that lets
+// the most of it be read back from the cache. First what's steady: the same for this crew member
+// and project from one task to the next, until a rule, the wiki or a setting changes. Then what
+// moves with each task: the skills it looks like, the worktree and branch it's on, memory chosen
+// for it, the project's notes, and feedback. The API caches up to a breakpoint only if everything before it is byte-for-byte what
+// it was, so one task-matched skill ahead of the steady part would make all of it new every time.
+// (What's said about models goes after the moving part, added by the caller for each route.)
+// What only a crew member gets: a plain chat (a model, not a crew member) has no skills, wiki,
+// sessions, project notes or feedback of its own. It gets the rest, the same as before.
+export const CREW_ONLY = ["fits", "wiki", "continuity", "project", "feedback"] as const;
+type BlockKey = "outpost" | "instructions" | "links" | "wiki" | "rules" | "style"
+  | "fits" | "worktrees" | "continuity" | "about" | "project" | "leftOut" | "feedback" | "extra";
+// Each block is its text, or what makes it (only called when the run gets that block).
+export function systemParts(b: Partial<Record<BlockKey, Part | (() => Part)>>, plain = false): { steady: string; moving: string } {
+  const get = (k: BlockKey): Part => {
+    if (plain && (CREW_ONLY as readonly string[]).includes(k)) return undefined;
+    const v = b[k];
+    return typeof v === "function" ? v() : v;
+  };
+  return {
+    steady: joinParts([get("outpost"), get("instructions"), get("links"), get("wiki"), get("rules"), get("style")]),
+    moving: joinParts([get("fits"), get("worktrees"), get("continuity"), get("about"), get("project"), get("leftOut"), get("feedback"), get("extra")]),
+  };
+}
+
 export async function runAgent(
   spec: AgentSpec,
   task: RequestContent, // text, or text plus image/PDF blocks the user attached
@@ -266,15 +294,17 @@ export async function runAgent(
   const extensions = isUnattended() || opts.source === "job" ? 0 : TURN_EXTENSIONS;
   let carried = 0; // how many of them this run has used
   if (!opts.plain) ensureWorkspace(spec.id);
-  // The prompt comes in two parts, and the order is for caching as much as for the model. First
+  // The prompt comes in three parts, and the order is for caching as much as for the model. First
   // what stays the same from one run to the next: who you are, how you work, your skills. Then
-  // what moves: memory and recent sessions (which change after every run), the wiki, the project,
-  // feedback, the conversation so far. The API caches a prompt up to a breakpoint and only if
-  // everything before it is byte-for-byte what it was: with the moving part first (as it once
-  // was) no run could reuse the one before it; now the fixed part, and the tools ahead of it, are
-  // read back from the cache when the same crew member runs again within a few minutes (sent back
-  // to fix a failing check, a quick follow-up, two quests side by side).
-  const parts = (list: (string | false | undefined)[]) => list.filter((p): p is string => !!p).join("\n\n");
+  // what's steady for this crew member and project: the outpost, the project's instructions, the
+  // wiki, the rules (systemParts). Then what moves with each task: the skills it looks like,
+  // memory and recent sessions, the project's notes, feedback, the conversation so far. The API
+  // caches a prompt up to a breakpoint and only if everything before it is byte-for-byte what it
+  // was: with the moving part first (as it once was) no run could reuse the one before it; now the
+  // fixed and steady parts, and the tools ahead of them, are read back from the cache when the
+  // same crew member runs again within a few minutes (sent back to fix a failing check, a quick
+  // follow-up, two quests side by side).
+  const parts = joinParts;
   const always = opts.plain ? [] : alwaysOn(spec.id, spec.skillDirs);
   noteSkillsInlined(always.map((s) => s.key)); // inlined into this prompt: that's a use (curator.service.ts)
   const fixed = opts.plain
@@ -306,25 +336,26 @@ export async function runAgent(
   const rules = rulesBlock(rulePlaces);
   const rulesGiven = rulesIn(rulePlaces).map((r) => ({ id: r.id, text: r.text })); // scored after the run (rulehealth.service.ts)
   const left = (max: number, used: number) => Math.max(0, max - used);
-  // Models block last: an Auto route switch only invalidates that trailing piece, not the whole moving block.
-  const movingRest = parts([
-    fits.text,
-    rules.text,
-    !opts.plain && continuityBlock(spec.id, taskText, meaning, left(MEMORY_MAX_CHARS, rules.room.agent)),
-    outpostBlock(),
-    aboutBlock(taskText, meaning, aboutRoom(rules.room.camp)), // never under ABOUT_FLOOR, however many camp rules
-    !opts.plain && wikiIndex(),
-    linksBlock(),
-    projectInstructions(),
-    !opts.plain && projectBlock(spec.id, undefined, taskText, meaning, left(NOTES_MAX, rules.room.project)),
-    leftOutBlock(),
-    !opts.plain && feedbackBlock(spec.id, currentProjectId()),
-    adhdRepliesOn() && ADHD_STYLE, // Settings → General, or /adhd: here, so switching it leaves the fixed part cached
-    opts.extraSystem,
-  ]);
-  // What's said about models names the one answering, so it's worked out for each route.
+  const { steady, moving: movingRest } = systemParts({
+    outpost: outpostBlock(),
+    instructions: projectInstructions(),
+    links: linksBlock(), // the folders only: which worktree and branch this run is on moves (worktreeBlock)
+    wiki: wikiIndex,
+    rules: rules.text,
+    style: adhdRepliesOn() && ADHD_STYLE, // Settings → General, or /adhd: here, so switching it leaves the fixed part cached
+    fits: fits.text,
+    worktrees: worktreeBlock(),
+    continuity: () => continuityBlock(spec.id, taskText, meaning, left(MEMORY_MAX_CHARS, rules.room.agent)),
+    about: aboutBlock(taskText, meaning, aboutRoom(rules.room.camp)), // never under ABOUT_FLOOR, however many camp rules
+    project: () => projectBlock(spec.id, undefined, taskText, meaning, left(NOTES_MAX, rules.room.project)),
+    leftOut: leftOutBlock(),
+    feedback: () => feedbackBlock(spec.id, currentProjectId()),
+    extra: opts.extraSystem,
+  }, opts.plain);
+  // What's said about models names the one answering, so it's worked out for each route. It goes
+  // last: an Auto route switch only invalidates that trailing piece, not the rest of the moving part.
   const movingFor = (m: string) => parts([movingRest, modelsBlock(m)]);
-  const systemFor = (m: string) => parts([fixed, movingFor(m)]); // as one text, for the runtimes that take it that way
+  const systemFor = (m: string) => parts([fixed, steady, movingFor(m)]); // as one text, for the runtimes that take it that way (their prefix caching gains from the same order)
 
   // The character's own tools plus any MCP connectors assigned to it (camp/mcp.json).
   // In a project, the crew can keep notes about it; a project can also turn the web tools off.
@@ -377,7 +408,7 @@ export async function runAgent(
   const trace = startTrace({ run: runId, agent: spec.id, expedition: currentExpeditionId(), quest: currentQuestId(), thread, project: currentProjectId(),
     source: opts.source ?? "user", commit, skills: skillsHash, model, effort, depth: opts.depth ?? 0,
     ...(opts.plain ? { plain: true } : {}), ...(restored ? { resumed: true } : {}), ...(prior ? { sentBack: true } : {}) }, startedAt);
-  const sentTo = (m: string) => trace.sent(m, () => ({ fixed, moving: movingFor(m), tools: defsFor(m) }));
+  const sentTo = (m: string) => trace.sent(m, () => ({ fixed, steady, moving: movingFor(m), tools: defsFor(m) }));
   const ccReplies = new Map<string, { model?: string; stop?: string | null; usage: Usage }>(); // on the subscription: each reply's tokens, for the trace
   const usage: Usage = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
   let lastText = "";
@@ -582,12 +613,14 @@ export async function runAgent(
       context_management: CONTEXT_MANAGEMENT,
       ...(fallsBack(model) ? { fallbacks: "default" as const } : {}),
       ...(effort ? { output_config: { effort } } : {}),
-      // Three cache layers: a breakpoint after the fixed part of the prompt (with the tools
-      // ahead of it), one after the moving part, and automatic caching for the conversation,
-      // which grows by one turn each loop.
+      // Four cache layers, the API's limit (the automatic one takes a slot too): a breakpoint
+      // after the fixed part of the prompt (with the tools ahead of it), one after the steady
+      // part, one after the moving part, and automatic caching for the conversation, which
+      // grows by one turn each loop.
       cache_control: { type: "ephemeral" },
       system: [
         { type: "text" as const, text: fixed, cache_control: { type: "ephemeral" as const } },
+        ...(steady ? [{ type: "text" as const, text: steady, cache_control: { type: "ephemeral" as const } }] : []),
         ...(moving ? [{ type: "text" as const, text: moving, cache_control: { type: "ephemeral" as const } }] : []),
       ],
       tools: defs as unknown as Anthropic.Beta.BetaToolUnion[],
@@ -977,7 +1010,14 @@ export async function runAgent(
     // Which of its rules bore on the run, by their words against the request and the tool calls (no model);
     // and which of its places' retired rules did, which keeps them from expiring (ruleopt.service.ts).
     const retiredHere = archivedIn(rulePlaces).map((r) => ({ id: r.id, text: r.text }));
-    noteRuleBearing([...rulesGiven, ...retiredHere], requestText(task), messages, { run: currentExpeditionId() ?? runId, agent: spec.id, ...(here !== GENERAL ? { project: here } : {}) });
+    const healthIds = { run: currentExpeditionId() ?? runId, agent: spec.id, ...(here !== GENERAL ? { project: here } : {}) };
+    noteRuleBearing([...rulesGiven, ...retiredHere], requestText(task), messages, healthIds);
+    // Whether its rules held, by the small model, when it was corrected or sampled (and kept in mind
+    // for a thumbs-down; rulecheck.service.ts): not when a learning review was given them, which answers for them itself.
+    if (r.status !== "error") try {
+      const reviewed = !!currentExpeditionId() && ((reviewer?.reviews ?? 0) + (codeReviewer?.reviews ?? 0)) > 0;
+      checkRulesAtEnd({ ...healthIds, task: requestText(task), summary: toolSummary(messages), reply: r.text, reviewed }, rulesGiven);
+    } catch { /* a check is never a reason to fail a run */ }
     try {
       if (router) return router.finish(r.status, total);
       const { family, difficulty } = profileTask({ text: requestText(task), role: spec.id, requestTokens: 0 });
