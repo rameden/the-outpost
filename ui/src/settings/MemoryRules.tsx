@@ -1,11 +1,14 @@
 // One place's rules on the Memory page, apart from its notes: each rule with its why, how many the
 // place holds against its cap, and a way to reword, move or retire one. None of those changes a
 // rule: each puts a proposal in front of you (it shows right below, and in the Inbox), and only
-// approving it does. The changes already waiting for this place are listed here too.
+// approving it does. The changes already waiting for this place are listed here too. Under each
+// rule, one quiet line on how it has fared: the runs it bore on in the last 30 days, held or broke
+// when the learning review answered, when it last bore on one, and its evidence.
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { api, errorText } from "../services/api.service.ts";
-import type { CampState, MemoryPlace, Rule, RuleProposal } from "../types/camp.ts";
+import type { CampState, MemoryPlace, PlaceHealth, Rule, RuleHealth, RuleProposal } from "../types/camp.ts";
+import { date } from "../utils/format.ts";
 import { w } from "../utils/words.ts";
 import { ApproveRules, RULE_MAX, RuleCard } from "./RuleCard.tsx";
 
@@ -18,7 +21,26 @@ function placesOf(S: CampState): { place: string; name: string }[] {
 
 type Editing = { id: string; how: "reword" | "move" | "retire" } | null;
 
-function RuleRow({ r, S, editing, setEditing, refresh }: { r: Rule; S: CampState; editing: Editing; setEditing: (e: Editing) => void; refresh: () => void }) {
+const runs = (n: number) => `${n} run${n === 1 ? "" : "s"}`;
+
+// One rule's health in a line. Held and broke show only when the review answered for a run.
+function HealthLine({ h }: { h: RuleHealth }) {
+  const last = h.lastRelevant ? `last ${date(h.lastRelevant)}` : "";
+  const evidence = `${h.evidence} piece${h.evidence === 1 ? "" : "s"} of evidence`;
+  if (!h.boreOn) {
+    return <small className="rule-health">{h.lastRelevant ? <span>No runs in the last 30 days</span> : <span>Hasn't borne on a run yet</span>}{last && <span>{last}</span>}<span>{evidence}</span></small>;
+  }
+  return (
+    <small className="rule-health">
+      <span>Bore on {runs(h.boreOn)} in 30 days</span>
+      {h.held + h.broke > 0 && <span>{h.held} held{h.broke > 0 ? <>, <span className="rule-broke-count">{h.broke} broke</span></> : ""}</span>}
+      {last && <span>{last}</span>}
+      <span>{evidence}</span>
+    </small>
+  );
+}
+
+function RuleRow({ r, S, health, editing, setEditing, refresh }: { r: Rule; S: CampState; health?: RuleHealth; editing: Editing; setEditing: (e: Editing) => void; refresh: () => void }) {
   const open = editing?.id === r.id ? editing.how : null;
   const [text, setText] = useState(r.text);
   const [why, setWhy] = useState(r.why ?? "");
@@ -41,7 +63,7 @@ function RuleRow({ r, S, editing, setEditing, refresh }: { r: Rule; S: CampState
   return (
     <li>
       <div>
-        <span>{r.text}</span>
+        <span>{health && health.broke > 0 && <span className="rule-broke" role="img" aria-label={`Broken in ${runs(health.broke)}`} title={`The learning review saw it broken in ${runs(health.broke)} in the last 30 days`} />}{r.text}</span>
         <small>{r.why && <span className="rule-why-text">{r.why}</span>}{r.skill && <span>steps in the skill {r.skill}</span>}</small>
         {open && (
           <div className="rule-edit">
@@ -65,6 +87,7 @@ function RuleRow({ r, S, editing, setEditing, refresh }: { r: Rule; S: CampState
             {error && <div className="form-error" role="alert">{error}</div>}
           </div>
         )}
+        {health && <HealthLine h={health} />}
       </div>
       {!open && (
         <span className="rule-acts">
@@ -83,6 +106,17 @@ export function MemoryRules({ m, S, refresh }: { m: MemoryPlace; S: CampState; r
   const cap = m.ruleCap ?? 0;
   const waiting = (S.memoryProposals ?? []).filter((p): p is RuleProposal => p.kind === "rule" && p.where === m.where);
   const full = cap > 0 && rules.length >= cap;
+  // Health is asked for once per place; a failed ask leaves the rules as they were, with no line.
+  const place = rules[0]?.place;
+  const [health, setHealth] = useState<Record<string, RuleHealth>>({});
+  useEffect(() => {
+    if (!place) return;
+    let live = true;
+    api<PlaceHealth>(`/api/memory/rule-health?place=${encodeURIComponent(place)}`)
+      .then((r) => { if (live) setHealth(Object.fromEntries((r.rules ?? []).map((h) => [h.id, h]))); })
+      .catch(() => { if (live) setHealth({}); });
+    return () => { live = false; };
+  }, [place]);
   return (
     <div className="mem-rules" aria-label={`Rules: ${m.name}`} role="group">
       <div className="mem-sub-head">
@@ -90,7 +124,7 @@ export function MemoryRules({ m, S, refresh }: { m: MemoryPlace; S: CampState; r
         <span className={full ? "mem-meter over" : "mem-meter"} title={`A place holds at most ${cap} rules. Each is loaded in full ahead of the notes.`}>{rules.length} of {cap}</span>
       </div>
       {rules.length ? (
-        <ul className="mem-lines" aria-label="Rules">{rules.map((r) => <RuleRow key={r.id} r={r} S={S} editing={editing} setEditing={setEditing} refresh={refresh} />)}</ul>
+        <ul className="mem-lines" aria-label="Rules">{rules.map((r) => <RuleRow key={r.id} r={r} S={S} health={health[r.id]} editing={editing} setEditing={setEditing} refresh={refresh} />)}</ul>
       ) : (
         <p className="meta">No rules {m.kind === "about" ? `for the whole ${w("crew")}` : "here"} yet. A rule is loaded in full, ahead of every note. {m.kind === "about" ? `Make one from a ${w("crew")} member's or a project's note, or` : "Make one from a note below, or"} the {w("crew")} may propose one for you to approve.</p>
       )}

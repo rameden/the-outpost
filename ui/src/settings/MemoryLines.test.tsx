@@ -11,7 +11,7 @@ const asked: object[] = [];
 const hear = (ev: Event) => asked.push((ev as CustomEvent).detail);
 beforeEach(() => {
   posts.length = 0; asked.length = 0; answer = () => new Response(JSON.stringify({ ok: true }));
-  vi.stubGlobal("fetch", vi.fn(async (path: string, init?: RequestInit) => { posts.push({ path, body: JSON.parse(String(init?.body ?? "{}")) }); return answer(path); }));
+  vi.stubGlobal("fetch", vi.fn(async (path: string, init?: RequestInit) => { if (init?.method === "POST") posts.push({ path, body: JSON.parse(String(init?.body ?? "{}")) }); return answer(path); }));
   window.addEventListener("camp:ask", hear);
 });
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); window.removeEventListener("camp:ask", hear); });

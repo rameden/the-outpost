@@ -152,6 +152,9 @@
 .mem-rules > .mem-wait-actions { margin-top: 8px; }
 .mem-rules .mem-waiting { margin-bottom: 8px; }
 .rule-why-text { color: var(--muted); }
+.rule-health { font-variant-numeric: tabular-nums; }
+.rule-broke-count { color: var(--bad); }
+.rule-broke { display: inline-block; width: 7px; height: 7px; margin: 0 7px 1px 0; border-radius: 50%; background: var(--bad); vertical-align: middle; }
 .rule-acts { display: flex; gap: 10px; flex: none; padding-top: 2px; font-size: 12px; }
 .rule-edit { display: grid; gap: 6px; margin-top: 6px; }
 .rule-edit textarea, .rule-edit input, .rule-edit select, .rule-why input, .rule-reason { font: 13px/1.5 var(--sans); color: var(--text); padding: 6px 9px; border-radius: 8px; border: 1px solid var(--field); background: var(--surface); }
