@@ -2,6 +2,7 @@
 // merging ask the model, so only the refusals that come before it are pinned.
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { enterSandbox } from "../helpers/sandbox.ts";
 import { pins, startRouteServer } from "../helpers/route-server.ts";
 
@@ -71,4 +72,25 @@ test("a rule's health, by its id or for a whole place", async () => {
     ["GET", "/api/memory/rule-health?place=nowhere", null, 400, ["error"]],
     ["GET", "/api/memory/rule-health", null, 400, ["error"]],
   ]);
+});
+
+test("the note archive: one place's archived notes, and one restored", async () => {
+  mkdirSync("camp/agents/scout", { recursive: true });
+  writeFileSync("camp/agents/scout/memory.archive.md", "# Archived notes\n\n- 2026-06-01 Old trail map is in the hut\n  archived 2026-11-02: not used in 45 days\n\n- 2026-07-01 The ford floods in spring\n  archived 2026-11-20: not used in 45 days\n");
+  await pins(s, [
+    ["GET", "/api/memory/archived?where=agent:scout", null, 200, ["lines", "where"]],
+    ["GET", "/api/memory/archived?where=nope", null, 400, ["error"]],
+    ["POST", "/api/memory/restore", { where: "agent:scout", text: "Not in the archive" }, 400, ["error"]],
+    ["POST", "/api/memory/restore", { where: "nope", text: "x" }, 400, ["error"]],
+  ]);
+  const page = await s.get("/api/memory/archived?where=agent:scout");
+  assert.deepEqual(page.json.lines, [
+    { text: "The ford floods in spring", date: "2026-07-01", archived: "2026-11-20", why: "not used in 45 days" },
+    { text: "Old trail map is in the hut", date: "2026-06-01", archived: "2026-11-02", why: "not used in 45 days" },
+  ]);
+  const r = await s.post("/api/memory/restore", { where: "agent:scout", text: "Old trail map is in the hut" });
+  assert.deepEqual([r.status, r.json], [200, { ok: true, restored: "Old trail map is in the hut" }]);
+  assert.deepEqual((await s.get("/api/memory/archived?where=agent:scout")).json.lines.map((l: any) => l.text), ["The ford floods in spring"]);
+  const refused = await s.post("/api/memory/restore", { where: "agent:scout", text: "Old trail map is in the hut" });
+  assert.match(refused.json.error, /isn't in this place's archive/);
 });

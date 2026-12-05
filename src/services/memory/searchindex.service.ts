@@ -3,7 +3,8 @@
 //
 // It is derived, never the record. The files under camp/ stay the source of truth: sessions
 // (camp/agents/<id>/sessions), conversations (camp/threads.jsonl), the wiki (camp/wiki) and the
-// lines of memory (each agent's memory.md, about-you.md, each project's notes.md). The index
+// lines of memory (each agent's memory.md, about-you.md, each project's notes.md, and the archive
+// beside each: memory.archive.md, about-you.archive.md, notes.archive.md). The index
 // can be deleted at any time: it's built again from those files the next time something
 // searches. The same happens when it's missing, from an older layout, or damaged.
 //
@@ -40,7 +41,8 @@ export type DocKind = "session" | "turn" | "wiki" | "memory";
 // kind session: owner the agent, project the one it was recorded in ("" for none), key the transcript's name, seq the message, role asked | answered | user | assistant | tool.
 // kind turn:    key the conversation (thread), seq the run's place in it, ref the run, role "turn" ("open" while it has no answer), extra how long the request is.
 // kind wiki:    key the page's path, seq the stretch.
-// kind memory:  key the place ("agent:<id>", "project:<id>", "about"), seq the line, extra the line as written.
+// kind memory:  key the place ("agent:<id>", "project:<id>", "about"), seq the line, extra the line as written;
+//               role "archived" for a line of the place's archive (notearchive.store.ts), "" for one of its notes.
 export type Doc = { id: number; kind: DocKind; owner: string; project: string; key: string; seq: number; role: string; ref: string; time: string; text: string; extra: string };
 export type Hit = Doc & { rank: number; partial: boolean }; // rank: BM25, higher is better. partial: found only as part of a word
 
@@ -182,12 +184,12 @@ function insert(db: DatabaseSync, rows: Row[]) {
 const row = (src: string, kind: DocKind, key: string, seq: number, text: string, more: Partial<Row> = {}): Row & { src: string } =>
   ({ src, kind, key, seq, text, owner: "", project: "", role: "", ref: "", time: "", extra: "", ...more });
 
-// The lines of a memory file that are entries ("- …"), each as its own row.
-function memoryRows(src: string, key: string, text: string): Row[] {
+// The lines of a memory file that are entries ("- …"), each as its own row. role: "archived" for an archive's.
+function memoryRows(src: string, key: string, text: string, role = ""): Row[] {
   const out: Row[] = [];
   text.split("\n").forEach((line, n) => {
     if (!line.trim().startsWith("- ")) return;
-    out.push(row(src, "memory", key, n, line.trim().slice(2), { time: line.match(/\d{4}-\d{2}-\d{2}/)?.[0] ?? "", extra: line }));
+    out.push(row(src, "memory", key, n, line.trim().slice(2), { time: line.match(/\d{4}-\d{2}-\d{2}/)?.[0] ?? "", extra: line, role }));
   });
   return out;
 }
@@ -337,12 +339,17 @@ function jobs(): Job[] {
   const add = (path: string, make: (stat: Stat) => Job) => { const st = statOf(path); if (st) out.push(make(st)); };
   for (const id of names(join("camp", "agents"))) {
     add(join("camp", "agents", id, "memory.md"), (st) => whole(join("camp", "agents", id, "memory.md"), st, (text) => memoryRows(join("camp", "agents", id, "memory.md"), `agent:${id}`, text.replace(/^# .*\n+/, ""))));
+    const shelf = join("camp", "agents", id, "memory.archive.md");
+    add(shelf, (st) => whole(shelf, st, (text) => memoryRows(shelf, `agent:${id}`, text, "archived")));
     add(join("camp", "agents", id, "sessions", "index.jsonl"), (st) => sessionsJob(join("camp", "agents", id, "sessions", "index.jsonl"), st, id));
   }
   add(join("camp", "about-you.md"), (st) => whole(join("camp", "about-you.md"), st, (text) => memoryRows(join("camp", "about-you.md"), "about", text)));
+  add(join("camp", "about-you.archive.md"), (st) => whole(join("camp", "about-you.archive.md"), st, (text) => memoryRows(join("camp", "about-you.archive.md"), "about", text, "archived")));
   for (const id of names(join("camp", "projects"))) {
     const path = join("camp", "projects", id, "notes.md");
     add(path, (st) => whole(path, st, (text) => memoryRows(path, `project:${id}`, text)));
+    const shelf = join("camp", "projects", id, "notes.archive.md");
+    add(shelf, (st) => whole(shelf, st, (text) => memoryRows(shelf, `project:${id}`, text, "archived")));
   }
   for (const section of ["facts", "notes"]) for (const f of names(join("camp", "wiki", section))) {
     if (!f.endsWith(".md")) continue;
@@ -415,13 +422,14 @@ export type Scope = {
   threads?: string[];                                // these conversations' answered runs
   wiki?: boolean;
   memory?: string[];                                 // these places' lines ("agent:scout", "project:abc", "about")
+  archived?: boolean;                                // with memory: their archives' lines too (role "archived")
 };
 function scopeSql(scope: Scope): { sql: string; args: string[] } | null {
   const parts: string[] = [], args: string[] = [];
   if (scope.sessions) { parts.push("(d.kind = 'session' AND d.owner = ? AND d.project IN (SELECT value FROM json_each(?)))"); args.push(scope.sessions.owner, JSON.stringify(scope.sessions.projects)); }
   if (scope.threads?.length) { parts.push("(d.kind = 'turn' AND d.role = 'turn' AND d.key IN (SELECT value FROM json_each(?)))"); args.push(JSON.stringify(scope.threads)); }
   if (scope.wiki) parts.push("d.kind = 'wiki'");
-  if (scope.memory?.length) { parts.push("(d.kind = 'memory' AND d.key IN (SELECT value FROM json_each(?)))"); args.push(JSON.stringify(scope.memory)); }
+  if (scope.memory?.length) { parts.push(`(d.kind = 'memory' AND d.key IN (SELECT value FROM json_each(?))${scope.archived ? "" : " AND d.role != 'archived'"})`); args.push(JSON.stringify(scope.memory)); }
   return parts.length ? { sql: `(${parts.join(" OR ")})`, args } : null;
 }
 

@@ -283,7 +283,7 @@ test("While you were away: what the night shift drafted and found, with the way 
   fireEvent.click(within(card).getByRole("button", { name: "Look them over" }));
   expect(props.onOpenInbox).toHaveBeenCalledTimes(1);
   expect(props.onOpenMemory).not.toHaveBeenCalled();
-  // The old lines are folded away until you ask, each with where it is and when it was written.
+  // A night from before the archive listed old lines without moving them: folded away until you ask, each with where it is and when it was written.
   const old = within(card).getByText("2 old lines worth a look").closest("details") as HTMLDetailsElement;
   expect(old.open).toBe(false);
   expect(within(old).getAllByRole("listitem", { hidden: true }).map((l) => l.textContent)).toEqual(["Review checklist lives in the wikiWarden's memory · 2026-01-09", "The staging host moved to eu-westScout's memory · 2026-05-02"]);
@@ -295,6 +295,27 @@ test("While you were away: what the night shift drafted and found, with the way 
   fireEvent.click(within(card).getByRole("button", { name: "Dismiss" }));
   await waitFor(() => expect(asked).toContain("POST /api/night/seen {}"));
   expect(asked.filter((a) => a.startsWith("GET /api/home")).length).toBeGreaterThan(1); // and the page is read again
+});
+
+test("While you were away: notes the night archived are listed with why each went, and the way back is Memory", async () => {
+  camp({ "/api/home": page({ night: night({ tidied: [], housekeeping: [], frees: "", stale: [
+    { where: "agent:warden", name: "Warden's memory", text: "Review checklist lives in the wiki", date: "2026-01-09", reason: "unused" },
+    { where: "project:p1", name: "Web app's notes", text: "Config lives in old/settings.json", date: "2026-05-02", reason: "missing-path" },
+    { where: "project:p1", name: "Web app's notes", text: "Deploys go out on Tuesdays", date: "2026-03-02", reason: "unused" },
+  ] }) }) });
+  const props = show();
+  const card = await screen.findByRole("region", { name: "While you were away" });
+  expect(card.textContent).not.toMatch(/worth a look/);
+  const gone = within(card).getByText("Archived 3 unused notes").closest("details") as HTMLDetailsElement;
+  expect(within(gone).getAllByRole("listitem", { hidden: true }).map((l) => l.textContent)).toEqual([
+    "Review checklist lives in the wikiWarden's memory · 2026-01-09 · not used in 45 days",
+    "Config lives in old/settings.jsonWeb app's notes · 2026-05-02 · names a path that's gone",
+    "Deploys go out on TuesdaysWeb app's notes · 2026-03-02 · not used in 90 days",
+  ]);
+  expect(gone.textContent).toMatch(/Undo for 7 days, or Restore in its place's Archived fold/);
+  fireEvent.click(within(gone).getByRole("button", { name: "Memory", hidden: true }));
+  expect(props.onOpenMemory).toHaveBeenCalledTimes(1);
+  expect(card.textContent).toMatch(/Besides archiving those notes, it only drafted and reported\./);
 });
 
 test("While you were away: one tidy reads as one, what couldn't be done is said, and a night that did nothing shows no card", async () => {

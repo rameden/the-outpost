@@ -23,10 +23,12 @@ export type NoteDiff = { where: Where; removed: string[]; added: string[] };
 // how: "auto" for level 1; "unvetoed" for a level-2 change applied once its 24 hours were up.
 // dropped: a suggestion that was never kept because it was already there (undoing keeps it).
 // archived: retired rules it took out of the archive for good (undoing puts them back there).
+// shelved: a note it moved to its place's archive (notearchive.store.ts), with the line as written and
+// where it stood among the place's lines: undoing puts it back there and takes it out of the archive.
 export type AutoChange = {
   id: string; time: string; kind: AutoKind; level: Level; how: "auto" | "unvetoed";
   where: Where; name: string; says: string; from?: string; why?: string;
-  notes: NoteDiff[]; rules?: { before: Rule[]; after: Rule[] }; archived?: RetiredRule[]; dropped?: { where: Where; text: string; like: string };
+  notes: NoteDiff[]; rules?: { before: Rule[]; after: Rule[] }; archived?: RetiredRule[]; shelved?: { where: Where; row: string; at: number }; dropped?: { where: Where; text: string; like: string };
   undone?: string;
 };
 export type Breaker = { key: string; time: string };

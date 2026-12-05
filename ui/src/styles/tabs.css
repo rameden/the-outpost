@@ -159,6 +159,13 @@
 .mem-lines.archived li > div > span { color: var(--muted); }
 .mem-restore { font-size: 12px; white-space: nowrap; padding-top: 2px; }
 .mem-rules > .meta { margin: 4px 0 8px; font-size: 13px; }
+/* The weekly Rules report (RulesReport.tsx): the same quiet fold, the report under it in ordinary text. */
+.rules-report { margin: 2px 0 6px; }
+.rules-report-body { display: grid; gap: 8px; margin: 4px 0 8px; padding-left: 14px; }
+.rules-report-week { font-size: 12px; color: var(--muted); }
+.rules-report-week select { font: 12px var(--sans); color: var(--text); padding: 3px 6px; border-radius: 6px; border: 1px solid var(--field); background: var(--surface); }
+.rules-report-week select:focus-visible { outline: none; border: 2px solid var(--accent); padding: 2px 5px; }
+.rules-report-text { font-size: 13.5px; }
 .mem-rules > .mem-wait-actions { margin-top: 8px; }
 .mem-rules .mem-waiting { margin-bottom: 8px; }
 .rule-why-text { color: var(--muted); }

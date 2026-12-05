@@ -671,6 +671,14 @@ export function readRulesReport(week: string): string | null {
   try { return readFileSync(rulesReportFile(week), "utf8"); } catch { return null; }
 }
 
+// The Rules reports on file, newest week first, each with its week said month first.
+export function listRulesReports(): { week: string; label: string }[] {
+  let names: string[] = [];
+  try { names = readdirSync(RULES_REPORTS); } catch { return []; }
+  return names.filter((n) => n.endsWith(".md") && WEEK.test(n.slice(0, -3))).map((n) => n.slice(0, -3))
+    .sort().reverse().map((week) => ({ week, label: weekRange(week) }));
+}
+
 // The weeks a Rules report is due for: this one once Friday afternoon has come, and last week's if the
 // camp wasn't open then. None while there are no rules, retired or in force.
 export function rulesReportsDue(now = new Date()): string[] {

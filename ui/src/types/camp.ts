@@ -18,12 +18,9 @@ export type { OpenPulls } from "../../../src/routes/repos.routes.ts";
 export type { TerminalInfo } from "../../../src/services/outposts/term.service.ts";
 export type { TermAction } from "../../../src/services/outposts/settings.service.ts";
 export type { MemoryPlace, MemoryLine, Proposal, RuleProposal, RuleChangeKind } from "../../../src/services/memory/keeping.service.ts";
-// GET /api/memory/archived?where=: one place's archived notes, newest archived first. (Typed here
-// until the server's archive lands; then they come from its own code like the rest.)
-export type ArchivedNote = { text: string; date?: string; archived: string; why: string };
-export type ArchivedNotes = { where: string; lines: ArchivedNote[] };
-// POST /api/memory/restore { where, text }: the note is back in the place's notes.
-export type RestoredNote = { ok: boolean; restored: string };
+// GET /api/memory/archived?where=: one place's archived notes, newest archived first.
+// POST /api/memory/restore { where, text }: the note is back in the place's notes (restored: its words).
+export type { ArchivedNote, ArchivedNotes, RestoredNote } from "../../../src/services/memory/notearchive.service.ts";
 export type { Rule, RulePlace } from "../../../src/stores/rules.store.ts";
 // POST /api/rules/find { where }: what Find duplicates found in one place, and where it went.
 export type { FindReport } from "../../../src/services/memory/rules.service.ts";
