@@ -20,6 +20,7 @@ import type { CampState, TicketDetail, PendingAttachment, RepoInfo, SendResult, 
 import { linkAttachment, uploadFile } from "../services/upload.service.ts";
 import { AttachmentChip } from "./AttachmentChip.tsx";
 import { Icon } from "./bits.tsx";
+import { Pick, UseSwitch } from "./WorkOptions.tsx";
 import { startBrief, ticketBranch } from "./JiraPage.tsx";
 import { STATUS_NAMES, isMaeKey, useTickets } from "../stores/tickets.store.ts";
 import { Dialog } from "./Dialog.tsx";
@@ -32,7 +33,7 @@ type Criterion = { text: string; on: boolean };
 type Detail = Pick<TicketDetail, "summary" | "description" | "criteria" | "type" | "status" | "priority" | "assignee" | "epic">;
 
 // What the wizard sends: everything /api/send needs to start the work (the ticket itself is attached first).
-export function kickoff(o: { key: string; tracker?: Tracker; brief: string; who: string; project: string; repos: string[]; branch: string; review: boolean | null; attachment: { name: string; path: string; images?: { name: string; path: string }[] }; // the ticket, and its screenshots
+export function kickoff(o: { key: string; tracker?: Tracker; brief: string; who: string; project: string; repos: string[]; branch: string; without?: string[]; review: boolean | null; attachment: { name: string; path: string; images?: { name: string; path: string }[] }; // the ticket, and its screenshots
   extras?: { kind: string; name: string; path?: string; url?: string }[] }) { // what you added for context: designs, files, links
   return {
     text: (o.who === "quartermaster" ? "" : `@${o.who} `) + o.brief.trim(),
@@ -40,6 +41,7 @@ export function kickoff(o: { key: string; tracker?: Tracker; brief: string; who:
     ...(o.tracker === "linear" ? { linear: o.key } : isMaeKey(o.key) ? { ticket: o.key } : { jira: o.key }),
     ...(o.project === "general" ? {} : { project: o.project }),
     ...(o.repos.length ? { workspaces: Object.fromEntries(o.repos.map((l) => [l, { mode: "new", branch: o.branch }])) } : {}),
+    ...(o.without?.length ? { without: o.without } : {}), // the project's folders switched off for this ticket
     ...(o.who === "quartermaster" && o.review !== null ? { review: o.review } : {}),
   };
 }
@@ -128,13 +130,20 @@ export function TicketWizard({ S, start, onClose, onStarted }: {
   // ---------- 3: where ----------
   const projects = S.history.projects;
   const [project, setProject] = useState(() => { const last = storeGet("camp-jira-project"); return projects.some((p) => p.id === last) ? last! : projects.find((p) => p.links?.length)?.id ?? projects[0]?.id ?? "general"; });
-  const [repos, setRepos] = useState<RepoInfo[]>([]);
+  const [repos, setRepos] = useState<RepoInfo[] | null>(null); // null: not heard yet
   useEffect(() => { api<{ repos: RepoInfo[] }>("/api/repos").then((r) => setRepos(r.repos), () => setRepos([])); }, []);
   // An Outpost ticket filed under a project is worked on there, unless you choose otherwise.
   useEffect(() => { if (mine?.project && projects.some((p) => p.id === mine.project)) setProject(mine.project); }, [mine?.key]); // eslint-disable-line react-hooks/exhaustive-deps
   const chosen = projects.find((p) => p.id === project);
   // The project's repositories the crew may change: each can have a worktree of its own for this.
-  const editable = useMemo(() => (chosen?.links ?? []).filter((l) => repos.some((r) => r.link === l && r.access === "write")), [chosen, repos]);
+  const links = chosen?.links ?? [];
+  const repoOf = (l: string) => repos?.find((r) => r.link === l);
+  // The project's folders switched off for this ticket: the crew is given nothing from them.
+  const [left, setLeft] = useState<string[]>([]);
+  const [picking, setPicking] = useState(false); // the project card unfolded to its list
+  const pickProject = (id: string) => { setProject(id); setLeft([]); setPicking(false); };
+  // The project's repositories the crew may change and that are switched on: each gets a worktree of its own for this.
+  const editable = links.filter((l) => !left.includes(l) && repoOf(l)?.access === "write");
   const always = chosen?.settings?.workIn === "worktree"; // the project does this for every conversation anyway
   const [ownBranch, setOwnBranch] = useState(true);
   const [branchTyped, setBranchTyped] = useState("");
@@ -162,7 +171,7 @@ export function TicketWizard({ S, start, onClose, onStarted }: {
     try {
       const attachment = await api<TicketAttached>(isMae ? "/api/tickets/attach" : `${TRACKERS[tracker].api}/attach`, { key: ticket.key, batch: batch.current });
       storeSet("camp-jira-project", project);
-      const r = await api<SendResult>("/api/send", kickoff({ key: ticket.key, tracker: ticket.tracker, brief: brief ?? drafted, who, project, repos: inWorktree ? editable : [], branch, review: reviewPick, attachment,
+      const r = await api<SendResult>("/api/send", kickoff({ key: ticket.key, tracker: ticket.tracker, brief: brief ?? drafted, who, project, repos: inWorktree ? editable : [], branch, without: left, review: reviewPick, attachment,
         extras: ready.map(({ kind, name, path, url }) => ({ kind, name, path, url })) }));
       onStarted(r.thread);
     } catch (e) { setError(errorText(e)); setBusy(false); }
@@ -274,19 +283,63 @@ export function TicketWizard({ S, start, onClose, onStarted }: {
           )}
 
           {step === 2 && (
-            <section aria-label="Where the work happens">
-              <label className="field">Project
-                <select aria-label="Project" value={project} onChange={(ev) => setProject(ev.target.value)}>{projects.map((p) => <option key={p.id} value={p.id}>{p.name}{p.links?.length ? ` (${p.links.map((l) => `links/${l}`).join(", ")})` : ""}</option>)}</select>
-                <span className="field-hint">The conversation is filed there, and the {w("crew")} sees that project's folders, notes and defaults.</span>
-              </label>
-              {editable.length > 0 ? (
-                <>
-                  <label className="dialog-check"><input type="checkbox" checked={ownBranch || always} disabled={always} onChange={(ev) => setOwnBranch(ev.target.checked)} />
-                    In a new worktree and branch of {editable.map((l) => `links/${l}`).join(", ")}</label>
-                  <div className="field-hint">{always ? "This project starts every conversation in its own worktree." : `Ticked, your own checkout isn't touched and the work can become a pull request. Unticked, the ${w("crew")} works in your checkout as it stands.`}</div>
-                  {inWorktree && <label className="field">Branch<input aria-label="Branch" className="mono" spellCheck={false} autoCapitalize="off" value={branchTyped} placeholder={ticket ? ticketBranch(ticket.key, detail?.summary ?? ticket.summary) : ""} onChange={(ev) => setBranchTyped(ev.target.value)} /></label>}
-                </>
-              ) : <div className="meta">{chosen?.links?.length ? `This project has no git repository the ${w("crew")} may edit, so there's no branch to make.` : `This project has no folder. The ${w("crew")} can still read the ticket and answer, but has no code to work in.`} The conversation is tied to the ticket either way.</div>}
+            <section aria-label="Where the work happens" className="wizard-where">
+              {/* The project, as a card like the composer's: folded to its name, it opens to the list. Under it, how the work is done in its repositories. */}
+              <div className="work-card wizard-project">
+                <div className="work-card-head">
+                  <button type="button" className="work-card-fold" aria-expanded={picking} aria-label={`Project: ${chosen?.name ?? "General"}`}
+                    title={`The conversation is filed there, and the ${w("crew")} sees that project's folders, notes and defaults. Click to pick another.`} onClick={() => setPicking((o) => !o)}>
+                    <Icon name="folder" /><span className="work-card-name">{chosen?.name ?? "General"}</span>
+                    <span className="work-card-now">{links.length ? `${links.length} ${plural(links.length, "folder")} · its notes and defaults come with it` : "no folders"}</span>
+                    <Icon name={picking ? "chevronUp" : "chevron"} />
+                  </button>
+                </div>
+                {picking ? (
+                  <div className="work-choices" role="radiogroup" aria-label="Project">
+                    {projects.map((p) => <div key={p.id} className="work-row"><Pick on={p.id === project} name={p.name} title={p.links?.length ? p.links.map((l) => `links/${l}`).join(", ") : "No folders"} onClick={() => pickProject(p.id)} /></div>)}
+                  </div>
+                ) : editable.length > 0 ? (
+                  <div className="work-choices" role="radiogroup" aria-label="How the work is done">
+                    <div className="work-row">
+                      <Pick on={!inWorktree} name="Your checkout, as it stands" onClick={() => { if (!always) setOwnBranch(false); }}
+                        title={always ? "This project starts every conversation in its own worktree." : `The ${w("crew")} works in your own checkout, on the branch it's on.`} />
+                    </div>
+                    <div className="work-row wizard-wt">
+                      <Pick on={inWorktree} name="New worktree on" onClick={() => setOwnBranch(true)} title="A fresh branch in a folder of its own: your checkout isn't touched, and the work can become a pull request." />
+                      <input aria-label="Branch" className="work-branch-input" spellCheck={false} autoCapitalize="off" value={branchTyped} disabled={!inWorktree}
+                        placeholder={ticket ? ticketBranch(ticket.key, detail?.summary ?? ticket.summary) : ""} onChange={(ev) => setBranchTyped(ev.target.value)} />
+                    </div>
+                  </div>
+                ) : (
+                  <div className="work-card-note">{!links.length ? `This project has no folder. The ${w("crew")} can still read the ticket and answer, but has no code to work in.`
+                    : left.length === links.length ? `Every folder is switched off: the ${w("crew")} can read the ticket and answer, but has no code to work in.`
+                    : repos === null ? "Looking at the folders…" : `None of the folders in use is a git repository the ${w("crew")} may edit, so there's no branch to make.`}</div>
+                )}
+              </div>
+              {/* The project's folders, each a card with a switch: on, it's worked in as chosen above; off, it's left out. */}
+              {!picking && links.map((l) => {
+                const r = repoOf(l);
+                const on = !left.includes(l);
+                const branched = on && inWorktree && editable.includes(l);
+                const now = !on ? "not used" : branched ? branch : r ? r.branch : repos === null ? "" : "used as it is";
+                return (
+                  <section key={l} className={cx("work-card", !on && "off")} role="group" aria-label={l}>
+                    <div className="work-card-head">
+                      <div className="work-card-fold">
+                        <Icon name={r || repos === null ? "branch" : "folder"} /><span className="work-card-name">{l}</span>
+                        <span className={cx("work-card-now", branched && "changed")} title={branched ? "A new worktree on this branch" : r && on ? "Your checkout, on the branch it's on" : undefined}>{now}</span>
+                      </div>
+                      {r && r.access !== "write" && <small className="work-tag">read-only</small>}
+                      <UseSwitch link={l} on={on} onChange={(v) => setLeft((x) => (v ? x.filter((y) => y !== l) : [...x, l]))} />
+                    </div>
+                  </section>
+                );
+              })}
+              {!picking && links.length > 1 && (
+                <div className="work-bar">
+                  <button type="button" className="work-all" onClick={() => setLeft(left.length === links.length ? [] : [...links])}>{left.length === links.length ? "Use all" : "Use none"}</button>
+                </div>
+              )}
             </section>
           )}
 
@@ -314,7 +367,7 @@ export function TicketWizard({ S, start, onClose, onStarted }: {
                 <div><dt>Ticket</dt><dd><span className="jira-key">{ticket.key}</span> {detail?.summary ?? ticket.summary} <span className="meta">· attached as it stands now</span></dd></div>
                 {ready.length > 0 && <div><dt>Also attached</dt><dd>{ready.map((a) => a.name).join(", ")}</dd></div>}
                 <div><dt>Done means</dt><dd>{included ? `${included} ${plural(included, "criterion").replace("criterions", "criteria")}` : `the ${w("crew")} says what it takes "done" to mean first`}</dd></div>
-                <div><dt>Where</dt><dd>{chosen?.name ?? "General"}{inWorktree ? <> · a new worktree on <code>{branch}</code></> : editable.length ? " · your own checkout" : ""}</dd></div>
+                <div><dt>Where</dt><dd>{chosen?.name ?? "General"}{inWorktree ? <> · a new worktree on <code>{branch}</code></> : editable.length ? " · your own checkout" : ""}{left.length ? ` · without ${left.join(", ")}` : ""}</dd></div>
                 <div><dt>Who</dt><dd>{member ? `${member.emoji} ${member.name}` : who}{who === "quartermaster" ? (review ? ` · the ${nameNow("Warden")} reviews the changes before it reports` : " · no review before it reports") : ""}</dd></div>
                 {mine && <div><dt>Ticket</dt><dd>moves to In progress as the work starts, and to Done when its pull request merges</dd></div>}
                 {!mine && (write => write?.on && write.moments?.start !== false && <div><dt>{TRACKERS[tracker].name}</dt><dd>a comment says work has started{write.startStatus ? `, and the ticket moves to ${write.startStatus}` : ""}</dd></div>)(S.settings?.[TRACKERS[tracker].write])}

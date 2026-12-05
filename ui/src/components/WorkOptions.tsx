@@ -8,7 +8,7 @@ import { WorktreePicker } from "./WorktreePicker.tsx";
 
 import { w } from "../utils/words.ts";
 // One choice of where to work: a radio row, its name, and (beside it, outside the row) what it's on.
-function Pick({ on, name, title, onClick }: { on: boolean; name: string; title: string; onClick: () => void }) {
+export function Pick({ on, name, title, onClick }: { on: boolean; name: string; title: string; onClick: () => void }) {
   return (
     <button type="button" role="radio" aria-checked={on} className="work-pick" title={title} onClick={onClick}>
       <span className="work-dot" aria-hidden="true" /><span className="work-pick-name">{name}</span>
@@ -17,7 +17,7 @@ function Pick({ on, name, title, onClick }: { on: boolean; name: string; title: 
 }
 
 // Whether a folder is used at all: on or off, so a switch (a tick box is for picking among things).
-function UseSwitch({ link, on, onChange }: { link: string; on: boolean; onChange: (on: boolean) => void }) {
+export function UseSwitch({ link, on, onChange }: { link: string; on: boolean; onChange: (on: boolean) => void }) {
   return (
     <label className="switch work-use" title={on ? `In use. Turn off to give the ${w("crew")} nothing from links/${link}.` : `Not used. Turn on to use links/${link}.`}>
       <input type="checkbox" role="switch" aria-label={`Use ${link}`} checked={on} onChange={(ev) => onChange(ev.target.checked)} />
