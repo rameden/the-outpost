@@ -19,7 +19,7 @@ import { DEFAULT_ALLOW } from "../run/shell.service.js";
 import { loadGoals } from "../run/goals.service.js";
 import { CREW, CREW_IDS, ownOf, activePack, packsLeftOut, currentName, type CrewId } from "../crew/crew.service.js";
 import { readMemory, recentSessions, listOutputs, workspace, ensureWorkspace } from "../memory/memory.service.js";
-import { memoryOverview, proposals } from "../memory/keeping.service.js";
+import { memoryOverview, migratePins, proposals } from "../memory/keeping.service.js";
 import { reviews as learningReviews } from "../memory/learning.service.js";
 import { unratedRuns } from "../memory/feedback.service.js";
 import { wikiPages } from "../memory/wiki.service.js";
@@ -215,7 +215,8 @@ async function fullState(full: boolean, historySeen: string | undefined, here: b
     // Reading aloud (voice.service.ts): whether ElevenLabs is connected, and which voice and model read. Never the key.
     voice: voiceState(),
     // What's remembered, line by line, and what's waiting for your say (keeping.service.ts).
-    memory: none(() => memoryOverview()),
+    // (Pinned notes left in old files are offered as rules first, once: migratePins.)
+    memory: none(() => { migratePins(); return memoryOverview(); }),
     memoryProposals: none(() => proposals()),
     memories: none(() => CREW_IDS.map((id) => ({ id, name: CREW[id].name, emoji: CREW[id].emoji, memory: readMemory(id), sessions: recentSessions(id, 1000).length }))),
     xp,

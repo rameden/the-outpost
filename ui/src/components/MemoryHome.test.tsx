@@ -6,9 +6,9 @@ import { MemoryHome } from "./MemoryHome.tsx";
 
 afterEach(cleanup);
 
-const about: MemoryPlace = { where: "about", name: "About you", kind: "about", size: 10, limit: 2500, unloaded: 0, other: 0, raw: "", lines: [{ text: "Eastern time", loaded: true }] };
-const scribe: MemoryPlace = { where: "agent:scribe", name: "Scribe's memory", kind: "agent", size: 20, limit: 5000, unloaded: 0, other: 0, lines: [{ text: "British spelling", loaded: true }] };
-const scout: MemoryPlace = { where: "agent:scout", name: "Scout's memory", kind: "agent", size: 20, limit: 5000, unloaded: 0, other: 0, lines: [{ text: "Cite sources", loaded: true }] };
+const about: MemoryPlace = { where: "about", name: "About you", kind: "about", size: 10, limit: 2500, unloaded: 0, other: 0, rules: [], ruleCap: 20, raw: "", lines: [{ text: "Eastern time", loaded: true }] };
+const scribe: MemoryPlace = { where: "agent:scribe", name: "Scribe's memory", kind: "agent", size: 20, limit: 5000, unloaded: 0, other: 0, rules: [], ruleCap: 20, lines: [{ text: "British spelling", loaded: true }] };
+const scout: MemoryPlace = { where: "agent:scout", name: "Scout's memory", kind: "agent", size: 20, limit: 5000, unloaded: 0, other: 0, rules: [], ruleCap: 20, lines: [{ text: "Cite sources", loaded: true }] };
 const S = {
   characters: [{ id: "scout", name: "Scout" }, { id: "scribe", name: "Scribe" }],
   memory: [about, scribe, scout], memoryProposals: [],

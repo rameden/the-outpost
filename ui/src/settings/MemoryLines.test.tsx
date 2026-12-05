@@ -1,9 +1,9 @@
 // The Memory page's lines: how many suggestions are waiting and the way to the Inbox, the note
-// about you, and each memory line by line.
+// about you, and each memory line by line, with its rules apart from its notes.
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { MemoryLines } from "./MemoryLines.tsx";
-import { keep, state, tidy } from "./memory.fixtures.ts";
+import { keep, state, tidy, trade } from "./memory.fixtures.ts";
 
 const posts: { path: string; body: any }[] = [];
 let answer: (path: string) => Response = () => new Response(JSON.stringify({ ok: true }));
@@ -22,18 +22,17 @@ test("each memory: how full it is, what no longer fits, where a line came from, 
   expect(screen.queryByRole("region", { name: "Waiting for you" })).toBeNull();
   const place = within(screen.getByRole("region", { name: "Scribe's memory" }));
   expect(place.getByText("5,600 of 5,000 characters")).toBeTruthy();
-  expect(place.getByRole("status").textContent).toMatch(/^This no longer all fits in a prompt\. 2 older lines are loaded only when a request is about them \(recall can still find them\)\. Pin a line to load it every time/);
+  expect(place.getByRole("status").textContent).toMatch(/^This no longer all fits in a prompt\. 2 older lines are loaded only when a request is about them \(recall can still find them\)\. Make a line a rule to load it every time/);
   // Newest first; a line that isn't loaded says so.
-  const rows = place.getAllByRole("listitem").map((li) => li.textContent);
+  const rows = within(place.getByRole("list", { name: "Notes" })).getAllByRole("listitem").map((li) => li.textContent);
   expect(rows[0]).toContain("No emoji in headings");
   expect(rows[0]).toContain("your feedback");
-  expect(rows[0]).toContain("pinned");
-  expect(place.getByRole("button", { name: "Unpin: No emoji in headings" }).getAttribute("aria-pressed")).toBe("true");
   expect(rows[3]).toMatch(/Use British spelling01\/02\/2026only when relevant/);
-  // Pinning a line keeps it in every prompt; a pinned one says so and can be unpinned.
-  fireEvent.click(place.getByRole("button", { name: "Pin: Use British spelling" }));
+  expect(place.queryByRole("button", { name: /^(Pin|Unpin):/ })).toBeNull();
+  // Make a rule: drafted from the note, to approve with this place's rules.
+  fireEvent.click(place.getByRole("button", { name: "Make a rule: Use British spelling" }));
   await waitFor(() => expect(refresh).toHaveBeenCalledTimes(1));
-  expect(posts.at(-1)).toEqual({ path: "/api/memory/pin", body: { where: "agent:scribe", line: "Use British spelling", on: true } });
+  expect(posts.at(-1)).toEqual({ path: "/api/rules/from-note", body: { where: "agent:scribe", line: "Use British spelling" } });
   await waitFor(() => expect((place.getByRole("button", { name: "Forget: Use British spelling in docs" }) as HTMLButtonElement).disabled).toBe(false));
   // Where it came from is a way back to that conversation.
   fireEvent.click(place.getByRole("button", { name: "Write the release notes" }));
@@ -51,10 +50,48 @@ test("each memory: how full it is, what no longer fits, where a line came from, 
   expect(within(screen.getByRole("region", { name: "Scout's memory" })).getByText("Nothing remembered yet.")).toBeTruthy();
 });
 
+test("each place's rules, apart from its notes: the why, the count against the cap, and reword, move and retire as proposals", async () => {
+  const refresh = vi.fn();
+  render(<MemoryLines S={state([trade])} refresh={refresh} />);
+  // About you holds the camp-wide rules.
+  const camp = within(screen.getByRole("group", { name: "Rules: About you" }));
+  expect(camp.getByText("1 of 15")).toBeTruthy();
+  expect(within(camp.getByRole("list", { name: "Rules" })).getByRole("listitem").textContent).toMatch(/^Lead with the answerIt's what gets read/);
+  const rules = within(screen.getByRole("group", { name: "Rules: Scribe's memory" }));
+  expect(rules.getByText("1 of 20")).toBeTruthy();
+  expect(rules.getByRole("heading", { name: "Rules" })).toBeTruthy();
+  // The change waiting for Scribe's rules is right here, as a card.
+  expect(rules.getByRole("listitem", { name: "Trade one rule for another? Scribe's rules" })).toBeTruthy();
+  expect(within(screen.getByRole("group", { name: "Rules: Scout's memory" })).getByText(/^No rules here yet\./)).toBeTruthy();
+
+  // Reword: new words and a why, proposed (not applied).
+  fireEvent.click(rules.getByRole("button", { name: "Reword: Use British spelling" }));
+  fireEvent.change(rules.getByLabelText("New words for: Use British spelling"), { target: { value: "Write in British English" } });
+  fireEvent.change(rules.getByLabelText("Why"), { target: { value: "The readers are in the UK" } });
+  fireEvent.click(rules.getByRole("button", { name: "Propose" }));
+  await waitFor(() => expect(posts.at(-1)).toEqual({ path: "/api/rules/propose", body: { change: "reword", rules: ["r_scribe1"], text: "Write in British English", why: "The readers are in the UK" } }));
+  await waitFor(() => expect(refresh).toHaveBeenCalledTimes(1));
+  // Move: to another place's rules.
+  fireEvent.click(rules.getByRole("button", { name: "Move: Use British spelling" }));
+  fireEvent.change(rules.getByLabelText("Where to move: Use British spelling"), { target: { value: "project:web" } });
+  fireEvent.click(rules.getByRole("button", { name: "Propose" }));
+  await waitFor(() => expect(posts.at(-1)).toEqual({ path: "/api/rules/propose", body: { change: "move", rules: ["r_scribe1"], to: "project:web" } }));
+  // Retire, with a reason; a refusal is said where it was asked.
+  answer = () => new Response(JSON.stringify({ error: "That was turned down before." }), { status: 400 });
+  fireEvent.click(rules.getByRole("button", { name: "Retire: Use British spelling" }));
+  fireEvent.change(rules.getByLabelText("Why retire: Use British spelling"), { target: { value: "Covered by the style guide" } });
+  fireEvent.click(rules.getByRole("button", { name: "Propose" }));
+  expect((await rules.findByRole("alert")).textContent).toBe("That was turned down before.");
+  expect(posts.at(-1)).toEqual({ path: "/api/rules/propose", body: { change: "retire", rules: ["r_scribe1"], reason: "Covered by the style guide" } });
+  fireEvent.click(rules.getByRole("button", { name: "Cancel" }));
+  expect(rules.getByRole("button", { name: "Reword: Use British spelling" })).toBeTruthy();
+});
+
 test("about you is yours to write, whole", async () => {
   const refresh = vi.fn();
   render(<MemoryLines S={state()} refresh={refresh} />);
   const box = screen.getByLabelText("About you", { selector: "textarea" }) as HTMLTextAreaElement;
+  expect(within(screen.getByRole("region", { name: "About you" })).queryByRole("button", { name: /^Make a rule/ })).toBeNull(); // edited whole, as prose
   expect(box.value).toBe("Call it Mira.\n- 2026-03-01 Eastern time"); // as written, the free-form line too
   const save = within(screen.getByRole("region", { name: "About you" })).getByRole("button", { name: "Save" }) as HTMLButtonElement;
   expect(save.disabled).toBe(true);

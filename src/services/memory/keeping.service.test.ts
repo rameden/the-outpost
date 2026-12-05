@@ -71,7 +71,7 @@ test("what no longer fits in a prompt is marked, the agent is told before it hap
   assert.equal(m.lines.at(-1)!.loaded, true);
   assert.ok(!readMemory("artificer").includes("Lesson number 1:"), "and the prompt really doesn't carry it");
   // Remembering one more says so, with the way out.
-  assert.match(await remember("artificer", { entry: "One more" }), /Your memory is getting long \(\d+ characters; a prompt loads about 5000: the pinned lines, the newest, and older ones only when a request is about them\).*use mode 'rewrite'.*recall can still find what isn't loaded/);
+  assert.match(await remember("artificer", { entry: "One more" }), /Your memory is getting long \(\d+ characters; a prompt loads about 5000: the newest lines, and older ones only when a request is about them\).*use mode 'rewrite'.*recall can still find what isn't loaded/);
   assert.equal(await remember("scout", { entry: "Short" }), "Remembered.");
 
   assert.equal(k.forgetLine("agent:artificer", "Lesson number 2: " + "x".repeat(80)), true);
@@ -230,7 +230,7 @@ test("a tidy puts back only what arrived since it was drafted: nothing that was 
 
 test("a tidy of what has outgrown its room brings it back inside: a size is asked for, asked again while it's over, and the oldest go as the last resort", async () => {
   const where = `project:${other.id}`;
-  const note = (i: number) => `- 2026-05-${String(i + 1).padStart(2, "0")} ${i === 0 ? "📌 " : ""}Lesson ${i + 1}: ${"z".repeat(280)}`;
+  const note = (i: number) => `- 2026-05-${String(i + 1).padStart(2, "0")} Lesson ${i + 1}: ${"z".repeat(280)}`;
   const notes = Array.from({ length: 30 }, (_, i) => note(i));
   setProjectNotes(other.id, notes.join("\n"));
   assert.ok(projectNotes(other.id).length > NOTES_MAX * 1.5);
@@ -245,28 +245,28 @@ test("a tidy of what has outgrown its room brings it back inside: a size is aske
   assert.deepEqual(calls.map((c) => c.lines), [30, 23]);
   const size = projectNotes(other.id).length;
   assert.ok(calls[0].system.includes(`This list has outgrown its room: it is ${size} characters, and your reply must come to ${NOTES_MAX * 0.75} characters or fewer in total`));
-  assert.match(calls[0].system, /fitting comes before keeping everything[\s\S]*say each note in fewer words[\s\S]*keep the names, paths, commands and numbers[\s\S]*drop whole notes, the least lasting first[\s\S]*Never drop a note marked 📌\. Reply with the tidied notes and nothing else\.$/);
-  assert.match(calls[1].system, /it is 7008 characters, and your reply must come to 4500 characters or fewer/);
+  assert.match(calls[0].system, /fitting comes before keeping everything[\s\S]*say each note in fewer words[\s\S]*keep the names, paths, commands and numbers[\s\S]*drop whole notes, the least lasting first[\s\S]*\. Reply with the tidied notes and nothing else\.$/);
+  assert.match(calls[1].system, /it is 7005 characters, and your reply must come to 4500 characters or fewer/);
   assert.ok(calls[0].max! > size / 3, "room for the whole list to come back, so a draft is never cut off mid-note");
   assert.ok(p.kind === "tidy" && p.after.length <= NOTES_MAX && p.limit === NOTES_MAX && !p.leftOut);
 
-  // A model that never gets there: three tries, then the oldest unpinned notes are left out, and listed.
+  // A model that never gets there: three tries, then the oldest notes are left out, and listed.
   let tries = 0;
   const p2 = await k.proposeTidy(where, async (_system, prompt) => { tries++; return given(prompt).slice(0, -1).join("\n"); });
   assert.equal(tries, 3);
   assert.ok(p2.kind === "tidy");
   if (p2.kind !== "tidy") return;
   assert.ok(p2.after.length <= NOTES_MAX && p2.after.length > NOTES_MAX - 320, "no more goes than has to");
-  assert.deepEqual(p2.leftOut, notes.slice(1, 9), "oldest first, and never the pinned one");
-  assert.equal(p2.after.split("\n")[0], notes[0]);
+  assert.deepEqual(p2.leftOut, notes.slice(0, 8), "oldest first");
+  assert.equal(p2.after.split("\n")[0], notes[8]);
   assert.deepEqual(k.proposals().filter((x) => x.kind === "tidy").map((x) => x.id), [p2.id], "the newer draft replaced the older");
   k.settleProposal(p2.id, "approve");
   assert.equal(projectNotes(other.id), p2.after);
   assert.equal(k.describe(where).unloaded, 0, "all of it is loaded into a prompt again");
 
-  // The last resort on its own: by date, then by place; a pin is never left out, so pins alone can keep it over.
-  assert.deepEqual(k.fitByLeavingOut("- 2026-02-01 bb\n- 📌 cc\n- 2026-01-01 aa\n- dd", 25), { text: "- 2026-02-01 bb\n- 📌 cc", leftOut: ["- 2026-01-01 aa", "- dd"] });
-  assert.deepEqual(k.fitByLeavingOut("- 2026-01-01 📌 aa\n- 2026-01-02 bb", 5), { text: "- 2026-01-01 📌 aa", leftOut: ["- 2026-01-02 bb"] });
+  // The last resort on its own: by date (undated first), then by place. An old 📌 mark keeps nothing in.
+  assert.deepEqual(k.fitByLeavingOut("- 2026-02-01 bb\n- 2026-01-01 aa\n- dd", 16), { text: "- 2026-02-01 bb", leftOut: ["- 2026-01-01 aa", "- dd"] });
+  assert.deepEqual(k.fitByLeavingOut("- 2026-01-01 📌 aa\n- 2026-01-02 bb", 16), { text: "- 2026-01-02 bb", leftOut: ["- 2026-01-01 📌 aa"] });
   assert.deepEqual(k.fitByLeavingOut("- a\n- b", 100), { text: "- a\n- b", leftOut: [] });
 });
 

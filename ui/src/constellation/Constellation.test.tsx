@@ -265,25 +265,24 @@ test("a star opens from the keyboard, and focus alone picks it", async () => {
   expect(within(screen.getByRole("complementary")).getByText("No emoji in headings")).toBeTruthy();
 });
 
-test("pinning and unpinning a line, and no pin for the note about you", async () => {
-  open();
+test("making a rule from a line drafts one to approve on the Memory page; none from the note about you", async () => {
+  const on = open();
   fireEvent.click(await star(/^Use British spelling Scribe/));
-  graph = { ...full, nodes: full.nodes.map((n) => (n.id === "m1" ? { ...n, pinned: true } : n)) };
-  fireEvent.click(within(screen.getByRole("complementary")).getByRole("button", { name: "Pin" }));
-  await waitFor(() => expect(posts().at(-1)).toEqual({ path: "/api/memory/pin", body: { where: "agent:scribe", line: "Use British spelling", on: true } }));
-  // The map is read again, and the star and its panel now say it's pinned.
-  fireEvent.click(await within(screen.getByRole("complementary")).findByRole("button", { name: "Unpin" }));
-  await waitFor(() => expect(posts().at(-1)).toEqual({ path: "/api/memory/pin", body: { where: "agent:scribe", line: "Use British spelling", on: false } }));
-  expect(screen.getByRole("button", { name: /^Use British spelling Scribe's memory\. Pinned\./ })).toBeTruthy();
+  const panel = within(screen.getByRole("complementary"));
+  fireEvent.click(panel.getByRole("button", { name: "Make a rule" }));
+  await waitFor(() => expect(posts().at(-1)).toEqual({ path: "/api/rules/from-note", body: { where: "agent:scribe", line: "Use British spelling" } }));
+  expect((await panel.findByRole("status")).textContent).toMatch(/^A rule is drafted\. Approve it on the Memory page$/);
+  fireEvent.click(panel.getByRole("button", { name: "Approve it on the Memory page" }));
+  expect(on.onOpenMemory).toHaveBeenCalled();
   fireEvent.click(await star(/^Eastern time/));
   const you = within(screen.getByRole("complementary"));
-  expect(you.queryByRole("button", { name: "Pin" })).toBeNull();
+  expect(you.queryByRole("button", { name: "Make a rule" })).toBeNull();
   expect(you.getByRole("button", { name: "Forget" })).toBeTruthy();
   // What the camp refuses is said in the panel.
-  answer = (path) => (path === "/api/memory/pin" ? new Response(JSON.stringify({ error: "That line isn't there any more." }), { status: 400 }) : undefined);
+  answer = (path) => (path === "/api/rules/from-note" ? new Response(JSON.stringify({ error: "That line is no longer there." }), { status: 400 }) : undefined);
   fireEvent.click(await star(/^Use British spelling in docs/));
-  fireEvent.click(within(screen.getByRole("complementary")).getByRole("button", { name: "Pin" }));
-  expect((await within(screen.getByRole("complementary")).findByRole("alert")).textContent).toBe("That line isn't there any more.");
+  fireEvent.click(within(screen.getByRole("complementary")).getByRole("button", { name: "Make a rule" }));
+  expect((await within(screen.getByRole("complementary")).findByRole("alert")).textContent).toBe("That line is no longer there.");
 });
 
 test("forgetting a line asks first, and takes its star off the map", async () => {
@@ -454,7 +453,7 @@ test("in place, everything the map does is still there: the runs, a star's panel
   expect(within(here).queryByRole("complementary", { name: "Runs that used memory" })).toBeNull();
   fireEvent.click(await star(/^Use British spelling Scribe/));
   const panel = within(within(here).getByRole("complementary", { name: "The line you picked" }));
-  expect(["Pin", "Merge with…", "Forget"].map((name) => !!panel.getByRole("button", { name }))).toEqual([true, true, true]);
+  expect(["Make a rule", "Merge with…", "Forget"].map((name) => !!panel.getByRole("button", { name }))).toEqual([true, true, true]);
   expect(["Runs", "Zoom out", "Zoom in", "Fit", "Full screen"].map((name) => !!within(here).getByRole("button", { name }))).toEqual([true, true, true, true, true]);
   expect(within(here).getByText(/^Recall history starts on /)).toBeTruthy();
   // Forgetting asks first, as it does over the page.

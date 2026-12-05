@@ -18,17 +18,31 @@ test("the map of memory, why a line is there, the note about you", async () => {
   ]);
 });
 
-test("a line forgotten or pinned, and a tidy or merge turned down before the model is asked", async () => {
+test("a line forgotten, and a tidy or merge turned down before the model is asked", async () => {
   await pins(s, [
     ["POST", "/api/memory/forget", { where: "agent:scout", line: "x" }, 200, ["ok"]],
     ["POST", "/api/memory/forget", { where: "nope", line: "x" }, 400, ["error"]],
-    ["POST", "/api/memory/pin", { where: "agent:scout", line: "x" }, 200, ["ok"]],
+    // Pins are gone (a note is made a rule instead: rules.routes.ts).
+    ["POST", "/api/memory/pin", { where: "agent:scout", line: "x" }, 404, ["error"]],
     ["POST", "/api/memory/tidy", { where: "agent:scout" }, 400, ["error"]],
     ["POST", "/api/memory/tidy", { where: "nope" }, 400, ["error"]],
     ["POST", "/api/memory/merge", { where: "agent:scout", a: "x", b: "y" }, 400, ["error"]],
     ["POST", "/api/memory/proposal", { id: "nope" }, 400, ["error"]],
     // A path under /api/memory/ it doesn't know goes on to the last 404.
     ["POST", "/api/memory/nothing", {}, 404, ["error"]],
+  ]);
+});
+
+test("rules: read, a change proposed, made from a note, and several answered at once", async () => {
+  await pins(s, [
+    ["GET", "/api/rules", null, 200, ["archived", "caps", "max", "rules"]],
+    ["POST", "/api/rules/propose", { change: "add", place: "camp", text: "Lead with the answer", why: "It's what gets read" }, 200, ["ok", "proposal"]],
+    ["POST", "/api/rules/propose", { change: "explode", place: "camp", text: "x" }, 400, ["error"]],
+    ["POST", "/api/rules/propose", { change: "add", place: "nowhere", text: "x" }, 400, ["error"]],
+    ["POST", "/api/rules/propose", { change: "retire", rules: ["r_nope"] }, 400, ["error"]],
+    ["POST", "/api/rules/from-note", { where: "agent:scout", line: "not there" }, 400, ["error"]],
+    ["POST", "/api/rules/settle", { ids: [], action: "approve" }, 400, ["error"]],
+    ["POST", "/api/rules/settle", { ids: ["nope"], action: "approve" }, 200, ["results"]],
   ]);
 });
 

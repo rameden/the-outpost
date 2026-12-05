@@ -3,12 +3,18 @@ import { api, errorText } from "../services/api.service.ts";
 import { say } from "../services/bus.service.ts";
 import type { Proposal } from "../types/camp.ts";
 import { PrSource } from "../components/PrSource.tsx";
+import { RuleCard } from "./RuleCard.tsx";
 
 const linesOf = (text: string) => text.split("\n").map((l) => l.trim()).filter((l) => l.startsWith("-")).map((l) => l.replace(/^-\s*/, ""));
 
 // One thing the crew proposed about memory, to approve (edited first if you like) or turn down.
 // The Inbox lists them (components/Inbox.tsx).
+// A change to the rules has a card of its own (RuleCard.tsx).
 export function ProposalCard({ p, refresh }: { p: Proposal; refresh: () => void }) {
+  return p.kind === "rule" ? <RuleCard p={p} refresh={refresh} /> : <NoteCard p={p} refresh={refresh} />;
+}
+
+function NoteCard({ p, refresh }: { p: Exclude<Proposal, { kind: "rule" }>; refresh: () => void }) {
   const [text, setText] = useState(p.kind === "tidy" ? p.after : p.text);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -62,7 +68,7 @@ export function ProposalCard({ p, refresh }: { p: Proposal; refresh: () => void 
         : "Duplicates merged and superseded lines dropped, drafted by the smallest model. Read it before you approve: you can edit it here, and anything added since it was drafted is kept."}</p>
       {leftOut.length > 0 && (
         <div className="mem-warn" role="status">
-          The draft was still too long, so {leftOut.length === 1 ? "the oldest unpinned line was" : `the ${leftOut.length} oldest unpinned lines were`} left out to make it fit. Put back what you'd rather keep:
+          The draft was still too long, so {leftOut.length === 1 ? "the oldest line was" : `the ${leftOut.length} oldest lines were`} left out to make it fit. Put back what you'd rather keep:
           <ul className="mem-left">{leftOut.map((l, i) => <li key={i}>{l.replace(/^-\s*/, "")}</li>)}</ul>
         </div>
       )}

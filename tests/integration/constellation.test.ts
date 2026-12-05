@@ -232,7 +232,7 @@ test("the camp's own graph and history: real places, real runs, real conversatio
   const graph = g.memoryGraph();
   const deploy = graph.nodes.find((n) => n.text.startsWith("Deploys go"))!, juniper = graph.nodes.find((n) => n.where === "about")!, cite = graph.nodes.find((n) => n.text.startsWith("Cite"))!;
   assert.deepEqual([deploy.where, deploy.place, deploy.kind, deploy.date, deploy.recalls], ["agent:scout", "Scout's memory", "agent", "2026-01-02", 2]);
-  assert.deepEqual([cite.pinned, cite.recalls, cite.lastRecalled], [true, 0, undefined]);
+  assert.deepEqual([cite.pinned, cite.recalls, cite.lastRecalled], [false, 0, undefined], "an old 📌 line is an ordinary note now");
   assert.equal(juniper.recalls, 2);
   assert.ok(graph.edges.some((e) => e.kind === "together" && [e.a, e.b].sort().join() === [deploy.id, juniper.id].sort().join() && e.weight === 2));
   assert.ok(graph.since);
@@ -265,9 +265,9 @@ test("merging: one line is drafted for two, waits for you, and takes both lines'
   k.proposeKeeps([{ where: "agent:warden", text: "Check the signature after every commit" }], "runL");
   assert.ok(k.proposals().some((x) => x.id === again.id));
 
-  // Approved (with your own edit of the draft): one line where the later one was, dated as the newer, pinned because one was.
+  // Approved (with your own edit of the draft): one line where the later one was, dated as the newer (an old 📌 mark isn't kept).
   assert.deepEqual(k.settleProposal(again.id, "approve", "Sign every commit with -S, using the GPG key"), { ok: true, kept: "Warden's memory" });
-  assert.equal(fullMemory("warden").trim(), "- 2026-02-01 Review the diff before approving\n- 2026-03-01 📌 Sign every commit with -S, using the GPG key");
+  assert.equal(fullMemory("warden").trim(), "- 2026-02-01 Review the diff before approving\n- 2026-03-01 Sign every commit with -S, using the GPG key");
   assert.equal(originsOf("agent:warden").get("sign every commit with -s, using the gpg key")?.how, "tidy");
   assert.ok(!k.proposals().some((x) => x.id === again.id));
 });

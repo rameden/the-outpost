@@ -27,7 +27,7 @@ test("a tidy of a memory that had outgrown its room says it was cut to fit, and 
   const t = within(screen.getByRole("listitem", { name: "A shorter version of Scribe's memory" }));
   expect(t.getByText(/^6 lines to 2 · 131 characters to 43 · a prompt loads 60$/)).toBeTruthy();
   expect(t.getByText(/^This had outgrown what a prompt loads, so the smallest model drafted it to fit: .* More goes than usual, so read it before you approve/)).toBeTruthy();
-  expect(t.getByRole("status").textContent).toMatch(/^The draft was still too long, so the 2 oldest unpinned lines were left out to make it fit\. Put back what you'd rather keep:2026-01-01 Lesson 12026-01-02 Lesson 2$/);
+  expect(t.getByRole("status").textContent).toMatch(/^The draft was still too long, so the 2 oldest lines were left out to make it fit\. Put back what you'd rather keep:2026-01-01 Lesson 12026-01-02 Lesson 2$/);
   // Putting them back by hand takes it over again, and that's said before you approve.
   fireEvent.change(t.getByLabelText("The tidied Scribe's memory"), { target: { value: before } });
   expect(t.getAllByRole("status")[1].textContent).toMatch(/^As edited, this is 71 characters over what a prompt loads/);

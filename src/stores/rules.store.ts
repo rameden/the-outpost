@@ -55,17 +55,17 @@ export function kindOf(place: string): keyof typeof RULE_CAPS | null {
   if (kind === "agent" && AGENT_ID.test(id)) return "agent";
   return null;
 }
-const capOf = (place: RulePlace) => RULE_CAPS[kindOf(place)!];
+export const capOf = (place: RulePlace) => RULE_CAPS[kindOf(place)!];
 const placeName = (place: RulePlace) =>
   place === "camp" ? "camp-wide rules" : place.startsWith("project:") ? `rules for project ${place.slice(8)}` : `rules for ${place.slice(6)}`;
 
 const PLACE_FORMS = ["camp", "project:<id>", "agent:<id>"];
-function checkPlace(place: string): RulePlace {
+export function checkPlace(place: string): RulePlace {
   if (!kindOf(place)) throw fixable(`"${place}" isn't a place for rules: use ${PLACE_FORMS.map((f) => `"${f}"`).join(", ")}.`);
   return place as RulePlace;
 }
 // One line, said once: blanks run together, and what isn't one line or is too long is refused.
-function checkText(text: string): string {
+export function checkText(text: string): string {
   const raw = String(text ?? "");
   if (/[\r\n]/.test(raw.trim())) throw fixable("A rule is one line: put its steps in a skill, or split it into more than one rule.");
   const one = raw.replace(/\s+/g, " ").trim().replace(/^[-*]\s+/, "");
@@ -90,11 +90,28 @@ export function loadRules(): RulesFile {
     tombstones: Array.isArray(raw.tombstones) ? raw.tombstones.filter((t: any) => t && typeof t.id === "string") : [],
   };
 }
-const save = (file: RulesFile) => writeJsonAtomic(RULES_PATH, file);
+const save = (file: RulesFile) => { if (file !== open) writeJsonAtomic(RULES_PATH, file); };
+
+// Several changes as one: every change made inside fn works on the same copy of the file, which is
+// written once at the end, and not at all if any of them throws (a full place, a rule that's gone).
+// So a trade (add one, retire another) is one approval, never half of one.
+let open: RulesFile | null = null;
+const current = () => open ?? loadRules();
+export function inOneStep<T>(fn: () => T): T {
+  if (open) return fn(); // already inside one
+  const file = loadRules();
+  open = file;
+  try {
+    const out = fn();
+    open = null;
+    writeJsonAtomic(RULES_PATH, file);
+    return out;
+  } finally { open = null; }
+}
 
 // The rules in force in one place, oldest first.
 export function rulesFor(place: RulePlace): Rule[] {
-  return loadRules().rules.filter((r) => r.place === place);
+  return current().rules.filter((r) => r.place === place);
 }
 
 function newId(file: RulesFile): string {
@@ -121,7 +138,7 @@ function find(file: RulesFile, id: string): Rule {
 export function addRule(input: { place: string; text: string; why?: string; skill?: string; evidence?: Evidence[] }): Rule {
   const place = checkPlace(input.place);
   const text = checkText(input.text);
-  const file = loadRules();
+  const file = current();
   roomIn(file, place);
   noTwin(file, place, text);
   const time = new Date().toISOString();
@@ -141,7 +158,7 @@ export function addRule(input: { place: string; text: string; why?: string; skil
 
 // New words for a rule; its id, evidence and history stay. why: given, it's replaced too.
 export function rewordRule(id: string, text: string, why?: string): Rule {
-  const file = loadRules();
+  const file = current();
   const rule = find(file, id);
   const next = checkText(text);
   noTwin(file, rule.place, next, id);
@@ -160,7 +177,7 @@ export function rewordRule(id: string, text: string, why?: string): Rule {
 // To another place, if there's room there.
 export function moveRule(id: string, to: string): Rule {
   const place = checkPlace(to);
-  const file = loadRules();
+  const file = current();
   const rule = find(file, id);
   if (rule.place === place) return rule;
   roomIn(file, place);
@@ -173,13 +190,48 @@ export function moveRule(id: string, to: string): Rule {
 
 // Out of force, into the archive with the day it was retired. It no longer loads or counts against the cap.
 export function removeRule(id: string, reason?: string): RetiredRule {
-  const file = loadRules();
+  const file = current();
   const rule = find(file, id);
   file.rules = file.rules.filter((r) => r.id !== id);
   const retired: RetiredRule = { ...rule, retired: new Date().toISOString(), ...(reason?.trim() ? { reason: reason.trim() } : {}) };
   file.archive.push(retired);
   save(file);
   return retired;
+}
+
+// Two or more rules of one place as one. The first keeps its id (and so its history and evidence,
+// with the others' evidence added); the others go to the archive, saying which rule took them in.
+export function mergeRules(ids: string[], text: string, why?: string): Rule {
+  const file = current();
+  const rules = [...new Set(ids)].map((id) => find(file, id));
+  if (rules.length < 2) throw fixable("Pick two or more rules to merge.");
+  const [into, ...rest] = rules;
+  if (rest.some((r) => r.place !== into.place)) throw fixable("Rules from different places can't be merged: move one first.");
+  const next = checkText(text);
+  if (file.rules.some((r) => r.place === into.place && !rules.includes(r) && same(r.text, next))) throw fixable(`The ${placeName(into.place)} already say that.`);
+  const time = new Date().toISOString();
+  into.history.push({ time, change: "merged", from: rest.map((r) => r.id), ...(next !== into.text ? { before: into.text } : {}) });
+  into.text = next;
+  into.evidence = [...into.evidence, ...rest.flatMap((r) => r.evidence)];
+  const w = why?.replace(/\s+/g, " ").trim();
+  if (w) into.why = w;
+  file.rules = file.rules.filter((r) => !rest.includes(r));
+  file.archive.push(...rest.map((r) => ({ ...r, retired: time, reason: `merged into ${into.id}` })));
+  save(file);
+  return into;
+}
+
+// A rule with steps: the rule keeps one line, and names the skill that holds the steps.
+export function splitRule(id: string, text: string, skill: string): Rule {
+  const file = current();
+  const rule = find(file, id);
+  const next = checkText(text);
+  noTwin(file, rule.place, next, id);
+  rule.history.push({ time: new Date().toISOString(), change: "split", ...(next !== rule.text ? { before: rule.text } : {}) });
+  rule.text = next;
+  rule.skill = skill;
+  save(file);
+  return rule;
 }
 
 // ---------- In a prompt ----------

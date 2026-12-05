@@ -1,4 +1,4 @@
-// Which memory lines reach a prompt once a memory has outgrown its room: the pinned ones, the
+// Which memory lines reach a prompt once a memory has outgrown its room: the
 // newest, and older ones that bear on the request. And keeping a memory from contradicting
 // itself: a corrected line replaces the one it corrects.
 import { test, after, beforeEach } from "node:test";
@@ -43,7 +43,7 @@ test("past its room: the newest lines, and an old one when the request is about 
   assert.ok(!plain.text.includes("heron-7"), "with nothing to go on, the oldest line is the one left out");
   assert.ok(plain.text.includes("Lesson number 70 "), "and the newest is in");
   assert.ok(plain.text.length <= 5000);
-  assert.match(plain.text, /^\(\d+ of 71 lines are shown: the pinned ones, the newest, and older ones that bear on this request\. recall finds the other \d+\.\)\n/);
+  assert.match(plain.text, /^\(\d+ of 71 lines are shown: the newest, and older ones that bear on this request\. recall finds the other \d+\.\)\n/);
 
   const asked = fitMemory(text, 5000, "How do I deploy to our staging server?");
   assert.ok(asked.text.includes("make ship-heron"), "the old line that answers the request is loaded");
@@ -57,18 +57,12 @@ test("past its room: the newest lines, and an old one when the request is about 
   assert.ok(fitMemory(text, 5000, "we are deploying again: which server was staging?").text.includes("heron-7"));
 });
 
-test("a pinned line is always loaded, but pins can't take the whole room", () => {
-  const rule = `- 2026-01-02 ${PIN} Never push to main: open a pull request.`;
-  const text = [rule, ...filler(70)].join("\n");
-  const fit = fitMemory(text, 5000, "tidy the changelog");
-  assert.ok(fit.text.includes("Never push to main"));
-  assert.equal(fit.always.has(0), true);
-  // Pin everything and the newest still get their share.
-  const all = filler(70).map((l) => withPin(l, true));
-  const crowded = fitMemory([...all, "- 2026-04-01 The newest line of all"].join("\n"), 5000);
-  assert.ok(crowded.text.includes("The newest line of all"));
-  assert.equal(crowded.always.has(70), true, "the newest line keeps its place whatever is pinned");
-  assert.ok(crowded.left > 0 && crowded.text.length <= 5000, "pins past their share compete for room like any other line");
+test("a 📌 line left in an old file reads as an ordinary note: nothing loads it ahead of the rest", () => {
+  const old = `- 2026-01-02 ${PIN} Never push to main: open a pull request.`;
+  const fit = fitMemory([old, ...filler(70)].join("\n"), 5000, "tidy the changelog");
+  assert.equal(fit.always.has(0), false);
+  assert.ok(!fit.text.includes("Never push to main"), "old, and nothing to do with the request");
+  assert.ok(fitMemory([old, ...filler(70)].join("\n"), 5000, "push this to main").text.includes("Never push to main"), "found by what it says, like any note");
 });
 
 test("a heading comes along with the lines kept from under it, and only then", () => {
@@ -195,40 +189,25 @@ test("remember: a corrected line replaces the old one, a repeat adds nothing, an
   assert.equal(await remember("scribe", { entry: "   " }), "Nothing to remember.");
 });
 
-test("pinning: from remember, from the Memory page, carried over a correction, and never handed out by a tidy", async () => {
+test("pins are gone: remember has no pin, a correction is a plain note, and a tidy takes a mark off", async () => {
   writeMemory("warden", "");
-  await remember("warden", { entry: "Never approve a pull request yourself", pin: true });
+  await remember("warden", { entry: "Never approve a pull request yourself", pin: true }); // an old caller's pin is ignored
   await remember("warden", { entry: "The api repo's tests need Docker running" });
-  assert.match(fullMemory("warden"), new RegExp(`^- \\d{4}-\\d{2}-\\d{2} ${PIN} Never approve a pull request yourself\\n- \\d{4}-\\d{2}-\\d{2} The api repo's tests need Docker running$`));
-  let m = k.describe("agent:warden");
-  assert.deepEqual(m.lines.map((l) => [l.text, !!l.pinned]), [["Never approve a pull request yourself", true], ["The api repo's tests need Docker running", false]]);
+  assert.match(fullMemory("warden"), /^- \d{4}-\d{2}-\d{2} Never approve a pull request yourself\n- \d{4}-\d{2}-\d{2} The api repo's tests need Docker running$/);
+  assert.equal("pinLine" in k, false, "the page makes a rule instead");
+  await remember("warden", { entry: "Reviews go to the author first, then the channel", replaces: "Never approve a pull request yourself" });
+  assert.ok(!fullMemory("warden").includes(PIN));
 
-  // You pin and unpin a line from the page; the line is found by its words, pinned or not.
-  assert.equal(k.pinLine("agent:warden", "The api repo's tests need Docker running", true), true);
-  assert.equal(k.pinLine("agent:warden", "Never approve a pull request yourself", false), true);
-  assert.equal(k.pinLine("agent:warden", "No such line", true), false);
-  assert.throws(() => k.pinLine("about", "anything", true), /nothing to pin/);
-  m = k.describe("agent:warden");
-  assert.deepEqual(m.lines.map((l) => !!l.pinned), [false, true]);
-  assert.equal(k.forgetLine("agent:warden", "The api repo's tests need Docker running"), true, "a pinned line is forgotten by its words like any other");
-
-  // A correction to a pinned rule is still a rule.
-  await remember("warden", { entry: "Reviews go to the author first", pin: true });
-  await remember("warden", { entry: "Reviews go to the author first, then the channel", replaces: "Reviews go to the author first" });
-  assert.match(fullMemory("warden"), new RegExp(`${PIN} Reviews go to the author first, then the channel`));
-
-  // Once a memory is long, what's marked "loaded" is what loads whatever the request: pins and the newest.
+  // Once a memory is long, what's marked "loaded" whatever the request is the newest.
   writeMemory("warden", [`- 2026-01-02 ${PIN} Never approve a pull request yourself`, HERON, ...filler(70)].join("\n"));
-  m = k.describe("agent:warden");
-  assert.equal(m.lines[0].loaded, true, "pinned, however old");
-  assert.equal(m.lines[1].loaded, false, "old and unpinned: only when a request is about it");
+  const m = k.describe("agent:warden");
+  assert.equal(m.lines[0].loaded, false, "an old 📌 line is old like any other");
   assert.equal(m.lines.at(-1)!.loaded, true);
   assert.equal(m.unloaded, m.lines.filter((l) => !l.loaded).length);
 
-  // A tidy keeps your pins and can't add its own.
+  // A tidy can't hand out a mark, or keep one.
   const before = `- 2026-01-02 ${PIN} Never approve a pull request yourself\n- 2026-01-03 Never approve PRs yourself\n- 2026-01-04 Use British spelling\n- 2026-01-05 Use British spelling in docs`;
-  const after = k.cleanTidy(before, `- 2026-01-03 ${PIN} Never approve a pull request yourself\n- 2026-01-05 ${PIN} Use British spelling in docs`);
-  assert.equal(after, `- 2026-01-03 ${PIN} Never approve a pull request yourself\n- 2026-01-05 Use British spelling in docs`);
+  assert.equal(k.cleanTidy(before, `- 2026-01-03 ${PIN} Never approve a pull request yourself\n- 2026-01-05 ${PIN} Use British spelling in docs`), "- 2026-01-03 Never approve a pull request yourself\n- 2026-01-05 Use British spelling in docs");
 });
 
 test("an oversized recent line is skipped, not a hard stop: lines behind it still load", () => {
@@ -244,33 +223,17 @@ test("an oversized recent line is skipped, not a hard stop: lines behind it stil
   assert.ok(fit.text.length <= 1200);
 });
 
-test("remember rewrite: refuses dropped pins and a drastic shrink; keeps a .bak", async () => {
+test("remember rewrite: refuses a drastic shrink; keeps a .bak", async () => {
   const { writeFileSync, existsSync, readFileSync } = await import("node:fs");
   const { workspace } = await import("./memory.service.ts");
   const path = workspace("scout").memory;
-  writeFileSync(path, `# Scout's memory\n\n- 2026-01-01 ${PIN} Standing rule: always cite sources\n- 2026-01-02 Some other note about research\n- 2026-01-03 Another research lesson\n`);
-  const dropPins = await remember("scout", { mode: "rewrite", entry: "- 2026-01-02 Some other note about research" });
-  assert.match(String(dropPins), /Rewrite refused.*pinned/);
-  assert.ok(fullMemory("scout").includes("Standing rule"), "pins still on disk");
-  const shrink = await remember("scout", { mode: "rewrite", entry: `- 2026-01-01 ${PIN} Standing rule: always cite sources` });
+  writeFileSync(path, `# Scout's memory\n\n- 2026-01-01 Standing rule: always cite sources\n- 2026-01-02 Some other note about research\n- 2026-01-03 Another research lesson\n`);
+  const shrink = await remember("scout", { mode: "rewrite", entry: "- 2026-01-01 Cite sources" });
   assert.match(String(shrink), /Rewrite refused.*40%/);
-  const ok = await remember("scout", { mode: "rewrite", entry: `- 2026-01-01 ${PIN} Standing rule: always cite sources\n- 2026-01-02 Merged research lessons into one line about citing and notes` });
+  const ok = await remember("scout", { mode: "rewrite", entry: "- 2026-01-01 Standing rule: always cite sources\n- 2026-01-02 Merged research lessons into one line about citing and notes" });
   assert.match(String(ok), /Memory rewritten/);
   assert.ok(existsSync(path + ".bak"), "prior text kept as .bak");
   assert.ok(readFileSync(path + ".bak", "utf8").includes("Another research lesson"));
-});
-
-test("remember rewrite: a pinned line can be unpinned by keeping it without its mark, as the tool says", async () => {
-  const { writeFileSync } = await import("node:fs");
-  const { workspace } = await import("./memory.service.ts");
-  writeFileSync(workspace("scout").memory, `# Scout's memory\n\n- 2026-01-01 ${PIN} Standing rule: always cite sources\n- 2026-01-02 ${PIN} Use the staging mirror this week\n- 2026-01-03 Another research lesson\n`);
-  const unpinned = `- 2026-01-01 ${PIN} Standing rule: always cite sources\n- 2026-01-02 Use the staging mirror this week\n- 2026-01-03 Another research lesson`;
-  assert.match(String(await remember("scout", { mode: "rewrite", entry: unpinned })), /Memory rewritten/);
-  assert.equal(fullMemory("scout"), unpinned);
-  // Gone altogether is still refused, and the refusal says what can be done instead.
-  const lost = String(await remember("scout", { mode: "rewrite", entry: "- 2026-01-02 Use the staging mirror this week\n- 2026-01-03 Another research lesson" }));
-  assert.match(lost, /Rewrite refused: it would drop 1 pinned line.*without it to unpin one/);
-  assert.equal(fullMemory("scout"), unpinned);
 });
 
 test("a note too long for one line is handed back to be shortened, not cut and called remembered", async () => {

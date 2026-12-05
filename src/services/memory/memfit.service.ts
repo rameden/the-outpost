@@ -3,10 +3,8 @@
 // A memory (a crew member's, or a project's notes) is a list of dated one-line notes, and a
 // prompt has room for only so much of it. The rule used to be "the newest": simple, but a
 // lesson falls out of the prompt for no better reason than being old, however much it bears on
-// the work in hand. Now three things earn a line its place, in this order:
+// the work in hand. Now two things earn a line its place, in this order:
 //
-//   - it's pinned (📌 after its date): a standing rule that applies whatever the task. Pinned
-//     lines are always loaded, up to a share of the room, so pins can't crowd everything else out;
 //   - it's among the newest: what was just learned is the likeliest to matter next, and a
 //     follow-up ("make it shorter") says too little to judge relevance by;
 //   - it bears on this task: it shares words with the request, rare words counting for more than
@@ -22,6 +20,11 @@
 // for every prompt. Words alone miss a paraphrase that shares none, so a caller that has the
 // lines' meaning to hand (meaning.service.ts: a small model on this machine) passes it in, and
 // the two orders are blended (fuseRanks). Without it, everything here is as it was.
+//
+// A standing rule that applies whatever the task isn't a note: it's a rule (rules.store.ts), loaded
+// in full ahead of the notes. Notes used to be pinned (📌 after the date) for that; a pinned line
+// left in an old file now reads as an ordinary note, and is offered to you as a rule once
+// (keeping.service.ts, migratePins).
 //
 // No imports from the rest of the camp, so anything can use it without import cycles.
 
@@ -89,15 +92,14 @@ export function alikeWords(x: Set<string>, y: Set<string>): number {
 }
 
 // ---------- Fitting ----------
-const PIN_SHARE = 0.4;     // of the room: the most that pinned lines take
-const RECENT_SHARE = 0.5;  // of what's left after the pins: kept for the newest lines, whatever the task
+const RECENT_SHARE = 0.5;  // of the room: kept for the newest lines, whatever the task
 const NOTE_ROOM = 170;     // the note at the top that says lines were left out
 
 export type Fit = {
   text: string;          // what goes in the prompt
   whole: boolean;        // it all fitted: nothing was chosen or left out
   shown: Set<number>;    // the lines (by number, from 0, as the text splits on newlines) that were loaded
-  always: Set<number>;   // of those, the ones loaded whatever the task: pinned, or among the newest
+  always: Set<number>;   // of those, the ones loaded whatever the task: the newest
   left: number;          // how many notes were left out
   relevant: Map<number, number>; // of the lines loaded, the ones that bear on the task, each with its score (empty when no task was given)
 };
@@ -221,9 +223,7 @@ export function fitMemory(text: string, room: number, task = "", meaning?: Meani
     return true;
   };
 
-  // 1. Pinned lines, oldest first (they were pinned first), up to their share.
-  for (const i of lines) if (parseEntry(rows[i])?.pinned && take(i, budget * PIN_SHARE)) always.add(i);
-  // 2. The newest lines, up to their share of what's left.
+  // 1. The newest lines, up to their share.
   // A single line longer than the whole recent share is skipped (not a hard stop), so it can't
   // starve every newer-but-shorter line behind it. Once the share is partly filled and the next
   // line simply doesn't fit the remainder, stop: older lines aren't "recent" anymore.
@@ -238,10 +238,10 @@ export function fitMemory(text: string, room: number, task = "", meaning?: Meani
     }
     always.add(i);
   }
-  // 3. Older lines that bear on the task, best first.
+  // 2. Older lines that bear on the task, best first.
   const bears = bearing(rows, lines, task, meaning);
   for (const i of bears.keys()) if (!shown.has(i)) take(i, budget);
-  // 4. Whatever room is left: the next-newest. Skip a line that's bigger than the leftover room
+  // 3. Whatever room is left: the next-newest. Skip a line that's bigger than the leftover room
   // at the start of this pass; otherwise stop when the remainder is too small.
   const fillRoom = budget - used;
   for (let n = lines.length - 1; n >= 0; n--) {
@@ -255,6 +255,6 @@ export function fitMemory(text: string, room: number, task = "", meaning?: Meani
 
   const left = lines.filter((i) => !shown.has(i)).length;
   const kept = rows.filter((_, i) => shown.has(i)).join("\n");
-  const note = `(${lines.length - left} of ${lines.length} lines are shown: the pinned ones, the newest, and older ones that bear on this request. recall finds the other ${left}.)`;
+  const note = `(${lines.length - left} of ${lines.length} lines are shown: the newest, and older ones that bear on this request. recall finds the other ${left}.)`;
   return { text: left ? `${note}\n${kept}` : kept, whole: false, shown, always, left, relevant: new Map([...bears].filter(([i]) => shown.has(i))) };
 }

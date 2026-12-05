@@ -180,14 +180,14 @@ test("a memory that came back no shorter isn't sent again until it changes", asy
 
 test("old lines are listed, never touched, and not listed twice", async () => {
   empty();
-  writeMemory("scout", ["- 2026-05-02 The staging host moved to eu-west", "- 2026-06-30 📌 Always check the flaky nav test first", "- 2026-08-20 Just inside ninety days", "- 2026-11-01 Fresh from this month", "- An undated line"].join("\n"));
+  writeMemory("scout", ["- 2026-05-02 The staging host moved to eu-west", "- 2026-08-20 Just inside ninety days", "- 2026-11-01 Fresh from this month", "- An undated line"].join("\n"));
   writeMemory("warden", "- 2026-01-09 Review checklist lives in the wiki");
   const before = everything();
   const record = await N.runNight({ now: at(14, 2), ask: async () => { throw new Error("no model is needed for this"); }, report: async () => [], paused: null });
   assert.deepEqual(record.stale, [
     { where: "agent:warden", text: "Review checklist lives in the wiki", date: "2026-01-09", reason: "old" },
     { where: "agent:scout", text: "The staging host moved to eu-west", date: "2026-05-02", reason: "old" },
-  ], "the oldest first; pinned, recent and undated lines aren't listed");
+  ], "the oldest first; recent and undated lines aren't listed");
   assert.equal(record.calls, 0);
   assert.equal(everything(), before);
   assert.deepEqual(k.proposals(), []);
