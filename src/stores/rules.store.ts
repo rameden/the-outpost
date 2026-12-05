@@ -12,7 +12,8 @@
 //                       so the engine doesn't propose it again without new evidence
 //
 // A rule keeps its id through a reword or a move, so what's learned about it (its evidence, its
-// history) stays with it. Its why is kept for the panel and never put in a prompt.
+// history) stays with it. Its why is kept for the panel and never put in a crew member's prompt (the
+// rule engine shows it to the small model when it rewords a rule that keeps breaking: ruleopt.service.ts).
 //
 // Nothing here imports the rest of the camp, so any service can use it without import cycles.
 
@@ -197,13 +198,16 @@ export function addRule(input: { place: string; text: string; why?: string; skil
   return rule;
 }
 
-// New words for a rule; its id, evidence and history stay. why: given, it's replaced too.
+// New words for a rule; its id, evidence and history stay. why: given, it's replaced too. Its kind stays
+// what it was: one inferred from the old words is written down first, so a guardrail reworded without
+// "always" or "never" is still a guardrail (it keeps the longer quiet window and the retire that asks).
 export function rewordRule(id: string, text: string, why?: string): Rule {
   const file = current();
   const rule = find(file, id);
   const next = checkText(text);
   noTwin(file, rule.place, next, id);
   if (next !== rule.text) {
+    if (!rule.kind) rule.kind = kindOfRule(rule);
     rule.history.push({ time: new Date().toISOString(), change: "reworded", before: rule.text });
     rule.text = next;
   }

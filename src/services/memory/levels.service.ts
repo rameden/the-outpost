@@ -25,6 +25,7 @@ export type AutoKind =
   | "note-fold"        // a suggested note folded into the note it updates
   // Rules
   | "rule-tighten"     // reworded shorter, saying the same
+  | "rule-reword"      // reworded to say plainly what runs kept getting wrong (it broke in 2 or more runs)
   | "rule-narrow"      // moved to a narrower place
   | "rule-retire-quiet"   // retired after 8 weeks without bearing on a run (it still gets its 7 days in the archive)
   | "rule-retire-project" // retired with its project, when the project is archived
@@ -49,6 +50,7 @@ export const LEVELS: Record<AutoKind, LevelRow> = {
   "note-keep": { level: 3, area: "notes", says: "Kept a suggested note" },
   "note-fold": { level: 3, area: "notes", lossless: true, says: "Updated a note with a new lesson" },
   "rule-tighten": { level: 1, area: "rules", lossless: true, says: "Reworded a rule shorter" },
+  "rule-reword": { level: 3, area: "rules", lossless: true, says: "Reworded a rule runs kept breaking" },
   "rule-narrow": { level: 1, area: "rules", says: "Moved a rule to a narrower place" },
   "rule-retire-quiet": { level: 1, area: "rules", says: "Retired a rule that went quiet" },
   "rule-retire-project": { level: 1, area: "rules", says: "Retired a rule with its project" },
@@ -93,7 +95,9 @@ export type Strength = { pieces: number; days: number; strong: boolean; external
 // What a producer says of its change. supersede: a fold whose new point changes what the note said
 // (port 3000 → 8080), not one that adds to it.
 // projectSteps: a project's rule that carries steps, which would go live as everyone's skill (there are no project skills).
-export type Mark = { kind: AutoKind; lossless?: boolean; from?: string; against?: boolean; preventive?: boolean; evidence?: Strength; underCap?: boolean; supersede?: boolean; projectSteps?: boolean };
+// broke: a reword drafted because runs kept breaking the rule, which changes what the rule asks of the crew
+// (a tighten only says the same in fewer words).
+export type Mark = { kind: AutoKind; lossless?: boolean; from?: string; against?: boolean; preventive?: boolean; evidence?: Strength; underCap?: boolean; supersede?: boolean; projectSteps?: boolean; broke?: boolean };
 
 // A record's approval rate over its last TRUST_OVER decisions: earned when there are that many and the rate is TRUST_AT or more.
 // A bulk approval isn't one of them (twenty clicks of "Approve all" earn nothing).
@@ -126,6 +130,8 @@ export function levelOf(mark: Mark, ctx: { setting: AutoSetting; decisions: Deci
   if (!row) return { level: 3, why: "it isn't a change the levels know" };
   if (row.lossless && mark.lossless !== true) return { level: 3, why: "the lossless check didn't pass" };
   if (mark.against) return { level: 3, why: "it goes against one of your corrections" };
+  // A reword for a rule that keeps breaking changes what the rule means: no trust or setting lowers it.
+  if (mark.broke) return { level: 3, why: "it changes what a rule says, after runs kept breaking it" };
   // A fold that replaces what a note said always asks: no source earns that (the breaker and the setting only ever ask too).
   if (mark.supersede && mark.kind === "note-fold") return { level: 3, why: "it replaces what a note said" };
   // A project's rule with steps: they'd go live as everyone's skill, so it always asks.

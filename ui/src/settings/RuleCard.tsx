@@ -91,7 +91,7 @@ export function RuleCard({ p, refresh }: { p: RuleProposal; refresh: () => void 
         </label>
       )}
       {p.change === "retire" && p.rules?.length === 1 && <NeverRetire id={p.rules[0]} on={false} then={() => settle("dismiss", "You marked it never to retire on its own.")} />}
-      {p.reason && <p className="mem-wait-note">Why {p.change === "trade" ? "retire the old one" : "retire it"}: {p.reason}</p>}
+      {p.reason && <p className="mem-wait-note">Why {p.change === "trade" ? "retire the old one" : p.change === "reword" ? "reword it" : "retire it"}: {p.reason}</p>}
       {!writes && p.why && <p className="mem-wait-note">Its why: {p.why}</p>}
       {p.skill && (
         <div className="rule-side">
