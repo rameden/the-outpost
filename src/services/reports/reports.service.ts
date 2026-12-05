@@ -19,7 +19,7 @@ import { allFeedback } from "../memory/feedback.service.js";
 import { draftSkill, passedSkills, skillCatalog, skillOwners, skillStanding } from "../skills/forge.service.js";
 import type { TrackerId } from "../integrations/tracker.service.js";
 import { TRACKERS, trackerNamed } from "../integrations/trackers.service.js";
-import { alreadyKept, proposeKeeps, textOf } from "../memory/keeping.service.js";
+import { alreadyKept, proposeKeeps } from "../memory/keeping.service.js";
 import { PROJECTS_DIR } from "../projects/projects.service.js";
 import { conversationOf, prStates, pulls as knownPulls, type Pull } from "../projects/pulls.service.js";
 import { questCost, recentQuests, type QuestEntry } from "../../stores/questlog.store.js";
@@ -564,7 +564,8 @@ export async function runRetro(id: string, week = weekOf(), ask: (system: string
   let skill: string | undefined;
   if (f.requests >= MIN_REQUESTS) {
     const where = { project: `project:${id}`, user: "about" };
-    const known = Object.values(where).map((w) => textOf(w).slice(-3000)).filter(Boolean).join("\n") || "(nothing yet)";
+    // The notes about this week's work (not the newest 3,000 characters), and the rules in force.
+    const known = alreadyKept(Object.values(where), f.facts, { project: id });
     const raw = await ask(say(SYSTEM), `${f.facts}\n\nAlready in the notes:\n${known}`);
     proposed = (await proposeKeeps(parseRetro(raw).map((k) => ({ where: where[k.where], text: k.text })), undefined, { from: "retro" })).flatMap((p) => (p.kind === "keep" ? [p.text] : []));
     // A how-to is extra: if drafting one fails, the retro is still written.
