@@ -9,6 +9,7 @@
 //   - A note you choose to keep becomes a standing note straight away, with no model in between:
 //     in the project's notes if the conversation is filed under a project, otherwise in the
 //     memory of whoever answered. It then stays for good instead of ageing out of the recent list.
+//   - A thumbs-down has the run's rules checked by the small model, if they haven't been (rulecheck.service.ts).
 
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { appendLine } from "../../utils/atomic.js";
@@ -21,6 +22,8 @@ import { addProjectNote } from "../projects/projects.service.js";
 import { allTurns } from "../../stores/threads.store.js";
 import { flat as clip } from "../../utils/helpers.js";
 import { fromFeedback, recordEvidence } from "../../stores/evidence.store.js";
+import { rulesIn } from "../../stores/rules.store.js";
+import { checkRulesAfter } from "./rulecheck.service.js";
 
 export const FEEDBACK_PATH = "camp/feedback.jsonl";
 const SHOWN = 8;        // items in a prompt
@@ -76,6 +79,12 @@ export function giveFeedback(expedition: string, o: { rating: unknown; note?: un
   }
   appendLine(FEEDBACK_PATH, JSON.stringify(f));
   recordEvidence(fromFeedback(f)); // a thumbs-down, or a note, is evidence for the rules (evidence.store.ts)
+  // A thumbs-down has the run's rules checked, if they haven't been (rulecheck.service.ts). After a
+  // restart the run is rebuilt from its record: what was asked and answered, and the rules in force now.
+  if (f.rating === "down") checkRulesAfter(expedition, "down", () => {
+    const rules = rulesIn({ agent: turn.agent, project: inProject ? project.id : null }).map((r) => ({ id: r.id, text: r.text }));
+    return { run: { run: expedition, agent: turn.agent, ...(inProject ? { project: project.id } : {}), task: turn.task, summary: "", reply: turn.reply }, rules };
+  });
   emit({ type: "feedback", id: expedition, rating: f.rating, note: f.note, kept: f.kept, expeditionId: expedition });
   return f;
 }

@@ -13,7 +13,8 @@ import { MEMORY_MAX_CHARS, continuityBlock, ensureWorkspace, recordSession, type
 import { meaningFor, prepareMeaning } from "../memory/meaning.service.js";
 import { aboutBlock, aboutRoom } from "../../stores/memlog.store.js";
 import { archivedIn, rulesBlock, rulesIn } from "../../stores/rules.store.js";
-import { noteRuleBearing } from "../memory/rulehealth.service.js";
+import { noteRuleBearing, toolSummary } from "../memory/rulehealth.service.js";
+import { checkRulesAtEnd } from "../memory/rulecheck.service.js";
 import { outpostBlock } from "../../config/outpost.js";
 import { ADHD_STYLE } from "../../config/replystyle.js";
 import { logAboutRelevant } from "../../stores/recalllog.store.js";
@@ -977,7 +978,14 @@ export async function runAgent(
     // Which of its rules bore on the run, by their words against the request and the tool calls (no model);
     // and which of its places' retired rules did, which keeps them from expiring (ruleopt.service.ts).
     const retiredHere = archivedIn(rulePlaces).map((r) => ({ id: r.id, text: r.text }));
-    noteRuleBearing([...rulesGiven, ...retiredHere], requestText(task), messages, { run: currentExpeditionId() ?? runId, agent: spec.id, ...(here !== GENERAL ? { project: here } : {}) });
+    const healthIds = { run: currentExpeditionId() ?? runId, agent: spec.id, ...(here !== GENERAL ? { project: here } : {}) };
+    noteRuleBearing([...rulesGiven, ...retiredHere], requestText(task), messages, healthIds);
+    // Whether its rules held, by the small model, when it was corrected or sampled (and kept in mind
+    // for a thumbs-down; rulecheck.service.ts): not when a learning review was given them, which answers for them itself.
+    if (r.status !== "error") try {
+      const reviewed = !!currentExpeditionId() && ((reviewer?.reviews ?? 0) + (codeReviewer?.reviews ?? 0)) > 0;
+      checkRulesAtEnd({ ...healthIds, task: requestText(task), summary: toolSummary(messages), reply: r.text, reviewed }, rulesGiven);
+    } catch { /* a check is never a reason to fail a run */ }
     try {
       if (router) return router.finish(r.status, total);
       const { family, difficulty } = profileTask({ text: requestText(task), role: spec.id, requestTokens: 0 });
