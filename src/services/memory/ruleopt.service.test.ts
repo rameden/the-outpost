@@ -1,0 +1,356 @@
+// The rule engine's optimize and retire passes (ruleopt.service.ts), on small hand-made rule sets: what
+// each kind finds, the level each lands at end to end (a tighten made and undone, a merge held and then
+// applied by applyDue, the ones that ask), the three retirements, the archive's week and its tombstones,
+// a project's rules archived and back, the trade at the cap, and the order the night's budget goes in.
+// The rules are made up for these tests; none of it is a real camp's text. Meaning is a stand-in that
+// scores by topic, and the model a stand-in that answers from a table: nothing is called.
+import { test, after } from "node:test";
+import assert from "node:assert/strict";
+import { rmSync, writeFileSync } from "node:fs";
+import { enterSandbox } from "../../../tests/helpers/sandbox.ts";
+
+enterSandbox("rule-optimize");
+const O = await import("./ruleopt.service.ts");
+const E = await import("./rules.service.ts");
+const k = await import("./keeping.service.ts");
+const R = await import("../../stores/rules.store.ts");
+const c = await import("../projects/conversations.service.ts");
+const { loadAuto } = await import("../../stores/memauto.store.ts");
+const { setMemoryCare } = await import("../outposts/settings.service.ts");
+const { EVIDENCE_PATH } = await import("../../stores/evidence.store.ts");
+const { rl } = await import("../../tools/tools.tool.ts");
+after(() => rl.close());
+
+type Rule = import("../../stores/rules.store.ts").Rule;
+type RetiredRule = import("../../stores/rules.store.ts").RetiredRule;
+type HealthLine = import("../../stores/rulehealth.store.ts").HealthLine;
+type EvidenceLine = import("../../stores/evidence.store.ts").EvidenceLine;
+
+const web = c.addProject({ name: "Web app" });
+const DAY = 86_400_000;
+const NOW = Date.now();
+const ago = (days: number) => new Date(NOW - days * DAY).toISOString();
+
+// ---------- Stand-ins ----------
+// Meaning by topic: one topic 0.8 (says the same), one family 0.65 (on one subject), else 0.1.
+const TOPICS: [string, string, RegExp][] = [
+  ["sign", "sign", /\bsign(ed)? (every|all|each)? ?commits?|commits? (are|is) (always )?signed|-S\b/i],
+  ["force", "force", /force[- ]push|--force\b/i],
+  ["show-pr", "show", /pull request comment|PR comment/i],
+  ["show-slack", "show", /slack/i],
+  ["tests", "tests", /npm test/i],
+  ["build", "build", /npm run build/i],
+  ["snap", "snap", /snapshot/i],
+  ["lint", "lint", /lint/i],
+  ["deploy", "deploy", /deploy/i],
+  ["tabs", "tabs", /tabs|indent/i],
+];
+const topicOf = (t: string) => TOPICS.find(([, , re]) => re.test(t)) ?? [`other:${t}`, `other:${t}`];
+const byTopic: import("./rules.service.ts").Likeness = async (texts, at) => {
+  const out: { a: number; b: number; sim: number }[] = [];
+  for (let a = 0; a < texts.length; a++) for (let b = a + 1; b < texts.length; b++) {
+    const [ta, fa] = topicOf(texts[a]), [tb, fb] = topicOf(texts[b]);
+    const sim = ta === tb ? 0.8 : fa === fb ? 0.65 : 0.1;
+    if (sim >= at) out.push({ a, b, sim });
+  }
+  return out;
+};
+
+// The model: optimize items answered from a table by the item's first rule, the rest skipped; the retire
+// call says "against" for every correction of a rule named in AGAINST. calls: every prompt it was given.
+const ANSWERS: Record<string, object> = {};
+const AGAINST = new Set<string>();
+function model(calls: { system: string; prompt: string }[] = []) {
+  return async (system: string, prompt: string) => {
+    calls.push({ system, prompt });
+    if (/corrections a person made/.test(system)) {
+      const blocks = prompt.split(/\n\n(?=Rule \d+ )/);
+      return JSON.stringify({ rules: blocks.map((b, i) => {
+        const text = /^Rule \d+ \([^)]*\): (.*)$/m.exec(b)![1];
+        const n = b.split("\n").filter((l) => /^\s+[a-z]\. /.test(l)).length;
+        return { n: i + 1, corrections: Array(n).fill(AGAINST.has(text) ? "against" : "with") };
+      }) });
+    }
+    const blocks = prompt.split(/\n\n(?=\d+\. )/);
+    return JSON.stringify({ items: blocks.map((b, i) => {
+      const first = /^\s+- (.*)$/m.exec(b)![1];
+      return ANSWERS[first] ? { n: i + 1, ...ANSWERS[first] } : { n: i + 1, skip: true };
+    }) });
+  };
+}
+
+let n = 0;
+const rule = (place: string, text: string, more: Partial<Rule> = {}): Rule => {
+  const added = more.added ?? ago(30);
+  return { id: `r_${(n++).toString(16).padStart(10, "0")}`, place: place as Rule["place"], text, evidence: [], added, approvedBy: "you", history: [{ time: added, change: "added" }], ...more };
+};
+const retired = (r: Rule, days: number, reason?: string): RetiredRule => ({ ...r, retired: ago(days), ...(reason ? { reason } : {}) });
+function store(rules: Rule[], archive: RetiredRule[] = [], tombstones: object[] = []) {
+  writeFileSync(R.RULES_PATH, JSON.stringify({ version: 1, rules, archive, tombstones }));
+}
+const bore = (r: Rule, days: number, run: string, more: Partial<HealthLine> = {}): HealthLine => ({ time: ago(days), rule: r.id, run, by: "bearing", score: 0.5, ...more });
+const fix = (text: string, days: number, more: Partial<EvidenceLine> = {}): EvidenceLine => ({ time: ago(days), kind: "correction", how: "followup", text, ref: `signals.jsonl@${n++}`, ...more });
+
+function reset() {
+  store([]);
+  writeFileSync("camp/memory-proposals.json", "[]");
+  writeFileSync("camp/memory-dismissed.json", "[]");
+  rmSync("camp/memory-auto.json", { force: true });
+  rmSync("camp/rule-engine.json", { force: true });
+  rmSync("camp/rule-health.jsonl", { force: true });
+  rmSync(EVIDENCE_PATH, { force: true });
+  setMemoryCare({ auto: "notes+rules" });
+  for (const key of Object.keys(ANSWERS)) delete ANSWERS[key];
+  AGAINST.clear();
+}
+// The engine with nothing to find in notes: only the passes over the rules in force.
+const night = (o: Partial<import("./ruleopt.service.ts").RuleEngineOptions> = {}) =>
+  O.runRuleEngine({ pieces: [], likeness: byTopic, ask: model(), lines: [], evidence: [], gone: () => [], lives: (id) => id === web.id, calls: E.ENGINE_CALLS, most: 10, now: NOW, ...o });
+const waiting = (kind: string) => k.proposals().filter((p) => p.kind === "rule" && p.mark?.kind === kind);
+const texts = (place: string) => R.loadRules().rules.filter((r) => r.place === place).map((r) => r.text).sort();
+
+// ---------- What's worth a look ----------
+test("tighten finds long, hedged and story-like rules; split finds steps", () => {
+  assert.equal(O.wordy("Try to run `npm test` before you push, if possible"), "hedged");
+  assert.equal(O.wordy("Never force-push: last time it wiped a teammate's branch"), "story");
+  assert.equal(O.wordy("Use tabs for indentation"), null);
+  assert.equal(O.wordy(`Use tabs for indentation ${"and keep it that way everywhere ".repeat(4)}`), "long");
+  assert.ok(O.hasSteps("First run `npm run build`, then `npm test`, then push"));
+  assert.ok(O.hasSteps("1. build 2. test 3. push"));
+  assert.ok(!O.hasSteps("Run `npm test` before every push"));
+});
+
+test("findShapes: merge, generalize, tighten and split for the model; widen and narrow on their own", async () => {
+  const lines: HealthLine[] = [];
+  const snap = rule("camp", "Run the snapshot check before merging");
+  for (let i = 0; i < 5; i++) lines.push(bore(snap, i + 1, `run${i}`, { project: web.id }));
+  const quiet = rule("camp", "Use tabs for indentation");
+  lines.push(bore(quiet, 1, "runA", { project: web.id }), bore(quiet, 2, "runB"));
+  const rules = [
+    rule("camp", "Sign every commit with `git commit -S`"), rule("camp", "Commits are always signed (-S)"),
+    rule("camp", "Show the PR comment text before posting it"), rule("camp", "Show Slack drafts before sending them"),
+    rule("camp", "Try to run `npm test` before you push, if possible"),
+    rule("camp", "First run `npm run build`, then lint, then push"),
+    rule("agent:scout", "Never force-push a shared branch"), rule("agent:scribe", "Don't force-push shared branches"), rule("agent:warden", "No force-push on a branch others use"),
+    snap, quiet,
+  ];
+  const ctx = { now: NOW, lines, busy: new Set<string>(), lives: (id: string) => id === web.id, room: () => 5 };
+  const { items, direct } = await O.findShapes(rules, ctx, byTopic);
+  assert.deepEqual(items.map((x) => [x.job, x.rules.length]), [["merge", 2], ["split", 1], ["tighten", 1], ["generalize", 2]]);
+  assert.deepEqual(direct.map((x) => [x.kind, x.to, (x.absorbs ?? []).length]).sort(), [["rule-narrow", `project:${web.id}`, 0], ["rule-widen", "camp", 2]]);
+  // A waiting proposal's rules are left alone.
+  const busy = await O.findShapes(rules, { ...ctx, busy: new Set([rules[0].id, snap.id]) }, byTopic);
+  assert.deepEqual([busy.items.some((x) => x.job === "merge"), busy.direct.some((x) => x.kind === "rule-narrow")], [false, false]);
+});
+
+// ---------- End to end, at their levels ----------
+test("a tighten is made on its own and can be undone; a merge waits out the veto and applyDue makes it", async () => {
+  reset();
+  const loose = rule("camp", "Try to run `npm test` before you push, if possible");
+  const a = rule("camp", "Sign every commit with `git commit -S`"), b = rule("camp", "Commits are always signed (-S)");
+  store([loose, a, b]);
+  ANSWERS[loose.text] = { text: "Run `npm test` before you push" };
+  ANSWERS[a.text] = { text: "Sign every commit with `git commit -S`" };
+  const r = await night();
+  assert.deepEqual(r.shape.proposed, { "rule-merge": 1, "rule-tighten": 1 });
+  assert.deepEqual(r.shape.levels, { 1: 1, 2: 1, 3: 0 });
+  assert.deepEqual(texts("camp"), [a.text, b.text, "Run `npm test` before you push"].sort(), "tightened now; merge held");
+
+  // The tighten, undone: the rule reads as it did.
+  const change = loadAuto().changes.find((x) => x.kind === "rule-tighten")!;
+  k.undoChange(change.id);
+  assert.ok(texts("camp").includes(loose.text));
+
+  // The merge, after its 24 hours.
+  const [merge] = waiting("rule-merge");
+  assert.equal(merge.level, 2);
+  assert.equal(k.applyDue(Date.parse(merge.hold!.until) + 1), 1);
+  const file = R.loadRules();
+  assert.deepEqual(texts("camp"), [loose.text, "Sign every commit with `git commit -S`"].sort());
+  assert.deepEqual(file.archive.map((x) => [x.id, /merged into/.test(x.reason ?? "")]), [[b.id, true]], "the one it absorbed is retired");
+});
+
+test("a merge or a tighten that loses something isn't proposed; generalize, split and widen ask; narrow is made on its own", async () => {
+  reset();
+  const a = rule("camp", "Sign every commit with `git commit -S`"), b = rule("camp", "Commits are always signed (-S)");
+  const pr = rule("camp", "Show the PR comment text before posting it"), slack = rule("camp", "Show Slack drafts before sending them");
+  const steps = rule("camp", "First run `npm run build`, then lint, then push");
+  const crew = ["scout", "scribe", "warden"].map((id) => rule(`agent:${id}`, `Never force-push a shared branch (${id})`, id === "scout" ? { evidence: [{ kind: "note", time: ago(3) }] } : {}));
+  const snap = rule("camp", "Run the snapshot check before merging");
+  store([a, b, pr, slack, steps, ...crew, snap]);
+  ANSWERS[a.text] = { text: "Sign every commit" };                                    // drops `git commit -S`: lossy
+  ANSWERS[pr.text] = { text: "Show any message's exact text before it's sent for the user" };
+  ANSWERS[steps.text] = { text: "Before pushing, follow the build-and-check skill", steps: { name: "build-and-check", description: "Build, lint, push", instructions: "1. `npm run build`\n2. lint\n3. push" } };
+  const lines = Array.from({ length: 5 }, (_, i) => bore(snap, i + 1, `run${i}`, { project: web.id }));
+  const r = await night({ lines });
+  assert.equal(r.shape.lossy, 1);
+  assert.deepEqual(r.shape.proposed, { "rule-narrow": 1, "rule-widen": 1, "rule-split": 1, "rule-generalize": 1 });
+  assert.deepEqual(r.shape.levels, { 1: 1, 2: 0, 3: 3 });
+  assert.deepEqual(texts(`project:${web.id}`), [snap.text], "narrowed on its own");
+
+  // Approving the widen moves one up and retires the other two as absorbed.
+  const [widen] = waiting("rule-widen");
+  assert.equal(widen.kind === "rule" && widen.rules?.[0], crew[0].id, "the one with the most evidence stays");
+  k.settleProposal(widen.id, "approve");
+  assert.deepEqual(texts("camp").filter((t) => /force-push/.test(t)), [crew[0].text]);
+  assert.deepEqual(["scout", "scribe", "warden"].map((id) => texts(`agent:${id}`).length), [0, 0, 0]);
+  assert.equal(R.loadRules().archive.filter((x) => /Absorbed/.test(x.reason ?? "")).length, 2);
+});
+
+// ---------- Retire ----------
+test("retire: quiet (made on its own), its subject gone (held for a veto), and against your corrections (asks)", async () => {
+  reset();
+  const quiet = rule("camp", "Use tabs for indentation", { added: ago(120) });
+  const busy = rule("camp", "Run the snapshot check before merging", { added: ago(120) });
+  const gone = rule("camp", "Deploy scripts live in old/deploy/run.sh", { added: ago(30) });
+  const wrong = rule("camp", "Always lint the whole repo before a commit");
+  store([quiet, busy, gone, wrong]);
+  AGAINST.add(wrong.text);
+  // The health log began ten weeks ago; the snapshot rule bore on a run last week.
+  const lines = [bore(busy, 70, "old"), bore(busy, 7, "new")];
+  const evidence = [fix("stop linting the whole repo, only the changed files", 10), fix("don't lint everything, it takes forever", 5)];
+  const r = await night({ lines, evidence, gone: (t) => (t.includes("old/deploy") ? ["old/deploy/run.sh"] : []) });
+  assert.deepEqual(r.shape.proposed, { "rule-retire-against": 1, "rule-retire-quiet": 1, "rule-retire-gone": 1 });
+  assert.deepEqual(r.shape.levels, { 1: 1, 2: 1, 3: 1 });
+  assert.deepEqual(R.loadRules().archive.map((x) => x.id), [quiet.id], "the quiet one is in the archive now");
+  const [against] = waiting("rule-retire-against");
+  assert.equal(against.kind === "rule" && against.evidence.length, 2, "the corrections go with it");
+
+  // A health log that began two weeks ago doesn't make old rules quiet.
+  reset();
+  store([rule("camp", "Use tabs for indentation", { added: ago(120) })]);
+  const fresh = await night({ lines: [bore(busy, 14, "x")] });
+  assert.equal(fresh.shape.proposed["rule-retire-quiet"], undefined);
+});
+
+test("against your corrections in every place but one project: narrowed there instead, and it asks", async () => {
+  reset();
+  const wrong = rule("camp", "Always lint the whole repo before a commit");
+  store([wrong]);
+  AGAINST.add(wrong.text);
+  const lines = [bore(wrong, 3, "r1", { by: "review", verdict: "held", project: web.id })];
+  const evidence = [fix("stop linting the whole repo here", 10, { project: "other" }), fix("don't lint everything in this one", 5)];
+  const r = await night({ lines, evidence });
+  const [p] = waiting("rule-narrow");
+  assert.deepEqual([r.shape.levels, p.kind === "rule" && p.to, p.levelWhy], [{ 1: 0, 2: 0, 3: 1 }, `project:${web.id}`, "it goes against one of your corrections"]);
+});
+
+// ---------- The archive ----------
+test("a retired rule nobody uses again goes after its week, as a tombstone; one reused stays; the clearing can be undone", async () => {
+  reset();
+  const old = rule("camp", "Use tabs for indentation"), ran = rule("camp", "Run the snapshot check before merging");
+  const said = rule("camp", "Deploy only from a tagged release"), recent = rule("camp", "Lint before every commit");
+  store([], [retired(old, 8, "It went quiet."), retired(ran, 8), retired(said, 8), retired(recent, 2)]);
+  const lines = [bore(ran, 3, "x")];
+  const evidence = [{ ...fix("deploy only from a tag, please", 2), kind: "rating" as const, how: "down" }];
+  const dry = await O.expireArchive({ now: NOW, dry: true, lines, evidence, likeness: byTopic });
+  assert.deepEqual(dry, { expired: 1, waiting: 3, reused: 2, restored: 0, held: 0 });
+  assert.equal(R.loadRules().archive.length, 4, "a dry run changes nothing");
+
+  const r = await O.expireArchive({ now: NOW, lines, evidence, likeness: byTopic });
+  assert.equal(r.expired, 1);
+  const file = R.loadRules();
+  assert.deepEqual(file.archive.map((x) => x.id).sort(), [ran.id, said.id, recent.id].sort());
+  assert.deepEqual(file.tombstones.map((t) => [t.id, t.text, t.reason]), [[old.id, old.text, "It went quiet."]]);
+  const change = loadAuto().changes.find((x) => x.kind === "tombstone-clear")!;
+  assert.equal(change.level, 1);
+  k.undoChange(change.id);
+  assert.deepEqual([R.loadRules().tombstones.length, R.loadRules().archive.some((x) => x.id === old.id)], [0, true]);
+});
+
+test("a tombstone keeps the engine from proposing its rule again, until there's new evidence", async () => {
+  reset();
+  const piece = (text: string, day: number) => ({ kind: "correction" as const, text, day: ago(day).slice(0, 10), time: ago(day), how: "followup", ref: `s@${n++}` });
+  const pieces = [piece("indent with tabs please", 20), piece("tabs, not spaces", 15), piece("use tabs for indent", 12)];
+  store([], [], [{ id: "r_gone", place: "camp", added: ago(60), retired: ago(10), removed: ago(2), text: "Use tabs for indentation" }]);
+  const ask = async () => JSON.stringify({ one: true, outcome: "rule", rule: "Indent with tabs", why: "", replaces: [] });
+  const blocked = await E.runEngine({ pieces, rules: [], likeness: byTopic, ask, propose: false });
+  assert.deepEqual([blocked.skipped.retired, blocked.outcomes.length], [1, 0]);
+  const again = await E.runEngine({ pieces: [...pieces, piece("tabs again, please", 1)], rules: [], likeness: byTopic, ask, propose: false });
+  assert.deepEqual([again.skipped.retired, again.outcomes.length], [0, 1], "new evidence since it was retired");
+});
+
+test("a project archived takes its rules to the archive at once; they come back with the project, or with an undo", async () => {
+  reset();
+  const mine = [rule(`project:${web.id}`, "Run the snapshot check before merging"), rule(`project:${web.id}`, "Lint before every commit")];
+  const camp = rule("camp", "Use tabs for indentation");
+  store([...mine, camp]);
+  assert.equal(O.retireProjectRules(web.id, "Web app"), 2);
+  assert.deepEqual([texts(`project:${web.id}`), R.loadRules().archive.map((x) => x.reason)], [[], [O.PROJECT_GONE, O.PROJECT_GONE]]);
+  const change = loadAuto().changes.find((x) => x.kind === "rule-retire-project")!;
+  assert.deepEqual([change.level, change.how], [1, "auto"]);
+
+  // Still gone: they wait out their week. Here again: back.
+  const gone = await O.expireArchive({ now: NOW, lives: () => false, lines: [], evidence: [] });
+  assert.deepEqual([gone.restored, gone.waiting], [0, 2]);
+  const back = await O.expireArchive({ now: NOW, lives: (id) => id === web.id, lines: [], evidence: [] });
+  assert.equal(back.restored, 2);
+  assert.deepEqual(texts(`project:${web.id}`), mine.map((r) => r.text).sort());
+
+  // Or undone from the log.
+  O.retireProjectRules(web.id, "Web app");
+  k.undoChange(loadAuto().changes.filter((x) => x.kind === "rule-retire-project").at(-1)!.id);
+  assert.deepEqual([texts(`project:${web.id}`).length, R.loadRules().archive.length], [2, 0]);
+});
+
+// ---------- Trade at the cap ----------
+test("a strong rule for a full place comes as a trade with its weakest rule, held for the veto", async () => {
+  reset();
+  const full = Array.from({ length: R.RULE_CAPS.camp }, (_, i) => rule("camp", `Standing rule number ${i}`));
+  store(full);
+  const lines = full.slice(1).map((r, i) => bore(r, 2, `run${i}`));
+  writeFileSync("camp/rule-health.jsonl", lines.map((l) => JSON.stringify(l)).join("\n") + "\n");
+  const piece = (kind: "correction" | "rating", text: string, day: number) => ({ kind, text, day: ago(day).slice(0, 10), time: ago(day), how: kind === "correction" ? "followup" : "down", ref: `s@${n++}` });
+  const pieces = [piece("correction", "deploy on fridays is out", 9), piece("correction", "no deploys on friday", 7), piece("rating", "you deployed on a friday again", 5), piece("correction", "deploy friday again?!", 3), piece("correction", "stop deploying on fridays", 1)];
+  const ask = async () => JSON.stringify({ one: true, outcome: "rule", rule: "Never deploy on a Friday", why: "", replaces: [] });
+  const r = await E.runEngine({ pieces, rules: full, likeness: byTopic, ask });
+  assert.equal(r.levels[2], 1);
+  const [p] = k.proposals();
+  assert.deepEqual([p.kind === "rule" && p.change, p.kind === "rule" && p.rules, p.mark?.kind], ["trade", [full[0].id], "rule-trade"]);
+  k.applyDue(Date.parse(p.hold!.until) + 1);
+  const file = R.loadRules();
+  assert.deepEqual([file.rules.length, file.rules.some((x) => x.text === "Never deploy on a Friday"), file.archive.map((x) => x.id)], [R.RULE_CAPS.camp, true, [full[0].id]]);
+});
+
+// ---------- The budget ----------
+test("find and create go first with at most three calls; optimize and retire get the other two and what find left; quiet retirements always run", async () => {
+  reset();
+  const quiet = rule("camp", "Use tabs for indentation", { added: ago(120) });
+  const loose = rule("camp", "Try to run `npm test` before you push, if possible");
+  const wrong = rule("camp", "Always lint the whole repo before a commit");
+  store([quiet, loose, wrong]);
+  ANSWERS[loose.text] = { text: "Run `npm test` before you push" };
+  AGAINST.add(wrong.text);
+  const lines = [bore(loose, 70, "old")];
+  const evidence = [fix("stop linting the whole repo", 10), fix("don't lint everything", 5)];
+  const piece = (text: string, day: number) => ({ kind: "correction" as const, text, day: ago(day).slice(0, 10), time: ago(day), how: "followup", ref: `s@${n++}` });
+  const groups = ["deploy", "force-push", "snapshot", "signed commits", "npm run build"].map((t) => [piece(`about ${t} one`, 9), piece(`about ${t} two`, 5), piece(`about ${t} three`, 2)]);
+  const draft = async (_s: string, p: string) => JSON.stringify({ one: true, outcome: "rule", rule: `A rule ${n++} about ${/deploy|force-push|snapshot|signed commits|npm run build/.exec(p)![0]}`, why: "", replaces: [] });
+  const both = (calls: { system: string; prompt: string }[]) => async (s: string, p: string) => (/look at a group of notes/.test(s) ? draft(s, p) : model(calls)(s, p));
+
+  // Five groups: three drafted, two wait; one call to optimize and one to retire; the quiet rule goes too.
+  assert.equal(E.ENGINE_CALLS, 5);
+  const spent: { system: string; prompt: string }[] = [];
+  const full = await night({ pieces: groups.flat(), lines, evidence, ask: both(spent), propose: false });
+  assert.deepEqual([full.find.candidates, full.find.calls, full.shape.calls, spent.length], [5, 3, 2, 2]);
+  assert.deepEqual(full.shape.proposed, { "rule-retire-against": 1, "rule-tighten": 1, "rule-retire-quiet": 1 });
+
+  // Your usage limit used up: no calls at all, but the quiet rule still goes.
+  const paused = await night({ pieces: groups.flat(), lines, evidence, ask: both([]), propose: false, calls: 0 });
+  assert.deepEqual([paused.calls, paused.shape.waiting, paused.shape.proposed], [0, 1, { "rule-retire-quiet": 1 }]);
+
+  // One group: one call for it, one to optimize, one to retire.
+  const calls: { system: string; prompt: string }[] = [];
+  const some = await night({ pieces: groups[0], lines, evidence, ask: both(calls), propose: false });
+  assert.deepEqual([some.find.calls, some.shape.calls, some.calls], [1, 2, 3]);
+  assert.deepEqual(some.shape.proposed, { "rule-retire-against": 1, "rule-tighten": 1, "rule-retire-quiet": 1 });
+
+  // Proposals: find's take the first ones; with none left, only the quiet retirement is put.
+  const capped = await night({ pieces: groups[0], lines, evidence, ask: both([]), propose: false, most: 1 });
+  assert.deepEqual([capped.find.levels[3], capped.shape.proposed], [1, { "rule-retire-quiet": 1 }]);
+
+  // Nothing for optimize or retire to work on: find still has three, and the other two go unused.
+  store([]);
+  const alone = await night({ pieces: groups.flat(), lines: [], evidence: [], ask: both([]), propose: false });
+  assert.deepEqual([alone.find.calls, alone.shape.calls], [3, 0]);
+});

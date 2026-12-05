@@ -1,6 +1,6 @@
 // The night shift: off unless switched on, only inside its hours and only when the camp is idle,
 // once a night, never while your usage limit is used up. What it does is draft and report: at
-// most six model calls (three for tidies, three for the rule engine), each chore on its own, and nothing
+// most eight model calls (three for tidies, five for the rule engine), each chore on its own, and nothing
 // in memory changes until you approve. The tidy tests leave the rule engine out (engine: false); its own
 // part of the night is tested in rules.service.test.ts.
 // The smallest model and the housekeeping report are stood in for by functions: nothing is called.
@@ -11,6 +11,7 @@ import { enterSandbox } from "../../../tests/helpers/sandbox.ts";
 
 enterSandbox("nightshift");
 const N = await import("./nightshift.service.ts");
+const P = await import("../memory/paths.service.ts");
 const k = await import("../memory/keeping.service.ts");
 const { fullMemory, writeMemory } = await import("../memory/memory.service.ts");
 const { readAbout } = await import("../../stores/memlog.store.ts");
@@ -154,7 +155,7 @@ test("tidies get at most three of the night's model calls, however much there is
   assert.equal(record.notes.length, 1);
   assert.match(record.notes[0], /^Warden's memory wasn't looked at: the night's 3 model calls for tidying were used up\./);
   assert.equal(everything(), before);
-  assert.equal(N.MAX_CALLS, 6, "three for tidies and three for the rule engine");
+  assert.equal(N.MAX_CALLS, 8, "three for tidies and five for the rule engine");
 
   // Run again the same night (Run it now, twice): it's the same night's record, and what was drafted is still on it.
   const more: string[] = [];
@@ -229,7 +230,7 @@ test("a line that names a missing path is listed before age-stale lines", async 
   assert.equal(record.stale[0]?.reason, "missing-path");
   assert.equal(record.stale[1]?.reason, "old");
   assert.equal(N.worthALook({ date: "2026-11-01", text: "See camp/no-such-dir/x.ts" }, at(14, 2).getTime()), true);
-  assert.equal(N.missingPaths("See camp/no-such-dir/x.ts")[0], "camp/no-such-dir/x.ts");
+  assert.equal(P.missingPaths("See camp/no-such-dir/x.ts")[0], "camp/no-such-dir/x.ts");
 });
 
 test("a slash doesn't make a path: only a file that's really gone from a real folder is called missing", async () => {
@@ -245,17 +246,17 @@ test("a slash doesn't make a path: only a file that's really gone from a real fo
     "The chat route is /api/chat and it streams",
     "Docs are at github.com/acme/widgets and example.com/guide/start",
     "The server is src/server.ts",
-  ]) assert.deepEqual(N.missingPaths(text), [], text);
-  assert.deepEqual(N.missingPaths("The old entry point was src/main.ts"), ["src/main.ts"]);
-  assert.equal(N.missingPaths(`Config is in ~/no-such-folder-${Date.now()}/settings.json`).length, 1);
+  ]) assert.deepEqual(P.missingPaths(text), [], text);
+  assert.deepEqual(P.missingPaths("The old entry point was src/main.ts"), ["src/main.ts"]);
+  assert.equal(P.missingPaths(`Config is in ~/no-such-folder-${Date.now()}/settings.json`).length, 1);
 
   // A note about a linked repo names files as that repo has them: there, not here.
   const repo = join(realpathSync.native(mkdtempSync(join(tmpdir(), "mae-night-"))), "billing");
   mkdirSync(join(repo, "src"), { recursive: true });
   writeFileSync(join(repo, "src", "invoice.ts"), "// rounds half up\n");
   const link = addLink(repo);
-  assert.deepEqual(N.missingPaths("In the billing repo, src/invoice.ts rounds half up"), []);
-  assert.deepEqual(N.missingPaths("In the billing repo, src/refunds.ts was removed"), ["src/refunds.ts"]);
+  assert.deepEqual(P.missingPaths("In the billing repo, src/invoice.ts rounds half up"), []);
+  assert.deepEqual(P.missingPaths("In the billing repo, src/refunds.ts was removed"), ["src/refunds.ts"]);
   removeLink(link.name);
   assert.equal(N.worthALook({ date: "2026-11-01", text: "Use tabs and/or spaces; the route is /api/chat" }, at(14, 2).getTime()), false);
 });

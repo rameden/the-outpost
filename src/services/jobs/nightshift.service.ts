@@ -12,7 +12,9 @@
 //     drafted as a rule, merged notes, or a note a rule already says dropped, up to five proposals,
 //     the strongest first. Each goes through the automation levels (levels.service.ts): a lossless merge
 //     or drop of notes is made on its own and can be undone for 7 days, a rule add on strong evidence
-//     waits out a 24-hour veto, and the rest ask;
+//     waits out a 24-hour veto, and the rest ask. Then, with what's left, it looks over the rules in
+//     force (ruleopt.service.ts): merges, tightens, moves and retires, at their own levels. Before all of
+//     that, retired rules nobody used again in their week in the archive are cleared to a tombstone;
 //   - old lines worth a look: lines that aren't pinned and are more than 90 days old, or that name
 //     a file path that no longer exists, are listed in the night's record (missing paths first).
 //     No model is called and nothing is touched: it's a list for you to read;
@@ -24,7 +26,7 @@
 // That's all of it. Besides the checklists you asked it to reset, the night shift never applies,
 // deletes or changes anything: everything else it leaves behind is a proposal or a line in its own
 // record (camp/night/<day>.json). It makes at
-// most six model calls a night (three for tidies, three for the rule engine), and none while your
+// most eight model calls a night (three for tidies, five for the rule engine), and none while your
 // plan's usage limit is used up. Each chore
 // stands alone: one that fails is noted in plain words and the others still run.
 //
@@ -35,9 +37,8 @@
 // yet (nightPage). A night that found nothing new shows no card.
 
 import { existsSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
-import { homedir } from "node:os";
-import { isAbsolute, join, posix } from "node:path";
-import { linkRoot, loadLinks } from "../projects/links.service.js";
+import { posix } from "node:path";
+import { missingPaths } from "../memory/paths.service.js";
 import { writeJsonAtomic } from "../../utils/atomic.js";
 import { dayOf } from "../../utils/helpers.js";
 import { plural } from "../../utils/text.js";
@@ -50,13 +51,14 @@ import { norm } from "../../stores/memlog.store.js";
 import { drive, type Drive } from "../outposts/settings.service.js";
 import { askSmall } from "../../providers/small.provider.js";
 import { uncheckNightly } from "../../stores/notes.store.js";
-import { ENGINE_CALLS, NIGHT_MOST, runEngine, type EngineOptions } from "../memory/rules.service.js";
+import { ENGINE_CALLS, NIGHT_MOST } from "../memory/rules.service.js";
+import { runRuleEngine, type RuleEngineOptions } from "../memory/ruleopt.service.js";
 
 export const NIGHT_DIR = posix.join("camp", "night");
 const ASKED = posix.join(NIGHT_DIR, "asked.json");
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 export const IDLE_FOR = 30 * 60_000;   // this long with nothing asked, running or queued is "idle"
-export const MAX_CALLS = 6;            // model calls in one night, whatever there is to do
+export const MAX_CALLS = 8;            // model calls in one night, whatever there is to do
 const TIDY_CALLS = MAX_CALLS - ENGINE_CALLS; // of those, the tidies' (the rest are the rule engine's)
 const MAX_TIDIES = 3;                  // memories a night drafts a tidy for
 const TIDY_AT = 0.6;                   // of what a prompt loads: past this, a memory is worth a draft overnight
@@ -72,10 +74,11 @@ export type HouseLine = { step: Step; title: string; count: number; bytes: numbe
 // was attempted for and its size then, so the same text isn't sent again night after night.
 // seen: when you dismissed the morning card. unchecked: the notes whose checklists were reset (their ids).
 // rules: what the rule engine put to you (proposal ids, how many of each outcome, and how many at each
-// automation level: 1 made on its own, 2 held for your veto, 3 asking), when it put anything.
+// automation level: 1 made on its own, 2 held for your veto, 3 asking), when it put anything; shaped:
+// of those, changes to rules in force (optimize and retire); expired: retired rules cleared from the archive.
 export type NightRecord = { day: string; started: string; finished: string; tidied: string[]; stale: StaleLine[]; housekeeping: HouseLine[] | null; notes: string[];
   calls: number; tried?: Record<string, number>; seen?: string; unchecked?: string[];
-  rules?: { ids: string[]; rule: number; merge: number; drop: number; levels?: Record<1 | 2 | 3, number> } };
+  rules?: { ids: string[]; rule: number; merge: number; drop: number; levels?: Record<1 | 2 | 3, number>; shaped?: number; expired?: number } };
 
 const fileOf = (day: string) => posix.join(NIGHT_DIR, `${day}.json`);
 
@@ -136,40 +139,6 @@ export function nights(limit = LOOK_BACK): NightRecord[] {
   return days.flatMap((d) => readNight(d) ?? []);
 }
 
-// What a memory line names that's shaped like a path (relative, absolute, or ~/…). A slash alone
-// doesn't make one ("and/or", "CI/CD", "24/7", an API route): missingPaths decides which are real.
-export function pathsInLine(text: string): string[] {
-  const out: string[] = [];
-  for (const m of String(text).matchAll(/(?:^|[\s`"'(])(~?\/?(?:[\w.+@-]+\/)+[\w.+@-]+)/g)) {
-    const raw = m[1];
-    if (!raw || /:\/\//.test(raw)) continue;
-    out.push(raw.startsWith("~/") ? join(homedir(), raw.slice(2)) : raw);
-  }
-  return [...new Set(out)];
-}
-// Where a relative path in a note may start from: the camp itself, and every linked folder (a
-// note about a linked repo names files as that repo has them).
-function pathRoots(): string[] {
-  try { return [process.cwd(), ...loadLinks().map(linkRoot)]; } catch { return [process.cwd()]; }
-}
-// Paths the line names that aren't on disk right now. One only counts when the folder it starts
-// in is really there: then it's plainly a path, and what's missing is the rest of it. So "and/or"
-// and "/api/chat" aren't paths (no folder "and", no "/api"), and a relative path is missing only
-// when it's in neither the camp nor any linked folder that has its first folder.
-export function missingPaths(text: string): string[] {
-  const roots = pathRoots();
-  return pathsInLine(text).filter((p) => {
-    try {
-      if (isAbsolute(p)) {
-        const top = /^[\\/][^\\/]+/.exec(p)?.[0];
-        return (top ? existsSync(top) : true) && !existsSync(p);
-      }
-      const head = p.split("/")[0];
-      return roots.some((r) => existsSync(join(r, head))) && !roots.some((r) => existsSync(join(r, p)));
-    } catch { return false; }
-  });
-}
-
 // Which lines are worth a look: not pinned, and either old or naming a path that's gone.
 // This is the one place that decides it, so "and never recalled since" can be added here once
 // there's a record of what gets recalled.
@@ -190,7 +159,7 @@ export type NightOptions = {
   ask?: Ask;                              // the model call (swapped out in tests)
   report?: () => Promise<Finding[]>;      // the housekeeping report (swapped out in tests)
   paused?: number | null;                 // your usage limit, if it's used up (read from limits.store.ts otherwise)
-  engine?: Partial<EngineOptions> | false; // the rule engine's stand-ins (tests), or false to leave it out
+  engine?: Partial<RuleEngineOptions> | false; // the rule engine's stand-ins (tests), or false to leave it out
 };
 
 // Do the night's chores and write its record. Only one runs at a time: a second ask while one is
@@ -238,9 +207,9 @@ async function shift(o: NightOptions): Promise<NightRecord> {
   let rules: NightRecord["rules"];
   if (o.engine !== false) {
     try {
-      const r = await runEngine({ ...(o.engine || {}), ...(o.ask ? { ask: o.ask } : {}), calls: paused ? 0 : ENGINE_CALLS, most: NIGHT_MOST });
+      const r = await runRuleEngine({ ...(o.engine || {}), ...(o.ask ? { ask: o.ask } : {}), calls: paused ? 0 : ENGINE_CALLS, most: NIGHT_MOST });
       calls += r.calls;
-      if (r.ids.length) rules = { ids: r.ids, ...r.proposed, levels: r.levels };
+      if (r.ids.length || r.expiry.expired) rules = { ids: r.ids, ...r.find.proposed, levels: r.levels, shaped: r.shape.ids.length, expired: r.expiry.expired };
     } catch (e) { notes.push(`The rule engine couldn't look for rules: ${errorLine(e)}`); }
   }
 

@@ -12,7 +12,7 @@
 import { join } from "node:path";
 import { readJsonFile, writeJsonAtomic } from "../utils/atomic.js";
 import type { AutoKind, Decision, Level } from "../services/memory/levels.service.js";
-import type { Rule } from "./rules.store.js";
+import type { RetiredRule, Rule } from "./rules.store.js";
 import type { Where } from "./memlog.store.js";
 
 const PATH = join("camp", "memory-auto.json");
@@ -22,10 +22,11 @@ const KEEP_DAYS = 14, DECISIONS_MAX = 500;
 export type NoteDiff = { where: Where; removed: string[]; added: string[] };
 // how: "auto" for level 1; "unvetoed" for a level-2 change applied once its 24 hours were up.
 // dropped: a suggestion that was never kept because it was already there (undoing keeps it).
+// archived: retired rules it took out of the archive for good (undoing puts them back there).
 export type AutoChange = {
   id: string; time: string; kind: AutoKind; level: Level; how: "auto" | "unvetoed";
   where: Where; name: string; says: string; from?: string; why?: string;
-  notes: NoteDiff[]; rules?: { before: Rule[]; after: Rule[] }; dropped?: { where: Where; text: string; like: string };
+  notes: NoteDiff[]; rules?: { before: Rule[]; after: Rule[] }; archived?: RetiredRule[]; dropped?: { where: Where; text: string; like: string };
   undone?: string;
 };
 export type Breaker = { key: string; time: string };
