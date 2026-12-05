@@ -61,7 +61,7 @@ export function AutoChanges({ auto, refresh }: { auto?: Auto; refresh: () => voi
           {auto.changes.map((c) => (
             <li key={c.id} className={c.undone ? "undone" : undefined}>
               <span>{c.says} <span className="meta">· {c.name} · {when(c.time)}{c.how === "unvetoed" ? ", after 24 hours with no veto" : ""}</span></span>
-              {c.undone ? <span className="meta">Undone</span>
+              {c.undone ? <span className="meta">Undone{c.skillLeft ? `: ${c.skillLeft}` : ""}</span>
                 : <button type="button" className="btn small" disabled={!!busy} aria-label={`Undo: ${c.says}`} onClick={() => void act(c.id, "/api/memory/auto/undo", { id: c.id })}>{busy === c.id ? "Undoing…" : "Undo"}</button>}
             </li>
           ))}

@@ -34,6 +34,12 @@ test("a rule added on strong evidence waits out a veto; weaker evidence, a full 
   assert.equal(at({ kind: "rule-add", lossless: true, evidence: { ...strong, strong: false }, underCap: true }), 3, "no correction or feedback note");
   assert.equal(at({ kind: "rule-add", lossless: false, evidence: strong, underCap: true }), 3, "the draft lost something");
   assert.equal(at({ kind: "rule-add", lossless: true, evidence: strong, underCap: false }), 3, "the place is full");
+  // A project's rule with steps always asks: its steps would be everyone's skill. Trust doesn't lower it.
+  const trusted = Array.from({ length: 20 }, (): Decision => ({ time: new Date().toISOString(), kind: "rule-add", ok: true, by: "you" }));
+  assert.deepEqual(levelOf({ kind: "rule-add", lossless: true, evidence: strong, underCap: true, projectSteps: true }, ctx({ decisions: trusted })),
+    { level: 3, why: "its steps would go live as a skill for everyone, not just this project" });
+  assert.equal(at({ kind: "rule-trade", lossless: true, evidence: strong, projectSteps: true }), 3);
+  assert.equal(at({ kind: "rule-split", projectSteps: true }, { decisions: trusted.map((d) => ({ ...d, kind: "rule-split" })) }), 3);
 });
 
 test("earned trust: a source at 80% over its last 20 keeps its notes on its own; a kind moves down one level", () => {

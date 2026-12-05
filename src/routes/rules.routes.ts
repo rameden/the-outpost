@@ -6,7 +6,7 @@
 import { RULE_CAPS, RULE_MAX, loadRules, setNeverAutoRetire } from "../stores/rules.store.js";
 import { proposeRule, proposeRuleFromNote, settleProposals, type RuleChangeKind } from "../services/memory/keeping.service.js";
 import { findIn } from "../services/memory/rules.service.js";
-import { draftSkill } from "../services/skills/forge.service.js";
+import { installSkill } from "../services/skills/forge.service.js";
 import { fixableOr, refuse, send } from "../utils/http.js";
 import { isTrue, optionalText, sent, strings, text } from "../utils/body.js";
 import { get, post, type Route } from "./router.js";
@@ -45,6 +45,6 @@ export const rulesRoutes: Route[] = [
   // bulk (true only): approved at one click ("Approve all"), so none of them counts toward trust.
   post("/api/rules/settle", { ids: strings, action: sent, reason: optionalText, bulk: isTrue }, ({ res, body }) => {
     if (!body.ids?.length) throw refuse(400, "Name the proposals to answer.");
-    return send(res, 200, { results: settleProposals(body.ids, body.action === "approve" ? "approve" : "dismiss", { reason: body.reason, draftSkill, bulk: body.bulk }) });
+    return send(res, 200, { results: settleProposals(body.ids, body.action === "approve" ? "approve" : "dismiss", { reason: body.reason, installSkill, bulk: body.bulk }) });
   }, { fails: fixableOr(500) }),
 ];

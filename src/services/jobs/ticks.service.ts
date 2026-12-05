@@ -15,7 +15,7 @@ import { freshTeamPulls } from "../projects/teampulls.service.js";
 import { briefDue, writeBrief } from "../reports/brief.service.js";
 import { debriefsDue, retrosDue, rulesReportsDue, runDebrief, runRetro, writeRulesReport } from "../reports/reports.service.js";
 import { applyDue, memoryBrief, proposals } from "../memory/keeping.service.js";
-import { pendingDetails } from "../skills/forge.service.js";
+import { installSkill, pendingDetails } from "../skills/forge.service.js";
 import { curatorTick } from "../skills/curator.service.js";
 import { w as word } from "../crew/words.service.js";
 import { date } from "../../shared/dates.js";
@@ -108,7 +108,7 @@ export function startUnasked() {
 function unaskedTick() {
   try {
     // Level-2 memory changes whose 24 hours are up, unless you said no (keeping.service.ts). No model, a few file reads.
-    try { applyDue(); } catch (e) { failed("memory changes due", e); }
+    try { applyDue(Date.now(), { installSkill }); } catch (e) { failed("memory changes due", e); }
     if (!isPaused() && briefDue()) void writeBrief({ running: isRunning, waiting: waitingOnYou(), memory: memoryNow(), announce: true }).catch((e) => failed("morning brief", e));
     if (!retroing && !pausedUntil() && !isPaused()) {
       const due = retrosDue();
