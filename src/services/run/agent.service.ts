@@ -42,7 +42,8 @@ import { costOf, usd } from "./costs.service.js";
 import { connectorsFor, mcpToolsFor } from "../integrations/mcp.service.js";
 import { linksBlock, projectInstructions, worktreeBlock } from "../projects/links.service.js";
 import { GENERAL, getProject } from "../projects/conversations.service.js";
-import { NOTES_MAX, leftOutBlock, projectBlock, projectRemember } from "../projects/projects.service.js";
+import { NOTES_MAX, leftOutBlock, projectBlock, projectRememberFor } from "../projects/projects.service.js";
+import { keeper } from "../memory/keeping.service.js";
 import { feedbackBlock } from "../memory/feedback.service.js";
 import { currentProjectId } from "./context.service.js";
 import { skillsDigest, startTrace, type RunStamp } from "../../stores/trace.store.js";
@@ -376,7 +377,7 @@ export async function runAgent(
     notice(`🔁 ${spec.name} used its ${maxTurns} turns and is carrying on, ${carried} of ${extensions}.`);
     return carryOnNote(carried, extensions, maxTurns);
   };
-  const tools = [...spec.tools.filter((t) => !(webOff && isWeb(t))), ...(inProject && !opts.plain && !opts.leaf ? [projectRemember] : []), ...(opts.plain ? [] : await mcpToolsFor(spec.id))]
+  const tools = [...spec.tools.filter((t) => !(webOff && isWeb(t))), ...(inProject && !opts.plain && !opts.leaf ? [projectRememberFor(spec.id, keeper)] : []), ...(opts.plain ? [] : await mcpToolsFor(spec.id))]
     .map((t) => announcingFiles(t, spec.id, me))
     .map((t) => noticingSkills(t, skillsRead))
     .map((t) => (journal ? journaled(t, journal, notice) : t));

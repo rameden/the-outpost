@@ -7,8 +7,7 @@
 
 import { closeSync, existsSync, mkdirSync, openSync, readFileSync, readSync, writeFileSync, renameSync, readdirSync, statSync, rmSync } from "node:fs";
 import { posix, resolve, sep } from "node:path";
-import { lossless, specificsOf } from "./lossless.service.js";
-import { appendArchive } from "../../stores/notearchive.store.js";
+import { backUp, setAsideLost } from "./rewrite.service.js";
 import { CREW, type CrewId } from "../crew/crew.service.js";
 import { say, w } from "../crew/words.service.js";
 import { currentExpeditionId, currentProjectId } from "../run/context.service.js";
@@ -93,7 +92,7 @@ export function readMemory(id: CrewId, task = "", meaning?: Meaning, room = MEMO
   const text = readFileSync(ws.memory, "utf8").replace(/^# .*\n+/, "").trim();
   if (!text) return "(empty)";
   const fit = fitMemory(text, room, task, meaning);
-  logRelevant(`agent:${id}`, text, fit, currentExpeditionId()); // which lines bore on this request (recalllog.store.ts)
+  logRelevant(`agent:${id}`, text, fit, currentExpeditionId(), id); // which lines bore on this request (recalllog.store.ts)
   return fit.text;
 }
 
@@ -167,20 +166,12 @@ export function rememberTool(id: CrewId, keeper: Keeper = {}): Tool {
         if (priorBody && next.length < priorBody.length * 0.4) {
           return `Rewrite refused: the new memory is under 40% of the old size (${next.length} vs ${priorBody.length} characters). Use a tidy proposal, or rewrite in smaller steps that keep what's still true.`;
         }
-        // Lines whose specifics (paths, ports, flags, numbers: lossless.service.ts) the new text leaves out
-        // go to this memory's archive, where the user can restore them and recall still finds them.
-        const before = priorBody.split("\n").flatMap((r) => {
-          if (!r.trim() || /^#/.test(r.trim())) return [];
-          const e = parseEntry(r);
-          return [{ row: redact(r), text: redact(e?.text ?? r.trim()), ...(e?.date ? { date: e.date } : {}) }]; // as lossless reads them, and never a credential copied out
-        });
-        const { missing } = lossless(before.map((b) => b.row), next);
-        const lost = missing.length ? before.filter((b) => specificsOf(b.row).some((x) => missing.includes(x))) : [];
-        if (prior) backUp(ws.memory, redact(prior));
-        for (const b of lost) appendArchive(`agent:${id}`, { text: b.text, ...(b.date ? { date: b.date } : {}), archived: today(), why: "left out of a rewrite" });
+        // Lines whose specifics the new text leaves out go to this memory's archive (rewrite.service.ts).
+        if (prior) backUp(ws.memory, prior);
+        const { lost, missing } = setAsideLost(`agent:${id}`, priorBody, next);
         writeAtomic(ws.memory, `# ${me.name}'s memory\n\n${next}\n`); // a rewrite replaces everything: never leave it half done
         noteWritten();
-        if (lost.length) said += ` These lines had specifics the new text leaves out (${missing.join(", ")}), so they were moved to your archived notes: the user can restore them, and recall still finds them.\n${lost.map((b) => `- ${b.text}`).join("\n")}`;
+        if (lost.length) said += ` These lines had specifics the new text leaves out (${missing.join(", ")}), so they were moved to your archived notes: the user can restore them, and recall still finds them.\n${lost.map((t) => `- ${t}`).join("\n")}`;
       } else {
         const line = cleanEntry(String(entry).trim().replace(new RegExp(`^${PIN}\\s*`, "u"), ""));
         if (!line) return "Nothing to remember.";
@@ -209,7 +200,7 @@ export function rememberTool(id: CrewId, keeper: Keeper = {}): Tool {
           .sort((a, b) => b.score - a.score).slice(0, 2);
         if (!already) rows.push(`- ${today()} ${line}`);
         if (!already || replaced) { writeAtomic(ws.memory, rows.join("\n") + "\n"); noteWritten(); }
-        if (!already) logKept(`agent:${id}`, line, "remember", currentExpeditionId(), undefined, currentProjectId());
+        if (!already) logKept(`agent:${id}`, line, "remember", currentExpeditionId(), undefined, currentProjectId(), undefined, id);
         said = already ? (replaced ? "The old line is gone; the new one was already in your memory." : "That's already in your memory, word for word: nothing was added.")
           : replaced ? "Remembered, in place of the old line."
           : "Remembered." + (typeof replaces === "string" && replaces.trim() ? " (The line to replace wasn't found: copy its text exactly as it appears in your memory. Nothing was taken out.)" : "");
@@ -265,7 +256,7 @@ export function appendMemory(id: CrewId, entry: string, how: KeptHow = "feedback
   writeAtomic(path, rows.join("\n") + "\n");
   noteWritten();
   // The project it was kept in: this run's, when it's this run's note (feedback on an earlier run looks it up later).
-  logKept(`agent:${id}`, line, how, run ?? currentExpeditionId(), undefined, !run || run === currentExpeditionId() ? currentProjectId() : undefined);
+  logKept(`agent:${id}`, line, how, run ?? currentExpeditionId(), undefined, !run || run === currentExpeditionId() ? currentProjectId() : undefined, undefined, id);
   emit({ type: "changed", what: "memory" });
   void nearLine(`agent:${id}`, line, had, near).catch(() => { /* a missing note of it is no loss */ });
 }
@@ -281,21 +272,6 @@ async function nearLine(where: string, line: string, had: string[], near?: Near)
     if (words[i] >= NEAR_WORDS && best.by === "words" && words[i] > best.score) best = { at: i, score: words[i], by: "words" };
   });
   if (best.at >= 0) logNear(where, line, { text: had[best.at], score: Math.round(best.score * 100) / 100, by: best.by });
-}
-
-// A copy of a memory before a rewrite: <file>.<time>.bak, the newest BACKUPS kept.
-const BACKUPS = 5;
-function backUp(path: string, text: string) {
-  const dir = posix.dirname(path), base = posix.basename(path);
-  const named = new RegExp(`^${base.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\.(\\d{4}-\\d{2}-\\d{2})T(\\d{2})-(\\d{2})-(\\d{2})-(\\d{3})Z\\.bak$`);
-  const have = readdirSync(dir).filter((f) => named.test(f)).sort();
-  // Names sort by time. The new one is stamped after the newest there, even one stamped ahead of the
-  // clock (it was set back since), so the order holds and the oldest is the one let go.
-  const m = have.length ? named.exec(have[have.length - 1]) : null;
-  const last = m ? Date.parse(`${m[1]}T${m[2]}:${m[3]}:${m[4]}.${m[5]}Z`) : NaN;
-  const name = `${base}.${new Date(Number.isFinite(last) ? Math.max(Date.now(), last + 1) : Date.now()).toISOString().replace(/[:.]/g, "-")}.bak`;
-  writeAtomic(join(dir, name), text);
-  for (const f of [...have, name].slice(0, -BACKUPS)) rmSync(join(dir, f), { force: true });
 }
 
 // ---------- Sessions ----------

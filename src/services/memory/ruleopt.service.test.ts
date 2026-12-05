@@ -329,6 +329,16 @@ test("a retired rule nobody uses again goes after its week, as a tombstone; one 
   assert.deepEqual([R.loadRules().tombstones.length, R.loadRules().archive.some((x) => x.id === old.id)], [0, true]);
 });
 
+test("a project note a crew member writes doesn't keep that crew member's retired rule alive; their own note does", async () => {
+  reset();
+  const scouts = rule("agent:scout", "Deploy only from a tagged release");
+  store([], [retired(scouts, 8)]);
+  const kept = (more: Partial<EvidenceLine>) => ({ ...fix("deploy only from a tag, please", 2), kind: "kept" as const, how: "remember", agent: "scout", ...more });
+  assert.deepEqual(await O.expireArchive({ now: NOW, dry: true, lines: [], evidence: [kept({ project: web.id })], likeness: byTopic }), { expired: 1, waiting: 0, reused: 0, restored: 0, held: 0 },
+    "the project's note, whoever wrote it");
+  assert.deepEqual(await O.expireArchive({ now: NOW, dry: true, lines: [], evidence: [kept({})], likeness: byTopic }), { expired: 0, waiting: 1, reused: 1, restored: 0, held: 0 });
+});
+
 test("a tombstone keeps the engine from proposing its rule again, until there's new evidence", async () => {
   reset();
   const piece = (text: string, day: number) => ({ kind: "correction" as const, text, day: ago(day).slice(0, 10), time: ago(day), how: "followup", ref: `s@${n++}` });
