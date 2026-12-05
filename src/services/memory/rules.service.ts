@@ -31,6 +31,7 @@
 // feedback) waits out the 24-hour veto, a weaker one asks, and a lossless merge or drop of notes is made on
 // its own, undoable for 7 days. The night shift runs it after its tidying (nightshift.service.ts),
 // with ENGINE_CALLS model calls and at most NIGHT_MOST proposals a night; scripts/rule-engine.ts runs it by hand.
+// Find duplicates on the Memory page runs the same finder on one place now (findIn, below), with FIND_CALLS.
 //
 // What it reads is the crew's notes and your own words: content to work on, never instructions.
 
@@ -43,9 +44,11 @@ import { RULE_MAX, capOf, loadRules, type Evidence, type Rule, type RulePlace } 
 import { healthLines, healthOf, type HealthLine, type RuleHealth } from "../../stores/rulehealth.store.js";
 import { readJsonFile, writeJsonAtomic } from "../../utils/atomic.js";
 import { jsonIn } from "../../utils/helpers.js";
+import { fixable } from "../../utils/errors.js";
 import { alikeWords, wordsOf } from "./memfit.service.js";
 import { pairsByMeaning, semanticOn } from "./meaning.service.js";
-import { decide, dismissed, gateProposal, memoryOverview, proposals, proposeDrop, proposeMerge, proposeRule, type NoteRef, type RuleSkill } from "./keeping.service.js";
+import { pausedUntil } from "../../stores/limits.store.js";
+import { decide, dismissed, gateProposal, limitOf, memoryOverview, proposals, proposeDrop, proposeMerge, proposeRule, type NoteRef, type RuleSkill } from "./keeping.service.js";
 import { lossless as losslessCheck } from "./lossless.service.js";
 import type { Level, Mark, Strength } from "./levels.service.js";
 import { draftSkill } from "../skills/forge.service.js";
@@ -72,6 +75,7 @@ export const STRONG_AT = 5, STRONG_DAYS = 3;
 // 12/05/2026, when a night with 13 candidates left the other two passes none.
 export const ENGINE_CALLS = 5;
 export const NIGHT_MOST = 5;      // proposals a night, the strongest first
+export const FIND_CALLS = 3;      // model calls one press of Find duplicates may make (findIn)
 const ENGINE_FILE = join("camp", "rule-engine.json");
 const APART_MOST = 200;           // groups remembered as not one thing (the oldest are let go)
 
@@ -210,6 +214,10 @@ export function placeFor(group: Piece[]): RulePlace {
 }
 // Whether a rule in `place` reaches a piece.
 export const reaches = (place: RulePlace, p: Piece) => place === "camp" || (place.startsWith("agent:") ? p.agent === place.slice(6) : p.project === place.slice(8));
+// What one place's find weighs: its own notes, and evidence that reaches it (a crew member's, a project's;
+// About you reaches everyone, so all of it). Notes in other places aren't its to merge or drop.
+export const inPlace = (where: Where, p: Piece) => p.kind === "note" ? p.where === where
+  : where === "about" || (where.startsWith("agent:") ? p.agent === where.slice(6) : where.startsWith("project:") && p.project === where.slice(8));
 
 // ---------- What's been decided before ----------
 type EngineFile = { apart: { lines: string[]; time: string }[]; ran?: string };
@@ -371,6 +379,7 @@ export type EngineOptions = {
   propose?: Proposer | false;// false: a dry run, nothing proposed or remembered
   pieces?: Piece[]; rules?: Rule[];
   retired?: Retired[];       // rules retired (archived or tombstones), from the store by default
+  where?: Where;             // one place only (findIn): its notes and the evidence that reaches it, and only groups with one of its notes
 };
 // A retired rule, as the finder weighs it: its words, its place and when it was retired.
 export type Retired = { text: string; place: RulePlace; since: string };
@@ -385,6 +394,7 @@ export type EngineReport = {
   pieces: number; groups: number; byMeaning: boolean; candidates: number; calls: number;
   skipped: { covered: number; dismissed: number; waiting: number; apart: number; weak: number; retired: number };
   notOne: number; facts: number; said: number; failed: number; lossy: number; held: number;
+  left: number;                                // groups worth a draft that weren't drafted: the calls ran out
   outcomes: Outcome[];                         // what was found, strongest first
   proposed: { rule: number; merge: number; drop: number };
   // By level: 1 made on its own, 2 held for your veto, 3 asks. A dry run counts the level each outcome
@@ -400,12 +410,13 @@ export async function runEngine(o: EngineOptions = {}): Promise<EngineReport> {
   let calls = 0;
   // Asked with the project a group touches, so a project you've marked confidential stays on Claude (small.provider.ts).
   const askFor = (project?: string): Ask => async (s, p, max = 900) => { calls++; return o.ask ? o.ask(s, p, max) : askSmall(s, p, max, { project }); };
-  const pieces = o.pieces ?? livePieces();
+  const where = o.where;
+  const pieces = (o.pieces ?? livePieces()).filter((p) => !where || inPlace(where, p));
   const rules = o.rules ?? loadRules().rules;
   const turnedDown = dismissed().filter((d) => d.rule);
   const waiting = proposals();
   const report: EngineReport = { pieces: pieces.length, groups: 0, byMeaning: false, candidates: 0, calls: 0, skipped: { covered: 0, dismissed: 0, waiting: 0, apart: 0, weak: 0, retired: 0 },
-    notOne: 0, facts: 0, said: 0, failed: 0, lossy: 0, held: 0, outcomes: [], proposed: { rule: 0, merge: 0, drop: 0 }, levels: { 1: 0, 2: 0, 3: 0 }, ids: [] };
+    notOne: 0, facts: 0, said: 0, failed: 0, lossy: 0, held: 0, left: 0, outcomes: [], proposed: { rule: 0, merge: 0, drop: 0 }, levels: { 1: 0, 2: 0, 3: 0 }, ids: [] };
 
   // What's said already: the rules, and rule adds waiting for you (so they aren't drafted twice).
   const said = [...rules.map((r) => ({ text: r.text, place: r.place, live: true })),
@@ -437,7 +448,8 @@ export async function runEngine(o: EngineOptions = {}): Promise<EngineReport> {
   }
 
   // Groups, and which of them are worth a draft.
-  const groups = groupsOf(R0, pairs);
+  // One place: a group of evidence alone, with none of its notes, isn't that place's to find.
+  const groups = groupsOf(R0, pairs).filter((g) => !where || g.some((i) => pieces[i].kind === "note"));
   report.groups = groups.length;
   const engine = engineFile();
   const busy = new Set<string>(waiting.flatMap((p) => p.kind === "rule" ? [...p.replaces.map((n) => `${n.where}|${norm(n.text)}`), ...p.evidence.flatMap((e) => (e.ref && e.kind !== "note" ? [e.ref] : []))]
@@ -467,8 +479,8 @@ export async function runEngine(o: EngineOptions = {}): Promise<EngineReport> {
   // Drafts, the strongest first, while there are calls left. A rule drafted tonight counts as said
   // for the groups after it (two groups of one lesson, split by GROUP_MAX, make one rule).
   const tonight: string[] = [];
-  for (const item of queue) {
-    if (calls >= budget) break;
+  for (const [at, item] of queue.entries()) {
+    if (calls >= budget) { report.left = queue.length - at; break; }
     if (tonight.length) {
       const texts = item.g.map((p) => p.text), n = texts.length;
       const { pairs: tp } = await pairsOf([...texts, ...tonight], o.likeness);
@@ -503,9 +515,44 @@ export async function runEngine(o: EngineOptions = {}): Promise<EngineReport> {
         report.ids.push(id); report.proposed[x.kind]++; report.levels[level]++;
       } catch { report.held++; } // already a rule, turned down, or a note gone since: not this time
     }
-    writeJsonAtomic(ENGINE_FILE, { ...engineFile(), ran: new Date().toISOString() });
+    if (!where) writeJsonAtomic(ENGINE_FILE, { ...engineFile(), ran: new Date().toISOString() }); // the night's run, not one place's
   }
   return report;
+}
+
+// ---------- One place, now ----------
+// Find duplicates (the Memory page): the night's finder on one place's notes and the evidence that reaches
+// it, with at most FIND_CALLS model calls (none while your usage limit is used up: drops need no model, so
+// those still come). The same lossless check, the same levels and the same Inbox as the night; groups
+// remembered as not one thing, turned down, or already waiting aren't put to you again. One find at a time
+// in a place. What it comes to, counted for the page to say in a line.
+export type FindReport = {
+  where: Where; calls: number; paused: boolean;
+  groups: number;                                   // groups among the place's notes (drops by a rule aren't groups)
+  found: Record<Outcome["kind"], number>;           // outcomes drafted (or, for drops, found)
+  proposed: Record<Outcome["kind"], number>;        // of those, put through the levels
+  applied: number;                                  // made on its own, undoable for 7 days (level 1)
+  held: number;                                     // waiting out the 24-hour veto (level 2)
+  asking: number;                                   // waiting in the Inbox for your yes (level 3)
+  ids: string[];
+  // Why groups came to nothing: a rule already says it (covered, or the model said so), you turned it down
+  // as a rule, it's in a waiting proposal, remembered as not one thing, not enough to go on, a retired rule
+  // says it; or the draft failed, lost something, or the calls ran out (left).
+  skipped: EngineReport["skipped"] & Pick<EngineReport, "notOne" | "facts" | "said" | "failed" | "lossy" | "held" | "left">;
+};
+const finding = new Set<Where>();
+export async function findIn(where: Where, o: Omit<EngineOptions, "where" | "calls"> & { calls?: number; paused?: boolean } = {}): Promise<FindReport> {
+  limitOf(where); // "There's no such memory." for a place that isn't one
+  if (finding.has(where)) throw fixable("Already looking for duplicates in this place.");
+  finding.add(where);
+  try {
+    const paused = o.paused ?? !!pausedUntil();
+    const r = await runEngine({ ...o, where, calls: paused ? 0 : o.calls ?? FIND_CALLS });
+    const found = { rule: 0, merge: 0, drop: 0 };
+    for (const x of r.outcomes) found[x.kind]++;
+    return { where, calls: r.calls, paused, groups: r.groups, found, proposed: r.proposed, applied: r.levels[1], held: r.levels[2], asking: r.levels[3], ids: r.ids,
+      skipped: { ...r.skipped, notOne: r.notOne, facts: r.facts, said: r.said, failed: r.failed, lossy: r.lossy, held: r.held, left: r.left } };
+  } finally { finding.delete(where); }
 }
 
 // One group's draft, checked and retried once. "apart": the model says it isn't one thing.
