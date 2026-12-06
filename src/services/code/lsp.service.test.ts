@@ -18,7 +18,7 @@ type Link = import("../projects/links.service.ts").Link;
 const STUB = join(REPO, "tests", "fixtures", "stub-lsp.mjs");
 const stub = { detect: () => ({ bin: process.execPath, args: [STUB] }), kind: null, quietMs: 40, noNewsMs: 300 } as const;
 const dirs: string[] = [];
-after(() => { lsp.killLspServersNow(); for (const d of dirs) rmSync(d, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }); });
+after(() => { lsp.killLspServersNow(); for (const d of dirs) rmSync(d, { recursive: true, force: true }); });
 afterEach(() => { lsp.stopLspServers(); lsp.setLspSeams(stub); });
 lsp.setLspSeams(stub);
 
