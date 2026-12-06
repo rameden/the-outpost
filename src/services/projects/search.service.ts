@@ -14,6 +14,7 @@ import { createRequire } from "node:module";
 import { dirname, join, relative, sep } from "node:path";
 import { createInterface } from "node:readline";
 import { CAMP_ROOT } from "../../tools/tools.tool.js";
+import { gitSafeEnv } from "../run/sandbox.service.js";
 
 export const SKIP_DIRS = ["node_modules", ".git", "dist", "build", ".next", "coverage"];
 const WALK_CAP = 200_000;
@@ -88,7 +89,7 @@ export async function listFiles(dir: string): Promise<FileList> {
 function listWithoutRipgrep(dir: string): FileList {
   if (!inCamp(dir)) {
     try { // a repository knows its own files, minus what it ignores
-      const out = execFileSync("git", ["ls-files", "-co", "--exclude-standard"], { cwd: dir, encoding: "utf8", maxBuffer: 200_000_000, stdio: ["ignore", "pipe", "ignore"] });
+      const out = execFileSync("git", ["ls-files", "-co", "--exclude-standard"], { cwd: dir, encoding: "utf8", maxBuffer: 200_000_000, stdio: ["ignore", "pipe", "ignore"], env: gitSafeEnv() });
       const files = out.split("\n").filter((f) => f && !/(^|\/)(\.env[^/]*|\.DS_Store)$/.test(f) && !f.split("/").includes("node_modules"));
       return { files, truncated: false };
     } catch { /* not a repository: walk it */ }

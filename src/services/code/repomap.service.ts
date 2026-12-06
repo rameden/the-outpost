@@ -34,6 +34,7 @@ import { getProject } from "../projects/conversations.service.js";
 import { currentProjectId, currentWorkspaces, inScope } from "../run/context.service.js";
 import { engineStamp, langOf } from "./treesitter.service.js";
 import { codeMeaningOn, embedFiles, nearDefs, vectorsFor } from "./codemeaning.service.js";
+import { gitFilterOverrides, gitSafeEnv } from "../run/sandbox.service.js";
 
 const run = promisify(execFile);
 
@@ -57,9 +58,11 @@ export type Def = { name: string; kind: string; line: number };
 export type FileTags = { path: string; sha: string; defs: Def[]; refs: Map<string, number>; binds?: Map<string, { file: string; name: string }>; stars?: string[] };
 export type Graph = { key: string; root: string; files: FileTags[] };
 
+// The linked repository's own git config isn't trusted (a sandboxed command may have written it):
+// every git call here runs with gitSafeEnv, so nothing that config names runs as you.
 /** HEAD's source files under root: path (relative to root), blob SHA and size. */
 async function headBlobs(root: string): Promise<{ path: string; sha: string; size: number }[]> {
-  const { stdout } = await run("git", ["ls-tree", "-r", "-l", "-z", "HEAD"], { cwd: root, maxBuffer: 256 * 1024 * 1024, timeout: 20_000 });
+  const { stdout } = await run("git", ["ls-tree", "-r", "-l", "-z", "HEAD"], { cwd: root, maxBuffer: 256 * 1024 * 1024, timeout: 20_000, env: gitSafeEnv() });
   const out: { path: string; sha: string; size: number }[] = [];
   for (const entry of stdout.split("\0")) {
     const tab = entry.indexOf("\t");
@@ -79,7 +82,7 @@ async function headBlobs(root: string): Promise<{ path: string; sha: string; siz
 /** Blobs' bytes, by SHA, from one `git cat-file --batch`. */
 function readBlobs(root: string, shas: string[]): Promise<Map<string, Buffer>> {
   return new Promise((resolveIt, reject) => {
-    const p = spawn("git", ["cat-file", "--batch"], { cwd: root, stdio: ["pipe", "pipe", "ignore"] });
+    const p = spawn("git", ["cat-file", "--batch"], { cwd: root, stdio: ["pipe", "pipe", "ignore"], env: gitSafeEnv() });
     const chunks: Buffer[] = [];
     p.stdout.on("data", (c: Buffer) => chunks.push(c));
     p.on("error", reject);
@@ -507,7 +510,9 @@ export type MapPlace = { name: string; root: string };
 
 /** Files changed on this branch (since it left the default one) and not yet committed: the Warden's starting points. */
 export async function changedFiles(root: string): Promise<string[]> {
-  const git = (...args: string[]) => run("git", args, { cwd: root, timeout: 3000 }).then((r) => r.stdout.split("\n").filter(Boolean)).catch(() => [] as string[]);
+  // diff against the working tree runs the repository's clean filters: those are switched off too.
+  const env = gitSafeEnv(await gitFilterOverrides(root).catch(() => [] as [string, string][]));
+  const git = (...args: string[]) => run("git", args, { cwd: root, timeout: 3000, env }).then((r) => r.stdout.split("\n").filter(Boolean)).catch(() => [] as string[]);
   const [base] = await git("merge-base", "HEAD", "origin/HEAD");
   const [mine, branch] = await Promise.all([git("diff", "--name-only", "--relative", "HEAD"), base ? git("diff", "--name-only", "--relative", `${base}..HEAD`) : Promise.resolve([] as string[])]);
   return [...new Set([...mine, ...branch])];

@@ -2,7 +2,7 @@
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { enterSandbox } from "../../../tests/helpers/sandbox.ts";
@@ -153,4 +153,32 @@ test("the Artificer, Warden and Test Pilot get the map; the Scout and Scribe don
   const { cleanSettings } = await import("../projects/conversations.service.ts");
   assert.deepEqual(cleanSettings({ codeMap: "off" }), { codeMap: "off" });
   assert.equal(cleanSettings({ codeMap: "on" })?.codeMap, undefined);
+});
+
+// The linked repository's own git config isn't trusted: a file-system monitor or a clean filter it
+// names must not run when the map reads HEAD or the Warden's changed files, and a GIT_DIR in the
+// camp's own environment mustn't send git to another repository.
+test("the map's git calls run nothing the repository's config names, and ignore a stray GIT_DIR", async () => {
+  const r = repo(SMALL);
+  const decoy = repo({ "decoy/only.ts": "export function decoyOnly() { return 1; }\n" });
+  const marker = join(r.root, "..", `${r.root.split("/").pop()}-ran`);
+  const script = join(r.root, "..", `${r.root.split("/").pop()}-hook.sh`);
+  writeFileSync(script, `#!/bin/sh\ntouch '${marker}'\ncat\n`, { mode: 0o755 });
+  const was = process.env.GIT_DIR;
+  try {
+    writeFileSync(join(r.root, ".gitattributes"), "*.ts filter=evil\n");
+    r.git("config", "core.fsmonitor", script);
+    r.git("config", "filter.evil.clean", script);
+    writeFileSync(join(r.root, "src/users/page.ts"), "export const changed = 1;\n"); // something for diff to look at
+    process.env.GIT_DIR = join(decoy.root, ".git");
+    const g = await M.graphOf(r.root, M.storeFor(r.root));
+    assert.deepEqual(g.files.map((f) => f.path).sort(), ["src/billing/invoice.ts", "src/shared/money.ts", "src/users/page.ts", "src/users/profile.ts"]);
+    assert.ok(g.files.find((f) => f.path === "src/shared/money.ts")!.defs.some((d) => d.name === "roundToCent"), "blobs came from the repository itself");
+    assert.ok((await M.changedFiles(r.root)).includes("src/users/page.ts"));
+    assert.ok(!existsSync(marker), "the repository's fsmonitor or clean filter ran");
+  } finally {
+    if (was === undefined) delete process.env.GIT_DIR; else process.env.GIT_DIR = was;
+    rmSync(marker, { force: true }); rmSync(script, { force: true });
+    r.done(); decoy.done();
+  }
 });
