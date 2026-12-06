@@ -57,7 +57,8 @@ export type EvalCase = {
   approveTools?: string[];        // tool approvals to give: ones whose card's title contains one of these (the rest are declined)
   // A folder of its own, outside the sandbox, linked for writing: the crew sees it as links/<name>/.
   // verify: the folder's own checks, which the camp runs after a quest changes files there.
-  link?: { name: string; files: Record<string, string>; verify?: string[] };
+  // lsp: the language servers check edits here when the run asks for them (`--lsp on`, evals/lsp.ts).
+  link?: { name: string; files: Record<string, string>; verify?: string[]; lsp?: true };
   answer?: string;                // what you say when the Quartermaster asks you a question (otherwise it's told "n")
   budgetUsd?: number;             // this case's own budget (otherwise the runner's safety cap)
   review?: boolean;               // an expedition whose changes get a review, whatever the camp's setting

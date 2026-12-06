@@ -13,6 +13,7 @@ import { CODE_CASES, DATES_NEW, LEDGER_FIXED, MONEY_NEW, citedLines, toNewForm }
 import { ACCOUNTS_FILES, BROKEN_LINES, CALLERS, LARGE, ROUNDING_FIXED, largeRepo } from "../../evals/code-repos.ts";
 import { measure } from "../../evals/measures.ts";
 import { REPO } from "../helpers/sandbox.ts";
+import { sandboxAvailable } from "../../src/services/run/sandbox.service.ts";
 import { lastToolResults, startFakeApi, type Reply } from "../helpers/fake-api.ts";
 
 const put = (root: string, files: Record<string, string>) => {
@@ -120,8 +121,10 @@ test("the measures count tool calls before the first edit, and times sent back",
     tool("grep"), tool("read_file"), tool("read_file"), { type: "tool", who: "Artificer", tool: "check", input: "" }, tool("edit_file"), tool("read_file"),
     { type: "notice", who: "Artificer", text: "🔁 A check failed: sending Artificer back to fix it (1 of 2)." },
   ];
-  assert.deepEqual(measure(trail), { toolCalls: 5, toolsBeforeEdit: 3, readsBeforeEdit: 2, sentBack: 1 });
-  assert.deepEqual(measure([tool("read_file")]), { toolCalls: 1, toolsBeforeEdit: null, readsBeforeEdit: null, sentBack: 0 });
+  assert.deepEqual(measure(trail), { toolCalls: 5, toolsBeforeEdit: 3, readsBeforeEdit: 2, sentBack: 1, lspReports: 0 });
+  assert.deepEqual(measure([tool("read_file")]), { toolCalls: 1, toolsBeforeEdit: null, readsBeforeEdit: null, sentBack: 0, lspReports: 0 });
+  // (hooks.service.ts says this when the language servers find new errors after an edit)
+  assert.equal(measure([{ type: "notice", who: "Artificer", text: "⚠ typescript-language-server: 2 new errors after the edit" }]).lspReports, 1);
 });
 
 // The whole way through the runner, against a stand-in for the API: the 300-file folder is linked,
@@ -158,9 +161,62 @@ test("code-locate-large runs end to end with code intelligence off, and keeps it
     assert.match(out.text, /Code intelligence off: /);
     const saved = JSON.parse(readFileSync(join(results, readdirSync(results)[0]), "utf8"));
     assert.equal(saved.codemap, "off");
-    assert.deepEqual(saved.results[0].measures, { toolCalls: 3, toolsBeforeEdit: 2, readsBeforeEdit: 2, sentBack: 0 });
+    assert.deepEqual(saved.results[0].measures, { toolCalls: 3, toolsBeforeEdit: 2, readsBeforeEdit: 2, sentBack: 0, lspReports: 0 });
     assert.equal(saved.results[0].codemap, "off");
+    assert.equal(saved.lsp, "off");
+    assert.equal(saved.results[0].lsp, "off");
     assert.equal(saved.cases["code-locate-large"].measures.toolsBeforeEdit, 2);
+  } finally {
+    await api.close();
+    rmSync(results, { recursive: true, force: true });
+  }
+});
+
+// The language servers (C3) in the type-error case, the whole way through the runner with
+// `--lsp on`: the repository's typescript-language-server, in the sandbox, with the TypeScript 5
+// the eval links in. The Artificer changes only money.ts; the errors that breaks in cart.ts and
+// receipt.ts must come back on that edit's result, before any check runs. It fails if the server
+// isn't found or doesn't start, rather than measure a run without it.
+const runCode = (args: string[], env: Record<string, string>) => new Promise<{ status: number | null; text: string }>((ok) => {
+  const child = spawn(process.execPath, [join(REPO, "node_modules/tsx/dist/cli.mjs"), "evals/run.ts", ...args], {
+    cwd: REPO, env: { ...process.env, ...env }, stdio: ["ignore", "pipe", "pipe"],
+  });
+  let text = "";
+  child.stdout.on("data", (d) => (text += d));
+  child.stderr.on("data", (d) => (text += d));
+  child.on("close", (status) => ok({ status, text }));
+});
+test("code-typeerror-feedback with --lsp on: the language server's errors come back on the edit", { timeout: 180_000, skip: !sandboxAvailable() && "no sandbox here, and the language servers run only in it" }, async () => {
+  const LEDGER = "links/ledger";
+  let afterEdit = "";
+  const script = (body: any): Reply => {
+    const done = body.messages.length;
+    if (done === 1) return { text: "Changing parseAmount.", tools: [{ name: "write_file", input: { path: `${LEDGER}/src/money.ts`, content: MONEY_NEW } }] };
+    if (done === 3) {
+      afterEdit = lastToolResults(body);
+      return { text: "Fixing the callers.", tools: [
+        { name: "write_file", input: { path: `${LEDGER}/src/cart.ts`, content: LEDGER_FIXED["src/cart.ts"] } },
+        { name: "write_file", input: { path: `${LEDGER}/src/receipt.ts`, content: LEDGER_FIXED["src/receipt.ts"] } },
+      ] };
+    }
+    return { text: "parseAmount returns null now; cart.ts and receipt.ts treat it as 0." };
+  };
+  const api = await startFakeApi(script);
+  const results = mkdtempSync(join(tmpdir(), "code-eval-lsp-"));
+  try {
+    const out = await runCode(["code-typeerror-feedback", "--no-judge", "--lsp", "on"], { ANTHROPIC_BASE_URL: api.url, ANTHROPIC_API_KEY: "test-key-not-real", CAMP_RUNTIME: "api", EVAL_PLAIN: "1", EVAL_RESULTS_DIR: results, GITHUB_STEP_SUMMARY: "", GITHUB_SHA: "" });
+    assert.equal(out.status, 0, out.text);
+    assert.match(out.text, /with the language servers on/);
+    // The edit's own result names the errors in the two files that import money.ts.
+    assert.match(afterEdit, /new errors? after (?:this|the) edit|error/i, afterEdit);
+    assert.match(afterEdit, /src\/cart\.ts:\d+:\d+: .*\(TS\d+\)\s+\[imports the edited file\]/, afterEdit);
+    assert.match(afterEdit, /src\/receipt\.ts:\d+:\d+: .*\(TS\d+\)\s+\[imports the edited file\]/, afterEdit);
+    assert.match(out.text, /PASS .*language server flagged 1×/, out.text);
+    const saved = JSON.parse(readFileSync(join(results, readdirSync(results)[0]), "utf8"));
+    assert.equal(saved.lsp, "on");
+    assert.equal(saved.results[0].lsp, "on");
+    assert.equal(saved.results[0].measures.lspReports, 1);
+    assert.equal(saved.results[0].measures.sentBack, 0); // fixed before the check ran
   } finally {
     await api.close();
     rmSync(results, { recursive: true, force: true });

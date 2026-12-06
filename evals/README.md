@@ -84,6 +84,13 @@ EVAL_PLAIN=1 npm run eval -- code-locate-large code-rename-callers code-typeerro
 EVAL_PLAIN=1 npm run eval -- code-locate-large code-rename-callers code-typeerror-feedback warden-cross-file --trials 3 --no-judge --codemap off
 ```
 
+`--lsp on` has the language servers check each edit (C3, `src/services/code/lsp.service.ts`) in the cases that take it: for now `code-typeerror-feedback`, whose edit to `money.ts` breaks the types in the two files that import it. The run puts the repository's own `typescript-language-server` on the case's PATH and links a TypeScript 5 (`evals/tsserver`; the repository's TypeScript is 7, which has no tsserver) beside the case's folder, starts the server before the case begins, and stops with an error if it can't, so a run never measures without it (`evals/lsp.ts`). It needs the sandbox, as the camp does. Each result records `lsp: on|off`, and `lspReports`, the edits the server came back from with new errors. It's off by default, as in the camp, and a run with it on isn't written as the baseline:
+
+```bash
+EVAL_PLAIN=1 npm run eval -- code-typeerror-feedback --trials 3 --no-judge --set artificer=claude-opus-5-5 --lsp on
+EVAL_PLAIN=1 npm run eval -- code-typeerror-feedback --trials 3 --no-judge --set artificer=claude-opus-5-5 --lsp off
+```
+
 `npm test` tries each hidden script for real on its folder, untouched (it must fail) and with a right answer written in (it must pass), in `tests/integration/evals-code.test.ts`.
 
 ## Memory recall

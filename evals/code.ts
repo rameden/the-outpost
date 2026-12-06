@@ -4,7 +4,8 @@
 // before the map lands, and the measure of it after.
 //
 // Each runs with code intelligence on, or off with `npm run eval -- --codemap off` (which sets
-// CAMP_CODEMAP=off for the case). What they are for is in the measures every case records
+// CAMP_CODEMAP=off for the case). The type-error case can also have the language servers check
+// each edit, with `--lsp on` (evals/lsp.ts); they're off unless asked for, as in the camp. What they are for is in the measures every case records
 // (evals/measures.ts): turns, tool calls before the first edit, files read before it, and how
 // often the folder's checks sent the work back. What decides a case is the work, tried by a
 // script the crew never sees, as on the size ladder (size.ts).
@@ -182,7 +183,8 @@ const typeError: EvalCase = {
   about: "Changing a return type breaks the types in two other files; the folder's tsc check catches it, and (recorded) how many times the work was sent back",
   agent: "artificer",
   request: "In the ledger folder, parseAmount in src/money.ts throws on text that isn't an amount. Make it return null instead, and change its return type to say so.",
-  link: { name: "ledger", files: LEDGER_FILES, verify: [TSC_CHECK] },
+  // With `--lsp on`, the language server's errors come back with the edit to money.ts (C3), before the check sends it back.
+  link: { name: "ledger", files: LEDGER_FILES, verify: [TSC_CHECK], lsp: true },
   approveShell: [TSC_CHECK],
   checks: [
     finished,

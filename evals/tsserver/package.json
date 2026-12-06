@@ -1,0 +1,9 @@
+{
+  "name": "outpost-eval-tsserver",
+  "version": "0.0.0",
+  "private": true,
+  "description": "A TypeScript with tsserver (5.x) for typescript-language-server in the evals: the repository's own TypeScript is 7, which is native and has none. Kept nested here so it never takes over node_modules/.bin/tsc.",
+  "dependencies": {
+    "typescript": "5.9.3"
+  }
+}

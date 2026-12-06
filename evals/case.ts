@@ -11,6 +11,7 @@ import { dirname, join } from "node:path";
 import { enterSandbox, REPO } from "../tests/helpers/sandbox.ts";
 import type { CaseContext, Moment } from "./cases.ts";
 import { measure } from "./measures.ts";
+import { evalLspOn } from "./lsp.ts";
 
 const id = process.argv[2];
 const { CASES, approvesShell } = await import("./cases.ts");
@@ -89,6 +90,21 @@ const makeLink = async (name: string, files: Record<string, string | Buffer>, ve
   linkPaths[name] = linkPath;
 };
 if (c.link) await makeLink(c.link.name, c.link.files, c.link.verify);
+// The language servers' errors after an edit (C3), when the run asks for them and the case's
+// folder takes them. A run that asked and can't have them stops here rather than measure without.
+const lspOn = !!c.link?.lsp && evalLspOn();
+if (lspOn) {
+  const { provideLsp, warmLsp } = await import("./lsp.ts");
+  const { loadLinks, setLinkLsp } = await import("../src/services/projects/links.service.ts");
+  const { lspAllowed, serversFound } = await import("../src/services/code/lsp.service.ts");
+  provideLsp(linkPaths[c.link!.name]);
+  setLinkLsp(c.link!.name, { on: true });
+  const link = loadLinks().find((l) => l.name === c.link!.name)!;
+  const allowed = lspAllowed(link);
+  if (!allowed.ok) throw new Error(`--lsp on: ${allowed.why}`);
+  if (!serversFound(link).typescript) throw new Error("--lsp on: no typescript-language-server for the case's folder");
+  await warmLsp(c.link!.name);
+}
 for (const [name, files] of Object.entries(captured?.links ?? {})) await makeLink(name, files);
 const onDisk = (path: string) => {
   const linked = /^links\/([^/]+)(\/.*)?$/.exec(path);
@@ -232,7 +248,7 @@ console.log("@@RESULT@@" + JSON.stringify({
   // How many turns everyone took between them, and what the judging cost (it is in `cost` too).
   turns: quests.reduce((n, q) => n + (q.turns ?? 0), 0), judgeCost, judged,
   // Tool calls and reads before the first edit, and times the folder's checks sent the work back (evals/measures.ts).
-  measures: measure(trail), codemap: process.env.CAMP_CODEMAP === "off" ? "off" : "on",
+  measures: measure(trail), codemap: process.env.CAMP_CODEMAP === "off" ? "off" : "on", lsp: evalLspOn() ? "on" : "off",
   // A real run played again: all of its answer (kept beside the case, never in the repo), what it
   // changed, what it started without, and the throwaway folder it ran in, to look at afterwards.
   ...(captured ? { answer: result.text, changed, notSeeded, folder: sandbox, links: linkPaths } : {}),
