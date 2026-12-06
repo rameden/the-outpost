@@ -1,0 +1,22 @@
+# A task's container with the bench bundle in it, the way the Harbor adapter installs Outpost:
+# Node and the bundle under /opt/outpost, off PATH, so the task's own toolchain is untouched. CI
+# builds it on two bases (a Node image and a bare Debian, with no Node or git of its own) and runs
+# one task through it against a stand-in model (bench/smoke/). Build the bundle first:
+#
+#   npm run headless:build
+#   docker build -f bench/Dockerfile.smoke --build-arg BASE=debian:bookworm-slim -t outpost-smoke .
+#   npx tsx bench/smoke/fake-model.ts /tmp/model-url &
+#   docker run --rm --network host -e ANTHROPIC_BASE_URL="$(cat /tmp/model-url)" outpost-smoke
+ARG BASE=node:22-slim
+FROM node:22-slim AS node
+
+FROM ${BASE}
+COPY --from=node /usr/local/bin/node /opt/outpost/bin/node
+# (ADD unpacks a local tarball: /opt/outpost/headless.mjs, skills/, queries/, node_modules/.)
+ADD dist/outpost-headless.tar.gz /opt/
+COPY bench/smoke/run.sh /opt/smoke/run.sh
+RUN mkdir -p /app /logs && echo "A task." > /app/README.md
+WORKDIR /app
+# Never a real key: the model is the stand-in.
+ENV ANTHROPIC_API_KEY=smoke-key-not-real
+CMD ["/opt/smoke/run.sh"]
