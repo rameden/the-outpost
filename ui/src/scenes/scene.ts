@@ -84,6 +84,7 @@ export interface Build {
   className: string;             // on the group it's drawn in
   columns: number;               // how wide it is, in drift pixels
   rowMs: number;                 // how long each row takes them
+  everyMs?: number;              // the least time from starting it from the ground up to starting it again (none unless said; one half-built carries on)
   holds: number;                 // it falls if the drift under it gets shallower than this
   windows: readonly { column: number; row: number; wide: number }[]; // where they can look out, from its bottom-left (drift pixels)
   windowTall: number;

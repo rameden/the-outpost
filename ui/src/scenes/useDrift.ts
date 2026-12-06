@@ -32,7 +32,8 @@ export const PLAY = { quietMs: 20_000, restMs: 20_000 } as const;
 // Once the build's finished it stands a while (this long, at random between the two), with the crew
 // cheering it for the first part and perhaps one thing on it (an activity marked onBuild) after
 // that; then its ending (marked ending) takes it down. The other activities happen in the open
-// drift after that, this many of them, before the visitors build it again.
+// drift after that, this many of them at least, before the visitors build it again (and not till
+// the pack's Build.everyMs after they last started it: Winter's castle comes round every ten minutes).
 export const STAND = { cheerMs: 6_000, minMs: 20_000, maxMs: 30_000 } as const;
 export const REBUILD_AFTER = 2;
 // Ask for one by name now, whatever the time (for trying them out): the window event, its detail the name.
@@ -52,18 +53,23 @@ function daysSince(day: unknown, now: Date): number {
 // gathers, and how far the build had got, up to `most` rows); or a fresh drift, and nothing built, the
 // first time, and when what was kept is more than KEEP_DAYS old. (It was kept with no day once: that
 // counts as today's.) gathers: the pack's layer (Pack.gathers), which starts a pixel deep with no piles,
-// and is kept with them (a drift kept without its piles, from before, starts afresh).
-function kept(key: string, columns: number, ceiling: number, most: number, gathers: Pack["gathers"], now = new Date()): { h: number[]; p: number[]; built: number } {
+// and is kept with them (a drift kept without its piles, from before, starts afresh). begun: when the
+// build was last started from the ground up (-Infinity: never, or not kept).
+function kept(key: string, columns: number, ceiling: number, most: number, gathers: Pack["gathers"], now = new Date()): { h: number[]; p: number[]; built: number; begun: number } {
   const depths = (h: unknown): h is number[] => Array.isArray(h) && h.length > 0 && h.every((n) => Number.isInteger(n) && n >= 0 && n < 100);
   try {
-    const was = JSON.parse(storeGet(key) ?? "null") as { h?: unknown; p?: unknown; build?: unknown; castle?: unknown; day?: unknown } | null;
-    const h = was?.h, p = was?.p, built = was?.build ?? was?.castle; // (Winter's kept it as `castle` once)
+    const was = JSON.parse(storeGet(key) ?? "null") as { h?: unknown; p?: unknown; build?: unknown; castle?: unknown; begun?: unknown; day?: unknown } | null;
+    const h = was?.h, p = was?.p, built = was?.build ?? was?.castle, begun = was?.begun; // (Winter's kept it as `castle` once)
     if (daysSince(was?.day, now) <= KEEP_DAYS && depths(h) && (!gathers || depths(p))) {
-      return { h: resample(h, columns), p: gathers && depths(p) ? resample(p, columns) : [], built: Number.isInteger(built) ? Math.min(most, Math.max(0, built as number)) : 0 };
+      return {
+        h: resample(h, columns), p: gathers && depths(p) ? resample(p, columns) : [],
+        built: Number.isInteger(built) ? Math.min(most, Math.max(0, built as number)) : 0,
+        begun: typeof begun === "number" && Number.isFinite(begun) ? Math.min(begun, now.getTime()) : -Infinity,
+      };
     }
   } catch { /* not kept, or not readable: start afresh */ }
-  if (gathers) return { h: Array<number>(columns).fill(1), p: Array<number>(columns).fill(0), built: 0 };
-  return { h: fresh(columns, ceiling), p: [], built: 0 };
+  if (gathers) return { h: Array<number>(columns).fill(1), p: Array<number>(columns).fill(0), built: 0, begun: -Infinity };
+  return { h: fresh(columns, ceiling), p: [], built: 0, begun: -Infinity };
 }
 
 // The drift's depth, a column at a time, as it builds up, is dug, and goes; how far the build's got;
@@ -77,8 +83,9 @@ export function useDrift({ pack: of, columns, ceiling, caps, busy, visitors, sti
 }) {
   const B = of.build, ROWS = B?.shape.length ?? 0, G = of.gathers;
   // The drift (for a pack that gathers, the layer lying loose) and its piles (only for one that gathers).
-  const heights = useRef<number[] | null>(null), piles = useRef<number[]>([]), built = useRef(0);
-  if (!heights.current) { const was = kept(of.kept, columns, ceiling, ROWS, G); heights.current = was.h; piles.current = was.p; built.current = was.built; }
+  // When the build was last started from the ground up (Build.everyMs: it waits a while to start again).
+  const heights = useRef<number[] | null>(null), piles = useRef<number[]>([]), built = useRef(0), begun = useRef(-Infinity);
+  if (!heights.current) { const was = kept(of.kept, columns, ceiling, ROWS, G); heights.current = was.h; piles.current = was.p; built.current = was.built; begun.current = was.begun; }
   if (heights.current.length !== columns) heights.current = resample(heights.current, columns);
   if (G && piles.current.length !== columns) piles.current = resample(piles.current, columns);
   // How deep what falls may lie in each column: its cap, or for a pack that gathers, its thin layer.
@@ -202,7 +209,9 @@ export function useDrift({ pack: of, columns, ceiling, caps, busy, visitors, sti
           return;
         }
       }
-      if (B && out && L.spot != null && since.current >= REBUILD_AFTER && B.wants(built.current, base, L.busy, t - q)) {
+      // (One half-built carries on; one from the ground up waits till everyMs after the last was started.)
+      if (B && out && L.spot != null && since.current >= REBUILD_AFTER && (built.current > 0 || t - begun.current >= (B.everyMs ?? 0)) && B.wants(built.current, base, L.busy, t - q)) {
+        if (built.current === 0) { begun.current = t; dirty.current = true; }
         laid.current = t;
         live.current.building = true;
         setBuilding(true);
@@ -223,7 +232,7 @@ export function useDrift({ pack: of, columns, ceiling, caps, busy, visitors, sti
 
   // Kept now and then, and as the page goes.
   useEffect(() => {
-    const save = () => { if (dirty.current) { dirty.current = false; storeSet(of.kept, JSON.stringify({ h: heights.current, ...(G ? { p: piles.current } : {}), build: built.current, day: dayOf(new Date()) })); } };
+    const save = () => { if (dirty.current) { dirty.current = false; storeSet(of.kept, JSON.stringify({ h: heights.current, ...(G ? { p: piles.current } : {}), build: built.current, ...(Number.isFinite(begun.current) ? { begun: begun.current } : {}), day: dayOf(new Date()) })); } };
     const every = setInterval(save, SAVE_MS);
     window.addEventListener("pagehide", save);
     return () => { clearInterval(every); window.removeEventListener("pagehide", save); save(); };

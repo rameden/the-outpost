@@ -121,9 +121,10 @@ export const castleBase = (heights: readonly number[], column: number) => Math.m
 
 // When an idle camp's elves build it: there's somewhere for it and snow enough to start, it isn't
 // finished, the crew aren't at work, and it's been quiet a little while. A row goes on this often,
-// so the whole of it takes a minute.
+// so the whole of it takes a minute. Building it and its siege are the big show, so they don't come
+// round often: a castle's started from the ground up no sooner than everyMs after the last one was.
 export const BUILD_MS = 60_000; // how long the whole of it takes the elves
-export const BUILD = { quietMs: 20_000, rowMs: BUILD_MS / ROWS } as const;
+export const BUILD = { quietMs: 20_000, rowMs: BUILD_MS / ROWS, everyMs: 600_000 } as const;
 export function wantsBuild(built: number, base: number, busy: number, quietMs: number): boolean {
   return built < CASTLE_ROWS && base >= CASTLE_NEEDS && busy <= 0 && quietMs >= BUILD.quietMs;
 }
