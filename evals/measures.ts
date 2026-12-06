@@ -10,12 +10,15 @@ export const EDIT_TOOLS = new Set(["edit_file", "write_file", "multi_edit"]);
 export const READ_TOOLS = new Set(["read_file", "read_files"]);
 /** The camp's notice when a failed check sends a crew member back (questchecks.service.ts). */
 export const SENT_BACK = /A check failed: sending .+ back to fix it/;
+/** The camp's notice when the language servers found new errors after an edit (hooks.service.ts). */
+export const LSP_REPORT = /^⚠ .+: (?:a new error|\d+ new errors) after the edit$/;
 
 export type Measures = {
   toolCalls: number;               // every tool call (the folder's own checks not counted)
   toolsBeforeEdit: number | null;  // tool calls before the first change to a file; null when nothing was changed
   readsBeforeEdit: number | null;  // files read before it
   sentBack: number;                // times a failed check sent the work back
+  lspReports: number;              // edits the language servers came back from with new errors (C3, `--lsp on`)
 };
 
 export function measure(trail: Moment[]): Measures {
@@ -27,5 +30,6 @@ export function measure(trail: Moment[]): Measures {
     toolsBeforeEdit: before ? before.length : null,
     readsBeforeEdit: before ? before.filter((t) => READ_TOOLS.has(t)).length : null,
     sentBack: trail.filter((m) => m.type === "notice" && SENT_BACK.test(m.text)).length,
+    lspReports: trail.filter((m) => m.type === "notice" && LSP_REPORT.test(m.text)).length,
   };
 }

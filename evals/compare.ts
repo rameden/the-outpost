@@ -17,7 +17,7 @@ export type Tokens = { in: number; out: number };
 /** One run of one case, as evals/case.ts prints it (older saved runs have no tokens). */
 export type Trial = { id: string; pass: boolean; status?: string; seconds?: number; cost?: number; tokens?: Tokens; models?: string[]; turns?: number; measures?: Partial<Measures> };
 /** The middle of each measure (evals/measures.ts) over the trials: kept beside the rest, never compared. A measure no trial had is left out. */
-export type Medians = { turns?: number; toolCalls?: number; toolsBeforeEdit?: number; readsBeforeEdit?: number; sentBack?: number };
+export type Medians = { turns?: number; toolCalls?: number; toolsBeforeEdit?: number; readsBeforeEdit?: number; sentBack?: number; lspReports?: number };
 export type CaseSummary = { trials: number; passRate: number; cost: number; tokens: Tokens; models: string[]; seconds: number; measures?: Medians };
 export type ModelSet = Record<string, { model: string; effort?: string }>;
 export type Baseline = { version: 1; at: string | null; commit?: string; runtime?: string; set?: ModelSet; note?: string; cases: Record<string, CaseSummary> };
@@ -67,6 +67,7 @@ function medians(ts: Trial[]): Medians {
   const m: Medians = {
     turns: of((t) => t.turns), toolCalls: of((t) => t.measures?.toolCalls), toolsBeforeEdit: of((t) => t.measures?.toolsBeforeEdit),
     readsBeforeEdit: of((t) => t.measures?.readsBeforeEdit), sentBack: of((t) => t.measures?.sentBack),
+    lspReports: of((t) => t.measures?.lspReports),
   };
   return Object.fromEntries(Object.entries(m).filter(([, v]) => v !== undefined)) as Medians;
 }
