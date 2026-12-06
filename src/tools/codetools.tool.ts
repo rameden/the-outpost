@@ -13,7 +13,7 @@ import { langOf, languagesCovered, treeSitterProblems, treeSitterReady } from ".
 import type { TagRow } from "../stores/codetags.store.js";
 import { importersOf, LANGS, langOf as serverLangOf, lspDiagnostics, lspNav, lspOn, NAMES, type Diag, type Lang, type Nav, type Place } from "../services/code/lsp.service.js";
 import { findLink, type Link } from "../services/projects/links.service.js";
-import { gitSafeEnv } from "../services/run/sandbox.service.js";
+import { gitFilterOverrides, gitSafeEnv } from "../services/run/sandbox.service.js";
 
 const SKIP_DIRS = new Set(SKIP);
 // Paths as agents see them: relative in the camp, links/<name>/… in a linked folder.
@@ -607,8 +607,8 @@ export function findReferencesFor(self: string): Tool {
 const MAX_DIAG_FILES = 40;
 const SHOW_LANGS = LANGS.map((l) => NAMES[l]).join(", ").replace("TypeScript", "TypeScript/JavaScript");
 
-const gitIn = (dir: string, args: string[]) =>
-  execFileSync("git", args, { cwd: dir, encoding: "utf8", maxBuffer: 16 * 1024 * 1024, stdio: ["ignore", "pipe", "ignore"], env: gitSafeEnv(), timeout: 5_000 });
+const gitIn = (dir: string, args: string[], env: NodeJS.ProcessEnv = gitSafeEnv()) =>
+  execFileSync("git", args, { cwd: dir, encoding: "utf8", maxBuffer: 16 * 1024 * 1024, stdio: ["ignore", "pipe", "ignore"], env, timeout: 5_000 });
 
 // Where a branch's changes start: the commit `base` and HEAD share, for `base` a branch, tag or sha that
 // git knows in `dir`. Null otherwise; a ref that starts with "-" never reaches git, so it can't be read as an option.
@@ -623,9 +623,11 @@ export function forkPoint(dir: string, base: string): string | null {
 }
 
 // The files under `dir` changed since `since` (the last commit, or where a branch left its base), committed
-// or not, and new ones git doesn't ignore.
-export function changedUnder(dir: string, since = "HEAD"): string[] {
-  const git = (args: string[]) => { try { return gitIn(dir, args).split("\0").filter(Boolean); } catch { return []; } };
+// or not, and new ones git doesn't ignore. A diff against the working tree runs the repository's clean
+// filters, so those are switched off (gitFilterOverrides), as for the Warden's changed files in repomap.
+export async function changedUnder(dir: string, since = "HEAD"): Promise<string[]> {
+  const env = gitSafeEnv(await gitFilterOverrides(dir).catch(() => [] as [string, string][]));
+  const git = (args: string[]) => { try { return gitIn(dir, args, env).split("\0").filter(Boolean); } catch { return []; } };
   const diff = since === "HEAD" ? ["diff", "--name-only", "-z", "--relative", "HEAD"] : ["diff", "--name-only", "-z", "--relative", "--diff-filter=ACMR", since];
   const files = [...git([...diff, "--", "."]), ...git(["ls-files", "-z", "--others", "--exclude-standard", "--", "."])];
   return [...new Set(files.map((f) => join(dir, f)))].filter((f) => { try { return statSync(f).isFile(); } catch { return false; } });
@@ -678,7 +680,7 @@ export function diagnosticsFor(self: string): Tool {
         files = [abs];
         what = rel(abs);
       } else {
-        const changed = changedUnder(abs, since).filter((f) => serverLangOf(f) && allowed(rel(f)));
+        const changed = (await changedUnder(abs, since)).filter((f) => serverLangOf(f) && allowed(rel(f)));
         if (!changed.length) return `Nothing in ${rel(abs)} in ${SHOW_LANGS} has changed ${sinceWhat}. Give a file as path to check it${from ? "" : ", or a base branch to check a committed branch"}.`;
         const importers: string[] = [];
         const realRoot = (() => { try { return realpathSync.native(root); } catch { return root; } })();

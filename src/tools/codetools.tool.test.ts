@@ -3,8 +3,8 @@
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, writeFileSync } from "node:fs";
-import { basename } from "node:path";
+import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { basename, resolve } from "node:path";
 import { enterSandbox } from "../../tests/helpers/sandbox.ts";
 
 enterSandbox("codetools");
@@ -103,15 +103,15 @@ test("diagnostics' changed files: uncommitted only by default; with base, the wh
   const names = (files: string[]) => files.map((f) => basename(f)).sort();
 
   // Committed and nothing else: the old way sees nothing.
-  assert.deepEqual(changedUnder("brepo"), []);
+  assert.deepEqual(await changedUnder("brepo"), []);
   const at = forkPoint("brepo", "main");
   assert.equal(at, git("rev-parse", "HEAD~1"));
-  assert.deepEqual(names(changedUnder("brepo", at!)), ["a.ts"]); // not c.ts, which only main changed; not the deleted file
+  assert.deepEqual(names(await changedUnder("brepo", at!)), ["a.ts"]); // not c.ts, which only main changed; not the deleted file
 
   writeFileSync("brepo/b.ts", "export const b = 2;\n");
   writeFileSync("brepo/new.ts", "export const n = 1;\n");
-  assert.deepEqual(names(changedUnder("brepo")), ["b.ts", "new.ts"]);
-  assert.deepEqual(names(changedUnder("brepo", at!)), ["a.ts", "b.ts", "new.ts"]);
+  assert.deepEqual(names(await changedUnder("brepo")), ["b.ts", "new.ts"]);
+  assert.deepEqual(names(await changedUnder("brepo", at!)), ["a.ts", "b.ts", "new.ts"]);
   assert.equal(forkPoint("brepo", git("rev-parse", "main")), at); // a sha works too
 
   // A base git doesn't know, or one that would be read as an option, never gets that far.
@@ -121,4 +121,27 @@ test("diagnostics' changed files: uncommitted only by default; with base, the wh
   const diagnostics = diagnosticsFor("warden").run!;
   assert.match(String(await diagnostics({ path: "brepo", base: "no-such-branch" })), /base: "no-such-branch" isn't a branch, tag or commit/);
   assert.match(String(await diagnostics({ path: "brepo", base: "--output=/tmp/x" })), /base: "--output=\/tmp\/x" isn't a branch/);
+});
+
+// The working-tree diff runs a file's clean filter, a program the repository's own config names: the camp
+// runs git outside the sandbox, so that filter is switched off (as in repomap's changedFiles).
+test("diagnostics' changed files: the repository's clean filter doesn't run", { skip: process.platform === "win32" }, async () => {
+  mkdirSync("frepo", { recursive: true });
+  const git = (...args: string[]) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", ...args], { cwd: "frepo", encoding: "utf8" }).trim();
+  git("init", "-q", "-b", "main");
+  writeFileSync("frepo/a.ts", "export const a = 1;\n");
+  git("add", "-A"); git("commit", "-qm", "start");
+  const marker = resolve("frepo-ran");
+  const script = resolve("frepo-filter.sh");
+  writeFileSync(script, `#!/bin/sh\ntouch '${marker}'\ncat\n`, { mode: 0o755 });
+  writeFileSync("frepo/.gitattributes", "*.ts filter=evil\n");
+  git("config", "filter.evil.clean", script);
+  writeFileSync("frepo/a.ts", "export const a = 2;\n");
+  // Proof the filter is live: git run as the user would run it.
+  git("diff", "--name-only", "HEAD");
+  assert.ok(existsSync(marker), "control: the filter runs for a plain git diff");
+  rmSync(marker);
+  assert.deepEqual((await changedUnder("frepo")).map((f) => basename(f)).sort(), [".gitattributes", "a.ts"]);
+  assert.deepEqual((await changedUnder("frepo", git("rev-parse", "HEAD"))).map((f) => basename(f)).sort(), [".gitattributes", "a.ts"]);
+  assert.ok(!existsSync(marker), "the repository's clean filter ran");
 });
