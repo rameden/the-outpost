@@ -188,6 +188,27 @@ test("a screenshot's name, and a PNG's size from its header", () => {
   assert.equal(b.pngSize(Buffer.from("not a png at all, not at all!!").toString("base64")), null);
 });
 
+test("the screencast's frames: at the tab's own scale, unless that makes one too big to encode quickly", () => {
+  assert.deepEqual(b.castSize({ width: 1200, height: 800, scale: 2 }), { maxWidth: 2400, maxHeight: 1600 });
+  assert.deepEqual(b.castSize({ width: 1800, height: 1100, scale: 1 }), { maxWidth: 1800, maxHeight: 1100 });
+  const big = b.castSize({ width: 1800, height: 1100, scale: 2 });
+  assert.ok(big.maxWidth * big.maxHeight <= 4_000_000 && big.maxWidth * big.maxHeight > 3_900_000, "within the budget, and not far under it");
+  assert.equal(Math.round((big.maxWidth / big.maxHeight) * 100), Math.round((1800 / 1100) * 100), "the same shape");
+});
+
+test("a real Chrome: the wheel scrolls, and is answered once it's sent, not once the page has scrolled", { skip: NO_CHROME, timeout: 60_000 }, async () => {
+  const tab = await b.openTab(`${at}/tall?h=20000`);
+  await b.resizeTab(tab.id, 800, 600, 1);
+  await until("the page", () => b.browserState().tabs.find((t) => t.id === tab.id)?.title === "Tall");
+  const started = Date.now();
+  for (let k = 0; k < 30; k++) await b.inputTab(tab.id, { kind: "wheel", x: 100, y: 100, dx: 0, dy: 20, modifiers: 0 });
+  // (Each waited for the page to scroll took a frame or two: 30 of them, half a second or more.)
+  assert.ok(Date.now() - started < 250, `30 wheels answered in ${Date.now() - started}ms`);
+  const scrolled = async () => Number(JSON.parse((await b.evaluateTab(tab.id, "scrollY")).lines[1].text));
+  await until("the page to have scrolled all of it", async () => (await scrolled()) === 600);
+  await b.closeTab(tab.id);
+});
+
 test("a real Chrome: a tab drawn at a phone's or a tablet's size, and dark, kept per tab", { skip: NO_CHROME, timeout: 60_000 }, async () => {
   const { s, stop } = watch(null);
   const tab = await b.openTab(`${at}/look`);

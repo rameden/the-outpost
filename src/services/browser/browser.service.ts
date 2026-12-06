@@ -64,6 +64,12 @@ const DIALOG_MAX = 500;
 const DIALOGS_KEEP = 5;
 const PING_MS = 20_000;
 const QUALITY = 70;
+// The most pixels a screencast frame has. Chrome encodes each frame as a JPEG before it sends it, and
+// that takes longer the bigger it is: a panel 1800 by 1100 on a Retina screen is 3600 by 2200 at its
+// scale, ~40ms a frame, which held the frames to ~40 a second and each picture ~20ms behind what
+// 1.5 times as big took. A panel that size is drawn a little less sharp; one of ordinary size, at
+// its full scale.
+const FRAME_PIXELS = 4_000_000;
 const CAST_RETRY_MS = 250;
 const CAST_TRIES = 20;
 const TITLE_MAX = 200;
@@ -946,6 +952,11 @@ export async function inputTab(id: unknown, input: unknown): Promise<void> {
   // A click that brings up a dialog isn't answered by Chrome until the dialog has gone. The click
   // was made, though, and that's all this says: it's done when Chrome answers, or when the dialog opens.
   const sent = send(...call);
+  // A wheel isn't waited for: Chrome answers one only once the page has scrolled (two frames or so),
+  // and the panel sends the next only when this one is answered, so a trackpad's scroll went at
+  // Chrome's answers' pace and lagged behind your fingers. Sent is enough: input reaches Chrome in
+  // the order it came (sendInTurn), and Chrome adds up wheels that queue in it.
+  if (i.kind === "wheel") { sent.catch(() => {}); return; }
   let told = () => {};
   const asked = new Promise<void>((ok) => { told = ok; (t.asked ??= new Set()).add(ok); });
   try { await Promise.race([sent, asked]); }
@@ -1410,12 +1421,18 @@ const watching = (id: string) => [...watchers].some((w) => w.tab === id);
 async function startCast(t: Tab) {
   if (t.casting || !t.session || !chrome) return;
   t.casting = true;
-  // (At most the viewport's size in device pixels: the frames come at the tab's own scale.)
-  const { width, height, scale } = t.viewport;
+  // (At most the viewport's size in device pixels, the frames at the tab's own scale, unless that is more than FRAME_PIXELS.)
+  const { maxWidth, maxHeight } = castSize(t.viewport);
   try {
-    await chrome.cdp.send("Page.startScreencast", { format: "jpeg", quality: QUALITY, everyNthFrame: 1, maxWidth: Math.round(width * scale), maxHeight: Math.round(height * scale) }, t.session);
+    await chrome.cdp.send("Page.startScreencast", { format: "jpeg", quality: QUALITY, everyNthFrame: 1, maxWidth, maxHeight }, t.session);
     t.castTries = 0;
   } catch { t.casting = false; castAgain(t); }
+}
+
+// The screencast's largest frame for a viewport: its size in device pixels, or smaller to keep within FRAME_PIXELS.
+export function castSize({ width, height, scale }: Viewport): { maxWidth: number; maxHeight: number } {
+  const fit = Math.min(scale, Math.sqrt(FRAME_PIXELS / (width * height)));
+  return { maxWidth: Math.round(width * fit), maxHeight: Math.round(height * fit) };
 }
 
 // Chrome refuses to start a screencast while a navigation's answer has come but the new page hasn't
