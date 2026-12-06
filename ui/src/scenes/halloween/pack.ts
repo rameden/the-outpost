@@ -11,8 +11,10 @@ import { seasonById } from "../../utils/seasons.ts";
 import { seasonProgress } from "../../utils/snowdrift.ts";
 import { JACK, SPOOKS } from "../../visitors/spooks.ts";
 import type { Pack } from "../scene.ts";
+import { CATAPULT } from "./catapult.tsx";
 // Its looks, loaded with it (scenes/packs.ts).
 import "../../styles/halloween.css";
+import "../../styles/halloween-catapult.css";
 
 // The sweets' colours, scattered a pixel at a time through the heap: candy corn's orange, yellow and
 // white, and a plum wrapper.
@@ -42,5 +44,5 @@ export const HALLOWEEN: Pack = {
     clearNone: "No sweets to sweep",
     away: "Feast", goingAway: "Feasting…", awayTitle: "Feast: eat the sweets where they lie", goingAwayTitle: "The sweets are being eaten",
   },
-  activities: [],
+  activities: [CATAPULT],
 };
