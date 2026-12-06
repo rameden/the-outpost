@@ -1,10 +1,13 @@
-// Settings → Crew: each crew member's model, effort and turns, whether they may send helpers, and who they are.
+// Settings → Crew: the crew down the left, as on the Memory page, and for the one picked their model,
+// effort and turns, whether they may send helpers, and who they are.
 import { useEffect, useState, type FormEvent } from "react";
 import { api, errorText, storeGet, storeSet } from "../services/api.service.ts";
 import { About } from "../components/About.tsx";
+import { AvatarCostume } from "../components/Costume.tsx";
 import { useModelList } from "../hooks/useModelList.ts";
 import { ModelSelect } from "../components/ModelSelect.tsx";
 import { cClass, cx, isAuto } from "../utils/format.ts";
+import { friendlyModel } from "../utils/modelNames.ts";
 import { w } from "../utils/words.ts";
 import type { AgentDetail, CampState, Character } from "../types/camp.ts";
 import { Row } from "./Row.tsx";
@@ -54,6 +57,27 @@ function ModelForm({ c, runtime, refresh }: { c: Character; runtime: string; ref
   );
 }
 
+// One crew member down the left, as on the Memory page's By member rail: their avatar, name, and
+// the model and turns they run with now.
+function RailItem({ c, on, onPick }: { c: Character; on: boolean; onPick: (id: string) => void }) {
+  const effort = c.effort && c.effort !== "default" ? ` · ${c.effort}` : "";
+  const runs = `${friendlyModel(c.model).replace(/^Claude /, "")}${effort}`; // the rail is narrow: "Opus 5.5 · high"
+  const extra = `${c.maxTurns} turns${c.overridden ? " · changed" : ""}`;
+  return (
+    <button type="button" className={cx("mem-rail-item", cClass(c.name))} aria-current={on ? "true" : undefined}
+      aria-label={`${c.name}: ${runs}, ${extra}`} onClick={() => onPick(c.id)}>
+      <span className="avatar" aria-hidden="true">{c.emoji}<AvatarCostume name={c.name} /></span>
+      <span className="mem-rail-text">
+        <b>{c.name}</b>
+        <small>{runs}</small>
+        <small>{extra}</small>
+      </span>
+    </button>
+  );
+}
+
+// Settings → Crew is laid out like Memory → By member (the same rail and classes): the crew down the
+// left, and the one picked on the right with their settings in place of their memory.
 export function Crew({ S, refresh }: { S: CampState; refresh: () => void }) {
   const [id, setId] = useState(() => storeGet("camp-settings-agent") ?? S.characters[0]?.id);
   const c = S.characters.find((x) => x.id === id) ?? S.characters[0];
@@ -64,37 +88,35 @@ export function Crew({ S, refresh }: { S: CampState; refresh: () => void }) {
     api<AgentDetail>(`/api/agent?id=${encodeURIComponent(c.id)}`).then((d) => { if (!gone) setDetail(d); }, () => {});
     return () => { gone = true; };
   }, [c.id, c.model, c.effort]);
+  const pick = (x: string) => { setId(x); storeSet("camp-settings-agent", x); };
   return (
-    <>
-      <div className="set-applies">
-        <span>Applies to</span>
-        <div className="seg">
-          {S.characters.map((x) => (
-            <button key={x.id} type="button" className={cx("seg-btn", cClass(x.name))} aria-pressed={x.id === c.id}
-              onClick={() => { setId(x.id); storeSet("camp-settings-agent", x.id); }}>{x.emoji} {x.name}</button>
-          ))}
-        </div>
+    <div className="mem-crew set-crew">
+      <nav className="mem-rail" aria-label={w("Crew")}>
+        <h5 className="mem-rail-head">{w("Crew")}</h5>
+        {S.characters.map((x) => <RailItem key={x.id} c={x} on={x.id === c.id} onPick={pick} />)}
+      </nav>
+      <div className="mem-crew-view">
+        <section className={cx("mem-place", cClass(c.name))} aria-label={c.name}>
+          <div className="mem-place-head"><h4>{c.emoji} {c.name}</h4></div>
+          <p className="set-note">{c.role}</p>
+          <h4 className="set-sub">Model</h4>
+          <ModelForm key={`${c.id}-${c.model}-${c.effort}-${c.maxTurns}`} c={c} runtime={S.runtime} refresh={refresh} />
+          {c.id !== "quartermaster" && (
+            <>
+              <h4 className="set-sub">Helpers</h4>
+              <Row label="May send helpers" help={`While it works, ${c.name} can split its ${w("quest")} and send helpers from the ${w("crew")}, several at once. Helpers that change the same repository each get their own worktree. A helper can't send anyone, ask you anything, or write to memory, and the limit on ${w("quests")} at once still holds.`}>
+                <label className="switch"><input type="checkbox" checked={c.helpers} aria-label={`${c.name} may send helpers`}
+                  onChange={async (ev) => { try { await api("/api/agents", { id: c.id, helpers: ev.target.checked }); refresh(); } catch { /* the switch shows what was kept */ } }} /> {c.helpers ? "On" : "Off"}</label>
+              </Row>
+            </>
+          )}
+          <h4 className="set-sub">{w("Member")} info</h4>
+          <p className="set-note">{c.custom
+            ? `You added this ${w("crew")} member. Change their name, role and how they work with the pencil on their card in the ${w("crew")} panel. Their memory and skills grow over time.`
+            : `The built-in ${w("crew")}'s names, roles and personalities are set by the app, so they stay the same. Add your own ${w("crew")} member with + in the ${w("crew")} panel. Memory and skills grow over time.`}</p>
+          {detail ? <About a={detail} /> : <div className="meta">Loading…</div>}
+        </section>
       </div>
-      <div className={cx("set-agent", cClass(c.name))}>
-        <div className="avatar" aria-hidden="true">{c.emoji}</div>
-        <div><h3>{c.name}</h3><p>{c.role}</p></div>
-      </div>
-      <h4 className="set-sub">Model</h4>
-      <ModelForm key={`${c.id}-${c.model}-${c.effort}-${c.maxTurns}`} c={c} runtime={S.runtime} refresh={refresh} />
-      {c.id !== "quartermaster" && (
-        <>
-          <h4 className="set-sub">Helpers</h4>
-          <Row label="May send helpers" help={`While it works, ${c.name} can split its ${w("quest")} and send helpers from the ${w("crew")}, several at once. Helpers that change the same repository each get their own worktree. A helper can't send anyone, ask you anything, or write to memory, and the limit on ${w("quests")} at once still holds.`}>
-            <label className="switch"><input type="checkbox" checked={c.helpers} aria-label={`${c.name} may send helpers`}
-              onChange={async (ev) => { try { await api("/api/agents", { id: c.id, helpers: ev.target.checked }); refresh(); } catch { /* the switch shows what was kept */ } }} /> {c.helpers ? "On" : "Off"}</label>
-          </Row>
-        </>
-      )}
-      <h4 className="set-sub">{w("Member")} info</h4>
-      <p className="set-note">{c.custom
-        ? `You added this ${w("crew")} member. Change their name, role and how they work with the pencil on their card in the ${w("crew")} panel. Their memory and skills grow over time.`
-        : `The built-in ${w("crew")}'s names, roles and personalities are set by the app, so they stay the same. Add your own ${w("crew")} member with + in the ${w("crew")} panel. Memory and skills grow over time.`}</p>
-      {detail ? <About a={detail} /> : <div className="meta">Loading…</div>}
-    </>
+    </div>
   );
 }
