@@ -32,7 +32,8 @@ import { constants as osConstants } from "node:os";
 import { closeSync, mkdirSync, openSync, readdirSync, rmSync, statSync, writeSync } from "node:fs";
 import { campDir } from "../../config/paths.js";
 import { readJsonFile, writeAtomic } from "../../utils/atomic.js";
-import { groupAlive, stopGroup } from "../../utils/platform.js";
+import { groupAlive, killGroupNow, stopGroup } from "../../utils/platform.js";
+import { endOnSignals } from "../../utils/signals.js";
 import { DAY_MS } from "../../utils/time.js";
 import { processLimits } from "../outposts/settings.service.js";
 import { w } from "../crew/words.service.js";
@@ -75,6 +76,8 @@ type Live = Proc & {
   waiters: Set<() => void>;         // woken by new output and by the end
   timer: NodeJS.Timeout;
   stopping?: Promise<void>;
+  stopped?: boolean;                // that stop has seen the group gone (or done all it can)
+  killed?: boolean;                 // killProcsNow has sent it SIGKILL (or taskkill) already
   refused?: Set<string>;            // hosts the sandbox's proxy turned away for it (each said once)
 };
 // What camp/procs.json keeps of each: enough to find it again after a crash, and to say what it was.
@@ -239,6 +242,7 @@ export async function startProc(o: StartOpts): Promise<Started> {
   try { mkdirSync(dir, { recursive: true }); logFd = openSync(log, "a"); } catch { /* no log: the buffer still has it */ }
   pruneProcLogs();
 
+  killOnExit();
   let child: ChildProcess;
   const run = o.owner.expedition ?? "solo";
   starting.set(run, (starting.get(run) ?? 0) + 1);
@@ -469,6 +473,7 @@ export async function stopProc(id: string, why = "stopped", graceMs?: number): P
     p.stopping ??= (async () => {
       try { p.child.stdin?.end(); } catch { /* closed */ }
       await stopGroup(p.pid, process.platform, graceMs);
+      p.stopped = true;
       // (the pipes close once nothing holds them; a moment for its last words)
       await Promise.race([p.closed, new Promise((ok) => setTimeout(ok, 500))]);
     })();
@@ -486,14 +491,30 @@ export async function stopProcs(of: { quest: string } | { expedition: string } |
   return theirs.length;
 }
 
-// The exit hook: nothing can be waited for, so straight to SIGKILL. procs.json is left as it was, so
-// the next start can say these ended when the outpost restarted.
-export function killProcsNow(): void {
+// The exit hook: nothing can be waited for, so straight to SIGKILL (on Windows, taskkill of the
+// tree). That includes one whose stop is still under way: the process ending now would leave the
+// rest of that stop undone. procs.json is left as it was, so the next start can say these ended
+// when the outpost restarted. kill: for tests.
+export function killProcsNow(kill: (pid: number) => void = (pid) => killGroupNow(pid)): void {
   for (const p of procs.values()) {
-    if (p.state !== "running") continue;
-    try { process.platform === "win32" ? p.child.kill("SIGKILL") : process.kill(-p.pid, "SIGKILL"); } catch { /* already gone */ }
+    const live = p.state === "running" || (p.stopping !== undefined && !p.stopped);
+    if (!live || p.killed) continue;
+    p.killed = true;
+    kill(p.pid);
   }
 }
+
+// However the process ends (the server, the terminal, a headless run, the watch; a signal, an
+// uncaught error, or the end of the work), what the crew left running ends with it. Hooked when
+// the first one starts, once.
+let hooked = false;
+function killOnExit(): void {
+  if (hooked) return;
+  hooked = true;
+  process.on("exit", () => killProcsNow());
+  endOnSignals(); // (a signal that would end it without running "exit" hooks)
+}
+export const exitHooked = (): boolean => hooked;
 
 // ---------- at boot ----------
 

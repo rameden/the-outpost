@@ -37,7 +37,7 @@ import { keepsReleaseNotes, startReleaseNotes } from "./services/outposts/releas
 import { newSignInCode } from "./services/outposts/signin.service.js";
 import { endStreams, startLiveFeed } from "./services/run/livefeed.service.js";
 import { closeQueue, restoreQueue, runningWork, threadBusy } from "./services/run/queue.service.js";
-import { killProcsNow, sweepOrphans } from "./services/run/procs.service.js";
+import { sweepOrphans } from "./services/run/procs.service.js";
 import { startFeedTrim, startJobTick, startPullRefresh, startReportTidy, startUnasked, startUploadTidy } from "./services/jobs/ticks.service.js";
 import { startTriggerPolls } from "./services/jobs/trigger-work.service.js";
 import { learnYourName } from "./services/reports/home.service.js";
@@ -119,9 +119,9 @@ process.on("unhandledRejection", (err) => { console.error(`💥 Unhandled reject
 // However the camp ends (Ctrl+C, a closed terminal window, `kill`), the work it started ends with
 // it: stopping each run also ends the commands it spawned, which run in their own process groups
 // and would otherwise be left behind. This part has to be immediate: nothing is waited for on exit.
+// (The crew's background processes see to their own: procs.service.ts hooks "exit" when one starts.)
 process.on("exit", () => {
   for (const w of runningWork().values()) { try { w.controller?.abort(); } catch { /* already stopped */ } }
-  killProcsNow(); // the crew's background processes (procs.service.ts): no waiting here, so SIGKILL
   void closeConnectors();
   stopBrowser();
 });

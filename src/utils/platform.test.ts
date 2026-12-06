@@ -4,7 +4,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawn, type ChildProcess } from "node:child_process";
-import { agentShell, claudeOnWindows, cliOnWindows, groupAlive, onPath, shellNote, stopGroup, stopTree, terminalShell, unlinkable } from "./platform.ts";
+import { agentShell, claudeOnWindows, cliOnWindows, groupAlive, killGroupNow, onPath, shellNote, stopGroup, stopTree, terminalShell, unlinkable } from "./platform.ts";
 import { replace } from "./atomic.ts";
 
 const files = (...list: string[]) => { const set = new Set(list.map((f) => f.toLowerCase())); return (f: string) => set.has(f.toLowerCase()); };
@@ -143,6 +143,23 @@ test("a command that stops when asked isn't kept waiting for the grace period", 
     assert.equal(groupAlive(child.pid!), false);
     assert.ok(Date.now() - t0 < 2_000, "SIGTERM was enough");
   } finally { killAnyway(child.pid); }
+});
+
+test("killing a group at once, for an exit hook: SIGKILL to all of it, even what ignores SIGTERM", { skip: !POSIX && "no process groups on Windows" }, async () => {
+  const child = await startGroup(true);
+  try {
+    killGroupNow(child.pid!, process.platform);
+    const until = Date.now() + 2_000;
+    while (groupAlive(child.pid!) && Date.now() < until) await new Promise((ok) => setTimeout(ok, 20));
+    assert.equal(groupAlive(child.pid!), false, "nothing is left in its group");
+  } finally { killAnyway(child.pid); }
+});
+
+test("on Windows, killing at once runs taskkill over the whole tree and waits for it (child.kill would end only the shell)", () => {
+  const ran: { file: string; args: string[] }[] = [];
+  killGroupNow(4242, "win32", (file, args) => { ran.push({ file, args }); return {}; });
+  assert.deepEqual(ran, [{ file: "taskkill", args: ["/pid", "4242", "/T", "/F"] }]);
+  killGroupNow(4242, "win32", () => { throw new Error("taskkill isn't there"); }); // (said nothing: it's on the way out)
 });
 
 test("stopping a group that's already gone is harmless", { skip: !POSIX && "no process groups on Windows" }, async () => {

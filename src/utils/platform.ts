@@ -13,7 +13,7 @@
 // Everything here takes the platform and environment as arguments, so the Windows side can be
 // tested on any machine. No imports from the rest of the camp.
 
-import { execFile, type ChildProcess } from "node:child_process";
+import { execFile, spawnSync, type ChildProcess, type SpawnSyncOptions } from "node:child_process";
 import { existsSync, realpathSync } from "node:fs";
 import path from "node:path";
 
@@ -132,6 +132,17 @@ export async function stopGroup(pgid: number, platform: NodeJS.Platform = proces
   if (await groupGone(pgid, graceMs)) return;
   try { process.kill(-pgid, "SIGKILL"); } catch { return; }
   await groupGone(pgid, 1_000);
+}
+
+// The same, at once and without waiting on anything, for an exit hook: SIGKILL to the group, or on
+// Windows taskkill run to its end (child.kill there ends only the shell, not what it started).
+export type RunSync = (file: string, args: string[], o: SpawnSyncOptions) => unknown;
+export function killGroupNow(pgid: number, platform: NodeJS.Platform = process.platform, run: RunSync = spawnSync): void {
+  if (platform === "win32") {
+    try { run("taskkill", ["/pid", String(pgid), "/T", "/F"], { stdio: "ignore", windowsHide: true, timeout: 5_000 }); } catch { /* already gone */ }
+    return;
+  }
+  try { process.kill(-pgid, "SIGKILL"); } catch { /* already gone */ }
 }
 
 export async function stopTree(child: ChildProcess, platform: NodeJS.Platform = process.platform, graceMs = STOP_GRACE_MS): Promise<void> {

@@ -273,6 +273,63 @@ test("process_wait with a port: where it's serving, a timeout that says it's sti
   await P.resetProcsForTests();
 });
 
+test("on exit, one whose stop is still under way is killed too, and nothing is killed twice", { skip: NEEDS_POSIX }, async () => {
+  const { proc } = await start("trap '' TERM; while true; do sleep 0.1; done");
+  const { proc: quiet } = await start("sleep 30");
+  assert.ok(P.exitHooked(), "starting one hooked the process's exit");
+  const stopping = P.stopProc(proc.id, "stopping when the camp closed", 10_000); // (it ignores SIGTERM: 10s of grace to come)
+  assert.equal(P.getProc(proc.id)!.state, "stopped", "it already counts as stopped");
+  const at = Date.now();
+  const killed: number[] = [];
+  P.killProcsNow((pid) => { killed.push(pid); process.kill(-pid, "SIGKILL"); });
+  assert.deepEqual(killed.sort(), [proc.pid, quiet.pid].sort());
+  await stopping;
+  assert.ok(Date.now() - at < 5_000, "it didn't wait out the grace");
+  assert.equal(groupAlive(proc.pid), false);
+  P.killProcsNow((pid) => killed.push(pid));
+  assert.equal(killed.length, 2, "nothing is killed twice");
+});
+
+test("a stop that has finished isn't killed again on exit (its pid may belong to something else by then)", { skip: NEEDS_POSIX }, async () => {
+  const { proc } = await start("sleep 30");
+  await P.stopProc(proc.id, "done", 300);
+  const killed: number[] = [];
+  P.killProcsNow((pid) => killed.push(pid));
+  assert.deepEqual(killed, []);
+});
+
+// The terminal, a headless run and the watch hook nothing of their own: what starts a process hooks
+// the process's exit. Each way a process like theirs ends, in a process of its own.
+for (const [how, end] of [
+  ["process.exit (the end of a headless run, /exit)", "process.exit(0);"],
+  ["SIGTERM (kill, a closed terminal)", "process.kill(process.pid, 'SIGTERM');"],
+  ["an uncaught error", "setTimeout(() => { throw new Error('boom'); }, 0);"],
+] as const) {
+  test(`what the crew left running ends with the process: ${how}`, { skip: NEEDS_POSIX }, async () => {
+    const script = join(process.cwd(), `exits-${Math.random().toString(36).slice(2)}.mts`);
+    writeFileSync(script, [
+      `const P = await import(${JSON.stringify(new URL("./procs.service.ts", import.meta.url).href)});`,
+      `const r = await P.startProc({ command: "sleep 60", cwd: process.cwd(), owner: { expedition: "e9", agent: "artificer" } });`,
+      `console.log("pid " + r.proc.pid);`,
+      end,
+      `setInterval(() => {}, 1000);`,
+    ].join("\n"));
+    const child = spawn(process.execPath, ["--import", "tsx", script], { cwd: process.cwd(), stdio: ["ignore", "pipe", "pipe"] });
+    let out = "";
+    child.stdout.on("data", (d: Buffer) => { out += d; });
+    child.stderr.resume();
+    const code = await new Promise<number | null>((ok) => child.on("exit", ok));
+    const pid = Number(out.match(/pid (\d+)/)?.[1]);
+    assert.ok(pid > 0, `it started one: ${out}`);
+    try {
+      const until = Date.now() + 2_000;
+      while (groupAlive(pid) && Date.now() < until) await new Promise((ok) => setTimeout(ok, 20));
+      assert.equal(groupAlive(pid), false, "nothing of it is left");
+      assert.notEqual(code, null, "the process ended by exiting, so its exit hooks ran");
+    } finally { try { process.kill(-pid, "SIGKILL"); } catch { /* gone, as it should be */ } }
+  });
+}
+
 test("the logs of a run untouched for a week are pruned", () => {
   // A run's logs of its own, so this holds where the tests that start processes are skipped (Windows).
   mkdirSync(join(P.PROCS_DIR, "old-run"), { recursive: true });
