@@ -60,6 +60,7 @@ import { afterWrite, filesWrittenBy } from "./checkpoints.service.js";
 import { currentExpeditionId, currentQuestId, currentRunKey, currentSignal, currentThread } from "./context.service.js";
 import { campHooksSaved } from "../outposts/settings.service.js";
 import { outpostDir } from "../../config/paths.js";
+import { w } from "../crew/words.service.js";
 import { emit } from "./events.service.js";
 import { sandboxAvailable, type SandboxPlan } from "./sandbox.service.js";
 import { lspBeforeEdit, lspOn, lspWarm, type LspEdit } from "../code/lsp.service.js";
@@ -525,7 +526,7 @@ export async function campHooksFor(event: (typeof CAMP_HOOK_EVENTS)[number], ext
   const line = (e: { type: "tool"; tool: string; input: string } | { type: "notice"; text: string }) => emit({ ...e, ...at } as any);
   for (const hook of mine) {
     if (currentSignal()?.aborted) break;
-    line({ type: "tool", tool: "hook", input: `${event}: ${hook.command}  (the camp's hooks)` });
+    line({ type: "tool", tool: "hook", input: `${event}: ${hook.command}  (the ${w("camp")}'s hooks)` });
     const o = await runHook(hook, { event, tool: "", input: null, files: [], cwd, run: { expedition: currentExpeditionId(), quest: currentQuestId() }, ...extra }, cwd);
     if (o.kind === "error") { line({ type: "notice", text: `✗ hook: ${hook.command} (${o.why})` }); continue; }
     if (o.kind === "block") {
@@ -538,7 +539,7 @@ export async function campHooksFor(event: (typeof CAMP_HOOK_EVENTS)[number], ext
     }
     line({ type: "notice", text: `✓ hook: ${hook.command}` });
     const words = o.context ?? o.said;
-    if (words) said.push(`[From one of the camp's ${event} hooks (${hook.command}):]\n${tail(words, SAID_MAX)}`);
+    if (words) said.push(`[From one of the ${w("camp")}'s ${event} hooks (${hook.command}):]\n${tail(words, SAID_MAX)}`);
   }
   return { context: said.length ? said.join("\n\n") : null };
 }
