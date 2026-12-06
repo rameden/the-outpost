@@ -34,7 +34,7 @@ import { runFoundChecksOn } from "../outposts/settings.service.js";
 import { autoApproval, shellRule } from "../run/shell.service.js";
 import { godOn, runShell, sandboxOn, sandboxPlanFor } from "../../tools/tools.tool.js";
 import { w } from "../crew/words.service.js";
-import { hooksOf, stopHooks } from "../run/hooks.service.js";
+import { hooksOf, stopHooks, workedBefore } from "../run/hooks.service.js";
 
 const CHECK_TIMEOUT_MS = 10 * 60_000; // (a Stop hook's too: TIMEOUT_MS in hooks.service.ts)
 const TAIL = 3000;
@@ -115,7 +115,15 @@ export async function checkChanges(runKey: string, who: { who: string; emoji: st
   const unchecked: ChecksReport["unchecked"] = [];
   for (const link of loadLinks()) {
     const here = touched.filter((p) => p.startsWith(`links/${link.name}/`));
-    if (!here.length) continue;
+    if (!here.length) {
+      // The file tools wrote nothing here, but a command may have changed files (sed -i, codegen):
+      // the folder's Stop hooks look at what changed in it since the run first worked there.
+      if (workedBefore(runKey, link) && !currentSignal()?.aborted) {
+        const lines = await stopHooks(runKey, link, [], { who, depth: 1, crew: opts.crew, again: opts.again });
+        if (lines.length) blocks.push(`Automatic checks in links/${link.name} (run by the ${w("camp")} after the changes):\n${lines.join("\n")}`);
+      }
+      continue;
+    }
     const dir = linkRoot(link);
     let commands = link.verify ?? [];
     let header = `Automatic checks in links/${link.name} (run by the ${w("camp")} after the changes):`;

@@ -13,8 +13,9 @@
 //
 // How they translate:
 // - PreToolUse, Stop and PreCompact are the camp's events of the same name.
-// - PostToolUse on Edit, Write or MultiEdit is PostEdit; the camp runs hooks after a tool only for
-//   edits, so PostToolUse on other tools is left out (and one on every tool runs after edits only).
+// - PostToolUse on Edit, Write or MultiEdit is PostEdit (after an edit that changed the file, so a
+//   formatter's change is noticed); on any other tool (Bash, an MCP tool) it's the camp's
+//   PostToolUse. One on every tool is both: PostEdit, and PostToolUse on every tool but the edits.
 // - Matchers name Claude Code's tools: Edit and MultiEdit are edit_file, Write is write_file, Bash
 //   is bash, and so on (TOOL_NAMES). MCP tools have the same names here. A name the camp has no
 //   tool for is left out, and so is a matcher that isn't a list of names.
@@ -38,6 +39,8 @@ export const TOOL_NAMES: Record<string, string> = {
   Read: "read_file", Glob: "glob", Grep: "grep", LS: "list_dir", WebFetch: "web_fetch", WebSearch: "web_search",
 };
 const EDIT_TOOLS = ["edit_file", "write_file"];
+// Every tool but the edits, as a matcher (matches() wraps it in ^(?:…)$).
+export const NOT_EDITS = `(?!(?:${EDIT_TOOLS.join("|")})$).*`;
 const CAMP_WIDE = new Set(["SessionStart", "UserPromptSubmit"]);
 const MAX_HOOKS = 16;
 const MAX_BYTES = 256 * 1024;
@@ -96,12 +99,13 @@ export function translateClaudeHooks(setting: unknown, file: string = CLAUDE_SET
           if (named.tools.length) add({ event, ...base, matcher: matcherOf(named.tools) }, where);
           continue;
         }
-        // PostToolUse: the camp runs hooks after a tool for edits only (PostEdit).
-        if (named.all) { skipped.push(`${where}: runs here after edits only, not after every tool`); add({ event: "PostEdit", ...base }, where); continue; }
+        // PostToolUse: after an edit it's PostEdit; after any other tool, PostToolUse.
+        if (named.all) { add({ event: "PostEdit", ...base }, where); add({ event: "PostToolUse", ...base, matcher: NOT_EDITS }, where); continue; }
+        if (named.unknown.length) skipped.push(`${where}: no tool here for ${named.unknown.join(", ")}`);
         const edits = named.tools.filter((t) => EDIT_TOOLS.includes(t));
-        const others = [...named.tools.filter((t) => !EDIT_TOOLS.includes(t)), ...named.unknown];
-        if (others.length) skipped.push(`${where}: after ${others.join(", ")}: the ${w("camp")} runs hooks after a tool for edits only`);
+        const others = named.tools.filter((t) => !EDIT_TOOLS.includes(t));
         if (edits.length) add({ event: "PostEdit", ...base, ...(edits.length < EDIT_TOOLS.length ? { matcher: matcherOf(edits) } : {}) }, where);
+        if (others.length) add({ event: "PostToolUse", ...base, matcher: matcherOf(others) }, where);
       }
     }
   }
