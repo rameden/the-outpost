@@ -386,10 +386,13 @@ class Server {
 
   // Waits until every doc in `need` has diagnostics for the text last sent (or has gone noNewsMs
   // without any, so they haven't changed), and the server has been quiet a moment (more may
-  // follow: tsserver's semantic errors come after its syntax ones).
-  settle(need: Doc[], until: number): Promise<boolean> {
+  // follow: tsserver's semantic errors come after its syntax ones). `also` are docs whose own text
+  // didn't change but whose errors may have (they import what did): the same, for diagnostics after
+  // publish count `since.count`, sent at `since.time`.
+  settle(need: Doc[], until: number, also: Doc[] = [], since = { count: this.publishes, time: Date.now() }): Promise<boolean> {
     const quiet = seams.quietMs ?? SPECS[this.lang].quietMs;
     const noNews = seams.noNewsMs ?? SPECS[this.lang].noNewsMs;
+    const all = [...need.map((d) => ({ d, mark: () => d.sentAt, time: () => d.sentTime })), ...also.filter((d) => !need.includes(d)).map((d) => ({ d, mark: () => since.count, time: () => since.time }))];
     return new Promise((done) => {
       let timer: ReturnType<typeof setTimeout> | undefined;
       const finish = (v: boolean) => { clearTimeout(timer); this.wake.delete(check); done(v); };
@@ -398,13 +401,13 @@ class Server {
         if (this.dead) return finish(false);
         const now = Date.now();
         if (now >= until) return finish(false);
-        const waiting = need.filter((d) => d.seen <= d.sentAt);
+        const waiting = all.filter((w) => w.d.seen <= w.mark());
         // (Only for a file it has spoken of before: the first word about a file always comes.)
-        if (waiting.every((d) => d.seen >= 0 && now - d.sentTime >= noNews)) {
+        if (waiting.every((w) => w.d.seen >= 0 && now - w.time() >= noNews)) {
           const left = quiet - (now - this.lastPublish);
           if (left <= 0) return finish(true);
           timer = setTimeout(check, Math.min(left, until - now));
-        } else timer = setTimeout(check, Math.min(until - now, ...waiting.filter((d) => d.seen >= 0).map((d) => noNews - (now - d.sentTime))));
+        } else timer = setTimeout(check, Math.min(until - now, ...waiting.filter((w) => w.d.seen >= 0).map((w) => noNews - (now - w.time()))));
         timer.unref?.();
       };
       this.wake.add(check);
@@ -540,52 +543,319 @@ function filesIn(root: string): string[] {
   return files;
 }
 
-const TS_IMPORT = /(?:\bfrom|\bimport|\brequire)\s*\(?\s*["'](\.{1,2}\/[^"'\n]*)["']/g;
-const PY_IMPORT = /^[ \t]*(?:from[ \t]+(\.*[\w.]*)[ \t]+import[ \t]+\(?([\w ,\t*]+)|import[ \t]+([\w., \t]+))/gm;
-const stripExt = (p: string) => p.replace(/\.(?:[cm]?[jt]sx?|d\.ts)$/i, "");
+// Whether a file imports the edited one is read from its import lines, resolved the way the
+// language does it (the configs and package.json files that takes are read once a while per folder):
+// - TypeScript and JavaScript: relative paths; the nearest tsconfig.json's or jsconfig.json's
+//   `paths` and `baseUrl` (through its `extends`); and the folder's own packages by name (a
+//   package importing itself, or another in the same monorepo), through `exports`, `main` and the
+//   like, and their src/ for a dist/ or lib/.
+// - Python: relative and absolute module paths, from the folder and its src/.
+// - Go: the edited file's package is all its files, so the others in its folder; and the files
+//   that import its package path (go.mod's module path and the folder under it).
+// - Rust: the module's path in its crate, in `crate::…` (or `<crate>::…` from another crate of the
+//   folder), `super::…` from its siblings, and the parent that declares it (`mod name;`).
+// The import graph, not the code map's names (tags.service.ts): a name used is not a file
+// imported, common names would bring in strangers, and the map is kept up to date by HEAD's blobs,
+// not by the edit that just happened.
 
-// Whether `text` (the file at `from`) imports `target`.
-function imports(from: string, text: string, target: string, lang: Lang, root: string): boolean {
-  if (lang === "go" || lang === "rust") return false; // (packages and crates, not files: the edited file alone)
-  if (lang === "typescript") {
-    const want = stripExt(target);
-    for (const m of text.matchAll(TS_IMPORT)) {
-      const to = resolve(dirname(from), m[1]);
-      if (stripExt(to) === want || join(to, "index") === want) return true;
-    }
-    return false;
+const TS_IMPORT = /(?:\bfrom|\bimport|\brequire)\s*\(?\s*["']([^"'\n]+)["']/g;
+const PY_IMPORT = /^[ \t]*(?:from[ \t]+(\.*[\w.]*)[ \t]+import[ \t]+\(?([\w ,\t*]+)|import[ \t]+([\w., \t]+))/gm;
+const GO_IMPORT = /^[ \t]*import[ \t]*(?:\(([^)]*)\)|(?:[\w.]+[ \t]+)?"([^"\n]+)")/gm;
+const stripExt = (p: string) => p.replace(/\.(?:[cm]?[jt]sx?|d\.ts)$/i, "");
+const posix = (p: string) => p.split(sep).join("/");
+const within = (dir: string, root: string) => dir === root || dir.startsWith(root.endsWith(sep) ? root : root + sep);
+
+// Reads JSON with comments and trailing commas (tsconfig.json, jsconfig.json). Null if it can't.
+function readJsonc(file: string): any {
+  let text: string;
+  try { text = readFileSync(file, "utf8"); } catch { return null; }
+  let out = "";
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (c === '"') {
+      let j = i + 1;
+      while (j < text.length && text[j] !== '"') j += text[j] === "\\" ? 2 : 1;
+      out += text.slice(i, j + 1);
+      i = j;
+    } else if (c === "/" && text[i + 1] === "/") { while (i < text.length && text[i] !== "\n") i++; out += "\n"; }
+    else if (c === "/" && text[i + 1] === "*") { const end = text.indexOf("*/", i + 2); i = end < 0 ? text.length : end + 1; }
+    else out += c;
   }
+  try { return JSON.parse(out.replace(/,(\s*[}\]])/g, "$1")); } catch { return null; }
+}
+
+// ---- TypeScript and JavaScript ----
+
+type TsConfig = { paths: [string, string[]][]; pathsBase: string; baseUrl: string | null };
+type TsPackage = { name: string; dir: string; json: any };
+// What one folder knows for resolving: the configs and packages it has, kept for a little while.
+type TsResolver = { at: number; configs: Map<string, TsConfig | null>; packages: Map<string, TsPackage> | null };
+const tsResolvers = new Map<string, TsResolver>();
+function tsResolver(root: string): TsResolver {
+  const had = tsResolvers.get(root);
+  if (had && Date.now() - had.at < 10_000) return had;
+  const r: TsResolver = { at: Date.now(), configs: new Map(), packages: null };
+  tsResolvers.set(root, r);
+  if (tsResolvers.size > 50) tsResolvers.delete(tsResolvers.keys().next().value!);
+  return r;
+}
+
+// One config file's paths and baseUrl, through its extends (the nearer one wins).
+function loadTsConfig(file: string, depth = 0): TsConfig | null {
+  const json = readJsonc(file);
+  if (!json || typeof json !== "object") return null;
+  const dir = dirname(file);
+  let base: TsConfig = { paths: [], pathsBase: dir, baseUrl: null };
+  const ext = Array.isArray(json.extends) ? json.extends : json.extends ? [json.extends] : [];
+  for (const e of ext) {
+    if (typeof e !== "string" || depth > 5) continue;
+    const cands = e.startsWith(".") || e.startsWith("/") ? [resolve(dir, e), resolve(dir, e + ".json"), join(resolve(dir, e), "tsconfig.json")]
+      : [join(dir, "node_modules", e), join(dir, "node_modules", e + ".json"), join(dir, "node_modules", e, "tsconfig.json")];
+    const found = cands.find((c) => { try { return statSync(c).isFile(); } catch { return false; } });
+    const parent = found ? loadTsConfig(found, depth + 1) : null;
+    if (parent) base = { paths: parent.paths.length ? parent.paths : base.paths, pathsBase: parent.paths.length ? parent.pathsBase : base.pathsBase, baseUrl: parent.baseUrl ?? base.baseUrl };
+  }
+  const co = json.compilerOptions ?? {};
+  const baseUrl = typeof co.baseUrl === "string" ? resolve(dir, co.baseUrl) : base.baseUrl;
+  if (co.paths && typeof co.paths === "object") {
+    const paths = Object.entries(co.paths as Record<string, unknown>).map(([k, v]) => [k, (Array.isArray(v) ? v : []).filter((s): s is string => typeof s === "string")] as [string, string[]]);
+    return { paths, pathsBase: baseUrl ?? dir, baseUrl };
+  }
+  // (paths from an extended config stay relative to where they were written, or to the baseUrl)
+  return { paths: base.paths, pathsBase: typeof co.baseUrl === "string" && base.paths.length ? baseUrl! : base.pathsBase, baseUrl };
+}
+// The config that governs a file: the nearest tsconfig.json or jsconfig.json up to the folder's root.
+function tsConfigFor(r: TsResolver, dir: string, root: string): TsConfig | null {
+  if (r.configs.has(dir)) return r.configs.get(dir)!;
+  let found: TsConfig | null = null;
+  const file = ["tsconfig.json", "jsconfig.json"].map((n) => join(dir, n)).find((f) => existsSync(f));
+  if (file) found = loadTsConfig(file);
+  else if (dir !== root && within(dirname(dir), root)) found = tsConfigFor(r, dirname(dir), root);
+  r.configs.set(dir, found);
+  return found;
+}
+// The folder's own packages, by name: where a package.json sits beside or above its source files.
+function tsPackages(r: TsResolver, root: string, files: string[]): Map<string, TsPackage> {
+  if (r.packages) return r.packages;
+  const dirs = new Set<string>();
+  for (const f of files) {
+    if (langOf(f) !== "typescript") continue;
+    for (let d = dirname(f); within(d, root) && !dirs.has(d); d = dirname(d)) { dirs.add(d); if (d === root) break; }
+  }
+  const out = new Map<string, TsPackage>();
+  for (const d of dirs) {
+    const pj = join(d, "package.json");
+    if (!existsSync(pj)) continue;
+    const json = readJsonc(pj);
+    if (typeof json?.name === "string" && !out.has(json.name)) out.set(json.name, { name: json.name, dir: d, json });
+  }
+  r.packages = out;
+  return out;
+}
+// Every path a package.json's `exports` value can lead to (all conditions).
+function leaves(v: unknown, out: string[] = []): string[] {
+  if (typeof v === "string") out.push(v);
+  else if (Array.isArray(v)) for (const x of v) leaves(x, out);
+  else if (v && typeof v === "object") for (const x of Object.values(v)) leaves(x, out);
+  return out;
+}
+const star = (pattern: string, spec: string): string | null => {
+  const i = pattern.indexOf("*");
+  if (i < 0) return pattern === spec ? "" : null;
+  const pre = pattern.slice(0, i), post = pattern.slice(i + 1);
+  return spec.length >= pre.length + post.length && spec.startsWith(pre) && spec.endsWith(post) ? spec.slice(pre.length, spec.length - post.length) : null;
+};
+// Where a specifier in a package of the folder leads: the paths it may be (without extensions).
+function packageTargets(pkg: TsPackage, sub: string): string[] {
+  const out: string[] = [];
+  const add = (rel: string) => {
+    const p = resolve(pkg.dir, rel);
+    out.push(p);
+    // Built output stands for its source: dist/x.js is src/x.ts.
+    const m = /^(?:\.\/)?(?:dist|build|lib|out)\/(.*)$/.exec(rel);
+    if (m) out.push(resolve(pkg.dir, "src", m[1]));
+  };
+  const exp = pkg.json.exports;
+  const key = sub ? `./${sub}` : ".";
+  if (typeof exp === "string" || Array.isArray(exp)) { if (!sub) for (const l of leaves(exp)) add(l); }
+  else if (exp && typeof exp === "object") {
+    const keyed = Object.keys(exp).some((k) => k.startsWith("."));
+    if (!keyed) { if (!sub) for (const l of leaves(exp)) add(l); }
+    else for (const [k, v] of Object.entries(exp)) {
+      const s = star(k, key);
+      if (s !== null) for (const l of leaves(v)) add(l.replace(/\*/g, s));
+    }
+  }
+  if (sub) { add(sub); add(join("src", sub)); }
+  else {
+    for (const f of ["source", "types", "typings", "module", "main"]) if (typeof pkg.json[f] === "string") add(pkg.json[f]);
+    add("index"); add(join("src", "index"));
+  }
+  return out;
+}
+// The paths an import in `from` may lead to, without extensions.
+function tsTargets(spec: string, from: string, root: string, r: TsResolver, files: string[]): string[] {
+  if (spec.startsWith("./") || spec.startsWith("../") || spec === "." || spec === "..") return [resolve(dirname(from), spec)];
+  if (spec.startsWith("/") || /^[a-z]+:/i.test(spec)) return []; // (node:fs, https://…)
+  const out: string[] = [];
+  const cfg = tsConfigFor(r, dirname(from), root);
+  if (cfg) {
+    for (const [pattern, subs] of cfg.paths) {
+      const s = star(pattern, spec);
+      if (s !== null) for (const sub of subs) out.push(resolve(cfg.pathsBase, sub.replace(/\*/g, s)));
+    }
+    if (cfg.baseUrl) out.push(resolve(cfg.baseUrl, spec));
+  }
+  const parts = spec.split("/");
+  const name = spec.startsWith("@") ? parts.slice(0, 2).join("/") : parts[0];
+  const pkg = tsPackages(r, root, files).get(name);
+  if (pkg) out.push(...packageTargets(pkg, parts.slice(spec.startsWith("@") ? 2 : 1).join("/")));
+  return out;
+}
+function tsImporter(target: string, root: string, files: string[]): (from: string, text: string) => boolean {
+  const want = stripExt(target);
+  const r = tsResolver(root);
+  const hit = (p: string) => { const s = stripExt(p); return s === want || join(s, "index") === want; };
+  return (from, text) => {
+    for (const m of text.matchAll(TS_IMPORT)) if (tsTargets(m[1], from, root, r, files).some(hit)) return true;
+    return false;
+  };
+}
+
+// ---- Python ----
+
+function pyImporter(target: string, root: string): (from: string, text: string) => boolean {
   const want = target.replace(/\.pyi?$/, "").replace(/[\\/]__init__$/, "");
   const asPath = (base: string, dotted: string) => (dotted ? join(base, ...dotted.split(".")) : base);
   const bases = [root, join(root, "src")];
-  for (const m of text.matchAll(PY_IMPORT)) {
-    const names = (m[2] ?? "").split(",").map((s) => s.trim()).filter((s) => /^\w+$/.test(s));
-    const mods: string[] = [];
-    if (m[1] !== undefined) {
-      const dots = /^\.*/.exec(m[1])![0].length;
-      const rest = m[1].slice(dots);
-      const starts = dots ? [resolve(dirname(from), ...Array(dots - 1).fill(".."))] : bases;
-      for (const b of starts) { const p = asPath(b, rest); mods.push(p, ...names.map((n) => join(p, n))); }
-    } else {
-      for (const mod of (m[3] ?? "").split(",").map((s) => s.trim().split(/\s+/)[0]).filter(Boolean)) for (const b of bases) mods.push(asPath(b, mod));
+  return (from, text) => {
+    for (const m of text.matchAll(PY_IMPORT)) {
+      const names = (m[2] ?? "").split(",").map((s) => s.trim()).filter((s) => /^\w+$/.test(s));
+      const mods: string[] = [];
+      if (m[1] !== undefined) {
+        const dots = /^\.*/.exec(m[1])![0].length;
+        const rest = m[1].slice(dots);
+        const starts = dots ? [resolve(dirname(from), ...Array(dots - 1).fill(".."))] : bases;
+        for (const b of starts) { const p = asPath(b, rest); mods.push(p, ...names.map((n) => join(p, n))); }
+      } else {
+        for (const mod of (m[3] ?? "").split(",").map((s) => s.trim().split(/\s+/)[0]).filter(Boolean)) for (const b of bases) mods.push(asPath(b, mod));
+      }
+      if (mods.includes(want)) return true;
     }
-    if (mods.includes(want)) return true;
-  }
-  return false;
+    return false;
+  };
 }
 
-// The files in the folder that import `abs` (a few: the nearest first).
+// ---- Go ----
+
+// The nearest file named `name` from `dir` up to the folder's root.
+function upTo(dir: string, root: string, name: string): string | null {
+  for (let d = dir; within(d, root); d = dirname(d)) {
+    if (existsSync(join(d, name))) return join(d, name);
+    if (d === root) break;
+  }
+  return null;
+}
+// The import path of the package in `dir` (go.mod's module path and the folder under it).
+function goPackagePath(dir: string, root: string): string | null {
+  const mod = upTo(dir, root, "go.mod");
+  if (!mod) return null;
+  const m = /^[ \t]*module[ \t]+"?([^"\s]+)"?/m.exec(readText(mod) ?? "");
+  if (!m) return null;
+  const rel = posix(relative(dirname(mod), dir));
+  return rel ? `${m[1]}/${rel}` : m[1];
+}
+function goImports(text: string): string[] {
+  const out: string[] = [];
+  for (const m of text.matchAll(GO_IMPORT)) {
+    if (m[2]) out.push(m[2]);
+    else for (const s of (m[1] ?? "").matchAll(/"([^"\n]+)"/g)) out.push(s[1]);
+  }
+  return out;
+}
+function goImporter(target: string, root: string): { same: (f: string) => boolean; test: (from: string, text: string) => boolean } {
+  const dir = dirname(target);
+  const pkg = goPackagePath(dir, root);
+  return {
+    same: (f) => dirname(f) === dir,
+    test: (_from, text) => !!pkg && goImports(text).includes(pkg),
+  };
+}
+
+// ---- Rust ----
+
+const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+// A use of `prefix::a::b` (or `prefix::a::{…, b, …}`).
+const rustPath = (prefix: string, segs: string[]) => {
+  const head = [prefix, ...segs.slice(0, -1)].map(esc).join("\\s*::\\s*");
+  const last = esc(segs[segs.length - 1]);
+  return new RegExp(`(?<![\\w:])${head}\\s*::\\s*(?:${last}\\b|\\{[^}]*\\b${last}\\b)`);
+};
+// Where a .rs file sits in its crate: the crate's folder and name, and its module path (null when
+// the file is a crate of its own: a binary in src/bin, a test, an example, a build script).
+function rustModule(target: string, root: string): { crateDir: string; crate: string | null; segs: string[] | null } | null {
+  const toml = upTo(dirname(target), root, "Cargo.toml");
+  if (!toml) return null;
+  const crateDir = dirname(toml);
+  const text = readText(toml) ?? "";
+  const pkg = /^\[package\][^[]*?^[ \t]*name[ \t]*=[ \t]*"([^"]+)"/m.exec(text);
+  const lib = /^\[lib\][^[]*?^[ \t]*name[ \t]*=[ \t]*"([^"]+)"/m.exec(text);
+  const crate = (lib?.[1] ?? pkg?.[1] ?? "").replace(/-/g, "_") || null;
+  const rel = posix(relative(join(crateDir, "src"), target)).replace(/\.rs$/, "");
+  if (rel.startsWith("../") || rel.startsWith("bin/")) return { crateDir, crate, segs: null };
+  const segs = rel.split("/");
+  if (segs[segs.length - 1] === "mod") segs.pop();
+  if (segs.length === 1 && (segs[0] === "lib" || segs[0] === "main")) segs.pop();
+  return { crateDir, crate, segs };
+}
+function rustImporter(target: string, root: string): ((from: string, text: string) => boolean) | null {
+  const at = rustModule(target, root);
+  if (!at?.segs) return null;
+  const { crateDir, crate, segs } = at;
+  const src = join(crateDir, "src");
+  const inCrate = (f: string) => within(dirname(f), src);
+  // From another crate of the folder, by the crate's name.
+  const other = crate ? (segs.length ? rustPath(crate, segs) : new RegExp(`(?<![\\w:])${esc(crate)}\\s*::`)) : null;
+  if (!segs.length) return (from, text) => !inCrate(from) && !!other?.test(text);
+  const own = rustPath("crate", segs);
+  const name = segs[segs.length - 1];
+  const sup = new RegExp(`(?<![\\w:])super\\s*::\\s*(?:${esc(name)}\\b|\\{[^}]*\\b${esc(name)}\\b)`);
+  const decl = new RegExp(`^[ \\t]*(?:pub(?:\\([^)]*\\))?[ \\t]+)?mod[ \\t]+${esc(name)}[ \\t]*;`, "m");
+  // Its siblings (whose `super` is its parent), and its parent's file.
+  const sibDir = basename(target) === "mod.rs" ? dirname(dirname(target)) : dirname(target);
+  const parents = segs.length === 1 ? [join(src, "lib.rs"), join(src, "main.rs")] : [`${join(src, ...segs.slice(0, -1))}.rs`, join(src, ...segs.slice(0, -1), "mod.rs")];
+  return (from, text) => {
+    if (!inCrate(from)) return !!other?.test(text);
+    if (own.test(text)) return true;
+    if (parents.includes(from) && decl.test(text)) return true;
+    const fromDir = basename(from) === "mod.rs" ? dirname(dirname(from)) : dirname(from);
+    return fromDir === sibDir && sup.test(text);
+  };
+}
+
+// The files in the folder that import `abs` (at most MAX_IMPORTERS: the nearest first).
 export function importersOf(abs: string, root: string, budgetMs = 300): string[] {
   const lang = langOf(abs);
   if (!lang) return [];
   const until = Date.now() + budgetMs;
+  const files = filesIn(root);
   const out: string[] = [];
+  let test: ((from: string, text: string) => boolean) | null;
+  let same: (f: string) => boolean = () => false;
+  if (lang === "typescript") test = tsImporter(abs, root, files);
+  else if (lang === "python") test = pyImporter(abs, root);
+  else if (lang === "go") ({ test, same } = goImporter(abs, root));
+  else test = rustImporter(abs, root);
   const near = (f: string) => relative(dirname(abs), f).split(sep).length;
-  for (const f of filesIn(root).filter((f) => f !== abs && langOf(f) === lang).sort((a, b) => near(a) - near(b))) {
+  // (A Go package's own files take at most half the places, so the packages that import it get some.)
+  let sameLeft = MAX_IMPORTERS / 2;
+  for (const f of files.filter((f) => f !== abs && langOf(f) === lang).sort((a, b) => near(a) - near(b))) {
     if (Date.now() > until || out.length >= MAX_IMPORTERS) break;
+    if (same(f)) { if (sameLeft-- > 0) out.push(f); continue; }
+    if (!test) continue;
     let text: string;
     try { if (statSync(f).size > 512 * 1024) continue; text = readFileSync(f, "utf8"); } catch { continue; }
-    if (imports(f, text, abs, lang, root)) out.push(f);
+    if (test(f, text)) out.push(f);
   }
   return out;
 }
@@ -666,14 +936,17 @@ export function lspBeforeEdit(link: Link, files: string[], tell?: (text: string)
           }
           // A file the edit made: nothing was known of it.
           const made = mine.filter((abs) => old.get(abs) === null);
-          // The edit.
+          // The edit. The importers' errors come after it, maybe well after the edited files' own:
+          // they're waited for too (the ones open; a busy server may have closed one).
+          const since = { count: server.publishes, time: Date.now() };
           const docs: Doc[] = [];
           for (const abs of mine) {
             const text = readText(abs);
             const doc = text === null ? null : server.sync(abs, text);
             if (doc) { if (made.includes(abs)) doc.known = new Map(); docs.push(doc); }
           }
-          if (!docs.length || !(await server.settle(docs, workBy))) return null;
+          const importers = [...old.keys()].filter((abs) => !mine.includes(abs)).map((abs) => server.docs.get(abs)).filter((d): d is Doc => !!d);
+          if (!docs.length || !(await server.settle(docs, workBy, importers, since))) return null;
           if (late) return null; // (too late to say: what it found is said after the next edit)
           // What's new: errors beyond the ones known, in the edited files and their importers.
           const found: string[] = [];

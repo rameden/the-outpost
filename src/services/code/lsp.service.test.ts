@@ -174,6 +174,94 @@ test("Python's importers: relative and absolute, packages and src/ layouts", () 
   assert.deepEqual(lsp.importersOf(at("src/pkg/core.py"), root).sort(), [at("src/pkg/a.py"), at("src/pkg/b.py"), at("tests/t.py"), at("tests/u.py")].sort());
 });
 
+test("TypeScript's importers through tsconfig paths and baseUrl, by its extends, with comments", () => {
+  const { link, at } = folder({
+    "tsconfig.base.json": '{\n  // the aliases\n  "compilerOptions": { "baseUrl": "./src", "paths": { "@/*": ["*"], "~util": ["lib/util.ts"], }, },\n}\n',
+    "tsconfig.json": '{ "extends": "./tsconfig.base.json" /* and nothing else */ }\n',
+    "src/lib/util.ts": "export const u = 1;\n",
+    "src/app/a.ts": 'import { u } from "@/lib/util";\n',
+    "src/b.ts": 'export { u } from "lib/util.js";\n',
+    "src/c.ts": 'const { u } = await import("~util");\n',
+    "src/d.ts": 'import _ from "lodash";\nimport { o } from "@/lib/other";\n',
+  });
+  const root = realpathSync.native(link.path);
+  assert.deepEqual(lsp.importersOf(at("src/lib/util.ts"), root).sort(), [at("src/app/a.ts"), at("src/b.ts"), at("src/c.ts")].sort());
+});
+
+test("TypeScript's importers by package name: a monorepo's packages, through exports, dist standing for src", () => {
+  const { link, at } = folder({
+    "package.json": '{ "private": true, "workspaces": ["packages/*"] }',
+    "packages/core/package.json": JSON.stringify({ name: "@acme/core", exports: { ".": "./dist/index.js", "./util": { types: "./dist/util.d.ts", import: "./dist/util.js" } } }),
+    "packages/core/src/index.ts": 'export * from "./util";\n',
+    "packages/core/src/util.ts": "export const u = 1;\n",
+    "packages/app/package.json": '{ "name": "app" }',
+    "packages/app/src/main.ts": 'import { u } from "@acme/core/util";\n',
+    "packages/app/src/other.ts": 'import { u } from "@acme/core";\n',
+  });
+  const root = realpathSync.native(link.path);
+  assert.deepEqual(lsp.importersOf(at("packages/core/src/util.ts"), root).sort(), [at("packages/app/src/main.ts"), at("packages/core/src/index.ts")].sort());
+  assert.deepEqual(lsp.importersOf(at("packages/core/src/index.ts"), root), [at("packages/app/src/other.ts")]);
+});
+
+test("Go's importers: the package's other files, and the packages that import its path", () => {
+  const { link, at } = folder({
+    "go.mod": "module example.com/app\n\ngo 1.22\n",
+    "store/store.go": "package store\n\nfunc Get() int { return 1 }\n",
+    "store/helpers.go": "package store\n",
+    "api/api.go": 'package api\n\nimport (\n\t"fmt"\n\tst "example.com/app/store"\n)\n',
+    "cmd/main.go": 'package main\n\nimport "example.com/app/store"\n',
+    "other/other.go": 'package other\n\nimport (\n\t"example.com/app/storage"\n\t"fmt"\n)\n',
+  });
+  const root = realpathSync.native(link.path);
+  assert.deepEqual(lsp.importersOf(at("store/store.go"), root).sort(), [at("api/api.go"), at("cmd/main.go"), at("store/helpers.go")].sort());
+});
+
+test("Rust's importers: crate:: paths, super:: from siblings, the parent's mod, and the workspace's other crates", () => {
+  const { link, at } = folder({
+    "Cargo.toml": '[package]\nname = "my-crate"\nversion = "0.1.0"\n\n[workspace]\nmembers = ["tools"]\n',
+    "src/lib.rs": "pub mod net;\npub mod server;\n",
+    "src/net/mod.rs": "pub mod http;\npub mod tcp;\n",
+    "src/net/http.rs": "pub struct Client;\n",
+    "src/net/tcp.rs": "use super::http::Client;\n",
+    "src/server.rs": "use crate::net::{tcp, http};\n",
+    "src/client.rs": "fn f() -> crate::net::http::Client { todo!() }\n",
+    "src/unrelated.rs": "use crate::net::tcp;\nuse crate::net::https;\n",
+    "tools/Cargo.toml": '[package]\nname = "tools"\n',
+    "tools/src/main.rs": "use my_crate::net::http;\n",
+  });
+  const root = realpathSync.native(link.path);
+  assert.deepEqual(lsp.importersOf(at("src/net/http.rs"), root).sort(),
+    [at("src/client.rs"), at("src/net/mod.rs"), at("src/net/tcp.rs"), at("src/server.rs"), at("tools/src/main.rs")].sort());
+});
+
+test("a file many import: only so many importers are opened", () => {
+  const files: Record<string, string> = { "a.ts": "export const a = 1;\n" };
+  for (let i = 0; i < 20; i++) files[`u${i}.ts`] = 'import { a } from "./a";\n';
+  const { link, at } = folder(files);
+  assert.equal(lsp.importersOf(at("a.ts"), realpathSync.native(link.path)).length, 8);
+});
+
+test("an importer's errors that come after the edited file's are still waited for, within the budget", async () => {
+  process.env.STUB_LSP_IMPORTER_DELAY_MS = "200"; // (under the stub's noNewsMs, well over its quietMs)
+  try {
+    const { link, at } = folder({ "a.ts": "export const a = 1;\n", "b.ts": 'import { a } from "./a";\n' });
+    const said = await edit(link, at("a.ts"), "export const a = 1; // BREAK(slow to say so)\n");
+    assert.match(said?.text ?? "", /b\.ts:1:1: slow to say so .*\[imports the edited file\]/);
+  } finally { delete process.env.STUB_LSP_IMPORTER_DELAY_MS; }
+});
+
+test("an importer that never answers doesn't hold the edit past its budget", async () => {
+  process.env.STUB_LSP_IMPORTER_DELAY_MS = "5000";
+  try {
+    const { link, at } = folder({ "a.ts": "export const a = 1;\n", "b.ts": 'import { a } from "./a";\n' });
+    const t0 = Date.now();
+    const said = await edit(link, at("a.ts"), "export const a = 1; // BREAK(too late)\n");
+    const took = Date.now() - t0;
+    assert.equal(said, null);
+    assert.ok(took < 2000, `took ${took}ms`);
+  } finally { delete process.env.STUB_LSP_IMPORTER_DELAY_MS; }
+});
+
 test("in the sandbox, read-only, when this machine has one", { skip: !sandboxAvailable() && "no sandbox here" }, async () => {
   lsp.setLspSeams({ ...stub, kind: undefined });
   const { link, at } = folder({ "a.ts": "fine\n" }, { on: true });
