@@ -2,7 +2,9 @@
 // finds "errors" by rule, so no real one has to be installed.
 // - A line with ERR(message) is an error there; WARN(message) a warning.
 // - A line that imports "./x" is an error if x (open, or else on disk) has a line with BREAK(message).
-// After any change it publishes every open file, after STUB_LSP_DELAY_MS (default 10). It appends
+// After any change it publishes every open file, after STUB_LSP_DELAY_MS (default 10); a file that
+// imports another, STUB_LSP_IMPORTER_DELAY_MS later than that (default 0), as a slow project-wide
+// check would. It appends
 // "start <pid>" to STUB_LSP_LOG, if set, when it starts, and "init <initializationOptions>".
 // With STUB_LSP_ASK_CONFIG=<section> it asks for that section's settings once initialized, and logs
 // "config <answer>".
@@ -15,6 +17,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 const delay = Number(process.env.STUB_LSP_DELAY_MS ?? 10);
+const importerDelay = Number(process.env.STUB_LSP_IMPORTER_DELAY_MS ?? 0);
 if (process.env.STUB_LSP_LOG) appendFileSync(process.env.STUB_LSP_LOG, `start ${process.pid}\n`);
 const docs = new Map(); // uri → { version, text }
 let buf = Buffer.alloc(0);
@@ -97,10 +100,16 @@ function diagnose(uri) {
   });
   return out;
 }
-let timer;
+let timer, later;
+const importsOne = (uri) => /from\s+["']\.{1,2}\//.test(textOf(uri));
+const publish = (uri, d) => send({ method: "textDocument/publishDiagnostics", params: { uri, version: d.version, diagnostics: diagnose(uri) } });
 const publishAll = () => {
   clearTimeout(timer);
-  timer = setTimeout(() => { for (const [uri, d] of docs) send({ method: "textDocument/publishDiagnostics", params: { uri, version: d.version, diagnostics: diagnose(uri) } }); }, delay);
+  clearTimeout(later);
+  timer = setTimeout(() => {
+    for (const [uri, d] of docs) if (!importerDelay || !importsOne(uri)) publish(uri, d);
+    if (importerDelay) later = setTimeout(() => { for (const [uri, d] of docs) if (importsOne(uri)) publish(uri, d); }, importerDelay);
+  }, delay);
 };
 
 function handle(msg) {
