@@ -20,8 +20,9 @@
 //   folder's setting says they may run without it.
 // - A pool, one per folder (the expedition's worktree of it, if it has one) and language: started
 //   when a tool call first works in the folder, so it's warm by the first edit; stopped once it has
-//   gone IDLE_MS unused, as the embedder is; at most MAX_SERVERS at once (the one used longest ago
-//   makes room); killed when the camp exits. tsserver alone can take 0.5–2 GB on a big monorepo.
+//   gone IDLE_MS unused, as the embedder is, or when the quest's worktree it runs in comes down
+//   (stopLspServersFor); at most MAX_SERVERS at once (the one used longest ago makes room); killed
+//   when the camp exits. tsserver alone can take 0.5–2 GB on a big monorepo.
 //
 // What "new" means: each open file keeps the errors the model knows of (`known`): the ones it had
 // before the camp first looked at it, then, after each report, all it has now. Errors are told
@@ -35,6 +36,7 @@ import { basename, delimiter, dirname, extname, join, relative, resolve, sep } f
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { childEnv, gitSafeEnv, sandboxed, sandboxKind, type SandboxKind, type SandboxPlan } from "../run/sandbox.service.js";
 import { linkRoot, type Link, type LspFound } from "../projects/links.service.js";
+import { inside } from "../../utils/paths.js";
 
 export type Lang = "typescript" | "python" | "go" | "rust";
 export const LANGS: Lang[] = ["typescript", "python", "go", "rust"];
@@ -270,6 +272,8 @@ class Server {
   dead = false;      // no longer used (stopped, or it exited)
   exited = false;
   private stopping = false;
+  private onExit!: () => void;
+  readonly gone$ = new Promise<void>((r) => { this.onExit = r; }); // resolved once its process has exited
   docs = new Map<string, Doc>();
   publishes = 0;
   lastPublish = 0;
@@ -429,6 +433,7 @@ class Server {
   private ended() {
     if (this.exited) return;
     this.exited = true;
+    this.onExit();
     leaving.delete(this);
     if (!this.up && !this.stopping) failedAt.set(this.key, Date.now());
     this.gone();
@@ -826,6 +831,24 @@ export const lspServers = () => [...pool.values()].map((s) => ({ root: s.root, l
 
 // Every server, asked to stop.
 export function stopLspServers() { for (const s of [...pool.values()]) s.stop(); }
+// The servers whose folder is `root` or inside it (a quest's worktree, about to be removed), asked
+// to stop, and waited for: one still there after waitMs is killed. Others' servers keep running.
+// Stopped ones leave the pool at once, so they never count against MAX_SERVERS. Never throws.
+export async function stopLspServersFor(root: string, waitMs = 2_500): Promise<number> {
+  try {
+    const at = realOf(root);
+    const mine = [...pool.values(), ...leaving].filter((s) => inside(s.root, at));
+    if (!mine.length) return 0;
+    for (const s of mine) s.stop();
+    const wait = (ms: number) => new Promise<void>((r) => { const t = setTimeout(r, ms); t.unref?.(); });
+    const all = () => Promise.all(mine.map((s) => s.gone$));
+    await Promise.race([all(), wait(waitMs)]);
+    const late = mine.filter((s) => !s.exited);
+    for (const s of late) s.killNow();
+    if (late.length) await Promise.race([all(), wait(1_000)]);
+    return mine.length;
+  } catch { return 0; }
+}
 // Every server, killed now: the camp is exiting.
 // Those still stopping too: one stopped a moment ago may not have gone yet.
 export function killLspServersNow() { for (const s of [...pool.values(), ...leaving]) s.killNow(); }
