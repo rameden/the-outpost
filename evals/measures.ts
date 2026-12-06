@@ -1,0 +1,31 @@
+// What every run of a case records beside pass or fail, read from its trail: how much looking
+// came before the first change, and how often the folder's checks sent the work back. They are
+// what the code-intelligence cases (code.ts) are for, and cost nothing to keep for the others.
+
+import type { Moment } from "./cases.ts";
+
+/** The tools that change a file. */
+export const EDIT_TOOLS = new Set(["edit_file", "write_file", "multi_edit"]);
+/** The tools that read one. */
+export const READ_TOOLS = new Set(["read_file", "read_files"]);
+/** The camp's notice when a failed check sends a crew member back (questchecks.service.ts). */
+export const SENT_BACK = /A check failed: sending .+ back to fix it/;
+
+export type Measures = {
+  toolCalls: number;               // every tool call (the folder's own checks not counted)
+  toolsBeforeEdit: number | null;  // tool calls before the first change to a file; null when nothing was changed
+  readsBeforeEdit: number | null;  // files read before it
+  sentBack: number;                // times a failed check sent the work back
+};
+
+export function measure(trail: Moment[]): Measures {
+  const calls = trail.flatMap((m) => (m.type === "tool" && m.tool !== "check" ? [m.tool] : []));
+  const first = calls.findIndex((t) => EDIT_TOOLS.has(t));
+  const before = first < 0 ? null : calls.slice(0, first);
+  return {
+    toolCalls: calls.length,
+    toolsBeforeEdit: before ? before.length : null,
+    readsBeforeEdit: before ? before.filter((t) => READ_TOOLS.has(t)).length : null,
+    sentBack: trail.filter((m) => m.type === "notice" && SENT_BACK.test(m.text)).length,
+  };
+}

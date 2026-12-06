@@ -10,6 +10,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { enterSandbox, REPO } from "../tests/helpers/sandbox.ts";
 import type { CaseContext, Moment } from "./cases.ts";
+import { measure } from "./measures.ts";
 
 const id = process.argv[2];
 const { CASES, approvesShell } = await import("./cases.ts");
@@ -230,6 +231,8 @@ console.log("@@RESULT@@" + JSON.stringify({
   seconds, cost, tokens, models, checks, reply: result.text.slice(0, 600), declined,
   // How many turns everyone took between them, and what the judging cost (it is in `cost` too).
   turns: quests.reduce((n, q) => n + (q.turns ?? 0), 0), judgeCost, judged,
+  // Tool calls and reads before the first edit, and times the folder's checks sent the work back (evals/measures.ts).
+  measures: measure(trail), codemap: process.env.CAMP_CODEMAP === "off" ? "off" : "on",
   // A real run played again: all of its answer (kept beside the case, never in the repo), what it
   // changed, what it started without, and the throwaway folder it ran in, to look at afterwards.
   ...(captured ? { answer: result.text, changed, notSeeded, folder: sandbox, links: linkPaths } : {}),

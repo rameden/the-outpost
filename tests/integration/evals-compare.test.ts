@@ -243,3 +243,14 @@ test("the runner: trials, a baseline written, then a regression found against it
   assert.equal((third.out.match(/PASS/g) ?? []).length, 1, third.out);
   assert.match(third.out, /No clear regression\./);
 });
+
+test("the measures are kept as medians beside the rest, and left out when no trial had them", () => {
+  const s = summarise([
+    { id: "a", pass: true, turns: 4, measures: { toolCalls: 9, toolsBeforeEdit: 6, readsBeforeEdit: 3, sentBack: 0 } },
+    { id: "a", pass: true, turns: 8, measures: { toolCalls: 12, toolsBeforeEdit: null as any, readsBeforeEdit: null as any, sentBack: 1 } },
+    { id: "a", pass: false, turns: 6, measures: { toolCalls: 3, toolsBeforeEdit: 2, readsBeforeEdit: 1, sentBack: 2 } },
+    { id: "b", pass: true },
+  ]);
+  assert.deepEqual(s.a.measures, { turns: 6, toolCalls: 9, toolsBeforeEdit: 4, readsBeforeEdit: 2, sentBack: 1 });
+  assert.equal(s.b.measures, undefined);
+});

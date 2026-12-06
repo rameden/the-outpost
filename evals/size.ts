@@ -41,7 +41,7 @@ const depot = { name: "depot", files: DEPOT_FILES, verify: [TESTS] };
 // command goes through whatever shell the machine has, and Windows' doesn't know a single-quoted or
 // many-line argument. The one line that does the handing over has nothing in it either shell reads.
 const HAND_OVER = "process.exit(require(process.argv[2]).spawnSync(process.execPath,[process.argv[3],process.argv[4]],{input:Buffer.from(process.argv[1],process.argv[5]),stdio:[null,1,2]}).status??1)";
-const hidden = (script: string) => `node -e "${HAND_OVER}" -- ${Buffer.from(script.trim()).toString("base64")} child_process --input-type=module - base64`;
+export const hidden = (script: string) => `node -e "${HAND_OVER}" -- ${Buffer.from(script.trim()).toString("base64")} child_process --input-type=module - base64`;
 
 // ---------- What is recorded ----------
 const sent = (c: CaseContext) => c.trail.flatMap((m) => (m.type === "dispatch" ? [m.who] : []));
