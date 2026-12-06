@@ -177,3 +177,19 @@ test("at camp with nothing out says so", () => {
   panel(createFeedStore(), { body: leadBody, lead: true });
   expect(screen.getByText(/^No expedition is under way/)).toBeTruthy();
 });
+
+test("the quest picked by its moon is marked and brought into view; the others aren't", () => {
+  const store = started();
+  send(store, 1000, { type: "dispatch", ...scout, questId: "q2", brief: "Read the token code", expeditionId: "A" });
+  const into = vi.fn();
+  Element.prototype.scrollIntoView = into;
+  panel(store, { chosen: "A|q2" });
+  const cards = [...screen.getByLabelText("What Scout is doing").querySelectorAll<HTMLElement>(".orb-work-card")];
+  const picked = cards.find((c) => c.textContent?.includes("Read the token code"))!, other = cards.find((c) => c.textContent?.includes("Read the session code"))!;
+  expect(picked.className).toContain("on");
+  expect(picked.getAttribute("aria-current")).toBe("true");
+  expect(other.className).not.toContain(" on");
+  expect(other.hasAttribute("aria-current")).toBe(false);
+  expect(into.mock.instances[0]).toBe(picked);
+  delete (Element.prototype as Partial<Element>).scrollIntoView;
+});

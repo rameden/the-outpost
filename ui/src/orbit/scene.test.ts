@@ -70,4 +70,9 @@ test("a press lands on the nearest body under it: a small one still has a finger
   expect(hit(spots, { x: 574, y: 300 })).toBe("scout"); // off its 4px disc, within a finger of it
   expect(hit(spots, { x: 925, y: 310 })).toBe("scribe");
   expect(hit(spots, { x: 740, y: 80 })).toBe(null);
+  // A moon close by its planet catches only within its own few pixels, so the planet's edge is still the planet's.
+  const moon = [{ id: "scout", x: 100, y: 100, r: 10 }, { id: "moon:scout:0", x: 117, y: 100, r: 2, finger: 7 }];
+  expect(hit(moon, { x: 118, y: 101 })).toBe("moon:scout:0");
+  expect(hit(moon, { x: 108, y: 100 })).toBe("scout"); // on the planet's edge, nine from the moon
+  expect(hit(moon, { x: 110, y: 112 })).toBe("scout"); // off the moon's few pixels, within a finger of the planet
 });

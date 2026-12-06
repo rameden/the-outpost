@@ -3,7 +3,7 @@
 // say something to an expedition or stop it, and send them something new (Act.tsx). Below that,
 // what they carry: each skill and connector, which is what their satellites are.
 
-import { useMemo, type ReactNode, type RefObject } from "react";
+import { useEffect, useMemo, useRef, type ReactNode, type RefObject } from "react";
 import { Icon } from "../components/bits.tsx";
 import type { CrewStatus, QuestOut } from "../feed/reducer.ts";
 import { useFeed, type FeedStore } from "../feed/store.ts";
@@ -67,9 +67,10 @@ function Kit({ name, kit, picked, onPick }: { name: string; kit: KitItem[]; pick
 // make: the HD view's world maker for this one, when HD is on. live: this is the real camp as it is now, so it can be
 // acted on (a demo or a replay can only be watched). owns: whether a decision asked by that name is this one's to show
 // (the Quartermaster's panel takes any that nobody in the sky asked). onSent: something was sent to them from here.
-export function Panel({ body, lead, nth, xp, store, st, bearing, make, live, clock, kit, picked, onPick, spend, limit, owns, onSent, onBack, onOpenAgent, onOpenQuest, onOpenConversation }: {
+// chosen: the quest picked by its moon (expedition|quest), marked and brought into view.
+export function Panel({ body, lead, nth, xp, store, st, bearing, make, live, clock, kit, picked, onPick, chosen = null, spend, limit, owns, onSent, onBack, onOpenAgent, onOpenQuest, onOpenConversation }: {
   body: Body; lead: boolean; nth: number; xp: number | null; store: FeedStore; st: CrewStatus; bearing: RefObject<HTMLElement | null>; make?: ReactNode;
-  live: boolean; clock: () => number; kit: KitItem[]; picked: string | null; onPick: (id: string | null) => void;
+  live: boolean; clock: () => number; kit: KitItem[]; picked: string | null; onPick: (id: string | null) => void; chosen?: string | null;
   spend: { cost: number; share: number } | null; limit: { label: string; used: number } | null; owns: (who: string) => boolean; onSent: () => void;
   onBack: () => void; onOpenAgent?: (id: string) => void; onOpenQuest?: (q: QuestOut) => void; onOpenConversation?: (id: string) => void;
 }) {
@@ -81,6 +82,12 @@ export function Panel({ body, lead, nth, xp, store, st, bearing, make, live, clo
   const runs = useMemo(() => runsOf({ items, open }, body.name), [items, open, body.name]);
   const asks = useMemo(() => (live ? asksOf({ items, asks: waiting }, owns) : []), [live, items, waiting, owns]);
   const now = useNow(out.length + runs.length > 0, clock);
+  // The quest picked by its moon comes into view (the cards above it may be long).
+  const cards = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const card = chosen ? [...(cards.current?.querySelectorAll<HTMLElement>("[data-quest]") ?? [])].find((el) => el.dataset.quest === chosen) : undefined;
+    card?.scrollIntoView?.({ block: "nearest", behavior: "smooth" });
+  }, [chosen]);
   // Each expedition is spoken to or stopped from one place: its own card if it has one here, else the first of its quests.
   const handed = new Set(runs.map((r) => r.expId));
   const hand = (expId: string) => { if (!live || handed.has(expId)) return null; handed.add(expId); return <Hand expId={expId} />; };
@@ -100,14 +107,14 @@ export function Panel({ body, lead, nth, xp, store, st, bearing, make, live, clo
         {lead ? <div><dt>Place</dt><dd>The sun</dd></div>
           : <div><dt>Orbit</dt><dd>{nth + 1} out · a lap every {Math.round(lapOf(nth))}s · <span ref={bearing} title="Where it is round the sun, clockwise from due right">000°</span></dd></div>}
       </dl>
-      <div className="orb-p-body">
+      <div className="orb-p-body" ref={cards}>
         <Decisions asks={asks} />
         {make}
         {out.length > 0 && <h4>{out.length === 1 ? `Out on ${an("quest")}` : `${out.length} ${w("quests")} out`}</h4>}
         {out.map((q) => {
-          const quiet = stalled(q, now);
+          const quiet = stalled(q, now), key = `${q.expId}|${q.id}`, on = chosen === key;
           return (
-            <article key={`${q.expId}|${q.id}`} className={cx("orb-work-card", q.waiting && "st-waiting", quiet && "st-stalled")}>
+            <article key={key} data-quest={key} aria-current={on || undefined} className={cx("orb-work-card", q.waiting && "st-waiting", quiet && "st-stalled", on && "on")}>
               <div className="orb-w-head">{q.step ? <b className="orb-step" title={`Step ${q.step} of the plan`}>{q.step}</b> : null}<span>{q.brief || cap(an("quest"))}</span><time>{took((now - q.started) / 1000)}</time></div>
               <p className="orb-w-doing">{q.waiting ? "Waiting for your OK" : quiet ? `${quietFor(q, now)}. ${q.line}` : q.line}</p>
               <Log lines={q.log} />
