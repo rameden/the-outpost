@@ -23,6 +23,7 @@ import { STATUS_CODES } from "node:http";
 import type { BrowserTab } from "../shared/browser.js";
 import { CAMP_ROOT, pageOf, type Handler, type Tool } from "./tools.tool.js";
 import { w } from "../services/crew/words.service.js";
+import { outputsDir } from "../config/paths.js";
 import { ask } from "../services/run/ask.service.js";
 import { approvalNow } from "../services/run/shell.service.js";
 import { currentRunKey, isUnattended } from "../services/run/context.service.js";
@@ -198,7 +199,7 @@ export function browserFor(self: string, o: { root?: string } = {}): Tool[] {
       async ({ full }) => {
         const shot = await B.crewCapture(me(), full === true);
         const ext = shot.type === "png" ? "png" : "jpg";
-        const rel = `camp/agents/${self}/outputs/browser/${B.shotName(shot.url, new Date()).replace(/\s+/g, "-")}${shot.full ? "-full" : ""}.${ext}`;
+        const rel = `${outputsDir(self)}/browser/${B.shotName(shot.url, new Date()).replace(/\s+/g, "-")}${shot.full ? "-full" : ""}.${ext}`;
         const abs = resolve(root, rel);
         mkdirSync(dirname(abs), { recursive: true });
         writeFileSync(abs, Buffer.from(shot.data, "base64"));

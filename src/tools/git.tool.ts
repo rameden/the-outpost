@@ -24,6 +24,7 @@ import { clipOutput } from "../utils/tool-output.js";
 import { currentSignal } from "../services/run/context.service.js";
 import { gitFilterOverrides, gitSafeEnv } from "../services/run/sandbox.service.js";
 import { w } from "../services/crew/words.service.js";
+import { CAMP } from "../config/paths.js";
 
 export const GIT_SUBCOMMANDS = ["status", "diff", "log", "show", "blame"] as const;
 type Sub = (typeof GIT_SUBCOMMANDS)[number];
@@ -40,7 +41,7 @@ const STATUS_VERBOSE = /^(--verbose|-[a-zA-Z]*v)/;
 const SECRET_EXCLUDES = [
   "**/.env*", "**/*.pem", "**/*.key", "**/id_rsa*", "**/id_ed25519*", "**/id_ecdsa*", "**/.netrc", "**/.npmrc", "**/.pypirc",
   "**/.git-credentials", "**/credentials", "**/credentials.json", "**/*.p12", "**/*.pfx", "**/.ssh/**", "**/.aws/**", "**/.gnupg/**",
-  "camp/**", // the camp's own records: agents' memory and sessions, your settings (gitignored, but just in case)
+  `${CAMP}/**`, // the camp's own records: agents' memory and sessions, your settings (gitignored, but just in case)
 ].map((g) => `:(exclude,glob,icase)${g}`);
 
 // Why an argument isn't allowed, or null when it's fine.
