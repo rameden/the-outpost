@@ -25,8 +25,9 @@ import { writeJsonAtomic } from "../../utils/atomic.js";
 import { gitSafeEnv } from "./sandbox.service.js";
 import { OUTPOST } from "../../config/outpost.js";
 import { archiveDir } from "../../stores/archive.store.js";
+import { campDir } from "../../config/paths.js";
 
-export const CHECKPOINTS_DIR = join("camp", "checkpoints");
+export const CHECKPOINTS_DIR = campDir("checkpoints");
 const MAX_SNAPSHOT_BYTES = 5_000_000;
 const KEEP = 60; // expeditions with checkpoints kept on disk
 
@@ -213,7 +214,7 @@ async function takeSnapshot(id: string, root: string, shown: string, gitDir?: st
 // repository of its own (or is one the camp ignores), so before the expedition's first command
 // it's recorded in a private repository of the camp's, and what commands changed there shows up
 // in View changes and Undo like the rest. Build output and dependencies are left out.
-export const SHELL_SNAPSHOTS_DIR = join("camp", "shell-snapshots");
+export const SHELL_SNAPSHOTS_DIR = campDir("shell-snapshots");
 const SHADOW_LEAVE_OUT = ["node_modules/", ".venv/", "venv/", "__pycache__/", "dist/", "build/", "out/", "target/", ".vite/", ".cache/", ".parcel-cache/",
   "coverage/", ".next/", ".nuxt/", ".turbo/", ".svelte-kit/", "*.log", "*.zip", "*.tar", "*.tgz", "*.gz", "*.7z", "*.mp4", "*.mov", "*.webm", "*.wasm", ".DS_Store"];
 export function snapshotFolderBeforeShell(folder: string, shown: string): Promise<void> {

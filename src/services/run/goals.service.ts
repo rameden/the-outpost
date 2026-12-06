@@ -21,8 +21,9 @@
 import { readJsonFile, writeJsonAtomic } from "../../utils/atomic.js";
 import { emit } from "./events.service.js";
 import { askSmall } from "../../providers/small.provider.js";
+import { campFile } from "../../config/paths.js";
 
-export const GOALS_PATH = "camp/goals.json";
+export const GOALS_PATH = campFile("goals.json");
 export const DEFAULT_MAX_ROUNDS = 10;
 export const MAX_ROUNDS_LIMIT = 50;
 export const MAX_JUDGE_MISSES = 3;

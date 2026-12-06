@@ -21,8 +21,9 @@ import { autoApproval } from "./shell.service.js";
 import type { Tool, ToolOutput } from "../../tools/tools.tool.js";
 import { DAY_MS as DAY } from "../../utils/time.js";
 import { oncePerCamp } from "../../utils/throttle.js";
+import { campDir } from "../../config/paths.js";
 
-export const OPS_DIR = "camp/ops";
+export const OPS_DIR = campDir("ops");
 // The tools whose calls change something outside the conversation.
 export const JOURNALED = new Set(["bash", "write_file", "edit_file", "post_review", "describe_pull_request", "generate_image", "browser_click", "browser_type", "browser_key", "figma_comment", "bug_report_replay"]);
 // A command that only reads, or checks (tests, linters, builds, type checks), is run afresh every
