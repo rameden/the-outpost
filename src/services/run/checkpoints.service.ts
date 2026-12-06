@@ -118,7 +118,7 @@ function keepIndex(base: GitEnv, index: string, tmp: string) {
 // the plain one is for View changes and Undo, which you're waiting on anyway.
 async function treeNowAsync(root: string, base: GitEnv = {}): Promise<string> {
   const git = gitAsync;
-  const tmp = join(tmpdir(), `mae-index-${randomUUID()}`);
+  const tmp = join(tmpdir(), `outpost-index-${randomUUID()}`);
   try {
     const index = resolve(root, await git(root, ["rev-parse", "--git-path", "index"], base));
     if (existsSync(index)) { copyFileSync(index, tmp); const st = statSync(index); utimesSync(tmp, st.atime, st.mtime); }
@@ -139,7 +139,7 @@ async function commitOfAsync(root: string, tree: string, ref: string, base: GitE
   return commit;
 }
 function treeNow(root: string, base: GitEnv = {}): string {
-  const tmp = join(tmpdir(), `mae-index-${randomUUID()}`);
+  const tmp = join(tmpdir(), `outpost-index-${randomUUID()}`);
   try {
     const index = resolve(root, gitIn(root, ["rev-parse", "--git-path", "index"], base));
     // The copy keeps the index's own times: git trusts a file's cached details only when the file
