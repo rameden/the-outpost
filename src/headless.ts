@@ -23,6 +23,7 @@
 //   --link <dir>          the task's folder, linked for writing (the home folder too, here)
 //   --cmd-timeout <s>     how long one shell command may run, in seconds (otherwise 120)
 //   --budget <usd>        stop the run when it has spent this much
+//   --model <id>          the model the whole crew runs on (otherwise each one's default)
 //   --trajectory <file>   write what it did there, as an ATIF trajectory (Harbor's format)
 // With --agent artificer it's the Artificer alone; without --agent, the whole crew.
 //   echo "…" | npm run headless -- --bench --json --link "$PWD" --trajectory /logs/trajectory.json -
@@ -43,11 +44,11 @@ import { benchPreface, enterBench, setUpBench, writeTrajectory } from "./service
 
 export type HeadlessArgs = {
   task: string; json: boolean; approvePlan: boolean; project?: string; worktrees: string[]; agent?: string; quiet: boolean;
-  bench?: boolean; link?: string; cmdTimeoutSec?: number; budgetUsd?: number; trajectory?: string;
+  bench?: boolean; link?: string; cmdTimeoutSec?: number; budgetUsd?: number; trajectory?: string; model?: string;
 };
 
 const positive = (flag: string, v: string) => { const n = Number(v); if (!(n > 0)) throw new Error(`${flag} needs a number above 0.`); return n; };
-const BENCH_FLAGS = [["link", "--link"], ["trajectory", "--trajectory"], ["cmdTimeoutSec", "--cmd-timeout"], ["budgetUsd", "--budget"]] as const;
+const BENCH_FLAGS = [["link", "--link"], ["trajectory", "--trajectory"], ["cmdTimeoutSec", "--cmd-timeout"], ["budgetUsd", "--budget"], ["model", "--model"]] as const;
 
 export function parseArgs(argv: string[]): HeadlessArgs | { error: string } {
   const out: HeadlessArgs = { task: "", json: false, approvePlan: false, worktrees: [], quiet: false };
@@ -65,6 +66,7 @@ export function parseArgs(argv: string[]): HeadlessArgs | { error: string } {
       else if (a === "--bench") out.bench = true;
       else if (a === "--link") out.link = value();
       else if (a === "--trajectory") out.trajectory = value();
+      else if (a === "--model") out.model = value();
       else if (a === "--cmd-timeout") out.cmdTimeoutSec = positive(a, value());
       else if (a === "--budget") out.budgetUsd = positive(a, value());
       else if (a.startsWith("--")) return { error: `Unknown flag ${a}.` };
@@ -186,4 +188,4 @@ async function main() {
   process.exit(exitCode(r.status));
 }
 
-if (process.argv[1] && /headless\.(ts|js)$/.test(process.argv[1])) void main();
+if (process.argv[1] && /headless\.(ts|js|mjs)$/.test(process.argv[1])) void main();

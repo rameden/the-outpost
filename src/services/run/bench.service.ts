@@ -24,13 +24,13 @@ import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, 
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { readBlob, readTrace, TRACE_DIR } from "../../stores/trace.store.js";
-import { campOf } from "../../config/paths.js";
+import { CODE_ROOT, campOf } from "../../config/paths.js";
 
 export const CONTAINER_MARKER = "/.dockerenv";
-// Outpost's own folder: the checkout, or where a bundle was unpacked (B2). Its skills/ go into the camp.
-const CODE_ROOT = resolve(import.meta.dirname, "..", "..", "..");
+// Outpost's own folder (CODE_ROOT, the nearest package.json up): the checkout, or where the bench
+// bundle was unpacked (scripts/headless-build.ts). Its skills/ go into the camp.
 
-export type BenchOptions = { link?: string; cmdTimeoutSec?: number; budgetUsd?: number; trajectory?: string };
+export type BenchOptions = { link?: string; cmdTimeoutSec?: number; budgetUsd?: number; trajectory?: string; model?: string };
 
 // Why a bench run won't start here, or null when it may. God mode in a throwaway container is the
 // point; on a laptop it would be every command the model thinks of, run as you.
@@ -43,6 +43,8 @@ export function containerRefusal(env: NodeJS.ProcessEnv = process.env, exists: (
 // The skills that come with Outpost: the ones git tracks in a checkout (not ones imported or
 // proposed since), or the whole skills/ folder of a bundle, which has no git.
 function shippedSkills(root: string): string[] | null {
+  // (A bundle is never a checkout of its own, even when it's unpacked inside one.)
+  if (!existsSync(join(root, ".git"))) return null;
   try {
     return execFileSync("git", ["ls-files", "-z", "skills"], { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).split("\0").filter(Boolean);
   } catch { return null; }
@@ -75,13 +77,15 @@ export function enterBench(o: BenchOptions = {}, env: NodeJS.ProcessEnv = proces
   return dir;
 }
 
-// Inside the camp, once enterBench has moved there: god mode, the budget, the task's folder linked
-// for writing. Returns the link's name, when there is one.
+// Inside the camp, once enterBench has moved there: god mode, the budget, the model every crew
+// member runs on, the task's folder linked for writing. Returns the link's name, when there is one.
 export async function setUpBench(o: BenchOptions): Promise<string | undefined> {
-  const { setApprovalLevel, setBudgetUsd } = await import("../outposts/settings.service.js");
+  const { setAgentSettings, setApprovalLevel, setBudgetUsd } = await import("../outposts/settings.service.js");
   const { addLink } = await import("../projects/links.service.js");
+  const { CREW_IDS } = await import("../crew/crew.service.js");
   setApprovalLevel("god");
   if (o.budgetUsd) setBudgetUsd(o.budgetUsd);
+  if (o.model) for (const id of CREW_IDS) setAgentSettings(id, { model: o.model });
   return o.link ? addLink(o.link, "write", process.cwd(), { bench: true }).name : undefined;
 }
 

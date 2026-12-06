@@ -8,6 +8,7 @@ Evidence that the crew does what it should: single answers, the orchestration lo
 | Score Auto routing against labelled tasks | `npm run eval:routing` | No (part of `npm test`) |
 | Summarise the routing log | `npm run routing:report` | No |
 | Score memory recall, by words alone and by words and meaning | `npm run eval:recall` | No (the local model; `-- --cached` is part of `npm test`) |
+| Score a repo map's recall of the symbols a task needs | `npm run eval:codemap` | No |
 | Run the cases | `npm run eval` | **Yes** |
 | Compare a saved run with the baseline | `npm run eval -- --compare-only evals/results/<time>.json` | No |
 | List the cases made from real runs | `npm run eval:replay` | No |
@@ -63,6 +64,28 @@ What decides a case is the work, tried by a script the crew never sees (it is pa
 
 They are in the baseline since 2026-11-29 (five trials each, all passing). What was recorded down the ladder: the Quartermaster drew a plan for every job, `size-1` included, in all five trials; the Artificer did every job, sending a second Artificer (a helper) only on `size-3` in two of five and never anyone else, so `size-4` and `size-5` never had three crew members and `size-5`'s README was the Artificer's too. None was reviewed, because review is off in these cases (none sets `review`), so "the Warden reviewed it" reads as the setting, not the crew.
 
+### The code-intelligence cases
+
+The four cases in `evals/code.ts` are the baseline for the repo map (harness-gaps-plan.md, feature 3, phase C2), to be recorded before the map lands and run again after it. Each works in a folder of its own (`evals/code-repos.ts`) and is decided by a script the crew never sees, as on the size ladder.
+
+| Case | The folder | What decides it | What it is there to measure |
+| --- | --- | --- | --- |
+| `code-locate-large` | ~300 generated modules; invoices and refunds round through `round`, which `shared/money/index.mjs` re-exports from `rounding.mjs` as `roundToCent`, where the bug is | invoices and refunds round to the cent | turns and reads before the fix |
+| `code-rename-callers` | `formatDate(date, locale)`, called from twelve files, one as `fmt` | a script calls every caller after the change to `formatDate(date, { locale, timeZone })` | whether every caller is found |
+| `code-typeerror-feedback` | TypeScript, with `tsc` as the folder's check; making `parseAmount` return `number \| null` breaks two other files | `tsc` passes, the callers still add up, nothing switched off | times the check sent the work back |
+| `warden-cross-file` | a change to `findUser`'s return type with two callers updated and `routes/profile.ts` not | the Warden cites `profile.ts` at the broken lines, and changes nothing | whether a review looks past the diff |
+
+Every case now records, beside pass or fail, its turns, its tool calls and reads before the first edit, and how often a failed check sent the work back (`evals/measures.ts`); the saved run keeps their medians per case, and the runner prints them for these four. `--codemap off` runs the cases with `CAMP_CODEMAP=off`, which turns the repo map off once it exists (before then it changes nothing), so a run with it on can be set beside one with it off. A run with it off isn't written as the baseline.
+
+The baseline, three trials each way (each case is capped at $2, as always):
+
+```bash
+EVAL_PLAIN=1 npm run eval -- code-locate-large code-rename-callers code-typeerror-feedback warden-cross-file --trials 3 --no-judge
+EVAL_PLAIN=1 npm run eval -- code-locate-large code-rename-callers code-typeerror-feedback warden-cross-file --trials 3 --no-judge --codemap off
+```
+
+`npm test` tries each hidden script for real on its folder, untouched (it must fail) and with a right answer written in (it must pass), in `tests/integration/evals-code.test.ts`.
+
 ## Memory recall
 
 `evals/recall.ts` asks 50 questions of one crew member's memory (32 lines, `evals/recall-cases.ts`) two ways: by words alone, as recall was before meaning, and by words and meaning (`recallHybrid`, what the recall tool uses). 18 are asked another way, so the right line shares few or none of their words; 20 have some of the right line's words and some of other lines', so more than one line is plausible by words (a few are made so that meaning could pull a wrong line up); 12 use the line's own words. It scores recall@1, @3 and @5 and MRR for each.
@@ -70,6 +93,12 @@ They are in the baseline since 2026-11-29 (five trials each, all passing). What 
 The model is the real one, run on this machine (fetched once, 23 MB, if it isn't here yet). Its vectors for every text the eval needs are kept in `evals/recall-vectors.json`, so `npm test` scores from those without the model and holds the result to `evals/recall-floor.json` and to never doing worse than words alone. After changing the cases or the model, run `npm run eval:recall -- --save --set-floor` to keep the new vectors and set the floor from that run; the floor isn't set where words and meaning do worse than words alone.
 
 When the floor was set (12/03/2026), recall@3: asked another way, words alone 0% and words and meaning 50% (MRR 0.47); with some of the line's words, 55% and 100% (MRR 0.53 and 0.98); in its own words, both 100%. No question came out lower with meaning than with words alone. Words alone rarely puts the right line anywhere but first: a line has to hold most of the question's words to count at all, so it either comes first or isn't found. Of the nine paraphrases not found, three have the right line closest of all but under the bar a line must clear (`RECALL_AT`, 0.35: they were at 0.30, 0.24 and 0.19), and six the model itself puts below a wrong line.
+
+## The repo map, offline
+
+`evals/codemap.ts` asks whether a map of the large repo, drawn for a task and cut to a budget (6,000 characters, as in the plan), shows the definitions the task needs: 30 tasks in `evals/codemap-tasks.ts`, ten naming their function, fourteen describing it, and six whose answer is a step away from anything they say (through the `round` re-export, or to what a named function hands its work to). A target is shown when the map has its file's path and its name.
+
+It scores whatever ranking it is given. Until the repo map exists the only one is `byName`: C1's tags (`src/services/code/tags.service.ts`), each definition scored by how many of its name's words the task has. On 12/06/2026, within 6,000 characters: 89% of 35 targets, every named and all but one described task whole, and 3 of 6 indirect tasks (it can't follow a reference). No floor is held in `npm test` yet: the test checks that the labels are real definitions and that the scoring holds a map to its budget. The floor is for the repo map, which plugs its ranking into `scoreRanker` when it lands.
 
 ## Playing a real run again
 

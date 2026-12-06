@@ -3,10 +3,10 @@
 import { test, after, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
-import { enterSandbox } from "../../../tests/helpers/sandbox.ts";
+import { enterSandbox, NEEDS_SH } from "../../../tests/helpers/sandbox.ts";
 import { startFakeApi, type Reply } from "../../../tests/helpers/fake-api.ts";
 
-enterSandbox("agent");
+const camp = enterSandbox("agent");
 let script: (body: any) => Reply | Promise<Reply> = () => ({ text: "ok" });
 const api = await startFakeApi((body) => script(body));
 process.env.ANTHROPIC_BASE_URL = api.url; // must be set before agent.service.ts loads
@@ -198,4 +198,46 @@ test("a plain chat sends its persona, then the camp's rules, and nothing of a cr
   assert.doesNotMatch(system[1].text, /Sign every commit/, "not a crew member: no rules of its own");
   assert.match(system.at(-1).text, /TOLD THIS/);
   assert.doesNotMatch(system.map((b: any) => b.text).join("\n"), /commit-message steps|## Your skills/);
+});
+
+test("on the API runtime, a folder's Stop hooks run when the model stops calling tools: a ✗ goes back to it, twice at most", { skip: NEEDS_SH }, async () => {
+  const { mkdtempSync, realpathSync, rmSync, writeFileSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const { addLink, setLinkHooks } = await import("../projects/links.service.ts");
+  const { writeFileFor } = await import("../../tools/tools.tool.ts");
+  const { MAX_STOP_CHECKS } = await import("./agent.service.ts");
+  const folder = realpathSync.native(mkdtempSync(join(tmpdir(), "agent-stop-")));
+  const scripts = realpathSync.native(mkdtempSync(join(tmpdir(), "agent-stop-hooks-")));
+  const marks = join(scripts, "marks.txt"), hook = join(scripts, "stop.mjs");
+  try {
+    const link = addLink(folder, "write", camp);
+    const artificer = { id: "artificer" as const, name: "Artificer", emoji: "🔨", role: "test", persona: "test", tools: [writeFileFor("artificer")], skillDirs: [] };
+    const run = async (id: string, body: string) => {
+      writeFileSync(marks, "");
+      writeFileSync(hook, `import { readFileSync, appendFileSync } from "node:fs";\nconst call = JSON.parse(readFileSync(0, "utf8"));\nappendFileSync(${JSON.stringify(marks)}, String(call.stop_hook_active) + "\\n");\n${body}\n`);
+      setLinkHooks(link.name, [{ event: "Stop", command: `node "${hook}"` }]);
+      api.seen.length = 0;
+      let turn = 0;
+      script = () => (turn++ === 0 ? { tools: [{ name: "write_file", input: { path: `links/${link.name}/${id}.txt`, content: "x" } }] } : { text: "done" });
+      const r = await withExpedition({ id }, () => runAgent(artificer as any, "Write the file", { plain: true }));
+      return { r, hooks: readFileSync(marks, "utf8").split("\n").filter(Boolean), asked: api.seen.length };
+    };
+
+    // One that never passes: run twice, the model told each time, then it's over (the quest's checks have it from there).
+    const never = await run("e-stop-never", `process.stderr.write("the tests are red"); process.exit(2);`);
+    assert.equal(never.r.status, "done");
+    assert.deepEqual(never.hooks, ["false", "true"]);
+    assert.equal(MAX_STOP_CHECKS, 2);
+    assert.equal(never.asked, 2 + MAX_STOP_CHECKS, "the write, the first stop, and one more turn for each ✗");
+    assert.match(JSON.stringify(api.seen[2].body.messages.at(-1)), /hooks this folder runs when you're done found something[\s\S]*✗ hook: node [\s\S]*the tests are red/);
+
+    // One that passes: run once, and the run ends there.
+    const fine = await run("e-stop-fine", "");
+    assert.deepEqual(fine.hooks, ["false"]);
+    assert.equal(fine.asked, 2);
+  } finally {
+    rmSync(folder, { recursive: true, force: true });
+    rmSync(scripts, { recursive: true, force: true });
+  }
 });

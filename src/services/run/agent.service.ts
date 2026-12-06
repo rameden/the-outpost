@@ -31,7 +31,7 @@ import { currentExpeditionId, currentLedger, currentQuestId, currentReplyTo, cur
 import { autoLabel, parseChoice, profileTask, RequestSizer, routeId, type Decision, type Route } from "../routing/routing.service.js";
 import { TaskRouter, Verification, autoMode, coolDown, gradeOf, lastRouteOf, logOutcome, noteOutcome, tierOf, type RouteStep, type RouteUse } from "../routing/autoroute.service.js";
 import { OpJournal, campClosing, journaled } from "./oplog.service.js";
-import { hooked } from "./hooks.service.js";
+import { hooked, stopBrief, stopHooksFor } from "./hooks.service.js";
 import { RunStore, resumeMessages, transcriptText, SENT_BACK_NOTE } from "../../stores/runstore.store.js";
 import { compact, tokensOf } from "./compaction.service.js";
 import { spillOutput } from "../../stores/spill.store.js";
@@ -60,6 +60,7 @@ export type { Effort } from "../outposts/settings.service.js";
 const MAX_TOKENS = 32_000; // replies stream, so long ones can't time out; thinking counts against this too
 const MAX_RETRY_AFTER_MS = 30_000; // the longest a pinned model's "try again in…" is honoured between tries; past that the run says so instead of sitting
 const MAX_CUTOFFS = 3;     // give up if a character keeps hitting the token limit
+export const MAX_STOP_CHECKS = 2; // times the API loop runs a folder's Stop hooks when the model stops (the quest's checks run them after that)
 
 // How much a model's context holds, in tokens. Tests make it small.
 let contextForTests: number | null = null;
@@ -417,6 +418,7 @@ export async function runAgent(
   const usage: Usage = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
   let lastText = "";
   let cutoffs = 0;
+  let stopChecks = 0;
   let turn = 0;
   let spentHere = 0;      // what this run's replies cost, attempt by attempt
   let fellBack = false;   // another model carried on for at least one reply
@@ -957,6 +959,18 @@ export async function runAgent(
       // No tool requested: this character is done, unless the user said something in the meantime.
       if (resp.stop_reason !== "tool_use") {
         const said = takeSteer();
+        // A linked folder's Stop hooks, here as well as with the quest's checks: a ✗ goes back to the
+        // model before it reports. Twice at most, so a hook that never passes can't keep it here.
+        if (!said && stopChecks < MAX_STOP_CHECKS && (opts.depth ?? 0) < 2 && !signal?.aborted) {
+          const stop = await stopHooksFor(currentRunKey(), { who: me, depth: me.depth + 1, crew: spec.id, again: stopChecks > 0 });
+          if (stop?.failed && !signal?.aborted) {
+            stopChecks++;
+            emit({ type: "notice", ...me, text: `🔁 A Stop hook failed: ${spec.name} carries on to fix it (${stopChecks} of ${MAX_STOP_CHECKS}).` });
+            add({ role: "user", content: stopBrief(stop.text) });
+            continue;
+          }
+          stopChecks = MAX_STOP_CHECKS; // passed (or nothing to run): not again in this run
+        }
         if (!said) return finish("done");
         const steerMsg: Anthropic.MessageParam = { role: "user", content: said };
         add(steerMsg);
