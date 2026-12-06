@@ -1,18 +1,22 @@
 // Hooks on the crew's tool calls (hooks.service.ts): what a hook's exit code and output mean, a
 // hook run for real with the call on its stdin, and a linked folder's hooks around write_file and
-// bash: a block, a rewritten input, a hook that fails, and a formatter after an edit.
+// bash: a block, a rewritten input, a hook that fails, and a formatter after an edit. And the hooks a
+// repository declares in .outpost/hooks.json: off until trusted, off again once the file changes,
+// read from the linked folder only, never written by the crew, and run in the sandbox.
 import { test, after, beforeEach } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync, existsSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync, existsSync, appendFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { enterSandbox, NEEDS_SH } from "../../../tests/helpers/sandbox.ts";
+import { enterSandbox, NEEDS_SH, REPO } from "../../../tests/helpers/sandbox.ts";
 
 const camp = enterSandbox("hooks");
-const { cleanHooks, matches, readOutcome, runHook, hooked } = await import("./hooks.service.ts");
-const { addLink, setLinkHooks, loadLinks } = await import("../projects/links.service.ts");
+const { cleanHooks, matches, readOutcome, runHook, hooked, hooksOf, hookSandbox, repoHooksOf } = await import("./hooks.service.ts");
+const { addLink, setLinkHooks, setTrustedHooks, loadLinks, findLink } = await import("../projects/links.service.ts");
+const { onEvent } = await import("./events.service.ts");
+const { sandboxAvailable } = await import("./sandbox.service.ts");
 const { OpJournal, journaled } = await import("./oplog.service.ts");
-const { rl, writeFileFor, bashFor } = await import("../../tools/tools.tool.ts");
+const { rl, writeFileFor, bashFor, campPath } = await import("../../tools/tools.tool.ts");
 const { withExpedition, withQuest } = await import("./context.service.ts");
 after(() => rl.close());
 
@@ -31,7 +35,7 @@ const me = { who: "Artificer", emoji: "🔨", depth: 0 };
 const write = hooked(writeFileFor("artificer"), me, "artificer");
 const inQuest = <T>(fn: () => Promise<T>) => withExpedition({ id: "exp-hooks" }, () => withQuest("q-hooks", fn));
 
-beforeEach(() => setLinkHooks(link.name, []));
+beforeEach(() => { setLinkHooks(link.name, []); setTrustedHooks(link.name, null); rmSync(join(folder, ".outpost"), { recursive: true, force: true }); });
 
 test("what an exit code and output mean: 0 is fine, 2 blocks with stderr, anything else is the hook's own failure", () => {
   const ran = (code: number | null, stdout = "", stderr = "", ended: string | null = null) => readOutcome({ code, stdout, stderr, ended });
@@ -161,4 +165,100 @@ test("PostEdit: what it prints goes on the result, and a formatter that changes 
   // A write that changed nothing runs no PostEdit hooks.
   const same = String(await inQuest(() => write.run!({ path: `${L}/c.txt`, content: "QUIET" })));
   assert.equal(same, "Wrote 5 chars to " + `${L}/c.txt`);
+});
+
+// ---------- .outpost/hooks.json ----------
+
+const repoFile = join(folder, ".outpost", "hooks.json");
+const declare = (hooks: unknown, dir = folder) => { mkdirSync(join(dir, ".outpost"), { recursive: true }); writeFileSync(join(dir, ".outpost", "hooks.json"), JSON.stringify(hooks, null, 2)); };
+const now = () => findLink(link.name)!;
+const feed = () => { const said: string[] = []; const off = onEvent((e: any) => { if (e.type === "notice") said.push(e.text); }); return { said, off }; };
+
+test("a repository's hooks file: what it says, and its state as trust is given and the file changes", () => {
+  assert.equal(repoHooksOf(now()), null);
+  declare({ hooks: [{ event: "PostEdit", command: "fmt" }, { event: "Nope", command: "x" }] });
+  const first = repoHooksOf(now())!;
+  assert.equal(first.state, "untrusted");
+  assert.deepEqual([first.hooks, first.dropped], [[{ event: "PostEdit", command: "fmt" }], 1]);
+  assert.match(first.sha256!, /^[0-9a-f]{64}$/);
+  setTrustedHooks(link.name, first.sha256!);
+  assert.equal(repoHooksOf(now())!.state, "trusted");
+  assert.deepEqual(hooksOf(now()), [{ event: "PostEdit", command: "fmt", repo: true }]);
+  appendFileSync(repoFile, "\n"); // the smallest change is a change
+  assert.equal(repoHooksOf(now())!.state, "changed");
+  assert.deepEqual(hooksOf(now()), []);
+  writeFileSync(repoFile, "{ not json");
+  assert.equal(repoHooksOf(now())!.state, "unreadable");
+  assert.deepEqual(hooksOf(now()), []);
+});
+
+test("an untrusted file's hooks don't run, and the feed says they're off", { skip: NEEDS_SH }, async () => {
+  const marks = join(scripts, "repo-untrusted.txt");
+  declare([{ event: "PreToolUse", command: script("repo-mark", `appendFileSync(${JSON.stringify(marks)}, "ran\\n");`) }]);
+  const { said, off } = feed();
+  try { await withExpedition({ id: "exp-untrusted" }, () => withQuest("q", () => write.run!({ path: `${L}/u.txt`, content: "u" }))); } finally { off(); }
+  assert.equal(readFileSync(join(folder, "u.txt"), "utf8"), "u");
+  assert.equal(existsSync(marks), false);
+  assert.ok(said.some((t) => /\.outpost\/hooks\.json declares hooks\. They're off until you trust/.test(t)), said.join("\n"));
+});
+
+test("a trusted file's hooks run; a changed hash turns them off, and the feed says so, until it's trusted again", { skip: NEEDS_SH }, async () => {
+  const marks = join(scripts, "repo-trusted.txt");
+  const hook = { event: "PreToolUse", command: script("repo-mark2", `appendFileSync(${JSON.stringify(marks)}, "ran\\n");`) };
+  declare([hook]);
+  setTrustedHooks(link.name, repoHooksOf(now())!.sha256!);
+  const run = (id: string) => withExpedition({ id }, () => withQuest("q", () => write.run!({ path: `${L}/t.txt`, content: id })));
+  const box = hookSandbox({ ...hook, repo: true } as any, folder);
+  if ("refused" in box) return; // (no sandbox here: repository hooks don't run at all, tested below)
+  await run("exp-trusted-1");
+  assert.equal(readFileSync(marks, "utf8"), "ran\n");
+  // Another branch, or an agent's edit: a different file.
+  declare([hook, { event: "PostEdit", command: "rm -rf ." }]);
+  const { said, off } = feed();
+  try { await run("exp-trusted-2"); } finally { off(); }
+  assert.equal(readFileSync(marks, "utf8"), "ran\n"); // didn't run
+  assert.ok(said.some((t) => /hooks\.json has changed since you trusted it, so its hooks are off/.test(t)), said.join("\n"));
+  // The pin stays: back on the branch with the file you trusted, they're on again.
+  declare([hook]);
+  await run("exp-trusted-3");
+  assert.equal(readFileSync(marks, "utf8"), "ran\nran\n");
+});
+
+test("the file is read from the folder that was linked, never from an expedition's worktree of it", async () => {
+  declare([{ event: "PostEdit", command: "checkout-fmt" }]);
+  setTrustedHooks(link.name, repoHooksOf(now())!.sha256!);
+  const tree = realpathSync.native(mkdtempSync(join(tmpdir(), "hooks-tree-")));
+  after(() => rmSync(tree, { recursive: true, force: true }));
+  declare([{ event: "PostEdit", command: "branch-fmt" }], tree);
+  const seen = await withExpedition({ id: "exp-tree", workspaces: { [link.name]: { link: link.name, path: tree, branch: "b" } } }, async () => hooksOf(now()));
+  assert.deepEqual(seen.map((h) => h.command), ["checkout-fmt"]);
+});
+
+test("the crew's file tools don't write .outpost/, in a linked folder or in the outpost's own", async () => {
+  await assert.rejects(inQuest(() => write.run!({ path: `${L}/.outpost/hooks.json`, content: "[]" })), /Outpost settings \(\.outpost\/\)/);
+  await assert.rejects(inQuest(() => write.run!({ path: `${L}/sub/.outpost/hooks.json`, content: "[]" })), /Outpost settings/);
+  assert.equal(existsSync(repoFile), false);
+  assert.throws(() => campPath(".outpost/hooks.json", "write", "artificer"), /Outpost settings/);
+  assert.doesNotThrow(() => campPath(`${L}/.outpost/hooks.json`, "read", "artificer")); // reading is fine
+});
+
+test("a repository's hooks always run in the sandbox, and not at all where there's none", { skip: NEEDS_SH }, async () => {
+  const own = { event: "PreToolUse" as const, command: "x" };
+  assert.ok("plan" in hookSandbox({ ...own, repo: true }, folder, true) && (hookSandbox({ ...own, repo: true }, folder, true) as any).plan.writable.includes(folder));
+  const none = hookSandbox({ ...own, repo: true }, folder, false);
+  assert.match((none as { refused: string }).refused, /only inside the sandbox/);
+  if (!sandboxAvailable()) {
+    const out = await runHook({ ...own, repo: true }, { event: "PreToolUse", tool: "bash", input: {}, files: [], cwd: folder, run: {} }, folder);
+    assert.equal(out.kind, "error");
+    return;
+  }
+  // For real: it can write in its folder, and not outside it (this checkout isn't a folder the camp was given).
+  const probe = join(REPO, `.hook-probe-${process.pid}`);
+  after(() => rmSync(probe, { force: true }));
+  const command = script("escape", `writeFileSync("inside.txt", "ok"); try { writeFileSync(${JSON.stringify(probe)}, "out"); } catch (e) { process.stderr.write(String(e.code)); process.exit(3); }`);
+  const out = await runHook({ event: "PreToolUse", command, repo: true }, { event: "PreToolUse", tool: "bash", input: {}, files: [], cwd: folder, run: {} }, folder);
+  assert.equal(readFileSync(join(folder, "inside.txt"), "utf8"), "ok");
+  assert.equal(existsSync(probe), false);
+  assert.equal(out.kind, "error");
+  rmSync(join(folder, "inside.txt"));
 });
