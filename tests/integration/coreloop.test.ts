@@ -36,13 +36,14 @@ const { longestChain } = await import("../../src/services/run/plans.service.ts")
 const { lockFolders, canChangeFolders, foldersToLock, folderLocksForTests } = await import("../../src/services/projects/folderlock.service.ts");
 const { likelyChecks, checkChanges, noChecksNote } = await import("../../src/services/projects/verify.service.ts");
 const { withExpedition, withQuest } = await import("../../src/services/run/context.service.ts");
-const { addLink, setLinkVerify } = await import("../../src/services/projects/links.service.ts");
+const { addLink, setLinkVerify, setLinkLsp } = await import("../../src/services/projects/links.service.ts");
+const lsp = await import("../../src/services/code/lsp.service.ts");
 const { setRunFoundChecks, runFoundChecksOn } = await import("../../src/services/outposts/settings.service.ts");
 const { setAsker } = await import("../../src/services/run/ask.service.ts");
 const { onEvent } = await import("../../src/services/run/events.service.ts");
 const { ROSTER } = await import("../../src/config/roster.ts");
 const { rl, writeFileFor } = await import("../../src/tools/tools.tool.ts");
-after(async () => { rl.close(); await api.close(); });
+after(async () => { rl.close(); lsp.killLspServersNow(); await api.close(); });
 
 const link = addLink(repo, "write");
 const L = `links/${link.name}`;
@@ -288,6 +289,52 @@ test("two quests that change files in the same linked repository work side by si
   assert.equal(readFileSync(join(repo, "Scribe.txt"), "utf8"), "Scribe was here\n");
   assert.equal(readFileSync(join(repo, "Artificer.txt"), "utf8"), "Artificer was here\n");
   assert.deepEqual(folderLocksForTests.now(), { held: {}, waiting: 0 }, "the folder is free again");
+});
+
+// A quest's language servers run in its worktree (the PostEdit check starts one there). When the
+// worktree comes down they're stopped first, and gone by the time it has: the main checkout's own
+// server is the same one throughout.
+test("a quest's language servers stop when its worktree comes down; the folder's own keeps running", async () => {
+  lsp.setLspSeams({ detect: () => ({ bin: process.execPath, args: [join(import.meta.dirname, "..", "fixtures", "stub-lsp.mjs")] }), kind: null, quietMs: 40, noNewsMs: 300 });
+  setLinkLsp(link.name, { on: true, withoutSandbox: true });
+  const watch = watchTwoWriters();
+  try {
+    lsp.lspWarm({ ...link, lsp: { on: true, withoutSandbox: true } }, [join(repo, "app.ts")]);
+    const own = lsp.lspServers().find((s) => s.root === repo);
+    assert.ok(own?.pid, "the folder's own server started");
+    const inTrees = new Map<number, string>(); // pid → root, of every server seen in a worktree
+    const aliveAtLanding: number[] = [];
+    const off = onEvent((e: any) => {
+      if (e.type !== "quest_tree" || e.state === "working") return;
+      for (const [pid] of inTrees) { try { process.kill(pid, 0); aliveAtLanding.push(pid); } catch { /* gone */ } }
+    });
+    script = async (b) => {
+      const who = whoAsks(b), res = lastToolResults(b);
+      if (who === "Scribe" || who === "Artificer") {
+        if (isFirstTurn(b)) { await watch.asked(who); return { tools: [{ name: "write_file", input: { path: `${L}/${who}.ts`, content: `export const ${who} = 1;\n` } }] }; }
+        for (const s of lsp.lspServers()) if (s.root !== repo && s.pid) inTrees.set(s.pid, s.root);
+        watch.back(who);
+        return { text: `${who} wrote its file.` };
+      }
+      if (isFirstTurn(b)) return { tools: [{ name: "submit_plan", input: { plan: "both at once" } }] };
+      if (res.includes("approved the plan")) return { tools: [
+        { name: "dispatch", input: { adventurer: "scribe", brief: "write your file" } },
+        { name: "dispatch", input: { adventurer: "artificer", brief: "write your file" } },
+      ] };
+      return { text: "Both back." };
+    };
+    const r = await runExpedition("Two changes, servers on").finally(() => { watch.done(); if (typeof off === "function") off(); });
+    assert.equal(r.status, "done");
+    assert.ok(inTrees.size >= 1, "a server ran in a quest's worktree");
+    assert.ok([...inTrees.values()].every((root) => root !== repo && !root.startsWith(repo + "/")));
+    assert.deepEqual(aliveAtLanding, [], "each worktree's server was gone when its quest came back");
+    assert.deepEqual(lsp.lspServers().map((s) => s.root), [repo], "only the folder's own is left");
+    assert.equal(lsp.lspServers()[0].pid, own!.pid, "and it's the same one, still warm");
+  } finally {
+    setLinkLsp(link.name, null);
+    lsp.stopLspServers();
+    lsp.setLspSeams({});
+  }
 });
 
 // Side by side, proven by order as in agent.test.ts: each reply is held until both have asked.

@@ -142,6 +142,48 @@ test("at most so many at once: the one used longest ago makes room", async () =>
   assert.deepEqual(lsp.lspServers().map((s) => s.root), [fs[1].link.path, fs[2].link.path]);
 });
 
+test("a quest's worktree comes down: its servers stop and are waited for, others keep running and keep their place", async () => {
+  lsp.setLspSeams({ ...stub, max: 4 });
+  const main = folder({ "tsconfig.json": "{}" });
+  const tree = folder({ "tsconfig.json": "{}", "src/a.ts": "x\n" });
+  lsp.lspWarm(main.link, []);
+  lsp.lspWarm(tree.link, []);
+  // A server for a folder inside the worktree goes too; one for a folder beside it, named alike, doesn't.
+  const inner = { ...tree.link, name: `${tree.link.name}-inner`, path: tree.at("src") };
+  const besideLink = { ...tree.link, name: `${tree.link.name}-x`, path: `${tree.link.path}-x` };
+  mkdirSync(besideLink.path); dirs.push(besideLink.path);
+  writeFileSync(join(besideLink.path, "tsconfig.json"), "{}");
+  lsp.lspWarm(inner, [tree.at("src/a.ts")]);
+  lsp.lspWarm(besideLink, []);
+  assert.ok(await until(() => lsp.lspServers().length === 4 && lsp.lspServers().every((s) => s.up)));
+  const by = (root: string) => lsp.lspServers().find((s) => s.root === root);
+  const [mainPid, besidePid] = [by(main.link.path)!.pid, by(besideLink.path)!.pid];
+  const gone = [by(tree.link.path)!.pid, by(inner.path)!.pid];
+  assert.equal(await lsp.stopLspServersFor(tree.link.path), 2);
+  assert.ok(gone.every((p) => !alive(p)), "stopped and waited for");
+  assert.deepEqual(lsp.lspServers().map((s) => s.root).sort(), [main.link.path, besideLink.path].sort());
+  assert.ok(alive(mainPid) && alive(besidePid));
+  assert.equal(await lsp.stopLspServersFor(tree.link.path), 0, "nothing left there");
+  // The stopped ones no longer count against the cap: with room for three, a new folder starts without the main checkout's making room.
+  lsp.setLspSeams({ ...stub, max: 3 });
+  lsp.lspWarm(main.link, []);
+  const next = folder({ "tsconfig.json": "{}" });
+  lsp.lspWarm(next.link, []);
+  assert.deepEqual(lsp.lspServers().map((s) => s.root).sort(), [main.link.path, besideLink.path, next.link.path].sort());
+  assert.equal(by(main.link.path)!.pid, mainPid, "the main checkout's server is the same one, still warm");
+});
+
+test("a worktree's server that won't stop when asked is killed", async () => {
+  const f = folder({ "tsconfig.json": "{}" });
+  lsp.lspWarm(f.link, []);
+  const [s] = lsp.lspServers();
+  const started = Date.now();
+  assert.equal(await lsp.stopLspServersFor(f.link.path, 0), 1); // (no time to ask: killed straight away)
+  assert.ok(!alive(s.pid) && Date.now() - started < 1500);
+  assert.ok(!lsp.lspProcesses().includes(s.pid!));
+  assert.equal(await lsp.stopLspServersFor(join(f.link.path, "nowhere")), 0);
+});
+
 test("killed at exit", async () => {
   const fs = [folder({ "tsconfig.json": "{}" }), folder({ "tsconfig.json": "{}" })];
   for (const f of fs) lsp.lspWarm(f.link, []);

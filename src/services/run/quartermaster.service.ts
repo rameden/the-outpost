@@ -55,6 +55,7 @@ import { campReviewBrief, codeChanged, REVIEW_RULE, reviewsHere, smallChange } f
 import { checksFailed, questWithChecks } from "./questchecks.service.js";
 import { PERSONA } from "./qmpersona.service.js";
 import { warmLinked } from "../code/repomap.service.js";
+import { stopLspServersFor } from "../code/lsp.service.js";
 
 // Set CAMP_APPROVE_PLANS=0 to let the Quartermaster dispatch without asking first.
 const APPROVE_PLANS = process.env.CAMP_APPROVE_PLANS !== "0";
@@ -470,9 +471,13 @@ async function sendQuest(exp: QuestHome, asked: AgentSpec, brief: string, step?:
       await stopProcs({ quest: questId }).catch(() => 0);
       if (trees.length) await stopLeftBehind({ quest: questId, under: trees.map((t) => t.path) }).catch(() => 0);
       for (const tree of trees.splice(0)) {
-        const close = (t: QuestTree, why: string | undefined, stay: boolean) =>
-          closeQuestTree(t, spec.name, { keep: why, stay, signal, beforeLanding: async () => { await snapshotBeforeShell(t.root, linkedDisplayPath); }, ...(ours(t.link) ? { commit: briefLine(brief) } : {}) })
+        // Its language servers first, and waited for: they'd hold files open in a worktree about to
+        // be removed (on Windows the removal fails), and take a place in the pool till they idled out.
+        const close = async (t: QuestTree, why: string | undefined, stay: boolean): Promise<TreeEnd> => {
+          await stopLspServersFor(t.path).catch(() => 0);
+          return closeQuestTree(t, spec.name, { keep: why, stay, signal, beforeLanding: async () => { await snapshotBeforeShell(t.root, linkedDisplayPath); }, ...(ours(t.link) ? { commit: briefLine(brief) } : {}) })
             .catch((e: Error): TreeEnd => ({ link: t.link, branch: t.branch, state: "kept", reason: `it couldn't be brought back (${e.message})`, files: [], base: t.base, left: t.path }));
+        };
         let end = await close(tree, keep, !!meet && !keep);
         if (end.open) {
           const met = await meet!(tree, end).catch((e: Error): { tree?: QuestTree; keep?: string } => ({ keep: `${end.reason}; making it fit failed (${e.message})` }));
