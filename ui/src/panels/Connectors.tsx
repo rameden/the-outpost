@@ -119,7 +119,7 @@ export function LinkHooks({ link, refresh, open }: { link: Link; refresh: () => 
 
 // The camp's own hooks, for every conversation: when one starts, and when you send a message (before
 // it's queued). Added or changed on this machine only; from elsewhere they can be taken away.
-export function CampHooks({ hooks, refresh, away }: { hooks: Hook[]; refresh: () => void; away?: boolean }) {
+export function CampHooks({ hooks = [], refresh, away }: { hooks?: Hook[]; refresh: () => void; away?: boolean }) {
   async function save(next: Hook[]) {
     try { await api("/api/camp-hooks", { hooks: next }); refresh(); } catch (e) { complain(errorText(e)); }
   }
