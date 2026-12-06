@@ -99,6 +99,14 @@ test("the block splits the budget between folders, labels it as of HEAD, and is 
   } finally { a.done(); b.done(); }
 });
 
+test("only a folder in a git checkout is warmed", () => {
+  const r = repo(SMALL), plain = mkdtempSync(join(tmpdir(), "repomap-plain-"));
+  try {
+    assert.ok(M.inGitRepo(r.root) && M.inGitRepo(join(r.root, "src", "shared")));
+    assert.ok(!M.inGitRepo(plain));
+  } finally { r.done(); rmSync(plain, { recursive: true, force: true }); }
+});
+
 test("CAMP_CODEMAP=off turns it off", () => {
   const was = process.env.CAMP_CODEMAP;
   try {

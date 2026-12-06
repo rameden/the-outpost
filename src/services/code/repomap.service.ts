@@ -25,6 +25,8 @@
 import { createHash } from "node:crypto";
 import { execFile, spawn } from "node:child_process";
 import { promisify } from "node:util";
+import { existsSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
 import { openCodeTags, type CodeTags, type StoredTag } from "../../stores/codetags.store.js";
 import { codeIndex, extractTags } from "./tags.service.js";
 import { loadLinks, linkRoot } from "../projects/links.service.js";
@@ -416,7 +418,17 @@ export async function mapBlockInTime(make: () => Promise<string>, ms = READY_MS)
 /** Starts building the graphs for these folders, without waiting on it. */
 export function warmMaps(places: MapPlace[], store?: (p: MapPlace) => CodeTags): void {
   if (mapsOff()) return;
-  for (const p of places) graphOf(p.root, store?.(p) ?? linkStore(p)).catch(() => { /* not a git repo, or no commit yet */ });
+  // Only inside a git repo: a folder that isn't one has no map, and git started in it for nothing
+  // would hold it open (on Windows, so that it can't be removed).
+  for (const p of places) if (inGitRepo(p.root)) graphOf(p.root, store?.(p) ?? linkStore(p)).catch(() => { /* not a git repo, or no commit yet */ });
+}
+
+/** Whether a folder sits in a git checkout: a .git (folder or file) in it or above it. */
+export function inGitRepo(root: string): boolean {
+  for (let d = resolve(root); ; d = dirname(d)) {
+    if (existsSync(join(d, ".git"))) return true;
+    if (dirname(d) === d) return false;
+  }
 }
 
 /** CAMP_CODEMAP=off turns the map off everywhere (the evals' --codemap off). */
