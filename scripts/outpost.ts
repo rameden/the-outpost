@@ -27,6 +27,7 @@ import { createConnection } from "node:net";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { DEFAULT_NAME, OUTPOST_FILE, cleanDescription, cleanName, outpostSlug, outpostsHome, readOutpost, type Outpost } from "../src/config/outpost.ts";
+import { campFile, campOf } from "../src/config/paths.ts";
 
 export const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -81,7 +82,7 @@ export function create(rawName: string, port?: number, rawDescription?: string):
   if (port !== undefined && taken.has(port)) throw new Error(`Port ${port} is another outpost's.`);
   let p = port ?? Math.max(...taken) + 1;
   while (taken.has(p)) p++;
-  mkdirSync(join(dir, "camp"), { recursive: true });
+  mkdirSync(campOf(dir), { recursive: true });
   const description = cleanDescription(rawDescription);
   writeFileSync(join(dir, OUTPOST_FILE), JSON.stringify({ name, port: p, ...(description ? { description } : {}) }, null, 2) + "\n");
   syncSkills(dir);
@@ -138,7 +139,7 @@ async function start(o: Place, mode: RunMode) {
 // yours to read), the way scripts/relay/relay.sh link does. Printed here, never to a log.
 export function signInLink(o: Place): Promise<string> {
   let token = "";
-  try { token = readFileSync(join(o.dir, "camp", ".token"), "utf8").trim(); } catch { /* none yet */ }
+  try { token = readFileSync(join(o.dir, campFile(".token")), "utf8").trim(); } catch { /* none yet */ }
   if (!token) return Promise.reject(new Error(`Outpost ${o.name} has no key yet: start it once first.`));
   return new Promise((done, fail) => {
     // To 127.0.0.1, but as localhost: the link names the address the request came to, and a browser keeps the key for that one.
