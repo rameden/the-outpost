@@ -24,8 +24,9 @@ import { oncePerCamp } from "../../utils/throttle.js";
 import { campDir } from "../../config/paths.js";
 
 export const OPS_DIR = campDir("ops");
-// The tools whose calls change something outside the conversation.
-export const JOURNALED = new Set(["bash", "write_file", "edit_file", "post_review", "describe_pull_request", "generate_image", "browser_click", "browser_type", "browser_key", "figma_comment", "bug_report_replay"]);
+// The tools whose calls change something outside the conversation. tickets and calendar only change
+// something for some actions; journals() below says which, but they must be here to be wrapped at all.
+export const JOURNALED = new Set(["tickets", "calendar", "bash", "write_file", "edit_file", "post_review", "describe_pull_request", "generate_image", "browser_click", "browser_type", "browser_key", "figma_comment", "bug_report_replay"]);
 // A command that only reads, or checks (tests, linters, builds, type checks), is run afresh every
 // time: its answer is the point, and an old one would be stale.
 const VERIFYING = [

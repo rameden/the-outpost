@@ -14,7 +14,7 @@ import { pausedUntil } from "../../stores/limits.store.js";
 import { isPaused, pausedNote } from "../../stores/pause.store.js";
 import { OUTPOST } from "../../config/outpost.js";
 import { CAMP_ROOT, runShell, sandboxPlanFor, type ShellExit } from "../../tools/tools.tool.js";
-import { approvalNow } from "../run/shell.service.js";
+import { approvalNow, shellRule } from "../run/shell.service.js";
 import { sandboxAvailable } from "../run/sandbox.service.js";
 import { dateTime } from "../../shared/dates.js";
 import { maybeWriteWeeklyReview } from "../reports/weekly.service.js";
@@ -110,6 +110,12 @@ export async function runJobScript(job: Job, signal?: AbortSignal, previousRun?:
   if (!job.script?.trim()) return { kind: "skip", why: "no script" };
   if (!scriptApproved(job)) {
     return { kind: "failed", why: `The script of "${job.name}" isn't one you approved (it was added or changed since you last saved the job), so it wasn't run. Open the job under Activity, Scheduled jobs, and approve it, or remove the script.` };
+  }
+  // Your deny rules hold here too, as they do for the shell tool: an approved script that one of
+  // them covers (added since, or one the approval never checked) is never run.
+  const rule = shellRule(job.script);
+  if (rule?.verdict === "deny") {
+    return { kind: "failed", why: `The script of "${job.name}" wasn't run: your rules don't allow commands like this ("${rule.rule}"). Change the script or the rule.` };
   }
   let exit: ShellExit = { code: null, stdout: "", ended: "It was stopped before it started." };
   const said = await runShell(job.script, {

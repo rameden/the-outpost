@@ -22,6 +22,7 @@ import { providerApproved, setProviderApproved } from "../services/outposts/sett
 import { readJsonFile, writeJsonAtomic } from "../utils/atomic.js";
 import { fileStamp } from "../utils/helpers.js";
 import { campFile } from "../config/paths.js";
+import { registerSecret } from "../utils/redact.js";
 
 export const PROVIDERS_PATH = campFile("providers.json");
 export type ProviderId = "deepseek" | "gemini" | "groq" | "openai" | "openrouter";
@@ -100,13 +101,21 @@ function load(): Saved {
   const read = readJsonFile<Saved>(PROVIDERS_PATH, {});
   const s: Saved = read && typeof read === "object" && !Array.isArray(read) ? (read as Saved) : {};
   savedCache = { stamp, s };
+  registerSaved(s);
   return s;
 }
+// Every saved key is told to the redactor, so it can't reach the camp's records in the clear.
+function registerSaved(s: Saved) {
+  for (const [id, entry] of Object.entries(s)) if (typeof entry?.key === "string") registerSecret(entry.key, `${id}-key`);
+}
 function save(s: Saved) {
+  registerSaved(s);
   if (!Object.keys(s).length) { rmSync(PROVIDERS_PATH, { force: true }); savedCache = { stamp: fileStamp(PROVIDERS_PATH), s: {} }; return; }
   writeJsonAtomic(PROVIDERS_PATH, s, { mode: 0o600 });
   savedCache = { stamp: fileStamp(PROVIDERS_PATH), s };
 }
+// Read once as the camp starts, so keys saved earlier are known to the redactor before any run.
+try { load(); } catch { /* no keys yet */ }
 function keyOf(p: Preset): { key: string; from: "env" | "camp" } | null {
   const env = process.env[p.env]?.trim();
   if (env) return { key: env, from: "env" };

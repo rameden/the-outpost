@@ -3,8 +3,12 @@
 
 import { sameSecret } from "../../utils/hash.js";
 import { campToken } from "./signin.service.js";
+import { registerSecret } from "../../utils/redact.js";
 
 export const TOKEN = campToken();
+// It's a plain hex string no credential pattern knows, so the redactor is told its value: it never
+// reaches the feed, transcripts or error log in the clear.
+registerSecret(TOKEN, "camp-token");
 
 // Is this the camp's key? Compared in constant time, so how long a wrong one takes says nothing
 // about how much of it was right.

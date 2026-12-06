@@ -5,6 +5,7 @@ import { curate, pinSkill, restoreSkill } from "../services/skills/curator.servi
 import { inspectPack, installPack, removeSkill, skillDetail, readSkillFile, saveSkillFile, setSkillAlways } from "../services/skills/skillpacks.service.js";
 import { fixableOr, refuse, send, MAX_UPLOAD_BODY } from "../utils/http.js";
 import { isTrue, sent, text, whole } from "../utils/body.js";
+import { fromHere, onlyHere } from "../services/outposts/here.service.js";
 import { get, post, type Route } from "./router.js";
 
 // A skill, as the page names it ({ owner, name }).
@@ -25,10 +26,24 @@ export const skillsRoutes: Route[] = [
   }, { bodyLimit: MAX_UPLOAD_BODY, fails: fixableOr(500) }),
 
   // Install a skill you've looked at ({ id, owner, scripts, commands, replace }), or take one off the disk ({ owner, name }).
-  post("/api/skills/install", whole, ({ res, body }) => send(res, 200, { ok: true, ...installPack(String(body.id ?? ""), body) }), { fails: fixableOr(500) }),
+  // Scripts and commands let run without asking (outside the sandbox) are approved on this machine
+  // only (here.service.ts); from elsewhere a skill is installed as instructions alone.
+  post("/api/skills/install", whole, ({ req, res, body }) => {
+    const some = (v: unknown) => Array.isArray(v) && v.length > 0;
+    if ((some(body.scripts) || some(body.commands)) && !fromHere(req)) throw refuse(403, onlyHere("A skill's scripts or commands are let run without asking", "From here you can install it without them."));
+    return send(res, 200, { ok: true, ...installPack(String(body.id ?? ""), body) });
+  }, { fails: fixableOr(500) }),
 
   // Save your edit to one file of an installed skill ({ owner, name, path, text, create? }).
-  post("/api/skills/save", { ...SKILL, path: text, text: sent, create: isTrue }, ({ res, body }) => send(res, 200, { ok: true, ...saveSkillFile(body.owner, body.name, body.path, body.text, body.create) }), { fails: fixableOr(500) }),
+  // Saving a pinned script re-approves it as saved, and a file beside it may be what an approved
+  // command runs: so in a skill with commands that run without asking, only SKILL.md is edited
+  // from elsewhere.
+  post("/api/skills/save", { ...SKILL, path: text, text: sent, create: isTrue }, ({ req, res, body }) => {
+    if (!fromHere(req) && body.path.trim().replace(/^\.\//, "") !== "SKILL.md" && skillDetail(body.owner, body.name).commands.length) {
+      throw refuse(403, onlyHere("A file a skill's approved commands may run is edited", "From here you can edit its SKILL.md."));
+    }
+    return send(res, 200, { ok: true, ...saveSkillFile(body.owner, body.name, body.path, body.text, body.create) });
+  }, { fails: fixableOr(500) }),
 
   // Who follows a skill always, with its instructions in every prompt ({ owner, name, agents: [...] }).
   post("/api/skills/always", { ...SKILL, agents: sent }, ({ res, body }) => send(res, 200, { ok: true, alwaysFor: setSkillAlways(body.owner, body.name, body.agents) }), { fails: fixableOr(500) }),

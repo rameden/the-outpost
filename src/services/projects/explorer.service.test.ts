@@ -4,7 +4,7 @@
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { enterSandbox } from "../../../tests/helpers/sandbox.ts";
@@ -140,10 +140,11 @@ test("one file's changes since the last commit, as a diff", async () => {
 
 test("the camp's own files: a crew member's outputs, the wiki, uploads and the weekly reviews can be opened; nothing else in camp/ can", () => {
   const camp = process.cwd();
-  assert.deepEqual(ex.campFile("agents/scribe/outputs/MP-745.md", camp), { root: join(camp, "camp"), path: "agents/scribe/outputs/MP-745.md" });
-  assert.equal(ex.campFile("./wiki/facts/a.md", camp).path, "wiki/facts/a.md");
-  assert.equal(ex.campFile("uploads/b1/shot.png", camp).path, "uploads/b1/shot.png");
-  assert.equal(ex.campFile("reviews/2026-W48.md", camp).path, "reviews/2026-W48.md");
+  // The root is the readable folder itself, never all of camp/.
+  assert.deepEqual(ex.campFile("agents/scribe/outputs/MP-745.md", camp), { root: join(camp, "camp", "agents", "scribe", "outputs"), path: "MP-745.md" });
+  assert.deepEqual(ex.campFile("./wiki/facts/a.md", camp), { root: join(camp, "camp", "wiki"), path: "facts/a.md" });
+  assert.equal(ex.campFile("uploads/b1/shot.png", camp).path, "b1/shot.png");
+  assert.equal(ex.campFile("reviews/2026-W48.md", camp).path, "2026-W48.md");
   for (const no of ["settings.json", "jira.json", "mcp.json", "threads.jsonl", "agents/scribe/memory.md", "agents/scribe/sessions/a.json",
     "errors.jsonl", "signals.jsonl", "traces/2026-11/a.jsonl.gz", "blobs/ab/abcd.gz", "archive/feed/feed-1.jsonl.gz", "evals/case-1/case.json", "reviews/../signals.jsonl",
     "agents/scribe/outputs/../memory.md", "agents/scribe/outputs/../../../settings.json", "wiki/../settings.json", "../package.json", "/etc/hosts", "wiki", "agents/scribe/outputs/"]) {
@@ -157,4 +158,98 @@ test("the camp's own files: a crew member's outputs, the wiki, uploads and the w
   assert.equal((at("agents/scribe/outputs/note.md") as any).text, "# Hi\n");
   assert.throws(() => at("agents/scribe/outputs/.env"), /secret/);
   assert.throws(() => at("agents/scribe/outputs/missing.md"), /no longer there/);
+});
+
+test("symlinks are judged by where they really lead: no secret, .git data or private camp file through an innocent name or a linked folder", async () => {
+  const root = realpathSync.native(mkdtempSync(join(tmpdir(), "mae-links-")));
+  mkdirSync(join(root, ".git"));
+  writeFileSync(join(root, ".git", "config"), "[remote]\n url = https://user:pw@example.com\n");
+  writeFileSync(join(root, ".env"), "TOKEN=hunter2\n");
+  mkdirSync(join(root, ".ssh"));
+  writeFileSync(join(root, ".ssh", "notes.txt"), "private\n");
+  writeFileSync(join(root, "ok.txt"), "fine\n");
+  symlinkSync(join(root, ".env"), join(root, "readme.txt"));
+  symlinkSync(join(root, ".git", "config"), join(root, "x"));
+  symlinkSync(join(root, ".git"), join(root, "gitdir"));
+  symlinkSync(join(root, ".ssh"), join(root, "docs"));
+  symlinkSync(join(root, "ok.txt"), join(root, "alias.txt"));
+  assert.throws(() => ex.previewFile(root, "readme.txt"), /secret/);
+  assert.throws(() => ex.imageFile(root, "readme.txt"), /secret/);
+  await assert.rejects(ex.fileDiff(root, "readme.txt"), /secret/);
+  assert.throws(() => ex.previewFile(root, "x"), /Git's own data/);
+  assert.throws(() => ex.previewFile(root, "gitdir/config"), /Git's own data/, "through a symlinked folder");
+  assert.throws(() => ex.listFolder(root, "gitdir"), /Git's own data/);
+  assert.throws(() => ex.previewFile(root, "docs/notes.txt"), /secret/, "a file inside a symlinked secret folder");
+  assert.throws(() => ex.listFolder(root, "docs"), /secrets/);
+  assert.equal((ex.previewFile(root, "alias.txt") as any).text, "fine\n", "a symlink to an ordinary file still opens");
+  assert.equal(ex.listFolder(root).entries.find((e) => e.name === "readme.txt")?.secret, true, "listed as the secret it leads to");
+
+  // A symlink in a crew member's outputs that leads to the camp's token or providers file.
+  const camp = process.cwd();
+  const campDir = join(camp, "camp");
+  const outputs = join(campDir, "agents", "scribe", "outputs");
+  mkdirSync(outputs, { recursive: true });
+  writeFileSync(join(campDir, ".token"), "abc123\n");
+  writeFileSync(join(campDir, "providers.json"), "{\"keys\":{}}\n");
+  symlinkSync(join(campDir, ".token"), join(outputs, "token.txt"));
+  symlinkSync(campDir, join(outputs, "all"));
+  const at = (p: string) => { const f = ex.campFile(p, camp); return ex.previewFile(f.root, f.path); };
+  assert.throws(() => at("agents/scribe/outputs/token.txt"), /outside the folder/);
+  assert.throws(() => at("agents/scribe/outputs/all/providers.json"), /outside the folder/);
+
+  // A linked folder that holds the outpost (or a symlink into it) doesn't open its private files.
+  symlinkSync(campDir, join(root, "campdir"));
+  assert.throws(() => ex.previewFile(root, "campdir/.token"), /outside the folder/);
+  assert.throws(() => ex.previewFile(camp, "camp/providers.json"), /outpost's own private files/);
+  assert.throws(() => ex.previewFile(camp, "camp/.token"), /outpost's own private files/);
+  symlinkSync(join(campDir, ".token"), join(camp, "harmless.txt"));
+  assert.throws(() => ex.previewFile(camp, "harmless.txt"), /outpost's own private files/, "an innocent name inside the linked outpost");
+  writeFileSync(join(outputs, "note2.md"), "ok\n");
+  assert.equal((ex.previewFile(camp, "camp/agents/scribe/outputs/note2.md") as any).text, "ok\n", "what @camp would open still opens");
+});
+
+test("letter case doesn't get round it: .GIT and CAMP are git's data and the camp's private files where the disk ignores case, and camp/ is never listed", () => {
+  const root = realpathSync.native(mkdtempSync(join(tmpdir(), "mae-case-")));
+  mkdirSync(join(root, ".git"));
+  writeFileSync(join(root, ".git", "config"), "[secret-git-config]\n");
+  writeFileSync(join(root, "ok.txt"), "fine\n");
+  const camp = process.cwd();
+  const campDir = join(camp, "camp");
+  const outputs = join(campDir, "agents", "scout", "outputs");
+  mkdirSync(outputs, { recursive: true });
+  writeFileSync(join(campDir, ".token"), "abc123\n");
+  writeFileSync(join(campDir, "providers.json"), "{\"keys\":{}}\n");
+  writeFileSync(join(outputs, "report.md"), "# Report\n");
+
+  // On every disk: the private camp/ folder isn't listed, and what @camp opens still is.
+  assert.throws(() => ex.listFolder(camp, "camp"), /outpost's own private folder/);
+  assert.throws(() => ex.listFolder(camp, "camp/agents"), /outpost's own private folder/);
+  assert.throws(() => ex.listFolder(camp, "camp/agents/scout"), /outpost's own private folder/);
+  assert.deepEqual(ex.listFolder(camp, "camp/agents/scout/outputs").entries.map((e) => e.name), ["report.md"]);
+  const f = ex.campFile("agents/scout/outputs/report.md", camp);
+  assert.equal((ex.previewFile(f.root, f.path) as any).text, "# Report\n");
+  assert.deepEqual(ex.listFolder(f.root).entries.map((e) => e.name), ["report.md"], "@camp's own folder lists");
+  assert.ok(ex.listFolder(camp).entries.some((e) => e.name === "camp"), "the outpost's top is still listed");
+  assert.equal((ex.previewFile(root, "ok.txt") as any).text, "fine\n");
+  // A folder written .GIT is refused by its name on every disk.
+  assert.throws(() => ex.listFolder(root, ".GIT"), /Git's own data/);
+
+  // Only where the disk ignores case (macOS, Windows) do the other spellings reach the real thing.
+  if (!existsSync(join(root, ".GIT", "config"))) return;
+  symlinkSync(join(root, ".GIT", "config"), join(root, "upper_git_link"));
+  symlinkSync(join(root, ".GIT"), join(root, "upper_git_dir"));
+  symlinkSync(join(camp, "CAMP", ".token"), join(camp, "case_tok.txt"));
+  assert.throws(() => ex.previewFile(root, ".GIT/config"), /Git's own data/);
+  assert.throws(() => ex.previewFile(root, ".Git/config"), /Git's own data/);
+  assert.throws(() => ex.previewFile(root, "upper_git_link"), /Git's own data/);
+  assert.throws(() => ex.previewFile(root, "upper_git_dir/config"), /Git's own data/);
+  assert.throws(() => ex.listFolder(root, ".GIT"), /Git's own data/);
+  assert.throws(() => ex.listFolder(root, "upper_git_dir"), /Git's own data/);
+  assert.throws(() => ex.previewFile(camp, "CAMP/.token"), /outpost's own private files/);
+  assert.throws(() => ex.previewFile(camp, "CAMP/providers.json"), /outpost's own private files/);
+  assert.throws(() => ex.previewFile(camp, "Camp/.token"), /outpost's own private files/);
+  assert.throws(() => ex.previewFile(camp, "case_tok.txt"), /outpost's own private files/);
+  assert.throws(() => ex.listFolder(camp, "CAMP"), /outpost's own private folder/);
+  assert.throws(() => ex.listFolder(camp, "CAMP/Agents"), /outpost's own private folder/);
+  assert.equal((ex.previewFile(camp, "CAMP/agents/scout/outputs/report.md") as any).text, "# Report\n", "what @camp would open still opens, however it's spelled");
 });
