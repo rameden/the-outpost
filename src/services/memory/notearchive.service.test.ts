@@ -3,7 +3,7 @@
 // step at level 1 with its undo, restoring one, and recall still finding them. The notes are made up.
 import { test, after, beforeEach } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { enterSandbox } from "../../../tests/helpers/sandbox.ts";
 
 enterSandbox("notearchive");
@@ -31,8 +31,14 @@ const at = (days: number) => new Date(NOW - days * DAY).toISOString();
 const garden = c.addProject({ name: "Garden planner" });
 const G = `project:${garden.id}`;
 // The recall log, as a test says it: [where, note words, days ago][]. The first entry is when it begins.
-const logged = (...rows: [string, string, number][]) =>
+// Each write gets a time of its own: the store knows the file by its time and size, and two logs of
+// one size written within a tick of each other (Windows) would read as the first.
+let writes = 0;
+const logged = (...rows: [string, string, number][]) => {
   writeFileSync(RECALL_LOG, rows.map(([where, key, days]) => JSON.stringify({ time: at(days), where, key: key.toLowerCase(), how: "relevant" })).join("\n") + "\n");
+  const t = new Date(NOW + ++writes * 1000);
+  utimesSync(RECALL_LOG, t, t);
+};
 const began = (days: number) => logged(["about", "an entry that only starts the log", days]);
 
 beforeEach(() => {
