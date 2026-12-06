@@ -1,0 +1,257 @@
+// The code tags: what each source file defines and what names it uses, as tree-sitter finds
+// them (services/code/tags.service.ts), kept so a file is parsed once and not on every search.
+//
+// It is derived, never the record. One SQLite file per linked folder (or the outpost's own),
+// camp/cache/code/<link>-<hash>.db, where the hash names the repository (its shared .git folder,
+// so every worktree of one repository shares one file). It can be deleted at any time: it's
+// filled again from the files the next time something asks.
+//
+// Tags are kept under the file's git blob SHA, not its path: two worktrees with the same file,
+// or a file that moves, are parsed once, and a file that changes gets a new SHA and is parsed
+// again while the rest are left alone. A row per path says which SHA it had when last looked at,
+// with its size and time, so a file that hasn't changed isn't even read.
+//
+// A file made with another engine (other queries, another grammar) or another layout is started
+// again, as is one that's damaged. Without node:sqlite (Node before 22.13) the same is kept in
+// memory for as long as the server runs.
+//
+// No imports from the rest of the camp, so anything can use it without import cycles.
+
+import { existsSync, mkdirSync, rmSync } from "node:fs";
+import { resolve } from "node:path";
+import type { DatabaseSync } from "node:sqlite";
+import { campDir } from "../config/paths.js";
+
+const LAYOUT = 1; // raise it when the tables change: an older file is made again
+
+export type Stamp = { size: number; mtime: number; sha: string };
+// line, col: where the name is (1-based line, 0-based column). endLine and depth: the whole
+// definition's last line and how many definitions it sits inside (0 for references).
+export type StoredTag = { name: string; kind: string; def: boolean; line: number; col: number; endLine: number; depth: number };
+export type TagRow = StoredTag & { path: string };
+// Paths from lo to hi, inclusive: one file (lo = hi), or everything under a folder.
+export type PathRange = { lo: string; hi: string };
+export type Found = { rows: TagRow[]; total: number };
+export type DefQuery = { name?: string; like?: string; kind?: string; limit: number };
+
+export interface CodeTags {
+  readonly file: string; // the database's path, or "" when it's kept in memory
+  stamps(range: PathRange): Map<string, Stamp>;
+  hasBlob(sha: string): boolean;
+  putBlob(sha: string, lang: string, tags: StoredTag[]): void;
+  setFile(path: string, stamp: Stamp): void;
+  dropFiles(paths: string[]): void;
+  batch<T>(fn: () => T): T;
+  prune(): number; // drops tags no path has any more; how many blobs went
+  defs(range: PathRange, q: DefQuery): Found;
+  refs(range: PathRange, name: string, limit: number): Found;
+  ofFile(path: string): StoredTag[] | null;
+  close(): void;
+}
+
+export const codeCacheDir = (): string => campDir("cache", "code");
+export const codeTagsPath = (link: string, hash: string): string =>
+  resolve(codeCacheDir(), `${link.replace(/[^\w.-]+/g, "_").slice(0, 60) || "outpost"}-${hash}.db`);
+
+type Sqlite = { DatabaseSync: new (path: string) => DatabaseSync };
+let sqlite: Sqlite | null | undefined;
+function driver(): Sqlite | null {
+  if (sqlite !== undefined) return sqlite;
+  sqlite = null;
+  if (process.env.CAMP_CODE_INDEX === "memory") return sqlite;
+  try {
+    const mod = (process as any).getBuiltinModule?.("node:sqlite") as Sqlite | undefined;
+    if (mod?.DatabaseSync) sqlite = mod;
+  } catch { /* no sqlite here: kept in memory */ }
+  return sqlite;
+}
+// For tests: forget which store was picked, so CAMP_CODE_INDEX is read again, and close what's open.
+export function resetCodeTags() {
+  for (const s of open.values()) s.close();
+  open.clear();
+  sqlite = undefined;
+}
+
+const open = new Map<string, CodeTags>();
+
+// The store for one linked folder. engine: a stamp of the parser and queries that made the tags.
+export function openCodeTags(link: string, hash: string, engine: string): CodeTags {
+  const file = codeTagsPath(link, hash);
+  const had = open.get(file);
+  if (had && (!had.file || existsSync(had.file))) return had;
+  had?.close();
+  const d = driver();
+  const store = d ? sqliteStore(d, file, engine) : memoryStore();
+  open.set(file, store);
+  return store;
+}
+
+// ---------- SQLite ----------
+const SCHEMA = `
+CREATE TABLE meta(key TEXT PRIMARY KEY, value TEXT NOT NULL);
+CREATE TABLE files(path TEXT PRIMARY KEY, size INTEGER NOT NULL, mtime REAL NOT NULL, sha TEXT NOT NULL);
+CREATE INDEX files_sha ON files(sha);
+CREATE TABLE blobs(id INTEGER PRIMARY KEY, sha TEXT NOT NULL UNIQUE, lang TEXT NOT NULL, ntags INTEGER NOT NULL);
+CREATE TABLE tags(name TEXT NOT NULL, def INTEGER NOT NULL, blob INTEGER NOT NULL, line INTEGER NOT NULL, col INTEGER NOT NULL,
+  kind TEXT NOT NULL, end_line INTEGER NOT NULL, depth INTEGER NOT NULL,
+  PRIMARY KEY(name, def, blob, line, col)) WITHOUT ROWID;
+CREATE INDEX tags_blob ON tags(blob);
+`;
+// (Tags are kept in name order, with a blob's number rather than its SHA: a repository has a
+// few hundred tags per file, so what each row repeats is what the file's size is made of.)
+const DAMAGED = /malformed|corrupt|not a database|no such table|no such column|disk image/i;
+
+function sqliteStore(d: Sqlite, file: string, engine: string): CodeTags {
+  const removeFiles = () => { for (const tail of ["", "-wal", "-shm", "-journal"]) rmSync(file + tail, { force: true }); };
+  const make = (): DatabaseSync => {
+    mkdirSync(resolve(file, ".."), { recursive: true });
+    const db = new d.DatabaseSync(file);
+    try {
+      db.exec("PRAGMA busy_timeout = 4000; PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA journal_size_limit = 4194304;");
+      const version = (db.prepare("PRAGMA user_version").get() as any)?.user_version ?? 0;
+      const tables = (db.prepare("SELECT count(*) AS n FROM sqlite_master WHERE type = 'table'").get() as any).n;
+      if (version === LAYOUT && tables === 4) {
+        const made = (db.prepare("SELECT value FROM meta WHERE key = 'engine'").get() as any)?.value;
+        if (made === engine) return db;
+        throw new Error("another engine");
+      }
+      if (tables || version) throw new Error("another layout");
+      db.exec(`BEGIN IMMEDIATE; ${SCHEMA} PRAGMA user_version = ${LAYOUT}; COMMIT;`);
+      db.prepare("INSERT INTO meta(key, value) VALUES ('engine', ?)").run(engine);
+      return db;
+    } catch (err) { try { db.close(); } catch { /* */ } throw err; }
+  };
+  let db: DatabaseSync;
+  try { db = make(); } catch { removeFiles(); db = make(); } // it's only a cache: made again
+
+  // Run something; if the file turns out to be damaged (or was deleted under us), start again once.
+  const guard = <T>(fn: () => T): T => {
+    try {
+      if (!existsSync(file)) throw new Error("not a database: deleted");
+      return fn();
+    } catch (err: any) {
+      if (!DAMAGED.test(String(err?.message ?? err))) throw err;
+      try { db.close(); } catch { /* */ }
+      removeFiles();
+      db = make();
+      return fn();
+    }
+  };
+  let depth = 0;
+  const rowOf = (r: any): TagRow => ({ path: r.path, name: r.name, kind: r.kind, def: !!r.def, line: r.line, col: r.col, endLine: r.end_line, depth: r.depth });
+  const JOIN = "FROM tags t JOIN blobs b ON b.id = t.blob JOIN files f ON f.sha = b.sha";
+  const IN = "f.path BETWEEN ? AND ?";
+
+  return {
+    file,
+    stamps: (range) => guard(() => {
+      const out = new Map<string, Stamp>();
+      for (const r of db.prepare(`SELECT path, size, mtime, sha FROM files f WHERE ${IN}`).all(range.lo, range.hi) as any[]) out.set(r.path, { size: r.size, mtime: r.mtime, sha: r.sha });
+      return out;
+    }),
+    hasBlob: (sha) => guard(() => !!db.prepare("SELECT 1 FROM blobs WHERE sha = ?").get(sha)),
+    putBlob: (sha, lang, tags) => guard(() => {
+      const had = db.prepare("SELECT id FROM blobs WHERE sha = ?").get(sha) as any;
+      if (had) db.prepare("DELETE FROM tags WHERE blob = ?").run(had.id);
+      const id = had ? had.id : Number(db.prepare("INSERT INTO blobs(sha, lang, ntags) VALUES (?, ?, ?)").run(sha, lang, tags.length).lastInsertRowid);
+      const add = db.prepare("INSERT OR IGNORE INTO tags(name, def, blob, line, col, kind, end_line, depth) VALUES (?, ?, ?, ?, ?, ?, ?, ?)");
+      for (const t of tags) add.run(t.name, t.def ? 1 : 0, id, t.line, t.col, t.kind, t.endLine, t.depth);
+    }),
+    setFile: (path, s) => guard(() => { db.prepare("INSERT OR REPLACE INTO files(path, size, mtime, sha) VALUES (?, ?, ?, ?)").run(path, s.size, s.mtime, s.sha); }),
+    dropFiles: (paths) => guard(() => { const del = db.prepare("DELETE FROM files WHERE path = ?"); for (const p of paths) del.run(p); }),
+    batch: (fn) => {
+      if (depth) return fn();
+      return guard(() => {
+        db.exec("BEGIN IMMEDIATE");
+        depth++;
+        try { const out = fn(); db.exec("COMMIT"); return out; }
+        catch (err) { try { db.exec("ROLLBACK"); } catch { /* nothing open */ } throw err; }
+        finally { depth--; }
+      });
+    },
+    prune: () => guard(() => {
+      const gone = (db.prepare("SELECT id FROM blobs WHERE sha NOT IN (SELECT sha FROM files)").all() as any[]).map((r) => r.id as number);
+      if (!gone.length) return 0;
+      const delTags = db.prepare("DELETE FROM tags WHERE blob = ?"), delBlob = db.prepare("DELETE FROM blobs WHERE id = ?");
+      for (const id of gone) { delTags.run(id); delBlob.run(id); }
+      return gone.length;
+    }),
+    defs: (range, q) => guard(() => {
+      const where = [`t.def = 1`, IN];
+      const args: (string | number)[] = [range.lo, range.hi];
+      if (q.name) { where.push("t.name = ?"); args.push(q.name); }
+      const like = q.like ? `%${q.like.replace(/[\\%_]/g, "\\$&")}%` : "";
+      if (like) { where.push("t.name LIKE ? ESCAPE '\\'"); args.push(like); }
+      if (q.kind) { where.push("t.kind = ?"); args.push(q.kind); }
+      const w = where.join(" AND ");
+      const order = q.like
+        ? "ORDER BY (t.name = ?) DESC, (t.name LIKE ? ESCAPE '\\') DESC, length(t.name), f.path, t.line"
+        : "ORDER BY f.path, t.line";
+      const orderArgs = q.like ? [q.like, `${q.like.replace(/[\\%_]/g, "\\$&")}%`] : [];
+      const rows = (db.prepare(`SELECT f.path, t.* ${JOIN} WHERE ${w} ${order} LIMIT ?`).all(...args, ...orderArgs, q.limit) as any[]).map(rowOf);
+      const total = (db.prepare(`SELECT count(*) AS n ${JOIN} WHERE ${w}`).get(...args) as any).n;
+      return { rows, total };
+    }),
+    refs: (range, name, limit) => guard(() => {
+      const w = `t.def = 0 AND t.name = ? AND ${IN}`;
+      const rows = (db.prepare(`SELECT f.path, t.* ${JOIN} WHERE ${w} ORDER BY f.path, t.line, t.col LIMIT ?`).all(name, range.lo, range.hi, limit) as any[]).map(rowOf);
+      const total = (db.prepare(`SELECT count(*) AS n ${JOIN} WHERE ${w}`).get(name, range.lo, range.hi) as any).n;
+      return { rows, total };
+    }),
+    ofFile: (path) => guard(() => {
+      const f = db.prepare("SELECT b.id FROM files f JOIN blobs b ON b.sha = f.sha WHERE f.path = ?").get(path) as any;
+      if (!f) return null;
+      return (db.prepare("SELECT ? AS path, * FROM tags WHERE blob = ? ORDER BY line, col").all(path, f.id) as any[]).map(rowOf);
+    }),
+    close: () => { try { db.close(); } catch { /* already closed */ } },
+  };
+}
+
+// ---------- In memory (no node:sqlite) ----------
+function memoryStore(): CodeTags {
+  const files = new Map<string, Stamp>();
+  const blobs = new Map<string, StoredTag[]>();
+  const inRange = (p: string, r: PathRange) => p >= r.lo && p <= r.hi;
+  const all = (range: PathRange, keep: (t: StoredTag) => boolean): TagRow[] => {
+    const out: TagRow[] = [];
+    for (const [path, s] of files) {
+      if (!inRange(path, range)) continue;
+      for (const t of blobs.get(s.sha) ?? []) if (keep(t)) out.push({ ...t, path });
+    }
+    return out;
+  };
+  const byPlace = (a: TagRow, b: TagRow) => (a.path < b.path ? -1 : a.path > b.path ? 1 : a.line - b.line || a.col - b.col);
+  return {
+    file: "",
+    stamps: (range) => new Map([...files].filter(([p]) => inRange(p, range))),
+    hasBlob: (sha) => blobs.has(sha),
+    putBlob: (sha, _lang, tags) => { blobs.set(sha, tags); },
+    setFile: (path, s) => { files.set(path, s); },
+    dropFiles: (paths) => { for (const p of paths) files.delete(p); },
+    batch: (fn) => fn(),
+    prune: () => {
+      const used = new Set([...files.values()].map((s) => s.sha));
+      let n = 0;
+      for (const sha of blobs.keys()) if (!used.has(sha)) { blobs.delete(sha); n++; }
+      return n;
+    },
+    defs: (range, q) => {
+      const like = q.like?.toLowerCase();
+      const rows = all(range, (t) => t.def && (!q.name || t.name === q.name) && (!like || t.name.toLowerCase().includes(like)) && (!q.kind || t.kind === q.kind));
+      if (like) {
+        const rank = (t: TagRow) => (t.name === q.like ? 0 : t.name.toLowerCase().startsWith(like) ? 1 : 2);
+        rows.sort((a, b) => rank(a) - rank(b) || a.name.length - b.name.length || byPlace(a, b));
+      } else rows.sort(byPlace);
+      return { rows: rows.slice(0, q.limit), total: rows.length };
+    },
+    refs: (range, name, limit) => {
+      const rows = all(range, (t) => !t.def && t.name === name).sort(byPlace);
+      return { rows: rows.slice(0, limit), total: rows.length };
+    },
+    ofFile: (path) => {
+      const s = files.get(path);
+      return s ? [...(blobs.get(s.sha) ?? [])].sort((a, b) => a.line - b.line || a.col - b.col) : null;
+    },
+    close: () => {},
+  };
+}
