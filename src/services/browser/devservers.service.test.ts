@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import { enterSandbox } from "../../../tests/helpers/sandbox.ts";
 
 enterSandbox("devservers");
-const { linkName, noteShell, parseLsof, parsePs, parseSs, pickServers, shellEnded, shortCommand } = await import("./devservers.service.ts");
+const { inGroup, linkName, nameShell, noteShell, parseLsof, parsePs, parseSs, pickServers, shellEnded, shortCommand } = await import("./devservers.service.ts");
 type Root = import("./devservers.service.ts").Root;
 const { runShell, rl } = await import("../../tools/tools.tool.ts");
 after(() => rl.close());
@@ -94,6 +94,32 @@ test("only ports from the outpost's terminals and the crew's commands are picked
     { port: 5173, url: "http://localhost:5173/", command: "node vite", from: "terminal", project: "web", terminal: "web" },
   ]);
   assert.deepEqual(pickServers(listening, procs, []), []);
+});
+
+test("a crew member's background process says whose it is and its id", () => {
+  const procs = parsePs("200 1 200 sh -c npm run dev\n201 200 200 node vite\n");
+  const roots: Root[] = [{ pid: 200, from: "crew", folder: "/x/web", command: "npm run dev", by: "Artificer", proc: "p3" }];
+  assert.deepEqual(pickServers([{ pid: 201, host: "*", port: 3104 }], procs, roots), [
+    { port: 3104, url: "http://localhost:3104/", command: "npm run dev", from: "crew", by: "Artificer", proc: "p3", project: "web" },
+  ]);
+  nameShell(12345, { by: "Artificer", proc: "p9" }); // (one that was never noted: nothing happens)
+});
+
+test("what a process group listens on: its own processes, and what they started, even in a group of their own", () => {
+  // 500 leads the group: sh → node (in it) → a worker that made a group of its own (600). 700 isn't ours.
+  const procs = parsePs([
+    "500   1 500 sh -c npm start",
+    "501 500 500 node server.js",
+    "600 501 600 node worker.js",
+    "700   1 700 node other.js",
+  ].join("\n"));
+  const listening = [
+    { pid: 501, host: "127.0.0.1", port: 3101 }, { pid: 600, host: "*", port: 9229 },
+    { pid: 700, host: "*", port: 8080 }, { pid: 999, host: "*", port: 9999 },
+  ];
+  assert.deepEqual(inGroup(listening, procs, 500).map((l) => l.port), [3101, 9229]);
+  assert.deepEqual(inGroup(listening, procs, 700).map((l) => l.port), [8080]);
+  assert.deepEqual(inGroup(listening, procs, 4242), []);
 });
 
 test("a server bound to one other address is opened there", () => {
