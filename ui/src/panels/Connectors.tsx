@@ -68,6 +68,7 @@ export function LinkHooks({ link, refresh, open }: { link: Link; refresh: () => 
   }
   return (
     <>
+    <LinkLsp link={link} refresh={refresh} />
     {link.repoHooks && <RepoHooksTrust link={link} repo={link.repoHooks} refresh={refresh} open={open} />}
     <details className="checks-edit" open={open ?? !!saved.length}>
       <summary>Hooks on the {w("crew")}'s tool calls{saved.length ? ` (${saved.length})` : ""}</summary>
@@ -92,6 +93,40 @@ export function LinkHooks({ link, refresh, open }: { link: Link; refresh: () => 
       </div>
     </details>
     </>
+  );
+}
+
+// Errors after an edit, from the folder's language servers (src/services/code/lsp.service.ts): off
+// until you turn it on; they run in the sandbox, or without it only if you say so. On this machine only.
+export function LinkLsp({ link, refresh }: { link: Link; refresh: () => void }) {
+  const [busy, setBusy] = useState(false);
+  const on = !!link.lsp?.on;
+  const found = link.lspFound;
+  async function save(next: { on: boolean; withoutSandbox?: boolean }) {
+    setBusy(true);
+    try { await api("/api/links/lsp", { name: link.name, ...next }); refresh(); } catch (e) { complain(errorText(e)); }
+    finally { setBusy(false); }
+  }
+  const servers = found ? [found.typescript && `TypeScript: ${found.typescript}`, found.python && `Python: ${found.python}`].filter(Boolean) : [];
+  return (
+    <details className="checks-edit" open={on}>
+      <summary>Errors after an edit{on ? " (on)" : ""}</summary>
+      <div className="meta">
+        After write_file or edit_file changes a TypeScript, JavaScript or Python file here, the folder's language server is asked for errors, and the {w("crew")} is told of new ones in that file and the files that import it (it waits at most 1.5 seconds). The {w("camp")} only uses servers it finds in the folder (node_modules/.bin, .venv/bin) or on your PATH, and never downloads one: typescript-language-server, and pyright or pylsp.
+        They run the project's own code (tsconfig plugins, the Python environment), so they run inside the sandbox, unable to change the folder or reach the network.
+      </div>
+      {found && <div className="meta">{servers.length ? `Found here: ${servers.join(", ")}.` : "None found here yet."}</div>}
+      <label className="check-row">
+        <input type="checkbox" checked={on} disabled={busy} onChange={(ev) => save({ on: ev.target.checked, withoutSandbox: !!link.lsp?.withoutSandbox })} />
+        {" "}Check edits here for errors
+      </label>
+      {on && found && !found.sandbox && (
+        <label className="check-row">
+          <input type="checkbox" checked={!!link.lsp?.withoutSandbox} disabled={busy} onChange={(ev) => save({ on: true, withoutSandbox: ev.target.checked })} />
+          {" "}Run them without the sandbox (this machine has none, so they don't run otherwise)
+        </label>
+      )}
+    </details>
   );
 }
 
