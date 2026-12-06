@@ -2,14 +2,18 @@
 // rewriting a whole file, and find things without shelling out. Every path goes through
 // campPath, so the same boundaries apply (no secrets, no other agent's memory, no writes to skills/).
 
-import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
-import { basename, dirname, extname, join } from "node:path";
+import { existsSync, readdirSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { basename, dirname, extname, isAbsolute, join, relative, sep } from "node:path";
 import { listFiles, searchText, SKIP_DIRS as SKIP } from "../services/projects/search.service.js";
 import { campPath, CAMP_ROOT, displayPath, type Tool } from "./tools.tool.js";
 import { afterWrite, beforeWrite } from "../services/run/checkpoints.service.js";
 import { codeIndex, definitions, extractTags, references, refresh, type RefreshStats, type Scope } from "../services/code/tags.service.js";
 import { langOf, languagesCovered, treeSitterProblems, treeSitterReady } from "../services/code/treesitter.service.js";
 import type { TagRow } from "../stores/codetags.store.js";
+import { importersOf, LANGS, langOf as serverLangOf, lspDiagnostics, lspNav, lspOn, NAMES, type Diag, type Lang, type Nav, type Place } from "../services/code/lsp.service.js";
+import { findLink, type Link } from "../services/projects/links.service.js";
+import { gitSafeEnv } from "../services/run/sandbox.service.js";
 
 const SKIP_DIRS = new Set(SKIP);
 // Paths as agents see them: relative in the camp, links/<name>/… in a linked folder.
@@ -340,15 +344,17 @@ async function notReady(): Promise<string | null> {
   return `Tree-sitter isn't available here${why ? ` (${why})` : ""}. Use grep to find names, and outline for a file's shape.`;
 }
 
-// A hit as one line: where it is, what kind, and the line of code itself.
-function hitLines(rows: TagRow[]): string[] {
+// A hit as one line: where it is, what kind, and the line of code itself (and its type, when a
+// language server said).
+type Hit = { path: string; line: number; kind: string; name: string; type?: string | null };
+function hitLines(rows: Hit[]): string[] {
   const files = new Map<string, string[]>();
   const lineOf = (abs: string, n: number) => {
     let lines = files.get(abs);
     if (!lines) { try { lines = readFileSync(abs, "utf8").split("\n"); } catch { lines = []; } files.set(abs, lines); }
     return lines[n - 1] ?? "";
   };
-  return rows.map((r) => `${rel(r.path)}:${r.line} [${r.kind}] ${signature(lineOf(r.path, r.line)) || r.name}`);
+  return rows.map((r) => `${rel(r.path)}:${r.line} [${r.kind}] ${signature(lineOf(r.path, r.line)) || r.name}${r.type ? `  — ${r.type}` : ""}`);
 }
 
 function indexNotes(stats: RefreshStats): string {
@@ -360,6 +366,136 @@ function indexNotes(stats: RefreshStats): string {
 
 const placeName = (scope: Scope) => (rel(scope.abs) === "." ? "the outpost's folder" : rel(scope.abs));
 
+// ---------- With the folder's language servers (services/code/lsp.service.ts) ----------
+// When a linked folder has its language servers on, symbols adds the types they give, and
+// find_references follows the definitions by type rather than by name. Their answers are real
+// paths under the server's root; here they're put back under links/<name>/ and go through the
+// same read boundaries and caps as the index's.
+
+const lspLinkOf = (link: string): Link | null => {
+  if (link === "outpost") return null;
+  const l = findLink(link);
+  return l && lspOn(l) ? l : null;
+};
+const toServer = (abs: string, root: string, nav: Nav) => join(nav.root, relative(root, abs));
+const fromServer = (p: string, root: string, serverRoot: string): string | null => {
+  const r = relative(serverRoot, p);
+  return r === ".." || r.startsWith(".." + sep) || isAbsolute(r) ? null : join(root, r);
+};
+const inScope = (abs: string, scope: Scope) => (scope.isFile ? abs === scope.abs : abs === scope.abs || abs.startsWith(scope.abs.endsWith(sep) ? scope.abs : scope.abs + sep));
+// A tag's column (bytes, from tree-sitter) as the protocol counts it (UTF-16, 1-based), at the name.
+function nameCol(abs: string, line: number, byteCol: number, name: string): number {
+  let text = "";
+  try { text = readFileSync(abs, "utf8").split("\n")[line - 1] ?? ""; } catch { /* gone */ }
+  const at = Buffer.from(text, "utf8").subarray(0, byteCol).toString("utf8").length;
+  const i = text.startsWith(name, at) ? at : text.indexOf(name, at) >= 0 ? text.indexOf(name, at) : text.indexOf(name);
+  return (i >= 0 ? i : at) + 1;
+}
+// One server per language the files are in, up and ready; and why not, for the first that isn't.
+async function navsFor(link: Link, files: string[], waitMs?: number): Promise<{ navs: Map<Lang, Nav>; why: string }> {
+  const langs = [...new Set(files.map(serverLangOf).filter((l): l is Lang => !!l))];
+  const navs = new Map<Lang, Nav>();
+  let why = "";
+  for (const lang of langs) {
+    const got = await lspNav(link, lang, waitMs);
+    if ("nav" in got) navs.set(lang, got.nav); else why ||= got.why;
+  }
+  return { navs, why: why || (langs.length ? "" : "none of these files is in a language the servers cover") };
+}
+const raceBy = <T>(p: Promise<T>, ms: number, none: T) => Promise.race([p, new Promise<T>((done) => { const t = setTimeout(() => done(none), ms); t.unref?.(); })]);
+
+// symbols: the types of the first definitions found, from hover. Changes rows in place; says which server.
+async function addTypes(link: Link, root: string, rows: Hit[], col: (r: Hit) => number): Promise<string> {
+  const some = rows.slice(0, 30);
+  const { navs } = await navsFor(link, some.map((r) => r.path), 2_000);
+  if (!navs.size) return "";
+  const asked = some.map(async (r) => {
+    const nav = navs.get(serverLangOf(r.path)!);
+    if (nav?.can.hover) r.type = await nav.hover(toServer(r.path, root, nav), r.line, col(r));
+  });
+  await raceBy(Promise.all(asked), 6_000, undefined);
+  const said = [...navs.values()].filter((n) => n.can.hover).map((n) => n.name);
+  return some.some((r) => r.type) ? `\n(types from the ${said.join(" and ")} language server${said.length > 1 ? "s" : ""})` : "";
+}
+
+type ByType = { text: string } | { why: string };
+// find_references by type: the uses of each definition the index found (or, when it found none in
+// scope, of what the first use refers to), as the folder's servers see them.
+async function referencesByType(link: Link, root: string, scope: Scope, bare: string, head: string, defs: TagRow[], uses: TagRow[], allowed: (shown: string) => boolean): Promise<ByType> {
+  const anchors: { path: string; line: number; col: number; def?: TagRow }[] =
+    defs.filter((d) => serverLangOf(d.path)).slice(0, 8).map((d) => ({ path: d.path, line: d.line, col: nameCol(d.path, d.line, d.col, bare), def: d }));
+  if (!anchors.length) {
+    const use = uses.find((u) => serverLangOf(u.path));
+    if (use) anchors.push({ path: use.path, line: use.line, col: nameCol(use.path, use.line, use.col, bare) });
+  }
+  if (!anchors.length) return { why: "the index found nothing by this name in a language the servers cover" };
+  const { navs, why } = await navsFor(link, anchors.map((a) => a.path));
+  if (!navs.size) return { why };
+  const usable = anchors.filter((a) => navs.get(serverLangOf(a.path)!)?.can.references);
+  if (!usable.length) return { why: `the ${[...navs.values()].map((n) => n.name).join(" and ")} language server doesn't answer references` };
+
+  const seen = new Set<string>();
+  const out: Hit[] = [];
+  let outside = 0, hidden = 0;
+  const take = (places: Place[], serverRoot: string) => {
+    for (const p of places) {
+      const abs = fromServer(p.path, root, serverRoot);
+      if (!abs) { outside++; continue; }
+      const key = `${abs}:${p.line}:${p.col}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      if (!inScope(abs, scope)) continue;
+      if (!allowed(rel(abs))) { hidden++; continue; }
+      out.push({ path: abs, line: p.line, kind: "use", name: bare });
+    }
+  };
+  const shownDefs: Hit[] = [];
+  let externalDef = false;
+  let answered = 0;
+  await raceBy(Promise.all(usable.map(async (a) => {
+    const nav = navs.get(serverLangOf(a.path)!)!;
+    const at = toServer(a.path, root, nav);
+    if (a.def) {
+      const hit: Hit = { path: a.def.path, line: a.def.line, kind: a.def.kind, name: a.def.name };
+      if (nav.can.hover) hit.type = await nav.hover(at, a.line, a.col);
+      seen.add(`${a.def.path}:${a.line}:${a.col}`);
+      shownDefs.push(hit);
+    } else if (nav.can.definition) {
+      // No definition in scope: where the server says this use's name is defined.
+      for (const d of (await nav.definition(at, a.line, a.col)) ?? []) {
+        const abs = fromServer(d.path, root, nav.root);
+        if (!abs) { externalDef = true; continue; }
+        if (!allowed(rel(abs))) continue;
+        const key = `${abs}:${d.line}:${d.col}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        shownDefs.push({ path: abs, line: d.line, kind: "definition", name: bare, type: nav.can.hover ? await nav.hover(d.path, d.line, d.col) : null });
+      }
+    }
+    const refs = await nav.references(at, a.line, a.col);
+    if (refs) { answered++; take(refs, nav.root); }
+  })), 20_000, undefined);
+  if (!answered) return { why: `the ${[...navs.values()].map((n) => n.name).join(" and ")} language server didn't answer in time` };
+
+  const names = [...new Set(usable.map((a) => navs.get(serverLangOf(a.path)!)!.name))].join(" and ");
+  const byPlace = (a: Hit, b: Hit) => (a.path < b.path ? -1 : a.path > b.path ? 1 : a.line - b.line);
+  shownDefs.sort(byPlace);
+  out.sort(byPlace);
+  const lines = [head.replace("{how}", `found by type, by the ${names} language server${names.includes(" and ") ? "s" : ""}: uses of the definitions below, through aliases and re-exports too; other symbols with this name don't count.`)];
+  lines.push(shownDefs.length ? `Defined (${shownDefs.length}):` : externalDef ? `Defined outside links/${link.name} (a package, or the language's standard library).` : "Defined: nowhere the server could say.");
+  const defsShown = shownDefs.slice(0, 20);
+  lines.push(...hitLines(defsShown));
+  if (shownDefs.length > defsShown.length) lines.push(`…(${shownDefs.length - defsShown.length} more definitions)`);
+  const refsShown = out.slice(0, MAX_HITS - defsShown.length);
+  const files = new Set(out.map((h) => h.path)).size;
+  lines.push(out.length ? `Used (${out.length} in ${files} file${files === 1 ? "" : "s"}):` : "Used: nowhere.");
+  lines.push(...hitLines(refsShown));
+  if (out.length > refsShown.length) lines.push(`…(${out.length - refsShown.length} more uses; narrow it with path)`);
+  if (outside) lines.push(`…(and ${outside} outside links/${link.name})`);
+  if (hidden) lines.push(`…(${hidden} in files you can't read)`);
+  return { text: lines.join("\n") };
+}
+
 export function symbolsFor(self: string): Tool {
   return {
     def: {
@@ -369,7 +505,8 @@ export function symbolsFor(self: string): Tool {
         "query is a name or part of one (case doesn't matter; exact matches come first). path narrows it to a folder " +
         "or a file (e.g. links/<name>/src); a file with no query lists everything it defines. Returns path:line [kind] " +
         `and the line itself, at most ${MAX_HITS}. Parses ${languagesCovered()} with tree-sitter; for other files use grep. ` +
-        "find_references shows where a name is used.",
+        "find_references shows where a name is used. Where a linked folder's language servers are on, each " +
+        "definition also shows its type.",
       input_schema: {
         type: "object",
         properties: {
@@ -396,7 +533,10 @@ export function symbolsFor(self: string): Tool {
           " grep finds a name defined in a way the parser doesn't tag, or in another kind of file." + indexNotes(stats);
       }
       const more = found.total - rows.length;
-      return hitLines(rows).join("\n") + (more > 0 ? `\n…(${more} more; narrow it with path, kind or a longer query)` : "") + indexNotes(stats);
+      const hits: (Hit & { col: number })[] = rows.map((r) => ({ path: r.path, line: r.line, kind: r.kind, name: r.name, col: r.col }));
+      const lsp = lspLinkOf(link);
+      const typed = lsp ? await addTypes(lsp, root, hits, (h) => nameCol(h.path, h.line, (h as Hit & { col: number }).col, h.name)) : "";
+      return hitLines(hits).join("\n") + (more > 0 ? `\n…(${more} more; narrow it with path, kind or a longer query)` : "") + typed + indexNotes(stats);
     },
   };
 }
@@ -407,8 +547,9 @@ export function findReferencesFor(self: string): Tool {
       name: "find_references",
       description:
         "Find where a name is used (calls, type uses, imports, and in JavaScript/TypeScript names passed as values), " +
-        "and where it's defined. References are found by name, not by type: every symbol with that name counts, and " +
-        "a use through an alias or under another name doesn't. path narrows it to a folder or a file. " +
+        "and where it's defined. Where a linked folder's language servers are on, references are found by type: the " +
+        "uses of those definitions, through aliases too. Otherwise by name: every symbol with that name counts, and " +
+        "a use through an alias or under another name doesn't. The answer says which. path narrows it to a folder or a file. " +
         `At most ${MAX_HITS} lines. Same languages as symbols; grep finds uses in other files, comments and strings.`,
       input_schema: {
         type: "object",
@@ -435,8 +576,16 @@ export function findReferencesFor(self: string): Tool {
       const shownDefs = defs.rows.filter((r) => allowed(rel(r.path))).slice(0, 20);
       const refs = references(ix, scope, bare, MAX_HITS * 2);
       const shownRefs = refs.rows.filter((r) => allowed(rel(r.path))).slice(0, MAX_HITS - shownDefs.length);
-      const head = `"${bare}"${bare !== asked ? ` (the last part of ${asked})` : ""} in ${placeName(scope)}, found by name, not by type: ` +
-        "every symbol called this counts, and a use through an alias or under another name is missed.";
+      const headOf = `"${bare}"${bare !== asked ? ` (the last part of ${asked})` : ""} in ${placeName(scope)}, {how}`;
+      // By type, when the folder's language servers are on and up.
+      const lsp = lspLinkOf(link);
+      let notByType = "";
+      if (lsp) {
+        const typed = await referencesByType(lsp, root, scope, bare, headOf, shownDefs, refs.rows.filter((r) => allowed(rel(r.path))), allowed);
+        if ("text" in typed) return typed.text + indexNotes(stats);
+        notByType = `\n(Not by type: ${typed.why}.)`;
+      }
+      const head = headOf.replace("{how}", "found by name, not by type: every symbol called this counts, and a use through an alias or under another name is missed.") + notByType;
       if (!shownDefs.length && !shownRefs.length) return `${head}\nNo definitions or uses found. grep finds it in comments, strings and other kinds of files.` + indexNotes(stats);
       const out = [head];
       out.push(shownDefs.length ? `Defined (${defs.total}):` : "Defined: nowhere the parser tags (it may come from a package, or be defined another way).");
@@ -447,6 +596,98 @@ export function findReferencesFor(self: string): Tool {
       out.push(...hitLines(shownRefs));
       if (refs.total > shownRefs.length) out.push(`…(${refs.total - shownRefs.length} more uses; narrow it with path)`);
       return out.join("\n") + indexNotes(stats);
+    },
+  };
+}
+
+// ---------- diagnostics ----------
+// The errors a linked folder's language servers report now: for the Warden, who has no shell to run
+// the project's checks, and for anyone who wants them without running a build. Read-only: it only
+// opens files on the folder's servers, which run in the sandbox (lsp.service.ts).
+const MAX_DIAG_FILES = 40;
+const SHOW_LANGS = LANGS.map((l) => NAMES[l]).join(", ").replace("TypeScript", "TypeScript/JavaScript");
+
+// The files under `dir` changed since the last commit, and new ones git doesn't ignore.
+function changedUnder(dir: string): string[] {
+  const git = (args: string[]) => {
+    try { return execFileSync("git", args, { cwd: dir, encoding: "utf8", maxBuffer: 16 * 1024 * 1024, stdio: ["ignore", "pipe", "ignore"], env: gitSafeEnv(), timeout: 5_000 }).split("\0").filter(Boolean); } catch { return []; }
+  };
+  const files = [...git(["diff", "--name-only", "-z", "--relative", "HEAD", "--", "."]), ...git(["ls-files", "-z", "--others", "--exclude-standard", "--", "."])];
+  return [...new Set(files.map((f) => join(dir, f)))].filter((f) => { try { return statSync(f).isFile(); } catch { return false; } });
+}
+
+const diagLine = (shown: string, d: Diag, lang: Lang) => `${shown}:${d.line}:${d.col}: ${d.message}${d.code ? ` (${lang === "typescript" && /^\d+$/.test(d.code) ? `TS${d.code}` : d.code})` : ""}`;
+
+export function diagnosticsFor(self: string): Tool {
+  return {
+    def: {
+      name: "diagnostics",
+      description:
+        "The errors a linked folder's language server reports now (type errors, unknown names, wrong arguments…), " +
+        "without running a build. path is a file, or a folder: then the files in it changed since the last commit " +
+        `and the files that import them (at most ${MAX_DIAG_FILES}). Only in linked folders whose language servers are ` +
+        `turned on; it says so when they aren't. ${SHOW_LANGS}. Errors only, at most ${MAX_HITS} lines.`,
+      input_schema: {
+        type: "object",
+        properties: { path: { type: "string", description: "A file or folder under links/<name>/, e.g. links/app/src/user.ts or links/app." } },
+        required: ["path"],
+      },
+    },
+    run: async ({ path }) => {
+      const asked = String(path ?? "").trim();
+      if (!asked) return "Give a file or folder under links/<name>/ as path.";
+      const abs = campPath(asked, "read", self);
+      const isFile = statSync(abs).isFile();
+      const name = rel(abs).match(/^links\/([^/]+)/)?.[1];
+      if (!name) return "diagnostics works in a linked folder (links/<name>/…), with its language servers turned on.";
+      const link = findLink(name);
+      if (!link || !lspOn(link)) return `Language servers are off for links/${name}, so there are no diagnostics from them. They're turned on in the folder's settings; until then, the project's own checks run when the quest ends.`;
+      const root = campPath(`links/${name}`, "read", self);
+      const allowed = boundary(self);
+      let files: string[];
+      let what: string;
+      if (isFile) {
+        if (!serverLangOf(abs)) return `${asked}: diagnostics covers ${SHOW_LANGS}.`;
+        files = [abs];
+        what = rel(abs);
+      } else {
+        const changed = changedUnder(abs).filter((f) => serverLangOf(f) && allowed(rel(f)));
+        if (!changed.length) return `Nothing in ${rel(abs)} in ${SHOW_LANGS} has changed since the last commit. Give a file as path to check it.`;
+        const importers: string[] = [];
+        const realRoot = (() => { try { return realpathSync.native(root); } catch { return root; } })();
+        for (const f of changed.slice(0, MAX_DIAG_FILES)) {
+          for (const imp of importersOf(join(realRoot, relative(root, f)), realRoot, 200)) {
+            const back = fromServer(imp, root, realRoot);
+            if (back && allowed(rel(back)) && !changed.includes(back) && !importers.includes(back)) importers.push(back);
+          }
+          if (changed.length + importers.length >= MAX_DIAG_FILES) break;
+        }
+        files = [...changed, ...importers].slice(0, MAX_DIAG_FILES);
+        const cut = changed.length + importers.length - files.length;
+        what = `${changed.length} file${changed.length === 1 ? "" : "s"} changed since the last commit in ${rel(abs)}` +
+          (importers.length ? ` and ${importers.length} that import${importers.length === 1 ? "s" : ""} them` : "") + (cut > 0 ? ` (${cut} left out)` : "");
+      }
+      const reports = await lspDiagnostics(link, files);
+      const out: string[] = [];
+      const notes: string[] = [];
+      let errors = 0, clean = 0;
+      for (const r of reports) {
+        if ("why" in r) { notes.push(`(${NAMES[r.lang]}: no diagnostics, since ${r.why}.)`); continue; }
+        for (const [f, ds] of r.errors) {
+          const back = fromServer(f, root, r.root);
+          if (!back || !allowed(rel(back))) continue;
+          if (!ds.length) clean++;
+          errors += ds.length;
+          for (const d of ds) out.push(diagLine(rel(back), d, r.lang));
+        }
+        if (r.late.length) notes.push(`(No word yet from the ${r.name} language server on ${r.late.map((f) => { const b = fromServer(f, root, r.root); return b ? rel(b) : basename(f); }).join(", ")}; ask again in a moment.)`);
+      }
+      const shown = out.slice(0, MAX_HITS);
+      const servers = [...new Set(reports.filter((r) => !("why" in r)).map((r) => ("name" in r ? r.name : "")))].join(" and ");
+      const headline = !servers ? `No language server answered for ${what}.`
+        : errors ? `${errors} error${errors === 1 ? "" : "s"} from the ${servers} language server in ${what}:`
+        : `No errors from the ${servers} language server in ${what}${clean > 1 ? ` (${clean} files)` : ""}.`;
+      return [headline, ...shown, ...(out.length > shown.length ? [`…(${out.length - shown.length} more; give a file as path)`] : []), ...notes].join("\n");
     },
   };
 }
