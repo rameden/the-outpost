@@ -531,8 +531,10 @@ export async function runAgent(
     });
   }
   // On a switch, each provider gets a transcript it can take: reasoning another model wrote stays
-  // with that model (Claude only takes back its own signed thinking), and tool-call ids are made
-  // unique and in the form every provider accepts.
+  // with that model (Claude only takes back its own signed thinking), and so does the signature
+  // Gemini puts on its tool calls (Claude refuses a field it doesn't know; providers.provider.ts gives
+  // Gemini a stand-in for calls it didn't make). Tool-call ids are made unique and in the form every
+  // provider accepts.
   const authorOf = new WeakMap<object, string>();
   const usedIds = new Set<string>();
   if (restored) {
@@ -579,8 +581,10 @@ export async function runAgent(
   const forRoute = (list: Anthropic.MessageParam[], target: string): Anthropic.MessageParam[] => list.map((m) => {
     if (m.role !== "assistant" || !Array.isArray(m.content) || authorOf.get(m) === target) return m;
     const toClaude = !otherModel(target);
-    const kept = (m.content as any[]).filter((b) => !(b?.type === "thinking" || b?.type === "redacted_thinking") || (toClaude && !!b.signature && !otherModel(authorOf.get(m) ?? "")));
-    return kept.length === m.content.length ? m : { ...m, content: kept.length ? kept : [{ type: "text", text: "(continued)" }] } as Anthropic.MessageParam;
+    const kept = (m.content as any[]).filter((b) => !(b?.type === "thinking" || b?.type === "redacted_thinking") || (toClaude && !!b.signature && !otherModel(authorOf.get(m) ?? "")))
+      .map((b) => { if (b?.type !== "tool_use" || !("thought_signature" in b)) return b; const { thought_signature: _, ...call } = b; return call; });
+    const same = kept.length === m.content.length && kept.every((b, i) => b === (m.content as any[])[i]);
+    return same ? m : { ...m, content: kept.length ? kept : [{ type: "text", text: "(continued)" }] } as Anthropic.MessageParam;
   });
   const fixIds = (content: any[]) => content.map((b, i) => {
     if (b?.type !== "tool_use") return b;

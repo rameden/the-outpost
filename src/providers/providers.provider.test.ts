@@ -15,7 +15,8 @@ process.env.ANTHROPIC_BASE_URL = claude.url;
 
 // The stand-in provider: lists models, and answers chat requests from a script, as a stream.
 // think: reasoning sent ahead of the words, as DeepSeek does. usage: sent on the last chunk, as DeepSeek does.
-type Said = { text?: string; think?: string; calls?: { name: string; args: string; id?: string }[]; finish?: string; status?: number; error?: string; code?: string; usage?: object };
+// A call's signature comes on its first piece, as Gemini sends its thought signature.
+type Said = { text?: string; think?: string; calls?: { name: string; args: string; id?: string; signature?: string }[]; finish?: string; status?: number; error?: string; code?: string; usage?: object };
 let say: (body: any) => Said = () => ({ text: "ok" });
 const seen: { path: string; auth: string; body: any }[] = [];
 let models: any = { data: [{ id: "llama-fast", name: "Llama Fast" }, { id: "text-embedding-1" }, { id: "whisper-large" }] };
@@ -36,7 +37,8 @@ const provider = http.createServer((req, res) => {
     for (const piece of (r.think ?? "").match(/.{1,11}/gs) ?? []) send({ choices: [{ delta: { content: null, reasoning_content: piece } }], usage: null });
     for (const piece of (r.text ?? "").match(/.{1,7}/gs) ?? []) send({ choices: [{ delta: { content: piece } }] });
     (r.calls ?? []).forEach((c, index) => {
-      send({ choices: [{ delta: { tool_calls: [{ index, id: c.id ?? `call_${index}`, type: "function", function: { name: c.name, arguments: "" } }] } }] });
+      send({ choices: [{ delta: { tool_calls: [{ index, id: c.id ?? `call_${index}`, type: "function", function: { name: c.name, arguments: "" },
+        ...(c.signature ? { extra_content: { google: { thought_signature: c.signature } } } : {}) }] } }] });
       for (const piece of c.args.match(/.{1,9}/gs) ?? []) send({ choices: [{ delta: { tool_calls: [{ index, function: { arguments: piece } }] } }] });
     });
     send({ choices: [{ delta: {}, finish_reason: r.finish ?? (r.calls?.length ? "tool_calls" : "stop") }], ...(r.usage ? { usage: r.usage } : {}) });
@@ -607,6 +609,38 @@ test("OpenAI: only its chat models are offered, the allowance goes as max_comple
 
   assert.equal(p.disconnectProvider("openai"), true);
   assert.ok(!(await listModels()).models.some((m) => m.provider === "OpenAI"));
+});
+
+test("Gemini: the signature on a reply's tool call goes back with it, and a call it didn't make gets the stand-in", async () => {
+  models = { data: [{ id: "models/gemini-4-neon", display_name: "Gemini 4 Neon" }] };
+  await p.connectProvider("gemini", "good-key-123456");
+  // Two calls at once: Gemini signs only the first. The signature is kept with the call.
+  say = () => ({ calls: [{ name: "list_dir", args: '{"path":"."}', id: "g1", signature: "sig-A" }, { name: "bash", args: '{"command":"ls"}', id: "g2" }] });
+  const tools = [{ name: "list_dir", input_schema: {} }, { name: "bash", input_schema: {} }];
+  const r = await p.providerChat({ provider: "gemini", model: "gemini-4-neon", system: "S", messages: [{ role: "user", content: "go" }], tools });
+  assert.deepEqual(r.content, [
+    { type: "tool_use", id: "g1", name: "list_dir", input: { path: "." }, thought_signature: "sig-A" },
+    { type: "tool_use", id: "g2", name: "bash", input: { command: "ls" } }]);
+
+  // The next request: the first call carries its signature back, the second goes as it came. A reply
+  // another model wrote earlier in the run (on a switch) has no signature, so its first call gets the stand-in.
+  const history = [
+    { role: "user" as const, content: "go" },
+    { role: "assistant" as const, content: [{ type: "tool_use", id: "c0", name: "bash", input: { command: "pwd" } }] },
+    { role: "user" as const, content: [{ type: "tool_result", tool_use_id: "c0", content: "/camp" }] },
+    { role: "assistant" as const, content: r.content },
+    { role: "user" as const, content: [{ type: "tool_result", tool_use_id: "g1", content: "a.md" }, { type: "tool_result", tool_use_id: "g2", content: "a.md" }] },
+  ];
+  say = () => ({ text: "Done." });
+  await p.providerChat({ provider: "gemini", model: "gemini-4-neon", system: "S", messages: history, tools });
+  const sent = seen.at(-1)!.body.messages.filter((m: any) => m.role === "assistant").map((m: any) => m.tool_calls.map((c: any) => [c.id, c.extra_content?.google?.thought_signature ?? null]));
+  assert.deepEqual(sent, [[["c0", p.UNSIGNED]], [["g1", "sig-A"], ["g2", null]]]);
+
+  // Other providers are never sent it.
+  say = () => ({ text: "Done." });
+  await p.providerChat({ provider: "groq", model: "llama-fast", system: "S", messages: history, tools });
+  assert.ok(!JSON.stringify(seen.at(-1)!.body).includes("extra_content"));
+  p.disconnectProvider("gemini");
 });
 
 test("a keys file that can't be read is no keys, with the file as it was kept beside it", () => {
