@@ -39,6 +39,9 @@ export function keyInput(ev: Pick<KeyboardEvent, "key" | "code" | "altKey" | "ct
 
 // Sends input one at a time, in order (a click's up never overtakes its down). While one is on its
 // way, moves wait as one: only the newest is sent, so a slow answer doesn't build up a backlog.
+// The wheel too: Chrome answers a wheel only once the page has scrolled (two frames or so, ~30ms)
+// and a trackpad sends one every 8ms, so one at a time the page went on scrolling for seconds
+// after your fingers stopped. Waiting wheels go as one, the distances added up, at the newest point.
 export class InputQueue {
   private busy = false;
   private waiting: BrowserInput[] = [];
@@ -47,6 +50,8 @@ export class InputQueue {
     const last = this.waiting.at(-1);
     const isMove = (i?: BrowserInput) => i?.kind === "mouse" && i.type === "move";
     if (isMove(input) && isMove(last)) this.waiting[this.waiting.length - 1] = input;
+    else if (input.kind === "wheel" && last?.kind === "wheel" && last.modifiers === input.modifiers)
+      this.waiting[this.waiting.length - 1] = { ...input, dx: last.dx + input.dx, dy: last.dy + input.dy };
     else this.waiting.push(input);
     void this.next();
   }
