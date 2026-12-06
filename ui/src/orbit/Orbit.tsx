@@ -95,6 +95,10 @@ const COMET: [number, number, number][] = [[3.2, 0, 1], [2.6, 70, 0.6], [2, 140,
 const COMET_MS = FLIGHT_MS + 210;
 // As many moons as a planet is drawn with, however many quests it has out: how long each takes round it, and where it starts.
 const MOON: [number, number][] = [[5.5, 0], [7.5, 100], [9.5, 240], [11.5, 140], [13.5, 310]];
+const moonOut = (j: number) => PLANET_R + 7 + j * 4.2; // how far out from its planet each goes round
+const MOON_FINGER = 7; // how near a press must be to a moon to be on it (screen pixels): any further, and it's the planet's
+// A quest, as the panel and the moons both name it.
+const questKey = (q: { expId: string; id: string }) => `${q.expId}|${q.id}`;
 const DRIFT = [150, -190, 230, -270]; // seconds for a line with nobody on it to drift once round (one way, then the other)
 // HD: where the camera stands. Over the whole system it looks down from a little above (and drifts round slowly);
 // with a planet, from low and to one side of the line to the sun, so the planet is half lit with the sun in the sky behind it.
@@ -249,6 +253,7 @@ export function Orbit({ S, store, onClose, onOpenAgent, onOpenQuest, onOpenConve
   const season = useSeason(); // a decoration on dresses the crew for it
   const [ship, setShip] = useState<string | null>(null);     // which of what's holding at the edge is open
   const [picked, setPicked] = useState<string | null>(null); // which satellite of the one you're with is open
+  const [chosen, setChosen] = useState<string | null>(null); // which of their quests you picked by its moon (questKey)
   const v = useRef({
     focus: null as string | null, over: null as string | null, pan: { x: 0, y: 0 }, zoom: 1,
     off: { x: 0, y: 0, lk: Math.log(0.4), cx: 0, cy: 0, yaw: 0, pitch: 0 }, // (it opens from further out, and comes in)
@@ -371,7 +376,13 @@ export function Orbit({ S, store, onClose, onOpenAgent, onOpenQuest, onOpenConve
       const landed = sky.lands[id], blipped = sky.blips[id];
       if (!ring(p?.land, landed, 1.6)) delete sky.lands[id];
       if (!ring(p?.blip, blipped, 0.9)) delete sky.blips[id];
-      spots.push({ id, ...toScreen(cam, centre, placeAt(i, v.seconds)), r: PLANET_R * cam.k });
+      const home = placeAt(i, v.seconds);
+      spots.push({ id, ...toScreen(cam, centre, home), r: PLANET_R * cam.k });
+      // Each moon can be pressed, to open its quest in the panel (HD draws its own, and has no spots for them).
+      if (!hd) moons?.slice(0, MOON.length).forEach((m, j) => {
+        const t = ((MOON[j][1] + (v.seconds * 360) / MOON[j][0]) * Math.PI) / 180, d = moonOut(j);
+        spots.push({ id: `moon:${id}:${j}`, ...toScreen(cam, centre, { x: home.x + d * Math.cos(t), y: home.y + d * Math.sin(t) }), r: m.size * MOON_R * cam.k, finger: MOON_FINGER });
+      });
       if (hd) {
         const glow = glows[id] = (glows[id] ?? 0) + ((scene.current.busy.has(id) ? (quiet ? 0.25 : 1) : 0) - (glows[id] ?? 0)) * rise;
         const world = worlds.current.get(id) ?? worldsFor(0, [{ id, color: NO_COLOUR }])[0];
@@ -515,6 +526,7 @@ export function Orbit({ S, store, onClose, onOpenAgent, onOpenQuest, onOpenConve
     });
     setFocus(id);
     setPicked(null);
+    setChosen(null);
   }, [v, retarget]);
   const zoomBy = useCallback((times: number) => retarget(() => { v.zoom = clampZoom(v.zoom * times); }), [v, retarget]);
   // Someone you were looking at has left the crew.
@@ -576,6 +588,14 @@ export function Orbit({ S, store, onClose, onOpenAgent, onOpenQuest, onOpenConve
     if (id?.startsWith("sat:")) {
       const item = kits.get(v.focus ?? "")?.[Number(id.slice(4))];
       return item && setPicked((was) => (was === item.id ? null : item.id));
+    }
+    // A moon: look at its planet, and open its quest in the panel (pressed again, it lets go).
+    if (id?.startsWith("moon:")) {
+      const [, pid, j] = id.split(":"), body = planets.find((b) => b.id === pid), q = body && outOf(body)[Number(j)];
+      if (!body || !q) return;
+      const key = questKey(q), already = v.focus === pid;
+      if (!already) lookAt(pid);
+      return setChosen((was) => (already && was === key ? null : key));
     }
     if (id) lookAt(id); else if (v.focus) lookAt(null);
   };
@@ -792,9 +812,9 @@ export function Orbit({ S, store, onClose, onOpenAgent, onOpenQuest, onOpenConve
                       {MOON.map((_, j) => {
                         const q = out[j];
                         if (!q) return null;
-                        const moon = moonOf(now - q.started), cx0 = PLANET_R + 7 + j * 4.2;
+                        const moon = moonOf(now - q.started), cx0 = moonOut(j);
                         return (
-                          <g key={`${q.expId}|${q.id}`} className={cx("orb-moon", q.waiting && "st-waiting", stalled(q, now) && "st-stalled")} ref={(el) => { part(p.id).moons[j] = el; }}>
+                          <g key={questKey(q)} className={cx("orb-moon", q.waiting && "st-waiting", stalled(q, now) && "st-stalled", focus === p.id && chosen === questKey(q) && "on")} ref={(el) => { part(p.id).moons[j] = el; }}>
                             <circle cx={cx0} r={moon.r.toFixed(2)} />
                             {Array.from({ length: moon.rings }, (_, k) => <circle key={k} className="orb-moon-ring" cx={cx0} r={(moon.r + 1.3 + k * 1.1).toFixed(2)} />)}
                           </g>
@@ -902,7 +922,7 @@ export function Orbit({ S, store, onClose, onOpenAgent, onOpenQuest, onOpenConve
 
       {looking && !ambient && (
         <Panel key={looking.id} body={looking} lead={looking.id === LEAD} nth={planets.indexOf(looking)} xp={xpOf(looking)} store={feed} st={statusOf(looking)} bearing={bearing}
-          live={live} clock={clock} kit={kit} picked={picked} onPick={setPicked} spend={spend ? spendOf(spend, looking.name) : null} limit={limit} owns={owns} onSent={() => sent(looking.id)}
+          live={live} clock={clock} kit={kit} picked={picked} onPick={setPicked} chosen={chosen} spend={spend ? spendOf(spend, looking.name) : null} limit={limit} owns={owns} onSent={() => sent(looking.id)}
           make={looking.id === LEAD ? (
             <div className="orb-dimmer"><Slide label="Brightness" value={sunLight} limit={SUN_LIGHT} onChange={dimSun} says={`${Math.round(sunLight * 100)}%`} /></div>
           ) : hd && made.get(looking.id) && (

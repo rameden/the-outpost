@@ -65,6 +65,7 @@
 .orb-planet:is(.st-active, .st-waiting) .orb-busy { opacity: .9; }
 .orb-planet.st-waiting .orb-busy circle { stroke: var(--o-warn); stroke-width: 1.1; }
 .orb-moon circle { fill: var(--c, var(--c-other)); } .orb-moon.st-waiting circle { fill: var(--o-warn); }
+.orb-moon.on > circle:first-child { stroke: var(--o-ink); stroke-width: .9; } /* its quest is the one open in the panel */
 /* What crosses the sky (flown and timed by Orbit.tsx): a quest out along the line from the sun to its planet, which rings as it
    lands; a report home along the same line; a small ring off a planet for a tool call. */
 .orb-comet circle { fill: var(--c, var(--c-other)); }
@@ -136,6 +137,8 @@
 .orb-panel h4 { margin: 12px 0 8px; font: 600 10px/1 var(--sans); letter-spacing: .14em; text-transform: uppercase; color: var(--o-faint); }
 .orb-work-card { display: grid; gap: 7px; margin: 0 0 10px; padding: 0 0 12px 12px; border-left: 2px solid var(--c, var(--c-other)); }
 .orb-work-card.st-waiting { border-left-color: var(--o-warn); }
+.orb-work-card.on { border: 2px solid var(--c, var(--c-other)); padding: 10px 10px 12px; } /* the one picked by its moon */
+.orb-work-card.on.st-waiting { border-color: var(--o-warn); } .orb-work-card.on.st-stalled { border-style: dashed; }
 .orb-w-head { display: flex; align-items: baseline; gap: 8px; font: 13px/1.4 var(--sans); }
 .orb-w-head span { flex: 1; min-width: 0; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 .orb-w-head time { flex: none; font: 11px/1.4 var(--sans); font-variant-numeric: tabular-nums; color: var(--o-dim); }

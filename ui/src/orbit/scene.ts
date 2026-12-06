@@ -66,13 +66,14 @@ export function withinReach(p: Point, reach: number): Point {
 }
 
 // What a press on the screen lands on: the nearest body whose disc (or a finger's width, if the
-// disc is smaller than that) is under it.
-export type Spot = Point & { id: string; r: number };
+// disc is smaller than that) is under it. A spot can catch over less than a finger's width (a moon,
+// say, sitting close by its planet), so a press on the planet's edge is still the planet's.
+export type Spot = Point & { id: string; r: number; finger?: number };
 export function hit(spots: Spot[], at: Point, finger = 18): string | null {
   let best: string | null = null, nearest = Infinity;
   for (const s of spots) {
     const d = Math.hypot(s.x - at.x, s.y - at.y);
-    if (d <= Math.max(s.r, finger) && d < nearest) { nearest = d; best = s.id; }
+    if (d <= Math.max(s.r, s.finger ?? finger) && d < nearest) { nearest = d; best = s.id; }
   }
   return best;
 }
