@@ -32,6 +32,7 @@ import { loadTriggers } from "../jobs/triggers.service.js";
 import { history, historyVersion } from "../projects/conversations.service.js";
 import { loadLinks } from "../projects/links.service.js";
 import { campHooks, repoHooksOf } from "../run/hooks.service.js";
+import { claudeHooksOf } from "../run/claudehooks.service.js";
 import { serversFound } from "../code/lsp.service.js";
 import { prStates, needsYou } from "../projects/pulls.service.js";
 import { connectorStatus, mcpToolsFor } from "../integrations/mcp.service.js";
@@ -298,7 +299,7 @@ async function fullState(full: boolean, historySeen: string | undefined, here: b
     inboxCount: inboxUnread(), // for the badge in Settings' own menu: what you haven't marked as read
     unrated: unratedRuns(),    // runs from the last two weeks you haven't given a thumb, and the newest of them (feedback.service.ts)
     inbox: none(() => inboxEntries()),
-    links: loadLinks().map((l) => ({ ...l, repoHooks: repoHooksOf(l), lspFound: serversFound(l) })), // (with what its repository's .outpost/hooks.json says, for the trust prompt, and the language servers it has)
+    links: loadLinks().map((l) => ({ ...l, repoHooks: repoHooksOf(l), claudeHooks: claudeHooksOf(l), lspFound: serversFound(l) })), // (with what its repository's .outpost/hooks.json and .claude/settings.json say, for the trust prompt, and the language servers it has)
     history: sameHistory ? (undefined as unknown as ReturnType<typeof history>) : history(), // your conversations, filed under projects (the sidebar)
     historyVersion: historyNow,
     jira: jiraStatus(),   // whether your Jira account is linked, and as whom (never the token)

@@ -13,7 +13,7 @@ import { currentExpeditionId, currentQuestId, currentSignal, currentWorkspaces, 
 import { emit } from "../services/run/events.service.js";
 import { autoApproval, approvalNow, shellRule, proposePattern, patternProblem, patternCovers } from "../services/run/shell.service.js";
 import { reviewCommand, reviewerOn } from "../services/run/reviewer.service.js";
-import { resolveLinked, linkedDisplayPath, SECRET_NAME, inside, isSymlink, realTarget, loadLinks, linkRoot } from "../services/projects/links.service.js";
+import { resolveLinked, linkedDisplayPath, SECRET_NAME, inside, isClaudeSettings, isSymlink, realTarget, loadLinks, linkRoot } from "../services/projects/links.service.js";
 import { allowShellCommand, allowShellPattern, selfEditAllowed } from "../services/outposts/settings.service.js";
 import { CREW } from "../services/crew/crew.service.js";
 import { say, w } from "../services/crew/words.service.js";
@@ -162,6 +162,7 @@ function campRules(abs: string, path: string, mode: "read" | "write", self?: str
   if (mode === "write" && parts.includes(".git")) throw new Error(`${path} is git's own data, which file tools don't change.`);
   // Nor a repository's own Outpost settings (.outpost/hooks.json runs commands once it's trusted).
   if (mode === "write" && parts.includes(".outpost")) throw new Error(`${path} is a repository's own Outpost settings (.outpost/), which file tools don't change. If it needs changing, say what to change and the user will do it.`);
+  if (mode === "write" && isClaudeSettings(parts)) throw new Error(`${path} is a repository's Claude Code settings, whose hooks the ${w("camp")} runs once they're trusted, so file tools don't change it. If it needs changing, say what to change and the user will do it.`);
   if (mode === "write" && isHarnessCode(abs) && !selfEditAllowed()) {
     throw new Error(`${path} is part of the ${w("camp")}'s own code, which is read-only. Work in a linked folder or your outputs folder` +
       (self ? ` (${outputsDir(self)}/)` : "") + `. The user can allow it with "selfEdit": true in ${campFile("settings.json")}.`);

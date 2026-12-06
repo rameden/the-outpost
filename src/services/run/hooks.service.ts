@@ -6,7 +6,8 @@
 // asking, inside the sandbox when it's on and plainly otherwise, in the folder the work is in
 // (this expedition's worktree of it, if it has one).
 //
-// A repository can declare its own, in .outpost/hooks.json (the same list, or { "hooks": [...] }).
+// A repository can declare its own, in .outpost/hooks.json (the same list, or { "hooks": [...] }),
+// or in Claude Code's .claude/settings.json, translated (claudehooks.service.ts).
 // Those are anyone's who can push to it, so:
 // - The file is ignored until you trust it in the folder's settings, and that trust is pinned to
 //   its sha256. Once it changes (another branch, an edit) its hooks are off, and the feed says so,
@@ -62,6 +63,7 @@ import { campHooksSaved } from "../outposts/settings.service.js";
 import { outpostDir } from "../../config/paths.js";
 import { w } from "../crew/words.service.js";
 import { emit } from "./events.service.js";
+import { CLAUDE_SETTINGS_FILES, CLAUDE_SETTINGS_PATH, claudeHooksOf } from "./claudehooks.service.js";
 import { sandboxAvailable, type SandboxPlan } from "./sandbox.service.js";
 import { lspBeforeEdit, lspOn, lspWarm, type LspEdit } from "../code/lsp.service.js";
 
@@ -73,7 +75,8 @@ const TOOL_EVENTS = new Set<HookEvent>(["PreToolUse", "PostEdit"]);
 // timeout: seconds, for a hook that needs longer (or less) than its event's default.
 export type LinkHook = { event: HookEvent; command: string; matcher?: string; timeout?: number };
 // A hook as it runs: repo, it came from the repository's .outpost/hooks.json.
-export type RunningHook = LinkHook & { repo?: true };
+// file: the repository's file it came from, when that isn't .outpost/hooks.json (.claude/settings.json).
+export type RunningHook = LinkHook & { repo?: true; file?: string };
 
 // Stop is one of the folder's checks, so it gets a check's time (CHECK_TIMEOUT_MS in verify.service.ts).
 const TIMEOUT_MS: Record<HookEvent, number> = { PreToolUse: 30_000, PostEdit: 60_000, Stop: 10 * 60_000, PreCompact: 30_000, SessionStart: 30_000, UserPromptSubmit: 30_000 };
@@ -183,7 +186,7 @@ export async function runHook(hook: RunningHook, payload: HookPayload, cwd: stri
 // commands do; a repository's always in it, and not at all where there's none.
 export function hookSandbox(hook: RunningHook, cwd: string, available = sandboxAvailable()): { plan?: SandboxPlan } | { refused: string } {
   if (!hook.repo) return { plan: sandboxOn() ? sandboxPlanFor(cwd) : undefined };
-  if (!available) return { refused: "it's from the repository's .outpost/hooks.json, and those run only inside the sandbox, which this machine doesn't have, so it wasn't run" };
+  if (!available) return { refused: `it's from the repository's ${hook.file ?? REPO_HOOKS_PATH}, and those run only inside the sandbox, which this machine doesn't have, so it wasn't run` };
   return { plan: sandboxPlanFor(cwd) };
 }
 
@@ -226,28 +229,36 @@ export function repoHooksOf(link: Link): RepoHooks | null {
 }
 
 // Whether a folder may have hooks of its own or its repository's, without reading the file.
-const mayHaveHooks = (link: Link) => !!link.hooks?.length || existsSync(join(link.path, ".outpost", "hooks.json"));
+const mayHaveHooks = (link: Link) => !!link.hooks?.length || existsSync(join(link.path, ".outpost", "hooks.json")) || CLAUDE_SETTINGS_FILES.some((f) => existsSync(join(link.path, f)));
 
 // A folder's hooks, as they run: its own, then its repository's if you trusted the file as it is.
 // tell: where to say (once per expedition) that the repository's hooks are off, and why.
 const told = new Set<string>();
 export function hooksOf(link: Link, tell?: (text: string) => void): RunningHook[] {
-  const own: RunningHook[] = link.hooks ?? [];
-  const repo = repoHooksOf(link);
-  if (!repo) return own;
-  if (repo.state === "trusted") return [...own, ...repo.hooks.map((h) => ({ ...h, repo: true as const }))];
-  const file = `links/${link.name}/${REPO_HOOKS_PATH}`;
-  const text =
-    repo.state === "changed" ? `⚠ ${file} has changed since you trusted it, so its hooks are off. Look at it in the folder's settings and trust it again to turn them back on.`
-    : repo.state === "unreadable" ? `⚠ ${file} couldn't be used (${repo.why}), so its hooks are off.`
-    : repo.hooks.length ? `${file} declares hooks. They're off until you trust the file in the folder's settings.` : "";
-  const key = `${currentExpeditionId() ?? ""}|${link.name}|${repo.state}|${repo.sha256 ?? ""}`;
-  if (tell && text && !told.has(key)) {
-    told.add(key);
-    if (told.size > 500) told.delete(told.values().next().value!);
-    tell(text);
+  const out: RunningHook[] = [...(link.hooks ?? [])];
+  // The repository's own: .outpost/hooks.json, then Claude Code's hooks in .claude/settings.json
+  // (claudehooks.service.ts), each on only while it's the file you trusted.
+  const sources = [
+    { path: REPO_HOOKS_PATH, read: repoHooksOf(link), what: "the file" },
+    { path: CLAUDE_SETTINGS_PATH, read: claudeHooksOf(link), what: "its Claude Code hooks" },
+  ];
+  for (const { path, read, what } of sources) {
+    if (!read) continue;
+    if (read.state === "trusted") { out.push(...read.hooks.map((h) => ({ ...h, repo: true as const, ...(path !== REPO_HOOKS_PATH ? { file: path } : {}) }))); continue; }
+    const file = `links/${link.name}/${path}`;
+    const text =
+      read.state === "changed" ? `⚠ ${file} has changed since you trusted ${path === REPO_HOOKS_PATH ? "it" : what}, so its hooks are off. Look at it in the folder's settings and trust it again to turn them back on.`
+      : read.state === "unreadable" ? `⚠ ${file} couldn't be used (${read.why}), so its hooks are off.`
+      // (Claude Code's hooks are opt-in: a repository that has them isn't told about each run.)
+      : read.hooks.length && path === REPO_HOOKS_PATH ? `${file} declares hooks. They're off until you trust the file in the folder's settings.` : "";
+    const key = `${currentExpeditionId() ?? ""}|${link.name}|${path}|${read.state}|${read.sha256 ?? ""}`;
+    if (tell && text && !told.has(key)) {
+      told.add(key);
+      if (told.size > 500) told.delete(told.values().next().value!);
+      tell(text);
+    }
   }
-  return own;
+  return out;
 }
 
 type Me = { who: string; emoji: string; depth: number; questId?: string };
@@ -285,7 +296,7 @@ function namedFile(input: any, self?: string): string[] {
 }
 
 // Where a hook was declared, for the feed.
-const where = (link: Link, hook: RunningHook) => `links/${link.name}${hook.repo ? `/${REPO_HOOKS_PATH}` : ""}`;
+const where = (link: Link, hook: RunningHook) => `links/${link.name}${hook.repo ? `/${hook.file ?? REPO_HOOKS_PATH}` : ""}`;
 const show = (me: Me, input: string) => emit({ type: "tool", ...me, depth: me.depth + 1, tool: "hook", input });
 const say = (me: Me, text: string) => emit({ type: "notice", ...me, depth: me.depth + 1, text });
 

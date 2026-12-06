@@ -21,6 +21,7 @@ import { a, w as word } from "../crew/words.service.js";
 import { inside } from "../../utils/paths.js";
 import { campFile } from "../../config/paths.js";
 import type { LinkHook, RepoHooks } from "../run/hooks.service.js";
+import type { ClaudeHooks } from "../run/claudehooks.service.js";
 
 export const LINKS_PATH = campFile("links.json");
 export type LinkAccess = "read" | "write";
@@ -29,11 +30,13 @@ export type LinkAccess = "read" | "write";
 // campMade: the camp started this project itself (start_project, see newproject.service.ts). With no checks
 // set, the likely ones found there run after a change when they'd run without asking (verify.service.ts).
 // hooks: commands run on the crew's tool calls here: before a tool runs, after an edit (hooks.service.ts).
+// trustedClaudeHooks / claudeHooks: the same, for the Claude Code hooks in its .claude/settings.json
+// and settings.local.json (claudehooks.service.ts).
 // trustedHooks: the sha256 of the repository's own .outpost/hooks.json when you trusted it. Its hooks
 // run only while the file still has that hash (hooks.service.ts).
 // repoHooks: what that file says and whether it's trusted, worked out for the page's state
 // (campstate.service.ts); never saved.
-export type Link = { name: string; path: string; access: LinkAccess; added: string; files?: number; verify?: string[]; setup?: string[]; hooks?: LinkHook[]; trustedHooks?: string; repoHooks?: RepoHooks | null; lsp?: LinkLsp; lspFound?: LspFound; campMade?: boolean };
+export type Link = { name: string; path: string; access: LinkAccess; added: string; files?: number; verify?: string[]; setup?: string[]; hooks?: LinkHook[]; trustedHooks?: string; repoHooks?: RepoHooks | null; trustedClaudeHooks?: string; claudeHooks?: ClaudeHooks | null; lsp?: LinkLsp; lspFound?: LspFound; campMade?: boolean };
 // lsp: whether edits here are checked by the folder's language servers (code/lsp.service.ts), and
 // whether those may run where there's no sandbox. lspFound: the servers found (state only).
 export type LinkLsp = { on: boolean; withoutSandbox?: boolean };
@@ -102,11 +105,13 @@ export function setLinkLsp(name: string, lsp: LinkLsp | null): boolean {
   return true;
 }
 // Trusts the repository's .outpost/hooks.json as it is now (its sha256), or stops trusting it (null).
-export function setTrustedHooks(name: string, sha256: string | null): boolean {
+// from "claude": the hooks in its .claude/settings.json and settings.local.json instead (claudehooks.service.ts).
+export function setTrustedHooks(name: string, sha256: string | null, from: "outpost" | "claude" = "outpost"): boolean {
   const links = loadLinks();
   const link = links.find((l) => l.name === name);
   if (!link) return false;
-  if (sha256) link.trustedHooks = sha256; else delete link.trustedHooks;
+  const key = from === "claude" ? "trustedClaudeHooks" : "trustedHooks";
+  if (sha256) link[key] = sha256; else delete link[key];
   saveLinks(links);
   return true;
 }
@@ -212,9 +217,18 @@ export function resolveLinked(path: string, mode: "read" | "write"): string | un
   // Nor the repository's own Outpost settings (.outpost/hooks.json: commands the camp runs once you
   // trust them), so the crew can't write what runs next. Changing them is the user's to do, by hand.
   if (mode === "write" && (within.includes(".outpost") || realWithin.includes(".outpost"))) throw new Error(`${path} is the repository's own Outpost settings (.outpost/), which file tools don't change. If it needs changing, say what to change and the user will do it.`);
+  if (mode === "write" && (isClaudeSettings(within) || isClaudeSettings(realWithin))) throw new Error(`${path} is the repository's Claude Code settings, whose hooks the ${word("camp")} runs once you trust them, so file tools don't change it. If it needs changing, say what to change and the user will do it.`);
   if (mode === "write" && isSymlink(abs)) throw new Error(`${path} is a symlink. File tools don't write through symlinks: write to the file it points to, by its own path.`);
   return abs;
 }
+
+// Whether a path, as its segments, is a repository's Claude Code settings (.claude/settings.json or
+// settings.local.json, at any depth, in any case): their hooks run once you trust them
+// (claudehooks.service.ts), so the crew's file tools don't write them.
+export const isClaudeSettings = (parts: string[]) => {
+  const n = parts.length;
+  return n >= 2 && parts[n - 2].toLowerCase() === ".claude" && /^settings(\.local)?\.json$/i.test(parts[n - 1]);
+};
 
 export const isSymlink = (abs: string) => { try { return lstatSync(abs).isSymbolicLink(); } catch { return false; } };
 

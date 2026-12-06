@@ -103,6 +103,7 @@ export function LinkHooks({ link, refresh, open }: { link: Link; refresh: () => 
     <>
     <LinkLsp link={link} refresh={refresh} />
     {link.repoHooks && <RepoHooksTrust link={link} repo={link.repoHooks} refresh={refresh} open={open} />}
+    {link.claudeHooks && <RepoHooksTrust link={link} repo={link.claudeHooks} from="claude" refresh={refresh} open={open} />}
     <details className="checks-edit" open={open ?? !!saved.length}>
       <summary>Hooks on the {w("crew")}'s tool calls{saved.length ? ` (${saved.length})` : ""}</summary>
       <div className="meta">
@@ -167,21 +168,27 @@ export function LinkLsp({ link, refresh }: { link: Link; refresh: () => void }) 
 
 // The hooks a repository declares in its own .outpost/hooks.json: off until you trust the file as it
 // is now (its sha256), and off again once it changes. Trusting is done on this machine only.
-type RepoHooks = NonNullable<Link["repoHooks"]>;
+// from "claude": the Claude Code hooks in its .claude/settings.json and settings.local.json instead,
+// as the camp's hooks they translate to (claudehooks.service.ts), with what was left out and why.
+// They're opt-in, so the prompt opens by itself only once they've changed.
+type RepoHooks = NonNullable<Link["repoHooks"]> & { skipped?: string[] };
 const REPO_STATE: Record<RepoHooks["state"], string> = { untrusted: "not trusted", trusted: "trusted", changed: "changed since you trusted it", unreadable: "can't be used" };
-export function RepoHooksTrust({ link, repo, refresh, open }: { link: Link; repo: RepoHooks; refresh: () => void; open?: boolean }) {
+export function RepoHooksTrust({ link, repo, from, refresh, open }: { link: Link; repo: RepoHooks; from?: "claude"; refresh: () => void; open?: boolean }) {
   const [busy, setBusy] = useState(false);
   const needs = repo.state === "untrusted" || repo.state === "changed";
+  const claude = from === "claude";
+  const trusted = claude ? link.trustedClaudeHooks : link.trustedHooks;
   async function trust(sha256: string | null) {
     setBusy(true);
-    try { await api("/api/links/hooks/trust", { name: link.name, sha256 }); refresh(); } catch (e) { complain(errorText(e)); }
+    try { await api("/api/links/hooks/trust", { name: link.name, sha256, ...(claude ? { from } : {}) }); refresh(); } catch (e) { complain(errorText(e)); }
     finally { setBusy(false); }
   }
   const label = (e: Hook["event"]) => HOOK_EVENTS.find((x) => x.id === e)?.label ?? e;
   return (
-    <details className="checks-edit repo-hooks" open={needs || (open ?? false)}>
-      <summary>Hooks in the repository's .outpost/hooks.json ({REPO_STATE[repo.state]})</summary>
+    <details className="checks-edit repo-hooks" open={(claude ? repo.state === "changed" : needs) || (open ?? false)}>
+      <summary>{claude ? "Claude Code hooks in the repository's .claude/settings.json" : "Hooks in the repository's .outpost/hooks.json"} ({REPO_STATE[repo.state]})</summary>
       <div className="meta">
+        {claude && <>Claude Code doesn't run these here. The {w("camp")} can run them as its own hooks instead: PreToolUse, Stop and PreCompact as they are, PostToolUse on Edit, Write or MultiEdit after edits, with Claude Code's tool names as the {w("camp")}'s (Bash is bash, Edit is edit_file). Settings.local.json counts too. Only the hooks are pinned, so the permissions Claude Code writes there don't turn them off.{" "}</>}
         {repo.state === "untrusted" && <>This repository declares hooks of its own. They're off until you trust the file as it is now. Then they run by themselves on the {w("crew")}'s tool calls here, always inside the sandbox (never on a machine without one), and they turn off again if the file changes (another branch, someone's edit).</>}
         {repo.state === "changed" && <>The file has changed since you trusted it, so its hooks are off. Look at what it says now, and trust it again to turn them back on.</>}
         {repo.state === "trusted" && <>They run by themselves on the {w("crew")}'s tool calls here, inside the sandbox, as long as the file stays as it is.</>}
@@ -195,11 +202,17 @@ export function RepoHooksTrust({ link, repo, refresh, open }: { link: Link; repo
           ))}
         </ul>
       )}
-      {repo.dropped > 0 && <div className="meta">{repo.dropped} {repo.dropped === 1 ? "entry isn't a hook" : "entries aren't hooks"} the {w("camp")} knows, and {repo.dropped === 1 ? "is" : "are"} left out.</div>}
+      {!!repo.skipped?.length && (
+        <>
+          <div className="meta">Left out, since the {w("camp")} has nothing they translate to:</div>
+          <ul className="repo-hooks-list">{repo.skipped.map((t, i) => <li key={i} className="meta">{t}</li>)}</ul>
+        </>
+      )}
+      {!claude && repo.dropped > 0 && <div className="meta">{repo.dropped} {repo.dropped === 1 ? "entry isn't a hook" : "entries aren't hooks"} the {w("camp")} knows, and {repo.dropped === 1 ? "is" : "are"} left out.</div>}
       {repo.sha256 && <div className="meta">sha256 <code>{repo.sha256.slice(0, 12)}</code></div>}
       <div className="hook-actions">
         {needs && <button type="button" className="btn small primary" disabled={busy} onClick={() => trust(repo.sha256!)}>{repo.state === "changed" ? "Trust it as it is now" : "Trust these hooks"}</button>}
-        {!!link.trustedHooks && <button type="button" className="btn small" disabled={busy} onClick={() => trust(null)}>Stop trusting</button>}
+        {!!trusted && <button type="button" className="btn small" disabled={busy} onClick={() => trust(null)}>Stop trusting</button>}
       </div>
     </details>
   );
