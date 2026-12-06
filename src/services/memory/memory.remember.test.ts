@@ -74,7 +74,8 @@ test("six rewrites leave five backups, the newest kept", async () => {
   writeFileSync(`${dir}/memory.md.2099-01-01T00-00-00-000Z.bak`, "from the future");
   const started = Date.now();
   assert.match(await remember({ mode: "rewrite", entry: "- 2026-01-01 Version 7 of the review notes, long enough to rewrite" }), /^Memory rewritten/);
-  assert.ok(Date.now() - started < 1000);
+  // At once: not waiting for the clock to reach 2099. (Generous, for a slow Windows runner, where one rewrite can take most of a second.)
+  assert.ok(Date.now() - started < 10_000);
   const after = readdirSync(dir).filter((f) => /^memory\.md\..+\.bak$/.test(f)).sort();
   assert.equal(after.length, 5);
   assert.equal(after.at(-1), "memory.md.2099-01-01T00-00-00-001Z.bak");
