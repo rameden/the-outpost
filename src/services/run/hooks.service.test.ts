@@ -474,7 +474,7 @@ const link2 = addLink(other, "write", camp);
 const L2 = `links/${link2.name}`;
 after(async () => { await resetProcsForTests(); removeLink(link2.name); rmSync(other, { recursive: true, force: true }); });
 // The folders a call works in, by name, with the files it edits there.
-const where = (tool: string, input: any) => Object.fromEntries([...linksOf(tool, input, loadLinks(), "artificer")].map(([l, files]) => [l.name, files.map((f) => f.replace(/^.*\//, ""))]));
+const where = (tool: string, input: any) => Object.fromEntries([...linksOf(tool, input, loadLinks(), "artificer")].map(([l, files]) => [l.name, files.map((f) => f.replace(/^.*[\\/]/, ""))]));
 const only = (name: string, files: string[] = []) => ({ [name]: files });
 
 test("a call works in the folder its path names, whatever the tool calls it", () => {

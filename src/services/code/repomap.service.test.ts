@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { enterSandbox } from "../../../tests/helpers/sandbox.ts";
 
 enterSandbox("repomap");
@@ -161,8 +161,8 @@ test("the Artificer, Warden and Test Pilot get the map; the Scout and Scribe don
 test("the map's git calls run nothing the repository's config names, and ignore a stray GIT_DIR", async () => {
   const r = repo(SMALL);
   const decoy = repo({ "decoy/only.ts": "export function decoyOnly() { return 1; }\n" });
-  const marker = join(r.root, "..", `${r.root.split("/").pop()}-ran`);
-  const script = join(r.root, "..", `${r.root.split("/").pop()}-hook.sh`);
+  const marker = join(r.root, "..", `${basename(r.root)}-ran`);
+  const script = join(r.root, "..", `${basename(r.root)}-hook.sh`);
   writeFileSync(script, `#!/bin/sh\ntouch '${marker}'\ncat\n`, { mode: 0o755 });
   const was = process.env.GIT_DIR;
   try {
