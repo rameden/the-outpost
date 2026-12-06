@@ -29,6 +29,7 @@
 // No imports from the rest of the camp, so anything can use it without import cycles.
 
 import { redact } from "../../utils/redact.js";
+import { stripInvisible } from "../../utils/injection.js";
 
 export const PIN = "📌";
 const ENTRY = /^-\s+(?:(\d{4}-\d{2}-\d{2})\s+)?(?:(📌)\s*)?(.*)$/u;
@@ -133,9 +134,10 @@ export function clipEntry(entry: string): string {
 // with taken off (the writer dates it today, so a date already there would be doubled), a date cut
 // short ("2026-11-") included, then clipped like clipEntry. "" when nothing is left: an empty entry
 // is refused, never kept as a bare date. A credential in it is redacted (utils/redact.ts) before
-// it's clipped, so a key cut in half can't slip past: a note goes into every prompt after.
+// it's clipped, so a key cut in half can't slip past: a note goes into every prompt after. Characters
+// that can't be seen go first (utils/injection.ts), so a zero-width space can't split a key past it.
 export function cleanEntry(entry: string): string {
-  const text = undated(redact(oneLine(entry)).replace(/^-\s+/, ""));
+  const text = undated(redact(stripInvisible(oneLine(entry))).replace(/^-\s+/, ""));
   return text ? clipEntry(text) : "";
 }
 // A note's words with any dates in front taken off (a whole one or one cut short, as many as there

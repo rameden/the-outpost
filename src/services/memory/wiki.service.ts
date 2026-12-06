@@ -21,6 +21,7 @@ import { campDir } from "../../config/paths.js";
 // Paths inside the camp are written with forward slashes on every system (Windows takes them too),
 // so what the crew and the page are shown reads the same everywhere.
 const join = posix.join;
+import { stripInvisible } from "../../utils/injection.js";
 
 export const WIKI_DIR = campDir("wiki");
 export type WikiSection = "facts" | "notes";
@@ -163,9 +164,11 @@ export function wikiWrite(sections: WikiSection[]): Tool {
       const dir = join(WIKI_DIR, section);
       const path = join(dir, `${page}.md`);
       mkdirSync(dir, { recursive: true });
-      const oneLine = String(summary).replace(/\s+/g, " ").trim();
+      // No characters that can't be seen (utils/injection.ts): a page is read back into prompts. Its words
+      // aren't checked for instructions, as a note's are: a finding may quote one, and the wiki is framed as records.
+      const oneLine = stripInvisible(String(summary)).replace(/\s+/g, " ").trim();
       const sourceBlock = sources.length ? `\n\nSources:\n${sources.map((s: string) => `- ${s}`).join("\n")}` : "";
-      const entry = `## ${today()}\n\n${String(content).trim()}${sourceBlock}\n`;
+      const entry = `## ${today()}\n\n${stripInvisible(String(content)).trim()}${sourceBlock}\n`;
 
       if (mode === "replace" || !existsSync(path)) {
         const title = page.replace(/-/g, " ");

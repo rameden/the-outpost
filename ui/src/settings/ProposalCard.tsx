@@ -6,6 +6,7 @@ import { PrSource } from "../components/PrSource.tsx";
 import { RuleCard } from "./RuleCard.tsx";
 import { ArchiveCard } from "./ArchiveCard.tsx";
 import { HoldNote } from "./AutoChanges.tsx";
+import { a } from "../utils/words.ts";
 
 // What a draft left out of the lines it replaces (lossless.service.ts), when it left anything out; a
 // piece put back while editing the draft drops off the list.
@@ -18,6 +19,12 @@ function Lost({ missing: all, draft }: { missing?: string[]; draft: string }) {
 // Specifics as the card shows them: each in code, with commas.
 const Specifics = ({ list }: { list: string[] }) => <>{list.map((s, i) => <span key={i}>{i ? ", " : ""}<code>{s}</code></span>)}</>;
 
+// Why a crew member's note was held for you rather than written (src/utils/injection.ts).
+const FLAGGED: Record<NonNullable<Extract<Proposal, { kind: "keep" }>["flag"]>, string> = {
+  "hidden-text": " with text hidden in invisible characters (taken out here)",
+  concealment: ", but it tells the reader to keep something from you",
+  override: ", but it tries to override the reader's instructions",
+};
 const linesOf = (text: string) => text.split("\n").map((l) => l.trim()).filter((l) => l.startsWith("-")).map((l) => l.replace(/^-\s*/, ""));
 
 // One thing the crew proposed about memory, to approve (edited first if you like) or turn down.
@@ -68,6 +75,7 @@ function NoteCard({ p, refresh }: { p: Exclude<Proposal, { kind: "rule" | "archi
       <li className="mem-wait" aria-label={`Suggested for ${p.name}`}>
         <div className="mem-wait-head"><b>Worth keeping?</b><span>for {p.name}{p.thread && <> · from <button type="button" className="linkish" onClick={() => say({ do: "open-conversation", id: p.thread! })}>{p.title || "a conversation"}</button></>}</span></div>
         {p.source && <p className="mem-wait-note">From a PR study: <PrSource source={p.source} />.</p>}
+        {p.flag && <p className="mem-wait-note" role="note">{a("Member")} wrote this{FLAGGED[p.flag]}, so it was held for you instead of saved. Keep it only if it's a fact, not an order.</p>}
         {p.near && (p.mode === "supersede"
           ? <p className="mem-wait-note">This changes what a rule in force says: “{p.near}”.</p>
           : <p className="mem-wait-note">This reads much like what's already kept: “{p.near}”.</p>)}
