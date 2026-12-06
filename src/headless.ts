@@ -186,4 +186,4 @@ async function main() {
   process.exit(exitCode(r.status));
 }
 
-if (process.argv[1] && /headless\.(ts|js)$/.test(process.argv[1])) void main();
+if (process.argv[1] && /headless\.(ts|js|mjs)$/.test(process.argv[1])) void main();

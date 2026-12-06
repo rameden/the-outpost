@@ -1,0 +1,5 @@
+# The smoke image needs only the bundle and the run script, not the whole checkout (BuildKit reads
+# this file for bench/Dockerfile.smoke in place of a .dockerignore).
+*
+!dist/outpost-headless.tar.gz
+!bench/smoke/run.sh

@@ -24,11 +24,11 @@ import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, 
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { readBlob, readTrace, TRACE_DIR } from "../../stores/trace.store.js";
-import { campOf } from "../../config/paths.js";
+import { CODE_ROOT, campOf } from "../../config/paths.js";
 
 export const CONTAINER_MARKER = "/.dockerenv";
-// Outpost's own folder: the checkout, or where a bundle was unpacked (B2). Its skills/ go into the camp.
-const CODE_ROOT = resolve(import.meta.dirname, "..", "..", "..");
+// Outpost's own folder (CODE_ROOT, the nearest package.json up): the checkout, or where the bench
+// bundle was unpacked (scripts/headless-build.ts). Its skills/ go into the camp.
 
 export type BenchOptions = { link?: string; cmdTimeoutSec?: number; budgetUsd?: number; trajectory?: string };
 
@@ -43,6 +43,8 @@ export function containerRefusal(env: NodeJS.ProcessEnv = process.env, exists: (
 // The skills that come with Outpost: the ones git tracks in a checkout (not ones imported or
 // proposed since), or the whole skills/ folder of a bundle, which has no git.
 function shippedSkills(root: string): string[] | null {
+  // (A bundle is never a checkout of its own, even when it's unpacked inside one.)
+  if (!existsSync(join(root, ".git"))) return null;
   try {
     return execFileSync("git", ["ls-files", "-z", "skills"], { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).split("\0").filter(Boolean);
   } catch { return null; }
