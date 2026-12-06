@@ -9,13 +9,13 @@
 // write-up is never lost for want of a model. Nothing here writes to GitHub.
 
 import { readJsonFile, writeJsonAtomic } from "../../utils/atomic.js";
-import { CODE_ROOT } from "../../config/paths.js";
+import { CODE_ROOT, campFile } from "../../config/paths.js";
 import { emit } from "../run/events.service.js";
 import { gh } from "../integrations/github.service.js";
 import { clip } from "../../utils/helpers.js";
 import { askSmall } from "../../providers/small.provider.js";
 
-export const RELEASES_PATH = "camp/releases.json";
+export const RELEASES_PATH = campFile("releases.json");
 export const EVERY_MS = 48 * 3_600_000;
 const FIRST_LOOK_DAYS = 14;        // the first write-up reaches back this far
 const MAX_PULLS = 100;

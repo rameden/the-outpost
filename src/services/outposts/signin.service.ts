@@ -9,11 +9,12 @@
 import { readFileSync } from "node:fs";
 import { randomBytes } from "node:crypto";
 import { writeAtomic } from "../../utils/atomic.js";
+import { campFile } from "../../config/paths.js";
 
 // The page's key. It's kept in camp/.token (yours alone to read, and off limits to the crew's
 // tools) and used again on the next start, so a tab you left open carries on after the camp
 // restarts instead of being locked out. Start with CAMP_NEW_TOKEN=1 (or delete the file) for a new one.
-const TOKEN_PATH = "camp/.token";
+const TOKEN_PATH = campFile(".token");
 export function campToken(): string {
   if (process.env.CAMP_NEW_TOKEN !== "1") {
     try {

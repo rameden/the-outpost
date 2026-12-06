@@ -10,8 +10,9 @@ import type { CrewId } from "../crew/crew.service.js";
 import { DEFAULT_PACK, isPack } from "../../shared/packs.js";
 import { oneLine } from "../../utils/text.js";
 import { AUTO_SETTINGS, type AutoSetting } from "../memory/levels.service.js";
+import { campFile } from "../../config/paths.js";
 
-export const SETTINGS_PATH = "camp/settings.json";
+export const SETTINGS_PATH = campFile("settings.json");
 export type Effort = "low" | "medium" | "high" | "xhigh" | "max";
 export const EFFORTS: Effort[] = ["low", "medium", "high", "xhigh", "max"];
 // maxTurns: how many replies (each with its tool calls) one run may take before it stops.

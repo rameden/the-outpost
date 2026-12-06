@@ -18,6 +18,7 @@ import { CODE_ROOT } from "../../config/paths.js";
 import { accessFrom } from "../outposts/access.service.js";
 import { doorsStamp, openDoors } from "../outposts/doors.service.js";
 import { HUB_PORT, chartAddress } from "../outposts/hub.service.js";
+import { profileDir } from "./chrome.service.js";
 
 const NOT = null;
 
@@ -106,7 +107,7 @@ const ENV = ["CAMP_PORT", "HUB_PORT", "CAMP_CHART", "CAMP_LAN", "CAMP_HOST", "CA
 // The port a folder's browser is driven through, if it has one running (or left its note behind).
 function drivenAt(dir: string): number | null {
   try {
-    const port = Number(readFileSync(join(dir, "camp", "browser", "profile", "DevToolsActivePort"), "utf8").split("\n")[0]);
+    const port = Number(readFileSync(join(profileDir(dir), "DevToolsActivePort"), "utf8").split("\n")[0]);
     return Number.isInteger(port) && port > 0 && port < 65536 ? port : null;
   } catch { return null; }
 }
