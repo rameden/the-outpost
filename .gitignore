@@ -40,3 +40,7 @@ demo/.instance/
 skills/_pending/
 skills/*/*
 !skills/*/.gitkeep
+
+# Your own working notes and plans (plans for upcoming work, notes from a run of PRs): kept beside the
+# code, never committed.
+notes/
