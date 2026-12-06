@@ -34,7 +34,6 @@
 // comes back is shown to you before it touches anything.
 
 import { randomBytes } from "node:crypto";
-import { join } from "node:path";
 import { CREW, CREW_IDS, type CrewId } from "../crew/crew.service.js";
 import { GENERAL, getProject, history } from "../projects/conversations.service.js";
 import { emit } from "../run/events.service.js";
@@ -58,14 +57,15 @@ import { fixable } from "../../utils/errors.js";
 import { RULE_MAX, addRule, capOf, checkPlace, clearReplaced, inOneStep, loadRules, mergeRules, moveRule, putBack, removeRule, rewordRule, ruleById, rulesIn, setNeverAutoRetire, splitRule, unburyRules, type ApprovedBy, type Evidence, type Rule, type RulePlace } from "../../stores/rules.store.js";
 import type { SkillDraft } from "../skills/forge.service.js";
 import { appendArchive, markRestored, readArchive, takeFromArchive } from "../../stores/notearchive.store.js";
+import { campFile } from "../../config/paths.js";
 
-const PROPOSALS = join("camp", "memory-proposals.json");
+const PROPOSALS = campFile("memory-proposals.json");
 const FULL_AT = 0.8;                 // of what a prompt loads: past this, a tidy is worth offering
 const TIDY_REST = 24 * 3_600_000;    // don't draft another tidy for the same place within a day
 const TIDY_AIM = 0.75;               // of what a prompt loads: what the tidy of an overgrown place is asked for, so it isn't full again the day after
 const TIDY_PASSES = 3;               // times the model is asked to get an overgrown place to fit, before the oldest notes are left out instead
 const KEEPS_MAX = 30;                // suggestions waiting at once (the oldest make way)
-const DISMISSED = join("camp", "memory-dismissed.json");
+const DISMISSED = campFile("memory-dismissed.json");
 const DISMISSED_MAX = 300;           // suggestions you turned down that are remembered (the oldest are let go)
 const SAME_AT = 0.5;                 // alike() at or past this: a suggestion says what a note in the same place already says
 const ELSEWHERE_AT = 0.6;            // the same across places (the note about you, what you turned down): a little stricter,

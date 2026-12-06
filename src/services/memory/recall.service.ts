@@ -42,12 +42,12 @@ import { meaningOf, meantText, nearestDocs, recallMost, RECALL_ALONE, semanticOn
 import { w } from "../crew/words.service.js";
 import { appendLine, writeAtomic } from "../../utils/atomic.js";
 import { readFileSync, statSync } from "node:fs";
-import { join } from "node:path";
 import { docsOf, indexAvailable, searchDocs, sessionEnds, turnParts, type Doc, type Scope } from "./searchindex.service.js";
+import { campFile } from "../../config/paths.js";
 
 // Searches that found nothing, for working out what recall misses. Nothing reads it but you, and
 // only its recent end says anything, so once it's large the older half is dropped (as the feed's is).
-export const MISS_LOG = join("camp", "recall-misses.jsonl");
+export const MISS_LOG = campFile("recall-misses.jsonl");
 const MISS_MAX_BYTES = 1_000_000;
 export function trimMisses(maxBytes = MISS_MAX_BYTES): boolean {
   try {

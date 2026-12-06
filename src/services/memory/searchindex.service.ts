@@ -28,9 +28,10 @@ import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, openSync, readSync, closeSync, readFileSync, readdirSync, rmSync, statSync } from "node:fs";
 import { posix } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
+import { agentDir, agentsDir, campDir, campFile, projectsDir, sessionsDir } from "../../config/paths.js";
 
 const join = posix.join;
-export const INDEX_PATH = join("camp", "index.db");
+export const INDEX_PATH = campFile("index.db");
 const LAYOUT = 1;              // raise it when the tables or what goes into them change: an older index is built again
 const SETTLE_MS = 2000;        // a file changed this recently is read again next time (its time may not have moved: see wiki.service.ts)
 const TEXT_MAX = 20_000;       // characters of one piece that are kept and indexed
@@ -111,7 +112,7 @@ function connect(): DatabaseSync {
     if (existsSync(INDEX_PATH)) return had;
     closeIndex(); // the file was deleted under us: start again
   }
-  mkdirSync("camp", { recursive: true });
+  mkdirSync(campDir(), { recursive: true });
   const make = () => {
     const db = new d.DatabaseSync(INDEX_PATH);
     try {
@@ -275,7 +276,7 @@ export function turnParts(d: Pick<Doc, "text" | "extra">): { task: string; reply
 }
 
 // ---------- Keeping in step ----------
-const THREADS = "camp/threads.jsonl";
+const THREADS = campFile("threads.jsonl");
 type Job = { path: string; stat: Stat; run: (db: DatabaseSync, known: Known | undefined) => { hash?: string; at?: number } };
 type Known = { stamp: string; hash: string; at: number };
 
@@ -337,23 +338,23 @@ function threadsJob(stat: Stat): Job {
 function jobs(): Job[] {
   const out: Job[] = [];
   const add = (path: string, make: (stat: Stat) => Job) => { const st = statOf(path); if (st) out.push(make(st)); };
-  for (const id of names(join("camp", "agents"))) {
-    add(join("camp", "agents", id, "memory.md"), (st) => whole(join("camp", "agents", id, "memory.md"), st, (text) => memoryRows(join("camp", "agents", id, "memory.md"), `agent:${id}`, text.replace(/^# .*\n+/, ""))));
-    const shelf = join("camp", "agents", id, "memory.archive.md");
+  for (const id of names(agentsDir())) {
+    add(join(agentDir(id), "memory.md"), (st) => whole(join(agentDir(id), "memory.md"), st, (text) => memoryRows(join(agentDir(id), "memory.md"), `agent:${id}`, text.replace(/^# .*\n+/, ""))));
+    const shelf = join(agentDir(id), "memory.archive.md");
     add(shelf, (st) => whole(shelf, st, (text) => memoryRows(shelf, `agent:${id}`, text, "archived")));
-    add(join("camp", "agents", id, "sessions", "index.jsonl"), (st) => sessionsJob(join("camp", "agents", id, "sessions", "index.jsonl"), st, id));
+    add(join(sessionsDir(id), "index.jsonl"), (st) => sessionsJob(join(sessionsDir(id), "index.jsonl"), st, id));
   }
-  add(join("camp", "about-you.md"), (st) => whole(join("camp", "about-you.md"), st, (text) => memoryRows(join("camp", "about-you.md"), "about", text)));
-  add(join("camp", "about-you.archive.md"), (st) => whole(join("camp", "about-you.archive.md"), st, (text) => memoryRows(join("camp", "about-you.archive.md"), "about", text, "archived")));
-  for (const id of names(join("camp", "projects"))) {
-    const path = join("camp", "projects", id, "notes.md");
+  add(campFile("about-you.md"), (st) => whole(campFile("about-you.md"), st, (text) => memoryRows(campFile("about-you.md"), "about", text)));
+  add(campFile("about-you.archive.md"), (st) => whole(campFile("about-you.archive.md"), st, (text) => memoryRows(campFile("about-you.archive.md"), "about", text, "archived")));
+  for (const id of names(projectsDir())) {
+    const path = join(projectsDir(id), "notes.md");
     add(path, (st) => whole(path, st, (text) => memoryRows(path, `project:${id}`, text)));
-    const shelf = join("camp", "projects", id, "notes.archive.md");
+    const shelf = join(projectsDir(id), "notes.archive.md");
     add(shelf, (st) => whole(shelf, st, (text) => memoryRows(shelf, `project:${id}`, text, "archived")));
   }
-  for (const section of ["facts", "notes"]) for (const f of names(join("camp", "wiki", section))) {
+  for (const section of ["facts", "notes"]) for (const f of names(campDir("wiki", section))) {
     if (!f.endsWith(".md")) continue;
-    const path = join("camp", "wiki", section, f);
+    const path = campDir("wiki", section, f);
     add(path, (st) => whole(path, st, (text) => wikiRows(path, text)));
   }
   add(THREADS, (st) => threadsJob(st));
