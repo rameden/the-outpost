@@ -4,7 +4,8 @@ import { enterSandbox } from "../../../tests/helpers/sandbox.ts";
 import type { Merged } from "./releases.service.ts";
 
 enterSandbox("releases");
-const { majorFirst, plainNotes, readNotes, releaseNotesDue, releases, sideOf, writeReleaseNotes, EVERY_MS } = await import("./releases.service.ts");
+const { keepsReleaseNotes, majorFirst, plainNotes, readNotes, releaseNotesDue, releases, sideOf, writeReleaseNotes, EVERY_MS } = await import("./releases.service.ts");
+const { CODE_ROOT } = await import("../../config/paths.ts");
 const { rl } = await import("../../tools/tools.tool.ts");
 after(() => rl.close());
 
@@ -70,4 +71,10 @@ test("notes list new features first, then the rest, newest pull request first wi
   const n = (prs: number[], major: boolean) => ({ title: `t${prs[0]}`, detail: "", major, prs });
   const order = majorFirst([n([110], false), n([111], true), n([119], true), n([112, 118], false), n([113], true)]).map((x) => x.prs[0]);
   assert.deepEqual(order, [119, 113, 111, 112, 110]);
+});
+
+test("only the outpost in the code's own folder keeps release notes: the star chart reads that copy alone", () => {
+  assert.equal(keepsReleaseNotes(), false, "a sandbox is another outpost's folder");
+  assert.equal(keepsReleaseNotes(CODE_ROOT), true);
+  assert.equal(keepsReleaseNotes(CODE_ROOT + "/."), true, "one folder, however it's written");
 });

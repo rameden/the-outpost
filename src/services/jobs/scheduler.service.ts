@@ -18,16 +18,17 @@ import { approvalNow } from "../run/shell.service.js";
 import { sandboxAvailable } from "../run/sandbox.service.js";
 import { dateTime } from "../../shared/dates.js";
 import { maybeWriteWeeklyReview } from "../reports/weekly.service.js";
+import { campDir, campFile } from "../../config/paths.js";
 
 // Only one process runs scheduled jobs at a time, so mission control, `npm run watch`, and a
 // background `watch --once` can all be around without the same job running twice. The lock is a
 // small file holding the owner's process id; a lock left by a process that has died is taken over.
-export const SCHEDULER_LOCK = "camp/scheduler.lock";
+export const SCHEDULER_LOCK = campFile("scheduler.lock");
 function alive(pid: number): boolean {
   try { process.kill(pid, 0); return true; } catch (e: any) { return e?.code === "EPERM"; }
 }
 export function claimScheduler(owner: string): boolean {
-  mkdirSync("camp", { recursive: true });
+  mkdirSync(campDir(), { recursive: true });
   for (let attempt = 0; attempt < 2; attempt++) {
     try {
       writeFileSync(SCHEDULER_LOCK, JSON.stringify({ pid: process.pid, owner, since: new Date().toISOString() }) + "\n", { flag: "wx" });
@@ -53,7 +54,7 @@ export function releaseScheduler() {
   try { if (JSON.parse(readFileSync(SCHEDULER_LOCK, "utf8")).pid === process.pid) rmSync(SCHEDULER_LOCK, { force: true }); } catch { /* not ours */ }
 }
 
-export const INBOX_PATH = "camp/inbox.md";
+export const INBOX_PATH = campFile("inbox.md");
 
 function updateJob(name: string, patch: Partial<Job>) {
   // Re-read first: the camp may have added or changed jobs meanwhile.
@@ -168,7 +169,7 @@ export function underEntry(body: string): string {
 }
 
 export function toInbox(heading: string, body: string) {
-  mkdirSync("camp", { recursive: true });
+  mkdirSync(campDir(), { recursive: true });
   appendFileSync(INBOX_PATH, `\n## ${heading}\n\n${underEntry(body)}\n`);
   emit({ type: "changed", what: "inbox" });
 }
@@ -318,7 +319,7 @@ export function inboxEntries(limit = 30): { heading: string; body: string; seen:
 // What you've marked as read, by heading (each one carries when it was written and by which job).
 // Kept apart from the inbox itself, which only ever grows. Read entries stay in the inbox; they
 // just stop counting towards the badge.
-export const INBOX_SEEN_PATH = "camp/inbox-seen.json";
+export const INBOX_SEEN_PATH = campFile("inbox-seen.json");
 function seenHeadings(): Set<string> {
   try {
     const list = JSON.parse(readFileSync(INBOX_SEEN_PATH, "utf8"));

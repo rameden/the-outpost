@@ -21,8 +21,9 @@ import { failed } from "../../stores/errlog.store.js";
 import type { TicketIn, WriteDetail, WriteEvent } from "./tracker.service.js";
 import { trackerOf } from "./trackers.service.js";
 import { allTurns } from "../../stores/threads.store.js";
+import { campFile } from "../../config/paths.js";
 
-export const MOMENTS_PATH = "camp/jira-moments.json";
+export const MOMENTS_PATH = campFile("jira-moments.json");
 const KEEP = 400;
 type Said = Record<string, string>; // "<conversation>|<moment>" → when it was said
 

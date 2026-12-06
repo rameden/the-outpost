@@ -7,8 +7,9 @@ import { statSync } from "node:fs";
 import { readJsonFile, writeJsonAtomic } from "../utils/atomic.js";
 import { emit } from "../services/run/events.service.js";
 import { campRuntime } from "../services/outposts/settings.service.js";
+import { campFile } from "../config/paths.js";
 
-export const LIMITS_PATH = "camp/limits.json";
+export const LIMITS_PATH = campFile("limits.json");
 export type PlanLimit = {
   type: string;                                   // five_hour, seven_day, seven_day_opus…
   status: "allowed" | "allowed_warning" | "rejected";

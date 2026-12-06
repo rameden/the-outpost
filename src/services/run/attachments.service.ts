@@ -15,8 +15,9 @@ import { readArchive, type ArchiveLimits } from "../../utils/zip.js";
 import { fixable } from "../../utils/errors.js";
 import { figmaLines } from "../../utils/figmalinks.js";
 import { linearLines } from "../../utils/linearlinks.js";
+import { campDir } from "../../config/paths.js";
 
-export const UPLOADS_DIR = join("camp", "uploads");
+export const UPLOADS_DIR = campDir("uploads");
 export type Attachment = { kind: "file" | "folder" | "url"; name: string; path?: string; url?: string };
 export type RequestContent = string | Anthropic.ContentBlockParam[];
 

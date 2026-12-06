@@ -28,8 +28,9 @@ import { readJsonFile, writeJsonAtomic } from "../../utils/atomic.js";
 import { fileStamp } from "../../utils/helpers.js";
 import { oneLine } from "../../utils/text.js";
 import { indexAvailable, searchTurns } from "../memory/searchindex.service.js";
+import { campFile } from "../../config/paths.js";
 
-export const CONVERSATIONS_PATH = "camp/conversations.json";
+export const CONVERSATIONS_PATH = campFile("conversations.json");
 export const GENERAL = "general";
 
 // Defaults that apply to every conversation in the project. Anything not set follows the camp's own settings.

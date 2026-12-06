@@ -21,9 +21,9 @@
 
 import { createHash } from "node:crypto";
 import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, readFileSync, readSync, renameSync, rmSync, statSync, truncateSync, writeFileSync } from "node:fs";
-import { posix } from "node:path";
+import { campDir, campFile } from "../config/paths.js";
 
-export const VECTORS_PATH = posix.join("camp", "vectors.bin");
+export const VECTORS_PATH = campFile("vectors.bin");
 const HASH = 20;
 
 type Held = { model: string; dims: number; head: number; size: number; ino: number; map: Map<string, Float32Array> };
@@ -98,7 +98,7 @@ function pack(dims: number, list: [string, Float32Array][]): Buffer {
 
 // The whole file, written beside it and moved into place.
 function rewrite(h: Held) {
-  mkdirSync("camp", { recursive: true });
+  mkdirSync(campDir(), { recursive: true });
   const tmp = `${VECTORS_PATH}.${process.pid}.tmp`;
   const head = headOf(h.model, h.dims);
   writeFileSync(tmp, Buffer.concat([head, pack(h.dims, [...h.map])]));

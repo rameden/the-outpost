@@ -26,6 +26,7 @@ import { alwaysSkills, setAlwaysSkills, setSkillCommands, skillCommands, type Sk
 import { w } from "../crew/words.service.js";
 import { fixable as bad } from "../../utils/errors.js";
 import { sha256 } from "../../utils/hash.js";
+import { skillsDir } from "../../config/paths.js";
 // Paths inside the camp are written with forward slashes on every system (Windows takes them too),
 // so what the crew and the page are shown reads the same everywhere.
 const join = posix.join;
@@ -114,7 +115,7 @@ export function inspectPack(buf: Buffer, filename = ""): PackPreview {
     id, name, description: fm.description.slice(0, 400), body: body.slice(0, 40_000),
     files: files.map((f) => ({ path: f.path, size: f.data.length })).sort((a, b) => a.path.localeCompare(b.path)),
     scripts, skipped,
-    installed: owners().filter((o) => existsSync(join("skills", o, name, "SKILL.md"))),
+    installed: owners().filter((o) => existsSync(skillsDir(o, name, "SKILL.md"))),
   };
   for (const [k, h] of held) if (Date.now() - h.at > HOLD_MS) held.delete(k);
   if (held.size >= 6) held.delete(held.keys().next().value!);
@@ -144,7 +145,7 @@ export function installPack(id: string, input: { owner?: unknown; scripts?: unkn
   const owner = String(input.owner ?? "shared");
   if (!owners().includes(owner)) throw bad(`There's no ${w("crew")} member "${owner}" to give the skill to.`);
   const { name } = h.preview;
-  const dir = join("skills", owner, name);
+  const dir = skillsDir(owner, name);
   if (existsSync(dir) && input.replace !== true) throw bad(`${owner} already has a skill called ${name}. Install it again with "replace" to swap it for this one.`);
   const wantScripts = new Set(Array.isArray(input.scripts) ? input.scripts.map(String) : []);
   const pinned = h.preview.scripts.filter((s) => wantScripts.has(s.file));
@@ -168,7 +169,7 @@ export function installPack(id: string, input: { owner?: unknown; scripts?: unkn
 // Take an installed skill off the disk, along with the commands approved for it.
 export function removeSkill(owner: string, name: string): boolean {
   if (!owners().includes(owner) || !NAME_RE.test(name)) return false;
-  const dir = join("skills", owner, name);
+  const dir = skillsDir(owner, name);
   if (!existsSync(join(dir, "SKILL.md"))) return false;
   rmSync(dir, { recursive: true, force: true });
   setSkillCommands(`${owner}/${name}`, null);
@@ -188,7 +189,7 @@ export type SkillDetail = { owner: string; name: string; files: SkillFile[]; com
 // The skill's folder, once it's known to be one (a real folder under skills/<owner>/ with a SKILL.md).
 function skillDir(owner: string, name: string): string {
   if (!owners().includes(owner) || !NAME_RE.test(name)) throw bad("No such skill.");
-  const dir = join("skills", owner, name);
+  const dir = skillsDir(owner, name);
   if (!existsSync(join(dir, "SKILL.md")) || lstatSync(dir).isSymbolicLink()) throw bad("No such skill.");
   return dir;
 }

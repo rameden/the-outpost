@@ -19,9 +19,10 @@ import { POLICY, routeId, type CandidateSnapshot, type Decision, type Estimate, 
 import type { ModelInfo } from "../../providers/models.provider.js";
 import type { ReviewerChoice } from "./crossreview.service.js";
 import { runnersForAuto } from "../../providers/runners.provider.js";
+import { campFile } from "../../config/paths.js";
 
-export const ROUTING_LOG = "camp/routing.jsonl";
-export const EVIDENCE_PATH = "camp/routing-evidence.json";
+export const ROUTING_LOG = campFile("routing.jsonl");
+export const EVIDENCE_PATH = campFile("routing-evidence.json");
 const MAX_OUTPUT = 32_000; // what the agent loop asks a Claude model for (agent.service.ts MAX_TOKENS)
 
 // ---------- Routes from the registry ----------

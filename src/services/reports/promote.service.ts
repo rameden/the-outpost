@@ -35,6 +35,7 @@ import { allTurns } from "../../stores/threads.store.js";
 import { appCommit } from "../outposts/version.service.js";
 import { w } from "../crew/words.service.js";
 import { plural } from "../../utils/text.js";
+import { campDir } from "../../config/paths.js";
 
 export type Promoted = {
   id: string;          // the case's id (and its folder's name under camp/evals/)
@@ -43,7 +44,7 @@ export type Promoted = {
   warnings: string[];  // what couldn't be captured, in plain words (a file too big to keep, a run with no checkpoint…)
 };
 
-export const CAPTURED_DIR = "camp/evals";
+export const CAPTURED_DIR = campDir("evals");
 
 // One file the run changed with its file tools.
 export type CapturedFile = {
@@ -296,7 +297,7 @@ function caseId(requestedAt: string, request: string, expedition: string, long =
 // which is never committed. (camp/evals standing in for a folder somewhere else would break it.)
 function casesFolder(): string {
   mkdirSync(CAPTURED_DIR, { recursive: true });
-  if (realpathSync(CAPTURED_DIR) !== join(realpathSync("camp"), "evals")) throw new Error("camp/evals points somewhere outside camp/, so nothing was written there. Cases made from real runs must stay in camp/.");
+  if (realpathSync(CAPTURED_DIR) !== join(realpathSync(campDir()), "evals")) throw new Error(`${CAPTURED_DIR} points somewhere outside ${campDir()}/, so nothing was written there. Cases made from real runs must stay in ${campDir()}/.`);
   return CAPTURED_DIR;
 }
 

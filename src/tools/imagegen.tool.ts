@@ -8,6 +8,7 @@ import { dirname, resolve, sep } from "node:path";
 import { currentSignal } from "../services/run/context.service.js";
 import { providerKey } from "../providers/providers.provider.js";
 import type { Tool } from "./tools.tool.js";
+import { campDir, outputsDir } from "../config/paths.js";
 
 export const IMAGE_MODEL = process.env.OUTPOST_IMAGE_MODEL?.trim() || "gpt-image-2.6-sunburst";
 const SIZES = ["1024x1024", "1536x1024", "1024x1536", "auto"] as const;
@@ -18,12 +19,12 @@ type Input = { prompt?: unknown; path?: unknown; size?: unknown; background?: un
 
 // Where a picture goes: inside camp/agents/<self>/outputs/, with the extension its format needs.
 export function imagePath(self: string, path: unknown, root = process.cwd()): { abs: string; format: "png" | "webp" } | string {
-  const outputs = resolve(root, "camp", "agents", self, "outputs") + sep;
+  const outputs = resolve(root, outputsDir(self)) + sep;
   const raw = String(path ?? "").trim();
-  if (!raw) return "Give a path for the picture, like camp/agents/" + self + "/outputs/hero.png.";
-  const rel = raw.startsWith("camp/") ? raw : `camp/agents/${self}/outputs/${raw}`;
+  if (!raw) return `Give a path for the picture, like ${outputsDir(self)}/hero.png.`;
+  const rel = raw.startsWith(campDir() + "/") ? raw : `${outputsDir(self)}/${raw}`;
   const abs = resolve(root, rel);
-  if (!abs.startsWith(outputs)) return `Pictures can only be saved inside camp/agents/${self}/outputs/.`;
+  if (!abs.startsWith(outputs)) return `Pictures can only be saved inside ${outputsDir(self)}/.`;
   const ext = abs.match(/\.(png|webp)$/i)?.[1]?.toLowerCase();
   if (!ext) return "Save the picture as .png or .webp.";
   return { abs, format: ext as "png" | "webp" };
@@ -44,14 +45,14 @@ export function generateImageFor(self: string, o: { fetch?: typeof fetch; root?:
       name: "generate_image",
       description:
         `Draw a raster picture (illustration, app icon, spot art, background) with OpenAI's image model (${IMAGE_MODEL}) and save it ` +
-        `as a PNG or WebP in camp/agents/${self}/outputs/. Each call costs money, so write one careful prompt rather than many tries: ` +
+        `as a PNG or WebP in ${outputsDir(self)}/. Each call costs money, so write one careful prompt rather than many tries: ` +
         `subject, style, palette (hex colours), composition, and what to leave out. Use background "transparent" for icons and cutouts. ` +
         `Look at the result with view_file before you report it. For crisp line icons and logos, hand-written SVG (write_file) is often better.`,
       input_schema: {
         type: "object",
         properties: {
           prompt: { type: "string", description: "What to draw, in detail." },
-          path: { type: "string", description: `Where to save it, e.g. camp/agents/${self}/outputs/empty-inbox.png (.png or .webp).` },
+          path: { type: "string", description: `Where to save it, e.g. ${outputsDir(self)}/empty-inbox.png (.png or .webp).` },
           size: { type: "string", enum: [...SIZES], description: "Square, landscape, portrait, or auto. Default 1024x1024." },
           background: { type: "string", enum: ["transparent", "opaque", "auto"], description: "Transparent for icons and cutouts. Default auto." },
           quality: { type: "string", enum: [...QUALITIES], description: "low for drafts, medium (default), high for the final version." },

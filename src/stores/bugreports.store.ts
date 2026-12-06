@@ -38,8 +38,9 @@ import { BUG_REPORT_VERSION, isFailed, MAX_REPORTS, MAX_REPORT_BYTES, MAX_REPORT
 import { SHOT_NAME } from "../shared/reportpack.js";
 import { replace, writeJsonAtomic } from "../utils/atomic.js";
 import { refuse } from "../utils/http.js";
+import { campDir } from "../config/paths.js";
 
-export const REPORTS_DIR = "camp/bugreports";
+export const REPORTS_DIR = campDir("bugreports");
 export { MAX_REPORTS, MAX_REPORT_BYTES, MAX_REPORT_DAYS };
 export type ReportLimits = { count: number; bytes: number; days: number };
 const LIMITS: ReportLimits = { count: MAX_REPORTS, bytes: MAX_REPORT_BYTES, days: MAX_REPORT_DAYS };

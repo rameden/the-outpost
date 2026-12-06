@@ -18,8 +18,9 @@ import { basename, dirname, posix } from "node:path";
 import { gzipSync } from "node:zlib";
 import { writeAtomic } from "../utils/atomic.js";
 import { redact } from "../utils/redact.js";
+import { campDir } from "../config/paths.js";
 
-export const ARCHIVE_DIR = "camp/archive";
+export const ARCHIVE_DIR = campDir("archive");
 // Where something went is written into the camp's records, so it reads the same on every system.
 const join = posix.join;
 

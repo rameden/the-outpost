@@ -14,6 +14,7 @@ import { join } from "node:path";
 import { BUILT_IN } from "../../config/builtin.js";
 import { OUTPOST_FILE } from "../../config/outpost.js";
 import { QUEUE_PATH, loadQueue } from "../../stores/queuefile.store.js";
+import { campFile, campOf } from "../../config/paths.js";
 
 export const HUB_PORT = 4700;
 
@@ -48,7 +49,7 @@ const mtime = (file: string) => { try { return statSync(file).mtimeMs; } catch {
 // camp/crew.json holds; an entry there with a built-in's handle goes on as that one (crew.service.ts).
 export function outpostFacts(dir: string): OutpostFacts {
   let crew: number | null = null;
-  const file = join(dir, "camp", "crew.json");
+  const file = join(dir, campFile("crew.json"));
   if (existsSync(file)) {
     try {
       const j = JSON.parse(readFileSync(file, "utf8"));
@@ -57,9 +58,9 @@ export function outpostFacts(dir: string): OutpostFacts {
         crew = BUILT_IN.length + added.size;
       }
     } catch { /* unreadable: say nothing */ }
-  } else if (existsSync(join(dir, "camp"))) crew = BUILT_IN.length; // set up, nobody added yet
+  } else if (existsSync(campOf(dir))) crew = BUILT_IN.length; // set up, nobody added yet
 
-  const active = ["feed.jsonl", "quest-log.jsonl", "threads.jsonl"].map((f) => mtime(join(dir, "camp", f))).filter((t): t is number => t !== null);
+  const active = (["feed.jsonl", "quest-log.jsonl", "threads.jsonl"] as const).map((f) => mtime(join(dir, campFile(f)))).filter((t): t is number => t !== null);
   let since: number | null = null;
   try { since = statSync(join(dir, OUTPOST_FILE)).birthtimeMs || null; } catch { /* Mae has no outpost.json until it's renamed */ }
   return { crew, lastActive: active.length ? Math.max(...active) : null, since };

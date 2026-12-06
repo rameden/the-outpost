@@ -23,9 +23,10 @@ import { writeAtomic } from "../utils/atomic.js";
 import { redact } from "../utils/redact.js";
 import { safeName } from "../utils/paths.js";
 import { sha256 } from "../utils/hash.js";
+import { campDir } from "../config/paths.js";
 
-export const TRACE_DIR = "camp/traces";
-export const BLOB_DIR = "camp/blobs";
+export const TRACE_DIR = campDir("traces");
+export const BLOB_DIR = campDir("blobs");
 // A trace's path is written into the run's records, so it reads the same on every system.
 const join = posix.join;
 

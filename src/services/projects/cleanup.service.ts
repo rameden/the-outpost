@@ -15,16 +15,17 @@
 // this conversation carries on from is left alone, with what it made: the fork still uses it.
 
 import { existsSync, readdirSync, rmSync, statSync } from "node:fs";
-import { dirname, join, resolve, sep } from "node:path";
+import { dirname, join, sep } from "node:path";
 import { allTurns } from "../../stores/threads.store.js";
 import { RUNS_DIR } from "../../stores/runstore.store.js";
 import { OPS_DIR } from "../run/oplog.service.js";
-import { filesCreatedBy, forgetCheckpoint } from "../run/checkpoints.service.js";
+import { CHECKPOINTS_DIR, filesCreatedBy, forgetCheckpoint } from "../run/checkpoints.service.js";
 import { uploadsOnlyIn, type Batch } from "../outposts/uploads.service.js";
 import { UPLOADS_DIR } from "../run/attachments.service.js";
 import { removeWorkspace, tryGit } from "./repos.service.js";
 import { history } from "./conversations.service.js";
 import { canon } from "../../utils/platform.js";
+import { agentsDir, outpostPath } from "../../config/paths.js";
 
 export type Footprint = {
   worktrees: { link: string; path: string; branch: string }[];
@@ -33,7 +34,7 @@ export type Footprint = {
   records: number; // files of the camp's own about its runs
 };
 
-const AGENTS_DIR = resolve("camp", "agents");
+const AGENTS_DIR = outpostPath(agentsDir()); // (as it was when this module loaded, like CAMP_ROOT in tools.tool.ts)
 const inside = (abs: string, dir: string) => canon(abs).startsWith(canon(dir) + sep);
 
 // A file in a crew member's outputs folder is the camp's; one elsewhere goes only if git doesn't track it.
@@ -91,7 +92,7 @@ export async function footprintOf(thread: string): Promise<Footprint> {
   }
 
   const uploads = uploadsOnlyIn(thread).map((b: Batch) => ({ name: b.name, files: b.files, bytes: b.bytes }));
-  const records = recordFiles(runs).length + runs.filter((r) => existsSync(join("camp", "checkpoints", r))).length;
+  const records = recordFiles(runs).length + runs.filter((r) => existsSync(join(CHECKPOINTS_DIR, r))).length;
   return { worktrees: trees, files, uploads, records };
 }
 

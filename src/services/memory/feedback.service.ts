@@ -23,8 +23,9 @@ import { allTurns } from "../../stores/threads.store.js";
 import { flat as clip } from "../../utils/helpers.js";
 import { fromFeedback, recordEvidence } from "../../stores/evidence.store.js";
 import { checkRulesAfter } from "./rulecheck.service.js";
+import { campFile } from "../../config/paths.js";
 
-export const FEEDBACK_PATH = "camp/feedback.jsonl";
+export const FEEDBACK_PATH = campFile("feedback.jsonl");
 const SHOWN = 8;        // items in a prompt
 const TALLY = 20;       // rated answers counted in the "overall" line
 
@@ -120,7 +121,7 @@ export function feedbackBlock(agent: string, project: string | undefined): strin
 // conversation is filed or removed, a rating is given, a run is skipped, or a minute has passed
 // (the 14 days move).
 const UNRATED_DAYS = 14;
-export const SKIPPED_PATH = "camp/rate-skipped.jsonl";
+export const SKIPPED_PATH = campFile("rate-skipped.jsonl");
 const FORK_COPY = /-f[0-9a-f]{8}$/; // how forkConversation names the runs it copies (conversations.service.ts)
 export type Unrated = { count: number; latest?: { expedition: string; thread?: string } };
 // One run still to rate, as the Rate page shows it: what was asked, what came back, and where.

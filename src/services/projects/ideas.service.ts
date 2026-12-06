@@ -24,8 +24,9 @@ import { projectBrief, projectNotes } from "./projects.service.js";
 import { askSmall } from "../../providers/small.provider.js";
 import { flatTrim as flat, jsonIn } from "../../utils/helpers.js";
 import { w } from "../crew/words.service.js";
+import { campFile } from "../../config/paths.js";
 
-export const PASSED_PATH = "camp/ideas-passed.json";
+export const PASSED_PATH = campFile("ideas-passed.json");
 export const MAX_IDEAS = 5;
 const MAX_PASSED = 80; // titles remembered per project
 const same = (a: string, b: string) => a.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim() === b.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();

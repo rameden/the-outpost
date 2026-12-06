@@ -25,8 +25,9 @@ import type { Tool } from "../../tools/tools.tool.js";
 import { flatTrim as flat, jsonIn } from "../../utils/helpers.js";
 import { say } from "../crew/words.service.js";
 import { fixable } from "../../utils/errors.js";
+import { campFile } from "../../config/paths.js";
 
-export const TICKETS_PATH = "camp/tickets.json";
+export const TICKETS_PATH = campFile("tickets.json");
 export const MAE_KEY = /^(?:OP|MAE)-\d{1,7}$/;
 export const STATUSES = ["todo", "doing", "done"] as const;
 export type TicketStatus = (typeof STATUSES)[number];

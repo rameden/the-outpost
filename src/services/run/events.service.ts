@@ -5,6 +5,7 @@ import { EventEmitter } from "node:events";
 import { currentExpeditionId } from "./context.service.js";
 import { dateTime } from "../../shared/dates.js";
 import { appCommit } from "../outposts/version.service.js";
+import { campFile } from "../../config/paths.js";
 
 // questId ties an adventurer's events to its quest, so parallel quests don't get mixed up.
 type Who = { who: string; emoji: string; depth: number; questId?: string };
@@ -103,7 +104,7 @@ export function attachConsole(words: () => ConsoleWords = () => ({ lead: "Quarte
       case "job":
         if (e.outcome === "running") return console.log(`\n⏰ ${dateTime(e.time)}: running "${e.name}"`);
         if (e.outcome === "quiet") return console.log(`🤫 "${e.name}": nothing new.`);
-        if (e.outcome === "reported") return console.log(`📨 "${e.name}" reported. See camp/inbox.md.`);
+        if (e.outcome === "reported") return console.log(`📨 "${e.name}" reported. See ${campFile("inbox.md")}.`);
         return console.error(`💥 "${e.name}" failed: ${e.text ?? ""}`);
     }
   });

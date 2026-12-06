@@ -10,8 +10,9 @@ import { appendLine, readJsonl, writeAtomic } from "../utils/atomic.js";
 import { a } from "../services/crew/words.service.js";
 import { archiveText } from "./archive.store.js";
 import { redact } from "../utils/redact.js";
+import { campFile } from "../config/paths.js";
 
-export const FEED_PATH = "camp/feed.jsonl";
+export const FEED_PATH = campFile("feed.jsonl");
 // History reads conversations back from this file, so it keeps a lot before trimming.
 const MAX_FILE_BYTES = 40_000_000;
 

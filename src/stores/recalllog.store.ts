@@ -16,16 +16,16 @@
 // newest first). It depends only on memlog.store.ts, memfit.service.ts and atomic.ts.
 
 import { existsSync, statSync } from "node:fs";
-import { join } from "node:path";
 import { appendLine, readJsonl, writeAtomic } from "../utils/atomic.js";
 import { archiveText } from "./archive.store.js";
 import { fitMemory, parseEntry, type Meaning } from "../services/memory/memfit.service.js";
 import { norm, readAbout, type Where } from "./memlog.store.js";
+import { campFile } from "../config/paths.js";
 
 export type RecallHow = "relevant" | "recall";
 export type Recall = { time: string; where: Where; key: string; how: RecallHow; score?: number; run?: string; agent?: string };
 
-export const RECALL_LOG = join("camp", "recall-log.jsonl");
+export const RECALL_LOG = campFile("recall-log.jsonl");
 export const RECALL_MAX = 5000;  // entries kept: the oldest make way
 const SLACK = 500;               // how far past that the file may grow before it's cut back (so it isn't rewritten on every prompt)
 

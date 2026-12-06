@@ -19,6 +19,7 @@
 import { readJsonFile, writeJsonAtomic } from "../../utils/atomic.js";
 import { dispatch, type Handlers } from "../../shared/commands.js";
 import type { CampEvent } from "../run/events.service.js";
+import { campFile } from "../../config/paths.js";
 
 // One message, as the app's adapter hands it over (after its own checks: not the bot itself, not an edit).
 export type Inbound = {
@@ -69,7 +70,7 @@ export function memoryStore(): ThreadStore & { all: Map<string, string> } {
 }
 
 // Kept in the camp, so a thread is still its conversation after the outpost restarts. Holds ids only, nothing anyone wrote.
-export const GATEWAY_PATH = "camp/gateway.json";
+export const GATEWAY_PATH = campFile("gateway.json");
 const MAX_THREADS = 5000;
 export function fileStore(path = GATEWAY_PATH): ThreadStore {
   let all: Record<string, string> | null = null;

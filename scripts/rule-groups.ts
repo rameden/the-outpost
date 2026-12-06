@@ -9,9 +9,10 @@
 // memory's own words in it: it's for your terminal, not for a file in the repo.
 
 import { existsSync, readdirSync, readFileSync } from "node:fs";
-import { homedir } from "node:os";
 import { basename, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { outpostsHome } from "../src/config/outpost.ts";
+import { campOf } from "../src/config/paths.ts";
 
 const { parseEntry } = await import("../src/services/memory/memfit.service.ts");
 const { embedTexts, cosine } = await import("../src/services/memory/embedder.service.ts");
@@ -21,11 +22,11 @@ const E = await import("../src/services/memory/rules.service.ts");
 const args = process.argv.slice(2);
 const notesOnly = args.includes("--notes"), showNear = args.includes("--near");
 const here = resolve(fileURLToPath(import.meta.url), "../..");
-const home = join(homedir(), "Outposts");
+const home = outpostsHome();
 const folders = args.filter((a) => !a.startsWith("--")).map((a) => resolve(a));
 if (!folders.length) {
   folders.push(here);
-  if (existsSync(home)) for (const d of readdirSync(home)) if (existsSync(join(home, d, "camp"))) folders.push(join(home, d));
+  if (existsSync(home)) for (const d of readdirSync(home)) if (existsSync(campOf(join(home, d)))) folders.push(join(home, d));
 }
 
 const read = (f: string) => { try { return readFileSync(f, "utf8"); } catch { return ""; } };
@@ -34,7 +35,7 @@ const dirs = (f: string) => { try { return readdirSync(f); } catch { return []; 
 
 const totals = { pieces: 0, groups: 0, candidates: 0 };
 for (const dir of folders) {
-  const camp = join(dir, "camp");
+  const camp = campOf(dir);
   const name = (() => { try { return JSON.parse(read(join(camp, "outpost.json"))).name ?? basename(dir); } catch { return basename(dir); } })();
   const how = new Map<string, string>();
   for (const k of jsonl(join(camp, "memory-log.jsonl"))) if (k?.where && k?.text) how.set(`${k.where}|${norm(k.text)}`, k.how);

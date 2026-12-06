@@ -17,9 +17,10 @@ import { join } from "node:path";
 import { readJsonFile, writeAtomic, writeJsonAtomic } from "../../utils/atomic.js";
 import { emit } from "../run/events.service.js";
 import { ProviderError, keepSideKey, sideKey } from "../../providers/providers.provider.js";
+import { campDir, campFile } from "../../config/paths.js";
 
-export const VOICE_PATH = "camp/voice.json";
-export const VOICE_CACHE = "camp/voice-cache";
+export const VOICE_PATH = campFile("voice.json");
+export const VOICE_CACHE = campDir("voice-cache");
 const CACHE_MAX = 400;
 // The most one request may ask to have read: a part is at most 1,800 characters (readaloud.ts).
 export const SPEAK_MAX = 2500;

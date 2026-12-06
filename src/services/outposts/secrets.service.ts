@@ -39,6 +39,7 @@ import { copyFileSync, existsSync, readFileSync, realpathSync, rmSync } from "no
 import { basename, delimiter, join, resolve } from "node:path";
 import { writeJsonAtomic } from "../../utils/atomic.js";
 import { registerSecret } from "../../utils/redact.js";
+import { campFile } from "../../config/paths.js";
 
 export type SecretStore = "keychain" | "libsecret" | "dpapi" | "file";
 export type SecretRead =
@@ -191,7 +192,7 @@ const sessionBus = () => !!process.env.DBUS_SESSION_BUS_ADDRESS || (!!process.en
 // ---------- The file: plain where there's no store, encrypted on Windows ----------
 // Named like a .env file on purpose: the crew's file tools, the Files page and the sandbox
 // already refuse every .env* file wherever it is, so this one is off limits from the start.
-export const SECRETS_FILE = "camp/.env.secrets.json";
+export const SECRETS_FILE = campFile(".env.secrets.json");
 const ABOUT = "Secrets kept by Outpost (src/services/outposts/secrets.service.ts). 'plain' is the secret itself; 'dpapi' is encrypted for one Windows account. Don't share this file.";
 type Kept = { plain?: string; dpapi?: string };
 function keptItems(): { items: Record<string, Kept>; damaged?: true } {

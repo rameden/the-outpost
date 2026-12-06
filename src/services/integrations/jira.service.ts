@@ -32,8 +32,9 @@ import { linkSections } from "../../utils/linearlinks.js";
 import { registerSecret } from "../../utils/redact.js";
 import { deleteSecret, readSecret, secretBackend, secretPlace, secretService, setSecret, type SecretStore } from "../outposts/secrets.service.js";
 import { extractCriteria, momentWords, uploadSaver, type ReadTicket, type SaveImage, type TicketCard, type TicketDetail, type TicketPull, type TicketRef, type TicketTracker, type WriteBack, type WriteDetail, type WriteEvent } from "./tracker.service.js";
+import { campFile } from "../../config/paths.js";
 
-export const JIRA_PATH = "camp/jira.json";
+export const JIRA_PATH = campFile("jira.json");
 export type JiraCredentials = { siteUrl: string; email: string; apiToken: string };
 // What camp/jira.json holds: who's linked, not the token. (apiToken: only in a file written
 // before the token went to the secret store; it's moved there the first time it's read.)

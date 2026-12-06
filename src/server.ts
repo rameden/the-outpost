@@ -33,7 +33,7 @@ import { OUTPOST } from "./config/outpost.js";
 import { openDoor } from "./services/outposts/doors.service.js";
 import { SIGN_IN_LINK_ENV, printsSignInLink } from "./services/outposts/signin-print.service.js";
 import { isMae, sh } from "./services/jobs/watcher.service.js";
-import { startReleaseNotes } from "./services/outposts/releases.service.js";
+import { keepsReleaseNotes, startReleaseNotes } from "./services/outposts/releases.service.js";
 import { newSignInCode } from "./services/outposts/signin.service.js";
 import { endStreams, startLiveFeed } from "./services/run/livefeed.service.js";
 import { closeQueue, restoreQueue, runningWork, threadBusy } from "./services/run/queue.service.js";
@@ -98,7 +98,7 @@ function startCamp() {
   startPhoneBridge(answerAsk);
 
   startPrWatch();
-  startReleaseNotes(); // release notes from the merged pull requests, every 48 hours (releases.service.ts); the star chart shows them
+  if (keepsReleaseNotes()) startReleaseNotes(); // release notes from the merged pull requests, every 48 hours (releases.service.ts), kept by Mae alone: the star chart shows them
 }
 
 // The mark on the terminal's own lines: the Guild's tent, or whoever leads under another pack.

@@ -8,7 +8,7 @@ import { execFileSync } from "node:child_process";
 import { basename, dirname, isAbsolute, relative, resolve, sep } from "node:path";
 import { homedir } from "node:os";
 import { ask, LIKE } from "../services/run/ask.service.js";
-import { CODE_ROOT as HARNESS_ROOT } from "../config/paths.js";
+import { CAMP, CODE_ROOT as HARNESS_ROOT, SKILLS, agentDir, agentsDir, campDir, campFile, outpostDir, outputsDir } from "../config/paths.js";
 import { currentQuestId, currentSignal, isUnattended } from "../services/run/context.service.js";
 import { emit } from "../services/run/events.service.js";
 import { autoApproval, approvalNow, shellRule, proposePattern, patternProblem, patternCovers } from "../services/run/shell.service.js";
@@ -49,8 +49,10 @@ export type Tool = { def: Anthropic.ToolUnion; run?: Handler; outputsOnly?: bool
 // - skills/ changes only through propose_skill + your review
 // - camp/ is read-only, except the agent's OWN outputs folder (camp/agents/<self>/outputs/)
 // - nobody can read another agent's memory or sessions (camp/agents/<other>/memory.md, sessions/)
-export const CAMP_ROOT = process.cwd();
-const READ_ONLY = new Set(["skills", "camp", ".git", "node_modules", "plugins"]);
+// The outpost's folder (config/paths.ts), read once as this module loads. (Each test file moves into a
+// folder of its own before importing anything: tests/helpers/sandbox.ts.)
+export const CAMP_ROOT = outpostDir();
+const READ_ONLY = new Set([SKILLS, CAMP, ".git", "node_modules", "plugins"]);
 
 // The camp's own code. Agents can read it but not change it (unless you set "selfEdit": true in
 // camp/settings.json), so nothing they read can talk them into loosening the rules in this file
@@ -144,13 +146,13 @@ function campRules(abs: string, path: string, mode: "read" | "write", self?: str
   if (top.startsWith(".env")) throw new Error(`${path} holds secrets and is off limits.`);
   // The same secret names that are off limits in linked folders, at any depth (sub/.env, id_rsa, *.pem…).
   if (parts.some((seg) => SECRET_NAME.test(seg))) throw new Error(`${path} looks like a secret (keys, .env, credentials) and is off limits.`);
-  if (top === "camp" && parts.length === 2 && privateName(parts[1])) {
+  if (top === CAMP && parts.length === 2 && privateName(parts[1])) {
     throw new Error(`${path} holds the user's private ${w("camp")} configuration and is off limits.`);
   }
-  if (top === "camp" && PRIVATE_CAMP_DIRS.has(parts[1])) throw new Error(`${path} is part of the ${w("camp")}'s own record keeping and is off limits.`);
+  if (top === CAMP && PRIVATE_CAMP_DIRS.has(parts[1])) throw new Error(`${path} is part of the ${w("camp")}'s own record keeping and is off limits.`);
   // camp/spill/<agent>__<id>.txt: a tool's long output, set aside for the agent that ran it (spill.store.ts).
   // It can hold what that agent read from its own private memory, so it's that agent's alone.
-  if (top === "camp" && parts[1] === "spill" && parts[2]) {
+  if (top === CAMP && parts[1] === "spill" && parts[2]) {
     const owner = parts[2].match(/^(.+?)__[\w-]+\.txt$/)?.[1];
     if (owner && self && owner !== self) throw new Error(`${path} is another ${w("crew")} member's tool output, set aside for them alone.`);
   }
@@ -158,11 +160,11 @@ function campRules(abs: string, path: string, mode: "read" | "write", self?: str
   if (mode === "write" && parts.includes(".git")) throw new Error(`${path} is git's own data, which file tools don't change.`);
   if (mode === "write" && isHarnessCode(abs) && !selfEditAllowed()) {
     throw new Error(`${path} is part of the ${w("camp")}'s own code, which is read-only. Work in a linked folder or your outputs folder` +
-      (self ? ` (camp/agents/${self}/outputs/)` : "") + `. The user can allow it with "selfEdit": true in camp/settings.json.`);
+      (self ? ` (${outputsDir(self)}/)` : "") + `. The user can allow it with "selfEdit": true in ${campFile("settings.json")}.`);
   }
 
   // camp/agents/<owner>/<area>/...
-  if (top === "camp" && parts[1] === "agents" && parts[2]) {
+  if (top === CAMP && parts[1] === "agents" && parts[2]) {
     const owner = parts[2];
     const area = parts[3] ?? "";
     const mine = owner === self;
@@ -172,7 +174,7 @@ function campRules(abs: string, path: string, mode: "read" | "write", self?: str
     }
     if (mode === "write") {
       if (mine && area === "outputs") return;
-      throw new Error(mine ? "Write your files under your outputs/ folder; use remember for your memory." : `camp/agents/${owner}/ is the ${theirs}'s workspace, not yours.`);
+      throw new Error(mine ? "Write your files under your outputs/ folder; use remember for your memory." : `${agentDir(owner)}/ is the ${theirs}'s workspace, not yours.`);
     }
     return;
   }
@@ -181,7 +183,7 @@ function campRules(abs: string, path: string, mode: "read" | "write", self?: str
     throw new Error(
       top === "skills"
         ? say("skills/ is read-only. New skills are proposed by the Quartermaster and approved by the user.")
-        : `${top}/ is read-only for file tools.` + (self ? ` Save your work to camp/agents/${self}/outputs/.` : "")
+        : `${top}/ is read-only for file tools.` + (self ? ` Save your work to ${outputsDir(self)}/.` : "")
     );
   }
 }
@@ -245,15 +247,15 @@ export function pageOf(text: string, offset?: number, limit?: number): string {
 // outputsOnly: for roles that read untrusted content (the Scout reads the web), so nothing they
 // read can get them to plant files in a project. They save to their own outputs folder only.
 export function writeFileFor(self: string, opts: { outputsOnly?: boolean } = {}): Tool {
-  const outputs = resolve(CAMP_ROOT, "camp", "agents", self, "outputs") + sep;
+  const outputs = resolve(CAMP_ROOT, outputsDir(self)) + sep;
   return {
     def: {
       name: "write_file",
       get description() { return say(opts.outputsOnly
-        ? `Create or overwrite a text file in your own folder, camp/agents/${self}/outputs/ (parent folders are created). ` +
+        ? `Create or overwrite a text file in your own folder, ${outputsDir(self)}/ (parent folders are created). ` +
           `You can't write anywhere else: hand project changes to the Artificer or the Scribe.`
         : `Create or overwrite a text file (parent folders are created). Your own files go in ` +
-        `camp/agents/${self}/outputs/; project files elsewhere are fine when a brief asks for them. ` +
+        `${outputsDir(self)}/; project files elsewhere are fine when a brief asks for them. ` +
         `skills/, plugins/, the {camp}'s own code, and the rest of camp/ are read-only, and so are linked folders unless the user gave edit access.`); },
       input_schema: {
         type: "object",
@@ -264,7 +266,7 @@ export function writeFileFor(self: string, opts: { outputsOnly?: boolean } = {})
     run: async ({ path, content }) => {
       const abs = campPath(path, "write", self);
       if (opts.outputsOnly && !abs.startsWith(outputs)) {
-        return `You can only write inside camp/agents/${self}/outputs/. Save it there and say where it is in your report.`;
+        return `You can only write inside ${outputsDir(self)}/. Save it there and say where it is in your report.`;
       }
       beforeWrite(abs, displayPath(abs));
       mkdirSync(dirname(abs), { recursive: true });
@@ -401,11 +403,11 @@ export function sandboxPlanFor(dir: string, self?: string): SandboxPlan {
   // Hooks and git config run later, outside the sandbox, so a command can't plant them.
   const readOnly = common ? [resolve(common, "hooks"), resolve(common, "config"), resolve(common, "modules")] : [];
   if (root && (root === camp || camp.startsWith(root + sep))) {
-    readOnly.push(resolve(camp, "camp"), resolve(camp, "skills"), resolve(camp, "plugins"));
+    readOnly.push(resolve(camp, CAMP), resolve(camp, SKILLS), resolve(camp, "plugins"));
     if (!selfEditAllowed()) readOnly.push(...HARNESS_DIRS.map((d) => resolve(HARNESS_ROOT, d)), ...HARNESS_FILES.map((f) => resolve(HARNESS_ROOT, f)));
   }
   // (A real folder only: a link put there would name somewhere else.)
-  const outputs = self ? resolve(camp, "camp", "agents", self, "outputs") : "";
+  const outputs = self ? resolve(camp, outputsDir(self)) : "";
   let ownOutputs = false;
   try { ownOutputs = !!outputs && lstatSync(outputs).isDirectory(); } catch { /* not made yet */ }
   const writableAgain = ownOutputs ? [outputs] : [];
@@ -427,9 +429,9 @@ function sandboxUnreadable(self?: string): string[] {
   const camp = realCamp();
   // (Their set-aside and half-written forms too: the ones there now. A sandbox names paths, not patterns.)
   let others: string[] = [];
-  try { others = readdirSync(resolve(camp, "camp")).filter((name) => !PRIVATE_CAMP_FILES.has(name) && privateName(name)); } catch { /* no camp folder yet */ }
-  const hidden = [...PRIVATE_CAMP_FILES, ...PRIVATE_CAMP_DIRS, ...others].map((name) => resolve(camp, "camp", name));
-  const agents = resolve(camp, "camp", "agents");
+  try { others = readdirSync(resolve(camp, CAMP)).filter((name) => !PRIVATE_CAMP_FILES.has(name) && privateName(name)); } catch { /* no camp folder yet */ }
+  const hidden = [...PRIVATE_CAMP_FILES, ...PRIVATE_CAMP_DIRS, ...others].map((name) => resolve(camp, campDir(name)));
+  const agents = resolve(camp, agentsDir());
   const list = (dir: string) => { try { return readdirSync(dir); } catch { return []; } };
   if (!self || !list(agents).includes(self)) return [...hidden, agents];
   for (const owner of list(agents)) {
@@ -523,7 +525,7 @@ function shellFor(self: string, was: string): Tool {
     run: async ({ command, cwd, unsandboxed }) => {
       const dir = shellDir(cwd, self);
       const where = dir === CAMP_ROOT ? "" : `\n(in ${displayPath(dir)})`;
-      const outputs = resolve(CAMP_ROOT, "camp", "agents", self, "outputs");
+      const outputs = resolve(CAMP_ROOT, outputsDir(self));
       const env = { OUTPUTS: outputs, OUTPOST: CAMP_ROOT };
       const startDir = shellStartDir(String(command), dir, self);
       if (strayWorkspacePath(String(command), startDir)) {
@@ -536,7 +538,7 @@ function shellFor(self: string, was: string): Tool {
       await snapshotBeforeShell(dir, linkedDisplayPath);
       // And this crew member's outputs folder, wherever the command runs: a spike or a script
       // made there is work the run did too (a gitignored folder no repository's snapshot covers).
-      await snapshotFolderBeforeShell(outputs, `camp/agents/${self}/outputs`);
+      await snapshotFolderBeforeShell(outputs, outputsDir(self));
       // Your rules first: a denied command never runs; an "ask" one always waits for you.
       const rule = shellRule(String(command));
       if (rule?.verdict === "deny") return `Not run: the user's rules don't allow commands like this ("${rule.rule}"). Don't try to get around it with another command; find another way or say what you needed.`;

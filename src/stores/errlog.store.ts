@@ -18,8 +18,9 @@ import { appendLine, readJsonl, writeAtomic } from "../utils/atomic.js";
 import { currentExpeditionId } from "../services/run/context.service.js";
 import { redact, redactDeep } from "../utils/redact.js";
 import { appCommit } from "../services/outposts/version.service.js";
+import { campFile } from "../config/paths.js";
 
-export const ERRORS_PATH = "camp/errors.jsonl";
+export const ERRORS_PATH = campFile("errors.jsonl");
 
 // `source` says where it came from: "server", "route:/api/x", "run:<agent id>", "page:render"…
 // `repeats` is on a line that stands for the same error coming that many more times in the

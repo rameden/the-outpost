@@ -19,7 +19,7 @@ import { escapeMarkup as xml } from "../../utils/text.js";
 import { homedir } from "node:os";
 import { basename, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
-import { CODE_ROOT } from "../../config/paths.js";
+import { CODE_ROOT, campFile } from "../../config/paths.js";
 
 export const MAE_WATCH_LABEL = "app.outpostmae.watch";
 // What Mae's watcher was called before: still Mae's, replaced when Mae's is installed again.
@@ -38,7 +38,7 @@ export function watchLabel(dir: string, root = CODE_ROOT): string {
 // Every label that counts as this outpost's watcher: its own, and for Mae the older ones.
 export const watchLabels = (dir: string, root = CODE_ROOT) => [watchLabel(dir, root), ...(isMae(dir, root) ? OLD_MAE_LABELS : [])];
 
-export const watchLog = (dir: string) => join(resolve(dir), "camp", "watch.log");
+export const watchLog = (dir: string) => join(resolve(dir), campFile("watch.log"));
 
 // Where launchd agents for this user live. CAMP_LAUNCH_AGENTS points it elsewhere (the tests do).
 export const launchAgentsDir = (env: NodeJS.ProcessEnv = process.env) => env.CAMP_LAUNCH_AGENTS || join(homedir(), "Library", "LaunchAgents");

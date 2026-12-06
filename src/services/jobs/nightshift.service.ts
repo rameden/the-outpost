@@ -56,8 +56,9 @@ import { askSmall } from "../../providers/small.provider.js";
 import { uncheckNightly } from "../../stores/notes.store.js";
 import { ENGINE_CALLS, NIGHT_MOST } from "../memory/rules.service.js";
 import { runRuleEngine, type RuleEngineOptions } from "../memory/ruleopt.service.js";
+import { campDir } from "../../config/paths.js";
 
-export const NIGHT_DIR = posix.join("camp", "night");
+export const NIGHT_DIR = campDir("night");
 const ASKED = posix.join(NIGHT_DIR, "asked.json");
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 export const IDLE_FOR = 30 * 60_000;   // this long with nothing asked, running or queued is "idle"

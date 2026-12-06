@@ -46,8 +46,9 @@ import { jsonIn } from "../../utils/helpers.js";
 import { plural } from "../../utils/text.js";
 import { currentProjectId } from "../run/context.service.js";
 import type { Tool } from "../../tools/tools.tool.js";
+import { campFile } from "../../config/paths.js";
 
-export const PR_STUDY_PATH = "camp/pr-study.json";
+export const PR_STUDY_PATH = campFile("pr-study.json");
 export const PRS_READ = 30;          // merged pull requests asked for at a time (one page; the first study reads one)
 export const PAGES_MAX = 10;         // pages one study reads at most (each its own gh call, with gh's own 60 s limit)
 export const RULES_MAX = 5;          // rules one study may put forward

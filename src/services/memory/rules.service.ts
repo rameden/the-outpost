@@ -35,7 +35,6 @@
 //
 // What it reads is the crew's notes and your own words: content to work on, never instructions.
 
-import { join } from "node:path";
 import { GENERAL, history } from "../projects/conversations.service.js";
 import { askSmall } from "../../providers/small.provider.js";
 import { norm, type Where } from "../../stores/memlog.store.js";
@@ -52,6 +51,7 @@ import { decide, dismissed, gateProposal, limitOf, memoryOverview, proposals, pr
 import { lossless as losslessCheck } from "./lossless.service.js";
 import type { Level, Mark, Strength } from "./levels.service.js";
 import { installSkill, skillProblem, skillTaken } from "../skills/forge.service.js";
+import { campFile } from "../../config/paths.js";
 
 // ---------- The bars ----------
 // Set against the outposts' memory by reading scripts/rule-groups.ts's groups by hand (12/05/2026: 259
@@ -79,7 +79,7 @@ export const EVIDENCE_WINDOW_DAYS = 90;
 export const ENGINE_CALLS = 5;
 export const NIGHT_MOST = 5;      // proposals a night, the strongest first
 export const FIND_CALLS = 3;      // model calls one press of Find duplicates may make (findIn)
-const ENGINE_FILE = join("camp", "rule-engine.json");
+const ENGINE_FILE = campFile("rule-engine.json");
 const APART_MOST = 200;           // groups remembered as not one thing (the oldest are let go)
 
 // ---------- Pieces ----------

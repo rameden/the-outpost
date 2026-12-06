@@ -17,11 +17,12 @@ import { today } from "../../utils/helpers.js";
 import { say, w } from "../crew/words.service.js";
 import { noteWritten } from "./searchindex.service.js";
 import { fixable } from "../../utils/errors.js";
+import { campDir } from "../../config/paths.js";
 // Paths inside the camp are written with forward slashes on every system (Windows takes them too),
 // so what the crew and the page are shown reads the same everywhere.
 const join = posix.join;
 
-export const WIKI_DIR = join("camp", "wiki");
+export const WIKI_DIR = campDir("wiki");
 export type WikiSection = "facts" | "notes";
 const PAGE_RE = /^[a-z0-9]+(-[a-z0-9]+)*$/;
 const MAX_INDEX_PAGES = 80;

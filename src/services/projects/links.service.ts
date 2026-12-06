@@ -19,8 +19,9 @@ import { currentWorkspaces, inScope, leftOutHere } from "../run/context.service.
 import { guidanceBlock, repoGuidance } from "./guidance.service.js";
 import { a, w as word } from "../crew/words.service.js";
 import { inside } from "../../utils/paths.js";
+import { campFile } from "../../config/paths.js";
 
-export const LINKS_PATH = "camp/links.json";
+export const LINKS_PATH = campFile("links.json");
 export type LinkAccess = "read" | "write";
 // verify: commands you want run automatically after a quest changes files here (typecheck, tests…).
 // setup: commands run once in each new worktree the camp creates for this repository (npm ci…).

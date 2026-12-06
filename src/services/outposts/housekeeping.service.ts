@@ -34,6 +34,7 @@ import { canon } from "../../utils/platform.js";
 import { pruneUploads, uploadBatches, MIN_AGE_DAYS } from "./uploads.service.js";
 import { a as aWord, say, w as word } from "../crew/words.service.js";
 import { DAY_MS as DAY } from "../../utils/time.js";
+import { campDir, campFile } from "../../config/paths.js";
 
 const run = promisify(execFile);
 export const STEPS = ["uploads", "worktrees", "damaged", "leftovers", "feed", "threads"] as const;
@@ -141,9 +142,9 @@ async function tidyAfter(paths: string[]) {
 // ---------- Files the camp left behind ----------
 // Where its own state files live: the camp folder, and one level into these.
 function stateFolders(): string[] {
-  const out = ["camp"];
+  const out = [campDir()];
   for (const sub of ["projects", "agents", "checkpoints"]) {
-    const dir = join("camp", sub);
+    const dir = campDir(sub);
     try { for (const e of readdirSync(dir, { withFileTypes: true })) if (e.isDirectory()) out.push(join(dir, e.name)); } catch { /* none yet */ }
   }
   return out;
@@ -186,7 +187,7 @@ export async function findings(only?: Step, now = Date.now()): Promise<Finding[]
     const u = unusedUploads(now);
     if (u.length) out.push({ step: "uploads", title: `delete ${u.reduce((n, b) => n + b.files, 0)} uploaded file${u.reduce((n, b) => n + b.files, 0) === 1 ? "" : "s"} nothing uses any more`,
       count: u.reduce((n, b) => n + b.files, 0), bytes: u.reduce((n, b) => n + b.bytes, 0),
-      items: few(u.map((b) => `camp/uploads/${b.name}/ (${b.files} file${b.files === 1 ? "" : "s"}, ${size(b.bytes)}, last touched ${day(b.modified)})`)),
+      items: few(u.map((b) => `${campDir("uploads", b.name)}/ (${b.files} file${b.files === 1 ? "" : "s"}, ${size(b.bytes)}, last touched ${day(b.modified)})`)),
       lost: "Deleted for good. No conversation in your history, pinned reference or wiki page refers to these, and each is at least a day old." });
   }
   if (want("worktrees")) {
@@ -217,7 +218,7 @@ export async function findings(only?: Step, now = Date.now()): Promise<Finding[]
   if (want("threads")) {
     const t = threadLines();
     if (t.lines - t.runs >= THREADS_WORTH) out.push({ step: "threads", title: `drop ${t.lines - t.runs} lines of the conversation record that nothing reads`, count: t.lines - t.runs, bytes: 0,
-      items: ["camp/threads.jsonl: each run's \"started\" line, once the run has an ending on record"],
+      items: [`${campFile("threads.jsonl")}: each run's \"started\" line, once the run has an ending on record`],
       lost: "Nothing you can see: every conversation reads exactly as it does now." });
   }
   return out;

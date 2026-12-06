@@ -23,6 +23,7 @@ import { existsSync, mkdirSync, readFileSync, readlinkSync, renameSync, rmSync, 
 import { homedir, hostname, uptime } from "node:os";
 import { dirname, join } from "node:path";
 import { Cdp } from "./cdp.service.js";
+import { campOf, outpostDir } from "../../config/paths.js";
 
 // port: the one Chrome listens for the DevTools Protocol on (anything that reaches it can drive every tab).
 // owner: the process the profile was taken for (this one).
@@ -54,7 +55,7 @@ export function findChrome(env: NodeJS.ProcessEnv = process.env, exists: (p: str
   return path ? { path } : { reason: "No Chrome was found on this machine. Install Google Chrome (or Chromium), or set OUTPOST_CHROME to where it is, and start the outpost again." };
 }
 
-export const profileDir = (root = process.cwd()) => join(root, "camp", "browser", "profile");
+export const profileDir = (root = outpostDir()) => campOf(root, "browser", "profile");
 
 export function chromeArgs(profile: string): string[] {
   return [

@@ -22,8 +22,9 @@ import { existsSync, readFileSync } from "node:fs";
 import { writeJsonAtomic } from "../utils/atomic.js";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { campFile } from "./paths.js";
 
-export const OUTPOST_FILE = join("camp", "outpost.json");
+export const OUTPOST_FILE = campFile("outpost.json");
 export const DEFAULT_NAME = "Mae";
 export const DEFAULT_PORT = 4747;
 

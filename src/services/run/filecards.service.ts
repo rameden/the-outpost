@@ -2,6 +2,7 @@
 import { existsSync, readdirSync, statSync } from "node:fs";
 import { isAbsolute, resolve } from "node:path";
 import { CAMP_ROOT, campPath, displayPath, shellDir, type Tool } from "../../tools/tools.tool.js";
+import { outputsDir } from "../../config/paths.js";
 import { emit } from "./events.service.js";
 
 // write_file, made to say what it made: once a file is written, the feed gets a card for it (the
@@ -53,7 +54,7 @@ function announcingPictures(t: Tool, self: string, me: { who: string; emoji: str
   return {
     ...t,
     run: async (input: any, ctx) => {
-      const outputs = resolve(CAMP_ROOT, "camp", "agents", self, "outputs");
+      const outputs = resolve(CAMP_ROOT, outputsDir(self));
       let dir = CAMP_ROOT;
       try { dir = shellDir(input?.cwd, self); } catch { /* the tool itself says why */ }
       const command = String(input?.command ?? "");

@@ -10,8 +10,9 @@ import { changedFiles } from "../services/run/checkpoints.service.js";
 import { appendLine, readJsonl, writeAtomic } from "../utils/atomic.js";
 import { w } from "../services/crew/words.service.js";
 import { noteWritten } from "../services/memory/searchindex.service.js";
+import { campFile } from "../config/paths.js";
 
-export const THREADS_PATH = "camp/threads.jsonl";
+export const THREADS_PATH = campFile("threads.jsonl");
 const MAX_HISTORY_CHARS = 40_000;
 // A reply carries the conversation so far. The latest exchanges go in whole; the answers before
 // them are shortened to their opening and close, which is where an answer says what it did and

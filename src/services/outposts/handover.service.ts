@@ -30,7 +30,7 @@ import { connect } from "node:net";
 import { dirname, join } from "node:path";
 import { appendLine, writeAtomic } from "../../utils/atomic.js";
 import { UPLOADS_DIR } from "../run/attachments.service.js";
-import { CODE_ROOT } from "../../config/paths.js";
+import { CODE_ROOT, campDir, campOf } from "../../config/paths.js";
 import { hasTitle, history, markArrived, markMoved, movedAway, projectOf } from "../projects/conversations.service.js";
 import { emit } from "../run/events.service.js";
 import { FEED_PATH, feedEventsOf } from "../../stores/feed.store.js";
@@ -45,7 +45,7 @@ import { allTurns, copyTurns, THREADS_PATH, type Turn } from "../../stores/threa
 import { uploadBatches } from "./uploads.service.js";
 import { sha256 } from "../../utils/hash.js";
 
-export const INCOMING_DIR = join("camp", "incoming");
+export const INCOMING_DIR = campDir("incoming");
 const MANIFEST = "manifest.json";
 export const CHECKOUT_ID = "_checkout"; // the outpost that is the code's own folder (Mae, unless renamed)
 const THREAD_ID = /^[A-Za-z0-9_-]{1,100}$/;
@@ -61,7 +61,7 @@ export function outpostsOnMachine(o: { root?: string; home?: string; here?: stri
   const here = real(o.here ?? process.cwd());
   const root = o.root ?? CODE_ROOT, home = o.home ?? outpostsHome();
   const found: Known[] = [];
-  if (existsSync(join(root, "camp"))) found.push({ id: CHECKOUT_ID, ...readOutpost(root), dir: root });
+  if (existsSync(campOf(root))) found.push({ id: CHECKOUT_ID, ...readOutpost(root), dir: root });
   let names: string[] = [];
   try { names = readdirSync(home, { withFileTypes: true }).filter((e) => e.isDirectory() && !e.name.startsWith(".")).map((e) => e.name).sort(); } catch { /* none made yet */ }
   for (const name of names) {
@@ -169,7 +169,7 @@ const joined = (rows: string[]) => (rows.length ? rows.join("\n") + "\n" : "");
 function safeRel(rel: unknown): string | null {
   if (typeof rel !== "string") return null;
   const r = slashed(rel);
-  return r.startsWith("camp/") && !r.includes(":") && !r.split("/").some((s) => s === ".." || s === "." || s === "") ? r : null;
+  return r.startsWith(campDir() + "/") && !r.includes(":") && !r.split("/").some((s) => s === ".." || s === "." || s === "") ? r : null;
 }
 
 // Read a hand-over back and check every part is there and holds what the manifest says.
@@ -196,7 +196,7 @@ export function moveOut(thread: string, toId: unknown, o: MoveOpts = {}): MoveOu
   const to = outpostsOnMachine(o).find((k) => k.id === toId);
   if (!to) return { ok: false, error: "That outpost isn't one on this machine." };
   const inbox = join(to.dir, INCOMING_DIR);
-  if (!existsSync(join(to.dir, "camp"))) return { ok: false, error: `${to.name} hasn't been set up yet. Start it once, then move the conversation.` };
+  if (!existsSync(campOf(to.dir))) return { ok: false, error: `${to.name} hasn't been set up yet. Start it once, then move the conversation.` };
   const ready = join(inbox, thread);
   if (existsSync(ready)) return { ok: false, error: `This conversation is already on its way to ${to.name}, waiting for it to start.` };
 

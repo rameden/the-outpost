@@ -37,6 +37,7 @@ import { oneLine, plural } from "../../utils/text.js";
 import { dollars as money } from "../../utils/money.js";
 import { capOf, loadRules, type RulePlace } from "../../stores/rules.store.js";
 import { healthLines, healthOf } from "../../stores/rulehealth.store.js";
+import { campDir } from "../../config/paths.js";
 
 // ========== The weekly chronicle (was chronicle.ts) ==========
 // The weekly chronicle: what happened in a project over one week, written up from the camp's
@@ -602,7 +603,7 @@ export function retrosDue(now = new Date()): { id: string; week: string }[] {
 // (camp/reports/rules/<monday>.md), written with the retros: on the Friday afternoon, or the next time
 // the camp is open after it. An outpost with no rules at all gets none.
 
-export const RULES_REPORTS = posix.join("camp", "reports", "rules");
+export const RULES_REPORTS = campDir("reports", "rules");
 const NEAR_CAP = 0.8;   // of a place's cap: from here a place is near it
 const BREAKS_AT = 2;
 const rulesReportFile = (week: string) => posix.join(RULES_REPORTS, `${week}.md`);
@@ -718,7 +719,7 @@ export function rulesReportsDue(now = new Date()): string[] {
 // linear-<key>.json, since its key can look just like a Jira ticket's. Reopening a ticket and finishing it again
 // doesn't hold another: ask for one on the ticket if you want it.
 
-export const DEBRIEFS_DIR = posix.join("camp", "debriefs");
+export const DEBRIEFS_DIR = campDir("debriefs");
 const MAX_LESSONS = 4;
 const MAX_POINTS = 5;        // things that went well, and things that could have gone better
 const DUE_WITHIN = 7 * 86_400_000; // a ticket done longer ago than this isn't debriefed unasked (turning it on doesn't dig up old work)

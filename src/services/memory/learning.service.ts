@@ -30,8 +30,9 @@ import { wordsOf } from "./memfit.service.js";
 import type { QuestEntry } from "../../stores/questlog.store.js";
 import { noteRuleVerdicts } from "./rulehealth.service.js";
 import type { Verdict } from "../../stores/rulehealth.store.js";
+import { campFile } from "../../config/paths.js";
 
-export const REVIEW_LOG = posix.join("camp", "review-log.jsonl");
+export const REVIEW_LOG = campFile("review-log.jsonl");
 export const MAX_REVIEW_TURNS = 4;     // model replies in one review, tool round trips included
 export const MAX_MEMORY_PER_REVIEW = 3;
 export const MAX_SKILLS_PER_REVIEW = 1;

@@ -12,8 +12,9 @@ import { createHash } from "node:crypto";
 import { ADHD_RULES } from "../../config/replystyle.js";
 import { askSmall } from "../../providers/small.provider.js";
 import { readJsonFile, writeJsonAtomic } from "../../utils/atomic.js";
+import { campFile } from "../../config/paths.js";
 
-export const ADHD_VERSIONS_PATH = "camp/adhd-versions.json";
+export const ADHD_VERSIONS_PATH = campFile("adhd-versions.json");
 export const MAX_REPLY = 16_000; // characters of the reply that are rewritten
 const MAX_OUT = 2500;            // tokens the rewrite may take
 const KEEP = 300;                // rewrites kept, the newest
