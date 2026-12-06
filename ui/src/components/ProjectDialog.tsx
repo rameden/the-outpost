@@ -38,6 +38,7 @@ export function ProjectDialog({ S, project, onClose, onSaved }: {
   const [web, setWeb] = useState(st.web ?? "");
   const [approval, setApproval] = useState(st.approval ?? "");
   const [review, setReview] = useState(st.review ?? "");
+  const [codeMap, setCodeMap] = useState(st.codeMap ?? "");
   const [budget, setBudget] = useState(st.budgetUsd ? String(st.budgetUsd) : "");
   const [agents, setAgents] = useState<NonNullable<ProjectSettings["agents"]>>(st.agents ?? {});
   const [picking, setPicking] = useState(false);
@@ -81,7 +82,7 @@ export function ProjectDialog({ S, project, onClose, onSaved }: {
     try {
       const settings: ProjectSettings = {
         ...(workIn ? { workIn: "worktree" as const } : {}), ...(web ? { web: web as ProjectSettings["web"] } : {}),
-        ...(approval ? { approval: approval as ProjectSettings["approval"] } : {}), ...(review ? { review: review as ProjectSettings["review"] } : {}), ...(budget.trim() ? { budgetUsd: Number(budget) } : {}),
+        ...(approval ? { approval: approval as ProjectSettings["approval"] } : {}), ...(review ? { review: review as ProjectSettings["review"] } : {}), ...(codeMap ? { codeMap: "off" as const } : {}), ...(budget.trim() ? { budgetUsd: Number(budget) } : {}),
         ...(Object.keys(agents).length ? { agents } : {}),
       };
       const r = await api<{ history: History; project?: string }>("/api/history", {
@@ -103,7 +104,7 @@ export function ProjectDialog({ S, project, onClose, onSaved }: {
     if (!merged.model) delete next[id]; else next[id] = merged;
     return next;
   });
-  const customized = [workIn, web, approval, review, budget.trim(), Object.keys(agents).length ? "x" : ""].filter(Boolean).length;
+  const customized = [workIn, web, approval, review, codeMap, budget.trim(), Object.keys(agents).length ? "x" : ""].filter(Boolean).length;
 
   return (
     <Dialog as="form" className="dialog" labelledBy="project-dialog-title" onClose={onClose} onSubmit={save}>
@@ -202,6 +203,13 @@ export function ProjectDialog({ S, project, onClose, onSaved }: {
               <option value="off">Never here</option>
             </select>
             <span className="field-hint">Each review is another {w("quest")}'s worth of usage. This project's page shows what its reviews have been finding.</span>
+          </label>
+          <label className="field">Code map
+            <select value={codeMap} onChange={(ev) => setCodeMap(ev.target.value as typeof codeMap)}>
+              <option value="">On: the {nameNow("Artificer")}, {nameNow("Warden")} and {nameNow("Test Pilot")} start with a map of the code that bears on the task</option>
+              <option value="off">Off here</option>
+            </select>
+            <span className="field-hint">About 1,500 tokens per run, drawn from the linked folders' last commit.</span>
           </label>
           <label className="field">Budget per {w("expedition")} ($)
             <input type="number" min="0" step="0.25" value={budget} placeholder={S?.budgetUsd ? `Same as the ${w("camp")} ($${S.budgetUsd})` : `Same as the ${w("camp")} (none)`} onChange={(ev) => setBudget(ev.target.value)} />

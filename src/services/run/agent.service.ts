@@ -42,6 +42,7 @@ import { allQuests } from "../../stores/questlog.store.js";
 import { costOf, usd } from "./costs.service.js";
 import { connectorsFor, mcpToolsFor } from "../integrations/mcp.service.js";
 import { linksBlock, projectInstructions, worktreeBlock } from "../projects/links.service.js";
+import { codeMapForRun } from "../code/repomap.service.js";
 import { GENERAL, getProject } from "../projects/conversations.service.js";
 import { NOTES_MAX, leftOutBlock, projectBlock, projectRememberFor } from "../projects/projects.service.js";
 import { keeper } from "../memory/keeping.service.js";
@@ -167,6 +168,9 @@ export type AgentSpec = {
   // this piece of work in particular, so it comes ahead of how the crew member is set in mission
   // control; model, effort and maxTurns above are only what's used when nothing else is set.
   forRun?: { model?: string; effort?: Effort; maxTurns?: number };
+  // A map of the linked folders' code in the prompt, ranked for the task (repomap.service.ts):
+  // true, or "changed" to start from the files changed on the branch (the Warden's review).
+  codeMap?: boolean | "changed";
 };
 
 export type Usage = {
@@ -250,9 +254,9 @@ const joinParts = (list: Part[]) => list.filter((p): p is string => !!p).join("\
 // (What's said about models goes after the moving part, added by the caller for each route.)
 // What only a crew member gets: a plain chat (a model, not a crew member) has no skills, wiki,
 // sessions, project notes or feedback of its own. It gets the rest, the same as before.
-export const CREW_ONLY = ["fits", "wiki", "continuity", "project", "feedback"] as const;
+export const CREW_ONLY = ["fits", "wiki", "codemap", "continuity", "project", "feedback"] as const;
 type BlockKey = "outpost" | "instructions" | "links" | "wiki" | "rules" | "style"
-  | "fits" | "worktrees" | "continuity" | "about" | "project" | "leftOut" | "feedback" | "extra";
+  | "fits" | "worktrees" | "codemap" | "continuity" | "about" | "project" | "leftOut" | "feedback" | "extra";
 // Each block is its text, or what makes it (only called when the run gets that block).
 export function systemParts(b: Partial<Record<BlockKey, Part | (() => Part)>>, plain = false): { steady: string; moving: string } {
   const get = (k: BlockKey): Part => {
@@ -262,7 +266,7 @@ export function systemParts(b: Partial<Record<BlockKey, Part | (() => Part)>>, p
   };
   return {
     steady: joinParts([get("outpost"), get("instructions"), get("links"), get("wiki"), get("rules"), get("style")]),
-    moving: joinParts([get("fits"), get("worktrees"), get("continuity"), get("about"), get("project"), get("leftOut"), get("feedback"), get("extra")]),
+    moving: joinParts([get("fits"), get("worktrees"), get("codemap"), get("continuity"), get("about"), get("project"), get("leftOut"), get("feedback"), get("extra")]),
   };
 }
 
@@ -331,6 +335,8 @@ export async function runAgent(
   // What the request means, for choosing memory lines by more than their words (meaning.service.ts): used if it's ready in a moment.
   if (!opts.plain) await prepareMeaning(taskText);
   const meaning = meaningFor(taskText);
+  // The code map: only if it's ready in a moment (it goes on building for the next run), never holding the run up.
+  const codemap = !opts.plain && spec.codeMap ? await codeMapForRun(taskText, spec.codeMap === "changed").catch(() => "") : "";
   logAboutRelevant(taskText, currentExpeditionId(), meaning); // which lines of the note about you bore on this request
   // The user's rules, ahead of every note and in full (rules.store.ts): the camp's, this project's, this crew
   // member's own. Each place's notes are fitted into what its rules leave, so the prompt doesn't grow by them.
@@ -349,6 +355,7 @@ export async function runAgent(
     style: adhdRepliesOn() && ADHD_STYLE, // Settings → General, or /adhd: here, so switching it leaves the fixed part cached
     fits: fits.text,
     worktrees: worktreeBlock(),
+    codemap,
     continuity: () => continuityBlock(spec.id, taskText, meaning, left(MEMORY_MAX_CHARS, rules.room.agent)),
     about: aboutBlock(taskText, meaning, aboutRoom(rules.room.camp)), // never under ABOUT_FLOOR, however many camp rules
     project: () => projectBlock(spec.id, undefined, taskText, meaning, left(NOTES_MAX, rules.room.project)),

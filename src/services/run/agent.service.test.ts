@@ -137,11 +137,11 @@ test("two tasks with different requests and different matched skills send a byte
 test("systemParts puts the steady blocks first and the task's after them", async () => {
   const { systemParts } = await import("./agent.service.ts");
   const steadyOnes = { outpost: "OUTPOST", instructions: "INSTRUCTIONS", links: "LINKS", wiki: "WIKI", rules: "RULES", style: "STYLE" };
-  const one = systemParts({ ...steadyOnes, fits: "SKILL A", worktrees: "BRANCH A", continuity: "SESSIONS A", about: "ABOUT A", project: "NOTES A", leftOut: "LEFT", feedback: "FEEDBACK", extra: "EXTRA" });
+  const one = systemParts({ ...steadyOnes, fits: "SKILL A", worktrees: "BRANCH A", codemap: "MAP A", continuity: "SESSIONS A", about: "ABOUT A", project: "NOTES A", leftOut: "LEFT", feedback: "FEEDBACK", extra: "EXTRA" });
   const two = systemParts({ ...steadyOnes, fits: "SKILL B", worktrees: "BRANCH B", continuity: "SESSIONS B", about: "ABOUT B", project: "NOTES B", leftOut: "LEFT", feedback: "FEEDBACK" });
   assert.equal(one.steady, two.steady);
   assert.equal(one.steady, ["OUTPOST", "INSTRUCTIONS", "LINKS", "WIKI", "RULES", "STYLE"].join("\n\n"));
-  assert.equal(one.moving, ["SKILL A", "BRANCH A", "SESSIONS A", "ABOUT A", "NOTES A", "LEFT", "FEEDBACK", "EXTRA"].join("\n\n"));
+  assert.equal(one.moving, ["SKILL A", "BRANCH A", "MAP A", "SESSIONS A", "ABOUT A", "NOTES A", "LEFT", "FEEDBACK", "EXTRA"].join("\n\n"));
 });
 
 test("a plain chat gets every block it had before, and what only a crew member gets is never even made", async () => {
@@ -149,7 +149,7 @@ test("a plain chat gets every block it had before, and what only a crew member g
   const made: string[] = [];
   const block = (name: string) => () => { made.push(name); return name.toUpperCase(); };
   const all = { outpost: block("outpost"), instructions: block("instructions"), links: block("links"), wiki: block("wiki"), rules: block("rules"), style: block("style"),
-    fits: block("fits"), worktrees: block("worktrees"), continuity: block("continuity"), about: block("about"), project: block("project"), leftOut: block("leftOut"), feedback: block("feedback"), extra: block("extra") };
+    fits: block("fits"), worktrees: block("worktrees"), codemap: block("codemap"), continuity: block("continuity"), about: block("about"), project: block("project"), leftOut: block("leftOut"), feedback: block("feedback"), extra: block("extra") };
   const plain = systemParts(all, true);
   // What a plain chat got before this order: camp rules, the outpost, the note about you, links
   // (with the worktree it's on), project instructions, left-out, the style and what it's told.
@@ -159,7 +159,7 @@ test("a plain chat gets every block it had before, and what only a crew member g
   made.length = 0;
   const crew = systemParts(all);
   assert.match(crew.steady, /WIKI/);
-  assert.match(crew.moving, /^FITS\n\nWORKTREES\n\nCONTINUITY\n\nABOUT\n\nPROJECT\n\nLEFTOUT\n\nFEEDBACK\n\nEXTRA$/);
+  assert.match(crew.moving, /^FITS\n\nWORKTREES\n\nCODEMAP\n\nCONTINUITY\n\nABOUT\n\nPROJECT\n\nLEFTOUT\n\nFEEDBACK\n\nEXTRA$/);
 });
 
 test("two tasks in a linked repo, each on its own worktree branch, send a byte-identical fixed + steady prompt", async () => {

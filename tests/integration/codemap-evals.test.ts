@@ -1,13 +1,12 @@
 // The map eval (evals/codemap.ts), offline: its labels are real definitions, its scoring holds a
-// map to the budget, and the baseline ranking runs. No floor yet: that is for the repo map (C2),
-// which will plug its ranking in here.
+// map to the budget, the baseline ranking runs, and the repo map (C2) is held to a floor.
 import { after, test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { enterSandbox } from "../helpers/sandbox.ts";
 import { MAP_TASKS } from "../../evals/codemap-tasks.ts";
-import { BUDGET, byName, layOutRepo, scoreRanker, shows, stems, type Ranker } from "../../evals/codemap.ts";
+import { BUDGET, byName, layOutRepo, repoMap, scoreRanker, shows, stems, type Ranker } from "../../evals/codemap.ts";
 
 enterSandbox("codemap-eval");
 // The tags service's imports open the tools' prompt on stdin, which would keep the test running.
@@ -52,4 +51,17 @@ test("the baseline ranking (C1's tags by name) runs within the budget and misses
   assert.ok(s.longest <= BUDGET, `a map of ${s.longest} characters`);
   assert.equal(s.byKind.named.recall, 1); // a task that names its function finds it
   assert.ok(s.byKind.indirect.recall < 1); // and nothing by name reaches a step past it
+});
+
+// The floor sits well under what the map reaches (94% of targets, every indirect task whole, at
+// 6,000 characters when it was set), so a small change to the ranking doesn't fail it; a ranking
+// that stops following references, or stops reading the task, does.
+test("the repo map (C2) finds what the task names, describes, and what's a step past it", { timeout: 120_000 }, async () => {
+  const s = await scoreRanker(repoMap);
+  assert.ok(s.longest <= BUDGET, `a map of ${s.longest} characters`);
+  assert.equal(s.byKind.named.recall, 1);
+  assert.ok(s.all.recall >= 0.8, `all: ${s.all.recall}`);
+  assert.ok(s.byKind.described.recall >= 0.7, `described: ${s.byKind.described.recall}`);
+  assert.ok(s.byKind.indirect.recall >= 0.8, `indirect: ${s.byKind.indirect.recall}`);
+  assert.ok(s.byKind.indirect.whole >= 4, `indirect tasks whole: ${s.byKind.indirect.whole}`);
 });

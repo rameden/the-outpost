@@ -53,6 +53,7 @@ import { questsRunning, questSlot, releaseQuestSlot, slotHolders, whileHelping }
 import { campReviewBrief, codeChanged, REVIEW_RULE, reviewsHere, smallChange } from "./changereview.service.js";
 import { checksFailed, questWithChecks } from "./questchecks.service.js";
 import { PERSONA } from "./qmpersona.service.js";
+import { warmLinked } from "../code/repomap.service.js";
 
 // Set CAMP_APPROVE_PLANS=0 to let the Quartermaster dispatch without asking first.
 const APPROVE_PLANS = process.env.CAMP_APPROVE_PLANS !== "0";
@@ -811,6 +812,7 @@ export async function runExpedition(
   const thread = threadFor(opts.replyTo, opts.stillRunning); // a follow-up carries the conversation it continues
   // A follow-up keeps working where the conversation was working (the same worktree), unless told otherwise.
   const where = placeOf(opts);
+  warmLinked(where.scope, where.project); // the code map, built in the background for the crew this expedition sends
   const workspaces = stillHere(opts.workspaces ?? thread?.workspaces, where.scope);
   const turn = { thread: thread?.thread ?? id, expedition: id, agent: "quartermaster", direct: false, task: shown, ...(workspaces && Object.keys(workspaces).length ? { workspaces } : {}), ...(opts.links?.length ? { links: opts.links } : {}), ...(opts.without?.length ? { without: opts.without } : {}), ...(opts.jira ? { jira: opts.jira } : {}), ...(opts.linear ? { linear: opts.linear } : {}), ...(opts.ticket ? { ticket: opts.ticket } : {}), ...(opts.model ? { model: opts.model } : {}), ...(opts.by ? { by: opts.by } : {}), ...(opts.approvedPlan ? { started: opts.approvedPlan.ask } : {}) };
   exp.thread = turn.thread;
@@ -945,6 +947,7 @@ export async function runChat(
   const shown = requestDisplay(task);
   const thread = threadFor(opts.replyTo, opts.stillRunning);
   const where = placeOf({ project: GENERAL, links: opts.links, without: opts.without });
+  warmLinked(where.scope, where.project); // the code map, built in the background for the crew this expedition sends
   const turn = { thread: thread?.thread ?? id, expedition: id, agent: CHAT, direct: false, task: shown, ...(opts.links?.length ? { links: opts.links } : {}), ...(opts.without?.length ? { without: opts.without } : {}), ...(opts.model ? { model: opts.model } : {}) };
   emit({ type: "expedition_start", ...adhdStamp(), id, task: shown, source: "user", chat: true, attachments: opts.attached, ...(thread ? { replyTo: opts.replyTo } : {}), thread: turn.thread });
   recordTurn({ ...turn, reply: "", status: "running" });
@@ -987,6 +990,7 @@ export async function runDirect(
   const shown = requestDisplay(task);
   const thread = threadFor(replyTo, more.stillRunning, more.aside ? spec.id : undefined);
   const where = placeOf(more);
+  warmLinked(where.scope, where.project); // the code map, built in the background for the crew this expedition sends
   const workspaces = stillHere(more.workspaces ?? thread?.workspaces, where.scope);
   const turn = { thread: thread?.thread ?? id, expedition: id, agent: spec.id, direct: true, task: shown, ...(workspaces && Object.keys(workspaces).length ? { workspaces } : {}), ...(more.links?.length ? { links: more.links } : {}), ...(more.without?.length ? { without: more.without } : {}), ...(more.jira ? { jira: more.jira } : {}), ...(more.linear ? { linear: more.linear } : {}), ...(more.ticket ? { ticket: more.ticket } : {}), ...(more.model ? { model: more.model } : {}), ...(more.aside ? { aside: true } : {}), ...(more.by ? { by: more.by } : {}) };
   emit({ type: "expedition_start", ...adhdStamp(), id, task: `@${spec.id} ${shown}`, source: "direct", attachments: attached, ...(thread ? { replyTo } : {}), thread: turn.thread });

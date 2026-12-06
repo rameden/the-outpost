@@ -6,15 +6,15 @@
 //
 // It measures whatever ranking is passed in: a Ranker gets the repo on disk (a git repo, so
 // `git ls-files -s` works), its files, the task and the budget, and returns the map as text.
-// The repo map (C2, src/services/code/repomap.service.ts, not here yet) is meant to plug in
-// here and be held to a floor in `npm test`. Until then there is one ranking, `byName`: C1's tags
-// (tags.service.ts), with each definition scored by how many of its name's words the task has.
-// It's what a crew member gets from `symbols` with the task's words, and it can't see a step past
-// a name, so it misses the indirect tasks by design. No floor is set on it: a floor is for the map.
+// Two rankings: `repoMap`, the repo map in the prompt (C2, src/services/code/repomap.service.ts),
+// held to a floor in `npm test` (tests/integration/codemap-evals.test.ts); and `byName`, the
+// baseline: C1's tags (tags.service.ts), with each definition scored by how many of its name's
+// words the task has. byName is what a crew member gets from `symbols` with the task's words, and
+// it can't see a step past a name, so it misses the indirect tasks by design. No floor on it.
 //
 // Nothing here calls a model.
 //
-//   npm run eval:codemap                    recall for byName, by kind, and the tasks it missed
+//   npm run eval:codemap                    recall for each ranking, by kind, and the tasks it missed
 //   npm run eval:codemap -- --budget 12000  with another budget (characters; the plan's is 6000)
 //   npm run eval:codemap -- --json          the scores as JSON
 
@@ -118,6 +118,14 @@ async function definitionsIn(root: string, files: string[]) {
   return defs;
 }
 
+// ---------- The repo map ----------
+/** The repo map (repomap.service.ts) for the task, as the prompt would have it for one folder. */
+export async function repoMap(input: MapInput): Promise<string> {
+  process.env.CAMP_CODE_INDEX ??= "memory"; // the eval's repo is a temp folder: its tags aren't worth a file in the camp's cache
+  const { mapOf, storeFor } = await import("../src/services/code/repomap.service.ts");
+  return (await mapOf(input.root, input.task, input.budget, { store: storeFor(input.root) })).text;
+}
+
 // ---------- From the command line ----------
 const pct = (x: number) => `${Math.round(x * 100)}%`;
 export function formatScore(s: MapScore): string {
@@ -134,7 +142,7 @@ if (process.argv[1] && /[\\/]evals[\\/]codemap\.ts$/.test(process.argv[1])) {
   const at = args.indexOf("--budget");
   const budget = at >= 0 ? Number(args[at + 1]) : BUDGET;
   if (!Number.isInteger(budget) || budget < 100) throw new Error("Use --budget with a number of characters, e.g. --budget 6000");
-  const score = await scoreRanker(byName, { name: "byName (C1's tags)", budget });
-  console.log(args.includes("--json") ? JSON.stringify(score, null, 2) : formatScore(score));
+  const scores = [await scoreRanker(repoMap, { name: "repoMap (C2)", budget }), await scoreRanker(byName, { name: "byName (C1's tags)", budget })];
+  console.log(args.includes("--json") ? JSON.stringify(scores, null, 2) : scores.map(formatScore).join("\n\n"));
   process.exit(0); // the tags service's imports leave a prompt open on stdin
 }
