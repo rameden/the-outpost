@@ -26,3 +26,19 @@ export const flat = (s: unknown, n: number) => { const t = String(s ?? "").repla
 export const flatTrim = (s: unknown, n: number) => { const t = String(s ?? "").replace(/\s+/g, " ").trim(); return t.length > n ? `${t.slice(0, n - 1).trimEnd()}…` : t; };
 // Cut to n characters with its lines kept (what someone wrote, shown as they wrote it).
 export const clip = (s: unknown, n: number) => { const t = String(s ?? "").replace(/\r\n/g, "\n").trim(); return t.length > n ? `${t.slice(0, n).trimEnd()}…` : t; };
+// Cut to n characters with its start AND its end kept: about 40% from the front, 60% from the back,
+// and a line between them that says how much was left out. For a long run read by a judge, where
+// the request is at the start and what came of it (the fix, the last step) is at the end. Never
+// cuts through a pair of UTF-16 halves (an emoji). Text that fits comes back trimmed; an n too
+// small to hold the marker cuts the front only, as clip does.
+export const headTail = (s: unknown, n: number): string => {
+  const t = String(s ?? "").replace(/\r\n/g, "\n").trim();
+  if (t.length <= n) return t;
+  const room = n - `\n… ${t.length} characters left out …\n`.length;
+  if (room < 40) return clip(t, n);
+  const low = (i: number) => /[\uDC00-\uDFFF]/.test(t[i] ?? "");
+  let head = Math.floor(room * 0.4), tail = t.length - (room - head);
+  if (low(head)) head--;   // the front stops before a pair, not inside it
+  if (low(tail)) tail++;   // the back starts after it
+  return `${t.slice(0, head).trimEnd()}\n… ${tail - head} characters left out …\n${t.slice(tail).trimStart()}`;
+};

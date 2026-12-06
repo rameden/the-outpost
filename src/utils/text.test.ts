@@ -1,7 +1,7 @@
 // The shared text helpers: one line, one word, a count with its noun, & < > escaped.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { escapeMarkup, oneLine, oneWord, plural } from "./text.ts";
+import { escapeMarkup, headTail, oneLine, oneWord, plural } from "./text.ts";
 
 test("oneLine closes up whitespace, trims, and reads null and undefined as nothing", () => {
   assert.equal(oneLine("  a\n\tb   c \r\n"), "a b c");
@@ -42,4 +42,31 @@ test("escapeMarkup escapes & < > and leaves quotes alone", () => {
   assert.equal(escapeMarkup(`a & b <c> "d" 'e'`), `a &amp; b &lt;c&gt; "d" 'e'`);
   assert.equal(escapeMarkup("&amp;"), "&amp;amp;"); // escaped again, not left as it was
   assert.equal(escapeMarkup(""), "");
+});
+
+test("headTail keeps the start and the end of long text, says how much went, and stays within n", () => {
+  const steps = Array.from({ length: 200 }, (_, i) => `step ${i + 1}: read_file src/file${i}.ts`).join("\n") + "\nstep 201: edit_file fixed the off-by-one in pager.ts";
+  const out = headTail(steps, 2500);
+  assert.ok(out.length <= 2500, `${out.length}`);
+  assert.ok(out.startsWith("step 1: read_file src/file0.ts"), "the start is kept");
+  assert.ok(out.endsWith("step 201: edit_file fixed the off-by-one in pager.ts"), "the end is kept");
+  const m = /\n… (\d+) characters left out …\n/.exec(out);
+  assert.ok(m, "the cut is marked");
+  const [front, back] = out.split(m![0]);
+  assert.ok(back.length > front.length, "more of the end than the start");
+  assert.equal(front.length + back.length + Number(m![1]) <= steps.length, true);
+});
+
+test("headTail gives back what fits, trimmed; cuts the front only when n can't hold the marker", () => {
+  assert.equal(headTail("  short run  ", 100), "short run");
+  assert.equal(headTail(null, 10), "");
+  assert.equal(headTail("x".repeat(100), 20), `${"x".repeat(20)}…`);
+});
+
+test("headTail never cuts an emoji in half", () => {
+  for (let pad = 0; pad < 4; pad++) {
+    const text = "a".repeat(pad) + "😀".repeat(200);
+    const out = headTail(text, 120);
+    assert.ok(!/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/.test(out), `pad ${pad}: ${JSON.stringify(out.slice(0, 20))}`);
+  }
 });

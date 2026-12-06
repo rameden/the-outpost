@@ -9,7 +9,7 @@ import { wikiIndex } from "../memory/wiki.service.js";
 import { emit } from "./events.service.js";
 import { identityBlock, type CrewId } from "../crew/crew.service.js";
 import { w } from "../crew/words.service.js";
-import { MEMORY_MAX_CHARS, continuityBlock, ensureWorkspace, recordSession, type SessionSource } from "../memory/memory.service.js";
+import { MEMORY_MAX_CHARS, USING_MEMORY, continuityBlock, ensureWorkspace, recordSession, type SessionSource } from "../memory/memory.service.js";
 import { meaningFor, prepareMeaning } from "../memory/meaning.service.js";
 import { aboutBlock, aboutRoom } from "../../stores/memlog.store.js";
 import { archivedIn, rulesBlock, rulesIn } from "../../stores/rules.store.js";
@@ -313,6 +313,7 @@ export async function runAgent(
     : parts([
         identityBlock(spec.id),
         `## How you work\n${spec.persona}`,
+        USING_MEMORY,
         `## Your skills\nBefore you start, go down this list. If a skill fits the task or any part of it (a commit, a review, a write-up along the way), ` +
           "open its SKILL.md and follow it: it's how this user wants that work done, and working from habit instead is the usual reason work comes back.\n" +
           `${skillIndex(spec.skillDirs, always.map((s) => s.dir))}` + alwaysBlock(spec.id, spec.skillDirs),

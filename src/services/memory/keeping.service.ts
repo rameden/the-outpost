@@ -51,6 +51,7 @@ import type { InjectionFlag } from "../../utils/injection.js";
 import { PIN, alike, alikeWords, fitMemory, parseEntry, undated, withPin, wordsOf } from "./memfit.service.js";
 import { likenessTo, pairsByMeaning } from "./meaning.service.js";
 import { jsonIn, today } from "../../utils/helpers.js";
+import { headTail } from "../../utils/text.js";
 import { lossless, specificsOf, type LosslessResult } from "./lossless.service.js";
 import { FROM_SAYS, LEVELS, UNDO_DAYS, VETO_HOURS, breakerKeys, levelOf, trips, trust, type AutoKind, type Decision, type KeepFrom, type Level, type Mark } from "./levels.service.js";
 import { changeAuto, loadAuto, type AutoChange, type AutoFile, type NoteDiff } from "../../stores/memauto.store.js";
@@ -481,7 +482,7 @@ export async function suggestKeeps(o: { run: string; who: CrewId; project?: stri
   const inProject = !!o.project && o.project !== GENERAL && !!getProject(o.project);
   const places = { me: `agent:${o.who}`, user: "about", project: inProject ? `project:${o.project}` : `agent:${o.who}` };
   const known = alreadyKept(Object.values(places), o.task, { agent: o.who, project: inProject ? o.project : null });
-  const raw = await ask(KEEP_SYSTEM, `The user asked:\n${o.task.slice(0, 3000)}\n\nThe assistant (${CREW[o.who].name}) answered:\n${o.reply.slice(0, 5000)}\n\nAlready in the notes:\n${known}`);
+  const raw = await ask(KEEP_SYSTEM, `The user asked:\n${o.task.slice(0, 3000)}\n\nThe assistant (${CREW[o.who].name}) answered:\n${headTail(o.reply, 5000)}\n\nAlready in the notes:\n${known}`);
   return proposeKeeps(parseKeeps(raw).map((k) => ({ where: places[k.where], text: k.text, ...(k.updates ? { updates: k.updates } : {}) })), o.run, { from: "suggestion", ask: o.foldAsk });
 }
 
@@ -525,7 +526,7 @@ export async function suggestCrewKeeps(o: { run: string; project?: string; foldA
     const asked = runs.map((r) => r.task).join("\n");
     const mine = textOf(`agent:${who}`);
     return `## ${CREW[who].name} (id: ${who})\n` +
-      runs.map((r, n) => `${n ? "Then was asked" : "Was asked"}:\n${r.task.slice(0, BRIEF_READ)}\n\nAnd reported:\n${r.result.slice(0, REPORT_READ)}`).join("\n\n") +
+      runs.map((r, n) => `${n ? "Then was asked" : "Was asked"}:\n${r.task.slice(0, BRIEF_READ)}\n\nAnd reported:\n${headTail(r.result, REPORT_READ)}`).join("\n\n") +
       `\n\nAlready in ${CREW[who].name}'s notes:\n${(mine && fitMemory(mine, CREW_NOTES, asked).text) || "(nothing yet)"}` +
       `\n\nAbout the user (every specialist reads this):\n${(about && fitMemory(about, CREW_ABOUT, asked).text) || "(nothing yet)"}` +
       rulesSaid(rulesIn({ agent: who, project: inProject ? o.project : null }));

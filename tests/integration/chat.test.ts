@@ -45,7 +45,7 @@ test("it's the model and you: no crew, no plan, no memory of theirs; it can read
   assert.match(system(), /This is a plain chat: you are not one of the app's agents/);
   assert.match(system(), /start their message with @ to bring in the crew/);
   assert.match(system(), /## About the user[^\n]*\n- Keep answers short\./);
-  for (const not of ["Quartermaster-only lesson", "## Your memory", "## Camp wiki", "## Your skills", "You are the Quartermaster", "## Your recent sessions"]) assert.ok(!system().includes(not), `not in the prompt: ${not}`);
+  for (const not of ["Quartermaster-only lesson", "## Your memory", "## Using what you remember", "## Camp wiki", "## Your skills", "You are the Quartermaster", "## Your recent sessions"]) assert.ok(!system().includes(not), `not in the prompt: ${not}`);
   // What it can do: read, search, and look things up. Nothing that writes, runs, dispatches or remembers.
   assert.deepEqual(toolNames(), ["glob", "grep", "list_dir", "read_file", "view_file", "web_fetch", "web_search"]);
 
