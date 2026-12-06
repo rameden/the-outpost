@@ -14,7 +14,7 @@ populate_context_post_run() reads the cost from there and the tokens from the AT
 Two variants: solo (the Artificer alone, --agent artificer) and full (the whole crew, the plan
 approved by itself). OutpostSolo and OutpostFull fix one each; OutpostAgent takes --ak variant=…
 
-The bundle is built by scripts/headless-build.ts into dist/outpost-headless.tgz, holding headless.mjs and skills/ (at its top or in one folder). Give
+The bundle is built by scripts/headless-build.ts into dist/outpost-headless.tar.gz, holding headless.mjs and skills/ (at its top or in one folder). Give
 another with --ak bundle=<path or https URL>, or OUTPOST_BUNDLE.
 """
 
@@ -34,7 +34,7 @@ from harbor.environments.base import BaseEnvironment
 from harbor.models.agent.context import AgentContext
 
 # What B2's build makes, and where. Change these if the bundle's name moves.
-BUNDLE_NAME = "outpost-headless.tgz"
+BUNDLE_NAME = "outpost-headless.tar.gz"
 REPO_ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_BUNDLE = REPO_ROOT / "dist" / BUNDLE_NAME
 BUNDLE_ENTRY = "headless.mjs"
