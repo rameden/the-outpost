@@ -32,7 +32,7 @@ test("a new crew member joins the crew and the roster, with the abilities you ti
   assert.deepEqual(crew.CREW_IDS, ["quartermaster", "scout", "scribe", "artificer", "warden", "wizard", "testrunner"]);
   assert.equal(crew.findCrew("@testrunner")?.id, "testrunner");
   assert.equal(crew.findCrew("QA")?.id, "testrunner", "aliases work");
-  assert.deepEqual(toolNames("testrunner"), ["bash", "calendar", "edit_file", "find_references", "git", "glob", "grep", "jira", "linear", "list_dir", "outline", "read_file", "recall", "remember", "symbols", "view_file", "write_file"]);
+  assert.deepEqual(toolNames("testrunner"), ["bash", "calendar", "edit_file", "find_references", "git", "glob", "grep", "jira", "linear", "list_dir", "outline", "process_input", "process_list", "process_output", "process_stop", "process_wait", "read_file", "recall", "remember", "symbols", "view_file", "write_file"]);
   assert.match(ROSTER.testrunner.persona, /Reproduce first[\s\S]*Quest rules:/);
   assert.deepEqual(ROSTER.testrunner.skillDirs, ["skills/shared", "skills/testrunner"]);
   // The rest of the camp knows about them straight away.

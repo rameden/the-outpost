@@ -12,6 +12,7 @@ import { rememberTool as rememberFor } from "../services/memory/memory.service.j
 import { keeper } from "../services/memory/keeping.service.js";
 import { recallTool } from "../services/memory/recall.service.js";
 import { generateImageFor } from "../tools/imagegen.tool.js";
+import { procToolsFor } from "../tools/procs.tool.js";
 import { browserFor } from "../tools/browser.tool.js";
 import { bugReportFor } from "../tools/bugreport.tool.js";
 import { viewFileFor } from "../services/run/attachments.service.js";
@@ -170,7 +171,7 @@ export const ROSTER: Record<string, AgentSpec> = {
       "change; make focused changes with edit_file (write_file only for new files); and prove your " +
       "work with a check that fits the size of the change." + NOTES_RULE + CHECK_TO_SIZE,
     {
-      tools: [readFileFor("artificer"), viewFileFor("artificer"), ...search("artificer"), writeFileFor("artificer"), editFileFor("artificer"), bash, ...browserFor("artificer"), ...figmaTools(), wikiWrite(["notes"]), rememberTool("artificer"), recallTool("artificer")],
+      tools: [readFileFor("artificer"), viewFileFor("artificer"), ...search("artificer"), writeFileFor("artificer"), editFileFor("artificer"), bash, ...procToolsFor("artificer"), ...browserFor("artificer"), ...figmaTools(), wikiWrite(["notes"]), rememberTool("artificer"), recallTool("artificer")],
       skillDirs: ["skills/shared", "skills/artificer"],
       maxTurns: 60, // read, edit, test, repeat: code work takes many turns
       effort: "high",
@@ -185,7 +186,7 @@ export const ROSTER: Record<string, AgentSpec> = {
     effort: "high",
   }),
   wizard: adventurer("wizard", PILOT_PERSONA, {
-    tools: [webSearch, webFetch, readFileFor("wizard"), viewFileFor("wizard"), ...search("wizard"), writeFileFor("wizard"), editFileFor("wizard"), bashFor("wizard", "Test Pilot"), ...browserFor("wizard"), ...bugReportFor("wizard"), wikiWrite(["notes"]), rememberTool("wizard"), recallTool("wizard")],
+    tools: [webSearch, webFetch, readFileFor("wizard"), viewFileFor("wizard"), ...search("wizard"), writeFileFor("wizard"), editFileFor("wizard"), bashFor("wizard", "Test Pilot"), ...procToolsFor("wizard"), ...browserFor("wizard"), ...bugReportFor("wizard"), wikiWrite(["notes"]), rememberTool("wizard"), recallTool("wizard")],
     skillDirs: ["skills/shared", "skills/wizard"],
     model: "claude-opus-5-5", // the hardest work: the strongest model by default (Auto, or the card, can change it)
     maxTurns: 80,
@@ -205,7 +206,7 @@ function addedMember(m: Identity): AgentSpec {
       ...(a.web ? [webSearch, webFetch] : []),
       readFileFor(m.id), viewFileFor(m.id), ...search(m.id),
       ...(a.write === "project" ? [writeFileFor(m.id), editFileFor(m.id)] : a.write === "outputs" ? [writeFileFor(m.id, { outputsOnly: true })] : []),
-      ...(a.shell ? [bashFor(m.id, m.name)] : []),
+      ...(a.shell ? [bashFor(m.id, m.name), ...procToolsFor(m.id)] : []),
       ...(a.wiki ? [wikiWrite(["notes"])] : []),
       ...(a.images ? [generateImageFor(m.id)] : []),
       ...(a.browser ? browserFor(m.id) : []),

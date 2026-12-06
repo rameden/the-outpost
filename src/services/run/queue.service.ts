@@ -5,6 +5,7 @@
 import { randomUUID } from "node:crypto";
 import { emit } from "./events.service.js";
 import { markCampClosing } from "./oplog.service.js";
+import { stopProcs } from "./procs.service.js";
 import { declineAsksOf } from "./ask.service.js";
 import { newSteering, type Steering } from "./context.service.js";
 import { runExpedition, runDirect, runChat, CHAT } from "./quartermaster.service.js";
@@ -343,6 +344,7 @@ export function closeQueue(): { stopped: string[]; waiting: number } {
   markCampClosing();
   keepQueue(); queueKept = false; // what's waiting, and what was running, as the next start finds it
   const stopped = stopWork();
+  void stopProcs("all").catch(() => 0); // the crew's background processes (the exit hook finishes off any still there)
   const waiting = queue.length;
   queue.length = 0;
   return { stopped, waiting };

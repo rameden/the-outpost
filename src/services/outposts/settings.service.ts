@@ -77,6 +77,7 @@ type Settings = {
   // inFull: by way of connecting, whether the last check that passed found its reports of the camp's tools carrying the tool's name and input (reportsInFull).
   runners?: Record<string, { on?: boolean; connect?: string; auto?: string[]; held?: Record<string, string>; inFull?: Record<string, boolean> }>;
   autoExclude?: string[];  // models (or id prefixes, like "openrouter:") Auto never picks (routing.service.ts); set in Settings → Models, or by hand
+  processes?: { perRun?: number; perCamp?: number }; // the crew's background processes (procs.service.ts): how many one run, and the whole outpost, may have running
 };
 // Writing to Jira is off unless you turn it on. With it on, the camp comments on a ticket when
 // work starts from it and when its pull request opens, and (if you name a status) moves it.
@@ -216,6 +217,15 @@ export function setShellSandbox(on: boolean) {
 
 // Dispatched quests running at once, camp-wide. One Quartermaster can send several adventurers
 // in a turn, and several expeditions can run side by side; this caps the total.
+// The crew's background processes (bash with background: true, procs.service.ts): how many may run
+// at once for one run, and across the outpost. Set by hand in camp/settings.json.
+export const PROCS_PER_RUN = 3;
+export const PROCS_PER_CAMP = 10;
+export function processLimits(): { perRun: number; perCamp: number } {
+  const p = read().processes ?? {};
+  const n = (v: unknown, d: number) => (typeof v === "number" && v >= 1 ? Math.min(50, Math.round(v)) : d);
+  return { perRun: n(p.perRun, PROCS_PER_RUN), perCamp: n(p.perCamp, PROCS_PER_CAMP) };
+}
 export const QUESTS_DEFAULT = 4;
 export const questLimit = () => Math.min(16, Math.max(1, Math.round(read().questsAtOnce ?? QUESTS_DEFAULT)));
 
