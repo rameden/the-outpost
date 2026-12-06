@@ -18,6 +18,10 @@
 // before the quest changed anything: if it failed then in the same way, the result is marked ⚠
 // (not ✗), nobody is sent back to fix what they didn't break, and the merge isn't held. (A quest
 // that works in the folder itself has no "before" to go back to, so a failure there counts as its own.)
+//
+// A folder's Stop hooks (hooks.service.ts) run here too, after its commands, as more of its checks:
+// a hook that blocks is a ✗ like a failing command. A folder with Stop hooks and no commands is
+// checked by its hooks alone: nothing is looked for there.
 
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -30,8 +34,9 @@ import { runFoundChecksOn } from "../outposts/settings.service.js";
 import { autoApproval, shellRule } from "../run/shell.service.js";
 import { godOn, runShell, sandboxOn, sandboxPlanFor } from "../../tools/tools.tool.js";
 import { w } from "../crew/words.service.js";
+import { stopHooks } from "../run/hooks.service.js";
 
-const CHECK_TIMEOUT_MS = 10 * 60_000;
+const CHECK_TIMEOUT_MS = 10 * 60_000; // (a Stop hook's too: TIMEOUT_MS in hooks.service.ts)
 const TAIL = 3000;
 
 // Writing, not code: a change that is only these needs no checks and no review.
@@ -102,8 +107,10 @@ export function sameFailure(before: string, after: string): boolean {
 }
 const failedRun = (out: string) => /^(Exit code|Couldn't run|Stopped)/.test(out);
 
-export async function checkChanges(runKey: string, who: { who: string; emoji: string; questId?: string }): Promise<ChecksReport> {
-  const touched = filesWrittenBy(runKey).map((abs) => linkedDisplayPath(abs) ?? "");
+// again: the crew member was sent back by a failing check already (a Stop hook reads it as stop_hook_active).
+export async function checkChanges(runKey: string, who: { who: string; emoji: string; questId?: string }, opts: { crew?: string; again?: boolean } = {}): Promise<ChecksReport> {
+  const written = filesWrittenBy(runKey);
+  const touched = written.map((abs) => linkedDisplayPath(abs) ?? "");
   const blocks: string[] = [];
   const unchecked: ChecksReport["unchecked"] = [];
   for (const link of loadLinks()) {
@@ -112,7 +119,8 @@ export async function checkChanges(runKey: string, who: { who: string; emoji: st
     const dir = linkRoot(link);
     let commands = link.verify ?? [];
     let header = `Automatic checks in links/${link.name} (run by the ${w("camp")} after the changes):`;
-    if (!commands.length) {
+    const stops = link.hooks?.some((h) => h.event === "Stop");
+    if (!commands.length && !stops) {
       if (here.every(isDoc)) continue; // only writing changed: nothing to check
       const found = likelyChecks(dir);
       const own = !!link.campMade && found.length > 0 && found.every(runsUnasked);
@@ -158,6 +166,10 @@ export async function checkChanges(runKey: string, who: { who: string; emoji: st
       const note = wasFailing ? `(This command was already failing before these changes, but not in the same way: what's below includes something new.)\n` : "";
       lines.push(`✗ ${command}\n${note}${out.length > TAIL ? "…" + out.slice(-TAIL) : out}`);
       emit({ type: "notice", ...who, depth: 1, text: `✗ check: ${command}` });
+    }
+    if (stops && !currentSignal()?.aborted) {
+      const files = written.filter((_, i) => touched[i].startsWith(`links/${link.name}/`));
+      lines.push(...await stopHooks(runKey, link, files, { who, depth: 1, crew: opts.crew, again: opts.again }));
     }
     if (lines.length) blocks.push(`${header}\n${lines.join("\n")}`);
   }

@@ -10,6 +10,10 @@
 // - PreToolUse: before a tool runs. It can let the call through, block it, or rewrite its input.
 // - PostEdit: after write_file or edit_file changed a file. What it prints goes on the end of the
 //   tool's result; a hook that changes the file (a formatter) says so, so the model reads it again.
+// - Stop: when a crew member is done, if it changed files in the folder. It runs with the folder's
+//   checks (verify.service.ts), as one of them: a block is a ✗, and the crew member is sent back to
+//   fix it, as many times as fixAttempts allows. On the API runtime it also runs when the model
+//   stops calling tools, so a ✗ is fixed before the crew member reports (twice at most).
 //
 // A link's hooks fire for the tool calls that work in it: a path or folder inside links/<name>/,
 // or a shell command that names links/<name>. A matcher picks tools by name (a regular expression,
@@ -27,16 +31,17 @@ import { existsSync, readFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { campPath, runShell, sandboxOn, sandboxPlanFor, type Tool, type ToolOutput } from "../../tools/tools.tool.js";
 import { linkRoot, linkedDisplayPath, loadLinks, type Link } from "../projects/links.service.js";
-import { afterWrite } from "./checkpoints.service.js";
+import { afterWrite, filesWrittenBy } from "./checkpoints.service.js";
 import { currentExpeditionId, currentQuestId, currentSignal, currentThread } from "./context.service.js";
 import { emit } from "./events.service.js";
 
-export const HOOK_EVENTS = ["PreToolUse", "PostEdit"] as const;
+export const HOOK_EVENTS = ["PreToolUse", "PostEdit", "Stop"] as const;
 export type HookEvent = (typeof HOOK_EVENTS)[number];
 // timeout: seconds, for a hook that needs longer (or less) than its event's default.
 export type LinkHook = { event: HookEvent; command: string; matcher?: string; timeout?: number };
 
-const TIMEOUT_MS: Record<HookEvent, number> = { PreToolUse: 30_000, PostEdit: 60_000 };
+// Stop is one of the folder's checks, so it gets a check's time (CHECK_TIMEOUT_MS in verify.service.ts).
+const TIMEOUT_MS: Record<HookEvent, number> = { PreToolUse: 30_000, PostEdit: 60_000, Stop: 10 * 60_000 };
 const MAX_TIMEOUT_S = 600;
 const MAX_HOOKS = 16;
 const SAID_MAX = 4_000; // what one hook's output may add to a tool's result
@@ -53,7 +58,7 @@ export function cleanHooks(raw: unknown): LinkHook[] {
     const event = String((h as any).event ?? "") as HookEvent;
     const command = String((h as any).command ?? "").trim();
     if (!HOOK_EVENTS.includes(event) || !command || command.includes("\n")) continue;
-    const matcher = String((h as any).matcher ?? "").trim();
+    const matcher = event === "Stop" ? "" : String((h as any).matcher ?? "").trim(); // (Stop is for no tool)
     if (matcher && matcher !== "*") { try { new RegExp(matcher); } catch { continue; } }
     const t = Number((h as any).timeout);
     out.push({ event, command, ...(matcher && matcher !== "*" ? { matcher } : {}), ...(Number.isFinite(t) && t > 0 ? { timeout: Math.min(Math.round(t), MAX_TIMEOUT_S) } : {}) });
@@ -82,6 +87,7 @@ export type HookOutcome =
 export type HookPayload = {
   event: HookEvent; tool: string; input: unknown; files: string[]; cwd: string; result?: string;
   run: { expedition?: string; quest?: string; crew?: string };
+  again?: boolean; // Stop: the crew member was sent back by a Stop hook already (Claude Code's stop_hook_active)
 };
 
 // Reads what a hook's run left: its exit code, stdout and stderr, and whether it was cut off.
@@ -119,6 +125,7 @@ export async function runHook(hook: LinkHook, payload: HookPayload, cwd: string)
     tool_input: files.length === 1 && payload.input && typeof payload.input === "object" ? { ...(payload.input as object), file_path: files[0] } : payload.input,
     ...(payload.result !== undefined ? { tool_response: payload.result } : {}),
     session_id: currentThread() ?? payload.run.expedition ?? "",
+    ...(payload.event === "Stop" ? { stop_hook_active: !!payload.again } : {}),
   });
   await runShell(hook.command, {
     signal: currentSignal(), cwd, input,
@@ -251,3 +258,72 @@ export function hooked(t: Tool, me: Me, self?: string): Tool {
     },
   };
 }
+
+// ---------- Stop ----------
+
+// A folder's Stop hooks, on the files a run changed there, as lines of its checks: ✓ it passed,
+// ✗ it blocked (the crew member is sent back with the reason), ⚠ the hook itself failed (shown, and
+// not held against the work). Hooks that all passed are remembered with the files as they were, so
+// the quest's checks right after an in-loop pass don't run them again on the very same files.
+const passedOn = new Map<string, string>(); // `${runKey}|${link}` → the files' fingerprints when they passed
+type Who = { who: string; emoji: string; questId?: string };
+export async function stopHooks(runKey: string, link: Link, files: string[], at: { who: Who; depth: number; crew?: string; again?: boolean }): Promise<string[]> {
+  const hooks = (link.hooks ?? []).filter((h) => h.event === "Stop");
+  if (!hooks.length || !files.length) return [];
+  const key = `${runKey}|${link.name}`;
+  const prints = files.map((abs) => `${abs} ${fingerprint(abs)}`).sort().join("\n");
+  if (passedOn.get(key) === prints) {
+    emit({ type: "notice", ...at.who, depth: at.depth, text: `✓ Stop hooks in links/${link.name}: they passed on these same files already` });
+    return hooks.map((h) => `✓ hook: ${h.command} (it passed when ${at.who.who} stopped, and nothing has changed since)`);
+  }
+  passedOn.delete(key);
+  const cwd = linkRoot(link);
+  const run = { expedition: currentExpeditionId(), quest: currentQuestId(), crew: at.crew };
+  const lines: string[] = [];
+  let allPassed = true;
+  for (const hook of hooks) {
+    if (currentSignal()?.aborted) { allPassed = false; break; }
+    emit({ type: "tool", ...at.who, depth: at.depth, tool: "hook", input: `Stop: ${hook.command}  (links/${link.name})` });
+    const o = await runHook(hook, { event: "Stop", tool: "", input: null, files, cwd, run, again: !!at.again }, cwd);
+    const said = (text: string) => emit({ type: "notice", ...at.who, depth: at.depth, text });
+    if (o.kind === "block") {
+      allPassed = false;
+      lines.push(`✗ hook: ${hook.command}\n${tail(o.reason, SAID_MAX)}`);
+      said(`✗ hook: ${hook.command}`);
+    } else if (o.kind === "error") {
+      allPassed = false;
+      lines.push(`⚠ hook: ${hook.command} (the hook itself failed: ${o.why}. It isn't held against this work.)`);
+      said(`⚠ hook: ${hook.command} (${o.why})`);
+    } else {
+      lines.push(`✓ hook: ${hook.command}${o.context ? `\n  ${tail(o.context, SAID_MAX)}` : ""}`);
+      said(`✓ hook: ${hook.command}`);
+    }
+  }
+  if (allPassed) {
+    passedOn.set(key, prints);
+    if (passedOn.size > 200) passedOn.delete(passedOn.keys().next().value!);
+  }
+  return lines;
+}
+
+// The Stop hooks of every folder a run changed files in, all together: what the API runtime runs
+// when the model stops calling tools (agent.service.ts). Null when none ran; failed when one blocked.
+export async function stopHooksFor(runKey: string, at: { who: Who; depth: number; crew?: string; again?: boolean }): Promise<{ text: string; failed: boolean } | null> {
+  const links = loadLinks().filter((l) => l.hooks?.some((h) => h.event === "Stop"));
+  if (!links.length) return null;
+  const written = filesWrittenBy(runKey);
+  const blocks: string[] = [];
+  for (const link of links) {
+    const files = written.filter((abs) => linkedDisplayPath(abs)?.startsWith(`links/${link.name}/`));
+    const lines = await stopHooks(runKey, link, files, at);
+    if (lines.length) blocks.push(`Stop hooks in links/${link.name}:\n${lines.join("\n")}`);
+  }
+  if (!blocks.length) return null;
+  const text = blocks.join("\n\n");
+  return { text, failed: /^✗ /m.test(text) };
+}
+
+// What the model reads when a Stop hook blocked it from finishing.
+export const stopBrief = (text: string) =>
+  "You stopped, and the hooks this folder runs when you're done found something. Fix what they say your changes broke, and nothing else; " +
+  "if it has nothing to do with your changes, say so plainly instead. Don't weaken or skip a check to make it pass. They run again when you finish.\n\n" + text;
