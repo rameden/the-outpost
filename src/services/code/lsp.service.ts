@@ -796,6 +796,17 @@ const rustPath = (prefix: string, segs: string[]) => {
   const last = esc(segs[segs.length - 1]);
   return new RegExp(`(?<![\\w:])${head}\\s*::\\s*(?:${last}\\b|\\{[^}]*\\b${last}\\b)`);
 };
+// The `name = "…"` of a Cargo.toml table ([package], [lib]), read line by line up to the next table's
+// header, so a value with a "[" in it (crate-type = ["cdylib"]) doesn't end the table early.
+export function tomlName(text: string, table: string): string | null {
+  let inside = false;
+  for (const line of text.split(/\r?\n/)) {
+    if (line.startsWith("[")) { inside = new RegExp(`^\\[[ \\t]*${esc(table)}[ \\t]*\\][ \\t]*(?:#.*)?$`).test(line); continue; }
+    const m = inside ? /^[ \t]*name[ \t]*=[ \t]*"([^"]+)"/.exec(line) : null;
+    if (m) return m[1];
+  }
+  return null;
+}
 // Where a .rs file sits in its crate: the crate's folder and name, and its module path (null when
 // the file is a crate of its own: a binary in src/bin, a test, an example, a build script).
 function rustModule(target: string, root: string): { crateDir: string; crate: string | null; segs: string[] | null } | null {
@@ -803,9 +814,7 @@ function rustModule(target: string, root: string): { crateDir: string; crate: st
   if (!toml) return null;
   const crateDir = dirname(toml);
   const text = readText(toml) ?? "";
-  const pkg = /^\[package\][^[]*?^[ \t]*name[ \t]*=[ \t]*"([^"]+)"/m.exec(text);
-  const lib = /^\[lib\][^[]*?^[ \t]*name[ \t]*=[ \t]*"([^"]+)"/m.exec(text);
-  const crate = (lib?.[1] ?? pkg?.[1] ?? "").replace(/-/g, "_") || null;
+  const crate = (tomlName(text, "lib") ?? tomlName(text, "package") ?? "").replace(/-/g, "_") || null;
   const rel = posix(relative(join(crateDir, "src"), target)).replace(/\.rs$/, "");
   if (rel.startsWith("../") || rel.startsWith("bin/")) return { crateDir, crate, segs: null };
   const segs = rel.split("/");

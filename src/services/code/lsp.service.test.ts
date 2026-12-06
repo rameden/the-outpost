@@ -276,6 +276,24 @@ test("Rust's importers: crate:: paths, super:: from siblings, the parent's mod, 
     [at("src/client.rs"), at("src/net/mod.rs"), at("src/net/tcp.rs"), at("src/server.rs"), at("tools/src/main.rs")].sort());
 });
 
+test("Rust: a [lib] name after an inline array is the crate's name; [package]'s is the fallback", () => {
+  const toml = '[package]\nname = "my-crate"\n\n[lib]\ncrate-type = ["cdylib", "rlib"]\nname = "fast_core"\n\n[dependencies]\nname = "not-this"\n';
+  assert.equal(lsp.tomlName(toml, "lib"), "fast_core");
+  assert.equal(lsp.tomlName(toml, "package"), "my-crate");
+  assert.equal(lsp.tomlName('[package]\nedition = "2021"\n[lib]\npath = "x.rs"\n', "lib"), null); // a later table's name isn't [lib]'s
+  assert.equal(lsp.tomlName('[package]\nedition = "2021"\n[dependencies]\nname = "x"\n', "package"), null);
+  // Through importersOf: another crate uses it by the [lib] name, not the package's.
+  const { link, at } = folder({
+    "Cargo.toml": '[package]\nname = "my-crate"\n\n[lib]\ncrate-type = ["cdylib"]\nname = "fast_core"\n\n[workspace]\nmembers = ["tools"]\n',
+    "src/lib.rs": "pub mod net;\n",
+    "src/net.rs": "pub struct Client;\n",
+    "tools/Cargo.toml": '[package]\nname = "tools"\n',
+    "tools/src/main.rs": "use fast_core::net::Client;\n",
+    "tools/src/old.rs": "use my_crate::net::Client;\n",
+  });
+  assert.deepEqual(lsp.importersOf(at("src/net.rs"), realpathSync.native(link.path)).sort(), [at("src/lib.rs"), at("tools/src/main.rs")].sort());
+});
+
 test("a file many import: only so many importers are opened", () => {
   const files: Record<string, string> = { "a.ts": "export const a = 1;\n" };
   for (let i = 0; i < 20; i++) files[`u${i}.ts`] = 'import { a } from "./a";\n';

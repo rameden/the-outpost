@@ -93,7 +93,7 @@ test("a fresh panel has no tabs and the address bar ready; the first Enter opens
   typeAndGo("localhost:5173");
   await vi.waitFor(() => expect(tabs()).toEqual(["localhost:5173 *"]));
   expect(posts[0]).toEqual({ path: "/api/browser/open", body: { url: "localhost:5173" } });
-  expect(address().value).toBe("http://localhost:5173/");
+  await vi.waitFor(() => expect(address().value).toBe("http://localhost:5173/")); // (the page's own address comes a moment after the tab)
   await vi.waitFor(() => expect(streams.at(-1)?.url).toContain("/api/browser/stream?tab=t1"));
   expect(streams[0].closed).toBe(true);
 });
