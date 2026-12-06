@@ -49,7 +49,8 @@ export type BrowserEmulateRequest = { tab: string; size?: BrowserSize; scheme?: 
 // address bar to suggest. A port something listens on, whose process came from one of the
 // outpost's terminals or from a command the crew ran (from), with the folder it was started in
 // (project: the linked folder's name, else the folder's own) and, for a terminal, its tab's title.
-export type BrowserDevServer = { port: number; url: string; command: string; from: "terminal" | "crew"; project?: string; terminal?: string };
+// One a crew member started in the background also says who (by: their name) and its id (proc: "p3").
+export type BrowserDevServer = { port: number; url: string; command: string; from: "terminal" | "crew"; by?: string; proc?: string; project?: string; terminal?: string };
 
 export type BrowserCrew = { id: string; name: string; emoji?: string };
 

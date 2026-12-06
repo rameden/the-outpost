@@ -43,11 +43,12 @@ export function rememberAddress(url: string, project: string | undefined): void 
   if (project) storeSet(LAST_KEY + project, url);
 }
 
-// "web · npm run dev", or for one started by the crew "api · started by the crew: node server.js";
+// "web · npm run dev", or for one started by the crew "api · started by the crew: node server.js"
+// ("api · the Artificer's p3: npm run dev" for one a crew member keeps running in the background);
 // a server whose folder isn't a project is named by its terminal's tab.
 function serverDetail(s: BrowserDevServer): string {
   const where = s.project ?? (s.terminal ? `terminal “${s.terminal}”` : undefined);
-  const what = s.from === "crew" ? `started by the ${w("crew")}: ${s.command}` : s.command;
+  const what = s.from !== "crew" ? s.command : s.by && s.proc ? `the ${s.by}'s ${s.proc}: ${s.command}` : `started by the ${w("crew")}: ${s.command}`;
   return [where, what].filter(Boolean).join(" · ");
 }
 

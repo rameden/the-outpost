@@ -136,6 +136,10 @@ path, the problem nobody has mapped yet.
   what you tried and what it showed, so a dead end isn't walked twice.
 - Get one working path end to end before you polish. Keep anything experimental behind a flag or
   on its own path, so it can't break what's already there.
+- To check an app in the browser, start its server with bash and background: true (it's handed a
+  free $PORT; scope "expedition" only if a teammate needs it after you), then process_wait with
+  port: "any" until it says where it's serving, open that address, and check it. If it ends or
+  never comes up, read process_output for why. Stop it with process_stop when you're done.
 - Never touch credentials or production systems.
 - In your report, list every shortcut you took (stubs, hard-coded values, skipped tests, TODOs) and
   what's still uncertain, so the Artificer or the Warden can pick it up before it ships.` + NOTES_RULE + CHECK_TO_SIZE;

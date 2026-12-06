@@ -9,8 +9,8 @@ import { weekRange } from "../shared/dates.js";
 import { threadStats } from "../services/reports/threadstats.service.js";
 import { allTurns } from "../stores/threads.store.js";
 import { projectPayoff } from "../services/reports/reports.service.js";
-import { addLink, cleanCommands, findLink, removeLink, setLinkCommands, setLinkHooks } from "../services/projects/links.service.js";
-import { cleanHooks } from "../services/run/hooks.service.js";
+import { addLink, cleanCommands, findLink, removeLink, setLinkCommands, setLinkHooks, setTrustedHooks } from "../services/projects/links.service.js";
+import { cleanHooks, REPO_HOOKS_PATH, repoHooksOf } from "../services/run/hooks.service.js";
 import { listening, moveChoices, moveOut } from "../services/outposts/handover.service.js";
 import { history, conversationEvents, addProject, updateProject, renameProject, removeProject, setDefaultProject, orderProjects, renameConversation, moveConversation, removeConversation, addCategory, renameCategory, removeCategory, fileInCategory, fileConversation, projectOf, getProject, searchConversations, forkConversation, cleanSettings, GENERAL } from "../services/projects/conversations.service.js";
 import { approvalLevel, loosensApproval } from "../services/outposts/settings.service.js";
@@ -228,6 +228,22 @@ export const projectsRoutes: Route[] = [
     const had = (findLink(body.name)?.hooks ?? []).map((h) => JSON.stringify(h));
     if (!fromHere(req) && !hooks.every((h) => had.includes(JSON.stringify(h)))) throw refuse(403, onlyHere("A folder's hooks are added or changed", "From here you can take them away."));
     const ok = setLinkHooks(body.name, hooks);
+    if (ok) emit({ type: "changed", what: "links" });
+    return send(res, ok ? 200 : 404, { ok });
+  }),
+  // Trusting the hooks a repository declares in .outpost/hooks.json: the file as you saw it (its
+  // sha256), so one that changed since isn't trusted by mistake. They run as you without asking, so
+  // trusting is done on this machine only; from anywhere else you can stop trusting them.
+  post("/api/links/hooks/trust", { name: text, sha256: sent }, ({ req, res, body }) => {
+    const link = findLink(body.name);
+    if (!link) return send(res, 404, { ok: false });
+    const sha256 = typeof body.sha256 === "string" && /^[0-9a-f]{64}$/.test(body.sha256) ? body.sha256 : null;
+    if (sha256 && sha256 !== link.trustedHooks && !fromHere(req)) throw refuse(403, onlyHere("A repository's hooks are trusted", "From here you can stop trusting them."));
+    if (sha256) {
+      const now = repoHooksOf(link);
+      if (!now || now.state === "unreadable" || now.sha256 !== sha256) throw refuse(409, `links/${link.name}/${REPO_HOOKS_PATH} isn't the file you looked at any more${now ? "" : " (it's gone)"}. Look at it again before trusting it.`);
+    }
+    const ok = setTrustedHooks(body.name, sha256);
     if (ok) emit({ type: "changed", what: "links" });
     return send(res, ok ? 200 : 404, { ok });
   }),

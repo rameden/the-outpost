@@ -16,11 +16,18 @@
 // orphans when it starts again (each checked by pid and start time, so a reused pid is never hit),
 // and can tell a crew member asking after one that it ended when the outpost restarted.
 //
+// Each one is handed a free port of its own in PORT (from PORT_POOL, never one the crew's browser is
+// kept out of: the camp's own, the outposts'), so two quests starting `npm run dev` side by side don't
+// fight over one. Nothing makes a project use it: a server that picks its own port keeps it, and
+// waitFor (process_wait's port) reports the port its process group is actually found listening on,
+// or the address it printed.
+//
 // None of this is journaled (oplog.service.ts): a process can't be handed back to a run that's picked
 // up again, so the call simply runs again.
 
 import { execFile, execFileSync, spawn, type ChildProcess } from "node:child_process";
 import { StringDecoder } from "node:string_decoder";
+import { createServer } from "node:net";
 import { constants as osConstants } from "node:os";
 import { closeSync, mkdirSync, openSync, readdirSync, rmSync, statSync, writeSync } from "node:fs";
 import { campDir } from "../../config/paths.js";
@@ -29,6 +36,8 @@ import { groupAlive, stopGroup } from "../../utils/platform.js";
 import { DAY_MS } from "../../utils/time.js";
 import { processLimits } from "../outposts/settings.service.js";
 import { w } from "../crew/words.service.js";
+import { groupListening, urlOf, type Listening } from "../browser/devservers.service.js";
+import { offLimits } from "../browser/address.service.js";
 
 export const PROCS_DIR = campDir("procs");
 export const PROCS_FILE = campDir("procs.json");
@@ -43,13 +52,16 @@ export type ProcScope = "quest" | "expedition";
 export type ProcOwner = { expedition?: string; quest?: string; agent: string };
 export type ProcState = "running" | "exited" | "stopped";
 // How a process is started. The local one is a plain shell; the bash tool hands its own, which goes
-// through the sandbox and the camp's environment (tools.tool.ts). Later: a container.
-export type Spawner = () => ChildProcess | Promise<ChildProcess>;
+// through the sandbox and the camp's environment (tools.tool.ts). Later: a container. port: the one it
+// was handed, to put in its environment as PORT.
+export type Spawner = (port?: number) => ChildProcess | Promise<ChildProcess>;
 
 export type Proc = {
   id: string; pid: number; command: string; cwd: string; owner: ProcOwner; scope: ProcScope;
   startedAt: number; startTime?: string; log: string;
   state: ProcState; exitCode: number | null; endedAt?: number; why?: string;
+  port?: number;      // the PORT it was handed
+  listening?: number; // the port it was last found serving on (process_wait), which may not be that one
 };
 type Live = Proc & {
   child: ChildProcess;
@@ -130,9 +142,60 @@ function textFrom(p: Live, from: number): { text: string; lost: number } {
   return { text: p.buf.slice(at - p.dropped), lost: at - from };
 }
 
+// ---------- ports ----------
+
+// Where the PORTs come from: clear of the usual dev servers' own (3000, 5173, 8080…), which a
+// project that ignores PORT will take anyway.
+export const PORT_POOL = { from: 3100, to: 3999 };
+const PORT_TRIES = 64;
+const handedOut = new Map<number, string>(); // port → the process it's for ("" while it's being checked)
+let lastPort = PORT_POOL.from - 1;
+
+// Whether nothing on this machine listens on port at host (any address, without one).
+const freeAt = (port: number, host?: string) => new Promise<boolean>((ok) => {
+  const s = createServer();
+  s.unref();
+  s.once("error", () => ok(false));
+  s.listen({ port, ...(host ? { host } : {}), exclusive: true }, () => s.close(() => ok(true)));
+});
+
+// A port for the next process: not handed to one still running, not one the crew is kept out of,
+// and free right now. Taken in turn round the pool, so one just let go isn't handed straight out
+// again while what had it may still be letting go of it. undefined if none is found.
+export async function freePort(): Promise<number | undefined> {
+  let off: Set<number>;
+  try { off = new Set(offLimits().ports.keys()); } catch { off = new Set(); }
+  const size = PORT_POOL.to - PORT_POOL.from + 1;
+  let tried = 0;
+  for (let i = 1; i <= size && tried < PORT_TRIES; i++) {
+    const port = PORT_POOL.from + ((lastPort - PORT_POOL.from + i) % size);
+    if (handedOut.has(port) || off.has(port)) continue;
+    tried++;
+    handedOut.set(port, ""); // (held while it's checked: two starting together get two)
+    lastPort = port;
+    if ((await freeAt(port, "127.0.0.1")) && (await freeAt(port))) return port;
+    handedOut.delete(port);
+  }
+  return undefined;
+}
+const letGo = (port: number | undefined) => { if (port !== undefined) handedOut.delete(port); };
+
+// A local address in a line of output ("Local: http://localhost:5173/", "listening at
+// http://127.0.0.1:3000"): the port, and the address to open it at.
+const URL_IN = /\bhttps?:\/\/(localhost|127(?:\.\d{1,3}){3}|0\.0\.0\.0|\[::1?\]|[\w-]+\.localhost):(\d{2,5})(?=[\/\s"'),\]>]|$)[^\s"'),\]>]*/i;
+export function addressIn(line: string): { port: number; url: string } | undefined {
+  const m = line.match(URL_IN);
+  if (!m) return undefined;
+  const port = Number(m[2]);
+  if (!(port > 0 && port < 65536)) return undefined;
+  const url = m[0].replace(/^(https?:\/\/)(?:0\.0\.0\.0|\[::\])/i, "$1localhost");
+  return { port, url: /^https?:\/\/[^/]+$/i.test(url) ? `${url}/` : url };
+}
+
 // ---------- starting ----------
 
-export type StartOpts = { command: string; cwd: string; owner: ProcOwner; scope?: ProcScope; spawn?: Spawner; signal?: AbortSignal };
+// port: false for one that's handed no PORT.
+export type StartOpts = { command: string; cwd: string; owner: ProcOwner; scope?: ProcScope; spawn?: Spawner; signal?: AbortSignal; port?: false };
 export type Started = { proc: Proc; first: string } | { refused: string };
 
 // Why another background process can't start for this run now (the limits), or null if it can.
@@ -164,15 +227,19 @@ export async function startProc(o: StartOpts): Promise<Started> {
   let child: ChildProcess;
   const run = o.owner.expedition ?? "solo";
   starting.set(run, (starting.get(run) ?? 0) + 1);
+  const port = o.port === false ? undefined : await freePort();
+  if (port !== undefined) handedOut.set(port, id);
   try {
-    child = await (o.spawn ?? localSpawner(o.command, o.cwd))();
+    child = await (o.spawn ?? localSpawner(o.command, o.cwd))(port);
   } catch (e: any) {
     unstart(run);
+    letGo(port);
     if (logFd !== null) try { closeSync(logFd); } catch { /* fine */ }
     return { refused: `Couldn't start it: ${e?.message ?? e}` };
   }
   if (!child.pid) {
     unstart(run);
+    letGo(port);
     const err = await new Promise<string>((ok) => { child.once("error", (e) => ok(e.message)); setTimeout(() => ok("it didn't start"), 200); });
     if (logFd !== null) try { closeSync(logFd); } catch { /* fine */ }
     return { refused: `Couldn't start it: ${err}` };
@@ -180,7 +247,7 @@ export async function startProc(o: StartOpts): Promise<Started> {
   let closedNow!: () => void;
   const p: Live = {
     id, pid: child.pid, command: o.command.trim().slice(0, 2_000), cwd: o.cwd, owner: o.owner, scope,
-    startedAt: Date.now(), log, state: "running", exitCode: null,
+    startedAt: Date.now(), log, state: "running", exitCode: null, ...(port !== undefined ? { port } : {}),
     child, buf: "", dropped: 0, logFd, logged: 0, cursors: new Map(), waiters: new Set(),
     closed: new Promise<void>((ok) => { closedNow = ok; }),
     timer: setTimeout(() => { void stopProc(id, `stopped after ${HARD_CAP_MS / 3_600_000} hours, the longest a background process may run`); }, HARD_CAP_MS),
@@ -204,6 +271,7 @@ export async function startProc(o: StartOpts): Promise<Started> {
   child.on("close", (code) => {
     p.exitCode ??= code;
     ended(p, "exited");
+    letGo(p.port); // (only once nothing holds its pipes: whatever it started has gone too)
     closedNow();
   });
   // Stop ends it with the run (and a run that ends any other way stops it too: stopProcs).
@@ -234,15 +302,15 @@ function ended(p: Live, state: ProcState, why?: string): void {
 
 // A plain shell, for tests and for anything without a sandbox to go through.
 export function localSpawner(command: string, cwd: string, env: NodeJS.ProcessEnv = process.env): Spawner {
-  return () => {
+  return (port) => {
     const shell = process.platform === "win32" ? { file: process.env.ComSpec ?? "cmd.exe", args: ["/d", "/s", "/c", command] } : { file: "/bin/sh", args: ["-c", command] };
-    return spawn(shell.file, shell.args, { cwd, detached: process.platform !== "win32", stdio: ["pipe", "pipe", "pipe"], env: { ...env, FORCE_COLOR: "0" }, windowsHide: true });
+    return spawn(shell.file, shell.args, { cwd, detached: process.platform !== "win32", stdio: ["pipe", "pipe", "pipe"], env: { ...env, FORCE_COLOR: "0", ...(port !== undefined ? { PORT: String(port) } : {}) }, windowsHide: true });
   };
 }
 
 // ---------- reading, writing, waiting ----------
 
-const view = (p: Live): Proc => ({ id: p.id, pid: p.pid, command: p.command, cwd: p.cwd, owner: p.owner, scope: p.scope, startedAt: p.startedAt, ...(p.startTime ? { startTime: p.startTime } : {}), log: p.log, state: p.state, exitCode: p.exitCode, ...(p.endedAt ? { endedAt: p.endedAt } : {}), ...(p.why ? { why: p.why } : {}) });
+const view = (p: Live): Proc => ({ id: p.id, pid: p.pid, command: p.command, cwd: p.cwd, owner: p.owner, scope: p.scope, startedAt: p.startedAt, ...(p.startTime ? { startTime: p.startTime } : {}), log: p.log, state: p.state, exitCode: p.exitCode, ...(p.endedAt ? { endedAt: p.endedAt } : {}), ...(p.why ? { why: p.why } : {}), ...(p.port !== undefined ? { port: p.port } : {}), ...(p.listening !== undefined ? { listening: p.listening } : {}) });
 export const getProc = (id: string): Proc | undefined => { const p = procs.get(id); return p && view(p); };
 export const listProcs = (filter: (p: Proc) => boolean = () => true): Proc[] => [...procs.values()].map(view).filter(filter);
 // What the last camp left running, for a crew member asking after one by its old id.
@@ -275,37 +343,82 @@ export function writeInput(id: string, text: string, eof = false): string | null
   return "";
 }
 
-export type Waited = { found?: string; ended?: boolean; timedOut?: boolean };
-// Waits until a line of its output matches `line` (whatever it printed already counts), until it
-// ends, or until timeoutSec (at most WAIT_MAX_SEC) has passed. Without `line`: until it ends.
-export async function waitFor(id: string, o: { line?: RegExp; timeoutSec?: number; signal?: AbortSignal }): Promise<Waited | null> {
+export type Waited = {
+  found?: string;              // the line it printed that was waited for (a matching one, or one with its address)
+  port?: number; url?: string; // the port it was found serving on, and the address to open it at
+  ended?: boolean; timedOut?: boolean;
+  elsewhere?: number[];        // timed out waiting for one port: the ones it does listen on
+};
+const LISTEN_EVERY_MS = 500; // how often to look at what it listens on, while waiting for a port
+
+// Waits until a line of its output matches `line` (whatever it printed already counts); or, with
+// port (a number, or "any"), until its process group listens on that port, or it prints a local
+// address with it ("Local: http://localhost:5173/"); or until it ends, or timeoutSec (at most
+// WAIT_MAX_SEC) has passed. With neither: until it ends. With both: whichever comes first. Where
+// it listens on more than one port, "any" finds the PORT it was handed first, else the lowest.
+export async function waitFor(id: string, o: { line?: RegExp; port?: number | "any"; timeoutSec?: number; signal?: AbortSignal }): Promise<Waited | null> {
   const p = procs.get(id);
   if (!p) return null;
   const ms = Math.min(WAIT_MAX_SEC, Math.max(1, o.timeoutSec ?? 30)) * 1000;
+  const wantPort = o.port !== undefined;
+  const portOk = (n: number) => o.port === "any" || n === o.port;
   let scanned = p.dropped; // from the start of what's kept
-  const look = (): string | undefined => {
-    if (!o.line) return undefined;
+  const look = (): Waited | undefined => {
+    if (!o.line && !wantPort) return undefined;
     const { text } = textFrom(p, scanned);
     const lastNl = text.lastIndexOf("\n");
     // whole lines only, unless it has ended (its last line is then whole too)
     const upTo = p.state === "running" ? lastNl + 1 : text.length;
     const lines = text.slice(0, upTo).split("\n");
     scanned = Math.max(scanned, p.dropped) + upTo;
-    for (const l of lines) { o.line.lastIndex = 0; if (l && o.line.test(l.slice(0, 4_000))) return l.trim(); }
+    for (const l of lines) {
+      if (!l) continue;
+      const head = l.slice(0, 4_000);
+      if (o.line) { o.line.lastIndex = 0; if (o.line.test(head)) return { found: l.trim() }; }
+      const at = wantPort ? addressIn(head) : undefined;
+      if (at && portOk(at.port)) { p.listening = at.port; return { found: l.trim(), ...at }; }
+    }
     return undefined;
   };
+  let seen: Listening[] = [];
+  const pick = (ls: Listening[]): Listening | undefined => {
+    const ok = ls.filter((l) => portOk(l.port)).sort((a, b) => a.port - b.port);
+    return ok.find((l) => l.port === p.port) ?? ok[0];
+  };
   return new Promise<Waited>((done) => {
-    const finish = (w: Waited) => { clearTimeout(timer); p.waiters.delete(check); o.signal?.removeEventListener("abort", onAbort); done(w); };
+    let over = false;
+    let poll: NodeJS.Timeout | undefined;
+    const finish = (w: Waited) => {
+      if (over) return;
+      over = true;
+      clearTimeout(timer); clearTimeout(poll);
+      p.waiters.delete(check); o.signal?.removeEventListener("abort", onAbort);
+      done(w);
+    };
     const check = () => {
       const found = look();
-      if (found !== undefined) return finish({ found });
+      if (found) return finish(found);
       if (p.state !== "running") return finish({ ended: true });
     };
+    // What its process group listens on (devservers.service.ts), looked at again until it's there.
+    const listen = async () => {
+      if (over || p.state !== "running") return;
+      const ls = await groupListening(p.pid).catch((): Listening[] => []);
+      if (over) return;
+      seen = ls;
+      const hit = pick(ls);
+      if (hit) { p.listening = hit.port; return finish({ port: hit.port, url: urlOf(hit.host, hit.port) }); }
+      poll = setTimeout(() => void listen(), LISTEN_EVERY_MS);
+    };
     const onAbort = () => finish({ timedOut: true });
-    const timer = setTimeout(() => finish({ timedOut: true }), ms);
+    const timer = setTimeout(() => {
+      const elsewhere = typeof o.port === "number" ? [...new Set(seen.map((l) => l.port))].sort((a, b) => a - b) : [];
+      finish({ timedOut: true, ...(elsewhere.length ? { elsewhere } : {}) });
+    }, ms);
     o.signal?.addEventListener("abort", onAbort, { once: true });
     p.waiters.add(check);
     check();
+    if (wantPort) void listen();
   });
 }
 
@@ -403,6 +516,8 @@ const signalNumber = (sig: NodeJS.Signals): number | undefined => osConstants.si
 export async function resetProcsForTests(): Promise<void> {
   await stopProcs("all", undefined, 200);
   procs.clear();
+  handedOut.clear();
+  lastPort = PORT_POOL.from - 1;
   endedAtRestart.clear();
   next = 0;
 }

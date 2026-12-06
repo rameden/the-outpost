@@ -6,6 +6,16 @@
 // asking, inside the sandbox when it's on and plainly otherwise, in the folder the work is in
 // (this expedition's worktree of it, if it has one).
 //
+// A repository can declare its own, in .outpost/hooks.json (the same list, or { "hooks": [...] }).
+// Those are anyone's who can push to it, so:
+// - The file is ignored until you trust it in the folder's settings, and that trust is pinned to
+//   its sha256. Once it changes (another branch, an edit) its hooks are off, and the feed says so,
+//   until you look at it and trust it again.
+// - It's read from the folder that was linked, never from an expedition's worktree of it, and the
+//   crew's file tools can't write .outpost/ (links.service.ts).
+// - Its hooks always run in the sandbox, whether or not it's on; where there's none (Windows),
+//   they don't run at all.
+//
 // The events (more come later):
 // - PreToolUse: before a tool runs. It can let the call through, block it, or rewrite its input.
 // - PostEdit: after write_file or edit_file changed a file. What it prints goes on the end of the
@@ -27,18 +37,22 @@
 // - Exit 2 blocks, and what it wrote to stderr is the reason the model reads.
 // - Anything else is the hook's own failure: the feed shows it, and nothing is blocked.
 
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, lstatSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import { createHash } from "node:crypto";
 import { campPath, runShell, sandboxOn, sandboxPlanFor, type Tool, type ToolOutput } from "../../tools/tools.tool.js";
 import { linkRoot, linkedDisplayPath, loadLinks, type Link } from "../projects/links.service.js";
 import { afterWrite, filesWrittenBy } from "./checkpoints.service.js";
 import { currentExpeditionId, currentQuestId, currentSignal, currentThread } from "./context.service.js";
 import { emit } from "./events.service.js";
+import { sandboxAvailable, type SandboxPlan } from "./sandbox.service.js";
 
 export const HOOK_EVENTS = ["PreToolUse", "PostEdit", "Stop"] as const;
 export type HookEvent = (typeof HOOK_EVENTS)[number];
 // timeout: seconds, for a hook that needs longer (or less) than its event's default.
 export type LinkHook = { event: HookEvent; command: string; matcher?: string; timeout?: number };
+// A hook as it runs: repo, it came from the repository's .outpost/hooks.json.
+export type RunningHook = LinkHook & { repo?: true };
 
 // Stop is one of the folder's checks, so it gets a check's time (CHECK_TIMEOUT_MS in verify.service.ts).
 const TIMEOUT_MS: Record<HookEvent, number> = { PreToolUse: 30_000, PostEdit: 60_000, Stop: 10 * 60_000 };
@@ -114,7 +128,9 @@ export function readOutcome(exit: { code: number | null; stdout: string; stderr:
 const tail = (s: string, n: number) => (s.length > n ? "…" + s.slice(-n) : s);
 
 // Runs one hook: its command in the folder, the payload on stdin.
-export async function runHook(hook: LinkHook, payload: HookPayload, cwd: string): Promise<HookOutcome> {
+export async function runHook(hook: RunningHook, payload: HookPayload, cwd: string): Promise<HookOutcome> {
+  const box = hookSandbox(hook, cwd);
+  if ("refused" in box) return { kind: "error", why: box.refused };
   let exit: { code: number | null; stdout: string; stderr: string; ended: string | null } = { code: null, stdout: "", stderr: "", ended: "It didn't run." };
   const files = payload.files;
   const input = JSON.stringify({
@@ -130,11 +146,82 @@ export async function runHook(hook: LinkHook, payload: HookPayload, cwd: string)
   await runShell(hook.command, {
     signal: currentSignal(), cwd, input,
     timeoutMs: hook.timeout ? hook.timeout * 1000 : TIMEOUT_MS[hook.event],
-    sandbox: sandboxOn() ? sandboxPlanFor(cwd) : undefined,
+    sandbox: box.plan,
     env: { OUTPOST_HOOK_EVENT: payload.event, OUTPOST_PROJECT_DIR: cwd, CLAUDE_PROJECT_DIR: cwd, OUTPOST_FILES: files.join("\n") },
     onExit: (e) => { exit = { code: e.code, stdout: e.stdout, stderr: e.stderr ?? "", ended: e.ended }; },
   });
   return readOutcome(exit);
+}
+
+// Where a hook runs: a folder's own (camp-side) hooks in the sandbox when it's on, as the crew's
+// commands do; a repository's always in it, and not at all where there's none.
+export function hookSandbox(hook: RunningHook, cwd: string, available = sandboxAvailable()): { plan?: SandboxPlan } | { refused: string } {
+  if (!hook.repo) return { plan: sandboxOn() ? sandboxPlanFor(cwd) : undefined };
+  if (!available) return { refused: "it's from the repository's .outpost/hooks.json, and those run only inside the sandbox, which this machine doesn't have, so it wasn't run" };
+  return { plan: sandboxPlanFor(cwd) };
+}
+
+// ---------- Hooks the repository declares (.outpost/hooks.json) ----------
+
+const REPO_HOOKS_MAX_BYTES = 64 * 1024;
+// What a linked folder's .outpost/hooks.json says, and whether its hooks are on:
+// - untrusted: you haven't trusted it yet; trusted: you have, and it's the same file; changed: you
+//   trusted another version of it. Only trusted hooks run.
+// - unreadable: it's there but isn't a list of hooks (or is too big, or a symlink); nothing runs.
+// dropped: entries that aren't hooks the camp knows (cleanHooks), left out.
+export type RepoHooks =
+  | { state: "untrusted" | "trusted" | "changed"; sha256: string; hooks: LinkHook[]; dropped: number }
+  | { state: "unreadable"; why: string; sha256?: string; hooks: LinkHook[]; dropped: number };
+export const REPO_HOOKS_PATH = ".outpost/hooks.json";
+
+// Read from the folder that was linked (link.path), never from an expedition's worktree of it:
+// a branch the crew is working on doesn't get to say what runs. Null when there's no such file.
+export function repoHooksOf(link: Link): RepoHooks | null {
+  const dir = join(link.path, ".outpost");
+  const file = join(dir, "hooks.json");
+  const off = (why: string, sha256?: string): RepoHooks => ({ state: "unreadable", why, ...(sha256 ? { sha256 } : {}), hooks: [], dropped: 0 });
+  let raw: Buffer;
+  try {
+    if (lstatSync(dir).isSymbolicLink()) return off(".outpost is a symlink");
+    const st = lstatSync(file);
+    if (st.isSymbolicLink()) return off("it's a symlink");
+    if (!st.isFile()) return off("it isn't a file");
+    if (st.size > REPO_HOOKS_MAX_BYTES) return off(`it's bigger than ${REPO_HOOKS_MAX_BYTES / 1024} KB`);
+    raw = readFileSync(file);
+  } catch { return null; }
+  const sha256 = createHash("sha256").update(raw).digest("hex");
+  let said: unknown;
+  try { said = JSON.parse(raw.toString("utf8")); } catch { return off("it isn't JSON", sha256); }
+  const list = Array.isArray(said) ? said : (said as any)?.hooks;
+  if (!Array.isArray(list)) return off(`it isn't a list of hooks (or { "hooks": [...] })`, sha256);
+  const hooks = cleanHooks(list);
+  const state = !link.trustedHooks ? "untrusted" : link.trustedHooks === sha256 ? "trusted" : "changed";
+  return { state, sha256, hooks, dropped: list.length - hooks.length };
+}
+
+// Whether a folder may have hooks of its own or its repository's, without reading the file.
+const mayHaveHooks = (link: Link) => !!link.hooks?.length || existsSync(join(link.path, ".outpost", "hooks.json"));
+
+// A folder's hooks, as they run: its own, then its repository's if you trusted the file as it is.
+// tell: where to say (once per expedition) that the repository's hooks are off, and why.
+const told = new Set<string>();
+export function hooksOf(link: Link, tell?: (text: string) => void): RunningHook[] {
+  const own: RunningHook[] = link.hooks ?? [];
+  const repo = repoHooksOf(link);
+  if (!repo) return own;
+  if (repo.state === "trusted") return [...own, ...repo.hooks.map((h) => ({ ...h, repo: true as const }))];
+  const file = `links/${link.name}/${REPO_HOOKS_PATH}`;
+  const text =
+    repo.state === "changed" ? `⚠ ${file} has changed since you trusted it, so its hooks are off. Look at it in the folder's settings and trust it again to turn them back on.`
+    : repo.state === "unreadable" ? `⚠ ${file} couldn't be used (${repo.why}), so its hooks are off.`
+    : repo.hooks.length ? `${file} declares hooks. They're off until you trust the file in the folder's settings.` : "";
+  const key = `${currentExpeditionId() ?? ""}|${link.name}|${repo.state}|${repo.sha256 ?? ""}`;
+  if (tell && text && !told.has(key)) {
+    told.add(key);
+    if (told.size > 500) told.delete(told.values().next().value!);
+    tell(text);
+  }
+  return own;
 }
 
 type Me = { who: string; emoji: string; depth: number; questId?: string };
@@ -164,6 +251,8 @@ function linksOf(tool: string, input: any, links: Link[], self?: string): Map<Li
   return found;
 }
 
+// Where a hook was declared, for the feed.
+const where = (link: Link, hook: RunningHook) => `links/${link.name}${hook.repo ? `/${REPO_HOOKS_PATH}` : ""}`;
 const show = (me: Me, input: string) => emit({ type: "tool", ...me, depth: me.depth + 1, tool: "hook", input });
 const say = (me: Me, text: string) => emit({ type: "notice", ...me, depth: me.depth + 1, text });
 
@@ -197,9 +286,17 @@ export function hooked(t: Tool, me: Me, self?: string): Tool {
   return {
     ...t,
     run: async (input: any, ctx) => {
-      const links = loadLinks().filter((l) => l.hooks?.length);
+      const links = loadLinks().filter(mayHaveHooks);
       if (!links.length) return run(input, ctx);
-      const touched = linksOf(name, input, links, self);
+      const found = linksOf(name, input, links, self);
+      if (!found.size) return run(input, ctx);
+      // Each folder's hooks, read once for this call (a repository's only if trusted as it is now).
+      const hooksFor = new Map<Link, RunningHook[]>();
+      const of = (link: Link) => {
+        if (!hooksFor.has(link)) hooksFor.set(link, hooksOf(link, (text) => say(me, text)));
+        return hooksFor.get(link)!;
+      };
+      const touched = new Map([...found].filter(([link]) => of(link).length));
       if (!touched.size) return run(input, ctx);
       const runInfo = { expedition: currentExpeditionId(), quest: currentQuestId(), crew: self };
       let use = input;
@@ -207,8 +304,8 @@ export function hooked(t: Tool, me: Me, self?: string): Tool {
 
       for (const [link, files] of touched) {
         const cwd = linkRoot(link);
-        for (const hook of (link.hooks ?? []).filter((h) => h.event === "PreToolUse" && matches(h, name))) {
-          show(me, `PreToolUse: ${hook.command}  (links/${link.name}, before ${name})`);
+        for (const hook of of(link).filter((h) => h.event === "PreToolUse" && matches(h, name))) {
+          show(me, `PreToolUse: ${hook.command}  (${where(link, hook)}, before ${name})`);
           const o = await runHook(hook, { event: "PreToolUse", tool: name, input: use, files, cwd, run: runInfo }, cwd);
           if (o.kind === "block") {
             say(me, `⛔ hook blocked ${name}: ${hook.command}`);
@@ -222,7 +319,7 @@ export function hooked(t: Tool, me: Me, self?: string): Tool {
       }
 
       const editing = use === input ? touched : linksOf(name, use, links, self); // (a hook may have changed which file)
-      const edits = EDIT_TOOLS.has(name) ? [...editing].filter(([link, files]) => files.length && link.hooks!.some((h) => h.event === "PostEdit" && matches(h, name))) : [];
+      const edits = EDIT_TOOLS.has(name) ? [...editing].filter(([link, files]) => files.length && of(link).some((h) => h.event === "PostEdit" && matches(h, name))) : [];
       const before = new Map<string, string | null>();
       for (const [, files] of edits) for (const abs of files) before.set(abs, fingerprint(abs));
 
@@ -234,8 +331,8 @@ export function hooked(t: Tool, me: Me, self?: string): Tool {
         const cwd = linkRoot(link);
         await oneAtATime(changed.join("\n"), async () => {
           const prints = new Map(changed.map((abs) => [abs, fingerprint(abs)]));
-          for (const hook of (link.hooks ?? []).filter((h) => h.event === "PostEdit" && matches(h, name))) {
-            show(me, `PostEdit: ${hook.command}  (links/${link.name}, after ${name})`);
+          for (const hook of of(link).filter((h) => h.event === "PostEdit" && matches(h, name))) {
+            show(me, `PostEdit: ${hook.command}  (${where(link, hook)}, after ${name})`);
             const o = await runHook(hook, { event: "PostEdit", tool: name, input: use, files: changed, cwd, result: resultText(out), run: runInfo }, cwd);
             if (o.kind === "error") { say(me, `✗ hook: ${hook.command} (${o.why})`); continue; }
             if (o.kind === "block") {
@@ -268,8 +365,9 @@ export function hooked(t: Tool, me: Me, self?: string): Tool {
 const passedOn = new Map<string, string>(); // `${runKey}|${link}` → the files' fingerprints when they passed
 type Who = { who: string; emoji: string; questId?: string };
 export async function stopHooks(runKey: string, link: Link, files: string[], at: { who: Who; depth: number; crew?: string; again?: boolean }): Promise<string[]> {
-  const hooks = (link.hooks ?? []).filter((h) => h.event === "Stop");
-  if (!hooks.length || !files.length) return [];
+  if (!files.length) return [];
+  const hooks = hooksOf(link, (text) => emit({ type: "notice", ...at.who, depth: at.depth, text })).filter((h) => h.event === "Stop");
+  if (!hooks.length) return [];
   const key = `${runKey}|${link.name}`;
   const prints = files.map((abs) => `${abs} ${fingerprint(abs)}`).sort().join("\n");
   if (passedOn.get(key) === prints) {
@@ -283,7 +381,7 @@ export async function stopHooks(runKey: string, link: Link, files: string[], at:
   let allPassed = true;
   for (const hook of hooks) {
     if (currentSignal()?.aborted) { allPassed = false; break; }
-    emit({ type: "tool", ...at.who, depth: at.depth, tool: "hook", input: `Stop: ${hook.command}  (links/${link.name})` });
+    emit({ type: "tool", ...at.who, depth: at.depth, tool: "hook", input: `Stop: ${hook.command}  (${where(link, hook)})` });
     const o = await runHook(hook, { event: "Stop", tool: "", input: null, files, cwd, run, again: !!at.again }, cwd);
     const said = (text: string) => emit({ type: "notice", ...at.who, depth: at.depth, text });
     if (o.kind === "block") {
@@ -309,7 +407,7 @@ export async function stopHooks(runKey: string, link: Link, files: string[], at:
 // The Stop hooks of every folder a run changed files in, all together: what the API runtime runs
 // when the model stops calling tools (agent.service.ts). Null when none ran; failed when one blocked.
 export async function stopHooksFor(runKey: string, at: { who: Who; depth: number; crew?: string; again?: boolean }): Promise<{ text: string; failed: boolean } | null> {
-  const links = loadLinks().filter((l) => l.hooks?.some((h) => h.event === "Stop"));
+  const links = loadLinks().filter(mayHaveHooks);
   if (!links.length) return null;
   const written = filesWrittenBy(runKey);
   const blocks: string[] = [];
