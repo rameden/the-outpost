@@ -17,6 +17,8 @@
 //   npm run eval:codemap                    recall for each ranking, by kind, and the tasks it missed
 //   npm run eval:codemap -- --budget 12000  with another budget (characters; the plan's is 6000)
 //   npm run eval:codemap -- --json          the scores as JSON
+//   npm run eval:codemap -- --meaning       also the repo map with search by meaning (C5; fetches
+//                                           and runs the local embedding model, as the memory does)
 
 import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -31,7 +33,7 @@ export const BUDGET = 6000;
 export type MapInput = { root: string; files: string[]; task: string; budget: number };
 export type Ranker = (input: MapInput) => Promise<string>;
 export type Recall = { targets: number; shown: number; recall: number; whole: number; tasks: number };
-export type MapScore = { ranker: string; budget: number; all: Recall; byKind: Record<MapTask["kind"], Recall>; missed: { id: string; missing: string[] }[]; longest: number };
+export type MapScore = { ranker: string; budget: number; all: Recall; byKind: Record<MapTask["kind"], Recall>; missed: { id: string; missing: string[] }[]; longest: number; mean: number };
 
 const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 /** Is this target in the map? Its file's path and its name as a whole word, anywhere in it. */
@@ -62,10 +64,11 @@ export async function scoreRanker(rank: Ranker, opts: { name?: string; budget?: 
   const repo = layOutRepo();
   try {
     const rows: (MapTask & { shown: boolean[] })[] = [];
-    let longest = 0;
+    let longest = 0, total = 0;
     for (const t of tasks) {
       const full = await rank({ root: repo.root, files: repo.files, task: t.task, budget });
       longest = Math.max(longest, full.length);
+      total += Math.min(full.length, budget);
       const map = full.slice(0, budget);
       rows.push({ ...t, shown: t.targets.map((x) => shows(map, x)) });
     }
@@ -74,7 +77,7 @@ export async function scoreRanker(rank: Ranker, opts: { name?: string; budget?: 
       ranker: opts.name ?? (rank.name || "ranker"), budget, all: recallOf(rows),
       byKind: { named: of("named"), described: of("described"), indirect: of("indirect") },
       missed: rows.filter((r) => !r.shown.every(Boolean)).map((r) => ({ id: r.id, missing: r.targets.filter((_, i) => !r.shown[i]).map((x) => `${x.file}: ${x.name}`) })),
-      longest,
+      longest, mean: Math.round(total / Math.max(tasks.length, 1)),
     };
   } finally { repo.done(); }
 }
@@ -123,7 +126,14 @@ async function definitionsIn(root: string, files: string[]) {
 export async function repoMap(input: MapInput): Promise<string> {
   process.env.CAMP_CODE_INDEX ??= "memory"; // the eval's repo is a temp folder: its tags aren't worth a file in the camp's cache
   const { mapOf, storeFor } = await import("../src/services/code/repomap.service.ts");
-  return (await mapOf(input.root, input.task, input.budget, { store: storeFor(input.root) })).text;
+  return (await mapOf(input.root, input.task, input.budget, { store: storeFor(input.root), meaning: false })).text;
+}
+
+/** The repo map with search by meaning on (C5, codemeaning.service.ts): needs the local embedding model. */
+export async function repoMapByMeaning(input: MapInput): Promise<string> {
+  process.env.CAMP_CODE_INDEX ??= "memory";
+  const { mapOf, storeFor } = await import("../src/services/code/repomap.service.ts");
+  return (await mapOf(input.root, input.task, input.budget, { store: storeFor(input.root), meaning: true })).text;
 }
 
 // ---------- From the command line ----------
@@ -131,7 +141,7 @@ const pct = (x: number) => `${Math.round(x * 100)}%`;
 export function formatScore(s: MapScore): string {
   const line = (label: string, r: Recall) => `  ${label.padEnd(10)} ${pct(r.recall).padStart(4)} of ${String(r.targets).padStart(2)} targets · ${r.whole}/${r.tasks} tasks whole`;
   return [
-    `Repo map recall, ${s.ranker}, within ${s.budget} characters (the longest map was ${s.longest}):`,
+    `Repo map recall, ${s.ranker}, within ${s.budget} characters (the longest map was ${s.longest}, the mean ${s.mean}):`,
     line("all", s.all), line("named", s.byKind.named), line("described", s.byKind.described), line("indirect", s.byKind.indirect),
     ...(s.missed.length ? ["Missed:", ...s.missed.map((m) => `  ${m.id}: ${m.missing.join(", ")}`)] : []),
   ].join("\n");
@@ -142,7 +152,9 @@ if (process.argv[1] && /[\\/]evals[\\/]codemap\.ts$/.test(process.argv[1])) {
   const at = args.indexOf("--budget");
   const budget = at >= 0 ? Number(args[at + 1]) : BUDGET;
   if (!Number.isInteger(budget) || budget < 100) throw new Error("Use --budget with a number of characters, e.g. --budget 6000");
-  const scores = [await scoreRanker(repoMap, { name: "repoMap (C2)", budget }), await scoreRanker(byName, { name: "byName (C1's tags)", budget })];
+  const scores = [await scoreRanker(repoMap, { name: "repoMap (C2)", budget })];
+  if (args.includes("--meaning")) scores.push(await scoreRanker(repoMapByMeaning, { name: "repoMap + meaning (C5)", budget }));
+  scores.push(await scoreRanker(byName, { name: "byName (C1's tags)", budget }));
   console.log(args.includes("--json") ? JSON.stringify(scores, null, 2) : scores.map(formatScore).join("\n\n"));
   process.exit(0); // the tags service's imports leave a prompt open on stdin
 }

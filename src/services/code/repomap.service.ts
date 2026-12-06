@@ -33,6 +33,7 @@ import { loadLinks, linkRoot } from "../projects/links.service.js";
 import { getProject } from "../projects/conversations.service.js";
 import { currentProjectId, currentWorkspaces, inScope } from "../run/context.service.js";
 import { engineStamp, langOf } from "./treesitter.service.js";
+import { codeMeaningOn, embedFiles, nearDefs, vectorsFor } from "./codemeaning.service.js";
 
 const run = promisify(execFile);
 
@@ -45,6 +46,9 @@ const SIG_CHARS = 110;         // a definition's line, cut to this
 const CUT = 0.1;               // a named task's map stops at definitions scoring under this share of the best
 const MIN_SHOWN = 8;           // but shows at least this many
 const HEAD_PREFIX = "head:";
+const NEAR_RESTART = 1;        // how much a definition near the task in meaning adds where the walk restarts (C5)
+const NEAR_SCORE = 1;          // and to its own score
+const MEANING_MS = 200;        // how long a run's map waits for the task's meaning before it goes without
 
 // ---------- The graph ----------
 export type Def = { name: string; kind: string; line: number };
@@ -235,6 +239,7 @@ export type Focus = {
   words: Set<string>;    // the task's word stems, less the common ones
   paths: string[];       // paths (or parts of them) the task names
   changed?: string[];    // files changed (the Warden's)
+  near?: Map<string, number>; // definitions near the task in meaning, `${path}\0${name}` → 0..1 (codemeaning.service.ts)
 };
 
 export function focusOf(task: string, changed?: string[]): Focus {
@@ -333,7 +338,8 @@ export function rankDefs(g: Graph, focus: Focus): { ranked: Ranked[]; named: boo
     return [...out];
   });
 
-  // Where the walk restarts: what the task points at.
+  // Where the walk restarts: what the task points at, by name, by path and (C5) by meaning.
+  const nearOf = (path: string, name: string) => focus.near?.get(`${path}\0${name}`) ?? 0;
   const personal = new Array<number>(n).fill(0);
   const pathHits = (path: string) => focus.paths.some((p) => path === p || path.endsWith("/" + p) || (p.includes("/") && path.includes(p)));
   const changed = new Set(focus.changed ?? []);
@@ -343,8 +349,13 @@ export function rankDefs(g: Graph, focus: Focus): { ranked: Ranked[]; named: boo
     const pw = stems(f.path.replace(/\.[a-z0-9]+$/i, ""));
     const pathWords = pw.length && focus.words.size ? pw.filter((w) => focus.words.has(w)).length / pw.length : 0;
     let best = 0;
-    for (const d of f.defs) { const ws = wordScore.get(d.name) ?? 0; best = Math.max(best, said(d.name) ? 1 : ws >= 0.5 ? ws * ws : 0); }
-    personal[i] += best + 0.5 * pathWords * pathWords;
+    let near = 0;
+    for (const d of f.defs) {
+      const ws = wordScore.get(d.name) ?? 0;
+      best = Math.max(best, said(d.name) ? 1 : ws >= 0.5 ? ws * ws : 0);
+      near = Math.max(near, nearOf(f.path, d.name));
+    }
+    personal[i] += best + 0.5 * pathWords * pathWords + NEAR_RESTART * near * near;
   });
   const named = personal.some((x) => x >= 0.25);
   const rank = pageRank(n, edges, named ? personal : personal.map(() => 1));
@@ -377,7 +388,8 @@ export function rankDefs(g: Graph, focus: Focus): { ranked: Ranked[]; named: boo
   files.forEach((f, i) => {
     for (const d of f.defs) {
       const ws = shadowed.has(`${i}\0${d.name}`) ? 0 : wordScore.get(d.name) ?? 0;
-      ranked.push({ ...d, path: f.path, rank: (most ? base(i, d.name) / most : 0) + (said(d.name) ? 2 : 0) + ws * ws });
+      const near = nearOf(f.path, d.name);
+      ranked.push({ ...d, path: f.path, rank: (most ? base(i, d.name) / most : 0) + (said(d.name) ? 2 : 0) + ws * ws + NEAR_SCORE * near * near });
     }
   });
   ranked.sort((a, b) => b.rank - a.rank || a.path.localeCompare(b.path) || a.line - b.line);
@@ -459,9 +471,12 @@ async function lineReader(root: string, g: Graph, paths: string[]): Promise<(pat
 }
 
 /** The map of one folder for a task, as text within budget (no heading). named: the task pointed at something here. */
-export async function mapOf(root: string, task: string, budget: number, opts: { store?: CodeTags; changed?: string[] } = {}): Promise<{ text: string; named: boolean }> {
-  const g = await graphOf(root, opts.store ?? storeFor(root));
-  const all = rankDefs(g, focusOf(task, opts.changed)), named = all.named;
+export async function mapOf(root: string, task: string, budget: number, opts: { store?: CodeTags; changed?: string[]; meaning?: boolean; meaningWait?: number } = {}): Promise<{ text: string; named: boolean }> {
+  const store = opts.store ?? storeFor(root);
+  const g = await graphOf(root, store);
+  const focus = focusOf(task, opts.changed);
+  if (opts.meaning ?? codeMeaningOn()) focus.near = await meaningIn(root, g, store, task, opts.meaningWait);
+  const all = rankDefs(g, focus), named = all.named;
   // When the task points somewhere, only what scores near the top: past that it's the rest of the
   // repo, which costs its tokens on every turn and tells the model nothing.
   const ranked = named ? all.ranked.filter((d, i) => i < MIN_SHOWN || d.rank >= CUT * all.ranked[0].rank) : all.ranked;
@@ -469,6 +484,22 @@ export async function mapOf(root: string, task: string, budget: number, opts: { 
   const top = [...new Set(ranked.slice(0, Math.ceil(budget / 8)).map((d) => d.path))];
   const lineOf = await lineReader(root, g, top);
   return { text: fit(ranked, budget, lineOf), named };
+}
+
+/**
+ * The definitions near the task in meaning (C5). Embeds what isn't yet: with wait, in the
+ * background, and only what's embedded by then counts; without, all of it first (the eval).
+ * Undefined when there's no model, or nothing in time. Never throws.
+ */
+async function meaningIn(root: string, g: Graph, store: CodeTags, task: string, wait?: number): Promise<Map<string, number> | undefined> {
+  try {
+    const vectors = vectorsFor(store.file, root);
+    const embedding = embedFiles(g.files, vectors, (shas) => readBlobs(root, shas)).catch(() => null);
+    if (wait === undefined) { await embedding; return await nearDefs(task, g.files, vectors); }
+    let timer: NodeJS.Timeout | undefined;
+    const late = new Promise<undefined>((r) => { timer = setTimeout(() => r(undefined), wait); timer.unref?.(); });
+    try { return await Promise.race([nearDefs(task, g.files, vectors).catch(() => undefined), late]); } finally { clearTimeout(timer); }
+  } catch { return undefined; }
 }
 
 // ---------- In the prompt ----------
@@ -492,12 +523,12 @@ export async function codeMapBlock(places: MapPlace[], task: string, opts: { cha
   const each = Math.floor(total / places.length);
   const maps = await Promise.all(places.map(async (p) => {
     const changed = opts.changed ? await changedFiles(p.root) : undefined;
-    return { p, changed, ...(await mapOf(p.root, task, each, { store: (opts.store ?? linkStore)(p), changed })) };
+    return { p, changed, ...(await mapOf(p.root, task, each, { store: (opts.store ?? linkStore)(p), changed, meaningWait: MEANING_MS })) };
   }));
   let shown = maps;
   if (!maps.some((m) => m.named) && total > 0) {
     // The task names nothing here: a wider look at the folders' shape, up to twice the budget.
-    shown = await Promise.all(maps.map(async (m) => ({ ...m, ...(await mapOf(m.p.root, task, each * 2, { store: (opts.store ?? linkStore)(m.p), changed: m.changed })) })));
+    shown = await Promise.all(maps.map(async (m) => ({ ...m, ...(await mapOf(m.p.root, task, each * 2, { store: (opts.store ?? linkStore)(m.p), changed: m.changed, meaningWait: MEANING_MS })) })));
   }
   const sections = shown.filter((m) => m.text).map((m) => `### links/${m.p.name}/\n${m.text}`);
   if (!sections.length) return "";
@@ -520,7 +551,14 @@ export function warmMaps(places: MapPlace[], store?: (p: MapPlace) => CodeTags):
   if (mapsOff()) return;
   // Only inside a git repo: a folder that isn't one has no map, and git started in it for nothing
   // would hold it open (on Windows, so that it can't be removed).
-  for (const p of places) if (inGitRepo(p.root)) graphOf(p.root, store?.(p) ?? linkStore(p)).catch(() => { /* not a git repo, or no commit yet */ });
+  const meaning = codeMeaningOn();
+  for (const p of places) {
+    if (!inGitRepo(p.root)) continue;
+    const s = store?.(p) ?? linkStore(p);
+    graphOf(p.root, s)
+      .then((g) => (meaning ? embedFiles(g.files, vectorsFor(s.file, p.root), (shas) => readBlobs(p.root, shas)) : null))
+      .catch(() => { /* not a git repo, no commit yet, or no model */ });
+  }
 }
 
 /** Whether a folder sits in a git checkout: a .git (folder or file) in it or above it. */
