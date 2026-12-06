@@ -12,10 +12,11 @@ export type GroundJob = "clear" | "away";
 export interface GroundState {
   words: Pack["words"] | null; // a drift is showing: its pack's words for the buttons
   any: boolean;                // there's something in it
+  loose?: boolean;             // there's something for the visitors to clear (Autumn's: leaves lying, not yet in piles); `any` unless said
   doing: GroundJob | null;     // being cleared by the visitors, or going of itself
 }
 
-const OFF: GroundState = { words: null, any: false, doing: null };
+const OFF: GroundState = { words: null, any: false, loose: undefined, doing: null };
 let now: GroundState = OFF;
 const seen = new Set<() => void>();
 
@@ -24,7 +25,7 @@ export const ground = {
   set(next: Partial<GroundState>) {
     const was = now;
     now = { ...now, ...next };
-    if (now.words !== was.words || now.any !== was.any || now.doing !== was.doing) seen.forEach((fn) => fn());
+    if (now.words !== was.words || now.any !== was.any || now.loose !== was.loose || now.doing !== was.doing) seen.forEach((fn) => fn());
   },
   reset() { ground.set(OFF); },
   use: () => useSyncExternalStore(subscribe, ground.get),

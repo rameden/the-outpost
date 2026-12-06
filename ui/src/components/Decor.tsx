@@ -4,8 +4,8 @@
 // now and then (visitors/Visitors.tsx): an elf in Winter, a pumpkin-head, a ghost or one of their
 // friends at Halloween, a dwarf dressed for the party at New Year; and for some a scene along the
 // bottom of the window that the visitors work and play in (scenes/packs.ts says which: Winter's
-// snowdrift and castle; the arcade's is its own, scenes/arcade/: falling blocks that stack up and
-// clear in rows). Only for looks: it takes no clicks (but for the odd hidden find,
+// snowdrift and castle, New Year's confetti, Autumn's pile of leaves that the critters rake; the
+// arcade's is its own, scenes/arcade/: falling blocks that stack up and clear in rows). Only for looks: it takes no clicks (but for the odd hidden find,
 // finds/Finds.tsx), screen readers skip it, and it's loaded only while a decoration is on (see App.tsx).
 //
 // The falling is one canvas over the whole window, drawn in flat shapes: circles for snow, a
@@ -19,10 +19,14 @@
 // Halloween a run setting out startles a flock of bats that scatter from the middle of the window. The lights are a plain SVG strip hung from the top bar's bottom
 // edge; their slow twinkle is CSS (styles/decorations.css), and stands down the same way. They're
 // also a quiet status bar: while a crew member works, every third bulb takes that member's colour
-// and blinks (steady, for less motion), and when everyone is idle they're the season's again.
+// and blinks (steady, for less motion), and when everyone is idle they're the season's again. The
+// arcade's are a marquee of square LEDs instead (Lights, below), still but for a pass along them
+// when an expedition sets out or ends.
 //
-// In ambient (Settings → Appearance) a decoration is only its falling and its lights: no scene, no
-// visitors, no hidden find, no pumpkins and no midnight show.
+// In ambient (Settings → Appearance) a decoration is its falling, its lights and what piles up
+// along the bottom (the scene's drift, Autumn's leaves, the arcade's stack), with nobody in it: no visitors (so
+// nothing is built, played in or cleared but by the top bar's buttons), no hidden find, no
+// pumpkins and no midnight show.
 
 import { lazy, Suspense, useEffect, useRef, useState, type CSSProperties } from "react";
 import { createPortal } from "react-dom";
@@ -76,20 +80,20 @@ export function Decor({ season, working = [], finished }: { season: string | nul
   const s = seasonById(season);
   const less = useLessMotion();
   const pace = visitorPace.use(), many = visitorsAtOnce.use(); // (Settings → Appearance)
-  const ambient = decorAmbient.use(); // only the falling and the lights (Settings → Appearance)
+  const ambient = decorAmbient.use(); // the falling, the lights and the piles, nobody about (Settings → Appearance)
   const hung = garland.use(s ? s.id : null); // what hangs under the top bar (utils/garlands.ts; Settings → Appearance)
-  const scene = usePack(s && !ambient ? s.id : null); // a scene along the bottom (scenes/packs.ts), once it's loaded
+  const scene = usePack(s ? s.id : null); // a scene along the bottom (scenes/packs.ts), once it's loaded
   if (!s) return null;
   const visitors = ambient ? undefined : s.visitors;
   return (
     <>
       {s.effect && !less && <Fall effect={s.effect} busy={working.length} />}
       {s.effect && !less && !ambient && <Finds season={s.id} effect={s.effect} />}{/* (the one piece of the falling that takes a click) */}
-      {hung === "lights" && <Lights working={working} />}
+      {(hung === "lights" || hung === "marquee") && <Lights working={working} marquee={hung === "marquee"} />}
       {hung === "garland" && <HollyLights working={working} />}
       {isStrip(hung) && <Strip kind={hung} working={working} />}
       {scene && <Ground pack={scene} busy={working.length} visitors={!!visitors && !less && pace > 0} still={less} />}
-      {s.id === "arcade" && !ambient && !less && <Suspense fallback={null}><Stack busy={working.length} /></Suspense>}
+      {s.id === "arcade" && !less && <Suspense fallback={null}><Stack busy={working.length} /></Suspense>}
       {s.id === "halloween" && !ambient && <Pumpkins finished={finished} />}
       {visitors && !less && pace > 0 && <Visitors cast={CASTS[visitors]} pace={pace} many={many} />}
       {visitors === "dwarves" && pace > 0 && <Midnight still={less} />}
@@ -108,12 +112,66 @@ const GAP = BULB_GAP; // px from one bulb to the next
 // rests on one; the strip is still hidden from screen readers.
 // (STATUS is Garlands.tsx's, shared by every strip.)
 
-function Lights({ working }: { working: string[] }) {
+// The arcade's lights are a marquee instead, as along the top of a cabinet: square LEDs in the neon
+// colours, each in a dark socket, closer together, lit steady. They move only when something happens:
+// an expedition setting out sends one bright pass along them from the left, and one finishing (or
+// failing, or merged back) sends one home from the right (CHASE). Nothing chases for less motion. The
+// status bulbs are the same as the others' (every STATUS-th, in a worker's colour), breathing slowly
+// rather than blinking; a TETRIS! (scenes/arcade/Stack.tsx) still sets them all flashing for a moment.
+const LED_GAP = 12;
+export const CHASE = { sweepMs: 1600, ledMs: 500 } as const; // the pass takes sweepMs end to end, each LED lit ledMs of it
+type Chase = { dir: "in" | "out"; n: number };
+
+// The pass along the marquee: set when a moment comes (MOMENT), cleared once it's gone by. n tells
+// one pass from the next, so a second before the first is done starts it afresh.
+function useChase(on: boolean): Chase | null {
+  const [chase, setChase] = useState<Chase | null>(null);
+  useEffect(() => {
+    if (!on) return;
+    let n = 0, done: ReturnType<typeof setTimeout> | undefined;
+    const go = (ev: Event) => {
+      if (!motionOK() || document.hidden) return;
+      setChase({ dir: (ev as CustomEvent).detail === "start" ? "in" : "out", n: ++n });
+      clearTimeout(done);
+      done = setTimeout(() => setChase(null), CHASE.sweepMs + CHASE.ledMs);
+    };
+    window.addEventListener(MOMENT, go);
+    return () => { window.removeEventListener(MOMENT, go); clearTimeout(done); };
+  }, [on]);
+  return chase;
+}
+
+function Lights({ working, marquee = false }: { working: string[]; marquee?: boolean }) {
   const [bar, setBar] = useState<Element | null>(null);
   useEffect(() => { setBar(document.querySelector("header.top")); }, []);
+  const chase = useChase(marquee);
   if (!bar) return null;
   // Enough bulbs for the widest this window can get on this screen.
   const wide = Math.max(typeof screen === "undefined" ? 0 : screen.width, window.innerWidth, 1024);
+  if (marquee) {
+    const n = Math.ceil(wide / LED_GAP) + 1;
+    return createPortal(
+      <div className="decor-lights decor-marquee" aria-hidden="true" data-chase={chase?.dir}>
+        <svg key={chase?.n ?? 0} width={n * LED_GAP} height="12" viewBox={`0 0 ${n * LED_GAP} 12`} focusable="false">
+          <line className="decor-wire" x1="0" y1="0.5" x2={n * LED_GAP} y2="0.5" />
+          {Array.from({ length: n }, (_, i) => {
+            const x = i * LED_GAP + LED_GAP / 2;
+            const who = working.length && i % STATUS === 0 ? working[(i / STATUS) % working.length] : null;
+            const at = (chase?.dir === "out" ? n - 1 - i : i) / n; // how far along the pass reaches it, 0 to 1
+            return (
+              <g key={i} className={cx("decor-bulb", "decor-led", `b${i % 4}`, who && "busy", who && cClass(who))}
+                style={{ "--at": at.toFixed(3) } as CSSProperties}>
+                {who && <title>{workingLine(working)}</title>}
+                <rect className="decor-socket" x={x - 3} y="2" width="6" height="6" />
+                <rect className="decor-lamp" x={x - 2} y="3" width="4" height="4" />
+              </g>
+            );
+          })}
+        </svg>
+      </div>,
+      bar,
+    );
+  }
   const n = Math.ceil(wide / GAP) + 1;
   return createPortal(
     <div className="decor-lights" aria-hidden="true">

@@ -22,7 +22,7 @@ const BUNNY_BODY = [
   ".WGGGGGW.",
   "..GGYGG..",
 ];
-const BUNNY: Look = {
+export const BUNNY: Look = { // (Spring's petal pile, scenes/spring/pack.ts, draws them as one)
   name: "bunny",
   frames: legs(BUNNY_BODY, ["..WW.WW..", ".WW...WW."], ["...W.W...", "..WW.WW.."]),
   paint: { W: "#efe6dc", P: "#f4a3b8", K: "#2a2118", G: "#4f9a4a", Y: "#ffd84a" },
@@ -372,10 +372,10 @@ const JOBS: Job[] = [
     hello: ["Three eggs. What could go wrong?", "Watch this. Don't blink.", "Carefully, carefully, carefully..."],
     done: ["Didn't drop one. Wow.", "Scrambled eggs, almost.", "Ta-da! Hard-boiled nerves.", "Eggs-cellent, if I may.", "Practice makes it less messy."],
   }, [EGG("R"), EGG("B"), EGG("Y")]),
-  sweep({
+  { ...sweep({
     hello: ["Spring cleaning. All of it.", "Petals everywhere. Lovely mess.", "Tidy the path, then the world."],
     done: ["Tidy. For a minute.", "A pile of petals. Pretty.", "Swish, swish, done.", "The path's clear. For now.", "More petals falling. Excellent."],
-  }, PETALS),
+  }, PETALS), ground: true }, // (on the window's bottom edge: it sweeps Spring's petal pile back, scenes/spring/pack.ts)
   list("chores", {
     hello: ["Jobs for the garden today.", "Got a list. Got a pencil.", "Let's see what needs doing."],
     done: ["Everything's ticked. Almost.", "Another list done. Lovely.", "Sowing's done. Weeding's later.", "One tick left. Tomorrow's me.", "Checklists are pretty, too."],

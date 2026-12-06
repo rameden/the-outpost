@@ -1,5 +1,5 @@
-// What a decoration hangs under the top bar, other than the plain string of lights (Lights in
-// Decor.tsx): utils/garlands.ts says which each decoration offers, and
+// What a decoration hangs under the top bar, other than the plain string of lights and the arcade's
+// marquee (those are Lights in Decor.tsx): utils/garlands.ts says which each decoration offers, and
 // Settings → Appearance which one is on. Each is a flat SVG strip hung from the top bar's bottom
 // edge like the lights (out of the flow, so the bar keeps its height), hidden from screen readers,
 // and clipped to the bar's width. It's a status bar too: while a crew member works, every so many
@@ -60,7 +60,7 @@ const star = (x: number, y: number, r: number) => Array.from({ length: 10 }, (_,
 }).join(" ");
 const thread = (x: number, to: number) => <line className="decor-thread" x1={x} y1="1" x2={x} y2={to} />;
 
-export const LOOKS: Record<Exclude<GarlandId, "lights" | "garland">, Look> = {
+export const LOOKS: Record<Exclude<GarlandId, "lights" | "marquee" | "garland">, Look> = {
   // Spring
   bunting: { gap: 18, height: 13, line: true, piece: (x) => <polygon className="dp" points={`${x - 6},1 ${x + 6},1 ${x},12`} /> },
   daisies: { gap: 18, height: 12, line: true, piece: (x) => <><circle className="dp" cx={x} cy="6" r="4.5" /><circle className="decor-eye" cx={x} cy="6" r="1.7" /></> },

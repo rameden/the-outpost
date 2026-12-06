@@ -113,10 +113,16 @@ export interface Pack {
   depth(date: Date): number | null; // how far into the season it is, 0 to 1 (how deep the drift may get): null out of it
   cap: boolean;                  // a little of it on the top bar too
   flecks?: readonly string[];    // colours scattered through it (confetti), over its own
+  fleckCount?: number;           // how many of them in each tile of it (GroundView.tsx's FLECKS unless said: Autumn's leaves are thicker)
+  // What falls lies in a thin layer, `rows` pixels deep at most, and the visitors clearing it rake it
+  // into piles, a heap each `load` pixels they gather (drift.ts), rather than taking it away (Autumn's
+  // leaves). The top bar's first button gathers what's lying; the second takes piles and all.
+  gathers?: { rows: number; load: number };
   goes?: "fade" | "blow";        // how the top bar's second button takes it away: fading where it lies (as unless said: Winter's melts), or blown off the window's right edge
   words: {                       // the top bar's buttons: their names, and what they say while at it and when there's nothing to do
     what: string;                // what's in the drift ("snow")
     clear: string; clearing: string; clearTitle: string; clearingTitle: string;           // the first: the visitors clear it ("Clear")
+    clearNone?: string;          // its title with nothing there ("No snow to clear" unless said)
     away: string; goingAway: string; awayTitle: string; goingAwayTitle: string;           // the second: it goes of itself ("Melt")
   };
   build?: Build;

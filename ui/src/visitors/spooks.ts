@@ -25,7 +25,7 @@ const JACK_BODY = [
 ];
 // The candle inside it: the face lit, bright and then less so.
 const lit = (paint: Paint): Drawing => ({ rows: [BLANK, BLANK, BLANK, "..Y...Y..", BLANK, "..Y.Y.Y..", BLANK, BLANK, BLANK, BLANK, BLANK], paint });
-const JACK: Look = {
+export const JACK: Look = { // (Halloween's pile of sweets, scenes/halloween/pack.ts, draws them as one)
   name: "jack",
   frames: legs(JACK_BODY, ["..TT.TT..", ".NN...NN."], ["...T.T...", "..NN.NN.."]),
   paint: { G: "#4c8a3c", O: "#f08a1c", o: "#c96a12", K: "#3a1a05", V: "#7d48c4", Y: "#ffd84a", T: "#4b3a78", N: "#8a5a2b" },
@@ -221,10 +221,10 @@ const JOBS: Job[] = [
     hello: ["Cobwebs here. Not even ours.", "Smudge. Might be ectoplasm.", "Let me get that for you.", "Somebody's breathed on this."],
     done: ["Spotless. Spookless, even.", "Clear as a ghost.", "No more ectoplasm.", "I left one cobweb. For luck.", "Gleaming. Unsettling, almost."],
   }),
-  sweep({
+  { ...sweep({
     hello: ["Leaves. Everywhere. Autumn, eh.", "This broom's for sweeping, mind.", "Who let the outside in?", "Crunchy underfoot. Not for long."],
     done: ["A fine pile. No jumping in it.", "Swept. The wind will undo it.", "Tidy graveyard, tidy mind.", "That's autumn dealt with.", "Gone. Like they were never here."],
-  }, LEAVES),
+  }, LEAVES), ground: true }, // (on the window's bottom edge: it sweeps Halloween's pile of sweets back, scenes/halloween/pack.ts)
   throws("slime", {
     hello: ["Psst. Think fast!", "Slime incoming!", "It's only goo. Probably.", "Duck! Or don't."],
     done: ["It washes out. Eventually.", "Abstract art, that.", "Ectoplasm. Very in this year.", "That'll slide off by itself.", "Got some distance on that one."],

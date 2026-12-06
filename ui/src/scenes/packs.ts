@@ -8,6 +8,9 @@ import type { Pack } from "./scene.ts";
 const LOAD: Readonly<Record<string, () => Promise<Pack>>> = {
   winter: () => import("./winter/pack.ts").then((m) => m.WINTER),
   newyear: () => import("./newyear/pack.ts").then((m) => m.NEW_YEAR),
+  autumn: () => import("./autumn/pack.ts").then((m) => m.AUTUMN),
+  spring: () => import("./spring/pack.ts").then((m) => m.SPRING),
+  halloween: () => import("./halloween/pack.ts").then((m) => m.HALLOWEEN),
 };
 
 const loaded = new Map<string, Pack>();

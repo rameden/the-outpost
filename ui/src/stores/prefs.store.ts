@@ -43,8 +43,8 @@ function level(key: string, min: number, max: number, fallback: number) {
 export const visitorPace = level("camp-visitor-pace", 0, VISIT_PACES.length - 1, PACE);
 export const visitorsAtOnce = level("camp-visitors-at-once", 1, 4, 1);
 
-// A decoration in ambient: only what falls (and the lights), with no scene along the bottom, no
-// visitors, no hidden finds and no midnight show. Off until you choose it.
+// A decoration in ambient: what falls, the lights and what piles up along the bottom, with no
+// visitors, no hidden finds, no pumpkins and no midnight show. Off until you choose it.
 export const decorAmbient = flag("camp-decor-ambient", false);
 
 // What each decoration hangs under the top bar (utils/garlands.ts has the choices): what you chose

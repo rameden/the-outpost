@@ -182,6 +182,7 @@ test("Appearance can make a decoration ambient, only while one is on: kept in th
   fireEvent.click(within(open("decorations")).getByRole("button", { name: /Winter/ })); done();
   const all = screen.getByRole("button", { name: "Everything" }), ambient = screen.getByRole("button", { name: "Ambient" });
   expect([all.getAttribute("aria-pressed"), ambient.getAttribute("aria-pressed"), screen.getAllByRole("slider").length]).toEqual(["true", "false", 2]);
+  expect(screen.getByText(/Ambient keeps what falls, the lights and what piles up along the bottom, with no visitors\./)).toBeTruthy();
   act(() => { fireEvent.click(ambient); });
   expect([all.getAttribute("aria-pressed"), ambient.getAttribute("aria-pressed"), screen.queryByRole("slider"), localStorage.getItem("camp-decor-ambient")]).toEqual(["false", "true", null, "1"]);
   act(() => { fireEvent.click(all); });

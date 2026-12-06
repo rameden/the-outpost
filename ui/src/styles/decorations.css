@@ -57,11 +57,22 @@
 .decor-bulb.b5 ellipse { fill: var(--c-wizard); animation-delay: -1.1s; }
 /* New Year's are a party's: every other bulb is gold. */
 [data-season="newyear"] .decor-bulb:is(.b1, .b3, .b5) ellipse { fill: var(--decor-ochre); }
-/* The arcade's are neon, and blink in steps rather than fading. */
-[data-season="arcade"] .decor-bulb:is(.b0, .b3) ellipse { fill: #ff3fb4; }
-[data-season="arcade"] .decor-bulb:is(.b1, .b4) ellipse { fill: #3ff0ff; }
-[data-season="arcade"] .decor-bulb:is(.b2, .b5) ellipse { fill: #a6ff3f; }
-[data-season="arcade"] .decor-bulb ellipse { animation-timing-function: steps(2, jump-none); }
+/* The arcade's are a marquee (Decor.tsx): square neon LEDs, each in a dark socket, lit steady. They
+   move only when an expedition sets out or ends: one bright pass along them (data-chase, from the
+   left going out, from the right coming home; --at is how far along the pass each one is). The
+   strip is a little taller so the pass's glow isn't cut off. */
+.decor-marquee { height: 14px; }
+.decor-socket { fill: var(--decor-navy); }
+.decor-led { --led: #ff3fb4; }
+.decor-led.b1 { --led: #3ff0ff; } .decor-led.b2 { --led: #a6ff3f; } .decor-led.b3 { --led: #ffe23f; }
+.decor-led .decor-lamp { fill: var(--led); color: var(--led); opacity: .85; }
+:root .decor-lights .decor-led.busy .decor-lamp { --led: var(--c, var(--accent)); opacity: 1; }
+@media (prefers-reduced-motion: no-preference) {
+  .decor-marquee[data-chase] .decor-led:not(.busy) .decor-lamp { animation: led-chase .5s ease-out calc(var(--at, 0) * 1.6s) both; }
+  :root .decor-lights .decor-led.busy .decor-lamp { animation: led-breathe 2.6s ease-in-out infinite; }
+}
+@keyframes led-chase { 0%, 100% { opacity: .85; } 30% { opacity: 1; filter: brightness(1.45) drop-shadow(0 0 2.5px currentColor); } }
+@keyframes led-breathe { 0%, 100% { opacity: 1; } 50% { opacity: .55; } }
 /* Winter's are proper Christmas lights: red, green, gold, blue, pink and orange, each with a soft
    glow of its own colour, and a twinkle on its own clock (--tw-len, --tw-at, set per bulb in
    Decor.tsx): mostly lit, a dip now and then, and a quick bright sparkle with a white glint. The
@@ -119,8 +130,8 @@
 :root[data-season="arcade"] { --arcade-1: #3ff0ff; --arcade-2: #ffe23f; --arcade-3: #b36bff; --arcade-4: #a6ff3f; --arcade-5: #ff4f6d; --arcade-6: #ff3fb4; --arcade-7: #ff9a3f;
   --arcade-dead: #8a7fa8; --arcade-shade: #140a2e; }
 /* A TETRIS! sets the lights flashing through the neon colours for a moment. */
-:root[data-arcade-flash] .decor-lights .decor-bulb ellipse { animation: arcade-flash .32s steps(4, jump-none) infinite; filter: drop-shadow(0 0 3px currentColor); }
-:root[data-arcade-flash] .decor-lights .decor-bulb:nth-child(odd) ellipse { animation-direction: reverse; }
+:root[data-arcade-flash] .decor-lights .decor-bulb :is(ellipse, .decor-lamp) { animation: arcade-flash .32s steps(4, jump-none) infinite; filter: drop-shadow(0 0 3px currentColor); }
+:root[data-arcade-flash] .decor-lights .decor-bulb:nth-child(odd) :is(ellipse, .decor-lamp) { animation-direction: reverse; }
 @keyframes arcade-flash { 0% { fill: #ff3fb4; color: #ff3fb4; } 33% { fill: #3ff0ff; color: #3ff0ff; } 66% { fill: #a6ff3f; color: #a6ff3f; } 100% { fill: #ffe23f; color: #ffe23f; } }
 /* A crew member at work: their bulbs take their colour (--c, from the c-… class) and blink, all
    together, quicker than the twinkle. :root so it outranks every season's own colours. They take a

@@ -9,10 +9,10 @@ test("every decoration has its choices, each one drawn somewhere, and wears one 
   for (const [season, { options, fallback }] of Object.entries(GARLANDS)) {
     const ids = options.map((o) => o.id);
     expect([season, new Set(ids).size, ids.includes(fallback)]).toEqual([season, ids.length, true]);
-    for (const id of ids) expect([season, id, id in LOOKS || ["lights", "garland"].includes(id)]).toEqual([season, id, true]);
+    for (const id of ids) expect([season, id, id in LOOKS || ["lights", "marquee", "garland"].includes(id)]).toEqual([season, id, true]);
   }
-  // The ones that had lights before keep them until you choose.
-  expect(Object.fromEntries(Object.entries(GARLANDS).map(([k, g]) => [k, g.fallback]))).toEqual({ spring: "bunting", autumn: "leaves", halloween: "lights", winter: "lights", newyear: "lights", arcade: "lights" });
+  // The ones that had lights before keep them until you choose; the arcade keeps its marquee.
+  expect(Object.fromEntries(Object.entries(GARLANDS).map(([k, g]) => [k, g.fallback]))).toEqual({ spring: "bunting", autumn: "leaves", halloween: "lights", winter: "lights", newyear: "lights", arcade: "marquee" });
 });
 
 test("a choice that isn't the decoration's own falls back to its own", () => {
