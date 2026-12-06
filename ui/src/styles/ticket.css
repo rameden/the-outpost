@@ -49,6 +49,10 @@
 
 .wiki-page .wiki-blurb { margin: -4px 0 8px; }
 .wiki-page .hist-search { max-width: 420px; margin-left: max(0px, calc((100% - 860px) / 2)); margin-right: auto; } /* at the column's own left edge, like everything under it */
+/* On Memory's Wiki tab: the tab's full width, the same gaps as a page, and the search box at the left edge. */
+.wiki-embedded { display: flex; flex-direction: column; gap: 18px; }
+.wiki-embedded .hist-search { width: 100%; max-width: 420px; margin: 0; box-sizing: border-box; }
+.wiki-embedded section + section { margin-top: 10px; }
 .wiki-back { font: inherit; }
 
 .composer[hidden] { display: none; } /* pages that aren't conversations have no message box */

@@ -6,7 +6,7 @@
 
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { api, errorText } from "../services/api.service.ts";
-import { plural } from "../utils/format.ts";
+import { dayOrText, plural } from "../utils/format.ts";
 import { Markdown } from "./Markdown.tsx";
 import { Presence } from "./Presence.tsx";
 import type { CampState } from "../types/camp.ts";
@@ -26,7 +26,7 @@ type Page = CampState["wiki"][number];
 
 // open: the page being read (its path), if any. onOpen: read another, or go back to them all (null).
 // refresh: the list has changed (a page was added, changed or removed).
-// embedded: shown inside the Memory page, which has the heading.
+// embedded: shown inside the Memory page's Wiki tab, which has the heading (and the page's full width).
 export function WikiHome({ S, open, onOpen: setOpen, refresh, embedded }: { S: CampState; open?: string; onOpen: (path: string | null) => void; refresh?: () => void; embedded?: boolean }) {
   const [words, setWords] = useState("");
   // Writing: a new page, or the one being read.
@@ -66,7 +66,7 @@ export function WikiHome({ S, open, onOpen: setOpen, refresh, embedded }: { S: C
                   <button key={p.path} type="button" className="proj-card" aria-label={`${nameOf(p.path)}: ${p.summary}`} onClick={() => setOpen(p.path)}>
                     <b>{nameOf(p.path)}</b>
                     <span className="proj-card-desc">{p.summary || "No summary."}</span>
-                    <span className="meta">{p.updated ? `updated ${p.updated}` : section}</span>
+                    <span className="meta">{p.updated ? `updated ${dayOrText(p.updated)}` : section}</span>
                   </button>
                 ))}
               </div>
@@ -166,7 +166,7 @@ function WikiRead({ path, known, onBack, onEdit, onRemoved }: { path: string; kn
       <header className="proj-head">
         <div>
           <h2><button type="button" className="linkish wiki-back" onClick={onBack}>Wiki</button> <span aria-hidden="true">›</span> {nameOf(path)}</h2>
-          <div className="meta">{known ? `${known.section === "facts" ? "A fact: treated as true" : "A note: treated as a claim"}${known.updated ? ` · updated ${known.updated}` : ""} · ` : ""}<code>{path}</code></div>
+          <div className="meta">{known ? `${known.section === "facts" ? "A fact: treated as true" : "A note: treated as a claim"}${known.updated ? ` · updated ${dayOrText(known.updated)}` : ""} · ` : ""}<code>{path}</code></div>
         </div>
         <div className="proj-actions">
           <button type="button" className="btn small" onClick={onBack}>← All pages</button>
