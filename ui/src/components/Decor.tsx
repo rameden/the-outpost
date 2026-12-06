@@ -1,5 +1,6 @@
 // What a decoration draws (seasons.ts has the list; themes.store.ts says which is on): something falling
-// across the window, a string of lights under the top bar, and for some a visitor who drops by
+// across the window, something hung under the top bar (a string of lights, or another of the
+// decoration's choices: utils/garlands.ts, drawn in Garlands.tsx), and for some a visitor who drops by
 // now and then (visitors/Visitors.tsx): an elf in Winter, a pumpkin-head, a ghost or one of their
 // friends at Halloween, a dwarf dressed for the party at New Year; and for some a scene along the
 // bottom of the window that the visitors work and play in (scenes/packs.ts says which: Winter's
@@ -27,7 +28,9 @@ import { lazy, Suspense, useEffect, useRef, useState, type CSSProperties } from 
 import { createPortal } from "react-dom";
 import { Finds } from "../finds/Finds.tsx";
 import { MOMENT, RUN_DONE } from "../services/bus.service.ts";
-import { decorAmbient, visitorPace, visitorsAtOnce } from "../stores/prefs.store.ts";
+import { decorAmbient, garland, visitorPace, visitorsAtOnce } from "../stores/prefs.store.ts";
+import { BULB_GAP, HollyLights, STATUS, Strip, isStrip, twinkleTiming, workingLine } from "./Garlands.tsx";
+export { twinkleTiming, workingLine } from "./Garlands.tsx";
 import { motionOK } from "../utils/motion.ts";
 import { cClass, cx } from "../utils/format.ts";
 import { seasonById, type Effect } from "../utils/seasons.ts";
@@ -74,6 +77,7 @@ export function Decor({ season, working = [], finished }: { season: string | nul
   const less = useLessMotion();
   const pace = visitorPace.use(), many = visitorsAtOnce.use(); // (Settings → Appearance)
   const ambient = decorAmbient.use(); // only the falling and the lights (Settings → Appearance)
+  const hung = garland.use(s ? s.id : null); // what hangs under the top bar (utils/garlands.ts; Settings → Appearance)
   const scene = usePack(s && !ambient ? s.id : null); // a scene along the bottom (scenes/packs.ts), once it's loaded
   if (!s) return null;
   const visitors = ambient ? undefined : s.visitors;
@@ -81,7 +85,9 @@ export function Decor({ season, working = [], finished }: { season: string | nul
     <>
       {s.effect && !less && <Fall effect={s.effect} busy={working.length} />}
       {s.effect && !less && !ambient && <Finds season={s.id} effect={s.effect} />}{/* (the one piece of the falling that takes a click) */}
-      {s.lights && <Lights working={working} />}
+      {hung === "lights" && <Lights working={working} />}
+      {hung === "garland" && <HollyLights working={working} />}
+      {isStrip(hung) && <Strip kind={hung} working={working} />}
       {scene && <Ground pack={scene} busy={working.length} visitors={!!visitors && !less && pace > 0} still={less} />}
       {s.id === "arcade" && !ambient && !less && <Suspense fallback={null}><Stack busy={working.length} /></Suspense>}
       {s.id === "halloween" && !ambient && <Pumpkins finished={finished} />}
@@ -93,26 +99,14 @@ export function Decor({ season, working = [], finished }: { season: string | nul
 
 // ---------- The lights ----------
 
-const GAP = 34; // px from one bulb to the next
+const GAP = BULB_GAP; // px from one bulb to the next
 
 // A straight wire along the top bar's bottom edge, with small flat bulbs in the crew's six
 // colours. It hangs from the bar (absolutely placed, so the bar keeps its height and nothing
 // moves), and is clipped to the bar's width. While anyone works, every STATUS-th bulb is theirs
 // instead (taking turns when there are several), with a title saying who, for a pointer that
 // rests on one; the strip is still hidden from screen readers.
-const STATUS = 3;
-
-// Each bulb's own twinkle: how long its cycle runs and how far into it it starts, scattered but the
-// same on every render, so no two neighbours pulse in step. (Winter's sparkle uses them.)
-export function twinkleTiming(i: number): { len: number; at: number } {
-  const len = 2.4 + ((i * 37) % 19) / 10;   // 2.4s to 4.2s
-  const at = -(((i * 7919) % 97) / 97) * len; // anywhere in its cycle
-  return { len: Math.round(len * 100) / 100, at: Math.round(at * 100) / 100 };
-}
-export function workingLine(names: string[]): string {
-  const who = names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
-  return `${who} ${names.length === 1 ? "is" : "are"} working`;
-}
+// (STATUS is Garlands.tsx's, shared by every strip.)
 
 function Lights({ working }: { working: string[] }) {
   const [bar, setBar] = useState<Element | null>(null);

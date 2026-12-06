@@ -1,8 +1,10 @@
 import { useCallback, useState } from "react";
 import { api } from "../services/api.service.ts";
-import { decorAmbient, visitorPace, visitorsAtOnce } from "../stores/prefs.store.ts";
+import { decorAmbient, garland, visitorPace, visitorsAtOnce } from "../stores/prefs.store.ts";
+import { GARLANDS } from "../utils/garlands.ts";
+import { GarlandIcon } from "../components/GarlandIcon.tsx";
 import { PALETTES, choosePack, modeNow, seasonChoice, seasonNow, setMode, setPalette, setSeason, useLook, type Look, type Mode, type PaletteId, type SeasonChoice, type Side } from "../stores/themes.store.ts";
-import { ALL_SEASONS, SEASONS, seasonById, type Effect, type Season } from "../utils/seasons.ts";
+import { ALL_SEASONS, SEASONS, seasonById, type Effect, type Season, type SeasonId } from "../utils/seasons.ts";
 import { VISIT_PACES } from "../visitors/visit.ts";
 import { shortDate } from "../utils/format.ts";
 import { w } from "../utils/words.ts";
@@ -41,6 +43,21 @@ function sideMarks(look: Look, id: PaletteId) {
   const on = SIDES.filter((s) => look[s.side] === id);
   if (!on.length) return undefined;
   return <>{on.map((s) => <span key={s.side} className="look-side" role="img" aria-label={`${s.name} mode`} title={`${s.name} mode wears these`}><Icon name={s.icon} /></span>)}</>;
+}
+
+// What a decoration hangs under the top bar, chosen on its card in the sheet: one small picture per
+// choice, stacked down the card's right side, the one it wears marked. Choosing one changes only
+// what that decoration hangs, not which decoration is on.
+function GarlandPick({ season, name }: { season: SeasonId; name: string }) {
+  const hung = garland.use(season);
+  return (
+    <span className="garland-pick" role="group" aria-label={`What ${name} hangs under the top bar`}>
+      {GARLANDS[season].options.map((o) => (
+        <button key={o.id} type="button" className="garland-opt" aria-pressed={hung === o.id} aria-label={o.name} title={o.name}
+          onClick={() => garland.set(season, o.id)}><GarlandIcon id={o.id} /></button>
+      ))}
+    </span>
+  );
 }
 
 // Appearance: light or dark, the theme pack, colours and decorations.
@@ -138,16 +155,18 @@ export function Appearance({ S, refresh }: { S: CampState; refresh: () => void }
           </LookGroup>
         </LookSheet>
       )}
-      <Row label="Decorations" wide help={<>Only for looks: snow, bats or confetti, a string of lights, a tint on the orb, and a little visitor who drops by now and then to do an odd job, on top of any theme pack and colours. Nothing the {w("crew")} reads or writes changes, and the choice is kept in this browser. To rename the {w("crew")} to match, choose the theme pack of the same name. If your system asks for less motion, nothing moves.</>}>
+      <Row label="Decorations" wide help={<>Only for looks: snow, bats or confetti, something hung under the top bar (the little pictures down each card choose what), a tint on the orb, and a little visitor who drops by now and then to do an odd job, on top of any theme pack and colours. Nothing the {w("crew")} reads or writes changes, and the choice is kept in this browser. To rename the {w("crew")} to match, choose the theme pack of the same name. If your system asks for less motion, nothing moves.</>}>
         <LookNow art={decorNow.art} name={decorNow.name} about={decorAbout} change="Change decorations" onChange={() => setSheet("decor")} />
       </Row>
       {sheet === "decor" && (
         <LookSheet title="Decorations" onClose={closeSheet}>
           <LookGroup label="Decorations">
-            {decors.map((d) => (
-              <LookCard key={d.id || "off"} className="decor" art={d.art} name={d.name} about={d.when} title={d.about} on={season === d.id}
-                onPick={() => { setSeasonShown(d.id); setSeason(d.id); }} />
-            ))}
+            {decors.map((d) => {
+              const card = <LookCard key={d.id || "off"} className="decor" art={d.art} name={d.name} about={d.when} title={d.about} on={season === d.id}
+                onPick={() => { setSeasonShown(d.id); setSeason(d.id); }} />;
+              // A decoration's top bar choices sit down the card's right side, as small pictures.
+              return d.id && d.id !== "auto" && GARLANDS[d.id] ? <span key={d.id} className="look-pair decor-pair">{card}<GarlandPick season={d.id} name={d.name} /></span> : card;
+            })}
           </LookGroup>
         </LookSheet>
       )}

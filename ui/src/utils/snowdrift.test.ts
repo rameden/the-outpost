@@ -35,7 +35,7 @@ describe("snowDepth", () => {
 
 describe("seasonProgress", () => {
   it("works for a season inside one year, and has nothing for one with no dates", () => {
-    const s = { id: "x", name: "X", about: "", from: "03-01", to: "03-11", effect: null, lights: false };
+    const s = { id: "x", name: "X", about: "", from: "03-01", to: "03-11", effect: null };
     expect(seasonProgress(s, on(2026, 3, 6))).toBeCloseTo(0.5);
     expect(seasonProgress(s, on(2026, 3, 12))).toBeNull();
     expect(seasonProgress({ ...s, from: undefined, to: undefined }, on(2026, 3, 6))).toBeNull();

@@ -1,0 +1,104 @@
+/* ---------- What hangs under the top bar ----------
+   The strips a decoration can hang instead of its lights (components/Garlands.tsx; which ones each
+   offers is utils/garlands.ts, which is on is Settings → Appearance). Hung like the lights
+   (.decor-lights, in decorations.css). Each piece's colour is --p, by its place in a run of four
+   (.k0 to .k3); the part that wears it is .dp (filled) or .dps (stroked). A worker's piece takes their
+   colour (--c) and blinks. The motion is gentle, each piece on its own clock (--tw-len, --tw-at), and
+   none of it runs for less motion. */
+.decor-strip svg { overflow: visible; }
+.decor-strip .dp { fill: var(--p, var(--muted)); }
+.decor-strip .dps { fill: none; stroke: var(--p, var(--muted)); stroke-width: 1.1; stroke-linejoin: round; }
+.decor-strip .decor-line { stroke: var(--strip-line, var(--border-strong)); stroke-width: 1.2; }
+.decor-strip .decor-thread { stroke: var(--strip-thread, var(--border-strong)); stroke-width: .6; }
+.decor-strip .decor-piece { transform-box: fill-box; transform-origin: 50% 0; }
+:root .decor-strip .decor-piece.busy { --p: var(--c, var(--accent)); pointer-events: auto; }
+
+/* Spring: pastel bunting, a daisy chain on a green stem, blossoms on threads. */
+.decor-strip[data-kind="bunting"] .k0 { --p: #f4a6c4; } .decor-strip[data-kind="bunting"] .k1 { --p: #f7d64a; }
+.decor-strip[data-kind="bunting"] .k2 { --p: #b9e3a0; } .decor-strip[data-kind="bunting"] .k3 { --p: #c8a5ec; }
+.decor-strip[data-kind="daisies"] { --strip-line: #5a9e4a; --p: #fff; }
+.decor-strip[data-kind="daisies"] .k1 { --p: #fdeef4; }
+.decor-strip[data-kind="daisies"] .dp { stroke: #cfc8b4; stroke-width: .6; }
+.decor-strip[data-kind="daisies"] .decor-line { stroke-width: 1.6; }
+.decor-strip .decor-eye { fill: #f2c230; }
+.decor-strip[data-kind="blossoms"] { --strip-thread: #8fae7e; }
+.decor-strip[data-kind="blossoms"] .k0, .decor-strip[data-kind="blossoms"] .k3 { --p: #f4a6c4; }
+.decor-strip[data-kind="blossoms"] .k1 { --p: #c8a5ec; } .decor-strip[data-kind="blossoms"] .k2 { --p: #f9d0df; }
+.decor-strip[data-kind="blossoms"] .decor-eye { fill: #fff3a0; }
+
+/* Autumn: leaves on twine, acorns and pinecones by turns, paper lanterns. */
+.decor-strip:is([data-kind="leaves"], [data-kind="acorns"]) { --strip-line: #8a5a2b; }
+.decor-strip[data-kind="leaves"] .k0 { --p: #c8402f; } .decor-strip[data-kind="leaves"] .k1 { --p: #e07a26; }
+.decor-strip[data-kind="leaves"] .k2 { --p: #e8b23a; } .decor-strip[data-kind="leaves"] .k3 { --p: #8a5a2b; }
+.decor-strip[data-kind="acorns"] .k0 { --p: #c08f52; } .decor-strip[data-kind="acorns"] .k2 { --p: #b5793f; }
+.decor-strip[data-kind="acorns"] .k1 { --p: #7a4e2a; } .decor-strip[data-kind="acorns"] .k3 { --p: #8a5a33; }
+.decor-strip .decor-stalk { stroke: #6b4423; stroke-width: 1; }
+.decor-strip .decor-acorn-cap { fill: #6b4423; }
+.decor-strip .decor-scales { stroke: #4a2c14; stroke-width: .7; }
+.decor-strip[data-kind="lanterns"] .k0, .decor-strip[data-kind="lanterns"] .k3 { --p: #e07a26; }
+.decor-strip[data-kind="lanterns"] .k1 { --p: #e8b23a; } .decor-strip[data-kind="lanterns"] .k2 { --p: #c8402f; }
+.decor-strip[data-kind="lanterns"] .dp { filter: drop-shadow(0 0 2px var(--p)); }
+.decor-strip .decor-lantern-cap { fill: #6b3816; }
+.decor-strip .decor-rib { stroke: rgb(0 0 0 / .18); stroke-width: .6; }
+
+/* Halloween: jack-o'-lanterns, cobwebs with spiders, paper bats. */
+:root { --spook-1: #6b3a8f; --spook-2: #4a2a6b; --spook-web: #a58cc0; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --spook-1: #b38ad9; --spook-2: #8d68b8; --spook-web: #8a74a6; } }
+:root[data-theme="dark"] { --spook-1: #b38ad9; --spook-2: #8d68b8; --spook-web: #8a74a6; }
+.decor-strip[data-kind="pumpkins"] { --p: #f08a1c; }
+.decor-strip .decor-stalk-green { fill: #3d7a2a; }
+.decor-strip .decor-face { fill: #3a1a05; }
+.decor-strip:is([data-kind="webs"], [data-kind="bats"]) { --strip-thread: var(--spook-web); --p: var(--spook-1); }
+.decor-strip[data-kind="bats"] :is(.k1, .k3) { --p: var(--spook-2); }
+.decor-strip .decor-web { fill: none; stroke: var(--spook-web); stroke-width: .55; }
+.decor-strip .decor-legs { fill: none; stroke: var(--p); stroke-width: .7; }
+
+/* Winter: icicles that each catch the light now and then. */
+.decor-strip[data-kind="icicles"] { --strip-line: #8cc8e4; --p: #e3f5fd; }
+.decor-strip[data-kind="icicles"] .dp { stroke: #8cc8e4; stroke-width: .5; stroke-linejoin: round; }
+.decor-strip .decor-ice-glint { stroke: #fff; stroke-width: .8; stroke-linecap: round; opacity: 0; }
+
+/* New Year: gold and silver tinsel, stars on threads, disco balls. */
+.decor-strip[data-kind="tinsel"] { --strip-line: #e8b923; }
+.decor-strip[data-kind="tinsel"] .decor-line { stroke-width: 1.8; }
+.decor-strip:is([data-kind="tinsel"], [data-kind="stars"]) :is(.k0, .k2) { --p: #e8b923; }
+.decor-strip:is([data-kind="tinsel"], [data-kind="stars"]) :is(.k1, .k3) { --p: #c4c8d4; }
+.decor-strip[data-kind="stars"] { --strip-thread: #c9b26a; }
+.decor-strip[data-kind="disco"] { --strip-thread: #8a8fa0; --p: #b8bcc8; }
+.decor-strip .decor-facets { stroke: #8a8fa0; stroke-width: .5; }
+.decor-strip .decor-sparkle { fill: #fff; }
+
+/* Retro Arcade: a row of pixel invaders, a health bar of pixel hearts. */
+.decor-strip[data-kind="invaders"] .k0 { --p: #ff3fb4; } .decor-strip[data-kind="invaders"] .k1 { --p: #3ff0ff; }
+.decor-strip[data-kind="invaders"] .k2 { --p: #a6ff3f; } .decor-strip[data-kind="invaders"] .k3 { --p: #ffe23f; }
+.decor-strip[data-kind="hearts"] { --p: #ff3fb4; }
+.decor-strip:is([data-kind="invaders"], [data-kind="hearts"]) .dp { shape-rendering: crispEdges; }
+
+@media (prefers-reduced-motion: no-preference) {
+  /* What sways from where it hangs. */
+  .decor-strip:is([data-kind="bunting"], [data-kind="blossoms"], [data-kind="leaves"], [data-kind="acorns"], [data-kind="lanterns"], [data-kind="stars"], [data-kind="disco"]) .decor-piece {
+    animation: strip-sway var(--tw-len, 3s) ease-in-out var(--tw-at, 0s) infinite alternate; }
+  /* What glows and flickers. */
+  .decor-strip:is([data-kind="lanterns"], [data-kind="pumpkins"]) .decor-piece:not(.busy) .dp { animation: strip-flicker var(--tw-len, 3s) ease-in-out var(--tw-at, 0s) infinite; }
+  .decor-strip[data-kind="stars"] .decor-piece:not(.busy) .dp, .decor-strip[data-kind="tinsel"] .decor-piece:not(.busy) .dps { animation: strip-twinkle var(--tw-len, 3s) ease-in-out var(--tw-at, 0s) infinite; }
+  .decor-strip .decor-sparkle, .decor-strip .decor-ice-glint { animation: decor-glint calc(var(--tw-len, 3s) + 1.5s) ease-out var(--tw-at, 0s) infinite; }
+  /* A spider lets itself down a little and climbs back; a bat flaps. */
+  .decor-strip .decor-dangle .decor-thread { transform-box: fill-box; transform-origin: 50% 0; animation: strip-reel var(--tw-len, 3s) ease-in-out var(--tw-at, 0s) infinite alternate; }
+  .decor-strip .decor-dangle .decor-spider { animation: strip-bob var(--tw-len, 3s) ease-in-out var(--tw-at, 0s) infinite alternate; }
+  .decor-strip .decor-flap { transform-box: fill-box; transform-origin: 50% 50%; animation: strip-flap .9s ease-in-out var(--tw-at, 0s) infinite alternate; }
+  /* The invaders march side to side, all together, a step at a time. */
+  .decor-strip[data-kind="invaders"] .decor-row { animation: strip-march 4s steps(4, jump-none) infinite alternate; }
+  .decor-strip[data-kind="hearts"] .decor-piece:not(.busy) { transform-origin: 50% 50%; animation: strip-beat var(--tw-len, 3s) ease-in-out var(--tw-at, 0s) infinite; }
+  /* A worker's piece blinks in their colour. */
+  :root .decor-strip .decor-piece.busy :is(.dp, .dps) { animation: decor-blink 1.1s steps(2, jump-none) infinite; }
+}
+@keyframes strip-sway { from { transform: rotate(-4deg); } to { transform: rotate(4deg); } }
+@keyframes strip-flicker { 0%, 100% { opacity: 1; } 40% { opacity: .82; } 46% { opacity: .95; } 60% { opacity: .78; } }
+@keyframes strip-twinkle { 0%, 100% { opacity: 1; } 50% { opacity: .45; } }
+@keyframes strip-reel { from { transform: scaleY(1); } to { transform: scaleY(calc(1 + 3 / var(--drop, 6))); } }
+@keyframes strip-bob { from { transform: translateY(0); } to { transform: translateY(3px); } }
+@keyframes strip-flap { from { transform: scaleX(1); } to { transform: scaleX(.55); } }
+@keyframes strip-march { from { transform: translateX(-4px); } to { transform: translateX(4px); } }
+@keyframes strip-beat { 0%, 70%, 100% { transform: scale(1); } 80% { transform: scale(1.12); } }
+/* A TETRIS! sets the arcade's strips flashing through the neon colours too (decorations.css). */
+:root[data-arcade-flash] .decor-strip .dp { animation: arcade-flash .32s steps(4, jump-none) infinite; filter: drop-shadow(0 0 3px currentColor); }

@@ -28,7 +28,7 @@ test("Appearance has a Decorations row right under the colours: only for looks, 
   expect(row.querySelector(".look-now")?.textContent).toBe("–OffNo decorations.Change");
 
   const group = within(open("decorations")).getByRole("group", { name: "Decorations" });
-  const pressed = () => Array.from(group.querySelectorAll("button")).map((b) => `${cardName(b)}:${b.getAttribute("aria-pressed")}`);
+  const pressed = () => Array.from(group.querySelectorAll(".look-card")).map((b) => `${cardName(b)}:${b.getAttribute("aria-pressed")}`);
   expect(pressed()).toEqual(["Off:true", "Follow the calendar:false", "Spring:false", "Autumn:false", "Halloween:false", "Winter:false", "New Year:false", "Retro Arcade:false"]);
   // Each card has its falling thing and says when it's in season; the whole story is its title.
   const winter = within(group).getByRole("button", { name: /Winter/ });
@@ -186,6 +186,29 @@ test("Appearance can make a decoration ambient, only while one is on: kept in th
   expect([all.getAttribute("aria-pressed"), ambient.getAttribute("aria-pressed"), screen.queryByRole("slider"), localStorage.getItem("camp-decor-ambient")]).toEqual(["false", "true", null, "1"]);
   act(() => { fireEvent.click(all); });
   expect([screen.getAllByRole("slider").length, localStorage.getItem("camp-decor-ambient")]).toEqual([2, "0"]);
+  expect(posts).toEqual([]);
+  localStorage.clear();
+});
+
+test("each decoration's card has its top bar choices down its right side, as pictures: choosing one changes what it hangs, not which decoration is on", () => {
+  localStorage.clear();
+  show("appearance");
+  const sheet = open("decorations");
+  const picks = (name: string) => within(sheet).getByRole("group", { name: `What ${name} hangs under the top bar` });
+  const pressed = (name: string) => Array.from(picks(name).querySelectorAll("button")).map((b) => `${b.getAttribute("aria-label")}:${b.getAttribute("aria-pressed")}`);
+  expect(pressed("Winter")).toEqual(["Lights:true", "Garland:false", "Icicles:false"]);
+  expect(pressed("Halloween")).toEqual(["Lights:true", "Pumpkins:false", "Cobwebs:false", "Paper bats:false"]);
+  expect(picks("Spring").querySelectorAll("svg").length).toBe(3);
+  // Off and Follow the calendar have none.
+  expect(within(sheet).queryByRole("group", { name: /What (Off|Follow the calendar) hangs/ })).toBeNull();
+  act(() => { fireEvent.click(within(picks("Winter")).getByRole("button", { name: "Icicles" })); });
+  expect([pressed("Winter"), localStorage.getItem("camp-garland-winter"), localStorage.getItem("camp-season")]).toEqual([["Lights:false", "Garland:false", "Icicles:true"], "icicles", null]);
+  // Each decoration keeps its own: Spring's choice leaves Winter's be.
+  act(() => { fireEvent.click(within(picks("Spring")).getByRole("button", { name: "Blossoms" })); });
+  expect([localStorage.getItem("camp-garland-spring"), localStorage.getItem("camp-garland-winter")]).toEqual(["blossoms", "icicles"]);
+  // There's no separate line for it under Decorations.
+  done();
+  expect(screen.queryByRole("group", { name: /hangs under the top bar/ })).toBeNull();
   expect(posts).toEqual([]);
   localStorage.clear();
 });

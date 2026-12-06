@@ -30,7 +30,7 @@ test("where two windows overlap the shorter one wins: New Year's two days, insid
 });
 
 test("the six, in the year's order: named, described, with something falling, and someone who drops by", () => {
-  expect(SEASONS.map((s) => [s.id, s.effect, s.lights])).toEqual([["spring", "petals", false], ["autumn", "leaves", false], ["halloween", "bats", true], ["winter", "snow", true], ["newyear", "confetti", true], ["arcade", "pixels", true]]);
+  expect(SEASONS.map((s) => [s.id, s.effect])).toEqual([["spring", "petals"], ["autumn", "leaves"], ["halloween", "bats"], ["winter", "snow"], ["newyear", "confetti"], ["arcade", "pixels"]]);
   expect(SEASONS.map((s) => [s.id, seasonById(s.id)?.visitors])).toEqual([["spring", "bunnies"], ["autumn", "critters"], ["halloween", "spooks"], ["winter", "elves"], ["newyear", "dwarves"], ["arcade", "sprites"]]); // who drops by
   for (const s of ALL_SEASONS) {
     expect(s.name.length > 0 && s.about.length > 0).toBe(true);
