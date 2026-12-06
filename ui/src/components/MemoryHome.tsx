@@ -1,7 +1,8 @@
-// The Memory page: everything the camp remembers, in one place, in three views. List is the
-// lines (how many suggestions are waiting in the Inbox, you, each crew member's memory, each project's notes) and the
-// wiki's pages: where you read, change and forget them. Map is the constellation (every line
+// The Memory page: everything the camp remembers, in one place, in four views. List is the
+// lines (how many suggestions are waiting in the Inbox, you, each crew member's memory, each project's notes):
+// where you read, change and forget them. Map is the constellation (every line
 // a star), drawn in the page and taken full screen from there. By member is one crew member's memory on its own.
+// Wiki is the wiki's pages; a page being read or written takes the whole page.
 // The two switches for how memory is looked after stay in Settings → Memory.
 
 import { Suspense } from "react";
@@ -20,9 +21,10 @@ import { WikiHome } from "./Wiki.tsx";
 const Constellation = lazyView(() => import("../constellation/Constellation.tsx").then((m) => ({ default: m.Constellation })));
 
 const TABS: PageTab<MemoryTab>[] = [
-  { id: "list", label: "List", title: "Every line and every wiki page: read, change, forget" },
+  { id: "list", label: "List", title: "Every remembered line: read, change, forget" },
   { id: "map", label: "Map", title: "Every line as a star on a map: the constellation" },
   { id: "member", label: "By member", get title() { return `One ${w("crew")} member's memory`; } },
+  { id: "wiki", label: "Wiki", get title() { return `What the ${w("camp")} knows between conversations: facts and notes`; } },
 ];
 
 export function MemoryHome({ S, tab, member, page, setView, refresh, mapFull = false, onMapFull, onOpenConversation, onOpenSettings, onOpenInbox }: {
@@ -33,7 +35,7 @@ export function MemoryHome({ S, tab, member, page, setView, refresh, mapFull = f
   onOpenConversation: (id: string) => void;            // a conversation a line came from or was used in
   onOpenInbox?: () => void; // where what's waiting for you is answered: Activity → Inbox
 }) {
-  const open = (path: string | null) => setView(path ? { kind: "memory", tab: "list", page: path } : { kind: "memory", tab: "list" });
+  const open = (path: string | null) => setView(path ? { kind: "memory", tab: "wiki", page: path } : { kind: "memory", tab: "wiki" });
   if (page) return <WikiHome S={S} open={page} onOpen={open} refresh={refresh} />; // a page being read or written takes the whole page
   const who = S.characters.find((c) => c.id === member) ?? S.characters[0];
   const lines = (S.memory ?? []).reduce((n, p) => n + p.lines.length, 0);
@@ -52,9 +54,9 @@ export function MemoryHome({ S, tab, member, page, setView, refresh, mapFull = f
           <>
             <p className="set-note">Only the newest part of each memory fits in a prompt; the rest is still on disk, and the {w("crew")} can search it with <code>recall</code> (along with past sessions, this project's earlier conversations and the wiki).</p>
             <MemoryLines S={S} refresh={refresh} onOpenInbox={onOpenInbox} />
-            <h3 className="page-sub">Wiki</h3>
-            <WikiHome S={S} open={undefined} onOpen={open} refresh={refresh} embedded />
           </>
+        ) : tab === "wiki" ? (
+          <WikiHome S={S} open={undefined} onOpen={open} refresh={refresh} embedded />
         ) : tab === "map" ? (
           <div className="memory-map">
             <p className="set-note">Every remembered line is a star, grouped by where it lives: see what's alike and what gets used, and pin, forget or merge from here.</p>

@@ -1,4 +1,4 @@
-// The Memory page: List (the lines and the wiki together), Map (the constellation, drawn in the page) and By member.
+// The Memory page: List (the lines), Map (the constellation, drawn in the page), By member and Wiki.
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
 import type { CampState, MemoryPlace } from "../types/camp.ts";
@@ -16,20 +16,27 @@ const S = {
   settings: { memoryCare: { tidy: true, suggest: false } },
 } as unknown as CampState;
 
-function show(tab: "list" | "map" | "member", over: { member?: string; page?: string; mapFull?: boolean } = {}) {
+function show(tab: "list" | "map" | "member" | "wiki", over: { member?: string; page?: string; mapFull?: boolean } = {}) {
   const setView = vi.fn(), onMapFull = vi.fn(), onOpenConversation = vi.fn(), onOpenSettings = vi.fn();
   render(<MemoryHome S={S} tab={tab} setView={setView} refresh={vi.fn()} onMapFull={onMapFull} onOpenConversation={onOpenConversation} onOpenSettings={onOpenSettings} {...over} />);
   return { setView, onMapFull, onOpenConversation, onOpenSettings };
 }
 
-test("List: the lines of every place and the wiki's pages, in one page", () => {
-  const { setView } = show("list");
-  expect(within(screen.getByRole("tablist", { name: "Memory" })).getAllByRole("tab").map((t) => t.textContent)).toEqual(["List", "Map", "By member"]);
+test("List: the lines of every place, and no wiki (it has a tab of its own)", () => {
+  show("list");
+  expect(within(screen.getByRole("tablist", { name: "Memory" })).getAllByRole("tab").map((t) => t.textContent)).toEqual(["List", "Map", "By member", "Wiki"]);
   expect(screen.getByRole("region", { name: "About you" })).toBeTruthy();
   expect(screen.getByRole("region", { name: "Scribe's memory" })).toBeTruthy();
   expect(screen.getByRole("region", { name: "Scout's memory" })).toBeTruthy();
+  expect(screen.queryByRole("button", { name: /release-process/ })).toBeNull();
+});
+
+test("Wiki: the wiki's pages on a tab of their own, and a card opens its page", () => {
+  const { setView } = show("wiki");
+  expect(screen.getByRole("tab", { name: "Wiki" }).getAttribute("aria-selected")).toBe("true");
+  expect(screen.queryByRole("region", { name: "About you" })).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: /release-process/ }));
-  expect(setView).toHaveBeenCalledWith({ kind: "memory", tab: "list", page: "camp/wiki/facts/release-process.md" });
+  expect(setView).toHaveBeenCalledWith({ kind: "memory", tab: "wiki", page: "camp/wiki/facts/release-process.md" });
 });
 
 test("Map: the constellation is drawn in the page, goes over the whole page when asked, and its draft to review is on List", async () => {
@@ -97,10 +104,10 @@ test("switching to By member carries a member with it; Settings is a click away"
   expect(onOpenSettings).toHaveBeenCalled();
 });
 
-test("a wiki page being read takes the page, and Back returns to the list", () => {
+test("a wiki page being read takes the page, and Back returns to the Wiki tab", () => {
   vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ text: "---\nsummary: x\n---\nBody" }))));
-  const { setView } = show("list", { page: "camp/wiki/facts/release-process.md" });
+  const { setView } = show("wiki", { page: "camp/wiki/facts/release-process.md" });
   fireEvent.click(screen.getByRole("button", { name: "← All pages" }));
-  expect(setView).toHaveBeenCalledWith({ kind: "memory", tab: "list" });
+  expect(setView).toHaveBeenCalledWith({ kind: "memory", tab: "wiki" });
   vi.unstubAllGlobals();
 });

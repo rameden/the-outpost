@@ -122,7 +122,7 @@ export function useCommands({ store, composer, refresh, nav, panels, conversatio
     folders: () => openSettings("folders"),
     tickets: () => { setSettings(null); setView({ kind: "tickets" }); },
     memory: (arg) => { setSettings(null); setView(arg.trim() ? { kind: "memory", tab: "member", member: arg.trim() } : { kind: "memory" }); },
-    wiki: () => { setSettings(null); setView({ kind: "memory" }); },
+    wiki: () => { setSettings(null); setView({ kind: "memory", tab: "wiki" }); },
     constellation: () => openMap(),
     ticket: () => setWizard({}),
     // The message box reads what's typed after /goal itself (goal.ts): from the palette, it starts there.
