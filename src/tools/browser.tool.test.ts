@@ -270,6 +270,9 @@ const until = async <T>(what: string, check: () => T | undefined | false | Promi
   }
 };
 
+// The title a crew member's page has this moment (Chrome doesn't always say when one changes after the page has loaded).
+const titleNow = async (id = "wizard") => String((await (await B.crewDriver({ id, name: "Test Pilot" })).send("Runtime.evaluate", { expression: "document.title", returnByValue: true }).catch(() => undefined))?.result?.value ?? "");
+
 test("the outpost's own page is never opened by a crew member: asked for, redirected to, or sent to by a page", { skip: NO_CHROME, timeout: 90_000 }, async () => {
   const was = process.env.CAMP_PORT;
   process.env.CAMP_PORT = String(ownPort); // (what the server goes by: this outpost's own port)
@@ -348,8 +351,10 @@ test("the outpost's own page is never opened by a crew member: asked for, redire
     // A WebSocket is never opened to it: not from the page, a worker of its, or a frame from another
     // site. Nothing is said to the outpost's page and nothing it says is heard, and the page stays.
     await t.browser_open({ url: `${at}/sock` });
-    await until("each socket to have failed", () => /^Socks /.test(B.crewPage("wizard")?.title ?? ""), () => `the page's title was "${B.crewPage("wizard")?.title}"`);
-    assert.equal(B.crewPage("wizard")?.title, "Socks page=failed worker=failed frame=failed");
+    // (Asked of the page itself: the worker may answer after the page has loaded, and Chrome doesn't always say when the title changes then.)
+    let sockTitle = "";
+    await until("each socket to have failed", async () => /^Socks /.test(sockTitle = await titleNow()), () => `the page's title was "${sockTitle}"`);
+    assert.equal(sockTitle, "Socks page=failed worker=failed frame=failed");
     assert.match(text(await t.browser_read({})), /Sockets/, "a page isn't turned back for a socket it couldn't open");
     assert.deepEqual([ownSockets, ownSocketSaid, relayed, ownAsked], [0, 0, 0, 0], "no handshake, nothing sent, nothing passed on");
 
@@ -360,9 +365,6 @@ test("the outpost's own page is never opened by a crew member: asked for, redire
     B.stopBrowser();
   } finally { if (was === undefined) delete process.env.CAMP_PORT; else process.env.CAMP_PORT = was; }
 });
-
-// The title a crew member's page has this moment (Chrome doesn't always say when one changes after the page has loaded).
-const titleNow = async (id = "wizard") => String((await (await B.crewDriver({ id, name: "Test Pilot" })).send("Runtime.evaluate", { expression: "document.title", returnByValue: true }).catch(() => undefined))?.result?.value ?? "");
 
 test("nothing reaches the outpost's own page after its asker has gone: a frame taken away or pointed elsewhere, a tab that closes itself or is closed", { skip: NO_CHROME, timeout: 90_000 }, async () => {
   const was = process.env.CAMP_PORT;
