@@ -22,6 +22,7 @@ beforeEach(() => {
   state = { available: true, running: true, tabs: [], driver: { kind: "you" }, bookmarks: [] };
   answers = {}; posts.length = 0; streams.length = 0;
   localStorage.clear();
+  vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null); // (the empty screen's sky: jsdom draws nothing)
   vi.stubGlobal("EventSource", class {
     me: (typeof streams)[number];
     constructor(url: string) { this.me = { url, listeners: {}, closed: false }; streams.push(this.me); }
@@ -73,7 +74,7 @@ beforeEach(() => {
     return json({ ok: true });
   }));
 });
-afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 
 const tabs = () => screen.queryAllByRole("tab").map((t) => `${t.textContent}${t.getAttribute("aria-selected") === "true" ? " *" : ""}`);
 const address = () => screen.getByRole("combobox", { name: "Address" }) as HTMLInputElement;
@@ -95,6 +96,24 @@ test("a fresh panel has no tabs and the address bar ready; the first Enter opens
   expect(address().value).toBe("http://localhost:5173/");
   await vi.waitFor(() => expect(streams.at(-1)?.url).toContain("/api/browser/stream?tab=t1"));
   expect(streams[0].closed).toBe(true);
+});
+
+test("with no page open, the dev servers, this project's last page and recent addresses are offered to go straight to", async () => {
+  answers["/api/browser/servers"] = { status: 200, body: { servers: [{ port: 3000, url: "http://localhost:3000/", command: "npm run dev", from: "terminal" }] } };
+  localStorage.setItem("camp-browser-recent", JSON.stringify(["https://example.com/", "http://localhost:3000/", "https://a.test/", "https://b.test/", "https://c.test/"]));
+  localStorage.setItem("camp-browser-last:p1", "http://localhost:5173/settings");
+  render(<BrowserPanel onHide={() => {}} project="p1" />);
+  const places = await screen.findByRole("group", { name: "Go back to" });
+  await vi.waitFor(() => expect(within(places).getAllByRole("button").map((b) => b.textContent))
+    .toEqual(["localhost:3000", "localhost:5173/settings", "example.com", "a.test"]));
+  fireEvent.click(within(places).getByRole("button", { name: "localhost:5173/settings" }));
+  await vi.waitFor(() => expect(posts[0]).toEqual({ path: "/api/browser/open", body: { url: "http://localhost:5173/settings" } }));
+});
+
+test("with no page open and nowhere been, there's nothing to go back to", async () => {
+  render(<BrowserPanel onHide={() => {}} />);
+  await screen.findByText("No page open");
+  expect(screen.queryByRole("group", { name: "Go back to" })).toBeNull();
 });
 
 test("a panel with no tabs shows a tab opened somewhere else as it comes to the front", async () => {

@@ -116,10 +116,31 @@
 .browser-view.fixed .browser-frame { flex: none; min-width: 0; min-height: 0; max-width: 100%; max-height: 100%; object-position: center; }
 .browser-wait { padding: 14px; font-size: 13px; color: var(--muted); }
 
-.browser-empty, .browser-off { display: flex; flex-direction: column; gap: 6px; padding: 18px 16px; font-size: 13px; color: var(--muted); }
+.browser-off { display: flex; flex-direction: column; gap: 6px; padding: 18px 16px; font-size: 13px; color: var(--muted); }
 .browser-empty b, .browser-off b { color: var(--text); font-size: 14px; }
 .browser-empty p, .browser-off p { margin: 0; max-width: 46ch; line-height: 1.5; }
 .browser-empty code, .browser-off code { font: 12px var(--mono); padding: 1px 4px; border-radius: 4px; background: var(--surface-2); color: var(--text); }
+
+/* No page open (browser/BrowserEmpty.tsx): drifting stars behind the mark, its outpost circling it,
+   and the words and places to go back to under it, all in the middle of the panel. */
+.browser-empty { position: relative; flex: 1; min-height: 0; overflow: hidden; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px; padding: 24px 16px; text-align: center; font-size: 13px; color: var(--muted); }
+.browser-empty-sky { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.browser-empty-words { position: relative; display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 12px 16px; border-radius: 12px; background: color-mix(in srgb, var(--bg) 80%, transparent); }
+.browser-empty-places { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; margin-top: 8px; }
+.browser-empty-place { max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 4px 10px; border: 1px solid var(--border-strong); border-radius: 6px; background: var(--surface); color: var(--text); font: 12px var(--mono); cursor: pointer; }
+.browser-empty-place:hover { border-color: var(--accent); }
+.browser-empty-place:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.browser-empty-orbit { position: relative; flex: none; width: clamp(120px, 28vh, 180px); height: auto; aspect-ratio: 1; }
+.browser-empty-orbit .orbit-ring { fill: none; stroke: var(--border-strong); stroke-width: 1; stroke-dasharray: 2 5; }
+.browser-empty-orbit .orbit-specks { fill: var(--faint); transform-origin: 100px 100px; animation: orbit-turn 40s linear infinite reverse; }
+.browser-empty-orbit .orbit-ink { fill: var(--wordmark); }
+.browser-empty-orbit .orbit-arc { fill: none; stroke: var(--wordmark); stroke-width: 8; }
+.browser-empty-orbit .orbit-sun { fill: var(--logo-dot); }
+.browser-empty-orbit .orbit-moon { transform-origin: 100px 100px; animation: orbit-turn 14s linear infinite; }
+.browser-empty-orbit .orbit-trail { fill: none; stroke: var(--logo-dot); stroke-width: 2; stroke-linecap: round; opacity: .55; }
+@keyframes orbit-turn { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .browser-empty-orbit .orbit-specks, .browser-empty-orbit .orbit-moon { animation: none; } }
+@media (max-height: 360px) { .browser-empty-orbit { display: none; } }
 
 /* ---------- The developer tools under the page (browser/DevTools.tsx) ----------
    A drawer as tall as its top edge is dragged: Console and Network tabs, a bar of filters, and the
