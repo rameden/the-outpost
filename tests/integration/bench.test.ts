@@ -125,3 +125,17 @@ test("bench, full crew: the plan is approved, the crew member sent runs its comm
   assert.equal(t.extra.crew_member, "quartermaster");
   assert.ok(t.subagent_trajectories?.some((s: any) => s.extra.crew_member === "artificer" && s.steps.some((x: any) => x.tool_calls?.[0]?.function_name === "bash")));
 });
+
+test("bench: --model puts the whole crew on that model (what Harbor's -m names)", async () => {
+  const { agentSettings, setAgentSettings } = await import("../../src/services/outposts/settings.service.ts");
+  const { CREW_IDS } = await import("../../src/services/crew/crew.service.ts");
+  assert.equal(bench("--model", "claude-haiku-5-5").model, "claude-haiku-5-5");
+  assert.deepEqual(parseArgs(["--model", "claude-haiku-5-5", "x"]), { error: "--model goes with --bench." });
+  script = () => ({ text: "REPORT: done." });
+  try {
+    const r = await runHeadless({ ...bench("--agent", "artificer", "--model", "claude-haiku-5-5"), task: "Say done." });
+    assert.equal(r.status, "done");
+    assert.ok(CREW_IDS.every((id) => agentSettings(id).model === "claude-haiku-5-5"));
+    assert.equal(api.seen[0].body.model, "claude-haiku-5-5");
+  } finally { for (const id of CREW_IDS) setAgentSettings(id, { model: null }); }
+});
