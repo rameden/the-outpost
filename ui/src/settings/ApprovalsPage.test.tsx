@@ -96,3 +96,16 @@ test("on the camp's own machine nothing on Approvals is held back", () => {
   expect((screen.getByRole("radio", { name: /God mode/ }) as HTMLInputElement).disabled).toBe(false);
   expect((screen.getAllByRole("checkbox") as HTMLInputElement[]).some((b) => b.disabled)).toBe(false);
 });
+
+test("the camp's own hooks: when a conversation starts or a message is sent, with no tools to pick", async () => {
+  const { refresh } = show("approvals");
+  await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Add hook" })); });
+  const when = screen.getByLabelText("When hook 1 runs") as HTMLSelectElement;
+  expect([...when.options].map((o) => o.textContent)).toEqual(["When a conversation starts", "When you send a message"]);
+  expect(screen.queryByLabelText("Tools hook 1 is for")).toBeNull();
+  fireEvent.change(when, { target: { value: "UserPromptSubmit" } });
+  fireEvent.change(screen.getByLabelText("Command of hook 1"), { target: { value: "  ./policy.sh " } });
+  await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Save hooks" })); });
+  expect(posts).toEqual([{ path: "/api/camp-hooks", body: { hooks: [{ event: "UserPromptSubmit", command: "./policy.sh" }] } }]);
+  expect(refresh).toHaveBeenCalledTimes(1);
+});

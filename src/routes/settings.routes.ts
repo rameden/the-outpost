@@ -9,7 +9,8 @@ import { forgetRunnerProbes, runnerConfig, runnerModel, type RunnerId } from "..
 import { runnerState, runnersState } from "../providers/runners.provider.js";
 import { runnerSettings, setRunnerSettings } from "../services/outposts/settings.service.js";
 import { w as word } from "../services/crew/words.service.js";
-import { drive, setDrive } from "../services/outposts/settings.service.js";
+import { drive, setDrive, setCampHooks } from "../services/outposts/settings.service.js";
+import { campHooks, cleanHooks, CAMP_HOOK_EVENTS } from "../services/run/hooks.service.js";
 import { phoneConfig } from "../services/integrations/phone.service.js";
 import { setAnthropicKey, approveProvider, connectProvider, disconnectProvider } from "../providers/providers.provider.js";
 import { connectVoice, disconnectVoice, listVoices, setVoice, speak } from "../services/integrations/voice.service.js";
@@ -168,6 +169,18 @@ export const settingsRoutes: Route[] = [
     if (body.on && !selfEditAllowed() && !fromHere(req)) throw refuse(403, onlyHere(`The ${word("crew")} is let into the ${word("camp")}'s own code`, "From here you can turn that off."));
     setSelfEdit(body.on);
     return send(res, 200, { ok: true, selfEdit: selfEditAllowed() });
+  }),
+
+  // The camp's own hooks, for every conversation (SessionStart, UserPromptSubmit: hooks.service.ts).
+  // They run as you without asking, so adding or changing one is done on this machine only, as a
+  // folder's hooks are; from anywhere else they can be taken away.
+  post("/api/camp-hooks", { hooks: sent }, ({ req, res, body }) => {
+    const hooks = cleanHooks(body.hooks, CAMP_HOOK_EVENTS);
+    const had = campHooks().map((h) => JSON.stringify(h));
+    if (!fromHere(req) && !hooks.every((h) => had.includes(JSON.stringify(h)))) throw refuse(403, onlyHere(`The ${word("camp")}'s hooks are added or changed`, "From here you can take them away."));
+    setCampHooks(hooks);
+    emit({ type: "changed", what: "settings" });
+    return send(res, 200, { ok: true, hooks: campHooks() });
   }),
 
   // Phone approvals through ntfy ({ topic, server, approve: [...] }); an empty topic turns it off.

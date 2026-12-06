@@ -48,6 +48,7 @@ export type SentRequest = {
   aside?: boolean;
   editable: boolean;
   goal?: { thread: string; set: string };
+  hookContext?: string; // what the camp's UserPromptSubmit hooks gave for this message (hooks.service.ts), for its run's system prompt
 };
 
 // One piece of work as kept on disk. request: only a message sent from the page has one; other

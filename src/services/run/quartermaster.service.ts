@@ -23,6 +23,7 @@ import { ticketsTool } from "../projects/tickets.service.js";
 import { requestDisplay, viewFileFor, type Attachment, type RequestContent } from "./attachments.service.js";
 import { ask } from "./ask.service.js";
 import { emit } from "./events.service.js";
+import { campHooksFor } from "./hooks.service.js";
 import { randomUUID } from "node:crypto";
 import { bringIntoScope, inScope, currentDepth, currentExpeditionId, currentLedger, currentQuestId, currentSignal, currentProjectId, currentThread, withExpedition, withQuest, withWorkspaces, type Steering, type Workspace } from "./context.service.js";
 import { noChecksNote } from "../projects/verify.service.js";
@@ -777,6 +778,14 @@ function buildQuartermaster(exp: Expedition, cost: Pick<AgentSpec, "model" | "ef
   };
 }
 
+// A new conversation (a message, a scheduled job, a trigger): the camp's SessionStart hooks
+// (hooks.service.ts). What they give goes into the system prompt of its first run.
+async function sessionStart(isNew: boolean, who: { name: string; emoji: string }): Promise<string | undefined> {
+  if (!isNew) return undefined;
+  const said = await campHooksFor("SessionStart", { source: "startup" }, { who: who.name, emoji: who.emoji, depth: 0 }).catch(() => null);
+  return said?.context ?? undefined;
+}
+
 // One expedition: the Quartermaster with its memory, recent sessions, and the skill catalog loaded.
 export async function runExpedition(
   task: RequestContent,
@@ -827,6 +836,7 @@ export async function runExpedition(
       // A worktree the camp just made gets its setup (installs…) before anyone works in it.
       const setup = await setUpWorkspaces(workspaces, { who: CREW.quartermaster.name, emoji: CREW.quartermaster.emoji });
       // A held plan being started: its steps go out as the list to fill in, as on approval.
+      const opening = await sessionStart(!thread, CREW.quartermaster);
       const held = opts.approvedPlan ? planSteps(opts.approvedPlan.text) : [];
       if (opts.approvedPlan) standPlan(exp, held);
       if (held.length >= 2) emit({ type: "plan", steps: held });
@@ -838,6 +848,7 @@ export async function runExpedition(
           `(see Dispatch). A skill under shared/ is everyone's. It's also what to check before proposing a skill, so you don't propose one twice.\n${skillCatalog()}` +
           (reviewOn ? `\n\n${say(REVIEW_RULE)}` : "") +
           (setup ? `\n\n${setup}\nMention a failed setup in your briefs: the ${w("crew")}'s checks and tests may fail because of it.` : "") +
+          (opening ? `\n\n${opening}` : "") +
           (opts.extraSystem ? `\n\n${opts.extraSystem}` : "") +
           (opts.approvedPlan ? `\n\n${heldPlanNote(opts.approvedPlan.text, held.length >= 2, held.some((s) => s.after?.length))}` : "") +
           (thread ? `\n\n${thread.history}` : ""),
@@ -953,7 +964,8 @@ export async function runChat(
   recordTurn({ ...turn, reply: "", status: "running" });
   try {
     const result = await withExpedition({ id, budget: where.budget, signal: opts.signal, steering: opts.steering, project: where.project, scope: where.scope, without: opts.without, model: opts.model, thread: turn.thread, replyTo: thread ? opts.replyTo : undefined }, () =>
-      runAgent(spec, task, { plain: true, source: "direct", extraSystem: [opts.extraSystem, thread?.history].filter(Boolean).join("\n\n") || undefined }));
+      sessionStart(!thread, spec).then((opening) =>
+        runAgent(spec, task, { plain: true, source: "direct", extraSystem: [opening, opts.extraSystem, thread?.history].filter(Boolean).join("\n\n") || undefined })));
     logQuest("expedition", spec.name, shown, started, result, undefined, where.project, id);
     recordTurn({ ...turn, reply: result.text, status: result.status });
     await leaveNothingRunning(id);
@@ -1010,7 +1022,8 @@ export async function runDirect(
         emit({ type: "notice", who: spec.name, emoji: spec.emoji, depth: 1, questId, text: `⏳ Waiting for ${holder}'s {quest} to finish in links/${folders.find((f) => f.root === root)?.name}: one {quest} at a time changes files in a folder.` }));
       try {
         const setup = await setUpWorkspaces(workspaces, { who: spec.name, emoji: spec.emoji });
-        const extraSystem = [setup, more.extraSystem, thread?.history].filter(Boolean).join("\n\n") || undefined;
+        const opening = await sessionStart(!thread, spec);
+        const extraSystem = [setup, opening, more.extraSystem, thread?.history].filter(Boolean).join("\n\n") || undefined;
         const { result: r, checks, text } = await questWithChecks(spec, questId,
           (task) => runAgent(spec, task ?? content, { depth: 1, source, extraSystem }),
           (run, task, from) => logQuest("quest", spec.name, task ?? shown, from, run, undefined, where.project));

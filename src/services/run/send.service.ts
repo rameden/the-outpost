@@ -22,6 +22,7 @@ import { isAutoChoice } from "../routing/routing.service.js";
 import { noteFollowup, recordSignal, sendsFindingsBack } from "../../stores/signals.store.js";
 import { oneTicket } from "../integrations/trackers.service.js";
 import { writeBackTo } from "../integrations/writeback.service.js";
+import { campHooksFor } from "./hooks.service.js";
 import { isTrue, optionalText, sent, strings, text as textOf, type Body } from "../../utils/body.js";
 import type { WorkspaceChoice } from "../projects/repos.service.js";
 import { endOf, enqueue, followResumed, inFlight, keepQueue, markPlanStarted, planStarted, queuedWork, runningWork, sentWork, threadBusy } from "./queue.service.js";
@@ -69,6 +70,15 @@ export async function sendMessage(body: Sent): Promise<Answer> {
   const direct = text.match(/^@(\w+)\s+([\s\S]+)$/) ?? (attachments.length ? text.match(/^@(\w+)$/) : null);
   let who = direct ? findCrew(direct[1]) : undefined;
   if (direct && !who) return answer(400, { error: `No ${word("crew")} member named "${direct[1]}"` });
+  // The camp's UserPromptSubmit hooks (hooks.service.ts), on a message you wrote (not a resume or a
+  // plan being started): they can add context for its run, or stop it here, with the reason in the feed.
+  let hookContext: string | undefined;
+  if (!resume && !held) {
+    const said = await campHooksFor("UserPromptSubmit", { prompt: text, session: body.replyTo, ...(body.replyTo ? { run: { expedition: body.replyTo } } : {}) },
+      { who: "Hooks", emoji: "🪝", depth: 0, ...(body.replyTo ? { expeditionId: body.replyTo } : {}) });
+    if (said.blocked) return answer(422, { error: `A hook stopped this message, so it wasn't sent (${said.blocked.command}): ${said.blocked.reason}`, blocked: true });
+    hookContext = said.context ?? undefined;
+  }
   const built = buildRequest(direct ? direct[2] ?? "Take a look at what I attached." : text, attachments);
   const attached = built.attached;
   // A follow-up: { replyTo: <expedition id> } continues that conversation with whoever it was
@@ -164,7 +174,7 @@ export async function sendMessage(body: Sent): Promise<Answer> {
     ...(target && target.id !== "quartermaster" ? { to: target.id } : {}), ...(direct ? { named: direct[1] } : {}),
     text, attachments, ...(replyTo ? { replyTo } : {}), ...(after ? { after } : {}), ...(thread ? { inThread: thread.thread } : {}),
     isNew, where, ...(workspaces ? { workspaces } : {}), ...(typeof body.review === "boolean" ? { review: body.review } : {}),
-    ...(held ? { plan: held } : {}), ...(aside ? { aside } : {}), editable: !held && !resume && !aside,
+    ...(held ? { plan: held } : {}), ...(aside ? { aside } : {}), editable: !held && !resume && !aside, ...(hookContext ? { hookContext } : {}),
   };
   const w = enqueue(sentWork(request, built));
   if (held) { markPlanStarted(held.ask); emit({ type: "plan_started", ask: held.ask, run: w.id }); }

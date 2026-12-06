@@ -141,6 +141,10 @@ export function sentWork(r: SentRequest, built?: { content: RequestContent; atta
   const where = r.where;
   // Worked out when it starts, not now: a chained request follows what its predecessor ended up doing.
   const chained = () => {
+    const c = chainedWork();
+    return r.hookContext ? { ...c, extraSystem: [r.hookContext, c.extraSystem].filter(Boolean).join("\n\n") } : c;
+  };
+  const chainedWork = () => {
     if (!r.after) return { workspaces: r.workspaces, links: where.links, extraSystem: undefined as string | undefined };
     const before = allTurns().find((t) => t.expedition === r.after);
     const named = new Set(loadLinks().map((l) => l.name));

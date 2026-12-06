@@ -3,7 +3,7 @@
 import { test, after, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
-import { enterSandbox } from "../helpers/sandbox.ts";
+import { enterSandbox, NEEDS_SH } from "../helpers/sandbox.ts";
 import { startFakeApi, isFirstTurn, type Reply } from "../helpers/fake-api.ts";
 
 enterSandbox("chat");
@@ -99,4 +99,47 @@ test("@quartermaster in a chat that's going puts the crew on that conversation, 
   assert.equal(api.seen[0].body.model === "claude-haiku-5-5", false); // the chat's model stays the chat's
   const t = threadFor("c4")!;
   assert.deepEqual([t.thread, t.agent, t.turns], ["c4", "quartermaster", 2]);
+});
+
+// ---------- The camp's own hooks: SessionStart and UserPromptSubmit (hooks.service.ts) ----------
+
+test("SessionStart: a new conversation's first run is told what the camp's hooks said; a reply runs none", { skip: NEEDS_SH }, async () => {
+  const { setCampHooks } = await import("../../src/services/outposts/settings.service.ts");
+  setCampHooks([{ event: "SessionStart", command: `node -e "console.log('On call this week: Sam.')"` }]);
+  after(() => setCampHooks([]));
+  script = () => ({ text: "Noted." });
+  await runChat("Who's on call?", { id: "ss1" });
+  assert.match(system(), /\[From one of the camp's SessionStart hooks .*\]\nOn call this week: Sam\./);
+  assert.ok(events.some((e) => e.type === "tool" && e.tool === "hook" && e.expeditionId === "ss1" && /^SessionStart:/.test(e.input)), "shown under the run");
+  api.seen.length = 0; events.length = 0;
+  await runChat("And next week?", { id: "ss2", replyTo: "ss1" });
+  assert.doesNotMatch(system(), /SessionStart hooks/);
+  assert.ok(!events.some((e) => e.type === "tool" && e.tool === "hook"));
+  setCampHooks([]);
+});
+
+test("UserPromptSubmit: a sent message's run gets what the hook added; exit 2 stops the message, nothing is queued, and the feed says why", { skip: NEEDS_SH }, async () => {
+  const { setCampHooks } = await import("../../src/services/outposts/settings.service.ts");
+  const { sendMessage } = await import("../../src/services/run/send.service.ts");
+  const { queuedWork, runningWork } = await import("../../src/services/run/queue.service.ts");
+  after(() => setCampHooks([]));
+  const send = (text: string) => sendMessage({ text } as any);
+
+  setCampHooks([{ event: "UserPromptSubmit", command: `node -e "const c = JSON.parse(require('fs').readFileSync(0, 'utf8')); console.log(JSON.stringify({ additionalContext: 'The message was: ' + c.prompt }))"` }]);
+  script = () => ({ text: "On it." });
+  const sent = await send("Tidy the changelog");
+  assert.equal(sent.status, 200);
+  const id = (sent.body as { id: string }).id;
+  for (let i = 0; i < 200 && !events.some((e) => e.type === "expedition_end" && e.id === id); i++) await new Promise((r) => setTimeout(r, 25));
+  assert.match(system(), /UserPromptSubmit hooks .*\]\nThe message was: Tidy the changelog/);
+
+  events.length = 0; api.seen.length = 0;
+  setCampHooks([{ event: "UserPromptSubmit", command: `node -e "process.stderr.write('No deploys on Fridays.'); process.exit(2)"` }]);
+  const stopped = await send("Deploy to production");
+  assert.equal(stopped.status, 422);
+  assert.match((stopped.body as { error: string }).error, /A hook stopped this message, so it wasn't sent .*: No deploys on Fridays\./);
+  assert.equal(queuedWork().length + runningWork().size, 0, "nothing queued");
+  assert.ok(events.some((e) => e.type === "notice" && /stopped your message[\s\S]*No deploys on Fridays/.test(e.text)), "the feed says why");
+  assert.equal(api.seen.length, 0, "no model was asked");
+  setCampHooks([]);
 });

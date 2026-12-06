@@ -41,6 +41,7 @@ type Settings = {
   shell?: ShellSettings;  // which shell commands run without asking (see shell.service.ts)
   runtime?: "claude-code" | "api";
   uploads?: { keepDays?: number }; // delete uploads nothing uses once they're this many days old (uploads.service.ts); never, unless set
+  hooks?: unknown[];       // the camp's own hooks, for every conversation: SessionStart, UserPromptSubmit (hooks.service.ts cleans them)
   compactAt?: number;      // the share of a model's context (0.3 to 0.95) at which a long run's transcript is compacted (compaction.service.ts); 0.7 unless set, 0 for never
   refusalFallback?: boolean; // on the API: a request a model declines is carried on by another Claude model (on unless false)
   parallel?: number;      // how many expeditions mission control runs at once (the rest wait)
@@ -589,6 +590,15 @@ export function setAdhdReplies(on: boolean) {
   else delete s.adhdReplies;
   save(s);
 }
+// The camp's own hooks (SessionStart, UserPromptSubmit), as saved: hooks.service.ts says which are kept.
+export const campHooksSaved = (): unknown[] => own(Array.isArray(read().hooks) ? read().hooks! : []);
+export function setCampHooks(hooks: unknown[]) {
+  const s = load();
+  if (hooks.length) s.hooks = hooks;
+  else delete s.hooks;
+  save(s);
+}
+
 export const selfEditAllowed = () => read().selfEdit === true;
 export function setSelfEdit(on: boolean) {
   const s = load();

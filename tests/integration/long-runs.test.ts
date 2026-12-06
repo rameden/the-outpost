@@ -127,6 +127,16 @@ test("the middle becomes a summary in fixed sections; the task, the latest turns
   assertWellFormed(again.messages, "after the second compaction");
 });
 
+test("what the PreCompact hooks asked to keep goes to the summariser, and into a summary made without one", async () => {
+  let prompt = "";
+  const done = await compact(transcript(14, { special: { 2: "submit_plan", 4: "remember" } }), { limit: 3_000, keepResults: 3, keep: "The billing API key lives in BILLING_KEY.", summarise: async (_s, p) => { prompt = p; return SUMMARY; } });
+  assert.ok(done && done.summarised > 0 && !done.fallback);
+  assert.match(prompt, /# Also keep \(from the project's PreCompact hooks\)[\s\S]*BILLING_KEY/);
+  const without = await compact(transcript(14), { limit: 600, keep: "The billing API key lives in BILLING_KEY.", summarise: async () => { throw new Error("down"); } });
+  assert.ok(without?.fallback);
+  assert.match((without.messages[0].content as any[])[1].text, /PreCompact hooks:\nThe billing API key lives in BILLING_KEY\./);
+});
+
 test("clearing tool results is enough when it makes room: no summary is asked for", async () => {
   let asked = 0;
   const done = await compact(transcript(14), { limit: 6_000, keepResults: 2, summarise: async () => { asked++; return SUMMARY; } });

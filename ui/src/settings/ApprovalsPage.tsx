@@ -8,6 +8,7 @@ import { ask } from "../components/Confirm.tsx";
 import { tryIt } from "../components/StatusLine.tsx";
 import { Row } from "./Row.tsx";
 import { Choices } from "./Choices.tsx";
+import { CampHooks } from "../panels/Connectors.tsx";
 
 // away: this browser isn't on the camp's own machine, where a rule can only be made stricter.
 // "shorter": the list may lose lines, not gain them (what's allowed); "longer": the other way
@@ -109,6 +110,9 @@ export function Approvals({ S, refresh }: { S: CampState; refresh: () => void })
         <label className="switch"><input type="checkbox" checked={st.selfEdit} disabled={away && !st.selfEdit}
           onChange={async (ev) => { const on = ev.target.checked; if (!on || await ask({ title: `Let the ${w("crew")} change the ${w("camp")}'s own source code?`, action: "Let them", danger: true })) void tryIt(() => api("/api/self-edit", { on }), refresh); }} /> {st.selfEdit ? "On" : "Off"}</label>
         {away && !st.selfEdit && onlyThere}
+      </Row>
+      <Row label="Hooks for every conversation" help={<>Commands the {w("camp")} runs by itself, as you, in its own folder: when a conversation starts (a message, a scheduled job, a trigger), or when you send a message, before it's queued. They get JSON on stdin, as Claude Code's hooks do (the message is <code>prompt</code>). What they print, or give as <code>additionalContext</code>, goes to the run as context; on a message, exit 2 (or <code>{'{"decision": "block", "reason": …}'}</code>) stops it, and the feed says why. Hooks for a folder's tool calls are in that folder's settings.</>} wide>
+        <CampHooks hooks={st.campHooks} refresh={refresh} away={away} />
       </Row>
     </>
   );
