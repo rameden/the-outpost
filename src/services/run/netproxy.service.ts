@@ -6,6 +6,9 @@
 //
 // It sees which host a connection is for, not what's sent (HTTPS stays encrypted end to end).
 // Hosts it refused are remembered for a while, so a failed command can say which ones it wanted.
+// A background process is pointed at the proxy with its id as the proxy's user name
+// (http://p3:x@127.0.0.1:port), which npm, curl, git and pip send along, so what was refused for
+// it is told to whoever listens (procs.service.ts puts it in that process's output).
 
 import http from "node:http";
 import net from "node:net";
@@ -24,14 +27,28 @@ export function hostAllowed(host: string, patterns: string[]): boolean {
 }
 export const allowedHosts = () => (shellSettings().allowHosts ?? []).filter(Boolean);
 
-const refused: { host: string; at: number }[] = [];
+const refused: { host: string; at: number; tag?: string }[] = [];
+const listeners = new Set<(host: string, tag: string) => void>();
+// Told of each host refused for a tagged command (a background process).
+export function onRefused(fn: (host: string, tag: string) => void): () => void {
+  listeners.add(fn);
+  return () => { listeners.delete(fn); };
+}
 // Hosts refused since `since` (ms), newest last, each once.
 export function refusedSince(since: number): string[] {
   return [...new Set(refused.filter((r) => r.at >= since).map((r) => r.host))];
 }
-function refuse(host: string) {
-  refused.push({ host, at: Date.now() });
+function refuse(host: string, tag?: string) {
+  refused.push({ host, at: Date.now(), ...(tag ? { tag } : {}) });
   if (refused.length > 200) refused.splice(0, refused.length - 200);
+  if (tag) for (const fn of [...listeners]) try { fn(host, tag); } catch { /* a listener's problem isn't the proxy's */ }
+}
+// The user name a command sent the proxy (the tag in its proxy URL), if any.
+export function tagOf(header: string | string[] | undefined): string | undefined {
+  const m = String(Array.isArray(header) ? header[0] : header ?? "").match(/^\s*basic\s+([a-z0-9+/=]+)\s*$/i);
+  if (!m) return undefined;
+  const user = Buffer.from(m[1], "base64").toString("utf8").split(":")[0];
+  return /^[\w-]{1,40}$/.test(user) ? user : undefined;
 }
 
 const splitHost = (target: string, fallbackPort: number): { host: string; port: number } => {
@@ -55,7 +72,9 @@ export function ensureProxy(): Promise<number> {
       // Plain HTTP through a proxy: the request line carries the whole URL.
       let url: URL;
       try { url = new URL(req.url ?? ""); } catch { res.writeHead(400).end("Bad request\n"); return; }
-      if (!hostAllowed(url.hostname, allowedHosts())) { refuse(url.hostname); res.writeHead(403).end(`${url.hostname} isn't on the sandbox's list of allowed hosts.\n`); return; }
+      const tag = tagOf(req.headers["proxy-authorization"]);
+      delete req.headers["proxy-authorization"]; // (it's the camp's, not for the far end)
+      if (!hostAllowed(url.hostname, allowedHosts())) { refuse(url.hostname, tag); res.writeHead(403).end(`${url.hostname} isn't on the sandbox's list of allowed hosts.\n`); return; }
       const up = http.request({ host: url.hostname, port: url.port || 80, path: url.pathname + url.search, method: req.method, headers: req.headers }, (r) => {
         r.on("error", () => { res.destroy(); }); // the far end went away mid-answer
         res.writeHead(r.statusCode ?? 502, r.headers);
@@ -71,7 +90,7 @@ export function ensureProxy(): Promise<number> {
       client.on("error", () => {});
       const { host, port } = splitHost(req.url ?? "", 443);
       if (!hostAllowed(host, allowedHosts())) {
-        refuse(host);
+        refuse(host, tagOf(req.headers["proxy-authorization"]));
         client.end(`HTTP/1.1 403 Forbidden\r\nContent-Type: text/plain\r\n\r\n${host} isn't on the sandbox's list of allowed hosts.\n`);
         return;
       }
@@ -91,9 +110,10 @@ export function ensureProxy(): Promise<number> {
   return started;
 }
 
-// What to add to a sandboxed command's environment so it goes through the proxy.
-export function proxyEnv(port: number): Record<string, string> {
-  const url = `http://127.0.0.1:${port}`;
+// What to add to a sandboxed command's environment so it goes through the proxy. tag: whose
+// connections they are (a background process's id), for the hosts it's refused.
+export function proxyEnv(port: number, tag?: string): Record<string, string> {
+  const url = tag && /^[\w-]{1,40}$/.test(tag) ? `http://${tag}:x@127.0.0.1:${port}` : `http://127.0.0.1:${port}`;
   return {
     HTTP_PROXY: url, HTTPS_PROXY: url, http_proxy: url, https_proxy: url, ALL_PROXY: url, all_proxy: url,
     npm_config_proxy: url, npm_config_https_proxy: url, PIP_PROXY: url,

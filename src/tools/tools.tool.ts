@@ -297,13 +297,13 @@ export type ShellOpts = { signal?: AbortSignal; timeoutMs?: number; cwd?: string
 // Starts a command the way every crew command starts: in a process group of its own, with the
 // camp's environment without its secrets, in the sandbox if it's given one. stdin: "pipe" for a
 // command that's written to (a hook's input, a background process), else closed.
-async function spawnShell(command: string, o: { cwd: string; sandbox?: SandboxPlan; env?: Record<string, string>; stdin: "pipe" | "ignore" }): Promise<ChildProcess> {
+async function spawnShell(command: string, o: { cwd: string; sandbox?: SandboxPlan; env?: Record<string, string>; stdin: "pipe" | "ignore"; proxyTag?: string }): Promise<ChildProcess> {
   // Every command gets the camp's environment without its secrets (API keys, tokens: see childEnv
   // in sandbox.service.ts), sandboxed or not. The owner can let a name through with CAMP_SHELL_ENV_ALLOW.
   let env = childEnv(o.env);
   // Sandboxed, with hosts you allow: through the camp's proxy (macOS; see netproxy.service.ts).
   if (o.sandbox && sandboxKind() === "seatbelt" && allowedHosts().length) {
-    try { env = { ...env, ...proxyEnv(await ensureProxy()) }; } catch { /* no proxy: no network, as before */ }
+    try { env = { ...env, ...proxyEnv(await ensureProxy(), o.proxyTag) }; } catch { /* no proxy: no network, as before */ }
   }
   const io = { cwd: o.cwd, detached: process.platform !== "win32", stdio: [o.stdin, "pipe", "pipe"] as ["pipe", "pipe", "pipe"], env, windowsHide: true };
   const box = o.sandbox ? sandboxed(command, o.sandbox) : null;
@@ -494,6 +494,14 @@ function listsWorktree(common: string, top: string): boolean {
 
 // God mode is for when you're here. A scheduled job has nobody watching and can be working from
 // what it read somewhere (a ticket, a page), so there it gets the sandbox instead.
+// Linux's sandbox (bubblewrap) gives each command a network of its own: a server started in it
+// listens where neither the browser nor another command can reach it. So a background process that
+// will serve (the default; listens: false says it won't) runs outside it, if the user agrees. Not
+// --share-net: that would hand every sandboxed command the whole network. macOS's sandbox lets a
+// command listen on localhost; Windows has none.
+export const mustLeaveSandbox = (o: { background?: unknown; listens?: unknown }, kind = sandboxKind()) =>
+  o.background === true && o.listens !== false && kind === "bwrap";
+const LISTEN_WHY = "It would run outside the sandbox: it needs to listen on a port, which the Linux sandbox doesn't allow.";
 export const sandboxOn = () => { const level = approvalNow(); return (level === "sandbox" || (level === "god" && campMode.unattended)) && sandboxAvailable(); };
 export const godOn = () => approvalNow() === "god" && !campMode.unattended;
 const READ_ONLY_HINT = "\n\n[Ran in a read-only sandbox, as simple read-only commands do: no network (beyond any hosts the user allowed) and nothing writable. " +
@@ -524,12 +532,15 @@ export function withoutLeadingSleep(command: string): { command: string; skipped
 }
 // bash with background: true, once it's cleared to run: started through the registry
 // (procs.service.ts), with the same sandbox and environment as any command, and stdin left open.
+// Its id goes to the sandbox's proxy, so a host refused for it shows in its output.
 async function startInBackground(command: string, dir: string, o: { sandbox?: SandboxPlan; env: Record<string, string> }, self: string, scope?: ProcScope): Promise<string> {
   const owner = { expedition: currentExpeditionId(), quest: currentQuestId(), agent: self };
   const r = await startProc({
     command, cwd: dir, owner, scope, signal: currentSignal(),
-    spawn: async (port) => {
-      const child = await spawnShell(command, { cwd: dir, sandbox: o.sandbox, env: { ...o.env, FORCE_COLOR: "0", ...(port !== undefined ? { PORT: String(port) } : {}) }, stdin: "pipe" });
+    // In bubblewrap's sandbox it has a network of its own, where nothing outside can reach a port: none is handed out.
+    ...(o.sandbox && sandboxKind() === "bwrap" ? { port: false as const } : {}),
+    spawn: async (port, id) => {
+      const child = await spawnShell(command, { cwd: dir, sandbox: o.sandbox, env: { ...o.env, FORCE_COLOR: "0", ...(port !== undefined ? { PORT: String(port) } : {}) }, stdin: "pipe", proxyTag: id });
       // (the address bar can suggest a server it starts)
       noteShell(child.pid, command, dir, { expedition: owner.expedition, quest: owner.quest });
       return child;
@@ -591,12 +602,13 @@ function shellFor(self: string, was: string): Tool {
           cwd: { type: "string", description: "Folder to run in: a path such as links/<name> or links/<name>/packages/app. Default: the outpost's folder." },
           unsandboxed: { type: "boolean", description: "Ask the user to run this outside the sandbox (it needs the network or writes elsewhere). Only after a sandboxed try failed for that reason, or when it obviously will (npm install, git push)." },
           background: { type: "boolean", description: `Start it in the background and return at once, with its id and what it printed in its first 2 seconds: for a dev server, a watcher, anything that keeps running. It's handed a free port in $PORT. No ${SHELL_LIMIT} limit (at most 4 hours). It goes through the same sandbox and approval as any command.` },
+          listens: { type: "boolean", description: "With background: false when it won't serve on a port (a watcher, a build in watch mode), so it can stay in the sandbox where a server can't. Default true." },
           scope: { type: "string", enum: ["quest", "expedition"], description: "With background: how long it may run. \"quest\" (the default) stops it when your own work here ends; \"expedition\" keeps it until the whole run ends, so a teammate can use it (a server for someone else to check in the browser). Not for a process in your own worktree, which is removed when you finish." },
         },
         required: ["command"],
       },
     },
-    run: async ({ command, cwd, unsandboxed, background, scope }) => {
+    run: async ({ command, cwd, unsandboxed, background, scope, listens }) => {
       const dir = shellDir(cwd, self);
       const where = dir === CAMP_ROOT ? "" : `\n(in ${displayPath(dir)})`;
       const outputs = resolve(CAMP_ROOT, outputsDir(self));
@@ -617,6 +629,9 @@ function shellFor(self: string, was: string): Tool {
         const full = procsFull(currentExpeditionId());
         if (full) return full;
       }
+      // Linux: a server can't run in the sandbox, where it would have a network of its own that
+      // nothing else reaches, so it asks to run outside it (decision 25), saying why.
+      const leaves = sandboxOn() && !unsandboxed && mustLeaveSandbox({ background, listens });
       const go = (o: { sandbox?: SandboxPlan; env: Record<string, string> }): Promise<string> =>
         bg ? startInBackground(String(command), dir, o, self, lasting) : runShell(String(command), { signal, cwd: dir, ...o });
       // Record a linked repository's working tree before the expedition's first command there, so
@@ -649,7 +664,7 @@ function shellFor(self: string, was: string): Tool {
       }
       // God mode: everything else runs as it is, without asking. (Your "always ask" rules still ask.)
       if (godOn() && !rule) return go({ env });
-      if (sandboxOn() && !unsandboxed && !rule) {
+      if (sandboxOn() && !unsandboxed && !rule && !leaves) {
         const from = Date.now();
         const out = await go({ sandbox: sandboxPlanFor(startDir, self), env });
         if (!/^(Exit code|Couldn't run)/.test(out)) return out;
@@ -657,7 +672,7 @@ function shellFor(self: string, was: string): Tool {
         return out + (hosts.length ? `\n\n[Ran in the sandbox, where only the user's allowed hosts can be reached. It tried: ${hosts.join(", ")}.]` : "") + SANDBOX_HINT;
       }
       if (campMode.unattended) {
-        return "Not run: this is a scheduled job with nobody here to approve that command. " +
+        return "Not run: this is a scheduled job with nobody here to approve that command. " + (leaves ? LISTEN_WHY + " " : "") +
           "Only simple read-only commands (ls, git status, git diff…) run unattended. Report what you would have run.";
       }
       // The reviewer (if you turned it on) may clear a routine command; otherwise it says why you're being asked.
@@ -671,6 +686,7 @@ function shellFor(self: string, was: string): Tool {
         note = `\n\nReviewer: ${review.reason}`;
       }
       if (rule) note = `\n\nYour rule "${rule.rule}" says to always ask about this.`;
+      if (leaves) note += `\n\n${LISTEN_WHY}`;
       // A pattern to offer with "Always allow commands like this" (none for a command one of your rules asks about, or one too risky to generalise).
       const like = rule ? null : proposePattern(String(command));
       // "like:<pattern>": the pattern as the user left it. Kept only if it's one a card may keep and
@@ -688,7 +704,7 @@ function shellFor(self: string, was: string): Tool {
       // "always": run it, and stop asking about this exact command. "like:": stop asking about commands the pattern covers.
       if (ok === "a" || ok === "always") allowShellCommand(String(command));
       else if (ok.startsWith(LIKE)) allowShellPattern(said.slice(LIKE.length));
-      else if (ok !== "y") return "The user declined to run this command.";
+      else if (ok !== "y") return "The user declined to run this command." + (leaves ? " If it doesn't need to serve on a port (a watcher, a build), start it again with listens: false and it runs in the sandbox." : "");
       return go({ env });
     },
   };
