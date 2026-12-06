@@ -47,6 +47,15 @@ jobs:
       - name: Tests
         run: npm test
 
+      # The Linux sandbox (bubblewrap) isn't on the runner, so the tests above skip what's Linux's own.
+      # Here it's installed (and Ubuntu's limit on unprivileged namespaces lifted) for the tests of
+      # what runs in it; OUTPOST_EXPECT_BWRAP makes them fail rather than skip if it still won't start.
+      - name: Tests in the Linux sandbox
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq bubblewrap
+          sudo sysctl -qw kernel.apparmor_restrict_unprivileged_userns=0 || true
+          OUTPOST_EXPECT_BWRAP=1 npx tsx --test --test-reporter=spec tests/integration/bg-sandbox.test.ts
+
   # The same on Windows, where the camp is newer: this job shows what works there and what
   # doesn't yet, without holding up a merge. Take continue-on-error away once it stays green.
   windows:
