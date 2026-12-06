@@ -6,8 +6,9 @@
 import { readJsonFile, writeJsonAtomic } from "../../utils/atomic.js";
 import { emit } from "../run/events.service.js";
 import { ghFetcher, linkedRepositories, type Fetcher } from "./pulls.service.js";
+import { campFile } from "../../config/paths.js";
 
-export const TEAM_PULLS_PATH = "camp/team-pulls.json";
+export const TEAM_PULLS_PATH = campFile("team-pulls.json");
 const MAX_PULLS = 50;
 
 export type TeamPull = {

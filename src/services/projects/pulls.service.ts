@@ -26,6 +26,7 @@ import { advanceTicket } from "./tickets.service.js";
 import { clip } from "../../utils/helpers.js";
 import { plural } from "../../utils/text.js";
 import { commitStart } from "../../shared/drafts.js";
+import { campFile } from "../../config/paths.js";
 
 // ---------- Shared ----------
 // GitHub's review decision on a pull request, as the camp keeps it.
@@ -175,7 +176,7 @@ export function ticketRefOf(w: Where, expedition?: string): TicketIn | undefined
 }
 
 // ---------- The watch ----------
-export const PRWATCH_PATH = "camp/prwatch.json";
+export const PRWATCH_PATH = campFile("prwatch.json");
 const RECENT_MS = 21 * 86_400_000;
 export type PrState = {
   conversation: string; link: string; path: string; branch: string;
@@ -308,7 +309,7 @@ export function startPrWatch(everyMs = 180_000): NodeJS.Timeout {
 // What you said yourself is left out, and so is anything a bot said: the crew answers reviews
 // under your name, so counting your own comments as news would have it answering itself.
 
-export const PULLS_PATH = "camp/pulls.json";
+export const PULLS_PATH = campFile("pulls.json");
 const WINDOW_DAYS = 45;      // pull requests touched since then
 const MAX_PULLS = 50;
 const SAID_CHARS = 1500;     // of one comment

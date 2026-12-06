@@ -31,18 +31,19 @@ import { logRelevant } from "../../stores/recalllog.store.js";
 import { SAFE_ID, today } from "../../utils/helpers.js";
 import { w } from "../crew/words.service.js";
 import { noteWritten } from "../memory/searchindex.service.js";
+import { projectsDir } from "../../config/paths.js";
 // Paths inside the camp are written with forward slashes on every system (Windows takes them too),
 // so what the crew and the page are shown reads the same everywhere.
 const join = posix.join;
 
-export const PROJECTS_DIR = join("camp", "projects");
+export const PROJECTS_DIR = projectsDir();
 export const NOTES_MAX = 6000;       // characters of notes loaded into a prompt
 const NOTES_NUDGE = 4500;     // past this, the crew is asked to tidy them
 const BRIEF_MAX = 8000;
 const PIN_MAX = 6000;         // per pinned file
 const PINS_MAX = 20_000;      // all pinned files together
 
-const dir = (id: string) => join(PROJECTS_DIR, id);
+const dir = (id: string) => projectsDir(id);
 const read = (file: string) => { try { return readFileSync(file, "utf8").trim(); } catch { return ""; } };
 
 export const projectNotes = (id: string) => (SAFE_ID.test(id) ? read(join(dir(id), "notes.md")) : "");

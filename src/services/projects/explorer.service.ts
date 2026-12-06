@@ -17,6 +17,7 @@ import { listWorktrees } from "./repos.service.js";
 import { samePath } from "../../utils/platform.js";
 import { gitFilterOverrides, gitSafeEnv } from "../run/sandbox.service.js";
 import { w } from "../crew/words.service.js";
+import { CAMP } from "../../config/paths.js";
 
 // secret: listed, but not opened. outside: a symlink that leads out of the folder.
 export type TreeEntry = { name: string; dir: boolean; size?: number; secret?: true; outside?: true };
@@ -52,7 +53,7 @@ const CAMP_READABLE = /^(agents\/[A-Za-z0-9_-]+\/outputs|wiki|uploads|reviews)\/
 export function campFile(rel: string, campRoot = process.cwd()): { root: string; path: string } {
   const path = posix.normalize(String(rel).replace(/\\/g, "/")).replace(/^\.\//, "");
   if (!CAMP_READABLE.test(path)) throw new Error(`Only the ${w("crew")}'s outputs, the wiki, your uploads and the weekly reviews are opened from the outpost's folder.`);
-  return { root: resolve(campRoot, "camp"), path };
+  return { root: resolve(campRoot, CAMP), path };
 }
 
 // A path inside the folder, checked: it stays inside (symlinks included) and isn't git's own data.

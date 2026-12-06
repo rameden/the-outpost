@@ -33,6 +33,7 @@ import { campMode, godOn, sandboxOn } from "../../tools/tools.tool.js";
 import { w } from "../crew/words.service.js";
 import { CREW } from "../crew/crew.service.js";
 import { gitRunner } from "../../utils/gitrun.js";
+import { CAMP, SKILLS } from "../../config/paths.js";
 
 // Where new projects go: beside the outposts, in a folder of this outpost's own.
 export const projectsHome = () => process.env.OUTPOST_PROJECTS_DIR || join(outpostsHome(), `${outpostSlug(OUTPOST.name) || "outpost"}-projects`);
@@ -43,7 +44,7 @@ export function projectSlug(raw: unknown): string {
 }
 
 // What an outpost's folder keeps for itself at its top level: never adopted as a project.
-const OUTPOST_OWN = new Set(["camp", "skills", "node_modules", ".git", ".claude", "src", "ui", "docs", "tests", "scripts", "evals", "extension", "links"]);
+const OUTPOST_OWN = new Set([CAMP, SKILLS, "node_modules", ".git", ".claude", "src", "ui", "docs", "tests", "scripts", "evals", "extension", "links"]);
 
 // What a new repository leaves out from the start, so a first commit of an adopted folder doesn't
 // take installed packages or secrets with it. Only written when the folder has no .gitignore.
@@ -78,7 +79,7 @@ async function cantAdopt(from: string, campRoot: string): Promise<string | undef
   if (!rel || rel.startsWith("..") || isAbsolute(rel)) return `${from} isn't inside the outpost's folder (${campRoot}). Only a folder that was made there can be adopted; link a folder elsewhere from Files instead.`;
   const parts = rel.split(sep), top = parts[0];
   // A crew member's outputs are theirs to make things in: a folder there can become a project.
-  const output = top === "camp" && parts[1] === "agents" && parts[3] === "outputs" && parts.length >= 5;
+  const output = top === CAMP && parts[1] === "agents" && parts[3] === "outputs" && parts.length >= 5;
   if (!output && (OUTPOST_OWN.has(top) || top.startsWith("."))) return `${top}/ is part of the outpost itself, not a project.`;
   // In an outpost that is itself a repository (Mae is the app's own checkout), what git tracks there is the outpost's.
   const tracked = await git(campRoot, ["ls-files", "-z", "--", rel]);
