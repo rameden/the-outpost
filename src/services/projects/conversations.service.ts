@@ -41,6 +41,7 @@ export type ProjectSettings = {
   approval?: "ask" | "safe" | "sandbox" | "god"; // how shell commands are approved here (see settings.service.ts)
   review?: "on" | "off";               // have changes reviewed before the Quartermaster reports, here, whatever the camp's setting
   codeMap?: "off";                     // no code map in the crew's prompts here (repomap.service.ts)
+  codeMeaning?: "on";                  // the code map also finds definitions by meaning (codemeaning.service.ts; experimental)
   agents?: Record<string, { model?: string; effort?: string }>; // per crew member
 };
 export type Project = {
@@ -213,6 +214,7 @@ export function cleanSettings(raw: unknown): ProjectSettings | undefined {
   if (r.approval === "ask" || r.approval === "safe" || r.approval === "sandbox" || r.approval === "god") out.approval = r.approval;
   if (r.review === "on" || r.review === "off") out.review = r.review;
   if (r.codeMap === "off") out.codeMap = "off";
+  if (r.codeMeaning === "on") out.codeMeaning = "on";
   if (r.agents && typeof r.agents === "object") {
     const agents: NonNullable<ProjectSettings["agents"]> = {};
     for (const [id, a] of Object.entries(r.agents as Record<string, any>)) {
