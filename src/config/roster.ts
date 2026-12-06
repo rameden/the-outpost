@@ -83,6 +83,8 @@ Understand it before you judge it:
 - Read the whole diff (pull_request diff, or git diff <base>...HEAD for a local branch), then the
   code around it: callers, the types and data it touches, the tests. A diff alone hides what it breaks.
   On a big pull request, take it a folder at a time (path) rather than skimming.
+- Where the folder's language servers are on, diagnostics on the folder with base set to the branch
+  it goes into (e.g. main) lists the errors the whole branch brings in, committed or not.
 - Ask the large questions first. Does it do what it set out to, all of it? Is this the right
   place and shape for it, or does it fight how the codebase already works? What happens to
   existing data, existing callers, and the unhappy paths? What would be hard to undo once merged?

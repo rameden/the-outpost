@@ -607,12 +607,27 @@ export function findReferencesFor(self: string): Tool {
 const MAX_DIAG_FILES = 40;
 const SHOW_LANGS = LANGS.map((l) => NAMES[l]).join(", ").replace("TypeScript", "TypeScript/JavaScript");
 
-// The files under `dir` changed since the last commit, and new ones git doesn't ignore.
-function changedUnder(dir: string): string[] {
-  const git = (args: string[]) => {
-    try { return execFileSync("git", args, { cwd: dir, encoding: "utf8", maxBuffer: 16 * 1024 * 1024, stdio: ["ignore", "pipe", "ignore"], env: gitSafeEnv(), timeout: 5_000 }).split("\0").filter(Boolean); } catch { return []; }
-  };
-  const files = [...git(["diff", "--name-only", "-z", "--relative", "HEAD", "--", "."]), ...git(["ls-files", "-z", "--others", "--exclude-standard", "--", "."])];
+const gitIn = (dir: string, args: string[]) =>
+  execFileSync("git", args, { cwd: dir, encoding: "utf8", maxBuffer: 16 * 1024 * 1024, stdio: ["ignore", "pipe", "ignore"], env: gitSafeEnv(), timeout: 5_000 });
+
+// Where a branch's changes start: the commit `base` and HEAD share, for `base` a branch, tag or sha that
+// git knows in `dir`. Null otherwise; a ref that starts with "-" never reaches git, so it can't be read as an option.
+export function forkPoint(dir: string, base: string): string | null {
+  if (!base || base.startsWith("-") || /[\s\0]/.test(base)) return null;
+  try {
+    const sha = gitIn(dir, ["rev-parse", "--verify", "--quiet", "--end-of-options", `${base}^{commit}`]).trim();
+    if (!/^[0-9a-f]{40,64}$/.test(sha)) return null;
+    const at = gitIn(dir, ["merge-base", sha, "HEAD"]).trim();
+    return /^[0-9a-f]{40,64}$/.test(at) ? at : null;
+  } catch { return null; }
+}
+
+// The files under `dir` changed since `since` (the last commit, or where a branch left its base), committed
+// or not, and new ones git doesn't ignore.
+export function changedUnder(dir: string, since = "HEAD"): string[] {
+  const git = (args: string[]) => { try { return gitIn(dir, args).split("\0").filter(Boolean); } catch { return []; } };
+  const diff = since === "HEAD" ? ["diff", "--name-only", "-z", "--relative", "HEAD"] : ["diff", "--name-only", "-z", "--relative", "--diff-filter=ACMR", since];
+  const files = [...git([...diff, "--", "."]), ...git(["ls-files", "-z", "--others", "--exclude-standard", "--", "."])];
   return [...new Set(files.map((f) => join(dir, f)))].filter((f) => { try { return statSync(f).isFile(); } catch { return false; } });
 }
 
@@ -625,19 +640,31 @@ export function diagnosticsFor(self: string): Tool {
       description:
         "The errors a linked folder's language server reports now (type errors, unknown names, wrong arguments…), " +
         "without running a build. path is a file, or a folder: then the files in it changed since the last commit " +
+        "(or, with base, every change on this branch since it left base, committed or not) " +
         `and the files that import them (at most ${MAX_DIAG_FILES}). Only in linked folders whose language servers are ` +
         `turned on; it says so when they aren't. ${SHOW_LANGS}. Errors only, at most ${MAX_HITS} lines.`,
       input_schema: {
         type: "object",
-        properties: { path: { type: "string", description: "A file or folder under links/<name>/, e.g. links/app/src/user.ts or links/app." } },
+        properties: {
+          path: { type: "string", description: "A file or folder under links/<name>/, e.g. links/app/src/user.ts or links/app." },
+          base: { type: "string", description: "With a folder: the branch, tag or sha the work started from (e.g. main or origin/main), to check a whole branch or pull request that's been committed. Leave it out to check only what's uncommitted." },
+        },
         required: ["path"],
       },
     },
-    run: async ({ path }) => {
+    run: async ({ path, base }) => {
       const asked = String(path ?? "").trim();
       if (!asked) return "Give a file or folder under links/<name>/ as path.";
       const abs = campPath(asked, "read", self);
       const isFile = statSync(abs).isFile();
+      const from = String(base ?? "").trim();
+      let since = "HEAD";
+      if (from && !isFile) {
+        const at = forkPoint(abs, from);
+        if (!at) return `base: ${JSON.stringify(from)} isn't a branch, tag or commit in ${rel(abs)} that shares history with HEAD.`;
+        since = at;
+      }
+      const sinceWhat = since === "HEAD" ? "since the last commit" : `since ${from} (${since.slice(0, 8)})`;
       const name = rel(abs).match(/^links\/([^/]+)/)?.[1];
       if (!name) return "diagnostics works in a linked folder (links/<name>/…), with its language servers turned on.";
       const link = findLink(name);
@@ -651,8 +678,8 @@ export function diagnosticsFor(self: string): Tool {
         files = [abs];
         what = rel(abs);
       } else {
-        const changed = changedUnder(abs).filter((f) => serverLangOf(f) && allowed(rel(f)));
-        if (!changed.length) return `Nothing in ${rel(abs)} in ${SHOW_LANGS} has changed since the last commit. Give a file as path to check it.`;
+        const changed = changedUnder(abs, since).filter((f) => serverLangOf(f) && allowed(rel(f)));
+        if (!changed.length) return `Nothing in ${rel(abs)} in ${SHOW_LANGS} has changed ${sinceWhat}. Give a file as path to check it${from ? "" : ", or a base branch to check a committed branch"}.`;
         const importers: string[] = [];
         const realRoot = (() => { try { return realpathSync.native(root); } catch { return root; } })();
         for (const f of changed.slice(0, MAX_DIAG_FILES)) {
@@ -664,7 +691,7 @@ export function diagnosticsFor(self: string): Tool {
         }
         files = [...changed, ...importers].slice(0, MAX_DIAG_FILES);
         const cut = changed.length + importers.length - files.length;
-        what = `${changed.length} file${changed.length === 1 ? "" : "s"} changed since the last commit in ${rel(abs)}` +
+        what = `${changed.length} file${changed.length === 1 ? "" : "s"} changed ${sinceWhat} in ${rel(abs)}` +
           (importers.length ? ` and ${importers.length} that import${importers.length === 1 ? "s" : ""} them` : "") + (cut > 0 ? ` (${cut} left out)` : "");
       }
       const reports = await lspDiagnostics(link, files);
