@@ -20,6 +20,8 @@
 // - PreToolUse: before a tool runs. It can let the call through, block it, or rewrite its input.
 // - PostEdit: after write_file or edit_file changed a file. What it prints goes on the end of the
 //   tool's result; a hook that changes the file (a formatter) says so, so the model reads it again.
+//   Where the folder has it on (link.lsp), its language servers come first: new errors in the file
+//   and the files that import it (code/lsp.service.ts), then the folder's own hooks.
 // - Stop: when a crew member is done, if it changed files in the folder. It runs with the folder's
 //   checks (verify.service.ts), as one of them: a block is a ✗, and the crew member is sent back to
 //   fix it, as many times as fixAttempts allows. On the API runtime it also runs when the model
@@ -46,6 +48,7 @@ import { afterWrite, filesWrittenBy } from "./checkpoints.service.js";
 import { currentExpeditionId, currentQuestId, currentSignal, currentThread } from "./context.service.js";
 import { emit } from "./events.service.js";
 import { sandboxAvailable, type SandboxPlan } from "./sandbox.service.js";
+import { lspBeforeEdit, lspOn, lspWarm, type LspEdit } from "../code/lsp.service.js";
 
 export const HOOK_EVENTS = ["PreToolUse", "PostEdit", "Stop"] as const;
 export type HookEvent = (typeof HOOK_EVENTS)[number];
@@ -251,6 +254,13 @@ function linksOf(tool: string, input: any, links: Link[], self?: string): Map<Li
   return found;
 }
 
+// The file a call names (read_file's path), for warming the folder's language server with it.
+function namedFile(input: any, self?: string): string[] {
+  const p = input?.path ?? input?.file_path;
+  if (typeof p !== "string" || !p.trim()) return [];
+  try { return [campPath(p, "read", self)]; } catch { return []; }
+}
+
 // Where a hook was declared, for the feed.
 const where = (link: Link, hook: RunningHook) => `links/${link.name}${hook.repo ? `/${REPO_HOOKS_PATH}` : ""}`;
 const show = (me: Me, input: string) => emit({ type: "tool", ...me, depth: me.depth + 1, tool: "hook", input });
@@ -286,17 +296,20 @@ export function hooked(t: Tool, me: Me, self?: string): Tool {
   return {
     ...t,
     run: async (input: any, ctx) => {
-      const links = loadLinks().filter(mayHaveHooks);
+      const links = loadLinks().filter((l) => mayHaveHooks(l) || lspOn(l));
       if (!links.length) return run(input, ctx);
       const found = linksOf(name, input, links, self);
       if (!found.size) return run(input, ctx);
+      // The folder's language servers, started on its first tool call so they're warm by the first edit.
+      // (An edit starts them itself, below.)
+      if (!EDIT_TOOLS.has(name)) for (const [link] of found) if (lspOn(link)) lspWarm(link, namedFile(input, self), (text) => say(me, text));
       // Each folder's hooks, read once for this call (a repository's only if trusted as it is now).
       const hooksFor = new Map<Link, RunningHook[]>();
       const of = (link: Link) => {
         if (!hooksFor.has(link)) hooksFor.set(link, hooksOf(link, (text) => say(me, text)));
         return hooksFor.get(link)!;
       };
-      const touched = new Map([...found].filter(([link]) => of(link).length));
+      const touched = new Map([...found].filter(([link]) => of(link).length || lspOn(link)));
       if (!touched.size) return run(input, ctx);
       const runInfo = { expedition: currentExpeditionId(), quest: currentQuestId(), crew: self };
       let use = input;
@@ -319,9 +332,10 @@ export function hooked(t: Tool, me: Me, self?: string): Tool {
       }
 
       const editing = use === input ? touched : linksOf(name, use, links, self); // (a hook may have changed which file)
-      const edits = EDIT_TOOLS.has(name) ? [...editing].filter(([link, files]) => files.length && of(link).some((h) => h.event === "PostEdit" && matches(h, name))) : [];
+      const edits = EDIT_TOOLS.has(name) ? [...editing].filter(([link, files]) => files.length && (lspOn(link) || of(link).some((h) => h.event === "PostEdit" && matches(h, name)))) : [];
       const before = new Map<string, string | null>();
       for (const [, files] of edits) for (const abs of files) before.set(abs, fingerprint(abs));
+      const lsp = new Map<Link, LspEdit | null>(edits.map(([link, files]) => [link, lspBeforeEdit(link, files, (text) => say(me, text))]));
 
       let out = await run(use, ctx);
 
@@ -331,6 +345,12 @@ export function hooked(t: Tool, me: Me, self?: string): Tool {
         const cwd = linkRoot(link);
         await oneAtATime(changed.join("\n"), async () => {
           const prints = new Map(changed.map((abs) => [abs, fingerprint(abs)]));
+          // First, the language servers: errors the edit brought in (at most ~1.5s).
+          const report = await lsp.get(link)?.after(changed).catch(() => null);
+          if (report) {
+            say(me, `⚠ ${report.server}: ${report.count === 1 ? "a new error" : `${report.count} new errors`} after the edit`);
+            notes.push(report.text);
+          }
           for (const hook of of(link).filter((h) => h.event === "PostEdit" && matches(h, name))) {
             show(me, `PostEdit: ${hook.command}  (${where(link, hook)}, after ${name})`);
             const o = await runHook(hook, { event: "PostEdit", tool: name, input: use, files: changed, cwd, result: resultText(out), run: runInfo }, cwd);

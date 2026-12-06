@@ -9,7 +9,7 @@ import { weekRange } from "../shared/dates.js";
 import { threadStats } from "../services/reports/threadstats.service.js";
 import { allTurns } from "../stores/threads.store.js";
 import { projectPayoff } from "../services/reports/reports.service.js";
-import { addLink, cleanCommands, findLink, removeLink, setLinkCommands, setLinkHooks, setTrustedHooks } from "../services/projects/links.service.js";
+import { addLink, cleanCommands, findLink, removeLink, setLinkCommands, setLinkHooks, setLinkLsp, setTrustedHooks } from "../services/projects/links.service.js";
 import { cleanHooks, REPO_HOOKS_PATH, repoHooksOf } from "../services/run/hooks.service.js";
 import { listening, moveChoices, moveOut } from "../services/outposts/handover.service.js";
 import { history, conversationEvents, addProject, updateProject, renameProject, removeProject, setDefaultProject, orderProjects, renameConversation, moveConversation, removeConversation, addCategory, renameCategory, removeCategory, fileInCategory, fileConversation, projectOf, getProject, searchConversations, forkConversation, cleanSettings, GENERAL } from "../services/projects/conversations.service.js";
@@ -228,6 +228,19 @@ export const projectsRoutes: Route[] = [
     const had = (findLink(body.name)?.hooks ?? []).map((h) => JSON.stringify(h));
     if (!fromHere(req) && !hooks.every((h) => had.includes(JSON.stringify(h)))) throw refuse(403, onlyHere("A folder's hooks are added or changed", "From here you can take them away."));
     const ok = setLinkHooks(body.name, hooks);
+    if (ok) emit({ type: "changed", what: "links" });
+    return send(res, ok ? 200 : 404, { ok });
+  }),
+  // A folder's language servers checking each edit for errors: they run the project's code (in the
+  // sandbox, or without it if you allow that), so turning them on, or letting them run without the
+  // sandbox, is done on this machine only; from anywhere else they can be turned off.
+  post("/api/links/lsp", { name: text, on: sent, withoutSandbox: sent }, ({ req, res, body }) => {
+    const link = findLink(body.name);
+    if (!link) return send(res, 404, { ok: false });
+    const on = body.on === true, withoutSandbox = on && body.withoutSandbox === true;
+    const loosens = (on && !link.lsp?.on) || (withoutSandbox && !link.lsp?.withoutSandbox);
+    if (loosens && !fromHere(req)) throw refuse(403, onlyHere("A folder's language servers are turned on", "From here you can turn them off."));
+    const ok = setLinkLsp(body.name, on ? { on, withoutSandbox } : null);
     if (ok) emit({ type: "changed", what: "links" });
     return send(res, ok ? 200 : 404, { ok });
   }),

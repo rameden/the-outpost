@@ -167,6 +167,28 @@ test("PostEdit: what it prints goes on the result, and a formatter that changes 
   assert.equal(same, "Wrote 5 chars to " + `${L}/c.txt`);
 });
 
+test("PostEdit: the folder's language server comes first, with only the errors the edit brought in; its own hooks after", { skip: NEEDS_SH }, async () => {
+  const lsp = await import("../code/lsp.service.ts");
+  const { setLinkLsp } = await import("../projects/links.service.ts");
+  lsp.setLspSeams({ detect: () => ({ bin: process.execPath, args: [join(REPO, "tests", "fixtures", "stub-lsp.mjs")] }), kind: null, quietMs: 40, noNewsMs: 300 });
+  writeFileSync(join(folder, "m.ts"), "ERR(was already there)\n");
+  setLinkLsp(link.name, { on: true, withoutSandbox: true });
+  setLinkHooks(link.name, [{ event: "PostEdit", command: script("after", `console.log("hook ran")`) }]);
+  try {
+    const out = String(await inQuest(() => write.run!({ path: `${L}/m.ts`, content: "ERR(was already there)\nERR(the edit's)\n" })));
+    assert.match(out, new RegExp(`found an error after this edit that wasn't there before:\\]\nlinks/${link.name}/m\\.ts:2:1: the edit's`));
+    assert.doesNotMatch(out, /already there/);
+    assert.ok(out.indexOf("the edit's") < out.indexOf("hook ran"), "the server's word comes before the hooks'");
+    // Off: no server's word.
+    setLinkLsp(link.name, null);
+    const off = String(await inQuest(() => write.run!({ path: `${L}/m.ts`, content: "ERR(another)\n" })));
+    assert.doesNotMatch(off, /language server/);
+  } finally {
+    setLinkLsp(link.name, null);
+    lsp.killLspServersNow();
+  }
+});
+
 // ---------- .outpost/hooks.json ----------
 
 const repoFile = join(folder, ".outpost", "hooks.json");

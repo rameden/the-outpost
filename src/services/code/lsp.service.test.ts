@@ -1,0 +1,183 @@
+// Language servers after an edit (lsp.service.ts), against a stand-in server
+// (tests/fixtures/stub-lsp.mjs): off unless the folder opts in, refused without a sandbox unless
+// allowed, started lazily, stopped when idle, capped, killed at exit; only new errors, in the file
+// and its importers; never more than the budget. And, when typescript-language-server is installed,
+// the real thing.
+import { test, after, afterEach } from "node:test";
+import assert from "node:assert/strict";
+import { existsSync, mkdtempSync, mkdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { enterSandbox, REPO } from "../../../tests/helpers/sandbox.ts";
+
+enterSandbox("lsp");
+const lsp = await import("./lsp.service.ts");
+const { sandboxAvailable } = await import("../run/sandbox.service.ts");
+type Link = import("../projects/links.service.ts").Link;
+
+const STUB = join(REPO, "tests", "fixtures", "stub-lsp.mjs");
+const stub = { detect: () => ({ bin: process.execPath, args: [STUB] }), kind: null, quietMs: 40, noNewsMs: 300 } as const;
+const dirs: string[] = [];
+after(() => { lsp.killLspServersNow(); for (const d of dirs) rmSync(d, { recursive: true, force: true }); });
+afterEach(() => { lsp.stopLspServers(); lsp.setLspSeams(stub); });
+lsp.setLspSeams(stub);
+
+let n = 0;
+function folder(files: Record<string, string>, lspSetting: Link["lsp"] | null = { on: true, withoutSandbox: true }): { link: Link; at: (f: string) => string } {
+  const dir = realpathSync.native(mkdtempSync(join(tmpdir(), "lsp-")));
+  dirs.push(dir);
+  for (const [f, text] of Object.entries(files)) { mkdirSync(dirname(join(dir, f)), { recursive: true }); writeFileSync(join(dir, f), text); }
+  return { link: { name: `app${++n}`, path: dir, access: "write", added: "", ...(lspSetting ? { lsp: lspSetting } : {}) }, at: (f) => join(dir, f) };
+}
+async function edit(link: Link, file: string, text: string, budgetMs?: number) {
+  const e = lsp.lspBeforeEdit(link, [file]);
+  writeFileSync(file, text);
+  return (await e?.after([file], budgetMs)) ?? null;
+}
+const alive = (pid?: number) => { try { process.kill(pid!, 0); return true; } catch { return false; } };
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+async function until(ok: () => boolean, ms = 3000) { const by = Date.now() + ms; while (!ok() && Date.now() < by) await sleep(20); return ok(); }
+
+test("off unless the folder opts in: nothing starts", async () => {
+  const { link, at } = folder({ "tsconfig.json": "{}", "a.ts": "x\n" }, null);
+  assert.equal(lsp.lspOn(link), false);
+  assert.equal(lsp.lspBeforeEdit(link, [at("a.ts")]), null);
+  lsp.lspWarm(link, [at("a.ts")]);
+  assert.deepEqual(lsp.lspServers(), []);
+});
+
+test("no sandbox: refused, and said once, unless the folder allows running without it", () => {
+  const { link, at } = folder({ "a.ts": "x\n" }, { on: true });
+  const said: string[] = [];
+  assert.equal(lsp.lspBeforeEdit(link, [at("a.ts")], (t) => said.push(t)), null);
+  lsp.lspBeforeEdit(link, [at("a.ts")], (t) => said.push(t));
+  assert.equal(said.length, 1);
+  assert.match(said[0], /only in the sandbox/);
+  assert.deepEqual(lsp.lspServers(), []);
+  assert.equal(lsp.lspAllowed({ ...link, lsp: { on: true, withoutSandbox: true } }).ok, true);
+  lsp.setLspSeams({ ...stub, kind: "seatbelt" });
+  assert.equal(lsp.lspAllowed(link).ok, true); // with one, no need to allow anything
+});
+
+test("a server starts on the folder's first tool call, once, per folder and language", async () => {
+  const { link, at } = folder({ "tsconfig.json": "{}", "pyproject.toml": "", "a.ts": "x\n" });
+  assert.deepEqual(lsp.lspServers(), []);
+  lsp.lspWarm(link, [at("a.ts")]);
+  assert.deepEqual(lsp.lspServers().map((s) => s.lang), ["typescript"]);
+  lsp.lspWarm(link, [at("a.ts")]);
+  lsp.lspWarm(link, []); // (by the folder's markers: Python too)
+  assert.deepEqual(lsp.lspServers().map((s) => s.lang).sort(), ["python", "typescript"]);
+});
+
+test("only errors that weren't there before: not the old ones, not warnings, not ones already told", async () => {
+  const { link, at } = folder({ "a.ts": "const a = 1; // ERR(old one)\n" });
+  const first = await edit(link, at("a.ts"), "const a = 1; // ERR(old one)\nconst b = 2; // ERR(new one) WARN(just a warning)\n");
+  assert.ok(first, "a report");
+  assert.equal(first!.count, 1);
+  assert.match(first!.text, new RegExp(`links/${link.name}/a\\.ts:2:\\d+: new one`));
+  assert.doesNotMatch(first!.text, /old one|just a warning/);
+  // The same errors after another edit: the model knows of them now.
+  assert.equal(await edit(link, at("a.ts"), "// moved down\nconst a = 1; // ERR(old one)\nconst b = 2; // ERR(new one)\n"), null);
+  // A second copy of one is new again.
+  const again = await edit(link, at("a.ts"), "const a = 1; // ERR(old one) ERR(old one)\nconst b = 2; // ERR(new one)\n");
+  assert.equal(again?.count, 1);
+});
+
+test("errors the edit causes in the files that import it", async () => {
+  const { link, at } = folder({ "a.ts": "export const a = 1;\n", "src/b.ts": 'import { a } from "../a";\n', "c.ts": "nothing to do with it\n" });
+  assert.deepEqual(lsp.importersOf(at("a.ts"), realpathSync.native(link.path)), [at("src/b.ts")]);
+  const said = await edit(link, at("a.ts"), "export const a = 1; // BREAK(a changed under you)\n");
+  assert.ok(said);
+  assert.match(said!.text, new RegExp(`links/${link.name}/src/b\\.ts:1:1: a changed under you \\(TS2000\\)  \\[imports the edited file\\]`));
+});
+
+test("a file the edit makes: all its errors are new", async () => {
+  const { link, at } = folder({ "a.ts": "fine\n" });
+  const said = await edit(link, at("c.ts"), "ERR(brand new)\n");
+  assert.match(said?.text ?? "", /c\.ts:1:1: brand new/);
+});
+
+test("never more than ~1.5s: a slow server says nothing, and what it finds later comes with the next edit", async () => {
+  process.env.STUB_LSP_DELAY_MS = "5000";
+  const slow = folder({ "a.ts": "fine\n" });
+  const t0 = Date.now();
+  const none = await edit(slow.link, slow.at("a.ts"), "ERR(late)\n");
+  const took = Date.now() - t0;
+  delete process.env.STUB_LSP_DELAY_MS;
+  assert.equal(none, null);
+  assert.ok(took >= 1400 && took < 2000, `took ${took}ms`);
+
+  const { link, at } = folder({ "a.ts": "fine\n" });
+  await edit(link, at("a.ts"), "fine\n"); // (started)
+  assert.equal(await edit(link, at("a.ts"), "ERR(missed)\n", 1), null);
+  await sleep(300);
+  const later = await edit(link, at("a.ts"), "ERR(missed)\n// and more\n");
+  assert.match(later?.text ?? "", /missed/);
+});
+
+test("stopped once idle, and killed", async () => {
+  lsp.setLspSeams({ ...stub, idleMs: 400 });
+  const { link, at } = folder({ "a.ts": "x\n" });
+  lsp.lspWarm(link, [at("a.ts")]);
+  const [s] = lsp.lspServers();
+  assert.ok(s && alive(s.pid));
+  await sleep(150);
+  lsp.lspWarm(link, [at("a.ts")]); // (used again: the clock starts over)
+  await sleep(300);
+  assert.equal(lsp.lspServers().length, 1, "not yet");
+  assert.ok(await until(() => lsp.lspServers().length === 0, 2000), "stopped");
+  assert.ok(await until(() => !alive(s.pid), 3000), "its process is gone");
+});
+
+test("at most so many at once: the one used longest ago makes room", async () => {
+  lsp.setLspSeams({ ...stub, max: 2 });
+  const fs = [folder({ "tsconfig.json": "{}" }), folder({ "tsconfig.json": "{}" }), folder({ "tsconfig.json": "{}" })];
+  for (const f of fs) { lsp.lspWarm(f.link, []); await sleep(5); }
+  assert.deepEqual(lsp.lspServers().map((s) => s.root), [fs[1].link.path, fs[2].link.path]);
+});
+
+test("killed at exit", async () => {
+  const fs = [folder({ "tsconfig.json": "{}" }), folder({ "tsconfig.json": "{}" })];
+  for (const f of fs) lsp.lspWarm(f.link, []);
+  const pids = lsp.lspServers().map((s) => s.pid);
+  assert.ok(await until(() => lsp.lspServers().every((s) => s.up)));
+  lsp.killLspServersNow();
+  assert.deepEqual(lsp.lspServers(), []);
+  assert.ok(await until(() => pids.every((p) => !alive(p))), "all gone");
+});
+
+test("Python's importers: relative and absolute, packages and src/ layouts", () => {
+  const { link, at } = folder({
+    "src/pkg/__init__.py": "", "src/pkg/core.py": "x = 1\n",
+    "src/pkg/a.py": "from .core import x\n", "src/pkg/b.py": "from . import core\n",
+    "tests/t.py": "import pkg.core\n", "tests/u.py": "from pkg import core, other\n", "tests/v.py": "import os\n",
+  });
+  const root = realpathSync.native(link.path);
+  assert.deepEqual(lsp.importersOf(at("src/pkg/core.py"), root).sort(), [at("src/pkg/a.py"), at("src/pkg/b.py"), at("tests/t.py"), at("tests/u.py")].sort());
+});
+
+test("in the sandbox, read-only, when this machine has one", { skip: !sandboxAvailable() && "no sandbox here" }, async () => {
+  lsp.setLspSeams({ ...stub, kind: undefined });
+  const { link, at } = folder({ "a.ts": "fine\n" }, { on: true });
+  const said = await edit(link, at("a.ts"), "ERR(seen from inside)\n");
+  assert.match(said?.text ?? "", /seen from inside/);
+});
+
+// The real typescript-language-server, if it's installed (in this repository or on PATH).
+lsp.setLspSeams({});
+const real = lsp.findServer("typescript", REPO);
+lsp.setLspSeams(stub);
+// It needs a TypeScript with tsserver (5.x; 7 is native and has none): beside the server, or this repository's.
+const modules = [real && join(realpathSync.native(real.bin), "..", "..", ".."), join(REPO, "node_modules")].find((m) => m && existsSync(join(m, "typescript", "lib", "tsserver.js")));
+test("typescript-language-server: a changed return type breaks the caller", { skip: !real ? "typescript-language-server isn't installed" : !modules && "no TypeScript with tsserver", timeout: 60_000 }, async () => {
+  lsp.setLspSeams({ detect: () => real, kind: sandboxAvailable() ? undefined : null });
+  const { link, at } = folder({
+    "tsconfig.json": JSON.stringify({ compilerOptions: { strict: true, noEmit: true, module: "esnext", moduleResolution: "bundler" } }),
+    "a.ts": "export function f(): number { return 1; }\n",
+    "b.ts": 'import { f } from "./a";\nexport const x: number = f();\n',
+  });
+  symlinkSync(modules!, at("node_modules")); // (its typescript)
+  assert.equal(await edit(link, at("a.ts"), "export function f(): number { return 2; }\n", 30_000), null);
+  const said = await edit(link, at("a.ts"), 'export function f(): string { return "2"; }\n', 10_000);
+  assert.match(said?.text ?? "", /b\.ts:2:\d+: .*not assignable.*\(TS2322\)/);
+});

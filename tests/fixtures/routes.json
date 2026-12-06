@@ -111,6 +111,7 @@
   {"method":"POST","path":"/api/links","match":"exact","public":false,"keyInAddress":false,"thisMachineOnly":true},
   {"method":"POST","path":"/api/links/hooks","match":"exact","public":false,"keyInAddress":false,"thisMachineOnly":true},
   {"method":"POST","path":"/api/links/hooks/trust","match":"exact","public":false,"keyInAddress":false,"thisMachineOnly":true},
+  {"method":"POST","path":"/api/links/lsp","match":"exact","public":false,"keyInAddress":false,"thisMachineOnly":true},
   {"method":"POST","path":"/api/links/pick","match":"exact","public":false,"keyInAddress":false,"thisMachineOnly":true},
   {"method":"POST","path":"/api/links/remove","match":"exact","public":false,"keyInAddress":false,"thisMachineOnly":false},
   {"method":"POST","path":"/api/links/setup","match":"exact","public":false,"keyInAddress":false,"thisMachineOnly":true},
