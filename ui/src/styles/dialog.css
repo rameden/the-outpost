@@ -75,7 +75,7 @@
   .about-row { grid-template-columns: 1fr; gap: 2px; }
 }
 
-.popover.model-picker { position: fixed; width: min(320px, calc(100vw - 32px)); padding: 12px; bottom: auto; z-index: 40; }
+.popover.model-picker { position: fixed; width: min(320px, calc(100vw - 32px)); padding: 12px; bottom: auto; z-index: 48; } /* over a member's page (46) and its backdrop, under a dialog (50) */
 .model-picker .menu-head { padding: 0 0 10px; font-size: 14px; }
 .field { display: flex; flex-direction: column; gap: 4px; margin-bottom: 10px; font-size: 13px; color: var(--muted); font-weight: 600; }
 .field select, .field input { font: 14px var(--sans); color: var(--text); padding: 7px 9px; border-radius: 8px; border: 1px solid var(--field); background: var(--bg); font-weight: 400; }
