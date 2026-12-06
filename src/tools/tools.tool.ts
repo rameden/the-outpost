@@ -451,7 +451,10 @@ export function sandboxPlanFor(dir: string, self?: string): SandboxPlan {
   let ownOutputs = false;
   try { ownOutputs = !!outputs && lstatSync(outputs).isDirectory(); } catch { /* not made yet */ }
   const writableAgain = ownOutputs ? [outputs] : [];
-  return { writable, readOnly: readOnly.filter((p) => existsSync(dirname(p))), ...(writableAgain.length ? { writableAgain } : {}), unreadable: sandboxUnreadable(self) };
+  // The linked folders in reach, whose .outpost/ and .claude/settings*.json say which hooks run:
+  // not written from a shell, as not by the file tools (the folders themselves, not a worktree).
+  const hookRoots = [...new Set(loadLinks().map((l) => realOf(l.path)))].filter((p) => writable.some((w) => inside(p, w)));
+  return { writable, readOnly: readOnly.filter((p) => existsSync(dirname(p))), ...(writableAgain.length ? { writableAgain } : {}), unreadable: sandboxUnreadable(self), ...(hookRoots.length ? { hookRoots } : {}) };
 }
 
 // For the simple read-only commands that run without asking (ls, git status…): nothing is
