@@ -24,6 +24,7 @@ import { WorkspaceBox } from "./Workspaces.tsx";
 import { AsideButton } from "./Aside.tsx";
 import { ForkButton } from "./Fork.tsx";
 import { PlanList } from "./PlanList.tsx";
+import { ProcChips } from "./ProcChips.tsx";
 import { Detail } from "./context/Detail.tsx";
 import { RunOf } from "./context/RunOf.tsx";
 import { StopInBox } from "./context/StopInBox.tsx";
@@ -139,6 +140,7 @@ function QuestCard({ quest, onReply }: { quest: QuestNode; onReply: OnReply }) {
         {quest.trees?.map((t) => <TreeChip key={t.link} tree={t} several={quest.trees!.length > 1} />)}
         {quest.status === null ? <span className="pill live">On {w("quest")}</span> : <span className={cx("pill", ok ? "done" : "bad")}>{ok ? "Returned" : spaced(quest.status)}</span>}
       </div>
+      {quest.procs && <ProcChips procs={quest.procs} />}
       <div className="quest-body"><Nodes nodes={quest.nodes} onReply={onReply} live={quest.status === null} /></div>
     </section>
   );
@@ -222,6 +224,7 @@ function ExpeditionCard({ exp, onReply }: { exp: ExpNode; onReply: OnReply }) {
           {/* Nothing back yet: say so, so the answer's place isn't an empty box. */}
           {!end && exp.nodes.length === 0 ? <div className="exp-wait" role="status">{exp.source === "job" ? "Starting…" : "Reading your message…"}</div> : <RunOf.Provider value={exp}><Restyled.Provider value={restyled}><Nodes nodes={exp.nodes} onReply={onReply} live={!end} /></Restyled.Provider></RunOf.Provider>}
         </div>
+        {exp.procs && <ProcChips procs={exp.procs} />}
         {end && showChanges && <Changes expId={exp.expId} />}
         {end && end.workspaces.length > 0 && <WorkspaceBox workspaces={end.workspaces} task={exp.task} expId={exp.expId} />}
         {end && (

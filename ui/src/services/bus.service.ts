@@ -64,3 +64,14 @@ export const MENU_BROWSER = "outpost:menu-browser";
 // events arrive, never for old ones played back.
 export const MOMENT = "camp:moment";
 export const sayMoment = (moment: Moment) => window.dispatchEvent(new CustomEvent(MOMENT, { detail: moment }));
+
+// The feed's chip asks for a process's tab; the pane may not be on the page yet, so the ask is kept
+// until it is. PROCS_CHANGED: a "process" event came in (camp.service.ts), so the list is asked for again.
+export const SHOW_PROC = "camp:show-proc";
+export const PROCS_CHANGED = "camp:procs-changed";
+let wanted: string | null = null;
+export function showProc(id: string) {
+  wanted = id;
+  window.dispatchEvent(new CustomEvent<string>(SHOW_PROC, { detail: id }));
+}
+export const takeWanted = () => { const id = wanted; wanted = null; return id; };

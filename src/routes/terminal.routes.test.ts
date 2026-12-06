@@ -1,0 +1,77 @@
+// The crew's background processes as the Terminal pane and the feed's chips ask for them: listed,
+// read and stopped from this machine, and refused from any other. A real process, started the way
+// the crew's bash does it (procs.service.ts), and the "process" events it sends on the way.
+import { after, test } from "node:test";
+import assert from "node:assert/strict";
+import http from "node:http";
+import { createServer } from "node:net";
+import { enterSandbox } from "../../tests/helpers/sandbox.ts";
+
+const camp = enterSandbox("terminal-routes");
+const port = await new Promise<number>((ok) => {
+  const s = createServer();
+  s.listen(0, "127.0.0.1", () => { const { port } = s.address() as { port: number }; s.close(() => ok(port)); });
+});
+process.env.CAMP_PORT = String(port);
+
+const { listener } = await import("./router.ts");
+const { terminalRoutes } = await import("./terminal.routes.ts");
+const { TOKEN } = await import("../services/outposts/key.service.ts");
+const { startProc, localSpawner, resetProcsForTests } = await import("../services/run/procs.service.ts");
+const { onEvent } = await import("../services/run/events.service.ts");
+// (the settings the routes reach load the crew's tools, and with them the terminal's readline: let it go, or the test never exits)
+const { rl } = await import("../services/run/terminal.service.ts");
+
+const server = http.createServer(listener(terminalRoutes));
+await new Promise<void>((ok) => server.listen(port, "127.0.0.1", ok));
+after(async () => { await resetProcsForTests(); server.close(); server.closeAllConnections(); rl.close(); });
+
+const RELAY = { "x-forwarded-for": "203.0.113.9" }; // what a relay's proxy adds
+async function ask(method: "GET" | "POST", path: string, body?: unknown, away = false): Promise<[number, any]> {
+  const r = await fetch(`http://127.0.0.1:${port}${path}`, {
+    method, headers: { "x-camp-token": TOKEN, ...(away ? RELAY : {}), ...(method === "POST" ? { "content-type": "application/json" } : {}) },
+    ...(method === "POST" ? { body: JSON.stringify(body ?? {}) } : {}),
+  });
+  return [r.status, await r.json().catch(() => null)];
+}
+
+test("from another machine, none of them answers", async () => {
+  for (const path of ["/api/term/procs", "/api/term/procs/output?id=p1"]) assert.equal((await ask("GET", path, undefined, true))[0], 403, `GET ${path}`);
+  assert.equal((await ask("POST", "/api/term/procs/stop", { id: "p1" }, true))[0], 403);
+});
+
+test("a process is listed, its output read, and it's stopped; each step is a process event", async () => {
+  const events: any[] = [];
+  const off = onEvent((e) => { if (e.type === "process") events.push(e); });
+  after(off);
+  assert.deepEqual(await ask("GET", "/api/term/procs"), [200, { procs: [] }]);
+
+  const command = `node -e "console.log('up and listening'); setInterval(() => {}, 1000)"`;
+  const started = await startProc({ command, cwd: camp, owner: { agent: "artificer", expedition: "e1", quest: "q1" }, spawn: localSpawner(command, camp), port: false });
+  assert.ok("proc" in started, JSON.stringify(started));
+  const id = started.proc.id;
+
+  const [status, list] = await ask("GET", "/api/term/procs");
+  assert.equal(status, 200);
+  assert.deepEqual(list.procs.map((p: any) => [p.id, p.command, p.state, p.owner.agent]), [[id, command, "running", "artificer"]]);
+
+  const [read, out] = await ask("GET", `/api/term/procs/output?id=${id}`);
+  assert.equal(read, 200);
+  assert.match(out.text, /up and listening/);
+  assert.equal(out.proc.id, id);
+  // The page reads all of it each time: reading doesn't use up what the crew member hasn't seen.
+  assert.match((await ask("GET", `/api/term/procs/output?id=${id}`))[1].text, /up and listening/);
+
+  const [stopped, body] = await ask("POST", "/api/term/procs/stop", { id });
+  assert.equal(stopped, 200);
+  assert.equal(body.proc.state, "stopped");
+  assert.equal(body.proc.why, "stopped by you");
+
+  assert.deepEqual(events.map((e) => [e.id, e.state, e.expeditionId, e.questId, e.who]), [[id, "started", "e1", "q1", "artificer"], [id, "exited", "e1", "q1", "artificer"]]);
+  assert.equal(events[1].end, "stopped by you");
+});
+
+test("one that isn't there is a 404", async () => {
+  assert.equal((await ask("GET", "/api/term/procs/output?id=p999"))[0], 404);
+  assert.equal((await ask("POST", "/api/term/procs/stop", { id: "p999" }))[0], 404);
+});

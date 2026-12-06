@@ -1,6 +1,6 @@
 // The page's connection to the camp: the panels' state (/api/state) and the live event stream.
 
-import { CREW_BROWSING, RUN_DONE, RUN_ENDED, sayMoment, type RunEnded } from "./bus.service.ts";
+import { CREW_BROWSING, PROCS_CHANGED, RUN_DONE, RUN_ENDED, sayMoment, type RunEnded } from "./bus.service.ts";
 import { ASK_NOTIFY_TITLES } from "../feed/asks.ts";
 import type { FeedStore } from "../feed/store.ts";
 import { spaced } from "../utils/format.ts";
@@ -33,6 +33,8 @@ export function handleEvent(store: FeedStore, e: CampEvent, opts: { replaying: b
   // For a decoration's visitors: an expedition set out, or a quest's work was merged back in.
   if (e.type === "expedition_start" && !opts.replaying && !e.chat) sayMoment("start");
   if (e.type === "quest_tree" && e.state === "merged" && !opts.replaying) sayMoment("merged");
+  // A crew member's background process started, came up or ended: the Terminal pane's list is asked for again.
+  if (e.type === "process" && !opts.replaying) window.dispatchEvent(new Event(PROCS_CHANGED));
   // "changed" includes the queue: something started, finished, or was stopped.
   if (e.type === "expedition_end" || e.type === "job" || e.type === "changed") opts.refresh();
   // A thumb, given in this tab or another: the header's count of runs to rate is one fewer.

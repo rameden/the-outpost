@@ -288,3 +288,12 @@ button.jump-latest:hover { background: var(--surface-2); }
 
 .sys { align-self: center; font-size: 13px; color: var(--muted); padding: 4px 12px; border-radius: 999px; border: 1px solid var(--border); background: var(--surface); }
 
+/* A crew member's background processes under its quest (ProcChips.tsx): command, :port, Output, Stop. */
+.proc-chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0 6px; }
+.proc-chip { display: inline-flex; align-items: center; gap: 8px; min-width: 0; max-width: 100%; padding: 2px 8px; border: 1px solid var(--border); border-bottom: 2px solid var(--accent); font: 500 11px/1.4 var(--sans); color: var(--muted); }
+.proc-chip.ready { border-bottom-color: var(--good); }
+.proc-chip.exited { border-bottom-color: var(--border); }
+.proc-chip code { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 600 11px var(--mono); color: var(--text); background: none; padding: 0; }
+.proc-chip.exited code { color: var(--muted); }
+.proc-chip .proc-port { font: 600 11px var(--mono); color: var(--accent); }
+.proc-chip .linkish { flex: none; font-size: 11px; }
