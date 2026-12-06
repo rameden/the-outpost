@@ -189,6 +189,15 @@ test("a linked folder: for writing only on the camp's machine; for reading from 
   await allowed("away", "/api/links/hooks/trust", { name, sha256 }); // already trusted: nothing changes
   await allowed("away", "/api/links/hooks/trust", { name, sha256: null });
   assert.equal((await ask("here", "/api/state")).json.links[0].trustedHooks, undefined);
+
+  // Language servers run the project's code: turned on (or let out of the sandbox) here only,
+  // turned off from anywhere.
+  await refused("/api/links/lsp", { name, on: true });
+  await allowed("here", "/api/links/lsp", { name, on: true });
+  await allowed("away", "/api/links/lsp", { name, on: true }); // already on: nothing changes
+  await refused("/api/links/lsp", { name, on: true, withoutSandbox: true });
+  await allowed("away", "/api/links/lsp", { name, on: false });
+  assert.equal((await ask("here", "/api/state")).json.links[0].lsp, undefined);
 });
 
 test("a sign-in link asked for through the relay is for the relay's address, not this machine's", async () => {

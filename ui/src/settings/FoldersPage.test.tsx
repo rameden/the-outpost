@@ -112,3 +112,16 @@ test("a repository's own hooks: off until trusted as the file is, and asked agai
   fireEvent.click(screen.getByRole("button", { name: "Stop trusting" }));
   await waitFor(() => expect(posts).toContainEqual({ path: "/api/links/hooks/trust", body: { name: "site", sha256: null } }));
 });
+
+test("errors after an edit: off until turned on, and allowed without the sandbox only where there's none", async () => {
+  const site = (lsp?: object) => withLinks({ links: [{ name: "site", path: "/Users/me/site", access: "write", ...(lsp ? { lsp } : {}), lspFound: { typescript: "typescript-language-server", python: null, sandbox: false } }] } as unknown as Partial<CampState>);
+  const { unmount } = render(<FoldersPage S={site()} refresh={() => {}} onAttachLink={() => {}} />);
+  expect(screen.getByText("Found here: TypeScript: typescript-language-server.")).toBeTruthy();
+  expect(screen.queryByLabelText(/without the sandbox/)).toBeNull();
+  fireEvent.click(screen.getByLabelText(/Check edits here for errors/));
+  await waitFor(() => expect(posts).toContainEqual({ path: "/api/links/lsp", body: { name: "site", on: true, withoutSandbox: false } }));
+  unmount();
+  render(<FoldersPage S={site({ on: true })} refresh={() => {}} onAttachLink={() => {}} />);
+  fireEvent.click(screen.getByLabelText(/without the sandbox/));
+  await waitFor(() => expect(posts).toContainEqual({ path: "/api/links/lsp", body: { name: "site", on: true, withoutSandbox: true } }));
+});

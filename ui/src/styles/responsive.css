@@ -170,6 +170,7 @@ pre.diff .file { font-weight: 700; display: block; margin-top: 6px; }
 .checks-edit textarea { width: 100%; min-height: 54px; padding: 7px 9px; border-radius: 8px; border: 1px solid var(--field); background: var(--surface); color: var(--text); font: 13px var(--mono, ui-monospace, SFMono-Regular, Menlo, monospace); resize: vertical; }
 .checks-edit .hook-row { display: grid; grid-template-columns: auto minmax(7em, 10em) minmax(0, 1fr) auto; gap: 6px; align-items: center; }
 .checks-edit .hook-row select, .checks-edit .hook-row input { min-width: 0; padding: 6px 8px; border-radius: 8px; border: 1px solid var(--field); background: var(--surface); color: var(--text); font: 13px var(--mono, ui-monospace, SFMono-Regular, Menlo, monospace); }
+.checks-edit .check-row { display: flex; gap: 6px; align-items: center; font-size: 13px; }
 .checks-edit .hook-row select { font-family: var(--sans); }
 .checks-edit .hook-actions { display: flex; gap: 6px; }
 .checks-edit .repo-hooks-list { margin: 0; padding: 0; list-style: none; display: grid; gap: 4px; }
