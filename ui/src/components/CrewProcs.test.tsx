@@ -56,7 +56,8 @@ test("a process's tab shows what it printed, read-only, and Stop stops it", asyn
   fireEvent.click(await screen.findByRole("tab", { name: "p1: npm run dev :5173" }));
   expect(screen.getByRole("tab", { name: "p1: npm run dev :5173" }).getAttribute("aria-selected")).toBe("true");
   expect(screen.getByRole("tab", { name: "1: mae" }).getAttribute("aria-selected")).toBe("false");
-  const out = await screen.findByLabelText("Output of p1");
+  await screen.findByText(/VITE ready/);
+  const out = screen.getByLabelText("Output of p1");
   expect(out.textContent).toContain("VITE ready");
   expect(out.tagName).toBe("PRE"); // nothing to type into
   fireEvent.click(screen.getByRole("button", { name: "Stop" }));
@@ -75,7 +76,8 @@ test("an ended one says how it ended, and has no Stop", async () => {
 test("the feed's Output opens that process's tab, even when it asked before the pane was there", async () => {
   showProc("p2");
   render(<TerminalPanel onHide={() => {}} />);
-  expect((await screen.findByLabelText("Output of p2")).textContent).toContain("VITE ready");
+  await screen.findByText(/VITE ready/); // (once its output has been read)
+  expect(screen.getByLabelText("Output of p2").textContent).toContain("VITE ready");
   act(() => showProc("p1"));
   expect(await screen.findByLabelText("Output of p1")).toBeTruthy();
 });
