@@ -140,12 +140,32 @@ async function pushEnv(): Promise<NodeJS.ProcessEnv> {
   }
 }
 
+// The branches the outpost never pushes: whatever origin/HEAD points at (the remote's default
+// branch, as this checkout last heard of it), and main and master whatever it says. Work goes out
+// on a branch of its own and comes in through a pull request.
+export async function defaultBranches(dir: string): Promise<Set<string>> {
+  const head = await tryGit(dir, ["symbolic-ref", "--quiet", "--short", "refs/remotes/origin/HEAD"]);
+  const out = new Set(["main", "master"]);
+  if (head.startsWith("origin/")) out.add(head.slice("origin/".length));
+  return out;
+}
+
+// Refuses, in words the page can show, when `branch` (or the upstream it pushes to) is a default branch.
+async function refuseDefault(dir: string, branch: string, upstream = ""): Promise<void> {
+  if (!branch || branch === "HEAD") throw new Error("This worktree isn't on a branch (its HEAD is detached), so there's nothing to push. Switch to a branch first. Nothing was pushed.");
+  const defaults = await defaultBranches(dir);
+  const target = upstream.includes("/") ? upstream.slice(upstream.indexOf("/") + 1) : "";
+  const hit = defaults.has(branch) ? branch : defaults.has(target) ? target : "";
+  if (hit) throw new Error(`${hit} is the repository's default branch, and the outpost never pushes to it. Put the work on a branch of its own and open a pull request from that. Nothing was pushed.`);
+}
+
 // Push new commits to where the branch already goes (its upstream): what you do after
 // answering a pull request's feedback. A branch that was never pushed has nowhere to go yet;
 // opening its pull request is what pushes it the first time.
 export async function pushWorkspace(w: Pick<Workspace, "link" | "path">): Promise<string> {
   const dir = await checked(w);
   const upstream = await tryGit(dir, ["rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}"]);
+  await refuseDefault(dir, await tryGit(dir, ["rev-parse", "--abbrev-ref", "HEAD"]), upstream);
   if (!upstream) throw new Error("This branch hasn't been pushed before. Open its pull request first: that pushes it.");
   const env = await pushEnv();
   await signUnpushed(dir); // what's about to go out is signed first
@@ -155,16 +175,18 @@ export async function pushWorkspace(w: Pick<Workspace, "link" | "path">): Promis
 
 // Push the branch and open a pull request with the GitHub CLI. Returns the PR's address. Commits
 // on the branch that were made without a signature (the crew's, in the shell) are signed before
-// they're pushed, so the pull request's commits show as Verified.
-export async function openPullRequest(w: Pick<Workspace, "link" | "path">, title: string, body: string): Promise<string> {
+// they're pushed, so the pull request's commits show as Verified. { draft: true } opens it as a
+// draft. The default branch is never pushed (refuseDefault).
+export async function openPullRequest(w: Pick<Workspace, "link" | "path">, title: string, body: string, opts: { draft?: boolean } = {}): Promise<string> {
   const dir = await checked(w);
   const branch = await git(dir, ["rev-parse", "--abbrev-ref", "HEAD"]);
+  await refuseDefault(dir, branch);
   if (await tryGit(dir, ["status", "--porcelain"])) throw new Error("There are uncommitted changes. Commit them first.");
   const env = await pushEnv();
   await signUnpushed(dir); // every commit the pull request will show is signed first
   try {
     await git(dir, ["push", "-u", "origin", branch], 300_000, env);
-    const stdout = await gh(["pr", "create", "--head", branch, "--title", title.trim() || branch, "--body", body], { cwd: dir, timeout: 120_000 });
+    const stdout = await gh(["pr", "create", "--head", branch, "--title", title.trim() || branch, "--body", body, ...(opts.draft ? ["--draft"] : [])], { cwd: dir, timeout: 120_000 });
     return stdout.trim().split("\n").pop() ?? "";
   } catch (e: any) {
     if (e?.code === "ENOENT") throw new Error("Pushed the branch, but the GitHub CLI (gh) isn't installed, so open the pull request yourself.");

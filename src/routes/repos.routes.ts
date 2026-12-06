@@ -81,14 +81,15 @@ export const reposRoutes: Route[] = [
   // Where a commit message starts ({ expedition }): the conversation's title, led by its ticket.
   post("/api/repo/commit/draft", { ...AT, expedition: optionalText }, async ({ res, body }) => send(res, 200, await draftCommit(at(body), { expedition: body.expedition })), { fails: 400 }),
   post("/api/repo/commit", { ...AT, message: text }, async ({ res, body }) => send(res, 200, { ok: true, commit: await commitWorkspace(at(body), body.message) }), { fails: 400 }),
-  post("/api/repo/pr", { ...AT, expedition: optionalText, update: isTrue, title: text, body: text }, async ({ res, body }) => {
+  post("/api/repo/pr", { ...AT, expedition: optionalText, update: isTrue, draft: isTrue, title: text, body: text }, async ({ res, body }) => {
     // { update: true }: the branch has a pull request already; change its title and description.
+    // { draft: true }: a new pull request opens as a draft.
     if (body.update) {
       const url = await updatePullRequest(at(body), body.title, body.body);
       after();
       return send(res, 200, { ok: true, url, updated: true });
     }
-    const url = await openPullRequest(at(body), body.title, body.body);
+    const url = await openPullRequest(at(body), body.title, body.body, { draft: body.draft });
     // The ticket's tracker hears of it, if you've turned that on: what was done comes back as jira (or linear), a line to show.
     const wrote = await writeBackTo("pr", ticketRefOf(at(body), body.expedition), { url });
     after();
