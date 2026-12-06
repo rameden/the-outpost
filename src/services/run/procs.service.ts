@@ -37,6 +37,7 @@ import { DAY_MS } from "../../utils/time.js";
 import { processLimits } from "../outposts/settings.service.js";
 import { w } from "../crew/words.service.js";
 import { groupListening, urlOf, type Listening } from "../browser/devservers.service.js";
+import { emit } from "./events.service.js";
 import { offLimits } from "../browser/address.service.js";
 import { onRefused } from "./netproxy.service.js";
 
@@ -270,6 +271,7 @@ export async function startProc(o: StartOpts): Promise<Started> {
   procs.set(id, p);
   unstart(run);
   save();
+  told(p, "started");
   void startTimeLater(p.pid).then((t) => { if (t && p.state === "running") { p.startTime = t; save(); } });
 
   for (const stream of [child.stdout, child.stderr]) {
@@ -311,7 +313,24 @@ function ended(p: Live, state: ProcState, why?: string): void {
   clearTimeout(p.timer);
   closeLog(p);
   save();
+  told(p, "exited");
   for (const wake of [...p.waiters]) wake();
+}
+
+// The feed and the Terminal pane hear of it: started, serving on a port (ready), and ended.
+function told(p: Proc, state: "started" | "ready" | "exited"): void {
+  emit({
+    type: "process", id: p.id, state, command: p.command.slice(0, 300), who: p.owner.agent,
+    ...(p.owner.expedition ? { expeditionId: p.owner.expedition } : {}), ...(p.owner.quest ? { questId: p.owner.quest } : {}),
+    ...(p.listening ?? p.port) !== undefined ? { port: p.listening ?? p.port } : {},
+    ...(state === "exited" ? { exitCode: p.exitCode, end: describeEnd(p) } : {}),
+  });
+}
+// It was found serving on a port: the feed's chip shows that one.
+function serving(p: Live, port: number): void {
+  const was = p.listening;
+  p.listening = port;
+  if (was !== port && p.state === "running") told(p, "ready");
 }
 
 // A plain shell, for tests and for anything without a sandbox to go through.
@@ -390,7 +409,7 @@ export async function waitFor(id: string, o: { line?: RegExp; port?: number | "a
       const head = l.slice(0, 4_000);
       if (o.line) { o.line.lastIndex = 0; if (o.line.test(head)) return { found: l.trim() }; }
       const at = wantPort ? addressIn(head) : undefined;
-      if (at && portOk(at.port)) { p.listening = at.port; return { found: l.trim(), ...at }; }
+      if (at && portOk(at.port)) { serving(p, at.port); return { found: l.trim(), ...at }; }
     }
     return undefined;
   };
@@ -421,7 +440,7 @@ export async function waitFor(id: string, o: { line?: RegExp; port?: number | "a
       if (over) return;
       seen = ls;
       const hit = pick(ls);
-      if (hit) { p.listening = hit.port; return finish({ port: hit.port, url: urlOf(hit.host, hit.port) }); }
+      if (hit) { serving(p, hit.port); return finish({ port: hit.port, url: urlOf(hit.host, hit.port) }); }
       poll = setTimeout(() => void listen(), LISTEN_EVERY_MS);
     };
     const onAbort = () => finish({ timedOut: true });

@@ -55,7 +55,10 @@ export function stepState(step: PlanStep, planEnded?: string): StepState {
 // its own branch, and what became of its changes. helper: it was sent by another quest, not by whoever leads.
 export type QuestTree = { link: string; branch: string; state: "working" | "merged" | "kept" | "unchanged"; reason?: string; files?: number };
 export type QuestNode = { kind: "quest"; id: string; who: string; emoji: string; status: string | null; nodes: FeedNode[]; brief?: string; started?: string; step?: number;
-  trees?: QuestTree[]; helper?: boolean };
+  trees?: QuestTree[]; helper?: boolean; procs?: ProcChip[] };
+// A background process a crew member started (the "process" event): its chip under the quest (or
+// the run, when no quest started it). ready: found serving on port. end: how it ended, in a few words.
+export type ProcChip = { id: string; command: string; state: "running" | "ready" | "exited"; port?: number; end?: string };
 // A quest that's out right now: whose it is, what it's for, and what it's doing this moment. Two
 // quests by the same crew member are two of these, which the crew's own status (one per member) can't show.
 export type QuestOut = { id: string; expId: string; node: string; who: string; emoji: string; brief: string; started: number; line: string; waiting: boolean; step?: number;
@@ -67,6 +70,7 @@ export type ExpNode = {
   end: { status: string; seconds: number; changed: number; workspaces: Workspaces; repo?: boolean } | null; // null: still running. repo: it had a linked git repository with a remote to work in
   feedback?: { rating: "up" | "down"; note?: string; kept?: string }; // what you said about it once it finished
   adhd?: boolean; // written with ADHD-style replies on: its answer is badged ADHD'ed
+  procs?: ProcChip[]; // background processes started at the top of the run, not by a quest
 };
 export type FeedNode = MsgNode | ToolNode | FileNode | PlanNode | NoticeNode | RouteNode | SysNode | SteerNode | AskNode | QuestNode | ExpNode;
 
@@ -200,6 +204,8 @@ function endExpedition(s: FeedState, e: EventOf<"expedition_end">) {
     end: { status: e.status, seconds, changed: e.changed ?? 0, workspaces: e.workspaces ?? [], ...(typeof e.repo === "boolean" ? { repo: e.repo } : {}) },
   });
   if (exp.plan) s.items = replaceNode(s.items, exp.plan, (n) => (n.kind === "plan" ? { ...n, ended: e.status } : n));
+  // Nothing it started outlives it (procs.service.ts stops them all), though their own "exited" may not have come.
+  s.items = replaceNode(s.items, exp.node, (n) => endProcs(n));
   const { [e.id]: _ended, ...stillOpen } = s.open;
   s.open = stillOpen;
   if (s.quests.some((q) => q.expId === e.id)) s.quests = s.quests.filter((q) => q.expId !== e.id); // stopped mid-quest: nobody's out any more
@@ -209,6 +215,28 @@ function endExpedition(s: FeedState, e: EventOf<"expedition_end">) {
   const crew = { ...s.crew };
   for (const name of exp.members) if (!elsewhere.has(name) && crew[name] && crew[name].status !== "idle") crew[name] = { ...crew[name], status: "idle" };
   s.crew = crew;
+}
+
+// A process's chip goes under the quest that started it, else its run. Later news of it finds the
+// chip wherever it is (its quest may have come back by the time it ends).
+function addProcess(s: FeedState, e: EventOf<"process">) {
+  const chip: ProcChip = { id: e.id, command: e.command, state: e.state === "started" ? "running" : e.state === "ready" ? "ready" : "exited", ...(e.port !== undefined ? { port: e.port } : {}), ...(e.end ? { end: e.end } : {}) };
+  let found = false;
+  const update = (n: FeedNode): FeedNode => {
+    if (n.kind !== "quest" && n.kind !== "exp") return n;
+    const procs = n.procs?.some((p) => p.id === e.id) ? (found = true, n.procs.map((p) => (p.id === e.id ? { ...p, ...chip, port: chip.port ?? p.port } : p))) : n.procs;
+    const nodes = n.nodes.map(update);
+    return procs === n.procs && nodes.every((x, i) => x === n.nodes[i]) ? n : { ...n, ...(procs ? { procs } : {}), nodes };
+  };
+  const open = e.expeditionId ? s.open[e.expeditionId] : undefined;
+  const at = open ? (e.questId && open.quests[e.questId]?.node) || open.node : undefined;
+  if (at) s.items = replaceNode(s.items, at, update);
+  if (!found && at && e.state !== "exited") s.items = replaceNode(s.items, at, (n) => (n.kind === "quest" || n.kind === "exp" ? { ...n, procs: [...(n.procs ?? []), chip] } : n));
+}
+function endProcs(n: FeedNode): FeedNode {
+  if (n.kind !== "quest" && n.kind !== "exp") return n;
+  const procs = n.procs?.map((p) => (p.state === "exited" ? p : { ...p, state: "exited" as const, end: "stopped when its run ended" }));
+  return { ...n, ...(procs ? { procs } : {}), nodes: n.nodes.map(endProcs) };
 }
 
 function addDelta(s: FeedState, e: EventOf<"text_delta">) {
@@ -363,6 +391,7 @@ export function applyEvent(state: FeedState, e: CampEvent): FeedState {
       if (quest) s.items = replaceNode(s.items, quest.node, (n) => (n.kind === "quest" ? { ...n, trees: [...(n.trees ?? []).filter((t) => t.link !== e.link), tree] } : n));
       break;
     }
+    case "process": addProcess(s, e); break;
     case "plan": addPlan(s, e); break;
     case "return": addReturn(s, e); break;
     case "ask": addAsk(s, e); break;

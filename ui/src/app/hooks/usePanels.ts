@@ -13,6 +13,7 @@ export function usePanels(hasFiles: boolean) {
   // The terminal pane along the bottom: shown or hidden (remembered), toggled with Ctrl+`.
   const [terminal, setTerminal] = useState(() => storeGet("camp-term-open") === "1");
   const toggleTerminal = useCallback(() => setTerminal((on) => { storeSet("camp-term-open", on ? "0" : "1"); return !on; }), []);
+  const showTerminal = useCallback(() => { setTerminal(true); storeSet("camp-term-open", "1"); }, []);
   useEffect(() => {
     const onKey = (ev: KeyboardEvent) => { if (matches("terminal", ev)) { ev.preventDefault(); toggleTerminal(); } };
     addEventListener("keydown", onKey, true);
@@ -91,7 +92,7 @@ export function usePanels(hasFiles: boolean) {
   };
 
   return {
-    toggleTerminal, toggleFiles, showFiles, notesOpen, showNotes, toggleNotes, toggleHistory, showBrowser, toggleBrowser, hasBrowser,
+    toggleTerminal, showTerminal, toggleFiles, showFiles, notesOpen, showNotes, toggleNotes, toggleHistory, showBrowser, toggleBrowser, hasBrowser,
     layout, setLayout, layoutEditor, setLayoutEditor, closeLayoutEditor, stateOf, hasNotes, focused, toggleFocus,
   };
 }

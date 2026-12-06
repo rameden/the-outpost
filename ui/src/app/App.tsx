@@ -2,6 +2,7 @@
 // conversation you're in (with the composer) beside it. An agent's page opens as a drawer over
 // it; Settings (with the camp's records) over everything.
 
+import { SHOW_PROC } from "../services/bus.service.ts";
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { storeGet, storeSet } from "../services/api.service.ts";
 import { useCampEvents } from "../hooks/useCampEvents.ts";
@@ -174,7 +175,7 @@ export function App({ store }: { store: FeedStore }) {
   // they sit in, and focus mode (useFileRoots.ts, usePanels.ts).
   const { fileRoots, hasFiles, setAttached } = useFileRoots(S, project, conversation);
   const panels = usePanels(hasFiles);
-  const { toggleTerminal, toggleFiles, showFiles, notesOpen, showNotes, toggleNotes, toggleHistory, toggleBrowser, layout, setLayout, layoutEditor, setLayoutEditor, closeLayoutEditor, stateOf, hasNotes, focused, toggleFocus } = panels;
+  const { toggleTerminal, showTerminal, toggleFiles, showFiles, notesOpen, showNotes, toggleNotes, toggleHistory, toggleBrowser, layout, setLayout, layoutEditor, setLayoutEditor, closeLayoutEditor, stateOf, hasNotes, focused, toggleFocus } = panels;
   const running = useFeed(store, runningCount);
   const onMention = useCallback((path: string) => composer.current?.mention(path), []);
 
@@ -229,6 +230,11 @@ export function App({ store }: { store: FeedStore }) {
     else if (ask.do === "compose") { if (ask.replyTo) composer.current?.setReply(ask.replyTo, ask.task ?? ""); composer.current?.setText(ask.text); }
     else if (ask.do === "send") void (composer.current?.send(ask.text) ?? Promise.resolve(null)).then((how) => ask.sent?.(how));
   }), []);
+  // A crew process's chip in the feed asked for its output: the terminal pane shows it (CrewProcs.tsx).
+  useEffect(() => {
+    addEventListener(SHOW_PROC, showTerminal);
+    return () => removeEventListener(SHOW_PROC, showTerminal);
+  }, [showTerminal]);
   // View → Browser in the desktop app's menu: as /browser.
   useEffect(() => {
     const browser = () => act.current.command("browser");

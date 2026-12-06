@@ -14,6 +14,9 @@ import { api, errorText, storeGet, storeSet, termStreamUrl } from "../services/a
 import { cx, youActed } from "../utils/format.ts";
 import { DrawerHead, Icon } from "./bits.tsx";
 import type { TerminalInfo, TermAction } from "../types/camp.ts";
+import { w } from "../utils/words.ts";
+import { ProcOutput, portOf, procLabel, useCrewProcs } from "./CrewProcs.tsx";
+import { SHOW_PROC, takeWanted } from "../services/bus.service.ts";
 
 // The page allows no inline styles, except <style> elements carrying this launch's nonce (the
 // camp server puts it in a <meta> tag). xterm.js writes its colours and cell sizes into style
@@ -214,7 +217,18 @@ export const TerminalPanel = memo(function TerminalPanel({ project, onHide, read
   const [tabs, setTabs] = useState<TerminalInfo[] | null>(null); // null: still asking the camp what's open
   const [active, setActive] = useState<string | null>(() => storeGet("camp-term-tab"));
   const [error, setError] = useState("");
-  const choose = useCallback((id: string | null) => { setActive(id); if (id) storeSet("camp-term-tab", id); }, []);
+  // A crew process's tab on show instead of a shell (CrewProcs.tsx): read-only, and not remembered.
+  const [procTab, setProcTab] = useState<string | null>(null);
+  const crew = useCrewProcs();
+  const choose = useCallback((id: string | null) => { setProcTab(null); setActive(id); if (id) storeSet("camp-term-tab", id); }, []);
+  // The feed's chip asked for one (before this pane was on the page, or while it is).
+  useEffect(() => {
+    const take = () => { const id = takeWanted(); if (id) { setProcTab(id); crew.refresh(); } };
+    take();
+    addEventListener(SHOW_PROC, take);
+    return () => removeEventListener(SHOW_PROC, take);
+  }, [crew.refresh]);
+  const procShown = procTab ? crew.procs.find((p) => p.id === procTab) : undefined;
 
   // A new shell starts at the size of the pane it's drawn in, wherever on the page that is: the
   // size the terminal on show was last fitted to, or a measure of the empty pane. A shell started
@@ -298,14 +312,25 @@ export const TerminalPanel = memo(function TerminalPanel({ project, onHide, read
         hideLabel="Hide the terminal" hideTitle="Hide the terminal (Ctrl+`). Your shells keep running.">
         <div className="term-tabs" role="tablist">
           {(tabs ?? []).map((t, i) => (
-            <span key={t.id} className={cx("term-tab", shown?.id === t.id && "selected")}>
-              <button type="button" role="tab" aria-selected={shown?.id === t.id} title={t.cwd} onClick={() => choose(t.id)}>{i + 1}: {t.title}{t.exited !== null ? " (ended)" : ""}</button>
+            <span key={t.id} className={cx("term-tab", !procShown && shown?.id === t.id && "selected")}>
+              <button type="button" role="tab" aria-selected={!procShown && shown?.id === t.id} title={t.cwd} onClick={() => choose(t.id)}>{i + 1}: {t.title}{t.exited !== null ? " (ended)" : ""}</button>
               <button type="button" className={cx("term-lock", t.locked && "on")} aria-pressed={!!t.locked} aria-label={`${t.locked ? "Unlock" : "Lock"} terminal ${i + 1}`}
                 title={t.locked ? "Locked: quick actions won't type into this terminal (you still can). Click to unlock." : "Lock this terminal, so quick actions can't type into it"}
                 onClick={() => lock(t.id, !t.locked)}><Icon name={t.locked ? "lock" : "unlock"} /></button>
               <button type="button" className="att-x" aria-label={`Close terminal ${i + 1}`} title="Close this terminal (ends its shell)" onClick={() => close(t.id)}>×</button>
             </span>
           ))}
+          {crew.procs.length > 0 && <span className="term-group" title={`Background processes the ${w("crew")} started. Read-only: you can watch them and stop them.`}>{w("Crew")} processes</span>}
+          {crew.procs.map((p) => {
+            const port = portOf(p);
+            return (
+              <span key={p.id} className={cx("term-tab", "crew", procShown?.id === p.id && "selected", p.state !== "running" && "ended")}>
+                <button type="button" role="tab" aria-selected={procShown?.id === p.id} title={`${p.command}\n\nStarted by ${p.owner.agent}, in ${p.cwd}`} onClick={() => setProcTab(p.id)}>
+                  {procLabel(p)}{port !== undefined ? ` :${port}` : ""}{p.state !== "running" ? " (ended)" : ""}
+                </button>
+              </span>
+            );
+          })}
         </div>
         {(actions.length > 0 || onSetUp) && (
           <div className="term-actions" role="group" aria-label="Quick actions">
@@ -336,7 +361,9 @@ export const TerminalPanel = memo(function TerminalPanel({ project, onHide, read
           <pre className="term-would"><code>{actionLine(stopped.action)}</code></pre>
         </LockedWarning>
       )}
-      {shown
+      {procShown
+        ? <ProcOutput key={procShown.id} proc={procShown} onChanged={crew.refresh} />
+        : shown
         ? <TerminalView key={shown.id} id={shown.id} onFit={noteFit} onExit={(code) => setTabs((list) => (list ?? []).map((t) => (t.id === shown.id ? { ...t, exited: code } : t)))} />
         : tabs && !error && <div className="term-empty">No terminal open. <button type="button" className="linkish" onClick={open}>Open one</button></div>}
     </section>

@@ -5,6 +5,7 @@
 import { setTermActions } from "../services/outposts/settings.service.js";
 import { listTerminals, openTerminal, streamTerminal, writeTerminal, resizeTerminal, closeTerminal, lockTerminal, type ShellAccount } from "../services/outposts/term.service.js";
 import { githubShellEnv } from "../services/integrations/github.service.js";
+import { getProc, listProcs, readOutput, stopProc } from "../services/run/procs.service.js";
 import { refuse, send } from "../utils/http.js";
 import { isTrue, sent } from "../utils/body.js";
 import { get, post, guard, type Route } from "./router.js";
@@ -40,6 +41,22 @@ export const terminalRoutes: Route[] = [
   post("/api/term/input", { id: sent, data: sent }, ({ res, body }) => send(res, writeTerminal(String(body.id), body.data) ? 200 : 404, { ok: true }), { localOnly: true }),
   post("/api/term/resize", { id: sent, cols: sent, rows: sent }, ({ res, body }) => send(res, resizeTerminal(String(body.id), body.cols, body.rows) ? 200 : 404, { ok: true }), { localOnly: true }),
   post("/api/term/close", { id: sent }, ({ res, body }) => send(res, closeTerminal(String(body.id)) ? 200 : 404, { ok: true }), { localOnly: true }),
+
+  // The crew's background processes (procs.service.ts), for the Terminal pane's "Crew processes" tabs
+  // and the feed's chips: what's there, what one printed (all that's kept of it), and stopping one.
+  // Read-only otherwise: nothing here types into one.
+  get("/api/term/procs", ({ res }) => send(res, 200, { procs: listProcs() }), { localOnly: true }),
+  get("/api/term/procs/output", ({ res, url }) => {
+    const id = String(url.searchParams.get("id") ?? "");
+    const out = readOutput(id, "page", { since: "all" });
+    if (!out) throw refuse(404, "That process has gone: the outpost restarted since it ran.");
+    return send(res, 200, { proc: getProc(id), ...out });
+  }, { localOnly: true }),
+  post("/api/term/procs/stop", { id: sent }, async ({ res, body }) => {
+    const p = await stopProc(String(body.id), "stopped by you");
+    if (!p) throw refuse(404, "That process has gone: the outpost restarted since it ran.");
+    return send(res, 200, { proc: p });
+  }, { localOnly: true }),
   // Whatever else is asked of the terminal, by any method, is refused from another machine before it is not found.
   guard("/api/term"),
   guard("/api/term/", { match: "prefix" }),
