@@ -38,6 +38,7 @@ import { processLimits } from "../outposts/settings.service.js";
 import { w } from "../crew/words.service.js";
 import { groupListening, urlOf, type Listening } from "../browser/devservers.service.js";
 import { offLimits } from "../browser/address.service.js";
+import { onRefused } from "./netproxy.service.js";
 
 export const PROCS_DIR = campDir("procs");
 export const PROCS_FILE = campDir("procs.json");
@@ -53,8 +54,9 @@ export type ProcOwner = { expedition?: string; quest?: string; agent: string };
 export type ProcState = "running" | "exited" | "stopped";
 // How a process is started. The local one is a plain shell; the bash tool hands its own, which goes
 // through the sandbox and the camp's environment (tools.tool.ts). Later: a container. port: the one it
-// was handed, to put in its environment as PORT.
-export type Spawner = (port?: number) => ChildProcess | Promise<ChildProcess>;
+// was handed, to put in its environment as PORT. id: the process's own, which the bash tool's
+// spawner gives the sandbox's proxy so the hosts it refuses can be told to it (refusedHere below).
+export type Spawner = (port?: number, id?: string) => ChildProcess | Promise<ChildProcess>;
 
 export type Proc = {
   id: string; pid: number; command: string; cwd: string; owner: ProcOwner; scope: ProcScope;
@@ -72,6 +74,7 @@ type Live = Proc & {
   waiters: Set<() => void>;         // woken by new output and by the end
   timer: NodeJS.Timeout;
   stopping?: Promise<void>;
+  refused?: Set<string>;            // hosts the sandbox's proxy turned away for it (each said once)
 };
 // What camp/procs.json keeps of each: enough to find it again after a crash, and to say what it was.
 type Kept = Pick<Proc, "id" | "pid" | "command" | "cwd" | "owner" | "scope" | "startedAt" | "startTime" | "log">;
@@ -130,6 +133,17 @@ function take(p: Live, text: string): void {
   }
   for (const wake of [...p.waiters]) wake();
 }
+// A host the sandbox's proxy refused for a background process goes into its output, where
+// process_output shows it next to whatever the process made of it (a failed install, a retry).
+function refusedHere(host: string, id: string): void {
+  const p = procs.get(id);
+  if (!p || p.state !== "running") return;
+  p.refused ??= new Set();
+  if (p.refused.has(host)) return;
+  p.refused.add(host);
+  take(p, `${p.buf && !p.buf.endsWith("\n") ? "\n" : ""}[The sandbox refused a connection to ${host}: it isn't on the user's list of allowed hosts. Ask the user to allow it, or to run this outside the sandbox.]\n`);
+}
+onRefused(refusedHere);
 function closeLog(p: Live): void {
   if (p.logFd === null) return;
   try { closeSync(p.logFd); } catch { /* already closed */ }
@@ -230,7 +244,7 @@ export async function startProc(o: StartOpts): Promise<Started> {
   const port = o.port === false ? undefined : await freePort();
   if (port !== undefined) handedOut.set(port, id);
   try {
-    child = await (o.spawn ?? localSpawner(o.command, o.cwd))(port);
+    child = await (o.spawn ?? localSpawner(o.command, o.cwd))(port, id);
   } catch (e: any) {
     unstart(run);
     letGo(port);

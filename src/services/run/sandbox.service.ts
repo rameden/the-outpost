@@ -16,7 +16,9 @@
 //
 // Linux differences: .env files are hidden in the folder the command works in (to a few levels
 // deep, outside node_modules and .git) rather than anywhere on disk, and localhost is the
-// sandbox's own: a server you run outside it can't be reached from inside.
+// sandbox's own: a server you run outside it can't be reached from inside. Nor, the other way,
+// can a server started in it be reached from outside, so a background process that will serve
+// (bash with background: true) asks to run outside the sandbox there (mustLeaveSandbox in tools.tool.ts).
 //
 // Two things it's also used for, whether or not you turned it on, wherever it's available:
 //  - The simple read-only commands that never ask (ls, git status, git diff…) run inside it with
