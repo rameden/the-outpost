@@ -339,6 +339,13 @@ export function filesWrittenBy(runKey: string): string[] {
 // The working tree of a repository as it is now, as a git tree: what a quest's worktree is cut
 // from, and what its changes are merged into when it is back.
 export const workingTree = (root: string): Promise<string> => treeNowAsync(root);
+// The files that differ between two such trees of `root`, as absolute paths (only those under it):
+// what was created, changed or deleted in between, however it was done (a file tool, a command).
+export async function treeChanges(root: string, before: string, after: string): Promise<string[]> {
+  if (before === after) return [];
+  const out = await gitAsync(root, ["diff", "--name-only", "-z", "--no-renames", "--relative", before, after]);
+  return out.split("\0").filter(Boolean).map((rel) => join(root, rel));
+}
 // What git should leave out of a commit made for the camp (secret files), as pathspecs.
 export const SECRETS_OUT = LEAVE_OUT;
 export const campGitEnv = () => ({ ...gitSafeEnv(), ...idEnv() });

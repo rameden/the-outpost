@@ -19,11 +19,17 @@
 //
 // The events, a folder's:
 // - PreToolUse: before a tool runs. It can let the call through, block it, or rewrite its input.
+// - PostToolUse: after a tool ran, any tool (bash, an MCP tool, the file tools), with what it gave
+//   back (result) or, if it failed, why (error). What it prints goes on the end of the result (or
+//   the error); a block can't undo the call, so its reason goes there too, for the model to read.
 // - PostEdit: after write_file or edit_file changed a file. What it prints goes on the end of the
 //   tool's result; a hook that changes the file (a formatter) says so, so the model reads it again.
 //   Where the folder has it on (link.lsp), its language servers come first: new errors in the file
-//   and the files that import it (code/lsp.service.ts), then the folder's own hooks.
-// - Stop: when a crew member is done, if it changed files in the folder. It runs with the folder's
+//   and the files that import it (code/lsp.service.ts), then the folder's own hooks. (It runs
+//   before the PostToolUse hooks of the same call.)
+// - Stop: when a crew member is done, if it changed files in the folder: what its file tools wrote,
+//   and, where the folder is in git, whatever else changed in it since the run first worked there
+//   (a command's sed -i, codegen, a formatter: see "What a run changed" below). It runs with the folder's
 //   checks (verify.service.ts), as one of them: a block is a ✗, and the crew member is sent back to
 //   fix it, as many times as fixAttempts allows. On the API runtime it also runs when the model
 //   stops calling tools, so a ✗ is fixed before the crew member reports (twice at most).
@@ -42,22 +48,26 @@
 //
 // A link's hooks fire for the tool calls that work in it: a path or folder inside links/<name>/,
 // or a shell command that names links/<name>. A matcher picks tools by name (a regular expression,
-// whole name; none, or "*", is every tool).
+// whole name; none, or "*", is every tool). A call that names no folder at all (an MCP tool,
+// web_fetch) is taken to be in the folders the run has worked in so far, but only for their
+// PreToolUse and PostToolUse hooks whose matcher names tools ("mcp__github__.*"), never for one
+// that's for every tool.
 //
 // What a hook gets and gives back follows Claude Code's hooks, so a script written for those works:
-// - JSON on stdin: { event, tool, input, files[], cwd, result?, run }, plus Claude Code's own names
-//   for the same things (hook_event_name, tool_name, tool_input, tool_response, session_id).
+// - JSON on stdin: { event, tool, input, files[], cwd, result?, error?, run }, plus Claude Code's
+//   own names for the same things (hook_event_name, tool_name, tool_input, tool_response, session_id).
+//   PostEdit's hook_event_name is PostToolUse, as Claude Code calls it.
 // - Exit 0 is fine. Its stdout may be JSON: { decision?: "block", reason?, updatedInput?,
 //   additionalContext? } (or Claude Code's hookSpecificOutput with permissionDecision "deny").
 // - Exit 2 blocks, and what it wrote to stderr is the reason the model reads.
 // - Anything else is the hook's own failure: the feed shows it, and nothing is blocked.
 
 import { existsSync, lstatSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { createHash } from "node:crypto";
 import { campPath, runShell, sandboxOn, sandboxPlanFor, type Tool, type ToolOutput } from "../../tools/tools.tool.js";
 import { linkRoot, linkedDisplayPath, loadLinks, type Link } from "../projects/links.service.js";
-import { afterWrite, filesWrittenBy } from "./checkpoints.service.js";
+import { afterWrite, filesWrittenBy, treeChanges, workingTree } from "./checkpoints.service.js";
 import { currentExpeditionId, currentQuestId, currentRunKey, currentSignal, currentThread } from "./context.service.js";
 import { campHooksSaved } from "../outposts/settings.service.js";
 import { outpostDir } from "../../config/paths.js";
@@ -69,11 +79,11 @@ import { lspBeforeEdit, lspOn, lspWarm, type LspEdit } from "../code/lsp.service
 import { getProc } from "./procs.service.js";
 import { visible as procVisible } from "../../tools/procs.tool.js";
 
-export const HOOK_EVENTS = ["PreToolUse", "PostEdit", "Stop", "PreCompact"] as const; // a folder's
+export const HOOK_EVENTS = ["PreToolUse", "PostToolUse", "PostEdit", "Stop", "PreCompact"] as const; // a folder's
 export const CAMP_HOOK_EVENTS = ["SessionStart", "UserPromptSubmit"] as const; // the camp's, for every conversation
 export type HookEvent = (typeof HOOK_EVENTS)[number] | (typeof CAMP_HOOK_EVENTS)[number];
 // The events a hook picks tools for; the others are for no tool.
-const TOOL_EVENTS = new Set<HookEvent>(["PreToolUse", "PostEdit"]);
+const TOOL_EVENTS = new Set<HookEvent>(["PreToolUse", "PostToolUse", "PostEdit"]);
 // timeout: seconds, for a hook that needs longer (or less) than its event's default.
 export type LinkHook = { event: HookEvent; command: string; matcher?: string; timeout?: number };
 // A hook as it runs: repo, it came from the repository's .outpost/hooks.json.
@@ -81,7 +91,7 @@ export type LinkHook = { event: HookEvent; command: string; matcher?: string; ti
 export type RunningHook = LinkHook & { repo?: true; file?: string };
 
 // Stop is one of the folder's checks, so it gets a check's time (CHECK_TIMEOUT_MS in verify.service.ts).
-const TIMEOUT_MS: Record<HookEvent, number> = { PreToolUse: 30_000, PostEdit: 60_000, Stop: 10 * 60_000, PreCompact: 30_000, SessionStart: 30_000, UserPromptSubmit: 30_000 };
+const TIMEOUT_MS: Record<HookEvent, number> = { PreToolUse: 30_000, PostToolUse: 60_000, PostEdit: 60_000, Stop: 10 * 60_000, PreCompact: 30_000, SessionStart: 30_000, UserPromptSubmit: 30_000 };
 const MAX_TIMEOUT_S = 600;
 const MAX_HOOKS = 16;
 const SAID_MAX = 4_000; // what one hook's output may add to a tool's result
@@ -118,7 +128,7 @@ export function matches(hook: LinkHook, tool: string): boolean {
 
 // What one hook said.
 // - ok: let it through (with an input to use instead, and words for the model, if it gave them)
-// - block: stop the call (PreToolUse), or tell the model about the edit (PostEdit)
+// - block: stop the call (PreToolUse), or tell the model about the call or the edit (PostToolUse, PostEdit)
 // - error: the hook itself failed (a crash, a timeout): shown in the feed, never blocks
 export type HookOutcome =
   | { kind: "ok"; updatedInput?: Record<string, unknown>; context?: string; said: string }
@@ -127,6 +137,7 @@ export type HookOutcome =
 
 export type HookPayload = {
   event: HookEvent; tool: string; input: unknown; files: string[]; cwd: string; result?: string;
+  error?: string; // PostToolUse: the call failed, and this is why (there's no result)
   run: { expedition?: string; quest?: string; crew?: string };
   again?: boolean; // Stop: the crew member was sent back by a Stop hook already (Claude Code's stop_hook_active)
   prompt?: string; // UserPromptSubmit: the message, as you wrote it
@@ -365,19 +376,30 @@ export function hooked(t: Tool, me: Me, self?: string): Tool {
     run: async (input: any, ctx) => {
       const links = loadLinks().filter((l) => mayHaveHooks(l) || lspOn(l));
       if (!links.length) return run(input, ctx);
-      let found = linksOf(name, input, links, self);
+      const runKey = currentRunKey();
+      // Where a call works: the folders its input names. One that names none (an MCP tool,
+      // web_fetch) is byName: the folders this run has worked in, for their hooks that name tools by matcher.
+      let byName = false;
+      const place = (inp: any) => {
+        const f = linksOf(name, inp, links, self);
+        byName = !f.size;
+        if (byName) { const names = worked.get(runKey); if (names?.size) for (const l of links) if (names.has(l.name)) f.set(l, []); }
+        else workedIn(runKey, f.keys());
+        return f;
+      };
+      let found = place(input);
       if (!found.size) return run(input, ctx);
-      workedIn(currentRunKey(), found.keys());
       // The folder's language servers, started on its first tool call so they're warm by the first edit.
       // (An edit starts them itself, below.)
-      if (!EDIT_TOOLS.has(name)) for (const [link] of found) if (lspOn(link)) lspWarm(link, namedFile(input, self), (text) => say(me, text));
-      // Each folder's hooks, read once for this call (a repository's only if trusted as it is now).
+      if (!byName && !EDIT_TOOLS.has(name)) for (const [link] of found) if (lspOn(link)) lspWarm(link, namedFile(input, self), (text) => say(me, text));
+      // Each folder's hooks, read once for this call (a repository's only if trusted as it is now);
+      // for a call that names no folder, only those that name tools.
       const hooksFor = new Map<Link, RunningHook[]>();
       const of = (link: Link) => {
         if (!hooksFor.has(link)) hooksFor.set(link, hooksOf(link, (text) => say(me, text)));
-        return hooksFor.get(link)!;
+        return byName ? hooksFor.get(link)!.filter(namesTools) : hooksFor.get(link)!;
       };
-      const using = (f: Map<Link, string[]>) => new Map([...f].filter(([link]) => of(link).length || lspOn(link)));
+      const using = (f: Map<Link, string[]>) => new Map([...f].filter(([link]) => of(link).length || (!byName && lspOn(link))));
       let touched = using(found);
       if (!touched.size) return run(input, ctx);
       const runInfo = { expedition: currentExpeditionId(), quest: currentQuestId(), crew: self };
@@ -406,20 +428,25 @@ export function hooked(t: Tool, me: Me, self?: string): Tool {
           if (o.context) notes.push(`[From a hook in links/${link.name} (${hook.command}):]\n${tail(o.context, SAID_MAX)}`);
         }
         if (use !== was) {
-          found = linksOf(name, use, links, self);
+          found = place(use);
           touched = using(found);
-          workedIn(currentRunKey(), found.keys());
         }
       }
+      // Where a folder has Stop hooks, how it was before this run first worked in it: what they're
+      // shown when it stops is what changed since, a command's changes too (stopFiles, below).
+      if (!byName) for (const [link] of touched) if (of(link).some((h) => h.event === "Stop")) await recordBefore(runKey, link);
 
       const edits = EDIT_TOOLS.has(name) ? [...touched].filter(([link, files]) => files.length && (lspOn(link) || of(link).some((h) => h.event === "PostEdit" && matches(h, name)))) : [];
       const before = new Map<string, string | null>();
       for (const [, files] of edits) for (const abs of files) before.set(abs, fingerprint(abs));
       const lsp = new Map<Link, LspEdit | null>(edits.map(([link, files]) => [link, lspBeforeEdit(link, files, (text) => say(me, text))]));
 
-      let out = await run(use, ctx);
+      let out: ToolOutput = "";
+      let failed: { error: unknown } | null = null;
+      try { out = await run(use, ctx); } catch (error) { failed = { error }; }
+      if (failed && currentSignal()?.aborted) throw failed.error;
 
-      for (const [link, files] of edits) {
+      for (const [link, files] of failed ? [] : edits) {
         const changed = files.filter((abs) => existsSync(abs) && fingerprint(abs) !== before.get(abs));
         if (!changed.length) continue; // refused, or nothing changed: nothing to follow up
         const cwd = linkRoot(link);
@@ -450,10 +477,72 @@ export function hooked(t: Tool, me: Me, self?: string): Tool {
         });
       }
 
+      // PostToolUse: after any tool, with what it gave back, or why it failed.
+      const error = failed ? (failed.error instanceof Error ? failed.error.message : String(failed.error)) : undefined;
+      for (const [link, files] of touched) {
+        const cwd = linkRoot(link);
+        for (const hook of of(link).filter((h) => h.event === "PostToolUse" && matches(h, name))) {
+          if (currentSignal()?.aborted) break;
+          show(me, `PostToolUse: ${hook.command}  (${where(link, hook)}, after ${name})`);
+          const o = await runHook(hook, { event: "PostToolUse", tool: name, input: use, files, cwd, ...(failed ? { error } : { result: resultText(out) }), run: runInfo }, cwd);
+          if (o.kind === "error") { say(me, `✗ hook: ${hook.command} (${o.why})`); continue; }
+          if (o.kind === "block") {
+            say(me, `⚠ hook flagged ${name}: ${hook.command}`);
+            notes.push(`[A hook in links/${link.name} (${hook.command}) flagged this ${name} call:]\n${tail(o.reason, SAID_MAX)}`);
+            continue;
+          }
+          say(me, `✓ hook: ${hook.command}`);
+          const words = o.context ?? o.said;
+          if (words) notes.push(`[From a hook in links/${link.name} (${hook.command}):]\n${tail(words, SAID_MAX)}`);
+        }
+      }
+
+      if (failed) {
+        // The call failed: what the hooks said goes on the end of why, for the model to read.
+        if (notes.length && failed.error instanceof Error) failed.error.message = [failed.error.message, ...notes].join("\n\n");
+        throw failed.error;
+      }
       for (const note of notes) out = append(out, note);
       return out;
     },
   };
+}
+
+// A hook that names the tools it's for, by matcher: the only kind a call that names no folder
+// runs (an MCP tool's call is the run's, in the folders it has worked in).
+const namesTools = (h: RunningHook) => (h.event === "PreToolUse" || h.event === "PostToolUse") && !!h.matcher?.trim() && h.matcher.trim() !== "*";
+
+// ---------- What a run changed, for its Stop hooks ----------
+
+// The file tools say what they wrote (filesWrittenBy), but a command changes files too: sed -i,
+// codegen, a formatter. So the first time a run works in a folder with Stop hooks, the folder's
+// working tree is recorded as a git tree (checkpoints.service.ts: untracked files included, ignored
+// ones and secrets left out, the repository's own index and HEAD untouched); when it stops, the
+// files that differ from it are what it changed too. A folder that isn't in git has only the file
+// tools' word. (Another run working in the same folder at once may add its changes to the list:
+// the hooks then run when they needn't have, never the other way round.)
+const baselines = new Map<string, Promise<{ root: string; tree: string } | null>>(); // `${runKey}|${link}`
+async function recordBefore(runKey: string, link: Link): Promise<void> {
+  const key = `${runKey}|${link.name}`;
+  if (!baselines.has(key)) {
+    const root = linkRoot(link);
+    baselines.set(key, workingTree(root).then((tree) => ({ root, tree }), () => null)); // (not in git)
+    if (baselines.size > 300) baselines.delete(baselines.keys().next().value!);
+  }
+  await baselines.get(key);
+}
+// Whether the run has a record of how the folder was (so its Stop hooks may have changes to see,
+// though its file tools wrote nothing there).
+export const workedBefore = (runKey: string, link: Link) => baselines.has(`${runKey}|${link.name}`);
+// What a run changed in a folder: what its file tools wrote there, and what else differs from how
+// the folder was when the run first worked in it.
+async function stopFiles(runKey: string, link: Link, written: string[]): Promise<string[]> {
+  const was = await baselines.get(`${runKey}|${link.name}`);
+  if (!was) return written;
+  let since: string[] = [];
+  try { since = await treeChanges(was.root, was.tree, await workingTree(was.root)); } catch { /* git failed: the file tools' word */ }
+  const seen = new Set(written.map((f) => resolve(f)));
+  return [...written, ...since.filter((f) => !seen.has(resolve(f)))];
 }
 
 // ---------- Stop ----------
@@ -464,10 +553,13 @@ export function hooked(t: Tool, me: Me, self?: string): Tool {
 // the quest's checks right after an in-loop pass don't run them again on the very same files.
 const passedOn = new Map<string, string>(); // `${runKey}|${link}` → the files' fingerprints when they passed
 type Who = { who: string; emoji: string; questId?: string };
-export async function stopHooks(runKey: string, link: Link, files: string[], at: { who: Who; depth: number; crew?: string; again?: boolean }): Promise<string[]> {
-  if (!files.length) return [];
+// written: the files the run's file tools wrote there; what else changed in the folder is added.
+export async function stopHooks(runKey: string, link: Link, written: string[], at: { who: Who; depth: number; crew?: string; again?: boolean }): Promise<string[]> {
+  if (!written.length && !workedBefore(runKey, link)) return [];
   const hooks = hooksOf(link, (text) => emit({ type: "notice", ...at.who, depth: at.depth, text })).filter((h) => h.event === "Stop");
   if (!hooks.length) return [];
+  const files = await stopFiles(runKey, link, written);
+  if (!files.length) return [];
   const key = `${runKey}|${link.name}`;
   const prints = files.map((abs) => `${abs} ${fingerprint(abs)}`).sort().join("\n");
   if (passedOn.get(key) === prints) {

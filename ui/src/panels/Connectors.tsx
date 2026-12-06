@@ -46,7 +46,7 @@ export function LinkCommands({ link, kind, refresh, open }: { link: Link; kind: 
   );
 }
 
-// Hooks: commands the camp runs on the crew's tool calls in this folder, before a tool runs or after
+// Hooks: commands the camp runs on the crew's tool calls in this folder, before or after a tool runs, after
 // an edit, when a crew member is done, and before a long run is compacted (src/services/run/hooks.service.ts).
 // Saved on this machine only, like the commands above. The camp's own hooks, for every conversation
 // (CampHooks, on Settings → Approvals), are edited with the same rows.
@@ -54,6 +54,7 @@ type Hook = NonNullable<Link["hooks"]>[number];
 type HookEventChoice = { id: Hook["event"]; label: string };
 const HOOK_EVENTS: HookEventChoice[] = [
   { id: "PreToolUse", label: "Before a tool runs" },
+  { id: "PostToolUse", label: "After a tool runs" },
   { id: "PostEdit", label: "After an edit" },
   { id: "Stop", label: "When it's done" },
   { id: "PreCompact", label: "Before compacting (API runtime only)" },
@@ -62,7 +63,7 @@ const CAMP_HOOK_EVENTS: HookEventChoice[] = [
   { id: "SessionStart", label: "When a conversation starts" },
   { id: "UserPromptSubmit", label: "When you send a message" },
 ];
-const forTools = (e: Hook["event"]) => e === "PreToolUse" || e === "PostEdit";
+const forTools = (e: Hook["event"]) => e === "PreToolUse" || e === "PostToolUse" || e === "PostEdit";
 const sameHooks = (a: Hook[], b: Hook[]) => JSON.stringify(a.map(({ event, matcher, command }) => [event, matcher ?? "", command.trim()])) === JSON.stringify(b.map(({ event, matcher, command }) => [event, matcher ?? "", command.trim()]));
 
 // The rows of a list of hooks: when each runs, the tools it's for (where that means anything), its

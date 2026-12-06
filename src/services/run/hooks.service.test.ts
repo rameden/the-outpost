@@ -196,6 +196,101 @@ test("PostEdit: the folder's language server comes first, with only the errors t
   }
 });
 
+// ---------- PostToolUse ----------
+
+test("PostToolUse: after bash, with the call and its result on stdin; what it says goes on the result; a failed call gets its error", { skip: NEEDS_SH }, async () => {
+  const log = join(scripts, "posttool.log");
+  rmSync(log, { force: true });
+  setLinkHooks(link.name, [
+    { event: "PostToolUse", matcher: "bash", command: script("after-bash", `appendFileSync(${JSON.stringify(log)}, JSON.stringify(call) + "\\n"); console.log("saw " + call.tool_name);`) },
+    { event: "PostToolUse", matcher: "write_file", command: script("not-mine", `process.exit(3);`) },
+  ]);
+  const bash = hooked(bashFor("artificer"), me, "artificer");
+  const out = String(await inQuest(() => bash.run!({ command: "echo hello-from-bash", cwd: L })));
+  assert.match(out, /hello-from-bash/);
+  assert.match(out, new RegExp(`\\[From a hook in ${L} \\(.*after-bash.*\\):\\]\\nsaw bash$`));
+  const call = JSON.parse(readFileSync(log, "utf8").trim().split("\n").at(-1)!);
+  assert.equal(call.event, "PostToolUse");
+  assert.equal(call.hook_event_name, "PostToolUse");
+  assert.equal(call.tool_name, "bash");
+  assert.deepEqual(call.tool_input, { command: "echo hello-from-bash", cwd: L });
+  assert.match(call.tool_response, /hello-from-bash/);
+  assert.equal(call.cwd, folder);
+  // A tool that throws: its hooks get why, and what they say goes on the end of the error.
+  const boom = hooked({ def: { name: "bash", description: "", input_schema: { type: "object" } }, run: async () => { throw new Error("it broke"); } } as any, me, "artificer");
+  await assert.rejects(inQuest(() => boom.run!({ command: "x", cwd: L })), /^Error: it broke\n\n\[From a hook in .+\]\nsaw bash$/);
+  const failed = JSON.parse(readFileSync(log, "utf8").trim().split("\n").at(-1)!);
+  assert.equal(failed.error, "it broke");
+  assert.equal("tool_response" in failed, false);
+});
+
+test("PostToolUse: an MCP tool names no folder, so it runs the hooks that name it, in the folders the run has worked in", { skip: NEEDS_SH }, async () => {
+  const marks = join(scripts, "mcp-marks.txt");
+  rmSync(marks, { force: true });
+  const mark = (what: string) => script(`mark-${what}`, `appendFileSync(${JSON.stringify(marks)}, ${JSON.stringify(what)} + " " + call.tool_name + "\\n"); console.log(${JSON.stringify(what)} + " ran");`);
+  setLinkHooks(link.name, [
+    { event: "PostToolUse", matcher: "mcp__github__.*", command: mark("named") },
+    { event: "PostToolUse", command: mark("every") }, // for every tool: only for calls in the folder
+  ]);
+  const mcp = hooked({ def: { name: "mcp__github__create_issue", description: "", input_schema: { type: "object" } }, run: async () => "issue #7" } as any, me, "artificer");
+  // A run that hasn't worked in the folder: none.
+  assert.equal(String(await withExpedition({ id: "exp-mcp0" }, () => withQuest("q-mcp0", () => mcp.run!({ title: "x" })))), "issue #7");
+  assert.equal(existsSync(marks), false);
+  // One that has: the hook that names it.
+  const out = String(await withExpedition({ id: "exp-mcp" }, () => withQuest("q-mcp", async () => {
+    await write.run!({ path: `${L}/mcp.txt`, content: "x" });
+    return mcp.run!({ title: "x" });
+  })));
+  assert.match(out, /^issue #7\n\n\[From a hook in .+\]\nnamed ran$/);
+  assert.deepEqual(readFileSync(marks, "utf8").trim().split("\n"), ["every write_file", "named mcp__github__create_issue"]);
+});
+
+// ---------- Stop: what a run changed ----------
+
+test("Stop: a bash-only edit in a git folder runs its Stop hooks, with the file; a run that changed nothing doesn't; a folder not in git has the file tools' word only", { skip: NEEDS_SH }, async () => {
+  const { execFileSync } = await import("node:child_process");
+  const { stopHooksFor } = await import("./hooks.service.ts");
+  const { setAsker } = await import("./ask.service.ts");
+  setAsker(async () => "y"); // (the commands that write are asked about)
+  const repo = realpathSync.native(mkdtempSync(join(tmpdir(), "hooks-git-")));
+  after(() => rmSync(repo, { recursive: true, force: true }));
+  execFileSync("git", ["init", "-q"], { cwd: repo });
+  writeFileSync(join(repo, "tracked.txt"), "one\n");
+  execFileSync("git", ["add", "."], { cwd: repo });
+  execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "first"], { cwd: repo });
+  writeFileSync(join(repo, "dirty.txt"), "already untracked\n"); // changed before the run: not its own
+  const git = addLink(repo, "write", camp);
+  const G = `links/${git.name}`;
+  const log = join(scripts, "stop.log");
+  setLinkHooks(git.name, [{ event: "Stop", command: script("stop", `appendFileSync(${JSON.stringify(log)}, JSON.stringify(call.files) + "\\n");`) }]);
+  const bash = hooked(bashFor("artificer"), me, "artificer");
+  const run = (q: string, command: string) => withExpedition({ id: `exp-${q}` }, () => withQuest(q, async () => {
+    await bash.run!({ command, cwd: G });
+    return stopHooksFor(q, { who: me, depth: 1, crew: "artificer" });
+  }));
+  try {
+    // A command that changes a tracked file and makes a new one: both, and nothing else.
+    const stop = await run("q-sed", `node -e "const f=require('fs');f.writeFileSync('tracked.txt','two\\\\n');f.writeFileSync('gen.txt','made\\\\n')"`);
+    assert.ok(stop, "the Stop hook ran");
+    assert.equal(stop!.failed, false);
+    assert.deepEqual(JSON.parse(readFileSync(log, "utf8").trim().split("\n").at(-1)!).sort(), [join(repo, "gen.txt"), join(repo, "tracked.txt")]);
+    // A command that changes nothing: no Stop hooks.
+    rmSync(log, { force: true });
+    assert.equal(await run("q-ls", "ls"), null);
+    assert.equal(existsSync(log), false);
+    // A folder that isn't in git: a command's changes aren't seen (the file tools' word only).
+    setLinkHooks(link.name, [{ event: "Stop", command: script("stop-plain", `appendFileSync(${JSON.stringify(log)}, "plain\\n");`) }]);
+    assert.equal(await withExpedition({ id: "exp-plain" }, () => withQuest("q-plain", async () => {
+      await bash.run!({ command: "echo x > by-bash.txt", cwd: L });
+      return stopHooksFor("q-plain", { who: me, depth: 1 });
+    })), null);
+    assert.equal(existsSync(log), false);
+  } finally {
+    setLinkHooks(git.name, []);
+    setAsker(async () => "n");
+  }
+});
+
 // ---------- .outpost/hooks.json ----------
 
 const repoFile = join(folder, ".outpost", "hooks.json");
