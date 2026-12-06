@@ -1,25 +1,59 @@
 // Light or dark, and which colours: two choices, kept in this browser and shared with the tour.
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { MODE_KEY, PACK_KEY, PALETTE_KEY, PALETTES, SEASON_KEY, modeNow, packNow, paletteNow, seasonChoice, seasonNow, setMode, setPalette, setSeason, startThemes, toggleMode, choosePack, wearPack } from "./themes.store.ts";
+import { DARK_PALETTE_KEY, MODE_KEY, PACK_KEY, PALETTE_KEY, PALETTES, SEASON_KEY, modeNow, packNow, paletteFor, paletteNow, seasonChoice, seasonNow, setMode, setPalette, setSeason, sideNow, startThemes, toggleMode, choosePack, wearPack } from "./themes.store.ts";
 
 const root = document.documentElement;
 beforeEach(() => { localStorage.clear(); wearPack(undefined); localStorage.clear(); delete root.dataset.theme; delete root.dataset.palette; });
 
-test("a palette and a mode are separate: changing one leaves the other", () => {
+test("a palette goes on the side showing as you pick it, and each side keeps the one last picked on it", () => {
   expect([modeNow(), paletteNow()]).toEqual(["system", "camp"]);
-  setPalette("harbor");
+  setPalette("harbor"); // the system is light here
   expect(root.dataset.palette).toBe("harbor");
   expect(root.dataset.theme).toBeUndefined(); // still matching the system
   setMode("dark");
-  expect([root.dataset.theme, root.dataset.palette]).toEqual(["dark", "harbor"]);
-  toggleMode(); // the header's switch: light and dark only
+  expect([root.dataset.theme, root.dataset.palette]).toEqual(["dark", undefined]); // dark kept what it wore: the camp's own
+  setPalette("moss");
+  expect(root.dataset.palette).toBe("moss");
+  toggleMode(); // the header's switch: light and dark only, each in its own colours
   expect([root.dataset.theme, root.dataset.palette]).toEqual(["light", "harbor"]);
-  expect([localStorage.getItem(MODE_KEY), localStorage.getItem(PALETTE_KEY)]).toEqual(["light", "harbor"]);
+  toggleMode();
+  expect([root.dataset.theme, root.dataset.palette]).toEqual(["dark", "moss"]);
+  expect([localStorage.getItem(MODE_KEY), localStorage.getItem(PALETTE_KEY), localStorage.getItem(DARK_PALETTE_KEY)]).toEqual(["dark", "harbor", "moss"]);
+});
+
+test("colours kept before there were two sides go on both, until you pick for one", () => {
+  localStorage.setItem(PALETTE_KEY, "heather");
+  expect([paletteFor("light"), paletteFor("dark")]).toEqual(["heather", "heather"]);
+  setMode("dark");
+  expect(root.dataset.palette).toBe("heather");
+  // Picking for light leaves dark in what it wore.
+  setMode("light"); setPalette("ochre");
+  expect([paletteFor("light"), paletteFor("dark"), localStorage.getItem(DARK_PALETTE_KEY)]).toEqual(["ochre", "heather", "heather"]);
+  // A side can be named; the page shows the side showing.
+  setPalette("camp", "dark");
+  expect([paletteFor("dark"), root.dataset.palette, localStorage.getItem(DARK_PALETTE_KEY)]).toEqual(["camp", "ochre", ""]);
+});
+
+test("matching the system, the page wears the side the system is on, and changes with it", () => {
+  let dark = false;
+  const heard: (() => void)[] = [];
+  vi.stubGlobal("matchMedia", (q: string) => ({ media: q, get matches() { return q.includes("dark") && dark; }, addEventListener: (_: string, fn: () => void) => heard.push(fn) }));
+  try {
+    setPalette("harbor"); setPalette("moss", "dark");
+    startThemes();
+    expect([sideNow(), root.dataset.theme, root.dataset.palette]).toEqual(["light", undefined, "harbor"]);
+    dark = true; heard.forEach((fn) => fn());
+    expect([sideNow(), root.dataset.theme, root.dataset.palette]).toEqual(["dark", undefined, "moss"]);
+    // A mode you chose holds, whatever the system does.
+    setMode("light");
+    dark = false; heard.forEach((fn) => fn()); dark = true; heard.forEach((fn) => fn());
+    expect([root.dataset.theme, root.dataset.palette]).toEqual(["light", "harbor"]);
+  } finally { vi.unstubAllGlobals(); }
 });
 
 test("the camp's own colours and \"match system\" are the defaults: nothing is kept and nothing is set", () => {
   setPalette("moss"); setMode("dark");
-  setPalette("camp"); setMode("system");
+  setPalette("camp"); setMode("system"); setPalette("camp"); // each side, back to the camp's own
   expect([root.dataset.theme, root.dataset.palette]).toEqual([undefined, undefined]);
   expect([localStorage.getItem(MODE_KEY), localStorage.getItem(PALETTE_KEY)]).toEqual(["", ""]);
 });
@@ -32,6 +66,10 @@ test("as the page opens it wears what was chosen last time, and follows a change
   localStorage.setItem(PALETTE_KEY, "harbor"); localStorage.setItem(MODE_KEY, "");
   window.dispatchEvent(new StorageEvent("storage", { key: PALETTE_KEY, newValue: "harbor" }));
   expect([root.dataset.theme, root.dataset.palette]).toEqual([undefined, "harbor"]);
+  localStorage.setItem(MODE_KEY, "dark"); localStorage.setItem(DARK_PALETTE_KEY, "moss");
+  window.dispatchEvent(new StorageEvent("storage", { key: DARK_PALETTE_KEY, newValue: "moss" }));
+  expect([root.dataset.theme, root.dataset.palette]).toEqual(["dark", "moss"]);
+  localStorage.removeItem(DARK_PALETTE_KEY); localStorage.setItem(MODE_KEY, "");
   // A value this page doesn't know (an older tab, a typo) is the camp's own.
   localStorage.setItem(PALETTE_KEY, "neon"); localStorage.setItem(MODE_KEY, "sepia");
   window.dispatchEvent(new StorageEvent("storage", { key: MODE_KEY, newValue: "sepia" }));
@@ -61,10 +99,10 @@ test("a theme pack shows on the page and suggests colours, until you choose your
 });
 
 test("choosing a pack yourself puts its colours on over the ones you chose, and colours chosen after it hold", () => {
-  setPalette("moss");
+  setPalette("moss"); setPalette("ochre", "dark");
   choosePack("starship", PACKS);
-  expect([root.dataset.pack, root.dataset.palette, paletteNow()]).toEqual(["starship", "harbor", "harbor"]);
-  expect(localStorage.getItem(PALETTE_KEY)).toBeNull();
+  expect([root.dataset.pack, root.dataset.palette, paletteFor("light"), paletteFor("dark")]).toEqual(["starship", "harbor", "harbor", "harbor"]);
+  expect([localStorage.getItem(PALETTE_KEY), localStorage.getItem(DARK_PALETTE_KEY)]).toEqual([null, null]);
   // The camp's own colours, chosen on purpose, give way too.
   setPalette("camp");
   choosePack("starship", PACKS);

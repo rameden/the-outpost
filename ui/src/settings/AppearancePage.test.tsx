@@ -4,6 +4,7 @@ import { act, cleanup, fireEvent, screen, within } from "@testing-library/react"
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { CampState } from "../types/camp.ts";
 import { camp, posts, show, stubPosts } from "./settings.fixtures.tsx";
+import { wearPack } from "../stores/themes.store.ts";
 
 beforeEach(stubPosts);
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
@@ -194,4 +195,34 @@ test("clicking anywhere on a look's card opens its sheet, not just Change", () =
   show("appearance");
   fireEvent.click(rowOf("Decorations").querySelector(".look-text b")!);
   expect(screen.getByRole("dialog", { name: "Decorations" })).toBeTruthy();
+});
+
+test("colours are picked for the mode showing: a sun and a moon mark what light and dark wear, and the line says both when they differ", () => {
+  localStorage.clear(); localStorage.setItem("camp-theme", "light");
+  wearPack(undefined); // no pack left on from another test, suggesting its colours
+  show("appearance");
+  const marks = (sheet: HTMLElement) => [...within(sheet).getByRole("group", { name: "Colours" }).querySelectorAll(".look-card")]
+    .map((b) => `${cardName(b)}:${[...b.querySelectorAll(".look-marks [role=img]")].map((m) => m.getAttribute("aria-label")).join("+")}`).filter((x) => !x.endsWith(":"));
+  let sheet = open("colours");
+  expect(marks(sheet)).toEqual(["Camp:Light mode+Dark mode"]);
+  const forSide = within(sheet).getByRole("group", { name: "Choosing colours for" });
+  expect(within(forSide).getByRole("button", { name: /Light/ }).getAttribute("aria-pressed")).toBe("true");
+  fireEvent.click(within(sheet).getByRole("button", { name: /Harbor/ }));
+  expect(marks(sheet)).toEqual(["Camp:Dark mode", "Harbor:Light mode"]);
+  // Choosing for dark shows dark, and what you pick then is dark's.
+  act(() => { fireEvent.click(within(forSide).getByRole("button", { name: /Dark/ })); });
+  expect([document.documentElement.dataset.theme, localStorage.getItem("camp-theme")]).toEqual(["dark", "dark"]);
+  expect(within(sheet).getByRole("button", { name: /Camp/ }).getAttribute("aria-pressed")).toBe("true");
+  fireEvent.click(within(sheet).getByRole("button", { name: /Moss/ }));
+  expect(marks(sheet)).toEqual(["Harbor:Light mode", "Moss:Dark mode"]);
+  expect((screen.getByLabelText("Theme") as HTMLSelectElement).value).toBe("dark");
+  done();
+  expect(rowOf("Colours").querySelector(".look-now")?.textContent).toBe("MossHarborMossChange");
+  expect(rowOf("Colours").querySelector(".look-sides .look-showing")?.textContent).toBe("Moss");
+  // The same on both: the line is the palette's own.
+  sheet = open("colours");
+  fireEvent.click(within(sheet).getByRole("button", { name: /Harbor/ }));
+  done();
+  expect(rowOf("Colours").querySelector(".look-now")?.textContent).toBe("HarborCool paper and deep blue.Change");
+  delete document.documentElement.dataset.theme; delete document.documentElement.dataset.palette; localStorage.clear();
 });

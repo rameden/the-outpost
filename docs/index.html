@@ -22,15 +22,17 @@
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='8 8 184 184' role='img' aria-label='Outpost'%3E%3Cstyle%3E.m%7Bfill:%2314233F%7D.r%7Bstroke:%2314233F%7D.d%7Bfill:%23B97A12%7D%40media (prefers-color-scheme:dark)%7B.m%7Bfill:%23F3EDE0%7D.r%7Bstroke:%23F3EDE0%7D.d%7Bfill:%23D9982B%7D%7D%3C/style%3E%3Cpath class='m' d='M100 10 A90 90 0 0 0 100 190 L100 157 A57 57 0 0 1 100 43 Z M100 53 A47 47 0 0 0 100 147 L100 130 A30 30 0 0 1 100 70 Z'/%3E%3Cg class='r' fill='none' stroke-width='8'%3E%3Cpath d='M100 48 A52 52 0 0 1 100 152'/%3E%3Cpath d='M100 14 A86 86 0 0 1 146.21 27.47 M172.53 53.79 A86 86 0 0 1 100 186'/%3E%3C/g%3E%3Ccircle class='d' cx='100' cy='100' r='20'/%3E%3Ccircle class='d' cx='160.81' cy='39.19' r='13'/%3E%3C/svg%3E">
 <script>
 // The tour wears the look you picked in mission control. The camp serves this page at its own
-// address, so the two choices kept there are readable here: "camp-theme" (light, dark, or
-// nothing for "match the system") and "camp-palette" (which colours; nothing for the camp's own).
+// address, so the choices kept there are readable here: "camp-theme" (light, dark, or nothing
+// for "match the system") and "camp-palette" (which colours; nothing for the camp's own), with
+// "camp-palette-dark" the dark side's own when it has one.
 // Set before anything is drawn, so the page never flashes another look. Opened on its own (a
 // file, or GitHub Pages) there are no such choices: it follows the system, in the camp's own
 // colours, until you use the switches in the top bar.
 (function () {
   try {
     var t = localStorage.getItem('camp-theme'); if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t;
-    var p = localStorage.getItem('camp-palette'); if (p === 'harbor' || p === 'moss' || p === 'heather' || p === 'ochre') document.documentElement.dataset.palette = p;
+    var dk = (t === 'light' || t === 'dark' ? t === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches) ? localStorage.getItem('camp-palette-dark') : null;
+    var p = dk !== null ? dk : localStorage.getItem('camp-palette'); if (p === 'harbor' || p === 'moss' || p === 'heather' || p === 'ochre') document.documentElement.dataset.palette = p;
     // The theme pack mission control is wearing ("camp-pack": its id, then the colours it suggests): its orb, and its colours if you've chosen none.
     var k = (localStorage.getItem('camp-pack') || '').split(' '); if (/^[a-z0-9-]+$/.test(k[0])) document.documentElement.dataset.pack = k[0];
     if (p === null && (k[1] === 'harbor' || k[1] === 'moss' || k[1] === 'heather' || k[1] === 'ochre')) document.documentElement.dataset.palette = k[1];
@@ -1350,7 +1352,8 @@ footer .outpost-sub { font-size: 10px; }
 (function () {
   // Light or dark, and which colours. The button names the one you'd switch to. Both choices are
   // the camp's own ("camp-theme", "camp-palette"), so mission control opens in them too, and a
-  // change made there shows here at once.
+  // change made there shows here at once. Colours are kept for each side, as there: what you pick
+  // goes on the side showing ("camp-palette-dark" for dark), and the other side keeps its own.
   var root = document.documentElement;
   var themeBtn = document.getElementById('theme');
   // The menu button opens the section links as a drawer on a phone; a link, the shade or Esc closes it.
@@ -1383,13 +1386,29 @@ footer .outpost-sub { font-size: 10px; }
     paletteSel.value = root.dataset.palette || 'camp';
     mark('[data-pick-palette]', 'pickPalette', paletteSel.value);
   };
-  showPalette(root.dataset.palette);
-  paletteSel.addEventListener('change', function () {
-    showPalette(paletteSel.value);
-    try { localStorage.setItem('camp-palette', root.dataset.palette || ''); } catch (e) { /* it lasts until the page is closed */ }
-  });
   var dark = matchMedia('(prefers-color-scheme: dark)');
   var themeNow = function () { return root.dataset.theme || (dark.matches ? 'dark' : 'light'); };
+  var stored = function (k) { try { return localStorage.getItem(k); } catch (e) { return null; } };
+  // The side showing's colours: its own, else (dark) the light side's, else the pack's.
+  var keptPalette = function () {
+    var dk = themeNow() === 'dark' ? stored('camp-palette-dark') : null;
+    var p = dk !== null ? dk : stored('camp-palette');
+    return p !== null ? p : (stored('camp-pack') || '').split(' ')[1] || '';
+  };
+  var pickPalette = function (p) {
+    p = palettes.indexOf(p) >= 0 ? p : '';
+    try {
+      if (themeNow() === 'dark') localStorage.setItem('camp-palette-dark', p);
+      else {
+        // Dark has worn light's until now: it keeps what it wore.
+        if (localStorage.getItem('camp-palette-dark') === null) localStorage.setItem('camp-palette-dark', root.dataset.palette || '');
+        localStorage.setItem('camp-palette', p);
+      }
+    } catch (e) { /* it lasts until the page is closed */ }
+    showPalette(p);
+  };
+  showPalette(root.dataset.palette);
+  paletteSel.addEventListener('change', function () { pickPalette(paletteSel.value); });
   var relabel = function () {
     var to = themeNow() === 'dark' ? 'light' : 'dark';
     themeBtn.textContent = to === 'dark' ? 'Dark mode' : 'Light mode';
@@ -1400,14 +1419,16 @@ footer .outpost-sub { font-size: 10px; }
     root.dataset.theme = to;
     try { localStorage.setItem('camp-theme', to); } catch (e) { /* it lasts until the page is closed */ }
     relabel();
+    showPalette(keptPalette());
   });
   addEventListener('storage', function (ev) {
-    if (ev.key === 'camp-palette') return showPalette(ev.newValue);
+    if (ev.key === 'camp-palette' || ev.key === 'camp-palette-dark') return showPalette(keptPalette());
     if (ev.key !== 'camp-theme') return;
     if (ev.newValue === 'light' || ev.newValue === 'dark') root.dataset.theme = ev.newValue; else delete root.dataset.theme;
     relabel();
+    showPalette(keptPalette());
   });
-  if (dark.addEventListener) dark.addEventListener('change', relabel);
+  if (dark.addEventListener) dark.addEventListener('change', function () { relabel(); showPalette(keptPalette()); });
   relabel();
 
   // Make it yours: two tabs, Themes and Theme packs.
@@ -1431,10 +1452,7 @@ footer .outpost-sub { font-size: 10px; }
 
   // A theme: the same choice as the top bar's, kept the same way.
   document.querySelectorAll('[data-pick-palette]').forEach(function (b) {
-    b.addEventListener('click', function () {
-      showPalette(b.dataset.pickPalette);
-      try { localStorage.setItem('camp-palette', root.dataset.palette || ''); } catch (e) { /* it lasts until the page is closed */ }
-    });
+    b.addEventListener('click', function () { pickPalette(b.dataset.pickPalette); });
   });
 
   // A theme pack: this page dresses for it (the crew's names and icons, its words, the orb, the

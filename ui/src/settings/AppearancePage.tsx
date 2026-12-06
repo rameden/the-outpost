@@ -1,7 +1,7 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useState } from "react";
 import { api } from "../services/api.service.ts";
 import { decorAmbient, visitorPace, visitorsAtOnce } from "../stores/prefs.store.ts";
-import { PALETTES, choosePack, modeNow, paletteNow, seasonChoice, seasonNow, setMode, setPalette, setSeason, type Mode, type PaletteId, type SeasonChoice } from "../stores/themes.store.ts";
+import { PALETTES, choosePack, modeNow, seasonChoice, seasonNow, setMode, setPalette, setSeason, useLook, type Look, type Mode, type PaletteId, type SeasonChoice, type Side } from "../stores/themes.store.ts";
 import { ALL_SEASONS, SEASONS, seasonById, type Effect, type Season } from "../utils/seasons.ts";
 import { VISIT_PACES } from "../visitors/visit.ts";
 import { shortDate } from "../utils/format.ts";
@@ -9,6 +9,7 @@ import { w } from "../utils/words.ts";
 import type { CampState } from "../types/camp.ts";
 import { PackDialog, type PackLine } from "../components/PackDialog.tsx";
 import { tryIt } from "../components/StatusLine.tsx";
+import { Icon } from "../components/bits.tsx";
 import { Row } from "./Row.tsx";
 import { LookCard, LookGroup, LookNow, LookSheet } from "./LookSheet.tsx";
 
@@ -33,10 +34,21 @@ const decorChoices = (): { id: SeasonChoice; name: string; about: string; when: 
   { id: "auto", name: "Follow the calendar", about: `${ALL_SEASONS.flatMap((s): string[] => (s.from && s.to ? [`${s.name} from ${monthDay(s.from)} to ${monthDay(s.to)}`] : [])).join("; ")}. Nothing the rest of the year.`, when: "Each in its season", art: "📅" },
   ...SEASONS.map((x) => { const s: Season = x; return { id: x.id, name: s.name, about: s.about, when: s.from && s.to ? `${monthDay(s.from)} to ${monthDay(s.to)}` : "Any time", art: s.effect ? EFFECT_ART[s.effect] : "✨" }; }), // about is read now: some of it names the pack's words
 ];
+// Which side wears a palette: a sun for light mode, a moon for dark.
+const SIDES: { side: Side; icon: "sun" | "moon"; name: string }[] = [{ side: "light", icon: "sun", name: "Light" }, { side: "dark", icon: "moon", name: "Dark" }];
+const paletteName = (id: PaletteId) => PALETTES.find((p) => p.id === id)?.name ?? id;
+function sideMarks(look: Look, id: PaletteId) {
+  const on = SIDES.filter((s) => look[s.side] === id);
+  if (!on.length) return undefined;
+  return <>{on.map((s) => <span key={s.side} className="look-side" role="img" aria-label={`${s.name} mode`} title={`${s.name} mode wears these`}><Icon name={s.icon} /></span>)}</>;
+}
+
 // Appearance: light or dark, the theme pack, colours and decorations.
 export function Appearance({ S, refresh }: { S: CampState; refresh: () => void }) {
   const [theme, setTheme] = useState<Mode>(modeNow);
-  const [palette, setPaletteShown] = useState<PaletteId>(paletteNow);
+  // The colours of each side, and the side showing: what you pick goes on that side.
+  const look = useLook();
+  const palette = look[look.side];
   const [season, setSeasonShown] = useState<SeasonChoice>(seasonChoice);
   const pace = visitorPace.use(), many = visitorsAtOnce.use();
   const ambient = decorAmbient.use();
@@ -57,14 +69,12 @@ export function Appearance({ S, refresh }: { S: CampState; refresh: () => void }
   const setPack = (id: string) => tryIt(async () => {
     await api("/api/pack", { id });
     choosePack(id, packs);
-    setPaletteShown(paletteNow());
     setSeasonShown(seasonChoice()); // a holiday pack brings its decoration
   }, refresh);
   // A pack of your own: the dialog that makes or changes one. The page wears what comes back (App
   // does, when the camp's state changes); the colours shown here follow it.
   const [packDialog, setPackDialog] = useState<{ pack: PackLine | null } | null>(null);
   const closePack = useCallback(() => setPackDialog(null), []);
-  useEffect(() => { setPaletteShown(paletteNow()); }, [S.pack, S.packs]);
   return (
     <>
       <Row label="Theme" help="Light or dark. Remembered in this browser.">
@@ -102,15 +112,28 @@ export function Appearance({ S, refresh }: { S: CampState; refresh: () => void }
         <PackDialog pack={packDialog.pack} packs={packs} on={packDialog.pack?.id === S.pack}
           onClose={closePack} onSaved={() => { closePack(); refresh(); }} />
       )}
-      <Row label="Colours" help="Each has a light and a dark side, and the tour wears it too." wide>
-        <LookNow art={<i className={`look-swatch p-${palette}`} />} name={paletteLine?.name ?? ""} about={paletteLine?.about} change="Change colours" onChange={() => setSheet("colours")} />
+      <Row label="Colours" help="Each has a light and a dark side. What you pick goes on the mode showing, so light and dark can each keep their own; the tour wears them too." wide>
+        <LookNow art={<i className={`look-swatch p-${palette}`} />} name={paletteLine?.name ?? ""} change="Change colours" onChange={() => setSheet("colours")}
+          about={look.light === look.dark ? paletteLine?.about : (
+            <span className="look-sides">{SIDES.map((s) => <span key={s.side} className={s.side === look.side ? "look-showing" : undefined}><span className="look-side" role="img" aria-label={`${s.name} mode:`}><Icon name={s.icon} /></span>{paletteName(look[s.side])}</span>)}</span>
+          )} />
       </Row>
       {sheet === "colours" && (
         <LookSheet title="Colours" onClose={closeSheet}>
+          <div className="look-for">
+            <span>Choosing for</span>
+            <div className="seg" role="group" aria-label="Choosing colours for">
+              {SIDES.map((s) => (
+                <button key={s.side} type="button" className="seg-btn" aria-pressed={look.side === s.side} onClick={() => { if (look.side !== s.side) { setTheme(s.side); setMode(s.side); } }}>
+                  <Icon name={s.icon} /> {s.name}
+                </button>
+              ))}
+            </div>
+          </div>
           <LookGroup label="Colours">
             {PALETTES.map((p) => (
               <LookCard key={p.id} className="colours" art={<i className={`look-swatch p-${p.id}`} />} name={p.name} about={p.about} on={palette === p.id}
-                onPick={() => { setPaletteShown(p.id); setPalette(p.id); }} />
+                marks={sideMarks(look, p.id)} onPick={() => setPalette(p.id)} />
             ))}
           </LookGroup>
         </LookSheet>
