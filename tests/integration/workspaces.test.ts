@@ -371,3 +371,40 @@ test("your checkout can be switched to a branch, or a new one made, and git's re
   assert.equal(readFileSync(join(repo, "app.txt"), "utf8"), "uncommitted work\n");
   writeFileSync(join(repo, "app.txt"), before);
 });
+
+test("the default branch is never pushed and never has a pull request opened from it; other branches go on", async () => {
+  // The linked checkout is on main, which has no remote at all: refused before anything else is asked.
+  assert.equal(git(repo, "rev-parse", "--abbrev-ref", "HEAD"), "main");
+  const here = { link: link.name, path: repo };
+  const refused = /main is the repository's default branch, and the outpost never pushes to it\..*Nothing was pushed\./;
+  await assert.rejects(repos.openPullRequest(here, "Straight to main", "Body."), refused);
+  await assert.rejects(repos.openPullRequest(here, "Straight to main", "Body.", { draft: true }), refused);
+  await assert.rejects(repos.pushWorkspace(here), refused);
+
+  // origin/HEAD names the default branch when the remote calls it something else.
+  git(repo, "remote", "add", "origin", join(tmpdir(), "no-such-remote.git"));
+  try {
+    git(repo, "update-ref", "refs/remotes/origin/main", "HEAD");
+    git(repo, "update-ref", "refs/remotes/origin/trunk", "HEAD");
+    git(repo, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/trunk");
+    assert.deepEqual([...await repos.defaultBranches(repo)].sort(), ["main", "master", "trunk"]);
+    const trunk = (await repos.prepareWorkspaces({ [link.name]: { mode: "new", branch: "trunk" } }, "x", "trunk000"))[link.name];
+    assert.equal(trunk.branch, "trunk");
+    await assert.rejects(repos.openPullRequest(trunk, "To trunk", "Body."), /trunk is the repository's default branch/);
+    await assert.rejects(repos.pushWorkspace(trunk), /trunk is the repository's default branch/);
+
+    // A branch of its own whose upstream is main: a plain push would land on main, so it's refused too.
+    const sneaky = (await repos.prepareWorkspaces({ [link.name]: { mode: "new", branch: "tracks-main" } }, "x", "sneak000"))[link.name];
+    git(sneaky.path, "branch", "-q", "--set-upstream-to=origin/main");
+    await assert.rejects(repos.pushWorkspace(sneaky), /main is the repository's default branch/);
+
+    // An ordinary branch gets past the guard to the next check (there's no real remote here, so it stops there).
+    const own = (await repos.prepareWorkspaces({ [link.name]: { mode: "new", branch: "own-work" } }, "x", "own00000"))[link.name];
+    await assert.rejects(repos.pushWorkspace(own), /hasn't been pushed before/);
+    writeFileSync(join(own.path, "app.txt"), "not committed\n");
+    await assert.rejects(repos.openPullRequest(own, "Own work", "Body.", { draft: true }), /uncommitted changes/);
+    for (const w of [trunk, sneaky, own]) git(repo, "worktree", "remove", "--force", w.path);
+  } finally {
+    git(repo, "remote", "remove", "origin");
+  }
+});

@@ -224,6 +224,16 @@ test("signed out of the chosen account: no push and no pull request, rather than
   assert.deepEqual(ranAs(), ["rameden: pr create --head second-branch --title Another change --body Body."]);
 });
 
+test("a pull request can open as a draft", async () => {
+  fresh();
+  await switchGithub("rameden");
+  rmSync(log, { force: true });
+  change("draft-branch", "Half done");
+  assert.equal(await repos.openPullRequest(w, "Half done", "Body.", { draft: true }), "https://github.com/acme/web/pull/7");
+  assert.equal(onRemote("draft-branch"), "Half done");
+  assert.deepEqual(ranAs(), ["rameden: pr create --head draft-branch --title Half done --body Body. --draft"]);
+});
+
 // The crew's own pull_request tool (prtool.tool.ts) reads through the same gh. With your personal
 // account active, a repository only the work account can see used to come back "Could not resolve
 // to a Repository"; now the outpost's account does the asking.
