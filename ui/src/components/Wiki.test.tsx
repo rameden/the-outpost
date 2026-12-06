@@ -17,7 +17,7 @@ test("every page is a card under Facts or Notes; narrowing finds one by name or 
   render(<WikiHome S={S} onOpen={onOpen} />);
   expect(screen.getByRole("heading", { name: "Wiki" })).toBeTruthy();
   const facts = within(screen.getByRole("region", { name: "Facts" })), notes = within(screen.getByRole("region", { name: "Notes" }));
-  expect(facts.getAllByRole("button").map((b) => b.textContent)).toEqual(["release-processHow releases go out, and who signs off.updated 2026-11-02"]);
+  expect(facts.getAllByRole("button").map((b) => b.textContent)).toEqual(["release-processHow releases go out, and who signs off.updated 11/02/2026"]);
   expect(notes.getAllByRole("button").map((b) => b.querySelector("b")!.textContent)).toEqual(["agent-memory-2026", "vite-upgrade"]);
   expect(notes.getByText("No summary.")).toBeTruthy();
   fireEvent.change(screen.getByLabelText("Narrow the wiki"), { target: { value: "memory harness" } });
@@ -37,7 +37,7 @@ test("a page is read in place, without its front matter, and Back returns to the
   render(<WikiHome S={S} open="camp/wiki/facts/release-process.md" onOpen={onOpen} />);
   expect(await screen.findByRole("heading", { name: "Release process" })).toBeTruthy();
   expect(fetched).toEqual(["/api/wiki?path=camp%2Fwiki%2Ffacts%2Frelease-process.md"]);
-  expect(screen.getByText(/A fact: treated as true · updated 2026-11-02/)).toBeTruthy();
+  expect(screen.getByText(/A fact: treated as true · updated 11\/02\/2026/)).toBeTruthy();
   expect(screen.queryByText(/summary: How releases/)).toBeNull();
   expect(document.querySelector("script")).toBeNull(); // what a page holds is only ever shown as text
   fireEvent.click(screen.getByRole("button", { name: "← All pages" }));
