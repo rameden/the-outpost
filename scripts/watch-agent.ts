@@ -58,9 +58,7 @@ if (!o) {
 
 if (process.platform !== "darwin") {
   const run = watchCommand(o.dir, import.meta.resolve("tsx"));
-  console.log(process.platform === "win32"
-    ? `This installer is for macOS. On Windows, have Task Scheduler run Outpost ${o.name}'s jobs every few minutes, with this in a Git Bash shell:\n  ${run}`
-    : `This installer is for macOS. On Linux, have cron or a systemd timer run Outpost ${o.name}'s jobs every minute:\n  ${run}`);
+  console.log(`This installer is for macOS. On Linux, have cron or a systemd timer run Outpost ${o.name}'s jobs every minute:\n  ${run}`);
   process.exit(1);
 }
 if (args.includes("--uninstall")) uninstall(o);

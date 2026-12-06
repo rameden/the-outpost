@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import { mkdtempSync, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { enterSandbox, NEEDS_POSIX } from "../helpers/sandbox.ts";
+import { enterSandbox } from "../helpers/sandbox.ts";
 import { startFakeApi, isFirstTurn, lastToolResults, whoAsks, type Reply } from "../helpers/fake-api.ts";
 
 enterSandbox("automation");
@@ -182,7 +182,7 @@ test("a denied command never runs or asks; an ask-rule command always asks, and 
   assert.match(asked[0], /npm install left-pad[\s\S]*Your rule "npm install\*" says to always ask about this\./);
 });
 
-test("\"Always allow commands like this\" keeps the pattern as you left it, and a pattern that's risky or beside the point is not kept", { skip: process.platform === "win32" ? "the pattern reader knows sh" : false }, async () => {
+test("\"Always allow commands like this\" keeps the pattern as you left it, and a pattern that's risky or beside the point is not kept", async () => {
   const { shellSettings } = await import("../../src/services/outposts/settings.service.ts");
   setShellLists({ allow: [], exact: [], deny: [], ask: ["node ask-me*"] });
   setShellReviewer(false);
@@ -323,7 +323,7 @@ test("a sandboxed command is pointed at the proxy only when you've allowed hosts
   stopProxy();
 });
 
-test("bubblewrap (Linux): read-only everywhere, the project and temp writable, git's hooks and your secrets covered", { skip: NEEDS_POSIX }, () => {
+test("bubblewrap (Linux): read-only everywhere, the project and temp writable, git's hooks and your secrets covered", () => {
   const root = realpathSync.native(mkdtempSync(join(tmpdir(), "mae-bw-")));
   mkdirSync(join(root, ".git", "hooks"), { recursive: true });
   mkdirSync(join(root, "app", "node_modules", "x"), { recursive: true });

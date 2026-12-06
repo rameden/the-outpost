@@ -2,7 +2,7 @@
 // background, whose command returned at once, is stopped when the run ends.
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
-import { enterSandbox, WINDOWS } from "../helpers/sandbox.ts";
+import { enterSandbox } from "../helpers/sandbox.ts";
 import { startFakeApi, lastToolResults, type Reply } from "../helpers/fake-api.ts";
 
 enterSandbox("left-running");
@@ -23,7 +23,7 @@ after(async () => {
   await api.close();
 });
 
-test("a server started with nohup is running while the run goes on, and stopped when it ends", { skip: WINDOWS && "no process groups on Windows" }, async () => {
+test("a server started with nohup is running while the run goes on, and stopped when it ends", async () => {
   const server = `require("http").createServer((q, s) => s.end("hi")).listen(0, "127.0.0.1"); setInterval(() => {}, 1000)`;
   let turn = 0;
   let runningMidRun: boolean | undefined;

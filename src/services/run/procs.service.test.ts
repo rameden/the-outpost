@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { enterSandbox, NEEDS_POSIX } from "../../../tests/helpers/sandbox.ts";
+import { enterSandbox } from "../../../tests/helpers/sandbox.ts";
 
 enterSandbox("procs");
 const P = await import("./procs.service.ts");
@@ -25,7 +25,7 @@ async function start(command: string, o: { expedition?: string; quest?: string; 
   return r as { proc: import("./procs.service.ts").Proc; first: string };
 }
 
-test("a process starts in the background: its first output comes back, colour codes are stripped, and the log keeps it all", { skip: NEEDS_POSIX }, async () => {
+test("a process starts in the background: its first output comes back, colour codes are stripped, and the log keeps it all", async () => {
   const { proc, first } = await start("printf '\\033[32mready\\033[0m on 5173\\n'; sleep 30");
   assert.equal(proc.state, "running");
   assert.match(proc.id, /^p\d+$/);
@@ -37,7 +37,7 @@ test("a process starts in the background: its first output comes back, colour co
   assert.deepEqual(JSON.parse(readFileSync(P.PROCS_FILE, "utf8")).procs, [], "procs.json lists only what's running");
 });
 
-test("each reader gets what it hasn't seen yet; since all, tail and grep", { skip: NEEDS_POSIX }, async () => {
+test("each reader gets what it hasn't seen yet; since all, tail and grep", async () => {
   const { proc } = await start("echo one; echo two; read go; echo three; sleep 30");
   await P.waitFor(proc.id, { line: /two/, timeoutSec: 5 });
   assert.equal(P.readOutput(proc.id, "artificer")!.text, "", "whoever started it saw its first 2 seconds as it started");
@@ -52,7 +52,7 @@ test("each reader gets what it hasn't seen yet; since all, tail and grep", { ski
   await P.stopProc(proc.id, "done", 300);
 });
 
-test("input reaches it, and eof closes it", { skip: NEEDS_POSIX }, async () => {
+test("input reaches it, and eof closes it", async () => {
   const { proc } = await start("while read line; do echo \"got $line\"; done; echo bye");
   assert.equal(P.writeInput(proc.id, "hello\n"), "");
   assert.equal((await P.waitFor(proc.id, { line: /^got /, timeoutSec: 5 }))!.found, "got hello");
@@ -65,7 +65,7 @@ test("input reaches it, and eof closes it", { skip: NEEDS_POSIX }, async () => {
   assert.match(P.writeInput(proc.id, "more\n")!, /isn't running any more/);
 });
 
-test("stopping asks the whole group, then makes it: a process that ignores SIGTERM is killed, and so is what it started", { skip: NEEDS_POSIX }, async () => {
+test("stopping asks the whole group, then makes it: a process that ignores SIGTERM is killed, and so is what it started", async () => {
   const { proc } = await start("trap '' TERM; (trap '' TERM; sleep 60) & while true; do sleep 0.1; done");
   const at = Date.now();
   await P.stopProc(proc.id, "stopped by the test", 400);
@@ -74,7 +74,7 @@ test("stopping asks the whole group, then makes it: a process that ignores SIGTE
   assert.equal(P.getProc(proc.id)!.why, "stopped by the test");
 });
 
-test("a regex wait: what was printed already counts, a later line is waited for, and a timeout says so", { skip: NEEDS_POSIX }, async () => {
+test("a regex wait: what was printed already counts, a later line is waited for, and a timeout says so", async () => {
   const { proc } = await start("echo booting; sleep 0.4; echo 'Local: http://localhost:5173/'; sleep 30");
   assert.equal((await P.waitFor(proc.id, { line: /boot/, timeoutSec: 5 }))!.found, "booting");
   const at = Date.now();
@@ -85,7 +85,7 @@ test("a regex wait: what was printed already counts, a later line is waited for,
   assert.deepEqual(await P.waitFor(proc.id, { line: /never/, timeoutSec: 1 }), { ended: true });
 });
 
-test("limits: 3 a run and 10 across the outpost by default, or what settings say", { skip: NEEDS_POSIX }, async () => {
+test("limits: 3 a run and 10 across the outpost by default, or what settings say", async () => {
   const started = [];
   for (let i = 0; i < 3; i++) started.push((await start("sleep 30", { expedition: "limits" })).proc);
   const fourth = await P.startProc({ command: "sleep 30", cwd: process.cwd(), owner: owner("limits") });
@@ -98,7 +98,7 @@ test("limits: 3 a run and 10 across the outpost by default, or what settings say
   await Promise.all(started.map((p) => P.stopProc(p.id, "done", 300)));
 });
 
-test("a quest's processes end with the quest, unless kept for the run; the run's end stops the rest", { skip: NEEDS_POSIX }, async () => {
+test("a quest's processes end with the quest, unless kept for the run; the run's end stops the rest", async () => {
   const mine = (await start("sleep 30", { expedition: "e9", quest: "q1" })).proc;
   const kept = (await start("sleep 30", { expedition: "e9", quest: "q1", scope: "expedition" })).proc;
   assert.equal(mine.scope, "quest", "inside a quest, the quest is the default");
@@ -109,7 +109,7 @@ test("a quest's processes end with the quest, unless kept for the run; the run's
   assert.equal(P.getProc(kept.id)!.why, "stopped when its run ended");
 });
 
-test("Stop ends it with the run", { skip: NEEDS_POSIX }, async () => {
+test("Stop ends it with the run", async () => {
   const stop = new AbortController();
   const r = await P.startProc({ command: "sleep 30", cwd: process.cwd(), owner: owner("e-stop"), signal: stop.signal });
   assert.ok(!("refused" in r));
@@ -120,7 +120,7 @@ test("Stop ends it with the run", { skip: NEEDS_POSIX }, async () => {
   assert.equal(groupAlive(r.proc.pid), false);
 });
 
-test("at boot, what a killed camp left running is stopped, checked by pid and start time; and its ids aren't used again", { skip: NEEDS_POSIX }, async () => {
+test("at boot, what a killed camp left running is stopped, checked by pid and start time; and its ids aren't used again", async () => {
   await P.resetProcsForTests();
   const orphan = spawn("/bin/sh", ["-c", "sleep 60"], { detached: true, stdio: "ignore" });
   const stranger = spawn("/bin/sh", ["-c", "sleep 60"], { detached: true, stdio: "ignore" });
@@ -147,7 +147,7 @@ test("at boot, what a killed camp left running is stopped, checked by pid and st
   }
 });
 
-test("bash with background: true asks as any command does, says so on the card, and the process tools work with what it started", { skip: NEEDS_POSIX }, async () => {
+test("bash with background: true asks as any command does, says so on the card, and the process tools work with what it started", async () => {
   await P.resetProcsForTests();
   const titles: string[] = [];
   setAsker(async (q) => { titles.push(q.title); return "y"; });
@@ -173,7 +173,7 @@ test("bash with background: true asks as any command does, says so on the card, 
   await withExpedition({ id: "e-other" }, async () => assert.match(String(await list.run!({})), /^No background processes/));
 });
 
-test("a plain command that leaves something running with & comes back at once, instead of waiting for its pipes", { skip: NEEDS_POSIX }, async () => {
+test("a plain command that leaves something running with & comes back at once, instead of waiting for its pipes", async () => {
   const at = Date.now();
   const out = await runShell("sleep 30 & echo $!", { timeoutMs: 20_000 });
   assert.ok(Date.now() - at < 5_000, `came back in ${Date.now() - at}ms`);
@@ -191,7 +191,7 @@ const NODE = JSON.stringify(process.execPath);
 // A real HTTP server, on $PORT unless given another (0: one the system picks), printing nothing.
 const server = (port = "process.env.PORT") => `${NODE} -e "require('http').createServer((q, s) => s.end('ok')).listen(${port}, '127.0.0.1')"`;
 
-test("two quests side by side are handed different ports, in PORT, from the pool, and never one the crew is kept out of", { skip: NEEDS_POSIX }, async () => {
+test("two quests side by side are handed different ports, in PORT, from the pool, and never one the crew is kept out of", async () => {
   await P.resetProcsForTests();
   const [a, b] = await Promise.all([
     start("echo \"port $PORT\"; sleep 30", { quest: "q-a" }),
@@ -208,7 +208,7 @@ test("two quests side by side are handed different ports, in PORT, from the pool
   await Promise.all([a, b].map((x) => P.stopProc(x.proc.id, "done", 300)));
 });
 
-test("a port something already listens on isn't handed out", { skip: NEEDS_POSIX }, async () => {
+test("a port something already listens on isn't handed out", async () => {
   await P.resetProcsForTests(); // (the pool starts from its first port again)
   const net = await import("node:net");
   const holder = net.createServer();
@@ -221,7 +221,7 @@ test("a port something already listens on isn't handed out", { skip: NEEDS_POSIX
   } finally { holder.close(); }
 });
 
-test("a port wait: found once the process group listens, on its PORT, with the address to open", { skip: NEEDS_POSIX }, async () => {
+test("a port wait: found once the process group listens, on its PORT, with the address to open", async () => {
   const { proc } = await start(server());
   const got = (await P.waitFor(proc.id, { port: "any", timeoutSec: 20 }))!;
   assert.equal(got.port, proc.port, JSON.stringify(got));
@@ -232,7 +232,7 @@ test("a port wait: found once the process group listens, on its PORT, with the a
   await P.stopProc(proc.id, "done", 300);
 });
 
-test("a server that picks its own port: \"any\" reports that one, and a wait for its PORT times out saying where it does listen", { skip: NEEDS_POSIX }, async () => {
+test("a server that picks its own port: \"any\" reports that one, and a wait for its PORT times out saying where it does listen", async () => {
   const { proc } = await start(server("0"));
   const got = (await P.waitFor(proc.id, { port: "any", timeoutSec: 20 }))!;
   assert.ok(got.port && got.port !== proc.port, JSON.stringify(got));
@@ -242,7 +242,7 @@ test("a server that picks its own port: \"any\" reports that one, and a wait for
   await P.stopProc(proc.id, "done", 300);
 });
 
-test("a local address in the output counts as the port", { skip: NEEDS_POSIX }, async () => {
+test("a local address in the output counts as the port", async () => {
   const { proc } = await start("echo building; sleep 0.3; echo '  ➜  Local:   http://localhost:4321/'; sleep 30");
   const got = (await P.waitFor(proc.id, { port: 4321, timeoutSec: 5 }))!;
   assert.deepEqual(got, { found: "➜  Local:   http://localhost:4321/", port: 4321, url: "http://localhost:4321/" });
@@ -256,7 +256,7 @@ test("a local address in the output counts as the port", { skip: NEEDS_POSIX }, 
   assert.equal(P.addressIn("see http://localhost/docs"), undefined);
 });
 
-test("process_wait with a port: where it's serving, a timeout that says it's still waiting, and a port it can't use", { skip: NEEDS_POSIX }, async () => {
+test("process_wait with a port: where it's serving, a timeout that says it's still waiting, and a port it can't use", async () => {
   await P.resetProcsForTests();
   const [, , wait, , list] = procToolsFor("artificer");
   await withExpedition({ id: "e-ports" }, async () => {
@@ -273,7 +273,7 @@ test("process_wait with a port: where it's serving, a timeout that says it's sti
   await P.resetProcsForTests();
 });
 
-test("on exit, one whose stop is still under way is killed too, and nothing is killed twice", { skip: NEEDS_POSIX }, async () => {
+test("on exit, one whose stop is still under way is killed too, and nothing is killed twice", async () => {
   const { proc } = await start("trap '' TERM; while true; do sleep 0.1; done");
   const { proc: quiet } = await start("sleep 30");
   assert.ok(P.exitHooked(), "starting one hooked the process's exit");
@@ -290,7 +290,7 @@ test("on exit, one whose stop is still under way is killed too, and nothing is k
   assert.equal(killed.length, 2, "nothing is killed twice");
 });
 
-test("a stop that has finished isn't killed again on exit (its pid may belong to something else by then)", { skip: NEEDS_POSIX }, async () => {
+test("a stop that has finished isn't killed again on exit (its pid may belong to something else by then)", async () => {
   const { proc } = await start("sleep 30");
   await P.stopProc(proc.id, "done", 300);
   const killed: number[] = [];
@@ -305,7 +305,7 @@ for (const [how, end] of [
   ["SIGTERM (kill, a closed terminal)", "process.kill(process.pid, 'SIGTERM');"],
   ["an uncaught error", "setTimeout(() => { throw new Error('boom'); }, 0);"],
 ] as const) {
-  test(`what the crew left running ends with the process: ${how}`, { skip: NEEDS_POSIX }, async () => {
+  test(`what the crew left running ends with the process: ${how}`, async () => {
     const script = join(process.cwd(), `exits-${Math.random().toString(36).slice(2)}.mts`);
     writeFileSync(script, [
       `const P = await import(${JSON.stringify(new URL("./procs.service.ts", import.meta.url).href)});`,
@@ -331,7 +331,7 @@ for (const [how, end] of [
 }
 
 test("the logs of a run untouched for a week are pruned", () => {
-  // A run's logs of its own, so this holds where the tests that start processes are skipped (Windows).
+  // A run's logs of its own.
   mkdirSync(join(P.PROCS_DIR, "old-run"), { recursive: true });
   writeFileSync(join(P.PROCS_DIR, "old-run", "p1.log"), "done\n");
   const later = Date.now() + 8 * 86_400_000;

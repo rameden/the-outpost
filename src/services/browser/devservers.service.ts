@@ -7,7 +7,7 @@
 // process started which from one ps. A process counts when one of its parents is a terminal's
 // shell or a crew command's, or (for a server the crew started in the background, whose command
 // has finished, so it has no parent of ours any more) when it is still in that command's process
-// group. Elsewhere (Windows), or when those tools aren't there, there are simply no suggestions.
+// group. When those tools aren't there, there are simply no suggestions.
 //
 // Asked whenever the address bar gets focus, so it's cheap: nothing is run at all while no
 // terminal is open and the crew has started nothing still running, and an answer is reused for a
@@ -45,7 +45,7 @@ const shells = new Map<number, { folder: string; command: string; by?: string; p
 
 // runShell has started a command (pid, which leads its own process group) in folder.
 export function noteShell(pid: number | undefined, command: string, folder: string, owner: ShellOwner = {}): void {
-  if (!pid || process.platform === "win32") return;
+  if (!pid) return;
   shells.delete(pid); // (a pid used again goes to the end, as the newest)
   shells.set(pid, { folder, command: command.trim().split("\n")[0].slice(0, 200), ...owner });
   if (shells.size > SHELLS_KEPT) shells.delete(shells.keys().next().value!);
@@ -78,7 +78,7 @@ export async function stopLeftBehind(of: { expedition: string } | { quest: strin
     shells.delete(pid);
     if (groupAlive(pid)) running.push(pid);
   }
-  await Promise.all(running.map((pid) => stopGroup(pid, process.platform, graceMs)));
+  await Promise.all(running.map((pid) => stopGroup(pid, graceMs)));
   return running.length;
 }
 
@@ -208,7 +208,7 @@ const TOOL_MS = 2000;
 // What a tool printed, or null when it isn't there or failed outright. (lsof says 1 when it found nothing.)
 function run(file: string, args: string[]): Promise<string | null> {
   return new Promise((done) => {
-    execFile(file, args, { timeout: TOOL_MS, maxBuffer: 8 * 1024 * 1024, windowsHide: true }, (err, stdout) => {
+    execFile(file, args, { timeout: TOOL_MS, maxBuffer: 8 * 1024 * 1024 }, (err, stdout) => {
       if (!err) return done(String(stdout));
       done(typeof (err as { code?: unknown }).code === "number" && stdout ? String(stdout) : null);
     });
@@ -224,7 +224,7 @@ async function listening(): Promise<Listening[]> {
 }
 
 // The ports process group pgid listens on (a background process's: procs.service.ts), from the
-// same lsof or ss and ps as the suggestions. None where those can't be asked (Windows).
+// same lsof or ss and ps as the suggestions.
 export async function groupListening(pgid: number): Promise<Listening[]> {
   if (process.platform !== "darwin" && process.platform !== "linux") return [];
   const [ports, ps] = await Promise.all([listening(), run("ps", ["-A", "-o", "pid=,ppid=,pgid=,command="])]);
@@ -237,7 +237,7 @@ export function linkName(links: { name: string; path: string }[], folder: string
   const at = resolve(folder);
   let best: { name: string; path: string } | undefined;
   for (const l of links) {
-    const p = resolve(l.path); // (both sides alike: on Windows a bare /path gets the drive's letter)
+    const p = resolve(l.path);
     if ((at === p || at.startsWith(p + sep)) && (!best || p.length > best.path.length)) best = { name: l.name, path: p };
   }
   return best?.name;

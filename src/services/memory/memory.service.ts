@@ -29,8 +29,7 @@ import { realUnder } from "../../utils/paths.js";
 import type { againstOwn, proposeKeeps } from "./keeping.service.js";
 import { agentDir, agentsDir, campFile, outputsDir, sessionsDir } from "../../config/paths.js";
 
-// Paths inside the camp are written with forward slashes on every system (Windows takes them too),
-// so what the crew and the page are shown reads the same everywhere.
+// Paths inside the camp are written with forward slashes.
 const join = posix.join;
 
 export const AGENTS_DIR = agentsDir();

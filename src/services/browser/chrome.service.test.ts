@@ -51,7 +51,7 @@ test("a real Chrome: a second process that wants the profile leaves the first's 
     writeFileSync(owner, JSON.stringify({ ...kept, boot: kept.boot - 3_600_000 }));
     assert.equal(profileOwner(profile, other.pid!), null, "another boot's");
     writeFileSync(owner, JSON.stringify({ ...kept, chrome: other.pid }));
-    assert.equal(profileOwner(profile, 1)?.pid ?? null, process.platform === "win32" ? kept.pid : null, "a pid that isn't a Chrome on this profile (where that can be asked)");
+    assert.equal(profileOwner(profile, 1)?.pid ?? null, null, "a pid that isn't a Chrome on this profile");
     writeFileSync(owner, JSON.stringify(kept));
 
     // Stopped: the profile is nobody's, and the other process can have it.
@@ -66,7 +66,6 @@ test("a real Chrome: a second process that wants the profile leaves the first's 
     other.kill("SIGKILL");
     await new Promise((ok) => other.once("exit", ok));
     assert.equal(profileOwner(profile), null);
-    if (process.platform === "win32") { stopChrome(theirs); await new Promise((ok) => theirs.proc.once("exit", ok)); } // (Windows keeps no link to find a leftover by: it's left be)
     const ours = await launchChrome(path, profile);
     started.push(ours);
     assert.ok(theirs.proc.exitCode !== null || theirs.proc.signalCode !== null || theirs.proc.killed, "the leftover was ended first");
@@ -91,22 +90,18 @@ test("an owner's file is its writer's only while its writer is that same process
   const theirs = (more: object = {}) => JSON.stringify({ pid: other.pid, host: hostname(), at: Date.now(), boot: Math.round(Date.now() - uptime() * 1000), ...(bornOf(other.pid!) ? { born: bornOf(other.pid!) } : {}), token: "theirs", ...more });
   try {
     // When a process started is the same however often it's asked, and its own.
-    if (process.platform !== "win32") {
-      assert.ok(bornOf(process.pid));
-      assert.equal(bornOf(process.pid), bornOf(process.pid));
-      assert.notEqual(bornOf(other.pid!), null);
-      assert.equal(bornOf(2 ** 22 + 4321), null, "nothing has that number");
-    }
+    assert.ok(bornOf(process.pid));
+    assert.equal(bornOf(process.pid), bornOf(process.pid));
+    assert.notEqual(bornOf(other.pid!), null);
+    assert.equal(bornOf(2 ** 22 + 4321), null, "nothing has that number");
     // A process that's starting its Chrome owns the profile...
     writeFileSync(owner, theirs());
     assert.equal(profileOwner(profile)?.pid, other.pid);
     // ...but something else that has been handed a dead owner's number does not: it started at another time.
-    if (process.platform !== "win32") {
-      writeFileSync(owner, theirs({ born: "Thu Jan  1 00:00:00 1970" }));
-      assert.equal(profileOwner(profile), null, "the same number, another process");
-      await launchChrome(path, profile).then((c) => { stopChrome(c); return new Promise((ok) => c.proc.once("exit", ok)); });
-      assert.equal(existsSync(owner), false, "so the profile could be taken, used and given back");
-    }
+    writeFileSync(owner, theirs({ born: "Thu Jan  1 00:00:00 1970" }));
+    assert.equal(profileOwner(profile), null, "the same number, another process");
+    await launchChrome(path, profile).then((c) => { stopChrome(c); return new Promise((ok) => c.proc.once("exit", ok)); });
+    assert.equal(existsSync(owner), false, "so the profile could be taken, used and given back");
 
     // Two start at the same moment and both find a dead owner's file: one of them ends up with the
     // file, and the other finds that out before it starts a Chrome. (Here the other's file appears

@@ -8,7 +8,7 @@ import { spawn } from "node:child_process";
 import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { enterSandbox, NEEDS_POSIX, REPO } from "../helpers/sandbox.ts";
+import { enterSandbox, REPO } from "../helpers/sandbox.ts";
 import { startFakeApi, isFirstTurn, lastToolResults, systemText, type Reply } from "../helpers/fake-api.ts";
 
 const camp = enterSandbox("replay");
@@ -276,7 +276,7 @@ test("files are put back where they were, folders and all", () => {
   assert.ok(!existsSync(join(dirname(root), "up.md")));
 });
 
-test("nothing is written through a link that leads out of the folder (a throwaway camp's node_modules is the app's own)", { skip: NEEDS_POSIX }, () => {
+test("nothing is written through a link that leads out of the folder (a throwaway camp's node_modules is the app's own)", () => {
   const root = mkdtempSync(join(tmpdir(), "mae-replay-plant-"));
   const outside = mkdtempSync(join(tmpdir(), "mae-replay-outside-"));
   writeFileSync(join(outside, "real.js"), "real");

@@ -14,7 +14,7 @@
 //   until you look at it and trust it again.
 // - It's read from the folder that was linked, never from an expedition's worktree of it, and the
 //   crew's file tools can't write .outpost/ (links.service.ts).
-// - Its hooks always run in the sandbox, whether or not it's on; where there's none (Windows),
+// - Its hooks always run in the sandbox, whether or not it's on; where there's none,
 //   they don't run at all.
 //
 // The events, a folder's:

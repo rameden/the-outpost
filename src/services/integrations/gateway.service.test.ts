@@ -6,7 +6,7 @@
 import { test, after, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, readFileSync, statSync } from "node:fs";
-import { enterSandbox, NEEDS_POSIX } from "../../../tests/helpers/sandbox.ts";
+import { enterSandbox } from "../../../tests/helpers/sandbox.ts";
 
 enterSandbox("gateway");
 const { Gateway, memoryStore, fileStore, trimTo, approvalNote, questionNote, confidentialNote, trimNote } = await import("./gateway.service.ts");
@@ -364,7 +364,7 @@ test("the socket: a token Slack won't take stops it, says which, and doesn't kee
 });
 
 // ---------- Settings ----------
-test("settings: the tokens are kept readable only by you and never shown; turning on needs both tokens and someone listed", { skip: NEEDS_POSIX }, () => {
+test("settings: the tokens are kept readable only by you and never shown; turning on needs both tokens and someone listed", () => {
   assert.equal(slackStatus().on, false); // off until turned on
   assert.throws(() => saveSlack({ appToken: "nope" }, { here: true }), /starts with xapp-/);
   assert.throws(() => saveSlack({ botToken: "xoxp-1234567890" }, { here: true }), /starts with xoxb-/);

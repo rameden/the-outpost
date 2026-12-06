@@ -7,7 +7,7 @@ import type { ChildProcess } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { join } from "node:path";
-import { enterSandbox, WINDOWS } from "../helpers/sandbox.ts";
+import { enterSandbox } from "../helpers/sandbox.ts";
 import { startServer } from "../helpers/server.ts";
 
 let camp = enterSandbox("queue-restart");
@@ -157,7 +157,7 @@ test("requests waiting when the camp stops are there when it starts again: same 
   await stop(c);
 });
 
-test("a request queued behind a run the camp went down under waits, and says so, until that run is resumed; then it goes, once", { skip: WINDOWS ? "needs SIGKILL to land mid-run" : false }, async (t) => {
+test("a request queued behind a run the camp went down under waits, and says so, until that run is resumed; then it goes, once", async (t) => {
   camp = enterSandbox("queue-restart-cut");
   const { startFakeApi } = await import("../helpers/fake-api.ts");
   let slow = true;

@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { enterSandbox, NEEDS_SH } from "../../../tests/helpers/sandbox.ts";
+import { enterSandbox } from "../../../tests/helpers/sandbox.ts";
 
 const camp = enterSandbox("claudehooks");
 const { translateClaudeHooks, claudeHooksOf, NOT_EDITS } = await import("./claudehooks.service.ts");
@@ -142,7 +142,7 @@ test("disableAllHooks turns them all off", () => {
   assert.match(read.skipped.join("\n"), /disableAllHooks/);
 });
 
-test("an untrusted file's hooks don't run; trusted, they run, in the sandbox", { skip: NEEDS_SH }, async () => {
+test("an untrusted file's hooks don't run; trusted, they run, in the sandbox", async () => {
   const marks = join(scripts, "ran.txt");
   const file = join(scripts, "mark.mjs");
   writeFileSync(file, `import { appendFileSync } from "node:fs";\nappendFileSync(${JSON.stringify(marks)}, "ran\\n");\n`);

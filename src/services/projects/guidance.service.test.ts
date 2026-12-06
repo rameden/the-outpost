@@ -5,7 +5,7 @@ import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { enterSandbox, NEEDS_POSIX } from "../../../tests/helpers/sandbox.ts";
+import { enterSandbox } from "../../../tests/helpers/sandbox.ts";
 
 enterSandbox("guidance");
 const { classify, frontMatter, repoGuidance, guidanceBlock, forgetGuidance } = await import("./guidance.service.ts");
@@ -70,7 +70,7 @@ test("the crew is given the top guides whole, and the rest by name", () => {
   assert.match(text, /still goes through the camp's approvals/);
 });
 
-test("a skill file that's a symlink out of the repository isn't read", { skip: NEEDS_POSIX }, () => {
+test("a skill file that's a symlink out of the repository isn't read", () => {
   const elsewhere = join(dirname(repo), "outside.md");
   writeFileSync(elsewhere, "---\nname: stolen\ndescription: FROM OUTSIDE\n---\n");
   mkdirSync(join(repo, ".claude/skills/linked"), { recursive: true });

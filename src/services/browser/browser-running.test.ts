@@ -251,7 +251,7 @@ test("a real Chrome: a page that crashes is marked, a crew member's call on it f
   // writes a core of every process that crashes, as Ubuntu does, that process isn't gone, and
   // Chrome says nothing of it, for as long as the writing takes.)
   const ended = pageProcesses();
-  if (process.platform !== "win32") assert.ok(ended.length > 0, "this Chrome's page processes are found");
+  assert.ok(ended.length > 0, "this Chrome's page processes are found");
   let asked = ended.length ? `ended ${ended.length} page processes` : "no answer";
   for (const pid of ended) try { process.kill(pid, "SIGKILL"); } catch { /* gone already */ }
   if (!ended.length) void d.send("Page.crash").then(() => { asked = "answered"; }, (e) => { asked = String(e?.message ?? e); });
@@ -484,7 +484,7 @@ test("a real Chrome: when its process ends, however it ends, its Chrome ends wit
 // SIGINT only.
 const signalNumber = { SIGHUP: 1, SIGINT: 2, SIGTERM: 15 } as const;
 for (const [by, sigs] of [["node", ["SIGTERM", "SIGINT", "SIGHUP"]], ["tsx", ["SIGTERM", "SIGINT"]]] as const) for (const sig of sigs) {
-  test(`a real Chrome: a process started by ${by} and sent ${sig} takes its Chrome with it, and its other exit hooks are run`, { skip: NO_CHROME || process.platform === "win32", timeout: 90_000 }, async () => {
+  test(`a real Chrome: a process started by ${by} and sent ${sig} takes its Chrome with it, and its other exit hooks are run`, { skip: NO_CHROME, timeout: 90_000 }, async () => {
     // Another process that opens a tab and then waits, with an exit hook of its own (as the
     // scheduler, the terminals and the error log have) and nothing that sees to the signal. (For
     // SIGINT it sees to the first, as a headless run does for its first Ctrl+C: that one is its

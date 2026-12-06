@@ -5,7 +5,7 @@ import { test, after } from "node:test";
 import assert from "node:assert/strict";
 import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { enterSandbox, NEEDS_POSIX, REPO } from "../../../tests/helpers/sandbox.ts";
+import { enterSandbox, REPO } from "../../../tests/helpers/sandbox.ts";
 
 const camp = enterSandbox("promote");
 process.env.OUTPOST_COMMIT = "abc123def456"; // the build that "makes" the cases, so it doesn't depend on the checkout
@@ -241,7 +241,7 @@ test("secrets are not copied: not a .env, not a key file, not a credential insid
   assert.deepEqual(c.warnings, made.warnings);
 });
 
-test("a path outside the working folder is never followed, and what can't be captured is skipped with a warning", { skip: NEEDS_POSIX }, async () => {
+test("a path outside the working folder is never followed, and what can't be captured is skipped with a warning", async () => {
   const id = "11111111-aaaa-4bbb-8ccc-000000000006";
   turn(id, "Change a few things");
   writeFileSync(join(camp, "outside.txt"), "the real file, outside the checkpoint\n");

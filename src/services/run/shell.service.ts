@@ -122,8 +122,7 @@ function gitBranchOnlyLists(args: string[]): boolean {
 }
 
 // ---------- Commands made of several parts ----------
-// A reader for the plain shell the crew's commands go to (sh; never used on Windows, where the
-// shell may be PowerShell). It is deliberately small: it returns the parts of a command only when
+// A reader for the plain shell the crew's commands go to (sh). It is deliberately small: it returns the parts of a command only when
 // it is sure what the shell would run, and null for anything else, which then asks as before.
 //   separators   && || ; |   (a lone & and |& are refused)
 //   quotes       '…' is literal; "…" is literal too, since $ ` and \ inside it are refused
@@ -250,7 +249,6 @@ function simpleApproval(cmd: string, yours: string[]): "builtin" | "yours" | nul
 // read-only ones are not mixed in one command: they run differently (as approved, or in a
 // read-only sandbox), so a mix asks.
 function wrappedApproval(command: string, yours: string[], o: AutoOpts): "builtin" | "yours" | null {
-  if (process.platform === "win32") return null; // the reader knows sh, not PowerShell
   const parts = splitWrapped(command);
   if (!parts) return null;
   const run: string[] = []; // the parts that aren't wrappers, as text
@@ -344,7 +342,6 @@ export function patternProblem(pattern: string): string | null {
 // does, then *. Null when there's nothing safe to offer (see patternProblem), when the command has
 // more than one part that isn't a wrapper, or when the reader can't follow it.
 export function proposePattern(command: string): string | null {
-  if (process.platform === "win32") return null;
   const parts = splitWrapped(command);
   if (!parts) return null;
   const run = parts.filter((p) => !wrapperPart(p, false, { cdOk: () => true }) && p.words[0] !== "cd");

@@ -36,8 +36,7 @@ export const CODE_ROOT: string = findCodeRoot(HERE) ?? (() => {
 //
 // The paths below are relative to the outpost's folder ("camp/feed.jsonl"), as the camp has always
 // kept them: that is how the crew and the page are shown them, and how records already on disk name
-// each other. They're written with forward slashes on every system (Windows takes them too), so they
-// read the same everywhere. The file functions resolve them against the working folder when used.
+// each other. They're written with forward slashes. The file functions resolve them against the working folder when used.
 // For a path that must be absolute, outpostPath() resolves one against the outpost's folder.
 //
 // The folder is read when asked, not once at start: a running outpost never changes folder, but

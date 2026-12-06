@@ -3,16 +3,14 @@
 // changing gh's active account (which your terminal and your other outposts go by).
 // A stand-in gh has two accounts with a token each ("tok-<login>") and writes down which one each
 // command ran as, so your real gh sign-in is never touched.
-import { after, test as nodeTest } from "node:test";
+import { after, test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { enterSandbox, REPO, NEEDS_SH } from "../../../tests/helpers/sandbox.ts";
+import { enterSandbox, REPO } from "../../../tests/helpers/sandbox.ts";
 
-// Every test here runs against a shell-script stand-in (see NEEDS_SH): on Windows they're left out, and say so.
-const test = (name: string, fn: () => void | Promise<void>) => nodeTest(name, { skip: NEEDS_SH }, fn);
 
 const camp = enterSandbox("github");
 const scratch = realpathSync.native(mkdtempSync(join(tmpdir(), "mae-gh-")));

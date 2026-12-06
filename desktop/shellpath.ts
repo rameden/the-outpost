@@ -58,10 +58,9 @@ export function joined(first: string, then: string | undefined, by: string = del
 // The PATH to start the chart with, and a line for the log on where it came from.
 export type Got = { path: string; note: string; fromShell: boolean };
 
-export function loginPath(env: Env, opts: { wait?: number; shell?: string; platform?: NodeJS.Platform } = {}): Promise<Got> {
+export function loginPath(env: Env, opts: { wait?: number; shell?: string } = {}): Promise<Got> {
   const had = env.PATH ?? "";
   const kept = (why: string): Got => ({ path: had, note: `PATH left as it was (${why}): ${had}`, fromShell: false });
-  if ((opts.platform ?? process.platform) === "win32") return Promise.resolve(kept("no login shell to ask here"));
   const shell = opts.shell ?? shellFor(env);
   const name = basename(shell);
   const wait = opts.wait ?? SHELL_WAIT;

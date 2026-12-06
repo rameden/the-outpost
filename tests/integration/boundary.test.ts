@@ -10,7 +10,7 @@ import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, re
 import net from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { enterSandbox, REPO, NEEDS_SH, NEEDS_POSIX, WINDOWS } from "../helpers/sandbox.ts";
+import { enterSandbox, REPO } from "../helpers/sandbox.ts";
 
 const camp = realpathSync.native(enterSandbox("boundary"));
 
@@ -119,7 +119,7 @@ test("a symlink in the camp can't stand in for a file that's off limits", async 
   assert.match(why("outdir/id_ed25519", "read"), /off limits|outside the outpost's folder/);
 });
 
-test("symlinks that stay inside still read; nothing is written through one", { skip: NEEDS_POSIX }, async () => {
+test("symlinks that stay inside still read; nothing is written through one", async () => {
   assert.equal(await readFileFor("scribe").run!({ path: "alias.txt" }), "hello\n");
   assert.equal(why("pkgs/.bin/tool", "read"), "", "a node_modules/.bin style link");
   assert.equal(why("into-site.txt", "read"), "", "into a linked folder of this conversation");
@@ -168,8 +168,7 @@ test("the access token, the feed, the conversations and the checkpoints are priv
   for (const dir of kept) assert.match(why(`camp/${dir}/2026-11/anything.jsonl.gz`, "read"), /off limits/, dir);
   for (const name of ["errors.jsonl", "signals.jsonl"]) assert.match(why(`camp/${name}`, "read"), /off limits/, name);
   // And the sandbox hides the same ones from commands, read-only run or not.
-  // (Windows has no sandbox to hide them from.)
-  if (!WINDOWS) for (const plan of [sandboxPlanFor(camp), readOnlyPlanFor(camp)]) {
+  for (const plan of [sandboxPlanFor(camp), readOnlyPlanFor(camp)]) {
     for (const name of [...files, "checkpoints", "briefs", "agents", ...kept, "errors.jsonl", "signals.jsonl"]) assert.ok(plan.unreadable!.includes(join(camp, "camp", name)), `${name} is unreadable in the sandbox`);
   }
 });
@@ -178,8 +177,7 @@ test("the access token, the feed, the conversations and the checkpoints are priv
 test("commands the crew runs don't see the camp's API keys and tokens", async () => {
   const env = childEnv({ EXTRA: "1" });
   for (const name of [...LEAKY, "ANTHROPIC_API_KEY"]) assert.equal(env[name], undefined, name);
-  const path = (e: NodeJS.ProcessEnv) => e.PATH ?? e.Path; // (Windows spells it Path)
-  assert.deepEqual([env.BOUNDARY_PLAIN, env.EXTRA, path(env)], ["kept", "1", path(process.env)]);
+  assert.deepEqual([env.BOUNDARY_PLAIN, env.EXTRA, env.PATH], ["kept", "1", process.env.PATH]);
   // Names only: if this ever fails, the message mustn't print anyone's real environment.
   const namesIn = (out: string) => out.split("\n").map((l) => l.split("=")[0]);
   const seen = namesIn(await runShell("env"));
@@ -195,7 +193,7 @@ test("commands the crew runs don't see the camp's API keys and tokens", async ()
   } finally { delete process.env.CAMP_SHELL_ENV_ALLOW; }
 });
 
-test("a command run in a linked folder names the crew's workspace as $OUTPUTS, never by a relative camp/ path", { skip: NEEDS_SH }, async () => {
+test("a command run in a linked folder names the crew's workspace as $OUTPUTS, never by a relative camp/ path", async () => {
   const proj = join(outside, "stray");
   mkdirSync(proj, { recursive: true });
   const link = addLink(proj, "write");
@@ -258,7 +256,7 @@ test("runs without asking: not with a URL or another registry, and git branch on
 const armed = newRepo(join(outside, "armed"));
 addLink(armed, "write");
 
-test("the git tool and the Files flyout don't run what a repository's config names", { skip: NEEDS_SH }, async () => {
+test("the git tool and the Files flyout don't run what a repository's config names", async () => {
   // Each setting is shown to work with plain git first, so the checks below mean something.
   const filter = tripwire(outside, "filter"), fsmon = tripwire(outside, "fsmonitor"), ext = tripwire(outside, "extdiff"), conv = tripwire(outside, "textconv");
   writeFileSync(join(armed, ".gitattributes"), "*.txt filter=trip diff=trip\n");
@@ -294,7 +292,7 @@ test("the git tool and the Files flyout don't run what a repository's config nam
   for (const t of trips) assert.ok(!t.ran(), `${t.script} was not run`);
 });
 
-test("the sandbox's writable folder is the project the camp was given, whatever a nested repository claims", { skip: NEEDS_POSIX }, async () => {
+test("the sandbox's writable folder is the project the camp was given, whatever a nested repository claims", async () => {
   const proj = newRepo(join(outside, "proj"));
   const victim = newRepo(join(outside, "victim"));
   addLink(proj, "write");

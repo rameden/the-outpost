@@ -19,7 +19,7 @@ const STUB = join(REPO, "tests", "fixtures", "stub-lsp.mjs");
 const stub = { detect: () => ({ bin: process.execPath, args: [STUB] }), kind: null, quietMs: 40, noNewsMs: 300 } as const;
 const dirs: string[] = [];
 after(async () => {
-  // Stopped ones too, and wait for them: on Windows a live process's working folder can't be deleted.
+  // Stopped ones too, and wait for them.
   const pids = lsp.lspProcesses();
   lsp.killLspServersNow();
   await until(() => pids.every((p) => !alive(p)), 5000);

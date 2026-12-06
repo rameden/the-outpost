@@ -6,9 +6,9 @@ import { test as nodeTest, after, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import { chmodSync, existsSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
-import { enterSandbox, REPO, NEEDS_SH } from "../helpers/sandbox.ts";
+import { enterSandbox, REPO } from "../helpers/sandbox.ts";
 
-const test = (name: string, fn: () => void | Promise<void>) => nodeTest(name, { skip: NEEDS_SH }, fn);
+const test = (name: string, fn: () => void | Promise<void>) => nodeTest(name, fn);
 
 enterSandbox("learning-code");
 process.env.CAMP_RUNTIME = "claude-code";

@@ -32,11 +32,11 @@
 // sent, so it reaches them through the bug_report tool, marked as data.
 
 import { randomBytes } from "node:crypto";
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { BUG_REPORT_VERSION, isFailed, MAX_REPORTS, MAX_REPORT_BYTES, MAX_REPORT_DAYS, type BugReport, type BugReportSummary } from "../shared/bugreport.js";
 import { SHOT_NAME } from "../shared/reportpack.js";
-import { replace, writeJsonAtomic } from "../utils/atomic.js";
+import { writeJsonAtomic } from "../utils/atomic.js";
 import { refuse } from "../utils/http.js";
 import { campDir } from "../config/paths.js";
 
@@ -342,7 +342,7 @@ export function saveReport(report: BugReport, shots: Map<string, Buffer>, limits
     writeJsonAtomic(join(making, "report.json"), report);
     const kept = summarize(report, making, madeFrom(making)!);
     writeJsonAtomic(join(making, SUMMARY), kept);
-    replace(making, dir);
+    renameSync(making, dir);
     firstHere([...Object.keys(readNotes()).filter((id) => id !== report.id && existsSync(join(dirOf(id), "report.json"))), report.id]); // when it was first here
     return shown(kept);
   } catch (e) {

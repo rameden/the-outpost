@@ -522,7 +522,7 @@ const listening = (port: number) => new Promise<boolean>((done) => {
 // the system's bare one, with neither your node nor claude on it, so there the chart (and through
 // it the outposts) gets your login shell's instead (desktop/shellpath.ts).
 async function startChart(): Promise<string> {
-  const tsx = join(ROOT, "node_modules", ".bin", process.platform === "win32" ? "tsx.cmd" : "tsx");
+  const tsx = join(ROOT, "node_modules", ".bin", "tsx");
   if (!existsSync(tsx)) throw new Error(`${tsx} isn't there: run npm install first.`);
   if (BUNDLE) {
     const got = await loginPath(process.env);

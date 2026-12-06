@@ -4,7 +4,7 @@ import { test, after, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
-import { enterSandbox, WINDOWS } from "../../../tests/helpers/sandbox.ts";
+import { enterSandbox } from "../../../tests/helpers/sandbox.ts";
 import { listenLocally } from "../../../tests/helpers/stand-in.ts";
 
 enterSandbox("voice");
@@ -56,7 +56,7 @@ test("a key is kept only once ElevenLabs accepts it, and the page never gets it"
   assert.equal(state.from, "camp");
   assert.equal(JSON.stringify(state).includes(GOOD), false);
   assert.equal(JSON.parse(readFileSync(PROVIDERS_PATH, "utf8")).elevenlabs.key, GOOD);
-  if (!WINDOWS) assert.equal(statSync(PROVIDERS_PATH).mode & 0o777, 0o600);
+  assert.equal(statSync(PROVIDERS_PATH).mode & 0o777, 0o600);
 });
 
 test("your account's voices are listed by name, clones marked", async () => {

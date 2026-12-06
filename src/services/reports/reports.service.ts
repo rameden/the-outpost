@@ -50,8 +50,7 @@ import { campDir } from "../../config/paths.js";
 // Each week's is kept in camp/projects/<id>/chronicle/<monday>.md, and written again only when
 // you ask.
 
-// Paths inside the camp are written with forward slashes on every system (Windows takes them too),
-// so what the crew and the page are shown reads the same everywhere.
+// Paths inside the camp are written with forward slashes.
 const join = posix.join;
 
 const chronicleDir = (id: string) => join(PROJECTS_DIR, id, "chronicle");

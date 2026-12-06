@@ -36,7 +36,7 @@ claude auth login   # once: the crew runs through Claude Code on your subscripti
 npm start           # the star chart: pick an outpost (Mae, to begin with) and launch it; you land in its page, signed in
 ```
 
-On your subscription, usage counts against your plan's limits, and the costs an outpost shows are estimates at API prices. To use an API key instead, or to run on Windows or Linux, see [Configuration](docs/configuration.md).
+On your subscription, usage counts against your plan's limits, and the costs an outpost shows are estimates at API prices. Outpost runs on macOS and Linux. To use an API key instead, or to run on Linux, see [Configuration](docs/configuration.md).
 
 ### As an app on your Mac
 
@@ -81,7 +81,7 @@ npm run outpost -- new Work   # a second outpost, apart from the first
 - **The app opens and nothing comes up.** View → Show Log opens `outpost.log`, where the star chart's output is kept when the app wasn't started from a terminal.
 - **Updates says it can't update.** It only moves `main` forward: a checkout on another branch, or one whose `main` has commits of its own, is left alone, and the panel says which. A copy from the .zip has no repository to fetch from, so clone it with git instead.
 - **You can't open it from your phone or another machine.** That's the default: an outpost listens only on the machine it runs on. [Remote access](docs/remote-access.md) has the ways to open it.
-- **Something behaves differently on Windows or Linux.** [Configuration](docs/configuration.md#windows-and-linux) lists what's different on each.
+- **Something behaves differently on Linux.** [Configuration](docs/configuration.md#linux) lists what's different there.
 
 ## Read more
 
@@ -90,7 +90,7 @@ npm run outpost -- new Work   # a second outpost, apart from the first
 | [How Outpost works](docs/how-it-works.md) | The crew and what each one does, what the page shows, the browser and its bug reports, and the parts underneath: runtimes, model selection, long runs, plans and worktrees, memory, projects, scheduled jobs, connectors, what it does unasked |
 | [Commands](docs/commands.md) | The one list of /commands for the terminal, the page and Slack, the ⌘K palette, and headless runs for scripts and CI |
 | [Safety](docs/safety.md) | What the crew can and can't touch, what asks first, and approvals from your phone |
-| [Configuration](docs/configuration.md) | Subscription or API key, other providers, Windows and Linux, the files in `camp/`, and every environment variable ([`.env.example`](.env.example)) |
+| [Configuration](docs/configuration.md) | Subscription or API key, other providers, Linux, the files in `camp/`, and every environment variable ([`.env.example`](.env.example)) |
 | [Outposts](docs/outposts.md) | The star chart, its updates and release notes, the desktop app, and making, starting, renaming and describing outposts |
 | [Remote access](docs/remote-access.md) | Reaching an outpost from your other machines at home, or from anywhere |
 | [Development](docs/development.md) | Working on Outpost itself: where the code lives, the tests, the evals, the extension |

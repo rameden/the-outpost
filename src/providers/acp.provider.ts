@@ -26,7 +26,6 @@
 
 import { spawn, execFile, type ChildProcess } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { existsSync } from "node:fs";
 import { promisify } from "node:util";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { createInterface } from "node:readline";
@@ -39,7 +38,6 @@ import { runnerSettings, setRunnerSettings } from "../services/outposts/settings
 import { w } from "../services/crew/words.service.js";
 import { steerNote, wrapUpNote } from "../utils/run-notes.js";
 import { zeroUsage as zero } from "../utils/usage.js";
-import { cliOnWindows, isWindows, stopTree } from "../utils/platform.js";
 import { RUNNER_NAMES, type RunnerId } from "../shared/runners.js";
 import { serveCampMcp, STDIO_BRIDGE, type CampCall, type CampMcpHttp } from "./camptools.provider.js";
 
@@ -120,24 +118,13 @@ export function runnerModel(model: string | undefined): { runner: RunnerId; rest
 export const DEFAULT_RUNNER_MODEL = "default"; // "copilot:default": whatever the CLI itself would use
 
 // ---------- How it's started (tests put a stand-in here) ----------
-export type Start = { file: string; args: string[]; shell?: boolean };
+export type Start = { file: string; args: string[] };
 let startOverride: ((id: RunnerId, what: "acp" | "help" | "keyhelp" | "version") => Start | null) | null = null;
 export function useRunnerForTests(fn: typeof startOverride) { startOverride = fn; preflights.clear(); }
-// On Windows the CLI npm installs is a script (copilot.cmd), which only starts through a shell:
-// started as a program it fails as if it weren't there. Through a shell an argument is text the
-// shell reads, so one holding anything a shell could take for more than text isn't passed at all.
-export function runnerStart(s: Start, platform: NodeJS.Platform = process.platform, env: NodeJS.ProcessEnv = process.env, exists: (file: string) => boolean = existsSync): Start {
-  if (platform !== "win32") return s;
-  const w = cliOnWindows(s.file, env, exists);
-  if (!w.shell) return { file: w.file, args: s.args };
-  const odd = s.args.find((a) => !/^[\w.,=:@+/\\-]+$/.test(a));
-  if (odd !== undefined) throw new Error(`"${odd.slice(0, 80)}" can't be handed safely to ${w.found}, a script Windows only starts through a shell.`);
-  return { file: w.file, args: s.args, shell: true };
-}
 function startOf(cfg: RunnerConfig, what: "acp" | "help" | "keyhelp" | "version", extra: string[] = []): Start {
   const args = what === "version" ? ["--version"] : what === "help" ? cfg.helpArgs : what === "keyhelp" ? cfg.key!.helpArgs : [...cfg.acpArgs, ...extra];
   const over = startOverride?.(cfg.id, what);
-  return over ? { file: over.file, args: [...over.args, ...args] } : runnerStart({ file: cfg.executable(process.env), args });
+  return over ? { file: over.file, args: [...over.args, ...args] } : { file: cfg.executable(process.env), args };
 }
 function runnerEnv(cfg: RunnerConfig, connect: RunnerConnect, add: Record<string, string> = {}): Record<string, string> {
   const hide = connect === "signin" ? cfg.hide.signin : cfg.hide.key;
@@ -179,7 +166,7 @@ export function preflight(cfg: RunnerConfig, connect: RunnerConnect, force = fal
 }
 async function lookAtCli(cfg: RunnerConfig, connect: RunnerConnect): Promise<Preflight> {
   const env = runnerEnv(cfg, "signin");
-  const out = async (s: Start) => { const r = await run(s.file, s.args, { env, timeout: 30_000, windowsHide: true, shell: s.shell }); return `${r.stdout}\n${r.stderr}`; };
+  const out = async (s: Start) => { const r = await run(s.file, s.args, { env, timeout: 30_000 }); return `${r.stdout}\n${r.stderr}`; };
   try {
     const version = (await out(startOf(cfg, "version"))).trim().split("\n")[0].slice(0, 80);
     const help = await out(startOf(cfg, "help"));
@@ -275,7 +262,6 @@ export class AcpConnection {
     this.end("was stopped before it answered");
     try { this.child.stdin?.end(); } catch { /* already closed */ }
     if (!this.alive()) return;
-    if (isWindows) { stopTree(this.child); return; } // (through a shell there, so the tree: the script's cmd and the program it started)
     this.signal("SIGTERM");
     // (Only while it is still there itself: once it's gone its group's number may be someone else's.)
     setTimeout(() => { if (this.alive()) this.signal("SIGKILL"); }, killAfterMs).unref();
@@ -290,7 +276,7 @@ const AUTH_REQUIRED = -32000;
 const HANDSHAKE_MS = 60_000;
 async function open(cfg: RunnerConfig, connect: RunnerConnect, flags: string[], addEnv: Record<string, string>): Promise<{ conn: AcpConnection; init: any }> {
   const s = startOf(cfg, "acp", flags);
-  const child = spawn(s.file, s.args, { env: runnerEnv(cfg, connect, addEnv), cwd: process.cwd(), stdio: ["pipe", "pipe", "pipe"], windowsHide: true, shell: s.shell, detached: !isWindows });
+  const child = spawn(s.file, s.args, { env: runnerEnv(cfg, connect, addEnv), cwd: process.cwd(), stdio: ["pipe", "pipe", "pipe"], detached: true });
   const conn = new AcpConnection(child, `The ${cfg.name} CLI`);
   try {
     const init = await conn.request("initialize", {

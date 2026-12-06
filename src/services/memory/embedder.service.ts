@@ -12,8 +12,8 @@
 // It's run with onnxruntime-node and tokenized with @huggingface/tokenizers, directly: the usual
 // wrapper (transformers.js) brings those two and also a browser runtime and an image library, some
 // 180 MB more that this never uses. The runtime is the heavy part either way: onnxruntime-node
-// 1.30 is about 290 MB in node_modules, because it carries its native libraries for macOS, Linux
-// and Windows at once (about 85 MB of that is macOS's). Both packages are optional dependencies,
+// 1.30 is about 290 MB in node_modules, because it carries its native libraries for every platform
+// at once (about 85 MB of that is macOS's). Both packages are optional dependencies,
 // and loaded only when first needed. Where they aren't installed or don't load (a platform without
 // a build, an old machine), embedTexts answers null and everything that asks carries on by words alone.
 //

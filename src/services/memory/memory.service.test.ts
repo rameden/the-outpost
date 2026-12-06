@@ -101,7 +101,7 @@ test("transcripts: one cut short reads as not there, a link out of the folder is
   // A link planted in the folder, pointing at a file somewhere else.
   writeFileSync("outside.json", JSON.stringify({ result: "not yours", messages: [] }));
   const link = join(dir, "link.json");
-  try { symlinkSync(resolve("outside.json"), link); } catch { return; } // (Windows without the right to make one)
+  try { symlinkSync(resolve("outside.json"), link); } catch { return; }
   assert.equal(readSession("scribe", link), null);
   assert.equal(readSession("scribe", file).result, "Three.", "and the real one still reads");
 });

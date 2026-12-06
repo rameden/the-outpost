@@ -45,7 +45,7 @@ export function provideLsp(linkPath: string): { bin: string } {
   const bin = join(beside, "bin");
   mkdirSync(bin, { recursive: true });
   mkdirSync(join(beside, "node_modules"), { recursive: true });
-  const exe = join(bin, "typescript-language-server"); // (no Windows: the servers run only in the sandbox, which it hasn't)
+  const exe = join(bin, "typescript-language-server");
   if (!existsSync(exe)) symlinkSync(server, exe);
   const ts = join(beside, "node_modules", "typescript");
   if (!existsSync(ts)) symlinkSync(typescript, ts, "junction");

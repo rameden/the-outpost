@@ -24,7 +24,6 @@ import { steerNote, wrapUpNote } from "../utils/run-notes.js";
 import { w } from "../services/crew/words.service.js";
 import { costOf } from "../services/run/costs.service.js";
 import { noteCredit, noteRateLimit, noteUsage, pausedUntil, pauseMessage, type UsageWindow } from "../stores/limits.store.js";
-import { claudeOnWindows, isWindows } from "../utils/platform.js";
 import { zeroUsage as zero } from "../utils/usage.js";
 
 const run = promisify(execFile);
@@ -37,14 +36,10 @@ const MCP_PREFIX = "mcp__camp__";
 export function claudeExecutable(env = process.env) {
   return env.CLAUDE_CODE_EXECUTABLE?.trim() || "claude";
 }
-// How it's started on this system. Everywhere but Windows that's just its name. On Windows
-// "claude" may be a script that only runs through a shell (see claudeOnWindows in platform.ts):
-// run is how to ask it a one-line question, sdk is what the Agent SDK is told (nothing: its own copy).
-function claudeStart(): { run: { file: string; shell: boolean }; sdk: { pathToClaudeCodeExecutable?: string } } {
+// How it's started: its name. run is how to ask it a one-line question, sdk is what the Agent SDK is told.
+function claudeStart(): { run: { file: string }; sdk: { pathToClaudeCodeExecutable?: string } } {
   const name = claudeExecutable();
-  if (!isWindows) return { run: { file: name, shell: false }, sdk: { pathToClaudeCodeExecutable: name } };
-  const w = claudeOnWindows(name);
-  return { run: w.run, sdk: w.path ? { pathToClaudeCodeExecutable: w.path } : {} };
+  return { run: { file: name }, sdk: { pathToClaudeCodeExecutable: name } };
 }
 
 // The environment for the CLI: everything but API credentials (so it uses your login).
@@ -67,9 +62,9 @@ export async function claudeLogin(force = false): Promise<LoginStatus> {
   const exe = claudeExecutable();
   let status: LoginStatus;
   try {
-    const { file, shell } = claudeStart().run;
-    const version = (await run(file, ["--version"], { env: cliEnv(), timeout: 30_000, shell, windowsHide: true })).stdout.trim().split("\n")[0];
-    const raw = (await run(file, ["auth", "status", "--json"], { env: cliEnv(), timeout: 30_000, shell, windowsHide: true })).stdout;
+    const { file } = claudeStart().run;
+    const version = (await run(file, ["--version"], { env: cliEnv(), timeout: 30_000 })).stdout.trim().split("\n")[0];
+    const raw = (await run(file, ["auth", "status", "--json"], { env: cliEnv(), timeout: 30_000 })).stdout;
     const s = JSON.parse(raw.trim() || "{}");
     const keyed = typeof s.apiKeySource === "string" && s.apiKeySource !== "none";
     const thirdParty = typeof s.apiProvider === "string" && s.apiProvider !== "firstParty";

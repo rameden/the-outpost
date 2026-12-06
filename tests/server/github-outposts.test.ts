@@ -9,10 +9,10 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFi
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { enterSandbox, REPO, NEEDS_SH } from "../helpers/sandbox.ts";
+import { enterSandbox, REPO } from "../helpers/sandbox.ts";
 import { startServer } from "../helpers/server.ts";
 
-const test = (name: string, fn: () => void | Promise<void>) => nodeTest(name, { skip: NEEDS_SH }, fn);
+const test = (name: string, fn: () => void | Promise<void>) => nodeTest(name, fn);
 
 const scratch = realpathSync.native(mkdtempSync(join(tmpdir(), "mae-gh-two-")));
 const state = join(scratch, "active"), log = join(scratch, "gh.log");

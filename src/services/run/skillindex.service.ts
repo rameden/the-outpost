@@ -5,8 +5,7 @@ import { posix } from "node:path";
 import { skillsStamp } from "../../utils/helpers.js";
 import { alwaysSkills } from "../outposts/settings.service.js";
 import { wordsOf } from "../memory/memfit.service.js";
-// Paths inside the camp are written with forward slashes on every system (Windows takes them too),
-// so what the crew and the page are shown reads the same everywhere.
+// Paths inside the camp are written with forward slashes.
 const join = posix.join;
 
 // Skills you set to "always on" for a crew member: their instructions, in full, in every prompt.

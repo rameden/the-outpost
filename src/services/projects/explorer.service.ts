@@ -60,12 +60,12 @@ export function campFile(rel: string, campRoot = process.cwd()): { root: string;
 }
 
 // Real paths as the system names them. Node's plain realpathSync keeps the letter case it was given
-// on a case-insensitive disk (macOS, Windows), so "CAMP/.token" would come back as written and not
+// on a case-insensitive disk (macOS), so "CAMP/.token" would come back as written and not
 // as camp/.token; the native one answers with the name on disk.
 const realOf = (p: string) => realpathSync.native(p);
 // Names compared the way the disk does: without regard to case where the disk usually ignores it.
 // (On a case-sensitive macOS volume that refuses a little more than it must, never less.)
-const caseBlind = process.platform === "darwin" || process.platform === "win32";
+const caseBlind = process.platform === "darwin";
 const fold = (p: string) => (caseBlind ? p.toLowerCase() : p);
 const isGit = (parts: string[]) => parts.some((p) => p.toLowerCase() === ".git");
 

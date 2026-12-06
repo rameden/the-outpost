@@ -12,7 +12,7 @@ test("the menu bar: the app's own menu on a Mac, and File, Edit, View and Window
   assert.deepEqual(labels(menuTemplate("darwin", NOTHING)), ["Outpost", "File", "Edit", "View", "Window"]);
   assert.deepEqual(labels(menuTemplate("linux", NOTHING)), ["File", "Edit", "View", "Window"]);
   // Copy and paste are keys only because Edit is there.
-  for (const platform of ["darwin", "win32"] as const) {
+  for (const platform of ["darwin", "linux"] as const) {
     const roles = under(menuTemplate(platform, NOTHING), "Edit").map((i) => i.role);
     for (const role of ["undo", "redo", "cut", "copy", "paste", "selectAll"]) assert.ok(roles.includes(role as never), `${platform}: Edit has ${role}`);
   }
@@ -26,14 +26,14 @@ test("Window: Star Chart shows the chart, and the open outposts are listed where
   const mac = under(menuTemplate("darwin", does), "Window");
   click(mac, "Star Chart");
   assert.equal(mac.some((i) => i.label === "Outpost: Mae"), false); // macOS lists the windows itself
-  const other = under(menuTemplate("win32", does), "Window");
+  const other = under(menuTemplate("linux", does), "Window");
   click(other, "Star Chart"); click(other, "Outpost: Work");
   click(dockTemplate(does), "Star Chart");
   assert.deepEqual(seen, ["chart", "chart", "Work", "chart"]);
 });
 
 test("Edit → Find: find, next and previous, on ⌘F, ⌘G and ⇧⌘G (Ctrl elsewhere)", () => {
-  for (const platform of ["darwin", "win32", "linux"] as const) {
+  for (const platform of ["darwin", "linux"] as const) {
     const asked: string[] = [];
     const find = under(under(menuTemplate(platform, { ...NOTHING, find: (how) => { asked.push(how); } }), "Edit"), "Find");
     assert.deepEqual(find.map((i) => i.accelerator), ["CmdOrCtrl+F", "CmdOrCtrl+G", "Shift+CmdOrCtrl+G"], platform);
@@ -43,7 +43,7 @@ test("Edit → Find: find, next and previous, on ⌘F, ⌘G and ⇧⌘G (Ctrl el
 });
 
 test("View: Show Log opens the log, on every system", () => {
-  for (const platform of ["darwin", "win32", "linux"] as const) {
+  for (const platform of ["darwin", "linux"] as const) {
     let opened = 0;
     const item = under(menuTemplate(platform, { ...NOTHING, log: () => { opened++; } }), "View").find((i) => i.label === "Show Log");
     (item?.click as (() => void) | undefined)?.();
@@ -53,7 +53,7 @@ test("View: Show Log opens the log, on every system", () => {
 });
 
 test("View: Browser shows or hides the browser, on every system, with no key; the page hears the same event", async () => {
-  for (const platform of ["darwin", "win32", "linux"] as const) {
+  for (const platform of ["darwin", "linux"] as const) {
     let asked = 0;
     const items = under(menuTemplate(platform, { ...NOTHING, browser: () => { asked++; } }), "View");
     const item = items.find((i) => i.label === "Browser");
@@ -85,7 +85,7 @@ test("no key in a menu is one of the page's shortcuts, but for Undo and Redo, wh
   const { SHORTCUTS } = await import(file) as { SHORTCUTS: { id: string; keys: (mac: boolean) => string[] }[] };
   assert.ok(SHORTCUTS.length > 10);
   const SHARED = new Set(["undo", "redo"]);
-  for (const [platform, mac] of [["darwin", true], ["win32", false], ["linux", false]] as const) {
+  for (const [platform, mac] of [["darwin", true], ["linux", false]] as const) {
     const keys = keysIn(menuTemplate(platform, NOTHING)).map((k) => ({ ...k, key: asWritten(k.key, mac) }));
     assert.equal(new Set(keys.map((k) => k.key)).size, keys.length, `${platform}: a key is in the menus twice`);
     const pages = new Map(SHORTCUTS.flatMap((s) => s.keys(mac).map((k) => [k, s.id] as const)));

@@ -12,13 +12,13 @@ On your subscription the crew runs through Claude Code: usage counts against you
 
 **Other providers.** OpenAI, DeepSeek, Gemini, Groq and OpenRouter connect the same way in Settings → Models (or by their environment keys, below), and their models show up beside Claude's in every picker as `openai:<model>` and so on, all in one searchable list grouped by provider. OpenAI's is an API key from platform.openai.com, billed by OpenAI by the token, apart from any ChatGPT plan; its costs are counted at OpenAI's listed prices. The same OpenAI key draws pictures for crew members you give the **images** ability, billed per picture. With another provider connected, **Review with a different provider** (Settings → Limits & budget, off by default) can move the Warden's review of a change to that provider's model, which tends to catch what the author's model missed; only providers you approve there, one by one, are used, since each is sent the change and the files the Warden reads and bills for the review.
 
-## Windows and Linux
+## Linux
 
-**On Windows** it works the same way. The crew's commands run in Git Bash (or PowerShell without it; set `CAMP_SHELL` to choose), there's no sandbox (run inside WSL 2 for one), and `npm run watch:install` (or `npm run watch:install -- Work` for another outpost) prints the command to have Task Scheduler run instead of installing a macOS agent.
+Outpost runs on macOS and Linux. Windows isn't supported.
 
-**On Linux** it hasn't been tested yet. Two things to know: the sandbox uses bubblewrap (install your distribution's `bubblewrap` package), and the terminal pane needs `node-pty`, which ships ready-built for macOS and Windows only, so on Linux it has to be compiled (`npm rebuild node-pty`, with a C++ toolchain and Python installed; `package.json`'s `allowScripts` turns its build script off by default). Everything but the terminal pane works without it.
+**On Linux** it hasn't been tested yet. Two things to know: the sandbox uses bubblewrap (install your distribution's `bubblewrap` package), and the terminal pane needs `node-pty`, which ships ready-built for macOS only, so on Linux it has to be compiled (`npm rebuild node-pty`, with a C++ toolchain and Python installed; `package.json`'s `allowScripts` turns its build script off by default). Everything but the terminal pane works without it.
 
-**The desktop app** in your Applications folder (`npm run app:install`) is macOS only. On Windows and Linux, `npm run app` opens the same windows from a terminal; see [Outposts](outposts.md#the-desktop-app).
+**The desktop app** in your Applications folder (`npm run app:install`) is macOS only. On Linux, `npm run app` opens the same windows from a terminal; see [Outposts](outposts.md#the-desktop-app).
 
 ## Files
 
@@ -45,7 +45,7 @@ Everything in `camp/` is local to you and gitignored. The main files:
 | `camp/gcal.json` · `camp/slack.json` · `camp/gateway.json` | Your Google Calendar sign-in; your Slack app's tokens; which Slack thread is which conversation. All three readable only by you and off limits to the crew |
 | `camp/linear.json` · `camp/figma.json` | Whose Linear and Figma are linked; their keys are kept like Jira's token |
 | `camp/bugreports/` · `camp/vectors.bin` | Bug reports recorded in the browser or sent in; the vectors memory is found by meaning with, rebuilt from the memory files when missing |
-| `camp/jira.json` | Whose Jira is linked. The API token itself is in your system's credential store (the macOS keychain, the Linux keyring, a file encrypted for your Windows account), or in `camp/.env.secrets.json` where there is none. `OUTPOST_SECRETS=file` forces the file |
+| `camp/jira.json` | Whose Jira is linked. The API token itself is in your system's credential store (the macOS keychain or the Linux keyring), or in `camp/.env.secrets.json` where there is none. `OUTPOST_SECRETS=file` forces the file |
 | `camp/traces/` · `camp/blobs/` | What each run was sent and what came back, turn by turn; system prompts and tool definitions stored once by hash. `OUTPOST_TRACE=off` turns it off |
 | `camp/archive/` | What the records let go of (older feed, transcripts, long tool output, checkpoints), gzipped. It only grows: delete what you don't want by hand |
 | `camp/errors.jsonl` · `camp/signals.jsonl` | Errors from the server, runs and the page; what you stopped, steered, corrected or undid |
@@ -72,7 +72,6 @@ Every `CAMP_` variable also answers to an `OUTPOST_` name: `OUTPOST_PORT` is `CA
 | `CAMP_LAN` | `=1` lets your other machines at home reach the outpost ([Remote access](remote-access.md)). |
 | `CAMP_HOST` · `CAMP_NAMES` | With `CAMP_LAN`: listen on one address instead of all of them; extra names the outpost answers to. |
 | `CAMP_PROXY_NAMES` | The names a proxy in front of the outpost, on the same machine, serves it under. The Tailscale and relay scripts set it. |
-| `CAMP_SHELL` | On Windows, the shell the crew's commands run in. |
 | `CLAUDE_CODE_EXECUTABLE` | The `claude` to run when it isn't on your PATH. `claude` unless set. |
 | `CAMP_GH` | The `gh` to run when it isn't on your PATH. |
 | `ELEVENLABS_API_KEY` | A key for read-aloud voices, without saving one in Settings → Voice. |

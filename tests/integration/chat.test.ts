@@ -3,7 +3,7 @@
 import { test, after, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
-import { enterSandbox, NEEDS_SH } from "../helpers/sandbox.ts";
+import { enterSandbox } from "../helpers/sandbox.ts";
 import { startFakeApi, isFirstTurn, type Reply } from "../helpers/fake-api.ts";
 
 enterSandbox("chat");
@@ -103,7 +103,7 @@ test("@quartermaster in a chat that's going puts the crew on that conversation, 
 
 // ---------- The camp's own hooks: SessionStart and UserPromptSubmit (hooks.service.ts) ----------
 
-test("SessionStart: a new conversation's first run is told what the camp's hooks said; a reply runs none", { skip: NEEDS_SH }, async () => {
+test("SessionStart: a new conversation's first run is told what the camp's hooks said; a reply runs none", async () => {
   const { setCampHooks } = await import("../../src/services/outposts/settings.service.ts");
   setCampHooks([{ event: "SessionStart", command: `node -e "console.log('On call this week: Sam.')"` }]);
   after(() => setCampHooks([]));
@@ -118,7 +118,7 @@ test("SessionStart: a new conversation's first run is told what the camp's hooks
   setCampHooks([]);
 });
 
-test("UserPromptSubmit: a sent message's run gets what the hook added; exit 2 stops the message, nothing is queued, and the feed says why", { skip: NEEDS_SH }, async () => {
+test("UserPromptSubmit: a sent message's run gets what the hook added; exit 2 stops the message, nothing is queued, and the feed says why", async () => {
   const { setCampHooks } = await import("../../src/services/outposts/settings.service.ts");
   const { sendMessage } = await import("../../src/services/run/send.service.ts");
   const { queuedWork, runningWork } = await import("../../src/services/run/queue.service.ts");

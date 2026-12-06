@@ -1,5 +1,5 @@
 # The tour (docs/index.html) is written by scripts/tour-films.ts from the films in docs/films/, and
-# its tests compare the two byte for byte: keep them LF on every machine, Windows included.
+# its tests compare the two byte for byte: keep them LF on every machine.
 docs/**/*.html text eol=lf
 
 # The route list is compared byte for byte with what scripts/route-inventory.ts writes: LF everywhere.

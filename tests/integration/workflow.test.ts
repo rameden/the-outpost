@@ -9,7 +9,7 @@ import { execFileSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { enterSandbox, NEEDS_SH } from "../helpers/sandbox.ts";
+import { enterSandbox } from "../helpers/sandbox.ts";
 import { listenLocally } from "../helpers/stand-in.ts";
 
 enterSandbox("workflow");
@@ -165,7 +165,7 @@ test("someone stepping in for a turn reads the conversation as another's work, a
 });
 
 // ---------- Pull requests ----------
-test("a pull request's description is drafted from the record: the ticket, its criteria, what changed, the checks, the report", { skip: NEEDS_SH }, async () => {
+test("a pull request's description is drafted from the record: the ticket, its criteria, what changed, the checks, the report", async () => {
   const w = ws[link.name];
   assert.deepEqual(prs.checksIn(`x\n\nAutomatic checks in links/${link.name} (run by the camp after the changes):\n✓ npm test\n✗ npm run lint\nExit code 1\n\nlater`, link.name), ["✓ npm test", "✗ npm run lint"]);
   const noModel = async () => { throw new Error("no model"); };
@@ -199,14 +199,14 @@ test("a pull request's description is drafted from the record: the ticket, its c
   await assert.rejects(prs.draftPullRequest({ link: link.name, path: "/etc" }), /isn't a worktree/);
 });
 
-test("a commit message starts the same from every Commit button: the conversation's title, led by its ticket once", { skip: NEEDS_SH }, async () => {
+test("a commit message starts the same from every Commit button: the conversation's title, led by its ticket once", async () => {
   const w = ws[link.name];
   assert.deepEqual(await prs.draftCommit(w, { expedition: "run1" }), { message: "MP-544: Open button on file citations" });
   assert.deepEqual(await prs.draftCommit(w), { message: "MP-544: Open button on file citations" }, "without a run named, the latest that worked in the worktree");
   await assert.rejects(prs.draftCommit({ link: link.name, path: "/etc" }), /isn't a worktree/);
 });
 
-test("the watch keeps where each recent worktree's pull request stands, and says when there's something new", { skip: NEEDS_SH }, async () => {
+test("the watch keeps where each recent worktree's pull request stands, and says when there's something new", async () => {
   const w = ws[link.name];
   // A branch that was never pushed can't have a pull request: GitHub isn't asked.
   assert.deepEqual(await prs.checkPullRequests(), []);
@@ -268,7 +268,7 @@ test("the watch keeps where each recent worktree's pull request stands, and says
   settings.setPrWatch(true);
 });
 
-test("new commits on a branch that has a pull request can be pushed to it; a branch never pushed has nowhere to go yet", { skip: NEEDS_SH }, async () => {
+test("new commits on a branch that has a pull request can be pushed to it; a branch never pushed has nowhere to go yet", async () => {
   const w = ws[link.name];
   assert.equal((await repos.workspaceStatus(w)).ahead, 0, "everything it has is on its upstream");
   writeFileSync(join(w.path, "open.ts"), "export const open = () => true;\n// keyboard support\n");
@@ -419,7 +419,7 @@ test("the week's record is gathered from the camp's own files, and the Scribe is
   assert.equal(conversations, 1);
   assert.match(facts, /^Project: Web app\nWeek: /);
   assert.match(facts, /1\. ".+" — with the Quartermaster; 1 run this week; the last one ended: done; ticket MP-544; branch MP-544-open-button in links\/web/);
-  if (!NEEDS_SH) assert.match(facts, /in links\/web; pull request #7 \(merged\)/); // (the watch that records it is left out on Windows)
+  assert.match(facts, /in links\/web; pull request #7 \(merged\)/);
   assert.match(facts, /Asked: Work on MP-544: Open button on file citations/);
   assert.match(facts, /Reported: Added the Open button and wired it to the viewer\./);
   assert.match(facts, /Looked over by: Scout/);
@@ -525,10 +525,8 @@ test("is it paying off: what the checking found and used, counted from the recor
   assert.deepEqual(p.usage.fixup, { runs: 1, cost: 1.5 });
   assert.equal(p.total, 10);
   assert.equal(p.checkingShare, 40, "reviews, second opinions and fix-ups, as a share of everything");
-  if (!NEEDS_SH) { // (the pull request is on record only where the watch ran)
-    assert.deepEqual({ ...p.prs, medianHoursToPr: null }, { seen: 1, merged: 1, open: 0, feedbackRounds: 1, medianHoursToPr: null });
-    assert.ok(p.prs.medianHoursToPr !== null && p.prs.medianHoursToPr >= 0 && p.prs.medianHoursToPr < 1);
-  }
+  assert.deepEqual({ ...p.prs, medianHoursToPr: null }, { seen: 1, merged: 1, open: 0, feedbackRounds: 1, medianHoursToPr: null });
+  assert.ok(p.prs.medianHoursToPr !== null && p.prs.medianHoursToPr >= 0 && p.prs.medianHoursToPr < 1);
   assert.deepEqual(p.ratings, { up: 1, down: 0 });
   assert.equal(payoff.projectPayoff("nope"), null);
   assert.deepEqual(payoff.projectPayoff(conv.addProject({ name: "Empty" }).id)!.reviews, { asked: 0, findings: 0, blockers: 0, sentBack: 0, clean: 0 });

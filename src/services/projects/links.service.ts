@@ -12,9 +12,9 @@
 
 import { existsSync, readFileSync, realpathSync, statSync, readdirSync, lstatSync, readlinkSync } from "node:fs";
 import { readJsonFile, writeJsonAtomic } from "../../utils/atomic.js";
-import { canon, isWindows, unlinkable } from "../../utils/platform.js";
+import { canon, unlinkable } from "../../utils/platform.js";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
-import { homedir, tmpdir } from "node:os";
+import { homedir } from "node:os";
 import { currentWorkspaces, inScope, leftOutHere } from "../run/context.service.js";
 import { guidanceBlock, repoGuidance } from "./guidance.service.js";
 import { a, w as word } from "../crew/words.service.js";
@@ -143,13 +143,11 @@ export function countFiles(root: string, cap = 50_000): number {
 const benchLinkable = (real: string) => [canon(HOME), "/root"].includes(real);
 export function addLink(rawPath: string, access: LinkAccess = "read", campRoot = process.cwd(), opts: { bench?: boolean } = {}): Link {
   const expanded = rawPath.trim().replace(/^['"]|['"]$/g, "").replace(/^~(?=$|[\\/])/, HOME);
-  if (!isAbsolute(expanded)) throw new Error(isWindows
-    ? "Use the folder's full path, e.g. C:\\Users\\you\\Projects\\site (in Explorer: Shift + right-click, Copy as path)."
-    : "Use the folder's full path, e.g. /Users/you/Projects/site (in Finder: right-click, hold Option, Copy as Pathname).");
+  if (!isAbsolute(expanded)) throw new Error("Use the folder's full path, e.g. /Users/you/Projects/site (in Finder: right-click, hold Option, Copy as Pathname).");
   if (!existsSync(expanded)) throw new Error(`There's no folder at ${expanded}.`);
-  const real = canon(expanded); // (on Windows: the full name, not a short one like RUNNER~1, so it matches what git says)
+  const real = canon(expanded); // (the real path, so it matches what git says)
   if (!statSync(real).isDirectory()) throw new Error(`${expanded} is a file, not a folder. Attach files with Files… instead.`);
-  if (!(opts.bench && benchLinkable(real)) && unlinkable(real, canon(HOME), undefined, undefined, canon(tmpdir()))) {
+  if (!(opts.bench && benchLinkable(real)) && unlinkable(real, canon(HOME))) {
     throw new Error(`For safety, ${real} can't be linked (system, home, or credential folder). Link a specific project folder instead.`);
   }
   if (inside(real, canon(campRoot))) throw new Error("That folder is already inside the outpost's folder; reference it with @path instead.");

@@ -13,7 +13,7 @@ const req = (o: Partial<BrowserRequestDetails> = {}): BrowserRequestDetails => (
 });
 
 // What a shell makes of a word: the word given back, unchanged. (bash: $'…' isn't in every sh.)
-// The tests that run one are skipped, and say so, where there's no /bin/bash (Windows).
+// The tests that run one are skipped, and say so, where there's no /bin/bash.
 const BASH = "/bin/bash";
 const shellSays = (word: string) => execFileSync(BASH, ["-c", `printf %s ${word}`], { encoding: "utf8" });
 const inBash = test.skipIf(!existsSync(BASH));

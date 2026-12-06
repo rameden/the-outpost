@@ -169,7 +169,7 @@ test("for real: a server started by a crew command is found, with its command", 
   }
 });
 
-test("what a run leaves running is stopped when it ends; a quest's end stops only what runs in its own worktrees", { skip: process.platform === "win32" && "no process groups on Windows" }, async () => {
+test("what a run leaves running is stopped when it ends; a quest's end stops only what runs in its own worktrees", async () => {
   const { stopLeftBehind } = await import("./devservers.service.ts");
   const { withExpedition, withQuest } = await import("../run/context.service.ts");
   const { mkdtempSync, mkdirSync, rmSync } = await import("node:fs");

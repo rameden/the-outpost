@@ -510,7 +510,7 @@ test("recall miss is logged; near-duplicate suggestions are skipped; session dig
 test("wiki pages and index are cached until a page changes", async () => {
   const wiki = await import("./wiki.service.ts");
   mkdirSync(join("camp", "wiki", "facts"), { recursive: true });
-  // Both writes get one whole-second modified time, as a coarse clock (Windows among them) gives.
+  // Both writes get one whole-second modified time, as a coarse clock gives.
   const page = join("camp", "wiki", "facts", "caching.md"), tick = Math.floor(Date.now() / 1000);
   writeFileSync(page, "---\nsummary: Cache test\nupdated: 2026-01-01\n---\n\n# caching\n\nBody one.\n");
   utimesSync(page, tick, tick);

@@ -125,7 +125,7 @@ test("diagnostics' changed files: uncommitted only by default; with base, the wh
 
 // The working-tree diff runs a file's clean filter, a program the repository's own config names: the camp
 // runs git outside the sandbox, so that filter is switched off (as in repomap's changedFiles).
-test("diagnostics' changed files: the repository's clean filter doesn't run", { skip: process.platform === "win32" }, async () => {
+test("diagnostics' changed files: the repository's clean filter doesn't run", async () => {
   mkdirSync("frepo", { recursive: true });
   const git = (...args: string[]) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", ...args], { cwd: "frepo", encoding: "utf8" }).trim();
   git("init", "-q", "-b", "main");

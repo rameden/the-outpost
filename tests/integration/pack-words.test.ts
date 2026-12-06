@@ -38,7 +38,7 @@ function* files(dir: string): Generator<string> {
 function scan(dir: string): string[] {
   const hits: string[] = [];
   for (const path of files(join(ROOT, dir))) {
-    const file = relative(ROOT, path).split(sep).join("/"); // the same keys on Windows
+    const file = relative(ROOT, path).split(sep).join("/");
     if (ABOUT_WORDS.has(file)) continue;
     // Comments blanked out (a "//" inside a string, as in a URL, is kept).
     const src = readFileSync(path, "utf8")

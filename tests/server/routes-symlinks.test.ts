@@ -6,7 +6,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { mkdirSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { enterSandbox, NEEDS_POSIX } from "../helpers/sandbox.ts";
+import { enterSandbox } from "../helpers/sandbox.ts";
 import { startRouteServer } from "../helpers/route-server.ts";
 
 const camp = enterSandbox("routes-symlinks");
@@ -18,7 +18,7 @@ const picture = join(camp, "elsewhere", "secret.png");
 writeFileSync(secret, "not for the page");
 writeFileSync(picture, "not a picture either");
 
-test("a symlink in a served folder is read only where it stays inside the folder", { skip: NEEDS_POSIX }, async () => {
+test("a symlink in a served folder is read only where it stays inside the folder", async () => {
   const folders: [dir: string, ask: (name: string) => string, inside: string, out: string][] = [
     [join("camp", "agents", "scout", "outputs"), (n) => `/api/agent/output?id=scout&path=${encodeURIComponent(join("camp", "agents", "scout", "outputs", n))}`, "note.md", secret],
     [join("camp", "wiki"), (n) => `/api/wiki?path=${encodeURIComponent(join("camp", "wiki", n))}`, "note.md", secret],

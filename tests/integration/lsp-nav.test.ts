@@ -158,7 +158,7 @@ test("rust-analyzer: started with build scripts, proc macros and cargo check off
 test("gopls and rust-analyzer are found on PATH or in the toolchain's bin folder, never fetched", () => {
   const home = realpathSync.native(mkdtempSync(join(tmpdir(), "lspbins-")));
   dirs.push(home);
-  const tool = (dir: string, bin: string) => { mkdirSync(dir, { recursive: true }); const p = join(dir, process.platform === "win32" ? `${bin}.exe` : bin); writeFileSync(p, ""); chmodSync(p, 0o755); return p; };
+  const tool = (dir: string, bin: string) => { mkdirSync(dir, { recursive: true }); const p = join(dir, bin); writeFileSync(p, ""); chmodSync(p, 0o755); return p; };
   const gopls = tool(join(home, "go", "bin"), "gopls");
   const ra = tool(join(home, "cargo", "bin"), "rust-analyzer");
   const was = { PATH: process.env.PATH, GOPATH: process.env.GOPATH, CARGO_HOME: process.env.CARGO_HOME };
@@ -172,8 +172,8 @@ test("gopls and rust-analyzer are found on PATH or in the toolchain's bin folder
     assert.deepEqual(lsp.findServer("rust", nowhere.dir), { bin: ra, args: [] });
     process.env.PATH = join(home, "go", "bin");
     const found = lsp.serversFound(findLink(nowhere.name)!);
-    assert.equal(found.go, process.platform === "win32" ? "gopls.exe" : "gopls");
-    assert.equal(found.rust, process.platform === "win32" ? "rust-analyzer.exe" : "rust-analyzer");
+    assert.equal(found.go, "gopls");
+    assert.equal(found.rust, "rust-analyzer");
     assert.equal(lsp.langOf("main.go"), "go");
     assert.equal(lsp.langOf("lib.rs"), "rust");
   } finally {
