@@ -10,7 +10,6 @@
 // This file depends on nothing else in the camp, so memory.service.ts and projects.service.ts can both use it.
 
 import { existsSync, mkdirSync, readFileSync, statSync } from "node:fs";
-import { join } from "node:path";
 import { appendLine, readJsonl, writeAtomic } from "../utils/atomic.js";
 import { redact } from "../utils/redact.js";
 import { cleanEntry, fitMemory, type Meaning } from "../services/memory/memfit.service.js";
@@ -18,6 +17,7 @@ import { today } from "../utils/helpers.js";
 import { w } from "../services/crew/words.service.js";
 import { noteWritten } from "../services/memory/searchindex.service.js";
 import { fromKept, recordEvidence } from "./evidence.store.js";
+import { campDir, campFile } from "../config/paths.js";
 
 // A place things are kept: "agent:<id>", "project:<id>", or "about".
 export type Where = string;
@@ -31,7 +31,7 @@ export type KeptSource = { kind: "pr-review"; repo: string; reviewers: string[];
 // debrief's makes it external to the rule engine (evidence.store.ts, externalOrigin).
 export type KeptLine = { time: string; where: Where; text: string; how: KeptHow; run?: string; source?: KeptSource; project?: string; from?: string; agent?: string };
 
-const LOG = join("camp", "memory-log.jsonl");
+const LOG = campFile("memory-log.jsonl");
 // A line by its words alone: no dash, date or pin, so it's the same line whether or not it's pinned.
 // Redacted (utils/redact.ts), so a note found by its words is still found once a whole-file write
 // has redacted the credential in it, and the same note with or without one is one note.
@@ -50,7 +50,7 @@ export function logKept(where: Where, text: string, how: KeptHow, run?: string, 
 // A line kept from your own feedback that comes close to one already there (memory.service.ts,
 // appendMemory). It's kept all the same, as you said it; this is so the duplicate can be seen and
 // merged later. camp/memory-near.jsonl, one line each.
-const NEAR_LOG = join("camp", "memory-near.jsonl");
+const NEAR_LOG = campFile("memory-near.jsonl");
 export type NearLine = { time: string; where: Where; text: string; near: { text: string; score: number; by: "words" | "meaning" } };
 export function logNear(where: Where, text: string, near: NearLine["near"]) {
   try { appendLine(NEAR_LOG, JSON.stringify({ time: new Date().toISOString(), where, text, near } satisfies NearLine)); } catch { /* no loss */ }
@@ -75,7 +75,7 @@ export function originsOf(where: Where): Map<string, KeptLine> {
 }
 
 // ---------- About you ----------
-export const ABOUT_PATH = join("camp", "about-you.md");
+export const ABOUT_PATH = campFile("about-you.md");
 export const ABOUT_MAX = 2500; // characters loaded into a prompt
 export const ABOUT_FLOOR = 1000; // what's left of it however many camp-wide rules there are (15 long ones would take it all)
 // The room the note about you gets in a prompt once the camp-wide rules take theirs: never under ABOUT_FLOOR.
@@ -90,7 +90,7 @@ export function writeAbout(text: string) {
   noteWritten();
 }
 export function addAbout(text: string, how: KeptHow = "remember", run?: string) {
-  mkdirSync("camp", { recursive: true });
+  mkdirSync(campDir(), { recursive: true });
   const line = cleanEntry(text);
   if (!line) return; // nothing but a date, or nothing at all: refused
   const prior = existsSync(ABOUT_PATH) ? readFileSync(ABOUT_PATH, "utf8").replace(/\n+$/, "") : "";
@@ -106,5 +106,5 @@ export function aboutBlock(task = "", meaning?: Meaning, room = ABOUT_MAX): stri
   const text = readAbout();
   if (!text) return "";
   const body = fitMemory(text, room, task, meaning).text;
-  return `## About the user (camp/about-you.md: shared by the whole ${w("crew")}; add to it with remember, about "user")\n` + body;
+  return `## About the user (${campFile("about-you.md")}: shared by the whole ${w("crew")}; add to it with remember, about "user")\n` + body;
 }

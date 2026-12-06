@@ -16,8 +16,9 @@ import { isLiveRun } from "../services/run/oplog.service.js";
 import { DAY_MS as DAY } from "../utils/time.js";
 import { textOf } from "../utils/messages.js";
 import { oncePerCamp } from "../utils/throttle.js";
+import { campDir } from "../config/paths.js";
 
-export const RUNS_DIR = "camp/runs";
+export const RUNS_DIR = campDir("runs");
 export const RUN_KEEP_DAYS = 7; // a transcript nobody came back for in a week is removed; the journal still covers its side effects
 const SWEEP_EVERY = 6 * 3_600_000;
 

@@ -26,10 +26,11 @@ import { readJsonFile, writeAtomic, writeJsonAtomic } from "../utils/atomic.js";
 import { parseEntry } from "../services/memory/memfit.service.js";
 import { noteWritten } from "../services/memory/searchindex.service.js";
 import { norm, type Where } from "./memlog.store.js";
+import { agentDir, campFile, projectsDir } from "../config/paths.js";
 
 const join = posix.join;
 const SAFE_ID = /^[\w-]+$/;
-export const RESTORED_PATH = join("camp", "notes-restored.json");
+export const RESTORED_PATH = campFile("notes-restored.json");
 const RESTORED_MAX = 500;
 const HEAD = "# Archived notes\n\nNotes that went unused, moved here so they no longer take room in a prompt. Recall still searches them, and each can be restored from the Memory panel.\n";
 const STAMP = /^\s+archived (\d{4}-\d{2}-\d{2}):\s*(.*)$/;
@@ -39,11 +40,11 @@ export type ArchivedNote = { text: string; date?: string; archived: string; why:
 
 // The archive file of a place, or null for one that can't have one.
 export function archiveFile(where: Where): string | null {
-  if (where === "about") return join("camp", "about-you.archive.md");
+  if (where === "about") return campFile("about-you.archive.md");
   const [kind, id = ""] = where.split(":");
   if (!SAFE_ID.test(id)) return null;
-  if (kind === "agent") return join("camp", "agents", id, "memory.archive.md");
-  if (kind === "project") return join("camp", "projects", id, "notes.archive.md");
+  if (kind === "agent") return join(agentDir(id), "memory.archive.md");
+  if (kind === "project") return join(projectsDir(id), "notes.archive.md");
   return null;
 }
 

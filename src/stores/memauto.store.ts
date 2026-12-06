@@ -9,13 +9,13 @@
 //     breakers   the kinds and sources that are down a level since you undid or vetoed two of theirs in
 //                a week, until you raise them again; raised: when you last did, per key.
 
-import { join } from "node:path";
 import { readJsonFile, writeJsonAtomic } from "../utils/atomic.js";
 import type { AutoKind, Decision, Level } from "../services/memory/levels.service.js";
 import type { RetiredRule, Rule } from "./rules.store.js";
 import type { Where } from "./memlog.store.js";
+import { campFile } from "../config/paths.js";
 
-const PATH = join("camp", "memory-auto.json");
+const PATH = campFile("memory-auto.json");
 const KEEP_DAYS = 14, DECISIONS_MAX = 500;
 
 // One place's notes before and after a change: the lines (as written, with their dates) it took out and put in.

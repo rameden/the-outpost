@@ -17,8 +17,9 @@
 import { readJsonFile, writeJsonAtomic } from "../utils/atomic.js";
 import type { Attachment } from "../services/run/attachments.service.js";
 import type { Workspace } from "../services/run/context.service.js";
+import { campFile } from "../config/paths.js";
 
-export const QUEUE_PATH = "camp/queue.json";
+export const QUEUE_PATH = campFile("queue.json");
 
 // What a request waiting behind a run that the restart cut off is held as. The page says it in words.
 export const RESTARTED = "restarted";

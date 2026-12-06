@@ -14,8 +14,9 @@ import { currentName } from "../services/crew/crew.service.js";
 import { w } from "../services/crew/words.service.js";
 import { dateTime } from "../shared/dates.js";
 import { redact } from "../utils/redact.js";
+import { campFile } from "../config/paths.js";
 
-export const QUEST_LOG_PATH = "camp/quest-log.jsonl";
+export const QUEST_LOG_PATH = campFile("quest-log.jsonl");
 
 export type QuestEntry = {
   time: string;                          // ISO time the quest started

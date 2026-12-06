@@ -10,8 +10,9 @@ import { statSync } from "node:fs";
 import type { BrowserBookmark } from "../shared/browser.js";
 import { readJsonFile, writeJsonAtomic } from "../utils/atomic.js";
 import { refuse } from "../utils/http.js";
+import { campDir } from "../config/paths.js";
 
-export const BOOKMARKS_PATH = "camp/browser/bookmarks.json";
+export const BOOKMARKS_PATH = campDir("browser", "bookmarks.json");
 export const MAX_BOOKMARKS = 200;
 const MAX_URL = 4096;
 const MAX_TITLE = 120;

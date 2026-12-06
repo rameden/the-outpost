@@ -18,8 +18,9 @@
 import { readJsonFile, writeJsonAtomic } from "../utils/atomic.js";
 import { fixable } from "../utils/errors.js";
 import { uncheckAll } from "../shared/checklist.js";
+import { campFile } from "../config/paths.js";
 
-export const NOTES_PATH = "camp/notes.json";
+export const NOTES_PATH = campFile("notes.json");
 // A note written up as a ticket the crew can work from. conversation: the run that wrote it.
 // stale: the note's words have changed since.
 export type NoteTicket = { title: string; criteria: string[]; description: string; written: string; conversation?: string; stale?: boolean };

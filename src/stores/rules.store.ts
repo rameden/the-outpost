@@ -21,8 +21,9 @@ import { randomBytes } from "node:crypto";
 import { readJsonFile, writeJsonAtomic } from "../utils/atomic.js";
 import { redact } from "../utils/redact.js";
 import { fixable } from "../utils/errors.js";
+import { campFile } from "../config/paths.js";
 
-export const RULES_PATH = "camp/rules.json";
+export const RULES_PATH = campFile("rules.json");
 
 export type RulePlace = "camp" | `project:${string}` | `agent:${string}`;
 // Where a rule came from: a run, a note, a correction, a rating… (later phases fill these in).

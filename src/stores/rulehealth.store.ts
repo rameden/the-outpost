@@ -15,8 +15,9 @@ import { readFileSync, statSync } from "node:fs";
 import { archiveText } from "./archive.store.js";
 import { loadRules, type Rule, type RulePlace } from "./rules.store.js";
 import { appendLine, readJsonl, writeAtomic } from "../utils/atomic.js";
+import { campFile } from "../config/paths.js";
 
-export const HEALTH_PATH = "camp/rule-health.jsonl";
+export const HEALTH_PATH = campFile("rule-health.jsonl");
 export const HEALTH_DAYS = 30; // how far back "bore on", "held" and "broke" count
 const MAX_FILE_BYTES = 5_000_000;
 const DAY = 86_400_000;

@@ -18,8 +18,9 @@ import { readFileSync, statSync } from "node:fs";
 import { archiveText } from "./archive.store.js";
 import { appendLine, readJsonl, writeAtomic } from "../utils/atomic.js";
 import { redact } from "../utils/redact.js";
+import { campFile } from "../config/paths.js";
 
-export const EVIDENCE_PATH = "camp/rule-evidence.jsonl";
+export const EVIDENCE_PATH = campFile("rule-evidence.jsonl");
 const MAX_FILE_BYTES = 5_000_000;
 const MAX_TEXT = 600;
 
@@ -147,7 +148,7 @@ export function allEvidence(): EvidenceLine[] {
 // Once, by hand (scripts/rule-evidence-backfill.ts): every signal, rating and kept note in camp/
 // that's evidence, merged with what's in the log already (a line already there isn't added twice),
 // and the whole log written out again in time order. Returns how many lines it added, by kind.
-const SOURCES = { signals: "camp/signals.jsonl", feedback: "camp/feedback.jsonl", kept: "camp/memory-log.jsonl" } as const;
+const SOURCES = { signals: campFile("signals.jsonl"), feedback: campFile("feedback.jsonl"), kept: campFile("memory-log.jsonl") } as const;
 const keyOf = (e: EvidenceLine) => `${e.kind}|${e.how}|${e.ref}`;
 export function backfillEvidence(judge?: (text: string) => boolean): Record<EvidenceKind, number> {
   const added: Record<EvidenceKind, number> = { correction: 0, rating: 0, kept: 0 };

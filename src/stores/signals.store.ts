@@ -16,8 +16,9 @@ import { fromSignal, recordEvidence } from "./evidence.store.js";
 import { appendLine, readJsonl, writeAtomic } from "../utils/atomic.js";
 import { currentExpeditionId, currentProjectId, currentThread } from "../services/run/context.service.js";
 import { redact } from "../utils/redact.js";
+import { campFile } from "../config/paths.js";
 
-export const SIGNALS_PATH = "camp/signals.jsonl";
+export const SIGNALS_PATH = campFile("signals.jsonl");
 
 //   stopped        you stopped a run that was going
 //   steered        you sent it a message while it ran
