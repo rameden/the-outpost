@@ -60,7 +60,7 @@ symlinkSync(join(outside, "planted-dir"), join(site, "holedir"));
 symlinkSync(join(site, "ok.txt"), "into-site.txt");
 symlinkSync(join(site, ".env"), "into-site-env");
 
-const { campPath, readFileFor, writeFileFor, bashFor, runShell, sandboxPlanFor, readOnlyPlanFor, rl } = await import("../../src/tools/tools.tool.ts");
+const { campPath, readFileFor, writeFileFor, bashFor, runShell, sandboxPlanFor, readOnlyPlanFor, strayWorkspacePath, rl } = await import("../../src/tools/tools.tool.ts");
 const { addLink, removeLink } = await import("../../src/services/projects/links.service.ts");
 const { autoApproval, isAutoApproved } = await import("../../src/services/run/shell.service.ts");
 const { setShellLists } = await import("../../src/services/outposts/settings.service.ts");
@@ -193,6 +193,40 @@ test("commands the crew runs don't see the camp's API keys and tokens", async ()
     assert.equal(childEnv().BOUNDARY_TOKEN, undefined);
     assert.equal(await runShell("echo $BOUNDARY_GH_TOKEN"), "leak-BOUNDARY_GH_TOKEN");
   } finally { delete process.env.CAMP_SHELL_ENV_ALLOW; }
+});
+
+test("a command run in a linked folder names the crew's workspace as $OUTPUTS, never by a relative camp/ path", { skip: NEEDS_SH }, async () => {
+  const proj = join(outside, "stray");
+  mkdirSync(proj, { recursive: true });
+  const link = addLink(proj, "write");
+  const L = `links/${link.name}`;
+  mkdirSync("camp/agents/artificer/outputs", { recursive: true });
+  const asked: string[] = [];
+  setAsker(async (q) => { asked.push(q.body); return "y"; });
+  const bash = bashFor("artificer").run!;
+  try {
+    // There, camp/agents/… would be a camp/ folder inside the project: it doesn't run, and says what to write instead.
+    for (const [command, cwd] of <[string, string | undefined][]>[
+      ["echo hi > camp/agents/artificer/outputs/x.log", L],
+      ["npm test 2>&1 | tee ./camp/agents/artificer/outputs/t.log", L],
+      ['cp a.txt "camp/agents/scout/outputs/"', L],
+      [`cd ${L} && echo hi > camp/agents/artificer/outputs/x.log`, undefined],
+    ]) assert.match(String(await bash({ command, cwd })), /^Not run: .*"\$OUTPUTS"/s, command);
+    assert.ok(!existsSync(join(proj, "camp")), "no stray camp/ folder in the project");
+    assert.equal(asked.length, 0, "refused before anyone is asked");
+    // Nor after a cd the check can't follow, from the outpost's own folder.
+    assert.match(String(await bash({ command: "cd .. && ls camp/agents/artificer/outputs" })), /^Not run: /);
+    assert.match(String(await bash({ command: "make build; cd /tmp && cp out.log camp/agents/artificer/outputs/" })), /^Not run: /);
+    // A project's own path that only contains the words isn't one.
+    assert.ok(!strayWorkspacePath("cat docs/camp/agents/x.md", proj));
+    // $OUTPUTS and $OUTPOST are absolute, so they mean the same folders wherever the command runs.
+    const out = String(await bash({ command: 'echo hi > "$OUTPUTS/x.log" && printf %s "$OUTPOST"', cwd: L }));
+    assert.equal(realpathSync.native(out), camp);
+    assert.equal(readFileSync(join(camp, "camp/agents/artificer/outputs/x.log"), "utf8"), "hi\n");
+    // From the outpost's own folder the relative path is the right one, and runs as before.
+    assert.doesNotMatch(String(await bash({ command: "echo hi > camp/agents/artificer/outputs/y.log" })), /^Not run/);
+    assert.ok(existsSync(join(camp, "camp/agents/artificer/outputs/y.log")));
+  } finally { removeLink(link.name); }
 });
 
 // ---------- 4. What runs without asking ----------

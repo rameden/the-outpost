@@ -514,6 +514,7 @@ export function continuityBlock(id: CrewId, task = "", meaning?: Meaning, room =
     (digest || (recentSessions(id, 1).length ? "(none yet in this project)" : "(none yet: this is your first session)")) +
     `\nAnything older (earlier sessions, earlier conversations in this project, the wiki's text, memory that no longer fits above) can be searched with recall.` +
     `\n\n## Your workspace\nSave your own files to camp/agents/${id}/outputs/ unless you're given another path. ` +
+    `In a shell command it's "$OUTPUTS", which means that folder wherever the command runs (camp/… would mean a folder inside the project). ` +
     `You can read teammates' outputs (camp/agents/<name>/outputs/), but not their memory or sessions.`
   );
 }
