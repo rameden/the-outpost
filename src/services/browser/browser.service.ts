@@ -953,14 +953,16 @@ export async function inputTab(id: unknown, input: unknown): Promise<void> {
 }
 
 // A key as Chrome wants it: with Windows' key code, which is what makes Enter submit a form and
-// Backspace delete in a headless Chrome, and with the text it types, if any.
+// Backspace delete in a headless Chrome, and with the text it types, if any. Not as the native key
+// code too: on a Mac that's the Mac's own numbering, where Windows' 16 (Shift) and 71 (G) are other
+// keys, and Chrome took Shift+G for a menu key and opened its About page.
 function keyEvent(i: Extract<BrowserInput, { kind: "key" }>): Record<string, unknown> {
   const text = i.text ?? (i.key === "Enter" ? "\r" : i.key.length === 1 && !(i.modifiers & 6) ? i.key : undefined);
   const vk = keyCode(i.key, i.code);
   return {
     type: i.type === "up" ? "keyUp" : text ? "keyDown" : "rawKeyDown",
     key: i.key, code: i.code, modifiers: i.modifiers & 15,
-    ...(vk ? { windowsVirtualKeyCode: vk, nativeVirtualKeyCode: vk } : {}),
+    ...(vk ? { windowsVirtualKeyCode: vk } : {}),
     ...(text && i.type === "down" ? { text, unmodifiedText: text } : {}),
     ...(i.code.startsWith("Numpad") ? { location: 3 } : /Left$/.test(i.code) && i.code !== "ArrowLeft" ? { location: 1 } : /Right$/.test(i.code) && i.code !== "ArrowRight" ? { location: 2 } : {}),
   };
