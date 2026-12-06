@@ -13,7 +13,7 @@ import { crewName, money, nameNow, plural, shortModel, spaced, when } from "../u
 import { Markdown } from "./Markdown.tsx";
 import type { CampState, Conversation, History, Project, ProjectPageData, SendResult } from "../types/camp.ts";
 import { Icon } from "./bits.tsx";
-import { LinkCommands } from "../panels/Connectors.tsx";
+import { LinkCommands, LinkHooks } from "../panels/Connectors.tsx";
 import { Confirm } from "./Confirm.tsx";
 import { ChronicleSection } from "./Chronicle.tsx";
 import { PayoffSection } from "./Payoff.tsx";
@@ -43,6 +43,7 @@ function Folder({ S, name, refresh }: { S: CampState; name: string; refresh: () 
       <Icon name="folder" /> <code>links/{name}/</code><span>{link.path} · {link.access === "write" ? `the ${w("crew")} can edit` : "read-only"}</span>
       <LinkCommands link={link} kind="verify" refresh={refresh} open={false} />
       <LinkCommands link={link} kind="setup" refresh={refresh} open={false} />
+      <LinkHooks link={link} refresh={refresh} open={false} />
     </div>
   );
 }

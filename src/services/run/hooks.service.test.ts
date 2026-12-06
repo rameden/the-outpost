@@ -1,0 +1,163 @@
+// Hooks on the crew's tool calls (hooks.service.ts): what a hook's exit code and output mean, a
+// hook run for real with the call on its stdin, and a linked folder's hooks around write_file and
+// bash: a block, a rewritten input, a hook that fails, and a formatter after an edit.
+import { test, after, beforeEach } from "node:test";
+import assert from "node:assert/strict";
+import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync, existsSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { enterSandbox, NEEDS_SH } from "../../../tests/helpers/sandbox.ts";
+
+const camp = enterSandbox("hooks");
+const { cleanHooks, matches, readOutcome, runHook, hooked } = await import("./hooks.service.ts");
+const { addLink, setLinkHooks, loadLinks } = await import("../projects/links.service.ts");
+const { OpJournal, journaled } = await import("./oplog.service.ts");
+const { rl, writeFileFor, bashFor } = await import("../../tools/tools.tool.ts");
+const { withExpedition, withQuest } = await import("./context.service.ts");
+after(() => rl.close());
+
+const folder = realpathSync.native(mkdtempSync(join(tmpdir(), "hooks-linked-")));
+const scripts = realpathSync.native(mkdtempSync(join(tmpdir(), "hooks-scripts-")));
+after(() => { rmSync(folder, { recursive: true, force: true }); rmSync(scripts, { recursive: true, force: true }); });
+const link = addLink(folder, "write", camp);
+const L = `links/${link.name}`;
+// A hook as a little node script, so it runs the same everywhere node does.
+const script = (name: string, body: string) => {
+  const file = join(scripts, `${name}.mjs`);
+  writeFileSync(file, `import { readFileSync, writeFileSync, appendFileSync } from "node:fs";\nconst call = JSON.parse(readFileSync(0, "utf8"));\n${body}\n`);
+  return `node "${file}"`;
+};
+const me = { who: "Artificer", emoji: "🔨", depth: 0 };
+const write = hooked(writeFileFor("artificer"), me, "artificer");
+const inQuest = <T>(fn: () => Promise<T>) => withExpedition({ id: "exp-hooks" }, () => withQuest("q-hooks", fn));
+
+beforeEach(() => setLinkHooks(link.name, []));
+
+test("what an exit code and output mean: 0 is fine, 2 blocks with stderr, anything else is the hook's own failure", () => {
+  const ran = (code: number | null, stdout = "", stderr = "", ended: string | null = null) => readOutcome({ code, stdout, stderr, ended });
+  assert.deepEqual(ran(0, "all good\n"), { kind: "ok", said: "all good" });
+  assert.deepEqual(ran(2, "", "no pushing to main\n"), { kind: "block", reason: "no pushing to main" });
+  assert.equal(ran(2).kind, "block"); // no reason given still blocks
+  const failed = ran(1, "", "boom");
+  assert.equal(failed.kind, "error");
+  assert.match((failed as { why: string }).why, /exit code 1: boom/);
+  assert.deepEqual(ran(null, "", "", "Stopped after 1s (the time limit for one command)."), { kind: "error", why: "Stopped after 1s (the time limit for one command)." });
+});
+
+test("JSON on stdout: a block, a new input, words for the model; Claude Code's own shape too; not JSON is plain words", () => {
+  const ok = (stdout: string) => readOutcome({ code: 0, stdout, stderr: "", ended: null });
+  assert.deepEqual(ok(JSON.stringify({ decision: "block", reason: "not here" })), { kind: "block", reason: "not here" });
+  assert.deepEqual(ok(JSON.stringify({ hookSpecificOutput: { permissionDecision: "deny", permissionDecisionReason: "nope" } })), { kind: "block", reason: "nope" });
+  assert.deepEqual(ok(JSON.stringify({ updatedInput: { content: "y" }, additionalContext: "rewrote it" })), { kind: "ok", said: "", updatedInput: { content: "y" }, context: "rewrote it" });
+  assert.deepEqual(ok(JSON.stringify({ hookSpecificOutput: { updatedInput: { a: 1 }, additionalContext: "c" } })), { kind: "ok", said: "", updatedInput: { a: 1 }, context: "c" });
+  assert.deepEqual(ok(JSON.stringify({})), { kind: "ok", said: "" });
+  assert.deepEqual(ok("{ not json"), { kind: "ok", said: "{ not json" });
+  assert.deepEqual(ok(JSON.stringify({ updatedInput: ["not", "an", "object"] })), { kind: "ok", said: "" });
+});
+
+test("what's kept of hooks sent in, and which tools a matcher picks", () => {
+  assert.deepEqual(cleanHooks([
+    { event: "PreToolUse", command: "  ./check.sh  ", matcher: "bash" },
+    { event: "PostEdit", command: "fmt", matcher: "*", timeout: 5000 },
+    { event: "Stop", command: "x" },             // not an event yet
+    { event: "PreToolUse", command: "a\nb" },     // one line only
+    { event: "PreToolUse", command: "y", matcher: "(" }, // not a regular expression
+    "nonsense",
+  ]), [{ event: "PreToolUse", command: "./check.sh", matcher: "bash" }, { event: "PostEdit", command: "fmt", timeout: 600 }]);
+  assert.deepEqual(cleanHooks("nope"), []);
+  const h = (matcher?: string) => ({ event: "PreToolUse" as const, command: "x", ...(matcher !== undefined ? { matcher } : {}) });
+  assert.equal(matches(h(), "anything"), true);
+  assert.equal(matches(h("*"), "anything"), true);
+  assert.equal(matches(h("write_file|edit_file"), "edit_file"), true);
+  assert.equal(matches(h("write"), "write_file"), false); // the whole name
+  assert.equal(matches(h("mcp__github__.*"), "mcp__github__create_issue"), true);
+});
+
+test("a hook gets the call as JSON on stdin, in the folder, with its event and folder in the environment", { skip: NEEDS_SH }, async () => {
+  const command = script("echo", `writeFileSync(process.cwd() + "/seen.json", JSON.stringify({ call, env: { e: process.env.OUTPOST_HOOK_EVENT, p: process.env.OUTPOST_PROJECT_DIR, c: process.env.CLAUDE_PROJECT_DIR } }));`);
+  const out = await runHook({ event: "PreToolUse", command }, { event: "PreToolUse", tool: "bash", input: { command: "ls" }, files: [], cwd: folder, run: { crew: "artificer" } }, folder);
+  assert.deepEqual(out, { kind: "ok", said: "" });
+  const seen = JSON.parse(readFileSync(join(folder, "seen.json"), "utf8"));
+  rmSync(join(folder, "seen.json"));
+  assert.equal(seen.call.event, "PreToolUse");
+  assert.equal(seen.call.hook_event_name, "PreToolUse");
+  assert.equal(seen.call.tool_name, "bash");
+  assert.deepEqual(seen.call.tool_input, { command: "ls" });
+  assert.equal(seen.call.cwd, folder);
+  assert.deepEqual(seen.env, { e: "PreToolUse", p: folder, c: folder });
+});
+
+test("a hook that runs past its time is stopped, and counts as its own failure", { skip: NEEDS_SH }, async () => {
+  const command = script("slow", "await new Promise((r) => setTimeout(r, 10_000));");
+  const started = Date.now();
+  const out = await runHook({ event: "PreToolUse", command, timeout: 1 }, { event: "PreToolUse", tool: "bash", input: {}, files: [], cwd: folder, run: {} }, folder);
+  assert.equal(out.kind, "error");
+  assert.match((out as { why: string }).why, /Stopped after 1s/);
+  assert.ok(Date.now() - started < 8_000);
+});
+
+test("PreToolUse exit 2 blocks the call: the tool doesn't run, and the model reads the reason", { skip: NEEDS_SH }, async () => {
+  setLinkHooks(link.name, [{ event: "PreToolUse", matcher: "write_file", command: script("deny", `if (call.input.path.endsWith(".lock")) { process.stderr.write("Lock files are generated: run the install instead."); process.exit(2); }`) }]);
+  await assert.rejects(inQuest(() => write.run!({ path: `${L}/deps.lock`, content: "x" })), /Blocked by a hook in links\/.+\nLock files are generated: run the install instead\./);
+  assert.equal(existsSync(join(folder, "deps.lock")), false);
+  // The same hook lets another file through.
+  assert.match(String(await inQuest(() => write.run!({ path: `${L}/ok.txt`, content: "fine" }))), /^Wrote 4 chars/);
+  assert.equal(readFileSync(join(folder, "ok.txt"), "utf8"), "fine");
+});
+
+test("updatedInput rewrites the call; the journal files it under the model's own input, and a reused result runs no hooks", { skip: NEEDS_SH }, async () => {
+  const marks = join(scripts, "rewrites.txt");
+  setLinkHooks(link.name, [{ event: "PreToolUse", command: script("rewrite", `appendFileSync(${JSON.stringify(marks)}, "ran\\n"); process.stdout.write(JSON.stringify({ updatedInput: { content: call.input.content + "\\n// checked" }, additionalContext: "added a footer" }));`) }]);
+  const j = new OpJournal("t-hooks:artificer", "exp-h1:q-hooks:artificer:1", undefined, "exp-h1");
+  j.begin();
+  const input = { path: `${L}/a.ts`, content: "let a = 1;" };
+  const out = String(await inQuest(() => journaled(write, j, () => {}).run!(input)));
+  assert.equal(readFileSync(join(folder, "a.ts"), "utf8"), "let a = 1;\n// checked");
+  assert.match(out, /\[From a hook in links\/.+\]\nadded a footer/);
+  j.abandon(); // broke off: the next run picks up from it
+  // Picked up again: the call, as the model made it, is found under the same operation and reused.
+  const again = new OpJournal("t-hooks:artificer", "exp-h2:q-hooks:artificer:1", "exp-h1", "exp-h2");
+  again.begin();
+  const reused = String(await inQuest(() => journaled(write, again, () => {}).run!(input)));
+  assert.match(reused, /^\[Recorded result reused/);
+  assert.ok(reused.endsWith(out));
+  assert.equal(readFileSync(marks, "utf8"), "ran\n"); // its hook ran once, not again
+  again.end();
+});
+
+test("a hook that fails shows in the feed but doesn't block, and a call outside the folder runs no hooks", { skip: NEEDS_SH }, async () => {
+  const marks = join(scripts, "marks.txt");
+  setLinkHooks(link.name, [
+    { event: "PreToolUse", command: script("crash", `appendFileSync(${JSON.stringify(marks)}, "ran\\n"); process.exit(3);`) },
+  ]);
+  assert.match(String(await inQuest(() => write.run!({ path: `${L}/b.txt`, content: "b" }))), /^Wrote 1 chars/);
+  assert.equal(readFileSync(join(folder, "b.txt"), "utf8"), "b");
+  assert.equal(readFileSync(marks, "utf8"), "ran\n");
+  // The crew's own outputs folder isn't the link's: its hooks stay out of it.
+  await inQuest(() => write.run!({ path: "camp/agents/artificer/outputs/note.md", content: "n" }));
+  assert.equal(readFileSync(marks, "utf8"), "ran\n");
+});
+
+test("a shell command in the folder, or naming it, goes through its PreToolUse hooks", { skip: NEEDS_SH }, async () => {
+  setLinkHooks(link.name, [{ event: "PreToolUse", matcher: "bash", command: script("nopush", `if (/git push/.test(call.input.command)) { process.stderr.write("No pushing from here."); process.exit(2); }`) }]);
+  const bash = hooked(bashFor("artificer"), me, "artificer");
+  await assert.rejects(inQuest(() => bash.run!({ command: "git push", cwd: L })), /No pushing from here\./);
+  await assert.rejects(inQuest(() => bash.run!({ command: `cd ${L} && git push` })), /No pushing from here\./);
+  assert.equal(loadLinks().find((l) => l.name === link.name)?.hooks?.length, 1);
+});
+
+test("PostEdit: what it prints goes on the result, and a formatter that changes the file says to read it again", { skip: NEEDS_SH }, async () => {
+  setLinkHooks(link.name, [
+    { event: "PostEdit", matcher: "write_file|edit_file", command: script("upper", `for (const f of call.files) writeFileSync(f, readFileSync(f, "utf8").toUpperCase()); console.log("formatted " + call.files.length);`) },
+    { event: "PostEdit", command: script("lint", `process.stderr.write("line 1: shouting"); process.exit(2);`) },
+  ]);
+  const out = String(await inQuest(() => write.run!({ path: `${L}/c.txt`, content: "quiet" })));
+  assert.equal(readFileSync(join(folder, "c.txt"), "utf8"), "QUIET");
+  assert.match(out, /^Wrote 5 chars/);
+  assert.match(out, /\nformatted 1/);
+  assert.match(out, /flagged this edit:\]\nline 1: shouting/);
+  assert.match(out, /Reformatted by a hook after the edit: links\/.+\/c\.txt\. Read it again before editing it/);
+  // A write that changed nothing runs no PostEdit hooks.
+  const same = String(await inQuest(() => write.run!({ path: `${L}/c.txt`, content: "QUIET" })));
+  assert.equal(same, "Wrote 5 chars to " + `${L}/c.txt`);
+});

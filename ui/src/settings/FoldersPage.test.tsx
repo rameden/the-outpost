@@ -52,3 +52,29 @@ test("Attach hands the folder over", () => {
   fireEvent.click(screen.getByRole("button", { name: "Attach" }));
   expect(onAttachLink).toHaveBeenCalledWith(expect.objectContaining({ name: "site" }));
 });
+
+test("a folder's hooks: added as rows, and saved with the empty ones left out", async () => {
+  const refresh = vi.fn();
+  render(<FoldersPage S={withLinks()} refresh={refresh} onAttachLink={() => {}} />);
+  const save = screen.getByRole("button", { name: "Save hooks" }) as HTMLButtonElement;
+  expect(save.disabled).toBe(true);
+  fireEvent.click(screen.getByRole("button", { name: "Add hook" }));
+  fireEvent.click(screen.getByRole("button", { name: "Add hook" }));
+  fireEvent.change(screen.getByLabelText("When hook 1 runs"), { target: { value: "PreToolUse" } });
+  fireEvent.change(screen.getByLabelText("Tools hook 1 is for"), { target: { value: " bash " } });
+  fireEvent.change(screen.getByLabelText("Command of hook 1"), { target: { value: " ./policy.sh " } });
+  expect(save.disabled).toBe(false);
+  fireEvent.click(save);
+  await waitFor(() => expect(posts).toContainEqual({ path: "/api/links/hooks", body: { name: "site", hooks: [{ event: "PreToolUse", matcher: "bash", command: "./policy.sh" }] } }));
+  await waitFor(() => expect(refresh).toHaveBeenCalled());
+});
+
+test("saved hooks show as rows, and one can be removed", async () => {
+  const S = withLinks({ links: [{ name: "site", path: "/Users/me/site", access: "write", files: 1, hooks: [{ event: "PostEdit", command: "npx prettier --write \"$OUTPOST_FILES\"" }] }] } as Partial<CampState>);
+  render(<FoldersPage S={S} refresh={() => {}} onAttachLink={() => {}} />);
+  expect(screen.getByText(/Hooks on the .+'s tool calls \(1\)/)).toBeTruthy();
+  expect((screen.getByLabelText("Command of hook 1") as HTMLInputElement).value).toBe("npx prettier --write \"$OUTPOST_FILES\"");
+  fireEvent.click(screen.getByRole("button", { name: "Remove hook 1" }));
+  fireEvent.click(screen.getByRole("button", { name: "Save hooks" }));
+  await waitFor(() => expect(posts).toContainEqual({ path: "/api/links/hooks", body: { name: "site", hooks: [] } }));
+});

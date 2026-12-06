@@ -56,6 +56,14 @@ test("a folder linked, its tree, and the link taken away", async () => {
     ["GET", `/api/tree?link=${name}`, null, 200, ["changed", "entries", "root"]],
     ["GET", `/api/tree/file?link=${name}&path=notes.md`, null, 200, ["abs", "path", "size", "text"]],
     ["GET", `/api/tree/find?link=${name}&q=notes`, null, 200, ["files"]],
+    ["POST", "/api/links/verify", { name: link.json.name, commands: ["npm test"] }, 200, ["ok"]],
+    ["POST", "/api/links/setup", { name: link.json.name, commands: ["npm ci"] }, 200, ["ok"]],
+    ["POST", "/api/links/hooks", { name: link.json.name, hooks: [{ event: "PostEdit", command: "npx prettier --write \"$OUTPOST_FILES\"" }, { event: "Nope", command: "x" }] }, 200, ["ok"]],
+    ["POST", "/api/links/hooks", { name: "nope", hooks: [] }, 404, ["ok"]],
+  ]);
+  const saved = (await s.get("/api/state")).json.links.find((l: { name: string }) => l.name === link.json.name);
+  assert.deepEqual([saved.verify, saved.setup, saved.hooks], [["npm test"], ["npm ci"], [{ event: "PostEdit", command: "npx prettier --write \"$OUTPOST_FILES\"" }]]);
+  await pins(s, [
     ["POST", "/api/links/remove", { name: link.json.name }, 200, ["ok"]],
   ]);
 });

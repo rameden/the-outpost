@@ -20,6 +20,7 @@ import { guidanceBlock, repoGuidance } from "./guidance.service.js";
 import { a, w as word } from "../crew/words.service.js";
 import { inside } from "../../utils/paths.js";
 import { campFile } from "../../config/paths.js";
+import type { LinkHook } from "../run/hooks.service.js";
 
 export const LINKS_PATH = campFile("links.json");
 export type LinkAccess = "read" | "write";
@@ -27,7 +28,8 @@ export type LinkAccess = "read" | "write";
 // setup: commands run once in each new worktree the camp creates for this repository (npm ci…).
 // campMade: the camp started this project itself (start_project, see newproject.service.ts). With no checks
 // set, the likely ones found there run after a change when they'd run without asking (verify.service.ts).
-export type Link = { name: string; path: string; access: LinkAccess; added: string; files?: number; verify?: string[]; setup?: string[]; campMade?: boolean };
+// hooks: commands run on the crew's tool calls here: before a tool runs, after an edit (hooks.service.ts).
+export type Link = { name: string; path: string; access: LinkAccess; added: string; files?: number; verify?: string[]; setup?: string[]; hooks?: LinkHook[]; campMade?: boolean };
 
 // Where links/<name>/ points for the expedition that's running: its own worktree if it has one,
 // else the folder that was linked.
@@ -73,6 +75,15 @@ export function markCampMade(name: string): boolean {
 }
 export const setLinkVerify = (name: string, commands: string[]) => setLinkCommands(name, "verify", commands);
 export const setLinkSetup = (name: string, commands: string[]) => setLinkCommands(name, "setup", commands);
+// (Hooks as cleanHooks in hooks.service.ts leaves them.)
+export function setLinkHooks(name: string, hooks: LinkHook[]): boolean {
+  const links = loadLinks();
+  const link = links.find((l) => l.name === name);
+  if (!link) return false;
+  if (hooks.length) link.hooks = hooks; else delete link.hooks;
+  saveLinks(links);
+  return true;
+}
 
 function slug(s: string) {
   return s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40) || "folder";

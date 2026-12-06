@@ -9,7 +9,8 @@ import { weekRange } from "../shared/dates.js";
 import { threadStats } from "../services/reports/threadstats.service.js";
 import { allTurns } from "../stores/threads.store.js";
 import { projectPayoff } from "../services/reports/reports.service.js";
-import { addLink, removeLink } from "../services/projects/links.service.js";
+import { addLink, cleanCommands, findLink, removeLink, setLinkCommands, setLinkHooks } from "../services/projects/links.service.js";
+import { cleanHooks } from "../services/run/hooks.service.js";
 import { listening, moveChoices, moveOut } from "../services/outposts/handover.service.js";
 import { history, conversationEvents, addProject, updateProject, renameProject, removeProject, setDefaultProject, orderProjects, renameConversation, moveConversation, removeConversation, addCategory, renameCategory, removeCategory, fileInCategory, fileConversation, projectOf, getProject, searchConversations, forkConversation, cleanSettings, GENERAL } from "../services/projects/conversations.service.js";
 import { approvalLevel, loosensApproval } from "../services/outposts/settings.service.js";
@@ -205,6 +206,27 @@ export const projectsRoutes: Route[] = [
     fileConversation(w.id, p.id);
     renameConversation(w.id, `Chronicle: ${weekRange(week)}`);
     return send(res, 200, { ok: true, id: w.id, thread: w.id, position: queuedWork().indexOf(w) + 1, week });
+  }),
+
+  // A linked folder's own commands: checks after a quest's changes, setup for a new worktree, and
+  // hooks on the crew's tool calls. The camp runs them as you without asking, so adding or changing
+  // one is done on this machine only, like linking a folder for writing; from anywhere else they
+  // can still be taken away.
+  ...(["verify", "setup"] as const).map((kind) => post(`/api/links/${kind}`, { name: text, commands: sent }, ({ req, res, body }) => {
+    const commands = cleanCommands(Array.isArray(body.commands) ? body.commands : []);
+    const had = findLink(body.name)?.[kind] ?? [];
+    if (!fromHere(req) && !commands.every((c) => had.includes(c))) throw refuse(403, onlyHere(`A folder's ${kind === "verify" ? "checks are" : "setup is"} added or changed`, "From here you can take them away."));
+    const ok = setLinkCommands(body.name, kind, commands);
+    if (ok) emit({ type: "changed", what: "links" });
+    return send(res, ok ? 200 : 404, { ok });
+  })),
+  post("/api/links/hooks", { name: text, hooks: sent }, ({ req, res, body }) => {
+    const hooks = cleanHooks(body.hooks);
+    const had = (findLink(body.name)?.hooks ?? []).map((h) => JSON.stringify(h));
+    if (!fromHere(req) && !hooks.every((h) => had.includes(JSON.stringify(h)))) throw refuse(403, onlyHere("A folder's hooks are added or changed", "From here you can take them away."));
+    const ok = setLinkHooks(body.name, hooks);
+    if (ok) emit({ type: "changed", what: "links" });
+    return send(res, ok ? 200 : 404, { ok });
   }),
 
   post("/api/links/remove", { name: sent }, ({ res, body }) => {
