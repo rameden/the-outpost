@@ -47,24 +47,57 @@ export function LinkCommands({ link, kind, refresh, open }: { link: Link; kind: 
 }
 
 // Hooks: commands the camp runs on the crew's tool calls in this folder, before a tool runs or after
-// an edit, and when a crew member is done (src/services/run/hooks.service.ts). Saved on this machine only, like the commands above.
+// an edit, when a crew member is done, and before a long run is compacted (src/services/run/hooks.service.ts).
+// Saved on this machine only, like the commands above. The camp's own hooks, for every conversation
+// (CampHooks, on Settings → Approvals), are edited with the same rows.
 type Hook = NonNullable<Link["hooks"]>[number];
-const HOOK_EVENTS: { id: Hook["event"]; label: string }[] = [
+type HookEventChoice = { id: Hook["event"]; label: string };
+const HOOK_EVENTS: HookEventChoice[] = [
   { id: "PreToolUse", label: "Before a tool runs" },
   { id: "PostEdit", label: "After an edit" },
   { id: "Stop", label: "When it's done" },
+  { id: "PreCompact", label: "Before compacting (API runtime only)" },
 ];
-const blankHook = (): Hook => ({ event: "PostEdit", command: "" });
+const CAMP_HOOK_EVENTS: HookEventChoice[] = [
+  { id: "SessionStart", label: "When a conversation starts" },
+  { id: "UserPromptSubmit", label: "When you send a message" },
+];
+const forTools = (e: Hook["event"]) => e === "PreToolUse" || e === "PostEdit";
 const sameHooks = (a: Hook[], b: Hook[]) => JSON.stringify(a.map(({ event, matcher, command }) => [event, matcher ?? "", command.trim()])) === JSON.stringify(b.map(({ event, matcher, command }) => [event, matcher ?? "", command.trim()]));
-export function LinkHooks({ link, refresh, open }: { link: Link; refresh: () => void; open?: boolean }) {
-  const saved = link.hooks ?? [];
+
+// The rows of a list of hooks: when each runs, the tools it's for (where that means anything), its
+// command; and Add and Save. onSave gets the rows with a command, tidied.
+export function HookRows({ saved, events, onSave }: { saved: Hook[]; events: HookEventChoice[]; onSave: (hooks: Hook[]) => void }) {
   const [rows, setRows] = useState<Hook[]>(saved);
   const key = JSON.stringify(saved);
   useEffect(() => setRows(JSON.parse(key) as Hook[]), [key]);
   const set = (i: number, change: Partial<Hook>) => setRows((r) => r.map((h, j) => (j === i ? { ...h, ...change } : h)));
   const kept = rows.filter((h) => h.command.trim());
-  async function save() {
-    try { await api("/api/links/hooks", { name: link.name, hooks: kept.map((h) => ({ ...h, command: h.command.trim(), matcher: (h.event !== "Stop" && h.matcher?.trim()) || undefined })) }); refresh(); } catch (e) { complain(errorText(e)); }
+  const tools = events.some((e) => forTools(e.id));
+  return (
+    <>
+      {rows.map((h, i) => (
+        <div className={cx("hook-row", !tools && "no-tools")} key={i}>
+          <select aria-label={`When hook ${i + 1} runs`} value={h.event} onChange={(ev) => set(i, { event: ev.target.value as Hook["event"] })}>
+            {events.map((e) => <option key={e.id} value={e.id}>{e.label}</option>)}
+          </select>
+          {tools && <input aria-label={`Tools hook ${i + 1} is for`} placeholder={forTools(h.event) ? "every tool" : "no tool"} disabled={!forTools(h.event)} spellCheck={false} value={forTools(h.event) ? h.matcher ?? "" : ""} onChange={(ev) => set(i, { matcher: ev.target.value })} />}
+          <input aria-label={`Command of hook ${i + 1}`} placeholder="command" spellCheck={false} value={h.command} onChange={(ev) => set(i, { command: ev.target.value })} />
+          <button type="button" className="btn small" aria-label={`Remove hook ${i + 1}`} onClick={() => setRows((r) => r.filter((_, j) => j !== i))}>Remove</button>
+        </div>
+      ))}
+      <div className="hook-actions">
+        <button type="button" className="btn small" onClick={() => setRows((r) => [...r, { event: events.find((e) => e.id === "PostEdit")?.id ?? events[0].id, command: "" }])}>Add hook</button>
+        <button type="button" className="btn small primary" disabled={sameHooks(kept, saved)} onClick={() => onSave(kept.map((h) => ({ ...h, command: h.command.trim(), matcher: (forTools(h.event) && h.matcher?.trim()) || undefined })))}>Save hooks</button>
+      </div>
+    </>
+  );
+}
+
+export function LinkHooks({ link, refresh, open }: { link: Link; refresh: () => void; open?: boolean }) {
+  const saved = link.hooks ?? [];
+  async function save(hooks: Hook[]) {
+    try { await api("/api/links/hooks", { name: link.name, hooks }); refresh(); } catch (e) { complain(errorText(e)); }
   }
   return (
     <>
@@ -74,25 +107,27 @@ export function LinkHooks({ link, refresh, open }: { link: Link; refresh: () => 
       <summary>Hooks on the {w("crew")}'s tool calls{saved.length ? ` (${saved.length})` : ""}</summary>
       <div className="meta">
         Commands the {w("camp")} runs by itself when the {w("crew")} works in this folder: before a tool runs (exit 2 blocks it, and what it prints to stderr is why), after write_file or edit_file changes a file (what it prints goes back to the {w("crew")}; a formatter that changes the file is noticed), or when a {w("crew")} member is done with changes here (it runs with the checks: exit 2 sends them back to fix what it says).
+        Before a long run's conversation is made smaller, what a hook prints (or gives as additionalContext) goes to the summary as something to keep; that's on the API runtime only, since Claude Code compacts on its own.
         They get the call as JSON on stdin, as Claude Code's hooks do. Tools are matched by name, for example <code>bash</code> or <code>write_file|edit_file</code>; leave it empty for every tool.
         For example <code>npx prettier --write "$OUTPOST_FILES"</code> after an edit.
       </div>
-      {rows.map((h, i) => (
-        <div className="hook-row" key={i}>
-          <select aria-label={`When hook ${i + 1} runs`} value={h.event} onChange={(ev) => set(i, { event: ev.target.value as Hook["event"] })}>
-            {HOOK_EVENTS.map((e) => <option key={e.id} value={e.id}>{e.label}</option>)}
-          </select>
-          <input aria-label={`Tools hook ${i + 1} is for`} placeholder={h.event === "Stop" ? "no tool" : "every tool"} disabled={h.event === "Stop"} spellCheck={false} value={h.event === "Stop" ? "" : h.matcher ?? ""} onChange={(ev) => set(i, { matcher: ev.target.value })} />
-          <input aria-label={`Command of hook ${i + 1}`} placeholder="command" spellCheck={false} value={h.command} onChange={(ev) => set(i, { command: ev.target.value })} />
-          <button type="button" className="btn small" aria-label={`Remove hook ${i + 1}`} onClick={() => setRows((r) => r.filter((_, j) => j !== i))}>Remove</button>
-        </div>
-      ))}
-      <div className="hook-actions">
-        <button type="button" className="btn small" onClick={() => setRows((r) => [...r, blankHook()])}>Add hook</button>
-        <button type="button" className="btn small primary" disabled={sameHooks(kept, saved)} onClick={save}>Save hooks</button>
-      </div>
+      <HookRows saved={saved} events={HOOK_EVENTS} onSave={save} />
     </details>
     </>
+  );
+}
+
+// The camp's own hooks, for every conversation: when one starts, and when you send a message (before
+// it's queued). Added or changed on this machine only; from elsewhere they can be taken away.
+export function CampHooks({ hooks = [], refresh, away }: { hooks?: Hook[]; refresh: () => void; away?: boolean }) {
+  async function save(next: Hook[]) {
+    try { await api("/api/camp-hooks", { hooks: next }); refresh(); } catch (e) { complain(errorText(e)); }
+  }
+  return (
+    <div className="checks-edit">
+      <HookRows saved={hooks} events={CAMP_HOOK_EVENTS} onSave={save} />
+      {away && <div className="field-hint" role="note">Hooks are added or changed only on the {w("camp")}'s own machine. From here you can take them away.</div>}
+    </div>
   );
 }
 

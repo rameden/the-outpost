@@ -177,8 +177,9 @@ export const SUMMARY_TIMEOUT_MS = 60_000;
 export type Compacted = { messages: Msg[]; pruned: number; summarised: number; fallback: boolean; before: number; after: number };
 
 // The transcript, made to fit. `limit`: the size (in estimated tokens, messages only) to get under.
-// Returns null when nothing could be made smaller.
-export async function compact(messages: Msg[], o: { limit: number; summarise: Summariser; timeoutMs?: number; keepResults?: number }): Promise<Compacted | null> {
+// Returns null when nothing could be made smaller. keep: what the folders' PreCompact hooks
+// (hooks.service.ts) asked to be kept, given to the summariser with the transcript.
+export async function compact(messages: Msg[], o: { limit: number; summarise: Summariser; timeoutMs?: number; keepResults?: number; keep?: string | null }): Promise<Compacted | null> {
   const before = tokensOf(messages);
   const step1 = pruneToolResults(messages, { keep: o.keepResults });
   let after = step1.cleared ? tokensOf(step1.messages) : before;
@@ -193,7 +194,8 @@ export async function compact(messages: Msg[], o: { limit: number; summarise: Su
   const previous = headBlocks.find((b) => b.type === "text" && String(b.text).startsWith(SUMMARY_MARK))?.text.slice(SUMMARY_HEAD.length).trim() ?? null;
   const taskBlocks = headBlocks.filter((b) => !(b.type === "text" && String(b.text).startsWith(SUMMARY_MARK)));
   const task = taskBlocks.map((b) => (b.type === "text" ? b.text : "")).join("\n").trim();
-  const prompt = `# The task\n${clip(task, 6_000)}\n\n# Notes so far\n${previous ?? "None yet."}\n\n# The stretch of transcript being removed\n${renderForSummary(middle)}`;
+  const prompt = `# The task\n${clip(task, 6_000)}\n\n# Notes so far\n${previous ?? "None yet."}\n\n# The stretch of transcript being removed\n${renderForSummary(middle)}` +
+    (o.keep ? `\n\n# Also keep (from the project's PreCompact hooks)\nPut what matters of this into the notes, under Critical context:\n${clip(o.keep, 8_000)}` : "");
 
   let summary = "", fallback = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -204,7 +206,10 @@ export async function compact(messages: Msg[], o: { limit: number; summarise: Su
     ])).trim();
   } catch { summary = ""; }
   finally { clearTimeout(timer); }
-  if (!validSummary(summary)) { summary = fallbackSummary(task, previous, middle); fallback = true; }
+  if (!validSummary(summary)) {
+    summary = fallbackSummary(task, previous, middle) + (o.keep ? `\n\nFrom the project's PreCompact hooks:\n${clip(o.keep, 4_000)}` : "");
+    fallback = true;
+  }
 
   const next: Msg[] = [
     { role: "user", content: [...taskBlocks, { type: "text", text: `${SUMMARY_HEAD}\n\n${summary}` }] as any },

@@ -120,6 +120,19 @@ test("the approval reviewer and editing the camp's own code: turned on only on t
   }
 });
 
+test("the camp's own hooks (SessionStart, UserPromptSubmit): added or changed only on the camp's machine, taken away from anywhere", async () => {
+  const hook = { event: "UserPromptSubmit", command: "./policy.sh" };
+  await refused("/api/camp-hooks", { hooks: [hook] });
+  assert.deepEqual((await settings()).campHooks, [], "nothing added by trying");
+  await allowed("here", "/api/camp-hooks", { hooks: [hook, { event: "PreToolUse", command: "not the camp's" }] });
+  assert.deepEqual((await settings()).campHooks, [hook], "only the camp's own events are kept");
+  await allowed("away", "/api/camp-hooks", { hooks: [hook] }); // the same again changes nothing
+  await refused("/api/camp-hooks", { hooks: [{ ...hook, command: "./other.sh" }] });
+  await refused("/api/camp-hooks", { hooks: [hook, { event: "SessionStart", command: "./hello.sh" }] });
+  await allowed("away", "/api/camp-hooks", { hooks: [] });
+  assert.deepEqual((await settings()).campHooks, []);
+});
+
 test("the Anthropic key: set only on the camp's machine; forgotten from anywhere", async () => {
   await refused("/api/anthropic/key", { key: "sk-ant-not-a-real-key-0000" });
   await refused("/api/anthropic/key", { import: true });

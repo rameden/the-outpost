@@ -31,7 +31,7 @@ import { inboxEntries, inboxUnread, schedulerOwner } from "../jobs/scheduler.ser
 import { loadTriggers } from "../jobs/triggers.service.js";
 import { history, historyVersion } from "../projects/conversations.service.js";
 import { loadLinks } from "../projects/links.service.js";
-import { repoHooksOf } from "../run/hooks.service.js";
+import { campHooks, repoHooksOf } from "../run/hooks.service.js";
 import { serversFound } from "../code/lsp.service.js";
 import { prStates, needsYou } from "../projects/pulls.service.js";
 import { connectorStatus, mcpToolsFor } from "../integrations/mcp.service.js";
@@ -246,6 +246,7 @@ async function fullState(full: boolean, historySeen: string | undefined, here: b
       questsMax: QUESTS_MAX,
       parallelMax: PARALLEL_MAX,
       selfEdit: selfEditAllowed(),
+      campHooks: campHooks(), // the camp's own hooks, for every conversation (hooks.service.ts)
       autoTitles: autoTitlesOn(),
       adhdReplies: adhdRepliesOn(),
       uploadKeepDays: uploadKeepDays(), // null: uploads are never deleted by themselves

@@ -56,6 +56,7 @@
   {"method":"GET","path":"/api/browser/stream","match":"exact","public":false,"keyInAddress":true,"thisMachineOnly":true},
   {"method":"POST","path":"/api/browser/text","match":"exact","public":false,"keyInAddress":false,"thisMachineOnly":true},
   {"method":"POST","path":"/api/budget","match":"exact","public":false,"keyInAddress":false,"thisMachineOnly":false},
+  {"method":"POST","path":"/api/camp-hooks","match":"exact","public":false,"keyInAddress":false,"thisMachineOnly":true},
   {"method":"GET","path":"/api/checkpoint","match":"exact","public":false,"keyInAddress":false,"thisMachineOnly":false},
   {"method":"POST","path":"/api/checkpoint/undo","match":"exact","public":false,"keyInAddress":false,"thisMachineOnly":false},
   {"method":"POST","path":"/api/client-error","match":"exact","public":false,"keyInAddress":false,"thisMachineOnly":false},

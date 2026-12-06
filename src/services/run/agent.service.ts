@@ -31,7 +31,7 @@ import { currentExpeditionId, currentLedger, currentQuestId, currentReplyTo, cur
 import { autoLabel, parseChoice, profileTask, RequestSizer, routeId, type Decision, type Route } from "../routing/routing.service.js";
 import { TaskRouter, Verification, autoMode, coolDown, gradeOf, lastRouteOf, logOutcome, noteOutcome, tierOf, type RouteStep, type RouteUse } from "../routing/autoroute.service.js";
 import { OpJournal, campClosing, journaled } from "./oplog.service.js";
-import { hooked, stopBrief, stopHooksFor } from "./hooks.service.js";
+import { hooked, preCompactHooks, stopBrief, stopHooksFor } from "./hooks.service.js";
 import { RunStore, resumeMessages, transcriptText, SENT_BACK_NOTE } from "../../stores/runstore.store.js";
 import { compact, tokensOf } from "./compaction.service.js";
 import { spillOutput } from "../../stores/spill.store.js";
@@ -575,8 +575,10 @@ export async function runAgent(
     if (size < limit || (compactedAt && size < compactedAt * 1.15)) return;
     const fixedPart = size - tokensOf(messages); // the system prompt and the tools: not for compacting
     const project = currentProjectId();
+    // The PreCompact hooks of the folders this run has worked in: what they say is for the summary to keep.
+    const keep = await preCompactHooks(currentRunKey(), { who: me, depth: me.depth + 1, crew: spec.id }).catch(() => null);
     const done = await compact(messages, {
-      limit: Math.max(1_000, limit - fixedPart),
+      limit: Math.max(1_000, limit - fixedPart), keep,
       summarise: async (system, prompt) => (await import("../../providers/small.provider.js")).askSmall(system, prompt, 2_000, { project }),
     }).catch(() => null);
     if (done) {

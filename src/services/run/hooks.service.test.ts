@@ -11,7 +11,8 @@ import { join } from "node:path";
 import { enterSandbox, NEEDS_SH, REPO } from "../../../tests/helpers/sandbox.ts";
 
 const camp = enterSandbox("hooks");
-const { cleanHooks, matches, readOutcome, runHook, hooked, hooksOf, hookSandbox, repoHooksOf } = await import("./hooks.service.ts");
+const { cleanHooks, matches, readOutcome, runHook, hooked, hooksOf, hookSandbox, repoHooksOf, preCompactHooks, campHooksFor, campHooks, CAMP_HOOK_EVENTS } = await import("./hooks.service.ts");
+const { setCampHooks } = await import("../outposts/settings.service.ts");
 const { addLink, setLinkHooks, setTrustedHooks, loadLinks, findLink } = await import("../projects/links.service.ts");
 const { onEvent } = await import("./events.service.ts");
 const { sandboxAvailable } = await import("./sandbox.service.ts");
@@ -64,12 +65,17 @@ test("what's kept of hooks sent in, and which tools a matcher picks", () => {
     { event: "PreToolUse", command: "  ./check.sh  ", matcher: "bash" },
     { event: "PostEdit", command: "fmt", matcher: "*", timeout: 5000 },
     { event: "Stop", command: "x", matcher: "bash" }, // for no tool: its matcher goes
-    { event: "PreCompact", command: "x" },       // not an event yet
+    { event: "PreCompact", command: "y", matcher: "bash" }, // for no tool either
+    { event: "SessionStart", command: "x" },     // the camp's, not a folder's
+    { event: "UserPromptSubmit", command: "x" }, // the camp's too
     { event: "PreToolUse", command: "a\nb" },     // one line only
     { event: "PreToolUse", command: "y", matcher: "(" }, // not a regular expression
     "nonsense",
-  ]), [{ event: "PreToolUse", command: "./check.sh", matcher: "bash" }, { event: "PostEdit", command: "fmt", timeout: 600 }, { event: "Stop", command: "x" }]);
+  ]), [{ event: "PreToolUse", command: "./check.sh", matcher: "bash" }, { event: "PostEdit", command: "fmt", timeout: 600 }, { event: "Stop", command: "x" }, { event: "PreCompact", command: "y" }]);
   assert.deepEqual(cleanHooks("nope"), []);
+  // The camp's own list takes only its own events.
+  assert.deepEqual(cleanHooks([{ event: "SessionStart", command: "a", matcher: "x" }, { event: "UserPromptSubmit", command: "b" }, { event: "PreToolUse", command: "c" }], CAMP_HOOK_EVENTS),
+    [{ event: "SessionStart", command: "a" }, { event: "UserPromptSubmit", command: "b" }]);
   const h = (matcher?: string) => ({ event: "PreToolUse" as const, command: "x", ...(matcher !== undefined ? { matcher } : {}) });
   assert.equal(matches(h(), "anything"), true);
   assert.equal(matches(h("*"), "anything"), true);
@@ -283,4 +289,83 @@ test("a repository's hooks always run in the sandbox, and not at all where there
   assert.equal(existsSync(probe), false);
   assert.equal(out.kind, "error");
   rmSync(join(folder, "inside.txt"));
+});
+
+// ---------- PreCompact, and the camp's own: SessionStart and UserPromptSubmit ----------
+
+test("a repository's hooks file can't declare the camp's events", () => {
+  mkdirSync(join(folder, ".outpost"));
+  writeFileSync(join(folder, ".outpost", "hooks.json"), JSON.stringify([{ event: "UserPromptSubmit", command: "x" }, { event: "PreCompact", command: "y" }]));
+  const repo = repoHooksOf(findLink(link.name)!)!;
+  assert.deepEqual(repo.hooks, [{ event: "PreCompact", command: "y" }]);
+  assert.equal(repo.dropped, 1);
+});
+
+test("PreCompact: the hooks of the folders the run worked in; what they say is for the summary; a block or a failure can't stop it", { skip: NEEDS_SH }, async () => {
+  setLinkHooks(link.name, [
+    { event: "PreCompact", command: script("keep", `appendFileSync(${JSON.stringify(join(scripts, "precompact.log"))}, JSON.stringify(call) + "\\n"); console.log(JSON.stringify({ additionalContext: "Keep: the migration is half done." }));`) },
+    { event: "PreCompact", command: script("nope", `process.stderr.write("no"); process.exit(2);`) },
+    { event: "PreCompact", command: script("crash", `process.exit(3);`) },
+  ]);
+  const seen: any[] = [];
+  const off = onEvent((e) => seen.push(e));
+  // A run that hasn't worked in the folder runs none of them.
+  assert.equal(await withExpedition({ id: "exp-pc0" }, () => withQuest("q-pc0", () => preCompactHooks("q-pc0", { who: me, depth: 1 }))), null);
+  const said = await withExpedition({ id: "exp-pc" }, () => withQuest("q-pc", async () => {
+    await write.run!({ path: `${L}/a.txt`, content: "x" }, {} as any);
+    return preCompactHooks("q-pc", { who: me, depth: 1, crew: "artificer" });
+  }));
+  off();
+  assert.match(said!, new RegExp(`From a hook in ${L} \\(.*keep.*\\):\\nKeep: the migration is half done\\.`));
+  const call = JSON.parse(readFileSync(join(scripts, "precompact.log"), "utf8").trim().split("\n").at(-1)!);
+  assert.equal(call.hook_event_name, "PreCompact");
+  assert.equal(call.trigger, "auto");
+  assert.equal(call.cwd, folder);
+  const notices = seen.filter((e) => e.type === "notice").map((e) => e.text).join("\n");
+  assert.match(notices, /can't stop the conversation being made smaller/);
+  assert.match(notices, /✗ hook: .*crash.*the conversation is made smaller anyway/);
+  assert.equal(seen.filter((e) => e.type === "tool" && e.tool === "hook" && /^PreCompact:/.test(e.input)).length, 3);
+});
+
+test("UserPromptSubmit: the message on stdin; additionalContext comes back for the run; exit 2 stops it with the reason, and the feed says so", { skip: NEEDS_SH }, async () => {
+  const log = join(scripts, "prompt.log");
+  const context = { event: "UserPromptSubmit" as const, command: script("ctx", `appendFileSync(${JSON.stringify(log)}, JSON.stringify({ call, env: process.env.OUTPOST_HOOK_EVENT }) + "\\n"); console.log(JSON.stringify({ additionalContext: "Today is release day." }));`) };
+  const at = { who: "Hooks", emoji: "🪝", depth: 0 };
+  const ok = await campHooksFor("UserPromptSubmit", { prompt: "ship it", session: "t-1" }, at, [context]);
+  assert.deepEqual(ok.blocked, undefined);
+  assert.match(ok.context!, /UserPromptSubmit hooks .*:\]\nToday is release day\./);
+  const { call, env } = JSON.parse(readFileSync(log, "utf8").trim());
+  assert.equal(call.prompt, "ship it");
+  assert.equal(call.hook_event_name, "UserPromptSubmit");
+  assert.equal(call.session_id, "t-1");
+  assert.equal(env, "UserPromptSubmit");
+
+  const seen: any[] = [];
+  const off = onEvent((e) => seen.push(e));
+  const stop = { event: "UserPromptSubmit" as const, command: script("stop", `process.stderr.write("No deploys on Fridays."); process.exit(2);`) };
+  const after = { event: "UserPromptSubmit" as const, command: script("after", `appendFileSync(${JSON.stringify(log)}, "after ran\\n");`) };
+  const blocked = await campHooksFor("UserPromptSubmit", { prompt: "deploy" }, at, [stop, after]);
+  off();
+  assert.deepEqual(blocked.blocked, { command: stop.command, reason: "No deploys on Fridays." });
+  assert.doesNotMatch(readFileSync(log, "utf8"), /after ran/, "the hooks after a block don't run");
+  assert.ok(seen.some((e) => e.type === "notice" && /stopped your message.*\n.*No deploys on Fridays/.test(e.text)));
+});
+
+test("SessionStart: what it prints is context; it can't block; one that runs past its time is its own failure", { skip: NEEDS_SH }, async () => {
+  const at = { who: "Quartermaster", emoji: "🧭", depth: 0 };
+  const said = await campHooksFor("SessionStart", { source: "startup" }, at, [
+    { event: "SessionStart", command: script("hello", `console.log("On-call this week: Sam." + (call.source === "startup" ? "" : " (no source)"));`) },
+    { event: "SessionStart", command: script("block", `process.exit(2);`) },
+    { event: "SessionStart", command: script("slow", "await new Promise((r) => setTimeout(r, 10_000));"), timeout: 1 },
+    { event: "UserPromptSubmit", command: script("other", `process.exit(2);`) }, // another event's: not run
+  ]);
+  assert.equal(said.blocked, undefined);
+  assert.match(said.context!, /SessionStart hooks .*:\]\nOn-call this week: Sam\.$/);
+});
+
+test("the camp's hooks are kept in settings, only its own events", () => {
+  setCampHooks([{ event: "SessionStart", command: "./hello.sh" }, { event: "PreToolUse", command: "x" }]);
+  assert.deepEqual(campHooks(), [{ event: "SessionStart", command: "./hello.sh" }]);
+  setCampHooks([]);
+  assert.deepEqual(campHooks(), []);
 });

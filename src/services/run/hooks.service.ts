@@ -16,7 +16,7 @@
 // - Its hooks always run in the sandbox, whether or not it's on; where there's none (Windows),
 //   they don't run at all.
 //
-// The events (more come later):
+// The events, a folder's:
 // - PreToolUse: before a tool runs. It can let the call through, block it, or rewrite its input.
 // - PostEdit: after write_file or edit_file changed a file. What it prints goes on the end of the
 //   tool's result; a hook that changes the file (a formatter) says so, so the model reads it again.
@@ -26,6 +26,18 @@
 //   checks (verify.service.ts), as one of them: a block is a ✗, and the crew member is sent back to
 //   fix it, as many times as fixAttempts allows. On the API runtime it also runs when the model
 //   stops calling tools, so a ✗ is fixed before the crew member reports (twice at most).
+// - PreCompact: before a long run's transcript is made smaller (compaction.service.ts), for the
+//   folders the run has worked in. What it gives as additionalContext (or prints) goes to the model
+//   that writes the summary, as something to keep. Only on the API runtime: Claude Code compacts on
+//   its own, and runs none of these. A block can't stop it: the transcript has to fit.
+//
+// And the camp's own, in settings ("hooks" in camp/settings.json, Settings → Approvals), for every
+// conversation, since no folder is known yet when they fire. Trusted like a folder's own; a
+// repository's .outpost/hooks.json can't declare them.
+// - SessionStart: when a new conversation starts (a message, a scheduled job, a trigger). What it
+//   gives goes into the system prompt of that first run.
+// - UserPromptSubmit: when you send a message, before it's queued (send.service.ts). It can add
+//   context for the run, or block the message: it isn't sent, and the feed says why.
 //
 // A link's hooks fire for the tool calls that work in it: a path or folder inside links/<name>/,
 // or a shell command that names links/<name>. A matcher picks tools by name (a regular expression,
@@ -45,20 +57,26 @@ import { createHash } from "node:crypto";
 import { campPath, runShell, sandboxOn, sandboxPlanFor, type Tool, type ToolOutput } from "../../tools/tools.tool.js";
 import { linkRoot, linkedDisplayPath, loadLinks, type Link } from "../projects/links.service.js";
 import { afterWrite, filesWrittenBy } from "./checkpoints.service.js";
-import { currentExpeditionId, currentQuestId, currentSignal, currentThread } from "./context.service.js";
+import { currentExpeditionId, currentQuestId, currentRunKey, currentSignal, currentThread } from "./context.service.js";
+import { campHooksSaved } from "../outposts/settings.service.js";
+import { outpostDir } from "../../config/paths.js";
+import { w } from "../crew/words.service.js";
 import { emit } from "./events.service.js";
 import { sandboxAvailable, type SandboxPlan } from "./sandbox.service.js";
 import { lspBeforeEdit, lspOn, lspWarm, type LspEdit } from "../code/lsp.service.js";
 
-export const HOOK_EVENTS = ["PreToolUse", "PostEdit", "Stop"] as const;
-export type HookEvent = (typeof HOOK_EVENTS)[number];
+export const HOOK_EVENTS = ["PreToolUse", "PostEdit", "Stop", "PreCompact"] as const; // a folder's
+export const CAMP_HOOK_EVENTS = ["SessionStart", "UserPromptSubmit"] as const; // the camp's, for every conversation
+export type HookEvent = (typeof HOOK_EVENTS)[number] | (typeof CAMP_HOOK_EVENTS)[number];
+// The events a hook picks tools for; the others are for no tool.
+const TOOL_EVENTS = new Set<HookEvent>(["PreToolUse", "PostEdit"]);
 // timeout: seconds, for a hook that needs longer (or less) than its event's default.
 export type LinkHook = { event: HookEvent; command: string; matcher?: string; timeout?: number };
 // A hook as it runs: repo, it came from the repository's .outpost/hooks.json.
 export type RunningHook = LinkHook & { repo?: true };
 
 // Stop is one of the folder's checks, so it gets a check's time (CHECK_TIMEOUT_MS in verify.service.ts).
-const TIMEOUT_MS: Record<HookEvent, number> = { PreToolUse: 30_000, PostEdit: 60_000, Stop: 10 * 60_000 };
+const TIMEOUT_MS: Record<HookEvent, number> = { PreToolUse: 30_000, PostEdit: 60_000, Stop: 10 * 60_000, PreCompact: 30_000, SessionStart: 30_000, UserPromptSubmit: 30_000 };
 const MAX_TIMEOUT_S = 600;
 const MAX_HOOKS = 16;
 const SAID_MAX = 4_000; // what one hook's output may add to a tool's result
@@ -66,16 +84,17 @@ const SAID_MAX = 4_000; // what one hook's output may add to a tool's result
 const EDIT_TOOLS = new Set(["write_file", "edit_file"]);
 
 // What is kept of a list of hooks sent in: known events, one-line commands, a matcher that is a
-// regular expression, a timeout within reason. At most sixteen.
-export function cleanHooks(raw: unknown): LinkHook[] {
+// regular expression, a timeout within reason. At most sixteen. events: the ones allowed here (a
+// folder's, unless it's the camp's own list).
+export function cleanHooks(raw: unknown, events: readonly HookEvent[] = HOOK_EVENTS): LinkHook[] {
   if (!Array.isArray(raw)) return [];
   const out: LinkHook[] = [];
   for (const h of raw) {
     if (!h || typeof h !== "object") continue;
     const event = String((h as any).event ?? "") as HookEvent;
     const command = String((h as any).command ?? "").trim();
-    if (!HOOK_EVENTS.includes(event) || !command || command.includes("\n")) continue;
-    const matcher = event === "Stop" ? "" : String((h as any).matcher ?? "").trim(); // (Stop is for no tool)
+    if (!events.includes(event) || !command || command.includes("\n")) continue;
+    const matcher = TOOL_EVENTS.has(event) ? String((h as any).matcher ?? "").trim() : ""; // (Stop and the rest are for no tool)
     if (matcher && matcher !== "*") { try { new RegExp(matcher); } catch { continue; } }
     const t = Number((h as any).timeout);
     out.push({ event, command, ...(matcher && matcher !== "*" ? { matcher } : {}), ...(Number.isFinite(t) && t > 0 ? { timeout: Math.min(Math.round(t), MAX_TIMEOUT_S) } : {}) });
@@ -105,6 +124,10 @@ export type HookPayload = {
   event: HookEvent; tool: string; input: unknown; files: string[]; cwd: string; result?: string;
   run: { expedition?: string; quest?: string; crew?: string };
   again?: boolean; // Stop: the crew member was sent back by a Stop hook already (Claude Code's stop_hook_active)
+  prompt?: string; // UserPromptSubmit: the message, as you wrote it
+  trigger?: "auto"; // PreCompact: why (always "auto": the camp compacts when a run nears its limit)
+  source?: "startup"; // SessionStart: a new conversation (Claude Code's other sources don't happen here)
+  session?: string; // the conversation, where there's no run to say it (UserPromptSubmit)
 };
 
 // Reads what a hook's run left: its exit code, stdout and stderr, and whether it was cut off.
@@ -143,7 +166,7 @@ export async function runHook(hook: RunningHook, payload: HookPayload, cwd: stri
     tool_name: payload.tool,
     tool_input: files.length === 1 && payload.input && typeof payload.input === "object" ? { ...(payload.input as object), file_path: files[0] } : payload.input,
     ...(payload.result !== undefined ? { tool_response: payload.result } : {}),
-    session_id: currentThread() ?? payload.run.expedition ?? "",
+    session_id: payload.session ?? currentThread() ?? payload.run.expedition ?? "",
     ...(payload.event === "Stop" ? { stop_hook_active: !!payload.again } : {}),
   });
   await runShell(hook.command, {
@@ -300,6 +323,7 @@ export function hooked(t: Tool, me: Me, self?: string): Tool {
       if (!links.length) return run(input, ctx);
       const found = linksOf(name, input, links, self);
       if (!found.size) return run(input, ctx);
+      workedIn(currentRunKey(), found.keys());
       // The folder's language servers, started on its first tool call so they're warm by the first edit.
       // (An edit starts them itself, below.)
       if (!EDIT_TOOLS.has(name)) for (const [link] of found) if (lspOn(link)) lspWarm(link, namedFile(input, self), (text) => say(me, text));
@@ -445,3 +469,77 @@ export async function stopHooksFor(runKey: string, at: { who: Who; depth: number
 export const stopBrief = (text: string) =>
   "You stopped, and the hooks this folder runs when you're done found something. Fix what they say your changes broke, and nothing else; " +
   "if it has nothing to do with your changes, say so plainly instead. Don't weaken or skip a check to make it pass. They run again when you finish.\n\n" + text;
+
+// ---------- PreCompact ----------
+
+// The folders each run has worked in (by its tool calls), for its PreCompact hooks.
+const worked = new Map<string, Set<string>>();
+function workedIn(runKey: string, links: Iterable<Link>) {
+  const names = worked.get(runKey) ?? new Set<string>();
+  for (const l of links) names.add(l.name);
+  worked.delete(runKey); worked.set(runKey, names); // (the latest last, so the oldest go first)
+  if (worked.size > 300) worked.delete(worked.keys().next().value!);
+}
+
+// Before a run's transcript is compacted (API runtime only): the PreCompact hooks of the folders it
+// has worked in. What they give (additionalContext, or what they print) is for the summariser to
+// keep; null when none said anything. They can't stop it: a block or a failure is shown, and that's all.
+export async function preCompactHooks(runKey: string, at: { who: Who; depth: number; crew?: string }): Promise<string | null> {
+  const names = worked.get(runKey);
+  if (!names?.size) return null;
+  const said: string[] = [];
+  const run = { expedition: currentExpeditionId(), quest: currentQuestId(), crew: at.crew };
+  for (const link of loadLinks().filter((l) => names.has(l.name))) {
+    const hooks = hooksOf(link, (text) => emit({ type: "notice", ...at.who, depth: at.depth, text })).filter((h) => h.event === "PreCompact");
+    const cwd = linkRoot(link);
+    for (const hook of hooks) {
+      if (currentSignal()?.aborted) break;
+      emit({ type: "tool", ...at.who, depth: at.depth, tool: "hook", input: `PreCompact: ${hook.command}  (${where(link, hook)})` });
+      const o = await runHook(hook, { event: "PreCompact", tool: "", input: null, files: [], cwd, run, trigger: "auto" }, cwd);
+      const note = (text: string) => emit({ type: "notice", ...at.who, depth: at.depth, text });
+      if (o.kind === "error") { note(`✗ hook: ${hook.command} (${o.why}); the conversation is made smaller anyway`); continue; }
+      if (o.kind === "block") { note(`⚠ hook: ${hook.command} can't stop the conversation being made smaller (it has to fit): ${tail(o.reason, 300)}`); continue; }
+      note(`✓ hook: ${hook.command}`);
+      const words = o.context ?? o.said;
+      if (words) said.push(`From a hook in links/${link.name} (${hook.command}):\n${tail(words, SAID_MAX)}`);
+    }
+  }
+  return said.length ? said.join("\n\n") : null;
+}
+
+// ---------- The camp's own: SessionStart and UserPromptSubmit ----------
+
+// The camp's hooks, as saved in settings (only the events that are the camp's).
+export const campHooks = (): LinkHook[] => cleanHooks(campHooksSaved(), CAMP_HOOK_EVENTS);
+
+// Runs the camp's hooks for one of its events, in the camp's own folder, one after the other.
+// - context: what they gave (additionalContext, or what they printed), for the run.
+// - blocked: the first that blocked (UserPromptSubmit stops there; SessionStart can't block, so it's shown and that's all).
+// at: who the feed lines are from, and where (a run's id, when there's one).
+export type CampHooksSaid = { context: string | null; blocked?: { command: string; reason: string } };
+export async function campHooksFor(event: (typeof CAMP_HOOK_EVENTS)[number], extra: Partial<HookPayload>,
+  at: { who: string; emoji: string; depth: number; expeditionId?: string; questId?: string }, hooks = campHooks()): Promise<CampHooksSaid> {
+  const mine = hooks.filter((h) => h.event === event);
+  if (!mine.length) return { context: null };
+  const cwd = outpostDir();
+  const said: string[] = [];
+  const line = (e: { type: "tool"; tool: string; input: string } | { type: "notice"; text: string }) => emit({ ...e, ...at } as any);
+  for (const hook of mine) {
+    if (currentSignal()?.aborted) break;
+    line({ type: "tool", tool: "hook", input: `${event}: ${hook.command}  (the ${w("camp")}'s hooks)` });
+    const o = await runHook(hook, { event, tool: "", input: null, files: [], cwd, run: { expedition: currentExpeditionId(), quest: currentQuestId() }, ...extra }, cwd);
+    if (o.kind === "error") { line({ type: "notice", text: `✗ hook: ${hook.command} (${o.why})` }); continue; }
+    if (o.kind === "block") {
+      if (event === "UserPromptSubmit") {
+        line({ type: "notice", text: `⛔ A hook stopped your message, so it wasn't sent: ${hook.command}\n${tail(o.reason, SAID_MAX)}` });
+        return { context: null, blocked: { command: hook.command, reason: tail(o.reason, SAID_MAX) } };
+      }
+      line({ type: "notice", text: `⚠ hook: ${hook.command} can't stop a conversation starting: ${tail(o.reason, 300)}` });
+      continue;
+    }
+    line({ type: "notice", text: `✓ hook: ${hook.command}` });
+    const words = o.context ?? o.said;
+    if (words) said.push(`[From one of the ${w("camp")}'s ${event} hooks (${hook.command}):]\n${tail(words, SAID_MAX)}`);
+  }
+  return { context: said.length ? said.join("\n\n") : null };
+}
