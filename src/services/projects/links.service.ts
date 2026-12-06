@@ -217,7 +217,7 @@ export function resolveLinked(path: string, mode: "read" | "write"): string | un
   // Nor the repository's own Outpost settings (.outpost/hooks.json: commands the camp runs once you
   // trust them), so the crew can't write what runs next. Changing them is the user's to do, by hand.
   if (mode === "write" && (within.includes(".outpost") || realWithin.includes(".outpost"))) throw new Error(`${path} is the repository's own Outpost settings (.outpost/), which file tools don't change. If it needs changing, say what to change and the user will do it.`);
-  if (mode === "write" && (isClaudeSettings(within) || isClaudeSettings(realWithin))) throw new Error(`${path} is the repository's Claude Code settings, whose hooks the camp runs once you trust them, so file tools don't change it. If it needs changing, say what to change and the user will do it.`);
+  if (mode === "write" && (isClaudeSettings(within) || isClaudeSettings(realWithin))) throw new Error(`${path} is the repository's Claude Code settings, whose hooks the ${word("camp")} runs once you trust them, so file tools don't change it. If it needs changing, say what to change and the user will do it.`);
   if (mode === "write" && isSymlink(abs)) throw new Error(`${path} is a symlink. File tools don't write through symlinks: write to the file it points to, by its own path.`);
   return abs;
 }

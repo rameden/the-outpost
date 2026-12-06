@@ -25,7 +25,8 @@
 import { lstatSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { createHash } from "node:crypto";
-import { cleanHooks, type LinkHook, type RepoHooks } from "./hooks.service.js";
+import type { LinkHook, RepoHooks } from "./hooks.service.js";
+import { w } from "../crew/words.service.js";
 import type { Link } from "../projects/links.service.js";
 
 export const CLAUDE_SETTINGS_FILES = [".claude/settings.json", ".claude/settings.local.json"] as const;
@@ -53,6 +54,16 @@ function toolsOf(matcher: string): { all: true } | { all: false; tools: string[]
   return { all: false, tools, unknown };
 }
 const matcherOf = (tools: string[]) => tools.join("|");
+// A hook as cleanHooks (hooks.service.ts) would keep it: a one-line command and a timeout within
+// reason (the event and matcher are made here, so they're right). Kept apart from hooks.service.ts,
+// which reads this module, so the two don't import each other.
+const MAX_TIMEOUT_S = 600;
+function oneHook(raw: Record<string, unknown>): LinkHook | null {
+  const command = String(raw.command ?? "").trim();
+  if (!command || command.includes("\n")) return null;
+  const t = Number(raw.timeout);
+  return { event: raw.event as LinkHook["event"], command, ...(raw.matcher ? { matcher: String(raw.matcher) } : {}), ...(Number.isFinite(t) && t > 0 ? { timeout: Math.min(Math.round(t), MAX_TIMEOUT_S) } : {}) };
+}
 
 // Claude Code's "hooks" setting ({ Event: [{ matcher?, hooks: [{ type: "command", command, timeout? }] }] }),
 // as the camp's hooks, and what was left out (with why). file: where it's from, for the list.
@@ -60,7 +71,7 @@ export function translateClaudeHooks(setting: unknown, file: string = CLAUDE_SET
   const hooks: LinkHook[] = [], skipped: string[] = [];
   if (!setting || typeof setting !== "object" || Array.isArray(setting)) return { hooks, skipped };
   const add = (raw: Record<string, unknown>, where: string) => {
-    const [kept] = cleanHooks([raw]);
+    const kept = oneHook(raw);
     if (!kept) return void skipped.push(`${where}: its command isn't one line`);
     if (hooks.length >= MAX_HOOKS) return void skipped.push(`${where}: more than ${MAX_HOOKS} hooks`);
     if (!hooks.some((h) => JSON.stringify(h) === JSON.stringify(kept))) hooks.push(kept);
@@ -75,9 +86,9 @@ export function translateClaudeHooks(setting: unknown, file: string = CLAUDE_SET
         const where = `${label}: ${command ? `"${command.length > 60 ? `${command.slice(0, 57)}…` : command}"` : "(no command)"}`;
         if (h?.type !== "command" || !command) { skipped.push(`${where}: a "${h?.type ?? "?"}" hook, not a command`); continue; }
         const base = { command, ...(typeof h.timeout === "number" ? { timeout: h.timeout } : {}) };
-        if (CAMP_WIDE.has(event)) { skipped.push(`${where}: ${event} is the camp's own, for every conversation (Settings → Approvals), not a folder's`); continue; }
+        if (CAMP_WIDE.has(event)) { skipped.push(`${where}: ${event} is the ${w("camp")}'s own, for every conversation (Settings → Approvals), not a folder's`); continue; }
         if (event === "Stop" || event === "PreCompact") { add({ event, ...base }, where); continue; }
-        if (event !== "PreToolUse" && event !== "PostToolUse") { skipped.push(`${where}: the camp has no ${event} event`); continue; }
+        if (event !== "PreToolUse" && event !== "PostToolUse") { skipped.push(`${where}: the ${w("camp")} has no ${event} event`); continue; }
         const named = toolsOf(matcher);
         if (event === "PreToolUse") {
           if (named.all) { add({ event, ...base }, where); continue; }
@@ -89,7 +100,7 @@ export function translateClaudeHooks(setting: unknown, file: string = CLAUDE_SET
         if (named.all) { skipped.push(`${where}: runs here after edits only, not after every tool`); add({ event: "PostEdit", ...base }, where); continue; }
         const edits = named.tools.filter((t) => EDIT_TOOLS.includes(t));
         const others = [...named.tools.filter((t) => !EDIT_TOOLS.includes(t)), ...named.unknown];
-        if (others.length) skipped.push(`${where}: after ${others.join(", ")}: the camp runs hooks after a tool for edits only`);
+        if (others.length) skipped.push(`${where}: after ${others.join(", ")}: the ${w("camp")} runs hooks after a tool for edits only`);
         if (edits.length) add({ event: "PostEdit", ...base, ...(edits.length < EDIT_TOOLS.length ? { matcher: matcherOf(edits) } : {}) }, where);
       }
     }
