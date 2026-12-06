@@ -75,6 +75,23 @@ test("a real Chrome: a crew member at work keeps the browser from being stopped 
   } finally { b.idleAfter(10 * 60_000); b.crewDone("wizard"); b.stopBrowser(); }
 });
 
+test("a real Chrome: a crew member's first page, slow to open, isn't stopped under them as idle before it's theirs", { skip: NO_CHROME, timeout: 90_000 }, async () => {
+  const pilot = { id: "wizard", name: "Test Pilot" };
+  b.stopBrowser();
+  // (The wait before an idle stop, from Chrome starting, runs out well before their new tab is attached to, as on a slow machine.)
+  b.idleAfter(300, { drive: 300 });
+  b.attachAfter(1500);
+  try {
+    const { tab, loaded } = await b.crewOpen(pilot, `${at}/`);
+    assert.equal(loaded, true, "their page opened");
+    assert.equal(b.browserState().running, true, "Chrome wasn't stopped as it opened");
+    assert.match((await b.crewText(pilot)).text, /Go/, "and it's there to use");
+    assert.equal(b.crewPage("wizard")?.id, tab.id);
+    b.crewDone("wizard"); // their run ends: it's nobody's, and it stops as before
+    await until("the idle stop", () => !b.browserState().running, 6000);
+  } finally { b.attachAfter(0); b.idleAfter(10 * 60_000); b.crewDone("wizard"); b.stopBrowser(); }
+});
+
 test("a real Chrome: with two runs of one crew member going, the first to end lets go of nothing: the browser stays up and theirs until the last has", { skip: NO_CHROME, timeout: 90_000 }, async () => {
   const pilot = { id: "wizard", name: "Test Pilot" };
   try {
