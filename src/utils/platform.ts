@@ -101,13 +101,47 @@ export function terminalShell(platform: NodeJS.Platform = process.platform, env:
 
 // ---------- Stopping a command and everything it started ----------
 // macOS and Linux: the command leads its own process group (it's started "detached"), and the
-// whole group is signalled. Windows has no groups to signal: taskkill ends the tree by its root.
-export function stopTree(child: ChildProcess, platform: NodeJS.Platform = process.platform) {
+// whole group is asked to stop (SIGTERM); whatever is still running a few seconds later is made
+// to (SIGKILL), since a server or a watcher may ignore the polite ask. Windows has no groups to
+// signal: taskkill ends the tree by its root, forcibly, at once.
+export const STOP_GRACE_MS = 3_000;
+
+// Whether anything in a process group is still running. (EPERM: it is, but isn't ours to signal.)
+export function groupAlive(pgid: number): boolean {
+  try { process.kill(-pgid, 0); return true; } catch (e) { return (e as NodeJS.ErrnoException).code === "EPERM"; }
+}
+
+// Waits until the group is gone, or ms have passed: whether it's gone.
+async function groupGone(pgid: number, ms: number): Promise<boolean> {
+  const until = Date.now() + ms;
+  while (Date.now() < until) {
+    if (!groupAlive(pgid)) return true;
+    await new Promise((ok) => setTimeout(ok, 50));
+  }
+  return !groupAlive(pgid);
+}
+
+// Stops process group pgid (on Windows, the tree under that pid). Done when it's gone, or when
+// even SIGKILL hasn't been enough a second later (a process stuck in the kernel).
+export async function stopGroup(pgid: number, platform: NodeJS.Platform = process.platform, graceMs = STOP_GRACE_MS): Promise<void> {
+  if (platform === "win32") {
+    await new Promise<void>((ok) => execFile("taskkill", ["/pid", String(pgid), "/T", "/F"], () => ok())); // (an error: already gone)
+    return;
+  }
+  try { process.kill(-pgid, "SIGTERM"); } catch { return; } // nothing left in it
+  if (await groupGone(pgid, graceMs)) return;
+  try { process.kill(-pgid, "SIGKILL"); } catch { return; }
+  await groupGone(pgid, 1_000);
+}
+
+export async function stopTree(child: ChildProcess, platform: NodeJS.Platform = process.platform, graceMs = STOP_GRACE_MS): Promise<void> {
   if (!child.pid) return;
-  try {
-    if (platform === "win32") execFile("taskkill", ["/pid", String(child.pid), "/T", "/F"], () => { /* already gone */ });
-    else process.kill(-child.pid, "SIGTERM");
-  } catch { try { child.kill("SIGTERM"); } catch { /* already gone */ } }
+  if (platform !== "win32" && !groupAlive(child.pid)) {
+    // Not a group of its own after all (it wasn't started detached): the command alone.
+    try { child.kill("SIGTERM"); } catch { /* already gone */ }
+    return;
+  }
+  await stopGroup(child.pid, platform, graceMs);
 }
 
 // ---------- A CLI on Windows ----------

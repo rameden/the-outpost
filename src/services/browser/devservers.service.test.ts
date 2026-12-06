@@ -142,3 +142,35 @@ test("for real: a server started by a crew command is found, with its command", 
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("what a run leaves running is stopped when it ends; a quest's end stops only what runs in its own worktrees", { skip: process.platform === "win32" && "no process groups on Windows" }, async () => {
+  const { stopLeftBehind } = await import("./devservers.service.ts");
+  const { withExpedition, withQuest } = await import("../run/context.service.ts");
+  const { mkdtempSync, mkdirSync, rmSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const dir = mkdtempSync(join(tmpdir(), "leftbehind-"));
+  const [tree, elsewhere, other] = ["tree", "elsewhere", "other"].map((f) => { mkdirSync(join(dir, f)); return join(dir, f); });
+  // A program in the background, as the crew starts a server; its pid, from what the command printed.
+  const start = async (cwd: string) => Number((await runShell(`nohup ${JSON.stringify(process.execPath)} -e 'setInterval(() => {}, 1000)' > /dev/null 2>&1 & echo $!`, { cwd })).trim());
+  const alive = (pid: number) => { try { process.kill(pid, 0); return true; } catch { return false; } };
+  const pids: number[] = [];
+  try {
+    await withExpedition({ id: "exp-1" }, () => withQuest("q-1", async () => { pids.push(await start(tree), await start(elsewhere)); }));
+    await withExpedition({ id: "exp-2" }, async () => { pids.push(await start(other)); });
+    const [inTree, outside, otherRun] = pids;
+    assert.ok(pids.every(alive), "all three are running");
+    assert.equal(await stopLeftBehind({ quest: "q-1", under: [tree] }), 1);
+    assert.equal(alive(inTree), false, "the one in the quest's worktree is stopped when the quest ends");
+    assert.equal(alive(outside), true, "what it started elsewhere is left for the rest of the run");
+    assert.equal(await stopLeftBehind({ expedition: "exp-1" }), 1);
+    assert.equal(alive(outside), false, "and stopped when the run ends");
+    assert.equal(alive(otherRun), true, "another run's is none of its business");
+    assert.equal(await stopLeftBehind({ expedition: "exp-2" }), 1);
+    assert.equal(alive(otherRun), false);
+    assert.equal(await stopLeftBehind({ expedition: "exp-2" }), 0, "a second time, there's nothing left to stop");
+  } finally {
+    for (const pid of pids) try { process.kill(pid, "SIGKILL"); } catch { /* stopped, as it should be */ }
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
