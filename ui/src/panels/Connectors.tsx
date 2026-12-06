@@ -92,6 +92,14 @@ export function LinkHooks({ link, refresh, open }: { link: Link; refresh: () => 
 }
 
 export function Connectors({ S, refresh }: Panel) {
+  const [reconnecting, setReconnecting] = useState<string | null>(null);
+  // Start an MCP server again, with its entry in camp/mcp.json as it is now. What it says (connected,
+  // or the error) comes back in the next refresh.
+  async function reconnect(name: string) {
+    setReconnecting(name);
+    try { await api("/api/mcp/reconnect", { name }); refresh(); } catch (e) { complain(errorText(e)); }
+    finally { setReconnecting(null); }
+  }
   return (
     <>
       <JiraConnection S={S} refresh={refresh} />
@@ -103,7 +111,7 @@ export function Connectors({ S, refresh }: Panel) {
         <h4>MCP connectors</h4>
         <p>Servers from camp/mcp.json. Read-only unless a server allows writes, and then each write asks you first.</p>
       </div>
-      {!S.connectors.length ? <Empty title="No connectors yet">Copy mcp.example.json (in the app's folder) to camp/mcp.json inside this outpost's folder, fill in a server (GitHub, a notes folder…) and list which {w("crew")} members may use it. A new server shows up here on the next refresh and is used on the {w("crew")}'s next run. If you change one that's already connected, restart the {w("camp")}.</Empty> : (
+      {!S.connectors.length ? <Empty title="No connectors yet">Copy mcp.example.json (in the app's folder) to camp/mcp.json inside this outpost's folder, fill in a server (GitHub, a notes folder…) and list which {w("crew")} members may use it. A new server shows up here on the next refresh and is used on the {w("crew")}'s next run. If you change one that's already connected, press Reconnect on it.</Empty> : (
         <ul className="list">
           {S.connectors.map((c) => {
             const ok = c.state === "connected";
@@ -115,6 +123,10 @@ export function Connectors({ S, refresh }: Panel) {
                 <div className="meta">For: {agents} · {c.allowWrite ? "can make changes (asks first)" : "read-only"}</div>
                 {c.error && <div className="clamp open" style={{ color: "var(--bad)" }}>{c.error}</div>}
                 <div className="tool-chips">{c.tools.map((t) => <code key={t.name} className={t.write ? "write" : ""} title={t.write ? "Makes changes: asks you first" : "Read-only"}>{t.name}</code>)}</div>
+                <div className="card-actions">
+                  <button type="button" className="btn small" disabled={reconnecting === c.name} onClick={() => reconnect(c.name)}
+                    title="Start this server again, with its entry in camp/mcp.json as it is now">{reconnecting === c.name ? "Reconnecting…" : "Reconnect"}</button>
+                </div>
               </li>
             );
           })}

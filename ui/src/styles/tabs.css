@@ -114,6 +114,18 @@
 .look-card .look-art { justify-content: flex-start; min-width: 0; margin-bottom: 2px; }
 .look-card:hover { border-color: var(--border-strong); }
 .look-card[aria-pressed="true"] { border-color: var(--accent); }
+/* Colours: a sun and a moon mark the palettes light and dark mode wear, in the card's corner and on the line above. */
+.look-card { position: relative; }
+.look-marks { position: absolute; top: 8px; right: 8px; display: inline-flex; gap: 4px; color: var(--muted); }
+.look-card[aria-pressed="true"] .look-marks { color: var(--accent); }
+.look-side { display: inline-flex; }
+.look-side .icon { width: 14px; height: 14px; }
+.look-sides { display: inline-flex; flex-wrap: wrap; gap: 4px 12px; }
+.look-sides > span { display: inline-flex; align-items: center; gap: 4px; }
+.look-sides > .look-showing { color: var(--text); }
+.look-for { display: flex; align-items: center; gap: 10px; margin: 0 0 12px; font-size: 13px; color: var(--muted); }
+.look-for .seg-btn { display: inline-flex; align-items: center; gap: 6px; }
+.look-for .seg-btn .icon { width: 14px; height: 14px; }
 /* A pack of your own: its edit button sits in the card's corner, and "New pack…" is the dashed one at the end. */
 .look-pair { position: relative; display: grid; }
 .look-pair .look-card { padding-right: 32px; }

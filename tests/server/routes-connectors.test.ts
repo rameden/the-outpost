@@ -1,4 +1,4 @@
-// Thin pins for the connectors (Jira, Google Calendar, Slack, other model providers, ElevenLabs):
+// Thin pins for the connectors (Jira, Google Calendar, Slack, MCP, other model providers, ElevenLabs):
 // status and top-level keys as they are today. Nothing here gets out: each is disconnected, or
 // turned down before the call it would make, or (Google's link) answers with an address and
 // calls no one. The server's Jira, Google, ElevenLabs and providers point nowhere besides
@@ -44,6 +44,13 @@ test("Slack: disconnected, and tokens or members that aren't Slack's", async () 
     ["POST", "/api/slack", { appToken: "nope" }, 400, ["error"]],
     ["POST", "/api/slack", { botToken: "nope" }, 400, ["error"]],
     ["POST", "/api/slack", { users: ["nope"] }, 400, ["error"]],
+  ]);
+});
+
+test("MCP: reconnecting a server that isn't in camp/mcp.json", async () => {
+  await pins(s, [
+    ["POST", "/api/mcp/reconnect", { name: "nope" }, 404, ["error"]],
+    ["POST", "/api/mcp/reconnect", {}, 404, ["error"]],
   ]);
 });
 
