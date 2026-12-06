@@ -357,6 +357,19 @@ export function shellStartDir(command: string, dir: string, self?: string): stri
   try { return shellDir(isAbsolute(to) || dir !== CAMP_ROOT ? resolve(dir, to) : to, self); } catch { return dir; }
 }
 
+// A command that runs somewhere other than the outpost's folder (cwd links/<name>, or a leading
+// "cd" into one) and names a crew workspace by its relative path: camp/agents/… there means a
+// camp/ folder inside that project, which is how stray camp/agents/<id>/outputs/ folders got made
+// beside linked repositories. Every crew command gets $OUTPUTS (its own outputs folder) and
+// $OUTPOST (the outpost's folder) as absolute paths instead; see shellFor.
+const RELATIVE_WORKSPACE = /(?:^|[\s"'=:(<>|;&`])(?:\.\/)?camp\/agents\//;
+// A "cd" or "pushd" before it counts too, wherever it goes (even a folder shellStartDir can't name).
+const MOVES = /(?:^|[;&|(\n])\s*(?:cd|pushd)\s/;
+export function strayWorkspacePath(command: string, startDir: string): boolean {
+  const at = command.search(RELATIVE_WORKSPACE);
+  return at >= 0 && (startDir !== CAMP_ROOT || MOVES.test(command.slice(0, at)));
+}
+
 // What a sandboxed command may write: the project it runs in (the git repository around `dir`,
 // else `dir`), minus the parts the file tools protect too.
 //
@@ -494,6 +507,8 @@ function shellFor(self: string, was: string): Tool {
         "(no network; writes only inside that project and your own outputs folder) when the user has turned the sandbox on, " +
         "or wait for the user's approval. Commands stop after 2 minutes. Write logs and results you'll want later into your " +
         "outputs folder (or the project), not /tmp: what's there is part of the record of your work, and /tmp isn't. " +
+        "In a command, name your outputs folder \"$OUTPUTS\" (e.g. npm test > \"$OUTPUTS/test.log\") and the outpost's folder \"$OUTPOST\": " +
+        "both are absolute, so they mean the same folder wherever the command runs, while camp/… would mean a folder inside the project. " +
         "Don't sleep to wait for something running in the background; check on it with a quick command, and say what you're waiting for." + shellNote(),
       input_schema: {
         type: "object",
@@ -508,13 +523,20 @@ function shellFor(self: string, was: string): Tool {
     run: async ({ command, cwd, unsandboxed }) => {
       const dir = shellDir(cwd, self);
       const where = dir === CAMP_ROOT ? "" : `\n(in ${displayPath(dir)})`;
+      const outputs = resolve(CAMP_ROOT, "camp", "agents", self, "outputs");
+      const env = { OUTPUTS: outputs, OUTPOST: CAMP_ROOT };
+      const startDir = shellStartDir(String(command), dir, self);
+      if (strayWorkspacePath(String(command), startDir)) {
+        return `Not run: this command runs in ${displayPath(startDir)}, where camp/agents/… is a folder inside that project, not your workspace. ` +
+          `Name your outputs folder "$OUTPUTS" instead (e.g. > "$OUTPUTS/test.log"), or a teammate's as "$OUTPOST/camp/agents/<name>/outputs".`;
+      }
       const signal = currentSignal();
       // Record a linked repository's working tree before the expedition's first command there, so
       // View changes and Undo cover what commands change too (see checkpoints.service.ts).
       await snapshotBeforeShell(dir, linkedDisplayPath);
       // And this crew member's outputs folder, wherever the command runs: a spike or a script
       // made there is work the run did too (a gitignored folder no repository's snapshot covers).
-      await snapshotFolderBeforeShell(resolve(CAMP_ROOT, "camp", "agents", self, "outputs"), `camp/agents/${self}/outputs`);
+      await snapshotFolderBeforeShell(outputs, `camp/agents/${self}/outputs`);
       // Your rules first: a denied command never runs; an "ask" one always waits for you.
       const rule = shellRule(String(command));
       if (rule?.verdict === "deny") return `Not run: the user's rules don't allow commands like this ("${rule.rule}"). Don't try to get around it with another command; find another way or say what you needed.`;
@@ -527,21 +549,21 @@ function shellFor(self: string, was: string): Tool {
         try { shellDir(isAbsolute(path) || dir !== CAMP_ROOT ? resolve(dir, path) : path, self); return true; } catch { return false; }
       };
       const auto = autoApproval(String(command), { cdOk });
-      if (auto === "yours" || (auto === "builtin" && !sandboxAvailable())) return runShell(String(command), { signal, cwd: dir });
+      if (auto === "yours" || (auto === "builtin" && !sandboxAvailable())) return runShell(String(command), { signal, cwd: dir, env });
       // The built-in ones are read-only by definition, so where there is a sandbox they run in it
       // with nothing writable: "git diff" in a folder whose git config names a program to run
       // (diff.external, a filter, fsmonitor) can't be used to get out of the sandbox. Git is told
       // not to take its optional locks, since it can't write the index here. With unsandboxed: true
       // the command is treated like any other and waits for the user.
       if (auto === "builtin" && !unsandboxed) {
-        const out = await runShell(String(command), { signal, cwd: dir, sandbox: readOnlyPlanFor(dir, self), env: { GIT_OPTIONAL_LOCKS: "0" } });
+        const out = await runShell(String(command), { signal, cwd: dir, sandbox: readOnlyPlanFor(dir, self), env: { ...env, GIT_OPTIONAL_LOCKS: "0" } });
         return /^(Exit code|Couldn't run)/.test(out) && SANDBOX_STOPPED.test(out) ? out + READ_ONLY_HINT : out;
       }
       // God mode: everything else runs as it is, without asking. (Your "always ask" rules still ask.)
-      if (godOn() && !rule) return runShell(String(command), { signal, cwd: dir });
+      if (godOn() && !rule) return runShell(String(command), { signal, cwd: dir, env });
       if (sandboxOn() && !unsandboxed && !rule) {
         const from = Date.now();
-        const out = await runShell(String(command), { signal, cwd: dir, sandbox: sandboxPlanFor(shellStartDir(String(command), dir, self), self) });
+        const out = await runShell(String(command), { signal, cwd: dir, sandbox: sandboxPlanFor(startDir, self), env });
         if (!/^(Exit code|Couldn't run)/.test(out)) return out;
         const hosts = refusedSince(from);
         return out + (hosts.length ? `\n\n[Ran in the sandbox, where only the user's allowed hosts can be reached. It tried: ${hosts.join(", ")}.]` : "") + SANDBOX_HINT;
@@ -556,7 +578,7 @@ function shellFor(self: string, was: string): Tool {
         const review = await reviewCommand(String(command), where.replace(/^\n\(in |\)$/g, ""), called());
         if (review.cleared) {
           emit({ type: "notice", who: called(), emoji: "🛡️", depth: 1, questId: currentQuestId(), text: `Reviewer cleared: ${String(command).split("\n")[0].slice(0, 120)} (${review.reason})` });
-          return runShell(String(command), { signal, cwd: dir });
+          return runShell(String(command), { signal, cwd: dir, env });
         }
         note = `\n\nReviewer: ${review.reason}`;
       }
@@ -579,7 +601,7 @@ function shellFor(self: string, was: string): Tool {
       if (ok === "a" || ok === "always") allowShellCommand(String(command));
       else if (ok.startsWith(LIKE)) allowShellPattern(said.slice(LIKE.length));
       else if (ok !== "y") return "The user declined to run this command.";
-      return runShell(String(command), { signal, cwd: dir });
+      return runShell(String(command), { signal, cwd: dir, env });
     },
   };
 }
