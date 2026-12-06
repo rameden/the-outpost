@@ -59,11 +59,12 @@ test("what's kept of hooks sent in, and which tools a matcher picks", () => {
   assert.deepEqual(cleanHooks([
     { event: "PreToolUse", command: "  ./check.sh  ", matcher: "bash" },
     { event: "PostEdit", command: "fmt", matcher: "*", timeout: 5000 },
-    { event: "Stop", command: "x" },             // not an event yet
+    { event: "Stop", command: "x", matcher: "bash" }, // for no tool: its matcher goes
+    { event: "PreCompact", command: "x" },       // not an event yet
     { event: "PreToolUse", command: "a\nb" },     // one line only
     { event: "PreToolUse", command: "y", matcher: "(" }, // not a regular expression
     "nonsense",
-  ]), [{ event: "PreToolUse", command: "./check.sh", matcher: "bash" }, { event: "PostEdit", command: "fmt", timeout: 600 }]);
+  ]), [{ event: "PreToolUse", command: "./check.sh", matcher: "bash" }, { event: "PostEdit", command: "fmt", timeout: 600 }, { event: "Stop", command: "x" }]);
   assert.deepEqual(cleanHooks("nope"), []);
   const h = (matcher?: string) => ({ event: "PreToolUse" as const, command: "x", ...(matcher !== undefined ? { matcher } : {}) });
   assert.equal(matches(h(), "anything"), true);

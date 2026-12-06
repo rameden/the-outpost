@@ -69,6 +69,17 @@ test("a folder's hooks: added as rows, and saved with the empty ones left out", 
   await waitFor(() => expect(refresh).toHaveBeenCalled());
 });
 
+test("a Stop hook is for no tool: its matcher is off, and it's saved without one", async () => {
+  render(<FoldersPage S={withLinks()} refresh={vi.fn()} onAttachLink={() => {}} />);
+  fireEvent.click(screen.getByRole("button", { name: "Add hook" }));
+  fireEvent.change(screen.getByLabelText("Tools hook 1 is for"), { target: { value: "bash" } });
+  fireEvent.change(screen.getByLabelText("When hook 1 runs"), { target: { value: "Stop" } });
+  expect((screen.getByLabelText("Tools hook 1 is for") as HTMLInputElement).disabled).toBe(true);
+  fireEvent.change(screen.getByLabelText("Command of hook 1"), { target: { value: "npm test" } });
+  fireEvent.click(screen.getByRole("button", { name: "Save hooks" }));
+  await waitFor(() => expect(posts).toContainEqual({ path: "/api/links/hooks", body: { name: "site", hooks: [{ event: "Stop", command: "npm test" }] } }));
+});
+
 test("saved hooks show as rows, and one can be removed", async () => {
   const S = withLinks({ links: [{ name: "site", path: "/Users/me/site", access: "write", files: 1, hooks: [{ event: "PostEdit", command: "npx prettier --write \"$OUTPOST_FILES\"" }] }] } as Partial<CampState>);
   render(<FoldersPage S={S} refresh={() => {}} onAttachLink={() => {}} />);

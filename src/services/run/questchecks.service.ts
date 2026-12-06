@@ -9,7 +9,9 @@ import { emit } from "./events.service.js";
 
 // A quest, then your checks for any linked folder it changed. If a check fails, the same
 // adventurer is sent back with the failing output to fix what it broke, and the checks run again:
-// up to fixAttempts() times, so a red check doesn't cost you a round trip. Every run is logged
+// up to fixAttempts() times, so a red check doesn't cost you a round trip. The folder's Stop hooks
+// are among its checks (verify.service.ts), so a Stop hook that blocks sends it back the same way,
+// and one that never passes stops at the same cap. Every run is logged
 // (each one used tokens). What comes back: the last run, the checks as they ended, and the
 // reports of every run joined in order.
 export const checksFailed = (checks: string) => /^✗ /m.test(checks);
@@ -19,7 +21,7 @@ export async function questWithChecks(
   log: (result: AgentResult, fixTask: string | undefined, started: Date) => void,
 ): Promise<{ result: AgentResult; checks: string; text: string; unchecked: ChecksReport["unchecked"] }> {
   const who = { who: spec.name, emoji: spec.emoji, questId };
-  const check = async (r: AgentResult): Promise<ChecksReport> => (r.status === "stopped" ? { text: "", unchecked: [] } : checkChanges(questId, who));
+  const check = async (r: AgentResult, again = false): Promise<ChecksReport> => (r.status === "stopped" ? { text: "", unchecked: [] } : checkChanges(questId, who, { crew: spec.id, again }));
   let started = new Date();
   let result = await run();
   log(result, undefined, started);
@@ -33,7 +35,7 @@ export async function questWithChecks(
     result = await run(fixTask);
     log(result, fixTask, started);
     text += `\n\n(The ${w("camp")}'s checks failed after that, so ${spec.name} was sent back to fix them, and reported:)\n${result.text}`;
-    ({ text: checks, unchecked } = await check(result));
+    ({ text: checks, unchecked } = await check(result, true));
   }
   return { result, checks, text, unchecked };
 }
