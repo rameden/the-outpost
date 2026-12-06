@@ -2,7 +2,9 @@
 // still goes through the camp's read boundaries.
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
+import { basename } from "node:path";
 import { enterSandbox } from "../../tests/helpers/sandbox.ts";
 
 enterSandbox("codetools");
@@ -16,7 +18,7 @@ writeFileSync("src/many.ts", Array.from({ length: 300 }, (_, i) => `export funct
 mkdirSync("camp/agents/scout/sessions", { recursive: true });
 writeFileSync("camp/agents/scout/sessions/notes.ts", "export function scoutSecret() { greet(); }\n");
 
-const { symbolsFor, findReferencesFor, outlineFor, treeOutlineOf, outlineOf } = await import("./codetools.tool.ts");
+const { symbolsFor, findReferencesFor, outlineFor, treeOutlineOf, outlineOf, diagnosticsFor, changedUnder, forkPoint } = await import("./codetools.tool.ts");
 const { rl } = await import("./tools.tool.ts");
 after(() => rl.close());
 
@@ -84,4 +86,39 @@ test("without tree-sitter, the outline falls back to patterns and the new tools 
   } finally {
     delete process.env.CAMP_TREESITTER;
   }
+});
+
+test("diagnostics' changed files: uncommitted only by default; with base, the whole branch since it left base", async () => {
+  // A repository on a feature branch: one change committed, one not, one new file, one deleted.
+  mkdirSync("brepo", { recursive: true });
+  const git = (...args: string[]) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", ...args], { cwd: "brepo", encoding: "utf8" }).trim();
+  git("init", "-q", "-b", "main");
+  for (const f of ["a.ts", "b.ts", "c.ts", "gone.ts"]) writeFileSync(`brepo/${f}`, `export const ${f[0]} = 1;\n`);
+  git("add", "-A"); git("commit", "-qm", "start");
+  git("switch", "-q", "-c", "feature");
+  writeFileSync("brepo/a.ts", "export const a = 2;\n");
+  git("rm", "-q", "gone.ts");
+  git("commit", "-qam", "change a, drop gone");
+  git("switch", "-q", "main"); writeFileSync("brepo/c.ts", "export const c = 3;\n"); git("commit", "-qam", "main moves on"); git("switch", "-q", "feature");
+  const names = (files: string[]) => files.map((f) => basename(f)).sort();
+
+  // Committed and nothing else: the old way sees nothing.
+  assert.deepEqual(changedUnder("brepo"), []);
+  const at = forkPoint("brepo", "main");
+  assert.equal(at, git("rev-parse", "HEAD~1"));
+  assert.deepEqual(names(changedUnder("brepo", at!)), ["a.ts"]); // not c.ts, which only main changed; not the deleted file
+
+  writeFileSync("brepo/b.ts", "export const b = 2;\n");
+  writeFileSync("brepo/new.ts", "export const n = 1;\n");
+  assert.deepEqual(names(changedUnder("brepo")), ["b.ts", "new.ts"]);
+  assert.deepEqual(names(changedUnder("brepo", at!)), ["a.ts", "b.ts", "new.ts"]);
+  assert.equal(forkPoint("brepo", git("rev-parse", "main")), at); // a sha works too
+
+  // A base git doesn't know, or one that would be read as an option, never gets that far.
+  assert.equal(forkPoint("brepo", "no-such-branch"), null);
+  assert.equal(forkPoint("brepo", "--output=/tmp/x"), null);
+  assert.equal(forkPoint("brepo", "-p"), null);
+  const diagnostics = diagnosticsFor("warden").run!;
+  assert.match(String(await diagnostics({ path: "brepo", base: "no-such-branch" })), /base: "no-such-branch" isn't a branch, tag or commit/);
+  assert.match(String(await diagnostics({ path: "brepo", base: "--output=/tmp/x" })), /base: "--output=\/tmp\/x" isn't a branch/);
 });

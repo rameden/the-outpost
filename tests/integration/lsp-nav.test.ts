@@ -205,3 +205,16 @@ for (const c of REAL) {
     assert.match(out, c.alias);
   });
 }
+
+test("diagnostics with base: a committed branch's changes, which the uncommitted view misses", async () => {
+  const { name, dir, at } = linked(APP);
+  const branch = execFileSync("git", ["branch", "--show-current"], { cwd: dir, encoding: "utf8" }).trim();
+  git(dir, "switch", "-q", "-c", "feature");
+  writeFileSync(at("b.ts"), 'import { greet } from "./a";\nexport const one = greet("x"); // ERR(Expected 2 arguments)\n');
+  git(dir, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qam", "break b");
+  assert.match(String(await diagnostics({ path: `links/${name}` })), /has changed since the last commit\. .*or a base branch/);
+  const out = String(await diagnostics({ path: `links/${name}`, base: branch }));
+  assert.match(out, new RegExp(`^1 error from the TypeScript language server in 1 file changed since ${branch} \\([0-9a-f]{8}\\) in links/`));
+  assert.match(out, /b\.ts:2:\d+: Expected 2 arguments/);
+  assert.match(String(await diagnostics({ path: `links/${name}`, base: "-p" })), /base: "-p" isn't a branch/);
+});

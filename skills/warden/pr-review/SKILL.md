@@ -13,6 +13,7 @@ The goal is the review a busy senior engineer would thank you for: it shows you 
 - The ticket, if the title or description names one (`jira`).
 - `pull_request` with `diff`. Over about 1,500 changed lines, go a folder at a time with `path`, starting where the behaviour changes (not lockfiles, snapshots, or generated code: name those as skipped).
 - Then read around it in the linked folder: who calls what changed, the types and tables it touches, the tests that cover it. If the branch isn't checked out there, `git show <branch>:<path>` or `git diff <base>...<branch>` reads it without switching.
+- With the branch checked out and the folder's language servers on, `diagnostics` on the folder with `base` set to the branch it goes into lists the type errors the whole branch brings in, committed or not.
 
 Write down, in one sentence, what the change is for. If you can't, that is your first finding.
 
