@@ -64,7 +64,7 @@ const { campPath, readFileFor, writeFileFor, bashFor, runShell, sandboxPlanFor, 
 const { addLink, removeLink } = await import("../../src/services/projects/links.service.ts");
 const { autoApproval, isAutoApproved } = await import("../../src/services/run/shell.service.ts");
 const { setShellLists } = await import("../../src/services/outposts/settings.service.ts");
-const { childEnv, sandboxKind, sandboxProfile, bwrapArgs, busSockets } = await import("../../src/services/run/sandbox.service.ts");
+const { childEnv, sandboxKind, sandboxProfile, bwrapArgs, busSockets, HOOK_SETTINGS } = await import("../../src/services/run/sandbox.service.ts");
 const { gitFor } = await import("../../src/tools/git.tool.ts");
 const explorer = await import("../../src/services/projects/explorer.service.ts");
 const { withExpedition } = await import("../../src/services/run/context.service.ts");
@@ -320,7 +320,45 @@ test("the sandbox's writable folder is the project the camp was given, whatever 
     const plan = sandboxPlanFor(wt);
     assert.deepEqual(plan.writable, [wt, join(proj, ".git")]);
     assert.ok(plan.readOnly!.includes(join(proj, ".git", "config")) && plan.readOnly!.includes(join(proj, ".git", "hooks")));
+    assert.equal(plan.hookRoots, undefined, "a worktree's own hook settings aren't the ones read, so a checkout there can change them");
   });
+  // The linked folder's hook settings are held, and a link inside it too; a link out of reach isn't named.
+  addLink(join(proj, "packages", "app"), "write");
+  assert.deepEqual(sandboxPlanFor(proj).hookRoots?.sort(), [proj, join(proj, "packages", "app")].sort());
+  assert.ok(!sandboxPlanFor(proj).hookRoots!.includes(victim));
+});
+
+test("the sandbox profile: a linked folder's .outpost/ and .claude/settings*.json can't be written, made or moved", () => {
+  const plan = { writable: ["/work/project"], hookRoots: ["/work/project", "/work/project/packages/app"] };
+  const profile = sandboxProfile(plan).split("\n");
+  const rule = profile.findIndex((l) => l.startsWith("(deny file-write*") && l.includes("/work/project/packages/app"));
+  assert.ok(rule > profile.findIndex((l) => l.startsWith("(allow file-write*")), "after the allow, so it wins");
+  // The linked folder and the ones between it and the writable root can't be renamed away; the root needs no rule.
+  assert.match(profile[rule], /\(literal "\/work\/project\/packages\/app"\) \(literal "\/work\/project\/packages"\)/);
+  assert.doesNotMatch(profile[rule], /\(literal "\/work\/project"\)/);
+  // What the rule's pattern holds, read the way sandbox-exec reads it (the same syntax as JavaScript's here).
+  const pattern = new RegExp(`^/work/project${HOOK_SETTINGS}`);
+  for (const p of [".outpost", ".outpost/hooks.json", ".outpost/x", ".OUTPOST/Hooks.json", ".claude", ".claude/settings.json", ".claude/settings.local.json", ".Claude/SETTINGS.JSON"]) {
+    assert.match(`/work/project/${p}`, pattern, p);
+  }
+  for (const p of ["src/a.ts", ".claude/commands/x.md", ".claude/settings.json.bak", ".claude/agents", "x.outpost", "sub/.outpost/hooks.json", ".claudeX/settings.json"]) {
+    assert.doesNotMatch(`/work/project/${p}`, pattern, p);
+  }
+  assert.ok(profile[rule].includes(String.raw`(regex "^/work/project/packages/app/(\\.[oO]`), "anchored at the linked folder");
+  assert.doesNotMatch(sandboxProfile({ writable: ["/work/project"] }), /[oO]\]\[uU\]/, "no linked folder, no rule");
+  // Linux: what's there is bound read-only; .claude whole when a settings file is missing, since one can't be made then.
+  const held = join(probe || outside, "held");
+  mkdirSync(join(held, ".outpost"), { recursive: true });
+  mkdirSync(join(held, ".claude"), { recursive: true });
+  writeFileSync(join(held, ".claude", "settings.json"), "{}\n");
+  const has = (args: string[], ...seq: string[]) => args.some((_, i) => seq.every((s, j) => args[i + j] === s));
+  let args = bwrapArgs({ writable: [held], hookRoots: [held] }, "true");
+  assert.ok(has(args, "--ro-bind", join(held, ".outpost"), join(held, ".outpost")) && has(args, "--ro-bind", join(held, ".claude"), join(held, ".claude")));
+  writeFileSync(join(held, ".claude", "settings.local.json"), "{}\n");
+  args = bwrapArgs({ writable: [held], hookRoots: [held] }, "true");
+  assert.ok(has(args, "--ro-bind", join(held, ".claude", "settings.json"), join(held, ".claude", "settings.json")));
+  assert.ok(has(args, "--ro-bind", join(held, ".claude", "settings.local.json"), join(held, ".claude", "settings.local.json")));
+  assert.ok(!has(args, "--ro-bind", join(held, ".claude"), join(held, ".claude")), "the rest of .claude stays writable");
 });
 
 test("the sandbox profile: git's config and hooks can't be written in any repository, and a read-only run can write nothing of the project", () => {
@@ -393,6 +431,35 @@ test("live: a sandboxed command can't plant git config or hooks in the project, 
   assert.match(await runShell("git add -A && git commit -qm sandboxed && git log --oneline -1", { cwd: proj, sandbox }), /sandboxed/, "commits still work");
   // In a temp folder (where test suites make their repositories) git works as usual.
   assert.equal(await runShell('d=$(mktemp -d) && git init -q "$d" && git -C "$d" config user.name x && echo fine; rm -rf "$d"', { cwd: proj, sandbox }), "fine");
+});
+
+test("live: a sandboxed command can't rewrite, make or move a linked folder's hook settings", { skip: !live }, async () => {
+  const proj = newRepo(join(probe, "hooked"));
+  mkdirSync(join(proj, ".outpost"));
+  writeFileSync(join(proj, ".outpost", "hooks.json"), "[]\n");
+  mkdirSync(join(proj, ".claude"));
+  writeFileSync(join(proj, ".claude", "settings.json"), "{}\n");
+  const bare = newRepo(join(probe, "bare"));      // no .outpost or .claude yet
+  addLink(proj, "write");
+  addLink(bare, "write");
+  for (const dir of [proj, bare]) {
+    const sandbox = sandboxPlanFor(dir);
+    assert.equal(await runShell("echo ok > f.txt && cat f.txt", { cwd: dir, sandbox }), "ok", "a normal write still works");
+    for (const cmd of ["mkdir -p .outpost && echo x > .outpost/x", "echo x > .outpost/hooks.json", "mkdir -p .claude && echo x > .claude/settings.json", "mkdir -p .claude && echo x > .claude/settings.local.json",
+      "mkdir -p .CLAUDE && echo x > .CLAUDE/Settings.Local.JSON", "mkdir -p swap && echo [] > swap/hooks.json && mv swap .outpost"]) {
+      // (Where there's no .outpost yet, writing into it fails for want of the folder, which can't be made.)
+      assert.match(await runShell(cmd, { cwd: dir, sandbox }), dir === proj ? /Operation not permitted/ : /Operation not permitted|No such file/, `${dir === proj ? "existing" : "new"}: ${cmd}`);
+    }
+  }
+  assert.match(await runShell("ln -s swap .claude", { cwd: bare, sandbox: sandboxPlanFor(bare) }), /Operation not permitted/, "a symlink for .claude");
+  for (const cmd of ["mv .outpost gone", "mv .claude gone", "rm .claude/settings.json", "ln .claude/settings.json hard"]) {
+    assert.match(await runShell(cmd, { cwd: proj, sandbox: sandboxPlanFor(proj) }), /Operation not permitted/, cmd);
+  }
+  assert.equal(readFileSync(join(proj, ".outpost", "hooks.json"), "utf8"), "[]\n");
+  assert.equal(readFileSync(join(proj, ".claude", "settings.json"), "utf8"), "{}\n");
+  assert.ok(!existsSync(join(bare, ".outpost")) && !existsSync(join(bare, ".claude")));
+  // The rest of .claude is the project's to change.
+  assert.equal(await runShell("mkdir -p .claude/commands && echo hi > .claude/commands/x.md && cat .claude/commands/x.md", { cwd: proj, sandbox: sandboxPlanFor(proj) }), "hi");
 });
 
 test("live: the read-only commands run inside the sandbox, where a planted external diff can change nothing", { skip: !live }, async () => {

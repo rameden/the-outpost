@@ -28,6 +28,9 @@
 //    (.git/config, .git/hooks, .git/modules), because the camp and you run git there later, outside
 //    the sandbox. So "git init", "git config" and "git remote add" inside a project need the
 //    unsandboxed approval; committing works. Repositories in temp folders are left alone.
+//  - Nor a linked folder's hook settings (.outpost/, .claude/settings.json and settings.local.json),
+//    whose hooks the camp runs once you trust them: a command could otherwise switch them off
+//    for the rest of a run. A worktree of the folder isn't covered (they aren't read from there).
 //
 // What it does not do: protect the working folder itself. A sandboxed command can still change or
 // delete files there (that's what running a build or a formatter needs). Use a worktree for work
@@ -41,7 +44,7 @@
 import { execFile, execFileSync } from "node:child_process";
 import { existsSync, lstatSync, readdirSync, statSync } from "node:fs";
 import { homedir } from "node:os";
-import { isAbsolute, join } from "node:path";
+import { dirname, isAbsolute, join } from "node:path";
 
 export const SANDBOX_EXEC = "/usr/bin/sandbox-exec";
 export type SandboxKind = "seatbelt" | "bwrap";
@@ -87,6 +90,7 @@ export type SandboxPlan = {
   writableAgain?: string[]; // inside the read-only ones, folders that are writable after all (an agent's own outputs)
   unreadable?: string[];   // extra paths the command can't read
   envRoots?: string[];     // Linux: folders whose .env files are covered over (default: the writable ones)
+  hookRoots?: string[];    // linked folders inside the writable ones, whose hook settings nothing writes (real paths)
 };
 
 // ---------- What a command the crew starts gets to see of your environment ----------
@@ -164,6 +168,29 @@ export function gitFilterOverrides(dir: string): Promise<[string, string][]> {
 const GIT_RUNS = "/\\.git/(config|hooks(/.*)?|modules(/.*)?)$";
 const TEMP_DIRS = ["/private/tmp", "/private/var/folders"];
 
+// A linked folder's own hook settings: .outpost/ (hooks.json) and Claude Code's .claude/settings.json
+// and settings.local.json (hooks.service.ts, claudehooks.service.ts). The camp runs the hooks they
+// declare once you trust them, pinned to a hash, so a command that rewrote them would switch your
+// trusted hooks off for the rest of the run (or, with a hash it could guess, change them). The file
+// tools already refuse them (links.service.ts); this is the same for a shell command. Only in the
+// folder that was linked, since that's the one they're read from: a worktree of it can check out a
+// branch that changes them. The names in any case (a disk that ignores case reads .OUTPOST as
+// .outpost), the .outpost and .claude folders themselves (so neither can be made, swapped in by a
+// rename or moved away), and the folder and the ones between it and the writable root (so it
+// can't be moved aside for an empty one).
+const anyCase = (s: string) => s.replace(/[a-z]/gi, (c) => `[${c.toLowerCase()}${c.toUpperCase()}]`);
+const reEscape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+export const HOOK_SETTINGS = `/(\\.${anyCase("outpost")}(/.*)?|\\.${anyCase("claude")}(/${anyCase("settings")}(\\.${anyCase("local")})?\\.${anyCase("json")})?)$`;
+function hookSettingsRules(plan: SandboxPlan): string {
+  const rules = (plan.hookRoots ?? []).flatMap((root) => {
+    const pinned: string[] = [];
+    const under = plan.writable.find((w) => root !== w && root.startsWith(w.endsWith("/") ? w : w + "/"));
+    if (under) for (let p = root; p.length > under.length && p !== dirname(p); p = dirname(p)) pinned.push(`(literal ${q(p)})`);
+    return [`(regex ${q(`^${reEscape(root.replace(/\/+$/, ""))}${HOOK_SETTINGS}`)})`, ...pinned];
+  });
+  return rules.length ? `(deny file-write* ${rules.join(" ")})` : "";
+}
+
 export function sandboxProfile(plan: SandboxPlan): string {
   const sub = (paths: string[]) => paths.map((p) => `(subpath ${q(p)})`).join(" ");
   return [
@@ -185,6 +212,8 @@ export function sandboxProfile(plan: SandboxPlan): string {
     // Not git's config or hooks, wherever a repository is (after the allow, so it wins). Temp
     // folders are left alone: test suites make repositories there, and the camp never runs git there.
     `(deny file-write* (require-all (regex #"${GIT_RUNS}") ${TEMP_DIRS.map((t) => `(require-not (subpath ${q(t)}))`).join(" ")}))`,
+    // Nor a linked folder's hook settings (wherever it is, temp folders included).
+    hookSettingsRules(plan),
     // Reads: not your credentials, and not .env files anywhere.
     `(deny file-read* ${sub([...PRIVATE_HOME.map((p) => join(HOME, p)), ...(plan.unreadable ?? [])])} (regex #"/\\.env[^/]*$"))`,
   ].filter(Boolean).join("\n");
@@ -226,6 +255,7 @@ export function bwrapArgs(plan: SandboxPlan, command: string): string[] {
   for (const r of new Set(plan.readOnly ?? [])) if (existsSync(r)) args.push("--ro-bind", r, r);
   for (const w of plan.writableAgain ?? []) if (existsSync(w)) args.push("--bind", w, w);
   for (const r of new Set(gitParts)) if (existsSync(r)) args.push("--ro-bind", r, r);
+  for (const r of hookSettingsIn(plan.hookRoots ?? [])) args.push("--ro-bind", r, r);
   const hide = (p: string) => {
     if (!existsSync(p)) return;
     if (statSync(p).isDirectory()) args.push("--tmpfs", p);
@@ -252,6 +282,26 @@ function namedIn(root: string, want: RegExp, depth: number): string[] {
 }
 const envFilesIn = (root: string) => namedIn(root, /^\.env/, 4);
 const gitDirsIn = (root: string) => namedIn(root, /^\.git$/, 4).filter((p) => { try { return lstatSync(p).isDirectory(); } catch { return false; } });
+// Linux: a linked folder's hook settings, to bind read-only. bubblewrap can only cover what is
+// there, so: the .outpost folder whole; Claude Code's settings files one by one, or the whole
+// .claude folder when one of them is missing (it can't be made there then). A folder that has no
+// .outpost or no .claude yet can have one made by a sandboxed command, which the macOS sandbox
+// refuses; as can moving aside a linked folder below the writable root (a mount can be carried
+// along by renaming a folder above it).
+function hookSettingsIn(roots: string[]): string[] {
+  const isDir = (p: string) => { try { return lstatSync(p).isDirectory(); } catch { return false; } };
+  const isFile = (p: string) => { try { return lstatSync(p).isFile(); } catch { return false; } };
+  return [...new Set(roots)].flatMap((root) => {
+    const out: string[] = [];
+    if (isDir(join(root, ".outpost"))) out.push(join(root, ".outpost"));
+    const claude = join(root, ".claude");
+    if (isDir(claude)) {
+      const files = ["settings.json", "settings.local.json"].map((f) => join(claude, f));
+      out.push(...(files.every(isFile) ? files : [claude]));
+    }
+    return out;
+  });
+}
 
 // The command line that runs `command` inside the sandbox. env: what to add to its environment
 // (the allowed-hosts proxy, when there is one).
