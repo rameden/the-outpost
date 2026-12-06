@@ -141,13 +141,13 @@ async def test_run_sends_the_instruction_in_the_environment(monkeypatch):
 
 
 async def test_install_uploads_a_local_bundle_and_puts_everything_under_opt_outpost(tmp_path: Path):
-    bundle = tmp_path / "b.tgz"
+    bundle = tmp_path / "b.tar.gz"
     bundle.write_bytes(b"not really")
     env = FakeEnv()
     await make(bundle=str(bundle), node_version="22.9.0").install(env)
     assert env.calls[0] == ("deps", ("curl", "tar", "ca_certificates"))
     uploads = [c for c in env.calls if c[0] == "upload"]
-    assert uploads == [("upload", str(bundle), "/tmp/outpost-headless.tgz")]
+    assert uploads == [("upload", str(bundle), "/tmp/outpost-headless.tar.gz")]
     commands = " ".join(c[1] for c in env.calls if c[0] == "exec")
     assert "https://nodejs.org/dist/v22.9.0/node-v22.9.0-linux-$arch.tar.gz" in commands
     assert "tar -xz -C /opt/outpost/node" in commands
@@ -156,15 +156,15 @@ async def test_install_uploads_a_local_bundle_and_puts_everything_under_opt_outp
 
 async def test_install_fetches_a_bundle_url_in_the_container():
     env = FakeEnv()
-    await make(bundle="https://example.invalid/outpost-headless.tgz").install(env)
+    await make(bundle="https://example.invalid/outpost-headless.tar.gz").install(env)
     assert not [c for c in env.calls if c[0] == "upload"]
-    assert any(c[0] == "exec" and "curl -fsSL https://example.invalid/outpost-headless.tgz -o /tmp/outpost-headless.tgz" in c[1] for c in env.calls)
+    assert any(c[0] == "exec" and "curl -fsSL https://example.invalid/outpost-headless.tar.gz -o /tmp/outpost-headless.tar.gz" in c[1] for c in env.calls)
 
 
 async def test_install_says_how_to_build_a_missing_bundle_before_installing_anything(tmp_path: Path):
     env = FakeEnv()
     with pytest.raises(FileNotFoundError, match="headless-build"):
-        await make(bundle=str(tmp_path / "missing.tgz")).install(env)
+        await make(bundle=str(tmp_path / "missing.tar.gz")).install(env)
     assert env.calls == []
 
 
@@ -175,7 +175,7 @@ def test_unpack_finds_headless_at_the_top_or_in_one_folder(tmp_path: Path, neste
     (root / "skills").mkdir(parents=True)
     (root / "headless.mjs").write_text("// bundle")
     (root / "skills" / "a.md").write_text("skill")
-    tarball = tmp_path / "outpost-headless.tgz"
+    tarball = tmp_path / "outpost-headless.tar.gz"
     with tarfile.open(tarball, "w:gz") as t:
         for p in src.iterdir():
             t.add(p, arcname=p.name)
@@ -204,3 +204,9 @@ def test_context_with_nothing_written_stays_empty(tmp_path: Path):
     ctx = AgentContext()
     make(tmp_path=tmp_path).populate_context_post_run(ctx)
     assert ctx.cost_usd is None and ctx.n_input_tokens is None
+
+
+def test_default_bundle_is_what_headless_build_writes():
+    build = (oa.REPO_ROOT / "scripts" / "headless-build.ts").read_text()
+    assert f'join(DIST, "{oa.BUNDLE_NAME}")' in build, "headless-build writes another name: change BUNDLE_NAME to match"
+    assert oa.DEFAULT_BUNDLE == oa.REPO_ROOT / "dist" / oa.BUNDLE_NAME
