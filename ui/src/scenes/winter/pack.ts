@@ -1,7 +1,8 @@
 // Winter's scene (scene.ts says what a pack is): snow that settles into mounds with two snow forts
 // in them, a cap of it on the top bar, the elves (visitors/elves.ts) who shovel it, build an igloo
 // camp in it (Igloo.tsx; utils/igloo.ts is its shape) and get up to one thing after another until a
-// housewarming brings the igloo down and they build it again.
+// housewarming brings the igloo down and they build it again. The igloo, the toboggan run and the tree
+// raising each come round once every 5 to 10 minutes; the rest as they're picked.
 import { BUILD, FLAG_COLUMN, IGLOO, IGLOO_COLUMNS, IGLOO_HOLDS, WINDOWS, WINDOW_TALL, iglooBase, iglooSpot, roofRow, wantsBuild } from "../../utils/igloo.ts";
 import { snowDepth } from "../../utils/snowdrift.ts";
 import { FORT_COLUMNS, fortSpots, forts } from "../drift.ts";
@@ -22,6 +23,7 @@ import { SKIING } from "./skiing.tsx";
 import { SLEDDING } from "./sledding.tsx";
 import { SNOWMEN } from "./snowmen.tsx";
 import { TOBOGGAN } from "./toboggan.tsx";
+import { TREE } from "./tree.tsx";
 
 // A snow fort, facing right (turned round for the one on the right): its wall, battlements on top
 // with the light on them, and the joints between the blocks. Its bottom row sits a pixel down in the snow.
@@ -65,5 +67,5 @@ export const WINTER: Pack = {
     standing: forts,
   },
   // The igloo's building isn't one of these: it comes first, whenever there's none; the housewarming is how it comes down again.
-  activities: [FIGHT, SLEDDING, SKIING, SNOWMEN, SKATING, COCOA, SCULPTURE, TOBOGGAN, HOUSEWARMING],
+  activities: [FIGHT, SLEDDING, SKIING, SNOWMEN, SKATING, COCOA, SCULPTURE, TOBOGGAN, TREE, HOUSEWARMING],
 };

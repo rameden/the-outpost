@@ -309,6 +309,7 @@ export function TobogganScene({ stage, doing, at: go, rand }: { stage: Stage; do
 export const TOBOGGAN: Activity = {
   name: "toboggan",
   ms: TOBOGGAN_MS,
+  every: [300_000, 600_000],
   can: (stage) => place(stage) != null,
   View: ({ stage, doing, rand }: ViewProps) => {
     const [at] = useState(() => place(stage, rand));
