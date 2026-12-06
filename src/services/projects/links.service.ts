@@ -20,7 +20,7 @@ import { guidanceBlock, repoGuidance } from "./guidance.service.js";
 import { a, w as word } from "../crew/words.service.js";
 import { inside } from "../../utils/paths.js";
 import { campFile } from "../../config/paths.js";
-import type { LinkHook } from "../run/hooks.service.js";
+import type { LinkHook, RepoHooks } from "../run/hooks.service.js";
 
 export const LINKS_PATH = campFile("links.json");
 export type LinkAccess = "read" | "write";
@@ -29,7 +29,11 @@ export type LinkAccess = "read" | "write";
 // campMade: the camp started this project itself (start_project, see newproject.service.ts). With no checks
 // set, the likely ones found there run after a change when they'd run without asking (verify.service.ts).
 // hooks: commands run on the crew's tool calls here: before a tool runs, after an edit (hooks.service.ts).
-export type Link = { name: string; path: string; access: LinkAccess; added: string; files?: number; verify?: string[]; setup?: string[]; hooks?: LinkHook[]; campMade?: boolean };
+// trustedHooks: the sha256 of the repository's own .outpost/hooks.json when you trusted it. Its hooks
+// run only while the file still has that hash (hooks.service.ts).
+// repoHooks: what that file says and whether it's trusted, worked out for the page's state
+// (campstate.service.ts); never saved.
+export type Link = { name: string; path: string; access: LinkAccess; added: string; files?: number; verify?: string[]; setup?: string[]; hooks?: LinkHook[]; trustedHooks?: string; repoHooks?: RepoHooks | null; campMade?: boolean };
 
 // Where links/<name>/ points for the expedition that's running: its own worktree if it has one,
 // else the folder that was linked.
@@ -81,6 +85,15 @@ export function setLinkHooks(name: string, hooks: LinkHook[]): boolean {
   const link = links.find((l) => l.name === name);
   if (!link) return false;
   if (hooks.length) link.hooks = hooks; else delete link.hooks;
+  saveLinks(links);
+  return true;
+}
+// Trusts the repository's .outpost/hooks.json as it is now (its sha256), or stops trusting it (null).
+export function setTrustedHooks(name: string, sha256: string | null): boolean {
+  const links = loadLinks();
+  const link = links.find((l) => l.name === name);
+  if (!link) return false;
+  if (sha256) link.trustedHooks = sha256; else delete link.trustedHooks;
   saveLinks(links);
   return true;
 }
@@ -183,6 +196,9 @@ export function resolveLinked(path: string, mode: "read" | "write"): string | un
   // A repository's own git data (its config and hooks can run programs) is never written by file
   // tools, even in a folder linked with edit access. This includes a worktree's .git file.
   if (mode === "write" && (within.includes(".git") || realWithin.includes(".git"))) throw new Error(`${path} is git's own data, which file tools don't change. Git changes go through your Commit button.`);
+  // Nor the repository's own Outpost settings (.outpost/hooks.json: commands the camp runs once you
+  // trust them), so the crew can't write what runs next. Changing them is the user's to do, by hand.
+  if (mode === "write" && (within.includes(".outpost") || realWithin.includes(".outpost"))) throw new Error(`${path} is the repository's own Outpost settings (.outpost/), which file tools don't change. If it needs changing, say what to change and the user will do it.`);
   if (mode === "write" && isSymlink(abs)) throw new Error(`${path} is a symlink. File tools don't write through symlinks: write to the file it points to, by its own path.`);
   return abs;
 }

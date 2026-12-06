@@ -67,6 +67,8 @@ export function LinkHooks({ link, refresh, open }: { link: Link; refresh: () => 
     try { await api("/api/links/hooks", { name: link.name, hooks: kept.map((h) => ({ ...h, command: h.command.trim(), matcher: (h.event !== "Stop" && h.matcher?.trim()) || undefined })) }); refresh(); } catch (e) { complain(errorText(e)); }
   }
   return (
+    <>
+    {link.repoHooks && <RepoHooksTrust link={link} repo={link.repoHooks} refresh={refresh} open={open} />}
     <details className="checks-edit" open={open ?? !!saved.length}>
       <summary>Hooks on the {w("crew")}'s tool calls{saved.length ? ` (${saved.length})` : ""}</summary>
       <div className="meta">
@@ -87,6 +89,47 @@ export function LinkHooks({ link, refresh, open }: { link: Link; refresh: () => 
       <div className="hook-actions">
         <button type="button" className="btn small" onClick={() => setRows((r) => [...r, blankHook()])}>Add hook</button>
         <button type="button" className="btn small primary" disabled={sameHooks(kept, saved)} onClick={save}>Save hooks</button>
+      </div>
+    </details>
+    </>
+  );
+}
+
+// The hooks a repository declares in its own .outpost/hooks.json: off until you trust the file as it
+// is now (its sha256), and off again once it changes. Trusting is done on this machine only.
+type RepoHooks = NonNullable<Link["repoHooks"]>;
+const REPO_STATE: Record<RepoHooks["state"], string> = { untrusted: "not trusted", trusted: "trusted", changed: "changed since you trusted it", unreadable: "can't be used" };
+export function RepoHooksTrust({ link, repo, refresh, open }: { link: Link; repo: RepoHooks; refresh: () => void; open?: boolean }) {
+  const [busy, setBusy] = useState(false);
+  const needs = repo.state === "untrusted" || repo.state === "changed";
+  async function trust(sha256: string | null) {
+    setBusy(true);
+    try { await api("/api/links/hooks/trust", { name: link.name, sha256 }); refresh(); } catch (e) { complain(errorText(e)); }
+    finally { setBusy(false); }
+  }
+  const label = (e: Hook["event"]) => HOOK_EVENTS.find((x) => x.id === e)?.label ?? e;
+  return (
+    <details className="checks-edit repo-hooks" open={needs || (open ?? false)}>
+      <summary>Hooks in the repository's .outpost/hooks.json ({REPO_STATE[repo.state]})</summary>
+      <div className="meta">
+        {repo.state === "untrusted" && <>This repository declares hooks of its own. They're off until you trust the file as it is now. Then they run by themselves on the {w("crew")}'s tool calls here, always inside the sandbox (never on a machine without one), and they turn off again if the file changes (another branch, someone's edit).</>}
+        {repo.state === "changed" && <>The file has changed since you trusted it, so its hooks are off. Look at what it says now, and trust it again to turn them back on.</>}
+        {repo.state === "trusted" && <>They run by themselves on the {w("crew")}'s tool calls here, inside the sandbox, as long as the file stays as it is.</>}
+        {repo.state === "unreadable" && <>Its hooks are off: {repo.why}.</>}
+        {" "}It's read from the folder you linked, never from a worktree the {w("crew")} is working in.
+      </div>
+      {!!repo.hooks.length && (
+        <ul className="repo-hooks-list">
+          {repo.hooks.map((h, i) => (
+            <li key={i}><span className="meta">{label(h.event)}{h.matcher ? ` · ${h.matcher}` : ""}{h.timeout ? ` · ${h.timeout}s` : ""}</span> <code>{h.command}</code></li>
+          ))}
+        </ul>
+      )}
+      {repo.dropped > 0 && <div className="meta">{repo.dropped} {repo.dropped === 1 ? "entry isn't a hook" : "entries aren't hooks"} the {w("camp")} knows, and {repo.dropped === 1 ? "is" : "are"} left out.</div>}
+      {repo.sha256 && <div className="meta">sha256 <code>{repo.sha256.slice(0, 12)}</code></div>}
+      <div className="hook-actions">
+        {needs && <button type="button" className="btn small primary" disabled={busy} onClick={() => trust(repo.sha256!)}>{repo.state === "changed" ? "Trust it as it is now" : "Trust these hooks"}</button>}
+        {!!link.trustedHooks && <button type="button" className="btn small" disabled={busy} onClick={() => trust(null)}>Stop trusting</button>}
       </div>
     </details>
   );
