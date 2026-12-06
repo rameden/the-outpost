@@ -57,6 +57,32 @@ test("a task that names a function brings up what it calls, a step away", async 
   } finally { r.done(); }
 });
 
+test("an import goes to the file it names, through a re-export under another name, and not to a decoy", async () => {
+  assert.deepEqual(M.parseBindings("import a, { b as c, type D } from './x.js';\nexport { e as f } from \"./y\";\nexport * from './z';"), {
+    imports: [["a", "a", "./x.js"], ["c", "b", "./x.js"], ["D", "D", "./x.js"]], reexports: [["f", "e", "./y", 2]], stars: ["./z"],
+  });
+  const has = new Set(["src/x.ts", "src/y/index.mjs"]);
+  assert.equal(M.resolveSpec("src/a.ts", "./x.js", has), "src/x.ts");
+  assert.equal(M.resolveSpec("src/a.ts", "./y", has), "src/y/index.mjs");
+  assert.equal(M.resolveSpec("src/a.ts", "lodash", has), null);
+  const r = repo({
+    "src/billing/invoice.mjs": "import { round } from '../shared/money/index.mjs';\nexport function invoiceTotal(xs) {\n  return round(xs[0]);\n}\n",
+    "src/shared/money/index.mjs": "export { roundToCent as round } from './rounding.mjs';\n",
+    "src/shared/money/rounding.mjs": "export function roundToCent(amount) {\n  return Math.floor(amount * 100) / 100;\n}\n",
+    "src/shared/math/round.mjs": "export function round(n) {\n  return Math.round(n);\n}\n",
+    "src/other/user.mjs": "import { round } from '../shared/math/round.mjs';\nexport const user = () => round(1);\n",
+  });
+  try {
+    const g = await M.graphOf(r.root, M.storeFor(r.root));
+    const { ranked } = M.rankDefs(g, M.focusOf("invoiceTotal comes out a cent short: amounts should be rounded"));
+    const at = (path: string, name: string) => ranked.findIndex((d) => d.path === path && d.name === name);
+    assert.ok(at("src/shared/money/rounding.mjs", "roundToCent") < at("src/shared/math/round.mjs", "round"), "the round invoice uses comes ahead of the one it doesn't");
+    assert.ok(at("src/shared/money/index.mjs", "round") >= 0, "the re-export is a definition of its own");
+    const { text } = await M.mapOf(r.root, "invoiceTotal comes out a cent short", 6000, { store: M.storeFor(r.root) });
+    assert.match(text, /export \{ roundToCent as round \} from '\.\/rounding\.mjs';/);
+  } finally { r.done(); }
+});
+
 test("the map holds to its budget, by how many definitions it shows", async () => {
   const many: Record<string, string> = {};
   for (let i = 0; i < 40; i++) many[`src/m${i}.ts`] = `export function thing${i}(a: number) { return a + ${i}; }\nexport function other${i}() { return thing${(i + 1) % 40}(1); }\n`;

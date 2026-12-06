@@ -26,7 +26,7 @@ import { createHash } from "node:crypto";
 import { execFile, spawn } from "node:child_process";
 import { promisify } from "node:util";
 import { existsSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { dirname, join, posix, resolve } from "node:path";
 import { openCodeTags, type CodeTags, type StoredTag } from "../../stores/codetags.store.js";
 import { codeIndex, extractTags } from "./tags.service.js";
 import { loadLinks, linkRoot } from "../projects/links.service.js";
@@ -42,11 +42,15 @@ const MAX_FILES = 20_000;      // files in one map's graph
 const MAX_BYTES = 1_000_000;   // a larger blob isn't parsed (as tags.service.ts)
 const READY_MS = 300;          // how long a run waits for the map before it goes without
 const SIG_CHARS = 110;         // a definition's line, cut to this
+const CUT = 0.1;               // a named task's map stops at definitions scoring under this share of the best
+const MIN_SHOWN = 8;           // but shows at least this many
 const HEAD_PREFIX = "head:";
 
 // ---------- The graph ----------
 export type Def = { name: string; kind: string; line: number };
-export type FileTags = { path: string; sha: string; defs: Def[]; refs: Map<string, number> };
+// binds: in JavaScript and TypeScript, a name the file imports, and the file (in the graph) and
+// name it comes from. stars: the files it re-exports everything from.
+export type FileTags = { path: string; sha: string; defs: Def[]; refs: Map<string, number>; binds?: Map<string, { file: string; name: string }>; stars?: string[] };
 export type Graph = { key: string; root: string; files: FileTags[] };
 
 /** HEAD's source files under root: path (relative to root), blob SHA and size. */
@@ -126,13 +130,77 @@ async function buildGraph(root: string, store: CodeTags): Promise<Graph> {
   });
   if (need.length) store.prune();
 
+  // What each JavaScript or TypeScript file imports and re-exports, from its text (kept by blob).
+  const unread = [...new Set(blobs.filter((b) => JS_FILE.test(b.path) && !bindingsOf.has(b.sha)).map((b) => b.sha))];
+  for (let i = 0; i < unread.length; i += 200) {
+    const bytes = await readBlobs(root, unread.slice(i, i + 200));
+    for (const sha of unread.slice(i, i + 200)) bindingsOf.set(sha, parseBindings(bytes.get(sha)?.toString("utf8") ?? ""));
+  }
+  const has = new Set(blobs.map((b) => b.path));
   const files: FileTags[] = [];
   for (const b of blobs) {
     const tags = store.ofFile(storeKey(root, b.path));
     if (!tags) continue;
-    files.push(toFileTags(b.path, b.sha, tags));
+    const f = toFileTags(b.path, b.sha, tags);
+    const raw = bindingsOf.get(b.sha);
+    if (raw) withBindings(f, raw, has);
+    files.push(f);
   }
   return { key, root, files };
+}
+
+// ---------- JavaScript and TypeScript imports ----------
+// Tags find names, not where they come from: invoice.ts using `round` would count as using every
+// `round` in the repo, and `export { roundToCent as round }` defines nothing. So for these files the
+// imports and re-exports are read from the text, and a name imported from a file in the repo goes
+// to that file only, along any chain of re-exports, under the name it has there.
+const JS_FILE = /\.(?:[cm]?[jt]sx?)$/i;
+const EXTS = [".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs"];
+export type RawBindings = { imports: [local: string, orig: string, spec: string][]; reexports: [exported: string, orig: string, spec: string, line: number][]; stars: string[] };
+const bindingsOf = new Map<string, RawBindings>(); // by blob SHA
+
+export function parseBindings(text: string): RawBindings {
+  const out: RawBindings = { imports: [], reexports: [], stars: [] };
+  if (!/\b(?:import|export)\b/.test(text)) return out;
+  const re = /\b(import|export)\s+(?:type\s+)?([^;'"]*?)\s*from\s*['"]([^'"\n]+)['"]/g;
+  for (const m of text.matchAll(re)) {
+    const [, verb, clause, spec] = m;
+    const line = text.slice(0, m.index).split("\n").length;
+    const braces = clause.match(/\{([^}]*)\}/)?.[1];
+    const pairs = (braces ?? "").split(",").map((x) => x.trim().replace(/^type\s+/, "")).filter(Boolean)
+      .map((x) => { const [a, b] = x.split(/\s+as\s+/); return [b ?? a, a] as [string, string]; })
+      .filter(([a, b]) => /^[\w$]+$/.test(a) && /^[\w$]+$/.test(b));
+    if (verb === "import") {
+      const dflt = clause.replace(/\{[^}]*\}/, "").replace(/,/g, " ").trim();
+      if (/^[\w$]+$/.test(dflt)) out.imports.push([dflt, dflt, spec]);
+      for (const [local, orig] of pairs) out.imports.push([local, orig, spec]);
+    } else if (/^\*$/.test(clause.trim())) out.stars.push(spec);
+    else for (const [exported, orig] of pairs) out.reexports.push([exported, orig, spec, line]);
+  }
+  return out;
+}
+
+/** A relative import's file in the repo (./x, ./x.js for x.ts, ./dir for dir/index.ts), or null. */
+export function resolveSpec(from: string, spec: string, has: Set<string>): string | null {
+  if (!spec.startsWith(".")) return null;
+  const base = posix.normalize(posix.join(posix.dirname(from), spec));
+  const stem = base.replace(/\.[cm]?[jt]sx?$/, "");
+  return [base, ...EXTS.map((e) => stem + e), ...EXTS.map((e) => `${base}/index${e}`)].find((c) => has.has(c)) ?? null;
+}
+
+function withBindings(f: FileTags, raw: RawBindings, has: Set<string>): void {
+  const binds = new Map<string, { file: string; name: string }>();
+  for (const [local, orig, spec] of raw.imports) { const file = resolveSpec(f.path, spec, has); if (file) binds.set(local, { file, name: orig }); }
+  for (const [exported, orig, spec, line] of raw.reexports) {
+    const file = resolveSpec(f.path, spec, has);
+    if (!file) continue;
+    if (!f.defs.some((d) => d.name === exported)) f.defs.push({ name: exported, kind: "re-export", line });
+    binds.set(orig, { file, name: orig });
+    f.refs.set(orig, Math.max(f.refs.get(orig) ?? 0, 1));
+  }
+  const stars = raw.stars.map((s) => resolveSpec(f.path, s, has)).filter((x): x is string => !!x);
+  if (binds.size) f.binds = binds;
+  if (stars.length) f.stars = stars;
 }
 
 export function toFileTags(path: string, sha: string, tags: StoredTag[]): FileTags {
@@ -222,7 +290,7 @@ export function rankDefs(g: Graph, focus: Focus): { ranked: Ranked[]; named: boo
 
   // Edges: user → definer, by uses, IDF, and the task.
   const weight = (name: string) => {
-    const ds = definers.get(name)!;
+    const ds = definers.get(name) ?? [0];
     let mul = Math.max(Math.log((n + 1) / (ds.length + (users.get(name) ?? 0))), 0.05);
     if (said(name)) mul *= 10;
     else if (wordScore.has(name)) mul *= 1 + 4 * wordScore.get(name)!;
@@ -230,16 +298,39 @@ export function rankDefs(g: Graph, focus: Focus): { ranked: Ranked[]; named: boo
     if (ds.length > 5) mul *= 0.1; // defined all over: a common method name
     return mul;
   };
-  const edges: [number, number][][] = files.map(() => []);
-  files.forEach((f, i) => {
-    const out = new Map<number, number>();
-    for (const [name, count] of f.refs) {
-      const ds = definers.get(name);
-      if (!ds) continue;
-      const w = weight(name) * Math.sqrt(count);
-      for (const j of ds) if (j !== i) out.set(j, (out.get(j) ?? 0) + w);
+  // Where a name a file uses is defined: the file it's imported from, along re-exports and
+  // `export *`, under the name it has there; else every file that defines a name like it.
+  const index = new Map(files.map((f, i) => [f.path, i]));
+  const definesHere = (j: number, name: string) => files[j].defs.some((d) => d.name === name);
+  const follow = (j: number, name: string, depth: number, via?: number[]): [number, string][] => {
+    via?.push(j);
+    if (definesHere(j, name)) return [[j, name]];
+    const f = files[j], b = f.binds?.get(name);
+    const next = b ? index.get(b.file) : undefined;
+    if (next !== undefined && depth < 6) return follow(next, b!.name, depth + 1, via);
+    for (const s of f.stars ?? []) {
+      const k = index.get(s);
+      if (k === undefined || depth >= 6) continue;
+      const found = follow(k, name, depth + 1, via);
+      if (found.length) return found;
     }
-    edges[i] = [...out];
+    return [];
+  };
+  const targets = (i: number, name: string): [number, string][] => {
+    const b = files[i].binds?.get(name), j = b ? index.get(b.file) : undefined;
+    if (j !== undefined) return follow(j, b!.name, 0);
+    return (definers.get(name) ?? []).map((k) => [k, name] as [number, string]);
+  };
+  // Each file's uses: [definer, its name there, weight].
+  const uses: [number, string, number][][] = files.map((f, i) => {
+    const out: [number, string, number][] = [];
+    for (const [name, count] of f.refs) for (const [j, there] of targets(i, name)) if (j !== i) out.push([j, there, weight(there) * Math.sqrt(count)]);
+    return out;
+  });
+  const edges: [number, number][][] = uses.map((us) => {
+    const out = new Map<number, number>();
+    for (const [j, , w] of us) out.set(j, (out.get(j) ?? 0) + w);
+    return [...out];
   });
 
   // Where the walk restarts: what the task points at.
@@ -260,15 +351,9 @@ export function rankDefs(g: Graph, focus: Focus): { ranked: Ranked[]; named: boo
 
   // Each file's rank flows to the definitions it uses, in proportion to the edge weights.
   const flowed = new Map<string, number>(); // `${file}\0${name}`
-  files.forEach((f, i) => {
-    const total = edges[i].reduce((a, [, w]) => a + w, 0);
-    if (!total) return;
-    for (const [name, count] of f.refs) {
-      const ds = definers.get(name);
-      if (!ds) continue;
-      const each = (rank[i] * weight(name) * Math.sqrt(count)) / total;
-      for (const j of ds) if (j !== i) { const k = `${j}\0${name}`; flowed.set(k, (flowed.get(k) ?? 0) + each); }
-    }
+  uses.forEach((us, i) => {
+    const total = us.reduce((a, [, , w]) => a + w, 0);
+    for (const [j, there, w] of us) { const k = `${j}\0${there}`; flowed.set(k, (flowed.get(k) ?? 0) + (rank[i] * w) / total); }
   });
   // A definition's score: what flowed to it (as a share of the most any got), plus how plainly the
   // task names it. Mixed, not multiplied: a definition the task describes in so many words comes
@@ -276,10 +361,22 @@ export function rankDefs(g: Graph, focus: Focus): { ranked: Ranked[]; named: boo
   const base = (i: number, name: string) => (flowed.get(`${i}\0${name}`) ?? 0) + rank[i] * 0.05; // a little of the file's own rank: an unused definition in a file the task is about still counts
   let most = 0;
   files.forEach((f, i) => { for (const d of f.defs) most = Math.max(most, base(i, d.name)); });
+  // A name the task's own files import from somewhere else: another definition of that name only
+  // looks like the one they use (invoice.ts's `round` is roundToCent, not math's round), so its words don't count.
+  const shadowed = new Set<string>();
+  files.forEach((f, i) => {
+    if (personal[i] < 0.25 || !f.binds) return;
+    for (const [name, b] of f.binds) {
+      const via: number[] = [], j0 = index.get(b.file);
+      if (j0 !== undefined) follow(j0, b.name, 0, via);
+      const real = new Set(via);
+      for (const j of definers.get(name) ?? []) if (!real.has(j)) shadowed.add(`${j}\0${name}`);
+    }
+  });
   const ranked: Ranked[] = [];
   files.forEach((f, i) => {
     for (const d of f.defs) {
-      const ws = wordScore.get(d.name) ?? 0;
+      const ws = shadowed.has(`${i}\0${d.name}`) ? 0 : wordScore.get(d.name) ?? 0;
       ranked.push({ ...d, path: f.path, rank: (most ? base(i, d.name) / most : 0) + (said(d.name) ? 2 : 0) + ws * ws });
     }
   });
@@ -364,7 +461,10 @@ async function lineReader(root: string, g: Graph, paths: string[]): Promise<(pat
 /** The map of one folder for a task, as text within budget (no heading). named: the task pointed at something here. */
 export async function mapOf(root: string, task: string, budget: number, opts: { store?: CodeTags; changed?: string[] } = {}): Promise<{ text: string; named: boolean }> {
   const g = await graphOf(root, opts.store ?? storeFor(root));
-  const { ranked, named } = rankDefs(g, focusOf(task, opts.changed));
+  const all = rankDefs(g, focusOf(task, opts.changed)), named = all.named;
+  // When the task points somewhere, only what scores near the top: past that it's the rest of the
+  // repo, which costs its tokens on every turn and tells the model nothing.
+  const ranked = named ? all.ranked.filter((d, i) => i < MIN_SHOWN || d.rank >= CUT * all.ranked[0].rank) : all.ranked;
   if (!ranked.length) return { text: "", named };
   const top = [...new Set(ranked.slice(0, Math.ceil(budget / 8)).map((d) => d.path))];
   const lineOf = await lineReader(root, g, top);
@@ -461,4 +561,4 @@ export function warmLinked(names?: string[], project?: string): void {
 }
 
 /** For tests: forget the graphs kept in memory. */
-export function resetMaps(): void { graphs.clear(); lines.clear(); }
+export function resetMaps(): void { graphs.clear(); lines.clear(); bindingsOf.clear(); }
