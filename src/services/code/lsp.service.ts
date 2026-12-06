@@ -1,4 +1,4 @@
-// Language servers: errors right after an edit (TypeScript and Python).
+// Language servers: errors right after an edit, and navigation by type (TypeScript, Python, Go, Rust).
 //
 // When a linked folder has it on (link.lsp, off by default), write_file and edit_file there are
 // followed by a word with the folder's language server: the first step of the PostEdit hooks
@@ -9,8 +9,10 @@
 //
 // The servers:
 // - Found, never fetched: the folder's node_modules/.bin (and, for Python, its .venv/bin or
-//   venv/bin), then your PATH. typescript-language-server for TypeScript and JavaScript; pyright,
-//   basedpyright or pylsp for Python.
+//   venv/bin), then your PATH (and, for Go and Rust, the toolchain's own bin folder). typescript-
+//   language-server for TypeScript and JavaScript; pyright, basedpyright or pylsp for Python; gopls
+//   for Go; rust-analyzer for Rust, with build scripts, proc macros and cargo check turned off, since
+//   those compile and run the project's code.
 // - They run project code (tsconfig plugins, a Python environment's packages), so they run in the
 //   sandbox, read-only but for their own cache folders and temp, without the network, with the
 //   environment every command the camp starts gets (childEnv: no keys or tokens) and GOPROXY=off.
@@ -34,9 +36,9 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { childEnv, gitSafeEnv, sandboxed, sandboxKind, type SandboxKind, type SandboxPlan } from "../run/sandbox.service.js";
 import { linkRoot, type Link, type LspFound } from "../projects/links.service.js";
 
-export type Lang = "typescript" | "python";
-export const LANGS: Lang[] = ["typescript", "python"];
-const NAMES: Record<Lang, string> = { typescript: "TypeScript", python: "Python" };
+export type Lang = "typescript" | "python" | "go" | "rust";
+export const LANGS: Lang[] = ["typescript", "python", "go", "rust"];
+export const NAMES: Record<Lang, string> = { typescript: "TypeScript", python: "Python", go: "Go", rust: "Rust" };
 
 const BUDGET_MS = 1_500;      // the most an edit waits for the server's word
 const WORK_MS = 60_000;       // the most a server's work for one edit goes on in the background after that
@@ -56,6 +58,7 @@ const LANGUAGE_ID: Record<string, [Lang, string]> = {
   ".tsx": ["typescript", "typescriptreact"], ".js": ["typescript", "javascript"], ".mjs": ["typescript", "javascript"],
   ".cjs": ["typescript", "javascript"], ".jsx": ["typescript", "javascriptreact"],
   ".py": ["python", "python"], ".pyi": ["python", "python"],
+  ".go": ["go", "go"], ".rs": ["rust", "rust"],
 };
 export const langOf = (file: string): Lang | null => LANGUAGE_ID[extname(file).toLowerCase()]?.[0] ?? null;
 
@@ -63,7 +66,17 @@ const cacheHome = () => process.env.XDG_CACHE_HOME || (process.platform === "dar
 // quietMs: how long the server has to have said nothing more before its word is taken as all of it.
 // noNewsMs: how long after a change with no word about the file it's taken as unchanged
 // (typescript-language-server says nothing when a file had no errors and still has none).
-type Spec = { bins: [string, ...string[]][]; caches: () => string[]; init?: Record<string, unknown>; quietMs: number; noNewsMs: number; markers: string[] };
+// settings: what it's told when it asks for its settings (workspace/configuration), by section.
+// also: where the toolchain puts its own tools, looked in after PATH.
+type Spec = { bins: [string, ...string[]][]; caches: () => string[]; init?: Record<string, unknown>; settings?: Record<string, unknown>; also?: () => string[]; quietMs: number; noNewsMs: number; markers: string[] };
+// rust-analyzer compiles and runs the project's code for build scripts (build.rs), proc macros and
+// cargo check on save: all off, here and whenever it asks for its settings again.
+export const RUST_ANALYZER_SETTINGS = {
+  cargo: { buildScripts: { enable: false } },
+  procMacro: { enable: false },
+  checkOnSave: false,
+  cachePriming: { enable: false },
+};
 const SPECS: Record<Lang, Spec> = {
   typescript: {
     bins: [["typescript-language-server", "--stdio"]],
@@ -82,7 +95,28 @@ const SPECS: Record<Lang, Spec> = {
     noNewsMs: 700,
     markers: ["pyproject.toml", "setup.py", "setup.cfg", "requirements.txt", "Pipfile"],
   },
+  go: {
+    bins: [["gopls"]],
+    // Its own cache and Go's build cache (gopls runs go list); modules are only read (GOPROXY=off).
+    caches: () => [join(cacheHome(), "gopls"), process.env.GOCACHE || join(cacheHome(), "go-build")],
+    also: () => [join(process.env.GOPATH || join(homedir(), "go"), "bin")],
+    quietMs: 300,
+    noNewsMs: 700,
+    markers: ["go.mod", "go.work"],
+  },
+  rust: {
+    bins: [["rust-analyzer"]],
+    caches: () => [],
+    init: RUST_ANALYZER_SETTINGS,
+    settings: { "rust-analyzer": RUST_ANALYZER_SETTINGS },
+    also: () => [join(process.env.CARGO_HOME || join(homedir(), ".cargo"), "bin")],
+    quietMs: 400,
+    noNewsMs: 1_000,
+    markers: ["Cargo.toml"],
+  },
 };
+// The settings a server is started with (for tests).
+export const serverInit = (lang: Lang) => SPECS[lang].init ?? {};
 
 export type Found = { bin: string; args: string[] };
 // A server for `lang` in the folder: its own install first, then PATH.
@@ -92,7 +126,7 @@ export function findServer(lang: Lang, root: string, also: string[] = []): Found
   const path = (process.env.PATH ?? "").split(delimiter).filter(Boolean);
   const names = (b: string) => (process.platform === "win32" ? [`${b}.cmd`, `${b}.exe`, b] : [b]);
   for (const [bin, ...args] of SPECS[lang].bins) {
-    for (const dir of [...local, ...path]) {
+    for (const dir of [...local, ...path, ...(SPECS[lang].also?.() ?? [])]) {
       for (const n of names(bin)) {
         const p = join(dir, n);
         try { if (statSync(p).isFile()) return { bin: p, args }; } catch { /* not here */ }
@@ -108,7 +142,7 @@ const foundCache = new Map<string, { at: number; found: LspFound }>(); // (the p
 export function serversFound(link: Link): LspFound {
   const had = foundCache.get(link.path);
   if (had && Date.now() - had.at < 30_000 && !seams.detect) return had.found;
-  const out: LspFound = { typescript: null, python: null, sandbox: (seams.kind !== undefined ? seams.kind : sandboxKind()) !== null };
+  const out: LspFound = { typescript: null, python: null, go: null, rust: null, sandbox: (seams.kind !== undefined ? seams.kind : sandboxKind()) !== null };
   for (const lang of LANGS) {
     const f = findServer(lang, link.path);
     out[lang] = f ? (f.bin.includes(`${sep}node_modules${sep}`) || f.bin.includes(`${sep}.venv${sep}`) || f.bin.includes(`${sep}venv${sep}`) ? relative(link.path, f.bin).split(sep).join("/") : basename(f.bin)) : null;
@@ -209,7 +243,7 @@ class Rpc {
 
 // ---------- One server ----------
 
-type Diag = { line: number; col: number; message: string; code: string };
+export type Diag = { line: number; col: number; message: string; code: string };
 type Doc = {
   version: number; text: string; langId: string;
   sentAt: number;       // the publish count when it was last sent: a publish after it is about this text
@@ -245,6 +279,7 @@ class Server {
   used = Date.now();
   stderr = "";
   why = "";
+  caps: Record<string, unknown> = {}; // what it said it can do
 
   constructor(readonly key: string, readonly root: string, readonly lang: Lang, found: Found, kind: SandboxKind | null) {
     const env = childEnv({ GOPROXY: "off" });
@@ -272,12 +307,16 @@ class Server {
       clientInfo: { name: "outpost" },
       rootUri: uri, rootPath: root, workspaceFolders: [{ uri, name: basename(root) }],
       capabilities: {
-        textDocument: { synchronization: { dynamicRegistration: false, didSave: false }, publishDiagnostics: { versionSupport: true, relatedInformation: false } },
+        textDocument: {
+          synchronization: { dynamicRegistration: false, didSave: false }, publishDiagnostics: { versionSupport: true, relatedInformation: false },
+          definition: { linkSupport: true }, references: {}, hover: { contentFormat: ["markdown", "plaintext"] },
+        },
         workspace: { configuration: true, workspaceFolders: true },
         window: { workDoneProgress: false },
       },
       initializationOptions: SPECS[lang].init ?? {},
-    }, READY_MS).then(() => {
+    }, READY_MS).then((result: any) => {
+      if (result?.capabilities && typeof result.capabilities === "object") this.caps = result.capabilities;
       this.rpc.notify("initialized", {});
       this.up = true;
       return !this.dead;
@@ -286,7 +325,7 @@ class Server {
   }
 
   private asked(method: string, params: any): unknown {
-    if (method === "workspace/configuration") return (params?.items ?? []).map(() => null);
+    if (method === "workspace/configuration") return (params?.items ?? []).map((i: any) => SPECS[this.lang].settings?.[i?.section] ?? null);
     if (method === "workspace/workspaceFolders") return [{ uri: pathToFileURL(this.root).href, name: basename(this.root) }];
     return null; // client/registerCapability, window/workDoneProgress/create, and the rest
   }
@@ -507,6 +546,7 @@ const stripExt = (p: string) => p.replace(/\.(?:[cm]?[jt]sx?|d\.ts)$/i, "");
 
 // Whether `text` (the file at `from`) imports `target`.
 function imports(from: string, text: string, target: string, lang: Lang, root: string): boolean {
+  if (lang === "go" || lang === "rust") return false; // (packages and crates, not files: the edited file alone)
   if (lang === "typescript") {
     const want = stripExt(target);
     for (const m of text.matchAll(TS_IMPORT)) {
@@ -669,6 +709,115 @@ export function lspBeforeEdit(link: Link, files: string[], tell?: (text: string)
 }
 
 const until = (at: number) => new Promise<void>((done) => { const t = setTimeout(done, Math.max(0, at - Date.now())); t.unref?.(); });
+
+// ---------- Navigation and diagnostics (symbols, find_references, diagnostics) ----------
+//
+// The tools ask the folder's server only when it's on for the folder and allowed to run; a server
+// that isn't up yet is started and given NAV_START_MS, and otherwise they answer from tree-sitter
+// (by name) and say so. Positions in and out are 1-based lines and columns in UTF-16 units, as
+// the protocol counts them; paths are real paths under the server's root.
+
+const NAV_START_MS = 5_000;   // the most a tool waits for a server that's still starting
+const NAV_ASK_MS = 8_000;     // the most one question may take
+const DIAG_MS = 10_000;       // the most diagnostics waits for the server's word on the files
+
+export type Place = { path: string; line: number; col: number };
+export type Nav = {
+  lang: Lang; name: string; root: string;
+  can: { definition: boolean; references: boolean; hover: boolean };
+  // Null when the server didn't answer (in time, or at all); an empty list when it found nothing.
+  definition(abs: string, line: number, col: number): Promise<Place[] | null>;
+  references(abs: string, line: number, col: number): Promise<Place[] | null>;
+  hover(abs: string, line: number, col: number): Promise<string | null>;
+};
+
+const placeOf = (loc: any): Place | null => {
+  const uri = loc?.targetUri ?? loc?.uri;
+  const start = (loc?.targetSelectionRange ?? loc?.range)?.start;
+  if (typeof uri !== "string" || !start) return null;
+  try { return { path: fileURLToPath(uri), line: (start.line ?? 0) + 1, col: (start.character ?? 0) + 1 }; } catch { return null; }
+};
+const placesOf = (r: any): Place[] => (Array.isArray(r) ? r : r ? [r] : []).map(placeOf).filter((p): p is Place => !!p);
+
+// Hover text as one short line: the first code block (the signature), else the first line.
+export function hoverLine(contents: any): string | null {
+  const parts = (Array.isArray(contents) ? contents : [contents]).map((c) => (typeof c === "string" ? c : typeof c?.value === "string" ? (c.language ? "```\n" + c.value + "\n```" : c.value) : "")).filter(Boolean);
+  const text = parts.join("\n\n");
+  const code = /```[^\n]*\n([\s\S]*?)```/.exec(text)?.[1] ?? text;
+  const line = code.split("\n").map((l) => l.trim()).filter(Boolean).join(" ").replace(/\s+/g, " ").trim();
+  return line ? (line.length > 200 ? line.slice(0, 199) + "…" : line) : null;
+}
+
+// The folder's server for files of `lang`, up and ready to be asked; null (and why) when it isn't.
+export async function lspNav(link: Link, lang: Lang, waitMs = NAV_START_MS): Promise<{ nav: Nav } | { why: string }> {
+  if (!lspOn(link)) return { why: "off" };
+  const may = lspAllowed(link);
+  if (!may.ok) return { why: `language servers can't run for links/${link.name}: ${may.why}` };
+  const server = serverFor(link, lang);
+  if (!server) return { why: `there's no ${NAMES[lang]} language server for links/${link.name} (or it failed to start a moment ago)` };
+  const ok = await Promise.race([server.ready, until(Date.now() + waitMs).then(() => null)]);
+  if (ok === null) return { why: `the ${NAMES[lang]} language server for links/${link.name} is still starting; ask again in a moment` };
+  if (!ok) return { why: `the ${NAMES[lang]} language server for links/${link.name} didn't start` };
+  const has = (k: string) => !!server.caps[k];
+  // Each question opens the file as it is on disk first, in turn with any edit's work.
+  const ask = <T>(method: string, abs: string, line: number, col: number, extra: object, out: (r: any) => T): Promise<T | null> => {
+    const real = realOf(abs);
+    return Promise.race([
+      server.serial(async () => {
+        const text = readText(real);
+        if (text === null || server.dead) return null;
+        server.sync(real, text);
+        server.touch();
+        const r = await server.rpc.request(method, { textDocument: { uri: pathToFileURL(real).href }, position: { line: line - 1, character: Math.max(0, col - 1) }, ...extra }, NAV_ASK_MS);
+        return out(r);
+      }).catch(() => null),
+      until(Date.now() + NAV_ASK_MS + 1_000).then(() => null),
+    ]);
+  };
+  return {
+    nav: {
+      lang, name: NAMES[lang], root: server.root,
+      can: { definition: has("definitionProvider"), references: has("referencesProvider"), hover: has("hoverProvider") },
+      definition: (abs, line, col) => ask("textDocument/definition", abs, line, col, {}, placesOf),
+      references: (abs, line, col) => ask("textDocument/references", abs, line, col, { context: { includeDeclaration: false } }, placesOf),
+      hover: (abs, line, col) => ask("textDocument/hover", abs, line, col, {}, (r) => hoverLine(r?.contents)),
+    },
+  };
+}
+
+// The errors the folder's servers report now in `files` (real or not; each opened as it is on
+// disk). Files with no server for their language are left out. Null for a language whose server
+// isn't up, with why.
+export type DiagReport = { lang: Lang; name: string; root: string; errors: Map<string, Diag[]>; late: string[] };
+export async function lspDiagnostics(link: Link, files: string[], budgetMs = DIAG_MS): Promise<(DiagReport | { lang: Lang; why: string })[]> {
+  const byLang = new Map<Lang, string[]>();
+  for (const f of files) { const l = langOf(f); if (l) byLang.set(l, [...(byLang.get(l) ?? []), realOf(f)]); }
+  const by = Date.now() + budgetMs;
+  return Promise.all([...byLang].map(async ([lang, abs]) => {
+    const got = await lspNav(link, lang, Math.max(0, by - Date.now()));
+    if ("why" in got) return { lang, why: got.why };
+    const server = pool.get(`${got.nav.root}\u0000${lang}`);
+    if (!server || server.dead) return { lang, why: `the ${NAMES[lang]} language server for links/${link.name} stopped` };
+    const done = await Promise.race([
+      server.serial(async () => {
+        const docs: [string, Doc][] = [];
+        for (const f of abs.slice(0, MAX_OPEN)) { const t = readText(f); if (t !== null) { const d = server.sync(f, t); if (d) docs.push([f, d]); } }
+        return { docs, settled: await server.settle(docs.map(([, d]) => d), by) };
+      }).catch(() => null),
+      until(by + 500).then(() => null),
+    ]);
+    server.touch();
+    const errors = new Map<string, Diag[]>();
+    const late: string[] = [];
+    const docs = done?.docs ?? abs.slice(0, MAX_OPEN).map((f) => [f, server.docs.get(f)] as [string, Doc | undefined]);
+    for (const [f, d] of docs) {
+      // Settled: every file has been heard from, or has gone quiet since (its errors unchanged).
+      if (!d || d.seen < 0 || (!done?.settled && d.seen <= d.sentAt)) { late.push(f); continue; }
+      errors.set(f, d.errors);
+    }
+    return { lang, name: NAMES[lang], root: server.root, errors, late };
+  }));
+}
 
 // ---------- Stopping ----------
 

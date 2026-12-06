@@ -28,7 +28,7 @@ export function toMcpContent(out: ToolOutput) {
 // together set out in a queue, and five file reads are five round trips. dispatch is on the list
 // because quests are built to run side by side (the camp's own limit on quests at once still
 // holds); the rest only read (process_output moves only its caller's own place in the output). Anything that writes, runs a command, or asks you stays one at a time.
-export const SIDE_BY_SIDE = new Set(["dispatch", "dispatch_helper", "read_file", "view_file", "list_dir", "glob", "grep", "outline", "symbols", "find_references", "process_output", "process_list", "git", "pull_request", "recall", "jira", "linear"]);
+export const SIDE_BY_SIDE = new Set(["dispatch", "dispatch_helper", "read_file", "view_file", "list_dir", "glob", "grep", "outline", "symbols", "find_references", "diagnostics", "process_output", "process_list", "git", "pull_request", "recall", "jira", "linear"]);
 
 // One call, as whoever is serving the tools knows it: id is the name `before` gave it.
 export type CampCall = { id: string; name: string; input: unknown };

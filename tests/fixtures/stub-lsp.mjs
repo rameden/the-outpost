@@ -3,15 +3,75 @@
 // - A line with ERR(message) is an error there; WARN(message) a warning.
 // - A line that imports "./x" is an error if x (open, or else on disk) has a line with BREAK(message).
 // After any change it publishes every open file, after STUB_LSP_DELAY_MS (default 10). It appends
-// "start <pid>" to STUB_LSP_LOG, if set, when it starts.
-import { appendFileSync, readFileSync } from "node:fs";
-import { dirname, resolve } from "node:path";
+// "start <pid>" to STUB_LSP_LOG, if set, when it starts, and "init <initializationOptions>".
+// With STUB_LSP_ASK_CONFIG=<section> it asks for that section's settings once initialized, and logs
+// "config <answer>".
+// Navigation, by rule (so it differs from finding names): references to a word are the word, in
+// every .ts/.js/.py file under the root, and in a file that imports it `as` another name, that name;
+// its definition is the first line that declares it (function/class/const/let/type/interface/def);
+// hover says "(stub) <word>: <its declaring line>". STUB_LSP_NO_NAV=1 leaves all three out.
+import { appendFileSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 const delay = Number(process.env.STUB_LSP_DELAY_MS ?? 10);
 if (process.env.STUB_LSP_LOG) appendFileSync(process.env.STUB_LSP_LOG, `start ${process.pid}\n`);
 const docs = new Map(); // uri → { version, text }
 let buf = Buffer.alloc(0);
+let root = "";
+const log = (line) => { if (process.env.STUB_LSP_LOG) appendFileSync(process.env.STUB_LSP_LOG, line + "\n"); };
+
+const files = () => {
+  const out = [];
+  const walk = (dir) => {
+    for (const n of readdirSync(dir)) {
+      if (n === "node_modules" || n.startsWith(".")) continue;
+      const p = join(dir, n);
+      if (statSync(p).isDirectory()) walk(p); else if (/\.(ts|js|py)$/.test(n)) out.push(p);
+    }
+  };
+  if (root) walk(root);
+  return out.sort();
+};
+const linesOf = (abs) => textOf(pathToFileURL(abs).href).split("\n");
+const wordAt = (uri, pos) => {
+  const line = textOf(uri).split("\n")[pos.line] ?? "";
+  let a = pos.character, b = pos.character;
+  while (a > 0 && /\w/.test(line[a - 1])) a--;
+  while (b < line.length && /\w/.test(line[b])) b++;
+  return line.slice(a, b);
+};
+const range = (line, character, len) => ({ start: { line, character }, end: { line, character: character + len } });
+const DECL = (w) => new RegExp(`\\b(?:function|class|const|let|type|interface|def)\\s+${w}\\b`);
+function declOf(word) {
+  for (const f of files()) {
+    const lines = linesOf(f);
+    for (let i = 0; i < lines.length; i++) {
+      const m = DECL(word).exec(lines[i]);
+      if (m) return { uri: pathToFileURL(f).href, line: i, character: lines[i].indexOf(word, m.index), text: lines[i].trim() };
+    }
+  }
+  return null;
+}
+function referencesOf(word, includeDeclaration) {
+  const out = [];
+  const decl = declOf(word);
+  for (const f of files()) {
+    const lines = linesOf(f);
+    const names = [word];
+    for (const l of lines) { const m = new RegExp(`\\b${word}\\s+as\\s+(\\w+)`).exec(l); if (m) names.push(m[1]); }
+    lines.forEach((l, i) => {
+      for (const n of names) {
+        for (const m of l.matchAll(new RegExp(`\\b${n}\\b`, "g"))) {
+          const uri = pathToFileURL(f).href;
+          if (!includeDeclaration && decl && decl.uri === uri && decl.line === i && decl.character === m.index) continue;
+          out.push({ uri, range: range(i, m.index, n.length) });
+        }
+      }
+    });
+  }
+  return out;
+}
 
 const send = (msg) => {
   const body = Buffer.from(JSON.stringify({ jsonrpc: "2.0", ...msg }));
@@ -45,7 +105,24 @@ const publishAll = () => {
 
 function handle(msg) {
   const { method, params, id } = msg;
-  if (method === "initialize") return send({ id, result: { capabilities: { textDocumentSync: 1 } } });
+  if (method === undefined && id === "cfg") return log(`config ${JSON.stringify(msg.result)}`);
+  if (method === "initialize") {
+    root = params.rootUri ? fileURLToPath(params.rootUri) : "";
+    log(`init ${JSON.stringify(params.initializationOptions ?? null)}`);
+    const nav = process.env.STUB_LSP_NO_NAV ? {} : { definitionProvider: true, referencesProvider: true, hoverProvider: true };
+    return send({ id, result: { capabilities: { textDocumentSync: 1, ...nav } } });
+  }
+  if (method === "initialized" && process.env.STUB_LSP_ASK_CONFIG) return send({ id: "cfg", method: "workspace/configuration", params: { items: [{ section: process.env.STUB_LSP_ASK_CONFIG }] } });
+  if (method === "textDocument/references") return send({ id, result: referencesOf(wordAt(params.textDocument.uri, params.position), params.context?.includeDeclaration) });
+  if (method === "textDocument/definition") {
+    const d = declOf(wordAt(params.textDocument.uri, params.position));
+    return send({ id, result: d ? [{ uri: d.uri, range: range(d.line, d.character, 1) }] : [] });
+  }
+  if (method === "textDocument/hover") {
+    const w = wordAt(params.textDocument.uri, params.position);
+    const d = declOf(w);
+    return send({ id, result: d ? { contents: { kind: "markdown", value: "```typescript\n(stub) " + w + ": " + d.text + "\n```" } } : null });
+  }
   if (method === "shutdown") return send({ id, result: null });
   if (method === "exit") process.exit(0);
   if (method === "textDocument/didOpen") { docs.set(params.textDocument.uri, { version: params.textDocument.version, text: params.textDocument.text }); publishAll(); }
