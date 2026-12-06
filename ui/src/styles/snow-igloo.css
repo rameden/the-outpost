@@ -1,0 +1,42 @@
+/* The elves' igloo camp (scenes/Ground.tsx draws it, scenes/winter/Igloo.tsx what moves at it): its doorways
+   are in shadow and its window glows; the crew build it, passing blocks up a ladder; the flag flies
+   one way and the other, smoke curls from the stovepipe, and now and then an elf looks out. It takes
+   no clicks and sits with the visitors. */
+.snow-hole { fill: var(--snow-hole); }
+.snow-shade { fill: var(--snow-rim); } /* its shaded side and the joints between its blocks ('d' in utils/igloo.ts) */
+.snow-ice { fill: #a9d6ef; }            /* its ice ('i') */
+.snow-glow { fill: #ffc861; }           /* the lit window ('w') */
+.snow-pipe { fill: #5b5f66; }           /* the stovepipe ('p') */
+:root { --snow-hole: #50627c; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --snow-hole: #0f1722; } }
+:root[data-theme="dark"] { --snow-hole: #0f1722; }
+.snow-igloo-life { position: fixed; inset: 0; overflow: hidden; pointer-events: none; z-index: 15; }
+/* The crew (scenes/winter/Igloo.tsx): the pieces from scenes.css, placed in this layer. They walk and climb
+   smoothly to where they're wanted next. */
+.snow-igloo-life .scene-visitor, .snow-igloo-life .scene-say, .snow-igloo-life .scene-lob { position: absolute; }
+.igloo-hand { transition: --at-x .5s linear, --at-y .9s linear; }
+/* A block of snow, as it's cut, heaped, and passed from hand to hand. */
+.igloo-cube { position: absolute; width: 9px; height: 6px; background: var(--snow-body); box-shadow: inset -2px -2px 0 var(--snow-rim); }
+.scene-lob-ball.igloo-cube { left: -4px; bottom: -3px; width: 9px; height: 6px; }
+/* The ladder against the camp's end: two rails, and rungs every three pixels' height. */
+.igloo-ladder { position: absolute; width: 21px; margin-left: -10px; box-sizing: border-box; border: solid #7a4a22; border-width: 0 3px; transition: height .9s linear;
+  background: repeating-linear-gradient(to top, transparent 0 6px, #7a4a22 6px 9px); }
+/* The foreman's plan on a stick in the snow. */
+.igloo-plan { position: absolute; width: 24px; height: 18px; margin-left: -12px; box-sizing: border-box; border: 3px solid #7a4a22; background-color: #2f5fa8;
+  background-image: linear-gradient(#cfe4ff 0 1px, transparent 1px), linear-gradient(90deg, #cfe4ff 0 1px, transparent 1px); background-size: 6px 6px; }
+.igloo-plan::after { content: ""; position: absolute; left: 6px; top: 12px; width: 3px; height: 12px; background: #7a4a22; }
+.igloo-flag, .igloo-head { position: absolute; width: 0; height: 0; }
+.igloo-flag svg { position: absolute; left: 0; bottom: 0; }
+.igloo-flag .flag-1 { opacity: 0; }
+.igloo-flag.flying .flag-0 { animation: flag-a .9s steps(1) infinite; }
+.igloo-flag.flying .flag-1 { animation: flag-b .9s steps(1) infinite; }
+@keyframes flag-a { 0% { opacity: 1; } 50% { opacity: 0; } }
+@keyframes flag-b { 0% { opacity: 0; } 50% { opacity: 1; } }
+.igloo-head svg { position: absolute; left: 0; bottom: 0; animation: igloo-peek .3s steps(3) both; }
+@keyframes igloo-peek { from { clip-path: inset(100% 0 0 0); } to { clip-path: inset(0 0 0 0); } }
+/* Smoke from the stovepipe once it's done: three puffs rising and fading, a little after each other. */
+.igloo-smoke { position: absolute; width: 0; height: 0; }
+.igloo-smoke i { position: absolute; left: -3px; bottom: 0; width: 6px; height: 6px; background: #c9d3dc; opacity: 0; animation: igloo-smoke 3s steps(10) infinite; }
+.igloo-smoke i:nth-child(2) { animation-delay: 1s; }
+.igloo-smoke i:nth-child(3) { animation-delay: 2s; }
+@keyframes igloo-smoke { 0% { opacity: .9; transform: translate(0, 0) scale(.6); } 50% { transform: translate(5px, -18px) scale(1); } 100% { opacity: 0; transform: translate(-2px, -36px) scale(1.5); } }

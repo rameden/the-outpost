@@ -4,7 +4,7 @@
 import { act, cleanup, render } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { Doing, Stage } from "../scene.ts";
-import { castleAt, stageWith } from "../winter/snow.fixtures.ts";
+import { iglooAt, stageWith } from "../winter/snow.fixtures.ts";
 import { FINALE, SAYS } from "./finale.tsx";
 import { xOf } from "../bits.fixtures.ts";
 
@@ -23,11 +23,11 @@ function doings(stage: Stage) {
 }
 const beats = (n: number) => { for (let i = 0; i < n; i++) act(() => { vi.advanceTimersByTime(500); }); };
 const text = () => document.body.textContent ?? "";
-const stand = () => stageWith(castleAt({ left: 300, right: 420, built: 60, rows: 60 }));
+const stand = () => stageWith(iglooAt({ left: 300, right: 420, built: 60, rows: 60 }));
 
 test("it's the ending: it can go once the stage stands whole, and takes about a minute at most", () => {
   expect(FINALE.can(stageWith(null))).toBe(false);
-  expect(FINALE.can(stageWith(castleAt({ done: false })))).toBe(false);
+  expect(FINALE.can(stageWith(iglooAt({ done: false })))).toBe(false);
   expect(FINALE.can(stand())).toBe(true);
   expect(FINALE.ending).toBe(true);
   expect(FINALE.share).toBeGreaterThan(1);

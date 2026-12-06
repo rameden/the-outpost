@@ -1,7 +1,7 @@
 /* What a scene's visitors get up to in its drift (scenes/scene.ts): the layer each activity is drawn
    in, and the pieces they share (scenes/bits.tsx): a visitor, what it says, something lobbed. Winter's
-   activities' own looks are in snow-mounds.css, snow-contest.css and snow-siege.css; its castle's in
-   snow-castle.css. Nothing here takes a click. */
+   activities' own looks are in snow-mounds.css, snow-contest.css and snow-cocoa.css; its igloo camp's in
+   snow-igloo.css. Nothing here takes a click. */
 .scene-play { position: fixed; inset: 0; overflow: hidden; pointer-events: none; z-index: 15; }
 .scene-play > *, .scene-play .scene-visitor, .scene-play .scene-say, .scene-play .scene-lob { position: absolute; }
 
