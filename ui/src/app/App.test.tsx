@@ -116,7 +116,7 @@ test("the trail map and the constellation are in the Views menu too: it or /trai
   fireEvent.keyDown(screen.getByRole("dialog", { name: /^Trail map/ }), { key: "Escape" });
   act(() => say({ do: "command", name: "constellation" }));
   expect(screen.getByRole("dialog", { name: /^Memory constellation/ })).toBeTruthy();
-  fireEvent.click(screen.getByRole("tab", { name: "List", hidden: true }));
+  fireEvent.click(screen.getByRole("tab", { name: "By member", hidden: true }));
   expect(screen.queryByRole("dialog", { name: /^Memory constellation/ })).toBeNull();
   expect(screen.queryByRole("region", { name: /^Memory constellation/ })).toBeNull();
 });

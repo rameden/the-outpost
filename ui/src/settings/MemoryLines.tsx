@@ -61,6 +61,10 @@ function Place({ m, S, refresh, waiting }: { m: MemoryPlace; S: CampState; refre
     setBusy("");
   };
   const lists = m.kind !== "about";
+  // A crew member's memory goes by the name, emoji and colour they have now (the pack that's on).
+  const c = m.kind === "agent" ? (S.characters ?? []).find((x) => `agent:${x.id}` === m.where) : undefined;
+  const name = c ? `${c.name}'s memory` : m.name;
+  const emoji = c?.emoji ?? m.emoji;
   const [found, setFound] = useState("");
   const find = async () => {
     setBusy("find"); setError(""); setFound("");
@@ -73,9 +77,9 @@ function Place({ m, S, refresh, waiting }: { m: MemoryPlace; S: CampState; refre
     setBusy("");
   };
   return (
-    <section className={cx("mem-place", m.kind === "agent" && cClass(m.name.replace(/'s memory$/, "")))} aria-label={m.name}>
+    <section className={cx("mem-place", m.kind === "agent" && cClass(c?.name ?? m.name.replace(/'s memory$/, "")))} aria-label={name}>
       <div className="mem-place-head">
-        <h4>{m.emoji ? `${m.emoji} ` : ""}{m.name}</h4>
+        <h4>{emoji ? `${emoji} ` : ""}{name}</h4>
         <span className={cx("mem-meter", m.unloaded > 0 ? "over" : full >= 80 && "near")} title={lists ? `A prompt loads up to ${m.limit.toLocaleString()} characters of notes: the newest, and older ones that bear on the request.` : `A prompt loads the newest ${m.limit.toLocaleString()} characters.`}>
           <span className="mem-bar"><span style={{ width: `${full}%` }} /></span>
           {m.size.toLocaleString()} of {m.limit.toLocaleString()} characters
@@ -137,17 +141,18 @@ function AboutYou({ m, S, refresh }: { m: MemoryPlace; S: CampState; refresh: ()
 }
 
 // The lines themselves, for the Memory page: what's waiting, you, each crew member's own memory
-// and each project's notes. member: only that crew member's (their id).
+// and each project's notes. where: only that place ("about", "agent:<id>", "project:<id>"), as
+// Memory → By member shows one; what changed on its own is shown above it there, not here.
 // onOpenInbox: where what's waiting for you is answered (Activity → Inbox); here it's a count and the way there.
-export function MemoryLines({ S, refresh, member, onOpenInbox }: { S: CampState; refresh: () => void; member?: string; onOpenInbox?: () => void }) {
+export function MemoryLines({ S, refresh, where, onOpenInbox }: { S: CampState; refresh: () => void; where?: string; onOpenInbox?: () => void }) {
   const places = S.memory ?? [];
   // (Changes to the rules are shown with the place they're for, below.)
-  const waiting = (S.memoryProposals ?? []).filter((p) => p.kind !== "rule" && (!member || (p.where ?? "") === `agent:${member}`));
-  const about = member ? undefined : places.find((p) => p.kind === "about");
-  const shown = places.filter((p) => p.kind !== "about" && (!member || p.where === `agent:${member}`));
+  const waiting = (S.memoryProposals ?? []).filter((p) => p.kind !== "rule" && (!where || (p.where ?? "") === where));
+  const about = !where || where === "about" ? places.find((p) => p.kind === "about") : undefined;
+  const shown = places.filter((p) => p.kind !== "about" && (!where || p.where === where));
   return (
     <>
-      {!member && <AutoChanges auto={S.memoryAuto} refresh={refresh} />}
+      {!where && <AutoChanges auto={S.memoryAuto} refresh={refresh} />}
       {waiting.length > 0 && (
         <section aria-label="Waiting for you">
           <h4 className="set-sub">Waiting for you <span className="count needs">{waiting.length}</span></h4>
