@@ -20,12 +20,13 @@ import { readJsonFile, writeJsonAtomic } from "../../utils/atomic.js";
 import { emit } from "../run/events.service.js";
 import { alwaysSkills, learning } from "../outposts/settings.service.js";
 import { DAY_MS as DAY } from "../../utils/time.js";
+import { campDir, campFile, skillsDir } from "../../config/paths.js";
 
 const join = posix.join;
-const SKILLS_DIR = "skills";
+const SKILLS_DIR = skillsDir();
 export const ARCHIVE_DIR = join(SKILLS_DIR, "_archive");
-export const USAGE_PATH = join("camp", "skill-usage.json");
-export const BACKUP_DIR = join("camp", "skill-backups");
+export const USAGE_PATH = campFile("skill-usage.json");
+export const BACKUP_DIR = campDir("skill-backups");
 export const KEEP_BACKUPS = 5;
 const NAME_RE = /^[a-z0-9]+(-[a-z0-9]+)*$/;
 // Whose skills: each folder under skills/ (or the archive) that isn't a pile of its own (_pending, _archive).
@@ -53,7 +54,7 @@ function load(): UsageFile {
   }
   return { skills, ...(typeof kept?.lastPass === "string" ? { lastPass: kept.lastPass } : {}), ...(kept?.last ? { last: kept.last } : {}) };
 }
-const save = (f: UsageFile) => { mkdirSync("camp", { recursive: true }); writeJsonAtomic(USAGE_PATH, f); };
+const save = (f: UsageFile) => { mkdirSync(campDir(), { recursive: true }); writeJsonAtomic(USAGE_PATH, f); };
 const fresh = (now: number): SkillRecord => ({ reads: 0, always: 0, since: new Date(now).toISOString(), state: "active" });
 
 const livePath = (key: string) => join(SKILLS_DIR, key, "SKILL.md");

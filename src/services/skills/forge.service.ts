@@ -13,11 +13,12 @@ import type { Tool } from "../../tools/tools.tool.js";
 import { emit } from "../run/events.service.js";
 import { noteSkillCreated } from "./curator.service.js";
 import { a, w } from "../crew/words.service.js";
+import { campFile, skillsDir } from "../../config/paths.js";
 // Paths inside the camp are written with forward slashes on every system (Windows takes them too),
 // so what the crew and the page are shown reads the same everywhere.
 const join = posix.join;
 
-const SKILLS_DIR = "skills";
+const SKILLS_DIR = skillsDir();
 const PENDING_DIR = join(SKILLS_DIR, "_pending");
 // Who a skill can belong to, as of now (crew members can be added while the camp runs).
 const owners = () => ["shared", "quartermaster", ...Object.keys(ROSTER)];
@@ -192,7 +193,7 @@ export function withdrawSkill(owner: string, name: string, hash?: string): "remo
 
 // ---------- Skills you turned down ----------
 // Remembered so the retro doesn't draft the same how-to again next week.
-export const PASSED_PATH = "camp/skills-passed.json";
+export const PASSED_PATH = campFile("skills-passed.json");
 const MAX_PASSED = 80;
 export type PassedSkill = { owner: string; name: string; description: string; when: string };
 export function passedSkills(): PassedSkill[] {
