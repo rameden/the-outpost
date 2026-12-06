@@ -209,7 +209,7 @@ test("every prompt: identity, crew, memory, recent sessions; streamed with conte
   // Three blocks, each a cache breakpoint: what stays the same between runs, what's steady for
   // this crew member and project, then what moves with the task.
   assert.equal(second.body.system.length, 3);
-  assert.match(second.body.system[0].text, /You are the Scribe[\s\S]*## Your skills/);
+  assert.match(second.body.system[0].text, /You are the Scribe[\s\S]*## Using what you remember\n[^\n]*say which in one line[^\n]*follow the user and the docs[\s\S]*## Your skills/, "how to use memory: once, in the cached part");
   assert.doesNotMatch(second.body.system[0].text, /## Your memory|Who are you\?/, "nothing that changes between runs sits in the cached part");
   assert.equal(second.body.system[0].text, api.seen.at(-2)!.body.system[0].text, "the fixed part is byte-for-byte the same as the run before, so it's read from the cache");
   assert.ok(second.body.system.every((b: any) => b.cache_control?.type === "ephemeral"));

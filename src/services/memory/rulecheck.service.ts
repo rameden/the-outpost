@@ -3,7 +3,8 @@
 // Held and broke come from the learning review, which is off unless you turn it on (Settings →
 // Skills → Learning), so most runs get none and a rule's health says only whether it bore on runs.
 // This fills the gap cheaply: the smallest model is shown the run's rules, its request, its tool
-// calls and the start of its reply, and says which rules held and which broke, in the review's own
+// calls and its reply (the start and the end of each when it's long: utils/text.ts's headTail, so
+// what a long run ended with isn't cut off), and says which rules held and which broke, in the review's own
 // <rules_check> form. It looks at a run:
 //   - when you corrected it (a follow-up that reads as a correction, a steer, a stop: the same
 //     corrections the rule engine counts against a rule, isCorrection in evidence.store.ts);
@@ -14,6 +15,7 @@
 
 import { healthLines, type HealthLine } from "../../stores/rulehealth.store.js";
 import { isCorrection, onEvidence } from "../../stores/evidence.store.js";
+import { headTail } from "../../utils/text.js";
 import type { Rule } from "../../stores/rules.store.js";
 import { loadRules } from "../../stores/rules.store.js";
 import { allQuests } from "../../stores/questlog.store.js";
@@ -63,13 +65,15 @@ const SYSTEM =
   "<rules_check>\nr_0123456789: held\n</rules_check>\nAn empty block is a fine answer.";
 
 const cut = (text: string, n: number) => { const t = String(text ?? "").trim(); return t.length > n ? `${t.slice(0, n - 1)}…` : t; };
-// Pure: what the small model is sent about a run.
+// Pure: what the small model is sent about a run. The request is cut at its end (what was asked comes
+// first); the steps and the reply keep their start and their end, since a long run's last steps and
+// the end of its reply are where it says what it did.
 export function checkPrompt(run: Pick<CheckRun, "task" | "summary" | "reply">, rules: readonly CheckRule[]): string {
   return [
     `## The rules\n${rules.slice(0, CHECK_CAPS.rules).map((r) => `- ${r.id}: ${cut(r.text, CHECK_CAPS.rule).replace(/\s+/g, " ")}`).join("\n")}`,
     `## The request\n${cut(run.task, CHECK_CAPS.task) || "(none)"}`,
-    `## The steps (its tool calls)\n${cut(run.summary, CHECK_CAPS.summary) || "(no tool calls)"}`,
-    `## The start of its reply\n${cut(run.reply, CHECK_CAPS.reply) || "(no reply)"}`,
+    `## The steps (its tool calls)\n${headTail(run.summary, CHECK_CAPS.summary) || "(no tool calls)"}`,
+    `## Its reply\n${headTail(run.reply, CHECK_CAPS.reply) || "(no reply)"}`,
   ].join("\n\n");
 }
 

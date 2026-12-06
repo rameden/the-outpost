@@ -122,10 +122,21 @@ test("the inputs are capped", async () => {
   const { calls, ask } = asker();
   await s.maybeCheckRules(aRun({ task: "T".repeat(5000), summary: "S".repeat(9000), reply: "R".repeat(5000) }), RULE_SET, ask, { why: "down" });
   const p = calls[0].prompt;
-  const longest = (ch: string) => Math.max(...(p.match(new RegExp(`${ch}+`, "g")) ?? [""]).map((m) => m.length));
-  assert.ok(longest("T") < s.CHECK_CAPS.task && longest("T") > 1000);
-  assert.ok(longest("S") < s.CHECK_CAPS.summary && longest("S") > 2000);
-  assert.ok(longest("R") < s.CHECK_CAPS.reply && longest("R") > 500);
+  // Every run of the letter, added up: a cut that keeps the start and the end leaves two.
+  const count = (ch: string) => (p.match(new RegExp(`${ch}{10,}`, "g")) ?? []).reduce((n, m) => n + m.length, 0);
+  assert.ok(count("T") < s.CHECK_CAPS.task && count("T") > 1000);
+  assert.ok(count("S") < s.CHECK_CAPS.summary && count("S") > 2000);
+  assert.ok(count("R") < s.CHECK_CAPS.reply && count("R") > 500);
+});
+
+test("a long run's last steps and the end of its reply reach the check: the start and the end are kept, the middle marked", () => {
+  const summary = Array.from({ length: 200 }, (_, i) => `read_file {"path":"src/part${i}.ts"}`).join("\n") + `\nedit_file {"path":"src/pager.ts","fix":"off-by-one in nextPage"}`;
+  const reply = "I looked through the pager. ".repeat(60) + "In the end I committed the fix and opened a pull request without running the tests.";
+  const p = s.checkPrompt({ task: "Fix the pager", summary, reply }, [{ id: "r_tests", text: "Run the tests before opening a pull request" }]);
+  assert.match(p, /read_file \{"path":"src\/part0\.ts"\}/, "the first step");
+  assert.match(p, /off-by-one in nextPage/, "the last step, which the head-only cut lost");
+  assert.match(p, /## Its reply\n[\s\S]*without running the tests\./, "the end of the reply");
+  assert.match(p, /… \d+ characters left out …/);
 });
 
 test("with no correction or thumbs-down, a run is checked only when the sample picks it", async () => {
