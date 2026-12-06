@@ -96,7 +96,10 @@ export function countFiles(root: string, cap = 50_000): number {
 }
 
 // Link a folder. Returns the link (an existing one for the same folder is reused and updated).
-export function addLink(rawPath: string, access: LinkAccess = "read", campRoot = process.cwd()): Link {
+// A bench run (bench.service.ts) is in a throwaway container, where the task's folder is often the
+// home folder (/root). There, and only there, these may be linked too; credential folders still can't.
+const benchLinkable = (real: string) => [canon(HOME), "/root"].includes(real);
+export function addLink(rawPath: string, access: LinkAccess = "read", campRoot = process.cwd(), opts: { bench?: boolean } = {}): Link {
   const expanded = rawPath.trim().replace(/^['"]|['"]$/g, "").replace(/^~(?=$|[\\/])/, HOME);
   if (!isAbsolute(expanded)) throw new Error(isWindows
     ? "Use the folder's full path, e.g. C:\\Users\\you\\Projects\\site (in Explorer: Shift + right-click, Copy as path)."
@@ -104,7 +107,7 @@ export function addLink(rawPath: string, access: LinkAccess = "read", campRoot =
   if (!existsSync(expanded)) throw new Error(`There's no folder at ${expanded}.`);
   const real = canon(expanded); // (on Windows: the full name, not a short one like RUNNER~1, so it matches what git says)
   if (!statSync(real).isDirectory()) throw new Error(`${expanded} is a file, not a folder. Attach files with Files… instead.`);
-  if (unlinkable(real, canon(HOME), undefined, undefined, canon(tmpdir()))) {
+  if (!(opts.bench && benchLinkable(real)) && unlinkable(real, canon(HOME), undefined, undefined, canon(tmpdir()))) {
     throw new Error(`For safety, ${real} can't be linked (system, home, or credential folder). Link a specific project folder instead.`);
   }
   if (inside(real, canon(campRoot))) throw new Error("That folder is already inside the outpost's folder; reference it with @path instead.");
