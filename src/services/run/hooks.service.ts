@@ -73,7 +73,7 @@ import { campHooksSaved } from "../outposts/settings.service.js";
 import { outpostDir } from "../../config/paths.js";
 import { w } from "../crew/words.service.js";
 import { emit } from "./events.service.js";
-import { CLAUDE_SETTINGS_FILES, CLAUDE_SETTINGS_PATH, claudeHooksOf } from "./claudehooks.service.js";
+import { CLAUDE_SETTINGS_FILES, CLAUDE_SETTINGS_PATH, NOT_EDITS, claudeHooksOf } from "./claudehooks.service.js";
 import { sandboxAvailable, type SandboxPlan } from "./sandbox.service.js";
 import { lspBeforeEdit, lspOn, lspWarm, type LspEdit } from "../code/lsp.service.js";
 import { getProc } from "./procs.service.js";
@@ -509,8 +509,10 @@ export function hooked(t: Tool, me: Me, self?: string): Tool {
 }
 
 // A hook that names the tools it's for, by matcher: the only kind a call that names no folder
-// runs (an MCP tool's call is the run's, in the folders it has worked in).
-const namesTools = (h: RunningHook) => (h.event === "PreToolUse" || h.event === "PostToolUse") && !!h.matcher?.trim() && h.matcher.trim() !== "*";
+// runs (an MCP tool's call is the run's, in the folders it has worked in). A matcher for every tool
+// doesn't name any: "*", ".*", and NOT_EDITS (what a Claude Code catch-all PostToolUse becomes).
+const EVERY_TOOL = new Set(["*", ".*", NOT_EDITS]);
+const namesTools = (h: RunningHook) => (h.event === "PreToolUse" || h.event === "PostToolUse") && !!h.matcher?.trim() && !EVERY_TOOL.has(h.matcher.trim());
 
 // ---------- What a run changed, for its Stop hooks ----------
 

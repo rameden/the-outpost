@@ -13,6 +13,7 @@ import { enterSandbox, NEEDS_SH, REPO } from "../../../tests/helpers/sandbox.ts"
 const camp = enterSandbox("hooks");
 const { cleanHooks, matches, readOutcome, runHook, hooked, hooksOf, linksOf, hookSandbox, repoHooksOf, preCompactHooks, campHooksFor, campHooks, CAMP_HOOK_EVENTS } = await import("./hooks.service.ts");
 const { setCampHooks } = await import("../outposts/settings.service.ts");
+const { NOT_EDITS } = await import("./claudehooks.service.ts");
 const { addLink, removeLink, setLinkHooks, setTrustedHooks, loadLinks, findLink } = await import("../projects/links.service.ts");
 const { startProc, stopProc, resetProcsForTests } = await import("./procs.service.ts");
 const { onEvent } = await import("./events.service.ts");
@@ -231,6 +232,8 @@ test("PostToolUse: an MCP tool names no folder, so it runs the hooks that name i
   setLinkHooks(link.name, [
     { event: "PostToolUse", matcher: "mcp__github__.*", command: mark("named") },
     { event: "PostToolUse", command: mark("every") }, // for every tool: only for calls in the folder
+    { event: "PostToolUse", matcher: ".*", command: mark("dotstar") }, // every tool too, written as a pattern
+    { event: "PostToolUse", matcher: NOT_EDITS, command: mark("notedits") }, // a Claude Code catch-all, translated
   ]);
   const mcp = hooked({ def: { name: "mcp__github__create_issue", description: "", input_schema: { type: "object" } }, run: async () => "issue #7" } as any, me, "artificer");
   // A run that hasn't worked in the folder: none.
@@ -242,7 +245,8 @@ test("PostToolUse: an MCP tool names no folder, so it runs the hooks that name i
     return mcp.run!({ title: "x" });
   })));
   assert.match(out, /^issue #7\n\n\[From a hook in .+\]\nnamed ran$/);
-  assert.deepEqual(readFileSync(marks, "utf8").trim().split("\n"), ["every write_file", "named mcp__github__create_issue"]);
+  // The catch-alls ran for the call in the folder (NOT_EDITS skips the edit itself), never for the MCP tool.
+  assert.deepEqual(readFileSync(marks, "utf8").trim().split("\n").sort(), ["dotstar write_file", "every write_file", "named mcp__github__create_issue"]);
 });
 
 // ---------- Stop: what a run changed ----------
