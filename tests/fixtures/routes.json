@@ -113,6 +113,7 @@
   {"method":"POST","path":"/api/links/remove","match":"exact","public":false,"keyInAddress":false,"thisMachineOnly":false},
   {"method":"POST","path":"/api/login","match":"exact","public":true,"keyInAddress":false,"thisMachineOnly":false},
   {"method":"POST","path":"/api/login/link","match":"exact","public":false,"keyInAddress":false,"thisMachineOnly":false},
+  {"method":"POST","path":"/api/mcp/reconnect","match":"exact","public":false,"keyInAddress":false,"thisMachineOnly":false},
   {"method":"POST","path":"/api/memory/","match":"prefix","public":false,"keyInAddress":false,"thisMachineOnly":false},
   {"method":"POST","path":"/api/memory/about","match":"exact","public":false,"keyInAddress":false,"thisMachineOnly":false},
   {"method":"GET","path":"/api/memory/archived","match":"exact","public":false,"keyInAddress":false,"thisMachineOnly":false},

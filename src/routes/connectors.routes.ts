@@ -1,4 +1,4 @@
-// Connectors: Google Calendar (with the address Google sends you back to), Jira, Linear, Figma and Slack.
+// Connectors: Google Calendar (with the address Google sends you back to), Jira, Linear, Figma, Slack and MCP servers.
 
 import { w as word } from "../services/crew/words.service.js";
 import { attachTicket } from "../services/run/attachments.service.js";
@@ -9,6 +9,7 @@ import { uploadSaver, type TicketTracker } from "../services/integrations/tracke
 import { TRACKERS, trackerNamed } from "../services/integrations/trackers.service.js";
 import { FigmaError, checkFigma, connectFigma, disconnectFigma } from "../services/integrations/figma.service.js";
 import { SlackSetupError, saveSlack } from "../services/integrations/slack.service.js";
+import { reconnect as reconnectMcp } from "../services/integrations/mcp.service.js";
 import { refuse, send } from "../utils/http.js";
 import { sent, text, whole } from "../utils/body.js";
 import { PORT, fromHere } from "../services/outposts/here.service.js";
@@ -110,4 +111,12 @@ export const connectorsRoutes: Route[] = [
   // check it still works ({ check: true }), or unlink it ({ disconnect: true }). The crew reads
   // designs with its own tools; nothing here reads a file.
   post("/api/figma", whole, async ({ res, body }) => send(res, 200, body.disconnect ? disconnectFigma() : body.check ? await checkFigma() : await connectFigma(body)), { fails: figmaFault }),
+
+  // An MCP server (camp/mcp.json, mcp.service.ts) started again ({ name }): after you change its
+  // entry, or when it's stuck. Gives back its status, connected or with the error.
+  post("/api/mcp/reconnect", { name: text }, async ({ res, body }) => {
+    const st = await reconnectMcp(body.name);
+    if (!st) throw refuse(404, `There's no MCP server called "${body.name}" in camp/mcp.json.`);
+    return send(res, 200, st);
+  }),
 ];

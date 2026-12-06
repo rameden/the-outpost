@@ -23,22 +23,25 @@
 // does what they say: windows.ts (which window a link opens in, or whether it goes to the
 // system's browser), places.ts (where a window was left), menu.ts (the menus), quitting.ts
 // (what to say before a quit that would cut a run off), contextmenu.ts (what a right-click on a
-// page offers: spelling fixes, cut, copy and paste), theme.ts (the title bar's light or dark),
+// page offers: spelling fixes, cut, copy and paste), find.ts (Edit → Find's bar), recover.ts (a
+// page that crashes or hangs), theme.ts (the title bar's light or dark),
 // starting.ts (the page to look at while the chart starts), shellpath.ts and log.ts.
 
 import { spawn, type ChildProcess } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import net from "node:net";
 import { dirname, join, resolve } from "node:path";
-import { BrowserWindow, Menu, app, clipboard, dialog, ipcMain, nativeTheme, screen, session, shell, type WebContents } from "electron";
+import { BrowserWindow, Menu, WebContentsView, app, clipboard, dialog, ipcMain, nativeTheme, screen, session, shell, type WebContents } from "electron";
 import { STARTED_BY } from "./checkout.ts";
 import { contextTemplate } from "./contextmenu.ts";
+import { askFrom, barBounds, FIND_CHANNEL, findBarPage, FOUND_CHANNEL, type FindTell } from "./find.ts";
 import { openLog, type Log } from "./log.ts";
 import { dockTemplate, menuTemplate, PAGE_CHANNEL } from "./menu.ts";
 import { startingBackground, startingPage, STARTING_SIZE } from "./starting.ts";
 import { appearanceFor, THEME_CHANNEL, type Appearance } from "./theme.ts";
 import { placeFor, readPlaces, type Place, type Places, type Size } from "./places.ts";
 import { hubTokenIn, quitWarning, stopsIn, type Stop } from "./quitting.ts";
+import { afterGone, goneLine, KEEPS_GOING, NOT_ANSWERING } from "./recover.ts";
 import { loginPath } from "./shellpath.ts";
 import { blankWent, chartAddressIn, navigate, permitted, popup, signInHash } from "./windows.ts";
 
@@ -230,13 +233,167 @@ function openOutpost(port: number, url: string, shown?: () => void) {
   relist();
 }
 
+// ---------- Every page: right-clicks, crashes and hangs ----------
+
+// A right-click: Electron opens no menu of its own (contextmenu.ts).
+function rightClicks(contents: WebContents) {
+  contents.on("context-menu", (_ev, at) => {
+    const items = contextTemplate(at, {
+      replace: (word) => contents.replaceMisspelling(word),
+      learn: (word) => contents.session.addWordToSpellCheckerDictionary(word),
+      copyLink: (url) => clipboard.writeText(url),
+    });
+    const win = BrowserWindow.fromWebContents(contents);
+    if (items.length && win) Menu.buildFromTemplate(items).popup({ window: win });
+  });
+}
+
+// A page that crashes is reloaded, unless it keeps crashing; one that hangs gets a box offering to
+// reload it, which goes away by itself if the page comes back (recover.ts). Only a window's own
+// page: not the find bar over it.
+function recovers(contents: WebContents) {
+  const id = contents.id;
+  let gone: number[] = [];
+  let waiting: AbortController | null = null;
+  const pageOf = () => {
+    const win = BrowserWindow.fromWebContents(contents);
+    return win && !win.isDestroyed() && win.webContents === contents ? win : null;
+  };
+
+  contents.on("render-process-gone", (_e, d) => {
+    const win = pageOf();
+    if (!win) return;
+    waiting?.abort();
+    const { does, remember } = afterGone(d.reason, gone, Date.now());
+    gone = remember;
+    note(goneLine(win.getTitle(), d.reason, d.exitCode, does));
+    if (does.act === "reload") contents.reload();
+    else if (does.act === "ask") {
+      void dialog.showMessageBox(win, { type: "warning", message: KEEPS_GOING.message, detail: KEEPS_GOING.detail(d.reason), buttons: KEEPS_GOING.buttons, defaultId: 0, cancelId: 1 })
+        .then(({ response }) => {
+          if (win.isDestroyed()) return;
+          if (response === 0) { gone = []; contents.reload(); } else win.close();
+        });
+    }
+  });
+
+  contents.on("unresponsive", () => {
+    const win = pageOf();
+    if (!win || waiting) return;
+    const stop = new AbortController();
+    waiting = stop;
+    note(`The page in "${win.getTitle()}" stopped responding.`);
+    void dialog.showMessageBox(win, { type: "warning", message: NOT_ANSWERING.message, detail: NOT_ANSWERING.detail, buttons: NOT_ANSWERING.buttons, defaultId: 0, cancelId: 0, signal: stop.signal })
+      .then(({ response }) => {
+        if (waiting === stop) waiting = null;
+        if (stop.signal.aborted || win.isDestroyed() || response !== 1) return;
+        // Stopped, and render-process-gone reloads it (as "killed"): a hung page can't be reloaded as it is.
+        contents.forcefullyCrashRenderer();
+      });
+  });
+  contents.on("responsive", () => {
+    if (!waiting) return;
+    waiting.abort();
+    waiting = null;
+    const win = pageOf();
+    note(`The page in "${win?.getTitle() ?? id}" is responding again.`);
+  });
+}
+
+// ---------- Find in the page (find.ts) ----------
+
+// The find bar over each window that has one open, and what was last looked for in each (so ⌘G
+// finds it again after the bar is closed).
+type Bar = { view: WebContentsView; close: () => void };
+const bars = new Map<BrowserWindow, Bar>();
+const lookedFor = new WeakMap<BrowserWindow, string>();
+
+function tellBar(bar: Bar, tell: FindTell) {
+  if (!bar.view.webContents.isDestroyed()) bar.view.webContents.send(FOUND_CHANNEL, tell);
+}
+
+// Edit → Find…, Find Next, Find Previous, for the window in front. Next and Previous with no bar
+// open open it, on what was looked for last.
+function findInFront(how: "open" | "next" | "previous") {
+  const win = BrowserWindow.getFocusedWindow();
+  if (!win || win.isDestroyed()) return;
+  const bar = bars.get(win);
+  const text = lookedFor.get(win) ?? "";
+  if (how === "open" || !bar) { openBar(win); return; }
+  if (text) win.webContents.findInPage(text, { forward: how === "next", findNext: false });
+}
+
+function openBar(win: BrowserWindow) {
+  const open = bars.get(win);
+  if (open) { open.view.webContents.focus(); tellBar(open, { do: "focus", text: "" }); return; }
+
+  const contents = win.webContents;
+  const view = new WebContentsView({ webPreferences: { ...SAFE, preload: join(__dirname, "findbar.cjs") } });
+  view.setBackgroundColor("#00000000");
+  view.webContents.on("will-navigate", (e) => e.preventDefault());
+  view.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
+
+  const place = () => {
+    if (win.isDestroyed()) return;
+    const [width, height] = win.getContentSize();
+    view.setBounds(barBounds({ width, height }));
+  };
+  const found = (_e: unknown, r: Electron.Result) => {
+    if (typeof r.matches === "number") tellBar(bar, { do: "found", active: r.activeMatchOrdinal, total: r.matches });
+  };
+  // The page going somewhere else (or reloading) takes the bar with it.
+  const left = (e: { isMainFrame: boolean; isSameDocument: boolean }) => { if (e.isMainFrame && !e.isSameDocument) close(); };
+  const close = () => {
+    if (bars.get(win) !== bar) return;
+    bars.delete(win);
+    win.off("resize", place);
+    win.off("closed", close);
+    if (!contents.isDestroyed()) {
+      contents.off("found-in-page", found);
+      contents.off("did-start-navigation", left);
+      contents.stopFindInPage("keepSelection");
+    }
+    if (!win.isDestroyed()) { win.contentView.removeChildView(view); contents.focus(); }
+    if (!view.webContents.isDestroyed()) view.webContents.close();
+  };
+  const bar: Bar = { view, close };
+  bars.set(win, bar);
+
+  win.contentView.addChildView(view);
+  place();
+  win.on("resize", place);
+  win.once("closed", close);
+  contents.on("found-in-page", found);
+  contents.on("did-start-navigation", left);
+  view.webContents.once("did-finish-load", () => {
+    view.webContents.focus();
+    tellBar(bar, { do: "focus", text: lookedFor.get(win) ?? "" });
+  });
+  void view.webContents.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(findBarPage(win === chartWin))}`);
+}
+
+// What a bar asks (findbar.ts). Only a bar this file opened is heard.
+function watchFind() {
+  ipcMain.on(FIND_CHANNEL, (e, said: unknown) => {
+    const mine = [...bars].find(([, b]) => b.view.webContents === e.sender);
+    const ask = askFrom(said);
+    if (!mine || !ask) return;
+    const [win, bar] = mine;
+    if (ask.do === "close") { bar.close(); return; }
+    lookedFor.set(win, ask.text);
+    if (win.isDestroyed()) return;
+    if (!ask.text) { win.webContents.stopFindInPage("clearSelection"); tellBar(bar, { do: "found", active: 0, total: 0 }); return; }
+    win.webContents.findInPage(ask.text, { forward: ask.forward, findNext: ask.fresh });
+  });
+}
+
 // ---------- The menus ----------
 
 // The menu bar, from desktop/menu.ts. macOS lists the open windows under Window itself; elsewhere
 // the template lists the outposts' windows, so it's built again as they open, close and are named.
 function setMenus() {
   const outposts = [...outpostWins.values()].filter((w) => !w.isDestroyed()).map((w) => ({ name: w.getTitle() || "Outpost", show: () => show(w) }));
-  Menu.setApplicationMenu(Menu.buildFromTemplate(menuTemplate(process.platform, { chart: openChart, outposts, log: showLog, browser: browserInFront })));
+  Menu.setApplicationMenu(Menu.buildFromTemplate(menuTemplate(process.platform, { chart: openChart, outposts, log: showLog, browser: browserInFront, find: findInFront })));
 }
 // View → Browser: the outpost window in front shows or hides its Browser section (as /browser
 // does there). With the star chart in front, or no window, there's none to do it in.
@@ -466,18 +623,8 @@ if (!app.requestSingleInstanceLock()) {
   // macOS keeps an app open with no windows (the Dock brings the chart back); elsewhere it closes.
   app.on("window-all-closed", () => { if (process.platform !== "darwin") app.quit(); });
   app.on("activate", () => { if (!BrowserWindow.getAllWindows().some((w) => w.isVisible())) openChart(); });
-  // A right-click on any page, in any window (popups too): Electron opens no menu of its own.
-  app.on("web-contents-created", (_e, contents) => {
-    contents.on("context-menu", (_ev, at) => {
-      const items = contextTemplate(at, {
-        replace: (word) => contents.replaceMisspelling(word),
-        learn: (word) => contents.session.addWordToSpellCheckerDictionary(word),
-        copyLink: (url) => clipboard.writeText(url),
-      });
-      const win = BrowserWindow.fromWebContents(contents);
-      if (items.length && win) Menu.buildFromTemplate(items).popup({ window: win });
-    });
-  });
+  // Every page, in any window (popups too): its right-click menu, and what's done when it crashes or hangs.
+  app.on("web-contents-created", (_e, contents) => { rightClicks(contents); recovers(contents); });
 
   void app.whenReady().then(async () => {
     session.defaultSession.setPermissionRequestHandler((_wc, permission, answer, details) => answer(permitted(permission, details.requestingUrl)));
@@ -486,6 +633,7 @@ if (!app.requestSingleInstanceLock()) {
     log.say(`Outpost started from ${BUNDLE ?? "a terminal (npm run app)"}, on the checkout at ${ROOT}.`);
     loadPlaces();
     watchThemes();
+    watchFind();
     // The bundle carries the icon itself; started any other way, the Dock is handed it here.
     try { app.dock?.setIcon(ICON); } catch (e) { note(`The Dock keeps the icon it has: ${e instanceof Error ? e.message : String(e)}`); }
     setAbout();

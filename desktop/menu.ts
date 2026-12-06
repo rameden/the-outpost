@@ -16,6 +16,7 @@ export type MenuDoes = {
   outposts: { name: string; show: () => void }[]; // the outposts' windows that are open (listed where the system doesn't list them itself)
   log: () => void;                                // open the app's log (desktop/log.ts)
   browser: () => void;                            // show or hide the Browser section of the outpost window in front
+  find: (how: "open" | "next" | "previous") => void; // find in the page in front (desktop/find.ts)
 };
 
 // View → Browser reaches the page this way: main.ts sends "browser" on PAGE_CHANNEL to the outpost
@@ -46,7 +47,13 @@ export function menuTemplate(platform: NodeJS.Platform, does: MenuDoes): Item[] 
   const edit: Item = { label: "Edit", submenu: [
     { role: "undo", accelerator: "CmdOrCtrl+Z" }, { role: "redo", accelerator: "Shift+CmdOrCtrl+Z" }, line,
     { role: "cut", accelerator: "CmdOrCtrl+X" }, { role: "copy", accelerator: "CmdOrCtrl+C" }, { role: "paste", accelerator: "CmdOrCtrl+V" },
-    { role: "pasteAndMatchStyle", accelerator: "Shift+CmdOrCtrl+V" }, { role: "selectAll", accelerator: "CmdOrCtrl+A" },
+    { role: "pasteAndMatchStyle", accelerator: "Shift+CmdOrCtrl+V" }, { role: "selectAll", accelerator: "CmdOrCtrl+A" }, line,
+    // Electron has no find of its own: these open the app's find bar over the page (desktop/find.ts).
+    { label: "Find", submenu: [
+      { label: "Find…", accelerator: "CmdOrCtrl+F", click: () => does.find("open") },
+      { label: "Find Next", accelerator: "CmdOrCtrl+G", click: () => does.find("next") },
+      { label: "Find Previous", accelerator: "Shift+CmdOrCtrl+G", click: () => does.find("previous") },
+    ] },
   ] };
   const view: Item = { label: "View", submenu: [
     { label: "Browser", click: does.browser }, line, // no key: /browser is the page's own way
