@@ -113,6 +113,17 @@ test("a repository's own hooks: off until trusted as the file is, and asked agai
   await waitFor(() => expect(posts).toContainEqual({ path: "/api/links/hooks/trust", body: { name: "site", sha256: null } }));
 });
 
+test("a repository's Claude Code hooks: the translated list and what was left out, trusted with from: claude", async () => {
+  const sha256 = "c".repeat(64);
+  const claudeHooks = { state: "untrusted", sha256, hooks: [{ event: "PostEdit", command: "npx prettier --write", matcher: "edit_file" }], dropped: 1, skipped: [".claude/settings.json: SessionStart: \"hello\": SessionStart is the camp's own"] };
+  render(<FoldersPage S={withLinks({ links: [{ name: "site", path: "/Users/me/site", access: "write", files: 1, claudeHooks }] } as Partial<CampState>)} refresh={() => {}} onAttachLink={() => {}} />);
+  expect(screen.getByText(/Claude Code hooks in the repository's \.claude\/settings\.json \(not trusted\)/)).toBeTruthy();
+  expect(screen.getByText("npx prettier --write")).toBeTruthy();
+  expect(screen.getByText(/SessionStart is the camp's own/)).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Trust these hooks" }));
+  await waitFor(() => expect(posts).toContainEqual({ path: "/api/links/hooks/trust", body: { name: "site", sha256, from: "claude" } }));
+});
+
 test("errors after an edit: off until turned on, and allowed without the sandbox only where there's none", async () => {
   const site = (lsp?: object) => withLinks({ links: [{ name: "site", path: "/Users/me/site", access: "write", ...(lsp ? { lsp } : {}), lspFound: { typescript: "typescript-language-server", python: null, sandbox: false } }] } as unknown as Partial<CampState>);
   const { unmount } = render(<FoldersPage S={site()} refresh={() => {}} onAttachLink={() => {}} />);

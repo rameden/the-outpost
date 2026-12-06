@@ -11,6 +11,7 @@ import { allTurns } from "../stores/threads.store.js";
 import { projectPayoff } from "../services/reports/reports.service.js";
 import { addLink, cleanCommands, findLink, removeLink, setLinkCommands, setLinkHooks, setLinkLsp, setTrustedHooks } from "../services/projects/links.service.js";
 import { cleanHooks, REPO_HOOKS_PATH, repoHooksOf } from "../services/run/hooks.service.js";
+import { CLAUDE_SETTINGS_PATH, claudeHooksOf } from "../services/run/claudehooks.service.js";
 import { listening, moveChoices, moveOut } from "../services/outposts/handover.service.js";
 import { history, conversationEvents, addProject, updateProject, renameProject, removeProject, setDefaultProject, orderProjects, renameConversation, moveConversation, removeConversation, addCategory, renameCategory, removeCategory, fileInCategory, fileConversation, projectOf, getProject, searchConversations, forkConversation, cleanSettings, GENERAL } from "../services/projects/conversations.service.js";
 import { approvalLevel, loosensApproval } from "../services/outposts/settings.service.js";
@@ -244,19 +245,23 @@ export const projectsRoutes: Route[] = [
     if (ok) emit({ type: "changed", what: "links" });
     return send(res, ok ? 200 : 404, { ok });
   }),
-  // Trusting the hooks a repository declares in .outpost/hooks.json: the file as you saw it (its
-  // sha256), so one that changed since isn't trusted by mistake. They run as you without asking, so
-  // trusting is done on this machine only; from anywhere else you can stop trusting them.
-  post("/api/links/hooks/trust", { name: text, sha256: sent }, ({ req, res, body }) => {
+  // Trusting the hooks a repository declares in .outpost/hooks.json (or, from "claude", the Claude
+  // Code hooks in its .claude/settings.json): as you saw them (their sha256), so ones that changed
+  // since aren't trusted by mistake. They run as you without asking, so trusting is done on this
+  // machine only; from anywhere else you can stop trusting them.
+  post("/api/links/hooks/trust", { name: text, sha256: sent, from: optionalText }, ({ req, res, body }) => {
     const link = findLink(body.name);
     if (!link) return send(res, 404, { ok: false });
+    const from = body.from === "claude" ? "claude" : "outpost";
     const sha256 = typeof body.sha256 === "string" && /^[0-9a-f]{64}$/.test(body.sha256) ? body.sha256 : null;
-    if (sha256 && sha256 !== link.trustedHooks && !fromHere(req)) throw refuse(403, onlyHere("A repository's hooks are trusted", "From here you can stop trusting them."));
+    const trusted = from === "claude" ? link.trustedClaudeHooks : link.trustedHooks;
+    if (sha256 && sha256 !== trusted && !fromHere(req)) throw refuse(403, onlyHere("A repository's hooks are trusted", "From here you can stop trusting them."));
     if (sha256) {
-      const now = repoHooksOf(link);
-      if (!now || now.state === "unreadable" || now.sha256 !== sha256) throw refuse(409, `links/${link.name}/${REPO_HOOKS_PATH} isn't the file you looked at any more${now ? "" : " (it's gone)"}. Look at it again before trusting it.`);
+      const now = from === "claude" ? claudeHooksOf(link) : repoHooksOf(link);
+      const path = from === "claude" ? CLAUDE_SETTINGS_PATH : REPO_HOOKS_PATH;
+      if (!now || now.state === "unreadable" || now.sha256 !== sha256) throw refuse(409, `links/${link.name}/${path} isn't what you looked at any more${now ? "" : " (its hooks are gone)"}. Look at it again before trusting it.`);
     }
-    const ok = setTrustedHooks(body.name, sha256);
+    const ok = setTrustedHooks(body.name, sha256, from);
     if (ok) emit({ type: "changed", what: "links" });
     return send(res, ok ? 200 : 404, { ok });
   }),
