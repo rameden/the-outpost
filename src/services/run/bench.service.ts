@@ -30,7 +30,7 @@ export const CONTAINER_MARKER = "/.dockerenv";
 // Outpost's own folder: the checkout, or where a bundle was unpacked (B2). Its skills/ go into the camp.
 const CODE_ROOT = resolve(import.meta.dirname, "..", "..", "..");
 
-export type BenchOptions = { link?: string; cmdTimeoutSec?: number; budgetUsd?: number; trajectory?: string };
+export type BenchOptions = { link?: string; cmdTimeoutSec?: number; budgetUsd?: number; trajectory?: string; model?: string };
 
 // Why a bench run won't start here, or null when it may. God mode in a throwaway container is the
 // point; on a laptop it would be every command the model thinks of, run as you.
@@ -75,13 +75,15 @@ export function enterBench(o: BenchOptions = {}, env: NodeJS.ProcessEnv = proces
   return dir;
 }
 
-// Inside the camp, once enterBench has moved there: god mode, the budget, the task's folder linked
-// for writing. Returns the link's name, when there is one.
+// Inside the camp, once enterBench has moved there: god mode, the budget, the model every crew
+// member runs on, the task's folder linked for writing. Returns the link's name, when there is one.
 export async function setUpBench(o: BenchOptions): Promise<string | undefined> {
-  const { setApprovalLevel, setBudgetUsd } = await import("../outposts/settings.service.js");
+  const { setAgentSettings, setApprovalLevel, setBudgetUsd } = await import("../outposts/settings.service.js");
   const { addLink } = await import("../projects/links.service.js");
+  const { CREW_IDS } = await import("../crew/crew.service.js");
   setApprovalLevel("god");
   if (o.budgetUsd) setBudgetUsd(o.budgetUsd);
+  if (o.model) for (const id of CREW_IDS) setAgentSettings(id, { model: o.model });
   return o.link ? addLink(o.link, "write", process.cwd(), { bench: true }).name : undefined;
 }
 
