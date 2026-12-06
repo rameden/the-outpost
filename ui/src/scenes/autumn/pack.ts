@@ -13,6 +13,8 @@ import { CRITTERS, SQUIRREL } from "../../visitors/critters.ts";
 import type { Pack } from "../scene.ts";
 // Its looks, loaded with it (scenes/packs.ts).
 import "../../styles/autumn.css";
+import "../../styles/autumn-apples.css";
+import { APPLE_PICKING } from "./apples.tsx";
 
 // The leaves' colours (as --decor-bit-1 … 4 in styles/decorations.css, which the falling ones take),
 // scattered a pixel at a time through the pile.
@@ -42,5 +44,5 @@ export const AUTUMN: Pack = {
     clear: "Rake", clearing: "Raking…", clearTitle: "Rake: call the critters out to rake the leaves up", clearingTitle: "The critters are out raking", clearNone: "No leaves to rake",
     away: "Blow", goingAway: "Blowing…", awayTitle: "Blow: blow the leaves away", goingAwayTitle: "The leaves are blowing away",
   },
-  activities: [],
+  activities: [APPLE_PICKING],
 };
