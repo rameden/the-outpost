@@ -2,7 +2,7 @@
 // (just the sun: it is nobody's), and every outpost a planet on a contour line of its own, in the
 // order they come, so one more outpost takes the next line out and nothing else moves.
 
-import { startOf } from "../components/MaeSystem.tsx";
+import { startOf } from "../components/OutpostSystem.tsx";
 
 const FIRST = 66, APART = 40; // the first line's distance from the sun, and the gap between lines
 const FEWEST = 3;             // lines drawn at least, so a chart with one outpost still has its map

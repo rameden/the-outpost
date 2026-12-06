@@ -1,4 +1,4 @@
-// Orbit: the camp at rest (components/MaeSystem.tsx), grown to fill the screen and wired to what
+// Orbit: the camp at rest (components/OutpostSystem.tsx), grown to fill the screen and wired to what
 // the crew is really doing. The Quartermaster is the sun and everyone else circles it on their own
 // contour line, as on the blank page, but here nothing is acted out: a planet lights up while its
 // crew member is working, carries a moon for each quest they have out, and shows what they're doing
@@ -48,7 +48,7 @@
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent as ReactPointerEvent } from "react";
 import { api, errorText, storeGet, storeSet } from "../services/api.service.ts";
-import { contour, contourPoints, LAP, MARKS, stretch, TAIL } from "../components/MaeSystem.tsx";
+import { contour, contourPoints, LAP, MARKS, stretch, TAIL } from "../components/OutpostSystem.tsx";
 import { Icon } from "../components/bits.tsx";
 import { CostumeArt } from "../components/Costume.tsx";
 import { useSeason } from "../stores/themes.store.ts";

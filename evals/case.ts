@@ -79,7 +79,7 @@ setBudgetUsd(c.budgetUsd ?? Number(process.env.EVAL_CASE_BUDGET ?? 2));
 const linkPaths: Record<string, string> = {};
 const makeLink = async (name: string, files: Record<string, string | Buffer>, verify?: string[]) => {
   const { addLink, setLinkVerify } = await import("../src/services/projects/links.service.ts");
-  const linkPath = join(realpathSync.native(mkdtempSync(join(tmpdir(), "mae-eval-link-"))), name);
+  const linkPath = join(realpathSync.native(mkdtempSync(join(tmpdir(), "outpost-eval-link-"))), name);
   mkdirSync(linkPath);
   put(linkPath, files);
   const git = (...args: string[]) => spawnSync("git", ["-c", "user.name=eval", "-c", "user.email=eval@example.invalid", ...args], { cwd: linkPath, stdio: "ignore" });

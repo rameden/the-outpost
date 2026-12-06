@@ -29,10 +29,10 @@ import { VoiceOn } from "../context/VoiceOn.tsx";
 import { FileViewer } from "../components/FileViewer.tsx";
 import { TrackerTicket, type TicketStart } from "../components/JiraPage.tsx";
 import type { TicketAt, Tracker } from "../utils/tracker.ts";
-import { MaeTicketDialog } from "../components/MaeTicketDialog.tsx";
+import { OutpostTicketDialog } from "../components/OutpostTicketDialog.tsx";
 import { DraftTicketsDialog } from "../components/DraftTicketsDialog.tsx";
 import { RatePage } from "../components/RatePage.tsx";
-import { closeDrafting, closeTicket as closeMaeTicket, loadTickets, useTickets } from "../stores/tickets.store.ts";
+import { closeDrafting, closeTicket as closeOutpostTicket, loadTickets, useTickets } from "../stores/tickets.store.ts";
 import { MemoryHome } from "../components/MemoryHome.tsx";
 import { ActivityPage } from "../components/ActivityPage.tsx";
 import { runningCount } from "../feed/reducer.ts";
@@ -489,8 +489,8 @@ export function App({ store }: { store: FeedStore }) {
       )}</Presence>
       {/* An Outpost ticket, and turning a note or a plan into tickets: opened from the Tickets page, a note, a plan card or a conversation. */}
       <Presence>{tickets.showing && S && (
-        <OverlayBoundary key={"key" in tickets.showing ? tickets.showing.key : "new"} name="This ticket" onClose={closeMaeTicket}>
-          <MaeTicketDialog S={S} onAttach={attachTicket} onStart={(t) => setWizard({ ticket: t })} onOpenConversation={openConversation} />
+        <OverlayBoundary key={"key" in tickets.showing ? tickets.showing.key : "new"} name="This ticket" onClose={closeOutpostTicket}>
+          <OutpostTicketDialog S={S} onAttach={attachTicket} onStart={(t) => setWizard({ ticket: t })} onOpenConversation={openConversation} />
         </OverlayBoundary>
       )}</Presence>
       <Presence>{tickets.drafting && S && (

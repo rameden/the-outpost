@@ -10,7 +10,7 @@ export const REPO = resolve(import.meta.dirname, "..", "..");
 
 // Tests run on the API runtime against a fake API; evals keep whatever runtime you've configured.
 export function enterSandbox(name: string, opts: { keepRuntime?: boolean } = {}): string {
-  const dir = realpathSync.native(mkdtempSync(join(tmpdir(), `mae-${name}-`)));
+  const dir = realpathSync.native(mkdtempSync(join(tmpdir(), `outpost-${name}-`)));
   // The skills that come with the camp (the ones git tracks), not ones you've imported or been
   // proposed since: a test shouldn't pass or fail on what happens to be installed here.
   const shipped = execFileSync("git", ["ls-files", "-z", "skills"], { cwd: REPO, encoding: "utf8" }).split("\0").filter(Boolean);

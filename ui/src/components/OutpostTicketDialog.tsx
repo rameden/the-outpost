@@ -3,7 +3,7 @@ import { errorText } from "../services/api.service.ts";
 import { cx, when } from "../utils/format.ts";
 import { Markdown } from "./Markdown.tsx";
 import { loadNotes, titleOf, useNotes } from "../stores/notes.store.ts";
-import type { CampState, TicketRef, MaeTicket, TicketFrom, TicketStatus } from "../types/camp.ts";
+import type { CampState, TicketRef, OutpostTicket, TicketFrom, TicketStatus } from "../types/camp.ts";
 import {
   STATUS_NAMES, STATUS_ORDER, closeTicket, createTicket, draftTicket, loadPlans, removeTicket, roughTicket, showTicket, turnIntoTickets, updateTicket, useTickets,
   type PlanSource, type TicketInput,
@@ -18,7 +18,7 @@ import { w } from "../utils/words.ts";
 import { outpostName } from "../config/outpost.ts";
 
 // The ticket as Markdown, as it's copied out (the camp's own copy, attached to a message, is the same).
-export function ticketMarkdown(t: MaeTicket, projectName?: string): string {
+export function ticketMarkdown(t: OutpostTicket, projectName?: string): string {
   const facts = [`Status: ${STATUS_NAMES[t.status]}`, t.priority && `Priority: ${t.priority}`, projectName && `Project: ${projectName}`, t.labels.length && `Labels: ${t.labels.join(", ")}`].filter(Boolean).join(" · ");
   const criteria = t.criteria.length ? `## Acceptance criteria\n${t.criteria.map((c) => `- [ ] ${c}`).join("\n")}\n\n` : "";
   return `# ${t.key}: ${t.title}\n\n${facts}\n\n${criteria}${t.description ? `${t.description}\n` : ""}`;
@@ -26,7 +26,7 @@ export function ticketMarkdown(t: MaeTicket, projectName?: string): string {
 
 // One Outpost ticket over the page: read it, move it along, change it, or pick it up.
 // Drawn by the app for whichever ticket is showing (tickets.store.ts), new ones included.
-export function MaeTicketDialog({ S, onAttach, onStart, onOpenConversation }: {
+export function OutpostTicketDialog({ S, onAttach, onStart, onOpenConversation }: {
   S: CampState; onAttach?: (issue: Pick<TicketRef, "key" | "summary">) => void; onStart?: (start: TicketStart) => void; onOpenConversation: (id: string) => void;
 }) {
   const { tickets, showing } = useTickets();
@@ -65,7 +65,7 @@ export function MaeTicketDialog({ S, onAttach, onStart, onOpenConversation }: {
   const worked = t ? S.history.conversations.filter((c) => c.ticket === t.key) : [];
   const title = t ? `${t.key}: ${t.title}` : "New ticket";
   return (
-    <Dialog className="dialog file-view jira-ticket mae-ticket" label={title} onClose={closeTicket}>
+    <Dialog className="dialog file-view jira-ticket outpost-ticket" label={title} onClose={closeTicket}>
         <header className="file-head">
           {t ? <><span className="jira-key">{t.key}</span><b>{t.title}</b></> : <b>{gone ? "That ticket isn't there any more" : "New ticket"}</b>}
           {t && !editing && (
@@ -133,7 +133,7 @@ export function MaeTicketDialog({ S, onAttach, onStart, onOpenConversation }: {
 type Fields = { title: string; criteria: string; description: string; labels: string; priority: string; project: string };
 type StartSource = { text: string; kind: "note" | "plan"; title: string; project?: string; from: TicketFrom };
 function TicketForm({ start, projects, busy, onSave, onCancel, saveLabel }: {
-  start: TicketInput | MaeTicket; projects: { id: string; name: string }[]; busy: boolean; onSave: (input: TicketInput) => void; onCancel: () => void; saveLabel: string;
+  start: TicketInput | OutpostTicket; projects: { id: string; name: string }[]; busy: boolean; onSave: (input: TicketInput) => void; onCancel: () => void; saveLabel: string;
 }) {
   const list = (v: string | string[] | undefined, sep: string) => (Array.isArray(v) ? v.join(sep) : v ?? "");
   const [f, setF] = useState<Fields>({ title: start.title ?? "", criteria: list(start.criteria, "\n"), description: start.description ?? "",

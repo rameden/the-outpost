@@ -15,7 +15,7 @@ import { listenLocally } from "../helpers/stand-in.ts";
 enterSandbox("workflow");
 
 // ---------- A repository to work in, with a remote, and a stand-in for gh ----------
-const scratch = realpathSync.native(mkdtempSync(join(tmpdir(), "mae-flow-")));
+const scratch = realpathSync.native(mkdtempSync(join(tmpdir(), "outpost-flow-")));
 const repo = join(scratch, "web");
 mkdirSync(repo);
 const git = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, encoding: "utf8" }).trim();

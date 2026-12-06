@@ -16,7 +16,7 @@
 // them. With nobody (`crew` empty: outside a project there is no crew until you call one in) the
 // lines are empty and the sun just sends a ring out now and then.
 //
-// It's drawn as SVG. The stylesheet (.mae-system in styles/decorations.css) does all the moving, sets its size
+// It's drawn as SVG. The stylesheet (.outpost-system in styles/decorations.css) does all the moving, sets its size
 // and its colours for each theme, and stops it for anyone who has asked their system for less
 // motion (the planets then rest where they start). The only script is whose turn it is.
 // Point at a line and it turns the sun's amber: each has a wider, unseen line over it to catch the pointer.
@@ -90,7 +90,7 @@ const SWINGS = [0, 1, -0.7, 0.45, -0.28, 0.15, -0.06, 0];
 export const pluckReach = (speed: number) => Math.min(0.05, 0.01 + 0.02 * speed);
 
 // crew: who circles the sun, in order from the nearest orbit out. Left out, it's the camp's own four.
-export function MaeSystem({ crew = BUILT_IN, className }: { crew?: Orbiter[]; className?: string }) {
+export function OutpostSystem({ crew = BUILT_IN, className }: { crew?: Orbiter[]; className?: string }) {
   const planets = crew.slice(0, MOST);
   const n = planets.length;
   // A line for each orbit (four at least, so an empty system still has its map), and a fainter one beyond.
@@ -140,7 +140,7 @@ export function MaeSystem({ crew = BUILT_IN, className }: { crew?: Orbiter[]; cl
   const lit = (d: string, i: number) => <path key={`lit${turn}`} className={`sys-lit sys-l${i + 1}${n ? (turn >= 0 ? " sys-on" : "") : " sys-alone"}`} d={d} />;
 
   return (
-    <svg className={["mae-system", lines > 4 && `sys-n${lines}`, className].filter(Boolean).join(" ")} xmlns="http://www.w3.org/2000/svg" viewBox={`${-half} ${-half} ${2 * half} ${2 * half}`} aria-hidden="true" onPointerMove={track}>
+    <svg className={["outpost-system", lines > 4 && `sys-n${lines}`, className].filter(Boolean).join(" ")} xmlns="http://www.w3.org/2000/svg" viewBox={`${-half} ${-half} ${2 * half} ${2 * half}`} aria-hidden="true" onPointerMove={track}>
       {/* The lines nobody is on drift round slowly by themselves. A planet's own line is drawn with it, below. */}
       {contours.map((d, i) => (
         <g key={i} className={`sys-drift sys-c${i + 1}`}>

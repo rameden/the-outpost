@@ -14,7 +14,7 @@ import { startServer } from "../helpers/server.ts";
 
 const test = (name: string, fn: () => void | Promise<void>) => nodeTest(name, fn);
 
-const scratch = realpathSync.native(mkdtempSync(join(tmpdir(), "mae-gh-two-")));
+const scratch = realpathSync.native(mkdtempSync(join(tmpdir(), "outpost-gh-two-")));
 const state = join(scratch, "active"), log = join(scratch, "gh.log");
 const GH = { CAMP_GH: join(REPO, "tests/fixtures/fake-gh.sh"), FAKE_GH_STATE: state, FAKE_GH_LOG: log, FAKE_GH_ACCOUNTS: "rameden rameden-melt", GH_TOKEN: "", GITHUB_TOKEN: "", CAMP_SHELL_ENV_ALLOW: "" };
 const ranAs = () => (existsSync(log) ? readFileSync(log, "utf8").trim().split("\n").filter(Boolean) : []);

@@ -354,7 +354,7 @@ import { tmpdir as tmpAt } from "node:os";
 import { signInLink } from "../../scripts/outpost.ts";
 import { watchAgent, watchLabel, watchPlist, plistPath } from "../../src/services/jobs/watcher.service.ts";
 test("with its output going to a file, it prints its plain address and no sign-in code; a link is still to be had, and it says whether jobs run while it's closed", async () => {
-  const agents = tempAt(join(tmpAt(), "mae-agents-"));
+  const agents = tempAt(join(tmpAt(), "outpost-agents-"));
   mkdirAt(agents, { recursive: true });
   const port = await freePort();
   const child = startServer(camp, { ...process.env, CAMP_SIGN_IN_LINK: "", CAMP_LAUNCH_AGENTS: agents, CAMP_PORT: String(port), CAMP_RUNTIME: "api", ANTHROPIC_API_KEY: "test-key-not-real", ANTHROPIC_BASE_URL: "http://127.0.0.1:9" });

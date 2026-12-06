@@ -11,7 +11,7 @@ import { join } from "node:path";
 
 process.env.OUTPOST_SECRETS = "file";
 const camp = (name: string) => {
-  const dir = realpathSync.native(mkdtempSync(join(tmpdir(), `mae-secrets-${name}-`)));
+  const dir = realpathSync.native(mkdtempSync(join(tmpdir(), `outpost-secrets-${name}-`)));
   mkdirSync(join(dir, "camp"));
   return dir;
 };
@@ -143,7 +143,7 @@ test("a damaged file reads as 'couldn't be read', not 'not set', and is set asid
 test("two outposts never read or overwrite each other's secret", () => {
   const other = camp("b");
   assert.notEqual(s.secretService(HOME), s.secretService(other));
-  assert.match(s.secretService(HOME), /^outpost\.mae-secrets-a-[a-z0-9-]+\.[0-9a-f]{10}$/);
+  assert.match(s.secretService(HOME), /^outpost.outpost-secrets-a-[a-z0-9-]+\.[0-9a-f]{10}$/);
   // Same folder name, different place: still two outposts.
   const twinA = join(camp("c"), "work"), twinB = join(camp("d"), "work");
   mkdirSync(twinA); mkdirSync(twinB);

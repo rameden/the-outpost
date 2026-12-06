@@ -13,7 +13,7 @@ import { enterSandbox, REPO } from "../../../tests/helpers/sandbox.ts";
 
 
 const camp = enterSandbox("github");
-const scratch = realpathSync.native(mkdtempSync(join(tmpdir(), "mae-gh-")));
+const scratch = realpathSync.native(mkdtempSync(join(tmpdir(), "outpost-gh-")));
 const state = join(scratch, "active"), log = join(scratch, "gh.log");
 const FAKE = join(REPO, "tests/fixtures/fake-gh.sh");
 const TWO = "rameden rameden-melt";

@@ -3,13 +3,13 @@
 //   npm run extension:build    build it
 //   npm run extension:pack     build it, and zip it up to hand to someone (extension/barnstorm-<version>.zip)
 //
-// The extension isn't a copy of the game: it's built from the same files Mae's page is, so a
+// The extension isn't a copy of the game: it's built from the same files the app's page is, so a
 // change to the game is a change to both. What this puts in extension/dist:
 //   content.js     the game and React, as one script the extension runs in the page
 //   page.css       the three kinds of rule that hide a shot piece of the page, for the page itself
 //   background.js  what the extension's button does
 //   manifest.json  and its icons, drawn here from the plane's own pixels
-// The game's styles aren't copied either: they're lifted out of Mae's stylesheet as it's built.
+// The game's styles aren't copied either: they're lifted out of the app's stylesheet as it's built.
 //
 // The zip is that folder and a page of instructions (extension/HOW-TO-INSTALL.txt), in one
 // folder called "barnstorm": whoever gets it unzips it, and that folder is what they load.
@@ -26,8 +26,8 @@ import { PAINT, SPRITE } from "../ui/src/egg/flight.ts";
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const EXT = join(ROOT, "extension"), OUT = join(EXT, "dist");
 
-// ---------- The game's styles, out of Mae's stylesheet ----------
-// Mae's stylesheet, whole: its files (ui/src/styles) one after another, in the order index.css
+// ---------- The game's styles, out of the app's stylesheet ----------
+// the app's stylesheet, whole: its files (ui/src/styles) one after another, in the order index.css
 // imports them, which is the order the build puts them in.
 export function stylesheet(dir = join(ROOT, "ui", "src", "styles")): string {
   const index = readFileSync(join(dir, "index.css"), "utf8");
@@ -38,7 +38,7 @@ export function stylesheet(dir = join(ROOT, "ui", "src", "styles")): string {
 // the paused pill it shares with other games), which index.css pulls in right after it. Of that,
 // the rules on the page's own elements (what's been shot) are for the page; the rest is the sky,
 // the bar and the pill, and goes inside the extension's shadow root after its own few
-// (tokens.css). One rule is for Mae's top bar, and is left out.
+// (tokens.css). One rule is for the app's top bar, and is left out.
 const MARK = "/* ---------- Barnstorm, the easter egg (ui/src/egg) ---------- */";
 export function gameStyles(sheet: string): { page: string; overlay: string } {
   const at = sheet.indexOf(MARK);
@@ -122,7 +122,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     configFile: false,
     root: EXT,
     logLevel: "warn",
-    // The game's one tie to Mae is where it keeps its best scores: here, that's the extension's storage.
+    // The game's one tie to the app is where it keeps its best scores: here, that's the extension's storage.
     // (Only for the game's own files, ui/src/egg: what they import in turn keeps the page's own.)
     plugins: [react(), {
       name: "game-store",
@@ -142,7 +142,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     },
   });
 
-  writeFileSync(join(OUT, "page.css"), `/* How a piece of the page that's been shot is hidden (from Mae's ui/src/styles/barnstorm.css). */\n${styles.page}`);
+  writeFileSync(join(OUT, "page.css"), `/* How a piece of the page that's been shot is hidden (from the app's ui/src/styles/barnstorm.css). */\n${styles.page}`);
   copyFileSync(join(EXT, "src", "background.js"), join(OUT, "background.js"));
   copyFileSync(join(EXT, "manifest.json"), join(OUT, "manifest.json"));
   for (const size of [16, 32, 48, 128]) writeFileSync(join(OUT, `icon-${size}.png`), icon(size));

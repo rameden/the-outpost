@@ -12,7 +12,7 @@ import { enterSandbox } from "../../../tests/helpers/sandbox.ts";
 enterSandbox("prstudy");
 
 // Two folders to link: one whose origin is on GitHub, one with no remote at all.
-const base = realpathSync.native(mkdtempSync(join(tmpdir(), "mae-prstudy-")));
+const base = realpathSync.native(mkdtempSync(join(tmpdir(), "outpost-prstudy-")));
 const repoDir = join(base, "widgets"), plainDir = join(base, "notes");
 for (const d of [repoDir, plainDir]) { mkdirSync(d); execFileSync("git", ["-C", d, "init", "-q", "-b", "main"]); }
 execFileSync("git", ["-C", repoDir, "remote", "add", "origin", "git@github.com:acme/widgets.git"]);

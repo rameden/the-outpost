@@ -5,7 +5,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { enterSandbox } from "../../../tests/helpers/sandbox.ts";
 
 enterSandbox("tickets");
-const { loadTickets, createTicket, createTickets, updateTicket, removeTicket, advanceTicket, getTicket, parseDrafts, draftTickets, maeTicketMarkdown, ticketsTool, TICKETS_PATH } = await import("./tickets.service.ts");
+const { loadTickets, createTicket, createTickets, updateTicket, removeTicket, advanceTicket, getTicket, parseDrafts, draftTickets, outpostTicketMarkdown, ticketsTool, TICKETS_PATH } = await import("./tickets.service.ts");
 const { campPath, rl } = await import("../../tools/tools.tool.ts");
 const { journals } = await import("../run/oplog.service.ts");
 rl.close();
@@ -101,7 +101,7 @@ test("the tickets tool lists, reads, files and moves them; filing is journaled, 
 });
 
 test("a ticket as Markdown has its key, facts and criteria", () => {
-  const md = maeTicketMarkdown(createTicket({ title: "Doc", criteria: ["one"], description: "## Summary\nHi", labels: "x" }), "App");
+  const md = outpostTicketMarkdown(createTicket({ title: "Doc", criteria: ["one"], description: "## Summary\nHi", labels: "x" }), "App");
   assert.match(md, /^# OP-\d+: Doc\n\nStatus: To do · Project: App · Labels: x\n\n## Acceptance criteria\n- \[ \] one\n\n## Summary\nHi\n$/);
 });
 

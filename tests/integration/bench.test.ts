@@ -13,7 +13,7 @@ import { startFakeApi, isFirstTurn, lastToolResults, whoAsks, type Reply } from 
 
 // The task's folder, which is also the home folder here. Made before the camp's code loads, since
 // that reads the home folder as it loads.
-const home = realpathSync.native(mkdtempSync(join(tmpdir(), "mae-bench-home-")));
+const home = realpathSync.native(mkdtempSync(join(tmpdir(), "outpost-bench-home-")));
 process.env.HOME = home;
 writeFileSync(join(home, "README.md"), "a task\n");
 const git = (...args: string[]) => execFileSync("git", ["-c", "user.name=bench", "-c", "user.email=bench@example.invalid", ...args], { cwd: home, stdio: "ignore" });

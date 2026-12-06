@@ -218,20 +218,20 @@ a.brand { text-decoration: none; }
 .outpost-sub:empty { display: none; }
 .outpost-sub { font-family: var(--body); font-weight: 600; font-size: 12px; line-height: 1.2; letter-spacing: .06em; text-transform: uppercase; color: var(--faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .brand-in { display: contents; }
-.mae-mark { display: block; height: 34px; width: 34px; flex: none; } /* the kit's small mark */
+.outpost-mark { display: block; height: 34px; width: 34px; flex: none; } /* the kit's small mark */
 .logo-dot { fill: var(--logo-dot); }
-.mae-orb { --orb: 28px; --orb-speed: 1; --orb-navy: #1c2541; --orb-ochre: #e9b44c; --orb-line: #1c2541; --orb-glint: #141a2b;
+.outpost-orb { --orb: 28px; --orb-speed: 1; --orb-navy: #1c2541; --orb-ochre: #e9b44c; --orb-line: #1c2541; --orb-glint: #141a2b;
   position: relative; display: inline-block; flex: none; width: var(--orb); height: var(--orb); }
-.mae-orb[data-state="listening"] { --orb-speed: .5; }
-.mae-orb[data-state="thinking"] { --orb-speed: .7; }
-.mae-orb[data-state="speaking"] { --orb-speed: .4; }
-.mae-orb > span { position: absolute; border-radius: 50%; box-sizing: border-box; }
+.outpost-orb[data-state="listening"] { --orb-speed: .5; }
+.outpost-orb[data-state="thinking"] { --orb-speed: .7; }
+.outpost-orb[data-state="speaking"] { --orb-speed: .4; }
+.outpost-orb > span { position: absolute; border-radius: 50%; box-sizing: border-box; }
 .orb-glow { inset: 0; background: radial-gradient(circle at center, var(--orb-line) 0%, transparent 65%); filter: blur(calc(var(--orb) * .16)); opacity: .6; transition: opacity .5s; }
-.mae-orb:not([data-state="idle"]) .orb-glow { opacity: .9; }
+.outpost-orb:not([data-state="idle"]) .orb-glow { opacity: .9; }
 .orb-ripple { inset: 0; border: 1px solid var(--orb-line); opacity: 0; animation: orb-ripple calc(3s * var(--orb-speed)) ease-out infinite; }
 .orb-ripple.late { border-color: var(--orb-ochre); animation-delay: 1.5s; }
 .orb-ripple.busy { border-width: 2px; animation-delay: .75s; display: none; } /* a third ring, only while it's at work */
-.mae-orb:not([data-state="idle"]) .orb-ripple.busy { display: block; }
+.outpost-orb:not([data-state="idle"]) .orb-ripple.busy { display: block; }
 .orb-dial { inset: 8%; border: 1px solid var(--orb-line); animation: orb-turn calc(14s * var(--orb-speed)) linear infinite; }
 .orb-dial i { position: absolute; border-radius: 50%; width: max(2px, calc(var(--orb) * .02)); height: max(2px, calc(var(--orb) * .02)); background: var(--orb-line); transform: translate(-50%, -50%); }
 .orb-dial i:nth-child(1) { top: 0; left: 50%; width: max(3px, calc(var(--orb) * .03)); height: max(3px, calc(var(--orb) * .03)); box-shadow: 0 0 calc(var(--orb) * .05) var(--orb-line); }
@@ -246,34 +246,34 @@ a.brand { text-decoration: none; }
 @keyframes orb-breathe { 0%, 100% { transform: scale(1); opacity: .9; } 50% { transform: scale(1.12); opacity: 1; } }
 @keyframes orb-ripple { 0% { transform: scale(.85); opacity: .7; } 100% { transform: scale(1.6); opacity: 0; } }
 @keyframes orb-flicker { 0%, 100% { opacity: .85; } 45% { opacity: 1; } 55% { opacity: .6; } }
-@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .mae-orb { --orb-line: #8ea0d6; --orb-glint: #f3efe6; } }
-:root[data-theme="dark"] .mae-orb { --orb-line: #8ea0d6; --orb-glint: #f3efe6; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .outpost-orb { --orb-line: #8ea0d6; --orb-glint: #f3efe6; } }
+:root[data-theme="dark"] .outpost-orb { --orb-line: #8ea0d6; --orb-glint: #f3efe6; }
 /* Each theme pack's orb, as in mission control (ui/src/styles/layout.css): keep them in step. */
-[data-pack="starship"] .mae-orb { --orb-navy: #0f2a40; --orb-ochre: #2fb4d0; --orb-line: #0f2a40; --orb-glint: #0a1620; }
-@media (prefers-color-scheme: dark) { :root[data-pack="starship"]:not([data-theme="light"]) .mae-orb { --orb-ochre: #6fdcf0; --orb-line: #8fc6de; --orb-glint: #eafaff; } }
-:root[data-pack="starship"][data-theme="dark"] .mae-orb { --orb-ochre: #6fdcf0; --orb-line: #8fc6de; --orb-glint: #eafaff; }
-[data-pack="newsroom"] .mae-orb { --orb-navy: #1b1b1f; --orb-ochre: #c8402f; --orb-line: #1b1b1f; --orb-glint: #0e0e10; }
-@media (prefers-color-scheme: dark) { :root[data-pack="newsroom"]:not([data-theme="light"]) .mae-orb { --orb-ochre: #f07a63; --orb-line: #b9b4aa; --orb-glint: #fbf6ea; } }
-:root[data-pack="newsroom"][data-theme="dark"] .mae-orb { --orb-ochre: #f07a63; --orb-line: #b9b4aa; --orb-glint: #fbf6ea; }
-[data-pack="studio"] .mae-orb { --orb-navy: #2e1838; --orb-ochre: #a44fb4; --orb-line: #2e1838; --orb-glint: #1c0e22; }
-@media (prefers-color-scheme: dark) { :root[data-pack="studio"]:not([data-theme="light"]) .mae-orb { --orb-ochre: #e3a6f0; --orb-line: #c3a3d6; --orb-glint: #fdf3ff; } }
-:root[data-pack="studio"][data-theme="dark"] .mae-orb { --orb-ochre: #e3a6f0; --orb-line: #c3a3d6; --orb-glint: #fdf3ff; }
-[data-pack="lab"] .mae-orb { --orb-navy: #12301f; --orb-ochre: #5ea832; --orb-line: #12301f; --orb-glint: #0b1c12; }
-@media (prefers-color-scheme: dark) { :root[data-pack="lab"]:not([data-theme="light"]) .mae-orb { --orb-ochre: #b4e06a; --orb-line: #9fc9a4; --orb-glint: #f2ffe6; } }
-:root[data-pack="lab"][data-theme="dark"] .mae-orb { --orb-ochre: #b4e06a; --orb-line: #9fc9a4; --orb-glint: #f2ffe6; }
-[data-pack="pirate"] .mae-orb { --orb-navy: #2a1608; --orb-ochre: #d99a1c; --orb-line: #2a1608; --orb-glint: #160b04; }
-@media (prefers-color-scheme: dark) { :root[data-pack="pirate"]:not([data-theme="light"]) .mae-orb { --orb-ochre: #ffd060; --orb-line: #d6b98f; --orb-glint: #fff6e0; } }
-:root[data-pack="pirate"][data-theme="dark"] .mae-orb { --orb-ochre: #ffd060; --orb-line: #d6b98f; --orb-glint: #fff6e0; }
-[data-pack="winter"] .mae-orb { --orb-navy: #1d3f63; --orb-ochre: #9fd8ee; --orb-line: #24527c; --orb-glint: #0f2438; }
-@media (prefers-color-scheme: dark) { :root[data-pack="winter"]:not([data-theme="light"]) .mae-orb { --orb-ochre: #c9ecf8; --orb-line: #a7d2ee; --orb-glint: #f1fbff; } }
-:root[data-pack="winter"][data-theme="dark"] .mae-orb { --orb-ochre: #c9ecf8; --orb-line: #a7d2ee; --orb-glint: #f1fbff; }
-[data-pack="halloween"] .mae-orb { --orb-navy: #33194a; --orb-ochre: #f08a1c; --orb-line: #4a2a6b; --orb-glint: #1c0f29; }
-@media (prefers-color-scheme: dark) { :root[data-pack="halloween"]:not([data-theme="light"]) .mae-orb { --orb-ochre: #ff9f3f; --orb-line: #c8a5ec; --orb-glint: #fff1df; } }
-:root[data-pack="halloween"][data-theme="dark"] .mae-orb { --orb-ochre: #ff9f3f; --orb-line: #c8a5ec; --orb-glint: #fff1df; }
-[data-pack="newyear"] .mae-orb { --orb-navy: #171a33; --orb-ochre: #f1c84b; --orb-line: #6b5410; --orb-glint: #1a1506; }
-@media (prefers-color-scheme: dark) { :root[data-pack="newyear"]:not([data-theme="light"]) .mae-orb { --orb-ochre: #f8dc7a; --orb-line: #ead28a; --orb-glint: #fffbe6; } }
-:root[data-pack="newyear"][data-theme="dark"] .mae-orb { --orb-ochre: #f8dc7a; --orb-line: #ead28a; --orb-glint: #fffbe6; }
-@media (prefers-reduced-motion: reduce) { .mae-orb span, .mae-orb i { animation: none; } .orb-ripple { display: none; } }
+[data-pack="starship"] .outpost-orb { --orb-navy: #0f2a40; --orb-ochre: #2fb4d0; --orb-line: #0f2a40; --orb-glint: #0a1620; }
+@media (prefers-color-scheme: dark) { :root[data-pack="starship"]:not([data-theme="light"]) .outpost-orb { --orb-ochre: #6fdcf0; --orb-line: #8fc6de; --orb-glint: #eafaff; } }
+:root[data-pack="starship"][data-theme="dark"] .outpost-orb { --orb-ochre: #6fdcf0; --orb-line: #8fc6de; --orb-glint: #eafaff; }
+[data-pack="newsroom"] .outpost-orb { --orb-navy: #1b1b1f; --orb-ochre: #c8402f; --orb-line: #1b1b1f; --orb-glint: #0e0e10; }
+@media (prefers-color-scheme: dark) { :root[data-pack="newsroom"]:not([data-theme="light"]) .outpost-orb { --orb-ochre: #f07a63; --orb-line: #b9b4aa; --orb-glint: #fbf6ea; } }
+:root[data-pack="newsroom"][data-theme="dark"] .outpost-orb { --orb-ochre: #f07a63; --orb-line: #b9b4aa; --orb-glint: #fbf6ea; }
+[data-pack="studio"] .outpost-orb { --orb-navy: #2e1838; --orb-ochre: #a44fb4; --orb-line: #2e1838; --orb-glint: #1c0e22; }
+@media (prefers-color-scheme: dark) { :root[data-pack="studio"]:not([data-theme="light"]) .outpost-orb { --orb-ochre: #e3a6f0; --orb-line: #c3a3d6; --orb-glint: #fdf3ff; } }
+:root[data-pack="studio"][data-theme="dark"] .outpost-orb { --orb-ochre: #e3a6f0; --orb-line: #c3a3d6; --orb-glint: #fdf3ff; }
+[data-pack="lab"] .outpost-orb { --orb-navy: #12301f; --orb-ochre: #5ea832; --orb-line: #12301f; --orb-glint: #0b1c12; }
+@media (prefers-color-scheme: dark) { :root[data-pack="lab"]:not([data-theme="light"]) .outpost-orb { --orb-ochre: #b4e06a; --orb-line: #9fc9a4; --orb-glint: #f2ffe6; } }
+:root[data-pack="lab"][data-theme="dark"] .outpost-orb { --orb-ochre: #b4e06a; --orb-line: #9fc9a4; --orb-glint: #f2ffe6; }
+[data-pack="pirate"] .outpost-orb { --orb-navy: #2a1608; --orb-ochre: #d99a1c; --orb-line: #2a1608; --orb-glint: #160b04; }
+@media (prefers-color-scheme: dark) { :root[data-pack="pirate"]:not([data-theme="light"]) .outpost-orb { --orb-ochre: #ffd060; --orb-line: #d6b98f; --orb-glint: #fff6e0; } }
+:root[data-pack="pirate"][data-theme="dark"] .outpost-orb { --orb-ochre: #ffd060; --orb-line: #d6b98f; --orb-glint: #fff6e0; }
+[data-pack="winter"] .outpost-orb { --orb-navy: #1d3f63; --orb-ochre: #9fd8ee; --orb-line: #24527c; --orb-glint: #0f2438; }
+@media (prefers-color-scheme: dark) { :root[data-pack="winter"]:not([data-theme="light"]) .outpost-orb { --orb-ochre: #c9ecf8; --orb-line: #a7d2ee; --orb-glint: #f1fbff; } }
+:root[data-pack="winter"][data-theme="dark"] .outpost-orb { --orb-ochre: #c9ecf8; --orb-line: #a7d2ee; --orb-glint: #f1fbff; }
+[data-pack="halloween"] .outpost-orb { --orb-navy: #33194a; --orb-ochre: #f08a1c; --orb-line: #4a2a6b; --orb-glint: #1c0f29; }
+@media (prefers-color-scheme: dark) { :root[data-pack="halloween"]:not([data-theme="light"]) .outpost-orb { --orb-ochre: #ff9f3f; --orb-line: #c8a5ec; --orb-glint: #fff1df; } }
+:root[data-pack="halloween"][data-theme="dark"] .outpost-orb { --orb-ochre: #ff9f3f; --orb-line: #c8a5ec; --orb-glint: #fff1df; }
+[data-pack="newyear"] .outpost-orb { --orb-navy: #171a33; --orb-ochre: #f1c84b; --orb-line: #6b5410; --orb-glint: #1a1506; }
+@media (prefers-color-scheme: dark) { :root[data-pack="newyear"]:not([data-theme="light"]) .outpost-orb { --orb-ochre: #f8dc7a; --orb-line: #ead28a; --orb-glint: #fffbe6; } }
+:root[data-pack="newyear"][data-theme="dark"] .outpost-orb { --orb-ochre: #f8dc7a; --orb-line: #ead28a; --orb-glint: #fffbe6; }
+@media (prefers-reduced-motion: reduce) { .outpost-orb span, .outpost-orb i { animation: none; } .orb-ripple { display: none; } }
 .top nav { display: flex; gap: 22px; font-size: 14px; font-weight: 600; flex-wrap: wrap; }
 .top nav a { color: var(--muted); text-decoration: none; padding-bottom: 2px; border-bottom: 2px solid transparent; }
 .top nav a:hover { color: var(--text); border-bottom-color: var(--accent); }
@@ -307,7 +307,7 @@ select.theme { appearance: none; -webkit-appearance: none; padding-right: 28px; 
 .feed-top { display: flex; justify-content: space-between; align-items: center; padding: 12px 16px; border-bottom: 1px solid var(--border); background: var(--surface-2); gap: 12px; }
 .feed-name { display: flex; align-items: center; gap: 8px; min-width: 0; color: var(--logo-ink); } /* as mission control's header has it: the logo, small */
 .feed-name small { font-size: 13px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.feed-name .mae-mark { height: 20px; width: 20px; }
+.feed-name .outpost-mark { height: 20px; width: 20px; }
 .feed-name .outpost-title { font-size: 14px; }
 .feed-name .outpost-sub { font-size: 9px; }
 .feed-name .outpost-words { margin-right: 4px; flex: none; }
@@ -344,7 +344,7 @@ select.theme { appearance: none; -webkit-appearance: none; padding-right: 28px; 
 
 /* The name: the orb at size, and what each part of the tagline means here. */
 .alter { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 40px; align-items: center; }
-.alter .mae-orb { --orb: 148px; margin: 46px 52px; } /* the margin is room for its rings */
+.alter .outpost-orb { --orb: 148px; margin: 46px 52px; } /* the margin is room for its rings */
 .alter .sec-head { margin: 0; }
 .orb-switch { display: flex; gap: 22px; align-items: baseline; flex-wrap: wrap; font-size: 14px; color: var(--faint); }
 .orb-switch button { font: 600 14px var(--body); color: var(--muted); background: none; border: 0; border-bottom: 2px solid transparent; padding: 4px 0; cursor: pointer; }
@@ -452,7 +452,7 @@ footer { padding-block: 72px 48px; display: flex; justify-content: space-between
 footer .brand { gap: 8px; }
 footer a:not(.brand) { color: var(--muted); text-underline-offset: 3px; }
 footer a:not(.brand):hover { color: var(--text); }
-footer .mae-mark { height: 26px; width: 26px; }
+footer .outpost-mark { height: 26px; width: 26px; }
 footer .outpost-title { font-size: 16px; }
 footer .outpost-sub { font-size: 10px; }
 
@@ -637,7 +637,7 @@ footer .outpost-sub { font-size: 10px; }
   .route { grid-template-columns: repeat(2, minmax(0, 1fr)); row-gap: 32px; }
   .stop:nth-child(2) .pin::after { border-top-color: transparent; }
   .alter { grid-template-columns: minmax(0, 1fr); gap: 8px; }
-  .alter .mae-orb { --orb: 112px; margin: 34px; }
+  .alter .outpost-orb { --orb: 112px; margin: 34px; }
   .rules > :last-child { grid-column: 1 / -1; }
   .sky { min-height: 0; }
   .scroll-cue { display: none; }
@@ -726,7 +726,7 @@ footer .outpost-sub { font-size: 10px; }
 
 <!-- The logo kit's artwork (docs/brand): the wordmark's letters, and the small mark. Drawn where they're used, in the kit's ink for the theme. -->
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
-  <symbol id="mae-mark" viewBox="0 0 200 200"><path fill="currentColor" d="M100 10 A90 90 0 0 0 100 190 L100 157 A57 57 0 0 1 100 43 Z M100 53 A47 47 0 0 0 100 147 L100 130 A30 30 0 0 1 100 70 Z"/><g fill="none" stroke="currentColor" stroke-width="8"><path d="M100 48 A52 52 0 0 1 100 152"/><path d="M100 14 A86 86 0 0 1 146.21 27.47 M172.53 53.79 A86 86 0 0 1 100 186"/></g><circle class="logo-dot" cx="100" cy="100" r="20"/><circle class="logo-dot" cx="160.81" cy="39.19" r="13"/></symbol>
+  <symbol id="outpost-mark" viewBox="0 0 200 200"><path fill="currentColor" d="M100 10 A90 90 0 0 0 100 190 L100 157 A57 57 0 0 1 100 43 Z M100 53 A47 47 0 0 0 100 147 L100 130 A30 30 0 0 1 100 70 Z"/><g fill="none" stroke="currentColor" stroke-width="8"><path d="M100 48 A52 52 0 0 1 100 152"/><path d="M100 14 A86 86 0 0 1 146.21 27.47 M172.53 53.79 A86 86 0 0 1 100 186"/></g><circle class="logo-dot" cx="100" cy="100" r="20"/><circle class="logo-dot" cx="160.81" cy="39.19" r="13"/></symbol>
 </svg>
 
 <!-- The sky: the page opens on the camp's own picture of the work, a sun with the crew round it, in
@@ -744,7 +744,7 @@ footer .outpost-sub { font-size: 10px; }
 </div>
 <div class="wrap hero-wrap">
   <header class="top">
-    <a class="brand" href="/" title="Back to mission control" aria-label="Outpost" data-t-title="Back to {hq}"><svg class="mae-mark" viewBox="0 0 200 200" aria-hidden="true"><use href="#mae-mark"/></svg><span class="outpost-words" aria-hidden="true"><span class="outpost-title">Outpost</span><span class="outpost-sub"></span></span></a>
+    <a class="brand" href="/" title="Back to mission control" aria-label="Outpost" data-t-title="Back to {hq}"><svg class="outpost-mark" viewBox="0 0 200 200" aria-hidden="true"><use href="#outpost-mark"/></svg><span class="outpost-words" aria-hidden="true"><span class="outpost-title">Outpost</span><span class="outpost-sub"></span></span></a>
     <div class="top-end">
       <nav aria-label="Sections" id="sections">
         <a href="#route">How it runs</a>
@@ -784,7 +784,7 @@ footer .outpost-sub { font-size: 10px; }
     </div>
 
     <div class="feed" id="feed" aria-label="An example expedition" data-t-aria-label="An example {expedition}">
-      <div class="feed-top"><span class="feed-name"><span class="brand-in" role="img" aria-label="Outpost"><svg class="mae-mark" viewBox="0 0 200 200" aria-hidden="true"><use href="#mae-mark"/></svg><span class="outpost-words" aria-hidden="true"><span class="outpost-title">Outpost</span><span class="outpost-sub"></span></span></span><small><span data-word="hq">mission control</span> · example <span data-word="expedition">expedition</span></small></span><button class="replay" id="replay" type="button">Replay</button></div>
+      <div class="feed-top"><span class="feed-name"><span class="brand-in" role="img" aria-label="Outpost"><svg class="outpost-mark" viewBox="0 0 200 200" aria-hidden="true"><use href="#outpost-mark"/></svg><span class="outpost-words" aria-hidden="true"><span class="outpost-title">Outpost</span><span class="outpost-sub"></span></span></span><small><span data-word="hq">mission control</span> · example <span data-word="expedition">expedition</span></small></span><button class="replay" id="replay" type="button">Replay</button></div>
       <div class="feed-body">
         <div class="msg"><div class="av">🙂</div><div><div class="who you">You</div><div class="bubble you">Research how other agent harnesses handle memory, then write it up as a short doc.</div></div></div>
         <div class="msg"><div class="av" data-crew-i="0">🧭</div><div><div class="who qm" data-crew="0">Quartermaster</div><div class="bubble">Here's the plan. Two <span data-word="quests">quests</span>, the second waits on the first.</div>
@@ -942,7 +942,7 @@ footer .outpost-sub { font-size: 10px; }
 <section id="name">
   <div class="wrap">
     <div class="alter">
-      <span class="mae-orb" id="orb-demo" data-state="idle" role="img" aria-label="The Outpost orb"><span class="orb-glow"></span><span class="orb-ripple"></span><span class="orb-ripple late"></span><span class="orb-ripple busy"></span><span class="orb-dial"><i></i><i></i><i></i></span><span class="orb-dial inner"></span><span class="orb-core"><i></i></span><span class="orb-light"></span></span>
+      <span class="outpost-orb" id="orb-demo" data-state="idle" role="img" aria-label="The Outpost orb"><span class="orb-glow"></span><span class="orb-ripple"></span><span class="orb-ripple late"></span><span class="orb-ripple busy"></span><span class="orb-dial"><i></i><i></i><i></i></span><span class="orb-dial inner"></span><span class="orb-core"><i></i></span><span class="orb-light"></span></span>
       <div class="sec-head">
         <div class="eyebrow">The name</div>
         <h2>Outpost is the app. Each outpost takes the name you give it.</h2>
@@ -1324,7 +1324,7 @@ footer .outpost-sub { font-size: 10px; }
 
 <div class="wrap">
   <footer>
-    <a class="brand" href="/" title="Back to mission control" aria-label="Outpost" data-t-title="Back to {hq}"><svg class="mae-mark" viewBox="0 0 200 200" aria-hidden="true"><use href="#mae-mark"/></svg><span class="outpost-words" aria-hidden="true"><span class="outpost-title">Outpost</span><span class="outpost-sub"></span></span></a>
+    <a class="brand" href="/" title="Back to mission control" aria-label="Outpost" data-t-title="Back to {hq}"><svg class="outpost-mark" viewBox="0 0 200 200" aria-hidden="true"><use href="#outpost-mark"/></svg><span class="outpost-words" aria-hidden="true"><span class="outpost-title">Outpost</span><span class="outpost-sub"></span></span></a>
     <span>Small, hackable, and built on Claude. <a href="https://github.com/rameden/the-outpost">Open source on GitHub</a>, ISC licence.</span>
   </footer>
 </div>
@@ -1341,7 +1341,7 @@ footer .outpost-sub { font-size: 10px; }
   }
   // Not served by a camp (the public site, scripts/site.sh, or opened as a file): no pack was put in
   // and there's no {hq} at "/", so the logo goes to the top of this page and says so.
-  if (!document.getElementById('mae-pack')) {
+  if (!document.getElementById('outpost-pack')) {
     document.querySelectorAll('a.brand').forEach(function (el) {
       el.setAttribute('href', '#');
       el.setAttribute('title', 'Back to the top');
@@ -1457,7 +1457,7 @@ footer .outpost-sub { font-size: 10px; }
 
   // A theme pack: this page dresses for it (the crew's names and icons, its words, the orb, the
   // colours it suggests), as src/shared/packs.ts has them. The camp keeps the real one. Served by the camp
-  // (/splash), the page carries the active pack as <script type="application/json" id="mae-pack">,
+  // (/splash), the page carries the active pack as <script type="application/json" id="outpost-pack">,
   // custom packs too; opened as a file it falls back to the built-in packs below, by the id this
   // browser last wore ("camp-pack"), and then to the Guild. The picker below only changes this page.
   var GUILD_WORDS = { crew: 'crew', quest: 'quest', quests: 'quests', camp: 'camp', expedition: 'expedition', member: 'adventurer', log: 'quest log', ready: 'The camp is set', close: 'break camp', closing: 'Breaking camp', back: 'returns to camp', depart: 'sets out', hq: 'mission control' };
@@ -1490,7 +1490,7 @@ footer .outpost-sub { font-size: 10px; }
   // The pack the camp injected, if it did: its six crew in order and its thirteen words, anything missing from the Guild's.
   var injected = function () {
     try {
-      var el = document.getElementById('mae-pack');
+      var el = document.getElementById('outpost-pack');
       var j = el && JSON.parse(el.textContent);
       if (!j || !j.crew || typeof j.crew !== 'object') return null;
       var ids = [['quartermaster', 'qm'], ['scout'], ['scribe'], ['artificer', 'art'], ['warden'], ['wizard', 'pilot']];

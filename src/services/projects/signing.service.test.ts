@@ -6,7 +6,7 @@ import { mkdtempSync, mkdirSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-const scratch = realpathSync.native(mkdtempSync(join(tmpdir(), "mae-signing-")));
+const scratch = realpathSync.native(mkdtempSync(join(tmpdir(), "outpost-signing-")));
 writeFileSync(join(scratch, "gitconfig"), "");
 process.env.GIT_CONFIG_GLOBAL = join(scratch, "gitconfig");
 process.env.GIT_CONFIG_NOSYSTEM = "1";

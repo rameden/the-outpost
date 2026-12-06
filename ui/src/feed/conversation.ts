@@ -45,7 +45,7 @@ export function parseView(saved: string | null): View {
     if (v?.kind === "projects") return { kind: "projects" };
     if (v?.kind === "rate") return { kind: "rate" };
     // "releases": the Release notes page, which is the star chart's drawer now (hub/ReleaseNotes.tsx); it lands on Today.
-    if (v?.kind === "tickets" || (v?.kind as string) === "jira") return { kind: "tickets" }; // "jira": the page before it held Mae's tickets too
+    if (v?.kind === "tickets" || (v?.kind as string) === "jira") return { kind: "tickets" }; // "jira": the page before it held the Outpost's own tickets too
     if ((v?.kind as string) === "wiki" || v?.kind === "memory") { // "wiki": the page before Memory held the wiki alone
       const m = v as { tab?: unknown; member?: unknown; page?: unknown };
       return { kind: "memory", ...(MEMORY_TABS.includes(m.tab as MemoryTab) ? { tab: m.tab as MemoryTab } : {}), ...(typeof m.member === "string" ? { member: m.member } : {}), ...(typeof m.page === "string" ? { page: m.page } : {}) };

@@ -71,7 +71,7 @@ function host(h: Partial<Host> = {}): Host & { fetch: typeof fetch } {
 
 let dir = "";
 beforeEach(async () => {
-  dir = mkdtempSync(join(tmpdir(), "mae-models-"));
+  dir = mkdtempSync(join(tmpdir(), "outpost-models-"));
   process.env.OUTPOST_MODELS_DIR = dir;
   mock.timers.reset();
 });

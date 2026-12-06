@@ -1,7 +1,7 @@
 // A Jira ticket or a Linear issue in full (TrackerTicket), and what starting work on any ticket drafts: the
 // brief and the branch. Both trackers' issues come back in the same shapes, so one view reads either,
 // asking the tracker the ticket belongs to. The cards themselves are on the Tickets page (TicketsPage.tsx),
-// beside Mae's. Nothing here writes to either tracker.
+// beside the Outpost's. Nothing here writes to either tracker.
 //
 // Epics: an epic opens like any ticket, listing the tickets in it.
 

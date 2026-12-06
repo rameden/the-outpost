@@ -7,7 +7,7 @@
 // brief on the last step is yours to edit: nothing is sent until you press Start there.
 //
 // The ticket is an Outpost ticket (OP-3, tickets.store.ts) or, with Jira or Linear connected, one of theirs (a picked ticket carries its
-// tracker: Linear's keys look like Jira's). A Mae
+// tracker: Linear's keys look like Jira's). An Outpost
 // ticket's details are its own; starting work on it moves it to In progress.
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -22,7 +22,7 @@ import { AttachmentChip } from "./AttachmentChip.tsx";
 import { Icon } from "./bits.tsx";
 import { Pick, UseSwitch } from "./WorkOptions.tsx";
 import { startBrief, ticketBranch } from "./JiraPage.tsx";
-import { STATUS_NAMES, isMaeKey, useTickets } from "../stores/tickets.store.ts";
+import { STATUS_NAMES, isOutpostKey, useTickets } from "../stores/tickets.store.ts";
 import { Dialog } from "./Dialog.tsx";
 import { useJiraSearch } from "../hooks/useJiraSearch.ts";
 import { w } from "../utils/words.ts";
@@ -38,7 +38,7 @@ export function kickoff(o: { key: string; tracker?: Tracker; brief: string; who:
   return {
     text: (o.who === "quartermaster" ? "" : `@${o.who} `) + o.brief.trim(),
     attachments: [{ kind: "file", name: o.attachment.name, path: o.attachment.path }, ...(o.attachment.images ?? []).map((i) => ({ kind: "file", name: i.name, path: i.path })), ...(o.extras ?? [])],
-    ...(o.tracker === "linear" ? { linear: o.key } : isMaeKey(o.key) ? { ticket: o.key } : { jira: o.key }),
+    ...(o.tracker === "linear" ? { linear: o.key } : isOutpostKey(o.key) ? { ticket: o.key } : { jira: o.key }),
     ...(o.project === "general" ? {} : { project: o.project }),
     ...(o.repos.length ? { workspaces: Object.fromEntries(o.repos.map((l) => [l, { mode: "new", branch: o.branch }])) } : {}),
     ...(o.without?.length ? { without: o.without } : {}), // the project's folders switched off for this ticket
@@ -61,15 +61,15 @@ export function TicketWizard({ S, start, onClose, onStarted }: {
   const jiraOn = !!S.jira?.connected;
   const linearOn = !!S.linear?.connected;
   const tracker: Tracker = ticket?.tracker ?? "jira";
-  const isMae = !!ticket && !ticket.tracker && isMaeKey(ticket.key);
-  const { tickets: mae } = useTickets();
-  const mine = isMae && ticket ? mae.find((t) => t.key === ticket.key) : undefined;
-  // Mae's tickets that aren't done, narrowed by what's typed: To do first, then In progress.
-  const maeShown = useMemo(() => {
+  const isOwn = !!ticket && !ticket.tracker && isOutpostKey(ticket.key);
+  const { tickets: own } = useTickets();
+  const mine = isOwn && ticket ? own.find((t) => t.key === ticket.key) : undefined;
+  // The Outpost's own tickets that aren't done, narrowed by what's typed: To do first, then In progress.
+  const ownShown = useMemo(() => {
     const w = query.toLowerCase().split(/\s+/).filter(Boolean);
-    return mae.filter((t) => t.status !== "done" && w.every((x) => `${t.key} ${t.title} ${t.labels.join(" ")}`.toLowerCase().includes(x)))
+    return own.filter((t) => t.status !== "done" && w.every((x) => `${t.key} ${t.title} ${t.labels.join(" ")}`.toLowerCase().includes(x)))
       .sort((a, b) => (a.status === b.status ? 0 : a.status === "todo" ? -1 : 1)).slice(0, 30);
-  }, [mae, query]);
+  }, [own, query]);
   const { issues } = useJiraSearch(query, step === 0 && jiraOn, setError);
   const { issues: linearIssues } = useJiraSearch(query, step === 0 && linearOn, setError, "linear");
 
@@ -79,7 +79,7 @@ export function TicketWizard({ S, start, onClose, onStarted }: {
   const [notes, setNotes] = useState("");
   useEffect(() => {
     if (!ticket) return;
-    if (isMae) {
+    if (isOwn) {
       if (!mine) { setDetail(null); return; } // not read yet (or deleted since)
       setDetail({ summary: mine.title, description: mine.description, criteria: mine.criteria, type: "Your ticket", status: STATUS_NAMES[mine.status], priority: mine.priority ?? null, assignee: null, epic: null });
       setCriteria(mine.criteria.map((text) => ({ text, on: true })));
@@ -169,7 +169,7 @@ export function TicketWizard({ S, start, onClose, onStarted }: {
     if (uploading) return setError("Still uploading. It'll be ready in a moment.");
     setBusy(true); setError("");
     try {
-      const attachment = await api<TicketAttached>(isMae ? "/api/tickets/attach" : `${TRACKERS[tracker].api}/attach`, { key: ticket.key, batch: batch.current });
+      const attachment = await api<TicketAttached>(isOwn ? "/api/tickets/attach" : `${TRACKERS[tracker].api}/attach`, { key: ticket.key, batch: batch.current });
       storeSet("camp-jira-project", project);
       const r = await api<SendResult>("/api/send", kickoff({ key: ticket.key, tracker: ticket.tracker, brief: brief ?? drafted, who, project, repos: inWorktree ? editable : [], branch, without: left, review: reviewPick, attachment,
         extras: ready.map(({ kind, name, path, url }) => ({ kind, name, path, url })) }));
@@ -212,8 +212,8 @@ export function TicketWizard({ S, start, onClose, onStarted }: {
               </label>
               <div className="wizard-list" role="listbox" aria-label="Tickets">
                 {(jiraOn || linearOn) && <div className="section-label wizard-whose">Yours</div>}
-                {!maeShown.length && <div className="meta">{query.trim() ? "None of your tickets match." : "None of your tickets waiting. Make one on the Tickets page, or turn a note or a plan into some."}</div>}
-                {maeShown.map((t) => (
+                {!ownShown.length && <div className="meta">{query.trim() ? "None of your tickets match." : "None of your tickets waiting. Make one on the Tickets page, or turn a note or a plan into some."}</div>}
+                {ownShown.map((t) => (
                   <button key={t.key} type="button" role="option" aria-selected={ticket?.key === t.key} className={cx("jira-item", ticket?.key === t.key && "on")}
                     onClick={() => { setTicket({ key: t.key, summary: t.title }); go(1); }}>
                     <span className="jira-key">{t.key}</span><span className="jira-summary">{t.title}</span><small>{[STATUS_NAMES[t.status], t.priority].filter(Boolean).join(" · ")}</small>

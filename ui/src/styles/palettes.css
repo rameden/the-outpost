@@ -73,7 +73,7 @@
   --shadow: 0 1px 2px rgba(0, 0, 0, .3), 0 6px 20px rgba(0, 0, 0, .25);
   --shadow-lg: 0 1px 0 rgba(255, 255, 255, .03) inset, 0 2px 4px rgba(0, 0, 0, .35), 0 16px 40px rgba(0, 0, 0, .4);
 }
-/* Ochre is the Mae app's own cream, navy and ochre. Navy leads on its light side (ochre can't be
+/* Ochre is the Outpost app's own cream, navy and ochre. Navy leads on its light side (ochre can't be
    read as text on cream, so it's the tint there); on its dark side the page is navy and ochre leads. */
 :root[data-palette="ochre"] {
   --bg: #f3efe6; --surface: #fbf9f4; --surface-2: #ebe6da; --border: #dcd8cc; --border-strong: #c4bfb0;

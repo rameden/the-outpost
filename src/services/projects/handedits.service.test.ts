@@ -9,7 +9,7 @@ import { join } from "node:path";
 import { enterSandbox } from "../../../tests/helpers/sandbox.ts";
 
 enterSandbox("handedits");
-const repo = join(realpathSync.native(mkdtempSync(join(tmpdir(), "mae-hand-"))), "web");
+const repo = join(realpathSync.native(mkdtempSync(join(tmpdir(), "outpost-hand-"))), "web");
 const git = (...args: string[]) => execFileSync("git", args, { cwd: repo, encoding: "utf8", env: { ...process.env, GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@example.com", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@example.com" } }).trim();
 mkdirSync(repo, { recursive: true });
 git("init", "-q", "-b", "main");

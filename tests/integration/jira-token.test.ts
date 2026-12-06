@@ -135,7 +135,7 @@ test("the move is into the keychain where there is one, under this outpost's own
   assert.equal(status.tokenPlace, "the macOS keychain");
   assert.equal(status.problem, undefined);
   assert.deepEqual([...k.items], [[`${secrets.secretService()} / jira-token`, OLD]]);
-  assert.match(secrets.secretService(), /^outpost\.mae-jira-token-[a-z0-9_-]+\.[0-9a-f]{10}$/i);
+  assert.match(secrets.secretService(), /^outpost.outpost-jira-token-[a-z0-9_-]+\.[0-9a-f]{10}$/i);
   assert.ok(!savedFile().includes(OLD));
   assert.equal(existsSync(secrets.SECRETS_FILE), false, "nothing is written to a file when there's a keychain");
 });
@@ -297,7 +297,7 @@ test("unlinking when the store can't forget the token: said until it's gone", as
 test("two outposts on one machine each keep their own token", async () => {
   const k = keychain(); // one keychain: both outposts are the same user's
   secrets.useSecretBackend(k);
-  const one = HOME, two = realpathSync.native(mkdtempSync(join(tmpdir(), "mae-jira-token-")));
+  const one = HOME, two = realpathSync.native(mkdtempSync(join(tmpdir(), "outpost-jira-token-")));
   mkdirSync(join(two, "camp"));
   try {
     await j.connectJira({ siteUrl: SITE, email: EMAIL, apiToken: ONE });
@@ -334,7 +334,7 @@ test("two outposts on one machine each keep their own token", async () => {
 });
 
 test("two outposts with no keychain: each has its own file, and a token of its own in it", async () => {
-  const one = HOME, two = realpathSync.native(mkdtempSync(join(tmpdir(), "mae-jira-token-")));
+  const one = HOME, two = realpathSync.native(mkdtempSync(join(tmpdir(), "outpost-jira-token-")));
   mkdirSync(join(two, "camp"));
   try {
     await j.connectJira({ siteUrl: SITE, email: EMAIL, apiToken: ONE });

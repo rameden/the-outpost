@@ -197,10 +197,10 @@ button.jira-epic-head:hover b { text-decoration: underline; text-underline-offse
 .jira-comment .meta { margin: 0 0 3px; }
 .jira-ticket .dialog-actions a.btn { display: inline-flex; align-items: center; gap: 6px; text-decoration: none; color: var(--text); margin-right: auto; }
 .jira-ticket .dialog-actions a.btn .icon { width: 14px; height: 14px; }
-/* Mae's own tickets (TicketsPage.tsx), on the same cards and dialogs as Jira's. Mae's mark says whose a card is. */
-.mae-mark { width: 14px; height: 14px; flex: none; color: var(--wordmark); }
-.jira-card-top .mae-mark { margin-right: -2px; }
-.jira-chip .mae-mark { width: 13px; height: 13px; }
+/* The Outpost's own tickets (TicketsPage.tsx), on the same cards and dialogs as Jira's. The Outpost's mark says whose a card is. */
+.outpost-mark { width: 14px; height: 14px; flex: none; color: var(--wordmark); }
+.jira-card-top .outpost-mark { margin-right: -2px; }
+.jira-chip .outpost-mark { width: 13px; height: 13px; }
 .ticket-sources { display: inline-flex; gap: 6px; padding-right: 6px; margin-right: 2px; border-right: 1px solid var(--border); }
 .ticket-priority { font: 600 11px var(--sans); letter-spacing: .04em; text-transform: uppercase; color: var(--faint); }
 .ticket-priority.medium { color: var(--muted); }
@@ -208,12 +208,12 @@ button.jira-epic-head:hover b { text-decoration: underline; text-underline-offse
 .tickets-more { justify-self: start; margin-top: 4px; font-size: 13px; }
 .tickets-empty { display: grid; gap: 4px; padding: 18px 2px; font-size: 14px; }
 .tickets-empty b { color: var(--text); font-weight: 600; }
-.mae-ticket .file-head { flex-wrap: wrap; }
-.mae-ticket .file-head b { flex: 1 1 200px; }
+.outpost-ticket .file-head { flex-wrap: wrap; }
+.outpost-ticket .file-head b { flex: 1 1 200px; }
 .ticket-moves { display: inline-flex; gap: 4px; margin-left: auto; }
 .ticket-moves .jira-chip { padding: 2px 9px; font-size: 12px; }
 .ticket-from { margin: 0 0 6px; }
-.mae-ticket .dialog-actions .ticket-edit { margin-left: auto; }
+.outpost-ticket .dialog-actions .ticket-edit { margin-left: auto; }
 .ticket-form .file-body { padding: 14px 18px 6px; background: var(--surface); }
 .ticket-form-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr) minmax(0, 2fr); gap: 10px; }
 /* Start from a note or a plan: above the fields it fills, set off by a rule. */

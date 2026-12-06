@@ -35,7 +35,7 @@ test("an outpost's sign-in link is read out of the line it prints", () => {
 });
 
 test("the chart tells counts and dates about an outpost, and nothing for a new one", () => {
-  const dir = mkdtempSync(join(tmpdir(), "mae-hub-"));
+  const dir = mkdtempSync(join(tmpdir(), "outpost-hub-"));
   assert.deepEqual(outpostFacts(dir), { crew: null, lastActive: null, since: null });
   mkdirSync(join(dir, "camp"));
   assert.equal(outpostFacts(dir).crew, 6, "the six built in, before anyone is added");
@@ -61,7 +61,7 @@ test("the runs going in an outpost are counted from the queue it keeps, and none
 });
 
 test("the page carries this launch's token, and is null before a build", () => {
-  const dist = mkdtempSync(join(tmpdir(), "mae-hub-dist-"));
+  const dist = mkdtempSync(join(tmpdir(), "outpost-hub-dist-"));
   assert.equal(hubPage(dist, "abc"), null);
   writeFileSync(join(dist, "hub.html"), '<meta name="hub-token" content="__HUB_TOKEN__">');
   assert.equal(hubPage(dist, "abc"), '<meta name="hub-token" content="abc">');
@@ -104,7 +104,7 @@ function fakeOutpost(key: string, link: (port: number) => string) {
 }
 
 test("an outpost started elsewhere is launched with a link asked of it, else its plain address", async () => {
-  const home = mkdtempSync(join(tmpdir(), "mae-hub-outposts-"));
+  const home = mkdtempSync(join(tmpdir(), "outpost-hub-outposts-"));
   const key = randomBytes(24).toString("hex");
   const keyed = await fakeOutpost(key, (p) => `http://localhost:${p}/#k=0123abcd`);
   const refuses = await fakeOutpost(key, () => "unused");

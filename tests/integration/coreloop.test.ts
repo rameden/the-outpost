@@ -19,7 +19,7 @@ const api = await startFakeApi((body) => script(body));
 process.env.ANTHROPIC_BASE_URL = api.url; // must be set before src/services/run/agent.service.ts loads
 
 // A repository to work in, linked with edit access. No worktree: every quest works in the folder itself.
-const scratch = realpathSync.native(mkdtempSync(join(tmpdir(), "mae-loop-")));
+const scratch = realpathSync.native(mkdtempSync(join(tmpdir(), "outpost-loop-")));
 const repo = join(scratch, "web");
 mkdirSync(repo);
 const git = (...args: string[]) => execFileSync("git", args, { cwd: repo, encoding: "utf8" }).trim();

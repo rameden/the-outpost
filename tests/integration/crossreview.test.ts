@@ -41,7 +41,7 @@ const base = await listenLocally(provider);
 for (const id of ["DEEPSEEK", "GEMINI", "GROQ", "OPENAI", "OPENROUTER"]) process.env[`PROVIDER_BASE_URL_${id}`] = base;
 for (const k of ["DEEPSEEK_API_KEY", "GEMINI_API_KEY", "GROQ_API_KEY", "OPENAI_API_KEY", "OPENROUTER_API_KEY"]) delete process.env[k];
 
-const scratch = realpathSync.native(mkdtempSync(join(tmpdir(), "mae-xreview-")));
+const scratch = realpathSync.native(mkdtempSync(join(tmpdir(), "outpost-xreview-")));
 const repo = join(scratch, "web");
 mkdirSync(repo);
 const git = (...args: string[]) => execFileSync("git", args, { cwd: repo, encoding: "utf8" }).trim();

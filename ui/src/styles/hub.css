@@ -5,7 +5,7 @@
    --k is how far the chart is scaled, so names stay the same size on the page. */
 .hub-sky { position: absolute; inset: 0; display: block; width: 100%; height: 100%; user-select: none; -webkit-user-select: none; }
 .hub .con-title h1 { display: flex; align-items: center; gap: 8px; margin: 0; font: 600 20px/1.2 var(--sans); }
-.hub .con-title h1 .mae-mark { width: 24px; height: 24px; } /* the logo's mark (MaeLogo.tsx), before the name */
+.hub .con-title h1 .outpost-mark { width: 24px; height: 24px; } /* the logo's mark (OutpostLogo.tsx), before the name */
 .hub-far { opacity: .4; }
 /* Every outpost goes slowly round the sun, and its line with it (a line is uneven, so the two turn
    as one); .hub-level turns the planet back as far, so it and its name stay upright. They hold still

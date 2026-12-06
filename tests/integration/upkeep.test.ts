@@ -24,7 +24,7 @@ const DAY = 86_400_000;
 const aged = (path: string, days: number) => { const t = new Date(Date.now() - days * DAY); utimesSync(path, t, t); };
 // Another camp folder, for as long as fn runs.
 function elsewhere<T>(fn: (dir: string) => T): T {
-  const dir = mkdtempSync(join(tmpdir(), "mae-upkeep-other-"));
+  const dir = mkdtempSync(join(tmpdir(), "outpost-upkeep-other-"));
   mkdirSync(join(dir, "camp"), { recursive: true });
   process.chdir(dir);
   try { return fn(dir); } finally { process.chdir(home); }

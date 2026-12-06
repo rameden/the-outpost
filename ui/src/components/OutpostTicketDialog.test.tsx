@@ -3,7 +3,7 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { CampState } from "../types/camp.ts";
 import { loadTickets, newTicket, roughTicket, showTicket, ticketsNow } from "../stores/tickets.store.ts";
-import { MaeTicketDialog } from "./MaeTicketDialog.tsx";
+import { OutpostTicketDialog } from "./OutpostTicketDialog.tsx";
 import { MAE, S, mae, setUp, tearDown } from "./tickets.fixtures.ts";
 
 beforeEach(setUp);
@@ -23,7 +23,7 @@ function startFrom(draft: Promise<object>) {
     if (url === "/api/tickets" && body?.action === "create") return new Response(JSON.stringify({ tickets: MAE, ticket: { ...MAE[0], key: "MAE-3" } }));
     return new Response(JSON.stringify({ tickets: MAE }));
   }));
-  render(<MaeTicketDialog S={S(false)} onOpenConversation={() => {}} />);
+  render(<OutpostTicketDialog S={S(false)} onOpenConversation={() => {}} />);
   newTicket();
   return sent;
 }
@@ -81,7 +81,7 @@ test("a done ticket the crew worked on shows how they did, and can be debriefed 
   }));
   await loadTickets();
   const worked = { ...S(false), history: { ...S(false).history, conversations: [{ id: "c1", title: "Open button", ticket: "MAE-4", updated: "2026-11-12T08:00:00.000Z" }] } } as unknown as CampState;
-  render(<MaeTicketDialog S={worked} onOpenConversation={() => {}} />);
+  render(<OutpostTicketDialog S={worked} onOpenConversation={() => {}} />);
   showTicket("MAE-4");
   expect(await screen.findByText(/Not debriefed yet/)).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "Debrief now" }));

@@ -4,7 +4,7 @@
 
 import { useSyncExternalStore } from "react";
 import { api, errorText } from "../services/api.service.ts";
-import type { MaeTicket, TicketDraft, TicketFrom, TicketStatus } from "../types/camp.ts";
+import type { OutpostTicket, TicketDraft, TicketFrom, TicketStatus } from "../types/camp.ts";
 import type { Tracker } from "../utils/tracker.ts";
 
 // showing: the ticket open over the page (or a new one being written, with what it starts with).
@@ -12,7 +12,7 @@ import type { Tracker } from "../utils/tracker.ts";
 // Both are drawn by the app, over whatever page you're on, so a note or a plan card can open them.
 export type Showing = { key: string } | { fresh: TicketInput };
 export type DraftAsk = { text: string; kind: "note" | "plan"; title?: string; project?: string; from?: TicketFrom };
-export type TicketsState = { tickets: MaeTicket[]; loaded: boolean; error: string; showing: Showing | null; drafting: DraftAsk | null };
+export type TicketsState = { tickets: OutpostTicket[]; loaded: boolean; error: string; showing: Showing | null; drafting: DraftAsk | null };
 
 let state: TicketsState = { tickets: [], loaded: false, error: "", showing: null, drafting: null };
 const heard = new Set<() => void>();
@@ -27,11 +27,11 @@ export const ticketsNow = () => state;
 export const STATUS_NAMES: Record<TicketStatus, string> = { todo: "To do", doing: "In progress", done: "Done" };
 export const STATUS_ORDER: TicketStatus[] = ["todo", "doing", "done"];
 // An Outpost ticket's key (OP-3, or MAE-3 for one made before the prefix changed); anything else is a Jira key.
-export const isMaeKey = (key: string | undefined) => /^(?:OP|MAE)-\d{1,7}$/i.test(String(key ?? "").trim());
+export const isOutpostKey = (key: string | undefined) => /^(?:OP|MAE)-\d{1,7}$/i.test(String(key ?? "").trim());
 
 export async function loadTickets() {
   try {
-    const r = await api<{ tickets: MaeTicket[] }>("/api/tickets");
+    const r = await api<{ tickets: OutpostTicket[] }>("/api/tickets");
     set({ tickets: r.tickets, loaded: true, error: "" });
   } catch (e) {
     set({ loaded: true, error: errorText(e) });
@@ -44,16 +44,16 @@ export type TicketInput = {
   labels?: string | string[]; priority?: string | null; project?: string | null; from?: TicketFrom;
 };
 
-type Answer = { tickets: MaeTicket[] };
+type Answer = { tickets: OutpostTicket[] };
 async function act<T extends Answer>(body: object): Promise<T> {
   const r = await api<T>("/api/tickets", body);
   set({ tickets: r.tickets, loaded: true, error: "" });
   return r;
 }
-export const createTicket = async (input: TicketInput) => (await act<Answer & { ticket: MaeTicket }>({ action: "create", ...input })).ticket;
+export const createTicket = async (input: TicketInput) => (await act<Answer & { ticket: OutpostTicket }>({ action: "create", ...input })).ticket;
 export const createTickets = async (tickets: TicketInput[], project?: string, from?: TicketFrom) =>
-  (await act<Answer & { made: MaeTicket[] }>({ action: "createMany", tickets, project, from })).made;
-export const updateTicket = async (key: string, input: TicketInput) => (await act<Answer & { ticket: MaeTicket }>({ action: "update", key, ...input })).ticket;
+  (await act<Answer & { made: OutpostTicket[] }>({ action: "createMany", tickets, project, from })).made;
+export const updateTicket = async (key: string, input: TicketInput) => (await act<Answer & { ticket: OutpostTicket }>({ action: "update", key, ...input })).ticket;
 export const removeTicket = async (key: string) => { await act({ action: "remove", key }); };
 
 // How the crew did on a ticket that's done (the camp's debrief in src/services/reports/reports.service.ts): what went well, what could have
@@ -101,4 +101,4 @@ export const turnIntoTickets = (ask: DraftAsk) => set({ drafting: ask });
 export const closeDrafting = () => set({ drafting: null });
 
 // The ones made from this note or plan, so it can say it's already been filed.
-export const filedFrom = (tickets: MaeTicket[], id: string) => tickets.filter((t) => t.from?.id === id);
+export const filedFrom = (tickets: OutpostTicket[], id: string) => tickets.filter((t) => t.from?.id === id);

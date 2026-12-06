@@ -457,7 +457,7 @@ test("a real Chrome: a page that reads its stream late over a real connection is
 
 test("a real Chrome: when its process ends, however it ends, its Chrome ends with it", { skip: NO_CHROME, timeout: 90_000 }, async () => {
   // Another process, in a folder of its own, that opens a tab and then just exits, as a headless run does.
-  const dir = mkdtempSync(join(tmpdir(), "mae-browser-exit-"));
+  const dir = mkdtempSync(join(tmpdir(), "outpost-browser-exit-"));
   const code = `
     import { readFileSync } from "node:fs";
     const b = await import(${JSON.stringify(pathToFileURL(join(REPO, "src", "services", "browser", "browser.service.ts")).href)});
@@ -489,7 +489,7 @@ for (const [by, sigs] of [["node", ["SIGTERM", "SIGINT", "SIGHUP"]], ["tsx", ["S
     // scheduler, the terminals and the error log have) and nothing that sees to the signal. (For
     // SIGINT it sees to the first, as a headless run does for its first Ctrl+C: that one is its
     // own, and Chrome stays.)
-    const dir = mkdtempSync(join(tmpdir(), "mae-browser-signal-"));
+    const dir = mkdtempSync(join(tmpdir(), "outpost-browser-signal-"));
     const from = (...path: string[]) => JSON.stringify(pathToFileURL(join(REPO, "src", ...path)).href);
     writeFileSync(join(dir, "run.mts"), `
       import { readFileSync, writeFileSync } from "node:fs";

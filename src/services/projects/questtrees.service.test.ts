@@ -19,7 +19,7 @@ let script: (body: any) => Reply | Promise<Reply> = () => ({ text: "ok" });
 const api = await startFakeApi((body) => script(body));
 process.env.ANTHROPIC_BASE_URL = api.url; // must be set before src/services/run/agent.service.ts loads
 
-const scratch = realpathSync.native(mkdtempSync(join(tmpdir(), "mae-qtrees-")));
+const scratch = realpathSync.native(mkdtempSync(join(tmpdir(), "outpost-qtrees-")));
 function newRepo(name: string, files: Record<string, string>) {
   const dir = join(scratch, name);
   mkdirSync(dir);

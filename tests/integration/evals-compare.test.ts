@@ -138,7 +138,7 @@ test("a baseline is written from a run, keeps the cases a part-run left out, and
 const cli = (args: string[], env: Record<string, string> = {}) => spawnSync(process.execPath, [TSX, "evals/run.ts", ...args], { cwd: REPO, encoding: "utf8", env: { ...process.env, GITHUB_STEP_SUMMARY: "", ...env } });
 
 test("--compare-only compares a saved run, runs nothing, and fails only on a clear regression", () => {
-  const dir = mkdtempSync(join(tmpdir(), "mae-eval-compare-"));
+  const dir = mkdtempSync(join(tmpdir(), "outpost-eval-compare-"));
   const summary = join(dir, "summary.md");
   // No key, and an API address nothing listens on: it can't have called a model.
   const offline = { ANTHROPIC_API_KEY: "", ANTHROPIC_BASE_URL: "http://127.0.0.1:9", GITHUB_STEP_SUMMARY: summary };
@@ -176,7 +176,7 @@ test("--dry reads the baseline too, and the flags' values aren't taken for case 
   assert.equal(committed.status, 0, committed.stdout + committed.stderr);
   assert.match(committed.stdout, /^Baseline: (nothing recorded yet|\d+ of \d+ cases, recorded \d{4}-\d\d-\d\d)\.$/m);
 
-  const dir = mkdtempSync(join(tmpdir(), "mae-eval-compare-"));
+  const dir = mkdtempSync(join(tmpdir(), "outpost-eval-compare-"));
   const none = join(dir, "none.json");
   writeFileSync(none, JSON.stringify(emptyBaseline()));
   assert.match(cli(["--dry", "--compare", none]).stdout, /^Baseline: nothing recorded yet\.$/m);
@@ -206,7 +206,7 @@ function runner(args: string[], script: (body: any) => Reply, env: Record<string
 }
 
 test("the runner: trials, a baseline written, then a regression found against it (after checking again)", async () => {
-  const dir = mkdtempSync(join(tmpdir(), "mae-eval-run-"));
+  const dir = mkdtempSync(join(tmpdir(), "outpost-eval-run-"));
   const base = join(dir, "baseline.json"), results = join(dir, "results"), summary = join(dir, "summary.md");
   const env = { EVAL_RESULTS_DIR: results, GITHUB_STEP_SUMMARY: summary };
   // A Quartermaster that spends the one-cent budget on its first turn: the case passes.
