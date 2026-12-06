@@ -18,17 +18,16 @@ export interface Season {
   from?: string; // "MM-DD", the first day it's in season
   to?: string;   // "MM-DD", the last day (it may be in the next year). With neither, it's never in season: only on when you choose it.
   effect: Effect | null;
-  lights: boolean;
   visitors?: "elves" | "spooks" | "dwarves" | "bunnies" | "critters" | "sprites"; // who drops by to do odd jobs along the bottom of the window (visitors/Visitors.tsx)
 }
 
 export const SEASONS = [
-  { id: "spring", name: "Spring", about: "Petals on the breeze, a fresh green orb, and a bunny, a duckling or a bee who drops by now and then to tend the garden.", from: "03-20", to: "04-30", effect: "petals", lights: false, visitors: "bunnies" },
-  { id: "autumn", name: "Autumn", about: "Falling leaves, a harvest-orange orb, and a squirrel, a hedgehog or the scarecrow who drops by now and then to do a chore.", from: "09-22", to: "10-23", effect: "leaves", lights: false, visitors: "critters" },
-  { id: "halloween", name: "Halloween", about: "A few bats, lights, a pumpkin-and-plum orb, and a pumpkin-head, a ghost or one of their friends who drops by now and then to do an odd job.", from: "10-24", to: "10-31", effect: "bats", lights: true, visitors: "spooks" },
-  { id: "winter", name: "Winter", about: "Snow, a string of lights, a frosty orb, and an elf who drops by now and then to do an odd job.", from: "12-01", to: "01-06", effect: "snow", lights: true, visitors: "elves" },
-  { id: "newyear", name: "New Year", get about() { return `Falling confetti, with a burst of it each time ${an("expedition")} finishes, gold lights and a gold orb, and a dwarf in a sparkly jacket who drops by now and then.`; }, from: "12-31", to: "01-01", effect: "confetti", lights: true, visitors: "dwarves" },
-  { id: "arcade", name: "Retro Arcade", about: "Scanlines, drifting pixels, falling blocks that stack up along the bottom and clear in flashing rows, neon lights, a neon orb, and a little pixel sprite who drops by now and then. Not tied to a date.", effect: "pixels", lights: true, visitors: "sprites" },
+  { id: "spring", name: "Spring", about: "Petals on the breeze, a fresh green orb, and a bunny, a duckling or a bee who drops by now and then to tend the garden.", from: "03-20", to: "04-30", effect: "petals", visitors: "bunnies" },
+  { id: "autumn", name: "Autumn", about: "Falling leaves, a harvest-orange orb, and a squirrel, a hedgehog or the scarecrow who drops by now and then to do a chore.", from: "09-22", to: "10-23", effect: "leaves", visitors: "critters" },
+  { id: "halloween", name: "Halloween", about: "A few bats, lights, a pumpkin-and-plum orb, and a pumpkin-head, a ghost or one of their friends who drops by now and then to do an odd job.", from: "10-24", to: "10-31", effect: "bats", visitors: "spooks" },
+  { id: "winter", name: "Winter", about: "Snow, a string of lights, a frosty orb, and an elf who drops by now and then to do an odd job.", from: "12-01", to: "01-06", effect: "snow", visitors: "elves" },
+  { id: "newyear", name: "New Year", get about() { return `Falling confetti, with a burst of it each time ${an("expedition")} finishes, gold lights and a gold orb, and a dwarf in a sparkly jacket who drops by now and then.`; }, from: "12-31", to: "01-01", effect: "confetti", visitors: "dwarves" },
+  { id: "arcade", name: "Retro Arcade", about: "Scanlines, drifting pixels, falling blocks that stack up along the bottom and clear in flashing rows, neon lights, a neon orb, and a little pixel sprite who drops by now and then. Not tied to a date.", effect: "pixels", visitors: "sprites" },
 ] as const satisfies readonly Season[];
 export type SeasonId = (typeof SEASONS)[number]["id"];
 // The list as plain Seasons (some have no dates).

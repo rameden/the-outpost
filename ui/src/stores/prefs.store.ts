@@ -5,6 +5,7 @@
 import { useSyncExternalStore } from "react";
 import { storeGet, storeSet } from "../services/api.service.ts";
 import { PACE, VISIT_PACES } from "../visitors/visit.ts";
+import { garlandFor, type GarlandId } from "../utils/garlands.ts";
 
 const CHANGED = "camp:pref";
 
@@ -45,6 +46,15 @@ export const visitorsAtOnce = level("camp-visitors-at-once", 1, 4, 1);
 // A decoration in ambient: only what falls (and the lights), with no scene along the bottom, no
 // visitors, no hidden finds and no midnight show. Off until you choose it.
 export const decorAmbient = flag("camp-decor-ambient", false);
+
+// What each decoration hangs under the top bar (utils/garlands.ts has the choices): what you chose
+// for it, or its own until you choose. Kept per decoration.
+const garlandKey = (season: string) => `camp-garland-${season}`;
+export const garland = {
+  get: (season: string | null): GarlandId | null => (season ? garlandFor(season, storeGet(garlandKey(season))) : null),
+  set(season: string, id: GarlandId) { storeSet(garlandKey(season), id); window.dispatchEvent(new Event(CHANGED)); },
+  use: (season: string | null) => useSyncExternalStore(subscribe, () => garland.get(season)),
+};
 
 // A run's worktrees (feed/Workspaces.tsx), when there's more than one: shown row by row, or folded
 // to the one line that sums them up. The last box you opened or folded sets it for the next.

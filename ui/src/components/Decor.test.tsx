@@ -9,7 +9,9 @@ import { MIDNIGHT } from "../visitors/midnight.ts";
 import { DWARVES } from "../visitors/dwarves.ts";
 import { ELVES } from "../visitors/elves.ts";
 import { SPOOKS } from "../visitors/spooks.ts";
-import { decorAmbient, visitorPace, visitorsAtOnce } from "../stores/prefs.store.ts";
+import { decorAmbient, garland, visitorPace, visitorsAtOnce } from "../stores/prefs.store.ts";
+import { GARLANDS } from "../utils/garlands.ts";
+import { LOOKS, scatter } from "./Garlands.tsx";
 import { loadPack } from "../scenes/packs.ts";
 
 // A canvas that counts what's drawn on it (jsdom has none of its own).
@@ -274,6 +276,75 @@ test("the lights show who's working: every third bulb in their colours, with a t
   expect(document.querySelector(".decor-lights")?.getAttribute("aria-hidden")).toBe("true");
   rerender(<Decor season="winter" working={[]} />);
   expect(document.querySelector(".decor-bulb.busy, .decor-bulb title")).toBeNull();
+});
+
+test("Winter's garland: holly with the string's bulbs among it, hung from the top bar in place of the plain lights; the bulbs show who's working", () => {
+  motion(false);
+  garland.set("winter", "garland");
+  const { rerender } = render(<Decor season="winter" working={["Scout"]} />);
+  const strip = document.querySelector("header.top > .decor-garland")!;
+  expect(strip.getAttribute("aria-hidden")).toBe("true");
+  expect(document.querySelectorAll(".decor-lights").length).toBe(1);
+  const sprigs = strip.querySelectorAll(".decor-sprig"), bulbs = strip.querySelectorAll(".decor-bulb"), busy = strip.querySelectorAll(".decor-bulb.busy");
+  expect(bulbs.length).toBe(sprigs.length - 1); // one between each two sprigs
+  expect(new Set(Array.from(bulbs).map((b) => [...b.classList].find((c) => /^b\d$/.test(c)))).size).toBe(6); // Winter's six colours
+  expect(busy.length).toBe(Math.ceil(bulbs.length / 3));
+  expect(busy[0].classList.contains("c-scout")).toBe(true);
+  expect(busy[0].querySelector("title")?.textContent).toBe("Scout is working");
+  // The plain lights again: no holly. (Other decorations keep their own, whatever Winter's choice.)
+  act(() => { garland.set("winter", "lights"); });
+  expect([!!document.querySelector(".decor-garland, .decor-sprig"), !!document.querySelector(".decor-bulb")]).toEqual([false, true]);
+  act(() => { garland.set("winter", "garland"); });
+  rerender(<Decor season="halloween" />);
+  expect([!!document.querySelector(".decor-garland, .decor-sprig"), !!document.querySelector(".decor-bulb")]).toEqual([false, true]);
+  localStorage.removeItem("camp-garland-winter");
+});
+
+test("every decoration hangs what you chose for it, or its own until you choose: one strip, from the top bar, hidden from screen readers", () => {
+  motion(false);
+  for (const [season, { options, fallback }] of Object.entries(GARLANDS)) {
+    localStorage.removeItem(`camp-garland-${season}`);
+    const { unmount } = render(<Decor season={season} />);
+    const hung = () => [...document.querySelectorAll("header.top > .decor-lights")];
+    expect([season, hung().length]).toEqual([season, 1]);
+    if (fallback in LOOKS) expect(hung()[0].getAttribute("data-kind")).toBe(fallback);
+    for (const o of options) {
+      act(() => { garland.set(season, o.id); });
+      const strip = hung();
+      expect([season, o.id, strip.length, strip[0].getAttribute("aria-hidden")]).toEqual([season, o.id, 1, "true"]);
+      if (o.id in LOOKS) expect(strip[0].getAttribute("data-kind")).toBe(o.id);
+    }
+    unmount();
+    localStorage.removeItem(`camp-garland-${season}`);
+  }
+});
+
+test("each strip shows who's working: some of its pieces in their colours, with a title, and none once all are idle", () => {
+  motion(false);
+  for (const kind of Object.keys(LOOKS)) {
+    const season = Object.entries(GARLANDS).find(([, g]) => g.options.some((o) => o.id === kind))![0];
+    garland.set(season, kind as keyof typeof LOOKS);
+    const { rerender, unmount } = render(<Decor season={season} working={["Scout", "Warden"]} />);
+    const strip = document.querySelector(`.decor-strip[data-kind="${kind}"]`)!;
+    const busy = strip.querySelectorAll(".decor-piece.busy");
+    expect([kind, busy.length > 0, busy.length < strip.querySelectorAll(".decor-piece").length]).toEqual([kind, true, true]);
+    expect([kind, busy[0].classList.contains("c-scout"), busy[1].classList.contains("c-warden")]).toEqual([kind, true, true]);
+    expect(busy[0].querySelector("title")?.textContent).toBe("Scout and Warden are working");
+    expect([kind, !!busy[0].querySelector(".dp, .dps")]).toEqual([kind, true]); // the part that wears their colour
+    rerender(<Decor season={season} working={[]} />);
+    expect([kind, document.querySelector(".decor-piece.busy, .decor-piece title")]).toEqual([kind, null]);
+    unmount();
+    localStorage.removeItem(`camp-garland-${season}`);
+  }
+});
+
+test("icicles and hanging things come in scattered lengths, not a row that steps down or up", () => {
+  const lens = Array.from({ length: 60 }, (_, i) => 3 + scatter(i * 3 + 1, 9));
+  expect([Math.min(...lens), Math.max(...lens)]).toEqual([3, 11]);
+  let run = 1, longest = 1; // the longest run of neighbours each one shorter (or longer) than the last by one
+  for (let i = 2; i < lens.length; i++) { run = lens[i] - lens[i - 1] === lens[i - 1] - lens[i - 2] && Math.abs(lens[i] - lens[i - 1]) === 1 ? run + 1 : 1; longest = Math.max(longest, run); }
+  expect(longest).toBeLessThan(3);
+  for (let i = 0; i < 200; i++) expect(scatter(i, 12)).toBeGreaterThanOrEqual(0);
 });
 
 test("who's working, said plainly", () => {

@@ -130,6 +130,14 @@
 .look-pair { position: relative; display: grid; }
 .look-pair .look-card { padding-right: 32px; }
 .look-edit { position: absolute; top: 6px; right: 6px; font-size: 13px; }
+/* A decoration's top bar choices (GarlandPick): small pictures stacked down the card's right side,
+   the one it wears in a solid accent border. */
+.decor-pair .look-card { padding-right: 42px; }
+.garland-pick { position: absolute; top: 6px; right: 6px; bottom: 6px; display: flex; flex-direction: column; justify-content: center; gap: 1px; }
+.garland-opt { display: grid; place-items: center; width: 26px; height: 22px; padding: 0; border: 2px solid transparent; border-radius: 6px; background: none; opacity: .7; }
+.garland-opt:hover { opacity: 1; border-color: var(--border-strong); }
+.garland-opt[aria-pressed="true"] { opacity: 1; border-color: var(--accent); }
+.garland-icon { display: block; }
 .look-card.pack-new { place-items: center; align-content: center; min-height: 72px; border-style: dashed; color: var(--muted); font-weight: 600; }
 .look-card.pack-new:hover { color: var(--text); }
 .pack-left-out { margin: 8px 0 0; color: var(--bad); }

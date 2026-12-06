@@ -96,6 +96,18 @@
   80% { opacity: .75; }
 }
 @keyframes decor-glint { 0%, 46%, 66%, 100% { opacity: 0; } 52% { opacity: .95; } }
+/* Winter's other choice (Settings → Appearance): a garland (HollyLights in Garlands.tsx). An evergreen
+   bough along the bar's edge with sprigs of holly on it, and the string's bulbs between them, which
+   take Winter's colours, sparkle and status blink from the rules above. */
+:root { --holly-leaf: #1f7a3a; --holly-leaf-2: #2b8f47; --holly-berry: #d6202f; }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) { --holly-leaf: #2fa155; --holly-leaf-2: #3dbb66; --holly-berry: #ff4a57; }
+}
+:root[data-theme="dark"] { --holly-leaf: #2fa155; --holly-leaf-2: #3dbb66; --holly-berry: #ff4a57; }
+.decor-bough { stroke: var(--holly-leaf); stroke-width: 1.6; }
+.decor-leaf { fill: var(--holly-leaf); }
+.decor-leaf.l2 { fill: var(--holly-leaf-2); }
+.decor-berry { fill: var(--holly-berry); }
 /* The arcade's scanlines: faint dark lines across the whole window, as on an old screen. They
    take no clicks and sit under every menu and dialog, with what falls. */
 :root[data-season="arcade"] body::after { content: ""; position: fixed; inset: 0; pointer-events: none; z-index: 14;
