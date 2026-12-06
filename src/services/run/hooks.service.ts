@@ -1,0 +1,253 @@
+// Hooks: commands a linked folder runs on fixed events of the crew's tool calls, so formatting,
+// lint and policy happen every time instead of depending on the model remembering to.
+//
+// They're declared on the camp's side, with the folder's checks and setup ("hooks" in
+// camp/links.json, or the folder's card), so they're trusted the same way: they run without
+// asking, inside the sandbox when it's on and plainly otherwise, in the folder the work is in
+// (this expedition's worktree of it, if it has one).
+//
+// The events (more come later):
+// - PreToolUse: before a tool runs. It can let the call through, block it, or rewrite its input.
+// - PostEdit: after write_file or edit_file changed a file. What it prints goes on the end of the
+//   tool's result; a hook that changes the file (a formatter) says so, so the model reads it again.
+//
+// A link's hooks fire for the tool calls that work in it: a path or folder inside links/<name>/,
+// or a shell command that names links/<name>. A matcher picks tools by name (a regular expression,
+// whole name; none, or "*", is every tool).
+//
+// What a hook gets and gives back follows Claude Code's hooks, so a script written for those works:
+// - JSON on stdin: { event, tool, input, files[], cwd, result?, run }, plus Claude Code's own names
+//   for the same things (hook_event_name, tool_name, tool_input, tool_response, session_id).
+// - Exit 0 is fine. Its stdout may be JSON: { decision?: "block", reason?, updatedInput?,
+//   additionalContext? } (or Claude Code's hookSpecificOutput with permissionDecision "deny").
+// - Exit 2 blocks, and what it wrote to stderr is the reason the model reads.
+// - Anything else is the hook's own failure: the feed shows it, and nothing is blocked.
+
+import { existsSync, readFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { campPath, runShell, sandboxOn, sandboxPlanFor, type Tool, type ToolOutput } from "../../tools/tools.tool.js";
+import { linkRoot, linkedDisplayPath, loadLinks, type Link } from "../projects/links.service.js";
+import { afterWrite } from "./checkpoints.service.js";
+import { currentExpeditionId, currentQuestId, currentSignal, currentThread } from "./context.service.js";
+import { emit } from "./events.service.js";
+
+export const HOOK_EVENTS = ["PreToolUse", "PostEdit"] as const;
+export type HookEvent = (typeof HOOK_EVENTS)[number];
+// timeout: seconds, for a hook that needs longer (or less) than its event's default.
+export type LinkHook = { event: HookEvent; command: string; matcher?: string; timeout?: number };
+
+const TIMEOUT_MS: Record<HookEvent, number> = { PreToolUse: 30_000, PostEdit: 60_000 };
+const MAX_TIMEOUT_S = 600;
+const MAX_HOOKS = 16;
+const SAID_MAX = 4_000; // what one hook's output may add to a tool's result
+// The tools that edit a file, by the input that names it.
+const EDIT_TOOLS = new Set(["write_file", "edit_file"]);
+
+// What is kept of a list of hooks sent in: known events, one-line commands, a matcher that is a
+// regular expression, a timeout within reason. At most sixteen.
+export function cleanHooks(raw: unknown): LinkHook[] {
+  if (!Array.isArray(raw)) return [];
+  const out: LinkHook[] = [];
+  for (const h of raw) {
+    if (!h || typeof h !== "object") continue;
+    const event = String((h as any).event ?? "") as HookEvent;
+    const command = String((h as any).command ?? "").trim();
+    if (!HOOK_EVENTS.includes(event) || !command || command.includes("\n")) continue;
+    const matcher = String((h as any).matcher ?? "").trim();
+    if (matcher && matcher !== "*") { try { new RegExp(matcher); } catch { continue; } }
+    const t = Number((h as any).timeout);
+    out.push({ event, command, ...(matcher && matcher !== "*" ? { matcher } : {}), ...(Number.isFinite(t) && t > 0 ? { timeout: Math.min(Math.round(t), MAX_TIMEOUT_S) } : {}) });
+    if (out.length >= MAX_HOOKS) break;
+  }
+  return out;
+}
+
+// Whether a hook is for this tool: no matcher (or "*") is every tool; otherwise the whole name has
+// to match it as a regular expression ("write_file|edit_file", "mcp__github__.*").
+export function matches(hook: LinkHook, tool: string): boolean {
+  const m = hook.matcher?.trim();
+  if (!m || m === "*") return true;
+  try { return new RegExp(`^(?:${m})$`).test(tool); } catch { return m === tool; }
+}
+
+// What one hook said.
+// - ok: let it through (with an input to use instead, and words for the model, if it gave them)
+// - block: stop the call (PreToolUse), or tell the model about the edit (PostEdit)
+// - error: the hook itself failed (a crash, a timeout): shown in the feed, never blocks
+export type HookOutcome =
+  | { kind: "ok"; updatedInput?: Record<string, unknown>; context?: string; said: string }
+  | { kind: "block"; reason: string }
+  | { kind: "error"; why: string };
+
+export type HookPayload = {
+  event: HookEvent; tool: string; input: unknown; files: string[]; cwd: string; result?: string;
+  run: { expedition?: string; quest?: string; crew?: string };
+};
+
+// Reads what a hook's run left: its exit code, stdout and stderr, and whether it was cut off.
+export function readOutcome(exit: { code: number | null; stdout: string; stderr: string; ended: string | null }): HookOutcome {
+  if (exit.ended) return { kind: "error", why: exit.ended };
+  if (exit.code === 2) return { kind: "block", reason: exit.stderr.trim() || exit.stdout.trim() || "Blocked by a hook (it gave no reason)." };
+  if (exit.code !== 0) return { kind: "error", why: `exit code ${exit.code ?? "?"}${exit.stderr.trim() ? `: ${tail(exit.stderr.trim(), 400)}` : ""}` };
+  const out = exit.stdout.trim();
+  let said: any = null;
+  if (out.startsWith("{")) { try { said = JSON.parse(out); } catch { /* not JSON: plain words */ } }
+  if (!said || typeof said !== "object" || Array.isArray(said)) return { kind: "ok", said: out };
+  const specific = said.hookSpecificOutput && typeof said.hookSpecificOutput === "object" ? said.hookSpecificOutput : {};
+  const reason = String(said.reason ?? specific.permissionDecisionReason ?? said.stopReason ?? "").trim();
+  if (said.decision === "block" || specific.permissionDecision === "deny" || said.continue === false) return { kind: "block", reason: reason || "Blocked by a hook (it gave no reason)." };
+  const updated = said.updatedInput ?? specific.updatedInput;
+  const context = said.additionalContext ?? specific.additionalContext;
+  return {
+    kind: "ok", said: "",
+    ...(updated && typeof updated === "object" && !Array.isArray(updated) ? { updatedInput: updated } : {}),
+    ...(typeof context === "string" && context.trim() ? { context: context.trim() } : {}),
+  };
+}
+
+const tail = (s: string, n: number) => (s.length > n ? "…" + s.slice(-n) : s);
+
+// Runs one hook: its command in the folder, the payload on stdin.
+export async function runHook(hook: LinkHook, payload: HookPayload, cwd: string): Promise<HookOutcome> {
+  let exit: { code: number | null; stdout: string; stderr: string; ended: string | null } = { code: null, stdout: "", stderr: "", ended: "It didn't run." };
+  const files = payload.files;
+  const input = JSON.stringify({
+    ...payload,
+    // Claude Code's names for the same things, so its hook scripts read what they expect.
+    hook_event_name: payload.event === "PostEdit" ? "PostToolUse" : payload.event,
+    tool_name: payload.tool,
+    tool_input: files.length === 1 && payload.input && typeof payload.input === "object" ? { ...(payload.input as object), file_path: files[0] } : payload.input,
+    ...(payload.result !== undefined ? { tool_response: payload.result } : {}),
+    session_id: currentThread() ?? payload.run.expedition ?? "",
+  });
+  await runShell(hook.command, {
+    signal: currentSignal(), cwd, input,
+    timeoutMs: hook.timeout ? hook.timeout * 1000 : TIMEOUT_MS[hook.event],
+    sandbox: sandboxOn() ? sandboxPlanFor(cwd) : undefined,
+    env: { OUTPOST_HOOK_EVENT: payload.event, OUTPOST_PROJECT_DIR: cwd, CLAUDE_PROJECT_DIR: cwd, OUTPOST_FILES: files.join("\n") },
+    onExit: (e) => { exit = { code: e.code, stdout: e.stdout, stderr: e.stderr ?? "", ended: e.ended }; },
+  });
+  return readOutcome(exit);
+}
+
+type Me = { who: string; emoji: string; depth: number; questId?: string };
+
+// The links a tool call works in: a path or folder it names inside one, or a shell command that
+// names links/<name>. Worked out from the call's own input, before any hook rewrites it.
+function linksOf(tool: string, input: any, links: Link[], self?: string): Map<Link, string[]> {
+  const found = new Map<Link, string[]>();
+  const add = (link: Link | undefined, abs?: string) => {
+    if (!link) return;
+    const files = found.get(link) ?? [];
+    if (abs && !files.includes(abs)) files.push(abs);
+    found.set(link, files);
+  };
+  for (const key of ["path", "file_path", "cwd"]) {
+    const p = input?.[key];
+    if (typeof p !== "string" || !p.trim()) continue;
+    let abs: string;
+    try { abs = campPath(p, "read", self); } catch { continue; } // the tool itself says why
+    const shown = linkedDisplayPath(abs);
+    const name = shown?.match(/^links\/([^/]+)/)?.[1];
+    add(links.find((l) => l.name === name), key !== "cwd" && EDIT_TOOLS.has(tool) ? abs : undefined);
+  }
+  if (typeof input?.command === "string") {
+    for (const l of links) if (new RegExp(`(^|[^\\w./-])(\\./)?links/${l.name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\w.-])`).test(input.command)) add(l);
+  }
+  return found;
+}
+
+const show = (me: Me, input: string) => emit({ type: "tool", ...me, depth: me.depth + 1, tool: "hook", input });
+const say = (me: Me, text: string) => emit({ type: "notice", ...me, depth: me.depth + 1, text });
+
+function append(out: ToolOutput, note: string): ToolOutput {
+  if (!note) return out;
+  if (typeof out === "string") return `${out}\n\n${note}`;
+  return [...out, { type: "text", text: note }];
+}
+const resultText = (out: ToolOutput) => typeof out === "string" ? out : out.map((b: any) => (b?.type === "text" ? b.text : "")).join("\n");
+const fingerprint = (abs: string) => { try { return existsSync(abs) ? createHash("sha1").update(readFileSync(abs)).digest("hex") : null; } catch { return null; } };
+
+// Two edits of one file at once: its PostEdit hooks run one after the other, so a formatter
+// isn't run over a file another one is writing.
+const postEditQueue = new Map<string, Promise<unknown>>();
+function oneAtATime<T>(key: string, fn: () => Promise<T>): Promise<T> {
+  const ahead = postEditQueue.get(key) ?? Promise.resolve();
+  const mine = ahead.then(fn, fn);
+  const settled = mine.catch(() => undefined);
+  postEditQueue.set(key, settled);
+  void settled.then(() => { if (postEditQueue.get(key) === settled) postEditQueue.delete(key); });
+  return mine;
+}
+
+// A tool, with its links' hooks around it. It sits inside journaled (oplog.service.ts), so a
+// resumed task that reuses a recorded result doesn't run its hooks again, and the operation id is
+// taken from the model's own input before a hook rewrites it.
+export function hooked(t: Tool, me: Me, self?: string): Tool {
+  const run = t.run;
+  if (!run || !("name" in t.def)) return t;
+  const name = t.def.name;
+  return {
+    ...t,
+    run: async (input: any, ctx) => {
+      const links = loadLinks().filter((l) => l.hooks?.length);
+      if (!links.length) return run(input, ctx);
+      const touched = linksOf(name, input, links, self);
+      if (!touched.size) return run(input, ctx);
+      const runInfo = { expedition: currentExpeditionId(), quest: currentQuestId(), crew: self };
+      let use = input;
+      const notes: string[] = [];
+
+      for (const [link, files] of touched) {
+        const cwd = linkRoot(link);
+        for (const hook of (link.hooks ?? []).filter((h) => h.event === "PreToolUse" && matches(h, name))) {
+          show(me, `PreToolUse: ${hook.command}  (links/${link.name}, before ${name})`);
+          const o = await runHook(hook, { event: "PreToolUse", tool: name, input: use, files, cwd, run: runInfo }, cwd);
+          if (o.kind === "block") {
+            say(me, `⛔ hook blocked ${name}: ${hook.command}`);
+            throw new Error(`Blocked by a hook in links/${link.name} (${hook.command}), so ${name} wasn't run:\n${tail(o.reason, SAID_MAX)}`);
+          }
+          if (o.kind === "error") { say(me, `✗ hook: ${hook.command} (${o.why}); the call goes ahead`); continue; }
+          say(me, `✓ hook: ${hook.command}${o.updatedInput ? " (changed the input)" : ""}`);
+          if (o.updatedInput) use = { ...(use ?? {}), ...o.updatedInput };
+          if (o.context) notes.push(`[From a hook in links/${link.name} (${hook.command}):]\n${tail(o.context, SAID_MAX)}`);
+        }
+      }
+
+      const editing = use === input ? touched : linksOf(name, use, links, self); // (a hook may have changed which file)
+      const edits = EDIT_TOOLS.has(name) ? [...editing].filter(([link, files]) => files.length && link.hooks!.some((h) => h.event === "PostEdit" && matches(h, name))) : [];
+      const before = new Map<string, string | null>();
+      for (const [, files] of edits) for (const abs of files) before.set(abs, fingerprint(abs));
+
+      let out = await run(use, ctx);
+
+      for (const [link, files] of edits) {
+        const changed = files.filter((abs) => existsSync(abs) && fingerprint(abs) !== before.get(abs));
+        if (!changed.length) continue; // refused, or nothing changed: nothing to follow up
+        const cwd = linkRoot(link);
+        await oneAtATime(changed.join("\n"), async () => {
+          const prints = new Map(changed.map((abs) => [abs, fingerprint(abs)]));
+          for (const hook of (link.hooks ?? []).filter((h) => h.event === "PostEdit" && matches(h, name))) {
+            show(me, `PostEdit: ${hook.command}  (links/${link.name}, after ${name})`);
+            const o = await runHook(hook, { event: "PostEdit", tool: name, input: use, files: changed, cwd, result: resultText(out), run: runInfo }, cwd);
+            if (o.kind === "error") { say(me, `✗ hook: ${hook.command} (${o.why})`); continue; }
+            if (o.kind === "block") {
+              say(me, `⚠ hook flagged the edit: ${hook.command}`);
+              notes.push(`[A hook in links/${link.name} (${hook.command}) flagged this edit:]\n${tail(o.reason, SAID_MAX)}`);
+              continue;
+            }
+            say(me, `✓ hook: ${hook.command}`);
+            const words = o.context ?? o.said;
+            if (words) notes.push(`[From a hook in links/${link.name} (${hook.command}):]\n${tail(words, SAID_MAX)}`);
+          }
+          const redone = changed.filter((abs) => fingerprint(abs) !== prints.get(abs));
+          for (const abs of redone) afterWrite(abs); // (the edit itself saved the file's first version)
+          if (redone.length) notes.push(`[Reformatted by a hook after the edit: ${redone.map((abs) => linkedDisplayPath(abs) ?? abs).join(", ")}. Read it again before editing it, so old_string matches what's there now.]`);
+        });
+      }
+
+      for (const note of notes) out = append(out, note);
+      return out;
+    },
+  };
+}

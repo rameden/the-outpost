@@ -162,6 +162,21 @@ test("a linked folder: for writing only on the camp's machine; for reading from 
   await refused("/api/links", { path: folder, access: "write" }); // a read link turned into a write one
   await allowed("here", "/api/links", { path: folder, access: "write" });
   await allowed("away", "/api/links", { path: folder, access: "read" }); // writing taken away again
+
+  // Its commands and hooks run as you without asking: added or changed here only, taken away from anywhere.
+  const name = (await ask("here", "/api/state")).json.links[0].name;
+  const hook = { event: "PreToolUse", command: "./policy.sh" };
+  await refused("/api/links/hooks", { name, hooks: [hook] });
+  await refused("/api/links/verify", { name, commands: ["npm test"] });
+  await refused("/api/links/setup", { name, commands: ["npm ci"] });
+  await allowed("here", "/api/links/hooks", { name, hooks: [hook] });
+  await allowed("here", "/api/links/verify", { name, commands: ["npm test"] });
+  await allowed("away", "/api/links/hooks", { name, hooks: [hook] }); // the same again changes nothing
+  await refused("/api/links/hooks", { name, hooks: [{ ...hook, command: "./other.sh" }] });
+  await allowed("away", "/api/links/hooks", { name, hooks: [] });
+  await allowed("away", "/api/links/verify", { name, commands: [] });
+  const link = (await ask("here", "/api/state")).json.links[0];
+  assert.deepEqual([link.hooks, link.verify], [undefined, undefined]);
 });
 
 test("a sign-in link asked for through the relay is for the relay's address, not this machine's", async () => {

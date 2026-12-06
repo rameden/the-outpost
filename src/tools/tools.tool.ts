@@ -2,7 +2,7 @@
 // Each tool = a definition the model sees + (for client tools) a handler we run.
 
 import Anthropic from "@anthropic-ai/sdk";
-import { spawn } from "node:child_process";
+import { spawn, type ChildProcess } from "node:child_process";
 import { readFileSync, writeFileSync, mkdirSync, readdirSync, statSync, lstatSync, existsSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { basename, dirname, isAbsolute, relative, resolve, sep } from "node:path";
@@ -287,8 +287,9 @@ const SHELL_MAX_BYTES = 2_000_000;
 // env: extra variables for this one command, on top of the camp's environment without its secrets.
 // onExit: told how the command ended, with what it printed to stdout alone, for a caller that has
 // to tell output from complaint and one exit code from another (a job's script: see scheduler.service.ts).
-export type ShellExit = { code: number | null; stdout: string; ended: string | null };
-export type ShellOpts = { signal?: AbortSignal; timeoutMs?: number; cwd?: string; sandbox?: SandboxPlan; env?: Record<string, string>; onExit?: (exit: ShellExit) => void };
+// input: what the command reads on stdin (a hook's JSON: hooks.service.ts); without it, stdin is closed.
+export type ShellExit = { code: number | null; stdout: string; stderr?: string; ended: string | null };
+export type ShellOpts = { signal?: AbortSignal; timeoutMs?: number; cwd?: string; sandbox?: SandboxPlan; env?: Record<string, string>; input?: string; onExit?: (exit: ShellExit) => void };
 export async function runShell(command: string, signalOrOpts?: AbortSignal | ShellOpts, timeout?: number): Promise<string> {
   const o: ShellOpts = signalOrOpts instanceof AbortSignal || signalOrOpts === undefined ? { signal: signalOrOpts, timeoutMs: timeout } : signalOrOpts;
   const { signal, cwd = CAMP_ROOT } = o;
@@ -302,11 +303,13 @@ export async function runShell(command: string, signalOrOpts?: AbortSignal | She
   }
   return new Promise((done) => {
     if (signal?.aborted) return done(`Not run: the ${w("expedition")} was stopped.`);
-    const io = { cwd, detached: process.platform !== "win32", stdio: ["ignore", "pipe", "pipe"] as ["ignore", "pipe", "pipe"], env, windowsHide: true };
+    const io = { cwd, detached: process.platform !== "win32", stdio: [o.input === undefined ? "ignore" : "pipe", "pipe", "pipe"] as ["ignore", "pipe", "pipe"], env, windowsHide: true };
     const box = o.sandbox ? sandboxed(command, o.sandbox) : null;
     // On Windows the command goes to Git Bash (or PowerShell, without it): see platform.ts.
     const shell = agentShell();
     const child = box ? spawn(box.file, box.args, io) : shell ? spawn(shell.file, shell.args(command), io) : spawn(command, { ...io, shell: true });
+    const stdin = (child as ChildProcess).stdin;
+    if (o.input !== undefined && stdin) { stdin.on("error", () => { /* it stopped reading: what it read is enough */ }); stdin.end(o.input); }
     let out = "";
     let ended: string | null = null;
     let stdout = "";
@@ -315,6 +318,8 @@ export async function runShell(command: string, signalOrOpts?: AbortSignal | She
     const take = (chunk: Buffer) => { if (out.length < SHELL_MAX_BYTES) out += chunk.toString("utf8"); };
     child.stdout.on("data", take);
     if (o.onExit) child.stdout.on("data", (chunk: Buffer) => { if (stdout.length < SHELL_MAX_BYTES) stdout += chunk.toString("utf8"); });
+    let stderr = "";
+    if (o.onExit) child.stderr.on("data", (chunk: Buffer) => { if (stderr.length < SHELL_MAX_BYTES) stderr += chunk.toString("utf8"); });
     child.stderr.on("data", take);
     const kill = (why: string) => {
       ended ??= why;
@@ -328,10 +333,10 @@ export async function runShell(command: string, signalOrOpts?: AbortSignal | She
       signal?.removeEventListener("abort", onAbort);
       done(text);
     };
-    child.on("error", (err) => { o.onExit?.({ code: null, stdout, ended: `Couldn't run it: ${err.message}` }); finish(`Couldn't run it: ${err.message}`); });
+    child.on("error", (err) => { o.onExit?.({ code: null, stdout, stderr, ended: `Couldn't run it: ${err.message}` }); finish(`Couldn't run it: ${err.message}`); });
     child.on("close", (code) => {
       shellEnded(child.pid);
-      o.onExit?.({ code, stdout, ended });
+      o.onExit?.({ code, stdout, stderr, ended });
       const body = out.trim();
       if (ended) return finish(`${ended}\n${body}`.trim());
       // A failing test run is useful output, not a crash.

@@ -46,6 +46,51 @@ export function LinkCommands({ link, kind, refresh, open }: { link: Link; kind: 
   );
 }
 
+// Hooks: commands the camp runs on the crew's tool calls in this folder, before a tool runs or after
+// an edit (src/services/run/hooks.service.ts). Saved on this machine only, like the commands above.
+type Hook = NonNullable<Link["hooks"]>[number];
+const HOOK_EVENTS: { id: Hook["event"]; label: string }[] = [
+  { id: "PreToolUse", label: "Before a tool runs" },
+  { id: "PostEdit", label: "After an edit" },
+];
+const blankHook = (): Hook => ({ event: "PostEdit", command: "" });
+const sameHooks = (a: Hook[], b: Hook[]) => JSON.stringify(a.map(({ event, matcher, command }) => [event, matcher ?? "", command.trim()])) === JSON.stringify(b.map(({ event, matcher, command }) => [event, matcher ?? "", command.trim()]));
+export function LinkHooks({ link, refresh, open }: { link: Link; refresh: () => void; open?: boolean }) {
+  const saved = link.hooks ?? [];
+  const [rows, setRows] = useState<Hook[]>(saved);
+  const key = JSON.stringify(saved);
+  useEffect(() => setRows(JSON.parse(key) as Hook[]), [key]);
+  const set = (i: number, change: Partial<Hook>) => setRows((r) => r.map((h, j) => (j === i ? { ...h, ...change } : h)));
+  const kept = rows.filter((h) => h.command.trim());
+  async function save() {
+    try { await api("/api/links/hooks", { name: link.name, hooks: kept.map((h) => ({ ...h, command: h.command.trim(), matcher: h.matcher?.trim() || undefined })) }); refresh(); } catch (e) { complain(errorText(e)); }
+  }
+  return (
+    <details className="checks-edit" open={open ?? !!saved.length}>
+      <summary>Hooks on the {w("crew")}'s tool calls{saved.length ? ` (${saved.length})` : ""}</summary>
+      <div className="meta">
+        Commands the {w("camp")} runs by itself when the {w("crew")} works in this folder: before a tool runs (exit 2 blocks it, and what it prints to stderr is why), or after write_file or edit_file changes a file (what it prints goes back to the {w("crew")}; a formatter that changes the file is noticed).
+        They get the call as JSON on stdin, as Claude Code's hooks do. Tools are matched by name, for example <code>bash</code> or <code>write_file|edit_file</code>; leave it empty for every tool.
+        For example <code>npx prettier --write "$OUTPOST_FILES"</code> after an edit.
+      </div>
+      {rows.map((h, i) => (
+        <div className="hook-row" key={i}>
+          <select aria-label={`When hook ${i + 1} runs`} value={h.event} onChange={(ev) => set(i, { event: ev.target.value as Hook["event"] })}>
+            {HOOK_EVENTS.map((e) => <option key={e.id} value={e.id}>{e.label}</option>)}
+          </select>
+          <input aria-label={`Tools hook ${i + 1} is for`} placeholder="every tool" spellCheck={false} value={h.matcher ?? ""} onChange={(ev) => set(i, { matcher: ev.target.value })} />
+          <input aria-label={`Command of hook ${i + 1}`} placeholder="command" spellCheck={false} value={h.command} onChange={(ev) => set(i, { command: ev.target.value })} />
+          <button type="button" className="btn small" aria-label={`Remove hook ${i + 1}`} onClick={() => setRows((r) => r.filter((_, j) => j !== i))}>Remove</button>
+        </div>
+      ))}
+      <div className="hook-actions">
+        <button type="button" className="btn small" onClick={() => setRows((r) => [...r, blankHook()])}>Add hook</button>
+        <button type="button" className="btn small primary" disabled={sameHooks(kept, saved)} onClick={save}>Save hooks</button>
+      </div>
+    </details>
+  );
+}
+
 export function Connectors({ S, refresh }: Panel) {
   const [reconnecting, setReconnecting] = useState<string | null>(null);
   // Start an MCP server again, with its entry in camp/mcp.json as it is now. What it says (connected,

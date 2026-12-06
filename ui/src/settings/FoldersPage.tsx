@@ -8,7 +8,7 @@ import { cx } from "../utils/format.ts";
 import type { CampState, Link, PickResult } from "../types/camp.ts";
 import { ask } from "../components/Confirm.tsx";
 import { complain } from "../components/StatusLine.tsx";
-import { LinkCommands } from "../panels/Connectors.tsx";
+import { LinkCommands, LinkHooks } from "../panels/Connectors.tsx";
 import { w } from "../utils/words.ts";
 
 // Linking a folder: the system's folder dialog (on the camp's own machine) or a typed path, and
@@ -86,6 +86,7 @@ export function FoldersPage({ S, refresh, onAttachLink }: { S: CampState; refres
               <div className="meta" style={{ overflowWrap: "anywhere" }}>{l.path} · {l.files ?? "?"} files</div>
               <LinkCommands link={l} kind="verify" refresh={refresh} />
               <LinkCommands link={l} kind="setup" refresh={refresh} />
+              <LinkHooks link={l} refresh={refresh} />
               <div className="card-actions">
                 <button type="button" className="btn small" onClick={() => onAttachLink(l)}>Attach</button>
                 <button type="button" className="btn small danger" onClick={() => unlink(l)}>Unlink</button>

@@ -31,6 +31,7 @@ import { currentExpeditionId, currentLedger, currentQuestId, currentReplyTo, cur
 import { autoLabel, parseChoice, profileTask, RequestSizer, routeId, type Decision, type Route } from "../routing/routing.service.js";
 import { TaskRouter, Verification, autoMode, coolDown, gradeOf, lastRouteOf, logOutcome, noteOutcome, tierOf, type RouteStep, type RouteUse } from "../routing/autoroute.service.js";
 import { OpJournal, campClosing, journaled } from "./oplog.service.js";
+import { hooked } from "./hooks.service.js";
 import { RunStore, resumeMessages, transcriptText, SENT_BACK_NOTE } from "../../stores/runstore.store.js";
 import { compact, tokensOf } from "./compaction.service.js";
 import { spillOutput } from "../../stores/spill.store.js";
@@ -381,6 +382,7 @@ export async function runAgent(
   const tools = [...spec.tools.filter((t) => !(webOff && isWeb(t))), ...(inProject && !opts.plain && !opts.leaf ? [projectRememberFor(spec.id, keeper)] : []), ...(opts.plain ? [] : await mcpToolsFor(spec.id))]
     .map((t) => announcingFiles(t, spec.id, me))
     .map((t) => noticingSkills(t, skillsRead))
+    .map((t) => hooked(t, me, spec.id)) // a linked folder's hooks: inside the journal, so a reused result doesn't run them again
     .map((t) => (journal ? journaled(t, journal, notice) : t));
   const defsFor = (m: string) => toolsFor(m, tools.map((t) => t.def));
   let defs = defsFor(model);

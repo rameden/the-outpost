@@ -3,7 +3,8 @@
 // that its tools really run inside the camp (boundaries and all), and how results come back.
 import { test as nodeTest, after, beforeEach } from "node:test";
 import assert from "node:assert/strict";
-import { chmodSync, existsSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { enterSandbox, REPO, NEEDS_SH } from "../../tests/helpers/sandbox.ts";
 
@@ -25,6 +26,7 @@ const { setBudgetUsd } = await import("../services/outposts/settings.service.ts"
 const { readMemory, recentSessions } = await import("../services/memory/memory.service.ts");
 const { recentQuests } = await import("../stores/questlog.store.ts");
 const { rl } = await import("../tools/tools.tool.ts");
+const { addLink, loadLinks, removeLink, setLinkHooks } = await import("../services/projects/links.service.ts");
 const { Client } = await import("@modelcontextprotocol/sdk/client/index.js");
 const { InMemoryTransport } = await import("@modelcontextprotocol/sdk/inMemory.js");
 after(() => { useQueryForTests(null); rl.close(); });
@@ -94,6 +96,31 @@ test("camp tools run inside the camp, with its boundaries", async () => {
   assert.match(readMemory("scout"), /Prefers primary sources/, "remember wrote the Scout's own memory");
   assert.match(seen.results[1], /secrets and is off limits/, ".env stays protected through MCP too");
   assert.doesNotMatch(seen.results[2], /\.env/);
+});
+
+test("a linked folder's hooks run on the subscription too: a PreToolUse block, and a PostEdit's words on the result", async () => {
+  const folder = realpathSync.native(mkdtempSync(join(tmpdir(), "cc-hooks-")));
+  try {
+    const link = addLink(folder, "write", process.cwd());
+    setLinkHooks(link.name, [
+      { event: "PreToolUse", matcher: "write_file", command: `node -e 'const c = JSON.parse(require("fs").readFileSync(0, "utf8")); if (c.tool_input.path.endsWith(".lock")) { process.stderr.write("Lock files are generated."); process.exit(2); }'` },
+      { event: "PostEdit", command: `echo "lint: clean"` },
+    ]);
+    useQueryForTests(fakeSession([
+      { name: "write_file", args: { path: `links/${link.name}/deps.lock`, content: "x" } },
+      { name: "write_file", args: { path: `links/${link.name}/app.ts`, content: "export {};" } },
+    ], "Done.") as any);
+    const r = await runDirect("artificer", "Write the two files.");
+    assert.equal(r?.status, "done");
+    assert.match(seen.results[0], /Blocked by a hook in links\/.+\nLock files are generated\./);
+    assert.equal(existsSync(join(folder, "deps.lock")), false);
+    assert.match(seen.results[1], /^Wrote 10 chars[\s\S]*\nlint: clean/);
+    assert.equal(readFileSync(join(folder, "app.ts"), "utf8"), "export {};");
+    assert.ok(events.some((e) => e.type === "tool" && e.tool === "hook" && /^PreToolUse: /.test(e.input)), "the feed shows the hook");
+  } finally {
+    for (const l of loadLinks()) if (l.path === folder) removeLink(l.name);
+    rmSync(folder, { recursive: true, force: true });
+  }
 });
 
 test("results, costs, sessions, and live events come back like any run", async () => {
