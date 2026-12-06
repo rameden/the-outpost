@@ -33,7 +33,7 @@ export const PLAY = { quietMs: 20_000, restMs: 20_000 } as const;
 // cheering it for the first part and perhaps one thing on it (an activity marked onBuild) after
 // that; then its ending (marked ending) takes it down. The other activities happen in the open
 // drift after that, this many of them at least, before the visitors build it again (and not till
-// the pack's Build.everyMs after they last started it: Winter's castle comes round every ten minutes).
+// the pack's Build.everyMs after they last started it: Winter's igloo camp comes round every ten minutes).
 export const STAND = { cheerMs: 6_000, minMs: 20_000, maxMs: 30_000 } as const;
 export const REBUILD_AFTER = 2;
 // Ask for one by name now, whatever the time (for trying them out): the window event, its detail the name.
@@ -59,7 +59,7 @@ function kept(key: string, columns: number, ceiling: number, most: number, gathe
   const depths = (h: unknown): h is number[] => Array.isArray(h) && h.length > 0 && h.every((n) => Number.isInteger(n) && n >= 0 && n < 100);
   try {
     const was = JSON.parse(storeGet(key) ?? "null") as { h?: unknown; p?: unknown; build?: unknown; castle?: unknown; begun?: unknown; day?: unknown } | null;
-    const h = was?.h, p = was?.p, built = was?.build ?? was?.castle, begun = was?.begun; // (Winter's kept it as `castle` once)
+    const h = was?.h, p = was?.p, built = was?.build ?? was?.castle, begun = was?.begun; // (Winter's kept it as `castle` once, when it built a castle)
     if (daysSince(was?.day, now) <= KEEP_DAYS && depths(h) && (!gathers || depths(p))) {
       return {
         h: resample(h, columns), p: gathers && depths(p) ? resample(p, columns) : [],
