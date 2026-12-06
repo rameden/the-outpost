@@ -14,6 +14,7 @@ import { api, errorText, storeGet, storeSet, termStreamUrl } from "../services/a
 import { cx, youActed } from "../utils/format.ts";
 import { DrawerHead, Icon } from "./bits.tsx";
 import type { TerminalInfo, TermAction } from "../types/camp.ts";
+import { w } from "../utils/words.ts";
 import { ProcOutput, portOf, procLabel, useCrewProcs } from "./CrewProcs.tsx";
 import { SHOW_PROC, takeWanted } from "../services/bus.service.ts";
 
@@ -319,7 +320,7 @@ export const TerminalPanel = memo(function TerminalPanel({ project, onHide, read
               <button type="button" className="att-x" aria-label={`Close terminal ${i + 1}`} title="Close this terminal (ends its shell)" onClick={() => close(t.id)}>×</button>
             </span>
           ))}
-          {crew.procs.length > 0 && <span className="term-group" title="Background processes the crew started. Read-only: you can watch them and stop them.">Crew processes</span>}
+          {crew.procs.length > 0 && <span className="term-group" title={`Background processes the ${w("crew")} started. Read-only: you can watch them and stop them.`}>{w("Crew")} processes</span>}
           {crew.procs.map((p) => {
             const port = portOf(p);
             return (

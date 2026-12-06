@@ -5,6 +5,8 @@ import { after, test } from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
 import { createServer } from "node:net";
+import { writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { enterSandbox } from "../../tests/helpers/sandbox.ts";
 
 const camp = enterSandbox("terminal-routes");
@@ -46,7 +48,9 @@ test("a process is listed, its output read, and it's stopped; each step is a pro
   after(off);
   assert.deepEqual(await ask("GET", "/api/term/procs"), [200, { procs: [] }]);
 
-  const command = `node -e "console.log('up and listening'); setInterval(() => {}, 1000)"`;
+  // A script of its own: no quotes for cmd.exe (Windows) to take apart.
+  writeFileSync(join(camp, "serve.js"), "console.log('up and listening'); setInterval(() => {}, 1000);\n");
+  const command = "node serve.js";
   const started = await startProc({ command, cwd: camp, owner: { agent: "artificer", expedition: "e1", quest: "q1" }, spawn: localSpawner(command, camp), port: false });
   assert.ok("proc" in started, JSON.stringify(started));
   const id = started.proc.id;
