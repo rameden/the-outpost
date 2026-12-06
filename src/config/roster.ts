@@ -179,6 +179,7 @@ export const ROSTER: Record<string, AgentSpec> = {
       skillDirs: ["skills/shared", "skills/artificer"],
       maxTurns: 60, // read, edit, test, repeat: code work takes many turns
       effort: "high",
+      codeMap: true, // the Scout and Scribe have the code tools but no map: their work is rarely a change to code
     }
   ),
   warden: adventurer("warden", WARDEN_PERSONA, {
@@ -188,6 +189,7 @@ export const ROSTER: Record<string, AgentSpec> = {
     skillDirs: ["skills/shared", "skills/warden"],
     maxTurns: 40, // a real review reads around the diff, not just the diff
     effort: "high",
+    codeMap: "changed", // ranked from the files the branch changes as well as the task
   }),
   wizard: adventurer("wizard", PILOT_PERSONA, {
     tools: [webSearch, webFetch, readFileFor("wizard"), viewFileFor("wizard"), ...search("wizard"), writeFileFor("wizard"), editFileFor("wizard"), bashFor("wizard", "Test Pilot"), ...procToolsFor("wizard"), ...browserFor("wizard"), ...bugReportFor("wizard"), wikiWrite(["notes"]), rememberTool("wizard"), recallTool("wizard")],
@@ -195,6 +197,7 @@ export const ROSTER: Record<string, AgentSpec> = {
     model: "claude-opus-5-5", // the hardest work: the strongest model by default (Auto, or the card, can change it)
     maxTurns: 80,
     effort: "high",
+    codeMap: true,
   }),
 };
 

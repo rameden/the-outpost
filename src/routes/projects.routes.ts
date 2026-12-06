@@ -28,6 +28,7 @@ import { studyPullRequests, weeklyStudy } from "../services/projects/prstudy.ser
 import { flag, optionalText, sent, text, whole } from "../utils/body.js";
 import { fromHere, onlyHere } from "../services/outposts/here.service.js";
 import { get, post, type Route } from "./router.js";
+import { warmLinked } from "../services/code/repomap.service.js";
 
 
 // A project archived: its rules go to the rule archive with it, at once (ruleopt.service.ts).
@@ -110,6 +111,7 @@ export const projectsRoutes: Route[] = [
         const added = body.folders.map((f: any) => addLink(String(f?.path ?? ""), f?.access === "write" ? "write" : "read", CAMP_ROOT).name);
         links = [...(Array.isArray(body.links) ? body.links : []), ...added];
         emit({ type: "changed", what: "links" });
+        warmLinked(added); // the code map, ready for the crew's first run
       } catch (e: any) {
         throw refuse(400, e.message);
       }
@@ -159,6 +161,7 @@ export const projectsRoutes: Route[] = [
     if (body.access === "write" && !fromHere(req)) throw refuse(403, onlyHere("A folder is linked for writing", "From here you can link it for reading."));
     const link = addLink(body.path, body.access === "write" ? "write" : "read", CAMP_ROOT);
     emit({ type: "changed", what: "links" });
+    warmLinked([link.name]); // the code map, ready for the crew's first run
     return send(res, 200, link);
   }, { fails: 400 }),
 
