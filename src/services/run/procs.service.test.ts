@@ -4,7 +4,8 @@
 import { after, test } from "node:test";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { enterSandbox, NEEDS_POSIX } from "../../../tests/helpers/sandbox.ts";
 
 enterSandbox("procs");
@@ -182,7 +183,9 @@ test("a plain command that leaves something running with & comes back at once, i
 });
 
 test("the logs of a run untouched for a week are pruned", () => {
-  assert.ok(existsSync(P.PROCS_DIR));
+  // A run's logs of its own, so this holds where the tests that start processes are skipped (Windows).
+  mkdirSync(join(P.PROCS_DIR, "old-run"), { recursive: true });
+  writeFileSync(join(P.PROCS_DIR, "old-run", "p1.log"), "done\n");
   const later = Date.now() + 8 * 86_400_000;
   assert.ok(P.pruneProcLogs(later, true) >= 1);
 });
