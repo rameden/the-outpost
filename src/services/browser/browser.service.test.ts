@@ -46,10 +46,17 @@ test("a real Chrome: open a tab, watch it, click, type, go back, close", { skip:
   await b.inputTab(tab.id, { kind: "key", type: "down", key: "h", code: "KeyH", modifiers: 0 });
   await b.inputTab(tab.id, { kind: "key", type: "up", key: "h", code: "KeyH", modifiers: 0 });
   await b.inputTab(tab.id, { kind: "text", text: "ey" });
+  // A capital, Shift held: a G, and nothing else (Chrome on a Mac once opened its About page for it).
+  await b.inputTab(tab.id, { kind: "key", type: "down", key: "Shift", code: "ShiftLeft", modifiers: 8 });
+  await b.inputTab(tab.id, { kind: "key", type: "down", key: "G", code: "KeyG", text: "G", modifiers: 8 });
+  await b.inputTab(tab.id, { kind: "key", type: "up", key: "G", code: "KeyG", modifiers: 8 });
+  await b.inputTab(tab.id, { kind: "key", type: "up", key: "Shift", code: "ShiftLeft", modifiers: 0 });
+  await new Promise((r) => setTimeout(r, 1500));
+  assert.deepEqual(b.browserState().tabs.map((t) => t.id), [tab.id], "Shift+G opens no tab");
   await b.inputTab(tab.id, { kind: "key", type: "down", key: "Enter", code: "Enter", modifiers: 0 });
   await b.inputTab(tab.id, { kind: "key", type: "up", key: "Enter", code: "Enter", modifiers: 0 });
-  state = await until("the form to be sent", () => { const st = b.browserState(); return st.tabs[0].title === "Found hey" && st.tabs[0].canGoBack && st; });
-  assert.match(state.tabs[0].url, /\/found\?q=hey$/);
+  state = await until("the form to be sent", () => { const st = b.browserState(); return st.tabs[0].title === "Found heyG" && st.tabs[0].canGoBack && st; });
+  assert.match(state.tabs[0].url, /\/found\?q=heyG$/);
   assert.equal(state.tabs[0].loading, false);
 
   await b.historyTab(tab.id, "back");
