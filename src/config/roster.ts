@@ -16,7 +16,7 @@ import { procToolsFor } from "../tools/procs.tool.js";
 import { browserFor } from "../tools/browser.tool.js";
 import { bugReportFor } from "../tools/bugreport.tool.js";
 import { viewFileFor } from "../services/run/attachments.service.js";
-import { editFileFor, listDirFor, globFor, grepFor, outlineFor, symbolsFor, findReferencesFor } from "../tools/codetools.tool.js";
+import { editFileFor, listDirFor, globFor, grepFor, outlineFor, symbolsFor, findReferencesFor, diagnosticsFor } from "../tools/codetools.tool.js";
 import { gitFor } from "../tools/git.tool.js";
 import { trackerTools } from "../services/integrations/trackers.service.js";
 import { figmaTools } from "../services/integrations/figma.service.js";
@@ -185,7 +185,7 @@ export const ROSTER: Record<string, AgentSpec> = {
   warden: adventurer("warden", WARDEN_PERSONA, {
     // Reads: files, search, git, and pull requests. No shell, no edits. The one thing it can write
     // is a review comment, and only after you approve the exact text (post_review).
-    tools: [readFileFor("warden"), viewFileFor("warden"), ...search("warden"), pullRequestFor("warden"), postReviewFor("warden"), rememberTool("warden"), recallTool("warden")],
+    tools: [readFileFor("warden"), viewFileFor("warden"), ...search("warden"), diagnosticsFor("warden"), pullRequestFor("warden"), postReviewFor("warden"), rememberTool("warden"), recallTool("warden")],
     skillDirs: ["skills/shared", "skills/warden"],
     maxTurns: 40, // a real review reads around the diff, not just the diff
     effort: "high",

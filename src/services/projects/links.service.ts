@@ -37,7 +37,7 @@ export type Link = { name: string; path: string; access: LinkAccess; added: stri
 // lsp: whether edits here are checked by the folder's language servers (code/lsp.service.ts), and
 // whether those may run where there's no sandbox. lspFound: the servers found (state only).
 export type LinkLsp = { on: boolean; withoutSandbox?: boolean };
-export type LspFound = { typescript: string | null; python: string | null; sandbox: boolean };
+export type LspFound = { typescript: string | null; python: string | null; go: string | null; rust: string | null; sandbox: boolean };
 
 // Where links/<name>/ points for the expedition that's running: its own worktree if it has one,
 // else the folder that was linked.

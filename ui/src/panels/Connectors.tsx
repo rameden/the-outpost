@@ -131,7 +131,7 @@ export function CampHooks({ hooks, refresh, away }: { hooks: Hook[]; refresh: ()
   );
 }
 
-// Errors after an edit, from the folder's language servers (src/services/code/lsp.service.ts): off
+// The folder's language servers (src/services/code/lsp.service.ts): errors after an edit, navigation by type; off
 // until you turn it on; they run in the sandbox, or without it only if you say so. On this machine only.
 export function LinkLsp({ link, refresh }: { link: Link; refresh: () => void }) {
   const [busy, setBusy] = useState(false);
@@ -142,12 +142,12 @@ export function LinkLsp({ link, refresh }: { link: Link; refresh: () => void }) 
     try { await api("/api/links/lsp", { name: link.name, ...next }); refresh(); } catch (e) { complain(errorText(e)); }
     finally { setBusy(false); }
   }
-  const servers = found ? [found.typescript && `TypeScript: ${found.typescript}`, found.python && `Python: ${found.python}`].filter(Boolean) : [];
+  const servers = found ? [found.typescript && `TypeScript: ${found.typescript}`, found.python && `Python: ${found.python}`, found.go && `Go: ${found.go}`, found.rust && `Rust: ${found.rust}`].filter(Boolean) : [];
   return (
     <details className="checks-edit" open={on}>
-      <summary>Errors after an edit{on ? " (on)" : ""}</summary>
+      <summary>Language servers{on ? " (on)" : ""}</summary>
       <div className="meta">
-        After write_file or edit_file changes a TypeScript, JavaScript or Python file here, the folder's language server is asked for errors, and the {w("crew")} is told of new ones in that file and the files that import it (it waits at most 1.5 seconds). The {w("camp")} only uses servers it finds in the folder (node_modules/.bin, .venv/bin) or on your PATH, and never downloads one: typescript-language-server, and pyright or pylsp.
+        After write_file or edit_file changes a TypeScript, JavaScript, Python, Go or Rust file here, the folder's language server is asked for errors, and the {w("crew")} is told of new ones in that file and the files that import it (it waits at most 1.5 seconds). With them on, find_references follows types rather than names, symbols shows types, and the Warden can ask for a file's errors. The {w("camp")} only uses servers it finds in the folder (node_modules/.bin, .venv/bin), on your PATH or in Go's and Cargo's bin folders, and never downloads one: typescript-language-server, pyright or pylsp, gopls, and rust-analyzer (with build scripts and proc macros off).
         They run the project's own code (tsconfig plugins, the Python environment), so they run inside the sandbox, unable to change the folder or reach the network.
       </div>
       {found && <div className="meta">{servers.length ? `Found here: ${servers.join(", ")}.` : "None found here yet."}</div>}
