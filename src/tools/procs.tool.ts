@@ -10,7 +10,7 @@ import { currentExpeditionId, currentSignal } from "../services/run/context.serv
 import { WAIT_MAX_SEC, describeEnd, endedOnRestart, endedOnRestartList, getProc, listProcs, readOutput, stopProc, waitFor, writeInput, type Proc } from "../services/run/procs.service.js";
 
 // Whether this caller may see process p: the same run, or (outside any run) its own.
-const visible = (p: Proc, self: string) => {
+export const visible = (p: Proc, self: string) => {
   const exp = currentExpeditionId();
   return exp ? p.owner.expedition === exp : !p.owner.expedition && p.owner.agent === self;
 };
