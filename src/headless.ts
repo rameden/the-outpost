@@ -160,7 +160,7 @@ async function main() {
   if (!a.task) { console.error('Say what to do: npm run headless -- "…" (or pipe it in with -).'); process.exit(1); }
   // A bench run moves into its own throwaway camp before the camp's code loads (or refuses, outside a container).
   if (a.bench) {
-    try { const camp = enterBench(a); if (!a.quiet) console.error(`Bench camp: ${camp}`); }
+    try { const camp = enterBench(a); if (!a.quiet) console.error(`This run's own folder: ${camp}`); }
     catch (e: any) { console.error(e.message); process.exit(1); }
   }
   const { rl } = await import("./tools/tools.tool.js");

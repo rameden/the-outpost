@@ -24,6 +24,7 @@ import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, 
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { readBlob, readTrace, TRACE_DIR } from "../../stores/trace.store.js";
+import { campOf } from "../../config/paths.js";
 
 export const CONTAINER_MARKER = "/.dockerenv";
 // Outpost's own folder: the checkout, or where a bundle was unpacked (B2). Its skills/ go into the camp.
@@ -61,7 +62,7 @@ export function enterBench(o: BenchOptions = {}, env: NodeJS.ProcessEnv = proces
   if (tracked) for (const file of tracked) cpSync(join(CODE_ROOT, file), join(dir, file), { recursive: true });
   else if (existsSync(skills)) cpSync(skills, join(dir, "skills"), { recursive: true });
   mkdirSync(join(dir, "skills"), { recursive: true });
-  mkdirSync(join(dir, "camp"), { recursive: true });
+  mkdirSync(campOf(dir), { recursive: true });
   process.chdir(dir);
   env.CAMP_RUNTIME = "api";          // the subscription runtime strips the API key
   env.OUTPOST_SECRETS = "file";      // a container has no keychain (libsecret)
