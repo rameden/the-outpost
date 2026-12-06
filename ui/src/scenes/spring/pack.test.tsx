@@ -1,0 +1,113 @@
+// Spring's pile of petals along the bottom of the window: in the falling petals' colours, deeper as the
+// season goes on and never deeper than that, building up as they fall (faster with the crew at work),
+// in a lump now and then for less motion, and swept back by the bunnies.
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { act, cleanup, render, screen } from "@testing-library/react";
+import { afterEach, expect, test, vi } from "vitest";
+import { Ground } from "../Ground.tsx";
+import { GroundControls } from "../GroundControls.tsx";
+import { PETAL_COLOURS, SPRING, petalDepth } from "./pack.ts";
+import { askGround, ground } from "../../stores/ground.store.ts";
+import { BUNNIES } from "../../visitors/bunnies.ts";
+import { DIG, type Dig } from "../../visitors/Visitors.tsx";
+import { planVisit } from "../../visitors/visit.ts";
+
+afterEach(() => { cleanup(); vi.useRealTimers(); vi.restoreAllMocks(); document.body.innerHTML = ""; localStorage.clear(); });
+
+const pile = () => document.querySelector<SVGSVGElement>(".scene-ground")!;
+const columns = () => [...pile().querySelector(".scene-body")!.getAttribute("d")!.matchAll(/M(\d+) (\d+)h3v(\d+)/g)].map(([, x, , t]) => ({ x: +x, rows: +t / 3 }));
+const pixels = () => columns().reduce((sum, c) => sum + c.rows, 0);
+const pass = (ms: number) => act(() => { vi.advanceTimersByTime(ms); });
+const ticking = (y: number, m: number, d: number) => { vi.useFakeTimers(); vi.setSystemTime(new Date(y, m - 1, d, 12)); };
+
+test("it's deeper as Spring goes on: 30 px of mound on its first day, 60 on its last, and out of season as on the first", () => {
+  expect(petalDepth(new Date(2026, 2, 20))).toBe(0);
+  expect(petalDepth(new Date(2026, 3, 30))).toBe(1);
+  expect(petalDepth(new Date(2026, 11, 6))).toBeNull();
+  ticking(2026, 3, 20);
+  const first = render(<Ground pack={SPRING} />);
+  expect(pile().dataset.rows).toBe("10");
+  first.unmount(); localStorage.clear();
+  vi.setSystemTime(new Date(2026, 3, 30, 12));
+  render(<Ground pack={SPRING} />);
+  expect(pile().dataset.rows).toBe("20");
+});
+
+test("it's the falling petals' colours, on a pink of its own, and nobody builds in it", () => {
+  const css = readFileSync(join(import.meta.dirname, "../../styles/decorations.css"), "utf8");
+  const rule = /:root\[data-season="spring"\] \{([^}]*)\}/.exec(css)![1];
+  expect([1, 2, 3, 4].map((n) => new RegExp(`--decor-bit-${n}: (#[0-9a-f]{6})`).exec(rule)?.[1])).toEqual([...PETAL_COLOURS]);
+  const own = readFileSync(join(import.meta.dirname, "../../styles/spring.css"), "utf8");
+  expect(own).toContain('[data-scene="spring"] { --ground-body: var(--petals-body); --ground-rim: var(--petals-rim); }');
+  expect(own).toMatch(/\[data-theme="dark"\] \{ --petals-body: #[0-9a-f]{6}; --petals-rim: #[0-9a-f]{6}; \}/);
+  document.body.innerHTML = '<header class="top"></header>';
+  ticking(2026, 4, 10);
+  render(<Ground pack={SPRING} />);
+  expect(pile().dataset.scene).toBe("spring");
+  expect(pile().getAttribute("aria-hidden")).toBe("true");
+  const fill = [...pile().querySelectorAll("pattern#flecks-spring rect")].map((r) => r.getAttribute("fill"));
+  expect(new Set(fill)).toEqual(new Set(PETAL_COLOURS));
+  expect(fill).toHaveLength(40);
+  expect(document.querySelector(".scene-cap, .scene-fort")).toBeNull();
+  expect(ground.get().words).toMatchObject({ what: "petals", clear: "Sweep", away: "Blow" });
+});
+
+test("the top bar says Sweep, and with nothing there, that there are no petals to sweep", () => {
+  act(() => ground.set({ words: SPRING.words, any: false, doing: null }));
+  render(<GroundControls />);
+  const sweep = screen.getByRole("button", { name: "Sweep" });
+  expect(sweep.title).toBe("No petals to sweep");
+  act(() => ground.set({ any: true }));
+  expect(sweep.title).toBe(SPRING.words.clearTitle);
+  act(() => ground.set({ words: null, any: false }));
+});
+
+test("it builds up as the petals fall, faster with the crew at work, and never past its height", () => {
+  ticking(2026, 4, 1);
+  const idle = render(<Ground pack={SPRING} />);
+  const idle0 = pixels();
+  pass(20_000);
+  const idleGrew = pixels() - idle0;
+  idle.unmount(); localStorage.clear();
+  render(<Ground pack={SPRING} busy={3} />);
+  const busy0 = pixels();
+  pass(20_000);
+  expect(idleGrew).toBeGreaterThan(0);
+  expect(pixels() - busy0).toBeGreaterThan(idleGrew * 3);
+  pass(15 * 60_000);
+  const rows = +pile().dataset.rows!;
+  const full = columns();
+  expect(Math.max(...full.map((c) => c.rows))).toBe(rows);
+  pass(60_000);
+  expect(columns()).toEqual(full);
+});
+
+test("for less motion it still piles up, in a lump every half minute rather than a little at a time", () => {
+  ticking(2026, 4, 1);
+  render(<Ground pack={SPRING} busy={2} still />);
+  const was = pixels();
+  pass(29_000);
+  expect(pixels()).toBe(was);
+  pass(1_000);
+  expect(pixels()).toBeGreaterThan(was);
+});
+
+test("Sweep calls the bunnies out with their brooms, the petals go where one sweeps, and the sweep works the bottom edge", () => {
+  ticking(2026, 4, 20);
+  localStorage.setItem(SPRING.kept, JSON.stringify({ h: Array(400).fill(30) }));
+  const asked: unknown[] = [];
+  const heard = (ev: Event) => asked.push((ev as CustomEvent).detail);
+  window.addEventListener(BUNNIES.event, heard);
+  render(<Ground pack={SPRING} visitors />);
+  act(() => askGround("clear"));
+  window.removeEventListener(BUNNIES.event, heard);
+  expect(asked[0]).toMatchObject({ job: "sweep" });
+  expect(columns().filter((c) => c.x >= 297 && c.x <= 303).every((c) => c.rows > 0)).toBe(true);
+  act(() => { window.dispatchEvent(new CustomEvent<Dig>(DIG, { detail: { job: "sweep", x: 300, to: 300, ms: 0 } })); });
+  pass(10);
+  expect(columns().filter((c) => c.x >= 297 && c.x <= 303)).toEqual([]);
+  const sweep = BUNNIES.jobs.find((j) => j.name === SPRING.clearJob)!;
+  expect([sweep.ground, !!sweep.travel]).toEqual([true, true]);
+  for (let i = 0; i < 5; i++) expect(planVisit(BUNNIES, 1280, Math.random, new Set(), sweep).rise).toBe(0);
+});

@@ -23,7 +23,7 @@ const SQUIRREL_BODY = [
   "nnnNCCCN.",
   ".nnNNNNN.",
 ];
-const SQUIRREL: Look = {
+export const SQUIRREL: Look = { // (Autumn's leaf pile, scenes/autumn/pack.ts, draws them as one)
   name: "squirrel",
   frames: legs(SQUIRREL_BODY, ["..NN.NN..", ".TT...TT."], ["...N.N...", "..TT.TT.."]),
   paint: { N: "#b5713a", n: "#d9955a", C: "#f3dcb8", K: "#14181f", R: "#d9866a", T: "#7a4a22" },
@@ -157,7 +157,7 @@ const JOBS: Job[] = [
   { ...sweep({
     hello: ["Leaves, leaves, everywhere.", "Time to rake. Again.", "They fall faster than I rake."],
     done: ["A pile worth jumping in.", "Raked. The wind has views.", "Tidy lawn. For a minute.", "Not a leaf out of place.", "Now to pretend I'm finished."],
-  }, PILE_SMALL), name: "rake" },
+  }, PILE_SMALL), name: "rake", ground: true }, // (on the window's bottom edge: it rakes Autumn's fallen leaves into piles, scenes/autumn/pack.ts)
   nap({
     hello: ["Forty winks in the sun.", "That hay's calling me.", "Just resting my eyes."],
     done: ["Dreamt of acorns. Hundreds.", "Best nap of the season.", "Was that the dinner bell?", "Hay in my hair. Worth it.", "Back to it. Slowly."],

@@ -5,6 +5,7 @@ import type { GarlandId } from "../utils/garlands.ts";
 
 const PICTURES: Record<GarlandId, ReactNode> = {
   lights: <><path d="M1 3h14" stroke="#9a9a9a" /><rect x="6.5" y="3" width="3" height="2.5" fill="#9a9a9a" /><ellipse cx="8" cy="10" rx="3.2" ry="4.3" fill="#f2a900" /></>,
+  marquee: <><rect x="0.5" y="4.5" width="15" height="7" rx="1" fill="#140a2e" /><rect x="2" y="6.5" width="3" height="3" fill="#ff3fb4" /><rect x="6.5" y="6.5" width="3" height="3" fill="#3ff0ff" /><rect x="11" y="6.5" width="3" height="3" fill="#a6ff3f" /></>,
   garland: <><path d="M1 3h14" stroke="#1f7a3a" strokeWidth="1.4" /><path d="M8 5Q4 2 0.5 6Q4 9 8 5Z" fill="#1f7a3a" /><path d="M8 5Q12 2 15.5 6Q12 9 8 5Z" fill="#2b8f47" /><circle cx="6.6" cy="7.4" r="2" fill="#d6202f" /><circle cx="9.6" cy="7.8" r="2" fill="#e3192b" /><circle cx="8" cy="5.4" r="1.8" fill="#c41a28" /></>,
   bunting: <><path d="M0 2h16" stroke="#9a9a9a" /><path d="M1 2h6l-3 9z" fill="#f4a6c4" /><path d="M9 2h6l-3 9z" fill="#f7d64a" /></>,
   daisies: <><circle cx="8" cy="8" r="6" fill="#fff" stroke="#bdb6a2" /><circle cx="8" cy="8" r="2.4" fill="#f2c230" /></>,

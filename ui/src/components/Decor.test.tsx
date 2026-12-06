@@ -4,11 +4,13 @@
 import { act, cleanup, render } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { MOMENT, RUN_DONE } from "../services/bus.service.ts";
-import { Decor, MAX_PARTICLES, MIDNIGHT_WAVES_MS, startFall, twinkleTiming, workingLine } from "./Decor.tsx";
+import { CHASE, Decor, MAX_PARTICLES, MIDNIGHT_WAVES_MS, startFall, twinkleTiming, workingLine } from "./Decor.tsx";
 import { MIDNIGHT } from "../visitors/midnight.ts";
 import { DWARVES } from "../visitors/dwarves.ts";
 import { ELVES } from "../visitors/elves.ts";
 import { SPOOKS } from "../visitors/spooks.ts";
+import { CRITTERS } from "../visitors/critters.ts";
+import { BUNNIES } from "../visitors/bunnies.ts";
 import { decorAmbient, garland, visitorPace, visitorsAtOnce } from "../stores/prefs.store.ts";
 import { GARLANDS } from "../utils/garlands.ts";
 import { LOOKS, scatter } from "./Garlands.tsx";
@@ -240,24 +242,25 @@ test("visitors set to never (Settings → Appearance) don't come, and the snow s
   localStorage.removeItem("camp-visitor-pace"); localStorage.removeItem("camp-visitors-at-once");
 });
 
-test("ambient (Settings → Appearance) keeps the falling and the lights, and takes away the scene, the visitors, the pumpkins and the midnight show", async () => {
+test("ambient (Settings → Appearance) keeps the falling, the lights and the scene's piles, and takes away the visitors, the pumpkins and the midnight show", async () => {
   motion(false);
-  const call = () => act(() => { for (const cast of [ELVES, SPOOKS, DWARVES]) window.dispatchEvent(new CustomEvent(cast.event, { detail: "present" })); });
+  const call = () => act(() => { for (const cast of [ELVES, SPOOKS, DWARVES, CRITTERS, BUNNIES]) window.dispatchEvent(new CustomEvent(cast.event, { detail: "present" })); });
   const shown = () => ({
     fall: !!document.querySelector("canvas.decor-fall"), lights: !!document.querySelector(".decor-lights"),
     ground: !!document.querySelector(".scene-ground"), visitors: !!document.querySelector(".visitors"), pumpkins: !!document.querySelector(".decor-pumpkins"),
   });
+  await act(async () => { await Promise.all([loadPack("winter"), loadPack("newyear"), loadPack("autumn"), loadPack("spring"), loadPack("halloween")]); }); // (the scenes' packs, loaded the first time they're wanted)
   decorAmbient.set(true);
-  for (const season of ["winter", "halloween", "newyear"]) {
+  // Every one with a scene keeps it: Halloween's sweets too, without its pumpkins. And each keeps what hangs under the top bar.
+  for (const season of ["winter", "halloween", "newyear", "autumn", "spring"]) {
     const { unmount } = render(<Decor season={season} finished={["x"]} />);
     call();
-    expect(shown()).toEqual({ fall: true, lights: true, ground: false, visitors: false, pumpkins: false });
+    expect([season, shown()]).toEqual([season, { fall: true, lights: true, ground: true, visitors: false, pumpkins: false }]);
     unmount();
   }
-  // Back to everything: the scene and the visitors come again.
+  // Back to everything: the visitors come again, and the scene stays.
   const { unmount } = render(<Decor season="winter" />);
   act(() => { decorAmbient.set(false); });
-  await act(() => loadPack("winter")); // (the scene's pack is loaded the first time it's wanted)
   call();
   expect(shown()).toMatchObject({ fall: true, ground: true, visitors: true });
   unmount();
@@ -364,7 +367,7 @@ test("each bulb twinkles on its own clock: 2.4s to 4.2s long, started somewhere 
   expect(twinkleTiming(7)).toEqual(twinkleTiming(7));
 });
 
-test("the Retro Arcade stacks falling blocks along the bottom: one more canvas that takes no clicks; not in ambient, nor for less motion", async () => {
+test("the Retro Arcade stacks falling blocks along the bottom: one more canvas that takes no clicks; in ambient too, but not for less motion", async () => {
   motion(false);
   const stack = () => document.querySelector("canvas.arcade-stack");
   const first = render(<Decor season="arcade" />);
@@ -378,11 +381,64 @@ test("the Retro Arcade stacks falling blocks along the bottom: one more canvas t
   winter.unmount();
   decorAmbient.set(true);
   const ambient = render(<Decor season="arcade" />);
-  expect(stack()).toBeNull();
+  expect(stack()?.getAttribute("aria-hidden")).toBe("true");
   ambient.unmount();
   decorAmbient.set(false);
   localStorage.removeItem("camp-decor-ambient");
   motion(true);
   render(<Decor season="arcade" />);
   expect(stack()).toBeNull();
+});
+
+test("Autumn's leaves pile up along the bottom; for less motion nothing falls, but the pile is still there", async () => {
+  await act(async () => { await loadPack("autumn"); });
+  motion(false);
+  const moving = render(<Decor season="autumn" />);
+  expect(document.querySelector<HTMLCanvasElement>("canvas.decor-fall")?.dataset.effect).toBe("leaves");
+  expect(document.querySelector<SVGElement>(".scene-ground")?.dataset.scene).toBe("autumn");
+  moving.unmount();
+  motion(true);
+  render(<Decor season="autumn" />);
+  expect(document.querySelector("canvas")).toBeNull();
+  expect(document.querySelector<SVGElement>(".scene-ground")?.dataset.scene).toBe("autumn");
+  expect(document.querySelector(".visitors")).toBeNull();
+});
+
+test("the Retro Arcade's lights are a marquee: square neon LEDs in sockets, still until an expedition sets out or ends, then one pass along them", () => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  motion(false);
+  render(<Decor season="arcade" working={["Scout"]} />);
+  const lights = () => document.querySelector<HTMLElement>("header.top > .decor-lights")!;
+  const leds = () => [...lights().querySelectorAll<SVGGElement>(".decor-led")];
+  expect(lights().classList.contains("decor-marquee")).toBe(true);
+  expect(lights().getAttribute("aria-hidden")).toBe("true");
+  expect(lights().querySelector("ellipse")).toBeNull(); // no round bulbs
+  expect(leds()[0].querySelectorAll("rect.decor-socket, rect.decor-lamp")).toHaveLength(2);
+  expect(new Set(leds().map((g) => [...g.classList].find((c) => /^b\d$/.test(c)))).size).toBe(4); // the four neon colours
+  // Still the status bar: every third in the worker's colour, with a title.
+  expect(leds()[0].classList.contains("busy") && leds()[0].classList.contains("c-scout")).toBe(true);
+  expect(leds()[0].querySelector("title")?.textContent).toBe("Scout is working");
+  expect(lights().dataset.chase).toBeUndefined();
+  // Setting out: a pass from the left. The first LED is where it starts.
+  act(() => { window.dispatchEvent(new CustomEvent(MOMENT, { detail: "start" })); });
+  expect(lights().dataset.chase).toBe("in");
+  expect(leds()[0].style.getPropertyValue("--at")).toBe("0.000");
+  act(() => { vi.advanceTimersByTime(CHASE.sweepMs + CHASE.ledMs); });
+  expect(lights().dataset.chase).toBeUndefined();
+  // Coming home: from the right.
+  act(() => { window.dispatchEvent(new CustomEvent(MOMENT, { detail: "done" })); });
+  expect(lights().dataset.chase).toBe("out");
+  expect(leds().at(-1)!.style.getPropertyValue("--at")).toBe("0.000");
+  vi.useRealTimers();
+});
+
+test("for less motion the marquee never chases; the other decorations keep their round bulbs", () => {
+  motion(true);
+  const arcade = render(<Decor season="arcade" />);
+  act(() => { window.dispatchEvent(new CustomEvent(MOMENT, { detail: "start" })); });
+  expect(document.querySelector<HTMLElement>(".decor-marquee")!.dataset.chase).toBeUndefined();
+  arcade.unmount();
+  render(<Decor season="newyear" />);
+  expect(document.querySelector(".decor-marquee, .decor-led")).toBeNull();
+  expect(document.querySelectorAll(".decor-lights ellipse").length).toBeGreaterThan(0);
 });

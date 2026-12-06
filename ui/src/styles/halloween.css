@@ -1,0 +1,10 @@
+/* Halloween's heap of sweets along the bottom of the window (scenes/halloween/pack.ts; scenes/Ground.tsx
+   draws it): a plum heap with candy corn and wrappers flecked through it, and a top edge of candy-corn
+   orange. Still: nothing in it flickers or glows. Nothing here takes a click. */
+:root { --candy-body: #5a2d7a; --candy-rim: #f08a1c; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --candy-body: #6e3a94; --candy-rim: #ff9d33; } }
+:root[data-theme="dark"] { --candy-body: #6e3a94; --candy-rim: #ff9d33; }
+[data-scene="halloween"] { --ground-body: var(--candy-body); --ground-rim: var(--candy-rim); }
+/* The pumpkins (visitors/Pumpkins.tsx) sit on the heap in the corner: an uncarved one is solid here,
+   not the see-through it is on a bare page, so the heap doesn't show through it. */
+.decor-pumpkins .pumpkin:not(.carved) { opacity: 1; }

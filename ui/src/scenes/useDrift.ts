@@ -11,7 +11,7 @@ import { GROUND_ASKED, type GroundJob } from "../stores/ground.store.ts";
 import { DRIFT_PX } from "../utils/snowdrift.ts";
 import { DIG, type Ask, type Dig } from "../visitors/Visitors.tsx";
 import { nextActivity } from "./activities.ts";
-import { dig, fall, fallPerSecond, fresh, fullness, resample, settle, wantsClearing } from "./drift.ts";
+import { dig, fall, fallPerSecond, fresh, fullness, rake, rakeAll, resample, settle, together, wantsClearing } from "./drift.ts";
 import type { Activity, Doing, Pack, Stage } from "./scene.ts";
 
 const TICK_MS = 400, STILL_TICK_MS = 30_000; // how often what falls lands (less motion: in a lump, now and then)
@@ -48,18 +48,22 @@ function daysSince(day: unknown, now: Date): number {
   return Math.round((today.getTime() - then.getTime()) / 86_400_000);
 }
 
-// What was kept under `key`, for a window this many columns wide (the drift, and how far the build had
-// got, up to `most` rows); or a fresh drift, and nothing built, the first time, and when what was kept
-// is more than KEEP_DAYS old. (It was kept with no day once: that counts as today's.)
-function kept(key: string, columns: number, ceiling: number, most: number, now = new Date()): { h: number[]; built: number } {
+// What was kept under `key`, for a window this many columns wide (the drift, its piles for a pack that
+// gathers, and how far the build had got, up to `most` rows); or a fresh drift, and nothing built, the
+// first time, and when what was kept is more than KEEP_DAYS old. (It was kept with no day once: that
+// counts as today's.) gathers: the pack's layer (Pack.gathers), which starts a pixel deep with no piles,
+// and is kept with them (a drift kept without its piles, from before, starts afresh).
+function kept(key: string, columns: number, ceiling: number, most: number, gathers: Pack["gathers"], now = new Date()): { h: number[]; p: number[]; built: number } {
+  const depths = (h: unknown): h is number[] => Array.isArray(h) && h.length > 0 && h.every((n) => Number.isInteger(n) && n >= 0 && n < 100);
   try {
-    const was = JSON.parse(storeGet(key) ?? "null") as { h?: unknown; build?: unknown; castle?: unknown; day?: unknown } | null;
-    const h = was?.h, built = was?.build ?? was?.castle; // (Winter's kept it as `castle` once)
-    if (daysSince(was?.day, now) <= KEEP_DAYS && Array.isArray(h) && h.length && h.every((n) => Number.isInteger(n) && n >= 0 && n < 100)) {
-      return { h: resample(h, columns), built: Number.isInteger(built) ? Math.min(most, Math.max(0, built as number)) : 0 };
+    const was = JSON.parse(storeGet(key) ?? "null") as { h?: unknown; p?: unknown; build?: unknown; castle?: unknown; day?: unknown } | null;
+    const h = was?.h, p = was?.p, built = was?.build ?? was?.castle; // (Winter's kept it as `castle` once)
+    if (daysSince(was?.day, now) <= KEEP_DAYS && depths(h) && (!gathers || depths(p))) {
+      return { h: resample(h, columns), p: gathers && depths(p) ? resample(p, columns) : [], built: Number.isInteger(built) ? Math.min(most, Math.max(0, built as number)) : 0 };
     }
   } catch { /* not kept, or not readable: start afresh */ }
-  return { h: fresh(columns, ceiling), built: 0 };
+  if (gathers) return { h: Array<number>(columns).fill(1), p: Array<number>(columns).fill(0), built: 0 };
+  return { h: fresh(columns, ceiling), p: [], built: 0 };
 }
 
 // The drift's depth, a column at a time, as it builds up, is dug, and goes; how far the build's got;
@@ -71,10 +75,14 @@ export function useDrift({ pack: of, columns, ceiling, caps, busy, visitors, sti
   pack: Pack; columns: number; ceiling: number; caps: readonly number[]; busy: number; visitors: boolean; still: boolean; spot: number | null; spared: (column: number) => boolean;
   staged: { current: Stage | null }; // the drift as the activities see it, as last drawn
 }) {
-  const B = of.build, ROWS = B?.shape.length ?? 0;
-  const heights = useRef<number[] | null>(null), built = useRef(0);
-  if (!heights.current) { const was = kept(of.kept, columns, ceiling, ROWS); heights.current = was.h; built.current = was.built; }
+  const B = of.build, ROWS = B?.shape.length ?? 0, G = of.gathers;
+  // The drift (for a pack that gathers, the layer lying loose) and its piles (only for one that gathers).
+  const heights = useRef<number[] | null>(null), piles = useRef<number[]>([]), built = useRef(0);
+  if (!heights.current) { const was = kept(of.kept, columns, ceiling, ROWS, G); heights.current = was.h; piles.current = was.p; built.current = was.built; }
   if (heights.current.length !== columns) heights.current = resample(heights.current, columns);
+  if (G && piles.current.length !== columns) piles.current = resample(piles.current, columns);
+  // How deep what falls may lie in each column: its cap, or for a pack that gathers, its thin layer.
+  const lying = (caps: readonly number[]) => (G ? caps.map((c) => Math.min(c, G.rows)) : caps);
   const [, redraw] = useReducer((n: number) => n + 1, 0);
   const [doing, setDoing] = useState<GroundJob | null>(null);
   const [playing, setPlaying] = useState<{ a: Activity; started: number } | null>(null);
@@ -157,7 +165,7 @@ export function useDrift({ pack: of, columns, ceiling, caps, busy, visitors, sti
       owed += (fallPerSecond(h.length, L.busy) * dt) / 1000;
       const n = Math.floor(owed);
       owed -= n;
-      if (n && fall(h, n, L.caps)) changed();
+      if (n && fall(h, n, lying(L.caps))) changed();
       const q = quiet.current;
       const drift = h.map((n, i) => Math.min(n, L.caps[i] ?? 0));
       // The build falls if the drift under it's been dug or gone away.
@@ -204,7 +212,7 @@ export function useDrift({ pack: of, columns, ceiling, caps, busy, visitors, sti
         const next = nextActivity(staged.current, lastPlayed.current, Math.random, of.activities.filter((a) => !a.ending));
         if (next) return play(next);
       }
-      if (L.visitors && !document.hidden && q != null && wantsClearing(fullness(h, L.caps), L.busy, t - q, t - calledOut.current)) {
+      if (L.visitors && !document.hidden && q != null && wantsClearing(fullness(h, lying(L.caps)), L.busy, t - q, t - calledOut.current)) {
         calledOut.current = t;
         window.dispatchEvent(new CustomEvent(of.cast.event, { detail: of.clearJob }));
       }
@@ -215,7 +223,7 @@ export function useDrift({ pack: of, columns, ceiling, caps, busy, visitors, sti
 
   // Kept now and then, and as the page goes.
   useEffect(() => {
-    const save = () => { if (dirty.current) { dirty.current = false; storeSet(of.kept, JSON.stringify({ h: heights.current, build: built.current, day: dayOf(new Date()) })); } };
+    const save = () => { if (dirty.current) { dirty.current = false; storeSet(of.kept, JSON.stringify({ h: heights.current, ...(G ? { p: piles.current } : {}), build: built.current, day: dayOf(new Date()) })); } };
     const every = setInterval(save, SAVE_MS);
     window.addEventListener("pagehide", save);
     return () => { clearInterval(every); window.removeEventListener("pagehide", save); save(); };
@@ -227,15 +235,19 @@ export function useDrift({ pack: of, columns, ceiling, caps, busy, visitors, sti
     const later = (fn: () => void, ms: number) => { const t = setTimeout(() => { timers.delete(t); fn(); }, ms); timers.add(t); };
     const every = (fn: () => boolean, ms: number) => { const t = setInterval(() => { if (fn()) { clearInterval(t); timers.delete(t); } }, ms); timers.add(t); };
     const finish = () => { setDoing(null); live.current.doing = null; };
-    const any = () => built.current > 0 || heights.current!.some((h) => h > 0);
-    const empty = () => { if (any()) { heights.current!.fill(0); built.current = 0; fell(); changed(); } };
+    const loose = () => heights.current!.some((h) => h > 0);
+    const any = () => built.current > 0 || loose() || piles.current.some((h) => h > 0);
+    const empty = () => { if (any()) { heights.current!.fill(0); piles.current.fill(0); built.current = 0; fell(); changed(); } };
+    // Cleared by the visitors without them (none came, or none can): a pack that gathers has its
+    // layer raked into piles at once; any other is emptied.
+    const cleared = () => { if (!G) return empty(); if (loose()) { rakeAll(heights.current!, piles.current, DRIFT_PX, CLEAR_REACH, G.load, live.current.caps); changed(); } };
 
     // Clearing: two stretches, each half the window from the middle out to its edge, one visitor each.
     let stretches: { x: number; to: number }[] = [], out = 0, asked = 0, began = 0;
     const done = () => { stretches = []; out = 0; finish(); };
     const call = () => {
       if (live.current.doing !== "clear") return true;
-      if (Date.now() - began > GIVE_UP_MS) { empty(); done(); return true; }
+      if (Date.now() - began > GIVE_UP_MS) { cleared(); done(); return true; }
       if (stretches.length && Date.now() - asked > ASK_AGAIN_MS) {
         asked = Date.now();
         window.dispatchEvent(new CustomEvent<Ask>(of.cast.event, { detail: { job: of.clearJob, ...stretches[0] } }));
@@ -250,7 +262,23 @@ export function useDrift({ pack: of, columns, ceiling, caps, busy, visitors, sti
       // Out on their own, the visitors clear round what they've built; asked to clear it all, they don't.
       const spare = (c: number) => !clearing && live.current.spared(c);
       if (mine) { stretches.shift(); out++; asked = 0; }
-      const over = () => { if (mine && --out === 0 && !stretches.length) { empty(); done(); } };
+      // Both stretches done: it's all cleared (for a pack that gathers, what they missed of the layer is gone).
+      const over = () => { if (mine && --out === 0 && !stretches.length) { if (G) { heights.current!.fill(0); changed(); } else empty(); done(); } };
+      // A pack that gathers: they rake it into heaps instead, as they go (a scoop: into one where they stand).
+      if (G) {
+        const caps = () => live.current.caps;
+        if (d.x === d.to) return later(() => { rake(heights.current!, piles.current, DRIFT_PX, d.x, SCOOP_REACH, 0, G.load, caps(), true); changed(); over(); }, d.ms / 2);
+        const t0 = Date.now();
+        let carried = 0;
+        every(() => {
+          const f = Math.min(1, (Date.now() - t0) / Math.max(1, d.ms));
+          carried = rake(heights.current!, piles.current, DRIFT_PX, d.x + (d.to - d.x) * f, CLEAR_REACH, carried, G.load, caps(), f >= 1);
+          changed();
+          if (f >= 1) over();
+          return f >= 1;
+        }, DIG_MS);
+        return;
+      }
       // One building with the drift takes a scoop where it stands, halfway through.
       if (d.x === d.to) return later(() => { if (dig(heights.current!, DRIFT_PX, d.x, SCOOP_REACH, 0, spare)) changed(); over(); }, d.ms / 2);
       // One clearing it clears its path as it goes.
@@ -265,11 +293,13 @@ export function useDrift({ pack: of, columns, ceiling, caps, busy, visitors, sti
 
     const asks = (ev: Event) => {
       const job = (ev as CustomEvent<GroundJob>).detail;
-      if (live.current.doing || !any()) return;
-      if (job === "away" ? live.current.still : !live.current.visitors) return empty();
+      if (live.current.doing || !(job === "clear" ? loose() : any())) return;
+      if (job === "away" ? live.current.still : !live.current.visitors) return job === "away" ? empty() : cleared();
       setDoing(job);
       live.current.doing = job;
       if (job === "away") {
+        // Piles and all: a pack that gathers has them go with the rest.
+        if (G) { const h = heights.current!; piles.current.forEach((p, i) => { h[i] += p; }); piles.current.fill(0); }
         every(() => {
           const h = heights.current!;
           if (of.goes === "blow") {
@@ -308,5 +338,6 @@ export function useDrift({ pack: of, columns, ceiling, caps, busy, visitors, sti
     return () => window.removeEventListener(PLAY_NOW, now);
   }, []);
 
-  return { heights: heights.current, built: built.current, doing, building, playing, age: age.current, act };
+  // The drift as it's drawn (the layer and piles together, for a pack that gathers), and whether there's any lying loose for the visitors to clear.
+  return { heights: G ? together(heights.current, piles.current) : heights.current, loose: heights.current.some((h) => h > 0), built: built.current, doing, building, playing, age: age.current, act };
 }

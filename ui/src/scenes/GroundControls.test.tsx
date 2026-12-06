@@ -3,6 +3,7 @@
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, expect, test } from "vitest";
 import { GroundControls } from "./GroundControls.tsx";
+import { AUTUMN } from "./autumn/pack.ts";
 import { WINTER } from "./winter/pack.ts";
 import { GROUND_ASKED, ground } from "../stores/ground.store.ts";
 
@@ -67,4 +68,17 @@ test("another pack's drift has its own words", () => {
   expect(screen.getByRole("group", { name: "The confetti" })).toBeTruthy();
   expect(screen.getByRole("button", { name: "Sweep" })).toBeTruthy();
   expect(screen.getByRole("button", { name: "Blow" })).toBeTruthy();
+});
+
+test("with only piles left (Autumn's raked leaves), the first has nothing to clear and says so, but the second can take them", () => {
+  act(() => ground.set({ words: AUTUMN.words, any: true, loose: false }));
+  render(<GroundControls />);
+  const rake = screen.getByRole("button", { name: "Rake" }), blow = screen.getByRole("button", { name: "Blow" });
+  expect([rake.dataset.state, rake.title]).toEqual(["idle", "No leaves to rake"]);
+  expect([blow.dataset.state, blow.title]).toEqual(["ready", AUTUMN.words.awayTitle]);
+  act(() => ground.set({ loose: true }));
+  expect([rake.dataset.state, rake.title]).toEqual(["ready", AUTUMN.words.clearTitle]);
+  // Gone with the drift: the next pack's buttons go by what's in it alone.
+  act(() => { ground.reset(); ground.set({ words: WINTER.words, any: true }); });
+  expect(screen.getByRole("button", { name: "Clear" }).dataset.state).toBe("ready");
 });

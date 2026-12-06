@@ -10,7 +10,7 @@
 //
 // One canvas, about thirty frames a second, resting while the tab is hidden. Only for looks: it
 // takes no clicks, screen readers skip it, and it sits under every menu and dialog. Decor.tsx draws
-// it only for the arcade, not in ambient, and not for anyone who has asked for less motion.
+// it only for the arcade (ambient too: it's what piles up), and not for anyone who has asked for less motion.
 
 import { useEffect, useRef } from "react";
 import { storeGet, storeSet } from "../../services/api.service.ts";

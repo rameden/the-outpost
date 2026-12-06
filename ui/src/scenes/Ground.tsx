@@ -51,7 +51,7 @@ function PackGround({ pack, busy = 0, visitors = false, still = false }: GroundP
   const built = useRef<{ build: number; forts: Fort[] }>({ build: 0, forts: [] });
   const spared = (c: number) => (built.current.build > 0 && B != null && spot != null && c >= spot && c < spot + B.columns) || (F != null && built.current.forts.some((f) => c >= f.column && c < f.column + F.columns));
   const staged = useRef<Stage | null>(null);
-  const { heights, built: up, doing, building, playing, age, act } = useDrift({ pack, columns, ceiling: rows, caps, busy, visitors, still, spot, spared, staged });
+  const { heights, loose, built: up, doing, building, playing, age, act } = useDrift({ pack, columns, ceiling: rows, caps, busy, visitors, still, spot, spared, staged });
   const drift = heights.map((h, i) => Math.min(h, caps[i] ?? 0));
   const standing = doing || !F ? [] : F.standing(drift, spots);
   built.current = { build: up, forts: standing };
@@ -79,7 +79,9 @@ function PackGround({ pack, busy = 0, visitors = false, still = false }: GroundP
   staged.current = stage;
 
   // The top bar's two buttons see what there is.
-  useEffect(() => { ground.set({ words: pack.words, any, doing }); }, [pack, any, doing]);
+  // (For a pack that gathers, the first only while there's some lying loose: the piles are the second's.)
+  const rakeable = pack.gathers ? loose : undefined;
+  useEffect(() => { ground.set({ words: pack.words, any, loose: rakeable, doing }); }, [pack, any, rakeable, doing]);
   useEffect(() => () => ground.reset(), []);
 
   return (

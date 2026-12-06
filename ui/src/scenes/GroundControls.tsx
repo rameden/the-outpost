@@ -10,22 +10,23 @@ import type { MouseEvent } from "react";
 import { askGround, ground, type GroundJob } from "../stores/ground.store.ts";
 
 export function GroundControls() {
-  const { words: w, any, doing } = ground.use();
+  const { words: w, any, loose, doing } = ground.use();
   if (!w) return null;
-  const idle = any && !doing;
   const key = (job: GroundJob, name: string, going: string, title: string, goingTitle: string, none: string) => {
-    const state = doing === job ? "running" : idle ? "ready" : "idle";
+    // The first clears what the visitors can (all of it, but for Autumn's piles: only the leaves lying); the second, everything.
+    const has = job === "clear" ? loose ?? any : any;
+    const state = doing === job ? "running" : has && !doing ? "ready" : "idle";
     const press = (e: MouseEvent) => { if (state === "ready") askGround(job); else e.preventDefault(); };
     return (
       <button type="button" className="ground-btn" data-state={state} aria-disabled={state !== "ready" || undefined} onClick={press}
-        title={state === "running" ? goingTitle : any ? title : none}>
+        title={state === "running" ? goingTitle : has ? title : none}>
         <span className="ground-lamp" aria-hidden="true" />{state === "running" ? going : name}
       </button>
     );
   };
   return (
     <div className="ground-controls" role="group" aria-label={`The ${w.what}`}>
-      {key("clear", w.clear, w.clearing, w.clearTitle, w.clearingTitle, `No ${w.what} to clear`)}
+      {key("clear", w.clear, w.clearing, w.clearTitle, w.clearingTitle, w.clearNone ?? `No ${w.what} to clear`)}
       {/* (Its title with nothing there says "to melt" for every pack, as it always has.) */}
       {key("away", w.away, w.goingAway, w.awayTitle, w.goingAwayTitle, `No ${w.what} to melt`)}
       <span className="sr-only" role="status">{doing === "clear" ? w.clearingTitle : doing === "away" ? w.goingAwayTitle : ""}</span>

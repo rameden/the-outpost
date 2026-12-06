@@ -1,0 +1,7 @@
+/* Autumn's leaves along the bottom of the window (scenes/autumn/pack.ts; scenes/Ground.tsx draws them):
+   a russet pile with the falling leaves' red, orange, gold and brown flecked through it, and a top
+   edge of the brightest, freshly fallen. Nothing here takes a click. */
+:root { --leaves-body: #a8501f; --leaves-rim: #e8a33a; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --leaves-body: #b65d26; --leaves-rim: #f2b54a; } }
+:root[data-theme="dark"] { --leaves-body: #b65d26; --leaves-rim: #f2b54a; }
+[data-scene="autumn"] { --ground-body: var(--leaves-body); --ground-rim: var(--leaves-rim); }

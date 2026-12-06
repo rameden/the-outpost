@@ -13,15 +13,15 @@ import type { GroundJob } from "../stores/ground.store.ts";
 import type { Activity, Doing, Pack, Stage } from "./scene.ts";
 
 // Colours scattered through the drift (a pack's flecks: confetti), a pixel each, the same pattern over
-// and over: a tile FLECK_TILE drift pixels square with FLECKS in it, where a seeded roll puts them.
+// and over: a tile FLECK_TILE drift pixels square with FLECKS in it (or the pack's fleckCount), where a seeded roll puts them.
 const FLECK_TILE = 12, FLECKS = 16;
-function Flecks({ id, colours }: { id: string; colours: readonly string[] }) {
+function Flecks({ id, colours, count = FLECKS }: { id: string; colours: readonly string[]; count?: number }) {
   let seed = 7;
   const roll = (n: number) => { seed = (seed * 9301 + 49297) % 233280; return Math.floor((seed / 233280) * n); };
   const size = FLECK_TILE * DRIFT_PX;
   return (
     <pattern id={id} patternUnits="userSpaceOnUse" width={size} height={size}>
-      {Array.from({ length: FLECKS }, (_, i) => <rect key={i} x={roll(FLECK_TILE) * DRIFT_PX} y={roll(FLECK_TILE) * DRIFT_PX} width={DRIFT_PX} height={DRIFT_PX} fill={colours[i % colours.length]} />)}
+      {Array.from({ length: count }, (_, i) => <rect key={i} x={roll(FLECK_TILE) * DRIFT_PX} y={roll(FLECK_TILE) * DRIFT_PX} width={DRIFT_PX} height={DRIFT_PX} fill={colours[i % colours.length]} />)}
     </pattern>
   );
 }
@@ -64,7 +64,7 @@ export function GroundView({ pack, still, depth, width, rows, tall, under, drift
         <path className="scene-body" d={columnsPath(drift, DRIFT_PX, tall, false, false, under)} />
         {pack.flecks && (
           <>
-            <defs><Flecks id={`flecks-${pack.id}`} colours={pack.flecks} /></defs>
+            <defs><Flecks id={`flecks-${pack.id}`} colours={pack.flecks} count={pack.fleckCount} /></defs>
             <path className="scene-flecks" fill={`url(#flecks-${pack.id})`} d={columnsPath(drift, DRIFT_PX, tall, false, false, under)} />
           </>
         )}

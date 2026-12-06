@@ -170,7 +170,7 @@ export function Appearance({ S, refresh }: { S: CampState; refresh: () => void }
           </LookGroup>
         </LookSheet>
       )}
-      {season && <Row label="How much" help="Everything is the whole decoration: what falls, the lights, and the scene along the bottom with its visitors. Ambient is just what falls and the lights. Kept in this browser.">
+      {season && <Row label="How much" help="Everything is the whole decoration: what falls, the lights, and the scene along the bottom with its visitors. Ambient keeps what falls, the lights and what piles up along the bottom, with no visitors. Kept in this browser.">
         <div className="seg" role="group" aria-label="How much of the decoration">
           <button type="button" className="seg-btn" aria-pressed={!ambient} onClick={() => decorAmbient.set(false)}>Everything</button>
           <button type="button" className="seg-btn" aria-pressed={ambient} onClick={() => decorAmbient.set(true)}>Ambient</button>
