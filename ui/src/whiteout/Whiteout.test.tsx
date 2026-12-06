@@ -34,8 +34,9 @@ const run = (n: number) => act(() => {
 });
 const press = (key: string, type: "keyDown" | "keyUp" = "keyDown") => fireEvent[type](document.activeElement ?? document.body, { key });
 const stat = (label: string) => screen.getByText(label).nextElementSibling?.textContent;
-// Down the slope tucked, for a second and a half: well inside the clear snow a run starts on.
-const ski = () => { press("ArrowDown"); run(30); press("ArrowDown", "keyUp"); };
+// Down the slope tucked, for a second and a quarter: inside the clear snow a run starts on (START_CLEAR),
+// whatever the seed. A quarter of a second more and a pair of flags on the first patch can be in the way.
+const ski = () => { press("ArrowDown"); run(25); press("ArrowDown", "keyUp"); };
 
 test("it starts with the haze over the page, its bar, and the keyboard to itself", () => {
   render(<><input aria-label="box" autoFocus /><Whiteout onClose={() => {}} /></>);
