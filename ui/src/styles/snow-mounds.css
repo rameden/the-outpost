@@ -1,5 +1,5 @@
-/* Sledding down a mound, cross-country skiing, and a sculpture carved into a mound (scenes/winter/sledding.tsx, skiing.tsx,
-   sculpture.tsx), inside the elves' layer (scenes.css). Each scene is a box over the whole window that
+/* Sledding down a mound, cross-country skiing, a toboggan run, and a sculpture carved into a mound (scenes/winter/sledding.tsx, skiing.tsx,
+   sculpture.tsx, toboggan.tsx), inside the elves' layer (scenes.css). Each scene is a box over the whole window that
    things are placed in from the left and bottom; the motion is in steps, as the drift is drawn in pixels.
    Nothing here takes a click. */
 .sled-scene, .ski-scene, .sculpt-scene { inset: 0; }
@@ -63,3 +63,17 @@
 @media (prefers-reduced-motion: reduce) {
   .sled-kick .scene-visitor-body, .sled-dizzy svg, .sculpt-shake, .sculpt-wobble, .sculpt-chisel { animation: none; }
 }
+
+/* ---------- The toboggan run ---------- */
+/* The tower and chute are drawn from the foot of the ladder, flipped to point at the window's middle; each part is a picture
+   of the same size, and the chute's two are set along from the tower. A toboggan is its board and its sitters in a box
+   at its middle, tilted to the chute. */
+.tob-scene { inset: 0; }
+.tob-scene > * { position: absolute; }
+.tob-scene svg { display: block; }
+.tob-run, .tob-flip, .tob-rig { width: 0; height: 0; }
+.tob-flip { position: absolute; left: 0; bottom: 0; }
+.tob-part, .tob-board, .tob-sitter { position: absolute; bottom: 0; }
+.tob-sitter { bottom: 6px; }
+.tob-chute-at { left: 33px; }
+.tob-carry { position: absolute; left: -12px; bottom: 26px; }

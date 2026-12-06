@@ -8,7 +8,7 @@ import { Ground } from "./Ground.tsx";
 import { PLAY_NOW, REBUILD_AFTER, STAND } from "./useDrift.ts";
 import { WINTER } from "./winter/pack.ts";
 import type { Pack } from "./scene.ts";
-import { BUILD, BUILD_MS, CASTLE_ROWS } from "../utils/snowcastle.ts";
+import { BUILD, BUILD_MS, IGLOO_ROWS } from "../utils/igloo.ts";
 import { askGround, ground } from "../stores/ground.store.ts";
 import { DIG, type Ask, type Dig } from "../visitors/Visitors.tsx";
 import { ELVES } from "../visitors/elves.ts";
@@ -187,10 +187,10 @@ test("on a deep drift two snow forts stand, facing each other", () => {
 test("an idle camp's elves get up to something only after a while, and a snowball fight is one", () => {
   ticking(2027, 1, 6);
   rolls(1);
-  localStorage.setItem("camp-snowpack", JSON.stringify({ h: Array(400).fill(30), castle: CASTLE_ROWS })); // (the castle's built: they'd build it first)
+  localStorage.setItem("camp-snowpack", JSON.stringify({ h: Array(400).fill(30), build: IGLOO_ROWS })); // (the igloo's built: they'd build it first)
   const { rerender } = render(<Ground pack={WINTER} visitors />);
   pass(STAND.cheerMs - 1_000);
-  expect(document.querySelector(".scene-play")).toBeNull(); // not straight away: they cheer the castle first
+  expect(document.querySelector(".scene-play")).toBeNull(); // not straight away: they cheer the igloo first
   pass(2_000);
   expect(document.querySelector(".scene-play")?.getAttribute("data-activity")).toBe("cocoa"); // then cocoa on it
   rerender(<Ground pack={WINTER} visitors busy={1} />);
@@ -206,10 +206,10 @@ test("an idle camp's elves get up to something only after a while, and a snowbal
   expect(document.querySelector(".snow-fight")).toBeNull();
 });
 
-const castle = () => document.querySelector<SVGGElement>(".snow-castle");
-const builders = () => document.querySelectorAll(".snow-castle-life .scene-visitor, .snow-castle-life .fight-elf").length;
+const igloo = () => document.querySelector<SVGGElement>(".snow-igloo");
+const builders = () => document.querySelectorAll(".snow-igloo-life .scene-visitor, .snow-igloo-life .fight-elf").length;
 
-test("an idle camp's elves build a snow castle a row at a time, put a flag on it, and look out of its windows", () => {
+test("an idle camp's elves build an igloo camp a ring at a time, put a flag on it, and look out of it", () => {
   ticking(2027, 1, 6);
   rolls(1);
   deep();
@@ -217,66 +217,67 @@ test("an idle camp's elves build a snow castle a row at a time, put a flag on it
   pass(21_000);
   expect(builders()).toBeGreaterThanOrEqual(2); // a crew at work
   pass(5_000);
-  const some = +castle()!.dataset.built!;
+  const some = +igloo()!.dataset.built!;
   expect(some).toBeGreaterThan(2);
-  expect(some).toBeLessThan(CASTLE_ROWS);
-  expect(document.querySelector(".castle-flag")).toBeNull();
-  pass(CASTLE_ROWS * BUILD.rowMs);
-  expect(castle()!.dataset.built).toBe(String(CASTLE_ROWS));
-  expect(document.querySelector(".castle-flag")).not.toBeNull();
+  expect(some).toBeLessThan(IGLOO_ROWS);
+  expect(document.querySelector(".igloo-flag")).toBeNull();
+  for (let i = 0; i < 2 * IGLOO_ROWS && igloo()!.dataset.built !== String(IGLOO_ROWS); i++) pass(BUILD.rowMs / 2);
+  expect(igloo()!.dataset.built).toBe(String(IGLOO_ROWS));
+  expect(document.querySelector(".igloo-flag")).not.toBeNull();
   // The first elf comes to a window at once. (Looked for here, not later: which window each next
   // one comes to is chance, and when it's the one that's taken, that elf leaves and for a moment
   // there's nobody at any of them.)
   pass(1_000);
-  expect(document.querySelectorAll(".castle-head")).toHaveLength(1);
+  expect(document.querySelectorAll(".igloo-head")).toHaveLength(1);
   pass(9_000);
   expect(builders()).toBe(0); // done (and cheered): they've gone
 });
 
-test("the castle's kept between reloads, the crew at work stop the building, and it melts from the top", () => {
+test("the igloo's kept between reloads, the crew at work stop the building, and it melts from the top", () => {
   ticking(2027, 1, 6);
   deep();
   const { unmount, rerender } = render(<Ground pack={WINTER} visitors />);
-  pass(26_000);
+  pass(31_000); // (a few rings up, so there's some to melt)
   rerender(<Ground pack={WINTER} visitors busy={1} />);
   pass(1_000);
-  const was = +castle()!.dataset.built!;
+  const was = +igloo()!.dataset.built!;
   pass(5_000);
-  expect(+castle()!.dataset.built!).toBe(was); // paused
+  expect(+igloo()!.dataset.built!).toBe(was); // paused
   expect(builders()).toBe(0);
   pass(6_000); // (saved)
   unmount();
   render(<Ground pack={WINTER} />);
-  expect(+castle()!.dataset.built!).toBe(was);
+  expect(+igloo()!.dataset.built!).toBe(was);
   act(() => askGround("away"));
   pass(400);
-  expect(+castle()!.dataset.built!).toBeLessThan(was);
+  expect(+igloo()!.dataset.built!).toBeLessThan(was);
   for (let i = 0; i < 40 && ground.get().doing; i++) pass(250);
-  expect(castle()).toBeNull();
+  expect(igloo()).toBeNull();
 });
 
-test("an elf out shovelling on its own goes round the castle; Clear takes it all", () => {
+test("an elf out shovelling on its own goes round the igloo; Clear takes it all", () => {
   ticking(2027, 1, 6);
-  localStorage.setItem("camp-snowpack", JSON.stringify({ h: Array(400).fill(30), castle: CASTLE_ROWS }));
+  // (A castle kept from before Winter built igloos: it comes back as a finished igloo.)
+  localStorage.setItem("camp-snowpack", JSON.stringify({ h: Array(400).fill(30), castle: 60 }));
   render(<Ground pack={WINTER} visitors />);
-  const g = castle()!;
+  const g = igloo()!;
   const left = Math.min(...[...g.querySelector(".snow-fort")!.getAttribute("d")!.matchAll(/M(\d+) /g)].map(([, x]) => +x));
   act(() => { window.dispatchEvent(new CustomEvent<Dig>(DIG, { detail: { job: "shovel", x: left + 100, to: left - 60, ms: 1_000 } })); });
   pass(1_200);
-  expect(castle()!.dataset.built).toBe(String(CASTLE_ROWS));
+  expect(igloo()!.dataset.built).toBe(String(IGLOO_ROWS));
   act(() => askGround("clear"));
   const mid = Math.round(window.innerWidth / 2);
   act(() => { window.dispatchEvent(new CustomEvent<Dig>(DIG, { detail: { job: "shovel", x: mid, to: 10, ms: 1_000 } })); });
   act(() => { window.dispatchEvent(new CustomEvent<Dig>(DIG, { detail: { job: "shovel", x: mid, to: window.innerWidth - 10, ms: 1_000 } })); });
   pass(1_500);
   expect(ground.get().doing).toBeNull();
-  expect(castle()).toBeNull();
+  expect(igloo()).toBeNull();
   expect(pixels()).toBeLessThan(5); // (a flake or two since)
 });
 
 test("an activity asked for by name starts now, and stops when the crew get to work", () => {
   ticking(2027, 1, 6);
-  localStorage.setItem("camp-snowpack", JSON.stringify({ h: Array(400).fill(30), castle: CASTLE_ROWS }));
+  localStorage.setItem("camp-snowpack", JSON.stringify({ h: Array(400).fill(30), build: IGLOO_ROWS }));
   const { rerender } = render(<Ground pack={WINTER} visitors />);
   act(() => { window.dispatchEvent(new CustomEvent(PLAY_NOW, { detail: "fight" })); });
   expect(document.querySelector(".scene-play")?.getAttribute("data-activity")).toBe("fight");
@@ -287,7 +288,7 @@ test("an activity asked for by name starts now, and stops when the crew get to w
 
 test("an idle camp's elves get up to one thing after another, with a rest between", () => {
   ticking(2027, 1, 6);
-  localStorage.setItem("camp-snowpack", JSON.stringify({ h: Array(400).fill(30), castle: CASTLE_ROWS }));
+  localStorage.setItem("camp-snowpack", JSON.stringify({ h: Array(400).fill(30), build: IGLOO_ROWS }));
   render(<Ground pack={WINTER} visitors />);
   const seen = new Set<string>();
   let gaps = 0, was = false;
@@ -333,7 +334,7 @@ test("a pack with no build, no forts and no cap: just the drift, its own visitor
   render(<Ground pack={bare} visitors />);
   expect(drift().dataset.scene).toBe("bare");
   expect(document.querySelector(".scene-cap")).toBeNull();
-  expect(document.querySelector(".snow-castle, .scene-fort")).toBeNull();
+  expect(document.querySelector(".snow-igloo, .scene-fort")).toBeNull();
   expect(ground.get().words?.clear).toBe("Sweep");
   act(() => askGround("clear"));
   window.removeEventListener("camp:bare", heard);
@@ -341,34 +342,34 @@ test("a pack with no build, no forts and no cap: just the drift, its own visitor
   expect(localStorage.getItem("camp-snowpack")).toBeNull();
 });
 
-test("the finished castle stands 20 to 30 seconds, with cocoa on it, and then the siege takes it down", () => {
+test("the finished igloo stands 20 to 30 seconds, with cocoa on it, and then the housewarming takes it down", () => {
   ticking(2027, 1, 6);
-  localStorage.setItem("camp-snowpack", JSON.stringify({ h: Array(400).fill(30), castle: CASTLE_ROWS }));
+  localStorage.setItem("camp-snowpack", JSON.stringify({ h: Array(400).fill(30), build: IGLOO_ROWS }));
   render(<Ground pack={WINTER} visitors />);
   const playing = () => document.querySelector(".scene-play")?.getAttribute("data-activity") ?? null;
   const seen: (string | null)[] = [];
   for (let s = 0; s < STAND.maxMs / 1000 + 2; s++) { pass(1_000); seen.push(playing()); }
-  const siegeAt = seen.indexOf("siege");
+  const endAt = seen.indexOf("housewarming");
   expect(seen.slice(0, 5).every((p) => p === null)).toBe(true); // the cheer
   expect(seen).toContain("cocoa");
-  expect(siegeAt).toBeGreaterThanOrEqual(STAND.minMs / 1000 - 1);
-  expect(siegeAt).toBeLessThanOrEqual(STAND.maxMs / 1000 + 1);
-  expect(seen.filter((p) => p && p !== "cocoa" && p !== "siege")).toEqual([]); // nothing else while it stands
+  expect(endAt).toBeGreaterThanOrEqual(STAND.minMs / 1000 - 1);
+  expect(endAt).toBeLessThanOrEqual(STAND.maxMs / 1000 + 1);
+  expect(seen.filter((p) => p && p !== "cocoa" && p !== "housewarming")).toEqual([]); // nothing else while it stands
 });
 
-test("after the siege they play in the open snow, and build the castle again only ten minutes after they last started it", () => {
+test("after the housewarming they play in the open snow, and build the igloo again only ten minutes after they last started it", () => {
   ticking(2027, 1, 6);
-  // A castle they've just finished, started a minute ago (kept with the drift, so a reload doesn't bring the next one early).
+  // An igloo they've just finished, started a little while ago (kept with the drift, so a reload doesn't bring the next one early).
   const begun = Date.now() - BUILD_MS;
-  localStorage.setItem("camp-snowpack", JSON.stringify({ h: Array(400).fill(30), build: CASTLE_ROWS, begun }));
+  localStorage.setItem("camp-snowpack", JSON.stringify({ h: Array(400).fill(30), build: IGLOO_ROWS, begun }));
   render(<Ground pack={WINTER} visitors />);
   const playing = () => document.querySelector(".scene-play")?.getAttribute("data-activity") ?? null;
-  const building = () => (castle()?.getAttribute("data-built") ?? "0") !== "0" && !playing();
+  const building = () => (igloo()?.getAttribute("data-built") ?? "0") !== "0" && !playing();
   let downAt = -1, played = 0, was: string | null = null, rebuiltAt = -1;
   for (let s = 0; s < 700 && rebuiltAt < 0; s++) {
     pass(1_000);
     const now = playing();
-    if (downAt < 0 && was === "siege" && now !== "siege") downAt = s;
+    if (downAt < 0 && was === "housewarming" && now !== "housewarming") downAt = s;
     if (downAt >= 0 && now && now !== was) played++;
     if (downAt >= 0 && building()) rebuiltAt = Date.now();
     was = now;
@@ -384,10 +385,10 @@ test("after the siege they play in the open snow, and build the castle again onl
 
 test("a drift kept more than a few days ago is gone when the page comes back; one kept with no day is read as it was", () => {
   ticking(2026, 12, 10);
-  localStorage.setItem("camp-snowpack", JSON.stringify({ h: Array(400).fill(30), build: CASTLE_ROWS, day: "2026-12-06" }));
+  localStorage.setItem("camp-snowpack", JSON.stringify({ h: Array(400).fill(30), build: IGLOO_ROWS, day: "2026-12-06" }));
   render(<Ground pack={WINTER} />);
   expect(pixels()).toBeLessThan(400 * 5);
-  expect(castle()).toBeNull();
+  expect(igloo()).toBeNull();
   cleanup();
   localStorage.setItem("camp-snowpack", JSON.stringify({ h: Array(400).fill(30), day: "2026-12-07" }));
   render(<Ground pack={WINTER} />);
@@ -420,7 +421,7 @@ test("in a hidden tab nothing lands and nothing's drawn; what fell meanwhile lan
 
 test("an activity ends when the window changes size, as it was laid out for the old one", () => {
   ticking(2027, 1, 6);
-  localStorage.setItem("camp-snowpack", JSON.stringify({ h: Array(400).fill(30), castle: CASTLE_ROWS }));
+  localStorage.setItem("camp-snowpack", JSON.stringify({ h: Array(400).fill(30), build: IGLOO_ROWS }));
   render(<Ground pack={WINTER} visitors />);
   act(() => { window.dispatchEvent(new CustomEvent(PLAY_NOW, { detail: "fight" })); });
   expect(document.querySelector(".scene-play")?.getAttribute("data-activity")).toBe("fight");
