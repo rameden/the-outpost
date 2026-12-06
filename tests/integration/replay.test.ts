@@ -126,7 +126,7 @@ test("the note on what a replay isn't is one line", () => {
 // ---- reading a case ----
 // A case folder written by hand: case.json, and the files it says were saved.
 function caseDir(c: object, files: Record<string, string | Buffer> = {}): string {
-  const dir = mkdtempSync(join(tmpdir(), "mae-replay-case-"));
+  const dir = mkdtempSync(join(tmpdir(), "outpost-replay-case-"));
   writeFileSync(join(dir, "case.json"), JSON.stringify(c));
   for (const [path, body] of Object.entries(files)) {
     mkdirSync(dirname(join(dir, "files", path)), { recursive: true });
@@ -239,13 +239,13 @@ test("the judged check is there only when the case says what should have happene
 });
 
 test("a folder with no case in it, or one with no request, is said plainly", () => {
-  assert.throws(() => loadCaptured(mkdtempSync(join(tmpdir(), "mae-replay-none-"))), /no case that can be read at .*no case\.json there/);
+  assert.throws(() => loadCaptured(mkdtempSync(join(tmpdir(), "outpost-replay-none-"))), /no case that can be read at .*no case\.json there/);
   assert.throws(() => loadCaptured(caseDir(aCase({ request: "  " }))), /has no id or no request/);
   assert.throws(() => loadCaptured(caseDir(aCase({ id: "../up" }))), /has no id or no request/);
 });
 
 test("the cases in a folder are listed oldest first, and one that can't be read is named, not fatal", () => {
-  const root = mkdtempSync(join(tmpdir(), "mae-replay-list-"));
+  const root = mkdtempSync(join(tmpdir(), "outpost-replay-list-"));
   const put = (name: string, c: object | string) => { mkdirSync(join(root, name), { recursive: true }); writeFileSync(join(root, name, "case.json"), typeof c === "string" ? c : JSON.stringify(c)); };
   put("2026-11-22-newer-aaaaaa", aCase({ id: "2026-11-22-newer-aaaaaa", capturedAt: "2026-11-23T00:00:00.000Z" }));
   put("2026-11-23-older-bbbbbb", aCase({ id: "2026-11-23-older-bbbbbb", capturedAt: "2026-11-21T00:00:00.000Z" }));
@@ -267,7 +267,7 @@ test("the runner looks for cases where promote.ts writes them", () => {
 
 // ---- seeding ----
 test("files are put back where they were, folders and all", () => {
-  const root = mkdtempSync(join(tmpdir(), "mae-replay-plant-"));
+  const root = mkdtempSync(join(tmpdir(), "outpost-replay-plant-"));
   writeFileSync(join(root, "old.md"), "old");
   const refused = plant(root, { "notes.md": "n", "a/b/c.md": Buffer.from("deep"), "old.md": "new", "../up.md": "x", "/abs.md": "x", "a/../b.md": "x" });
   assert.deepEqual(refused, ["../up.md", "/abs.md", "a/../b.md"]);
@@ -277,8 +277,8 @@ test("files are put back where they were, folders and all", () => {
 });
 
 test("nothing is written through a link that leads out of the folder (a throwaway camp's node_modules is the app's own)", () => {
-  const root = mkdtempSync(join(tmpdir(), "mae-replay-plant-"));
-  const outside = mkdtempSync(join(tmpdir(), "mae-replay-outside-"));
+  const root = mkdtempSync(join(tmpdir(), "outpost-replay-plant-"));
+  const outside = mkdtempSync(join(tmpdir(), "outpost-replay-outside-"));
   writeFileSync(join(outside, "real.js"), "real");
   symlinkSync(outside, join(root, "node_modules"));
   symlinkSync(join(outside, "real.js"), join(root, "linked.js"));

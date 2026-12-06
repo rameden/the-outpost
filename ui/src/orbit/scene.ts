@@ -1,13 +1,13 @@
 // Where everything is in the full-screen view (Orbit.tsx), and how the camera looks at it. All of
 // it is plain arithmetic, with nothing of the page in it, so it can be checked by itself.
 //
-// The drawing is the camp at rest (components/MaeSystem.tsx) with more room in it: the same sun,
+// The drawing is the camp at rest (components/OutpostSystem.tsx) with more room in it: the same sun,
 // the same contour lines, the same starting places and the same pace round each orbit, but the
 // orbits are further apart, so a planet has room for its moons and its name. The stylesheet turns
 // the small one; this one is turned from here, a frame at a time, because the camera has to know
 // where a planet is to follow it.
 
-import { LAPS, startOf } from "../components/MaeSystem.tsx";
+import { LAPS, startOf } from "../components/OutpostSystem.tsx";
 
 export type Point = { x: number; y: number };
 

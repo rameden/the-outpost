@@ -33,7 +33,7 @@ writeFileSync("pkgs/tool/cli.js", "// a tool\n");
 symlinkSync("../tool/cli.js", "pkgs/.bin/tool");                       // the node_modules/.bin kind: stays inside
 
 // Somewhere else on disk, with things no agent should reach.
-const outside = realpathSync.native(mkdtempSync(join(tmpdir(), "mae-boundary-out-")));
+const outside = realpathSync.native(mkdtempSync(join(tmpdir(), "outpost-boundary-out-")));
 writeFileSync(join(outside, "id_ed25519"), "PRIVATE-KEY-456\n");
 writeFileSync(join(outside, "plain.txt"), "outside-text\n");
 

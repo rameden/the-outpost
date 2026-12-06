@@ -6,10 +6,10 @@
 
 import { outpostName } from "../config/outpost.ts";
 
-export function MaeLogo({ className, name = outpostName() }: { className?: string; name?: string }) {
+export function OutpostLogo({ className, name = outpostName() }: { className?: string; name?: string }) {
   return (
     <span className={className ? `outpost-logo ${className}` : "outpost-logo"} role="img" aria-label={`Outpost ${name}`}>
-      <MaeMark />
+      <OutpostMark />
       <span className="outpost-words" aria-hidden="true">
         <span className="outpost-title">Outpost</span>
         <span className="outpost-sub">{name}</span>
@@ -19,9 +19,9 @@ export function MaeLogo({ className, name = outpostName() }: { className?: strin
 }
 
 // The mark alone, at the size of a word: what marks an Outpost ticket beside Jira's (TicketsPage.tsx).
-export function MaeMark({ className, title }: { className?: string; title?: string }) {
+export function OutpostMark({ className, title }: { className?: string; title?: string }) {
   return (
-    <svg className={className ? `mae-mark ${className}` : "mae-mark"} xmlns="http://www.w3.org/2000/svg" viewBox="10 10 180 180" role={title ? "img" : undefined} aria-label={title} aria-hidden={title ? undefined : true}>
+    <svg className={className ? `outpost-mark ${className}` : "outpost-mark"} xmlns="http://www.w3.org/2000/svg" viewBox="10 10 180 180" role={title ? "img" : undefined} aria-label={title} aria-hidden={title ? undefined : true}>
       {title && <title>{title}</title>}
       <path fill="currentColor" d="M100 10 A90 90 0 0 0 100 190 L100 157 A57 57 0 0 1 100 43 Z M100 53 A47 47 0 0 0 100 147 L100 130 A30 30 0 0 1 100 70 Z" />
       <g fill="none" stroke="currentColor" strokeWidth="12">

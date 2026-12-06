@@ -26,11 +26,11 @@ export const a = (noun: Noun | Capitalize<Noun>): string => withArticle(activePa
 export const say = (text: string): string => inPack(fill(activePack().words, text));
 
 // The pack for a static page the camp serves (the tour, docs/index.html), as JSON in the page:
-// <script type="application/json" id="mae-pack">{ id, crew: { scout: { name, emoji }… }, words }</script>,
+// <script type="application/json" id="outpost-pack">{ id, crew: { scout: { name, emoji }… }, words }</script>,
 // just before </head>. It isn't run, only read, so the page's CSP doesn't come into it.
 export function withPack(html: string): string {
   const p = activePack();
   const crew = Object.fromEntries(Object.entries(p.crew).map(([id, c]) => [id, { name: c.name, emoji: c.emoji }]));
   const json = JSON.stringify({ id: p.id, crew, words: p.words }).replace(/</g, "\\u003c");
-  return html.replace("</head>", `<script type="application/json" id="mae-pack">${json}</script>\n</head>`);
+  return html.replace("</head>", `<script type="application/json" id="outpost-pack">${json}</script>\n</head>`);
 }

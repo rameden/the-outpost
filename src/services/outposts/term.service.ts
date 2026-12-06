@@ -136,7 +136,7 @@ export function openTerminal(o: { project?: string; cols?: unknown; rows?: unkno
   const cwd = startFolder(o.project, o.folder, o.sub);
   const shell = terminalShell(); // your login shell (platform.ts)
   const cols = clamp(o.cols, 20, 400, 100), rows = clamp(o.rows, 5, 200, 24);
-  const env: NodeJS.ProcessEnv = { ...process.env, ...account.set, TERM: "xterm-256color", COLORTERM: "truecolor", MAE_TERMINAL: "1" };
+  const env: NodeJS.ProcessEnv = { ...process.env, ...account.set, TERM: "xterm-256color", COLORTERM: "truecolor", OUTPOST_TERMINAL: "1" };
   for (const name of account.unset ?? []) delete env[name];
   const pty = loadPty().spawn(shell.file, shell.args, { name: "xterm-256color", cols, rows, cwd, env });
   const s: Session = { id: randomBytes(6).toString("hex"), cols, rows, title: o.title?.trim().slice(0, 40) || (cwd === homedir() ? "~" : basename(cwd)), ...(o.action ? { action: o.action.slice(0, 40) } : {}), ...(o.locked ? { locked: true } : {}), cwd, pty, screen: makeScreen(cols, rows), buffer: "", clients: new Map(), exited: null, opened: Date.now() };

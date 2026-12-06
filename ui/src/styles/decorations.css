@@ -38,7 +38,7 @@
 :root[data-season="autumn"][data-theme="dark"] { --decor-ochre: #f5a052; --decor-line: #e0b48a; --decor-glint: #fff2e3; }
 :root[data-season="arcade"][data-theme="dark"] { --decor-ochre: #ff6fcf; --decor-line: #7ef0ff; --decor-glint: #fff0fb; }
 /* (Said twice over so it outranks a pack's orb in light and in dark.) */
-:root[data-season]:not([data-season=""]) .mae-orb { --orb-navy: var(--decor-navy); --orb-ochre: var(--decor-ochre); --orb-line: var(--decor-line); --orb-glint: var(--decor-glint); }
+:root[data-season]:not([data-season=""]) .outpost-orb { --orb-navy: var(--decor-navy); --orb-ochre: var(--decor-ochre); --orb-line: var(--decor-line); --orb-glint: var(--decor-glint); }
 /* What falls: one canvas over the window, under every menu and dialog, that takes no clicks. */
 .decor-fall { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 15; color: var(--decor-ink, var(--muted)); }
 /* The lights: hung from the top bar's bottom edge, out of the flow, so the bar keeps its height.
@@ -121,15 +121,15 @@
 /* A small flat mark after Today's date: a snowflake, a pumpkin, a star, a tulip, a leaf, a pixel heart. */
 [data-season] .home-date::after { content: ""; display: inline-block; width: 13px; height: 13px; margin-left: 8px; vertical-align: -2px; background: var(--decor-mark-ink);
   -webkit-mask: var(--decor-mark) center / contain no-repeat; mask: var(--decor-mark) center / contain no-repeat; }
-/* The camp at rest (MaeSystem.tsx): the films' solar system, on a page with nothing on it yet. The
+/* The camp at rest (OutpostSystem.tsx): the films' solar system, on a page with nothing on it yet. The
    sun is the logo's amber dot, and each planet takes its crew member's colour (--c, from its c-…
    class). It is drawn about its own centre, so everything turns and grows about that, and in its own
    units, so it scales with its width: a system with more than four of the crew is wider by as much
    as its extra orbits need, so the planets stay the same size.
    Orbit by orbit, outwards (.sys-o1 …): how long a lap takes, and --r, how far out it is. A planet's
    orbit and its mark turn opposite ways in the same time, which keeps the mark upright. */
-.mae-system { display: block; width: 208px; height: 208px; margin: 0 auto 10px; overflow: visible; }
-.mae-system.sys-n5 { width: 244px; height: 244px; } .mae-system.sys-n6 { width: 281px; height: 281px; } .mae-system.sys-n7 { width: 317px; height: 317px; }
+.outpost-system { display: block; width: 208px; height: 208px; margin: 0 auto 10px; overflow: visible; }
+.outpost-system.sys-n5 { width: 244px; height: 244px; } .outpost-system.sys-n6 { width: 281px; height: 281px; } .outpost-system.sys-n7 { width: 317px; height: 317px; }
 /* The orbits are contour lines, as on the films' map. A planet's own line turns with it (they are one
    drawing, so the planet is always on its line and its tail is a stretch of it). A line with nobody on
    it drifts round slowly, by turns one way and the other. */
@@ -144,7 +144,7 @@
    pointer lights, and stays lit as the lines drift under a pointer that is still. */
 .sys-hit { fill: none; stroke: transparent; stroke-width: 16; vector-effect: non-scaling-stroke; pointer-events: stroke; }
 .sys-drift:has(> .sys-hit:hover) > .sys-ring, .sys-orbit:has(> .sys-hit:hover) > .sys-ring { stroke: var(--logo-dot); stroke-width: 1.7; opacity: .9; }
-/* A plucked line (MaeSystem's pluck) shivers out from the sun and back, so it scales about the sun. */
+/* A plucked line (OutpostSystem's pluck) shivers out from the sun and back, so it scales about the sun. */
 .sys-ring { transform-box: view-box; transform-origin: 0 0; }
 .sys-tone { fill: none; stroke: var(--c, var(--c-other)); stroke-width: 1.6; opacity: 0; vector-effect: non-scaling-stroke; stroke-linejoin: round; transition: opacity .6s; }
 .sys-on .sys-tone { opacity: .85; }
@@ -167,7 +167,7 @@
 .sys-disc { fill: var(--surface-2); stroke: var(--c, var(--c-other)); stroke-width: 1.5; }
 .sys-mark * { fill: none; stroke: var(--c, var(--c-other)); stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
 .sys-emoji { font-size: 10.5px; }
-/* A turn (.sys-on, for as long as TURN_MS in MaeSystem.tsx): the quest flies out along the line from
+/* A turn (.sys-on, for as long as TURN_MS in OutpostSystem.tsx): the quest flies out along the line from
    the sun to the planet, the planet rings as it lands, a moon circles it while it works, the report
    flies home, and the sun sends a ring out (from 73% of the turn, growing 84 units a second, which is
    what the lit lines above are timed to). Each dot of the comet follows the one ahead by a moment. */
@@ -198,7 +198,7 @@
 @keyframes sys-land { 0%, 16% { transform: scale(1); opacity: 0; } 16.5% { transform: scale(1); opacity: .9; } 27%, 100% { transform: scale(2.2); opacity: 0; } }
 @keyframes sys-work { 0%, 17% { opacity: 0; } 20%, 54% { opacity: 1; } 57%, 100% { opacity: 0; } }
 @keyframes sys-home { 0%, 72.9% { transform: scale(1); opacity: 0; } 73% { transform: scale(1); opacity: .65; } 88% { opacity: 0; } 100% { transform: scale(15); opacity: 0; } }
-@media (prefers-reduced-motion: reduce) { .mae-system * { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .outpost-system * { animation: none; } }
 .top-right { margin-left: auto; display: flex; align-items: center; gap: 10px; min-width: 0; }
 .top-chips { display: flex; align-items: center; gap: 2px; flex-wrap: wrap; justify-content: flex-end; min-width: 0; }
 .top-tools { display: flex; align-items: center; gap: 2px; flex: none; }

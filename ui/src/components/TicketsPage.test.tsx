@@ -11,13 +11,13 @@ beforeEach(setUp);
 afterEach(tearDown);
 
 const show = (connected = true) => render(<TicketsPage S={S(connected)} onAttach={() => {}} refresh={() => {}} onStart={() => {}} />);
-const cards = () => [...document.querySelectorAll(".jira-card")].map((c) => `${c.querySelector(".mae-mark") ? "◉ " : ""}${c.querySelector(".jira-key")!.textContent}`);
+const cards = () => [...document.querySelectorAll(".jira-card")].map((c) => `${c.querySelector(".outpost-mark") ? "◉ " : ""}${c.querySelector(".jira-key")!.textContent}`);
 
 test("Mae's tickets and Jira's are one set of cards, what's being worked on first, Mae's marked as hers", async () => {
   show();
   await waitFor(() => expect(cards()).toEqual(["◉ MAE-1", "MP-544", "◉ MAE-2", "MP-601"]));
   const card = screen.getByRole("button", { name: "MAE-2: Tidy the settings page" });
-  expect(card.querySelector(".mae-mark")!.getAttribute("aria-label")).toBe("Outpost ticket");
+  expect(card.querySelector(".outpost-mark")!.getAttribute("aria-label")).toBe("Outpost ticket");
   expect(card.textContent).toContain("To do");
   expect(card.textContent).toMatch(/Web app · 1 criterion · changed /);
   expect(screen.getByText("4 tickets")).toBeTruthy();
@@ -46,7 +46,7 @@ test("the Outpost / Jira chips narrow the page to one kind, and the choice is ke
   expect(cards()).toEqual(["◉ MAE-1", "◉ MAE-2"]);
   expect(screen.getByText("2 of 4")).toBeTruthy();
   expect(document.querySelector(".jira-using")).toBeNull(); // Jira's filter has nothing to do with these
-  expect(localStorage.getItem("camp-tickets-source")).toBe("mae");
+  expect(localStorage.getItem("camp-tickets-source")).toBe("outpost");
   fireEvent.click(screen.getByRole("button", { name: /^Jira/ }));
   expect(cards()).toEqual(["MP-544", "MP-601"]);
   expect(screen.queryByLabelText("Project")).toBeNull(); // Jira's tickets are in no camp project

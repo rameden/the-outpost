@@ -10,7 +10,7 @@ import { join, resolve } from "node:path";
 import { enterSandbox } from "../../../tests/helpers/sandbox.ts";
 
 enterSandbox("cleanup");
-const repo = realpathSync.native(mkdtempSync(join(tmpdir(), "mae-cleanup-repo-")));
+const repo = realpathSync.native(mkdtempSync(join(tmpdir(), "outpost-cleanup-repo-")));
 const git = (...args: string[]) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", ...args], { cwd: repo });
 git("init", "-q");
 

@@ -19,7 +19,7 @@
 // offers a few requests to try, which go into the message box.
 //
 // The week's numbers and the switches for what the camp does unasked live in Settings
-// (settings/StatsPage.tsx: Stats; settings/DrivePage.tsx: What Mae does unasked). Nothing here starts by itself: a button brings feedback to the crew,
+// (settings/StatsPage.tsx: Stats; settings/DrivePage.tsx: What the outpost does unasked). Nothing here starts by itself: a button brings feedback to the crew,
 // resumes a run, or opens the ticket kickoff, and what follows waits for your OK like any other work.
 
 import { KeptNote } from "./KeptNote.tsx";

@@ -254,7 +254,7 @@ test("a slash doesn't make a path: only a file that's really gone from a real fo
   assert.equal(P.missingPaths(`Config is in ~/no-such-folder-${Date.now()}/settings.json`).length, 1);
 
   // A note about a linked repo names files as that repo has them: there, not here.
-  const repo = join(realpathSync.native(mkdtempSync(join(tmpdir(), "mae-night-"))), "billing");
+  const repo = join(realpathSync.native(mkdtempSync(join(tmpdir(), "outpost-night-"))), "billing");
   mkdirSync(join(repo, "src"), { recursive: true });
   writeFileSync(join(repo, "src", "invoice.ts"), "// rounds half up\n");
   const link = addLink(repo);

@@ -21,7 +21,7 @@ const { rl } = await import("../../src/tools/tools.tool.ts");
 
 // A linked repository on github.com, a conversation that worked on its pull request #7, and a gh
 // that answers the one question the camp asks it.
-const repo = realpathSync.native(mkdtempSync(join(tmpdir(), "mae-drive-srv-")));
+const repo = realpathSync.native(mkdtempSync(join(tmpdir(), "outpost-drive-srv-")));
 execFileSync("git", ["init", "-q"], { cwd: repo });
 execFileSync("git", ["remote", "add", "origin", "https://github.com/acme/web.git"], { cwd: repo });
 const link = addLink(repo, "write");

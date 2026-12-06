@@ -21,7 +21,7 @@ const CAMP = enterSandbox("newproject");
 let script: (body: any) => Reply | Promise<Reply> = () => ({ text: "ok" });
 const api = await startFakeApi((body) => script(body));
 process.env.ANTHROPIC_BASE_URL = api.url; // must be set before src/services/run/agent.service.ts loads
-const HOME = realpathSync.native(mkdtempSync(join(tmpdir(), "mae-projects-")));
+const HOME = realpathSync.native(mkdtempSync(join(tmpdir(), "outpost-projects-")));
 process.env.OUTPOST_PROJECTS_DIR = HOME;
 
 const { startProject, projectSlug, agreeCommands } = await import("./newproject.service.ts");
@@ -114,7 +114,7 @@ test("adopting refuses the outpost's own folders, folders outside it, and folder
   await assert.rejects(startProject({ from: "camp/memory" }), /part of the outpost itself/);
   await assert.rejects(startProject({ from: "skills" }), /part of the outpost itself/);
   await assert.rejects(startProject({ from: "." }), /isn't inside the outpost's folder/);
-  const elsewhere = realpathSync.native(mkdtempSync(join(tmpdir(), "mae-elsewhere-")));
+  const elsewhere = realpathSync.native(mkdtempSync(join(tmpdir(), "outpost-elsewhere-")));
   await assert.rejects(startProject({ from: elsewhere }), /isn't inside the outpost's folder/);
   await assert.rejects(startProject({ from: "nothing-here" }), /There's no folder/);
   // A crew member's own outputs are theirs to build in.
@@ -133,7 +133,7 @@ test("adopting refuses a symlink inside the folder", async () => {
 });
 
 test("adopting never takes what the outpost's own repository tracks (Mae is the app's own checkout)", async () => {
-  const camp = realpathSync.native(mkdtempSync(join(tmpdir(), "mae-campgit-")));
+  const camp = realpathSync.native(mkdtempSync(join(tmpdir(), "outpost-campgit-")));
   git(camp, "init", "-q");
   mkdirSync(join(camp, "app"));
   writeFileSync(join(camp, "app", "main.ts"), "x\n");

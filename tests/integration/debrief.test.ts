@@ -39,14 +39,14 @@ turn("elsewhere", ago(30), "Something else entirely");
 fileConversation("open-button", project.id);
 
 test("the facts are the ticket's own work: its runs, the quests sent in them, what the review found", () => {
-  const f = D.debriefFacts(D.maeSubject(ticket));
+  const f = D.debriefFacts(D.outpostSubject(ticket));
   assert.deepEqual([f.conversations, f.runs, f.asks, f.quests, f.cost, f.running], [1, 3, 2, 2, 1, false]);
   assert.match(f.facts, /Done means:\n- The report card has an Open button/);
   assert.match(f.facts, /Artificer sent \(claude-sonnet-5-5, 30 turns, 120s, \$0\.50\), ended out of turns\. Brief: Write the test/);
   assert.match(f.facts, /The review found 1 thing\(s\), 1 of them blocking/);
   assert.match(f.facts, /Run 3 \(the user asked; answered by Quartermaster\): You forgot the test, add it/);
   assert.ok(!f.facts.includes("Something else entirely"), "another conversation's work isn't this ticket's");
-  assert.equal(D.debriefFacts(D.maeSubject(idle)).facts, "");
+  assert.equal(D.debriefFacts(D.outpostSubject(idle)).facts, "");
 });
 
 test("what the model says is read strictly: who a lesson is for has to be someone", () => {

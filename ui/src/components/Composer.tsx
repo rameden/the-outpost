@@ -22,7 +22,7 @@ import { tell } from "./StatusLine.tsx";
 import { goalStanding, ownLine, parseTyped } from "../utils/goal.ts";
 import { isZip, uploadFile as sendFile, uploadZip } from "../services/upload.service.ts";
 import { noteFile } from "../stores/notes.store.ts";
-import { isMaeKey } from "../stores/tickets.store.ts";
+import { isOutpostKey } from "../stores/tickets.store.ts";
 import { useDismiss } from "../hooks/usePopover.ts";
 import { StatusStack, queueBehind } from "./StatusStack.tsx";
 import { NO_RECALL, pastRequests, recallStep, type Recall } from "../utils/recall.ts";
@@ -263,7 +263,7 @@ export const Composer = memo(function Composer({ S, store, refresh, ref, context
     const key = add({ kind: "file", name: `${issue.key} · ${issue.summary}`.slice(0, 80), status: "uploading" });
     try {
       // An Outpost ticket (OP-3) is the camp's own; any other key is the tracker it was picked from.
-      const r = await api<TicketAttached>(tracker === "jira" && isMaeKey(issue.key) ? "/api/tickets/attach" : `${TRACKERS[tracker].api}/attach`, { key: issue.key, batch: batch.current });
+      const r = await api<TicketAttached>(tracker === "jira" && isOutpostKey(issue.key) ? "/api/tickets/attach" : `${TRACKERS[tracker].api}/attach`, { key: issue.key, batch: batch.current });
       batch.current = r.batch;
       update(key, { path: r.path, status: "ready" });
       // The ticket's screenshots, each its own attachment beside it (the crew sees them).

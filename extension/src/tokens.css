@@ -1,5 +1,5 @@
-/* Barnstorm, the browser extension: what Mae's stylesheet gives the game that an arbitrary page
-   won't. The game's own rules (the bar, the pill) are Mae's, added after these by the build. */
+/* Barnstorm, the browser extension: what the app's stylesheet gives the game that an arbitrary page
+   won't. The game's own rules (the bar, the pill) are the app's, added after these by the build. */
 :host { all: initial; }
 .barnstorm {
   --surface: #fffdf8; --text: #1d1a16; --muted: #6f685e; --accent: #9e5c0c;

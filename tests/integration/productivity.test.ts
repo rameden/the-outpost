@@ -12,7 +12,7 @@ enterSandbox("productivity");
 let script: (body: any) => Reply | Promise<Reply> = () => ({ text: "ok" });
 const api = await startFakeApi((body) => script(body));
 process.env.ANTHROPIC_BASE_URL = api.url; // must be set before src/services/run/agent.service.ts loads
-const folder = realpathSync.native(mkdtempSync(join(tmpdir(), "mae-fix-")));
+const folder = realpathSync.native(mkdtempSync(join(tmpdir(), "outpost-fix-")));
 
 const { runDirect, runExpedition } = await import("../../src/services/run/quartermaster.service.ts");
 const { checksFailed } = await import("../../src/services/run/questchecks.service.ts");

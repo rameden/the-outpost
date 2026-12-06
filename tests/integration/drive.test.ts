@@ -24,7 +24,7 @@ const { rl } = await import("../../src/tools/tools.tool.ts");
 after(() => rl.close());
 
 // A linked repository whose origin is github.com/acme/web.
-const repo = realpathSync.native(mkdtempSync(join(tmpdir(), "mae-drive-")));
+const repo = realpathSync.native(mkdtempSync(join(tmpdir(), "outpost-drive-")));
 execFileSync("git", ["init", "-q"], { cwd: repo });
 execFileSync("git", ["remote", "add", "origin", "git@github.com:acme/web.git"], { cwd: repo });
 const link = addLink(repo, "write");

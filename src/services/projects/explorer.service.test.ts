@@ -10,8 +10,8 @@ import { join } from "node:path";
 import { enterSandbox } from "../../../tests/helpers/sandbox.ts";
 
 enterSandbox("explorer");
-const repo = realpathSync.native(mkdtempSync(join(tmpdir(), "mae-files-")));
-const elsewhere = realpathSync.native(mkdtempSync(join(tmpdir(), "mae-elsewhere-")));
+const repo = realpathSync.native(mkdtempSync(join(tmpdir(), "outpost-files-")));
+const elsewhere = realpathSync.native(mkdtempSync(join(tmpdir(), "outpost-elsewhere-")));
 const git = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, encoding: "utf8" }).trim();
 git(repo, "init", "-q", "-b", "main");
 git(repo, "config", "user.email", "test@example.com");
@@ -161,7 +161,7 @@ test("the camp's own files: a crew member's outputs, the wiki, uploads and the w
 });
 
 test("symlinks are judged by where they really lead: no secret, .git data or private camp file through an innocent name or a linked folder", async () => {
-  const root = realpathSync.native(mkdtempSync(join(tmpdir(), "mae-links-")));
+  const root = realpathSync.native(mkdtempSync(join(tmpdir(), "outpost-links-")));
   mkdirSync(join(root, ".git"));
   writeFileSync(join(root, ".git", "config"), "[remote]\n url = https://user:pw@example.com\n");
   writeFileSync(join(root, ".env"), "TOKEN=hunter2\n");
@@ -209,7 +209,7 @@ test("symlinks are judged by where they really lead: no secret, .git data or pri
 });
 
 test("letter case doesn't get round it: .GIT and CAMP are git's data and the camp's private files where the disk ignores case, and camp/ is never listed", () => {
-  const root = realpathSync.native(mkdtempSync(join(tmpdir(), "mae-case-")));
+  const root = realpathSync.native(mkdtempSync(join(tmpdir(), "outpost-case-")));
   mkdirSync(join(root, ".git"));
   writeFileSync(join(root, ".git", "config"), "[secret-git-config]\n");
   writeFileSync(join(root, "ok.txt"), "fine\n");

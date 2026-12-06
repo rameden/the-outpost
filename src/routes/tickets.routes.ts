@@ -4,7 +4,7 @@ import { emit } from "../services/run/events.service.js";
 import { heldPlans } from "../services/run/quartermaster.service.js";
 import { attachTicket } from "../services/run/attachments.service.js";
 import { loadNotes } from "../stores/notes.store.js";
-import { createTicket, createTickets, draftTickets, getTicket, loadTickets, MAE_NOTE, maeTicketMarkdown, removeTicket, updateTicket } from "../services/projects/tickets.service.js";
+import { createTicket, createTickets, draftTickets, getTicket, loadTickets, OUTPOST_NOTE, outpostTicketMarkdown, removeTicket, updateTicket } from "../services/projects/tickets.service.js";
 import { suggestIdeas } from "../services/projects/ideas.service.js";
 import { getProject, GENERAL } from "../services/projects/conversations.service.js";
 import { fixableOr, refuse, send } from "../utils/http.js";
@@ -55,7 +55,7 @@ export const ticketsRoutes: Route[] = [
     const t = getTicket(body.key);
     if (!t) throw refuse(404, "That ticket isn't there any more.");
     const projectName = t.project ? getProject(t.project)?.name : undefined;
-    return send(res, 200, { ...attachTicket(t.key, `${MAE_NOTE}\n\n${maeTicketMarkdown(t, projectName)}`, body.batch), summary: t.title });
+    return send(res, 200, { ...attachTicket(t.key, `${OUTPOST_NOTE}\n\n${outpostTicketMarkdown(t, projectName)}`, body.batch), summary: t.title });
   }),
 
   // Ideas for a project ({ project, replace? }): the camp asks the smallest model what the project's

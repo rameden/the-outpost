@@ -28,7 +28,7 @@ import { drive } from "../outposts/settings.service.js";
 import { allSignals, sendsFindingsBack, signalsBegan } from "../../stores/signals.store.js";
 import { askSmall } from "../../providers/small.provider.js";
 import { allTurns, shortened } from "../../stores/threads.store.js";
-import { MAE_KEY, getTicket, loadTickets, type MaeTicket } from "../projects/tickets.service.js";
+import { OUTPOST_KEY, getTicket, loadTickets, type OutpostTicket } from "../projects/tickets.service.js";
 import { loadTriggers, type Trigger } from "../jobs/triggers.service.js";
 import { dayOf, flat, jsonIn, median, SAFE_ID, WEEK, weekSpan } from "../../utils/helpers.js";
 import { say, w } from "../crew/words.service.js";
@@ -726,8 +726,8 @@ const FACTS_MAX = 24_000;    // characters of record handed over: a long ticket 
 const debriefFile = (key: string, tracker?: Tracker) => posix.join(DEBRIEFS_DIR, `${tracker === "linear" ? "linear-" : ""}${key}.json`);
 // A ticket in a tracker: Jira's unless it says it's Linear's (an Outpost ticket's key says it's one).
 export type Tracker = TrackerId;
-type Source = "mae" | Tracker;
-const keyOk = (key: string, tracker?: Tracker) => (tracker === "linear" ? trackerNamed(tracker).key.test(key) : MAE_KEY.test(key) || trackerNamed("jira").key.test(key));
+type Source = "outpost" | Tracker;
+const keyOk = (key: string, tracker?: Tracker) => (tracker === "linear" ? trackerNamed(tracker).key.test(key) : OUTPOST_KEY.test(key) || trackerNamed("jira").key.test(key));
 
 export type Lesson = { where: string; name: string; text: string };
 // runs: every run in its conversations. asks: the ones you typed. quests: crew sent out. cost: what the quests used.
@@ -738,7 +738,10 @@ export type Debrief = { key: string; source: Source; title: string; project?: st
 
 export function readDebrief(key: string, tracker?: Tracker): Debrief | null {
   if (!keyOk(key, tracker) || !existsSync(debriefFile(key, tracker))) return null;
-  try { return JSON.parse(readFileSync(debriefFile(key, tracker), "utf8")) as Debrief; } catch { return null; }
+  try {
+    const d = JSON.parse(readFileSync(debriefFile(key, tracker), "utf8")) as Debrief;
+    return (d.source as string) === "mae" ? { ...d, source: "outpost" } : d; // written before the app was called Outpost
+  } catch { return null; }
 }
 
 const KIND: Record<Spent, string> = {
@@ -748,21 +751,21 @@ const KIND: Record<Spent, string> = {
 
 // The ticket a debrief is about, an Outpost ticket or a Jira or Linear one: what it asked for, and how its conversations are told.
 export type Subject = { key: string; source: Source; title: string; criteria: string[]; project?: string };
-export const maeSubject = (t: MaeTicket): Subject => ({ key: t.key, source: "mae", title: t.title, criteria: t.criteria, ...(t.project ? { project: t.project } : {}) });
-const worksOn = (t: Pick<Subject, "key" | "source">) => (c: { ticket?: string; jira?: string; linear?: string }) => c[t.source === "mae" ? "ticket" : t.source] === t.key;
+export const outpostSubject = (t: OutpostTicket): Subject => ({ key: t.key, source: "outpost", title: t.title, criteria: t.criteria, ...(t.project ? { project: t.project } : {}) });
+const worksOn = (t: Pick<Subject, "key" | "source">) => (c: { ticket?: string; jira?: string; linear?: string }) => c[t.source === "outpost" ? "ticket" : t.source] === t.key;
 type Detail = (key: string) => Promise<{ summary: string; criteria: string[] }>;
 const fromTracker = (tracker: Tracker): Detail => async (key) => {
   const t = trackerNamed(tracker);
   if (!t.connected()) throw new Error(`${t.name} isn't connected.`);
   return t.detail(key);
 };
-const sourceOf = (key: string, tracker?: Tracker): Source => tracker ?? (MAE_KEY.test(key) && getTicket(key) ? "mae" : "jira");
+const sourceOf = (key: string, tracker?: Tracker): Source => tracker ?? (OUTPOST_KEY.test(key) && getTicket(key) ? "outpost" : "jira");
 // A tracker's ticket is read from it for its title and criteria; if it can't be asked, the
 // conversation's own title stands in, and the debrief goes without the criteria.
 async function subjectOf(key: string, detail: Detail, tracker?: Tracker): Promise<Subject | null> {
   if (!keyOk(key, tracker)) return null;
-  const source = sourceOf(key, tracker), mae = source === "mae" ? getTicket(key) : undefined;
-  if (mae) return maeSubject(mae);
+  const source = sourceOf(key, tracker), own = source === "outpost" ? getTicket(key) : undefined;
+  if (own) return outpostSubject(own);
   const mine = history().conversations.filter(worksOn({ key, source }));
   const project = mine.find((c) => c.project && c.project !== GENERAL)?.project;
   let title = mine.at(-1)?.title ?? key, criteria: string[] = [];
@@ -898,16 +901,16 @@ export function debriefsDue(now = new Date()): DueDebrief[] {
   if (!drive().debrief) return [];
   const recent = (iso: string) => now.getTime() - new Date(iso).getTime() <= DUE_WITHIN;
   const ready = (t: Subject) => { const f = debriefFacts(t); return !!f.facts && !f.running; };
-  const mae: DueDebrief[] = loadTickets().filter((t) => t.status === "done" && !!t.done && recent(t.done) && !existsSync(debriefFile(t.key)) && ready(maeSubject(t))).map((t) => ({ key: t.key }));
+  const own: DueDebrief[] = loadTickets().filter((t) => t.status === "done" && !!t.done && recent(t.done) && !existsSync(debriefFile(t.key)) && ready(outpostSubject(t))).map((t) => ({ key: t.key }));
   const merged = new Set(prStates().filter((p) => p.state === "MERGED").map((p) => p.conversation));
   const theirs = new Map<string, DueDebrief>();
   for (const c of history().conversations) {
     if (!merged.has(c.id) || !recent(c.updated)) continue;
     // (A conversation's Jira key that reads as an Outpost ticket's is left to the Outpost tickets above.)
-    const tracker: Tracker | null = TRACKERS.find((t) => !!c[t.id] && t.key.test(c[t.id]!) && !(t.id === "jira" && MAE_KEY.test(c[t.id]!)))?.id ?? null;
+    const tracker: Tracker | null = TRACKERS.find((t) => !!c[t.id] && t.key.test(c[t.id]!) && !(t.id === "jira" && OUTPOST_KEY.test(c[t.id]!)))?.id ?? null;
     const key = tracker ? c[tracker]! : "";
     if (!tracker || theirs.has(`${tracker}:${key}`) || existsSync(debriefFile(key, tracker))) continue;
     if (ready({ key, source: tracker, title: c.title, criteria: [] })) theirs.set(`${tracker}:${key}`, { key, ...(tracker === "linear" ? { tracker } : {}) });
   }
-  return [...mae, ...theirs.values()];
+  return [...own, ...theirs.values()];
 }

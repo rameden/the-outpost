@@ -2,13 +2,13 @@ import { useEffect, useState } from "react";
 import { errorText } from "../services/api.service.ts";
 import { cx } from "../utils/format.ts";
 import { Markdown } from "./Markdown.tsx";
-import type { CampState, MaeTicket, TicketDraft } from "../types/camp.ts";
+import type { CampState, OutpostTicket, TicketDraft } from "../types/camp.ts";
 import { closeDrafting, createTickets, draftTickets, type DraftAsk } from "../stores/tickets.store.ts";
 import { Dialog } from "./Dialog.tsx";
 
 // Turn a note or a plan into tickets: the small model splits it into pieces of work, you choose
 // which to keep (and can retitle them), and they're filed together.
-export function DraftTicketsDialog({ S, ask, onFiled }: { S: CampState; ask: DraftAsk; onFiled?: (made: MaeTicket[]) => void }) {
+export function DraftTicketsDialog({ S, ask, onFiled }: { S: CampState; ask: DraftAsk; onFiled?: (made: OutpostTicket[]) => void }) {
   const [drafts, setDrafts] = useState<(TicketDraft & { keep: boolean })[] | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);

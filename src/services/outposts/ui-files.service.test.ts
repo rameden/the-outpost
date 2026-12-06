@@ -9,7 +9,7 @@ import { withOutpost } from "../../config/outpost.ts";
 import { uiPage, uiAsset, isAppPath, uiCsp, UI_CSP, splashPage, SPLASH_CSP, SPLASH_FILE, ASSET_CACHE } from "./ui-files.service.ts";
 import { withFilms } from "../../../scripts/tour-films.ts";
 
-const dist = mkdtempSync(join(tmpdir(), "mae-ui-"));
+const dist = mkdtempSync(join(tmpdir(), "outpost-ui-"));
 mkdirSync(join(dist, "assets"));
 writeFileSync(join(dist, "index.html"), [
   '<meta name="camp-token" content="__CAMP_TOKEN__">',

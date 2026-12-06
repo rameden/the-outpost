@@ -48,7 +48,7 @@ function sky({cx=640,cy=1580,th=-0.52,dim=1,coreGlow=1}={}){
 
 // ---- shared pieces ----
 const CREAM='243,237,224',AMBER='240,166,64';
-// The crew's colours on a dark page (styles.css --c-*), and their marks (components/MaeSystem.tsx MARKS), drawn in a 24-unit box.
+// The crew's colours on a dark page (styles.css --c-*), and their marks (components/OutpostSystem.tsx MARKS), drawn in a 24-unit box.
 const CREW={quartermaster:'240,166,64',scout:'147,196,125',scribe:'173,162,242',artificer:'232,147,95',warden:'143,176,234',other:'124,183,196'};
 const MARKS={
  scout:['M7 3.5 C16.5 6.5 16.5 17.5 7 20.5','M7 3.5 V20.5','M2.5 12 H20.5 M17.5 9 L20.5 12 L17.5 15'],
@@ -57,12 +57,12 @@ const MARKS={
  warden:['M12 3 L19.5 6 V11.5 C19.5 16.2 16.4 19.4 12 21 C7.6 19.4 4.5 16.2 4.5 11.5 V6 Z','M8.8 11.9 L11.2 14.3 L15.4 9.9'],
 };
 function glow(x,y,r,col,a){const gr=g.createRadialGradient(x,y,0,x,y,r);gr.addColorStop(0,`rgba(${col},${a})`);gr.addColorStop(1,`rgba(${col},0)`);g.fillStyle=gr;g.fillRect(x-r,y-r,2*r,2*r);}
-// A contour line (MaeSystem.tsx contourPoints): a ring that wanders in and out a little, more so further out.
+// A contour line (OutpostSystem.tsx contourPoints): a ring that wanders in and out a little, more so further out.
 function contourPoints(r,i,n=240){const w=Math.min(1,.25+i*.15);
  const p=(i%2?Math.PI:0)+.6*Math.sin(2.1*i+1),q0=Math.asin(Math.max(-1,Math.min(1,1.5*Math.sin(p)))),q=i%3?q0:Math.PI-q0;
  return Array.from({length:n},(_,k)=>{const a=k/n*TAU,at=r*(1+w*(.06*Math.sin(3*a+p)-.04*Math.sin(5*a+q)));return [at*Math.cos(a),at*Math.sin(a)];});}
 function strokePts(pts,close){g.beginPath();pts.forEach(([x,y],k)=>k?g.lineTo(x,y):g.moveTo(x,y));if(close)g.closePath();g.stroke();}
-// The logo mark (docs/brand/mae-mark-on-dark.svg), its dot glowing.
+// The logo mark (docs/brand/outpost-mark-on-dark.svg), its dot glowing.
 const MARK_SVG='<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200" width="2460" height="2460"><path fill="#F3EDE0" d="M100 10 A90 90 0 0 0 100 190 L100 166.5 A66.5 66.5 0 0 1 100 33.5 Z M100 38.5 A61.5 61.5 0 0 0 100 161.5 L100 142.5 A42.5 42.5 0 0 1 100 57.5 Z M100 62.5 A37.5 37.5 0 0 0 100 137.5 L100 120.5 A20.5 20.5 0 0 1 100 79.5 Z"/><g fill="none" stroke="#F3EDE0" stroke-width="3"><path d="M100 60 A40 40 0 0 1 100 140"/><path d="M100 36 A64 64 0 0 1 100 164"/><path d="M100 11.5 A88.5 88.5 0 0 1 152.02 28.4 M171.6 47.98 A88.5 88.5 0 0 1 100 188.5"/></g><circle cx="100" cy="100" r="15.5" fill="#D9982B"/><circle cx="162.58" cy="37.42" r="9" fill="#D9982B"/></svg>';
 const MARK=new Image();
 function mark(x,y,S){
@@ -98,7 +98,7 @@ function overlay(){if(!Q.get('ui'))return;g.fillStyle='rgba(255,40,40,.35)';
 function through(pts){g.beginPath();g.moveTo(...pts[0]);for(let i=0;i<pts.length-1;i++){const p0=pts[Math.max(0,i-1)],p1=pts[i],p2=pts[i+1],p3=pts[Math.min(pts.length-1,i+2)];
  g.bezierCurveTo(p1[0]+(p2[0]-p0[0])/6,p1[1]+(p2[1]-p0[1])/6,p2[0]-(p3[0]-p1[0])/6,p2[1]-(p3[1]-p1[1])/6,p2[0],p2[1]);}}
 
-// ---- the camp at rest: the solar system (components/MaeSystem.tsx), the sun at the screen's focus ----
+// ---- the camp at rest: the solar system (components/OutpostSystem.tsx), the sun at the screen's focus ----
 function system(){
  const S=HOME?1.15:1.5;sky({cx:FX,cy:FY});
  const far=Math.max(...[[0,0],[W,0],[0,H],[W,H]].map(([x,y])=>Math.hypot(x-FX,y-FY)));

@@ -5,7 +5,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { crewNow, cx, handleFor, leadName, nameNow } from "../utils/format.ts";
 import { Icon } from "../components/bits.tsx";
-import { MaeSystem } from "../components/MaeSystem.tsx";
+import { OutpostSystem } from "../components/OutpostSystem.tsx";
 import { motionOK } from "../utils/motion.ts";
 import { MergedWork } from "./context/MergedWork.tsx";
 import { Detail } from "./context/Detail.tsx";
@@ -145,7 +145,7 @@ export function Feed({ store, onReply, onExample, view = EVERYTHING, past = NO_P
       ) : items.length === 0 ? (
         <div className="empty-feed">
           {/* The camp at rest: the camp's crew circling the Quartermaster, taking turns with a quest. Outside a project, the orbits are empty. */}
-          <MaeSystem crew={plain ? [] : inRotation()} />
+          <OutpostSystem crew={plain ? [] : inRotation()} />
           <h2>{plain ? "Ask anything" : view.kind === "new" ? "A new conversation" : `The ${w("camp")} is quiet`}</h2>
           <div>{waiting ?? `Send the ${leadName()} on ${an("expedition")}. You'll approve the plan before anyone leaves ${w("camp")}, then watch the ${w("crew")} work here.`}</div>
           <div className="examples">

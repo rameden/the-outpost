@@ -7,7 +7,7 @@ export type { CalendarWeek, WeekEvent, WeekCalendars } from "../../../src/servic
 export type { ModelInfo } from "../../../src/providers/models.provider.ts";
 export type { Link } from "../../../src/services/projects/links.service.ts";
 export type { Note } from "../../../src/stores/notes.store.ts";
-export type { MaeTicket, TicketDraft, TicketFrom, TicketPriority, TicketStatus } from "../../../src/services/projects/tickets.service.ts";
+export type { OutpostTicket, TicketDraft, TicketFrom, TicketPriority, TicketStatus } from "../../../src/services/projects/tickets.service.ts";
 export type { PickResult } from "../../../src/services/projects/picker.service.ts";
 export type { GithubStatus } from "../../../src/services/integrations/github.service.ts";
 export type { SessionLine } from "../../../src/services/memory/memory.service.ts";

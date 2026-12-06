@@ -89,7 +89,7 @@ test("the size ladder has a correct piece of work to try each case on", () => {
 
 for (const c of SIZE_CASES) {
   test(`${c.id}: its required checks fail before the work and pass after it`, async () => {
-    const root = mkdtempSync(join(tmpdir(), "mae-size-"));
+    const root = mkdtempSync(join(tmpdir(), "outpost-size-"));
     try {
       put(root, c.link!.files);
       const ctx = contextIn(root, c.link!.name);

@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { setCrewColors } from "../utils/format.ts";
-import { LAPS, MaeSystem, MOST, TURN_MS } from "./MaeSystem.tsx";
+import { LAPS, OutpostSystem, MOST, TURN_MS } from "./OutpostSystem.tsx";
 
 
 // The whole stylesheet: its files in the order styles/index.css imports them.
@@ -18,8 +18,8 @@ const who = (container: HTMLElement) => [...container.querySelectorAll(".sys-pla
 const turn = (container: HTMLElement) => container.querySelector(".sys-planet.sys-on")?.getAttribute("data-who") ?? null;
 
 test("the camp's own four circle the sun, each in their own colour, and it is decoration", () => {
-  const { container } = render(<MaeSystem />);
-  const svg = container.querySelector("svg.mae-system")!;
+  const { container } = render(<OutpostSystem />);
+  const svg = container.querySelector("svg.outpost-system")!;
   expect(svg.getAttribute("aria-hidden")).toBe("true");
   expect(svg.querySelectorAll(".sys-sun").length).toBe(1);
   // The orbits are contour lines, one for each of the crew and a fainter one beyond: closed, and none a plain circle.
@@ -36,7 +36,7 @@ test("the camp's own four circle the sun, each in their own colour, and it is de
 });
 
 test("a planet sits on its own contour line, and its tail is a stretch of that line", () => {
-  const { container } = render(<MaeSystem />);
+  const { container } = render(<OutpostSystem />);
   [...container.querySelectorAll(".sys-planet")].forEach((planet, i) => {
     const r = 42 + 22 * i, turning = planet.querySelector(".sys-orbit")!;
     // The line turns with the planet (they are in the one turning group), and starts exactly where the planet is.
@@ -63,7 +63,7 @@ test("a planet sits on its own contour line, and its tail is a stretch of that l
 });
 
 test("a planet's mark is turned back by as much as its orbit turns it, so it stays upright", () => {
-  const { container } = render(<MaeSystem />);
+  const { container } = render(<OutpostSystem />);
   for (const planet of container.querySelectorAll(".sys-planet")) {
     const start = Number(planet.getAttribute("transform")!.match(/^rotate\((-?[\d.]+)\)$/)![1]);
     const orbit = planet.querySelector(".sys-orbit")!, upright = planet.querySelector(".sys-upright")!;
@@ -83,7 +83,7 @@ test("the Test Pilot is one of the camp's own, and someone you added joins the r
     { id: "cook", name: "Cook", emoji: "🍳", role: "", custom: true, color: "teal" },
   ];
   setCrewColors(crew);
-  const { container } = render(<MaeSystem crew={crew} />);
+  const { container } = render(<OutpostSystem crew={crew} />);
   expect(who(container)).toEqual(["scout", "artificer", "scribe", "warden", "wizard", "cook"]);
   const svg = container.querySelector("svg")!;
   expect(svg.classList.contains("sys-n6")).toBe(true); // wider, so the planets stay the same size
@@ -98,11 +98,11 @@ test("the Test Pilot is one of the camp's own, and someone you added joins the r
   expect(cook.querySelector(".sys-emoji")!.textContent).toBe("🍳");
   // The stylesheet has a pace, a reach and a width for every orbit it can be asked to draw.
   for (let n = 1; n <= MOST; n++) expect(css).toMatch(new RegExp(`\\.sys-o${n} \\{ animation-duration: ${LAPS[n - 1]}s; --r: ${42 + 22 * (n - 1)}px; \\}`)); // (LAPS: the same paces, for the full-screen view)
-  for (let n = 5; n <= MOST; n++) expect(css).toMatch(new RegExp(`\\.mae-system\\.sys-n${n} \\{ width: \\d+px;`));
+  for (let n = 5; n <= MOST; n++) expect(css).toMatch(new RegExp(`\\.outpost-system\\.sys-n${n} \\{ width: \\d+px;`));
 });
 
 test("the crew take turns with a quest: one at a time, in order, and round again", () => {
-  const { container } = render(<MaeSystem />);
+  const { container } = render(<OutpostSystem />);
   expect(turn(container)).toBe(null); // nobody yet
   act(() => { vi.advanceTimersByTime(1000); });
   expect(turn(container)).toBe("scout");
@@ -130,7 +130,7 @@ test("the crew take turns with a quest: one at a time, in order, and round again
 });
 
 test("with no crew the lines are empty, and the sun sends a ring out by itself", () => {
-  const { container } = render(<MaeSystem crew={[]} />);
+  const { container } = render(<OutpostSystem crew={[]} />);
   expect(container.querySelectorAll("path.sys-ring").length).toBe(5);
   expect(container.querySelectorAll(".sys-planet").length).toBe(0);
   expect(container.querySelector(".sys-ping")!.classList.contains("sys-alone")).toBe(true);
@@ -142,17 +142,17 @@ test("with no crew the lines are empty, and the sun sends a ring out by itself",
 
 test("for less motion it rests: nobody takes a turn, and the stylesheet stops the rest", () => {
   moving(false);
-  const { container } = render(<MaeSystem />);
+  const { container } = render(<OutpostSystem />);
   act(() => { vi.advanceTimersByTime(30_000); });
   expect(turn(container)).toBe(null);
-  expect(css).toMatch(/@media \(prefers-reduced-motion: reduce\) \{ \.mae-system \* \{ animation: none; \} \}/);
+  expect(css).toMatch(/@media \(prefers-reduced-motion: reduce\) \{ \.outpost-system \* \{ animation: none; \} \}/);
   expect(css).toMatch(/\.sys-drift \{ animation: sys-turn \d+s linear infinite; \}/); // otherwise the contour lines drift
 });
 
 test("the lines can be strummed: crossing one plucks it, once however the pointer wavers", () => {
   const animate = vi.fn();
   (SVGElement.prototype as unknown as { animate: unknown }).animate = animate;
-  const { container } = render(<MaeSystem crew={[]} />);
+  const { container } = render(<OutpostSystem crew={[]} />);
   const hits = [...container.querySelectorAll(".sys-hit")];
   expect(hits.length).toBe(5); // one over each line, the faint outer one too
   fireEvent.pointerEnter(hits[2]);

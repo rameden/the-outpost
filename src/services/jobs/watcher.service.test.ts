@@ -19,7 +19,7 @@ const { signInLinkIn } = await import("../outposts/hub.service.ts");
 const { rl } = await import("../../tools/tools.tool.ts");
 after(() => rl.close());
 
-const scratch = (name: string) => mkdtempSync(join(tmpdir(), `mae-watcher-${name}-`));
+const scratch = (name: string) => mkdtempSync(join(tmpdir(), `outpost-watcher-${name}-`));
 const home = scratch("outposts");
 const work = join(home, "work");
 const lab = join(home, "home lab");

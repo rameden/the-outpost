@@ -267,7 +267,7 @@ async function fullState(full: boolean, historySeen: string | undefined, here: b
       linearWrite: linearWriteSettings(),
       phone: { topic: phoneSettings().topic ?? "", server: phoneSettings().server ?? "", approve: phoneSettings().approve ?? null, on: !!phoneConfig() },
       runtimeLocked: process.env.CAMP_RUNTIME ?? null,
-      outpost: OUTPOST.name, // this outpost's name ("Outpost Mae"); Settings, General renames it
+      outpost: OUTPOST.name, // this outpost's name ("Mae"); Settings, General renames it
       outpostDescription: OUTPOST.description ?? "", // what it's for, in the user's words; Settings, General edits it
       chart: chartAddress(process.env.CAMP_CHART), // the star chart that started this outpost, if one did: the header links back to it
       // Where it can be reached from: only here, or (LAN mode) your other machines, at these addresses.

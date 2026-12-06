@@ -61,7 +61,7 @@ test("the tickets the filter pulls in are cards, each with what you need at a gl
   expect(screen.getByRole("button", { name: /^MP-601/ }).textContent).toContain("Unassigned");
   expect(screen.getByText("3 tickets")).toBeTruthy();
   expect(screen.getByText(/Jira: team\.atlassian\.net · Ryley A · read-only/)).toBeTruthy();
-  expect(first.querySelector(".mae-mark")).toBeNull(); // Mae's mark is for Mae's tickets
+  expect(first.querySelector(".outpost-mark")).toBeNull(); // Mae's mark is for Mae's tickets
 });
 
 test("what's on the page can be narrowed by words, status and type, without asking Jira again", async () => {

@@ -15,7 +15,7 @@ import { w } from "../utils/words.ts";
 import { Icon, type IconName } from "./bits.tsx";
 import { ReadingPlayer } from "./ReadAloud.tsx";
 import { GroundControls } from "../scenes/GroundControls.tsx";
-import { MaeLogo } from "./MaeLogo.tsx";
+import { OutpostLogo } from "./OutpostLogo.tsx";
 import { outpostName, setOutpostName } from "../config/outpost.ts";
 import { inboxLabel, NO_INBOX, type InboxCount } from "../utils/inbox.ts";
 import { showWaitingOnIcon } from "../services/favicon.service.ts";
@@ -211,8 +211,8 @@ export const Header = memo(function Header({ S, store, conn, stale, refresh, onO
         {/* The logo, as the logo kit draws it: the mark and the name. */}
         {/* It's also the way home: to Today, the page the camp opens on. */}
         <h1>{onHome
-          ? <button type="button" className="brand-home" title="Today: your brief, and where things stand" onClick={onHome}><MaeLogo name={name} /></button>
-          : <MaeLogo name={name} />}</h1>
+          ? <button type="button" className="brand-home" title="Today: your brief, and where things stand" onClick={onHome}><OutpostLogo name={name} /></button>
+          : <OutpostLogo name={name} />}</h1>
         {/* Outpost is still in beta: said once, quietly, beside the logo. */}
         <span className="beta-tag" title="Outpost is in beta: things may change or break">Beta</span>
       </div>

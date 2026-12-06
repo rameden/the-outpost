@@ -1,7 +1,7 @@
 // What the page shows when this browser holds no key for the camp (it's new here, its storage was
 // cleared, or the camp was started with a new key). Nothing of the camp is on this page.
 
-import { MaeOrb } from "./MaeOrb.tsx";
+import { OutpostOrb } from "./OutpostOrb.tsx";
 import { outpostName } from "../config/outpost.ts";
 
 import { w } from "../utils/words.ts";
@@ -9,7 +9,7 @@ export function SignIn() {
   const name = outpostName();
   return (
     <main className="sign-in" role="main">
-      <MaeOrb />
+      <OutpostOrb />
       <h1 aria-label={`Outpost ${name}`}><span className="outpost-title">Outpost</span><span className="outpost-sub">{name}</span></h1>
       <p><b>This browser isn't signed in to the {w("camp")}.</b></p>
       <p>You need a sign-in link. Each one works once.</p>

@@ -23,7 +23,7 @@
   /* The header is one row: the name, what the camp is doing (it scrolls sideways, what needs you
      first), and the switches that still mean something when the zones are stacked. */
   .top { padding: 8px 12px; gap: 10px; flex-wrap: nowrap; }
-  .outpost-logo .mae-mark { width: 24px; height: 24px; }
+  .outpost-logo .outpost-mark { width: 24px; height: 24px; }
   .outpost-title { font-size: 15px; }
   .outpost-sub { font-size: 10px; }
   .wide-only { display: none; }

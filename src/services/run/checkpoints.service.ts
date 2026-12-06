@@ -5,7 +5,7 @@
 //
 // Shell commands are covered in linked git repositories: before the first command an expedition
 // runs in one, the camp records the whole working tree as a git snapshot (a commit on a private
-// ref, refs/mae/checkpoints/…, that's never pushed or checked out), and again when the
+// ref, refs/outpost/checkpoints/…, that's never pushed or checked out), and again when the
 // expedition ends. What changed between the two is the shell's share of the diff, and Undo puts
 // those files back too, but only the ones nobody has changed since the expedition ended. Files git
 // ignores (node_modules, build output) and secret files are left out of snapshots. A crew member's
@@ -86,7 +86,7 @@ function prune() {
 const SECRET_GLOBS = [".env*", "*.pem", "*.key", "id_rsa*", "id_ed25519*", "id_ecdsa*", ".netrc", ".npmrc", ".pypirc", ".git-credentials", "credentials", "credentials.json", "*.p12", "*.pfx"];
 const LEAVE_OUT = SECRET_GLOBS.map((g) => `:(exclude,glob)**/${g}`);
 // Who a checkpoint commit is by: the outpost, by the name it has now.
-const idEnv = () => ({ GIT_AUTHOR_NAME: OUTPOST.name, GIT_AUTHOR_EMAIL: "mae@localhost", GIT_COMMITTER_NAME: OUTPOST.name, GIT_COMMITTER_EMAIL: "mae@localhost" });
+const idEnv = () => ({ GIT_AUTHOR_NAME: OUTPOST.name, GIT_AUTHOR_EMAIL: "outpost@localhost", GIT_COMMITTER_NAME: OUTPOST.name, GIT_COMMITTER_EMAIL: "outpost@localhost" });
 // These run in the crew's working folders, whose git config a command of theirs may have
 // written: gitSafeEnv switches off what a config can make git run by itself (a file-system
 // monitor, hooks). The repository's own filters stay on, so files are recorded as git stores them.
@@ -157,12 +157,12 @@ function treeNow(root: string, base: GitEnv = {}): string {
     rmSync(tmp, { force: true });
   }
 }
-const refFor = (id: string, n: number, when: "before" | "after") => `refs/mae/checkpoints/${id}/${n}-${when}`;
-// (refs/satchel/…: where snapshots were kept under the app's old name. Those are dropped here too.)
+const refFor = (id: string, n: number, when: "before" | "after") => `refs/outpost/checkpoints/${id}/${n}-${when}`;
+// (refs/mae/… and refs/satchel/…: where snapshots were kept under the app's old names. Those are dropped here too.)
 function dropRefs(snap: Snapshot, id: string) {
   const env = envOf(snap);
   try {
-    for (const ref of gitIn(snap.root, ["for-each-ref", "--format=%(refname)", `refs/mae/checkpoints/${id}/`, `refs/satchel/checkpoints/${id}/`], env).split("\n").filter(Boolean)) gitIn(snap.root, ["update-ref", "-d", ref], env);
+    for (const ref of gitIn(snap.root, ["for-each-ref", "--format=%(refname)", `refs/outpost/checkpoints/${id}/`, `refs/mae/checkpoints/${id}/`, `refs/satchel/checkpoints/${id}/`], env).split("\n").filter(Boolean)) gitIn(snap.root, ["update-ref", "-d", ref], env);
     if (snap.gitDir) gitIn(snap.root, ["gc", "--auto", "--quiet"], env); // the camp's own: its old snapshots go
   } catch { /* the repository is gone */ }
 }

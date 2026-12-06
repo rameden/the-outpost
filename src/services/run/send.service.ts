@@ -15,7 +15,7 @@ import { allTurns, latestDirect, threadFor } from "../../stores/threads.store.js
 import { type SentRequest } from "../../stores/queuefile.store.js";
 import { ASIDE_BRIEFS, isAsideBrief } from "../../config/review.js";
 import { buildRequest, type Attachment } from "./attachments.service.js";
-import { advanceTicket, getTicket, MAE_KEY } from "../projects/tickets.service.js";
+import { advanceTicket, getTicket, OUTPOST_KEY } from "../projects/tickets.service.js";
 import { loadLinks } from "../projects/links.service.js";
 import { fileConversation, projectOf, GENERAL } from "../projects/conversations.service.js";
 import { isAutoChoice } from "../routing/routing.service.js";
@@ -104,9 +104,9 @@ export async function sendMessage(body: Sent): Promise<Answer> {
   // tracker; a reply keeps its conversation's. (A conversation works on one ticket: Jira's wins if both are sent.)
   const { jira, linear } = replyTo ? { jira: thread?.jira, linear: thread?.linear } : oneTicket({ jira: body.jira, linear: body.linear });
   // { ticket: "OP-3" }: the same for an Outpost ticket (tickets.service.ts). It has to be one that's there.
-  const maeKey = (body.ticket ?? "").trim().toUpperCase();
-  if (!replyTo && maeKey && !(MAE_KEY.test(maeKey) && getTicket(maeKey))) return answer(400, { error: `There's no ticket ${maeKey} any more.` });
-  const ticket = replyTo ? thread?.ticket : maeKey || undefined;
+  const ownKey = (body.ticket ?? "").trim().toUpperCase();
+  if (!replyTo && ownKey && !(OUTPOST_KEY.test(ownKey) && getTicket(ownKey))) return answer(400, { error: `There's no ticket ${ownKey} any more.` });
+  const ticket = replyTo ? thread?.ticket : ownKey || undefined;
   const target = who ?? (replyTo && thread?.direct ? findCrew(thread.agent) : undefined);
   // { workspaces: { <link>: { mode: "new", branch? } | { mode: "existing", path } } }: work in a
   // worktree of that linked repo instead of the linked checkout. A reply without it stays

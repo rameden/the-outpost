@@ -22,11 +22,11 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type MouseEvent } from "react";
 import { Icon } from "../components/bits.tsx";
-import { contour } from "../components/MaeSystem.tsx";
+import { contour } from "../components/OutpostSystem.tsx";
 import { cx, date, plural } from "../utils/format.ts";
 import { PLANET_R, STARS, SUN_R } from "../orbit/scene.ts";
 import { chart, lapOf, lineAt, toneOf } from "./chart.ts";
-import { MaeMark } from "../components/MaeLogo.tsx";
+import { OutpostMark } from "../components/OutpostLogo.tsx";
 import { ReleaseDrawer, keepNotesOpen, notesOpenAtFirst } from "./ReleaseNotes.tsx";
 import { ago } from "./ago.ts";
 import { UpdatesButton, UpdatesPanel } from "./Updates.tsx";
@@ -298,7 +298,7 @@ export function Hub({ go = (url: string) => location.assign(url) }: { go?: (url:
 
       <header className="con-top">
         <div className="con-title">
-          <h1><MaeMark />Outposts</h1>
+          <h1><OutpostMark />Outposts</h1>
           {outposts && <p>{outposts.length} {plural(outposts.length, "outpost")} · {up} running</p>}
         </div>
         <div className="con-tools">

@@ -17,7 +17,7 @@ after(() => rl.close());
 
 // The other outposts: the code's own folder (Mae) and two in a home of their own. None of them is
 // ever started; the "running" one is a child process that does what a running server does.
-const temp = (name: string) => realpathSync.native(mkdtempSync(join(tmpdir(), `mae-handover-${name}-`)));
+const temp = (name: string) => realpathSync.native(mkdtempSync(join(tmpdir(), `outpost-handover-${name}-`)));
 const ROOT = temp("checkout");
 const HOME = temp("home");
 const outpost = (dir: string, o?: { name: string; port: number }) => {

@@ -109,7 +109,7 @@ async function connect(cfg: ServerConfig, watch: Watch): Promise<Connection> {
     cwd: cfg.cwd,
     stderr: "ignore",
   });
-  const client = new Client({ name: "mae", version: "1.0.0" });
+  const client = new Client({ name: "outpost", version: "1.0.0" });
   client.onclose = watch.closed;
   client.onerror = watch.error;
   await client.connect(transport);

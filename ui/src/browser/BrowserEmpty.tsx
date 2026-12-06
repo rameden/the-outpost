@@ -75,7 +75,7 @@ function DriftSky() {
   return <canvas ref={canvas} className="browser-empty-sky" aria-hidden="true" />;
 }
 
-// The mark (MaeLogo.tsx's, its solid half, inner arc and amber centre) inside a dotted orbit, with
+// The mark (OutpostLogo.tsx's, its solid half, inner arc and amber centre) inside a dotted orbit, with
 // its outpost going round it trailing a short arc, and two specks on the orbit turning slowly the other way.
 function OrbitMark() {
   return (

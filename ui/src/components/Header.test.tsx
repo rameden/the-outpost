@@ -208,7 +208,7 @@ test("the title is Outpost, with the outpost's name under it, and the tab says b
   try {
     render(<Header S={camp()} store={createFeedStore()} conn="live" refresh={() => {}} />);
     const logo = within(screen.getByRole("heading", { level: 1 })).getByRole("img", { name: "Outpost Work" });
-    expect(logo.querySelector(".mae-mark")).toBeTruthy();
+    expect(logo.querySelector(".outpost-mark")).toBeTruthy();
     expect(logo.querySelector(".outpost-title")!.textContent).toBe("Outpost");
     expect(logo.querySelector(".outpost-sub")!.textContent).toBe("Work");
     expect(document.title).toBe("Outpost: Work");
@@ -232,13 +232,13 @@ test("the logo is the kit's mark and the words, with no orb beside it", () => {
   render(<Header S={camp()} store={createFeedStore()} conn="live" refresh={() => {}} />);
   const name = screen.getByRole("heading", { level: 1 });
   const logo = within(name).getByRole("img", { name: "Outpost Mae" });
-  const mark = logo.querySelector("svg.mae-mark")!;
+  const mark = logo.querySelector("svg.outpost-mark")!;
   expect([...mark.querySelectorAll("path")].every((p) => [p.getAttribute("fill"), p.parentElement!.getAttribute("stroke")].includes("currentColor"))).toBe(true);
   expect(mark.querySelector("circle.logo-dot")).toBeTruthy(); // the amber centre, coloured by the stylesheet
   expect(name.textContent).toBe("OutpostMae");
   expect(screen.queryByText("Mission control")).toBeNull();
   // The header has the static logo only: the orb is the sign-in page's.
-  expect(document.querySelector(".mae-orb")).toBeNull();
+  expect(document.querySelector(".outpost-orb")).toBeNull();
   expect(logo.hasAttribute("style")).toBe(false); // the page allows no inline styles
 });
 

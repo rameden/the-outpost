@@ -10,7 +10,7 @@ import { packById } from "../shared/packs.ts";
 import { uiPage } from "../services/outposts/ui-files.service.ts";
 
 const at = (outpost?: object | string) => {
-  const dir = mkdtempSync(join(tmpdir(), "mae-outpost-"));
+  const dir = mkdtempSync(join(tmpdir(), "outpost-outpost-"));
   if (outpost !== undefined) {
     mkdirSync(join(dir, "camp"));
     writeFileSync(join(dir, OUTPOST_FILE), typeof outpost === "string" ? outpost : JSON.stringify(outpost));
@@ -45,7 +45,7 @@ test("the page wears the outpost's name, in its title and the meta the page read
   assert.match(work, /<meta name="outpost" content="Work">/);
   assert.match(work, /<title>Outpost: Work<\/title>/);
   assert.doesNotMatch(work, /Outpost: Mae<\/title>/);
-  const dist = mkdtempSync(join(tmpdir(), "mae-ui-"));
+  const dist = mkdtempSync(join(tmpdir(), "outpost-ui-"));
   writeFileSync(join(dist, "index.html"), html);
   assert.match(uiPage(dist, "", "Home lab")!, /<title>Outpost: Home lab<\/title>/);
   // With no name given, it's the outpost the server runs in: whatever this checkout is called (Mae until it's renamed).

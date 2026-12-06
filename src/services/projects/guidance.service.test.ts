@@ -13,7 +13,7 @@ const { addLink, projectInstructions } = await import("./links.service.ts");
 const { rl } = await import("../../tools/tools.tool.ts");
 rl.close();
 
-const repo = join(realpathSync.native(mkdtempSync(join(tmpdir(), "mae-guided-"))), "web");
+const repo = join(realpathSync.native(mkdtempSync(join(tmpdir(), "outpost-guided-"))), "web");
 const put = (path: string, text: string) => { mkdirSync(dirname(join(repo, path)), { recursive: true }); writeFileSync(join(repo, path), text); };
 const git = (...args: string[]) => execFileSync("git", args, { cwd: repo, encoding: "utf8", env: { ...process.env, GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@example.com", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@example.com" } });
 

@@ -23,7 +23,7 @@ import { createPortal } from "react-dom";
 import { api, errorText } from "../services/api.service.ts";
 import { Icon } from "../components/bits.tsx";
 import { Dialog } from "../components/Dialog.tsx";
-import { contour, MARKS } from "../components/MaeSystem.tsx";
+import { contour, MARKS } from "../components/OutpostSystem.tsx";
 import { crewNow, cx, date, plural } from "../utils/format.ts";
 import type { GraphNode, GraphRun, MemoryGraph } from "../types/camp.ts";
 import { PLANET_R, STARS, wrap } from "../orbit/scene.ts";

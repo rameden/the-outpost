@@ -10,7 +10,7 @@ import { join } from "node:path";
 import { enterSandbox } from "../helpers/sandbox.ts";
 
 enterSandbox("verify-campmade");
-process.env.OUTPOST_PROJECTS_DIR = realpathSync.native(mkdtempSync(join(tmpdir(), "mae-verify-projects-")));
+process.env.OUTPOST_PROJECTS_DIR = realpathSync.native(mkdtempSync(join(tmpdir(), "outpost-verify-projects-")));
 
 const { startProject } = await import("../../src/services/projects/newproject.service.ts");
 const { checkChanges, noChecksNote } = await import("../../src/services/projects/verify.service.ts");
@@ -86,7 +86,7 @@ test("a deny or ask rule stops them, whatever else allows them", async () => {
 });
 
 test("a folder the user linked themselves keeps today's rule: found checks run only with that setting on", async () => {
-  const own = realpathSync.native(mkdtempSync(join(tmpdir(), "mae-own-")));
+  const own = realpathSync.native(mkdtempSync(join(tmpdir(), "outpost-own-")));
   writeFileSync(join(own, "Makefile"), "test:\n\ttouch ran.txt\n");
   const mine = addLink(own, "write");
   setApprovalLevel("god");

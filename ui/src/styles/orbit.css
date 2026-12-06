@@ -1,5 +1,5 @@
 /* ---------- Orbit: the crew at work, full screen (ui/src/orbit) ----------
-   The camp at rest (.mae-system, above) grown to fill the screen and wired to what the crew is
+   The camp at rest (.outpost-system, above) grown to fill the screen and wired to what the crew is
    doing. Everything in the sky that moves is moved by Orbit.tsx, a frame at a time off one clock:
    nothing inside the drawing is animated or eased from here, because the browser runs a
    stylesheet's animation a frame apart from what a script moves, and the two shake against each

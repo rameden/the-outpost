@@ -61,7 +61,7 @@ test("headless: without --approve-plan the plan is declined, and the run ends wi
 });
 
 // ---------- Triggers ----------
-const repo = realpathSync.native(mkdtempSync(join(tmpdir(), "mae-trig-")));
+const repo = realpathSync.native(mkdtempSync(join(tmpdir(), "outpost-trig-")));
 const link = addLink(repo, "read");
 let issues: { id: string; title: string; url: string; body: string }[] = [];
 let failing = false;
@@ -313,7 +313,7 @@ test("the proxy tunnels to allowed hosts only, and remembers the ones it refused
 });
 
 test("a sandboxed command is pointed at the proxy only when you've allowed hosts", { skip: sandboxKind() !== "seatbelt" }, async () => {
-  const dir = realpathSync.native(mkdtempSync(join(tmpdir(), "mae-px-")));
+  const dir = realpathSync.native(mkdtempSync(join(tmpdir(), "outpost-px-")));
   setShellLists({ allowHosts: [] });
   assert.equal(await runShell("echo \"[$HTTPS_PROXY]\"", { cwd: dir, sandbox: sandboxPlanFor(dir) }), "[]");
   setShellLists({ allowHosts: ["registry.npmjs.org"] });
@@ -324,7 +324,7 @@ test("a sandboxed command is pointed at the proxy only when you've allowed hosts
 });
 
 test("bubblewrap (Linux): read-only everywhere, the project and temp writable, git's hooks and your secrets covered", () => {
-  const root = realpathSync.native(mkdtempSync(join(tmpdir(), "mae-bw-")));
+  const root = realpathSync.native(mkdtempSync(join(tmpdir(), "outpost-bw-")));
   mkdirSync(join(root, ".git", "hooks"), { recursive: true });
   mkdirSync(join(root, "app", "node_modules", "x"), { recursive: true });
   writeFileSync(join(root, "app", ".env.local"), "S=1");
@@ -375,7 +375,7 @@ test("a job's runs use what the job sets, then how you've set the Quartermaster,
   // A job that watches a folder is skipped while nothing in it changes, but never when it's you
   // who starts the run.
   script = () => ({ text: "NOTHING_NEW" });
-  const folder = mkdtempSync(join(tmpdir(), "mae-watched-"));
+  const folder = mkdtempSync(join(tmpdir(), "outpost-watched-"));
   saveJobs([...loadJobs(), job("watcher", { watch: [folder], lastRun: new Date(Date.now() + 60_000).toISOString(), lastReport: "all fine" })]);
   await run("watcher");
   assert.equal(sent().length, 0, "came due with nothing changed: no run");

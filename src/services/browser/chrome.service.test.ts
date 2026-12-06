@@ -28,7 +28,7 @@ test("on Linux Chrome is looked for in the usual places, then wherever PATH has 
 
 test("a real Chrome: a second process that wants the profile leaves the first's Chrome alone and says the browser is in use", { skip: NO_CHROME, timeout: 120_000 }, async () => {
   const path = (found as { path: string }).path;
-  const dir = mkdtempSync(join(tmpdir(), "mae-chrome-owner-"));
+  const dir = mkdtempSync(join(tmpdir(), "outpost-chrome-owner-"));
   const profile = join(dir, "profile"), owner = join(dir, "profile.owner.json");
   // Another process on this machine, standing in for a terminal session started in the same folder.
   const other = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], { stdio: "ignore" });
@@ -83,7 +83,7 @@ test("a real Chrome: a second process that wants the profile leaves the first's 
 
 test("an owner's file is its writer's only while its writer is that same process; and a profile taken from under a start is let go, with no Chrome started", { skip: NO_CHROME, timeout: 120_000 }, async () => {
   const path = (found as { path: string }).path;
-  const dir = mkdtempSync(join(tmpdir(), "mae-chrome-claim-"));
+  const dir = mkdtempSync(join(tmpdir(), "outpost-chrome-claim-"));
   const profile = join(dir, "profile"), owner = join(dir, "profile.owner.json");
   const other = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], { stdio: "ignore" });
   await new Promise((ok) => other.once("spawn", ok));

@@ -2,7 +2,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test } from "vitest";
-import { LAPS, startOf } from "../components/MaeSystem.tsx";
+import { LAPS, startOf } from "../components/OutpostSystem.tsx";
 import { PLANET_R, ZOOM_MAX, ZOOM_MIN, angleAt, clampZoom, closeZoom, fitZoom, hit, lapOf, linesFor, orbitOf, placeAt, reachOf, toScreen, toWorld, withinReach, zoomAbout } from "./scene.ts";
 
 // The whole stylesheet: its files in the order styles/index.css imports them.

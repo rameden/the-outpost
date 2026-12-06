@@ -2,10 +2,10 @@
 //
 // This is the same game as in Outpost (ui/src/egg: both of them, Wreck and the Sortie), not a
 // copy of it: the extension is built from those files. All that's here is what a page that
-// isn't Mae needs:
+// isn't the app needs:
 //   - somewhere to put it. The game's bar and its sky go in a shadow root on an element of
 //     their own, so the page's styles can't reach them and theirs can't reach the page.
-//   - its look. The colours and the type Mae's stylesheet would have given it (tokens.css),
+//   - its look. The colours and the type the app's stylesheet would have given it (tokens.css),
 //     with the game's own rules from that stylesheet (the build puts them in OVERLAY_CSS).
 //   - the button. The extension's button runs this script each time it's clicked: the first
 //     time on a page starts the game, and after that it pauses it and resumes it.
