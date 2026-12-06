@@ -172,5 +172,8 @@ pre.diff .file { font-weight: 700; display: block; margin-top: 6px; }
 .checks-edit .hook-row select, .checks-edit .hook-row input { min-width: 0; padding: 6px 8px; border-radius: 8px; border: 1px solid var(--field); background: var(--surface); color: var(--text); font: 13px var(--mono, ui-monospace, SFMono-Regular, Menlo, monospace); }
 .checks-edit .hook-row select { font-family: var(--sans); }
 .checks-edit .hook-actions { display: flex; gap: 6px; }
+.checks-edit .repo-hooks-list { margin: 0; padding: 0; list-style: none; display: grid; gap: 4px; }
+.checks-edit .repo-hooks-list li { overflow-wrap: anywhere; }
+.checks-edit .repo-hooks-list code { font-size: 12px; }
 @media (max-width: 640px) { .checks-edit .hook-row { grid-template-columns: minmax(0, 1fr) auto; } .checks-edit .hook-row input { grid-column: 1 / -1; } }
 

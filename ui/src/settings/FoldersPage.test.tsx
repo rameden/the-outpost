@@ -89,3 +89,26 @@ test("saved hooks show as rows, and one can be removed", async () => {
   fireEvent.click(screen.getByRole("button", { name: "Save hooks" }));
   await waitFor(() => expect(posts).toContainEqual({ path: "/api/links/hooks", body: { name: "site", hooks: [] } }));
 });
+
+test("a repository's own hooks: off until trusted as the file is, and asked again once it changes", async () => {
+  const sha256 = "a".repeat(64);
+  const repoHooks = { state: "untrusted", sha256, hooks: [{ event: "Stop", command: "npm run lint" }], dropped: 1 };
+  const refresh = vi.fn();
+  render(<FoldersPage S={withLinks({ links: [{ name: "site", path: "/Users/me/site", access: "write", files: 1, repoHooks }] } as Partial<CampState>)} refresh={refresh} onAttachLink={() => {}} />);
+  expect(screen.getByText(/\.outpost\/hooks\.json \(not trusted\)/)).toBeTruthy();
+  expect(screen.getByText("npm run lint")).toBeTruthy();
+  expect(screen.getByText(/1 entry isn't a hook/)).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Stop trusting" })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Trust these hooks" }));
+  await waitFor(() => expect(posts).toContainEqual({ path: "/api/links/hooks/trust", body: { name: "site", sha256 } }));
+  await waitFor(() => expect(refresh).toHaveBeenCalled());
+  cleanup();
+
+  const changed = { ...repoHooks, state: "changed", sha256: "b".repeat(64) };
+  render(<FoldersPage S={withLinks({ links: [{ name: "site", path: "/Users/me/site", access: "write", files: 1, trustedHooks: sha256, repoHooks: changed }] } as Partial<CampState>)} refresh={() => {}} onAttachLink={() => {}} />);
+  expect(screen.getByText(/has changed since you trusted it, so its hooks are off/)).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Trust it as it is now" }));
+  await waitFor(() => expect(posts).toContainEqual({ path: "/api/links/hooks/trust", body: { name: "site", sha256: "b".repeat(64) } }));
+  fireEvent.click(screen.getByRole("button", { name: "Stop trusting" }));
+  await waitFor(() => expect(posts).toContainEqual({ path: "/api/links/hooks/trust", body: { name: "site", sha256: null } }));
+});

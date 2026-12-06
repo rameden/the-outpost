@@ -4,7 +4,7 @@
 // removed when the file ends.
 import { after, test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { enterSandbox } from "../helpers/sandbox.ts";
@@ -63,6 +63,18 @@ test("a folder linked, its tree, and the link taken away", async () => {
   ]);
   const saved = (await s.get("/api/state")).json.links.find((l: { name: string }) => l.name === link.json.name);
   assert.deepEqual([saved.verify, saved.setup, saved.hooks], [["npm test"], ["npm ci"], [{ event: "PostEdit", command: "npx prettier --write \"$OUTPOST_FILES\"" }]]);
+  // The hooks its repository declares: trusted as the file is (by its sha256), not as it was.
+  assert.equal(saved.repoHooks, null);
+  mkdirSync(join(folder, ".outpost"));
+  writeFileSync(join(folder, ".outpost", "hooks.json"), JSON.stringify({ hooks: [{ event: "Stop", command: "npm run lint" }] }));
+  const repo = (await s.get("/api/state")).json.links.find((l: { name: string }) => l.name === link.json.name).repoHooks;
+  assert.deepEqual([repo.state, repo.hooks, repo.dropped], ["untrusted", [{ event: "Stop", command: "npm run lint" }], 0]);
+  await pins(s, [
+    ["POST", "/api/links/hooks/trust", { name: link.json.name, sha256: "0".repeat(64) }, 409, ["error"]],
+    ["POST", "/api/links/hooks/trust", { name: link.json.name, sha256: repo.sha256 }, 200, ["ok"]],
+    ["POST", "/api/links/hooks/trust", { name: "nope", sha256: null }, 404, ["ok"]],
+  ]);
+  assert.equal((await s.get("/api/state")).json.links.find((l: { name: string }) => l.name === link.json.name).repoHooks.state, "trusted");
   await pins(s, [
     ["POST", "/api/links/remove", { name: link.json.name }, 200, ["ok"]],
   ]);

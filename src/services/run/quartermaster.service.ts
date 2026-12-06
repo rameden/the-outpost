@@ -35,6 +35,7 @@ import { adhdRepliesOn, agentSettings, budgetUsd, questLimit, reviewOtherProvide
 const adhdStamp = () => (adhdRepliesOn() ? { adhd: true } : {});
 import { changedFiles, checkpointDiff, forgetFolder, noteLanded, sealSnapshots, snapshotBeforeShell, workingTree } from "./checkpoints.service.js";
 import { stopLeftBehind } from "../browser/devservers.service.js";
+import { stopProcs } from "./procs.service.js";
 import { closeQuestTree, commitFolder, cutQuestTree, isGitTop, leaveMeeting, markersLeft, meetFolder, settle, wantFolders, type QuestTree, type TreeEnd } from "../projects/questtrees.service.js";
 import { findLink, linkedDisplayPath, loadLinks } from "../projects/links.service.js";
 import { agreeCommands, projectsHome, startProject } from "../projects/newproject.service.js";
@@ -463,6 +464,8 @@ async function sendQuest(exp: QuestHome, asked: AgentSpec, brief: string, step?:
     const bringBack = async (keep?: string, meet?: (tree: QuestTree, end: TreeEnd) => Promise<{ tree?: QuestTree; keep?: string }>): Promise<string> => {
       const notes: string[] = [];
       // What it left running in its worktrees goes first: it would hold files open there, and keep writing.
+      // And its background processes, unless one was kept for the rest of the run (procs.service.ts).
+      await stopProcs({ quest: questId }).catch(() => 0);
       if (trees.length) await stopLeftBehind({ quest: questId, under: trees.map((t) => t.path) }).catch(() => 0);
       for (const tree of trees.splice(0)) {
         const close = (t: QuestTree, why: string | undefined, stay: boolean) =>
@@ -577,6 +580,7 @@ async function sendQuest(exp: QuestHome, asked: AgentSpec, brief: string, step?:
       throw err;
     }
   } finally {
+    if (questId) await stopProcs({ quest: questId }).catch(() => 0); // (one started after its worktrees came back, or with none)
     if (slot) { slotHolders.delete(questId); if (slot.holding) releaseQuestSlot(); }
     free?.();
     want.leave();
@@ -860,8 +864,14 @@ export async function runExpedition(
 // A run's end: what its commands left running (a server started in the background, a watcher) is
 // stopped before its changes are sealed, so nothing writes to its folders after that.
 async function endOfRun(id: string): Promise<void> {
-  await stopLeftBehind({ expedition: id }).catch(() => 0);
+  await leaveNothingRunning(id);
   await sealSnapshots(id);
+}
+
+// Everything a run started is stopped: its background processes (procs.service.ts) and whatever
+// its commands left running (devservers.service.ts).
+async function leaveNothingRunning(id: string): Promise<void> {
+  await Promise.all([stopProcs({ expedition: id }).catch(() => 0), stopLeftBehind({ expedition: id }).catch(() => 0)]);
 }
 
 // Whether there could be a pull request for what a run did (the page offers "Post on the pull
@@ -943,13 +953,13 @@ export async function runChat(
       runAgent(spec, task, { plain: true, source: "direct", extraSystem: [opts.extraSystem, thread?.history].filter(Boolean).join("\n\n") || undefined }));
     logQuest("expedition", spec.name, shown, started, result, undefined, where.project, id);
     recordTurn({ ...turn, reply: result.text, status: result.status });
-    await stopLeftBehind({ expedition: id }).catch(() => 0);
+    await leaveNothingRunning(id);
     emit({ type: "expedition_end", id, status: result.status, text: result.text, changed: 0 });
     return result;
   } catch (err: any) {
     logFailure("expedition", spec.name, shown, started, err, undefined, where.project, id);
     recordTurn({ ...turn, reply: `[Failed: ${err.message}]${err.partial?.text ? `\n${err.partial.text}` : ""}`, status: "error" });
-    await stopLeftBehind({ expedition: id }).catch(() => 0);
+    await leaveNothingRunning(id);
     emit({ type: "expedition_end", id, status: "error", text: err.message, changed: 0 });
     throw err;
   }

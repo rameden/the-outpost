@@ -34,7 +34,7 @@ import { runFoundChecksOn } from "../outposts/settings.service.js";
 import { autoApproval, shellRule } from "../run/shell.service.js";
 import { godOn, runShell, sandboxOn, sandboxPlanFor } from "../../tools/tools.tool.js";
 import { w } from "../crew/words.service.js";
-import { stopHooks } from "../run/hooks.service.js";
+import { hooksOf, stopHooks } from "../run/hooks.service.js";
 
 const CHECK_TIMEOUT_MS = 10 * 60_000; // (a Stop hook's too: TIMEOUT_MS in hooks.service.ts)
 const TAIL = 3000;
@@ -119,7 +119,8 @@ export async function checkChanges(runKey: string, who: { who: string; emoji: st
     const dir = linkRoot(link);
     let commands = link.verify ?? [];
     let header = `Automatic checks in links/${link.name} (run by the ${w("camp")} after the changes):`;
-    const stops = link.hooks?.some((h) => h.event === "Stop");
+    // (Its own Stop hooks, and its repository's if trusted as it is now; the feed hears if those are off.)
+    const stops = hooksOf(link, (text) => emit({ type: "notice", ...who, depth: 1, text })).some((h) => h.event === "Stop");
     if (!commands.length && !stops) {
       if (here.every(isDoc)) continue; // only writing changed: nothing to check
       const found = likelyChecks(dir);

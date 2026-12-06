@@ -5,7 +5,7 @@
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
 import type { ChildProcess } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -177,6 +177,18 @@ test("a linked folder: for writing only on the camp's machine; for reading from 
   await allowed("away", "/api/links/verify", { name, commands: [] });
   const link = (await ask("here", "/api/state")).json.links[0];
   assert.deepEqual([link.hooks, link.verify], [undefined, undefined]);
+
+  // The hooks its repository declares (.outpost/hooks.json) run as you too once trusted: trusted
+  // here only, no longer trusted from anywhere.
+  mkdirSync(join(folder, ".outpost"));
+  writeFileSync(join(folder, ".outpost", "hooks.json"), JSON.stringify([hook]));
+  const { sha256, state } = (await ask("here", "/api/state")).json.links[0].repoHooks;
+  assert.equal(state, "untrusted");
+  await refused("/api/links/hooks/trust", { name, sha256 });
+  await allowed("here", "/api/links/hooks/trust", { name, sha256 });
+  await allowed("away", "/api/links/hooks/trust", { name, sha256 }); // already trusted: nothing changes
+  await allowed("away", "/api/links/hooks/trust", { name, sha256: null });
+  assert.equal((await ask("here", "/api/state")).json.links[0].trustedHooks, undefined);
 });
 
 test("a sign-in link asked for through the relay is for the relay's address, not this machine's", async () => {

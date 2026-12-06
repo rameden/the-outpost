@@ -48,6 +48,10 @@ export function journals(tool: string, input: any): boolean {
   if (tool === "calendar") return input?.action === "add";
   if (!JOURNALED.has(tool)) return false;
   if (tool !== "bash") return true;
+  // A background process (procs.service.ts) can't be handed back to a run that's picked up again:
+  // it ended with the run (or the outpost) that started it, so starting it again is the right
+  // thing. The process_* tools that work with one aren't journaled either.
+  if (input?.background === true) return false;
   const command = String(input?.command ?? "");
   let readOnly = false;
   try { readOnly = autoApproval(command) === "builtin"; } catch { /* treat as one that changes something */ }
