@@ -42,12 +42,14 @@ export function LookGroup({ label, heading, children }: { label: string; heading
   );
 }
 
-// One card: the picture, the name and a line about it. The one that's on has the accent border.
-export function LookCard({ art, name, about, on, className, title, onPick }: {
-  art?: ReactNode; name: string; about?: ReactNode; on: boolean; className?: string; title?: string; onPick: () => void;
+// One card: the picture, the name and a line about it. The one that's on has the accent border;
+// marks, if any, sit in its top corner (the colours say which side wears them).
+export function LookCard({ art, name, about, on, className, title, marks, onPick }: {
+  art?: ReactNode; name: string; about?: ReactNode; on: boolean; className?: string; title?: string; marks?: ReactNode; onPick: () => void;
 }) {
   return (
     <button type="button" className={cx("look-card", className)} aria-pressed={on} title={title} onClick={onPick}>
+      {marks && <span className="look-marks">{marks}</span>}
       {art && <span className="look-art" aria-hidden="true">{art}</span>}
       <b>{name}</b>
       {about && <small>{about}</small>}
