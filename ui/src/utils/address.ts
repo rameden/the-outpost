@@ -2,7 +2,7 @@
 // reloaded, and Back and Forward step through where you've been:
 //
 //   /home  /all  /new  /p/<project>/new  /c/<conversation>  /p/<project>  /projects  /tickets  /rate
-//   /activity[/inbox|usage|stats|automatic|jobs]  /memory[/map|/member/<id>][?page=<wiki page>]
+//   /activity[/inbox|usage|stats|automatic|jobs]  /memory[/map|/wiki|/member/<id>][?page=<wiki page>]
 //   /settings/<section>  (Settings over whatever page is under it)
 //
 // The bare "/" is what it always was: the page you had open last (kept in this browser). An
@@ -40,7 +40,7 @@ export function addressOf(view: View, settings?: SettingsSection | null): string
     case "rate": return "/rate";
     case "activity": return view.tab ? `/activity/${ACTIVITY_SLUG[view.tab]}` : "/activity";
     case "memory": {
-      const at = view.tab === "map" ? "/memory/map" : view.tab === "member" && view.member ? `/memory/member/${part(view.member)}` : "/memory";
+      const at = view.tab === "map" ? "/memory/map" : view.tab === "wiki" ? "/memory/wiki" : view.tab === "member" && view.member ? `/memory/member/${part(view.member)}` : "/memory";
       return view.page ? `${at}?page=${part(view.page)}` : at;
     }
   }
@@ -68,7 +68,7 @@ export function placeAt(pathname: string, search = ""): Address | null {
     case "memory": {
       const page = new URLSearchParams(search).get("page") || undefined;
       const member = second === "member" ? unpart(third) : undefined;
-      const tab = second === "map" ? "map" as const : member ? "member" as const : undefined;
+      const tab = second === "map" ? "map" as const : second === "wiki" ? "wiki" as const : member ? "member" as const : undefined;
       return { view: { kind: "memory", ...(tab ? { tab } : {}), ...(member ? { member } : {}), ...(page ? { page } : {}) } };
     }
     case "settings": return { settings: isSettingsSection(second ?? null) ? second as SettingsSection : "general" };

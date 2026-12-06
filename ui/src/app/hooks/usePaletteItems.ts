@@ -22,7 +22,7 @@ const COMMAND_ICONS: Record<string, IconName> = {
 // The pages you can go to from the palette, as the history sidebar names them.
 const PAGES: [string, IconName, View][] = [
   ["Today", "hub", { kind: "home" }], ["All runs", "list", { kind: "all" }], ["Projects", "folder", { kind: "projects" }], ["Tickets", "check", { kind: "tickets" }], ["To rate", "up", { kind: "rate" }],
-  ["Activity", "activity", { kind: "activity" }], ["Memory", "layers", { kind: "memory", tab: "list" }], ["Memory: map", "map", { kind: "memory", tab: "map" }],
+  ["Activity", "activity", { kind: "activity" }], ["Memory", "layers", { kind: "memory", tab: "list" }], ["Memory: map", "map", { kind: "memory", tab: "map" }], ["Wiki", "book", { kind: "memory", tab: "wiki" }],
 ];
 
 export type PaletteFor = {

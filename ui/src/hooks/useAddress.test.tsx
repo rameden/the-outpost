@@ -28,6 +28,8 @@ const ROUND: [View, string][] = [
   [{ kind: "activity", tab: "jobs" }, "/activity/jobs"],
   [{ kind: "memory" }, "/memory"],
   [{ kind: "memory", tab: "map" }, "/memory/map"],
+  [{ kind: "memory", tab: "wiki" }, "/memory/wiki"],
+  [{ kind: "memory", tab: "wiki", page: "camp/wiki/facts/x.md" }, "/memory/wiki?page=camp%2Fwiki%2Ffacts%2Fx.md"],
   [{ kind: "memory", tab: "member", member: "scout" }, "/memory/member/scout"],
   [{ kind: "memory", page: "wiki/a b.md" }, "/memory?page=wiki%2Fa%20b.md"],
 ];

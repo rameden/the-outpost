@@ -14,9 +14,9 @@ import { applyEvent, emptyFeed, type ExpNode, type FeedNode, type FeedState } fr
 // project's page, or all your projects.
 export type View = { kind: "home" } | { kind: "all" } | { kind: "new"; project?: string } | { kind: "conversation"; id: string }
   | { kind: "project"; id: string } | { kind: "projects" } | { kind: "tickets" } | { kind: "rate" } // rate: every run still to rate, one under another (RatePage.tsx)
-  | { kind: "memory"; tab?: MemoryTab; member?: string; page?: string } // Memory: the list, the map, or one member's; a wiki page being read
+  | { kind: "memory"; tab?: MemoryTab; member?: string; page?: string } // Memory: the list, the map, one member's, or the wiki; a wiki page being read
   | { kind: "activity"; tab?: ActivityTab }; // Activity: usage, stats, scheduled jobs, inbox
-export const MEMORY_TABS = ["list", "map", "member"] as const;
+export const MEMORY_TABS = ["list", "map", "member", "wiki"] as const;
 export type MemoryTab = (typeof MEMORY_TABS)[number];
 export const ACTIVITY_TABS = ["inbox", "pulls", "usage", "stats", "unasked", "jobs"] as const;
 export type ActivityTab = (typeof ACTIVITY_TABS)[number];

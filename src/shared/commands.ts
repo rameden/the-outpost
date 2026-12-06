@@ -77,7 +77,7 @@ export const COMMAND_REGISTRY = [
   // ---- Records: what the camp keeps
   { name: "memory", args: "[name]", brief: "Open Memory", description: "Open Memory: what the {crew} remembers, and the wiki", category: "Records", surfaces: ["cli", "ui"], busy: "dispatch",
     per: { cli: { args: "<name>", description: "What that {crew} member remembers, and how many sessions they've had" } } },
-  { name: "wiki", brief: "Open the wiki", description: "The {camp} wiki's index (pages live in camp/wiki/)", category: "Records", surfaces: ["cli", "ui"], busy: "dispatch", per: { ui: { description: "Open Memory, where the wiki is", hidden: true } } },
+  { name: "wiki", brief: "Open the wiki", description: "The {camp} wiki's index (pages live in camp/wiki/)", category: "Records", surfaces: ["cli", "ui"], busy: "dispatch", per: { ui: { description: "Open the wiki, a tab of Memory", hidden: true } } },
   { name: "log", description: "The {log}: recent runs ({expeditions}, {quests} and jobs), with who went, how it ended, time, tokens, and cost", category: "Records", surfaces: ["cli", "gateway"], busy: "dispatch" },
   { name: "jobs", description: "Scheduled jobs (they run while {hq} is open; npm run watch:install for always)", category: "Records", surfaces: ["cli", "gateway"], busy: "dispatch" },
   { name: "prstudy", args: "[weekly | off]", brief: "Learn from PR reviews", description: "Have the Scout read the review comments on the project's merged pull requests and propose the feedback that keeps coming back as notes, for you to approve. /prstudy weekly: again every Monday (/prstudy off stops that)", category: "Records", surfaces: ["cli", "ui"], busy: "dispatch" },
