@@ -42,11 +42,10 @@
 
 import { sensitiveField, type FieldInfo } from "../../shared/reportbuild.js";
 import type { ServerResponse } from "node:http";
-import { constants as osConstants } from "node:os";
 import type { BrowserLookback, BrowserRecording } from "../../shared/bugreport.js";
 import { BROWSER_REQUESTS_MAX, BROWSER_SIZES, BROWSER_TEXT_MAX, originShown, type BrowserDialog, type BrowserConsoleLine, type BrowserEvaluate, type BrowserRequest, type BrowserRequestDetails, type BrowserResponseBody, type BrowserCrew, type BrowserDriver, type BrowserEmulation, type BrowserFrame, type BrowserInput, type BrowserScreenshot, type BrowserState, type BrowserTab, type BrowserText } from "../../shared/browser.js";
 import { refuse } from "../../utils/http.js";
-import { signalTaken } from "../../utils/signals.js";
+import { endOnSignals } from "../../utils/signals.js";
 import { loadBookmarks } from "../../stores/bookmarks.store.js";
 import { endLaunches, findChrome, launchChrome, stopChrome, type Chrome } from "./chrome.service.js";
 import { CdpError, type Cdp } from "./cdp.service.js";
@@ -264,24 +263,16 @@ async function ensureChrome(): Promise<Chrome> {
 
 // However this process ends (the server's shutdown, a headless run's process.exit, the terminal's),
 // its Chrome ends with it. Hooked the first time a Chrome is started, so only a process that has one.
-// A signal that ends the process runs no exit hook, so the three that do are heard here as well,
-// and answered by ending the process the way that does run them: this one, which stops Chrome, and
-// everybody else's (the scheduler's claim, the terminals, the error log). Where something of the
-// process's has said the signal is its own to see to (takesSignal: the server's shut-down, a
-// headless run's first Ctrl+C), that decides what happens and this does nothing.
+// A signal that ends the process runs no exit hook, so the three that do end it through
+// process.exit instead (endOnSignals, signals.ts), which runs them all: this one, which stops
+// Chrome, and everybody else's (the crew's background processes, the scheduler's claim, the
+// terminals, the error log), unless something has taken the signal to see to itself.
 let hooked = false;
 function stopOnExit() {
   if (hooked) return;
   hooked = true;
   process.on("exit", () => stopBrowser());
-  for (const sig of ["SIGTERM", "SIGINT", "SIGHUP"] as const) {
-    // First in line, so whose signal it is is read before a listener that hears one and lets go.
-    // The ending waits a turn: a runner's own listener (tsx tells its parent the signal arrived,
-    // and the parent kills a child that doesn't say so) is heard first. And this listener is never
-    // taken off: tsx keeps its own out of the count, so Node would stop watching the signal.
-    const ended = () => { if (!signalTaken(sig)) setImmediate(() => process.exit(128 + (osConstants.signals[sig] ?? 0))); };
-    try { process.prependListener(sig, ended); } catch { /* a signal this system doesn't have */ }
-  }
+  endOnSignals();
 }
 
 async function start(path: string): Promise<Chrome> {
