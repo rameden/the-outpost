@@ -23,7 +23,8 @@ export type Listening = { pid: number; port: number; host: string };
 export type Proc = { ppid: number; pgid: number; command: string };
 // Where a process may have come from: a terminal's shell, or a command the crew ran (whose
 // process group is its own pid: runShell starts each one detached).
-export type Root = { pid: number; from: "terminal" | "crew"; folder: string; terminal?: string; command?: string };
+// A crew member's background process (procs.service.ts) also says whose it is and its id.
+export type Root = { pid: number; from: "terminal" | "crew"; folder: string; terminal?: string; command?: string; by?: string; proc?: string };
 
 // ---- the terminals ----
 
@@ -40,7 +41,7 @@ const SHELLS_KEPT = 500;
 // owner: the run (expedition) and quest it was run for, if any, so what it leaves behind is
 // stopped when they end (stopLeftBehind).
 export type ShellOwner = { expedition?: string; quest?: string };
-const shells = new Map<number, { folder: string; command: string } & ShellOwner>();
+const shells = new Map<number, { folder: string; command: string; by?: string; proc?: string } & ShellOwner>();
 
 // runShell has started a command (pid, which leads its own process group) in folder.
 export function noteShell(pid: number | undefined, command: string, folder: string, owner: ShellOwner = {}): void {
@@ -48,6 +49,12 @@ export function noteShell(pid: number | undefined, command: string, folder: stri
   shells.delete(pid); // (a pid used again goes to the end, as the newest)
   shells.set(pid, { folder, command: command.trim().split("\n")[0].slice(0, 200), ...owner });
   if (shells.size > SHELLS_KEPT) shells.delete(shells.keys().next().value!);
+}
+// A command noted here is a background process (procs.service.ts): proc, its id, started by the crew
+// member called by. The address bar says so.
+export function nameShell(pid: number | undefined, o: { by: string; proc: string }): void {
+  const s = pid ? shells.get(pid) : undefined;
+  if (s) Object.assign(s, o);
 }
 // Its shell has exited: forgotten, unless something it started is still running in its group.
 export function shellEnded(pid: number | undefined): void {
@@ -132,13 +139,30 @@ export function shortCommand(command: string): string {
 }
 
 // The address to open a server at: localhost, unless it listens on one particular other address.
-function urlOf(host: string, port: number): string {
+export function urlOf(host: string, port: number): string {
   const h = host.replace(/^\[|\]$/g, "");
   const local = !h || h === "*" || h === "0.0.0.0" || h === "::" || h === "::1" || h === "localhost" || /^127\./.test(h);
   return `http://${local ? "localhost" : h.includes(":") ? `[${h}]` : h}:${port}/`;
 }
 
 const HOPS = 64;
+
+// What, of what's listening, belongs to process group pgid: a process in that group, or one
+// started by a process in it (which may have made a group of its own).
+export function inGroup(listening: Listening[], procs: Map<number, Proc>, pgid: number): Listening[] {
+  const ours = (pid: number): boolean => {
+    let at: number | undefined = pid;
+    for (let hop = 0; at && at > 1 && hop < HOPS; hop++) {
+      if (at === pgid) return true;
+      const p = procs.get(at);
+      if (!p) return false;
+      if (p.pgid === pgid) return true;
+      at = p.ppid;
+    }
+    return false;
+  };
+  return listening.filter((l) => ours(l.pid));
+}
 
 // The servers among what's listening that came from one of the roots: one per port, lowest first.
 // name: a folder's project (a linked folder's name), when it is in one.
@@ -169,6 +193,8 @@ export function pickServers(listening: Listening[], procs: Map<number, Proc>, ro
       port: l.port, url: urlOf(l.host, l.port),
       command: root.from === "crew" && root.command ? shortCommand(root.command) : shortCommand(own),
       from: root.from,
+      ...(root.by ? { by: root.by } : {}),
+      ...(root.proc ? { proc: root.proc } : {}),
       ...(project ? { project } : {}),
       ...(root.terminal ? { terminal: root.terminal } : {}),
     });
@@ -197,6 +223,15 @@ async function listening(): Promise<Listening[]> {
   return ss === null ? [] : parseSs(ss);
 }
 
+// The ports process group pgid listens on (a background process's: procs.service.ts), from the
+// same lsof or ss and ps as the suggestions. None where those can't be asked (Windows).
+export async function groupListening(pgid: number): Promise<Listening[]> {
+  if (process.platform !== "darwin" && process.platform !== "linux") return [];
+  const [ports, ps] = await Promise.all([listening(), run("ps", ["-A", "-o", "pid=,ppid=,pgid=,command="])]);
+  if (!ports.length || ps === null) return [];
+  return inGroup(ports, parsePs(ps), pgid);
+}
+
 // The linked folder a folder is in (the innermost, if they nest).
 export function linkName(links: { name: string; path: string }[], folder: string): string | undefined {
   const at = resolve(folder);
@@ -216,7 +251,7 @@ export async function devServers(): Promise<BrowserDevServer[]> {
   if (last && Date.now() - last.at < FRESH_MS) return last.answer;
   const roots: Root[] = [
     ...terminalShells().map((t): Root => ({ pid: t.pid, from: "terminal", folder: t.cwd, terminal: t.title })),
-    ...[...shells].map(([pid, s]): Root => ({ pid, from: "crew", folder: s.folder, command: s.command })),
+    ...[...shells].map(([pid, s]): Root => ({ pid, from: "crew", folder: s.folder, command: s.command, ...(s.by ? { by: s.by } : {}), ...(s.proc ? { proc: s.proc } : {}) })),
   ];
   if (!roots.length) return [];
   const answer = (async () => {

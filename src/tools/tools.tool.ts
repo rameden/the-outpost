@@ -21,7 +21,7 @@ import { childEnv, gitSafeEnv, sandboxAvailable, sandboxKind, sandboxed, type Sa
 import { allowedHosts, ensureProxy, proxyEnv, refusedSince } from "../services/run/netproxy.service.js";
 import { afterWrite, beforeWrite, noteRead, snapshotBeforeShell, snapshotFolderBeforeShell } from "../services/run/checkpoints.service.js";
 import { agentShell, canon as realOf, groupAlive, shellNote, stopTree } from "../utils/platform.js";
-import { noteShell, shellEnded } from "../services/browser/devservers.service.js";
+import { nameShell, noteShell, shellEnded } from "../services/browser/devservers.service.js";
 import { noteSkillUse, skillKeyOf } from "../services/skills/curator.service.js";
 import { procsFull, startProc, type ProcScope } from "../services/run/procs.service.js";
 import { questTreeOpen } from "../services/projects/questtrees.service.js";
@@ -528,8 +528,8 @@ async function startInBackground(command: string, dir: string, o: { sandbox?: Sa
   const owner = { expedition: currentExpeditionId(), quest: currentQuestId(), agent: self };
   const r = await startProc({
     command, cwd: dir, owner, scope, signal: currentSignal(),
-    spawn: async () => {
-      const child = await spawnShell(command, { cwd: dir, sandbox: o.sandbox, env: { ...o.env, FORCE_COLOR: "0" }, stdin: "pipe" });
+    spawn: async (port) => {
+      const child = await spawnShell(command, { cwd: dir, sandbox: o.sandbox, env: { ...o.env, FORCE_COLOR: "0", ...(port !== undefined ? { PORT: String(port) } : {}) }, stdin: "pipe" });
       // (the address bar can suggest a server it starts)
       noteShell(child.pid, command, dir, { expedition: owner.expedition, quest: owner.quest });
       return child;
@@ -537,14 +537,18 @@ async function startInBackground(command: string, dir: string, o: { sandbox?: Sa
   });
   if ("refused" in r) return r.refused;
   const p = r.proc;
+  nameShell(p.pid, { by: CREW[self]?.name ?? self, proc: p.id }); // (the address bar says whose it is)
   const where = dir === CAMP_ROOT ? "" : ` in ${displayPath(dir)}`;
   const first = r.first.trim() ? clipFirst(r.first) : "(nothing yet)";
   if (p.state !== "running") {
     return `${p.id} ended at once${where} (${p.exitCode === null ? "no exit code" : `exit code ${p.exitCode}`}). What it printed:\n${first}`;
   }
   const lasts = p.scope === "quest" ? `It's stopped when your ${w("quest")} ends` : `It keeps running until this ${w("expedition")} ends`;
-  return `Started ${p.id} in the background${where} (pid ${p.pid}). ${lasts}, or after 4 hours. ` +
-    `Read what it prints with process_output, wait for a line with process_wait, write to it with process_input, and stop it with process_stop once you're done with it. ` +
+  // (Its PORT is a suggestion: a project that picks its own port keeps it, and process_wait says which it is.)
+  const port = p.port === undefined ? "" : ` Its PORT is ${p.port}: a server that reads $PORT listens there; one that picks its own port (vite's 5173, say) keeps it. ` +
+    `To know when it's up, and where, call process_wait with port: "any".`;
+  return `Started ${p.id} in the background${where} (pid ${p.pid}). ${lasts}, or after 4 hours.${port} ` +
+    `Read what it prints with process_output, wait for a line or a port with process_wait, write to it with process_input, and stop it with process_stop once you're done with it. ` +
     `All of its output is also kept in ${displayPath(p.log)}.\n\nIts first 2 seconds:\n${first}`;
 }
 const clipFirst = (text: string) => (text.length > 4_000 ? `…${text.slice(-4_000)}` : text).trimEnd();
@@ -586,7 +590,7 @@ function shellFor(self: string, was: string): Tool {
           command: { type: "string" },
           cwd: { type: "string", description: "Folder to run in: a path such as links/<name> or links/<name>/packages/app. Default: the outpost's folder." },
           unsandboxed: { type: "boolean", description: "Ask the user to run this outside the sandbox (it needs the network or writes elsewhere). Only after a sandboxed try failed for that reason, or when it obviously will (npm install, git push)." },
-          background: { type: "boolean", description: `Start it in the background and return at once, with its id and what it printed in its first 2 seconds: for a dev server, a watcher, anything that keeps running. No ${SHELL_LIMIT} limit (at most 4 hours). It goes through the same sandbox and approval as any command.` },
+          background: { type: "boolean", description: `Start it in the background and return at once, with its id and what it printed in its first 2 seconds: for a dev server, a watcher, anything that keeps running. It's handed a free port in $PORT. No ${SHELL_LIMIT} limit (at most 4 hours). It goes through the same sandbox and approval as any command.` },
           scope: { type: "string", enum: ["quest", "expedition"], description: "With background: how long it may run. \"quest\" (the default) stops it when your own work here ends; \"expedition\" keeps it until the whole run ends, so a teammate can use it (a server for someone else to check in the browser). Not for a process in your own worktree, which is removed when you finish." },
         },
         required: ["command"],

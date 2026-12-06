@@ -153,9 +153,12 @@ test("bash with background: true asks as any command does, says so on the card, 
   const bash = bashFor("artificer").run!;
   const [output, input, wait, stop, list] = procToolsFor("artificer");
   await withExpedition({ id: "e-bash" }, () => withQuest("q-bash", async () => {
-    const said = String(await bash({ command: "echo 'listening on 4000'; while read l; do echo \"echo $l\"; done", background: true }));
+    const said = String(await bash({ command: "echo 'listening on 4000'; echo \"port=$PORT\"; while read l; do echo \"echo $l\"; done", background: true }));
     assert.match(said, /^Started (p\d+) in the background \(pid \d+\)\. It's stopped when your .+ ends/);
     assert.match(said, /listening on 4000/);
+    const port = said.match(/Its PORT is (\d+): a server that reads \$PORT listens there/)?.[1];
+    assert.ok(port, said);
+    assert.match(said, new RegExp(`\nport=${port}$`, "m"), "PORT reaches it through bash, as any command's environment does");
     assert.match(titles[0], /in the background:$/);
     const id = said.match(/^Started (p\d+)/)![1];
     assert.match(String(await output.run!({ id })), /\(nothing new since you last looked\)/, "the first 2 seconds were already shown… and read");
@@ -179,6 +182,94 @@ test("a plain command that leaves something running with & comes back at once, i
   try { process.kill(pid, "SIGKILL"); } catch { /* gone */ }
   // A command whose output is just slow to drain is not one of those.
   assert.equal(await runShell("echo done", { timeoutMs: 20_000 }), "done");
+});
+
+// ---------- ports (BG3) ----------
+
+const NODE = JSON.stringify(process.execPath);
+// A real HTTP server, on $PORT unless given another (0: one the system picks), printing nothing.
+const server = (port = "process.env.PORT") => `${NODE} -e "require('http').createServer((q, s) => s.end('ok')).listen(${port}, '127.0.0.1')"`;
+
+test("two quests side by side are handed different ports, in PORT, from the pool, and never one the crew is kept out of", { skip: NEEDS_POSIX }, async () => {
+  await P.resetProcsForTests();
+  const [a, b] = await Promise.all([
+    start("echo \"port $PORT\"; sleep 30", { quest: "q-a" }),
+    start("echo \"port $PORT\"; sleep 30", { quest: "q-b" }),
+  ]);
+  assert.ok(a.proc.port && b.proc.port && a.proc.port !== b.proc.port, `${a.proc.port} and ${b.proc.port}`);
+  assert.equal(a.first, `port ${a.proc.port}\n`);
+  assert.equal(b.first, `port ${b.proc.port}\n`);
+  const { offLimits } = await import("../browser/address.service.ts");
+  for (const port of [a.proc.port!, b.proc.port!]) {
+    assert.ok(port >= P.PORT_POOL.from && port <= P.PORT_POOL.to);
+    assert.ok(!offLimits().ports.has(port));
+  }
+  await Promise.all([a, b].map((x) => P.stopProc(x.proc.id, "done", 300)));
+});
+
+test("a port something already listens on isn't handed out", { skip: NEEDS_POSIX }, async () => {
+  await P.resetProcsForTests(); // (the pool starts from its first port again)
+  const net = await import("node:net");
+  const holder = net.createServer();
+  const held = await new Promise<boolean>((ok) => { holder.once("error", () => ok(false)); holder.listen(P.PORT_POOL.from, "127.0.0.1", () => ok(true)); });
+  try {
+    const { proc } = await start("sleep 30");
+    assert.ok(proc.port !== undefined);
+    if (held) assert.notEqual(proc.port, P.PORT_POOL.from);
+    await P.stopProc(proc.id, "done", 300);
+  } finally { holder.close(); }
+});
+
+test("a port wait: found once the process group listens, on its PORT, with the address to open", { skip: NEEDS_POSIX }, async () => {
+  const { proc } = await start(server());
+  const got = (await P.waitFor(proc.id, { port: "any", timeoutSec: 20 }))!;
+  assert.equal(got.port, proc.port, JSON.stringify(got));
+  assert.equal(got.url, `http://localhost:${proc.port}/`);
+  assert.equal(await (await fetch(got.url!)).text(), "ok");
+  assert.equal((await P.waitFor(proc.id, { port: proc.port, timeoutSec: 5 }))!.port, proc.port);
+  assert.equal(P.getProc(proc.id)!.listening, proc.port);
+  await P.stopProc(proc.id, "done", 300);
+});
+
+test("a server that picks its own port: \"any\" reports that one, and a wait for its PORT times out saying where it does listen", { skip: NEEDS_POSIX }, async () => {
+  const { proc } = await start(server("0"));
+  const got = (await P.waitFor(proc.id, { port: "any", timeoutSec: 20 }))!;
+  assert.ok(got.port && got.port !== proc.port, JSON.stringify(got));
+  const missed = (await P.waitFor(proc.id, { port: proc.port, timeoutSec: 2 }))!;
+  assert.equal(missed.timedOut, true);
+  assert.deepEqual(missed.elsewhere, [got.port]);
+  await P.stopProc(proc.id, "done", 300);
+});
+
+test("a local address in the output counts as the port", { skip: NEEDS_POSIX }, async () => {
+  const { proc } = await start("echo building; sleep 0.3; echo '  ➜  Local:   http://localhost:4321/'; sleep 30");
+  const got = (await P.waitFor(proc.id, { port: 4321, timeoutSec: 5 }))!;
+  assert.deepEqual(got, { found: "➜  Local:   http://localhost:4321/", port: 4321, url: "http://localhost:4321/" });
+  assert.equal((await P.waitFor(proc.id, { port: "any", timeoutSec: 5 }))!.port, 4321);
+  await P.stopProc(proc.id, "done", 300);
+  // What counts: a local address with a port. 0.0.0.0 and :: are opened at localhost.
+  assert.deepEqual(P.addressIn("Listening on http://0.0.0.0:8000"), { port: 8000, url: "http://localhost:8000/" });
+  assert.deepEqual(P.addressIn("open http://127.0.0.1:3000/app?x=1, or"), { port: 3000, url: "http://127.0.0.1:3000/app?x=1" });
+  assert.deepEqual(P.addressIn("[http://[::]:5000]"), { port: 5000, url: "http://localhost:5000/" });
+  assert.equal(P.addressIn("fetching https://registry.npmjs.org:443/react"), undefined);
+  assert.equal(P.addressIn("see http://localhost/docs"), undefined);
+});
+
+test("process_wait with a port: where it's serving, a timeout that says it's still waiting, and a port it can't use", { skip: NEEDS_POSIX }, async () => {
+  await P.resetProcsForTests();
+  const [, , wait, , list] = procToolsFor("artificer");
+  await withExpedition({ id: "e-ports" }, async () => {
+    const quiet = (await start("sleep 30", { expedition: "e-ports" })).proc;
+    assert.match(String(await wait.run!({ id: quiet.id, port: "any", timeoutSec: 1 })),
+      new RegExp(`^Still waiting: ${quiet.id} is running and hasn't started serving on a port in 1s\\. Call process_wait again`));
+    assert.match(String(await wait.run!({ id: quiet.id, port: "http" })), /^port is a port number/);
+    const web = (await start(server(), { expedition: "e-ports" })).proc;
+    assert.equal(String(await wait.run!({ id: web.id, port: "any", timeoutSec: 20 })), `${web.id} is serving on port ${web.port}: open http://localhost:${web.port}/`);
+    assert.match(String(await list.run!({})), new RegExp(`${web.id} .*PORT ${web.port}, serving on ${web.port}\\)`));
+    const own = (await start(server("0"), { expedition: "e-ports" })).proc;
+    assert.match(String(await wait.run!({ id: own.id, port: "any", timeoutSec: 20 })), new RegExp(`^${own.id} is serving on port \\d+ \\(not the PORT it was handed, ${own.port}: it picked its own\\)`));
+  });
+  await P.resetProcsForTests();
 });
 
 test("the logs of a run untouched for a week are pruned", () => {
