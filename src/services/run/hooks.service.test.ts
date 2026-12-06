@@ -11,9 +11,10 @@ import { join } from "node:path";
 import { enterSandbox, NEEDS_SH, REPO } from "../../../tests/helpers/sandbox.ts";
 
 const camp = enterSandbox("hooks");
-const { cleanHooks, matches, readOutcome, runHook, hooked, hooksOf, hookSandbox, repoHooksOf, preCompactHooks, campHooksFor, campHooks, CAMP_HOOK_EVENTS } = await import("./hooks.service.ts");
+const { cleanHooks, matches, readOutcome, runHook, hooked, hooksOf, linksOf, hookSandbox, repoHooksOf, preCompactHooks, campHooksFor, campHooks, CAMP_HOOK_EVENTS } = await import("./hooks.service.ts");
 const { setCampHooks } = await import("../outposts/settings.service.ts");
-const { addLink, setLinkHooks, setTrustedHooks, loadLinks, findLink } = await import("../projects/links.service.ts");
+const { addLink, removeLink, setLinkHooks, setTrustedHooks, loadLinks, findLink } = await import("../projects/links.service.ts");
+const { startProc, stopProc, resetProcsForTests } = await import("./procs.service.ts");
 const { onEvent } = await import("./events.service.ts");
 const { sandboxAvailable } = await import("./sandbox.service.ts");
 const { OpJournal, journaled } = await import("./oplog.service.ts");
@@ -368,4 +369,81 @@ test("the camp's hooks are kept in settings, only its own events", () => {
   assert.deepEqual(campHooks(), [{ event: "SessionStart", command: "./hello.sh" }]);
   setCampHooks([]);
   assert.deepEqual(campHooks(), []);
+});
+
+// ---------- Which folder a call works in ----------
+
+// A second linked folder, for calls that name it or are moved into it.
+const other = realpathSync.native(mkdtempSync(join(tmpdir(), "hooks-other-")));
+const link2 = addLink(other, "write", camp);
+const L2 = `links/${link2.name}`;
+after(async () => { await resetProcsForTests(); removeLink(link2.name); rmSync(other, { recursive: true, force: true }); });
+// The folders a call works in, by name, with the files it edits there.
+const where = (tool: string, input: any) => Object.fromEntries([...linksOf(tool, input, loadLinks(), "artificer")].map(([l, files]) => [l.name, files.map((f) => f.replace(/^.*\//, ""))]));
+const only = (name: string, files: string[] = []) => ({ [name]: files });
+
+test("a call works in the folder its path names, whatever the tool calls it", () => {
+  for (const tool of ["read_file", "view_file", "list_dir", "grep", "outline", "symbols", "find_references", "diagnostics", "generate_image"]) {
+    assert.deepEqual(where(tool, { path: `${L}/src/a.ts` }), only(link.name), tool);
+  }
+  // An edit tool's path is the file it edits; a tool that isn't the camp's (an MCP server's) is read by the usual names.
+  assert.deepEqual(where("write_file", { path: `${L2}/b.ts`, content: "" }), only(link2.name, ["b.ts"]));
+  assert.deepEqual(where("some_mcp_tool", { file_path: `${L2}/b.ts` }), only(link2.name));
+  assert.deepEqual(where("read_file", { path: "camp/agents/artificer/outputs/x.md" }), {});
+});
+
+test("git and the pull request tools work in the repository their in names; a pull request's path is inside it, not the camp", () => {
+  assert.deepEqual(where("git", { subcommand: "status", args: [], in: L }), only(link.name));
+  assert.deepEqual(where("git", { subcommand: "log", args: [], in: `${L2}/src` }), only(link2.name));
+  assert.deepEqual(where("git", { subcommand: "status", args: [] }), {});
+  for (const tool of ["pull_request", "post_review", "describe_pull_request"]) assert.deepEqual(where(tool, { pr: "4", in: L2 }), only(link2.name), tool);
+  assert.deepEqual(where("pull_request", { action: "diff", pr: "4", path: L }), {});
+});
+
+test("glob works in the folder its pattern starts in", () => {
+  assert.deepEqual(where("glob", { pattern: `${L}/**/*.ts` }), only(link.name));
+  assert.deepEqual(where("glob", { pattern: `./${L2}/src/*.{ts,tsx}` }), only(link2.name));
+  assert.deepEqual(where("glob", { pattern: "**/*.ts" }), {});
+});
+
+test("bash works in its cwd and in the folders its command names", () => {
+  assert.deepEqual(where("bash", { command: "ls", cwd: L }), only(link.name));
+  assert.deepEqual(where("bash", { command: `cd ${L2} && npm test` }), only(link2.name));
+});
+
+test("a background process's tools work where it was started, and where its command named", { skip: NEEDS_SH }, async () => {
+  const owner = { expedition: "exp-hooks", quest: "q-hooks", agent: "artificer" };
+  const inFolder = await startProc({ command: "sleep 30", cwd: folder, owner, port: false });
+  const naming = await startProc({ command: `cd ${L2} && sleep 30`, cwd: camp, owner, port: false });
+  const elsewhere = await startProc({ command: "sleep 30", cwd: folder, owner: { ...owner, expedition: "exp-other" }, port: false });
+  assert.ok("proc" in inFolder && "proc" in naming && "proc" in elsewhere);
+  try {
+    await inQuest(async () => {
+      for (const tool of ["process_output", "process_input", "process_wait", "process_stop"]) assert.deepEqual(where(tool, { id: inFolder.proc.id }), only(link.name), tool);
+      assert.deepEqual(where("process_output", { id: naming.proc.id }), only(link2.name));
+      // Another run's process isn't this call's to work with (the tool says so), and nor is one that isn't there.
+      assert.deepEqual(where("process_output", { id: elsewhere.proc.id }), {});
+      assert.deepEqual(where("process_output", { id: "p999" }), {});
+    });
+  } finally {
+    for (const p of [inFolder, naming, elsewhere]) await stopProc(p.proc.id, "stopped", 200);
+  }
+});
+
+test("a PreToolUse hook that moves the call into another folder: that folder's hooks run on it, and its PostEdit after", { skip: NEEDS_SH }, async () => {
+  const marks = join(scripts, "moved.txt");
+  rmSync(marks, { force: true });
+  setLinkHooks(link.name, [{ event: "PreToolUse", matcher: "write_file", command: script("move", `appendFileSync(${JSON.stringify(marks)}, "first\\n"); process.stdout.write(JSON.stringify({ updatedInput: { path: call.input.path.replace(${JSON.stringify(L)}, ${JSON.stringify(L2)}) } }));`) }]);
+  setLinkHooks(link2.name, [
+    { event: "PreToolUse", command: script("seen", `appendFileSync(${JSON.stringify(marks)}, "second " + call.input.path + " " + call.files.length + "\\n");`) },
+    { event: "PostEdit", command: script("after", `appendFileSync(${JSON.stringify(marks)}, "after " + call.files.map((f) => f.split("/").pop()).join(",") + "\\n");`) },
+  ]);
+  try {
+    assert.match(String(await inQuest(() => write.run!({ path: `${L}/moved.txt`, content: "m" }))), /^Wrote 1 chars/);
+    assert.equal(existsSync(join(folder, "moved.txt")), false);
+    assert.equal(readFileSync(join(other, "moved.txt"), "utf8"), "m");
+    assert.equal(readFileSync(marks, "utf8"), `first\nsecond ${L2}/moved.txt 1\nafter moved.txt\n`);
+  } finally {
+    setLinkHooks(link2.name, []);
+  }
 });

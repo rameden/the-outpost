@@ -66,6 +66,8 @@ import { emit } from "./events.service.js";
 import { CLAUDE_SETTINGS_FILES, CLAUDE_SETTINGS_PATH, claudeHooksOf } from "./claudehooks.service.js";
 import { sandboxAvailable, type SandboxPlan } from "./sandbox.service.js";
 import { lspBeforeEdit, lspOn, lspWarm, type LspEdit } from "../code/lsp.service.js";
+import { getProc } from "./procs.service.js";
+import { visible as procVisible } from "../../tools/procs.tool.js";
 
 export const HOOK_EVENTS = ["PreToolUse", "PostEdit", "Stop", "PreCompact"] as const; // a folder's
 export const CAMP_HOOK_EVENTS = ["SessionStart", "UserPromptSubmit"] as const; // the camp's, for every conversation
@@ -263,9 +265,28 @@ export function hooksOf(link: Link, tell?: (text: string) => void): RunningHook[
 
 type Me = { who: string; emoji: string; depth: number; questId?: string };
 
-// The links a tool call works in: a path or folder it names inside one, or a shell command that
-// names links/<name>. Worked out from the call's own input, before any hook rewrites it.
-function linksOf(tool: string, input: any, links: Link[], self?: string): Map<Link, string[]> {
+// Where a tool call works, by tool: the inputs that name a place, and how each one is read.
+// - path: a file or folder (an edit tool's is the file it edits);
+// - pattern: a glob pattern, which searches links/<name> when it starts there (as glob does);
+// - command: a shell command, which works in links/<name> when it names it;
+// - process: a background process's id, which works where it was started, and in what its command names.
+// A tool not listed here (an MCP server's, say) is read by the usual names.
+type Place = "path" | "pattern" | "command" | "process";
+const USUAL: Record<string, Place> = { path: "path", file_path: "path", cwd: "path", command: "command" };
+const PROCESS: Record<string, Place> = { id: "process" };
+const PR: Record<string, Place> = { in: "path" }; // (its path and comments' paths are in the repository, not the camp)
+const PLACES: Record<string, Record<string, Place>> = {
+  read_file: { path: "path" }, write_file: { path: "path" }, edit_file: { path: "path" }, view_file: { path: "path" },
+  list_dir: { path: "path" }, grep: { path: "path" }, glob: { pattern: "pattern" }, generate_image: { path: "path" },
+  outline: { path: "path" }, symbols: { path: "path" }, find_references: { path: "path" }, diagnostics: { path: "path" },
+  bash: { cwd: "path", command: "command" },
+  git: { in: "path" }, pull_request: PR, post_review: PR, describe_pull_request: PR,
+  process_output: PROCESS, process_input: PROCESS, process_wait: PROCESS, process_stop: PROCESS,
+};
+
+// The links a tool call works in, with the files it edits there (for an edit tool): worked out from
+// the input as it stands, so again after a hook rewrites it.
+export function linksOf(tool: string, input: any, links: Link[], self?: string): Map<Link, string[]> {
   const found = new Map<Link, string[]>();
   const add = (link: Link | undefined, abs?: string) => {
     if (!link) return;
@@ -273,17 +294,29 @@ function linksOf(tool: string, input: any, links: Link[], self?: string): Map<Li
     if (abs && !files.includes(abs)) files.push(abs);
     found.set(link, files);
   };
-  for (const key of ["path", "file_path", "cwd"]) {
-    const p = input?.[key];
-    if (typeof p !== "string" || !p.trim()) continue;
+  const at = (abs: string) => links.find((l) => l.name === linkedDisplayPath(abs)?.match(/^links\/([^/]+)/)?.[1]);
+  const path = (p: string, file: boolean) => {
     let abs: string;
-    try { abs = campPath(p, "read", self); } catch { continue; } // the tool itself says why
-    const shown = linkedDisplayPath(abs);
-    const name = shown?.match(/^links\/([^/]+)/)?.[1];
-    add(links.find((l) => l.name === name), key !== "cwd" && EDIT_TOOLS.has(tool) ? abs : undefined);
-  }
-  if (typeof input?.command === "string") {
-    for (const l of links) if (new RegExp(`(^|[^\\w./-])(\\./)?links/${l.name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\w.-])`).test(input.command)) add(l);
+    try { abs = campPath(p, "read", self); } catch { return; } // the tool itself says why
+    add(at(abs), file ? abs : undefined);
+  };
+  const command = (c: string) => {
+    for (const l of links) if (new RegExp(`(^|[^\\w./-])(\\./)?links/${l.name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\w.-])`).test(c)) add(l);
+  };
+  for (const [key, place] of Object.entries(PLACES[tool] ?? USUAL)) {
+    const v = input?.[key];
+    if (typeof v !== "string" || !v.trim()) continue;
+    if (place === "path") path(v, key !== "cwd" && EDIT_TOOLS.has(tool));
+    else if (place === "command") command(v);
+    else if (place === "pattern") {
+      const name = v.trim().replace(/^\.\//, "").match(/^links\/([^/*?{[]+)/)?.[1];
+      if (name) path(`links/${name}`, false);
+    } else {
+      const p = getProc(v.trim());
+      if (!p || !procVisible(p, self ?? "")) continue; // the tool says there's no such process
+      add(at(p.cwd));
+      command(p.command);
+    }
   }
   return found;
 }
@@ -332,7 +365,7 @@ export function hooked(t: Tool, me: Me, self?: string): Tool {
     run: async (input: any, ctx) => {
       const links = loadLinks().filter((l) => mayHaveHooks(l) || lspOn(l));
       if (!links.length) return run(input, ctx);
-      const found = linksOf(name, input, links, self);
+      let found = linksOf(name, input, links, self);
       if (!found.size) return run(input, ctx);
       workedIn(currentRunKey(), found.keys());
       // The folder's language servers, started on its first tool call so they're warm by the first edit.
@@ -344,13 +377,21 @@ export function hooked(t: Tool, me: Me, self?: string): Tool {
         if (!hooksFor.has(link)) hooksFor.set(link, hooksOf(link, (text) => say(me, text)));
         return hooksFor.get(link)!;
       };
-      const touched = new Map([...found].filter(([link]) => of(link).length || lspOn(link)));
+      const using = (f: Map<Link, string[]>) => new Map([...f].filter(([link]) => of(link).length || lspOn(link)));
+      let touched = using(found);
       if (!touched.size) return run(input, ctx);
       const runInfo = { expedition: currentExpeditionId(), quest: currentQuestId(), crew: self };
       let use = input;
       const notes: string[] = [];
 
-      for (const [link, files] of touched) {
+      // PreToolUse, folder by folder. A hook's updatedInput can move the call (another file, another
+      // folder): then where it works is found again from the new input, and a folder it has moved
+      // into runs its own PreToolUse hooks on it too. Each folder's run once.
+      const asked = new Set<Link>();
+      for (let next = [...touched].find(([l]) => !asked.has(l)); next; next = [...touched].find(([l]) => !asked.has(l))) {
+        const [link, files] = next;
+        asked.add(link);
+        const was = use;
         const cwd = linkRoot(link);
         for (const hook of of(link).filter((h) => h.event === "PreToolUse" && matches(h, name))) {
           show(me, `PreToolUse: ${hook.command}  (${where(link, hook)}, before ${name})`);
@@ -364,10 +405,14 @@ export function hooked(t: Tool, me: Me, self?: string): Tool {
           if (o.updatedInput) use = { ...(use ?? {}), ...o.updatedInput };
           if (o.context) notes.push(`[From a hook in links/${link.name} (${hook.command}):]\n${tail(o.context, SAID_MAX)}`);
         }
+        if (use !== was) {
+          found = linksOf(name, use, links, self);
+          touched = using(found);
+          workedIn(currentRunKey(), found.keys());
+        }
       }
 
-      const editing = use === input ? touched : linksOf(name, use, links, self); // (a hook may have changed which file)
-      const edits = EDIT_TOOLS.has(name) ? [...editing].filter(([link, files]) => files.length && (lspOn(link) || of(link).some((h) => h.event === "PostEdit" && matches(h, name)))) : [];
+      const edits = EDIT_TOOLS.has(name) ? [...touched].filter(([link, files]) => files.length && (lspOn(link) || of(link).some((h) => h.event === "PostEdit" && matches(h, name)))) : [];
       const before = new Map<string, string | null>();
       for (const [, files] of edits) for (const abs of files) before.set(abs, fingerprint(abs));
       const lsp = new Map<Link, LspEdit | null>(edits.map(([link, files]) => [link, lspBeforeEdit(link, files, (text) => say(me, text))]));
