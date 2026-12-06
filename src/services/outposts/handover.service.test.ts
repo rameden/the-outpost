@@ -73,7 +73,8 @@ function child(dir: string, mode: "once" | "poll") {
   const ready = new Promise<void>((ok) => p.stdout.on("data", (d) => { out += d; if (out.includes("ready")) ok(); }));
   p.stderr.on("data", (d) => (err += d));
   const done = new Promise<{ arrived: string[]; conversations: { id: string; title: string; project: string; expeditions: string[] }[] }>((ok, no) =>
-    p.on("exit", (code) => { const last = out.trim().split("\n").pop() ?? ""; try { ok(JSON.parse(last)); } catch { no(new Error(`child exited ${code}: ${out}\n${err}`)); } }));
+    // "close", not "exit": on Windows "exit" can come before the last of stdout has been read.
+    p.on("close", (code) => { const last = out.trim().split("\n").pop() ?? ""; try { ok(JSON.parse(last)); } catch { no(new Error(`child exited ${code}: ${out}\n${err}`)); } }));
   return { ready, done };
 }
 

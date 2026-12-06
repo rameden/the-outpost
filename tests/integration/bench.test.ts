@@ -15,6 +15,7 @@ import { startFakeApi, isFirstTurn, lastToolResults, whoAsks, type Reply } from 
 // that reads the home folder as it loads.
 const home = realpathSync.native(mkdtempSync(join(tmpdir(), "mae-bench-home-")));
 process.env.HOME = home;
+process.env.USERPROFILE = home; // what os.homedir() reads on Windows
 writeFileSync(join(home, "README.md"), "a task\n");
 const git = (...args: string[]) => execFileSync("git", ["-c", "user.name=bench", "-c", "user.email=bench@example.invalid", ...args], { cwd: home, stdio: "ignore" });
 git("init", "-q"); git("add", "-A"); git("commit", "-q", "-m", "The task as it starts");
