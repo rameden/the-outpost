@@ -280,7 +280,9 @@ export function writeFileFor(self: string, opts: { outputsOnly?: boolean } = {})
 
 // Run a shell command without blocking the camp: other quests, the live feed, and Stop keep
 // working while it runs. Stop (or the time limit) ends the command and everything it started.
-const SHELL_TIMEOUT_MS = 120_000;
+// (A bench run sets its own with CAMP_CMD_TIMEOUT, in seconds, before this loads: builds there take longer. See bench.service.ts.)
+const SHELL_TIMEOUT_MS = Number(process.env.CAMP_CMD_TIMEOUT) > 0 ? Number(process.env.CAMP_CMD_TIMEOUT) * 1000 : 120_000;
+const SHELL_LIMIT = SHELL_TIMEOUT_MS % 60_000 ? `${SHELL_TIMEOUT_MS / 1000} seconds` : SHELL_TIMEOUT_MS === 60_000 ? "1 minute" : `${SHELL_TIMEOUT_MS / 60_000} minutes`;
 const SHELL_MAX_BYTES = 2_000_000;
 // env: extra variables for this one command, on top of the camp's environment without its secrets.
 // onExit: told how the command ended, with what it printed to stdout alone, for a caller that has
@@ -508,7 +510,7 @@ function shellFor(self: string, was: string): Tool {
         "(or a folder inside it) to run in a linked project, e.g. its tests or git commands. Simple read-only commands " +
         "(ls, git status, git diff, git log…) run right away. Other commands either run in a sandbox without asking " +
         "(no network; writes only inside that project and your own outputs folder) when the user has turned the sandbox on, " +
-        "or wait for the user's approval. Commands stop after 2 minutes. Write logs and results you'll want later into your " +
+        "or wait for the user's approval. Commands stop after " + SHELL_LIMIT + ". Write logs and results you'll want later into your " +
         "outputs folder (or the project), not /tmp: what's there is part of the record of your work, and /tmp isn't. " +
         "In a command, name your outputs folder \"$OUTPUTS\" (e.g. npm test > \"$OUTPUTS/test.log\") and the outpost's folder \"$OUTPOST\": " +
         "both are absolute, so they mean the same folder wherever the command runs, while camp/… would mean a folder inside the project. " +
