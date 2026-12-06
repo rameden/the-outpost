@@ -47,6 +47,7 @@ import { askSmall } from "../../providers/small.provider.js";
 import { allTurns } from "../../stores/threads.store.js";
 import { readJsonFile, writeJsonAtomic } from "../../utils/atomic.js";
 import { redact } from "../../utils/redact.js";
+import type { InjectionFlag } from "../../utils/injection.js";
 import { PIN, alike, alikeWords, fitMemory, parseEntry, undated, withPin, wordsOf } from "./memfit.service.js";
 import { likenessTo, pairsByMeaning } from "./meaning.service.js";
 import { jsonIn, today } from "../../utils/helpers.js";
@@ -185,9 +186,11 @@ export type Proposal =
   // note, or near a rule it goes against); "additive" or none otherwise. replacedSpecifics: a supersede
   // fold's specifics of the old note that the new words replace (port 3000 → 8080), its own only;
   // replacedBy: the new point's specifics the old note didn't have (8080), to show beside them.
+  // flag: a crew member wrote it as a note, but it read like an instruction to its reader
+  // (utils/injection.ts), so it was put to you instead: it always waits for you, whatever the levels say.
   | { id: string; kind: "keep"; where: Where; name: string; created: string; text: string; run?: string; thread?: string; title?: string; source?: KeptSource; why?: string;
       from?: KeepFrom; updates?: string; lesson?: string; near?: string; lossless?: LosslessResult; mode?: KeepMode; replacedSpecifics?: string[]; replacedBy?: string[];
-      agent?: string } & Gated
+      agent?: string; flag?: InjectionFlag } & Gated
   // lines: the 2 to 6 lines (their words, no date or pin) that text would take the place of; text: the line
   // or lines (one a line) that take their place, fewer than went in. lossless: whether every specific in them is still there.
   | { id: string; kind: "merge"; where: Where; name: string; created: string; lines: string[]; text: string; lossless?: LosslessResult } & Gated
@@ -751,7 +754,8 @@ async function foldText(line: string, lesson: string, ask: Ask, supersede = fals
 // A suggestion may carry its source and a why (a PR study's do), which are shown with it and kept with the line.
 // o.from: who suggested them (each source keeps its own record); o.near, o.ask: meaning and the model (tests pass their own).
 // agent: the crew member who put it forward (a learning review), kept with the line in the memory log.
-export type KeepAsk = { where: Where; text: string; source?: KeptSource; why?: string; updates?: string; agent?: string };
+// flag: why it read like an instruction to its reader (utils/injection.ts); it's put to you, never folded into a note or kept on its own.
+export type KeepAsk = { where: Where; text: string; source?: KeptSource; why?: string; updates?: string; agent?: string; flag?: InjectionFlag };
 export async function proposeKeeps(list: KeepAsk[], run?: string, o: { from?: KeepFrom; near?: Near; ask?: Ask } = {}): Promise<Proposal[]> {
   // Redacted before anything else, so nothing below sees a credential: a drop logged on its own
   // (recordDrop), a match against what you turned down (kept redacted), or the proposal itself.
@@ -780,7 +784,7 @@ export async function proposeKeeps(list: KeepAsk[], run?: string, o: { from?: Ke
         drops.push({ where: k.where, text: k.text, like: had.like, rule: had.rule });
         continue;
       }
-      if (had && "fold" in had) fold = had.fold;
+      if (had && "fold" in had && !k.flag) fold = had.fold;
       // It changes what a rule in force says: put to you with that rule beside it, never dropped on its own.
       if (had && "rule" in had) against = had.rule;
     }
@@ -788,7 +792,7 @@ export async function proposeKeeps(list: KeepAsk[], run?: string, o: { from?: Ke
     // Waiting already, for this place or for the note about you (which reaches every place).
     if ([...load(), ...added].some((p) => p.kind === "keep" && (p.where === k.where ? norm(p.text) === have || alike(p.text, k.text) >= SAME_AT : p.where === "about" && sameAs(p.text, k.text)))) continue;
     const common = { id: newId(), kind: "keep" as const, created: new Date().toISOString(), ...(run ? { run } : {}), ...(thread ? { thread } : {}), ...(title ? { title } : {}),
-      ...(k.source ? { source: k.source } : {}), ...(k.why ? { why: k.why } : {}), ...(o.from ? { from: o.from } : {}), ...(k.agent ? { agent: k.agent } : {}) };
+      ...(k.source ? { source: k.source } : {}), ...(k.why ? { why: k.why } : {}), ...(o.from ? { from: o.from } : {}), ...(k.agent ? { agent: k.agent } : {}), ...(k.flag ? { flag: k.flag } : {}) };
     if (fold) {
       // Already waiting to update the same note: this newer one replaces it.
       // (Named by the model, its text is the note already rewritten: what the note said has to still be in
@@ -817,7 +821,7 @@ export async function proposeKeeps(list: KeepAsk[], run?: string, o: { from?: Ke
   }
   // Each one as the levels left it: level 1 is kept already, 2 waits out its veto window, 3 waits for you.
   return added.map((p) => {
-    if (p.kind !== "keep" || p.near) return { ...p, level: 3 as Level };
+    if (p.kind !== "keep" || p.near || p.flag) return { ...p, level: 3 as Level };
     const level = gateProposal(p.id, { kind: p.updates ? "note-fold" : "note-keep", ...(o.from ? { from: o.from } : {}), ...(p.lossless ? { lossless: p.lossless.ok } : {}),
       ...(p.updates && p.mode === "supersede" ? { supersede: true } : {}) });
     return { ...(load().find((x) => x.id === p.id) ?? p), level } as Proposal;
