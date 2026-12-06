@@ -22,15 +22,17 @@
 // The rules are in files of their own, free of Electron so they can be tested, and this file only
 // does what they say: windows.ts (which window a link opens in, or whether it goes to the
 // system's browser), places.ts (where a window was left), menu.ts (the menus), quitting.ts
-// (what to say before a quit that would cut a run off), theme.ts (the title bar's light or dark),
+// (what to say before a quit that would cut a run off), contextmenu.ts (what a right-click on a
+// page offers: spelling fixes, cut, copy and paste), theme.ts (the title bar's light or dark),
 // starting.ts (the page to look at while the chart starts), shellpath.ts and log.ts.
 
 import { spawn, type ChildProcess } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import net from "node:net";
 import { dirname, join, resolve } from "node:path";
-import { BrowserWindow, Menu, app, dialog, ipcMain, nativeTheme, screen, session, shell, type WebContents } from "electron";
+import { BrowserWindow, Menu, app, clipboard, dialog, ipcMain, nativeTheme, screen, session, shell, type WebContents } from "electron";
 import { STARTED_BY } from "./checkout.ts";
+import { contextTemplate } from "./contextmenu.ts";
 import { openLog, type Log } from "./log.ts";
 import { dockTemplate, menuTemplate, PAGE_CHANNEL } from "./menu.ts";
 import { startingBackground, startingPage, STARTING_SIZE } from "./starting.ts";
@@ -464,6 +466,18 @@ if (!app.requestSingleInstanceLock()) {
   // macOS keeps an app open with no windows (the Dock brings the chart back); elsewhere it closes.
   app.on("window-all-closed", () => { if (process.platform !== "darwin") app.quit(); });
   app.on("activate", () => { if (!BrowserWindow.getAllWindows().some((w) => w.isVisible())) openChart(); });
+  // A right-click on any page, in any window (popups too): Electron opens no menu of its own.
+  app.on("web-contents-created", (_e, contents) => {
+    contents.on("context-menu", (_ev, at) => {
+      const items = contextTemplate(at, {
+        replace: (word) => contents.replaceMisspelling(word),
+        learn: (word) => contents.session.addWordToSpellCheckerDictionary(word),
+        copyLink: (url) => clipboard.writeText(url),
+      });
+      const win = BrowserWindow.fromWebContents(contents);
+      if (items.length && win) Menu.buildFromTemplate(items).popup({ window: win });
+    });
+  });
 
   void app.whenReady().then(async () => {
     session.defaultSession.setPermissionRequestHandler((_wc, permission, answer, details) => answer(permitted(permission, details.requestingUrl)));
