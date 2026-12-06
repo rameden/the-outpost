@@ -9,7 +9,7 @@
 // stack trace names real functions; dist/server.js.map is there for `node --enable-source-maps`
 // when you want src/ line numbers too.
 
-import { copyFileSync } from "node:fs";
+import { copyFileSync, cpSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
@@ -31,3 +31,7 @@ await build({
 // The embedding model's thread runs from a file of its own, found beside the code that starts it
 // (src/services/memory/embedder.service.ts): beside the bundle, a copy from the same checkout.
 copyFileSync(join(ROOT, "src", "services", "memory", "embedder.worker.mjs"), join(ROOT, "dist", "embedder.worker.mjs"));
+// The tree-sitter tags queries are read from a folder beside the code that loads them
+// (src/services/code/treesitter.service.ts): beside the bundle, dist/queries. The grammars' WASMs
+// aren't copied: like every package, they load from node_modules, found from the bundle as from src/.
+cpSync(join(ROOT, "src", "services", "code", "queries"), join(ROOT, "dist", "queries"), { recursive: true });

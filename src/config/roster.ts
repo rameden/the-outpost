@@ -15,7 +15,7 @@ import { generateImageFor } from "../tools/imagegen.tool.js";
 import { browserFor } from "../tools/browser.tool.js";
 import { bugReportFor } from "../tools/bugreport.tool.js";
 import { viewFileFor } from "../services/run/attachments.service.js";
-import { editFileFor, listDirFor, globFor, grepFor, outlineFor } from "../tools/codetools.tool.js";
+import { editFileFor, listDirFor, globFor, grepFor, outlineFor, symbolsFor, findReferencesFor } from "../tools/codetools.tool.js";
 import { gitFor } from "../tools/git.tool.js";
 import { trackerTools } from "../services/integrations/trackers.service.js";
 import { figmaTools } from "../services/integrations/figma.service.js";
@@ -30,7 +30,7 @@ const rememberTool = (id: string) => rememberFor(id, keeper);
 // Search tools for everyone, read-only git included (what changed, not just what's there now);
 // edits only for the roles that change files.
 // (jira, linear and calendar: reading the user's tickets and calendar, each saying so itself when it isn't linked.)
-const search = (id: string) => [listDirFor(id), globFor(id), grepFor(id), outlineFor(id), gitFor(id), ...trackerTools(), calendarTool()];
+const search = (id: string) => [listDirFor(id), globFor(id), grepFor(id), outlineFor(id), symbolsFor(id), findReferencesFor(id), gitFor(id), ...trackerTools(), calendarTool()];
 
 // Adventurers can't ask follow-up questions mid-quest, so these rules keep their work useful.
 const QUEST_RULES = `

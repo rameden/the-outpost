@@ -7,6 +7,9 @@ import { basename, dirname, extname, join } from "node:path";
 import { listFiles, searchText, SKIP_DIRS as SKIP } from "../services/projects/search.service.js";
 import { campPath, CAMP_ROOT, displayPath, type Tool } from "./tools.tool.js";
 import { afterWrite, beforeWrite } from "../services/run/checkpoints.service.js";
+import { codeIndex, definitions, extractTags, references, refresh, type RefreshStats, type Scope } from "../services/code/tags.service.js";
+import { langOf, languagesCovered, treeSitterProblems, treeSitterReady } from "../services/code/treesitter.service.js";
+import type { TagRow } from "../stores/codetags.store.js";
 
 const SKIP_DIRS = new Set(SKIP);
 // Paths as agents see them: relative in the camp, links/<name>/… in a linked folder.
@@ -215,9 +218,11 @@ export function grepFor(self: string): Tool {
 }
 
 // ---------- outline ----------
-// A file's shape without reading it: its declarations, each with its line number. It works from
-// patterns in the text (no compiler), so it's quick on any file and occasionally misses an
-// unusual declaration; read_file is always the final word.
+// A file's shape without reading it: its declarations, each with its line number. Where there's
+// a tree-sitter grammar for the file (services/code/treesitter.service.ts) it's parsed, and the
+// outline is its definitions, nested as they are in the code. Otherwise, or when the parse finds
+// nothing, it works from patterns in the text (no compiler), so it's quick on any file and
+// occasionally misses an unusual declaration; read_file is always the final word.
 const WORDS = "if|for|while|switch|catch|return|else|do|try|function|new|await|typeof|throw|case|delete|void|yield|super|constructor";
 const SCRIPT: RegExp[] = [
   /^\s*(export\s+)?(default\s+)?(declare\s+)?(abstract\s+)?(async\s+)?(function\*?|class|interface|type|enum|namespace|module)\s+[\w$]+/,
@@ -272,7 +277,8 @@ export function outlineFor(self: string): Tool {
       description:
         "See a file's structure without reading it: its functions, classes, components, types, exports, and tests " +
         "(or a document's headings), each with its line number. Use it on a large or unfamiliar file, then read_file " +
-        "with offset and limit for just the part you need. It reads patterns in the text, so treat it as a map, not a guarantee.",
+        "with offset and limit for just the part you need. Source files in the languages symbols covers are parsed; " +
+        "for other files it reads patterns in the text, so treat it as a map, not a guarantee.",
       input_schema: { type: "object", properties: { path: { type: "string" } }, required: ["path"] },
     },
     run: async ({ path }) => {
@@ -282,7 +288,165 @@ export function outlineFor(self: string): Tool {
       if (st.size > 3_000_000) return `${path} is ${Math.round(st.size / 1_000_000)} MB: too large to outline. Use grep.`;
       const text = readFileSync(abs, "utf8");
       if (text.includes("\u0000")) return `${path} is a binary file.`;
-      return outlineOf(rel(abs), text);
+      return (await treeOutlineOf(rel(abs), text)) ?? outlineOf(rel(abs), text);
+    },
+  };
+}
+
+// A source line as a signature: on one line, without the brace that opens its body.
+const signature = (line: string) => {
+  const sig = line.trim().replace(/\s*\{\s*$/, "").replace(/\s+/g, " ");
+  return sig.length > 160 ? sig.slice(0, 160) + "…" : sig;
+};
+
+// The outline from a parse: each definition at its name's line, indented by how deep it sits.
+// null when there's no grammar for the file, tree-sitter isn't there, or it found no definitions.
+export async function treeOutlineOf(name: string, text: string): Promise<string | null> {
+  if (!langOf(name)) return null;
+  const tags = await extractTags(name, text);
+  const defs = tags?.filter((t) => t.def);
+  if (!defs?.length) return null;
+  const lines = text.split("\n");
+  const out: string[] = [];
+  let last = 0;
+  for (const d of defs) {
+    if (d.line === last) continue; // two on one line (const a = 1, b = 2): the line once
+    last = d.line;
+    out.push(`${String(d.line).padStart(5)}  ${"  ".repeat(Math.min(3, d.depth))}${signature(lines[d.line - 1] ?? d.name)}`);
+  }
+  const shown = out.slice(0, MAX_OUTLINE);
+  return `${name} (${lines.length} lines)\n${shown.join("\n")}` +
+    (out.length > MAX_OUTLINE ? `\n…(${out.length - MAX_OUTLINE} more not shown; use symbols or grep for a specific name)` : "");
+}
+
+// ---------- symbols and find_references ----------
+// Definitions and uses by name across a folder, from the tags index (services/code/tags.service.ts):
+// each linked folder's files are parsed once with tree-sitter, and again only when they change.
+// The index is shared by the whole crew, so what it answers is checked against this agent's
+// read boundaries before it's shown, as grep's results are.
+const MAX_HITS = 200;
+
+// What a path names for the index: the file or folder, and the linked folder it's in.
+function scopeOf(path: string, self: string): { scope: Scope; link: string; root: string } {
+  const abs = campPath(path, "read", self);
+  const scope = { abs, isFile: statSync(abs).isFile() };
+  const link = rel(abs).match(/^links\/([^/]+)/)?.[1];
+  return link ? { scope, link, root: campPath(`links/${link}`, "read", self) } : { scope, link: "outpost", root: CAMP_ROOT };
+}
+
+async function notReady(): Promise<string | null> {
+  if (await treeSitterReady()) return null;
+  const why = treeSitterProblems()[0];
+  return `Tree-sitter isn't available here${why ? ` (${why})` : ""}. Use grep to find names, and outline for a file's shape.`;
+}
+
+// A hit as one line: where it is, what kind, and the line of code itself.
+function hitLines(rows: TagRow[]): string[] {
+  const files = new Map<string, string[]>();
+  const lineOf = (abs: string, n: number) => {
+    let lines = files.get(abs);
+    if (!lines) { try { lines = readFileSync(abs, "utf8").split("\n"); } catch { lines = []; } files.set(abs, lines); }
+    return lines[n - 1] ?? "";
+  };
+  return rows.map((r) => `${rel(r.path)}:${r.line} [${r.kind}] ${signature(lineOf(r.path, r.line)) || r.name}`);
+}
+
+function indexNotes(stats: RefreshStats): string {
+  const notes: string[] = [];
+  if (stats.pending) notes.push(`…(still indexing: ${stats.pending} file${stats.pending === 1 ? "" : "s"} not looked at yet, so this may be incomplete; ask again to finish)`);
+  if (stats.truncated) notes.push("…(the folder has more files than are indexed; narrow it with path)");
+  return notes.length ? "\n" + notes.join("\n") : "";
+}
+
+const placeName = (scope: Scope) => (rel(scope.abs) === "." ? "the outpost's folder" : rel(scope.abs));
+
+export function symbolsFor(self: string): Tool {
+  return {
+    def: {
+      name: "symbols",
+      description:
+        "Find where things are defined, by name: functions, classes, methods, types, interfaces, constants, tests. " +
+        "query is a name or part of one (case doesn't matter; exact matches come first). path narrows it to a folder " +
+        "or a file (e.g. links/<name>/src); a file with no query lists everything it defines. Returns path:line [kind] " +
+        `and the line itself, at most ${MAX_HITS}. Parses ${languagesCovered()} with tree-sitter; for other files use grep. ` +
+        "find_references shows where a name is used.",
+      input_schema: {
+        type: "object",
+        properties: {
+          query: { type: "string", description: "A name, or part of one. Leave it out to list a file's definitions." },
+          path: { type: "string", description: "Folder or file to look in, default the outpost's folder." },
+          kind: { type: "string", description: "Only this kind: function, method, class, interface, type, enum, constant, module, test…" },
+        },
+      },
+    },
+    run: async ({ query, path = ".", kind }) => {
+      const missing = await notReady();
+      if (missing) return missing;
+      const { scope, link, root } = scopeOf(String(path), self);
+      if (scope.isFile && !langOf(scope.abs)) return `${path}: symbols covers ${languagesCovered()}. Use outline for this file.`;
+      const q = query ? String(query).trim() : "";
+      if (!q && !scope.isFile) return "Give a query (a name or part of one), or a file as path to list what it defines.";
+      const allowed = boundary(self);
+      const ix = codeIndex(link, root);
+      const stats = await refresh(ix, scope, { accept: (abs) => allowed(rel(abs)) });
+      const found = definitions(ix, scope, { like: q || undefined, kind: kind ? String(kind) : undefined, limit: MAX_HITS * 2 });
+      const rows = found.rows.filter((r) => allowed(rel(r.path))).slice(0, MAX_HITS);
+      if (!rows.length) {
+        return (q ? `No definitions match "${q}"${kind ? ` (kind ${kind})` : ""} in ${placeName(scope)}.` : `No definitions found in ${placeName(scope)}.`) +
+          " grep finds a name defined in a way the parser doesn't tag, or in another kind of file." + indexNotes(stats);
+      }
+      const more = found.total - rows.length;
+      return hitLines(rows).join("\n") + (more > 0 ? `\n…(${more} more; narrow it with path, kind or a longer query)` : "") + indexNotes(stats);
+    },
+  };
+}
+
+export function findReferencesFor(self: string): Tool {
+  return {
+    def: {
+      name: "find_references",
+      description:
+        "Find where a name is used (calls, type uses, imports, and in JavaScript/TypeScript names passed as values), " +
+        "and where it's defined. References are found by name, not by type: every symbol with that name counts, and " +
+        "a use through an alias or under another name doesn't. path narrows it to a folder or a file. " +
+        `At most ${MAX_HITS} lines. Same languages as symbols; grep finds uses in other files, comments and strings.`,
+      input_schema: {
+        type: "object",
+        properties: {
+          name: { type: "string", description: "The name, as the code writes it: greet, UserStore, save." },
+          path: { type: "string", description: "Folder or file to look in, default the outpost's folder." },
+        },
+        required: ["name"],
+      },
+    },
+    run: async ({ name, path = "." }) => {
+      const missing = await notReady();
+      if (missing) return missing;
+      const asked = String(name ?? "").trim();
+      // Foo.bar, Foo::bar, Foo#bar: names are matched one part at a time, so the last part.
+      const bare = asked.split(/::|\.|#|\\/).pop()!.replace(/\(.*$/, "").trim();
+      if (!bare || /\s/.test(bare)) return "Give one name, as the code writes it (e.g. greet or UserStore).";
+      const { scope, link, root } = scopeOf(String(path), self);
+      if (scope.isFile && !langOf(scope.abs)) return `${path}: find_references covers ${languagesCovered()}. Use grep for this file.`;
+      const allowed = boundary(self);
+      const ix = codeIndex(link, root);
+      const stats = await refresh(ix, scope, { accept: (abs) => allowed(rel(abs)) });
+      const defs = definitions(ix, scope, { name: bare, limit: MAX_HITS });
+      const shownDefs = defs.rows.filter((r) => allowed(rel(r.path))).slice(0, 20);
+      const refs = references(ix, scope, bare, MAX_HITS * 2);
+      const shownRefs = refs.rows.filter((r) => allowed(rel(r.path))).slice(0, MAX_HITS - shownDefs.length);
+      const head = `"${bare}"${bare !== asked ? ` (the last part of ${asked})` : ""} in ${placeName(scope)}, found by name, not by type: ` +
+        "every symbol called this counts, and a use through an alias or under another name is missed.";
+      if (!shownDefs.length && !shownRefs.length) return `${head}\nNo definitions or uses found. grep finds it in comments, strings and other kinds of files.` + indexNotes(stats);
+      const out = [head];
+      out.push(shownDefs.length ? `Defined (${defs.total}):` : "Defined: nowhere the parser tags (it may come from a package, or be defined another way).");
+      out.push(...hitLines(shownDefs));
+      if (defs.total > shownDefs.length) out.push(`…(${defs.total - shownDefs.length} more definitions)`);
+      const files = new Set(refs.rows.map((r) => r.path)).size;
+      out.push(shownRefs.length ? `Used (${refs.total}${refs.total <= refs.rows.length ? ` in ${files} file${files === 1 ? "" : "s"}` : ""}):` : "Used: nowhere found.");
+      out.push(...hitLines(shownRefs));
+      if (refs.total > shownRefs.length) out.push(`…(${refs.total - shownRefs.length} more uses; narrow it with path)`);
+      return out.join("\n") + indexNotes(stats);
     },
   };
 }
