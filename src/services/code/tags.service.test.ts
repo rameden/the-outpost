@@ -335,3 +335,23 @@ test("without node:sqlite the index is kept in memory and works the same", async
     resetCodeTags();
   }
 });
+
+// Which repository a folder belongs to is asked of git with the camp's safe environment: a GIT_DIR
+// left in the camp's own environment mustn't make two repositories share one index.
+test("a stray GIT_DIR doesn't make two repositories share an index", () => {
+  const mk = (name: string) => {
+    const root = join(camp, `gitdir-${name}`);
+    mkdirSync(root, { recursive: true });
+    execFileSync("git", ["init", "-q"], { cwd: root });
+    return root;
+  };
+  const a = mk("a"), b = mk("b"), decoy = mk("decoy");
+  const was = process.env.GIT_DIR;
+  process.env.GIT_DIR = join(decoy, ".git");
+  try {
+    assert.notEqual(codeIndex("gitdir", a).store, codeIndex("gitdir", b).store);
+  } finally {
+    if (was === undefined) delete process.env.GIT_DIR; else process.env.GIT_DIR = was;
+    for (const d of [a, b, decoy]) rmSync(d, { recursive: true, force: true });
+  }
+});

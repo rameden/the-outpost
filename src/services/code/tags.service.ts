@@ -22,6 +22,7 @@ import { join, resolve, sep } from "node:path";
 import { listFiles } from "../projects/search.service.js";
 import { openCodeTags, type CodeTags, type DefQuery, type Found, type PathRange, type StoredTag } from "../../stores/codetags.store.js";
 import { engineStamp, langOf, parseWith } from "./treesitter.service.js";
+import { gitSafeEnv } from "../run/sandbox.service.js";
 
 export type Tag = StoredTag;
 
@@ -113,7 +114,7 @@ function repoIdentity(root: string): string {
   let id = identities.get(root);
   if (id) return id;
   try {
-    const out = execFileSync("git", ["rev-parse", "--git-common-dir"], { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 5000 }).trim();
+    const out = execFileSync("git", ["rev-parse", "--git-common-dir"], { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 5000, env: gitSafeEnv() }).trim();
     id = realpathSync(resolve(root, out));
   } catch {
     try { id = realpathSync(root); } catch { id = resolve(root); }
