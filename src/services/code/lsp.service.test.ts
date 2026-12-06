@@ -18,7 +18,13 @@ type Link = import("../projects/links.service.ts").Link;
 const STUB = join(REPO, "tests", "fixtures", "stub-lsp.mjs");
 const stub = { detect: () => ({ bin: process.execPath, args: [STUB] }), kind: null, quietMs: 40, noNewsMs: 300 } as const;
 const dirs: string[] = [];
-after(() => { lsp.killLspServersNow(); for (const d of dirs) rmSync(d, { recursive: true, force: true }); });
+after(async () => {
+  // Stopped ones too, and wait for them: on Windows a live process's working folder can't be deleted.
+  const pids = lsp.lspProcesses();
+  lsp.killLspServersNow();
+  await until(() => pids.every((p) => !alive(p)), 5000);
+  for (const d of dirs) rmSync(d, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+});
 afterEach(() => { lsp.stopLspServers(); lsp.setLspSeams(stub); });
 lsp.setLspSeams(stub);
 
@@ -144,6 +150,18 @@ test("killed at exit", async () => {
   lsp.killLspServersNow();
   assert.deepEqual(lsp.lspServers(), []);
   assert.ok(await until(() => pids.every((p) => !alive(p))), "all gone");
+});
+
+test("killed at exit, the ones still stopping too", async () => {
+  const f = folder({ "tsconfig.json": "{}" });
+  lsp.lspWarm(f.link, []);
+  const [s] = lsp.lspServers();
+  lsp.stopLspServers(); // (before it's up: no polite ask, so it lingers a moment)
+  assert.deepEqual(lsp.lspServers(), []);
+  assert.deepEqual(lsp.lspProcesses(), [s.pid]);
+  lsp.killLspServersNow();
+  assert.ok(await until(() => !alive(s.pid)), "gone");
+  assert.ok(await until(() => lsp.lspProcesses().length === 0));
 });
 
 test("Python's importers: relative and absolute, packages and src/ layouts", () => {
