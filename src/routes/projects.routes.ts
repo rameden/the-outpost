@@ -11,7 +11,8 @@ import { allTurns } from "../stores/threads.store.js";
 import { projectPayoff } from "../services/reports/reports.service.js";
 import { addLink, removeLink } from "../services/projects/links.service.js";
 import { listening, moveChoices, moveOut } from "../services/outposts/handover.service.js";
-import { history, conversationEvents, addProject, updateProject, renameProject, removeProject, setDefaultProject, orderProjects, renameConversation, moveConversation, removeConversation, addCategory, renameCategory, removeCategory, fileInCategory, fileConversation, projectOf, getProject, searchConversations, forkConversation, GENERAL } from "../services/projects/conversations.service.js";
+import { history, conversationEvents, addProject, updateProject, renameProject, removeProject, setDefaultProject, orderProjects, renameConversation, moveConversation, removeConversation, addCategory, renameCategory, removeCategory, fileInCategory, fileConversation, projectOf, getProject, searchConversations, forkConversation, cleanSettings, GENERAL } from "../services/projects/conversations.service.js";
+import { approvalLevel, loosensApproval } from "../services/outposts/settings.service.js";
 import { footprintOf, clearFootprint } from "../services/projects/cleanup.service.js";
 import { projectPage, setProjectNotes, setProjectBrief, surveyRequest } from "../services/projects/projects.service.js";
 import { chroniclePage, chronicleRequest, saveChronicle, weekFacts, weekOf } from "../services/reports/reports.service.js";
@@ -35,6 +36,26 @@ function removeWithRules(id: string): boolean {
   try { retireProjectRules(id, name); } catch (e) { console.error(`💥 retiring the rules of project ${id}: ${(e as Error)?.message ?? e}`); }
   return true;
 }
+// A project saved from another machine (here.service.ts): its folders are linked for reading
+// only, and its approval level only goes down, the same rule as /api/approvals. The level a
+// project's runs work at is its own if it set one, else the camp's (approvalNow), so that's what
+// the new one is measured against; settings sent without a level fall back to the camp's.
+function remoteSaveCheck(body: Record<string, any>, id: string) {
+  if (Array.isArray(body.folders) && body.folders.some((f: any) => f?.access === "write")) {
+    throw refuse(403, onlyHere("A folder is linked for writing", "From here you can link it for reading."));
+  }
+  if (body.settings === undefined) return;
+  const before = body.action === "project.update" ? getProject(id)?.settings : undefined;
+  const after = cleanSettings(body.settings);
+  const was = before?.approval;
+  const to = after?.approval ?? approvalLevel();
+  if (loosensApproval(to, was ?? approvalLevel())) throw refuse(403, onlyHere("A project's approval level is raised", "From here you can lower it."));
+  // Web access only gets stricter too: "off" keeps the most out, then "careful", then none. Settings
+  // sent without it (or null) drop it, so they count as loosening it.
+  if (WEB_RANK[after?.web ?? "none"] < WEB_RANK[before?.web ?? "none"]) throw refuse(403, onlyHere("A project's web access is loosened", "From here you can make it stricter."));
+}
+const WEB_RANK: Record<string, number> = { none: 0, careful: 1, off: 2 };
+
 export const projectsRoutes: Route[] = [
   // A project's page: its notes and survey, usage, worktrees, recently changed files, and jobs.
   get("/api/project", async ({ res, url }) => {
@@ -77,11 +98,12 @@ export const projectsRoutes: Route[] = [
   // What deleting a conversation would take with it (cleanup.service.ts), for the confirmation.
   get("/api/conversation/footprint", async ({ res, url }) => send(res, 200, await footprintOf(String(url.searchParams.get("id") ?? "")))),
 
-  post("/api/history", whole, async ({ res, body }) => {
+  post("/api/history", whole, async ({ req, res, body }) => {
     const id = String(body.id ?? "");
     // { folders: [{ path, access }] }: link those folders first, and add them to the project's own.
     let links: unknown = body.links;
     const saving = body.action === "project.add" || body.action === "project.update";
+    if (saving && !fromHere(req)) remoteSaveCheck(body, id);
     if (saving && Array.isArray(body.folders) && body.folders.length) {
       try {
         const added = body.folders.map((f: any) => addLink(String(f?.path ?? ""), f?.access === "write" ? "write" : "read", CAMP_ROOT).name);

@@ -46,7 +46,10 @@ export const settingsRoutes: Route[] = [
   // it. disconnect: forget it. voices: what there is to choose from. set: which voice and model read
   // ({ voice, voiceName, model }). speak: one part of a read ({ text }), answered as MP3.
   post("/api/voice/", notFound, { match: "prefix" }),
-  post("/api/voice/connect", { key: sent }, async ({ res, body }) => send(res, 200, { ok: true, voice: await connectVoice(body.key) }), { fails: fixableOr(500) }),
+  post("/api/voice/connect", { key: sent }, async ({ req, res, body }) => {
+    if (!fromHere(req)) throw refuse(403, onlyHere("The ElevenLabs key is kept", "From here you can disconnect it."));
+    return send(res, 200, { ok: true, voice: await connectVoice(body.key) });
+  }, { fails: fixableOr(500) }),
   post("/api/voice/disconnect", ({ res }) => send(res, 200, { ok: true, voice: disconnectVoice() }), { fails: fixableOr(500) }),
   post("/api/voice/voices", async ({ res }) => send(res, 200, await listVoices()), { fails: fixableOr(500) }),
   post("/api/voice/set", whole, ({ res, body }) => send(res, 200, { ok: true, voice: setVoice(body) }), { fails: fixableOr(500) }),
@@ -194,7 +197,9 @@ export const settingsRoutes: Route[] = [
   post("/api/providers/", notFound, { match: "prefix" }),
   // guide: write the wiki's models guide now (it's also rewritten whenever what's connected changes).
   post("/api/providers/guide", async ({ res }) => send(res, 200, { ok: true, path: await writeModelGuide() }), { fails: fixableOr(500) }),
-  post("/api/providers/connect", { id: text, key: sent }, async ({ res, body }) => {
+  // A key decides where the crew's work is sent (and who bills for it): kept on this machine only.
+  post("/api/providers/connect", { id: text, key: sent }, async ({ req, res, body }) => {
+    if (!fromHere(req)) throw refuse(403, onlyHere("A provider's key is kept", "From here you can disconnect one."));
     const provider = await connectProvider(body.id, body.key);
     void writeModelGuide().catch(() => {});
     return send(res, 200, { ok: true, provider });
@@ -206,7 +211,9 @@ export const settingsRoutes: Route[] = [
     return send(res, 200, { ok: gone });
   }, { fails: fixableOr(500) }),
   // approve: say a provider may be sent confidential projects' work ({ id, on }).
-  post("/api/providers/approve", { id: text, on: isTrue }, ({ res, body }) => {
+  // Approving sends confidential work to another company: on this machine only; taking it back works from anywhere.
+  post("/api/providers/approve", { id: text, on: isTrue }, ({ req, res, body }) => {
+    if (body.on && !fromHere(req)) throw refuse(403, onlyHere("A provider is approved for confidential projects", "From here you can take an approval back."));
     const ok = approveProvider(body.id, body.on);
     if (ok) void writeModelGuide().catch(() => {});
     return send(res, 200, { ok });

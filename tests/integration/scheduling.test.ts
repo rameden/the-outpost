@@ -19,6 +19,7 @@ const { pause, resume, isPaused, pauseState, pausedNote, PAUSE_PATH } = await im
 const { onEvent } = await import("../../src/services/run/events.service.ts");
 const { setAsker } = await import("../../src/services/run/ask.service.ts");
 const { campPath, rl } = await import("../../src/tools/tools.tool.ts");
+const { setShellLists } = await import("../../src/services/outposts/settings.service.ts");
 after(async () => { rl.close(); await api.close(); });
 
 const HOUR = 3_600_000;
@@ -333,6 +334,31 @@ test("a script only ever runs as you approved it", { skip: NEEDS_POSIX }, async 
   // Dropping the approval (the job was cancelled) leaves nothing for a later job of that name.
   approveScript("sly");
   assert.equal(readFileSync(JOB_SCRIPTS_PATH, "utf8").includes("sly"), false);
+});
+
+test("your deny rules hold for a job's script, even an approved one", { skip: NEEDS_POSIX }, async () => {
+  saveJobs([job("cleanup", { script: "echo start; touch denied-ran.txt; rm -rf ./build" }), job("fine", { script: "echo ok" })]);
+  for (const j of loadJobs()) approveScript(j.name, j.script);
+  const fine = held("fine");
+  setShellLists({ deny: ["rm -rf*"] });
+  try {
+    assert.equal(scriptApproved(held("cleanup")), true);
+    const ran = await runJobScript(held("cleanup"));
+    assert.equal(ran.kind, "failed");
+    assert.match((ran as { why: string }).why, /your rules don't allow commands like this \("rm -rf\*"\)/);
+    assert.equal(existsSync("denied-ran.txt"), false, "no part of it ran");
+    assert.deepEqual(await outcomes(() => runJob(held("cleanup"))), ["running", "failed"]);
+    assert.equal(api.seen.length, 0, "no model was called");
+    assert.match(inbox(), /your rules don't allow/);
+    // Hidden behind sudo or quotes: still caught (commandParts in shell.service.ts).
+    saveJobs([job("sly-rm", { script: "echo hi && sudo 'rm' -rf /tmp/x" })]);
+    approveScript("sly-rm", held("sly-rm").script);
+    assert.equal((await runJobScript(held("sly-rm"))).kind, "failed");
+    // An approved script no rule covers runs as before.
+    assert.deepEqual(await runJobScript(fine), { kind: "output", text: "ok" });
+  } finally {
+    setShellLists({ deny: [] });
+  }
 });
 
 // ---------- context_from ----------

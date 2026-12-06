@@ -1,7 +1,7 @@
 // Work under way: steering, stopping, pausing and answering it, the queue, goals, limits, and how a reply was rated.
 
 import { emit } from "../services/run/events.service.js";
-import { answerAsk, isWaiting, LIKE } from "../services/run/ask.service.js";
+import { answerAsk, isWaiting, openAsks, LIKE } from "../services/run/ask.service.js";
 import { sendMessage, SENT } from "../services/run/send.service.js";
 import { steer } from "../services/run/context.service.js";
 import { campRuntime } from "../services/outposts/settings.service.js";
@@ -161,7 +161,14 @@ export const runRoutes: Route[] = [
   post("/api/answer", { id: sent, answer: text }, ({ req, res, body }) => {
     if (!isWaiting(String(body.id))) throw refuse(404, "That question was already answered");
     // A pattern is a new line on the allow-list, and from another machine the rules only get stricter.
-    if (!fromHere(req) && body.answer.trim().toLowerCase().startsWith(LIKE)) throw refuse(403, onlyHere("A pattern is added to the allow-list", "From here you can run the command this once, or decline it."));
+    // So is "always" (or "a") on a shell command: that exact command, added to the always-allowed ones.
+    const said = body.answer.trim().toLowerCase();
+    const asked = openAsks().find((q) => q.id === String(body.id));
+    const always = (said === "a" || said === "always") && asked?.kind === "shell";
+    if (!fromHere(req) && (said.startsWith(LIKE) || always)) throw refuse(403, onlyHere("A pattern is added to the allow-list", "From here you can run the command this once, or decline it."));
+    // A yes to a job that carries a script approves that script to run unattended, outside the sandbox
+    // (jobs.service.ts): so from another machine the only answer it takes is a no.
+    if (!fromHere(req) && asked?.kind === "job" && asked.script && !["n", "no", ""].includes(said)) throw refuse(403, onlyHere("A job with a script is approved", "From here you can decline it."));
     noteAsked();
     answerAsk(String(body.id), body.answer);
     return send(res, 200, { ok: true });

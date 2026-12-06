@@ -1,7 +1,8 @@
 // Jobs and triggers: work that starts by the clock or when something arrives, and the inbox of what it left.
 
 import { emit } from "../services/run/events.service.js";
-import { loadJobs, saveJobs, approveScript, saveJobByHand } from "../services/jobs/jobs.service.js";
+import { loadJobs, saveJobs, approveScript, saveJobByHand, scriptApproved } from "../services/jobs/jobs.service.js";
+import { fromHere, onlyHere } from "../services/outposts/here.service.js";
 import { isPaused } from "../stores/pause.store.js";
 import { cleanTrigger, loadTriggers, saveTriggers, setTriggerEnabled } from "../services/jobs/triggers.service.js";
 import { runJob, inboxUnread, markInboxSeen } from "../services/jobs/scheduler.service.js";
@@ -45,12 +46,20 @@ export const jobsRoutes: Route[] = [
     return send(res, 200, { ok: true });
   }),
 
-  post("/api/jobs", { name: sent, action: sent, job: sent }, ({ res, body }) => {
+  post("/api/jobs", { name: sent, action: sent, job: sent }, ({ req, res, body }) => {
     const { action } = body;
     // { action: "save", job: { name, schedule, timezone?, task, script?, noAgent?, skipExit?, contextFrom?, watch? } }:
     // a new job, or an edit of one. It's you saving it, so its script is approved as saved.
     if (action === "save") {
-      const saved = saveJobByHand({ ...(body.job && typeof body.job === "object" ? body.job : {}), ...(typeof body.name === "string" ? { name: body.name } : {}) });
+      const input: Record<string, unknown> = { ...(body.job && typeof body.job === "object" ? body.job : {}), ...(typeof body.name === "string" ? { name: body.name } : {}) };
+      // A script runs with nobody watching, outside the sandbox unless the approval level is
+      // "sandbox": saving one is approving it, so a new or changed script is saved on this
+      // machine only. From elsewhere a job keeps the script already approved, or has none.
+      const script = typeof input.script === "string" ? input.script.trim() : "";
+      if (script && !fromHere(req) && !scriptApproved({ name: String(input.name ?? "").trim(), script })) {
+        throw refuse(403, onlyHere("A job's script is added or changed", "From here you can edit the rest of the job, or take its script out."));
+      }
+      const saved = saveJobByHand(input);
       return "error" in saved ? send(res, 400, saved) : send(res, 200, { ok: true });
     }
     const jobs = loadJobs();
@@ -64,6 +73,7 @@ export const jobsRoutes: Route[] = [
       approveScript(name);
     } else if (action === "approve") {
       // The script was put in (or changed) outside mission control: this is you saying it may run as it now reads.
+      if (job.script?.trim() && !scriptApproved(job) && !fromHere(req)) throw refuse(403, onlyHere("A job's script is approved", "From here you can switch the job off or delete it."));
       approveScript(name, job.script);
       emit({ type: "changed", what: "jobs" });
     } else if (action === "run") {

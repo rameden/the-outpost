@@ -17,7 +17,7 @@ import { listWorktrees } from "./repos.service.js";
 import { samePath } from "../../utils/platform.js";
 import { gitFilterOverrides, gitSafeEnv } from "../run/sandbox.service.js";
 import { w } from "../crew/words.service.js";
-import { CAMP } from "../../config/paths.js";
+import { CAMP, outpostDir } from "../../config/paths.js";
 
 // secret: listed, but not opened. outside: a symlink that leads out of the folder.
 export type TreeEntry = { name: string; dir: boolean; size?: number; secret?: true; outside?: true };
@@ -50,40 +50,73 @@ export async function explorerRoot(linkName: string, worktree?: string): Promise
 // "outputs/../../settings.json" is judged as what it is.
 export const CAMP_FILES = "@camp";
 const CAMP_READABLE = /^(agents\/[A-Za-z0-9_-]+\/outputs|wiki|uploads|reviews)\/./;
+// The root is the readable folder itself, not all of camp/: so a symlink in an output that leads
+// to camp/.token or camp/providers.json resolves outside the root and is refused.
 export function campFile(rel: string, campRoot = process.cwd()): { root: string; path: string } {
   const path = posix.normalize(String(rel).replace(/\\/g, "/")).replace(/^\.\//, "");
-  if (!CAMP_READABLE.test(path)) throw new Error(`Only the ${w("crew")}'s outputs, the wiki, your uploads and the weekly reviews are opened from the outpost's folder.`);
-  return { root: resolve(campRoot, CAMP), path };
+  const hit = CAMP_READABLE.exec(path);
+  if (!hit) throw new Error(`Only the ${w("crew")}'s outputs, the wiki, your uploads and the weekly reviews are opened from the outpost's folder.`);
+  return { root: resolve(campRoot, CAMP, hit[1]), path: path.slice(hit[1].length + 1) };
 }
 
-// A path inside the folder, checked: it stays inside (symlinks included) and isn't git's own data.
-function locate(root: string, rel: string): { abs: string; parts: string[] } {
+// Real paths as the system names them. Node's plain realpathSync keeps the letter case it was given
+// on a case-insensitive disk (macOS, Windows), so "CAMP/.token" would come back as written and not
+// as camp/.token; the native one answers with the name on disk.
+const realOf = (p: string) => realpathSync.native(p);
+// Names compared the way the disk does: without regard to case where the disk usually ignores it.
+// (On a case-sensitive macOS volume that refuses a little more than it must, never less.)
+const caseBlind = process.platform === "darwin" || process.platform === "win32";
+const fold = (p: string) => (caseBlind ? p.toLowerCase() : p);
+const isGit = (parts: string[]) => parts.some((p) => p.toLowerCase() === ".git");
+
+// Is this real path one of the outpost's own private files or folders? A linked folder may hold the
+// outpost (Mae's checkout), or a symlink into it: only what campFile would open is opened there.
+// dir: a folder to list, which is readable when it's one of campFile's folders or inside one.
+function inPrivateCamp(real: string, dir = false): boolean {
+  let camp: string;
+  try { camp = realOf(resolve(outpostDir(), CAMP)); } catch { return false; }
+  if (!inside(fold(real), fold(camp))) return false;
+  const rel = relative(fold(camp), fold(real)).split(sep).join("/");
+  return !CAMP_READABLE.test(dir && rel ? `${rel}/.` : rel);
+}
+
+// A path inside the folder, checked: it stays inside (symlinks included) and isn't git's own data,
+// judged both by the path as written and by where it really leads (realParts).
+function locate(root: string, rel: string): { abs: string; real: string; parts: string[]; realParts: string[] } {
   const abs = resolve(root, rel || ".");
   if (!inside(abs, root)) throw new Error("That path leaves the folder.");
   const parts = relative(root, abs).split(sep).filter(Boolean);
-  if (parts.includes(".git")) throw new Error("Git's own data isn't shown here.");
+  if (isGit(parts)) throw new Error("Git's own data isn't shown here.");
   if (!existsSync(abs)) throw new Error("That's no longer there.");
-  if (!inside(realpathSync(abs), realpathSync(root))) throw new Error("That points outside the folder.");
-  return { abs, parts };
+  const realRoot = realOf(root), real = realOf(abs);
+  if (!inside(real, realRoot)) throw new Error("That points outside the folder.");
+  const realParts = relative(realRoot, real).split(sep).filter(Boolean);
+  if (isGit(realParts)) throw new Error("Git's own data isn't shown here.");
+  return { abs, real, parts, realParts };
 }
+const secretIn = (...lists: string[][]) => lists.some((l) => l.some((p) => SECRET_NAME.test(p)));
 
 const byName = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
 
 // One folder's contents: folders first, then files, by name.
 export function listFolder(root: string, rel = ""): Listing {
-  const { abs, parts } = locate(root, rel);
-  if (parts.some((p) => SECRET_NAME.test(p))) throw new Error("That folder holds secrets (keys, credentials) and isn't shown here.");
+  const { abs, real: realDir, parts, realParts } = locate(root, rel);
+  if (secretIn(parts, realParts)) throw new Error("That folder holds secrets (keys, credentials) and isn't shown here.");
+  if (inPrivateCamp(realDir, true)) throw new Error("That's the outpost's own private folder (its token, keys, records), so it isn't shown here.");
   if (!statSync(abs).isDirectory()) throw new Error("That's a file, not a folder.");
-  const realRoot = realpathSync(root);
+  const realRoot = realOf(root);
   const entries: TreeEntry[] = [];
   for (const e of readdirSync(abs, { withFileTypes: true })) {
-    if (HIDDEN.has(e.name)) continue;
+    if (HIDDEN.has(e.name) || e.name.toLowerCase() === ".git") continue;
     const path = join(abs, e.name);
     const entry: TreeEntry = { name: e.name, dir: e.isDirectory() };
     try {
       if (e.isSymbolicLink()) {
-        if (!inside(realpathSync(path), realRoot)) entry.outside = true;
+        const real = realOf(path);
+        if (!inside(real, realRoot)) entry.outside = true;
         else entry.dir = statSync(path).isDirectory();
+        // An innocent name that leads to a secret is marked as one.
+        if (secretIn(relative(realRoot, real).split(sep))) entry.secret = true;
       }
       if (!entry.dir && !entry.outside) entry.size = statSync(path).size;
     } catch { entry.outside = true; } // a broken symlink, or something that vanished meanwhile
@@ -96,8 +129,9 @@ export function listFolder(root: string, rel = ""): Listing {
 }
 
 function checkedFile(root: string, rel: string) {
-  const { abs, parts } = locate(root, rel);
-  if (parts.some((p) => SECRET_NAME.test(p))) throw new Error("That looks like a secret (keys, .env, credentials), so it isn't opened here.");
+  const { abs, real, parts, realParts } = locate(root, rel);
+  if (secretIn(parts, realParts)) throw new Error("That looks like a secret (keys, .env, credentials), so it isn't opened here.");
+  if (inPrivateCamp(real)) throw new Error("That's one of the outpost's own private files (its token, keys, records), so it isn't opened here.");
   const st = statSync(abs);
   if (!st.isFile()) throw new Error("That isn't a file.");
   return { abs, size: st.size, path: parts.join("/") };

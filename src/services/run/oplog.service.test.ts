@@ -88,3 +88,28 @@ test("a call cut off as the outpost closes is left without an outcome, so it's c
   await assert.rejects(journaled(shell as any, next, () => {}).run!(push), /its outcome was never recorded/);
   next.end();
 });
+
+test("tickets and calendar changes are journaled, so a resumed run doesn't file or add them twice; reads still run afresh", async () => {
+  for (const [name, change, read] of [
+    ["tickets", { action: "create", title: "Bug" }, { action: "list" }],
+    ["calendar", { action: "add", summary: "Standup", start: "2026-12-06T09:00" }, { action: "events" }],
+  ] as const) {
+    let calls = 0;
+    const tool = { def: { name, description: name, input_schema: { type: "object" as const, properties: {} } }, run: async () => `made ${++calls}` };
+    const task = `t-${name}:scribe`;
+    const first = new OpJournal(task, "e1:q1:scribe:1", undefined, "e1");
+    first.begin();
+    assert.equal(await journaled(tool as any, first, () => {}).run!(change), "made 1");
+    first.abandon();
+    const next = new OpJournal(task, "e2:q1:scribe:2", "e1", "e2");
+    next.begin();
+    const notes: string[] = [];
+    const again = await journaled(tool as any, next, (t) => notes.push(t)).run!(change);
+    assert.equal(calls, 1, `${name}: the change isn't made a second time`);
+    assert.match(String(again), /Recorded result reused[\s\S]*made 1/);
+    assert.equal(notes.length, 1);
+    await journaled(tool as any, next, () => {}).run!(read);
+    assert.equal(calls, 2, `${name}: a read isn't journaled`);
+    next.end();
+  }
+});
