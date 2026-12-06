@@ -9,7 +9,7 @@ import { basename, dirname, isAbsolute, relative, resolve, sep } from "node:path
 import { homedir } from "node:os";
 import { ask, LIKE } from "../services/run/ask.service.js";
 import { CAMP, CODE_ROOT as HARNESS_ROOT, SKILLS, agentDir, agentsDir, campDir, campFile, outpostDir, outputsDir } from "../config/paths.js";
-import { currentQuestId, currentSignal, isUnattended } from "../services/run/context.service.js";
+import { currentExpeditionId, currentQuestId, currentSignal, isUnattended } from "../services/run/context.service.js";
 import { emit } from "../services/run/events.service.js";
 import { autoApproval, approvalNow, shellRule, proposePattern, patternProblem, patternCovers } from "../services/run/shell.service.js";
 import { reviewCommand, reviewerOn } from "../services/run/reviewer.service.js";
@@ -308,14 +308,15 @@ export async function runShell(command: string, signalOrOpts?: AbortSignal | She
     let out = "";
     let ended: string | null = null;
     let stdout = "";
-    noteShell(child.pid, command, cwd); // (a dev server it starts is one the browser can suggest)
+    // (a dev server it starts is one the browser can suggest, and is stopped when its run ends)
+    noteShell(child.pid, command, cwd, { expedition: currentExpeditionId(), quest: currentQuestId() });
     const take = (chunk: Buffer) => { if (out.length < SHELL_MAX_BYTES) out += chunk.toString("utf8"); };
     child.stdout.on("data", take);
     if (o.onExit) child.stdout.on("data", (chunk: Buffer) => { if (stdout.length < SHELL_MAX_BYTES) stdout += chunk.toString("utf8"); });
     child.stderr.on("data", take);
     const kill = (why: string) => {
       ended ??= why;
-      stopTree(child); // the command and everything it started
+      void stopTree(child); // the command and everything it started
     };
     const timer = setTimeout(() => kill(`Stopped after ${Math.round(timeoutMs / 1000)}s (the time limit for one command).`), timeoutMs);
     const onAbort = () => kill("Stopped by the user.");

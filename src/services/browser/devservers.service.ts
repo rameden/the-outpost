@@ -17,6 +17,7 @@ import { execFile } from "node:child_process";
 import { basename, resolve, sep } from "node:path";
 import type { BrowserDevServer } from "../../shared/browser.js";
 import { loadLinks } from "../projects/links.service.js";
+import { canon, groupAlive, stopGroup } from "../../utils/platform.js";
 
 export type Listening = { pid: number; port: number; host: string };
 export type Proc = { ppid: number; pgid: number; command: string };
@@ -36,18 +37,42 @@ export function listTerminalsWith(list: () => Shell[]): void { terminalShells = 
 // ---- the crew's commands ----
 
 const SHELLS_KEPT = 500;
-const shells = new Map<number, { folder: string; command: string }>();
+// owner: the run (expedition) and quest it was run for, if any, so what it leaves behind is
+// stopped when they end (stopLeftBehind).
+export type ShellOwner = { expedition?: string; quest?: string };
+const shells = new Map<number, { folder: string; command: string } & ShellOwner>();
 
 // runShell has started a command (pid, which leads its own process group) in folder.
-export function noteShell(pid: number | undefined, command: string, folder: string): void {
+export function noteShell(pid: number | undefined, command: string, folder: string, owner: ShellOwner = {}): void {
   if (!pid || process.platform === "win32") return;
-  shells.set(pid, { folder, command: command.trim().split("\n")[0].slice(0, 200) });
+  shells.delete(pid); // (a pid used again goes to the end, as the newest)
+  shells.set(pid, { folder, command: command.trim().split("\n")[0].slice(0, 200), ...owner });
   if (shells.size > SHELLS_KEPT) shells.delete(shells.keys().next().value!);
 }
 // Its shell has exited: forgotten, unless something it started is still running in its group.
 export function shellEnded(pid: number | undefined): void {
   if (!pid || !shells.has(pid)) return;
   try { process.kill(-pid, 0); } catch (e) { if ((e as NodeJS.ErrnoException).code === "ESRCH") shells.delete(pid); }
+}
+
+// A run or quest has ended: whatever its commands left running (a server started with nohup or
+// &, a watcher) is stopped, so it doesn't outlive the run, keep writing after its changes are
+// sealed, or hold files open in a worktree about to be removed. A run's end stops everything its
+// commands started, its quests' included; a quest's end, only what runs in the folders given
+// (its own worktrees), since what it started elsewhere may be for whoever goes next in the run.
+// The groups are stopped together: SIGTERM, then SIGKILL for any still there a few seconds later.
+// Says how many were still running.
+export async function stopLeftBehind(of: { expedition: string } | { quest: string; under: string[] }, graceMs?: number): Promise<number> {
+  const roots = "under" in of ? of.under.map(canon) : [];
+  const within = (folder: string) => { const f = canon(folder); return roots.some((r) => f === r || f.startsWith(r + sep)); };
+  const theirs = [...shells].filter(([, s]) => ("expedition" in of ? s.expedition === of.expedition : s.quest === of.quest && within(s.folder)));
+  const running: number[] = [];
+  for (const [pid] of theirs) {
+    shells.delete(pid);
+    if (groupAlive(pid)) running.push(pid);
+  }
+  await Promise.all(running.map((pid) => stopGroup(pid, process.platform, graceMs)));
+  return running.length;
 }
 
 // ---- reading what the tools print ----

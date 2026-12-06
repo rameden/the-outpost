@@ -34,6 +34,7 @@ import { adhdRepliesOn, agentSettings, budgetUsd, questLimit, reviewOtherProvide
 // On a run's start, when ADHD-style replies are on: the page badges its answer ADHD'ed.
 const adhdStamp = () => (adhdRepliesOn() ? { adhd: true } : {});
 import { changedFiles, checkpointDiff, forgetFolder, noteLanded, sealSnapshots, snapshotBeforeShell, workingTree } from "./checkpoints.service.js";
+import { stopLeftBehind } from "../browser/devservers.service.js";
 import { closeQuestTree, commitFolder, cutQuestTree, isGitTop, leaveMeeting, markersLeft, meetFolder, settle, wantFolders, type QuestTree, type TreeEnd } from "../projects/questtrees.service.js";
 import { findLink, linkedDisplayPath, loadLinks } from "../projects/links.service.js";
 import { agreeCommands, projectsHome, startProject } from "../projects/newproject.service.js";
@@ -461,6 +462,8 @@ async function sendQuest(exp: QuestHome, asked: AgentSpec, brief: string, step?:
     // with the tree to bring back instead, or why the changes stay on their branch after all.
     const bringBack = async (keep?: string, meet?: (tree: QuestTree, end: TreeEnd) => Promise<{ tree?: QuestTree; keep?: string }>): Promise<string> => {
       const notes: string[] = [];
+      // What it left running in its worktrees goes first: it would hold files open there, and keep writing.
+      if (trees.length) await stopLeftBehind({ quest: questId, under: trees.map((t) => t.path) }).catch(() => 0);
       for (const tree of trees.splice(0)) {
         const close = (t: QuestTree, why: string | undefined, stay: boolean) =>
           closeQuestTree(t, spec.name, { keep: why, stay, signal, beforeLanding: async () => { await snapshotBeforeShell(t.root, linkedDisplayPath); }, ...(ours(t.link) ? { commit: briefLine(brief) } : {}) })
@@ -842,16 +845,23 @@ export async function runExpedition(
     });
     logQuest(opts.job ? "job" : "expedition", CREW.quartermaster.name, shown, started, result, opts.job, where.project, id);
     if (!opts.job) recordTurn({ ...turn, ...linkedHere(exp, opts.links), reply: result.text, status: result.status, ...(exp.parked ? { parked: exp.parked } : {}) });
-    await sealSnapshots(id);
+    await endOfRun(id);
     emit({ type: "expedition_end", id, status: result.status, text: result.text, changed: changedFiles(id).length, workspaces: await standing(workspaces), ...(await hadRepo(where.scope, exp.linked)) });
     return result;
   } catch (err: any) {
     logFailure(opts.job ? "job" : "expedition", CREW.quartermaster.name, shown, started, err, opts.job, where.project, id);
     if (!opts.job) recordTurn({ ...turn, ...linkedHere(exp, opts.links), reply: `[Failed: ${err.message}]${err.partial?.text ? `\n${err.partial.text}` : ""}`, status: "error" });
-    await sealSnapshots(id);
+    await endOfRun(id);
     emit({ type: "expedition_end", id, status: "error", text: err.message, changed: changedFiles(id).length, workspaces: await standing(workspaces), ...(await hadRepo(where.scope, exp.linked)) });
     throw err;
   }
+}
+
+// A run's end: what its commands left running (a server started in the background, a watcher) is
+// stopped before its changes are sealed, so nothing writes to its folders after that.
+async function endOfRun(id: string): Promise<void> {
+  await stopLeftBehind({ expedition: id }).catch(() => 0);
+  await sealSnapshots(id);
 }
 
 // Whether there could be a pull request for what a run did (the page offers "Post on the pull
@@ -933,11 +943,13 @@ export async function runChat(
       runAgent(spec, task, { plain: true, source: "direct", extraSystem: [opts.extraSystem, thread?.history].filter(Boolean).join("\n\n") || undefined }));
     logQuest("expedition", spec.name, shown, started, result, undefined, where.project, id);
     recordTurn({ ...turn, reply: result.text, status: result.status });
+    await stopLeftBehind({ expedition: id }).catch(() => 0);
     emit({ type: "expedition_end", id, status: result.status, text: result.text, changed: 0 });
     return result;
   } catch (err: any) {
     logFailure("expedition", spec.name, shown, started, err, undefined, where.project, id);
     recordTurn({ ...turn, reply: `[Failed: ${err.message}]${err.partial?.text ? `\n${err.partial.text}` : ""}`, status: "error" });
+    await stopLeftBehind({ expedition: id }).catch(() => 0);
     emit({ type: "expedition_end", id, status: "error", text: err.message, changed: 0 });
     throw err;
   }
@@ -996,14 +1008,14 @@ export async function runDirect(
     }, true)); // you're talking to them yourself: the conversation's model is theirs
     recordTurn({ ...turn, reply: result.text, status: result.status });
     emit({ type: "return", who: spec.name, emoji: spec.emoji, status: result.status, questId, expeditionId: id });
-    await sealSnapshots(id);
+    await endOfRun(id);
     emit({ type: "expedition_end", id, status: result.status, text: result.text, changed: changedFiles(id).length, workspaces: await standing(workspaces), ...(await hadRepo(where.scope)) });
     return result;
   } catch (err: any) {
     logFailure("quest", spec.name, shown, started, err, undefined, where.project);
     recordTurn({ ...turn, reply: `[Failed: ${err.message}]${err.partial?.text ? `\n${err.partial.text}` : ""}`, status: "error" });
     emit({ type: "return", who: spec.name, emoji: spec.emoji, status: "error", questId, expeditionId: id });
-    await sealSnapshots(id);
+    await endOfRun(id);
     emit({ type: "expedition_end", id, status: "error", text: err.message, changed: changedFiles(id).length, ...(await hadRepo(where.scope)) });
     throw err;
   }

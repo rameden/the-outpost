@@ -3,7 +3,8 @@
 // a file something else has open.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { agentShell, claudeOnWindows, cliOnWindows, onPath, shellNote, terminalShell, unlinkable } from "./platform.ts";
+import { spawn, type ChildProcess } from "node:child_process";
+import { agentShell, claudeOnWindows, cliOnWindows, groupAlive, onPath, shellNote, stopGroup, stopTree, terminalShell, unlinkable } from "./platform.ts";
 import { replace } from "./atomic.ts";
 
 const files = (...list: string[]) => { const set = new Set(list.map((f) => f.toLowerCase())); return (f: string) => set.has(f.toLowerCase()); };
@@ -108,4 +109,43 @@ test("replacing a file something else has open (Windows): tried again briefly, t
   calls = 0;
   assert.throws(() => replace("a", "b", () => { calls++; throw busy("EPERM"); }, 1), /EPERM/);
   assert.equal(calls, 1, "elsewhere there's one try, as before");
+});
+
+// ---------- Stopping a command and everything it started ----------
+const POSIX = process.platform !== "win32";
+// A detached shell (it leads its own process group) that has started a long-running program, once
+// that program says it's ready to be signalled. ignore: both of them ignore SIGTERM.
+async function startGroup(ignore: boolean): Promise<ChildProcess> {
+  const program = `${ignore ? "process.on(\"SIGTERM\", () => {}); " : ""}console.log(\"ready\"); setInterval(() => {}, 1000)`;
+  const script = `${ignore ? "trap '' TERM; " : ""}"${process.execPath}" -e '${program}'; true`; // (the "; true" keeps the shell there)
+  const child = spawn("/bin/sh", ["-c", script], { detached: true, stdio: ["ignore", "pipe", "ignore"] });
+  await new Promise<void>((ok) => child.stdout!.on("data", (d: Buffer) => { if (d.toString().includes("ready")) ok(); }));
+  return child;
+}
+const killAnyway = (pid?: number) => { try { if (pid) process.kill(-pid, "SIGKILL"); } catch { /* gone, as it should be */ } };
+
+test("a command that ignores SIGTERM, and what it started, are stopped with SIGKILL after the grace period", { skip: !POSIX && "no process groups on Windows" }, async () => {
+  const child = await startGroup(true);
+  try {
+    assert.equal(groupAlive(child.pid!), true);
+    const t0 = Date.now();
+    await stopTree(child, process.platform, 300);
+    assert.equal(groupAlive(child.pid!), false, "nothing is left in its group");
+    assert.ok(Date.now() - t0 >= 300, "it was given the grace period first");
+  } finally { killAnyway(child.pid); }
+});
+
+test("a command that stops when asked isn't kept waiting for the grace period", { skip: !POSIX && "no process groups on Windows" }, async () => {
+  const child = await startGroup(false);
+  try {
+    const t0 = Date.now();
+    await stopTree(child, process.platform, 5_000);
+    assert.equal(groupAlive(child.pid!), false);
+    assert.ok(Date.now() - t0 < 2_000, "SIGTERM was enough");
+  } finally { killAnyway(child.pid); }
+});
+
+test("stopping a group that's already gone is harmless", { skip: !POSIX && "no process groups on Windows" }, async () => {
+  await stopGroup(2 ** 22 + 12345, process.platform, 100);
+  assert.equal(groupAlive(2 ** 22 + 12345), false);
 });
