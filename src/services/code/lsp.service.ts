@@ -223,6 +223,8 @@ const keyOf = (d: Diag) => `${d.code}\u0000${d.message}`;
 const tally = (ds: Diag[]) => { const m = new Map<string, number>(); for (const d of ds) m.set(keyOf(d), (m.get(keyOf(d)) ?? 0) + 1); return m; };
 
 const pool = new Map<string, Server>();
+// Stopped but not gone yet: out of the pool, still to be killed if the camp exits first.
+const leaving = new Set<Server>();
 const failedAt = new Map<string, number>();
 let exitHooked = false;
 
@@ -388,15 +390,19 @@ class Server {
   private ended() {
     if (this.exited) return;
     this.exited = true;
+    leaving.delete(this);
     if (!this.up && !this.stopping) failedAt.set(this.key, Date.now());
     this.gone();
     this.rpc.close();
   }
   kill(signal: NodeJS.Signals = "SIGKILL") {
+    const pid = this.proc.pid;
     try {
-      if (process.platform !== "win32" && this.proc.pid) process.kill(-this.proc.pid, signal);
+      if (process.platform !== "win32" && pid) process.kill(-pid, signal);
+      // Windows has no process groups, and a .cmd server runs under cmd.exe: its tree goes too.
+      else if (process.platform === "win32" && pid) execFileSync("taskkill", ["/pid", String(pid), "/T", "/F"], { stdio: "ignore", windowsHide: true, timeout: 3_000 });
       else this.proc.kill(signal);
-    } catch { /* gone */ }
+    } catch { try { this.proc.kill(signal); } catch { /* gone */ } }
   }
   // Asks it to stop, then makes sure.
   stop() {
@@ -404,6 +410,7 @@ class Server {
     this.stopping = true;
     this.gone();
     if (this.exited) return;
+    leaving.add(this);
     const ask = polite ? this.rpc.request("shutdown", null, 1_000).then(() => this.rpc.notify("exit", null)) : Promise.resolve();
     void ask.catch(() => undefined).finally(() => {
       const t = setTimeout(() => { if (!this.exited) this.kill("SIGTERM"); }, 300); t.unref?.();
@@ -411,7 +418,7 @@ class Server {
     });
   }
   // The camp is exiting: no time to ask.
-  killNow() { this.stopping = true; this.gone(); if (!this.exited) this.kill("SIGKILL"); }
+  killNow() { this.stopping = true; this.gone(); leaving.delete(this); if (!this.exited) this.kill("SIGKILL"); }
 }
 
 const shq = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`;
@@ -671,4 +678,7 @@ export const lspServers = () => [...pool.values()].map((s) => ({ root: s.root, l
 // Every server, asked to stop.
 export function stopLspServers() { for (const s of [...pool.values()]) s.stop(); }
 // Every server, killed now: the camp is exiting.
-export function killLspServersNow() { for (const s of [...pool.values()]) s.killNow(); }
+// Those still stopping too: one stopped a moment ago may not have gone yet.
+export function killLspServersNow() { for (const s of [...pool.values(), ...leaving]) s.killNow(); }
+// The pids of every server process not yet gone, stopping ones included (for tests).
+export const lspProcesses = () => [...pool.values(), ...leaving].filter((s) => !s.exited && s.proc.pid).map((s) => s.proc.pid!);
