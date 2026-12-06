@@ -8,7 +8,7 @@ import { Ground } from "./Ground.tsx";
 import { PLAY_NOW, REBUILD_AFTER, STAND } from "./useDrift.ts";
 import { WINTER } from "./winter/pack.ts";
 import type { Pack } from "./scene.ts";
-import { BUILD, CASTLE_ROWS } from "../utils/snowcastle.ts";
+import { BUILD, BUILD_MS, CASTLE_ROWS } from "../utils/snowcastle.ts";
 import { askGround, ground } from "../stores/ground.store.ts";
 import { DIG, type Ask, type Dig } from "../visitors/Visitors.tsx";
 import { ELVES } from "../visitors/elves.ts";
@@ -356,24 +356,30 @@ test("the finished castle stands 20 to 30 seconds, with cocoa on it, and then th
   expect(seen.filter((p) => p && p !== "cocoa" && p !== "siege")).toEqual([]); // nothing else while it stands
 });
 
-test("after the siege they play in the open snow a while before they build the castle again", () => {
+test("after the siege they play in the open snow, and build the castle again only ten minutes after they last started it", () => {
   ticking(2027, 1, 6);
-  localStorage.setItem("camp-snowpack", JSON.stringify({ h: Array(400).fill(30), castle: CASTLE_ROWS }));
+  // A castle they've just finished, started a minute ago (kept with the drift, so a reload doesn't bring the next one early).
+  const begun = Date.now() - BUILD_MS;
+  localStorage.setItem("camp-snowpack", JSON.stringify({ h: Array(400).fill(30), build: CASTLE_ROWS, begun }));
   render(<Ground pack={WINTER} visitors />);
   const playing = () => document.querySelector(".scene-play")?.getAttribute("data-activity") ?? null;
   const building = () => (castle()?.getAttribute("data-built") ?? "0") !== "0" && !playing();
-  let downAt = -1, played = 0, was: string | null = null, rebuilt = false;
-  for (let s = 0; s < 600 && !rebuilt; s++) {
+  let downAt = -1, played = 0, was: string | null = null, rebuiltAt = -1;
+  for (let s = 0; s < 700 && rebuiltAt < 0; s++) {
     pass(1_000);
     const now = playing();
     if (downAt < 0 && was === "siege" && now !== "siege") downAt = s;
     if (downAt >= 0 && now && now !== was) played++;
-    if (downAt >= 0 && building()) rebuilt = true;
+    if (downAt >= 0 && building()) rebuiltAt = Date.now();
     was = now;
   }
   expect(downAt).toBeGreaterThan(0);
-  expect(rebuilt).toBe(true);
+  expect(rebuiltAt).toBeGreaterThan(0);
+  expect(rebuiltAt - begun).toBeGreaterThanOrEqual(BUILD.everyMs);
+  expect(rebuiltAt - begun).toBeLessThan(BUILD.everyMs + 60_000); // and not long after, the camp still quiet
   expect(played).toBeGreaterThanOrEqual(REBUILD_AFTER);
+  pass(6_000); // (saved)
+  expect(JSON.parse(localStorage.getItem("camp-snowpack")!).begun).toBeGreaterThanOrEqual(begun + BUILD.everyMs);
 }, 30_000); // (a long stretch of fake time: it takes a while under load)
 
 test("a drift kept more than a few days ago is gone when the page comes back; one kept with no day is read as it was", () => {

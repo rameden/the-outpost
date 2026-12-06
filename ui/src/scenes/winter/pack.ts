@@ -45,6 +45,7 @@ export const WINTER: Pack = {
     className: "snow-castle",
     columns: CASTLE_COLUMNS,
     rowMs: BUILD.rowMs,
+    everyMs: BUILD.everyMs,
     holds: CASTLE_HOLDS,
     windows: WINDOWS,
     windowTall: WINDOW_TALL,
