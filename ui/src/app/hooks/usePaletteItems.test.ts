@@ -106,11 +106,11 @@ test("a memory line over 80 characters is cut with an ellipsis", () => {
   expect(long).toBe(`${"x".repeat(79)}…`);
 });
 
-test("a member's memory opens that member's tab, and shared memory the list", () => {
+test("a line opens its place on By member: a member's by their id, any other by its where", () => {
   const { result } = items();
   find(result.current, "m:agent:scout:0").run();
   expect(fns.setView).toHaveBeenLastCalledWith({ kind: "memory", tab: "member", member: "scout" });
   find(result.current, "m:shared:0").run();
-  expect(fns.setView).toHaveBeenLastCalledWith({ kind: "memory", tab: "list" });
+  expect(fns.setView).toHaveBeenLastCalledWith({ kind: "memory", tab: "member", member: "shared" });
   expect(fns.setSettings).toHaveBeenCalledWith(null);
 });

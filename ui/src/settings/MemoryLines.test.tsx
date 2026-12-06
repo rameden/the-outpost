@@ -121,13 +121,13 @@ test("on the Memory page, what's waiting is a count and the way to the Inbox, wh
 });
 
 test("by member: only that member's memory and what's waiting for it, and none of the project or about lines", () => {
-  render(<MemoryLines S={state([tidy, keep])} refresh={vi.fn()} member="scribe" />);
+  render(<MemoryLines S={state([tidy, keep])} refresh={vi.fn()} where="agent:scribe" />);
   expect(screen.getByRole("region", { name: "Scribe's memory" })).toBeTruthy();
   expect(within(screen.getByRole("region", { name: "Waiting for you" })).getByRole("heading").textContent).toBe("Waiting for you 1"); // the tidy of Scribe's, not the one about you
   expect(screen.queryByRole("region", { name: "About you" })).toBeNull();
   expect(screen.queryByRole("region", { name: "Scout's memory" })).toBeNull();
   cleanup();
-  render(<MemoryLines S={state()} refresh={vi.fn()} member="scout" />);
+  render(<MemoryLines S={state()} refresh={vi.fn()} where="agent:scout" />);
   expect(screen.getByRole("region", { name: "Scout's memory" })).toBeTruthy();
 });
 

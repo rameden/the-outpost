@@ -271,3 +271,39 @@ details summary { cursor: pointer; font-size: 13px; color: var(--muted); margin-
 
 .rule-never { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); cursor: pointer; }
 .rule-never input { margin: 0; accent-color: var(--accent); }
+
+/* Memory → By member (MemoryRail.tsx): the crew down the left with their avatars, the one picked on
+   the right. The one picked is marked by a border all the way round, in their colour. */
+.mem-crew { display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 28px; align-items: start; }
+.mem-rail { display: grid; gap: 4px; position: sticky; top: 8px; }
+.mem-rail-item { --c: var(--c-other); display: flex; align-items: center; gap: 10px; padding: 8px 10px; border: 2px solid transparent; border-radius: 10px; background: none; color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+.mem-rail-item:hover { background: var(--surface-2); }
+.mem-rail-item[aria-current="true"] { border-color: var(--c); background: var(--surface); }
+.mem-rail-item:focus-visible { outline: none; border-color: var(--accent); }
+.mem-rail-item .avatar { width: 34px; height: 34px; font-size: 17px; flex: none; }
+.mem-rail-text { flex: 1; min-width: 0; display: grid; gap: 3px; }
+.mem-rail-text b { font-size: 14px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mem-rail-text small { font-size: 12px; color: var(--muted); }
+.mem-rail-text .mem-bar { width: 100%; height: 4px; }
+.mem-rail-item .count { flex: none; }
+.mem-rail-head { margin: 10px 10px 2px; font: 600 11px var(--sans); letter-spacing: .04em; text-transform: uppercase; color: var(--muted); }
+.mem-rail-you { font-size: 11px; font-weight: 600; color: var(--muted); }
+.mem-rail-item .avatar .icon { width: 17px; height: 17px; color: var(--muted); }
+.mem-crew-view .mem-place { border-top: 0; padding-top: 0; }
+/* Rules are cards, so they stand apart from the plain list of notes; health and "never retire" share one line. */
+.mem-crew-view .mem-rules .mem-lines li { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 2px 14px; padding: 10px 12px; margin-bottom: 8px; border: 1px solid var(--border-strong); border-radius: 10px; background: var(--surface); }
+.mem-crew-view .mem-rules li > div { display: contents; }
+.mem-crew-view .mem-rules li > div > :not(.rule-health):not(.rule-never) { grid-column: 1 / -1; }
+.mem-crew-view .mem-rules li > .rule-acts { padding-top: 0; }
+/* A row's actions show when you point at it or tab into it, so the page isn't a column of links. */
+.mem-crew-view .mem-lines li :is(.rule-acts, .mem-make, .att-x), .mem-crew-view .rule-never:not(:has(input:checked)) { opacity: 0; transition: opacity .12s; }
+.mem-crew-view .mem-lines li:is(:hover, :focus-within) :is(.rule-acts, .mem-make, .att-x, .rule-never) { opacity: 1; }
+@media (hover: none) {
+  .mem-crew-view .mem-lines li :is(.rule-acts, .mem-make, .att-x), .mem-crew-view .rule-never:not(:has(input:checked)) { opacity: 1; }
+}
+/* A narrow window: the crew is a row of avatars across the top. */
+@media (max-width: 760px) {
+  .mem-crew { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+  .mem-rail { position: static; grid-auto-flow: column; grid-auto-columns: max-content; overflow-x: auto; padding-bottom: 4px; }
+  .mem-rail-text small, .mem-rail-text .mem-meter, .mem-rail-head { display: none; }
+}

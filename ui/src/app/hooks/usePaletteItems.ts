@@ -5,7 +5,7 @@ import { useEffect, useMemo } from "react";
 import { activityTabs } from "../../components/ActivityPage.tsx";
 import type { IconName } from "../../components/bits.tsx";
 import type { PaletteItem } from "../../components/Palette.tsx";
-import type { View } from "../../feed/conversation.ts";
+import { memoryKey, type View } from "../../feed/conversation.ts";
 import { COMMANDS } from "../../services/bus.service.ts";
 import { settingsGroups, type SettingsSection } from "../../settings/sections.ts";
 import { loadNotes, titleOf, useNotes } from "../../stores/notes.store.ts";
@@ -22,7 +22,7 @@ const COMMAND_ICONS: Record<string, IconName> = {
 // The pages you can go to from the palette, as the history sidebar names them.
 const PAGES: [string, IconName, View][] = [
   ["Today", "hub", { kind: "home" }], ["All runs", "list", { kind: "all" }], ["Projects", "folder", { kind: "projects" }], ["Tickets", "check", { kind: "tickets" }], ["To rate", "up", { kind: "rate" }],
-  ["Activity", "activity", { kind: "activity" }], ["Memory", "layers", { kind: "memory", tab: "list" }], ["Memory: map", "map", { kind: "memory", tab: "map" }], ["Wiki", "book", { kind: "memory", tab: "wiki" }],
+  ["Activity", "activity", { kind: "activity" }], ["Memory", "layers", { kind: "memory", tab: "member" }], ["Memory: map", "map", { kind: "memory", tab: "map" }], ["Wiki", "book", { kind: "memory", tab: "wiki" }],
 ];
 
 export type PaletteFor = {
@@ -61,7 +61,7 @@ export function usePaletteItems({ palette, S, inbox, tickets, act, setSettings, 
     ...notes.notes.map((n): PaletteItem => ({ id: `n:${n.id}`, group: "Notes", icon: "note", label: titleOf(n), hint: "Note", run: () => showNote(n.id) })),
     ...(S.memory ?? []).flatMap((p) => p.lines.map((l, i): PaletteItem => ({
       id: `m:${p.where}:${i}`, group: "Memory", icon: "layers", label: l.text.length > 80 ? `${l.text.slice(0, 80).trimEnd()}…` : l.text, hint: p.name,
-      run: () => { setSettings(null); setView(p.kind === "agent" ? { kind: "memory", tab: "member", member: p.where.slice(6) } : { kind: "memory", tab: "list" }); },
+      run: () => { setSettings(null); setView({ kind: "memory", tab: "member", member: memoryKey(p.where) }); },
     }))),
   ], [palette, S?.history, S?.memory, S?.characters, tickets.tickets, notes.notes]);
 }
