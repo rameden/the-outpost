@@ -92,6 +92,6 @@ test("a card held for its 24 hours says when it applies, and one put to you says
   const held: Proposal = { ...fold, id: "f2", level: 2, mark: { kind: "note-fold", lossless: true }, hold: { until: new Date(Date.now() + 3_600_000).toISOString(), why: "its source earned it" } };
   const asked: Proposal = { ...fold, id: "f3", level: 3, mark: { kind: "note-fold", lossless: false }, levelWhy: "the lossless check didn't pass" };
   render(<ul><ProposalCard p={held} refresh={() => {}} /><ProposalCard p={asked} refresh={() => {}} /></ul>);
-  expect(screen.getByText(/^Applies on its own today, .* unless you turn it down \(its source earned it\)\.$/)).toBeTruthy();
+  expect(screen.getByText(/^Applies on its own (today|tomorrow), .* unless you turn it down \(its source earned it\)\.$/)).toBeTruthy();
   expect(screen.getByText("Put to you because the lossless check didn't pass.")).toBeTruthy();
 });
