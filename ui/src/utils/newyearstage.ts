@@ -7,19 +7,16 @@
 // two in it, and between the towers a sign: a frame ringed with light bulbs, and in it the year in
 // giant bulbs. A big rocket stands on the sign's top, where the flag would be. It's built a row at a
 // time from the bottom up, in all a minute's work, and (it being a two-day party) it starts sooner
-// than Winter's castle does.
-//
-// Its width is the snow castle's, so where it goes (and how deep the confetti must be under it) is
-// worked out by the castle's own helpers, imported here.
+// than Winter's igloo camp does. Where it goes, and what it stands on, is utils/buildspot.ts.
 
 import { year } from "../visitors/dwarves.ts";
 import { digit } from "../visitors/moves.ts";
-import { CASTLE_COLUMNS, castleBase, castleSpot, clearColumns } from "./snowcastle.ts";
+import { buildBase, buildSpot } from "./buildspot.ts";
 
-export { castleBase as stageBase, castleSpot as stageSpot, clearColumns };
-
-export const STAGE_COLUMNS = CASTLE_COLUMNS;
+export const STAGE_COLUMNS = 71;
 const W = STAGE_COLUMNS;
+export const stageSpot = (clear: readonly boolean[], keepOff: readonly { from: number; to: number }[], apart = 4) => buildSpot(W, clear, keepOff, apart);
+export const stageBase = (heights: readonly number[], column: number) => buildBase(W, heights, column);
 const ROWS = 60;
 
 // A window (or a trapdoor): its left column, its bottom row (counted up from the stage's foot), how wide.
