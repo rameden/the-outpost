@@ -37,6 +37,7 @@ import { keepsReleaseNotes, startReleaseNotes } from "./services/outposts/releas
 import { newSignInCode } from "./services/outposts/signin.service.js";
 import { endStreams, startLiveFeed } from "./services/run/livefeed.service.js";
 import { closeQueue, restoreQueue, runningWork, threadBusy } from "./services/run/queue.service.js";
+import { killProcsNow, sweepOrphans } from "./services/run/procs.service.js";
 import { startFeedTrim, startJobTick, startPullRefresh, startReportTidy, startUnasked, startUploadTidy } from "./services/jobs/ticks.service.js";
 import { startTriggerPolls } from "./services/jobs/trigger-work.service.js";
 import { learnYourName } from "./services/reports/home.service.js";
@@ -120,6 +121,7 @@ process.on("unhandledRejection", (err) => { console.error(`💥 Unhandled reject
 // and would otherwise be left behind. This part has to be immediate: nothing is waited for on exit.
 process.on("exit", () => {
   for (const w of runningWork().values()) { try { w.controller?.abort(); } catch { /* already stopped */ } }
+  killProcsNow(); // the crew's background processes (procs.service.ts): no waiting here, so SIGKILL
   void closeConnectors();
   stopBrowser();
 });
@@ -152,6 +154,9 @@ server.listen(PORT, ACCESS.listen, () => {
   openDoor({ port: PORT, what: "outpost", name: OUTPOST.name });
   startCamp();
   freshenUsage();
+  // What the last camp left running in the background, if it was killed outright: each is asked to
+  // stop right away (and made to a few seconds later), before any work comes back (procs.service.ts).
+  void sweepOrphans().then((n) => { if (n) console.log(`${sign()}  Stopped ${n} background process${n === 1 ? "" : "es"} the last run of this ${word("camp")} left running.`); }).catch(() => {});
   // What was waiting before a restart (queuefile.store.ts): only once this is the camp that's up, so a
   // second start that finds the port taken never runs it beside the first.
   try { restoreQueue(); } catch (e: any) { console.error(`💥 bringing back the queue: ${e?.message ?? e}`); }

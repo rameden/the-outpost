@@ -6,7 +6,7 @@ import { existsSync, readFileSync, utimesSync } from "node:fs";
 import { enterSandbox } from "../../../tests/helpers/sandbox.ts";
 
 enterSandbox("oplog");
-const { OpJournal, journaled, markCampClosing, campClosing, pruneJournals, OPS_DIR, JOURNAL_KEEP_DAYS } = await import("./oplog.service.ts");
+const { OpJournal, journaled, journals, markCampClosing, campClosing, pruneJournals, OPS_DIR, JOURNAL_KEEP_DAYS } = await import("./oplog.service.ts");
 after(() => markCampClosing(false));
 
 const journalOf = (task: string) => `${OPS_DIR}/${task.replace(/[^\w.-]+/g, "_")}.jsonl`;
@@ -112,4 +112,23 @@ test("tickets and calendar changes are journaled, so a resumed run doesn't file 
     assert.equal(calls, 2, `${name}: a read isn't journaled`);
     next.end();
   }
+});
+
+test("background processes are never replayed: a resumed run starts them again, and the process tools run afresh", async () => {
+  const start = { command: "npm run dev", background: true };
+  assert.equal(journals("bash", start), false);
+  assert.equal(journals("bash", { command: "npm run dev" }), true, "the same command in the foreground still is");
+  for (const name of ["process_output", "process_input", "process_wait", "process_stop", "process_list"]) assert.equal(journals(name, { id: "p1" }), false, name);
+  let calls = 0;
+  const bash = { def: { name: "bash", description: "bash", input_schema: { type: "object" as const, properties: {} } }, run: async () => `Started p${++calls}` };
+  const first = new OpJournal("t-bg:artificer", "e1:q1:artificer:1", undefined, "e1");
+  first.begin();
+  assert.equal(await journaled(bash as any, first, () => {}).run!(start), "Started p1");
+  first.abandon();
+  const next = new OpJournal("t-bg:artificer", "e2:q1:artificer:2", "e1", "e2");
+  next.begin();
+  const notes: string[] = [];
+  assert.equal(await journaled(bash as any, next, (t) => notes.push(t)).run!(start), "Started p2", "started again, not handed the old one");
+  assert.deepEqual(notes, []);
+  next.end();
 });

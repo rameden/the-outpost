@@ -9,7 +9,7 @@ import { basename, dirname, isAbsolute, relative, resolve, sep } from "node:path
 import { homedir } from "node:os";
 import { ask, LIKE } from "../services/run/ask.service.js";
 import { CAMP, CODE_ROOT as HARNESS_ROOT, SKILLS, agentDir, agentsDir, campDir, campFile, outpostDir, outputsDir } from "../config/paths.js";
-import { currentExpeditionId, currentQuestId, currentSignal, isUnattended } from "../services/run/context.service.js";
+import { currentExpeditionId, currentQuestId, currentSignal, currentWorkspaces, isUnattended } from "../services/run/context.service.js";
 import { emit } from "../services/run/events.service.js";
 import { autoApproval, approvalNow, shellRule, proposePattern, patternProblem, patternCovers } from "../services/run/shell.service.js";
 import { reviewCommand, reviewerOn } from "../services/run/reviewer.service.js";
@@ -20,9 +20,11 @@ import { say, w } from "../services/crew/words.service.js";
 import { childEnv, gitSafeEnv, sandboxAvailable, sandboxKind, sandboxed, type SandboxPlan } from "../services/run/sandbox.service.js";
 import { allowedHosts, ensureProxy, proxyEnv, refusedSince } from "../services/run/netproxy.service.js";
 import { afterWrite, beforeWrite, noteRead, snapshotBeforeShell, snapshotFolderBeforeShell } from "../services/run/checkpoints.service.js";
-import { agentShell, canon as realOf, shellNote, stopTree } from "../utils/platform.js";
+import { agentShell, canon as realOf, groupAlive, shellNote, stopTree } from "../utils/platform.js";
 import { noteShell, shellEnded } from "../services/browser/devservers.service.js";
 import { noteSkillUse, skillKeyOf } from "../services/skills/curator.service.js";
+import { procsFull, startProc, type ProcScope } from "../services/run/procs.service.js";
+import { questTreeOpen } from "../services/projects/questtrees.service.js";
 
 // How a real path is shown to agents: relative inside the camp, links/<name>/… inside a linked folder.
 export function displayPath(abs: string): string {
@@ -290,10 +292,10 @@ const SHELL_MAX_BYTES = 2_000_000;
 // input: what the command reads on stdin (a hook's JSON: hooks.service.ts); without it, stdin is closed.
 export type ShellExit = { code: number | null; stdout: string; stderr?: string; ended: string | null };
 export type ShellOpts = { signal?: AbortSignal; timeoutMs?: number; cwd?: string; sandbox?: SandboxPlan; env?: Record<string, string>; input?: string; onExit?: (exit: ShellExit) => void };
-export async function runShell(command: string, signalOrOpts?: AbortSignal | ShellOpts, timeout?: number): Promise<string> {
-  const o: ShellOpts = signalOrOpts instanceof AbortSignal || signalOrOpts === undefined ? { signal: signalOrOpts, timeoutMs: timeout } : signalOrOpts;
-  const { signal, cwd = CAMP_ROOT } = o;
-  const timeoutMs = o.timeoutMs ?? SHELL_TIMEOUT_MS;
+// Starts a command the way every crew command starts: in a process group of its own, with the
+// camp's environment without its secrets, in the sandbox if it's given one. stdin: "pipe" for a
+// command that's written to (a hook's input, a background process), else closed.
+async function spawnShell(command: string, o: { cwd: string; sandbox?: SandboxPlan; env?: Record<string, string>; stdin: "pipe" | "ignore" }): Promise<ChildProcess> {
   // Every command gets the camp's environment without its secrets (API keys, tokens: see childEnv
   // in sandbox.service.ts), sandboxed or not. The owner can let a name through with CAMP_SHELL_ENV_ALLOW.
   let env = childEnv(o.env);
@@ -301,13 +303,25 @@ export async function runShell(command: string, signalOrOpts?: AbortSignal | She
   if (o.sandbox && sandboxKind() === "seatbelt" && allowedHosts().length) {
     try { env = { ...env, ...proxyEnv(await ensureProxy()) }; } catch { /* no proxy: no network, as before */ }
   }
+  const io = { cwd: o.cwd, detached: process.platform !== "win32", stdio: [o.stdin, "pipe", "pipe"] as ["pipe", "pipe", "pipe"], env, windowsHide: true };
+  const box = o.sandbox ? sandboxed(command, o.sandbox) : null;
+  // On Windows the command goes to Git Bash (or PowerShell, without it): see platform.ts.
+  const shell = agentShell();
+  return box ? spawn(box.file, box.args, io) : shell ? spawn(shell.file, shell.args(command), io) : spawn(command, { ...io, shell: true });
+}
+
+// After the command's shell has exited, how long its output pipes may stay open before it's taken
+// as done: "npm run dev &" hands them to a server that keeps running, and waiting for them to close
+// would hold the call until the time limit. What it left running is stopped when its quest or run ends.
+const PIPES_GRACE_MS = 500;
+
+export async function runShell(command: string, signalOrOpts?: AbortSignal | ShellOpts, timeout?: number): Promise<string> {
+  const o: ShellOpts = signalOrOpts instanceof AbortSignal || signalOrOpts === undefined ? { signal: signalOrOpts, timeoutMs: timeout } : signalOrOpts;
+  const { signal, cwd = CAMP_ROOT } = o;
+  const timeoutMs = o.timeoutMs ?? SHELL_TIMEOUT_MS;
+  if (signal?.aborted) return `Not run: the ${w("expedition")} was stopped.`;
+  const child = await spawnShell(command, { cwd, sandbox: o.sandbox, env: o.env, stdin: o.input === undefined ? "ignore" : "pipe" });
   return new Promise((done) => {
-    if (signal?.aborted) return done(`Not run: the ${w("expedition")} was stopped.`);
-    const io = { cwd, detached: process.platform !== "win32", stdio: [o.input === undefined ? "ignore" : "pipe", "pipe", "pipe"] as ["ignore", "pipe", "pipe"], env, windowsHide: true };
-    const box = o.sandbox ? sandboxed(command, o.sandbox) : null;
-    // On Windows the command goes to Git Bash (or PowerShell, without it): see platform.ts.
-    const shell = agentShell();
-    const child = box ? spawn(box.file, box.args, io) : shell ? spawn(shell.file, shell.args(command), io) : spawn(command, { ...io, shell: true });
     const stdin = (child as ChildProcess).stdin;
     if (o.input !== undefined && stdin) { stdin.on("error", () => { /* it stopped reading: what it read is enough */ }); stdin.end(o.input); }
     let out = "";
@@ -315,12 +329,13 @@ export async function runShell(command: string, signalOrOpts?: AbortSignal | She
     let stdout = "";
     // (a dev server it starts is one the browser can suggest, and is stopped when its run ends)
     noteShell(child.pid, command, cwd, { expedition: currentExpeditionId(), quest: currentQuestId() });
-    const take = (chunk: Buffer) => { if (out.length < SHELL_MAX_BYTES) out += chunk.toString("utf8"); };
-    child.stdout.on("data", take);
-    if (o.onExit) child.stdout.on("data", (chunk: Buffer) => { if (stdout.length < SHELL_MAX_BYTES) stdout += chunk.toString("utf8"); });
+    let settled = false;
+    const take = (chunk: Buffer) => { if (!settled && out.length < SHELL_MAX_BYTES) out += chunk.toString("utf8"); };
+    child.stdout!.on("data", take);
+    if (o.onExit) child.stdout!.on("data", (chunk: Buffer) => { if (!settled && stdout.length < SHELL_MAX_BYTES) stdout += chunk.toString("utf8"); });
     let stderr = "";
-    if (o.onExit) child.stderr.on("data", (chunk: Buffer) => { if (stderr.length < SHELL_MAX_BYTES) stderr += chunk.toString("utf8"); });
-    child.stderr.on("data", take);
+    if (o.onExit) child.stderr!.on("data", (chunk: Buffer) => { if (!settled && stderr.length < SHELL_MAX_BYTES) stderr += chunk.toString("utf8"); });
+    child.stderr!.on("data", take);
     const kill = (why: string) => {
       ended ??= why;
       void stopTree(child); // the command and everything it started
@@ -333,14 +348,28 @@ export async function runShell(command: string, signalOrOpts?: AbortSignal | She
       signal?.removeEventListener("abort", onAbort);
       done(text);
     };
-    child.on("error", (err) => { o.onExit?.({ code: null, stdout, stderr, ended: `Couldn't run it: ${err.message}` }); finish(`Couldn't run it: ${err.message}`); });
-    child.on("close", (code) => {
+    let pipesTimer: NodeJS.Timeout | undefined;
+    child.on("error", (err) => { if (settled) return; settled = true; o.onExit?.({ code: null, stdout, stderr, ended: `Couldn't run it: ${err.message}` }); finish(`Couldn't run it: ${err.message}`); });
+    const settle = (code: number | null, leftRunning: boolean) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(pipesTimer);
       shellEnded(child.pid);
       o.onExit?.({ code, stdout, stderr, ended });
       const body = out.trim();
-      if (ended) return finish(`${ended}\n${body}`.trim());
+      // (what it printed from here on is read and let go, so the pipe never fills and stalls it)
+      const left = leftRunning ? `\n[It left something running in the background that still holds its output. That is stopped when this ${w("quest")} ends. To start a server or a watcher and keep reading it, use bash with background: true instead of &.]` : "";
+      if (ended) return finish(`${ended}\n${body}`.trim() + left);
       // A failing test run is useful output, not a crash.
-      finish(code === 0 ? body || "(no output)" : `Exit code ${code ?? "?"}\n${body}`.trim());
+      finish((code === 0 ? body || "(no output)" : `Exit code ${code ?? "?"}\n${body}`.trim()) + left);
+    };
+    child.on("close", (code) => settle(code, false));
+    // Its shell has exited, but its pipes may be held by something it started with & (which is
+    // still in its process group: with nothing left there, the output is just still draining).
+    child.on("exit", (code) => {
+      if (ended || process.platform === "win32" || !child.pid) return;
+      const pid = child.pid;
+      pipesTimer = setTimeout(() => { if (groupAlive(pid)) settle(code, true); }, PIPES_GRACE_MS);
     });
   });
 }
@@ -491,6 +520,33 @@ export function withoutLeadingSleep(command: string): { command: string; skipped
   }
   return { command: rest, skipped };
 }
+// bash with background: true, once it's cleared to run: started through the registry
+// (procs.service.ts), with the same sandbox and environment as any command, and stdin left open.
+async function startInBackground(command: string, dir: string, o: { sandbox?: SandboxPlan; env: Record<string, string> }, self: string, scope?: ProcScope): Promise<string> {
+  const owner = { expedition: currentExpeditionId(), quest: currentQuestId(), agent: self };
+  const r = await startProc({
+    command, cwd: dir, owner, scope, signal: currentSignal(),
+    spawn: async () => {
+      const child = await spawnShell(command, { cwd: dir, sandbox: o.sandbox, env: { ...o.env, FORCE_COLOR: "0" }, stdin: "pipe" });
+      // (the address bar can suggest a server it starts)
+      noteShell(child.pid, command, dir, { expedition: owner.expedition, quest: owner.quest });
+      return child;
+    },
+  });
+  if ("refused" in r) return r.refused;
+  const p = r.proc;
+  const where = dir === CAMP_ROOT ? "" : ` in ${displayPath(dir)}`;
+  const first = r.first.trim() ? clipFirst(r.first) : "(nothing yet)";
+  if (p.state !== "running") {
+    return `${p.id} ended at once${where} (${p.exitCode === null ? "no exit code" : `exit code ${p.exitCode}`}). What it printed:\n${first}`;
+  }
+  const lasts = p.scope === "quest" ? `It's stopped when your ${w("quest")} ends` : `It keeps running until this ${w("expedition")} ends`;
+  return `Started ${p.id} in the background${where} (pid ${p.pid}). ${lasts}, or after 4 hours. ` +
+    `Read what it prints with process_output, wait for a line with process_wait, write to it with process_input, and stop it with process_stop once you're done with it. ` +
+    `All of its output is also kept in ${displayPath(p.log)}.\n\nIts first 2 seconds:\n${first}`;
+}
+const clipFirst = (text: string) => (text.length > 4_000 ? `…${text.slice(-4_000)}` : text).trimEnd();
+
 export function bashFor(self: string, was = "Artificer"): Tool {
   const tool = shellFor(self, was);
   return {
@@ -519,18 +575,22 @@ function shellFor(self: string, was: string): Tool {
         "outputs folder (or the project), not /tmp: what's there is part of the record of your work, and /tmp isn't. " +
         "In a command, name your outputs folder \"$OUTPUTS\" (e.g. npm test > \"$OUTPUTS/test.log\") and the outpost's folder \"$OUTPOST\": " +
         "both are absolute, so they mean the same folder wherever the command runs, while camp/… would mean a folder inside the project. " +
-        "Don't sleep to wait for something running in the background; check on it with a quick command, and say what you're waiting for." + shellNote(),
+        "Don't sleep to wait for something running in the background; check on it with a quick command, and say what you're waiting for. " +
+        "To start a dev server or a watcher, use background: true rather than & or nohup: it returns at once with an id, and process_output, " +
+        "process_wait, process_input and process_stop work with it from there." + shellNote(),
       input_schema: {
         type: "object",
         properties: {
           command: { type: "string" },
           cwd: { type: "string", description: "Folder to run in: a path such as links/<name> or links/<name>/packages/app. Default: the outpost's folder." },
           unsandboxed: { type: "boolean", description: "Ask the user to run this outside the sandbox (it needs the network or writes elsewhere). Only after a sandboxed try failed for that reason, or when it obviously will (npm install, git push)." },
+          background: { type: "boolean", description: `Start it in the background and return at once, with its id and what it printed in its first 2 seconds: for a dev server, a watcher, anything that keeps running. No ${SHELL_LIMIT} limit (at most 4 hours). It goes through the same sandbox and approval as any command.` },
+          scope: { type: "string", enum: ["quest", "expedition"], description: "With background: how long it may run. \"quest\" (the default) stops it when your own work here ends; \"expedition\" keeps it until the whole run ends, so a teammate can use it (a server for someone else to check in the browser). Not for a process in your own worktree, which is removed when you finish." },
         },
         required: ["command"],
       },
     },
-    run: async ({ command, cwd, unsandboxed }) => {
+    run: async ({ command, cwd, unsandboxed, background, scope }) => {
       const dir = shellDir(cwd, self);
       const where = dir === CAMP_ROOT ? "" : `\n(in ${displayPath(dir)})`;
       const outputs = resolve(CAMP_ROOT, outputsDir(self));
@@ -541,6 +601,18 @@ function shellFor(self: string, was: string): Tool {
           `Name your outputs folder "$OUTPUTS" instead (e.g. > "$OUTPUTS/test.log"), or a teammate's as "$OUTPOST/camp/agents/<name>/outputs".`;
       }
       const signal = currentSignal();
+      // In the background: refused now if it couldn't start anyway, before anyone is asked.
+      const bg = background === true;
+      const lasting: ProcScope | undefined = bg && scope === "expedition" ? "expedition" : bg && scope === "quest" ? "quest" : undefined;
+      if (bg) {
+        if (lasting === "expedition" && currentQuestId() && Object.values(currentWorkspaces()).some((ws) => questTreeOpen(ws.path) && inside(realOf(dir), realOf(ws.path)))) {
+          return `Not started: ${displayPath(dir)} is your own ${w("quest")} worktree, which is removed when your work here ends, so what runs there can't outlast it. Start it with scope "quest" instead.`;
+        }
+        const full = procsFull(currentExpeditionId());
+        if (full) return full;
+      }
+      const go = (o: { sandbox?: SandboxPlan; env: Record<string, string> }): Promise<string> =>
+        bg ? startInBackground(String(command), dir, o, self, lasting) : runShell(String(command), { signal, cwd: dir, ...o });
       // Record a linked repository's working tree before the expedition's first command there, so
       // View changes and Undo cover what commands change too (see checkpoints.service.ts).
       await snapshotBeforeShell(dir, linkedDisplayPath);
@@ -559,21 +631,21 @@ function shellFor(self: string, was: string): Tool {
         try { shellDir(isAbsolute(path) || dir !== CAMP_ROOT ? resolve(dir, path) : path, self); return true; } catch { return false; }
       };
       const auto = autoApproval(String(command), { cdOk });
-      if (auto === "yours" || (auto === "builtin" && !sandboxAvailable())) return runShell(String(command), { signal, cwd: dir, env });
+      if (auto === "yours" || (auto === "builtin" && !sandboxAvailable())) return go({ env });
       // The built-in ones are read-only by definition, so where there is a sandbox they run in it
       // with nothing writable: "git diff" in a folder whose git config names a program to run
       // (diff.external, a filter, fsmonitor) can't be used to get out of the sandbox. Git is told
       // not to take its optional locks, since it can't write the index here. With unsandboxed: true
       // the command is treated like any other and waits for the user.
       if (auto === "builtin" && !unsandboxed) {
-        const out = await runShell(String(command), { signal, cwd: dir, sandbox: readOnlyPlanFor(dir, self), env: { ...env, GIT_OPTIONAL_LOCKS: "0" } });
+        const out = await go({ sandbox: readOnlyPlanFor(dir, self), env: { ...env, GIT_OPTIONAL_LOCKS: "0" } });
         return /^(Exit code|Couldn't run)/.test(out) && SANDBOX_STOPPED.test(out) ? out + READ_ONLY_HINT : out;
       }
       // God mode: everything else runs as it is, without asking. (Your "always ask" rules still ask.)
-      if (godOn() && !rule) return runShell(String(command), { signal, cwd: dir, env });
+      if (godOn() && !rule) return go({ env });
       if (sandboxOn() && !unsandboxed && !rule) {
         const from = Date.now();
-        const out = await runShell(String(command), { signal, cwd: dir, sandbox: sandboxPlanFor(startDir, self), env });
+        const out = await go({ sandbox: sandboxPlanFor(startDir, self), env });
         if (!/^(Exit code|Couldn't run)/.test(out)) return out;
         const hosts = refusedSince(from);
         return out + (hosts.length ? `\n\n[Ran in the sandbox, where only the user's allowed hosts can be reached. It tried: ${hosts.join(", ")}.]` : "") + SANDBOX_HINT;
@@ -588,7 +660,7 @@ function shellFor(self: string, was: string): Tool {
         const review = await reviewCommand(String(command), where.replace(/^\n\(in |\)$/g, ""), called());
         if (review.cleared) {
           emit({ type: "notice", who: called(), emoji: "🛡️", depth: 1, questId: currentQuestId(), text: `Reviewer cleared: ${String(command).split("\n")[0].slice(0, 120)} (${review.reason})` });
-          return runShell(String(command), { signal, cwd: dir, env });
+          return go({ env });
         }
         note = `\n\nReviewer: ${review.reason}`;
       }
@@ -605,13 +677,13 @@ function shellFor(self: string, was: string): Tool {
         emit({ type: "notice", who: called(), emoji: "🛡️", depth: 1, questId: currentQuestId(), text: `Ran it this once. The pattern "${pattern.slice(0, 120)}" wasn't kept: ${why}.` });
         return "y";
       };
-      const said = await ask({ kind: "shell", title: `⚔️  The ${called()} wants to run a shell command:`, body: command + where + note, ...(like ? { like } : {}) }, undefined, settle);
+      const said = await ask({ kind: "shell", title: `⚔️  The ${called()} wants to run a shell command${bg ? " in the background" : ""}:`, body: command + where + note, ...(like ? { like } : {}) }, undefined, settle);
       const ok = said.toLowerCase();
       // "always": run it, and stop asking about this exact command. "like:": stop asking about commands the pattern covers.
       if (ok === "a" || ok === "always") allowShellCommand(String(command));
       else if (ok.startsWith(LIKE)) allowShellPattern(said.slice(LIKE.length));
       else if (ok !== "y") return "The user declined to run this command.";
-      return runShell(String(command), { signal, cwd: dir, env });
+      return go({ env });
     },
   };
 }
