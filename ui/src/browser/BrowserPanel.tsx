@@ -54,6 +54,7 @@ import { closeTab, emulate, frontTab, goHistory, moveBookmark, openTab, removeBo
 import { modKey, onMac, typingIn } from "../config/shortcuts.ts";
 import { cx } from "../utils/format.ts";
 import { BookmarksBar } from "./BookmarksBar.tsx";
+import { BrowserEmpty } from "./BrowserEmpty.tsx";
 import { DevTools } from "./DevTools.tsx";
 import { DEVTOOLS_KEYS, errorCount } from "./devtools.ts";
 import { BrowserView } from "./BrowserView.tsx";
@@ -206,12 +207,7 @@ export const BrowserPanel = memo(function BrowserPanel({ onHide, onAttach, proje
                     fixed={!!front.emulation && front.emulation.size !== "fit"} />
                   {devtools && <DevTools tab={front.id} lines={lines} requests={network} locked={locked} onClose={() => showDevtools(false)} onError={fail} />}
                 </>
-              : state && (
-                <div className="browser-empty">
-                  <b>No page open</b>
-                  <p>Type an address above and press Enter: a local preview like <code>localhost:5173</code>, or any site.</p>
-                </div>
-              )}
+              : state && <BrowserEmpty project={project} onGo={addr.pick} />}
           </>
         )}
       </section>

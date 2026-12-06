@@ -23,6 +23,7 @@ const line = (text: string): BrowserConsoleLine => ({ tab: "a", level: "log", te
 const batch = () => act(() => new Promise((r) => setTimeout(r, 80)));
 
 beforeEach(() => {
+  vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null); // (the empty screen's sky: jsdom draws nothing)
   streams.length = 0;
   drawn.bookmarks = 0;
   state = { available: true, running: true, tabs: [{ id: "a", url: "http://localhost:5173/", title: "A", loading: false, canGoBack: false, canGoForward: false }], front: "a", driver: { kind: "you" }, bookmarks: [] };
@@ -37,7 +38,7 @@ beforeEach(() => {
   });
   vi.stubGlobal("fetch", vi.fn(async (path: string) => new Response(JSON.stringify(path === "/api/browser" ? state : { ok: true }), { status: 200 })));
 });
-afterEach(() => { cleanup(); vi.useRealTimers(); vi.unstubAllGlobals(); });
+afterEach(() => { cleanup(); vi.useRealTimers(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 
 test("a stream that opens again is sent the console from the start, and no line shows twice", async () => {
   const { result } = renderHook(() => useBrowser(true));
